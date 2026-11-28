@@ -11,7 +11,7 @@ single `.exe` in the system tray that can start and stop with MSFS. Other
 aircraft around you show up as traffic, too, and the route you save in
 SkyDemon [lands in the G1000](docs/reference.md#skydemon-routes-in-the-g1000),
 the [TDS GTNXi](docs/reference.md#tds-gtnxi), or
-[other avionics through the EFB](docs/reference.md#the-efb-app),
+[other avionics through the EFB](docs/reference.md#other-avionics),
 e.g. the GNS 430; the EFB app also shows it as a pilot log, with live times
 and block times in flight, and loads its fuel and payload. For VATSIM, it
 opens VATSIM's flight plan form
@@ -38,8 +38,8 @@ opens VATSIM's flight plan form
    unsigned apps; the only way around it is to turn it off (Windows Security
    → App & browser control). Recent Windows 11 updates can turn it back on
    there, older ones only by reinstalling Windows. If Windows Firewall asks,
-   either answer works: SkyDemonConnect only sends, and listens only for the
-   G1000 on this PC.
+   either answer works: SkyDemonConnect only sends, and listens only for its
+   G1000 plugin and EFB app on this PC.
 5. In SkyDemon, on the PC or a tablet: **Go Flying → Connect to X-Plane**.
 6. Check it works: start a flight in MSFS. The tray icon turns green, its
    tooltip shows altitude, speed and track, and SkyDemon shows the aircraft

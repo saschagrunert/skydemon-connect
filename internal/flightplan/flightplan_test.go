@@ -202,8 +202,9 @@ func TestParsePerformance(t *testing.T) {
 	}
 }
 
-// Without the aircraft a tank is one named so; fuel by mass is told, and
-// whether the unit is known at all; a weight that isn't one is left out.
+// Without the aircraft a tank is one named so, in a few languages; fuel by
+// mass is told, and whether the unit is known at all; a weight that isn't
+// one is left out.
 func TestParseLoadsWithoutAircraft(t *testing.T) {
 	t.Parallel()
 
@@ -217,6 +218,8 @@ func TestParseLoadsWithoutAircraft(t *testing.T) {
 			want: []flightplan.Load{
 				{Name: "Fuel", Fuel: true, Amount: 50},
 				{Name: "Pilot", Fuel: false, Amount: 70.5},
+				{Name: "Left Tank", Fuel: true, Amount: 30},
+				{Name: "Kraftstoff", Fuel: true, Amount: 20},
 			},
 		},
 		{
@@ -225,6 +228,8 @@ func TestParseLoadsWithoutAircraft(t *testing.T) {
 			want: []flightplan.Load{
 				{Name: "Fuel", Fuel: true, Amount: 50},
 				{Name: "Pilot", Fuel: false, Amount: 70.5},
+				{Name: "Left Tank", Fuel: true, Amount: 30},
+				{Name: "Kraftstoff", Fuel: true, Amount: 20},
 			},
 		},
 		{
@@ -234,9 +239,12 @@ func TestParseLoadsWithoutAircraft(t *testing.T) {
 				`</LoadingPoints></Aircraft>`,
 			mass:  true,
 			known: true,
+			// The aircraft's tanks tell, not the names.
 			want: []flightplan.Load{
 				{Name: "Fuel", Fuel: true, Amount: 50},
 				{Name: "Pilot", Fuel: false, Amount: 70.5},
+				{Name: "Left Tank", Fuel: false, Amount: 30},
+				{Name: "Kraftstoff", Fuel: false, Amount: 20},
 			},
 		},
 	} {
@@ -250,7 +258,8 @@ func TestParseLoadsWithoutAircraft(t *testing.T) {
 				`<WeightBalance><LoadingPoint Name="Fuel" Weight="50" />` +
 				`<LoadingPoint Name="Pilot" Weight=" 70.5 " /><LoadingPoint Name="Bad" Weight="x" />` +
 				`<LoadingPoint Name="Negative" Weight="-1" /><LoadingPoint Name="NaN" Weight="NaN" />` +
-				`<LoadingPoint Name="Inf" Weight="+Inf" /></WeightBalance>` +
+				`<LoadingPoint Name="Inf" Weight="+Inf" /><LoadingPoint Name="Left Tank" Weight="30" />` +
+				`<LoadingPoint Name="Kraftstoff" Weight="20" /></WeightBalance>` +
 				`</PrimaryRoute></DivelementsFlightPlanner>`))
 			if err != nil {
 				t.Fatal(err)
@@ -364,6 +373,10 @@ func TestParseErrors(t *testing.T) {
 		"NaN seconds":     route(good, "N5125NaN E0121411.00"),
 		"signed degrees":  route(good, "N-10000.00 E0121411.00"),
 		"signed minutes":  route(good, "N51+526.35 E0121411.00"),
+		"signed seconds":  route(good, "N5125+6.35 E0121411.00"),
+		"exponent":        route(good, "N51251e1 E0121411.00"),
+		"two dots":        route(good, "N512526.3.5 E0121411.00"),
+		"short seconds":   route(good, "N5125.55 E0121411.00"),
 	} {
 		_, err := flightplan.Parse(strings.NewReader(doc))
 		if err == nil {

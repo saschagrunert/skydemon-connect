@@ -33,6 +33,14 @@ func (b *Buffer) String() string {
 	return b.b.String()
 }
 
+// Logger returns a logger without prefix or flags and the Buffer it writes
+// to, for tests that check what was logged.
+func Logger() (*log.Logger, *Buffer) {
+	var out Buffer
+
+	return log.New(&out, "", 0), &out
+}
+
 // Log returns a logger that writes to the test's output, shown when the
 // test fails or with -v.
 func Log(tb testing.TB) *log.Logger {

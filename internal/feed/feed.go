@@ -103,19 +103,25 @@ type Status struct {
 	Connected bool
 }
 
-// ErrorPrefix starts the String of a Failed Status.
-const ErrorPrefix = "Error: "
+// errorPrefix starts the String of a Failed Status.
+const errorPrefix = "Error: "
 
-// MaxErrLen is the room for Status.Err in the tray's tooltip: its 127
-// characters, less the title line "SkyDemonConnect\n" and ErrorPrefix.
-// The failures the feed reports fit it.
-const MaxErrLen = 127 - len("SkyDemonConnect\n") - len(ErrorPrefix)
+// The tray's tooltip: the title line, then the String of the Status, in
+// TooltipRoom characters, NOTIFYICONDATAW's Tip less its NUL.
+const (
+	TooltipTitle = "SkyDemonConnect\n"
+	TooltipRoom  = 127
+)
+
+// MaxErrLen is the room for Status.Err in the tray's tooltip. The failures
+// the feed reports fit it.
+const MaxErrLen = TooltipRoom - len(TooltipTitle) - len(errorPrefix)
 
 // String is a one-line description, used for the console and the tooltip.
 func (s Status) String() string {
 	switch s.Kind {
 	case Failed:
-		return ErrorPrefix + s.Err
+		return errorPrefix + s.Err
 	case Sending:
 		pos := fmt.Sprintf("%.0f ft · %.0f kt · trk %03.0f",
 			s.Sample.AltM/position.FeetToMeters, s.Sample.GSKnots,
@@ -143,8 +149,9 @@ type UDPWriter interface {
 // Outputs are the destinations of the feed. At least one must be set. They
 // don't change after New; the UDP destinations are set with SetTargets.
 type Outputs struct {
-	// UDP sends ForeFlight XGPS (and XATT) messages to the targets. Leave
-	// it nil (not a nil *net.UDPConn) when there is no UDP output.
+	// UDP sends ForeFlight XGPS, XATT and XTRAFFIC messages to the
+	// targets. Leave it nil (not a nil *net.UDPConn) when there is no UDP
+	// output.
 	UDP UDPWriter
 	// Name is the simulator name in the messages.
 	Name       string
@@ -179,7 +186,7 @@ type Feed struct {
 	same    int
 	frames  frameRate
 	targets []netip.AddrPort
-	// traffic are the other aircraft, sent at TrafficHz; trafficFunc,
+	// traffic are the other aircraft, sent at trafficHz; trafficFunc,
 	// when set, makes them instead.
 	traffic     []position.Traffic
 	trafficFunc TrafficFunc
@@ -348,13 +355,13 @@ func (f *Feed) Status() Status {
 	}
 }
 
-// TrafficHz is how often the other aircraft are sent. Traffic receivers
+// trafficHz is how often the other aircraft are sent. Traffic receivers
 // report each target about once a second.
-const TrafficHz = 1
+const trafficHz = 1
 
-// MaxTraffic is how many of the other aircraft are sent, see nearest: a
+// maxTraffic is how many of the other aircraft are sent, see nearest: a
 // busy airport with injected traffic can have hundreds.
-const MaxTraffic = 50
+const maxTraffic = 50
 
 // parkedKnots is the ground speed below which a target on the ground
 // counts as parked.
@@ -542,10 +549,10 @@ func (f *Feed) sendUDP(s position.Sample) {
 	f.errs.Report(keyUDP, none)
 }
 
-// runTraffic sends the traffic at TrafficHz while positions are sent,
+// runTraffic sends the traffic at trafficHz while positions are sent,
 // until ctx is done.
 func (f *Feed) runTraffic(ctx context.Context) {
-	tick := time.NewTicker(time.Second / TrafficHz)
+	tick := time.NewTicker(time.Second / trafficHz)
 	defer tick.Stop()
 
 	for {
@@ -571,13 +578,13 @@ func (f *Feed) runTraffic(ctx context.Context) {
 	}
 }
 
-// nearest returns the MaxTraffic targets in traffic that matter most to
+// nearest returns the maxTraffic targets in traffic that matter most to
 // own, or all of them if they are no more: the airborne ones, then those moving on
 // the ground, then the parked ones, each nearest first. Hundreds parked at
 // a big airport would otherwise push out the aircraft on final, and a
 // real receiver doesn't see most of them, their transponders off.
 func nearest(own position.Sample, traffic []position.Traffic) []position.Traffic {
-	if len(traffic) <= MaxTraffic {
+	if len(traffic) <= maxTraffic {
 		return traffic
 	}
 
@@ -605,7 +612,7 @@ func nearest(own position.Sample, traffic []position.Traffic) []position.Traffic
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(dist(a), dist(b)))
 	})
 
-	return sorted[:MaxTraffic]
+	return sorted[:maxTraffic]
 }
 
 // sendTraffic sends every target in traffic to dests. Failures show in the

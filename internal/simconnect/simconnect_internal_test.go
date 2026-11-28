@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"syscall"
 	"testing"
@@ -118,10 +117,9 @@ func goldenData(t *testing.T) []byte {
 func TestBadDataLoggedOnce(t *testing.T) {
 	t.Parallel()
 
-	var out testutil.Buffer
-
+	l, out := testutil.Logger()
 	updates := 0
-	d := &dispatcher{log: log.New(&out, "", 0), h: Handlers{
+	d := &dispatcher{log: l, h: Handlers{
 		Update: func(position.Sample) { updates++ },
 		Live:   func(bool) {},
 		Ended:  func() {},
@@ -162,9 +160,8 @@ func TestBadDataLoggedOnce(t *testing.T) {
 func TestExceptionDetails(t *testing.T) {
 	t.Parallel()
 
-	var out testutil.Buffer
-
-	d := &dispatcher{log: log.New(&out, "", 0), h: Handlers{}}
+	l, out := testutil.Logger()
+	d := &dispatcher{log: l, h: Handlers{}}
 
 	full := msgException(7)
 	full[sendIDOffset], full[indexOffset] = 3, 2

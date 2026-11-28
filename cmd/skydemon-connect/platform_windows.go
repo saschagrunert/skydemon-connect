@@ -150,23 +150,7 @@ func runTray(c *config, exe string) int {
 
 	l.Printf("SkyDemonConnect %s starting (auto=%v demo=%v)", version, c.auto, c.demo)
 
-	ctx, watched := context.Background(), false
-	if c.auto {
-		ctx, watched = watchMSFS(ctx, l)
-	}
-
-	r, err := startFeed(
-		ctx,
-		c,
-		input{
-			sim:              simconnect.Run,
-			routes:           runRoutes,
-			airports:         nil,
-			msfsExited:       msfsExited(context.Background(), ctx, watched),
-			quitOnSessionEnd: sessionEndQuits(c.auto, watched),
-		},
-		l,
-	)
+	r, err := startWatched(context.Background(), c, simconnect.Run, runRoutes, l)
 	if err != nil {
 		l.Printf("startup: %v", err)
 		win.ShowError(err.Error())

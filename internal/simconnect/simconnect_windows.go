@@ -247,44 +247,25 @@ func (a *api) open(name string) (*dllConn, error) {
 	return c, nil
 }
 
-func (c *dllConn) addToDataDefinition(name, unit string) error {
-	n, err := syscall.BytePtrFromString(name)
+func (c *dllConn) addVar(define uint32, v simVar) error {
+	n, err := syscall.BytePtrFromString(v.name)
 	if err != nil {
 		return fmt.Errorf("sim var name: %w", err)
 	}
 
-	u, err := syscall.BytePtrFromString(unit)
-	if err != nil {
-		return fmt.Errorf("sim var unit: %w", err)
-	}
+	// No unit, as for strings, is passed as NULL. The pointer is converted
+	// in the call's arguments, which keeps its string alive for the call.
+	var u *byte
 
-	r, _, _ := c.a.procAddToDataDefinition.Call(c.handle, defineID,
-		uintptr(unsafe.Pointer(n)), uintptr(unsafe.Pointer(u)),
-		datatypeFloat64, 0 /* epsilon 0.0f */, unused)
-
-	return hr(r)
-}
-
-func (c *dllConn) addTrafficVar(name, unit string, datatype uint32) error {
-	n, err := syscall.BytePtrFromString(name)
-	if err != nil {
-		return fmt.Errorf("sim var name: %w", err)
-	}
-
-	// No unit, as for strings, is passed as NULL.
-	var u uintptr
-
-	if unit != "" {
-		p, err := syscall.BytePtrFromString(unit)
+	if v.unit != "" {
+		u, err = syscall.BytePtrFromString(v.unit)
 		if err != nil {
 			return fmt.Errorf("sim var unit: %w", err)
 		}
-
-		u = uintptr(unsafe.Pointer(p))
 	}
 
-	r, _, _ := c.a.procAddToDataDefinition.Call(c.handle, trafficDefineID,
-		uintptr(unsafe.Pointer(n)), u, uintptr(datatype),
+	r, _, _ := c.a.procAddToDataDefinition.Call(c.handle, uintptr(define),
+		uintptr(unsafe.Pointer(n)), uintptr(unsafe.Pointer(u)), uintptr(v.datatype),
 		0 /* epsilon 0.0f */, unused)
 
 	return hr(r)

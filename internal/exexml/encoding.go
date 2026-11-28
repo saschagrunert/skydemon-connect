@@ -105,7 +105,7 @@ func decode(b []byte) (string, encoding, error) {
 
 	switch declared {
 	case "windows-1252", "cp1252":
-		return decode1252(b), cp1252, nil
+		return Decode1252(b), cp1252, nil
 	case "iso-8859-1", "iso8859-1", "latin1", "latin-1":
 		return bytesToRunes(b), latin1, nil
 	case "", "utf-8", "utf8":
@@ -119,12 +119,9 @@ func decode(b []byte) (string, encoding, error) {
 }
 
 // Decode1252 reads b as Windows-1252, the ANSI code page of western
-// Windows, in which MSFS may write its settings.
-func Decode1252(b []byte) string { return decode1252(b) }
-
-// decode1252 maps each byte to its Windows-1252 character, which encode
-// maps back.
-func decode1252(b []byte) string {
+// Windows, in which MSFS may write its settings: each byte becomes its
+// Windows-1252 character, which encode maps back.
+func Decode1252(b []byte) string {
 	high := from1252()
 	r := make([]rune, len(b))
 

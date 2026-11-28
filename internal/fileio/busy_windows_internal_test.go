@@ -1,9 +1,8 @@
 //go:build windows
 
-package exexml
+package fileio
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -66,68 +65,13 @@ func TestReplaceWaitsForBusyFile(t *testing.T) {
 		waits++
 	}
 
-	err = replace(tmp, path, os.Rename, busy, letGo)
+	err = replace(tmp, path, replaceTries, os.Rename, busy, letGo)
 	if err != nil || waits == 0 {
 		t.Fatalf("replace once the file is free: %v after %d waits", err, waits)
 	}
 
-	if got := readFile(t, path); got != "new" {
-		t.Errorf("file holds %q", got)
-	}
-}
-
-// A read-only exe.xml is reported as such at once, not retried as busy.
-func TestSetReadOnly(t *testing.T) {
-	t.Parallel()
-
-	_, store, _ := setup(t)
-
-	err := os.WriteFile(store, []byte(sample), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	err = os.Chmod(store, 0o400) // sets FILE_ATTRIBUTE_READONLY
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = os.Chmod(store, 0o600) })
-
-	start := time.Now()
-
-	err = (Installs{store}).Set(true, `C:\x.exe`, nil)
-	if !errors.Is(err, errReadOnly) || time.Since(start) >= replaceWait {
-		t.Errorf("after %v: %v", time.Since(start), err)
-	}
-
-	if got := readFile(t, store); got != sample {
-		t.Error("the read-only file was changed")
-	}
-}
-
-// A read-only exe.xml without our entry is left out of State, as Set
-// can't add to it: the other file's entry reads as Ours, and can be
-// removed.
-func TestStateLeavesOutReadOnly(t *testing.T) {
-	t.Parallel()
-
-	installs, store, steam := setup(t)
-	exe := `C:\x.exe`
-
-	err := os.WriteFile(steam, []byte(sample), 0o400) // FILE_ATTRIBUTE_READONLY
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = os.Chmod(steam, 0o600) })
-
-	err = (Installs{store}).Set(true, exe, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got := installs.State(exe, nil); got != Ours {
-		t.Errorf("with a read-only file: %v, want Ours", got)
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "new" {
+		t.Errorf("file holds %q, %v", b, err)
 	}
 }

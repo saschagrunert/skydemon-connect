@@ -1,7 +1,6 @@
 package simconnect
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -25,7 +24,7 @@ const (
 
 	// trafficRadiusM is how far out traffic is asked for: 30 NM, about
 	// what an EFB's traffic display shows.
-	trafficRadiusM = 30 * 1852
+	trafficRadiusM = 30 * position.MetersPerNM
 	// trafficInterval is how often it is asked for, as often as traffic
 	// receivers report a target.
 	trafficInterval = time.Second
@@ -65,18 +64,12 @@ const (
 	numTrafficFloats
 )
 
-// trafficVar is one variable of the traffic definition.
-type trafficVar struct {
-	name, unit string
-	datatype   uint32
-}
-
 // trafficVars returns the traffic definition: the floats indexed by the t*
 // constants, then the ATC ID (the registration or callsign) as a string.
-func trafficVars() []trafficVar {
-	f := func(name, unit string) trafficVar { return trafficVar{name, unit, datatypeFloat64} }
+func trafficVars() []simVar {
+	f := float64Var
 
-	return []trafficVar{
+	return []simVar{
 		tLat:      f("PLANE LATITUDE", unitDegrees),
 		tLon:      f("PLANE LONGITUDE", unitDegrees),
 		tAlt:      f("PLANE ALTITUDE", "meters"),
@@ -98,13 +91,9 @@ const trafficDataLen = numTrafficFloats*8 + string32Len
 // which separate the fields of XTRAFFIC, at most 8 characters. It is ""
 // when nothing is left.
 func callsign(raw []byte) string {
-	if i := bytes.IndexByte(raw, 0); i >= 0 {
-		raw = raw[:i]
-	}
-
 	var b strings.Builder
 
-	for _, c := range strings.TrimSpace(string(raw)) {
+	for _, c := range cString(raw) {
 		if c > ' ' && c < 0x7F && c != ',' && b.Len() < maxCallsign {
 			b.WriteRune(c)
 		}
@@ -124,16 +113,8 @@ func toTraffic(data []byte) (position.Traffic, bool) {
 	var v [numTrafficFloats]float64
 
 	_, err := binary.Decode(data, binary.LittleEndian, &v)
-	if err != nil || v[tUser] != 0 || slices.ContainsFunc(v[:], notFinite) {
-		return position.Traffic{}, false
-	}
-
-	// Only to test for 0°/0°, which an object without a position has.
-	at := position.Sample{
-		Lat: v[tLat], Lon: v[tLon],
-		AltM: 0, GSKnots: 0, TrackTrue: 0, HeadingTrue: 0, Pitch: 0, Roll: 0,
-	}
-	if at.IsNullIsland() {
+	if err != nil || v[tUser] != 0 || !all(v[:], position.Finite) ||
+		position.NullIsland(v[tLat], v[tLon]) {
 		return position.Traffic{}, false
 	}
 
@@ -153,7 +134,10 @@ func toTraffic(data []byte) (position.Traffic, bool) {
 	}, true
 }
 
-func notFinite(f float64) bool { return math.IsNaN(f) || math.IsInf(f, 0) }
+// all reports whether ok holds for every one of vs.
+func all(vs []float64, ok func(float64) bool) bool {
+	return !slices.ContainsFunc(vs, func(v float64) bool { return !ok(v) })
+}
 
 // trafficKind is the traffic of one object type: the request asked for
 // last, and the last complete answer.

@@ -22,14 +22,6 @@ const (
 	quarterCircle = 90.0
 )
 
-// wrapLon maps a longitude into [-180, 180), for circles across the
-// antimeridian.
-func wrapLon(lon float64) float64 {
-	const halfCircle = 180.0
-
-	return position.Norm360(lon+halfCircle) - halfCircle
-}
-
 // at returns the sample t into a clockwise circle of 3 NM radius at 100 kt
 // and 2500 ft around lat/lon, starting due north of the centre.
 func at(lat, lon float64, t time.Duration) position.Sample {
@@ -42,7 +34,8 @@ func at(lat, lon float64, t time.Duration) position.Sample {
 
 	return position.Sample{
 		Lat: lat + radiusNM/nmPerDegree*math.Cos(a),
-		Lon: wrapLon(
+		// Across the antimeridian too.
+		Lon: position.Norm180(
 			lon + radiusNM/nmPerDegree*math.Sin(a)/math.Cos(lat/position.DegPerRad),
 		),
 		AltM:        altitudeFt * position.FeetToMeters,

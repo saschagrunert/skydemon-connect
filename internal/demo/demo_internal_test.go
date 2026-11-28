@@ -76,8 +76,4 @@ func TestAntimeridian(t *testing.T) {
 			t.Errorf("%v: longitude %v out of range", d, s.Lon)
 		}
 	}
-
-	if got := wrapLon(180.07); math.Abs(got-(-179.93)) > 1e-9 {
-		t.Errorf("wrapLon(180.07) = %v", got)
-	}
 }

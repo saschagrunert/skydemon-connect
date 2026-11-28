@@ -10,10 +10,15 @@ type Airport struct {
 	Lon   float64 // degrees, east positive
 }
 
+// WholeWorld is the least number of airports a list of the whole world
+// has, as the sim gives it: fewer, e.g. while MSFS is in its main menu, is
+// only part of it.
+const WholeWorld = 1000
+
 const (
 	// AerodromeMatchM is how far SkyDemon's aerodrome may be from the
 	// sim's: their reference points differ by a few hundred metres.
-	AerodromeMatchM = 1852
+	AerodromeMatchM = MetersPerNM
 	// nearDeg is a latitude difference too large for AerodromeMatchM: a
 	// degree is 111 km.
 	nearDeg = 0.1

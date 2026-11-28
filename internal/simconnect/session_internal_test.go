@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -60,9 +59,13 @@ type fakeConn struct {
 	closed          bool
 }
 
-func (c *fakeConn) addToDataDefinition(string, string) error { return c.defineErr }
+func (c *fakeConn) addVar(define uint32, _ simVar) error {
+	if define == trafficDefineID {
+		return c.trafficErr
+	}
 
-func (c *fakeConn) addTrafficVar(string, string, uint32) error { return c.trafficErr }
+	return c.defineErr
+}
 
 func (c *fakeConn) requestTraffic(request, objectType, radius uint32) error {
 	if c.onTraffic != nil {
@@ -200,16 +203,17 @@ func runLoop(t *testing.T, conns ...any) (string, int, string) {
 
 	var (
 		r     recorder
-		out   testutil.Buffer
 		count int
 	)
+
+	l, out := testutil.Logger()
 
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 
 		open, n := opens(t, cancel, conns...)
-		loop(ctx, log.New(&out, "", 0), open, r.handlers())
+		loop(ctx, l, open, r.handlers())
 
 		count = *n
 	})
@@ -572,10 +576,9 @@ func TestLoopSimGrace(t *testing.T) {
 func TestExceptionPerCall(t *testing.T) {
 	t.Parallel()
 
-	var out testutil.Buffer
-
+	l, out := testutil.Logger()
 	r := &recorder{}
-	d := &dispatcher{log: log.New(&out, "", 0), h: r.handlers()}
+	d := &dispatcher{log: l, h: r.handlers()}
 
 	again := msgException(7)
 	again[sendIDOffset]++ // the same call made again, e.g. the next probe

@@ -8,6 +8,8 @@ import (
 	"image"
 	"syscall"
 	"unsafe"
+
+	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // Minimal Win32 bindings for the tray UI.
@@ -55,8 +57,8 @@ var (
 const (
 	wmNull            = 0x0000
 	wmClose           = 0x0010
-	wmQueryEndSession = 0x0011
-	wmEndSession      = 0x0016
+	wmQueryEndSession = win.WMQueryEndSession
+	wmEndSession      = win.WMEndSession
 	wmSettingChange   = 0x001A
 	wmDisplayChange   = 0x007E
 	wmTimer           = 0x0113
@@ -103,32 +105,12 @@ const (
 	bytesPerMaskWord = 2
 )
 
-type wndClassEx struct {
-	Size       uint32
-	Style      uint32
-	WndProc    uintptr
-	ClsExtra   int32
-	WndExtra   int32
-	Instance   uintptr
-	Icon       uintptr
-	Cursor     uintptr
-	Background uintptr
-	MenuName   *uint16
-	ClassName  *uint16
-	IconSm     uintptr
-}
+type (
+	wndClassEx = win.WndClassEx
+	msg        = win.Msg
+)
 
 type point struct{ X, Y int32 }
-
-type msg struct {
-	Hwnd    uintptr
-	Message uint32
-	WParam  uintptr
-	LParam  uintptr
-	Time    uint32
-	Pt      point
-	Private uint32
-}
 
 // notifyIconData is NOTIFYICONDATAW in its Vista+ layout.
 type notifyIconData struct {
@@ -152,8 +134,6 @@ type notifyIconData struct {
 // Compile-time layout checks against the Windows SDK sizes on amd64.
 var (
 	_ [976]byte = [unsafe.Sizeof(notifyIconData{})]byte{}
-	_ [80]byte  = [unsafe.Sizeof(wndClassEx{})]byte{}
-	_ [48]byte  = [unsafe.Sizeof(msg{})]byte{}
 	// BITMAPINFO: the 40-byte header and one bmiColors entry.
 	_ [44]byte = [unsafe.Sizeof(bitmapInfoHeader{})]byte{}
 	_ [32]byte = [unsafe.Sizeof(iconInfo{})]byte{}

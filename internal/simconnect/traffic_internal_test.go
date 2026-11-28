@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"log"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -102,9 +102,17 @@ func TestToTrafficSkipped(t *testing.T) {
 	null := trafficFloats()
 	null[tLat], null[tLon] = 0, 0
 
+	nan := trafficFloats()
+	nan[tLat] = math.NaN()
+
+	inf := trafficFloats()
+	inf[tGS] = math.Inf(1)
+
 	for name, data := range map[string][]byte{
 		"user":        trafficBlock(t, user, "ME"),
 		"null island": trafficBlock(t, null, "X"),
+		"NaN":         trafficBlock(t, nan, "X"),
+		"infinite":    trafficBlock(t, inf, "X"),
 		"short":       trafficBlock(t, trafficFloats(), "X")[:trafficDataLen-1],
 	} {
 		if _, ok := toTraffic(data); ok {
@@ -336,10 +344,9 @@ func TestSessionTrafficRequestFails(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		var (
-			r   trafficRecorder
-			out testutil.Buffer
-		)
+		var r trafficRecorder
+
+		l, out := testutil.Logger()
 
 		c := &fakeConn{
 			requestErr: errFake,
@@ -352,7 +359,7 @@ func TestSessionTrafficRequestFails(t *testing.T) {
 			c.msgs = append(c.msgs, goldenData(t), msgQuit())
 		}
 
-		connected, err := session(t.Context(), log.New(&out, "", 0),
+		connected, err := session(t.Context(), l,
 			func(string) (conn, error) { return c, nil }, r.handlers())
 		if !connected || !errors.Is(err, errQuit) {
 			t.Errorf("connected %v, err %v", connected, err)
@@ -373,6 +380,41 @@ func TestSessionTrafficRequestFails(t *testing.T) {
 	})
 }
 
+// A traffic request that fails clears the traffic once, and no later tick
+// asks again.
+func TestTrafficTickRequestFails(t *testing.T) {
+	t.Parallel()
+
+	var r trafficRecorder
+
+	l, out := testutil.Logger()
+	c := &fakeConn{
+		requestErr: errFake,
+		onTraffic: func(_ *fakeConn, request, objectType, radius uint32) {
+			r.ask(request, objectType, radius)
+		},
+	}
+	d := &dispatcher{log: l, h: r.handlers(), connected: true}
+
+	now := time.Now()
+	for i := range 5 {
+		trafficTick(c, d, now.Add(time.Duration(i)*trafficTimeout))
+	}
+
+	want := "simconnect: no traffic: request traffic: fake"
+	if strings.Count(out.String(), want) != 1 {
+		t.Errorf("log %q, want %q once", out.String(), want)
+	}
+
+	if want = "traffic="; r.String() != want {
+		t.Errorf("events %q, want %q", r.String(), want)
+	}
+
+	if len(r.asks) != 1 || d.h.Traffic != nil {
+		t.Errorf("asked %q, want once", r.asks)
+	}
+}
+
 // Traffic that can't be defined leaves the positions: the session goes on
 // without asking for traffic.
 func TestLoopTrafficDefineFails(t *testing.T) {
@@ -382,10 +424,9 @@ func TestLoopTrafficDefineFails(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 
-		var (
-			r   trafficRecorder
-			out testutil.Buffer
-		)
+		var r trafficRecorder
+
+		l, out := testutil.Logger()
 
 		c := &fakeConn{
 			trafficErr: errFake,
@@ -395,7 +436,7 @@ func TestLoopTrafficDefineFails(t *testing.T) {
 			},
 		}
 
-		loop(ctx, log.New(&out, "", 0), opensOnce(c, cancel), r.handlers())
+		loop(ctx, l, opensOnce(c, cancel), r.handlers())
 
 		want := "simconnect: no traffic: add PLANE LATITUDE: fake"
 		if !strings.Contains(out.String(), want) {
@@ -429,12 +470,10 @@ func opensOnce(c *fakeConn, cancel func()) opener {
 func TestTrafficDataShortLogged(t *testing.T) {
 	t.Parallel()
 
-	var (
-		r   trafficRecorder
-		out testutil.Buffer
-	)
+	var r trafficRecorder
 
-	d := &dispatcher{log: log.New(&out, "", 0), h: r.handlers()}
+	l, out := testutil.Logger()
+	d := &dispatcher{log: l, h: r.handlers()}
 	_, _ = d.traffic.due(time.Now(), noAsk)
 
 	short := trafficBlock(t, trafficFloats(), "X")[:trafficDataLen-string32Len]

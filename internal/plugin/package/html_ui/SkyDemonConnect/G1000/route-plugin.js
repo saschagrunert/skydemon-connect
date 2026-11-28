@@ -46,8 +46,8 @@
   // often while SkyDemonConnect isn't running.
   const RETRY_MS = 30000;
   const MESSAGE_MS = 12000;
-  // A dialog that ends without telling, as v1's may with CLR, asks no more
-  // after this: the next route is asked about again.
+  // Should a G1000's dialog have no onClose (both have one), it is taken
+  // as closed after this.
   const DIALOG_MS = 120000;
   const METERS_PER_NM = 1852;
   // SkyDemon's aerodrome positions and the sim's differ by a few hundred
@@ -443,6 +443,7 @@
     if (plan.destination) {
       r.destinationAirport = plan.destination.icaoStruct;
     }
+    // The loader reads neither now; they are set as the EFB sets them.
     r.cruiseAltitude = altitude(highest(route));
     r.isVfr = !!route.vfr;
 
@@ -599,10 +600,11 @@
    * show the altitude of the top. One below an earlier one would be marked
    * invalid as well, and is dropped.
    *
-   * The top gets none when the next lower altitude is too close for a
-   * descent from it, e.g. the circuit altitude of a destination right
-   * after the last waypoint: that one would be marked invalid, and VNAV
-   * would plan no descent at all. Without, it plans one through the top.
+   * A point of the descent gets none when the next lower altitude is too
+   * close for a descent from it, e.g. the top with the circuit altitude of
+   * a destination right after the last waypoint: that one would be marked
+   * invalid, and VNAV would plan no descent at all. Without, it plans one
+   * through that point. The one before it is then checked the same way.
    */
   function levelConstraints(levels, atEnd, destinationFt, along) {
     const at = crossings(levels, atEnd, destinationFt);
@@ -635,24 +637,26 @@
       }
     }
 
-    // The first altitude below the top, if any, and whether a descent
-    // from the top reaches it.
-    const lower = at.findIndex((feet, i) => i > top && feet > 0);
-    const reachable =
-      lower < 0 ||
-      (at[top] - at[lower]) * METERS_PER_FT <=
-        Math.tan((MAX_DESCENT_DEG * Math.PI) / 180) *
-          (along[lower] - along[top]);
-    if (reachable) {
-      out.set(top, { climb: false, feet: at[top] });
-    }
-
-    before = at[top];
-    for (let i = top + 1; i < at.length; i++) {
-      if (at[i] > 0 && at[i] < before) {
-        out.set(i, { climb: false, feet: at[i] });
-        before = at[i];
+    // The descent: the top and each lower altitude after it, and the
+    // points of it that keep their constraint so far.
+    const slope = Math.tan((MAX_DESCENT_DEG * Math.PI) / 180);
+    const descent = [];
+    before = Infinity;
+    for (let i = top; i < at.length; i++) {
+      if (!(at[i] > 0 && at[i] < before)) {
+        continue;
       }
+      while (descent.length > 0) {
+        const j = descent[descent.length - 1];
+        if ((at[j] - at[i]) * METERS_PER_FT <= slope * (along[i] - along[j])) {
+          break;
+        }
+        out.delete(j);
+        descent.pop();
+      }
+      out.set(i, { climb: false, feet: at[i] });
+      descent.push(i);
+      before = at[i];
     }
 
     return { constraints: out, dropped };
@@ -764,9 +768,11 @@
       this.version =
         garmin && garmin.GarminPrimaryFlightPlanRouteLoader ? "v2" : "v1";
       // lastId is the route last loaded or asked about, pending the one a
-      // dialog asks about.
+      // dialog asks about. asked counts the dialogs opened, so that only
+      // the latest one's answer loads pending.
       this.lastId = null;
       this.pending = null;
+      this.asked = 0;
       // first: no route seen yet. A route saved before the flight is
       // often an old one, for another airport: only offered near its start.
       this.first = true;
@@ -866,12 +872,12 @@
 
     /** Asks whether to load route, which replaces the active flight plan. */
     ask(route) {
-      // A dialog already open loads the newest route when accepted.
-      const asking = this.pending !== null;
+      // Each route asks anew, also with a dialog open: it then names the
+      // newest, and the G1000 may have taken the dialog for a question
+      // of its own meanwhile, which drops our handlers. Only the latest
+      // dialog's answer counts.
       this.pending = route;
-      if (asking) {
-        return;
-      }
+      const seq = ++this.asked;
 
       const views = this.binder.viewService;
       if (!views) {
@@ -891,33 +897,39 @@
       });
       // The G1000 has one MessageDialog for all its questions: the handlers
       // go with the first answer, or when it is closed with CLR, which
-      // answers nothing, so that they never answer another question and
-      // the next route is asked about again.
+      // answers nothing, so that they never answer another question. Its
+      // open and setInput drop them too, for a dialog opened anew.
       const onClose = dialog.onClose;
       // Closing may come before the answer: the answer still counts.
       const closed = () => setTimeout(done, 0);
       let answered = false;
+      // The subscriptions end the handlers: v2's SubEvent has no off.
+      let acceptSub = null;
+      let closeSub = null;
       const done = () => {
         if (answered) {
           return;
         }
         answered = true;
-        dialog.onAccept.off(onAccept);
-        if (onClose && typeof onClose.off === "function") {
-          onClose.off(closed);
+        for (const sub of [acceptSub, closeSub]) {
+          if (sub && typeof sub.destroy === "function") {
+            sub.destroy();
+          }
         }
-        this.pending = null;
+        if (this.asked === seq) {
+          this.pending = null;
+        }
       };
       const onAccept = (sender, accept) => {
-        const latest = this.pending;
+        const latest = this.asked === seq ? this.pending : null;
         done();
         if (accept && latest) {
           this.load(latest);
         }
       };
-      dialog.onAccept.on(onAccept);
+      acceptSub = dialog.onAccept.on(onAccept);
       if (onClose && typeof onClose.on === "function") {
-        onClose.on(closed);
+        closeSub = onClose.on(closed);
       } else {
         setTimeout(done, DIALOG_MS);
       }

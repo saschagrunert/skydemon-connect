@@ -8,9 +8,11 @@ import (
 )
 
 const (
-	// KnotsToMetersPerSecond converts knots to m/s: a knot is 1852 m an
-	// hour.
-	KnotsToMetersPerSecond = 1852.0 / 3600
+	// MetersPerNM is a nautical mile in metres.
+	MetersPerNM = 1852
+	// KnotsToMetersPerSecond converts knots to m/s: a knot is a nautical
+	// mile an hour.
+	KnotsToMetersPerSecond = MetersPerNM / 3600.0
 	// FeetToMeters converts feet to metres.
 	FeetToMeters = 0.3048
 	// DegPerRad converts radians to degrees.
@@ -21,7 +23,8 @@ const (
 	maxLat     = 90.0
 
 	// earthRadius is the mean radius of the earth in metres; over the few
-	// metres Ahead moves, the earth's flattening doesn't matter.
+	// metres Ahead moves, or the distances DistanceM tells apart, the
+	// earth's flattening doesn't matter.
 	earthRadius = 6371008.8
 	// minCosLat keeps Ahead away from the poles, where a step east is a
 	// division by almost zero.
@@ -46,9 +49,16 @@ type Sample struct {
 
 // IsNullIsland reports whether s sits at 0°/0°, which the simulator reports
 // when it has no aircraft position.
-func (s *Sample) IsNullIsland() bool {
-	return math.Abs(s.Lat) < nullIslandDegrees && math.Abs(s.Lon) < nullIslandDegrees
+func (s *Sample) IsNullIsland() bool { return NullIsland(s.Lat, s.Lon) }
+
+// NullIsland reports whether lat/lon is 0°/0°, the position the simulator
+// reports for an aircraft without one.
+func NullIsland(lat, lon float64) bool {
+	return math.Abs(lat) < nullIslandDegrees && math.Abs(lon) < nullIslandDegrees
 }
+
+// Finite reports whether v is a number, neither NaN nor infinite.
+func Finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 // IsFinite reports whether every field of s is a number, neither NaN nor
 // infinite, so that the outputs can format it.
@@ -56,7 +66,7 @@ func (s *Sample) IsFinite() bool {
 	for _, v := range [...]float64{
 		s.Lat, s.Lon, s.AltM, s.GSKnots, s.TrackTrue, s.HeadingTrue, s.Pitch, s.Roll,
 	} {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
+		if !Finite(v) {
 			return false
 		}
 	}
@@ -88,11 +98,10 @@ func (s *Sample) Ahead(d time.Duration) Sample {
 		return out
 	}
 
-	// Across the antimeridian.
-	if lon > halfCircle {
-		lon -= fullCircle
-	} else if lon < -halfCircle {
-		lon += fullCircle
+	// Across the antimeridian; close to a pole, the step can be more
+	// than a full circle.
+	if math.Abs(lon) > halfCircle {
+		lon = Norm180(lon)
 	}
 
 	out.Lat, out.Lon = lat, lon

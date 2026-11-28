@@ -1,0 +1,132 @@
+package fileio
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+var errOther = errors.New("other")
+
+var errBusy = errors.New("busy")
+
+// Replacing a file another program has open is retried for a while.
+func TestReplaceRetries(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		fails int
+		err   error
+		calls int
+	}{
+		{"works", 0, nil, 1},
+		{"busy for a moment", 3, nil, 4},
+		{"busy for too long", replaceTries + 5, errBusy, replaceTries},
+		{"another error", 1, errOther, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			calls, slept := 0, time.Duration(0)
+			rename := func(string, string) error {
+				calls++
+				if calls <= tc.fails {
+					if errors.Is(tc.err, errOther) {
+						return errOther
+					}
+
+					return errBusy
+				}
+
+				return nil
+			}
+
+			err := replace("a", "b", replaceTries, rename,
+				func(err error) bool { return errors.Is(err, errBusy) },
+				func(d time.Duration) { slept += d })
+			if !errors.Is(err, tc.err) || calls != tc.calls {
+				t.Errorf("err %v after %d calls, want %v after %d", err, calls, tc.err, tc.calls)
+			}
+
+			if slept > time.Second {
+				t.Errorf("waited %v", slept)
+			}
+		})
+	}
+}
+
+func TestWriteFileCleansUp(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "exe.xml")
+
+	err := os.Mkdir(target, 0o750) // the rename onto a directory fails
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = Write(target, []byte("x"))
+	if err == nil {
+		t.Fatal("writing over a directory succeeded")
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("temp file left behind: %v %v", entries, err)
+	}
+}
+
+func TestReadAtMost(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		in   string
+		want error
+	}{
+		{"", nil},
+		{"abcd", nil},
+		{"abcde", ErrTooBig},
+	} {
+		b, err := ReadAtMost(strings.NewReader(tc.in), 4)
+		if !errors.Is(err, tc.want) || (err == nil && string(b) != tc.in) {
+			t.Errorf("%q: %q, %v", tc.in, b, err)
+		}
+	}
+}
+
+// What Write writes is all there, readable by others, with no file left
+// next to it.
+func TestWrite(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "plan.gfp")
+
+	for _, text := range []string{"first", "second"} {
+		err := Write(path, []byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		b, err := os.ReadFile(path)
+		if err != nil || string(b) != text {
+			t.Errorf("holds %q, %v", b, err)
+		}
+	}
+
+	info, err := os.Stat(path)
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != Mode) {
+		t.Errorf("mode %v, %v", info.Mode(), err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("files left: %v, %v", entries, err)
+	}
+}

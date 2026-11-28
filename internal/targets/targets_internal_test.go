@@ -3,7 +3,6 @@ package targets
 import (
 	"context"
 	"errors"
-	"log"
 	"net"
 	"net/netip"
 	"slices"
@@ -94,8 +93,6 @@ func TestParseErrors(t *testing.T) {
 func TestHostNameFollowed(t *testing.T) {
 	t.Parallel()
 
-	var logs testutil.Buffer
-
 	spec, err := Parse("tablet.local:5000,192.0.2.1:6000", 49002)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +100,8 @@ func TestHostNameFollowed(t *testing.T) {
 
 	var answer []netip.Addr
 
-	s := spec.Resolver(log.New(&logs, "", 0))
+	l, logs := testutil.Logger()
+	s := spec.Resolver(l)
 	s.lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
 		if host != "tablet.local" {
 			t.Errorf("lookup of %q", host)
@@ -168,14 +166,13 @@ func TestHostNameFollowed(t *testing.T) {
 func TestResolveCancelled(t *testing.T) {
 	t.Parallel()
 
-	var logs testutil.Buffer
-
 	spec, err := Parse("tablet.local:5000", 49002)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	s := spec.Resolver(log.New(&logs, "", 0))
+	l, logs := testutil.Logger()
+	s := spec.Resolver(l)
 	s.lookup = func(ctx context.Context, _ string) ([]netip.Addr, error) { return nil, ctx.Err() }
 
 	ctx, cancel := context.WithCancel(t.Context())

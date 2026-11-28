@@ -41,9 +41,9 @@ var (
 // conn is one open SimConnect connection: the DLL on Windows, a fake in
 // the tests.
 type conn interface {
-	addToDataDefinition(name, unit string) error
-	// addTrafficVar adds a variable to the traffic definition.
-	addTrafficVar(name, unit string, datatype uint32) error
+	// addVar adds a variable to the data definition define: defineID
+	// for the user's aircraft, trafficDefineID for the traffic.
+	addVar(define uint32, v simVar) error
 	// requestTraffic asks once for the objects of objectType within
 	// radius metres, answered with request.
 	requestTraffic(request, objectType, radius uint32) error
@@ -219,7 +219,7 @@ func session(ctx context.Context, l *log.Logger, open opener, h Handlers) (bool,
 	defer c.close()
 
 	for _, v := range simVars() {
-		err = c.addToDataDefinition(v.name, v.unit)
+		err = c.addVar(defineID, v)
 		if err != nil {
 			return false, fmt.Errorf("add %s: %w", v.name, err)
 		}
@@ -281,7 +281,7 @@ func airportsTick(c conn, d *dispatcher) {
 // defineTraffic sets up the traffic definition.
 func defineTraffic(c conn) error {
 	for _, v := range trafficVars() {
-		err := c.addTrafficVar(v.name, v.unit, v.datatype)
+		err := c.addVar(trafficDefineID, v)
 		if err != nil {
 			return fmt.Errorf("add %s: %w", v.name, err)
 		}

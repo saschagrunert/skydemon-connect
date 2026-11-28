@@ -130,6 +130,29 @@ func TestIsFinite(t *testing.T) {
 	}
 }
 
+func TestDistanceM(t *testing.T) {
+	t.Parallel()
+
+	// A minute of latitude is about a nautical mile; one of longitude at
+	// 60° half that; across the antimeridian the short way.
+	for _, tc := range []struct {
+		name                   string
+		lat1, lon1, lat2, lon2 float64
+		want                   float64
+	}{
+		{"same", 51, 12, 51, 12, 0},
+		{"north", 51, 12, 51 + 1.0/60, 12, 1853.2},
+		{"east at 60°", 60, 10, 60, 10 + 1.0/60, 926.6},
+		{"antimeridian", 0, 179.99, 0, -179.99, 2223.9},
+		{"antipodes", 0, 0, 0, 180, math.Pi * 6371008.8},
+	} {
+		got := position.DistanceM(tc.lat1, tc.lon1, tc.lat2, tc.lon2)
+		if math.Abs(got-tc.want) > 0.1 {
+			t.Errorf("%s: %.1f m, want %.1f", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestAhead(t *testing.T) {
 	t.Parallel()
 
@@ -153,6 +176,17 @@ func TestAhead(t *testing.T) {
 	across := ahead(position.Sample{Lat: 0.5, Lon: 179.99999, GSKnots: 500, TrackTrue: 90}, second)
 	if across.Lon > -179.99 || across.Lon < -180 {
 		t.Errorf("across the antimeridian: %+v", across)
+	}
+
+	west := ahead(position.Sample{Lat: 0.5, Lon: -179.99999, GSKnots: 500, TrackTrue: 270}, second)
+	if west.Lon < 179.99 || west.Lon > 180 {
+		t.Errorf("across the antimeridian westbound: %+v", west)
+	}
+
+	// Close to a pole, a second east is several times around.
+	polar := ahead(position.Sample{Lat: 89.9999, Lon: 179, GSKnots: 1000, TrackTrue: 90}, second)
+	if polar.Lon < -180 || polar.Lon > 180 || polar.Lon == 179 {
+		t.Errorf("close to a pole: %+v", polar)
 	}
 
 	for name, s := range map[string]position.Sample{

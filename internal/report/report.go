@@ -3,6 +3,7 @@
 package report
 
 import (
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -16,6 +17,10 @@ type Reporter struct {
 	keys   map[string]*activity
 	settle time.Duration
 	mu     sync.Mutex
+	// logMu keeps a change and its log line together, so that the log
+	// shows the changes in their order, without holding up Failing on a
+	// slow log as mu would.
+	logMu sync.Mutex
 }
 
 // activity is what a Reporter knows about one activity.
@@ -46,14 +51,17 @@ func NewSettled(l *log.Logger, settle time.Duration) *Reporter {
 // judged afresh. A logged failure it drops is logged as "what: reset", so
 // that the log doesn't end with an error that is no longer known.
 func (r *Reporter) Forget(what string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.logMu.Lock()
+	defer r.logMu.Unlock()
 
-	if state := r.keys[what]; state != nil && state.failing {
+	r.mu.Lock()
+	state := r.keys[what]
+	delete(r.keys, what)
+	r.mu.Unlock()
+
+	if state != nil && state.failing {
 		r.log.Printf("%s: reset", what)
 	}
-
-	delete(r.keys, what)
 }
 
 // Failing reports whether what counts as failing.
@@ -70,13 +78,24 @@ func (r *Reporter) Failing(what string) bool {
 // success. It logs "what: err" when what starts failing or fails with
 // another error, and "what: working again" when it stops failing.
 func (r *Reporter) Report(what string, err error) {
+	r.logMu.Lock()
+	defer r.logMu.Unlock()
+
+	if msg := r.record(what, err); msg != "" {
+		r.log.Print(msg)
+	}
+}
+
+// record records the outcome as Report, and returns what to log, "" for
+// nothing.
+func (r *Reporter) record(what string, err error) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	state := r.keys[what]
 	if state == nil {
 		if err == nil {
-			return
+			return ""
 		}
 
 		state = &activity{}
@@ -87,20 +106,22 @@ func (r *Reporter) Report(what string, err error) {
 
 	if err == nil {
 		recovered, done := state.succeeded(now, r.settle)
-		if recovered {
-			r.log.Printf("%s: working again", what)
-		}
-
 		if done {
 			delete(r.keys, what)
 		}
 
-		return
+		if recovered {
+			return what + ": working again"
+		}
+
+		return ""
 	}
 
 	if state.failed(now, r.settle, err) {
-		r.log.Printf("%s: %v", what, err)
+		return fmt.Sprintf("%s: %v", what, err)
 	}
+
+	return ""
 }
 
 // succeeded records a success at now. It reports whether that ends a

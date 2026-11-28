@@ -3,14 +3,15 @@
 package win
 
 import (
+	"errors"
 	"syscall"
 	"unsafe"
 )
 
 // MSFSRunning reports whether MSFS runs on this PC, by any user. MSFS 2020
 // counts too: by the executable's name alone, it can't be told from MSFS
-// 2024's Microsoft Store build. When the
-// processes can't be listed, it says so: then nothing is changed under it.
+// 2024's Microsoft Store build. When the processes can't be listed, also
+// partway, it says so: then nothing is changed under it.
 func MSFSRunning() bool {
 	snap, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -29,5 +30,5 @@ func MSFSRunning() bool {
 		}
 	}
 
-	return false
+	return !errors.Is(err, syscall.ERROR_NO_MORE_FILES)
 }

@@ -7,7 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
 // inFile names path in err, unless an error from the os package inside it
@@ -125,7 +126,7 @@ func save(path string, orig, before, b []byte) error {
 		return err
 	}
 
-	return writeFile(path, b)
+	return fileio.Write(path, b)
 }
 
 // unchanged returns errChanged unless path still holds orig: another
@@ -201,7 +202,7 @@ func backup(path string, orig []byte) error {
 	case err == nil && !info.Mode().IsRegular():
 		return fmt.Errorf("%s %w", filepath.Base(bak), errNotFile)
 	case errors.Is(err, fs.ErrNotExist):
-		err = writeFile(bak, orig)
+		err = fileio.Write(bak, orig)
 		if err != nil {
 			return err
 		}
@@ -216,66 +217,7 @@ func backup(path string, orig []byte) error {
 		return fmt.Errorf("%s %w", filepath.Base(prev), errNotFile)
 	}
 
-	return writeFile(prev, orig)
-}
-
-// writeFile replaces path with b atomically: a crash or a full disk leaves
-// either the old file or the new one, never a truncated one.
-func writeFile(path string, b []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("write: %w", err)
-	}
-
-	tmp := f.Name()
-
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-
-	err = errors.Join(err, f.Close())
-	if err == nil {
-		err = os.Chmod(tmp, fileMode)
-	}
-
-	if err == nil {
-		err = replace(tmp, path, os.Rename, busy, time.Sleep)
-	}
-
-	if err != nil {
-		_ = os.Remove(tmp)
-
-		return fmt.Errorf("write: %w", err)
-	}
-
-	return nil
-}
-
-// replace renames tmp to path, which replaces path, also on Windows. A
-// file another program has open, e.g. a virus scanner just checking the
-// new one, can't be replaced for a moment: busy errors are retried for
-// about a second.
-func replace(
-	tmp, path string,
-	rename func(string, string) error,
-	busy func(error) bool,
-	sleep func(time.Duration),
-) error {
-	var err error
-
-	for try := range replaceTries {
-		if try > 0 {
-			sleep(replaceWait)
-		}
-
-		err = rename(tmp, path)
-		if err == nil || !busy(err) {
-			return err
-		}
-	}
-
-	return err
+	return fileio.Write(prev, orig)
 }
 
 // readRaw returns the file's bytes; a missing file has none.

@@ -57,20 +57,7 @@ func (o *outputs) shutdown(work *sync.WaitGroup, l *log.Logger) {
 	// in the driver, e.g. of a Bluetooth port whose device is off, is
 	// still waited out.
 	closeQuietly(o.Serial)
-
-	done := make(chan struct{})
-
-	go func() {
-		work.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(shutdownWait):
-		l.Printf("shutdown: gave up waiting for background work")
-	}
-
+	waitFor(work, shutdownWait, "background work", l)
 	closeQuietly(o.UDP)
 }
 
@@ -165,6 +152,9 @@ type input struct {
 	// msfsExited reports whether the MSFS process that started the app
 	// exited; nil when it isn't watched.
 	msfsExited func() bool
+	// programData is where %PROGRAMDATA% points, below which the TDS
+	// GTNXi is looked for; "" looks for none.
+	programData string
 	// quitOnSessionEnd: the app exits when a SimConnect session ends,
 	// i.e. MSFS closed; see sessionEndQuits.
 	quitOnSessionEnd bool
@@ -213,6 +203,30 @@ func linksOf(
 // covers MSFS closing before a session started, and doesn't end the app
 // when only the connection drops.
 func sessionEndQuits(auto, msfsWatched bool) bool { return auto && !msfsWatched }
+
+// startWatched starts the feed from sim and routes, as startFeed; with
+// -auto, MSFS's exit ends it, as watchMSFS tells.
+func startWatched(
+	parent context.Context,
+	c *config,
+	sim simFunc,
+	routes routesFunc,
+	l *log.Logger,
+) (*running, error) {
+	ctx, watched := parent, false
+	if c.auto {
+		ctx, watched = watchMSFS(parent, l)
+	}
+
+	return startFeed(ctx, c, input{
+		sim:              sim,
+		routes:           routes,
+		airports:         nil,
+		msfsExited:       msfsExited(parent, ctx, watched),
+		programData:      os.Getenv("PROGRAMDATA"),
+		quitOnSessionEnd: sessionEndQuits(c.auto, watched),
+	}, l)
+}
 
 // startFeed opens the outputs and runs the feed, its input (sim, or the
 // demo with -demo) and the target refresh in the background, logging to l.
@@ -303,7 +317,7 @@ func startRoutes(
 		return
 	}
 
-	links.gtn = newGTN(os.Getenv("PROGRAMDATA"), l)
+	links.gtn = newGTN(src.programData, l)
 	w := links.gtn
 
 	// SimConnect's handlers must not block, and a short list of airports

@@ -87,25 +87,22 @@ func runConsoleUntilInterrupt(c *config, out io.Writer) error {
 		<-done
 	})
 
-	src := input{
-		sim: simconnect.Run, routes: runRoutes, airports: nil, msfsExited: nil,
-		quitOnSessionEnd: false,
-	}
-	err := runConsole(ctx, c, out, src, statusEvery)
+	err := runConsole(ctx, c, out, simconnect.Run, runRoutes, statusEvery)
 
 	close(done)
 
 	return err
 }
 
-// runConsole runs with a status line on out, redrawn every interval,
-// instead of the tray, until ctx is done or the feed asks to quit. It
-// returns why it could not start.
+// runConsole runs the feed from sim and routes with a status line on out,
+// redrawn every interval, instead of the tray, until ctx is done or the
+// feed asks to quit. It returns why it could not start.
 func runConsole(
 	ctx context.Context,
 	c *config,
 	out io.Writer,
-	src input,
+	sim simFunc,
+	routes routesFunc,
 	every time.Duration,
 ) error {
 	status := &statusLine{out: out}
@@ -114,23 +111,7 @@ func runConsole(
 	l.Printf("SkyDemonConnect %s, %d Hz", version, feed.RateHz)
 
 	// With -auto, as with the tray, MSFS's exit ends the app.
-	parent, watched := ctx, false
-	if c.auto {
-		ctx, watched = watchMSFS(ctx, l)
-	}
-
-	r, err := startFeed(
-		ctx,
-		c,
-		input{
-			sim:              src.sim,
-			routes:           src.routes,
-			airports:         nil,
-			msfsExited:       msfsExited(parent, ctx, watched),
-			quitOnSessionEnd: sessionEndQuits(c.auto, watched),
-		},
-		l,
-	)
+	r, err := startWatched(ctx, c, sim, routes, l)
 	if err != nil {
 		return err
 	}
