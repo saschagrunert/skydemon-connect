@@ -7,8 +7,8 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
-// The aircraft written into the route says what a flight plan needs of
-// it; one only referred to says nothing.
+// The route's aircraft says what a flight plan needs of it; one only
+// referred to, without its file, says nothing.
 func TestParseEquipment(t *testing.T) {
 	t.Parallel()
 
