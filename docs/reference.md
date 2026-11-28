@@ -323,6 +323,16 @@ race detector, which needs a C compiler (`make test RACE=` without);
 downloading the 650 MB MSFS SDK installer, and needs curl, unzip and
 `msiextract` from msitools.
 
+Every push to `main` builds the zip as well, and so do the weekly and
+on-demand `ci` runs of `main`: each run keeps it for 30 days as the
+artifact `SkyDemonConnect-zip`, with `SHA256SUMS`, named by
+`git describe --long`, e.g. `SkyDemonConnect-v1.2.0-3-g1a2b3c4.zip`, the
+commit after the `g`. Download it from the run's page while signed in to
+GitHub, or pick the run with `gh run list --branch main --workflow ci` and
+take its zip with `gh run download <run-id> --name SkyDemonConnect-zip`.
+The newest artifact isn't necessarily the newest commit's, as runs finish
+out of order. It has no build provenance: that comes with releases only.
+
 Pushing a `v*` tag on `main` runs CI and publishes a release with
 `SHA256SUMS` and build provenance, which `gh attestation verify` checks. A
 tag like `v1.2.0-rc.1` makes a pre-release, to try the release first. For

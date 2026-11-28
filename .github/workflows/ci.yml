@@ -137,9 +137,12 @@ jobs:
       - run: make govulncheck
 
   # The release zip, with SimConnect.dll from the pinned MSFS SDK installer
-  # (650 MB): built weekly, on demand and on a push to main that changes
-  # what goes into it or the SimConnect binding, so that a broken bundle,
-  # or a binding the real DLL rejects, shows before a tag is pushed.
+  # (650 MB): built weekly, on demand and on every push to main. Runs of
+  # main keep it as the artifact SkyDemonConnect-zip, so that each commit
+  # on main can be tried as a release would ship it. Its SimConnect.dll is
+  # tested when what goes into the zip or the SimConnect binding changed,
+  # so that a broken bundle, or a binding the real DLL rejects, shows
+  # before a tag is pushed.
   bundle:
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
@@ -147,13 +150,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      built: ${{ steps.changed.outputs.build }}
+      test-dll: ${{ steps.changed.outputs.test-dll }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0 # git describe for the version
-      # Without a diff, e.g. on a first or a forced push, it is built.
+      # Without a diff, e.g. on a first or a forced push, it is tested.
       - id: changed
         env:
           BEFORE: ${{ github.event.before }}
@@ -161,32 +164,34 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" != push ]] ||
             ! files=$(git diff --name-only "$BEFORE" HEAD 2>/dev/null) ||
             grep -qE '^(Makefile|go\.mod|LICENSE|NOTICE\.md|docs/reference\.md|internal/(zipfiles|simconnect)/|tools/|\.github/workflows/(ci|simconnect-dll)\.yml)' <<<"$files"; then
-            echo build=true >> "$GITHUB_OUTPUT"
+            echo test-dll=true >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.changed.outputs.build == 'true'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
-      # The two files make bundle keeps from the installer, which it checks
-      # again; a hit saves about 35 seconds, when the entry is younger than
-      # GitHub's 7 days. The weekly run downloads the installer, to see that
-      # it's there. release doesn't use the cache: restoring unpacks a tar
-      # that any job with the runtime token could have saved, anywhere.
-      - if: steps.changed.outputs.build == 'true'
-        id: sdk
-        run: echo "key=$(make -s sdk-cache-key)" >> "$GITHUB_OUTPUT"
-      - if: steps.changed.outputs.build == 'true' && github.event_name != 'schedule'
-        id: sdk-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # No cache, as in release: the zip is for people to run, and restoring
+      # unpacks a tar that any job with the runtime token could have saved,
+      # anywhere, e.g. a build/go-winres that make bundle would run.
+      - run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends msitools
+      # Named by git describe --long, e.g.
+      # SkyDemonConnect-v1.2.0-3-g1a2b3c4.zip, also on a tagged commit
+      # (v1.2.0-0-g...), so that it never takes the name of a release's
+      # zip, which has build provenance.
+      - run: make bundle VERSION="$(git describe --tags --always --long --dirty)"
+      - run: cd build && sha256sum SkyDemonConnect-*.zip > SHA256SUMS
+      # Of main only, also when run on demand, so that the artifacts of the
+      # name are all main's.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: build/sdk-*
-          key: ${{ steps.sdk.outputs.key }}
-      - if: steps.changed.outputs.build == 'true' && steps.sdk-cache.outputs.cache-hit != 'true'
-        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends msitools
-      - if: steps.changed.outputs.build == 'true'
-        run: make bundle
-      - if: steps.changed.outputs.build == 'true'
+          name: SkyDemonConnect-zip
+          path: |
+            build/SkyDemonConnect-*.zip
+            build/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+      - if: steps.changed.outputs.test-dll == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simconnect-dll
@@ -196,7 +201,7 @@ jobs:
 
   simconnect-dll:
     needs: bundle
-    if: needs.bundle.outputs.built == 'true'
+    if: needs.bundle.outputs.test-dll == 'true'
     uses: ./.github/workflows/simconnect-dll.yml
     with:
       artifact: simconnect-dll
