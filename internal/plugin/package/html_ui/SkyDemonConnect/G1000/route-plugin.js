@@ -27,9 +27,20 @@
   const PLUGIN_HEADER = "Skydemonconnect-Plugin";
   const ROUTE_URL =
     "http://127.0.0.1:49080/route?plugin=" + encodeURIComponent(PLUGIN_ID);
-  // The G1000 loads the EFB's route 2 s after the flight has started, which
-  // would replace ours: start asking only after that.
+  // The first request comes this long after the flight has started. The EFB
+  // app waits longer for it, to tell that a G1000 loads the routes.
   const AFTER_START_MS = 8000;
+  // The G1000 loads the EFB's route by itself, which would replace ours: v2
+  // does 2 s after the flight has started and the sim's route manager is
+  // there, whichever comes last, and holds the flight plan from then until
+  // it is done. Ours waits this long after both, and no longer than
+  // MANAGER_MS for the manager, without which v2 loads none.
+  const OWN_LOAD_MS = 5000;
+  const MANAGER_MS = 30000;
+  // A route loaded while the flight plan is being changed is refused: a
+  // load waits this long at most for it, looking every IDLE_POLL_MS.
+  const IDLE_MS = 30000;
+  const IDLE_POLL_MS = 250;
   const POLL_MS = 3000;
   // Failed connections are costly for the sim's browser engine: ask less
   // often while SkyDemonConnect isn't running.
@@ -50,6 +61,10 @@
   // elevation, rounded up to ROUND_FT.
   const CIRCUIT_FT = 1000;
   const ROUND_FT = 100;
+  // The G1000 marks an altitude invalid that needs a descent steeper than
+  // 6 degrees from the one before. Less here, as its distances differ a
+  // little from the route's.
+  const MAX_DESCENT_DEG = 5;
   // The framework's values, should an older one not export its enums.
   const PHASE = sdk.VerticalFlightPhase || {
     Climb: "Climb",
@@ -212,8 +227,8 @@
         leg.lat = p.lat;
         leg.lon = p.lon;
       }
-      // The levels per leg become constraints only where they change,
-      // after loading: see levelConstraints.
+      // The levels per leg become constraints after loading: see
+      // levelConstraints.
       r.enroute.push(leg);
     }
 
@@ -310,46 +325,109 @@
   }
 
   /**
-   * The altitude constraints for a route's levels, as a map from the index
-   * of the point to { climb, feet }. levels holds, for each point, the level
-   * of the leg to it, in feet: 0 for the start, and when there is none.
-   * atEnd holds whether that leg reaches its level only by its end.
+   * The altitude each point of a route is crossed at, in feet, 0 without
+   * one. levels holds, for each point, the level of the leg to it: 0 for
+   * the start, and when there is none. atEnd holds whether that leg changes
+   * to its level only after its start, not by it.
    *
-   * As SkyDemon's profile: a leg's level is reached by the fix where the
-   * leg starts, climbing or descending, or by the one where it ends when
-   * SkyDemon says so. None at the start: the climb after departure is the
-   * pilot's. The destination, an airport at destinationFt or NaN, is
-   * reached at circuit altitude when that is below the last leg's level.
+   * As SkyDemon's profile: a point is crossed at the level of the leg from
+   * it, climbing or descending to it before, or at the level of the leg to
+   * it when SkyDemon changes only after the point. The destination, an
+   * airport at destinationFt or NaN, is crossed at circuit altitude when
+   * that is below the last leg's level, else at none: nothing climbs to it.
    */
-  function levelConstraints(levels, atEnd, destinationFt) {
-    const out = new Map();
-    // The level of the last leg that has one: a leg without one changes
-    // nothing.
-    let before = 0;
-    for (let i = 1; i < levels.length; i++) {
-      const level = levels[i];
-      if (level <= 0) {
-        continue;
-      }
-      if (before > 0 && level !== before) {
-        // Set after the leg before's at the same fix: there, this leg's
-        // level is the one to have.
-        out.set(atEnd[i] ? i : i - 1, { climb: level > before, feet: level });
-      }
-      before = level;
+  function crossings(levels, atEnd, destinationFt) {
+    const last = levels.length - 1;
+    const out = levels.map(() => 0);
+    // The level flown: a leg without one keeps the one before.
+    let level = 0;
+    for (let i = 1; i <= last; i++) {
+      level = levels[i] > 0 ? levels[i] : level;
+      const next = i < last && levels[i + 1] > 0 ? levels[i + 1] : level;
+      out[i] = next !== level && !atEnd[i + 1] ? next : level;
     }
 
-    const last = levels.length - 1;
     if (isFinite(destinationFt) && last > 0) {
       const circuit =
         Math.ceil((destinationFt + CIRCUIT_FT) / ROUND_FT) * ROUND_FT;
-      // Otherwise a last leg reaching its level by its end keeps it.
-      if (circuit < before) {
-        out.set(last, { climb: false, feet: circuit });
-      }
+      out[last] = circuit < level ? circuit : 0;
     }
 
     return out;
+  }
+
+  /**
+   * The altitude constraints for a route's levels, as a map from the index
+   * of the point to { climb, feet }, and how many altitudes were dropped:
+   * see crossings for the arguments. along holds, for each point, the
+   * distance from the start along the route, in meters.
+   *
+   * The G1000's VNAV plans one descent, and shows its altitudes only: one
+   * above the one before it would be marked invalid. So the descent starts
+   * at the top, the last point reached climbing, which gets its altitude,
+   * as does each point after it that is crossed lower than the one before.
+   * The points before the top get climb constraints, which the G1000 keeps
+   * without showing or flying them: their rows stay empty rather than
+   * show the altitude of the top. One below an earlier one would be marked
+   * invalid as well, and is dropped.
+   *
+   * The top gets none when the next lower altitude is too close for a
+   * descent from it, e.g. the circuit altitude of a destination right
+   * after the last waypoint: that one would be marked invalid, and VNAV
+   * would plan no descent at all. Without, it plans one through the top.
+   */
+  function levelConstraints(levels, atEnd, destinationFt, along) {
+    const at = crossings(levels, atEnd, destinationFt);
+    const out = new Map();
+    let dropped = 0;
+
+    let top = 0;
+    let before = 0;
+    at.forEach((feet, i) => {
+      if (feet > 0) {
+        top = feet > before ? i : top;
+        before = feet;
+      }
+    });
+    if (top === 0) {
+      return { constraints: out, dropped };
+    }
+
+    before = 0;
+    for (let i = 1; i < top; i++) {
+      if (at[i] <= 0) {
+        continue;
+      }
+      if (at[i] >= before) {
+        out.set(i, { climb: true, feet: at[i] });
+        before = at[i];
+      } else if (at[i] !== at[i - 1]) {
+        // Counted once where it starts, not at each point it holds for.
+        dropped++;
+      }
+    }
+
+    // The first altitude below the top, if any, and whether a descent
+    // from the top reaches it.
+    const lower = at.findIndex((feet, i) => i > top && feet > 0);
+    const reachable =
+      lower < 0 ||
+      (at[top] - at[lower]) * METERS_PER_FT <=
+        Math.tan((MAX_DESCENT_DEG * Math.PI) / 180) *
+          (along[lower] - along[top]);
+    if (reachable) {
+      out.set(top, { climb: false, feet: at[top] });
+    }
+
+    before = at[top];
+    for (let i = top + 1; i < at.length; i++) {
+      if (at[i] > 0 && at[i] < before) {
+        out.set(i, { climb: false, feet: at[i] });
+        before = at[i];
+      }
+    }
+
+    return { constraints: out, dropped };
   }
 
   function isDiscontinuity(leg) {
@@ -411,14 +489,23 @@
 
   /**
    * Sets the constraints for the route's levels: see levelConstraints.
-   * Returns how many it couldn't, with no fix in the plan for them.
+   * Returns how many are missing, with no fix in the plan for them, and
+   * how many were dropped.
    */
   function setLevels(fms, route, plan) {
     const levels = route.points.map((p) => p.levelFt || 0);
-    const constraints = levelConstraints(
+    // The distance of each point from the start, along the route.
+    let meters = 0;
+    const along = route.points.map((p, i) => {
+      const from = route.points[Math.max(0, i - 1)];
+      meters += distanceM(from.lat, from.lon, p.lat, p.lon);
+      return meters;
+    });
+    const { constraints, dropped } = levelConstraints(
       levels,
       route.points.map((p) => !!p.levelAtEnd),
       plan.destination ? elevationFt(plan.destination) : NaN,
+      along,
     );
     const at = fixes(fms.getPrimaryFlightPlan(), route, plan);
 
@@ -441,7 +528,7 @@
     console.log(
       "[SkyDemonConnect] " + set + " of " + constraints.size + " altitudes set",
     );
-    return constraints.size - set;
+    return { missing: constraints.size - set, dropped };
   }
 
   class SkyDemonConnectRoutePlugin extends sdk.AvionicsPlugin {
@@ -461,10 +548,14 @@
       this.retried = null;
       // loads runs one load after the other: v1's is many steps.
       this.loads = Promise.resolve();
+      // ownLoaded is done once the G1000 has loaded its own route.
+      this.ownLoaded = ownRouteLoaded(this.version);
       console.log(
         "[SkyDemonConnect] route plugin installed in the G1000 " + this.version,
       );
-      flightStarted().then(() => this.poll());
+      flightStarted()
+        .then(() => sleep(AFTER_START_MS))
+        .then(() => this.poll());
     }
 
     async poll() {
@@ -520,19 +611,14 @@
      * unless the route is the one found at the start of the flight.
      */
     async offer(route, first) {
-      const onGround = SimVar.GetSimVarValue("SIM ON GROUND", "bool") !== 0;
-      const start = route.points[0];
-      const fromStart = distanceM(
-        SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"),
-        SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"),
-        start.lat,
-        start.lon,
-      );
+      const fromStart = distanceFromStart(route);
 
-      if (onGround && fromStart <= NEAR_START_M) {
-        // A dialog still open for an older route then loads nothing.
+      if (atStart(route)) {
+        // A dialog still open for an older route then loads nothing. Not
+        // waited for: the G1000 keeps asking meanwhile, which tells the
+        // EFB app that it loads the routes.
         this.pending = null;
-        await this.load(route);
+        this.load(route, true);
         return;
       }
 
@@ -547,6 +633,11 @@
         return;
       }
 
+      this.ask(route);
+    }
+
+    /** Asks whether to load route, which replaces the active flight plan. */
+    ask(route) {
       // A dialog already open loads the newest route when accepted.
       const asking = this.pending !== null;
       this.pending = route;
@@ -604,9 +695,12 @@
       }
     }
 
-    /** Loads route once the loads before it are done, failed or not. */
-    load(route) {
-      const run = () => this.loadNow(route);
+    /**
+     * Loads route once the loads before it are done, failed or not.
+     * unasked: without having asked, as the aircraft is at its start.
+     */
+    load(route, unasked) {
+      const run = () => this.loadNow(route, !!unasked);
       this.loads = this.loads.then(run, run);
       return this.loads;
     }
@@ -619,8 +713,10 @@
       }
     }
 
-    async loadNow(route) {
+    async loadNow(route, unasked) {
       try {
+        await this.ownLoaded;
+
         const fms = this.binder.fms;
         if (!fms || !fms.hasPrimaryFlightPlan()) {
           message("no flight plan to load " + route.name + " into", true);
@@ -633,6 +729,18 @@
           plan.departure && plan.destination
             ? ident(plan.departure) + "-" + ident(plan.destination)
             : route.name;
+
+        await idle(fms);
+        // The waits may have taken a while. A newer route seen meanwhile
+        // is loaded or asked about itself; off the ground or away from the
+        // start by now, the flight plan isn't replaced without asking.
+        if (unasked && route.id !== this.lastId) {
+          return;
+        }
+        if (unasked && !atStart(route)) {
+          this.ask(route);
+          return;
+        }
 
         const ok =
           this.version === "v2"
@@ -650,9 +758,12 @@
           without.push(ok + " of its points");
         }
         try {
-          const missing = setLevels(fms, route, plan);
+          const { missing, dropped } = setLevels(fms, route, plan);
           if (missing > 0) {
             without.push(missing + " of its altitudes");
+          }
+          if (dropped > 0) {
+            without.push(dropped + " of its altitudes before the last climb");
           }
         } catch (e) {
           without.push("its altitudes");
@@ -682,7 +793,30 @@
     }
   }
 
-  /** Waits until the flight has started and the G1000 has loaded the EFB's route. */
+  /** How far the aircraft is from the start of a route, in meters. */
+  function distanceFromStart(route) {
+    const start = route.points[0];
+    return distanceM(
+      SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"),
+      SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"),
+      start.lat,
+      start.lon,
+    );
+  }
+
+  /** Whether the aircraft is on the ground near the start of a route. */
+  function atStart(route) {
+    return (
+      SimVar.GetSimVarValue("SIM ON GROUND", "bool") !== 0 &&
+      distanceFromStart(route) <= NEAR_START_M
+    );
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Waits until the flight has started. */
   async function flightStarted() {
     if (sdk.GameStateProvider && sdk.GameState && sdk.Wait) {
       await sdk.Wait.awaitSubscribable(
@@ -691,7 +825,58 @@
         true,
       );
     }
-    await new Promise((resolve) => setTimeout(resolve, AFTER_START_MS));
+  }
+
+  /**
+   * Waits until the G1000 is done with the route it loads by itself when
+   * the flight starts, the EFB's, which would replace one loaded before it:
+   * see OWN_LOAD_MS. v1 has loaded its own by the first request. Never
+   * fails: every load waits for it.
+   */
+  async function ownRouteLoaded(version) {
+    try {
+      await flightStarted();
+
+      const managers = sdk.FlightPlanRouteManager;
+      if (
+        version !== "v2" ||
+        !managers ||
+        typeof managers.getManager !== "function"
+      ) {
+        await sleep(AFTER_START_MS);
+        return;
+      }
+
+      // The manager the G1000 waits for as well: it is one per instrument.
+      await Promise.race([
+        Promise.resolve(managers.getManager()).catch(() => {}),
+        sleep(MANAGER_MS),
+      ]);
+      await sleep(OWN_LOAD_MS);
+    } catch (e) {
+      console.error("[SkyDemonConnect] not waited for the G1000's route: " + e);
+    }
+  }
+
+  /**
+   * Waits while the flight plan is being changed as a whole, e.g. by a
+   * route the G1000 loads, for IDLE_MS at most: v2 refuses to load a route
+   * meanwhile.
+   */
+  async function idle(fms) {
+    const until = Date.now() + IDLE_MS;
+    while (Date.now() < until) {
+      const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
+      if (!fpl || typeof fpl.getBatchStack !== "function") {
+        return;
+      }
+      // Undefined without an open batch.
+      const batches = fpl.getBatchStack();
+      if (!batches || batches.length === 0) {
+        return;
+      }
+      await sleep(IDLE_POLL_MS);
+    }
   }
 
   sdk.registerPlugin(SkyDemonConnectRoutePlugin);
