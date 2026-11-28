@@ -94,7 +94,8 @@ Whether MSFS 2024 hands out multiplayer aircraft this way is not verified
 yet. The label is the aircraft's ATC ID as MSFS shows it, for airliners
 mostly the registration rather than the flight number, or `T` and its
 made-up ICAO address without one. Airborne aircraft come first, parked ones
-last. Traffic goes over
+last. Aircraft labelled `AS-GEN`, MSFS's generic AI models, are left out,
+as they exist only in your sim, not on VATSIM or IVAO. Traffic goes over
 UDP only, as NMEA on `-com` has no traffic sentences, and so does
 `-test-traffic`. `-no-traffic` turns it off.
 

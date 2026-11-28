@@ -102,9 +102,15 @@ func callsign(raw []byte) string {
 	return b.String()
 }
 
+// genericCallsign is the ATC ID of MSFS's generic AI aircraft: the
+// placeholder models of the sim's own traffic, which no other pilot or
+// network (VATSIM, IVAO) flies. It is matched against the label as sent,
+// cleaned by callsign, in any case.
+const genericCallsign = "AS-GEN"
+
 // toTraffic converts one object's data block, without its ICAO address;
-// ok is false for the user's own aircraft and for objects without a
-// position.
+// ok is false for the user's own aircraft, for objects without a position
+// and for MSFS's generic AI aircraft.
 func toTraffic(data []byte) (position.Traffic, bool) {
 	if len(data) < trafficDataLen {
 		return position.Traffic{}, false
@@ -118,11 +124,16 @@ func toTraffic(data []byte) (position.Traffic, bool) {
 		return position.Traffic{}, false
 	}
 
+	label := callsign(data[numTrafficFloats*8 : trafficDataLen])
+	if strings.EqualFold(label, genericCallsign) {
+		return position.Traffic{}, false
+	}
+
 	heading := position.Norm360(v[tHeading])
 	speed := math.Abs(v[tGS])
 
 	return position.Traffic{
-		Callsign:  callsign(data[numTrafficFloats*8 : trafficDataLen]),
+		Callsign:  label,
 		Lat:       v[tLat],
 		Lon:       v[tLon],
 		AltM:      v[tAlt],
