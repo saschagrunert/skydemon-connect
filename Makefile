@@ -42,7 +42,7 @@ BUNDLE := $(BUILD_DIR)/SkyDemonConnect-$(VERSION).zip
 # https://sdk.flightsimulator.com/msfs2024/files/sdk.json. On a mismatch,
 # make bundle prints the actual SHA-256: check that the zip came from
 # sdk.flightsimulator.com, pin it, and do the same for SimConnect.dll and
-# the EULA. ci caches both files under make sdk-cache-key.
+# the EULA.
 SDK_VERSION = 1.8.2
 SDK_URL = https://sdk.flightsimulator.com/msfs2024/files/installers/$(SDK_VERSION)/MSFS2024_SDK_Core_Installer_$(SDK_VERSION).zip
 SDK_SHA256 = 1dd575e47a9c4de3efff39bd0f9ab180602059f4a1c16913f659d018a91b5a0a
@@ -154,8 +154,8 @@ bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK (needs ms
 # The entries get SOURCE_DATE_EPOCH, or else the commit's time, so the same
 # commit gives the same zip.
 # docs/reference.md keeps its folder, so that the README's link to it works.
-# The SDK files are checked again, as they may come from an earlier build or
-# a cache; on a mismatch they are removed, to be extracted anew.
+# The SDK files are checked again, as they may come from an earlier build;
+# on a mismatch they are removed, to be extracted anew.
 $(BUNDLE): $(BINARY) $(SDK_DIR)/SimConnect.dll README.md docs/reference.md LICENSE NOTICE.md
 	@( $(call check_sha256,$(SDK_DIR)/SimConnect.dll,$(SIMCONNECT_SHA256),keep) ) && \
 		( $(call check_sha256,$(SDK_DIR)/MSFS SDK EULA.pdf,$(EULA_SHA256),keep) ) || \
@@ -183,11 +183,6 @@ $(SDK_DIR)/SimConnect.dll:
 	cp "$(SDK_DIR)/files/MSFS 2024 SDK/SimConnect SDK/lib/SimConnect.dll" $(SDK_DIR)/
 	@$(call check_sha256,$(SDK_DIR)/SimConnect.dll,$(SIMCONNECT_SHA256))
 	rm -rf $(SDK_DIR)/msi $(SDK_DIR)/files $(SDK_DIR)/sdk.zip
-
-# The key ci caches $(SDK_DIR) under: a new pin makes a new entry.
-.PHONY: sdk-cache-key
-sdk-cache-key:
-	@echo msfs-sdk-$(SDK_VERSION)-$(SDK_SHA256)-$(SIMCONNECT_SHA256)-$(EULA_SHA256)
 
 .PHONY: verify-version
 # A host build with the same -X: go version -m can't check the exe itself,
