@@ -13,9 +13,10 @@ import (
 
 // Menu command IDs.
 const (
-	idMSFS = 100
-	idLog  = 101
-	idQuit = 999
+	idMSFS   = 100
+	idLog    = 101
+	idVATSIM = 102
+	idQuit   = 999
 )
 
 // colour returns the icon colour of a state.
@@ -96,6 +97,13 @@ type menuItem struct {
 const (
 	noLogMenuText = "Open log (no log)"
 	notFoundText  = "Start with MSFS (MSFS 2024 not found)"
+	// vatsimText opens VATSIM's flight plan form, filled in; greyed out,
+	// it says why it can't, e.g. "File on VATSIM (off with -no-route)".
+	// Without a route it tells only after the click: the menu doesn't
+	// read SkyDemon's folder.
+	vatsimText    = "File on VATSIM…"
+	noVATSIMStart = "File on VATSIM ("
+	vatsimOffText = "off with -no-route"
 )
 
 // Start with MSFS menu texts.
@@ -121,6 +129,8 @@ type menuState struct {
 	msfsFound bool
 	// hasLog: there is a log file to open.
 	hasLog bool
+	// noVATSIM is why File on VATSIM can't work, "" when it can.
+	noVATSIM string
 }
 
 // menu returns the tray menu.
@@ -150,8 +160,14 @@ func menu(s *menuState) []menuItem {
 		openLog = menuItem{text: noLogMenuText}
 	}
 
+	file := menuItem{text: vatsimText, id: idVATSIM}
+	if s.noVATSIM != "" {
+		file = menuItem{text: noVATSIMStart + s.noVATSIM + ")"}
+	}
+
 	return append(items,
 		menuItem{separator: true},
+		file,
 		start,
 		openLog,
 		menuItem{separator: true},

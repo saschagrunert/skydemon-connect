@@ -27,6 +27,8 @@ type Point struct {
 	// set for the leg, else the route's level. 0 for the start, and when
 	// neither is given.
 	LevelFt int
+	// FlightLevel is whether LevelFt was given as a flight level.
+	FlightLevel bool
 	// LevelAtEnd is whether the leg reaches its level only by its end, at
 	// the point, rather than by its start: SkyDemon's LevelChange "F"
 	// rather than "B". SkyDemon sets it by itself, as its profile shows,
@@ -40,6 +42,20 @@ type Point struct {
 // Aircraft is the aircraft a route is planned for, as named in SkyDemon.
 type Aircraft struct {
 	Name, Registration, Type string
+}
+
+// Equipment is what the aircraft written into the route says for an ICAO
+// flight plan, as SkyDemon's aircraft setup has it: empty without.
+type Equipment struct {
+	// COMNAV is item 10a, e.g. "DGLOVY", Surveillance item 10b, e.g. "S".
+	COMNAV, Surveillance string
+	// PBN, COM and NAV are item 18's PBN/, COM/ and NAV/.
+	PBN, COM, NAV string
+	// HexCode is the Mode S address, e.g. "3C6DD4"; SkyDemon saves
+	// "000000" without one.
+	HexCode string
+	// MaxWeightKg is the maximum take-off mass, 0 without.
+	MaxWeightKg float64
 }
 
 // Load is what a loading point of the route's weight and balance holds.
@@ -91,11 +107,14 @@ type Performance struct {
 type Route struct {
 	Points []Point
 	// LevelFt is the planned level in feet, 0 when not given. Flight
-	// levels are given as feet, e.g. FL55 as 5500.
-	LevelFt int
+	// levels are given as feet, e.g. FL55 as 5500, with FlightLevel set.
+	LevelFt     int
+	FlightLevel bool
 	// VFR is whether the route is planned for VFR.
 	VFR      bool
 	Aircraft Aircraft
+	// Equipment is the aircraft's for a flight plan.
+	Equipment Equipment
 	// CruiseProfile names the aircraft's cruise profile planned with,
 	// e.g. "55 %".
 	CruiseProfile string
@@ -133,6 +152,13 @@ type doc struct {
 		Registration        string `xml:"Registration,attr"`
 		Type                string `xml:"Type,attr"`
 		FuelMeasurementType string `xml:"FuelMeasurementType,attr"`
+		Equipment1          string `xml:"Equipment1,attr"`
+		Equipment2          string `xml:"Equipment2,attr"`
+		PbnEquipment        string `xml:"PbnEquipment,attr"`
+		OtherCommsEquipment string `xml:"OtherCommsEquipment,attr"`
+		OtherNavEquipment   string `xml:"OtherNavEquipment,attr"`
+		HexCode             string `xml:"HexCode,attr"`
+		MaximumWeight       string `xml:"MaximumWeight,attr"`
 		// Tanks are its loading points for fuel.
 		Tanks          []named `xml:"LoadingPoints>FuelLoadingPoint"`
 		TaxiFuel       string  `xml:"TaxiFuel,attr"`
@@ -206,8 +232,10 @@ func Parse(r io.Reader) (Route, error) {
 	out := Route{
 		Points:        nil,
 		LevelFt:       level(d.Route.Level),
+		FlightLevel:   flightLevel(d.Route.Level),
 		VFR:           strings.EqualFold(d.Route.Rules, "Vfr"),
 		Aircraft:      aircraft(&d),
+		Equipment:     equipment(&d),
 		CruiseProfile: d.Route.CruiseProfile,
 		Loads:         loads(&d),
 		FuelMass:      fuelMass(&d),
@@ -233,9 +261,9 @@ func Parse(r io.Reader) (Route, error) {
 			return Route{}, fmt.Errorf("point %d: %w", len(out.Points), err)
 		}
 
-		p.LevelFt = level(leg.Level)
+		p.LevelFt, p.FlightLevel = level(leg.Level), flightLevel(leg.Level)
 		if p.LevelFt == 0 {
-			p.LevelFt = out.LevelFt
+			p.LevelFt, p.FlightLevel = out.LevelFt, out.FlightLevel
 		}
 
 		p.LevelAtEnd = strings.EqualFold(leg.LevelChange, "F")
@@ -264,6 +292,25 @@ func aircraft(d *doc) Aircraft {
 		}
 	default:
 		return Aircraft{Name: "", Registration: "", Type: ""}
+	}
+}
+
+// equipment is the aircraft's for a flight plan, empty without the
+// aircraft written into the route.
+func equipment(d *doc) Equipment {
+	a := d.Aircraft
+	if a == nil {
+		return Equipment{}
+	}
+
+	return Equipment{
+		COMNAV:       strings.TrimSpace(a.Equipment1),
+		Surveillance: strings.TrimSpace(a.Equipment2),
+		PBN:          strings.TrimSpace(a.PbnEquipment),
+		COM:          strings.TrimSpace(a.OtherCommsEquipment),
+		NAV:          strings.TrimSpace(a.OtherNavEquipment),
+		HexCode:      strings.TrimSpace(a.HexCode),
+		MaxWeightKg:  number(a.MaximumWeight),
 	}
 }
 
@@ -388,7 +435,7 @@ func point(pos, typ string) (Point, error) {
 	}
 
 	return Point{
-		Lat: lat, Lon: lon, LevelFt: 0, LevelAtEnd: false,
+		Lat: lat, Lon: lon, LevelFt: 0, FlightLevel: false, LevelAtEnd: false,
 		Aerodrome: strings.EqualFold(typ, "Aerodrome"),
 	}, nil
 }
@@ -411,6 +458,11 @@ func level(s string) int {
 	}
 
 	return v * scale
+}
+
+// flightLevel reports whether a level is given as a flight level, FL55.
+func flightLevel(s string) bool {
+	return level(s) > 0 && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(s)), "FL")
 }
 
 const (

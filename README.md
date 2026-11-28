@@ -13,7 +13,9 @@ SkyDemon [lands in the G1000](docs/reference.md#skydemon-routes-in-the-g1000),
 the [TDS GTNXi](docs/reference.md#tds-gtnxi), or
 [other avionics through the EFB](docs/reference.md#the-efb-app),
 e.g. the GNS 430; the EFB app also shows it as a pilot log, with live times
-and block times in flight, and loads its fuel and payload.
+and block times in flight, and loads its fuel and payload. For VATSIM, it
+opens VATSIM's flight plan form
+[filled in with the route](docs/reference.md#filing-on-vatsim).
 
 ## Install
 
@@ -91,8 +93,8 @@ already has the option; leave it alone, as a click removes the entry.
   [Tablets and phones](#tablets-and-phones).
 
 The tray menu, starting with MSFS (and adding it to MSFS's `exe.xml` by
-hand), the demo, traffic, SkyDemon routes in the avionics, all options,
-updating and uninstalling are described in
+hand), the demo, traffic, SkyDemon routes in the avionics and on VATSIM,
+all options, updating and uninstalling are described in
 [docs/reference.md](docs/reference.md).
 
 ## License

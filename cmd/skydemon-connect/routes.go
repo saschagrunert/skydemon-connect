@@ -20,6 +20,9 @@ type routesFunc func(ctx context.Context, c *config, links routeLinks, l *log.Lo
 type routeLinks struct {
 	// gtn writes the route for the TDS GTNXi, nil without one.
 	gtn *gtn.Writer
+	// vatsim fills in VATSIM's flight plan form with the route, nil
+	// without.
+	vatsim *vatsimForm
 	// msfsClosed reports whether the app stops because MSFS closed, and
 	// connected whether a session with MSFS is up.
 	msfsClosed, connected func() bool
@@ -103,6 +106,10 @@ func runRoutesWith(
 		if err != nil {
 			l.Printf("route: %v; set -routes to SkyDemon's Routes folder", err)
 
+			if links.vatsim != nil {
+				links.vatsim.noServer()
+			}
+
 			return
 		}
 
@@ -120,6 +127,9 @@ func runRoutesWith(
 	}
 
 	srv := routeserver.New(dir, id, l)
+	if links.vatsim != nil {
+		links.vatsim.setServer(srv)
+	}
 
 	if w != nil {
 		wg.Go(func() { srv.Watch(ctx, routeCheck, links.connected, w.SetRoute) })

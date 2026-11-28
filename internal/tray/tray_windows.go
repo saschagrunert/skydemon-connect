@@ -21,8 +21,6 @@ const (
 	timerID = 1
 	tickMS  = 1000
 	iconID  = 1
-	// shellExecuteOK: ShellExecuteW returns a value above 32 on success.
-	shellExecuteOK = 32
 	// smallIconSize is the tray icon size at 100 % scaling.
 	smallIconSize = 16
 )
@@ -48,6 +46,12 @@ type Options struct {
 	// each, e.g. "UDP: 127.0.0.1, 192.168.1.255" (the default port left
 	// out) or "NMEA: COM11 at 115200 baud".
 	Destinations func() []string
+	// VATSIM, called by "File on VATSIM…", opens VATSIM's flight plan form
+	// filled in with the newest route in the background, and hands what to
+	// tell instead to report, from any goroutine: it must not block, as the
+	// route is read only then. The tray shows that in a box of its own. Nil,
+	// with -no-route, greys the item out.
+	VATSIM func(report func(text string, isErr bool))
 	// SessionEnd, if set, is called when Windows ends the session (logoff,
 	// shutdown): the process may be ended as soon as the tray handled
 	// that, so stop the work there; Run returns too, if there is time.
@@ -67,9 +71,11 @@ const className = "SkyDemonConnectTray"
 
 type tray struct {
 	opts Options
-	// showError shows an error to the user in a box the tray window owns,
-	// or a test's own.
-	showError      func(string)
+	// showError and showInfo show an error or information to the user in
+	// a box the tray window owns, or a test's own.
+	showError, showInfo func(string)
+	// notes are what File on VATSIM tells, for the tray's thread to show.
+	notes          chan note
 	icons          map[feed.Kind]uintptr
 	hwnd           uintptr
 	taskbarCreated uintptr
@@ -100,6 +106,8 @@ type tray struct {
 	coInit bool
 	// timer: the refresh timer is set, to be killed.
 	timer bool
+	// open is opener's, set by tests.
+	open func(string) error
 }
 
 // installs returns the exe.xml files to edit.
@@ -120,7 +128,8 @@ func Run(opts *Options) error {
 	defer runtime.UnlockOSThread()
 
 	t := &tray{opts: *opts, icons: map[feed.Kind]uintptr{}}
-	t.showError = t.ownedError
+	t.showError, t.showInfo = t.ownedError, t.ownedInfo
+	t.notes = make(chan note, 1)
 
 	// ShellExecute, for Open log, may use shell extensions that need COM
 	// on this thread. The exe's manifest makes it DPI aware. S_OK and
@@ -228,6 +237,48 @@ func (t *tray) ownedError(text string) {
 	defer func() { t.modal = false }()
 
 	win.ShowErrorFor(t.hwnd, text)
+}
+
+// ownedInfo is ownedError for information.
+func (t *tray) ownedInfo(text string) {
+	t.modal = true
+	defer func() { t.modal = false }()
+
+	win.ShowInfoFor(t.hwnd, text)
+}
+
+// note is what File on VATSIM tells, from the goroutine it opens the form
+// on.
+type note struct {
+	text  string
+	isErr bool
+}
+
+// report hands a note to the tray's thread, from any goroutine, and lets
+// the window show it. A note while another waits is dropped.
+func (t *tray) report(text string, isErr bool) {
+	select {
+	case t.notes <- note{text: text, isErr: isErr}:
+		_, _, _ = procPostMessageW.Call(t.hwnd, wmNote, 0, 0)
+	default:
+	}
+}
+
+// showNote shows the note waiting, in a box the window owns; with a box
+// open already, it is only logged, so that boxes don't stack.
+func (t *tray) showNote() {
+	select {
+	case n := <-t.notes:
+		switch {
+		case t.modal:
+			t.opts.Log.Printf("tray: not shown, a box is open: %s", n.text)
+		case n.isErr:
+			t.showError(n.text)
+		default:
+			t.showInfo(n.text)
+		}
+	default:
+	}
 }
 
 func (t *tray) create() error {
@@ -488,6 +539,10 @@ func (t *tray) showMenu() {
 		state.destinations = t.opts.Destinations()
 	}
 
+	if t.opts.VATSIM == nil {
+		state.noVATSIM = vatsimOffText
+	}
+
 	if state.canStart {
 		installs := t.installs()
 		state.msfsFound = len(installs) > 0
@@ -526,9 +581,20 @@ func (t *tray) command(cmd int) {
 		t.toggleMSFS()
 	case idLog:
 		t.openLog()
+	case idVATSIM:
+		t.fileOnVATSIM()
 	case idQuit:
 		t.quit()
 	}
+}
+
+// opener opens a file or a URL: win.Open, or a test's own.
+func (t *tray) opener() func(string) error {
+	if t.open != nil {
+		return t.open
+	}
+
+	return win.Open
 }
 
 // openLog opens the log in the program registered for .log files.
@@ -539,13 +605,18 @@ func (t *tray) openLog() {
 		return
 	}
 
-	verb, path := win.UTF16Ptr("open"), win.UTF16Ptr(t.opts.LogPath)
-
-	r, _, err := procShellExecuteW.Call(0, uintptr(unsafe.Pointer(verb)),
-		uintptr(unsafe.Pointer(path)), 0, 0, swShowNormal)
-	if r <= shellExecuteOK {
-		t.opts.Log.Printf("tray: open log %s: %d, %v", t.opts.LogPath, r, err)
+	err := t.opener()(t.opts.LogPath)
+	if err != nil {
+		t.opts.Log.Printf("tray: open log %s: %v", t.opts.LogPath, err)
 		t.showError("Could not open the log " + t.opts.LogPath + ".")
+	}
+}
+
+// fileOnVATSIM opens VATSIM's flight plan form, filled in with the newest
+// route, in the default browser, in the background.
+func (t *tray) fileOnVATSIM() {
+	if t.opts.VATSIM != nil {
+		t.opts.VATSIM(t.report)
 	}
 }
 
@@ -635,6 +706,10 @@ func (t *tray) wndProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uin
 	switch {
 	case message == wmTray:
 		t.trayClick(lparam)
+
+		return 0
+	case message == wmNote:
+		t.showNote()
 
 		return 0
 	case message == wmDisplayChange, message == wmSettingChange, message == wmDpiChanged:

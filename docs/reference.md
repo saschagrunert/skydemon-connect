@@ -2,7 +2,7 @@
 
 What the [README](../README.md) leaves out: the tray menu, starting with
 MSFS, the demo, traffic, SkyDemon routes in the G1000 and the TDS GTNXi,
-updating, all options and how to build it.
+filing them on VATSIM, updating, all options and how to build it.
 
 ## Tray icon
 
@@ -13,10 +13,13 @@ updating, all options and how to build it.
 | red   | a problem, e.g. `SimConnect.dll` missing; hover for details |
 
 The menu shows the status and where positions go (UDP addresses, the COM
-port), then **Start with MSFS**, **Open log** and **Quit**. An item is greyed
-out when it can't work: **Open log** when no folder for the log was
-writable, **Start with MSFS** when no MSFS 2024 install was found or the
-exe's own path is unknown. The item says which.
+port), then [**File on VATSIM…**](#filing-on-vatsim), **Start with MSFS**,
+**Open log** and **Quit**. An item is greyed out when it can't work:
+**File on VATSIM…** with `-no-route`, **Open log** when no folder for the
+log was writable, **Start with MSFS** when no MSFS 2024 install was found
+or the exe's own path is unknown. The item says which. Without a route
+saved, or with one that can't be read, **File on VATSIM…** says so once
+clicked.
 
 In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
 During an active pause (the Pause key) the last position keeps being sent,
@@ -156,8 +159,8 @@ until the next time SkyDemonConnect runs and MSFS is closed or closes.
 A route planned on a tablet reaches the G1000 once it is opened and saved in
 SkyDemon on the PC.
 
-`-no-route` turns all of this off, also for the GTN and the EFB below, and
-leaves the plugin alone. To remove the plugin, delete the
+`-no-route` turns all of this off, also for the GTN, the EFB and VATSIM
+below, and leaves the plugin alone. To remove the plugin, delete the
 `skydemon-connect-plugin` folder from the Community folder while MSFS is
 closed, and start SkyDemonConnect with `-no-route` from then on; otherwise it
 installs the plugin again.
@@ -172,8 +175,9 @@ flight plan catalog and choose **Menu → Import → SKYDEMON**. If it isn't
 listed, restart the GTN: some versions read the folder only when they start.
 The plan has no altitudes: the GTN's format has none.
 
-The airport codes come from MSFS: SkyDemonConnect asks it for every airport
-of the world once it connects, and again when a flight starts if the answer
+The airport codes come from MSFS: SkyDemonConnect asks it for every
+airport of the world once it connects, also without the GTN, for
+[VATSIM](#filing-on-vatsim), and again when a flight starts if the answer
 in its main menu came short, and each of SkyDemon's aerodromes becomes the
 one within 1 NM, as for the G1000. Until MSFS has answered, the plan holds
 positions only, and it is written again with the codes then; a plan of the
@@ -247,6 +251,51 @@ The app then reads back what the aircraft holds and says so: some aircraft,
 e.g. with their own tablet for fuel and payload, keep theirs and take none.
 The EFB's own Mass and Balance page doesn't show weights set this way, a
 known shortcoming of MSFS 2024, though the aircraft flies with them.
+
+### Filing on VATSIM
+
+VATSIM takes flight plans on its website only. **File on VATSIM…** in the
+tray menu, or **File on VATSIM** in the EFB app, opens its flight plan
+form in the PC's default browser, filled in with the route last saved. Log
+in there if asked, check the plan, change what you like and press File;
+your pilot client, e.g. vPilot, finds the plan when you connect. The EFB
+app only asks SkyDemonConnect to open the form, on the PC: in VR, take the
+headset off for it. A web page in a browser can't make SkyDemonConnect
+open anything, and it only ever opens VATSIM's form.
+
+The plan comes from the route and the aircraft written into it, as set up
+in SkyDemon:
+
+- the callsign is the registration without its dash, e.g. DEXXX, also as
+  REG/; the type, the wake category by the maximum take-off mass (L up to
+  7000 kg, M below 136000 kg, H from there), the equipment and the
+  transponder as SkyDemon has them, S added where it lists VHF, VOR and
+  ILS (V, O and L); PBN/, COM/, NAV/ and the Mode S address as CODE/;
+- the rules are the route's, the type of flight G;
+- the departure and the destination are the ICAO codes of the sim's
+  airports at SkyDemon's first and last aerodrome, as for the GTN. The
+  sim's list of airports is kept in `%LOCALAPPDATA%\SkyDemonConnect`
+  (`airports.gz`, a few hundred KB), so that a plan filed at the desk, with
+  MSFS closed, gets the codes of the last session. Without one, e.g. for
+  a strip, or before MSFS ever answered, it is ZZZZ, with the position as
+  DEP/ or DEST/ and, as the form has no field for these, in the remarks;
+- off blocks 15 minutes from now, rounded up to 5 minutes, in UTC, with
+  its date as DOF/;
+- the cruising speed is the profile's true airspeed at the route's level,
+  an indicated one made true by 2 % per 1000 ft; the altitude is the
+  route's level, for a route without one its highest leg's;
+- the route is DCT and each point between the departure and the
+  destination as its position to the minute, e.g. `5122N01156E`;
+- the enroute time is the legs' at the profile's true airspeeds, without
+  wind, which SkyDemon doesn't save with a route; the endurance is the
+  fuel planned, after the taxi fuel, at the cruise burn, as the EFB app
+  shows it.
+
+No alternate is set. A route that only names its aircraft, without saving
+it in the route, leaves the type, the equipment, the speed and the times
+for you to fill in. The aircraft needs a registration, for the callsign,
+and a route with more than about 100 points is too long for the form's
+link: SkyDemonConnect says so instead of opening it.
 
 ## Update and uninstall
 

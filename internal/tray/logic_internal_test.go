@@ -110,13 +110,13 @@ func TestMenu(t *testing.T) {
 		texts = append(texts, item.text)
 	}
 
-	if !slices.Equal(ids, []int{idMSFS, idLog, idQuit}) {
+	if !slices.Equal(ids, []int{idVATSIM, idMSFS, idLog, idQuit}) {
 		t.Errorf("command IDs %v", ids)
 	}
 
 	want := []string{
 		"SkyDemonConnect v1.2.3", "Waiting for MSFS", "UDP: 127.0.0.1", "NMEA: COM11 at 115200",
-		"", startText, "Open log", "", "Quit",
+		"", vatsimText, startText, "Open log", "", "Quit",
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("menu %q, want %q", texts, want)
@@ -174,6 +174,28 @@ func TestMenuNoLog(t *testing.T) {
 			t.Errorf("with a log: %+v", items[i])
 		case !hasLog && items[i].id != 0:
 			t.Errorf("without a log: %+v is enabled", items[i])
+		}
+	}
+}
+
+// With -no-route, File on VATSIM is greyed out and says why.
+func TestMenuVATSIM(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		why  string
+		item menuItem
+	}{
+		{"", menuItem{text: vatsimText, id: idVATSIM}},
+		{vatsimOffText, menuItem{text: "File on VATSIM (off with -no-route)"}},
+	} {
+		items := menu(&menuState{noVATSIM: tc.why})
+
+		i := slices.IndexFunc(items, func(m menuItem) bool {
+			return strings.HasPrefix(m.text, "File on VATSIM")
+		})
+		if i < 0 || items[i] != tc.item {
+			t.Errorf("menu %+v, want %+v", items, tc.item)
 		}
 	}
 }

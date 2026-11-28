@@ -1,9 +1,51 @@
 package position
 
+import "math"
+
 // Airport is an airport of the sim's world, by its code and position.
 type Airport struct {
 	// Ident is the ICAO code, e.g. EDDP, or the sim's own for one without.
 	Ident string
 	Lat   float64 // degrees, north positive
 	Lon   float64 // degrees, east positive
+}
+
+const (
+	// AerodromeMatchM is how far SkyDemon's aerodrome may be from the
+	// sim's: their reference points differ by a few hundred metres.
+	AerodromeMatchM = 1852
+	// nearDeg is a latitude difference too large for AerodromeMatchM: a
+	// degree is 111 km.
+	nearDeg = 0.1
+)
+
+// NearestAirport is the airport nearest to lat, lon within
+// AerodromeMatchM: the sim's airport that SkyDemon's aerodrome there is.
+func NearestAirport(airports []Airport, lat, lon float64) (Airport, bool) {
+	best, bestM := Airport{Ident: "", Lat: 0, Lon: 0}, math.Inf(1)
+
+	for _, a := range airports {
+		// Far ones go without the trigonometry.
+		if math.Abs(a.Lat-lat) > nearDeg {
+			continue
+		}
+
+		if m := DistanceM(lat, lon, a.Lat, a.Lon); m < bestM {
+			best, bestM = a, m
+		}
+	}
+
+	return best, bestM <= AerodromeMatchM
+}
+
+// DistanceM is the great circle distance between two positions, in metres.
+func DistanceM(lat1, lon1, lat2, lon2 float64) float64 {
+	const rad = math.Pi / 180
+
+	const halfRad = rad / 2
+
+	sinLat, sinLon := math.Sin((lat2-lat1)*halfRad), math.Sin((lon2-lon1)*halfRad)
+	a := sinLat*sinLat + math.Cos(lat1*rad)*math.Cos(lat2*rad)*sinLon*sinLon
+
+	return 2 * earthRadius * math.Asin(math.Min(1, math.Sqrt(a)))
 }

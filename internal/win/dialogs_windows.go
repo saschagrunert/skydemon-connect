@@ -32,3 +32,7 @@ func ShowErrorFor(owner uintptr, text string) { messageBox(owner, text, mbIconEr
 
 // ShowInfo shows a modal information dialog.
 func ShowInfo(text string) { messageBox(0, text, mbIconInfo) }
+
+// ShowInfoFor shows a modal information dialog owned by the window owner,
+// which it disables while it is open.
+func ShowInfoFor(owner uintptr, text string) { messageBox(owner, text, mbIconInfo) }

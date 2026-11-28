@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -54,3 +55,8 @@ func documentsDir() (string, error) {
 
 // msfsRunning: MSFS runs on Windows only.
 func msfsRunning() bool { return false }
+
+var errNoBrowser = errors.New("no browser to open outside Windows")
+
+// openBrowser opens nothing outside Windows, where the app runs for tests.
+func openBrowser(string) error { return errNoBrowser }

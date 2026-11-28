@@ -1,0 +1,535 @@
+package vatsim_test
+
+import (
+	"errors"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
+)
+
+// now is when the tests file: off blocks at 12:25 UTC.
+func now() time.Time { return time.Date(2026, 11, 28, 13, 7, 30, 0, time.FixedZone("CET", 3600)) }
+
+// airports are the sim's, near the fixtures' aerodromes: Bonn-Hangelar
+// round starts and ends at Cologne/Bonn.
+func airports() []position.Airport {
+	return []position.Airport{
+		{Ident: "EDDP", Lat: 51.4239, Lon: 12.2364},
+		{Ident: "LKKV", Lat: 50.2030, Lon: 12.9150},
+		{Ident: "EDDK", Lat: 50.8659, Lon: 7.1427},
+	}
+}
+
+func parseFile(t *testing.T, name string) flightplan.Route {
+	t.Helper()
+
+	f, err := os.Open("../flightplan/testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = f.Close() }()
+
+	r, err := flightplan.Parse(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return r
+}
+
+func parse(t *testing.T, aircraft, route string) flightplan.Route {
+	t.Helper()
+
+	r, err := flightplan.Parse(strings.NewReader(
+		`<DivelementsFlightPlanner>` + aircraft + route + `</DivelementsFlightPlanner>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return r
+}
+
+func newPlan(t *testing.T, r *flightplan.Route, a []position.Airport, at time.Time) vatsim.Plan {
+	t.Helper()
+
+	p, err := vatsim.New(r, a, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return p
+}
+
+// query is the form's fields as the URL fills them in.
+func query(t *testing.T, p *vatsim.Plan) url.Values {
+	t.Helper()
+
+	s, err := p.URL()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u, err := url.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, rest, _ := strings.Cut(u.RawQuery, "&raw=")
+	_, routeRest, found := strings.Cut(rest, "&route=")
+
+	if u.Scheme+"://"+u.Host+u.Path != vatsim.FormURL || strings.Contains(u.RawQuery, "%20") ||
+		raw == u.RawQuery || !found || strings.Contains(routeRest, "&") {
+		t.Errorf("URL %s: raw and route not last", u)
+	}
+
+	return u.Query()
+}
+
+// form is a plan's query without raw: every field, empty but for those of
+// the name and value pairs.
+func form(pairs ...string) url.Values {
+	v := url.Values{}
+	for _, field := range []string{
+		"aircraft", "wake_category", "equipment", "transponder", "altitude", "speed",
+		"enroute_time", "fuel_time", "alternate", "rmk", "pbn", "nav", "com", "code", "route",
+	} {
+		v.Set(field, "")
+	}
+
+	for i := 0; i+1 < len(pairs); i += 2 {
+		v.Set(pairs[i], pairs[i+1])
+	}
+
+	return v
+}
+
+func TestFixtures(t *testing.T) {
+	t.Parallel()
+
+	da40 := []string{
+		"aircraft", "DA40", "wake_category", "L", "equipment", "SDGLOVY", "transponder", "S",
+	}
+	kvRoute := "DCT 5122N01156E DCT 5059N01230E DCT 5045N01250E DCT 5039N01308E"
+	bonn := "DCT 5046N00710E DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E" +
+		" DCT 5042N00625E DCT 5049N00638E"
+
+	for _, tc := range []struct {
+		file     string
+		airports []position.Airport
+		fpl      string
+		query    url.Values
+	}{
+		{
+			// The aircraft written into the route: everything but the
+			// alternate. 140 L after the taxi fuel at 13.8 L/h.
+			file:     "LeipzigHalle - Karlovy Vary.flightplan",
+			airports: airports(),
+			fpl: "(FPL-DEXXX-VG\n-DA40/L-SDGLOVY/S\n-EDDP1225\n-N0108VFR " + kvRoute + "\n" +
+				"-LKKV0057\n-DOF/261128 REG/DEXXX)",
+			query: form(append(da40, "fuel_time", "1009", "enroute_time", "0057",
+				"altitude", "2000", "speed", "108", "route", kvRoute)...),
+		},
+		{
+			// Before the sim's airports came: positions only, also in the
+			// remarks, as the form has no DEP/ and DEST/.
+			file:     "LeipzigHalle - Karlovy Vary.flightplan",
+			airports: nil,
+			fpl: "(FPL-DEXXX-VG\n-DA40/L-SDGLOVY/S\n-ZZZZ1225\n-N0108VFR " + kvRoute + "\n" +
+				"-ZZZZ0057\n-DEP/5125N01214E DEST/5012N01255E DOF/261128 REG/DEXXX)",
+			query: form(append(da40, "fuel_time", "1009", "enroute_time", "0057",
+				"altitude", "2000", "speed", "108", "route", kvRoute,
+				"rmk", "DEP 5125N01214E DEST 5012N01255E")...),
+		},
+		{
+			// The aircraft only referred to: no type, equipment, speed or
+			// times, placeholders in raw that the empty fields clear in the
+			// form. A round trip, climbing to 2300.
+			file:     "Bonn-Hangelar round.flightplan",
+			airports: airports(),
+			fpl: "(FPL-DEXXX-VG\n-ZZZZ/L-N/N\n-EDDK1225\n-N0000VFR " + bonn + "\n-EDDK\n" +
+				"-DOF/261128 REG/DEXXX)",
+			query: form("altitude", "2000", "route", bonn),
+		},
+		{
+			// No sim airports near either end, no points between.
+			file:     "Padova - TrevisoS.Angelo.flightplan",
+			airports: airports(),
+			fpl: "(FPL-DEXXX-VG\n-ZZZZ/L-N/N\n-ZZZZ1225\n-N0000VFR DCT\n-ZZZZ\n" +
+				"-DEP/4524N01151E DEST/4539N01212E DOF/261128 REG/DEXXX)",
+			query: form("altitude", "2000", "route", "DCT", "rmk", "DEP 4524N01151E DEST 4539N01212E"),
+		},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			t.Parallel()
+
+			r := parseFile(t, tc.file)
+			p := newPlan(t, &r, tc.airports, now())
+
+			if got := p.FPL(); got != tc.fpl {
+				t.Errorf("FPL\n%s\nwant\n%s", got, tc.fpl)
+			}
+
+			// raw has the points in route only.
+			got := query(t, &p)
+			if raw := strings.Replace(tc.fpl, p.Route, "DCT", 1); got.Get("raw") != raw {
+				t.Errorf("raw %q, want %q", got.Get("raw"), raw)
+			}
+
+			got.Del("raw")
+
+			if got.Encode() != tc.query.Encode() {
+				t.Errorf("query %v, want %v", got, tc.query)
+			}
+		})
+	}
+}
+
+// The URL as the browser gets it, spaces as + and the plan's lines apart,
+// for the form to read raw as it does SimBrief's; raw and route last.
+func TestURL(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
+	p := newPlan(t, &r, airports(), now())
+
+	want := "https://my.vatsim.net/pilots/flightplan?aircraft=DA40&wake_category=L" +
+		"&equipment=SDGLOVY&transponder=S&altitude=2000&speed=108&enroute_time=0057" +
+		"&fuel_time=1009&alternate=&rmk=&pbn=&nav=&com=&code=" +
+		"&raw=%28FPL-DEXXX-VG%0A-DA40%2FL-SDGLOVY%2FS%0A-EDDP1225%0A-N0108VFR+DCT" +
+		"%0A-LKKV0057%0A-DOF%2F261128+REG%2FDEXXX%29" +
+		"&route=DCT+5122N01156E+DCT+5059N01230E+DCT+5045N01250E+DCT+5039N01308E"
+
+	got, err := p.URL()
+	if err != nil || got != want {
+		t.Errorf("URL\n%s\nwant\n%s\n%v", got, want, err)
+	}
+}
+
+// The points go in route only, which keeps the URL under 2000 characters
+// up to about 100 points; beyond, there is none, rather than one a
+// browser or ShellExecute may cut.
+func TestURLLength(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
+
+	// n points a minute apart, after the start.
+	more := func(n int) {
+		for i := range n {
+			p := r.Points[1]
+			p.Lat, p.Lon = 49+float64(len(r.Points)+i)/60, 10
+
+			r.Points = slices.Insert(r.Points, 1, p)
+		}
+	}
+
+	more(90)
+
+	p := newPlan(t, &r, airports(), now())
+
+	u, err := p.URL()
+	if err != nil || len(u) > 2000 {
+		t.Errorf("%d points: %d characters, %v", len(r.Points), len(u), err)
+	}
+
+	more(40)
+
+	p = newPlan(t, &r, airports(), now())
+
+	u, err = p.URL()
+	if !errors.Is(err, vatsim.ErrTooLong) || u != "" {
+		t.Errorf("%d points: %d characters, %v", len(r.Points), len(u), err)
+	}
+}
+
+// A transponder without other equipment is one: 10a has its placeholder
+// in raw, empty in the form.
+func TestTransponderOnly(t *testing.T) {
+	t.Parallel()
+
+	r := parse(
+		t,
+		`<Aircraft Registration="D-EXXX" Type="DA40" MaximumWeight="1150" Equipment2="S" />`,
+		ifr("5000"),
+	)
+	p := newPlan(t, &r, nil, now())
+
+	q := query(t, &p)
+	if lines := strings.Split(p.FPL(), "\n-"); lines[1] != "DA40/L-N/S" ||
+		q.Get("equipment") != "" || q.Get("transponder") != "S" {
+		t.Errorf("FPL %q, query %v", p.FPL(), q)
+	}
+}
+
+// A point between that rounds to the one before it, or to the departure or
+// the destination, is left out of the route.
+func TestRouteRepeats(t *testing.T) {
+	t.Parallel()
+
+	r := parse(t, `<AircraftReference Registration="D-EXXX" />`,
+		`<PrimaryRoute Start="N450000.00 E0110000.00" Rules="Vfr">`+
+			`<RhumbLineRoute To="N450010.00 E0110010.00" />`+ // the departure's minute
+			`<RhumbLineRoute To="N451000.00 E0110000.00" />`+
+			`<RhumbLineRoute To="N451010.00 E0110000.00" />`+ // the one before's
+			`<RhumbLineRoute To="N452000.00 E0110000.00" />`+
+			`<RhumbLineRoute To="N453000.00 E0110000.00" />`+ // the destination's
+			`<RhumbLineRoute To="N453000.00 E0110000.00" /></PrimaryRoute>`)
+	p := newPlan(t, &r, nil, now())
+
+	if p.Route != "DCT 4510N01100E DCT 4520N01100E" {
+		t.Errorf("route %q", p.Route)
+	}
+}
+
+// A route needs a departure and a destination, and its aircraft a
+// registration for the callsign.
+func TestRefused(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Padova - TrevisoS.Angelo.flightplan")
+	short := r
+	short.Points = r.Points[:1]
+
+	_, err := vatsim.New(&short, nil, now())
+	if err == nil {
+		t.Error("a plan of one point")
+	}
+
+	r.Aircraft.Registration = " - "
+
+	_, err = vatsim.New(&r, nil, now())
+	if err == nil {
+		t.Error("a plan without a callsign")
+	}
+}
+
+const route = `<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome" Level="%s"` +
+	` Rules="Ifr" CruiseProfile="Cruise"><RhumbLineRoute To="N460000.00 E0110000.00" ToType="Aerodrome" />` +
+	`<WeightBalance><LoadingPoint Name="Fuel" Weight="300" /></WeightBalance></PrimaryRoute>`
+
+func ifr(level string) string { return strings.Replace(route, "%s", level, 1) }
+
+// What the aircraft written into the route says, item by item.
+func TestAircraft(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, aircraft, level string
+		// item9 to item15 are the FPL's lines, without the dash.
+		item9, item15, item16 string
+		other                 []string
+		remarks               string
+		speed, altitude       int
+		endurance             string
+	}{
+		{
+			// 60 NM at 120 kt; 300 kg less 20 at 40 an hour.
+			name: "IFR, flight level, Mode S, PBN",
+			aircraft: `<Aircraft Registration="n-172sb" Type="c172" MaximumWeight="1111" Equipment1="SDFGRY"` +
+				` Equipment2="EB1" PbnEquipment="B2 D2" OtherCommsEquipment="" OtherNavEquipment="RNVD1E2A1"` +
+				` HexCode="a1b2c3" TaxiFuel="20" FuelMeasurementType="Mass"><CruiseProfiles>` +
+				`<CruiseProfile Name="Cruise" AirspeedType="True"><Entry Level="5000" Airspeed="110" FuelBurn="40" />` +
+				`<Entry Level="7000" Airspeed="130" FuelBurn="40" /></CruiseProfile></CruiseProfiles>` +
+				`<LoadingPoints><FuelLoadingPoint Name="Fuel" /></LoadingPoints></Aircraft>`,
+			level:  "FL60",
+			item9:  "C172/L-SDFGRY/EB1",
+			item15: "N0120F060 DCT",
+			item16: "ZZZZ0030",
+			other: []string{
+				"PBN/B2D2", "NAV/RNVD1E2A1", "DEP/4500N01100E", "DEST/4600N01100E",
+				"REG/N172SB", "CODE/A1B2C3",
+			},
+			remarks:   "DEP 4500N01100E DEST 4600N01100E",
+			speed:     120,
+			altitude:  6000,
+			endurance: "0700",
+		},
+		{
+			// Indicated 100 kt at 5000 ft is 110 kt true; S is added for V,
+			// O and L; no Mode S in 000000.
+			name: "IFR, altitude, indicated airspeed, medium",
+			aircraft: `<Aircraft Registration="D-IXXX" Type="Twin Otter" MaximumWeight="7001" Equipment1="LOVDG"` +
+				` HexCode="000000"><CruiseProfiles><CruiseProfile Name="Cruise" AirspeedType="Indicated"` +
+				` Airspeed="100" FuelBurn="0" /></CruiseProfiles></Aircraft>`,
+			level:    "5000",
+			item9:    "ZZZZ/M-SLOVDG/N",
+			item15:   "N0110A050 DCT",
+			item16:   "ZZZZ0033",
+			other:    []string{"DEP/4500N01100E", "DEST/4600N01100E", "REG/DIXXX", "TYP/TWIN OTTER"},
+			remarks:  "DEP 4500N01100E DEST 4600N01100E TYP TWIN OTTER",
+			speed:    110,
+			altitude: 5000,
+		},
+		{
+			// Without a speed or a level, placeholders.
+			name: "heavy, no level",
+			aircraft: `<Aircraft Registration="N744" Type="B744" MaximumWeight="396893"` +
+				` Equipment1="SDE2E3FGHIJ2J3J4J5M1RWXY" Equipment2="LB1D1" />`,
+			item9:   "B744/H-SDE2E3FGHIJ2J3J4J5M1RWXY/LB1D1",
+			item15:  "N0000A000 DCT",
+			item16:  "ZZZZ",
+			other:   []string{"DEP/4500N01100E", "DEST/4600N01100E", "REG/N744"},
+			remarks: "DEP 4500N01100E DEST 4600N01100E",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := parse(t, tc.aircraft, ifr(tc.level))
+			p := newPlan(t, &r, nil, now())
+			lines := strings.Split(p.FPL(), "\n-")
+
+			if len(lines) != 6 || lines[1] != tc.item9 || lines[3] != tc.item15 ||
+				lines[4] != tc.item16 {
+				t.Errorf("FPL %q", p.FPL())
+			}
+
+			other := slices.DeleteFunc(slices.Clone(p.Other), func(s string) bool {
+				return strings.HasPrefix(s, "DOF/")
+			})
+			if !slices.Equal(other, tc.other) || p.Remarks != tc.remarks ||
+				p.SpeedKt != tc.speed || p.LevelFt != tc.altitude {
+				t.Errorf("other %q, remarks %q, speed %d, level %d",
+					p.Other, p.Remarks, p.SpeedKt, p.LevelFt)
+			}
+
+			if q := query(t, &p); q.Get("fuel_time") != tc.endurance || q.Get("rmk") != tc.remarks {
+				t.Errorf("query %v", q)
+			}
+		})
+	}
+}
+
+// Off blocks 15 minutes from now, rounded up to 5, in UTC, with its date.
+func TestOffBlock(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Padova - TrevisoS.Angelo.flightplan")
+
+	for _, tc := range []struct {
+		now       time.Time
+		time, dof string
+	}{
+		{time.Date(2026, 11, 28, 12, 10, 0, 0, time.UTC), "1225", "261128"},
+		{time.Date(2026, 11, 28, 12, 10, 1, 0, time.UTC), "1230", "261128"},
+		{time.Date(2026, 12, 31, 23, 50, 0, 0, time.UTC), "0005", "270101"},
+		{time.Date(2027, 1, 1, 0, 30, 0, 0, time.FixedZone("CET", 3600)), "2345", "261231"},
+	} {
+		p := newPlan(t, &r, nil, tc.now)
+		lines := strings.Split(p.FPL(), "\n-")
+
+		if lines[2] != "ZZZZ"+tc.time || !slices.Contains(p.Other, "DOF/"+tc.dof) {
+			t.Errorf("%v: %q", tc.now, p.FPL())
+		}
+	}
+}
+
+// Only an ICAO code is one: the sim has codes of its own for strips
+// without, and an airport over a nautical mile away is another.
+func TestAerodromes(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Padova - TrevisoS.Angelo.flightplan")
+
+	start, end := r.Points[0], r.Points[1]
+	p := newPlan(t, &r, []position.Airport{
+		{Ident: "LI12", Lat: start.Lat, Lon: start.Lon},
+		{Ident: "LIPH", Lat: end.Lat + 0.02, Lon: end.Lon},
+	}, now())
+
+	if p.Departure != "ZZZZ" || p.Destination != "ZZZZ" {
+		t.Errorf("departure %s, destination %s", p.Departure, p.Destination)
+	}
+
+	p = newPlan(t, &r, []position.Airport{
+		{Ident: "LIPU", Lat: start.Lat, Lon: start.Lon},
+		{Ident: "LIPH", Lat: end.Lat + 0.01, Lon: end.Lon},
+	}, now())
+
+	if p.Departure != "LIPU" || p.Destination != "LIPH" || p.Remarks != "" ||
+		slices.ContainsFunc(p.Other, func(s string) bool { return strings.HasPrefix(s, "DE") }) {
+		t.Errorf("plan %+v", p)
+	}
+}
+
+// Coordinates round to the minute, also up into the next degree, and
+// carry their hemisphere.
+func TestCoordinates(t *testing.T) {
+	t.Parallel()
+
+	r := parse(t, `<AircraftReference Registration="D-EXXX" />`,
+		`<PrimaryRoute Start="S334649.50 W0701442.00" Rules="Vfr">`+
+			`<RhumbLineRoute To="N505959.90 E0075930.00" /><RhumbLineRoute To="S000029.00 W0000031.00" />`+
+			`<RhumbLineRoute To="N000000.00 E0000000.00" /></PrimaryRoute>`)
+	p := newPlan(t, &r, nil, now())
+
+	if p.Route != "DCT 5100N00800E DCT 0000S00001W" ||
+		!slices.Contains(p.Other, "DEP/3347S07015W") || p.LevelFt != 0 {
+		t.Errorf("plan %+v", p)
+	}
+
+	q := query(t, &p)
+	if q.Get("altitude") != "" || q.Get("speed") != "" || q.Get("fuel_time") != "" {
+		t.Errorf("query %v", q)
+	}
+}
+
+// An IFR route at MSL, with altitudes for its legs, is planned at the
+// highest, a flight level as given; without any, item 15 has placeholders.
+func TestIFRLevels(t *testing.T) {
+	t.Parallel()
+
+	const aircraft = `<Aircraft Registration="D-EXXX"><CruiseProfiles>` +
+		`<CruiseProfile Name="Cruise" AirspeedType="True" Airspeed="100" FuelBurn="20" />` +
+		`</CruiseProfiles></Aircraft>`
+
+	for _, tc := range []struct {
+		name, legs  string
+		item15, alt string
+	}{
+		{
+			name: "altitudes",
+			legs: `<RhumbLineRoute To="N451000.00 E0110000.00" Level="3500" />` +
+				`<RhumbLineRoute To="N452000.00 E0110000.00" Level="4500" />`,
+			item15: "N0100A045 DCT 4510N01100E", alt: "4500",
+		},
+		{
+			name: "flight level",
+			legs: `<RhumbLineRoute To="N451000.00 E0110000.00" Level="4500" />` +
+				`<RhumbLineRoute To="N452000.00 E0110000.00" Level="FL65" />`,
+			item15: "N0100F065 DCT 4510N01100E", alt: "6500",
+		},
+		{
+			name:   "none",
+			legs:   `<RhumbLineRoute To="N451000.00 E0110000.00" />`,
+			item15: "N0100A000 DCT", alt: "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := parse(t, aircraft, `<PrimaryRoute Start="N450000.00 E0110000.00" Level="MSL"`+
+				` Rules="Ifr" CruiseProfile="Cruise">`+tc.legs+`</PrimaryRoute>`)
+			p := newPlan(t, &r, nil, now())
+
+			lines := strings.Split(p.FPL(), "\n-")
+			if len(lines) != 6 || lines[3] != tc.item15 || lines[1] != "ZZZZ/L-N/N" {
+				t.Errorf("FPL %q", p.FPL())
+			}
+
+			q := query(t, &p)
+			if q.Get("altitude") != tc.alt || q.Get("speed") != "100" || q.Get("aircraft") != "" ||
+				!q.Has("wake_category") || q.Get("wake_category") != "" {
+				t.Errorf("query %v", q)
+			}
+		})
+	}
+}
