@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DivelementsFlightPlanner>
+  <AircraftReference Name="Diamond DA40D" Registration="D-EXXX" />
+  <PrimaryRoute CourseType="GreatCircle" Start="N512526.35 E0121411.00" StartType="Aerodrome" Level="2000" CruiseProfile="55 %" Rules="Vfr" PlannedFuel="0">
+    <RhumbLineRoute To="N512147.00 E0115627.00" ToType="Aerodrome" Level="MSL" LevelChange="B" />
+    <RhumbLineRoute To="N505854.55 E0123022.90" ToType="Aerodrome" Level="MSL" LevelChange="B" />
+    <RhumbLineRoute To="N504450.60 E0125014.30" ToType="Aerodrome" Level="2300" LevelChange="B" />
+    <RhumbLineRoute To="N503837.70 E0130735.00" ToType="Aerodrome" Level="2900" LevelChange="B" />
+    <RhumbLineRoute To="N501211.00 E0125454.00" ToType="Aerodrome" Level="4300" LevelChange="B" />
+    <ReferencedAirfields />
+  </PrimaryRoute>
+</DivelementsFlightPlanner>

@@ -114,6 +114,16 @@ aerodromes becomes the sim's airport within 1 NM, the first and last one the
 departure and destination; every other point becomes a user waypoint
 `SKD…`. Runways, circuits and procedures aren't carried over.
 
+The altitudes of the legs become altitude constraints where they change, as
+in SkyDemon's profile: a leg's altitude is reached by the waypoint where the
+leg starts, climbing or descending, or, if SkyDemon plans it so, by the one
+where it ends, e.g. a climb that airspace only allows after the waypoint.
+The destination, if it is one of the sim's airports, gets its circuit
+altitude, its elevation plus 1000 ft rounded up to 100 ft, when that is below
+the last leg's altitude; VNAV then plans the descent to it. The climb after
+departure stays yours, and VNAV only flies descents. In the MSFS 2024 G1000
+the highest altitude is also the cruise altitude.
+
 It works with two parts:
 
 - SkyDemonConnect reads the newest `.flightplan` in `SkyDemon\Routes` in
@@ -150,6 +160,7 @@ goes to its flight plan folder, `%PROGRAMDATA%\TDS\GTNXi\FPL`, as
 newest route, and again each time a route is saved. On the GTN, open the
 flight plan catalog and choose **Menu → Import → SKYDEMON**. If it isn't
 listed, restart the GTN: some versions read the folder only when they start.
+The plan has no altitudes: the GTN's format has none.
 
 The airport codes come from MSFS: SkyDemonConnect asks it for every airport
 of the world once it connects, and again when a flight starts if the answer
