@@ -114,10 +114,24 @@ C182T:
   In flight the G1000 then flies to the nearest leg. A route saved before
   the flight, likely one for another day, is only loaded at its start.
 
-SkyDemon saves positions only, no names or airport codes. Each of its
-aerodromes becomes the sim's airport within 1 NM, the first and last one the
-departure and destination; every other point becomes a user waypoint
-`SKD…`. Runways, circuits and procedures aren't carried over.
+SkyDemon saves positions only, no names or airport codes, but what each
+point is. Each of its aerodromes becomes the sim's airport within 1 NM, the
+first and last one the departure and destination; each radio aid the sim's
+nearest VOR or NDB within 0.25 NM; and any other point, e.g. a reporting
+point or an IFR waypoint, the sim's nearest waypoint, VOR or NDB within
+0.1 NM, as SkyDemon places it on one. Within 10 m of each other, a VOR goes
+before an NDB, and for other points a waypoint before both. That finds a
+VOR or NDB, an IFR waypoint such as ERUKI, and a VFR reporting point only
+where the sim has one there among its waypoints. Every other point becomes
+a user waypoint `SKD…`, as does one on the same navaid or waypoint as the
+point before. Runways, circuits and procedures aren't carried over.
+
+When MSFS doesn't answer the search for a navaid or waypoint within 10
+seconds, e.g. while it still loads its data as the flight starts, that
+point stays a user waypoint, and after two such points the rest of the
+route's do; the MFD says so. On the ground at the route's start the G1000
+then loads it once more, and the EFB app below, if it sent the route by
+itself, sends it once more when the points are found.
 
 The altitudes of the legs go to the waypoints, as in SkyDemon's profile: a
 waypoint is crossed at the altitude of the leg that starts there, climbing or
@@ -182,7 +196,9 @@ in its main menu came short, and each of SkyDemon's aerodromes becomes the
 one within 1 NM, as for the G1000. Until MSFS has answered, the plan holds
 positions only, and it is written again with the codes then; a plan of the
 same route with more codes is kept until MSFS's whole list came. The log
-says which (`route: … for the GTN`).
+says which (`route: … for the GTN`). The other points stay positions: the
+GTN gets no navaids or waypoints, which would need MSFS's list of all of
+them.
 
 ### The EFB app
 
@@ -193,7 +209,8 @@ every aircraft. Its page shows the route last saved, as a pilot log:
   airspeed, true or indicated as the profile has it, and fuel burn at the
   route's altitude, the climb and the descent;
 - each leg with its altitude, magnetic track, distance and the profile's
-  airspeed at that altitude;
+  airspeed at that altitude, to the airport, navaid or waypoint found as
+  for the G1000, else to a position;
 - the fuel and payload planned, and the endurance at the cruise burn
   after the taxi fuel.
 
@@ -222,12 +239,13 @@ avionics that take routes from the EFB:
   notification; open the app and tap **Send to avionics**. It also sends a
   route saved before the flight, which is only sent by itself at its start.
 
-The page says whether and when the route was sent, with a green dot;
-**Send again** sends it once more, e.g. after the flight plan was changed in
-the avionics. In an aircraft whose G1000 loads the routes, the app sends
+The page says whether and when the route was sent, with a green dot; **Send
+again** sends it once more, e.g. after the flight plan was changed in the
+avionics. In an aircraft whose G1000 loads the routes, the app sends
 nothing: the G1000 plugin loads them, with their altitudes. The avionics get
-the route as the EFB would send it, the highest altitude as the cruise
-altitude and no altitudes per leg.
+the route as the EFB would send it, with the airports, navaids and waypoints
+found as for the G1000, the highest altitude as the cruise altitude and no
+altitudes per leg.
 
 #### Fuel and payload
 

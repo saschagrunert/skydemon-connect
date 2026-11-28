@@ -102,6 +102,50 @@ func TestRouteLevels(t *testing.T) {
 	}
 }
 
+// Each point comes with SkyDemon's type, by which the avionics look for a
+// navaid or a waypoint at it: a new type is a new route for them.
+func TestRouteTypes(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	now := time.Now()
+	path := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
+
+	var out testutil.Buffer
+
+	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+
+	if len(r.Points) != 8 || r.Points[2].Type != "ReportingPoint" ||
+		r.Points[6].Type != "RadioAid" || r.Points[6].Aerodrome || r.Points[7].Type != "Aerodrome" {
+		t.Fatalf("route %+v", r)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.WriteFile(
+		path,
+		[]byte(strings.Replace(string(b), `ToType="RadioAid"`, `ToType="Unknown"`, 1)),
+		0o600,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Chtimes(path, now.Add(time.Second), now.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	retyped := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if retyped.ID == r.ID || retyped.Points[6].Type != "Unknown" {
+		t.Errorf("type changed: %+v", retyped)
+	}
+}
+
 // The aircraft and the weight and balance come with the route; a change to
 // them alone keeps its ID, so the avionics aren't offered it again.
 func TestRouteLoads(t *testing.T) {
@@ -180,7 +224,7 @@ func TestNewestRoute(t *testing.T) {
 	r := decode(t, rec)
 
 	if r.Name != "Padova - TrevisoS.Angelo" || len(r.Points) != 2 || !r.Points[0].Aerodrome ||
-		r.Points[0].LevelFt != 0 || r.Points[1].LevelFt != 2000 ||
+		r.Points[0].LevelFt != 0 || r.Points[1].LevelFt != 2000 || r.Points[1].Type != "Aerodrome" ||
 		r.LevelFt != 2000 || !r.VFR || r.ID == "" {
 		t.Errorf("route %+v", r)
 	}

@@ -48,6 +48,10 @@ type Point struct {
 	// its start.
 	LevelAtEnd bool `json:"levelAtEnd"`
 	Aerodrome  bool `json:"aerodrome"`
+	// Type is what SkyDemon has the point as, e.g. Aerodrome, RadioAid,
+	// ReportingPoint or Unknown: the avionics look for a navaid or a
+	// waypoint at it.
+	Type string `json:"type"`
 }
 
 // Aircraft is the aircraft a route is planned for, as named in SkyDemon.
@@ -100,8 +104,8 @@ const (
 // Route is a route as the plugin takes it.
 type Route struct {
 	// ID changes with what the avionics get, the points, their levels and
-	// the rules: the plugin loads a route once, also when only its weight
-	// and balance changed.
+	// types and the rules: the plugin loads a route once, also when only
+	// its weight and balance changed.
 	ID string `json:"id"`
 	// Name is the file's name without .flightplan, as SkyDemon names
 	// routes, e.g. "Padova - TrevisoS.Angelo".
@@ -556,7 +560,7 @@ func load(path string) (*Route, error) {
 		out.Points = append(out.Points,
 			Point{
 				Lat: p.Lat, Lon: p.Lon, LevelFt: p.LevelFt, LevelAtEnd: p.LevelAtEnd,
-				Aerodrome: p.Aerodrome,
+				Aerodrome: p.Aerodrome, Type: p.Type,
 			})
 	}
 

@@ -37,6 +37,9 @@ type Point struct {
 	LevelAtEnd bool
 	// Aerodrome is whether SkyDemon has the point as an aerodrome.
 	Aerodrome bool
+	// Type is what SkyDemon has the point as, e.g. Aerodrome, RadioAid,
+	// ReportingPoint or Unknown.
+	Type string
 }
 
 // Aircraft is the aircraft a route is planned for, as named in SkyDemon.
@@ -437,6 +440,7 @@ func point(pos, typ string) (Point, error) {
 	return Point{
 		Lat: lat, Lon: lon, LevelFt: 0, FlightLevel: false, LevelAtEnd: false,
 		Aerodrome: strings.EqualFold(typ, "Aerodrome"),
+		Type:      typ,
 	}, nil
 }
 

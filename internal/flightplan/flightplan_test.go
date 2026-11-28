@@ -265,6 +265,26 @@ func TestParseLoadsWithoutAircraft(t *testing.T) {
 	}
 }
 
+// SkyDemon tells what each point is, the avionics look for it by that.
+func TestParseTypes(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Bonn-Hangelar round.flightplan")
+
+	types := make([]string, 0, len(r.Points))
+	for _, p := range r.Points {
+		types = append(types, p.Type)
+	}
+
+	want := []string{
+		"Aerodrome", "Aerodrome", "ReportingPoint", "ReportingPoint", "ReportingPoint",
+		"Aerodrome", "RadioAid", "Aerodrome",
+	}
+	if !slices.Equal(types, want) || r.Points[6].Aerodrome || !r.Points[5].Aerodrome {
+		t.Errorf("types %v, want %v", types, want)
+	}
+}
+
 func TestParseDirect(t *testing.T) {
 	t.Parallel()
 
