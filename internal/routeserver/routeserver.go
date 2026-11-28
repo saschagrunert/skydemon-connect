@@ -39,9 +39,14 @@ var errTooBig = errors.New("larger than 1 MiB, not a SkyDemon route")
 
 // Point is a point of a route as the plugin takes it.
 type Point struct {
-	Lat       float64 `json:"lat"`
-	Lon       float64 `json:"lon"`
-	Aerodrome bool    `json:"aerodrome"`
+	Lat float64 `json:"lat"`
+	Lon float64 `json:"lon"`
+	// LevelFt is the altitude of the leg to the point, 0 for the start.
+	LevelFt int `json:"levelFt"`
+	// LevelAtEnd is whether the leg reaches it only by its end, not by
+	// its start.
+	LevelAtEnd bool `json:"levelAtEnd"`
+	Aerodrome  bool `json:"aerodrome"`
 }
 
 // Route is a route as the plugin takes it.
@@ -421,7 +426,11 @@ func load(path string) (*Route, error) {
 	}
 
 	for _, p := range plan.Points {
-		out.Points = append(out.Points, Point{Lat: p.Lat, Lon: p.Lon, Aerodrome: p.Aerodrome})
+		out.Points = append(out.Points,
+			Point{
+				Lat: p.Lat, Lon: p.Lon, LevelFt: p.LevelFt, LevelAtEnd: p.LevelAtEnd,
+				Aerodrome: p.Aerodrome,
+			})
 	}
 
 	return out, nil

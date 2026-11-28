@@ -3,6 +3,7 @@ package flightplan_test
 import (
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,6 +52,58 @@ func TestParse(t *testing.T) {
 		if !near(p.Lat, w.Lat) || !near(p.Lon, w.Lon) || p.Aerodrome != w.Aerodrome {
 			t.Errorf("point %d: %+v, want %+v", i, p, want[i])
 		}
+	}
+}
+
+// A leg's level is its own where set, else the route's: Holzdorf has none of
+// its own, Maastricht 1500 to the first point, the route's 2000 to the
+// second, then 1300, Karlovy Vary climbs over aerodromes on the way.
+func TestParseLegLevels(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		file   string
+		levels []int
+		atEnd  []int // the points whose leg reaches its level only there
+	}{
+		{
+			file:   "LeipzigHalle - Holzdorf.flightplan",
+			levels: []int{0, 2000, 2000, 2000, 2000},
+		},
+		{
+			file:   "Moenchengladbach - MAASTRICHTMaastricht Aachen.flightplan",
+			levels: []int{0, 1500, 2000, 1300, 1300, 1300, 1300, 1300, 1300},
+			atEnd:  []int{2, 4, 5, 6, 7, 8},
+		},
+		{
+			file:   "LeipzigHalle - Karlovy Vary.flightplan",
+			levels: []int{0, 2000, 2000, 2300, 2900, 4300},
+		},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			t.Parallel()
+
+			r := parseFile(t, tc.file)
+
+			levels := make([]int, 0, len(r.Points))
+			atEnd := []int(nil)
+
+			for i, p := range r.Points {
+				levels = append(levels, p.LevelFt)
+				if p.LevelAtEnd {
+					atEnd = append(atEnd, i)
+				}
+			}
+
+			if !slices.Equal(levels, tc.levels) || !slices.Equal(atEnd, tc.atEnd) {
+				t.Errorf("levels %v at end %v, want %v at end %v",
+					levels, atEnd, tc.levels, tc.atEnd)
+			}
+
+			if r.LevelFt != 2000 || !r.Points[0].Aerodrome || !r.Points[len(r.Points)-1].Aerodrome {
+				t.Errorf("route %+v", r)
+			}
+		})
 	}
 }
 

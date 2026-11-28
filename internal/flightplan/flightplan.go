@@ -21,6 +21,16 @@ import (
 // Point is one point of a route.
 type Point struct {
 	Lat, Lon float64
+	// LevelFt is the altitude of the leg to the point, in feet: the one
+	// set for the leg, else the route's level. 0 for the start, and when
+	// neither is given.
+	LevelFt int
+	// LevelAtEnd is whether the leg reaches its level only by its end, at
+	// the point, rather than by its start: SkyDemon's LevelChange "F"
+	// rather than "B". SkyDemon sets it by itself, as its profile shows,
+	// it seems where airspace above the leg before allows the climb only
+	// after the leg's start.
+	LevelAtEnd bool
 	// Aerodrome is whether SkyDemon has the point as an aerodrome.
 	Aerodrome bool
 }
@@ -53,9 +63,14 @@ type doc struct {
 		Rules     string `xml:"Rules,attr"`
 		// Legs are every element with a To, whatever the course type:
 		// RhumbLineRoute and its siblings.
+		// A leg's Level is the altitude set for it, "MSL" without one:
+		// then it is the route's, which changes with it in SkyDemon.
 		Legs []struct {
 			To     string `xml:"To,attr"`
 			ToType string `xml:"ToType,attr"`
+			Level  string `xml:"Level,attr"`
+			// LevelChange is "B" or "F": see Point.LevelAtEnd.
+			LevelChange string `xml:"LevelChange,attr"`
 		} `xml:",any"`
 	} `xml:"PrimaryRoute"`
 }
@@ -97,6 +112,13 @@ func Parse(r io.Reader) (Route, error) {
 			return Route{}, fmt.Errorf("point %d: %w", len(out.Points), err)
 		}
 
+		p.LevelFt = level(leg.Level)
+		if p.LevelFt == 0 {
+			p.LevelFt = out.LevelFt
+		}
+
+		p.LevelAtEnd = strings.EqualFold(leg.LevelChange, "F")
+
 		out.Points = append(out.Points, p)
 	}
 
@@ -113,7 +135,10 @@ func point(pos, typ string) (Point, error) {
 		return Point{}, err
 	}
 
-	return Point{Lat: lat, Lon: lon, Aerodrome: strings.EqualFold(typ, "Aerodrome")}, nil
+	return Point{
+		Lat: lat, Lon: lon, LevelFt: 0, LevelAtEnd: false,
+		Aerodrome: strings.EqualFold(typ, "Aerodrome"),
+	}, nil
 }
 
 const feetPerFlightLevel = 100

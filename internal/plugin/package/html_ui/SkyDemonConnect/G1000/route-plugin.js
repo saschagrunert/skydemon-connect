@@ -45,6 +45,18 @@
   // On the ground this close to its start, a route is loaded without asking.
   const NEAR_START_M = 5 * METERS_PER_NM;
   const EARTH_RADIUS_M = 6371008.8;
+  const METERS_PER_FT = 0.3048;
+  // The destination is reached at circuit altitude: this much above its
+  // elevation, rounded up to ROUND_FT.
+  const CIRCUIT_FT = 1000;
+  const ROUND_FT = 100;
+  // The framework's values, should an older one not export its enums.
+  const PHASE = sdk.VerticalFlightPhase || {
+    Climb: "Climb",
+    Descent: "Descent",
+  };
+  const AT = sdk.AltitudeRestrictionType ? sdk.AltitudeRestrictionType.At : 1;
+  const LEG = sdk.LegType || {};
 
   let messageTimer;
 
@@ -149,11 +161,13 @@
    */
   async function resolve(fms, route) {
     const legs = [];
-    for (const p of route.points) {
+    for (const [index, p] of route.points.entries()) {
       legs.push({
+        index,
         lat: p.lat,
         lon: p.lon,
         airport: p.aerodrome ? await nearestAirport(fms, p) : null,
+        inserted: true,
       });
     }
 
@@ -186,7 +200,7 @@
     if (plan.destination) {
       r.destinationAirport = plan.destination.icaoStruct;
     }
-    r.cruiseAltitude = altitude(route.levelFt);
+    r.cruiseAltitude = altitude(highest(route));
     r.isVfr = !!route.vfr;
 
     for (const p of plan.legs) {
@@ -198,9 +212,8 @@
         leg.lat = p.lat;
         leg.lon = p.lon;
       }
-      // No altitude per leg: as a constraint at each fix up to the
-      // destination it would keep VNAV from planning a descent. The level
-      // is the cruise altitude only.
+      // The levels per leg become constraints only where they change,
+      // after loading: see levelConstraints.
       r.enroute.push(leg);
     }
 
@@ -210,16 +223,7 @@
       allowRnpArApproaches: false,
     });
 
-    const ok = await loader.loadRoute(r);
-    // As v1 below: in flight, on to the leg nearest to the aircraft.
-    if (
-      ok &&
-      SimVar.GetSimVarValue("SIM ON GROUND", "bool") === 0 &&
-      typeof fms.activateNearestLeg === "function"
-    ) {
-      fms.activateNearestLeg();
-    }
-    return ok;
+    return loader.loadRoute(r);
   }
 
   /**
@@ -261,7 +265,9 @@
         fac = sdk.UserFacilityUtils.createFromLatLon(icao, p.lat, p.lon, true);
         fms.addUserFacility(fac);
       }
-      if (fms.insertWaypoint(enroute, fac) === false) {
+      // The inserted leg, undefined if refused.
+      if (!fms.insertWaypoint(enroute, fac)) {
+        p.inserted = false;
         skipped++;
       }
     }
@@ -271,14 +277,171 @@
     }
     await fpl.calculate(0);
 
-    if (
-      SimVar.GetSimVarValue("SIM ON GROUND", "bool") === 0 &&
-      typeof fms.activateNearestLeg === "function"
-    ) {
-      fms.activateNearestLeg();
+    return skipped > 0 ? skipped : true;
+  }
+
+  /**
+   * The highest level of the route's legs, in feet: its cruise altitude. The
+   * route's own only without any, as a leg without its own already has it.
+   */
+  function highest(route) {
+    const max = route.points.reduce(
+      (max, p) => Math.max(max, p.levelFt || 0),
+      0,
+    );
+    return max > 0 ? max : route.levelFt || 0;
+  }
+
+  /**
+   * An airport's elevation in feet, or NaN: the highest of its own and its
+   * runways', as older facilities have none of their own, and one missing
+   * may be 0.
+   */
+  function elevationFt(airport) {
+    const meters = (airport.runways || [])
+      .map((rwy) => rwy.elevation)
+      .concat(airport.altitude)
+      .filter((m) => typeof m === "number" && isFinite(m));
+    // Whole feet: a round elevation in meters comes back a little above it,
+    // which would round the circuit altitude up a step.
+    return meters.length > 0
+      ? Math.round(Math.max(...meters) / METERS_PER_FT)
+      : NaN;
+  }
+
+  /**
+   * The altitude constraints for a route's levels, as a map from the index
+   * of the point to { climb, feet }. levels holds, for each point, the level
+   * of the leg to it, in feet: 0 for the start, and when there is none.
+   * atEnd holds whether that leg reaches its level only by its end.
+   *
+   * As SkyDemon's profile: a leg's level is reached by the fix where the
+   * leg starts, climbing or descending, or by the one where it ends when
+   * SkyDemon says so. None at the start: the climb after departure is the
+   * pilot's. The destination, an airport at destinationFt or NaN, is
+   * reached at circuit altitude when that is below the last leg's level.
+   */
+  function levelConstraints(levels, atEnd, destinationFt) {
+    const out = new Map();
+    // The level of the last leg that has one: a leg without one changes
+    // nothing.
+    let before = 0;
+    for (let i = 1; i < levels.length; i++) {
+      const level = levels[i];
+      if (level <= 0) {
+        continue;
+      }
+      if (before > 0 && level !== before) {
+        // Set after the leg before's at the same fix: there, this leg's
+        // level is the one to have.
+        out.set(atEnd[i] ? i : i - 1, { climb: level > before, feet: level });
+      }
+      before = level;
     }
 
-    return skipped > 0 ? skipped : true;
+    const last = levels.length - 1;
+    if (isFinite(destinationFt) && last > 0) {
+      const circuit =
+        Math.ceil((destinationFt + CIRCUIT_FT) / ROUND_FT) * ROUND_FT;
+      // Otherwise a last leg reaching its level by its end keeps it.
+      if (circuit < before) {
+        out.set(last, { climb: false, feet: circuit });
+      }
+    }
+
+    return out;
+  }
+
+  function isDiscontinuity(leg) {
+    const type = leg.leg.type;
+    return (
+      (LEG.Discontinuity !== undefined && type === LEG.Discontinuity) ||
+      (LEG.ThruDiscontinuity !== undefined && type === LEG.ThruDiscontinuity)
+    );
+  }
+
+  /**
+   * Where the route's points are in the loaded plan: for each index of a
+   * point, the indices of its segment and leg. Points the G1000 refused
+   * have none, nor does any on the way if the plan doesn't match the route.
+   */
+  function fixes(fpl, route, plan) {
+    const out = new Map();
+
+    const enroute = [];
+    for (const segment of fpl.segmentsOfType(
+      sdk.FlightPlanSegmentType.Enroute,
+    )) {
+      segment.legs.forEach((leg, i) => {
+        if (!isDiscontinuity(leg)) {
+          enroute.push({ segment: segment.segmentIndex, leg: i });
+        }
+      });
+    }
+    const inserted = plan.legs.filter((p) => p.inserted);
+    if (enroute.length === inserted.length) {
+      inserted.forEach((p, k) => out.set(p.index, enroute[k]));
+    } else {
+      console.log(
+        "[SkyDemonConnect] " +
+          enroute.length +
+          " legs for " +
+          inserted.length +
+          " points: no altitudes on the way",
+      );
+    }
+
+    // The destination's leg, there without an arrival and approach.
+    if (plan.destination) {
+      for (const segment of fpl.segmentsOfType(
+        sdk.FlightPlanSegmentType.Destination,
+      )) {
+        if (segment.legs.length > 0) {
+          out.set(route.points.length - 1, {
+            segment: segment.segmentIndex,
+            leg: 0,
+          });
+        }
+        break;
+      }
+    }
+
+    return out;
+  }
+
+  /**
+   * Sets the constraints for the route's levels: see levelConstraints.
+   * Returns how many it couldn't, with no fix in the plan for them.
+   */
+  function setLevels(fms, route, plan) {
+    const levels = route.points.map((p) => p.levelFt || 0);
+    const constraints = levelConstraints(
+      levels,
+      route.points.map((p) => !!p.levelAtEnd),
+      plan.destination ? elevationFt(plan.destination) : NaN,
+    );
+    const at = fixes(fms.getPrimaryFlightPlan(), route, plan);
+
+    let set = 0;
+    for (const [i, c] of constraints) {
+      const fix = at.get(i);
+      if (!fix) {
+        continue;
+      }
+      fms.setUserConstraintAdvanced(
+        fix.segment,
+        fix.leg,
+        c.climb ? PHASE.Climb : PHASE.Descent,
+        AT,
+        c.feet * METERS_PER_FT,
+        false,
+      );
+      set++;
+    }
+    console.log(
+      "[SkyDemonConnect] " + set + " of " + constraints.size + " altitudes set",
+    );
+    return constraints.size - set;
   }
 
   class SkyDemonConnectRoutePlugin extends sdk.AvionicsPlugin {
@@ -475,13 +638,39 @@
           this.version === "v2"
             ? await loadV2(fms, route, plan)
             : await loadV1(fms, route, plan);
-        if (ok === true) {
-          message(name + " loaded");
-        } else if (typeof ok === "number") {
-          message(name + " loaded without " + ok + " of its points", true);
-        } else {
+        if (ok !== true && typeof ok !== "number") {
           message(name + " not loaded: the G1000 refused it", true);
           this.retry(route);
+          return;
+        }
+
+        // The route without them is still the route.
+        const without = [];
+        if (typeof ok === "number") {
+          without.push(ok + " of its points");
+        }
+        try {
+          const missing = setLevels(fms, route, plan);
+          if (missing > 0) {
+            without.push(missing + " of its altitudes");
+          }
+        } catch (e) {
+          without.push("its altitudes");
+          console.error("[SkyDemonConnect] altitudes not set: " + e);
+        }
+
+        // In flight, on to the leg nearest to the aircraft.
+        if (
+          SimVar.GetSimVarValue("SIM ON GROUND", "bool") === 0 &&
+          typeof fms.activateNearestLeg === "function"
+        ) {
+          fms.activateNearestLeg();
+        }
+
+        if (without.length > 0) {
+          message(name + " loaded without " + without.join(" and "), true);
+        } else {
+          message(name + " loaded");
         }
       } catch (e) {
         message(route.name + " not loaded: " + e, true);

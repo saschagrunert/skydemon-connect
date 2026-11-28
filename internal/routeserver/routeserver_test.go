@@ -81,6 +81,25 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder) routeserver.Route {
 	return r
 }
 
+// The plugin gets each leg's level, and whether it is reached only by the
+// leg's end.
+func TestRouteLevels(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, "Moenchengladbach - MAASTRICHTMaastricht Aachen.flightplan", time.Now())
+
+	var out testutil.Buffer
+
+	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+
+	if len(r.Points) != 9 || r.Points[1].LevelFt != 1500 || r.Points[1].LevelAtEnd ||
+		r.Points[2].LevelFt != 2000 || !r.Points[2].LevelAtEnd || r.Points[3].LevelFt != 1300 {
+		t.Errorf("route %+v", r)
+	}
+}
+
 func TestNewestRoute(t *testing.T) {
 	t.Parallel()
 
@@ -98,6 +117,7 @@ func TestNewestRoute(t *testing.T) {
 	r := decode(t, rec)
 
 	if r.Name != "Padova - TrevisoS.Angelo" || len(r.Points) != 2 || !r.Points[0].Aerodrome ||
+		r.Points[0].LevelFt != 0 || r.Points[1].LevelFt != 2000 ||
 		r.LevelFt != 2000 || !r.VFR || r.ID == "" {
 		t.Errorf("route %+v", r)
 	}
