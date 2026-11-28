@@ -119,9 +119,11 @@ type Route struct {
 	// FuelUnit is "L" or "kg".
 	FuelUnit string `json:"fuelUnit"`
 	// FuelUnitAssumed is whether FuelUnit is "L" only for want of the
-	// aircraft, which the route refers to without saving it.
+	// aircraft, which the route only refers to, and which isn't in
+	// SkyDemon's Aircraft folder either.
 	FuelUnitAssumed bool `json:"fuelUnitAssumed"`
-	// Performance is null without the aircraft written into the route.
+	// Performance is null without the route's aircraft, in it or in its
+	// own file.
 	Performance *Performance `json:"performance"`
 
 	// plan is the route as read, for VATSIM's form.
@@ -167,6 +169,9 @@ const maxRefused = 5
 type Server struct {
 	log *log.Logger
 	dir string
+	// aircraftDir is SkyDemon's folder of aircraft, see aircraftFolder,
+	// for a route that only refers to its aircraft.
+	aircraftDir string
 	// host is the address requests must name: Addr, or where RunOn
 	// listens. Set before serving, read only after.
 	host string
@@ -177,10 +182,12 @@ type Server struct {
 	open     func(string) error
 
 	mu sync.Mutex
-	// read is the file route, or err, is from.
-	read  file
-	route *Route
-	err   error
+	// read is the file route, or err, is from, and aircraft the state
+	// of its aircraft's file then.
+	read     file
+	aircraft aircraftState
+	route    *Route
+	err      error
 	// served is the ID last served to each client, logged once.
 	served map[string]string
 	// refused are the origins logged as refused.
@@ -203,16 +210,18 @@ type Server struct {
 // ID.
 func New(dir, plugin string, l *log.Logger) *Server {
 	return &Server{
-		log:     l,
-		dir:     dir,
-		host:    Addr,
-		plugin:  plugin,
-		mu:      sync.Mutex{},
-		read:    file{mod: time.Time{}, path: "", size: 0},
-		route:   nil,
-		err:     nil,
-		served:  map[string]string{},
-		refused: map[string]bool{},
+		log:         l,
+		dir:         dir,
+		aircraftDir: aircraftFolder(dir),
+		host:        Addr,
+		plugin:      plugin,
+		mu:          sync.Mutex{},
+		read:        file{mod: time.Time{}, path: "", size: 0},
+		aircraft:    aircraftState{folder: time.Time{}, file: time.Time{}, size: 0},
+		route:       nil,
+		err:         nil,
+		served:      map[string]string{},
+		refused:     map[string]bool{},
 
 		otherPlugin: false,
 		asked:       map[string]bool{},
@@ -455,16 +464,21 @@ func (s *Server) newestLocked() *Route {
 		}
 
 		s.err, s.route, s.read = err, nil, file{mod: time.Time{}, path: "", size: 0}
+		s.aircraft = aircraftState{folder: time.Time{}, file: time.Time{}, size: 0}
 
 		return nil
 	}
 
-	if !f.same(s.read) {
+	aircraft := s.aircraftNow()
+	if !f.same(s.read) || aircraft != s.aircraft {
 		s.read = f
-		s.route, s.err = load(f.path)
+		s.route, s.err = load(f.path, s.aircraftDir)
+		s.aircraft = s.aircraftNow()
 
 		if s.err != nil {
 			s.log.Printf("route: %s: %v", filepath.Base(f.path), s.err)
+		} else {
+			s.logAircraft(filepath.Base(f.path), &s.route.plan)
 		}
 	}
 
@@ -538,7 +552,75 @@ func route(path string, entry fs.DirEntry) (file, bool) {
 	return file{mod: info.ModTime(), path: path, size: info.Size()}, true
 }
 
-func load(path string) (*Route, error) {
+// aircraftFolder is SkyDemon's folder of aircraft for its routes in dir:
+// Aircraft beside Routes, the nearest folder of that name dir is in, else
+// beside dir.
+func aircraftFolder(dir string) string {
+	for d := filepath.Clean(dir); ; {
+		if strings.EqualFold(filepath.Base(d), "Routes") {
+			return filepath.Join(filepath.Dir(d), "Aircraft")
+		}
+
+		up := filepath.Dir(d)
+		if up == d {
+			return filepath.Join(filepath.Dir(filepath.Clean(dir)), "Aircraft")
+		}
+
+		d = up
+	}
+}
+
+// aircraftState is what a route's aircraft is read from: the folder's and
+// the file's modification times and the file's size. A change, e.g. to
+// the aircraft in SkyDemon, or one saved only after the route, reads the
+// route again.
+type aircraftState struct {
+	folder, file time.Time
+	size         int64
+}
+
+// aircraftNow is the state of the aircraft of the route read, with mu
+// held; zero for a route that holds its aircraft.
+func (s *Server) aircraftNow() aircraftState {
+	var state aircraftState
+
+	if s.route == nil || !s.route.plan.AircraftReferred {
+		return state
+	}
+
+	info, err := os.Stat(s.aircraftDir)
+	if err == nil {
+		state.folder = info.ModTime()
+	}
+
+	if s.route.plan.AircraftFile != "" {
+		info, err := os.Stat(filepath.Join(s.aircraftDir, s.route.plan.AircraftFile))
+		if err == nil {
+			state.file, state.size = info.ModTime(), info.Size()
+		}
+	}
+
+	return state
+}
+
+// logAircraft logs where the aircraft of a route that only refers to it
+// came from, if it does.
+func (s *Server) logAircraft(name string, plan *flightplan.Route) {
+	switch {
+	case !plan.AircraftReferred:
+	case plan.AircraftFile != "":
+		s.log.Printf("route: %s: aircraft %s from %s", name, plan.Aircraft.Registration,
+			filepath.Join(s.aircraftDir, plan.AircraftFile))
+	case plan.AircraftErr != nil:
+		s.log.Printf("route: %s: aircraft %q (%s) not found in %s: %v", name, plan.Aircraft.Name,
+			plan.Aircraft.Registration, s.aircraftDir, plan.AircraftErr)
+	default:
+		s.log.Printf("route: %s: aircraft %q (%s) not found in %s", name, plan.Aircraft.Name,
+			plan.Aircraft.Registration, s.aircraftDir)
+	}
+}
+
+func load(path, aircraftDir string) (*Route, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open: %w", err)
@@ -555,7 +637,7 @@ func load(path string) (*Route, error) {
 		return nil, err
 	}
 
-	plan, err := flightplan.Parse(bytes.NewReader(b))
+	plan, err := flightplan.ParseWithAircraft(bytes.NewReader(b), os.DirFS(aircraftDir))
 	if err != nil {
 		return nil, fmt.Errorf("parse: %w", err)
 	}

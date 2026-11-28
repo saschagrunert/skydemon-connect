@@ -205,6 +205,84 @@ func TestRouteLoads(t *testing.T) {
 	}
 }
 
+// A route that only refers to its aircraft gets it from SkyDemon's
+// Aircraft folder beside the nearest Routes, as it is now: one added or
+// changed after the route was saved counts.
+func TestRouteAircraftFile(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	routes := filepath.Join(root, "Routes", "2026")
+	aircraft := filepath.Join(root, "Aircraft")
+
+	for _, d := range []string{routes, aircraft} {
+		err := os.MkdirAll(d, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	now := time.Now()
+	copyRoute(t, routes, "Bonn-Hangelar round.flightplan", now)
+
+	l, out := testutil.Logger()
+	s := routeserver.New(routes, plugin, l)
+	route := func() routeserver.Route {
+		t.Helper()
+
+		return decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
+	}
+
+	notFound := `aircraft "Diamond DA40D" (D-EXXX) not found in ` + aircraft
+	if r := route(); r.Aircraft.Type != "" || r.Performance != nil ||
+		!strings.Contains(out.String(), notFound) {
+		t.Fatalf("without the file: %+v\n%s", r, out.String())
+	}
+
+	// Added: the folder changed.
+	file := copyRoute(t, aircraft, "Diamond DA40D (D-EXXX).aircraft", now)
+	touch(t, aircraft, now.Add(time.Second))
+
+	da40 := routeserver.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
+	if r := route(); r.Aircraft != da40 || r.Performance == nil || r.Performance.Cruise != "55 %" ||
+		r.FuelUnitAssumed || !r.Loads[0].Fuel {
+		t.Errorf("route %+v", r)
+	}
+
+	if !strings.Contains(out.String(), "aircraft D-EXXX from "+file) {
+		t.Errorf("log:\n%s", out.String())
+	}
+
+	// Changed: the file did.
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b = []byte(strings.Replace(string(b), `Type="DA40"`, `Type="DA42"`, 1))
+
+	err = os.WriteFile(file, b, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	touch(t, file, now.Add(2*time.Second))
+
+	if r := route(); r.Aircraft.Type != "DA42" {
+		t.Errorf("changed: %+v", r.Aircraft)
+	}
+}
+
+// touch sets the modification time of path.
+func touch(t *testing.T, path string, mod time.Time) {
+	t.Helper()
+
+	err := os.Chtimes(path, mod, mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestNewestRoute(t *testing.T) {
 	t.Parallel()
 

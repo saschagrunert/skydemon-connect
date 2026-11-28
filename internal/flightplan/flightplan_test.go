@@ -1,11 +1,15 @@
 package flightplan_test
 
 import (
+	"fmt"
+	"io/fs"
 	"math"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
@@ -26,6 +30,186 @@ func parseFile(t *testing.T, name string) flightplan.Route {
 	}
 
 	return r
+}
+
+// A route that only refers to its aircraft gets it from SkyDemon's folder
+// of them, by the name and registration each file holds: a name may end
+// in a space, which the file's name doesn't show.
+func TestParseWithAircraft(t *testing.T) {
+	t.Parallel()
+
+	held := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
+
+	aircraft, err := os.ReadFile("testdata/Diamond DA40D (D-EXXX).aircraft")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := strings.Replace(string(aircraft), `Registration="D-EXXX"`, `Registration="D-EABC"`, 1)
+	dir := fstest.MapFS{
+		"Cessna 172N (D-EABC).aircraft":    {Data: []byte(other)},
+		"Broken (D-EXXX).aircraft":         {Data: []byte("<Aircraft")},
+		"notes.txt":                        {Data: aircraft},
+		"Diamond DA40D  (D-EXXX).AIRCRAFT": {Data: aircraft},
+	}
+
+	route, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r, err := flightplan.ParseWithAircraft(strings.NewReader(string(route)), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !r.AircraftReferred || r.AircraftFile != "Diamond DA40D  (D-EXXX).AIRCRAFT" ||
+		r.AircraftErr != nil {
+		t.Errorf("referred %v, file %q, %v", r.AircraftReferred, r.AircraftFile, r.AircraftErr)
+	}
+
+	if r.Aircraft != held.Aircraft || r.Equipment != held.Equipment ||
+		r.FuelMass != held.FuelMass || r.FuelUnitKnown != held.FuelUnitKnown {
+		t.Errorf("got %+v %+v, want %+v %+v",
+			r.Aircraft, r.Equipment, held.Aircraft, held.Equipment)
+	}
+
+	if r.Performance == nil || !reflect.DeepEqual(*r.Performance, *held.Performance) {
+		t.Errorf("performance %+v, want %+v", r.Performance, held.Performance)
+	}
+
+	if !slices.ContainsFunc(r.Loads, func(l flightplan.Load) bool { return l.Fuel }) {
+		t.Errorf("no fuel in %+v", r.Loads)
+	}
+
+	// Not there, or no folder: the route only refers to it.
+	for _, d := range []fs.FS{fstest.MapFS{}, nil} {
+		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(route)), d)
+		if err != nil || !r.AircraftReferred || r.AircraftFile != "" || r.Performance != nil ||
+			r.Aircraft.Type != "" {
+			t.Errorf("%v: %+v, %v", d, r, err)
+		}
+	}
+
+	// A route that holds its aircraft keeps it.
+	f, err := os.Open("testdata/LeipzigHalle - Karlovy Vary.flightplan")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = f.Close() }()
+
+	r, err = flightplan.ParseWithAircraft(f,
+		fstest.MapFS{"Diamond DA40D (D-EXXX).aircraft": {Data: []byte(other)}})
+	if err != nil || r.AircraftReferred || r.AircraftFile != "" || r.Aircraft != held.Aircraft {
+		t.Errorf("held: %+v, %v", r, err)
+	}
+}
+
+// opens counts the files opened of an fs.FS.
+type opens struct {
+	fs.FS
+
+	n int
+}
+
+func (o *opens) Open(name string) (fs.File, error) {
+	o.n++
+
+	f, err := o.FS.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("open: %w", err)
+	}
+
+	return f, nil
+}
+
+// The file SkyDemon names after the aircraft is read first, alone; one
+// that holds another, or none, makes it look through the others, and a
+// file it couldn't read is the error of one not found.
+func TestParseWithAircraftFile(t *testing.T) {
+	t.Parallel()
+
+	aircraft, err := os.ReadFile("testdata/Diamond DA40D (D-EXXX).aircraft")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	route, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := []byte(strings.Replace(string(aircraft),
+		`Registration="D-EXXX"`, `Registration="D-EABC"`, 1))
+	parse := func(dir fs.FS) flightplan.Route {
+		t.Helper()
+
+		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(route)), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return r
+	}
+
+	named := &opens{FS: fstest.MapFS{
+		"A (D-EXXX).aircraft":             {Data: aircraft},
+		"Diamond DA40D (D-EXXX).aircraft": {Data: aircraft},
+	}, n: 0}
+	if r := parse(named); r.AircraftFile != "Diamond DA40D (D-EXXX).aircraft" || named.n != 1 {
+		t.Errorf("named: %q after %d files", r.AircraftFile, named.n)
+	}
+
+	r := parse(fstest.MapFS{
+		"Diamond DA40D (D-EXXX).aircraft": {Data: other},
+		"Renamed.aircraft":                {Data: aircraft},
+	})
+	if r.AircraftFile != "Renamed.aircraft" || r.AircraftErr != nil {
+		t.Errorf("renamed: %q, %v", r.AircraftFile, r.AircraftErr)
+	}
+
+	r = parse(fstest.MapFS{
+		"Diamond DA40D (D-EXXX).aircraft": {Data: []byte("<Aircraft")},
+		"Cessna 172N (D-EABC).aircraft":   {Data: other},
+	})
+	if r.AircraftFile != "" || r.AircraftErr == nil ||
+		!strings.Contains(r.AircraftErr.Error(), "Diamond DA40D (D-EXXX).aircraft") {
+		t.Errorf("unreadable: %q, %v", r.AircraftFile, r.AircraftErr)
+	}
+}
+
+// An aircraft's file may be newer than the route: a tank renamed since
+// is told by its name, as for an aircraft not found.
+func TestParseWithAircraftRenamedTank(t *testing.T) {
+	t.Parallel()
+
+	aircraft, err := os.ReadFile("testdata/Diamond DA40D (D-EXXX).aircraft")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	route, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	renamed := strings.Replace(string(route), `Name="Main Fuel Tank"`, `Name="Main Tank"`, 1)
+	if renamed == string(route) {
+		t.Fatal("no main tank in the route")
+	}
+
+	r, err := flightplan.ParseWithAircraft(strings.NewReader(renamed),
+		fstest.MapFS{"Diamond DA40D (D-EXXX).aircraft": {Data: aircraft}})
+	if err != nil || r.AircraftFile == "" {
+		t.Fatal(r.AircraftFile, err)
+	}
+
+	for _, l := range r.Loads {
+		if want := strings.Contains(l.Name, "Tank"); l.Fuel != want {
+			t.Errorf("%s: fuel %v, want %v", l.Name, l.Fuel, want)
+		}
+	}
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-6 }

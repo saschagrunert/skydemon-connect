@@ -163,7 +163,12 @@ It works with two parts:
 - SkyDemonConnect reads the newest `.flightplan` in `SkyDemon\Routes` in
   your Documents folder, where SkyDemon saves routes on the PC (`-routes`
   for another folder). It hands it out on `http://127.0.0.1:49080/route`,
-  to this PC only, so the firewall doesn't ask.
+  to this PC only, so the firewall doesn't ask. A route usually only names
+  its aircraft: SkyDemonConnect then reads it from SkyDemon's `Aircraft`
+  folder, the file with the same name and registration, and again when the
+  aircraft is changed or added there. With `-routes`, that folder is the
+  one beside the nearest folder named `Routes` the given one is in, else
+  the one beside the given folder.
 - A plugin for the G1000 asks for it every few seconds. SkyDemonConnect
   installs it as the package `skydemon-connect-plugin` in MSFS 2024's
   Community folder, found through MSFS's `UserCfg.opt`. MSFS loads it at
@@ -264,8 +269,9 @@ balance into the aircraft, also one with a G1000:
   the tanks' capacity, up to what they hold. Aircraft with MSFS 2024's
   modular fuel system don't say which tank is which: there it is spread over
   all of them. SkyDemon saves fuel in litres, or in kg for an aircraft that
-  measures it by mass; a route that only names its aircraft, without saving
-  it, doesn't say which, and the page shows the fuel as assumed litres.
+  measures it by mass; a route whose aircraft isn't in it nor in SkyDemon's
+  `Aircraft` folder doesn't say which, and the page shows the fuel as
+  assumed litres.
 - Each payload goes onto the aircraft's station of its kind, found by their
   names: pilot, front seat, rear seats left and right, baggage. A row
   planned as one, e.g. "Front seats" or "Rear seats", is split evenly over
@@ -288,8 +294,7 @@ app only asks SkyDemonConnect to open the form, on the PC: in VR, take the
 headset off for it. A web page in a browser can't make SkyDemonConnect
 open anything, and it only ever opens VATSIM's form.
 
-The plan comes from the route and the aircraft written into it, as set up
-in SkyDemon:
+The plan comes from the route and its aircraft, as set up in SkyDemon:
 
 - the callsign is the registration without its dash, e.g. DEXXX, also as
   REG/; the type, the wake category by the maximum take-off mass (L up to
@@ -316,8 +321,8 @@ in SkyDemon:
   fuel planned, after the taxi fuel, at the cruise burn, as the EFB app
   shows it.
 
-No alternate is set. A route that only names its aircraft, without saving
-it in the route, leaves the type, the equipment, the speed and the times
+No alternate is set. A route whose aircraft isn't in it nor in SkyDemon's
+`Aircraft` folder leaves the type, the equipment, the speed and the times
 for you to fill in. The aircraft needs a registration, for the callsign,
 and a route with more than about 100 points is too long for the form's
 link: SkyDemonConnect says so instead of opening it.

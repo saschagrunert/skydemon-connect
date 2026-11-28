@@ -15,7 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,8 +50,8 @@ type Aircraft struct {
 	Name, Registration, Type string
 }
 
-// Equipment is what the aircraft written into the route says for an ICAO
-// flight plan, as SkyDemon's aircraft setup has it: empty without.
+// Equipment is what the route's aircraft says for an ICAO flight plan, as
+// SkyDemon's aircraft setup has it: empty without.
 type Equipment struct {
 	// COMNAV is item 10a, e.g. "DGLOVY", Surveillance item 10b, e.g. "S".
 	COMNAV, Surveillance string
@@ -126,11 +128,18 @@ type Route struct {
 	Loads []Load
 	// FuelMass is whether the aircraft's fuel is measured by mass.
 	FuelMass bool
-	// FuelUnitKnown is whether the aircraft written into the route says
-	// how its fuel is measured: without, fuel is taken as litres.
+	// FuelUnitKnown is whether the route's aircraft says how its fuel is
+	// measured: without, fuel is taken as litres.
 	FuelUnitKnown bool
-	// Performance is nil without the aircraft written into the route.
+	// Performance is nil without the route's aircraft.
 	Performance *Performance
+	// AircraftReferred is whether the route only refers to its aircraft,
+	// by name and registration, instead of holding it; AircraftFile is
+	// then the file it was read from, "" when not found, and AircraftErr
+	// what failed looking for it, e.g. a file that couldn't be read.
+	AircraftReferred bool
+	AircraftFile     string
+	AircraftErr      error
 }
 
 // minPoints: a start and an end.
@@ -149,48 +158,10 @@ type named struct {
 
 // doc is the part of a .flightplan that matters here.
 type doc struct {
-	// Aircraft is the aircraft planned with, written into the route; a
-	// route may only refer to it by name instead.
-	Aircraft *struct {
-		Name                string `xml:"Name,attr"`
-		Registration        string `xml:"Registration,attr"`
-		Type                string `xml:"Type,attr"`
-		FuelMeasurementType string `xml:"FuelMeasurementType,attr"`
-		Equipment1          string `xml:"Equipment1,attr"`
-		Equipment2          string `xml:"Equipment2,attr"`
-		PbnEquipment        string `xml:"PbnEquipment,attr"`
-		OtherCommsEquipment string `xml:"OtherCommsEquipment,attr"`
-		OtherNavEquipment   string `xml:"OtherNavEquipment,attr"`
-		HexCode             string `xml:"HexCode,attr"`
-		MaximumWeight       string `xml:"MaximumWeight,attr"`
-		// Tanks are its loading points for fuel.
-		Tanks          []named `xml:"LoadingPoints>FuelLoadingPoint"`
-		TaxiFuel       string  `xml:"TaxiFuel,attr"`
-		ServiceCeiling string  `xml:"ServiceCeiling,attr"`
-		Climb          struct {
-			FpmSL             string `xml:"FpmSL,attr"`
-			FpmSC             string `xml:"FpmSC,attr"`
-			IndicatedAirspeed string `xml:"IndicatedAirspeed,attr"`
-			FuelBurnSL        string `xml:"FuelBurnSL,attr"`
-			FuelBurnSC        string `xml:"FuelBurnSC,attr"`
-		} `xml:"ClimbProfile"`
-		Descent struct {
-			Fpm               string `xml:"Fpm,attr"`
-			IndicatedAirspeed string `xml:"IndicatedAirspeed,attr"`
-			FuelBurn          string `xml:"FuelBurn,attr"`
-		} `xml:"DescentProfile"`
-		Cruise []struct {
-			Name         string `xml:"Name,attr"`
-			AirspeedType string `xml:"AirspeedType,attr"`
-			Airspeed     string `xml:"Airspeed,attr"`
-			FuelBurn     string `xml:"FuelBurn,attr"`
-			Entries      []struct {
-				Level    string `xml:"Level,attr"`
-				Airspeed string `xml:"Airspeed,attr"`
-				FuelBurn string `xml:"FuelBurn,attr"`
-			} `xml:"Entry"`
-		} `xml:"CruiseProfiles>CruiseProfile"`
-	} `xml:"Aircraft"`
+	// Aircraft is the aircraft planned with, the route's aircraft:
+	// written into the route, or read from its file for a route that only
+	// refers to it by name, see ParseWithAircraft.
+	Aircraft    *aircraftDoc `xml:"Aircraft"`
 	AircraftRef *struct {
 		Name         string `xml:"Name,attr"`
 		Registration string `xml:"Registration,attr"`
@@ -220,8 +191,60 @@ type doc struct {
 	} `xml:"PrimaryRoute"`
 }
 
-// Parse reads the primary route of a .flightplan.
-func Parse(r io.Reader) (Route, error) {
+// aircraftDoc is an aircraft as SkyDemon saves it: in a route, or in a
+// file of its own, an .aircraft.
+type aircraftDoc struct {
+	// fromFile is whether it was read from its own file.
+	fromFile bool
+
+	Name                string `xml:"Name,attr"`
+	Registration        string `xml:"Registration,attr"`
+	Type                string `xml:"Type,attr"`
+	FuelMeasurementType string `xml:"FuelMeasurementType,attr"`
+	Equipment1          string `xml:"Equipment1,attr"`
+	Equipment2          string `xml:"Equipment2,attr"`
+	PbnEquipment        string `xml:"PbnEquipment,attr"`
+	OtherCommsEquipment string `xml:"OtherCommsEquipment,attr"`
+	OtherNavEquipment   string `xml:"OtherNavEquipment,attr"`
+	HexCode             string `xml:"HexCode,attr"`
+	MaximumWeight       string `xml:"MaximumWeight,attr"`
+	// Tanks are its loading points for fuel.
+	Tanks          []named `xml:"LoadingPoints>FuelLoadingPoint"`
+	TaxiFuel       string  `xml:"TaxiFuel,attr"`
+	ServiceCeiling string  `xml:"ServiceCeiling,attr"`
+	Climb          struct {
+		FpmSL             string `xml:"FpmSL,attr"`
+		FpmSC             string `xml:"FpmSC,attr"`
+		IndicatedAirspeed string `xml:"IndicatedAirspeed,attr"`
+		FuelBurnSL        string `xml:"FuelBurnSL,attr"`
+		FuelBurnSC        string `xml:"FuelBurnSC,attr"`
+	} `xml:"ClimbProfile"`
+	Descent struct {
+		Fpm               string `xml:"Fpm,attr"`
+		IndicatedAirspeed string `xml:"IndicatedAirspeed,attr"`
+		FuelBurn          string `xml:"FuelBurn,attr"`
+	} `xml:"DescentProfile"`
+	Cruise []struct {
+		Name         string `xml:"Name,attr"`
+		AirspeedType string `xml:"AirspeedType,attr"`
+		Airspeed     string `xml:"Airspeed,attr"`
+		FuelBurn     string `xml:"FuelBurn,attr"`
+		Entries      []struct {
+			Level    string `xml:"Level,attr"`
+			Airspeed string `xml:"Airspeed,attr"`
+			FuelBurn string `xml:"FuelBurn,attr"`
+		} `xml:"Entry"`
+	} `xml:"CruiseProfiles>CruiseProfile"`
+}
+
+// Parse reads the primary route of a .flightplan, with the aircraft it
+// holds.
+func Parse(r io.Reader) (Route, error) { return ParseWithAircraft(r, nil) }
+
+// ParseWithAircraft is Parse, with the aircraft of a route that only
+// refers to it read from aircraftDir, SkyDemon's folder of .aircraft files.
+// One not there leaves the route as Parse reads it.
+func ParseWithAircraft(r io.Reader, aircraftDir fs.FS) (Route, error) {
 	var d doc
 
 	err := xml.NewDecoder(r).Decode(&d)
@@ -233,26 +256,42 @@ func Parse(r io.Reader) (Route, error) {
 		return Route{}, errNoRoute
 	}
 
+	referred, file, aircraftErr := referredAircraft(&d, aircraftDir)
+
 	out := Route{
-		Points:        nil,
-		LevelFt:       level(d.Route.Level),
-		FlightLevel:   flightLevel(d.Route.Level),
-		VFR:           strings.EqualFold(d.Route.Rules, "Vfr"),
-		Aircraft:      aircraft(&d),
-		Equipment:     equipment(&d),
-		CruiseProfile: d.Route.CruiseProfile,
-		Loads:         loads(&d),
-		FuelMass:      fuelMass(&d),
-		FuelUnitKnown: fuelUnitKnown(&d),
-		Performance:   performance(&d),
+		Points:           nil,
+		LevelFt:          level(d.Route.Level),
+		FlightLevel:      flightLevel(d.Route.Level),
+		VFR:              strings.EqualFold(d.Route.Rules, "Vfr"),
+		Aircraft:         aircraft(&d),
+		Equipment:        equipment(&d),
+		CruiseProfile:    d.Route.CruiseProfile,
+		Loads:            loads(&d),
+		FuelMass:         fuelMass(&d),
+		FuelUnitKnown:    fuelUnitKnown(&d),
+		Performance:      performance(&d),
+		AircraftReferred: referred,
+		AircraftFile:     file,
+		AircraftErr:      aircraftErr,
 	}
 
+	out.Points, err = points(&d, out.LevelFt, out.FlightLevel)
+	if err != nil {
+		return Route{}, err
+	}
+
+	return out, nil
+}
+
+// points are the route's, the legs without a level of their own at the
+// route's, levelFt, a flight level with atFlightLevel.
+func points(d *doc, levelFt int, atFlightLevel bool) ([]Point, error) {
 	start, err := point(d.Route.Start, d.Route.StartType)
 	if err != nil {
-		return Route{}, fmt.Errorf("start: %w", err)
+		return nil, fmt.Errorf("start: %w", err)
 	}
 
-	out.Points = append(out.Points, start)
+	out := []Point{start}
 
 	for _, leg := range d.Route.Legs {
 		if leg.To == "" {
@@ -262,28 +301,155 @@ func Parse(r io.Reader) (Route, error) {
 		p, err := point(leg.To, leg.ToType)
 		if err != nil {
 			// The start is point 0.
-			return Route{}, fmt.Errorf("point %d: %w", len(out.Points), err)
+			return nil, fmt.Errorf("point %d: %w", len(out), err)
 		}
 
 		p.LevelFt, p.FlightLevel = level(leg.Level), flightLevel(leg.Level)
 		if p.LevelFt == 0 {
-			p.LevelFt, p.FlightLevel = out.LevelFt, out.FlightLevel
+			p.LevelFt, p.FlightLevel = levelFt, atFlightLevel
 		}
 
 		p.LevelAtEnd = strings.EqualFold(leg.LevelChange, "F")
 
-		out.Points = append(out.Points, p)
+		out = append(out, p)
 	}
 
-	if len(out.Points) < minPoints {
-		return Route{}, errTooShort
+	if len(out) < minPoints {
+		return nil, errTooShort
 	}
 
 	return out, nil
 }
 
-// aircraft is the aircraft planned with, as written into the route or as
-// it refers to it.
+// referredAircraft reports whether d only refers to its aircraft, and then
+// reads it into d from its file in dir, if there, with the file's name, or
+// why it wasn't read.
+func referredAircraft(d *doc, dir fs.FS) (bool, string, error) {
+	if d.Aircraft != nil || d.AircraftRef == nil {
+		return false, "", nil
+	}
+
+	a, file, err := findAircraft(dir, d.AircraftRef.Name, d.AircraftRef.Registration)
+	d.Aircraft = a
+
+	return true, file, err
+}
+
+// maxAircraftFile is far more than any .aircraft: SkyDemon's are a few
+// KiB.
+const maxAircraftFile = 1 << 20
+
+// findAircraft is the aircraft of the name and registration in dir, and
+// its file's name; nil and "" without, also without dir, with the files
+// that couldn't be read. SkyDemon names the files after both, e.g.
+// "Diamond DA40D (D-EHYL).aircraft", tried first, as each file read may
+// have to come down from OneDrive; another one may hold it, renamed.
+func findAircraft(dir fs.FS, name, registration string) (*aircraftDoc, string, error) {
+	if dir == nil {
+		return nil, "", nil
+	}
+
+	guess := name + " (" + registration + ")" + aircraftExt
+
+	a, err := guessAircraft(dir, guess, name, registration)
+	if err == nil {
+		return a, guess, nil
+	}
+
+	if errors.Is(err, errNotGuessed) {
+		err = nil
+	}
+
+	a, file, scanErr := scanAircraft(dir, guess, name, registration)
+
+	return a, file, errors.Join(err, scanErr)
+}
+
+// errNotGuessed: the file SkyDemon would name the aircraft's isn't there,
+// or holds another one.
+var errNotGuessed = errors.New("not in the file named after it")
+
+// guessAircraft is the aircraft of the name and registration in the file
+// SkyDemon names after both, guess; errNotGuessed without, another error
+// for a file that couldn't be read.
+func guessAircraft(dir fs.FS, guess, name, registration string) (*aircraftDoc, error) {
+	if !fs.ValidPath(guess) || strings.ContainsAny(guess, `/\`) {
+		return nil, errNotGuessed
+	}
+
+	a, err := readAircraft(dir, guess)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, errNotGuessed
+	case err != nil:
+		return nil, err
+	case a.is(name, registration):
+		return a, nil
+	default:
+		return nil, errNotGuessed
+	}
+}
+
+// scanAircraft is the aircraft of the name and registration in any file
+// of dir but guess, tried already, and its file's name; nil and ""
+// without, with the files that couldn't be read.
+func scanAircraft(dir fs.FS, guess, name, registration string) (*aircraftDoc, string, error) {
+	entries, err := fs.ReadDir(dir, ".")
+	if err != nil {
+		return nil, "", fmt.Errorf("aircraft folder: %w", err)
+	}
+
+	var errs []error
+
+	for _, entry := range entries {
+		if entry.Name() == guess || entry.IsDir() ||
+			!strings.EqualFold(path.Ext(entry.Name()), aircraftExt) {
+			continue
+		}
+
+		a, err := readAircraft(dir, entry.Name())
+
+		switch {
+		case err != nil:
+			errs = append(errs, err)
+		case a.is(name, registration):
+			return a, entry.Name(), nil
+		}
+	}
+
+	return nil, "", errors.Join(errs...)
+}
+
+// aircraftExt is the extension of SkyDemon's aircraft files.
+const aircraftExt = ".aircraft"
+
+// is reports whether a is the aircraft of the name and registration.
+func (a *aircraftDoc) is(name, registration string) bool {
+	return a.Name == name && a.Registration == registration
+}
+
+// readAircraft reads the .aircraft file of the name in dir.
+func readAircraft(dir fs.FS, name string) (*aircraftDoc, error) {
+	f, err := dir.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("open aircraft: %w", err)
+	}
+
+	defer func() { _ = f.Close() }()
+
+	a := aircraftDoc{fromFile: true}
+
+	err = xml.NewDecoder(io.LimitReader(f, maxAircraftFile)).Decode(&a)
+	if err != nil {
+		return nil, fmt.Errorf("read aircraft %s: %w", name, err)
+	}
+
+	return &a, nil
+}
+
+// aircraft is the aircraft planned with, the route's aircraft or as it
+// refers to it.
 func aircraft(d *doc) Aircraft {
 	switch {
 	case d.Aircraft != nil:
@@ -300,7 +466,7 @@ func aircraft(d *doc) Aircraft {
 }
 
 // equipment is the aircraft's for a flight plan, empty without the
-// aircraft written into the route.
+// route's aircraft.
 func equipment(d *doc) Equipment {
 	a := d.Aircraft
 	if a == nil {
@@ -319,8 +485,8 @@ func equipment(d *doc) Equipment {
 }
 
 // performance is the aircraft's, with the cruise profile the route is
-// planned with: nil without the aircraft written into the route. A profile
-// not found leaves no entries.
+// planned with: nil without the route's aircraft. A profile not found
+// leaves no entries.
 func performance(d *doc) *Performance {
 	a := d.Aircraft
 	if a == nil {
@@ -429,8 +595,10 @@ func loads(d *doc) []Load {
 			continue
 		}
 
+		// An aircraft's own file may be newer than the route, its tanks
+		// renamed since: an entry of none of them is told by its name.
 		fuel := tanks[entry.Name]
-		if len(tanks) == 0 {
+		if !fuel && (len(tanks) == 0 || d.Aircraft.fromFile) {
 			fuel = fuelName(entry.Name)
 		}
 

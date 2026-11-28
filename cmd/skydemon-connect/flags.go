@@ -153,7 +153,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 		&c.routes,
 		"routes",
 		"",
-		`full path of the folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" in Documents`,
+		`full path of the folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" in Documents; `+
+			`aircraft are read from "Aircraft" beside the nearest folder named Routes, else beside this one`,
 	)
 	fs.StringVar(&c.name, "name", "MSFS",
 		"simulator name in the ForeFlight messages, up to "+strconv.Itoa(maxName)+

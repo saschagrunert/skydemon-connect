@@ -13,7 +13,8 @@
 // SkyDemon saves no names of points, no winds and no airport codes: the
 // points go as coordinates, the times are still air, and the aerodromes are
 // the sim's airports at their positions. What a route doesn't say, e.g. an
-// aircraft only referred to, is left out, for the pilot to fill in.
+// aircraft only referred to and not found, is left out, for the pilot to
+// fill in.
 package vatsim
 
 import (
@@ -186,7 +187,7 @@ func (p *Plan) FPL() string { return p.message(p.Route) }
 // which win. raw doesn't fill the altitude and the speed, and takes its
 // item 15 whole into the route, speed and level too. So these go as
 // fields of their own, and raw's item 15 is only DCT. What the plan
-// doesn't know, e.g. the type of an aircraft only referred to, goes as an
+// doesn't know, e.g. the type of an aircraft not found, goes as an
 // empty field, and raw has a placeholder there. The page keeps the values
 // it was last opened with for fields the URL leaves out, so the others
 // are always given, empty where the plan has none. raw and route come

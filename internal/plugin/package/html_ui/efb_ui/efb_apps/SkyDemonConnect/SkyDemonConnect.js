@@ -875,7 +875,7 @@
 
   // Said where the fuel unit is a guess.
   const ASSUMED_TEXT =
-    "assumed litres: the aircraft isn't saved with the route in SkyDemon";
+    "assumed litres: the aircraft is neither in the route nor in SkyDemon's Aircraft folder";
 
   /** loadPlan, or nothing to load where the aircraft can't tell. */
   function safeLoadPlan(route) {
