@@ -2,9 +2,11 @@
 // the Community folder of each MSFS 2024 installation, and keeps it at the
 // version built into the exe.
 //
-// The package, package/html_ui, holds plain JavaScript for avionics, one
-// folder each: G1000 for the G1000's MFD, which asks the route server for
-// the route last saved in SkyDemon and loads it into the flight plan.
+// The package, package/html_ui, holds plain JavaScript that asks the route
+// server for the route last saved in SkyDemon: SkyDemonConnect/G1000, a
+// plugin for the G1000's MFD, which loads it into the flight plan, and
+// efb_ui/efb_apps/SkyDemonConnect, an EFB app, which sends it to other
+// avionics.
 package plugin
 
 import (

@@ -1,5 +1,6 @@
 // Package flightplan reads the route of a SkyDemon .flightplan file, the
-// format SkyDemon saves routes in.
+// format SkyDemon saves routes in, with the aircraft and the weight and
+// balance planned.
 //
 // A saved route holds positions only, no names or airport codes:
 //
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -35,6 +37,56 @@ type Point struct {
 	Aerodrome bool
 }
 
+// Aircraft is the aircraft a route is planned for, as named in SkyDemon.
+type Aircraft struct {
+	Name, Registration, Type string
+}
+
+// Load is what a loading point of the route's weight and balance holds.
+type Load struct {
+	Name string
+	// Fuel is whether it is a fuel tank. Fuel is in litres, or in kg with
+	// Route.FuelMass; anything else in kg. SkyDemon saves these units
+	// whatever it shows: 74 + 74 for the 39.1 US gal of a pilot log, an
+	// empty weight of 824.6 for a DA40.
+	Fuel   bool
+	Amount float64
+}
+
+// CruiseEntry is the airspeed and the fuel burn at one level of a cruise
+// profile.
+type CruiseEntry struct {
+	LevelFt int
+	// Kt is the airspeed, true or indicated as the profile says.
+	Kt float64
+	// Burn is the fuel burned per hour, in the fuel's unit.
+	Burn float64
+}
+
+// Performance is what the aircraft does as planned in SkyDemon: its
+// cruise profile the route is planned with, its climb and its descent.
+// Fuel burns are per hour, in the fuel's unit.
+type Performance struct {
+	// Cruise names the profile, e.g. "55 %".
+	Cruise string
+	// TrueAirspeed is whether its airspeeds are true, else indicated.
+	TrueAirspeed bool
+	// Entries are by level, the profile's own airspeed and burn alone
+	// without any.
+	Entries []CruiseEntry
+	// ClimbFpm is the rate of climb at sea level and at the ceiling.
+	ClimbFpm, ClimbFpmCeiling   float64
+	ClimbKIAS                   float64
+	ClimbBurn, ClimbBurnCeiling float64
+	// DescentFpm is the rate of descent, positive.
+	DescentFpm  float64
+	DescentKIAS float64
+	DescentBurn float64
+	CeilingFt   int
+	// TaxiFuel is the fuel planned for taxiing, in the fuel's unit.
+	TaxiFuel float64
+}
+
 // Route is the primary route of a flight plan.
 type Route struct {
 	Points []Point
@@ -42,7 +94,20 @@ type Route struct {
 	// levels are given as feet, e.g. FL55 as 5500.
 	LevelFt int
 	// VFR is whether the route is planned for VFR.
-	VFR bool
+	VFR      bool
+	Aircraft Aircraft
+	// CruiseProfile names the aircraft's cruise profile planned with,
+	// e.g. "55 %".
+	CruiseProfile string
+	// Loads are the route's weight and balance, in SkyDemon's order.
+	Loads []Load
+	// FuelMass is whether the aircraft's fuel is measured by mass.
+	FuelMass bool
+	// FuelUnitKnown is whether the aircraft written into the route says
+	// how its fuel is measured: without, fuel is taken as litres.
+	FuelUnitKnown bool
+	// Performance is nil without the aircraft written into the route.
+	Performance *Performance
 }
 
 // minPoints: a start and an end.
@@ -54,13 +119,63 @@ var (
 	errBadPosition = errors.New("bad position")
 )
 
+// named is an element with a Name.
+type named struct {
+	Name string `xml:"Name,attr"`
+}
+
 // doc is the part of a .flightplan that matters here.
 type doc struct {
+	// Aircraft is the aircraft planned with, written into the route; a
+	// route may only refer to it by name instead.
+	Aircraft *struct {
+		Name                string `xml:"Name,attr"`
+		Registration        string `xml:"Registration,attr"`
+		Type                string `xml:"Type,attr"`
+		FuelMeasurementType string `xml:"FuelMeasurementType,attr"`
+		// Tanks are its loading points for fuel.
+		Tanks          []named `xml:"LoadingPoints>FuelLoadingPoint"`
+		TaxiFuel       string  `xml:"TaxiFuel,attr"`
+		ServiceCeiling string  `xml:"ServiceCeiling,attr"`
+		Climb          struct {
+			FpmSL             string `xml:"FpmSL,attr"`
+			FpmSC             string `xml:"FpmSC,attr"`
+			IndicatedAirspeed string `xml:"IndicatedAirspeed,attr"`
+			FuelBurnSL        string `xml:"FuelBurnSL,attr"`
+			FuelBurnSC        string `xml:"FuelBurnSC,attr"`
+		} `xml:"ClimbProfile"`
+		Descent struct {
+			Fpm               string `xml:"Fpm,attr"`
+			IndicatedAirspeed string `xml:"IndicatedAirspeed,attr"`
+			FuelBurn          string `xml:"FuelBurn,attr"`
+		} `xml:"DescentProfile"`
+		Cruise []struct {
+			Name         string `xml:"Name,attr"`
+			AirspeedType string `xml:"AirspeedType,attr"`
+			Airspeed     string `xml:"Airspeed,attr"`
+			FuelBurn     string `xml:"FuelBurn,attr"`
+			Entries      []struct {
+				Level    string `xml:"Level,attr"`
+				Airspeed string `xml:"Airspeed,attr"`
+				FuelBurn string `xml:"FuelBurn,attr"`
+			} `xml:"Entry"`
+		} `xml:"CruiseProfiles>CruiseProfile"`
+	} `xml:"Aircraft"`
+	AircraftRef *struct {
+		Name         string `xml:"Name,attr"`
+		Registration string `xml:"Registration,attr"`
+	} `xml:"AircraftReference"`
 	Route *struct {
-		Start     string `xml:"Start,attr"`
-		StartType string `xml:"StartType,attr"`
-		Level     string `xml:"Level,attr"`
-		Rules     string `xml:"Rules,attr"`
+		Start         string `xml:"Start,attr"`
+		StartType     string `xml:"StartType,attr"`
+		Level         string `xml:"Level,attr"`
+		Rules         string `xml:"Rules,attr"`
+		CruiseProfile string `xml:"CruiseProfile,attr"`
+		// WeightBalance is what each loading point holds.
+		WeightBalance []struct {
+			Name   string `xml:"Name,attr"`
+			Weight string `xml:"Weight,attr"`
+		} `xml:"WeightBalance>LoadingPoint"`
 		// Legs are every element with a To, whatever the course type:
 		// RhumbLineRoute and its siblings.
 		// A leg's Level is the altitude set for it, "MSL" without one:
@@ -89,9 +204,15 @@ func Parse(r io.Reader) (Route, error) {
 	}
 
 	out := Route{
-		Points:  nil,
-		LevelFt: level(d.Route.Level),
-		VFR:     strings.EqualFold(d.Route.Rules, "Vfr"),
+		Points:        nil,
+		LevelFt:       level(d.Route.Level),
+		VFR:           strings.EqualFold(d.Route.Rules, "Vfr"),
+		Aircraft:      aircraft(&d),
+		CruiseProfile: d.Route.CruiseProfile,
+		Loads:         loads(&d),
+		FuelMass:      fuelMass(&d),
+		FuelUnitKnown: fuelUnitKnown(&d),
+		Performance:   performance(&d),
 	}
 
 	start, err := point(d.Route.Start, d.Route.StartType)
@@ -127,6 +248,137 @@ func Parse(r io.Reader) (Route, error) {
 	}
 
 	return out, nil
+}
+
+// aircraft is the aircraft planned with, as written into the route or as
+// it refers to it.
+func aircraft(d *doc) Aircraft {
+	switch {
+	case d.Aircraft != nil:
+		return Aircraft{
+			Name: d.Aircraft.Name, Registration: d.Aircraft.Registration, Type: d.Aircraft.Type,
+		}
+	case d.AircraftRef != nil:
+		return Aircraft{
+			Name: d.AircraftRef.Name, Registration: d.AircraftRef.Registration, Type: "",
+		}
+	default:
+		return Aircraft{Name: "", Registration: "", Type: ""}
+	}
+}
+
+// performance is the aircraft's, with the cruise profile the route is
+// planned with: nil without the aircraft written into the route. A profile
+// not found leaves no entries.
+func performance(d *doc) *Performance {
+	a := d.Aircraft
+	if a == nil {
+		return nil
+	}
+
+	out := &Performance{
+		Cruise:           d.Route.CruiseProfile,
+		TrueAirspeed:     false,
+		Entries:          nil,
+		ClimbFpm:         number(a.Climb.FpmSL),
+		ClimbFpmCeiling:  number(a.Climb.FpmSC),
+		ClimbKIAS:        number(a.Climb.IndicatedAirspeed),
+		ClimbBurn:        number(a.Climb.FuelBurnSL),
+		ClimbBurnCeiling: number(a.Climb.FuelBurnSC),
+		DescentFpm:       magnitude(a.Descent.Fpm),
+		DescentKIAS:      number(a.Descent.IndicatedAirspeed),
+		DescentBurn:      number(a.Descent.FuelBurn),
+		CeilingFt:        int(number(a.ServiceCeiling)),
+		TaxiFuel:         number(a.TaxiFuel),
+	}
+
+	for _, p := range a.Cruise {
+		if p.Name != d.Route.CruiseProfile {
+			continue
+		}
+
+		out.TrueAirspeed = strings.EqualFold(p.AirspeedType, "True")
+
+		for _, e := range p.Entries {
+			out.Entries = append(out.Entries, CruiseEntry{
+				LevelFt: int(number(e.Level)), Kt: number(e.Airspeed), Burn: number(e.FuelBurn),
+			})
+		}
+
+		if len(out.Entries) == 0 {
+			out.Entries = []CruiseEntry{
+				{LevelFt: 0, Kt: number(p.Airspeed), Burn: number(p.FuelBurn)},
+			}
+		}
+
+		break
+	}
+
+	return out
+}
+
+// number is a non-negative number of an attribute, 0 for anything else.
+func number(s string) float64 {
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	// NaN fails every comparison.
+	if err != nil || !(v >= 0) || math.IsInf(v, 0) {
+		return 0
+	}
+
+	return v
+}
+
+// magnitude is the size of a number of an attribute, whatever its sign, as
+// SkyDemon's -700 fpm for a descent: 0 for anything else.
+func magnitude(s string) float64 {
+	return number(strings.TrimPrefix(strings.TrimSpace(s), "-"))
+}
+
+// fuelMass is whether the aircraft's fuel is measured by mass.
+func fuelMass(d *doc) bool {
+	return d.Aircraft != nil && strings.EqualFold(d.Aircraft.FuelMeasurementType, "Mass")
+}
+
+// fuelUnitKnown is whether the aircraft says how its fuel is measured.
+func fuelUnitKnown(d *doc) bool {
+	if d.Aircraft == nil {
+		return false
+	}
+
+	t := d.Aircraft.FuelMeasurementType
+
+	return strings.EqualFold(t, "Mass") || strings.EqualFold(t, "Volume")
+}
+
+// loads is the route's weight and balance. A tank is a loading point the
+// aircraft has for fuel, or, without the aircraft's, one named so.
+func loads(d *doc) []Load {
+	tanks := map[string]bool{}
+
+	if d.Aircraft != nil {
+		for _, t := range d.Aircraft.Tanks {
+			tanks[t.Name] = true
+		}
+	}
+
+	out := make([]Load, 0, len(d.Route.WeightBalance))
+
+	for _, entry := range d.Route.WeightBalance {
+		amount, err := strconv.ParseFloat(strings.TrimSpace(entry.Weight), 64)
+		// NaN fails every comparison.
+		if err != nil || !(amount >= 0) || math.IsInf(amount, 0) {
+			continue
+		}
+
+		fuel := tanks[entry.Name]
+		if len(tanks) == 0 {
+			fuel = strings.Contains(strings.ToLower(entry.Name), "fuel")
+		}
+
+		out = append(out, Load{Name: entry.Name, Fuel: fuel, Amount: amount})
+	}
+
+	return out
 }
 
 func point(pos, typ string) (Point, error) {

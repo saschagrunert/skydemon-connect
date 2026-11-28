@@ -94,9 +94,72 @@ func TestRouteLevels(t *testing.T) {
 	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
 	r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
 
+	// The aircraft only referred to: its fuel's unit is a guess.
 	if len(r.Points) != 9 || r.Points[1].LevelFt != 1500 || r.Points[1].LevelAtEnd ||
-		r.Points[2].LevelFt != 2000 || !r.Points[2].LevelAtEnd || r.Points[3].LevelFt != 1300 {
+		r.Points[2].LevelFt != 2000 || !r.Points[2].LevelAtEnd || r.Points[3].LevelFt != 1300 ||
+		r.FuelUnit != "L" || !r.FuelUnitAssumed {
 		t.Errorf("route %+v", r)
+	}
+}
+
+// The aircraft and the weight and balance come with the route; a change to
+// them alone keeps its ID, so the avionics aren't offered it again.
+func TestRouteLoads(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	now := time.Now()
+	path := copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", now)
+
+	var out testutil.Buffer
+
+	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	r := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
+
+	da40 := routeserver.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
+	if r.Aircraft != da40 || r.CruiseProfile != "55 %" || r.FuelUnit != "L" || r.FuelUnitAssumed ||
+		len(r.Loads) != 7 ||
+		r.Loads[0] != (routeserver.Load{Name: "Main Fuel Tank", Fuel: true, Amount: 74}) ||
+		r.Loads[5] != (routeserver.Load{Name: "Baggage", Fuel: false, Amount: 12.5}) {
+		t.Fatalf("route %+v", r)
+	}
+
+	if p := r.Performance; p == nil || p.Cruise != "55 %" || len(p.Entries) != 17 ||
+		p.Entries[1] != (routeserver.CruiseEntry{LevelFt: 2000, Kt: 108, Burn: 13.8}) ||
+		p.DescentFpm != 700 || p.TaxiFuel != 8 {
+		t.Errorf("performance %+v", r.Performance)
+	}
+
+	rewrite := func(old, replacement string, mod time.Time) routeserver.Route {
+		t.Helper()
+
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = os.WriteFile(path, []byte(strings.Replace(string(b), old, replacement, 1)), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = os.Chtimes(path, mod, mod)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
+	}
+
+	loaded := rewrite(`Name="Baggage" Weight="12.50"`, `Name="Baggage" Weight="20.00"`,
+		now.Add(time.Second))
+	if loaded.ID != r.ID || loaded.Loads[5].Amount != 20 {
+		t.Errorf("baggage changed: %+v", loaded)
+	}
+
+	moved := rewrite(`Level="4300"`, `Level="4500"`, now.Add(2*time.Second))
+	if moved.ID == r.ID {
+		t.Errorf("level changed, same ID: %+v", moved)
 	}
 }
 
@@ -125,7 +188,8 @@ func TestNewestRoute(t *testing.T) {
 	if rec.Header().Get("Access-Control-Allow-Origin") != coui ||
 		rec.Header().Get("Cache-Control") != "no-store" ||
 		rec.Header().Get(routeserver.PluginHeader) != plugin ||
-		rec.Header().Get("Access-Control-Expose-Headers") != routeserver.PluginHeader {
+		rec.Header().Get("Access-Control-Expose-Headers") !=
+			routeserver.PluginHeader+", "+routeserver.G1000Header {
 		t.Errorf("headers %v", rec.Header())
 	}
 
@@ -190,6 +254,64 @@ func TestOtherPlugin(t *testing.T) {
 		!strings.Contains(out.String(), `asked for the first time, from origin "coui://html_ui"`) {
 		t.Errorf("logged %d times:\n%s", n, out.String())
 	}
+}
+
+// The EFB app learns from a header whether the G1000 plugin asks for
+// routes, and so loads them, in the aircraft flown: until 15 s after its
+// last request.
+func TestG1000ForEFB(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var out testutil.Buffer
+
+		dir := t.TempDir()
+		copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+		s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+		efb := "/route?client=efb&plugin=" + plugin
+
+		g1000 := func() string {
+			rec := get(t, s, routeserver.Addr, efb, coui)
+			if rec.Code != http.StatusOK || !strings.Contains(
+				rec.Header().Get("Access-Control-Expose-Headers"), routeserver.G1000Header) {
+				t.Errorf("EFB: status %d, headers %v", rec.Code, rec.Header())
+			}
+
+			return rec.Header().Get(routeserver.G1000Header)
+		}
+
+		if h := g1000(); h != "" {
+			t.Errorf("no G1000 yet: header %q", h)
+		}
+
+		rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+		if rec.Code != http.StatusOK || rec.Header().Get(routeserver.G1000Header) != "" {
+			t.Errorf("G1000: status %d, headers %v", rec.Code, rec.Header())
+		}
+
+		time.Sleep(14 * time.Second)
+
+		if h := g1000(); h != "1" {
+			t.Errorf("G1000 asking: header %q", h)
+		}
+
+		time.Sleep(time.Second)
+
+		if h := g1000(); h != "" {
+			t.Errorf("G1000 gone: header %q", h)
+		}
+
+		for _, want := range []string{
+			`the EFB asked for the first time, from origin "coui://html_ui"`,
+			`the G1000 asked for the first time`,
+			`for the EFB`, `for the G1000`,
+		} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("no %q in:\n%s", want, out.String())
+			}
+		}
+	})
 }
 
 // Without an ID of its own, e.g. with a linked package, the server has

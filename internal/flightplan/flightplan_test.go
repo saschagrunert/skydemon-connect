@@ -108,6 +108,163 @@ func TestParseLegLevels(t *testing.T) {
 }
 
 // As saved on the PC: CRLF, the aircraft only referenced, no points between.
+// The aircraft and the weight and balance come with the route: fuel is told
+// apart by the aircraft's tanks.
+func TestParseLoads(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
+
+	wantAircraft := flightplan.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
+	want := []flightplan.Load{
+		{Name: "Main Fuel Tank", Fuel: true, Amount: 74},
+		{Name: "Pilot", Fuel: false, Amount: 80},
+		{Name: "Front Passenger", Fuel: false, Amount: 0},
+		{Name: "Row 1 Left", Fuel: false, Amount: 0},
+		{Name: "Row 1 Right", Fuel: false, Amount: 0},
+		{Name: "Baggage", Fuel: false, Amount: 12.5},
+		{Name: "Auxiliary Fuel Tank", Fuel: true, Amount: 74},
+	}
+
+	if r.Aircraft != wantAircraft || r.CruiseProfile != "55 %" || r.FuelMass || !r.FuelUnitKnown ||
+		!slices.Equal(r.Loads, want) {
+		t.Errorf("aircraft %+v, profile %q, fuel mass %v, known %v, loads %+v",
+			r.Aircraft, r.CruiseProfile, r.FuelMass, r.FuelUnitKnown, r.Loads)
+	}
+
+	// Referred to by name only: its tanks are known by their names.
+	r = parseFile(t, "Moenchengladbach - MAASTRICHTMaastricht Aachen.flightplan")
+
+	for i := range want {
+		want[i].Amount = 0
+	}
+
+	if r.Aircraft != (flightplan.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: ""}) ||
+		!slices.Equal(r.Loads, want) {
+		t.Errorf("aircraft %+v, loads %+v", r.Aircraft, r.Loads)
+	}
+}
+
+// The aircraft's performance comes with the cruise profile the route is
+// planned with.
+func TestParsePerformance(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
+	p := r.Performance
+
+	if p == nil {
+		t.Fatal("no performance")
+	}
+
+	if p.Cruise != "55 %" || !p.TrueAirspeed || len(p.Entries) != 17 ||
+		p.Entries[1] != (flightplan.CruiseEntry{LevelFt: 2000, Kt: 108, Burn: 13.8}) ||
+		p.Entries[16] != (flightplan.CruiseEntry{LevelFt: 16400, Kt: 119, Burn: 13.8}) {
+		t.Errorf("cruise %+v", p)
+	}
+
+	if p.ClimbFpm != 560 || p.ClimbFpmCeiling != 109 || p.ClimbKIAS != 73 ||
+		p.ClimbBurn != 29.1 || p.ClimbBurnCeiling != 29.1 ||
+		p.DescentFpm != 700 || p.DescentKIAS != 115 || p.DescentBurn != 13.6 ||
+		p.CeilingFt != 16400 || p.TaxiFuel != 8 {
+		t.Errorf("climb, descent %+v", p)
+	}
+
+	// Referred to by name only: none.
+	r = parseFile(t, "Moenchengladbach - MAASTRICHTMaastricht Aachen.flightplan")
+	if r.Performance != nil {
+		t.Errorf("performance %+v", r.Performance)
+	}
+
+	// A profile without entries is one; one not found has none.
+	for _, tc := range []struct {
+		profile string
+		want    []flightplan.CruiseEntry
+	}{
+		{"Eco", []flightplan.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}},
+		{"Gone", nil},
+	} {
+		r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+			`<Aircraft Name="X"><CruiseProfiles>` +
+			`<CruiseProfile Name="Eco" AirspeedType="Indicated" Airspeed="100" FuelBurn="20" />` +
+			`</CruiseProfiles></Aircraft>` +
+			`<PrimaryRoute Start="N450000.00 E0110000.00" CruiseProfile="` + tc.profile + `">` +
+			`<RhumbLineRoute To="N451000.00 E0110000.00" /></PrimaryRoute>` +
+			`</DivelementsFlightPlanner>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if r.Performance == nil || r.Performance.TrueAirspeed ||
+			!slices.Equal(r.Performance.Entries, tc.want) {
+			t.Errorf("%s: %+v", tc.profile, r.Performance)
+		}
+	}
+}
+
+// Without the aircraft a tank is one named so; fuel by mass is told, and
+// whether the unit is known at all; a weight that isn't one is left out.
+func TestParseLoadsWithoutAircraft(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, aircraft string
+		mass, known    bool
+		want           []flightplan.Load
+	}{
+		{
+			name: "none",
+			want: []flightplan.Load{
+				{Name: "Fuel", Fuel: true, Amount: 50},
+				{Name: "Pilot", Fuel: false, Amount: 70.5},
+			},
+		},
+		{
+			name:     "aircraft without tanks",
+			aircraft: `<Aircraft Name="X"><LoadingPoints><LoadingPoint Name="Pilot" /></LoadingPoints></Aircraft>`,
+			want: []flightplan.Load{
+				{Name: "Fuel", Fuel: true, Amount: 50},
+				{Name: "Pilot", Fuel: false, Amount: 70.5},
+			},
+		},
+		{
+			name: "by mass",
+			aircraft: `<Aircraft Name="X" FuelMeasurementType="Mass"><LoadingPoints>` +
+				`<FuelLoadingPoint Name="Fuel" /><LoadingPoint Name="Pilot" />` +
+				`</LoadingPoints></Aircraft>`,
+			mass:  true,
+			known: true,
+			want: []flightplan.Load{
+				{Name: "Fuel", Fuel: true, Amount: 50},
+				{Name: "Pilot", Fuel: false, Amount: 70.5},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+				tc.aircraft +
+				`<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome">` +
+				`<RhumbLineRoute To="N451000.00 E0110000.00" ToType="Aerodrome" />` +
+				`<WeightBalance><LoadingPoint Name="Fuel" Weight="50" />` +
+				`<LoadingPoint Name="Pilot" Weight=" 70.5 " /><LoadingPoint Name="Bad" Weight="x" />` +
+				`<LoadingPoint Name="Negative" Weight="-1" /><LoadingPoint Name="NaN" Weight="NaN" />` +
+				`<LoadingPoint Name="Inf" Weight="+Inf" /></WeightBalance>` +
+				`</PrimaryRoute></DivelementsFlightPlanner>`))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if r.FuelMass != tc.mass || r.FuelUnitKnown != tc.known ||
+				!slices.Equal(r.Loads, tc.want) || len(r.Points) != 2 {
+				t.Errorf("fuel mass %v, known %v, loads %+v, points %d",
+					r.FuelMass, r.FuelUnitKnown, r.Loads, len(r.Points))
+			}
+		})
+	}
+}
+
 func TestParseDirect(t *testing.T) {
 	t.Parallel()
 

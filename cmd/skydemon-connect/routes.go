@@ -132,15 +132,16 @@ func runRoutesWith(
 	}
 }
 
-// routeTargets names where routes go.
-func routeTargets(toG1000, toGTN bool) string {
+// routeTargets names where routes go: the G1000 and the EFB through the
+// plugin's package.
+func routeTargets(toPlugin, toGTN bool) string {
 	switch {
-	case toG1000 && toGTN:
-		return "the G1000 and the GTN"
+	case toPlugin && toGTN:
+		return "the G1000, the EFB and the GTN"
 	case toGTN:
 		return "the GTN"
-	case toG1000:
-		return "the G1000"
+	case toPlugin:
+		return "the G1000 and the EFB"
 	default:
 		return "no avionics yet: no MSFS 2024 nor TDS GTNXi found"
 	}

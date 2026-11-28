@@ -105,7 +105,8 @@ C182T:
   started, or as soon as you save it.
 - **Elsewhere and in flight**, a route saved during the flight makes the MFD
   ask first: **LOAD** replaces the active flight plan, **KEEP** leaves it, and
-  either way the route isn't offered again until it is saved with changes.
+  either way the route isn't offered again until it is saved with changes to
+  its points or altitudes; changing only its fuel or payload doesn't.
   In flight the G1000 then flies to the nearest leg. A route saved before
   the flight, likely one for another day, is only loaded at its start.
 
@@ -139,18 +140,18 @@ It works with two parts:
 After an update of SkyDemonConnect, the plugin is updated when its files
 changed, but not while MSFS runs, as MSFS only reads its packages when it
 starts: with **Start with MSFS** that is when MSFS closes, so the new plugin
-runs from the next start on. Until then the MFD says to restart MSFS. Quit
-SkyDemonConnect while MSFS runs, and the update waits until the next time
-SkyDemonConnect runs and MSFS is closed or closes.
+runs from the next start on. Until then the MFD and the EFB app say to
+restart MSFS. Quit SkyDemonConnect while MSFS runs, and the update waits
+until the next time SkyDemonConnect runs and MSFS is closed or closes.
 
 A route planned on a tablet reaches the G1000 once it is opened and saved in
 SkyDemon on the PC.
 
-`-no-route` turns all of this off, also for the GTN below, and leaves the
-plugin alone. To remove the plugin, delete the `skydemon-connect-plugin`
-folder from the Community folder while MSFS is closed, and start
-SkyDemonConnect with `-no-route` from then on; otherwise it installs the
-plugin again.
+`-no-route` turns all of this off, also for the GTN and the EFB below, and
+leaves the plugin alone. To remove the plugin, delete the
+`skydemon-connect-plugin` folder from the Community folder while MSFS is
+closed, and start SkyDemonConnect with `-no-route` from then on; otherwise it
+installs the plugin again.
 
 ### TDS GTNXi
 
@@ -169,6 +170,74 @@ one within 1 NM, as for the G1000. Until MSFS has answered, the plan holds
 positions only, and it is written again with the codes then; a plan of the
 same route with more codes is kept until MSFS's whole list came. The log
 says which (`route: … for the GTN`).
+
+### The EFB app
+
+SkyDemonConnect's package also brings the EFB app **SkyDemonConnect**, in
+every aircraft. Its page shows the route last saved, as a pilot log:
+
+- the aircraft, the rules, and the cruise profile planned with: its
+  airspeed, true or indicated as the profile has it, and fuel burn at the
+  route's altitude, the climb and the descent;
+- each leg with its altitude, magnetic track, distance and the profile's
+  airspeed at that altitude;
+- the fuel and payload planned, and the endurance at the cruise burn
+  after the taxi fuel.
+
+SkyDemon saves no winds with a route, so there is no heading, ground speed
+or time planned. In flight the page fills them in from the aircraft
+instead: the ground speed, the fuel on board and the fuel flow, and for
+each waypoint ahead the time to it, the time there in UTC and the fuel
+left there, as the aircraft flies now; the legs behind it turn grey. Below,
+it notes the block times as they happen: engine start, off blocks,
+takeoff, landing, on blocks and engine stop, in the sim's UTC, and the
+flight and block time. A flight started in the air, or with the engine
+running, has none for what came before.
+
+#### Other avionics
+
+Avionics without a plugin of their own, such as the GNS 430 and 530 of MSFS
+2024, get the route from the app. It sends the route to the avionics as the
+EFB's **Send to Avionics** does, without the tap, to all of the aircraft's
+avionics that take routes from the EFB:
+
+- **On the ground** within 5 NM of the route's start it sends it right away,
+  15 seconds after the flight has started, or as soon as you save it. Should
+  SkyDemonConnect start only during the flight, the app waits about half a
+  minute, until a G1000 plugin would have asked as well.
+- **Elsewhere and in flight**, a route saved during the flight brings a
+  notification; open the app and tap **Send to avionics**. It also sends a
+  route saved before the flight, which is only sent by itself at its start.
+
+The page says whether and when the route was sent, with a green dot;
+**Send again** sends it once more, e.g. after the flight plan was changed in
+the avionics. In an aircraft whose G1000 loads the routes, the app sends
+nothing: the G1000 plugin loads them, with their altitudes. The avionics get
+the route as the EFB would send it, the highest altitude as the cruise
+altitude and no altitudes per leg.
+
+#### Fuel and payload
+
+On the ground, **Load fuel and payload** puts the route's weight and
+balance into the aircraft, also one with a G1000:
+
+- The fuel planned, all tanks together, goes into the aircraft's main tanks
+  first, then into its auxiliary, tip and external ones, each kind spread by
+  the tanks' capacity, up to what they hold. Aircraft with MSFS 2024's
+  modular fuel system don't say which tank is which: there it is spread over
+  all of them. SkyDemon saves fuel in litres, or in kg for an aircraft that
+  measures it by mass; a route that only names its aircraft, without saving
+  it, doesn't say which, and the page shows the fuel as assumed litres.
+- Each payload goes onto the aircraft's station of its kind, found by their
+  names: pilot, front seat, rear seats left and right, baggage. A row
+  planned as one, e.g. "Front seats" or "Rear seats", is split evenly over
+  the row's two stations. The page shows which goes where, and which has no
+  station in the aircraft.
+
+The app then reads back what the aircraft holds and says so: some aircraft,
+e.g. with their own tablet for fuel and payload, keep theirs and take none.
+The EFB's own Mass and Balance page doesn't show weights set this way, a
+known shortcoming of MSFS 2024, though the aircraft flies with them.
 
 ## Update and uninstall
 
@@ -198,7 +267,7 @@ target; `-help` lists them. Quote comma-separated lists in PowerShell, e.g.
 | `-baud`         | 115200  | COM port baud rate (with `-com`)                                                     |
 | `-no-xatt`      | off     | don't send attitude messages                                                         |
 | `-no-traffic`   | off     | don't send the aircraft around yours                                                 |
-| `-no-route`     | off     | don't hand SkyDemon routes to the G1000 and the GTN, nor install the plugin          |
+| `-no-route`     | off     | don't hand SkyDemon routes to the avionics, nor install the plugin                   |
 | `-routes`       |         | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes` |
 | `-name`         | MSFS    | simulator name in the messages, up to 32 ASCII characters, no commas                 |
 | `-demo`         | off     | fly a 100 kt circle without MSFS                                                     |
