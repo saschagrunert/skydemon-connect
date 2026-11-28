@@ -101,8 +101,9 @@ the one carried over from MSFS 2020, e.g. in the COWS DA40 or the Carenado
 C182T:
 
 - **On the ground** within 5 NM of the route's start, the route replaces the
-  G1000's flight plan right away: about 10 seconds after the flight has
-  started, or as soon as you save it.
+  G1000's flight plan right away: once the G1000 has loaded the EFB's flight
+  plan, usually about 10 seconds after the flight has started, or as soon as
+  you save it.
 - **Elsewhere and in flight**, a route saved during the flight makes the MFD
   ask first: **LOAD** replaces the active flight plan, **KEEP** leaves it, and
   either way the route isn't offered again until it is saved with changes to
@@ -115,15 +116,23 @@ aerodromes becomes the sim's airport within 1 NM, the first and last one the
 departure and destination; every other point becomes a user waypoint
 `SKD…`. Runways, circuits and procedures aren't carried over.
 
-The altitudes of the legs become altitude constraints where they change, as
-in SkyDemon's profile: a leg's altitude is reached by the waypoint where the
-leg starts, climbing or descending, or, if SkyDemon plans it so, by the one
-where it ends, e.g. a climb that airspace only allows after the waypoint.
-The destination, if it is one of the sim's airports, gets its circuit
+The altitudes of the legs go to the waypoints, as in SkyDemon's profile: a
+waypoint is crossed at the altitude of the leg that starts there, climbing or
+descending to it before, or, if SkyDemon plans it so, at the altitude of the
+leg that ends there, e.g. with a climb that airspace only allows after the
+waypoint. The G1000's VNAV plans one descent and shows only its altitudes, so
+the flight plan shows them from the last waypoint reached climbing on: its
+altitude, and each lower one after it at the waypoint where it is reached. The
+waypoints before it show none, and neither does an altitude between two
+waypoints, such as a leg flown higher than both its ends. When a descent
+before the last climb is left out that way, the MFD says how many altitudes
+are. The destination, if it is one of the sim's airports, gets its circuit
 altitude, its elevation plus 1000 ft rounded up to 100 ft, when that is below
-the last leg's altitude; VNAV then plans the descent to it. The climb after
-departure stays yours, and VNAV only flies descents. In the MSFS 2024 G1000
-the highest altitude is also the cruise altitude.
+the last leg's altitude; VNAV then plans the descent to it. When the
+destination is too close to the last waypoint reached climbing for a descent
+from its altitude, that waypoint shows none, so that the descent can start
+before it. The climbs stay yours: VNAV only flies descents. In the MSFS 2024
+G1000 the highest altitude is also the cruise altitude.
 
 It works with two parts:
 
