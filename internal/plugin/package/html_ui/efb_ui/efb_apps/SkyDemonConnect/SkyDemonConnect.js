@@ -16,6 +16,9 @@
  * the fuel spread over its tanks by their capacity, each payload onto the
  * aircraft's station of the same kind, e.g. the pilot's seat.
  *
+ * File on VATSIM asks SkyDemonConnect to open VATSIM's flight plan form,
+ * filled in with the route, in the browser on the PC.
+ *
  * Plain JavaScript like the G1000 plugin: it uses the avionics framework
  * and the app registry the EFB already loaded (window.msfssdk,
  * window.EFB_API), so it needs no build. The EFB loads it as
@@ -41,6 +44,10 @@
   const ROUTE_URL =
     "http://127.0.0.1:49080/route?client=efb&plugin=" +
     encodeURIComponent(PLUGIN_ID);
+  // A POST there, with the header, opens VATSIM's flight plan form, filled
+  // in with the route, in the PC's browser. Web pages can't send it.
+  const VATSIM_URL = "http://127.0.0.1:49080/vatsim";
+  const FILE_HEADER = "Skydemonconnect-File";
   const BASE_URL = "coui://html_ui/efb_ui/efb_apps/SkyDemonConnect";
   // The G1000 plugin asks for the first time 8 s after the flight has
   // started: the EFB waits longer, so as not to send a route a G1000 is
@@ -906,6 +913,11 @@
       this.details = sdk.Subject.create(null);
       this.canLoad = sdk.Subject.create(false);
       this.loadStatus = sdk.Subject.create("");
+      // canFile: a route to open VATSIM's form with; fileStatus says what
+      // happened when it was opened with the route of fileId.
+      this.canFile = sdk.Subject.create(false);
+      this.fileStatus = sdk.Subject.create("");
+      this.fileId = null;
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -984,6 +996,7 @@
           this.withdraw();
           this.canSend.set(false);
           this.canLoad.set(false);
+          this.canFile.set(false);
           this.status.set("Waiting for the flight to start");
         }
         setTimeout(() => this.poll(), next);
@@ -1041,6 +1054,7 @@
           this.route = null;
           this.canSend.set(false);
           this.canLoad.set(false);
+          this.canFile.set(false);
           this.status.set("SkyDemonConnect isn't running");
           console.log(
             "[SkyDemonConnect] no route from " + ROUTE_URL + ": " + e,
@@ -1059,6 +1073,13 @@
       this.route = route;
       this.show(route);
       this.canLoad.set(!!route && (route.loads || []).length > 0 && onGround());
+      this.canFile.set(!!route);
+      // What VATSIM's form did is of the route it opened with.
+      const fileId = route ? route.id : null;
+      if (fileId !== this.fileId) {
+        this.fileId = fileId;
+        this.fileStatus.set("");
+      }
 
       if (g1000) {
         // The G1000 loads this route, and the ones after it.
@@ -1228,6 +1249,51 @@
         if (e && e.stack) {
           console.error(e.stack);
         }
+      }
+    }
+
+    /**
+     * Asks SkyDemonConnect to open VATSIM's flight plan form, filled in
+     * with the newest route, in the PC's browser: VATSIM has no way to
+     * file from here, the pilot logs in there and files.
+     */
+    async fileOnVatsim() {
+      // A result for a route since replaced isn't this one's.
+      const id = this.fileId;
+      const say = (text) => {
+        if (this.fileId === id) {
+          this.fileStatus.set(text);
+        }
+      };
+      try {
+        const resp = await fetch(VATSIM_URL, {
+          method: "POST",
+          headers: { [FILE_HEADER]: "1" },
+          cache: "no-store",
+        });
+        if (resp.status === 429) {
+          // Being opened, or just opened, by a tap before or the tray.
+          const being = (await resp.text()).trim() === "being opened";
+          say(
+            being
+              ? "Being opened in the PC's browser"
+              : "Opened a moment ago on the PC; if it didn't come up, try" +
+                  " again in a few seconds",
+          );
+          return;
+        }
+        if (!resp.ok) {
+          // SkyDemonConnect says why, e.g. "no route saved yet".
+          const why = (await resp.text()).trim();
+          throw new Error(why || "HTTP " + resp.status);
+        }
+        say(
+          "Opened in the PC's browser at " +
+            clock(new Date()) +
+            ": log in there, check the plan and file it",
+        );
+      } catch (e) {
+        say("Not opened: " + ((e && e.message) || e));
       }
     }
 
@@ -1725,6 +1791,8 @@
         loads: sdk.FSComponent.createRef(),
         load: sdk.FSComponent.createRef(),
         loadCard: sdk.FSComponent.createRef(),
+        file: sdk.FSComponent.createRef(),
+        fileCard: sdk.FSComponent.createRef(),
         live: sdk.FSComponent.createRef(),
         times: sdk.FSComponent.createRef(),
       };
@@ -1763,6 +1831,27 @@
             "Load fuel and payload",
           ),
         ),
+        F.buildComponent(
+          "div",
+          { ref: this.refs.fileCard, class: "sdc-card" },
+          F.buildComponent(
+            "div",
+            { class: "sdc-grow" },
+            F.buildComponent(
+              "div",
+              null,
+              "Opens VATSIM's flight plan form, filled in with the route," +
+                " in the browser on the PC, not here: in VR, take the" +
+                " headset off to file it there.",
+            ),
+            F.buildComponent("div", { class: "sdc-dim" }, sender.fileStatus),
+          ),
+          F.buildComponent(
+            "div",
+            { ref: this.refs.file, class: "sdc-button" },
+            "File on VATSIM",
+          ),
+        ),
       );
     }
 
@@ -1773,6 +1862,7 @@
       const r = this.refs;
       r.send.instance.addEventListener("click", () => sender.sendNewest());
       r.load.instance.addEventListener("click", () => sender.loadNewest());
+      r.file.instance.addEventListener("click", () => sender.fileOnVatsim());
 
       const shown = (el, yes) => {
         el.style.display = yes ? "" : "none";
@@ -1786,6 +1876,8 @@
             : "Send to avionics";
         }, true),
         sender.canLoad.sub((can) => shown(r.load.instance, can), true),
+        sender.canFile.sub(() => this.showFileCard(), true),
+        sender.fileStatus.sub(() => this.showFileCard(), true),
         sender.loadStatus.sub(() => this.showLoadCard(), true),
         sender.canLoad.sub(() => this.showLoadCard(), true),
         sender.details.sub((d) => {
@@ -1807,6 +1899,16 @@
           r.times.instance.innerHTML = timesHtml(t);
         }, true),
       );
+    }
+
+    /** The VATSIM card only when it can open the form or says something. */
+    showFileCard() {
+      const sender = this.props.sender;
+      const yes = sender.canFile.get() || sender.fileStatus.get() !== "";
+      this.refs.fileCard.instance.style.display = yes ? "" : "none";
+      this.refs.file.instance.style.display = sender.canFile.get()
+        ? ""
+        : "none";
     }
 
     /** The loading card only when it can load or says something. */

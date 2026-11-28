@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 // Addr is where the plugin asks: the loopback only, never the network.
@@ -118,6 +119,9 @@ type Route struct {
 	FuelUnitAssumed bool `json:"fuelUnitAssumed"`
 	// Performance is null without the aircraft written into the route.
 	Performance *Performance `json:"performance"`
+
+	// plan is the route as read, for VATSIM's form.
+	plan flightplan.Route
 }
 
 // file is what the newest route was read from, to read it only once.
@@ -161,6 +165,9 @@ type Server struct {
 	host string
 	// plugin is the ID of the plugin installed.
 	plugin string
+	// airports and open are SetVATSIM's, nil without.
+	airports func() []position.Airport
+	open     func(string) error
 
 	mu sync.Mutex
 	// read is the file route, or err, is from.
@@ -177,6 +184,12 @@ type Server struct {
 	asked map[string]bool
 	// g1000At is when the G1000 plugin asked last.
 	g1000At time.Time
+	// openedAt is when OpenVATSIM, for the EFB or the tray, last opened
+	// VATSIM's form, openedID the route's, and opening whether it is
+	// opening one now.
+	openedAt time.Time
+	openedID string
+	opening  bool
 }
 
 // New returns a Server for the routes in dir, for the plugin of the given
@@ -197,6 +210,11 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		otherPlugin: "",
 		asked:       map[string]bool{},
 		g1000At:     time.Time{},
+		airports:    nil,
+		open:        nil,
+		openedAt:    time.Time{},
+		openedID:    "",
+		opening:     false,
 	}
 }
 
@@ -230,7 +248,8 @@ func (s *Server) RunOn(ctx context.Context, addr string) error {
 	return nil
 }
 
-// ServeHTTP answers GET /route with the newest route, 404 without one.
+// ServeHTTP answers GET /route with the newest route, 404 without one,
+// and POST /vatsim, see FileHeader.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// A web page that makes the browser ask 127.0.0.1, or a name that
 	// points there, gets nothing: the Host header gives it away.
@@ -241,7 +260,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Path != "/route" || r.Method != http.MethodGet {
-		http.NotFound(w, r)
+		s.serveVATSIM(w, r)
 
 		return
 	}
@@ -526,6 +545,7 @@ func load(path string) (*Route, error) {
 		Performance:   performance(plan.Performance),
 
 		FuelUnitAssumed: !plan.FuelUnitKnown,
+		plan:            plan,
 	}
 
 	if plan.FuelMass {

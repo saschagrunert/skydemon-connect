@@ -43,7 +43,6 @@ var (
 	procGetSystemMetricsForDpi = user32.NewProc("GetSystemMetricsForDpi")
 	procDestroyIcon            = user32.NewProc("DestroyIcon")
 	procShellNotifyIconW       = shell32.NewProc("Shell_NotifyIconW")
-	procShellExecuteW          = shell32.NewProc("ShellExecuteW")
 	procCreateDIBSection       = gdi32.NewProc("CreateDIBSection")
 	procCreateBitmap           = gdi32.NewProc("CreateBitmap")
 	procDeleteObject           = gdi32.NewProc("DeleteObject")
@@ -66,6 +65,7 @@ const (
 	wmRButtonUp       = 0x0205
 	wmApp             = 0x8000
 	wmTray            = wmApp + 1
+	wmNote            = wmApp + 2
 
 	nimAdd    = 0
 	nimModify = 1
@@ -93,7 +93,6 @@ const (
 	coinitShell = 0x2 | 0x4
 
 	smCxSmIcon       = 49
-	swShowNormal     = 1
 	msgfltAllow      = 1
 	highSurrogateMin = 0xD800
 	lowSurrogateMin  = 0xDC00

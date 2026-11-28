@@ -1,0 +1,561 @@
+// Package vatsim fills in VATSIM's flight plan form from a SkyDemon route.
+//
+// VATSIM has no API to file with: its prefile page takes the plan in its
+// query instead, as SimBrief's "File on VATSIM" does, and the pilot, logged
+// in, checks the form and files it. The page reads an ICAO flight plan
+// message from raw. Each of its fields can be given as a parameter of its
+// own, which wins over raw: altitude and speed, which raw doesn't fill,
+// the route without raw's speed and level, the endurance, and the remarks
+// for what the form has no field for:
+//
+//	https://my.vatsim.net/pilots/flightplan?raw=(FPL-DEXXX-VG...)&route=DCT+5122N01156E...&altitude=2000&speed=108
+//
+// SkyDemon saves no names of points, no winds and no airport codes: the
+// points go as coordinates, the times are still air, and the aerodromes are
+// the sim's airports at their positions. What a route doesn't say, e.g. an
+// aircraft only referred to, is left out, for the pilot to fill in.
+package vatsim
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+)
+
+// FormURL is VATSIM's prefile page.
+const FormURL = "https://my.vatsim.net/pilots/flightplan"
+
+const (
+	// leadTime is how long after now the flight is planned to start, and
+	// roundTo what its time is rounded up to.
+	leadTime = 15 * time.Minute
+	roundTo  = 5 * time.Minute
+	// Wake turbulence categories by the maximum take-off mass, as ICAO
+	// sets them: L up to 7000 kg, H from 136000 kg.
+	lightMaxKg = 7000
+	heavyMinKg = 136000
+	// tasPerFoot is how much a true airspeed grows over the indicated one
+	// per foot of altitude: the usual 2 % per 1000 ft.
+	tasPerFoot   = 0.02 / 1000
+	feetPerLevel = 100
+	metresPerNM  = 1852
+	minutesPerH  = 60
+	maxKt        = 9999
+	maxLevel     = 999
+	latDegWidth  = 2
+	lonDegWidth  = 3
+	// zzzz is an aerodrome or a type without an ICAO code.
+	zzzz = "ZZZZ"
+	// minPoints: a departure and a destination.
+	minPoints = 2
+	// maxURL is the longest URL opened: ShellExecute and the URL APIs
+	// behind it may take no more than 2083 characters.
+	maxURL = 2000
+)
+
+// Plan is an ICAO flight plan of a route. Text fields are "" and numbers
+// 0 where the route doesn't say.
+type Plan struct {
+	// Callsign is the registration without its dash, e.g. DEXXX.
+	Callsign string
+	VFR      bool
+	// Type is the ICAO type designator, ZZZZ for another type, with TYP/
+	// in Other. Wake is L, M or H.
+	Type, Wake string
+	// Equipment is item 10a, e.g. SDGLOVY, Transponder item 10b, e.g. S.
+	Equipment, Transponder string
+	// Departure and Destination are ICAO codes, ZZZZ without one, with
+	// DEP/ and DEST/ in Other.
+	Departure, Destination string
+	// OffBlock is the time planned for off blocks, UTC.
+	OffBlock time.Time
+	// SpeedKt is the true airspeed at the cruising level.
+	SpeedKt int
+	// LevelFt is the cruising level, a flight level with FlightLevel. VFR
+	// plans give it, too, though item 15 reads VFR.
+	LevelFt     int
+	FlightLevel bool
+	// Route is item 15 without the speed and level: the points between
+	// departure and destination as coordinates, DCT alone without.
+	Route string
+	// EET is the total estimated elapsed time, still air, and Endurance
+	// the time the fuel on board lasts at the cruise burn.
+	EET, Endurance time.Duration
+	// Other is item 18, e.g. DOF/261128 REG/DEXXX.
+	Other []string
+	// Remarks are what the form has no field for, which it would drop from
+	// item 18: DEP/, DEST/ and TYP/, e.g. "DEP 5052N00709E".
+	Remarks string
+}
+
+var (
+	errTooShort   = errors.New("a route needs a departure and a destination")
+	errNoCallsign = errors.New("SkyDemon's aircraft has no registration for the callsign")
+	// ErrTooLong is URL's when the page's URL would be longer than maxURL.
+	ErrTooLong = errors.New("the route has too many points for VATSIM's form")
+)
+
+// New is the plan of r, for an off-block time after now, with the
+// aerodromes of SkyDemon's route looked up among airports.
+func New(r *flightplan.Route, airports []position.Airport, now time.Time) (Plan, error) {
+	if len(r.Points) < minPoints {
+		return Plan{}, errTooShort
+	}
+
+	if callsign(r.Aircraft.Registration) == "" {
+		return Plan{}, errNoCallsign
+	}
+
+	off := offBlock(now)
+
+	// The route's level, else its highest leg's, as SkyDemon's Level may
+	// be MSL with altitudes for the legs.
+	level, flightLevel := r.PlannedLevel()
+
+	p := Plan{
+		Callsign:    callsign(r.Aircraft.Registration),
+		VFR:         r.VFR,
+		Type:        "",
+		Wake:        wake(r.Equipment.MaxWeightKg),
+		Equipment:   "",
+		Transponder: "",
+		Departure:   "",
+		Destination: "",
+		OffBlock:    off,
+		SpeedKt:     tas(r.Performance, level),
+		LevelFt:     level,
+		FlightLevel: flightLevel && !r.VFR,
+		Route:       route(r.Points),
+		EET:         eet(r),
+		Endurance:   endurance(r, level),
+		Other:       nil,
+		Remarks:     "",
+	}
+
+	p.Equipment, p.Transponder = equipment(r.Equipment)
+
+	first, last := r.Points[0], r.Points[len(r.Points)-1]
+	dep, depPos := aerodrome(first, airports)
+	dest, destPos := aerodrome(last, airports)
+	p.Departure, p.Destination = dep, dest
+
+	typ, typText := aircraftType(r.Aircraft.Type)
+	p.Type = typ
+
+	e := r.Equipment
+
+	p.Other = item18(
+		"PBN/"+word(e.PBN), "NAV/"+text(e.NAV), "COM/"+text(e.COM),
+		"DEP/"+depPos, "DEST/"+destPos, "DOF/"+off.Format("060102"),
+		"REG/"+p.Callsign, "TYP/"+typText, "CODE/"+hexCode(e.HexCode),
+	)
+
+	p.Remarks = remarks(depPos, destPos, typText)
+
+	return p, nil
+}
+
+// remarks are DEP/, DEST/ and TYP/ for the form's remarks, which has no
+// fields for them, e.g. "DEP 5052N00709E".
+func remarks(dep, dest, typ string) string {
+	var out []string
+
+	for _, kv := range [][2]string{{"DEP", dep}, {"DEST", dest}, {"TYP", typ}} {
+		if kv[1] != "" {
+			out = append(out, kv[0]+" "+kv[1])
+		}
+	}
+
+	return strings.Join(out, " ")
+}
+
+// FPL is the plan as an ICAO flight plan message, an item a line.
+func (p *Plan) FPL() string { return p.message(p.Route) }
+
+// URL is VATSIM's prefile page filled in with the plan, ErrTooLong when it
+// would be longer than maxURL.
+//
+// The page fills its fields from raw, and from parameters of their own,
+// which win. raw doesn't fill the altitude and the speed, and takes its
+// item 15 whole into the route, speed and level too. So these go as
+// fields of their own, and raw's item 15 is only DCT. What the plan
+// doesn't know, e.g. the type of an aircraft only referred to, goes as an
+// empty field, and raw has a placeholder there. The page keeps the values
+// it was last opened with for fields the URL leaves out, so the others
+// are always given, empty where the plan has none. raw and route come
+// last: should anything cut the URL, it cuts them.
+func (p *Plan) URL() (string, error) {
+	params := [][2]string{
+		{"aircraft", p.Type},
+		{"wake_category", p.Wake},
+		{"equipment", p.Equipment},
+		{"transponder", p.Transponder},
+		{"altitude", positive(p.LevelFt)},
+		{"speed", positive(p.SpeedKt)},
+		{"enroute_time", duration(p.EET)},
+		{"fuel_time", duration(p.Endurance)},
+		{"alternate", ""},
+		{"rmk", p.Remarks},
+		{"pbn", p.other("PBN")},
+		{"nav", p.other("NAV")},
+		{"com", p.other("COM")},
+		{"code", p.other("CODE")},
+		{"raw", p.message("DCT")},
+		{"route", p.Route},
+	}
+
+	parts := make([]string, 0, len(params))
+	for _, kv := range params {
+		// Spaces as +, which the page reads as spaces.
+		parts = append(parts, kv[0]+"="+url.QueryEscape(kv[1]))
+	}
+
+	u := FormURL + "?" + strings.Join(parts, "&")
+	if len(u) > maxURL {
+		return "", ErrTooLong
+	}
+
+	return u, nil
+}
+
+// Placeholders in raw for what the plan doesn't know, valid in the
+// message, which the URL's empty fields of their own clear in the form.
+const (
+	typeUnknown      = zzzz
+	wakeUnknown      = "L"
+	equipmentUnknown = "N"
+	speedUnknown     = "N0000"
+	levelUnknown     = "A000"
+)
+
+// message is FPL with route as item 15's route, with placeholders where
+// the plan doesn't know.
+func (p *Plan) message(route string) string {
+	rules := "I"
+	if p.VFR {
+		rules = "V"
+	}
+
+	other := strings.Join(p.Other, " ")
+	if other == "" {
+		other = "0"
+	}
+
+	// Without a time, the form leaves its field empty.
+	return fmt.Sprintf("(FPL-%s-%sG\n-%s/%s-%s/%s\n-%s%s\n-%s%s %s\n-%s%s\n-%s)",
+		p.Callsign, rules,
+		or(p.Type, typeUnknown), or(p.Wake, wakeUnknown),
+		or(p.Equipment, equipmentUnknown), or(p.Transponder, equipmentUnknown),
+		p.Departure, p.OffBlock.Format("1504"),
+		or(p.speed(), speedUnknown), or(p.level(), levelUnknown), route,
+		p.Destination, duration(p.EET), other)
+}
+
+// or is s, else the placeholder.
+func or(s, placeholder string) string {
+	if s == "" {
+		return placeholder
+	}
+
+	return s
+}
+
+// offBlock is leadTime after now, rounded up to roundTo, in UTC.
+func offBlock(now time.Time) time.Time {
+	off := now.UTC().Add(leadTime)
+	if rounded := off.Truncate(roundTo); rounded.Before(off) {
+		off = rounded.Add(roundTo)
+	}
+
+	return off
+}
+
+// positive is n as text, "" for 0.
+func positive(n int) string {
+	if n <= 0 {
+		return ""
+	}
+
+	return strconv.Itoa(n)
+}
+
+// duration is d as hhmm, "" for 0.
+func duration(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+
+	return hhmm(d)
+}
+
+// other is the text of an indicator of item 18, e.g. B2 of PBN/B2, ""
+// without.
+func (p *Plan) other(indicator string) string {
+	for _, e := range p.Other {
+		if rest, ok := strings.CutPrefix(e, indicator+"/"); ok {
+			return rest
+		}
+	}
+
+	return ""
+}
+
+// speed is item 15's cruising speed, e.g. N0108, "" without.
+func (p *Plan) speed() string {
+	if p.SpeedKt <= 0 {
+		return ""
+	}
+
+	return fmt.Sprintf("N%04d", min(p.SpeedKt, maxKt))
+}
+
+// level is item 15's cruising level: VFR, A020 or F055, "" without.
+func (p *Plan) level() string {
+	switch {
+	case p.VFR:
+		return "VFR"
+	case p.LevelFt <= 0:
+		return ""
+	case p.FlightLevel:
+		return fmt.Sprintf("F%03d", min(p.LevelFt/feetPerLevel, maxLevel))
+	default:
+		return fmt.Sprintf("A%03d", min(p.LevelFt/feetPerLevel, maxLevel))
+	}
+}
+
+// callsign is a registration as a callsign: D-EXXX is DEXXX.
+func callsign(registration string) string { return word(registration) }
+
+// typeRE matches an ICAO type designator.
+var typeRE = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,3}$`)
+
+// aircraftType is the type for item 9, and for TYP/ one that is no ICAO
+// designator, e.g. SkyDemon's "DA 40": ZZZZ then.
+func aircraftType(s string) (string, string) {
+	s = strings.ToUpper(strings.TrimSpace(s))
+
+	switch {
+	case s == "":
+		return "", ""
+	case typeRE.MatchString(s):
+		return s, ""
+	default:
+		return zzzz, text(s)
+	}
+}
+
+// wake is the wake turbulence category of a maximum take-off mass, "" when
+// not known.
+func wake(maxKg float64) string {
+	switch {
+	case maxKg <= 0:
+		return ""
+	case maxKg <= lightMaxKg:
+		return "L"
+	case maxKg < heavyMinKg:
+		return "M"
+	default:
+		return "H"
+	}
+}
+
+// equipment is items 10a and 10b. S, VHF radio, VOR and ILS together, is
+// added where SkyDemon lists all three, as V, O and L: SkyDemon's aircraft
+// setup has no S of its own. Each is "" when SkyDemon has none; 10b is N,
+// no transponder, only beside a 10a.
+func equipment(aboard flightplan.Equipment) (string, string) {
+	comnav, surveillance := word(aboard.COMNAV), word(aboard.Surveillance)
+
+	if comnav != "" && !strings.Contains(comnav, "S") && strings.Contains(comnav, "V") &&
+		strings.Contains(comnav, "O") && strings.Contains(comnav, "L") {
+		comnav = "S" + comnav
+	}
+
+	if surveillance == "" && comnav != "" {
+		surveillance = "N"
+	}
+
+	return comnav, surveillance
+}
+
+// hexRE matches a Mode S address.
+var hexRE = regexp.MustCompile(`^[0-9A-F]{6}$`)
+
+// hexCode is item 18's CODE/, "" for none or SkyDemon's 000000.
+func hexCode(s string) string {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	if !hexRE.MatchString(s) || s == "000000" {
+		return ""
+	}
+
+	return s
+}
+
+// icaoRE matches an ICAO location indicator; the sim's codes of airports
+// without one, such as 1N7 or DE-0123, don't.
+var icaoRE = regexp.MustCompile(`^[A-Z]{4}$`)
+
+// aerodrome is the ICAO code of the sim's airport at an aerodrome of the
+// route, or ZZZZ and the point's position for DEP/ or DEST/.
+func aerodrome(p flightplan.Point, airports []position.Airport) (string, string) {
+	if p.Aerodrome {
+		if a, ok := position.NearestAirport(airports, p.Lat, p.Lon); ok &&
+			icaoRE.MatchString(a.Ident) {
+			return a.Ident, ""
+		}
+	}
+
+	return zzzz, coordinates(p.Lat, p.Lon)
+}
+
+// route is item 15's route: the points between the first and the last, as
+// coordinates, joined by DCT.
+func route(points []flightplan.Point) string {
+	parts := []string{"DCT"}
+
+	// A point that rounds to the one before it, or to the departure or
+	// the destination, is left out: the same point twice is no route.
+	first, last := points[0], points[len(points)-1]
+	skip := map[string]bool{
+		coordinates(first.Lat, first.Lon): true,
+		coordinates(last.Lat, last.Lon):   true,
+	}
+	previous := ""
+
+	for _, p := range points[1 : len(points)-1] {
+		c := coordinates(p.Lat, p.Lon)
+		if c == previous || skip[c] {
+			continue
+		}
+
+		previous = c
+		parts = append(parts, c, "DCT")
+	}
+
+	if len(parts) > 1 {
+		parts = parts[:len(parts)-1]
+	}
+
+	return strings.Join(parts, " ")
+}
+
+// coordinates is a position as ICAO writes significant points, degrees and
+// minutes: 5122N01156E.
+func coordinates(lat, lon float64) string {
+	return angle(lat, latDegWidth, "N", "S") + angle(lon, lonDegWidth, "E", "W")
+}
+
+// angle is degrees and whole minutes, rounded, then the hemisphere.
+func angle(v float64, degWidth int, pos, neg string) string {
+	hemi := pos
+	if v < 0 {
+		hemi, v = neg, -v
+	}
+
+	minutes := int(math.Round(v * minutesPerH))
+
+	return fmt.Sprintf("%0*d%02d%s", degWidth, minutes/minutesPerH, minutes%minutesPerH, hemi)
+}
+
+// tas is the cruise profile's true airspeed at a level, in whole knots,
+// 0 without the profile. An indicated one is made true by the usual 2 %
+// per 1000 ft.
+func tas(perf *flightplan.Performance, levelFt int) int {
+	return int(math.Round(tasAt(perf, levelFt)))
+}
+
+func tasAt(perf *flightplan.Performance, levelFt int) float64 {
+	c, ok := perf.CruiseAt(levelFt)
+	if !ok || c.Kt <= 0 {
+		return 0
+	}
+
+	if perf.TrueAirspeed {
+		return c.Kt
+	}
+
+	return c.Kt * (1 + tasPerFoot*float64(max(levelFt, 0)))
+}
+
+// eet is the time the legs take in still air, each at the profile's true
+// airspeed at its altitude, to the minute: 0 without the profile.
+func eet(r *flightplan.Route) time.Duration {
+	hours := 0.0
+
+	for i := 1; i < len(r.Points); i++ {
+		from, next := r.Points[i-1], r.Points[i]
+
+		level := next.LevelFt
+		if level == 0 {
+			level = r.PlannedLevelFt()
+		}
+
+		kt := tasAt(r.Performance, level)
+		if kt <= 0 {
+			return 0
+		}
+
+		hours += position.DistanceM(from.Lat, from.Lon, next.Lat, next.Lon) / metresPerNM / kt
+	}
+
+	return max(time.Minute, time.Duration(hours*float64(time.Hour)).Round(time.Minute))
+}
+
+// endurance is how long the fuel of the weight and balance, less the
+// taxi fuel, lasts at the cruise burn at a level, to the minute, as the
+// EFB app's pilot log shows it: 0 without.
+func endurance(r *flightplan.Route, levelFt int) time.Duration {
+	c, ok := r.Performance.CruiseAt(levelFt)
+	if !ok || c.Burn <= 0 {
+		return 0
+	}
+
+	fuel := r.Fuel() - r.Performance.TaxiFuel
+	if fuel <= 0 {
+		return 0
+	}
+
+	return time.Duration(fuel / c.Burn * float64(time.Hour)).Round(time.Minute)
+}
+
+// hhmm is a duration as hours and minutes, 0130.
+func hhmm(d time.Duration) string {
+	m := int(d.Round(time.Minute) / time.Minute)
+
+	return fmt.Sprintf("%02d%02d", m/minutesPerH, m%minutesPerH)
+}
+
+// item18 is item 18 of the elements given, each INDICATOR/text, without
+// those whose text is empty.
+func item18(elements ...string) []string {
+	var out []string
+
+	for _, e := range elements {
+		if !strings.HasSuffix(e, "/") {
+			out = append(out, e)
+		}
+	}
+
+	return out
+}
+
+// unsafeRE matches what may not stand in a field of a flight plan message,
+// e.g. a dash or a slash: anything but letters, digits and spaces.
+var unsafeRE = regexp.MustCompile(`[^A-Z0-9 ]+`)
+
+// text is s in capitals, without what a field may not hold, with single
+// spaces.
+func text(s string) string {
+	return strings.Join(strings.Fields(unsafeRE.ReplaceAllString(strings.ToUpper(s), "")), " ")
+}
+
+// word is text without spaces: D-EXXX is DEXXX.
+func word(s string) string { return strings.ReplaceAll(text(s), " ", "") }

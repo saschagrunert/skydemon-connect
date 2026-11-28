@@ -28,12 +28,8 @@ import (
 const Name = "SKYDEMON"
 
 const (
-	fileMode = 0o644
-	// matchM is how far SkyDemon's aerodrome may be from the sim's: their
-	// reference points differ by a few hundred metres.
-	matchM         = 1852
-	earthDiameterM = 2 * 6371008.8
-	minutesPerDeg  = 60
+	fileMode      = 0o644
+	minutesPerDeg = 60
 	// tenthsPerDegree: GFP positions are degrees and minutes to a tenth.
 	tenthsPerDegree = minutesPerDeg * 10
 	latDegWidth     = 2
@@ -41,9 +37,6 @@ const (
 	// skyDemonDecimals is how SkyDemon rounds positions before writing
 	// them, as its GFP export shows.
 	skyDemonDecimals = 1e6
-	// nearDeg is a latitude difference too large for matchM: a degree is
-	// 111 km.
-	nearDeg = 0.1
 	// retryAfter is when a failed write is tried again, e.g. one the GTN
 	// held the file during.
 	retryAfter = 5 * time.Second
@@ -275,7 +268,7 @@ func GFP(r *routeserver.Route, airports []position.Airport) (string, []string) {
 		pos := coord(p.Lat, latDegWidth, "N", "S") + coord(p.Lon, lonDegWidth, "E", "W")
 
 		if p.Aerodrome {
-			if a, ok := nearest(airports, p.Lat, p.Lon); ok {
+			if a, ok := position.NearestAirport(airports, p.Lat, p.Lon); ok {
 				pos = a.Ident + "," + pos
 				idents = append(idents, a.Ident)
 			}
@@ -285,35 +278,6 @@ func GFP(r *routeserver.Route, airports []position.Airport) (string, []string) {
 	}
 
 	return "FPN/RI:" + strings.Join(parts, ":"), idents
-}
-
-// nearest is the airport nearest to lat, lon within matchM.
-func nearest(airports []position.Airport, lat, lon float64) (position.Airport, bool) {
-	best, bestM := position.Airport{Ident: "", Lat: 0, Lon: 0}, math.Inf(1)
-
-	for _, a := range airports {
-		// Far ones go without the trigonometry.
-		if math.Abs(a.Lat-lat) > nearDeg {
-			continue
-		}
-
-		if m := distanceM(lat, lon, a.Lat, a.Lon); m < bestM {
-			best, bestM = a, m
-		}
-	}
-
-	return best, bestM <= matchM
-}
-
-func distanceM(lat1, lon1, lat2, lon2 float64) float64 {
-	const rad = math.Pi / 180
-
-	const halfRad = rad / 2
-
-	sinLat, sinLon := math.Sin((lat2-lat1)*halfRad), math.Sin((lon2-lon1)*halfRad)
-	a := sinLat*sinLat + math.Cos(lat1*rad)*math.Cos(lat2*rad)*sinLon*sinLon
-
-	return earthDiameterM * math.Asin(math.Min(1, math.Sqrt(a)))
 }
 
 // coord writes an angle as GFP does, degrees and minutes to a tenth

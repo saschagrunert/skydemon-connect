@@ -5,8 +5,10 @@ package win
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"syscall"
 	"testing"
+	"unsafe"
 )
 
 func TestAlreadyRunning(t *testing.T) {
@@ -23,6 +25,17 @@ func TestAlreadyRunning(t *testing.T) {
 	}
 }
 
+// shellExecuteInfo is as large as SHELLEXECUTEINFOW, which ShellExecuteEx
+// checks by its Size.
+func TestShellExecuteInfoSize(t *testing.T) {
+	t.Parallel()
+
+	want := map[string]uintptr{"amd64": 112, "arm64": 112, "386": 60}[runtime.GOARCH]
+	if got := unsafe.Sizeof(shellExecuteInfo{}); want != 0 && got != want {
+		t.Errorf("size %d, want %d", got, want)
+	}
+}
+
 // Every Win32 procedure exists: NewProc only looks a name up on the first
 // call, which a typo would turn into a panic on a user's PC.
 func TestProcsExist(t *testing.T) {
@@ -33,6 +46,7 @@ func TestProcsExist(t *testing.T) {
 		procSetDefaultDllDirectories, procQueryFullProcessImageNameW,
 		procGetModuleHandleW, procRegisterClassExW, procCreateWindowExW,
 		procDefWindowProcW, procGetMessageW, procDispatchMessageW,
+		procShellExecuteExW, procCoInitializeEx, procCoUninitialize,
 	} {
 		err := p.Find()
 		if err != nil {

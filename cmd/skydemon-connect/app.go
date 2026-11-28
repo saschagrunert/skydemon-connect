@@ -145,6 +145,9 @@ type running struct {
 	stop func()
 	// destinations lists where positions go, for the tray's menu.
 	destinations func() []string
+	// vatsim opens VATSIM's flight plan form for the newest route, for the
+	// tray, which gets what to tell instead; nil with -no-route.
+	vatsim func(report func(text string, isErr bool))
 }
 
 // simFunc runs the simulator connection: simconnect.Run, or a fake in
@@ -181,11 +184,18 @@ func msfsExited(parent, ctx context.Context, watched bool) func() bool {
 // linksOf are the routes' links to feed f and its input, and the quit
 // that the input calls as the session ends with MSFS, which quits the app.
 // The demo counts as connected, so that the GTN can be tried without MSFS.
-func linksOf(f *feed.Feed, c *config, src input, requestQuit func()) (routeLinks, func()) {
+func linksOf(
+	f *feed.Feed,
+	c *config,
+	src input,
+	requestQuit func(),
+	l *log.Logger,
+) (routeLinks, func()) {
 	var ended atomic.Bool
 
 	links := routeLinks{
-		gtn: nil,
+		gtn:    nil,
+		vatsim: newVATSIMForm(airportsFile(), l),
 		msfsClosed: func() bool {
 			return ended.Load() || (src.msfsExited != nil && src.msfsExited())
 		},
@@ -226,7 +236,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 	var wg, routes sync.WaitGroup
 
-	links, quitWithMSFS := linksOf(f, c, src, requestQuit)
+	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
 	startRoutes(ctx, &routes, c, &src, links, l)
 
 	wg.Go(func() { f.Run(ctx) })
@@ -246,7 +256,18 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		waitFor(&routes, routesWait, "routes", l)
 	})
 
-	destinations := func() []string {
+	return &running{
+		feed:         f,
+		quit:         quit.Done(),
+		stop:         stop,
+		destinations: destinationsOf(outs, f, c),
+		vatsim:       links.vatsim.forTray(c.noRoute),
+	}, nil
+}
+
+// destinationsOf lists where the feed's positions go, for the tray's menu.
+func destinationsOf(outs *outputs, f *feed.Feed, c *config) func() []string {
+	return func() []string {
 		var lines []string
 
 		if outs.UDP != nil {
@@ -265,12 +286,11 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 		return lines
 	}
-
-	return &running{feed: f, quit: quit.Done(), stop: stop, destinations: destinations}, nil
 }
 
 // startRoutes hands SkyDemon's routes to the avionics, unless -no-route,
-// and the sim's airports, which the GTN needs, to the GTN's writer.
+// and the sim's airports, which the GTN and VATSIM's form need, to the
+// GTN's writer and the form.
 func startRoutes(
 	ctx context.Context,
 	work *sync.WaitGroup,
@@ -284,11 +304,20 @@ func startRoutes(
 	}
 
 	links.gtn = newGTN(os.Getenv("PROGRAMDATA"), l)
-	if w := links.gtn; w != nil {
-		// SimConnect's handlers must not block, and a short list of
-		// airports must not land after a whole one.
-		src.airports = newest(ctx, work, w.SetAirports)
-	}
+	w := links.gtn
+
+	// SimConnect's handlers must not block, and a short list of airports
+	// must not land after a whole one. VATSIM's form needs them also
+	// without the GTN, and keeps them for the desk.
+	src.airports = newest(ctx, work, func(a []position.Airport) {
+		if w != nil {
+			w.SetAirports(a)
+		}
+
+		if links.vatsim != nil {
+			links.vatsim.setAirports(a)
+		}
+	})
 
 	work.Go(func() { src.routes(ctx, c, links, l) })
 }

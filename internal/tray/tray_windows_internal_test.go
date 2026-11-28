@@ -3,6 +3,7 @@
 package tray
 
 import (
+	"errors"
 	"image"
 	"log"
 	"os"
@@ -70,7 +71,7 @@ func TestProcsExist(t *testing.T) {
 		procSetForegroundWindow, procGetCursorPos, procSetTimer, procKillTimer,
 		procDestroyWindow, procCreateIconIndirect, procGetSystemMetrics,
 		procRegisterWindowMessageW, procGetDpiForWindow, procGetSystemMetricsForDpi,
-		procDestroyIcon, procShellNotifyIconW, procShellExecuteW, procCreateDIBSection,
+		procDestroyIcon, procShellNotifyIconW, procCreateDIBSection,
 		procCreateBitmap, procDeleteObject, procChangeWindowMsgFilter, procGetModuleHandleW,
 		procCoInitializeEx, procCoUninitialize,
 	} {
@@ -162,9 +163,77 @@ func TestCommandOpenLogWithoutLog(t *testing.T) {
 	}
 }
 
+var errNoBrowser = errors.New("no browser")
+
+// File on VATSIM hands the click on; without, with -no-route, nothing
+// happens. A log that doesn't open is told.
+func TestCommandVATSIM(t *testing.T) {
+	t.Parallel()
+
+	var (
+		filed  int
+		shown  []string
+		opened []string
+	)
+
+	clicked := &tray{
+		opts: Options{
+			Log: testutil.Log(t), VATSIM: func(func(string, bool)) { filed++ }, LogPath: `C:\x.log`,
+		},
+		showError: func(text string) { shown = append(shown, text) },
+		open: func(u string) error {
+			opened = append(opened, u)
+
+			return errNoBrowser
+		},
+	}
+
+	clicked.command(idVATSIM)
+	clicked.command(idLog)
+
+	clicked.opts.VATSIM = nil
+	clicked.command(idVATSIM)
+
+	if filed != 1 || !slices.Equal(opened, []string{`C:\x.log`}) ||
+		!slices.Equal(shown, []string{`Could not open the log C:\x.log.`}) {
+		t.Errorf("filed %d, opened %q, shown %q", filed, opened, shown)
+	}
+}
+
 // While a box the tray owns is open, tray clicks are ignored: the menu
 // can't run a second command meanwhile. (Without the box, a click would
 // open the menu, which needs a desktop.)
+func TestReportNote(t *testing.T) {
+	t.Parallel()
+
+	var errs, infos []string
+
+	reported := &tray{
+		opts:      Options{Log: testutil.Log(t)},
+		showError: func(text string) { errs = append(errs, text) },
+		showInfo:  func(text string) { infos = append(infos, text) },
+		notes:     make(chan note, 1),
+	}
+
+	// One note waits at a time; it shows as an error or as information.
+	reported.report("first", true)
+	reported.report("second", false)
+	reported.showNote()
+	reported.showNote()
+
+	reported.report("info", false)
+	reported.showNote()
+
+	// With a box open, a note isn't shown: boxes don't stack.
+	reported.modal = true
+	reported.report("hidden", true)
+	reported.showNote()
+
+	if !slices.Equal(errs, []string{"first"}) || !slices.Equal(infos, []string{"info"}) {
+		t.Errorf("errors %q, information %q", errs, infos)
+	}
+}
+
 func TestTrayClickWhileModal(t *testing.T) {
 	t.Parallel()
 

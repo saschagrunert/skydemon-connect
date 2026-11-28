@@ -175,18 +175,7 @@ func runTray(c *config, exe string) int {
 	}
 	defer r.stop()
 
-	err = tray.Run(&tray.Options{
-		Feed:         r.feed,
-		Quit:         r.quit,
-		AutoArgs:     c.passOn,
-		Destinations: r.destinations,
-		SessionEnd:   r.stop,
-		Version:      version,
-		LogPath:      logPath,
-		ExePath:      exe,
-		Log:          l,
-		Auto:         c.auto,
-	})
+	err = tray.Run(trayOptions(c, r, exe, logPath, l))
 	if err != nil {
 		l.Printf("tray: %v", err)
 		r.stop() // nothing is sent while the error shows
@@ -199,6 +188,23 @@ func runTray(c *config, exe string) int {
 	l.Printf("bye")
 
 	return 0
+}
+
+// trayOptions are the tray's for the running feed r.
+func trayOptions(c *config, r *running, exe, logPath string, l *log.Logger) *tray.Options {
+	return &tray.Options{
+		Feed:         r.feed,
+		Quit:         r.quit,
+		AutoArgs:     c.passOn,
+		Destinations: r.destinations,
+		VATSIM:       r.vatsim,
+		SessionEnd:   r.stop,
+		Version:      version,
+		LogPath:      logPath,
+		ExePath:      exe,
+		Log:          l,
+		Auto:         c.auto,
+	}
 }
 
 func notify(text string, isErr bool) {
@@ -221,3 +227,6 @@ func documentsDir() (string, error) {
 
 // msfsRunning reports whether MSFS runs on this PC.
 func msfsRunning() bool { return win.MSFSRunning() }
+
+// openBrowser opens a URL in the default browser.
+func openBrowser(u string) error { return win.OpenURL(u) }
