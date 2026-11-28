@@ -1,6 +1,6 @@
 // Package routeserver hands the route last saved in SkyDemon to the G1000
-// plugin: it serves the newest .flightplan of SkyDemon's Routes folder as
-// JSON, on this PC only.
+// plugin and the EFB app: it serves the newest .flightplan of SkyDemon's
+// Routes folder as JSON, on this PC only.
 package routeserver
 
 import (
@@ -49,16 +49,75 @@ type Point struct {
 	Aerodrome  bool `json:"aerodrome"`
 }
 
+// Aircraft is the aircraft a route is planned for, as named in SkyDemon.
+type Aircraft struct {
+	Name         string `json:"name"`
+	Registration string `json:"registration"`
+	Type         string `json:"type"`
+}
+
+// Load is what a loading point of the weight and balance holds: fuel in
+// Route.FuelUnit, anything else in kg.
+type Load struct {
+	Name   string  `json:"name"`
+	Fuel   bool    `json:"fuel"`
+	Amount float64 `json:"amount"`
+}
+
+// CruiseEntry is the airspeed and the fuel burn per hour at one level of
+// a cruise profile.
+type CruiseEntry struct {
+	LevelFt int     `json:"levelFt"`
+	Kt      float64 `json:"kt"`
+	Burn    float64 `json:"burn"`
+}
+
+// Performance is the aircraft's as planned in SkyDemon: see
+// flightplan.Performance. Fuel burns are per hour, in Route.FuelUnit.
+type Performance struct {
+	Cruise           string        `json:"cruise"`
+	TrueAirspeed     bool          `json:"trueAirspeed"`
+	Entries          []CruiseEntry `json:"entries"`
+	ClimbFpm         float64       `json:"climbFpm"`
+	ClimbFpmCeiling  float64       `json:"climbFpmCeiling"`
+	ClimbKIAS        float64       `json:"climbKias"`
+	ClimbBurn        float64       `json:"climbBurn"`
+	ClimbBurnCeiling float64       `json:"climbBurnCeiling"`
+	DescentFpm       float64       `json:"descentFpm"`
+	DescentKIAS      float64       `json:"descentKias"`
+	DescentBurn      float64       `json:"descentBurn"`
+	CeilingFt        int           `json:"ceilingFt"`
+	TaxiFuel         float64       `json:"taxiFuel"`
+}
+
+// Fuel units of Route.FuelUnit.
+const (
+	fuelLitres = "L"
+	fuelKg     = "kg"
+)
+
 // Route is a route as the plugin takes it.
 type Route struct {
-	// ID changes with the file's content: the plugin loads a route once.
+	// ID changes with what the avionics get, the points, their levels and
+	// the rules: the plugin loads a route once, also when only its weight
+	// and balance changed.
 	ID string `json:"id"`
 	// Name is the file's name without .flightplan, as SkyDemon names
 	// routes, e.g. "Padova - TrevisoS.Angelo".
-	Name    string  `json:"name"`
-	Points  []Point `json:"points"`
-	LevelFt int     `json:"levelFt"`
-	VFR     bool    `json:"vfr"`
+	Name          string   `json:"name"`
+	Points        []Point  `json:"points"`
+	LevelFt       int      `json:"levelFt"`
+	VFR           bool     `json:"vfr"`
+	Aircraft      Aircraft `json:"aircraft"`
+	CruiseProfile string   `json:"cruiseProfile"`
+	Loads         []Load   `json:"loads"`
+	// FuelUnit is "L" or "kg".
+	FuelUnit string `json:"fuelUnit"`
+	// FuelUnitAssumed is whether FuelUnit is "L" only for want of the
+	// aircraft, which the route refers to without saving it.
+	FuelUnitAssumed bool `json:"fuelUnitAssumed"`
+	// Performance is null without the aircraft written into the route.
+	Performance *Performance `json:"performance"`
 }
 
 // file is what the newest route was read from, to read it only once.
@@ -77,6 +136,22 @@ func (f file) same(o file) bool {
 // that MSFS still runs an older one.
 const PluginHeader = "Skydemonconnect-Plugin"
 
+// G1000Header is "1" in answers to the EFB app while the G1000 plugin asks
+// for routes: in the aircraft flown, as only one sim runs, whose G1000
+// then loads them, and the EFB app sends none.
+const G1000Header = "Skydemonconnect-G1000"
+
+// The clients asking, by the query parameter client: the G1000 plugin
+// sends none.
+const (
+	clientG1000 = "the G1000"
+	clientEFB   = "the EFB"
+)
+
+// g1000Fresh is how long after its last request the G1000 plugin counts as
+// asking: it asks every 3 s.
+const g1000Fresh = 15 * time.Second
+
 // Server serves the newest route of a folder.
 type Server struct {
 	log *log.Logger
@@ -92,13 +167,16 @@ type Server struct {
 	read  file
 	route *Route
 	err   error
-	// served is the ID last served to the plugin, logged once.
-	served string
+	// served is the ID last served to each client, logged once.
+	served map[string]string
 	// refused are the origins logged as refused.
 	refused map[string]bool
 	// otherPlugin is the ID of another plugin logged last.
 	otherPlugin string
-	asked       bool
+	// asked are the clients that asked, logged once.
+	asked map[string]bool
+	// g1000At is when the G1000 plugin asked last.
+	g1000At time.Time
 }
 
 // New returns a Server for the routes in dir, for the plugin of the given
@@ -113,11 +191,12 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		read:    file{mod: time.Time{}, path: "", size: 0},
 		route:   nil,
 		err:     nil,
-		served:  "",
+		served:  map[string]string{},
 		refused: map[string]bool{},
 
 		otherPlugin: "",
-		asked:       false,
+		asked:       map[string]bool{},
+		g1000At:     time.Time{},
 	}
 }
 
@@ -177,9 +256,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Only the plugin sends its ID: a browser or curl isn't the G1000.
 	var route *Route
 
-	if r.URL.Query().Has("plugin") {
-		s.fromPlugin(r.URL.Query().Get("plugin"), r.Header.Get("Origin"))
-		route = s.current()
+	if query := r.URL.Query(); query.Has("plugin") {
+		client := clientG1000
+		if query.Get("client") == "efb" {
+			client = clientEFB
+		}
+
+		if s.fromPlugin(client, query.Get("plugin"), r.Header.Get("Origin")) {
+			w.Header().Set(G1000Header, "1")
+		}
+
+		route = s.current(client)
 	} else {
 		route = s.newestRoute()
 	}
@@ -238,7 +325,7 @@ func (s *Server) allowOrigin(w http.ResponseWriter, origin string) {
 
 	if strings.HasPrefix(origin, "coui://") {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Expose-Headers", PluginHeader)
+		w.Header().Set("Access-Control-Expose-Headers", PluginHeader+", "+G1000Header)
 
 		return
 	}
@@ -256,16 +343,26 @@ func (s *Server) allowOrigin(w http.ResponseWriter, origin string) {
 	}
 }
 
-// fromPlugin logs the plugin's first request, with its origin, which tells
+// fromPlugin logs a client's first request, with its origin, which tells
 // what the sim sends, and, once per ID, that MSFS runs another plugin than
-// the one installed.
-func (s *Server) fromPlugin(id, origin string) {
+// the one installed. It notes when the G1000 asks, and returns, for the
+// EFB, whether the G1000 asks for routes.
+func (s *Server) fromPlugin(client, id, origin string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !s.asked {
-		s.asked = true
-		s.log.Printf("route: the G1000 asked for the first time, from origin %q", origin)
+	if !s.asked[client] {
+		s.asked[client] = true
+		s.log.Printf("route: %s asked for the first time, from origin %q", client, origin)
+	}
+
+	now := time.Now()
+	g1000 := false
+
+	if client == clientG1000 {
+		s.g1000At = now
+	} else {
+		g1000 = !s.g1000At.IsZero() && now.Sub(s.g1000At) < g1000Fresh
 	}
 
 	// Without an ID, e.g. with a linked package, there is nothing to tell.
@@ -274,18 +371,20 @@ func (s *Server) fromPlugin(id, origin string) {
 		s.log.Printf("route: MSFS runs another plugin than the one installed; " +
 			"restart MSFS to load it")
 	}
+
+	return g1000
 }
 
-// current is the newest route for the plugin, nil without one, and logs
+// current is the newest route for a client, nil without one, and logs
 // what changed.
-func (s *Server) current() *Route {
+func (s *Server) current(client string) *Route {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	route := s.newestLocked()
-	if route != nil && route.ID != s.served {
-		s.served = route.ID
-		s.log.Printf("route: %q, %d points, for the G1000", route.Name, len(route.Points))
+	if route != nil && route.ID != s.served[client] {
+		s.served[client] = route.ID
+		s.log.Printf("route: %q, %d points, for %s", route.Name, len(route.Points), client)
 	}
 
 	return route
@@ -414,15 +513,23 @@ func load(path string) (*Route, error) {
 		return nil, fmt.Errorf("parse: %w", err)
 	}
 
-	h := fnv.New64a()
-	_, _ = h.Write(b) // a hash doesn't fail
-
 	out := &Route{
-		ID:      strconv.FormatUint(h.Sum64(), 16),
-		Name:    strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
-		Points:  make([]Point, 0, len(plan.Points)),
-		LevelFt: plan.LevelFt,
-		VFR:     plan.VFR,
+		ID:            "",
+		Name:          strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
+		Points:        make([]Point, 0, len(plan.Points)),
+		LevelFt:       plan.LevelFt,
+		VFR:           plan.VFR,
+		Aircraft:      Aircraft(plan.Aircraft),
+		CruiseProfile: plan.CruiseProfile,
+		Loads:         make([]Load, 0, len(plan.Loads)),
+		FuelUnit:      fuelLitres,
+		Performance:   performance(plan.Performance),
+
+		FuelUnitAssumed: !plan.FuelUnitKnown,
+	}
+
+	if plan.FuelMass {
+		out.FuelUnit = fuelKg
 	}
 
 	for _, p := range plan.Points {
@@ -433,5 +540,54 @@ func load(path string) (*Route, error) {
 			})
 	}
 
+	for _, l := range plan.Loads {
+		out.Loads = append(out.Loads, Load(l))
+	}
+
+	out.ID = routeID(out)
+
 	return out, nil
+}
+
+// performance is the route's, nil without.
+func performance(p *flightplan.Performance) *Performance {
+	if p == nil {
+		return nil
+	}
+
+	out := &Performance{
+		Cruise:           p.Cruise,
+		TrueAirspeed:     p.TrueAirspeed,
+		Entries:          make([]CruiseEntry, 0, len(p.Entries)),
+		ClimbFpm:         p.ClimbFpm,
+		ClimbFpmCeiling:  p.ClimbFpmCeiling,
+		ClimbKIAS:        p.ClimbKIAS,
+		ClimbBurn:        p.ClimbBurn,
+		ClimbBurnCeiling: p.ClimbBurnCeiling,
+		DescentFpm:       p.DescentFpm,
+		DescentKIAS:      p.DescentKIAS,
+		DescentBurn:      p.DescentBurn,
+		CeilingFt:        p.CeilingFt,
+		TaxiFuel:         p.TaxiFuel,
+	}
+
+	for _, e := range p.Entries {
+		out.Entries = append(out.Entries, CruiseEntry(e))
+	}
+
+	return out
+}
+
+// routeID hashes what the avionics get of a route.
+func routeID(r *Route) string {
+	b, _ := json.Marshal(struct { //nolint:errchkjson // plain values
+		Points  []Point `json:"points"`
+		LevelFt int     `json:"levelFt"`
+		VFR     bool    `json:"vfr"`
+	}{r.Points, r.LevelFt, r.VFR})
+
+	h := fnv.New64a()
+	_, _ = h.Write(b) // a hash doesn't fail
+
+	return strconv.FormatUint(h.Sum64(), 16)
 }

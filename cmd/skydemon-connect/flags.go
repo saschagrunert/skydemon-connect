@@ -148,7 +148,7 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.noTraffic, "no-traffic", false,
 		"don't send the aircraft around yours (XTRAFFIC) over UDP")
 	fs.BoolVar(&c.noRoute, "no-route", false,
-		"don't hand the route last saved in SkyDemon to the G1000, nor install its plugin")
+		"don't hand the route last saved in SkyDemon to the avionics, nor install the plugin")
 	fs.StringVar(&c.routes, "routes", "",
 		`folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" in Documents`)
 	fs.StringVar(&c.name, "name", "MSFS",
