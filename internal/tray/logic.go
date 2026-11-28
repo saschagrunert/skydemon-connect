@@ -34,9 +34,8 @@ func colour(kind feed.Kind) icon.RGB {
 
 // Tooltip layout: the title line, then the feed's status.
 const (
-	tooltipTitle = "SkyDemonConnect\n"
-	// tooltipRoom is NOTIFYICONDATAW's Tip less its NUL.
-	tooltipRoom = 127
+	tooltipTitle = feed.TooltipTitle
+	tooltipRoom  = feed.TooltipRoom
 )
 
 // tooltip is the tooltip text for a status, as feed.Status.String gives it.

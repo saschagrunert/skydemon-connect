@@ -2,7 +2,6 @@ package report_test
 
 import (
 	"errors"
-	"log"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -17,9 +16,8 @@ var errA, errB = errors.New("a"), errors.New("b")
 func TestReport(t *testing.T) {
 	t.Parallel()
 
-	var out testutil.Buffer
-
-	r := report.New(log.New(&out, "", 0))
+	l, out := testutil.Logger()
+	r := report.New(l)
 
 	for _, err := range []error{
 		nil,
@@ -57,11 +55,10 @@ func TestSettled(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		var out testutil.Buffer
-
 		const settle = 2 * time.Second
 
-		r := report.NewSettled(log.New(&out, "", 0), settle)
+		l, out := testutil.Logger()
+		r := report.NewSettled(l, settle)
 		step := func(err error) {
 			r.Report("udp", err)
 			time.Sleep(settle / 4)

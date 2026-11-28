@@ -153,7 +153,7 @@ func routeTargets(toPlugin, toGTN bool) string {
 	case toPlugin:
 		return "the G1000 and the EFB"
 	default:
-		return "no avionics yet: no MSFS 2024 nor TDS GTNXi found"
+		return "no avionics yet: neither MSFS 2024 nor the TDS GTNXi found"
 	}
 }
 

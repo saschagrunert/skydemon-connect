@@ -9,11 +9,6 @@ import (
 	"unsafe"
 )
 
-const (
-	wmQueryEndSession = 0x0011
-	wmEndSession      = 0x0016
-)
-
 var (
 	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
 	procRegisterClassExW = user32.NewProc("RegisterClassExW")
@@ -22,33 +17,6 @@ var (
 	procGetMessageW      = user32.NewProc("GetMessageW")
 	procDispatchMessageW = user32.NewProc("DispatchMessageW")
 )
-
-// wndClassEx is WNDCLASSEXW, as in internal/tray.
-type wndClassEx struct {
-	Size       uint32
-	Style      uint32
-	WndProc    uintptr
-	ClsExtra   int32
-	WndExtra   int32
-	Instance   uintptr
-	Icon       uintptr
-	Cursor     uintptr
-	Background uintptr
-	MenuName   *uint16
-	ClassName  *uint16
-	IconSm     uintptr
-}
-
-// msg is MSG, as in internal/tray.
-type msg struct {
-	Hwnd    uintptr
-	Message uint32
-	WParam  uintptr
-	LParam  uintptr
-	Time    uint32
-	Pt      struct{ X, Y int32 }
-	Private uint32
-}
 
 // OnSessionEnd calls fn when Windows ends the session (logoff, shutdown or
 // restart), before it ends the process; fn should return once the app has
@@ -72,7 +40,7 @@ func OnSessionEnd(fn func()) error {
 			return
 		}
 
-		var message msg
+		var message Msg
 
 		for {
 			r, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0)
@@ -89,11 +57,13 @@ func OnSessionEnd(fn func()) error {
 
 // sessionWindow creates the hidden window that calls fn on WM_ENDSESSION.
 func sessionWindow(fn func()) error {
-	proc := func(hwnd, message, wparam, lparam uintptr) uintptr {
+	// message is a UINT: as a uint32, the undefined upper half of its
+	// 64-bit register is ignored, as in internal/tray.
+	proc := func(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 		switch message {
-		case wmQueryEndSession:
+		case WMQueryEndSession:
 			return 1 // nothing to save: the session may end
-		case wmEndSession:
+		case WMEndSession:
 			if wparam != 0 {
 				fn()
 			}
@@ -101,7 +71,7 @@ func sessionWindow(fn func()) error {
 			return 0
 		}
 
-		r, _, _ := procDefWindowProcW.Call(hwnd, message, wparam, lparam)
+		r, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wparam, lparam)
 
 		return r
 	}
@@ -109,7 +79,7 @@ func sessionWindow(fn func()) error {
 	inst, _, _ := procGetModuleHandleW.Call(0)
 	cls := UTF16Ptr("SkyDemonConnectSession")
 
-	wc := wndClassEx{WndProc: syscall.NewCallback(proc), Instance: inst, ClassName: cls}
+	wc := WndClassEx{WndProc: syscall.NewCallback(proc), Instance: inst, ClassName: cls}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 
 	r, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))

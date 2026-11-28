@@ -1,8 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
-	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -35,9 +36,7 @@ func TestInstallPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var out testutil.Buffer
-
-	l := log.New(&out, "", 0)
+	l, out := testutil.Logger()
 	installs := exexml.Installs{
 		filepath.Join(user, "exe.xml"),
 		filepath.Join(t.TempDir(), "exe.xml"),
@@ -113,50 +112,80 @@ func oldPlugin(t *testing.T) (exexml.Installs, string) {
 }
 
 // An update found while MSFS runs waits until MSFS is closed, or until the
-// app stops with MSFS.
+// app stops with MSFS closed.
 func TestUpdatePluginLater(t *testing.T) {
 	t.Parallel()
 
 	for _, closed := range []string{"while running", "at the end"} {
 		installs, script := oldPlugin(t)
-		c := flags(t, "-routes", t.TempDir())
 
-		var running atomic.Bool
+		synctest.Test(t, func(t *testing.T) {
+			var running atomic.Bool
 
-		running.Store(true)
+			running.Store(true)
 
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan struct{})
+			env := testEnv(installs, running.Load)
+			l := testutil.Log(t)
 
-		go func() {
-			runRoutesWith(ctx, c, testLinks(nil), testutil.Log(t), testEnv(installs, running.Load))
-			close(done)
-		}()
+			if !installPlugin(installs, l, !env.running()).later {
+				t.Fatalf("%s: no update left for later", closed)
+			}
 
-		time.Sleep(50 * time.Millisecond)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 
-		if b, _ := os.ReadFile(script); string(b) != "old" {
-			t.Fatalf("%s: updated while MSFS runs", closed)
-		}
+			done := make(chan struct{})
 
-		running.Store(false)
+			go func() {
+				updatePluginLater(ctx, l, env, notRunning)
+				close(done)
+			}()
 
-		if closed == "while running" {
-			time.Sleep(50 * time.Millisecond)
-		}
+			time.Sleep(env.retry)
+			synctest.Wait()
 
-		cancel()
-		<-done
+			if !isOld(t, script) {
+				t.Fatalf("%s: updated while MSFS runs", closed)
+			}
 
-		if b, _ := os.ReadFile(script); string(b) == "old" {
-			t.Errorf("%s: not updated once MSFS was closed", closed)
-		}
+			running.Store(false)
+
+			if closed == "while running" {
+				time.Sleep(env.retry)
+				synctest.Wait()
+
+				if isOld(t, script) {
+					t.Fatalf("%s: not updated once MSFS was closed", closed)
+				}
+			}
+
+			cancel()
+			<-done
+
+			if isOld(t, script) {
+				t.Errorf("%s: not updated once MSFS was closed", closed)
+			}
+		})
 	}
 }
 
-// An update that fails, e.g. with files MSFS still held, is tried again.
-func TestUpdatePluginRetries(t *testing.T) {
-	t.Parallel()
+// isOld reports whether script is still the one oldPlugin wrote.
+func isOld(t *testing.T, script string) bool {
+	t.Helper()
+
+	b, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(b) == "old"
+}
+
+// lockedCommunity is oldPlugin's installation with a Community folder
+// nothing can be created in, so that an update fails, and a func that
+// unlocks it.
+func lockedCommunity(t *testing.T) (exexml.Installs, string, func()) {
+	t.Helper()
 
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a folder that can't be written to")
@@ -165,40 +194,91 @@ func TestUpdatePluginRetries(t *testing.T) {
 	installs, script := oldPlugin(t)
 	community := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(script)))))
 
-	// Nothing can be created in it: the update fails.
 	err := os.Chmod(community, 0o500) //nolint:gosec // a folder: read and list only
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(community, 0o700) }) //nolint:gosec // a folder, as it was
-
-	var out testutil.Buffer
-
-	c := flags(t, "-routes", t.TempDir())
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-
-	go func() {
-		runRoutesWith(ctx, c, testLinks(nil), log.New(&out, "", 0), testEnv(installs, notRunning))
-		close(done)
-	}()
-
-	time.Sleep(50 * time.Millisecond)
-
-	err = os.Chmod(community, 0o700) //nolint:gosec // a folder, as it was
-	if err != nil {
-		t.Fatal(err)
+	unlock := func() {
+		err := os.Chmod(community, 0o700) //nolint:gosec // a folder, as it was
+		if err != nil {
+			t.Error(err)
+		}
 	}
 
-	time.Sleep(50 * time.Millisecond)
-	cancel()
-	<-done
+	t.Cleanup(unlock)
 
-	if b, _ := os.ReadFile(script); string(b) == "old" ||
-		!strings.Contains(out.String(), "MSFS plugin: install") {
-		t.Errorf("not updated after a failure:\n%s", out.String())
-	}
+	return installs, script, unlock
+}
+
+// An update that fails, e.g. with files MSFS still held, is tried again.
+func TestUpdatePluginRetries(t *testing.T) {
+	t.Parallel()
+
+	installs, script, unlock := lockedCommunity(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		l, out := testutil.Logger()
+		env := testEnv(installs, notRunning)
+
+		if !installPlugin(installs, l, true).later {
+			t.Fatalf("update not left for later:\n%s", out.String())
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		done := make(chan struct{})
+
+		go func() {
+			updatePluginLater(ctx, l, env, notRunning)
+			close(done)
+		}()
+
+		unlock()
+		time.Sleep(env.retry)
+		synctest.Wait()
+
+		if isOld(t, script) || !strings.Contains(out.String(), "MSFS plugin: install") {
+			t.Errorf("not updated after a failure:\n%s", out.String())
+		}
+
+		<-done
+	})
+}
+
+// An update that keeps failing is given up after pluginTries, until the
+// next start.
+func TestUpdatePluginGivesUp(t *testing.T) {
+	t.Parallel()
+
+	installs, script, _ := lockedCommunity(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		l, out := testutil.Logger()
+		env := testEnv(installs, notRunning)
+		done := make(chan struct{})
+
+		go func() {
+			updatePluginLater(t.Context(), l, env, notRunning)
+			close(done)
+		}()
+
+		time.Sleep(pluginTries * env.retry)
+		synctest.Wait()
+
+		select {
+		case <-done:
+		default:
+			t.Fatalf("still trying after %d tries:\n%s", pluginTries, out.String())
+		}
+
+		want := "route: MSFS plugin not updated after 10 tries; trying at the next start"
+		if !isOld(t, script) || !strings.Contains(out.String(), want) ||
+			strings.Count(out.String(), "MSFS plugin: install") != pluginTries {
+			t.Errorf("log:\n%s", out.String())
+		}
+	})
 }
 
 // At the end, an update pending waits for MSFS to be gone only when the
@@ -221,13 +301,12 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 				return stoppedAt.IsZero() || time.Since(stoppedAt) < 100*time.Millisecond
 			}
 
-			var out testutil.Buffer
-
+			l, out := testutil.Logger()
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan struct{})
 
 			go func() {
-				updatePluginLater(ctx, log.New(&out, "", 0), env, func() bool { return closed })
+				updatePluginLater(ctx, l, env, func() bool { return closed })
 				close(done)
 			}()
 
@@ -258,13 +337,13 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 func TestRunRoutes(t *testing.T) {
 	t.Parallel()
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 
 	c := flags(t, "-routes", t.TempDir())
-	runRoutesWith(ctx, c, testLinks(nil), log.New(&out, "", 0), testEnv(nil, notRunning))
+	runRoutesWith(ctx, c, testLinks(nil), l, testEnv(nil, notRunning))
 
 	want := "route: routes saved in " + c.routes + " go to no avionics yet"
 	if !strings.Contains(out.String(), want) || strings.Contains(out.String(), "listen") {
@@ -293,7 +372,7 @@ func TestGone(t *testing.T) {
 }
 
 // With the TDS GTNXi, a saved route is written for it, also when another
-// copy serves the G1000.
+// copy serves the G1000: routes go on reaching it until the end.
 func TestRunRoutesGTN(t *testing.T) {
 	t.Parallel()
 
@@ -305,42 +384,94 @@ func TestRunRoutesGTN(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b, err := os.ReadFile("../../internal/flightplan/testdata/Padova - TrevisoS.Angelo.flightplan")
+	// Outside the bubble, whose clock starts in 2000.
+	saved := time.Now()
+	copyRoute(t, "Padova - TrevisoS.Angelo.flightplan", routes, saved)
+
+	// Another copy's route server. The port must stay taken: a server
+	// listening inside the bubble blocks in Accept, which synctest.Wait
+	// would wait for until the test times out.
+	taken, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	err = os.WriteFile(filepath.Join(routes, "Padova - TrevisoS.Angelo.flightplan"), b, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = taken.Close() })
 
-	var out testutil.Buffer
+	synctest.Test(t, func(t *testing.T) {
+		l, out := testutil.Logger()
 
-	l := log.New(&out, "", 0)
+		if newGTN(t.TempDir(), l) != nil {
+			t.Error("a GTN without the TDS GTNXi")
+		}
 
-	if newGTN(t.TempDir(), l) != nil {
-		t.Error("a GTN without the TDS GTNXi")
-	}
+		w := newGTN(programData, l)
+		if w == nil {
+			t.Fatal("no GTN")
+		}
 
-	w := newGTN(programData, l)
-	if w == nil {
-		t.Fatal("no GTN")
-	}
+		w.SetAirports([]position.Airport{
+			{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478},
+			{Ident: "LIPH", Lat: 45.6484, Lon: 12.1944},
+		})
 
-	w.SetAirports([]position.Airport{
-		{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478},
-		{Ident: "LIPH", Lat: 45.6484, Lon: 12.1944},
+		env := testEnv(nil, notRunning)
+		env.addr = taken.Addr().String()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		done := make(chan struct{})
+
+		go func() {
+			runRoutesWith(ctx, flags(t, "-routes", routes), testLinks(w), l, env)
+			close(done)
+		}()
+
+		synctest.Wait()
+
+		plan := filepath.Join(fpl, gtn.Name+".gfp")
+
+		got, err := os.ReadFile(plan)
+		if err != nil || string(got) != "FPN/RI:F:LIPU,N45238E011509:F:LIPH,N45390E012119" ||
+			!strings.Contains(out.String(), "route: listen on "+env.addr) {
+			t.Errorf("plan %q, %v\n%s", got, err, out.String())
+		}
+
+		// A route saved later still reaches the GTN.
+		copyRoute(t, "LeipzigHalle - Holzdorf.flightplan", routes, saved.Add(time.Minute))
+		time.Sleep(routeCheck)
+		synctest.Wait()
+
+		later, err := os.ReadFile(plan)
+		if err != nil || len(later) == 0 || bytes.Equal(later, got) {
+			t.Errorf("later plan %q, %v\n%s", later, err, out.String())
+		}
+
+		cancel()
+		<-done
 	})
+}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-	defer cancel()
+// copyRoute copies the flightplan name of the testdata into routes, saved
+// at mod.
+func copyRoute(t *testing.T, name, routes string, mod time.Time) {
+	t.Helper()
 
-	runRoutesWith(ctx, flags(t, "-routes", routes), testLinks(w), l, testEnv(nil, notRunning))
+	b, err := os.ReadFile(filepath.Join("..", "..", "internal", "flightplan", "testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	got, err := os.ReadFile(filepath.Join(fpl, gtn.Name+".gfp"))
-	if err != nil || string(got) != "FPN/RI:F:LIPU,N45238E011509:F:LIPH,N45390E012119" {
-		t.Errorf("plan %q, %v\n%s", got, err, out.String())
+	p := filepath.Join(routes, name)
+
+	err = os.WriteFile(p, b, 0o600)
+	if err == nil {
+		err = os.Chtimes(p, mod, mod)
+	}
+
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

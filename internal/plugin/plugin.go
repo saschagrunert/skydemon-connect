@@ -6,7 +6,7 @@
 // server for the route last saved in SkyDemon: SkyDemonConnect/G1000, a
 // plugin for the G1000's MFD, which loads it into the flight plan, and
 // efb_ui/efb_apps/SkyDemonConnect, an EFB app, which sends it to other
-// avionics.
+// avionics, shows it as a pilot log and loads its fuel and payload.
 package plugin
 
 import (
@@ -94,8 +94,15 @@ type Result struct {
 func Install(userDirs []string, version string, replace bool) []Result {
 	out := make([]Result, 0, len(userDirs))
 
+	// Hashed once for all of them: Install runs again on every retry.
+	content, _, filesErr := files()
+
 	for _, dir := range userDirs {
 		community, err := communityFolder(dir)
+		if err == nil {
+			err = filesErr
+		}
+
 		if err != nil {
 			out = append(out, Result{
 				Community: "", Err: err, Changed: false, Outdated: false, Foreign: false,
@@ -104,7 +111,7 @@ func Install(userDirs []string, version string, replace bool) []Result {
 			continue
 		}
 
-		r := installInto(community, version, replace)
+		r := installInto(community, content, version, replace)
 		r.Community = community
 		out = append(out, r)
 	}
@@ -205,8 +212,8 @@ func files() (map[string][]byte, string, error) {
 // installInto installs the package into community, unless the same files
 // are there, or, without update, any package of ours. A changed package is
 // written next to the old one and then swapped in, so that MSFS never sees
-// half of it.
-func installInto(community, version string, update bool) Result {
+// half of it. content is the package's files, as files returns them.
+func installInto(community string, content map[string][]byte, version string, update bool) Result {
 	var r Result
 
 	info, err := os.Stat(community)
@@ -218,13 +225,6 @@ func installInto(community, version string, update bool) Result {
 
 	if !info.IsDir() {
 		r.Err = fmt.Errorf("community folder %s: %w", community, errNotDir)
-
-		return r
-	}
-
-	content, _, err := files()
-	if err != nil {
-		r.Err = err
 
 		return r
 	}
@@ -243,7 +243,7 @@ func installInto(community, version string, update bool) Result {
 	case state == older && !update:
 		r.Outdated = true
 	default:
-		r.Changed, r.Err = true, replace(community, target, content, version)
+		r.Changed, r.Err = true, replace(community, target, content, version, os.Rename)
 	}
 
 	return r
@@ -345,7 +345,15 @@ func holds(dir string, content map[string][]byte) bool {
 	return true
 }
 
-func replace(community, target string, content map[string][]byte, version string) error {
+// replace swaps the package at target for one with content, putting the
+// old one back should that fail. rename moves the new one into place:
+// os.Rename, or a fake in tests.
+func replace(
+	community, target string,
+	content map[string][]byte,
+	version string,
+	rename func(string, string) error,
+) error {
 	tmp, err := os.MkdirTemp(community, "."+Name+"-new-")
 	if err != nil {
 		return fmt.Errorf("install: %w", err)
@@ -366,7 +374,7 @@ func replace(community, target string, content map[string][]byte, version string
 		return err
 	}
 
-	err = os.Rename(tmp, target)
+	err = rename(tmp, target)
 	if err == nil {
 		err = os.WriteFile(filepath.Join(target, manifestName), man, fileMode)
 		if err != nil {

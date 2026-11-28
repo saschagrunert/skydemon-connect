@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log"
 	"math"
 	"net/netip"
 	"slices"
@@ -128,9 +127,9 @@ func (w *serialWriter) written() []string {
 }
 
 func newFeed(out Outputs) (*Feed, *testutil.Buffer) {
-	var logs testutil.Buffer
+	l, logs := testutil.Logger()
 
-	return New(out, log.New(&logs, "", 0)), &logs
+	return New(out, l), logs
 }
 
 // sendSettled sends s, and again once outputSettle has passed, so that a
@@ -805,15 +804,15 @@ func TestRunTrafficFunc(t *testing.T) {
 	})
 }
 
-// Of more than MaxTraffic targets, the nearest are sent, also across the
+// Of more than maxTraffic targets, the nearest are sent, also across the
 // antimeridian.
 func TestNearest(t *testing.T) {
 	t.Parallel()
 
 	own := position.Sample{Lat: 0.5, Lon: 179.99}
 
-	traffic := make([]position.Traffic, 0, MaxTraffic+10)
-	for i := range MaxTraffic + 10 {
+	traffic := make([]position.Traffic, 0, maxTraffic+10)
+	for i := range maxTraffic + 10 {
 		// Further east each, across 180°.
 		lon := own.Lon + float64(i+1)*0.001
 		if lon > 180 {
@@ -828,8 +827,8 @@ func TestNearest(t *testing.T) {
 	slices.Reverse(traffic)
 
 	got := nearest(own, traffic)
-	if len(got) != MaxTraffic {
-		t.Fatalf("%d targets, want %d", len(got), MaxTraffic)
+	if len(got) != maxTraffic {
+		t.Fatalf("%d targets, want %d", len(got), maxTraffic)
 	}
 
 	for i, x := range got {
@@ -839,7 +838,7 @@ func TestNearest(t *testing.T) {
 	}
 
 	if few := traffic[:3]; len(nearest(own, few)) != 3 {
-		t.Error("fewer than MaxTraffic not all sent")
+		t.Error("fewer than maxTraffic not all sent")
 	}
 }
 
@@ -850,8 +849,8 @@ func TestNearestAirborneFirst(t *testing.T) {
 
 	own := position.Sample{Lat: 51.4, Lon: 12.2}
 
-	traffic := make([]position.Traffic, 0, MaxTraffic+12)
-	for i := range MaxTraffic + 10 {
+	traffic := make([]position.Traffic, 0, maxTraffic+12)
+	for i := range maxTraffic + 10 {
 		traffic = append(traffic, position.Traffic{
 			Callsign: "PARKED", ICAO: uint32(i), Lat: own.Lat + float64(i)*1e-5, Lon: own.Lon,
 		})
@@ -864,12 +863,12 @@ func TestNearestAirborneFirst(t *testing.T) {
 	traffic = append(traffic, taxi, final)
 
 	got := nearest(own, traffic)
-	if len(got) != MaxTraffic || got[0].Callsign != "FINAL" || got[1].Callsign != "TAXI" {
+	if len(got) != maxTraffic || got[0].Callsign != "FINAL" || got[1].Callsign != "TAXI" {
 		t.Fatalf("first %+v, %+v", got[0], got[1])
 	}
 
 	// The parked ones fill the rest, nearest first.
-	if got[2].ICAO != 0 || got[MaxTraffic-1].ICAO != MaxTraffic-3 {
-		t.Errorf("parked from %d to %d", got[2].ICAO, got[MaxTraffic-1].ICAO)
+	if got[2].ICAO != 0 || got[maxTraffic-1].ICAO != maxTraffic-3 {
+		t.Errorf("parked from %d to %d", got[2].ICAO, got[maxTraffic-1].ICAO)
 	}
 }

@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -167,44 +171,164 @@ func TestStartFeedQuit(t *testing.T) {
 	}
 }
 
-// SkyDemon's routes go to the G1000 unless -no-route.
+// SkyDemon's routes go to the G1000 unless -no-route, and to the GTN when
+// it is installed below programData.
 func TestStartFeedRoutes(t *testing.T) {
 	t.Parallel()
 
 	conn := testutil.ListenUDP(t)
+	programData := t.TempDir()
+
+	err := os.MkdirAll(filepath.Join(programData, "TDS", "GTNXi", "FPL"), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, noRoute := range []bool{false, true} {
-		args := []string{"-udp", conn.LocalAddr().String(), "-routes", t.TempDir()}
-		if noRoute {
-			args = []string{"-udp", conn.LocalAddr().String(), "-no-route"}
-		}
-
-		c := flags(t, args...)
-		called := make(chan string, 1)
-
-		routes := func(ctx context.Context, c *config, _ routeLinks, _ *log.Logger) {
-			called <- c.routes
-
-			<-ctx.Done()
-		}
-
-		r, err := startFeed(t.Context(), c, input{sim: idleSim, routes: routes}, testutil.Log(t))
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		select {
-		case dir := <-called:
-			if noRoute || dir != c.routes {
-				t.Errorf("-no-route %v: routes in %q", noRoute, dir)
+		synctest.Test(t, func(t *testing.T) {
+			args := []string{"-udp", conn.LocalAddr().String(), "-routes", t.TempDir()}
+			if noRoute {
+				args = []string{"-udp", conn.LocalAddr().String(), "-no-route"}
 			}
-		case <-time.After(100 * time.Millisecond):
-			if !noRoute {
-				t.Error("routes not handed over")
+
+			c := flags(t, args...)
+			called := make(chan routeLinks, 1)
+
+			routes := func(ctx context.Context, _ *config, links routeLinks, _ *log.Logger) {
+				called <- links
+
+				<-ctx.Done()
 			}
+
+			src := input{sim: idleSim, routes: routes, programData: programData}
+
+			r, err := startFeed(t.Context(), c, src, testutil.Log(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.stop()
+
+			synctest.Wait()
+
+			select {
+			case links := <-called:
+				if noRoute || links.gtn == nil {
+					t.Errorf("-no-route %v: routes handed over, GTN %v", noRoute, links.gtn)
+				}
+			default:
+				if !noRoute {
+					t.Error("routes not handed over")
+				}
+			}
+		})
+	}
+}
+
+// fakeOutput is a UDP and serial output that records being closed.
+type fakeOutput struct{ closed atomic.Bool }
+
+func (*fakeOutput) WriteToUDPAddrPort(b []byte, _ netip.AddrPort) (int, error) {
+	return len(b), nil
+}
+
+func (*fakeOutput) Write(b []byte) (int, error) { return len(b), nil }
+
+func (o *fakeOutput) Close() error {
+	if o.closed.Swap(true) {
+		return os.ErrClosed
+	}
+
+	return nil
+}
+
+// The shutdown gives up on background work that doesn't end, after
+// shutdownWait, and closes the outputs anyway: the COM port before
+// waiting.
+func TestShutdownGivesUp(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var udp, serial fakeOutput
+
+		outs := &outputs{UDP: &udp, Serial: &serial}
+
+		var work sync.WaitGroup
+
+		stuck := make(chan struct{})
+		defer close(stuck)
+
+		work.Go(func() {
+			<-stuck
+		})
+
+		l, out := testutil.Logger()
+		start := time.Now()
+
+		go func() {
+			synctest.Wait()
+
+			if !serial.closed.Load() || udp.closed.Load() {
+				t.Errorf("while waiting: serial closed %v, UDP closed %v",
+					serial.closed.Load(), udp.closed.Load())
+			}
+		}()
+
+		outs.shutdown(&work, l)
+
+		if took := time.Since(start); took != shutdownWait {
+			t.Errorf("shutdown took %v, want %v", took, shutdownWait)
 		}
 
-		r.stop()
+		if want := "shutdown: gave up waiting for the background work"; !strings.Contains(
+			out.String(),
+			want,
+		) {
+			t.Errorf("log %q, want %q", out.String(), want)
+		}
+
+		if !udp.closed.Load() || !serial.closed.Load() {
+			t.Errorf("UDP closed %v, serial closed %v", udp.closed.Load(), serial.closed.Load())
+		}
+	})
+}
+
+// msfsClosed tells that the app stops because MSFS closed: once the
+// session ended with MSFS, or once the MSFS process watched exited.
+func TestLinksOfMSFSClosed(t *testing.T) {
+	t.Parallel()
+
+	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	c := flags(t)
+	quits := 0
+
+	links, quit := linksOf(f, c, input{}, func() { quits++ }, testutil.Log(t))
+	if links.msfsClosed() {
+		t.Error("closed at the start")
+	}
+
+	quit()
+
+	if !links.msfsClosed() || quits != 1 {
+		t.Errorf("after quit: closed %v, %d quits", links.msfsClosed(), quits)
+	}
+
+	var exited atomic.Bool
+
+	links, _ = linksOf(
+		f,
+		c,
+		input{msfsExited: exited.Load},
+		func() { t.Error("quit") },
+		testutil.Log(t),
+	)
+	if links.msfsClosed() {
+		t.Error("closed while MSFS runs")
+	}
+
+	exited.Store(true)
+
+	if !links.msfsClosed() {
+		t.Error("MSFS's exit not seen")
 	}
 }
 

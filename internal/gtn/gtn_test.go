@@ -1,7 +1,6 @@
 package gtn_test
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,12 +99,9 @@ func TestWriter(t *testing.T) {
 
 	dir := t.TempDir()
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
-	w := gtn.New(dir, log.New(&out, "", 0))
-	if w.Dir() != dir {
-		t.Errorf("dir %q", w.Dir())
-	}
+	w := gtn.New(dir, l)
 
 	// Airports first: nothing to write yet.
 	w.SetAirports(nil)
@@ -181,9 +177,9 @@ func TestWriterReplacesLink(t *testing.T) {
 func TestWriterFolderGone(t *testing.T) {
 	t.Parallel()
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
-	gtn.New(filepath.Join(t.TempDir(), "gone"), log.New(&out, "", 0)).SetRoute(leipzigHolzdorf(t))
+	gtn.New(filepath.Join(t.TempDir(), "gone"), l).SetRoute(leipzigHolzdorf(t))
 
 	if !strings.Contains(out.String(), "route: GTN flight plan: GTN folder") {
 		t.Errorf("log:\n%s", out.String())
@@ -230,9 +226,9 @@ func TestWriterRetries(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		var out testutil.Buffer
+		l, out := testutil.Logger()
 
-		w := gtn.New(dir, log.New(&out, "", 0))
+		w := gtn.New(dir, l)
 		w.SetRoute(leipzigHolzdorf(t))
 
 		time.Sleep(12 * time.Second)
@@ -265,9 +261,9 @@ func TestWriterClose(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		var out testutil.Buffer
+		l := testutil.Log(t)
 
-		w := gtn.New(filepath.Join(t.TempDir(), "gone"), log.New(&out, "", 0))
+		w := gtn.New(filepath.Join(t.TempDir(), "gone"), l)
 		w.SetRoute(leipzigHolzdorf(t))
 		w.Close()
 
@@ -334,7 +330,7 @@ func TestWriterKeepsCodes(t *testing.T) {
 // manyAirports is a whole world's list as the sim gives it, holding only
 // the route's first airport: EDDP.
 func manyAirports() []position.Airport {
-	many := make([]position.Airport, 1000)
+	many := make([]position.Airport, position.WholeWorld)
 	for i := range many {
 		many[i] = simAirports()[0]
 	}
@@ -355,9 +351,9 @@ func TestWriterWholeListReplaces(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
-	w := gtn.New(dir, log.New(&out, "", 0))
+	w := gtn.New(dir, l)
 	w.SetRoute(leipzigHolzdorf(t))
 	w.SetAirports(manyAirports())
 

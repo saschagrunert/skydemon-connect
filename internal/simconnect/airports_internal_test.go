@@ -3,7 +3,6 @@ package simconnect
 import (
 	"context"
 	"encoding/binary"
-	"log"
 	"math"
 	"strings"
 	"testing"
@@ -155,8 +154,9 @@ func TestLoopAirports(t *testing.T) {
 		var (
 			r   recorder
 			got []position.Airport
-			out testutil.Buffer
 		)
+
+		l, out := testutil.Logger()
 
 		c := &fakeConn{msgs: [][]byte{msgOpen()}}
 		c.onAirports = func(c *fakeConn, request uint32) error {
@@ -171,7 +171,7 @@ func TestLoopAirports(t *testing.T) {
 		h := r.handlers()
 		h.Airports = func(a []position.Airport) { got = a }
 
-		loop(ctx, log.New(&out, "", 0), opensOnce(c, cancel), h)
+		loop(ctx, l, opensOnce(c, cancel), h)
 
 		if len(got) != 2 || got[0] != eddp || got[1] != liph {
 			t.Errorf("airports %+v", got)
@@ -192,10 +192,9 @@ func TestLoopAirportsFail(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 
-		var (
-			r   recorder
-			out testutil.Buffer
-		)
+		var r recorder
+
+		l, out := testutil.Logger()
 
 		c := &fakeConn{
 			msgs:       [][]byte{msgOpen(), msgEvent(eventSim, 1), goldenData(t), msgQuit()},
@@ -205,7 +204,7 @@ func TestLoopAirportsFail(t *testing.T) {
 		h := r.handlers()
 		h.Airports = func([]position.Airport) { t.Error("airports without asking") }
 
-		loop(ctx, log.New(&out, "", 0), opensOnce(c, cancel), h)
+		loop(ctx, l, opensOnce(c, cancel), h)
 
 		if !strings.Contains(out.String(), "simconnect: no airports: fake") ||
 			!strings.HasPrefix(r.String(), "live,update") {

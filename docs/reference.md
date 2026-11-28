@@ -1,8 +1,9 @@
 # SkyDemonConnect in detail
 
 What the [README](../README.md) leaves out: the tray menu, starting with
-MSFS, the demo, traffic, SkyDemon routes in the G1000 and the TDS GTNXi,
-filing them on VATSIM, updating, all options and how to build it.
+MSFS, the demo, traffic, SkyDemon routes in the G1000, the TDS GTNXi and
+the EFB app, filing them on VATSIM, updating, all options and how to build
+it.
 
 ## Tray icon
 
@@ -27,12 +28,13 @@ standing still once MSFS's frames stop changing. Whether MSFS 2024 counts its
 Esc menu as a menu or as a pause is not verified yet; the log says which
 (`simconnect: no flight running` or nothing).
 
-Only one copy runs at a time. Each start writes a fresh `SkyDemonConnect.log`
-next to the exe (or in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is
-read-only) and keeps the previous one as `SkyDemonConnect.previous.log`;
-`-console` writes none. A copy run from the same folder in another Windows
-session, or started by MSFS while another copy runs, logs to
-`SkyDemonConnect.<number>.log` instead, which is deleted after a week.
+Only one copy runs at a time in a Windows session. Each start writes a fresh
+`SkyDemonConnect.log` next to the exe (or in `%LOCALAPPDATA%\SkyDemonConnect`
+if that folder is read-only) and keeps the previous one as
+`SkyDemonConnect.previous.log`; `-console` writes none. A copy run from the
+same folder in another Windows session, or started by MSFS while another copy
+runs, logs to `SkyDemonConnect.<number>.log` instead, which is deleted after
+a week.
 
 ## Start with MSFS
 
@@ -110,9 +112,12 @@ C182T:
 - **Elsewhere and in flight**, a route saved during the flight makes the MFD
   ask first: **LOAD** replaces the active flight plan, **KEEP** leaves it, and
   either way the route isn't offered again until it is saved with changes to
-  its points or altitudes; changing only its fuel or payload doesn't.
-  In flight the G1000 then flies to the nearest leg. A route saved before
-  the flight, likely one for another day, is only loaded at its start.
+  its points, altitudes or flight rules; changing only its fuel or payload
+  doesn't. In flight the G1000 then flies to the nearest leg. A route saved
+  before the flight, likely one for another day, is only loaded at its start.
+
+The route last saved is the folder's newest file by modification time:
+deleting it hands on the one saved before it, as a new route.
 
 SkyDemon saves positions only, no names or airport codes, but what each
 point is. Each of its aerodromes becomes the sim's airport within 1 NM, the
@@ -145,11 +150,12 @@ waypoints, such as a leg flown higher than both its ends. When a descent
 before the last climb is left out that way, the MFD says how many altitudes
 are. The destination, if it is one of the sim's airports, gets its circuit
 altitude, its elevation plus 1000 ft rounded up to 100 ft, when that is below
-the last leg's altitude; VNAV then plans the descent to it. When the
-destination is too close to the last waypoint reached climbing for a descent
-from its altitude, that waypoint shows none, so that the descent can start
-before it. The climbs stay yours: VNAV only flies descents. In the MSFS 2024
-G1000 the highest altitude is also the cruise altitude.
+the last leg's altitude; VNAV then plans the descent to it. When a waypoint
+of the descent is too close to the next lower altitude for a descent from its
+own, e.g. the last waypoint reached climbing, with the destination's circuit
+altitude close behind it, that waypoint shows none, so that the descent can start before it;
+the waypoint before it is then checked the same way. The climbs stay yours:
+VNAV only flies descents.
 
 It works with two parts:
 
@@ -352,7 +358,7 @@ target; `-help` lists them. Quote comma-separated lists in PowerShell, e.g.
 | `-test-traffic` | off     | three made-up aircraft around yours, instead of MSFS's traffic                       |
 | `-console`      | off     | a console window with a live status line instead of the tray                         |
 | `-quiet`        | off     | with `-console`: no status line                                                      |
-| `-auto`         | off     | as used in `exe.xml`: start silently, exit when MSFS closes                          |
+| `-auto`         | off     | for `exe.xml`: no welcome balloon or "already running" dialog, exit when MSFS closes |
 | `-version`      |         | show the version                                                                     |
 
 `-udp` takes comma-separated `host` or `host:port` targets (port 49002 if

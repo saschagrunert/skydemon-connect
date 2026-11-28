@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -369,13 +370,21 @@ func performance(d *doc) *Performance {
 
 // number is a non-negative number of an attribute, 0 for anything else.
 func number(s string) float64 {
-	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	// NaN fails every comparison.
-	if err != nil || !(v >= 0) || math.IsInf(v, 0) {
+	v, ok := nonNegative(s)
+	if !ok {
 		return 0
 	}
 
 	return v
+}
+
+// nonNegative parses a non-negative number of an attribute, and reports
+// whether it is one.
+func nonNegative(s string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+
+	// NaN fails every comparison.
+	return v, err == nil && v >= 0 && !math.IsInf(v, 0)
 }
 
 // magnitude is the size of a number of an attribute, whatever its sign, as
@@ -401,7 +410,8 @@ func fuelUnitKnown(d *doc) bool {
 }
 
 // loads is the route's weight and balance. A tank is a loading point the
-// aircraft has for fuel, or, without the aircraft's, one named so.
+// aircraft has for fuel, or, without the aircraft's, one named so: see
+// fuelName.
 func loads(d *doc) []Load {
 	tanks := map[string]bool{}
 
@@ -414,21 +424,32 @@ func loads(d *doc) []Load {
 	out := make([]Load, 0, len(d.Route.WeightBalance))
 
 	for _, entry := range d.Route.WeightBalance {
-		amount, err := strconv.ParseFloat(strings.TrimSpace(entry.Weight), 64)
-		// NaN fails every comparison.
-		if err != nil || !(amount >= 0) || math.IsInf(amount, 0) {
+		amount, ok := nonNegative(entry.Weight)
+		if !ok {
 			continue
 		}
 
 		fuel := tanks[entry.Name]
 		if len(tanks) == 0 {
-			fuel = strings.Contains(strings.ToLower(entry.Name), "fuel")
+			fuel = fuelName(entry.Name)
 		}
 
 		out = append(out, Load{Name: entry.Name, Fuel: fuel, Amount: amount})
 	}
 
 	return out
+}
+
+// fuelName is whether a loading point's name is a tank's. The names are
+// the aircraft's in SkyDemon, as its user typed them: "Left Tank" or
+// "Kraftstoff" as well as "Main Fuel".
+func fuelName(name string) bool {
+	n := strings.ToLower(name)
+
+	return slices.ContainsFunc([]string{
+		"fuel", "tank", "avgas", "mogas", "kraftstoff", "treibstoff", "carburant",
+		"combustible", "brandstof",
+	}, func(w string) bool { return strings.Contains(n, w) })
 }
 
 func point(pos, typ string) (Point, error) {
@@ -504,12 +525,7 @@ const (
 // angle parses one hemisphere letter, then degDigits digits of degrees, two
 // of minutes and the seconds, with decimals.
 func angle(s string, pos, neg byte, degDigits int, limit float64) (float64, error) {
-	if len(s) < 1+degDigits+minuteDigits+minuteDigits {
-		return 0, errBadPosition
-	}
-
-	// Atoi would take a sign: "N-10000.00" is no position.
-	if !digits(s[1 : 1+degDigits+minuteDigits]) {
+	if !plain(s, degDigits) {
 		return 0, errBadPosition
 	}
 
@@ -518,11 +534,11 @@ func angle(s string, pos, neg byte, degDigits int, limit float64) (float64, erro
 		return 0, err
 	}
 
-	digits := s[1:]
+	num := s[1:]
 
-	deg, degErr := strconv.Atoi(digits[:degDigits])
-	minutes, minErr := strconv.Atoi(digits[degDigits : degDigits+minuteDigits])
-	sec, secErr := strconv.ParseFloat(digits[degDigits+minuteDigits:], 64)
+	deg, degErr := strconv.Atoi(num[:degDigits])
+	minutes, minErr := strconv.Atoi(num[degDigits : degDigits+minuteDigits])
+	sec, secErr := strconv.ParseFloat(num[degDigits+minuteDigits:], 64)
 
 	if errors.Join(degErr, minErr, secErr) != nil {
 		return 0, errBadPosition
@@ -539,6 +555,20 @@ func angle(s string, pos, neg byte, degDigits int, limit float64) (float64, erro
 	}
 
 	return sign * v, nil
+}
+
+// plain reports whether s, after its letter, is degDigits digits, two
+// more of minutes, and at least two of seconds, with decimals. Atoi and
+// ParseFloat would also take a sign, ParseFloat an exponent: "N-10000.00"
+// or "N45000+1.5" is no position.
+func plain(s string, degDigits int) bool {
+	if len(s) < 1+degDigits+minuteDigits+minuteDigits {
+		return false
+	}
+
+	whole, frac, _ := strings.Cut(s[1+degDigits+minuteDigits:], ".")
+
+	return len(whole) >= minuteDigits && digits(s[1:1+degDigits+minuteDigits]+whole) && digits(frac)
 }
 
 // digits reports whether s is decimal digits only.

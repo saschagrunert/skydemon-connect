@@ -1,10 +1,8 @@
 package simconnect
 
 import (
-	"bytes"
 	"encoding/binary"
 	"math"
-	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -41,10 +39,9 @@ const (
 	// maxAirportPackets bounds the packets kept for one list: far more
 	// than 40,000 airports need.
 	maxAirportPackets = 4096
-	// minAirports is the least a whole world has: fewer, e.g. while MSFS is
-	// in its main menu, or only its cache, is asked for again when a
-	// flight starts.
-	minAirports = 1000
+	// minAirports is the least a whole world has: fewer, or only its
+	// cache, is asked for again when a flight starts.
+	minAirports = position.WholeWorld
 	// airportsLost is when a request without a packet of its answer for
 	// that long counts as lost, e.g. to an exception, and is asked again,
 	// up to maxLostAirports times a session and once more at each flight
@@ -197,7 +194,7 @@ func airportsOf(data []byte, n uint32) []position.Airport {
 		lon := math.Float64frombits(binary.LittleEndian.Uint64(pos[8:]))
 		ident := airportIdent(el[:identLen])
 
-		if ident == "" || notFinite(lat) || notFinite(lon) || math.Abs(lat) > 90 ||
+		if ident == "" || !position.Finite(lat) || !position.Finite(lon) || math.Abs(lat) > 90 ||
 			math.Abs(lon) > 180 {
 			continue
 		}
@@ -220,11 +217,7 @@ func elementSize(dataLen, n int) int {
 
 // airportIdent is the NUL-terminated ident, if it is letters and digits.
 func airportIdent(raw []byte) string {
-	if i := bytes.IndexByte(raw, 0); i >= 0 {
-		raw = raw[:i]
-	}
-
-	s := strings.TrimSpace(string(raw))
+	s := cString(raw)
 	for _, c := range s {
 		if (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
 			return ""

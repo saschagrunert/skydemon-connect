@@ -44,4 +44,7 @@ jobs:
           fi
           SKYDEMONCONNECT_SIMCONNECT_DLL="$(cygpath -w "$PWD/${dlls[0]}")"
           export SKYDEMONCONNECT_SIMCONNECT_DLL
-          go test -count=1 -run TestRealDLL -v ./internal/simconnect
+          # go test passes when no test matches -run: a renamed test
+          # would test nothing.
+          go test -count=1 -run '^TestRealDLL$' -v ./internal/simconnect | tee test.log
+          grep -q -- '--- PASS: TestRealDLL' test.log

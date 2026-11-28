@@ -480,6 +480,60 @@ func TestMoveAsideStuck(t *testing.T) {
 	}
 }
 
+var errFake = errors.New("fake")
+
+// A new package that can't be moved into place leaves the old one where it
+// was, with its manifest, and nothing beside it.
+func TestReplaceRollsBack(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	target := filepath.Join(community, Name)
+
+	if r := installOnce(t, user, "v1.0.0"); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+
+	script := filepath.Join(target, "html_ui", "SkyDemonConnect", "G1000", "route-plugin.js")
+
+	err := os.WriteFile(script, []byte("old"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	man, err := os.ReadFile(filepath.Join(target, manifestName))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content, _, err := files()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	failing := func(string, string) error { return errFake }
+
+	err = replace(community, target, content, "v2.0.0", failing)
+	if !errors.Is(err, errFake) || !strings.Contains(err.Error(), "install") {
+		t.Errorf("replace: %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(target, manifestName))
+	if err != nil || !bytes.Equal(got, man) {
+		t.Errorf("manifest %q, %v", got, err)
+	}
+
+	got, err = os.ReadFile(script)
+	if err != nil || string(got) != "old" {
+		t.Errorf("old script %q, %v", got, err)
+	}
+
+	left, _ := filepath.Glob(filepath.Join(community, "."+Name+"-new-*"))
+	if len(left) > 0 {
+		t.Errorf("left beside it: %q", left)
+	}
+}
+
 // putBack brings the old package back with its manifest.
 func TestPutBack(t *testing.T) {
 	t.Parallel()

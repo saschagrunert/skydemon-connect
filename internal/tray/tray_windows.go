@@ -630,7 +630,7 @@ func (t *tray) toggleMSFS() {
 	err := installs.Set(enable, t.opts.ExePath, t.opts.AutoArgs)
 	if err != nil {
 		t.opts.Log.Printf("tray: exe.xml: %v", err)
-		t.showError("Could not update MSFS exe.xml:\n" + err.Error())
+		t.showError("Could not update MSFS's exe.xml:\n" + err.Error())
 
 		return
 	}

@@ -8,7 +8,6 @@ package gtn
 import (
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"math"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
@@ -28,7 +28,6 @@ import (
 const Name = "SKYDEMON"
 
 const (
-	fileMode      = 0o644
 	minutesPerDeg = 60
 	// tenthsPerDegree: GFP positions are degrees and minutes to a tenth.
 	tenthsPerDegree = minutesPerDeg * 10
@@ -40,9 +39,9 @@ const (
 	// retryAfter is when a failed write is tried again, e.g. one the GTN
 	// held the file during.
 	retryAfter = 5 * time.Second
-	// wholeAirports is the least a whole world's list has, as the sim
-	// gives it: with fewer, a plan with more codes is kept.
-	wholeAirports = 1000
+	// wholeAirports is the least a whole world's list has: with fewer, a
+	// plan with more codes is kept.
+	wholeAirports = position.WholeWorld
 	// maxPlan is far more than any plan: SkyDemon's routes are a few KiB.
 	maxPlan = 64 << 10
 )
@@ -102,9 +101,6 @@ func New(dir string, l *log.Logger) *Writer {
 		closed:   false,
 	}
 }
-
-// Dir is the folder written to.
-func (w *Writer) Dir() string { return w.dir }
 
 // SetRoute hands over the newest route.
 func (w *Writer) SetRoute(r *routeserver.Route) {
@@ -225,8 +221,8 @@ func readPlan(path string) ([]byte, error) {
 		return nil, errNotPlan
 	}
 
-	b, err := io.ReadAll(io.LimitReader(f, maxPlan+1))
-	if err != nil || len(b) > maxPlan {
+	b, err := fileio.ReadAtMost(f, maxPlan)
+	if err != nil {
 		return nil, errNotPlan
 	}
 
@@ -297,10 +293,11 @@ func coord(v float64, degWidth int, pos, neg string) string {
 	return fmt.Sprintf("%s%0*d%03d", hemi, degWidth, deg, rest)
 }
 
-// replaceFile writes data to path through a new file in the same folder,
-// renamed over path. The FPL folder is under %PROGRAMDATA%, where other
-// users of the PC can create files: a link planted under path's name is
-// replaced, not followed, and the GTN never reads a half-written plan.
+// replaceFile writes data to path with fileio.WriteOnce: a failed write is
+// tried again after retryAfter, not while the Writer is locked. The FPL
+// folder is under %PROGRAMDATA%, where other users of the PC can create
+// files: a link planted under path's name is replaced, not followed, and
+// the GTN never reads a half-written plan.
 func replaceFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
 
@@ -313,28 +310,9 @@ func replaceFile(path string, data []byte) error {
 		return fmt.Errorf("GTN folder %s %w", dir, errNotDir)
 	}
 
-	f, err := os.CreateTemp(dir, ".skydemonconnect-*.tmp")
+	err = fileio.WriteOnce(path, data)
 	if err != nil {
-		return fmt.Errorf("create: %w", err)
-	}
-
-	tmp := f.Name()
-	_, writeErr := f.Write(data)
-	closeErr := f.Close()
-
-	err = errors.Join(writeErr, closeErr)
-	if err == nil {
-		err = os.Chmod(tmp, fileMode)
-	}
-
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-
-	if err != nil {
-		_ = os.Remove(tmp)
-
-		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
+		return fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 
 	return nil

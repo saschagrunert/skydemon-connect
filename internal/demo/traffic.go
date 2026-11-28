@@ -37,7 +37,7 @@ func offset(lat, lon, bearing, dist float64) (float64, float64) {
 	b := bearing / position.DegPerRad
 
 	return lat + dist/nmPerDegree*math.Cos(b),
-		wrapLon(lon + dist/nmPerDegree*math.Sin(b)/math.Cos(lat/position.DegPerRad))
+		position.Norm180(lon + dist/nmPerDegree*math.Sin(b)/math.Cos(lat/position.DegPerRad))
 }
 
 // flatNM is the flat distance between two points.

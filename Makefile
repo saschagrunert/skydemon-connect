@@ -224,17 +224,28 @@ $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE):
 	mv $(BUILD_DIR)/golangci-lint$(EXE) $@
 	rm $(BUILD_DIR)/golangci-lint.$(LINT_ARCHIVE)
 
-PRETTIER = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:z -w /w \
+# Rootful Docker runs the image as root, which would leave the files of
+# make format owned by root: it runs as the caller instead. Rootless
+# Docker and Podman map root to the caller already, and Podman, also as
+# docker, has no SecurityOptions to tell.
+PRETTIER_USER = $$(o=$$($(CONTAINER_RUNTIME) info -f '{{json .SecurityOptions}}' 2>/dev/null) && \
+	! printf '%s' "$$o" | grep -q rootless && printf -- '--user %s:%s -e HOME=/tmp' "$$(id -u)" "$$(id -g)")
+PRETTIER = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:z -w /w $(PRETTIER_USER) \
 	-e NPM_CONFIG_UPDATE_NOTIFIER=false --entrypoint npx \
-	$(NODE_IMAGE) --yes prettier@$(PRETTIER_VERSION)
+	$(NODE_IMAGE) --yes prettier@$(PRETTIER_VERSION) --ignore-unknown --no-error-on-unmatched-pattern
+
+# Only the files git tracks, less any deleted since: Prettier reads no
+# global gitignore, so it would also check what local tools leave in the
+# checkout. Without git, nothing would be checked: that fails.
+PRETTIER_FILES = git rev-parse --git-dir >/dev/null && git ls-files -z | xargs -0 $(PRETTIER)
 
 .PHONY: verify-format
 verify-format: ## Verify the Markdown, YAML and JSON are formatted (needs podman or CONTAINER_RUNTIME=docker)
-	$(PRETTIER) --check .
+	$(PRETTIER_FILES) --check
 
 .PHONY: format
 format: ## Format the Markdown, YAML and JSON with Prettier (needs podman or CONTAINER_RUNTIME=docker)
-	$(PRETTIER) --write .
+	$(PRETTIER_FILES) --write
 
 .PHONY: govulncheck
 govulncheck: $(BUILD_DIR)/govulncheck$(EXE) $(BUILD_DIR)/go-winres$(EXE) ## Check the release build and its tools for known vulnerabilities

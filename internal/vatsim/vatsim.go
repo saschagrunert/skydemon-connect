@@ -46,7 +46,6 @@ const (
 	// per foot of altitude: the usual 2 % per 1000 ft.
 	tasPerFoot   = 0.02 / 1000
 	feetPerLevel = 100
-	metresPerNM  = 1852
 	minutesPerH  = 60
 	maxKt        = 9999
 	maxLevel     = 999
@@ -498,12 +497,14 @@ func eet(r *flightplan.Route) time.Duration {
 			level = r.PlannedLevelFt()
 		}
 
+		legNM := position.DistanceM(from.Lat, from.Lon, next.Lat, next.Lon) / position.MetersPerNM
+
 		kt := tasAt(r.Performance, level)
 		if kt <= 0 {
 			return 0
 		}
 
-		hours += position.DistanceM(from.Lat, from.Lon, next.Lat, next.Lon) / metresPerNM / kt
+		hours += legNM / kt
 	}
 
 	return max(time.Minute, time.Duration(hours*float64(time.Hour)).Round(time.Minute))

@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 )
 
@@ -597,28 +596,6 @@ func TestSetLeavesNoTempFiles(t *testing.T) {
 	}
 }
 
-func TestWriteFileCleansUp(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	target := filepath.Join(dir, "exe.xml")
-
-	err := os.Mkdir(target, 0o750) // the rename onto a directory fails
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	err = writeFile(target, []byte("x"))
-	if err == nil {
-		t.Fatal("writing over a directory succeeded")
-	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 {
-		t.Errorf("temp file left behind: %v %v", entries, err)
-	}
-}
-
 func TestSetBackupFailureAborts(t *testing.T) {
 	t.Parallel()
 
@@ -797,54 +774,6 @@ func TestQuoteArg(t *testing.T) {
 		if got := quoteArg(tc.arg); got != tc.want {
 			t.Errorf("quoteArg(%q) = %q, want %q", tc.arg, got, tc.want)
 		}
-	}
-}
-
-var errBusy = errors.New("busy")
-
-// Replacing a file another program has open is retried for a while.
-func TestReplaceRetries(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name  string
-		fails int
-		err   error
-		calls int
-	}{
-		{"works", 0, nil, 1},
-		{"busy for a moment", 3, nil, 4},
-		{"busy for too long", replaceTries + 5, errBusy, replaceTries},
-		{"another error", 1, errNotFile, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			calls, slept := 0, time.Duration(0)
-			rename := func(string, string) error {
-				calls++
-				if calls <= tc.fails {
-					if errors.Is(tc.err, errNotFile) {
-						return errNotFile
-					}
-
-					return errBusy
-				}
-
-				return nil
-			}
-
-			err := replace("a", "b", rename,
-				func(err error) bool { return errors.Is(err, errBusy) },
-				func(d time.Duration) { slept += d })
-			if !errors.Is(err, tc.err) || calls != tc.calls {
-				t.Errorf("err %v after %d calls, want %v after %d", err, calls, tc.err, tc.calls)
-			}
-
-			if slept > time.Second {
-				t.Errorf("waited %v", slept)
-			}
-		})
 	}
 }
 

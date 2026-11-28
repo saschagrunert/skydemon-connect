@@ -31,7 +31,7 @@ const (
 )
 
 var (
-	errNoOut = errors.New("nothing to do: set -udp and/or -com")
+	errNoOut = errors.New("an empty -udp turns UDP off, so give -com too, e.g. -com COM11")
 	errArg   = errors.New("options start with a dash, e.g. -demo; -udp takes one" +
 		" comma-separated list (in PowerShell, put it in quotes)")
 	errUnknown     = errors.New("unknown option")
@@ -149,8 +149,12 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 		"don't send the aircraft around yours (XTRAFFIC) over UDP")
 	fs.BoolVar(&c.noRoute, "no-route", false,
 		"don't hand the route last saved in SkyDemon to the avionics, nor install the plugin")
-	fs.StringVar(&c.routes, "routes", "",
-		`folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" in Documents`)
+	fs.StringVar(
+		&c.routes,
+		"routes",
+		"",
+		`full path of the folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" in Documents`,
+	)
 	fs.StringVar(&c.name, "name", "MSFS",
 		"simulator name in the ForeFlight messages, up to "+strconv.Itoa(maxName)+
 			" ASCII characters, no commas")
@@ -161,7 +165,7 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.Float64Var(&c.demoLat, localFlag("demo-lat"), defaultDemoLat, "demo circle centre latitude")
 	fs.Float64Var(&c.demoLon, localFlag("demo-lon"), defaultDemoLon, "demo circle centre longitude")
 	fs.BoolVar(&c.testTraffic, localFlag("test-traffic"), false,
-		"send three made-up aircraft around your own, to test traffic in the EFB")
+		"send three made-up aircraft around your own, to test traffic in SkyDemon")
 	fs.BoolVar(&c.quiet, localFlag("quiet"), false, "with -console: no status line")
 	fs.BoolVar(&c.console, localFlag("console"), false, "show a console instead of the tray icon")
 	fs.BoolVar(&c.auto, localFlag("auto"), false,

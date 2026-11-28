@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -89,9 +89,9 @@ func TestRouteLevels(t *testing.T) {
 	dir := t.TempDir()
 	copyRoute(t, dir, "Moenchengladbach - MAASTRICHTMaastricht Aachen.flightplan", time.Now())
 
-	var out testutil.Buffer
+	l := testutil.Log(t)
 
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	s := routeserver.New(dir, plugin, l)
 	r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
 
 	// The aircraft only referred to: its fuel's unit is a guess.
@@ -111,9 +111,7 @@ func TestRouteTypes(t *testing.T) {
 	now := time.Now()
 	path := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
 
-	var out testutil.Buffer
-
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	s := routeserver.New(dir, plugin, testutil.Log(t))
 	r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
 
 	if len(r.Points) != 8 || r.Points[2].Type != "ReportingPoint" ||
@@ -155,9 +153,9 @@ func TestRouteLoads(t *testing.T) {
 	now := time.Now()
 	path := copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", now)
 
-	var out testutil.Buffer
+	l := testutil.Log(t)
 
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	s := routeserver.New(dir, plugin, l)
 	r := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
 
 	da40 := routeserver.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
@@ -216,9 +214,9 @@ func TestNewestRoute(t *testing.T) {
 	copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
 	newer := copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", now)
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	s := routeserver.New(dir, plugin, l)
 
 	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
 	r := decode(t, rec)
@@ -283,9 +281,9 @@ func TestNewestRoute(t *testing.T) {
 func TestOtherPlugin(t *testing.T) {
 	t.Parallel()
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
-	s := routeserver.New(t.TempDir(), plugin, log.New(&out, "", 0))
+	s := routeserver.New(t.TempDir(), plugin, l)
 
 	for _, path := range []string{"/route?plugin=" + plugin, "/route?plugin=old", "/route?plugin=old"} {
 		rec := get(t, s, routeserver.Addr, path, coui)
@@ -307,12 +305,12 @@ func TestG1000ForEFB(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		var out testutil.Buffer
+		l, out := testutil.Logger()
 
 		dir := t.TempDir()
 		copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
 
-		s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+		s := routeserver.New(dir, plugin, l)
 		efb := "/route?client=efb&plugin=" + plugin
 
 		g1000 := func() string {
@@ -363,9 +361,9 @@ func TestG1000ForEFB(t *testing.T) {
 func TestNoPluginID(t *testing.T) {
 	t.Parallel()
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
-	s := routeserver.New(t.TempDir(), "", log.New(&out, "", 0))
+	s := routeserver.New(t.TempDir(), "", l)
 
 	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
 	if _, ok := rec.Header()[routeserver.PluginHeader]; ok ||
@@ -374,17 +372,23 @@ func TestNoPluginID(t *testing.T) {
 	}
 }
 
-// Requests without the plugin's ID, e.g. from curl, aren't the G1000's.
+// Requests without the plugin's ID, e.g. from curl, or without the sim's
+// origin aren't the G1000's.
 func TestNotFromPlugin(t *testing.T) {
 	t.Parallel()
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
-	s := routeserver.New(t.TempDir(), plugin, log.New(&out, "", 0))
+	s := routeserver.New(t.TempDir(), plugin, l)
 	get(t, s, routeserver.Addr, "/route", "")
+	// A web page's image, say, sends no origin.
+	get(t, s, routeserver.Addr, "/route?plugin=old", "")
 
-	if strings.Contains(out.String(), "G1000") {
-		t.Errorf("log:\n%s", out.String())
+	rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+	if strings.Contains(out.String(), "G1000") ||
+		strings.Contains(out.String(), "another plugin") ||
+		rec.Header().Get(routeserver.G1000Header) != "" {
+		t.Errorf("headers %v, log:\n%s", rec.Header(), out.String())
 	}
 }
 
@@ -426,9 +430,9 @@ func TestNoRoute(t *testing.T) {
 
 	dir := t.TempDir()
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	s := routeserver.New(dir, plugin, l)
 
 	for range 2 {
 		if rec := get(t, s, routeserver.Addr, "/route", coui); rec.Code != http.StatusNotFound {
@@ -483,12 +487,40 @@ func TestTooBig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	s := routeserver.New(dir, plugin, l)
 	if rec := get(t, s, routeserver.Addr, "/route", coui); rec.Code != http.StatusNotFound ||
 		!strings.Contains(out.String(), "larger than 1 MiB") {
 		t.Errorf("status %d, log %q", rec.Code, out.String())
+	}
+}
+
+// A web page's requests count for nothing, however many it makes: not as
+// the G1000's, for the EFB, and only the first few in the log.
+func TestRefusedPage(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+	l, out := testutil.Logger()
+
+	s := routeserver.New(dir, plugin, l)
+
+	for i := range 20 {
+		get(t, s, routeserver.Addr, fmt.Sprintf("/route?plugin=%d", i%2),
+			fmt.Sprintf("https://%d.attacker.example", i))
+	}
+
+	rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+	if rec.Code != http.StatusOK || rec.Header().Get(routeserver.G1000Header) != "" {
+		t.Errorf("EFB: status %d, headers %v", rec.Code, rec.Header())
+	}
+
+	if n := strings.Count(out.String(), "refused a request from"); n != 5 ||
+		strings.Contains(out.String(), "another plugin") {
+		t.Errorf("logged %d refusals:\n%s", n, out.String())
 	}
 }
 
@@ -500,9 +532,9 @@ func TestRefused(t *testing.T) {
 	dir := t.TempDir()
 	copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
 
-	var out testutil.Buffer
+	l, out := testutil.Logger()
 
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	s := routeserver.New(dir, plugin, l)
 
 	for _, host := range []string{"localhost:49080", "attacker.example:49080", "127.0.0.1"} {
 		if rec := get(t, s, host, "/route", coui); rec.Code != http.StatusForbidden {
@@ -510,23 +542,27 @@ func TestRefused(t *testing.T) {
 		}
 	}
 
+	// Without an origin, as from curl, the answer is the route, which no
+	// web page can read.
+	if rec := get(t, s, routeserver.Addr, "/route", ""); rec.Code != http.StatusOK ||
+		rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("no origin: status %d, headers %v", rec.Code, rec.Header())
+	}
+
+	// "null" is a sandboxed iframe or a file:// page, of any web page.
 	for _, origin := range []string{
-		"https://attacker.example", "http://127.0.0.1:49080", "", "https://attacker.example",
+		"https://attacker.example", "http://127.0.0.1:49080", "https://attacker.example", "null",
 	} {
 		rec := get(t, s, routeserver.Addr, "/route", origin)
-		if rec.Code != http.StatusOK || rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		if rec.Code != http.StatusForbidden ||
+			rec.Header().Get("Access-Control-Allow-Origin") != "" {
 			t.Errorf("origin %q: status %d, headers %v", origin, rec.Code, rec.Header())
 		}
 	}
 
-	// A sandboxed iframe or a file:// page, of any web page.
-	if rec := get(t, s, routeserver.Addr, "/route", "null"); rec.Header().
-		Get("Access-Control-Allow-Origin") != "" {
-		t.Errorf("null origin: headers %v", rec.Header())
-	}
-
-	if !strings.Contains(out.String(), `refused a request from "null"`) {
-		t.Errorf("log:\n%s", out.String())
+	if n := strings.Count(out.String(), "refused a request from"); n != 3 ||
+		!strings.Contains(out.String(), `refused a request from "null"`) {
+		t.Errorf("logged %d refusals:\n%s", n, out.String())
 	}
 
 	if rec := get(t, s, routeserver.Addr, "/other", coui); rec.Code != http.StatusNotFound {
@@ -556,7 +592,7 @@ func TestRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 
-	go func() { done <- routeserver.New(dir, plugin, testutil.Log(t)).Run(ctx) }()
+	go func() { done <- routeserver.New(dir, plugin, testutil.Log(t)).RunOn(ctx, routeserver.Addr) }()
 
 	var (
 		resp *http.Response

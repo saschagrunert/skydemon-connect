@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -22,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
@@ -160,6 +160,9 @@ const (
 // asking: it asks every 3 s.
 const g1000Fresh = 15 * time.Second
 
+// maxRefused is how many refused origins are logged.
+const maxRefused = 5
+
 // Server serves the newest route of a folder.
 type Server struct {
 	log *log.Logger
@@ -182,8 +185,8 @@ type Server struct {
 	served map[string]string
 	// refused are the origins logged as refused.
 	refused map[string]bool
-	// otherPlugin is the ID of another plugin logged last.
-	otherPlugin string
+	// otherPlugin is whether another plugin was logged.
+	otherPlugin bool
 	// asked are the clients that asked, logged once.
 	asked map[string]bool
 	// g1000At is when the G1000 plugin asked last.
@@ -211,7 +214,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		served:  map[string]string{},
 		refused: map[string]bool{},
 
-		otherPlugin: "",
+		otherPlugin: false,
 		asked:       map[string]bool{},
 		g1000At:     time.Time{},
 		airports:    nil,
@@ -221,9 +224,6 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		opening:     false,
 	}
 }
-
-// Run serves on Addr until ctx is done.
-func (s *Server) Run(ctx context.Context) error { return s.RunOn(ctx, Addr) }
 
 // RunOn serves on addr until ctx is done, e.g. on 127.0.0.1:0 in tests.
 func (s *Server) RunOn(ctx context.Context, addr string) error {
@@ -253,33 +253,26 @@ func (s *Server) RunOn(ctx context.Context, addr string) error {
 }
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
-// and POST /vatsim, see FileHeader.
+// and POST /vatsim, see FileHeader; 403 to a web page: see accept.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// A web page that makes the browser ask 127.0.0.1, or a name that
-	// points there, gets nothing: the Host header gives it away.
-	if r.Host != s.host {
-		http.Error(w, "forbidden", http.StatusForbidden)
-
+	if !s.accept(w, r) {
 		return
 	}
 
-	if r.URL.Path != "/route" || r.Method != http.MethodGet {
-		s.serveVATSIM(w, r)
-
-		return
-	}
-
-	s.allowOrigin(w, r.Header.Get("Origin"))
 	w.Header().Set("Cache-Control", "no-store")
 
 	if s.plugin != "" {
 		w.Header().Set(PluginHeader, s.plugin)
 	}
 
-	// Only the plugin sends its ID: a browser or curl isn't the G1000.
+	// Only the plugin sends its ID, from the sim's origin: a browser or
+	// curl isn't the G1000. A web page's request without an origin, as an
+	// image's, would pass for it otherwise; the plugin's carries one, as
+	// it reads the answer.
 	var route *Route
 
-	if query := r.URL.Query(); query.Has("plugin") {
+	query := r.URL.Query()
+	if query.Has("plugin") && strings.HasPrefix(r.Header.Get("Origin"), "coui://") {
 		client := clientG1000
 		if query.Get("client") == "efb" {
 			client = clientEFB
@@ -340,36 +333,67 @@ func (s *Server) Watch(
 	}
 }
 
+// accept reports whether r asks for the route, and answers it if not,
+// e.g. a POST to /vatsim.
+func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
+	// A web page that makes the browser ask 127.0.0.1, or a name that
+	// points there, gets nothing: the Host header gives it away.
+	if r.Host != s.host {
+		http.Error(w, "forbidden", http.StatusForbidden)
+
+		return false
+	}
+
+	if r.URL.Path != "/route" || r.Method != http.MethodGet {
+		s.serveVATSIM(w, r)
+
+		return false
+	}
+
+	// A web page can't read the answer, but its request alone would
+	// count as the G1000's, and could fill the log.
+	if !s.allowOrigin(w, r.Header.Get("Origin")) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+
+		return false
+	}
+
+	return true
+}
+
 // allowOrigin lets the plugin, on a coui:// page of the sim, read the
-// answer, and no web page in a browser. A refused origin is logged once:
-// should the sim's ever change, the log tells.
-func (s *Server) allowOrigin(w http.ResponseWriter, origin string) {
+// answer, and reports whether to answer: not to a web page in a browser,
+// whose requests carry another origin. A refused origin is logged once,
+// the first few of them: should the sim's ever change, the log tells.
+func (s *Server) allowOrigin(w http.ResponseWriter, origin string) bool {
 	w.Header().Set("Vary", "Origin")
 
 	if strings.HasPrefix(origin, "coui://") {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Access-Control-Expose-Headers", PluginHeader+", "+G1000Header)
 
-		return
+		return true
 	}
 
 	if origin == "" {
-		return
+		return true
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !s.refused[origin] {
+	if !s.refused[origin] && len(s.refused) < maxRefused {
 		s.refused[origin] = true
 		s.log.Printf("route: refused a request from %q, not the sim", origin)
 	}
+
+	return false
 }
 
 // fromPlugin logs a client's first request, with its origin, which tells
-// what the sim sends, and, once per ID, that MSFS runs another plugin than
-// the one installed. It notes when the G1000 asks, and returns, for the
-// EFB, whether the G1000 asks for routes.
+// what the sim sends, and, once, that MSFS runs another plugin than the
+// one installed. It notes when the G1000 asks, and returns, for the EFB,
+// whether the G1000 asks for routes.
 func (s *Server) fromPlugin(client, id, origin string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -389,8 +413,8 @@ func (s *Server) fromPlugin(client, id, origin string) bool {
 	}
 
 	// Without an ID, e.g. with a linked package, there is nothing to tell.
-	if s.plugin != "" && id != s.plugin && id != s.otherPlugin {
-		s.otherPlugin = id
+	if s.plugin != "" && id != s.plugin && !s.otherPlugin {
+		s.otherPlugin = true
 		s.log.Printf("route: MSFS runs another plugin than the one installed; " +
 			"restart MSFS to load it")
 	}
@@ -522,13 +546,13 @@ func load(path string) (*Route, error) {
 
 	defer func() { _ = f.Close() }()
 
-	b, err := io.ReadAll(io.LimitReader(f, maxFile+1))
-	if err != nil {
-		return nil, fmt.Errorf("read: %w", err)
+	b, err := fileio.ReadAtMost(f, maxFile)
+	if errors.Is(err, fileio.ErrTooBig) {
+		return nil, errTooBig
 	}
 
-	if len(b) > maxFile {
-		return nil, errTooBig
+	if err != nil {
+		return nil, err
 	}
 
 	plan, err := flightplan.Parse(bytes.NewReader(b))

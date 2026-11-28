@@ -3,9 +3,11 @@
 package simconnect
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"syscall"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -110,24 +112,39 @@ const (
 	unitFeetPerSecond = "feet per second"
 )
 
-// simVar is one simulation variable of the data definition.
+// cString is a fixed-size string field of SimConnect: up to its first NUL,
+// without spaces around it.
+func cString(raw []byte) string {
+	if i := bytes.IndexByte(raw, 0); i >= 0 {
+		raw = raw[:i]
+	}
+
+	return strings.TrimSpace(string(raw))
+}
+
+// simVar is one simulation variable of a data definition. A variable
+// without a unit, as a string, has unit "".
 type simVar struct {
 	name, unit string
+	datatype   uint32
 }
+
+// float64Var is a simVar read as a float64.
+func float64Var(name, unit string) simVar { return simVar{name, unit, datatypeFloat64} }
 
 // simVars returns the data definition; its order is the layout of the
 // data block SimConnect returns, indexed by the var* constants.
 func simVars() [numVars]simVar {
 	return [numVars]simVar{
-		varLat:      {"PLANE LATITUDE", unitDegrees},
-		varLon:      {"PLANE LONGITUDE", unitDegrees},
-		varAlt:      {"PLANE ALTITUDE", "meters"},
-		varGS:       {"GROUND VELOCITY", "knots"},
-		varVelEast:  {"VELOCITY WORLD X", unitFeetPerSecond},
-		varVelNorth: {"VELOCITY WORLD Z", unitFeetPerSecond},
-		varHeading:  {"PLANE HEADING DEGREES TRUE", unitDegrees},
-		varPitch:    {"PLANE PITCH DEGREES", unitDegrees}, // MSFS: nose down positive
-		varBank:     {"PLANE BANK DEGREES", unitDegrees},  // MSFS: left bank positive
+		varLat:      float64Var("PLANE LATITUDE", unitDegrees),
+		varLon:      float64Var("PLANE LONGITUDE", unitDegrees),
+		varAlt:      float64Var("PLANE ALTITUDE", "meters"),
+		varGS:       float64Var("GROUND VELOCITY", "knots"),
+		varVelEast:  float64Var("VELOCITY WORLD X", unitFeetPerSecond),
+		varVelNorth: float64Var("VELOCITY WORLD Z", unitFeetPerSecond),
+		varHeading:  float64Var("PLANE HEADING DEGREES TRUE", unitDegrees),
+		varPitch:    float64Var("PLANE PITCH DEGREES", unitDegrees), // MSFS: nose down positive
+		varBank:     float64Var("PLANE BANK DEGREES", unitDegrees),  // MSFS: left bank positive
 	}
 }
 

@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"time"
 )
 
 const (
@@ -32,7 +31,6 @@ const (
 	// prevExt the one before our latest change.
 	backupExt = ".bak-skydemonconnect"
 	prevExt   = ".prev-skydemonconnect"
-	fileMode  = 0o644
 	// maxByte is the highest character one byte holds, as a bytewise
 	// file is read.
 	maxByte = 0xFF
@@ -42,10 +40,6 @@ const (
 	manual = "docs/reference.md (in the zip and at github.com/saschagrunert/skydemon-connect)"
 	// byHand is what to do about a file this package won't change.
 	byHand = "; add the entry by hand, see " + manual
-	// replaceTries and replaceWait bound the retries of replacing a file
-	// that another program, e.g. a virus scanner or MSFS, has open.
-	replaceTries = 10
-	replaceWait  = 100 * time.Millisecond
 )
 
 // skeleton is what a new exe.xml starts as.

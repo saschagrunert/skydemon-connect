@@ -49,6 +49,10 @@
   const VATSIM_URL = "http://127.0.0.1:49080/vatsim";
   const FILE_HEADER = "Skydemonconnect-File";
   const BASE_URL = "coui://html_ui/efb_ui/efb_apps/SkyDemonConnect";
+  // A tank's name, as SkyDemonConnect tells fuel by without the aircraft's
+  // tanks (fuelName in flightplan.go): never a seat.
+  const TANK_NAME =
+    /fuel|tank|avgas|mogas|kraftstoff|treibstoff|carburant|combustible|brandstof/;
   // The G1000 plugin asks for the first time 8 s after the flight has
   // started: the EFB waits longer, so as not to send a route a G1000 is
   // about to load.
@@ -466,11 +470,16 @@
     return { facs, failed: look.failed };
   }
 
+  /**
+   * The highest level of the route's legs, in feet, as the G1000 plugin's:
+   * the route's own only without any, as a leg without its own has it.
+   */
   function highestLevel(route) {
-    return route.points.reduce(
+    const max = route.points.reduce(
       (max, p) => Math.max(max, p.levelFt || 0),
-      route.levelFt || 0,
+      0,
     );
+    return max > 0 ? max : route.levelFt || 0;
   }
 
   /**
@@ -663,7 +672,7 @@
    */
   function kindOf(name) {
     const n = " " + name.toLowerCase().replace(/[._\-:]+/g, " ") + " ";
-    if (/fuel/.test(n)) {
+    if (TANK_NAME.test(n)) {
       return null;
     }
     if (/bag|luggage|cargo|freight|hold|storage|nose cone/.test(n)) {
@@ -895,6 +904,11 @@
 
   function onGround() {
     return SimVar.GetSimVarValue("SIM ON GROUND", "bool") !== 0;
+  }
+
+  /** The sim's UTC, as the rest of the page shows times: 14:32Z. */
+  function zuluNow() {
+    return zuluText(SimVar.GetSimVarValue("E:ZULU TIME", "seconds"));
   }
 
   function sleep(ms) {
@@ -1182,9 +1196,8 @@
       // route is the newest route, lastId the one last sent or offered.
       this.route = null;
       this.lastId = null;
-      // sentId is the route last sent to the avionics, at sentAt.
+      // sentId is the route last sent to the avionics.
       this.sentId = null;
-      this.sentAt = null;
       // resendId is the route sent by itself with positions for navaids
       // and waypoints not found, sent once more when they are.
       this.resendId = null;
@@ -1271,6 +1284,8 @@
         this.sentId = null;
         this.resendId = null;
         this.said = "";
+        // Its aircraft may be another, with other tanks and stations.
+        this.shown = null;
         this.loadStatus.set("");
         await sleep(AFTER_START_MS);
         if (!inFlight()) {
@@ -1374,7 +1389,7 @@
       }
       if (settling) {
         this.withdraw();
-        this.status.set("Waiting whether a G1000 loads the route");
+        this.status.set("Waiting to see whether a G1000 loads the route");
         return;
       }
       this.lastId = route.id;
@@ -1421,6 +1436,10 @@
             this.showAgainAt = this.retryAt();
           }
           console.error("[SkyDemonConnect] route not shown: " + e);
+          // Shown again with the next answer, as the lookup is tried again.
+          if (this.shown === key) {
+            this.shown = null;
+          }
         });
     }
 
@@ -1507,16 +1526,18 @@
         this.say(
           "Not sent: it starts " +
             Math.round(fromStart / METERS_PER_NM) +
-            " NM away. Tap Send to send it anyway",
+            " NM away. Tap Send to avionics to send it anyway",
         );
         return;
       }
 
-      this.say("New route, not sent yet: tap Send to replace the flight plan");
+      this.say(
+        "New route, not sent yet: tap Send to avionics to replace the flight plan",
+      );
       this.offered = this.notify(
         "New SkyDemon route " +
           route.name +
-          ": open SkyDemonConnect and tap Send to load it",
+          ": open SkyDemonConnect and tap Send to avionics to load it",
         "info",
         "SkyDemon route",
       );
@@ -1547,7 +1568,6 @@
         const manager = await sdk.FlightPlanRouteManager.getManager();
         await manager.sendRouteToAvionics(avionicsRoute(route, facs));
         this.sentId = route.id;
-        this.sentAt = new Date();
         this.resendId = auto && failed ? route.id : null;
         const newest = this.route && this.route.id === route.id;
         if (newest) {
@@ -1556,7 +1576,7 @@
           // again looks them up again.
           this.say(
             "Sent to the avionics at " +
-              clock(this.sentAt) +
+              zuluNow() +
               (failed ? ", some points as positions" : ""),
           );
         }
@@ -1629,7 +1649,9 @@
 
     async loadNow(route) {
       if (!onGround()) {
-        this.loadStatus.set("Fuel and payload load on the ground only");
+        this.loadStatus.set(
+          "Fuel and payload can only be loaded on the ground",
+        );
         return;
       }
 
@@ -1789,7 +1811,7 @@
     }
 
     return {
-      text: "Loaded at " + clock(new Date()) + ": " + out.join("; "),
+      text: "Loaded at " + zuluNow() + ": " + out.join("; "),
       ok,
     };
   }
@@ -1987,12 +2009,12 @@
     if (!TIME_NAMES.some(([k]) => t[k] !== null)) {
       return "";
     }
-    const cell = (v) => "<td>" + (v === null ? "–" : zuluText(v)) + "</td>";
+    const cell = (v) => "<td>" + (v === null ? "-" : zuluText(v)) + "</td>";
     const span = (from, to) =>
       "<td>" +
       (from !== null && to !== null
         ? duration(secondsBetween(from, to))
-        : "–") +
+        : "-") +
       "</td>";
     return (
       '<table class="sdc-times"><tr class="sdc-dim">' +
