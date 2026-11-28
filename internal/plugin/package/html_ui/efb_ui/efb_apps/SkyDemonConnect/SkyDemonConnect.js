@@ -50,6 +50,11 @@
   // Failed connections are costly for the sim's browser engine: ask less
   // often while SkyDemonConnect isn't running.
   const RETRY_MS = 30000;
+  // A route whose facilities the sim didn't all find, as a search failed,
+  // is looked up again after this, not with every answer, and after twice
+  // as long with each failure again, up to LOOKUP_RETRY_MAX_MS.
+  const LOOKUP_RETRY_MS = 30000;
+  const LOOKUP_RETRY_MAX_MS = 300000;
   const NOTIFY_MS = 8000;
   // How long after loading the fuel and payload they are read back.
   const VERIFY_MS = 1000;
@@ -73,6 +78,28 @@
   // SkyDemon's aerodrome positions and the sim's differ by a few hundred
   // metres.
   const AERODROME_MATCH_M = 1 * METERS_PER_NM;
+  // A radio aid's and the sim's position agree closer, and every other
+  // point is a waypoint only where it was placed on one: an IFR waypoint,
+  // or a VFR reporting point the sim knows, published to the second. As
+  // the G1000 plugin does.
+  const NAVAID_MATCH_M = 0.25 * METERS_PER_NM;
+  const FIX_MATCH_M = 0.1 * METERS_PER_NM;
+  // Navaids and waypoints are looked for this far, so that the log tells
+  // how far off the nearest one was, to tune the radii above.
+  const FIX_SEARCH_M = 0.5 * METERS_PER_NM;
+  // Of the navaids and waypoints within their radius the nearest is the
+  // point's, unless one of a kind ranked before it is at most this much
+  // farther: the sim's VOR and a waypoint on it may differ by a little.
+  const FIX_TIE_M = 10;
+  // A navaid or waypoint lookup the sim doesn't answer fails after this,
+  // rather than hold up every one after it; an airport's after
+  // AIRPORT_SEARCH_MS, as the sim may still load its data as a flight
+  // starts, and the route can't do without its airports.
+  const SEARCH_MS = 10000;
+  const AIRPORT_SEARCH_MS = 60000;
+  // After this many navaid or waypoint lookups of a route without an
+  // answer, its later points aren't looked for.
+  const MAX_TIMEOUTS = 2;
   // On the ground this close to its start, a route is sent without asking.
   const NEAR_START_M = 5 * METERS_PER_NM;
   const EARTH_RADIUS_M = 6371008.8;
@@ -186,39 +213,250 @@
     );
   }
 
-  /** The sim's airport nearest to p within AERODROME_MATCH_M, or null. */
-  async function nearestAirport(facLoader, p) {
-    const session = await facLoader.startNearestSearchSession(
-      sdk.FacilitySearchType.Airport,
-    );
-    const found = await session.searchNearest(
-      p.lat,
-      p.lon,
-      AERODROME_MATCH_M,
-      5,
-    );
+  // The sim's nearest-facility searches, one for each kind, made once and
+  // kept: each search reports only what changed since its last one, so
+  // what it found is kept too: { session, found: Set of ICAO strings }.
+  // These and the functions down to nearestFix are the G1000 plugin's,
+  // with the EFB's facility loader: the two are loaded by different
+  // instruments, which share no code.
+  const searches = new Map();
+  // searching runs them one after the other, a search's found being its
+  // last one's. generation counts the failed ones: a lookup still running
+  // after it failed by its time keeps the session it starts to itself.
+  let searching = Promise.resolve();
+  let generation = 0;
+
+  /**
+   * The sim's facility of a kind nearest to p within m metres, as
+   * { fac, m } with its distance, or null. A lookup the sim doesn't answer
+   * fails after limitMs, with timedOut set, so that the ones after it run.
+   */
+  function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
+    const next = searching.then(() => {
+      let timer;
+      const late = new Promise((resolve, reject) => {
+        timer = setTimeout(() => {
+          const e = new Error("no answer in " + limitMs / 1000 + " s");
+          e.timedOut = true;
+          reject(e);
+        }, limitMs);
+      });
+      return Promise.race([
+        searchNearest(loader, p, searchType, facilityType, m),
+        late,
+      ]).then(
+        (near) => {
+          clearTimeout(timer);
+          return near;
+        },
+        (e) => {
+          clearTimeout(timer);
+          // A search that failed may be off: the next one starts anew.
+          generation++;
+          searches.delete(searchType);
+          throw e;
+        },
+      );
+    });
+    searching = next.catch(() => {});
+    return next;
+  }
+
+  async function searchNearest(loader, p, searchType, facilityType, m) {
+    const started = generation;
+    let search = searches.get(searchType);
+    if (!search || search.loader !== loader) {
+      search = {
+        loader,
+        session: await loader.startNearestSearchSession(searchType),
+        found: new Set(),
+      };
+      if (started === generation) {
+        searches.set(searchType, search);
+      }
+    }
+    const diff = await search.session.searchNearest(p.lat, p.lon, m, 5);
+    for (const icao of diff.removed || []) {
+      search.found.delete(icao);
+    }
+    for (const icao of diff.added || []) {
+      search.found.add(icao);
+    }
 
     let best = null;
-    let bestM = Infinity;
-    for (const icao of found.added) {
-      const fac = await facLoader.getFacility(sdk.FacilityType.Airport, icao);
-      const m = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
-      if (m < bestM) {
-        best = fac;
-        bestM = m;
+    for (const icao of search.found) {
+      const fac = await facility(loader, facilityType, icao);
+      const d = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
+      if (d <= m && (!best || d < best.m)) {
+        best = { fac, m: d };
       }
     }
 
     return best;
   }
 
-  /** The sim's airport of each of the route's aerodromes, else null. */
-  async function airportsOf(facLoader, route) {
-    const out = [];
-    for (const p of route.points) {
-      out.push(p.aerodrome ? await nearestAirport(facLoader, p) : null);
+  /**
+   * The sim's facility of an ICAO string, null where it has none. Newer
+   * loaders say so with tryGetFacility, which throws for other failures
+   * only. getFacility, of older ones, throws for both alike: null then
+   * for navaids and waypoints, which can do without, but not for an
+   * airport, whose lookup fails then.
+   */
+  function facility(loader, type, icao) {
+    if (
+      typeof loader.tryGetFacility === "function" &&
+      sdk.ICAO &&
+      typeof sdk.ICAO.stringV1ToValue === "function"
+    ) {
+      return loader.tryGetFacility(type, sdk.ICAO.stringV1ToValue(icao));
     }
-    return out;
+    return loader.getFacility(type, icao).catch((e) => {
+      if (type === sdk.FacilityType.Airport) {
+        throw e;
+      }
+      return null;
+    });
+  }
+
+  /** The sim's airport nearest to p within AERODROME_MATCH_M, or null. */
+  async function nearestAirport(loader, p) {
+    const near = await nearestFacility(
+      loader,
+      p,
+      sdk.FacilitySearchType.Airport,
+      sdk.FacilityType.Airport,
+      AERODROME_MATCH_M,
+      AIRPORT_SEARCH_MS,
+    );
+    return near ? near.fac : null;
+  }
+
+  /**
+   * The navaid or waypoint a point is, of those found near it, each
+   * { m, rank, within }: the nearest within its own radius, unless one
+   * ranked before it is at most FIX_TIE_M farther. null without one
+   * within.
+   */
+  function pickFix(found) {
+    const within = found.filter((f) => f.within);
+    if (within.length === 0) {
+      return null;
+    }
+    const nearest = Math.min(...within.map((f) => f.m));
+    return within
+      .filter((f) => f.m <= nearest + FIX_TIE_M)
+      .sort((a, b) => a.rank - b.rank || a.m - b.m)[0];
+  }
+
+  /**
+   * The sim's navaid or waypoint at a point that is no aerodrome, or null:
+   * for a radio aid a VOR or NDB within NAVAID_MATCH_M, ranked so; for any
+   * other point, e.g. a reporting point, a waypoint, VOR or NDB within
+   * FIX_MATCH_M, ranked so. See pickFix.
+   *
+   * look is what the lookup of the whole route has seen: before, the
+   * facility at the point before, the airport or the navaid or waypoint
+   * matched, also one left a user waypoint; failed, set when a search
+   * failed, and timeouts, how many had no answer, after MAX_TIMEOUTS of
+   * which the points
+   * after it aren't looked for. A point that matches the same facility as
+   * the point before stays a user waypoint, as the avionics would make one
+   * leg of the two: a run of points on one fix gives the fix once. It logs
+   * which it found, or the nearest one too far off, to tune the radii.
+   */
+  async function nearestFix(loader, p, index, look) {
+    const S = sdk.FacilitySearchType;
+    const T = sdk.FacilityType;
+    const kinds =
+      String(p.type || "").toLowerCase() === "radioaid"
+        ? [
+            [S.Vor, T.VOR, NAVAID_MATCH_M, "VOR"],
+            [S.Ndb, T.NDB, NAVAID_MATCH_M, "NDB"],
+          ]
+        : [
+            [S.Intersection, T.Intersection, FIX_MATCH_M, "waypoint"],
+            [S.Vor, T.VOR, FIX_MATCH_M, "VOR"],
+            [S.Ndb, T.NDB, FIX_MATCH_M, "NDB"],
+          ];
+    const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
+    const text = (f) =>
+      ident(f.fac) + " (" + f.kind + ") at " + Math.round(f.m) + " m";
+    const before = look.before;
+    look.before = null;
+    if (look.timeouts >= MAX_TIMEOUTS) {
+      console.log(what + "not looked for, the sim's navigation data is off");
+      return null;
+    }
+
+    const found = [];
+    try {
+      for (const [rank, [search, type, m, kind]] of kinds.entries()) {
+        const near = await nearestFacility(
+          loader,
+          p,
+          search,
+          type,
+          FIX_SEARCH_M,
+          SEARCH_MS,
+        );
+        if (near) {
+          found.push({
+            fac: near.fac,
+            m: near.m,
+            kind,
+            rank,
+            within: near.m <= m,
+          });
+        }
+      }
+    } catch (e) {
+      look.failed = true;
+      if (e && e.timedOut) {
+        look.timeouts++;
+      }
+      console.error(what + "no navaid search: " + e);
+      return null;
+    }
+
+    const fix = pickFix(found);
+    if (!fix) {
+      const miss = found.sort((a, b) => a.m - b.m)[0];
+      console.log(
+        what +
+          "no navaid or waypoint" +
+          (miss
+            ? ", the nearest " + text(miss)
+            : " within " + FIX_SEARCH_M + " m"),
+      );
+      return null;
+    }
+    look.before = fix.fac;
+    if (before && before.icao === fix.fac.icao) {
+      console.log(what + text(fix) + ", as the point before: user waypoint");
+      return null;
+    }
+    console.log(what + text(fix));
+    return fix.fac;
+  }
+
+  /**
+   * The sim's facility at each of the route's points, else null, the
+   * airport of an aerodrome, else a navaid or waypoint, see nearestFix,
+   * and whether a navaid or waypoint search failed: { facs, failed }.
+   */
+  async function facilitiesOf(loader, route) {
+    const look = { before: null, failed: false, timeouts: 0 };
+    const facs = [];
+    for (const [index, p] of route.points.entries()) {
+      const fac = p.aerodrome
+        ? await nearestAirport(loader, p)
+        : await nearestFix(loader, p, index, look);
+      if (p.aerodrome) {
+        look.before = fac;
+      }
+      facs.push(fac);
+    }
+    return { facs, failed: look.failed };
   }
 
   function highestLevel(route) {
@@ -232,20 +470,20 @@
    * The route as the EFB sends routes to the avionics, as the G1000
    * plugin's v2 builds it: SkyDemon saves positions only. A first or last
    * point that is an airport becomes the departure or the destination,
-   * every other airport a waypoint, every other point a user waypoint at
-   * its position.
+   * every other airport, navaid or waypoint found that one, every other
+   * point a user waypoint at its position.
    */
-  function avionicsRoute(route, airports) {
+  function avionicsRoute(route, facs) {
     const R = sdk.FlightPlanRouteUtils;
     const r = R.emptyRoute();
     let first = 0;
     let last = route.points.length - 1;
-    if (airports[first]) {
-      r.departureAirport = airports[first].icaoStruct;
+    if (route.points[first].aerodrome && facs[first]) {
+      r.departureAirport = facs[first].icaoStruct;
       first++;
     }
-    if (last >= first && airports[last]) {
-      r.destinationAirport = airports[last].icaoStruct;
+    if (last >= first && route.points[last].aerodrome && facs[last]) {
+      r.destinationAirport = facs[last].icaoStruct;
       last--;
     }
 
@@ -261,8 +499,8 @@
 
     for (let i = first; i <= last; i++) {
       const leg = R.emptyEnrouteLeg();
-      if (airports[i]) {
-        leg.fixIcao = airports[i].icaoStruct;
+      if (facs[i]) {
+        leg.fixIcao = facs[i].icaoStruct;
       } else {
         leg.hasLatLon = true;
         leg.lat = route.points[i].lat;
@@ -308,9 +546,8 @@
   }
 
   /** The legs as the page lists them, and the total distance. */
-  function legsOf(route, airports) {
-    const name = (i) =>
-      airports[i] ? ident(airports[i]) : position(route.points[i]);
+  function legsOf(route, facs) {
+    const name = (i) => (facs[i] ? ident(facs[i]) : position(route.points[i]));
     const legs = [];
     let nm = 0;
     for (let i = 1; i < route.points.length; i++) {
@@ -882,6 +1119,22 @@
     return { nm: Math.sqrt(dx * dx + dy * dy) * 60, along };
   }
 
+  /** How far the aircraft is from the start of a route, in meters. */
+  function distanceFromStart(route) {
+    const start = route.points[0];
+    return distanceM(
+      SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"),
+      SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"),
+      start.lat,
+      start.lon,
+    );
+  }
+
+  /** Whether the aircraft is on the ground near the start of a route. */
+  function atStart(route) {
+    return onGround() && distanceFromStart(route) <= NEAR_START_M;
+  }
+
   /** Seconds from one UTC time of day to another, over midnight too. */
   function secondsBetween(from, to) {
     return (to - from + SECONDS_PER_DAY) % SECONDS_PER_DAY;
@@ -920,6 +1173,9 @@
       // sentId is the route last sent to the avionics, at sentAt.
       this.sentId = null;
       this.sentAt = null;
+      // resendId is the route sent by itself with positions for navaids
+      // and waypoints not found, sent once more when they are.
+      this.resendId = null;
       // first: no route seen yet. A route saved before the flight is
       // often an old one, for another airport: only sent near its start.
       this.first = true;
@@ -936,10 +1192,15 @@
       this.said = "";
       // away: no flight runs, or it has only just started.
       this.away = true;
-      // airports are the newest route's, by its ID.
-      this.airports = { id: null, found: null };
+      // facs are the sim's facilities at the newest route's points, by
+      // its ID, looked up again from retryAt on if not 0, waitMs after
+      // the failure before.
+      this.facs = { id: null, found: null, retryAt: 0, waitMs: 0 };
       // shown is the answer the details are of, shownLoads its loads.
+      // showAgainAt, if not 0, is when the same answer is shown again, as
+      // its lookup failed.
       this.shown = "";
+      this.showAgainAt = 0;
       this.shownLoads = "[]";
       // sends and loads run one after the other.
       this.queue = Promise.resolve();
@@ -995,6 +1256,7 @@
         this.first = true;
         this.lastId = null;
         this.sentId = null;
+        this.resendId = null;
         this.said = "";
         this.loadStatus.set("");
         await sleep(AFTER_START_MS);
@@ -1101,10 +1363,12 @@
     /** Shows a route on the page when it changed, also its loads. */
     show(route) {
       const key = route ? JSON.stringify(route) : "";
-      if (key === this.shown) {
+      const again = this.showAgainAt > 0 && Date.now() >= this.showAgainAt;
+      if (key === this.shown && !again) {
         return;
       }
       this.shown = key;
+      this.showAgainAt = 0;
       if (!route) {
         this.details.set(null);
         return;
@@ -1117,38 +1381,90 @@
         this.loadStatus.set("");
       }
 
-      this.airportsFor(route)
-        .then((airports) => {
+      this.facilitiesFor(route)
+        .then(({ facs, failed }) => {
           // Not when a newer answer came meanwhile.
           if (this.shown === key) {
             this.details.set({
               route,
-              legs: legsOf(route, airports),
+              legs: legsOf(route, facs),
               plan: safeLoadPlan(route),
             });
+            if (failed) {
+              this.showAgainAt = this.retryAt();
+            }
           }
         })
         .catch((e) => {
+          if (this.shown === key) {
+            this.showAgainAt = this.retryAt();
+          }
           console.error("[SkyDemonConnect] route not shown: " + e);
         });
     }
 
-    /** The sim's airports of a route, looked up once per route. */
-    airportsFor(route) {
-      if (this.airports.id !== route.id) {
-        this.airports = {
+    /**
+     * The sim's facilities of a route, looked up once per route: see
+     * facilitiesOf.
+     */
+    facilitiesFor(route, fresh) {
+      const facs = this.facs;
+      const same = facs.id === route.id;
+      const again =
+        same && facs.retryAt > 0 && (fresh || Date.now() >= facs.retryAt);
+      if (!same || again) {
+        // A failed lookup is tried again from its retryAt on, or right
+        // away when fresh, as for a send: one that failed for an airport
+        // fails, one that failed for a navaid or waypoint has user
+        // waypoints there meanwhile.
+        const tried = {
           id: route.id,
-          found: airportsOf(this.facLoader, route),
+          found: facilitiesOf(this.facLoader, route),
+          retryAt: 0,
+          waitMs: same ? facs.waitMs : 0,
         };
-        // A failed lookup is tried again with the next answer.
-        const tried = this.airports;
-        tried.found.catch(() => {
-          if (this.airports === tried) {
-            this.airports = { id: null, found: null };
-          }
-        });
+        this.facs = tried;
+        const later = () => {
+          tried.waitMs =
+            tried.waitMs > 0
+              ? Math.min(tried.waitMs * 2, LOOKUP_RETRY_MAX_MS)
+              : LOOKUP_RETRY_MS;
+          tried.retryAt = Date.now() + tried.waitMs;
+        };
+        tried.found.then(
+          (r) => (r.failed ? later() : this.resend(route)),
+          later,
+        );
       }
-      return this.airports.found;
+      return this.facs.found;
+    }
+
+    /**
+     * Sends route once more when it was sent by itself with positions for
+     * the navaids and waypoints not found, now found, if it is still the
+     * newest and the aircraft still at its start: see offer.
+     */
+    resend(route) {
+      if (this.resendId !== route.id) {
+        return;
+      }
+      this.resendId = null;
+      if (
+        this.route &&
+        this.route.id === route.id &&
+        !this.g1000 &&
+        atStart(route)
+      ) {
+        console.log(
+          "[SkyDemonConnect] " + route.name + " sent again with its navaids",
+        );
+        this.send(route, true);
+      }
+    }
+
+    /** When the newest route's failed lookup is tried again. */
+    retryAt() {
+      return this.facs.retryAt || Date.now() + LOOKUP_RETRY_MS;
     }
 
     /**
@@ -1159,16 +1475,10 @@
     offer(route, first) {
       this.withdraw();
 
-      const start = route.points[0];
-      const fromStart = distanceM(
-        SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"),
-        SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"),
-        start.lat,
-        start.lon,
-      );
+      const fromStart = distanceFromStart(route);
 
-      if (onGround() && fromStart <= NEAR_START_M) {
-        this.send(route);
+      if (atStart(route)) {
+        this.send(route, true);
         return;
       }
 
@@ -1195,29 +1505,39 @@
     sendNewest() {
       if (this.route && !this.g1000) {
         this.withdraw();
+        // A send of the pilot's needs none by itself after it.
+        this.resendId = null;
         this.send(this.route);
       }
     }
 
-    send(route) {
-      this.queue = this.queue.then(() => this.sendNow(route));
+    /** Sends a route; auto: by itself, at its start. */
+    send(route, auto) {
+      this.queue = this.queue.then(() => this.sendNow(route, !!auto));
       return this.queue;
     }
 
-    async sendNow(route) {
+    async sendNow(route, auto) {
       try {
         if (!sdk.FlightPlanRouteManager) {
           throw new Error("this sim's EFB can't send routes");
         }
-        const airports = await this.airportsFor(route);
+        const { facs, failed } = await this.facilitiesFor(route, true);
         const manager = await sdk.FlightPlanRouteManager.getManager();
-        await manager.sendRouteToAvionics(avionicsRoute(route, airports));
+        await manager.sendRouteToAvionics(avionicsRoute(route, facs));
         this.sentId = route.id;
         this.sentAt = new Date();
+        this.resendId = auto && failed ? route.id : null;
         const newest = this.route && this.route.id === route.id;
         if (newest) {
           this.sent.set(true);
-          this.say("Sent to the avionics at " + clock(this.sentAt));
+          // Positions for the navaids and waypoints not found: Send
+          // again looks them up again.
+          this.say(
+            "Sent to the avionics at " +
+              clock(this.sentAt) +
+              (failed ? ", some points as positions" : ""),
+          );
         }
         this.notify(route.name + " sent to the avionics", "success");
       } catch (e) {

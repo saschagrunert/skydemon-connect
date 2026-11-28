@@ -1,0 +1,3 @@
+[default.extend-words]
+# VOR, the VHF omnidirectional range, and the SDK's FacilitySearchType.Vor.
+vor = "vor"

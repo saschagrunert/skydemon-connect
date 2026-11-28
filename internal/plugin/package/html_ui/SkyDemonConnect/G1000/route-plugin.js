@@ -53,6 +53,27 @@
   // SkyDemon's aerodrome positions and the sim's differ by a few hundred
   // metres.
   const AERODROME_MATCH_M = 1 * METERS_PER_NM;
+  // A radio aid's and the sim's position agree closer, and every other
+  // point is a waypoint only where it was placed on one: an IFR waypoint,
+  // or a VFR reporting point the sim knows, published to the second.
+  const NAVAID_MATCH_M = 0.25 * METERS_PER_NM;
+  const FIX_MATCH_M = 0.1 * METERS_PER_NM;
+  // Navaids and waypoints are looked for this far, so that the log tells
+  // how far off the nearest one was, to tune the radii above.
+  const FIX_SEARCH_M = 0.5 * METERS_PER_NM;
+  // Of the navaids and waypoints within their radius the nearest is the
+  // point's, unless one of a kind ranked before it is at most this much
+  // farther: the sim's VOR and a waypoint on it may differ by a little.
+  const FIX_TIE_M = 10;
+  // A navaid or waypoint lookup the sim doesn't answer fails after this,
+  // rather than hold up every one after it; an airport's after
+  // AIRPORT_SEARCH_MS, as the sim may still load its data as a flight
+  // starts, and the route can't do without its airports.
+  const SEARCH_MS = 10000;
+  const AIRPORT_SEARCH_MS = 60000;
+  // After this many navaid or waypoint lookups of a route without an
+  // answer, its later points aren't looked for.
+  const MAX_TIMEOUTS = 2;
   // On the ground this close to its start, a route is loaded without asking.
   const NEAR_START_M = 5 * METERS_PER_NM;
   const EARTH_RADIUS_M = 6371008.8;
@@ -139,29 +160,80 @@
     return fac.icao.substring(7).trim();
   }
 
-  /** The sim's airport nearest to p within AERODROME_MATCH_M, or null. */
-  async function nearestAirport(fms, p) {
-    const session = await fms.facLoader.startNearestSearchSession(
-      sdk.FacilitySearchType.Airport,
-    );
-    const found = await session.searchNearest(
-      p.lat,
-      p.lon,
-      AERODROME_MATCH_M,
-      5,
-    );
+  // The sim's nearest-facility searches, one for each kind, made once and
+  // kept: each search reports only what changed since its last one, so
+  // what it found is kept too: { session, found: Set of ICAO strings }.
+  // The EFB app has a copy of these and the functions down to nearestFix.
+  const searches = new Map();
+  // searching runs them one after the other, a search's found being its
+  // last one's. generation counts the failed ones: a lookup still running
+  // after it failed by its time keeps the session it starts to itself.
+  let searching = Promise.resolve();
+  let generation = 0;
+
+  /**
+   * The sim's facility of a kind nearest to p within m metres, as
+   * { fac, m } with its distance, or null. A lookup the sim doesn't answer
+   * fails after limitMs, with timedOut set, so that the ones after it run.
+   */
+  function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
+    const next = searching.then(() => {
+      let timer;
+      const late = new Promise((resolve, reject) => {
+        timer = setTimeout(() => {
+          const e = new Error("no answer in " + limitMs / 1000 + " s");
+          e.timedOut = true;
+          reject(e);
+        }, limitMs);
+      });
+      return Promise.race([
+        searchNearest(loader, p, searchType, facilityType, m),
+        late,
+      ]).then(
+        (near) => {
+          clearTimeout(timer);
+          return near;
+        },
+        (e) => {
+          clearTimeout(timer);
+          // A search that failed may be off: the next one starts anew.
+          generation++;
+          searches.delete(searchType);
+          throw e;
+        },
+      );
+    });
+    searching = next.catch(() => {});
+    return next;
+  }
+
+  async function searchNearest(loader, p, searchType, facilityType, m) {
+    const started = generation;
+    let search = searches.get(searchType);
+    if (!search || search.loader !== loader) {
+      search = {
+        loader,
+        session: await loader.startNearestSearchSession(searchType),
+        found: new Set(),
+      };
+      if (started === generation) {
+        searches.set(searchType, search);
+      }
+    }
+    const diff = await search.session.searchNearest(p.lat, p.lon, m, 5);
+    for (const icao of diff.removed || []) {
+      search.found.delete(icao);
+    }
+    for (const icao of diff.added || []) {
+      search.found.add(icao);
+    }
 
     let best = null;
-    let bestM = Infinity;
-    for (const icao of found.added) {
-      const fac = await fms.facLoader.getFacility(
-        sdk.FacilityType.Airport,
-        icao,
-      );
-      const m = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
-      if (m < bestM) {
-        best = fac;
-        bestM = m;
+    for (const icao of search.found) {
+      const fac = await facility(loader, facilityType, icao);
+      const d = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
+      if (d <= m && (!best || d < best.m)) {
+        best = { fac, m: d };
       }
     }
 
@@ -169,19 +241,175 @@
   }
 
   /**
-   * The route's points with their airports: SkyDemon saves positions only.
-   * A first or last point that is an airport becomes the departure or the
-   * destination, every other airport a waypoint, every other point a user
-   * waypoint at its position.
+   * The sim's facility of an ICAO string, null where it has none. Newer
+   * loaders say so with tryGetFacility, which throws for other failures
+   * only. getFacility, of older ones, throws for both alike: null then
+   * for navaids and waypoints, which can do without, but not for an
+   * airport, whose lookup fails then.
+   */
+  function facility(loader, type, icao) {
+    if (
+      typeof loader.tryGetFacility === "function" &&
+      sdk.ICAO &&
+      typeof sdk.ICAO.stringV1ToValue === "function"
+    ) {
+      return loader.tryGetFacility(type, sdk.ICAO.stringV1ToValue(icao));
+    }
+    return loader.getFacility(type, icao).catch((e) => {
+      if (type === sdk.FacilityType.Airport) {
+        throw e;
+      }
+      return null;
+    });
+  }
+
+  /** The sim's airport nearest to p within AERODROME_MATCH_M, or null. */
+  async function nearestAirport(loader, p) {
+    const near = await nearestFacility(
+      loader,
+      p,
+      sdk.FacilitySearchType.Airport,
+      sdk.FacilityType.Airport,
+      AERODROME_MATCH_M,
+      AIRPORT_SEARCH_MS,
+    );
+    return near ? near.fac : null;
+  }
+
+  /**
+   * The navaid or waypoint a point is, of those found near it, each
+   * { m, rank, within }: the nearest within its own radius, unless one
+   * ranked before it is at most FIX_TIE_M farther. null without one
+   * within.
+   */
+  function pickFix(found) {
+    const within = found.filter((f) => f.within);
+    if (within.length === 0) {
+      return null;
+    }
+    const nearest = Math.min(...within.map((f) => f.m));
+    return within
+      .filter((f) => f.m <= nearest + FIX_TIE_M)
+      .sort((a, b) => a.rank - b.rank || a.m - b.m)[0];
+  }
+
+  /**
+   * The sim's navaid or waypoint at a point that is no aerodrome, or null:
+   * for a radio aid a VOR or NDB within NAVAID_MATCH_M, ranked so; for any
+   * other point, e.g. a reporting point, a waypoint, VOR or NDB within
+   * FIX_MATCH_M, ranked so. See pickFix.
+   *
+   * look is what the lookup of the whole route has seen: before, the
+   * facility at the point before, the airport or the navaid or waypoint
+   * matched, also one left a user waypoint; failed, set when a search
+   * failed, and timeouts, how many had no answer, after MAX_TIMEOUTS of
+   * which the points
+   * after it aren't looked for. A point that matches the same facility as
+   * the point before stays a user waypoint, as the avionics would make one
+   * leg of the two: a run of points on one fix gives the fix once. It logs
+   * which it found, or the nearest one too far off, to tune the radii.
+   */
+  async function nearestFix(loader, p, index, look) {
+    const S = sdk.FacilitySearchType;
+    const T = sdk.FacilityType;
+    const kinds =
+      String(p.type || "").toLowerCase() === "radioaid"
+        ? [
+            [S.Vor, T.VOR, NAVAID_MATCH_M, "VOR"],
+            [S.Ndb, T.NDB, NAVAID_MATCH_M, "NDB"],
+          ]
+        : [
+            [S.Intersection, T.Intersection, FIX_MATCH_M, "waypoint"],
+            [S.Vor, T.VOR, FIX_MATCH_M, "VOR"],
+            [S.Ndb, T.NDB, FIX_MATCH_M, "NDB"],
+          ];
+    const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
+    const text = (f) =>
+      ident(f.fac) + " (" + f.kind + ") at " + Math.round(f.m) + " m";
+    const before = look.before;
+    look.before = null;
+    if (look.timeouts >= MAX_TIMEOUTS) {
+      console.log(what + "not looked for, the sim's navigation data is off");
+      return null;
+    }
+
+    const found = [];
+    try {
+      for (const [rank, [search, type, m, kind]] of kinds.entries()) {
+        const near = await nearestFacility(
+          loader,
+          p,
+          search,
+          type,
+          FIX_SEARCH_M,
+          SEARCH_MS,
+        );
+        if (near) {
+          found.push({
+            fac: near.fac,
+            m: near.m,
+            kind,
+            rank,
+            within: near.m <= m,
+          });
+        }
+      }
+    } catch (e) {
+      look.failed = true;
+      if (e && e.timedOut) {
+        look.timeouts++;
+      }
+      console.error(what + "no navaid search: " + e);
+      return null;
+    }
+
+    const fix = pickFix(found);
+    if (!fix) {
+      const miss = found.sort((a, b) => a.m - b.m)[0];
+      console.log(
+        what +
+          "no navaid or waypoint" +
+          (miss
+            ? ", the nearest " + text(miss)
+            : " within " + FIX_SEARCH_M + " m"),
+      );
+      return null;
+    }
+    look.before = fix.fac;
+    if (before && before.icao === fix.fac.icao) {
+      console.log(what + text(fix) + ", as the point before: user waypoint");
+      return null;
+    }
+    console.log(what + text(fix));
+    return fix.fac;
+  }
+
+  /**
+   * The route's points with the sim's facilities at them: SkyDemon saves
+   * positions only. A first or last point that is an airport becomes the
+   * departure or the destination, every other airport, navaid or waypoint
+   * found that one, every other point a user waypoint at its position.
    */
   async function resolve(fms, route) {
+    const loader = fms.facLoader;
+    // What the lookup has seen so far: see nearestFix. A failed navaid or
+    // waypoint search leaves user waypoints.
+    const look = { before: null, failed: false, timeouts: 0 };
     const legs = [];
     for (const [index, p] of route.points.entries()) {
+      const airport = p.aerodrome ? await nearestAirport(loader, p) : null;
+      const fix = p.aerodrome
+        ? airport
+        : await nearestFix(loader, p, index, look);
+      if (p.aerodrome) {
+        look.before = airport;
+      }
       legs.push({
         index,
         lat: p.lat,
         lon: p.lon,
-        airport: p.aerodrome ? await nearestAirport(fms, p) : null,
+        airport,
+        fix,
         inserted: true,
       });
     }
@@ -192,7 +420,7 @@
         ? legs.pop().airport
         : null;
 
-    return { departure, destination, legs };
+    return { departure, destination, legs, failed: look.failed };
   }
 
   function altitude(feet) {
@@ -220,8 +448,8 @@
 
     for (const p of plan.legs) {
       const leg = R.emptyEnrouteLeg();
-      if (p.airport) {
-        leg.fixIcao = p.airport.icaoStruct;
+      if (p.fix) {
+        leg.fixIcao = p.fix.icaoStruct;
       } else {
         leg.hasLatLon = true;
         leg.lat = p.lat;
@@ -267,7 +495,7 @@
     let user = 0;
     let skipped = 0;
     for (const p of plan.legs) {
-      let fac = p.airport;
+      let fac = p.fix;
       if (!fac) {
         user++;
         // ICAO string: type, region (2), airport (4), ident (5): SKD01
@@ -757,6 +985,9 @@
         if (typeof ok === "number") {
           without.push(ok + " of its points");
         }
+        if (plan.failed) {
+          without.push("some of its navaids and waypoints");
+        }
         try {
           const { missing, dropped } = setLevels(fms, route, plan);
           if (missing > 0) {
@@ -782,6 +1013,13 @@
           message(name + " loaded without " + without.join(" and "), true);
         } else {
           message(name + " loaded");
+        }
+        // A navaid search the sim didn't answer, e.g. still loading its
+        // data as the flight starts: once more with the next poll, where
+        // the route loads without asking. Elsewhere the pilot may have
+        // changed the plan meanwhile.
+        if (plan.failed && unasked && atStart(route)) {
+          this.retry(route);
         }
       } catch (e) {
         message(route.name + " not loaded: " + e, true);
