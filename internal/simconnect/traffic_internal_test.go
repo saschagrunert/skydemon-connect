@@ -91,6 +91,12 @@ func TestToTraffic(t *testing.T) {
 	if got, _ := toTraffic(trafficBlock(t, ground, "X")); got.Airborne {
 		t.Error("on the ground, but airborne")
 	}
+
+	// Only that label, in any case, is MSFS's generic traffic.
+	got, ok = toTraffic(trafficBlock(t, trafficFloats(), "AS-GENX"))
+	if !ok || got.Callsign != "AS-GENX" {
+		t.Errorf("AS-GENX: got %+v, %v", got, ok)
+	}
 }
 
 func TestToTrafficSkipped(t *testing.T) {
@@ -114,6 +120,8 @@ func TestToTrafficSkipped(t *testing.T) {
 		"NaN":         trafficBlock(t, nan, "X"),
 		"infinite":    trafficBlock(t, inf, "X"),
 		"short":       trafficBlock(t, trafficFloats(), "X")[:trafficDataLen-1],
+		"AS-GEN":      trafficBlock(t, trafficFloats(), "AS-GEN"),
+		"as-gen":      trafficBlock(t, trafficFloats(), "as-gen"),
 	} {
 		if _, ok := toTraffic(data); ok {
 			t.Errorf("%s: not skipped", name)
