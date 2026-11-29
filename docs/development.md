@@ -50,16 +50,24 @@ order. None of them has build provenance: that comes with releases only.
 
 Pushing a `v*` tag on `main` runs CI and publishes a release with
 `SHA256SUMS` and build provenance, which `gh attestation verify` checks. A
-tag like `v1.2.0-rc.1` makes a pre-release, to try the release first.
+tag like `v1.2.0-rc.1` makes a pre-release, to try the release first, also
+when published by hand. Nothing waits for an approval: the repository's
+"release tags" ruleset lets only admins make, move or delete a `v*` tag,
+and only commits on `main` are released, so keep that ruleset.
 
-Without a draft, the release notes link the README, the reference and the
-routes page on GitHub, and list what GitHub generates from the pull
-requests merged since the last release, but Dependabot's: their titles.
-For notes users can read, save a draft release for the tag before
-approving the `release` job. The job uploads the assets to the draft and
-publishes it. Don't publish or delete the release by hand: releases are
-immutable, so a published one takes no assets, and a deleted one's tag
-can't be released again.
+Without a release made by hand, the release notes link the README, the
+reference and the routes page on GitHub, and list what GitHub generates
+from the pull requests merged since the last release, but Dependabot's:
+their titles. For notes users can read, publish a release on GitHub's
+page, which also makes the tag on `main`, or save a draft for the tag
+before pushing it: the `release` job runs without an approval, as soon
+as the build is done. It uploads the assets to the release, replacing
+any of the same name, and publishes a draft; a published release keeps
+its notes. This needs immutable releases off in the repository's
+settings: an immutable release takes no assets, and the job then fails
+and says so. A tag made on GitHub's page is not signed. A release
+published there is public at once, still without the zip until the job
+is done, and keeps none if CI fails; a draft stays hidden until then.
 
 To bump the MSFS SDK, golangci-lint, Prettier, node, Go or zizmor, see
 the comments at the top of the Makefile
