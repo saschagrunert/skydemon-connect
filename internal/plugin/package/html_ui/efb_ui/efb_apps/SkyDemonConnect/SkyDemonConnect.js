@@ -284,7 +284,7 @@
   // The sim's nearest-facility searches, one for each kind, made once and
   // kept: each search reports only what changed since its last one, so
   // what it found is kept too: { session, found: Set of ICAO strings }.
-  // These and the functions down to nearestFix are the G1000 plugin's,
+  // These and the functions down to facilitiesOf are the G1000 plugin's,
   // with the EFB's facility loader: the two are loaded by different
   // instruments, which share no code.
   const searches = new Map();
@@ -426,11 +426,11 @@
    * facility at the point before, the airport or the navaid or waypoint
    * matched, also one left a user waypoint; failed, set when a search
    * failed, and timeouts, how many had no answer, after MAX_TIMEOUTS of
-   * which the points
-   * after it aren't looked for. A point that matches the same facility as
-   * the point before stays a user waypoint, as the avionics would make one
-   * leg of the two: a run of points on one fix gives the fix once. It logs
-   * which it found, or the nearest one too far off, to tune the radii.
+   * which the points after it aren't looked for. A point that matches the
+   * same facility as the point before stays a user waypoint, as the
+   * avionics would make one leg of the two, and sets same: a run of
+   * points on one fix gives the fix once. It logs which it found, or the
+   * nearest one too far off, to tune the radii.
    */
   async function nearestFix(loader, p, index, look) {
     const S = sdk.FacilitySearchType;
@@ -500,23 +500,93 @@
     }
     look.before = fix.fac;
     if (before && before.icao === fix.fac.icao) {
+      look.same = true;
       console.log(what + text(fix) + ", as the point before: user waypoint");
       return null;
     }
     console.log(what + text(fix));
     return fix.fac;
   }
-  // ---- end shared: facilities ----
+
+  // SkyDemon's route file names no points, it has only their position and
+  // what each is. One the sim has no facility for becomes a user waypoint
+  // named by that: a prefix of its kind and a number of two characters,
+  // counted by kind along the route, so that the ident fits the ICAO
+  // string's five. VRP is a reporting point, AD an aerodrome the sim has
+  // no airport for, e.g. a glider site, NAV a radio aid it has no VOR or
+  // NDB for, WPT any other point, and one on the same facility as the
+  // point before: see nearestFix.
+  const USER_PREFIXES = { reportingpoint: "VRP", radioaid: "NAV" };
+  const USER_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  // 01 to 99, then the 1196 pairs of base 36 digits with a letter: as
+  // many of each kind as the 1295 of two base 36 digits.
+  const MAX_USER = 99 + 10 * 26 + 26 * 36;
 
   /**
-   * The sim's facility at each of the route's points, else null, the
-   * airport of an aerodrome, else a navaid or waypoint, see nearestFix,
-   * and whether a navaid or waypoint search failed: { facs, failed }.
+   * The prefix of a point's user waypoint, see USER_PREFIXES; same: it is
+   * on the facility of the point before.
+   */
+  function userPrefix(p, same) {
+    if (same) {
+      return "WPT";
+    }
+    if (p.aerodrome) {
+      return "AD";
+    }
+    return USER_PREFIXES[String(p.type || "").toLowerCase()] || "WPT";
+  }
+
+  /**
+   * The number of the nth user waypoint of a kind, from 1: 01 to 99, then
+   * the pairs of base 36 digits with a letter in order, 0A to 0Z, 1A to
+   * 9Z, A0 to ZZ, which no decimal one is. null after MAX_USER.
+   */
+  function userNumber(n) {
+    if (n <= 99) {
+      return String(n).padStart(2, "0");
+    }
+    if (n > MAX_USER) {
+      return null;
+    }
+    // 26 with a letter last for each decimal digit first, then 36 each.
+    const k = n - 100;
+    const first =
+      k < 260 ? Math.floor(k / 26) : 10 + Math.floor((k - 260) / 36);
+    const last = k < 260 ? 10 + (k % 26) : (k - 260) % 36;
+    return USER_DIGITS[first] + USER_DIGITS[last];
+  }
+
+  /**
+   * The idents of the user waypoints of a route's points by the prefix of
+   * each, see userPrefix, null for a point without one: unique, as
+   * numbered by kind along the route. null too for one of a kind after
+   * MAX_USER.
+   */
+  function userIdents(prefixes) {
+    const counts = new Map();
+    return prefixes.map((prefix) => {
+      if (!prefix) {
+        return null;
+      }
+      const n = (counts.get(prefix) || 0) + 1;
+      counts.set(prefix, n);
+      const number = userNumber(n);
+      return number === null ? null : prefix + number;
+    });
+  }
+
+  /**
+   * The sim's facility at each of the route's points, else null: the
+   * airport of an aerodrome, else a navaid or waypoint, see nearestFix;
+   * the ident of the user waypoint of each without, see userIdents; and
+   * whether a navaid or waypoint search failed: { facs, idents, failed }.
    */
   async function facilitiesOf(loader, route) {
-    const look = { before: null, failed: false, timeouts: 0 };
+    const look = { before: null, same: false, failed: false, timeouts: 0 };
     const facs = [];
+    const prefixes = [];
     for (const [index, p] of route.points.entries()) {
+      look.same = false;
       const fac = p.aerodrome
         ? await nearestAirport(loader, p)
         : await nearestFix(loader, p, index, look);
@@ -524,9 +594,11 @@
         look.before = fac;
       }
       facs.push(fac);
+      prefixes.push(fac ? null : userPrefix(p, look.same));
     }
-    return { facs, failed: look.failed };
+    return { facs, idents: userIdents(prefixes), failed: look.failed };
   }
+  // ---- end shared: facilities ----
 
   /**
    * The highest level of the route's legs, as the G1000 plugin's, as
@@ -562,9 +634,10 @@
    * plugin's v2 builds it: SkyDemon saves positions only. A first or last
    * point that is an airport becomes the departure or the destination,
    * every other airport, navaid or waypoint found that one, every other
-   * point a user waypoint at its position.
+   * point a position, named by its ident in idents as the G1000's user
+   * waypoint is, for avionics that name theirs by it: see facilitiesOf.
    */
-  function avionicsRoute(route, facs) {
+  function avionicsRoute(route, facs, idents) {
     const R = sdk.FlightPlanRouteUtils;
     const r = R.emptyRoute();
     let first = 0;
@@ -600,6 +673,7 @@
         leg.hasLatLon = true;
         leg.lat = route.points[i].lat;
         leg.lon = route.points[i].lon;
+        leg.name = (idents && idents[i]) || "";
       }
       r.enroute.push(leg);
     }
@@ -661,11 +735,16 @@
   /**
    * The legs as the page lists them, with the time and fuel each takes in
    * still air at the profile's cruise, null without, and the totals:
-   * { from, legs, nm, sec, fuel }, the totals' null unless every leg has
-   * one.
+   * { from, fromPos, legs, nm, sec, fuel }, the totals' null unless every
+   * leg has one. Each point is named by its facility, else by its ident
+   * in idents, as the G1000 names its user waypoint, with its position
+   * in fromPos or toPos, else by its position alone: see facilitiesOf.
    */
-  function legsOf(route, facs) {
-    const name = (i) => (facs[i] ? ident(facs[i]) : position(route.points[i]));
+  function legsOf(route, facs, idents) {
+    const user = (i) => (!facs[i] && idents && idents[i]) || null;
+    const name = (i) =>
+      facs[i] ? ident(facs[i]) : user(i) || position(route.points[i]);
+    const pos = (i) => (user(i) ? position(route.points[i]) : "");
     const legs = [];
     let nm = 0;
     let sec = 0;
@@ -687,6 +766,7 @@
       fuel = fuel !== null && legFuel !== null ? fuel + legFuel : null;
       legs.push({
         to: name(i),
+        toPos: pos(i),
         levelFt,
         flightLevel: !!to.flightLevel,
         track: magnetic(line.track, from.lat, from.lon),
@@ -698,6 +778,7 @@
     }
     return {
       from: name(0),
+      fromPos: pos(0),
       legs,
       nm,
       sec: legs.length > 0 ? sec : null,
@@ -1690,12 +1771,12 @@
       }
 
       this.facilitiesFor(route)
-        .then(({ facs, failed }) => {
+        .then(({ facs, idents, failed }) => {
           // Not when a newer answer came meanwhile.
           if (this.shown === key) {
             this.details.set({
               route,
-              legs: legsOf(route, facs),
+              legs: legsOf(route, facs, idents),
               plan: safeLoadPlan(route),
             });
             this.showCanLoad();
@@ -1837,9 +1918,9 @@
         if (!sdk.FlightPlanRouteManager) {
           throw new Error("this sim's EFB can't send routes");
         }
-        const { facs, failed } = await this.facilitiesFor(route, true);
+        const { facs, idents, failed } = await this.facilitiesFor(route, true);
         const manager = await sdk.FlightPlanRouteManager.getManager();
-        await manager.sendRouteToAvionics(avionicsRoute(route, facs));
+        await manager.sendRouteToAvionics(avionicsRoute(route, facs, idents));
         this.sentId = route.id;
         this.resendId = auto && failed ? route.id : null;
         const newest = this.route && this.route.id === route.id;
@@ -2189,6 +2270,14 @@
     return lines.map((l) => '<div class="sdc-dim">' + l + "</div>").join("");
   }
 
+  /** A point of the log, as HTML: its name, and below it pos if given. */
+  function pointHtml(name, pos) {
+    return (
+      escapeHtml(name) +
+      (pos ? '<div class="sdc-pos">' + escapeHtml(pos) + "</div>" : "")
+    );
+  }
+
   /**
    * The route's part of the page, as HTML, with the live log in flight: as
    * a paper pilot log, each leg with its time and fuel in still air, and
@@ -2212,7 +2301,7 @@
 
     let rows =
       '<tr><td class="sdc-to">' +
-      escapeHtml(d.legs.from) +
+      pointHtml(d.legs.from, d.legs.fromPos) +
       "</td>" +
       empty.repeat(10) +
       "</tr>";
@@ -2225,7 +2314,7 @@
         "<tr" +
         (passed ? ' class="sdc-passed"' : "") +
         '><td class="sdc-to">' +
-        escapeHtml(leg.to) +
+        pointHtml(leg.to, leg.toPos) +
         "</td><td>" +
         (leg.levelFt > 0 ? levelText(leg.levelFt, leg.flightLevel) : "") +
         "</td><td>" +
@@ -2428,8 +2517,10 @@
     ".skydemon-connect .sdc-legs td:not(:first-child) { text-align: right; }" +
     // 11 columns: smaller, to fit the EFB's page also with positions.
     ".skydemon-connect .sdc-legs { font-size: 20px; }" +
-    ".skydemon-connect .sdc-legs td { padding-right: 14px; white-space: nowrap; }" +
+    ".skydemon-connect .sdc-legs td { padding-right: 14px; white-space: nowrap;" +
+    " vertical-align: top; }" +
     ".skydemon-connect .sdc-to { font-weight: bold; }" +
+    ".skydemon-connect .sdc-pos { font-weight: normal; font-size: 16px; }" +
     ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #6a7282; }" +
     ".skydemon-connect .sdc-times td { padding-right: 20px; }";

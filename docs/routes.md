@@ -96,16 +96,37 @@ point or an IFR waypoint, the sim's nearest waypoint, VOR or NDB within
 0.1 NM, as SkyDemon places it on one. Within 10 m of each other, a VOR goes
 before an NDB, and for other points a waypoint before both. That finds a
 VOR or NDB, an IFR waypoint such as ERUKI, and a VFR reporting point only
-where the sim has one there among its waypoints. Every other point becomes
-a user waypoint `SKD…`, as does one on the same navaid or waypoint as the
-point before. Runways, circuits and procedures aren't carried over.
+where the sim has one there among its waypoints. Runways, circuits and
+procedures aren't carried over.
+
+Every other point becomes a user waypoint at its position. With no names
+in SkyDemon's route, the G1000 names it by what the point is there,
+numbered from 01 for each kind along the route, so the flight plan shows
+these instead of the names SkyDemon shows:
+
+- `VRP01`, `VRP02`, …: a reporting point the sim has no waypoint for;
+- `AD01`, …: an aerodrome the sim has no airport for, e.g. a glider or
+  ultralight site;
+- `NAV01`, …: a radio aid the sim has no VOR or NDB for, or whose search
+  failed, see below;
+- `WPT01`, …: any other point, and one on the same navaid or waypoint as
+  the point before, which the G1000 would make one leg of with it.
+
+After 99 of one kind the numbers go on with letters, `0A` to `ZZ`, for
+1295 points of each kind. Each route loaded numbers them anew, and the
+user waypoints of the route before are removed from the map, but one a
+Direct-To still goes to: the new route's point of that name takes the
+next free number of its kind instead, e.g. a route with `VRP01` and
+`VRP02` and a Direct-To to `VRP01` gets `VRP03` and `VRP02`. Your own user
+waypoints stay as they are, also one of the same name.
 
 When MSFS doesn't answer the search for a navaid or waypoint within 10
 seconds, e.g. while it still loads its data as the flight starts, that
-point stays a user waypoint, and after two such points the rest of the
-route's do; the MFD says so. On the ground at the route's start the G1000
-then loads it once more, and the EFB app below, if it sent the route by
-itself, sends it once more when the points are found.
+point stays a user waypoint, named by its kind as above, and after two
+such points the rest of the route's do; the MFD says so. On the ground at
+the route's start the G1000 then loads it once more, and the EFB app
+below, if it sent the route by itself, sends it once more when the points
+are found.
 
 The G1000 gets the altitudes of SkyDemon's legs, but its flight plan shows
 only those of the descent. The climbs stay yours: VNAV only flies descents.
@@ -165,7 +186,9 @@ every aircraft. Its page shows the route last saved, as a pilot log:
   route's altitude, the climb and the descent;
 - each leg with its altitude, magnetic track, distance and the profile's
   airspeed at that altitude, to the airport, navaid or waypoint found as
-  for the G1000, else to a position, and the time and fuel it takes in
+  for the G1000, else to the user waypoint named as there, e.g. `VRP01`,
+  with its position below (still `VRP01` where a Direct-To made it
+  `VRP03` in the G1000, see above), and the time and fuel it takes in
   still air at that airspeed, an indicated one made true by 2 % per
   1000 ft, with their totals;
 - the fuel and payload planned, and the endurance at the cruise burn
@@ -205,8 +228,11 @@ again** sends it once more, e.g. after the flight plan was changed in the
 avionics. In an aircraft whose G1000 loads the routes, the app sends
 nothing: the G1000 plugin loads them, with their altitudes. The avionics get
 the route as the EFB would send it, with the airports, navaids and waypoints
-found as for the G1000, the highest altitude as the cruise altitude and no
-altitudes per leg.
+found as for the G1000, the other points as positions named as the G1000's
+user waypoints, e.g. `VRP01`, also where a Direct-To made it `VRP03` in
+the G1000, the highest altitude as the cruise altitude and no altitudes
+per leg. Avionics that name their user waypoints themselves show their
+own names instead.
 
 ### Fuel and payload
 
