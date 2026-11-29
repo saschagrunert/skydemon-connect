@@ -2,8 +2,9 @@
 
 What the [README](../README.md) leaves out: the tray menu, starting with
 MSFS, the demo, traffic, updating, all options, sending to a tablet and
-the networks `auto` covers. SkyDemon routes in the avionics and on VATSIM
-are in [SkyDemon routes](routes.md), how it works and how to build it in
+the networks `auto` covers. SkyDemon routes in the avionics, on VATSIM and
+in SimBrief are in [SkyDemon routes](routes.md), how it works and how to
+build it in
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
 ## Tray icon
@@ -16,10 +17,12 @@ are in [SkyDemon routes](routes.md), how it works and how to build it in
 
 The menu shows the status and where positions go (UDP addresses, the COM
 port), then [**File on VATSIM…**](routes.md#filing-on-vatsim),
-**Start with MSFS**, **Open log** and **Quit**. An item is greyed out when
-it can't work, and says why:
+[**Plan in SimBrief…**](routes.md#planning-in-simbrief), **Start with
+MSFS**, **Open log** and **Quit**. An item is greyed out when it can't
+work, and says why:
 
-- **File on VATSIM…** with `-no-route` ("SkyDemon routes are off");
+- **File on VATSIM…** and **Plan in SimBrief…** with `-no-route`
+  ("SkyDemon routes are off");
 - **Open log** when no folder for the log was writable ("can't save a log
   file");
 - **Start with MSFS** when neither the Microsoft Store's nor Steam's MSFS
@@ -28,7 +31,7 @@ it can't work, and says why:
   ("can't find its own program file").
 
 Without a route saved, or with one that can't be read, **File on VATSIM…**
-says so once clicked.
+and **Plan in SimBrief…** say so once clicked.
 
 In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
 During an active pause (the Pause key) the last position keeps being sent,

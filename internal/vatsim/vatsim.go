@@ -1,4 +1,5 @@
-// Package vatsim fills in VATSIM's flight plan form from a SkyDemon route.
+// Package vatsim fills in VATSIM's flight plan form from a SkyDemon route,
+// and SimBrief's dispatch page with the same plan: see SimBrief.
 //
 // VATSIM has no API to file with: its prefile page takes the plan in its
 // query instead, as SimBrief's "File on VATSIM" does, and the pilot, logged
@@ -49,10 +50,12 @@ const (
 	tasPerFoot   = 0.02 / 1000
 	feetPerLevel = 100
 	minutesPerH  = 60
-	maxKt        = 9999
-	maxLevel     = 999
-	latDegWidth  = 2
-	lonDegWidth  = 3
+	// secondsPerDeg are the seconds of arc in a degree.
+	secondsPerDeg = 3600
+	maxKt         = 9999
+	maxLevel      = 999
+	latDegWidth   = 2
+	lonDegWidth   = 3
 	// zzzz is an aerodrome or a type without an ICAO code.
 	zzzz = "ZZZZ"
 	// minPoints: a departure and a destination.
@@ -90,6 +93,9 @@ type Plan struct {
 	// departure and destination by their codes or as coordinates, DCT
 	// alone without.
 	Route string
+	// PreciseRoute is Route with its coordinates to the second, e.g.
+	// 503338N0071029E, as SimBrief takes them.
+	PreciseRoute string
 	// EET is the total estimated elapsed time, still air, and Endurance
 	// the time the fuel on board lasts at the cruise burn.
 	EET, Endurance time.Duration
@@ -121,16 +127,29 @@ var (
 func New(r *flightplan.Route, airports []position.Airport, codes []string,
 	now time.Time,
 ) (Plan, error) {
+	p, err := Draft(r, airports, codes, now)
+
+	switch {
+	case err != nil:
+		return Plan{}, err
+	case p.Callsign == "":
+		return Plan{}, errNoCallsign
+	case len(p.Callsign) > maxCallsign:
+		return Plan{}, fmt.Errorf("%w: %s", errLongCallsign, p.Callsign)
+	}
+
+	return p, nil
+}
+
+// Draft is the plan New makes, also of an aircraft without a callsign
+// for a flight plan, which SimBrief doesn't need: the pilot types one in
+// there. Callsign is then "", or longer than a flight plan's, which
+// SimBrief leaves out.
+func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
+	now time.Time,
+) (Plan, error) {
 	if len(r.Points) < minPoints {
 		return Plan{}, errTooShort
-	}
-
-	if callsign(r.Aircraft.Registration) == "" {
-		return Plan{}, errNoCallsign
-	}
-
-	if cs := callsign(r.Aircraft.Registration); len(cs) > maxCallsign {
-		return Plan{}, fmt.Errorf("%w: %s", errLongCallsign, cs)
 	}
 
 	off := offBlock(now)
@@ -140,23 +159,24 @@ func New(r *flightplan.Route, airports []position.Airport, codes []string,
 	level, flightLevel := r.PlannedLevel()
 
 	p := Plan{
-		Callsign:    callsign(r.Aircraft.Registration),
-		VFR:         r.VFR,
-		Type:        "",
-		Wake:        wake(r.Equipment.MaxWeightKg),
-		Equipment:   "",
-		Transponder: "",
-		Departure:   "",
-		Destination: "",
-		OffBlock:    off,
-		SpeedKt:     tas(r.Performance, level),
-		LevelFt:     level,
-		FlightLevel: flightLevel && !r.VFR,
-		Route:       "",
-		EET:         eet(r),
-		Endurance:   endurance(r, level),
-		Other:       nil,
-		Remarks:     "",
+		Callsign:     callsign(r.Aircraft.Registration),
+		VFR:          r.VFR,
+		Type:         "",
+		Wake:         wake(r.Equipment.MaxWeightKg),
+		Equipment:    "",
+		Transponder:  "",
+		Departure:    "",
+		Destination:  "",
+		OffBlock:     off,
+		SpeedKt:      tas(r.Performance, level),
+		LevelFt:      level,
+		FlightLevel:  flightLevel && !r.VFR,
+		Route:        "",
+		PreciseRoute: "",
+		EET:          eet(r),
+		Endurance:    endurance(r, level),
+		Other:        nil,
+		Remarks:      "",
 	}
 
 	p.Equipment, p.Transponder = equipment(r.Equipment)
@@ -165,7 +185,8 @@ func New(r *flightplan.Route, airports []position.Airport, codes []string,
 	dep, depPos := aerodrome(first, codeAt(codes, 0), airports)
 	dest, destPos := aerodrome(last, codeAt(codes, len(r.Points)-1), airports)
 	p.Departure, p.Destination = dep, dest
-	p.Route = route(r.Points, codes)
+	p.Route = route(r.Points, codes, coordinates)
+	p.PreciseRoute = route(r.Points, codes, preciseCoordinates)
 
 	typ, typText := aircraftType(r.Aircraft.Type)
 	p.Type = typ
@@ -442,8 +463,11 @@ func aerodrome(p flightplan.Point, code string, airports []position.Airport) (st
 }
 
 // route is item 15's route: the points between the first and the last,
-// each by its code, else as coordinates, joined by DCT.
-func route(points []flightplan.Point, codes []string) string {
+// each by its code, else as coordinates as coords writes them, joined by
+// DCT.
+func route(points []flightplan.Point, codes []string,
+	coords func(lat, lon float64) string,
+) string {
 	parts := []string{"DCT"}
 
 	// A point that rounds to the one before it, or to the departure or
@@ -452,14 +476,14 @@ func route(points []flightplan.Point, codes []string) string {
 	// with the departure's and the destination's, which may be the sim's.
 	first, last := points[0], points[len(points)-1]
 	skip := map[string]bool{
-		coordinates(first.Lat, first.Lon): true,
-		coordinates(last.Lat, last.Lon):   true,
+		coords(first.Lat, first.Lon): true,
+		coords(last.Lat, last.Lon):   true,
 	}
 
 	previous, previousName := "", ""
 
 	for i := 1; i < len(points)-1; i++ {
-		c := coordinates(points[i].Lat, points[i].Lon)
+		c := coords(points[i].Lat, points[i].Lon)
 
 		name := pointName(c, i, codes)
 		if c == previous || name == previousName || skip[c] {
@@ -518,6 +542,25 @@ func angle(v float64, degWidth int, pos, neg string) string {
 	minutes := int(math.Round(v * minutesPerH))
 
 	return fmt.Sprintf("%0*d%02d%s", degWidth, minutes/minutesPerH, minutes%minutesPerH, hemi)
+}
+
+// preciseCoordinates is coordinates to the second: 503338N0071029E.
+func preciseCoordinates(lat, lon float64) string {
+	return preciseAngle(lat, latDegWidth, "N", "S") + preciseAngle(lon, lonDegWidth, "E", "W")
+}
+
+// preciseAngle is angle to the whole second, rounded, so that 59.5"
+// carries into the minute, and on into the degree.
+func preciseAngle(v float64, degWidth int, pos, neg string) string {
+	hemi := pos
+	if v < 0 {
+		hemi, v = neg, -v
+	}
+
+	seconds := int(math.Round(v * secondsPerDeg))
+
+	return fmt.Sprintf("%0*d%02d%02d%s", degWidth, seconds/secondsPerDeg,
+		seconds/minutesPerH%minutesPerH, seconds%minutesPerH, hemi)
 }
 
 // tas is the cruise profile's true airspeed at a level, in whole knots,

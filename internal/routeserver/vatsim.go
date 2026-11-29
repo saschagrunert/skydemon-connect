@@ -13,16 +13,84 @@ import (
 )
 
 // FileHeader is "1" in the EFB app's POST to /vatsim, which opens VATSIM's
-// flight plan form in the PC's browser. A web page can't send it: a
-// header of its own makes the browser ask first, with a preflight, which
-// only the sim's coui:// pages are answered.
+// flight plan form in the PC's browser, and to /simbrief, which opens
+// SimBrief's dispatch page. A web page can't send it: a header of its own
+// makes the browser ask first, with a preflight, which only the sim's
+// coui:// pages are answered.
 const FileHeader = "Skydemonconnect-File"
 
-// openEvery is how often the form is opened at most: one tap more doesn't
+// openEvery is how often a form is opened at most: one tap more doesn't
 // open a second tab.
 const openEvery = 5 * time.Second
 
-// Why VATSIM's form didn't open.
+// form is a page filled in with the newest route, opened in the PC's
+// browser.
+type form int
+
+const (
+	// formVATSIM is VATSIM's flight plan form, to file the flight.
+	formVATSIM form = iota
+	// formSimBrief is SimBrief's dispatch page, to plan it with the
+	// pilot's own SimBrief account: the same plan, without the need for a
+	// callsign.
+	formSimBrief
+)
+
+// formAt is the form of a POST's path, false for none.
+func formAt(path string) (form, bool) {
+	switch path {
+	case "/vatsim":
+		return formVATSIM, true
+	case "/simbrief":
+		return formSimBrief, true
+	}
+
+	return 0, false
+}
+
+// String is the form's name, for the log.
+func (f form) String() string {
+	switch f {
+	case formSimBrief:
+		return "SimBrief's dispatch page"
+	case formVATSIM:
+	}
+
+	return "VATSIM's flight plan form"
+}
+
+// of is the form filled in with route, with its aerodromes among
+// airports, to go off blocks shortly after now.
+func (f form) of(route *Route, airports []position.Airport, now time.Time) (string, error) {
+	plan, fill := vatsim.New, (*vatsim.Plan).URL
+	if f == formSimBrief {
+		plan, fill = vatsim.Draft, (*vatsim.Plan).SimBrief
+	}
+
+	// No form for the route, e.g. one without a registration, or with
+	// too many points.
+	p, err := plan(&route.plan, airports, codes(route), now)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", route.Name, err)
+	}
+
+	u, err := fill(&p)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", route.Name, err)
+	}
+
+	return u, nil
+}
+
+// openState is when a form, for the EFB or the tray, last opened, key
+// filled in how, see key, and opening whether it is being opened now.
+type openState struct {
+	at      time.Time
+	key     string
+	opening bool
+}
+
+// Why a form didn't open.
 var (
 	ErrNoRoute    = errors.New("no route saved yet")
 	ErrUnreadable = errors.New("the newest route can't be read")
@@ -33,10 +101,10 @@ var (
 	ErrNotOpened   = errors.New("no browser opened")
 )
 
-// SetVATSIM lets OpenVATSIM open VATSIM's form through open, which opens
-// a URL in the PC's browser, for the newest route with its aerodromes
-// among airports. Call it before serving.
-func (s *Server) SetVATSIM(airports func() []position.Airport, open func(string) error) {
+// SetForms lets OpenVATSIM and OpenSimBrief open their forms through
+// open, which opens a URL in the PC's browser, for the newest route with
+// its aerodromes among airports. Call it before serving.
+func (s *Server) SetForms(airports func() []position.Airport, open func(string) error) {
 	s.airports, s.open = airports, open
 }
 
@@ -48,34 +116,16 @@ func (s *Server) VATSIM(now time.Time) (string, error) {
 		return "", err
 	}
 
-	return formOf(route, s.airportsNow(), now)
+	return formVATSIM.of(route, s.airportsNow(), now)
 }
 
-// airportsNow is SetVATSIM's airports, nil without.
+// airportsNow is SetForms' airports, nil without.
 func (s *Server) airportsNow() []position.Airport {
 	if s.airports == nil {
 		return nil
 	}
 
 	return s.airports()
-}
-
-// formOf is VATSIM's form filled in with route, with its aerodromes among
-// airports.
-func formOf(route *Route, airports []position.Airport, now time.Time) (string, error) {
-	// No form for the route, e.g. one without a registration, or with
-	// too many points.
-	p, err := vatsim.New(&route.plan, airports, codes(route), now)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", route.Name, err)
-	}
-
-	form, err := p.URL()
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", route.Name, err)
-	}
-
-	return form, nil
 }
 
 // codes are the official codes of route's points openAIP gave, by index,
@@ -89,12 +139,12 @@ func codes(route *Route) []string {
 	return out
 }
 
-// formKey tells VATSIM's forms apart by what the route fills in, e.g. its
+// key tells a form's fillings apart by what the route fills in, e.g. its
 // aircraft and registration, and the points' codes, which may come later:
 // the form for a fixed time, as the off-block time and the date move with
 // the clock.
-func formKey(route *Route, airports []position.Airport) string {
-	key, _ := formOf(route, airports, time.Time{}) // fails as the form does
+func (f form) key(route *Route, airports []position.Airport) string {
+	key, _ := f.of(route, airports, time.Time{}) // fails as the form does
 
 	return key
 }
@@ -103,7 +153,14 @@ func formKey(route *Route, airports []position.Airport) string {
 // for client, as the log says, unless the same form opened within
 // openEvery: one corrected in SkyDemon meanwhile, e.g. its registration,
 // opens. It may block while the browser starts.
-func (s *Server) OpenVATSIM(client string) error {
+func (s *Server) OpenVATSIM(client string) error { return s.openForm(formVATSIM, client) }
+
+// OpenSimBrief opens SimBrief's dispatch page for the newest route as
+// OpenVATSIM opens VATSIM's form, with openEvery of its own.
+func (s *Server) OpenSimBrief(client string) error { return s.openForm(formSimBrief, client) }
+
+// openForm opens f for the newest route: see OpenVATSIM.
+func (s *Server) openForm(f form, client string) error {
 	if s.open == nil {
 		return ErrNotOpened
 	}
@@ -114,32 +171,32 @@ func (s *Server) OpenVATSIM(client string) error {
 	}
 
 	airports := s.airportsNow()
-	key := formKey(route, airports)
+	key := f.key(route, airports)
 
-	err = s.startOpening(key)
+	err = s.startOpening(f, key)
 	if err != nil {
 		return err
 	}
 
-	opened := false
+	done := false
 
-	defer func() { s.doneOpening(opened, key) }()
+	defer func() { s.doneOpening(f, done, key) }()
 
-	form, err := formOf(route, airports, time.Now())
+	u, err := f.of(route, airports, time.Now())
 	if err != nil {
 		return err
 	}
 
-	err = s.open(form)
+	err = s.open(u)
 	if err != nil {
-		s.log.Printf("route: VATSIM's flight plan form: %v", err)
+		s.log.Printf("route: %s: %v", f, err)
 
 		return fmt.Errorf("%w: %w", ErrNotOpened, err)
 	}
 
-	opened = true
+	done = true
 
-	s.log.Printf("route: VATSIM's flight plan form opened for %s", client)
+	s.log.Printf("route: %s opened for %s", f, client)
 
 	return nil
 }
@@ -178,12 +235,14 @@ func (s *Server) readNewest() (*Route, error) {
 	}
 }
 
-// serveVATSIM opens VATSIM's form in the PC's browser for a POST of the
-// sim's, with FileHeader, and answers the preflight before it. Only ever
-// the form of the newest route opens, and at most once per openEvery.
-// Anything but /vatsim is not found.
-func (s *Server) serveVATSIM(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/vatsim" {
+// serveForm opens VATSIM's form, for /vatsim, or SimBrief's page, for
+// /simbrief, in the PC's browser for a POST of the sim's, with FileHeader,
+// and answers the preflight before it. Only ever the form of the newest
+// route opens, and each at most once per openEvery. Any other path is not
+// found.
+func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
+	f, ok := formAt(r.URL.Path)
+	if !ok {
 		http.NotFound(w, r)
 
 		return
@@ -215,13 +274,13 @@ func (s *Server) serveVATSIM(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	default:
-		s.fileVATSIM(w, r)
+		s.fileForm(w, r, f)
 	}
 }
 
-// fileVATSIM opens the form for a POST with FileHeader, and says why not
-// in the answer's text.
-func (s *Server) fileVATSIM(w http.ResponseWriter, r *http.Request) {
+// fileForm opens f for a POST with FileHeader, and says why not in the
+// answer's text.
+func (s *Server) fileForm(w http.ResponseWriter, r *http.Request, f form) {
 	if r.Header.Get(FileHeader) != "1" {
 		http.Error(w, "forbidden", http.StatusForbidden)
 
@@ -232,7 +291,7 @@ func (s *Server) fileVATSIM(w http.ResponseWriter, r *http.Request) {
 	// lift.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 
-	err := s.OpenVATSIM(clientEFB)
+	err := s.openForm(f, clientEFB)
 
 	switch {
 	case err == nil:
@@ -248,34 +307,40 @@ func (s *Server) fileVATSIM(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// startOpening notes that the form of key, see formKey, is being opened:
-// ErrBeingOpened while another request opens one, ErrJustOpened within
-// openEvery of one that opened the same form.
-func (s *Server) startOpening(key string) error {
+// startOpening notes that f, filled in as key says, is being opened:
+// ErrBeingOpened while another request opens f, ErrJustOpened within
+// openEvery of one that opened it filled in the same.
+func (s *Server) startOpening(f form, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	state := s.opened[f]
+
 	switch {
-	case s.opening:
+	case state.opening:
 		return ErrBeingOpened
-	case key == s.openedForm && !s.openedAt.IsZero() && time.Since(s.openedAt) < openEvery:
+	case key == state.key && !state.at.IsZero() && time.Since(state.at) < openEvery:
 		return ErrJustOpened
 	}
 
-	s.opening = true
+	state.opening = true
+	s.opened[f] = state
 
 	return nil
 }
 
-// doneOpening ends startOpening's, and starts openEvery for the form of
-// key if it opened.
-func (s *Server) doneOpening(opened bool, key string) {
+// doneOpening ends startOpening's, and starts openEvery for f filled in
+// as key says if it opened.
+func (s *Server) doneOpening(f form, done bool, key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.opening = false
+	state := s.opened[f]
+	state.opening = false
 
-	if opened {
-		s.openedAt, s.openedForm = time.Now(), key
+	if done {
+		state.at, state.key = time.Now(), key
 	}
+
+	s.opened[f] = state
 }

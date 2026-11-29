@@ -12,6 +12,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
 )
 
 var errTestBrowser = errors.New("no browser")
@@ -24,7 +25,7 @@ func TestVATSIMForm(t *testing.T) {
 
 	var opened []string
 
-	v := newVATSIMForm("", log.New(&testutil.Buffer{}, "", 0))
+	v := newForms("", log.New(&testutil.Buffer{}, "", 0))
 
 	// The first open fails, the others work.
 	v.open = func(u string) error {
@@ -36,18 +37,21 @@ func TestVATSIMForm(t *testing.T) {
 		return nil
 	}
 
-	if v.forTray(true) != nil || v.forTray(false) == nil {
+	if v.forTray(vatsimTray(), true) != nil || v.forTray(vatsimTray(), false) == nil {
 		t.Error("forTray")
 	}
 
-	if got, isErr := v.fileNow(); got != vatsimReadyText || isErr {
+	f := vatsimTray()
+
+	if got, isErr := v.fileNow(&f); got != formsReadyText || isErr {
 		t.Errorf("not ready: %q", got)
 	}
 
 	dir := t.TempDir()
 	v.setServer(routeserver.New(dir, "", log.New(&testutil.Buffer{}, "", 0)))
 
-	if got, isErr := v.fileNow(); got != noVATSIMText+"no route saved yet." || !isErr {
+	if got, isErr := v.fileNow(&f); got != "No flight plan for VATSIM: no route saved yet." ||
+		!isErr {
 		t.Errorf("no route: %q", got)
 	}
 
@@ -63,25 +67,103 @@ func TestVATSIMForm(t *testing.T) {
 
 	v.setAirports([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
 
-	if got, isErr := v.fileNow(); got != vatsimFailedText || !isErr || len(opened) != 1 ||
+	failed := "Could not open VATSIM's flight plan form in the browser."
+	if got, isErr := v.fileNow(&f); got != failed || !isErr || len(opened) != 1 ||
 		!strings.Contains(opened[0], "%0A-LIPU") {
 		t.Errorf("no browser: %q, opened %q", got, opened)
 	}
 
 	// Opened, then just opened, by the EFB or here: the tray says so.
-	if got, _ := v.fileNow(); got != "" || len(opened) != 2 {
+	if got, _ := v.fileNow(&f); got != "" || len(opened) != 2 {
 		t.Errorf("opened: %q", got)
 	}
 
-	if got, isErr := v.fileNow(); got != vatsimJustText || isErr || len(opened) != 2 {
+	if got, isErr := v.fileNow(&f); got != f.justText() || isErr || len(opened) != 2 ||
+		!strings.HasPrefix(got, "VATSIM's flight plan form was opened a moment ago") {
 		t.Errorf("just opened: %q", got)
 	}
 
 	// Without SkyDemon's folder, the routes never come.
-	none := newVATSIMForm("", log.New(&testutil.Buffer{}, "", 0))
+	none := newForms("", log.New(&testutil.Buffer{}, "", 0))
 	none.noServer()
 
-	if got, isErr := none.fileNow(); got != noVATSIMText+"SkyDemon's routes not found." || !isErr {
+	got, isErr := none.fileNow(&f)
+	if got != "No flight plan for VATSIM: SkyDemon's routes not found." || !isErr {
+		t.Errorf("no routes: %q", got)
+	}
+}
+
+// The tray's Plan in SimBrief opens SimBrief's dispatch page for the same
+// route, also without a registration, and says why not as File on VATSIM
+// does, with its own few seconds: VATSIM's form opens meanwhile.
+func TestSimBriefForm(t *testing.T) {
+	t.Parallel()
+
+	var opened []string
+
+	v := newForms("", log.New(&testutil.Buffer{}, "", 0))
+	v.open = func(u string) error {
+		opened = append(opened, u)
+		if len(opened) == 1 {
+			return errTestBrowser
+		}
+
+		return nil
+	}
+
+	f, file := simbriefTray(), vatsimTray()
+
+	if v.forTray(f, true) != nil || v.forTray(f, false) == nil {
+		t.Error("forTray")
+	}
+
+	dir := t.TempDir()
+	v.setServer(routeserver.New(dir, "", log.New(&testutil.Buffer{}, "", 0)))
+
+	if got, isErr := v.fileNow(&f); got != "No plan for SimBrief: no route saved yet." || !isErr {
+		t.Errorf("no route: %q", got)
+	}
+
+	b, err := os.ReadFile("../../internal/flightplan/testdata/Padova - TrevisoS.Angelo.flightplan")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Without a registration: no VATSIM form, but SimBrief's page.
+	b = []byte(strings.ReplaceAll(string(b), `Registration="D-EXXX"`, `Registration=""`))
+
+	err = os.WriteFile(filepath.Join(dir, "Padova - TrevisoS.Angelo.flightplan"), b, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v.setAirports([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
+
+	got, isErr := v.fileNow(&f)
+	if got != "Could not open SimBrief's dispatch page in the browser." || !isErr ||
+		len(opened) != 1 || !strings.HasPrefix(opened[0], vatsim.SimBriefURL+"?orig=LIPU&") {
+		t.Errorf("no browser: %q, opened %q", got, opened)
+	}
+
+	if got, _ := v.fileNow(&f); got != "" || len(opened) != 2 {
+		t.Errorf("opened: %q", got)
+	}
+
+	if got, isErr := v.fileNow(&f); got != "SimBrief's dispatch page was opened a moment ago,"+
+		" from the EFB or here. If it didn't come up, try again in a few seconds." || isErr {
+		t.Errorf("just opened: %q", got)
+	}
+
+	if got, isErr := v.fileNow(&file); !strings.HasPrefix(got, "No flight plan for VATSIM: ") ||
+		!strings.Contains(got, "registration") || !isErr || len(opened) != 2 {
+		t.Errorf("VATSIM without a registration: %q", got)
+	}
+
+	none := newForms("", log.New(&testutil.Buffer{}, "", 0))
+	none.noServer()
+
+	got, isErr = none.fileNow(&f)
+	if got != "No plan for SimBrief: SkyDemon's routes not found." || !isErr {
 		t.Errorf("no routes: %q", got)
 	}
 }
@@ -100,7 +182,7 @@ func TestVATSIMAirportsKept(t *testing.T) {
 
 	var out testutil.Buffer
 
-	v := newVATSIMForm(cache, log.New(&out, "", 0))
+	v := newForms(cache, log.New(&out, "", 0))
 	v.setAirports(whole[:10])
 
 	_, err := os.Stat(cache)
@@ -110,7 +192,7 @@ func TestVATSIMAirportsKept(t *testing.T) {
 
 	v.setAirports(whole)
 
-	next := newVATSIMForm(cache, log.New(&out, "", 0))
+	next := newForms(cache, log.New(&out, "", 0))
 	if a := next.currentAirports(); len(a) != wholeAirports || a[0] != whole[0] {
 		t.Errorf("read %d airports, log:\n%s", len(a), out.String())
 	}
@@ -123,7 +205,7 @@ func TestVATSIMAirportsKept(t *testing.T) {
 		t.Errorf("%d airports after a short list", len(a))
 	}
 
-	menu := newVATSIMForm(cache, log.New(&out, "", 0))
+	menu := newForms(cache, log.New(&out, "", 0))
 	menu.setAirports(whole[:1])
 
 	if a := menu.currentAirports(); len(a) != wholeAirports {
@@ -146,14 +228,14 @@ func TestVATSIMAirportsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	broken := newVATSIMForm(cache, log.New(&out, "", 0))
+	broken := newForms(cache, log.New(&out, "", 0))
 	if a := broken.currentAirports(); a != nil ||
-		!strings.Contains(out.String(), "airports for VATSIM") {
+		!strings.Contains(out.String(), "airports for the forms") {
 		t.Errorf("read %v, log:\n%s", a, out.String())
 	}
 
 	// Without a file, nothing, quietly.
-	gone := newVATSIMForm(filepath.Join(t.TempDir(), airportsName), log.New(&out, "", 0))
+	gone := newForms(filepath.Join(t.TempDir(), airportsName), log.New(&out, "", 0))
 	if a := gone.currentAirports(); a != nil {
 		t.Errorf("read %v", a)
 	}
@@ -182,18 +264,20 @@ func TestVATSIMFormClose(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		v := newVATSIMForm("", testutil.Log(t))
+		v := newForms("", testutil.Log(t))
 		told := make(chan string, 2)
 		report := func(text string, _ bool) { told <- text }
 
-		v.file(report)
+		f := vatsimTray()
+
+		v.file(&f, report)
 		v.close()
 
-		if len(told) != 1 || <-told != vatsimReadyText {
+		if len(told) != 1 || <-told != formsReadyText {
 			t.Error("closed before the form was done")
 		}
 
-		v.file(report)
+		v.file(&f, report)
 		synctest.Wait()
 
 		if len(told) != 0 {

@@ -1,0 +1,413 @@
+package vatsim_test
+
+import (
+	"fmt"
+	"math"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
+)
+
+// bonnCodes are openAIP's codes of the Bonn-Hangelar round's points:
+// Bonn-Hangelar's and the Noervenich VOR's.
+func bonnCodes(n int) []string {
+	codes := make([]string, n)
+	codes[1], codes[6] = "EDKB", "NVO"
+
+	return codes
+}
+
+func simbrief(t *testing.T, p *vatsim.Plan) url.Values {
+	t.Helper()
+
+	s, err := p.SimBrief()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u, err := url.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if u.Scheme+"://"+u.Host+u.Path != vatsim.SimBriefURL {
+		t.Errorf("URL %s", u)
+	}
+
+	return u.Query()
+}
+
+// The owner's Bonn-Hangelar round in a DA40 D-EHYL at 2300 ft, as SimBrief
+// takes it: the same values as VATSIM's form, the points to the second
+// and by their codes, without the route's leading DCT, and the off-block
+// time in UTC.
+func TestSimBrief(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Bonn-Hangelar round.flightplan")
+	r.Aircraft.Type, r.Aircraft.Registration, r.LevelFt = "DA40", "D-EHYL", 2300
+
+	p, err := vatsim.New(&r, airports(), bonnCodes(len(r.Points)), now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "https://dispatch.simbrief.com/options/custom?orig=EDDK&dest=EDDK&type=DA40" +
+		"&callsign=DEHYL&fl=2300&flightrules=v&date=28NOV26&deph=12&depm=25" +
+		"&route=EDKB+DCT+503338N0071029E+DCT+503630N0064509E+DCT+504050N0063547E" +
+		"+DCT+504137N0062505E+DCT+NVO"
+
+	got, err := p.SimBrief()
+	if err != nil || got != want {
+		t.Errorf("SimBrief\n%s\nwant\n%s\n%v", got, want, err)
+	}
+
+	// The VATSIM form's values, its route to the minute.
+	q := query(t, &p)
+	if q.Get("aircraft") != "DA40" || q.Get("altitude") != "2300" ||
+		q.Get("route") != "DCT EDKB DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E"+
+			" DCT 5042N00625E DCT NVO" ||
+		!strings.HasPrefix(p.FPL(), "(FPL-DEHYL-VG\n-DA40/L-N/N\n-EDDK1225\n") {
+		t.Errorf("VATSIM's form %v, FPL %q", q, p.FPL())
+	}
+}
+
+// What the plan doesn't know, or SimBrief wouldn't take, is left out:
+// ZZZZ aerodromes and types, no callsign or one too long, no altitude
+// (see TestSimBriefCoordinates).
+// SimBrief still opens with the rest, for the pilot to fill in.
+func TestSimBriefMissing(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Padova - TrevisoS.Angelo.flightplan")
+
+	for _, tc := range []struct {
+		name, registration, typ string
+		airports                []position.Airport
+		want                    string
+	}{
+		{
+			name: "nothing known", registration: " - ", typ: "",
+			want: "fl=2000&flightrules=v&date=28NOV26&deph=12&depm=25&route=DCT",
+		},
+		{
+			name: "no ICAO type", registration: "D-EABCDEF", typ: "DA 40",
+			airports: []position.Airport{
+				{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478},
+				{Ident: "LIPH", Lat: 45.6484, Lon: 12.1944},
+			},
+			want: "orig=LIPU&dest=LIPH&fl=2000&flightrules=v&date=28NOV26&deph=12&depm=25&route=DCT",
+		},
+		{
+			name: "type and callsign", registration: "I-ABCD", typ: "c172",
+			want: "type=C172&callsign=IABCD&fl=2000&flightrules=v&date=28NOV26&deph=12&depm=25&route=DCT",
+		},
+	} {
+		r.Aircraft.Registration, r.Aircraft.Type = tc.registration, tc.typ
+
+		p, err := vatsim.Draft(&r, tc.airports, nil, now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := p.SimBrief()
+		if err != nil || got != vatsim.SimBriefURL+"?"+tc.want {
+			t.Errorf("%s: %s, %v", tc.name, got, err)
+		}
+	}
+
+	// A plan without a departure time, IFR, at a flight level: in feet.
+	p := vatsim.Plan{
+		Departure: "EDDK", Destination: "EDDP", Type: "C172", LevelFt: 6500, FlightLevel: true,
+		PreciseRoute: "DCT NVO",
+	}
+
+	q := simbrief(t, &p)
+	if q.Get("fl") != "6500" || q.Get("flightrules") != "i" || q.Has("deph") ||
+		q.Has("depm") || q.Has("date") || q.Get("route") != "NVO" || q.Has("callsign") {
+		t.Errorf("query %v", q)
+	}
+}
+
+// Only New needs a callsign; Draft makes the same plan without.
+func TestDraft(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
+
+	p := newPlan(t, &r, airports(), now())
+
+	d, err := vatsim.Draft(&r, airports(), nil, now())
+	if err != nil || d.FPL() != p.FPL() {
+		t.Errorf("draft %q, plan %q, %v", d.FPL(), p.FPL(), err)
+	}
+
+	r.Aircraft.Registration = ""
+
+	d, err = vatsim.Draft(&r, airports(), nil, now())
+	if err != nil || d.Callsign != "" || slices.ContainsFunc(d.Other, func(s string) bool {
+		return strings.HasPrefix(s, "REG/")
+	}) {
+		t.Errorf("draft %+v, %v", d, err)
+	}
+
+	short := r
+	short.Points = r.Points[:1]
+
+	_, err = vatsim.Draft(&short, nil, nil, now())
+	if err == nil {
+		t.Error("a draft of one point")
+	}
+}
+
+// Values with what a URL must escape are escaped, spaces as +: the route
+// stays one parameter.
+func TestSimBriefEscapes(t *testing.T) {
+	t.Parallel()
+
+	p := vatsim.Plan{Departure: "ED&K", Type: "A=B", PreciseRoute: "DCT A+B DCT C#D"}
+
+	got, err := p.SimBrief()
+	if err != nil || got != vatsim.SimBriefURL+
+		"?orig=ED%26K&type=A%3DB&flightrules=i&route=A%2BB+DCT+C%23D" {
+		t.Errorf("%s, %v", got, err)
+	}
+
+	q := simbrief(t, &p)
+	if q.Get("route") != "A+B DCT C#D" || q.Get("orig") != "ED&K" {
+		t.Errorf("query %v", q)
+	}
+}
+
+// Coordinates to the second round, also up into the next minute and
+// degree, and carry their hemisphere; the same point twice is left out
+// as in VATSIM's route.
+func TestSimBriefCoordinates(t *testing.T) {
+	t.Parallel()
+
+	r := parse(t, `<AircraftReference Registration="D-EXXX" />`,
+		`<PrimaryRoute Start="S334649.50 W0701442.00" Rules="Ifr">`+
+			`<RhumbLineRoute To="N505959.50 E0075959.60" />`+ // 59.5" up to the degree
+			`<RhumbLineRoute To="N505959.70 E0075959.70" />`+ // the same second
+			`<RhumbLineRoute To="S000029.40 W0000030.60" />`+
+			`<RhumbLineRoute To="S123059.49 W1795959.51" />`+
+			`<RhumbLineRoute To="N000000.00 E0000000.00" /></PrimaryRoute>`)
+	p := newPlan(t, &r, nil, now())
+
+	want := "DCT 510000N0080000E DCT 000029S0000031W DCT 123059S1800000W"
+	if p.PreciseRoute != want ||
+		p.Route != "DCT 5100N00800E DCT 0000S00001W DCT 1231S18000W" {
+		t.Errorf("route %q, precise %q", p.Route, p.PreciseRoute)
+	}
+
+	q := simbrief(t, &p)
+	if q.Get("route") != strings.TrimPrefix(want, "DCT ") || q.Get("flightrules") != "i" ||
+		q.Has("orig") || q.Has("dest") || q.Has("fl") {
+		t.Errorf("query %v", q)
+	}
+}
+
+// shared are the values VATSIM's form and SimBrief's page both get, as
+// each URL gives them: VATSIM's from raw's message, its altitude and its
+// route, the route's coordinates to the minute.
+type shared struct {
+	dep, dest, typ, callsign, rules, date, off string
+	altitudeFt                                 int
+	route                                      []string
+}
+
+// vatsimShared are the shared values of VATSIM's form's URL.
+func vatsimShared(t *testing.T, p *vatsim.Plan) shared {
+	t.Helper()
+
+	form := query(t, p)
+
+	// (FPL-DEHYL-VG, -DA40/L-..., -EDDK1225, -N0108A023 DCT ...,
+	// -EDDK0057, -...).
+	lines := strings.Split(strings.TrimPrefix(form.Get("raw"), "(FPL-"), "\n-")
+	if len(lines) != 6 {
+		t.Fatalf("raw %q", form.Get("raw"))
+	}
+
+	callsign, flight, _ := strings.Cut(lines[0], "-")
+	typ, _, _ := strings.Cut(lines[1], "/")
+	level := strings.Fields(lines[3])[0][len("N0000"):]
+
+	alt, err := strconv.Atoi(form.Get("altitude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if typ != form.Get("aircraft") {
+		t.Errorf("item 9's type %s, aircraft %s", typ, form.Get("aircraft"))
+	}
+
+	// Item 15's level is the same altitude, in hundreds of feet.
+	if want := fmt.Sprintf("%03d", alt/100); level != "VFR" && level[1:] != want {
+		t.Errorf("item 15's level %s, altitude %d", level, alt)
+	}
+
+	// Item 18's DOF/, as SimBrief writes dates: 261128 is 28NOV26.
+	_, dof, _ := strings.Cut(lines[5], "DOF/")
+
+	date, err := time.Parse("060102", dof[:len("060102")])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return shared{
+		dep: lines[2][:4], dest: lines[4][:4], typ: typ, callsign: callsign,
+		rules: flight[:1], date: strings.ToUpper(date.Format("02Jan06")), off: lines[2][4:],
+		altitudeFt: alt,
+		route:      strings.Fields(strings.TrimPrefix(form.Get("route"), "DCT ")),
+	}
+}
+
+// simbriefShared are the shared values of SimBrief's page's URL, its
+// route's coordinates rounded to the minute.
+func simbriefShared(t *testing.T, p *vatsim.Plan) shared {
+	t.Helper()
+
+	form := simbrief(t, p)
+
+	alt, err := strconv.Atoi(form.Get("fl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	route := strings.Fields(form.Get("route"))
+	for i, w := range route {
+		route[i] = toMinutes(t, w)
+	}
+
+	return shared{
+		dep: form.Get("orig"), dest: form.Get("dest"), typ: form.Get("type"),
+		callsign: form.Get("callsign"), rules: strings.ToUpper(form.Get("flightrules")),
+		date: form.Get("date"), off: form.Get("deph") + form.Get("depm"), altitudeFt: alt,
+		route: route,
+	}
+}
+
+// toMinutes is coordinates to the second, 503338N0071029E, to the minute,
+// 5034N00710E; anything else, e.g. a code, as it is.
+func toMinutes(t *testing.T, w string) string {
+	t.Helper()
+
+	if len(w) != len("503338N0071029E") || !strings.ContainsAny(w[6:7], "NS") {
+		return w
+	}
+
+	angle := func(digits string, degWidth int) string {
+		n, err := strconv.Atoi(digits)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		minutes := int(math.Round(float64(n/10000*3600+n/100%100*60+n%100) / 60))
+
+		return fmt.Sprintf("%0*d%02d", degWidth, minutes/60, minutes%60)
+	}
+
+	return angle(w[:6], 2) + w[6:7] + angle(w[7:14], 3) + w[14:]
+}
+
+// VATSIM's form and SimBrief's page get the same plan: the aerodromes,
+// type, callsign, rules, off-block date and time, cruising altitude and
+// route, of the owner's VFR round and an IFR flight at a flight level,
+// off blocks past midnight UTC.
+func TestSimBriefAgrees(t *testing.T) {
+	t.Parallel()
+
+	bonn := parseFile(t, "Bonn-Hangelar round.flightplan")
+	bonn.Aircraft.Type, bonn.Aircraft.Registration, bonn.LevelFt = "DA40", "D-EHYL", 2300
+
+	ifr := parse(t, `<Aircraft Registration="D-EABC" Type="C172" MaximumWeight="1100" />`,
+		`<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome" Level="FL65"`+
+			` Rules="Ifr"><RhumbLineRoute To="N452030.40 E0111015.60" />`+
+			`<RhumbLineRoute To="N454512.00 W0000020.00" />`+
+			`<RhumbLineRoute To="N460000.00 E0110000.00" ToType="Aerodrome" /></PrimaryRoute>`)
+
+	for _, tc := range []struct {
+		name     string
+		r        *flightplan.Route
+		airports []position.Airport
+		codes    []string
+		at       time.Time
+		want     shared
+	}{
+		{
+			name: "VFR", r: &bonn, airports: airports(), codes: bonnCodes(len(bonn.Points)),
+			at: now(),
+			want: shared{
+				dep: "EDDK", dest: "EDDK", typ: "DA40", callsign: "DEHYL", rules: "V",
+				date: "28NOV26", off: "1225", altitudeFt: 2300,
+				route: strings.Fields("EDKB DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E" +
+					" DCT 5042N00625E DCT NVO"),
+			},
+		},
+		{
+			name: "IFR at a flight level", r: &ifr,
+			airports: []position.Airport{
+				{Ident: "LIPA", Lat: 45, Lon: 11}, {Ident: "LIPB", Lat: 46, Lon: 11},
+			},
+			at: time.Date(2026, 12, 31, 23, 50, 0, 0, time.UTC),
+			want: shared{
+				dep: "LIPA", dest: "LIPB", typ: "C172", callsign: "DEABC", rules: "I",
+				date: "01JAN27", off: "0005", altitudeFt: 6500,
+				route: strings.Fields("4521N01110E DCT 4545N00000W"),
+			},
+		},
+	} {
+		p, err := vatsim.New(tc.r, tc.airports, tc.codes, tc.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		v, b := vatsimShared(t, &p), simbriefShared(t, &p)
+		if fmt.Sprint(v) != fmt.Sprint(tc.want) || fmt.Sprint(b) != fmt.Sprint(tc.want) {
+			t.Errorf("%s:\nVATSIM   %+v\nSimBrief %+v\nwant     %+v", tc.name, v, b, tc.want)
+		}
+	}
+}
+
+// The date is the off-block time's in UTC, its month in English capitals,
+// also past midnight UTC, where the local date is still the day before.
+func TestSimBriefDate(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Padova - TrevisoS.Angelo.flightplan")
+
+	months := strings.Fields("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC")
+	for i, month := range months {
+		at := time.Date(2026, time.Month(i+1), 5, 10, 0, 0, 0, time.UTC)
+
+		p := newPlan(t, &r, nil, at)
+		if q := simbrief(t, &p); q.Get("date") != "05"+month+"26" {
+			t.Errorf("%s: date %q", month, q.Get("date"))
+		}
+	}
+
+	for _, tc := range []struct {
+		now              time.Time
+		date, deph, depm string
+	}{
+		{time.Date(2026, 12, 31, 23, 50, 0, 0, time.UTC), "01JAN27", "00", "05"},
+		{time.Date(2026, 11, 29, 0, 30, 0, 0, time.FixedZone("CET", 3600)), "28NOV26", "23", "45"},
+		{time.Date(2026, 2, 28, 23, 45, 1, 0, time.UTC), "01MAR26", "00", "05"},
+	} {
+		p := newPlan(t, &r, nil, tc.now)
+
+		q := simbrief(t, &p)
+		if q.Get("date") != tc.date || q.Get("deph") != tc.deph || q.Get("depm") != tc.depm ||
+			!slices.Contains(p.Other, "DOF/"+p.OffBlock.Format("060102")) {
+			t.Errorf("%v: %v", tc.now, q)
+		}
+	}
+}

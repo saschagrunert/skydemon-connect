@@ -23,6 +23,10 @@ stop with MSFS. It also brings:
   [fuel and payload](docs/routes.md#fuel-and-payload).
 - **VATSIM:** it opens VATSIM's flight plan form
   [filled in with the route](docs/routes.md#filing-on-vatsim).
+- **SimBrief:** it opens SimBrief's dispatch page
+  [filled in with the route](docs/routes.md#planning-in-simbrief), for
+  your own SimBrief account; Navigraph Charts imports the plan from there.
+  Nothing is planned until you press Generate there.
 
 Which simulators, SkyDemon devices and aircraft work: see
 [Questions](#questions).
@@ -185,11 +189,11 @@ SkyDemon on the same PC, and on tablets and phones (iPad, iPhone, Android)
 on the same network, see [Tablets and phones](#tablets-and-phones). They
 all get the position and the traffic.
 
-Routes are different: the avionics and VATSIM get the route last saved in
-SkyDemon **on this PC**. SkyDemonConnect reads it from `SkyDemon\Routes` in
-your Documents folder, also when OneDrive keeps that folder; `-routes`
-names another one. A route planned on a tablet works once you open and
-save it in SkyDemon on the PC.
+Routes are different: the avionics, VATSIM and SimBrief get the route last
+saved in SkyDemon **on this PC**. SkyDemonConnect reads it from
+`SkyDemon\Routes` in your Documents folder, also when OneDrive keeps that
+folder; `-routes` names another one. A route planned on a tablet works
+once you open and save it in SkyDemon on the PC.
 
 ### Which aircraft get the route?
 
@@ -220,8 +224,8 @@ without a key; see
 [docs/reference.md](docs/reference.md) describes the tray menu, starting
 with MSFS (and adding it to MSFS's `exe.xml` by hand), the demo, traffic,
 all options, sending to a tablet, updating and uninstalling.
-[docs/routes.md](docs/routes.md) describes SkyDemon routes in the avionics
-and on VATSIM. To build it yourself, see
+[docs/routes.md](docs/routes.md) describes SkyDemon routes in the avionics,
+on VATSIM and in SimBrief. To build it yourself, see
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md) and
 [CONTRIBUTING.md](https://github.com/saschagrunert/skydemon-connect/blob/main/CONTRIBUTING.md);
 to report a security problem,

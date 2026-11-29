@@ -254,6 +254,13 @@ func TestStartFeedRoutes(t *testing.T) {
 
 			synctest.Wait()
 
+			// The tray's File on VATSIM and Plan in SimBrief, off with
+			// -no-route.
+			if (r.vatsim == nil) != noRoute || (r.simbrief == nil) != noRoute {
+				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v", noRoute, r.vatsim != nil,
+					r.simbrief != nil)
+			}
+
 			select {
 			case links := <-called:
 				if noRoute || links.gtn == nil {

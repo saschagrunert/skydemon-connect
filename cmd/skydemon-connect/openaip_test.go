@@ -138,7 +138,7 @@ func TestAirportsOf(t *testing.T) {
 		t.Error("airports without a form")
 	}
 
-	v := newVATSIMForm("", testutil.Log(t))
+	v := newForms("", testutil.Log(t))
 	v.setAirports([]position.Airport{{Ident: "EDDP", Lat: 51.4, Lon: 12.2}})
 
 	if a := airportsOf(v)(); len(a) != 1 || a[0].Ident != "EDDP" {

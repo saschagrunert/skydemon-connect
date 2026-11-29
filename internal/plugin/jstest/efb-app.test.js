@@ -64,6 +64,7 @@ function app(values, globals) {
       "headingFor",
       "noTimes",
       "STYLE",
+      "SkyDemonConnectView",
     ],
   );
 }
@@ -1579,17 +1580,194 @@ test("Sender: File on VATSIM says it opens right away, and why not", async () =>
       answer = resolve;
     });
   const filing = s.fileOnVatsim();
-  assert.equal(s.fileStatus.get(), "Opening on the PC…");
+  assert.equal(s.fileStatus.get(), "VATSIM: opening on the PC…");
   answer(response(404, "no route saved yet"));
   await filing;
-  assert.equal(s.fileStatus.get(), "Not opened (no route saved yet)");
+  assert.equal(s.fileStatus.get(), "VATSIM: not opened (no route saved yet)");
 
   net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
   await s.fileOnVatsim();
   assert.equal(
     s.fileStatus.get(),
-    "Not opened (SkyDemonConnect didn't answer)",
+    "VATSIM: not opened (SkyDemonConnect didn't answer)",
   );
+});
+
+test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does", async () => {
+  const net = {};
+  const { s } = talking(net);
+  s.fileId = "r";
+  const asked = [];
+  // SkyDemonConnect answers 204, which fetch counts as ok.
+  let answer = { ...response(200, ""), status: 204 };
+  net.fetch = (url, init) => {
+    asked.push([url, init.method, init.headers]);
+    return Promise.resolve(answer);
+  };
+  await s.planInSimBrief();
+  assert.deepEqual(plain(asked), [
+    [
+      "http://127.0.0.1:49080/simbrief",
+      "POST",
+      { "Skydemonconnect-File": "1" },
+    ],
+  ]);
+  assert.match(
+    s.fileStatus.get(),
+    /^SimBrief: opened in the PC's browser at \d\d:\d\dZ; sign in there, check the plan and press Generate$/,
+  );
+
+  // VATSIM's goes to its own URL, and says it is VATSIM's.
+  await s.fileOnVatsim();
+  assert.equal(asked[1][0], "http://127.0.0.1:49080/vatsim");
+  assert.match(
+    s.fileStatus.get(),
+    /^VATSIM: opened in the PC's browser at \d\d:\d\dZ; log in there, check the plan and file it$/,
+  );
+
+  answer = response(429, "just opened");
+  await s.planInSimBrief();
+  assert.equal(
+    s.fileStatus.get(),
+    "SimBrief: opened a moment ago on the PC; if it didn't come up, try" +
+      " again in a few seconds",
+  );
+  answer = response(429, "being opened");
+  await s.planInSimBrief();
+  assert.equal(
+    s.fileStatus.get(),
+    "SimBrief: being opened in the PC's browser",
+  );
+  answer = response(500, "no browser opened");
+  await s.planInSimBrief();
+  assert.equal(s.fileStatus.get(), "SimBrief: not opened (no browser opened)");
+
+  // A result for a route since replaced says nothing.
+  let late;
+  net.fetch = () =>
+    new Promise((resolve) => {
+      late = resolve;
+    });
+  const planning = s.planInSimBrief();
+  s.fileId = "other";
+  s.fileStatus.set("");
+  late(response(200, ""));
+  await planning;
+  assert.equal(s.fileStatus.get(), "");
+});
+
+/** A Subject that calls its handlers on set, and at once if asked. */
+const LiveSubject = {
+  create: (v) => {
+    const handlers = [];
+    return {
+      get: () => v,
+      set: (x) => {
+        v = x;
+        for (const h of handlers) {
+          h(v);
+        }
+      },
+      sub: (h, now) => {
+        handlers.push(h);
+        if (now) {
+          h(v);
+        }
+        return { destroy: () => {} };
+      },
+    };
+  },
+};
+
+/** Elements as the avionics framework builds them, enough for the view. */
+const FSComponent = {
+  createRef: () => ({ instance: null }),
+  buildComponent: (tag, props, ...children) => {
+    const el = {
+      tag,
+      props: props || {},
+      children,
+      style: {},
+      textContent: "",
+      innerHTML: "",
+      listeners: {},
+      classList: { toggle: () => {} },
+      addEventListener(type, h) {
+        this.listeners[type] = h;
+      },
+    };
+    if (props && props.ref) {
+      props.ref.instance = el;
+    }
+    return el;
+  },
+};
+
+/** The elements of a tree whose own text is text. */
+function withText(el, text) {
+  if (!el || !Array.isArray(el.children)) {
+    return [];
+  }
+  const own = el.children.includes(text) ? [el] : [];
+  return own.concat(...el.children.map((c) => withText(c, text)));
+}
+
+test("view: File on VATSIM and Plan in SimBrief in one row of the card, shown as a route can open them", () => {
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const scope = app(values, {
+    msfssdk: {
+      DisplayComponent: class {
+        constructor(props) {
+          this.props = props;
+        }
+        onAfterRender() {}
+      },
+      Subject: LiveSubject,
+      FSComponent,
+      FacilityLoader: class {},
+      FacilityRepository: { getRepository: () => ({}) },
+    },
+  });
+  const sender = new scope.Sender({}, null);
+  const tapped = [];
+  sender.fileOnVatsim = () => tapped.push("VATSIM");
+  sender.planInSimBrief = () => tapped.push("SimBrief");
+
+  const view = new scope.SkyDemonConnectView({ sender });
+  const tree = view.render();
+  view.onAfterRender(tree);
+
+  const [file] = withText(tree, "File on VATSIM");
+  const [plan] = withText(tree, "Plan in SimBrief");
+  assert.ok(file && plan);
+  // In the same card, in one row of buttons.
+  const buttons = view.refs.buttons.instance;
+  assert.equal(view.refs.fileCard.instance.children[1], buttons);
+  assert.deepEqual(buttons.children, [file, plan]);
+  assert.equal(buttons.props.class, "sdc-buttons");
+  assert.equal(plan.props.class, "sdc-button");
+  // Narrower in that row, to fit side by side.
+  const { STYLE } = scope;
+  assert.match(STYLE, /\.sdc-buttons \.sdc-button \{ padding: 10px 20px; \}/);
+
+  // No route: neither the buttons' row, nor the card.
+  assert.equal(view.refs.fileCard.instance.style.display, "none");
+  assert.equal(buttons.style.display, "none");
+
+  sender.canFile.set(true);
+  assert.equal(view.refs.fileCard.instance.style.display, "");
+  assert.equal(buttons.style.display, "");
+
+  plan.listeners.click();
+  file.listeners.click();
+  assert.deepEqual(tapped, ["SimBrief", "VATSIM"]);
+
+  // What it said stays when the route goes, the buttons' row doesn't, so
+  // no gap is left for it.
+  sender.fileStatus.set("SimBrief: opened");
+  sender.canFile.set(false);
+  assert.equal(view.refs.fileCard.instance.style.display, "");
+  assert.equal(buttons.style.display, "none");
 });
 
 test("Sender: what sending says, by the route's name and in plain words", async () => {

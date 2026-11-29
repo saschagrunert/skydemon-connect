@@ -48,7 +48,7 @@ func TestOpenOutputsSerialOnly(t *testing.T) {
 }
 
 // Without a Documents folder, and without -routes, there are no routes:
-// the log says to set -routes, and the VATSIM form that no server runs.
+// the log says to set -routes, and the forms that no server runs.
 // Not parallel: it unsets HOME, where Documents is outside Windows.
 func TestRunRoutesNoDocuments(t *testing.T) {
 	t.Setenv("HOME", "")
@@ -58,9 +58,9 @@ func TestRunRoutesNoDocuments(t *testing.T) {
 
 	runRoutesWith(t.Context(), flags(t), links, l, testEnv(nil, notRunning))
 
-	links.vatsim.mu.Lock()
-	failed, srv := links.vatsim.failed, links.vatsim.srv
-	links.vatsim.mu.Unlock()
+	links.forms.mu.Lock()
+	failed, srv := links.forms.failed, links.forms.srv
+	links.forms.mu.Unlock()
 
 	if !failed || srv != nil ||
 		!strings.Contains(out.String(), "set -routes to SkyDemon's Routes folder") {

@@ -53,6 +53,10 @@ type Options struct {
 	// route is read only then. The tray shows that in a box of its own. Nil,
 	// with -no-route, greys the item out.
 	VATSIM func(report func(text string, isErr bool))
+	// SimBrief, called by "Plan in SimBrief…", opens SimBrief's dispatch
+	// page filled in with the newest route as VATSIM opens VATSIM's form.
+	// Nil, with -no-route, greys the item out.
+	SimBrief func(report func(text string, isErr bool))
 	// SessionEnd, if set, is called when Windows ends the session (logoff,
 	// shutdown): the process may be ended as soon as the tray handled
 	// that, so stop the work there; Run returns too, if there is time.
@@ -75,7 +79,8 @@ type tray struct {
 	// showError and showInfo show an error or information to the user in
 	// a box the tray window owns, or a test's own.
 	showError, showInfo func(string)
-	// notes are what File on VATSIM tells, for the tray's thread to show.
+	// notes are what File on VATSIM and Plan in SimBrief tell, for the
+	// tray's thread to show.
 	notes chan note
 	// window is hwnd for report, from other goroutines: 0 before the
 	// window is made and once it is destroyed.
@@ -257,8 +262,8 @@ func (t *tray) ownedInfo(text string) {
 	win.ShowInfoFor(t.hwnd, text)
 }
 
-// note is what File on VATSIM tells, from the goroutine it opens the form
-// on.
+// note is what File on VATSIM or Plan in SimBrief tells, from the
+// goroutine it opens the form on.
 type note struct {
 	text  string
 	isErr bool
@@ -595,7 +600,11 @@ func (t *tray) showMenu() {
 	}
 
 	if t.opts.VATSIM == nil {
-		state.noVATSIM = vatsimOffText
+		state.noVATSIM = routesOffText
+	}
+
+	if t.opts.SimBrief == nil {
+		state.noSimBrief = routesOffText
 	}
 
 	if state.canStart {
@@ -638,6 +647,8 @@ func (t *tray) command(cmd int) {
 		t.openLog()
 	case idVATSIM:
 		t.fileOnVATSIM()
+	case idSimBrief:
+		t.planInSimBrief()
 	case idQuit:
 		t.quit()
 	}
@@ -672,6 +683,14 @@ func (t *tray) openLog() {
 func (t *tray) fileOnVATSIM() {
 	if t.opts.VATSIM != nil {
 		t.opts.VATSIM(t.report)
+	}
+}
+
+// planInSimBrief opens SimBrief's dispatch page, filled in with the
+// newest route, in the default browser, in the background.
+func (t *tray) planInSimBrief() {
+	if t.opts.SimBrief != nil {
+		t.opts.SimBrief(t.report)
 	}
 }
 

@@ -52,13 +52,14 @@ Pushing a `v*` tag on `main` runs CI and publishes a release with
 `SHA256SUMS` and build provenance, which `gh attestation verify` checks. A
 tag like `v1.2.0-rc.1` makes a pre-release, to try the release first.
 
-Without a draft, the release notes link the README, the reference and
-the routes page on GitHub, and list what GitHub generates from pull requests: next to
-nothing, as commits go to `main` directly. For notes users can read, save
-a draft release for the tag before approving the `release` job. The job
-uploads the assets to the draft and publishes it. Don't publish or delete the release
-by hand: releases are immutable, so a published one takes no assets, and a
-deleted one's tag can't be released again.
+Without a draft, the release notes link the README, the reference and the
+routes page on GitHub, and list what GitHub generates from the pull
+requests merged since the last release, but Dependabot's: their titles.
+For notes users can read, save a draft release for the tag before
+approving the `release` job. The job uploads the assets to the draft and
+publishes it. Don't publish or delete the release by hand: releases are
+immutable, so a published one takes no assets, and a deleted one's tag
+can't be released again.
 
 To bump the MSFS SDK, golangci-lint, Prettier, node, Go or zizmor, see
 the comments at the top of the Makefile

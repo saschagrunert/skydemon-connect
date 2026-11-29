@@ -38,9 +38,10 @@ const (
 	// idleTimeout closes a kept-alive connection the plugins left: they
 	// ask every few seconds, and the sim's browser engine keeps few.
 	idleTimeout = 60 * time.Second
-	// writeTimeout bounds a whole answer to /route. One to /vatsim has
-	// none: it waits while the browser starts, which Windows may hold up
-	// with its choice of an app for as long as the pilot takes.
+	// writeTimeout bounds a whole answer to /route. One to /vatsim or
+	// /simbrief has none: it waits while the browser starts, which
+	// Windows may hold up with its choice of an app for as long as the
+	// pilot takes.
 	writeTimeout = 30 * time.Second
 	// cacheFor is how long an answer to a request that isn't the
 	// plugin's, e.g. a web page's image, is the route looked up last:
@@ -83,7 +84,7 @@ type Point struct {
 	Ident string `json:"ident,omitempty"`
 	// Code is the Ident where it is the point's official code, an
 	// airport's ICAO code or a navaid's identifier, for VATSIM's form
-	// only: "" for an Ident made up from the name.
+	// and SimBrief's page only: "" for an Ident made up from the name.
 	Code string `json:"-"`
 }
 
@@ -185,7 +186,7 @@ type Route struct {
 	// own file.
 	Performance *Performance `json:"performance"`
 
-	// plan is the route as read, for VATSIM's form.
+	// plan is the route as read, for VATSIM's form and SimBrief's page.
 	plan flightplan.Route
 }
 
@@ -238,7 +239,7 @@ type Server struct {
 	plugin string
 	// writeTimeout is RunOn's, see the constant; shorter in tests.
 	writeTimeout time.Duration
-	// airports and open are SetVATSIM's, nil without.
+	// airports and open are SetForms', nil without.
 	airports func() []position.Airport
 	open     func(string) error
 
@@ -267,12 +268,8 @@ type Server struct {
 	asked map[string]bool
 	// g1000At is when the G1000 plugin asked last.
 	g1000At time.Time
-	// openedAt is when OpenVATSIM, for the EFB or the tray, last opened
-	// VATSIM's form, openedForm which one, see formKey, and opening
-	// whether it is opening one now.
-	openedAt   time.Time
-	openedForm string
-	opening    bool
+	// opened is when each form last opened, by its form.
+	opened map[form]openState
 	// toName holds the newest route read for NameRoutes to name, named
 	// the names that came last, for the route of its ID, and naming the ID
 	// of the route being named, "" for none.
@@ -315,9 +312,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		g1000At:     time.Time{},
 		airports:    nil,
 		open:        nil,
-		openedAt:    time.Time{},
-		openedForm:  "",
-		opening:     false,
+		opened:      map[form]openState{},
 		toName:      make(chan *Route, 1),
 		named:       namedRoute{id: "", names: nil, done: false},
 		naming:      "",
@@ -360,8 +355,8 @@ func (s *Server) RunOn(ctx context.Context, addr string) error {
 }
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
-// see notFound, and POST /vatsim, see FileHeader; 403 to a web page: see
-// accept. A request with a body, which neither has, gets 400.
+// see notFound, and POST /vatsim and /simbrief, see FileHeader; 403 to a
+// web page: see accept. A request with a body, which none has, gets 400.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The server has no read timeout, which would cut /vatsim's answer
 	// short: a body declared but never sent would hold the connection
@@ -543,7 +538,7 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	if r.URL.Path != "/route" || r.Method != http.MethodGet {
-		s.serveVATSIM(w, r)
+		s.serveForm(w, r)
 
 		return false
 	}

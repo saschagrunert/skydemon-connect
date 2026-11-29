@@ -13,10 +13,11 @@ import (
 
 // Menu command IDs.
 const (
-	idMSFS   = 100
-	idLog    = 101
-	idVATSIM = 102
-	idQuit   = 999
+	idMSFS     = 100
+	idLog      = 101
+	idVATSIM   = 102
+	idSimBrief = 103
+	idQuit     = 999
 )
 
 // colour returns the icon colour of a state.
@@ -85,8 +86,8 @@ const IconHint = "Its icon is in the system tray (click ^ if it is hidden)."
 // Balloon texts.
 const (
 	welcomeTitle = "SkyDemonConnect is running"
-	welcomeText  = IconHint + " Click it to file on VATSIM, have MSFS start it, open the log or quit. " +
-		"In SkyDemon: Go Flying → Connect to X-Plane."
+	welcomeText  = IconHint + " Click it to file on VATSIM, plan in SimBrief, " +
+		"have MSFS start it, open the log or quit. In SkyDemon: Go Flying → Connect to X-Plane."
 	problemTitle = "SkyDemonConnect: problem"
 	addedTitle   = "Starts with MSFS"
 	addedText    = "From the next MSFS start, MSFS launches it and it quits when MSFS closes. " +
@@ -125,7 +126,12 @@ const (
 	// SkyDemon's folder.
 	vatsimText    = "File on VATSIM…"
 	noVATSIMStart = "File on VATSIM ("
-	vatsimOffText = "SkyDemon routes are off"
+	// simbriefText opens SimBrief's dispatch page, filled in, as
+	// vatsimText VATSIM's form.
+	simbriefText    = "Plan in SimBrief…"
+	noSimBriefStart = "Plan in SimBrief ("
+	// routesOffText is why neither can, with -no-route.
+	routesOffText = "SkyDemon routes are off"
 )
 
 // Start with MSFS menu texts.
@@ -151,8 +157,9 @@ type menuState struct {
 	msfsFound bool
 	// hasLog: there is a log file to open.
 	hasLog bool
-	// noVATSIM is why File on VATSIM can't work, "" when it can.
-	noVATSIM string
+	// noVATSIM is why File on VATSIM can't work, "" when it can, and
+	// noSimBrief why Plan in SimBrief can't.
+	noVATSIM, noSimBrief string
 }
 
 // menu returns the tray menu.
@@ -187,9 +194,15 @@ func menu(s *menuState) []menuItem {
 		file = menuItem{text: noVATSIMStart + s.noVATSIM + ")"}
 	}
 
+	plan := menuItem{text: simbriefText, id: idSimBrief}
+	if s.noSimBrief != "" {
+		plan = menuItem{text: noSimBriefStart + s.noSimBrief + ")"}
+	}
+
 	return append(items,
 		menuItem{separator: true},
 		file,
+		plan,
 		start,
 		openLog,
 		menuItem{separator: true},

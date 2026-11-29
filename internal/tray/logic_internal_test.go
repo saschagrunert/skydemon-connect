@@ -129,13 +129,13 @@ func TestMenu(t *testing.T) {
 		texts = append(texts, item.text)
 	}
 
-	if !slices.Equal(ids, []int{idVATSIM, idMSFS, idLog, idQuit}) {
+	if !slices.Equal(ids, []int{idVATSIM, idSimBrief, idMSFS, idLog, idQuit}) {
 		t.Errorf("command IDs %v", ids)
 	}
 
 	want := []string{
 		"SkyDemonConnect v1.2.3", "Waiting for MSFS", "UDP: 127.0.0.1", "NMEA: COM11 at 115200",
-		"", vatsimText, startText, "Open log", "", "Quit",
+		"", vatsimText, simbriefText, startText, "Open log", "", "Quit",
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("menu %q, want %q", texts, want)
@@ -197,25 +197,37 @@ func TestMenuNoLog(t *testing.T) {
 	}
 }
 
-// With -no-route, File on VATSIM is greyed out and says why.
+// With -no-route, File on VATSIM and Plan in SimBrief, right after it, are
+// greyed out and say why.
 func TestMenuVATSIM(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		why  string
-		item menuItem
+		why        string
+		file, plan menuItem
 	}{
-		{"", menuItem{text: vatsimText, id: idVATSIM}},
-		{vatsimOffText, menuItem{text: "File on VATSIM (SkyDemon routes are off)"}},
+		{"", menuItem{text: vatsimText, id: idVATSIM}, menuItem{text: simbriefText, id: idSimBrief}},
+		{
+			routesOffText,
+			menuItem{text: "File on VATSIM (SkyDemon routes are off)"},
+			menuItem{text: "Plan in SimBrief (SkyDemon routes are off)"},
+		},
 	} {
-		items := menu(&menuState{noVATSIM: tc.why})
+		items := menu(&menuState{noVATSIM: tc.why, noSimBrief: tc.why})
 
 		i := slices.IndexFunc(items, func(m menuItem) bool {
 			return strings.HasPrefix(m.text, "File on VATSIM")
 		})
-		if i < 0 || items[i] != tc.item {
-			t.Errorf("menu %+v, want %+v", items, tc.item)
+		if i < 0 || i+1 >= len(items) || items[i] != tc.file || items[i+1] != tc.plan {
+			t.Errorf("menu %+v, want %+v and %+v", items, tc.file, tc.plan)
 		}
+	}
+
+	// Each says for itself.
+	items := menu(&menuState{noSimBrief: routesOffText})
+	if !slices.Contains(items, menuItem{text: vatsimText, id: idVATSIM}) ||
+		slices.ContainsFunc(items, func(m menuItem) bool { return m.id == idSimBrief }) {
+		t.Errorf("menu %+v", items)
 	}
 }
 
