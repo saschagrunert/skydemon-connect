@@ -23,7 +23,8 @@ The exe is cross-compiled with Go from any OS. `make help` lists the
 targets, e.g. `make build`, `make test`, `make lint` and `make demo`. The
 Makefile uses the Go of go.mod's `toolchain` line (downloading it if
 needed), so that a build gives the same exe everywhere. `make test` uses the
-race detector, which needs a C compiler (`make test RACE=` without);
+race detector, which needs a C compiler (`make test RACE=` without), and
+runs `make test-js`, which checks the plugin's JavaScript with node;
 `make lint` needs curl and tar (unzip on Windows); `make verify-format` and
 `make format` run Prettier in a node container and need podman (or
 `CONTAINER_RUNTIME=docker`); `make bundle` builds the release zip,

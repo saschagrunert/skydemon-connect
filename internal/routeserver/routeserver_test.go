@@ -347,7 +347,7 @@ func TestNewestRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changed := decode(t, get(t, s, routeserver.Addr, "/route", coui))
+	changed := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
 	if changed.ID == r.ID || changed.LevelFt != 2500 {
 		t.Errorf("after saving again %+v", changed)
 	}
@@ -497,7 +497,7 @@ func TestRouteInFolder(t *testing.T) {
 
 	copyRoute(t, filepath.Dir(deep), "Padova - TrevisoS.Angelo.flightplan", now)
 
-	r = decode(t, get(t, s, routeserver.Addr, "/route", coui))
+	r = decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
 	if r.Name != "Padova - TrevisoS.Angelo" {
 		t.Errorf("route in a folder not served: %+v", r)
 	}
@@ -541,7 +541,8 @@ func TestNoRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if rec := get(t, s, routeserver.Addr, "/route", coui); rec.Code != http.StatusNotFound {
+	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+	if rec.Code != http.StatusNotFound {
 		t.Errorf("status %d", rec.Code)
 	}
 
@@ -661,6 +662,110 @@ func TestRefused(t *testing.T) {
 	}
 }
 
+// A flight level stays one, for the avionics, and the route says when it
+// was saved; the answer is JSON only.
+func TestRouteFlightLevel(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	saved := time.Date(2026, 5, 1, 10, 30, 0, 250e6, time.UTC)
+	path := copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", saved)
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+
+	r := decode(t, rec)
+	if r.FlightLevel || r.Points[1].FlightLevel || r.SavedAt != saved.UnixMilli() ||
+		rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("route %+v, headers %v", r, rec.Header())
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fl55 := strings.Replace(string(b), `Level="2000"`, `Level="FL55"`, 1)
+
+	err = os.WriteFile(path, []byte(fl55), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	touch(t, path, saved.Add(time.Minute))
+
+	fl := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if !fl.FlightLevel || fl.LevelFt != 5500 || !fl.Points[1].FlightLevel ||
+		fl.Points[1].LevelFt != 5500 || fl.ID == r.ID ||
+		fl.SavedAt != saved.Add(time.Minute).UnixMilli() {
+		t.Errorf("FL55: %+v", fl)
+	}
+
+	// FL20 is 2000 ft as before, but a flight level: another route for
+	// the avionics.
+	fl20 := strings.Replace(string(b), `Level="2000"`, `Level="FL20"`, 1)
+
+	err = os.WriteFile(path, []byte(fl20), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	touch(t, path, saved.Add(2*time.Minute))
+
+	flag := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if flag.LevelFt != r.LevelFt || !flag.FlightLevel || flag.ID == r.ID {
+		t.Errorf("FL20: %+v, before %+v", flag, r)
+	}
+}
+
+// A request that isn't the plugin's, e.g. a web page's image, which sends
+// no origin, gets the route looked up last: only every few seconds does
+// it look at the folder again.
+func TestNotFromPluginCached(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		now := time.Now()
+
+		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+		page := func() string { return decode(t, get(t, s, routeserver.Addr, "/route", "")).Name }
+
+		if name := page(); name != "LeipzigHalle - Holzdorf" {
+			t.Fatalf("first: %s", name)
+		}
+
+		copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", now)
+
+		for range 50 {
+			if name := page(); name != "LeipzigHalle - Holzdorf" {
+				t.Fatalf("not cached: %s", name)
+			}
+		}
+
+		time.Sleep(5 * time.Second)
+
+		if name := page(); name != "Padova - TrevisoS.Angelo" {
+			t.Errorf("later: %s", name)
+		}
+
+		// The plugin's always looks.
+		copyRoute(
+			t,
+			dir,
+			"Moenchengladbach - MAASTRICHTMaastricht Aachen.flightplan",
+			now.Add(time.Second),
+		)
+
+		r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+		if !strings.HasPrefix(r.Name, "Moenchengladbach") {
+			t.Errorf("plugin's: %+v", r)
+		}
+	})
+}
+
 func TestRun(t *testing.T) {
 	t.Parallel()
 
@@ -670,7 +775,11 @@ func TestRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 
-	go func() { done <- routeserver.New(dir, plugin, testutil.Log(t)).RunOn(ctx, routeserver.Addr) }()
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	browser := &opener{}
+	s.SetVATSIM(airports, browser.open)
+
+	go func() { done <- s.RunOn(ctx, routeserver.Addr) }()
 
 	var (
 		resp *http.Response
@@ -710,6 +819,23 @@ func TestRun(t *testing.T) {
 		}
 
 		t.Errorf("status %d", resp.StatusCode)
+	}
+
+	// The EFB's POST, whose answer has no write timeout.
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
+		"http://"+routeserver.Addr+"/vatsim", http.NoBody)
+	req.Header.Set(routeserver.FileHeader, "1")
+	req.Header.Set("Origin", coui)
+
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNoContent || browser.count() != 1 {
+		t.Errorf("VATSIM: status %d, opened %d", resp.StatusCode, browser.count())
 	}
 
 	cancel()

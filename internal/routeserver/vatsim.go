@@ -48,16 +48,21 @@ func (s *Server) VATSIM(now time.Time) (string, error) {
 		return "", err
 	}
 
-	return s.formOf(route, now)
+	return formOf(route, s.airportsNow(), now)
 }
 
-// formOf is VATSIM's form filled in with route.
-func (s *Server) formOf(route *Route, now time.Time) (string, error) {
-	var airports []position.Airport
-	if s.airports != nil {
-		airports = s.airports()
+// airportsNow is SetVATSIM's airports, nil without.
+func (s *Server) airportsNow() []position.Airport {
+	if s.airports == nil {
+		return nil
 	}
 
+	return s.airports()
+}
+
+// formOf is VATSIM's form filled in with route, with its aerodromes among
+// airports.
+func formOf(route *Route, airports []position.Airport, now time.Time) (string, error) {
 	// No form for the route, e.g. one without a registration, or with
 	// too many points.
 	p, err := vatsim.New(&route.plan, airports, now)
@@ -73,9 +78,19 @@ func (s *Server) formOf(route *Route, now time.Time) (string, error) {
 	return form, nil
 }
 
+// formKey tells VATSIM's forms apart by what the route fills in, e.g. its
+// aircraft and registration: the form for a fixed time, as the off-block
+// time and the date move with the clock.
+func formKey(route *Route, airports []position.Airport) string {
+	key, _ := formOf(route, airports, time.Time{}) // fails as the form does
+
+	return key
+}
+
 // OpenVATSIM opens VATSIM's form for the newest route in the PC's browser,
-// for client, as the log says, unless it opened for that route within
-// openEvery. It may block while the browser starts.
+// for client, as the log says, unless the same form opened within
+// openEvery: one corrected in SkyDemon meanwhile, e.g. its registration,
+// opens. It may block while the browser starts.
 func (s *Server) OpenVATSIM(client string) error {
 	if s.open == nil {
 		return ErrNotOpened
@@ -86,16 +101,19 @@ func (s *Server) OpenVATSIM(client string) error {
 		return err
 	}
 
-	err = s.startOpening(route.ID)
+	airports := s.airportsNow()
+	key := formKey(route, airports)
+
+	err = s.startOpening(key)
 	if err != nil {
 		return err
 	}
 
 	opened := false
 
-	defer func() { s.doneOpening(opened, route.ID) }()
+	defer func() { s.doneOpening(opened, key) }()
 
-	form, err := s.formOf(route, time.Now())
+	form, err := formOf(route, airports, time.Now())
 	if err != nil {
 		return err
 	}
@@ -185,6 +203,10 @@ func (s *Server) fileVATSIM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// No write timeout: see writeTimeout. A ResponseRecorder has none to
+	// lift.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+
 	err := s.OpenVATSIM(clientEFB)
 
 	switch {
@@ -201,17 +223,17 @@ func (s *Server) fileVATSIM(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// startOpening notes that the form of the route of id is being opened:
+// startOpening notes that the form of key, see formKey, is being opened:
 // ErrBeingOpened while another request opens one, ErrJustOpened within
-// openEvery of one that opened this route's.
-func (s *Server) startOpening(id string) error {
+// openEvery of one that opened the same form.
+func (s *Server) startOpening(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	switch {
 	case s.opening:
 		return ErrBeingOpened
-	case id == s.openedID && !s.openedAt.IsZero() && time.Since(s.openedAt) < openEvery:
+	case key == s.openedForm && !s.openedAt.IsZero() && time.Since(s.openedAt) < openEvery:
 		return ErrJustOpened
 	}
 
@@ -220,15 +242,15 @@ func (s *Server) startOpening(id string) error {
 	return nil
 }
 
-// doneOpening ends startOpening's, and starts openEvery for the route of
-// id if it opened.
-func (s *Server) doneOpening(opened bool, id string) {
+// doneOpening ends startOpening's, and starts openEvery for the form of
+// key if it opened.
+func (s *Server) doneOpening(opened bool, key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.opening = false
 
 	if opened {
-		s.openedAt, s.openedID = time.Now(), id
+		s.openedAt, s.openedForm = time.Now(), key
 	}
 }

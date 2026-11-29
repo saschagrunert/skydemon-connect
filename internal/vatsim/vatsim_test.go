@@ -290,7 +290,7 @@ func TestRouteRepeats(t *testing.T) {
 }
 
 // A route needs a departure and a destination, and its aircraft a
-// registration for the callsign.
+// registration for the callsign, of at most 7 characters.
 func TestRefused(t *testing.T) {
 	t.Parallel()
 
@@ -308,6 +308,21 @@ func TestRefused(t *testing.T) {
 	_, err = vatsim.New(&r, nil, now())
 	if err == nil {
 		t.Error("a plan without a callsign")
+	}
+
+	r.Aircraft.Registration = "D-EABCDEF"
+
+	_, err = vatsim.New(&r, nil, now())
+	if err == nil || !strings.Contains(err.Error(), "longer than the 7 characters") ||
+		!strings.HasSuffix(err.Error(), ": DEABCDEF") {
+		t.Errorf("a callsign of 8: %v", err)
+	}
+
+	r.Aircraft.Registration = "D-EABCDE"
+
+	_, err = vatsim.New(&r, nil, now())
+	if err != nil {
+		t.Errorf("a callsign of 7: %v", err)
 	}
 }
 

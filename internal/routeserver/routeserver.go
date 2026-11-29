@@ -34,6 +34,18 @@ const (
 	maxFile           = 1 << 20
 	ext               = ".flightplan"
 	readHeaderTimeout = 5 * time.Second
+	// idleTimeout closes a kept-alive connection the plugins left: they
+	// ask every few seconds, and the sim's browser engine keeps few.
+	idleTimeout = 60 * time.Second
+	// writeTimeout bounds a whole answer to /route. One to /vatsim has
+	// none: it waits while the browser starts, which Windows may hold up
+	// with its choice of an app for as long as the pilot takes.
+	writeTimeout = 30 * time.Second
+	// cacheFor is how long an answer to a request that isn't the
+	// plugin's, e.g. a web page's image, is the route looked up last:
+	// such requests can't make SkyDemonConnect walk the folder and read
+	// routes, holding up the G1000's.
+	cacheFor = 5 * time.Second
 )
 
 var errTooBig = errors.New("larger than 1 MiB, not a SkyDemon route")
@@ -44,6 +56,9 @@ type Point struct {
 	Lon float64 `json:"lon"`
 	// LevelFt is the altitude of the leg to the point, 0 for the start.
 	LevelFt int `json:"levelFt"`
+	// FlightLevel is whether LevelFt is a flight level, e.g. FL55 as
+	// 5500: the avionics take it as one, not as an altitude on QNH.
+	FlightLevel bool `json:"flightLevel"`
 	// LevelAtEnd is whether the leg reaches it only by its end, not by
 	// its start.
 	LevelAtEnd bool `json:"levelAtEnd"`
@@ -109,9 +124,15 @@ type Route struct {
 	ID string `json:"id"`
 	// Name is the file's name without .flightplan, as SkyDemon names
 	// routes, e.g. "Padova - TrevisoS.Angelo".
-	Name          string   `json:"name"`
-	Points        []Point  `json:"points"`
-	LevelFt       int      `json:"levelFt"`
+	Name   string  `json:"name"`
+	Points []Point `json:"points"`
+	// SavedAt is when the route was saved, as its file's modification
+	// time, in milliseconds since 1970: the plugins tell by it a route
+	// saved before the flight from one saved during it.
+	SavedAt int64 `json:"savedAt"`
+	LevelFt int   `json:"levelFt"`
+	// FlightLevel is whether LevelFt is a flight level.
+	FlightLevel   bool     `json:"flightLevel"`
 	VFR           bool     `json:"vfr"`
 	Aircraft      Aircraft `json:"aircraft"`
 	CruiseProfile string   `json:"cruiseProfile"`
@@ -177,17 +198,21 @@ type Server struct {
 	host string
 	// plugin is the ID of the plugin installed.
 	plugin string
+	// writeTimeout is RunOn's, see the constant; shorter in tests.
+	writeTimeout time.Duration
 	// airports and open are SetVATSIM's, nil without.
 	airports func() []position.Airport
 	open     func(string) error
 
 	mu sync.Mutex
 	// read is the file route, or err, is from, and aircraft the state
-	// of its aircraft's file then.
+	// of its aircraft's file then. lookedAt is when the folder was last
+	// looked at for it.
 	read     file
 	aircraft aircraftState
 	route    *Route
 	err      error
+	lookedAt time.Time
 	// served is the ID last served to each client, logged once.
 	served map[string]string
 	// refused are the origins logged as refused.
@@ -199,11 +224,11 @@ type Server struct {
 	// g1000At is when the G1000 plugin asked last.
 	g1000At time.Time
 	// openedAt is when OpenVATSIM, for the EFB or the tray, last opened
-	// VATSIM's form, openedID the route's, and opening whether it is
-	// opening one now.
-	openedAt time.Time
-	openedID string
-	opening  bool
+	// VATSIM's form, openedForm which one, see formKey, and opening
+	// whether it is opening one now.
+	openedAt   time.Time
+	openedForm string
+	opening    bool
 }
 
 // New returns a Server for the routes in dir, for the plugin of the given
@@ -220,6 +245,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		aircraft:    aircraftState{folder: time.Time{}, file: time.Time{}, size: 0},
 		route:       nil,
 		err:         nil,
+		lookedAt:    time.Time{},
 		served:      map[string]string{},
 		refused:     map[string]bool{},
 
@@ -229,8 +255,10 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		airports:    nil,
 		open:        nil,
 		openedAt:    time.Time{},
-		openedID:    "",
+		openedForm:  "",
 		opening:     false,
+
+		writeTimeout: writeTimeout,
 	}
 }
 
@@ -245,7 +273,12 @@ func (s *Server) RunOn(ctx context.Context, addr string) error {
 
 	s.host = listener.Addr().String()
 
-	srv := &http.Server{Handler: s, ReadHeaderTimeout: readHeaderTimeout}
+	srv := &http.Server{
+		Handler:           s,
+		ReadHeaderTimeout: readHeaderTimeout,
+		WriteTimeout:      s.writeTimeout,
+		IdleTimeout:       idleTimeout,
+	}
 
 	go func() {
 		<-ctx.Done()
@@ -293,7 +326,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		route = s.current(client)
 	} else {
-		route = s.newestRoute()
+		route = s.cachedRoute()
 	}
 
 	if route == nil {
@@ -303,6 +336,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 
 	err := json.NewEncoder(w).Encode(route)
 	if err != nil {
@@ -455,8 +489,23 @@ func (s *Server) newestRoute() *Route {
 	return s.newestLocked()
 }
 
+// cachedRoute is the route looked up last, nil without one, unless that
+// was more than cacheFor ago: newestRoute then.
+func (s *Server) cachedRoute() *Route {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.lookedAt.IsZero() && time.Since(s.lookedAt) < cacheFor {
+		return s.route
+	}
+
+	return s.newestLocked()
+}
+
 // newestLocked is newestRoute, with mu held.
 func (s *Server) newestLocked() *Route {
+	s.lookedAt = time.Now()
+
 	f, err := newest(s.dir)
 	if err != nil {
 		if s.err == nil || s.err.Error() != err.Error() {
@@ -473,6 +522,11 @@ func (s *Server) newestLocked() *Route {
 	if !f.same(s.read) || aircraft != s.aircraft {
 		s.read = f
 		s.route, s.err = load(f.path, s.aircraftDir)
+
+		if s.route != nil {
+			s.route.SavedAt = f.mod.UnixMilli()
+		}
+
 		s.aircraft = s.aircraftNow()
 
 		if s.err != nil {
@@ -646,7 +700,9 @@ func load(path, aircraftDir string) (*Route, error) {
 		ID:            "",
 		Name:          strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
 		Points:        make([]Point, 0, len(plan.Points)),
+		SavedAt:       0,
 		LevelFt:       plan.LevelFt,
+		FlightLevel:   plan.FlightLevel,
 		VFR:           plan.VFR,
 		Aircraft:      Aircraft(plan.Aircraft),
 		CruiseProfile: plan.CruiseProfile,
@@ -665,8 +721,8 @@ func load(path, aircraftDir string) (*Route, error) {
 	for _, p := range plan.Points {
 		out.Points = append(out.Points,
 			Point{
-				Lat: p.Lat, Lon: p.Lon, LevelFt: p.LevelFt, LevelAtEnd: p.LevelAtEnd,
-				Aerodrome: p.Aerodrome, Type: p.Type,
+				Lat: p.Lat, Lon: p.Lon, LevelFt: p.LevelFt, FlightLevel: p.FlightLevel,
+				LevelAtEnd: p.LevelAtEnd, Aerodrome: p.Aerodrome, Type: p.Type,
 			})
 	}
 
@@ -711,10 +767,11 @@ func performance(p *flightplan.Performance) *Performance {
 // routeID hashes what the avionics get of a route.
 func routeID(r *Route) string {
 	b, _ := json.Marshal(struct { //nolint:errchkjson // plain values
-		Points  []Point `json:"points"`
-		LevelFt int     `json:"levelFt"`
-		VFR     bool    `json:"vfr"`
-	}{r.Points, r.LevelFt, r.VFR})
+		Points      []Point `json:"points"`
+		LevelFt     int     `json:"levelFt"`
+		FlightLevel bool    `json:"flightLevel"`
+		VFR         bool    `json:"vfr"`
+	}{r.Points, r.LevelFt, r.FlightLevel, r.VFR})
 
 	h := fnv.New64a()
 	_, _ = h.Write(b) // a hash doesn't fail

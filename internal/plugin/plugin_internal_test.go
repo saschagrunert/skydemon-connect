@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -554,4 +555,111 @@ func TestPutBack(t *testing.T) {
 	}
 
 	putBack("", target, nil) // nothing to put back: no panic, no change
+}
+
+// The package's two scripts, by their path in the embedded files.
+const (
+	g1000Script = root + "/html_ui/SkyDemonConnect/G1000/route-plugin.js"
+	efbScript   = root + "/html_ui/efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js"
+)
+
+// sharedRE matches the start of a part the two scripts share, by name:
+// they run in different instruments, which share no code, and so each
+// has a copy.
+var sharedRE = regexp.MustCompile(`(?m)^\s*// ---- shared: ([a-z ]+) ----$`)
+
+// shared is the code of each part of a script between its "shared" and
+// "end shared" lines, by name, without comments and blank lines, a line
+// each, trimmed.
+func shared(t *testing.T, path string) map[string][]string {
+	t.Helper()
+
+	b, err := embedded.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := map[string][]string{}
+
+	for _, m := range sharedRE.FindAllSubmatchIndex(b, -1) {
+		name := string(b[m[2]:m[3]])
+		rest := string(b[m[1]:])
+
+		end := strings.Index(rest, "// ---- end shared: "+name+" ----")
+		if end < 0 {
+			t.Fatalf("%s: no end of shared %s", path, name)
+		}
+
+		var code []string
+
+		for line := range strings.SplitSeq(rest[:end], "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "//") || strings.HasPrefix(line, "/*") ||
+				strings.HasPrefix(line, "*") {
+				continue
+			}
+
+			code = append(code, line)
+		}
+
+		out[name] = code
+	}
+
+	return out
+}
+
+// The parts the G1000 plugin and the EFB app share are the same code, so
+// that a change to one is made to both; their comments may differ.
+func TestSharedScripts(t *testing.T) {
+	t.Parallel()
+
+	g1000, efb := shared(t, g1000Script), shared(t, efbScript)
+
+	for _, name := range []string{"facilities", "requests"} {
+		a, b := g1000[name], efb[name]
+		if len(a) == 0 || len(b) == 0 {
+			t.Errorf("%s: shared in the G1000's %d lines, in the EFB's %d", name, len(a), len(b))
+
+			continue
+		}
+
+		for i := range max(len(a), len(b)) {
+			if i >= len(a) || i >= len(b) || a[i] != b[i] {
+				t.Errorf("%s differs at its code line %d:\nG1000: %q\nEFB:   %q", name, i+1,
+					at(a, i), at(b, i))
+
+				break
+			}
+		}
+	}
+
+	if len(g1000) != len(efb) {
+		t.Errorf("shared parts: G1000 %d, EFB %d", len(g1000), len(efb))
+	}
+}
+
+// at is lines[i], "" past its end.
+func at(lines []string, i int) string {
+	if i < len(lines) {
+		return lines[i]
+	}
+
+	return ""
+}
+
+// The package holds no tests of its scripts, which internal/plugin/jstest
+// keeps out of it.
+func TestNoScriptTests(t *testing.T) {
+	t.Parallel()
+
+	content, _, err := files()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name := range content {
+		if strings.HasSuffix(name, ".test.js") || strings.Contains(name, "jstest") {
+			t.Errorf("test in the package: %s", name)
+		}
+	}
 }

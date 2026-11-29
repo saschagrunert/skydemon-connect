@@ -1,9 +1,11 @@
 package routeserver_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -212,6 +214,87 @@ func TestVATSIMOpens(t *testing.T) {
 	})
 }
 
+// A program on this PC, which sends no origin, may open the form with the
+// header, as a web page can't: its POSTs always carry one.
+func TestVATSIMWithoutOrigin(t *testing.T) {
+	t.Parallel()
+
+	browser := &opener{}
+	s, _ := vatsimServer(t, true, browser)
+
+	if rec := request(t, s, http.MethodPost, "", nil); rec.Code != http.StatusForbidden ||
+		browser.count() != 0 {
+		t.Errorf("without the header: %d, opened %d", rec.Code, browser.count())
+	}
+
+	rec := request(t, s, http.MethodPost, "", file())
+	if rec.Code != http.StatusNoContent || browser.count() != 1 ||
+		rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("with the header: %d %v, opened %d", rec.Code, rec.Header(), browser.count())
+	}
+}
+
+// The EFB's POST is answered also when the browser takes longer to start
+// than an answer to /route may take, e.g. as Windows asks for an app.
+func TestVATSIMSlowBrowser(t *testing.T) {
+	t.Parallel()
+
+	// A free port: the server needs one it can name.
+	lc := net.ListenConfig{}
+
+	l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	addr := l.Addr().String()
+	_ = l.Close()
+
+	s, _ := vatsimServer(t, true, nil)
+	routeserver.SetWriteTimeout(s, 50*time.Millisecond)
+	s.SetVATSIM(airports, func(string) error {
+		time.Sleep(300 * time.Millisecond)
+
+		return nil
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	done := make(chan error, 1)
+
+	go func() { done <- s.RunOn(ctx, addr) }()
+
+	var resp *http.Response
+
+	for range 50 {
+		url := "http://" + addr + "/vatsim"
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, http.NoBody)
+		req.Header.Set(routeserver.FileHeader, "1")
+
+		resp, err = http.DefaultClient.Do(req)
+		if err == nil {
+			break
+		}
+
+		select {
+		case err := <-done:
+			t.Skipf("port taken meanwhile: %v", err)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("status %d", resp.StatusCode)
+	}
+}
+
 // Without a route, or without SetVATSIM, nothing opens; a browser that
 // doesn't open is logged, and the next tap tries again.
 func TestVATSIMFails(t *testing.T) {
@@ -379,5 +462,53 @@ func TestVATSIMAnotherRoute(t *testing.T) {
 	err = s.OpenVATSIM("the tray")
 	if err != nil || browser.count() != 2 {
 		t.Errorf("another route: %v, opened %d", err, browser.count())
+	}
+}
+
+// Within a few seconds the form opens again for the same route with
+// another aircraft, e.g. its registration corrected in SkyDemon.
+func TestVATSIMAnotherAircraft(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	now := time.Now()
+	path := copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", now.Add(-time.Minute))
+
+	browser := &opener{}
+	s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
+	s.SetVATSIM(airports, browser.open)
+
+	err := s.OpenVATSIM("the EFB")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(b), "D-EXXX") {
+		t.Fatal("no registration D-EXXX in the route")
+	}
+
+	err = os.WriteFile(path, []byte(strings.ReplaceAll(string(b), "D-EXXX", "D-EYYY")), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Chtimes(path, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = s.OpenVATSIM("the EFB")
+	if err != nil || browser.count() != 2 || !strings.Contains(browser.opened[1], "FPL-DEYYY") {
+		t.Errorf("another registration: %v, opened %v", err, browser.opened)
+	}
+
+	err = s.OpenVATSIM("the EFB")
+	if !errors.Is(err, routeserver.ErrJustOpened) {
+		t.Errorf("same form: %v", err)
 	}
 }

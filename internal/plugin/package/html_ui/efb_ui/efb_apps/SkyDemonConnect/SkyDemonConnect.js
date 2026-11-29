@@ -61,6 +61,8 @@
   // Failed connections are costly for the sim's browser engine: ask less
   // often while SkyDemonConnect isn't running.
   const RETRY_MS = 30000;
+  // A request SkyDemonConnect doesn't answer fails after this.
+  const FETCH_MS = 10000;
   // A route whose facilities the sim didn't all find, as a search failed,
   // is looked up again after this, not with every answer, and after twice
   // as long with each failure again, up to LOOKUP_RETRY_MAX_MS.
@@ -116,6 +118,9 @@
   const EARTH_RADIUS_M = 6371008.8;
   const LITRES_PER_GALLON = 3.785411784;
   const POUNDS_PER_KG = 2.20462262;
+  // An indicated airspeed is made true by this much per foot of altitude,
+  // the usual 2 % per 1000 ft, as for VATSIM's form.
+  const TAS_PER_FOOT = 0.02 / 1000;
   // Fuel by mass, without the aircraft's fuel weight: Jet A's.
   const DEFAULT_LBS_PER_GALLON = 6.7;
   // What the aircraft holds may differ from what was set by this little.
@@ -216,14 +221,66 @@
     );
   }
 
-  function clock(date) {
-    return (
-      String(date.getHours()).padStart(2, "0") +
-      ":" +
-      String(date.getMinutes()).padStart(2, "0")
+  // ---- shared: requests ----
+  /** An error's message, without the "Error: " of its text. */
+  function errorText(e) {
+    return (e && e.message) || String(e);
+  }
+
+  /**
+   * promise, rejected after ms if not settled by then, calling late first
+   * if given.
+   */
+  function within(promise, ms, late) {
+    let timer;
+    const timeout = new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        if (late) {
+          late();
+        }
+        reject(new Error("no answer in " + ms / 1000 + " s"));
+      }, ms);
+    });
+    return Promise.race([promise, timeout]).then(
+      (v) => {
+        clearTimeout(timer);
+        return v;
+      },
+      (e) => {
+        clearTimeout(timer);
+        throw e;
+      },
     );
   }
 
+  /**
+   * fetch, failing after FETCH_MS, and aborted then where the sim's
+   * browser engine can, so that a request that hangs doesn't stop the
+   * polls. These are the G1000 plugin's.
+   */
+  function fetchWithin(url) {
+    const abort =
+      typeof AbortController === "function" ? new AbortController() : null;
+    const options = { cache: "no-store" };
+    if (abort) {
+      options.signal = abort.signal;
+    }
+    return within(fetch(url, options), FETCH_MS, () => abort && abort.abort());
+  }
+
+  /**
+   * Whether a route was saved before the flight started, at startedAt in
+   * milliseconds since 1970, as its savedAt says. Without, as from an older
+   * SkyDemonConnect, first says: whether it is the first route seen.
+   */
+  function savedBefore(route, startedAt, first) {
+    return typeof route.savedAt === "number" && route.savedAt > 0
+      ? route.savedAt < startedAt
+      : first;
+  }
+  // ---- end shared: requests ----
+
+  // ---- shared: facilities ----
   // The sim's nearest-facility searches, one for each kind, made once and
   // kept: each search reports only what changed since its last one, so
   // what it found is kept too: { session, found: Set of ICAO strings }.
@@ -425,7 +482,7 @@
       if (e && e.timedOut) {
         look.timeouts++;
       }
-      console.error(what + "no navaid search: " + e);
+      console.error(what + "no navaid search: " + errorText(e));
       return null;
     }
 
@@ -449,6 +506,7 @@
     console.log(what + text(fix));
     return fix.fac;
   }
+  // ---- end shared: facilities ----
 
   /**
    * The sim's facility at each of the route's points, else null, the
@@ -471,15 +529,32 @@
   }
 
   /**
-   * The highest level of the route's legs, in feet, as the G1000 plugin's:
-   * the route's own only without any, as a leg without its own has it.
+   * The highest level of the route's legs, as the G1000 plugin's, as
+   * { feet, flightLevel }: the route's own only without any, as a leg
+   * without its own has it.
    */
+  function highest(route) {
+    let top = null;
+    for (const p of route.points) {
+      if ((p.levelFt || 0) > (top ? top.levelFt : 0)) {
+        top = p;
+      }
+    }
+    return top
+      ? { feet: top.levelFt, flightLevel: !!top.flightLevel }
+      : { feet: route.levelFt || 0, flightLevel: !!route.flightLevel };
+  }
+
+  /** The highest level of the route's legs, in feet: see highest. */
   function highestLevel(route) {
-    const max = route.points.reduce(
-      (max, p) => Math.max(max, p.levelFt || 0),
-      0,
-    );
-    return max > 0 ? max : route.levelFt || 0;
+    return highest(route).feet;
+  }
+
+  /** A level as SkyDemon shows it: 4,500 ft, or FL55. */
+  function levelText(feet, flightLevel) {
+    return flightLevel
+      ? "FL" + Math.round(feet / 100)
+      : thousands(Math.round(feet)) + " ft";
   }
 
   /**
@@ -503,12 +578,16 @@
       last--;
     }
 
-    const highest = highestLevel(route);
-    if (highest > 0) {
+    // As a flight level the avionics take the level, e.g. 55 for FL55,
+    // not feet.
+    const cruise = highest(route);
+    if (cruise.feet > 0) {
       r.cruiseAltitude = {
         __Type: "JS_FlightAltitude",
-        altitude: highest,
-        isFlightLevel: false,
+        altitude: cruise.flightLevel
+          ? Math.round(cruise.feet / 100)
+          : cruise.feet,
+        isFlightLevel: cruise.flightLevel,
       };
     }
     r.isVfr = !!route.vfr;
@@ -561,26 +640,69 @@
     return route.levelFt || highestLevel(route);
   }
 
-  /** The legs as the page lists them, and the total distance. */
+  /** Whether the route's planned level is a flight level. */
+  function plannedFlightLevel(route) {
+    return route.levelFt > 0 ? !!route.flightLevel : highest(route).flightLevel;
+  }
+
+  /**
+   * The true airspeed of a cruise at a level: the profile's, or its
+   * indicated one made true, see TAS_PER_FOOT. 0 without.
+   */
+  function trueAirspeed(perf, cruise, levelFt) {
+    if (!cruise || !(cruise.kt > 0)) {
+      return 0;
+    }
+    return perf.trueAirspeed
+      ? cruise.kt
+      : cruise.kt * (1 + TAS_PER_FOOT * Math.max(levelFt, 0));
+  }
+
+  /**
+   * The legs as the page lists them, with the time and fuel each takes in
+   * still air at the profile's cruise, null without, and the totals:
+   * { from, legs, nm, sec, fuel }, the totals' null unless every leg has
+   * one.
+   */
   function legsOf(route, facs) {
     const name = (i) => (facs[i] ? ident(facs[i]) : position(route.points[i]));
     const legs = [];
     let nm = 0;
+    let sec = 0;
+    let fuel = 0;
     for (let i = 1; i < route.points.length; i++) {
       const from = route.points[i - 1];
       const to = route.points[i];
       const line = rhumbLine(from, to);
       nm += line.nm;
-      const cruise = cruiseAt(route.performance, to.levelFt || 0);
+      const levelFt = to.levelFt || 0;
+      const cruise = cruiseAt(route.performance, levelFt);
+      const tas = trueAirspeed(route.performance, cruise, levelFt);
+      const legSec = tas > 0 ? (line.nm / tas) * 3600 : null;
+      const legFuel =
+        legSec !== null && cruise.burn > 0
+          ? (cruise.burn * legSec) / 3600
+          : null;
+      sec = sec !== null && legSec !== null ? sec + legSec : null;
+      fuel = fuel !== null && legFuel !== null ? fuel + legFuel : null;
       legs.push({
         to: name(i),
-        levelFt: to.levelFt || 0,
+        levelFt,
+        flightLevel: !!to.flightLevel,
         track: magnetic(line.track, from.lat, from.lon),
         nm: line.nm,
         kt: cruise ? cruise.kt : 0,
+        sec: legSec,
+        fuel: legFuel,
       });
     }
-    return { from: name(0), legs, nm };
+    return {
+      from: name(0),
+      legs,
+      nm,
+      sec: legs.length > 0 ? sec : null,
+      fuel: legs.length > 0 ? fuel : null,
+    };
   }
 
   // ---- Fuel and payload --------------------------------------------------
@@ -763,9 +885,49 @@
   };
 
   /**
+   * A fuel amount in unit, a route's fuel unit, "L" or "kg", as gallons,
+   * the kg by lbsPerGallon, the aircraft's fuel weight, else Jet A's.
+   */
+  function gallonsOf(amount, unit, lbsPerGallon) {
+    if (unit === "kg") {
+      return (
+        (amount * POUNDS_PER_KG) /
+        (lbsPerGallon > 0 ? lbsPerGallon : DEFAULT_LBS_PER_GALLON)
+      );
+    }
+    return amount / LITRES_PER_GALLON;
+  }
+
+  /** Gallons as an amount in unit: the reverse of gallonsOf. */
+  function fuelIn(gallons, unit, lbsPerGallon) {
+    if (unit === "kg") {
+      return (
+        (gallons * (lbsPerGallon > 0 ? lbsPerGallon : DEFAULT_LBS_PER_GALLON)) /
+        POUNDS_PER_KG
+      );
+    }
+    return gallons * LITRES_PER_GALLON;
+  }
+
+  /**
+   * Gallons as text in unit, to a tenth, e.g. 120.5 L, with the gallons
+   * after it with withGallons: 120.5 L (31.8 gal).
+   */
+  function fuelText(gallons, unit, lbsPerGallon, withGallons) {
+    const u = unit === "kg" ? "kg" : "L";
+    return (
+      fuelIn(gallons, u, lbsPerGallon).toFixed(1) +
+      " " +
+      u +
+      (withGallons ? " (" + gallons.toFixed(1) + " gal)" : "")
+    );
+  }
+
+  /**
    * How SkyDemon's fuel and payload go into the aircraft:
-   * - fuel: { gallons, capacity, tanks: [{ simvar, gallons }], assumed },
-   *   null without fuel planned or tanks, assumed as assumedLitres;
+   * - fuel: { gallons, capacity, tanks: [{ simvar, gallons }], assumed,
+   *   unit, lbsPerGallon }, null without fuel planned or tanks, assumed as
+   *   assumedLitres, unit the route's and lbsPerGallon the aircraft's;
    * - stations: [{ index, name, kg, from: [load names] }];
    * - unplaced: payloads with no station of their kind.
    */
@@ -777,16 +939,11 @@
     let fuel = null;
     if (fuelLoads.length > 0) {
       const amount = fuelLoads.reduce((s, l) => s + l.amount, 0);
-      let gallons = amount / LITRES_PER_GALLON;
-      if (route.fuelUnit === "kg") {
-        const perGallon = SimVar.GetSimVarValue(
-          "FUEL WEIGHT PER GALLON",
-          "pounds",
-        );
-        gallons =
-          (amount * POUNDS_PER_KG) /
-          (perGallon > 0 ? perGallon : DEFAULT_LBS_PER_GALLON);
-      }
+      const lbsPerGallon = SimVar.GetSimVarValue(
+        "FUEL WEIGHT PER GALLON",
+        "pounds",
+      );
+      const gallons = gallonsOf(amount, route.fuelUnit, lbsPerGallon);
       const groups = simTanks();
       // No flat(): the sim's engine is ES2017.
       const capacity = groups.reduce(
@@ -799,6 +956,8 @@
           capacity,
           tanks: fillTanks(groups, gallons),
           assumed: assumedLitres(route),
+          unit: route.fuelUnit,
+          lbsPerGallon,
         };
       }
     }
@@ -882,7 +1041,7 @@
     try {
       return loadPlan(route);
     } catch (e) {
-      console.error("[SkyDemonConnect] fuel and payload: " + e);
+      console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
       return { fuel: null, stations: [], unplaced: [] };
     }
   }
@@ -915,11 +1074,23 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  /** No block times yet: the sim's UTC in seconds of the day, null until then. */
+  function noTimes() {
+    return {
+      engineStart: null,
+      offBlocks: null,
+      takeoff: null,
+      landing: null,
+      onBlocks: null,
+      engineStop: null,
+    };
+  }
+
   /**
    * Follows the flight, each tick: where along the route the aircraft is,
-   * with what ground speed and fuel, and when its engines started, it left
-   * the blocks, took off, landed, stood and stopped its engines. read is
-   * SimVar.GetSimVarValue, or one for tests.
+   * with what ground speed and fuel, when it passed each point, and when
+   * its engines started, it left the blocks, took off, landed, stood and
+   * stopped its engines. read is SimVar.GetSimVarValue, or one for tests.
    */
   class Tracker {
     constructor(read) {
@@ -929,31 +1100,40 @@
 
     /** For a new flight. */
     reset() {
-      this.routeId = null;
-      // legIndex is the leg flown, by the point it goes to.
-      this.legIndex = null;
+      this.restart();
       this.flow = null;
       // prev is the last tick's { running, onGround }, null before one.
       this.prev = null;
+      // runwayStart: the flight started on a runway with its engines
+      // running, as MSFS starts one ready for takeoff, told on its first
+      // tick on the ground, also after settling onto it; null until then.
+      this.runwayStart = null;
+    }
+
+    /** For a new flight, also one after another in the same session. */
+    restart() {
+      this.routeId = null;
+      // legIndex is the leg flown, by the point it goes to.
+      this.legIndex = null;
+      // passed holds the sim's UTC when the aircraft passed each point of
+      // the route followed, null where it didn't, or wasn't seen to.
+      this.passed = [];
       this.stopSince = null;
-      // airborneSince is when the aircraft left the ground last.
+      // airborneSince is when the aircraft left the ground last; flown,
+      // whether it flew since, as fast or high as for a takeoff.
       this.airborneSince = null;
-      // Times are the sim's UTC in seconds of the day, null until then.
-      this.times = {
-        engineStart: null,
-        offBlocks: null,
-        takeoff: null,
-        landing: null,
-        onBlocks: null,
-        engineStop: null,
-      };
+      this.flown = false;
+      this.times = noTimes();
     }
 
     /**
      * Looks at the aircraft: returns { live, times }. live is null before
-     * the engines run, else { gs, fob, flow, legIndex, at }, at the times
-     * and fuel at each point from the leg flown on: { ete, eta, fuel }, the
-     * times in seconds, null where not known.
+     * the engines run, else { gs, fob, flow, lbsPerGallon, routeId,
+     * legIndex, at, passed }: the fuel in gallons, lbsPerGallon the fuel's
+     * weight, routeId the route followed, null without, at the
+     * times and fuel at each point from the leg flown on, { ete, eta,
+     * fuel }, null where not known, and passed see restart. Times are in
+     * seconds.
      */
     tick(route) {
       const read = this.read;
@@ -973,11 +1153,16 @@
           : this.flow + FLOW_SMOOTHING * (flow - this.flow);
 
       const agl = onGround ? 0 : read("PLANE ALT ABOVE GROUND", "feet");
+      // A sim without the SimVar says null: no runway.
+      if (this.runwayStart === null && onGround) {
+        this.runwayStart = running && read("ON ANY RUNWAY", "bool") > 0;
+      }
       this.blockTimes(zulu, gs, agl, onGround, running);
       this.prev = { running, onGround };
 
-      if (!running && this.times.takeoff === null) {
-        return { live: null, times: this.times };
+      const t = this.times;
+      if (!running && t.takeoff === null && t.landing === null) {
+        return { live: null, times: t };
       }
 
       const fob = read("FUEL TOTAL QUANTITY", "gallons");
@@ -985,31 +1170,56 @@
         gs,
         fob,
         flow: this.flow,
+        lbsPerGallon: read("FUEL WEIGHT PER GALLON", "pounds"),
+        routeId: null,
         legIndex: null,
         at: [],
+        passed: [],
       };
       if (route && route.points.length >= 2) {
-        this.follow(route);
+        this.follow(route, zulu);
+        live.routeId = route.id;
         live.legIndex = this.legIndex;
         live.at = this.ahead(route, zulu, gs, fob);
+        // The destination's ATA is the landing on the last leg, which
+        // the leg flown never moves past.
+        const last = route.points.length - 1;
+        if (this.legIndex === last) {
+          this.passed[last] = t.landing;
+        }
+        live.passed = this.passed.slice();
       }
-      return { live, times: this.times };
+      return { live, times: t };
     }
 
     /** Notes the block times as the aircraft changes. */
     blockTimes(zulu, gs, agl, onGround, running) {
-      const t = this.times;
       const prev = this.prev;
 
-      if (prev && !prev.running && running && t.engineStart === null) {
-        t.engineStart = zulu;
+      if (prev && !prev.running && running) {
+        // After an engine stop or on blocks, as for another flight in the
+        // same session: its own times, and its own pilot log.
+        if (this.times.engineStop !== null || this.times.onBlocks !== null) {
+          this.restart();
+        }
+        if (this.times.engineStart === null) {
+          this.times.engineStart = zulu;
+        }
       }
+      const t = this.times;
+      // Started on the runway with the engines running, only after an
+      // engine start seen: the takeoff roll would be. At parking, also
+      // with them running, as MSFS starts one ready to taxi. Not after a
+      // landing or as it lands, as for a flight started in the air.
       if (
         onGround &&
         running &&
         gs > MOVING_KT &&
+        (t.engineStart !== null || this.runwayStart === false) &&
         t.offBlocks === null &&
-        t.takeoff === null
+        t.takeoff === null &&
+        t.landing === null &&
+        !this.flown
       ) {
         t.offBlocks = zulu;
       }
@@ -1019,20 +1229,24 @@
       }
       if (onGround) {
         this.airborneSince = null;
-      } else if (
-        this.airborneSince !== null &&
-        (gs >= TAKEOFF_KT || agl >= TAKEOFF_AGL_FT)
-      ) {
-        if (t.takeoff === null) {
-          t.takeoff = this.airborneSince;
+      } else if (gs >= TAKEOFF_KT || agl >= TAKEOFF_AGL_FT) {
+        this.flown = true;
+        if (this.airborneSince !== null) {
+          if (t.takeoff === null) {
+            t.takeoff = this.airborneSince;
+          }
+          // A touch and go, a bounce: the landing is the next one.
+          t.landing = null;
+          t.onBlocks = null;
+          t.engineStop = null;
         }
-        // A touch and go, a bounce: the landing is the next one.
-        t.landing = null;
-        t.onBlocks = null;
-        t.engineStop = null;
       }
-      if (prev && !prev.onGround && onGround && t.takeoff !== null) {
+      // Also without a takeoff, for a flight started in the air.
+      if (prev && !prev.onGround && onGround && this.flown) {
         t.landing = zulu;
+      }
+      if (onGround) {
+        this.flown = false;
       }
 
       if (t.landing !== null && onGround) {
@@ -1061,12 +1275,14 @@
 
     /**
      * Finds the leg flown: the nearest one from the last on, and the next
-     * once past its end. A route new to it starts at its nearest leg.
+     * once past its end, noting the points it moved past at zulu. A route
+     * new to it starts at its nearest leg.
      */
-    follow(route) {
+    follow(route, zulu) {
       if (this.routeId !== route.id) {
         this.routeId = route.id;
         this.legIndex = null;
+        this.passed = route.points.map(() => null);
       }
 
       const ac = {
@@ -1089,6 +1305,11 @@
         toLeg(ac, route.points[best - 1], route.points[best]).along >= 1
       ) {
         best++;
+      }
+      if (this.legIndex !== null) {
+        for (let i = this.legIndex; i < best; i++) {
+          this.passed[i] = zulu;
+        }
       }
       this.legIndex = best;
     }
@@ -1201,8 +1422,11 @@
       // resendId is the route sent by itself with positions for navaids
       // and waypoints not found, sent once more when they are.
       this.resendId = null;
-      // first: no route seen yet. A route saved before the flight is
-      // often an old one, for another airport: only sent near its start.
+      // A route saved before the flight, by its savedAt, is often an old
+      // one, for another airport: only sent near its start. startedAt is
+      // when the flight started; first, that no route was taken in yet,
+      // tells without savedAt.
+      this.startedAt = Date.now();
       this.first = true;
       this.g1000 = false;
       this.failing = false;
@@ -1246,7 +1470,10 @@
             this.tracking = true;
             this.tracker.reset();
           }
-          const t = this.tracker.tick(this.route);
+          // The route shown, whose legs the live log goes on: a newer
+          // one once its own are.
+          const d = this.details.get();
+          const t = this.tracker.tick(d ? d.route : null);
           this.live.set(t.live);
           // A copy when they changed, so that a change is one.
           const times = JSON.stringify(t.times);
@@ -1256,14 +1483,24 @@
           }
         }
       } catch (e) {
-        console.error("[SkyDemonConnect] live log: " + e);
+        console.error("[SkyDemonConnect] live log: " + errorText(e));
       }
       setTimeout(() => this.tick(), TICK_MS);
     }
 
+    /** Asks for the route, again and again, whatever happens. */
     async poll() {
       let next = POLL_MS;
+      try {
+        next = await this.pollOnce();
+      } catch (e) {
+        console.error("[SkyDemonConnect] poll: " + errorText(e));
+      }
+      setTimeout(() => this.poll(), next);
+    }
 
+    /** Asks for the route once, in a flight, and returns when to ask again. */
+    async pollOnce() {
       if (!inFlight()) {
         if (!this.away) {
           this.away = true;
@@ -1273,12 +1510,12 @@
           this.canFile.set(false);
           this.status.set("Waiting for the flight to start");
         }
-        setTimeout(() => this.poll(), next);
-        return;
+        return POLL_MS;
       }
       if (this.away) {
-        // A new flight: its first route is one saved before it.
+        // A new flight: a route saved before it is only sent at its start.
         this.away = false;
+        this.startedAt = Date.now();
         this.first = true;
         this.lastId = null;
         this.sentId = null;
@@ -1289,43 +1526,17 @@
         this.loadStatus.set("");
         await sleep(AFTER_START_MS);
         if (!inFlight()) {
-          setTimeout(() => this.poll(), next);
-          return;
+          return POLL_MS;
         }
       }
 
+      let resp;
       try {
-        const resp = await fetch(ROUTE_URL, { cache: "no-store" });
+        resp = await fetchWithin(ROUTE_URL);
         if (resp.status !== 404 && !resp.ok) {
           throw new Error("HTTP " + resp.status);
         }
-
-        if (this.failing) {
-          this.failing = false;
-          this.settleUntil = Date.now() + RETRY_MS + POLL_MS;
-          console.log("[SkyDemonConnect] connected");
-        }
-
-        const installed = resp.headers.get(PLUGIN_HEADER);
-        if (installed && installed !== PLUGIN_ID && !this.warned) {
-          this.warned = true;
-          this.notify(
-            "SkyDemonConnect was updated: restart MSFS to update its EFB app as well",
-            "warning",
-          );
-        }
-
-        // 404: no route saved yet.
-        const route = resp.ok ? await resp.json() : null;
-        const g1000 = resp.headers.get(G1000_HEADER) === "1";
-        const settling = !g1000 && Date.now() < this.settleUntil;
-        const first = this.first;
-        if (!settling) {
-          this.first = false;
-        }
-        this.update(route, g1000, first, settling);
       } catch (e) {
-        next = RETRY_MS;
         if (!this.failing) {
           this.failing = true;
           this.route = null;
@@ -1334,12 +1545,56 @@
           this.canFile.set(false);
           this.status.set("SkyDemonConnect isn't running");
           console.log(
-            "[SkyDemonConnect] no route from " + ROUTE_URL + ": " + e,
+            "[SkyDemonConnect] no route from " +
+              ROUTE_URL +
+              ": " +
+              errorText(e),
           );
         }
+        return RETRY_MS;
       }
 
-      setTimeout(() => this.poll(), next);
+      if (this.failing) {
+        this.failing = false;
+        this.settleUntil = Date.now() + RETRY_MS + POLL_MS;
+        console.log("[SkyDemonConnect] connected");
+      }
+
+      const installed = resp.headers.get(PLUGIN_HEADER);
+      if (installed && installed !== PLUGIN_ID && !this.warned) {
+        this.warned = true;
+        this.notify(
+          "SkyDemonConnect was updated: restart MSFS to update its EFB app as well",
+          "warning",
+        );
+      }
+
+      // 404: no route saved yet. An answer that can't be read leaves the
+      // route shown as it is.
+      let route = null;
+      try {
+        route = resp.ok ? await within(resp.json(), FETCH_MS) : null;
+      } catch (e) {
+        console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
+        this.status.set("SkyDemonConnect's route can't be read");
+        return POLL_MS;
+      }
+      const g1000 = resp.headers.get(G1000_HEADER) === "1";
+      const settling = !g1000 && Date.now() < this.settleUntil;
+      const first = this.first;
+      if (!settling) {
+        this.first = false;
+      }
+      // Not SkyDemonConnect's: a fault of the page's.
+      try {
+        this.update(route, g1000, first, settling);
+      } catch (e) {
+        console.error("[SkyDemonConnect] route not shown: " + errorText(e));
+        if (e && e.stack) {
+          console.error(e.stack);
+        }
+      }
+      return POLL_MS;
     }
 
     /**
@@ -1349,7 +1604,7 @@
     update(route, g1000, first, settling) {
       this.route = route;
       this.show(route);
-      this.canLoad.set(!!route && (route.loads || []).length > 0 && onGround());
+      this.showCanLoad();
       this.canFile.set(!!route);
       // What VATSIM's form did is of the route it opened with.
       const fileId = route ? route.id : null;
@@ -1396,6 +1651,23 @@
       this.offer(route, first);
     }
 
+    /**
+     * Whether Load can load: on the ground, the newest route's loads, once
+     * the page shows them, as the route shown may be an older one until
+     * the sim found the newer one's facilities.
+     */
+    showCanLoad() {
+      const d = this.details.get();
+      const route = this.route;
+      this.canLoad.set(
+        !!route &&
+          !!d &&
+          d.route.id === route.id &&
+          (d.route.loads || []).length > 0 &&
+          onGround(),
+      );
+    }
+
     /** Shows a route on the page when it changed, also its loads. */
     show(route) {
       const key = route ? JSON.stringify(route) : "";
@@ -1426,6 +1698,7 @@
               legs: legsOf(route, facs),
               plan: safeLoadPlan(route),
             });
+            this.showCanLoad();
             if (failed) {
               this.showAgainAt = this.retryAt();
             }
@@ -1435,7 +1708,7 @@
           if (this.shown === key) {
             this.showAgainAt = this.retryAt();
           }
-          console.error("[SkyDemonConnect] route not shown: " + e);
+          console.error("[SkyDemonConnect] route not shown: " + errorText(e));
           // Shown again with the next answer, as the lookup is tried again.
           if (this.shown === key) {
             this.shown = null;
@@ -1509,8 +1782,8 @@
 
     /**
      * Sends a new route near its start on the ground. Elsewhere it waits
-     * for Send, and says so, unless the route is the one found at the
-     * start of the flight.
+     * for Send, and says so, also for a route saved before the flight:
+     * see savedBefore.
      */
     offer(route, first) {
       this.withdraw();
@@ -1522,9 +1795,9 @@
         return;
       }
 
-      if (first) {
+      if (savedBefore(route, this.startedAt, first)) {
         this.say(
-          "Not sent: it starts " +
+          "Not sent: it was saved before the flight and starts " +
             Math.round(fromStart / METERS_PER_NM) +
             " NM away. Tap Send to avionics to send it anyway",
         );
@@ -1583,9 +1856,9 @@
         this.notify(route.name + " sent to the avionics", "success");
       } catch (e) {
         if (this.route && this.route.id === route.id) {
-          this.say("Not sent: " + e);
+          this.say("Not sent: " + errorText(e));
         }
-        this.notify(route.name + " not sent: " + e, "error");
+        this.notify(route.name + " not sent: " + errorText(e), "error");
         if (e && e.stack) {
           console.error(e.stack);
         }
@@ -1629,17 +1902,22 @@
         }
         say(
           "Opened in the PC's browser at " +
-            clock(new Date()) +
+            zuluNow() +
             ": log in there, check the plan and file it",
         );
       } catch (e) {
-        say("Not opened: " + ((e && e.message) || e));
+        say("Not opened: " + errorText(e));
       }
     }
 
-    /** Loads the newest route's fuel and payload, as Load does. */
+    /**
+     * Loads the fuel and payload the page shows, of the newest route, as
+     * Load does: see showCanLoad.
+     */
     loadNewest() {
-      const route = this.route;
+      const d = this.details.get();
+      const route =
+        d && this.route && d.route.id === this.route.id ? d.route : null;
       if (!route) {
         return this.queue;
       }
@@ -1687,8 +1965,8 @@
           loaded.ok ? "success" : "warning",
         );
       } catch (e) {
-        this.loadStatus.set("Not loaded: " + e);
-        this.notify("Fuel and payload not loaded: " + e, "error");
+        this.loadStatus.set("Not loaded: " + errorText(e));
+        this.notify("Fuel and payload not loaded: " + errorText(e), "error");
       }
     }
 
@@ -1703,7 +1981,7 @@
      * without the EFB's notifications.
      */
     notify(text, style, title) {
-      (style === "error" || style === "warning" ? console.error : console.log)(
+      console[style === "error" || style === "warning" ? "error" : "log"](
         "[SkyDemonConnect] " + text,
       );
       if (!this.notifications) {
@@ -1728,7 +2006,7 @@
       try {
         this.notifications.addNotification(n);
       } catch (e) {
-        console.error("[SkyDemonConnect] notification: " + e);
+        console.error("[SkyDemonConnect] notification: " + errorText(e));
         return null;
       }
       return n;
@@ -1742,7 +2020,7 @@
         try {
           this.notifications.deletePermanentNotification(n);
         } catch (e) {
-          console.error("[SkyDemonConnect] notification: " + e);
+          console.error("[SkyDemonConnect] notification: " + errorText(e));
         }
       }
     }
@@ -1763,26 +2041,29 @@
         held += SimVar.GetSimVarValue(t.simvar, "gallons");
         set += t.gallons;
       }
+      // In the route's unit, as planned.
+      const fuel = (gallons) =>
+        fuelText(gallons, plan.fuel.unit, plan.fuel.lbsPerGallon, true);
       if (Math.abs(held - set) > FUEL_TOLERANCE_GAL) {
         ok = false;
         out.push(
           "the aircraft holds " +
-            held.toFixed(1) +
-            " gal of fuel, not the " +
-            set.toFixed(1) +
+            fuel(held) +
+            " of fuel, not the " +
+            fuel(set) +
             " set: it may manage its fuel itself",
         );
       } else if (plan.fuel.gallons > plan.fuel.capacity + FUEL_TOLERANCE_GAL) {
         ok = false;
         out.push(
           "fuel " +
-            set.toFixed(1) +
-            " gal, all its tanks hold, not the " +
-            plan.fuel.gallons.toFixed(1) +
+            fuel(set) +
+            ", all its tanks hold, not the " +
+            fuel(plan.fuel.gallons) +
             " planned",
         );
       } else {
-        out.push("fuel " + set.toFixed(1) + " gal");
+        out.push("fuel " + fuel(set));
       }
       if (plan.fuel.assumed) {
         out.push("fuel " + ASSUMED_TEXT);
@@ -1872,7 +2153,9 @@
           Math.round(cruise.kt) +
           (p.trueAirspeed ? " kt TAS" : " KIAS") +
           (cruise.burn > 0 ? ", " + burnText(cruise.burn, unit) : "") +
-          (level > 0 ? " at " + thousands(level) + " ft" : ""),
+          (level > 0
+            ? " at " + levelText(level, plannedFlightLevel(route))
+            : ""),
       );
     }
     if (p.climbFpm > 0) {
@@ -1906,7 +2189,12 @@
     return lines.map((l) => '<div class="sdc-dim">' + l + "</div>").join("");
   }
 
-  /** The route's part of the page, as HTML, with the live log in flight. */
+  /**
+   * The route's part of the page, as HTML, with the live log in flight: as
+   * a paper pilot log, each leg with its time and fuel in still air, and
+   * in flight the time to each point ahead, the time there, the time each
+   * point behind was passed and the fuel left there, in the route's unit.
+   */
   function routeHtml(d, live) {
     const r = d.route;
     const a = r.aircraft || {};
@@ -1914,26 +2202,32 @@
       [a.name, a.registration].filter(Boolean).join(" "),
       r.vfr ? "VFR" : "IFR",
     ].filter(Boolean);
-    const flying = !!(live && live.legIndex !== null);
+    // Only a live log of this route: one of the route shown before stays
+    // for a tick.
+    const flying = !!(live && live.legIndex !== null && live.routeId === r.id);
     const empty = "<td></td>";
+    const unit = r.fuelUnit === "kg" ? "kg" : "L";
+    const planned = (fuel) =>
+      fuel !== null ? fuel.toFixed(1) + " " + unit : "";
 
     let rows =
       '<tr><td class="sdc-to">' +
       escapeHtml(d.legs.from) +
       "</td>" +
-      empty.repeat(7) +
+      empty.repeat(10) +
       "</tr>";
     d.legs.legs.forEach((leg, n) => {
       const i = n + 1;
       const passed = flying && i < live.legIndex;
       const at = flying ? live.at[i] : null;
+      const ata = flying ? live.passed[i] : null;
       rows +=
         "<tr" +
         (passed ? ' class="sdc-passed"' : "") +
         '><td class="sdc-to">' +
         escapeHtml(leg.to) +
         "</td><td>" +
-        (leg.levelFt > 0 ? thousands(leg.levelFt) + " ft" : "") +
+        (leg.levelFt > 0 ? levelText(leg.levelFt, leg.flightLevel) : "") +
         "</td><td>" +
         String(leg.track.deg).padStart(3, "0") +
         (leg.track.mag ? "°" : "°T") +
@@ -1942,11 +2236,19 @@
         " NM</td><td>" +
         (leg.kt > 0 ? Math.round(leg.kt) + " kt" : "") +
         "</td><td>" +
+        (leg.sec !== null ? duration(leg.sec) : "") +
+        "</td><td>" +
+        planned(leg.fuel) +
+        "</td><td>" +
         (at && at.ete !== null ? duration(at.ete) : "") +
         "</td><td>" +
         (at && at.eta !== null ? zuluText(at.eta) : "") +
         "</td><td>" +
-        (at && at.fuel !== null ? at.fuel.toFixed(1) + " gal" : "") +
+        (ata !== null && ata !== undefined ? zuluText(ata) : "") +
+        "</td><td>" +
+        (at && at.fuel !== null
+          ? fuelText(at.fuel, unit, live.lbsPerGallon, false)
+          : "") +
         "</td></tr>";
     });
 
@@ -1961,35 +2263,42 @@
       '<table class="sdc-legs"><tr class="sdc-dim"><td></td><td>Altitude</td>' +
       "<td>Track</td><td>Distance</td><td>" +
       (r.performance && !r.performance.trueAirspeed ? "IAS" : "TAS") +
-      "</td><td>ETE</td><td>ETA</td><td>Fuel</td></tr>" +
+      "</td><td>Leg time</td><td>Leg fuel</td><td>To go</td><td>ETA</td>" +
+      "<td>ATA</td><td>Fuel left</td></tr>" +
       rows +
       '<tr class="sdc-total"><td></td><td></td><td></td><td>' +
       d.legs.nm.toFixed(0) +
-      " NM</td>" +
+      " NM</td><td></td><td>" +
+      (d.legs.sec !== null ? duration(d.legs.sec) : "") +
+      "</td><td>" +
+      planned(d.legs.fuel) +
+      "</td>" +
       empty.repeat(4) +
       "</tr></table>"
     );
   }
 
-  /** What the aircraft does now, as HTML: "" before its engines run. */
-  function liveHtml(live) {
+  /**
+   * What the aircraft does now, as HTML, the fuel in unit, the route's,
+   * and gallons: "" before its engines run.
+   */
+  function liveHtml(live, unit) {
     if (!live) {
       return "";
     }
     const parts = [
       "GS " + Math.round(live.gs) + " kt",
-      "fuel " +
-        live.fob.toFixed(1) +
-        " gal (" +
-        Math.round(live.fob * LITRES_PER_GALLON) +
-        " L) on board",
+      "fuel " + fuelText(live.fob, unit, live.lbsPerGallon, true) + " on board",
     ];
     if (live.flow > 0) {
+      const u = unit === "kg" ? "kg" : "L";
       parts.push(
-        live.flow.toFixed(1) +
-          " gal/h (" +
-          (live.flow * LITRES_PER_GALLON).toFixed(1) +
-          " L/h)",
+        fuelIn(live.flow, u, live.lbsPerGallon).toFixed(1) +
+          " " +
+          u +
+          "/h (" +
+          live.flow.toFixed(1) +
+          " gal/h)",
       );
     }
     return parts.join(" · ");
@@ -2117,6 +2426,9 @@
     ".skydemon-connect table { border-collapse: collapse; }" +
     ".skydemon-connect td { padding: 4px 24px 4px 0; }" +
     ".skydemon-connect .sdc-legs td:not(:first-child) { text-align: right; }" +
+    // 11 columns: smaller, to fit the EFB's page also with positions.
+    ".skydemon-connect .sdc-legs { font-size: 20px; }" +
+    ".skydemon-connect .sdc-legs td { padding-right: 14px; white-space: nowrap; }" +
     ".skydemon-connect .sdc-to { font-weight: bold; }" +
     ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #6a7282; }" +
@@ -2233,7 +2545,7 @@
           if (d) {
             r.route.instance.innerHTML = routeHtml(d, live);
           }
-          const text = liveHtml(live);
+          const text = liveHtml(live, d ? d.route.fuelUnit : "L");
           r.live.instance.textContent = text;
           shown(r.live.instance, text !== "");
         }, true),

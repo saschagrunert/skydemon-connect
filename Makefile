@@ -12,8 +12,9 @@ export GOTOOLCHAIN := $(GOTOOLCHAIN)
 # Dependabot keeps current.
 GOLANGCI_LINT_VERSION = 2.15.0
 
-# Prettier, which formats the Markdown, YAML and JSON, has no binary
-# releases: npx runs this version of the npm package in the node image,
+# Prettier, which formats the Markdown, YAML, JSON and the plugin's
+# JavaScript, has no binary releases: npx runs this version of the npm
+# package in the node image, which test-js can run node in as well,
 # pinned by the digest of its index. Bump both by hand; for the digest, see
 # `skopeo inspect --format '{{.Digest}}' docker://docker.io/library/node:<version>-slim`.
 PRETTIER_VERSION = 3.10.1
@@ -200,10 +201,28 @@ verify-version: ## Verify that -ldflags still sets the version (not on Windows)
 RACE ?= -race
 
 .PHONY: test
-# ci.yml runs this command itself, as Windows has no make: keep both alike.
-test: ## Run the tests with the race detector and coverage
+# ci.yml runs the go test command itself, as Windows has no make: keep both
+# alike. Its js job runs test-js.
+test: test-js ## Run the tests with the race detector and coverage, and test-js
 	@mkdir -p $(BUILD_DIR)
 	$(GO) test $(RACE) -count=1 -coverprofile=$(BUILD_DIR)/coverage.out -covermode=atomic ./...
+
+# The plugin's JavaScript runs in the sim only. node checks the syntax of
+# every script of the package and runs the unit tests in
+# internal/plugin/jstest, which load the scripts unchanged, with stand-ins
+# for the sim's globals, and stay out of the package. NODE is the node on
+# the PATH; NODE='$(NODE_IN_IMAGE)' runs the one of the pinned node image
+# instead, without a network, as CI does.
+NODE ?= node
+NODE_IN_IMAGE = $(CONTAINER_RUNTIME) run --rm --network none -v "$(CURDIR)":/w:z -w /w \
+	$(PRETTIER_USER) --entrypoint node $(NODE_IMAGE)
+JS_FILES = $(shell find internal/plugin/package -name '*.js' | sort)
+JS_TESTS = $(sort $(wildcard internal/plugin/jstest/*.test.js))
+
+.PHONY: test-js
+test-js: ## Check the plugin's JavaScript and run its unit tests (needs node)
+	@set -e; for f in $(JS_FILES); do echo "node --check $$f"; $(NODE) --check "$$f"; done
+	$(NODE) --test $(JS_TESTS)
 
 .PHONY: demo
 demo: ## Run a demo flight on this machine (console, port 49002)
@@ -243,11 +262,11 @@ PRETTIER = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:z -w /w $(PRETTIER_US
 PRETTIER_FILES = git rev-parse --git-dir >/dev/null && git ls-files -z | xargs -0 $(PRETTIER)
 
 .PHONY: verify-format
-verify-format: ## Verify the Markdown, YAML and JSON are formatted (needs podman or CONTAINER_RUNTIME=docker)
+verify-format: ## Verify the Markdown, YAML, JSON and JavaScript are formatted (needs podman or CONTAINER_RUNTIME=docker)
 	$(PRETTIER_FILES) --check
 
 .PHONY: format
-format: ## Format the Markdown, YAML and JSON with Prettier (needs podman or CONTAINER_RUNTIME=docker)
+format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs podman or CONTAINER_RUNTIME=docker)
 	$(PRETTIER_FILES) --write
 
 .PHONY: govulncheck
