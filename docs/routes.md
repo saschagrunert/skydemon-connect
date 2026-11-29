@@ -77,13 +77,25 @@ C182T:
   either way the route isn't offered again until it is saved with changes to
   its points, altitudes or flight rules; changing only its fuel or payload
   doesn't. In flight the G1000 then flies to the nearest leg. A route saved
-  before the flight, likely one for another day, is only loaded at its start.
+  before the flight, likely one for another day, is only loaded at its
+  start: elsewhere the MFD says once how far away its start is, and saving
+  it again, even unchanged, offers it.
+
+The MFD names a route by its departure and destination, e.g. `EDDP-EDDF`,
+where the sim has both airports, else by its file's name, as the EFB app
+does. Should the G1000 outlive a flight, e.g. one restarted, the next one
+starts over as above, but a flight plan changed since the route's load is
+only replaced with it after asking.
 
 A route the G1000 fails to load, e.g. as its flight plan isn't ready yet, is
 tried once more by itself, as the MFD says; should that fail too, the MFD
 says to save the route in SkyDemon again, which tries anew, even
-unchanged. While SkyDemonConnect doesn't answer, the MFD says so once,
-after about a minute, and again when it is back.
+unchanged. While SkyDemonConnect doesn't answer, e.g. as it isn't running
+or runs with `-no-route`, or answers with an error, the MFD says so once,
+after about a minute, and again when it is back. When it runs without a
+route to hand out, as SkyDemon's Routes folder isn't found or the route
+saved last can't be read, the MFD says why, once, and the log names the
+folder or file.
 
 The route last saved is the folder's newest file by modification time:
 deleting it hands on the one saved before it, as a new route.
@@ -123,10 +135,11 @@ waypoints stay as they are, also one of the same name.
 When MSFS doesn't answer the search for a navaid or waypoint within 10
 seconds, e.g. while it still loads its data as the flight starts, that
 point stays a user waypoint, named by its kind as above, and after two
-such points the rest of the route's do; the MFD says so. On the ground at
-the route's start the G1000 then loads it once more, and the EFB app
-below, if it sent the route by itself, sends it once more when the points
-are found.
+such points the rest of the route's do; the MFD says how many, apart from
+what the route was loaded without, e.g. points the G1000 refused. On the
+ground at the route's start the G1000 then loads it once more, unless the
+flight plan was changed since, and the EFB app below, if it sent the
+route by itself, sends it once more when the points are found.
 
 The G1000 gets the altitudes of SkyDemon's legs, but its flight plan shows
 only those of the descent. The climbs stay yours: VNAV only flies descents.
@@ -147,7 +160,8 @@ In detail:
   altitudes are.
 - The destination, if it is one of the sim's airports, gets its circuit
   altitude when that is below the last leg's altitude: its elevation plus
-  1000 ft, rounded up to 100 ft. VNAV then plans the descent to it.
+  1000 ft, rounded up to 100 ft, an altitude, never a flight level. VNAV
+  then plans the descent to it.
 - A waypoint of the descent that is too close to the next lower altitude
   for a descent from its own shows none, so that the descent can start
   before it. An example is the last waypoint reached climbing, with the
@@ -184,29 +198,68 @@ every aircraft. Its page shows the route last saved, as a pilot log:
 - the aircraft, the rules, and the cruise profile planned with: its
   airspeed, true or indicated as the profile has it, and fuel burn at the
   route's altitude, the climb and the descent;
-- each leg with its altitude, magnetic track, distance and the profile's
-  airspeed at that altitude, to the airport, navaid or waypoint found as
-  for the G1000, else to the user waypoint named as there, e.g. `VRP01`,
-  with its position below (still `VRP01` where a Direct-To made it
-  `VRP03` in the G1000, see above), and the time and fuel it takes in
-  still air at that airspeed, an indicated one made true by 2 % per
-  1000 ft, with their totals;
+- each leg with its altitude, magnetic track, distance, to a tenth below
+  0.5 NM, and the profile's true airspeed at that altitude, an indicated
+  one made true by 2 % per 1000 ft, to the airport, navaid or waypoint
+  found as for the G1000, else to the user waypoint named as there, e.g.
+  `VRP01`, with its position below (still `VRP01` where a Direct-To made
+  it `VRP03` in the G1000, see above), and the time and fuel it takes in
+  still air at that airspeed, with their totals; the units are in the
+  headings;
+- below the ident of a VOR or NDB its frequency, and of an airport its
+  tower's frequency, else its AFIS or other one, its ATIS's and its
+  elevation, as MSFS has them;
+- the fuel planned to be left at each point, after the taxi fuel, below
+  the leg's fuel, in red below 0;
 - the fuel and payload planned, and the endurance at the cruise burn
   after the taxi fuel.
 
 SkyDemon saves no winds with a route, so there is no heading or ground
 speed planned. In flight the page fills them in from the aircraft
-instead: the ground speed, the fuel on board and the fuel flow, and for
+instead: the ground speed, the fuel on board and the fuel flow, MSFS's
+wind there and the heading to steer with it on the leg flown, and for
 each waypoint ahead the time to it, the time there in UTC and the fuel
-left there, as the aircraft flies now, the fuel in the route's unit; the
-legs behind it turn grey, with the time each waypoint was passed. Below,
-it notes the block times as they happen: engine start, off blocks,
+left there, in red below 0, as the aircraft flies now, the fuel in the
+route's unit; the legs behind it turn grey, with the time each waypoint
+was passed, and the takeoff as ATD at the start.
+
+On the ground the log stays on the first leg until the takeoff, also on
+a round trip taxiing near its last. Then it goes on one leg after the
+other: past a point once beyond it along the leg or within 0.5 NM of it,
+or, after a turn within 2 NM of it, once 3 NM on along the next leg, more
+than an orbit short of it covers, or clearly nearer to that leg, at the
+time it came nearest; so a route that comes back near an earlier leg,
+e.g. a figure of eight or an out-and-back, goes on along the route. More
+than 2 NM off the leg, e.g. after a direct-to, it goes on with a later
+leg once the aircraft has tracked along it within 1 NM for 3 NM, which
+an orbit never does. A point the aircraft never came within 2 NM of,
+e.g. one a direct-to left out, has no time, nor has the start for a
+takeoff elsewhere. A route new to the page in the air starts at its nearest
+leg, of those about as near the one the aircraft tracks along, e.g. the
+last on final of a round trip, else the first.
+
+Below, it notes the block times as they happen: engine start, off blocks,
 takeoff, landing, on blocks and engine stop, in the sim's UTC, and the
 flight and block time. A flight started in the air has none for what came
 before, and one started on the runway with the engine running no engine
 start or off blocks; at parking with it running, off blocks still counts.
 An engine start after an engine stop or on blocks starts the times anew,
-for the next flight.
+for the next flight, as does a takeoff after two minutes or more on blocks
+with the engine running, off blocks then when the aircraft last moved off;
+until that takeoff, e.g. after a long hold while taxiing in, the times
+stay those of the flight before.
+
+The page says when SkyDemonConnect isn't answering or answers with an
+error, as the MFD does, and why it has no route, if it says.
+
+Known limits of the log:
+
+- A round trip picked up in the air near its airport, on a final more
+  than 60° off its last leg, stays on its first leg.
+- A landing not on the last leg, e.g. on an out-and-back turned back
+  short of its far point, gets no ATA.
+- Where the sim says no game state, a flight restarted in the air isn't
+  noticed: its log goes on.
 
 ### Other avionics
 
@@ -250,11 +303,20 @@ balance into the aircraft, also one with a G1000:
 - Each payload goes onto the aircraft's station of its kind, found by their
   names: pilot, front seat, rear seats left and right, baggage. A row
   planned as one, e.g. "Front seats" or "Rear seats", is split evenly over
-  the row's two stations. The page shows which goes where, and which has no
-  station in the aircraft.
+  the row's two stations, "Row 1 Left" and "Row 1 Right" onto the pilot's
+  and the copilot's alike. A first row, e.g. "Row 1", is the front seats,
+  unless the names have the pilot's or a front seat apart, as SkyDemon's
+  DA40 has "Pilot", "Front Passenger" and "Row 1 Left": then it is the row
+  behind them. The page shows which goes where, and which has no station
+  in the aircraft.
+- A station the plan puts nothing on keeps the aircraft's own payload,
+  e.g. a default copilot of 170 lb: the page lists each with its weight,
+  and so does the message after loading.
 
 The app then reads back what the aircraft holds and says so: some aircraft,
 e.g. with their own tablet for fuel and payload, keep theirs and take none.
+Fuel planned for an aircraft without tanks the app can find isn't loaded,
+which it says too.
 The EFB's own Mass and Balance page doesn't show weights set this way, a
 known shortcoming of MSFS 2024, though the aircraft flies with them.
 
@@ -265,9 +327,10 @@ tray menu, or **File on VATSIM** in the EFB app, opens its flight plan
 form in the PC's default browser, filled in with the route last saved. Log
 in there if asked, check the plan, change what you like and press File;
 your pilot client, e.g. vPilot, finds the plan when you connect. The EFB
-app only asks SkyDemonConnect to open the form, on the PC: in VR, take the
-headset off for it. A web page in a browser can't make SkyDemonConnect
-open anything, and it only ever opens VATSIM's form.
+app only asks SkyDemonConnect to open the form, on the PC, and says so
+at once: in VR, take the headset off for it. A web page in a browser
+can't make SkyDemonConnect open anything, and it only ever opens VATSIM's
+form.
 
 The plan comes from the route and its aircraft, as set up in SkyDemon:
 

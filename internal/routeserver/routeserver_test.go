@@ -601,8 +601,9 @@ func TestNoRoute(t *testing.T) {
 	s := routeserver.New(dir, plugin, l)
 
 	for range 2 {
-		if rec := get(t, s, routeserver.Addr, "/route", coui); rec.Code != http.StatusNotFound {
-			t.Errorf("status %d", rec.Code)
+		rec := get(t, s, routeserver.Addr, "/route", coui)
+		if rec.Code != http.StatusNotFound || reason(t, rec) != "" {
+			t.Errorf("status %d: %s", rec.Code, rec.Body)
 		}
 	}
 
@@ -629,19 +630,59 @@ func TestNoRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The plugins say why there is none.
+	want := "the route saved last can't be read: see the log"
+
 	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("status %d", rec.Code)
+	if rec.Code != http.StatusNotFound || reason(t, rec) != want {
+		t.Errorf("status %d: %s", rec.Code, rec.Body)
 	}
 
 	if !strings.Contains(out.String(), "broken.FLIGHTPLAN: parse: no PrimaryRoute") {
 		t.Errorf("log:\n%s", out.String())
 	}
 
-	missing := routeserver.New(filepath.Join(dir, "missing"), plugin, testutil.Log(t))
-	if rec := get(t, missing, routeserver.Addr, "/route", coui); rec.Code != http.StatusNotFound {
-		t.Errorf("missing folder: status %d", rec.Code)
+	folder := filepath.Join(dir, "missing")
+	missing := routeserver.New(folder, plugin, testutil.Log(t))
+
+	rec = get(t, missing, routeserver.Addr, "/route?plugin="+plugin, coui)
+	if rec.Code != http.StatusNotFound ||
+		reason(t, rec) != "SkyDemon's Routes folder not found" {
+		t.Errorf("missing folder: status %d: %s", rec.Code, rec.Body)
 	}
+
+	// Also to others than the plugins.
+	rec = get(t, missing, routeserver.Addr, "/route", "")
+	if rec.Code != http.StatusNotFound || reason(t, rec) != "SkyDemon's Routes folder not found" {
+		t.Errorf("missing folder, not the plugin: status %d: %s", rec.Code, rec.Body)
+	}
+}
+
+// The reasons fit one line of the MFD, after "SkyDemonConnect: ".
+func TestReasonsShort(t *testing.T) {
+	t.Parallel()
+
+	for _, reason := range routeserver.Reasons() {
+		if len("SkyDemonConnect: "+reason) > 75 {
+			t.Errorf("%d characters: %s", len("SkyDemonConnect: "+reason), reason)
+		}
+	}
+}
+
+// reason is the reason of a 404's JSON.
+func reason(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+
+	var body struct {
+		Reason string `json:"reason"`
+	}
+
+	err := json.Unmarshal(rec.Body.Bytes(), &body)
+	if err != nil {
+		t.Fatalf("%v: %s", err, rec.Body)
+	}
+
+	return body.Reason
 }
 
 func TestTooBig(t *testing.T) {
