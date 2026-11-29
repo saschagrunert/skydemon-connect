@@ -445,6 +445,38 @@ func scanAircraft(dir fs.FS, guess, name, registration string) (*aircraftDoc, st
 	return nil, "", errors.Join(errs...)
 }
 
+// AircraftIn are the aircraft in dir, SkyDemon's folder of .aircraft
+// files, in the order of their files' names, with the files that
+// couldn't be read.
+func AircraftIn(dir fs.FS) ([]Aircraft, error) {
+	entries, err := fs.ReadDir(dir, ".")
+	if err != nil {
+		return nil, fmt.Errorf("aircraft folder: %w", err)
+	}
+
+	var (
+		out  []Aircraft
+		errs []error
+	)
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.EqualFold(path.Ext(entry.Name()), aircraftExt) {
+			continue
+		}
+
+		a, err := readAircraft(dir, entry.Name())
+		if err != nil {
+			errs = append(errs, err)
+
+			continue
+		}
+
+		out = append(out, Aircraft{Name: a.Name, Registration: a.Registration, Type: a.Type})
+	}
+
+	return out, errors.Join(errs...)
+}
+
 // aircraftExt is the extension of SkyDemon's aircraft files.
 const aircraftExt = ".aircraft"
 

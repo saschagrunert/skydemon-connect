@@ -2,6 +2,7 @@ package fileio
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -128,5 +129,85 @@ func TestWrite(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 {
 		t.Errorf("files left: %v, %v", entries, err)
+	}
+}
+
+// WriteNew writes a file that isn't there, and not one that is, which
+// Write then replaces: also one WriteNew made, as a second import
+// replaces the first's file. No new file is left behind.
+func TestWriteNewThenWrite(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "route.flightplan")
+
+	err := WriteNew(path, []byte("new"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = WriteNew(path, []byte("newer"))
+	if !errors.Is(err, fs.ErrExist) {
+		t.Errorf("again: %v", err)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "new" {
+		t.Errorf("file %q, %v", b, err)
+	}
+
+	err = Write(path, []byte("replaced"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b, err = os.ReadFile(path)
+	if err != nil || string(b) != "replaced" {
+		t.Errorf("replaced %q, %v", b, err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("files %v, %v", entries, err)
+	}
+
+	err = WriteNew(filepath.Join(dir, "gone", "x"), []byte("x"))
+	if err == nil {
+		t.Error("no folder: no error")
+	}
+}
+
+// The new file is removed also while another program has it open for a
+// moment, but not forever, nor after another error.
+func TestRemoveTemp(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		errs         []error
+		calls, waits int
+	}{
+		{"removed", []error{nil}, 1, 0},
+		{"gone", []error{fs.ErrNotExist}, 1, 0},
+		{"busy for a moment", []error{errBusy, errBusy, nil}, 3, 2},
+		{"another error", []error{errOther}, 1, 0},
+		{"busy for too long", nil, replaceTries, replaceTries - 1},
+	} {
+		calls, waits := 0, 0
+		remove := func(string) error {
+			calls++
+			if calls <= len(tc.errs) {
+				return tc.errs[calls-1]
+			}
+
+			return errBusy
+		}
+
+		removeTemp("x.tmp", remove, func(err error) bool { return errors.Is(err, errBusy) },
+			func(time.Duration) { waits++ })
+
+		if calls != tc.calls || waits != tc.waits {
+			t.Errorf("%s: %d calls, %d waits", tc.name, calls, waits)
+		}
 	}
 }

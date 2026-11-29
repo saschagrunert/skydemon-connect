@@ -129,13 +129,13 @@ func TestMenu(t *testing.T) {
 		texts = append(texts, item.text)
 	}
 
-	if !slices.Equal(ids, []int{idVATSIM, idSimBrief, idMSFS, idLog, idQuit}) {
+	if !slices.Equal(ids, []int{idVATSIM, idSimBrief, idImport, idMSFS, idLog, idQuit}) {
 		t.Errorf("command IDs %v", ids)
 	}
 
 	want := []string{
 		"SkyDemonConnect v1.2.3", "Waiting for MSFS", "UDP: 127.0.0.1", "NMEA: COM11 at 115200",
-		"", vatsimText, simbriefText, startText, "Open log", "", "Quit",
+		"", vatsimText, simbriefText, importText, startText, "Open log", "", "Quit",
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("menu %q, want %q", texts, want)
@@ -228,6 +228,75 @@ func TestMenuVATSIM(t *testing.T) {
 	if !slices.Contains(items, menuItem{text: vatsimText, id: idVATSIM}) ||
 		slices.ContainsFunc(items, func(m menuItem) bool { return m.id == idSimBrief }) {
 		t.Errorf("menu %+v", items)
+	}
+}
+
+// Import latest SimBrief plan comes right after Plan in SimBrief, also
+// with -no-route, as it only needs SkyDemon's routes folder; without the
+// app's import it is greyed out.
+func TestMenuImport(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		state menuState
+		want  menuItem
+	}{
+		{"on", menuState{}, menuItem{text: importText, id: idImport}},
+		{
+			"routes off",
+			menuState{noVATSIM: routesOffText, noSimBrief: routesOffText},
+			menuItem{text: importText, id: idImport},
+		},
+		{"no import", menuState{noImport: true}, menuItem{text: importText}},
+	} {
+		items := menu(&tc.state)
+
+		i := slices.IndexFunc(items, func(m menuItem) bool {
+			return strings.HasPrefix(m.text, "Plan in SimBrief")
+		})
+		if i < 0 || i+1 >= len(items) || items[i+1] != tc.want {
+			t.Errorf("%s: menu %+v, want %+v after Plan in SimBrief", tc.name, items, tc.want)
+		}
+	}
+}
+
+// A note is shown, held while a box is open, and only logged once the
+// tray is quitting, also with a box open.
+func TestRouteNote(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		boxOpen, quitting bool
+		want              noteTo
+	}{
+		{false, false, noteShown},
+		{true, false, noteHeld},
+		{false, true, noteLogged},
+		{true, true, noteLogged},
+	} {
+		if got := routeNote(tc.boxOpen, tc.quitting); got != tc.want {
+			t.Errorf("box open %v, quitting %v: %v, want %v", tc.boxOpen, tc.quitting, got, tc.want)
+		}
+	}
+}
+
+// The note held while a box is open is the newest; taking it leaves none.
+func TestHeldNote(t *testing.T) {
+	t.Parallel()
+
+	var h heldNote
+
+	if h.take() != nil || h.hold(note{text: "a", isErr: false}) != nil {
+		t.Fatal("not empty")
+	}
+
+	if old := h.hold(note{text: "b", isErr: true}); old == nil || old.text != "a" {
+		t.Errorf("replaced %+v", old)
+	}
+
+	if n := h.take(); n == nil || *n != (note{text: "b", isErr: true}) || h.take() != nil {
+		t.Errorf("took %+v", n)
 	}
 }
 

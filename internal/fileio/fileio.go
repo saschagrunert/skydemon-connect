@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -35,9 +36,29 @@ func Write(path string, data []byte) error { return write(path, data, replaceTri
 func WriteOnce(path string, data []byte) error { return write(path, data, 1) }
 
 func write(path string, data []byte, tries int) error {
+	tmp, err := temp(path, data)
+	if err == nil {
+		err = replace(tmp, path, tries, os.Rename, busy, time.Sleep)
+	}
+
+	if err != nil {
+		if tmp != "" {
+			_ = os.Remove(tmp)
+		}
+
+		return fmt.Errorf("write: %w", err)
+	}
+
+	return nil
+}
+
+// temp writes data to a new file in path's folder, synced, and returns
+// its name; "" when none was made. On an error the new file is still
+// there, for the caller to remove.
+func temp(path string, data []byte) (string, error) {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
-		return fmt.Errorf("write: %w", err)
+		return "", err
 	}
 
 	tmp := f.Name()
@@ -52,17 +73,54 @@ func write(path string, data []byte, tries int) error {
 		err = os.Chmod(tmp, Mode)
 	}
 
-	if err == nil {
-		err = replace(tmp, path, tries, os.Rename, busy, time.Sleep)
+	return tmp, err
+}
+
+// WriteNew writes data to path as Write does, but only if there is no
+// file at path, also one made meanwhile by another program: then it
+// returns an error that is fs.ErrExist. How the new file is put at path
+// without replacing one is placeNew's, of each system.
+func WriteNew(path string, data []byte) error { return writeNew(path, data, placeNew) }
+
+// writeNew is WriteNew, with place putting the new file at path, or a
+// test's.
+func writeNew(path string, data []byte, place func(tmp, path string) error) error {
+	tmp, err := temp(path, data)
+	if tmp != "" {
+		defer removeTemp(tmp, os.Remove, busy, time.Sleep)
 	}
 
 	if err != nil {
-		_ = os.Remove(tmp)
+		return fmt.Errorf("write: %w", err)
+	}
 
+	err = place(tmp, path)
+	if err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
 
 	return nil
+}
+
+// removeTemp removes tmp, if it is still there: a new file another
+// program, e.g. a virus scanner, has open is tried again for about a
+// second, so that none is left beside the file written.
+func removeTemp(
+	tmp string,
+	remove func(string) error,
+	busy func(error) bool,
+	sleep func(time.Duration),
+) {
+	for try := range replaceTries {
+		if try > 0 {
+			sleep(replaceWait)
+		}
+
+		err := remove(tmp)
+		if err == nil || errors.Is(err, fs.ErrNotExist) || !busy(err) {
+			return
+		}
+	}
 }
 
 // replace renames tmp to path, which replaces path, also on Windows. A

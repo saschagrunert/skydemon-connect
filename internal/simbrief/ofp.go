@@ -1,0 +1,538 @@
+package simbrief
+
+// This file holds all that the package assumes about SimBrief's fetcher
+// and its flight plans (OFPs), and what of them goes into SkyDemon's
+// route, so that it can be adjusted in one place. What was tried with
+// SimBrief, opened in SkyDemon, or is as SkyDemon itself writes it, is
+// CONFIRMED; what only SimBrief's documentation and third-party clients
+// show is UNCONFIRMED.
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+const (
+	// defaultBaseURL is SimBrief's fetcher of a pilot's latest OFP, public,
+	// without a key, CONFIRMED: it answers an OFP with 200.
+	defaultBaseURL = "https://www.simbrief.com/api/xml.fetcher.php"
+	// allowedDomain is where the fetcher may redirect to: simbrief.com and
+	// its subdomains, over HTTPS only.
+	allowedDomain = "simbrief.com"
+	// successStatus is fetch.status of an OFP, CONFIRMED.
+	successStatus = "Success"
+	// errorPrefix starts fetch.status of a refusal, CONFIRMED, e.g.
+	// "Error: Unknown UserID".
+	errorPrefix = "Error:"
+)
+
+// fetchURL is the URL of the latest OFP of u, as JSON: userid= for a
+// pilot ID, username= for a name. CONFIRMED: json=1 for JSON rather than
+// XML, and userid=. UNCONFIRMED: username=, which SimBrief's
+// documentation names.
+func fetchURL(base string, u User) string {
+	query := url.Values{}
+	query.Set("json", "1")
+
+	if u.id {
+		query.Set("userid", u.value)
+	} else {
+		query.Set("username", u.value)
+	}
+
+	return base + "?" + query.Encode()
+}
+
+// apiStatus is the part of every answer that tells whether it holds an
+// OFP. CONFIRMED, also with fetch's userid, static_id and time, unused,
+// for an OFP, where static_id is {}, and for a refusal:
+//
+//	{"fetch":{"userid":"","static_id":"","status":"Error: Unknown UserID","time":"0.0004"}}
+//
+// UNCONFIRMED whether SimBrief answers a refusal with 200 or 400: either
+// is read.
+type apiStatus struct {
+	Fetch struct {
+		Status text `json:"status"`
+	} `json:"fetch"`
+}
+
+// refusal is what SimBrief says in body instead of an OFP, without its
+// "Error:", e.g. "Unknown UserID"; "" for an OFP, or for an answer that
+// isn't SimBrief's JSON. ok is whether body says anything at all.
+func refusal(body []byte) (string, bool) {
+	var s apiStatus
+
+	if !decodes(json.Unmarshal(body, &s)) {
+		return "", false
+	}
+
+	status := strings.TrimSpace(string(s.Fetch.Status))
+
+	switch {
+	case status == "":
+		return "", false
+	case strings.EqualFold(status, successStatus):
+		return "", true
+	}
+
+	message := strings.TrimSpace(strings.TrimPrefix(status, errorPrefix))
+	if message == "" {
+		message = "no plan"
+	}
+
+	return oneLine(message, maxMessage), true
+}
+
+// Messages of SimBrief's refusals, after "Error:". CONFIRMED: SimBrief
+// says them for a pilot ID it doesn't know, and for one without an OFP,
+// e.g. {"fetch":{"userid":"123456","static_id":"","status":"Error: No
+// flight plan on file for the specified user","time":"0.0002"}}.
+// UNCONFIRMED: an unknown username is said alike, "Unknown User...".
+const (
+	unknownUserMessage = "Unknown User"
+	noPlanMessage      = "No flight plan on file"
+)
+
+// refusedError is the error of SimBrief's refusal of the message:
+// ErrUnknownUser, ErrNoPlan, else ErrRefused with the message.
+func refusedError(message string) error {
+	lower := strings.ToLower(message)
+
+	switch {
+	case strings.HasPrefix(lower, strings.ToLower(unknownUserMessage)):
+		return ErrUnknownUser
+	case strings.HasPrefix(lower, strings.ToLower(noPlanMessage)):
+		return ErrNoPlan
+	}
+
+	return fmt.Errorf("%w: %s", ErrRefused, message)
+}
+
+// apiOFP is the part of an OFP that is used, of the many sections, e.g.
+// also alternate, weather and NOTAMs, which are left alone. CONFIRMED:
+// SimBrief makes its JSON from its XML, so numbers come as strings, and
+// an empty value as {}: see number and text. Unused, e.g.: params'
+// time_generated, general.route and atc.route, aircraft's icaocode and
+// name, alternate_navlog, the fixes' stage, via_airway and is_sid_star:
+// a SID's or STAR's fix, CONFIRMED a wpt with is_sid_star "1", is a
+// point like any other.
+type apiOFP struct {
+	apiStatus
+
+	Params struct {
+		RequestID text `json:"request_id"` //nolint:tagliatelle // SimBrief's name
+	} `json:"params"`
+	Origin      apiAirport `json:"origin"`
+	Destination apiAirport `json:"destination"`
+	General     struct {
+		// InitialAltitude is the cruise altitude, in feet, CONFIRMED.
+		InitialAltitude number `json:"initial_altitude"` //nolint:tagliatelle // SimBrief's name
+	} `json:"general"`
+	ATC struct {
+		// FlightRules is ICAO's item 8: I or V, CONFIRMED, Y or Z
+		// UNCONFIRMED.
+		FlightRules text `json:"flight_rules"` //nolint:tagliatelle // SimBrief's name
+	} `json:"atc"`
+	Aircraft struct {
+		// Registration is SimBrief's airframe's, CONFIRMED, also its
+		// default airframe's own, e.g. N040SB for a DA40.
+		Registration text `json:"reg"`
+	} `json:"aircraft"`
+	// Navlog's fixes are CONFIRMED an array, the origin not among them,
+	// the destination the last; one fix alone, UNCONFIRMED, is taken
+	// too.
+	Navlog struct {
+		Fixes fixes `json:"fix"`
+	} `json:"navlog"`
+}
+
+// apiAirport is the origin or the destination. CONFIRMED: their
+// positions in decimal degrees, as strings.
+type apiAirport struct {
+	ICAOCode text   `json:"icao_code"` //nolint:tagliatelle // SimBrief's name
+	Lat      number `json:"pos_lat"`   //nolint:tagliatelle // SimBrief's name
+	Lon      number `json:"pos_long"`  //nolint:tagliatelle // SimBrief's name
+}
+
+// apiFix is a fix of the navlog, in the order flown. CONFIRMED: ident,
+// name, type, the position in decimal degrees and altitude_feet, all as
+// strings, an empty icao_region or frequency {}.
+type apiFix struct {
+	// Ident is e.g. NVO, or 5033N00710E for a position, named
+	// 503338N0071029E.
+	Ident text `json:"ident"`
+	Name  text `json:"name"`
+	// Type is e.g. "apt", "vor", "wpt" or "ltlg" (a position, also the
+	// top of climb and of descent), CONFIRMED; "ndb" UNCONFIRMED.
+	Type         text   `json:"type"`
+	Lat          number `json:"pos_lat"`       //nolint:tagliatelle // SimBrief's name
+	Lon          number `json:"pos_long"`      //nolint:tagliatelle // SimBrief's name
+	AltitudeFeet number `json:"altitude_feet"` //nolint:tagliatelle // SimBrief's name
+}
+
+// fixes are the navlog's fixes: an array, or the one fix itself, as
+// SimBrief's conversion from XML may make of a single element,
+// UNCONFIRMED. Anything else, e.g. {}, is none.
+type fixes []apiFix
+
+// UnmarshalJSON reads an array of fixes, or a single fix.
+func (f *fixes) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+
+	switch {
+	case bytes.HasPrefix(b, []byte("[")):
+		var all []apiFix
+
+		err := json.Unmarshal(b, &all)
+		if !decodes(err) {
+			return fmt.Errorf("navlog: %w", err)
+		}
+
+		*f = all
+	case bytes.HasPrefix(b, []byte("{")):
+		// An empty value is {}: no fix.
+		var keys map[string]json.RawMessage
+		if json.Unmarshal(b, &keys) == nil && len(keys) == 0 {
+			*f = nil
+
+			return nil
+		}
+
+		var one apiFix
+
+		err := json.Unmarshal(b, &one)
+		if !decodes(err) {
+			return fmt.Errorf("navlog: %w", err)
+		}
+
+		*f = fixes{one}
+	default:
+		*f = nil
+	}
+
+	return nil
+}
+
+// number is a number given as one or as a string, e.g. "51.4239"; ok is
+// false for anything else, e.g. "" or {}.
+type number struct {
+	v  float64
+	ok bool
+}
+
+// UnmarshalJSON reads a number, or a string of one; anything else is
+// none.
+func (n *number) UnmarshalJSON(b []byte) error {
+	*n = number{v: 0, ok: false}
+
+	var s string
+	if json.Unmarshal(b, &s) != nil {
+		s = string(b)
+	}
+
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
+		*n = number{v: v, ok: true}
+	}
+
+	return nil
+}
+
+// text is a string given as one or as a number; anything else, e.g. {}
+// for an empty value, is "".
+type text string
+
+// UnmarshalJSON reads a string, or a number as written.
+func (t *text) UnmarshalJSON(b []byte) error {
+	*t = ""
+
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*t = text(s)
+
+		return nil
+	}
+
+	var n json.Number
+	if json.Unmarshal(b, &n) == nil {
+		*t = text(n.String())
+	}
+
+	return nil
+}
+
+// decodes reports whether err leaves the JSON read: a value of another
+// type, e.g. "" where an object was expected, only leaves that out.
+func decodes(err error) bool {
+	var typeErr *json.UnmarshalTypeError
+
+	return err == nil || errors.As(err, &typeErr)
+}
+
+// Errors of an OFP that can't be made a route.
+var (
+	errAnswer   = errors.New("SimBrief's answer isn't a flight plan")
+	errPosition = errors.New("no valid position")
+	errLevel    = errors.New("no cruise altitude")
+)
+
+// decodeOFP is the plan of an OFP's JSON, body: an error for a refusal,
+// as SimBrief words it, for an answer that isn't an OFP, and for one
+// with a position that is missing or out of range.
+func decodeOFP(body []byte) (*Plan, error) {
+	if message, ok := refusal(body); ok && message != "" {
+		return nil, refusedError(message)
+	}
+
+	var ofp apiOFP
+
+	err := json.Unmarshal(body, &ofp)
+	if !decodes(err) {
+		return nil, fmt.Errorf("%w: %w", errAnswer, err)
+	}
+
+	if !strings.EqualFold(strings.TrimSpace(string(ofp.Fetch.Status)), successStatus) {
+		return nil, errAnswer
+	}
+
+	return planOf(&ofp)
+}
+
+// planOf is the plan of an OFP: from the origin, by its navlog's fixes
+// but the pseudo ones, to the destination, at the cruise altitude.
+func planOf(ofp *apiOFP) (*Plan, error) {
+	origin, err := airport(&ofp.Origin, "origin")
+	if err != nil {
+		return nil, err
+	}
+
+	destination, err := airport(&ofp.Destination, "destination")
+	if err != nil {
+		return nil, err
+	}
+
+	p := &Plan{
+		ID:           code(string(ofp.Params.RequestID), maxID),
+		Origin:       origin.Ident,
+		Destination:  destination.Ident,
+		Points:       []Point{origin},
+		LevelFt:      0,
+		VFR:          vfr(string(ofp.ATC.FlightRules)),
+		Registration: strings.TrimSpace(string(ofp.Aircraft.Registration)),
+	}
+
+	legs, highest, err := fixesOf(ofp.Navlog.Fixes, origin.Ident, destination.Ident)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, pt := range legs {
+		p.Points = appendPoint(p.Points, pt)
+	}
+
+	// The route ends at the destination, also one back at the origin: a
+	// last fix where it is gives way to it.
+	if n := len(p.Points); n > 1 && samePosition(p.Points[n-1], destination) {
+		p.Points[n-1] = destination
+	} else {
+		p.Points = append(p.Points, destination)
+	}
+
+	p.LevelFt, err = cruise(ofp.General.InitialAltitude, highest)
+	if err != nil {
+		return nil, err
+	}
+
+	return p, nil
+}
+
+// fixesOf are the points of the navlog's fixes but the pseudo ones and
+// the origin and the destination, and the highest altitude of them, 0
+// for none.
+func fixesOf(navlog []apiFix, origin, destination string) ([]Point, int, error) {
+	var (
+		out     []Point
+		highest int
+	)
+
+	for i := range navlog {
+		f := &navlog[i]
+		ident := code(string(f.Ident), maxCode)
+
+		if pseudo(f, ident) || endpoint(f, ident, origin, destination) {
+			continue
+		}
+
+		pt, err := fixPoint(f, ident)
+		if err != nil {
+			return nil, 0, fmt.Errorf("fix %d (%s): %w", i+1, ident, err)
+		}
+
+		if alt := f.AltitudeFeet; alt.ok && alt.v > 0 && alt.v <= maxLevelFt {
+			highest = max(highest, int(alt.v))
+		}
+
+		out = append(out, pt)
+	}
+
+	return out, highest, nil
+}
+
+// airport is the origin or the destination, what, as a point.
+func airport(a *apiAirport, what string) (Point, error) {
+	if !validPosition(a.Lat, a.Lon) {
+		return Point{}, fmt.Errorf("%s: %w", what, errPosition)
+	}
+
+	return Point{
+		Ident: code(string(a.ICAOCode), maxCode), Lat: a.Lat.v, Lon: a.Lon.v, Type: typeAerodrome,
+	}, nil
+}
+
+// fixPoint is f, of the ident, as a point.
+func fixPoint(f *apiFix, ident string) (Point, error) {
+	if !validPosition(f.Lat, f.Lon) {
+		return Point{}, errPosition
+	}
+
+	return Point{Ident: ident, Lat: f.Lat.v, Lon: f.Lon.v, Type: toType(string(f.Type))}, nil
+}
+
+// validPosition reports whether lat and lon are a position.
+func validPosition(lat, lon number) bool {
+	return lat.ok && lon.ok && math.Abs(lat.v) <= maxLat && math.Abs(lon.v) <= maxLon
+}
+
+const (
+	maxLat = 90
+	maxLon = 180
+)
+
+// appendPoint appends pt to points, unless it is the last one again: the
+// navlog may list a fix twice, e.g. where an airway ends and the next
+// starts.
+func appendPoint(points []Point, pt Point) []Point {
+	if n := len(points); n > 0 && samePosition(points[n-1], pt) {
+		return points
+	}
+
+	return append(points, pt)
+}
+
+// samePosition reports whether a and b are at the same position, as
+// SkyDemon saves it.
+func samePosition(a, b Point) bool { return Position(a.Lat, a.Lon) == Position(b.Lat, b.Lon) }
+
+// pseudo reports whether f, of the ident, is no point to fly to: the top
+// of climb or of descent, a position (ltlg) of the ident TOC or TOD, or
+// of the name TOP OF CLIMB or TOP OF DESCENT, all CONFIRMED. A waypoint
+// or navaid of that ident is kept.
+func pseudo(f *apiFix, ident string) bool {
+	if !strings.EqualFold(strings.TrimSpace(string(f.Type)), "ltlg") {
+		return false
+	}
+
+	switch ident {
+	case "TOC", "TOD":
+		return true
+	}
+
+	switch strings.ToUpper(strings.TrimSpace(string(f.Name))) {
+	case "TOP OF CLIMB", "TOP OF DESCENT":
+		return true
+	}
+
+	return false
+}
+
+// endpoint reports whether f, of the ident, is the origin or the
+// destination, an airport the route starts or ends at: its position
+// comes from origin and destination, which may differ a little from the
+// navlog's. CONFIRMED: the navlog ends with the destination, type apt,
+// without the origin, which is left out too should it come.
+func endpoint(f *apiFix, ident, origin, destination string) bool {
+	return ident != "" && strings.EqualFold(strings.TrimSpace(string(f.Type)), "apt") &&
+		(ident == origin || ident == destination)
+}
+
+// SkyDemon's types of a point, its ToType, all CONFIRMED to open in
+// SkyDemon, also Unknown.
+const (
+	typeAerodrome = "Aerodrome"
+	typeRadioAid  = "RadioAid"
+	typeUnknown   = "Unknown"
+)
+
+// What SkyDemon's route is written with, see FlightPlan, in the shape of
+// the routes SkyDemon saves. CONFIRMED to open in SkyDemon and show the
+// route: a great-circle route from an aerodrome, its legs RhumbLineRoute
+// with LevelChange="B", ReferencedAirfields at its end, Rules="Ifr", the
+// level in feet, no AircraftReference and no CruiseProfile. CONFIRMED as
+// SkyDemon writes it: an aircraft's AircraftReference, Name then
+// Registration, the first element of DivelementsFlightPlanner, before
+// PrimaryRoute; not yet tried in SkyDemon with an aircraft found there.
+// UNCONFIRMED: how SkyDemon writes a flight level, so feet are written,
+// always, also above the transition altitude.
+const (
+	courseType  = "GreatCircle"
+	levelChange = "B"
+	rulesIFR    = "Ifr"
+	rulesVFR    = "Vfr"
+)
+
+// toType is SkyDemon's type of a fix of SimBrief's type: apt an
+// Aerodrome, a VOR, NDB, DME or TACAN, also e.g. vor-dme, a RadioAid,
+// the rest, waypoints and positions, Unknown. CONFIRMED: apt, vor, wpt
+// and ltlg. UNCONFIRMED: the other names, e.g. ndb.
+func toType(t string) string {
+	t = strings.ToLower(strings.TrimSpace(t))
+
+	switch {
+	case t == "apt":
+		return typeAerodrome
+	case strings.Contains(t, "vor"), strings.Contains(t, "ndb"), strings.Contains(t, "dme"),
+		strings.Contains(t, "tacan"):
+		return typeRadioAid
+	}
+
+	return typeUnknown
+}
+
+// vfr reports whether the OFP is for VFR: flight rules V, CONFIRMED, or
+// VFR. Anything else is IFR, also Y and Z, IFR then VFR and the other way
+// round, which SkyDemon's route can't say: UNCONFIRMED as SimBrief's.
+func vfr(rules string) bool {
+	switch strings.ToUpper(strings.TrimSpace(rules)) {
+	case "V", "VFR":
+		return true
+	}
+
+	return false
+}
+
+// maxLevelFt is FL999, the highest level SkyDemonConnect reads.
+const maxLevelFt = 99900
+
+// cruise is the cruise altitude in feet: general.initial_altitude, else
+// the highest of the navlog's fixes. CONFIRMED: SkyDemon takes a level
+// in feet, e.g. Level="2300", which is written always. UNCONFIRMED: how
+// SkyDemon itself writes a flight level.
+func cruise(initial number, highest int) (int, error) {
+	feet := highest
+	if initial.ok && initial.v >= 1 && initial.v <= maxLevelFt {
+		feet = int(math.Round(initial.v))
+	}
+
+	if feet < 1 || feet > maxLevelFt {
+		return 0, errLevel
+	}
+
+	return feet, nil
+}

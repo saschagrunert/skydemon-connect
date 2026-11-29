@@ -199,14 +199,15 @@ func TestCommandOpenLogWithoutLog(t *testing.T) {
 
 var errNoBrowser = errors.New("no browser")
 
-// File on VATSIM and Plan in SimBrief hand the click on, each its own;
-// without, with -no-route, nothing happens. A log that doesn't open is
-// told.
+// File on VATSIM, Plan in SimBrief and Import latest SimBrief plan hand
+// the click on, each its own, with the tray's report; without, nothing
+// happens. A log that doesn't open is told.
 func TestCommandVATSIM(t *testing.T) {
 	t.Parallel()
 
 	var (
 		filed, planned int
+		imported       int
 		shown          []string
 		opened         []string
 	)
@@ -215,7 +216,13 @@ func TestCommandVATSIM(t *testing.T) {
 		opts: Options{
 			Log: testutil.Log(t), VATSIM: func(func(string, bool)) { filed++ },
 			SimBrief: func(func(string, bool)) { planned++ }, LogPath: `C:\x.log`,
+			Import: func(report func(string, bool)) {
+				imported++
+
+				report("saved", false)
+			},
 		},
+		notes:     make(chan note, 1),
 		showError: func(text string) { shown = append(shown, text) },
 		open: func(u string) error {
 			opened = append(opened, u)
@@ -227,15 +234,23 @@ func TestCommandVATSIM(t *testing.T) {
 	clicked.command(idVATSIM)
 	clicked.command(idSimBrief)
 	clicked.command(idSimBrief)
+	clicked.command(idImport)
 	clicked.command(idLog)
 
-	clicked.opts.VATSIM, clicked.opts.SimBrief = nil, nil
+	clicked.opts.VATSIM, clicked.opts.SimBrief, clicked.opts.Import = nil, nil, nil
 	clicked.command(idVATSIM)
 	clicked.command(idSimBrief)
+	clicked.command(idImport)
 
-	if filed != 1 || planned != 2 || !slices.Equal(opened, []string{`C:\x.log`}) ||
+	if filed != 1 || planned != 2 || imported != 1 || !slices.Equal(opened, []string{`C:\x.log`}) ||
 		!slices.Equal(shown, []string{`Could not open the log C:\x.log.`}) {
-		t.Errorf("filed %d, planned %d, opened %q, shown %q", filed, planned, opened, shown)
+		t.Errorf("filed %d, planned %d, imported %d, opened %q, shown %q",
+			filed, planned, imported, opened, shown)
+	}
+
+	// The import's report waits for the tray's thread.
+	if n := <-clicked.notes; n != (note{text: "saved", isErr: false}) {
+		t.Errorf("note %+v", n)
 	}
 }
 
@@ -264,13 +279,40 @@ func TestReportNote(t *testing.T) {
 	reported.report("info", false)
 	reported.showNote()
 
-	// With a box open, a note isn't shown: boxes don't stack.
+	// With a box open, e.g. "being imported", a note waits for it to
+	// close: boxes don't stack, and the result isn't lost. Of two, the
+	// newer is shown.
 	reported.modal = true
-	reported.report("hidden", true)
+	reported.report("older", true)
+	reported.showNote()
+	reported.report("held", true)
 	reported.showNote()
 
 	if !slices.Equal(errs, []string{"first"}) || !slices.Equal(infos, []string{"info"}) {
 		t.Errorf("errors %q, information %q", errs, infos)
+	}
+
+	reported.modal = false
+	reported.showHeld()
+	reported.showHeld()
+
+	if !slices.Equal(errs, []string{"first", "held"}) {
+		t.Errorf("after the box: errors %q", errs)
+	}
+
+	// Quitting, a note, also one held, is only logged: no box opens as
+	// the app ends.
+	reported.modal = true
+	reported.report("held at the end", false)
+	reported.showNote()
+
+	reported.quitting = true
+	reported.showHeld()
+	reported.report("at the end", false)
+	reported.showNote()
+
+	if len(errs) != 2 || len(infos) != 1 {
+		t.Errorf("quitting: errors %q, information %q", errs, infos)
 	}
 
 	// What isn't shown is logged: a note dropped, or one without the
@@ -278,6 +320,9 @@ func TestReportNote(t *testing.T) {
 	for _, want := range []string{
 		"tray: not shown, another note waits: second",
 		"tray: not shown, the tray is closed: first",
+		"tray: not shown, a newer note came: older",
+		"tray: not shown, quitting: held at the end",
+		"tray: not shown, quitting: at the end",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("log %q, want %q", out.String(), want)

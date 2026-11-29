@@ -33,6 +33,13 @@ release, so please check with the latest one.
   do it there, logged in to VATSIM or signed in to your own SimBrief
   account. See
   [How the route gets there](docs/routes.md#how-the-route-gets-there).
+- Only when you click **Import latest SimBrief plan**, it sends your
+  SimBrief username or pilot ID, from `simbrief-user.txt`, to SimBrief
+  (`www.simbrief.com`), gets your latest plan back and saves it in
+  SkyDemon's routes folder, never over a file it didn't write or that
+  changed since, which it tells by its own record in
+  `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. See
+  [Importing from SimBrief](docs/routes.md#importing-from-simbrief).
 - It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
   and installs its package in MSFS 2024's Community folder.
 - Only with an openAIP API key set up, it asks openAIP for the data of

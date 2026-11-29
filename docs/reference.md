@@ -17,9 +17,10 @@ build it in
 
 The menu shows the status and where positions go (UDP addresses, the COM
 port), then [**File on VATSIM…**](routes.md#filing-on-vatsim),
-[**Plan in SimBrief…**](routes.md#planning-in-simbrief), **Start with
-MSFS**, **Open log** and **Quit**. An item is greyed out when it can't
-work, and says why:
+[**Plan in SimBrief…**](routes.md#planning-in-simbrief),
+[**Import latest SimBrief plan**](routes.md#importing-from-simbrief),
+**Start with MSFS**, **Open log** and **Quit**. An item is greyed out
+when it can't work, and says why:
 
 - **File on VATSIM…** and **Plan in SimBrief…** with `-no-route`
   ("SkyDemon routes are off");
@@ -31,7 +32,10 @@ work, and says why:
   ("can't find its own program file").
 
 Without a route saved, or with one that can't be read, **File on VATSIM…**
-and **Plan in SimBrief…** say so once clicked.
+and **Plan in SimBrief…** say so once clicked. **Import latest SimBrief
+plan** works also with `-no-route`, and says once clicked which file it
+saved, or why it couldn't, e.g. without
+`%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`.
 
 In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
 During an active pause (the Pause key) the last position keeps being sent,

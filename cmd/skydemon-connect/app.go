@@ -142,6 +142,10 @@ type running struct {
 	// tray, which gets what to tell instead, and simbrief SimBrief's
 	// dispatch page; nil with -no-route.
 	vatsim, simbrief func(report func(text string, isErr bool))
+	// importSimBrief imports the pilot's latest SimBrief plan into
+	// SkyDemon's routes, for the tray, also with -no-route: it only needs
+	// the routes folder.
+	importSimBrief func(report func(text string, isErr bool))
 }
 
 // simFunc runs the simulator connection: simconnect.Run, or a fake in
@@ -265,6 +269,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
 	startRoutes(ctx, &routes, c, &src, links, l)
 
+	imports := newSimBriefImport(c, l)
+
 	wg.Go(func() { f.Run(ctx) })
 	wg.Go(func() { runInput(ctx, f, c, src, quitWithMSFS, l) })
 
@@ -277,11 +283,12 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	// stop may run twice: deferred, and at logoff from the tray. The
 	// routes are waited for alongside the rest, so that the end takes
 	// routesWait at most, not shutdownWait more. A form being opened
-	// from the tray counts as theirs.
+	// from the tray counts as theirs, so does an import from SimBrief.
 	stop := sync.OnceFunc(func() {
 		cancel()
 		requestQuit()
 		routes.Go(links.forms.close)
+		routes.Go(imports.close)
 
 		var waits sync.WaitGroup
 
@@ -297,6 +304,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		destinations: destinationsOf(outs, f, c),
 		vatsim:       links.forms.forTray(vatsimTray(), c.noRoute),
 		simbrief:     links.forms.forTray(simbriefTray(), c.noRoute),
+
+		importSimBrief: imports.start,
 	}, nil
 }
 

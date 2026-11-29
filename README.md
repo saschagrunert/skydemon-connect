@@ -26,7 +26,9 @@ stop with MSFS. It also brings:
 - **SimBrief:** it opens SimBrief's dispatch page
   [filled in with the route](docs/routes.md#planning-in-simbrief), for
   your own SimBrief account; Navigraph Charts imports the plan from there.
-  Nothing is planned until you press Generate there.
+  Nothing is planned until you press Generate there. The other way round,
+  it [imports your latest SimBrief plan](docs/routes.md#importing-from-simbrief)
+  as a SkyDemon route, to fly a plan made in SimBrief with SkyDemon.
 
 Which simulators, SkyDemon devices and aircraft work: see
 [Questions](#questions).

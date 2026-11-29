@@ -57,6 +57,11 @@ type Options struct {
 	// page filled in with the newest route as VATSIM opens VATSIM's form.
 	// Nil, with -no-route, greys the item out.
 	SimBrief func(report func(text string, isErr bool))
+	// Import, called by "Import latest SimBrief plan", saves the pilot's
+	// latest SimBrief plan into SkyDemon's routes in the background, and
+	// hands what to tell, also on success, to report as VATSIM does. Nil
+	// greys the item out.
+	Import func(report func(text string, isErr bool))
 	// SessionEnd, if set, is called when Windows ends the session (logoff,
 	// shutdown): the process may be ended as soon as the tray handled
 	// that, so stop the work there; Run returns too, if there is time.
@@ -79,9 +84,11 @@ type tray struct {
 	// showError and showInfo show an error or information to the user in
 	// a box the tray window owns, or a test's own.
 	showError, showInfo func(string)
-	// notes are what File on VATSIM and Plan in SimBrief tell, for the
-	// tray's thread to show.
+	// notes are what File on VATSIM, Plan in SimBrief and Import latest
+	// SimBrief plan tell, for the tray's thread to show, and held the one
+	// that came while a box was open, shown once it closed.
 	notes chan note
+	held  heldNote
 	// window is hwnd for report, from other goroutines: 0 before the
 	// window is made and once it is destroyed.
 	window         atomic.Uintptr
@@ -114,6 +121,9 @@ type tray struct {
 	// ending: Windows is ending the session; the icon is left to it,
 	// since a call into Explorer, which is ending too, may stall.
 	ending bool
+	// quitting: the tray is ending, by Quit, MSFS closing or the session
+	// ending; notes are only logged.
+	quitting bool
 	// coInit: COM was initialised on the tray thread, to be undone.
 	coInit bool
 	// timer: the refresh timer is set, to be killed.
@@ -249,24 +259,21 @@ func (t *tray) destroy() {
 // open, the window is disabled and tray clicks are ignored.
 func (t *tray) ownedError(text string) {
 	t.modal = true
-	defer func() { t.modal = false }()
 
 	win.ShowErrorFor(t.hwnd, text)
+
+	t.modal = false
+	t.showHeld()
 }
 
 // ownedInfo is ownedError for information.
 func (t *tray) ownedInfo(text string) {
 	t.modal = true
-	defer func() { t.modal = false }()
 
 	win.ShowInfoFor(t.hwnd, text)
-}
 
-// note is what File on VATSIM or Plan in SimBrief tells, from the
-// goroutine it opens the form on.
-type note struct {
-	text  string
-	isErr bool
+	t.modal = false
+	t.showHeld()
 }
 
 // report hands a note to the tray's thread, from any goroutine, and lets
@@ -292,20 +299,51 @@ func (t *tray) report(text string, isErr bool) {
 	_, _, _ = procPostMessageW.Call(hwnd, wmNote, 0, 0)
 }
 
-// showNote shows the note waiting, in a box the window owns; with a box
-// open already, it is only logged, so that boxes don't stack.
+// showNote shows the note waiting, in a box the window owns. With a box
+// open already, it is held until that box closed, so that boxes don't
+// stack: e.g. an import's result after its "being imported".
 func (t *tray) showNote() {
 	select {
 	case n := <-t.notes:
-		switch {
-		case t.modal:
-			t.opts.Log.Printf("tray: not shown, a box is open: %s", n.text)
-		case n.isErr:
-			t.showError(n.text)
-		default:
-			t.showInfo(n.text)
+		switch routeNote(t.modal, t.quitting) {
+		case noteShown:
+			t.show(n)
+			t.showHeld()
+		case noteHeld:
+			if old := t.held.hold(n); old != nil {
+				t.opts.Log.Printf("tray: not shown, a newer note came: %s", old.text)
+			}
+		case noteLogged:
+			t.opts.Log.Printf("tray: not shown, quitting: %s", n.text)
 		}
 	default:
+	}
+}
+
+// show shows n in a box.
+func (t *tray) show(n note) {
+	if n.isErr {
+		t.showError(n.text)
+	} else {
+		t.showInfo(n.text)
+	}
+}
+
+// showHeld shows the note held while a box was open, if any, once none
+// is; quitting, it only logs it.
+func (t *tray) showHeld() {
+	if t.modal && !t.quitting {
+		return
+	}
+
+	n := t.held.take()
+
+	switch {
+	case n == nil:
+	case t.quitting:
+		t.opts.Log.Printf("tray: not shown, quitting: %s", n.text)
+	default:
+		t.show(*n)
 	}
 }
 
@@ -533,7 +571,8 @@ func (t *tray) session(message uint32, ending uintptr) uintptr {
 // which is ending too and may stall, while Windows waits for no one.
 func (t *tray) endSession() {
 	t.opts.Log.Printf("tray: Windows is ending the session")
-	t.ending = true
+	t.ending, t.quitting = true, true
+	t.showHeld()
 
 	if t.opts.SessionEnd != nil {
 		t.opts.SessionEnd()
@@ -542,8 +581,14 @@ func (t *tray) endSession() {
 	_, _, _ = procPostQuitMessage.Call(0)
 }
 
-// quit ends the message loop; Run's destroy then removes the icon.
-func (t *tray) quit() { _, _, _ = procPostQuitMessage.Call(0) }
+// quit ends the message loop; Run's destroy then removes the icon. No
+// more boxes are opened.
+func (t *tray) quit() {
+	t.quitting = true
+	t.showHeld()
+
+	_, _, _ = procPostQuitMessage.Call(0)
+}
 
 // loop runs the message loop until WM_QUIT, or GetMessage fails.
 func (t *tray) loop() error {
@@ -607,6 +652,8 @@ func (t *tray) showMenu() {
 		state.noSimBrief = routesOffText
 	}
 
+	state.noImport = t.opts.Import == nil
+
 	if state.canStart {
 		installs := t.installs()
 		state.msfsFound = len(installs) > 0
@@ -649,6 +696,8 @@ func (t *tray) command(cmd int) {
 		t.fileOnVATSIM()
 	case idSimBrief:
 		t.planInSimBrief()
+	case idImport:
+		t.importFromSimBrief()
 	case idQuit:
 		t.quit()
 	}
@@ -691,6 +740,14 @@ func (t *tray) fileOnVATSIM() {
 func (t *tray) planInSimBrief() {
 	if t.opts.SimBrief != nil {
 		t.opts.SimBrief(t.report)
+	}
+}
+
+// importFromSimBrief saves the pilot's latest SimBrief plan into
+// SkyDemon's routes, in the background.
+func (t *tray) importFromSimBrief() {
+	if t.opts.Import != nil {
+		t.opts.Import(t.report)
 	}
 }
 
