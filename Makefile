@@ -51,6 +51,17 @@ SIMCONNECT_SHA256 = 8f386401a990eb5dce561cd9ecebf4c3e7565f4501ed48e1785edf2467fe
 EULA_SHA256 = 8856e6201705a2e7b0097e9ab891f1e36c7944d52af1f5bcd4ceee6a3e69386c
 SDK_DIR := $(BUILD_DIR)/sdk-$(SDK_VERSION)
 
+# GeoNames' places of 500 people or more, which name SkyDemon's towns, see
+# internal/places. GeoNames makes cities500.zip anew each day, so there is
+# no checksum to pin: genplaces writes the SHA-256 of the one it got into
+# places.bin.gz, which SkyDemonConnect logs, and prints it in the build's
+# log. The file is made anew when its generator or format changes.
+GEONAMES_URL = https://download.geonames.org/export/dump/cities500.zip
+GEONAMES_ZIP := $(BUILD_DIR)/cities500.zip
+PLACES := $(BUILD_DIR)/places.bin.gz
+PLACES_SOURCES = $(filter-out %_test.go,$(wildcard internal/places/*.go internal/places/genplaces/*.go)) \
+	internal/openaip/names.go
+
 LDFLAGS := -s -w -H windowsgui -X main.version=$(VERSION)
 
 # The exe's icon and version resource, which Explorer, SmartScreen, the
@@ -148,21 +159,23 @@ $(BUILD_DIR)/go-winres$(EXE): tools/go.mod tools/go.sum
 	cd tools && $(HOST_GO) build -o ../$(BUILD_DIR)/go-winres$(EXE) github.com/tc-hib/go-winres
 
 .PHONY: bundle
-bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK (needs msiextract)
+bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK and the places (needs msiextract)
 
 # The entries get SOURCE_DATE_EPOCH, or else the commit's time, so the same
-# commit gives the same zip.
+# commit gives the same zip on the same day: places.bin.gz is of the day's
+# GeoNames data.
 # docs/reference.md and docs/routes.md keep their folder, so that the
 # README's links to them work. docs/development.md is for developers and
 # stays out: the shipped pages link it on GitHub.
 # The SDK files are checked again, as they may come from an earlier build;
 # on a mismatch they are removed, to be extracted anew.
-$(BUNDLE): $(BINARY) $(SDK_DIR)/SimConnect.dll README.md docs/reference.md docs/routes.md LICENSE NOTICE.md
+$(BUNDLE): $(BINARY) $(SDK_DIR)/SimConnect.dll $(PLACES) README.md docs/reference.md docs/routes.md \
+		LICENSE NOTICE.md
 	@( $(call check_sha256,$(SDK_DIR)/SimConnect.dll,$(SIMCONNECT_SHA256),keep) ) && \
 		( $(call check_sha256,$(SDK_DIR)/MSFS SDK EULA.pdf,$(EULA_SHA256),keep) ) || \
 		{ rm -f $(SDK_DIR)/SimConnect.dll "$(SDK_DIR)/MSFS SDK EULA.pdf"; exit 1; }
 	$(HOST_GO) run ./internal/zipfiles $@ "$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}" \
-		$(BINARY) $(SDK_DIR)/SimConnect.dll "$(SDK_DIR)/MSFS SDK EULA.pdf" README.md \
+		$(BINARY) $(SDK_DIR)/SimConnect.dll "$(SDK_DIR)/MSFS SDK EULA.pdf" $(PLACES) README.md \
 		docs/reference.md=docs/reference.md docs/routes.md=docs/routes.md \
 		LICENSE NOTICE.md
 
@@ -185,6 +198,18 @@ $(SDK_DIR)/SimConnect.dll:
 	cp "$(SDK_DIR)/files/MSFS 2024 SDK/SimConnect SDK/lib/SimConnect.dll" $(SDK_DIR)/
 	@$(call check_sha256,$(SDK_DIR)/SimConnect.dll,$(SIMCONNECT_SHA256))
 	rm -rf $(SDK_DIR)/msi $(SDK_DIR)/files $(SDK_DIR)/sdk.zip
+
+.PHONY: places
+places: $(PLACES) ## Make build/places.bin.gz of GeoNames' cities500, for the towns' names (needs curl)
+
+# The download goes once the file is made, which make bundle then takes.
+$(PLACES): $(PLACES_SOURCES)
+	@command -v curl >/dev/null || { echo "ERROR: make places needs curl" >&2; exit 1; }
+	@mkdir -p $(BUILD_DIR)
+	curl -sSfL --retry 3 -o $(GEONAMES_ZIP).part "$(GEONAMES_URL)"
+	mv $(GEONAMES_ZIP).part $(GEONAMES_ZIP)
+	$(HOST_GO) run ./internal/places/genplaces $(GEONAMES_ZIP) $@
+	rm -f $(GEONAMES_ZIP)
 
 .PHONY: verify-version
 # A host build with the same -X: go version -m can't check the exe itself,

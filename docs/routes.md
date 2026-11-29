@@ -3,7 +3,8 @@
 What happens to the route you last saved in SkyDemon on this PC: how
 SkyDemonConnect finds it and how it reaches the G1000, the TDS GTNXi, other
 avionics, the EFB app's pilot log with fuel and payload, VATSIM's flight
-plan form and SimBrief, how its points can get names from openAIP, and how
+plan form and SimBrief, how its points can get names from openAIP and its
+towns from GeoNames, and how
 a SimBrief plan becomes a SkyDemon route. See
 also the [README](../README.md), the [reference](reference.md) and
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
@@ -122,9 +123,10 @@ aren't carried over.
 
 Every other point becomes a user waypoint at its position. With no names
 in SkyDemon's route, unless they come
-[from openAIP](#names-from-openaip), the G1000 names it by what the point
-is there, numbered from 01 for each kind along the route, so the flight
-plan shows these instead of the names SkyDemon shows:
+[from openAIP](#names-from-openaip), or for a town
+[from GeoNames](#town-names-from-geonames), the G1000 names it by what
+the point is there, numbered from 01 for each kind along the route, so
+the flight plan shows these instead of the names SkyDemon shows:
 
 - `VRP01`, `VRP02`, …: a reporting point the sim has no waypoint for;
 - `AD01`, …: an aerodrome the sim has no airport for, e.g. a glider or
@@ -132,7 +134,7 @@ plan shows these instead of the names SkyDemon shows:
 - `NAV01`, …: a radio aid the sim has no VOR or NDB for, or whose search
   failed, see below;
 - `TWN01`, …: a point picked on a town, which SkyDemon shows by the
-  town's name, always, see above;
+  town's name, unless GeoNames names it, see above;
 - `USR01`, …: one of your own user waypoints in SkyDemon, always, see
   above: SkyDemon's route file has only its position, not its name;
 - `WPT01`, …: any other point, and one on the same navaid or waypoint as
@@ -445,6 +447,43 @@ The names are openAIP's data, © openAIP,
 CC BY-NC 4.0 (to be confirmed on openaip.net): non-commercial use, with
 attribution. SkyDemonConnect ships none of it: each user fetches it with
 their own key. SkyDemonConnect is not affiliated with openAIP.
+
+## Town names from GeoNames
+
+A point picked on a town, which SkyDemon shows by the town's name, is
+never matched to the sim's facilities or openAIP's, see
+[The G1000](#the-g1000), but gets a name from
+[GeoNames](https://www.geonames.org): the nearest of GeoNames' places of
+500 people or more within 1 km of SkyDemon's point. They are in
+`places.bin.gz` next to `SkyDemonConnect.exe`, as in the release zip, so
+this works offline, without a key or an account, and sends nothing
+anywhere. A town without a place within 1 km keeps `TWN01` and the like,
+as does every town without the file, e.g. an exe copied without it; the
+log then says once, at the start, `route: town names from GeoNames off`
+and why. Other points, also your own user waypoints, which keep
+`USR01` and the like, get no name from GeoNames.
+
+The names come as the route is read, with its first answer, also without
+an openAIP key, and don't make it a new route. A town gets GeoNames' name
+in full, made one line of at most 40 characters as openAIP's names are,
+and an ident made short alike, a word of the spelling alphabet to its
+letter too, e.g. `Mühlwiese an der Probe` becomes `MUHLW` and `Lima`
+`L`, which the G1000 and the EFB app take as they take
+[openAIP's](#names-from-openaip): the town's user waypoint is named by it,
+with a digit added where two would be the same. The ident is no official
+code, so [VATSIM's form](#filing-on-vatsim) and
+[SimBrief's page](#planning-in-simbrief) keep the town's coordinates. The
+log lists each town named and how far GeoNames' place was from SkyDemon's
+point. The EFB app's log shows the name below the point, with
+`Town names: © GeoNames (geonames.org), CC BY 4.0` below the legs, after
+openAIP's credit when it names other points.
+
+The places come from GeoNames' `cities500`, which is downloaded when the
+release is built, reduced to the places' names and positions: their data
+is © GeoNames, [www.geonames.org](https://www.geonames.org), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), see
+[NOTICE.md](../NOTICE.md). So the names are as new as the release.
+SkyDemonConnect is not affiliated with GeoNames.
 
 ## Filing on VATSIM
 

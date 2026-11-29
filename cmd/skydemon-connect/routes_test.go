@@ -67,6 +67,7 @@ func testEnv(installs exexml.Installs, running func() bool) routeEnv {
 		retry:    10 * time.Millisecond,
 		exitWait: 0,
 		namer:    nil,
+		towns:    nil,
 	}
 }
 

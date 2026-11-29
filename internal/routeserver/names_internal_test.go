@@ -79,3 +79,32 @@ func TestFormKeyCodes(t *testing.T) {
 		t.Errorf("key with a code %q, without %q", coded, key)
 	}
 }
+
+// A route's local names stay where names give none, also with none at
+// all, and give way where they give one.
+func TestWithLocalNames(t *testing.T) {
+	t.Parallel()
+
+	town := Name{Name: "Testhausen", Ident: "TESTH", Code: "", From: FromGeoNames}
+	r := &Route{
+		Points: []Point{{Type: "Town"}, {Type: "Town"}, {Type: "ReportingPoint"}},
+		local:  []Name{town, town, {}},
+	}
+
+	if got := withNames(
+		r,
+		nil,
+	); got.Points[0].Ident != "TESTH" || got.Points[1].Name != "Testhausen" ||
+		got.Points[0].NameFrom != FromGeoNames || got.Points[2].Name != "" ||
+		r.Points[0].Name != "" {
+		t.Errorf("local only %+v", got.Points)
+	}
+
+	echo := Name{Name: "ECHO", Ident: "E", Code: "", From: FromOpenAIP}
+
+	got := withNames(r, []Name{{}, echo, echo})
+	if got.Points[0].Ident != "TESTH" || got.Points[1].Ident != "E" ||
+		got.Points[1].NameFrom != FromOpenAIP || got.Points[2].Ident != "E" {
+		t.Errorf("both %+v", got.Points)
+	}
+}

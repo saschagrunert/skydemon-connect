@@ -33,7 +33,11 @@ image with podman, or `CONTAINER_RUNTIME=docker`);
 `make format` run Prettier in a node container and need podman (or
 `CONTAINER_RUNTIME=docker`); `make bundle` builds the release zip,
 downloading the 650 MB MSFS SDK installer, and needs curl, unzip and
-`msiextract` from msitools.
+`msiextract` from msitools. It also downloads GeoNames' `cities500.zip`,
+about 14 MB, to make the towns' `places.bin.gz` of it (`make places`
+alone), about 3 MB, which holds the download's SHA-256, also printed.
+GeoNames makes the zip anew each day, so a rebuild of the same commit on
+another day differs in `places.bin.gz`, and so in the release zip.
 
 Every push to `main` builds the zip as well, and so do the weekly and
 on-demand `ci` runs of `main`: each run keeps it for 30 days as an

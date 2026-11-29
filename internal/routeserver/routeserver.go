@@ -79,20 +79,30 @@ type Point struct {
 	// UserWaypoint, and name a user waypoint by it.
 	Type string `json:"type"`
 	// Name is the point's name from openAIP in full, e.g. "ECHO (EDQD)",
-	// and Ident a short one for the avionics, e.g. "E": see NameRoutes.
-	// Both are left out until the names came, and for a point without.
+	// or a town's from GeoNames, and Ident a short one for the avionics,
+	// e.g. "E": see NameRoutes and SetLocalNamer. Both are left out until
+	// the names came, and for a point without.
 	Name  string `json:"name,omitempty"`
 	Ident string `json:"ident,omitempty"`
+	// NameFrom is whose the name is, FromOpenAIP or FromGeoNames, for the
+	// EFB app to credit.
+	NameFrom string `json:"nameFrom,omitempty"`
 	// Code is the Ident where it is the point's official code, an
 	// airport's ICAO code or a navaid's identifier, for VATSIM's form
 	// and SimBrief's page only: "" for an Ident made up from the name.
 	Code string `json:"-"`
 }
 
-// Name is a point's name, ident and code, see Point.
+// Name is a point's name, ident, code and whose it is, see Point.
 type Name struct {
-	Name, Ident, Code string
+	Name, Ident, Code, From string
 }
+
+// Whose a name is, see Point.NameFrom.
+const (
+	FromOpenAIP  = "openaip"
+	FromGeoNames = "geonames"
+)
 
 // Namer names a route's points, one Name for each, empty for a point it
 // has no name for.
@@ -189,6 +199,8 @@ type Route struct {
 
 	// plan is the route as read, for VATSIM's form and SimBrief's page.
 	plan flightplan.Route
+	// local are the names of SetLocalNamer, nil without.
+	local []Name
 }
 
 // file is what the newest route was read from, to read it only once.
@@ -277,8 +289,9 @@ type Server struct {
 	toName chan *Route
 	named  namedRoute
 	naming string
-	// namer is NameRoutes', nil before.
+	// namer is NameRoutes', nil before, and local SetLocalNamer's.
 	namer *Namer
+	local func(points []Point) []Name
 }
 
 // namedRoute is the names of a route's points, by the route's ID, and
@@ -318,6 +331,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		named:       namedRoute{id: "", names: nil, done: false},
 		naming:      "",
 		namer:       nil,
+		local:       nil,
 
 		writeTimeout: writeTimeout,
 	}
@@ -478,6 +492,17 @@ func (s *Server) SetNamer(namer *Namer) {
 	defer s.mu.Unlock()
 
 	s.namer = namer
+}
+
+// SetLocalNamer lets the server name routes' points with local as each
+// is read, from what is on this PC only, e.g. towns from a file: at once,
+// with mu held, which the requests wait for. Where SetNamer's namer names
+// a point too, its name goes first. Call it before serving.
+func (s *Server) SetLocalNamer(local func(points []Point) []Name) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.local = local
 }
 
 // NameRoutes names the points of the newest route with SetNamer's namer
@@ -695,6 +720,11 @@ func (s *Server) loadLocked(f file, changed bool) {
 
 	if s.route != nil {
 		s.route.SavedAt = f.mod.UnixMilli()
+
+		if s.local != nil {
+			s.route.local = s.local(s.route.Points)
+			s.route = withNames(s.route, nil)
+		}
 	}
 
 	s.aircraft = s.aircraftNow()
@@ -823,18 +853,30 @@ func (s *Server) setNames(id string, names []Name, done bool) bool {
 	return true
 }
 
-// withNames is a copy of r with names: r may be being sent.
+// withNames is a copy of r with names, and its local names for the
+// points names gives none: r may be being sent.
 func withNames(r *Route, names []Name) *Route {
 	named := *r
 	named.Points = slices.Clone(r.Points)
 
-	for i, name := range names {
-		if i >= len(named.Points) {
-			break
+	for i := range named.Points {
+		var (
+			name Name
+			has  bool
+		)
+
+		if i < len(names) {
+			name, has = names[i], true
 		}
 
-		named.Points[i].Name, named.Points[i].Ident, named.Points[i].Code = name.Name,
-			name.Ident, name.Code
+		if name.Name == "" && i < len(r.local) {
+			name, has = r.local[i], true
+		}
+
+		if has {
+			p := &named.Points[i]
+			p.Name, p.Ident, p.Code, p.NameFrom = name.Name, name.Ident, name.Code, name.From
+		}
 	}
 
 	return &named
@@ -1053,6 +1095,7 @@ func load(path, aircraftDir string) (*Route, error) {
 
 		FuelUnitAssumed: !plan.FuelUnitKnown,
 		plan:            plan,
+		local:           nil,
 	}
 
 	if plan.FuelMass {

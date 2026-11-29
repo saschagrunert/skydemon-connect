@@ -68,6 +68,9 @@ type routeEnv struct {
 	retry, exitWait time.Duration
 	// namer names the routes' points, nil for none: openAIPNamer's.
 	namer func(*log.Logger) *routeserver.Namer
+	// towns names the routes' towns as they are read, nil for none:
+	// townNamer's.
+	towns func(*log.Logger) func([]routeserver.Point) []routeserver.Name
 }
 
 // runRoutes brings the plugin up to date in each MSFS 2024 installation,
@@ -81,6 +84,9 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		exitWait: msfsExitWait,
 		namer: func(l *log.Logger) *routeserver.Namer {
 			return openAIPNamer(appDir(), os.Getenv, airportsOf(links.forms), l)
+		},
+		towns: func(l *log.Logger) func([]routeserver.Point) []routeserver.Name {
+			return townNamer(placesPath(), l)
 		},
 	})
 }
@@ -124,6 +130,13 @@ func runRoutesWith(
 	}
 
 	srv := routeserver.New(dir, id, l)
+
+	// The towns' names are on this PC, and go with a route at once.
+	if env.towns != nil {
+		if towns := env.towns(l); towns != nil {
+			srv.SetLocalNamer(towns)
+		}
+	}
 
 	// The names kept go with a route's first answer, the others come
 	// later, if at all: the routes go out without them meanwhile.
