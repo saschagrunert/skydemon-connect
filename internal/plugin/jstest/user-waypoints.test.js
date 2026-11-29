@@ -254,7 +254,7 @@ test("facilitiesOf: user waypoints by kind, a run on one fix as WPT", async () =
       facLoader(SIM),
       ROUTE,
     );
-    assert.equal(failed, false);
+    assert.equal(failed, 0);
     assert.deepEqual(
       plain(facs.map((f) => (f ? f.icao.substring(7).trim() : null))),
       ["EDAA", null, "ABC", null, null, null, null, null, null, null, "EDBB"],
@@ -379,7 +379,7 @@ test("loadV1: the user waypoints by kind, of the route's ICAO strings", async ()
   // More than 1295 of one kind: refused before the flight plan is emptied.
   log.length = 0;
   plan.legs[0].user = null;
-  await assert.rejects(loadV1(m, ROUTE, plan), /more than 1295 points/);
+  await assert.rejects(loadV1(m, ROUTE, plan), /too many points/);
   assert.deepEqual(log, []);
 });
 
@@ -528,8 +528,18 @@ test("the EFB names the points as the G1000, in the log and to the avionics", as
     html,
   );
 
-  // The avionics get positions named so.
-  const r = app.avionicsRoute(ROUTE, facs, idents);
+  // The avionics get positions named so, and a cruise at a flight level
+  // as the level, as the framework's JS_FlightAltitude has it.
+  const r = app.avionicsRoute(
+    Object.assign({}, ROUTE, { levelFt: 5500, flightLevel: true }),
+    facs,
+    idents,
+  );
+  assert.deepEqual(plain(r.cruiseAltitude), {
+    __Type: "JS_FlightAltitude",
+    altitude: 55,
+    isFlightLevel: true,
+  });
   assert.deepEqual(
     r.enroute.map((leg) => (leg.hasLatLon ? leg.name : leg.fixIcao.ident)),
     names.slice(1, -1),

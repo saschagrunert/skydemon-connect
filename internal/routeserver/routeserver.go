@@ -224,6 +224,9 @@ type Server struct {
 	lookedAt time.Time
 	loadedAt time.Time
 	retryIn  time.Duration
+	// reason is why there is no route, for the plugins, "" with one or
+	// none saved yet: see reasonFor.
+	reason string
 	// served is the ID last served to each client, logged once.
 	served map[string]string
 	// refused are the origins logged as refused.
@@ -257,6 +260,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		route:       nil,
 		err:         nil,
 		lookedAt:    time.Time{},
+		reason:      "",
 		served:      map[string]string{},
 		refused:     map[string]bool{},
 
@@ -306,8 +310,8 @@ func (s *Server) RunOn(ctx context.Context, addr string) error {
 }
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
-// and POST /vatsim, see FileHeader; 403 to a web page: see accept. A
-// request with a body, which neither has, gets 400.
+// see notFound, and POST /vatsim, see FileHeader; 403 to a web page: see
+// accept. A request with a body, which neither has, gets 400.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The server has no read timeout, which would cut /vatsim's answer
 	// short: a body declared but never sent would hold the connection
@@ -337,7 +341,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// curl isn't the G1000. A web page's request without an origin, as an
 	// image's, would pass for it otherwise; the plugin's carries one, as
 	// it reads the answer.
-	var route *Route
+	var (
+		route  *Route
+		reason string
+	)
 
 	query := r.URL.Query()
 	if query.Has("plugin") && strings.HasPrefix(r.Header.Get("Origin"), "coui://") {
@@ -350,13 +357,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(G1000Header, "1")
 		}
 
-		route = s.current(client)
+		route, reason = s.current(client)
 	} else {
-		route = s.cachedRoute()
+		route, reason = s.cachedRoute()
 	}
 
 	if route == nil {
-		http.NotFound(w, r)
+		notFound(w, reason)
 
 		return
 	}
@@ -368,6 +375,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Printf("route: send: %v", err)
 	}
+}
+
+// notFound answers that there is no route, with why as JSON, e.g.
+// {"reason":"can't read the route saved last, …"}: "" for none saved yet.
+// The plugins say it once, after "SkyDemonConnect: ".
+func notFound(w http.ResponseWriter, reason string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusNotFound)
+
+	_ = json.NewEncoder(w).Encode(struct { //nolint:errchkjson // a string
+		Reason string `json:"reason"`
+	}{reason})
 }
 
 // Watch calls changed with the newest route whenever it changes, looking
@@ -491,9 +511,9 @@ func (s *Server) fromPlugin(client, id, origin string) bool {
 	return g1000
 }
 
-// current is the newest route for a client, nil without one, and logs
-// what changed.
-func (s *Server) current(client string) *Route {
+// current is the newest route for a client, nil without one, and why
+// not, see reasonFor, and logs what changed.
+func (s *Server) current(client string) (*Route, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -503,7 +523,7 @@ func (s *Server) current(client string) *Route {
 		s.log.Printf("route: %q, %d points, for %s", route.Name, len(route.Points), client)
 	}
 
-	return route
+	return route, s.reason
 }
 
 // newestRoute is the newest route, nil without one, read again only when
@@ -515,17 +535,17 @@ func (s *Server) newestRoute() *Route {
 	return s.newestLocked()
 }
 
-// cachedRoute is the route looked up last, nil without one, unless that
-// was more than cacheFor ago: newestRoute then.
-func (s *Server) cachedRoute() *Route {
+// cachedRoute is the route looked up last, nil without one, and why not,
+// unless that was more than cacheFor ago: newestRoute then.
+func (s *Server) cachedRoute() (*Route, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !s.lookedAt.IsZero() && time.Since(s.lookedAt) < cacheFor {
-		return s.route
+	if s.lookedAt.IsZero() || time.Since(s.lookedAt) >= cacheFor {
+		s.newestLocked()
 	}
 
-	return s.newestLocked()
+	return s.route, s.reason
 }
 
 // newestLocked is newestRoute, with mu held.
@@ -540,6 +560,7 @@ func (s *Server) newestLocked() *Route {
 
 		s.err, s.route, s.read = err, nil, file{mod: time.Time{}, path: "", size: 0}
 		s.aircraft = aircraftState{folder: time.Time{}, file: time.Time{}, size: 0}
+		s.reason = reasonFor("", err)
 
 		return nil
 	}
@@ -572,6 +593,7 @@ func (s *Server) loadLocked(f file, changed bool) {
 	}
 
 	s.aircraft = s.aircraftNow()
+	s.reason = reasonFor(f.path, s.err)
 
 	switch {
 	case s.err == nil:
@@ -582,6 +604,22 @@ func (s *Server) loadLocked(f file, changed bool) {
 }
 
 var errNoRoutes = errors.New("no saved SkyDemon route yet")
+
+// reasonFor is why there is no route, short for the MFD, by the error of
+// the routes folder, or of the file at path: "" for none, or none saved
+// yet. The log has the folder or the file.
+func reasonFor(path string, err error) string {
+	switch {
+	case err == nil, errors.Is(err, errNoRoutes):
+		return ""
+	case path != "":
+		return "the route saved last can't be read: see the log"
+	case errors.Is(err, fs.ErrNotExist):
+		return "SkyDemon's Routes folder not found"
+	default:
+		return "SkyDemon's Routes folder can't be read: see the log"
+	}
+}
 
 // maxDepth is how deep below dir routes are looked for: SkyDemon's route
 // folders, and folders in them.

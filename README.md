@@ -143,8 +143,10 @@ starts with a wrong option in `exe.xml` quits and logs why to a
   G1000 NXi, and the route must be saved in SkyDemon on this PC. On the
   ground, it loads by itself only within 5 NM of the route's start;
   elsewhere, only a route saved during the flight is offered, and the MFD
-  asks first. **Open log**'s `route:` lines say where routes go and what
-  happened to the plugin; `-no-route` turns routes off. See
+  asks first. For one saved before the flight the MFD says so: save it
+  again to have it offered. **Open log**'s `route:` lines say where
+  routes go and what happened to the plugin; `-no-route` turns routes
+  off. See
   [The G1000](docs/routes.md#the-g1000).
 - **The EFB app isn't there:** if MSFS hasn't restarted since
   SkyDemonConnect first started, restart it once: MSFS loads the app only

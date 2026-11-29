@@ -55,6 +55,14 @@ function app(values, globals) {
       "within",
       "fetchWithin",
       "Sender",
+      "loadsHtml",
+      "timesHtml",
+      "liveHtml",
+      "profileHtml",
+      "facilityInfo",
+      "routeName",
+      "headingFor",
+      "noTimes",
     ],
   );
 }
@@ -63,17 +71,44 @@ test("kindOf: the kind of seat or hold of a name", () => {
   const { kindOf } = app();
   for (const [name, kind] of [
     ["Pilot", "pilot"],
+    ["TT:MENU.PAYLOAD.PILOT", "pilot"],
     ["Co-Pilot", "front"],
+    ["TT:MENU.PAYLOAD.COPILOT", "front"],
     ["Front Passenger", "front"],
-    ["Row 1 Left", "rear-left"],
+    ["TT:MENU.PAYLOAD.FRONT_PASSENGER", "front"],
+    ["Front row", "front"],
+    ["Front seat left", "front"],
+    // The first row is the front one, unless the names have those apart.
+    ["Row 1", "front"],
+    ["Row 1 seats", "front"],
+    ["1st row", "front"],
+    ["Row 1 Left", "front"],
+    ["Row 10", "rear"],
     ["Rear seat right", "rear-right"],
+    ["TT:MENU.PAYLOAD.REAR_PASSENGER_LEFT", "rear-left"],
     ["Rear Passengers", "rear"],
+    ["Back Seat", "rear"],
+    ["Row 2", "rear"],
     ["Passenger 3", "passenger"],
+    ["Seat 1", "passenger"],
     ["Baggage", "baggage"],
+    ["TT:MENU.PAYLOAD.BAGGAGE_1", "baggage"],
     ["Main Fuel Tank", null],
     ["Avionics", null],
   ]) {
     assert.equal(kindOf(name), kind, name);
+  }
+  // Behind the pilot and front seats, as in SkyDemon's DA40 or a Caravan's
+  // cabin, the first row is a rear one.
+  for (const [name, kind] of [
+    ["Row 1 Left", "rear-left"],
+    ["TT:MENU.PAYLOAD.ROW_1_RIGHT", "rear-right"],
+    ["Row 1", "rear"],
+    ["1st row", "rear"],
+    ["Front row", "front"],
+    ["Pilot", "pilot"],
+  ]) {
+    assert.equal(kindOf(name, true), kind, name + ", behind");
   }
 });
 
@@ -83,8 +118,14 @@ test("rowOf: a row of seats planned as one", () => {
     ["Pilot & passenger", "front"],
     ["Pilot and co-pilot", "front"],
     ["Front seats", "front"],
+    ["Front row", "front"],
+    ["Row 1", "front"],
+    ["Row 1 seats", "front"],
+    ["1st row", "front"],
     ["Rear seats", "rear"],
     ["Row 2", "rear"],
+    ["Row 2 seats", "rear"],
+    ["2nd row", "rear"],
     ["Bench", "rear"],
     ["Pilot", null],
     ["Row 1 Left", null],
@@ -92,6 +133,8 @@ test("rowOf: a row of seats planned as one", () => {
   ]) {
     assert.equal(rowOf(name), row, name);
   }
+  assert.equal(rowOf("Row 1", true), "rear");
+  assert.equal(rowOf("Front seats", true), "front");
 });
 
 // A Cessna's tanks and stations, legacy fuel system.
@@ -277,6 +320,8 @@ function tracker(state) {
         return state.lat || 0;
       case "PLANE LONGITUDE":
         return state.lon || 0;
+      case "GPS GROUND TRUE TRACK":
+        return state.track === undefined ? NaN : state.track;
       default:
         return 0;
     }
@@ -535,15 +580,19 @@ test("routeHtml: the pilot log with planned, live and passed columns", () => {
   };
   const html = routeHtml(d, live);
   for (const text of [
+    "<td>Track °T</td><td>Dist NM</td><td>TAS kt</td>",
+    "<td>Leg fuel L</td>",
+    "<td>Fuel left L</td>",
     "<td>FL55</td>",
     "<td>4,500 ft</td>",
+    "<td>090</td><td>60</td><td>120</td>",
     "<td>ATA</td>",
     "<td>0:30</td>",
-    "<td>15.0 L</td>",
+    "<td>15.0</td>",
     "<td>1:00</td>",
-    "<td>30.0 L</td>",
+    "<td>30.0</td>",
     "<td>00:50Z</td>",
-    "<td>37.9 L</td>",
+    "<td>37.9</td>",
   ]) {
     assert.ok(html.includes(text), text + " in " + html);
   }
@@ -698,4 +747,1025 @@ test("Sender: the live log and Load go with the route the page shows", async () 
   values["SIM ON GROUND"] = 0;
   s.showCanLoad();
   assert.equal(s.canLoad.get(), false);
+});
+
+test("loadPlan: SkyDemon's DA40, its row 1 behind the front seats", () => {
+  const values = Object.assign({}, C172, {
+    "PAYLOAD STATION COUNT": 5,
+    "PAYLOAD STATION NAME:1": "TT:MENU.PAYLOAD.PILOT",
+    "PAYLOAD STATION NAME:2": "TT:MENU.PAYLOAD.FRONT_PASSENGER",
+    "PAYLOAD STATION NAME:3": "TT:MENU.PAYLOAD.REAR_PASSENGER_LEFT",
+    "PAYLOAD STATION NAME:4": "TT:MENU.PAYLOAD.REAR_PASSENGER_RIGHT",
+    "PAYLOAD STATION NAME:5": "TT:MENU.PAYLOAD.BAGGAGE",
+  });
+  const { loadPlan } = app(values);
+  const plan = loadPlan({
+    fuelUnit: "L",
+    loads: [
+      { name: "Pilot", fuel: false, amount: 80 },
+      { name: "Front Passenger", fuel: false, amount: 70 },
+      { name: "Row 1 Left", fuel: false, amount: 60 },
+      { name: "Row 1 Right", fuel: false, amount: 50 },
+      { name: "Baggage", fuel: false, amount: 12.5 },
+    ],
+  });
+  assert.deepEqual(plain(plan.stations.map((s) => [s.index, s.kg])), [
+    [1, 80],
+    [2, 70],
+    [3, 60],
+    [4, 50],
+    [5, 12.5],
+  ]);
+  assert.deepEqual(plain(plan.others), []);
+});
+
+test("loadPlan: an aircraft whose first row is its front seats", () => {
+  const values = {
+    "PAYLOAD STATION COUNT": 4,
+    "PAYLOAD STATION NAME:1": "Row 1 Left",
+    "PAYLOAD STATION NAME:2": "Row 1 Right",
+    "PAYLOAD STATION NAME:3": "Row 2 Left",
+    "PAYLOAD STATION NAME:4": "Row 2 Right",
+  };
+  const { loadPlan } = app(values);
+  // The front row's weight goes onto the front, the pilot too.
+  let plan = loadPlan({
+    loads: [
+      { name: "Front row", fuel: false, amount: 160 },
+      { name: "Row 2", fuel: false, amount: 100 },
+    ],
+  });
+  assert.deepEqual(plain(plan.stations.map((s) => [s.index, s.kg])), [
+    [1, 80],
+    [2, 80],
+    [3, 50],
+    [4, 50],
+  ]);
+  plan = loadPlan({ loads: [{ name: "Pilot", fuel: false, amount: 80 }] });
+  assert.deepEqual(plain(plan.stations.map((s) => [s.index, s.kg])), [[1, 80]]);
+});
+
+test("loadPlan: the aircraft's own payload on stations the plan leaves", () => {
+  const values = Object.assign({}, C172, {
+    // The sim's default front passenger, 170 lb.
+    "PAYLOAD STATION WEIGHT:2": 170,
+    "PAYLOAD STATION WEIGHT:4": 0.5,
+  });
+  const { loadPlan } = app(values);
+  const plan = loadPlan({
+    loads: [{ name: "Pilot", fuel: false, amount: 80 }],
+  });
+  assert.deepEqual(
+    plain(plan.others).map((s) => [s.index, s.name, Math.round(s.kg)]),
+    [[2, "Front passenger", 77]],
+  );
+});
+
+test("loadedText: fuel without tanks, one station, the aircraft's own kept", () => {
+  const values = {
+    "PAYLOAD STATION COUNT": 2,
+    "PAYLOAD STATION NAME:1": "Pilot",
+    "PAYLOAD STATION NAME:2": "Copilot",
+    "PAYLOAD STATION WEIGHT:2": 170,
+    "E:ZULU TIME": 3600,
+  };
+  const { loadPlan, loadedText } = app(values);
+  const plan = loadPlan({
+    fuelUnit: "L",
+    loads: [
+      { name: "Fuel", fuel: true, amount: 100 },
+      { name: "Pilot", fuel: false, amount: 80 },
+    ],
+  });
+  assert.equal(plan.fuel, null);
+  assert.equal(plan.noTanks, true);
+  values["PAYLOAD STATION WEIGHT:1"] = 80 * 2.20462262;
+  const loaded = loadedText(plan);
+  assert.equal(loaded.ok, false);
+  assert.equal(
+    loaded.text,
+    "Loaded at 01:00Z: fuel not loaded: no tanks found; payload on 1 station;" +
+      " the aircraft's own payload kept, not in the plan: Copilot 77 kg",
+  );
+});
+
+test("loadsHtml: fuel, endurance, payloads, the aircraft's own, escaped", () => {
+  const values = Object.assign({}, C172, { "PAYLOAD STATION WEIGHT:2": 170 });
+  const { loadPlan, loadsHtml } = app(values);
+  const route = {
+    // Not SkyDemonConnect's units: never HTML.
+    fuelUnit: "<b>L</b>",
+    performance: {
+      taxiFuel: 5,
+      entries: [{ levelFt: 0, kt: 100, burn: 30 }],
+    },
+    levelFt: 3000,
+    loads: [
+      { name: "Fuel", fuel: true, amount: 95 },
+      { name: "Pilot", fuel: false, amount: 80 },
+      { name: "<b>Dog</b>", fuel: false, amount: 5 },
+    ],
+  };
+  const html = loadsHtml({ route, plan: loadPlan(route) });
+  assert.ok(!html.includes("<b>"), html);
+  for (const text of [
+    "<td>Fuel</td><td>95 L (25.1 gal)</td>",
+    "into 2 of 2 tanks",
+    "<td>Endurance</td><td>3:00 h</td>",
+    "after 5 L taxi fuel",
+    '<td>Pilot</td><td>80 kg</td><td class="sdc-dim">→ Pilot</td>',
+    "&lt;b&gt;Dog&lt;/b&gt;",
+    "no such seat",
+    "<td>Front passenger</td><td>77 kg</td>",
+    "the aircraft's own, not in the plan: kept by Load",
+  ]) {
+    assert.ok(html.includes(text), text + " in " + html);
+  }
+
+  // Without tanks.
+  const none = Object.assign({}, route, { fuelUnit: "kg" });
+  const plan = loadPlan(none);
+  plan.fuel = null;
+  assert.match(loadsHtml({ route: none, plan }), /no tanks found/);
+});
+
+test("timesHtml: the block times, and the flight and block time", () => {
+  const { timesHtml, noTimes } = app();
+  assert.equal(timesHtml(noTimes()), "");
+  const t = Object.assign(noTimes(), {
+    engineStart: 36000,
+    offBlocks: 36300,
+    takeoff: 36600,
+    landing: 40200,
+  });
+  const html = timesHtml(t);
+  assert.ok(
+    html.includes(
+      "<td>10:00Z</td><td>10:05Z</td><td>10:10Z</td><td>11:10Z</td><td>-</td><td>-</td><td>1:00</td><td>-</td>",
+    ),
+    html,
+  );
+  // Over midnight.
+  t.onBlocks = 600;
+  t.offBlocks = 86000;
+  assert.match(timesHtml(t), /<td>0:17<\/td><\/tr>/);
+});
+
+test("liveHtml: speed, fuel, flow, wind and the heading to steer", () => {
+  const { liveHtml } = app();
+  assert.equal(liveHtml(null, "L"), "");
+  const live = {
+    gs: 101.4,
+    fob: 20,
+    flow: 8,
+    lbsPerGallon: 6,
+    wind: { dir: 270, kt: 15.2 },
+    heading: { deg: 93, mag: true },
+  };
+  assert.equal(
+    liveHtml(live, "L"),
+    "GS 101 kt · fuel 75.7 L (20.0 gal) on board · 30.3 L/h (8.0 gal/h)" +
+      " · wind 270°T 15 kt · HDG 093°M on this leg",
+  );
+  live.wind = { dir: 0, kt: 0.2 };
+  live.heading = null;
+  live.flow = 0;
+  assert.equal(
+    liveHtml(live, "kg"),
+    "GS 101 kt · fuel 54.4 kg (20.0 gal) on board · wind calm",
+  );
+});
+
+test("headingFor: into the wind, none too slow or too windy", () => {
+  const { headingFor } = app();
+  const p = { lat: 0, lon: 0 };
+  // Wind from the right: steer right of the track, without a variation
+  // true.
+  const h = headingFor(90, { dir: 180, kt: 20 }, 100, p);
+  assert.equal(h.mag, false);
+  assert.equal(h.deg, 102);
+  assert.equal(headingFor(90, { dir: 90, kt: 20 }, 100, p).deg, 90);
+  assert.equal(headingFor(90, { dir: 180, kt: 20 }, 10, p), null);
+  assert.equal(headingFor(90, { dir: 180, kt: 120 }, 100, p), null);
+});
+
+test("profileHtml: the cruise as planned, true or indicated, the climb and descent", () => {
+  const { profileHtml } = app();
+  const route = {
+    fuelUnit: "L",
+    levelFt: 4500,
+    performance: {
+      cruise: "<i>65 %</i>",
+      trueAirspeed: false,
+      entries: [{ levelFt: 0, kt: 105, burn: 30 }],
+      climbFpm: 700,
+      climbFpmCeiling: 300,
+      ceilingFt: "<img src=x>",
+      climbKias: 75,
+      descentFpm: 500,
+      descentKias: 90,
+    },
+  };
+  const html = profileHtml(route);
+  assert.ok(!html.includes("<i>") && !html.includes("<img"), html);
+  assert.ok(
+    html.includes(
+      "Cruise &lt;i&gt;65 %&lt;/i&gt;: 105 KIAS, 30.0 L/h (7.9 gal/h) at 4,500 ft",
+    ),
+    html,
+  );
+  assert.ok(html.includes("Descent 500 fpm at 90 KIAS"), html);
+  assert.equal(profileHtml({ performance: null }), "");
+});
+
+test("routeHtml: units in the headings, short legs, rem, ATD, fuel below 0", () => {
+  const { routeHtml, legsOf } = app();
+  const route = {
+    id: "r",
+    name: "<b>Test</b>",
+    fuelUnit: "L",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 0.005, levelFt: 1000 },
+      { lat: 0, lon: 1.005, levelFt: 1000 },
+    ],
+    loads: [{ name: "Fuel", fuel: true, amount: 18 }],
+    performance: {
+      trueAirspeed: false,
+      taxiFuel: 2,
+      entries: [{ levelFt: 0, kt: 100, burn: 30 }],
+    },
+  };
+  const d = { route, legs: legsOf(route, [null, null, null]) };
+  const live = {
+    routeId: "r",
+    legIndex: 2,
+    lbsPerGallon: 6,
+    at: [null, null, { ete: 600, eta: 3600, fuel: -1 }],
+    passed: [3000, 3060, null],
+  };
+  const html = routeHtml(d, live);
+  assert.ok(html.includes("&lt;b&gt;Test&lt;/b&gt;"), html);
+  for (const text of [
+    // 0.3 NM to a tenth, at the true airspeed of 100 KIAS at 1000 ft.
+    "<td>0.3</td><td>102</td>",
+    // 18 L, less 2 L to taxi, less the legs'.
+    '<div class="sdc-pos">16.0 rem</div>',
+    '<div class="sdc-pos">15.9 rem</div>',
+    '<span class="sdc-low">-1.7 rem</span>',
+    '<tr class="sdc-passed"><td class="sdc-to">N0000.0 E00000.0</td>',
+    '<span class="sdc-dim">ATD</span> 00:50Z',
+    '<span class="sdc-low">-3.8</span>',
+  ]) {
+    assert.ok(html.includes(text), text + " in " + html);
+  }
+});
+
+test("routeHtml: frequencies and elevations below the idents", () => {
+  const { routeHtml, legsOf, facilityInfo } = app();
+  const airport = {
+    icao: "A      EDDP ",
+    lat: 0,
+    lon: 0,
+    altitude: 141,
+    runways: [{ elevation: 140 }],
+    frequencies: [
+      { type: 1, freqMHz: 126.105, name: "ATIS" },
+      { type: 6, freqMHz: 121.1, name: "TWR" },
+    ],
+  };
+  const afis = {
+    icao: "A      EDAQ ",
+    altitude: 30.48,
+    frequencies: [{ type: 4, freqMHz: 122.6, name: "Halle Info" }],
+  };
+  const vor = { icao: "VED    LEG  ", freqMHz: 115.95, lat: 0, lon: 1 };
+  const ndb = { icao: "NEB    HAL  ", freqMHz: 345, lat: 0, lon: 2 };
+  assert.equal(facilityInfo(airport), "TWR 121.10 · ATIS 126.105 · 463 ft");
+  assert.equal(facilityInfo(afis), "AFIS 122.60 · 100 ft");
+  assert.equal(facilityInfo(vor), "115.95");
+  assert.equal(facilityInfo(ndb), "345 kHz");
+  assert.equal(facilityInfo({ icao: "WED    ERUKI" }), "");
+
+  const route = {
+    id: "r",
+    name: "Test",
+    points: [
+      { lat: 0, lon: 0, aerodrome: true },
+      { lat: 0, lon: 1 },
+      { lat: 0, lon: 2 },
+    ],
+  };
+  const legs = legsOf(route, [airport, vor, ndb]);
+  const html = routeHtml({ route, legs }, null);
+  assert.ok(
+    html.includes(
+      'EDDP<div class="sdc-pos">TWR 121.10 · ATIS 126.105 · 463 ft</div>',
+    ),
+    html,
+  );
+  assert.ok(html.includes('LEG<div class="sdc-pos">115.95</div>'), html);
+});
+
+test("routeName: DEP-DEST where the sim has both airports, else the file's", () => {
+  const { routeName } = app();
+  const dep = { icao: "A      EDDP " };
+  const dest = { icao: "A      EDDF " };
+  const route = {
+    name: "Leipzig - Frankfurt",
+    points: [{ aerodrome: true }, {}, { aerodrome: true }],
+  };
+  assert.equal(routeName(route, [dep, null, dest]), "EDDP-EDDF");
+  assert.equal(routeName(route, [dep, null, null]), "Leipzig - Frankfurt");
+  assert.equal(routeName(route, null), "Leipzig - Frankfurt");
+});
+
+// A round trip, A to B to C and back to A, the usual local flight.
+const ROUND_TRIP = {
+  id: "round",
+  points: [
+    { lat: 50, lon: 8 },
+    { lat: 50, lon: 8.5 },
+    { lat: 50.4, lon: 8.25 },
+    { lat: 50, lon: 8 },
+  ],
+};
+
+test("follow: a round trip holds its first leg on the ground until the takeoff", () => {
+  const state = { zulu: 1000, gs: 10, ground: true, running: true };
+  const { tick } = tracker(state);
+  // Taxiing at A, towards C, nearer to the last leg than the first.
+  for (const [lat, lon] of [
+    [50.0, 8.0],
+    [50.003, 8.001],
+    [50.006, 8.0005],
+  ]) {
+    const { live } = tick({ lat, lon }, ROUND_TRIP);
+    assert.equal(live.legIndex, 1);
+    assert.deepEqual(plain(live.passed), [null, null, null, null]);
+  }
+  // Takeoff at 1004, on towards B.
+  tick({ ground: false, gs: 60, agl: 20 }, ROUND_TRIP);
+  let { live } = tick({ gs: 90, lat: 50, lon: 8.1 }, ROUND_TRIP);
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed), [1004, null, null, null]);
+  ({ live } = tick({ lon: 8.5 }, ROUND_TRIP));
+  assert.equal(live.legIndex, 2);
+  ({ live } = tick({ lat: 50.4, lon: 8.25 }, ROUND_TRIP));
+  assert.equal(live.legIndex, 3);
+  // Back near A: the last leg, and the landing there.
+  ({ live } = tick({ lat: 50.01, lon: 8.0 }, ROUND_TRIP));
+  assert.equal(live.legIndex, 3);
+  ({ live } = tick({ lat: 50, ground: true, agl: 0, gs: 50 }, ROUND_TRIP));
+  assert.deepEqual(plain(live.passed), [1004, 1006, 1007, 1009]);
+});
+
+test("follow: a route picked up in the air just after a round trip's takeoff", () => {
+  const state = {
+    zulu: 1000,
+    gs: 90,
+    ground: false,
+    running: true,
+    agl: 500,
+    lat: 50.002,
+    lon: 8.001,
+  };
+  const { tick } = tracker(state);
+  const { live } = tick({}, ROUND_TRIP);
+  assert.equal(live.legIndex, 1);
+  assert.equal(live.passed[0], null);
+});
+
+test("follow: a figure of eight goes on along the route where it crosses", () => {
+  const state = {
+    zulu: 1000,
+    gs: 90,
+    ground: false,
+    running: true,
+    agl: 2000,
+  };
+  const { tick } = tracker(state);
+  // Out on a diagonal, along the top, back on the other diagonal across
+  // the first, and along the bottom home.
+  const eight = {
+    id: "eight",
+    points: [
+      { lat: 50, lon: 8 },
+      { lat: 50.2, lon: 8.4 },
+      { lat: 50.2, lon: 8 },
+      { lat: 50, lon: 8.4 },
+      { lat: 50, lon: 8 },
+    ],
+  };
+  let { live } = tick({ lat: 50.05, lon: 8.1 }, eight);
+  assert.equal(live.legIndex, 1);
+  // At the crossing, on the first leg.
+  ({ live } = tick({ lat: 50.1, lon: 8.2 }, eight));
+  assert.equal(live.legIndex, 1);
+  ({ live } = tick({ lat: 50.2, lon: 8.4 }, eight));
+  assert.equal(live.legIndex, 2);
+  ({ live } = tick({ lat: 50.2, lon: 8 }, eight));
+  assert.equal(live.legIndex, 3);
+  // At the crossing again, on the third.
+  ({ live } = tick({ lat: 50.1, lon: 8.2 }, eight));
+  assert.equal(live.legIndex, 3);
+  ({ live } = tick({ lat: 50, lon: 8.4 }, eight));
+  assert.equal(live.legIndex, 4);
+});
+
+test("follow: an early turn passes the point, as does flying past it", () => {
+  const state = {
+    zulu: 1000,
+    gs: 90,
+    ground: false,
+    running: true,
+    agl: 2000,
+  };
+  const { tick } = tracker(state);
+  const route = {
+    id: "turn",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1 },
+      { lat: 1, lon: 1 },
+    ],
+  };
+  tick({ lat: 0, lon: 0.5 }, route);
+  // Turned 1.8 NM before the point, north as the next leg goes: passed
+  // there, once 3 NM on.
+  tick({ lat: 0, lon: 0.97 }, route);
+  let { live } = tick({ lat: 0.045, lon: 0.97 }, route);
+  assert.equal(live.legIndex, 1);
+  ({ live } = tick({ lat: 0.055, lon: 0.97 }, route));
+  assert.equal(live.legIndex, 2);
+  assert.equal(live.passed[1], 1002);
+});
+
+/** Ticks along a line from a to b, every 0.1 NM, in NM east and north. */
+function along(tick, route, a, b, change) {
+  const k = Math.cos((50 * Math.PI) / 180);
+  const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1));
+  let out = null;
+  for (let i = 1; i <= n; i++) {
+    const x = a[0] + ((b[0] - a[0]) * i) / n;
+    const y = a[1] + ((b[1] - a[1]) * i) / n;
+    out = tick(
+      Object.assign({ lat: 50 + y / 60, lon: x / (60 * k) }, change),
+      route,
+    );
+  }
+  return out;
+}
+
+/** A route of points in NM east and north of 50° N 0°. */
+function nmRoute(id, points) {
+  const k = Math.cos((50 * Math.PI) / 180);
+  return {
+    id,
+    points: points.map(([x, y]) => ({ lat: 50 + y / 60, lon: x / (60 * k) })),
+  };
+}
+
+test("follow: out and back, turned back short of the far point", () => {
+  for (const short of [0.6, 1]) {
+    const state = { zulu: 1000, gs: 0, ground: true, running: true };
+    const { tick } = tracker(state);
+    const route = nmRoute("back", [
+      [0, 0],
+      [0, 10],
+      [0, 0],
+    ]);
+    along(tick, route, [0, 0], [0, 0.3], { gs: 50 });
+    along(tick, route, [0, 0.3], [0, 10 - short], {
+      ground: false,
+      gs: 100,
+      agl: 1000,
+    });
+    let { live } = along(tick, route, [0, 10 - short], [0, 5], {});
+    assert.equal(live.legIndex, 2, short + " NM short");
+    ({ live } = along(tick, route, [0, 5], [0, 0], {}));
+    ({ live } = tick({ ground: true, agl: 0, gs: 50 }, route));
+    assert.ok(
+      live.passed.every((t) => t !== null),
+      short + " NM short",
+    );
+  }
+});
+
+test("follow: a detour inside the first leg stays on it", () => {
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 1000,
+  };
+  const { tick } = tracker(state);
+  const route = nmRoute("acute", [
+    [0, 0],
+    [0, 10],
+    [3, 3],
+    [6, 0],
+  ]);
+  along(tick, route, [0, 0.5], [0, 5], {});
+  // Towards the next leg, which passes 1.3 NM off, and back.
+  let { live } = along(tick, route, [0, 5], [1.8, 5], {});
+  assert.equal(live.legIndex, 1);
+  ({ live } = along(tick, route, [1.8, 5], [0, 6], {}));
+  assert.equal(live.legIndex, 1);
+  ({ live } = along(tick, route, [0, 6], [0, 10], {}));
+  assert.equal(live.legIndex, 2);
+});
+
+test("follow: picked up on final of a round trip, on its last leg", () => {
+  const route = nmRoute("tri", [
+    [0, 0],
+    [0, 10],
+    [10, 10],
+    [0, 0],
+  ]);
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 500,
+  };
+  const { tick } = tracker(state);
+  // Coming from the north-east, 0.8 NM out.
+  let { live } = along(tick, route, [0.9, 0.9], [0.8, 0.8], { track: 225 });
+  assert.equal(live.legIndex, 3);
+  // Just after the takeoff, northbound: the first.
+  const after = tracker(Object.assign({}, state, { zulu: 2000 }));
+  ({ live } = along(after.tick, route, [0, 0.5], [0, 0.6], { track: 0 }));
+  assert.equal(live.legIndex, 1);
+});
+
+test("loadPlan: the first row's seats onto pilot and copilot alike", () => {
+  const values = {
+    "PAYLOAD STATION COUNT": 2,
+    "PAYLOAD STATION NAME:1": "Pilot",
+    "PAYLOAD STATION NAME:2": "Copilot",
+  };
+  const { loadPlan } = app(values);
+  const plan = loadPlan({
+    loads: [
+      { name: "Row 1 Left", fuel: false, amount: 80 },
+      { name: "Row 1 Right", fuel: false, amount: 70 },
+    ],
+  });
+  assert.deepEqual(plain(plan.stations.map((s) => [s.index, s.kg])), [
+    [1, 70],
+    [2, 80],
+  ]);
+});
+
+test("blockTimes: taxiing out again after on blocks, the engine running", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ running: true, gs: 0 });
+  tick({ gs: 10 });
+  tick({ gs: 60, ground: false, agl: 10 });
+  tick({ gs: 100, agl: 1000 });
+  tick({ ground: true, agl: 0, gs: 60 });
+  tick({ gs: 10 });
+  // On blocks at 1008, the engine left running for two minutes.
+  stand(tick, 120);
+  assert.equal(tick({ gs: 2 }).times.onBlocks, 1008);
+  // Moving off: the flight's times until the next takeoff.
+  let { times } = tick({ gs: 10 });
+  assert.equal(times.takeoff, 1004);
+  assert.equal(times.onBlocks, null);
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 });
+  ({ times } = tick({ agl: 1000, gs: 100 }));
+  assert.deepEqual(plain(times), {
+    engineStart: null,
+    offBlocks: 1129,
+    takeoff: 1131,
+    landing: null,
+    onBlocks: null,
+    engineStop: null,
+  });
+});
+
+test("blockTimes: a long hold while taxiing in keeps the flight's times", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ running: true, gs: 0 });
+  tick({ gs: 10 });
+  tick({ gs: 60, ground: false, agl: 10 });
+  tick({ gs: 100, agl: 1000 });
+  tick({ ground: true, agl: 0, gs: 60 });
+  tick({ gs: 10 });
+  // Holding short of a runway for over two minutes, then on to parking.
+  stand(tick, 130);
+  tick({ gs: 10 });
+  tick({ gs: 10 });
+  stand(tick, 6);
+  const { times } = tick({ running: false });
+  assert.deepEqual(plain(times), {
+    engineStart: 1002,
+    offBlocks: 1003,
+    takeoff: 1004,
+    landing: 1006,
+    onBlocks: 1140,
+    engineStop: 1146,
+  });
+});
+
+test("blockTimes: a short stop while taxiing in isn't on blocks", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ running: true, gs: 0 });
+  tick({ gs: 10 });
+  tick({ gs: 60, ground: false, agl: 10 });
+  tick({ gs: 100, agl: 1000 });
+  tick({ ground: true, agl: 0, gs: 60 });
+  stand(tick, 10);
+  let { times } = tick({ gs: 10 });
+  assert.equal(times.onBlocks, null);
+  assert.equal(times.takeoff, 1004);
+  stand(tick, 6);
+  ({ times } = tick({ running: false }));
+  assert.equal(times.takeoff, 1004);
+  assert.equal(times.onBlocks, 1018);
+});
+
+/**
+ * A Sender with fetch net.fetch, set by a test, and its notifications in
+ * notes.
+ */
+function talking(net) {
+  const notes = [];
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const scope = app(values, {
+    fetch: (...a) => net.fetch(...a),
+  });
+  const s = new scope.Sender(
+    {},
+    {
+      addNotification: (n) => notes.push(n.description),
+      deletePermanentNotification: () => {},
+    },
+  );
+  s.away = false;
+  return { s, notes, values };
+}
+
+/** A response of SkyDemonConnect's: status, its JSON body. */
+function response(status, body) {
+  return {
+    ok: status === 200,
+    status,
+    headers: { get: () => null },
+    json: () =>
+      body === undefined
+        ? Promise.reject(new Error("not JSON"))
+        : Promise.resolve(body),
+    text: () => Promise.resolve(body === undefined ? "" : String(body)),
+  };
+}
+
+test("Sender: no answer, an error and SkyDemonConnect's reason for no route", async () => {
+  const net = {};
+  const { s } = talking(net);
+  net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  assert.equal(await s.pollOnce(), 30000);
+  assert.equal(
+    s.status.get(),
+    "SkyDemonConnect isn't answering: start it (or drop -no-route)",
+  );
+  net.fetch = () => Promise.resolve(response(500));
+  assert.equal(await s.pollOnce(), 30000);
+  assert.equal(
+    s.status.get(),
+    "SkyDemonConnect answers with an error: see SkyDemonConnect.log",
+  );
+  net.fetch = () =>
+    Promise.resolve(
+      response(404, { reason: "SkyDemon's Routes folder not found" }),
+    );
+  assert.equal(await s.pollOnce(), 3000);
+  assert.equal(
+    s.status.get(),
+    "SkyDemonConnect: SkyDemon's Routes folder not found",
+  );
+  // An older SkyDemonConnect says no reason.
+  net.fetch = () => Promise.resolve(response(404));
+  await s.pollOnce();
+  assert.equal(s.status.get(), "No route saved in SkyDemon yet");
+});
+
+test("Sender: File on VATSIM says it opens right away, and why not", async () => {
+  const net = {};
+  const { s } = talking(net);
+  s.fileId = "r";
+  let answer;
+  net.fetch = () =>
+    new Promise((resolve) => {
+      answer = resolve;
+    });
+  const filing = s.fileOnVatsim();
+  assert.equal(s.fileStatus.get(), "Opening on the PC…");
+  answer(response(404, "no route saved yet"));
+  await filing;
+  assert.equal(s.fileStatus.get(), "Not opened (no route saved yet)");
+
+  net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  await s.fileOnVatsim();
+  assert.equal(
+    s.fileStatus.get(),
+    "Not opened (SkyDemonConnect didn't answer)",
+  );
+});
+
+test("Sender: what sending says, by the route's name and in plain words", async () => {
+  const net = {};
+  const { s, notes } = talking(net);
+  const route = {
+    id: "r",
+    name: "<file>",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1 },
+    ],
+  };
+  s.route = route;
+  // No route manager: the EFB's own words.
+  await s.sendNow(route, false);
+  assert.equal(s.status.get(), "Not sent (this sim's EFB can't send routes)");
+  assert.deepEqual(notes, [
+    "<file> not sent (this sim's EFB can't send routes)",
+  ]);
+});
+
+test("follow: after a direct-to, on along the leg joined", () => {
+  const route = nmRoute("direct", [
+    [0, 0],
+    [0, 10],
+    [5, 5],
+    [10, 0],
+    [20, 0],
+  ]);
+  const flying = { ground: false, gs: 100, agl: 1000 };
+  // Direct to C, or to D, from halfway along the first leg: the points
+  // left out have no time.
+  for (const [name, path, skipped] of [
+    [
+      "C",
+      [
+        [0, 5, 0],
+        [5, 5, 90],
+        [10, 0, 135],
+      ],
+      [1],
+    ],
+    [
+      "D",
+      [
+        [0, 5, 0],
+        [10, 0, 117],
+      ],
+      [1, 2],
+    ],
+  ]) {
+    const state = { zulu: 1000, gs: 0, ground: true, running: true };
+    const { tick } = tracker(state);
+    along(tick, route, [0, 0], [0, 0.3], { gs: 50, track: 0 });
+    let from = [0, 0.3];
+    let live = null;
+    for (const [x, y, track] of path) {
+      ({ live } = along(tick, route, from, [x, y], { ...flying, track }));
+      from = [x, y];
+    }
+    ({ live } = along(tick, route, from, [20, 0], { ...flying, track: 90 }));
+    assert.equal(live.legIndex, 4, name);
+    for (let i = 1; i <= 3; i++) {
+      assert.equal(live.passed[i] === null, skipped.includes(i), name + i);
+    }
+  }
+});
+
+test("follow: taking off near a later leg joins it", () => {
+  const route = nmRoute("join", [
+    [0, 0],
+    [0, 10],
+    [10, 10],
+    [10, 0],
+    [20, 0],
+  ]);
+  const state = { zulu: 1000, gs: 0, ground: true, running: true };
+  const { tick } = tracker(state);
+  tick({ lat: 50 + 5 / 60 }, route);
+  const flying = { ground: false, gs: 100, agl: 1000 };
+  along(tick, route, [12, 5], [10, 4], { ...flying, track: 243 });
+  // Once 3 NM along it.
+  let { live } = along(tick, route, [10, 4], [10, 2], {
+    ...flying,
+    track: 180,
+  });
+  assert.equal(live.legIndex, 1);
+  ({ live } = along(tick, route, [10, 2], [10, 0.5], {
+    ...flying,
+    track: 180,
+  }));
+  assert.equal(live.legIndex, 3);
+  // Neither the start nor B was flown, nor C, more than 2 NM off.
+  assert.deepEqual(plain(live.passed.slice(0, 3)), [null, null, null]);
+});
+
+test("follow: an orbit short of an out-and-back's far point stays outbound", () => {
+  const route = nmRoute("hold", [
+    [0, 0],
+    [0, 10],
+    [0, 0],
+  ]);
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 1000,
+  };
+  const { tick } = tracker(state);
+  along(tick, route, [0, 0.5], [0, 8.5], { track: 0 });
+  // A 360 of 0.7 NM radius, east of the leg, 1.5 NM short of B.
+  const k = Math.cos((50 * Math.PI) / 180);
+  let live = null;
+  for (let a = 0; a <= 360; a += 5) {
+    const r = (a * Math.PI) / 180;
+    const x = 0.7 - 0.7 * Math.cos(r);
+    const y = 8.5 + 0.7 * Math.sin(r);
+    ({ live } = tick({ lat: 50 + y / 60, lon: x / (60 * k), track: a }, route));
+    assert.equal(live.legIndex, 1, "at " + a + "°");
+  }
+  ({ live } = along(tick, route, [0, 8.5], [0, 10], { track: 0 }));
+  assert.equal(live.legIndex, 2);
+});
+
+/**
+ * The app's scope with the sim's global GameState, the state the one of
+ * box, and fetch net.fetch: the framework has no GameState of its own.
+ */
+function gameApp(box, net) {
+  const values = Object.assign({}, C172, {
+    "SIM ON GROUND": 1,
+    "ENG COMBUSTION:1": 1,
+    "NUMBER OF ENGINES": 1,
+  });
+  return load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quietConsole().console,
+      SimVar: simVar(values),
+      GameState: { mainmenu: 0, loading: 1, briefing: 2, ingame: 3 },
+      fetch: (...a) => net.fetch(...a),
+      msfssdk: {
+        DisplayComponent: class {},
+        Subject,
+        FacilityLoader: class {},
+        FacilityRepository: { getRepository: () => ({}) },
+        GameStateProvider: { get: () => ({ get: () => box.state }) },
+      },
+      EFB_API: { use: () => {} },
+    },
+    ["inFlight", "Sender"],
+  );
+}
+
+test("inFlight: by the sim's global GameState, the menus, loading and briefing away", () => {
+  const box = { state: 0 };
+  const scope = gameApp(box, {});
+  for (const [state, flying] of [
+    [0, false],
+    [1, false],
+    [2, false],
+    [3, true],
+    // None, as where the EFB's page has none, or another: still flying.
+    [undefined, true],
+    [7, true],
+  ]) {
+    box.state = state;
+    assert.equal(scope.inFlight(), flying, String(state));
+  }
+});
+
+test("Sender: loading starts the log over, a state of none doesn't", async () => {
+  const box = { state: 3 };
+  const net = {};
+  const scope = gameApp(box, net);
+  const s = new scope.Sender({}, null);
+  let resets = 0;
+  const reset = s.tracker.reset.bind(s.tracker);
+  s.tracker.reset = () => {
+    resets++;
+    reset();
+  };
+  s.tick();
+  assert.equal(resets, 1);
+  box.state = undefined;
+  s.tick();
+  box.state = 3;
+  s.tick();
+  assert.equal(resets, 1);
+  box.state = 1;
+  s.tick();
+  box.state = 3;
+  s.tick();
+  assert.equal(resets, 2);
+
+  // pollOnce's: away while loading, asking again in a flight, also one
+  // whose page says no state at all.
+  s.away = false;
+  box.state = 1;
+  assert.equal(await s.pollOnce(), 3000);
+  assert.equal(s.away, true);
+  assert.equal(s.status.get(), "Waiting for the flight to start");
+  s.away = false;
+  box.state = undefined;
+  let asked = 0;
+  net.fetch = () => {
+    asked++;
+    return Promise.resolve(response(404, { reason: "" }));
+  };
+  await s.pollOnce();
+  assert.equal(asked, 1);
+});
+
+test("follow: without the sim's track, by the aircraft's motion", () => {
+  const route = nmRoute("motion", [
+    [0, 0],
+    [0, 10],
+    [5, 5],
+    [10, 0],
+    [20, 0],
+  ]);
+  for (const track of [null, undefined]) {
+    const state = { zulu: 1000, gs: 0, ground: true, running: true };
+    const { tick } = tracker(state);
+    const flying = { ground: false, gs: 100, agl: 1000, track };
+    along(tick, route, [0, 0], [0, 0.3], { gs: 50, track });
+    along(tick, route, [0, 0.3], [0, 5], flying);
+    // Direct to D, B and C left out.
+    along(tick, route, [0, 5], [10, 0], flying);
+    const { live } = along(tick, route, [10, 0], [20, 0], flying);
+    assert.equal(live.legIndex, 4, String(track));
+    assert.deepEqual(
+      plain(live.passed.slice(1, 4)).map((t) => t !== null),
+      [false, false, true],
+      String(track),
+    );
+  }
+
+  // Picked up on final, the leg found once it moved.
+  const tri = nmRoute("tri", [
+    [0, 0],
+    [0, 10],
+    [10, 10],
+    [0, 0],
+  ]);
+  const state = { zulu: 1000, gs: 100, ground: false, running: true };
+  const { tick } = tracker(Object.assign(state, { agl: 500, track: null }));
+  const { live } = along(tick, tri, [1.2, 1.2], [0.8, 0.8], {});
+  assert.equal(live.legIndex, 3);
+});
+
+test("follow: an orbit off the leg near a later one doesn't join it", () => {
+  const k = Math.cos((50 * Math.PI) / 180);
+  // A figure of eight, an orbit 2.5 NM off its first leg, right by its
+  // third, which sweeps every track.
+  const eight = nmRoute("orbit", [
+    [0, 0],
+    [10, 10],
+    [10, 0],
+    [0, 10],
+    [0, 0],
+  ]);
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 1000,
+  };
+  const { tick } = tracker(state);
+  along(tick, eight, [0.5, 0.5], [3, 3], { track: 45 });
+  along(tick, eight, [3, 3], [3, 5.8], { track: 0 });
+  for (let a = 0; a <= 360; a += 3) {
+    const r = (a * Math.PI) / 180;
+    const x = 3 + 0.7 * Math.sin(r + Math.PI);
+    const y = 6.5 + 0.7 * Math.cos(r + Math.PI);
+    const { live } = tick(
+      { lat: 50 + y / 60, lon: x / (60 * k), track: (a + 90) % 360 },
+      eight,
+    );
+    assert.equal(live.legIndex, 1, a + "°");
+  }
+  along(tick, eight, [3, 5.8], [5, 5], { track: 135 });
+  const { live } = along(tick, eight, [5, 5], [10, 10], { track: 45 });
+  assert.equal(live.legIndex, 2);
 });
