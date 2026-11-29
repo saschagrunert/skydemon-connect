@@ -163,10 +163,12 @@ type Outputs struct {
 	SerialName string
 }
 
-// fix is a position to write as NMEA, and when it was taken.
+// fix is a position to write as NMEA, and when it was taken, at the
+// feed's gen then.
 type fix struct {
 	at     time.Time
 	sample position.Sample
+	gen    uint64
 }
 
 // Feed holds the shared state between the simulator input, the senders
@@ -187,6 +189,13 @@ type Feed struct {
 	same    int
 	frames  frameRate
 	targets []netip.AddrPort
+	// forgotten holds the gen at which each output's key was last
+	// forgotten, gen counting up with each SetLive or SetTargets that
+	// forgets: an outcome of a send begun before, reported once its key
+	// was forgotten, is forgotten again, so that it doesn't bring the key
+	// back as it was.
+	forgotten map[string]uint64
+	gen       uint64
 	// traffic are the other aircraft, sent at trafficHz; trafficFunc,
 	// when set, makes them instead.
 	traffic     []position.Traffic
@@ -206,7 +215,12 @@ type Feed struct {
 
 // New returns a feed sending to out, logging output failures to l.
 func New(out Outputs, l *log.Logger) *Feed {
-	return &Feed{nmea: make(chan fix, 1), out: out, errs: report.NewSettled(l, outputSettle)}
+	return &Feed{
+		nmea:      make(chan fix, 1),
+		out:       out,
+		errs:      report.NewSettled(l, outputSettle),
+		forgotten: map[string]uint64{},
+	}
 }
 
 // Update stores the newest sample from the sim. A sample at 0°/0° means
@@ -295,17 +309,7 @@ func (f *Feed) SetLive(live bool) {
 		keys = append(keys, udpKey(t))
 	}
 
-	f.mu.Unlock()
-
-	forget(f.errs, keys)
-}
-
-// forget forgets the errors of keys. The feed calls it without its lock,
-// as it may log, which mustn't hold up the senders.
-func forget(errs *report.Reporter, keys []string) {
-	for _, k := range keys {
-		errs.Forget(k)
-	}
+	f.forgetLocked(keys)
 }
 
 // SetConnected records whether a session with the sim is up, in a flight
@@ -351,9 +355,7 @@ func (f *Feed) SetTargets(t []netip.AddrPort) {
 	}
 
 	f.targets = t
-	f.mu.Unlock()
-
-	forget(f.errs, gone)
+	f.forgetLocked(gone)
 }
 
 // Status returns a snapshot for the UI.
@@ -448,6 +450,36 @@ func (f *Feed) Run(ctx context.Context) {
 	}
 }
 
+// forgetLocked forgets the errors of keys, and unlocks f.mu: errs.Forget
+// is called without the lock, as it may log, which mustn't hold up the
+// senders.
+func (f *Feed) forgetLocked(keys []string) {
+	f.gen++
+	for _, k := range keys {
+		f.forgotten[k] = f.gen
+	}
+
+	f.mu.Unlock()
+
+	for _, k := range keys {
+		f.errs.Forget(k)
+	}
+}
+
+// report reports err for key, of a send begun at gen. A key forgotten
+// since is forgotten again: the outcome is of before.
+func (f *Feed) report(key string, gen uint64, err error) {
+	f.errs.Report(key, err)
+
+	f.mu.Lock()
+	late := f.forgotten[key] > gen
+	f.mu.Unlock()
+
+	if late {
+		f.errs.Forget(key)
+	}
+}
+
 // state is what the feed does at one moment.
 type state struct {
 	why    string // for Failed
@@ -528,7 +560,11 @@ func (f *Feed) send(s position.Sample, now time.Time) {
 	}
 
 	if f.out.Serial != nil {
-		f.queueNMEA(fix{sample: s, at: now})
+		f.mu.Lock()
+		gen := f.gen
+		f.mu.Unlock()
+
+		f.queueNMEA(fix{sample: s, at: now, gen: gen})
 	}
 }
 
@@ -546,7 +582,7 @@ func (f *Feed) sendUDP(s position.Sample) {
 	}
 
 	f.mu.Lock()
-	dests := f.targets
+	dests, gen := f.targets, f.gen
 	f.mu.Unlock()
 
 	for _, t := range dests {
@@ -555,7 +591,7 @@ func (f *Feed) sendUDP(s position.Sample) {
 			_, err = f.out.UDP.WriteToUDPAddrPort(att, t)
 		}
 
-		f.errs.Report(udpKey(t), err)
+		f.report(udpKey(t), gen, err)
 	}
 
 	// Having no target is a failure only without serial output.
@@ -564,7 +600,7 @@ func (f *Feed) sendUDP(s position.Sample) {
 		none = errNoTargets
 	}
 
-	f.errs.Report(keyUDP, none)
+	f.report(keyUDP, gen, none)
 }
 
 // runTraffic sends the traffic at trafficHz while positions are sent,
@@ -664,12 +700,12 @@ func (f *Feed) runSerial(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case x := <-f.nmea:
-			n, err := io.WriteString(f.out.Serial, nmea.Sentences(x.sample, x.at))
-			if serial.Working(n, err) {
+			_, err := io.WriteString(f.out.Serial, nmea.Sentences(x.sample, x.at))
+			if serial.Working(err) {
 				err = nil
 			}
 
-			f.errs.Report(keySerial, err)
+			f.report(keySerial, x.gen, err)
 		}
 	}
 }

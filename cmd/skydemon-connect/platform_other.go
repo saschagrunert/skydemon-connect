@@ -38,6 +38,10 @@ func addrInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 // watchMSFS has no MSFS to watch outside Windows.
 func watchMSFS(ctx context.Context, _ *log.Logger) (context.Context, bool) { return ctx, false }
 
+// reportUsage tells of a wrong option on standard error: outside Windows
+// there is no box to wait unseen.
+func reportUsage(text string, _ bool) { notify(text, true) }
+
 func notify(text string, isErr bool) {
 	out := os.Stdout
 	if isErr {

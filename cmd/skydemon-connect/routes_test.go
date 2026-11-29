@@ -73,9 +73,16 @@ func testEnv(installs exexml.Installs, running func() bool) routeEnv {
 func notRunning() bool { return false }
 
 // testLinks are the links of an app that is connected and doesn't stop
-// because MSFS closed.
-func testLinks(w *gtn.Writer) routeLinks {
-	return routeLinks{gtn: w, msfsClosed: notRunning, connected: func() bool { return true }}
+// because MSFS closed, with a VATSIM form that keeps no airports.
+func testLinks(t *testing.T, w *gtn.Writer) routeLinks {
+	t.Helper()
+
+	return routeLinks{
+		gtn:        w,
+		vatsim:     newVATSIMForm("", testutil.Log(t)),
+		msfsClosed: notRunning,
+		connected:  func() bool { return true },
+	}
 }
 
 // oldPlugin makes an MSFS installation with an older plugin and returns it
@@ -333,7 +340,7 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 	}
 }
 
-// runRoutes serves until it is stopped.
+// runRoutes serves until it is stopped, the VATSIM form with it.
 func TestRunRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -343,28 +350,99 @@ func TestRunRoutes(t *testing.T) {
 	defer cancel()
 
 	c := flags(t, "-routes", t.TempDir())
-	runRoutesWith(ctx, c, testLinks(nil), l, testEnv(nil, notRunning))
+	links := testLinks(t, nil)
+	runRoutesWith(ctx, c, links, l, testEnv(nil, notRunning))
 
-	want := "route: routes saved in " + c.routes + " go to no avionics yet"
+	want := "route: routes saved in " + c.routes + "; no avionics found"
 	if !strings.Contains(out.String(), want) || strings.Contains(out.String(), "listen") {
 		t.Errorf("log:\n%s", out.String())
 	}
+
+	links.vatsim.mu.Lock()
+	defer links.vatsim.mu.Unlock()
+
+	if links.vatsim.srv == nil || links.vatsim.failed {
+		t.Errorf("the VATSIM form has no server: failed %v", links.vatsim.failed)
+	}
+}
+
+// An older plugin found while MSFS runs is updated once MSFS closed, with
+// the routes served meanwhile.
+func TestRunRoutesUpdatesLater(t *testing.T) {
+	t.Parallel()
+
+	installs, script := oldPlugin(t)
+
+	var running atomic.Bool
+
+	running.Store(true)
+
+	l, out := testutil.Logger()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	links := testLinks(t, nil)
+
+	go func() {
+		runRoutesWith(ctx, flags(t, "-routes", t.TempDir()), links, l,
+			testEnv(installs, running.Load))
+		close(done)
+	}()
+
+	// Also when the test fails: the update must have ended before the
+	// temporary folders are removed, which Windows refuses while a file in
+	// them is open.
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.String(),
+		"go to the G1000 and the EFB"); {
+		if time.Now().After(deadline) {
+			t.Fatalf("not serving:\n%s", out.String())
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	if !isOld(t, script) {
+		t.Error("updated while MSFS runs")
+	}
+
+	running.Store(false)
+
+	for deadline := time.Now().Add(5 * time.Second); !updated(script); {
+		if time.Now().After(deadline) {
+			t.Fatalf("not updated once MSFS closed:\n%s", out.String())
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// updated reports whether script was replaced by the update. While the
+// update swaps the package's folders, the file is briefly missing, or on
+// Windows open: that is not updated yet.
+func updated(script string) bool {
+	b, err := os.ReadFile(script)
+
+	return err == nil && string(b) != "old"
 }
 
 // Where routes go, as the log names it.
-func TestRouteTargets(t *testing.T) {
+func TestRoutesText(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		plugin, gtn bool
 		want        string
 	}{
-		{true, true, "the G1000, the EFB and the GTN"},
-		{false, true, "the GTN"},
-		{true, false, "the G1000 and the EFB"},
-		{false, false, "no avionics yet: neither MSFS 2024 nor the TDS GTNXi found"},
+		{true, true, `routes saved in D:\R go to the G1000, the EFB and the GTN`},
+		{false, true, `routes saved in D:\R go to the GTN`},
+		{true, false, `routes saved in D:\R go to the G1000 and the EFB`},
+		{false, false, `routes saved in D:\R; no avionics found (neither MSFS 2024 nor the TDS GTNXi)`},
 	} {
-		if got := routeTargets(tc.plugin, tc.gtn); got != tc.want {
+		if got := routesText(`D:\R`, tc.plugin, tc.gtn); got != tc.want {
 			t.Errorf("plugin %v, GTN %v: %q, want %q", tc.plugin, tc.gtn, got, tc.want)
 		}
 	}
@@ -386,7 +464,7 @@ func TestRunRoutesPortTaken(t *testing.T) {
 	env := testEnv(nil, notRunning)
 	env.addr = taken.Addr().String()
 
-	runRoutesWith(t.Context(), flags(t, "-routes", t.TempDir()), testLinks(nil), l, env)
+	runRoutesWith(t.Context(), flags(t, "-routes", t.TempDir()), testLinks(t, nil), l, env)
 
 	want := "; another copy of SkyDemonConnect is probably running, e.g. of another Windows user"
 	if !strings.Contains(out.String(), "route: listen on "+env.addr) ||
@@ -468,7 +546,7 @@ func TestRunRoutesGTN(t *testing.T) {
 		done := make(chan struct{})
 
 		go func() {
-			runRoutesWith(ctx, flags(t, "-routes", routes), testLinks(w), l, env)
+			runRoutesWith(ctx, flags(t, "-routes", routes), testLinks(t, w), l, env)
 			close(done)
 		}()
 

@@ -496,7 +496,8 @@ func tasAt(perf *flightplan.Performance, levelFt int) float64 {
 }
 
 // eet is the time the legs take in still air, each at the profile's true
-// airspeed at its altitude, to the minute: 0 without the profile.
+// airspeed at its altitude, to the minute, at most maxHHMM: 0 without the
+// profile.
 func eet(r *flightplan.Route) time.Duration {
 	hours := 0.0
 
@@ -518,12 +519,21 @@ func eet(r *flightplan.Route) time.Duration {
 		hours += legNM / kt
 	}
 
-	return max(time.Minute, time.Duration(hours*float64(time.Hour)).Round(time.Minute))
+	return max(time.Minute, inHours(hours))
+}
+
+// maxHHMM is the longest time hhmm shows, 99:59.
+const maxHHMM = 99*time.Hour + 59*time.Minute
+
+// inHours is a time of hours to the minute, at most maxHHMM: a speed or
+// burn of almost 0 gives one too long for a Duration, even infinite.
+func inHours(hours float64) time.Duration {
+	return time.Duration(min(hours, maxHHMM.Hours()) * float64(time.Hour)).Round(time.Minute)
 }
 
 // endurance is how long the fuel of the weight and balance, less the
 // taxi fuel, lasts at the cruise burn at a level, to the minute, as the
-// EFB app's pilot log shows it: 0 without.
+// EFB app's pilot log shows it, at most maxHHMM: 0 without.
 func endurance(r *flightplan.Route, levelFt int) time.Duration {
 	c, ok := r.Performance.CruiseAt(levelFt)
 	if !ok || c.Burn <= 0 {
@@ -535,7 +545,7 @@ func endurance(r *flightplan.Route, levelFt int) time.Duration {
 		return 0
 	}
 
-	return time.Duration(fuel / c.Burn * float64(time.Hour)).Round(time.Minute)
+	return inHours(fuel / c.Burn)
 }
 
 // hhmm is a duration as hours and minutes, 0130.

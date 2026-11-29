@@ -2,7 +2,9 @@ package report_test
 
 import (
 	"errors"
+	"log"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -96,4 +98,74 @@ func TestSettled(t *testing.T) {
 			t.Errorf("recovered: failing %v, log %q", r.Failing("udp"), out.String())
 		}
 	})
+}
+
+// stallingWriter is a log output whose writes, once stalled, signal
+// stalled and wait until resume is closed, as a console blocked by a
+// selection would.
+type stallingWriter struct {
+	stalled, resume chan struct{}
+	out             testutil.Buffer
+	mu              sync.Mutex
+	stalling        bool
+}
+
+func (w *stallingWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	stalling := w.stalling
+	w.stalling = false
+	w.mu.Unlock()
+
+	if stalling {
+		close(w.stalled)
+		<-w.resume
+	}
+
+	return w.out.Write(p)
+}
+
+// A slow write of one activity's line holds up neither an outcome of
+// another with nothing to log nor one with a line, which is written in
+// its order once the slow write is done.
+func TestReportNotHeldUpByLog(t *testing.T) {
+	t.Parallel()
+
+	w := &stallingWriter{stalled: make(chan struct{}), resume: make(chan struct{})}
+	r := report.New(log.New(w, "", 0))
+	r.Report("serial", errA)
+
+	w.mu.Lock()
+	w.stalling = true
+	w.mu.Unlock()
+
+	forgot := make(chan struct{})
+
+	go func() {
+		r.Forget("serial") // logs "serial: reset", which stalls
+		close(forgot)
+	}()
+
+	<-w.stalled
+
+	done := make(chan struct{})
+
+	go func() {
+		r.Report("udp", nil)
+		r.Report("udp", errB)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("held up by another activity's log line")
+	}
+
+	close(w.resume)
+	<-forgot
+	<-done
+
+	if got, want := w.out.String(), "serial: a\nserial: reset\nudp: b\n"; got != want {
+		t.Errorf("log %q, want %q", got, want)
+	}
 }

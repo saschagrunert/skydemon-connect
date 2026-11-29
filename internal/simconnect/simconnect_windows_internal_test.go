@@ -155,6 +155,10 @@ func TestRealDLL(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if a.procRequestAllFacilities == nil || a.procGetLastSentPacketID == nil {
+		t.Errorf("optional functions missing: %+v", a)
+	}
+
 	c, err := a.open("SkyDemonConnect test")
 	if err == nil {
 		c.close()

@@ -139,7 +139,12 @@ type Resolver struct {
 	// last holds each host name's last address, for keepFailed failed
 	// lookups.
 	last map[hostPort]lastGood
-	mu   sync.Mutex
+	// networks returns the local networks auto broadcasts to.
+	networks func() ([]netip.Prefix, error)
+	// warned holds the targets logged as inside one of them, so that each
+	// is logged once.
+	warned map[netip.AddrPort]bool
+	mu     sync.Mutex
 }
 
 // lastGood is a host name's last address, and how many lookups failed
@@ -152,12 +157,14 @@ type lastGood struct {
 // Resolver returns a Resolver for s that logs to l.
 func (s *Spec) Resolver(l *log.Logger) *Resolver {
 	return &Resolver{
-		spec:   s,
-		lookup: lookupIPv4,
-		log:    l,
-		errs:   report.New(l),
-		last:   map[hostPort]lastGood{},
-		mu:     sync.Mutex{},
+		spec:     s,
+		lookup:   lookupIPv4,
+		log:      l,
+		errs:     report.New(l),
+		last:     map[hostPort]lastGood{},
+		networks: localNetworks,
+		warned:   map[netip.AddrPort]bool{},
+		mu:       sync.Mutex{},
 	}
 }
 
@@ -165,7 +172,10 @@ func (s *Spec) Resolver(l *log.Logger) *Resolver {
 // addresses and auto's. With them the feed starts at once; Resolve adds
 // the host names later.
 func (r *Resolver) Known() List {
-	return dedupe(append(slices.Clone(r.spec.fixed), r.auto()...))
+	auto, nets := r.auto()
+	r.warnInside(r.spec.fixed, nets)
+
+	return dedupe(append(slices.Clone(r.spec.fixed), auto...))
 }
 
 // Resolve returns the destinations for the current network configuration.
@@ -200,7 +210,10 @@ func (r *Resolver) Resolve(ctx context.Context) List {
 		}
 	}
 
-	return dedupe(append(out, r.auto()...))
+	auto, nets := r.auto()
+	r.warnInside(out, nets)
+
+	return dedupe(append(out, auto...))
 }
 
 // Refresh calls set with the result of Resolve at once, for the host names
@@ -240,6 +253,27 @@ func (r *Resolver) Refresh(
 	}
 }
 
+// warnInside logs, once each, the targets on auto's port in one of nets,
+// auto's networks: the device there gets every position twice, also as a
+// broadcast, which may come late, so that the aircraft jumps back.
+func (r *Resolver) warnInside(targets List, nets []netip.Prefix) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, t := range targets {
+		i := slices.IndexFunc(nets, func(p netip.Prefix) bool {
+			return p.Contains(t.Addr()) && t.Addr() != broadcast(p)
+		})
+		if i < 0 || t.Port() != r.spec.port || r.warned[t] {
+			continue
+		}
+
+		r.warned[t] = true
+		r.log.Printf("udp: warning: %s also gets auto's broadcasts to %s, so every position "+
+			"twice; leave it out, or auto, see the README's Tablets and phones", t, nets[i])
+	}
+}
+
 // remember returns the address to use for h after a lookup that gave a,
 // or err: a, or after a failure the last address while it is kept.
 func (r *Resolver) remember(h hostPort, a netip.AddrPort, err error) netip.AddrPort {
@@ -265,24 +299,24 @@ func (r *Resolver) remember(h hostPort, a netip.AddrPort, err error) netip.AddrP
 	return prev.addr
 }
 
-// auto returns this PC and the local networks' broadcast addresses, if the
-// spec has auto.
-func (r *Resolver) auto() List {
+// auto returns this PC and the local networks' broadcast addresses, and
+// the networks, if the spec has auto.
+func (r *Resolver) auto() (List, []netip.Prefix) {
 	s := r.spec
 	if !s.auto {
-		return nil
+		return nil, nil
 	}
 
 	out := List{netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), s.port)}
 
-	ips, err := localBroadcasts()
+	nets, err := r.networks()
 	r.errs.Report("targets: network interfaces", err)
 
-	for _, ip := range ips {
-		out = append(out, netip.AddrPortFrom(ip, s.port))
+	for _, p := range nets {
+		out = append(out, netip.AddrPortFrom(broadcast(p), s.port))
 	}
 
-	return out
+	return out, nets
 }
 
 func dedupe(l List) List {
@@ -299,11 +333,12 @@ func dedupe(l List) List {
 	})
 }
 
-// localBroadcasts returns the subnet broadcast address of every active
-// IPv4 network on a broadcast adapter, see broadcastAdapter. Subnet
-// broadcasts are used instead of 255.255.255.255, which Windows sends out
-// of one adapter only: with VPN or Hyper-V adapters, often not the Wi-Fi.
-func localBroadcasts() ([]netip.Addr, error) {
+// localNetworks returns every active IPv4 network on a broadcast adapter,
+// see broadcastAdapter, that has a broadcast address, see subnets. Their
+// subnet broadcasts are used instead of 255.255.255.255, which Windows
+// sends out of one adapter only: with VPN or Hyper-V adapters, often not
+// the Wi-Fi.
+func localNetworks() ([]netip.Prefix, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil, err
@@ -322,7 +357,7 @@ func localBroadcasts() ([]netip.Addr, error) {
 		}
 	}
 
-	return broadcasts(addrs), nil
+	return subnets(addrs), nil
 }
 
 // broadcastAdapter reports whether an adapter's networks get auto's
@@ -335,13 +370,12 @@ func broadcastAdapter(flags net.Flags) bool {
 	return flags&want == want && flags&(net.FlagLoopback|net.FlagPointToPoint) == 0
 }
 
-// broadcasts returns the directed broadcast addresses of the IPv4 networks
-// in addrs, skipping link-local networks and those too small to have one
-// (/31 and /32).
-func broadcasts(addrs []net.Addr) []netip.Addr {
+// subnets returns the IPv4 networks in addrs, masked, skipping link-local
+// networks and those too small to have a broadcast address (/31 and /32).
+func subnets(addrs []net.Addr) []netip.Prefix {
 	const maxBits = 30
 
-	var out []netip.Addr
+	var out []netip.Prefix
 
 	for _, a := range addrs {
 		p, ok := ipv4Prefix(a)
@@ -349,12 +383,18 @@ func broadcasts(addrs []net.Addr) []netip.Addr {
 			continue
 		}
 
-		b := p.Addr().As4()
-		binary.BigEndian.PutUint32(b[:], binary.BigEndian.Uint32(b[:])|^uint32(0)>>p.Bits())
-		out = append(out, netip.AddrFrom4(b))
+		out = append(out, p.Masked())
 	}
 
 	return out
+}
+
+// broadcast returns the directed broadcast address of the IPv4 network p.
+func broadcast(p netip.Prefix) netip.Addr {
+	b := p.Addr().As4()
+	binary.BigEndian.PutUint32(b[:], binary.BigEndian.Uint32(b[:])|^uint32(0)>>p.Bits())
+
+	return netip.AddrFrom4(b)
 }
 
 // ipv4Prefix returns the IPv4 network of an interface address. Windows

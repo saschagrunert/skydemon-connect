@@ -13,7 +13,9 @@ position as
 (`XGPS` and `XATT` on UDP port 49002) and, with `-com`, as NMEA sentences.
 The track is the ground track, including wind drift; all directions are
 true. Once a second it asks MSFS for the aircraft and helicopters within
-30 NM and sends each but your own as `XTRAFFIC`. The plugin is plain
+30 NM and sends up to 50 of them as `XTRAFFIC`, ranked as in the
+[reference](reference.md#traffic), leaving out your own and those labelled
+`AS-GEN`. The plugin is plain
 JavaScript using the avionics' own flight planning code, in a folder per
 avionics; it lives in `internal/plugin/package` and is built into the exe.
 
@@ -24,7 +26,9 @@ targets, e.g. `make build`, `make test`, `make lint` and `make demo`. The
 Makefile uses the Go of go.mod's `toolchain` line (downloading it if
 needed), so that a build gives the same exe everywhere. `make test` uses the
 race detector, which needs a C compiler (`make test RACE=` without), and
-runs `make test-js`, which checks the plugin's JavaScript with node;
+runs `make test-js`, which checks the plugin's JavaScript with node (without
+one, `make test-js NODE='$(NODE_IN_IMAGE)'` runs the Makefile's pinned node
+image with podman, or `CONTAINER_RUNTIME=docker`);
 `make lint` needs curl and tar (unzip on Windows); `make verify-format` and
 `make format` run Prettier in a node container and need podman (or
 `CONTAINER_RUNTIME=docker`); `make bundle` builds the release zip,
@@ -53,8 +57,8 @@ uploads the assets to the draft and publishes it. Don't publish or delete the re
 by hand: releases are immutable, so a published one takes no assets, and a
 deleted one's tag can't be released again.
 
-To bump the MSFS SDK, golangci-lint, Prettier, node, Go, zizmor or
-Chocolatey's make and unzip, see the comments at the top of the Makefile
+To bump the MSFS SDK, golangci-lint, Prettier, node, Go or zizmor, see
+the comments at the top of the Makefile
 and in `.github/workflows/ci.yml`; Dependabot covers the actions, go-winres
 and govulncheck. GitHub turns off
 scheduled workflows after 60 days without activity in the repository;

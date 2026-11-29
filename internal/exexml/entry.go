@@ -15,15 +15,15 @@ func commandLine(args []string) string {
 	words = append(words, autoArg)
 
 	for _, a := range args {
-		words = append(words, quoteArg(a))
+		words = append(words, QuoteArg(a))
 	}
 
 	return strings.Join(words, " ")
 }
 
-// quoteArg quotes s for a Windows command line, as CommandLineToArgvW and
-// Go's flag parsing read it back.
-func quoteArg(s string) string {
+// QuoteArg quotes s for a Windows command line, as CommandLineToArgvW and
+// Go's flag parsing read it back, e.g. "-routes=D:\My Routes".
+func QuoteArg(s string) string {
 	if s != "" && !strings.ContainsAny(s, " \t\"") {
 		return s
 	}
@@ -82,22 +82,24 @@ func entryState(doc, exePath, commandLine string) State {
 	return Other
 }
 
-// entryHasOptions reports whether an entry of ours in doc has a command
-// line other than -auto alone, or none. Commented-out entries don't count.
-func entryHasOptions(doc string) bool {
+// entryOptions returns the command lines of the entries of ours in doc
+// other than -auto alone, or none. Commented-out entries don't count.
+func entryOptions(doc string) []string {
 	plain := withoutComments(doc)
+
+	var out []string
 
 	for pos := 0; ; {
 		start, end := findEntry(doc[pos:], plain[pos:])
 		if start < 0 {
-			return false
+			return out
 		}
 
 		cmd := cmdRE.FindStringSubmatch(plain[pos+start : pos+end])
 		if cmd != nil {
 			line := strings.TrimSpace(unescape(cmd[1]))
 			if line != "" && line != autoArg {
-				return true
+				out = append(out, line)
 			}
 		}
 

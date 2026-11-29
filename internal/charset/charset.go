@@ -91,15 +91,31 @@ func To1252(r rune) (byte, bool) {
 	return 0, false
 }
 
+// passThrough reports whether label names UTF-8, as Go's own "utf-8"
+// spelled otherwise, or ASCII, which is a part of it: encoding/xml reads
+// those itself.
+func passThrough(label string) bool {
+	for _, l := range []string{"utf-8", "utf8", "us-ascii", "ascii"} {
+		if strings.EqualFold(label, l) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // errUnknown is an encoding other than these two.
 var errUnknown = errors.New("only UTF-8, Windows-1252 and ISO-8859-1 are read")
 
 // XMLReader is an encoding/xml Decoder's CharsetReader for these two: it
-// reads all of input, which the caller bounds, as UTF-8.
+// reads all of input, which the caller bounds, as UTF-8. Input declared as
+// UTF-8 in another spelling, e.g. "utf8", or as ASCII, is passed through.
 func XMLReader(label string, input io.Reader) (io.Reader, error) {
 	var decode func([]byte) string
 
 	switch {
+	case passThrough(label):
+		return input, nil
 	case Is1252(label):
 		decode = Decode1252
 	case IsLatin1(label):

@@ -68,7 +68,8 @@ jobs:
           CONTAINER_RUNTIME: docker
 
   # The plugin's JavaScript, which runs in the sim only: its syntax and
-  # unit tests, with node of the image the Makefile pins for Prettier.
+  # unit tests, with node of the image the Makefile pins for Prettier, and
+  # their coverage of the package's scripts.
   js:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -77,9 +78,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: make test-js NODE='$(NODE_IN_IMAGE)'
+      - run: make test-js NODE='$(NODE_IN_IMAGE)' JS_COVERAGE=1
         env:
           CONTAINER_RUNTIME: docker
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: build/js-lcov.info
+          flags: js
+          token: ${{ secrets.CODECOV_TOKEN }}
+          # Only a push to main fails on a Codecov outage, not a release.
+          fail_ci_if_error: ${{ github.ref == 'refs/heads/main' }}
 
   # Windows is where the binary runs and the Win32 code paths are tested.
   test:
@@ -103,12 +111,11 @@ jobs:
       # Windows image. Fail here, clearly, should the image drop it.
       - if: runner.os == 'Windows'
         run: gcc --version
-      # make test's command, without make, which Windows lacks.
+      # In Git Bash on Windows, with the image's make, as in make-windows;
+      # test-js runs with the image's node, on Windows too.
       - env:
           CGO_ENABLED: "1"
-        run: |
-          mkdir -p build
-          go test -race -count=1 -coverprofile=build/coverage.out -covermode=atomic ./...
+        run: make test
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: build/coverage.out
@@ -150,36 +157,63 @@ jobs:
           cache: false
       - run: make govulncheck
 
-  # The release zip, with SimConnect.dll from the pinned MSFS SDK installer
-  # (650 MB): built weekly, on demand and on every push to main. Runs of
-  # main keep it as the artifact SkyDemonConnect-zip, so that each commit
-  # on main can be tried as a release would ship it. Its SimConnect.dll is
-  # tested when what goes into the zip or the SimConnect binding changed,
-  # so that a broken bundle, or a binding the real DLL rejects, shows
-  # before a tag is pushed.
-  bundle:
-    if: >-
-      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+  # Whether the bundle's SimConnect.dll is to be tested: when what goes
+  # into the zip, the Makefile's SDK pins or bundle steps, or the
+  # SimConnect binding changed, in a push or a pull request, and in every
+  # other run, e.g. the weekly one. Without a diff, e.g. on a first or a
+  # forced push, it is tested.
+  changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     outputs:
       test-dll: ${{ steps.changed.outputs.test-dll }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # git describe for the version
-      # Without a diff, e.g. on a first or a forced push, it is tested.
+          fetch-depth: 0 # the commits to compare
       - id: changed
         env:
           BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" != push ]] ||
-            ! files=$(git diff --name-only "$BEFORE" HEAD 2>/dev/null) ||
-            grep -qE '^(Makefile|go\.mod|LICENSE|NOTICE\.md|docs/(reference|routes)\.md|internal/(zipfiles|simconnect)/|tools/|\.github/workflows/(ci|simconnect-dll)\.yml)' <<<"$files"; then
+          case "$GITHUB_EVENT_NAME" in
+            push) base=$BEFORE ;;
+            pull_request) base=$BASE ;;
+            *) base= ;;
+          esac
+          inputs='^(go\.mod|LICENSE|NOTICE\.md|docs/(reference|routes)\.md|internal/(zipfiles|simconnect)/|tools/|\.github/workflows/(ci|simconnect-dll)\.yml)'
+          pins='^[-+].*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract)'
+          # No pipes into grep -q: under pipefail, a writer cut off by
+          # SIGPIPE would fail the test.
+          if [[ -z "$base" ]] ||
+            ! files=$(git diff --name-only "$base" HEAD 2>/dev/null) ||
+            ! makefile=$(git diff "$base" HEAD -- Makefile 2>/dev/null) ||
+            grep -qE "$inputs" <<<"$files" ||
+            grep -qE "$pins" <<<"$makefile"; then
             echo test-dll=true >> "$GITHUB_OUTPUT"
           fi
+
+  # The release zip, with SimConnect.dll from the pinned MSFS SDK installer
+  # (650 MB): built weekly, on demand, on every push to main, and for a pull
+  # request that changes what its SimConnect.dll is tested for. Runs of
+  # main keep it as the artifact SkyDemonConnect-zip, so that each commit
+  # on main can be tried as a release would ship it. Its SimConnect.dll is
+  # tested when changes says so, so that a broken bundle, or a binding the
+  # real DLL rejects, shows before a merge or a tag.
+  bundle:
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.test-dll == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # git describe for the version
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -205,7 +239,7 @@ jobs:
             build/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
-      - if: steps.changed.outputs.test-dll == 'true'
+      - if: needs.changes.outputs.test-dll == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simconnect-dll
@@ -214,8 +248,8 @@ jobs:
           retention-days: 7
 
   simconnect-dll:
-    needs: bundle
-    if: needs.bundle.outputs.test-dll == 'true'
+    needs: [changes, bundle]
+    if: needs.changes.outputs.test-dll == 'true'
     uses: ./.github/workflows/simconnect-dll.yml
     with:
       artifact: simconnect-dll
@@ -234,14 +268,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # Chocolatey's packages, pinned: one --version per install.
-      - run: |
-          declare -A pinned=([make]=4.4.1 [unzip]=6.0)
-          for tool in make unzip; do
-            if ! command -v "$tool" >/dev/null; then
-              choco install -y --no-progress "$tool" --version "${pinned[$tool]}"
-            fi
-          done
+      # The image's make, and Git Bash's unzip.
       - run: make lint build
 
   tidy:
@@ -289,5 +316,6 @@ jobs:
           advanced-security: false
           annotations: true
           # Pinned too: a new release's audits mustn't fail unrelated
-          # changes. Bump it with the action.
+          # changes. Bump it by hand with the action: Dependabot bumps
+          # the action only.
           version: 1.33.1

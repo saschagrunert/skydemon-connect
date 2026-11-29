@@ -81,3 +81,36 @@ func TestRenderCross(t *testing.T) {
 		}
 	}
 }
+
+// The ring is white around the centre, which shows the disc's colour, as
+// does the tip of the arrow, which the ring stays clear of.
+func TestRenderRing(t *testing.T) {
+	t.Parallel()
+
+	white := func(c color.NRGBA) bool { return c.R > 200 && c.G > 200 && c.B > 200 && c.A == 255 }
+	grey := func(c color.NRGBA) bool {
+		return c.A == 255 && c.R == icon.Grey.R() && c.G == icon.Grey.G() && c.B == icon.Grey.B()
+	}
+
+	for _, size := range []int{16, 20, 24, 32, 48} {
+		ring := icon.Render(size, icon.Grey, icon.Ring)
+
+		if c := ring.NRGBAAt(size/2, size/2); white(c) {
+			t.Errorf("%d: centre should be grey, got %v", size, c)
+		}
+
+		// At unit radius 0.47, on each side.
+		near, far := size*265/1000, size*735/1000
+
+		for _, p := range [][2]int{{size / 2, near}, {size / 2, far}, {near, size / 2}, {far, size / 2}} {
+			if c := ring.NRGBAAt(p[0], p[1]); !white(c) {
+				t.Errorf("%d: the ring at %v should be white, got %v", size, p, c)
+			}
+		}
+
+		// Near the disc's edge, outside the ring.
+		if c := ring.NRGBAAt(size/2, size*85/100); !grey(c) {
+			t.Errorf("%d: outside the ring should be grey, got %v", size, c)
+		}
+	}
+}

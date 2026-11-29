@@ -35,7 +35,7 @@ func TestColour(t *testing.T) {
 	}
 }
 
-// A problem differs from sending by more than its colour.
+// Each state differs from the others by more than its colour.
 func TestGlyph(t *testing.T) {
 	t.Parallel()
 
@@ -44,7 +44,7 @@ func TestGlyph(t *testing.T) {
 		want icon.Glyph
 	}{
 		{feed.Sending, icon.Arrow},
-		{feed.Waiting, icon.Arrow},
+		{feed.Waiting, icon.Ring},
 		{feed.Failed, icon.Cross},
 	} {
 		if got := glyph(tc.kind); got != tc.want {

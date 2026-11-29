@@ -425,6 +425,16 @@ func runInput(
 	src.sim(ctx, l, h)
 }
 
+// trayFailedText is what the box says when the tray icon can't be shown:
+// what to do first, then the Windows error, which tells a pilot little.
+func trayFailedText(err error, logPath string) string {
+	if logPath == "" {
+		return "Couldn't show the tray icon.\n\n" + err.Error()
+	}
+
+	return "Couldn't show the tray icon; see the log, " + logPath + ".\n\n" + err.Error()
+}
+
 // insideArchive reports whether dir is where an archiver runs an exe opened
 // from inside an archive: Explorer's %TEMP%\Temp1_SkyDemonConnect.zip,
 // 7-Zip's %TEMP%\7zO... or WinRAR's %TEMP%\Rar$EX....

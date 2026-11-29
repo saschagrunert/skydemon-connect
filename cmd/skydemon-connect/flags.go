@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
@@ -61,7 +63,9 @@ type config struct {
 	spec *targets.Spec
 	// passOn are the options "Start with MSFS" writes to exe.xml, so that
 	// MSFS starts the app as it was started now, e.g. "-name=My Sim".
-	passOn    []string
+	passOn []string
+	// args are the options as given, for the log.
+	args      []string
 	name, com string
 	// routes is -routes, SkyDemon's own Routes folder when "".
 	routes string
@@ -103,6 +107,7 @@ func parseFlags(args []string) (config, string, error) {
 	fs.Usage = func() {}
 
 	local := define(fs, &c, &opts)
+	c.args = args
 
 	err := fs.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -180,7 +185,7 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.console, localFlag("console"), false, "show a console instead of the tray icon")
 	fs.BoolVar(&c.auto, localFlag("auto"), false,
 		`started by MSFS (exe.xml): no welcome balloon or "already running" dialog,`+
-			" exit when MSFS closes")
+			" a wrong option logged rather than shown, exit when MSFS closes")
 	fs.BoolVar(&c.version, localFlag("version"), false, "show the version and exit")
 
 	return local
@@ -220,12 +225,33 @@ func friendly(err error, fs *flag.FlagSet) error {
 	case isBool:
 		return fmt.Errorf("%s %w, e.g. %s or %s=false, not %s", name, errNotBool, name, name, value)
 	case strings.HasSuffix(why, "value out of range"):
-		return fmt.Errorf("%s %w: %s", name, errOutOfRange, value)
+		return outOfRange(name, value)
 	case isInt(fs, name):
 		return fmt.Errorf("%s %w, not %s", name, errNotWhole, value)
 	default:
 		return fmt.Errorf("%s %w, not %s", name, errNotNumber, value)
 	}
+}
+
+// outOfRange is the error of a value too large for the option name, with
+// its dash, to take at all, saying its limits. value is quoted, as flag
+// gives it, and unquoted here, as CheckBaud and validateDemo give values.
+func outOfRange(name, value string) error {
+	unquoted, err := strconv.Unquote(value)
+	if err == nil {
+		value = unquoted
+	}
+
+	switch name {
+	case "-baud":
+		return fmt.Errorf("-baud: %w, not %s", serial.ErrBaud, value)
+	case "-demo-lat":
+		return fmt.Errorf("%w, not %s", errDemoLat, value)
+	case "-demo-lon":
+		return fmt.Errorf("%w, not %s", errDemoLon, value)
+	}
+
+	return fmt.Errorf("%s %w: %s", name, errOutOfRange, value)
 }
 
 // isInt reports whether the option name, with its dash, of fs takes an int.
@@ -245,14 +271,26 @@ func isInt(fs *flag.FlagSet, name string) bool {
 	return isInt
 }
 
+// helpIntro starts -help: where options go, and where they are explained.
+const helpIntro = "SkyDemonConnect options. Add them after the exe in a shortcut's " +
+	`Target, or in PowerShell, e.g. .\SkyDemonConnect.exe -demo. More in ` +
+	"docs/reference.md#options (in the zip and at github.com/saschagrunert/skydemon-connect).\n"
+
+// helpLast are the options -help lists last: -auto is MSFS's, -version
+// tells only the version.
+func helpLast() []string { return []string{"auto", "version"} }
+
 // help lists the options for -help, readable in a message box too: flag's
 // own layout aligns with tabs, which a dialog's font doesn't.
 func help(fs *flag.FlagSet) string {
-	var b strings.Builder
+	var (
+		b    strings.Builder
+		last []*flag.Flag
+	)
 
-	b.WriteString("SkyDemonConnect options:\n")
+	b.WriteString(helpIntro)
 
-	fs.VisitAll(func(f *flag.Flag) {
+	write := func(f *flag.Flag) {
 		b.WriteString("\n-" + f.Name)
 
 		if f.DefValue != "" && f.DefValue != "false" {
@@ -260,7 +298,23 @@ func help(fs *flag.FlagSet) string {
 		}
 
 		b.WriteString(":\n    " + f.Usage + "\n")
+	}
+
+	fs.VisitAll(func(f *flag.Flag) {
+		if slices.Contains(helpLast(), f.Name) {
+			last = append(last, f)
+
+			return
+		}
+
+		write(f)
 	})
+
+	for _, name := range helpLast() {
+		if i := slices.IndexFunc(last, func(f *flag.Flag) bool { return f.Name == name }); i >= 0 {
+			write(last[i])
+		}
+	}
 
 	return b.String()
 }
@@ -346,6 +400,41 @@ func validateOutputs(c *config, opts *given) error {
 	}
 
 	return nil
+}
+
+// autoGiven reports whether args have -auto, also where they couldn't be
+// parsed, e.g. when an option before it is wrong: a start by MSFS shows no
+// box, see reportUsage.
+func autoGiven(args []string) bool {
+	for _, a := range args {
+		name, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if !strings.HasPrefix(a, "-") || name != "auto" {
+			continue
+		}
+
+		on, err := strconv.ParseBool(value)
+
+		return !hasValue || err == nil && on
+	}
+
+	return false
+}
+
+// optionsText names the options c was started with, for the log, quoted
+// as exe.xml has them, e.g. `options -auto "-name=My Sim"`, or "no
+// options": with them, e.g. -no-route from exe.xml, the log tells why a
+// feature is off.
+func optionsText(c *config) string {
+	if len(c.args) == 0 {
+		return "no options"
+	}
+
+	quoted := make([]string, len(c.args))
+	for i, a := range c.args {
+		quoted[i] = exexml.QuoteArg(a)
+	}
+
+	return "options " + strings.Join(quoted, " ")
 }
 
 // validName reports whether name fits the ForeFlight messages: printable

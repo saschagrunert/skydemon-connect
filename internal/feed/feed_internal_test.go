@@ -3,6 +3,7 @@ package feed
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"math"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/report"
+	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -382,10 +384,12 @@ func TestSerialFailure(t *testing.T) {
 }
 
 // partialWriter writes half of each burst and times out, as a slow port or
-// one nobody reads does.
+// one nobody reads does from serial.Open.
 type partialWriter struct{}
 
-func (partialWriter) Write(p []byte) (int, error) { return len(p) / 2, io.ErrShortWrite }
+func (partialWriter) Write(p []byte) (int, error) {
+	return len(p) / 2, fmt.Errorf("%w: %w", serial.ErrSlow, io.ErrShortWrite)
+}
 
 // A partial write is a slow port, not a lost one: it doesn't fail.
 func TestSerialPartialWriteWorks(t *testing.T) {
@@ -597,6 +601,62 @@ func TestSetLiveForgetsOutputErrors(t *testing.T) {
 			t.Errorf("new session: %+v", st)
 		}
 	})
+}
+
+// blockingUDP fails every send, each once release is closed.
+type blockingUDP struct {
+	release chan struct{}
+}
+
+func (u blockingUDP) WriteToUDPAddrPort([]byte, netip.AddrPort) (int, error) {
+	<-u.release
+
+	return 0, errBoom
+}
+
+// An outcome of a send that comes after its target was dropped, or the
+// session changed, doesn't bring the target's error back as it was: the
+// target counts as failing only once it failed for outputSettle anew.
+func TestLateReportForgotten(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(*Feed){
+		"targets": func(f *Feed) { f.SetTargets(nil) },
+		"live": func(f *Feed) {
+			f.SetLive(false)
+			f.SetLive(true)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				udp := blockingUDP{release: make(chan struct{})}
+				f, logs := newFeed(Outputs{UDP: udp, Name: "T"})
+				f.SetTargets([]netip.AddrPort{target(1)})
+
+				sent := make(chan struct{})
+
+				go func() {
+					f.sendUDP(flying())
+					close(sent)
+				}()
+
+				synctest.Wait()
+				change(f)
+				close(udp.release)
+				<-sent
+				time.Sleep(outputSettle)
+
+				f.SetTargets([]netip.AddrPort{target(1)})
+				f.sendUDP(flying())
+
+				if f.errs.Failing(udpKey(target(1))) || logs.String() != "" {
+					t.Errorf("failing %v, log %q", f.errs.Failing(udpKey(target(1))), logs)
+				}
+			})
+		})
+	}
 }
 
 // stallingLog is a log whose writes, once stalled, signal stalled and

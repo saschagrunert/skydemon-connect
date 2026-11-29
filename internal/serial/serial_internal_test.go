@@ -2,6 +2,7 @@ package serial
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"sync"
@@ -47,10 +48,11 @@ func TestCheckBaud(t *testing.T) {
 	}{
 		{minBaud, minBaud, true},
 		{115200, 115200, true},
-		{math.MaxUint32, math.MaxUint32, true},
+		{maxBaud, maxBaud, true},
 		{minBaud - 1, 0, false},
 		{0, 0, false},
 		{-1, 0, false},
+		{maxBaud + 1, 0, false},
 		{math.MaxUint32 + 1, 0, false},
 	} {
 		got, err := CheckBaud(tc.baud)
@@ -516,16 +518,53 @@ func TestWorking(t *testing.T) {
 
 	for _, tc := range []struct {
 		err  error
-		n    int
 		want bool
 	}{
-		{nil, 0, true},
-		{io.ErrShortWrite, 3, true}, // slow, or nobody reads
-		{io.ErrShortWrite, 0, false},
-		{errGone, 3, false},
+		{nil, true},
+		{fmt.Errorf("%w: %w", ErrSlow, io.ErrShortWrite), true}, // slow, or nobody reads
+		{io.ErrShortWrite, false},
+		{errGone, false},
 	} {
-		if got := Working(tc.n, tc.err); got != tc.want {
-			t.Errorf("Working(%d, %v) = %v", tc.n, tc.err, got)
+		if got := Working(tc.err); got != tc.want {
+			t.Errorf("Working(%v) = %v", tc.err, got)
 		}
+	}
+}
+
+// prefixPort times out after half of the first write, and after only the
+// new line of the others.
+type prefixPort struct{ writes int }
+
+func (p *prefixPort) Write(b []byte) (int, error) {
+	p.writes++
+	if p.writes == 1 {
+		return len(b) / 2, io.ErrShortWrite
+	}
+
+	return len(newLine), io.ErrShortWrite
+}
+
+func (*prefixPort) Close() error { return nil }
+
+// A write after a cut of which only the new line got out returns none of
+// b, but counts as working, for the port as for Working.
+func TestReopeningPrefixOnlyWorks(t *testing.T) {
+	t.Parallel()
+
+	r := newReopening(func() (io.WriteCloser, error) { return &prefixPort{}, nil })
+
+	for i := range maxTimeouts + 1 {
+		n, err := r.Write([]byte("$GPRMC\r\n"))
+		if !Working(err) || !errors.Is(err, io.ErrShortWrite) {
+			t.Errorf("write %d: %d, %v, not working", i, n, err)
+		}
+
+		if i > 0 && n != 0 {
+			t.Errorf("write %d: %d of b written", i, n)
+		}
+	}
+
+	if r.w == nil || r.timeouts != 0 {
+		t.Errorf("port closed %v, %d timeouts", r.w == nil, r.timeouts)
 	}
 }

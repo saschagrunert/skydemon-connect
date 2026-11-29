@@ -11,7 +11,7 @@ are in [SkyDemon routes](routes.md), how it works and how to build it in
 | Icon              | Meaning                                                                   |
 | ----------------- | ------------------------------------------------------------------------- |
 | green             | sending positions; hover for frame rate, altitude, ground speed and track |
-| grey              | waiting for MSFS: not running, loading or in its menu                     |
+| grey, with a ring | waiting for MSFS: not running, loading or in its menu                     |
 | red, with a cross | a problem, e.g. `SimConnect.dll` missing; hover for details               |
 
 The menu shows the status and where positions go (UDP addresses, the COM
@@ -23,8 +23,9 @@ it can't work, and says why:
 - **Open log** when no folder for the log was writable ("can't save a log
   file");
 - **Start with MSFS** when neither the Microsoft Store's nor Steam's MSFS
-  2024 was found ("needs MSFS 2024, not found"), or when the exe's own path
-  is unknown ("can't find its own program file").
+  2024 was found, also one installed but never started ("MSFS 2024 not
+  found: start it once first"), or when the exe's own path is unknown
+  ("can't find its own program file").
 
 Without a route saved, or with one that can't be read, **File on VATSIM…**
 says so once clicked.
@@ -41,7 +42,8 @@ if that folder is read-only) and keeps the previous one as
 `SkyDemonConnect.previous.log`; `-console` writes none. A copy run from the
 same folder in another Windows session, or started by MSFS while another copy
 runs, logs to `SkyDemonConnect.<number>.log` instead, which is deleted after
-a week.
+a week. So does a copy MSFS starts with a wrong option in `exe.xml`: it
+doesn't start, and says why there, not in `SkyDemonConnect.log`.
 
 ## Start with MSFS
 
@@ -159,7 +161,7 @@ click removes the entry.
 | `-test-traffic` | off     | three made-up aircraft around yours, instead of MSFS's traffic                       |
 | `-console`      | off     | a console window with a live status line instead of the tray                         |
 | `-quiet`        | off     | with `-console`: no status line                                                      |
-| `-auto`         | off     | for `exe.xml`: no welcome balloon or "already running" dialog, exit when MSFS closes |
+| `-auto`         | off     | for `exe.xml`: no welcome; logs "already running" or a bad option; exits with MSFS   |
 | `-version`      |         | show the version                                                                     |
 
 `-udp` takes comma-separated `host` or `host:port` targets (port 49002 if

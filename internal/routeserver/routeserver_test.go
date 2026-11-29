@@ -16,6 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -271,6 +272,93 @@ func TestRouteAircraftFile(t *testing.T) {
 	if r := route(); r.Aircraft.Type != "DA42" {
 		t.Errorf("changed: %+v", r.Aircraft)
 	}
+
+	// Its profile renamed: the first is used instead, and logged.
+	b = []byte(strings.Replace(string(b), `Name="55 %"`, `Name="Eco"`, 1))
+
+	err = os.WriteFile(file, b, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	touch(t, file, now.Add(3*time.Second))
+
+	gone := `aircraft D-EXXX has no cruise profile "55 %", using "Eco" instead`
+	if r := route(); r.Performance == nil || r.Performance.Cruise != "Eco" ||
+		len(r.Performance.Entries) == 0 || !strings.Contains(out.String(), gone) {
+		t.Errorf("profile gone: %+v\n%s", r.Performance, out.String())
+	}
+}
+
+// A route read while SkyDemon was still writing it, its file already of
+// its final size and time, is read again a few seconds later, then less
+// often, and the error isn't logged again.
+func TestRouteRetriedAfterLoadError(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		mod := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+		path := copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", mod)
+
+		whole, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		write := func(b []byte) {
+			t.Helper()
+
+			err := os.WriteFile(path, b, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			touch(t, path, mod)
+		}
+
+		half := make([]byte, len(whole))
+		copy(half, whole[:len(whole)/2])
+		write(half)
+
+		l, out := testutil.Logger()
+		s := routeserver.New(dir, plugin, l)
+		status := func() int {
+			return get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui).Code
+		}
+
+		if got := status(); got != http.StatusNotFound {
+			t.Fatalf("half written: %d", got)
+		}
+
+		time.Sleep(3 * time.Second) // still half written: tried again
+
+		if got := status(); got != http.StatusNotFound {
+			t.Fatalf("half written: %d", got)
+		}
+
+		write(whole)
+
+		if got := status(); got != http.StatusNotFound {
+			t.Errorf("read again at once: %d", got)
+		}
+
+		time.Sleep(3 * time.Second)
+
+		if got := status(); got != http.StatusNotFound {
+			t.Errorf("read again after 3 s, not 6: %d", got)
+		}
+
+		time.Sleep(3 * time.Second)
+
+		if got := status(); got != http.StatusOK {
+			t.Errorf("not read again: %d", got)
+		}
+
+		if n := strings.Count(out.String(), "Padova - TrevisoS.Angelo.flightplan: parse"); n != 1 {
+			t.Errorf("error logged %d times:\n%s", n, out.String())
+		}
+	})
 }
 
 // touch sets the modification time of path.
@@ -909,4 +997,28 @@ func TestWatch(t *testing.T) {
 			t.Errorf("changed %q, want %q", got, want)
 		}
 	})
+}
+
+// A cruise profile that isn't the aircraft's is logged as named, also
+// without a registration or a profile in the route.
+func TestCruiseMissing(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		reg, profile, used, want string
+	}{
+		{"D-EXXX", "55 %", "Eco", `aircraft D-EXXX has no cruise profile "55 %", using "Eco" instead`},
+		{"", "55 %", "", `aircraft has no cruise profile "55 %", which has none`},
+		{"D-EXXX", "", "Eco", `the route names no cruise profile of aircraft D-EXXX, using "Eco" instead`},
+	} {
+		plan := &flightplan.Route{
+			Aircraft:      flightplan.Aircraft{Registration: tc.reg},
+			CruiseProfile: tc.profile,
+			Performance:   &flightplan.Performance{Cruise: tc.used, CruiseMissing: true},
+		}
+
+		if got := routeserver.CruiseMissing(plan); got != tc.want {
+			t.Errorf("%q", got)
+		}
+	}
 }

@@ -27,7 +27,7 @@ func main() {
 		notify(usage, false)
 		os.Exit(0)
 	case err != nil:
-		notify(usage, true)
+		reportUsage(usage, c.auto || autoGiven(os.Args[1:]))
 		os.Exit(exitUsage)
 	case c.version:
 		notify("SkyDemonConnect "+version, false)

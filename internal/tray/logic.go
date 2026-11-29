@@ -32,11 +32,16 @@ func colour(kind feed.Kind) icon.RGB {
 	return icon.Grey
 }
 
-// glyph returns the icon's shape for a state: a cross for a problem, so
-// that it doesn't differ from sending by its colour alone.
+// glyph returns the icon's shape for a state: an arrow for sending, a
+// ring for waiting and a cross for a problem, so that none differs from
+// another by its colour alone.
 func glyph(kind feed.Kind) icon.Glyph {
-	if kind == feed.Failed {
+	switch kind {
+	case feed.Failed:
 		return icon.Cross
+	case feed.Waiting:
+		return icon.Ring
+	case feed.Sending:
 	}
 
 	return icon.Arrow
@@ -110,8 +115,9 @@ type menuItem struct {
 const (
 	noLogMenuText = "Open log (can't save a log file)"
 	// notFoundText: neither the Microsoft Store's nor Steam's MSFS 2024
-	// folder is there. MSFS 2020 doesn't count: its exe.xml isn't written.
-	notFoundText = "Start with MSFS (needs MSFS 2024, not found)"
+	// folder is there, which MSFS makes when it first starts. MSFS 2020
+	// doesn't count: its exe.xml isn't written.
+	notFoundText = "Start with MSFS (MSFS 2024 not found: start it once first)"
 	// vatsimText opens VATSIM's flight plan form, filled in; greyed out,
 	// it says why it can't, e.g. "File on VATSIM (SkyDemon routes are off)"
 	// with -no-route, which the menu doesn't name: the docs do. Without a

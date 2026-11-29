@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -93,6 +92,11 @@ type CruiseEntry struct {
 type Performance struct {
 	// Cruise names the profile, e.g. "55 %".
 	Cruise string
+	// CruiseMissing is whether the route's profile, Route.CruiseProfile,
+	// is none of the aircraft's, e.g. one deleted since, or the route
+	// names none: Cruise then names the aircraft's first, used instead,
+	// "" without any.
+	CruiseMissing bool
 	// TrueAirspeed is whether its airspeeds are true, else indicated.
 	TrueAirspeed bool
 	// Entries are by level, the profile's own airspeed and burn alone
@@ -226,17 +230,20 @@ type aircraftDoc struct {
 		IndicatedAirspeed string `xml:"IndicatedAirspeed,attr"`
 		FuelBurn          string `xml:"FuelBurn,attr"`
 	} `xml:"DescentProfile"`
-	Cruise []struct {
-		Name         string `xml:"Name,attr"`
-		AirspeedType string `xml:"AirspeedType,attr"`
-		Airspeed     string `xml:"Airspeed,attr"`
-		FuelBurn     string `xml:"FuelBurn,attr"`
-		Entries      []struct {
-			Level    string `xml:"Level,attr"`
-			Airspeed string `xml:"Airspeed,attr"`
-			FuelBurn string `xml:"FuelBurn,attr"`
-		} `xml:"Entry"`
-	} `xml:"CruiseProfiles>CruiseProfile"`
+	Cruise []cruiseDoc `xml:"CruiseProfiles>CruiseProfile"`
+}
+
+// cruiseDoc is one of an aircraft's cruise profiles.
+type cruiseDoc struct {
+	Name         string `xml:"Name,attr"`
+	AirspeedType string `xml:"AirspeedType,attr"`
+	Airspeed     string `xml:"Airspeed,attr"`
+	FuelBurn     string `xml:"FuelBurn,attr"`
+	Entries      []struct {
+		Level    string `xml:"Level,attr"`
+		Airspeed string `xml:"Airspeed,attr"`
+		FuelBurn string `xml:"FuelBurn,attr"`
+	} `xml:"Entry"`
 }
 
 // Parse reads the primary route of a .flightplan, with the aircraft it
@@ -502,8 +509,8 @@ func equipment(d *doc) Equipment {
 }
 
 // performance is the aircraft's, with the cruise profile the route is
-// planned with: nil without the route's aircraft. A profile not found
-// leaves no entries.
+// planned with: nil without the route's aircraft. A profile not found is
+// the aircraft's first, flagged as CruiseMissing.
 func performance(d *doc) *Performance {
 	a := d.Aircraft
 	if a == nil {
@@ -526,11 +533,20 @@ func performance(d *doc) *Performance {
 		TaxiFuel:         number(a.TaxiFuel),
 	}
 
-	for _, p := range a.Cruise {
-		if p.Name != d.Route.CruiseProfile {
-			continue
-		}
+	i := slices.IndexFunc(a.Cruise, func(p cruiseDoc) bool {
+		return p.Name == d.Route.CruiseProfile
+	})
+	if i < 0 {
+		out.Cruise, out.CruiseMissing = "", true
+	}
 
+	if i < 0 && len(a.Cruise) > 0 {
+		i = 0
+		out.Cruise = a.Cruise[0].Name
+	}
+
+	if i >= 0 {
+		p := a.Cruise[i]
 		out.TrueAirspeed = strings.EqualFold(p.AirspeedType, "True")
 
 		for _, entry := range p.Entries {
@@ -551,14 +567,13 @@ func performance(d *doc) *Performance {
 				{LevelFt: 0, Kt: number(p.Airspeed), Burn: number(p.FuelBurn)},
 			}
 		}
-
-		break
 	}
 
 	return out
 }
 
-// number is a non-negative number of an attribute, 0 for anything else.
+// number is a non-negative number of an attribute up to maxNumber, 0 for
+// anything else.
 func number(s string) float64 {
 	v, ok := nonNegative(s)
 	if !ok {
@@ -568,13 +583,19 @@ func number(s string) float64 {
 	return v
 }
 
-// nonNegative parses a non-negative number of an attribute, and reports
-// whether it is one.
+// maxNumber is above any number of an aircraft or its loads, e.g. the
+// heaviest aircraft's 640,000 kg, or any amount of fuel or burn: a larger
+// one is no real value, and a few would add up to infinity, e.g. a fuel
+// load of 1e308 twice.
+const maxNumber = 1e6
+
+// nonNegative parses a non-negative number of an attribute up to
+// maxNumber, and reports whether it is one.
 func nonNegative(s string) (float64, bool) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
 
 	// NaN fails every comparison.
-	return v, err == nil && v >= 0 && !math.IsInf(v, 0)
+	return v, err == nil && v >= 0 && v <= maxNumber
 }
 
 // magnitude is the size of a number of an attribute, whatever its sign, as

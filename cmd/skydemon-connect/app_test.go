@@ -531,3 +531,23 @@ func TestNewest(t *testing.T) {
 		}
 	})
 }
+
+// errTray is a failure to show the tray icon.
+var errTray = errors.New("Shell_NotifyIcon failed")
+
+// A tray that can't be shown leads with what to do, then the Windows error.
+func TestTrayFailedText(t *testing.T) {
+	t.Parallel()
+
+	err := errTray
+
+	if got, want := trayFailedText(err, `C:\x\SkyDemonConnect.log`),
+		"Couldn't show the tray icon; see the log, C:\\x\\SkyDemonConnect.log.\n\n"+
+			"Shell_NotifyIcon failed"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+
+	if got := trayFailedText(err, ""); !strings.HasPrefix(got, "Couldn't show the tray icon.\n\n") {
+		t.Errorf("without a log: %q", got)
+	}
+}

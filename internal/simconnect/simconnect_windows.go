@@ -47,9 +47,15 @@ type api struct {
 	// procRequestAllFacilities is nil in a DLL without it: then only the
 	// airports are missing.
 	procRequestAllFacilities *syscall.Proc
+	// procGetLastSentPacketID is nil in a DLL without it: then exceptions
+	// don't name their calls.
+	procGetLastSentPacketID *syscall.Proc
 }
 
-var errNoAllFacilities = errors.New("SimConnect.dll lacks SimConnect_RequestAllFacilities")
+var (
+	errNoAllFacilities = errors.New("SimConnect.dll lacks SimConnect_RequestAllFacilities")
+	errNoSendID        = errors.New("SimConnect.dll lacks SimConnect_GetLastSentPacketID")
+)
 
 // dllCandidates are the places SimConnect.dll is looked for, in order:
 // exeDir (where the exe is) and the SDK folders the environment names.
@@ -161,6 +167,7 @@ func bind(dll *syscall.DLL) (*api, error) {
 	}
 
 	a.procRequestAllFacilities, _ = dll.FindProc("SimConnect_RequestAllFacilities")
+	a.procGetLastSentPacketID, _ = dll.FindProc("SimConnect_GetLastSentPacketID")
 
 	return a, nil
 }
@@ -337,6 +344,18 @@ func (c *dllConn) nextDispatch() []byte {
 	}
 
 	return unsafe.Slice(p, n)
+}
+
+func (c *dllConn) lastSendID() (uint32, error) {
+	if c.a.procGetLastSentPacketID == nil {
+		return 0, errNoSendID
+	}
+
+	var id uint32
+
+	r, _, _ := c.a.procGetLastSentPacketID.Call(c.handle, uintptr(unsafe.Pointer(&id)))
+
+	return id, hr(r)
 }
 
 func (c *dllConn) wait() {

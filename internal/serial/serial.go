@@ -6,38 +6,51 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"sync"
 	"time"
 )
 
 var (
 	// ErrBaud is returned for a baud rate a COM port can't be set to.
-	ErrBaud = errors.New("baud rate must be at least 300, e.g. 115200")
+	ErrBaud = fmt.Errorf("baud rate must be %d to %d, e.g. 115200", minBaud, maxBaud)
+
+	// ErrSlow is wrapped by the error of a write that timed out after
+	// some bytes got out: a slow port, or one nobody reads, not a lost
+	// one.
+	ErrSlow = errors.New("timed out partway")
 
 	errClosed = errors.New("port closed")
 )
 
 // minBaud is the slowest rate accepted. Slower ones make a write's timeout,
-// which covers its time on the wire, minutes long.
-const minBaud = 300
+// which covers its time on the wire, minutes long. maxBaud is the fastest,
+// that of the fastest USB serial adapters, far within the DCB's 32 bits.
+const (
+	minBaud = 300
+	maxBaud = 12_000_000
+)
 
-// CheckBaud returns baud as the DCB's 32-bit BaudRate, or ErrBaud. Above
-// the 32-bit range is rejected too, although ErrBaud doesn't say so: no
-// COM port gets near it.
+// CheckBaud returns baud as the DCB's 32-bit BaudRate, or ErrBaud.
 func CheckBaud(baud int) (uint32, error) {
-	if baud < minBaud || uint64(baud) > math.MaxUint32 {
+	if baud < minBaud || baud > maxBaud {
 		return 0, fmt.Errorf("%w, not %d", ErrBaud, baud)
 	}
 
 	return uint32(baud), nil
 }
 
-// Working reports whether a write that wrote n bytes and returned err
-// still shows a working port: one that worked, or timed out after some
-// bytes, which is a slow port, or one nobody reads, not a lost one.
-func Working(n int, err error) bool {
-	return err == nil || errors.Is(err, io.ErrShortWrite) && n > 0
+// Working reports whether a write to a port from Open that returned err
+// still shows a working port: one that worked, or timed out partway, see
+// ErrSlow. That is decided by the bytes that got out, also when they were
+// only the new line Write started with.
+func Working(err error) bool {
+	return err == nil || errors.Is(err, ErrSlow)
+}
+
+// slow reports whether a write to the port's driver that wrote n bytes and
+// returned err timed out after some bytes.
+func slow(n int, err error) bool {
+	return errors.Is(err, io.ErrShortWrite) && n > 0
 }
 
 // Open returns a writer to the COM port name (e.g. "COM11") at baud, 8N1,
@@ -87,7 +100,8 @@ const newLine = "\r\n"
 // Write writes b to the port. It doesn't hold the lock while the port
 // writes, so that Close never waits for a write blocked in the driver.
 // After a write that timed out partway, it starts with a new line; n
-// counts b's bytes only.
+// counts b's bytes only. A write that timed out partway returns an error
+// wrapping ErrSlow, whether or not any of b got out.
 func (r *reopening) Write(b []byte) (int, error) {
 	w, err := r.port()
 	if err != nil {
@@ -100,13 +114,18 @@ func (r *reopening) Write(b []byte) (int, error) {
 	}
 
 	n, err := w.Write(out)
-	r.done(w, n, err)
+	working := err == nil || slow(n, err)
+	r.done(w, err, working)
 
 	switch {
 	case err == nil:
 		r.cut = false
 	case n > 0:
 		r.cut = n < len(out)
+	}
+
+	if err != nil && working {
+		err = fmt.Errorf("%w: %w", ErrSlow, err)
 	}
 
 	return max(n-(len(out)-len(b)), 0), err
@@ -174,11 +193,11 @@ func (r *reopening) port() (io.WriteCloser, error) {
 	return w, nil
 }
 
-// done records the outcome of a write to w. A failed write, or maxTimeouts
-// in a row that wrote nothing, close the port for a reopen. A write that
-// timed out after some bytes is a slow port, or one nobody reads, not a
-// lost one.
-func (r *reopening) done(w io.WriteCloser, n int, err error) {
+// done records the outcome of a write to w, err, and whether it shows a
+// working port. A failed write, or maxTimeouts in a row that wrote
+// nothing, close the port for a reopen. A write that timed out after some
+// bytes is a slow port, or one nobody reads, not a lost one.
+func (r *reopening) done(w io.WriteCloser, err error, working bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -187,7 +206,7 @@ func (r *reopening) done(w io.WriteCloser, n int, err error) {
 	}
 
 	switch {
-	case Working(n, err):
+	case working:
 		r.timeouts = 0
 
 		return

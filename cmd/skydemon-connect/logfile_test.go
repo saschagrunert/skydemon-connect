@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +17,7 @@ import (
 func writeLog(t *testing.T, dir, text string) string {
 	t.Helper()
 
-	f := openLog(dir)
+	f := openLog(dir).file
 	if f == nil {
 		t.Fatal("no log")
 	}
@@ -64,16 +66,18 @@ func TestOpenLogFallback(t *testing.T) {
 
 	fallback := t.TempDir()
 
-	f := openLog(readOnly, fallback)
-	if f == nil || f.Name() != filepath.Join(fallback, logName) {
-		t.Errorf("log %v, want it in the fallback", f)
+	opened := openLog(readOnly, fallback)
+	f := opened.file
+
+	if f == nil || f.Name() != filepath.Join(fallback, logName) || opened.busy != nil {
+		t.Errorf("log %+v, want it in the fallback", opened)
 	}
 
 	if f != nil {
 		_ = f.Close()
 	}
 
-	f = openLog(readOnly)
+	f = openLog(readOnly).file
 	if f != nil {
 		t.Errorf("log %q without a writable folder", f.Name())
 	}
@@ -102,8 +106,17 @@ func TestOpenLogKeepsBusyLog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if path := writeLog(t, dir, "this one"); path == busy || !isPerProcessLog(path) {
-		t.Fatalf("log %q", path)
+	opened := openLog(dir)
+	if f := opened.file; f == nil || f.Name() == busy || !isPerProcessLog(f.Name()) ||
+		opened.busy == nil {
+		t.Fatalf("log %+v", opened)
+	}
+
+	_ = opened.file.Close()
+
+	if text := busyText(opened.busy); !strings.Contains(text, "log: "+logName+" is in use") ||
+		!strings.Contains(text, opened.busy.Error()) {
+		t.Errorf("busy %q", text)
 	}
 
 	got, err := os.ReadFile(busy)
@@ -131,15 +144,15 @@ func TestCreateLogExclusive(t *testing.T) {
 		return os.ErrNotExist
 	}
 
-	f, err := createLogWith(dir, rename)
+	opened, err := createLogWith(dir, rename)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_ = f.Close()
+	_ = opened.file.Close()
 
-	if !isPerProcessLog(f.Name()) {
-		t.Errorf("log %q, want a per-process one", f.Name())
+	if !isPerProcessLog(opened.file.Name()) || !errors.Is(opened.busy, fs.ErrExist) {
+		t.Errorf("log %+v, want a per-process one", opened)
 	}
 
 	got, err := os.ReadFile(theirs)
@@ -164,11 +177,12 @@ func TestCreateLogReusedPID(t *testing.T) {
 	// The main log is busy, so this start needs its own.
 	busy := func(string, string) error { return os.ErrPermission }
 
-	f, err := createLogWith(dir, busy)
-	if err != nil {
-		t.Fatal(err)
+	opened, err := createLogWith(dir, busy)
+	if err != nil || !errors.Is(opened.busy, os.ErrPermission) {
+		t.Fatal(err, opened.busy)
 	}
 
+	f := opened.file
 	_ = f.Close()
 
 	got, err := os.ReadFile(stale)
@@ -204,6 +218,35 @@ func TestOpenOwnLog(t *testing.T) {
 
 	if f := openOwnLog(notADir); f != nil {
 		t.Errorf("log %q without a writable folder", f.Name())
+	}
+}
+
+// A start by MSFS with a wrong option logs it, its first line, to a log of
+// its own, and says when it can't.
+func TestLogUsage(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	if !logUsage("-baud needs a whole number\n\nRun with -help to see the options.", dir) {
+		t.Fatal("not logged")
+	}
+
+	got, err := os.ReadFile(ownLog(dir))
+	if err != nil || !strings.HasSuffix(string(got),
+		"not started, an option in exe.xml is wrong: -baud needs a whole number\n") {
+		t.Errorf("log %q, %v", got, err)
+	}
+
+	notADir := filepath.Join(dir, "file")
+
+	err = os.WriteFile(notADir, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if logUsage("x", notADir) {
+		t.Error("logged without a folder")
 	}
 }
 

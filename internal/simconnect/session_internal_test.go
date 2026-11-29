@@ -43,7 +43,8 @@ func msgException(code byte) []byte {
 // fakeConn replays queued messages; requestData fails from the nth call
 // on when failRequestFrom is set, and calls onRequest when set. Traffic
 // requests call onTraffic, which can queue the answer. Its wait sleeps,
-// which in a synctest bubble takes no real time.
+// which in a synctest bubble takes no real time. Each call sends a packet,
+// numbered from 1 in packets.
 type fakeConn struct {
 	defineErr       error
 	subscribeErr    error
@@ -56,10 +57,13 @@ type fakeConn struct {
 	events          []string
 	failRequestFrom int
 	requests        int
+	packets         uint32
 	closed          bool
 }
 
 func (c *fakeConn) addVar(define uint32, _ simVar) error {
+	c.packets++
+
 	if define == trafficDefineID {
 		return c.trafficErr
 	}
@@ -68,6 +72,8 @@ func (c *fakeConn) addVar(define uint32, _ simVar) error {
 }
 
 func (c *fakeConn) requestTraffic(request, objectType, radius uint32) error {
+	c.packets++
+
 	if c.onTraffic != nil {
 		c.onTraffic(c, request, objectType, radius)
 	}
@@ -76,6 +82,8 @@ func (c *fakeConn) requestTraffic(request, objectType, radius uint32) error {
 }
 
 func (c *fakeConn) requestAirports(request uint32) error {
+	c.packets++
+
 	if c.onAirports != nil {
 		return c.onAirports(c, request)
 	}
@@ -84,12 +92,15 @@ func (c *fakeConn) requestAirports(request uint32) error {
 }
 
 func (c *fakeConn) subscribe(id uint32, name string) error {
+	c.packets++
 	c.events = append(c.events, fmt.Sprintf("%s=%d", name, id))
 
 	return c.subscribeErr
 }
 
 func (c *fakeConn) requestData() error {
+	c.packets++
+
 	c.requests++
 	if c.onRequest != nil {
 		c.onRequest(c.requests)
@@ -112,6 +123,8 @@ func (c *fakeConn) nextDispatch() []byte {
 
 	return m
 }
+
+func (c *fakeConn) lastSendID() (uint32, error) { return c.packets, nil }
 
 func (*fakeConn) wait() { time.Sleep(maxWait) }
 
@@ -602,3 +615,76 @@ func TestExceptionPerCall(t *testing.T) {
 		t.Errorf("data for another request was used: %q", got)
 	}
 }
+
+// exceptionFor is msgException 7 (NAME_UNRECOGNIZED) for send and
+// argument index.
+func exceptionFor(send, index byte) []byte {
+	b := msgException(7)
+	b[sendIDOffset], b[indexOffset] = send, index
+
+	return b
+}
+
+// An exception names the call the sim rejected, and is logged once per
+// call: a second variable rejected as the first, at the same argument, is
+// logged too. One of an unknown send is logged by its argument.
+func TestLoopExceptionNamesCall(t *testing.T) {
+	t.Parallel()
+
+	// The definition's variables are the first packets, from 1.
+	altitude, speed := byte(varAlt+1), byte(varGS+1)
+
+	_, _, out := runLoop(t, &fakeConn{msgs: [][]byte{
+		msgOpen(),
+		exceptionFor(altitude, 1), exceptionFor(altitude, 1),
+		exceptionFor(speed, 1),
+		exceptionFor(99, 5), exceptionFor(98, 5),
+		msgQuit(),
+	}})
+
+	for _, want := range []string{
+		"exception 7 NAME_UNRECOGNIZED for add PLANE ALTITUDE, argument 1 (",
+		"exception 7 NAME_UNRECOGNIZED for add GROUND VELOCITY, argument 1 (",
+		"exception 7 NAME_UNRECOGNIZED for send 99, argument 5 (",
+	} {
+		if strings.Count(out, want) != 1 {
+			t.Errorf("%q not logged once:\n%s", want, out)
+		}
+	}
+
+	if n := strings.Count(out, "exception"); n != 3 {
+		t.Errorf("%d exceptions logged, want 3:\n%s", n, out)
+	}
+}
+
+// sends knows only the latest maxSends calls, and none whose send ID
+// can't be had.
+func TestSendsBounded(t *testing.T) {
+	t.Parallel()
+
+	var s sends
+
+	c := &fakeConn{}
+	for i := range maxSends + 1 {
+		c.packets = uint32(i + 1)
+		s.record(c, fmt.Sprint("call ", i+1))
+	}
+
+	last := fmt.Sprint("call ", maxSends+1)
+	if s.name(1) != "" || s.name(2) != "call 2" || s.name(maxSends+1) != last ||
+		len(s.names) != maxSends {
+		t.Errorf("names %v", s.names)
+	}
+
+	s.record(noSendID{c}, "unknown")
+
+	if len(s.names) != maxSends {
+		t.Errorf("recorded without a send ID: %v", s.names)
+	}
+}
+
+// noSendID is a conn whose send IDs can't be had, as of a DLL without
+// SimConnect_GetLastSentPacketID.
+type noSendID struct{ *fakeConn }
+
+func (noSendID) lastSendID() (uint32, error) { return 0, errFake }

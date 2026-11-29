@@ -56,7 +56,7 @@ function load(file, globals, names) {
     ),
   );
   context.window = context;
-  vm.runInContext(code, context, { filename: file });
+  vm.runInContext(code, context, { filename: path.join(HTML_UI, file) });
   return context.__exports;
 }
 

@@ -5,6 +5,7 @@ package win
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"testing"
@@ -47,11 +48,22 @@ func TestProcsExist(t *testing.T) {
 		procGetModuleHandleW, procRegisterClassExW, procCreateWindowExW,
 		procDefWindowProcW, procGetMessageW, procDispatchMessageW,
 		procShellExecuteExW, procCoInitializeEx, procCoUninitialize,
+		procSetConsoleMode, procSHGetKnownFolderPath, procCoTaskMemFree,
 	} {
 		err := p.Find()
 		if err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// The Documents folder is found, as an absolute path.
+func TestDocuments(t *testing.T) {
+	t.Parallel()
+
+	dir, err := Documents()
+	if err != nil || !filepath.IsAbs(dir) {
+		t.Errorf("Documents: %q, %v", dir, err)
 	}
 }
 
