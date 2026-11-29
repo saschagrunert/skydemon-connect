@@ -434,6 +434,10 @@ func TestListTimeout(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 
+	// The next request is to work, not to be quick: 50 ms is too short for
+	// one under the race detector on a busy runner, e.g. on Windows.
+	c.http.Timeout = 10 * time.Second
+
 	items, err := c.List(t.Context(), Navaids, testCountry)
 	if err != nil || len(items) != 2 {
 		t.Errorf("after the timeout: %v, %v", names(items), err)
