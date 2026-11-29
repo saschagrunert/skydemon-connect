@@ -1,9 +1,9 @@
 # SkyDemonConnect in detail
 
 What the [README](../README.md) leaves out: the tray menu, starting with
-MSFS, the demo, traffic, updating, all options and the networks `auto`
-covers. SkyDemon routes in the avionics and on VATSIM are in
-[SkyDemon routes](routes.md), how it works and how to build it in
+MSFS, the demo, traffic, updating, all options, sending to a tablet and
+the networks `auto` covers. SkyDemon routes in the avionics and on VATSIM
+are in [SkyDemon routes](routes.md), how it works and how to build it in
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
 ## Tray icon
@@ -121,12 +121,27 @@ choose **Quit** and delete the folder and, from MSFS's Community folder,
 MSFS's `exe.xml`, and `%LOCALAPPDATA%\SkyDemonConnect` if it exists, can go
 too.
 
+Each MSFS 2024 install, the Microsoft Store's and Steam's, has its own
+Community folder. To find it, open its `UserCfg.opt` in Notepad:
+`%LOCALAPPDATA%\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\UserCfg.opt`
+(Store) or `%APPDATA%\Microsoft Flight Simulator 2024\UserCfg.opt` (Steam),
+next to `exe.xml`. The line `InstalledPackagesPath` names a folder, e.g.
+`D:\MSFS 2024\Packages`; the Community folder is inside it. The log names
+the Community folder too (`route: MSFS plugin …`).
+
 ## Options
 
 Add options in PowerShell (`.\SkyDemonConnect.exe -demo`) or to a shortcut's
 target; `-help` lists them. Quote comma-separated lists in PowerShell, e.g.
 `-udp "127.0.0.1:49002,192.168.1.23:49002"`, and write `-udp=` rather than
 `-udp ""`, which PowerShell 5.1 drops.
+
+To use an option, choose **Quit** and start the exe with it. If MSFS
+starts SkyDemonConnect too, the menu of the copy you just started reads
+"Start with MSFS (set up differently, click to use this copy)": click it
+there, so that MSFS starts it with the option as well. If the item is
+ticked instead, the entry already has the option; leave it alone, as a
+click removes the entry.
 
 | Option          | Default | Meaning                                                                              |
 | --------------- | ------- | ------------------------------------------------------------------------------------ |
@@ -157,10 +172,25 @@ null-modem pair, e.g. COM11 and COM12 with
 app at COM12. A port that isn't there yet, e.g. a USB adapter, is opened
 once it is.
 
+### Sending to a tablet
+
+`auto` sends to this PC and to each local network's broadcast address,
+e.g. `192.168.1.255`, so a tablet on the same Wi-Fi gets it without any
+setup.
+
+If your router doesn't pass broadcasts to Wi-Fi, or to send to one tablet
+only, give its address together with this PC's:
+`-udp "127.0.0.1:49002,192.168.1.23:49002"`. Don't add the tablet's address
+to `auto`: the tablet then gets every position twice, and as access points
+hold broadcasts back for devices that save power, the broadcast copy can
+come up to 300 ms late. The messages carry no time, so the aircraft jumps
+back. Host names such as `ipad.local:49002` work too and are looked up again
+every 10 seconds.
+
 ## Which networks `auto` covers
 
 `auto` covers every network adapter with IPv4 and broadcast, also e.g.
 Hyper-V's or WSL's, public Wi-Fi, and VPNs whose adapter looks like Ethernet
 to Windows (most corporate ones); dial-up and tunnel adapters are left out.
 To send to one tablet instead, see
-[Tablets and phones](../README.md#tablets-and-phones).
+[Sending to a tablet](#sending-to-a-tablet).
