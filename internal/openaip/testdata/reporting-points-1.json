@@ -1,0 +1,42 @@
+{
+  "limit": 1000,
+  "totalCount": 3,
+  "totalPages": 1,
+  "nextPage": null,
+  "page": 1,
+  "items": [
+    {
+      "_id": "0c0000000000000000000001",
+      "name": "ECHO",
+      "country": "XX",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.62, 50.12]
+      },
+      "compulsory": true,
+      "airports": ["0a0000000000000000000001"]
+    },
+    {
+      "_id": "0c0000000000000000000002",
+      "name": "NOVEMBER 1",
+      "country": "XX",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.68, 50.18]
+      },
+      "compulsory": false,
+      "airports": ["0a0000000000000000000002"]
+    },
+    {
+      "_id": "0c0000000000000000000003",
+      "name": "WHISKEY",
+      "country": "XX",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.51, 50.01]
+      },
+      "compulsory": false,
+      "airports": []
+    }
+  ]
+}

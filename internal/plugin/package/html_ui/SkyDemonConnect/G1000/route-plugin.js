@@ -574,31 +574,77 @@
     return USER_DIGITS[first] + USER_DIGITS[last];
   }
 
+  // An ident SkyDemonConnect made from openAIP's name of the point, see
+  // docs/routes.md, as the ICAO string's five characters take it.
+  const NAMED_IDENT = /^[A-Z0-9]{1,5}$/;
+
+  /**
+   * The ident of a user waypoint of a point that openAIP names ident: it,
+   * unless used already, else it with a digit 2 to 9 added, cut to five
+   * characters, e.g. E2; null when none is free or ident is none.
+   */
+  function namedIdent(ident, used) {
+    if (typeof ident !== "string" || !NAMED_IDENT.test(ident)) {
+      return null;
+    }
+    for (let d = 1; d <= 9; d++) {
+      const id = d === 1 ? ident : ident.substring(0, 4) + d;
+      if (!used.has(id)) {
+        return id;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The idents of the user waypoints of a route's points with a prefix,
+   * see userPrefix, that the name of each in names gives, see namedIdent,
+   * else null: unique.
+   */
+  function namedIdents(prefixes, names) {
+    const used = new Set();
+    return prefixes.map((prefix, i) => {
+      const id = prefix && names ? namedIdent(names[i], used) : null;
+      if (id) {
+        used.add(id);
+      }
+      return id;
+    });
+  }
+
   /**
    * The idents of the user waypoints of a route's points by the prefix of
-   * each, see userPrefix, null for a point without one: unique, as
-   * numbered by kind along the route. null too for one of a kind after
-   * MAX_USER.
+   * each, see userPrefix, null for a point without one: the ident of its
+   * name in names, see namedIdents, else numbered by kind along the route,
+   * past those taken. Unique; null for one of a kind after MAX_USER.
    */
-  function userIdents(prefixes) {
+  function userIdents(prefixes, names) {
+    const named = namedIdents(prefixes, names);
+    const used = new Set(named.filter(Boolean));
     const counts = new Map();
-    return prefixes.map((prefix) => {
-      if (!prefix) {
-        return null;
+    return prefixes.map((prefix, i) => {
+      if (!prefix || named[i]) {
+        return named[i];
       }
-      const n = (counts.get(prefix) || 0) + 1;
+      let n = counts.get(prefix) || 0;
+      let id = null;
+      do {
+        n++;
+        const number = userNumber(n);
+        id = number === null ? null : prefix + number;
+      } while (id !== null && used.has(id));
       counts.set(prefix, n);
-      const number = userNumber(n);
-      return number === null ? null : prefix + number;
+      return id;
     });
   }
 
   /**
    * The sim's facility at each of the route's points, else null: the
    * airport of an aerodrome, else a navaid or waypoint, see nearestFix;
-   * the ident of the user waypoint of each without, see userIdents; and
-   * how many points have none as a navaid or waypoint search failed:
-   * { facs, idents, failed }.
+   * the ident of the user waypoint of each without, see userIdents,
+   * whether openAIP's name gave it, see namedIdents; and how many points
+   * have none as a navaid or waypoint search failed:
+   * { facs, idents, named, failed }.
    */
   async function facilitiesOf(loader, route) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
@@ -615,7 +661,13 @@
       facs.push(fac);
       prefixes.push(fac ? null : userPrefix(p, look.same));
     }
-    return { facs, idents: userIdents(prefixes), failed: look.failed };
+    const names = route.points.map((p) => p.ident);
+    return {
+      facs,
+      idents: userIdents(prefixes, names),
+      named: namedIdents(prefixes, names).map(Boolean),
+      failed: look.failed,
+    };
   }
   // ---- end shared: facilities ----
 
@@ -624,11 +676,15 @@
    * positions only. A first or last point that is an airport becomes the
    * departure or the destination, every other airport, navaid or waypoint
    * found that one, every other point a user waypoint at its position,
-   * with the ident user: see facilitiesOf. A failed navaid or waypoint
-   * search leaves user waypoints.
+   * with the ident user, named whether openAIP's name gave it: see
+   * facilitiesOf. A failed navaid or waypoint search leaves user
+   * waypoints.
    */
   async function resolve(fms, route) {
-    const { facs, idents, failed } = await facilitiesOf(fms.facLoader, route);
+    const { facs, idents, named, failed } = await facilitiesOf(
+      fms.facLoader,
+      route,
+    );
     const legs = route.points.map((p, index) => ({
       index,
       lat: p.lat,
@@ -636,6 +692,7 @@
       airport: p.aerodrome ? facs[index] : null,
       fix: facs[index],
       user: idents[index],
+      named: named[index],
       inserted: true,
     }));
 
@@ -699,11 +756,15 @@
    * plan once the new route is, and those it doesn't reuse are removed,
    * see keepUsers. One the Direct-To flight plan still goes to is left
    * alone, as the v2 loader does its own: the leg gets the next number of
-   * its kind free instead, which the EFB's log doesn't show.
+   * its kind free instead, which the EFB's log doesn't show, or one named
+   * by openAIP its name with a digit added, see namedIdent.
    */
   function userFacilities(fms, plan, scope) {
     const inUse = directToIcaos(fms);
     const taken = new Set(plan.legs.map((p) => p.user));
+    const used = {
+      has: (id) => taken.has(id) || inUse.has(userIcao(scope, id)),
+    };
     const free = (prefix) => {
       for (let n = 1; n <= MAX_USER; n++) {
         const user = prefix + userNumber(n);
@@ -717,7 +778,9 @@
       .filter((p) => !p.fix)
       .map((p) => {
         if (inUse.has(userIcao(scope, p.user))) {
-          p.user = free(p.user.slice(0, -2));
+          p.user = p.named
+            ? namedIdent(p.user, used) || free("WPT")
+            : free(p.user.slice(0, -2));
           taken.add(p.user);
         }
         p.userFac = sdk.UserFacilityUtils.createFromLatLon(

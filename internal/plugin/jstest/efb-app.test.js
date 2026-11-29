@@ -609,12 +609,16 @@ test("routeHtml: every row has a cell for each column", () => {
     fuelUnit: "kg",
     points: [
       { lat: 0, lon: 0 },
-      { lat: 0, lon: 1, levelFt: 3000 },
+      // A name from openAIP, hostile: escaped, in its cell.
+      { lat: 0, lon: 1, levelFt: 3000, name: "</td><td><x>&", ident: "E" },
       { lat: 0, lon: 2, levelFt: 3000 },
     ],
     performance: null,
   };
-  const d = { route, legs: legsOf(route, [null, null, null]) };
+  const d = {
+    route,
+    legs: legsOf(route, [null, null, null], [null, "E", null]),
+  };
   for (const live of [
     null,
     {
@@ -625,11 +629,14 @@ test("routeHtml: every row has a cell for each column", () => {
       passed: [null, 3000, null],
     },
   ]) {
-    const rows = routeHtml(d, live).split("<tr").slice(1);
+    const html = routeHtml(d, live);
+    const rows = html.split("<tr").slice(1);
     assert.equal(rows.length, 5);
     for (const row of rows) {
       assert.equal(row.split("<td").length - 1, 11, row);
     }
+    assert.ok(html.includes("&lt;/td&gt;&lt;td&gt;&lt;x&gt;&amp; · N0000.0"));
+    assert.ok(html.includes("Names: &copy; openAIP"));
   }
 });
 

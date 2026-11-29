@@ -206,6 +206,14 @@ save it in SkyDemon on the PC.
 The [EFB app's pilot log](docs/routes.md#the-efb-app) works in every
 aircraft.
 
+### Can the route's points have names?
+
+SkyDemon saves the points as positions only. With an API key of your own
+from [openAIP](https://www.openaip.net), SkyDemonConnect looks up the
+names of airports, navaids and reporting points there, sending openAIP
+the route's area, not its points. It is off without a key; see
+[Names from openAIP](docs/routes.md#names-from-openaip).
+
 ## More
 
 [docs/reference.md](docs/reference.md) describes the tray menu, starting

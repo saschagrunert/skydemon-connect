@@ -3,7 +3,7 @@
 What happens to the route you last saved in SkyDemon on this PC: how
 SkyDemonConnect finds it and how it reaches the G1000, the TDS GTNXi, other
 avionics, the EFB app's pilot log with fuel and payload, and VATSIM's flight
-plan form. See also
+plan form, and how its points can get names from openAIP. See also
 the [README](../README.md), the [reference](reference.md) and
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
@@ -112,9 +112,10 @@ where the sim has one there among its waypoints. Runways, circuits and
 procedures aren't carried over.
 
 Every other point becomes a user waypoint at its position. With no names
-in SkyDemon's route, the G1000 names it by what the point is there,
-numbered from 01 for each kind along the route, so the flight plan shows
-these instead of the names SkyDemon shows:
+in SkyDemon's route, unless they come
+[from openAIP](#names-from-openaip), the G1000 names it by what the point
+is there, numbered from 01 for each kind along the route, so the flight
+plan shows these instead of the names SkyDemon shows:
 
 - `VRP01`, `VRP02`, …: a reporting point the sim has no waypoint for;
 - `AD01`, …: an aerodrome the sim has no airport for, e.g. a glider or
@@ -319,6 +320,88 @@ Fuel planned for an aircraft without tanks the app can find isn't loaded,
 which it says too.
 The EFB's own Mass and Balance page doesn't show weights set this way, a
 known shortcoming of MSFS 2024, though the aircraft flies with them.
+
+## Names from openAIP
+
+SkyDemon saves a route's points as positions, without names, and the sim
+has no names for many of them, e.g. most VFR reporting points. With an
+API key of your own, SkyDemonConnect looks the points up in the airports,
+navaids and reporting points of [openAIP](https://www.openaip.net). This is
+off without a key: SkyDemonConnect then sends nothing to openAIP.
+
+To turn it on:
+
+1. Log in to your openAIP account on [openaip.net](https://www.openaip.net),
+   open your profile's **API Clients** page, request a client and copy its
+   API key.
+2. Save the key alone in a text file
+   `%LOCALAPPDATA%\SkyDemonConnect\openaip-key.txt`, e.g. with Notepad, or
+   set the environment variable `OPENAIP_API_KEY` to it, which goes first.
+   There is no option for it: **Start with MSFS** would write the key into
+   MSFS's `exe.xml` and its backups.
+3. Restart SkyDemonConnect. The log says `route: names from openAIP on`,
+   or `off` and why.
+
+Each time a route is read, SkyDemonConnect looks for each of its points in
+openAIP: for an aerodrome the airport within 1 NM, for a radio aid the
+VOR or NDB within 0.25 NM, for a reporting point the one within 300 m,
+and for a point SkyDemon knows no type of, a reporting point within
+100 m; the nearest one each time. A point gets the name in full, a
+reporting point's with its airport's ICAO code, e.g. `ECHO (EDXY)`, and an
+ident of up to 5 letters and digits: the ICAO code, the navaid's
+identifier, or the name made short, e.g. `NOVEMBER 1` becomes `N1`,
+`Mühlwiese` `MUHLW`. The log lists each point named and how far
+openAIP's position was from SkyDemon's.
+
+In the G1000, a point the sim has no facility for becomes a user waypoint
+named by its ident instead of `VRP01` and the like, with a digit added
+where two would be the same, e.g. `E2`, and so does the position the EFB
+app sends to other avionics; airports, navaids and waypoints the sim has
+stay the sim's. The EFB app's log shows the name in full below each
+point, with `Names: © openAIP (www.openaip.net), CC BY-NC 4.0` below the
+legs.
+
+Such an ident may be the same as a real ICAO code or navaid identifier,
+e.g. a reporting point named after a town with a VOR: the G1000's
+Direct-To may then list both, while the flight plan has ours, as our user
+waypoints have a region of their own. This is still to be checked in the
+sim.
+
+The names never hold the route back: it goes to the avionics and the EFB
+app at once, with the names of openAIP's data kept, see below, and the
+others follow when they come. Each square of that data not kept yet
+takes about a second for each kind of point in it, so the first time a
+region is flown, the route goes out without names, which take tens of
+seconds; once kept, the route has them from its first answer on. They
+don't make it a new route, so the G1000 doesn't offer it again for them.
+So the idents depend on when the route came: the G1000 and the EFB app
+keep those they first got for a route, e.g. `VRP01` and the like when the
+names came later, for as long as the route stays the same, while the EFB
+app's log shows the full names below as they come. When not all names
+came, e.g. offline, SkyDemonConnect asks again once openAIP lets it, a
+minute later at the earliest, else after 5 minutes.
+
+What is sent: only with a key, SkyDemonConnect asks openAIP's server
+`api.core.openaip.net` for the squares of 0.25° by 0.25° (about 28 by
+18 km in central Europe) that the route's points are in or near the edge
+of, never for the points themselves, with your key, which ties the
+requests to your openAIP account. The key goes to openAIP only, in a
+header, and SkyDemonConnect never logs it or writes it anywhere.
+
+openAIP's answers are kept in `%LOCALAPPDATA%\SkyDemonConnect\openaip`,
+and asked for again after 28 days, an AIRAC cycle; until there is an
+answer, and offline, the names kept are used. Those fetched more than 90
+days ago are deleted when SkyDemonConnect starts. SkyDemonConnect asks at most
+once a second. After openAIP refused the key it asks nothing for an hour,
+and after openAIP said too many requests came, for as long as openAIP
+says, else 15 minutes. Without an answer and nothing kept, the route has
+no names.
+
+The names are openAIP's data, © openAIP,
+[www.openaip.net](https://www.openaip.net), under its licence, which is
+CC BY-NC 4.0 (to be confirmed on openaip.net): non-commercial use, with
+attribution. SkyDemonConnect ships none of it: each user fetches it with
+their own key. SkyDemonConnect is not affiliated with openAIP.
 
 ## Filing on VATSIM
 

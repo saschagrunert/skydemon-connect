@@ -1,0 +1,253 @@
+// Unit tests of the user waypoints named by openAIP's names, which
+// SkyDemonConnect hands out as each point's ident and name: see load.js.
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { load, simVar, plain, quietConsole } = require("./load.js");
+
+/** The framework's parts the lookups use. */
+function frameworkParts() {
+  return {
+    FacilitySearchType: { Airport: "A", Intersection: "W", Vor: "V", Ndb: "N" },
+    FacilityType: { Airport: "A", Intersection: "W", VOR: "V", NDB: "N" },
+    FlightPlanRouteUtils: {
+      emptyRoute: () => ({ enroute: [] }),
+      emptyEnrouteLeg: () => ({ fixIcao: null, hasLatLon: false, name: "" }),
+    },
+    UserFacilityUtils: {
+      createFromLatLon: (icao, lat, lon, temporary) => ({
+        icao,
+        lat,
+        lon,
+        temporary,
+      }),
+    },
+  };
+}
+
+/** The G1000 plugin's scope. */
+function g1000() {
+  return load(
+    "SkyDemonConnect/G1000/route-plugin.js",
+    {
+      console: quietConsole().console,
+      SimVar: simVar({}),
+      msfssdk: Object.assign(
+        { registerPlugin: () => {}, AvionicsPlugin: class {} },
+        frameworkParts(),
+      ),
+      garminsdk: {},
+    },
+    ["namedIdent", "userIdents", "facilitiesOf", "userFacilities"],
+  );
+}
+
+/** The EFB app's scope. */
+function efb() {
+  const Subject = {
+    create: (v) => ({ get: () => v, set: () => {}, sub: () => ({}) }),
+  };
+  return load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quietConsole().console,
+      SimVar: simVar({}),
+      msfssdk: Object.assign(
+        {
+          DisplayComponent: class {},
+          Subject,
+          FacilityLoader: class {},
+          FacilityRepository: { getRepository: () => ({}) },
+        },
+        frameworkParts(),
+      ),
+      EFB_API: { use: () => {} },
+    },
+    ["userIdents", "facilitiesOf", "legsOf", "routeHtml", "avionicsRoute"],
+  );
+}
+
+/** A facility loader whose searches find nothing: all user waypoints. */
+const NOTHING = {
+  startNearestSearchSession: () =>
+    Promise.resolve({
+      searchNearest: () => Promise.resolve({ added: [], removed: [] }),
+    }),
+  getFacility: () => Promise.reject(new Error("none")),
+};
+
+// A route of made-up points, 0.1 degrees apart, as SkyDemonConnect hands
+// it out with names: two reporting points openAIP names E, one it names
+// nothing valid, one without a name.
+const at = (i) => ({ lat: 50, lon: 7 + 0.1 * i });
+const ROUTE = {
+  id: "r",
+  name: "Test",
+  points: [
+    { ...at(0), aerodrome: true, type: "Aerodrome", name: "TESTFELD" },
+    { ...at(1), type: "ReportingPoint", name: "ECHO (QQTA)", ident: "E" },
+    { ...at(2), type: "ReportingPoint", name: "ECHO", ident: "E" },
+    { ...at(3), type: "ReportingPoint", ident: "e-1" },
+    { ...at(4), type: "ReportingPoint" },
+    { ...at(5), type: "Unknown", name: "NOVEMBER 1", ident: "N1" },
+    { ...at(6), aerodrome: true, type: "Aerodrome", ident: "QQTB" },
+  ],
+};
+
+test("namedIdent: a valid ident, else with a digit, cut to five", () => {
+  const { namedIdent } = g1000();
+  assert.equal(namedIdent("E", new Set()), "E");
+  assert.equal(namedIdent("E", new Set(["E"])), "E2");
+  assert.equal(namedIdent("E", new Set(["E", "E2"])), "E3");
+  assert.equal(namedIdent("ABCDE", new Set(["ABCDE"])), "ABCD2");
+  const all = new Set(["X", "X2", "X3", "X4", "X5", "X6", "X7", "X8", "X9"]);
+  assert.equal(namedIdent("X", all), null);
+  for (const bad of ["", "e", "ABCDEF", "A-1", " A", null, undefined, 5]) {
+    assert.equal(namedIdent(bad, new Set()), null, String(bad));
+  }
+});
+
+test("userIdents: openAIP's idents first, then numbered by kind past them", () => {
+  for (const scope of [g1000(), efb()]) {
+    const idents = plain(
+      scope.userIdents(
+        ["VRP", "VRP", "VRP", "VRP", "WPT", null, "VRP"],
+        ["E", "E", "VRP01", "bad", undefined, "SKIP", undefined],
+      ),
+    );
+    // VRP01 is openAIP's, so the first numbered one is VRP02. A point
+    // with a facility gets none, whatever its name.
+    assert.deepEqual(idents, [
+      "E",
+      "E2",
+      "VRP01",
+      "VRP02",
+      "WPT01",
+      null,
+      "VRP03",
+    ]);
+    // Without names, as before.
+    assert.deepEqual(plain(scope.userIdents(["VRP", "AD"])), ["VRP01", "AD01"]);
+  }
+});
+
+test("facilitiesOf: user waypoints take the points' idents", async () => {
+  const want = [null, "E", "E2", "VRP01", "VRP02", "N1", "QQTB"];
+  const plugin = await g1000().facilitiesOf(NOTHING, ROUTE);
+  const app = await efb().facilitiesOf(NOTHING, ROUTE);
+  // The first point, an aerodrome without an ident, is AD01.
+  assert.deepEqual(plain(plugin.idents), ["AD01"].concat(want.slice(1)));
+  assert.deepEqual(plain(app.idents), plain(plugin.idents));
+  // Which of them openAIP's names gave.
+  assert.deepEqual(plain(plugin.named), [
+    false,
+    true,
+    true,
+    false,
+    false,
+    true,
+    true,
+  ]);
+  assert.deepEqual(plain(app.named), plain(plugin.named));
+});
+
+test("the EFB's log shows openAIP's names in full, credited", async () => {
+  const app = efb();
+  const { facs, idents } = await app.facilitiesOf(NOTHING, ROUTE);
+  const legs = app.legsOf(ROUTE, facs, idents);
+  assert.equal(legs.fromName, "TESTFELD");
+  assert.equal(legs.legs[0].to, "E");
+  assert.equal(legs.legs[0].toName, "ECHO (QQTA)");
+  assert.equal(legs.legs[3].toName, "");
+
+  const html = app.routeHtml({ route: ROUTE, legs }, null);
+  assert.ok(
+    html.includes('E<div class="sdc-pos">ECHO (QQTA) · N5000.0 E00706.0</div>'),
+    html,
+  );
+  assert.ok(html.includes('VRP02<div class="sdc-pos">N5000.0 E00724.0</div>'));
+  assert.ok(
+    html.includes("Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0"),
+  );
+
+  // Names are escaped, as all of the route's text.
+  const odd = {
+    ...ROUTE,
+    points: ROUTE.points.map((p, i) => (i === 1 ? { ...p, name: "<b>" } : p)),
+  };
+  const oddHtml = app.routeHtml(
+    { route: odd, legs: app.legsOf(odd, facs, idents) },
+    null,
+  );
+  assert.ok(oddHtml.includes("&lt;b&gt;") && !oddHtml.includes("<b>"));
+
+  // The avionics get the idents as the positions' names, also the
+  // aerodromes' the sim has no airport for.
+  const r = app.avionicsRoute(ROUTE, facs, idents);
+  assert.deepEqual(
+    r.enroute.map((leg) => leg.name),
+    ["AD01", "E", "E2", "VRP01", "VRP02", "N1", "QQTB"],
+  );
+
+  // Without names, no credit.
+  const plainRoute = {
+    ...ROUTE,
+    points: ROUTE.points.map(({ lat, lon, type, aerodrome }) => ({
+      lat,
+      lon,
+      type,
+      aerodrome,
+    })),
+  };
+  const none = app.routeHtml(
+    { route: plainRoute, legs: app.legsOf(plainRoute, facs, idents) },
+    null,
+  );
+  assert.ok(!none.includes("openAIP"));
+});
+
+test("userFacilities: an ident the Direct-To still goes to gets a digit", () => {
+  const { userFacilities } = g1000();
+  const user = (id) => "USD    " + id.padEnd(5);
+  const dto = (icaos) => ({
+    hasDirectToFlightPlan: () => true,
+    getDirectToFlightPlan: () => ({
+      legs: () => icaos.map((icao) => ({ leg: { fixIcao: icao } })),
+    }),
+  });
+  // Each id named by openAIP unless named is false for it.
+  const legs = (ids, byKind) =>
+    ids.map((id) => ({
+      ...at(1),
+      fix: null,
+      user: id,
+      named: !(byKind || []).includes(id),
+    }));
+
+  const ids = ["E", "E2", "N1", "VRP01", "ABCDE", "ADAM", "AD01", "NAVIS"];
+  const plan = { legs: legs(ids, ["VRP01", "AD01"]) };
+  const facs = userFacilities(
+    dto(ids.filter((id) => id !== "E2").map(user)),
+    plan,
+    "",
+  );
+  // Not 01: openAIP's idents keep their name, with a digit added past
+  // those taken and the Direct-To's, also one that looks like a name by
+  // kind; by kind, the next number.
+  assert.deepEqual(
+    plan.legs.map((p) => p.user),
+    ["E3", "E2", "N12", "VRP02", "ABCD2", "ADAM2", "AD02", "NAVI2"],
+  );
+  assert.deepEqual(
+    facs.map((f) => f.icao),
+    plan.legs.map((p) => user(p.user)),
+  );
+
+  // With every digit taken, a WPT.
+  const full = {
+    legs: legs(["X", "X2", "X3", "X4", "X5", "X6", "X7", "X8", "X9"]),
+  };
+  userFacilities(dto([user("X")]), full, "");
+  assert.equal(full.legs[0].user, "WPT01");
+});

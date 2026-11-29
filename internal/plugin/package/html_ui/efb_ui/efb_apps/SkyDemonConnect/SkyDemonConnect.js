@@ -639,31 +639,77 @@
     return USER_DIGITS[first] + USER_DIGITS[last];
   }
 
+  // An ident SkyDemonConnect made from openAIP's name of the point, see
+  // docs/routes.md, as the ICAO string's five characters take it.
+  const NAMED_IDENT = /^[A-Z0-9]{1,5}$/;
+
+  /**
+   * The ident of a user waypoint of a point that openAIP names ident: it,
+   * unless used already, else it with a digit 2 to 9 added, cut to five
+   * characters, e.g. E2; null when none is free or ident is none.
+   */
+  function namedIdent(ident, used) {
+    if (typeof ident !== "string" || !NAMED_IDENT.test(ident)) {
+      return null;
+    }
+    for (let d = 1; d <= 9; d++) {
+      const id = d === 1 ? ident : ident.substring(0, 4) + d;
+      if (!used.has(id)) {
+        return id;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The idents of the user waypoints of a route's points with a prefix,
+   * see userPrefix, that the name of each in names gives, see namedIdent,
+   * else null: unique.
+   */
+  function namedIdents(prefixes, names) {
+    const used = new Set();
+    return prefixes.map((prefix, i) => {
+      const id = prefix && names ? namedIdent(names[i], used) : null;
+      if (id) {
+        used.add(id);
+      }
+      return id;
+    });
+  }
+
   /**
    * The idents of the user waypoints of a route's points by the prefix of
-   * each, see userPrefix, null for a point without one: unique, as
-   * numbered by kind along the route. null too for one of a kind after
-   * MAX_USER.
+   * each, see userPrefix, null for a point without one: the ident of its
+   * name in names, see namedIdents, else numbered by kind along the route,
+   * past those taken. Unique; null for one of a kind after MAX_USER.
    */
-  function userIdents(prefixes) {
+  function userIdents(prefixes, names) {
+    const named = namedIdents(prefixes, names);
+    const used = new Set(named.filter(Boolean));
     const counts = new Map();
-    return prefixes.map((prefix) => {
-      if (!prefix) {
-        return null;
+    return prefixes.map((prefix, i) => {
+      if (!prefix || named[i]) {
+        return named[i];
       }
-      const n = (counts.get(prefix) || 0) + 1;
+      let n = counts.get(prefix) || 0;
+      let id = null;
+      do {
+        n++;
+        const number = userNumber(n);
+        id = number === null ? null : prefix + number;
+      } while (id !== null && used.has(id));
       counts.set(prefix, n);
-      const number = userNumber(n);
-      return number === null ? null : prefix + number;
+      return id;
     });
   }
 
   /**
    * The sim's facility at each of the route's points, else null: the
    * airport of an aerodrome, else a navaid or waypoint, see nearestFix;
-   * the ident of the user waypoint of each without, see userIdents; and
-   * how many points have none as a navaid or waypoint search failed:
-   * { facs, idents, failed }.
+   * the ident of the user waypoint of each without, see userIdents,
+   * whether openAIP's name gave it, see namedIdents; and how many points
+   * have none as a navaid or waypoint search failed:
+   * { facs, idents, named, failed }.
    */
   async function facilitiesOf(loader, route) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
@@ -680,7 +726,13 @@
       facs.push(fac);
       prefixes.push(fac ? null : userPrefix(p, look.same));
     }
-    return { facs, idents: userIdents(prefixes), failed: look.failed };
+    const names = route.points.map((p) => p.ident);
+    return {
+      facs,
+      idents: userIdents(prefixes, names),
+      named: namedIdents(prefixes, names).map(Boolean),
+      failed: look.failed,
+    };
   }
   // ---- end shared: facilities ----
 
@@ -933,12 +985,15 @@
   /**
    * The legs as the page lists them, with the time and fuel each takes in
    * still air at the profile's true airspeed, kt, null without, and the
-   * totals: { from, fromPos, fromInfo, legs, nm, sec, fuel }, the totals'
-   * null unless every leg has one. Each point is named by its facility,
-   * with what facilityInfo shows of it in fromInfo or toInfo, else by its
-   * ident in idents, as the G1000 names its user waypoint, with its
-   * position in fromPos or toPos, else by its position alone: see
-   * facilitiesOf.
+   * totals: { from, fromName, fromPos, fromInfo, legs, nm, sec, fuel },
+   * the totals' null unless every leg has one. Each point is named by its
+   * facility, with what facilityInfo shows of it in fromInfo or toInfo,
+   * else by its ident in idents, as the G1000 names its user waypoint,
+   * with its position in fromPos or toPos, else by its position alone:
+   * see facilitiesOf. idents are those of the route's first answer, kept
+   * for its ID as the G1000 keeps its own, also when names come later.
+   * fromName and toName are openAIP's name of the point in full, ""
+   * without, as the route has them now.
    */
   function legsOf(route, facs, idents) {
     const user = (i) => (!facs[i] && idents && idents[i]) || null;
@@ -946,6 +1001,7 @@
       facs[i] ? ident(facs[i]) : user(i) || position(route.points[i]);
     const pos = (i) => (user(i) ? position(route.points[i]) : "");
     const info = (i) => (facs[i] ? facilityInfo(facs[i]) : "");
+    const full = (i) => String(route.points[i].name || "");
     const legs = [];
     let nm = 0;
     let sec = 0;
@@ -967,6 +1023,7 @@
       fuel = fuel !== null && legFuel !== null ? fuel + legFuel : null;
       legs.push({
         to: name(i),
+        toName: full(i),
         toPos: pos(i),
         toInfo: info(i),
         levelFt,
@@ -980,6 +1037,7 @@
     }
     return {
       from: name(0),
+      fromName: full(0),
       fromPos: pos(0),
       fromInfo: info(0),
       legs,
@@ -2869,11 +2927,12 @@
   }
 
   /**
-   * A point of the log, as HTML: its name, and below it pos or info if
-   * given, its position or what facilityInfo shows.
+   * A point of the log, as HTML: its name, and below it openAIP's name of
+   * it in full, full, and pos or info if given, its position or what
+   * facilityInfo shows.
    */
-  function pointHtml(name, pos, info) {
-    const below = pos || info;
+  function pointHtml(name, pos, info, full) {
+    const below = [full, pos || info].filter(Boolean).join(" · ");
     return (
       escapeHtml(name) +
       (below ? '<div class="sdc-pos">' + escapeHtml(below) + "</div>" : "")
@@ -2926,7 +2985,7 @@
       "<tr" +
       (off ? ' class="sdc-passed"' : "") +
       '><td class="sdc-to">' +
-      pointHtml(d.legs.from, d.legs.fromPos, d.legs.fromInfo) +
+      pointHtml(d.legs.from, d.legs.fromPos, d.legs.fromInfo, d.legs.fromName) +
       "</td>" +
       empty.repeat(5) +
       "<td>" +
@@ -2953,7 +3012,7 @@
         "<tr" +
         (passed ? ' class="sdc-passed"' : "") +
         '><td class="sdc-to">' +
-        pointHtml(leg.to, leg.toPos, leg.toInfo) +
+        pointHtml(leg.to, leg.toPos, leg.toInfo, leg.toName) +
         "</td><td>" +
         (leg.levelFt > 0 ? levelText(leg.levelFt, leg.flightLevel) : "") +
         "</td><td>" +
@@ -3006,7 +3065,11 @@
       tenths(d.legs.fuel) +
       "</td>" +
       empty.repeat(4) +
-      "</tr></table>"
+      "</tr></table>" +
+      // openAIP's data asks to be credited where it is shown.
+      (r.points.some((p) => p.name)
+        ? '<div class="sdc-dim">Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>'
+        : "")
     );
   }
 
