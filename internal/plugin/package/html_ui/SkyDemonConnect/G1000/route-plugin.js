@@ -488,7 +488,9 @@
    * The sim's navaid or waypoint at a point that is no aerodrome, or null:
    * for a radio aid a VOR or NDB within NAVAID_MATCH_M, ranked so; for any
    * other point, e.g. a reporting point, a waypoint, VOR or NDB within
-   * FIX_MATCH_M, ranked so. See pickFix.
+   * FIX_MATCH_M, ranked so. See pickFix. A town is never looked for: it
+   * stays the pilot's town, a user waypoint at its position, whatever the
+   * sim has there.
    *
    * look is what the lookup of the whole route has seen: before, the
    * facility at the point before, the airport or the navaid or waypoint
@@ -502,6 +504,13 @@
    * the radii.
    */
   async function nearestFix(loader, p, index, look) {
+    const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
+    const before = look.before;
+    look.before = null;
+    if (String(p.type || "").toLowerCase() === "town") {
+      console.log(what + "a town, not looked for: user waypoint");
+      return null;
+    }
     const S = sdk.FacilitySearchType;
     const T = sdk.FacilityType;
     const kinds =
@@ -515,11 +524,8 @@
             [S.Vor, T.VOR, FIX_MATCH_M, "VOR"],
             [S.Ndb, T.NDB, FIX_MATCH_M, "NDB"],
           ];
-    const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
     const text = (f) =>
       ident(f.fac) + " (" + f.kind + ") at " + Math.round(f.m) + " m";
-    const before = look.before;
-    look.before = null;
     if (look.timeouts >= MAX_TIMEOUTS) {
       look.failed++;
       console.log(what + "not looked for, the sim's navigation data is off");
@@ -584,9 +590,13 @@
   // counted by kind along the route, so that the ident fits the ICAO
   // string's five. VRP is a reporting point, AD an aerodrome the sim has
   // no airport for, e.g. a glider site, NAV a radio aid it has no VOR or
-  // NDB for, WPT any other point, and one on the same facility as the
-  // point before: see nearestFix.
-  const USER_PREFIXES = { reportingpoint: "VRP", radioaid: "NAV" };
+  // NDB for, TWN a point SkyDemon has on a town, WPT any other point, and
+  // one on the same facility as the point before: see nearestFix.
+  const USER_PREFIXES = {
+    reportingpoint: "VRP",
+    radioaid: "NAV",
+    town: "TWN",
+  };
   const USER_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   // 01 to 99, then the 1196 pairs of base 36 digits with a letter: as
   // many of each kind as the 1295 of two base 36 digits.

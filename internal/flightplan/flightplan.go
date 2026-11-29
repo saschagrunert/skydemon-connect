@@ -42,7 +42,7 @@ type Point struct {
 	// Aerodrome is whether SkyDemon has the point as an aerodrome.
 	Aerodrome bool
 	// Type is what SkyDemon has the point as, e.g. Aerodrome, RadioAid,
-	// ReportingPoint or Unknown.
+	// ReportingPoint, Town, for a point picked on a town, or Unknown.
 	Type string
 }
 

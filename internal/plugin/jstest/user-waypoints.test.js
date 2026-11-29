@@ -128,6 +128,7 @@ function efb() {
 // A route of every kind of point, 0.1 degrees apart, beyond the lookups'
 // radii, with the sim's facilities: its first and last aerodrome are
 // airports, its third point a VOR, which the two after it are on too.
+// Two of its points are towns.
 const at = (i) => ({ lat: 50, lon: 7 + 0.1 * i });
 const ROUTE = {
   id: "r",
@@ -143,6 +144,8 @@ const ROUTE = {
     { ...at(7), aerodrome: true, type: "Aerodrome" },
     { ...at(8), type: "ReportingPoint" },
     { ...at(9), type: "Waypoint" },
+    { ...at(9), lat: 50.1, type: "Town" },
+    { ...at(9), lat: 50.2, type: "Town" },
     { ...at(10), aerodrome: true, type: "Aerodrome" },
   ],
 };
@@ -162,11 +165,13 @@ const IDENTS = [
   "AD01",
   "VRP02",
   "WPT04",
+  "TWN01",
+  "TWN02",
   null,
 ];
 // The points as the G1000's flight plan and the EFB's log name them.
 const NAMES = IDENTS.map(
-  (id, i) => id || { 0: "EDAA", 2: "ABC", 10: "EDBB" }[i],
+  (id, i) => id || { 0: "EDAA", 2: "ABC", 12: "EDBB" }[i],
 );
 
 test("userNumber: 01 to 99, then base 36 pairs with a letter, to ZZ", () => {
@@ -203,6 +208,8 @@ test("userPrefix: by what SkyDemon has the point as", () => {
     [{ type: "ReportingPoint" }, false, "VRP"],
     [{ type: "reportingpoint" }, false, "VRP"],
     [{ type: "RadioAid" }, false, "NAV"],
+    [{ type: "Town" }, false, "TWN"],
+    [{ type: "town" }, false, "TWN"],
     [{ type: "Aerodrome", aerodrome: true }, false, "AD"],
     [{ type: "Unknown" }, false, "WPT"],
     [{ type: "Waypoint" }, false, "WPT"],
@@ -210,6 +217,7 @@ test("userPrefix: by what SkyDemon has the point as", () => {
     // On the fix of the point before.
     [{ type: "RadioAid" }, true, "WPT"],
     [{ type: "ReportingPoint" }, true, "WPT"],
+    [{ type: "Town" }, true, "WPT"],
   ]) {
     assert.equal(userPrefix(p, same), prefix, JSON.stringify(p));
   }
@@ -217,13 +225,10 @@ test("userPrefix: by what SkyDemon has the point as", () => {
 
 test("userIdents: numbered by kind along the route, unique, to 1295", () => {
   const { userIdents } = g1000();
-  assert.deepEqual(plain(userIdents(["VRP", null, "WPT", "VRP", "AD"])), [
-    "VRP01",
-    null,
-    "WPT01",
-    "VRP02",
-    "AD01",
-  ]);
+  assert.deepEqual(
+    plain(userIdents(["VRP", null, "TWN", "WPT", "VRP", "AD", "TWN"])),
+    ["VRP01", null, "TWN01", "WPT01", "VRP02", "AD01", "TWN02"],
+  );
 
   // 1296 of one kind: the last has none, the other kinds go on.
   const prefixes = [];
@@ -257,7 +262,21 @@ test("facilitiesOf: user waypoints by kind, a run on one fix as WPT", async () =
     assert.equal(failed, 0);
     assert.deepEqual(
       plain(facs.map((f) => (f ? f.icao.substring(7).trim() : null))),
-      ["EDAA", null, "ABC", null, null, null, null, null, null, null, "EDBB"],
+      [
+        "EDAA",
+        null,
+        "ABC",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "EDBB",
+      ],
     );
     assert.deepEqual(plain(idents), IDENTS);
   }
@@ -525,6 +544,10 @@ test("the EFB names the points as the G1000, in the log and to the avionics", as
   const html = app.routeHtml({ route: ROUTE, legs }, null);
   assert.ok(
     html.includes('VRP01<div class="sdc-pos">N5000.0 E00706.0</div>'),
+    html,
+  );
+  assert.ok(
+    html.includes('TWN01<div class="sdc-pos">N5006.0 E00754.0</div>'),
     html,
   );
 

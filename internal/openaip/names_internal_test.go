@@ -272,6 +272,49 @@ func TestNames(t *testing.T) {
 	}
 }
 
+// A point SkyDemon has on a town gets no name, also right on an airport,
+// a navaid or a reporting point: openAIP has no towns, and a route of
+// towns asks it nothing, also before the sim's airports came.
+func TestNamesTown(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
+	n := testNamer(lister, NewCache(t.TempDir()), l)
+
+	towns := []Point{
+		{Lat: 50.1003, Lon: 8.6004, Type: "Town"}, // TESTHAUSEN
+		{Lat: 50.1505, Lon: 8.6505, Type: "town"}, // the VOR
+		{Lat: 50.0103, Lon: 8.5100, Type: "Town"}, // WHISKEY, 33 m
+	}
+
+	names, retry := n.Names(t.Context(), t.Context(), towns)
+	if len(names) != 3 || slices.ContainsFunc(names, func(n Name) bool { return n != Name{} }) ||
+		retry != 0 || lister.calls != 0 || out.String() != "" {
+		t.Errorf("names %+v, retry %s, %d requests:\n%s", names, retry, lister.calls, out)
+	}
+
+	early := testNamer(lister, NewCache(""), l)
+	early.airports = nil
+
+	names, retry = early.Names(t.Context(), t.Context(), towns)
+	if len(names) != 3 || retry != 0 || lister.calls != 0 || out.String() != "" {
+		t.Errorf("without airports: names %+v, retry %s:\n%s", names, retry, out)
+	}
+
+	// Beside a reporting point, only its endpoints are asked for.
+	route := append([]Point{{Lat: 50.0103, Lon: 8.5100, Type: "ReportingPoint"}}, towns...)
+
+	names, _ = n.Names(t.Context(), t.Context(), route)
+	named := func(n Name) bool { return n != Name{} }
+	navaids := func(w need) bool { return w.ep == Navaids }
+
+	if names[0].Name != "WHISKEY" || slices.ContainsFunc(names[1:], named) ||
+		lister.calls != 2 || slices.ContainsFunc(lister.asked, navaids) {
+		t.Errorf("names %+v, asked %+v", names, lister.asked)
+	}
+}
+
 // Without countries kept, Kept names nothing, and asks nothing.
 func TestKeptNone(t *testing.T) {
 	t.Parallel()
