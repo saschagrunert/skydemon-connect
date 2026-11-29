@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -64,6 +65,8 @@ type routeEnv struct {
 	addr string
 	// retry is pluginRetry, exitWait msfsExitWait.
 	retry, exitWait time.Duration
+	// namer names the routes' points, nil for none: openAIPNamer's.
+	namer func(*log.Logger) *routeserver.Namer
 }
 
 // runRoutes brings the plugin up to date in each MSFS 2024 installation,
@@ -75,6 +78,9 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		addr:     routeserver.Addr,
 		retry:    pluginRetry,
 		exitWait: msfsExitWait,
+		namer: func(l *log.Logger) *routeserver.Namer {
+			return openAIPNamer(appDir(), os.Getenv, l)
+		},
 	})
 }
 
@@ -122,6 +128,14 @@ func runRoutesWith(
 	}
 
 	srv := routeserver.New(dir, id, l)
+
+	// The names kept go with a route's first answer, the others come
+	// later, if at all: the routes go out without them meanwhile.
+	if namer := namerOf(env, l); namer != nil {
+		srv.SetNamer(namer)
+		wg.Go(func() { srv.NameRoutes(ctx) })
+	}
+
 	links.vatsim.setServer(srv)
 
 	if w != nil {
@@ -129,6 +143,15 @@ func runRoutesWith(
 	}
 
 	logServed(srv.RunOn(ctx, env.addr), l)
+}
+
+// namerOf is env's namer of the routes' points, nil for none.
+func namerOf(env routeEnv, l *log.Logger) *routeserver.Namer {
+	if env.namer == nil {
+		return nil
+	}
+
+	return env.namer(l)
 }
 
 // logServed logs why the route server couldn't serve, if it couldn't.

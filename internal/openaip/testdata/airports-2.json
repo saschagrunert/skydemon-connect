@@ -1,0 +1,20 @@
+{
+  "limit": 1000,
+  "totalCount": 4,
+  "totalPages": 2,
+  "nextPage": null,
+  "page": 2,
+  "items": [
+    {
+      "_id": "0a0000000000000000000003",
+      "name": "OTHERFELD",
+      "country": "XX",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.55, 50.05]
+      },
+      "icaoCode": "QQTB",
+      "type": 0
+    }
+  ]
+}

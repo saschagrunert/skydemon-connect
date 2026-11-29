@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,6 +76,29 @@ type Point struct {
 	// ReportingPoint or Unknown: the avionics look for a navaid or a
 	// waypoint at it.
 	Type string `json:"type"`
+	// Name is the point's name from openAIP in full, e.g. "ECHO (EDQD)",
+	// and Ident a short one for the avionics, e.g. "E": see NameRoutes.
+	// Both are left out until the names came, and for a point without.
+	Name  string `json:"name,omitempty"`
+	Ident string `json:"ident,omitempty"`
+}
+
+// Name is a point's name and ident, see Point.
+type Name struct {
+	Name, Ident string
+}
+
+// Namer names a route's points, one Name for each, empty for a point it
+// has no name for.
+type Namer struct {
+	// Names names them, and says how long to wait before naming them
+	// again: 0 once it named all it can, more when it couldn't ask for
+	// all, e.g. offline. It may take long, e.g. asking a server, and
+	// should give up once ctx is done.
+	Names func(ctx context.Context, points []Point) ([]Name, time.Duration)
+	// Kept names them from what it holds only, at once, e.g. from a
+	// cache on disk: a new route is served with these, if any.
+	Kept func(points []Point) []Name
 }
 
 // Aircraft is the aircraft a route is planned for, as named in SkyDemon.
@@ -243,6 +267,22 @@ type Server struct {
 	openedAt   time.Time
 	openedForm string
 	opening    bool
+	// toName holds the newest route read for NameRoutes to name, named
+	// the names that came last, for the route of its ID, and naming the ID
+	// of the route being named, "" for none.
+	toName chan *Route
+	named  namedRoute
+	naming string
+	// namer is NameRoutes', nil before.
+	namer *Namer
+}
+
+// namedRoute is the names of a route's points, by the route's ID, and
+// whether they are all it gets: not after an error, e.g. offline.
+type namedRoute struct {
+	id    string
+	names []Name
+	done  bool
 }
 
 // New returns a Server for the routes in dir, for the plugin of the given
@@ -272,6 +312,10 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		openedAt:    time.Time{},
 		openedForm:  "",
 		opening:     false,
+		toName:      make(chan *Route, 1),
+		named:       namedRoute{id: "", names: nil, done: false},
+		naming:      "",
+		namer:       nil,
 
 		writeTimeout: writeTimeout,
 	}
@@ -418,6 +462,56 @@ func (s *Server) Watch(
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+	}
+}
+
+// SetNamer lets the server name routes' points with namer, see
+// NameRoutes. Call it before serving: a new route is served with the
+// names namer has kept from its first answer on.
+func (s *Server) SetNamer(namer *Namer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.namer = namer
+}
+
+// NameRoutes names the points of the newest route with SetNamer's namer
+// each time another is read, until ctx is done; without one it returns: a
+// new route is served with the names namer has kept, if any, and all go
+// with it once they came. The route is served meanwhile without the
+// others, and its ID stays the same with them, so that the avionics
+// don't take it for a new one. Only the newest route is named: a newer
+// one stops the naming of the one before. Names that didn't all come,
+// e.g. offline, are asked for again after the wait namer says.
+func (s *Server) NameRoutes(ctx context.Context) {
+	s.mu.Lock()
+	namer := s.namer
+	s.mu.Unlock()
+
+	if namer == nil {
+		return
+	}
+
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
+	stop := context.CancelFunc(func() {})
+
+	for {
+		select {
+		case <-ctx.Done():
+			stop()
+
+			return
+		case r := <-s.toName:
+			stop()
+			wg.Wait()
+
+			one, cancel := context.WithCancel(ctx)
+			stop = cancel
+
+			wg.Go(func() { s.name(one, namer, r) })
 		}
 	}
 }
@@ -598,9 +692,118 @@ func (s *Server) loadLocked(f file, changed bool) {
 	switch {
 	case s.err == nil:
 		s.logAircraft(filepath.Base(f.path), &s.route.plan)
+		s.keptLocked()
+		s.nameLocked()
 	case changed || before.Error() != s.err.Error():
 		s.log.Printf("route: %s: %v", filepath.Base(f.path), s.err)
 	}
+}
+
+// name names r's points with namer, again after the wait it says, until
+// it named all it can, ctx is done, e.g. for a newer route, or r isn't
+// the route read any more.
+func (s *Server) name(ctx context.Context, namer *Namer, r *Route) {
+	defer s.doneNaming(r.ID)
+
+	for {
+		names, wait := namer.Names(ctx, r.Points)
+		// A newer route's naming, or the end: these names don't count.
+		if ctx.Err() != nil {
+			return
+		}
+
+		if !s.setNames(r.ID, names, wait <= 0) || wait <= 0 {
+			return
+		}
+
+		t := time.NewTimer(wait)
+
+		select {
+		case <-ctx.Done():
+			t.Stop()
+
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// doneNaming notes that the route of ID id is no longer being named.
+func (s *Server) doneNaming(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.naming == id {
+		s.naming = ""
+	}
+}
+
+// keptLocked notes the names the namer has kept for the route read, one
+// not named yet, so that its first answer has them; with mu held.
+func (s *Server) keptLocked() {
+	if s.namer == nil || s.namer.Kept == nil || s.named.id == s.route.ID {
+		return
+	}
+
+	s.named = namedRoute{id: s.route.ID, names: s.namer.Kept(s.route.Points), done: false}
+}
+
+// nameLocked gives the route read the names of its ID, if they came,
+// and hands it to NameRoutes, in place of one waiting, unless it got all
+// or is being named; with mu held.
+func (s *Server) nameLocked() {
+	id := s.route.ID
+	if s.named.id == id {
+		s.route = withNames(s.route, s.named.names)
+	}
+
+	if (s.named.id == id && s.named.done) || s.naming == id {
+		return
+	}
+
+	s.naming = id
+
+	select {
+	case <-s.toName:
+	default:
+	}
+
+	select {
+	case s.toName <- s.route:
+	default:
+	}
+}
+
+// setNames keeps the names of the route of ID id, all it gets if done,
+// and gives them to the route read, if it is that one, as it reports.
+func (s *Server) setNames(id string, names []Name, done bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.named = namedRoute{id: id, names: names, done: done}
+	if s.route == nil || s.route.ID != id {
+		return false
+	}
+
+	s.route = withNames(s.route, names)
+
+	return true
+}
+
+// withNames is a copy of r with names: r may be being sent.
+func withNames(r *Route, names []Name) *Route {
+	named := *r
+	named.Points = slices.Clone(r.Points)
+
+	for i, name := range names {
+		if i >= len(named.Points) {
+			break
+		}
+
+		named.Points[i].Name, named.Points[i].Ident = name.Name, name.Ident
+	}
+
+	return &named
 }
 
 var errNoRoutes = errors.New("no saved SkyDemon route yet")
@@ -868,14 +1071,34 @@ func performance(p *flightplan.Performance) *Performance {
 	return out
 }
 
-// routeID hashes what the avionics get of a route.
+// idPoint is a Point without its names, which come later: they don't
+// make a route another.
+type idPoint struct {
+	Lat         float64 `json:"lat"`
+	Lon         float64 `json:"lon"`
+	LevelFt     int     `json:"levelFt"`
+	FlightLevel bool    `json:"flightLevel"`
+	LevelAtEnd  bool    `json:"levelAtEnd"`
+	Aerodrome   bool    `json:"aerodrome"`
+	Type        string  `json:"type"`
+}
+
+// routeID hashes what the avionics get of a route, but the points' names.
 func routeID(r *Route) string {
+	points := make([]idPoint, 0, len(r.Points))
+	for _, p := range r.Points {
+		points = append(points, idPoint{
+			Lat: p.Lat, Lon: p.Lon, LevelFt: p.LevelFt, FlightLevel: p.FlightLevel,
+			LevelAtEnd: p.LevelAtEnd, Aerodrome: p.Aerodrome, Type: p.Type,
+		})
+	}
+
 	b, _ := json.Marshal(struct { //nolint:errchkjson // plain values
-		Points      []Point `json:"points"`
-		LevelFt     int     `json:"levelFt"`
-		FlightLevel bool    `json:"flightLevel"`
-		VFR         bool    `json:"vfr"`
-	}{r.Points, r.LevelFt, r.FlightLevel, r.VFR})
+		Points      []idPoint `json:"points"`
+		LevelFt     int       `json:"levelFt"`
+		FlightLevel bool      `json:"flightLevel"`
+		VFR         bool      `json:"vfr"`
+	}{points, r.LevelFt, r.FlightLevel, r.VFR})
 
 	h := fnv.New64a()
 	_, _ = h.Write(b) // a hash doesn't fail

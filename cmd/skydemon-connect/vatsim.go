@@ -73,12 +73,12 @@ func newVATSIMForm(cache string, l *log.Logger) *vatsimForm {
 // folder in %LOCALAPPDATA%, where its log goes when the exe's folder is
 // read-only. "" without one.
 func airportsFile() string {
-	dir, err := os.UserCacheDir()
-	if err != nil {
+	dir := appDir()
+	if dir == "" {
 		return ""
 	}
 
-	return filepath.Join(dir, "SkyDemonConnect", airportsName)
+	return filepath.Join(dir, airportsName)
 }
 
 // setServer hands over the route server, before it serves.

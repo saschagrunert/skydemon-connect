@@ -66,6 +66,7 @@ func testEnv(installs exexml.Installs, running func() bool) routeEnv {
 		addr:     "127.0.0.1:0",
 		retry:    10 * time.Millisecond,
 		exitWait: 0,
+		namer:    nil,
 	}
 }
 

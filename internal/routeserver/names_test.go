@@ -1,0 +1,311 @@
+package routeserver_test
+
+import (
+	"context"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+)
+
+// slowNamer names a route's third point once released, counting the
+// routes it was asked for.
+type slowNamer struct {
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (n *slowNamer) names(
+	ctx context.Context,
+	points []routeserver.Point,
+) ([]routeserver.Name, time.Duration) {
+	n.calls.Add(1)
+
+	select {
+	case <-n.release:
+	case <-ctx.Done():
+		return nil, 0
+	}
+
+	return echo(len(points)), 0
+}
+
+// echo is names for n points, the third named ECHO.
+func echo(n int) []routeserver.Name {
+	names := make([]routeserver.Name, n)
+	names[2] = routeserver.Name{Name: "ECHO (QQTA)", Ident: "E"}
+
+	return names
+}
+
+// startNaming runs s.NameRoutes with names, and nothing kept, until the
+// test ends.
+func startNaming(t *testing.T, s *routeserver.Server, names namesFunc) {
+	t.Helper()
+
+	startNamer(t, s, &routeserver.Namer{Names: names, Kept: nil})
+}
+
+// namesFunc is a Namer's Names.
+type namesFunc = func(context.Context, []routeserver.Point) ([]routeserver.Name, time.Duration)
+
+// startNamer runs s.NameRoutes with namer until the test ends.
+func startNamer(t *testing.T, s *routeserver.Server, namer *routeserver.Namer) {
+	t.Helper()
+
+	s.SetNamer(namer)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		s.NameRoutes(ctx)
+		close(done)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+}
+
+// Names come after the route, which doesn't wait for them, and leave its
+// ID as it was: the avionics don't take it for a new one.
+func TestNames(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		now := time.Now()
+		path := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+		namer := &slowNamer{release: make(chan struct{}), calls: atomic.Int32{}}
+		s.SetNamer(&routeserver.Namer{Names: namer.names, Kept: nil})
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			s.NameRoutes(ctx)
+			close(done)
+		}()
+
+		route := "/route?plugin=" + plugin
+
+		before := decode(t, get(t, s, routeserver.Addr, route, coui))
+
+		synctest.Wait()
+
+		if before.Points[2].Name != "" || namer.calls.Load() != 1 {
+			t.Fatalf("named before the names came: %+v", before.Points[2])
+		}
+
+		close(namer.release)
+		synctest.Wait()
+
+		rec := get(t, s, routeserver.Addr, route, coui)
+		named := decode(t, rec)
+
+		if named.ID != before.ID ||
+			named.Points[2].Name != "ECHO (QQTA)" || named.Points[2].Ident != "E" ||
+			named.Points[1].Name != "" || named.Points[3].Ident != "" {
+			t.Errorf("named %+v, ID %s, was %s", named.Points, named.ID, before.ID)
+		}
+
+		// Points without a name have none in the JSON.
+		if body := rec.Body.String(); strings.Count(body, `"ident":`) != 1 ||
+			!strings.Contains(body, `"name":"ECHO (QQTA)","ident":"E"`) {
+			t.Errorf("JSON %s", body)
+		}
+
+		// Read again, unchanged, the route keeps its names without
+		// asking for them again.
+		touch(t, path, now.Add(time.Second))
+		synctest.Wait()
+
+		again := decode(t, get(t, s, routeserver.Addr, route, coui))
+		if again.Points[2].Name != "ECHO (QQTA)" || namer.calls.Load() != 1 {
+			t.Errorf("read again: %+v, %d calls", again.Points[2], namer.calls.Load())
+		}
+
+		// Another route is named anew.
+		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(time.Minute))
+
+		other := decode(t, get(t, s, routeserver.Addr, route, coui))
+
+		synctest.Wait()
+
+		if other.ID == before.ID || namer.calls.Load() != 2 {
+			t.Errorf("another route: %d calls", namer.calls.Load())
+		}
+
+		cancel()
+		<-done
+	})
+}
+
+// Names that didn't all come, e.g. offline, go with the route as far as
+// they came, and are asked for again after the namer's wait, until they
+// did.
+func TestNamesAgain(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+
+		var calls atomic.Int32
+
+		startNaming(t, s, func(_ context.Context, points []routeserver.Point) (
+			[]routeserver.Name, time.Duration,
+		) {
+			names := echo(len(points))
+			if calls.Add(1) < 3 {
+				names[3] = routeserver.Name{Name: "", Ident: ""}
+
+				return names[:3], time.Minute
+			}
+
+			names[3] = routeserver.Name{Name: "NOVEMBER 1", Ident: "N1"}
+
+			return names, 0
+		})
+
+		route := "/route?plugin=" + plugin
+		_ = get(t, s, routeserver.Addr, route, coui)
+
+		synctest.Wait()
+
+		partial := decode(t, get(t, s, routeserver.Addr, route, coui))
+		if partial.Points[2].Ident != "E" || partial.Points[3].Ident != "" || calls.Load() != 1 {
+			t.Errorf("partly named %+v, %d calls", partial.Points[2:4], calls.Load())
+		}
+
+		time.Sleep(2*time.Minute + time.Second)
+		synctest.Wait()
+
+		named := decode(t, get(t, s, routeserver.Addr, route, coui))
+		if named.Points[3].Ident != "N1" || named.ID != partial.ID || calls.Load() != 3 {
+			t.Errorf("named %+v, %d calls", named.Points[2:4], calls.Load())
+		}
+
+		// All came: not asked again.
+		time.Sleep(time.Hour)
+		synctest.Wait()
+
+		if calls.Load() != 3 {
+			t.Errorf("%d calls", calls.Load())
+		}
+	})
+}
+
+// A newer route stops the naming of the one before.
+func TestNamesNewer(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		now := time.Now()
+		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+
+		var stopped, calls atomic.Int32
+
+		startNaming(t, s, func(ctx context.Context, points []routeserver.Point) (
+			[]routeserver.Name, time.Duration,
+		) {
+			// The first route's naming takes until it is stopped.
+			if calls.Add(1) == 1 {
+				<-ctx.Done()
+				stopped.Add(1)
+
+				return echo(len(points)), 0
+			}
+
+			return echo(len(points)), 0
+		})
+
+		route := "/route?plugin=" + plugin
+		first := decode(t, get(t, s, routeserver.Addr, route, coui))
+
+		synctest.Wait()
+
+		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(time.Minute))
+		_ = get(t, s, routeserver.Addr, route, coui)
+
+		synctest.Wait()
+
+		newer := decode(t, get(t, s, routeserver.Addr, route, coui))
+		if stopped.Load() != 1 || calls.Load() != 2 || newer.ID == first.ID ||
+			newer.Points[2].Ident != "E" {
+			t.Errorf("stopped %d, %d calls, %+v", stopped.Load(), calls.Load(), newer.Points)
+		}
+	})
+}
+
+// The names kept go with a new route's first answer, while the others
+// are asked for.
+func TestNamesKept(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+		release := make(chan struct{})
+
+		startNamer(t, s, &routeserver.Namer{
+			Names: func(ctx context.Context, points []routeserver.Point) (
+				[]routeserver.Name, time.Duration,
+			) {
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+
+				names := echo(len(points))
+				names[3] = routeserver.Name{Name: "NOVEMBER 1", Ident: "N1"}
+
+				return names, 0
+			},
+			Kept: keptEcho,
+		})
+
+		// Set before serving, the namer's kept names go with the first
+		// answer, also before NameRoutes runs.
+		route := "/route?plugin=" + plugin
+
+		first := decode(t, get(t, s, routeserver.Addr, route, coui))
+		if first.Points[2].Ident != "E" || first.Points[3].Ident != "" {
+			t.Errorf("first answer %+v", first.Points[2:4])
+		}
+
+		close(release)
+		synctest.Wait()
+
+		all := decode(t, get(t, s, routeserver.Addr, route, coui))
+		if all.Points[3].Ident != "N1" || all.ID != first.ID {
+			t.Errorf("named %+v", all.Points[2:4])
+		}
+	})
+}
+
+// keptEcho is echo for points, as kept.
+func keptEcho(points []routeserver.Point) []routeserver.Name { return echo(len(points)) }
+
+// Without a namer, NameRoutes has nothing to do.
+func TestNameRoutesWithout(t *testing.T) {
+	t.Parallel()
+
+	s := routeserver.New(t.TempDir(), plugin, testutil.Log(t))
+	s.NameRoutes(t.Context())
+}
