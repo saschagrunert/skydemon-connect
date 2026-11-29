@@ -552,13 +552,19 @@
       .sort((a, b) => a.rank - b.rank || a.m - b.m)[0];
   }
 
+  // SkyDemon's kinds of point that are the pilot's own: a town, and one
+  // of the pilot's user waypoints in SkyDemon, which its route file has
+  // by position alone. They are never matched to the sim's facilities,
+  // see nearestFix, and stay user waypoints of their own kind.
+  const OWN_TYPES = new Set(["town", "userwaypoint"]);
+
   /**
    * The sim's navaid or waypoint at a point that is no aerodrome, or null:
    * for a radio aid a VOR or NDB within NAVAID_MATCH_M, ranked so; for any
    * other point, e.g. a reporting point, a waypoint, VOR or NDB within
-   * FIX_MATCH_M, ranked so. See pickFix. A town is never looked for: it
-   * stays the pilot's town, a user waypoint at its position, whatever the
-   * sim has there.
+   * FIX_MATCH_M, ranked so. See pickFix. A point of OWN_TYPES, e.g. a
+   * town, is never looked for: it stays the pilot's point, a user waypoint
+   * at its position, whatever the sim has there.
    *
    * look is what the lookup of the whole route has seen: before, the
    * facility at the point before, the airport or the navaid or waypoint
@@ -575,8 +581,8 @@
     const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
     const before = look.before;
     look.before = null;
-    if (String(p.type || "").toLowerCase() === "town") {
-      console.log(what + "a town, not looked for: user waypoint");
+    if (OWN_TYPES.has(String(p.type || "").toLowerCase())) {
+      console.log(what + "the pilot's own, not looked for: user waypoint");
       return null;
     }
     const S = sdk.FacilitySearchType;
@@ -658,12 +664,14 @@
   // counted by kind along the route, so that the ident fits the ICAO
   // string's five. VRP is a reporting point, AD an aerodrome the sim has
   // no airport for, e.g. a glider site, NAV a radio aid it has no VOR or
-  // NDB for, TWN a point SkyDemon has on a town, WPT any other point, and
-  // one on the same facility as the point before: see nearestFix.
+  // NDB for, TWN a point SkyDemon has on a town, USR one of the pilot's
+  // own user waypoints in SkyDemon, WPT any other point, and one on the
+  // same facility as the point before: see nearestFix.
   const USER_PREFIXES = {
     reportingpoint: "VRP",
     radioaid: "NAV",
     town: "TWN",
+    userwaypoint: "USR",
   };
   const USER_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   // 01 to 99, then the 1196 pairs of base 36 digits with a letter: as

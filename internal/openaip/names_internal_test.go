@@ -272,46 +272,57 @@ func TestNames(t *testing.T) {
 	}
 }
 
-// A point SkyDemon has on a town gets no name, also right on an airport,
-// a navaid or a reporting point: openAIP has no towns, and a route of
-// towns asks it nothing, also before the sim's airports came.
-func TestNamesTown(t *testing.T) {
+// A point of the pilot's own, one SkyDemon has on a town or one of the
+// pilot's user waypoints, gets no name, also right on an airport, a
+// navaid or a reporting point: openAIP has no towns and none of the
+// pilot's points, and a route of them asks it nothing, also before the
+// sim's airports came.
+func TestNamesOwn(t *testing.T) {
 	t.Parallel()
 
-	l, out := testutil.Logger()
-	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
-	n := testNamer(lister, NewCache(t.TempDir()), l)
+	for _, typ := range []string{"Town", "UserWaypoint"} {
+		t.Run(typ, func(t *testing.T) {
+			t.Parallel()
 
-	towns := []Point{
-		{Lat: 50.1003, Lon: 8.6004, Type: "Town"}, // TESTHAUSEN
-		{Lat: 50.1505, Lon: 8.6505, Type: "town"}, // the VOR
-		{Lat: 50.0103, Lon: 8.5100, Type: "Town"}, // WHISKEY, 33 m
-	}
+			l, out := testutil.Logger()
+			lister := &fakeLister{
+				mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0,
+			}
+			n := testNamer(lister, NewCache(t.TempDir()), l)
 
-	names, retry := n.Names(t.Context(), t.Context(), towns)
-	if len(names) != 3 || slices.ContainsFunc(names, func(n Name) bool { return n != Name{} }) ||
-		retry != 0 || lister.calls != 0 || out.String() != "" {
-		t.Errorf("names %+v, retry %s, %d requests:\n%s", names, retry, lister.calls, out)
-	}
+			own := []Point{
+				{Lat: 50.1003, Lon: 8.6004, Type: typ},                  // TESTHAUSEN
+				{Lat: 50.1505, Lon: 8.6505, Type: strings.ToLower(typ)}, // the VOR
+				{Lat: 50.0103, Lon: 8.5100, Type: typ},                  // WHISKEY, 33 m
+			}
 
-	early := testNamer(lister, NewCache(""), l)
-	early.airports = nil
+			named := func(n Name) bool { return n != Name{} }
 
-	names, retry = early.Names(t.Context(), t.Context(), towns)
-	if len(names) != 3 || retry != 0 || lister.calls != 0 || out.String() != "" {
-		t.Errorf("without airports: names %+v, retry %s:\n%s", names, retry, out)
-	}
+			names, retry := n.Names(t.Context(), t.Context(), own)
+			if len(names) != 3 || slices.ContainsFunc(names, named) ||
+				retry != 0 || lister.calls != 0 || out.String() != "" {
+				t.Errorf("names %+v, retry %s, %d requests:\n%s", names, retry, lister.calls, out)
+			}
 
-	// Beside a reporting point, only its endpoints are asked for.
-	route := append([]Point{{Lat: 50.0103, Lon: 8.5100, Type: "ReportingPoint"}}, towns...)
+			early := testNamer(lister, NewCache(""), l)
+			early.airports = nil
 
-	names, _ = n.Names(t.Context(), t.Context(), route)
-	named := func(n Name) bool { return n != Name{} }
-	navaids := func(w need) bool { return w.ep == Navaids }
+			names, retry = early.Names(t.Context(), t.Context(), own)
+			if len(names) != 3 || retry != 0 || lister.calls != 0 || out.String() != "" {
+				t.Errorf("without airports: names %+v, retry %s:\n%s", names, retry, out)
+			}
 
-	if names[0].Name != "WHISKEY" || slices.ContainsFunc(names[1:], named) ||
-		lister.calls != 2 || slices.ContainsFunc(lister.asked, navaids) {
-		t.Errorf("names %+v, asked %+v", names, lister.asked)
+			// Beside a reporting point, only its endpoints are asked for.
+			route := append([]Point{{Lat: 50.0103, Lon: 8.5100, Type: "ReportingPoint"}}, own...)
+
+			names, _ = n.Names(t.Context(), t.Context(), route)
+			navaids := func(w need) bool { return w.ep == Navaids }
+
+			if names[0].Name != "WHISKEY" || slices.ContainsFunc(names[1:], named) ||
+				lister.calls != 2 || slices.ContainsFunc(lister.asked, navaids) {
+				t.Errorf("names %+v, asked %+v", names, lister.asked)
+			}
+		})
 	}
 }
 

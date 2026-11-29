@@ -156,6 +156,19 @@ func TestRouteTypes(t *testing.T) {
 		!strings.Contains(rec.Body.String(), `"type":"Town"`) {
 		t.Errorf("towns %+v: %s", towns, rec.Body)
 	}
+
+	// So does one of the pilot's user waypoints, also the start, which the
+	// avionics name USR01 and on: the file has no name of it.
+	copyRoute(t, dir, "Meerane - Altenburg.flightplan", now.Add(3*time.Second))
+
+	rec = get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+
+	own := decode(t, rec)
+	if len(own.Points) != 6 || own.Points[0].Type != "UserWaypoint" || own.Points[0].Aerodrome ||
+		own.Points[3].Type != "UserWaypoint" ||
+		!strings.Contains(rec.Body.String(), `"type":"UserWaypoint"`) {
+		t.Errorf("user waypoints %+v: %s", own, rec.Body)
+	}
 }
 
 // The aircraft and the weight and balance come with the route; a change to

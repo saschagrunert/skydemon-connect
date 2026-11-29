@@ -40,7 +40,8 @@ const (
 )
 
 // Point is a route's point to name: its position and SkyDemon's type of
-// it, e.g. Aerodrome, RadioAid, ReportingPoint, Town or Unknown.
+// it, e.g. Aerodrome, RadioAid, ReportingPoint, Town, UserWaypoint or
+// Unknown.
 type Point struct {
 	Lat, Lon float64
 	Type     string
@@ -64,14 +65,15 @@ const (
 	kindAerodrome
 	kindRadioAid
 	kindReporting
-	// kindTown is a point SkyDemon has on a town, which openAIP has none
-	// of: it is looked up in nothing, also not as a reporting point near
-	// the town's centre.
-	kindTown
+	// kindOwn is a point of the pilot's own: one SkyDemon has on a town,
+	// which openAIP has none of, or one of the pilot's user waypoints in
+	// SkyDemon. It is looked up in nothing, also not as a reporting point
+	// near it.
+	kindOwn
 )
 
-// kindOf is the kind of SkyDemon's type: any it doesn't name, e.g. a
-// user's point, is Unknown.
+// kindOf is the kind of SkyDemon's type: any it doesn't name is
+// Unknown.
 func kindOf(typ string) kind {
 	switch {
 	case strings.EqualFold(typ, "Aerodrome"):
@@ -80,8 +82,8 @@ func kindOf(typ string) kind {
 		return kindRadioAid
 	case strings.EqualFold(typ, "ReportingPoint"):
 		return kindReporting
-	case strings.EqualFold(typ, "Town"):
-		return kindTown
+	case strings.EqualFold(typ, "Town"), strings.EqualFold(typ, "UserWaypoint"):
+		return kindOwn
 	default:
 		return kindUnknown
 	}
@@ -97,7 +99,7 @@ func (k kind) endpoints() []Endpoint {
 		return []Endpoint{Navaids}
 	case kindReporting, kindUnknown:
 		return []Endpoint{ReportingPoints, Airports}
-	case kindTown:
+	case kindOwn:
 		return nil
 	}
 
@@ -115,7 +117,7 @@ func (k kind) radiusM() float64 {
 		return reportingM
 	case kindUnknown:
 		return unknownM
-	case kindTown:
+	case kindOwn:
 		return 0
 	}
 
@@ -136,7 +138,7 @@ func (k kind) takes(endpoint Endpoint, item *Item) bool {
 		return endpoint == Navaids && item.Type >= ndb && item.Type <= dvortac
 	case kindReporting, kindUnknown:
 		return endpoint == ReportingPoints
-	case kindTown:
+	case kindOwn:
 		return false
 	}
 
@@ -309,7 +311,8 @@ func (n *Namer) failed(text string) bool {
 }
 
 // needsOf is the countries' items of each endpoint that points need, or
-// errNoAirports; none for points looked up in nothing, e.g. towns alone.
+// errNoAirports; none for points looked up in nothing, e.g. towns and
+// user waypoints alone.
 func (n *Namer) needsOf(points []Point) ([]need, error) {
 	lookedUp := func(p Point) bool { return len(kindOf(p.Type).endpoints()) > 0 }
 	if !slices.ContainsFunc(points, lookedUp) {
@@ -332,7 +335,8 @@ func (n *Namer) needsOf(points []Point) ([]need, error) {
 	for i, countries := range countriesOf(countryTable(), airports, points) {
 		endpoints := kindOf(points[i].Type).endpoints()
 
-		// A town is looked up in nothing: it needs no country.
+		// A point of the pilot's own is looked up in nothing: it needs no
+		// country.
 		if len(countries) == 0 && len(endpoints) > 0 {
 			none++
 		}

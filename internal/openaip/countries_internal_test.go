@@ -196,8 +196,8 @@ func TestNamesWithoutAirports(t *testing.T) {
 	}
 }
 
-// Points without a country are logged once for a route; a town, which is
-// looked up in nothing, isn't one of them.
+// Points without a country are logged once for a route; a town or a user
+// waypoint, which is looked up in nothing, isn't one of them.
 func TestNamesNoCountry(t *testing.T) {
 	t.Parallel()
 
@@ -206,13 +206,14 @@ func TestNamesNoCountry(t *testing.T) {
 	n := testNamer(lister, NewCache(""), l)
 
 	points := append(testPoints(),
-		Point{Lat: 0, Lon: 0, Type: "Unknown"}, Point{Lat: 0, Lon: 0.1, Type: "Town"})
+		Point{Lat: 0, Lon: 0, Type: "Unknown"}, Point{Lat: 0, Lon: 0.1, Type: "Town"},
+		Point{Lat: 0, Lon: 0.2, Type: "UserWaypoint"})
 
 	for range 2 {
 		_, _ = n.Names(t.Context(), t.Context(), points)
 	}
 
-	if strings.Count(out.String(), "1 of 10 points have no country") != 1 {
+	if strings.Count(out.String(), "1 of 11 points have no country") != 1 {
 		t.Errorf("log:\n%s", out)
 	}
 }

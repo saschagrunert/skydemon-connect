@@ -74,8 +74,9 @@ type Point struct {
 	LevelAtEnd bool `json:"levelAtEnd"`
 	Aerodrome  bool `json:"aerodrome"`
 	// Type is what SkyDemon has the point as, e.g. Aerodrome, RadioAid,
-	// ReportingPoint, Town or Unknown: the avionics look for a navaid or
-	// a waypoint at it, and name a user waypoint by it.
+	// ReportingPoint, Town, UserWaypoint or Unknown: the avionics look
+	// for a navaid or a waypoint at it, but not at a Town or a
+	// UserWaypoint, and name a user waypoint by it.
 	Type string `json:"type"`
 	// Name is the point's name from openAIP in full, e.g. "ECHO (EDQD)",
 	// and Ident a short one for the avionics, e.g. "E": see NameRoutes.
