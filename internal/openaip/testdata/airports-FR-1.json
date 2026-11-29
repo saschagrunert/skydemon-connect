@@ -1,0 +1,17 @@
+{
+  "limit": 1000,
+  "totalCount": 1,
+  "totalPages": 1,
+  "page": 1,
+  "items": [
+    {
+      "_id": "0d0000000000000000000001",
+      "name": "FRONTIERE",
+      "icaoCode": "QQFA",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [9.2, 50.1]
+      }
+    }
+  ]
+}

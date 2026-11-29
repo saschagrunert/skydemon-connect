@@ -79,7 +79,7 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		retry:    pluginRetry,
 		exitWait: msfsExitWait,
 		namer: func(l *log.Logger) *routeserver.Namer {
-			return openAIPNamer(appDir(), os.Getenv, l)
+			return openAIPNamer(appDir(), os.Getenv, airportsOf(links.vatsim), l)
 		},
 	})
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
 
@@ -21,7 +22,7 @@ const (
 	// on the command line.
 	openAIPKeyEnv  = "OPENAIP_API_KEY"
 	openAIPKeyFile = "openaip-key.txt"
-	// openAIPCache is the folder in appDir that openAIP's tiles are kept
+	// openAIPCache is the folder in appDir that openAIP's answers are kept
 	// in.
 	openAIPCache = "openaip"
 	// maxKeyFile is far more than a key.
@@ -98,9 +99,15 @@ func validKey(key string) bool {
 }
 
 // openAIPNamer names the routes' points from openAIP with the user's key,
-// keeping its tiles in dir; nil without a key, so that nothing is asked.
-// It logs once which, never the key.
-func openAIPNamer(dir string, getenv func(string) string, l *log.Logger) *routeserver.Namer {
+// by their countries, told by the sim's airports, and keeps what it got
+// in dir; nil without a key, so that nothing is asked. It logs once
+// which, never the key.
+func openAIPNamer(
+	dir string,
+	getenv func(string) string,
+	airports func() []position.Airport,
+	l *log.Logger,
+) *routeserver.Namer {
 	key, from, err := openAIPKey(dir, getenv)
 
 	switch {
@@ -125,16 +132,18 @@ func openAIPNamer(dir string, getenv func(string) string, l *log.Logger) *routes
 	}
 
 	l.Printf("route: names from openAIP on, with the API key from %s; "+
-		"the routes' areas go to openAIP", from)
+		"the routes' countries are asked of openAIP", from)
 
-	tiles := openaip.NewCache(cache)
-	tiles.Prune()
+	kept := openaip.NewCache(cache)
+	kept.Prune()
 
-	n := openaip.NewNamer(openaip.New(key, "SkyDemonConnect/"+version), tiles, l)
+	n := openaip.NewNamer(openaip.New(key, "SkyDemonConnect/"+version), kept, airports, l)
 
 	return &routeserver.Namer{
-		Names: func(ctx context.Context, points []routeserver.Point) ([]routeserver.Name, time.Duration) {
-			names, wait := n.Names(ctx, pointsOf(points))
+		Names: func(app, ctx context.Context, points []routeserver.Point) (
+			[]routeserver.Name, time.Duration,
+		) {
+			names, wait := n.Names(app, ctx, pointsOf(points))
 
 			return namesOf(names), wait
 		},
@@ -162,4 +171,13 @@ func namesOf(names []openaip.Name) []routeserver.Name {
 	}
 
 	return out
+}
+
+// airportsOf are the sim's airports the form keeps, nil without a form.
+func airportsOf(v *vatsimForm) func() []position.Airport {
+	if v == nil {
+		return nil
+	}
+
+	return v.currentAirports
 }

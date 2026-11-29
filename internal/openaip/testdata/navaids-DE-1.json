@@ -2,30 +2,27 @@
   "limit": 1000,
   "totalCount": 2,
   "totalPages": 1,
-  "nextPage": null,
   "page": 1,
   "items": [
     {
       "_id": "0b0000000000000000000001",
       "name": "TESTVOR",
-      "country": "XX",
+      "identifier": "TVR",
+      "type": 3,
       "geometry": {
         "type": "Point",
         "coordinates": [8.65, 50.15]
-      },
-      "identifier": "TVR",
-      "type": 3
+      }
     },
     {
       "_id": "0b0000000000000000000002",
       "name": "TESTDME",
-      "country": "XX",
+      "identifier": "TDM",
+      "type": 0,
       "geometry": {
         "type": "Point",
         "coordinates": [8.6505, 50.1505]
-      },
-      "identifier": "TDM",
-      "type": 0
+      }
     }
   ]
 }

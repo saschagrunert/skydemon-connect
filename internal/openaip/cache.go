@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,23 +15,25 @@ import (
 )
 
 const (
-	// FreshFor is how long a tile is used without asking again: an AIRAC
-	// cycle, in which openAIP's data changes little. After it the tile is
-	// still used, but asked for again.
+	// FreshFor is how long a country's items are used without asking
+	// again: an AIRAC cycle, in which openAIP's data changes little. After
+	// it they are still used, but asked for again.
 	FreshFor = 28 * 24 * time.Hour
 	// cacheVersion is the format of the files: another is read as none.
-	cacheVersion = 1
-	// maxCached bounds a file, unpacked.
-	maxCached    = 32 << 20
+	// Bump it with what is asked of openAIP, e.g. a field's name, so that
+	// what was kept without it is asked for anew.
+	cacheVersion = 2
+	// maxCached bounds a file, unpacked: the USA's reporting points.
+	maxCached    = 64 << 20
 	cacheDirMode = 0o700
-	// KeepFor is how long after it was fetched a tile is deleted by
-	// Prune: one not used for that long likely won't be soon.
+	// KeepFor is how long after they were fetched a country's items are
+	// deleted by Prune: those not used for that long likely won't be soon.
 	KeepFor  = 90 * 24 * time.Hour
 	cacheExt = ".json.gz"
 )
 
-// Cache keeps tiles' items on disk, one gzipped JSON file per endpoint
-// and tile, with when they were fetched. Errors aren't kept.
+// Cache keeps countries' items on disk, one gzipped JSON file per
+// endpoint and country, with when they were fetched. Errors aren't kept.
 type Cache struct {
 	dir string
 	// now is time.Now, a test's clock.
@@ -50,14 +51,14 @@ type cached struct {
 // nothing.
 func NewCache(dir string) *Cache { return &Cache{dir: dir, now: time.Now} }
 
-// Get is ep's items in t as kept, whether they are fresh, and whether any
-// are kept.
-func (c *Cache) Get(ep Endpoint, t Tile) ([]Item, bool, bool) {
-	if c.dir == "" {
+// Get is ep's items in a country as kept, whether they are fresh, and
+// whether any are kept.
+func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
+	if c.dir == "" || !isCountry(country) {
 		return nil, false, false
 	}
 
-	b, err := os.ReadFile(c.path(ep, t))
+	b, err := os.ReadFile(c.path(ep, country))
 	if err != nil {
 		return nil, false, false
 	}
@@ -82,9 +83,9 @@ func (c *Cache) Get(ep Endpoint, t Tile) ([]Item, bool, bool) {
 	return f.Items, c.now().Sub(f.Fetched) < FreshFor, true
 }
 
-// Put keeps endpoint's items in t, as fetched now.
-func (c *Cache) Put(endpoint Endpoint, t Tile, items []Item) error {
-	if c.dir == "" {
+// Put keeps endpoint's items in a country, as fetched now.
+func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
+	if c.dir == "" || !isCountry(country) {
 		return nil
 	}
 
@@ -113,11 +114,13 @@ func (c *Cache) Put(endpoint Endpoint, t Tile, items []Item) error {
 		return fmt.Errorf("openAIP cache: %w", err)
 	}
 
-	return fileio.Write(c.path(endpoint, t), b.Bytes())
+	return fileio.Write(c.path(endpoint, country), b.Bytes())
 }
 
-// Prune deletes the tiles fetched more than KeepFor ago, by their files'
-// modification time, and returns how many.
+// Prune deletes the countries' items fetched more than KeepFor ago, by
+// their files' modification time, and the tiles of earlier versions, e.g.
+// airports_51.25_12.00.json.gz, which none asks for any more, and
+// returns how many.
 func (c *Cache) Prune() int {
 	if c.dir == "" {
 		return 0
@@ -135,8 +138,13 @@ func (c *Cache) Prune() int {
 			continue
 		}
 
+		// A country's has one underscore, a tile's two.
+		const tileParts = 3
+
+		tile := len(strings.Split(entry.Name(), "_")) == tileParts
+
 		info, err := entry.Info()
-		if err != nil || c.now().Sub(info.ModTime()) <= KeepFor {
+		if err != nil || !tile && c.now().Sub(info.ModTime()) <= KeepFor {
 			continue
 		}
 
@@ -148,10 +156,13 @@ func (c *Cache) Prune() int {
 	return pruned
 }
 
-// path is the file of ep's items in t, e.g. airports_51.25_12.00.json.gz.
-func (c *Cache) path(ep Endpoint, t Tile) string {
-	lat, lon, _, _ := t.Bounds()
+// path is the file of ep's items in a country, e.g. airports_DE.json.gz.
+func (c *Cache) path(ep Endpoint, country string) string {
+	return filepath.Join(c.dir, string(ep)+"_"+country+cacheExt)
+}
 
-	return filepath.Join(c.dir, string(ep)+"_"+strconv.FormatFloat(lat, 'f', 2, 64)+"_"+
-		strconv.FormatFloat(lon, 'f', 2, 64)+cacheExt)
+// isCountry reports whether s is an ISO 3166-1 alpha-2 code, as a file's
+// name may hold it.
+func isCountry(s string) bool {
+	return len(s) == 2 && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'A' && s[1] <= 'Z'
 }

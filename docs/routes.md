@@ -342,16 +342,27 @@ To turn it on:
 3. Restart SkyDemonConnect. The log says `route: names from openAIP on`,
    or `off` and why.
 
-Each time a route is read, SkyDemonConnect looks for each of its points in
-openAIP: for an aerodrome the airport within 1 NM, for a radio aid the
-VOR or NDB within 0.25 NM, for a reporting point the one within 300 m,
-and for a point SkyDemon knows no type of, a reporting point within
-100 m; the nearest one each time. A point gets the name in full, a
-reporting point's with its airport's ICAO code, e.g. `ECHO (EDXY)`, and an
-ident of up to 5 letters and digits: the ICAO code, the navaid's
-identifier, or the name made short, e.g. `NOVEMBER 1` becomes `N1`,
-`Mühlwiese` `MUHLW`. The log lists each point named and how far
-openAIP's position was from SkyDemon's.
+Each time a route is read, SkyDemonConnect tells the countries of its
+points by the sim's airports near them: the countries of all within 30 km,
+and that of the nearest within 300 km; an airport's ICAO code tells its
+country, e.g. `ED` and `ET` Germany. For a territory, e.g. Jersey, it also
+takes the country it belongs to, e.g. the United Kingdom, and for Kosovo
+and Western Sahara the country whose ICAO codes their airports had, as
+openAIP may list their data under either. The log says how many points
+have no country. SkyDemonConnect takes the sim's airports from the list it
+keeps for [VATSIM](#filing-on-vatsim), so until MSFS gave them once, there
+are no names; the log says so.
+
+It then looks for each point among openAIP's airports, navaids and
+reporting points of its countries: for an aerodrome the airport within
+1 NM, for a radio aid the VOR or NDB within 0.25 NM, for a reporting
+point the one within 300 m, and for a point SkyDemon knows no type of, a
+reporting point within 100 m; the nearest one each time. A point gets
+the name in full, a reporting point's with its airport's ICAO code, e.g.
+`ECHO (EDXY)`, and an ident of up to 5 letters and digits: the ICAO
+code, the navaid's identifier, or the name made short, e.g. `NOVEMBER 1`
+becomes `N1`, `Mühlwiese` `MUHLW`. The log lists each point named and
+how far openAIP's position was from SkyDemon's.
 
 In the G1000, a point the sim has no facility for becomes a user waypoint
 named by its ident instead of `VRP01` and the like, with a digit added
@@ -369,10 +380,11 @@ sim.
 
 The names never hold the route back: it goes to the avionics and the EFB
 app at once, with the names of openAIP's data kept, see below, and the
-others follow when they come. Each square of that data not kept yet
-takes about a second for each kind of point in it, so the first time a
-region is flown, the route goes out without names, which take tens of
-seconds; once kept, the route has them from its first answer on. They
+others follow when they come. A country's data not kept yet takes about
+a second for each thousand airports, navaids or reporting points of it,
+so the first time a country is flown in, the route goes out without
+names, which take from seconds to about a minute, e.g. for the USA; once
+kept, the route has them from its first answer on. They
 don't make it a new route, so the G1000 doesn't offer it again for them.
 So the idents depend on when the route came: the G1000 and the EFB app
 keep those they first got for a route, e.g. `VRP01` and the like when the
@@ -382,20 +394,23 @@ came, e.g. offline, SkyDemonConnect asks again once openAIP lets it, a
 minute later at the earliest, else after 5 minutes.
 
 What is sent: only with a key, SkyDemonConnect asks openAIP's server
-`api.core.openaip.net` for the squares of 0.25° by 0.25° (about 28 by
-18 km in central Europe) that the route's points are in or near the edge
-of, never for the points themselves, with your key, which ties the
+`api.core.openaip.net` for all airports, navaids and reporting points of
+each country the route's points are in, by its two-letter code, e.g. `DE`,
+never for an area or the points themselves, with your key, which ties the
 requests to your openAIP account. The key goes to openAIP only, in a
 header, and SkyDemonConnect never logs it or writes it anywhere.
 
 openAIP's answers are kept in `%LOCALAPPDATA%\SkyDemonConnect\openaip`,
-and asked for again after 28 days, an AIRAC cycle; until there is an
-answer, and offline, the names kept are used. Those fetched more than 90
-days ago are deleted when SkyDemonConnect starts. SkyDemonConnect asks at most
+one file for each kind and country, a few MB for a large country, and
+asked for again after 28 days, an AIRAC cycle; until there is an answer,
+and offline, the names kept are used. Those fetched more than 90 days ago
+are deleted when SkyDemonConnect starts. SkyDemonConnect asks at most
 once a second. After openAIP refused the key it asks nothing for an hour,
-and after openAIP said too many requests came, for as long as openAIP
-says, else 15 minutes. Without an answer and nothing kept, the route has
-no names.
+as it does after openAIP's site blocked the request: the log then says
+so, with the title of the page that Cloudflare, which guards the site,
+answered with. After openAIP said too many requests came, it asks
+nothing for as long as openAIP says, else 15 minutes. Without an answer
+and nothing kept, the route has no names.
 
 The names are openAIP's data, © openAIP,
 [www.openaip.net](https://www.openaip.net), under its licence, which is

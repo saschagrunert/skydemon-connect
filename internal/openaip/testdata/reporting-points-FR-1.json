@@ -1,0 +1,17 @@
+{
+  "limit": 1000,
+  "totalCount": 1,
+  "totalPages": 1,
+  "page": 1,
+  "items": [
+    {
+      "_id": "0e0000000000000000000001",
+      "name": "SIERRA",
+      "airports": ["0d0000000000000000000001"],
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.9, 50.1]
+      }
+    }
+  ]
+}

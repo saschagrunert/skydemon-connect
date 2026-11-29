@@ -93,9 +93,11 @@ type Name struct {
 type Namer struct {
 	// Names names them, and says how long to wait before naming them
 	// again: 0 once it named all it can, more when it couldn't ask for
-	// all, e.g. offline. It may take long, e.g. asking a server, and
-	// should give up once ctx is done.
-	Names func(ctx context.Context, points []Point) ([]Name, time.Duration)
+	// all, e.g. offline. It may take long, e.g. asking a server: it
+	// should give up once app, the server's, is done, and start nothing
+	// new once ctx, the route's, is, which a newer route ends; what it
+	// started, e.g. a fetch the newer one likely needs too, may end.
+	Names func(app, ctx context.Context, points []Point) ([]Name, time.Duration)
 	// Kept names them from what it holds only, at once, e.g. from a
 	// cache on disk: a new route is served with these, if any.
 	Kept func(points []Point) []Name
@@ -412,6 +414,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	route = s.withKept(route)
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
@@ -482,8 +486,10 @@ func (s *Server) SetNamer(namer *Namer) {
 // with it once they came. The route is served meanwhile without the
 // others, and its ID stays the same with them, so that the avionics
 // don't take it for a new one. Only the newest route is named: a newer
-// one stops the naming of the one before. Names that didn't all come,
-// e.g. offline, are asked for again after the wait namer says.
+// one stops the naming of the one before, which lets the fetch it is
+// making finish, as the newer one likely needs it too, and drops its
+// names. Names that didn't all come, e.g. offline, are asked for again
+// after the wait namer says.
 func (s *Server) NameRoutes(ctx context.Context) {
 	s.mu.Lock()
 	namer := s.namer
@@ -508,10 +514,15 @@ func (s *Server) NameRoutes(ctx context.Context) {
 			stop()
 			wg.Wait()
 
+			// Stopping meanwhile.
+			if ctx.Err() != nil {
+				return
+			}
+
 			one, cancel := context.WithCancel(ctx)
 			stop = cancel
 
-			wg.Go(func() { s.name(one, namer, r) })
+			wg.Go(func() { s.name(ctx, one, namer, r) })
 		}
 	}
 }
@@ -692,7 +703,6 @@ func (s *Server) loadLocked(f file, changed bool) {
 	switch {
 	case s.err == nil:
 		s.logAircraft(filepath.Base(f.path), &s.route.plan)
-		s.keptLocked()
 		s.nameLocked()
 	case changed || before.Error() != s.err.Error():
 		s.log.Printf("route: %s: %v", filepath.Base(f.path), s.err)
@@ -701,12 +711,15 @@ func (s *Server) loadLocked(f file, changed bool) {
 
 // name names r's points with namer, again after the wait it says, until
 // it named all it can, ctx is done, e.g. for a newer route, or r isn't
-// the route read any more.
-func (s *Server) name(ctx context.Context, namer *Namer, r *Route) {
+// the route read any more. The namer's requests run until app,
+// NameRoutes', is done: a fetch in flight, e.g. of a large country's
+// items, ends and is kept for the newer route too, rather than thrown
+// away and made again, but no other starts.
+func (s *Server) name(app, ctx context.Context, namer *Namer, r *Route) {
 	defer s.doneNaming(r.ID)
 
 	for {
-		names, wait := namer.Names(ctx, r.Points)
+		names, wait := namer.Names(app, ctx, r.Points)
 		// A newer route's naming, or the end: these names don't count.
 		if ctx.Err() != nil {
 			return
@@ -738,14 +751,34 @@ func (s *Server) doneNaming(id string) {
 	}
 }
 
-// keptLocked notes the names the namer has kept for the route read, one
-// not named yet, so that its first answer has them; with mu held.
-func (s *Server) keptLocked() {
-	if s.namer == nil || s.namer.Kept == nil || s.named.id == s.route.ID {
-		return
+// withKept is route with the names the namer has kept for it, if it has
+// no names yet, so that its first answer has them: the namer reads them
+// from the disk without mu held, which the other requests wait for.
+func (s *Server) withKept(route *Route) *Route {
+	s.mu.Lock()
+	namer, named := s.namer, s.named.id == route.ID
+	s.mu.Unlock()
+
+	if namer == nil || namer.Kept == nil || named {
+		return route
 	}
 
-	s.named = namedRoute{id: s.route.ID, names: s.namer.Kept(s.route.Points), done: false}
+	names := namer.Kept(route.Points)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.route == nil || s.route.ID != route.ID {
+		return route
+	}
+
+	// Others may have come meanwhile, from NameRoutes.
+	if s.named.id != route.ID {
+		s.named = namedRoute{id: route.ID, names: names, done: false}
+		s.route = withNames(s.route, names)
+	}
+
+	return s.route
 }
 
 // nameLocked gives the route read the names of its ID, if they came,
