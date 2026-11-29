@@ -1033,28 +1033,30 @@ test("nearestFix: the same fix as the point before, and the searches after two t
   assert.equal(late.failed, 3);
 });
 
-test("nearestFix: a town is never looked for, also on a fix", async () => {
+test("nearestFix: a town or a user waypoint is never looked for, also on a fix", async () => {
   const { nearestFix } = plugin({}, {}, FRAMEWORK, null, someTimers([]));
   const look = () => ({ before: null, same: false, failed: 0, timeouts: 0 });
-  const town = { lat: 50, lon: 7, type: "Town" };
   const vor = fac("V", "ABC", 50, 7);
   const wpt = fac("W", "TOWNY", 50.001, 7);
-  const loader = facLoader([vor, wpt]);
-  // On the VOR the point before was on.
-  const seen = { ...look(), before: vor };
-  assert.equal(await nearestFix(loader, town, 1, seen), null);
-  assert.equal(loader.starts, 0);
-  assert.deepEqual(seen, { before: null, same: false, failed: 0, timeouts: 0 });
-  // The reporting point after it there is no longer on the facility
-  // before: it takes the VOR, and else a waypoint 111 m off.
-  const rp = { ...town, type: "ReportingPoint" };
-  assert.equal(await nearestFix(loader, rp, 2, seen), vor);
-  assert.equal(seen.same, false);
-  assert.equal(await nearestFix(facLoader([wpt]), rp, 1, look()), wpt);
-  // Also after the searches stopped, a town counts as no failed one.
-  const late = { ...look(), timeouts: 2 };
-  assert.equal(await nearestFix(loader, town, 1, late), null);
-  assert.equal(late.failed, 0);
+  for (const type of ["Town", "town", "UserWaypoint", "userwaypoint"]) {
+    const own = { lat: 50, lon: 7, type };
+    const loader = facLoader([vor, wpt]);
+    // On the VOR the point before was on.
+    const seen = { ...look(), before: vor };
+    assert.equal(await nearestFix(loader, own, 1, seen), null, type);
+    assert.equal(loader.starts, 0, type);
+    assert.deepEqual(seen, look(), type);
+    // The reporting point after it there is no longer on the facility
+    // before: it takes the VOR, and else a waypoint 111 m off.
+    const rp = { ...own, type: "ReportingPoint" };
+    assert.equal(await nearestFix(loader, rp, 2, seen), vor, type);
+    assert.equal(seen.same, false, type);
+    assert.equal(await nearestFix(facLoader([wpt]), rp, 1, look()), wpt);
+    // Also after the searches stopped, it counts as no failed one.
+    const late = { ...look(), timeouts: 2 };
+    assert.equal(await nearestFix(loader, own, 1, late), null, type);
+    assert.equal(late.failed, 0, type);
+  }
 });
 
 test("resolve: the departure and destination, the user waypoints between", async () => {

@@ -115,9 +115,10 @@ points a waypoint before both. That finds a VOR or NDB, an IFR or RNAV
 waypoint such as ERUKI or ADMUM, and a VFR reporting point where the sim
 has one there among its waypoints. A point found so shows the sim's
 ident, also where [openAIP](#names-from-openaip) has a name for it: the
-sim's facilities go first. A town is kept as your town, never matched to
-the sim's facilities, also one right at it. Runways, circuits and
-procedures aren't carried over.
+sim's facilities go first. A town is kept as your town, and one of your
+own user waypoints in SkyDemon as your point, never matched to the sim's
+facilities, also one right at it. Runways, circuits and procedures
+aren't carried over.
 
 Every other point becomes a user waypoint at its position. With no names
 in SkyDemon's route, unless they come
@@ -132,16 +133,19 @@ plan shows these instead of the names SkyDemon shows:
   failed, see below;
 - `TWN01`, …: a point picked on a town, which SkyDemon shows by the
   town's name, always, see above;
+- `USR01`, …: one of your own user waypoints in SkyDemon, always, see
+  above: SkyDemon's route file has only its position, not its name;
 - `WPT01`, …: any other point, and one on the same navaid or waypoint as
   the point before, which the G1000 would make one leg of with it.
 
 After 99 of one kind the numbers go on with letters, `0A` to `ZZ`, for
-1295 points of each kind. Each route loaded numbers them anew, and the
-user waypoints of the route before are removed from the map, but one a
-Direct-To still goes to: the new route's point of that name takes the
-next free number of its kind instead, e.g. a route with `VRP01` and
-`VRP02` and a Direct-To to `VRP01` gets `VRP03` and `VRP02`. Your own user
-waypoints stay as they are, also one of the same name.
+1295 points of each kind. Each route loaded numbers them anew, `USR01`
+and the other kinds alike, and the user waypoints of the route before
+are removed from the map, but one a Direct-To still goes to: the new
+route's point of that name takes the next free number of its kind
+instead, e.g. a route with `VRP01` and `VRP02` and a Direct-To to
+`VRP01` gets `VRP03` and `VRP02`. User waypoints you made in the G1000
+stay as they are, also one of the same name.
 
 When MSFS doesn't answer the search for a navaid or waypoint within 10
 seconds, e.g. while it still loads its data as the flight starts, that
@@ -377,14 +381,15 @@ reporting points of its countries: for an aerodrome the airport within
 1 NM, for a radio aid the VOR or NDB within 0.25 NM, for a reporting
 point the one within 300 m, and for a point SkyDemon knows no type of, a
 reporting point within 100 m; the nearest one each time. A town is kept
-as your town, never matched to openAIP's, which has no towns. A point
-gets the name in full, a reporting point's with its airport's ICAO code,
-e.g. `ECHO (EDXY)`, and an ident of up to 5 letters and digits: the ICAO
-code, the navaid's identifier, or the name made short, e.g. `NOVEMBER 1`
-becomes `N1`, `Mühlwiese` `MUHLW`. The log lists each point named and
-how far openAIP's position was from SkyDemon's. The ICAO codes and the
-navaids' identifiers, not the idents made short, also go in
-[VATSIM's form](#filing-on-vatsim) and
+as your town, never matched to openAIP's, which has no towns, and one of
+your own user waypoints as your point, also one right at a reporting
+point. A point gets the name in full, a reporting point's with its
+airport's ICAO code, e.g. `ECHO (EDXY)`, and an ident of up to 5 letters
+and digits: the ICAO code, the navaid's identifier, or the name made
+short, e.g. `NOVEMBER 1` becomes `N1`, `Mühlwiese` `MUHLW`. The log lists
+each point named and how far openAIP's position was from SkyDemon's. The
+ICAO codes and the navaids' identifiers, not the idents made short, also
+go in [VATSIM's form](#filing-on-vatsim) and
 [SimBrief's page](#planning-in-simbrief).
 
 In the G1000, a point the sim has no facility for becomes a user waypoint

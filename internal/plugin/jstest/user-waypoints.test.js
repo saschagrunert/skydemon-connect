@@ -128,7 +128,7 @@ function efb() {
 // A route of every kind of point, 0.1 degrees apart, beyond the lookups'
 // radii, with the sim's facilities: its first and last aerodrome are
 // airports, its third point a VOR, which the two after it are on too.
-// Two of its points are towns.
+// Two of its points are towns, two the pilot's own user waypoints.
 const at = (i) => ({ lat: 50, lon: 7 + 0.1 * i });
 const ROUTE = {
   id: "r",
@@ -146,6 +146,8 @@ const ROUTE = {
     { ...at(9), type: "Waypoint" },
     { ...at(9), lat: 50.1, type: "Town" },
     { ...at(9), lat: 50.2, type: "Town" },
+    { ...at(9), lat: 50.3, type: "UserWaypoint" },
+    { ...at(9), lat: 50.4, type: "userwaypoint" },
     { ...at(10), aerodrome: true, type: "Aerodrome" },
   ],
 };
@@ -167,11 +169,13 @@ const IDENTS = [
   "WPT04",
   "TWN01",
   "TWN02",
+  "USR01",
+  "USR02",
   null,
 ];
 // The points as the G1000's flight plan and the EFB's log name them.
 const NAMES = IDENTS.map(
-  (id, i) => id || { 0: "EDAA", 2: "ABC", 12: "EDBB" }[i],
+  (id, i) => id || { 0: "EDAA", 2: "ABC", 14: "EDBB" }[i],
 );
 
 test("userNumber: 01 to 99, then base 36 pairs with a letter, to ZZ", () => {
@@ -210,6 +214,8 @@ test("userPrefix: by what SkyDemon has the point as", () => {
     [{ type: "RadioAid" }, false, "NAV"],
     [{ type: "Town" }, false, "TWN"],
     [{ type: "town" }, false, "TWN"],
+    [{ type: "UserWaypoint" }, false, "USR"],
+    [{ type: "userwaypoint" }, false, "USR"],
     [{ type: "Aerodrome", aerodrome: true }, false, "AD"],
     [{ type: "Unknown" }, false, "WPT"],
     [{ type: "Waypoint" }, false, "WPT"],
@@ -218,6 +224,7 @@ test("userPrefix: by what SkyDemon has the point as", () => {
     [{ type: "RadioAid" }, true, "WPT"],
     [{ type: "ReportingPoint" }, true, "WPT"],
     [{ type: "Town" }, true, "WPT"],
+    [{ type: "UserWaypoint" }, true, "WPT"],
   ]) {
     assert.equal(userPrefix(p, same), prefix, JSON.stringify(p));
   }
@@ -226,8 +233,20 @@ test("userPrefix: by what SkyDemon has the point as", () => {
 test("userIdents: numbered by kind along the route, unique, to 1295", () => {
   const { userIdents } = g1000();
   assert.deepEqual(
-    plain(userIdents(["VRP", null, "TWN", "WPT", "VRP", "AD", "TWN"])),
-    ["VRP01", null, "TWN01", "WPT01", "VRP02", "AD01", "TWN02"],
+    plain(
+      userIdents(["VRP", null, "TWN", "USR", "WPT", "VRP", "AD", "TWN", "USR"]),
+    ),
+    [
+      "VRP01",
+      null,
+      "TWN01",
+      "USR01",
+      "WPT01",
+      "VRP02",
+      "AD01",
+      "TWN02",
+      "USR02",
+    ],
   );
 
   // 1296 of one kind: the last has none, the other kinds go on.
@@ -266,6 +285,8 @@ test("facilitiesOf: user waypoints by kind, a run on one fix as WPT", async () =
         "EDAA",
         null,
         "ABC",
+        null,
+        null,
         null,
         null,
         null,
@@ -527,6 +548,50 @@ test("loadV2: ours another instrument has are removed, the Direct-To's kept", as
   );
 });
 
+test("loadV2: a Direct-To to USR01 is kept, the pilot's own USR01 never removed", async () => {
+  const garminsdk = {
+    GarminPrimaryFlightPlanRouteLoader: class {
+      loadRoute() {
+        return Promise.resolve(true);
+      }
+    },
+  };
+  const { resolve, loadV2 } = g1000(garminsdk);
+  // One the pilot made in the G1000, of the name of one of ours.
+  const pilot = fac("U", "USR01", 51, 8);
+  pilot.icao = "U  NXI USR01";
+  const log = [];
+  const m = fms(log, [pilot]);
+  assert.equal(await loadV2(m, ROUTE, await resolve(m, ROUTE)), true);
+
+  // ROUTE's USR01 has the Direct-To to it: ROUTE loaded again leaves it
+  // alone, its USR01 becomes USR03, numbered anew around it.
+  const dto = m.repo.get("USDNXI USR01");
+  m.dto = [dto.icao];
+  log.length = 0;
+  const plan = await resolve(m, ROUTE);
+  assert.equal(await loadV2(m, ROUTE, plan), true);
+  assert.equal(m.repo.get(dto.icao), dto);
+  assert.deepEqual(
+    plan.legs.filter((p) => p.user).map((p) => p.user),
+    IDENTS.filter(Boolean).map((id) => (id === "USR01" ? "USR03" : id)),
+  );
+  assert.ok(log.every(([, icao]) => icao !== dto.icao));
+
+  // The pilot's own USR01 is never touched.
+  assert.equal(m.repo.get(pilot.icao), pilot);
+  assert.ok(log.every(([, icao]) => icao !== pilot.icao));
+  assert.deepEqual(
+    [...m.repo.keys()].sort(),
+    [dto.icao, pilot.icao]
+      .concat(
+        usersOf("NXI").filter((icao) => !icao.endsWith("USR01")),
+        ["USDNXI USR03"],
+      )
+      .sort(),
+  );
+});
+
 test("the EFB names the points as the G1000, in the log and to the avionics", async () => {
   const { resolve } = g1000();
   const g1000Plan = await resolve(fms([]), ROUTE);
@@ -548,6 +613,10 @@ test("the EFB names the points as the G1000, in the log and to the avionics", as
   );
   assert.ok(
     html.includes('TWN01<div class="sdc-pos">N5006.0 E00754.0</div>'),
+    html,
+  );
+  assert.ok(
+    html.includes('USR01<div class="sdc-pos">N5018.0 E00754.0</div>'),
     html,
   );
 

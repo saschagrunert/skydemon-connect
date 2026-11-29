@@ -583,6 +583,24 @@ func TestParseTypes(t *testing.T) {
 	if !slices.Equal(types, want) || r.Points[1].Aerodrome || r.Points[3].Aerodrome {
 		t.Errorf("types %v, want %v", types, want)
 	}
+
+	// One of the pilot's user waypoints is a UserWaypoint, no aerodrome,
+	// also the start; one is about 25 m off a reporting point.
+	r = parseFile(t, "Meerane - Altenburg.flightplan")
+
+	types = types[:0]
+	for _, p := range r.Points {
+		types = append(types, p.Type)
+	}
+
+	want = []string{
+		"UserWaypoint", "UserWaypoint", "ReportingPoint", "UserWaypoint", "Town", "Aerodrome",
+	}
+	if !slices.Equal(types, want) || r.Points[0].Aerodrome || r.Points[3].Aerodrome ||
+		math.Abs(r.Points[3].Lat-r.Points[2].Lat) > 0.001 ||
+		math.Abs(r.Points[3].Lon-r.Points[2].Lon) > 0.001 {
+		t.Errorf("types %v, want %v: %+v", types, want, r.Points)
+	}
 }
 
 func TestParseDirect(t *testing.T) {
