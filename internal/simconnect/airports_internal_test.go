@@ -86,6 +86,30 @@ func TestAirportList(t *testing.T) {
 	}
 }
 
+// A whole list that gives no airport, e.g. of another layout, is logged
+// once, with its element size, and not handed on.
+func TestAirportListEmptyLogged(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	d := &dispatcher{log: l, h: Handlers{
+		Airports: func(a []position.Airport) { t.Errorf("airports %+v", a) },
+	}}
+
+	noIdent := position.Airport{Ident: "", Lat: 51, Lon: 12}
+
+	for range 2 {
+		d.airports.ask(time.Now())
+		d.handle(msgAirports(d.airports.id, 0, 2, 20, noIdent, noIdent))
+		d.handle(msgAirports(d.airports.id, 1, 2, 20, noIdent))
+	}
+
+	want := "simconnect: airport list of 2 packets gave 0 airports (element size 44)\n"
+	if got := out.String(); got != want {
+		t.Errorf("log %q, want %q", got, want)
+	}
+}
+
 // A packet of another list length than the first is not this list's.
 func TestAirportListOtherOutOf(t *testing.T) {
 	t.Parallel()

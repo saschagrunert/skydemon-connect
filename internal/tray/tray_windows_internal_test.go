@@ -435,3 +435,197 @@ func TestStaleProblemBalloon(t *testing.T) {
 		t.Errorf("the welcome balloon was dropped: %+v", stale.pending)
 	}
 }
+
+// fakeShell stands in for Shell_NotifyIcon: it records each call, and
+// fails those whose operation fail holds.
+type fakeShell struct {
+	fail  map[uintptr]bool
+	calls []string
+}
+
+func (s *fakeShell) notify(operation uintptr, nid *notifyIconData) bool {
+	name := map[uintptr]string{nimAdd: "add", nimModify: "modify", nimDelete: "delete"}[operation]
+	if nid.Flags&nifInfo != 0 {
+		name += " balloon"
+	}
+
+	s.calls = append(s.calls, name)
+
+	return !s.fail[operation]
+}
+
+// take returns the calls since the last take.
+func (s *fakeShell) take() string {
+	calls := strings.Join(s.calls, ",")
+	s.calls = nil
+
+	return calls
+}
+
+// shellTray is a tray whose Shell_NotifyIcon is shell.
+func shellTray(t *testing.T, shell *fakeShell) (*tray, *testutil.Buffer) {
+	t.Helper()
+
+	l, logs := testutil.Logger()
+
+	return &tray{
+		opts:   Options{Feed: feed.New(feed.Outputs{}, l), Log: l},
+		icons:  map[feed.Kind]uintptr{},
+		notify: shell.notify,
+	}, logs
+}
+
+// showIcon adds the icon, or updates it once added; when one way fails it
+// tries the other, as a call that failed may have worked. Failing both
+// ways is logged once, until it works again.
+func TestShowIconFallback(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, logs := shellTray(t, shell)
+
+	for _, step := range []struct {
+		fail  []uintptr
+		want  string
+		added bool
+	}{
+		{nil, "add", true},
+		{nil, "modify", true},
+		{[]uintptr{nimModify}, "modify,add", true},
+		{[]uintptr{nimModify, nimAdd}, "modify,add", false},
+		{[]uintptr{nimModify, nimAdd}, "add,modify", false},
+		{[]uintptr{nimAdd}, "add,modify", true},
+	} {
+		shell.fail = map[uintptr]bool{}
+		for _, op := range step.fail {
+			shell.fail[op] = true
+		}
+
+		trayIcon.showIcon()
+
+		if got := shell.take(); got != step.want || trayIcon.added != step.added {
+			t.Errorf("failing %v: calls %q, added %v; want %q, %v",
+				step.fail, got, trayIcon.added, step.want, step.added)
+		}
+	}
+
+	if got := logs.String(); strings.Count(got, "trying again") != 1 ||
+		strings.Count(got, "icon shown") != 1 {
+		t.Errorf("log %q", got)
+	}
+}
+
+// After Explorer restarted, the icon is added anew, drawn again; a change
+// of scaling redraws it at the new size.
+func TestIconRedrawn(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	trayIcon.refresh()
+	shell.take()
+
+	trayIcon.refresh()
+
+	if got := shell.take(); got != "" {
+		t.Errorf("unchanged, sent again: %q", got)
+	}
+
+	trayIcon.explorerRestarted()
+
+	if got := shell.take(); got != "add" || trayIcon.iconSize == 0 ||
+		trayIcon.icons[feed.Waiting] == 0 {
+		t.Errorf("after Explorer restarted: calls %q, size %d", got, trayIcon.iconSize)
+	}
+
+	trayIcon.scalingMaybeChanged()
+
+	if got := shell.take(); got != "" {
+		t.Errorf("same scaling, sent again: %q", got)
+	}
+
+	size, old := trayIcon.iconSize, trayIcon.icons[feed.Waiting]
+	trayIcon.iconSize = size + 1 // as drawn before a change
+
+	trayIcon.scalingMaybeChanged()
+
+	if got := shell.take(); got != "modify" || trayIcon.iconSize != size ||
+		trayIcon.icons[feed.Waiting] == old {
+		t.Errorf("scaling changed: calls %q, size %d (want %d)", got, trayIcon.iconSize, size)
+	}
+
+	trayIcon.destroyIcons()
+}
+
+// A balloon that failed while the icon is there is tried again at the next
+// refresh, without a change of state, up to maxBalloonRetries times.
+func TestBalloonRetried(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	trayIcon.refresh()
+	shell.take()
+
+	shell.fail = map[uintptr]bool{nimModify: true}
+
+	trayIcon.balloon(welcomeTitle, welcomeText, niifInfo)
+
+	if got := shell.take(); got != "modify balloon" || trayIcon.pending == nil {
+		t.Fatalf("calls %q, pending %+v", got, trayIcon.pending)
+	}
+
+	shell.fail = nil
+
+	trayIcon.refresh()
+
+	if got := shell.take(); got != "modify balloon" || trayIcon.pending != nil {
+		t.Errorf("not tried again: calls %q, pending %+v", got, trayIcon.pending)
+	}
+
+	trayIcon.refresh()
+
+	if got := shell.take(); got != "" {
+		t.Errorf("shown twice: %q", got)
+	}
+
+	// One that keeps failing.
+	shell.fail = map[uintptr]bool{nimModify: true}
+
+	trayIcon.balloon(welcomeTitle, welcomeText, niifInfo)
+
+	for range maxBalloonRetries + 2 {
+		trayIcon.refresh()
+	}
+
+	want := strings.Repeat(",modify balloon", maxBalloonRetries+1)[1:]
+	if got := shell.take(); got != want || trayIcon.pending == nil {
+		t.Errorf("kept failing: calls %q, want %q", got, want)
+	}
+}
+
+// The cap holds also while the tooltip changes every second, as while
+// sending, which updates the icon each time.
+func TestBalloonRetriedWhileSending(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	trayIcon.refresh()
+
+	shell.fail = map[uintptr]bool{nimModify: true}
+
+	trayIcon.balloon(welcomeTitle, welcomeText, niifInfo)
+
+	for range maxBalloonRetries + 2 {
+		trayIcon.shownTip = "an older status"
+		trayIcon.refresh()
+	}
+
+	if got := strings.Count(shell.take(), "modify balloon"); got != maxBalloonRetries+1 {
+		t.Errorf("balloon sent %d times, want %d", got, maxBalloonRetries+1)
+	}
+}

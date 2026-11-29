@@ -50,8 +50,16 @@ func TestXMLReader(t *testing.T) {
 		{"CP1252", "J€"},
 		{"ISO-8859-1", "J\u0080"},
 		{"latin1", "J\u0080"},
+		{"utf8", "J\u0080"},
+		{"UTF8", "J\u0080"},
+		{"us-ascii", "J\u0080"},
 	} {
-		doc := `<?xml version="1.0" encoding="` + tc.label + `"?><A Name="J` + "\x80" + `"/>`
+		name := "J\x80"
+		if !charset.Is1252(tc.label) && !charset.IsLatin1(tc.label) {
+			name = "J\u0080" // as UTF-8, passed through
+		}
+
+		doc := `<?xml version="1.0" encoding="` + tc.label + `"?><A Name="` + name + `"/>`
 
 		var a struct {
 			Name string `xml:"Name,attr"`

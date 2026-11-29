@@ -332,6 +332,49 @@ func TestWriterBacksOff(t *testing.T) {
 	})
 }
 
+// A failing plan that no longer matters, as the route is back to the plan
+// written, is no longer tried, and a failure after is new: logged, and
+// tried again after 5 s.
+func TestWriterFailureEndsWithPlan(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, gtn.Name+".gfp")
+
+		l, out := testutil.Logger()
+
+		w := gtn.New(dir, l)
+		defer w.Close()
+
+		w.SetRoute(leipzigHolzdorf(t))
+
+		// A folder in the plan's place: writing another plan fails.
+		err := os.Remove(path)
+		if err == nil {
+			err = os.Mkdir(path, 0o700)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		short := leipzigHolzdorf(t)
+		short.Points = short.Points[:3]
+		w.SetRoute(short)
+
+		time.Sleep(20 * time.Second) // retried after 5 s and 15
+		synctest.Wait()
+
+		w.SetRoute(leipzigHolzdorf(t))
+		w.SetRoute(short)
+
+		if n := strings.Count(out.String(), "trying again in 5s"); n != 2 {
+			t.Errorf("not started over:\n%s", out.String())
+		}
+	})
+}
+
 // Closed, a writer writes nothing and stops retrying.
 func TestWriterClose(t *testing.T) {
 	t.Parallel()

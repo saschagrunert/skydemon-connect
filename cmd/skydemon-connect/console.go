@@ -77,25 +77,43 @@ func (s *statusLine) end() {
 // turns closing the console into SIGTERM; logoff and shutdown come from
 // onSessionEnd, which waits until the app shut down.
 func runConsoleUntilInterrupt(c *config, out io.Writer) error {
-	return untilInterrupt(out, onSessionEnd, func(ctx context.Context) error {
-		return runConsole(ctx, c, out, simconnect.Run, runRoutes, statusEvery)
+	status := &statusLine{out: out}
+
+	return untilInterrupt(status, onSessionEnd, func(ctx context.Context) error {
+		return runConsole(ctx, c, status, simconnect.Run, runRoutes, statusEvery)
 	})
 }
 
 // untilInterrupt runs console until Ctrl+C, SIGTERM or the session's end,
 // as sessionEnd tells it: onSessionEnd, or a test's. sessionEnd's call
-// returns once console did. Why sessionEnd can't tell is logged to out.
+// returns once console did. Why sessionEnd can't tell, and that a second
+// Ctrl+C quits at once, is logged to out, the console's statusLine.
 func untilInterrupt(
 	out io.Writer,
 	sessionEnd func(func()) error,
 	console func(context.Context) error,
 ) error {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	l := log.New(out, "", log.Ltime)
+
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 
 	// Once the first is caught, the signals are no longer: a second
 	// Ctrl+C ends the process at once, e.g. a shutdown stuck in a driver.
-	context.AfterFunc(ctx, cancel)
+	go func() {
+		defer signal.Stop(signals)
+
+		select {
+		case <-signals:
+			signal.Stop(signals)
+			l.Printf("console: stopping; press Ctrl+C again to quit at once")
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 
 	done := make(chan struct{})
 
@@ -104,7 +122,7 @@ func untilInterrupt(
 		<-done
 	})
 	if err != nil {
-		log.New(out, "", log.Ltime).Printf("console: logoff and shutdown end it at once: %v", err)
+		l.Printf("console: logoff and shutdown end it at once: %v", err)
 	}
 
 	err = console(ctx)
@@ -114,21 +132,20 @@ func untilInterrupt(
 	return err
 }
 
-// runConsole runs the feed from sim and routes with a status line on out,
-// redrawn every interval, instead of the tray, until ctx is done or the
-// feed asks to quit. It returns why it could not start.
+// runConsole runs the feed from sim and routes with status, redrawn every
+// interval, instead of the tray, until ctx is done or the feed asks to
+// quit. It returns why it could not start.
 func runConsole(
 	ctx context.Context,
 	c *config,
-	out io.Writer,
+	status *statusLine,
 	sim simFunc,
 	routes routesFunc,
 	every time.Duration,
 ) error {
-	status := &statusLine{out: out}
 	l := log.New(status, "", log.Ltime)
 
-	l.Printf("SkyDemonConnect %s, %d Hz", version, feed.RateHz)
+	l.Printf("SkyDemonConnect %s, %d Hz, %s", version, feed.RateHz, optionsText(c))
 
 	// With -auto, as with the tray, MSFS's exit ends the app.
 	r, err := startWatched(ctx, c, sim, routes, l)

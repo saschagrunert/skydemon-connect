@@ -159,7 +159,8 @@ func logDirs(exe string) []string {
 }
 
 func runTray(c *config, exe string) int {
-	logFile := openLog(logDirs(exe)...)
+	opened := openLog(logDirs(exe)...)
+	logFile, busy := opened.file, opened.busy
 	l, logPath := newLogger(logFile), ""
 
 	if logFile != nil {
@@ -172,7 +173,15 @@ func runTray(c *config, exe string) int {
 		_ = debug.SetCrashOutput(logFile, debug.CrashOptions{})
 	}
 
-	l.Printf("SkyDemonConnect %s starting (auto=%v demo=%v)", version, c.auto, c.demo)
+	// A log of this process's own says why, and the start line where it
+	// is, as the main log tells nothing of this start.
+	if busy == nil {
+		l.Printf("SkyDemonConnect %s starting (%s)", version, optionsText(c))
+	} else {
+		l.Printf("SkyDemonConnect %s starting (%s), logging to %s", version, optionsText(c),
+			logPath)
+		l.Print(busyText(busy))
+	}
 
 	r, err := startWatched(context.Background(), c, simconnect.Run, runRoutes, l)
 	if err != nil {
@@ -187,7 +196,7 @@ func runTray(c *config, exe string) int {
 	if err != nil {
 		l.Printf("tray: %v", err)
 		r.stop() // nothing is sent while the error shows
-		win.ShowError(err.Error())
+		win.ShowError(trayFailedText(err, logPath))
 
 		return exitError
 	}
@@ -213,6 +222,22 @@ func trayOptions(c *config, r *running, exe, logPath string, l *log.Logger) *tra
 		Log:          l,
 		Auto:         c.auto,
 	}
+}
+
+// reportUsage tells of a wrong option. Started by MSFS (-auto), where a box
+// would wait unseen at the sim's start, it goes to a log of this process's
+// own instead, unless none can be written.
+func reportUsage(text string, auto bool) {
+	exe, err := os.Executable()
+	if err != nil {
+		exe = ""
+	}
+
+	if auto && logUsage(text, logDirs(exe)...) {
+		return
+	}
+
+	notify(text, true)
 }
 
 func notify(text string, isErr bool) {

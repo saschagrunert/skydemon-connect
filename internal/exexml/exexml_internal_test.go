@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -771,8 +772,8 @@ func TestQuoteArg(t *testing.T) {
 		{`-name=a"b`, `"-name=a\"b"`},
 		{`-name=a\ b\`, `"-name=a\ b\\"`},
 	} {
-		if got := quoteArg(tc.arg); got != tc.want {
-			t.Errorf("quoteArg(%q) = %q, want %q", tc.arg, got, tc.want)
+		if got := QuoteArg(tc.arg); got != tc.want {
+			t.Errorf("QuoteArg(%q) = %q, want %q", tc.arg, got, tc.want)
 		}
 	}
 }
@@ -1189,33 +1190,34 @@ func TestDuplicateEntry(t *testing.T) {
 	}
 }
 
-// HasOptions tells an entry with options from one with -auto alone, also
-// a moved or disabled one, so that the tray says options are gone only
-// when there were some.
-func TestHasOptions(t *testing.T) {
+// Options tells an entry with options from one with -auto alone, also a
+// moved or disabled one, so that the tray says options are gone only when
+// there were some, and logs them.
+func TestOptions(t *testing.T) {
 	t.Parallel()
 
 	installs, store, _ := setup(t)
 
-	if installs.HasOptions() {
-		t.Error("no files: has options")
+	if got := installs.Options(); got != nil {
+		t.Errorf("no files: options %q", got)
 	}
 
 	for _, tc := range []struct {
 		name string
 		args []string
-		want bool
+		want []string
 	}{
-		{"-auto alone", nil, false},
-		{"with -udp", []string{"-udp=192.168.1.23"}, true},
+		{"-auto alone", nil, nil},
+		// The same in both files: once.
+		{"with -udp", []string{"-udp=192.168.1.23", "-name=My Sim"}, []string{`-auto -udp=192.168.1.23 "-name=My Sim"`}},
 	} {
 		err := installs.Set(true, `C:\Moved\x.exe`, tc.args)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if got := installs.HasOptions(); got != tc.want {
-			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		if got := installs.Options(); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
 
@@ -1229,7 +1231,7 @@ func TestHasOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !(Installs{store}).HasOptions() {
+	if len((Installs{store}).Options()) != 1 {
 		t.Error("a disabled entry with options: none")
 	}
 
@@ -1244,7 +1246,7 @@ func TestHasOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if (Installs{store}).HasOptions() {
-		t.Error("a commented-out entry, or another add-on's: has options")
+	if got := (Installs{store}).Options(); got != nil {
+		t.Errorf("a commented-out entry, or another add-on's: options %q", got)
 	}
 }

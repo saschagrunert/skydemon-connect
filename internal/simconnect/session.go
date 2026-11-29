@@ -59,6 +59,9 @@ type conn interface {
 	// nextDispatch returns the next message, or nil when the queue is
 	// empty. The slice is only valid until the next call.
 	nextDispatch() []byte
+	// lastSendID returns the ID SimConnect gave the packet of the last
+	// call, which an exception names as its dwSendID.
+	lastSendID() (uint32, error)
 	// wait blocks until a message may be available, at most for maxWait.
 	wait()
 	// close ends the connection; nothing is called on it after.
@@ -222,11 +225,15 @@ func session(ctx context.Context, l *log.Logger, open opener, h Handlers) (bool,
 	}
 	defer c.close()
 
+	d := &dispatcher{log: l, h: h}
+
 	for _, v := range simVars() {
 		err = c.addVar(defineID, v)
 		if err != nil {
 			return false, fmt.Errorf("add %s: %w", v.name, err)
 		}
+
+		d.sends.record(c, "add "+v.name)
 	}
 
 	// The Sim event tells a flight from the menus, where a sim that sends
@@ -238,23 +245,69 @@ func session(ctx context.Context, l *log.Logger, open opener, h Handlers) (bool,
 		return false, fmt.Errorf("subscribe Sim: %w", err)
 	}
 
+	d.sends.record(c, "subscribe Sim")
+
 	err = c.requestData()
 	if err != nil {
 		return false, fmt.Errorf("request data: %w", err)
 	}
 
+	d.sends.record(c, callRequestData)
+
 	if h.Traffic != nil {
-		err = defineTraffic(c)
+		err = defineTraffic(c, &d.sends)
 		if err != nil {
 			// Positions matter more: go on without traffic.
 			l.Printf("simconnect: no traffic: %v", err)
 
-			h.Traffic = nil
+			d.h.Traffic = nil
 		}
 	}
 
-	return dispatch(ctx, c, &dispatcher{log: l, h: h})
+	return dispatch(ctx, c, d)
 }
+
+// callRequestData names requestData's calls in the log.
+const callRequestData = "request data"
+
+// maxSends is how many of the latest calls sends knows: an exception
+// comes soon after its call.
+const maxSends = 64
+
+// sends knows what the latest calls were, by the IDs of their packets, so
+// that an exception tells which call the sim rejected, e.g. "add VERTICAL
+// SPEED (traffic)". The zero value is ready to use.
+type sends struct {
+	names map[uint32]string
+	// order are the IDs in names, oldest first.
+	order []uint32
+}
+
+// record records the call just made on c, which worked, as name.
+func (s *sends) record(c conn, name string) {
+	id, err := c.lastSendID()
+	if err != nil {
+		return
+	}
+
+	if s.names == nil {
+		s.names = map[uint32]string{}
+	}
+
+	if _, ok := s.names[id]; !ok {
+		s.order = append(s.order, id)
+	}
+
+	s.names[id] = name
+
+	if len(s.order) > maxSends {
+		delete(s.names, s.order[0])
+		s.order = s.order[1:]
+	}
+}
+
+// name is what the call that sent id was, "" if not known.
+func (s *sends) name(id uint32) string { return s.names[id] }
 
 // airportsTick asks for the airports, if wanted, once the session is
 // connected, and again when a flight starts without a whole list yet.
@@ -279,16 +332,19 @@ func airportsTick(c conn, d *dispatcher) {
 		return
 	}
 
+	d.sends.record(c, "request airports")
 	d.airports.ask(time.Now())
 }
 
-// defineTraffic sets up the traffic definition.
-func defineTraffic(c conn) error {
+// defineTraffic sets up the traffic definition, recording the calls in s.
+func defineTraffic(c conn, s *sends) error {
 	for _, v := range trafficVars() {
 		err := c.addVar(trafficDefineID, v)
 		if err != nil {
 			return fmt.Errorf("add %s: %w", v.name, err)
 		}
+
+		s.record(c, "add "+v.name+" (traffic)")
 	}
 
 	return nil
@@ -297,9 +353,9 @@ func defineTraffic(c conn) error {
 // trafficTick asks for traffic when it is time to, while live. In the
 // menus or loading there is none: the last flight's is dropped, and the
 // next flight's asked for as it runs. A request that fails ends the
-// traffic of the session, not the session: positions matter more. A
-// broken pipe, the usual reason, ends it anyway once the next data
-// request fails.
+// traffic until the session is live again, e.g. the next flight, not the
+// session: positions matter more. A broken pipe, the usual reason, ends
+// it anyway once the next data request fails.
 func trafficTick(c conn, d *dispatcher, now time.Time) {
 	if d.h.Traffic == nil {
 		return
@@ -310,18 +366,30 @@ func trafficTick(c conn, d *dispatcher, now time.Time) {
 			d.h.Traffic(nil)
 		}
 
+		d.trafficOff = false
+
+		return
+	}
+
+	if d.trafficOff {
 		return
 	}
 
 	changed, err := d.traffic.due(now, func(id, objectType uint32) error {
-		return c.requestTraffic(id, objectType, trafficRadiusM)
+		err := c.requestTraffic(id, objectType, trafficRadiusM)
+		if err == nil {
+			d.sends.record(c, "request traffic")
+		}
+
+		return err
 	})
 
 	switch {
 	case err != nil:
-		d.log.Printf("simconnect: no traffic: request traffic: %v", err)
+		d.log.Printf("simconnect: no traffic until the next flight: request traffic: %v", err)
+		d.traffic.reset()
 		d.h.Traffic(nil)
-		d.h.Traffic = nil
+		d.trafficOff = true
 	case changed:
 		d.h.Traffic(d.traffic.all())
 	}
@@ -356,6 +424,8 @@ func dispatch(ctx context.Context, c conn, d *dispatcher) (bool, error) {
 				if err != nil {
 					return d.connected, fmt.Errorf("connection lost: %w", err)
 				}
+
+				d.sends.record(c, callRequestData)
 			}
 
 			c.wait()

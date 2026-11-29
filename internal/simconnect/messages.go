@@ -2,6 +2,7 @@ package simconnect
 
 import (
 	"encoding/binary"
+	"fmt"
 	"log"
 	"strconv"
 	"time"
@@ -49,10 +50,50 @@ const (
 // and until then the position could be a menu's or the last flight's.
 const simGrace = 500 * time.Millisecond
 
-// exceptionKey identifies an exception: the code, and the argument the sim
-// rejected. Not the send ID: that is new for each packet, so a probe that
-// fails on every try would be logged every time.
-type exceptionKey struct{ code, index uint32 }
+// exceptionKey identifies an exception: the code, and the call the sim
+// rejected, as sends names it, else the argument. Not the send ID: that
+// is new for each packet, so a probe that fails on every try would be
+// logged every time.
+type exceptionKey struct {
+	call        string
+	code, index uint32
+}
+
+// exceptionNames are SIMCONNECT_EXCEPTION's names of the codes that come
+// up most, e.g. for a variable renamed in an SDK update.
+func exceptionNames() map[uint32]string {
+	return map[uint32]string{
+		1:  "ERROR",
+		2:  "SIZE_MISMATCH",
+		3:  "UNRECOGNIZED_ID",
+		4:  "UNOPENED",
+		5:  "VERSION_MISMATCH",
+		7:  "NAME_UNRECOGNIZED",
+		9:  "EVENT_ID_DUPLICATE",
+		11: "TOO_MANY_OBJECTS",
+		12: "TOO_MANY_REQUESTS",
+		18: "INVALID_DATA_TYPE",
+		19: "INVALID_DATA_SIZE",
+		20: "DATA_ERROR",
+		21: "INVALID_ARRAY",
+		25: "ILLEGAL_OPERATION",
+		26: "ALREADY_SUBSCRIBED",
+		27: "INVALID_ENUM",
+		28: "DEFINITION_ERROR",
+		29: "DUPLICATE_ID",
+		31: "OUT_OF_BOUNDS",
+	}
+}
+
+// exceptionCode is code for the log, with its name if known, e.g. "7
+// NAME_UNRECOGNIZED".
+func exceptionCode(code uint32) string {
+	if name, ok := exceptionNames()[code]; ok {
+		return fmt.Sprintf("%d %s", code, name)
+	}
+
+	return strconv.FormatUint(uint64(code), 10)
+}
 
 // eventSim is the client event ID of the "Sim" system event: whether a
 // flight is running (dwData 1) or not, sent on every change and once right
@@ -67,6 +108,8 @@ type dispatcher struct {
 	// exceptions holds the exceptions logged so far: one the sim repeats,
 	// e.g. on every probe, is logged once.
 	exceptions map[exceptionKey]bool
+	// sends knows the latest calls, which exceptions name.
+	sends sends
 	// liveAt is when the session counts as live without a Sim event: the
 	// end of simGrace after OPEN. It is zero once one came, or before
 	// OPEN.
@@ -86,6 +129,9 @@ type dispatcher struct {
 	badData bool
 	// badTraffic is badData for the traffic definition.
 	badTraffic bool
+	// trafficOff is set once a traffic request failed, until the session
+	// is no longer live: the next flight asks again.
+	trafficOff bool
 	// airports collects the airport list.
 	airports airportState
 }
@@ -135,9 +181,22 @@ func (d *dispatcher) answer(id uint32, buf []byte) {
 		d.trafficData(buf)
 	case recvAirportList:
 		all := d.airports.add(buf, time.Now())
-		if all != nil && d.h.Airports != nil {
+		switch {
+		case all == nil || d.h.Airports == nil:
+		case len(all) > 0:
 			d.log.Printf("simconnect: %d airports", len(all))
 			d.h.Airports(all)
+		case !d.airports.emptyLogged:
+			// Most likely a layout other than MSFS 2024's.
+			d.airports.emptyLogged = true
+
+			size := "no elements"
+			if d.airports.size > 0 {
+				size = fmt.Sprintf("element size %d", d.airports.size)
+			}
+
+			d.log.Printf("simconnect: airport list of %d packets gave 0 airports (%s)",
+				d.airports.outOf, size)
 		}
 	}
 }
@@ -224,15 +283,25 @@ func (d *dispatcher) sim(running bool) {
 }
 
 // exception logs a SIMCONNECT_RECV_EXCEPTION the first time its code comes
-// up for its argument in the session.
+// up for its call, or without a known call for its argument, in the
+// session.
 func (d *dispatcher) exception(buf []byte) {
 	if len(buf) < exceptionMinSize {
 		return
 	}
 
 	key := exceptionKey{code: binary.LittleEndian.Uint32(buf[recvHeaderSize:])}
-	if len(buf) >= exceptionFullSize {
-		key.index = binary.LittleEndian.Uint32(buf[indexOffset:])
+
+	var sendID uint32
+
+	full := len(buf) >= exceptionFullSize
+	if full {
+		sendID = binary.LittleEndian.Uint32(buf[sendIDOffset:])
+		key.call = d.sends.name(sendID)
+
+		if key.call == "" {
+			key.index = binary.LittleEndian.Uint32(buf[indexOffset:])
+		}
 	}
 
 	if d.exceptions[key] {
@@ -244,17 +313,21 @@ func (d *dispatcher) exception(buf []byte) {
 	}
 
 	d.exceptions[key] = true
-	code := key.code
+	code := exceptionCode(key.code)
 
-	// dwSendID and dwIndex tell which call, and which of its arguments,
-	// the sim rejected.
-	if len(buf) >= exceptionFullSize {
-		d.log.Printf("simconnect: exception %d for send %d, argument %d (repeats are not logged)",
-			code, binary.LittleEndian.Uint32(buf[sendIDOffset:]),
-			binary.LittleEndian.Uint32(buf[indexOffset:]))
+	if !full {
+		d.log.Printf("simconnect: exception %s (repeats are not logged)", code)
 
 		return
 	}
 
-	d.log.Printf("simconnect: exception %d (repeats are not logged)", code)
+	// dwSendID and dwIndex tell which call, and which of its arguments,
+	// the sim rejected.
+	call := key.call
+	if call == "" {
+		call = fmt.Sprintf("send %d", sendID)
+	}
+
+	d.log.Printf("simconnect: exception %s for %s, argument %d (repeats are not logged)",
+		code, call, binary.LittleEndian.Uint32(buf[indexOffset:]))
 }

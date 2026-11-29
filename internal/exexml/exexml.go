@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 )
 
 const (
@@ -164,10 +165,13 @@ func (in Installs) State(exePath string, args []string) State {
 	return Absent
 }
 
-// HasOptions reports whether an entry of SkyDemonConnect in any of the
-// files that can be read starts it with options besides -auto, e.g. -udp:
-// replacing it with an entry without options removes them.
-func (in Installs) HasOptions() bool {
+// Options returns the command lines of the entries of SkyDemonConnect in
+// the files that can be read that start it with options besides -auto,
+// e.g. "-auto -udp=192.168.1.23", each once: replacing them with an entry
+// without options removes those. None without.
+func (in Installs) Options() []string {
+	var out []string
+
 	for _, p := range in {
 		path, err := resolve(p)
 		if err != nil {
@@ -180,12 +184,18 @@ func (in Installs) HasOptions() bool {
 		}
 
 		doc, _, err := decodeFile(orig)
-		if err == nil && entryHasOptions(doc) {
-			return true
+		if err != nil {
+			continue
+		}
+
+		for _, line := range entryOptions(doc) {
+			if !slices.Contains(out, line) {
+				out = append(out, line)
+			}
 		}
 	}
 
-	return false
+	return out
 }
 
 // Set adds (enable) or removes our entry in every file. The entry's

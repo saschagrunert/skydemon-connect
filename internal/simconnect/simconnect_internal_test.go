@@ -171,8 +171,9 @@ func TestExceptionDetails(t *testing.T) {
 	d.handle(msgException(5)[:exceptionMinSize-1]) // too short: ignored
 
 	got := out.String()
-	if !strings.Contains(got, "exception 7 for send 3, argument 2") ||
-		!strings.Contains(got, "exception 9 (repeats") || strings.Contains(got, "exception 5") {
+	if !strings.Contains(got, "exception 7 NAME_UNRECOGNIZED for send 3, argument 2") ||
+		!strings.Contains(got, "exception 9 EVENT_ID_DUPLICATE (repeats") ||
+		strings.Contains(got, "exception 5") {
 		t.Errorf("log %q", got)
 	}
 }

@@ -347,8 +347,9 @@ func TestLoopTraffic(t *testing.T) {
 	})
 }
 
-// A traffic request that fails ends the session's traffic, not the
-// session: the positions go on, and traffic isn't asked for again.
+// A traffic request that fails ends the flight's traffic, not the
+// session: the positions go on, and traffic isn't asked for again in the
+// flight.
 func TestSessionTrafficRequestFails(t *testing.T) {
 	t.Parallel()
 
@@ -374,7 +375,7 @@ func TestSessionTrafficRequestFails(t *testing.T) {
 			t.Errorf("connected %v, err %v", connected, err)
 		}
 
-		want := "simconnect: no traffic: request traffic: fake"
+		want := "simconnect: no traffic until the next flight: request traffic: fake"
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("log %q, want %q", out.String(), want)
 		}
@@ -467,7 +468,7 @@ func TestTrafficAddressesPruned(t *testing.T) {
 }
 
 // A traffic request that fails clears the traffic once, and no later tick
-// asks again.
+// asks again until the next flight, which does.
 func TestTrafficTickRequestFails(t *testing.T) {
 	t.Parallel()
 
@@ -487,7 +488,7 @@ func TestTrafficTickRequestFails(t *testing.T) {
 		trafficTick(c, d, now.Add(time.Duration(i)*trafficTimeout))
 	}
 
-	want := "simconnect: no traffic: request traffic: fake"
+	want := "simconnect: no traffic until the next flight: request traffic: fake"
 	if strings.Count(out.String(), want) != 1 {
 		t.Errorf("log %q, want %q once", out.String(), want)
 	}
@@ -496,8 +497,64 @@ func TestTrafficTickRequestFails(t *testing.T) {
 		t.Errorf("events %q, want %q", r.String(), want)
 	}
 
-	if len(r.asks) != 1 || d.h.Traffic != nil {
+	if len(r.asks) != 1 {
 		t.Errorf("asked %q, want once", r.asks)
+	}
+
+	// The next flight asks again, and gets it.
+	c.requestErr = nil
+
+	d.sim(false)
+	trafficTick(c, d, now.Add(5*trafficTimeout))
+	d.sim(true)
+	trafficTick(c, d, now.Add(6*trafficTimeout))
+	d.trafficData(msgTraffic(firstAircraft+1, 7, 1, 1, trafficBlock(t, trafficFloats(), "DLH4AB")))
+
+	if len(r.asks) != 3 || !strings.HasSuffix(r.String(), ",traffic=DLH4AB") {
+		t.Errorf("next flight: asked %q, events %q", r.asks, r.String())
+	}
+}
+
+// An answer left incomplete for trafficTimeout drops that object type's
+// traffic as stale, and the traffic changes to the others'.
+func TestTrafficTickDropsStale(t *testing.T) {
+	t.Parallel()
+
+	var r trafficRecorder
+
+	c := &fakeConn{onTraffic: func(_ *fakeConn, request, objectType, radius uint32) {
+		r.ask(request, objectType, radius)
+	}}
+	d := &dispatcher{log: testutil.Log(t), h: r.handlers(), connected: true}
+	now := time.Now()
+
+	trafficTick(c, d, now)
+	d.trafficData(msgTraffic(firstAircraft, 7, 1, 1, trafficBlock(t, trafficFloats(), "DLH4AB")))
+	d.trafficData(msgTraffic(firstHelicopters, 8, 1, 1, trafficBlock(t, trafficFloats(), "DHHEL")))
+
+	// Asked again; only the aircraft answer, the helicopters' answer stays
+	// incomplete.
+	trafficTick(c, d, now.Add(trafficInterval))
+	d.trafficData(msgTraffic(firstAircraft+2, 7, 1, 1, trafficBlock(t, trafficFloats(), "DLH4AB")))
+	d.trafficData(
+		msgTraffic(firstHelicopters+2, 8, 1, 2, trafficBlock(t, trafficFloats(), "DHHEL")),
+	)
+
+	trafficTick(c, d, now.Add(trafficInterval+trafficTimeout-time.Millisecond))
+
+	if got := d.traffic.all(); len(got) != 2 {
+		t.Errorf("dropped before trafficTimeout: %+v", got)
+	}
+
+	trafficTick(c, d, now.Add(trafficInterval+trafficTimeout))
+
+	// The aircraft, the helicopters, the aircraft again, and the
+	// helicopters dropped.
+	want := strings.Join([]string{
+		"traffic=DLH4AB", "traffic=DLH4AB DHHEL", "traffic=DLH4AB DHHEL", "traffic=DLH4AB",
+	}, ",")
+	if r.String() != want {
+		t.Errorf("events %q, want %q", r.String(), want)
 	}
 }
 

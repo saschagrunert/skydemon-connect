@@ -46,6 +46,14 @@ const (
 	// such requests can't make SkyDemonConnect walk the folder and read
 	// routes, holding up the G1000's.
 	cacheFor = 5 * time.Second
+	// retryLoad is when a route that couldn't be loaded is read again,
+	// although its file's size and time didn't change: it may have been
+	// read while SkyDemon was still writing it, and already had them.
+	// Each read that fails again doubles it, up to maxRetryLoad, until the
+	// file changes: one that stays broken isn't read every few seconds.
+	retryLoad      = 3 * time.Second
+	retryLoadGrows = 2
+	maxRetryLoad   = time.Minute
 )
 
 var errTooBig = errors.New("larger than 1 MiB, not a SkyDemon route")
@@ -207,12 +215,15 @@ type Server struct {
 	mu sync.Mutex
 	// read is the file route, or err, is from, and aircraft the state
 	// of its aircraft's file then. lookedAt is when the folder was last
-	// looked at for it.
+	// looked at for it, loadedAt when read was, and retryIn when read is
+	// read again after an error.
 	read     file
 	aircraft aircraftState
 	route    *Route
 	err      error
 	lookedAt time.Time
+	loadedAt time.Time
+	retryIn  time.Duration
 	// served is the ID last served to each client, logged once.
 	served map[string]string
 	// refused are the origins logged as refused.
@@ -295,8 +306,23 @@ func (s *Server) RunOn(ctx context.Context, addr string) error {
 }
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
-// and POST /vatsim, see FileHeader; 403 to a web page: see accept.
+// and POST /vatsim, see FileHeader; 403 to a web page: see accept. A
+// request with a body, which neither has, gets 400.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The server has no read timeout, which would cut /vatsim's answer
+	// short: a body declared but never sent would hold the connection
+	// until shutdown, as the server reads what is left of a body after the
+	// answer. The read deadline passed ends that read at once, and the
+	// connection is closed. A ResponseRecorder has no deadline to set.
+	if r.ContentLength != 0 {
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+
+		w.Header().Set("Connection", "close")
+		http.Error(w, "no body expected", http.StatusBadRequest)
+
+		return
+	}
+
 	if !s.accept(w, r) {
 		return
 	}
@@ -519,24 +545,40 @@ func (s *Server) newestLocked() *Route {
 	}
 
 	aircraft := s.aircraftNow()
-	if !f.same(s.read) || aircraft != s.aircraft {
-		s.read = f
-		s.route, s.err = load(f.path, s.aircraftDir)
+	changed := !f.same(s.read) || aircraft != s.aircraft
 
-		if s.route != nil {
-			s.route.SavedAt = f.mod.UnixMilli()
-		}
-
-		s.aircraft = s.aircraftNow()
-
-		if s.err != nil {
-			s.log.Printf("route: %s: %v", filepath.Base(f.path), s.err)
-		} else {
-			s.logAircraft(filepath.Base(f.path), &s.route.plan)
-		}
+	// A load that failed is retried, less often each time.
+	switch {
+	case changed:
+		s.retryIn = retryLoad
+		s.loadLocked(f, true)
+	case s.err != nil && time.Since(s.loadedAt) >= s.retryIn:
+		s.retryIn = min(retryLoadGrows*s.retryIn, maxRetryLoad)
+		s.loadLocked(f, false)
 	}
 
 	return s.route
+}
+
+// loadLocked loads the route of f, with mu held. An error is logged when
+// f or its aircraft changed, else, retried, only if it is another.
+func (s *Server) loadLocked(f file, changed bool) {
+	before := s.err
+	s.read, s.loadedAt = f, time.Now()
+	s.route, s.err = load(f.path, s.aircraftDir)
+
+	if s.route != nil {
+		s.route.SavedAt = f.mod.UnixMilli()
+	}
+
+	s.aircraft = s.aircraftNow()
+
+	switch {
+	case s.err == nil:
+		s.logAircraft(filepath.Base(f.path), &s.route.plan)
+	case changed || before.Error() != s.err.Error():
+		s.log.Printf("route: %s: %v", filepath.Base(f.path), s.err)
+	}
 }
 
 var errNoRoutes = errors.New("no saved SkyDemon route yet")
@@ -658,8 +700,12 @@ func (s *Server) aircraftNow() aircraftState {
 }
 
 // logAircraft logs where the aircraft of a route that only refers to it
-// came from, if it does.
+// came from, if it does, and a cruise profile the aircraft no longer has.
 func (s *Server) logAircraft(name string, plan *flightplan.Route) {
+	if p := plan.Performance; p != nil && p.CruiseMissing {
+		s.log.Printf("route: %s: %s", name, cruiseMissing(plan))
+	}
+
 	switch {
 	case !plan.AircraftReferred:
 	case plan.AircraftFile != "":
@@ -672,6 +718,26 @@ func (s *Server) logAircraft(name string, plan *flightplan.Route) {
 		s.log.Printf("route: %s: aircraft %q (%s) not found in %s", name, plan.Aircraft.Name,
 			plan.Aircraft.Registration, s.aircraftDir)
 	}
+}
+
+// cruiseMissing says that plan's cruise profile is none of its aircraft's,
+// and what is used instead.
+func cruiseMissing(plan *flightplan.Route) string {
+	aircraft := "aircraft"
+	if plan.Aircraft.Registration != "" {
+		aircraft += " " + plan.Aircraft.Registration
+	}
+
+	what := fmt.Sprintf("%s has no cruise profile %q", aircraft, plan.CruiseProfile)
+	if plan.CruiseProfile == "" {
+		what = "the route names no cruise profile of " + aircraft
+	}
+
+	if p := plan.Performance; p.Cruise != "" {
+		return fmt.Sprintf("%s, using %q instead", what, p.Cruise)
+	}
+
+	return what + ", which has none"
 }
 
 func load(path, aircraftDir string) (*Route, error) {

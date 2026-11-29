@@ -63,7 +63,10 @@ func TestRunConsole(t *testing.T) {
 		c := flags(t, "-udp", conn.LocalAddr().String(), "-demo", "-demo-lat", "51",
 			"-demo-lon", "12")
 
-		go func() { done <- runConsole(ctx, c, &out, simconnect.Run, nil, statusEvery) }()
+		go func() {
+			done <- runConsole(ctx, c, &statusLine{out: &out}, simconnect.Run, nil,
+				statusEvery)
+		}()
 
 		time.Sleep(2 * statusEvery)
 		synctest.Wait()

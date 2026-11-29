@@ -49,8 +49,8 @@ func TestBroadcasts(t *testing.T) {
 	}
 
 	got := make([]string, 0, len(addrs))
-	for _, ip := range broadcasts(addrs) {
-		got = append(got, ip.String())
+	for _, p := range subnets(addrs) {
+		got = append(got, broadcast(p).String())
 	}
 
 	want := "192.168.1.255 10.10.255.255 172.20.15.255 192.168.5.3 192.168.7.255"
@@ -60,6 +60,46 @@ func TestBroadcasts(t *testing.T) {
 }
 
 var errNoSuchHost = errors.New("no such host")
+
+// A target in one of auto's networks, on its port, is logged once, as it
+// gets every position twice.
+func TestWarnInsideAuto(t *testing.T) {
+	t.Parallel()
+
+	spec, err := Parse(
+		"auto,192.168.1.23,192.168.1.24:4000,10.0.0.5,192.168.1.255,tablet.local", 49002)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l, logs := testutil.Logger()
+	r := spec.Resolver(l)
+	r.networks = func() ([]netip.Prefix, error) {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}, nil
+	}
+	r.lookup = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("192.168.1.9")}, nil
+	}
+
+	r.Known()
+	r.Resolve(t.Context())
+	r.Resolve(t.Context())
+
+	got := logs.String()
+	for _, want := range []string{"192.168.1.23:49002 also", "192.168.1.9:49002 also"} {
+		if strings.Count(got, want) != 1 {
+			t.Errorf("%q not logged once: %q", want, got)
+		}
+	}
+
+	if n := strings.Count(got, "\n"); n != 2 {
+		t.Errorf("%d lines, want 2: %q", n, got)
+	}
+
+	if !strings.Contains(got, "auto's broadcasts to 192.168.1.0/24") {
+		t.Errorf("network not named: %q", got)
+	}
+}
 
 func TestParseErrors(t *testing.T) {
 	t.Parallel()

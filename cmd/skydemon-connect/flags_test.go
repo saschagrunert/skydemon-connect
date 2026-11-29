@@ -41,7 +41,13 @@ func TestParseFlags(t *testing.T) {
 	}{
 		{[]string{"-baud", "x"}, `-baud needs a whole number, not "x"`, errNotWhole},
 		{[]string{"-baud=1.5"}, `-baud needs a whole number, not "1.5"`, errNotWhole},
-		{[]string{"-baud=99999999999999999999"}, `-baud is out of range: "99999999999999999999"`, errOutOfRange},
+		{
+			[]string{"-baud=99999999999999999999"},
+			`-baud: baud rate must be 300 to 12000000, e.g. 115200, not 99999999999999999999`,
+			serial.ErrBaud,
+		},
+		{[]string{"-demo-lat=1e999"}, `-demo-lat must be within ±85, not 1e999`, errDemoLat},
+		{[]string{"-demo-lon=-1e999"}, `-demo-lon must be within ±180, not -1e999`, errDemoLon},
 		{[]string{"-demo-lat=north"}, `-demo-lat needs a number, not "north"`, errNotNumber},
 		{[]string{"-demo=x"}, `-demo is on or off, e.g. -demo or -demo=false, not "x"`, errNotBool},
 		{[]string{"-udp"}, "-udp needs a value", errNoValue},
@@ -52,12 +58,19 @@ func TestParseFlags(t *testing.T) {
 		}
 	}
 
-	// The help is for a message box: no tab alignment, every option.
+	// The help is for a message box: no tab alignment, every option, says
+	// where they go and where more is, and ends with -auto and -version.
 	_, usage, err = parseFlags([]string{"-help"})
 	if !errors.Is(err, flag.ErrHelp) || strings.Contains(usage, "\t") ||
+		!strings.HasPrefix(usage, helpIntro) ||
+		!strings.Contains(usage, "docs/reference.md#options") ||
 		!strings.Contains(usage, "\n-baud (default 115200):\n    COM port baud rate") ||
 		!strings.Contains(usage, "\n-udp (default auto):\n") ||
-		!strings.Contains(usage, "\n-version:\n") {
+		!strings.Contains(usage, "\n-udp (default auto):\n    comma-separated UDP targets "+
+			"(host or host:port) for the ForeFlight messages, port 49002 if left out; -udp= "+
+			"disables UDP (with -com). \"auto\" is this PC and every local network (Wi-Fi "+
+			"tablets)\n\n-auto:\n") ||
+		!strings.HasSuffix(usage, "\n-version:\n    show the version and exit\n") {
 		t.Errorf("-help: %v\n%s", err, usage)
 	}
 
@@ -76,6 +89,7 @@ func TestParseFlagsValidates(t *testing.T) {
 	}{
 		{errArg, []string{"-udp", "192.168.1.20:49002,", "192.168.1.21:49002"}},
 		{serial.ErrBaud, []string{"-com", "COM1", "-baud", "0"}},
+		{serial.ErrBaud, []string{"-com", "COM1", "-baud", "12000001"}},
 		{serial.ErrBaud, []string{"-com", "COM1", "-baud", "4294967296"}},
 		{errBaudNoCom, []string{"-baud", "9600"}},
 		{errNoOut, []string{"-udp="}},
@@ -184,5 +198,47 @@ func TestPassOn(t *testing.T) {
 
 	if c := flags(t, "-udp=auto"); c.passOn != nil {
 		t.Errorf("an option at its default: passOn %q", c.passOn)
+	}
+}
+
+// The log names the options as given, quoted where needed.
+func TestOptionsText(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "no options"},
+		{[]string{"-auto", "-no-route"}, "options -auto -no-route"},
+		{[]string{"-name=My Sim", "-udp=", "-com", "COM11"}, `options "-name=My Sim" -udp= -com COM11`},
+		// Windows' quoting, as exe.xml's: backslashes stay single.
+		{[]string{`-name=D:\My Sim`}, `options "-name=D:\My Sim"`},
+	} {
+		if got := optionsText(flags(t, tc.args...)); got != tc.want {
+			t.Errorf("%q: %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
+
+// -auto is found also in options that can't be parsed.
+func TestAutoGiven(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, false},
+		{[]string{"-auto"}, true},
+		{[]string{"-baud=x", "--auto"}, true},
+		{[]string{"-auto=true"}, true},
+		{[]string{"-auto=false"}, false},
+		{[]string{"-auto=x"}, false},
+		{[]string{"-autox", "auto"}, false},
+	} {
+		if got := autoGiven(tc.args); got != tc.want {
+			t.Errorf("%q: %v, want %v", tc.args, got, tc.want)
+		}
 	}
 }

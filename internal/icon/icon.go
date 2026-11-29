@@ -1,5 +1,5 @@
 // Package icon draws the tray icon: a coloured disc with a white glyph, an
-// "ownship" arrow or a cross, antialiased, at any size.
+// "ownship" arrow, a ring or a cross, antialiased, at any size.
 package icon
 
 import (
@@ -18,6 +18,10 @@ const (
 	// unit coordinates along and across it.
 	crossHalfLength = 0.56
 	crossHalfWidth  = 0.14
+	// ringInner and ringOuter are the ring's radii, in unit coordinates:
+	// about two pixels wide at 16 px.
+	ringInner = 0.34
+	ringOuter = 0.6
 )
 
 // Glyph is the white shape on the disc.
@@ -29,6 +33,9 @@ const (
 	// Cross is an X, for a problem: not only its colour tells it from the
 	// arrow, for those who can't tell red from green.
 	Cross
+	// Ring is a circle, for waiting: grey and green are about as dark,
+	// and the arrow would tell neither from the other.
+	Ring
 )
 
 // RGB is a colour as 0xRRGGBB.
@@ -69,8 +76,14 @@ func inCross(x, y float64) bool {
 
 // inGlyph reports whether (x, y) is on g.
 func inGlyph(x, y float64, g Glyph) bool {
-	if g == Cross {
+	switch g {
+	case Cross:
 		return inCross(x, y)
+	case Ring:
+		r := math.Hypot(x, y)
+
+		return r >= ringInner && r <= ringOuter
+	case Arrow:
 	}
 
 	a := arrow()

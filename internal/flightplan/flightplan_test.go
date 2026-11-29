@@ -436,17 +436,21 @@ func TestParsePerformance(t *testing.T) {
 		t.Errorf("performance %+v", r.Performance)
 	}
 
-	// A profile without entries is one; one not found has none.
+	// A profile without entries is one; one not found, or none named, is
+	// the first instead, flagged, and without any profile there is none.
 	for _, tc := range []struct {
-		profile string
-		want    []flightplan.CruiseEntry
+		profile, profiles, cruise string
+		want                      []flightplan.CruiseEntry
+		missing                   bool
 	}{
-		{"Eco", []flightplan.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}},
-		{"Gone", nil},
+		{"Eco", eco + fast, "Eco", []flightplan.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}, false},
+		{"Gone", eco + fast, "Eco", []flightplan.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}, true},
+		{"Gone", fast, "Fast", []flightplan.CruiseEntry{{LevelFt: 0, Kt: 120, Burn: 30}}, true},
+		{"Gone", "", "", nil, true},
+		{"", eco, "Eco", []flightplan.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}, true},
 	} {
 		r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
-			`<Aircraft Name="X"><CruiseProfiles>` +
-			`<CruiseProfile Name="Eco" AirspeedType="Indicated" Airspeed="100" FuelBurn="20" />` +
+			`<Aircraft Name="X"><CruiseProfiles>` + tc.profiles +
 			`</CruiseProfiles></Aircraft>` +
 			`<PrimaryRoute Start="N450000.00 E0110000.00" CruiseProfile="` + tc.profile + `">` +
 			`<RhumbLineRoute To="N451000.00 E0110000.00" /></PrimaryRoute>` +
@@ -455,12 +459,18 @@ func TestParsePerformance(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if r.Performance == nil || r.Performance.TrueAirspeed ||
-			!slices.Equal(r.Performance.Entries, tc.want) {
-			t.Errorf("%s: %+v", tc.profile, r.Performance)
+		if p := r.Performance; p == nil || p.TrueAirspeed || p.Cruise != tc.cruise ||
+			p.CruiseMissing != tc.missing || !slices.Equal(p.Entries, tc.want) {
+			t.Errorf("%q of %q: %+v", tc.profile, tc.profiles, r.Performance)
 		}
 	}
 }
+
+// Cruise profiles for TestParsePerformance.
+const (
+	eco  = `<CruiseProfile Name="Eco" AirspeedType="Indicated" Airspeed="100" FuelBurn="20" />`
+	fast = `<CruiseProfile Name="Fast" Airspeed="120" FuelBurn="30" />`
+)
 
 // Without the aircraft a tank is one named so, in a few languages; fuel by
 // mass is told, and whether the unit is known at all; a weight that isn't

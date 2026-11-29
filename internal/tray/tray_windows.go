@@ -99,7 +99,10 @@ type tray struct {
 	iconFailed bool
 	// pending is the latest balloon that couldn't be shown without the
 	// icon, e.g. that SimConnect.dll is missing; shown once it is added.
+	// It is sent again retried times so far, at most maxBalloonRetries,
+	// e.g. after it failed with the icon there.
 	pending *balloonText
+	retried int
 	// modal: a message box is open; tray clicks are ignored until it is
 	// closed, so that the menu can't run a second command meanwhile.
 	modal bool
@@ -112,6 +115,8 @@ type tray struct {
 	timer bool
 	// open is opener's, set by tests.
 	open func(string) error
+	// notify is Shell_NotifyIcon, or a test's own; nil is the real one.
+	notify func(operation uintptr, nid *notifyIconData) bool
 }
 
 // installs returns the exe.xml files to edit.
@@ -368,9 +373,14 @@ func (t *tray) allowShellMessages() {
 }
 
 // shell calls Shell_NotifyIcon and reports whether it worked.
-func (t *tray) shell(op uintptr, flags uint32) bool {
+func (t *tray) shell(operation uintptr, flags uint32) bool {
 	t.nid.Flags = flags
-	r, _, _ := procShellNotifyIconW.Call(op, uintptr(unsafe.Pointer(&t.nid)))
+
+	if t.notify != nil {
+		return t.notify(operation, &t.nid)
+	}
+
+	r, _, _ := procShellNotifyIconW.Call(operation, uintptr(unsafe.Pointer(&t.nid)))
 
 	return r != 0
 }
@@ -400,11 +410,25 @@ func (t *tray) showIcon() {
 		t.opts.Log.Printf("tray: icon shown")
 	}
 
-	if t.added && t.pending != nil {
-		b := *t.pending
-		t.pending = nil
-		t.balloon(b.title, b.text, b.flags)
+	t.showPending()
+}
+
+// maxBalloonRetries is how often a pending balloon is sent again, by
+// showIcon or by refresh once a second: one that keeps failing, e.g. as
+// Explorer times out but shows it all the same, isn't sent all flight.
+const maxBalloonRetries = 3
+
+// showPending shows the balloon pending, if the icon is there: once it was
+// added, or after a balloon failed, at a later refresh, maxBalloonRetries
+// times at most.
+func (t *tray) showPending() {
+	if !t.added || t.pending == nil || t.retried >= maxBalloonRetries {
+		return
 	}
+
+	t.retried++
+	b := *t.pending
+	t.balloon(b.title, b.text, b.flags)
 }
 
 // removeIcon takes the icon out of the notification area, also when an
@@ -431,6 +455,8 @@ func (t *tray) refresh() {
 		if t.added {
 			t.shownIcon, t.shownTip = handle, tip
 		}
+	} else {
+		t.showPending()
 	}
 
 	if !t.status.update(st.Kind, st.Err) {
@@ -460,16 +486,26 @@ type balloonText struct {
 }
 
 // balloon shows a balloon at the icon. Without the icon, there is nothing
-// to show it at: the latest one is kept until showIcon added the icon.
+// to show it at: the latest one is kept until showIcon added the icon. One
+// that fails with the icon there is kept too, for refresh to try again.
 func (t *tray) balloon(title, text string, flags uint32) {
 	t.nid.InfoFlags = flags
 
 	copyUTF16(t.nid.InfoTitle[:], title)
 	copyUTF16(t.nid.Info[:], text)
 
-	if !t.added || !t.shell(nimModify, nifInfo) {
-		t.pending = &balloonText{title: title, text: text, flags: flags}
+	if t.added && t.shell(nimModify, nifInfo) {
+		t.pending = nil
+
+		return
 	}
+
+	b := balloonText{title: title, text: text, flags: flags}
+	if t.pending == nil || *t.pending != b {
+		t.retried = 0
+	}
+
+	t.pending = &b
 }
 
 // session handles Windows ending the session (logoff, shutdown): the
@@ -646,8 +682,12 @@ func (t *tray) toggleMSFS() {
 	installs := t.installs()
 	enable := installs.State(t.opts.ExePath, t.opts.AutoArgs) != exexml.Ours
 	// Read before Set replaces them: the balloon tells of options gone,
-	// when this copy has none of its own to show.
-	hadOptions := enable && len(t.opts.AutoArgs) == 0 && installs.HasOptions()
+	// when this copy has none of its own to show, and the log what they
+	// were, e.g. a -udp to give again.
+	var oldOptions []string
+	if enable && len(t.opts.AutoArgs) == 0 {
+		oldOptions = installs.Options()
+	}
 
 	err := installs.Set(enable, t.opts.ExePath, t.opts.AutoArgs)
 	if err != nil {
@@ -660,8 +700,12 @@ func (t *tray) toggleMSFS() {
 
 	t.opts.Log.Printf("tray: start with MSFS: %v (%s %v)", enable, t.opts.ExePath, t.opts.AutoArgs)
 
+	for _, line := range oldOptions {
+		t.opts.Log.Printf("tray: start with MSFS: options removed, the entry was: %s", line)
+	}
+
 	if enable {
-		t.balloon(addedTitle, addedMessage(t.opts.AutoArgs, hadOptions), niifInfo)
+		t.balloon(addedTitle, addedMessage(t.opts.AutoArgs, len(oldOptions) > 0), niifInfo)
 	} else {
 		t.balloon(removedTitle, removedText, niifInfo)
 	}

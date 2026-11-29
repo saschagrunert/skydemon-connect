@@ -16,10 +16,14 @@ type Reporter struct {
 	log    *log.Logger
 	keys   map[string]*activity
 	settle time.Duration
-	mu     sync.Mutex
-	// logMu keeps a change and its log line together, so that the log
-	// shows the changes in their order, without holding up Failing on a
-	// slow log as mu would.
+	// queue holds the lines to log, in the order of their changes, until
+	// whoever holds logMu writes them.
+	queue []string
+	mu    sync.Mutex
+	// logMu is held while writing the queue, so that the lines go out in
+	// order. It is taken only with a line to write, and never waited for:
+	// an outcome with nothing to log, e.g. a target that keeps working,
+	// isn't held up by a slow write of another's line.
 	logMu sync.Mutex
 }
 
@@ -51,16 +55,18 @@ func NewSettled(l *log.Logger, settle time.Duration) *Reporter {
 // judged afresh. A logged failure it drops is logged as "what: reset", so
 // that the log doesn't end with an error that is no longer known.
 func (r *Reporter) Forget(what string) {
-	r.logMu.Lock()
-	defer r.logMu.Unlock()
-
 	r.mu.Lock()
 	state := r.keys[what]
 	delete(r.keys, what)
+
+	failing := state != nil && state.failing
+	if failing {
+		r.queue = append(r.queue, what+": reset")
+	}
 	r.mu.Unlock()
 
-	if state != nil && state.failing {
-		r.log.Printf("%s: reset", what)
+	if failing {
+		r.flush()
 	}
 }
 
@@ -78,20 +84,48 @@ func (r *Reporter) Failing(what string) bool {
 // success. It logs "what: err" when what starts failing or fails with
 // another error, and "what: working again" when it stops failing.
 func (r *Reporter) Report(what string, err error) {
-	r.logMu.Lock()
-	defer r.logMu.Unlock()
+	r.mu.Lock()
 
-	if msg := r.record(what, err); msg != "" {
-		r.log.Print(msg)
+	msg := r.recordLocked(what, err)
+	if msg != "" {
+		r.queue = append(r.queue, msg)
+	}
+	r.mu.Unlock()
+
+	if msg != "" {
+		r.flush()
 	}
 }
 
-// record records the outcome as Report, and returns what to log, "" for
-// nothing.
-func (r *Reporter) record(what string, err error) string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+// flush writes the queued lines, unless another goroutine is writing them:
+// it then writes those queued meanwhile too, as it looks again after
+// letting go of logMu.
+func (r *Reporter) flush() {
+	for r.logMu.TryLock() {
+		r.mu.Lock()
+		lines := r.queue
+		r.queue = nil
+		r.mu.Unlock()
 
+		for _, l := range lines {
+			r.log.Print(l)
+		}
+
+		r.logMu.Unlock()
+
+		r.mu.Lock()
+		done := len(r.queue) == 0
+		r.mu.Unlock()
+
+		if done {
+			return
+		}
+	}
+}
+
+// recordLocked records the outcome as Report, and returns what to log, ""
+// for nothing.
+func (r *Reporter) recordLocked(what string, err error) string {
 	state := r.keys[what]
 	if state == nil {
 		if err == nil {

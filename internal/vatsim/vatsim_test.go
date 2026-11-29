@@ -384,6 +384,21 @@ func TestAircraft(t *testing.T) {
 			altitude: 5000,
 		},
 		{
+			// A speed and a burn of almost 0: the longest times shown.
+			name: "almost no speed, no burn",
+			aircraft: `<Aircraft Registration="D-EXXX" Type="DA40" FuelMeasurementType="Mass"><CruiseProfiles>` +
+				`<CruiseProfile Name="Cruise" AirspeedType="True" Airspeed="1e-300" FuelBurn="1e-300" />` +
+				`</CruiseProfiles><LoadingPoints><FuelLoadingPoint Name="Fuel" /></LoadingPoints></Aircraft>`,
+			level:     "FL60",
+			item9:     "DA40/L-N/N",
+			item15:    "N0000F060 DCT",
+			item16:    "ZZZZ9959",
+			other:     []string{"DEP/4500N01100E", "DEST/4600N01100E", "REG/DEXXX"},
+			remarks:   "DEP 4500N01100E DEST 4600N01100E",
+			altitude:  6000,
+			endurance: "9959",
+		},
+		{
 			// Without a speed or a level, placeholders.
 			name: "heavy, no level",
 			aircraft: `<Aircraft Registration="N744" Type="B744" MaximumWeight="396893"` +

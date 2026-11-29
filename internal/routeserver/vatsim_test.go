@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -510,5 +511,73 @@ func TestVATSIMAnotherAircraft(t *testing.T) {
 	err = s.OpenVATSIM("the EFB")
 	if !errors.Is(err, routeserver.ErrJustOpened) {
 		t.Errorf("same form: %v", err)
+	}
+}
+
+// A request declaring a body, or sending one in chunks, gets 400 at once
+// and the connection closed, without waiting for the body: one never sent
+// would otherwise hold the connection, with no read timeout.
+func TestBodyRefused(t *testing.T) {
+	t.Parallel()
+
+	lc := net.ListenConfig{}
+
+	l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	addr := l.Addr().String()
+	_ = l.Close()
+
+	s, _ := vatsimServer(t, true, nil)
+	s.SetVATSIM(airports, func(string) error { return nil })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	done := make(chan error, 1)
+
+	go func() { done <- s.RunOn(ctx, addr) }()
+
+	for _, body := range []string{"Content-Length: 10", "Transfer-Encoding: chunked"} {
+		var (
+			c   net.Conn
+			err error
+		)
+
+		for range 50 {
+			c, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+			if err == nil {
+				break
+			}
+
+			select {
+			case err := <-done:
+				t.Skipf("port taken meanwhile: %v", err)
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+
+		_, err = fmt.Fprintf(c, "POST /vatsim HTTP/1.1\r\nHost: %s\r\n%s: 1\r\n%s\r\n\r\n",
+			addr, routeserver.FileHeader, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The answer, then EOF: the connection is closed, the body not
+		// waited for.
+		got, err := io.ReadAll(c)
+		_ = c.Close()
+
+		if err != nil || !strings.HasPrefix(string(got), "HTTP/1.1 400 ") {
+			t.Errorf("%s: %q, %v", body, got, err)
+		}
 	}
 }

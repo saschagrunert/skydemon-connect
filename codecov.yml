@@ -1,10 +1,11 @@
-# Linux and Windows upload separately: statuses and comments wait for
-# both, so that they aren't computed from one OS first.
+# Linux, Windows and the plugin's JavaScript (js) upload separately:
+# statuses and comments wait for all three, so that they aren't computed
+# from one of them first.
 codecov:
   notify:
-    after_n_builds: 2
+    after_n_builds: 3
 comment:
-  after_n_builds: 2
+  after_n_builds: 3
 
 # Test helpers and a build tool, not the app.
 ignore:

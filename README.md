@@ -112,7 +112,10 @@ and [Options](docs/reference.md#options).
 
 **Open log** shows where positions go and what happened with MSFS. When
 you [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
-attach `SkyDemonConnect.log`.
+attach the log it opens, usually `SkyDemonConnect.log`. A copy that MSFS
+starts with a wrong option in `exe.xml` quits and logs why to a
+`SkyDemonConnect.<number>.log` beside it, next to the exe (or in
+`%LOCALAPPDATA%\SkyDemonConnect`).
 
 - **`SimConnect.dll` not found:** keep it next to the exe, as in the zip, and
   don't run the exe from inside the zip. Without one there, the SDK folder

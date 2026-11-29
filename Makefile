@@ -199,8 +199,7 @@ verify-version: ## Verify that -ldflags still sets the version (not on Windows)
 RACE ?= -race
 
 .PHONY: test
-# ci.yml runs the go test command itself, as Windows has no make: keep both
-# alike. Its js job runs test-js.
+# ci.yml's test jobs run it on Linux and, in Git Bash, on Windows.
 test: test-js ## Run the tests with the race detector and coverage, and test-js
 	@mkdir -p $(BUILD_DIR)
 	$(GO) test $(RACE) -count=1 -coverprofile=$(BUILD_DIR)/coverage.out -covermode=atomic ./...
@@ -210,17 +209,32 @@ test: test-js ## Run the tests with the race detector and coverage, and test-js
 # internal/plugin/jstest, which load the scripts unchanged, with stand-ins
 # for the sim's globals, and stay out of the package. NODE is the node on
 # the PATH; NODE='$(NODE_IN_IMAGE)' runs the one of the pinned node image
-# instead, without a network, as CI does.
+# instead, without a network, as CI's js job does. JS_COVERAGE=1 also
+# writes the coverage of the package's scripts to build/js-lcov.info, for
+# Codecov.
 NODE ?= node
 NODE_IN_IMAGE = $(CONTAINER_RUNTIME) run --rm --network none -v "$(CURDIR)":/w:z -w /w \
 	$(PRETTIER_USER) --entrypoint node $(NODE_IMAGE)
 JS_FILES = $(shell find internal/plugin/package -name '*.js' | sort)
 JS_TESTS = $(sort $(wildcard internal/plugin/jstest/*.test.js))
+JS_COVERAGE ?=
+JS_COVERAGE_FLAGS = --experimental-test-coverage \
+	--test-coverage-include='internal/plugin/package/**' \
+	--test-reporter=spec --test-reporter-destination=stdout \
+	--test-reporter=lcov --test-reporter-destination=$(BUILD_DIR)/js-lcov.info
+# NO_NODE is what test-js says without its node, before make test's Go
+# tests run.
+NO_NODE = $(firstword $(NODE)) not found: install Node.js, or run \
+	make test-js NODE='\$$(NODE_IN_IMAGE)' with podman (or CONTAINER_RUNTIME=docker)
 
 .PHONY: test-js
 test-js: ## Check the plugin's JavaScript and run its unit tests (needs node)
+	@command -v $(firstword $(NODE)) >/dev/null || { echo "ERROR: $(NO_NODE)" >&2; exit 1; }
+	$(if $(JS_FILES),,$(error no plugin JavaScript found, e.g. with Windows' find first on the PATH))
+	$(if $(JS_TESTS),,$(error no JavaScript tests found in internal/plugin/jstest))
 	@set -e; for f in $(JS_FILES); do echo "node --check $$f"; $(NODE) --check "$$f"; done
-	$(NODE) --test $(JS_TESTS)
+	@$(if $(JS_COVERAGE),mkdir -p $(BUILD_DIR))
+	$(NODE) --test $(if $(JS_COVERAGE),$(JS_COVERAGE_FLAGS)) $(JS_TESTS)
 
 .PHONY: demo
 demo: ## Run a demo flight on this machine (console, port 49002)

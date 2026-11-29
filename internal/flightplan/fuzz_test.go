@@ -53,9 +53,18 @@ func checkRoute(t *testing.T, r *flightplan.Route) {
 	}
 
 	for _, l := range r.Loads {
-		if !(l.Amount >= 0) || math.IsInf(l.Amount, 0) {
+		if !isAmount(l.Amount) {
 			t.Errorf("load %+v", l)
 		}
+	}
+
+	if fuel := r.Fuel(); !(fuel >= 0) || math.IsInf(fuel, 0) {
+		t.Errorf("fuel %v", fuel)
+	}
+
+	level, _ := r.PlannedLevel()
+	if !isLevel(level) || level != r.PlannedLevelFt() {
+		t.Errorf("planned level %d, %d", level, r.PlannedLevelFt())
 	}
 
 	p := r.Performance
@@ -63,16 +72,27 @@ func checkRoute(t *testing.T, r *flightplan.Route) {
 		return
 	}
 
-	if !isLevel(p.CeilingFt) {
-		t.Errorf("ceiling %d", p.CeilingFt)
+	if !isLevel(p.CeilingFt) || !isAmount(p.TaxiFuel) || !isAmount(p.ClimbBurn) {
+		t.Errorf("performance %+v", p)
 	}
 
 	for _, e := range p.Entries {
-		if !isLevel(e.LevelFt) {
+		if !isLevel(e.LevelFt) || !isAmount(e.Kt) || !isAmount(e.Burn) {
 			t.Errorf("entry %+v", e)
 		}
 	}
+
+	for _, ft := range []int{0, level, p.CeilingFt, 99900} {
+		c, ok := p.CruiseAt(ft)
+		if ok != (len(p.Entries) > 0) || !isAmount(c.Kt) || !isAmount(c.Burn) {
+			t.Errorf("cruise at %d: %+v, %v", ft, c, ok)
+		}
+	}
 }
+
+// isAmount reports whether v is an amount, speed or burn from 0 to a
+// million, beyond any aircraft's.
+func isAmount(v float64) bool { return v >= 0 && v <= 1e6 }
 
 // isLevel reports whether ft is a level from 0 to FL999.
 func isLevel(ft int) bool { return ft >= 0 && ft <= 99900 }

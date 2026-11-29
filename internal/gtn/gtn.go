@@ -158,6 +158,8 @@ func (w *Writer) write() {
 
 	plan, idents := GFP(w.route, w.airports)
 	if w.unchanged(plan, whole) {
+		w.settled()
+
 		return
 	}
 
@@ -168,6 +170,7 @@ func (w *Writer) write() {
 	// these are a short one: kept, until a whole list came, also one that
 	// gives the same plan as the short one.
 	if !whole && moreCodes(path, w.route, len(idents)) {
+		w.settled()
 		w.written, w.kept = plan, true
 		w.log.Printf("route: %q for the GTN kept as %s, with more airport codes than known yet",
 			w.route.Name, Name)
@@ -182,13 +185,7 @@ func (w *Writer) write() {
 		return
 	}
 
-	w.failed, w.retryIn = "", retryAfter
-
-	if w.retry != nil {
-		w.retry.Stop()
-		w.retry = nil
-	}
-
+	w.settled()
 	w.written, w.kept = plan, false
 
 	via := "with the airports " + strings.Join(idents, ", ")
@@ -197,6 +194,18 @@ func (w *Writer) write() {
 	}
 
 	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Name, Name, via)
+}
+
+// settled ends a failure: the plan the file holds is the one to, written
+// or kept. A retry pending is stopped, and the next failure is logged and
+// tried again after retryAfter.
+func (w *Writer) settled() {
+	w.failed, w.retryIn = "", retryAfter
+
+	if w.retry != nil {
+		w.retry.Stop()
+		w.retry = nil
+	}
 }
 
 // unchanged reports whether plan is the one written, or kept instead of,

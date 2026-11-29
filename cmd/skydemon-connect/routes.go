@@ -20,8 +20,7 @@ type routesFunc func(ctx context.Context, c *config, links routeLinks, l *log.Lo
 type routeLinks struct {
 	// gtn writes the route for the TDS GTNXi, nil without one.
 	gtn *gtn.Writer
-	// vatsim fills in VATSIM's flight plan form with the route; nil only
-	// in tests, as linksOf always makes one.
+	// vatsim fills in VATSIM's flight plan form with the route, never nil.
 	vatsim *vatsimForm
 	// msfsClosed reports whether the app stops because MSFS closed, and
 	// connected whether a session with MSFS is up.
@@ -105,10 +104,7 @@ func runRoutesWith(
 		docs, err := documentsDir()
 		if err != nil {
 			l.Printf("route: %v; set -routes to SkyDemon's Routes folder", err)
-
-			if links.vatsim != nil {
-				links.vatsim.noServer()
-			}
+			links.vatsim.noServer()
 
 			return
 		}
@@ -116,8 +112,7 @@ func runRoutesWith(
 		dir = filepath.Join(docs, "SkyDemon", "Routes")
 	}
 
-	l.Printf("route: routes saved in %s go to %s",
-		dir, routeTargets(len(env.installs) > 0, w != nil))
+	l.Printf("route: %s", routesText(dir, len(env.installs) > 0, w != nil))
 
 	// The ID tells the plugin MSFS runs to ask for a restart: not when
 	// MSFS may run another package of that name, e.g. a linked one.
@@ -127,9 +122,7 @@ func runRoutesWith(
 	}
 
 	srv := routeserver.New(dir, id, l)
-	if links.vatsim != nil {
-		links.vatsim.setServer(srv)
-	}
+	links.vatsim.setServer(srv)
 
 	if w != nil {
 		wg.Go(func() { srv.Watch(ctx, routeCheck, links.connected, w.SetRoute) })
@@ -151,18 +144,20 @@ func logServed(err error, l *log.Logger) {
 	}
 }
 
-// routeTargets names where routes go: the G1000 and the EFB through the
-// plugin's package.
-func routeTargets(toPlugin, toGTN bool) string {
+// routesText says where the routes saved in dir go: the G1000 and the EFB
+// through the plugin's package, the GTN.
+func routesText(dir string, toPlugin, toGTN bool) string {
+	saved := "routes saved in " + dir
+
 	switch {
 	case toPlugin && toGTN:
-		return "the G1000, the EFB and the GTN"
+		return saved + " go to the G1000, the EFB and the GTN"
 	case toGTN:
-		return "the GTN"
+		return saved + " go to the GTN"
 	case toPlugin:
-		return "the G1000 and the EFB"
+		return saved + " go to the G1000 and the EFB"
 	default:
-		return "no avionics yet: neither MSFS 2024 nor the TDS GTNXi found"
+		return saved + "; no avionics found (neither MSFS 2024 nor the TDS GTNXi)"
 	}
 }
 

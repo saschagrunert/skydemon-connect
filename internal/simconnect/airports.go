@@ -67,6 +67,10 @@ type airportState struct {
 	// one.
 	id, requests uint32
 	lost, short  int
+	// size is the element size of the last packet with elements, for the
+	// log; emptyLogged is set once a list without airports was logged.
+	size        int
+	emptyLogged bool
 }
 
 // nextID is the ID of the next request.
@@ -133,7 +137,8 @@ func readListHeader(buf []byte, id uint32) (listHeader, bool) {
 }
 
 // add takes one SIMCONNECT_RECV_AIRPORT_LIST, come at now, and returns the
-// whole list once its last packet came, else nil.
+// whole list once its last packet came, also one without airports, which
+// is empty but not nil; else nil.
 func (as *airportState) add(buf []byte, now time.Time) []position.Airport {
 	h, ok := readListHeader(buf, as.id)
 	if !as.asked || as.done || !ok {
@@ -151,13 +156,17 @@ func (as *airportState) add(buf []byte, now time.Time) []position.Airport {
 	as.packets[h.entry] = airportsOf(buf[listDataOffset:], h.n)
 	as.heard = now
 
+	if h.n > 0 {
+		as.size = elementSize(len(buf)-listDataOffset, int(h.n))
+	}
+
 	if len(as.packets) < int(as.outOf) {
 		return nil
 	}
 
 	as.done = true
 
-	var all []position.Airport
+	all := []position.Airport{}
 
 	for i := range as.outOf {
 		all = append(all, as.packets[i]...)

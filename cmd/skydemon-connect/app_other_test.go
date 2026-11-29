@@ -4,6 +4,7 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -43,5 +44,26 @@ func TestOpenOutputsSerialOnly(t *testing.T) {
 
 	if outs.Serial == nil || outs.UDP != nil {
 		t.Errorf("serial %v, udp %v", outs.Serial, outs.UDP)
+	}
+}
+
+// Without a Documents folder, and without -routes, there are no routes:
+// the log says to set -routes, and the VATSIM form that no server runs.
+// Not parallel: it unsets HOME, where Documents is outside Windows.
+func TestRunRoutesNoDocuments(t *testing.T) {
+	t.Setenv("HOME", "")
+
+	l, out := testutil.Logger()
+	links := testLinks(t, nil)
+
+	runRoutesWith(t.Context(), flags(t), links, l, testEnv(nil, notRunning))
+
+	links.vatsim.mu.Lock()
+	failed, srv := links.vatsim.failed, links.vatsim.srv
+	links.vatsim.mu.Unlock()
+
+	if !failed || srv != nil ||
+		!strings.Contains(out.String(), "set -routes to SkyDemon's Routes folder") {
+		t.Errorf("failed %v, server %v, log:\n%s", failed, srv, out.String())
 	}
 }
