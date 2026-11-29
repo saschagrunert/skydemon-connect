@@ -2984,11 +2984,21 @@
    * facilityInfo shows.
    */
   function pointHtml(name, pos, info, full) {
-    const below = [full, pos || info].filter(Boolean).join(" · ");
-    return (
-      escapeHtml(name) +
-      (below ? '<div class="sdc-pos">' + escapeHtml(below) + "</div>" : "")
-    );
+    const line = [full, pos || info].filter(Boolean).join(" · ");
+    return escapeHtml(name) + (line ? below(escapeHtml(line)) : "");
+  }
+
+  /** A cell's second line, as HTML, of html, the smaller one. */
+  function below(html) {
+    return '<div class="sdc-pos">' + html + "</div>";
+  }
+
+  /**
+   * A leg's altitude in the log, under a heading in feet: a flight level,
+   * e.g. FL55, else feet without their unit, e.g. 4,500.
+   */
+  function altText(feet, flightLevel) {
+    return flightLevel ? levelText(feet, true) : thousands(Math.round(feet));
   }
 
   /** A fuel amount of the log, red when below 0. */
@@ -3026,12 +3036,16 @@
         : null;
     const leftHtml = () =>
       left !== null && Number.isFinite(left)
-        ? '<div class="sdc-pos">' +
-          fuelHtml(left.toFixed(1) + " rem", left) +
-          "</div>"
+        ? below(fuelHtml(left.toFixed(1) + " rem", left))
         : "";
     const takeoff = flying ? live.passed[0] : null;
     const off = takeoff !== null && takeoff !== undefined;
+    // A cell of top and the lines below it, those given: under an empty
+    // top, they stay below, as under their headings.
+    const cell = (top, ...lines) => {
+      const rest = lines.join("");
+      return "<td>" + (top || (rest ? "&nbsp;" : "")) + rest + "</td>";
+    };
 
     let rows =
       "<tr" +
@@ -3039,15 +3053,13 @@
       '><td class="sdc-to">' +
       pointHtml(d.legs.from, d.legs.fromPos, d.legs.fromInfo, d.legs.fromName) +
       "</td>" +
-      empty.repeat(5) +
-      "<td>" +
-      leftHtml() +
-      "</td>" +
-      empty.repeat(2) +
-      "<td>" +
-      (off ? '<span class="sdc-dim">ATD</span> ' + zuluText(takeoff) : "") +
-      "</td>" +
-      empty +
+      empty.repeat(3) +
+      // ATD on top, its time on the line of the ATAs below it.
+      cell(
+        off ? '<span class="sdc-dim">ATD</span>' : "",
+        off ? below(zuluText(takeoff)) : "",
+      ) +
+      cell("", leftHtml()) +
       "</tr>";
     const allMagnetic = d.legs.legs.every((leg) => leg.track.mag);
     d.legs.legs.forEach((leg, n) => {
@@ -3060,37 +3072,51 @@
         at && at.fuel !== null
           ? fuelIn(at.fuel, unit, live.lbsPerGallon)
           : null;
+      // Each cell a planned value, and below it the next column's of a
+      // paper log, or the live one: narrow enough for the EFB's window.
       rows +=
         "<tr" +
         (passed ? ' class="sdc-passed"' : "") +
         '><td class="sdc-to">' +
         pointHtml(leg.to, leg.toPos, leg.toInfo, leg.toName) +
-        "</td><td>" +
-        (leg.levelFt > 0 ? levelText(leg.levelFt, leg.flightLevel) : "") +
-        "</td><td>" +
-        String(leg.track.deg).padStart(3, "0") +
-        // Under a heading of true tracks, should some be magnetic.
-        (!allMagnetic && leg.track.mag ? "M" : "") +
-        "</td><td>" +
-        // A short one, e.g. onto a runway's extended centreline, to a tenth.
-        leg.nm.toFixed(leg.nm < 0.5 ? 1 : 0) +
-        "</td><td>" +
-        (leg.kt > 0 ? Math.round(leg.kt) : "") +
-        "</td><td>" +
-        (leg.sec !== null ? duration(leg.sec) : "") +
-        "</td><td>" +
-        tenths(leg.fuel) +
-        leftHtml() +
-        "</td><td>" +
-        (at && at.ete !== null ? duration(at.ete) : "") +
-        "</td><td>" +
-        (at && at.eta !== null ? zuluText(at.eta) : "") +
-        "</td><td>" +
-        (ata !== null && ata !== undefined ? zuluText(ata) : "") +
-        "</td><td>" +
-        (fob !== null ? fuelHtml(fob.toFixed(1), fob) : "") +
-        "</td></tr>";
+        "</td>" +
+        cell(
+          leg.levelFt > 0 ? altText(leg.levelFt, leg.flightLevel) : "",
+          leg.kt > 0 ? below(String(Math.round(leg.kt))) : "",
+        ) +
+        cell(
+          String(leg.track.deg).padStart(3, "0") +
+            // Under a heading of true tracks, should some be magnetic.
+            (!allMagnetic && leg.track.mag ? "M" : ""),
+          // A short one, e.g. onto a runway's extended centreline, to a
+          // tenth.
+          below(leg.nm.toFixed(leg.nm < 0.5 ? 1 : 0)),
+        ) +
+        cell(
+          leg.sec !== null ? duration(leg.sec) : "",
+          at && at.ete !== null ? below(duration(at.ete)) : "",
+        ) +
+        cell(
+          at && at.eta !== null ? zuluText(at.eta) : "",
+          ata !== null && ata !== undefined ? below(zuluText(ata)) : "",
+        ) +
+        cell(
+          tenths(leg.fuel),
+          leftHtml(),
+          fob !== null ? below(fuelHtml(fob.toFixed(1) + " left", fob)) : "",
+        ) +
+        "</tr>";
     });
+
+    // Two lines to a heading, as to a cell, its column's width by the
+    // class, see STYLE.
+    const head = (column, top, bottom) =>
+      '<td class="sdc-' +
+      column +
+      '">' +
+      top +
+      (bottom ? below(bottom) : "") +
+      "</td>";
 
     return (
       '<div class="sdc-title">' +
@@ -3100,25 +3126,22 @@
       escapeHtml(about.join(" · ")) +
       "</div>" +
       profileHtml(r) +
+      '<table class="sdc-legs"><tr class="sdc-dim">' +
+      head("point", "", "") +
       // The leg's altitude, to the point, not the one the G1000 crosses
       // the point at, see levelConstraints in the G1000 plugin.
-      '<table class="sdc-legs"><tr class="sdc-dim"><td></td><td>Leg alt</td>' +
-      "<td>Track " +
-      (allMagnetic ? "°M" : "°T") +
-      "</td><td>Dist NM</td><td>TAS kt</td><td>Leg time</td><td>Leg fuel " +
-      unit +
-      "</td><td>To go</td><td>ETA</td><td>ATA</td><td>Fuel left " +
-      unit +
-      "</td></tr>" +
+      head("alt", "Leg alt", "ft, TAS kt") +
+      head("trk", "Trk " + (allMagnetic ? "°M" : "°T"), "NM") +
+      head("time", "Time", "to go") +
+      head("eta", "ETA", "ATA") +
+      head("fuel", "Fuel " + unit, "rem, left") +
+      "</tr>" +
       rows +
-      '<tr class="sdc-total"><td></td><td></td><td></td><td>' +
-      d.legs.nm.toFixed(0) +
-      "</td><td></td><td>" +
-      (d.legs.sec !== null ? duration(d.legs.sec) : "") +
-      "</td><td>" +
-      tenths(d.legs.fuel) +
-      "</td>" +
-      empty.repeat(4) +
+      '<tr class="sdc-total"><td></td><td></td>' +
+      cell("", below(d.legs.nm.toFixed(0))) +
+      cell(d.legs.sec !== null ? duration(d.legs.sec) : "") +
+      "<td></td>" +
+      cell(tenths(d.legs.fuel)) +
       "</tr></table>" +
       // openAIP's data asks to be credited where it is shown.
       (r.points.some((p) => p.name)
@@ -3293,7 +3316,7 @@
 
   const STYLE =
     ".skydemon-connect { display: flex; flex-direction: column; gap: 20px;" +
-    " padding: 32px 40px; color: white; font-size: 24px; overflow-y: auto;" +
+    " padding: 32px 24px; color: white; font-size: 24px; overflow-y: auto;" +
     " height: 100%; box-sizing: border-box; }" +
     ".skydemon-connect .sdc-title { font-size: 34px; }" +
     ".skydemon-connect .sdc-head { font-size: 28px; margin-top: 8px; }" +
@@ -3310,10 +3333,23 @@
     ".skydemon-connect table { border-collapse: collapse; }" +
     ".skydemon-connect td { padding: 4px 24px 4px 0; }" +
     ".skydemon-connect .sdc-legs td:not(:first-child) { text-align: right; }" +
-    // 11 columns: smaller, to fit the EFB's page also with positions.
-    ".skydemon-connect .sdc-legs { font-size: 20px; }" +
-    ".skydemon-connect .sdc-legs td { padding-right: 14px; white-space: nowrap;" +
+    // 6 columns, as wide as the page, fixed, their cells of two lines, the
+    // fuel's of three in flight: they fit the EFB's window of about 530
+    // px, which can't scroll sideways. Lines below the first may wrap, and
+    // the points', also within a word, e.g. a long name or a position.
+    ".skydemon-connect .sdc-legs { font-size: 18px; width: 100%;" +
+    " table-layout: fixed; }" +
+    ".skydemon-connect .sdc-legs td { padding-right: 6px; white-space: nowrap;" +
     " vertical-align: top; }" +
+    ".skydemon-connect .sdc-legs .sdc-pos { white-space: normal; }" +
+    ".skydemon-connect .sdc-legs .sdc-to { white-space: normal;" +
+    " word-wrap: break-word; }" +
+    ".skydemon-connect .sdc-point { width: 28%; }" +
+    ".skydemon-connect .sdc-alt { width: 16%; }" +
+    ".skydemon-connect .sdc-trk { width: 11%; }" +
+    ".skydemon-connect .sdc-time { width: 12%; }" +
+    ".skydemon-connect .sdc-eta { width: 15%; }" +
+    ".skydemon-connect .sdc-fuel { width: 18%; }" +
     ".skydemon-connect .sdc-to { font-weight: bold; }" +
     ".skydemon-connect .sdc-pos { font-weight: normal; font-size: 16px; }" +
     ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8; }" +

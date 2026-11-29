@@ -63,6 +63,7 @@ function app(values, globals) {
       "routeName",
       "headingFor",
       "noTimes",
+      "STYLE",
     ],
   );
 }
@@ -579,20 +580,21 @@ test("routeHtml: the pilot log with planned, live and passed columns", () => {
     passed: [null, 3000, null],
   };
   const html = routeHtml(d, live);
+  const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
   for (const text of [
-    "<td>Leg alt</td><td>Track °T</td><td>Dist NM</td><td>TAS kt</td>",
-    "<td>Leg fuel L</td>",
-    "<td>Fuel left L</td>",
-    "<td>FL55</td>",
-    "<td>4,500 ft</td>",
-    "<td>090</td><td>60</td><td>120</td>",
-    "<td>ATA</td>",
-    "<td>0:30</td>",
-    "<td>15.0</td>",
-    "<td>1:00</td>",
-    "<td>30.0</td>",
-    "<td>00:50Z</td>",
-    "<td>37.9</td>",
+    // The leg's altitude and TAS, its track and distance.
+    "<td>FL55" + sub("120") + "</td><td>090" + sub("60") + "</td>",
+    "<td>4,500" + sub("120") + "</td>",
+    // Passed: the ATA below the ETA's place; ahead: the time to go
+    // below the leg's, the ETA, and the fuel left below the leg's.
+    "<td>0:30</td><td>&nbsp;" + sub("00:50Z") + "</td><td>15.0</td>",
+    "<td>0:30" +
+      sub("0:10") +
+      "</td><td>01:00Z</td><td>15.0" +
+      sub("37.9 left") +
+      "</td>",
+    // The totals.
+    "<td>&nbsp;" + sub("120") + "</td><td>1:00</td><td></td><td>30.0</td>",
   ]) {
     assert.ok(html.includes(text), text + " in " + html);
   }
@@ -601,7 +603,59 @@ test("routeHtml: the pilot log with planned, live and passed columns", () => {
   assert.ok(!routeHtml(d, live).includes("00:50Z"));
 });
 
-test("routeHtml: every row has a cell for each column", () => {
+test("routeHtml: six columns of two lines, with units, as wide as the page", () => {
+  const { routeHtml, legsOf } = app();
+  const route = {
+    id: "r",
+    name: "Test",
+    fuelUnit: "kg",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1, levelFt: 3000 },
+    ],
+  };
+  const html = routeHtml({ route, legs: legsOf(route, [null, null]) }, null);
+  const header = html.slice(
+    html.indexOf('<tr class="sdc-dim">'),
+    html.indexOf("</tr>"),
+  );
+  const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
+  assert.equal(header.split("<td").length - 1, 6, header);
+  assert.equal(
+    header.slice(header.indexOf("<td")),
+    '<td class="sdc-point"></td>' +
+      '<td class="sdc-alt">Leg alt' +
+      sub("ft, TAS kt") +
+      "</td>" +
+      '<td class="sdc-trk">Trk °T' +
+      sub("NM") +
+      "</td>" +
+      '<td class="sdc-time">Time' +
+      sub("to go") +
+      "</td>" +
+      '<td class="sdc-eta">ETA' +
+      sub("ATA") +
+      "</td>" +
+      '<td class="sdc-fuel">Fuel kg' +
+      sub("rem, left") +
+      "</td>",
+  );
+  // The columns' widths, in the style, take the whole page.
+  const { STYLE } = app();
+  const widths = ["point", "alt", "trk", "time", "eta", "fuel"].map((c) => {
+    const m = STYLE.match(
+      new RegExp("\\.sdc-" + c + " \\{ width: (\\d+)%; \\}"),
+    );
+    assert.ok(m, c);
+    return Number(m[1]);
+  });
+  assert.equal(
+    widths.reduce((a, b) => a + b),
+    100,
+  );
+});
+
+test("routeHtml: every row has a cell for each column, every value its place", () => {
   const { routeHtml, legsOf } = app();
   const route = {
     id: "r",
@@ -613,11 +667,15 @@ test("routeHtml: every row has a cell for each column", () => {
       { lat: 0, lon: 1, levelFt: 3000, name: "</td><td><x>&", ident: "E" },
       { lat: 0, lon: 2, levelFt: 3000 },
     ],
-    performance: null,
+    loads: [{ name: "Fuel", fuel: true, amount: 40 }],
+    performance: {
+      trueAirspeed: true,
+      entries: [{ levelFt: 0, kt: 120, burn: 30 }],
+    },
   };
   const d = {
     route,
-    legs: legsOf(route, [null, null, null], [null, "E", null]),
+    legs: legsOf(route, [null, null, null], [null, "<b>&", null]),
   };
   for (const live of [
     null,
@@ -626,16 +684,60 @@ test("routeHtml: every row has a cell for each column", () => {
       legIndex: 2,
       lbsPerGallon: 6,
       at: [null, null, { ete: 600, eta: 3600, fuel: 10 }],
-      passed: [null, 3000, null],
+      passed: [1800, 3000, null],
     },
   ]) {
     const html = routeHtml(d, live);
     const rows = html.split("<tr").slice(1);
     assert.equal(rows.length, 5);
     for (const row of rows) {
-      assert.equal(row.split("<td").length - 1, 11, row);
+      assert.equal(row.split("<td").length - 1, 6, row);
     }
-    assert.ok(html.includes("&lt;/td&gt;&lt;td&gt;&lt;x&gt;&amp; · N0000.0"));
+    // Each row's cells, as they read, each value in its place.
+    const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
+    const cells = (...c) =>
+      c.map((v) => (v.startsWith("<td") ? v : "<td>" + v + "</td>")).join("") +
+      "</tr>";
+    const point = (v) => '<td class="sdc-to">' + v + "</td>";
+    const want = [
+      // The departure: ATD, the fuel planned.
+      cells(
+        point("N0000.0 E00000.0"),
+        "",
+        "",
+        "",
+        live ? '<span class="sdc-dim">ATD</span>' + sub("00:30Z") : "",
+        "&nbsp;" + sub("40.0 rem"),
+      ),
+      // Passed in flight: ATA.
+      cells(
+        // The ident and the name, both escaped.
+        point(
+          "&lt;b&gt;&amp;" +
+            sub("&lt;/td&gt;&lt;td&gt;&lt;x&gt;&amp; · N0000.0 E00100.0"),
+        ),
+        "3,000" + sub("120"),
+        "090" + sub("60"),
+        "0:30",
+        live ? "&nbsp;" + sub("00:50Z") : "",
+        "15.0" + sub("25.0 rem"),
+      ),
+      // Ahead in flight: to go, ETA, fuel left.
+      cells(
+        point("N0000.0 E00200.0"),
+        "3,000" + sub("120"),
+        "090" + sub("60"),
+        "0:30" + (live ? sub("0:10") : ""),
+        live ? "01:00Z" : "",
+        "15.0" + sub("10.0 rem") + (live ? sub("27.2 left") : ""),
+      ),
+      // The totals.
+      cells("", "", "&nbsp;" + sub("120"), "1:00", "", "30.0"),
+    ];
+    for (const [n, row] of want.entries()) {
+      const got = rows[n + 1].slice(0, rows[n + 1].indexOf("</tr>") + 5);
+      assert.ok(got.endsWith(row), n + ": " + row + " in " + got);
+    }
     assert.ok(html.includes("Names: &copy; openAIP"));
   }
 });
@@ -1015,14 +1117,14 @@ test("routeHtml: units in the headings, short legs, rem, ATD, fuel below 0", () 
   assert.ok(html.includes("&lt;b&gt;Test&lt;/b&gt;"), html);
   for (const text of [
     // 0.3 NM to a tenth, at the true airspeed of 100 KIAS at 1000 ft.
-    "<td>0.3</td><td>102</td>",
+    '<td>1,000<div class="sdc-pos">102</div></td><td>090<div class="sdc-pos">0.3</div></td>',
     // 18 L, less 2 L to taxi, less the legs'.
     '<div class="sdc-pos">16.0 rem</div>',
     '<div class="sdc-pos">15.9 rem</div>',
     '<span class="sdc-low">-1.7 rem</span>',
     '<tr class="sdc-passed"><td class="sdc-to">N0000.0 E00000.0</td>',
-    '<span class="sdc-dim">ATD</span> 00:50Z',
-    '<span class="sdc-low">-3.8</span>',
+    '<td><span class="sdc-dim">ATD</span><div class="sdc-pos">00:50Z</div></td>',
+    '<span class="sdc-low">-3.8 left</span>',
   ]) {
     assert.ok(html.includes(text), text + " in " + html);
   }
