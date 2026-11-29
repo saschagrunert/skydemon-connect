@@ -3,7 +3,9 @@ package routeserver
 import (
 	"encoding/json"
 	"hash/fnv"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -48,5 +50,32 @@ func TestRouteIDWithoutNames(t *testing.T) {
 	// first ones only.
 	if short := withNames(r, []Name{{Name: "A", Ident: "A"}}); short.Points[1].Name != "" {
 		t.Errorf("points %+v", short.Points)
+	}
+}
+
+// The form's key changes with the points' codes, which come later, but
+// not with names and idents without codes, which the form leaves out.
+func TestFormKeyCodes(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join("..", "flightplan", "testdata", "Bonn-Hangelar round.flightplan")
+
+	r, err := load(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	names := make([]Name, len(r.Points))
+	names[3] = Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
+
+	key := formKey(r, nil)
+	if key == "" || formKey(withNames(r, names), nil) != key {
+		t.Errorf("key %q, with a made-up ident %q", key, formKey(withNames(r, names), nil))
+	}
+
+	names[6] = Name{Name: "NOERVENICH", Ident: "NVO", Code: "NVO"}
+	if coded := formKey(withNames(r, names), nil); coded == key ||
+		!strings.Contains(coded, "+DCT+NVO") {
+		t.Errorf("key with a code %q, without %q", coded, key)
 	}
 }

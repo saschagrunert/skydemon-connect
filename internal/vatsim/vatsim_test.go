@@ -60,7 +60,7 @@ func parse(t *testing.T, aircraft, route string) flightplan.Route {
 func newPlan(t *testing.T, r *flightplan.Route, a []position.Airport, at time.Time) vatsim.Plan {
 	t.Helper()
 
-	p, err := vatsim.New(r, a, at)
+	p, err := vatsim.New(r, a, nil, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,6 +289,134 @@ func TestRouteRepeats(t *testing.T) {
 	}
 }
 
+// A point between goes by its code where it has one, an aerodrome's ICAO
+// code or a navaid's identifier, else as coordinates: the Bonn-Hangelar
+// round with openAIP's codes of Bonn-Hangelar and the Noervenich VOR.
+// Without codes, the route is what it always was.
+func TestCodes(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Bonn-Hangelar round.flightplan")
+	if len(r.Points) != 8 {
+		t.Fatalf("%d points", len(r.Points))
+	}
+
+	coords := "DCT 5046N00710E DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E" +
+		" DCT 5042N00625E DCT 5049N00638E"
+
+	// codes are 8 codes, those given by index.
+	codes := func(byIndex map[int]string) []string {
+		out := make([]string, len(r.Points))
+		for i, c := range byIndex {
+			out[i] = c
+		}
+
+		return out
+	}
+
+	for _, tc := range []struct {
+		name  string
+		codes []string
+		route string
+	}{
+		{"none", nil, coords},
+		{"all empty", codes(nil), coords},
+		{"fewer than points", []string{"", "EDKB"}, "DCT EDKB" + coords[len("DCT 5046N00710E"):]},
+		{
+			"airport and navaid",
+			codes(map[int]string{1: "EDKB", 6: "NVO"}),
+			"DCT EDKB DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E DCT 5042N00625E DCT NVO",
+		},
+		{
+			// Not of item 15's letters and digits, or too short or long
+			// for a code: coordinates.
+			"not codes",
+			codes(map[int]string{1: "ED-KB", 2: "nvo", 3: "E", 4: "ABCDEF", 5: "1AB"}),
+			coords,
+		},
+		{
+			// The one before's code is no point between; the departure's
+			// and destination's, which may be the sim's, are not compared.
+			"repeated",
+			codes(map[int]string{1: "EDDK", 2: "NVO", 3: "NVO", 6: "EDDK"}),
+			"DCT EDDK DCT NVO DCT 5041N00636E DCT 5042N00625E DCT EDDK",
+		},
+	} {
+		p, err := vatsim.New(&r, airports(), tc.codes, now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if p.Route != tc.route || !strings.Contains(p.FPL(), "-N0000VFR "+tc.route+"\n") ||
+			query(t, &p).Get("route") != tc.route {
+			t.Errorf("%s: route %q, want %q", tc.name, p.Route, tc.route)
+		}
+	}
+
+	// Byte for byte the URL without codes.
+	without := newPlan(t, &r, airports(), now())
+
+	empty, err := vatsim.New(&r, airports(), codes(nil), now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a, errA := without.URL()
+	b, errB := empty.URL()
+
+	if errA != nil || errB != nil || a != b ||
+		!strings.HasSuffix(a, "&route="+strings.ReplaceAll(coords, " ", "+")) {
+		t.Errorf("URL\n%s\nwith empty codes\n%s\n%v %v", a, b, errA, errB)
+	}
+}
+
+// The departure and the destination are their aerodromes' official
+// codes where they have one, before the sim's airports' idents, which
+// they are without, as is ZZZZ without either. A code that is no ICAO
+// code, or of a point that is no aerodrome, is not one.
+func TestAerodromeCodes(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Bonn-Hangelar round.flightplan")
+	last := len(r.Points) - 1
+
+	notAerodrome := r
+	notAerodrome.Points = slices.Clone(r.Points)
+	notAerodrome.Points[0].Aerodrome = false
+
+	for _, tc := range []struct {
+		name       string
+		r          *flightplan.Route
+		airports   []position.Airport
+		first, end string
+		dep, dest  string
+		remarks    string
+	}{
+		{"codes", &r, airports(), "EDKA", "EDKB", "EDKA", "EDKB", ""},
+		{"departure's only", &r, airports(), "EDKA", "", "EDKA", "EDDK", ""},
+		{"without the sim's", &r, nil, "EDKA", "", "EDKA", "ZZZZ", "DEST 5052N00709E"},
+		{"none", &r, airports(), "", "", "EDDK", "EDDK", ""},
+		{"no ICAO codes", &r, airports(), "NVO", "ED-K", "EDDK", "EDDK", ""},
+		{
+			"no aerodrome", &notAerodrome, nil, "EDKA", "", "ZZZZ", "ZZZZ",
+			"DEP 5052N00709E DEST 5052N00709E",
+		},
+	} {
+		codes := make([]string, len(r.Points))
+		codes[0], codes[last] = tc.first, tc.end
+
+		p, err := vatsim.New(tc.r, tc.airports, codes, now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if p.Departure != tc.dep || p.Destination != tc.dest || p.Remarks != tc.remarks {
+			t.Errorf("%s: departure %s, destination %s, remarks %q", tc.name,
+				p.Departure, p.Destination, p.Remarks)
+		}
+	}
+}
+
 // A route needs a departure and a destination, and its aircraft a
 // registration for the callsign, of at most 7 characters.
 func TestRefused(t *testing.T) {
@@ -298,21 +426,21 @@ func TestRefused(t *testing.T) {
 	short := r
 	short.Points = r.Points[:1]
 
-	_, err := vatsim.New(&short, nil, now())
+	_, err := vatsim.New(&short, nil, nil, now())
 	if err == nil {
 		t.Error("a plan of one point")
 	}
 
 	r.Aircraft.Registration = " - "
 
-	_, err = vatsim.New(&r, nil, now())
+	_, err = vatsim.New(&r, nil, nil, now())
 	if err == nil {
 		t.Error("a plan without a callsign")
 	}
 
 	r.Aircraft.Registration = "D-EABCDEF"
 
-	_, err = vatsim.New(&r, nil, now())
+	_, err = vatsim.New(&r, nil, nil, now())
 	if err == nil || !strings.Contains(err.Error(), "longer than the 7 characters") ||
 		!strings.HasSuffix(err.Error(), ": DEABCDEF") {
 		t.Errorf("a callsign of 8: %v", err)
@@ -320,7 +448,7 @@ func TestRefused(t *testing.T) {
 
 	r.Aircraft.Registration = "D-EABCDE"
 
-	_, err = vatsim.New(&r, nil, now())
+	_, err = vatsim.New(&r, nil, nil, now())
 	if err != nil {
 		t.Errorf("a callsign of 7: %v", err)
 	}

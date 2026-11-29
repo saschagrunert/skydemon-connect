@@ -81,11 +81,15 @@ type Point struct {
 	// Both are left out until the names came, and for a point without.
 	Name  string `json:"name,omitempty"`
 	Ident string `json:"ident,omitempty"`
+	// Code is the Ident where it is the point's official code, an
+	// airport's ICAO code or a navaid's identifier, for VATSIM's form
+	// only: "" for an Ident made up from the name.
+	Code string `json:"-"`
 }
 
-// Name is a point's name and ident, see Point.
+// Name is a point's name, ident and code, see Point.
 type Name struct {
-	Name, Ident string
+	Name, Ident, Code string
 }
 
 // Namer names a route's points, one Name for each, empty for a point it
@@ -833,7 +837,8 @@ func withNames(r *Route, names []Name) *Route {
 			break
 		}
 
-		named.Points[i].Name, named.Points[i].Ident = name.Name, name.Ident
+		named.Points[i].Name, named.Points[i].Ident, named.Points[i].Code = name.Name,
+			name.Ident, name.Code
 	}
 
 	return &named

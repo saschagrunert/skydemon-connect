@@ -65,7 +65,7 @@ func (s *Server) airportsNow() []position.Airport {
 func formOf(route *Route, airports []position.Airport, now time.Time) (string, error) {
 	// No form for the route, e.g. one without a registration, or with
 	// too many points.
-	p, err := vatsim.New(&route.plan, airports, now)
+	p, err := vatsim.New(&route.plan, airports, codes(route), now)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", route.Name, err)
 	}
@@ -78,9 +78,21 @@ func formOf(route *Route, airports []position.Airport, now time.Time) (string, e
 	return form, nil
 }
 
+// codes are the official codes of route's points openAIP gave, by index,
+// for the form's route.
+func codes(route *Route) []string {
+	out := make([]string, 0, len(route.Points))
+	for _, p := range route.Points {
+		out = append(out, p.Code)
+	}
+
+	return out
+}
+
 // formKey tells VATSIM's forms apart by what the route fills in, e.g. its
-// aircraft and registration: the form for a fixed time, as the off-block
-// time and the date move with the clock.
+// aircraft and registration, and the points' codes, which may come later:
+// the form for a fixed time, as the off-block time and the date move with
+// the clock.
 func formKey(route *Route, airports []position.Airport) string {
 	key, _ := formOf(route, airports, time.Time{}) // fails as the form does
 
@@ -132,9 +144,22 @@ func (s *Server) OpenVATSIM(client string) error {
 	return nil
 }
 
-// newestOrWhy is the newest route, or why there is none: ErrNoRoute, a
-// route that can't be read, or SkyDemon's folder that can't.
+// newestOrWhy is the newest route, with the names the namer has kept for
+// it, as the route's first answer has them, so that the form has their
+// codes at once; or why there is none: ErrNoRoute, a route that can't be
+// read, or SkyDemon's folder that can't.
 func (s *Server) newestOrWhy() (*Route, error) {
+	route, err := s.readNewest()
+	if err != nil {
+		return nil, err
+	}
+
+	return s.withKept(route), nil
+}
+
+// readNewest is newestOrWhy's route, or why there is none, without the
+// names kept: it holds mu, which withKept doesn't while it reads them.
+func (s *Server) readNewest() (*Route, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

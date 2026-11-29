@@ -180,8 +180,8 @@ func testItems(t *testing.T) map[need][]Item {
 
 func wantNames() []Name {
 	return []Name{
-		{Name: "TESTHAUSEN", Ident: "QQTA"},
-		{Name: "TESTVOR", Ident: "TVR"},
+		{Name: "TESTHAUSEN", Ident: "QQTA", Code: "QQTA"},
+		{Name: "TESTVOR", Ident: "TVR", Code: "TVR"},
 		{Name: "ECHO (QQTA)", Ident: "E"},
 		{Name: "NOVEMBER 1", Ident: "N1"},
 		{},

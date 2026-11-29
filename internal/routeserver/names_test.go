@@ -284,6 +284,10 @@ func TestNamesKept(t *testing.T) {
 		s := routeserver.New(dir, plugin, testutil.Log(t))
 		release := make(chan struct{})
 
+		// The VATSIM form reads the names kept too: only the first Kept
+		// asks for it.
+		var inKept atomic.Bool
+
 		startNamer(t, s, &routeserver.Namer{
 			Names: func(_, ctx context.Context, points []routeserver.Point) (
 				[]routeserver.Name, time.Duration,
@@ -301,7 +305,11 @@ func TestNamesKept(t *testing.T) {
 			// Without the server's lock held: a request meanwhile, here the
 			// VATSIM form's, isn't held up.
 			Kept: func(points []routeserver.Point) []routeserver.Name {
-				_, _ = s.VATSIM(time.Now())
+				if !inKept.Swap(true) {
+					_, _ = s.VATSIM(time.Now())
+
+					inKept.Store(false)
+				}
 
 				return keptEcho(points)
 			},
