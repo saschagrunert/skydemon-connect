@@ -68,13 +68,13 @@ func TestFormKeyCodes(t *testing.T) {
 	names := make([]Name, len(r.Points))
 	names[3] = Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
 
-	key := formKey(r, nil)
-	if key == "" || formKey(withNames(r, names), nil) != key {
-		t.Errorf("key %q, with a made-up ident %q", key, formKey(withNames(r, names), nil))
+	key := formVATSIM.key(r, nil)
+	if key == "" || formVATSIM.key(withNames(r, names), nil) != key {
+		t.Errorf("key %q, with a made-up ident %q", key, formVATSIM.key(withNames(r, names), nil))
 	}
 
 	names[6] = Name{Name: "NOERVENICH", Ident: "NVO", Code: "NVO"}
-	if coded := formKey(withNames(r, names), nil); coded == key ||
+	if coded := formVATSIM.key(withNames(r, names), nil); coded == key ||
 		!strings.Contains(coded, "+DCT+NVO") {
 		t.Errorf("key with a code %q, without %q", coded, key)
 	}

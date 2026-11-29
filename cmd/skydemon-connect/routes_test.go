@@ -74,13 +74,13 @@ func testEnv(installs exexml.Installs, running func() bool) routeEnv {
 func notRunning() bool { return false }
 
 // testLinks are the links of an app that is connected and doesn't stop
-// because MSFS closed, with a VATSIM form that keeps no airports.
+// because MSFS closed, with forms that keep no airports.
 func testLinks(t *testing.T, w *gtn.Writer) routeLinks {
 	t.Helper()
 
 	return routeLinks{
 		gtn:        w,
-		vatsim:     newVATSIMForm("", testutil.Log(t)),
+		forms:      newForms("", testutil.Log(t)),
 		msfsClosed: notRunning,
 		connected:  func() bool { return true },
 	}
@@ -341,7 +341,7 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 	}
 }
 
-// runRoutes serves until it is stopped, the VATSIM form with it.
+// runRoutes serves until it is stopped, the forms with it.
 func TestRunRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -359,11 +359,11 @@ func TestRunRoutes(t *testing.T) {
 		t.Errorf("log:\n%s", out.String())
 	}
 
-	links.vatsim.mu.Lock()
-	defer links.vatsim.mu.Unlock()
+	links.forms.mu.Lock()
+	defer links.forms.mu.Unlock()
 
-	if links.vatsim.srv == nil || links.vatsim.failed {
-		t.Errorf("the VATSIM form has no server: failed %v", links.vatsim.failed)
+	if links.forms.srv == nil || links.forms.failed {
+		t.Errorf("the forms have no server: failed %v", links.forms.failed)
 	}
 }
 

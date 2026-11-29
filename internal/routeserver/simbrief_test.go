@@ -1,0 +1,255 @@
+package routeserver_test
+
+import (
+	"errors"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
+)
+
+// simbrief is a request to /simbrief.
+func simbrief(
+	t *testing.T,
+	s http.Handler,
+	method, origin string,
+	header map[string]string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+
+	return requestTo(t, s, "/simbrief", method, origin, header)
+}
+
+// /simbrief is guarded as /vatsim: the sim's preflight is answered, a web
+// page's, its POST, a POST without the header and another host's are
+// refused, and another path isn't found.
+func TestSimBriefRefused(t *testing.T) {
+	t.Parallel()
+
+	browser := &opener{}
+	s, _ := vatsimServer(t, true, browser)
+
+	preflight := map[string]string{
+		"Access-Control-Request-Method":  http.MethodPost,
+		"Access-Control-Request-Headers": routeserver.FileHeader,
+	}
+
+	rec := simbrief(t, s, http.MethodOptions, coui, preflight)
+	if rec.Code != http.StatusNoContent ||
+		rec.Header().Get("Access-Control-Allow-Origin") != coui ||
+		rec.Header().Get("Access-Control-Allow-Headers") != routeserver.FileHeader {
+		t.Errorf("sim's preflight: %d %v", rec.Code, rec.Header())
+	}
+
+	for _, tc := range []struct {
+		name, method, origin string
+		header               map[string]string
+		code                 int
+	}{
+		{"web page's preflight", http.MethodOptions, "https://example.com", preflight, http.StatusForbidden},
+		{"web page's POST", http.MethodPost, "https://example.com", file(), http.StatusForbidden},
+		{"web page's null origin", http.MethodPost, "null", file(), http.StatusForbidden},
+		{"without the header", http.MethodPost, coui, nil, http.StatusForbidden},
+		{"GET", http.MethodGet, coui, file(), http.StatusMethodNotAllowed},
+	} {
+		rec := simbrief(t, s, tc.method, tc.origin, tc.header)
+		if rec.Code != tc.code {
+			t.Errorf("%s: %d %v", tc.name, rec.Code, rec.Header())
+		}
+	}
+
+	if rec := requestTo(t, s, "/simbriefx", http.MethodPost, coui, file()); rec.Code !=
+		http.StatusNotFound {
+		t.Errorf("another path: %d", rec.Code)
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+		"http://evil.example/simbrief", nil)
+	req.Header.Set(routeserver.FileHeader, "1")
+
+	rec = httptest.NewRecorder()
+	s.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden || browser.count() != 0 {
+		t.Errorf("other host: %d, opened %v", rec.Code, browser.opened)
+	}
+}
+
+// SimBrief's page opens for the newest route once per few seconds, its
+// few seconds its own: VATSIM's form opens meanwhile, and the other way
+// round.
+func TestSimBriefOpens(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		browser := &opener{}
+		s, out := vatsimServer(t, true, browser)
+
+		rec := simbrief(t, s, http.MethodPost, coui, file())
+		if rec.Code != http.StatusNoContent || browser.count() != 1 ||
+			!strings.HasPrefix(browser.opened[0], vatsim.SimBriefURL+"?orig=EDDP&") ||
+			!strings.Contains(browser.opened[0], "&type=DA40&callsign=DEXXX&fl=2000&") {
+			t.Fatalf("%d, opened %v", rec.Code, browser.opened)
+		}
+
+		if rec := simbrief(t, s, http.MethodPost, coui, file()); rec.Code !=
+			http.StatusTooManyRequests || rec.Body.String() != "just opened\n" {
+			t.Errorf("again: %d %q", rec.Code, rec.Body.String())
+		}
+
+		if rec := request(t, s, http.MethodPost, coui, file()); rec.Code != http.StatusNoContent ||
+			browser.count() != 2 || !strings.HasPrefix(browser.opened[1], vatsim.FormURL+"?") {
+			t.Errorf("VATSIM's: %d, opened %v", rec.Code, browser.opened)
+		}
+
+		err := s.OpenSimBrief("the tray")
+		if !errors.Is(err, routeserver.ErrJustOpened) {
+			t.Errorf("tray: %v", err)
+		}
+
+		time.Sleep(5 * time.Second)
+
+		err = s.OpenSimBrief("the tray")
+		if err != nil || browser.count() != 3 {
+			t.Errorf("later: %v, opened %d", err, browser.count())
+		}
+
+		if !strings.Contains(out.String(), "route: SimBrief's dispatch page opened for the EFB") ||
+			!strings.Contains(out.String(), "route: SimBrief's dispatch page opened for the tray") {
+			t.Errorf("log:\n%s", out.String())
+		}
+	})
+}
+
+// A route without a registration has no VATSIM form, but SimBrief's page,
+// where the pilot types the callsign in.
+func TestSimBriefNoRegistration(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.WriteFile(path, []byte(strings.ReplaceAll(string(b), `"D-EXXX"`, `""`)), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	browser := &opener{}
+	s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
+	s.SetForms(airports, browser.open)
+
+	if rec := request(t, s, http.MethodPost, coui, file()); rec.Code !=
+		http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "registration") {
+		t.Errorf("VATSIM: %d %q", rec.Code, rec.Body.String())
+	}
+
+	rec := simbrief(t, s, http.MethodPost, coui, file())
+	if rec.Code != http.StatusNoContent || browser.count() != 1 ||
+		strings.Contains(browser.opened[0], "callsign=") {
+		t.Errorf("SimBrief: %d, opened %v", rec.Code, browser.opened)
+	}
+}
+
+// Without a route, or without SetForms, nothing opens; a browser that
+// doesn't open says so, and the next tap tries again.
+func TestSimBriefFails(t *testing.T) {
+	t.Parallel()
+
+	s, _ := vatsimServer(t, true, nil)
+	if rec := simbrief(t, s, http.MethodPost, coui, file()); rec.Code != http.StatusNotFound {
+		t.Errorf("without SetForms: %d", rec.Code)
+	}
+
+	err := s.OpenSimBrief("the tray")
+	if !errors.Is(err, routeserver.ErrNotOpened) {
+		t.Errorf("OpenSimBrief without SetForms: %v", err)
+	}
+
+	browser := &opener{}
+
+	s, _ = vatsimServer(t, false, browser)
+	if rec := simbrief(t, s, http.MethodPost, coui, file()); rec.Code != http.StatusNotFound ||
+		rec.Body.String() != "no route saved yet\n" || browser.count() != 0 {
+		t.Errorf("without a route: %d %q", rec.Code, rec.Body.String())
+	}
+
+	browser = &opener{err: errNoBrowser}
+	s, out := vatsimServer(t, true, browser)
+
+	for range 2 {
+		if rec := simbrief(t, s, http.MethodPost, coui, file()); rec.Code !=
+			http.StatusInternalServerError || rec.Body.String() != "no browser opened\n" {
+			t.Errorf("failed open: %d %q", rec.Code, rec.Body.String())
+		}
+	}
+
+	if browser.count() != 2 ||
+		!strings.Contains(out.String(), "route: SimBrief's dispatch page: no browser") {
+		t.Errorf("opened %d, log:\n%s", browser.count(), out.String())
+	}
+}
+
+// While one form is being opened, a request for it is told so, and the
+// other form opens.
+func TestSimBriefBeingOpened(t *testing.T) {
+	t.Parallel()
+
+	simbrief := (*routeserver.Server).OpenSimBrief
+	vatsimOpen := (*routeserver.Server).OpenVATSIM
+
+	for _, tc := range []struct {
+		name        string
+		slow        string
+		first, next func(*routeserver.Server, string) error
+	}{
+		{"SimBrief's", vatsim.SimBriefURL, simbrief, vatsimOpen},
+		{"VATSIM's", vatsim.FormURL, vatsimOpen, simbrief},
+	} {
+		started, release := make(chan struct{}), make(chan struct{})
+		s, _ := vatsimServer(t, true, nil)
+		s.SetForms(airports, func(u string) error {
+			if strings.HasPrefix(u, tc.slow) {
+				close(started)
+				<-release
+			}
+
+			return nil
+		})
+
+		done := make(chan error)
+
+		go func() { done <- tc.first(s, "the tray") }()
+
+		<-started
+
+		err := tc.first(s, "the EFB")
+		if !errors.Is(err, routeserver.ErrBeingOpened) {
+			t.Errorf("%s while it opens: %v", tc.name, err)
+		}
+
+		err = tc.next(s, "the EFB")
+		if err != nil {
+			t.Errorf("the other while %s opens: %v", tc.name, err)
+		}
+
+		close(release)
+
+		err = <-done
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+}

@@ -17,7 +17,8 @@
  * aircraft's station of the same kind, e.g. the pilot's seat.
  *
  * File on VATSIM asks SkyDemonConnect to open VATSIM's flight plan form,
- * filled in with the route, in the browser on the PC.
+ * filled in with the route, in the browser on the PC, and Plan in SimBrief
+ * SimBrief's dispatch page, for the pilot's own SimBrief account.
  *
  * Plain JavaScript like the G1000 plugin: it uses the avionics framework
  * and the app registry the EFB already loaded (window.msfssdk,
@@ -44,9 +45,11 @@
   const ROUTE_URL =
     "http://127.0.0.1:49080/route?client=efb&plugin=" +
     encodeURIComponent(PLUGIN_ID);
-  // A POST there, with the header, opens VATSIM's flight plan form, filled
-  // in with the route, in the PC's browser. Web pages can't send it.
+  // A POST there, with the header, opens VATSIM's flight plan form, or
+  // SimBrief's dispatch page, filled in with the route, in the PC's
+  // browser. Web pages can't send it.
   const VATSIM_URL = "http://127.0.0.1:49080/vatsim";
+  const SIMBRIEF_URL = "http://127.0.0.1:49080/simbrief";
   const FILE_HEADER = "Skydemonconnect-File";
   const BASE_URL = "coui://html_ui/efb_ui/efb_apps/SkyDemonConnect";
   // A tank's name, as SkyDemonConnect tells fuel by without the aircraft's
@@ -2095,8 +2098,9 @@
       this.details = sdk.Subject.create(null);
       this.canLoad = sdk.Subject.create(false);
       this.loadStatus = sdk.Subject.create("");
-      // canFile: a route to open VATSIM's form with; fileStatus says what
-      // happened when it was opened with the route of fileId.
+      // canFile: a route to open VATSIM's form or SimBrief's page with;
+      // fileStatus says what happened when one was opened with the route
+      // of fileId.
       this.canFile = sdk.Subject.create(false);
       this.fileStatus = sdk.Subject.create("");
       this.fileId = null;
@@ -2318,7 +2322,7 @@
       this.show(route);
       this.showCanLoad();
       this.canFile.set(!!route);
-      // What VATSIM's form did is of the route it opened with.
+      // What VATSIM's form or SimBrief did is of the route it opened with.
       const fileId = route ? route.id : null;
       if (fileId !== this.fileId) {
         this.fileId = fileId;
@@ -2621,17 +2625,43 @@
      * with the newest route, in the PC's browser: VATSIM has no way to
      * file from here, the pilot logs in there and files.
      */
-    async fileOnVatsim() {
+    fileOnVatsim() {
+      return this.openOnPc(
+        VATSIM_URL,
+        "VATSIM",
+        "log in there, check the plan and file it",
+      );
+    }
+
+    /**
+     * Asks SkyDemonConnect to open SimBrief's dispatch page, filled in
+     * with the newest route, in the PC's browser: the pilot signs in to
+     * their own SimBrief account there and presses Generate.
+     */
+    planInSimBrief() {
+      return this.openOnPc(
+        SIMBRIEF_URL,
+        "SimBrief",
+        "sign in there, check the plan and press Generate",
+      );
+    }
+
+    /**
+     * Asks SkyDemonConnect, at url, to open name's page in the PC's
+     * browser, and says what happened in fileStatus, by name, then what
+     * the pilot does there.
+     */
+    async openOnPc(url, name, then) {
       // A result for a route since replaced isn't this one's.
       const id = this.fileId;
       const say = (text) => {
         if (this.fileId === id) {
-          this.fileStatus.set(text);
+          this.fileStatus.set(name + ": " + text);
         }
       };
-      say("Opening on the PC…");
+      say("opening on the PC…");
       try {
-        const resp = await fetch(VATSIM_URL, {
+        const resp = await fetch(url, {
           method: "POST",
           headers: { [FILE_HEADER]: "1" },
           cache: "no-store",
@@ -2641,8 +2671,8 @@
           const being = (await resp.text()).trim() === "being opened";
           say(
             being
-              ? "Being opened in the PC's browser"
-              : "Opened a moment ago on the PC; if it didn't come up, try" +
+              ? "being opened in the PC's browser"
+              : "opened a moment ago on the PC; if it didn't come up, try" +
                   " again in a few seconds",
           );
           return;
@@ -2650,17 +2680,13 @@
         if (!resp.ok) {
           // SkyDemonConnect says why, e.g. "no route saved yet".
           const why = (await resp.text()).trim();
-          console.error("[SkyDemonConnect] VATSIM: HTTP " + resp.status);
+          console.error("[SkyDemonConnect] " + name + ": HTTP " + resp.status);
           throw pilotError(why || "SkyDemonConnect refused it");
         }
-        say(
-          "Opened in the PC's browser at " +
-            zuluNow() +
-            ": log in there, check the plan and file it",
-        );
+        say("opened in the PC's browser at " + zuluNow() + "; " + then);
       } catch (e) {
         say(
-          "Not opened (" +
+          "not opened (" +
             pilotText(
               e,
               "SkyDemonConnect didn't answer",
@@ -3328,6 +3354,14 @@
     " border-radius: 50%; background: #808898; }" +
     ".skydemon-connect .sdc-dot.sent { background: #30c060; }" +
     ".skydemon-connect .sdc-grow { flex: 1; }" +
+    // Text above, buttons below: two don't fit beside the text in the
+    // EFB's window of about 530 px. Narrower, they fit side by side
+    // there, and wrap in a narrower one.
+    ".skydemon-connect .sdc-card.sdc-stack { flex-direction: column;" +
+    " align-items: stretch; gap: 12px; }" +
+    ".skydemon-connect .sdc-buttons { display: flex; flex-wrap: wrap;" +
+    " gap: 12px; }" +
+    ".skydemon-connect .sdc-buttons .sdc-button { padding: 10px 20px; }" +
     ".skydemon-connect .sdc-button { padding: 10px 28px; border-radius: 8px;" +
     " background: #00a0e0; color: white; white-space: nowrap; }" +
     ".skydemon-connect table { border-collapse: collapse; }" +
@@ -3369,6 +3403,8 @@
         load: sdk.FSComponent.createRef(),
         loadCard: sdk.FSComponent.createRef(),
         file: sdk.FSComponent.createRef(),
+        plan: sdk.FSComponent.createRef(),
+        buttons: sdk.FSComponent.createRef(),
         fileCard: sdk.FSComponent.createRef(),
         live: sdk.FSComponent.createRef(),
         times: sdk.FSComponent.createRef(),
@@ -3410,23 +3446,33 @@
         ),
         F.buildComponent(
           "div",
-          { ref: this.refs.fileCard, class: "sdc-card" },
+          { ref: this.refs.fileCard, class: "sdc-card sdc-stack" },
           F.buildComponent(
             "div",
-            { class: "sdc-grow" },
+            null,
             F.buildComponent(
               "div",
               null,
-              "Opens VATSIM's flight plan form, filled in with the route," +
-                " in the browser on the PC, not here: in VR, take the" +
-                " headset off to file it there.",
+              "Opens VATSIM's flight plan form or SimBrief's planner," +
+                " filled in with the route, in the PC's browser, not here:" +
+                " in VR, take the headset off to go on there. SimBrief" +
+                " needs your own account.",
             ),
             F.buildComponent("div", { class: "sdc-dim" }, sender.fileStatus),
           ),
           F.buildComponent(
             "div",
-            { ref: this.refs.file, class: "sdc-button" },
-            "File on VATSIM",
+            { ref: this.refs.buttons, class: "sdc-buttons" },
+            F.buildComponent(
+              "div",
+              { ref: this.refs.file, class: "sdc-button" },
+              "File on VATSIM",
+            ),
+            F.buildComponent(
+              "div",
+              { ref: this.refs.plan, class: "sdc-button" },
+              "Plan in SimBrief",
+            ),
           ),
         ),
       );
@@ -3440,6 +3486,7 @@
       r.send.instance.addEventListener("click", () => sender.sendNewest());
       r.load.instance.addEventListener("click", () => sender.loadNewest());
       r.file.instance.addEventListener("click", () => sender.fileOnVatsim());
+      r.plan.instance.addEventListener("click", () => sender.planInSimBrief());
 
       const shown = (el, yes) => {
         el.style.display = yes ? "" : "none";
@@ -3478,14 +3525,17 @@
       );
     }
 
-    /** The VATSIM card only when it can open the form or says something. */
+    /**
+     * The VATSIM and SimBrief card only when it can open them or says
+     * something, its buttons only when they can: without, no row is left
+     * for them.
+     */
     showFileCard() {
       const sender = this.props.sender;
-      const yes = sender.canFile.get() || sender.fileStatus.get() !== "";
+      const can = sender.canFile.get();
+      const yes = can || sender.fileStatus.get() !== "";
       this.refs.fileCard.instance.style.display = yes ? "" : "none";
-      this.refs.file.instance.style.display = sender.canFile.get()
-        ? ""
-        : "none";
+      this.refs.buttons.instance.style.display = can ? "" : "none";
     }
 
     /** The loading card only when it can load or says something. */

@@ -25,8 +25,13 @@ release, so please check with the latest one.
 - It serves the route last saved in SkyDemon on
   `http://127.0.0.1:49080`, on this PC only. Web pages in a browser are
   refused. Any program on the PC, and any MSFS package, can read the route
-  and ask SkyDemonConnect to open VATSIM's flight plan form, the only page
-  it ever opens. See
+  and ask SkyDemonConnect to open VATSIM's flight plan form or SimBrief's
+  dispatch page, the only pages it ever opens, in the browser. The plan
+  is in the page's link: opening it sends the plan, e.g. the route, the
+  callsign, the aerodromes and the off-block time, to the site opened,
+  VATSIM or SimBrief (Navigraph's). Nothing is filed or planned until you
+  do it there, logged in to VATSIM or signed in to your own SimBrief
+  account. See
   [How the route gets there](docs/routes.md#how-the-route-gets-there).
 - It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
   and installs its package in MSFS 2024's Community folder.

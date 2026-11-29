@@ -215,38 +215,49 @@ func TestURL(t *testing.T) {
 
 // The points go in route only, which keeps the URL under 2000 characters
 // up to about 100 points; beyond, there is none, rather than one a
-// browser or ShellExecute may cut.
+// browser or ShellExecute may cut. SimBrief's URL takes about as many: it
+// has no raw, but longer coordinates.
 func TestURLLength(t *testing.T) {
 	t.Parallel()
 
-	r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
+	for _, tc := range []struct {
+		name   string
+		url    func(p *vatsim.Plan) (string, error)
+		fits   int
+		tooBig error
+	}{
+		{"VATSIM", (*vatsim.Plan).URL, 90, vatsim.ErrTooLong},
+		{"SimBrief", (*vatsim.Plan).SimBrief, 80, vatsim.ErrTooLongSimBrief},
+	} {
+		r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
 
-	// n points a minute apart, after the start.
-	more := func(n int) {
-		for i := range n {
-			p := r.Points[1]
-			p.Lat, p.Lon = 49+float64(len(r.Points)+i)/60, 10
+		// n points a minute apart, after the start.
+		more := func(n int) {
+			for i := range n {
+				p := r.Points[1]
+				p.Lat, p.Lon = 49+float64(len(r.Points)+i)/60, 10
 
-			r.Points = slices.Insert(r.Points, 1, p)
+				r.Points = slices.Insert(r.Points, 1, p)
+			}
 		}
-	}
 
-	more(90)
+		more(tc.fits)
 
-	p := newPlan(t, &r, airports(), now())
+		p := newPlan(t, &r, airports(), now())
 
-	u, err := p.URL()
-	if err != nil || len(u) > 2000 {
-		t.Errorf("%d points: %d characters, %v", len(r.Points), len(u), err)
-	}
+		u, err := tc.url(&p)
+		if err != nil || len(u) > 2000 {
+			t.Errorf("%s, %d points: %d characters, %v", tc.name, len(r.Points), len(u), err)
+		}
 
-	more(40)
+		more(40)
 
-	p = newPlan(t, &r, airports(), now())
+		p = newPlan(t, &r, airports(), now())
 
-	u, err = p.URL()
-	if !errors.Is(err, vatsim.ErrTooLong) || u != "" {
-		t.Errorf("%d points: %d characters, %v", len(r.Points), len(u), err)
+		u, err = tc.url(&p)
+		if !errors.Is(err, tc.tooBig) || u != "" {
+			t.Errorf("%s, %d points: %d characters, %v", tc.name, len(r.Points), len(u), err)
+		}
 	}
 }
 

@@ -2,9 +2,9 @@
 
 What happens to the route you last saved in SkyDemon on this PC: how
 SkyDemonConnect finds it and how it reaches the G1000, the TDS GTNXi, other
-avionics, the EFB app's pilot log with fuel and payload, and VATSIM's flight
-plan form, and how its points can get names from openAIP. See also
-the [README](../README.md), the [reference](reference.md) and
+avionics, the EFB app's pilot log with fuel and payload, VATSIM's flight
+plan form and SimBrief, and how its points can get names from openAIP. See
+also the [README](../README.md), the [reference](reference.md) and
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
 ## How the route gets there
@@ -23,7 +23,8 @@ in every aircraft. It sends it to [other avionics](#other-avionics), e.g.
 the GNS 430, by itself on the ground near the route's start, otherwise when
 you tap **Send to avionics**. **File on VATSIM**, in the tray menu or the
 EFB app, opens [VATSIM's flight plan form](#filing-on-vatsim) filled in
-with it.
+with it, **Plan in SimBrief** [SimBrief's dispatch
+page](#planning-in-simbrief).
 
 Behind this are two parts:
 
@@ -32,13 +33,13 @@ Behind this are two parts:
   for another folder). It hands it out on `http://127.0.0.1:49080/route`,
   to this PC only, so the firewall doesn't ask. Web pages in a browser are
   refused, but any program on the PC, and any MSFS package (on a `coui://`
-  page), can read the route and ask to open VATSIM's form, the only page
-  SkyDemonConnect ever opens. A route usually only names its aircraft:
-  SkyDemonConnect then reads it from SkyDemon's `Aircraft` folder, the
-  file with the same name and registration, and again when the aircraft
-  is changed or added there. With `-routes`, that folder is the
-  one beside the nearest folder named `Routes` the given one is in, else
-  the one beside the given folder.
+  page), can read the route and ask to open VATSIM's form or SimBrief's
+  dispatch page, the only pages SkyDemonConnect ever opens. A route
+  usually only names its aircraft: SkyDemonConnect then reads it from
+  SkyDemon's `Aircraft` folder, the file with the same name and
+  registration, and again when the aircraft is changed or added there.
+  With `-routes`, that folder is the one beside the nearest folder named
+  `Routes` the given one is in, else the one beside the given folder.
 - A plugin for the G1000 asks for it every few seconds. SkyDemonConnect
   installs it as the package `skydemon-connect-plugin` in MSFS 2024's
   Community folder, found through MSFS's `UserCfg.opt`. MSFS loads it at
@@ -55,11 +56,11 @@ until the next time SkyDemonConnect runs and MSFS is closed or closes.
 A route planned on a tablet reaches the G1000 once it is opened and saved in
 SkyDemon on the PC.
 
-`-no-route` turns all of this off, also for the GTN, the EFB and VATSIM
-below, and leaves the plugin alone. To remove the plugin, delete the
-`skydemon-connect-plugin` folder from the Community folder while MSFS is
-closed, and start SkyDemonConnect with `-no-route` from then on; otherwise it
-installs the plugin again.
+`-no-route` turns all of this off, also for the GTN, the EFB, VATSIM and
+SimBrief below, and leaves the plugin alone. To remove the plugin, delete
+the `skydemon-connect-plugin` folder from the Community folder while MSFS
+is closed, and start SkyDemonConnect with `-no-route` from then on;
+otherwise it installs the plugin again.
 
 ## The G1000
 
@@ -377,7 +378,8 @@ code, the navaid's identifier, or the name made short, e.g. `NOVEMBER 1`
 becomes `N1`, `Mühlwiese` `MUHLW`. The log lists each point named and
 how far openAIP's position was from SkyDemon's. The ICAO codes and the
 navaids' identifiers, not the idents made short, also go in
-[VATSIM's form](#filing-on-vatsim).
+[VATSIM's form](#filing-on-vatsim) and
+[SimBrief's page](#planning-in-simbrief).
 
 In the G1000, a point the sim has no facility for becomes a user waypoint
 named by its ident instead of `VRP01` and the like, with a digit added
@@ -443,7 +445,7 @@ your pilot client, e.g. vPilot, finds the plan when you connect. The EFB
 app only asks SkyDemonConnect to open the form, on the PC, and says so
 at once: in VR, take the headset off for it. A web page in a browser
 can't make SkyDemonConnect open anything, and it only ever opens VATSIM's
-form.
+form and [SimBrief's dispatch page](#planning-in-simbrief).
 
 The plan comes from the route and its aircraft, as set up in SkyDemon:
 
@@ -499,3 +501,42 @@ for you to fill in. The aircraft needs a registration of at most 7
 characters without its dash, for the callsign, and a route with more than
 about 100 points is too long for the form's link: SkyDemonConnect says so
 instead of opening it.
+
+## Planning in SimBrief
+
+**Plan in SimBrief…** in the tray menu, or **Plan in SimBrief** in the EFB
+app, next to File on VATSIM, opens SimBrief's dispatch page in the PC's
+default browser, filled in with the same plan as
+[VATSIM's form](#filing-on-vatsim). SimBrief needs your own SimBrief
+(Navigraph) account: sign in there if asked, check the plan and press
+Generate. The plan is in the page's link, so the browser sends it to
+SimBrief, Navigraph's service, as it opens the page, as it sends VATSIM's
+to VATSIM; nothing is planned until you press Generate. Navigraph Charts
+then imports the plan from SimBrief (Flights → Import from SimBrief).
+
+The link gives SimBrief:
+
+- the departure and the destination, as ICAO codes, left out for ZZZZ;
+- the aircraft's ICAO type, left out without one: SimBrief then asks;
+- the callsign, left out without a registration or for one over 7
+  characters, which SimBrief doesn't need: you can type one in there;
+- the cruising altitude in feet, also for a flight level, and the rules,
+  VFR or IFR;
+- the off-block date and time, in UTC, as for VATSIM, also the next day
+  past midnight UTC;
+- the same points as VATSIM's route, without its leading DCT and with
+  positions to the second, e.g. `503338N0071029E`: two points in the
+  same minute but not the same second are both kept, where VATSIM's
+  route keeps one.
+
+The registration isn't given: SimBrief takes it from its airframes.
+SimBrief plans the rest itself, e.g. the alternate, the fuel and the
+speed, and may change the altitude, e.g. 2300 ft to 3500 ft. Its own
+prefile on VATSIM takes its plan's values, with the equipment and the
+registration of SimBrief's airframe for the type and the points without
+DCT between them. To file on VATSIM, use **File on
+VATSIM**: it takes the sim's equipment, the registration, SkyDemon's
+times, the fuel's endurance and the altitude. Plan in SimBrief is for
+SimBrief's plan and Navigraph Charts; a SimBrief airframe set up for the
+aircraft makes SimBrief's own prefile closer. A second tap within 5
+seconds doesn't open the same page again, as for VATSIM's form.

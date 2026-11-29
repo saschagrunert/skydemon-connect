@@ -906,7 +906,7 @@ func TestRun(t *testing.T) {
 
 	s := routeserver.New(dir, plugin, testutil.Log(t))
 	browser := &opener{}
-	s.SetVATSIM(airports, browser.open)
+	s.SetForms(airports, browser.open)
 
 	go func() { done <- s.RunOn(ctx, routeserver.Addr) }()
 

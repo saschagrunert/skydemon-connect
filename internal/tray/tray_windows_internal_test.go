@@ -199,20 +199,22 @@ func TestCommandOpenLogWithoutLog(t *testing.T) {
 
 var errNoBrowser = errors.New("no browser")
 
-// File on VATSIM hands the click on; without, with -no-route, nothing
-// happens. A log that doesn't open is told.
+// File on VATSIM and Plan in SimBrief hand the click on, each its own;
+// without, with -no-route, nothing happens. A log that doesn't open is
+// told.
 func TestCommandVATSIM(t *testing.T) {
 	t.Parallel()
 
 	var (
-		filed  int
-		shown  []string
-		opened []string
+		filed, planned int
+		shown          []string
+		opened         []string
 	)
 
 	clicked := &tray{
 		opts: Options{
-			Log: testutil.Log(t), VATSIM: func(func(string, bool)) { filed++ }, LogPath: `C:\x.log`,
+			Log: testutil.Log(t), VATSIM: func(func(string, bool)) { filed++ },
+			SimBrief: func(func(string, bool)) { planned++ }, LogPath: `C:\x.log`,
 		},
 		showError: func(text string) { shown = append(shown, text) },
 		open: func(u string) error {
@@ -223,14 +225,17 @@ func TestCommandVATSIM(t *testing.T) {
 	}
 
 	clicked.command(idVATSIM)
+	clicked.command(idSimBrief)
+	clicked.command(idSimBrief)
 	clicked.command(idLog)
 
-	clicked.opts.VATSIM = nil
+	clicked.opts.VATSIM, clicked.opts.SimBrief = nil, nil
 	clicked.command(idVATSIM)
+	clicked.command(idSimBrief)
 
-	if filed != 1 || !slices.Equal(opened, []string{`C:\x.log`}) ||
+	if filed != 1 || planned != 2 || !slices.Equal(opened, []string{`C:\x.log`}) ||
 		!slices.Equal(shown, []string{`Could not open the log C:\x.log.`}) {
-		t.Errorf("filed %d, opened %q, shown %q", filed, opened, shown)
+		t.Errorf("filed %d, planned %d, opened %q, shown %q", filed, planned, opened, shown)
 	}
 }
 

@@ -173,8 +173,8 @@ func namesOf(names []openaip.Name) []routeserver.Name {
 	return out
 }
 
-// airportsOf are the sim's airports the form keeps, nil without a form.
-func airportsOf(v *vatsimForm) func() []position.Airport {
+// airportsOf are the sim's airports the forms keep, nil without.
+func airportsOf(v *forms) func() []position.Airport {
 	if v == nil {
 		return nil
 	}
