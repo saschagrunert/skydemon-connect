@@ -1,13 +1,21 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
 	"log"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,8 +24,15 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
+// noGeoNames is a server of GeoNames' dumps that never answers: no port
+// listens there.
+const noGeoNames = "http://127.0.0.1:1"
+
 // metresNorth is m metres north in degrees.
 func metresNorth(m float64) float64 { return m / (6371008.8 * math.Pi / 180) }
+
+// metresEast is m metres east at lat in degrees.
+func metresEast(lat, m float64) float64 { return metresNorth(m) / math.Cos(lat*math.Pi/180) }
 
 // writePlaces writes a places file of list in a folder of its own and
 // returns its path.
@@ -43,8 +58,72 @@ func writePlaces(t *testing.T, list []places.Place) string {
 	return path
 }
 
-// Without the file, or with a broken one, towns keep their numbered
-// idents, and the log says why once.
+// geoNamesLine is a line of a GeoNames dump, of 19 columns, of a feature
+// of class and code at lat, lon in country.
+func geoNamesLine(name, class, code, country string, lat, lon float64) string {
+	return strings.Join([]string{
+		"1", name, name, "", fmt.Sprint(lat), fmt.Sprint(lon), class, code, country,
+		"", "02", "", "", "", "300", "", "1000", "Europe/Vienna", "2026-11-01",
+	}, "\t")
+}
+
+// countryZip is GeoNames' zip of a country's dump of lines.
+func countryZip(t *testing.T, country string, lines ...string) []byte {
+	t.Helper()
+
+	var b bytes.Buffer
+
+	archive := zip.NewWriter(&b)
+
+	w, err := archive.CreateHeader(&zip.FileHeader{
+		Name: country + ".txt", Method: zip.Deflate,
+		Modified: time.Date(2026, 11, 29, 4, 36, 0, 0, time.UTC),
+	})
+	if err == nil {
+		_, err = w.Write([]byte(strings.Join(lines, "\n") + "\n"))
+	}
+
+	if err == nil {
+		err = archive.Close()
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return b.Bytes()
+}
+
+// geoNamesServer serves zips, by their paths, e.g. "/AT.zip", and counts
+// the requests and keeps their User-Agent.
+func geoNamesServer(t *testing.T, zips map[string][]byte) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+
+	var requests atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+
+		if !strings.HasPrefix(r.Header.Get("User-Agent"), "SkyDemonConnect/") {
+			t.Errorf("User-Agent %q", r.Header.Get("User-Agent"))
+		}
+
+		b, ok := zips[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		_, _ = w.Write(b)
+	}))
+	t.Cleanup(srv.Close)
+
+	return srv, &requests
+}
+
+// Without the file, or with a broken one or one of an older format,
+// towns keep their numbered idents, and the log says why once.
 func TestTownNamerOff(t *testing.T) {
 	t.Parallel()
 
@@ -55,16 +134,33 @@ func TestTownNamerOff(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Version 1, before the countries, of no places.
+	var version1 bytes.Buffer
+
+	z := gzip.NewWriter(&version1)
+	_, _ = z.Write(binary.BigEndian.AppendUint32(
+		append(binary.BigEndian.AppendUint16([]byte("SDCPLACE"), 1), 1, 's', 1, 'd', 1, 'h'), 0))
+	_ = z.Close()
+
+	old := filepath.Join(t.TempDir(), placesFile)
+
+	err = os.WriteFile(old, version1.Bytes(), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	missing := filepath.Join(t.TempDir(), placesFile)
 
 	for _, tc := range []struct{ path, want string }{
 		{missing, "town names from GeoNames off: no " + missing},
 		{broken, "town names from GeoNames off: " + broken + ": not a places file"},
+		{old, "town names from GeoNames off: " + old + ": not a places file, " +
+			"or a broken one: version 1, not 2"},
 		{"", "town names from GeoNames off: the exe's folder isn't known"},
 	} {
 		l, out := testutil.Logger()
-		if townNamer(tc.path, l) != nil || !strings.Contains(out.String(), tc.want) ||
-			strings.Count(out.String(), "\n") != 1 {
+		if townNamer(tc.path, t.TempDir(), noGeoNames, l) != nil ||
+			!strings.Contains(out.String(), tc.want) || strings.Count(out.String(), "\n") != 1 {
 			t.Errorf("%q: log:\n%s", tc.path, out)
 		}
 	}
@@ -82,15 +178,15 @@ func TestTownNamer(t *testing.T) {
 	t.Parallel()
 
 	path := writePlaces(t, []places.Place{
-		{Name: "Mühlwiese an der Probe", Lat: 50.5 + metresNorth(190), Lon: 12.7},
-		{Name: "Niederprobe", Lat: 50.5 - metresNorth(2000), Lon: 12.7},
-		{Name: "Fernwalde", Lat: 50.8 + metresNorth(3600), Lon: 12.8},
+		{Name: "Mühlwiese an der Probe", Lat: 50.5 + metresNorth(190), Lon: 12.7, Country: "DE"},
+		{Name: "Niederprobe", Lat: 50.5 - metresNorth(2000), Lon: 12.7, Country: "DE"},
+		{Name: "Fernwalde", Lat: 50.8 + metresNorth(3600), Lon: 12.8, Country: "DE"},
 	})
 
 	l, out := testutil.Logger()
 
-	names := townNamer(path, l)
-	if names == nil || !strings.Contains(out.String(),
+	towns := townNamer(path, "", noGeoNames, l)
+	if towns == nil || !strings.Contains(out.String(),
 		"town names from GeoNames on: 3 places of GeoNames test of 2026-11-29, "+
 			"downloaded with SHA-256 0123456789abcdef, from "+path) {
 		t.Fatalf("log:\n%s", out)
@@ -104,7 +200,7 @@ func TestTownNamer(t *testing.T) {
 		{Lat: 50.5, Lon: 12.7, Type: "UserWaypoint"},
 	}
 
-	got := names(points)
+	got := towns.local(points)
 	want := routeserver.Name{
 		Name: "Mühlwiese an der Probe", Ident: "MUHLW", Code: "", From: routeserver.FromGeoNames,
 	}
@@ -118,17 +214,236 @@ func TestTownNamer(t *testing.T) {
 	logged := out.String()
 	if !strings.Contains(
 		logged,
-		`point 2 (Town) is GeoNames' "Mühlwiese an der Probe", 190 m away`,
+		`point 2 (Town) is GeoNames' "Mühlwiese an der Probe", 190 m away, of GeoNames test`,
 	) ||
 		!strings.Contains(logged, "names of 1 of 5 points from GeoNames (geonames.org)") {
 		t.Errorf("log:\n%s", logged)
 	}
 
 	// The same names again aren't logged again.
-	_ = names(points)
+	_ = towns.local(points)
 
 	if out.String() != logged {
 		t.Errorf("logged again:\n%s", out)
+	}
+}
+
+// almdorf is SkyDemon's town Almdorf, made up, as are the places about
+// it and talheim: the bundled places have none within 1 km of Almdorf,
+// and the municipality's seat Großgemeinde 102 m from Talheim; Austria's
+// places have the village Almdorf 496 m away, and Talheim im Tale 60 m
+// away, nearer than the seat.
+func almdorf() routeserver.Point {
+	return routeserver.Point{Lat: 47.31234, Lon: 13.61234, Type: "Town"}
+}
+
+// talheim is SkyDemon's town Talheim, see almdorf.
+func talheim() routeserver.Point {
+	return routeserver.Point{Lat: 47.21234, Lon: 13.72345, Type: "Town"}
+}
+
+// bundledAustria is the bundled places about Almdorf and Talheim.
+func bundledAustria() []places.Place {
+	return []places.Place{
+		{
+			Name:    "Bergau",
+			Lat:     almdorf().Lat + metresNorth(6600),
+			Lon:     almdorf().Lon,
+			Country: "AT",
+		},
+		{
+			Name: "Großgemeinde", Lat: talheim().Lat + metresNorth(102), Lon: talheim().Lon,
+			Country: "AT", Kind: places.KindLocalSeat,
+		},
+	}
+}
+
+// austriaZip is Austria's dump about Almdorf and Talheim, with what
+// isn't a town's: a mountain and a place that is no more.
+func austriaZip(t *testing.T) []byte {
+	t.Helper()
+
+	return countryZip(
+		t,
+		"AT",
+		geoNamesLine("Bergau", "P", "PPL", "AT", almdorf().Lat+metresNorth(6600), almdorf().Lon),
+		geoNamesLine("Almdorf", "P", "PPL", "AT", almdorf().Lat-metresNorth(496), almdorf().Lon),
+		geoNamesLine(
+			"Großgemeinde",
+			"P",
+			"PPLA3",
+			"AT",
+			talheim().Lat+metresNorth(102),
+			talheim().Lon,
+		),
+		geoNamesLine("Talheim im Tale", "P", "PPL", "AT",
+			talheim().Lat, talheim().Lon-metresEast(talheim().Lat, 60)),
+		geoNamesLine("Hoher Testkogel", "T", "PK", "AT", talheim().Lat, talheim().Lon),
+		geoNamesLine("Alttalheim", "P", "PPLH", "AT", talheim().Lat+metresNorth(10), talheim().Lon),
+	)
+}
+
+// The towns get the bundled places' names at once; once Austria's places
+// are fetched, from GeoNames, the villages' names, which a later start
+// has from the cache without asking again. A route without towns asks
+// nothing.
+func TestTownNamesLater(t *testing.T) {
+	t.Parallel()
+
+	srv, requests := geoNamesServer(t, map[string][]byte{"/AT.zip": austriaZip(t)})
+	path, dir := writePlaces(t, bundledAustria()), t.TempDir()
+	points := []routeserver.Point{almdorf(), {Lat: 47.3, Lon: 13.7, Type: "Aerodrome"}, talheim()}
+	idents := func(names []routeserver.Name) string {
+		out := make([]string, 0, len(names))
+		for _, n := range names {
+			out = append(out, n.Ident)
+		}
+
+		return strings.Join(out, " ")
+	}
+
+	l, out := testutil.Logger()
+	towns := townNamer(path, dir, srv.URL, l)
+
+	if got := idents(towns.local(points)); got != "  GROSS" {
+		t.Errorf("local %q", got)
+	}
+
+	if got := idents(towns.namer.Kept(points)); got != "  GROSS" || requests.Load() != 0 {
+		t.Errorf("kept %q, %d requests", got, requests.Load())
+	}
+
+	// No towns, nothing asked.
+	if names, wait := towns.namer.Names(
+		t.Context(),
+		t.Context(),
+		points[1:2],
+	); names[0].Name != "" ||
+		wait != 0 ||
+		requests.Load() != 0 {
+		t.Errorf("without towns: %+v, %s, %d requests", names, wait, requests.Load())
+	}
+
+	names, wait := towns.namer.Names(t.Context(), t.Context(), points)
+	if idents(names) != "ALMDO  TALHE" || names[2].Name != "Talheim im Tale" || wait != 0 ||
+		requests.Load() != 1 {
+		t.Errorf("fetched %+v, %s, %d requests", names, wait, requests.Load())
+	}
+
+	for _, want := range []string{
+		"places of AT, of 2026-11-29, fetched (2 lines left out)",
+		`point 3 (Town) is GeoNames' "Talheim im Tale", 60 m away, of GeoNames AT`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("log without %q:\n%s", want, out)
+		}
+	}
+
+	_, err := os.Stat(filepath.Join(dir, geoNamesCache, "AT.bin.gz"))
+	if err != nil {
+		t.Error(err)
+	}
+
+	// A later start reads them from the cache, fresh: nothing is asked.
+	again := townNamer(path, dir, srv.URL, testutil.Log(t))
+	if got := idents(again.namer.Kept(points)); got != "ALMDO  TALHE" {
+		t.Errorf("kept %q", got)
+	}
+
+	if _, wait := again.namer.Names(t.Context(), t.Context(), points); wait != 0 ||
+		requests.Load() != 1 {
+		t.Errorf("again: %s, %d requests", wait, requests.Load())
+	}
+}
+
+// The route server serves the bundled places' name of a town at once,
+// and the village's once its country's places came, under the same ID.
+func TestTownNamesRoute(t *testing.T) {
+	t.Parallel()
+
+	// The Plauen - Zwickau route's first town is at 50.621667, 12.303333.
+	lat, lon := 50.621667, 12.303333
+	path := writePlaces(t, []places.Place{
+		{
+			Name:    "Großstadt",
+			Lat:     lat + metresNorth(100),
+			Lon:     lon,
+			Country: "DE",
+			Kind:    places.KindLocalSeat,
+		},
+	})
+	srv, _ := geoNamesServer(t, map[string][]byte{"/DE.zip": countryZip(
+		t,
+		"DE",
+		geoNamesLine("Großstadt", "P", "PPLA4", "DE", lat+metresNorth(100), lon),
+		geoNamesLine("Kleindorf", "P", "PPL", "DE", lat-metresNorth(40), lon),
+	)})
+
+	routes := t.TempDir()
+	copyRoute(t, "Plauen - Zwickau.flightplan", routes, time.Now())
+
+	const plugin = "0123456789abcdef"
+
+	l := testutil.Log(t)
+	s := routeserver.New(routes, plugin, l)
+	towns := townNamer(path, t.TempDir(), srv.URL, l)
+	s.SetLocalNamer(towns.local)
+	s.SetNamer(towns.namer)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		s.NameRoutes(ctx)
+		close(done)
+	}()
+
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	route := func() routeserver.Route {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			"http://"+routeserver.Addr+"/route?plugin="+plugin, nil)
+		req.Host = routeserver.Addr
+		req.Header.Set("Origin", "coui://html_ui")
+
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+
+		var r routeserver.Route
+
+		err := json.Unmarshal(rec.Body.Bytes(), &r)
+		if err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%d: %v", rec.Code, err)
+		}
+
+		return r
+	}
+
+	first := route()
+	if first.Points[1].Name != "Großstadt" || first.Points[1].NameFrom != routeserver.FromGeoNames {
+		t.Fatalf("first %+v", first.Points[1])
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+
+	for {
+		r := route()
+		if r.Points[1].Name == "Kleindorf" && r.Points[1].Ident == "KLEIN" {
+			if r.ID != first.ID {
+				t.Errorf("ID %s, was %s", r.ID, first.ID)
+			}
+
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("not renamed: %+v", r.Points[1])
+		}
+
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -144,8 +459,8 @@ func TestRunRoutesTowns(t *testing.T) {
 	defer cancel()
 
 	env := testEnv(nil, notRunning)
-	env.towns = func(l *log.Logger) func([]routeserver.Point) []routeserver.Name {
-		return townNamer(path, l)
+	env.towns = func(l *log.Logger) *townNames {
+		return townNamer(path, t.TempDir(), noGeoNames, l)
 	}
 
 	runRoutesWith(ctx, flags(t, "-routes", t.TempDir()), testLinks(t, nil), l, env)

@@ -1,0 +1,396 @@
+package geonames
+
+import (
+	"context"
+	"errors"
+	"log"
+	"maps"
+	"math"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/places"
+)
+
+const (
+	// TownM is how far GeoNames' place may be from SkyDemon's town: a
+	// town's centre, which SkyDemon and GeoNames may put a few hundred
+	// metres apart, but less than the next village.
+	TownM = 1000
+	// borderM bounds how much farther than the nearest place one of
+	// another country is, less, for a town to be taken as in both, as near
+	// a border: about as near, not merely the next country over.
+	borderM = 3000
+	// retryLater is when to fetch again after an error without a
+	// back-off, e.g. offline; minRetry the least wait, also after a
+	// back-off of a second. As openAIP's.
+	retryLater = 5 * time.Minute
+	minRetry   = time.Minute
+	// noListFor is how long a country GeoNames has no list of, or a
+	// list that can't be used of, isn't asked for again.
+	noListFor = 24 * time.Hour
+)
+
+// Point is a route's point: its position and SkyDemon's type of it, of
+// which only Town is named.
+type Point struct {
+	Lat, Lon float64
+	Type     string
+}
+
+// Town is a town's name from GeoNames, "" for none, how far GeoNames'
+// place is from it, and which list it is of, e.g. "GeoNames AT" or
+// "GeoNames cities500".
+type Town struct {
+	Name string
+	M    float64
+	From string
+}
+
+// lister is what a Namer fetches from: a Client, or a test's.
+type lister interface {
+	Country(ctx context.Context, country, dir string) (Dump, error)
+	// Backoff is how long it asks nothing more, 0 when it asks.
+	Backoff() time.Duration
+}
+
+// Namer names towns from GeoNames: by the populated places of their
+// countries, kept or fetched, else by the bundled places of 500 people or
+// more. A town's countries are those of the bundled places nearest to it,
+// see countriesAt, so none is needed but the bundled file.
+type Namer struct {
+	bundled *places.Places
+	client  lister
+	cache   *Cache
+	log     *log.Logger
+	// now is time.Now, a test's clock.
+	now func() time.Time
+
+	mu sync.Mutex
+	// lists are the countries' places read, by their codes.
+	lists map[string]list
+	// noList is until when a country GeoNames has no list of isn't asked
+	// for.
+	noList map[string]time.Time
+	// lastErr is the text of the last naming's error, "" for none.
+	lastErr string
+}
+
+// list is a country's places, and when they were fetched.
+type list struct {
+	places  *places.Places
+	fetched time.Time
+}
+
+// NewNamer returns a namer of the bundled places that fetches countries'
+// places with c, keeps them in cache, and logs to l.
+func NewNamer(bundled *places.Places, c *Client, cache *Cache, l *log.Logger) *Namer {
+	n := &Namer{
+		bundled: bundled, client: nil, cache: cache, log: l, now: time.Now,
+		mu: sync.Mutex{}, lists: map[string]list{}, noList: map[string]time.Time{}, lastErr: "",
+	}
+
+	// Without a client nothing is fetched: a nil *Client isn't a nil
+	// lister.
+	if c != nil {
+		n.client = c
+	}
+
+	return n
+}
+
+// Local is a Town for each of points, from the countries' places read
+// and the bundled ones only: quick, as a route is read. All but towns
+// have none.
+func (n *Namer) Local(points []Point) []Town {
+	n.mu.Lock()
+	lists := maps.Clone(n.lists)
+	n.mu.Unlock()
+
+	towns := make([]Town, len(points))
+
+	for i, pt := range points {
+		if isTown(pt) {
+			towns[i] = n.town(lists, pt.Lat, pt.Lon)
+		}
+	}
+
+	return towns
+}
+
+// Kept is Local after reading the places kept of the towns' countries,
+// fresh or not, without fetching any: for a route about to be served.
+func (n *Namer) Kept(points []Point) []Town {
+	for _, country := range n.countriesOf(points) {
+		n.read(country)
+	}
+
+	return n.Local(points)
+}
+
+// Names is Kept after fetching the places of the towns' countries that
+// aren't kept or not fresh, one after the other, and how long to wait
+// before naming them again, 0 once all are. Fetches run until app is
+// done, countries are fetched until ctx is, e.g. for a newer route. A
+// route without towns fetches nothing. After a back-off, see stops, or
+// with ctx done, the rest are as kept, if they are, and the wait is the
+// client's back-off, else retryLater; with ctx done it is 0.
+func (n *Namer) Names(app, ctx context.Context, points []Point) ([]Town, time.Duration) {
+	countries := n.countriesOf(points)
+	failed := n.updateAll(app, ctx, countries)
+	towns := n.Local(points)
+
+	if len(failed) == 0 {
+		n.failed("")
+	}
+
+	// Stopping, there is no one to tell, nor a reason to try again.
+	if len(failed) == 0 || ctx.Err() != nil || app.Err() != nil {
+		return towns, 0
+	}
+
+	retry := n.client.Backoff()
+	if retry <= 0 {
+		retry = retryLater
+	}
+
+	retry = max(retry, minRetry)
+
+	using := "the places kept"
+	if !n.allKept(countries) {
+		using = "the places bundled where none are kept"
+	}
+
+	text := strings.ReplaceAll(errors.Join(failed...).Error(), "\n", "; ")
+	if n.failed(text) {
+		n.log.Printf("route: town names from GeoNames: %s; using %s, trying again in %s",
+			text, using, retry.Round(time.Second))
+	}
+
+	return towns, retry
+}
+
+// allKept reports whether the places of all countries are read.
+func (n *Namer) allKept(countries []string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	for _, country := range countries {
+		if _, kept := n.lists[country]; !kept {
+			return false
+		}
+	}
+
+	return true
+}
+
+// updateAll updates the countries' places, see update, with app until
+// ctx is done or one stops the fetches, see stops, and returns the
+// fetches' errors, each once.
+func (n *Namer) updateAll(app, ctx context.Context, countries []string) []error {
+	var (
+		failed  []error
+		stopped bool
+	)
+
+	for _, country := range countries {
+		err := n.update(app, country, stopped || ctx.Err() != nil)
+		if err == nil {
+			continue
+		}
+
+		if !slices.ContainsFunc(failed, func(e error) bool { return e.Error() == err.Error() }) {
+			failed = append(failed, err)
+		}
+
+		stopped = stopped || stops(err)
+	}
+
+	return failed
+}
+
+// stops reports whether err stops the fetches: a back-off, or app done.
+func stops(err error) bool {
+	return errors.Is(err, errBackOff) || errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded)
+}
+
+// failed notes the error text of the last naming, "" for none, and
+// reports whether it is another than before.
+func (n *Namer) failed(text string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	changed := text != n.lastErr
+	n.lastErr = text
+
+	return changed
+}
+
+// update makes a country's places read fresh, kept or else fetched
+// unless offline: an error is the fetch's, and the places kept, if any,
+// stay.
+func (n *Namer) update(ctx context.Context, country string, offline bool) error {
+	n.read(country)
+
+	n.mu.Lock()
+	kept, ok := n.lists[country]
+	until := n.noList[country]
+	n.mu.Unlock()
+
+	if ok && n.now().Sub(kept.fetched) < FreshFor || offline || n.now().Before(until) ||
+		n.client == nil {
+		return nil
+	}
+
+	return n.fetch(ctx, country)
+}
+
+// fetch fetches a country's places, and keeps them: an error is the
+// fetch's. One that would be the same if fetched again soon, as there is
+// no list or it can't be used, isn't one, but is logged, and the country
+// isn't fetched again for noListFor; its places kept, if any, stay.
+func (n *Namer) fetch(ctx context.Context, country string) error {
+	dump, err := n.client.Country(ctx, country, n.cache.Downloads())
+	if err != nil && !errors.Is(err, ErrNoCountry) && !errors.Is(err, ErrUnusable) {
+		return err
+	}
+
+	var p *places.Places
+	if err == nil {
+		p, err = n.cache.Put(country, dump)
+	}
+
+	// Not to be fetched again soon, as it would be the same.
+	if p == nil {
+		n.mu.Lock()
+		n.noList[country] = n.now().Add(noListFor)
+		_, kept := n.lists[country]
+		n.mu.Unlock()
+
+		from := "bundled"
+		if kept {
+			from = "kept"
+		}
+
+		n.log.Printf("route: town names from GeoNames: %v; the towns of %s are named "+
+			"from the places %s, asking again in %s", err, country, from, noListFor)
+
+		return nil
+	}
+
+	if err != nil {
+		n.log.Printf("route: town names from GeoNames: %v", err)
+	}
+
+	n.mu.Lock()
+	n.lists[country] = list{places: p, fetched: n.now()}
+	n.mu.Unlock()
+
+	n.log.Printf("route: town names from GeoNames: %d places of %s, of %s, fetched "+
+		"(%d lines left out)", p.Len(), country, dump.Date, dump.Skipped)
+
+	return nil
+}
+
+// read reads a country's places kept, if they aren't read yet.
+func (n *Namer) read(country string) {
+	n.mu.Lock()
+	_, ok := n.lists[country]
+	n.mu.Unlock()
+
+	if ok {
+		return
+	}
+
+	p, fetched, ok := n.cache.Get(country)
+	if !ok {
+		return
+	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	// Fetched meanwhile, newer.
+	if _, had := n.lists[country]; !had {
+		n.lists[country] = list{places: p, fetched: fetched}
+	}
+}
+
+// town is the Town at lat, lon, see places.Best, of the places within
+// TownM: of a country's places where they are read, else the bundled.
+func (n *Namer) town(lists map[string]list, lat, lon float64) Town {
+	near := n.bundled.Within(lat, lon, TownM, func(country string) bool {
+		_, read := lists[country]
+
+		return !read
+	})
+
+	from := slices.Repeat([]string{n.bundled.Source}, len(near))
+
+	for _, country := range slices.Sorted(maps.Keys(lists)) {
+		p := lists[country].places
+		more := p.Within(lat, lon, TownM, nil)
+		near = append(near, more...)
+		from = append(from, slices.Repeat([]string{p.Source}, len(more))...)
+	}
+
+	i := places.Best(near)
+	if i < 0 {
+		return Town{}
+	}
+
+	return Town{Name: near[i].Name, M: near[i].M, From: from[i]}
+}
+
+// countriesOf are the countries of points' towns, see countriesAt, in
+// the route's order, each once.
+func (n *Namer) countriesOf(points []Point) []string {
+	var out []string
+
+	for _, pt := range points {
+		if !isTown(pt) {
+			continue
+		}
+
+		for _, country := range n.countriesAt(pt.Lat, pt.Lon) {
+			if !slices.Contains(out, country) {
+				out = append(out, country)
+			}
+		}
+	}
+
+	return out
+}
+
+// countriesAt are the countries of a town at lat, lon: that of the
+// nearest bundled place with one, as far as Within looks, 50 km, and
+// another's, of a place less than borderM farther, as near a border; none
+// without a place.
+func (n *Namer) countriesAt(lat, lon float64) []string {
+	near := n.bundled.Within(lat, lon, math.Inf(1), func(country string) bool {
+		return country != ""
+	})
+	if len(near) == 0 {
+		return nil
+	}
+
+	first := near[0]
+
+	for _, other := range near[1:] {
+		if other.M >= first.M+borderM {
+			break
+		}
+
+		if other.Country != first.Country {
+			return []string{first.Country, other.Country}
+		}
+	}
+
+	return []string{first.Country}
+}
+
+// isTown reports whether SkyDemon has pt on a town.
+func isTown(pt Point) bool { return strings.EqualFold(pt.Type, "Town") }

@@ -38,6 +38,9 @@ about 14 MB, to make the towns' `places.bin.gz` of it (`make places`
 alone), about 3 MB, which holds the download's SHA-256, also printed.
 GeoNames makes the zip anew each day, so a rebuild of the same commit on
 another day differs in `places.bin.gz`, and so in the release zip.
+`go run ./internal/places/genplaces AT.zip AT.bin.gz` makes a country's
+file of GeoNames' `AT.zip` alike, as SkyDemonConnect does when it fetches
+one for a route's towns.
 
 Every push to `main` builds the zip as well, and so do the weekly and
 on-demand `ci` runs of `main`: each run keeps it for 30 days as an

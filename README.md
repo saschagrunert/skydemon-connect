@@ -220,8 +220,10 @@ names of airports, navaids and reporting points there, asking openAIP
 for the route's countries only, not its area or points. It is off
 without a key; see
 [Names from openAIP](docs/routes.md#names-from-openaip). Towns get their
-names from [GeoNames](https://www.geonames.org), offline, from a file in
-the zip, with or without a key; see
+names from [GeoNames](https://www.geonames.org), with or without a key:
+from a file in the zip, offline, and from GeoNames' list of the towns'
+countries, which SkyDemonConnect fetches by their codes for a route with
+towns and keeps; see
 [Town names from GeoNames](docs/routes.md#town-names-from-geonames).
 
 ## More

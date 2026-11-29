@@ -60,7 +60,7 @@ GEONAMES_URL = https://download.geonames.org/export/dump/cities500.zip
 GEONAMES_ZIP := $(BUILD_DIR)/cities500.zip
 PLACES := $(BUILD_DIR)/places.bin.gz
 PLACES_SOURCES = $(filter-out %_test.go,$(wildcard internal/places/*.go internal/places/genplaces/*.go)) \
-	internal/openaip/names.go
+	internal/geonames/dump.go internal/openaip/names.go
 
 LDFLAGS := -s -w -H windowsgui -X main.version=$(VERSION)
 

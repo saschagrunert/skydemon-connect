@@ -283,15 +283,21 @@ type Server struct {
 	g1000At time.Time
 	// opened is when each form last opened, by its form.
 	opened map[form]openState
-	// toName holds the newest route read for NameRoutes to name, named
-	// the names that came last, for the route of its ID, and naming the ID
-	// of the route being named, "" for none.
+	// namings are NameRoutes', one for each of SetNamer's namers, in
+	// their order, and local SetLocalNamer's.
+	namings []*naming
+	local   func(points []Point) []Name
+}
+
+// naming is the naming of the routes by one namer: toName holds the
+// newest route read for it to name, named the names that came last, for
+// the route of its ID, and naming the ID of the route being named, ""
+// for none.
+type naming struct {
+	namer  *Namer
 	toName chan *Route
 	named  namedRoute
 	naming string
-	// namer is NameRoutes', nil before, and local SetLocalNamer's.
-	namer *Namer
-	local func(points []Point) []Name
 }
 
 // namedRoute is the names of a route's points, by the route's ID, and
@@ -327,10 +333,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		airports:    nil,
 		open:        nil,
 		opened:      map[form]openState{},
-		toName:      make(chan *Route, 1),
-		named:       namedRoute{id: "", names: nil, done: false},
-		naming:      "",
-		namer:       nil,
+		namings:     nil,
 		local:       nil,
 
 		writeTimeout: writeTimeout,
@@ -484,14 +487,24 @@ func (s *Server) Watch(
 	}
 }
 
-// SetNamer lets the server name routes' points with namer, see
-// NameRoutes. Call it before serving: a new route is served with the
-// names namer has kept from its first answer on.
-func (s *Server) SetNamer(namer *Namer) {
+// SetNamer lets the server name routes' points with namers, each on its
+// own, see NameRoutes: where two name a point, the first's name goes. A
+// nil namer is left out. Call it before serving: a new route is served
+// with the names the namers have kept from its first answer on.
+func (s *Server) SetNamer(namers ...*Namer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.namer = namer
+	s.namings = nil
+
+	for _, namer := range namers {
+		if namer != nil {
+			s.namings = append(s.namings, &naming{
+				namer: namer, toName: make(chan *Route, 1),
+				named: namedRoute{id: "", names: nil, done: false}, naming: "",
+			})
+		}
+	}
 }
 
 // SetLocalNamer lets the server name routes' points with local as each
@@ -505,25 +518,32 @@ func (s *Server) SetLocalNamer(local func(points []Point) []Name) {
 	s.local = local
 }
 
-// NameRoutes names the points of the newest route with SetNamer's namer
+// NameRoutes names the points of the newest route with SetNamer's namers
 // each time another is read, until ctx is done; without one it returns: a
-// new route is served with the names namer has kept, if any, and all go
-// with it once they came. The route is served meanwhile without the
-// others, and its ID stays the same with them, so that the avionics
-// don't take it for a new one. Only the newest route is named: a newer
-// one stops the naming of the one before, which lets the fetch it is
-// making finish, as the newer one likely needs it too, and drops its
-// names. Names that didn't all come, e.g. offline, are asked for again
-// after the wait namer says.
+// new route is served with the names the namers have kept, if any, and
+// each namer's go with it once they came, apart from the others', so that
+// one namer's slow fetch holds up no other's names. The route is served
+// meanwhile without them, and its ID stays the same with them, so that
+// the avionics don't take it for a new one. Only the newest route is
+// named: a newer one stops a namer's naming of the one before, which lets
+// the fetch it is making finish, as the newer one likely needs it too,
+// and drops its names. Names that didn't all come, e.g. offline, are
+// asked for again after the wait the namer says.
 func (s *Server) NameRoutes(ctx context.Context) {
 	s.mu.Lock()
-	namer := s.namer
+	namings := s.namings
 	s.mu.Unlock()
 
-	if namer == nil {
-		return
-	}
+	var wg sync.WaitGroup
+	defer wg.Wait()
 
+	for _, n := range namings {
+		wg.Go(func() { s.nameRoutes(ctx, n) })
+	}
+}
+
+// nameRoutes is NameRoutes of one namer's naming.
+func (s *Server) nameRoutes(ctx context.Context, n *naming) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 
@@ -535,7 +555,7 @@ func (s *Server) NameRoutes(ctx context.Context) {
 			stop()
 
 			return
-		case r := <-s.toName:
+		case r := <-n.toName:
 			stop()
 			wg.Wait()
 
@@ -547,7 +567,7 @@ func (s *Server) NameRoutes(ctx context.Context) {
 			one, cancel := context.WithCancel(ctx)
 			stop = cancel
 
-			wg.Go(func() { s.name(ctx, one, namer, r) })
+			wg.Go(func() { s.name(ctx, one, n, r) })
 		}
 	}
 }
@@ -739,23 +759,23 @@ func (s *Server) loadLocked(f file, changed bool) {
 	}
 }
 
-// name names r's points with namer, again after the wait it says, until
-// it named all it can, ctx is done, e.g. for a newer route, or r isn't
-// the route read any more. The namer's requests run until app,
+// name names r's points with n's namer, again after the wait it says,
+// until it named all it can, ctx is done, e.g. for a newer route, or r
+// isn't the route read any more. The namer's requests run until app,
 // NameRoutes', is done: a fetch in flight, e.g. of a large country's
 // items, ends and is kept for the newer route too, rather than thrown
 // away and made again, but no other starts.
-func (s *Server) name(app, ctx context.Context, namer *Namer, r *Route) {
-	defer s.doneNaming(r.ID)
+func (s *Server) name(app, ctx context.Context, n *naming, r *Route) {
+	defer s.doneNaming(n, r.ID)
 
 	for {
-		names, wait := namer.Names(app, ctx, r.Points)
+		names, wait := n.namer.Names(app, ctx, r.Points)
 		// A newer route's naming, or the end: these names don't count.
 		if ctx.Err() != nil {
 			return
 		}
 
-		if !s.setNames(r.ID, names, wait <= 0) || wait <= 0 {
+		if !s.setNames(n, r.ID, names, wait <= 0) || wait <= 0 {
 			return
 		}
 
@@ -771,29 +791,41 @@ func (s *Server) name(app, ctx context.Context, namer *Namer, r *Route) {
 	}
 }
 
-// doneNaming notes that the route of ID id is no longer being named.
-func (s *Server) doneNaming(id string) {
+// doneNaming notes that n no longer names the route of ID id.
+func (s *Server) doneNaming(n *naming, id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.naming == id {
-		s.naming = ""
+	if n.naming == id {
+		n.naming = ""
 	}
 }
 
-// withKept is route with the names the namer has kept for it, if it has
-// no names yet, so that its first answer has them: the namer reads them
-// from the disk without mu held, which the other requests wait for.
+// withKept is route with the names the namers have kept for it, of those
+// that have none for it yet, so that its first answer has them: the
+// namers read them from the disk without mu held, which the other
+// requests wait for.
 func (s *Server) withKept(route *Route) *Route {
 	s.mu.Lock()
-	namer, named := s.namer, s.named.id == route.ID
+
+	var unnamed []*naming
+
+	for _, n := range s.namings {
+		if n.namer.Kept != nil && n.named.id != route.ID {
+			unnamed = append(unnamed, n)
+		}
+	}
+
 	s.mu.Unlock()
 
-	if namer == nil || namer.Kept == nil || named {
+	if len(unnamed) == 0 {
 		return route
 	}
 
-	names := namer.Kept(route.Points)
+	kept := make([][]Name, len(unnamed))
+	for i, n := range unnamed {
+		kept[i] = n.namer.Kept(route.Points)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -802,53 +834,81 @@ func (s *Server) withKept(route *Route) *Route {
 		return route
 	}
 
-	// Others may have come meanwhile, from NameRoutes.
-	if s.named.id != route.ID {
-		s.named = namedRoute{id: route.ID, names: names, done: false}
-		s.route = withNames(s.route, names)
+	for i, n := range unnamed {
+		// Others may have come meanwhile, from NameRoutes.
+		if n.named.id != route.ID {
+			n.named = namedRoute{id: route.ID, names: kept[i], done: false}
+		}
 	}
+
+	s.route = withNames(s.route, s.namesLocked(route.ID))
 
 	return s.route
 }
 
-// nameLocked gives the route read the names of its ID, if they came,
-// and hands it to NameRoutes, in place of one waiting, unless it got all
-// or is being named; with mu held.
+// namesLocked are the names of the route of ID id, of the namers that
+// named it, each point's of the first that names it; with mu held.
+func (s *Server) namesLocked(id string) []Name {
+	var names []Name
+
+	for _, n := range s.namings {
+		if n.named.id != id {
+			continue
+		}
+
+		for len(names) < len(n.named.names) {
+			names = append(names, Name{})
+		}
+
+		for i, name := range n.named.names {
+			if names[i].Name == "" {
+				names[i] = name
+			}
+		}
+	}
+
+	return names
+}
+
+// nameLocked gives the route read the names of its ID that came, and
+// hands it to each namer's naming, in place of one waiting, unless it
+// got all of that namer's or is being named by it; with mu held.
 func (s *Server) nameLocked() {
 	id := s.route.ID
-	if s.named.id == id {
-		s.route = withNames(s.route, s.named.names)
-	}
+	s.route = withNames(s.route, s.namesLocked(id))
 
-	if (s.named.id == id && s.named.done) || s.naming == id {
-		return
-	}
+	for _, n := range s.namings {
+		if (n.named.id == id && n.named.done) || n.naming == id {
+			continue
+		}
 
-	s.naming = id
+		n.naming = id
 
-	select {
-	case <-s.toName:
-	default:
-	}
+		select {
+		case <-n.toName:
+		default:
+		}
 
-	select {
-	case s.toName <- s.route:
-	default:
+		select {
+		case n.toName <- s.route:
+		default:
+		}
 	}
 }
 
-// setNames keeps the names of the route of ID id, all it gets if done,
-// and gives them to the route read, if it is that one, as it reports.
-func (s *Server) setNames(id string, names []Name, done bool) bool {
+// setNames keeps n's names of the route of ID id, all it gets if done,
+// and gives the names to the route read, if it is that one, as it
+// reports.
+func (s *Server) setNames(n *naming, id string, names []Name, done bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.named = namedRoute{id: id, names: names, done: done}
+	n.named = namedRoute{id: id, names: names, done: done}
 	if s.route == nil || s.route.ID != id {
 		return false
 	}
 
-	s.route = withNames(s.route, names)
+	s.route = withNames(s.route, s.namesLocked(id))
 
 	return true
 }
