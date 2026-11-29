@@ -198,7 +198,14 @@ says which (`route: … for the GTN`).
 ## The EFB app
 
 SkyDemonConnect's package also brings the EFB app **SkyDemonConnect**, in
-every aircraft. Its page shows the route last saved, as a pilot log:
+every aircraft. Its page shows the route last saved, as a pilot log of six
+columns, each cell with a second, smaller line, the fuel's in flight with
+a third, so that it fits the EFB's window, which doesn't scroll sideways:
+the point; **Leg alt** and below it the TAS; the track and below it the
+distance; the leg's time and below it, in flight, the time to go; the ETA,
+or below it the ATA of a point passed; and the leg's fuel, below it the
+fuel planned to remain (rem) and, in flight, the fuel left there. In
+detail:
 
 - the aircraft, the rules, and the cruise profile planned with: its
   airspeed, true or indicated as the profile has it, and fuel burn at the
