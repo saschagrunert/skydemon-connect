@@ -39,14 +39,16 @@ Which simulators, SkyDemon devices and aircraft work: see
    Downloads. See [Where to put it](#where-to-put-it).
 4. Start `SkyDemonConnect.exe`. Windows may warn you first, as it isn't
    signed: see [Windows warnings](#windows-warnings).
-5. In SkyDemon, on the PC or a tablet: **Go Flying → Connect to X-Plane**.
+5. If MSFS was already running, restart it once: MSFS loads
+   SkyDemonConnect's G1000 plugin and EFB app only when it starts.
+6. In SkyDemon, on the PC or a tablet: **Go Flying → Connect to X-Plane**.
    You don't need X-Plane, see [why](#why-does-skydemon-say-connect-to-x-plane).
-6. Check it works: start a flight in MSFS. The tray icon turns green and
+7. Check it works: start a flight in MSFS. The tray icon turns green and
    SkyDemon shows the aircraft moving. The icon's tooltip shows MSFS's frame
    rate, the altitude, ground speed and track, e.g.
    `30 fps · 2500 ft · 100 kt · trk 090`. Without MSFS, try the
    [demo](docs/reference.md#demo).
-7. To have MSFS start and stop it, tick **Start with MSFS** in the tray
+8. To have MSFS start and stop it, tick **Start with MSFS** in the tray
    menu.
 
 ### Windows warnings
@@ -79,27 +81,32 @@ under `C:\`, where other users of the PC can change files. Don't run the
 exe from inside the zip. The zip contains `SimConnect.dll` from the MSFS
 2024 SDK; see [NOTICE.md](NOTICE.md).
 
+## Your first route
+
+1. Plan a route in SkyDemon on this PC and save it.
+2. Start a flight in MSFS on the ground at the route's start, in an
+   aircraft with the G1000 NXi.
+3. About 10 seconds later the MFD shows a message for a few seconds, such
+   as `SkyDemonConnect: EDDP-EDAC loaded`, with the route's departure and
+   destination, or its name. The G1000's flight plan is now the route.
+4. Open the EFB app **SkyDemonConnect**: it shows the route as a pilot
+   log.
+
+Elsewhere and in flight it works differently, see
+[The G1000](docs/routes.md#the-g1000).
+
 ## Tablets and phones
 
-By default (`-udp auto`) SkyDemonConnect sends to this PC and to each local
-network's broadcast address, e.g. `192.168.1.255`, so a tablet on the same
-Wi-Fi gets it without any setup.
+A tablet or phone on the same Wi-Fi as the PC gets the positions without
+any setup.
 
-If your router doesn't pass broadcasts to Wi-Fi, or to send to one tablet
-only, give its address together with this PC's:
-`-udp "127.0.0.1:49002,192.168.1.23:49002"`. Don't add the tablet's address
-to `auto`: the tablet then gets every position twice, and as access points
-hold broadcasts back for devices that save power, the broadcast copy can
-come up to 300 ms late. The messages carry no time, so the aircraft jumps
-back. Host names such as `ipad.local:49002` work too and are looked up again
-every 10 seconds.
-
-To use an option, choose **Quit** and start the exe with it in PowerShell
-(`.\SkyDemonConnect.exe -udp "..."`) or a shortcut's target. If MSFS starts
-SkyDemonConnect too, the menu of the copy you just started reads "Start with
-MSFS (set up differently, click to use this copy)": click it there, so that
-MSFS starts it with the option as well. If the item is ticked instead, the entry
-already has the option; leave it alone, as a click removes the entry.
+If it gets nothing, e.g. as your router doesn't pass broadcasts to Wi-Fi,
+send to the tablet directly. Choose **Quit** and start the exe in
+PowerShell with the tablet's address, e.g. `192.168.1.23`, and this PC's:
+`.\SkyDemonConnect.exe -udp "127.0.0.1:49002,192.168.1.23:49002"`. How
+this works, what to avoid and how to keep it when MSFS starts
+SkyDemonConnect: see [Sending to a tablet](docs/reference.md#sending-to-a-tablet)
+and [Options](docs/reference.md#options).
 
 ## Troubleshooting
 
@@ -123,9 +130,29 @@ attach `SkyDemonConnect.log`.
   administrator, use **Start with MSFS**, so that MSFS starts it the same way.
 - **The icon is red, with a cross:** hover over it for the problem, or see
   **Open log**.
+- **The icon is green, but SkyDemon shows no position:** in SkyDemon,
+  choose **Go Flying → Connect to X-Plane**, on each device. Close any
+  other simulator bridge, so that SkyDemon gets one feed only. A firewall
+  in other security software, e.g. an antivirus suite, may block what
+  SkyDemonConnect sends: allow `SkyDemonConnect.exe` there.
+- **The G1000 doesn't get the route:** if MSFS hasn't restarted since
+  SkyDemonConnect first started, restart it once. The aircraft needs the
+  G1000 NXi, and the route must be saved in SkyDemon on this PC. On the
+  ground, it loads by itself only within 5 NM of the route's start;
+  elsewhere, only a route saved during the flight is offered, and the MFD
+  asks first. **Open log**'s `route:` lines say where routes go and what
+  happened to the plugin; `-no-route` turns routes off. See
+  [The G1000](docs/routes.md#the-g1000).
+- **The EFB app isn't there:** if MSFS hasn't restarted since
+  SkyDemonConnect first started, restart it once: MSFS loads the app only
+  when it starts. On the EFB it is the app **SkyDemonConnect**, in every
+  aircraft; you can add it to the EFB's favourites. **Open log**'s
+  `route:` lines say what happened to it. With `-no-route`
+  SkyDemonConnect doesn't install it. See
+  [The EFB app](docs/routes.md#the-efb-app).
 - **The map still jumps:** another simulator bridge is still running, or the
   tablet gets the positions twice, see
-  [Tablets and phones](#tablets-and-phones).
+  [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
 
 ## Questions
 
@@ -178,7 +205,7 @@ aircraft.
 
 [docs/reference.md](docs/reference.md) describes the tray menu, starting
 with MSFS (and adding it to MSFS's `exe.xml` by hand), the demo, traffic,
-all options, updating and uninstalling.
+all options, sending to a tablet, updating and uninstalling.
 [docs/routes.md](docs/routes.md) describes SkyDemon routes in the avionics
 and on VATSIM. To build it yourself, see
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md) and

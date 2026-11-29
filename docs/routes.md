@@ -9,7 +9,23 @@ the [README](../README.md), the [reference](reference.md) and
 
 ## How the route gets there
 
-It works with two parts:
+With the G1000:
+
+1. Save the route in SkyDemon on this PC.
+2. Start the flight in MSFS. On the ground within 5 NM of the route's
+   start, the G1000 loads the route by itself.
+3. Elsewhere and in flight, the MFD asks about a route saved during the
+   flight: **LOAD** it, or **KEEP** the flight plan.
+
+The [TDS GTNXi](#tds-gtnxi) gets the route as a flight plan file, which
+you import on the GTN. The [EFB app](#the-efb-app) shows it as a pilot log
+in every aircraft. It sends it to [other avionics](#other-avionics), e.g.
+the GNS 430, by itself on the ground near the route's start, otherwise when
+you tap **Send to avionics**. **File on VATSIM**, in the tray menu or the
+EFB app, opens [VATSIM's flight plan form](#filing-on-vatsim) filled in
+with it.
+
+Behind this are two parts:
 
 - SkyDemonConnect reads the newest `.flightplan` in `SkyDemon\Routes` in
   your Documents folder, where SkyDemon saves routes on the PC (`-routes`
