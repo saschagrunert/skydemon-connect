@@ -161,6 +161,45 @@ func TestHostNameFollowed(t *testing.T) {
 	}
 }
 
+// A name with several addresses, which may come in another order each
+// time, keeps the one it had while the lookup still gives it.
+func TestResolveKeepsAddress(t *testing.T) {
+	t.Parallel()
+
+	spec, err := Parse("tablet.local:5000", 49002)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var answer []string
+
+	r := spec.Resolver(testutil.Log(t))
+	r.lookup = func(context.Context, string) ([]netip.Addr, error) {
+		addrs := make([]netip.Addr, 0, len(answer))
+		for _, a := range answer {
+			addrs = append(addrs, netip.MustParseAddr(a))
+		}
+
+		return addrs, nil
+	}
+
+	for _, step := range []struct {
+		answer []string
+		want   string
+	}{
+		{[]string{"192.168.1.9", "192.168.1.10"}, "192.168.1.9:5000"},
+		{[]string{"192.168.1.10", "192.168.1.9"}, "192.168.1.9:5000"},
+		{[]string{"::1", "192.168.1.11", "192.168.1.10"}, "192.168.1.11:5000"},
+		{[]string{"192.168.1.10", "::ffff:192.168.1.11"}, "192.168.1.11:5000"},
+	} {
+		answer = step.answer
+
+		if got := r.Resolve(t.Context()).String(); got != step.want {
+			t.Errorf("answer %v: %s, want %s", step.answer, got, step.want)
+		}
+	}
+}
+
 // TestResolveCancelled checks that a lookup cut short by shutdown is not
 // logged as a failure.
 func TestResolveCancelled(t *testing.T) {
@@ -319,6 +358,40 @@ func TestRefresh(t *testing.T) {
 		// Once at the start, then every interval; one change.
 		if calls != 6 || !slices.Equal(sets, []string{"127.0.0.1:1, 127.0.0.2:2"}) {
 			t.Errorf("%d lookups, sets %q", calls, sets)
+		}
+	})
+}
+
+// A name alone that doesn't resolve leaves no target, as the log says.
+func TestRefreshNoTarget(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		spec, err := Parse("tablet.local", 49002)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		l, logs := testutil.Logger()
+		r := spec.Resolver(l)
+		r.lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, errNoSuchHost }
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			current := List{netip.MustParseAddrPort("192.0.2.1:49002")}
+			r.Refresh(ctx, time.Second, current, func([]netip.AddrPort) {})
+		}()
+
+		synctest.Wait()
+		cancel()
+		<-done
+
+		if !strings.Contains(logs.String(), "udp: no target resolves\n") {
+			t.Errorf("log %q", logs.String())
 		}
 	})
 }

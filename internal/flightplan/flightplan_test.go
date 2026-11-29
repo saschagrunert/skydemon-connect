@@ -177,6 +177,61 @@ func TestParseWithAircraftFile(t *testing.T) {
 		!strings.Contains(r.AircraftErr.Error(), "Diamond DA40D (D-EXXX).aircraft") {
 		t.Errorf("unreadable: %q, %v", r.AircraftFile, r.AircraftErr)
 	}
+
+	// Found in another file, what failed of the named one is moot, e.g.
+	// a name Windows refuses, as one with a colon.
+	r = parse(refusing{MapFS: fstest.MapFS{"Renamed.aircraft": {Data: aircraft}}})
+	if r.AircraftFile != "Renamed.aircraft" || r.AircraftErr != nil {
+		t.Errorf("named one refused: %q, %v", r.AircraftFile, r.AircraftErr)
+	}
+}
+
+// A route and an aircraft declared in Windows-1252 or ISO-8859-1, as
+// hand-edited files may be, read as such.
+func TestParseSingleByteEncodings(t *testing.T) {
+	t.Parallel()
+
+	aircraft, err := os.ReadFile("testdata/Diamond DA40D (D-EXXX).aircraft")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	route, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// In both, ü is the byte 0xFC.
+	latin1 := strings.Replace(strings.TrimPrefix(string(aircraft), "\uFEFF"),
+		`encoding="utf-8"`, `encoding="ISO-8859-1"`, 1)
+	latin1 = strings.ReplaceAll(latin1, `Name="Diamond DA40D"`, "Name=\"M\xFCller DA40D\"")
+	cp1252 := strings.Replace(string(route), `encoding="utf-8"`, `encoding="windows-1252"`, 1)
+	cp1252 = strings.ReplaceAll(cp1252, `Name="Diamond DA40D"`, "Name=\"M\xFCller DA40D\"")
+
+	r, err := flightplan.ParseWithAircraft(strings.NewReader(cp1252), fstest.MapFS{
+		"Müller DA40D (D-EXXX).aircraft": {Data: []byte(latin1)},
+	})
+	if err != nil || r.Aircraft.Name != "Müller DA40D" || r.AircraftErr != nil ||
+		r.AircraftFile != "Müller DA40D (D-EXXX).aircraft" || r.Performance == nil {
+		t.Errorf("%+v, %v", r, err)
+	}
+}
+
+// refusing is an fs.FS that refuses to open .aircraft files not in it, as
+// Windows does a name it doesn't allow, rather than not finding them.
+type refusing struct{ fstest.MapFS }
+
+func (r refusing) Open(name string) (fs.File, error) {
+	if _, ok := r.MapFS[name]; !ok && strings.HasSuffix(name, ".aircraft") {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+
+	f, err := r.MapFS.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("open: %w", err)
+	}
+
+	return f, nil
 }
 
 // An aircraft's file may be newer than the route: a tank renamed since
@@ -354,6 +409,27 @@ func TestParsePerformance(t *testing.T) {
 		t.Errorf("climb, descent %+v", p)
 	}
 
+	// A ceiling beyond any aircraft's is none, an entry at such a level
+	// left out.
+	for _, huge := range []string{"1e300", "1e999", "-1e999", "-5", "99901", "Inf", "NaN"} {
+		r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+			`<Aircraft Name="X" ServiceCeiling="` + huge + `"><CruiseProfiles>` +
+			`<CruiseProfile Name="Eco"><Entry Level="` + huge + `" Airspeed="100" />` +
+			`<Entry Level="2000" Airspeed="108" FuelBurn="13.8" /></CruiseProfile>` +
+			`</CruiseProfiles></Aircraft>` +
+			`<PrimaryRoute Start="N450000.00 E0110000.00" CruiseProfile="Eco">` +
+			`<RhumbLineRoute To="N451000.00 E0110000.00" /></PrimaryRoute>` +
+			`</DivelementsFlightPlanner>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if p := r.Performance; p == nil || p.CeilingFt != 0 || !slices.Equal(p.Entries,
+			[]flightplan.CruiseEntry{{LevelFt: 2000, Kt: 108, Burn: 13.8}}) {
+			t.Errorf("%s: %+v", huge, p)
+		}
+	}
+
 	// Referred to by name only: none.
 	r = parseFile(t, "Moenchengladbach - MAASTRICHTMaastricht Aachen.flightplan")
 	if r.Performance != nil {
@@ -506,7 +582,21 @@ func TestParseSouthWestAndLevels(t *testing.T) {
 	for _, tc := range []struct {
 		level string
 		want  int
-	}{{"FL55", 5500}, {"fl 75", 0}, {"MSL", 0}, {"", 0}, {"-100", 0}, {"3500", 3500}} {
+	}{
+		{"FL55", 5500},
+		{"fl 75", 0},
+		{"MSL", 0},
+		{"", 0},
+		{"-100", 0},
+		{"3500", 3500},
+		// Above FL999 is no level, nor does it overflow.
+		{"FL999", 99900},
+		{"FL1000", 0},
+		{"FL99999999999999999", 0},
+		{"99900", 99900},
+		{"99901", 0},
+		{"99999999999999999999", 0},
+	} {
 		in := `<DivelementsFlightPlanner><PrimaryRoute Start="S334649.50 W0701442.00" StartType="Aerodrome"` +
 			` Level="` + tc.level + `" Rules="Ifr"><GreatCircleRoute To="S334600.00 W0701400.00" ToType="Waypoint" />` +
 			`</PrimaryRoute></DivelementsFlightPlanner>`

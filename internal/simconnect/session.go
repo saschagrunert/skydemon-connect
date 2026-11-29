@@ -52,12 +52,16 @@ type conn interface {
 	requestAirports(request uint32) error
 	// subscribe asks for the system event name, sent with the event ID.
 	subscribe(event uint32, name string) error
+	// requestData asks for the user's aircraft every sim frame, answered
+	// with requestID. It doubles as the probe of the connection: asked
+	// again, it fails once the sim's pipe is gone.
 	requestData() error
 	// nextDispatch returns the next message, or nil when the queue is
 	// empty. The slice is only valid until the next call.
 	nextDispatch() []byte
 	// wait blocks until a message may be available, at most for maxWait.
 	wait()
+	// close ends the connection; nothing is called on it after.
 	close()
 }
 
@@ -290,12 +294,22 @@ func defineTraffic(c conn) error {
 	return nil
 }
 
-// trafficTick asks for traffic when it is time to, while connected. A
-// request that fails ends the traffic of the session, not the session:
-// positions matter more. A broken pipe, the usual reason, ends it anyway
-// once the next data request fails.
+// trafficTick asks for traffic when it is time to, while live. In the
+// menus or loading there is none: the last flight's is dropped, and the
+// next flight's asked for as it runs. A request that fails ends the
+// traffic of the session, not the session: positions matter more. A
+// broken pipe, the usual reason, ends it anyway once the next data
+// request fails.
 func trafficTick(c conn, d *dispatcher, now time.Time) {
-	if d.h.Traffic == nil || !d.connected {
+	if d.h.Traffic == nil {
+		return
+	}
+
+	if !d.live() {
+		if d.traffic.reset() {
+			d.h.Traffic(nil)
+		}
+
 		return
 	}
 

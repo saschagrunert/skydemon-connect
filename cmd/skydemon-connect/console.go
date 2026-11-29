@@ -77,17 +77,37 @@ func (s *statusLine) end() {
 // turns closing the console into SIGTERM; logoff and shutdown come from
 // onSessionEnd, which waits until the app shut down.
 func runConsoleUntilInterrupt(c *config, out io.Writer) error {
+	return untilInterrupt(out, onSessionEnd, func(ctx context.Context) error {
+		return runConsole(ctx, c, out, simconnect.Run, runRoutes, statusEvery)
+	})
+}
+
+// untilInterrupt runs console until Ctrl+C, SIGTERM or the session's end,
+// as sessionEnd tells it: onSessionEnd, or a test's. sessionEnd's call
+// returns once console did. Why sessionEnd can't tell is logged to out.
+func untilInterrupt(
+	out io.Writer,
+	sessionEnd func(func()) error,
+	console func(context.Context) error,
+) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
+	// Once the first is caught, the signals are no longer: a second
+	// Ctrl+C ends the process at once, e.g. a shutdown stuck in a driver.
+	context.AfterFunc(ctx, cancel)
+
 	done := make(chan struct{})
 
-	onSessionEnd(func() {
+	err := sessionEnd(func() {
 		cancel()
 		<-done
 	})
+	if err != nil {
+		log.New(out, "", log.Ltime).Printf("console: logoff and shutdown end it at once: %v", err)
+	}
 
-	err := runConsole(ctx, c, out, simconnect.Run, runRoutes, statusEvery)
+	err = console(ctx)
 
 	close(done)
 

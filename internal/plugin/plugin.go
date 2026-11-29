@@ -29,7 +29,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/saschagrunert/skydemon-connect/internal/exexml"
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
 )
 
 // Name is the package's folder in the Community folder.
@@ -151,7 +151,7 @@ func communityFolder(dir string) (string, error) {
 		// ANSI code page rather than UTF-8.
 		packages := match[1]
 		if !utf8.ValidString(packages) {
-			packages = exexml.Decode1252([]byte(packages))
+			packages = charset.Decode1252([]byte(packages))
 		}
 
 		community := filepath.Join(packages, "Community")
@@ -256,11 +256,22 @@ var errNotDir = errors.New("is not a folder")
 // sharing the packages folder.
 const leftoverAge = 10 * time.Minute
 
+// leftoverPrefix starts the name of a package being installed, see
+// replace.
+const leftoverPrefix = "." + Name + "-new-"
+
 // removeLeftovers removes what an install that failed halfway left in
-// community, e.g. an old package whose files MSFS held open.
+// community, e.g. an old package whose files MSFS held open. The folder is
+// listed rather than globbed: its path may hold pattern characters, as
+// "D:\MSFS [2024]\Community" does.
 func removeLeftovers(community string) {
-	leftovers, _ := filepath.Glob(filepath.Join(community, "."+Name+"-new-*"))
-	for _, p := range leftovers {
+	entries, _ := os.ReadDir(community)
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), leftoverPrefix) {
+			continue
+		}
+
+		p := filepath.Join(community, entry.Name())
 		info, err := os.Lstat(p)
 
 		switch {
@@ -354,7 +365,7 @@ func replace(
 	version string,
 	rename func(string, string) error,
 ) error {
-	tmp, err := os.MkdirTemp(community, "."+Name+"-new-")
+	tmp, err := os.MkdirTemp(community, leftoverPrefix)
 	if err != nil {
 		return fmt.Errorf("install: %w", err)
 	}

@@ -30,9 +30,8 @@ const (
 	// Altitude; before them is the ident, char[9] and the region char[3]
 	// in MSFS 2024, 36 bytes packed. Another size is taken from the
 	// packet, so that another ident length doesn't shift the positions.
-	airportDoubles  = 3 * 8
-	airportSize     = 9 + 3 + airportDoubles
-	maxAirportIdent = 9
+	airportDoubles = 3 * 8
+	airportSize    = 9 + 3 + airportDoubles
 	// maxTail is how much a packet may have beyond its elements, as
 	// padding.
 	maxTail = 8
@@ -178,7 +177,7 @@ func airportsOf(data []byte, n uint32) []position.Airport {
 	}
 
 	size := elementSize(len(data), int(n))
-	identLen := min(size-airportDoubles, maxAirportIdent)
+	identLen := min(size-airportDoubles, position.MaxIdent)
 
 	if identLen <= 0 {
 		return nil
@@ -215,13 +214,12 @@ func elementSize(dataLen, n int) int {
 	return dataLen / n
 }
 
-// airportIdent is the NUL-terminated ident, if it is letters and digits.
+// airportIdent is the NUL-terminated ident, if it is capital letters and
+// digits.
 func airportIdent(raw []byte) string {
 	s := cString(raw)
-	for _, c := range s {
-		if (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
-			return ""
-		}
+	if !position.IsIdent(s) {
+		return ""
 	}
 
 	return s

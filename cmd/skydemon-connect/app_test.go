@@ -15,6 +15,9 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
+	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -31,6 +34,47 @@ func TestOpenOutputs(t *testing.T) {
 	if len(outs.targets) == 0 || outs.UDP == nil || outs.Serial != nil {
 		t.Errorf("targets %v, udp %v, serial %v", outs.targets, outs.UDP, outs.Serial)
 	}
+}
+
+// With host names only, nothing is known to send to before they are
+// looked up, as the log says.
+func TestOpenOutputsNamesOnly(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+
+	outs, err := openOutputs(flags(t, "-udp", "tablet.invalid"), l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outs.shutdown(&sync.WaitGroup{}, l)
+
+	if want := "udp: tablet.invalid:49002, no target yet (resolving names)\n"; !strings.HasSuffix(
+		out.String(), want) {
+		t.Errorf("log %q, want %q", out.String(), want)
+	}
+}
+
+// What prepare couldn't do is logged as the feed starts.
+func TestStartWatchedLogsPrepared(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		l, out := testutil.Logger()
+		c := flags(t, "-udp", "127.0.0.1")
+		c.prepared = errSim
+
+		r, err := startWatched(t.Context(), c, idleSim, nil, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r.stop()
+
+		if !strings.Contains(out.String(), "startup: no sim\n") {
+			t.Errorf("log %q", out.String())
+		}
+	})
 }
 
 func TestStartDemoEndToEnd(t *testing.T) {
@@ -222,6 +266,93 @@ func TestStartFeedRoutes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The sim's airports reach the GTN, whose plan of a route gets their
+// codes.
+func TestStartFeedRoutesGTN(t *testing.T) {
+	t.Parallel()
+
+	conn := testutil.ListenUDP(t)
+	programData := t.TempDir()
+	fpl := filepath.Join(programData, "TDS", "GTNXi", "FPL")
+
+	err := os.MkdirAll(fpl, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		c := flags(t, "-udp", conn.LocalAddr().String(), "-routes", t.TempDir())
+		sim := func(ctx context.Context, _ *log.Logger, h simconnect.Handlers) {
+			h.Airports([]position.Airport{{Ident: "LIPH", Lat: 45.6484, Lon: 12.1944}})
+			<-ctx.Done()
+		}
+		routes := func(ctx context.Context, _ *config, links routeLinks, _ *log.Logger) {
+			links.gtn.SetRoute(&routeserver.Route{
+				ID: "1", Name: "Treviso", LevelFt: 0, VFR: true,
+				Points: []routeserver.Point{
+					{Lat: 45.6484, Lon: 12.1944, Aerodrome: true},
+					{Lat: 45.4, Lon: 11.85, Aerodrome: false},
+				},
+			})
+			<-ctx.Done()
+			links.gtn.Close()
+		}
+
+		src := input{sim: sim, routes: routes, programData: programData}
+
+		r, err := startFeed(t.Context(), c, src, testutil.Log(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.stop()
+
+		synctest.Wait()
+
+		b, err := os.ReadFile(filepath.Join(fpl, gtn.Name+".gfp"))
+		if err != nil || !strings.HasPrefix(string(b), "FPN/RI:F:LIPH,") {
+			t.Errorf("plan %q, %v", b, err)
+		}
+	})
+}
+
+// The end waits for the routes alongside the rest: routesWait at most,
+// not shutdownWait more.
+func TestStopWaitsOnce(t *testing.T) {
+	t.Parallel()
+
+	conn := testutil.ListenUDP(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		stuck := make(chan struct{})
+		defer close(stuck)
+
+		sim := func(context.Context, *log.Logger, simconnect.Handlers) { <-stuck }
+		routes := func(context.Context, *config, routeLinks, *log.Logger) { <-stuck }
+
+		c := flags(t, "-udp", conn.LocalAddr().String(), "-routes", t.TempDir())
+		l, out := testutil.Logger()
+
+		r, err := startFeed(t.Context(), c, input{sim: sim, routes: routes}, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		start := time.Now()
+
+		r.stop()
+
+		if took := time.Since(start); took != routesWait {
+			t.Errorf("stop took %v, want %v", took, routesWait)
+		}
+
+		for _, want := range []string{"the background work", "the routes"} {
+			if !strings.Contains(out.String(), "shutdown: gave up waiting for "+want) {
+				t.Errorf("log %q, want %q", out.String(), want)
+			}
+		}
+	})
 }
 
 // fakeOutput is a UDP and serial output that records being closed.

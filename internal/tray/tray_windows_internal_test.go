@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -130,7 +131,7 @@ func TestToggleMSFS(t *testing.T) {
 	}
 
 	// Another copy's entry: a click replaces it with this copy's.
-	moved := *clicked
+	moved := &tray{opts: clicked.opts, showError: clicked.showError}
 	moved.opts.ExePath = `C:\Moved\SkyDemonConnect.exe`
 
 	if got := installs.State(moved.opts.ExePath, moved.opts.AutoArgs); got != exexml.Other {
@@ -241,8 +242,9 @@ func TestReportNote(t *testing.T) {
 
 	var errs, infos []string
 
+	l, out := testutil.Logger()
 	reported := &tray{
-		opts:      Options{Log: testutil.Log(t)},
+		opts:      Options{Log: l},
 		showError: func(text string) { errs = append(errs, text) },
 		showInfo:  func(text string) { infos = append(infos, text) },
 		notes:     make(chan note, 1),
@@ -264,6 +266,17 @@ func TestReportNote(t *testing.T) {
 
 	if !slices.Equal(errs, []string{"first"}) || !slices.Equal(infos, []string{"info"}) {
 		t.Errorf("errors %q, information %q", errs, infos)
+	}
+
+	// What isn't shown is logged: a note dropped, or one without the
+	// window, as here.
+	for _, want := range []string{
+		"tray: not shown, another note waits: second",
+		"tray: not shown, the tray is closed: first",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("log %q, want %q", out.String(), want)
+		}
 	}
 }
 

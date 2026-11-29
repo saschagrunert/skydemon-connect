@@ -9,15 +9,16 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
-// The airports come back as written, to a metre or so; what isn't one is
-// skipped, and a file without any, or not gzipped, is an error.
+// The airports come back as written, to a metre or so; what isn't one,
+// also a code the sim doesn't give, is skipped, and a file without any,
+// or not gzipped, is an error.
 func TestAirportFile(t *testing.T) {
 	t.Parallel()
 
 	want := []position.Airport{
 		{Ident: "EDDP", Lat: 51.4239, Lon: 12.2364},
 		{Ident: "SCEL", Lat: -33.3930, Lon: -70.7858},
-		{Ident: "DE-0123", Lat: 50.123456789, Lon: 7.5},
+		{Ident: "DE0123", Lat: 50.123456789, Lon: 7.5},
 	}
 
 	var b bytes.Buffer
@@ -40,7 +41,8 @@ func TestAirportFile(t *testing.T) {
 	var bad bytes.Buffer
 
 	zw := gzip.NewWriter(&bad)
-	_, _ = zw.Write([]byte("EDDP 51.4 12.2\nbroken\nX 91 0\nY 0 NaN\nTOOLONGIDENT 1 1\n"))
+	_, _ = zw.Write([]byte("EDDP 51.4 12.2\nbroken\nX 91 0\nY 0 NaN\nTOOLONGIDENT 1 1\n" +
+		"DE-0123 1 1\nedxx 1 1\nED\x00X 1 1\n"))
 	_ = zw.Close()
 
 	out, err = position.ReadAirports(&bad)

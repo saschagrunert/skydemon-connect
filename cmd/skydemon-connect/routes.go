@@ -20,8 +20,8 @@ type routesFunc func(ctx context.Context, c *config, links routeLinks, l *log.Lo
 type routeLinks struct {
 	// gtn writes the route for the TDS GTNXi, nil without one.
 	gtn *gtn.Writer
-	// vatsim fills in VATSIM's flight plan form with the route, nil
-	// without.
+	// vatsim fills in VATSIM's flight plan form with the route; nil only
+	// in tests, as linksOf always makes one.
 	vatsim *vatsimForm
 	// msfsClosed reports whether the app stops because MSFS closed, and
 	// connected whether a session with MSFS is up.
@@ -135,9 +135,18 @@ func runRoutesWith(
 		wg.Go(func() { srv.Watch(ctx, routeCheck, links.connected, w.SetRoute) })
 	}
 
-	err := srv.RunOn(ctx, env.addr)
-	if err != nil {
-		// Another copy running, most likely, which serves them already.
+	logServed(srv.RunOn(ctx, env.addr), l)
+}
+
+// logServed logs why the route server couldn't serve, if it couldn't.
+func logServed(err error, l *log.Logger) {
+	switch {
+	case addrInUse(err):
+		// Another copy, which serves them already: one copy runs per
+		// Windows session, so most likely another user's.
+		l.Printf("route: %v; another copy of SkyDemonConnect is probably running, "+
+			"e.g. of another Windows user, and serves the routes", err)
+	case err != nil:
 		l.Printf("route: %v", err)
 	}
 }

@@ -1,0 +1,83 @@
+package charset_test
+
+import (
+	"encoding/xml"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
+)
+
+func TestDecode(t *testing.T) {
+	t.Parallel()
+
+	b := []byte{'J', 0x80, 0x8A, 0x9F, 0xE9}
+
+	if got := charset.Decode1252(b); got != "J€ŠŸé" {
+		t.Errorf("Windows-1252 %q", got)
+	}
+
+	if got := charset.DecodeLatin1(b); got != "J\u0080\u008A\u009Fé" {
+		t.Errorf("ISO-8859-1 %q", got)
+	}
+}
+
+// Every byte reads back as it was, also the five that Windows-1252 leaves
+// undefined; a character it lacks has no byte.
+func TestTo1252(t *testing.T) {
+	t.Parallel()
+
+	for c := range 256 {
+		for _, r := range charset.Decode1252([]byte{byte(c)}) {
+			if got, ok := charset.To1252(r); !ok || got != byte(c) {
+				t.Errorf("%#x: %q back as %#x, %v", c, r, got, ok)
+			}
+		}
+	}
+
+	if _, ok := charset.To1252('Ł'); ok {
+		t.Error("Ł in Windows-1252")
+	}
+}
+
+// encoding/xml reads files declared in either.
+func TestXMLReader(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ label, want string }{
+		{"windows-1252", "J€"},
+		{"CP1252", "J€"},
+		{"ISO-8859-1", "J\u0080"},
+		{"latin1", "J\u0080"},
+	} {
+		doc := `<?xml version="1.0" encoding="` + tc.label + `"?><A Name="J` + "\x80" + `"/>`
+
+		var a struct {
+			Name string `xml:"Name,attr"`
+		}
+
+		dec := xml.NewDecoder(strings.NewReader(doc))
+		dec.CharsetReader = charset.XMLReader
+
+		err := dec.Decode(&a)
+		if err != nil || a.Name != tc.want {
+			t.Errorf("%s: %q, %v", tc.label, a.Name, err)
+		}
+	}
+
+	_, err := charset.XMLReader("windows-1250", strings.NewReader(""))
+	if err == nil {
+		t.Error("Windows-1250 read")
+	}
+
+	_, err = charset.XMLReader("latin1", failing{})
+	if err == nil {
+		t.Error("read despite failing")
+	}
+}
+
+// failing is a reader that fails.
+type failing struct{}
+
+func (failing) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }

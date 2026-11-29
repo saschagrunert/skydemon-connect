@@ -40,23 +40,37 @@ func TestTestTraffic(t *testing.T) {
 		}
 	}
 
-	// TEST2 starts 3 NM ahead (east), passes abeam after a minute 0.3 NM
-	// to the right (south) and 300 ft above, heading the other way at
-	// 180 kt relative: 80 kt west over the ground.
-	start2 := gen.At(own, start)[1]
-	if start2.Lon <= own.Lon || math.Abs(start2.TrackTrue-270) > 1e-9 ||
-		math.Abs(start2.GSKnots-80) > 1e-9 {
-		t.Errorf("TEST2 at start: %+v", start2)
-	}
+	// TEST2 starts 3 NM ahead (east), heading the other way at 80 kt over
+	// the ground, and passes abeam 0.3 NM to the right (south) and 300 ft
+	// above, once both closed 3 NM: after a minute at 100 kt, sooner at
+	// 250 kt; then it starts over.
+	for _, tc := range []struct {
+		ownKt float64
+		abeam time.Duration
+	}{{100, time.Minute}, {250, 3 * time.Hour / 330}} {
+		own.GSKnots = tc.ownKt
+		gen := NewTestTraffic(start)
 
-	abeam := gen.At(own, start.Add(time.Minute))[1]
-	if r := flatNM(own.Lat, own.Lon, abeam.Lat, abeam.Lon); math.Abs(r-0.3) > 0.01 ||
-		abeam.Lat >= own.Lat {
-		t.Errorf("TEST2 abeam: %.3f NM, %+v", r, abeam)
-	}
+		start2 := gen.At(own, start)[1]
+		if start2.Lon <= own.Lon || math.Abs(start2.TrackTrue-270) > 1e-9 ||
+			math.Abs(start2.GSKnots-80) > 1e-9 {
+			t.Errorf("%v kt: TEST2 at start: %+v", tc.ownKt, start2)
+		}
 
-	if dh := (abeam.AltM - own.AltM) / position.FeetToMeters; math.Abs(dh-300) > 0.01 {
-		t.Errorf("TEST2 %.1f ft above, want 300", dh)
+		abeam := gen.At(own, start.Add(tc.abeam))[1]
+		if r := flatNM(own.Lat, own.Lon, abeam.Lat, abeam.Lon); math.Abs(r-0.3) > 0.01 ||
+			abeam.Lat >= own.Lat {
+			t.Errorf("%v kt: TEST2 abeam: %.3f NM, %+v", tc.ownKt, r, abeam)
+		}
+
+		if dh := (abeam.AltM - own.AltM) / position.FeetToMeters; math.Abs(dh-300) > 0.01 {
+			t.Errorf("%v kt: TEST2 %.1f ft above, want 300", tc.ownKt, dh)
+		}
+
+		again := gen.At(own, start.Add(2*tc.abeam+time.Second))[1]
+		if again.Lon <= own.Lon {
+			t.Errorf("%v kt: TEST2 not ahead again: %+v", tc.ownKt, again)
+		}
 	}
 }
 

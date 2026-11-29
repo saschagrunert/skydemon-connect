@@ -46,20 +46,26 @@ type vatsimForm struct {
 	open func(string) error
 	// cache is the file the airports are kept in, "" for none.
 	cache string
+	// loading is held while the cache is read, outside mu, so that one
+	// read serves every caller, and the sim's airports aren't held up.
+	loading sync.Mutex
+	// work is the forms being opened for the tray.
+	work sync.WaitGroup
 
 	mu       sync.Mutex
 	srv      *routeserver.Server
 	airports []position.Airport
 	// read: the cache was read, or the sim's whole list came first.
-	// failed: the route server won't run.
-	read, failed bool
+	// failed: the route server won't run. closed: the app is stopping,
+	// no more forms are opened.
+	read, failed, closed bool
 }
 
 // newVATSIMForm returns the form, with the airports kept in cache.
 func newVATSIMForm(cache string, l *log.Logger) *vatsimForm {
 	return &vatsimForm{
-		log: l, open: openBrowser, cache: cache,
-		mu: sync.Mutex{}, srv: nil, airports: nil, read: false, failed: false,
+		log: l, open: openBrowser, cache: cache, loading: sync.Mutex{}, work: sync.WaitGroup{},
+		mu: sync.Mutex{}, srv: nil, airports: nil, read: false, failed: false, closed: false,
 	}
 }
 
@@ -125,23 +131,43 @@ func (v *vatsimForm) setAirports(a []position.Airport) {
 
 // currentAirports are the sim's, else, at the desk, the ones kept.
 func (v *vatsimForm) currentAirports() []position.Airport {
+	v.readCache()
+
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
-	if !v.read && v.cache != "" {
-		v.read = true
+	return v.airports
+}
 
-		a, err := readAirports(v.cache)
-		if err == nil {
-			if len(a) > len(v.airports) {
-				v.airports = a
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			v.log.Printf("route: airports for VATSIM: %v", err)
-		}
+// readCache reads the airports kept, once, unless the sim's whole list
+// came first, also while the file is read: that one counts.
+func (v *vatsimForm) readCache() {
+	v.loading.Lock()
+	defer v.loading.Unlock()
+
+	v.mu.Lock()
+	read := v.read || v.cache == ""
+	v.mu.Unlock()
+
+	if read {
+		return
 	}
 
-	return v.airports
+	a, err := readAirports(v.cache)
+
+	v.mu.Lock()
+	if !v.read {
+		v.read = true
+
+		if err == nil && len(a) > len(v.airports) {
+			v.airports = a
+		}
+	}
+	v.mu.Unlock()
+
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		v.log.Printf("route: airports for VATSIM: %v", err)
+	}
 }
 
 // writeAirports writes a to path through a new file, renamed over it.
@@ -205,13 +231,31 @@ func (v *vatsimForm) forTray(off bool) func(func(string, bool)) {
 
 // file opens the form for the tray, in the background: reading the
 // route and starting the browser may take a while. What happened instead
-// goes to report, with whether it is an error.
+// goes to report, with whether it is an error. Once closed, it does
+// nothing: the app is stopping.
 func (v *vatsimForm) file(report func(text string, isErr bool)) {
-	go func() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	if v.closed {
+		return
+	}
+
+	v.work.Go(func() {
 		if text, isErr := v.fileNow(); text != "" {
 			report(text, isErr)
 		}
-	}()
+	})
+}
+
+// close lets no more forms be opened, and returns once those being
+// opened are.
+func (v *vatsimForm) close() {
+	v.mu.Lock()
+	v.closed = true
+	v.mu.Unlock()
+
+	v.work.Wait()
 }
 
 // fileNow opens the form, and returns what to tell when it didn't open,

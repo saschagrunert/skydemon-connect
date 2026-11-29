@@ -190,9 +190,11 @@ func TestAhead(t *testing.T) {
 	}
 
 	for name, s := range map[string]position.Sample{
-		"standing":    {Lat: 51, Lon: 12, TrackTrue: 90},
-		"at a pole":   {Lat: 90, Lon: 12, GSKnots: 100},
-		"past a pole": {Lat: 89.99999, Lon: 12, GSKnots: 500},
+		"standing":       {Lat: 51, Lon: 12, TrackTrue: 90},
+		"at a pole":      {Lat: 90, Lon: 12, GSKnots: 100},
+		"next to a pole": {Lat: 89.99999, Lon: 12, GSKnots: 500},
+		// 257 m north of 111 m short of the pole.
+		"past a pole": {Lat: 89.999, Lon: 12, GSKnots: 500},
 	} {
 		if got := s.Ahead(second); got != s {
 			t.Errorf("%s: moved to %+v", name, got)
@@ -202,5 +204,49 @@ func TestAhead(t *testing.T) {
 	s := position.Sample{Lat: 51, Lon: 12, GSKnots: 100}
 	if got := s.Ahead(-second); got != s {
 		t.Errorf("back in time: moved to %+v", got)
+	}
+}
+
+// The nearest airport within a nautical mile is SkyDemon's aerodrome there;
+// only those within 0.1° of latitude are measured, which never leaves out
+// one within the mile, also across the antimeridian.
+func TestNearestAirport(t *testing.T) {
+	t.Parallel()
+
+	airports := []position.Airport{
+		{Ident: "EDDP", Lat: 51.4239, Lon: 12.2364},
+		{Ident: "EDAC", Lat: 50.9817, Lon: 12.5061},
+		// 0.5 NM from EDDP's spot below, further than EDDP.
+		{Ident: "NEAR", Lat: 51.4239 + 0.5/60, Lon: 12.2364},
+		// Across the antimeridian, on Fiji's Taveuni.
+		{Ident: "NFNM", Lat: -16.6906, Lon: 179.8770},
+		{Ident: "EAST", Lat: -16.6906, Lon: -179.9990},
+	}
+
+	for _, tc := range []struct {
+		lat, lon float64
+		want     string
+	}{
+		{51.4240, 12.2370, "EDDP"},
+		{51.4239 + 0.4/60, 12.2364, "NEAR"},
+		// 0.9 NM north of EDAC: within the mile.
+		{50.9817 + 0.9/60, 12.5061, "EDAC"},
+		// 1.1 NM north: none.
+		{50.9817 + 1.1/60, 12.5061, ""},
+		// 0.2° away in latitude, the same longitude: left out at once.
+		{51.6239, 12.2364, ""},
+		{-16.6906, 179.9995, "EAST"},
+		{-16.6906, -179.9995, "EAST"},
+		{-16.6906, 179.8771, "NFNM"},
+		{0, 0, ""},
+	} {
+		a, ok := position.NearestAirport(airports, tc.lat, tc.lon)
+		if ok != (tc.want != "") || ok && a.Ident != tc.want {
+			t.Errorf("%v, %v: %+v, %v, want %q", tc.lat, tc.lon, a, ok, tc.want)
+		}
+	}
+
+	if _, ok := position.NearestAirport(nil, 51.4239, 12.2364); ok {
+		t.Error("an airport out of none")
 	}
 }

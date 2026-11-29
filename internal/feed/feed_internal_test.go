@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"math"
 	"net/netip"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/report"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -595,6 +597,74 @@ func TestSetLiveForgetsOutputErrors(t *testing.T) {
 			t.Errorf("new session: %+v", st)
 		}
 	})
+}
+
+// stallingLog is a log whose writes, once stalled, signal stalled and
+// wait until resume is closed, as a log on a stalled disk would.
+type stallingLog struct {
+	stalled, resume chan struct{}
+	mu              sync.Mutex
+	stalling        bool
+}
+
+func (w *stallingLog) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	stalling := w.stalling
+	w.stalling = false
+	w.mu.Unlock()
+
+	if stalling {
+		close(w.stalled)
+		<-w.resume
+	}
+
+	return len(p), nil
+}
+
+func (w *stallingLog) stall() {
+	w.mu.Lock()
+	w.stalling = true
+	w.mu.Unlock()
+}
+
+// Forgetting the outputs' errors, which logs, doesn't hold up the feed
+// behind a slow log.
+func TestForgetOutsideLock(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(*Feed){
+		"targets": func(f *Feed) { f.SetTargets(nil) },
+		"live":    func(f *Feed) { f.SetLive(false) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := &stallingLog{stalled: make(chan struct{}), resume: make(chan struct{})}
+			l := log.New(w, "", 0)
+			f := New(Outputs{UDP: &fakeUDP{}, Name: "T"}, l)
+			f.errs = report.New(l)
+			f.SetTargets([]netip.AddrPort{target(1)})
+			f.SetLive(true)
+			f.errs.Report(udpKey(target(1)), errBoom)
+
+			w.stall()
+
+			go change(f)
+
+			<-w.stalled
+
+			status := make(chan Status, 1)
+			go func() { status <- f.Status() }()
+
+			select {
+			case <-status:
+			case <-time.After(5 * time.Second):
+				t.Error("held up by the log")
+			}
+
+			close(w.resume)
+		})
+	}
 }
 
 // sentLats returns the latitudes of the XGPS messages sent to dest.

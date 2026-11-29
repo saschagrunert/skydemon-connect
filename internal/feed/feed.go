@@ -146,8 +146,9 @@ type UDPWriter interface {
 	WriteToUDPAddrPort(b []byte, addr netip.AddrPort) (int, error)
 }
 
-// Outputs are the destinations of the feed. At least one must be set. They
-// don't change after New; the UDP destinations are set with SetTargets.
+// Outputs are the destinations of the feed; without any, as in tests, it
+// sends nowhere. They don't change after New; the UDP destinations are set
+// with SetTargets.
 type Outputs struct {
 	// UDP sends ForeFlight XGPS, XATT and XTRAFFIC messages to the
 	// targets. Leave it nil (not a nil *net.UDPConn) when there is no UDP
@@ -277,20 +278,33 @@ func (r *frameRate) at(now time.Time) int {
 // as lost.
 func (f *Feed) SetLive(live bool) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 
-	if live != f.live {
-		f.live, f.have = live, false
+	if live == f.live {
+		f.mu.Unlock()
 
-		// Outputs are judged afresh: an error from before, e.g. of a COM
-		// port that came back meanwhile, would otherwise show as a new
-		// problem until the next writes settle.
-		f.errs.Forget(keyUDP)
-		f.errs.Forget(keySerial)
+		return
+	}
 
-		for _, t := range f.targets {
-			f.errs.Forget(udpKey(t))
-		}
+	f.live, f.have = live, false
+
+	// Outputs are judged afresh: an error from before, e.g. of a COM port
+	// that came back meanwhile, would otherwise show as a new problem
+	// until the next writes settle.
+	keys := []string{keyUDP, keySerial}
+	for _, t := range f.targets {
+		keys = append(keys, udpKey(t))
+	}
+
+	f.mu.Unlock()
+
+	forget(f.errs, keys)
+}
+
+// forget forgets the errors of keys. The feed calls it without its lock,
+// as it may log, which mustn't hold up the senders.
+func forget(errs *report.Reporter, keys []string) {
+	for _, k := range keys {
+		errs.Forget(k)
 	}
 }
 
@@ -326,16 +340,20 @@ func (f *Feed) Targets() []netip.AddrPort {
 // SetTargets replaces the UDP destinations, e.g. after a network change.
 func (f *Feed) SetTargets(t []netip.AddrPort) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 
 	// A target that comes back later and fails the same way is news.
+	var gone []string
+
 	for _, old := range f.targets {
 		if !slices.Contains(t, old) {
-			f.errs.Forget(udpKey(old))
+			gone = append(gone, udpKey(old))
 		}
 	}
 
 	f.targets = t
+	f.mu.Unlock()
+
+	forget(f.errs, gone)
 }
 
 // Status returns a snapshot for the UI.

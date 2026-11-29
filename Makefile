@@ -127,23 +127,21 @@ help: ## Display this help
 .PHONY: build $(BINARY)
 build: $(BINARY) ## Build build/SkyDemonConnect.exe (Windows, GUI subsystem)
 
-$(BINARY): $(SYSO)
+# The resource is made in the same shell as the build, whose trap removes
+# it however that ends, also when interrupted: left in the source tree, it
+# would go into every later Windows go build or go test, with this build's
+# version.
+$(BINARY): $(BUILD_DIR)/go-winres$(EXE)
 	@mkdir -p $(BUILD_DIR)
-	@# The resource is removed also when the build fails: left in the
-	@# source tree, it would go into every later Windows go build or go
-	@# test, with this build's version.
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false \
-		-ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/skydemon-connect; \
-		s=$$?; rm -f $(SYSO); exit $$s
-
-.PHONY: $(SYSO)
-$(SYSO): $(BUILD_DIR)/go-winres$(EXE)
-	$(HOST_GO) run ./internal/icon/genpng $(BUILD_DIR)/icon.png
+	trap 'rm -f $(SYSO)' EXIT; trap 'exit 1' HUP INT TERM; \
+	$(HOST_GO) run ./internal/icon/genpng $(BUILD_DIR)/icon.png && \
 	$(BUILD_DIR)/go-winres$(EXE) simply --arch amd64 --manifest gui --icon $(BUILD_DIR)/icon.png \
 		--product-name SkyDemonConnect --file-description SkyDemonConnect \
 		--original-filename SkyDemonConnect.exe --copyright "The SkyDemonConnect Authors" \
 		--product-version "$(VERSION)" --file-version $(FILE_VERSION) \
-		--out cmd/skydemon-connect/rsrc
+		--out cmd/skydemon-connect/rsrc && \
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false \
+		-ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/skydemon-connect
 
 $(BUILD_DIR)/go-winres$(EXE): tools/go.mod tools/go.sum
 	@mkdir -p $(BUILD_DIR)
@@ -269,9 +267,14 @@ verify-format: ## Verify the Markdown, YAML, JSON and JavaScript are formatted (
 format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs podman or CONTAINER_RUNTIME=docker)
 	$(PRETTIER_FILES) --write
 
+# govulncheck loads the packages with the go on the PATH, which may be
+# older than go.mod's toolchain: the toolchain's own comes first. Git
+# Bash's PATH takes Unix paths, which cygpath makes of Go's C:\....
+GOROOT_BIN = $$(d="$$($(GO) env GOROOT)" && { command -v cygpath >/dev/null && cygpath -u "$$d" || echo "$$d"; })/bin
+
 .PHONY: govulncheck
 govulncheck: $(BUILD_DIR)/govulncheck$(EXE) $(BUILD_DIR)/go-winres$(EXE) ## Check the release build and its tools for known vulnerabilities
-	GOOS=windows $(BUILD_DIR)/govulncheck$(EXE) ./...
+	PATH="$(GOROOT_BIN):$$PATH" GOOS=windows $(BUILD_DIR)/govulncheck$(EXE) ./...
 	$(BUILD_DIR)/govulncheck$(EXE) -mode=binary $(BUILD_DIR)/go-winres$(EXE)
 
 # Built for the host: go tool would build it for GOOS=windows.

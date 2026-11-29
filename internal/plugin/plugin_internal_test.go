@@ -313,6 +313,42 @@ func TestInstallRemovesLeftovers(t *testing.T) {
 	}
 }
 
+// A Community folder whose path holds pattern characters, as
+// "D:\MSFS [2024]\Community" does, is cleaned up too.
+func TestRemoveLeftoversBracketed(t *testing.T) {
+	t.Parallel()
+
+	community := filepath.Join(t.TempDir(), "MSFS [2024]", "Community")
+	leftover := filepath.Join(community, "."+Name+"-new-123")
+	other := filepath.Join(community, "other-package")
+
+	for _, dir := range []string{leftover, other} {
+		err := os.MkdirAll(dir, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	old := time.Now().Add(-leftoverAge - time.Minute)
+
+	err := errors.Join(os.Chtimes(leftover, old, old), os.Chtimes(other, old, old))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	removeLeftovers(community)
+
+	_, err = os.Stat(leftover)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("leftover still there: %v", err)
+	}
+
+	_, err = os.Stat(other)
+	if err != nil {
+		t.Errorf("another package removed: %v", err)
+	}
+}
+
 func TestInstallWithoutMSFS(t *testing.T) {
 	t.Parallel()
 

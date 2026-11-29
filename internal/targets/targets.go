@@ -222,7 +222,12 @@ func (r *Resolver) Refresh(
 		}
 
 		if !slices.Equal(next, current) {
-			r.log.Printf("udp: sending to %s", next)
+			if len(next) == 0 {
+				r.log.Printf("udp: no target resolves")
+			} else {
+				r.log.Printf("udp: sending to %s", next)
+			}
+
 			set(next)
 			current = next
 		}
@@ -486,18 +491,40 @@ func parseIP(host string) (netip.Addr, bool) {
 	return ip, err == nil
 }
 
-// resolve returns the first IPv4 address of a host name target.
+// resolve returns an IPv4 address of a host name target: the last one
+// while the lookup still gives it, as a name with several may give them
+// in another order each time, else the first.
 func (r *Resolver) resolve(ctx context.Context, h hostPort) (netip.AddrPort, error) {
 	addrs, err := r.lookup(ctx, h.name)
 	if err != nil {
 		return netip.AddrPort{}, err
 	}
 
+	r.mu.Lock()
+	prev := r.last[h].addr
+	r.mu.Unlock()
+
+	first := netip.AddrPort{}
+
 	for _, a := range addrs {
-		if a = a.Unmap(); a.Is4() {
-			return netip.AddrPortFrom(a, h.port), nil
+		a = a.Unmap()
+		if !a.Is4() {
+			continue
+		}
+
+		addr := netip.AddrPortFrom(a, h.port)
+		if addr == prev {
+			return addr, nil
+		}
+
+		if !first.IsValid() {
+			first = addr
 		}
 	}
 
-	return netip.AddrPort{}, errNoIPv4
+	if !first.IsValid() {
+		return netip.AddrPort{}, errNoIPv4
+	}
+
+	return first, nil
 }

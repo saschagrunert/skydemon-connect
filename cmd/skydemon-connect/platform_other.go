@@ -9,10 +9,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // prepare has nothing to do outside Windows.
-func prepare() {}
+func prepare() error { return nil }
 
 // Outside Windows there is no simulator; the console mode is useful with
 // -demo for testing.
@@ -29,7 +30,10 @@ func run(c *config) int {
 
 // onSessionEnd has no session end to wait for outside Windows: SIGTERM
 // covers it.
-func onSessionEnd(func()) {}
+func onSessionEnd(func()) error { return nil }
+
+// addrInUse reports whether err is of a port another program listens on.
+func addrInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 
 // watchMSFS has no MSFS to watch outside Windows.
 func watchMSFS(ctx context.Context, _ *log.Logger) (context.Context, bool) { return ctx, false }

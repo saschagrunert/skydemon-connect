@@ -53,8 +53,9 @@ uploads the assets to the draft and publishes it. Don't publish or delete the re
 by hand: releases are immutable, so a published one takes no assets, and a
 deleted one's tag can't be released again.
 
-To bump the MSFS SDK, golangci-lint, Prettier, node or Go, see the
-comments at the top of the Makefile and in `.github/workflows/ci.yml`;
-Dependabot covers the actions, go-winres and govulncheck. GitHub turns off
+To bump the MSFS SDK, golangci-lint, Prettier, node, Go, zizmor or
+Chocolatey's make and unzip, see the comments at the top of the Makefile
+and in `.github/workflows/ci.yml`; Dependabot covers the actions, go-winres
+and govulncheck. GitHub turns off
 scheduled workflows after 60 days without activity in the repository;
 re-enable the weekly `ci` run in the Actions tab if it was.

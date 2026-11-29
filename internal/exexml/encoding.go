@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
 )
 
 // encoding remembers how exe.xml was stored, to write it back the same way.
@@ -31,49 +33,17 @@ const (
 func (e encoding) holds(r rune) bool {
 	switch e {
 	case cp1252:
-		_, ok := to1252(r)
+		_, ok := charset.To1252(r)
 
 		return ok
 	case latin1:
-		return r < high1252 || r >= latin1Start && r <= maxByte
+		return charset.InLatin1(r)
 	case bytewise:
 		return r < utf8.RuneSelf
 	case utf8Plain, utf8WithBOM:
 	}
 
 	return true
-}
-
-// Windows-1252's bytes from high1252 to below latin1Start have characters
-// of their own; the others are the character of the same value.
-const (
-	high1252    = 0x80
-	latin1Start = 0xA0
-)
-
-// from1252 returns the characters of Windows-1252's bytes high1252 to
-// latin1Start-1. The five bytes Windows-1252 leaves undefined are the
-// character of the same value, so that every byte reads back as it was.
-func from1252() [latin1Start - high1252]rune {
-	return [...]rune{
-		'€', 0x81, '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', 0x8D, 'Ž', 0x8F,
-		0x90, '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', 0x9D, 'ž', 'Ÿ',
-	}
-}
-
-// to1252 returns r's Windows-1252 byte, if it has one.
-func to1252(r rune) (byte, bool) {
-	if r < high1252 || r >= latin1Start && r <= maxByte {
-		return byte(r), true //nolint:gosec // r <= maxByte, checked above
-	}
-
-	for i, c := range from1252() {
-		if c == r {
-			return byte(high1252 + i), true
-		}
-	}
-
-	return 0, false
 }
 
 // Byte order marks.
@@ -103,47 +73,19 @@ func decode(b []byte) (string, encoding, error) {
 		declared = strings.ToLower(string(m[1]))
 	}
 
-	switch declared {
-	case "windows-1252", "cp1252":
-		return Decode1252(b), cp1252, nil
-	case "iso-8859-1", "iso8859-1", "latin1", "latin-1":
-		return bytesToRunes(b), latin1, nil
-	case "", "utf-8", "utf8":
+	switch {
+	case charset.Is1252(declared):
+		return charset.Decode1252(b), cp1252, nil
+	case charset.IsLatin1(declared):
+		return charset.DecodeLatin1(b), latin1, nil
+	case declared == "", declared == "utf-8", declared == "utf8":
 		if utf8.Valid(b) {
 			return string(b), utf8Plain, nil
 		}
 	}
 
 	// Declared otherwise, e.g. Windows-1250, or not valid UTF-8.
-	return bytesToRunes(b), bytewise, nil
-}
-
-// Decode1252 reads b as Windows-1252, the ANSI code page of western
-// Windows, in which MSFS may write its settings: each byte becomes its
-// Windows-1252 character, which encode maps back.
-func Decode1252(b []byte) string {
-	high := from1252()
-	r := make([]rune, len(b))
-
-	for i, c := range b {
-		r[i] = rune(c)
-		if c >= high1252 && c < latin1Start {
-			r[i] = high[c-high1252]
-		}
-	}
-
-	return string(r)
-}
-
-// bytesToRunes maps each byte to the character of the same value, which
-// encode maps back.
-func bytesToRunes(b []byte) string {
-	r := make([]rune, len(b))
-	for i, c := range b {
-		r[i] = rune(c)
-	}
-
-	return string(r)
+	return charset.DecodeLatin1(b), bytewise, nil
 }
 
 func (e encoding) encode(doc string) ([]byte, error) {
@@ -152,7 +94,7 @@ func (e encoding) encode(doc string) ([]byte, error) {
 		out := make([]byte, 0, len(doc))
 
 		for _, r := range doc {
-			c, ok := to1252(r)
+			c, ok := charset.To1252(r)
 			if !ok {
 				return nil, fmt.Errorf("%w: %q", errNotEncodable, r)
 			}

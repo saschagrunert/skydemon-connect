@@ -69,26 +69,47 @@ type reopening struct {
 	err      error
 	next     time.Time
 	timeouts int // writes in a row that timed out without writing a byte
-	mu       sync.Mutex
-	closed   bool
+	// cut is set when a write timed out partway: the next starts on a new
+	// line, so that the sentence cut off doesn't run into it. Only Write,
+	// which has one caller at a time, uses it.
+	cut    bool
+	mu     sync.Mutex
+	closed bool
 }
 
 func newReopening(open func() (io.WriteCloser, error)) *reopening {
 	return &reopening{open: open}
 }
 
+// newLine ends a line cut off.
+const newLine = "\r\n"
+
 // Write writes b to the port. It doesn't hold the lock while the port
 // writes, so that Close never waits for a write blocked in the driver.
+// After a write that timed out partway, it starts with a new line; n
+// counts b's bytes only.
 func (r *reopening) Write(b []byte) (int, error) {
 	w, err := r.port()
 	if err != nil {
 		return 0, err
 	}
 
-	n, err := w.Write(b)
+	out := b
+	if r.cut {
+		out = append([]byte(newLine), b...)
+	}
+
+	n, err := w.Write(out)
 	r.done(w, n, err)
 
-	return n, err
+	switch {
+	case err == nil:
+		r.cut = false
+	case n > 0:
+		r.cut = n < len(out)
+	}
+
+	return max(n-(len(out)-len(b)), 0), err
 }
 
 // Close closes the port. A write in progress is cancelled, not waited for.

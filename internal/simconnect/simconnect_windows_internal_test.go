@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -40,8 +41,15 @@ func TestLoadDLLNotFound(t *testing.T) {
 	_, err := loadDLL([]string{missing})
 
 	var setup *setupError
-	if !errors.As(err, &setup) || !errors.Is(setup.user, errNotFound) {
+	if !errors.As(err, &setup) || !errors.Is(setup.user, errNotFound) ||
+		!strings.Contains(err.Error(), "looked in "+missing) {
 		t.Errorf("got %v, want errNotFound", err)
+	}
+
+	// Without a place to look, the log says so.
+	_, err = loadDLL(nil)
+	if err == nil || !strings.HasSuffix(err.Error(), "; no candidate paths") {
+		t.Errorf("no candidates: %v", err)
 	}
 }
 

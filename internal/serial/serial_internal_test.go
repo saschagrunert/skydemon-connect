@@ -275,6 +275,51 @@ func TestReopeningKeepsPortOnShortWrite(t *testing.T) {
 	}
 }
 
+// After a write that timed out partway, the next starts on a new line:
+// the sentence cut off doesn't run into it. Its count is of its own bytes.
+func TestReopeningNewLineAfterCut(t *testing.T) {
+	t.Parallel()
+
+	p := &cuttingPort{cut: true}
+	r := newReopening(func() (io.WriteCloser, error) { return p, nil })
+
+	for i, want := range []struct {
+		n   int
+		err error
+	}{{4, io.ErrShortWrite}, {8, nil}, {8, nil}} {
+		n, err := r.Write([]byte("$GPRMC\r\n"))
+		if n != want.n || !errors.Is(err, want.err) {
+			t.Errorf("write %d: %d, %v", i, n, err)
+		}
+	}
+
+	if got := string(p.wire); got != "$GPR\r\n$GPRMC\r\n$GPRMC\r\n" {
+		t.Errorf("on the wire %q", got)
+	}
+}
+
+// cuttingPort writes half of a write and times out while cut, then only
+// the first time.
+type cuttingPort struct {
+	wire []byte
+	cut  bool
+}
+
+func (p *cuttingPort) Write(b []byte) (int, error) {
+	if p.cut {
+		p.cut = false
+		p.wire = append(p.wire, b[:len(b)/2]...)
+
+		return len(b) / 2, io.ErrShortWrite
+	}
+
+	p.wire = append(p.wire, b...)
+
+	return len(b), nil
+}
+
+func (*cuttingPort) Close() error { return nil }
+
 type shortPort struct{ closed bool }
 
 func (*shortPort) Write(b []byte) (int, error) { return len(b) - 1, io.ErrShortWrite }

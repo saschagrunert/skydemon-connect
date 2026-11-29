@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -78,4 +79,68 @@ func TestRunConsole(t *testing.T) {
 			t.Errorf("output %q", got)
 		}
 	})
+}
+
+// sessionEndOf is a sessionEnd that hands its fn to ends, if given, and
+// returns err.
+func sessionEndOf(ends chan<- func(), err error) func(func()) error {
+	return func(fn func()) error {
+		if ends != nil {
+			ends <- fn
+		}
+
+		return err
+	}
+}
+
+// The session's end stops the console, and its call returns only once the
+// console did: Windows may end the process as soon as it returns.
+func TestUntilInterruptSessionEnd(t *testing.T) {
+	t.Parallel()
+
+	var out testutil.Buffer
+
+	ends := make(chan func(), 1)
+	stopped := make(chan struct{})
+	console := func(ctx context.Context) error {
+		<-ctx.Done()
+		close(stopped)
+
+		return ctx.Err()
+	}
+
+	result := make(chan error, 1)
+
+	go func() { result <- untilInterrupt(&out, sessionEndOf(ends, nil), console) }()
+
+	(<-ends)()
+
+	select {
+	case <-stopped:
+	default:
+		t.Error("the session end returned before the console stopped")
+	}
+
+	err := <-result
+	if !errors.Is(err, context.Canceled) || out.String() != "" {
+		t.Errorf("err %v, output %q", err, out.String())
+	}
+}
+
+// Without a notice of the session's end, the console runs all the same,
+// and says so.
+func TestUntilInterruptNoSessionEnd(t *testing.T) {
+	t.Parallel()
+
+	var out testutil.Buffer
+
+	err := untilInterrupt(
+		&out,
+		sessionEndOf(nil, errSim),
+		func(context.Context) error { return nil },
+	)
+	if err != nil ||
+		!strings.Contains(out.String(), "console: logoff and shutdown end it at once: no sim\n") {
+		t.Errorf("err %v, output %q", err, out.String())
+	}
 }

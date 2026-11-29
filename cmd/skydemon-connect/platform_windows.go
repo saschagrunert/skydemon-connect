@@ -4,11 +4,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"syscall"
 
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -20,8 +22,15 @@ const tempDirText = "SkyDemonConnect is running from inside the zip or a tempora
 	` Extract the zip to a folder of its own first, e.g. %LOCALAPPDATA%\Programs\SkyDemonConnect.`
 
 // prepare restricts where DLLs are loaded from, before anything, e.g. the
-// -help message box, loads one.
-func prepare() { win.RestrictDLLSearch() }
+// -help message box, loads one, and returns why it couldn't.
+func prepare() error {
+	err := win.RestrictDLLSearch()
+	if err != nil {
+		return fmt.Errorf("DLLs not restricted to System32: %w", err)
+	}
+
+	return nil
+}
 
 // run starts the tray, or a console window with -console. The binary is
 // built for the GUI subsystem, so without -console no window appears.
@@ -80,6 +89,14 @@ func logAlreadyRunning(exe string) {
 	_ = f.Close()
 }
 
+// addrInUse reports whether err is of a port another program listens on:
+// Winsock's WSAEADDRINUSE, which syscall.EADDRINUSE is not on Windows.
+func addrInUse(err error) bool {
+	const wsaeAddrInUse = 10048
+
+	return errors.Is(err, syscall.Errno(wsaeAddrInUse))
+}
+
 // watchMSFS returns a context that is done when MSFS, which started this
 // copy with -auto, exits, and whether MSFS is watched.
 func watchMSFS(ctx context.Context, l *log.Logger) (context.Context, bool) {
@@ -89,8 +106,15 @@ func watchMSFS(ctx context.Context, l *log.Logger) (context.Context, bool) {
 // onSessionEnd calls fn at logoff or shutdown, before Windows ends the
 // process. Without it, which only a failing window leads to, the app is
 // ended as before: the sim's session times out, the COM port is closed by
-// Windows.
-func onSessionEnd(fn func()) { _ = win.OnSessionEnd(fn) }
+// Windows. It returns why it can't.
+func onSessionEnd(fn func()) error {
+	err := win.OnSessionEnd(fn)
+	if err != nil {
+		return fmt.Errorf("session end: %w", err)
+	}
+
+	return nil
+}
 
 // runConsoleWindow runs the console mode in a console window of its own.
 // Errors are shown in a message box too: the window closes on exit.
