@@ -580,7 +580,7 @@ test("routeHtml: the pilot log with planned, live and passed columns", () => {
   };
   const html = routeHtml(d, live);
   for (const text of [
-    "<td>Track °T</td><td>Dist NM</td><td>TAS kt</td>",
+    "<td>Leg alt</td><td>Track °T</td><td>Dist NM</td><td>TAS kt</td>",
     "<td>Leg fuel L</td>",
     "<td>Fuel left L</td>",
     "<td>FL55</td>",
