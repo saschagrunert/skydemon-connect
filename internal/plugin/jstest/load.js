@@ -5,7 +5,11 @@
  * runs at once and keeps its functions to itself. load runs one in a
  * context of its own, with stand-ins for the sim's globals, and hands out
  * the functions and classes of its scope that a test names: the script
- * runs as it does in the sim, with one line added at its end.
+ * runs as it does in the sim, with one line added at its end. That line
+ * is the same for every load: node merges the coverage of every load of
+ * a script, in one test file's process or across them, by the script's
+ * ranges, and with a line of its own each the ranges would differ and
+ * the last load's counts win, also for lines it never ran.
  */
 "use strict";
 
@@ -15,6 +19,9 @@ const vm = require("node:vm");
 
 const HTML_UI = path.join(__dirname, "..", "package", "html_ui");
 const END = "})();";
+// The line added before END: a getter of the script's names by direct
+// eval, which sees the scope it is in.
+const GETTER = "globalThis.__get = (__name) => eval(__name);\n";
 
 /** Messages logged, by console method: { log: [], error: [] }. */
 function quietConsole() {
@@ -38,12 +45,7 @@ function load(file, globals, names) {
   if (end < 0) {
     throw new Error(file + ": no " + END + " at its end");
   }
-  const code =
-    src.slice(0, end) +
-    "globalThis.__exports = { " +
-    names.join(", ") +
-    " };\n" +
-    src.slice(end);
+  const code = src.slice(0, end) + GETTER + src.slice(end);
   const context = vm.createContext(
     Object.assign(
       {
@@ -57,7 +59,8 @@ function load(file, globals, names) {
   );
   context.window = context;
   vm.runInContext(code, context, { filename: path.join(HTML_UI, file) });
-  return context.__exports;
+  const get = context.__get;
+  return get && Object.fromEntries(names.map((name) => [name, get(name)]));
 }
 
 /** A SimVar of the values given by name, 0 for any other. */
