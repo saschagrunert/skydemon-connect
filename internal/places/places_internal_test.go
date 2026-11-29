@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -23,6 +24,9 @@ func northOf(name string, lat, lon, dist float64) Place {
 func eastOf(name string, lat, lon, dist float64) Place {
 	return place(name, lat, lon+dist/(6371008.8*math.Pi/180*math.Cos(lat*math.Pi/180)))
 }
+
+// northM is dist metres north in degrees.
+func northM(dist float64) float64 { return northOf("", 0, 0, dist).Lat }
 
 // place is a Place at lat, lon.
 func place(name string, lat, lon float64) Place { return Place{Name: name, Lat: lat, Lon: lon} }
@@ -65,8 +69,8 @@ func TestRoundTrip(t *testing.T) {
 
 	list := []Place{
 		place("Testhausen", 50.12345, 8.54321),
-		place("Mühlwiese an der Probe", -33.9, 151.2),
-		place("Ελληνικό", 37.9, 23.7),
+		{Name: "Mühlwiese an der Probe", Lat: -33.9, Lon: 151.2, Country: "AU", Kind: KindPlace},
+		{Name: "Ελληνικό", Lat: 37.9, Lon: 23.7, Country: "GR", Kind: KindSeat},
 		place("X", 90, -180),
 	}
 
@@ -77,7 +81,8 @@ func TestRoundTrip(t *testing.T) {
 
 	for _, want := range list {
 		got, m, ok := p.Nearest(want.Lat, want.Lon, 10)
-		if !ok || got.Name != want.Name || m > 0.01 {
+		if !ok || got.Name != want.Name || got.Country != want.Country ||
+			got.Kind != want.Kind || m > 0.01 {
 			t.Errorf("%q: %+v, %.2f m, %v", want.Name, got, m, ok)
 		}
 	}
@@ -101,6 +106,9 @@ func TestWriteRefuses(t *testing.T) {
 		{place("North", 90.1, 8)},
 		{place("East", 50, 180.1)},
 		{place("Nowhere", math.NaN(), 8)},
+		{{Name: "Kleinland", Lat: 50, Lon: 8, Country: "at", Kind: KindPlace}},
+		{{Name: "Dreiland", Lat: 50, Lon: 8, Country: "ATX", Kind: KindPlace}},
+		{{Name: "Andersort", Lat: 50, Lon: 8, Country: "AT", Kind: kinds}},
 	} {
 		err := Write(&bytes.Buffer{}, testOrigin(), list)
 		if !errors.Is(err, errBad) {
@@ -121,8 +129,16 @@ func TestWriteRefuses(t *testing.T) {
 }
 
 // file is a places file's content, before gzip: n places of name at
-// lat, lon, in 1e-5 degrees.
+// lat, lon, in 1e-5 degrees, in Austria, the second, if any, a
+// municipality's seat.
 func file(magicText string, ver uint16, n uint32, lat, lon int32, name string) []byte {
+	return fileOf(magicText, ver, n, lat, lon, name, "AT", byte(KindLocalSeat))
+}
+
+// fileOf is file with each place in country, the second of kind.
+func fileOf(
+	magicText string, ver uint16, n uint32, lat, lon int32, name, country string, kind byte,
+) []byte {
 	b := []byte(magicText)
 	b = binary.BigEndian.AppendUint16(b, ver)
 	b = append(b, 3, 's', 'r', 'c', 1, 'd', 2, 'a', 'b')
@@ -139,6 +155,19 @@ func file(magicText string, ver uint16, n uint32, lat, lon int32, name string) [
 	for range n {
 		b = append(b, byte(len(name)))
 		b = append(b, name...)
+	}
+
+	for range n {
+		b = append(b, country...)
+	}
+
+	for i := range n {
+		k := byte(KindPlace)
+		if i == 1 {
+			k = kind
+		}
+
+		b = append(b, k)
 	}
 
 	return b
@@ -176,8 +205,12 @@ func TestDecodeBad(t *testing.T) {
 	}
 
 	for name, b := range map[string][]byte{
-		"magic":            file("SDCPLAC_", version, 2, 0, 0, "Ort"),
-		"version":          file(magic, version+1, 2, 0, 0, "Ort"),
+		"magic":   file("SDCPLAC_", version, 2, 0, 0, "Ort"),
+		"version": file(magic, version+1, 2, 0, 0, "Ort"),
+		// Version 1, before the countries and kinds, as it was written.
+		"version 1":        file(magic, 1, 2, 0, 0, "Ort")[:len(file(magic, 1, 2, 0, 0, "Ort"))-6],
+		"country":          fileOf(magic, version, 2, 0, 0, "Ort", "at", 0),
+		"kind":             fileOf(magic, version, 2, 0, 0, "Ort", "AT", byte(kinds)),
 		"latitude":         file(magic, version, 2, 9_000_001, 0, "Ort"),
 		"longitude":        file(magic, version, 2, 0, -18_000_001, "Ort"),
 		"no name":          file(magic, version, 2, 0, 0, ""),
@@ -186,7 +219,7 @@ func TestDecodeBad(t *testing.T) {
 		"after":            append(slicesClone(good), 0),
 		"huge count": binary.BigEndian.AppendUint32(file(magic, version, 0, 0, 0, "")[:len(magic)+2+9],
 			math.MaxUint32),
-		"too many": file(magic, version, maxPlaces+1, 0, 0, "O"),
+		"too many": file(magic, version, MaxPlaces+1, 0, 0, "O"),
 		"empty":    nil,
 	} {
 		_, err := decode(gzipped(t, b))
@@ -356,5 +389,314 @@ func TestNearestAll(t *testing.T) {
 
 	if found < 100 || found == 500 {
 		t.Errorf("%d of 500 found: too few near and far to tell", found)
+	}
+}
+
+// Of gives the places as Load of their file would, or the error Write
+// would.
+func TestOf(t *testing.T) {
+	t.Parallel()
+
+	p, err := Of(Origin{Source: "GeoNames AT", Date: "2026-11-29", SHA256: "ab"}, []Place{
+		{Name: "Moosbichl", Lat: 47.23456, Lon: 13.34567, Country: "AT", Kind: KindSection},
+	})
+	if err != nil || p.Source != "GeoNames AT" || p.Len() != 1 {
+		t.Fatalf("%v, %+v", err, p)
+	}
+
+	if got, _, ok := p.Nearest(47.23456, 13.34567, 1); !ok || got.Name != "Moosbichl" ||
+		got.Country != "AT" || got.Kind != KindSection {
+		t.Errorf("%+v, %v", got, ok)
+	}
+
+	_, err = Of(testOrigin(), []Place{place("", 50, 8)})
+	if !errors.Is(err, errBad) {
+		t.Errorf("no name: %v", err)
+	}
+}
+
+// Within are the places within the distance, of the countries asked for,
+// nearest first.
+func TestWithin(t *testing.T) {
+	t.Parallel()
+
+	lat, lon := 47.5, 13.0
+	inCountry := func(pl Place, country string) Place {
+		pl.Country = country
+
+		return pl
+	}
+
+	p := loaded(t, []Place{
+		inCountry(northOf("Drüben", lat, lon, 900), "DE"),
+		inCountry(northOf("Hüben", lat, lon, 300), "AT"),
+		inCountry(eastOf("Mitte", lat, lon, 10), "AT"),
+		inCountry(eastOf("Weit", lat, lon, 1500), "AT"),
+	})
+
+	names := func(near []Near) []string {
+		out := make([]string, 0, len(near))
+		for _, n := range near {
+			out = append(out, n.Name)
+		}
+
+		return out
+	}
+
+	if got := names(p.Within(lat, lon, 1000, nil)); !slices.Equal(got,
+		[]string{"Mitte", "Hüben", "Drüben"}) {
+		t.Errorf("all: %v", got)
+	}
+
+	austria := func(c string) bool { return c == "AT" }
+	if got := p.Within(lat, lon, 1000, austria); len(got) != 2 || got[1].Name != "Hüben" ||
+		math.Abs(got[1].M-300) > 1 {
+		t.Errorf("Austria's: %+v", got)
+	}
+
+	if got := p.Within(lat, lon, math.Inf(1), nil); len(got) != 4 {
+		t.Errorf("capped: %+v", got)
+	}
+
+	for _, none := range [][]Near{
+		p.Within(math.NaN(), lon, 1000, nil),
+		p.Within(lat, lon, -1, nil),
+		(*Places)(nil).Within(lat, lon, 1000, nil),
+	} {
+		if len(none) != 0 {
+			t.Errorf("none: %+v", none)
+		}
+	}
+}
+
+// Best is the nearest place, unless a seat is at it, a capital or the
+// like is a little farther, or it is a section of a place, with a
+// capital or the like near, or a municipality's seat a little farther; a
+// seat never gives way. All made up, and at the distances of real cases:
+// a capital 80 m beyond its old town; hamlets at their municipalities'
+// seats; and a town 102 m from its municipality's seat and 206 m from
+// the village, 110 m from the seat, which a map names.
+func TestBest(t *testing.T) {
+	t.Parallel()
+
+	lat, lon := 47.12345, 13.54321
+	kindOf := func(pl Place, kind Kind) Place {
+		pl.Kind = kind
+
+		return pl
+	}
+
+	for _, tc := range []struct {
+		name   string
+		places []Place
+		want   string
+	}{
+		{"none", nil, ""},
+		{"alone", []Place{northOf("Schwarzdorf", lat, lon, 31)}, "Schwarzdorf"},
+		{"a seat alone", []Place{kindOf(northOf("Amtsdorf", lat, lon, 31), KindLocalSeat)}, "Amtsdorf"},
+		{
+			"a capital, not its old town 80 m away",
+			[]Place{
+				kindOf(eastOf("Hauptstadt", lat, lon, 40), KindSeat),
+				kindOf(eastOf("Altstadt", lat, lon, 120), KindSection),
+			},
+			"Hauptstadt",
+		},
+		{
+			"a capital, though its old town is nearer",
+			[]Place{
+				kindOf(eastOf("Hauptstadt", lat, lon, 400), KindSeat),
+				kindOf(eastOf("Altstadt", lat, lon, 50), KindSection),
+				eastOf("Vorort", lat, lon, 700),
+			},
+			"Hauptstadt",
+		},
+		{
+			"a capital, though a village is a little nearer",
+			[]Place{
+				kindOf(eastOf("Hauptstadt", lat, lon, 160), KindSeat),
+				eastOf("Gasse", lat, lon, 30),
+			},
+			"Hauptstadt",
+		},
+		{
+			"a village much nearer than a capital",
+			[]Place{kindOf(eastOf("Hauptstadt", lat, lon, 400), KindSeat), eastOf("Gasse", lat, lon, 30)},
+			"Gasse",
+		},
+		{
+			"a municipality's seat, not a capital a little farther",
+			[]Place{
+				kindOf(eastOf("Amtsdorf", lat, lon, 30), KindLocalSeat),
+				kindOf(eastOf("Hauptstadt", lat, lon, 100), KindSeat),
+			},
+			"Amtsdorf",
+		},
+		{
+			"a village, not a municipality's seat a little farther",
+			[]Place{eastOf("Gasse", lat, lon, 30), kindOf(eastOf("Amtsdorf", lat, lon, 100), KindLocalSeat)},
+			"Gasse",
+		},
+		{
+			"a municipality's seat, not the hamlet at it",
+			[]Place{
+				northOf("Weiler", lat, lon, 20), kindOf(northOf("Amtsdorf", lat, lon, 20), KindLocalSeat),
+				northOf("Fernweiler", lat, lon, 20+160),
+			},
+			"Amtsdorf",
+		},
+		{
+			"a municipality's seat, not the hamlet a little nearer, nor a village beyond",
+			[]Place{
+				northOf("Weiler", lat, lon, 0), kindOf(northOf("Amtsdorf", lat, lon, 30), KindLocalSeat),
+				northOf("Anderdorf", lat, lon, 150),
+			},
+			"Amtsdorf",
+		},
+		{
+			"a municipality's seat, not the village a map names",
+			[]Place{
+				kindOf(eastOf("Großgemeinde", lat, lon, 102), KindLocalSeat),
+				// 206 m from the town, 110 m from the seat.
+				eastOf("Talheim im Tale", lat+northM(51), lon, 200), eastOf("Weiter", lat, lon, 340),
+			},
+			"Großgemeinde",
+		},
+		{
+			"a municipality's seat, not its section a little nearer",
+			[]Place{
+				kindOf(eastOf("Marktort", lat, lon, 130), KindLocalSeat),
+				kindOf(eastOf("Marktort-Süd", lat, lon, 30), KindSection),
+			},
+			"Marktort",
+		},
+		{
+			"a village made part of a municipality, not its seat farther",
+			[]Place{
+				kindOf(eastOf("Marktort", lat, lon, 400), KindLocalSeat),
+				kindOf(eastOf("Eingemeindet", lat, lon, 30), KindSection),
+			},
+			"Eingemeindet",
+		},
+		{
+			"a village nearer than the seat",
+			[]Place{kindOf(eastOf("Großgemeinde", lat, lon, 200), KindLocalSeat), eastOf("Talheim", lat, lon, 90)},
+			"Talheim",
+		},
+		{
+			"seats only",
+			[]Place{
+				kindOf(eastOf("Amt", lat, lon, 200), KindLocalSeat),
+				kindOf(eastOf("Gemeinde", lat, lon, 100), KindLocalSeat),
+			},
+			"Gemeinde",
+		},
+	} {
+		// In either order: the same.
+		for _, list := range [][]Place{tc.places, reversed(tc.places)} {
+			near := []Near(nil)
+			if len(list) > 0 {
+				near = loaded(t, list).Within(lat, lon, 1000, nil)
+			}
+
+			got := ""
+			if i := Best(near); i >= 0 {
+				got = near[i].Name
+			}
+
+			if got != tc.want {
+				t.Errorf("%s: %q", tc.name, got)
+			}
+		}
+	}
+}
+
+// reversed is a copy of list in reverse order.
+func reversed[T any](list []T) []T {
+	out := slices.Clone(list)
+	slices.Reverse(out)
+
+	return out
+}
+
+// Best's distances hold to the metre: a seat 50 m from the nearest place
+// isn't at it, a capital or a municipality's seat by a section 150 m
+// farther is the town; places as near go by kind, then by name, in any
+// order.
+func TestBestEdges(t *testing.T) {
+	t.Parallel()
+
+	// latFifty is exactly 50 m north of the equator, as DistanceM has it.
+	const latFifty = 0.00044966018186226901
+
+	if m := position.DistanceM(0, 13, latFifty, 13); m != CoincideM {
+		t.Fatalf("%v m, not %v", m, CoincideM)
+	}
+
+	near := func(name string, kind Kind, m, lat float64) Near {
+		return Near{Name: name, Lat: lat, Lon: 13, Country: "AT", Kind: kind, M: m}
+	}
+
+	for _, tc := range []struct {
+		name string
+		near []Near
+		want string
+	}{
+		{
+			"a seat 50 m from the place",
+			[]Near{near("Gasse", KindPlace, 10, 0), near("Amt", KindLocalSeat, 60, latFifty)},
+			"Gasse",
+		},
+		{
+			"a seat a little less than 50 m from it",
+			[]Near{near("Gasse", KindPlace, 10, 0), near("Amt", KindLocalSeat, 59, latFifty*0.99)},
+			"Amt",
+		},
+		{
+			"a capital 150 m farther",
+			[]Near{near("Gasse", KindPlace, 10, 0), near("Hauptstadt", KindSeat, 160, 1)},
+			"Hauptstadt",
+		},
+		{
+			"a capital a little more than 150 m farther",
+			[]Near{near("Gasse", KindPlace, 10, 0), near("Hauptstadt", KindSeat, 160.001, 1)},
+			"Gasse",
+		},
+		{
+			"a municipality's seat 150 m beyond a section",
+			[]Near{near("Viertel", KindSection, 10, 0), near("Amt", KindLocalSeat, 160, 1)},
+			"Amt",
+		},
+		{
+			"a municipality's seat a little more than 150 m beyond a section",
+			[]Near{near("Viertel", KindSection, 10, 0), near("Amt", KindLocalSeat, 160.001, 1)},
+			"Viertel",
+		},
+		{
+			"as near: by name",
+			[]Near{near("Bdorf", KindPlace, 10, 0), near("Adorf", KindPlace, 10, 0)},
+			"Adorf",
+		},
+		{
+			"as near: a village before a section",
+			[]Near{near("Aviertel", KindSection, 10, 0), near("Bdorf", KindPlace, 10, 0)},
+			"Bdorf",
+		},
+		{
+			"as near: a capital before a municipality's seat",
+			[]Near{near("Amt", KindLocalSeat, 10, 0), near("Hauptstadt", KindSeat, 10, 0)},
+			"Hauptstadt",
+		},
+	} {
+		for _, list := range [][]Near{tc.near, reversed(tc.near)} {
+			got := ""
+			if i := Best(list); i >= 0 {
+				got = list[i].Name
+			}
+
+			if got != tc.want {
+				t.Errorf("%s: %q", tc.name, got)
+			}
+		}
 	}
 }

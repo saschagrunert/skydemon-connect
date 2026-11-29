@@ -11,11 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/geonames"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
 )
 
-// geonames is a line as GeoNames writes one, of 19 columns.
-func geonames(name, ascii, lat, lon string) string {
+// geoNamesLine is a line as GeoNames writes one, of 19 columns.
+func geoNamesLine(name, ascii, lat, lon string) string {
 	return strings.Join([]string{
 		"1", name, ascii, "", lat, lon, "P", "PPL", "QQ", "", "01", "", "", "",
 		"600", "", "300", "Europe/Berlin", "2026-01-01",
@@ -64,19 +65,19 @@ func TestRun(t *testing.T) {
 	long := strings.Repeat("Langer Ortsname ", 5)
 
 	lines := []string{
-		geonames("Testhausen", "Testhausen", "50.12345", "8.54321"),
-		geonames("Mühlwiese", "Muehlwiese", "50.2", "8.6"),
+		geoNamesLine("Testhausen", "Testhausen", "50.12345", "8.54321"),
+		geoNamesLine("Mühlwiese", "Muehlwiese", "50.2", "8.6"),
 		// Another script: the ASCII name makes the ident.
-		geonames("Тестово", "Testovo", "42.7", "23.3"),
-		geonames(long, long, "50.3", "8.7"),
-		geonames("Zeilen\x01bruch", "", "-33.9", "151.2"),
+		geoNamesLine("Тестово", "Testovo", "42.7", "23.3"),
+		geoNamesLine(long, long, "50.3", "8.7"),
+		geoNamesLine("Zeilen\x01bruch", "", "-33.9", "151.2"),
 		// Not places.
 		"",
 		"1\tKurz",
-		geonames("Nordwärts", "", "90.5", "8"),
-		geonames("Ostwärts", "", "50", "181"),
-		geonames("Keinort", "", "x", "8"),
-		geonames("", "", "50", "8"),
+		geoNamesLine("Nordwärts", "", "90.5", "8"),
+		geoNamesLine("Ostwärts", "", "50", "181"),
+		geoNamesLine("Keinort", "", "x", "8"),
+		geoNamesLine("", "", "50", "8"),
 	}
 	writeZip(t, input, "cities500.txt", strings.Join(lines, "\n")+"\n",
 		time.Date(2026, 11, 29, 4, 35, 0, 0, time.UTC))
@@ -116,32 +117,8 @@ func TestRun(t *testing.T) {
 		{-33.9, 151.2, "Zeilenbruch"},
 	} {
 		got, m, ok := p.Nearest(want.lat, want.lon, 1)
-		if !ok || got.Name != want.name || m > 0.01 {
+		if !ok || got.Name != want.name || got.Country != "QQ" || m > 0.01 {
 			t.Errorf("%f, %f: %q, %.2f m, %v", want.lat, want.lon, got.Name, m, ok)
-		}
-	}
-}
-
-// A place's name is GeoNames' name, else its ASCII name where only that
-// makes an ident, or one with a letter; where neither does, still its
-// name, which names the town though its ident stays numbered.
-func TestNameOf(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct{ name, ascii, want string }{
-		{"Mühlwiese", "Muehlwiese", "Mühlwiese"},
-		{"Тестово", "Testovo", "Testovo"},
-		{"Тестово-2", "Testovo-2", "Testovo-2"},
-		{"Тестово-2", "", "Тестово-2"},
-		{"Тестово-2", "2", "Тестово-2"},
-		{"Mühlwiese-2", "Muehlwiese-2", "Mühlwiese-2"},
-		{"Αθήνα", "", "Αθήνα"},
-		{"Αθήνα", "!?", "Αθήνα"},
-		{" \x01 ", "-", ""},
-		{"", "", ""},
-	} {
-		if got := nameOf(tc.name, tc.ascii); got != tc.want {
-			t.Errorf("%q, %q: %q, want %q", tc.name, tc.ascii, got, tc.want)
 		}
 	}
 }
@@ -157,7 +134,7 @@ func TestRunFails(t *testing.T) {
 	writeZip(t, other, "readme.txt", "no places", time.Now())
 
 	_, err := run(other, out)
-	if !errors.Is(err, errNoText) {
+	if !errors.Is(err, geonames.ErrNoText) {
 		t.Errorf("no text: %v", err)
 	}
 

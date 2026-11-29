@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
+	"github.com/saschagrunert/skydemon-connect/internal/geonames"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
@@ -68,9 +69,8 @@ type routeEnv struct {
 	retry, exitWait time.Duration
 	// namer names the routes' points, nil for none: openAIPNamer's.
 	namer func(*log.Logger) *routeserver.Namer
-	// towns names the routes' towns as they are read, nil for none:
-	// townNamer's.
-	towns func(*log.Logger) func([]routeserver.Point) []routeserver.Name
+	// towns names the routes' towns, nil for none: townNamer's.
+	towns func(*log.Logger) *townNames
 }
 
 // runRoutes brings the plugin up to date in each MSFS 2024 installation,
@@ -85,8 +85,8 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		namer: func(l *log.Logger) *routeserver.Namer {
 			return openAIPNamer(appDir(), os.Getenv, airportsOf(links.forms), l)
 		},
-		towns: func(l *log.Logger) func([]routeserver.Point) []routeserver.Name {
-			return townNamer(placesPath(), l)
+		towns: func(l *log.Logger) *townNames {
+			return townNamer(placesPath(), appDir(), geonames.BaseURL, l)
 		},
 	})
 }
@@ -131,19 +131,21 @@ func runRoutesWith(
 
 	srv := routeserver.New(dir, id, l)
 
-	// The towns' names are on this PC, and go with a route at once.
+	// The towns' names of the places bundled go with a route at once,
+	// those of their countries' places later, apart from openAIP's, which
+	// go first.
+	namers := []*routeserver.Namer{namerOf(env, l)}
 	if env.towns != nil {
 		if towns := env.towns(l); towns != nil {
-			srv.SetLocalNamer(towns)
+			srv.SetLocalNamer(towns.local)
+			namers = append(namers, towns.namer)
 		}
 	}
 
 	// The names kept go with a route's first answer, the others come
 	// later, if at all: the routes go out without them meanwhile.
-	if namer := namerOf(env, l); namer != nil {
-		srv.SetNamer(namer)
-		wg.Go(func() { srv.NameRoutes(ctx) })
-	}
+	srv.SetNamer(namers...)
+	wg.Go(func() { srv.NameRoutes(ctx) })
 
 	links.forms.setServer(srv)
 

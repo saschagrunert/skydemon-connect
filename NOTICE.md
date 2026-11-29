@@ -27,11 +27,15 @@ which names the towns of SkyDemon's routes, see
 data is © GeoNames, [www.geonames.org](https://www.geonames.org), under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and is not
 covered by SkyDemonConnect's Apache License 2.0. It is modified: reduced to
-each place's name, on one line and cut to 40 characters, and its position,
-rounded to 0.00001 degrees, in a format of SkyDemonConnect's own. The
-source contains none of it: the test data is made up. GeoNames provides
-its data "as is", without warranty or any representation of accuracy,
-timeliness or completeness.
+each place's name, on one line and cut to 40 characters, its position,
+rounded to 0.00001 degrees, its country and its kind (an administrative
+seat, a part of a place, or another), in a format of SkyDemonConnect's
+own. For a route with towns, SkyDemonConnect also downloads GeoNames'
+lists of the towns' countries, e.g. `AT.zip`, and keeps their populated
+places, modified alike, on that PC: the same data, under the same
+licence. The source contains none of it: the test data is made up.
+GeoNames provides its data "as is", without warranty or any
+representation of accuracy, timeliness or completeness.
 
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, openAIP or GeoNames.

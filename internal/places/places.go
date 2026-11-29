@@ -1,18 +1,21 @@
-// Package places looks up the name of the place nearest to a position,
-// from a file of names and positions made at build time from GeoNames'
-// cities500 by internal/places/genplaces, which ships beside the exe:
+// Package places looks up the places near a position, and the one a
+// town is, from a file of names and positions made at build time from
+// GeoNames' cities500 by internal/places/genplaces, which ships beside
+// the exe, or of a country's places from GeoNames, see internal/geonames:
 // see docs/routes.md.
 //
 // The file is gzip of: the magic "SDCPLACE", the version (uint16), the
 // source, the date and the SHA-256 of the download it was made of (each a
 // byte of length and as many of UTF-8), the number of places n (uint32),
-// then n latitudes and n longitudes, each in 1e-5 degrees (int32), and n
-// names, each a byte of length, at least 1, and as many of UTF-8. All
-// numbers are big-endian.
+// then n latitudes and n longitudes, each in 1e-5 degrees (int32), n
+// names, each a byte of length, at least 1, and as many of UTF-8, n
+// countries, each its ISO 3166-1 alpha-2 code or two zero bytes for none,
+// and n kinds, each a byte of a Kind, 0 to 3. All numbers are big-endian.
 package places
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"encoding/binary"
 	"errors"
@@ -28,22 +31,28 @@ import (
 )
 
 const (
-	magic   = "SDCPLACE"
-	version = 1
+	magic = "SDCPLACE"
+	// version is the file's format: another is refused. 2 added the
+	// countries and kinds.
+	version = 2
+	// countrySize is a country code's bytes.
+	countrySize = 2
 	// scale is the positions' unit, 1e-5 degrees, about 1 m: GeoNames
 	// gives five decimals.
 	scale = 1e5
-	// maxPlaces is far more than cities500's 240,000 or so; maxGzip and
-	// maxData, the file and what it holds, far more than its 3 and 5 MB.
-	maxPlaces = 1_000_000
-	maxGzip   = 32 << 20
-	maxData   = 64 << 20
+	// MaxPlaces is the most places a file holds: far more than
+	// cities500's 240,000 or so, or a large country's populated places;
+	// maxGzip and maxData, the file and what it holds, far more than
+	// cities500's 3 and 6 MB.
+	MaxPlaces = 2_000_000
+	maxGzip   = 64 << 20
+	maxData   = 128 << 20
 	// maxText is the longest name or text of the header in bytes, as its
 	// length is a byte.
 	maxText = math.MaxUint8
-	// minPlace is the fewest bytes of a place: its position and a name of
-	// one byte, with its length.
-	minPlace = 4 + 4 + 2
+	// minPlace is the fewest bytes of a place: its position, a name of
+	// one byte, with its length, its country and its kind.
+	minPlace = 4 + 4 + 2 + countrySize + 1
 	// cellsPerDeg is the grid's cells per degree: a cell is 0.1 degrees,
 	// 11 km north to south.
 	cellsPerDeg = 10
@@ -66,10 +75,45 @@ const (
 // errBad is a file that is not one of places, or a broken one.
 var errBad = errors.New("not a places file, or a broken one")
 
-// Place is a named position.
+// Kind is what a place is, by GeoNames' feature code, see
+// https://www.geonames.org/export/codes.html.
+type Kind uint8
+
+const (
+	// KindPlace is any other populated place, e.g. a village (PPL) or a
+	// locality (PPLL).
+	KindPlace Kind = iota
+	// KindSeat is a capital (PPLC), a seat of government (PPLG), or the
+	// seat of a first- or second-order division (PPLA, PPLA2), e.g. of a
+	// state or a district: a town, never given way, see Best.
+	KindSeat
+	// KindLocalSeat is the seat of a third- to fifth-order division
+	// (PPLA3 to PPLA5), e.g. of a municipality: see Best.
+	KindLocalSeat
+	// KindSection is a section of a populated place (PPLX), e.g. a city's
+	// old town, or a village made part of a municipality: see Best.
+	KindSection
+	// kinds is how many kinds there are.
+	kinds
+)
+
+// IsSeat reports whether k is an administrative seat, of any order.
+func (k Kind) IsSeat() bool { return k == KindSeat || k == KindLocalSeat }
+
+// Place is a named position, in a country, by its ISO 3166-1 alpha-2
+// code, "" for none, of a kind.
 type Place struct {
 	Name     string
 	Lat, Lon float64
+	Country  string
+	Kind     Kind
+}
+
+// Near is a place and how far it is, in metres.
+type Near struct {
+	Place
+
+	M float64
 }
 
 // Origin is what places were made of: the source, e.g. "GeoNames
@@ -88,6 +132,8 @@ type Places struct {
 	// at at[i].
 	names []byte
 	at    []uint32
+	// countries are two bytes each, zero for none, kinds one.
+	countries, kinds []byte
 	// order are the places by cell, the cells' keys in keys.
 	order []uint32
 	keys  []uint32
@@ -209,10 +255,13 @@ func parse(data []byte) (*Places, error) {
 	}
 
 	p.lat, p.lon = coords(r, n, maxLat), coords(r, n, maxLon)
-	// Kept before they are read, and apart from the positions, which
-	// are copied: what was read goes.
-	p.names = slices.Clone(r.b)
+	// Kept apart from the positions, which are copied: what was read
+	// goes.
+	start := r.b
 	p.at = names(r, n)
+	p.names = slices.Clone(start[:len(start)-len(r.b)])
+	p.countries = countries(r, n)
+	p.kinds = kindsOf(r, n)
 
 	if r.err != nil {
 		return nil, r.err
@@ -244,7 +293,7 @@ func header(r *reader) (*Places, int, error) {
 	}
 
 	// Checked before anything is made of n.
-	if n > maxPlaces || n*minPlace > len(r.b) {
+	if n > MaxPlaces || n*minPlace > len(r.b) {
 		return nil, 0, fmt.Errorf("%w: %d places in %d bytes", errBad, n, len(r.b))
 	}
 
@@ -272,6 +321,39 @@ func names(r *reader, n int) []uint32 {
 	}
 
 	return starts
+}
+
+// countries are the n countries of r, two bytes each: a code of A to Z,
+// or zero for none.
+func countries(r *reader, n int) []byte {
+	b := slices.Clone(r.take(countrySize * n))
+
+	for i := 0; i < len(b) && r.err == nil; i += countrySize {
+		if code := string(b[i : i+countrySize]); code != "\x00\x00" && !IsCountry(code) {
+			r.err = fmt.Errorf("%w: country %q", errBad, code)
+		}
+	}
+
+	return b
+}
+
+// kindsOf are the n kinds of r, a byte each, each a Kind.
+func kindsOf(r *reader, n int) []byte {
+	b := slices.Clone(r.take(n))
+
+	for _, k := range b {
+		if Kind(k) >= kinds && r.err == nil {
+			r.err = fmt.Errorf("%w: kind %d", errBad, k)
+		}
+	}
+
+	return b
+}
+
+// IsCountry reports whether s is an ISO 3166-1 alpha-2 code, as GeoNames
+// gives one, e.g. AT.
+func IsCountry(s string) bool {
+	return len(s) == countrySize && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'A' && s[1] <= 'Z'
 }
 
 // coords are n latitudes or longitudes of r, each within limit degrees.
@@ -312,13 +394,50 @@ func cellOf(lat, lon int32) uint32 {
 // right there, and how far it is; false without one. It looks maxSearchM
 // far at most.
 func (p *Places) Nearest(lat, lon, maxM float64) (Place, float64, bool) {
-	if p == nil || !usable(lat, lon, maxM) {
+	maxM = min(maxM, maxSearchM)
+	best, bestM := -1, maxM+roundingM
+
+	p.each(lat, lon, maxM, func(i uint32, m float64) {
+		if m <= bestM {
+			best, bestM = int(i), m
+		}
+	})
+
+	if best < 0 {
 		return Place{}, 0, false
 	}
 
+	return p.place(uint32(best)), bestM, true
+}
+
+// Within are the places within maxM metres of lat, lon, as Nearest finds
+// them, whose countries keep takes, all for a nil keep, nearest first.
+// It looks maxSearchM far at most, also for a maxM farther.
+func (p *Places) Within(lat, lon, maxM float64, keep func(country string) bool) []Near {
+	var near []Near
+
 	maxM = min(maxM, maxSearchM)
+	p.each(lat, lon, maxM, func(i uint32, m float64) {
+		if m <= maxM+roundingM && (keep == nil || keep(p.country(i))) {
+			near = append(near, Near{Place: p.place(i), M: m})
+		}
+	})
+
+	// Stable, by the order of the cells and places: the same each time.
+	slices.SortStableFunc(near, func(a, b Near) int { return cmp.Compare(a.M, b.M) })
+
+	return near
+}
+
+// each calls fn with each place, and how far it is, of the cells within
+// maxM of lat, lon, which the callers bound to maxSearchM: some may be
+// farther.
+func (p *Places) each(lat, lon, maxM float64, fn func(i uint32, m float64)) {
+	if p == nil || !usable(lat, lon, maxM) {
+		return
+	}
+
 	area := gridAround(lat, lon, maxM)
-	best, bestM := -1, maxM+roundingM
 
 	for row := area.south; row <= area.north; row++ {
 		for c := range area.cols {
@@ -327,18 +446,114 @@ func (p *Places) Nearest(lat, lon, maxM float64) (Place, float64, bool) {
 
 			i, _ := slices.BinarySearch(p.keys, key)
 			for ; i < len(p.keys) && p.keys[i] == key; i++ {
-				if m := p.distanceM(p.order[i], lat, lon); m <= bestM {
-					best, bestM = int(p.order[i]), m
-				}
+				fn(p.order[i], p.distanceM(p.order[i], lat, lon))
 			}
 		}
 	}
+}
 
+const (
+	// SeatSlackM is how much farther than the nearest place a capital or
+	// the like may be to be the town: see Best.
+	SeatSlackM = 150
+	// CoincideM is how near to a seat a place is taken as at the seat:
+	// GeoNames often has a municipality's seat at the very position of
+	// one of its hamlets; others are more than 70 m apart.
+	CoincideM = 50
+)
+
+// Best is the one of near, places within reach of a town's position,
+// that the town is, by its index; -1 for none. It is the nearest, of
+// those as near the first by kind, see nearestOf, except that a place
+// that isn't a seat gives way to the nearest seat
+//
+//   - at the place, less than CoincideM from it, e.g. where GeoNames has
+//     a hamlet at a municipality's seat;
+//   - of KindSeat, e.g. a capital, at most SeatSlackM farther, or
+//     anywhere in near where the place is a section of one (PPLX), e.g. a
+//     city's old town or district;
+//   - of KindLocalSeat at most SeatSlackM farther where the place is a
+//     section: farther, the section may be a village of its own.
+//
+// A seat never gives way: GeoNames may have a municipality's seat apart
+// from the village a map names, but nothing it has tells those from the
+// many seats that are the town.
+func Best(near []Near) int {
+	best := nearestOf(near, func(Near) bool { return true })
 	if best < 0 {
-		return Place{}, 0, false
+		return -1
 	}
 
-	return p.place(uint32(best)), bestM, true
+	if seat := seatFor(near, near[best]); seat >= 0 {
+		return seat
+	}
+
+	return best
+}
+
+// seatFor is the seat of near that the nearest place gives way to, see
+// Best, by its index; -1 for none, also where the nearest is a seat.
+func seatFor(near []Near, nearest Near) int {
+	if nearest.Kind.IsSeat() {
+		return -1
+	}
+
+	section := nearest.Kind == KindSection
+
+	return nearestOf(near, func(n Near) bool {
+		slack := n.M <= nearest.M+SeatSlackM
+
+		return n.Kind.IsSeat() && (apartM(n, nearest) < CoincideM ||
+			n.Kind == KindSeat && (slack || section) || section && slack)
+	})
+}
+
+// apartM is how far apart places a and b are, in metres.
+func apartM(a, b Near) float64 { return position.DistanceM(a.Lat, a.Lon, b.Lat, b.Lon) }
+
+// nearestOf is the nearest of near that takes, by its index; of those
+// as near, e.g. at the same position, the first by kind, a capital or
+// the like, a municipality's seat, another place, a section, then by
+// name, whatever the order of near; -1 for none.
+func nearestOf(near []Near, takes func(Near) bool) int {
+	best := -1
+
+	for i := range near {
+		if takes(near[i]) && (best < 0 || before(near[i], near[best])) {
+			best = i
+		}
+	}
+
+	return best
+}
+
+// before reports whether a goes before b, see nearestOf.
+func before(a, b Near) bool {
+	if a.M != b.M {
+		return a.M < b.M
+	}
+
+	if ra, rb := rank(a.Kind), rank(b.Kind); ra != rb {
+		return ra > rb
+	}
+
+	return a.Name < b.Name
+}
+
+// rank is how a kind goes first among places as near, the highest first.
+func rank(k Kind) int {
+	switch k {
+	case KindSeat:
+		return 3 //nolint:mnd // the first
+	case KindLocalSeat:
+		return 2 //nolint:mnd // the next
+	case KindPlace:
+		return 1
+	case KindSection, kinds:
+		return 0
+	}
+
+	return 0
 }
 
 // index sorts the places by cell.
@@ -366,7 +581,20 @@ func (p *Places) place(i uint32) Place {
 	start := p.at[i]
 	name := string(p.names[start+1 : start+1+uint32(p.names[start])])
 
-	return Place{Name: name, Lat: float64(p.lat[i]) / scale, Lon: float64(p.lon[i]) / scale}
+	return Place{
+		Name: name, Lat: float64(p.lat[i]) / scale, Lon: float64(p.lon[i]) / scale,
+		Country: p.country(i), Kind: Kind(p.kinds[i]),
+	}
+}
+
+// country is place i's country, "" for none.
+func (p *Places) country(i uint32) string {
+	code := p.countries[countrySize*i : countrySize*(i+1)]
+	if code[0] == 0 {
+		return ""
+	}
+
+	return string(code)
 }
 
 // distanceM is how far place i is from lat, lon, in metres.
@@ -413,9 +641,28 @@ func cellRow(lat float64) int {
 	return min(max(int(math.Floor((lat+maxLat)*cellsPerDeg)), 0), latCells-1)
 }
 
+// Of is places of list, made of origin, as Write writes them and Load
+// reads them back, without a file: e.g. those just fetched.
+func Of(origin Origin, list []Place) (*Places, error) {
+	err := check(origin, list)
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := parse(encode(origin, list))
+	if err != nil {
+		return nil, err
+	}
+
+	p.index()
+
+	return p, nil
+}
+
 // Write writes places as a file of them, made of origin: each name 1 to
 // 255 bytes of UTF-8, as are the origin's texts, at most, each position
-// within range, rounded to 1e-5 degrees.
+// within range, rounded to 1e-5 degrees, each country "" or a code, each
+// kind a Kind.
 func Write(w io.Writer, origin Origin, list []Place) error {
 	err := check(origin, list)
 	if err != nil {
@@ -441,8 +688,8 @@ func Write(w io.Writer, origin Origin, list []Place) error {
 
 // check is an error unless Write can write origin and list.
 func check(origin Origin, list []Place) error {
-	if len(list) > maxPlaces {
-		return fmt.Errorf("%w: %d places, more than %d", errBad, len(list), maxPlaces)
+	if len(list) > MaxPlaces {
+		return fmt.Errorf("%w: %d places, more than %d", errBad, len(list), MaxPlaces)
 	}
 
 	if !validText(origin.Source) || !validText(origin.Date) || !validText(origin.SHA256) {
@@ -450,13 +697,31 @@ func check(origin Origin, list []Place) error {
 	}
 
 	for _, p := range list {
-		if !(math.Abs(p.Lat) <= maxLat && math.Abs(p.Lon) <= maxLon) {
-			return fmt.Errorf("%w: %q at %f, %f", errBad, p.Name, p.Lat, p.Lon)
+		err := checkPlace(p)
+		if err != nil {
+			return err
 		}
+	}
 
-		if p.Name == "" || !validText(p.Name) {
-			return fmt.Errorf("%w: name %q", errBad, p.Name)
-		}
+	return nil
+}
+
+// checkPlace is an error unless Write can write p.
+func checkPlace(p Place) error {
+	if !(math.Abs(p.Lat) <= maxLat && math.Abs(p.Lon) <= maxLon) {
+		return fmt.Errorf("%w: %q at %f, %f", errBad, p.Name, p.Lat, p.Lon)
+	}
+
+	if p.Name == "" || !validText(p.Name) {
+		return fmt.Errorf("%w: name %q", errBad, p.Name)
+	}
+
+	if p.Country != "" && !IsCountry(p.Country) {
+		return fmt.Errorf("%w: %q in country %q", errBad, p.Name, p.Country)
+	}
+
+	if p.Kind >= kinds {
+		return fmt.Errorf("%w: %q of kind %d", errBad, p.Name, p.Kind)
 	}
 
 	return nil
@@ -488,6 +753,18 @@ func encode(origin Origin, list []Place) []byte {
 	for _, p := range list {
 		b = append(b, byte(len(p.Name))) //nolint:gosec // checked
 		b = append(b, p.Name...)
+	}
+
+	for _, p := range list {
+		if p.Country == "" {
+			b = append(b, 0, 0)
+		} else {
+			b = append(b, p.Country...)
+		}
+	}
+
+	for _, p := range list {
+		b = append(b, byte(p.Kind))
 	}
 
 	return b
