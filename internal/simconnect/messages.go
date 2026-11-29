@@ -90,6 +90,10 @@ type dispatcher struct {
 	airports airportState
 }
 
+// live reports whether the session is live, as last passed to Live: the
+// sim answered, a flight runs and, without a Sim event, simGrace passed.
+func (d *dispatcher) live() bool { return d.connected && !d.stopped && d.liveAt.IsZero() }
+
 // handle processes one message and reports whether the sim quit.
 func (d *dispatcher) handle(buf []byte) bool {
 	if len(buf) < recvHeaderSize {

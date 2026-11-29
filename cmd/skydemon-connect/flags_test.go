@@ -33,6 +33,25 @@ func TestParseFlags(t *testing.T) {
 		t.Errorf("unknown flag: %v, usage %q", err, usage)
 	}
 
+	// flag's own errors read as sentences.
+	for _, tc := range []struct {
+		args []string
+		want string
+		err  error
+	}{
+		{[]string{"-baud", "x"}, `-baud needs a whole number, not "x"`, errNotWhole},
+		{[]string{"-baud=1.5"}, `-baud needs a whole number, not "1.5"`, errNotWhole},
+		{[]string{"-baud=99999999999999999999"}, `-baud is out of range: "99999999999999999999"`, errOutOfRange},
+		{[]string{"-demo-lat=north"}, `-demo-lat needs a number, not "north"`, errNotNumber},
+		{[]string{"-demo=x"}, `-demo is on or off, e.g. -demo or -demo=false, not "x"`, errNotBool},
+		{[]string{"-udp"}, "-udp needs a value", errNoValue},
+	} {
+		_, usage, err := parseFlags(tc.args)
+		if !strings.HasPrefix(usage, tc.want+"\n") || !errors.Is(err, tc.err) {
+			t.Errorf("%q: %v, usage %q", tc.args, err, usage)
+		}
+	}
+
 	// The help is for a message box: no tab alignment, every option.
 	_, usage, err = parseFlags([]string{"-help"})
 	if !errors.Is(err, flag.ErrHelp) || strings.Contains(usage, "\t") ||

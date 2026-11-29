@@ -1,0 +1,5 @@
+rules:
+  # A reusable workflow of this repository is called as ./.github/...,
+  # the form GitHub's documentation gives for one of the same commit.
+  self-repository:
+    disable: true

@@ -8,6 +8,7 @@ import (
 	"log"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -75,7 +76,10 @@ type tray struct {
 	// a box the tray window owns, or a test's own.
 	showError, showInfo func(string)
 	// notes are what File on VATSIM tells, for the tray's thread to show.
-	notes          chan note
+	notes chan note
+	// window is hwnd for report, from other goroutines: 0 before the
+	// window is made and once it is destroyed.
+	window         atomic.Uintptr
 	icons          map[feed.Kind]uintptr
 	hwnd           uintptr
 	taskbarCreated uintptr
@@ -218,6 +222,7 @@ func (t *tray) destroy() {
 	}
 
 	if t.hwnd != 0 {
+		t.window.Store(0)
 		_, _, _ = procDestroyWindow.Call(t.hwnd)
 		t.hwnd = 0
 	}
@@ -255,13 +260,26 @@ type note struct {
 }
 
 // report hands a note to the tray's thread, from any goroutine, and lets
-// the window show it. A note while another waits is dropped.
+// the window show it. A note while another waits is dropped, and one
+// without the window, before Run made it or after it ended, isn't shown:
+// both are only logged.
 func (t *tray) report(text string, isErr bool) {
 	select {
 	case t.notes <- note{text: text, isErr: isErr}:
-		_, _, _ = procPostMessageW.Call(t.hwnd, wmNote, 0, 0)
 	default:
+		t.opts.Log.Printf("tray: not shown, another note waits: %s", text)
+
+		return
 	}
+
+	hwnd := t.window.Load()
+	if hwnd == 0 {
+		t.opts.Log.Printf("tray: not shown, the tray is closed: %s", text)
+
+		return
+	}
+
+	_, _, _ = procPostMessageW.Call(hwnd, wmNote, 0, 0)
 }
 
 // showNote shows the note waiting, in a box the window owns; with a box
@@ -311,6 +329,7 @@ func (t *tray) create() error {
 	}
 
 	t.hwnd = hwnd
+	t.window.Store(hwnd)
 	t.allowShellMessages()
 
 	err = t.makeIcons()

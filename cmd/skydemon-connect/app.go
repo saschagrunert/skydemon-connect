@@ -107,7 +107,13 @@ func openOutputs(c *config, l *log.Logger) (*outputs, error) {
 
 		outs.UDP, outs.targets = conn, outs.resolver.Known()
 
-		l.Printf("udp: %s, sending to %s", spec.Describe(), outs.targets)
+		// Only host names: none is known before they are looked up.
+		to := "sending to " + outs.targets.String()
+		if len(outs.targets) == 0 {
+			to = "no target yet (resolving names)"
+		}
+
+		l.Printf("udp: %s, %s", spec.Describe(), to)
 	}
 
 	if c.com != "" {
@@ -174,6 +180,7 @@ func msfsExited(parent, ctx context.Context, watched bool) func() bool {
 // linksOf are the routes' links to feed f and its input, and the quit
 // that the input calls as the session ends with MSFS, which quits the app.
 // The demo counts as connected, so that the GTN can be tried without MSFS.
+// Their VATSIM form is never nil.
 func linksOf(
 	f *feed.Feed,
 	c *config,
@@ -213,6 +220,10 @@ func startWatched(
 	routes routesFunc,
 	l *log.Logger,
 ) (*running, error) {
+	if c.prepared != nil {
+		l.Printf("startup: %v", c.prepared)
+	}
+
 	ctx, watched := parent, false
 	if c.auto {
 		ctx, watched = watchMSFS(parent, l)
@@ -262,12 +273,20 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		})
 	}
 
-	// stop may run twice: deferred, and at logoff from the tray.
+	// stop may run twice: deferred, and at logoff from the tray. The
+	// routes are waited for alongside the rest, so that the end takes
+	// routesWait at most, not shutdownWait more. The VATSIM form being
+	// opened from the tray counts as theirs.
 	stop := sync.OnceFunc(func() {
 		cancel()
 		requestQuit()
+		routes.Go(links.vatsim.close)
+
+		var waits sync.WaitGroup
+
+		waits.Go(func() { waitFor(&routes, routesWait, "routes", l) })
 		outs.shutdown(&wg, l)
-		waitFor(&routes, routesWait, "routes", l)
+		waits.Wait()
 	})
 
 	return &running{
@@ -328,9 +347,7 @@ func startRoutes(
 			w.SetAirports(a)
 		}
 
-		if links.vatsim != nil {
-			links.vatsim.setAirports(a)
-		}
+		links.vatsim.setAirports(a)
 	})
 
 	work.Go(func() { src.routes(ctx, c, links, l) })

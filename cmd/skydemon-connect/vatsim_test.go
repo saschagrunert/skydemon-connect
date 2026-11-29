@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
@@ -173,4 +174,30 @@ func TestSentence(t *testing.T) {
 	if got := sentence(errTestBrowser); got != "no browser." {
 		t.Errorf("sentence %q", got)
 	}
+}
+
+// Closing waits for a form being opened from the tray, and opens none
+// after: nothing runs once the app stopped.
+func TestVATSIMFormClose(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		v := newVATSIMForm("", testutil.Log(t))
+		told := make(chan string, 2)
+		report := func(text string, _ bool) { told <- text }
+
+		v.file(report)
+		v.close()
+
+		if len(told) != 1 || <-told != vatsimReadyText {
+			t.Error("closed before the form was done")
+		}
+
+		v.file(report)
+		synctest.Wait()
+
+		if len(told) != 0 {
+			t.Errorf("filed once closed: %q", <-told)
+		}
+	})
 }

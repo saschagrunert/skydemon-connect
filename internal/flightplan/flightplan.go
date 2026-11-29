@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
 )
 
 // Point is one point of a route.
@@ -247,7 +249,7 @@ func Parse(r io.Reader) (Route, error) { return ParseWithAircraft(r, nil) }
 func ParseWithAircraft(r io.Reader, aircraftDir fs.FS) (Route, error) {
 	var d doc
 
-	err := xml.NewDecoder(r).Decode(&d)
+	err := decoder(r).Decode(&d)
 	if err != nil {
 		return Route{}, fmt.Errorf("read flight plan: %w", err)
 	}
@@ -281,6 +283,16 @@ func ParseWithAircraft(r io.Reader, aircraftDir fs.FS) (Route, error) {
 	}
 
 	return out, nil
+}
+
+// decoder reads SkyDemon's XML from r, also one declared in Windows-1252
+// or ISO-8859-1, as a file saved by an older SkyDemon or edited by hand
+// may be.
+func decoder(r io.Reader) *xml.Decoder {
+	dec := xml.NewDecoder(r)
+	dec.CharsetReader = charset.XMLReader
+
+	return dec
 }
 
 // points are the route's, the legs without a level of their own at the
@@ -360,9 +372,14 @@ func findAircraft(dir fs.FS, name, registration string) (*aircraftDoc, string, e
 		err = nil
 	}
 
+	// Found in another file, the aircraft is no longer missing: what
+	// failed of the guess, e.g. a name Windows doesn't allow, is moot.
 	a, file, scanErr := scanAircraft(dir, guess, name, registration)
+	if a != nil {
+		return a, file, nil
+	}
 
-	return a, file, errors.Join(err, scanErr)
+	return nil, "", errors.Join(err, scanErr)
 }
 
 // errNotGuessed: the file SkyDemon would name the aircraft's isn't there,
@@ -440,7 +457,7 @@ func readAircraft(dir fs.FS, name string) (*aircraftDoc, error) {
 
 	a := aircraftDoc{fromFile: true}
 
-	err = xml.NewDecoder(io.LimitReader(f, maxAircraftFile)).Decode(&a)
+	err = decoder(io.LimitReader(f, maxAircraftFile)).Decode(&a)
 	if err != nil {
 		return nil, fmt.Errorf("read aircraft %s: %w", name, err)
 	}
@@ -505,7 +522,7 @@ func performance(d *doc) *Performance {
 		DescentFpm:       magnitude(a.Descent.Fpm),
 		DescentKIAS:      number(a.Descent.IndicatedAirspeed),
 		DescentBurn:      number(a.Descent.FuelBurn),
-		CeilingFt:        int(number(a.ServiceCeiling)),
+		CeilingFt:        ceiling(a.ServiceCeiling),
 		TaxiFuel:         number(a.TaxiFuel),
 	}
 
@@ -516,9 +533,16 @@ func performance(d *doc) *Performance {
 
 		out.TrueAirspeed = strings.EqualFold(p.AirspeedType, "True")
 
-		for _, e := range p.Entries {
+		for _, entry := range p.Entries {
+			// One beyond any aircraft's levels is no entry, rather than
+			// one at 0 ft below the real ones.
+			levelFt, ok := feet(entry.Level)
+			if !ok {
+				continue
+			}
+
 			out.Entries = append(out.Entries, CruiseEntry{
-				LevelFt: int(number(e.Level)), Kt: number(e.Airspeed), Burn: number(e.FuelBurn),
+				LevelFt: levelFt, Kt: number(entry.Airspeed), Burn: number(entry.FuelBurn),
 			})
 		}
 
@@ -633,10 +657,15 @@ func point(pos, typ string) (Point, error) {
 	}, nil
 }
 
-const feetPerFlightLevel = 100
+const (
+	feetPerFlightLevel = 100
+	// maxLevelFt is FL999, far above any aircraft SkyDemon plans for: a
+	// level or ceiling above it is no real one, and would overflow int.
+	maxLevelFt = 999 * feetPerFlightLevel
+)
 
 // level is a route's level in feet: 2000, or FL55 as 5500. Anything else,
-// e.g. "MSL", is not given.
+// e.g. "MSL", or above maxLevelFt, is not given.
 func level(s string) int {
 	s = strings.TrimSpace(s)
 	scale := 1
@@ -646,11 +675,32 @@ func level(s string) int {
 	}
 
 	v, err := strconv.Atoi(s)
-	if err != nil || v <= 0 {
+	if err != nil || v <= 0 || v > maxLevelFt/scale {
 		return 0
 	}
 
 	return v * scale
+}
+
+// feet is a non-negative altitude of an attribute in whole feet, 0 for
+// anything else; ok is false for a number below 0 or above maxLevelFt,
+// also NaN or infinity, which no aircraft has, and one too large for a
+// float64, such as 1e999, which ParseFloat makes infinity.
+func feet(s string) (int, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if (err == nil || errors.Is(err, strconv.ErrRange)) && !(v >= 0 && v <= maxLevelFt) {
+		return 0, false
+	}
+
+	return int(number(s)), true
+}
+
+// ceiling is an aircraft's ceiling in feet, 0 when not given or beyond
+// any aircraft's.
+func ceiling(s string) int {
+	ft, _ := feet(s)
+
+	return ft
 }
 
 // flightLevel reports whether a level is given as a flight level, FL55.

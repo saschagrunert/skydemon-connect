@@ -3,6 +3,7 @@ package simconnect
 import (
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -158,6 +159,8 @@ type trafficKind struct {
 	// numbered entry of outOf; done is set once the last one came.
 	got    []position.Traffic
 	latest []position.Traffic
+	// gotIDs and latestIDs are the object IDs of got and latest.
+	gotIDs, latestIDs []uint32
 	// id is the request asked for last, 0 before the first.
 	id, objectType uint32
 	done           bool
@@ -168,7 +171,8 @@ type trafficKind struct {
 // one's, and the next one is only asked for once the last one was
 // answered.
 type trafficState struct {
-	// icao holds the address given to each object ID.
+	// icao holds the address given to each object ID of the latest
+	// answers, or of those being collected.
 	icao  map[uint32]uint32
 	kinds []trafficKind
 	// nextID is the next request ID, lastICAO the address given last.
@@ -208,7 +212,7 @@ func (ts *trafficState) due(now time.Time, ask func(id, objectType uint32) error
 
 		// The request ID of the own aircraft's data is never reused.
 		ts.nextID = max(ts.nextID, firstTrafficRequestID)
-		kind.id, kind.askedAt, kind.got, kind.done = ts.nextID, now, nil, false
+		kind.id, kind.askedAt, kind.got, kind.gotIDs, kind.done = ts.nextID, now, nil, nil, false
 		ts.nextID++
 
 		err := ask(kind.id, kind.objectType)
@@ -239,13 +243,16 @@ func (ts *trafficState) add(id, entry, outOf, objectID uint32, t position.Traffi
 			}
 
 			kind.got = append(kind.got, t)
+			kind.gotIDs = append(kind.gotIDs, objectID)
 		}
 
 		if entry < outOf {
 			return false
 		}
 
-		kind.done, kind.latest = true, kind.got
+		kind.done, kind.latest, kind.latestIDs = true, kind.got, kind.gotIDs
+
+		ts.prune()
 
 		return true
 	}
@@ -253,12 +260,44 @@ func (ts *trafficState) add(id, entry, outOf, objectID uint32, t position.Traffi
 	return false
 }
 
+// prune forgets the addresses of objects in none of the latest answers,
+// nor in one being collected: over a long session, with injected traffic
+// coming and going, they would pile up.
+func (ts *trafficState) prune() {
+	keep := map[uint32]bool{}
+
+	for i := range ts.kinds {
+		for _, id := range slices.Concat(ts.kinds[i].latestIDs, ts.kinds[i].gotIDs) {
+			keep[id] = true
+		}
+	}
+
+	maps.DeleteFunc(ts.icao, func(id, _ uint32) bool { return !keep[id] })
+}
+
+// reset drops the traffic and the requests out, as the session is no
+// longer live, and reports whether there was traffic to drop. Answers to
+// those requests are ignored; the next request goes out at once. The
+// addresses stay, with the objects they were last given to, so that an
+// aircraft keeps its own across a menu: an EFB tells targets by it.
+func (ts *trafficState) reset() bool {
+	had := false
+
+	for i := range ts.kinds {
+		k := &ts.kinds[i]
+		had = had || len(k.latest) > 0
+		*k = trafficKind{objectType: k.objectType, latestIDs: k.latestIDs}
+	}
+
+	return had
+}
+
 // all is the latest traffic of every object type.
 func (ts *trafficState) all() []position.Traffic {
 	var out []position.Traffic
 
-	for _, k := range ts.kinds {
-		out = append(out, k.latest...)
+	for i := range ts.kinds {
+		out = append(out, ts.kinds[i].latest...)
 	}
 
 	return out

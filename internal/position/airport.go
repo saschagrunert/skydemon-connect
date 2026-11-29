@@ -10,6 +10,25 @@ type Airport struct {
 	Lon   float64 // degrees, east positive
 }
 
+// MaxIdent is the longest code of an airport the sim gives.
+const MaxIdent = 9
+
+// IsIdent reports whether s is an airport's code as the sim gives them: one
+// to MaxIdent capital letters and digits.
+func IsIdent(s string) bool {
+	if s == "" || len(s) > MaxIdent {
+		return false
+	}
+
+	for _, c := range []byte(s) {
+		if (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+
+	return true
+}
+
 // WholeWorld is the least number of airports a list of the whole world
 // has, as the sim gives it: fewer, e.g. while MSFS is in its main menu, is
 // only part of it.

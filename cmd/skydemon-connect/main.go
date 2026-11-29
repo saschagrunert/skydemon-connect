@@ -18,7 +18,7 @@ const (
 )
 
 func main() {
-	prepare()
+	prepared := prepare()
 
 	c, usage, err := parseFlags(os.Args[1:])
 
@@ -33,6 +33,9 @@ func main() {
 		notify("SkyDemonConnect "+version, false)
 		os.Exit(0)
 	}
+
+	// Logged once the log is open.
+	c.prepared = prepared
 
 	os.Exit(run(&c))
 }

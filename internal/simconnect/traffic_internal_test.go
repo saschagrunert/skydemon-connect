@@ -336,7 +336,8 @@ func TestLoopTraffic(t *testing.T) {
 
 		loop(ctx, testutil.Log(t), opensOnce(c, cancel), r.handlers())
 
-		if want := "traffic=DLH4AB,traffic=DLH4AB,traffic=,ended"; r.String() != want {
+		// Asked for once the session is live, cleared as it ends.
+		if want := "live,traffic=DLH4AB,traffic=DLH4AB,dead,traffic=,ended"; r.String() != want {
 			t.Errorf("events %q, want %q", r.String(), want)
 		}
 
@@ -378,7 +379,7 @@ func TestSessionTrafficRequestFails(t *testing.T) {
 			t.Errorf("log %q, want %q", out.String(), want)
 		}
 
-		if want = "traffic=,live,update"; r.String() != want {
+		if want = "live,traffic=,update"; r.String() != want {
 			t.Errorf("events %q, want %q", r.String(), want)
 		}
 
@@ -386,6 +387,83 @@ func TestSessionTrafficRequestFails(t *testing.T) {
 			t.Errorf("asked %q, want once", r.asks)
 		}
 	})
+}
+
+// Only a live session asks for traffic: in the menus or loading the last
+// flight's is dropped, late answers to it are ignored, and the next
+// flight's is asked for at once.
+func TestTrafficTickNotLive(t *testing.T) {
+	t.Parallel()
+
+	var r trafficRecorder
+
+	c := &fakeConn{onTraffic: func(_ *fakeConn, request, objectType, radius uint32) {
+		r.ask(request, objectType, radius)
+	}}
+	d := &dispatcher{log: testutil.Log(t), h: r.handlers(), connected: true}
+	now := time.Now()
+
+	trafficTick(c, d, now)
+	d.trafficData(msgTraffic(firstAircraft, 7, 1, 1, trafficBlock(t, trafficFloats(), "DLH4AB")))
+	d.trafficData(msgTraffic(firstHelicopters, 8, 1, 1, trafficBlock(t, trafficFloats(), "DHHEL")))
+
+	d.sim(false)
+	trafficTick(c, d, now.Add(trafficInterval))
+	trafficTick(c, d, now.Add(2*trafficInterval))
+	d.trafficData(msgTraffic(firstAircraft, 7, 1, 1, trafficBlock(t, trafficFloats(), "LATE")))
+
+	d.sim(true)
+	trafficTick(c, d, now.Add(2*trafficInterval))
+
+	// Each object keeps its address across the menu, also the helicopter
+	// while only the aircraft were answered again.
+	d.trafficData(msgTraffic(firstAircraft+2, 7, 1, 1, trafficBlock(t, trafficFloats(), "DLH4AB")))
+	d.trafficData(
+		msgTraffic(firstHelicopters+2, 8, 1, 1, trafficBlock(t, trafficFloats(), "DHHEL")),
+	)
+
+	if got := d.traffic.all(); len(got) != 2 || got[0].ICAO != 1 || got[1].ICAO != 2 {
+		t.Errorf("after the menu %+v", got)
+	}
+
+	if want := "traffic=DLH4AB,traffic=DLH4AB DHHEL,dead,traffic=,live," +
+		"traffic=DLH4AB,traffic=DLH4AB DHHEL"; r.String() != want {
+		t.Errorf("events %q, want %q", r.String(), want)
+	}
+
+	if want := "2:2:55560 3:3:55560 4:2:55560 5:3:55560"; strings.Join(r.asks, " ") != want {
+		t.Errorf("asked %q, want %q", r.asks, want)
+	}
+}
+
+// The address of an object in none of the latest answers is forgotten; one
+// still there keeps its own.
+func TestTrafficAddressesPruned(t *testing.T) {
+	t.Parallel()
+
+	var state trafficState
+
+	start := time.Now()
+
+	for round, ids := range [][]uint32{{100, 101}, {101}} {
+		_, _ = state.due(start.Add(time.Duration(round)*trafficInterval), noAsk)
+
+		// The aircraft are asked for again each round; the helicopters'
+		// answer is still being collected, which keeps its object too.
+		if round == 0 {
+			state.add(firstHelicopters, 1, 2, 200, position.Traffic{}, true)
+		}
+
+		aircraft := firstAircraft + uint32(2*round)
+		for i, id := range ids {
+			state.add(aircraft, uint32(i+1), uint32(len(ids)), id, position.Traffic{}, true)
+		}
+	}
+
+	// Given out in turn: 200, 100, 101.
+	if len(state.icao) != 2 || state.icao[200] != 1 || state.icao[101] != 3 {
+		t.Errorf("addresses %v", state.icao)
+	}
 }
 
 // A traffic request that fails clears the traffic once, and no later tick

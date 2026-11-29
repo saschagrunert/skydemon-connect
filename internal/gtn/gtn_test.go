@@ -256,6 +256,82 @@ func TestWriterRetries(t *testing.T) {
 	})
 }
 
+// A write that keeps failing, e.g. of a read-only plan, is tried less
+// often, twice as late each time, up to every five minutes, as the log
+// says: after 5 s, 15, 35, 75, 155, 315, 615 and 915.
+func TestWriterBacksOff(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, gtn.Name+".gfp")
+
+		err := os.Mkdir(path, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		l, out := testutil.Logger()
+		start := time.Now()
+
+		w := gtn.New(dir, l)
+		defer w.Close()
+
+		w.SetRoute(leipzigHolzdorf(t))
+
+		if want := "trying again in 5s, then less often, up to every 5m0s"; !strings.Contains(
+			out.String(), want) {
+			t.Errorf("log %q, want %q", out.String(), want)
+		}
+
+		// Free from 200 s on: the try after 155 s is the one at 315, as
+		// another plan failing meanwhile is told.
+		time.Sleep(200*time.Second - time.Since(start))
+		synctest.Wait()
+
+		short := leipzigHolzdorf(t)
+		short.Points = short.Points[:3]
+		w.SetRoute(short)
+
+		if want := "trying again in 1m55s, then less often"; !strings.Contains(out.String(), want) {
+			t.Errorf("log %q, want %q", out.String(), want)
+		}
+
+		err = os.Remove(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, since := range []time.Duration{314 * time.Second, 316 * time.Second} {
+			time.Sleep(since - time.Since(start))
+			synctest.Wait()
+
+			_, err := os.Stat(path)
+			if written := err == nil; written != (since > 315*time.Second) {
+				t.Errorf("after %v: written %v", since, written)
+			}
+		}
+
+		// Once written, a failure starts over at 5 s.
+		err = os.Remove(path)
+		if err == nil {
+			err = os.Mkdir(path, 0o700)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		other := leipzigHolzdorf(t)
+		other.Points = other.Points[:2]
+		w.SetRoute(other)
+
+		if n := strings.Count(out.String(), "trying again in 5s"); n != 2 {
+			t.Errorf("not started over:\n%s", out.String())
+		}
+	})
+}
+
 // Closed, a writer writes nothing and stops retrying.
 func TestWriterClose(t *testing.T) {
 	t.Parallel()
@@ -360,6 +436,34 @@ func TestWriterWholeListReplaces(t *testing.T) {
 	b, _ := os.ReadFile(path)
 	if strings.Count(string(b), ",") != 1 || !strings.Contains(out.String(), "kept as") {
 		t.Errorf("plan %s, log:\n%s", b, out.String())
+	}
+}
+
+// A whole list replaces a plan kept for a short one, also when both give
+// the same plan.
+func TestWriterWholeListAfterKept(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, gtn.Name+".gfp")
+
+	err := os.WriteFile(path, []byte(exported), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := gtn.New(dir, testutil.Log(t))
+	w.SetRoute(leipzigHolzdorf(t))
+	w.SetAirports(simAirports()[:1])
+
+	if b, _ := os.ReadFile(path); string(b) != exported {
+		t.Fatalf("not kept for a short list: %s", b)
+	}
+
+	w.SetAirports(manyAirports())
+
+	if b, _ := os.ReadFile(path); strings.Count(string(b), ",") != 1 {
+		t.Errorf("kept with the whole list: %s", b)
 	}
 }
 

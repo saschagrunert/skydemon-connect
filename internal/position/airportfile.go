@@ -20,7 +20,6 @@ const (
 	// whole world's airports take.
 	maxAirportFile = 16 << 20
 	airportFields  = 3
-	maxIdent       = 9
 	maxLatDeg      = 90
 	maxLonDeg      = 180
 )
@@ -80,10 +79,11 @@ func ReadAirports(r io.Reader) ([]Airport, error) {
 	return out, nil
 }
 
-// airportLine is an airport of a line "EDDP 51.42390 12.23640".
+// airportLine is an airport of a line "EDDP 51.42390 12.23640", with a code
+// as the sim gives them, as the file may be another's or damaged.
 func airportLine(line string) (Airport, bool) {
 	f := strings.Fields(line)
-	if len(f) != airportFields || len(f[0]) > maxIdent {
+	if len(f) != airportFields || !IsIdent(f[0]) {
 		return Airport{}, false
 	}
 

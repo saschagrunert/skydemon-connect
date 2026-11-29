@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
 )
 
 const decl1252 = `<?xml version="1.0" encoding="Windows-1252"?>` + "\r\n"
@@ -126,13 +128,9 @@ func TestCP1252EveryByte(t *testing.T) {
 		all = append(all, byte(c))
 	}
 
-	b, err := cp1252.encode(Decode1252(all))
+	b, err := cp1252.encode(charset.Decode1252(all))
 	if err != nil || !bytes.Equal(b, all) {
 		t.Errorf("round trip: %v, %x", err, b)
-	}
-
-	if got := Decode1252([]byte{0x80, 0x8A, 0x9F, 0xE9}); got != "€ŠŸé" {
-		t.Errorf("decoded %q", got)
 	}
 }
 

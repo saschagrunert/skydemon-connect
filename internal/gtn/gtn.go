@@ -37,8 +37,12 @@ const (
 	// them, as its GFP export shows.
 	skyDemonDecimals = 1e6
 	// retryAfter is when a failed write is tried again, e.g. one the GTN
-	// held the file during.
-	retryAfter = 5 * time.Second
+	// held the file during; each failure in a row doubles it, up to
+	// maxRetryAfter, as one that keeps failing, e.g. a read-only plan,
+	// may never work.
+	retryAfter    = 5 * time.Second
+	retryGrowth   = 2
+	maxRetryAfter = 5 * time.Minute
 	// wholeAirports is the least a whole world's list has: with fewer, a
 	// plan with more codes is kept.
 	wholeAirports = position.WholeWorld
@@ -77,12 +81,18 @@ type Writer struct {
 	mu       sync.Mutex
 	route    *routeserver.Route
 	airports []position.Airport
-	// written is the plan last written, "" before the first.
+	// written is the plan last written, "" before the first; kept is set
+	// while it is the plan the file was kept instead of, which a whole
+	// list of airports writes all the same.
 	written string
-	// retry is the pending retry of a failed write, nil without one;
-	// failed is the plan whose failure was logged, to log it once.
-	retry  *time.Timer
-	failed string
+	kept    bool
+	// retry is the pending retry of a failed write, nil without one, due
+	// at retryAt; the next is due retryIn after a failed one. failed is
+	// the plan whose failure was logged, to log it once.
+	retry   *time.Timer
+	retryAt time.Time
+	retryIn time.Duration
+	failed  string
 	// closed: no more writes, nor retries.
 	closed bool
 }
@@ -96,7 +106,10 @@ func New(dir string, l *log.Logger) *Writer {
 		route:    nil,
 		airports: nil,
 		written:  "",
+		kept:     false,
 		retry:    nil,
+		retryAt:  time.Time{},
+		retryIn:  retryAfter,
 		failed:   "",
 		closed:   false,
 	}
@@ -141,8 +154,10 @@ func (w *Writer) write() {
 		return
 	}
 
+	whole := len(w.airports) >= wholeAirports
+
 	plan, idents := GFP(w.route, w.airports)
-	if plan == w.written {
+	if w.unchanged(plan, whole) {
 		return
 	}
 
@@ -150,9 +165,10 @@ func (w *Writer) write() {
 
 	// The plan the file holds may be this route's with more codes, e.g.
 	// at the start before the airports came, or from a whole list while
-	// these are a short one: kept, until a whole list came.
-	if len(w.airports) < wholeAirports && moreCodes(path, w.route, len(idents)) {
-		w.written = plan
+	// these are a short one: kept, until a whole list came, also one that
+	// gives the same plan as the short one.
+	if !whole && moreCodes(path, w.route, len(idents)) {
+		w.written, w.kept = plan, true
 		w.log.Printf("route: %q for the GTN kept as %s, with more airport codes than known yet",
 			w.route.Name, Name)
 
@@ -166,14 +182,14 @@ func (w *Writer) write() {
 		return
 	}
 
-	w.failed = ""
+	w.failed, w.retryIn = "", retryAfter
 
 	if w.retry != nil {
 		w.retry.Stop()
 		w.retry = nil
 	}
 
-	w.written = plan
+	w.written, w.kept = plan, false
 
 	via := "with the airports " + strings.Join(idents, ", ")
 	if len(idents) == 0 {
@@ -181,6 +197,13 @@ func (w *Writer) write() {
 	}
 
 	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Name, Name, via)
+}
+
+// unchanged reports whether plan is the one written, or kept instead of,
+// and stays so: a plan kept for a short list of airports is written once
+// a whole one came.
+func (w *Writer) unchanged(plan string, whole bool) bool {
+	return plan == w.written && (!w.kept || !whole)
 }
 
 // identRE finds an airport's code before its position in a GFP point.
@@ -230,24 +253,27 @@ func readPlan(path string) ([]byte, error) {
 }
 
 // failedWrite logs, once per plan, that writing it failed, and tries again
-// later.
+// later, less often each time it fails again.
 func (w *Writer) failedWrite(plan string, err error) {
-	if plan != w.failed {
-		w.failed = plan
-		w.log.Printf("route: GTN flight plan: %v; trying again", err)
+	if w.retry == nil {
+		w.retry, w.retryAt = time.AfterFunc(w.retryIn, w.again), time.Now().Add(w.retryIn)
 	}
 
-	if w.retry == nil {
-		w.retry = time.AfterFunc(retryAfter, w.again)
+	if plan != w.failed {
+		w.failed = plan
+		w.log.Printf("route: GTN flight plan: %v; trying again in %v, then less often, "+
+			"up to every %v", err, time.Until(w.retryAt).Round(time.Second), maxRetryAfter)
 	}
 }
 
-// again is the retry of a failed write.
+// again is the retry of a failed write; should it fail too, the next is
+// due twice as late.
 func (w *Writer) again() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	w.retry = nil
+	w.retryIn = min(retryGrowth*w.retryIn, maxRetryAfter)
 	w.write()
 }
 
@@ -294,7 +320,7 @@ func coord(v float64, degWidth int, pos, neg string) string {
 }
 
 // replaceFile writes data to path with fileio.WriteOnce: a failed write is
-// tried again after retryAfter, not while the Writer is locked. The FPL
+// tried again later, see failedWrite, not while the Writer is locked. The FPL
 // folder is under %PROGRAMDATA%, where other users of the PC can create
 // files: a link planted under path's name is replaced, not followed, and
 // the GTN never reads a half-written plan.

@@ -351,6 +351,50 @@ func TestRunRoutes(t *testing.T) {
 	}
 }
 
+// Where routes go, as the log names it.
+func TestRouteTargets(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		plugin, gtn bool
+		want        string
+	}{
+		{true, true, "the G1000, the EFB and the GTN"},
+		{false, true, "the GTN"},
+		{true, false, "the G1000 and the EFB"},
+		{false, false, "no avionics yet: neither MSFS 2024 nor the TDS GTNXi found"},
+	} {
+		if got := routeTargets(tc.plugin, tc.gtn); got != tc.want {
+			t.Errorf("plugin %v, GTN %v: %q, want %q", tc.plugin, tc.gtn, got, tc.want)
+		}
+	}
+}
+
+// A route port another program listens on is most likely another copy's,
+// as the log says.
+func TestRunRoutesPortTaken(t *testing.T) {
+	t.Parallel()
+
+	taken, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = taken.Close() })
+
+	l, out := testutil.Logger()
+	env := testEnv(nil, notRunning)
+	env.addr = taken.Addr().String()
+
+	runRoutesWith(t.Context(), flags(t, "-routes", t.TempDir()), testLinks(nil), l, env)
+
+	want := "; another copy of SkyDemonConnect is probably running, e.g. of another Windows user"
+	if !strings.Contains(out.String(), "route: listen on "+env.addr) ||
+		!strings.Contains(out.String(), want) {
+		t.Errorf("log:\n%s", out.String())
+	}
+}
+
 // gone waits for MSFS to close, but not forever.
 func TestGone(t *testing.T) {
 	t.Parallel()

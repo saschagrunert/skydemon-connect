@@ -124,9 +124,14 @@ func loadDLL(candidates []string) (*syscall.DLL, error) {
 		return dll, nil
 	}
 
+	looked := "no candidate paths"
+	if len(candidates) > 0 {
+		looked = "looked in " + strings.Join(candidates, ", ")
+	}
+
 	return nil, &setupError{
 		user:   errNotFound,
-		detail: fmt.Errorf("%w; looked in %s", errNotFound, strings.Join(candidates, ", ")),
+		detail: fmt.Errorf("%w; %s", errNotFound, looked),
 	}
 }
 

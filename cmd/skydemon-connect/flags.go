@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -35,6 +36,11 @@ var (
 	errArg   = errors.New("options start with a dash, e.g. -demo; -udp takes one" +
 		" comma-separated list (in PowerShell, put it in quotes)")
 	errUnknown     = errors.New("unknown option")
+	errNoValue     = errors.New("needs a value")
+	errNotNumber   = errors.New("needs a number")
+	errNotWhole    = errors.New("needs a whole number")
+	errNotBool     = errors.New("is on or off")
+	errOutOfRange  = errors.New("is out of range")
 	errQuiet       = errors.New("-quiet only works with -console")
 	errBaudNoCom   = errors.New("-baud only works with -com")
 	errDemoPlace   = errors.New("-demo-lat and -demo-lon only work with -demo")
@@ -69,6 +75,9 @@ type config struct {
 	quiet, console   bool
 	auto             bool
 	version          bool
+	// prepared is what prepare couldn't do, nil when it could, logged as
+	// the feed starts.
+	prepared error
 }
 
 // given are the options as given, which validate checks into a config.
@@ -115,7 +124,7 @@ func parseFlags(args []string) (config, string, error) {
 	if err == nil {
 		err = validate(&c, &opts)
 	} else {
-		err = friendly(err)
+		err = friendly(err, fs)
 	}
 
 	if err != nil {
@@ -177,15 +186,63 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	return local
 }
 
-// friendly rewords flag's own error for an option that doesn't exist.
-func friendly(err error) error {
-	const undefined = "flag provided but not defined: "
+// flagValueRE matches flag's error for a value an option can't take, e.g.
+// `invalid value "x" for flag -baud: parse error`, with the value, the
+// option and why.
+var flagValueRE = regexp.MustCompile(`^invalid (boolean )?value (".*") for (?:flag )?(-\S+): (.*)$`)
 
-	if name, ok := strings.CutPrefix(err.Error(), undefined); ok {
+// friendly rewords flag's own errors of fs as plain sentences: an option
+// that doesn't exist, one without its value, a value it can't take.
+func friendly(err error, fs *flag.FlagSet) error {
+	const (
+		undefined = "flag provided but not defined: "
+		noValue   = "flag needs an argument: "
+	)
+
+	msg := err.Error()
+
+	if name, ok := strings.CutPrefix(msg, undefined); ok {
 		return fmt.Errorf("%w %s", errUnknown, name)
 	}
 
-	return err
+	if name, ok := strings.CutPrefix(msg, noValue); ok {
+		return fmt.Errorf("%s %w", name, errNoValue)
+	}
+
+	match := flagValueRE.FindStringSubmatch(msg)
+	if match == nil {
+		return err
+	}
+
+	isBool, value, name, why := match[1] != "", match[2], match[3], match[4]
+
+	switch {
+	case isBool:
+		return fmt.Errorf("%s %w, e.g. %s or %s=false, not %s", name, errNotBool, name, name, value)
+	case strings.HasSuffix(why, "value out of range"):
+		return fmt.Errorf("%s %w: %s", name, errOutOfRange, value)
+	case isInt(fs, name):
+		return fmt.Errorf("%s %w, not %s", name, errNotWhole, value)
+	default:
+		return fmt.Errorf("%s %w, not %s", name, errNotNumber, value)
+	}
+}
+
+// isInt reports whether the option name, with its dash, of fs takes an int.
+func isInt(fs *flag.FlagSet, name string) bool {
+	f := fs.Lookup(strings.TrimPrefix(name, "-"))
+	if f == nil {
+		return false
+	}
+
+	getter, ok := f.Value.(flag.Getter)
+	if !ok {
+		return false
+	}
+
+	_, isInt := getter.Get().(int)
+
+	return isInt
 }
 
 // help lists the options for -help, readable in a message box too: flag's
