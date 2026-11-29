@@ -3377,15 +3377,29 @@
   }
 
   const STYLE =
-    ".skydemon-connect { display: flex; flex-direction: column; gap: 20px;" +
-    " padding: 32px 24px; color: white; font-size: 24px; overflow-y: auto;" +
-    " height: 100%; box-sizing: border-box; }" +
+    // Clear of the EFB's bar of the clock above, which lies over the app,
+    // with the margin of the page's first part after its style.
+    // Its spaces are margins: Coherent GT, the EFB's, leaves out a flex
+    // box's gap.
+    ".skydemon-connect { display: flex; flex-direction: column;" +
+    " padding: 52px 24px 0; color: white; font-size: 24px;" +
+    " overflow-y: auto; height: 100%; box-sizing: border-box; }" +
+    // As high as their content, to scroll: Coherent GT shrinks a column's
+    // items to its height, below their content, which then lies over the
+    // next.
+    ".skydemon-connect > * { flex-shrink: 0; }" +
+    ".skydemon-connect > * + * { margin-top: 20px; }" +
+    // The page's end clear of the EFB's buttons, which lie over the app:
+    // an element, as an engine may leave a scrolling box's padding out at
+    // its end.
+    ".skydemon-connect .sdc-end { height: 92px; }" +
     ".skydemon-connect .sdc-title { font-size: 34px; }" +
     ".skydemon-connect .sdc-head { font-size: 28px; margin-top: 8px; }" +
     ".skydemon-connect .sdc-dim { color: #a0a8b8; }" +
     ".skydemon-connect .sdc-card { display: flex; align-items: center;" +
-    " gap: 24px; padding: 16px 20px; border-radius: 10px;" +
+    " padding: 16px 20px; border-radius: 10px;" +
     " background: rgba(255, 255, 255, 0.08); }" +
+    ".skydemon-connect .sdc-card > * + * { margin-left: 24px; }" +
     ".skydemon-connect .sdc-dot { width: 18px; height: 18px; flex: none;" +
     " border-radius: 50%; background: #808898; }" +
     ".skydemon-connect .sdc-dot.sent { background: #30c060; }" +
@@ -3394,10 +3408,15 @@
     // EFB's window of about 530 px. Narrower, they fit side by side
     // there, and wrap in a narrower one.
     ".skydemon-connect .sdc-card.sdc-stack { flex-direction: column;" +
-    " align-items: stretch; gap: 12px; }" +
+    " align-items: stretch; }" +
+    ".skydemon-connect .sdc-card.sdc-stack > * + * { margin-left: 0;" +
+    " margin-top: 12px; }" +
+    // Spaced below and to the right, also when they wrap, the row as much
+    // wider and the card's padding less as much below.
     ".skydemon-connect .sdc-buttons { display: flex; flex-wrap: wrap;" +
-    " gap: 12px; }" +
-    ".skydemon-connect .sdc-buttons .sdc-button { padding: 10px 20px; }" +
+    " margin: 0 -12px -12px 0; }" +
+    ".skydemon-connect .sdc-buttons .sdc-button { padding: 10px 20px;" +
+    " margin: 0 12px 12px 0; }" +
     ".skydemon-connect .sdc-button { padding: 10px 28px; border-radius: 8px;" +
     " background: #00a0e0; color: white; white-space: nowrap; }" +
     ".skydemon-connect table { border-collapse: collapse; }" +
@@ -3411,7 +3430,14 @@
     " table-layout: fixed; }" +
     ".skydemon-connect .sdc-legs td { padding-right: 6px; white-space: nowrap;" +
     " vertical-align: top; }" +
-    ".skydemon-connect .sdc-legs .sdc-pos { white-space: normal; }" +
+    // As wide as its cell, as Coherent GT makes a block in a cell as wide
+    // as its text: else the line below sits left in a cell aligned right.
+    // Aligned right in such a cell by itself too, should Coherent GT not
+    // pass the cell's alignment on to it.
+    ".skydemon-connect .sdc-legs .sdc-pos { white-space: normal;" +
+    " width: 100%; }" +
+    ".skydemon-connect .sdc-legs td:not(:first-child) .sdc-pos {" +
+    " text-align: right; }" +
     ".skydemon-connect .sdc-legs .sdc-to { white-space: normal;" +
     " word-wrap: break-word; }" +
     ".skydemon-connect .sdc-point { width: 28%; }" +
@@ -3511,6 +3537,7 @@
             ),
           ),
         ),
+        F.buildComponent("div", { class: "sdc-end" }),
       );
     }
 

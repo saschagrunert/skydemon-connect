@@ -657,6 +657,40 @@ test("routeHtml: six columns of two lines, with units, as wide as the page", () 
   );
 });
 
+// Coherent GT shrinks a column's items below their content, which then
+// lies over the next, and makes a block in a cell as wide as its text.
+test("STYLE: the page's parts keep their height, a cell's lines its side", () => {
+  const { STYLE } = app();
+  assert.match(STYLE, /\.skydemon-connect > \* \{ flex-shrink: 0; \}/);
+  assert.match(
+    STYLE,
+    /\.sdc-legs \.sdc-pos \{ white-space: normal; width: 100%; \}/,
+  );
+  assert.match(
+    STYLE,
+    /\.sdc-legs td:not\(:first-child\) \.sdc-pos \{ text-align: right; \}/,
+  );
+  // Clear of the EFB's bar over the app above, and spaced by margins, not
+  // a flex box's gap, which Coherent GT leaves out.
+  assert.match(
+    STYLE,
+    /\.skydemon-connect \{ display: flex; flex-direction: column; padding: 52px 24px 0;/,
+  );
+  assert.doesNotMatch(STYLE, /gap:/);
+  assert.match(STYLE, /\.skydemon-connect > \* \+ \* \{ margin-top: 20px; \}/);
+  assert.match(STYLE, /\.sdc-card > \* \+ \* \{ margin-left: 24px; \}/);
+  assert.match(
+    STYLE,
+    /\.sdc-card\.sdc-stack > \* \+ \* \{ margin-left: 0; margin-top: 12px; \}/,
+  );
+  assert.match(
+    STYLE,
+    /\.sdc-buttons \{ display: flex; flex-wrap: wrap; margin: 0 -12px -12px 0; \}/,
+  );
+  // The end clear of the EFB's buttons below, by an element of its own.
+  assert.match(STYLE, /\.skydemon-connect \.sdc-end \{ height: 92px; \}/);
+});
+
 test("routeHtml: every row has a cell for each column, every value its place", () => {
   const { routeHtml, legsOf } = app();
   const route = {
@@ -1766,6 +1800,11 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the card, shown as
   const view = new scope.SkyDemonConnectView({ sender });
   const tree = view.render();
   view.onAfterRender(tree);
+  // The page's style first, its parts a margin below it, and its end a
+  // space clear of the EFB's buttons, after the card.
+  assert.equal(tree.children[0].tag, "style");
+  assert.equal(tree.children.at(-1).props.class, "sdc-end");
+  assert.equal(tree.children.at(-2), view.refs.fileCard.instance);
 
   const [file] = withText(tree, "File on VATSIM");
   const [plan] = withText(tree, "Plan in SimBrief");
@@ -1778,7 +1817,10 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the card, shown as
   assert.equal(plan.props.class, "sdc-button");
   // Narrower in that row, to fit side by side.
   const { STYLE } = scope;
-  assert.match(STYLE, /\.sdc-buttons \.sdc-button \{ padding: 10px 20px; \}/);
+  assert.match(
+    STYLE,
+    /\.sdc-buttons \.sdc-button \{ padding: 10px 20px; margin: 0 12px 12px 0; \}/,
+  );
 
   // No route: neither the buttons' row, nor the card.
   assert.equal(view.refs.fileCard.instance.style.display, "none");
