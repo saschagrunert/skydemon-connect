@@ -26,16 +26,17 @@ To report a security problem, don't describe it in an issue: see
 [Build, test and release](docs/development.md#build-test-and-release)
 describes what each target needs. In short, from any OS:
 
-| Command              | What it does                                            |
-| -------------------- | ------------------------------------------------------- |
-| `make build`         | builds `build/SkyDemonConnect.exe`, cross-compiled      |
-| `make test`          | runs the tests with the race detector                   |
-| `make lint`          | runs the pinned golangci-lint, for the host and Windows |
-| `make verify-format` | checks the Markdown, YAML and JSON with Prettier        |
-| `make format`        | formats them                                            |
-| `make demo`          | flies the demo circle in a console, without MSFS        |
-| `make bundle`        | builds the release zip with `SimConnect.dll`            |
-| `make help`          | lists all targets                                       |
+| Command              | What it does                                                 |
+| -------------------- | ------------------------------------------------------------ |
+| `make build`         | builds `build/SkyDemonConnect.exe`, cross-compiled           |
+| `make test`          | runs the tests with the race detector, and `make test-js`    |
+| `make test-js`       | checks the plugin's JavaScript with node and runs its tests  |
+| `make lint`          | runs the pinned golangci-lint, for the host and Windows      |
+| `make verify-format` | checks the Markdown, YAML, JSON and JavaScript with Prettier |
+| `make format`        | formats them                                                 |
+| `make demo`          | flies the demo circle in a console, without MSFS             |
+| `make bundle`        | builds the release zip with `SimConnect.dll`                 |
+| `make help`          | lists all targets                                            |
 
 The Makefile uses the Go of go.mod's `toolchain` line. The root module has
 no dependencies; please keep it that way. CI also checks spelling with

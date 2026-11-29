@@ -56,6 +56,8 @@ const (
 	zzzz = "ZZZZ"
 	// minPoints: a departure and a destination.
 	minPoints = 2
+	// maxCallsign is the longest callsign of item 7.
+	maxCallsign = 7
 	// maxURL is the longest URL opened: ShellExecute and the URL APIs
 	// behind it may take no more than 2083 characters.
 	maxURL = 2000
@@ -99,6 +101,10 @@ type Plan struct {
 var (
 	errTooShort   = errors.New("a route needs a departure and a destination")
 	errNoCallsign = errors.New("SkyDemon's aircraft has no registration for the callsign")
+	// errLongCallsign: a flight plan's callsign, item 7, has at most
+	// maxCallsign characters.
+	errLongCallsign = errors.New("SkyDemon's registration makes a callsign longer than" +
+		" the 7 characters of a flight plan")
 	// ErrTooLong is URL's when the page's URL would be longer than maxURL.
 	ErrTooLong = errors.New("the route has too many points for VATSIM's form")
 )
@@ -112,6 +118,10 @@ func New(r *flightplan.Route, airports []position.Airport, now time.Time) (Plan,
 
 	if callsign(r.Aircraft.Registration) == "" {
 		return Plan{}, errNoCallsign
+	}
+
+	if cs := callsign(r.Aircraft.Registration); len(cs) > maxCallsign {
+		return Plan{}, fmt.Errorf("%w: %s", errLongCallsign, cs)
 	}
 
 	off := offBlock(now)

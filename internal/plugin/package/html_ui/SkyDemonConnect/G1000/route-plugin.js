@@ -43,8 +43,12 @@
   const IDLE_POLL_MS = 250;
   const POLL_MS = 3000;
   // Failed connections are costly for the sim's browser engine: ask less
-  // often while SkyDemonConnect isn't running.
+  // often while SkyDemonConnect isn't running. After DOWN_POLLS failed
+  // requests in a row, the MFD says so.
   const RETRY_MS = 30000;
+  const DOWN_POLLS = 3;
+  // A request SkyDemonConnect doesn't answer fails after this.
+  const FETCH_MS = 10000;
   const MESSAGE_MS = 12000;
   // Should a G1000's dialog have no onClose (both have one), it is taken
   // as closed after this.
@@ -96,9 +100,13 @@
 
   let messageTimer;
 
-  /** Shows text on the MFD for a few seconds, and logs it. */
-  function message(text, isError) {
-    (isError ? console.error : console.log)("[SkyDemonConnect] " + text);
+  /**
+   * Shows text on the MFD for a few seconds, and logs it: after
+   * "SkyDemonConnect: ", unless whole, for a text that names
+   * SkyDemonConnect itself.
+   */
+  function message(text, isError, whole) {
+    console[isError ? "error" : "log"]("[SkyDemonConnect] " + text);
 
     let el = document.getElementById("skydemon-connect-message");
     if (!el) {
@@ -123,13 +131,72 @@
     }
 
     el.style.borderColor = el.style.color = isError ? "#ffff00" : "#00ffff";
-    el.textContent = "SkyDemonConnect: " + text;
+    el.textContent = whole ? text : "SkyDemonConnect: " + text;
     el.style.display = "block";
     clearTimeout(messageTimer);
     messageTimer = setTimeout(() => {
       el.style.display = "none";
     }, MESSAGE_MS);
   }
+
+  // ---- shared: requests ----
+  /** An error's message, without the "Error: " of its text. */
+  function errorText(e) {
+    return (e && e.message) || String(e);
+  }
+
+  /**
+   * promise, rejected after ms if not settled by then, calling late first
+   * if given.
+   */
+  function within(promise, ms, late) {
+    let timer;
+    const timeout = new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        if (late) {
+          late();
+        }
+        reject(new Error("no answer in " + ms / 1000 + " s"));
+      }, ms);
+    });
+    return Promise.race([promise, timeout]).then(
+      (v) => {
+        clearTimeout(timer);
+        return v;
+      },
+      (e) => {
+        clearTimeout(timer);
+        throw e;
+      },
+    );
+  }
+
+  /**
+   * fetch, failing after FETCH_MS, and aborted then where the sim's
+   * browser engine can, so that a request that hangs doesn't stop the
+   * polls.
+   */
+  function fetchWithin(url) {
+    const abort =
+      typeof AbortController === "function" ? new AbortController() : null;
+    const options = { cache: "no-store" };
+    if (abort) {
+      options.signal = abort.signal;
+    }
+    return within(fetch(url, options), FETCH_MS, () => abort && abort.abort());
+  }
+
+  /**
+   * Whether a route was saved before the flight started, at startedAt in
+   * milliseconds since 1970, as its savedAt says. Without, as from an older
+   * SkyDemonConnect, first says: whether it is the first route seen.
+   */
+  function savedBefore(route, startedAt, first) {
+    return typeof route.savedAt === "number" && route.savedAt > 0
+      ? route.savedAt < startedAt
+      : first;
+  }
+  // ---- end shared: requests ----
 
   function escapeHtml(s) {
     return String(s).replace(
@@ -160,10 +227,13 @@
     return fac.icao.substring(7).trim();
   }
 
+  // ---- shared: facilities ----
   // The sim's nearest-facility searches, one for each kind, made once and
   // kept: each search reports only what changed since its last one, so
   // what it found is kept too: { session, found: Set of ICAO strings }.
   // The EFB app has a copy of these and the functions down to nearestFix.
+  // The code between the "shared" lines of the two files is the same, as
+  // plugin_internal_test.go checks; the comments may differ.
   const searches = new Map();
   // searching runs them one after the other, a search's found being its
   // last one's. generation counts the failed ones: a lookup still running
@@ -359,7 +429,7 @@
       if (e && e.timedOut) {
         look.timeouts++;
       }
-      console.error(what + "no navaid search: " + e);
+      console.error(what + "no navaid search: " + errorText(e));
       return null;
     }
 
@@ -383,6 +453,7 @@
     console.log(what + text(fix));
     return fix.fac;
   }
+  // ---- end shared: facilities ----
 
   /**
    * The route's points with the sim's facilities at them: SkyDemon saves
@@ -423,10 +494,22 @@
     return { departure, destination, legs, failed: look.failed };
   }
 
-  function altitude(feet) {
-    return feet > 0
-      ? { __Type: "JS_FlightAltitude", altitude: feet, isFlightLevel: false }
-      : null;
+  /**
+   * An altitude for the avionics, null without: feet, or as a flight level
+   * with flightLevel, which the avionics take as a level, e.g. 55 for FL55,
+   * not as feet.
+   */
+  function altitude(feet, flightLevel) {
+    if (!(feet > 0)) {
+      return null;
+    }
+    return flightLevel
+      ? {
+          __Type: "JS_FlightAltitude",
+          altitude: Math.round(feet / 100),
+          isFlightLevel: true,
+        }
+      : { __Type: "JS_FlightAltitude", altitude: feet, isFlightLevel: false };
   }
 
   /**
@@ -444,7 +527,8 @@
       r.destinationAirport = plan.destination.icaoStruct;
     }
     // The loader reads neither now; they are set as the EFB sets them.
-    r.cruiseAltitude = altitude(highest(route));
+    const cruise = highest(route);
+    r.cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
     r.isVfr = !!route.vfr;
 
     for (const p of plan.legs) {
@@ -525,15 +609,20 @@
   }
 
   /**
-   * The highest level of the route's legs, in feet: its cruise altitude. The
-   * route's own only without any, as a leg without its own already has it.
+   * The highest level of the route's legs: its cruise altitude, as
+   * { feet, flightLevel }. The route's own only without any, as a leg
+   * without its own already has it.
    */
   function highest(route) {
-    const max = route.points.reduce(
-      (max, p) => Math.max(max, p.levelFt || 0),
-      0,
-    );
-    return max > 0 ? max : route.levelFt || 0;
+    let top = null;
+    for (const p of route.points) {
+      if ((p.levelFt || 0) > (top ? top.levelFt : 0)) {
+        top = p;
+      }
+    }
+    return top
+      ? { feet: top.levelFt, flightLevel: !!top.flightLevel }
+      : { feet: route.levelFt || 0, flightLevel: !!route.flightLevel };
   }
 
   /**
@@ -740,7 +829,17 @@
       along,
     );
     const at = fixes(fms.getPrimaryFlightPlan(), route, plan);
+    // Whether an altitude is a flight level, as the leg's of that level:
+    // the circuit altitude is none.
+    const flightLevel = new Map();
+    for (const p of route.points) {
+      if (p.levelFt > 0 && !flightLevel.has(p.levelFt)) {
+        flightLevel.set(p.levelFt, !!p.flightLevel);
+      }
+    }
 
+    // setUserConstraintAdvanced returns nothing to count by: it throws
+    // only for an altitude that is no number.
     let set = 0;
     for (const [i, c] of constraints) {
       const fix = at.get(i);
@@ -753,7 +852,7 @@
         c.climb ? PHASE.Climb : PHASE.Descent,
         AT,
         c.feet * METERS_PER_FT,
-        false,
+        !!flightLevel.get(c.feet),
       );
       set++;
     }
@@ -773,13 +872,25 @@
       this.lastId = null;
       this.pending = null;
       this.asked = 0;
-      // first: no route seen yet. A route saved before the flight is
-      // often an old one, for another airport: only offered near its start.
+      // A route saved before the flight, by its savedAt, is often an old
+      // one, for another airport: only offered near its start. startedAt
+      // is when the flight started; first, that no answer came yet, tells
+      // without savedAt.
+      this.startedAt = Date.now();
       this.first = true;
-      this.failing = false;
+      // failures counts the requests in a row SkyDemonConnect didn't
+      // answer, toldDown whether the MFD said so.
+      this.failures = 0;
+      this.toldDown = false;
       this.warned = false;
-      // retried is the route asked for again after a failed load.
+      // retried is the save of a route, see saveOf, asked for again after
+      // a failed load; failedSave the save of one that failed again, asked
+      // for again when saved anew.
       this.retried = null;
+      this.failedSave = null;
+      // confirmed is the save of a route the pilot chose LOAD for whose
+      // load failed: tried again without asking again.
+      this.confirmed = null;
       // loads runs one load after the other: v1's is many steps.
       this.loads = Promise.resolve();
       // ownLoaded is done once the G1000 has loaded its own route.
@@ -788,61 +899,138 @@
         "[SkyDemonConnect] route plugin installed in the G1000 " + this.version,
       );
       flightStarted()
+        .then(() => {
+          this.startedAt = Date.now();
+        })
+        .catch((e) => {
+          console.error(
+            "[SkyDemonConnect] flight start not seen: " + errorText(e),
+          );
+        })
         .then(() => sleep(AFTER_START_MS))
         .then(() => this.poll());
     }
 
+    /** Asks for the route, again and again, whatever happens. */
     async poll() {
       let next = POLL_MS;
-
       try {
-        const resp = await fetch(ROUTE_URL, { cache: "no-store" });
-        if (resp.status !== 404 && !resp.ok) {
-          throw new Error("HTTP " + resp.status);
-        }
-
-        if (this.failing) {
-          this.failing = false;
-          console.log("[SkyDemonConnect] connected");
-        }
-
-        const installed = resp.headers.get(PLUGIN_HEADER);
-        if (installed && installed !== PLUGIN_ID && !this.warned) {
-          this.warned = true;
-          message("updated; restart MSFS to update its plugin as well", true);
-        }
-
-        // 404: no route saved yet.
-        const route = resp.ok ? await resp.json() : null;
-        const first = this.first;
-        this.first = false;
-        if (route && route.id !== this.lastId) {
-          this.lastId = route.id;
-          try {
-            await this.offer(route, first);
-          } catch (e) {
-            // Not SkyDemonConnect's fault: say so, and ask again once.
-            this.pending = null;
-            message(route.name + " not offered: " + e, true);
-            this.retry(route);
-          }
-        }
+        next = await this.pollOnce();
       } catch (e) {
-        next = RETRY_MS;
-        if (!this.failing) {
-          this.failing = true;
-          console.log(
-            "[SkyDemonConnect] no route from " + ROUTE_URL + ": " + e,
-          );
-        }
+        console.error("[SkyDemonConnect] poll: " + errorText(e));
       }
-
       setTimeout(() => this.poll(), next);
     }
 
+    /** Asks for the route once, and returns when to ask again. */
+    async pollOnce() {
+      let resp;
+      try {
+        resp = await fetchWithin(ROUTE_URL);
+        if (resp.status !== 404 && !resp.ok) {
+          throw new Error("HTTP " + resp.status);
+        }
+      } catch (e) {
+        this.down(e);
+        return RETRY_MS;
+      }
+      this.up();
+
+      const installed = resp.headers.get(PLUGIN_HEADER);
+      if (installed && installed !== PLUGIN_ID && !this.warned) {
+        this.warned = true;
+        message(
+          "SkyDemonConnect was updated: restart MSFS to update its G1000 plugin as well",
+          true,
+          true,
+        );
+      }
+
+      // 404: no route saved yet.
+      let route = null;
+      try {
+        route = resp.ok ? await within(resp.json(), FETCH_MS) : null;
+      } catch (e) {
+        console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
+        return POLL_MS;
+      }
+      const first = this.first;
+      this.first = false;
+      if (route && this.isNew(route)) {
+        this.lastId = route.id;
+        try {
+          await this.offer(route, first);
+        } catch (e) {
+          // Not SkyDemonConnect's fault: say so, and ask again.
+          this.pending = null;
+          this.failed(route, route.name + " not offered: " + errorText(e));
+        }
+      }
+      return POLL_MS;
+    }
+
     /**
-     * Loads a new route near its start on the ground. Elsewhere it asks first,
-     * unless the route is the one found at the start of the flight.
+     * Notes a request SkyDemonConnect didn't answer: logged at the first,
+     * on the MFD after DOWN_POLLS in a row, once until it answers again.
+     */
+    down(e) {
+      this.failures++;
+      if (this.failures === 1) {
+        console.log(
+          "[SkyDemonConnect] no route from " + ROUTE_URL + ": " + errorText(e),
+        );
+      }
+      if (this.failures === DOWN_POLLS) {
+        this.toldDown = true;
+        message(
+          "SkyDemonConnect isn't running: no SkyDemon routes until it is",
+          true,
+          true,
+        );
+      }
+    }
+
+    /** Notes that SkyDemonConnect answered, and says so if it was down. */
+    up() {
+      if (this.failures > 0) {
+        console.log("[SkyDemonConnect] connected");
+      }
+      if (this.toldDown) {
+        message(
+          "SkyDemonConnect runs again: SkyDemon routes load again",
+          false,
+          true,
+        );
+      }
+      this.failures = 0;
+      this.toldDown = false;
+    }
+
+    /**
+     * Whether route is one to offer: another than the one last loaded or
+     * asked about, or one that failed again, saved anew since.
+     */
+    isNew(route) {
+      const failed = this.failedSave;
+      if (route.id !== this.lastId) {
+        this.failedSave = null;
+        return true;
+      }
+      if (
+        failed &&
+        failed.id === route.id &&
+        failed.savedAt !== saveOf(route).savedAt
+      ) {
+        this.failedSave = null;
+        return true;
+      }
+      return false;
+    }
+
+    /**
+     * Loads a new route near its start on the ground. Elsewhere it asks
+     * first, unless the route was saved before the flight: see
+     * savedBefore.
      */
     async offer(route, first) {
       const fromStart = distanceFromStart(route);
@@ -856,11 +1044,31 @@
         return;
       }
 
-      if (first) {
+      // LOAD was chosen for it before its load failed.
+      const confirmed = this.confirmed === saveOf(route).key;
+      this.confirmed = null;
+      if (confirmed) {
+        this.pending = null;
+        this.load(route);
+        return;
+      }
+
+      if (savedBefore(route, this.startedAt, first)) {
+        // A retry of a load at the start, the aircraft gone from it since:
+        // said, as the MFD said it tries again.
+        if (this.retried === saveOf(route).key) {
+          this.failedSave = saveOf(route);
+          message(
+            route.name +
+              " not loaded: you've left its start; save the route in SkyDemon again to load it",
+            true,
+          );
+          return;
+        }
         console.log(
           "[SkyDemonConnect] route " +
             route.name +
-            " starts " +
+            ", saved before the flight, starts " +
             Math.round(fromStart / METERS_PER_NM) +
             " NM away: not offered",
         );
@@ -945,12 +1153,40 @@
       return this.loads;
     }
 
-    /** Asks for route again at the next poll, once: e.g. the FMS wasn't ready. */
-    retry(route) {
-      if (this.retried !== route.id && this.lastId === route.id) {
-        this.retried = route.id;
-        this.lastId = null;
+    /**
+     * Asks for route again at the next poll, once for each time it was
+     * saved, e.g. as the FMS wasn't ready, and returns whether it will.
+     * Not after a newer route.
+     */
+    again(route) {
+      const key = saveOf(route).key;
+      if (this.retried === key || this.lastId !== route.id) {
+        return false;
       }
+      this.retried = key;
+      this.lastId = null;
+      return true;
+    }
+
+    /**
+     * Says that route failed, text saying how, and asks for it again, see
+     * again, loading it then without asking if confirmed, chosen with
+     * LOAD; after that, saving it in SkyDemon again, even unchanged,
+     * tries anew. A route replaced meanwhile by a newer one is only said
+     * to have failed.
+     */
+    failed(route, text, confirmed) {
+      if (this.lastId !== null && this.lastId !== route.id) {
+        message(text, true);
+        return;
+      }
+      if (this.again(route)) {
+        this.confirmed = confirmed ? saveOf(route).key : null;
+        message(text + ": trying again", true);
+        return;
+      }
+      this.failedSave = saveOf(route);
+      message(text + "; save the route in SkyDemon again to retry", true);
     }
 
     async loadNow(route, unasked) {
@@ -959,8 +1195,11 @@
 
         const fms = this.binder.fms;
         if (!fms || !fms.hasPrimaryFlightPlan()) {
-          message("no flight plan to load " + route.name + " into", true);
-          this.retry(route);
+          this.failed(
+            route,
+            "no flight plan to load " + route.name + " into",
+            !unasked,
+          );
           return;
         }
 
@@ -987,8 +1226,11 @@
             ? await loadV2(fms, route, plan)
             : await loadV1(fms, route, plan);
         if (ok !== true && typeof ok !== "number") {
-          message(name + " not loaded: the G1000 refused it", true);
-          this.retry(route);
+          this.failed(
+            route,
+            name + " not loaded: the G1000 refused it",
+            !unasked,
+          );
           return;
         }
 
@@ -1010,7 +1252,7 @@
           }
         } catch (e) {
           without.push("its altitudes");
-          console.error("[SkyDemonConnect] altitudes not set: " + e);
+          console.error("[SkyDemonConnect] altitudes not set: " + errorText(e));
         }
 
         // In flight, on to the leg nearest to the aircraft.
@@ -1031,16 +1273,28 @@
         // the route loads without asking. Elsewhere the pilot may have
         // changed the plan meanwhile.
         if (plan.failed && unasked && atStart(route)) {
-          this.retry(route);
+          this.again(route);
         }
       } catch (e) {
-        message(route.name + " not loaded: " + e, true);
-        this.retry(route);
+        this.failed(
+          route,
+          route.name + " not loaded: " + errorText(e),
+          !unasked,
+        );
         if (e && e.stack) {
           console.error(e.stack);
         }
       }
     }
+  }
+
+  /**
+   * A save of a route: its ID and when it was saved, which tell it from the
+   * same route saved again, as key.
+   */
+  function saveOf(route) {
+    const savedAt = route.savedAt || 0;
+    return { id: route.id, savedAt, key: route.id + "@" + savedAt };
   }
 
   /** How far the aircraft is from the start of a route, in meters. */
@@ -1104,7 +1358,9 @@
       ]);
       await sleep(OWN_LOAD_MS);
     } catch (e) {
-      console.error("[SkyDemonConnect] not waited for the G1000's route: " + e);
+      console.error(
+        "[SkyDemonConnect] not waited for the G1000's route: " + errorText(e),
+      );
     }
   }
 

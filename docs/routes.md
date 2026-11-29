@@ -63,6 +63,12 @@ C182T:
   doesn't. In flight the G1000 then flies to the nearest leg. A route saved
   before the flight, likely one for another day, is only loaded at its start.
 
+A route the G1000 fails to load, e.g. as its flight plan isn't ready yet, is
+tried once more by itself, as the MFD says; should that fail too, the MFD
+says to save the route in SkyDemon again, which tries anew, even
+unchanged. While SkyDemonConnect doesn't answer, the MFD says so once,
+after about a minute, and again when it is back.
+
 The route last saved is the folder's newest file by modification time:
 deleting it hands on the one saved before it, as a new route.
 
@@ -143,19 +149,25 @@ every aircraft. Its page shows the route last saved, as a pilot log:
   route's altitude, the climb and the descent;
 - each leg with its altitude, magnetic track, distance and the profile's
   airspeed at that altitude, to the airport, navaid or waypoint found as
-  for the G1000, else to a position;
+  for the G1000, else to a position, and the time and fuel it takes in
+  still air at that airspeed, an indicated one made true by 2 % per
+  1000 ft, with their totals;
 - the fuel and payload planned, and the endurance at the cruise burn
   after the taxi fuel.
 
-SkyDemon saves no winds with a route, so there is no heading, ground speed
-or time planned. In flight the page fills them in from the aircraft
+SkyDemon saves no winds with a route, so there is no heading or ground
+speed planned. In flight the page fills them in from the aircraft
 instead: the ground speed, the fuel on board and the fuel flow, and for
 each waypoint ahead the time to it, the time there in UTC and the fuel
-left there, as the aircraft flies now; the legs behind it turn grey. Below,
+left there, as the aircraft flies now, the fuel in the route's unit; the
+legs behind it turn grey, with the time each waypoint was passed. Below,
 it notes the block times as they happen: engine start, off blocks,
 takeoff, landing, on blocks and engine stop, in the sim's UTC, and the
-flight and block time. A flight started in the air, or with the engine
-running, has none for what came before.
+flight and block time. A flight started in the air has none for what came
+before, and one started on the runway with the engine running no engine
+start or off blocks; at parking with it running, off blocks still counts.
+An engine start after an engine stop or on blocks starts the times anew,
+for the next flight.
 
 ### Other avionics
 
@@ -248,6 +260,7 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
 
 No alternate is set. A route whose aircraft isn't in it nor in SkyDemon's
 `Aircraft` folder leaves the type, the equipment, the speed and the times
-for you to fill in. The aircraft needs a registration, for the callsign,
-and a route with more than about 100 points is too long for the form's
-link: SkyDemonConnect says so instead of opening it.
+for you to fill in. The aircraft needs a registration of at most 7
+characters without its dash, for the callsign, and a route with more than
+about 100 points is too long for the form's link: SkyDemonConnect says so
+instead of opening it.
