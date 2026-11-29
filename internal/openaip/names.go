@@ -545,6 +545,15 @@ func nameOf(item *Item, endpoint Endpoint, icao map[string]string) Name {
 	return Name{Name: name, Ident: identOf(name), Code: ""}
 }
 
+// CleanName is s as openAIP's names are kept, see cleanName: for names
+// from elsewhere, e.g. towns from GeoNames, to be shown alike.
+func CleanName(s string) string { return cleanName(s) }
+
+// Ident is the ident made from a name, as for a point openAIP names
+// without a code, see identOf: for names from elsewhere, e.g. towns from
+// GeoNames, to get idents alike.
+func Ident(name string) string { return identOf(cleanName(name)) }
+
 // cleanName is a name on one line, without control characters, of at
 // most maxName characters.
 func cleanName(s string) string { return oneLine(s, maxName) }

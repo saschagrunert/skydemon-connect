@@ -5,9 +5,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -110,6 +112,27 @@ func TestOpenAIPNamer(t *testing.T) {
 	_, err := os.Stat(filepath.Join(dir, openAIPCache))
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("cache folder: %v", err)
+	}
+}
+
+// openAIP's names reach the route server as from openAIP, for the EFB
+// to credit; a point openAIP has nothing at as from nowhere.
+func TestNamesOf(t *testing.T) {
+	t.Parallel()
+
+	got := namesOf([]openaip.Name{
+		{Name: "ECHO (EDQD)", Ident: "E", Code: ""},
+		{Name: "FRANKFURT/MAIN", Ident: "EDDF", Code: "EDDF"},
+		{Name: "", Ident: "", Code: ""},
+	})
+
+	want := []routeserver.Name{
+		{Name: "ECHO (EDQD)", Ident: "E", Code: "", From: routeserver.FromOpenAIP},
+		{Name: "FRANKFURT/MAIN", Ident: "EDDF", Code: "EDDF", From: routeserver.FromOpenAIP},
+		{Name: "", Ident: "", Code: "", From: ""},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%+v", got)
 	}
 }
 

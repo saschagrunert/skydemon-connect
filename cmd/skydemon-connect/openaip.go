@@ -167,7 +167,14 @@ func pointsOf(points []routeserver.Point) []openaip.Point {
 func namesOf(names []openaip.Name) []routeserver.Name {
 	out := make([]routeserver.Name, 0, len(names))
 	for _, name := range names {
-		out = append(out, routeserver.Name(name))
+		from := ""
+		if name.Name != "" {
+			from = routeserver.FromOpenAIP
+		}
+
+		out = append(out, routeserver.Name{
+			Name: name.Name, Ident: name.Ident, Code: name.Code, From: from,
+		})
 	}
 
 	return out

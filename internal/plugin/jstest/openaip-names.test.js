@@ -207,6 +207,44 @@ test("the EFB's log shows openAIP's names in full, credited", async () => {
   assert.ok(!none.includes("openAIP"));
 });
 
+test("the EFB's log credits GeoNames for a town's name from it", async () => {
+  const app = efb();
+  const OPENAIP = "Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0";
+  const GEONAMES = "Town names: &copy; GeoNames (geonames.org), CC BY 4.0";
+  const town = {
+    ...at(7),
+    type: "Town",
+    name: "Testhausen",
+    ident: "TESTH",
+    nameFrom: "geonames",
+  };
+  const html = async (points) => {
+    const route = { ...ROUTE, points };
+    const { facs, idents } = await app.facilitiesOf(NOTHING, route);
+    return app.routeHtml(
+      { route, legs: app.legsOf(route, facs, idents) },
+      null,
+    );
+  };
+
+  // A town's name from GeoNames, with openAIP's: both, GeoNames' after.
+  const both = await html(ROUTE.points.concat([town]));
+  assert.ok(both.includes("TESTH"), both);
+  assert.ok(both.indexOf(OPENAIP) >= 0, both);
+  assert.ok(both.indexOf(GEONAMES) > both.indexOf(OPENAIP), both);
+
+  // GeoNames' names alone: its credit only.
+  const towns = await html([
+    { ...at(0), aerodrome: true, type: "Aerodrome" },
+    town,
+    { ...at(8), aerodrome: true, type: "Aerodrome" },
+  ]);
+  assert.ok(towns.includes(GEONAMES) && !towns.includes("openAIP"), towns);
+
+  // openAIP's names alone: its credit only, as before.
+  assert.ok(!(await html(ROUTE.points)).includes("GeoNames"));
+});
+
 test("userFacilities: an ident the Direct-To still goes to gets a digit", () => {
   const { userFacilities } = g1000();
   const user = (id) => "USD    " + id.padEnd(5);

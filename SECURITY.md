@@ -46,6 +46,9 @@ release, so please check with the latest one.
   the countries the route's points are in, by their codes, with the key,
   see
   [Names from openAIP](docs/routes.md#names-from-openaip).
+- It names the route's towns from `places.bin.gz` next to the exe, on
+  this PC, sending nothing, see
+  [Town names from GeoNames](docs/routes.md#town-names-from-geonames).
 - With the TDS GTNXi installed, it writes the route to
   `%PROGRAMDATA%\TDS\GTNXi\FPL`, a folder other users of the PC can read.
 

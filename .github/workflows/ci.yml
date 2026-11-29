@@ -184,8 +184,8 @@ jobs:
             pull_request) base=$BASE ;;
             *) base= ;;
           esac
-          inputs='^(go\.mod|LICENSE|NOTICE\.md|docs/(reference|routes)\.md|internal/(zipfiles|simconnect)/|tools/|\.github/workflows/(ci|simconnect-dll)\.yml)'
-          pins='^[-+].*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract)'
+          inputs='^(go\.mod|LICENSE|NOTICE\.md|docs/(reference|routes)\.md|internal/(zipfiles|simconnect|places|openaip)/|tools/|\.github/workflows/(ci|simconnect-dll)\.yml)'
+          pins='^[-+].*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract|PLACES|GEONAMES)'
           # No pipes into grep -q: under pipefail, a writer cut off by
           # SIGPIPE would fail the test.
           if [[ -z "$base" ]] ||

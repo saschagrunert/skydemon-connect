@@ -344,3 +344,93 @@ func TestNameRoutesWithout(t *testing.T) {
 	s := routeserver.New(t.TempDir(), plugin, testutil.Log(t))
 	s.NameRoutes(t.Context())
 }
+
+// townNames names a route's towns, as from GeoNames, counting the calls.
+type townNames struct{ calls atomic.Int32 }
+
+func (n *townNames) names(points []routeserver.Point) []routeserver.Name {
+	n.calls.Add(1)
+
+	names := make([]routeserver.Name, len(points))
+	for i, p := range points {
+		if p.Type == "Town" {
+			names[i] = routeserver.Name{
+				Name: "Testhausen", Ident: "TESTH", Code: "", From: routeserver.FromGeoNames,
+			}
+		}
+	}
+
+	return names
+}
+
+// The local names, e.g. of towns, go with the route's first answer, as it
+// is read, also without a namer, and leave its ID as it was. A namer's
+// names come on top of them, and go first where both name a point.
+func TestLocalNames(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		copyRoute(t, dir, "Plauen - Zwickau.flightplan", time.Now())
+
+		route := "/route?plugin=" + plugin
+		plain := decode(t, get(t, routeserver.New(dir, plugin, testutil.Log(t)), routeserver.Addr,
+			route, coui))
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+		towns := &townNames{calls: atomic.Int32{}}
+		s.SetLocalNamer(towns.names)
+		s.SetForms(nil, (&opener{}).open)
+
+		rec := get(t, s, routeserver.Addr, route, coui)
+		first := decode(t, rec)
+
+		if first.ID != plain.ID || first.Points[1].Ident != "TESTH" ||
+			first.Points[1].NameFrom != routeserver.FromGeoNames ||
+			first.Points[3].Name != "Testhausen" || first.Points[2].Name != "" {
+			t.Errorf("first answer %+v, ID %s, was %s", first.Points, first.ID, plain.ID)
+		}
+
+		if body := rec.Body.String(); strings.Count(body, `"nameFrom":"geonames"`) != 2 {
+			t.Errorf("JSON %s", body)
+		}
+
+		// A town's ident is no code: VATSIM's form has its position.
+		form, err := s.VATSIM(time.Now())
+		if err != nil || !strings.Contains(formRoute(t, form), "DCT 5037N01218E DCT") ||
+			strings.Contains(form, "TESTH") {
+			t.Errorf("VATSIM: %v, %s", err, form)
+		}
+
+		// Asked again, the route isn't read nor named again.
+		_ = get(t, s, routeserver.Addr, route, coui)
+		if towns.calls.Load() != 1 {
+			t.Errorf("%d calls", towns.calls.Load())
+		}
+
+		// With openAIP's names too: its reporting point's, and one for a
+		// town, which goes first.
+		s = routeserver.New(dir, plugin, testutil.Log(t))
+		s.SetLocalNamer(towns.names)
+		startNaming(t, s, func(_, _ context.Context, points []routeserver.Point) (
+			[]routeserver.Name, time.Duration,
+		) {
+			names := make([]routeserver.Name, len(points))
+			names[2] = routeserver.Name{Name: "ECHO", Ident: "E", From: routeserver.FromOpenAIP}
+			names[3] = routeserver.Name{Name: "NORD", Ident: "N", From: routeserver.FromOpenAIP}
+
+			return names, 0
+		})
+
+		_ = get(t, s, routeserver.Addr, route, coui)
+
+		synctest.Wait()
+
+		both := decode(t, get(t, s, routeserver.Addr, route, coui))
+		if both.ID != plain.ID || both.Points[1].Ident != "TESTH" || both.Points[2].Ident != "E" ||
+			both.Points[2].NameFrom != routeserver.FromOpenAIP || both.Points[3].Ident != "N" ||
+			both.Points[0].Name != "" {
+			t.Errorf("named %+v", both.Points)
+		}
+	})
+}

@@ -712,13 +712,14 @@
     return USER_DIGITS[first] + USER_DIGITS[last];
   }
 
-  // An ident SkyDemonConnect made from openAIP's name of the point, see
-  // docs/routes.md, as the ICAO string's five characters take it.
+  // An ident SkyDemonConnect made from openAIP's name of the point, or
+  // GeoNames' of a town, see docs/routes.md, as the ICAO string's five
+  // characters take it.
   const NAMED_IDENT = /^[A-Z0-9]{1,5}$/;
 
   /**
-   * The ident of a user waypoint of a point that openAIP names ident: it,
-   * unless used already, else it with a digit 2 to 9 added, cut to five
+   * The ident of a user waypoint of a point that openAIP, or GeoNames for
+   * a town, names ident: it, unless used already, else it with a digit 2 to 9 added, cut to five
    * characters, e.g. E2; null when none is free or ident is none.
    */
   function namedIdent(ident, used) {
@@ -780,7 +781,8 @@
    * The sim's facility at each of the route's points, else null: the
    * airport of an aerodrome, else a navaid or waypoint, see nearestFix;
    * the ident of the user waypoint of each without, see userIdents,
-   * whether openAIP's name gave it, see namedIdents; and how many points
+   * whether openAIP's or GeoNames' name gave it, see namedIdents; and how
+   * many points
    * have none as a navaid or waypoint search failed:
    * { facs, idents, named, failed }.
    */
@@ -1065,8 +1067,8 @@
    * with its position in fromPos or toPos, else by its position alone:
    * see facilitiesOf. idents are those of the route's first answer, kept
    * for its ID as the G1000 keeps its own, also when names come later.
-   * fromName and toName are openAIP's name of the point in full, ""
-   * without, as the route has them now.
+   * fromName and toName are openAIP's or GeoNames' name of the point in
+   * full, "" without, as the route has them now.
    */
   function legsOf(route, facs, idents) {
     const user = (i) => (!facs[i] && idents && idents[i]) || null;
@@ -3023,9 +3025,9 @@
   }
 
   /**
-   * A point of the log, as HTML: its name, and below it openAIP's name of
-   * it in full, full, and pos or info if given, its position or what
-   * facilityInfo shows.
+   * A point of the log, as HTML: its name, and below it full, openAIP's
+   * or GeoNames' name of it in full, and pos or info if given, its
+   * position or what facilityInfo shows.
    */
   function pointHtml(name, pos, info, full) {
     const line = [full, pos || info].filter(Boolean).join(" · ");
@@ -3187,9 +3189,25 @@
       "<td></td>" +
       cell(tenths(d.legs.fuel)) +
       "</tr></table>" +
-      // openAIP's data asks to be credited where it is shown.
-      (r.points.some((p) => p.name)
+      creditsHtml(r.points)
+    );
+  }
+
+  /**
+   * The credits of the names of points shown, as HTML, as openAIP's and
+   * GeoNames' data ask where it is shown: GeoNames' for a town's name from
+   * it, openAIP's for any other name; "" without names.
+   */
+  function creditsHtml(points) {
+    const named = points.filter((p) => p.name);
+    const geoNames = named.some((p) => p.nameFrom === "geonames");
+    const openAIP = named.some((p) => p.nameFrom !== "geonames");
+    return (
+      (openAIP
         ? '<div class="sdc-dim">Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>'
+        : "") +
+      (geoNames
+        ? '<div class="sdc-dim">Town names: &copy; GeoNames (geonames.org), CC BY 4.0</div>'
         : "")
     );
   }

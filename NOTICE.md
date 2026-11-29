@@ -20,5 +20,18 @@ openaip.net), and is not covered by SkyDemonConnect's Apache License 2.0.
 Neither the release zip nor the source contains any of it: the test data
 is made up.
 
+The release zip also contains `places.bin.gz`, made from the `cities500`
+data of [GeoNames](https://www.geonames.org) when the release is built,
+which names the towns of SkyDemon's routes, see
+[Town names from GeoNames](docs/routes.md#town-names-from-geonames). That
+data is © GeoNames, [www.geonames.org](https://www.geonames.org), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and is not
+covered by SkyDemonConnect's Apache License 2.0. It is modified: reduced to
+each place's name, on one line and cut to 40 characters, and its position,
+rounded to 0.00001 degrees, in a format of SkyDemonConnect's own. The
+source contains none of it: the test data is made up. GeoNames provides
+its data "as is", without warranty or any representation of accuracy,
+timeliness or completeness.
+
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
-(Divelements Ltd), ForeFlight or openAIP.
+(Divelements Ltd), ForeFlight, openAIP or GeoNames.
