@@ -81,13 +81,14 @@ jobs:
     with:
       artifact: simconnect-dll
 
-  # Attests and publishes what build made; runs no build tools. The
-  # release environment waits for the maintainer's approval.
+  # Attests and publishes what build made; runs no build tools. It runs as
+  # soon as build and the DLL's test are done, without an approval: the
+  # repository's "release tags" ruleset lets only admins make, move or
+  # delete a v* tag, and check allows main's only. Keep that ruleset.
   release:
     needs: [build, simconnect-dll]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: release
     permissions:
       contents: write # create the release and upload its assets
       id-token: write # sign the build provenance
@@ -103,10 +104,11 @@ jobs:
             build/SkyDemonConnect-*.zip
             build/SkyDemonConnect.exe
       # Only the zip is published: a bare exe lacks SimConnect.dll. Tags with
-      # a hyphen (v1.0.0-rc.1) become pre-releases. A draft release for the
-      # tag, made by hand for its notes, gets the assets and is published as
-      # it is. Releases are immutable: a published one takes no assets, and
-      # the tag of a deleted one can't be released again.
+      # a hyphen (v1.0.0-rc.1) are pre-releases, also one published by
+      # hand. A release made by hand for its notes, published from GitHub's
+      # page, which also makes the tag, or saved as a draft, gets the
+      # assets: a draft is then published, a published one keeps its notes.
+      # That needs immutable releases off in the repository's settings.
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -115,9 +117,11 @@ jobs:
           assets=(build/SkyDemonConnect-*.zip build/SHA256SUMS)
           draft=$(gh api "repos/$GH_REPO/releases" --paginate \
             --jq '.[] | select(.tag_name == env.TAG) | .draft')
-          # Without a draft, the notes link the docs as GitHub shows them,
-          # at this tag: in the zip they open as plain text. GitHub's own
-          # notes follow, which list pull requests only.
+          immutable=$(gh api "repos/$GH_REPO/releases" --paginate \
+            --jq '.[] | select(.tag_name == env.TAG) | .immutable')
+          # Without a release made by hand, the notes link the docs as
+          # GitHub shows them, at this tag: in the zip they open as plain
+          # text. GitHub's own notes follow, which list pull requests only.
           docs="https://github.com/$GH_REPO/blob/$TAG"
           notes="Download \`SkyDemonConnect-$TAG.zip\` below, extract it to a folder of its own and start \`SkyDemonConnect.exe\`.
 
@@ -136,8 +140,18 @@ jobs:
               [[ "$TAG" == *-* ]] && flags+=(--prerelease)
               gh release edit "$TAG" "${flags[@]}"
               ;;
+            false)
+              if [[ "$immutable" == true ]]; then
+                echo "::error::the release $TAG is immutable and takes no assets: turn immutable releases off and tag a new version"
+                exit 1
+              fi
+              gh release upload "$TAG" --clobber "${assets[@]}"
+              if [[ "$TAG" == *-* ]]; then
+                gh release edit "$TAG" --prerelease
+              fi
+              ;;
             *)
-              echo "::error::$TAG is already released, and an immutable release takes no assets: tag a new version, and make its release a draft or leave it to this workflow"
+              echo "::error::more than one release for $TAG: delete all but one and run this job again"
               exit 1
               ;;
           esac
