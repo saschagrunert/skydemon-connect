@@ -106,17 +106,12 @@ func runRoutesWith(
 
 	defer wg.Wait()
 
-	dir := c.routes
-	if dir == "" {
-		docs, err := documentsDir()
-		if err != nil {
-			l.Printf("route: %v; set -routes to SkyDemon's Routes folder", err)
-			links.forms.noServer()
+	dir, err := routesFolder(c)
+	if err != nil {
+		l.Printf("route: %v; set -routes to SkyDemon's Routes folder", err)
+		links.forms.noServer()
 
-			return
-		}
-
-		dir = filepath.Join(docs, "SkyDemon", "Routes")
+		return
 	}
 
 	l.Printf("route: %s", routesText(dir, len(env.installs) > 0, w != nil))
@@ -144,6 +139,21 @@ func runRoutesWith(
 	}
 
 	logServed(srv.RunOn(ctx, env.addr), l)
+}
+
+// routesFolder is the folder SkyDemon saves its routes to: -routes, else
+// SkyDemon's own "SkyDemon\Routes" in Documents.
+func routesFolder(c *config) (string, error) {
+	if c.routes != "" {
+		return c.routes, nil
+	}
+
+	docs, err := documentsDir()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(docs, "SkyDemon", "Routes"), nil
 }
 
 // namerOf is env's namer of the routes' points, nil for none.

@@ -1,0 +1,129 @@
+{
+  "fetch": {
+    "userid": "123456",
+    "static_id": {},
+    "status": "Success",
+    "time": "0.001"
+  },
+  "params": {
+    "request_id": "100001",
+    "time_generated": "1795000000",
+    "airac": "2612",
+    "units": "kgs"
+  },
+  "general": {
+    "initial_altitude": "3500",
+    "route": "DCT 503338N0071029E DCT NVO DCT",
+    "flight_number": "1"
+  },
+  "origin": {
+    "icao_code": "EDDK",
+    "name": "COLOGNE-BONN",
+    "pos_lat": "50.865917",
+    "pos_long": "7.142744",
+    "plan_rwy": "14L"
+  },
+  "destination": {
+    "icao_code": "EDLN",
+    "name": "MOENCHENGLADBACH",
+    "pos_lat": "51.230361",
+    "pos_long": "6.504500",
+    "plan_rwy": "13"
+  },
+  "alternate": { "icao_code": "EDDL" },
+  "navlog": {
+    "fix": [
+      {
+        "ident": "TOC",
+        "name": "TOP OF CLIMB",
+        "type": "ltlg",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "50.700000",
+        "pos_long": "7.160000",
+        "stage": "CLB",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "3500"
+      },
+      {
+        "ident": "5033N00710E",
+        "name": "503338N0071029E",
+        "type": "ltlg",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "50.560556",
+        "pos_long": "7.174722",
+        "stage": "CRZ",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "3500"
+      },
+      {
+        "ident": "NVO",
+        "name": "NOERVENICH",
+        "type": "vor",
+        "icao_region": "ED",
+        "frequency": "116.20",
+        "pos_lat": "50.822667",
+        "pos_long": "6.636528",
+        "stage": "CRZ",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "3500"
+      },
+      {
+        "ident": "NVO",
+        "name": "NOERVENICH",
+        "type": "vor",
+        "icao_region": "ED",
+        "frequency": "116.20",
+        "pos_lat": "50.822667",
+        "pos_long": "6.636528",
+        "stage": "CRZ",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "3500"
+      },
+      {
+        "ident": "TOD",
+        "name": "TOP OF DESCENT",
+        "type": "ltlg",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "51.100000",
+        "pos_long": "6.550000",
+        "stage": "DSC",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "3500"
+      },
+      {
+        "ident": "EDLN",
+        "name": "MOENCHENGLADBACH",
+        "type": "apt",
+        "icao_region": "ED",
+        "frequency": {},
+        "pos_lat": "51.230361",
+        "pos_long": "6.504500",
+        "stage": "DSC",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "125"
+      }
+    ]
+  },
+  "atc": {
+    "flight_rules": "V",
+    "callsign": "DTEST",
+    "initial_alt": "035",
+    "route": "N0120A035 DCT 503338N0071029E DCT NVO DCT"
+  },
+  "aircraft": {
+    "icaocode": "DA40",
+    "icao_code": "DA40",
+    "name": "DIAMOND DA40",
+    "reg": "D-EXXX",
+    "equip": "SDFGY/S"
+  }
+}

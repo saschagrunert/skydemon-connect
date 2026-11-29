@@ -17,6 +17,7 @@ const (
 	idLog      = 101
 	idVATSIM   = 102
 	idSimBrief = 103
+	idImport   = 104
 	idQuit     = 999
 )
 
@@ -86,7 +87,7 @@ const IconHint = "Its icon is in the system tray (click ^ if it is hidden)."
 // Balloon texts.
 const (
 	welcomeTitle = "SkyDemonConnect is running"
-	welcomeText  = IconHint + " Click it to file on VATSIM, plan in SimBrief, " +
+	welcomeText  = IconHint + " Click it to file on VATSIM, plan in or import from SimBrief, " +
 		"have MSFS start it, open the log or quit. In SkyDemon: Go Flying → Connect to X-Plane."
 	problemTitle = "SkyDemonConnect: problem"
 	addedTitle   = "Starts with MSFS"
@@ -102,6 +103,58 @@ const (
 	// noLogText is shown for Open log when no folder took the log.
 	noLogText = "Can't save a log file, neither in the exe's folder nor in %LOCALAPPDATA%\\SkyDemonConnect."
 )
+
+// note is what File on VATSIM, Plan in SimBrief or Import latest
+// SimBrief plan tells, from the goroutine it works on.
+type note struct {
+	text  string
+	isErr bool
+}
+
+// noteTo is what becomes of a note: shown in a box, held while a box is
+// open, or, once the tray is quitting, only logged.
+type noteTo int
+
+const (
+	noteShown noteTo = iota
+	noteHeld
+	noteLogged
+)
+
+// routeNote is what becomes of a note, with a box open or not, and the
+// tray quitting or not: no box is opened as the app ends.
+func routeNote(boxOpen, quitting bool) noteTo {
+	switch {
+	case quitting:
+		return noteLogged
+	case boxOpen:
+		return noteHeld
+	}
+
+	return noteShown
+}
+
+// heldNote is the note that came while a box was open, the latest, to
+// show once it closed: a box is all that tells what a click did.
+type heldNote struct {
+	n *note
+}
+
+// hold keeps n, and returns the note it replaces, nil for none.
+func (h *heldNote) hold(n note) *note {
+	old := h.n
+	h.n = &n
+
+	return old
+}
+
+// take is the note held, nil for none, which is then no longer held.
+func (h *heldNote) take() *note {
+	n := h.n
+	h.n = nil
+
+	return n
+}
 
 // menuItem is one line of the tray menu; id 0 is a disabled line.
 type menuItem struct {
@@ -130,6 +183,10 @@ const (
 	// vatsimText VATSIM's form.
 	simbriefText    = "Plan in SimBrief…"
 	noSimBriefStart = "Plan in SimBrief ("
+	// importText saves the pilot's latest SimBrief plan into SkyDemon's
+	// routes, also with -no-route: it only needs the routes folder. It
+	// tells what happened only after the click: the menu doesn't fetch.
+	importText = "Import latest SimBrief plan"
 	// routesOffText is why neither can, with -no-route.
 	routesOffText = "SkyDemon routes are off"
 )
@@ -160,6 +217,9 @@ type menuState struct {
 	// noVATSIM is why File on VATSIM can't work, "" when it can, and
 	// noSimBrief why Plan in SimBrief can't.
 	noVATSIM, noSimBrief string
+	// noImport: Import latest SimBrief plan can't work, without the
+	// app's import.
+	noImport bool
 }
 
 // menu returns the tray menu.
@@ -199,10 +259,16 @@ func menu(s *menuState) []menuItem {
 		plan = menuItem{text: noSimBriefStart + s.noSimBrief + ")"}
 	}
 
+	importPlan := menuItem{text: importText, id: idImport}
+	if s.noImport {
+		importPlan = menuItem{text: importText}
+	}
+
 	return append(items,
 		menuItem{separator: true},
 		file,
 		plan,
+		importPlan,
 		start,
 		openLog,
 		menuItem{separator: true},

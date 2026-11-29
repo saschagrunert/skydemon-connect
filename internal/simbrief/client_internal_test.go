@@ -1,0 +1,281 @@
+package simbrief
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+)
+
+// testUser is a username, testID a pilot ID, neither SimBrief's.
+const (
+	testUser = "test.pilot_1"
+	testID   = "424242"
+)
+
+// fetcher is a fake SimBrief fetcher that answers each request with
+// answer, and keeps the requests' queries and User-Agents.
+type fetcher struct {
+	answer func(w http.ResponseWriter, r *http.Request)
+
+	mu      sync.Mutex
+	queries []url.Values
+	agents  []string
+}
+
+func (f *fetcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.queries = append(f.queries, r.URL.Query())
+	f.agents = append(f.agents, r.UserAgent())
+	f.mu.Unlock()
+
+	f.answer(w, r)
+}
+
+// serve starts a fake fetcher, and a client of it that follows redirects
+// to it only, with an OFP of at most limit bytes.
+func serve(t *testing.T, limit int64, answer func(http.ResponseWriter, *http.Request)) (
+	*fetcher, *Client,
+) {
+	t.Helper()
+
+	f := &fetcher{answer: answer}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+
+	host := strings.TrimPrefix(srv.URL, "http://")
+	c := newClient(srv.URL+"/api/xml.fetcher.php", "SkyDemonConnect/test",
+		func(u *url.URL) bool { return u.Host == host }, limit)
+
+	return f, c
+}
+
+// withBody answers with status and body, as JSON.
+func withBody(status int, body []byte) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write(body)
+	}
+}
+
+// The latest OFP is asked for by the username, or by a pilot ID, as
+// JSON, with the User-Agent.
+func TestLatest(t *testing.T) {
+	t.Parallel()
+
+	f, c := serve(t, maxBody, withBody(http.StatusOK, readFixture(t, "ofp.json")))
+
+	for _, tc := range []struct {
+		line, key string
+	}{{testUser, "username"}, {testID, "userid"}} {
+		u, err := ParseUser(tc.line)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		p, err := c.Latest(t.Context(), u)
+		if err != nil || p.Destination != "EDLN" {
+			t.Errorf("%s: %+v, %v", tc.line, p, err)
+		}
+	}
+
+	for i, want := range []url.Values{
+		{"json": {"1"}, "username": {testUser}},
+		{"json": {"1"}, "userid": {testID}},
+	} {
+		if got := f.queries[i]; got.Encode() != want.Encode() ||
+			f.agents[i] != "SkyDemonConnect/test" {
+			t.Errorf("request %d: %v by %q, want %v", i, got, f.agents[i], want)
+		}
+	}
+}
+
+// What SimBrief says goes, with any status; other answers are errors of
+// their own, none naming the user.
+func TestLatestFails(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		limit  int64
+		answer func(http.ResponseWriter, *http.Request)
+		err    error
+		text   string
+	}{
+		{
+			"unknown user, 200", maxBody,
+			withBody(http.StatusOK, readFixture(t, "unknown-user.json")), ErrUnknownUser, "",
+		},
+		{
+			"unknown user, 400", maxBody,
+			withBody(http.StatusBadRequest, readFixture(t, "unknown-user.json")), ErrUnknownUser, "",
+		},
+		{"no plan", maxBody, withBody(http.StatusOK, readFixture(t, "no-plan.json")), ErrNoPlan, ""},
+		{
+			"down", maxBody, withBody(http.StatusServiceUnavailable, []byte("<html>down</html>")),
+			errStatus, "SimBrief answered with status 503",
+		},
+		{"not an OFP", maxBody, withBody(http.StatusOK, []byte(`[]`)), errAnswer, ""},
+		{"too big", 100, withBody(http.StatusOK, readFixture(t, "ofp.json")), fileio.ErrTooBig, ""},
+	} {
+		_, c := serve(t, tc.limit, tc.answer)
+
+		u, _ := ParseUser(testUser)
+
+		_, err := c.Latest(t.Context(), u)
+		if !errors.Is(err, tc.err) || tc.text != "" && err.Error() != tc.text ||
+			strings.Contains(fmt.Sprint(err), testUser) {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.err)
+		}
+	}
+}
+
+// Redirects are followed within SimBrief only: elsewhere, nothing is
+// asked, and the error doesn't name the user.
+func TestLatestRedirects(t *testing.T) {
+	t.Parallel()
+
+	ofp := readFixture(t, "ofp.json")
+
+	var other []string
+
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		other = append(other, r.URL.String())
+	}))
+	t.Cleanup(elsewhere.Close)
+
+	_, c := serve(t, maxBody, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/xml.fetcher.php":
+			http.Redirect(w, r, "/moved", http.StatusFound)
+		case "/moved":
+			withBody(http.StatusOK, ofp)(w, r)
+		}
+	})
+
+	u, _ := ParseUser(testUser)
+
+	p, err := c.Latest(t.Context(), u)
+	if err != nil || p.Origin != "EDDK" {
+		t.Errorf("within SimBrief: %+v, %v", p, err)
+	}
+
+	_, c = serve(t, maxBody, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+"/", http.StatusFound)
+	})
+
+	_, err = c.Latest(t.Context(), u)
+	if !errors.Is(err, errOffSite) || strings.Contains(err.Error(), testUser) || len(other) != 0 {
+		t.Errorf("elsewhere: %v, requests there %q", err, other)
+	}
+
+	// A loop within SimBrief ends.
+	_, c = serve(t, maxBody, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/loop", http.StatusFound)
+	})
+
+	_, err = c.Latest(t.Context(), u)
+	if !errors.Is(err, errTooManyRedirects) {
+		t.Errorf("loop: %v", err)
+	}
+}
+
+// A network error doesn't name the user either, which its URL would.
+func TestLatestOffline(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.NotFoundHandler())
+	base := srv.URL
+	srv.Close()
+
+	c := newClient(base, "SkyDemonConnect/test", simbriefURL, maxBody)
+	u, _ := ParseUser(testUser)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	_, err := c.Latest(ctx, u)
+	if err == nil || strings.Contains(err.Error(), testUser) {
+		t.Errorf("offline: %v", err)
+	}
+}
+
+func TestSimbriefURL(t *testing.T) {
+	t.Parallel()
+
+	for raw, want := range map[string]bool{
+		"https://www.simbrief.com/api/xml.fetcher.php": true,
+		"https://simbrief.com/x":                       true,
+		"https://WWW.SimBrief.com:443/x":               true,
+		"http://www.simbrief.com/x":                    false,
+		"https://simbrief.com.example.org/x":           false,
+		"https://notsimbrief.com/x":                    false,
+		"https://example.org/?simbrief.com":            false,
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := simbriefURL(u); got != want {
+			t.Errorf("%s: %v", raw, got)
+		}
+	}
+}
+
+// The default client asks SimBrief's fetcher.
+func TestNew(t *testing.T) {
+	t.Parallel()
+
+	c := New("SkyDemonConnect/test")
+
+	u, err := url.Parse(c.base)
+	if err != nil || !simbriefURL(u) || c.http.Timeout != timeout || c.maxBody != maxBody {
+		t.Errorf("client %+v", c)
+	}
+}
+
+func TestParseUser(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		line string
+		id   bool
+		bad  bool
+	}{
+		{"pilot", false, false},
+		{"  Test.Pilot-1_x \r", false, false},
+		{"424242", true, false},
+		{"42a", false, false},
+		{"", false, true},
+		{"two words", false, true},
+		{"a&b=c", false, true},
+		{"pä", false, true},
+		{strings.Repeat("a", maxUser+1), false, true},
+	} {
+		u, err := ParseUser(tc.line)
+
+		switch {
+		case tc.bad && !errors.Is(err, ErrBadUser):
+			t.Errorf("%q: %v", tc.line, err)
+		case !tc.bad && (err != nil || u.id != tc.id || u.value != strings.TrimSpace(tc.line)):
+			t.Errorf("%q: %+v, %v", tc.line, u, err)
+		}
+	}
+
+	// It never prints itself.
+	u, _ := ParseUser(testUser)
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
+		if got := fmt.Sprintf(verb, u); got != "your SimBrief user" {
+			t.Errorf("%s: %s", verb, got)
+		}
+	}
+}

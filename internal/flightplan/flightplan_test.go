@@ -1,6 +1,7 @@
 package flightplan_test
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"math"
@@ -676,5 +677,41 @@ func TestParseErrors(t *testing.T) {
 	_, err := flightplan.Parse(strings.NewReader(doc))
 	if err == nil || !strings.HasPrefix(err.Error(), "point 1:") {
 		t.Errorf("error %v", err)
+	}
+}
+
+// The aircraft of SkyDemon's folder are listed by their files, other
+// files left out, with the files that couldn't be read.
+func TestAircraftIn(t *testing.T) {
+	t.Parallel()
+
+	got, err := flightplan.AircraftIn(os.DirFS("testdata"))
+	if err != nil || !slices.Equal(got, []flightplan.Aircraft{
+		{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"},
+	}) {
+		t.Errorf("testdata: %+v, %v", got, err)
+	}
+
+	got, err = flightplan.AircraftIn(fstest.MapFS{
+		"b.AIRCRAFT":   {Data: []byte(`<Aircraft Name="B" Registration="D-EBBB" />`)},
+		"a.aircraft":   {Data: []byte(`<Aircraft Name="A" Registration="D-EAAA" />`)},
+		"c.aircraft":   {Data: []byte(`<Aircraft`)},
+		"d.aircraft/x": {Data: []byte(`<Aircraft Name="D" />`)},
+		"e.flightplan": {Data: []byte(`<Aircraft Name="E" />`)},
+	})
+	if err == nil || !slices.Equal(got, []flightplan.Aircraft{
+		{
+			Name:         "A",
+			Registration: "D-EAAA",
+			Type:         "",
+		},
+		{Name: "B", Registration: "D-EBBB", Type: ""},
+	}) {
+		t.Errorf("folder: %+v, %v", got, err)
+	}
+
+	_, err = flightplan.AircraftIn(os.DirFS("testdata/none"))
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("no folder: %v", err)
 	}
 }

@@ -229,7 +229,7 @@ const maxRefused = 5
 type Server struct {
 	log *log.Logger
 	dir string
-	// aircraftDir is SkyDemon's folder of aircraft, see aircraftFolder,
+	// aircraftDir is SkyDemon's folder of aircraft, see AircraftFolder,
 	// for a route that only refers to its aircraft.
 	aircraftDir string
 	// host is the address requests must name: Addr, or where RunOn
@@ -294,7 +294,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 	return &Server{
 		log:         l,
 		dir:         dir,
-		aircraftDir: aircraftFolder(dir),
+		aircraftDir: AircraftFolder(dir),
 		host:        Addr,
 		plugin:      plugin,
 		mu:          sync.Mutex{},
@@ -922,10 +922,10 @@ func route(path string, entry fs.DirEntry) (file, bool) {
 	return file{mod: info.ModTime(), path: path, size: info.Size()}, true
 }
 
-// aircraftFolder is SkyDemon's folder of aircraft for its routes in dir:
+// AircraftFolder is SkyDemon's folder of aircraft for its routes in dir:
 // Aircraft beside Routes, the nearest folder of that name dir is in, else
 // beside dir.
-func aircraftFolder(dir string) string {
+func AircraftFolder(dir string) string {
 	for d := filepath.Clean(dir); ; {
 		if strings.EqualFold(filepath.Base(d), "Routes") {
 			return filepath.Join(filepath.Dir(d), "Aircraft")
