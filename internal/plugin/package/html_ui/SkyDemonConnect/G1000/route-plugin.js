@@ -231,7 +231,8 @@
   // The sim's nearest-facility searches, one for each kind, made once and
   // kept: each search reports only what changed since its last one, so
   // what it found is kept too: { session, found: Set of ICAO strings }.
-  // The EFB app has a copy of these and the functions down to nearestFix.
+  // The EFB app has a copy of these and the functions down to
+  // facilitiesOf.
   // The code between the "shared" lines of the two files is the same, as
   // plugin_internal_test.go checks; the comments may differ.
   const searches = new Map();
@@ -373,11 +374,11 @@
    * facility at the point before, the airport or the navaid or waypoint
    * matched, also one left a user waypoint; failed, set when a search
    * failed, and timeouts, how many had no answer, after MAX_TIMEOUTS of
-   * which the points
-   * after it aren't looked for. A point that matches the same facility as
-   * the point before stays a user waypoint, as the avionics would make one
-   * leg of the two: a run of points on one fix gives the fix once. It logs
-   * which it found, or the nearest one too far off, to tune the radii.
+   * which the points after it aren't looked for. A point that matches the
+   * same facility as the point before stays a user waypoint, as the
+   * avionics would make one leg of the two, and sets same: a run of
+   * points on one fix gives the fix once. It logs which it found, or the
+   * nearest one too far off, to tune the radii.
    */
   async function nearestFix(loader, p, index, look) {
     const S = sdk.FacilitySearchType;
@@ -447,11 +448,103 @@
     }
     look.before = fix.fac;
     if (before && before.icao === fix.fac.icao) {
+      look.same = true;
       console.log(what + text(fix) + ", as the point before: user waypoint");
       return null;
     }
     console.log(what + text(fix));
     return fix.fac;
+  }
+
+  // SkyDemon's route file names no points, it has only their position and
+  // what each is. One the sim has no facility for becomes a user waypoint
+  // named by that: a prefix of its kind and a number of two characters,
+  // counted by kind along the route, so that the ident fits the ICAO
+  // string's five. VRP is a reporting point, AD an aerodrome the sim has
+  // no airport for, e.g. a glider site, NAV a radio aid it has no VOR or
+  // NDB for, WPT any other point, and one on the same facility as the
+  // point before: see nearestFix.
+  const USER_PREFIXES = { reportingpoint: "VRP", radioaid: "NAV" };
+  const USER_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  // 01 to 99, then the 1196 pairs of base 36 digits with a letter: as
+  // many of each kind as the 1295 of two base 36 digits.
+  const MAX_USER = 99 + 10 * 26 + 26 * 36;
+
+  /**
+   * The prefix of a point's user waypoint, see USER_PREFIXES; same: it is
+   * on the facility of the point before.
+   */
+  function userPrefix(p, same) {
+    if (same) {
+      return "WPT";
+    }
+    if (p.aerodrome) {
+      return "AD";
+    }
+    return USER_PREFIXES[String(p.type || "").toLowerCase()] || "WPT";
+  }
+
+  /**
+   * The number of the nth user waypoint of a kind, from 1: 01 to 99, then
+   * the pairs of base 36 digits with a letter in order, 0A to 0Z, 1A to
+   * 9Z, A0 to ZZ, which no decimal one is. null after MAX_USER.
+   */
+  function userNumber(n) {
+    if (n <= 99) {
+      return String(n).padStart(2, "0");
+    }
+    if (n > MAX_USER) {
+      return null;
+    }
+    // 26 with a letter last for each decimal digit first, then 36 each.
+    const k = n - 100;
+    const first =
+      k < 260 ? Math.floor(k / 26) : 10 + Math.floor((k - 260) / 36);
+    const last = k < 260 ? 10 + (k % 26) : (k - 260) % 36;
+    return USER_DIGITS[first] + USER_DIGITS[last];
+  }
+
+  /**
+   * The idents of the user waypoints of a route's points by the prefix of
+   * each, see userPrefix, null for a point without one: unique, as
+   * numbered by kind along the route. null too for one of a kind after
+   * MAX_USER.
+   */
+  function userIdents(prefixes) {
+    const counts = new Map();
+    return prefixes.map((prefix) => {
+      if (!prefix) {
+        return null;
+      }
+      const n = (counts.get(prefix) || 0) + 1;
+      counts.set(prefix, n);
+      const number = userNumber(n);
+      return number === null ? null : prefix + number;
+    });
+  }
+
+  /**
+   * The sim's facility at each of the route's points, else null: the
+   * airport of an aerodrome, else a navaid or waypoint, see nearestFix;
+   * the ident of the user waypoint of each without, see userIdents; and
+   * whether a navaid or waypoint search failed: { facs, idents, failed }.
+   */
+  async function facilitiesOf(loader, route) {
+    const look = { before: null, same: false, failed: false, timeouts: 0 };
+    const facs = [];
+    const prefixes = [];
+    for (const [index, p] of route.points.entries()) {
+      look.same = false;
+      const fac = p.aerodrome
+        ? await nearestAirport(loader, p)
+        : await nearestFix(loader, p, index, look);
+      if (p.aerodrome) {
+        look.before = fac;
+      }
+      facs.push(fac);
+      prefixes.push(fac ? null : userPrefix(p, look.same));
+    }
+    return { facs, idents: userIdents(prefixes), failed: look.failed };
   }
   // ---- end shared: facilities ----
 
@@ -459,31 +552,21 @@
    * The route's points with the sim's facilities at them: SkyDemon saves
    * positions only. A first or last point that is an airport becomes the
    * departure or the destination, every other airport, navaid or waypoint
-   * found that one, every other point a user waypoint at its position.
+   * found that one, every other point a user waypoint at its position,
+   * with the ident user: see facilitiesOf. A failed navaid or waypoint
+   * search leaves user waypoints.
    */
   async function resolve(fms, route) {
-    const loader = fms.facLoader;
-    // What the lookup has seen so far: see nearestFix. A failed navaid or
-    // waypoint search leaves user waypoints.
-    const look = { before: null, failed: false, timeouts: 0 };
-    const legs = [];
-    for (const [index, p] of route.points.entries()) {
-      const airport = p.aerodrome ? await nearestAirport(loader, p) : null;
-      const fix = p.aerodrome
-        ? airport
-        : await nearestFix(loader, p, index, look);
-      if (p.aerodrome) {
-        look.before = airport;
-      }
-      legs.push({
-        index,
-        lat: p.lat,
-        lon: p.lon,
-        airport,
-        fix,
-        inserted: true,
-      });
-    }
+    const { facs, idents, failed } = await facilitiesOf(fms.facLoader, route);
+    const legs = route.points.map((p, index) => ({
+      index,
+      lat: p.lat,
+      lon: p.lon,
+      airport: p.aerodrome ? facs[index] : null,
+      fix: facs[index],
+      user: idents[index],
+      inserted: true,
+    }));
 
     const departure = legs[0].airport ? legs.shift().airport : null;
     const destination =
@@ -491,7 +574,145 @@
         ? legs.pop().airport
         : null;
 
-    return { departure, destination, legs, failed: look.failed };
+    return { departure, destination, legs, failed };
+  }
+
+  // The region of the ICAO strings of our user waypoints, which the
+  // G1000's own leave empty: a pilot's WPT01 is another facility than
+  // ours, never replaced or removed by a load.
+  const USER_REGION = "SD";
+
+  // The user waypoints the route last loaded added, by ICAO string: see
+  // keepUsers.
+  const loadedUsers = new Map();
+
+  /**
+   * The ICAO string of a user waypoint of ours: type, region (2), airport
+   * (4), ident (5), the region USER_REGION, the airport field holding
+   * scope, which the G1000's map filters its user waypoints by.
+   */
+  function userIcao(scope, user) {
+    return "U" + USER_REGION + scope.padEnd(4) + user.padEnd(5);
+  }
+
+  /**
+   * Throws unless each leg without a fix has a user waypoint's ident: see
+   * MAX_USER.
+   */
+  function checkUsers(plan) {
+    if (plan.legs.some((p) => !p.fix && !p.user)) {
+      throw new Error("more than " + MAX_USER + " points of one kind");
+    }
+  }
+
+  /** The ICAO strings of the fixes of the Direct-To flight plan. */
+  function directToIcaos(fms) {
+    const out = new Set();
+    if (
+      typeof fms.hasDirectToFlightPlan === "function" &&
+      fms.hasDirectToFlightPlan()
+    ) {
+      for (const leg of fms.getDirectToFlightPlan().legs()) {
+        out.add(leg.leg.fixIcao);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The user waypoint of each leg without a fix, named user, also as the
+   * leg's userFac, for fms.addUserFacility. Each load names them anew
+   * from 01: one of an earlier load is replaced, no longer in the flight
+   * plan once the new route is, and those it doesn't reuse are removed,
+   * see keepUsers. One the Direct-To flight plan still goes to is left
+   * alone, as the v2 loader does its own: the leg gets the next number of
+   * its kind free instead, which the EFB's log doesn't show.
+   */
+  function userFacilities(fms, plan, scope) {
+    const inUse = directToIcaos(fms);
+    const taken = new Set(plan.legs.map((p) => p.user));
+    const free = (prefix) => {
+      for (let n = 1; n <= MAX_USER; n++) {
+        const user = prefix + userNumber(n);
+        if (!taken.has(user) && !inUse.has(userIcao(scope, user))) {
+          return user;
+        }
+      }
+      throw new Error("more than " + MAX_USER + " points of one kind");
+    };
+    return plan.legs
+      .filter((p) => !p.fix)
+      .map((p) => {
+        if (inUse.has(userIcao(scope, p.user))) {
+          p.user = free(p.user.slice(0, -2));
+          taken.add(p.user);
+        }
+        p.userFac = sdk.UserFacilityUtils.createFromLatLon(
+          userIcao(scope, p.user),
+          p.lat,
+          p.lon,
+          true,
+        );
+        return p.userFac;
+      });
+  }
+
+  /**
+   * Notes users as the user waypoints of the route just loaded, and
+   * removes the other ones of ours in scope, so that the map shows no
+   * earlier route's: those of the facility repository, which may have
+   * some of another instrument's, and of the route loaded before, for a
+   * repository that can't be gone through. Not those the Direct-To flight
+   * plan still goes to.
+   */
+  function keepUsers(fms, users, scope) {
+    const keep = directToIcaos(fms);
+    for (const fac of users) {
+      keep.add(fac.icao);
+    }
+    const ours = new Map(loadedUsers);
+    const repo =
+      sdk.FacilityRepository && fms.bus
+        ? sdk.FacilityRepository.getRepository(fms.bus)
+        : null;
+    if (repo && typeof repo.forEach === "function") {
+      repo.forEach(
+        (fac) => {
+          if (fac.icao.substring(1, 7) === USER_REGION + scope.padEnd(4)) {
+            ours.set(fac.icao, fac);
+          }
+        },
+        [sdk.FacilityType.USR],
+      );
+    }
+    for (const [icao, fac] of ours) {
+      if (!keep.has(icao) && typeof fms.removeUserFacility === "function") {
+        fms.removeUserFacility(fac);
+      }
+    }
+    loadedUsers.clear();
+    for (const fac of users) {
+      loadedUsers.set(fac.icao, fac);
+    }
+  }
+
+  /**
+   * Puts back the user waypoints of users that replaced old ones, each
+   * null if none, the earlier route's, and removes the others: for a load
+   * that failed. Refused before it started, the flight plan stays and may
+   * have them. The loader also fails when it is cancelled or throws after
+   * it emptied the flight plan: that is then empty or holds part of the
+   * route, whose user waypoints are gone or back where the earlier route
+   * had them, until the route is tried again, see failed.
+   */
+  function putBack(fms, users, old) {
+    users.forEach((fac, i) => {
+      if (old[i]) {
+        fms.addUserFacility(old[i]);
+      } else if (typeof fms.removeUserFacility === "function") {
+        fms.removeUserFacility(fac);
+      }
+    });
   }
 
   /**
@@ -518,6 +739,7 @@
    */
   async function loadV2(fms, route, plan) {
     const R = sdk.FlightPlanRouteUtils;
+    checkUsers(plan);
 
     const r = R.emptyRoute();
     if (plan.departure) {
@@ -531,27 +753,38 @@
     r.cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
     r.isVfr = !!route.vfr;
 
+    // The user waypoints are ours, not the loader's, which would name
+    // them by a prefix and number alone: see userPrefix. In the scope of
+    // the G1000's own, so that its map shows them. They are added before
+    // the loader empties the flight plan: those they replace are kept for
+    // a load refused.
+    const users = userFacilities(fms, plan, "NXI");
+    const old = [];
+    for (const fac of users) {
+      old.push(await facility(fms.facLoader, sdk.FacilityType.USR, fac.icao));
+    }
+    for (const fac of users) {
+      fms.addUserFacility(fac);
+    }
     for (const p of plan.legs) {
       const leg = R.emptyEnrouteLeg();
-      if (p.fix) {
-        leg.fixIcao = p.fix.icaoStruct;
-      } else {
-        leg.hasLatLon = true;
-        leg.lat = p.lat;
-        leg.lon = p.lon;
-      }
+      leg.fixIcao = (p.fix || p.userFac).icaoStruct;
       // The levels per leg become constraints after loading: see
       // levelConstraints.
       r.enroute.push(leg);
     }
 
     const loader = new garmin.GarminPrimaryFlightPlanRouteLoader(fms, {
-      userFacilityScope: "NXI", // as the G1000's own, so its map shows them
-      userFacilityIdentPrefix: "SKD",
       allowRnpArApproaches: false,
     });
 
-    return loader.loadRoute(r);
+    const ok = await loader.loadRoute(r);
+    if (ok === true) {
+      keepUsers(fms, users, "NXI");
+    } else {
+      putBack(fms, users, old);
+    }
+    return ok;
   }
 
   /**
@@ -559,6 +792,7 @@
    * the number of points the G1000 refused.
    */
   async function loadV1(fms, route, plan) {
+    checkUsers(plan);
     await fms.emptyPrimaryFlightPlan();
 
     const fpl = fms.getPrimaryFlightPlan();
@@ -577,24 +811,16 @@
       throw new Error("no enroute segment");
     }
 
-    let user = 0;
+    // The flight plan is empty: the user waypoints these replace aren't
+    // in it.
+    const users = userFacilities(fms, plan, "");
+    for (const fac of users) {
+      fms.addUserFacility(fac);
+    }
     let skipped = 0;
     for (const p of plan.legs) {
-      let fac = p.fix;
-      if (!fac) {
-        user++;
-        // ICAO string: type, region (2), airport (4), ident (5): SKD01
-        // to SKDZZ, in base 36 so that 1295 points fit.
-        const icao =
-          "U      SKD" + user.toString(36).toUpperCase().padStart(2, "0");
-        if (icao.length > 12) {
-          throw new Error("more than 1295 points");
-        }
-        fac = sdk.UserFacilityUtils.createFromLatLon(icao, p.lat, p.lon, true);
-        fms.addUserFacility(fac);
-      }
       // The inserted leg, undefined if refused.
-      if (!fms.insertWaypoint(enroute, fac)) {
+      if (!fms.insertWaypoint(enroute, p.fix || p.userFac)) {
         p.inserted = false;
         skipped++;
       }
@@ -603,6 +829,7 @@
     if (plan.destination) {
       fms.setDestination(plan.destination);
     }
+    keepUsers(fms, users, "");
     await fpl.calculate(0);
 
     return skipped > 0 ? skipped : true;
