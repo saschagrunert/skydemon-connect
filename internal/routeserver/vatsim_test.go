@@ -514,6 +514,169 @@ func TestVATSIMAnotherAircraft(t *testing.T) {
 	}
 }
 
+// bonnNames are openAIP's names of the Bonn-Hangelar round's 8 points:
+// Bonn-Hangelar's and the Noervenich VOR's with their codes, a reporting
+// point's and Dueren-Huertgenwald's, a strip without an ICAO code, with
+// idents made up from the names, which are no codes.
+func bonnNames(n int) []routeserver.Name {
+	names := make([]routeserver.Name, n)
+	names[1] = routeserver.Name{Name: "BONN-HANGELAR", Ident: "EDKB", Code: "EDKB"}
+	names[3] = routeserver.Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
+	names[5] = routeserver.Name{Name: "DUEREN-HUERTGENWALD", Ident: "DUERE", Code: ""}
+	names[6] = routeserver.Name{Name: "NOERVENICH", Ident: "NVO", Code: "NVO"}
+
+	return names
+}
+
+// formRoute is the route field of a form's URL, the last, of letters,
+// digits and spaces as +.
+func formRoute(t *testing.T, form string) string {
+	t.Helper()
+
+	_, route, ok := strings.Cut(form, "&route=")
+	if !ok || strings.Contains(route, "&") {
+		t.Fatalf("no route last in %s", form)
+	}
+
+	return strings.ReplaceAll(route, "+", " ")
+}
+
+// The form's route names a point by the code openAIP gave, an airport's
+// ICAO code or a navaid's identifier, once the names came, and as
+// coordinates before, without a name, or with an ident made up. The
+// codes make it another form: it opens again within a few seconds.
+func TestVATSIMCodes(t *testing.T) {
+	t.Parallel()
+
+	bonnAirports := func() []position.Airport {
+		return []position.Airport{{Ident: "EDDK", Lat: 50.8659, Lon: 7.1427}}
+	}
+	coords := "DCT 5046N00710E DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E" +
+		" DCT 5042N00625E DCT 5049N00638E"
+	codes := "DCT EDKB DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E" +
+		" DCT 5042N00625E DCT NVO"
+
+	// Without a namer, e.g. without openAIP's key: coordinates, the form
+	// as vatsim makes it without codes.
+	dir := t.TempDir()
+	copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
+
+	browser := &opener{}
+	plain := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
+	plain.SetVATSIM(bonnAirports, browser.open)
+
+	err := plain.OpenVATSIM("the tray")
+	if err != nil || browser.count() != 1 || formRoute(t, browser.opened[0]) != coords {
+		t.Fatalf("without names: %v, opened %v", err, browser.opened)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
+
+		browser := &opener{}
+		s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
+		s.SetVATSIM(bonnAirports, browser.open)
+
+		release := make(chan struct{})
+
+		startNaming(t, s, func(
+			_, ctx context.Context,
+			points []routeserver.Point,
+		) ([]routeserver.Name, time.Duration) {
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, 0
+			}
+
+			return bonnNames(len(points)), 0
+		})
+
+		err := s.OpenVATSIM("the tray")
+		if err != nil || browser.count() != 1 || formRoute(t, browser.opened[0]) != coords {
+			t.Fatalf("before the names: %v, opened %v", err, browser.opened)
+		}
+
+		close(release)
+		synctest.Wait()
+
+		err = s.OpenVATSIM("the tray")
+		if err != nil || browser.count() != 2 || formRoute(t, browser.opened[1]) != codes {
+			t.Fatalf("with the names: %v, opened %v", err, browser.opened)
+		}
+
+		form, err := s.VATSIM(time.Now())
+		if err != nil || formRoute(t, form) != codes {
+			t.Errorf("VATSIM: %v, %s", err, form)
+		}
+
+		err = s.OpenVATSIM("the tray")
+		if !errors.Is(err, routeserver.ErrJustOpened) || browser.count() != 2 {
+			t.Errorf("same form: %v, opened %d", err, browser.count())
+		}
+	})
+}
+
+// Names the namer has kept, e.g. on disk, are in the form from the first
+// tap on, right after the route was saved, before any naming: each of
+// VATSIM and OpenVATSIM as the first call to a server.
+func TestVATSIMKeptCodes(t *testing.T) {
+	t.Parallel()
+
+	codes := "DCT EDKB DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E" +
+		" DCT 5042N00625E DCT NVO"
+
+	for _, tc := range []struct {
+		name string
+		form func(s *routeserver.Server, browser *opener) (string, error)
+	}{
+		{"VATSIM", func(s *routeserver.Server, _ *opener) (string, error) {
+			return s.VATSIM(time.Now())
+		}},
+		{"OpenVATSIM", func(s *routeserver.Server, browser *opener) (string, error) {
+			err := s.OpenVATSIM("the EFB")
+			if err != nil || browser.count() != 1 {
+				return "", fmt.Errorf("opened %d: %w", browser.count(), err)
+			}
+
+			return browser.opened[0], nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
+
+			browser := &opener{}
+			s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
+			s.SetVATSIM(airports, browser.open)
+			s.SetNamer(&routeserver.Namer{
+				Names: func(
+					_, _ context.Context,
+					_ []routeserver.Point,
+				) ([]routeserver.Name, time.Duration) {
+					t.Error("named, not kept")
+
+					return nil, 0
+				},
+				Kept: func(points []routeserver.Point) []routeserver.Name {
+					names := bonnNames(len(points))
+					names[0].Code = "EDKA"
+
+					return names
+				},
+			})
+
+			form, err := tc.form(s, browser)
+			if err != nil || formRoute(t, form) != codes || !strings.Contains(form, "%0A-EDKA") {
+				t.Errorf("%v, %s", err, form)
+			}
+		})
+	}
+}
+
 // A request declaring a body, or sending one in chunks, gets 400 at once
 // and the connection closed, without waiting for the body: one never sent
 // would otherwise hold the connection, with no read timeout.

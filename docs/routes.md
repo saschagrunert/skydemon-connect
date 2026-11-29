@@ -375,7 +375,9 @@ the name in full, a reporting point's with its airport's ICAO code, e.g.
 `ECHO (EDXY)`, and an ident of up to 5 letters and digits: the ICAO
 code, the navaid's identifier, or the name made short, e.g. `NOVEMBER 1`
 becomes `N1`, `Mühlwiese` `MUHLW`. The log lists each point named and
-how far openAIP's position was from SkyDemon's.
+how far openAIP's position was from SkyDemon's. The ICAO codes and the
+navaids' identifiers, not the idents made short, also go in
+[VATSIM's form](#filing-on-vatsim).
 
 In the G1000, a point the sim has no facility for becomes a user waypoint
 named by its ident instead of `VRP01` and the like, with a digit added
@@ -453,11 +455,13 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
   lists VHF, VOR and ILS (V, O and L). PBN/, COM/ and NAV/ are filled in,
   and the Mode S address goes in CODE/.
 - **Rules:** the route's; the type of flight is G.
-- **Departure and destination:** the ICAO codes of the sim's airports at
-  SkyDemon's first and last aerodrome, as for the GTN. Without one, e.g.
-  for a strip, or before MSFS ever answered, it is ZZZZ. The position then
-  goes in DEP/ or DEST/ and, as the form has no field for these, in the
-  remarks. The sim's list of airports is kept in
+- **Departure and destination:** the ICAO code
+  [openAIP](#names-from-openaip) has for SkyDemon's first and last
+  aerodrome, else the ICAO code of the sim's airport at it, as for the
+  GTN, which may be one of the sim's own, also before openAIP's names
+  came. Without either, e.g. for a strip, or before MSFS ever answered,
+  it is ZZZZ. The position then goes in DEP/ or DEST/ and, as the form
+  has no field for these, in the remarks. The sim's list of airports is kept in
   `%LOCALAPPDATA%\SkyDemonConnect` (`airports.gz`, a few hundred KB), so a
   plan filed at the desk, with MSFS closed, gets the codes of the last
   session.
@@ -467,8 +471,23 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
   at the route's level; an indicated one is made true by 2 % per 1000 ft.
   The level is the route's, or for a route without one, its highest
   leg's.
-- **Route:** DCT and each point between the departure and the destination
-  as its position to the minute, e.g. `5122N01156E`.
+- **Route:** DCT and each point between the departure and the destination,
+  DCT between them. A point [openAIP](#names-from-openaip) knows as an
+  airport with an ICAO code or as a VOR or NDB with an identifier goes by
+  that code, e.g. `EDKB` or `NVO`, if it is 2 to 5 letters and digits
+  starting with a letter. Any other point goes as its position to the
+  minute, e.g. `5122N01156E`: a reporting point or a strip without an
+  ICAO code, whose idents in the G1000 are made up from their names, a
+  navaid of a 1-character identifier, and any point without openAIP's
+  key or before its names came. ICAO's item
+  15 takes a significant point's coded designator, of 2 to 5 characters,
+  e.g. a navaid's or a named waypoint's, or its position; an aerodrome's
+  ICAO code is no significant point, but VATSIM's form takes it, so
+  SkyDemonConnect puts it there. The sim's idents never go in the route:
+  some, e.g. of strips, aren't official. The codes may come after the
+  route, e.g. the first time a country is flown in: **File on VATSIM**
+  again then opens the form with them, even within the 5 seconds in which
+  a second tap doesn't open the same form again.
 - **Times:** the enroute time is the legs' at the profile's true airspeeds,
   without wind, which SkyDemon doesn't save with a route. The endurance is
   the fuel planned, after the taxi fuel, at the cruise burn, as the EFB

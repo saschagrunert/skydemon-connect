@@ -47,10 +47,13 @@ type Point struct {
 }
 
 // Name is a point's name from openAIP: Name in full, e.g. "ECHO (EDQD)",
-// and Ident for the avionics, e.g. "E", of 1 to 5 of A-Z and 0-9. Both are
-// "" for a point openAIP has nothing at.
+// and Ident for the avionics, e.g. "E", of 1 to 5 of A-Z and 0-9. Code is
+// the Ident only where it is the point's official code, an airport's ICAO
+// code or a navaid's identifier, for a flight plan; "" for one made from
+// the name, e.g. a reporting point's. All are "" for a point openAIP has
+// nothing at.
 type Name struct {
-	Name, Ident string
+	Name, Ident, Code string
 }
 
 // kind is what a point is looked up as.
@@ -490,7 +493,8 @@ func nearest(p Point, pointKind kind, items map[Endpoint][]Item) (*Item, Endpoin
 
 // nameOf is item's name, a reporting point's with the ICAO code of its
 // first airport that has one, e.g. "ECHO (EDQD)". The ident is an
-// airport's ICAO code or a navaid's identifier, else made from the name.
+// airport's ICAO code or a navaid's identifier, which are its code too,
+// else made from the name, without a code.
 func nameOf(item *Item, endpoint Endpoint, icao map[string]string) Name {
 	name := cleanName(item.Name)
 	if name == "" {
@@ -500,21 +504,21 @@ func nameOf(item *Item, endpoint Endpoint, icao map[string]string) Name {
 	switch endpoint {
 	case Airports:
 		if validIdent(item.ICAO) {
-			return Name{Name: name, Ident: item.ICAO}
+			return Name{Name: name, Ident: item.ICAO, Code: item.ICAO}
 		}
 	case Navaids:
 		if validIdent(item.Identifier) {
-			return Name{Name: name, Ident: item.Identifier}
+			return Name{Name: name, Ident: item.Identifier, Code: item.Identifier}
 		}
 	case ReportingPoints:
 		for _, id := range item.Airports {
 			if code := icao[id]; code != "" {
-				return Name{Name: name + " (" + code + ")", Ident: identOf(name)}
+				return Name{Name: name + " (" + code + ")", Ident: identOf(name), Code: ""}
 			}
 		}
 	}
 
-	return Name{Name: name, Ident: identOf(name)}
+	return Name{Name: name, Ident: identOf(name), Code: ""}
 }
 
 // cleanName is a name on one line, without control characters, of at

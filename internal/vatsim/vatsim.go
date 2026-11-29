@@ -11,10 +11,11 @@
 //	https://my.vatsim.net/pilots/flightplan?raw=(FPL-DEXXX-VG...)&route=DCT+5122N01156E...&altitude=2000&speed=108
 //
 // SkyDemon saves no names of points, no winds and no airport codes: the
-// points go as coordinates, the times are still air, and the aerodromes are
-// the sim's airports at their positions. What a route doesn't say, e.g. an
-// aircraft only referred to and not found, is left out, for the pilot to
-// fill in.
+// points go as coordinates, or by the official codes openAIP gave, the
+// times are still air, and the aerodromes go by openAIP's codes, else by
+// the sim's airports at their positions. What a route doesn't say, e.g.
+// an aircraft only referred to and not found, is left out, for the pilot
+// to fill in.
 package vatsim
 
 import (
@@ -74,8 +75,8 @@ type Plan struct {
 	Type, Wake string
 	// Equipment is item 10a, e.g. SDGLOVY, Transponder item 10b, e.g. S.
 	Equipment, Transponder string
-	// Departure and Destination are ICAO codes, ZZZZ without one, with
-	// DEP/ and DEST/ in Other.
+	// Departure and Destination are ICAO codes, openAIP's or the sim's,
+	// ZZZZ without one, with DEP/ and DEST/ in Other.
 	Departure, Destination string
 	// OffBlock is the time planned for off blocks, UTC.
 	OffBlock time.Time
@@ -86,7 +87,8 @@ type Plan struct {
 	LevelFt     int
 	FlightLevel bool
 	// Route is item 15 without the speed and level: the points between
-	// departure and destination as coordinates, DCT alone without.
+	// departure and destination by their codes or as coordinates, DCT
+	// alone without.
 	Route string
 	// EET is the total estimated elapsed time, still air, and Endurance
 	// the time the fuel on board lasts at the cruise burn.
@@ -110,8 +112,15 @@ var (
 )
 
 // New is the plan of r, for an off-block time after now, with the
-// aerodromes of SkyDemon's route looked up among airports.
-func New(r *flightplan.Route, airports []position.Airport, now time.Time) (Plan, error) {
+// aerodromes of SkyDemon's route looked up among airports. codes are the
+// official codes of r's points, an aerodrome's ICAO code or a navaid's
+// identifier, by index, "" for a point without, e.g. from openAIP: the
+// route names a point by its code instead of its coordinates, and the
+// departure and destination are their aerodromes' codes before the
+// sim's. nil is none.
+func New(r *flightplan.Route, airports []position.Airport, codes []string,
+	now time.Time,
+) (Plan, error) {
 	if len(r.Points) < minPoints {
 		return Plan{}, errTooShort
 	}
@@ -143,7 +152,7 @@ func New(r *flightplan.Route, airports []position.Airport, now time.Time) (Plan,
 		SpeedKt:     tas(r.Performance, level),
 		LevelFt:     level,
 		FlightLevel: flightLevel && !r.VFR,
-		Route:       route(r.Points),
+		Route:       "",
 		EET:         eet(r),
 		Endurance:   endurance(r, level),
 		Other:       nil,
@@ -153,9 +162,10 @@ func New(r *flightplan.Route, airports []position.Airport, now time.Time) (Plan,
 	p.Equipment, p.Transponder = equipment(r.Equipment)
 
 	first, last := r.Points[0], r.Points[len(r.Points)-1]
-	dep, depPos := aerodrome(first, airports)
-	dest, destPos := aerodrome(last, airports)
+	dep, depPos := aerodrome(first, codeAt(codes, 0), airports)
+	dest, destPos := aerodrome(last, codeAt(codes, len(r.Points)-1), airports)
 	p.Departure, p.Destination = dep, dest
+	p.Route = route(r.Points, codes)
 
 	typ, typText := aircraftType(r.Aircraft.Type)
 	p.Type = typ
@@ -413,10 +423,15 @@ func hexCode(s string) string {
 // without one, such as 1N7 or DE-0123, don't.
 var icaoRE = regexp.MustCompile(`^[A-Z]{4}$`)
 
-// aerodrome is the ICAO code of the sim's airport at an aerodrome of the
-// route, or ZZZZ and the point's position for DEP/ or DEST/.
-func aerodrome(p flightplan.Point, airports []position.Airport) (string, string) {
+// aerodrome is the ICAO code of an aerodrome of the route: its official
+// code, if it is one, else the sim's airport's at it, else ZZZZ and the
+// point's position for DEP/ or DEST/.
+func aerodrome(p flightplan.Point, code string, airports []position.Airport) (string, string) {
 	if p.Aerodrome {
+		if icaoRE.MatchString(code) {
+			return code, ""
+		}
+
 		if a, ok := position.NearestAirport(airports, p.Lat, p.Lon); ok &&
 			icaoRE.MatchString(a.Ident) {
 			return a.Ident, ""
@@ -426,28 +441,33 @@ func aerodrome(p flightplan.Point, airports []position.Airport) (string, string)
 	return zzzz, coordinates(p.Lat, p.Lon)
 }
 
-// route is item 15's route: the points between the first and the last, as
-// coordinates, joined by DCT.
-func route(points []flightplan.Point) string {
+// route is item 15's route: the points between the first and the last,
+// each by its code, else as coordinates, joined by DCT.
+func route(points []flightplan.Point, codes []string) string {
 	parts := []string{"DCT"}
 
 	// A point that rounds to the one before it, or to the departure or
-	// the destination, is left out: the same point twice is no route.
+	// the destination, is left out, as is one of the same code as the
+	// one before: the same point twice is no route. A code is not compared
+	// with the departure's and the destination's, which may be the sim's.
 	first, last := points[0], points[len(points)-1]
 	skip := map[string]bool{
 		coordinates(first.Lat, first.Lon): true,
 		coordinates(last.Lat, last.Lon):   true,
 	}
-	previous := ""
 
-	for _, p := range points[1 : len(points)-1] {
-		c := coordinates(p.Lat, p.Lon)
-		if c == previous || skip[c] {
+	previous, previousName := "", ""
+
+	for i := 1; i < len(points)-1; i++ {
+		c := coordinates(points[i].Lat, points[i].Lon)
+
+		name := pointName(c, i, codes)
+		if c == previous || name == previousName || skip[c] {
 			continue
 		}
 
-		previous = c
-		parts = append(parts, c, "DCT")
+		previous, previousName = c, name
+		parts = append(parts, name, "DCT")
 	}
 
 	if len(parts) > 1 {
@@ -456,6 +476,31 @@ func route(points []flightplan.Point) string {
 
 	return strings.Join(parts, " ")
 }
+
+// pointName is the route's name of the point of index i, at coordinates
+// c: its code, if it has one item 15 takes, else c.
+func pointName(c string, i int, codes []string) string {
+	if code := codeAt(codes, i); codeRE.MatchString(code) {
+		return code
+	}
+
+	return c
+}
+
+// codeAt is the code of the point of index i, "" without.
+func codeAt(codes []string, i int) string {
+	if i < len(codes) {
+		return codes[i]
+	}
+
+	return ""
+}
+
+// codeRE matches a code item 15 takes for a point, 2 to 5 letters and
+// digits from a letter: a navaid's designator, or an aerodrome's ICAO
+// code, which VATSIM takes too. One that isn't, e.g. with a dash, goes as
+// coordinates.
+var codeRE = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,4}$`)
 
 // coordinates is a position as ICAO writes significant points, degrees and
 // minutes: 5122N01156E.
