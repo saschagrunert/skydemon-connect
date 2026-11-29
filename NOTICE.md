@@ -13,7 +13,7 @@ Microsoft.
 
 With an API key of the user's own, SkyDemonConnect fetches names of
 airports, navaids and reporting points from [openAIP](https://www.openaip.net)
-while it runs, see
+while it runs, by country, see
 [Names from openAIP](docs/routes.md#names-from-openaip). That data is
 © openAIP, under openAIP's licence, CC BY-NC 4.0 (to be confirmed on
 openaip.net), and is not covered by SkyDemonConnect's Apache License 2.0.

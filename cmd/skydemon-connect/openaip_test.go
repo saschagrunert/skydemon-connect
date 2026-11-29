@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -83,11 +84,11 @@ func TestOpenAIPNamer(t *testing.T) {
 			filepath.Join(dir, openAIPKeyFile), false},
 		{"bad", testOpenAIPKey + " x", "names from openAIP off: OPENAIP_API_KEY: not an API key", false},
 		{"on", testOpenAIPKey, "names from openAIP on, with the API key from OPENAIP_API_KEY; " +
-			"the routes' areas go to openAIP", true},
+			"the routes' countries are asked of openAIP", true},
 	} {
 		l, out := testutil.Logger()
 
-		namer := openAIPNamer(dir, env(tc.env), l)
+		namer := openAIPNamer(dir, env(tc.env), nil, l)
 		if (namer != nil) != tc.on || !strings.Contains(out.String(), tc.want) ||
 			strings.Contains(
 				out.String(),
@@ -126,5 +127,21 @@ func TestNamerOf(t *testing.T) {
 
 	if namerOf(env, testutil.Log(t)) != want {
 		t.Error("not env's namer")
+	}
+}
+
+// The namer gets the airports the form keeps; without a form, none.
+func TestAirportsOf(t *testing.T) {
+	t.Parallel()
+
+	if airportsOf(nil) != nil {
+		t.Error("airports without a form")
+	}
+
+	v := newVATSIMForm("", testutil.Log(t))
+	v.setAirports([]position.Airport{{Ident: "EDDP", Lat: 51.4, Lon: 12.2}})
+
+	if a := airportsOf(v)(); len(a) != 1 || a[0].Ident != "EDDP" {
+		t.Errorf("airports %+v", a)
 	}
 }

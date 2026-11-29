@@ -20,7 +20,7 @@ type slowNamer struct {
 }
 
 func (n *slowNamer) names(
-	ctx context.Context,
+	_, ctx context.Context,
 	points []routeserver.Point,
 ) ([]routeserver.Name, time.Duration) {
 	n.calls.Add(1)
@@ -51,7 +51,10 @@ func startNaming(t *testing.T, s *routeserver.Server, names namesFunc) {
 }
 
 // namesFunc is a Namer's Names.
-type namesFunc = func(context.Context, []routeserver.Point) ([]routeserver.Name, time.Duration)
+type namesFunc = func(
+	app, ctx context.Context,
+	points []routeserver.Point,
+) ([]routeserver.Name, time.Duration)
 
 // startNamer runs s.NameRoutes with namer until the test ends.
 func startNamer(t *testing.T, s *routeserver.Server, namer *routeserver.Namer) {
@@ -163,7 +166,7 @@ func TestNamesAgain(t *testing.T) {
 
 		var calls atomic.Int32
 
-		startNaming(t, s, func(_ context.Context, points []routeserver.Point) (
+		startNaming(t, s, func(_, _ context.Context, points []routeserver.Point) (
 			[]routeserver.Name, time.Duration,
 		) {
 			names := echo(len(points))
@@ -206,7 +209,9 @@ func TestNamesAgain(t *testing.T) {
 	})
 }
 
-// A newer route stops the naming of the one before.
+// A newer route stops the naming of the one before from asking for more,
+// but lets the fetch in flight end, which the newer one likely needs
+// too; its names are thrown away.
 func TestNamesNewer(t *testing.T) {
 	t.Parallel()
 
@@ -216,18 +221,27 @@ func TestNamesNewer(t *testing.T) {
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
 
 		s := routeserver.New(dir, plugin, testutil.Log(t))
+		release := make(chan struct{})
 
 		var stopped, calls atomic.Int32
 
-		startNaming(t, s, func(ctx context.Context, points []routeserver.Point) (
+		startNaming(t, s, func(app, ctx context.Context, points []routeserver.Point) (
 			[]routeserver.Name, time.Duration,
 		) {
-			// The first route's naming takes until it is stopped.
+			// The first route's naming takes until released, with its
+			// fetch in flight: the newer route stops it from starting
+			// others, but lets that one end.
 			if calls.Add(1) == 1 {
-				<-ctx.Done()
-				stopped.Add(1)
+				<-release
 
-				return echo(len(points)), 0
+				if ctx.Err() != nil && app.Err() == nil {
+					stopped.Add(1)
+				}
+
+				names := echo(len(points))
+				names[2] = routeserver.Name{Name: "OLD", Ident: "OLD"}
+
+				return names, 0
 			}
 
 			return echo(len(points)), 0
@@ -241,6 +255,13 @@ func TestNamesNewer(t *testing.T) {
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(time.Minute))
 		_ = get(t, s, routeserver.Addr, route, coui)
 
+		synctest.Wait()
+
+		if calls.Load() != 1 {
+			t.Errorf("%d calls before the first naming ended", calls.Load())
+		}
+
+		close(release)
 		synctest.Wait()
 
 		newer := decode(t, get(t, s, routeserver.Addr, route, coui))
@@ -264,7 +285,7 @@ func TestNamesKept(t *testing.T) {
 		release := make(chan struct{})
 
 		startNamer(t, s, &routeserver.Namer{
-			Names: func(ctx context.Context, points []routeserver.Point) (
+			Names: func(_, ctx context.Context, points []routeserver.Point) (
 				[]routeserver.Name, time.Duration,
 			) {
 				select {
@@ -277,7 +298,13 @@ func TestNamesKept(t *testing.T) {
 
 				return names, 0
 			},
-			Kept: keptEcho,
+			// Without the server's lock held: a request meanwhile, here the
+			// VATSIM form's, isn't held up.
+			Kept: func(points []routeserver.Point) []routeserver.Name {
+				_, _ = s.VATSIM(time.Now())
+
+				return keptEcho(points)
+			},
 		})
 
 		// Set before serving, the namer's kept names go with the first

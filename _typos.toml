@@ -1,3 +1,8 @@
+[default]
+# The openAIP country table's entries, e.g. EKVG:FO, and the ICAO and ISO
+# codes its tests spell, e.g. "PANC", are codes, not words.
+extend-ignore-re = ['\b[A-Z]{1,4}:[A-Z]{2}\b', '"[A-Z]{2,4}"']
+
 [default.extend-words]
 # VOR, the VHF omnidirectional range, and the SDK's FacilitySearchType.Vor.
 vor = "vor"

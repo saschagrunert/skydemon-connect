@@ -1,15 +1,15 @@
 package openaip
 
 // This file holds all that the package assumes about openAIP's Core API,
-// so that it can be adjusted in one place once tried with a real key.
-// What the copy of openAIP's spec says is noted as such; what only
-// third-party clients and their recorded answers show is marked
-// UNCONFIRMED.
+// so that it can be adjusted in one place. What the copy of openAIP's
+// spec says is noted as such, what was tried with a real key CONFIRMED,
+// and what only third-party clients show UNCONFIRMED.
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"mime"
 	"net/http"
 	"net/url"
@@ -21,19 +21,17 @@ import (
 const (
 	// defaultBaseURL is the spec's server.
 	defaultBaseURL = "https://api.core.openaip.net/api"
-	// keyHeader carries the API key: the spec also takes it as the query
-	// parameter apiKey, which would put it into URLs, and so in errors
-	// and logs. It is never sent that way.
+	// keyHeader carries the API key, CONFIRMED: the spec also takes it as
+	// the query parameter apiKey, which would put it into URLs, and so in
+	// errors and logs. It is never sent that way.
 	keyHeader = "X-Openaip-Api-Key"
 	// pageLimit is the spec's limit, which it says usually defaults to
-	// 1000; fields are the spec's names of what is used.
+	// 1000.
 	pageLimit = 1000
-	fields    = "_id,name,icaoCode,identifier,type,compulsory,airports,country,geometry"
-	// posDist is the radius around a tile's centre for the pos/dist
-	// query: a 0.25° tile's corners are at most 19.7 km from it.
-	posDist = 20000
-	// maxBody bounds a page: 1000 items take a few hundred KiB.
-	maxBody = 16 << 20
+	// maxBody bounds a page: 1000 items take a few hundred KiB; maxErrBody
+	// an error's answer, of which only a web page's title is used.
+	maxBody    = 16 << 20
+	maxErrBody = 64 << 10
 )
 
 // Endpoints of the Core API, the spec's paths without their slash.
@@ -43,44 +41,44 @@ const (
 	ReportingPoints Endpoint = "reporting-points"
 )
 
-// errBadArea is a 400 to the area asked for: see listURL.
-var errBadArea = errors.New("area not taken")
+// fieldsOf are the spec's names of what is used of endpoint's items, see
+// apiItem: a field an item doesn't have is CONFIRMED taken, not refused.
+func fieldsOf(endpoint Endpoint) string {
+	switch endpoint {
+	case Airports:
+		return "_id,name,icaoCode,geometry"
+	case Navaids:
+		return "_id,name,identifier,type,geometry"
+	case ReportingPoints:
+		return "_id,name,airports,geometry"
+	}
 
-// listURL is the URL of one page of endpoint's items in t, asked for by bbox or,
-// with byPos, by pos and dist.
+	return "_id,name,geometry"
+}
+
+// listURL is the URL of one page of endpoint's items in a country, by
+// its ISO 3166-1 alpha-2 code, e.g. DE.
 //
-// UNCONFIRMED: neither bbox nor pos/dist is in the copy of the spec.
-// Third-party clients send bbox=minLon,minLat,maxLon,maxLat, and others
-// pos=lat,lon&dist=metres, which openAIP's issue tracker names too; one
-// measured dist working at 50 km and failing with 400 from 90 km. A 400 to
-// bbox makes the client use pos/dist from then on.
-func listURL(base string, endpoint Endpoint, t Tile, page int, byPos bool) string {
+// The spec's country parameter is CONFIRMED taken. Areas are never asked
+// for: openAIP removed bbox and pos/dist from its public API in November
+// 2026 (its issue #483), and a request with bbox is CONFIRMED to get
+// Cloudflare's HTML 403, with any key. Points are matched here instead,
+// against all of their countries' items.
+func listURL(base string, endpoint Endpoint, country string, page int) string {
 	query := url.Values{}
 	query.Set("page", strconv.Itoa(page))
 	query.Set("limit", strconv.Itoa(pageLimit))
-	query.Set("fields", fields)
-
-	minLat, minLon, maxLat, maxLon := t.Bounds()
-	if byPos {
-		query.Set("pos", coord(minLat+TileDeg/2)+","+coord(minLon+TileDeg/2))
-		query.Set("dist", strconv.Itoa(posDist))
-	} else {
-		query.Set("bbox", coord(minLon)+","+coord(minLat)+","+coord(maxLon)+","+coord(maxLat))
-	}
+	query.Set("fields", fieldsOf(endpoint))
+	query.Set("country", country)
 
 	return strings.TrimRight(base, "/") + "/" + string(endpoint) + "?" + query.Encode()
 }
 
-// coord is a coordinate as sent: a 0.25° tile's corners need 2 decimals,
-// a centre 3.
-func coord(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
-
 // apiPage is a page of a list.
 //
-// UNCONFIRMED: the shape is that of third-party recordings,
-// {limit, totalCount, totalPages, nextPage, page, items}; the spec copy
-// has no schema for it. A missing or null nextPage reads as 0, the last
-// page.
+// CONFIRMED: {limit, totalCount, totalPages, nextPage, page, items}, with
+// nextPage only when another page follows. Pages follow by nextPage, else
+// by totalPages, always after the page asked for: see decodePage.
 type apiPage struct {
 	Items      []apiItem `json:"items"`
 	Page       int       `json:"page"`
@@ -90,10 +88,12 @@ type apiPage struct {
 
 // apiItem is an airport, navaid or reporting point of a page.
 //
-// UNCONFIRMED: the fields are those of third-party recordings. type is the
-// spec's number (for navaids 2 NDB to 8 DVORTAC, see kind.takes); airports
-// are the reporting point's airports' IDs, taken also as objects with an
-// _id, should openAIP ever expand them.
+// CONFIRMED: _id, name and geometry, a GeoJSON Point, longitude first;
+// an airport's icaoCode, absent for a strip; a navaid's identifier and
+// type, the spec's number (0 DME, 2 NDB to 8 DVORTAC, see kind.takes);
+// and a reporting point's airports, their IDs, taken also as objects
+// with an _id, should openAIP ever expand them. A field gone missing, by
+// another name, makes no error: see Namer.checkFields.
 type apiItem struct {
 	ID         string            `json:"_id"` //nolint:tagliatelle // openAIP's name
 	Name       string            `json:"name"`
@@ -108,9 +108,10 @@ type apiItem struct {
 	} `json:"geometry"`
 }
 
-// decodePage is the items of a page, and the next page's number, 0 for
-// none.
-func decodePage(b []byte) ([]Item, int, error) {
+// decodePage is the items of page n, and the next page's number, 0 for
+// none: always more than n, whatever the answer says, so that pages
+// end.
+func decodePage(b []byte, n int) ([]Item, int, error) {
 	var p apiPage
 
 	err := json.Unmarshal(b, &p)
@@ -127,8 +128,17 @@ func decodePage(b []byte) ([]Item, int, error) {
 		}
 	}
 
-	next := p.NextPage
-	if next <= p.Page || (p.TotalPages > 0 && next > p.TotalPages) || len(p.Items) == 0 {
+	next := 0
+
+	switch {
+	case len(p.Items) == 0:
+	case p.NextPage > n:
+		next = p.NextPage
+	case n < p.TotalPages:
+		next = n + 1
+	}
+
+	if p.TotalPages > 0 && next > p.TotalPages {
 		next = 0
 	}
 
@@ -176,35 +186,52 @@ const (
 	maxRetryAfter = 24 * time.Hour
 )
 
-// statusError is the error of an answer other than 200 OK, as of now.
+// statusError is the error of an answer other than 200 OK with JSON, as
+// of now, with body, up to maxErrBody of it.
 //
-// UNCONFIRMED: the spec copy lists no error answers. A refused or unknown
-// key is taken to be 401 or 403; openAIP's issue tracker had Cloudflare
-// answer every request with an HTML 403, which counts the same. A rate
-// limit is taken to be 429, with Retry-After in seconds or as a date, as
-// third-party clients handle it. Bodies aren't read: their shape is
-// unknown, and they are no use to the pilot.
-func statusError(resp *http.Response, now time.Time) error {
-	switch resp.StatusCode {
-	case http.StatusBadRequest:
-		return fmt.Errorf("%w: status %d", errBadArea, resp.StatusCode)
-	case http.StatusUnauthorized, http.StatusForbidden:
-		if isHTML(resp.Header.Get("Content-Type")) {
-			return fmt.Errorf("%w: status %d, a web page instead of the API's answer",
-				ErrAuth, resp.StatusCode)
-		}
+// A web page, e.g. Cloudflare's, CONFIRMED for a request it blocks, with
+// 401, 403 or 200, or another answer to them that isn't JSON, is
+// openAIP's site blocking the request, not a refused key: ErrBlocked,
+// with the page's title and Cloudflare's cf-ray, which tell what blocked
+// it. Other statuses, e.g. Cloudflare's 502 to 524 while openAIP's server
+// is down, are errors like any other.
+//
+// A missing key is CONFIRMED a 403 in JSON, e.g. {"message":"No
+// authenticated user found. Verify user first!","status":403,
+// "code":"auth/forbidden"}; a refused key is taken to be a 401 or 403 in
+// JSON too: ErrAuth, with the message and code.
+//
+// UNCONFIRMED: a rate limit is taken to be 429, with Retry-After in
+// seconds or as a date, as third-party clients handle it.
+func statusError(resp *http.Response, body []byte, now time.Time) error {
+	contentType := resp.Header.Get("Content-Type")
+	key := resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden
 
-		return fmt.Errorf("%w: status %d", ErrAuth, resp.StatusCode)
-	case http.StatusTooManyRequests:
-		return &RateLimitError{RetryAfter: retryAfter(resp.Header.Get("Retry-After"), now)}
-	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
-		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+	switch {
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		// Not followed, with the key: where to isn't told either, as its
 		// URL may hold anything.
 		return fmt.Errorf("%w %d, a redirect, not followed", errStatus, resp.StatusCode)
+	case resp.StatusCode == http.StatusTooManyRequests:
+		// Also Cloudflare's page of it.
+		return &RateLimitError{RetryAfter: retryAfter(resp.Header.Get("Retry-After"), now)}
+	case key && isJSON(contentType):
+		return fmt.Errorf("%w: status %d%s", ErrAuth, resp.StatusCode, refusal(body))
+	case key || resp.StatusCode == http.StatusOK:
+		return blockedError(resp, body)
 	default:
-		return fmt.Errorf("%w %d", errStatus, resp.StatusCode)
+		return otherError(resp, body)
 	}
+}
+
+// otherError is errStatus for resp, with its page's title, e.g. of
+// Cloudflare's page of openAIP's server being down, which passes.
+func otherError(resp *http.Response, body []byte) error {
+	if title := pageTitle(body); title != "" && isHTML(resp.Header.Get("Content-Type")) {
+		return fmt.Errorf("%w %d, page %q", errStatus, resp.StatusCode, title)
+	}
+
+	return fmt.Errorf("%w %d", errStatus, resp.StatusCode)
 }
 
 var errStatus = errors.New("status")
@@ -214,6 +241,91 @@ func isHTML(contentType string) bool {
 	media, _, _ := mime.ParseMediaType(contentType)
 
 	return media == "text/html"
+}
+
+// isJSON reports whether a Content-Type is JSON's.
+func isJSON(contentType string) bool {
+	media, _, _ := mime.ParseMediaType(contentType)
+
+	return media == "application/json" || strings.HasSuffix(media, "+json")
+}
+
+// maxTitle bounds the title of a web page logged; maxRay Cloudflare's
+// cf-ray, e.g. 8f1c2b3a4d5e6f70-FRA.
+const (
+	maxTitle = 80
+	maxRay   = 40
+)
+
+// refusal is what a refusal of the key says, e.g. `, code
+// "auth/forbidden", "No authenticated user found. Verify user first!"`
+// (CONFIRMED for a missing key), "" for nothing.
+func refusal(body []byte) string {
+	var answer struct {
+		Message string `json:"message"`
+		Code    string `json:"code"`
+	}
+
+	if json.Unmarshal(body, &answer) != nil {
+		return ""
+	}
+
+	text := ""
+	if code := oneLine(answer.Code, maxTitle); code != "" {
+		text += fmt.Sprintf(", code %q", code)
+	}
+
+	if message := oneLine(answer.Message, maxTitle); message != "" {
+		text += fmt.Sprintf(", %q", message)
+	}
+
+	return text
+}
+
+// blockedError is ErrBlocked for resp, a web page or another answer
+// that isn't the API's, with its status, cf-ray and title, if any.
+func blockedError(resp *http.Response, body []byte) error {
+	text := fmt.Sprintf("status %d", resp.StatusCode)
+
+	ray := strings.Map(func(r rune) rune {
+		if r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+
+		return -1
+	}, resp.Header.Get("Cf-Ray"))
+	if ray != "" {
+		text += ", cf-ray " + ray[:min(len(ray), maxRay)]
+	}
+
+	if title := pageTitle(body); title != "" {
+		text += fmt.Sprintf(", page %q", title)
+	}
+
+	return fmt.Errorf("%w: %s", ErrBlocked, text)
+}
+
+// pageTitle is the title of a web page, on one line, of at most maxTitle
+// characters, "" without one.
+func pageTitle(body []byte) string {
+	page := string(body)
+
+	start := strings.Index(strings.ToLower(page), "<title")
+	if start < 0 {
+		return ""
+	}
+
+	open := strings.IndexByte(page[start:], '>')
+	if open < 0 {
+		return ""
+	}
+
+	title := page[start+open+1:]
+	if end := strings.Index(strings.ToLower(title), "</title"); end >= 0 {
+		title = title[:end]
+	}
+
+	return oneLine(html.UnescapeString(title), maxTitle)
 }
 
 // retryAfter is how long a Retry-After says to wait, rateBackoff without

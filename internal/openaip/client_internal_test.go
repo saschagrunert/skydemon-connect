@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,17 +22,16 @@ import (
 
 const testKey = "test-key-0123456789"
 
-// testTile holds every item of testdata but OUTSIDEFELD.
-var testTile = Tile{Lat: 200, Lon: 34} //nolint:gochecknoglobals // a test's constant
+// testCountry is the country of most of testdata's items.
+const testCountry = "DE"
 
 // stub is a stand-in for openAIP's Core API, serving testdata's pages by
-// endpoint and page, and checking what each request sends.
+// endpoint, country and page, and checking what each request sends: never
+// an area, which openAIP blocks.
 type stub struct {
 	t *testing.T
 	// answer, if set, answers instead of testdata.
 	answer func(w http.ResponseWriter, r *http.Request) bool
-	// noBBox answers 400 to bbox.
-	noBBox bool
 
 	requests atomic.Int32
 	mu       sync.Mutex
@@ -54,22 +54,20 @@ func (s *stub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.t.Errorf("key in the URL: %s", r.URL)
 	case r.Header.Get("User-Agent") != "SkyDemonConnect/test":
 		s.t.Errorf("User-Agent %q", r.Header.Get("User-Agent"))
-	case query.Get("limit") != "1000" || query.Get("fields") != fields || query.Get("page") == "":
+	case query.Get("limit") != "1000" || query.Get("page") == "" ||
+		query.Get("fields") != fieldsOf(Endpoint(strings.TrimPrefix(r.URL.Path, "/api/"))) ||
+		!isCountry(query.Get("country")):
 		s.t.Errorf("query %s", r.URL.RawQuery)
+	case query.Has("bbox") || query.Has("pos") || query.Has("dist"):
+		s.t.Errorf("an area asked for: %s", r.URL.RawQuery)
 	}
 
 	if s.answer != nil && s.answer(w, r) {
 		return
 	}
 
-	if s.noBBox && query.Has("bbox") {
-		http.Error(w, `{"statusCode":400,"message":"bbox not allowed"}`, http.StatusBadRequest)
-
-		return
-	}
-
-	b, err := os.ReadFile(filepath.Join("testdata",
-		strings.TrimPrefix(r.URL.Path, "/api/")+"-"+query.Get("page")+".json"))
+	b, err := os.ReadFile(filepath.Join("testdata", strings.TrimPrefix(r.URL.Path, "/api/")+
+		"-"+query.Get("country")+"-"+query.Get("page")+".json"))
 	if err != nil {
 		http.NotFound(w, r)
 
@@ -137,20 +135,20 @@ func names(items []Item) string {
 	return strings.Join(out, ",")
 }
 
-// The pages of a tile come together, without what lies outside it; one
-// request a second.
+// The pages of a country come together, one request a second, asked for
+// by the country only.
 func TestListPages(t *testing.T) {
 	t.Parallel()
 
 	s := &stub{t: t}
 	c, clock := testClient(t, s)
 
-	items, err := c.List(t.Context(), Airports, testTile)
+	items, err := c.List(t.Context(), Airports, testCountry)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := names(items); got != "TESTHAUSEN,Mühlwiese Strip,OTHERFELD" {
+	if got := names(items); got != "TESTHAUSEN,Mühlwiese Strip,NORDFELD,OTHERFELD" {
 		t.Errorf("items %s", got)
 	}
 
@@ -158,7 +156,8 @@ func TestListPages(t *testing.T) {
 		t.Errorf("item %+v", items[0])
 	}
 
-	if s.requests.Load() != 2 || !strings.Contains(s.queries[0], "bbox=8.5%2C50%2C8.75%2C50.25") {
+	if s.requests.Load() != 2 || !strings.Contains(s.queries[0], "country=DE") ||
+		!strings.Contains(s.queries[1], "page=2") {
 		t.Errorf("requests %d: %q", s.requests.Load(), s.queries)
 	}
 
@@ -166,30 +165,78 @@ func TestListPages(t *testing.T) {
 		t.Errorf("slept %v", clock.slept)
 	}
 
-	rp, err := c.List(t.Context(), ReportingPoints, testTile)
+	rp, err := c.List(t.Context(), ReportingPoints, testCountry)
 	if err != nil || len(rp) != 3 || len(rp[0].Airports) != 1 || rp[0].Airports[0] == "" {
 		t.Errorf("reporting points %+v, %v", rp, err)
 	}
+
+	// A country openAIP has nothing of: none, without an error.
+	fr, err := c.List(t.Context(), Navaids, "FR")
+	if err != nil || len(fr) != 0 {
+		t.Errorf("navaids of FR %+v, %v", fr, err)
+	}
 }
 
-// Without bbox, a 400, the tile's centre and a radius are asked for, from
-// then on.
-func TestListByPos(t *testing.T) {
+// openAIP's site blocking a request, with a web page, isn't a refused
+// key, which only a JSON answer is: the error says which, with the page's
+// title and Cloudflare's cf-ray.
+func TestListBlocked(t *testing.T) {
 	t.Parallel()
 
-	s := &stub{t: t, noBBox: true}
-	c, _ := testClient(t, s)
+	page := "<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare\n" +
+		"</title></head><body>" + strings.Repeat("x", 100<<10) + "</body></html>"
 
-	for range 2 {
-		items, err := c.List(t.Context(), Navaids, testTile)
-		if err != nil || names(items) != "TESTVOR,TESTDME" {
-			t.Fatalf("items %v, %v", names(items), err)
+	for _, tc := range []struct {
+		name, contentType, ray, body string
+		status                       int
+		want                         error
+		text                         string
+	}{
+		{
+			"html 403", "text/html; charset=UTF-8", "8f1c2b3a4d5e6f70-FRA", page, 403, ErrBlocked,
+			`blocked the request (Cloudflare): status 403, cf-ray 8f1c2b3a4d5e6f70-FRA, ` +
+				`page "Attention Required! | Cloudflare"`,
+		},
+		{
+			"html 200", "text/html", "", "<title>Just a moment...</title>", 200, ErrBlocked,
+			`status 200, page "Just a moment..."`,
+		},
+		{"plain 403", "text/plain", "x y<z>", "forbidden", 403, ErrBlocked, "status 403, cf-ray xyz"},
+		{
+			// As openAIP answers without a key.
+			"json 403", "application/json; charset=utf-8", "",
+			`{"message":"No authenticated user found. Verify user first!","status":403,` +
+				`"code":"auth/forbidden"}`, 403, ErrAuth,
+			`refused the API key; check it: status 403, code "auth/forbidden", ` +
+				`"No authenticated user found. Verify user first!"`,
+		},
+		{"json 401", "application/problem+json", "", `{}`, 401, ErrAuth, "status 401"},
+	} {
+		s := &stub{t: t}
+		s.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+			w.Header().Set("Content-Type", tc.contentType)
+
+			if tc.ray != "" {
+				w.Header().Set("Cf-Ray", tc.ray)
+			}
+
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(tc.body))
+
+			return true
 		}
-	}
 
-	if len(s.queries) != 3 || !strings.Contains(s.queries[1], "pos=50.125%2C8.625") ||
-		!strings.Contains(s.queries[1], "dist=20000") || strings.Contains(s.queries[2], "bbox") {
-		t.Errorf("queries %q", s.queries)
+		c, _ := testClient(t, s)
+
+		_, err := c.List(t.Context(), Airports, testCountry)
+		if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.text) ||
+			errors.Is(tc.want, ErrBlocked) == strings.Contains(err.Error(), "check it") {
+			t.Errorf("%s: error %v", tc.name, err)
+		}
+
+		if c.Backoff() != authBackoff {
+			t.Errorf("%s: backing off %s", tc.name, c.Backoff())
+		}
 	}
 }
 
@@ -207,11 +254,18 @@ func TestListErrors(t *testing.T) {
 		wait                                time.Duration
 	}{
 		{"refused key", "application/json", "", `{"message":"Unauthorized"}`, 401, true, authBackoff},
-		{"web page", "text/html; charset=UTF-8", "", "<html>blocked</html>", 403, true, authBackoff},
+		{"web page", "text/html; charset=UTF-8", "", "<html>blocked</html>", 403, false, authBackoff},
 		{"rate limit", "application/json", "120", "", 429, false, 2 * time.Minute},
 		{"rate limit until", "", until.Format(http.TimeFormat), "", 429, false, 10 * time.Minute},
 		{"rate limit without", "", "", "", 429, false, rateBackoff},
 		{"server", "text/plain", "", "oops", 500, false, 0},
+		// Cloudflare's pages of openAIP's server down, and of its rate
+		// limit: neither is a block.
+		{
+			"outage page", "text/html", "", "<title>openaip.net | 522: Connection timed out</title>",
+			522, false, 0,
+		},
+		{"rate limit page", "text/html", "60", "<title>Too many requests</title>", 429, false, time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -221,7 +275,7 @@ func TestListErrors(t *testing.T) {
 
 			c, clock := testClient(t, s)
 
-			_, err := c.List(t.Context(), Airports, testTile)
+			_, err := c.List(t.Context(), Airports, testCountry)
 
 			var rate *RateLimitError
 			if errors.Is(err, ErrAuth) != tc.auth || errors.As(err, &rate) != (tc.status == 429) ||
@@ -233,8 +287,9 @@ func TestListErrors(t *testing.T) {
 				t.Errorf("retry after %s, want %s", rate.RetryAfter, tc.wait)
 			}
 
-			if tc.contentType == "text/html; charset=UTF-8" &&
-				!strings.Contains(err.Error(), "web page") {
+			if errors.Is(err, ErrBlocked) != (tc.name == "web page") ||
+				tc.name == "outage page" &&
+					!strings.Contains(err.Error(), `522, page "openaip.net | 522`) {
 				t.Errorf("error %v", err)
 			}
 
@@ -275,7 +330,7 @@ func checkBackoff(t *testing.T, c *Client, clock *fakeClock, s *stub, wait time.
 
 	clock.add(wait - time.Second)
 
-	_, err := c.List(t.Context(), Navaids, testTile)
+	_, err := c.List(t.Context(), Navaids, testCountry)
 
 	want := int32(1)
 	if wait == 0 {
@@ -288,7 +343,7 @@ func checkBackoff(t *testing.T, c *Client, clock *fakeClock, s *stub, wait time.
 
 	clock.add(time.Second)
 
-	_, _ = c.List(t.Context(), Navaids, testTile)
+	_, _ = c.List(t.Context(), Navaids, testCountry)
 	if s.requests.Load() != want+1 {
 		t.Errorf("requests %d after backing off", s.requests.Load())
 	}
@@ -322,7 +377,7 @@ func TestListRedirect(t *testing.T) {
 
 		c, _ := testClient(t, s)
 
-		_, err := c.List(t.Context(), Airports, testTile)
+		_, err := c.List(t.Context(), Airports, testCountry)
 		if err == nil || !strings.Contains(err.Error(), "redirect, not followed") ||
 			strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), other.URL) {
 			t.Errorf("%d: error %v", status, err)
@@ -339,7 +394,7 @@ func TestListRedirect(t *testing.T) {
 
 	c, _ := testClient(t, s)
 
-	_, err := c.List(t.Context(), Airports, testTile)
+	_, err := c.List(t.Context(), Airports, testCountry)
 	if err == nil || !strings.Contains(err.Error(), "302, a redirect, not followed") {
 		t.Errorf("without Location: error %v", err)
 	}
@@ -374,14 +429,38 @@ func TestListTimeout(t *testing.T) {
 
 	defer close(release)
 
-	_, err := c.List(t.Context(), Airports, testTile)
+	_, err := c.List(t.Context(), Airports, testCountry)
 	if err == nil || errors.Is(err, ErrAuth) {
 		t.Fatalf("error %v", err)
 	}
 
-	items, err := c.List(t.Context(), Navaids, testTile)
+	items, err := c.List(t.Context(), Navaids, testCountry)
 	if err != nil || len(items) != 2 {
 		t.Errorf("after the timeout: %v, %v", names(items), err)
+	}
+}
+
+// A country of more than maxPages pages is an error, not part of it.
+func TestListTooManyPages(t *testing.T) {
+	t.Parallel()
+
+	s := &stub{t: t}
+	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"limit":1000,"totalCount":100000,"totalPages":100,"page":%d,`+
+			`"items":[{"name":"A","geometry":{"coordinates":[1,2]}}]}`, page)
+
+		return true
+	}
+
+	c, _ := testClient(t, s)
+
+	items, err := c.List(t.Context(), Airports, testCountry)
+	if !errors.Is(err, errTooManyPages) || items != nil || s.requests.Load() != maxPages ||
+		c.Backoff() != 0 {
+		t.Errorf("%d items, %d requests, error %v", len(items), s.requests.Load(), err)
 	}
 }
 
@@ -389,7 +468,7 @@ func TestListTimeout(t *testing.T) {
 func TestNoKeyAndRedacted(t *testing.T) {
 	t.Parallel()
 
-	_, err := New("", "SkyDemonConnect/test").List(t.Context(), Airports, testTile)
+	_, err := New("", "SkyDemonConnect/test").List(t.Context(), Airports, testCountry)
 	if !errors.Is(err, ErrNoKey) {
 		t.Errorf("error %v", err)
 	}
@@ -408,25 +487,37 @@ func TestNoKeyAndRedacted(t *testing.T) {
 	}
 }
 
-// Pages stop at the last one, at a missing next page, and at maxPages.
+// Pages stop at the last one, at a missing next page, and past the
+// total; the next is always after the page asked for, whatever the
+// answer says.
 func TestDecodePage(t *testing.T) {
 	t.Parallel()
 
+	const item = `{"name":"A","geometry":{"coordinates":[1,2]}}`
+
 	for _, tc := range []struct {
-		body string
-		next int
-		n    int
+		body          string
+		page, next, n int
 	}{
-		{`{"page":1,"nextPage":2,"totalPages":3,"items":[{"name":"A","geometry":{"coordinates":[1,2]}}]}`, 2, 1},
-		{`{"page":3,"nextPage":null,"totalPages":3,"items":[{"name":"A","geometry":{"coordinates":[1,2]}}]}`, 0, 1},
-		{`{"page":3,"nextPage":4,"totalPages":3,"items":[{"name":"A","geometry":{"coordinates":[1,2]}}]}`, 0, 1},
-		{`{"page":1,"nextPage":2,"items":[]}`, 0, 0},
+		{`{"page":1,"nextPage":2,"totalPages":3,"items":[` + item + `]}`, 1, 2, 1},
+		{`{"page":3,"nextPage":null,"totalPages":3,"items":[` + item + `]}`, 3, 0, 1},
+		{`{"page":3,"nextPage":4,"totalPages":3,"items":[` + item + `]}`, 3, 0, 1},
+		{`{"page":1,"nextPage":2,"items":[]}`, 1, 0, 0},
+		// As openAIP answers: by totalPages, without nextPage.
+		{`{"limit":1000,"totalCount":2,"totalPages":2,"page":1,"items":[` + item + `]}`, 1, 2, 1},
+		{`{"limit":1000,"totalCount":2,"totalPages":2,"page":2,"items":[` + item + `]}`, 2, 0, 1},
+		{`{"limit":1000,"totalCount":0,"totalPages":0,"page":1,"items":[]}`, 1, 0, 0},
+		// A server's own page numbers don't count: the page asked for does.
+		{`{"page":1,"totalPages":3,"items":[` + item + `]}`, 3, 0, 1},
+		{`{"totalPages":3,"items":[` + item + `]}`, 2, 3, 1},
+		{`{"page":1,"nextPage":2,"items":[` + item + `]}`, 2, 0, 1},
 		// Without a name or a position an item is left out.
 		{`{"page":1,"items":[{"name":"","geometry":{"coordinates":[1,2]}},{"name":"B"},` +
-			`{"name":"C","geometry":{"coordinates":[1,95]}}]}`, 0, 0},
-		{`{"page":1,"items":[{"name":"A","airports":[{"_id":"x"},"y",3],"geometry":{"coordinates":[1,2]}}]}`, 0, 1},
+			`{"name":"C","geometry":{"coordinates":[1,95]}}]}`, 1, 0, 0},
+		{`{"page":1,"items":[{"name":"A","airports":[{"_id":"x"},"y",3],` +
+			`"geometry":{"coordinates":[1,2]}}]}`, 1, 0, 1},
 	} {
-		items, next, err := decodePage([]byte(tc.body))
+		items, next, err := decodePage([]byte(tc.body), tc.page)
 		if err != nil || next != tc.next || len(items) != tc.n {
 			t.Errorf("%s: %d items, next %d, %v", tc.body, len(items), next, err)
 		}
@@ -436,42 +527,32 @@ func TestDecodePage(t *testing.T) {
 		}
 	}
 
-	_, _, err := decodePage([]byte("<html>"))
+	_, _, err := decodePage([]byte("<html>"), 1)
 	if err == nil {
 		t.Error("HTML decoded")
 	}
 }
 
-// Tiles are 0.25° by their south-west corner, wrapping at 180°.
-func TestTiles(t *testing.T) {
+// A server whose pages don't say where they are ends all the same.
+func TestListOddPages(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		lat, lon float64
-		want     Tile
+		body     string
+		requests int32
 	}{
-		{50.1, 8.6, Tile{Lat: 200, Lon: 34}},
-		{-33.9, 151.2, Tile{Lat: -136, Lon: 604}},
-		{0, -0.01, Tile{Lat: 0, Lon: -1}},
-		{10, 180, Tile{Lat: 40, Lon: -720}},
-		{10, 179.99, Tile{Lat: 40, Lon: 719}},
+		{`{"page":1,"totalPages":3,"items":[{"name":"A","geometry":{"coordinates":[1,2]}}]}`, 3},
+		{`{"totalPages":3,"items":[{"name":"A","geometry":{"coordinates":[1,2]}}]}`, 3},
+		{`{"page":1,"nextPage":2,"items":[{"name":"A","geometry":{"coordinates":[1,2]}}]}`, 2},
 	} {
-		if got := TileOf(tc.lat, tc.lon); got != tc.want {
-			t.Errorf("TileOf(%v, %v) = %+v, want %+v", tc.lat, tc.lon, got, tc.want)
-		}
-	}
+		s := &stub{t: t}
+		s.answer = answer(http.StatusOK, "application/json", "", tc.body)
 
-	for _, tc := range []struct {
-		lat, lon float64
-		n        int
-	}{
-		{50.125, 8.625, 1},
-		{50.005, 8.625, 2},  // 560 m from the south edge
-		{50.005, 8.7495, 4}, // and 36 m from the east edge
-		{50.125, 179.999, 2},
-	} {
-		if got := tilesAround(tc.lat, tc.lon); len(got) != tc.n {
-			t.Errorf("tilesAround(%v, %v) = %+v, want %d", tc.lat, tc.lon, got, tc.n)
+		c, _ := testClient(t, s)
+
+		items, err := c.List(t.Context(), Airports, testCountry)
+		if err != nil || s.requests.Load() != tc.requests || len(items) != int(tc.requests) {
+			t.Errorf("%s: %d requests, %d items, %v", tc.body, s.requests.Load(), len(items), err)
 		}
 	}
 }

@@ -8,34 +8,28 @@
     {
       "_id": "0a0000000000000000000001",
       "name": "TESTHAUSEN",
-      "country": "XX",
+      "icaoCode": "QQTA",
       "geometry": {
         "type": "Point",
         "coordinates": [8.6, 50.1]
-      },
-      "icaoCode": "QQTA",
-      "type": 2
+      }
     },
     {
       "_id": "0a0000000000000000000002",
       "name": "Mühlwiese Strip",
-      "country": "XX",
       "geometry": {
         "type": "Point",
         "coordinates": [8.7, 50.2]
-      },
-      "type": 11
+      }
     },
     {
       "_id": "0a0000000000000000000009",
-      "name": "OUTSIDEFELD",
-      "country": "XX",
+      "name": "NORDFELD",
+      "icaoCode": "QQTZ",
       "geometry": {
         "type": "Point",
         "coordinates": [8.6, 50.3]
-      },
-      "icaoCode": "QQTZ",
-      "type": 2
+      }
     }
   ]
 }

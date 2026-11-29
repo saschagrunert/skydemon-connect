@@ -3,6 +3,7 @@ package openaip
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -63,14 +65,19 @@ func TestCleanName(t *testing.T) {
 	}
 }
 
-// fakeLister serves items by endpoint and tile, or fails.
+// fakeLister serves items by endpoint and country, or fails.
 type fakeLister struct {
 	mu    sync.Mutex
-	items map[Endpoint][]Item
+	items map[need][]Item
 	err   error
 	calls int
 	// backoff is Backoff's.
 	backoff time.Duration
+	// failFor fails the requests for some countries, onList, if set, is
+	// called with each request, and asked lists them.
+	failFor map[string]error
+	onList  func()
+	asked   []need
 }
 
 func (f *fakeLister) Backoff() time.Duration {
@@ -80,29 +87,50 @@ func (f *fakeLister) Backoff() time.Duration {
 	return f.backoff
 }
 
-func (f *fakeLister) List(_ context.Context, endpoint Endpoint, t Tile) ([]Item, error) {
+func (f *fakeLister) List(_ context.Context, endpoint Endpoint, country string) ([]Item, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.calls++
+	f.asked = append(f.asked, need{ep: endpoint, country: country})
+
+	if f.onList != nil {
+		f.onList()
+	}
 
 	if f.err != nil {
 		return nil, f.err
 	}
 
-	var out []Item
-
-	for _, it := range f.items[endpoint] {
-		if t.contains(it.Lat, it.Lon) {
-			out = append(out, it)
-		}
+	err := f.failFor[country]
+	if err != nil {
+		return nil, err
 	}
 
-	return out, nil
+	return f.items[need{ep: endpoint, country: country}], nil
 }
 
-// testPoints are a route's points around the test tile, each near one of
-// testdata's items, or not.
+// testAirports are the sim's airports, made up: two in DE, one in FR.
+func testAirports() []position.Airport {
+	return []position.Airport{
+		{Ident: "EDZA", Lat: 50.10, Lon: 8.60},
+		{Ident: "EDZB", Lat: 50.20, Lon: 8.70},
+		{Ident: "LFZA", Lat: 50.10, Lon: 9.20},
+		// The sim's own code of a strip tells no country.
+		{Ident: "ZZ01", Lat: 50.12, Lon: 8.62},
+	}
+}
+
+// testNamer is a namer that asks lister, with the sim's testAirports.
+func testNamer(lister lister, cache *Cache, l *log.Logger) *Namer {
+	return &Namer{
+		client: lister, cache: cache, log: l, airports: testAirports,
+		mu: sync.Mutex{}, lastErr: "", lastNames: nil, lastPoints: "",
+	}
+}
+
+// testPoints are a route's points in DE, each near one of testdata's
+// items, or not.
 func testPoints() []Point {
 	return []Point{
 		{Lat: 50.1003, Lon: 8.6004, Type: "Aerodrome"},      // TESTHAUSEN, QQTA
@@ -116,24 +144,35 @@ func testPoints() []Point {
 	}
 }
 
-func testItems(t *testing.T) map[Endpoint][]Item {
+// testItems are testdata's items, by endpoint and country.
+func testItems(t *testing.T) map[need][]Item {
 	t.Helper()
 
-	out := map[Endpoint][]Item{}
+	files, err := filepath.Glob(filepath.Join("testdata", "*.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
 
-	for _, f := range []string{"airports-1", "airports-2", "navaids-1", "reporting-points-1"} {
-		b, err := os.ReadFile(filepath.Join("testdata", f+".json"))
+	out := map[need][]Item{}
+
+	for _, f := range files {
+		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		items, _, err := decodePage(b)
+		items, _, err := decodePage(b, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		ep := Endpoint(strings.TrimSuffix(f, f[strings.LastIndex(f, "-"):]))
-		out[ep] = append(out[ep], items...)
+		// E.g. reporting-points-DE-1.json.
+		parts := strings.Split(strings.TrimSuffix(filepath.Base(f), ".json"), "-")
+		want := need{
+			ep:      Endpoint(strings.Join(parts[:len(parts)-2], "-")),
+			country: parts[len(parts)-2],
+		}
+		out[want] = append(out[want], items...)
 	}
 
 	return out
@@ -188,16 +227,15 @@ func TestNames(t *testing.T) {
 	l, out := testutil.Logger()
 	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
 	cache := NewCache(t.TempDir())
-	n := &Namer{client: lister, cache: cache, log: l, mu: sync.Mutex{}, lastErr: "", lastNames: nil}
+	n := testNamer(lister, cache, l)
 
-	if retry := check(t)(n.Names(t.Context(), testPoints())); retry != 0 {
+	if retry := check(t)(n.Names(t.Context(), t.Context(), testPoints())); retry != 0 {
 		t.Errorf("trying again in %s", retry)
 	}
 
-	// Airports, navaids and reporting points of the test tile, and the
-	// airports and reporting points of the three tiles to its south and
-	// west, which two points are near.
-	if lister.calls != 9 {
+	// Airports, navaids and reporting points of DE: the points are far
+	// from FR's airport.
+	if lister.calls != 3 {
 		t.Errorf("%d requests", lister.calls)
 	}
 
@@ -213,12 +251,12 @@ func TestNames(t *testing.T) {
 	// Kept: openAIP isn't asked again, also when it would fail.
 	lister.err = ErrAuth
 
-	if retry := check(t)(n.Names(t.Context(), testPoints())); retry != 0 {
+	if retry := check(t)(n.Names(t.Context(), t.Context(), testPoints())); retry != 0 {
 		t.Errorf("trying again in %s", retry)
 	}
 
 	// The same names again: logged once.
-	if lister.calls != 9 || strings.Contains(out.String(), "refused") ||
+	if lister.calls != 3 || strings.Contains(out.String(), "refused") ||
 		strings.Count(
 			out.String(),
 			"point 3 ",
@@ -229,25 +267,18 @@ func TestNames(t *testing.T) {
 	// The names kept, without asking.
 	checkNames(t, n.Kept(testPoints()))
 
-	if lister.calls != 9 {
+	if lister.calls != 3 {
 		t.Errorf("%d requests", lister.calls)
 	}
 }
 
-// Without tiles kept, Kept names nothing, and asks nothing.
+// Without countries kept, Kept names nothing, and asks nothing.
 func TestKeptNone(t *testing.T) {
 	t.Parallel()
 
 	l, out := testutil.Logger()
 	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
-	n := &Namer{
-		client:    lister,
-		cache:     NewCache(t.TempDir()),
-		log:       l,
-		mu:        sync.Mutex{},
-		lastErr:   "",
-		lastNames: nil,
-	}
+	n := testNamer(lister, NewCache(t.TempDir()), l)
 
 	names := n.Kept(testPoints())
 	if len(names) != 8 || slices.ContainsFunc(names, func(n Name) bool { return n != Name{} }) ||
@@ -256,7 +287,7 @@ func TestKeptNone(t *testing.T) {
 	}
 }
 
-// Tiles kept longer than FreshFor are asked for again, and used when
+// Countries kept longer than FreshFor are asked for again, and used when
 // openAIP fails, which stops the requests for this time.
 func TestNamesStale(t *testing.T) {
 	t.Parallel()
@@ -266,27 +297,36 @@ func TestNamesStale(t *testing.T) {
 	cache := NewCache(t.TempDir())
 	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
 	cache.now = clock.now
-	n := &Namer{client: lister, cache: cache, log: l, mu: sync.Mutex{}, lastErr: "", lastNames: nil}
+	n := testNamer(lister, cache, l)
 
-	check(t)(n.Names(t.Context(), testPoints()))
+	check(t)(n.Names(t.Context(), t.Context(), testPoints()))
 	clock.add(FreshFor)
 
 	// Stale names until the back-off ends.
 	lister.err, lister.backoff = &RateLimitError{RetryAfter: 2 * time.Minute}, 110*time.Second
 
-	if retry := check(t)(n.Names(t.Context(), testPoints())); retry != 110*time.Second {
+	if retry := check(
+		t,
+	)(
+		n.Names(t.Context(), t.Context(), testPoints()),
+	); retry != 110*time.Second {
 		t.Errorf("trying again in %s", retry)
 	}
 
-	if lister.calls != 10 || strings.Count(out.String(), "rate limit") != 1 {
+	if lister.calls != 4 || strings.Count(out.String(), "rate limit") != 1 {
 		t.Errorf("%d requests:\n%s", lister.calls, out)
 	}
 
 	// Asked again, with a new answer: a name gone.
 	lister.err, lister.backoff = nil, 0
-	lister.items[Navaids] = nil
+	lister.items[need{ep: Navaids, country: testCountry}] = nil
 
-	if got, retry := n.Names(t.Context(), testPoints()); got[1] != (Name{}) || lister.calls != 19 ||
+	if got, retry := n.Names(
+		t.Context(),
+		t.Context(),
+		testPoints(),
+	); got[1] != (Name{}) ||
+		lister.calls != 7 ||
 		retry != 0 {
 		t.Errorf("%d requests, names %+v", lister.calls, got)
 	}
@@ -299,17 +339,11 @@ func TestNamesFailing(t *testing.T) {
 
 	l, out := testutil.Logger()
 	lister := &fakeLister{mu: sync.Mutex{}, items: nil, err: errOffline, calls: 0, backoff: 0}
-	n := &Namer{
-		client:    lister,
-		cache:     NewCache(""),
-		log:       l,
-		mu:        sync.Mutex{},
-		lastErr:   "",
-		lastNames: nil,
-	}
+	n := testNamer(lister, NewCache(""), l)
 
-	got, retry := n.Names(t.Context(), testPoints())
-	if len(got) != 8 || got[0] != (Name{}) || lister.calls != 1 || retry != retryLater ||
+	got, retry := n.Names(t.Context(), t.Context(), testPoints())
+	// Each country is tried: one failing may be the only one.
+	if len(got) != 8 || got[0] != (Name{}) || lister.calls != 3 || retry != retryLater ||
 		!strings.Contains(out.String(),
 			"names from openAIP: offline; using those kept only, trying again in 5m0s") {
 		t.Errorf("%d requests, names %+v:\n%s", lister.calls, got, out)
@@ -322,7 +356,7 @@ func TestNamesFailing(t *testing.T) {
 	l, out = testutil.Logger()
 	n.log = l
 
-	if _, retry := n.Names(ctx, testPoints()); retry != 0 {
+	if _, retry := n.Names(ctx, ctx, testPoints()); retry != 0 {
 		t.Errorf("stopping, trying again in %s", retry)
 	}
 
@@ -336,12 +370,12 @@ func TestNamesFromAPI(t *testing.T) {
 	t.Parallel()
 
 	c, _ := testClient(t, &stub{t: t})
-	n := NewNamer(c, NewCache(t.TempDir()), testutil.Log(t))
+	n := NewNamer(c, NewCache(t.TempDir()), testAirports, testutil.Log(t))
 
-	check(t)(n.Names(t.Context(), testPoints()))
+	check(t)(n.Names(t.Context(), t.Context(), testPoints()))
 }
 
-// The cache keeps a tile's items for FreshFor, and stale ones after, but
+// The cache keeps a country's items for FreshFor, and stale ones after, but
 // not what it can't read.
 func TestCache(t *testing.T) {
 	t.Parallel()
@@ -351,7 +385,7 @@ func TestCache(t *testing.T) {
 	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
 	c.now = clock.now
 
-	south := Tile{Lat: -136, Lon: 604}
+	const south = "AU"
 	if _, _, ok := c.Get(Airports, south); ok {
 		t.Error("kept before put")
 	}
@@ -366,9 +400,18 @@ func TestCache(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = os.Stat(filepath.Join(dir, "openaip", "airports_-34.00_151.00.json.gz"))
+	_, err = os.Stat(filepath.Join(dir, "openaip", "airports_AU.json.gz"))
 	if err != nil {
 		t.Error(err)
+	}
+
+	// Not a country, nothing is kept: the code names a file.
+	if c.Put(Airports, "../x", nil) != nil || c.Put(Airports, "de", nil) != nil {
+		t.Error("put of no country")
+	}
+
+	if _, _, ok := c.Get(Airports, "../x"); ok {
+		t.Error("kept for no country")
 	}
 
 	for _, tc := range []struct {
@@ -388,9 +431,9 @@ func TestCache(t *testing.T) {
 		}
 	}
 
-	// An empty tile is kept as one.
+	// A country without items is kept as one.
 	if items, _, ok := c.Get(Navaids, south); !ok || len(items) != 0 {
-		t.Errorf("empty tile: %+v, %v", items, ok)
+		t.Errorf("empty country: %+v, %v", items, ok)
 	}
 
 	err = os.WriteFile(c.path(Airports, south), []byte("not gzip"), 0o600)
@@ -402,13 +445,17 @@ func TestCache(t *testing.T) {
 		t.Error("broken file read")
 	}
 
-	// Tiles fetched longer than KeepFor ago go, others stay, as do
-	// files not the cache's.
+	// Countries fetched longer than KeepFor ago go, others stay, as do
+	// files not the cache's; the tiles of an earlier version go, whenever
+	// fetched.
 	other := filepath.Join(dir, "openaip", "notes.txt")
+	tile := filepath.Join(dir, "openaip", "reporting-points_51.25_-12.00.json.gz")
 
-	err = os.WriteFile(other, nil, 0o600)
-	if err != nil {
-		t.Fatal(err)
+	for _, path := range []string{other, tile} {
+		err = os.WriteFile(path, nil, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	old := clock.now().Add(-KeepFor - time.Hour)
@@ -425,12 +472,12 @@ func TestCache(t *testing.T) {
 	touch(other, old)
 	touch(c.path(Navaids, south), clock.now().Add(-KeepFor+time.Hour))
 
-	if n := c.Prune(); n != 1 {
+	if n := c.Prune(); n != 2 {
 		t.Errorf("pruned %d", n)
 	}
 
 	for path, want := range map[string]bool{
-		c.path(Airports, south): false, c.path(Navaids, south): true, other: true,
+		c.path(Airports, south): false, c.path(Navaids, south): true, other: true, tile: false,
 	} {
 		_, err := os.Stat(path)
 		if (err == nil) != want {
@@ -466,32 +513,25 @@ func TestNamesRetry(t *testing.T) {
 		calls:   0,
 		backoff: time.Second,
 	}
-	n := &Namer{
-		client:    lister,
-		cache:     NewCache(""),
-		log:       l,
-		mu:        sync.Mutex{},
-		lastErr:   "",
-		lastNames: nil,
-	}
+	n := testNamer(lister, NewCache(""), l)
 
 	for range 3 {
-		if _, retry := n.Names(t.Context(), testPoints()); retry != minRetry {
+		if _, retry := n.Names(t.Context(), t.Context(), testPoints()); retry != minRetry {
 			t.Errorf("trying again in %s", retry)
 		}
 	}
 
 	lister.err = errOffline
 
-	_, _ = n.Names(t.Context(), testPoints())
+	_, _ = n.Names(t.Context(), t.Context(), testPoints())
 
 	lister.err = nil
 
-	_, _ = n.Names(t.Context(), testPoints())
+	_, _ = n.Names(t.Context(), t.Context(), testPoints())
 
 	lister.err = errOffline
 
-	_, _ = n.Names(t.Context(), testPoints())
+	_, _ = n.Names(t.Context(), t.Context(), testPoints())
 
 	if strings.Count(out.String(), "refused") != 1 || strings.Count(out.String(), "offline") != 2 {
 		t.Errorf("log:\n%s", out)

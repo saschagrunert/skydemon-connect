@@ -30,8 +30,9 @@ release, so please check with the latest one.
   [How the route gets there](docs/routes.md#how-the-route-gets-there).
 - It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
   and installs its package in MSFS 2024's Community folder.
-- Only with an openAIP API key set up, it sends openAIP the 0.25° squares
-  around the route's points, with the key, see
+- Only with an openAIP API key set up, it asks openAIP for the data of
+  the countries the route's points are in, by their codes, with the key,
+  see
   [Names from openAIP](docs/routes.md#names-from-openaip).
 - With the TDS GTNXi installed, it writes the route to
   `%PROGRAMDATA%\TDS\GTNXi\FPL`, a folder other users of the PC can read.
