@@ -82,6 +82,29 @@ func entryState(doc, exePath, commandLine string) State {
 	return Other
 }
 
+// entryHasOptions reports whether an entry of ours in doc has a command
+// line other than -auto alone, or none. Commented-out entries don't count.
+func entryHasOptions(doc string) bool {
+	plain := withoutComments(doc)
+
+	for pos := 0; ; {
+		start, end := findEntry(doc[pos:], plain[pos:])
+		if start < 0 {
+			return false
+		}
+
+		cmd := cmdRE.FindStringSubmatch(plain[pos+start : pos+end])
+		if cmd != nil {
+			line := strings.TrimSpace(unescape(cmd[1]))
+			if line != "" && line != autoArg {
+				return true
+			}
+		}
+
+		pos += end
+	}
+}
+
 // samePath compares Windows paths, which are case-insensitive.
 func samePath(a, b string) bool {
 	return strings.EqualFold(filepath.Clean(strings.TrimSpace(a)), filepath.Clean(b))

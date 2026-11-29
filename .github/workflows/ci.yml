@@ -163,7 +163,7 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" != push ]] ||
             ! files=$(git diff --name-only "$BEFORE" HEAD 2>/dev/null) ||
-            grep -qE '^(Makefile|go\.mod|LICENSE|NOTICE\.md|docs/reference\.md|internal/(zipfiles|simconnect)/|tools/|\.github/workflows/(ci|simconnect-dll)\.yml)' <<<"$files"; then
+            grep -qE '^(Makefile|go\.mod|LICENSE|NOTICE\.md|docs/(reference|routes)\.md|internal/(zipfiles|simconnect)/|tools/|\.github/workflows/(ci|simconnect-dll)\.yml)' <<<"$files"; then
             echo test-dll=true >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

@@ -179,7 +179,7 @@ func (t *tray) makeIcons() error {
 	size := t.smallIconSize()
 
 	for _, kind := range kinds() {
-		h, err := makeIcon(icon.Render(size, colour(kind)))
+		h, err := makeIcon(icon.Render(size, colour(kind), glyph(kind)))
 		if err != nil {
 			return err
 		}
@@ -626,11 +626,15 @@ func (t *tray) toggleMSFS() {
 	// copy's.
 	installs := t.installs()
 	enable := installs.State(t.opts.ExePath, t.opts.AutoArgs) != exexml.Ours
+	// Read before Set replaces them: the balloon tells of options gone,
+	// when this copy has none of its own to show.
+	hadOptions := enable && len(t.opts.AutoArgs) == 0 && installs.HasOptions()
 
 	err := installs.Set(enable, t.opts.ExePath, t.opts.AutoArgs)
 	if err != nil {
 		t.opts.Log.Printf("tray: exe.xml: %v", err)
-		t.showError("Could not update MSFS's exe.xml:\n" + err.Error())
+		t.showError("Couldn't change the list of programs MSFS starts (its exe.xml):\n\n" +
+			err.Error())
 
 		return
 	}
@@ -638,7 +642,7 @@ func (t *tray) toggleMSFS() {
 	t.opts.Log.Printf("tray: start with MSFS: %v (%s %v)", enable, t.opts.ExePath, t.opts.AutoArgs)
 
 	if enable {
-		t.balloon(addedTitle, addedMessage(t.opts.AutoArgs), niifInfo)
+		t.balloon(addedTitle, addedMessage(t.opts.AutoArgs, hadOptions), niifInfo)
 	} else {
 		t.balloon(removedTitle, removedText, niifInfo)
 	}

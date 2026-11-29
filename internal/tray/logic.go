@@ -32,6 +32,16 @@ func colour(kind feed.Kind) icon.RGB {
 	return icon.Grey
 }
 
+// glyph returns the icon's shape for a state: a cross for a problem, so
+// that it doesn't differ from sending by its colour alone.
+func glyph(kind feed.Kind) icon.Glyph {
+	if kind == feed.Failed {
+		return icon.Cross
+	}
+
+	return icon.Arrow
+}
+
 // Tooltip layout: the title line, then the feed's status.
 const (
 	tooltipTitle = feed.TooltipTitle
@@ -70,17 +80,21 @@ const IconHint = "Its icon is in the system tray (click ^ if it is hidden)."
 // Balloon texts.
 const (
 	welcomeTitle = "SkyDemonConnect is running"
-	welcomeText  = IconHint + " Click it for Start with MSFS, the log and Quit. " +
+	welcomeText  = IconHint + " Click it to file on VATSIM, have MSFS start it, open the log or quit. " +
 		"In SkyDemon: Go Flying → Connect to X-Plane."
 	problemTitle = "SkyDemonConnect: problem"
 	addedTitle   = "Starts with MSFS"
 	addedText    = "From the next MSFS start, MSFS launches it and it quits when MSFS closes. " +
 		"Keep the exe in this folder."
-	addedArgs    = "Options: "
+	// addedArgs comes before the options passed on, if there are any.
+	addedArgs = "Options: "
+	// addedNoArgs comes first when an entry with options was replaced by
+	// one without.
+	addedNoArgs  = "Options: none (the old entry's options are removed). "
 	removedTitle = "No longer starts with MSFS"
 	removedText  = "MSFS no longer launches SkyDemonConnect."
 	// noLogText is shown for Open log when no folder took the log.
-	noLogText = "No log: neither the exe's folder nor %LOCALAPPDATA%\\SkyDemonConnect is writable."
+	noLogText = "Can't save a log file, neither in the exe's folder nor in %LOCALAPPDATA%\\SkyDemonConnect."
 )
 
 // menuItem is one line of the tray menu; id 0 is a disabled line.
@@ -94,15 +108,18 @@ type menuItem struct {
 // Menu texts for items that can't be used: greyed out, so that they don't
 // fail only after a click.
 const (
-	noLogMenuText = "Open log (no log)"
-	notFoundText  = "Start with MSFS (MSFS 2024 not found)"
+	noLogMenuText = "Open log (can't save a log file)"
+	// notFoundText: neither the Microsoft Store's nor Steam's MSFS 2024
+	// folder is there. MSFS 2020 doesn't count: its exe.xml isn't written.
+	notFoundText = "Start with MSFS (needs MSFS 2024, not found)"
 	// vatsimText opens VATSIM's flight plan form, filled in; greyed out,
-	// it says why it can't, e.g. "File on VATSIM (off with -no-route)".
-	// Without a route it tells only after the click: the menu doesn't
-	// read SkyDemon's folder.
+	// it says why it can't, e.g. "File on VATSIM (SkyDemon routes are off)"
+	// with -no-route, which the menu doesn't name: the docs do. Without a
+	// route it tells only after the click: the menu doesn't read
+	// SkyDemon's folder.
 	vatsimText    = "File on VATSIM…"
 	noVATSIMStart = "File on VATSIM ("
-	vatsimOffText = "off with -no-route"
+	vatsimOffText = "SkyDemon routes are off"
 )
 
 // Start with MSFS menu texts.
@@ -111,9 +128,9 @@ const (
 	// otherText: an entry exists, but for another copy or other options,
 	// or disabled, or only in some of the exe.xml files; clicking sets
 	// this copy's up everywhere.
-	otherText = "Start with MSFS (not set up for this copy, click to fix)"
+	otherText = "Start with MSFS (set up differently, click to use this copy)"
 	// noExeText: without the exe's own path, there is nothing to write.
-	noExeText = "Start with MSFS (exe path unknown)"
+	noExeText = "Start with MSFS (can't find its own program file)"
 )
 
 // menuState is what the tray menu shows.
@@ -177,11 +194,16 @@ func menu(s *menuState) []menuItem {
 // addedMessage is the balloon text after Start with MSFS wrote args to
 // exe.xml: they replace whatever an entry there had, so they are shown,
 // first, so that the balloon's length limit cuts the general text instead.
-func addedMessage(args []string) string {
-	opts := "none"
-	if len(args) > 0 {
-		opts = strings.Join(args, " ")
+// hadOptions is whether the entry replaced had options: without args, the
+// balloon then says that they are gone. Otherwise, e.g. for a new entry or
+// a moved exe's, no args need no options line.
+func addedMessage(args []string, hadOptions bool) string {
+	switch {
+	case len(args) > 0:
+		return addedArgs + strings.Join(args, " ") + ". " + addedText
+	case hadOptions:
+		return addedNoArgs + addedText
 	}
 
-	return addedArgs + opts + ". " + addedText
+	return addedText
 }

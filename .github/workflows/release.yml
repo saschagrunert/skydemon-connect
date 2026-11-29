@@ -115,10 +115,18 @@ jobs:
           assets=(build/SkyDemonConnect-*.zip build/SHA256SUMS)
           draft=$(gh api "repos/$GH_REPO/releases" --paginate \
             --jq '.[] | select(.tag_name == env.TAG) | .draft')
+          # Without a draft, the notes link the docs as GitHub shows them,
+          # at this tag: in the zip they open as plain text. GitHub's own
+          # notes follow, which list pull requests only.
+          docs="https://github.com/$GH_REPO/blob/$TAG"
+          notes="Download \`SkyDemonConnect-$TAG.zip\` below, extract it to a folder of its own and start \`SkyDemonConnect.exe\`.
+
+          - [Install](${docs}/README.md#install) and [checking the download](${docs}/README.md#checking-the-download)
+          - [Questions](${docs}/README.md#questions): MSFS 2020, Store or Steam, SkyDemon devices, aircraft
+          - [All the details](${docs}/docs/reference.md) and [SkyDemon routes in the avionics](${docs}/docs/routes.md)"
           case "$draft" in
             "")
-              flags=(--verify-tag --generate-notes --title "$TAG"
-                --notes "Download SkyDemonConnect-$TAG.zip, extract it to a folder of its own and start SkyDemonConnect.exe. See README.md for setup and docs/reference.md in the zip for the details.")
+              flags=(--verify-tag --generate-notes --title "$TAG" --notes "$notes")
               [[ "$TAG" == *-* ]] && flags+=(--prerelease)
               gh release create "$TAG" "${flags[@]}" "${assets[@]}"
               ;;

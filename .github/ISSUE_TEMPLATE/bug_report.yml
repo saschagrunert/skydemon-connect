@@ -1,0 +1,75 @@
+name: Bug report
+description: Something doesn't work as the README or the docs say.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. To report a security problem, please don't
+        describe it here: see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: SkyDemonConnect version
+      description: The first line of the tray menu, e.g. v0.3.2.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+      placeholder: |
+        1. Saved a route in SkyDemon on the PC
+        2. Started a flight at EDDP in the C172
+        3. Expected the route in the G1000, but the MFD said ...
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: SkyDemonConnect.log
+      description: >
+        Tray menu → Open log, right after the problem. Drag the file here,
+        or paste its text. It shows folders of your user profile, so remove
+        what you don't want to share.
+    validations:
+      required: true
+  - type: input
+    id: msfs
+    attributes:
+      label: MSFS version
+      description: MSFS 2024, and its update if you know it.
+    validations:
+      required: true
+  - type: dropdown
+    id: store
+    attributes:
+      label: Where MSFS is from
+      options:
+        - Microsoft Store / Xbox app
+        - Steam
+    validations:
+      required: true
+  - type: input
+    id: aircraft
+    attributes:
+      label: Aircraft
+      description: The aircraft, and its avionics if a route is involved, e.g. C172 with the G1000 NXi.
+  - type: dropdown
+    id: device
+    attributes:
+      label: SkyDemon device
+      multiple: true
+      options:
+        - SkyDemon on the same PC
+        - iPad or iPhone
+        - Android tablet or phone
+  - type: textarea
+    id: options
+    attributes:
+      label: Options and setup
+      description: >
+        Options SkyDemonConnect runs with, e.g. -udp, whether Start with
+        MSFS is on, other simulator bridges or add-ons, VPN or network
+        details if positions don't arrive.

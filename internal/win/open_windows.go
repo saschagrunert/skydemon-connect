@@ -51,9 +51,9 @@ type shellExecuteInfo struct {
 
 // Open opens a file in the program registered for its kind, or lets
 // Windows ask for one. It may block while that starts. ShellExecuteEx may
-// use shell extensions that need COM, which is set up for the call on a
-// thread of its own; a thread that has it already, e.g. the tray's, keeps
-// it.
+// use shell extensions that need COM: the calling goroutine is locked to
+// its OS thread for the call, and COM is set up on that thread and torn
+// down after. A thread that has COM already, e.g. the tray's, keeps it.
 func Open(file string) error { return open(file, seeMaskNoAsync) }
 
 // OpenURL opens a URL in the default browser, as Open, without any box

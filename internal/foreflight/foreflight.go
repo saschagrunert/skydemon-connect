@@ -1,5 +1,6 @@
-// Package foreflight encodes the ForeFlight simulator UDP protocol (XGPS and
-// XATT messages on port 49002), which SkyDemon reads as "X-Plane".
+// Package foreflight encodes the ForeFlight simulator UDP protocol (XGPS,
+// XATT and XTRAFFIC messages on port 49002), which SkyDemon reads as
+// "X-Plane".
 //
 // See https://foreflight.com/support/network-gps for the specification.
 package foreflight

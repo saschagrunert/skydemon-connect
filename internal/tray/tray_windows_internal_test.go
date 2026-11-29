@@ -85,7 +85,7 @@ func TestProcsExist(t *testing.T) {
 func TestMakeIcon(t *testing.T) {
 	t.Parallel()
 
-	h, err := makeIcon(icon.Render(16, icon.Green))
+	h, err := makeIcon(icon.Render(16, icon.Green, icon.Arrow))
 	if err != nil || h == 0 {
 		t.Fatalf("icon %x: %v", h, err)
 	}
@@ -141,6 +141,39 @@ func TestToggleMSFS(t *testing.T) {
 
 	if got := installs.State(moved.opts.ExePath, moved.opts.AutoArgs); got != exexml.Ours {
 		t.Errorf("after replacing: %v", got)
+	}
+
+	// The balloon after each click that replaces the entry, without the
+	// icon there: it says options are gone only when the entry had some.
+	// Each is a tray of its own, never a copy of one.
+	plain := &tray{opts: moved.opts, showError: moved.showError}
+	plain.opts.AutoArgs = nil
+
+	again := &tray{opts: plain.opts, showError: plain.showError}
+	again.opts.ExePath = `C:\Again\SkyDemonConnect.exe`
+
+	withOpts := &tray{opts: moved.opts, showError: moved.showError}
+
+	for _, step := range []struct {
+		name    string
+		clicked *tray
+		want    string
+	}{
+		{"without options, replacing some", plain, addedMessage(nil, true)},
+		{"moved, none before", again, addedMessage(nil, false)},
+		{"with options, none before", withOpts, addedMessage(withOpts.opts.AutoArgs, false)},
+	} {
+		step.clicked.toggleMSFS()
+
+		got := step.clicked.pending
+		if got == nil || got.title != addedTitle || got.text != step.want {
+			t.Errorf("%s: balloon %+v, want %q", step.name, got, step.want)
+		}
+
+		opts := step.clicked.opts
+		if state := installs.State(opts.ExePath, opts.AutoArgs); state != exexml.Ours {
+			t.Errorf("%s: %v after the click", step.name, state)
+		}
 	}
 }
 

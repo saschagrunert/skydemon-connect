@@ -34,7 +34,7 @@ func main() {
 }
 
 func write(path string) error {
-	img := icon.Render(size, icon.Green)
+	img := icon.Render(size, icon.Green, icon.Arrow)
 
 	f, err := os.Create(path)
 	if err != nil {
