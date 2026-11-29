@@ -4,48 +4,80 @@
 [![codecov](https://codecov.io/gh/saschagrunert/skydemon-connect/graph/badge.svg)](https://codecov.io/gh/saschagrunert/skydemon-connect)
 
 Smooth moving map for [SkyDemon](https://www.skydemon.aero) in Microsoft
-Flight Simulator 2024 (MSFS). Simulator bridges usually send one position
-per second, so the aircraft jumps; SkyDemonConnect sends 30 per second, to
-SkyDemon on the same PC and to tablets and phones on your network. It is a
-single `.exe` in the system tray that can start and stop with MSFS. Other
-aircraft around you show up as traffic, too, and the route you save in
-SkyDemon [lands in the G1000](docs/reference.md#skydemon-routes-in-the-g1000),
-the [TDS GTNXi](docs/reference.md#tds-gtnxi), or
-[other avionics through the EFB](docs/reference.md#other-avionics),
-e.g. the GNS 430; the EFB app also shows it as a pilot log, with live times
-and block times in flight, and loads its fuel and payload. For VATSIM, it
-opens VATSIM's flight plan form
-[filled in with the route](docs/reference.md#filing-on-vatsim).
+Flight Simulator 2024 (MSFS): 30 positions a second, on the PC, tablet or
+phone. Other simulator bridges usually send one a second, so the aircraft
+jumps.
+
+SkyDemonConnect is a single `.exe` in the system tray, which can start and
+stop with MSFS. It also brings:
+
+- [**Traffic:**](docs/reference.md#traffic) the aircraft around you show up
+  in SkyDemon.
+- **Your route in the avionics:** the route you save in SkyDemon loads into
+  the [G1000](docs/routes.md#the-g1000), the
+  [TDS GTNXi](docs/routes.md#tds-gtnxi), or
+  [other avionics through the EFB](docs/routes.md#other-avionics), e.g.
+  the GNS 430.
+- [**A pilot log in the EFB:**](docs/routes.md#the-efb-app) the route
+  with live times and block times in flight. It also loads the route's
+  [fuel and payload](docs/routes.md#fuel-and-payload).
+- **VATSIM:** it opens VATSIM's flight plan form
+  [filled in with the route](docs/routes.md#filing-on-vatsim).
+
+Which simulators, SkyDemon devices and aircraft work: see
+[Questions](#questions).
 
 ## Install
 
 1. Close any other simulator bridge, so that SkyDemon gets one feed only.
 2. Download `SkyDemonConnect-<version>.zip` from the
    [releases](https://github.com/saschagrunert/skydemon-connect/releases).
-   To check that it is the one this repository built, run
-   `gh attestation verify SkyDemonConnect-<version>.zip -R saschagrunert/skydemon-connect`
-   ([GitHub CLI](https://cli.github.com)). `SHA256SUMS` from the same release
-   (compare with `Get-FileHash` in PowerShell) only shows that the download
-   isn't broken. Once it checks out, you may right-click the zip →
-   Properties → Unblock, so that SmartScreen doesn't ask later.
-3. Extract it (right-click → Extract All) to a folder of its own, e.g.
-   `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into Downloads. A folder
-   of your own profile is safer than one directly under `C:\`, where other
-   users of the PC can change files. The zip contains `SimConnect.dll` from
-   the MSFS 2024 SDK; see [NOTICE.md](NOTICE.md).
-4. Start `SkyDemonConnect.exe`. It is not signed, so SmartScreen may ask
-   first (More info → Run anyway). Smart App Control on Windows 11 blocks
-   unsigned apps; the only way around it is to turn it off (Windows Security
-   → App & browser control). Recent Windows 11 updates can turn it back on
-   there, older ones only by reinstalling Windows. If Windows Firewall asks,
-   either answer works: SkyDemonConnect only sends, and listens only for its
-   G1000 plugin and EFB app on this PC.
+   You can [check the download](#checking-the-download) before you extract
+   it.
+3. Extract it (right-click → Extract All) to a folder of its own in your
+   profile, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into
+   Downloads. See [Where to put it](#where-to-put-it).
+4. Start `SkyDemonConnect.exe`. Windows may warn you first, as it isn't
+   signed: see [Windows warnings](#windows-warnings).
 5. In SkyDemon, on the PC or a tablet: **Go Flying → Connect to X-Plane**.
-6. Check it works: start a flight in MSFS. The tray icon turns green, its
-   tooltip shows altitude, speed and track, and SkyDemon shows the aircraft
-   moving. Without MSFS, try the [demo](docs/reference.md#demo).
+   You don't need X-Plane, see [why](#why-does-skydemon-say-connect-to-x-plane).
+6. Check it works: start a flight in MSFS. The tray icon turns green and
+   SkyDemon shows the aircraft moving. The icon's tooltip shows MSFS's frame
+   rate, the altitude, ground speed and track, e.g.
+   `30 fps · 2500 ft · 100 kt · trk 090`. Without MSFS, try the
+   [demo](docs/reference.md#demo).
 7. To have MSFS start and stop it, tick **Start with MSFS** in the tray
    menu.
+
+### Windows warnings
+
+- **SmartScreen** may ask first, as the exe isn't signed: choose More info →
+  Run anyway. Unblocking the zip, see
+  [Checking the download](#checking-the-download), avoids that.
+- **Smart App Control** on Windows 11 blocks unsigned apps. The only way
+  around it is to turn it off (Windows Security → App & browser control).
+  Recent Windows 11 updates let you turn it back on there; on older ones,
+  only reinstalling Windows does.
+- **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
+  only sends, and listens only for its G1000 plugin and EFB app on this PC.
+
+### Checking the download
+
+To check that the zip is the one this repository built, run
+`gh attestation verify SkyDemonConnect-<version>.zip -R saschagrunert/skydemon-connect`
+([GitHub CLI](https://cli.github.com)). `SHA256SUMS` from the same release
+only shows that the download isn't broken: compare it with `Get-FileHash`
+in PowerShell.
+
+Once the zip checks out, you may right-click it → Properties → Unblock,
+before you extract it. SmartScreen then doesn't ask when you start the exe.
+
+### Where to put it
+
+A folder in your own profile, as in step 3, is safer than one directly
+under `C:\`, where other users of the PC can change files. Don't run the
+exe from inside the zip. The zip contains `SimConnect.dll` from the MSFS
+2024 SDK; see [NOTICE.md](NOTICE.md).
 
 ## Tablets and phones
 
@@ -65,14 +97,15 @@ every 10 seconds.
 To use an option, choose **Quit** and start the exe with it in PowerShell
 (`.\SkyDemonConnect.exe -udp "..."`) or a shortcut's target. If MSFS starts
 SkyDemonConnect too, the menu of the copy you just started reads "Start with
-MSFS (not set up for this copy, click to fix)": click it there, so that MSFS
-starts it with the option as well. If the item is ticked instead, the entry
+MSFS (set up differently, click to use this copy)": click it there, so that
+MSFS starts it with the option as well. If the item is ticked instead, the entry
 already has the option; leave it alone, as a click removes the entry.
 
 ## Troubleshooting
 
-**Open log** shows where positions go and what happened with MSFS; attach
-`SkyDemonConnect.log` when reporting a problem.
+**Open log** shows where positions go and what happened with MSFS. When
+you [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
+attach `SkyDemonConnect.log`.
 
 - **`SimConnect.dll` not found:** keep it next to the exe, as in the zip, and
   don't run the exe from inside the zip. Without one there, the SDK folder
@@ -88,14 +121,70 @@ already has the option; leave it alone, as a click removes the entry.
   [Tablets and phones](#tablets-and-phones).
 - **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
   administrator, use **Start with MSFS**, so that MSFS starts it the same way.
+- **The icon is red, with a cross:** hover over it for the problem, or see
+  **Open log**.
 - **The map still jumps:** another simulator bridge is still running, or the
   tablet gets the positions twice, see
   [Tablets and phones](#tablets-and-phones).
 
-The tray menu, starting with MSFS (and adding it to MSFS's `exe.xml` by
-hand), the demo, traffic, SkyDemon routes in the avionics and on VATSIM,
-all options, updating and uninstalling are described in
-[docs/reference.md](docs/reference.md).
+## Questions
+
+### Why does SkyDemon say Connect to X-Plane?
+
+SkyDemon's X-Plane connection reads the ForeFlight simulator messages
+(`XGPS`, `XATT` and `XTRAFFIC`). SkyDemonConnect sends these messages, with
+the data from MSFS. You don't need X-Plane.
+
+### Does it work with MSFS 2020?
+
+SkyDemonConnect is made for MSFS 2024 and tested with it only. **Start with
+MSFS**, the G1000 plugin and the EFB app are only set up in MSFS 2024's
+folders, so they don't work with MSFS 2020. Whether MSFS 2020's positions
+reach SkyDemon is not tested.
+
+### Microsoft Store or Steam?
+
+Both. **Start with MSFS** and the plugin are set up for each MSFS 2024 found
+on the PC, see [Start with MSFS](docs/reference.md#start-with-msfs).
+
+### Which SkyDemon devices work?
+
+SkyDemon on the same PC, and on tablets and phones (iPad, iPhone, Android)
+on the same network, see [Tablets and phones](#tablets-and-phones). They
+all get the position and the traffic.
+
+Routes are different: the avionics and VATSIM get the route last saved in
+SkyDemon **on this PC**. SkyDemonConnect reads it from `SkyDemon\Routes` in
+your Documents folder, also when OneDrive keeps that folder; `-routes`
+names another one. A route planned on a tablet works once you open and
+save it in SkyDemon on the PC.
+
+### Which aircraft get the route?
+
+- Aircraft with Working Title's
+  [G1000 NXi](docs/routes.md#the-g1000) in MSFS 2024,
+  both its own and the copy of MSFS 2020's that MSFS 2024 carries over: the
+  route loads by itself, with its altitudes.
+- The [TDS GTNXi](docs/routes.md#tds-gtnxi): you import the route on the
+  GTN, without altitudes.
+- [Other avionics](docs/routes.md#other-avionics) that take routes from
+  the EFB, e.g. the GNS 430 and 530 of MSFS 2024: the EFB app sends the
+  route, without altitudes per leg.
+
+The [EFB app's pilot log](docs/routes.md#the-efb-app) works in every
+aircraft.
+
+## More
+
+[docs/reference.md](docs/reference.md) describes the tray menu, starting
+with MSFS (and adding it to MSFS's `exe.xml` by hand), the demo, traffic,
+all options, updating and uninstalling.
+[docs/routes.md](docs/routes.md) describes SkyDemon routes in the avionics
+and on VATSIM. To build it yourself, see
+[Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md) and
+[CONTRIBUTING.md](https://github.com/saschagrunert/skydemon-connect/blob/main/CONTRIBUTING.md);
+to report a security problem,
+[SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md).
 
 ## License
 

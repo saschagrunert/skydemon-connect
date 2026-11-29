@@ -7,6 +7,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
+	"github.com/saschagrunert/skydemon-connect/internal/icon"
 )
 
 func TestColour(t *testing.T) {
@@ -31,6 +32,24 @@ func TestColour(t *testing.T) {
 
 	if c := colour(feed.Failed); c.R() <= c.G() {
 		t.Errorf("failed is not red: %06x", uint32(c))
+	}
+}
+
+// A problem differs from sending by more than its colour.
+func TestGlyph(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		kind feed.Kind
+		want icon.Glyph
+	}{
+		{feed.Sending, icon.Arrow},
+		{feed.Waiting, icon.Arrow},
+		{feed.Failed, icon.Cross},
+	} {
+		if got := glyph(tc.kind); got != tc.want {
+			t.Errorf("%v: glyph %v, want %v", tc.kind, got, tc.want)
+		}
 	}
 }
 
@@ -187,7 +206,7 @@ func TestMenuVATSIM(t *testing.T) {
 		item menuItem
 	}{
 		{"", menuItem{text: vatsimText, id: idVATSIM}},
-		{vatsimOffText, menuItem{text: "File on VATSIM (off with -no-route)"}},
+		{vatsimOffText, menuItem{text: "File on VATSIM (SkyDemon routes are off)"}},
 	} {
 		items := menu(&menuState{noVATSIM: tc.why})
 
@@ -215,12 +234,28 @@ func TestTooltipBudget(t *testing.T) {
 func TestAddedMessage(t *testing.T) {
 	t.Parallel()
 
-	if got := addedMessage(nil); got != "Options: none. "+addedText {
-		t.Errorf("without options: %q", got)
-	}
+	args := []string{"-udp=auto,192.168.1.23:49002", "-com=COM11"}
 
-	got := addedMessage([]string{"-udp=auto,192.168.1.23:49002", "-com=COM11"})
-	if !strings.HasPrefix(got, "Options: -udp=auto,192.168.1.23:49002 -com=COM11. ") {
-		t.Errorf("with options: %q", got)
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		hadOptions bool
+		want       string
+	}{
+		// A new entry without options needs no options line.
+		{"no options, none before", nil, false, addedText},
+		// Replacing one, e.g. with -udp, says that its options are gone.
+		{"no options, some before", nil, true, "Options: none (the old entry's options are removed). " + addedText},
+		{"options, none before", args, false, "Options: -udp=auto,192.168.1.23:49002 -com=COM11. " + addedText},
+		{"options, some before", args, true, "Options: -udp=auto,192.168.1.23:49002 -com=COM11. " + addedText},
+	} {
+		got := addedMessage(tc.args, tc.hadOptions)
+		if got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+
+		if len(got) >= 256 {
+			t.Errorf("%s: too long for a balloon: %q", tc.name, got)
+		}
 	}
 }

@@ -1,0 +1,253 @@
+# SkyDemon routes in the avionics
+
+What happens to the route you last saved in SkyDemon on this PC: how
+SkyDemonConnect finds it and how it reaches the G1000, the TDS GTNXi, other
+avionics, the EFB app's pilot log with fuel and payload, and VATSIM's flight
+plan form. See also
+the [README](../README.md), the [reference](reference.md) and
+[Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
+
+## How the route gets there
+
+It works with two parts:
+
+- SkyDemonConnect reads the newest `.flightplan` in `SkyDemon\Routes` in
+  your Documents folder, where SkyDemon saves routes on the PC (`-routes`
+  for another folder). It hands it out on `http://127.0.0.1:49080/route`,
+  to this PC only, so the firewall doesn't ask. Web pages in a browser are
+  refused, but any program on the PC, and any MSFS package (on a `coui://`
+  page), can read the route and ask to open VATSIM's form, the only page
+  SkyDemonConnect ever opens. A route usually only names its aircraft:
+  SkyDemonConnect then reads it from SkyDemon's `Aircraft` folder, the
+  file with the same name and registration, and again when the aircraft
+  is changed or added there. With `-routes`, that folder is the
+  one beside the nearest folder named `Routes` the given one is in, else
+  the one beside the given folder.
+- A plugin for the G1000 asks for it every few seconds. SkyDemonConnect
+  installs it as the package `skydemon-connect-plugin` in MSFS 2024's
+  Community folder, found through MSFS's `UserCfg.opt`. MSFS loads it at
+  its next start; the log (`route: MSFS plugin …`) says what happened.
+  Another package of that name, or a link to one, is left alone.
+
+After an update of SkyDemonConnect, the plugin is updated when its files
+changed, but not while MSFS runs, as MSFS only reads its packages when it
+starts: with **Start with MSFS** that is when MSFS closes, so the new plugin
+runs from the next start on. Until then the MFD and the EFB app say to
+restart MSFS. Quit SkyDemonConnect while MSFS runs, and the update waits
+until the next time SkyDemonConnect runs and MSFS is closed or closes.
+
+A route planned on a tablet reaches the G1000 once it is opened and saved in
+SkyDemon on the PC.
+
+`-no-route` turns all of this off, also for the GTN, the EFB and VATSIM
+below, and leaves the plugin alone. To remove the plugin, delete the
+`skydemon-connect-plugin` folder from the Community folder while MSFS is
+closed, and start SkyDemonConnect with `-no-route` from then on; otherwise it
+installs the plugin again.
+
+## The G1000
+
+The route you last saved in SkyDemon on this PC goes to the G1000 by itself,
+in any aircraft with Working Title's G1000 NXi, both the MSFS 2024 one and
+the one carried over from MSFS 2020, e.g. in the COWS DA40 or the Carenado
+C182T:
+
+- **On the ground** within 5 NM of the route's start, the route replaces the
+  G1000's flight plan right away: once the G1000 has loaded the EFB's flight
+  plan, usually about 10 seconds after the flight has started, or as soon as
+  you save it.
+- **Elsewhere and in flight**, a route saved during the flight makes the MFD
+  ask first: **LOAD** replaces the active flight plan, **KEEP** leaves it, and
+  either way the route isn't offered again until it is saved with changes to
+  its points, altitudes or flight rules; changing only its fuel or payload
+  doesn't. In flight the G1000 then flies to the nearest leg. A route saved
+  before the flight, likely one for another day, is only loaded at its start.
+
+The route last saved is the folder's newest file by modification time:
+deleting it hands on the one saved before it, as a new route.
+
+SkyDemon saves positions only, no names or airport codes, but what each
+point is. Each of its aerodromes becomes the sim's airport within 1 NM, the
+first and last one the departure and destination; each radio aid the sim's
+nearest VOR or NDB within 0.25 NM; and any other point, e.g. a reporting
+point or an IFR waypoint, the sim's nearest waypoint, VOR or NDB within
+0.1 NM, as SkyDemon places it on one. Within 10 m of each other, a VOR goes
+before an NDB, and for other points a waypoint before both. That finds a
+VOR or NDB, an IFR waypoint such as ERUKI, and a VFR reporting point only
+where the sim has one there among its waypoints. Every other point becomes
+a user waypoint `SKD…`, as does one on the same navaid or waypoint as the
+point before. Runways, circuits and procedures aren't carried over.
+
+When MSFS doesn't answer the search for a navaid or waypoint within 10
+seconds, e.g. while it still loads its data as the flight starts, that
+point stays a user waypoint, and after two such points the rest of the
+route's do; the MFD says so. On the ground at the route's start the G1000
+then loads it once more, and the EFB app below, if it sent the route by
+itself, sends it once more when the points are found.
+
+The G1000 gets the altitudes of SkyDemon's legs, but its flight plan shows
+only those of the descent. The climbs stay yours: VNAV only flies descents.
+In detail:
+
+- Each waypoint gets the altitude it is crossed at in SkyDemon's profile.
+  That is the altitude of the leg that starts there, climbing or descending
+  to it before. Where SkyDemon plans it so, it is the altitude of the leg
+  that ends there instead, e.g. with a climb that airspace only allows
+  after the waypoint.
+- The G1000's VNAV plans one descent and shows only its altitudes. So the
+  flight plan shows them from the last waypoint reached climbing on: its
+  altitude, and each lower one after it at the waypoint where it is
+  reached.
+- The waypoints before it show none. Neither does an altitude between two
+  waypoints, such as a leg flown higher than both its ends. When a descent
+  before the last climb is left out that way, the MFD says how many
+  altitudes are.
+- The destination, if it is one of the sim's airports, gets its circuit
+  altitude when that is below the last leg's altitude: its elevation plus
+  1000 ft, rounded up to 100 ft. VNAV then plans the descent to it.
+- A waypoint of the descent that is too close to the next lower altitude
+  for a descent from its own shows none, so that the descent can start
+  before it. An example is the last waypoint reached climbing, with the
+  destination's circuit altitude close behind it. The waypoint before it
+  is then checked the same way.
+
+## TDS GTNXi
+
+With the [TDS GTNXi](https://www.tdssim.com) installed, the saved route also
+goes to its flight plan folder, `%PROGRAMDATA%\TDS\GTNXi\FPL`, as
+`SKYDEMON.gfp`. While SkyDemonConnect is connected to MSFS, it writes the
+newest route, and again each time a route is saved. On the GTN, open the
+flight plan catalog and choose **Menu → Import → SKYDEMON**. If it isn't
+listed, restart the GTN: some versions read the folder only when they start.
+The plan has no altitudes: the GTN's format has none.
+
+Each of SkyDemon's aerodromes becomes the sim's airport within 1 NM, as
+for the G1000. The other points stay positions: the GTN gets no navaids or
+waypoints, which would need MSFS's list of all of them.
+
+The airport codes come from MSFS. SkyDemonConnect asks it for every
+airport of the world once it connects, also without the GTN, for
+[VATSIM](#filing-on-vatsim). If the answer in MSFS's main menu came short,
+it asks again when a flight starts. Until MSFS has answered, the plan holds
+positions only, and it is written again with the codes then. A plan of the
+same route with more codes is kept until MSFS's whole list came. The log
+says which (`route: … for the GTN`).
+
+## The EFB app
+
+SkyDemonConnect's package also brings the EFB app **SkyDemonConnect**, in
+every aircraft. Its page shows the route last saved, as a pilot log:
+
+- the aircraft, the rules, and the cruise profile planned with: its
+  airspeed, true or indicated as the profile has it, and fuel burn at the
+  route's altitude, the climb and the descent;
+- each leg with its altitude, magnetic track, distance and the profile's
+  airspeed at that altitude, to the airport, navaid or waypoint found as
+  for the G1000, else to a position;
+- the fuel and payload planned, and the endurance at the cruise burn
+  after the taxi fuel.
+
+SkyDemon saves no winds with a route, so there is no heading, ground speed
+or time planned. In flight the page fills them in from the aircraft
+instead: the ground speed, the fuel on board and the fuel flow, and for
+each waypoint ahead the time to it, the time there in UTC and the fuel
+left there, as the aircraft flies now; the legs behind it turn grey. Below,
+it notes the block times as they happen: engine start, off blocks,
+takeoff, landing, on blocks and engine stop, in the sim's UTC, and the
+flight and block time. A flight started in the air, or with the engine
+running, has none for what came before.
+
+### Other avionics
+
+Avionics without a plugin of their own, such as the GNS 430 and 530 of MSFS
+2024, get the route from the app. It sends the route to the avionics as the
+EFB's **Send to Avionics** does, without the tap, to all of the aircraft's
+avionics that take routes from the EFB:
+
+- **On the ground** within 5 NM of the route's start it sends it right away,
+  15 seconds after the flight has started, or as soon as you save it. Should
+  SkyDemonConnect start only during the flight, the app waits about half a
+  minute, until a G1000 plugin would have asked as well.
+- **Elsewhere and in flight**, a route saved during the flight brings a
+  notification; open the app and tap **Send to avionics**. It also sends a
+  route saved before the flight, which is only sent by itself at its start.
+
+The page says whether and when the route was sent, with a green dot; **Send
+again** sends it once more, e.g. after the flight plan was changed in the
+avionics. In an aircraft whose G1000 loads the routes, the app sends
+nothing: the G1000 plugin loads them, with their altitudes. The avionics get
+the route as the EFB would send it, with the airports, navaids and waypoints
+found as for the G1000, the highest altitude as the cruise altitude and no
+altitudes per leg.
+
+### Fuel and payload
+
+On the ground, **Load fuel and payload** puts the route's weight and
+balance into the aircraft, also one with a G1000:
+
+- The fuel planned, all tanks together, goes into the aircraft's main tanks
+  first, then into its auxiliary, tip and external ones, each kind spread by
+  the tanks' capacity, up to what they hold. Aircraft with MSFS 2024's
+  modular fuel system don't say which tank is which: there it is spread over
+  all of them. SkyDemon saves fuel in litres, or in kg for an aircraft that
+  measures it by mass; a route whose aircraft isn't in it nor in SkyDemon's
+  `Aircraft` folder doesn't say which, and the page shows the fuel as
+  assumed litres.
+- Each payload goes onto the aircraft's station of its kind, found by their
+  names: pilot, front seat, rear seats left and right, baggage. A row
+  planned as one, e.g. "Front seats" or "Rear seats", is split evenly over
+  the row's two stations. The page shows which goes where, and which has no
+  station in the aircraft.
+
+The app then reads back what the aircraft holds and says so: some aircraft,
+e.g. with their own tablet for fuel and payload, keep theirs and take none.
+The EFB's own Mass and Balance page doesn't show weights set this way, a
+known shortcoming of MSFS 2024, though the aircraft flies with them.
+
+## Filing on VATSIM
+
+VATSIM takes flight plans on its website only. **File on VATSIM…** in the
+tray menu, or **File on VATSIM** in the EFB app, opens its flight plan
+form in the PC's default browser, filled in with the route last saved. Log
+in there if asked, check the plan, change what you like and press File;
+your pilot client, e.g. vPilot, finds the plan when you connect. The EFB
+app only asks SkyDemonConnect to open the form, on the PC: in VR, take the
+headset off for it. A web page in a browser can't make SkyDemonConnect
+open anything, and it only ever opens VATSIM's form.
+
+The plan comes from the route and its aircraft, as set up in SkyDemon:
+
+- **Callsign:** the registration without its dash, e.g. DEXXX, also as
+  REG/.
+- **Aircraft:** the type, and the wake category by the maximum take-off
+  mass: L up to 7000 kg, M below 136000 kg, H from there. The equipment
+  and the transponder are as SkyDemon has them, with S added where it
+  lists VHF, VOR and ILS (V, O and L). PBN/, COM/ and NAV/ are filled in,
+  and the Mode S address goes in CODE/.
+- **Rules:** the route's; the type of flight is G.
+- **Departure and destination:** the ICAO codes of the sim's airports at
+  SkyDemon's first and last aerodrome, as for the GTN. Without one, e.g.
+  for a strip, or before MSFS ever answered, it is ZZZZ. The position then
+  goes in DEP/ or DEST/ and, as the form has no field for these, in the
+  remarks. The sim's list of airports is kept in
+  `%LOCALAPPDATA%\SkyDemonConnect` (`airports.gz`, a few hundred KB), so a
+  plan filed at the desk, with MSFS closed, gets the codes of the last
+  session.
+- **Off blocks:** 15 minutes from now, rounded up to 5 minutes, in UTC,
+  with its date as DOF/.
+- **Speed and level:** the cruising speed is the profile's true airspeed
+  at the route's level; an indicated one is made true by 2 % per 1000 ft.
+  The level is the route's, or for a route without one, its highest
+  leg's.
+- **Route:** DCT and each point between the departure and the destination
+  as its position to the minute, e.g. `5122N01156E`.
+- **Times:** the enroute time is the legs' at the profile's true airspeeds,
+  without wind, which SkyDemon doesn't save with a route. The endurance is
+  the fuel planned, after the taxi fuel, at the cruise burn, as the EFB
+  app shows it.
+
+No alternate is set. A route whose aircraft isn't in it nor in SkyDemon's
+`Aircraft` folder leaves the type, the equipment, the speed and the times
+for you to fill in. The aircraft needs a registration, for the callsign,
+and a route with more than about 100 points is too long for the form's
+link: SkyDemonConnect says so instead of opening it.

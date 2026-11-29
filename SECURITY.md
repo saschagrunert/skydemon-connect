@@ -1,0 +1,37 @@
+# Security
+
+## Reporting a vulnerability
+
+Please report security problems privately, not in a public issue:
+
+1. On the repository's
+   [Security tab](https://github.com/saschagrunert/skydemon-connect/security),
+   choose **Report a vulnerability**. This is GitHub's private
+   vulnerability reporting.
+2. If that isn't offered, open an
+   [issue](https://github.com/saschagrunert/skydemon-connect/issues/new)
+   that only asks for a private contact, without any details of the
+   problem.
+
+Say what is affected, how to reproduce it and which version you used. The
+report stays private while it is looked into. Fixes come in a new
+release, so please check with the latest one.
+
+## What SkyDemonConnect exposes
+
+- It sends UDP messages with your aircraft's position, attitude and the
+  traffic around it, by default to this PC and to the broadcast address of
+  each local network. Anyone on those networks can read them.
+- It serves the route last saved in SkyDemon on
+  `http://127.0.0.1:49080`, on this PC only. Web pages in a browser are
+  refused. Any program on the PC, and any MSFS package, can read the route
+  and ask SkyDemonConnect to open VATSIM's flight plan form, the only page
+  it ever opens. See
+  [How the route gets there](docs/routes.md#how-the-route-gets-there).
+- It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
+  and installs its package in MSFS 2024's Community folder.
+- With the TDS GTNXi installed, it writes the route to
+  `%PROGRAMDATA%\TDS\GTNXi\FPL`, a folder other users of the PC can read.
+
+How to check that a download is the one this repository built is in the
+[README](README.md#checking-the-download).

@@ -1188,3 +1188,63 @@ func TestDuplicateEntry(t *testing.T) {
 		t.Errorf("after Set:\n%s", got)
 	}
 }
+
+// HasOptions tells an entry with options from one with -auto alone, also
+// a moved or disabled one, so that the tray says options are gone only
+// when there were some.
+func TestHasOptions(t *testing.T) {
+	t.Parallel()
+
+	installs, store, _ := setup(t)
+
+	if installs.HasOptions() {
+		t.Error("no files: has options")
+	}
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{"-auto alone", nil, false},
+		{"with -udp", []string{"-udp=192.168.1.23"}, true},
+	} {
+		err := installs.Set(true, `C:\Moved\x.exe`, tc.args)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := installs.HasOptions(); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// An entry disabled by hand still has its options.
+	doc := readFile(t, store)
+	i := strings.Index(doc, "<Name>"+entryName+"</Name>")
+	disabled := doc[:i] + strings.Replace(doc[i:], "<Disabled>False", "<Disabled>True", 1)
+
+	err := os.WriteFile(store, []byte(disabled), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !(Installs{store}).HasOptions() {
+		t.Error("a disabled entry with options: none")
+	}
+
+	// A commented-out entry doesn't count, nor does another add-on's -m.
+	old := "<Launch.Addon><Name>" + entryName + "</Name>" +
+		"<CommandLine>-auto -com=COM11</CommandLine></Launch.Addon>"
+	commented := strings.Replace(sample, "\t<Launch.Addon>",
+		"\t<!--"+old+"-->\r\n\t<Launch.Addon>", 1)
+
+	err = os.WriteFile(store, []byte(commented), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if (Installs{store}).HasOptions() {
+		t.Error("a commented-out entry, or another add-on's: has options")
+	}
+}

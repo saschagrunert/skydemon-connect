@@ -164,6 +164,30 @@ func (in Installs) State(exePath string, args []string) State {
 	return Absent
 }
 
+// HasOptions reports whether an entry of SkyDemonConnect in any of the
+// files that can be read starts it with options besides -auto, e.g. -udp:
+// replacing it with an entry without options removes them.
+func (in Installs) HasOptions() bool {
+	for _, p := range in {
+		path, err := resolve(p)
+		if err != nil {
+			continue
+		}
+
+		orig, err := readRaw(path)
+		if err != nil {
+			continue
+		}
+
+		doc, _, err := decodeFile(orig)
+		if err == nil && entryHasOptions(doc) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // Set adds (enable) or removes our entry in every file. The entry's
 // command line is -auto followed by args, each quoted for the Windows
 // command line as needed, e.g. "-name=My Sim". Enabling replaces an

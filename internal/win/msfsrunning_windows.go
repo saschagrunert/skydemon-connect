@@ -10,8 +10,9 @@ import (
 
 // MSFSRunning reports whether MSFS runs on this PC, by any user. MSFS 2020
 // counts too: by the executable's name alone, it can't be told from MSFS
-// 2024's Microsoft Store build. When the processes can't be listed, also
-// partway, it says so: then nothing is changed under it.
+// 2024's Microsoft Store build. It also returns true if the process list
+// can't be read in full, so that the plugin in MSFS's Community folder
+// isn't updated while MSFS might be running.
 func MSFSRunning() bool {
 	snap, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
 	if err != nil {

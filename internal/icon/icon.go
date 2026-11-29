@@ -1,5 +1,5 @@
-// Package icon draws the tray icon: a coloured disc with a white "ownship"
-// arrow, antialiased, at any size.
+// Package icon draws the tray icon: a coloured disc with a white glyph, an
+// "ownship" arrow or a cross, antialiased, at any size.
 package icon
 
 import (
@@ -14,6 +14,21 @@ const (
 	roundingBias = 0.5
 	redShift     = 16
 	greenShift   = 8
+	// crossHalfLength and crossHalfWidth size each bar of the cross, in
+	// unit coordinates along and across it.
+	crossHalfLength = 0.56
+	crossHalfWidth  = 0.14
+)
+
+// Glyph is the white shape on the disc.
+type Glyph int
+
+const (
+	// Arrow is the "ownship" chevron, pointing up.
+	Arrow Glyph = iota
+	// Cross is an X, for a problem: not only its colour tells it from the
+	// arrow, for those who can't tell red from green.
+	Cross
 )
 
 // RGB is a colour as 0xRRGGBB.
@@ -40,6 +55,29 @@ func arrow() [4][2]float64 {
 	return [4][2]float64{{0, -0.62}, {0.46, 0.52}, {0, 0.26}, {-0.46, 0.52}}
 }
 
+// inCross reports whether (x, y) is on the cross: one of its two bars,
+// diagonal through the centre.
+func inCross(x, y float64) bool {
+	along, across := (x+y)/math.Sqrt2, (x-y)/math.Sqrt2
+
+	onBar := func(l, w float64) bool {
+		return math.Abs(l) <= crossHalfLength && math.Abs(w) <= crossHalfWidth
+	}
+
+	return onBar(along, across) || onBar(across, along)
+}
+
+// inGlyph reports whether (x, y) is on g.
+func inGlyph(x, y float64, g Glyph) bool {
+	if g == Cross {
+		return inCross(x, y)
+	}
+
+	a := arrow()
+
+	return inPolygon(x, y, a[:])
+}
+
 func inPolygon(x, y float64, p [][2]float64) bool {
 	inside := false
 
@@ -61,11 +99,9 @@ func toUnit(p, sub, size int) float64 {
 }
 
 // coverage returns the share of pixel (x, y) covered by the disc and the
-// share of the disc's part that is arrow.
-func coverage(x, y, size int) (float64, float64) {
-	var inDisc, inArrow int
-
-	a := arrow()
+// share of the disc's part that is the glyph.
+func coverage(x, y, size int, glyph Glyph) (float64, float64) {
+	var inDisc, onGlyph int
 
 	for sy := range supersample {
 		for sx := range supersample {
@@ -78,8 +114,8 @@ func coverage(x, y, size int) (float64, float64) {
 
 			inDisc++
 
-			if inPolygon(u, v, a[:]) {
-				inArrow++
+			if inGlyph(u, v, glyph) {
+				onGlyph++
 			}
 		}
 	}
@@ -88,16 +124,17 @@ func coverage(x, y, size int) (float64, float64) {
 		return 0, 0
 	}
 
-	return float64(inDisc) / (supersample * supersample), float64(inArrow) / float64(inDisc)
+	return float64(inDisc) / (supersample * supersample), float64(onGlyph) / float64(inDisc)
 }
 
-// Render returns the icon at size×size pixels, with straight alpha.
-func Render(size int, c RGB) *image.NRGBA {
+// Render returns the icon at size×size pixels, in colour c with glyph g,
+// with straight alpha.
+func Render(size int, c RGB, g Glyph) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 
 	for y := range size {
 		for x := range size {
-			a, w := coverage(x, y, size)
+			a, w := coverage(x, y, size, g)
 			if a == 0 {
 				continue
 			}
