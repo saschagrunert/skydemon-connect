@@ -115,8 +115,9 @@ points a waypoint before both. That finds a VOR or NDB, an IFR or RNAV
 waypoint such as ERUKI or ADMUM, and a VFR reporting point where the sim
 has one there among its waypoints. A point found so shows the sim's
 ident, also where [openAIP](#names-from-openaip) has a name for it: the
-sim's facilities go first. Runways, circuits and procedures aren't
-carried over.
+sim's facilities go first. A town is kept as your town, never matched to
+the sim's facilities, also one right at it. Runways, circuits and
+procedures aren't carried over.
 
 Every other point becomes a user waypoint at its position. With no names
 in SkyDemon's route, unless they come
@@ -129,6 +130,8 @@ plan shows these instead of the names SkyDemon shows:
   ultralight site;
 - `NAV01`, …: a radio aid the sim has no VOR or NDB for, or whose search
   failed, see below;
+- `TWN01`, …: a point picked on a town, which SkyDemon shows by the
+  town's name, always, see above;
 - `WPT01`, …: any other point, and one on the same navaid or waypoint as
   the point before, which the G1000 would make one leg of with it.
 
@@ -373,9 +376,10 @@ It then looks for each point among openAIP's airports, navaids and
 reporting points of its countries: for an aerodrome the airport within
 1 NM, for a radio aid the VOR or NDB within 0.25 NM, for a reporting
 point the one within 300 m, and for a point SkyDemon knows no type of, a
-reporting point within 100 m; the nearest one each time. A point gets
-the name in full, a reporting point's with its airport's ICAO code, e.g.
-`ECHO (EDXY)`, and an ident of up to 5 letters and digits: the ICAO
+reporting point within 100 m; the nearest one each time. A town is kept
+as your town, never matched to openAIP's, which has no towns. A point
+gets the name in full, a reporting point's with its airport's ICAO code,
+e.g. `ECHO (EDXY)`, and an ident of up to 5 letters and digits: the ICAO
 code, the navaid's identifier, or the name made short, e.g. `NOVEMBER 1`
 becomes `N1`, `Mühlwiese` `MUHLW`. The log lists each point named and
 how far openAIP's position was from SkyDemon's. The ICAO codes and the

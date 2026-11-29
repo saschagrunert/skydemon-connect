@@ -297,7 +297,9 @@ func TestParse(t *testing.T) {
 
 // A leg's level is its own where set, else the route's: Holzdorf has none of
 // its own, Maastricht 1500 to the first point, the route's 2000 to the
-// second, then 1300, Karlovy Vary climbs over aerodromes on the way.
+// second, then 1300, Karlovy Vary climbs over aerodromes on the way, and
+// Zwickau has 3000 to the first town, the route's for a reporting point
+// at MSL and reaches 3500 only at the town after it.
 func TestParseLegLevels(t *testing.T) {
 	t.Parallel()
 
@@ -318,6 +320,11 @@ func TestParseLegLevels(t *testing.T) {
 		{
 			file:   "LeipzigHalle - Karlovy Vary.flightplan",
 			levels: []int{0, 2000, 2000, 2300, 2900, 4300},
+		},
+		{
+			file:   "Plauen - Zwickau.flightplan",
+			levels: []int{0, 3000, 2000, 3500, 2000},
+			atEnd:  []int{3},
 		},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
@@ -561,6 +568,19 @@ func TestParseTypes(t *testing.T) {
 		"Aerodrome", "RadioAid", "Aerodrome",
 	}
 	if !slices.Equal(types, want) || r.Points[6].Aerodrome || !r.Points[5].Aerodrome {
+		t.Errorf("types %v, want %v", types, want)
+	}
+
+	// A point picked on a town is a Town, no aerodrome.
+	r = parseFile(t, "Plauen - Zwickau.flightplan")
+
+	types = types[:0]
+	for _, p := range r.Points {
+		types = append(types, p.Type)
+	}
+
+	want = []string{"Aerodrome", "Town", "ReportingPoint", "Town", "Aerodrome"}
+	if !slices.Equal(types, want) || r.Points[1].Aerodrome || r.Points[3].Aerodrome {
 		t.Errorf("types %v, want %v", types, want)
 	}
 }

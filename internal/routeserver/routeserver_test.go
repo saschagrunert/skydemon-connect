@@ -143,6 +143,19 @@ func TestRouteTypes(t *testing.T) {
 	if retyped.ID == r.ID || retyped.Points[6].Type != "Unknown" {
 		t.Errorf("type changed: %+v", retyped)
 	}
+
+	// A point picked on a town comes as one, which the avionics name TWN01
+	// and on.
+	copyRoute(t, dir, "Plauen - Zwickau.flightplan", now.Add(2*time.Second))
+
+	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+
+	towns := decode(t, rec)
+	if len(towns.Points) != 5 || towns.Points[1].Type != "Town" || towns.Points[1].Aerodrome ||
+		towns.Points[3].Type != "Town" || !towns.Points[3].LevelAtEnd ||
+		!strings.Contains(rec.Body.String(), `"type":"Town"`) {
+		t.Errorf("towns %+v: %s", towns, rec.Body)
+	}
 }
 
 // The aircraft and the weight and balance come with the route; a change to
