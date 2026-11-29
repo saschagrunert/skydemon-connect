@@ -346,6 +346,55 @@
     return next;
   }
 
+  // The intersection types a search finds: those of the Garmin SDK's map
+  // waypoints, RNAV ones among them, e.g. ADMUM, and VFR ones, e.g. the
+  // VFR reporting points the sim knows, which a search without a filter
+  // left out. Not the Vor and NDB types: those are the twins of each VOR
+  // and NDB, which would take the place of the navaid itself.
+  const INTERSECTION_TYPES = [
+    "None",
+    "Named",
+    "Unnamed",
+    "Offroute",
+    "IAF",
+    "FAF",
+    "RNAV",
+    "VFR",
+  ];
+
+  // Whether a filter that failed was logged: once is enough.
+  let filterFailed = false;
+
+  /**
+   * Lets an intersection search session find the INTERSECTION_TYPES the
+   * SDK names, terminal waypoints too. A session without the filter, of
+   * an older SDK, or whose filter throws, searches without one.
+   */
+  function allIntersections(session) {
+    const types = sdk.IntersectionType;
+    if (!types || typeof session.setIntersectionFilter !== "function") {
+      return;
+    }
+    let mask = 0;
+    for (const name of INTERSECTION_TYPES) {
+      if (typeof types[name] === "number") {
+        mask |= 1 << types[name];
+      }
+    }
+    try {
+      session.setIntersectionFilter(mask, true);
+    } catch (e) {
+      if (!filterFailed) {
+        filterFailed = true;
+        console.error(
+          "[SkyDemonConnect] no waypoint filter, RNAV and VFR waypoints " +
+            "may be missed: " +
+            errorText(e),
+        );
+      }
+    }
+  }
+
   async function searchNearest(loader, p, searchType, facilityType, m) {
     const started = generation;
     let search = searches.get(searchType);
@@ -355,6 +404,9 @@
         session: await loader.startNearestSearchSession(searchType),
         found: new Set(),
       };
+      if (searchType === sdk.FacilitySearchType.Intersection) {
+        allIntersections(search.session);
+      }
       if (started === generation) {
         searches.set(searchType, search);
       }

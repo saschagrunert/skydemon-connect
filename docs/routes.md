@@ -105,11 +105,15 @@ point is. Each of its aerodromes becomes the sim's airport within 1 NM, the
 first and last one the departure and destination; each radio aid the sim's
 nearest VOR or NDB within 0.25 NM; and any other point, e.g. a reporting
 point or an IFR waypoint, the sim's nearest waypoint, VOR or NDB within
-0.1 NM, as SkyDemon places it on one. Within 10 m of each other, a VOR goes
-before an NDB, and for other points a waypoint before both. That finds a
-VOR or NDB, an IFR waypoint such as ERUKI, and a VFR reporting point only
-where the sim has one there among its waypoints. Runways, circuits and
-procedures aren't carried over.
+0.1 NM, as SkyDemon places it on one. The waypoints include the sim's
+IFR, terminal, RNAV and VFR ones, so any of them within 0.1 NM takes the
+point. Within 10 m of each other, a VOR goes before an NDB, and for other
+points a waypoint before both. That finds a VOR or NDB, an IFR or RNAV
+waypoint such as ERUKI or ADMUM, and a VFR reporting point where the sim
+has one there among its waypoints. A point found so shows the sim's
+ident, also where [openAIP](#names-from-openaip) has a name for it: the
+sim's facilities go first. Runways, circuits and procedures aren't
+carried over.
 
 Every other point becomes a user waypoint at its position. With no names
 in SkyDemon's route, unless they come
@@ -199,14 +203,16 @@ every aircraft. Its page shows the route last saved, as a pilot log:
 - the aircraft, the rules, and the cruise profile planned with: its
   airspeed, true or indicated as the profile has it, and fuel burn at the
   route's altitude, the climb and the descent;
-- each leg with its altitude, magnetic track, distance, to a tenth below
-  0.5 NM, and the profile's true airspeed at that altitude, an indicated
-  one made true by 2 % per 1000 ft, to the airport, navaid or waypoint
-  found as for the G1000, else to the user waypoint named as there, e.g.
-  `VRP01`, with its position below (still `VRP01` where a Direct-To made
-  it `VRP03` in the G1000, see above), and the time and fuel it takes in
-  still air at that airspeed, with their totals; the units are in the
-  headings;
+- each leg with its altitude (**Leg alt**, that of the leg to the point,
+  not the altitude the G1000 crosses the point at, see above, so the two
+  may differ, e.g. 2000 ft and 2300 ft), magnetic track, distance, to a
+  tenth below 0.5 NM, and the profile's true airspeed at that altitude, an
+  indicated one made true by 2 % per 1000 ft, to the airport, navaid or
+  waypoint found as for the G1000, else to the user waypoint named as
+  there, e.g. `VRP01`, with its position below (still `VRP01` where a
+  Direct-To made it `VRP03` in the G1000, see above), and the time and
+  fuel it takes in still air at that airspeed, with their totals; the
+  units are in the headings;
 - below the ident of a VOR or NDB its frequency, and of an airport its
   tower's frequency, else its AFIS or other one, its ATIS's and its
   elevation, as MSFS has them;
