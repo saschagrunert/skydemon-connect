@@ -54,6 +54,7 @@ function app(values, globals) {
       "routeHtml",
       "within",
       "fetchWithin",
+      "nearestFix",
       "Sender",
       "loadsHtml",
       "timesHtml",
@@ -800,6 +801,35 @@ test("fetchWithin: a request without an answer fails after 10 s, aborted", async
   // An answer in time is the answer, and its timer stopped.
   assert.equal(await within(Promise.resolve(7), 10000), 7);
   clock.fire(10000);
+});
+
+test("nearestFix: the points after two searches without an answer aren't looked for", async () => {
+  // The sim's search never answers; its 10 s are up at once.
+  const { nearestFix } = app(
+    {},
+    {
+      setTimeout: (fn, ms) => (ms === 10000 ? setImmediate(fn) : null),
+      clearTimeout: (t) => clearImmediate(t),
+      msfssdk: {
+        DisplayComponent: class {},
+        Subject,
+        FacilityRepository: { getRepository: () => ({}) },
+        FacilitySearchType: { Intersection: "sW", Vor: "sV", Ndb: "sN" },
+        FacilityType: { Intersection: "W", VOR: "V", NDB: "N" },
+      },
+    },
+  );
+  const hung = {
+    startNearestSearchSession: () =>
+      Promise.resolve({ searchNearest: () => new Promise(() => {}) }),
+  };
+  const look = { before: null, same: false, failed: 0, timeouts: 0 };
+  const point = { lat: 50, lon: 7, type: "RadioAid" };
+  for (let i = 0; i < 3; i++) {
+    assert.equal(await nearestFix(hung, point, i, look), null);
+  }
+  assert.equal(look.timeouts, 2);
+  assert.equal(look.failed, 3);
 });
 
 /**

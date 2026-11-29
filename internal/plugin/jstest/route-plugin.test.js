@@ -49,6 +49,8 @@ function plugin(values, net, sdk, clock, globals) {
     "savedBefore",
     "errorText",
     "pilotText",
+    "within",
+    "message",
     "setLevels",
     "nearestFacility",
     "nearestFix",
@@ -536,6 +538,87 @@ test("pilotText: plain words for pilots, the details in the log", () => {
     "x had an error",
   );
   assert.match(logged.error.join("\n"), /a is undefined/);
+});
+
+/**
+ * Timers on a clock of their own: tick(ms) moves it on and runs the
+ * timers due by then, pending holds the others, by ID.
+ */
+function timers() {
+  const pending = new Map();
+  let now = 0;
+  let id = 0;
+  return {
+    pending,
+    setTimeout: (fn, ms) => {
+      pending.set(++id, { fn, at: now + ms });
+      return id;
+    },
+    clearTimeout: (t) => pending.delete(t),
+    tick: (ms) => {
+      now += ms;
+      for (const [t, { fn, at }] of pending) {
+        if (at <= now) {
+          pending.delete(t);
+          fn();
+        }
+      }
+    },
+  };
+}
+
+test("message: hidden 12 s after the last one", () => {
+  const clock = timers();
+  const { message, screen } = plugin({}, {}, {}, null, clock);
+  message("A loaded");
+  assert.equal(screen.style.display, "block");
+  clock.tick(11999);
+  assert.equal(screen.style.display, "block");
+  clock.tick(1);
+  assert.equal(screen.style.display, "none");
+
+  // A text shown meanwhile has its own 12 s.
+  message("A loaded");
+  clock.tick(6000);
+  message("B loaded");
+  clock.tick(6000);
+  assert.equal(screen.style.display, "block");
+  clock.tick(6000);
+  assert.equal(screen.style.display, "none");
+  assert.equal(screen.textContent, "SkyDemonConnect: B loaded");
+  assert.equal(clock.pending.size, 0);
+});
+
+test("within: no answer in time fails as late, after calling late", async () => {
+  const clock = timers();
+  const { within, pilotText } = plugin({}, {}, {}, null, clock);
+  const called = [];
+  const late = () => called.push(true);
+  const req = within(new Promise(() => {}), 10000, late);
+  clock.tick(9999);
+  assert.deepEqual(called, []);
+  clock.tick(1);
+  assert.deepEqual(called, [true]);
+  const e = await req.then(
+    () => assert.fail("answered"),
+    (e) => e,
+  );
+  assert.equal(e.message, "no answer in 10 s");
+  assert.equal(e.timedOut, true);
+  assert.equal(
+    pilotText(e, "x had an error", "x didn't answer"),
+    "x didn't answer",
+  );
+
+  // An answer or an error in time is that, and its timer stopped.
+  assert.equal(await within(Promise.resolve(7), 10000, late), 7);
+  await assert.rejects(
+    within(Promise.reject(new Error("refused")), 10000, late),
+    (e) => e.message === "refused" && !e.timedOut,
+  );
+  assert.equal(clock.pending.size, 0);
+  clock.tick(10000);
+  assert.deepEqual(called, [true]);
 });
 
 test("a route replaced while it loaded isn't to be saved again", async () => {
