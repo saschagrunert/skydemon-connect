@@ -286,41 +286,55 @@ func isPerProcessLog(path string) bool {
 }
 
 // Per-process logs are cleaned up after a week; the current and previous
-// log are not, nor a log kept under another name.
+// log are not, nor a log kept under another name; also in a folder whose
+// name holds pattern characters.
 func TestRemoveOldLogs(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	week := time.Now().Add(-oldLogAge - time.Hour)
-	kept := "SkyDemonConnect.crash-2026-05.log"
+	for _, folder := range []string{"logs", "MSFS [2024]"} {
+		dir := filepath.Join(t.TempDir(), folder)
 
-	for _, name := range []string{
-		"SkyDemonConnect.123.log", "SkyDemonConnect.456.log", previousLog, logName, kept,
-	} {
-		p := filepath.Join(dir, name)
-
-		err := os.WriteFile(p, nil, 0o600)
+		err := os.Mkdir(dir, 0o700)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if name != "SkyDemonConnect.456.log" {
-			err = os.Chtimes(p, week, week)
+		week := time.Now().Add(-oldLogAge - time.Hour)
+		kept := "SkyDemonConnect.crash-2026-05.log"
+
+		for _, name := range []string{
+			"SkyDemonConnect.123.log", "SkyDemonConnect.456.log", previousLog, logName, kept,
+		} {
+			p := filepath.Join(dir, name)
+
+			err := os.WriteFile(p, nil, 0o600)
 			if err != nil {
 				t.Fatal(err)
 			}
+
+			if name != "SkyDemonConnect.456.log" {
+				err = os.Chtimes(p, week, week)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
-	}
 
-	removeOldLogs(dir, time.Now().Add(-oldLogAge))
+		removeOldLogs(dir, time.Now().Add(-oldLogAge))
 
-	left, _ := filepath.Glob(filepath.Join(dir, "*.log"))
-	for i := range left {
-		left[i] = filepath.Base(left[i])
-	}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	want := []string{"SkyDemonConnect.456.log", kept, logName, previousLog} // sorted
-	if !slices.Equal(left, want) {
-		t.Errorf("left %q, want %q", left, want)
+		left := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			left = append(left, entry.Name())
+		}
+
+		want := []string{"SkyDemonConnect.456.log", kept, logName, previousLog} // sorted
+		if !slices.Equal(left, want) {
+			t.Errorf("%s: left %q, want %q", folder, left, want)
+		}
 	}
 }

@@ -39,6 +39,9 @@
   // them, and says when it installed others since MSFS started.
   const PLUGIN_ID = "@SKYDEMON_CONNECT_PLUGIN_ID@";
   const PLUGIN_HEADER = "Skydemonconnect-Plugin";
+  // The header says this in place of an ID while an update of these files
+  // waits for MSFS to close: a restart may come too soon for it.
+  const PLUGIN_UPDATING = "updating";
   // Set while SkyDemonConnect's G1000 plugin asks for routes: in this
   // aircraft then, as only one sim runs.
   const G1000_HEADER = "Skydemonconnect-G1000";
@@ -2358,7 +2361,9 @@
       if (installed && installed !== PLUGIN_ID && !this.warned) {
         this.warned = true;
         this.notify(
-          "SkyDemonConnect was updated: restart MSFS to update its EFB app as well",
+          "SkyDemonConnect was updated: " +
+            (installed === PLUGIN_UPDATING ? "quit" : "restart") +
+            " MSFS to update its EFB app as well",
           "warning",
         );
       }

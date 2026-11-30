@@ -31,7 +31,13 @@ release, so please check with the latest one.
   callsign, the aerodromes and the off-block time, to the site opened,
   VATSIM or SimBrief (Navigraph's). Nothing is filed or planned until you
   do it there, logged in to VATSIM or signed in to your own SimBrief
-  account. See
+  account. A program, or another Windows user's copy of SkyDemonConnect,
+  that listens on `127.0.0.1:49080` first can hand routes of its own to
+  your G1000 and EFB app as if they were yours: the G1000 loads them at
+  their start, and the EFB app offers their fuel and payload under
+  **Load**. While SkyDemonConnect runs, the only sign is a line in its
+  log that another copy serves the routes; while it doesn't, there is
+  none. See
   [How the route gets there](docs/routes.md#how-the-route-gets-there).
 - Only when you click **Import latest SimBrief plan**, it sends your
   SimBrief username or pilot ID, from `simbrief-user.txt`, to SimBrief

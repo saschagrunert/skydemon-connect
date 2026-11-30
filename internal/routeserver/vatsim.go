@@ -44,9 +44,9 @@ const (
 // formAt is the form of a POST's path, false for none.
 func formAt(path string) (form, bool) {
 	switch path {
-	case "/vatsim":
+	case VATSIMPath:
 		return formVATSIM, true
-	case "/simbrief":
+	case SimBriefPath:
 		return formSimBrief, true
 	}
 

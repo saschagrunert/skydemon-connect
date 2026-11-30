@@ -14,7 +14,8 @@ With the G1000:
 
 1. Save the route in SkyDemon on this PC.
 2. Start the flight in MSFS. On the ground within 5 NM of the route's
-   start, the G1000 loads the route by itself.
+   start, the G1000 loads the route by itself, unless another flight
+   plan is loaded: then the MFD asks.
 3. Elsewhere and in flight, the MFD asks about a route saved during the
    flight: **LOAD** it, or **KEEP** the flight plan.
 
@@ -49,11 +50,16 @@ Behind this are two parts:
 
 After an update of SkyDemonConnect, the plugin is updated when its files or
 its version changed, but not while MSFS runs, as MSFS only reads its
-packages when it starts: with **Start with MSFS** that is when MSFS
-closes, so the new plugin runs from the next start on. Until then, where
-its files changed, the MFD and the EFB app say to restart MSFS. Quit
-SkyDemonConnect while MSFS runs, and the update waits until the next time
-SkyDemonConnect runs and MSFS is closed or closes.
+packages when it starts: it is updated as MSFS closes, also for a
+restart right away, as SkyDemonConnect looks every second, so the new
+plugin runs from the next start on. Until then, where its files changed,
+the MFD and the EFB app say to quit MSFS; a plugin of a version that
+didn't say so yet, as at the first update from one, says to restart MSFS
+instead. Should MSFS still run an older plugin once the new one is
+installed, they say to restart MSFS. Quit SkyDemonConnect while MSFS
+runs, or should the update fail 10 times, as the log says, and the
+update waits until the next time SkyDemonConnect runs and MSFS is closed
+or closes.
 
 A plugin of a newer SkyDemonConnect, e.g. of another copy sharing the
 packages folder, is left alone: a pre-release, e.g. `v1.3.0-rc.1`, is
@@ -85,7 +91,11 @@ C182T:
 - **On the ground** within 5 NM of the route's start, the route replaces the
   G1000's flight plan right away: once the G1000 has loaded the EFB's flight
   plan, usually about 10 seconds after the flight has started, or as soon as
-  you save it.
+  you save it, if the flight plan is empty, the one the G1000 loaded from
+  the EFB or one SkyDemonConnect loaded. Any other, e.g. one typed in or
+  loaded by another tool such as Navigraph's plugin, makes the MFD ask
+  first, as below. A plan loaded as the flight starts, before the G1000's
+  own load has settled, counts as the G1000's own.
 - **Elsewhere and in flight**, a route saved during the flight makes the MFD
   ask first: **LOAD** replaces the active flight plan, **KEEP** leaves it, and
   either way the route isn't offered again until it is saved with changes to
@@ -112,7 +122,11 @@ e.g. as it isn't running or runs with `-no-route`, or answers with an
 error, the MFD says so once, after about a minute, and again when it is
 back. When it runs without a route to hand out, as SkyDemon's Routes
 folder isn't found or can't be read, or the route saved last can't be
-read, the MFD says why, once, and the log names the folder or file.
+read, the MFD says why, once, and the log names the folder or file. A
+route that can't be read just as it is saved, e.g. as SkyDemon is still
+writing it, is read again 3 seconds later; only should that fail too is
+it said, the route before staying meanwhile. File on VATSIM and Plan in
+SimBrief say meanwhile that the route can't be read.
 
 The route last saved is the folder's newest file by modification time:
 deleting it hands on the one saved before it, as a new route.
@@ -746,9 +760,12 @@ The route holds:
   default airframes have registrations of their own, e.g. N040SB, so pick
   your aircraft in SkyDemon then.
 
-The route saved is then the newest one, so SkyDemonConnect hands it to the
-G1000, the EFB app and the GTN like any route saved in SkyDemon. If
+The route saved is then the newest one, so SkyDemonConnect hands it to
+the G1000, the EFB app and the GTN like any route saved in SkyDemon. If
 another tool, e.g. Navigraph's plugin for the G1000, already loaded
-SimBrief's plan there, answer **KEEP** when the MFD asks. `-no-route`
-turns the routes off, for the avionics, not the import, which only needs
-SkyDemon's routes folder.
+SimBrief's plan there, the MFD asks before replacing it, also at the
+route's start unless the tool loaded it as the flight started: answer
+**KEEP**. A SimBrief plan imported in MSFS's own EFB is the plan the
+G1000 loads from the EFB as the flight starts: at the route's start it
+is replaced without asking. `-no-route` turns the routes off, for the
+avionics, not the import, which only needs SkyDemon's routes folder.

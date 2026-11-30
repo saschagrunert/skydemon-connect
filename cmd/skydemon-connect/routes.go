@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
@@ -50,9 +51,16 @@ func newGTN(programData string, l *log.Logger) *gtn.Writer {
 }
 
 const (
-	// pluginRetry is how often an update of the plugin that waits for MSFS
-	// to close, or that failed, is tried again, at most pluginTries times
-	// once MSFS is closed.
+	// pluginCheck is how often an update of the plugin that waits for MSFS
+	// to close looks whether it has: often, so that it lands while MSFS
+	// restarts, which may take a few seconds only; a look at the processes
+	// is cheap. Just after MSFS closed it may still hold files: a failed
+	// update is then tried again pluginQuick times at pluginCheck, which
+	// don't count as tries. After that, pluginRetry is how long after a
+	// failed update it is tried again, or as soon as MSFS closes again, at
+	// most pluginTries times once MSFS is closed.
+	pluginCheck = time.Second
+	pluginQuick = 4
 	pluginRetry = 30 * time.Second
 	pluginTries = 10
 	// msfsExitWait is how long the end, as MSFS closed, waits for MSFS to
@@ -68,8 +76,8 @@ type routeEnv struct {
 	running  func() bool
 	// addr is where the route server listens.
 	addr string
-	// retry is pluginRetry, exitWait msfsExitWait.
-	retry, exitWait time.Duration
+	// check is pluginCheck, retry pluginRetry, exitWait msfsExitWait.
+	check, retry, exitWait time.Duration
 	// namer names the routes' points, nil for none: openAIPNamer's.
 	namer func(*log.Logger) *routeserver.Namer
 	// towns names the routes' towns, nil for none: townNamer's.
@@ -83,6 +91,7 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		installs: exexml.Find(),
 		running:  msfsRunning,
 		addr:     routeserver.Addr,
+		check:    pluginCheck,
 		retry:    pluginRetry,
 		exitWait: msfsExitWait,
 		namer: func(l *log.Logger) *routeserver.Namer {
@@ -108,9 +117,19 @@ func runRoutesWith(
 		defer w.Close() // after wg.Wait, deferred below: Watch writes no more
 	}
 
+	// updating is whether an update of the plugin waits, e.g. for MSFS to
+	// close, until it is done: an older plugin MSFS runs is then told to
+	// quit MSFS, not to restart it, as its package is still the older one.
+	// Given up, it stays so: the update is left to SkyDemonConnect's next
+	// start, which a restart of MSFS alone doesn't bring either.
+	var updating atomic.Bool
+
 	st := installPlugin(env.installs, l, !env.running())
 	if st.later {
-		wg.Go(func() { updatePluginLater(ctx, l, env, links.msfsClosed) })
+		updating.Store(true)
+		wg.Go(func() {
+			updatePluginLater(ctx, l, env, links.msfsClosed, func() { updating.Store(false) })
+		})
 	}
 
 	defer wg.Wait()
@@ -133,6 +152,7 @@ func runRoutesWith(
 	}
 
 	srv := routeserver.New(dir, id, l)
+	srv.SetUpdating(updating.Load)
 
 	// The towns' names of the places bundled go with a route at once,
 	// those of their countries' places later, apart from openAIP's, which
@@ -271,13 +291,26 @@ func routesText(dir string, p pluginState, toGTN bool) string {
 }
 
 // updatePluginLater updates the plugin once MSFS is closed, and tries
-// again when that fails, e.g. with files MSFS held just after it closed.
-// When ctx is done it updates if MSFS is closed, waiting for it only when
-// the app stops because MSFS closed: a Quit, or Windows ending the
-// session, isn't kept waiting.
-func updatePluginLater(ctx context.Context, l *log.Logger, env routeEnv, msfsClosed func() bool) {
-	tick := time.NewTicker(env.retry)
+// again when that fails, e.g. with files MSFS held just after it closed,
+// calling updated once it is up to date. When ctx is done it updates if
+// MSFS is closed, waiting for it only when the app stops because MSFS
+// closed: a Quit, or Windows ending the session, isn't kept waiting.
+func updatePluginLater(
+	ctx context.Context,
+	l *log.Logger,
+	env routeEnv,
+	msfsClosed func() bool,
+	updated func(),
+) {
+	tick := time.NewTicker(env.check)
 	defer tick.Stop()
+
+	// next is when a failed update is tried again, unless MSFS ran in
+	// between: zero for at once. quick are the quick retries left since
+	// MSFS closed.
+	var next time.Time
+
+	quick := pluginQuick
 
 	for tries := 0; tries < pluginTries; {
 		select {
@@ -295,21 +328,37 @@ func updatePluginLater(ctx context.Context, l *log.Logger, env routeEnv, msfsClo
 			}
 
 			return
-		case <-tick.C:
+		case now := <-tick.C:
 			if env.running() {
+				next, quick = time.Time{}, pluginQuick
+
+				continue
+			}
+
+			if now.Before(next) {
+				continue
+			}
+
+			if !installPlugin(env.installs, l, true).later {
+				updated()
+
+				return
+			}
+
+			// At the next tick.
+			if quick > 0 {
+				quick--
+
 				continue
 			}
 
 			tries++
-
-			if !installPlugin(env.installs, l, true).later {
-				return
-			}
+			next = now.Add(env.retry)
 		}
 	}
 
-	l.Printf("route: MSFS plugin not updated after %d tries; trying at the next start",
-		pluginTries)
+	l.Printf("route: MSFS plugin not updated after %d tries; it is updated the next time "+
+		"SkyDemonConnect starts and MSFS is closed or closes", pluginTries)
 }
 
 // gone reports whether running, asked every so often, turned false,
