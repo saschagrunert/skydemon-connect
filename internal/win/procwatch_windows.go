@@ -70,23 +70,6 @@ func (p *Process) Exited() bool {
 	return ev == syscall.WAIT_OBJECT_0
 }
 
-// watchProcess returns a context that is done when process pid exits, if
-// accept accepts it and its executable's path; otherwise ctx and an
-// error.
-func watchProcess(
-	ctx context.Context,
-	pid int,
-	accept func(h syscall.Handle, path string) bool,
-	l *log.Logger,
-) (context.Context, error) {
-	p := openProcess(pid, accept)
-	if p.err != nil {
-		return ctx, p.err
-	}
-
-	return watchHandle(ctx, p.h, p.name, l), nil
-}
-
 // openProcess opens process pid to be watched, if accept accepts it and
 // its executable's path.
 func openProcess(pid int, accept func(h syscall.Handle, path string) bool) *Process {

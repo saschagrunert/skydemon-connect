@@ -1699,6 +1699,32 @@ test("Sender: no answer, an error and SkyDemonConnect's reason for no route", as
   assert.equal(s.status.get(), "No route saved in SkyDemon yet");
 });
 
+test("Sender: an update says once to quit MSFS while it waits, else to restart", async () => {
+  for (const [installed, want] of [
+    ["updating", "quit"],
+    ["newer", "restart"],
+  ]) {
+    const net = {};
+    const { s, notes } = talking(net);
+    net.fetch = () =>
+      Promise.resolve(
+        Object.assign(response(404), {
+          headers: {
+            get: (name) =>
+              name === "Skydemonconnect-Plugin" ? installed : null,
+          },
+        }),
+      );
+    await s.pollOnce();
+    await s.pollOnce();
+    assert.deepEqual(notes, [
+      "SkyDemonConnect was updated: " +
+        want +
+        " MSFS to update its EFB app as well",
+    ]);
+  }
+});
+
 test("Sender: File on VATSIM says it opens right away, and why not", async () => {
   const net = {};
   const { s } = talking(net);

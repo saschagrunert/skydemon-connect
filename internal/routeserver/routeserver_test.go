@@ -388,6 +388,54 @@ func TestRouteRetriedAfterLoadError(t *testing.T) {
 	})
 }
 
+// A route that can't be read as it is saved, e.g. still being written,
+// leaves the plugins the route before, without a reason, until its first
+// retry fails too.
+func TestRouteBeingWritten(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		mod := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", mod)
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+		ask := func() *httptest.ResponseRecorder {
+			return get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+		}
+
+		before := decode(t, ask())
+
+		path := filepath.Join(dir, "Padova - TrevisoS.Angelo.flightplan")
+
+		err := os.WriteFile(path, []byte("<Flight"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		touch(t, path, mod.Add(time.Minute))
+
+		if got := decode(t, ask()); got.ID != before.ID {
+			t.Errorf("being written: %+v", got)
+		}
+
+		time.Sleep(3 * time.Second)
+
+		rec := ask()
+		if rec.Code != http.StatusNotFound ||
+			reason(t, rec) != "the route saved last can't be read: see the log" {
+			t.Errorf("after its retry: status %d: %s", rec.Code, rec.Body)
+		}
+
+		// Written, it is the route.
+		copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", mod.Add(2*time.Minute))
+
+		if got := decode(t, ask()); got.Name != "Padova - TrevisoS.Angelo" {
+			t.Errorf("written: %+v", got)
+		}
+	})
+}
+
 // touch sets the modification time of path.
 func touch(t *testing.T, path string, mod time.Time) {
 	t.Helper()
@@ -488,6 +536,47 @@ func TestOtherPlugin(t *testing.T) {
 	if n := strings.Count(out.String(), "another plugin"); n != 1 ||
 		!strings.Contains(out.String(), `asked for the first time, from origin "coui://html_ui"`) {
 		t.Errorf("logged %d times:\n%s", n, out.String())
+	}
+}
+
+// While an update of the plugin waits for MSFS to close, the header says
+// so rather than give the new plugin's ID, and the log that MSFS runs the
+// older one; once updated, the ID.
+func TestPluginUpdating(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+
+	var updating atomic.Bool
+
+	updating.Store(true)
+
+	s := routeserver.New(t.TempDir(), plugin, l)
+	s.SetUpdating(updating.Load)
+
+	header := func(id string) string {
+		return get(t, s, routeserver.Addr, "/route?plugin="+id, coui).Header().
+			Get(routeserver.PluginHeader)
+	}
+
+	// The plugin installed, e.g. of another installation, is told its ID.
+	if got := header(plugin); got != plugin {
+		t.Errorf("updating, the plugin installed: header %q", got)
+	}
+
+	if got := header("old"); got != routeserver.PluginUpdating {
+		t.Errorf("updating: header %q", got)
+	}
+
+	want := "route: MSFS runs an older plugin, which is updated once MSFS has closed"
+	if !strings.Contains(out.String(), want) || strings.Contains(out.String(), "restart") {
+		t.Errorf("log:\n%s", out.String())
+	}
+
+	updating.Store(false)
+
+	if got := header("old"); got != plugin {
+		t.Errorf("updated: header %q", got)
 	}
 }
 
@@ -747,11 +836,10 @@ func TestNoRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The plugins say why there is none.
-	want := "the route saved last can't be read: see the log"
-
+	// The plugins say why there is none only once its retry failed too,
+	// see TestRouteBeingWritten: SkyDemon may still be writing it.
 	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
-	if rec.Code != http.StatusNotFound || reason(t, rec) != want {
+	if rec.Code != http.StatusNotFound || reason(t, rec) != "" {
 		t.Errorf("status %d: %s", rec.Code, rec.Body)
 	}
 

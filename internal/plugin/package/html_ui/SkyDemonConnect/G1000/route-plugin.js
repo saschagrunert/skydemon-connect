@@ -25,6 +25,9 @@
   // installs it, and says when it installed another one since MSFS started.
   const PLUGIN_ID = "@SKYDEMON_CONNECT_PLUGIN_ID@";
   const PLUGIN_HEADER = "Skydemonconnect-Plugin";
+  // The header says this in place of an ID while an update of this
+  // plugin waits for MSFS to close: a restart may come too soon for it.
+  const PLUGIN_UPDATING = "updating";
   const ROUTE_URL =
     "http://127.0.0.1:49080/route?plugin=" + encodeURIComponent(PLUGIN_ID);
   // The first request comes this long after the flight has started. The EFB
@@ -1477,8 +1480,11 @@
       this.inLoader = Promise.resolve();
       this.run = null;
       this.loads = Promise.resolve();
-      // ownLoaded is done once the G1000 has loaded its own route.
-      this.ownLoaded = ownRouteLoaded(this.version);
+      // ownLoaded is done once the G1000 has loaded its own route, ownPlan
+      // then that flight plan, as planSignature has it, null until then:
+      // see foreignPlan.
+      this.ownPlan = null;
+      this.ownLoaded = this.ownSettled();
       console.log(
         "[SkyDemonConnect] route plugin installed in the G1000 " + this.version,
       );
@@ -1537,17 +1543,70 @@
     }
 
     /**
-     * Whether the flight plan was changed since route was loaded, e.g. by
-     * the pilot: then not replaced with it without asking.
+     * Waits for the G1000's own route, see ownRouteLoaded, and notes the
+     * flight plan it left as ownPlan, once it is done changing it. Never
+     * fails.
      */
-    changedSince(route, fms) {
-      const was = this.loadedPlan;
-      return (
-        !!was &&
-        was.id === route.id &&
-        was.plan !== null &&
-        planSignature(fms) !== was.plan
-      );
+    async ownSettled() {
+      const flight = this.flight;
+      await ownRouteLoaded(this.version);
+      const fms = this.binder && this.binder.fms;
+      try {
+        if (fms && fms.hasPrimaryFlightPlan()) {
+          await idle(fms);
+          if (this.flight === flight) {
+            this.ownPlan = planSignature(fms);
+          }
+        }
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] the G1000's route not noted: " + errorText(e),
+        );
+      }
+    }
+
+    /**
+     * Whether the flight plan is one neither SkyDemonConnect nor the
+     * G1000 loaded as the flight started, e.g. one typed in, one changed
+     * since, or one another tool loaded, such as Navigraph's: then not
+     * replaced without asking. An empty one, or one the FMS can't tell,
+     * is none.
+     */
+    foreignPlan(fms) {
+      const plan = planSignature(fms);
+      if (plan === null || plan === "" || plan === this.ownPlan) {
+        return false;
+      }
+      return !this.loadedPlan || this.loadedPlan.plan !== plan;
+    }
+
+    /**
+     * Notes the flight plan a load of route that failed left, left as
+     * loadNow has it, as route's where the load changed it, e.g. one that
+     * threw midway, now and again once the load itself ends, e.g. one the
+     * G1000 finished too late: its retry doesn't take the plan for
+     * another's, see foreignPlan. Not once a newer load or flight took
+     * over, nor when LOADER_MS is up without the load ending: a plan
+     * changed meanwhile may be the pilot's, and the retry asks.
+     */
+    leftBy(route, left) {
+      const note = () => {
+        if (left.run.taken) {
+          return;
+        }
+        try {
+          const plan = planSignature(left.fms);
+          if (plan !== left.before) {
+            this.loadedPlan = { id: route.id, plan };
+          }
+        } catch (e) {
+          console.error(
+            "[SkyDemonConnect] the plan left not noted: " + errorText(e),
+          );
+        }
+      };
+      note();
+      left.loading.then(note, note);
     }
 
     /** Forgets the flight before: see watchFlights. */
@@ -1565,12 +1624,13 @@
       this.reason = "";
       // The G1000 loads its own route again: not a change of the pilot's.
       this.loadedPlan = null;
+      this.ownPlan = null;
       this.kept.clear();
-      this.ownLoaded = ownRouteLoaded(this.version);
       // The flight's loads wait only for the G1000 to be done with the
       // last one's, should it still be: the others end at their next
       // step, see loadNow.
       this.flight++;
+      this.ownLoaded = this.ownSettled();
       if (this.run) {
         this.run.taken = true;
       }
@@ -1677,7 +1737,9 @@
       if (installed && installed !== PLUGIN_ID && !this.warned) {
         this.warned = true;
         message(
-          "SkyDemonConnect was updated: restart MSFS to update its plugin",
+          installed === PLUGIN_UPDATING
+            ? "SkyDemonConnect was updated: quit MSFS to update its plugin"
+            : "SkyDemonConnect was updated: restart MSFS to update its plugin",
           true,
           true,
         );
@@ -1780,21 +1842,12 @@
     }
 
     /**
-     * Loads a new route near its start on the ground. Elsewhere it asks
-     * first, unless the route was saved before the flight: see
-     * savedBefore.
+     * Loads a new route near its start on the ground, unless the flight
+     * plan is another's, see foreignPlan. Elsewhere it asks first, unless
+     * the route was saved before the flight: see savedBefore.
      */
     async offer(route, first) {
       const fromStart = distanceFromStart(route);
-
-      if (atStart(route)) {
-        // A dialog still open for an older route then loads nothing. Not
-        // waited for: the G1000 keeps asking meanwhile, which tells the
-        // EFB app that it loads the routes.
-        this.pending = null;
-        this.load(route, true);
-        return;
-      }
 
       // LOAD was chosen for it before its load failed.
       const confirmed = this.confirmed === saveOf(route).key;
@@ -1802,6 +1855,15 @@
       if (confirmed) {
         this.pending = null;
         this.load(route);
+        return;
+      }
+
+      if (atStart(route)) {
+        // A dialog still open for an older route then loads nothing. Not
+        // waited for: the G1000 keeps asking meanwhile, which tells the
+        // EFB app that it loads the routes.
+        this.pending = null;
+        this.load(route, true);
         return;
       }
 
@@ -1961,6 +2023,8 @@
         console.log("[SkyDemonConnect] " + name + " not loaded: a new flight");
         return true;
       };
+      // left is what a load handed to the G1000 may leave: see leftBy.
+      let left = null;
       try {
         await this.ownLoaded;
         if (gone()) {
@@ -1998,11 +2062,12 @@
         }
         // The waits may have taken a while. A newer route seen meanwhile
         // is loaded or asked about itself; off the ground or away from the
-        // start by now, the flight plan isn't replaced without asking.
+        // start by now, or over another's flight plan, the flight plan
+        // isn't replaced without asking.
         if (unasked && route.id !== this.lastId) {
           return;
         }
-        if (unasked && (!atStart(route) || this.changedSince(route, fms))) {
+        if (unasked && (!atStart(route) || this.foreignPlan(fms))) {
           this.ask(route);
           return;
         }
@@ -2015,12 +2080,14 @@
           this.run.taken = true;
         }
         this.run = run;
+        left = { fms, before: planSignature(fms), run, loading: null };
         const current = () => !run.late && !run.taken;
         const taken = () => run.taken;
         const loading =
           this.version === "v2"
             ? loadV2(fms, route, plan, current, taken)
             : loadV1(fms, route, plan, current);
+        left.loading = loading;
         this.inLoader = within(loading, LOADER_MS).catch(() => {});
         const ok = await within(loading, LOAD_MS, () => {
           run.late = true;
@@ -2029,6 +2096,7 @@
           return;
         }
         if (ok !== true && typeof ok !== "number") {
+          this.leftBy(route, left);
           this.failed(route, name + " not loaded (G1000 refused it)", !unasked);
           return;
         }
@@ -2100,6 +2168,9 @@
       } catch (e) {
         if (gone()) {
           return;
+        }
+        if (left) {
+          this.leftBy(route, left);
         }
         // Saving it again doesn't help.
         if (e && e.tooMany) {

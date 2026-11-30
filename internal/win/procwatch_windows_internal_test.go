@@ -31,15 +31,19 @@ func TestWatchProcess(t *testing.T) {
 		return strings.EqualFold(filepath.Base(path), "PING.EXE")
 	}
 
-	_, err = watchProcess(t.Context(), cmd.Process.Pid,
-		func(syscall.Handle, string) bool { return false }, testutil.Log(t))
-	if !errors.Is(err, errNotWatched) {
-		t.Errorf("a process not accepted: %v", err)
+	p := openProcess(cmd.Process.Pid, func(syscall.Handle, string) bool { return false })
+	if !errors.Is(p.err, errNotWatched) {
+		t.Errorf("a process not accepted: %v", p.err)
 	}
 
-	ctx, err := watchProcess(t.Context(), cmd.Process.Pid, isPing, testutil.Log(t))
-	if err != nil {
-		t.Fatal(err)
+	p = openProcess(cmd.Process.Pid, isPing)
+	if p.err != nil {
+		t.Fatal(p.err)
+	}
+
+	ctx, watched := p.UntilExits(t.Context(), testutil.Log(t))
+	if !watched {
+		t.Fatal("not watched")
 	}
 
 	// The child started after us, so it isn't taken for our parent.

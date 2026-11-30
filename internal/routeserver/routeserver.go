@@ -218,21 +218,39 @@ func (f file) same(o file) bool {
 // that MSFS still runs an older one.
 const PluginHeader = "Skydemonconnect-Plugin"
 
+// PluginUpdating is PluginHeader's value while an update of the plugin
+// waits for MSFS to close, see SetUpdating: the package is still the older
+// one, so a restart alone may not load the new one, quitting MSFS does.
+const PluginUpdating = "updating"
+
 // G1000Header is "1" in answers to the EFB app while the G1000 plugin asks
 // for routes: in the aircraft flown, as only one sim runs, whose G1000
 // then loads them, and the EFB app sends none.
 const G1000Header = "Skydemonconnect-G1000"
 
-// The clients asking, by the query parameter client: the G1000 plugin
-// sends none.
+// What the plugins ask by: GET RoutePath with the query parameter
+// PluginParam, their ID, the EFB app's also with ClientParam ClientEFB,
+// and the EFB app's POST to VATSIMPath and SimBriefPath. The scripts have
+// them as text: a test checks that they match.
+const (
+	RoutePath    = "/route"
+	VATSIMPath   = "/vatsim"
+	SimBriefPath = "/simbrief"
+	PluginParam  = "plugin"
+	ClientParam  = "client"
+	ClientEFB    = "efb"
+)
+
+// The clients asking, by the query parameter client, for the log: the
+// G1000 plugin sends none.
 const (
 	clientG1000 = "the G1000"
 	clientEFB   = "the EFB"
 )
 
-// g1000Fresh is how long after its last request the G1000 plugin counts as
-// asking: it asks every 3 s.
-const g1000Fresh = 15 * time.Second
+// G1000Fresh is how long after its last request the G1000 plugin counts as
+// asking: longer than it waits between requests, which a test checks.
+const G1000Fresh = 15 * time.Second
 
 // maxRefused is how many refused origins are logged.
 const maxRefused = 5
@@ -247,8 +265,10 @@ type Server struct {
 	// host is the address requests must name: Addr, or where RunOn
 	// listens. Set before serving, read only after.
 	host string
-	// plugin is the ID of the plugin installed.
-	plugin string
+	// plugin is the ID of the plugin installed, updating SetUpdating's,
+	// nil without.
+	plugin   string
+	updating func() bool
 	// writeTimeout is RunOn's, see the constant; shorter in tests.
 	writeTimeout time.Duration
 	// airports and open are SetForms', nil without.
@@ -270,6 +290,10 @@ type Server struct {
 	// reason is why there is no route, for the plugins, "" with one or
 	// none saved yet: see reasonFor.
 	reason string
+	// held is what the plugins got before the newest file changed and
+	// couldn't be loaded, nil otherwise: they get it until the file's
+	// first retry fails too, as SkyDemon may still have been writing it.
+	held *shown
 	// served is the ID last served to each client, logged once.
 	served map[string]string
 	// refused are the origins logged as refused.
@@ -286,6 +310,12 @@ type Server struct {
 	// their order, and local SetLocalNamer's.
 	namings []*naming
 	local   func(points []Point) []Name
+}
+
+// shown is a route the plugins get, nil for none, and why there is none.
+type shown struct {
+	route  *Route
+	reason string
 }
 
 // naming is the naming of the routes by one namer: toName holds the
@@ -316,6 +346,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		aircraftDir: AircraftFolder(dir),
 		host:        Addr,
 		plugin:      plugin,
+		updating:    nil,
 		mu:          sync.Mutex{},
 		read:        file{mod: time.Time{}, path: "", size: 0},
 		aircraft:    aircraftState{folder: time.Time{}, file: time.Time{}, size: 0},
@@ -323,6 +354,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		err:         nil,
 		lookedAt:    time.Time{},
 		reason:      "",
+		held:        nil,
 		served:      map[string]string{},
 		refused:     map[string]bool{},
 
@@ -395,8 +427,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Cache-Control", "no-store")
 
+	query := r.URL.Query()
+
 	if s.plugin != "" {
-		w.Header().Set(PluginHeader, s.plugin)
+		w.Header().Set(PluginHeader, s.pluginHeader(query.Get(PluginParam)))
 	}
 
 	// Only the plugin sends its ID, from the sim's origin: a browser or
@@ -408,14 +442,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reason string
 	)
 
-	query := r.URL.Query()
-	if query.Has("plugin") && simOrigin(r.Header.Get("Origin")) {
+	if query.Has(PluginParam) && simOrigin(r.Header.Get("Origin")) {
 		client := clientG1000
-		if query.Get("client") == "efb" {
+		if query.Get(ClientParam) == ClientEFB {
 			client = clientEFB
 		}
 
-		if s.fromPlugin(client, query.Get("plugin"), r.Header.Get("Origin")) {
+		if s.fromPlugin(client, query.Get(PluginParam), r.Header.Get("Origin")) {
 			w.Header().Set(G1000Header, "1")
 		}
 
@@ -506,6 +539,14 @@ func (s *Server) SetNamer(namers ...*Namer) {
 	}
 }
 
+// SetUpdating tells the server whether an update of the plugin waits for
+// MSFS to close, as updating says when asked: meanwhile the answers to
+// another plugin than the one installed carry PluginUpdating rather than
+// the plugin's ID, and the log says so. Call it before serving.
+func (s *Server) SetUpdating(updating func() bool) {
+	s.updating = updating
+}
+
 // SetLocalNamer lets the server name routes' points with local as each
 // is read, from what is on this PC only, e.g. towns from a file: at once,
 // with mu held, which the requests wait for. Where SetNamer's namer names
@@ -582,7 +623,7 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	if r.URL.Path != "/route" || r.Method != http.MethodGet {
+	if r.URL.Path != RoutePath || r.Method != http.MethodGet {
 		s.serveForm(w, r)
 
 		return false
@@ -650,6 +691,17 @@ func allowSim(w http.ResponseWriter, origin string) bool {
 // curl's none.
 func simOrigin(origin string) bool { return strings.HasPrefix(origin, "coui://") }
 
+// pluginHeader is PluginHeader's value for a request of the plugin of ID
+// id, "" for none: the plugin's ID, or PluginUpdating while an update
+// waits, to another plugin than the one installed.
+func (s *Server) pluginHeader(id string) string {
+	if id != s.plugin && s.updating != nil && s.updating() {
+		return PluginUpdating
+	}
+
+	return s.plugin
+}
+
 // fromPlugin logs a client's first request, with its origin, which tells
 // what the sim sends, and, once, that MSFS runs another plugin than the
 // one installed. It notes when the G1000 asks, and returns, for the EFB,
@@ -669,14 +721,20 @@ func (s *Server) fromPlugin(client, id, origin string) bool {
 	if client == clientG1000 {
 		s.g1000At = now
 	} else {
-		g1000 = !s.g1000At.IsZero() && now.Sub(s.g1000At) < g1000Fresh
+		g1000 = !s.g1000At.IsZero() && now.Sub(s.g1000At) < G1000Fresh
 	}
 
 	// Without an ID, e.g. with a linked package, there is nothing to tell.
 	if s.plugin != "" && id != s.plugin && !s.otherPlugin {
 		s.otherPlugin = true
-		s.log.Printf("route: MSFS runs another plugin than the one installed; " +
-			"restart MSFS to load it")
+
+		if s.pluginHeader(id) == PluginUpdating {
+			s.log.Printf("route: MSFS runs an older plugin, which is updated once " +
+				"MSFS has closed; MSFS loads the new one at its next start")
+		} else {
+			s.log.Printf("route: MSFS runs another plugin than the one installed; " +
+				"restart MSFS to load it")
+		}
 	}
 
 	return g1000
@@ -688,13 +746,25 @@ func (s *Server) current(client string) (*Route, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	route := s.newestLocked()
+	s.newestLocked()
+
+	route, reason := s.shownLocked()
 	if route != nil && route.ID != s.served[client] {
 		s.served[client] = route.ID
 		s.log.Printf("route: %q, %d points, for %s", route.Name, len(route.Points), client)
 	}
 
-	return route, s.reason
+	return route, reason
+}
+
+// shownLocked is the route the plugins get, nil without one, and why
+// not: the route read, else held's; with mu held.
+func (s *Server) shownLocked() (*Route, string) {
+	if s.held != nil {
+		return s.held.route, s.held.reason
+	}
+
+	return s.route, s.reason
 }
 
 // newestRoute is the newest route, nil without one, read again only when
@@ -716,7 +786,7 @@ func (s *Server) cachedRoute() (*Route, string) {
 		s.newestLocked()
 	}
 
-	return s.route, s.reason
+	return s.shownLocked()
 }
 
 // newestLocked is newestRoute, with mu held.
@@ -731,7 +801,7 @@ func (s *Server) newestLocked() *Route {
 
 		s.err, s.route, s.read = err, nil, file{mod: time.Time{}, path: "", size: 0}
 		s.aircraft = aircraftState{folder: time.Time{}, file: time.Time{}, size: 0}
-		s.reason = reasonFor("", err)
+		s.reason, s.held = reasonFor("", err), nil
 
 		return nil
 	}
@@ -753,9 +823,18 @@ func (s *Server) newestLocked() *Route {
 }
 
 // loadLocked loads the route of f, with mu held. An error is logged when
-// f or its aircraft changed, else, retried, only if it is another.
+// f or its aircraft changed, else, retried, only if it is another. A
+// changed f that fails leaves the plugins what they got before until its
+// retry fails too: see held.
 func (s *Server) loadLocked(f file, changed bool) {
 	before := s.err
+
+	got := shown{route: s.route, reason: s.reason}
+	if s.held != nil {
+		got = *s.held
+	}
+
+	s.held = nil
 	s.read, s.loadedAt = f, time.Now()
 	s.route, s.err = load(f.path, s.aircraftDir)
 
@@ -777,6 +856,10 @@ func (s *Server) loadLocked(f file, changed bool) {
 		s.nameLocked()
 	case changed || before.Error() != s.err.Error():
 		s.log.Printf("route: %s: %v", filepath.Base(f.path), s.err)
+	}
+
+	if s.err != nil && changed {
+		s.held = &got
 	}
 }
 

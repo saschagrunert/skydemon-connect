@@ -151,7 +151,8 @@ quit.
 - **The G1000 doesn't get the route:** if MSFS hasn't restarted since
   SkyDemonConnect first started, restart it once. The aircraft needs the
   G1000 NXi, and the route must be saved in SkyDemon on this PC. On the
-  ground, it loads by itself only within 5 NM of the route's start;
+  ground, it loads by itself only within 5 NM of the route's start, and
+  the MFD asks first over a flight plan typed in or of another tool;
   elsewhere, only a route saved during the flight is offered, and the MFD
   asks first. For one saved before the flight the MFD says so: save it
   again to have it offered. **Open log**'s `route:` lines say where

@@ -157,19 +157,33 @@ func newLogger(f *os.File) *log.Logger {
 }
 
 // removeOldLogs deletes the per-process logs in dir, which a busy log
-// leads to, that weren't written since before.
+// leads to, that weren't written since before. The folder is listed
+// rather than globbed: its path may hold pattern characters, as
+// "D:\MSFS [2024]\SkyDemonConnect" does.
 func removeOldLogs(dir string, before time.Time) {
-	old, _ := filepath.Glob(filepath.Join(dir, logStem+".*.log"))
+	entries, _ := os.ReadDir(dir)
 
-	for _, p := range old {
+	for _, entry := range entries {
 		// Only SkyDemonConnect.<pid>.log, not e.g. a log kept for a bug
 		// report under another name.
-		pid := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(p), logStem+"."), ".log")
+		name := entry.Name()
+
+		pid, ok := strings.CutPrefix(name, logStem+".")
+		if !ok {
+			continue
+		}
+
+		pid, ok = strings.CutSuffix(pid, ".log")
+		if !ok {
+			continue
+		}
 
 		_, err := strconv.Atoi(pid)
 		if err != nil {
 			continue
 		}
+
+		p := filepath.Join(dir, name)
 
 		info, err := os.Stat(p)
 		if err == nil && info.ModTime().Before(before) {

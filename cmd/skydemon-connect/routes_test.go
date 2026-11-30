@@ -69,6 +69,7 @@ func testEnv(installs exexml.Installs, running func() bool) routeEnv {
 		installs: installs,
 		running:  running,
 		addr:     "127.0.0.1:0",
+		check:    10 * time.Millisecond,
 		retry:    10 * time.Millisecond,
 		exitWait: 0,
 		namer:    nil,
@@ -150,15 +151,17 @@ func TestUpdatePluginLater(t *testing.T) {
 
 			done := make(chan struct{})
 
+			var updated atomic.Bool
+
 			go func() {
-				updatePluginLater(ctx, l, env, notRunning)
+				updatePluginLater(ctx, l, env, notRunning, func() { updated.Store(true) })
 				close(done)
 			}()
 
 			time.Sleep(env.retry)
 			synctest.Wait()
 
-			if !isOld(t, script) {
+			if !isOld(t, script) || updated.Load() {
 				t.Fatalf("%s: updated while MSFS runs", closed)
 			}
 
@@ -168,7 +171,7 @@ func TestUpdatePluginLater(t *testing.T) {
 				time.Sleep(env.retry)
 				synctest.Wait()
 
-				if isOld(t, script) {
+				if isOld(t, script) || !updated.Load() {
 					t.Fatalf("%s: not updated once MSFS was closed", closed)
 				}
 			}
@@ -181,6 +184,140 @@ func TestUpdatePluginLater(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A copy started by hand updates the plugin while MSFS restarts, closed for
+// a few seconds only, not 30 s later, when MSFS runs again.
+func TestUpdatePluginQuickRestart(t *testing.T) {
+	t.Parallel()
+
+	installs, script := oldPlugin(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		var running atomic.Bool
+
+		running.Store(true)
+
+		env := testEnv(installs, running.Load)
+		env.check, env.retry = pluginCheck, pluginRetry
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			updatePluginLater(ctx, testutil.Log(t), env, notRunning, func() {})
+			close(done)
+		}()
+
+		time.Sleep(10 * time.Second)
+		running.Store(false)
+		time.Sleep(2 * time.Second)
+		running.Store(true)
+		synctest.Wait()
+
+		cancel()
+		<-done
+
+		if isOld(t, script) {
+			t.Error("not updated while MSFS restarted")
+		}
+	})
+}
+
+// An update that failed is tried again at once when MSFS closes again, not
+// only after pluginRetry.
+func TestUpdatePluginRetriesAfterMSFS(t *testing.T) {
+	t.Parallel()
+
+	installs, script, unlock := lockedCommunity(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		var running atomic.Bool
+
+		l, out := testutil.Logger()
+		env := testEnv(installs, running.Load)
+		env.retry = time.Hour
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			updatePluginLater(ctx, l, env, notRunning, func() {})
+			close(done)
+		}()
+
+		// Tried once, and pluginQuick times right after.
+		time.Sleep((pluginQuick + 3) * env.check)
+		synctest.Wait()
+
+		if n := strings.Count(out.String(), "MSFS plugin: install"); n != 1+pluginQuick {
+			t.Fatalf("tried %d times:\n%s", n, out.String())
+		}
+
+		running.Store(true)
+		time.Sleep(5 * env.check)
+		unlock()
+		running.Store(false)
+		time.Sleep(5 * env.check)
+		synctest.Wait()
+
+		if isOld(t, script) {
+			t.Errorf("not tried again once MSFS closed again:\n%s", out.String())
+		}
+
+		running.Store(true)
+		cancel()
+		<-done
+	})
+}
+
+// An update that fails just after MSFS closed, e.g. with files MSFS still
+// held, is tried again each second for a few seconds, and lands before
+// MSFS, restarted, runs again.
+func TestUpdatePluginQuickRetry(t *testing.T) {
+	t.Parallel()
+
+	installs, script, unlock := lockedCommunity(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		var running atomic.Bool
+
+		running.Store(true)
+
+		l, out := testutil.Logger()
+		env := testEnv(installs, running.Load)
+		env.check, env.retry = pluginCheck, pluginRetry
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			updatePluginLater(ctx, l, env, notRunning, func() {})
+			close(done)
+		}()
+
+		time.Sleep(10*time.Second + pluginCheck/2)
+		running.Store(false)
+		time.Sleep(pluginCheck)
+		synctest.Wait()
+
+		if n := strings.Count(out.String(), "MSFS plugin: install"); n != 1 {
+			t.Fatalf("tried %d times:\n%s", n, out.String())
+		}
+
+		// MSFS lets go of its files, and starts again 3 s after closing.
+		unlock()
+		time.Sleep(2 * pluginCheck)
+		running.Store(true)
+		synctest.Wait()
+
+		if isOld(t, script) {
+			t.Errorf("not updated before MSFS ran again:\n%s", out.String())
+		}
+
+		cancel()
+		<-done
+	})
 }
 
 // isOld reports whether script is still the one oldPlugin wrote.
@@ -245,7 +382,7 @@ func TestUpdatePluginRetries(t *testing.T) {
 		done := make(chan struct{})
 
 		go func() {
-			updatePluginLater(ctx, l, env, notRunning)
+			updatePluginLater(ctx, l, env, notRunning, func() {})
 			close(done)
 		}()
 
@@ -261,8 +398,9 @@ func TestUpdatePluginRetries(t *testing.T) {
 	})
 }
 
-// An update that keeps failing is given up after pluginTries, until the
-// next start.
+// An update that keeps failing is given up after pluginTries and the
+// quick retries, until the next start: the plugin MSFS runs is still told
+// that it waits.
 func TestUpdatePluginGivesUp(t *testing.T) {
 	t.Parallel()
 
@@ -273,12 +411,14 @@ func TestUpdatePluginGivesUp(t *testing.T) {
 		env := testEnv(installs, notRunning)
 		done := make(chan struct{})
 
+		var over atomic.Bool
+
 		go func() {
-			updatePluginLater(t.Context(), l, env, notRunning)
+			updatePluginLater(t.Context(), l, env, notRunning, func() { over.Store(true) })
 			close(done)
 		}()
 
-		time.Sleep(pluginTries * env.retry)
+		time.Sleep((pluginTries + pluginQuick) * env.retry)
 		synctest.Wait()
 
 		select {
@@ -287,9 +427,10 @@ func TestUpdatePluginGivesUp(t *testing.T) {
 			t.Fatalf("still trying after %d tries:\n%s", pluginTries, out.String())
 		}
 
-		want := "route: MSFS plugin not updated after 10 tries; trying at the next start"
-		if !isOld(t, script) || !strings.Contains(out.String(), want) ||
-			strings.Count(out.String(), "MSFS plugin: install") != pluginTries {
+		want := "route: MSFS plugin not updated after 10 tries; it is updated the next time " +
+			"SkyDemonConnect starts and MSFS is closed or closes"
+		if !isOld(t, script) || over.Load() || !strings.Contains(out.String(), want) ||
+			strings.Count(out.String(), "MSFS plugin: install") != pluginTries+pluginQuick {
 			t.Errorf("log:\n%s", out.String())
 		}
 	})
@@ -306,7 +447,7 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 
 		synctest.Test(t, func(t *testing.T) {
 			env := testEnv(installs, nil)
-			env.retry, env.exitWait = time.Hour, time.Second
+			env.check, env.retry, env.exitWait = time.Hour, time.Hour, time.Second
 
 			// MSFS takes 100 ms to close once the app stops.
 			var stoppedAt time.Time
@@ -320,7 +461,7 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 			done := make(chan struct{})
 
 			go func() {
-				updatePluginLater(ctx, l, env, func() bool { return closed })
+				updatePluginLater(ctx, l, env, func() bool { return closed }, func() {})
 				close(done)
 			}()
 
