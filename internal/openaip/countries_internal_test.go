@@ -10,6 +10,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 // Each entry of the table is one to four letters, once, for an ISO code.
@@ -166,7 +167,8 @@ func TestNamesWithoutAirports(t *testing.T) {
 
 	for range 2 {
 		names, retry := n.Names(t.Context(), t.Context(), testPoints())
-		if len(names) != 8 || names[0] != (Name{}) || retry != minRetry || lister.calls != 0 {
+		if len(names) != 8 || names[0] != (Name{}) || retry != throttle.MinRetry ||
+			lister.calls != 0 {
 			t.Errorf("names %+v, retry %s, %d requests", names, retry, lister.calls)
 		}
 	}
@@ -191,7 +193,7 @@ func TestNamesWithoutAirports(t *testing.T) {
 	none := testNamer(lister, NewCache(""), l)
 	none.airports = nil
 
-	if _, retry := none.Names(t.Context(), t.Context(), testPoints()); retry != minRetry {
+	if _, retry := none.Names(t.Context(), t.Context(), testPoints()); retry != throttle.MinRetry {
 		t.Errorf("trying again in %s", retry)
 	}
 }
@@ -243,7 +245,7 @@ func TestNamesCountryFails(t *testing.T) {
 		n := testNamer(lister, NewCache(t.TempDir()), l)
 
 		names, retry := n.Names(t.Context(), t.Context(), points)
-		if lister.calls != tc.calls || retry < minRetry ||
+		if lister.calls != tc.calls || retry < throttle.MinRetry ||
 			strings.Count(out.String(), tc.err.Error()) != 1 {
 			t.Errorf(
 				"%v: %d requests %v, retry %s:\n%s",

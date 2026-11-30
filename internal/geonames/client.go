@@ -7,13 +7,13 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 const (
@@ -29,11 +29,8 @@ const (
 	// requestGap is the least time between two requests: GeoNames' server
 	// is free, and there is no hurry.
 	requestGap = time.Second
-	// blockedBackoff follows a refusal, e.g. 403; rateBackoff a 429
-	// without a Retry-After; maxRetryAfter bounds one with.
+	// blockedBackoff follows a refusal, e.g. 403.
 	blockedBackoff = time.Hour
-	rateBackoff    = 15 * time.Minute
-	maxRetryAfter  = 24 * time.Hour
 	// slowBackoff follows a download that broke off or took too long, as
 	// on a slow link, doubling each time it happens again, up to
 	// maxSlowBackoff: a large country's, tens of MB, isn't fetched again
@@ -41,6 +38,11 @@ const (
 	slowBackoff    = time.Hour
 	slowGrows      = 2
 	maxSlowBackoff = 24 * time.Hour
+	// unwrittenBackoff follows a download that couldn't be written, e.g.
+	// to a full disk, which would come again up to the free space each
+	// time: not doubled, so that a disk freed meanwhile is used within
+	// it.
+	unwrittenBackoff = time.Hour
 	// partExt ends the name of a zip being downloaded.
 	partExt = ".zip.part"
 )
@@ -58,6 +60,9 @@ var (
 	errStatus  = errors.New("status")
 	// errBroken: the answer broke off.
 	errBroken = errors.New("broke off")
+	// errUnwritten: the download couldn't be written, e.g. to a full
+	// disk.
+	errUnwritten = errors.New("can't be written")
 )
 
 // Client downloads countries' dumps from GeoNames, one at a time, at most
@@ -69,16 +74,12 @@ type Client struct {
 	http      *http.Client
 	// maxZip is maxZip, a test's less.
 	maxZip int64
-	// now and sleep are time.Now and sleepCtx, a test's fakes.
-	now   func() time.Time
-	sleep func(context.Context, time.Duration) error
+	// now is time.Now, a test's clock, as gate's.
+	now  func() time.Time
+	gate *throttle.Gate
 
+	// mu makes the downloads one at a time.
 	mu sync.Mutex
-	// last is when the last request was sent.
-	last time.Time
-	// until is when the back-off after err ends.
-	until time.Time
-	err   error
 	// slow is the last back-off after a download that broke off or took
 	// too long, 0 after one that didn't.
 	slow time.Duration
@@ -103,11 +104,8 @@ func New(base, userAgent string) *Client {
 		},
 		maxZip: maxZip,
 		now:    time.Now,
-		sleep:  sleepCtx,
+		gate:   throttle.NewGate(requestGap, time.Now, throttle.Sleep),
 		mu:     sync.Mutex{},
-		last:   time.Time{},
-		until:  time.Time{},
-		err:    nil,
 		slow:   0,
 	}
 }
@@ -126,19 +124,6 @@ func httpsOnly(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// sleepCtx sleeps for d, or until ctx is done.
-func sleepCtx(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("GeoNames: %w", ctx.Err())
-	case <-t.C:
-		return nil
-	}
-}
-
 // Country is the populated places of a country, by its ISO 3166-1
 // alpha-2 code, from GeoNames' dump of it, e.g. AT.zip: downloaded into a
 // file in dir, "" for the system's temporary folder, which goes once
@@ -153,8 +138,9 @@ func (c *Client) Country(ctx context.Context, country, dir string) (Dump, error)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.now().Before(c.until) {
-		return Dump{}, c.err
+	err := c.gate.Err()
+	if err != nil {
+		return Dump{}, err
 	}
 
 	path, err := c.download(ctx, country, dir)
@@ -176,12 +162,7 @@ func (c *Client) Country(ctx context.Context, country, dir string) (Dump, error)
 }
 
 // Backoff is how long the client asks nothing more, 0 when it asks.
-func (c *Client) Backoff() time.Duration {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	return max(c.until.Sub(c.now()), 0)
-}
+func (c *Client) Backoff() time.Duration { return c.gate.Backoff() }
 
 // downloaded is err of a download, as Country returns it: one too large
 // can't be used, and one that broke off or took too long, unless ctx is
@@ -192,6 +173,8 @@ func (c *Client) downloaded(ctx context.Context, err error) error {
 		c.slow = 0
 	case errors.Is(err, fileio.ErrTooBig):
 		err = fmt.Errorf("%w: %w", ErrUnusable, err)
+	case ctx.Err() == nil && errors.Is(err, errUnwritten):
+		err = &waitError{why: err.Error(), wait: unwrittenBackoff}
 	case ctx.Err() == nil && slow(err):
 		c.slow = min(max(slowGrows*c.slow, slowBackoff), maxSlowBackoff)
 		err = &waitError{why: err.Error(), wait: c.slow}
@@ -203,7 +186,7 @@ func (c *Client) downloaded(ctx context.Context, err error) error {
 // backOff notes when to ask again after err, and returns err.
 func (c *Client) backOff(err error) error {
 	if wait, ok := errors.AsType[*waitError](err); ok {
-		c.until, c.err = c.now().Add(wait.wait), err
+		c.gate.BackOff(wait.wait, err)
 	}
 
 	return err
@@ -249,14 +232,10 @@ func (c *Client) download(ctx context.Context, country, dir string) (string, err
 // get asks for country's zip, after waiting for requestGap since the last
 // request: an answer other than 200 OK is an error.
 func (c *Client) get(ctx context.Context, country string) (*http.Response, error) {
-	if wait := requestGap - c.now().Sub(c.last); !c.last.IsZero() && wait > 0 {
-		err := c.sleep(ctx, wait)
-		if err != nil {
-			return nil, err
-		}
+	err := c.gate.Wait(ctx)
+	if err != nil {
+		return nil, err
 	}
-
-	c.last = c.now()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		c.base+"/"+country+".zip", http.NoBody)
@@ -289,15 +268,16 @@ func (c *Client) save(resp *http.Response, country, dir string) (string, error) 
 
 	f, err := os.CreateTemp(dir, country+"-*"+partExt)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %w", errUnwritten, err)
 	}
 
-	n, err := io.Copy(f, io.LimitReader(resp.Body, c.maxZip+1))
-	if err != nil {
-		err = fmt.Errorf("%w: %w", errBroken, err)
-	}
+	n, err := copyBody(f, resp.Body, c.maxZip+1)
 
-	err = errors.Join(err, f.Close())
+	// A full disk may fail the file's close only.
+	closeErr := f.Close()
+	if closeErr != nil && err == nil {
+		err = fmt.Errorf("%w: %w", errUnwritten, closeErr)
+	}
 
 	switch {
 	case err != nil:
@@ -309,6 +289,40 @@ func (c *Client) save(resp *http.Response, country, dir string) (string, error) 
 	return f.Name(), nil
 }
 
+// copyBody copies up to n bytes of body to w: an error reading body, as
+// the answer broke off, is errBroken, one writing to w, e.g. of a full
+// disk, errUnwritten, as it isn't the link's.
+func copyBody(w io.Writer, body io.Reader, n int64) (int64, error) {
+	written, err := io.Copy(unwrittenWriter{w: w}, brokenReader{r: io.LimitReader(body, n)})
+
+	return written, err //nolint:wrapcheck // unwrittenWriter's or brokenReader's
+}
+
+// unwrittenWriter is w with its errors errUnwritten.
+type unwrittenWriter struct{ w io.Writer }
+
+func (u unwrittenWriter) Write(p []byte) (int, error) {
+	n, err := u.w.Write(p)
+	if err != nil {
+		err = fmt.Errorf("%w: %w", errUnwritten, err)
+	}
+
+	return n, err
+}
+
+// brokenReader is r with its errors errBroken, but io.EOF, which io.Copy
+// takes as the end.
+type brokenReader struct{ r io.Reader }
+
+func (b brokenReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = fmt.Errorf("%w: %w", errBroken, err)
+	}
+
+	return n, err
+}
+
 // statusError is the error of an answer other than 200 OK, as of now:
 // ErrNoCountry for 404, a waitError for 429, with its Retry-After, and
 // for 403, a refusal.
@@ -318,27 +332,11 @@ func statusError(resp *http.Response, now time.Time) error {
 		return ErrNoCountry
 	case http.StatusTooManyRequests:
 		return &waitError{
-			why: "status 429", wait: retryAfter(resp.Header.Get("Retry-After"), now),
+			why: "status 429", wait: throttle.RetryAfter(resp.Header.Get("Retry-After"), now),
 		}
 	case http.StatusForbidden:
 		return &waitError{why: "status 403", wait: blockedBackoff}
 	default:
 		return fmt.Errorf("%w %d", errStatus, resp.StatusCode)
 	}
-}
-
-// retryAfter is how long a Retry-After says to wait, rateBackoff without
-// one, at most maxRetryAfter.
-func retryAfter(v string, now time.Time) time.Duration {
-	d := rateBackoff
-
-	secs, err := strconv.Atoi(strings.TrimSpace(v))
-	if err == nil {
-		// Bounded first: a huge number would overflow a Duration.
-		d = time.Duration(min(secs, int(maxRetryAfter/time.Second))) * time.Second
-	} else if at, err := http.ParseTime(v); err == nil { //nolint:noinlineerr // the else's
-		d = at.Sub(now)
-	}
-
-	return min(max(d, time.Second), maxRetryAfter)
 }

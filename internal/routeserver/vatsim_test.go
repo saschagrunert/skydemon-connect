@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -756,4 +757,88 @@ func TestBodyRefused(t *testing.T) {
 			t.Errorf("%s: %q, %v", body, got, err)
 		}
 	}
+}
+
+// Without SkyDemon's folder no form opens, as this PC's trouble, not the
+// route's: 503, with why.
+func TestVATSIMNoFolder(t *testing.T) {
+	t.Parallel()
+
+	browser := &opener{}
+	s := routeserver.New(filepath.Join(t.TempDir(), "missing"), plugin, testutil.Log(t))
+	s.SetForms(airports, browser.open)
+
+	rec := request(t, s, http.MethodPost, coui, file())
+	if rec.Code != http.StatusServiceUnavailable || browser.count() != 0 ||
+		!strings.HasPrefix(rec.Body.String(), "SkyDemon's routes: ") {
+		t.Errorf("%d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// A form being opened for longer than openingFor, as by a browser that
+// never came up, holds up the next request no more; the one before, done
+// late, then leaves the state to the one opening it now.
+func TestBeingOpenedStale(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		release := []chan struct{}{make(chan struct{}), make(chan struct{})}
+
+		var calls atomic.Int32
+
+		s, _ := vatsimServer(t, true, nil)
+		s.SetForms(airports, func(string) error {
+			if n := calls.Add(1); n <= 2 {
+				<-release[n-1]
+			}
+
+			return nil
+		})
+
+		first, second := make(chan error), make(chan error)
+
+		go func() { first <- s.OpenVATSIM("the tray") }()
+
+		synctest.Wait()
+
+		err := s.OpenVATSIM("the EFB")
+		if !errors.Is(err, routeserver.ErrBeingOpened) {
+			t.Errorf("while it opens: %v", err)
+		}
+
+		time.Sleep(2 * time.Minute)
+
+		go func() { second <- s.OpenVATSIM("the EFB") }()
+
+		synctest.Wait()
+
+		if calls.Load() != 2 {
+			t.Errorf("after 2 minutes: opened %d", calls.Load())
+		}
+
+		// The first, done late, doesn't end the second's opening.
+		close(release[0])
+
+		err = <-first
+		if err != nil {
+			t.Error(err)
+		}
+
+		err = s.OpenVATSIM("the EFB")
+		if !errors.Is(err, routeserver.ErrBeingOpened) {
+			t.Errorf("while the second opens: %v", err)
+		}
+
+		close(release[1])
+
+		err = <-second
+		if err != nil {
+			t.Error(err)
+		}
+
+		err = s.OpenVATSIM("the EFB")
+		if !errors.Is(err, routeserver.ErrJustOpened) {
+			t.Errorf("just opened: %v", err)
+		}
+	})
 }

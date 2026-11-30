@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -19,9 +18,15 @@ import (
 // coui:// pages are answered.
 const FileHeader = "Skydemonconnect-File"
 
-// openEvery is how often a form is opened at most: one tap more doesn't
-// open a second tab.
-const openEvery = 5 * time.Second
+const (
+	// openEvery is how often a form is opened at most: one tap more
+	// doesn't open a second tab.
+	openEvery = 5 * time.Second
+	// openingFor is how long a form being opened holds up the next
+	// request for it: Windows may never return from opening the browser,
+	// and the form would never open again.
+	openingFor = 2 * time.Minute
+)
 
 // form is a page filled in with the newest route, opened in the PC's
 // browser.
@@ -83,11 +88,13 @@ func (f form) of(route *Route, airports []position.Airport, now time.Time) (stri
 }
 
 // openState is when a form, for the EFB or the tray, last opened, key
-// filled in how, see key, and opening whether it is being opened now.
+// filled in how, see key, and opening whether it is being opened now,
+// since when.
 type openState struct {
 	at      time.Time
 	key     string
 	opening bool
+	since   time.Time
 }
 
 // Why a form didn't open.
@@ -106,17 +113,6 @@ var (
 // its aerodromes among airports. Call it before serving.
 func (s *Server) SetForms(airports func() []position.Airport, open func(string) error) {
 	s.airports, s.open = airports, open
-}
-
-// VATSIM is VATSIM's flight plan form filled in with the newest route,
-// to go off blocks shortly after now, or why there is none.
-func (s *Server) VATSIM(now time.Time) (string, error) {
-	route, err := s.newestOrWhy()
-	if err != nil {
-		return "", err
-	}
-
-	return formVATSIM.of(route, s.airportsNow(), now)
 }
 
 // airportsNow is SetForms' airports, nil without.
@@ -173,14 +169,14 @@ func (s *Server) openForm(f form, client string) error {
 	airports := s.airportsNow()
 	key := f.key(route, airports)
 
-	err = s.startOpening(f, key)
+	since, err := s.startOpening(f, key)
 	if err != nil {
 		return err
 	}
 
 	done := false
 
-	defer func() { s.doneOpening(f, done, key) }()
+	defer func() { s.doneOpening(f, since, done, key) }()
 
 	u, err := f.of(route, airports, time.Now())
 	if err != nil {
@@ -204,7 +200,7 @@ func (s *Server) openForm(f form, client string) error {
 // newestOrWhy is the newest route, with the names the namer has kept for
 // it, as the route's first answer has them, so that the form has their
 // codes at once; or why there is none: ErrNoRoute, a route that can't be
-// read, or SkyDemon's folder that can't.
+// read, or SkyDemon's folder that can't, errRoutesFolder.
 func (s *Server) newestOrWhy() (*Route, error) {
 	route, err := s.readNewest()
 	if err != nil {
@@ -249,21 +245,15 @@ func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	origin := r.Header.Get("Origin")
-	sim := strings.HasPrefix(origin, "coui://")
+	sim := allowSim(w, origin)
 
-	w.Header().Set("Vary", "Origin")
 	w.Header().Set("Cache-Control", "no-store")
-
-	if sim {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-	}
 
 	switch {
 	case s.open == nil:
 		http.NotFound(w, r)
 	case !sim && origin != "":
-		s.allowOrigin(w, origin) // logs it
-
+		s.logRefused(origin)
 		http.Error(w, "forbidden", http.StatusForbidden)
 	case r.Method == http.MethodOptions &&
 		r.Header.Get("Access-Control-Request-Method") == http.MethodPost:
@@ -279,7 +269,9 @@ func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 }
 
 // fileForm opens f for a POST with FileHeader, and says why not in the
-// answer's text.
+// answer's text: SkyDemon's folder that can't be read is this PC's
+// trouble, 503, a route the form can't be filled in with the route's,
+// 422.
 func (s *Server) fileForm(w http.ResponseWriter, r *http.Request, f form) {
 	if r.Header.Get(FileHeader) != "1" {
 		http.Error(w, "forbidden", http.StatusForbidden)
@@ -302,40 +294,48 @@ func (s *Server) fileForm(w http.ResponseWriter, r *http.Request, f form) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, ErrNotOpened):
 		http.Error(w, ErrNotOpened.Error(), http.StatusInternalServerError)
+	case errors.Is(err, errRoutesFolder):
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	default:
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 	}
 }
 
-// startOpening notes that f, filled in as key says, is being opened:
-// ErrBeingOpened while another request opens f, ErrJustOpened within
-// openEvery of one that opened it filled in the same.
-func (s *Server) startOpening(f form, key string) error {
+// startOpening notes that f, filled in as key says, is being opened, and
+// returns since when: ErrBeingOpened while another request opens f, for
+// up to openingFor, ErrJustOpened within openEvery of one that opened it
+// filled in the same.
+func (s *Server) startOpening(f form, key string) (time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	state := s.opened[f]
 
 	switch {
-	case state.opening:
-		return ErrBeingOpened
+	case state.opening && time.Since(state.since) < openingFor:
+		return time.Time{}, ErrBeingOpened
 	case key == state.key && !state.at.IsZero() && time.Since(state.at) < openEvery:
-		return ErrJustOpened
+		return time.Time{}, ErrJustOpened
 	}
 
-	state.opening = true
+	state.opening, state.since = true, time.Now()
 	s.opened[f] = state
 
-	return nil
+	return state.since, nil
 }
 
-// doneOpening ends startOpening's, and starts openEvery for f filled in
-// as key says if it opened.
-func (s *Server) doneOpening(f form, done bool, key string) {
+// doneOpening ends startOpening's of since, and starts openEvery for f
+// filled in as key says if it opened. One taken over after openingFor
+// leaves the state to the request that took it over.
+func (s *Server) doneOpening(f form, since time.Time, done bool, key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	state := s.opened[f]
+	if !state.since.Equal(since) {
+		return
+	}
+
 	state.opening = false
 
 	if done {

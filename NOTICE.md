@@ -15,10 +15,12 @@ With an API key of the user's own, SkyDemonConnect fetches names of
 airports, navaids and reporting points from [openAIP](https://www.openaip.net)
 while it runs, by country, see
 [Names from openAIP](docs/routes.md#names-from-openaip). That data is
-© openAIP, under openAIP's licence, CC BY-NC 4.0 (to be confirmed on
-openaip.net), and is not covered by SkyDemonConnect's Apache License 2.0.
-Neither the release zip nor the source contains any of it: the test data
-is made up.
+© openAIP, under openAIP's licence,
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), and is
+not covered by SkyDemonConnect's Apache License 2.0. SkyDemonConnect keeps
+what it fetched in `%LOCALAPPDATA%\SkyDemonConnect\openaip` on that PC:
+the same data, under the same licence. Neither the release zip nor the
+source contains any of it: the test data is made up.
 
 The release zip also contains `places.bin.gz`, made from the `cities500`
 data of [GeoNames](https://www.geonames.org) when the release is built,
@@ -36,6 +38,40 @@ places, modified alike, on that PC: the same data, under the same
 licence. The source contains none of it: the test data is made up.
 GeoNames provides its data "as is", without warranty or any
 representation of accuracy, timeliness or completeness.
+
+`SkyDemonConnect.exe` contains the runtime and standard library of
+[Go](https://go.dev), which it is built with, under Go's BSD-style
+licence:
+
+```text
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, openAIP or GeoNames.

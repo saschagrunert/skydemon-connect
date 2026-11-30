@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 // The files in testdata are made up, names and positions alike, in the
@@ -121,7 +123,7 @@ func testClient(t *testing.T, s *stub) (*Client, *fakeClock) {
 	c := New(testKey, "SkyDemonConnect/test")
 	c.base = srv.URL + "/api"
 	c.http.Timeout = time.Second
-	c.now, c.sleep = clock.now, clock.sleep
+	c.now, c.gate = clock.now, throttle.NewGate(requestGap, clock.now, clock.sleep)
 
 	return c, clock
 }
@@ -257,7 +259,7 @@ func TestListErrors(t *testing.T) {
 		{"web page", "text/html; charset=UTF-8", "", "<html>blocked</html>", 403, false, authBackoff},
 		{"rate limit", "application/json", "120", "", 429, false, 2 * time.Minute},
 		{"rate limit until", "", until.Format(http.TimeFormat), "", 429, false, 10 * time.Minute},
-		{"rate limit without", "", "", "", 429, false, rateBackoff},
+		{"rate limit without", "", "", "", 429, false, throttle.RateBackoff},
 		{"server", "text/plain", "", "oops", 500, false, 0},
 		// Cloudflare's pages of openAIP's server down, and of its rate
 		// limit: neither is a block.
@@ -412,7 +414,9 @@ func TestListTimeout(t *testing.T) {
 	release := make(chan struct{})
 	s := &stub{t: t}
 	s.answer = func(_ http.ResponseWriter, r *http.Request) bool {
-		if s.requests.Load() == 1 {
+		// By endpoint, not by count: the first request may time out
+		// before it reaches the server, and the next is then the first.
+		if strings.HasSuffix(r.URL.Path, "/"+string(Airports)) {
 			select {
 			case <-r.Context().Done():
 			case <-release:
@@ -561,30 +565,28 @@ func TestListOddPages(t *testing.T) {
 	}
 }
 
-// Retry-After in seconds or as a date, between a second and a day.
-func TestRetryAfter(t *testing.T) {
+// A web page's title is found in either case, also after bytes that
+// aren't UTF-8 or letters whose lower case is of another length.
+func TestPageTitle(t *testing.T) {
 	t.Parallel()
 
-	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-
 	for _, tc := range []struct {
-		value string
-		want  time.Duration
+		name, page, want string
 	}{
-		{"120", 2 * time.Minute},
-		{" 5 ", 5 * time.Second},
-		{"0", time.Second},
-		{"-5", time.Second},
-		{"9300000000", maxRetryAfter},
-		{"9223372036854775807", maxRetryAfter},
-		{now.Add(10 * time.Minute).Format(http.TimeFormat), 10 * time.Minute},
-		{now.Add(-time.Hour).Format(http.TimeFormat), time.Second},
-		{now.Add(1000 * time.Hour).Format(http.TimeFormat), maxRetryAfter},
-		{"", rateBackoff},
-		{"soon", rateBackoff},
+		{"plain", "<html><head><title>Just a moment...</title></head>", "Just a moment..."},
+		{"upper case", "<HTML><TITLE>Attention Required!</TITLE>", "Attention Required!"},
+		{"attributes", `<title lang="en">502 &amp; down</title>`, "502 & down"},
+		{"no end", "<title>x", "x"},
+		{"no title", "<html><body>x</body></html>", ""},
+		{"unclosed tag", "<html><title", ""},
+		{"not UTF-8 before", "<html>\xe9\xe9\xe9\xe9\xe9<title>x", "x"},
+		{"not UTF-8 within", "<title>\xe9\xe9x</title>y", "��x"},
+		{"longer in lower case", "İİİİİİİİ<title>x</title>", "x"},
+		{"shorter in lower case", "ȺȺȺȺȺȺȺȺ<title>x</title>", "x"},
+		{"over lines", "<title>\n  Just\n  a moment\n</title>", "Just a moment"},
 	} {
-		if got := retryAfter(tc.value, now); got != tc.want {
-			t.Errorf("retryAfter(%q) = %s, want %s", tc.value, got, tc.want)
+		if got := pageTitle([]byte(tc.page)); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

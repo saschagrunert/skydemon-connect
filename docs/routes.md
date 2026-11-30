@@ -97,9 +97,9 @@ says to save the route in SkyDemon again, which tries anew, even
 unchanged. While SkyDemonConnect doesn't answer, e.g. as it isn't running
 or runs with `-no-route`, or answers with an error, the MFD says so once,
 after about a minute, and again when it is back. When it runs without a
-route to hand out, as SkyDemon's Routes folder isn't found or the route
-saved last can't be read, the MFD says why, once, and the log names the
-folder or file.
+route to hand out, as SkyDemon's Routes folder isn't found or can't be
+read, or the route saved last can't be read, the MFD says why, once, and
+the log names the folder or file.
 
 The route last saved is the folder's newest file by modification time:
 deleting it hands on the one saved before it, as a new route.
@@ -434,7 +434,10 @@ openAIP's answers are kept in `%LOCALAPPDATA%\SkyDemonConnect\openaip`,
 one file for each kind and country, a few MB for a large country, and
 asked for again after 28 days, an AIRAC cycle; until there is an answer,
 and offline, the names kept are used. Those fetched more than 90 days ago
-are deleted when SkyDemonConnect starts. SkyDemonConnect asks at most
+are deleted when SkyDemonConnect starts, as are files left over for a day
+from a write that broke off. A kind of a country of more than 50 pages of
+openAIP's, 50000 items, is used as kept and asked for again a day later,
+noted while SkyDemonConnect runs only. SkyDemonConnect asks at most
 once a second. After openAIP refused the key it asks nothing for an hour,
 as it does after openAIP's site blocked the request: the log then says
 so, with the title of the page that Cloudflare, which guards the site,
@@ -444,9 +447,10 @@ and nothing kept, the route has no names.
 
 The names are openAIP's data, © openAIP,
 [www.openaip.net](https://www.openaip.net), under its licence, which is
-CC BY-NC 4.0 (to be confirmed on openaip.net): non-commercial use, with
-attribution. SkyDemonConnect ships none of it: each user fetches it with
-their own key. SkyDemonConnect is not affiliated with openAIP.
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/):
+non-commercial use, with attribution. SkyDemonConnect ships none of it:
+each user fetches it with their own key. SkyDemonConnect is not
+affiliated with openAIP.
 
 ## Town names from GeoNames
 
@@ -542,10 +546,11 @@ GeoNames said too many requests came (429) after as long as it says, else
 connection or no answer within 30 seconds, or a download not done within
 15 minutes), or a download that broke off, it tries again after an hour,
 twice as long each time again, up to a day; a connection refused at once,
-as offline, is an error as above. A country GeoNames has no list of, or one
-that can't be used, e.g. larger than 128 MiB, is asked for again a day
-later; that is noted while SkyDemonConnect runs only, so after a restart
-it is asked for again.
+as offline, is an error as above. After a download that can't be
+written, e.g. to a full disk, it tries again after an hour. A country
+GeoNames has no list of, or one that can't be used, e.g. larger than
+128 MiB, is asked for again a day later; that is noted while
+SkyDemonConnect runs only, so after a restart it is asked for again.
 
 The lists are kept in `%LOCALAPPDATA%\SkyDemonConnect\geonames`, one file
 for each country, e.g. `AT.bin.gz`, and fetched again after 28 days; until
@@ -626,8 +631,9 @@ No alternate is set. A route whose aircraft isn't in it nor in SkyDemon's
 `Aircraft` folder leaves the type, the equipment, the speed and the times
 for you to fill in. The aircraft needs a registration of at most 7
 characters without its dash, for the callsign, and a route with more than
-about 100 points is too long for the form's link: SkyDemonConnect says so
-instead of opening it.
+about 100 points is too long for the form's link, as one with more than
+about 90 is for [SimBrief's](#planning-in-simbrief), whose link has the
+positions to the second: SkyDemonConnect says so instead of opening it.
 
 ## Planning in SimBrief
 
@@ -661,8 +667,8 @@ SimBrief plans the rest itself, e.g. the alternate, the fuel and the
 speed, and may change the altitude, e.g. 2300 ft to 3500 ft. Its own
 prefile on VATSIM takes its plan's values, with the equipment and the
 registration of SimBrief's airframe for the type and the points without
-DCT between them. To file on VATSIM, use **File on
-VATSIM**: it takes the sim's equipment, the registration, SkyDemon's
+DCT between them. To file on VATSIM, use **File on VATSIM**: it takes
+the equipment and the registration of SkyDemon's aircraft, SkyDemon's
 times, the fuel's endurance and the altitude. Plan in SimBrief is for
 SimBrief's plan and Navigraph Charts; a SimBrief airframe set up for the
 aircraft makes SimBrief's own prefile closer. A second tap within 5

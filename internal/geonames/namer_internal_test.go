@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/places"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 // errOffline is a fetch's error without a back-off.
@@ -215,7 +217,7 @@ func TestNames(t *testing.T) {
 	f.err = errOffline
 
 	towns, wait = n.Names(t.Context(), t.Context(), points)
-	if towns[1].Name != "Talheim im Tale" || wait != retryLater || len(f.requests()) != 2 {
+	if towns[1].Name != "Talheim im Tale" || wait != throttle.RetryLater || len(f.requests()) != 2 {
 		t.Errorf("stale %+v, %s, asked %v", towns, wait, f.requests())
 	}
 
@@ -244,6 +246,32 @@ func TestKept(t *testing.T) {
 	if got := n.Kept([]Point{talheim()}); got[0].Name != "Talheim im Tale" ||
 		len(f.requests()) != 0 {
 		t.Errorf("kept %+v, asked %v", got, f.requests())
+	}
+}
+
+// Places kept with a time ahead, by a clock that was wrong when they were
+// fetched, aren't fresh: they are fetched again.
+func TestNamesFetchedAhead(t *testing.T) {
+	t.Parallel()
+
+	n, clk, f := testNamer(t, []places.Place{seat()})
+
+	_, err := n.cache.Put("AT", townDump())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ahead := clk.now().Add(365 * 24 * time.Hour)
+
+	err = os.Chtimes(n.cache.path("AT"), ahead, ahead)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	towns, wait := n.Names(t.Context(), t.Context(), []Point{talheim()})
+	if towns[0].Name != "Talheim im Tale" || wait != 0 ||
+		!slices.Equal(f.requests(), []string{"AT"}) {
+		t.Errorf("%+v, %s, asked %v", towns, wait, f.requests())
 	}
 }
 
@@ -360,7 +388,7 @@ func TestNamesFails(t *testing.T) {
 	// A back-off of a second waits a minute.
 	f.backoff = time.Second
 
-	if _, wait := n.Names(t.Context(), t.Context(), points); wait != minRetry {
+	if _, wait := n.Names(t.Context(), t.Context(), points); wait != throttle.MinRetry {
 		t.Errorf("short back-off %s", wait)
 	}
 

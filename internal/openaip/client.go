@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 const (
@@ -92,16 +93,12 @@ type Client struct {
 	key       *secret
 	userAgent string
 	http      *http.Client
-	// now and sleep are time.Now and sleepCtx, a test's fakes.
-	now   func() time.Time
-	sleep func(context.Context, time.Duration) error
+	// now is time.Now, a test's clock, as gate's.
+	now  func() time.Time
+	gate *throttle.Gate
 
+	// mu makes the requests one at a time.
 	mu sync.Mutex
-	// last is when the last request was sent.
-	last time.Time
-	// until is when the back-off after err ends.
-	until time.Time
-	err   error
 }
 
 // New returns a client with key that sends userAgent, e.g.
@@ -115,11 +112,8 @@ func New(key, userAgent string) *Client {
 		userAgent: userAgent,
 		http:      &http.Client{Timeout: timeout, CheckRedirect: noRedirects},
 		now:       time.Now,
-		sleep:     sleepCtx,
+		gate:      throttle.NewGate(requestGap, time.Now, throttle.Sleep),
 		mu:        sync.Mutex{},
-		last:      time.Time{},
-		until:     time.Time{},
-		err:       nil,
 	}
 }
 
@@ -127,19 +121,6 @@ func New(key, userAgent string) *Client {
 // to any host, also over plain HTTP, as it does with all but a few. The
 // redirect is then the answer, an error: see statusError.
 func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
-// sleepCtx sleeps for d, or until ctx is done.
-func sleepCtx(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("openAIP: %w", ctx.Err())
-	case <-t.C:
-		return nil
-	}
-}
 
 // List is endpoint's items in a country, by its ISO 3166-1 alpha-2 code,
 // of up to maxPages pages, an error with more. After ErrAuth or
@@ -153,8 +134,9 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.now().Before(c.until) {
-		return nil, c.err
+	err := c.gate.Err()
+	if err != nil {
+		return nil, err
 	}
 
 	var items []Item
@@ -186,12 +168,7 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 
 // Backoff is how long the client asks nothing more, after ErrAuth,
 // ErrBlocked or a RateLimitError, 0 when it asks.
-func (c *Client) Backoff() time.Duration {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	return max(c.until.Sub(c.now()), 0)
-}
+func (c *Client) Backoff() time.Duration { return c.gate.Backoff() }
 
 // backOff notes when to ask again after err, and returns err.
 func (c *Client) backOff(err error) error {
@@ -199,9 +176,9 @@ func (c *Client) backOff(err error) error {
 
 	switch {
 	case errors.As(err, &rate):
-		c.until, c.err = c.now().Add(rate.RetryAfter), err
+		c.gate.BackOff(rate.RetryAfter, err)
 	case errors.Is(err, ErrAuth), errors.Is(err, ErrBlocked):
-		c.until, c.err = c.now().Add(authBackoff), err
+		c.gate.BackOff(authBackoff, err)
 	}
 
 	return err
@@ -215,14 +192,10 @@ func (c *Client) page(
 	country string,
 	n int,
 ) ([]Item, int, error) {
-	if wait := requestGap - c.now().Sub(c.last); !c.last.IsZero() && wait > 0 {
-		err := c.sleep(ctx, wait)
-		if err != nil {
-			return nil, 0, err
-		}
+	err := c.gate.Wait(ctx)
+	if err != nil {
+		return nil, 0, err
 	}
-
-	c.last = c.now()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		listURL(c.base, endpoint, country, n), http.NoBody)

@@ -80,7 +80,7 @@ func TestRoundTrip(t *testing.T) {
 	}
 
 	for _, want := range list {
-		got, m, ok := p.Nearest(want.Lat, want.Lon, 10)
+		got, m, ok := nearest(p, want.Lat, want.Lon, 10)
 		if !ok || got.Name != want.Name || got.Country != want.Country ||
 			got.Kind != want.Kind || m > 0.01 {
 			t.Errorf("%q: %+v, %.2f m, %v", want.Name, got, m, ok)
@@ -281,9 +281,20 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// Nearest finds the nearest place within the distance, also across a
-// cell's edge, the antimeridian and a pole.
-func TestNearest(t *testing.T) {
+// nearest is the first of Within, of all countries, and how far it is;
+// false for none.
+func nearest(p *Places, lat, lon, maxM float64) (Place, float64, bool) {
+	near := p.Within(lat, lon, maxM, nil)
+	if len(near) == 0 {
+		return Place{}, 0, false
+	}
+
+	return near[0].Place, near[0].M, true
+}
+
+// Within finds the nearest place within the distance first, also across
+// a cell's edge, the antimeridian and a pole.
+func TestWithinNearest(t *testing.T) {
 	t.Parallel()
 
 	// Made-up places and points: a town 31 m from its place, the next
@@ -333,7 +344,7 @@ func TestNearest(t *testing.T) {
 		{"a negative distance", 50.1, 8.1, -1, "", 0},
 		{"capped", 0, 0, math.Inf(1), "", 0},
 	} {
-		got, m, ok := p.Nearest(tc.lat, tc.lon, tc.maxM)
+		got, m, ok := nearest(p, tc.lat, tc.lon, tc.maxM)
 		if got.Name != tc.want || ok != (tc.want != "") || math.Abs(m-tc.wantM) > 2 {
 			t.Errorf("%s: %q, %.1f m, %v", tc.name, got.Name, m, ok)
 		}
@@ -341,19 +352,19 @@ func TestNearest(t *testing.T) {
 
 	// Right at the pole, any longitude is the place's.
 	pole := loaded(t, []Place{place("Pol", 90, 45)})
-	if got, m, ok := pole.Nearest(90, -135, 0); !ok || got.Name != "Pol" || m > roundingM {
+	if got, m, ok := nearest(pole, 90, -135, 0); !ok || got.Name != "Pol" || m > roundingM {
 		t.Errorf("at the pole: %q, %.1f m, %v", got.Name, m, ok)
 	}
 
 	var none *Places
-	if _, _, ok := none.Nearest(50, 8, 1000); ok {
+	if _, _, ok := nearest(none, 50, 8, 1000); ok {
 		t.Error("nil places found one")
 	}
 }
 
-// Nearest finds what a look at every place finds, wherever the places
-// are.
-func TestNearestAll(t *testing.T) {
+// Within finds the nearest place a look at every place finds, wherever
+// the places are.
+func TestWithinNearestAll(t *testing.T) {
 	t.Parallel()
 
 	list := make([]Place, 0, 2000)
@@ -377,7 +388,7 @@ func TestNearestAll(t *testing.T) {
 			wantM = min(wantM, position.DistanceM(lat, lon, pl.Lat, pl.Lon))
 		}
 
-		_, dist, ok := p.Nearest(lat, lon, maxSearchM)
+		_, dist, ok := nearest(p, lat, lon, maxSearchM)
 		if ok {
 			found++
 		}
@@ -404,7 +415,7 @@ func TestOf(t *testing.T) {
 		t.Fatalf("%v, %+v", err, p)
 	}
 
-	if got, _, ok := p.Nearest(47.23456, 13.34567, 1); !ok || got.Name != "Moosbichl" ||
+	if got, _, ok := nearest(p, 47.23456, 13.34567, 1); !ok || got.Name != "Moosbichl" ||
 		got.Country != "AT" || got.Kind != KindSection {
 		t.Errorf("%+v, %v", got, ok)
 	}

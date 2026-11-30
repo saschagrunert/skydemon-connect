@@ -19,6 +19,7 @@ const Port = 49002
 const (
 	coordDecimals    = 6
 	altDecimals      = 1
+	vsDecimals       = 1
 	trackDecimals    = 2
 	speedDecimals    = 2
 	attitudeDecimals = 1
@@ -75,8 +76,8 @@ func XTRAFFIC(name string, t position.Traffic) string {
 		position.Round(t.Lon, coordDecimals),
 		altDecimals,
 		position.Round(t.AltM/position.FeetToMeters, altDecimals),
-		altDecimals,
-		position.Round(t.VSFpm, altDecimals),
+		vsDecimals,
+		position.Round(t.VSFpm, vsDecimals),
 		airborne,
 		trackDecimals,
 		position.RoundAngle(t.TrackTrue, trackDecimals),

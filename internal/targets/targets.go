@@ -270,7 +270,7 @@ func (r *Resolver) warnInside(targets List, nets []netip.Prefix) {
 
 		r.warned[t] = true
 		r.log.Printf("udp: warning: %s also gets auto's broadcasts to %s, so every position "+
-			"twice; leave it out, or auto, see the README's Tablets and phones", t, nets[i])
+			"twice; leave it out, or auto, see docs/reference.md, Sending to a tablet", t, nets[i])
 	}
 }
 

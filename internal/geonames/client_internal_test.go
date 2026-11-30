@@ -1,17 +1,23 @@
 package geonames
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 // server serves GeoNames' dumps with answer, counting the requests and
@@ -85,7 +91,7 @@ func (c *clock) add(d time.Duration) {
 func testClient(s *server) (*Client, *clock) {
 	c := New(s.URL+"/", "SkyDemonConnect/test")
 	clk := &clock{mu: sync.Mutex{}, t: time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC), slept: nil}
-	c.now, c.sleep = clk.now, clk.sleep
+	c.now, c.gate = clk.now, throttle.NewGate(requestGap, clk.now, clk.sleep)
 
 	return c, clk
 }
@@ -220,9 +226,9 @@ func TestCountryBacksOff(t *testing.T) {
 		wait   time.Duration
 	}{
 		{"429", http.StatusTooManyRequests, "120", 2 * time.Minute},
-		{"429 without a Retry-After", http.StatusTooManyRequests, "", rateBackoff},
+		{"429 without a Retry-After", http.StatusTooManyRequests, "", throttle.RateBackoff},
 		{"429 by date", http.StatusTooManyRequests, "Sun, 29 Nov 2026 12:10:00 GMT", 10 * time.Minute},
-		{"429 for long", http.StatusTooManyRequests, "99999999999", maxRetryAfter},
+		{"429 for long", http.StatusTooManyRequests, "99999999999", throttle.MaxRetryAfter},
 		{"403", http.StatusForbidden, "", blockedBackoff},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -344,30 +350,74 @@ func TestCountrySlow(t *testing.T) {
 	}
 }
 
-// A Retry-After is a number of seconds or a date, at least a second, at
-// most maxRetryAfter; without one, or one that isn't, rateBackoff.
-func TestRetryAfter(t *testing.T) {
+// Only an answer that breaks off is errBroken, as on a slow link; a write
+// that fails, e.g. on a full disk, isn't the link's.
+func TestCopyBody(t *testing.T) {
 	t.Parallel()
 
-	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-
 	for _, tc := range []struct {
-		header string
-		want   time.Duration
+		name   string
+		w      io.Writer
+		body   io.Reader
+		limit  int64
+		text   string
+		err    error
+		broken bool
 	}{
-		{"120", 2 * time.Minute},
-		{" 120 ", 2 * time.Minute},
-		{"0", time.Second},
-		{"-5", time.Second},
-		{"99999999999", maxRetryAfter},
-		{"Sun, 29 Nov 2026 12:10:00 GMT", 10 * time.Minute},
-		{"Sun, 29 Nov 2026 11:00:00 GMT", time.Second},
-		{"Tue, 29 Dec 2026 12:00:00 GMT", maxRetryAfter},
-		{"", rateBackoff},
-		{"soon", rateBackoff},
+		{"whole", &bytes.Buffer{}, strings.NewReader("PK zip"), 10, "PK zip", nil, false},
+		{"up to the limit", &bytes.Buffer{}, strings.NewReader("PK zip"), 3, "PK ", nil, false},
+		{"broken off", &bytes.Buffer{}, iotest.ErrReader(errReset), 10, "", errReset, true},
+		{"full disk", fullDisk{}, strings.NewReader("PK zip"), 10, "", errFull, false},
 	} {
-		if got := retryAfter(tc.header, now); got != tc.want {
-			t.Errorf("%q: %s, want %s", tc.header, got, tc.want)
+		n, err := copyBody(tc.w, tc.body, tc.limit)
+		if n != int64(len(tc.text)) || !errors.Is(err, tc.err) ||
+			(err == nil) != (tc.err == nil) || errors.Is(err, errBroken) != tc.broken ||
+			slow(err) != tc.broken ||
+			errors.Is(err, errUnwritten) != errors.Is(tc.err, errFull) {
+			t.Errorf("%s: %d bytes, %v", tc.name, n, err)
+		}
+
+		if b, ok := tc.w.(*bytes.Buffer); ok && b.String() != tc.text {
+			t.Errorf("%s: wrote %q", tc.name, b.String())
 		}
 	}
 }
+
+// A download that can't be written, here into a folder that isn't there,
+// as to a full disk, makes the client wait an hour, each time again, not
+// longer, so that a disk freed is used within the hour.
+func TestCountryUnwritten(t *testing.T) {
+	t.Parallel()
+
+	s := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("PK"))
+	})
+	c, clk := testClient(s)
+	dir := filepath.Join(t.TempDir(), "missing")
+
+	for i := range 2 {
+		_, err := c.Country(t.Context(), "AT", dir)
+		if !errors.Is(err, errBackOff) || !strings.Contains(err.Error(), "can't be written") ||
+			c.Backoff() != unwrittenBackoff {
+			t.Errorf("%v, back-off %s", err, c.Backoff())
+		}
+
+		// Meanwhile nothing is asked.
+		_, err = c.Country(t.Context(), "AT", dir)
+		if !errors.Is(err, errBackOff) || s.count() != i+1 {
+			t.Errorf("during the back-off: %v, %d requests", err, s.count())
+		}
+
+		clk.add(unwrittenBackoff)
+	}
+}
+
+var (
+	errReset = errors.New("connection reset by peer")
+	errFull  = errors.New("no space left on device")
+)
+
+// fullDisk is a file on a full disk.
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errFull }

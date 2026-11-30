@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 const (
@@ -23,11 +24,6 @@ const (
 	// another country is, less, for a town to be taken as in both, as near
 	// a border: about as near, not merely the next country over.
 	borderM = 3000
-	// retryLater is when to fetch again after an error without a
-	// back-off, e.g. offline; minRetry the least wait, also after a
-	// back-off of a second. As openAIP's.
-	retryLater = 5 * time.Minute
-	minRetry   = time.Minute
 	// noListFor is how long a country GeoNames has no list of, or a
 	// list that can't be used of, isn't asked for again.
 	noListFor = 24 * time.Hour
@@ -67,6 +63,8 @@ type Namer struct {
 	log     *log.Logger
 	// now is time.Now, a test's clock.
 	now func() time.Time
+	// lastErr tells the last naming's error, "" for none.
+	lastErr throttle.Changes
 
 	mu sync.Mutex
 	// lists are the countries' places read, by their codes.
@@ -74,8 +72,6 @@ type Namer struct {
 	// noList is until when a country GeoNames has no list of isn't asked
 	// for.
 	noList map[string]time.Time
-	// lastErr is the text of the last naming's error, "" for none.
-	lastErr string
 }
 
 // list is a country's places, and when they were fetched.
@@ -89,7 +85,8 @@ type list struct {
 func NewNamer(bundled *places.Places, c *Client, cache *Cache, l *log.Logger) *Namer {
 	n := &Namer{
 		bundled: bundled, client: nil, cache: cache, log: l, now: time.Now,
-		mu: sync.Mutex{}, lists: map[string]list{}, noList: map[string]time.Time{}, lastErr: "",
+		lastErr: throttle.Changes{}, mu: sync.Mutex{}, lists: map[string]list{},
+		noList: map[string]time.Time{},
 	}
 
 	// Without a client nothing is fetched: a nil *Client isn't a nil
@@ -135,15 +132,15 @@ func (n *Namer) Kept(points []Point) []Town {
 // before naming them again, 0 once all are. Fetches run until app is
 // done, countries are fetched until ctx is, e.g. for a newer route. A
 // route without towns fetches nothing. After a back-off, see stops, or
-// with ctx done, the rest are as kept, if they are, and the wait is the
-// client's back-off, else retryLater; with ctx done it is 0.
+// with ctx done, the rest are as kept, if they are, and the wait is
+// throttle.Retry's of the client's back-off; with ctx done it is 0.
 func (n *Namer) Names(app, ctx context.Context, points []Point) ([]Town, time.Duration) {
 	countries := n.countriesOf(points)
 	failed := n.updateAll(app, ctx, countries)
 	towns := n.Local(points)
 
 	if len(failed) == 0 {
-		n.failed("")
+		n.lastErr.Changed("")
 	}
 
 	// Stopping, there is no one to tell, nor a reason to try again.
@@ -151,12 +148,7 @@ func (n *Namer) Names(app, ctx context.Context, points []Point) ([]Town, time.Du
 		return towns, 0
 	}
 
-	retry := n.client.Backoff()
-	if retry <= 0 {
-		retry = retryLater
-	}
-
-	retry = max(retry, minRetry)
+	retry := throttle.Retry(n.client.Backoff())
 
 	using := "the places kept"
 	if !n.allKept(countries) {
@@ -164,7 +156,7 @@ func (n *Namer) Names(app, ctx context.Context, points []Point) ([]Town, time.Du
 	}
 
 	text := strings.ReplaceAll(errors.Join(failed...).Error(), "\n", "; ")
-	if n.failed(text) {
+	if n.lastErr.Changed(text) {
 		n.log.Printf("route: town names from GeoNames: %s; using %s, trying again in %s",
 			text, using, retry.Round(time.Second))
 	}
@@ -201,10 +193,7 @@ func (n *Namer) updateAll(app, ctx context.Context, countries []string) []error 
 			continue
 		}
 
-		if !slices.ContainsFunc(failed, func(e error) bool { return e.Error() == err.Error() }) {
-			failed = append(failed, err)
-		}
-
+		failed = throttle.AppendNew(failed, err)
 		stopped = stopped || stops(err)
 	}
 
@@ -217,21 +206,10 @@ func stops(err error) bool {
 		errors.Is(err, context.DeadlineExceeded)
 }
 
-// failed notes the error text of the last naming, "" for none, and
-// reports whether it is another than before.
-func (n *Namer) failed(text string) bool {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	changed := text != n.lastErr
-	n.lastErr = text
-
-	return changed
-}
-
 // update makes a country's places read fresh, kept or else fetched
 // unless offline: an error is the fetch's, and the places kept, if any,
-// stay.
+// stay. Places fetched at a time ahead, by a clock that was wrong then,
+// aren't fresh.
 func (n *Namer) update(ctx context.Context, country string, offline bool) error {
 	n.read(country)
 
@@ -240,7 +218,7 @@ func (n *Namer) update(ctx context.Context, country string, offline bool) error 
 	until := n.noList[country]
 	n.mu.Unlock()
 
-	if ok && n.now().Sub(kept.fetched) < FreshFor || offline || n.now().Before(until) ||
+	if ok && throttle.Fresh(kept.fetched, n.now(), FreshFor) || offline || n.now().Before(until) ||
 		n.client == nil {
 		return nil
 	}

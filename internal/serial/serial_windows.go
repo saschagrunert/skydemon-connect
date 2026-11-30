@@ -3,6 +3,7 @@
 package serial
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -71,16 +72,34 @@ func (p *port) Write(b []byte) (int, error) {
 	var n uint32
 
 	err := syscall.WriteFile(p.h, b, &n, nil)
-	if err != nil {
-		return int(n), fmt.Errorf("write: %w", err)
+
+	return written(int(n), len(b), err)
+}
+
+// Windows' errors of a write that timed out, ERROR_SEM_TIMEOUT and
+// ERROR_TIMEOUT: some USB serial and Bluetooth SPP drivers fail the write
+// so, where others complete it with fewer bytes.
+const (
+	errSemTimeout syscall.Errno = 121
+	errTimeout    syscall.Errno = 1460
+)
+
+// written is the outcome of a write of n of want bytes that ended with
+// err. One that timed out, with fewer bytes or with a timeout's error, is
+// io.ErrShortWrite, which reopening counts as a timeout, not a lost port.
+func written(n, want int, err error) (int, error) {
+	switch {
+	case errors.Is(err, errSemTimeout), errors.Is(err, errTimeout):
+		return n, fmt.Errorf("write: %w (timeout: %w)", io.ErrShortWrite, err)
+	case err != nil:
+		return n, fmt.Errorf("write: %w", err)
+	case n < want:
+		// A write timeout completes the write successfully, with fewer
+		// bytes.
+		return n, fmt.Errorf("write: %w (timeout)", io.ErrShortWrite)
 	}
 
-	// A write timeout completes the write successfully, with fewer bytes.
-	if int(n) < len(b) {
-		return int(n), fmt.Errorf("write: %w (timeout)", io.ErrShortWrite)
-	}
-
-	return int(n), nil
+	return n, nil
 }
 
 func (p *port) Close() error {

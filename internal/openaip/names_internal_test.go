@@ -1,6 +1,7 @@
 package openaip
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 var errOffline = errors.New("offline")
@@ -34,6 +36,17 @@ func TestIdentOf(t *testing.T) {
 		{"Mühlwiese", "MUHLW"},
 		{"ÄÖÜ ß", "AOUSS"},
 		{"Žatec", "ZATEC"},
+		// Romanian's comma below, Icelandic's eth, the Baltic languages'
+		// macrons, dots, ogoneks and cedillas, Maltese's dots and h.
+		{"Brașov", "BRASO"},
+		{"ȘȚ șț", "STST"},
+		{"Ðð", "DD"},
+		{"Āā Ēē Īī Ūū", "AAEEI"},
+		{"Ėė Įį Ųų", "EEIIU"},
+		{"Ģģ Ķķ Ļļ Ņņ", "GGKKL"},
+		{"Ħħ Ġġ Ċċ", "HHGGC"},
+		{"Ķekava", "KEKAV"},
+		{"Ħamrun", "HAMRU"},
 		{"AUTOBAHNKREUZ 3", "AUTO3"},
 		{"TOWER 12", "TOW12"},
 		{"ECHO (EDQD)", "E"},
@@ -125,7 +138,9 @@ func testAirports() []position.Airport {
 func testNamer(lister lister, cache *Cache, l *log.Logger) *Namer {
 	return &Namer{
 		client: lister, cache: cache, log: l, airports: testAirports,
-		mu: sync.Mutex{}, lastErr: "", lastNames: nil, lastPoints: "",
+		now:     func() time.Time { return cache.now() },
+		lastErr: throttle.Changes{}, mu: sync.Mutex{}, lastNames: nil, lastPoints: "",
+		tooLarge: map[need]time.Time{},
 	}
 }
 
@@ -270,6 +285,29 @@ func TestNames(t *testing.T) {
 	if lister.calls != 3 {
 		t.Errorf("%d requests", lister.calls)
 	}
+	// Their files are kept read; none once a route needs none.
+	if got := len(cache.read); got != 3 {
+		t.Errorf("%d files kept read", got)
+	}
+
+	n.Kept([]Point{{Lat: 50.1, Lon: 8.6, Type: "Town"}})
+
+	if got := len(cache.read); got != 0 {
+		t.Errorf("%d files kept read after a route without any", got)
+	}
+
+	// Names for a route since replaced, thrown away, leave the newer
+	// route's files read.
+	checkNames(t, n.Kept(testPoints()))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	n.Names(t.Context(), ctx, []Point{{Lat: 50.1, Lon: 8.6, Type: "Town"}})
+
+	if got := len(cache.read); got != 3 {
+		t.Errorf("%d files kept read after names thrown away", got)
+	}
 }
 
 // A point of the pilot's own, one SkyDemon has on a town or one of the
@@ -397,7 +435,7 @@ func TestNamesFailing(t *testing.T) {
 
 	got, retry := n.Names(t.Context(), t.Context(), testPoints())
 	// Each country is tried: one failing may be the only one.
-	if len(got) != 8 || got[0] != (Name{}) || lister.calls != 3 || retry != retryLater ||
+	if len(got) != 8 || got[0] != (Name{}) || lister.calls != 3 || retry != throttle.RetryLater ||
 		!strings.Contains(out.String(),
 			"names from openAIP: offline; using those kept only, trying again in 5m0s") {
 		t.Errorf("%d requests, names %+v:\n%s", lister.calls, got, out)
@@ -468,6 +506,15 @@ func TestCache(t *testing.T) {
 		t.Error("kept for no country")
 	}
 
+	// Fetched ahead of now, by a clock that was wrong: not fresh.
+	clock.add(-time.Hour)
+
+	if _, fresh, ok := c.Get(Airports, south); fresh || !ok {
+		t.Errorf("fetched ahead: fresh %v, kept %v", fresh, ok)
+	}
+
+	clock.add(time.Hour)
+
 	for _, tc := range []struct {
 		after        time.Duration
 		fresh, found bool
@@ -501,11 +548,13 @@ func TestCache(t *testing.T) {
 
 	// Countries fetched longer than KeepFor ago go, others stay, as do
 	// files not the cache's; the tiles of an earlier version go, whenever
-	// fetched.
+	// fetched, as do files being written left over for a day.
 	other := filepath.Join(dir, "openaip", "notes.txt")
 	tile := filepath.Join(dir, "openaip", "reporting-points_51.25_-12.00.json.gz")
+	leftOver := c.path(Airports, "DE") + ".123.tmp"
+	written := c.path(Navaids, "DE") + ".456.tmp"
 
-	for _, path := range []string{other, tile} {
+	for _, path := range []string{other, tile, leftOver, written} {
 		err = os.WriteFile(path, nil, 0o600)
 		if err != nil {
 			t.Fatal(err)
@@ -525,13 +574,16 @@ func TestCache(t *testing.T) {
 	touch(c.path(Airports, south), old)
 	touch(other, old)
 	touch(c.path(Navaids, south), clock.now().Add(-KeepFor+time.Hour))
+	touch(leftOver, clock.now().Add(-partsFor-time.Hour))
+	touch(written, clock.now().Add(-time.Minute))
 
-	if n := c.Prune(); n != 2 {
+	if n := c.Prune(); n != 3 {
 		t.Errorf("pruned %d", n)
 	}
 
 	for path, want := range map[string]bool{
 		c.path(Airports, south): false, c.path(Navaids, south): true, other: true, tile: false,
+		leftOver: false, written: true,
 	} {
 		_, err := os.Stat(path)
 		if (err == nil) != want {
@@ -553,6 +605,130 @@ func TestCache(t *testing.T) {
 	}
 }
 
+// A file is read once while it doesn't change, here by its time and
+// size, and again once it does; one written is kept as read.
+func TestCacheReadOnce(t *testing.T) {
+	t.Parallel()
+
+	c := NewCache(t.TempDir())
+
+	err := c.Put(Airports, testCountry, []Item{{ID: "1", Name: "A", Lat: 50.1, Lon: 8.6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := c.path(Airports, testCountry)
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.WriteFile(path, bytes.Repeat([]byte("x"), int(info.Size())), 0o600)
+	if err == nil {
+		err = os.Chtimes(path, info.ModTime(), info.ModTime())
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if items, fresh, ok := c.Get(Airports, testCountry); !ok || !fresh || len(items) != 1 {
+		t.Errorf("read again: %+v, %v", items, ok)
+	}
+
+	// Kept while a route needs it, read anew once none does.
+	key := need{ep: Airports, country: testCountry}
+	c.retain([]need{key, {ep: Navaids, country: testCountry}})
+
+	if _, _, ok := c.Get(Airports, testCountry); !ok {
+		t.Error("needed, read again")
+	}
+
+	c.retain([]need{{ep: Navaids, country: testCountry}})
+
+	if _, _, ok := c.Get(Airports, testCountry); ok {
+		t.Error("not needed, still kept")
+	}
+
+	err = c.Put(Airports, testCountry, []Item{{ID: "1", Name: "A", Lat: 50.1, Lon: 8.6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info, err = os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Of the same size, but another time: read anew.
+	later := info.ModTime().Add(time.Second)
+
+	err = os.WriteFile(path, bytes.Repeat([]byte("x"), int(info.Size())), 0o600)
+	if err == nil {
+		err = os.Chtimes(path, later, later)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, ok := c.Get(Airports, testCountry); ok {
+		t.Error("changed file not read again")
+	}
+
+	// Gone, it is gone.
+	err = c.Put(Airports, testCountry, nil)
+	if err == nil {
+		err = os.Remove(path)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, ok := c.Get(Airports, testCountry); ok {
+		t.Error("removed file read")
+	}
+}
+
+// A country of more than maxPages pages isn't asked for again for a day,
+// nor taken as an error to try again soon for: it would be as large.
+func TestNamesTooLarge(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	lister := &fakeLister{
+		mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0,
+		failFor: map[string]error{testCountry: errTooManyPages}, onList: nil, asked: nil,
+	}
+	cache := NewCache(t.TempDir())
+	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
+	cache.now = clock.now
+	n := testNamer(lister, cache, l)
+
+	for _, tc := range []struct {
+		after time.Duration
+		calls int
+	}{
+		{0, 3},
+		{tooLargeFor - time.Second, 3},
+		{time.Second, 6},
+	} {
+		clock.add(tc.after)
+
+		names, retry := n.Names(t.Context(), t.Context(), testPoints())
+		if retry != 0 || names[0] != (Name{}) || lister.calls != tc.calls {
+			t.Errorf("after %s: %d requests, trying again in %s", tc.after, lister.calls, retry)
+		}
+	}
+
+	if strings.Count(out.String(), "more than 50 pages; using those kept of it, "+
+		"asking again in 24h0m0s") != 6 {
+		t.Errorf("log:\n%s", out)
+	}
+}
+
 // However short openAIP's back-off, names are asked for again a minute
 // later at the earliest, and an error is logged once until another comes,
 // or until the names came.
@@ -570,7 +746,7 @@ func TestNamesRetry(t *testing.T) {
 	n := testNamer(lister, NewCache(""), l)
 
 	for range 3 {
-		if _, retry := n.Names(t.Context(), t.Context(), testPoints()); retry != minRetry {
+		if _, retry := n.Names(t.Context(), t.Context(), testPoints()); retry != throttle.MinRetry {
 			t.Errorf("trying again in %s", retry)
 		}
 	}
