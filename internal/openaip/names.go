@@ -563,6 +563,14 @@ func CleanName(s string) string { return cleanName(s) }
 // GeoNames, to get idents alike.
 func Ident(name string) string { return identOf(cleanName(name)) }
 
+// DropsLetter reports whether Ident leaves out a letter of name, outside
+// brackets: one that folds to none of A-Z, e.g. Ɣ, or one of another
+// script, e.g. Cyrillic.
+func DropsLetter(name string) bool {
+	return strings.ContainsFunc(fold(strings.ToUpper(dropBrackets(cleanName(name)))),
+		func(r rune) bool { return unicode.IsLetter(r) && !isIdentRune(r) })
+}
+
 // cleanName is a name on one line, without control characters, of at
 // most maxName characters.
 func cleanName(s string) string { return oneLine(s, maxName) }
@@ -654,23 +662,74 @@ func dropBrackets(s string) string {
 	return b.String()
 }
 
-// fold replaces the capital letters of European alphabets with A-Z.
+// fold replaces the capital letters of Latin alphabets with A-Z, see
+// folds.
 func fold(s string) string { return folder.Replace(s) }
 
 // folder is fold's: made once, as fold runs for each place of a GeoNames
 // dump, also of a large country.
 //
 //nolint:gochecknoglobals // made once, read only
-var folder = strings.NewReplacer(
-	"À", "A", "Á", "A", "Â", "A", "Ã", "A", "Ä", "A", "Å", "A", "Ą", "A", "Ă", "A", "Ā", "A",
-	"Æ", "AE", "Ç", "C", "Ć", "C", "Č", "C", "Ċ", "C", "Ď", "D", "Đ", "D", "Ð", "D",
-	"È", "E", "É", "E", "Ê", "E", "Ë", "E", "Ę", "E", "Ě", "E", "Ē", "E", "Ė", "E",
-	"Ğ", "G", "Ģ", "G", "Ġ", "G", "Ħ", "H",
-	"Ì", "I", "Í", "I", "Î", "I", "Ï", "I", "İ", "I", "Ī", "I", "Į", "I", "Ķ", "K",
-	"Ł", "L", "Ľ", "L", "Ĺ", "L", "Ļ", "L", "Ñ", "N", "Ń", "N", "Ň", "N", "Ņ", "N",
-	"Ò", "O", "Ó", "O", "Ô", "O", "Õ", "O", "Ö", "O", "Ø", "O", "Ő", "O", "Œ", "OE",
-	"Ř", "R", "Ŕ", "R", "Ś", "S", "Š", "S", "Ş", "S", "Ș", "S", "ß", "SS", "ẞ", "SS",
-	"Ť", "T", "Ţ", "T", "Ț", "T", "Þ", "TH",
-	"Ù", "U", "Ú", "U", "Û", "U", "Ü", "U", "Ů", "U", "Ű", "U", "Ū", "U", "Ų", "U",
-	"Ý", "Y", "Ÿ", "Y", "Ź", "Z", "Ż", "Z", "Ž", "Z",
-)
+var folder = newFolder()
+
+// folds are the capital letters of Latin alphabets, those of U+00C0 to
+// U+024F and U+1E00 to U+1EFF, e.g. Vietnamese's and the dots and lines
+// below of transliterations, by what of A-Z they fold to. fold runs
+// after strings.ToUpper, which leaves a letter without a capital as it
+// is, e.g. ß: such are here as they are. Letters that are none of A-Z,
+// e.g. Ʒ (ezh), aren't folded, and an ident leaves them out;
+// TestFoldLatin lists them.
+func folds() []struct{ to, from string } {
+	return []struct{ to, from string }{
+		// Ə, Azerbaijani's schwa, as in English names, e.g. Ganja.
+		{"A", "ÀÁÂÃÄÅĀĂĄǍǞǠǺȀȂȦȺƏḀẚẠẢẤẦẨẪẬẮẰẲẴẶ"},
+		{"AE", "ÆǢǼ"},
+		{"B", "ƁƂɃḂḄḆ"},
+		{"C", "ÇĆĈĊČƇȻḈ"},
+		{"D", "ĎĐÐƉƊƋȡḊḌḎḐḒ"},
+		{"DZ", "ǄǱ"},
+		{"E", "ÈÉÊËĒĔĖĘĚƎƐȄȆȨɆḔḖḘḚḜẸẺẼẾỀỂỄỆ"},
+		{"F", "ƑḞ"},
+		{"G", "ĜĞĠĢƓǤǦǴḠ"},
+		{"H", "ĤĦȞḢḤḦḨḪẖ"},
+		{"I", "ÌÍÎÏĨĪĬĮİƖƗǏȈȊḬḮỈỊ"},
+		{"IJ", "Ĳ"},
+		{"J", "ĴǰȷɈ"},
+		{"K", "ĶƘǨḰḲḴ"},
+		{"L", "ĹĻĽĿŁȴȽḶḸḺḼ"},
+		{"LJ", "Ǉ"},
+		{"LL", "Ỻ"},
+		{"M", "ḾṀṂ"},
+		{"N", "ÑŃŅŇŉŊƝǸȠȵṄṆṈṊ"},
+		{"NJ", "Ǌ"},
+		{"O", "ÒÓÔÕÖØŌŎŐƆƟƠǑǪǬǾȌȎȪȬȮȰṌṎṐṒỌỎỐỒỔỖỘỚỜỞỠỢ"},
+		{"OE", "Œ"},
+		{"OU", "Ȣ"},
+		{"P", "ƤṔṖ"},
+		{"Q", "Ɋ"},
+		{"R", "ŔŖŘƦȐȒɌṘṚṜṞ"},
+		{"S", "ŚŜŞŠȘⱾṠṢṤṦṨẜẝ"},
+		{"SS", "ßẞ"},
+		{"T", "ŢŤŦƫƬƮȚȶȾṪṬṮṰẗ"},
+		{"TH", "Þ"},
+		{"U", "ÙÚÛÜŨŪŬŮŰŲƯǓǕǗǙǛȔȖɄṲṴṶṸṺỤỦỨỪỬỮỰ"},
+		{"V", "ƲṼṾỼ"},
+		{"W", "ŴẀẂẄẆẈẘ"},
+		{"X", "ẊẌ"},
+		{"Y", "ÝŶŸƳȲɎẎẙỲỴỶỸỾ"},
+		{"Z", "ŹŻŽƵȤⱿẐẒẔ"},
+	}
+}
+
+// newFolder is a replacer of each letter of folds with what it folds to.
+func newFolder() *strings.Replacer {
+	var pairs []string
+
+	for _, f := range folds() {
+		for _, r := range f.from {
+			pairs = append(pairs, string(r), f.to)
+		}
+	}
+
+	return strings.NewReplacer(pairs...)
+}

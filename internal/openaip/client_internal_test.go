@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,8 +14,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/places"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
@@ -58,7 +61,7 @@ func (s *stub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.t.Errorf("User-Agent %q", r.Header.Get("User-Agent"))
 	case query.Get("limit") != "1000" || query.Get("page") == "" ||
 		query.Get("fields") != fieldsOf(Endpoint(strings.TrimPrefix(r.URL.Path, "/api/"))) ||
-		!isCountry(query.Get("country")):
+		!places.IsCountry(query.Get("country")):
 		s.t.Errorf("query %s", r.URL.RawQuery)
 	case query.Has("bbox") || query.Has("pos") || query.Has("dist"):
 		s.t.Errorf("an area asked for: %s", r.URL.RawQuery)
@@ -469,6 +472,162 @@ func TestListTooManyPages(t *testing.T) {
 	if !errors.Is(err, errTooManyPages) || items != nil || s.requests.Load() != maxPages ||
 		c.Backoff() != 0 {
 		t.Errorf("%d items, %d requests, error %v", len(items), s.requests.Load(), err)
+	}
+}
+
+// A request failing, the next List goes on from its page, within
+// resumeFor, with the pages before counted; after it, from the first.
+func TestListResume(t *testing.T) {
+	t.Parallel()
+
+	var fail atomic.Int32
+
+	s := &stub{t: t}
+	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Query().Get("page") == "2" && fail.Add(-1) >= 0 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+
+			return true
+		}
+
+		return false
+	}
+
+	c, clock := testClient(t, s)
+	pagesAsked := func() string {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		out := make([]string, 0, len(s.queries))
+		for _, q := range s.queries {
+			query, _ := url.ParseQuery(q)
+			out = append(out, query.Get("page"))
+		}
+
+		return strings.Join(out, ",")
+	}
+
+	for _, tc := range []struct {
+		name  string
+		fails int32
+		after time.Duration
+		pages string
+	}{
+		{"failing", 1, 0, "1,2"},
+		{"resumed", 0, time.Minute, "1,2,2"},
+		{"failing again", 1, 0, "1,2,2,1,2"},
+		{"too late", 0, resumeFor, "1,2,2,1,2,1,2"},
+	} {
+		fail.Store(tc.fails)
+		clock.add(tc.after)
+
+		items, err := c.List(t.Context(), Airports, testCountry)
+		if (err != nil) != (tc.fails > 0) || pagesAsked() != tc.pages ||
+			err == nil && names(items) != "TESTHAUSEN,Mühlwiese Strip,NORDFELD,OTHERFELD" {
+			t.Errorf("%s: items %s, error %v, pages %s", tc.name, names(items), err, pagesAsked())
+		}
+	}
+
+	// Of other countries, pages too old go.
+	fail.Store(1)
+
+	_, _ = c.List(t.Context(), Airports, testCountry)
+
+	clock.add(resumeFor)
+
+	_, _ = c.List(t.Context(), Navaids, testCountry)
+
+	if len(c.partial) != 0 {
+		t.Errorf("kept %+v", c.partial)
+	}
+}
+
+// Pages kept go resumeFor after they were kept, also without a List to
+// drop them, but not those kept anew of a try started later.
+func TestListPartialDropped(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		c := New(testKey, "SkyDemonConnect/test")
+		large := need{ep: ReportingPoints, country: "US"}
+		none := need{ep: Airports, country: testCountry}
+		kept := func(key need) bool {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+
+			_, ok := c.partial[key]
+
+			return ok
+		}
+
+		c.mu.Lock()
+		c.keep(large, pages{items: make([]Item, 1000), requests: 1, next: 2, since: time.Now()})
+		c.keep(none, pages{items: nil, requests: 0, next: 1, since: time.Time{}})
+		c.mu.Unlock()
+
+		if !kept(large) || kept(none) {
+			t.Errorf("kept US %v, DE without pages %v", kept(large), kept(none))
+		}
+
+		time.Sleep(resumeFor / 2)
+
+		// Taken and started anew, kept again.
+		c.mu.Lock()
+		got := c.resume(large)
+		got.since = time.Now()
+		c.keep(large, got)
+		c.mu.Unlock()
+
+		time.Sleep(resumeFor / 2)
+		synctest.Wait()
+
+		if !kept(large) {
+			t.Error("pages of a later try dropped by an earlier one's time")
+		}
+
+		time.Sleep(resumeFor / 2)
+		synctest.Wait()
+
+		if kept(large) {
+			t.Error("pages kept past resumeFor")
+		}
+	})
+}
+
+// Pages got before a request failed count towards maxPages.
+func TestListResumeTooMany(t *testing.T) {
+	t.Parallel()
+
+	var requests atomic.Int32
+
+	s := &stub{t: t}
+	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if requests.Add(1) == 10 {
+			w.WriteHeader(http.StatusBadGateway)
+
+			return true
+		}
+
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"limit":1000,"totalCount":100000,"totalPages":100,"page":%d,`+
+			`"items":[{"name":"A","geometry":{"coordinates":[1,2]}}]}`, page)
+
+		return true
+	}
+
+	c, _ := testClient(t, s)
+
+	_, err := c.List(t.Context(), Airports, testCountry)
+	if err == nil || errors.Is(err, errTooManyPages) {
+		t.Fatalf("error %v", err)
+	}
+
+	items, err := c.List(t.Context(), Airports, testCountry)
+	if !errors.Is(err, errTooManyPages) || items != nil || requests.Load() != maxPages+1 ||
+		len(c.partial) != 0 {
+		t.Errorf("%d items, %d requests, error %v", len(items), requests.Load(), err)
 	}
 }
 

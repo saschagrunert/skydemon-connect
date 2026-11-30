@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 // austria is a dump of Austria of one village.
@@ -116,11 +117,11 @@ func TestCachePrune(t *testing.T) {
 	files := map[string]time.Duration{
 		"AT.bin.gz":         KeepFor - time.Hour,
 		"DE.bin.gz":         KeepFor + time.Hour,
-		"IT-1.zip.part":     partsFor + time.Hour,
+		"IT-1.zip.part":     throttle.PartsFor + time.Hour,
 		"CH-2.zip.part":     time.Minute,
 		"notes.txt":         KeepFor + time.Hour,
 		"stale.bin.gz.tmp1": KeepFor + time.Hour,
-		"AT.bin.gz.123.tmp": partsFor + time.Hour,
+		"AT.bin.gz.123.tmp": throttle.PartsFor + time.Hour,
 		"CH.bin.gz.456.tmp": time.Minute,
 		"notes.tmp":         KeepFor + time.Hour,
 	}

@@ -71,13 +71,35 @@ func writeZip(t *testing.T, b []byte) string {
 }
 
 // A place's name is GeoNames' name, else its ASCII name where only that
-// makes an ident, or one with a letter; where neither does, still its
-// name, which names the town though its ident stays numbered.
+// makes an ident, or one with a letter, or one as good that makes
+// another ident where the name has a letter an ident leaves out and the
+// ASCII name none, at any length; where neither does, still its name,
+// which names the town though its ident stays numbered.
 func TestNameOf(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct{ name, ascii, want string }{
 		{"Mühlwiese", "Muehlwiese", "Mühlwiese"},
+		{"Mühlwiese", "Mw", "Mühlwiese"},
+		{"Ōsaka", "Osaka", "Ōsaka"},
+		// Transliterations of letters that fold: BUHL, not BUEHL.
+		{"Bühl", "Buehl", "Bühl"},
+		{"Löf", "Loef", "Löf"},
+		{"Höör", "Hoeoer", "Höör"},
+		{"Ærø", "Aeroe", "Ærø"},
+		// Ɣ and ĸ are of no letter of A-Z: GANA, not ANA, also of a
+		// name longer than an ident.
+		{"Ɣana", "Gana", "Gana"},
+		{"Ɣana-2", "Gana-2", "Gana-2"},
+		{"Ɣardaia", "Ghardaia", "Ghardaia"},
+		{"Ɣanabo-2", "Ghanabo-2", "Ghanabo-2"},
+		{"ĸanerssuaq", "Kangerssuaq", "Kangerssuaq"},
+		// The same ident either way: the name.
+		{"Hawaiʻi", "Hawaii", "Hawaiʻi"},
+		// An ASCII name with a letter left out too: the name.
+		{"Ɣardaia", "Ɣhardaia", "Ɣardaia"},
+		// One left out in brackets only: the name.
+		{"Bühl (Ɣ)", "Buehl", "Bühl (Ɣ)"},
 		{"Тестово", "Testovo", "Testovo"},
 		{"Тестово-2", "Testovo-2", "Testovo-2"},
 		{"Тестово-2", "", "Тестово-2"},

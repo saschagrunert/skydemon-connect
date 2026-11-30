@@ -4,9 +4,8 @@ What happens to the route you last saved in SkyDemon on this PC: how
 SkyDemonConnect finds it and how it reaches the G1000, the TDS GTNXi, other
 avionics, the EFB app's pilot log with fuel and payload, VATSIM's flight
 plan form and SimBrief, how its points can get names from openAIP and its
-towns from GeoNames, and how
-a SimBrief plan becomes a SkyDemon route. See
-also the [README](../README.md), the [reference](reference.md) and
+towns from GeoNames, and how a SimBrief plan becomes a SkyDemon route.
+See also the [README](../README.md), the [reference](reference.md) and
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
 ## How the route gets there
@@ -356,9 +355,9 @@ balance into the aircraft, also one with a G1000:
 The app then reads back what the aircraft holds and says so: some aircraft,
 e.g. with their own tablet for fuel and payload, keep theirs and take none.
 Fuel planned for an aircraft without tanks the app can find isn't loaded,
-which it says too.
-The EFB's own Mass and Balance page doesn't show weights set this way, a
-known shortcoming of MSFS 2024, though the aircraft flies with them.
+which it says too. The EFB's own Mass and Balance page doesn't show
+weights set this way, a known shortcoming of MSFS 2024, though the
+aircraft flies with them.
 
 ## Names from openAIP
 
@@ -451,15 +450,19 @@ one file for each kind and country, a few MB for a large country, and
 asked for again after 28 days, an AIRAC cycle; until there is an answer,
 and offline, the names kept are used. Those fetched more than 90 days ago
 are deleted when SkyDemonConnect starts, as are files left over for a day
-from a write that broke off. A kind of a country of more than 50 pages of
-openAIP's, 50000 items, is used as kept and asked for again a day later,
-noted while SkyDemonConnect runs only. SkyDemonConnect asks at most
-once a second. After openAIP refused the key it asks nothing for an hour,
-as it does after openAIP's site blocked the request: the log then says
-so, with the title of the page that Cloudflare, which guards the site,
-answered with. After openAIP said too many requests came, it asks
-nothing for as long as openAIP says, else 15 minutes. Without an answer
-and nothing kept, the route has no names.
+from a write that broke off. An answer that can't be written, e.g. to a
+full disk, is kept in memory while the route needs it, and not asked for
+again meanwhile. A kind of a country of more than 50 pages of openAIP's,
+50000 items, is used as kept and asked for again a day later, noted
+while SkyDemonConnect runs only. SkyDemonConnect asks at most once a
+second. When a request for a page fails, the next try within an hour
+goes on from that page, keeping the pages before it in memory. After
+openAIP refused the key it asks nothing for an hour, as it does after
+openAIP's site blocked the request: the log then says so, with the title
+of the page that Cloudflare, which guards the site, answered with. After
+openAIP said too many requests came, it asks nothing for as long as
+openAIP says, else 15 minutes. Without an answer and nothing kept, the
+route has no names.
 
 The names are openAIP's data, © openAIP,
 [www.openaip.net](https://www.openaip.net), under its licence, which is
@@ -572,7 +575,8 @@ The lists are kept in `%LOCALAPPDATA%\SkyDemonConnect\geonames`, one file
 for each country, e.g. `AT.bin.gz`, and fetched again after 28 days; until
 then, and offline, the list kept is used, and without one the bundled
 list. Those fetched more than 90 days ago are deleted when
-SkyDemonConnect starts.
+SkyDemonConnect starts, as are files left over for a day from a download
+or a write that broke off, e.g. `AT-123.zip.part` or `AT.bin.gz.456.tmp`.
 
 The bundled places come from GeoNames' `cities500`, which is downloaded
 when the release is built, so they are as new as the release. Both lists
@@ -591,9 +595,12 @@ form in the PC's default browser, filled in with the route last saved. Log
 in there if asked, check the plan, change what you like and press File;
 your pilot client, e.g. vPilot, finds the plan when you connect. The EFB
 app only asks SkyDemonConnect to open the form, on the PC, and says so
-at once: in VR, take the headset off for it. A web page in a browser
-can't make SkyDemonConnect open anything, and it only ever opens VATSIM's
-form and [SimBrief's dispatch page](#planning-in-simbrief).
+at once: in VR, take the headset off for it. A second tap within 5
+seconds doesn't open the same form again, nor one while it is still being
+opened; one being opened for over 2 minutes, e.g. as Windows never came
+back from starting the browser, no longer holds up the next. A web page
+in a browser can't make SkyDemonConnect open anything, and it only ever
+opens VATSIM's form and [SimBrief's dispatch page](#planning-in-simbrief).
 
 The plan comes from the route and its aircraft, as set up in SkyDemon:
 

@@ -87,6 +87,7 @@ func flightCallsign(cs string) string {
 // clock is the off-block time in the layout given, e.g. its hour by
 // "15", "" without one.
 func clock(p *Plan, layout string) string {
+	// Draft always gives one, but a plan may be made by hand.
 	if p.OffBlock.IsZero() {
 		return ""
 	}

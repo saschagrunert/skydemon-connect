@@ -82,9 +82,9 @@ type reopening struct {
 	err      error
 	next     time.Time
 	timeouts int // writes in a row that timed out without writing a byte
-	// cut is set when a write timed out partway: the next starts on a new
-	// line, so that the sentence cut off doesn't run into it. Only Write,
-	// which has one caller at a time, uses it.
+	// cut is set when a write timed out, maybe partway: the next starts
+	// on a new line, so that a sentence cut off doesn't run into it. Only
+	// Write, which has one caller at a time, uses it.
 	cut    bool
 	mu     sync.Mutex
 	closed bool
@@ -99,9 +99,10 @@ const newLine = "\r\n"
 
 // Write writes b to the port. It doesn't hold the lock while the port
 // writes, so that Close never waits for a write blocked in the driver.
-// After a write that timed out partway, it starts with a new line; n
-// counts b's bytes only. A write that timed out partway returns an error
-// wrapping ErrSlow, whether or not any of b got out.
+// After a write that timed out, which may have been cut off, it starts
+// with a new line; n counts b's bytes only. A write that timed out
+// partway returns an error wrapping ErrSlow, whether or not any of b got
+// out.
 func (r *reopening) Write(b []byte) (int, error) {
 	w, err := r.port()
 	if err != nil {
@@ -120,6 +121,11 @@ func (r *reopening) Write(b []byte) (int, error) {
 	switch {
 	case err == nil:
 		r.cut = false
+	case errors.Is(err, io.ErrShortWrite):
+		// Also without a byte counted: Windows counts none of a write
+		// that failed with a timeout's error, though part may have got
+		// out. A new line too many is harmless.
+		r.cut = true
 	case n > 0:
 		r.cut = n < len(out)
 	}

@@ -618,6 +618,96 @@ func TestRouteInFolder(t *testing.T) {
 	}
 }
 
+// A Routes folder that is a link is followed, links to folders in it
+// aren't, where links can be made.
+func TestRoutesFolderLink(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	routes := filepath.Join(dir, "Routes")
+	other := filepath.Join(dir, "Other")
+	now := time.Now()
+
+	for _, folder := range []string{routes, other} {
+		err := os.Mkdir(folder, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	copyRoute(t, routes, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
+	copyRoute(t, other, "Padova - TrevisoS.Angelo.flightplan", now)
+
+	link := filepath.Join(dir, "Link")
+
+	err := os.Symlink(routes, link)
+	if err == nil {
+		err = os.Symlink(other, filepath.Join(routes, "Other"))
+	}
+
+	if err != nil {
+		t.Skip("links can't be made:", err)
+	}
+
+	s := routeserver.New(link, plugin, testutil.Log(t))
+
+	r := decode(t, get(t, s, routeserver.Addr, "/route", coui))
+	if r.Name != "LeipzigHalle - Holzdorf" {
+		t.Errorf("route %+v", r)
+	}
+}
+
+// A Routes folder that is a file, also a route, is no folder: one that
+// can't be read, or on Windows perhaps one not found, as Windows may
+// tell it, not one without routes.
+func TestRoutesFolderFile(t *testing.T) {
+	t.Parallel()
+
+	path := copyRoute(t, t.TempDir(), "LeipzigHalle - Holzdorf.flightplan", time.Now())
+	s := routeserver.New(path, plugin, testutil.Log(t))
+
+	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+	if rec.Code != http.StatusNotFound ||
+		!strings.HasPrefix(reason(t, rec), "SkyDemon's Routes folder ") {
+		t.Errorf("status %d: %s", rec.Code, rec.Body)
+	}
+}
+
+// A folder below the Routes folder that can't be listed is skipped: the
+// routes beside it are served.
+func TestUnreadableSubfolder(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that can't be listed")
+	}
+
+	dir := t.TempDir()
+	locked := filepath.Join(dir, "Locked")
+
+	err := os.Mkdir(locked, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", time.Now().Add(-time.Hour))
+	copyRoute(t, locked, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+	err = os.Chmod(locked, 0o000)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // a folder, as it was
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+
+	r := decode(t, get(t, s, routeserver.Addr, "/route", coui))
+	if r.Name != "LeipzigHalle - Holzdorf" {
+		t.Errorf("route %+v", r)
+	}
+}
+
 func TestNoRoute(t *testing.T) {
 	t.Parallel()
 
@@ -707,7 +797,8 @@ func TestUnreadableFolder(t *testing.T) {
 	}
 
 	if rec := request(t, s, http.MethodPost, coui, file()); rec.Code !=
-		http.StatusServiceUnavailable || browser.count() != 0 {
+		http.StatusServiceUnavailable || browser.count() != 0 ||
+		rec.Body.String() != "SkyDemon's Routes folder can't be read: see the log\n" {
 		t.Errorf("VATSIM: %d %q", rec.Code, rec.Body.String())
 	}
 }

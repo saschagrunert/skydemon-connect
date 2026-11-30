@@ -29,6 +29,9 @@ const (
 	// MinRetry is the least wait before trying a naming again, also
 	// after a back-off of a second.
 	MinRetry = time.Minute
+	// PartsFor is how old a file being made, left over, e.g. by a crash,
+	// is to be deleted by PruneDir: one being made is never as old.
+	PartsFor = 24 * time.Hour
 )
 
 // Gate spaces the requests to a server and holds them back for a while
@@ -188,6 +191,13 @@ func Fresh(fetched, now time.Time, freshFor time.Duration) bool {
 	age := now.Sub(fetched)
 
 	return age >= 0 && age < freshFor
+}
+
+// Writing reports whether the file of name is one being written of a kept
+// file that ends in ext, e.g. AT.bin.gz.123.tmp of .bin.gz, see
+// fileio.Write: PruneDir's keepFor keeps it for PartsFor.
+func Writing(name, ext string) bool {
+	return strings.HasSuffix(name, ".tmp") && strings.Contains(name, ext+".")
 }
 
 // PruneDir deletes the files in dir that keepFor takes, by their names,

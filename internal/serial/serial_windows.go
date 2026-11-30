@@ -87,6 +87,9 @@ const (
 // written is the outcome of a write of n of want bytes that ended with
 // err. One that timed out, with fewer bytes or with a timeout's error, is
 // io.ErrShortWrite, which reopening counts as a timeout, not a lost port.
+// WriteFile counts no bytes of a write that failed, so one with a
+// timeout's error has n 0, though part of it may have got out: reopening
+// starts the next on a new line all the same.
 func written(n, want int, err error) (int, error) {
 	switch {
 	case errors.Is(err, errSemTimeout), errors.Is(err, errTimeout):

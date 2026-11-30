@@ -10,9 +10,11 @@
 // openAIP's are kept, the position, the country and its kind, e.g. an
 // administrative seat: GeoNames' name, else its ASCII one where only that
 // makes an ident, or one with a letter, e.g. for a name in another
-// script. A line that isn't a populated place, e.g. a mountain's, one
-// without a position, or one of a place that is no more, is left out,
-// and counted.
+// script, or one that makes another ident where the name has a letter an
+// ident leaves out, e.g. Ghardaia for Ɣardaia, but not one of letters
+// that fold, e.g. Buehl for Bühl.
+// A line that isn't a populated place, e.g. a mountain's, one without a
+// position, or one of a place that is no more, is left out, and counted.
 package main
 
 import (

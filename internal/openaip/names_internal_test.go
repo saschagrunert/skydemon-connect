@@ -7,11 +7,13 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -47,6 +49,18 @@ func TestIdentOf(t *testing.T) {
 		{"Ħħ Ġġ Ċċ", "HHGGC"},
 		{"Ķekava", "KEKAV"},
 		{"Ħamrun", "HAMRU"},
+		// Japanese's macrons, Vietnamese's, Esperanto's, Sami's, Welsh's
+		// and Azerbaijani's letters.
+		{"Ōsaka", "OSAKA"},
+		{"Hà Nội", "HANOI"},
+		{"Đà Nẵng", "DANAN"},
+		{"ĉĝĥĵŝŭ", "CGHJS"},
+		{"Ŋŧ Ŵŷ", "NTWY"},
+		{"Gəncə", "GANCA"},
+		// Transliterations' dots and lines below, e.g. of Arabic names.
+		{"Ḩalab", "HALAB"},
+		{"Ṣūr", "SUR"},
+		{"Ẕẖ", "ZH"},
 		{"AUTOBAHNKREUZ 3", "AUTO3"},
 		{"TOWER 12", "TOW12"},
 		{"ECHO (EDQD)", "E"},
@@ -60,6 +74,58 @@ func TestIdentOf(t *testing.T) {
 
 		if got := identOf(tc.name); got != "" && !validIdent(got) {
 			t.Errorf("identOf(%q) = %q, not an ident", tc.name, got)
+		}
+	}
+}
+
+// Each letter of Latin alphabets, U+00C0 to U+024F and U+1E00 to U+1EFF,
+// folds to A-Z once upper case, as identOf has it, but those listed:
+// letters that are none of A-Z, which an ident leaves out.
+func TestFoldLatin(t *testing.T) {
+	t.Parallel()
+
+	// By the capital where there is one, e.g. Ƣ for ƣ.
+	unfolded := "ĸƄƍƔƛƜƢƧƩƪƱƷƸƺƻƼƾǶǷǀǁǂǃǮȜȸȹɁɅẟ"
+
+	for _, block := range [][2]rune{{0x00C0, 0x024F}, {0x1E00, 0x1EFF}} {
+		for r := block[0]; r <= block[1]; r++ {
+			if !unicode.IsLetter(r) {
+				continue
+			}
+
+			upper := strings.ToUpper(string(r))
+			got := fold(upper)
+			azOnly := strings.IndexFunc(got, func(c rune) bool { return c < 'A' || c > 'Z' }) < 0
+			listed := strings.Contains(unfolded, upper) || strings.ContainsRune(unfolded, r)
+
+			if azOnly == listed {
+				t.Errorf("%U %c: folds to %q, listed as unfolded: %v", r, r, got, listed)
+			}
+		}
+	}
+}
+
+// A letter an ident leaves out is one that folds to none of A-Z, outside
+// brackets; digits and marks are no letters.
+func TestDropsLetter(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"Bühl", false},
+		{"Ærø 2", false},
+		{"Ḩalab", false},
+		{"Ɣana", true},
+		{"Тестово", true},
+		{"ĸ", true},
+		{"Bühl (Ɣ)", false},
+		{"A-1 ·", false},
+		{"", false},
+	} {
+		if got := DropsLetter(tc.name); got != tc.want {
+			t.Errorf("DropsLetter(%q) = %v", tc.name, got)
 		}
 	}
 }
@@ -574,7 +640,7 @@ func TestCache(t *testing.T) {
 	touch(c.path(Airports, south), old)
 	touch(other, old)
 	touch(c.path(Navaids, south), clock.now().Add(-KeepFor+time.Hour))
-	touch(leftOver, clock.now().Add(-partsFor-time.Hour))
+	touch(leftOver, clock.now().Add(-throttle.PartsFor-time.Hour))
 	touch(written, clock.now().Add(-time.Minute))
 
 	if n := c.Prune(); n != 3 {
@@ -689,6 +755,144 @@ func TestCacheReadOnce(t *testing.T) {
 
 	if _, _, ok := c.Get(Airports, testCountry); ok {
 		t.Error("removed file read")
+	}
+}
+
+// Items that can't be written, here as the cache's folder is a file, are
+// kept in memory while there is no file, fresh as fetched, until no
+// route needs them.
+func TestCacheUnwritten(t *testing.T) {
+	t.Parallel()
+
+	blocked := filepath.Join(t.TempDir(), "openaip")
+
+	err := os.WriteFile(blocked, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewCache(blocked)
+	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
+	c.now = clock.now
+
+	err = c.Put(Airports, testCountry, []Item{{ID: "1", Name: "A", Lat: 50.1, Lon: 8.6}})
+	if err == nil {
+		t.Fatal("written into a file")
+	}
+
+	if items, fresh, ok := c.Get(Airports, testCountry); !ok || !fresh || len(items) != 1 {
+		t.Errorf("unwritten: %+v, fresh %v, kept %v", items, fresh, ok)
+	}
+
+	clock.add(FreshFor)
+
+	if _, fresh, ok := c.Get(Airports, testCountry); !ok || fresh {
+		t.Errorf("unwritten, later: fresh %v, kept %v", fresh, ok)
+	}
+
+	c.retain(nil)
+
+	if _, _, ok := c.Get(Airports, testCountry); ok {
+		t.Error("unwritten, kept though no route needs it")
+	}
+}
+
+// Items that can't be written over a file kept, here to a folder that
+// can't be written to, are those used while the file doesn't change.
+func TestCacheUnwrittenOver(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that can't be written to")
+	}
+
+	dir := t.TempDir()
+	c := NewCache(dir)
+
+	err := c.Put(Airports, testCountry, []Item{{ID: "1", Name: "OLD", Lat: 50.1, Lon: 8.6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Chmod(dir, 0o500) //nolint:gosec // a folder: read, not written
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a folder, as it was
+
+	err = c.Put(Airports, testCountry, []Item{{ID: "1", Name: "NEW", Lat: 50.1, Lon: 8.6}})
+	if err == nil {
+		t.Fatal("written to a folder that can't be")
+	}
+
+	if items, fresh, ok := c.Get(Airports, testCountry); !ok || !fresh || names(items) != "NEW" {
+		t.Errorf("unwritten: %+v, fresh %v, kept %v", items, fresh, ok)
+	}
+
+	// The file changed: read anew.
+	later := time.Now().Add(time.Hour)
+
+	err = os.Chtimes(c.path(Airports, testCountry), later, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if items, _, ok := c.Get(Airports, testCountry); !ok || names(items) != "OLD" {
+		t.Errorf("changed: %+v, kept %v", items, ok)
+	}
+}
+
+// Items fetched that can't be kept are used, and not asked for again
+// while fresh; the log says why they aren't kept, each time it fails.
+func TestNamesUnwritten(t *testing.T) {
+	t.Parallel()
+
+	blocked := filepath.Join(t.TempDir(), "openaip")
+
+	err := os.WriteFile(blocked, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l, out := testutil.Logger()
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
+	n := testNamer(lister, NewCache(blocked), l)
+
+	for range 2 {
+		if retry := check(t)(n.Names(t.Context(), t.Context(), testPoints())); retry != 0 {
+			t.Errorf("trying again in %s", retry)
+		}
+	}
+
+	checkNames(t, n.Kept(testPoints()))
+
+	if lister.calls != 3 || strings.Count(out.String(), "openAIP cache: mkdir ") != 3 {
+		t.Errorf("%d requests:\n%s", lister.calls, out)
+	}
+}
+
+// The app stopping before a country is asked for asks nothing more, and
+// tells no one: there is no one to tell.
+func TestNamesAppDone(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
+	n := testNamer(lister, NewCache(t.TempDir()), l)
+
+	app, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := n.fetch(app, need{ep: Airports, country: testCountry}, false)
+	if !errors.Is(err, context.Canceled) || lister.calls != 0 {
+		t.Errorf("%d requests, error %v", lister.calls, err)
+	}
+
+	got, retry := n.Names(app, t.Context(), testPoints())
+	if len(got) != 8 || got[0] != (Name{}) || retry != 0 || lister.calls != 0 ||
+		out.String() != "" {
+		t.Errorf("%d requests, names %+v, trying again in %s:\n%s", lister.calls, got, retry, out)
 	}
 }
 

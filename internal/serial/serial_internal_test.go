@@ -300,17 +300,46 @@ func TestReopeningNewLineAfterCut(t *testing.T) {
 	}
 }
 
+// A write that timed out without a byte counted, as Windows reports one
+// that failed with ERROR_SEM_TIMEOUT, may have got out partway all the
+// same: the next starts on a new line too.
+func TestReopeningNewLineAfterUncountedCut(t *testing.T) {
+	t.Parallel()
+
+	p := &cuttingPort{cut: true, uncounted: true}
+	r := newReopening(func() (io.WriteCloser, error) { return p, nil })
+
+	for i, want := range []struct {
+		n   int
+		err error
+	}{{0, io.ErrShortWrite}, {8, nil}, {8, nil}} {
+		n, err := r.Write([]byte("$GPRMC\r\n"))
+		if n != want.n || !errors.Is(err, want.err) {
+			t.Errorf("write %d: %d, %v", i, n, err)
+		}
+	}
+
+	if got := string(p.wire); got != "$GPR\r\n$GPRMC\r\n$GPRMC\r\n" {
+		t.Errorf("on the wire %q", got)
+	}
+}
+
 // cuttingPort writes half of a write and times out while cut, then only
-// the first time.
+// the first time; uncounted, it says it wrote none.
 type cuttingPort struct {
-	wire []byte
-	cut  bool
+	wire      []byte
+	cut       bool
+	uncounted bool
 }
 
 func (p *cuttingPort) Write(b []byte) (int, error) {
 	if p.cut {
 		p.cut = false
 		p.wire = append(p.wire, b[:len(b)/2]...)
+
+		if p.uncounted {
+			return 0, io.ErrShortWrite
+		}
 
 		return len(b) / 2, io.ErrShortWrite
 	}

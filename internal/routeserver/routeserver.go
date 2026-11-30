@@ -990,7 +990,8 @@ const maxDepth = 3
 var errRoutesFolder = errors.New("SkyDemon's routes")
 
 // newest is the .flightplan saved last in dir or the folders below it.
-// dir that can't be listed is errRoutesFolder, as one that isn't there.
+// dir that can't be listed, also a file, is errRoutesFolder, as one that
+// isn't there.
 func newest(dir string) (file, error) {
 	_, err := os.Stat(dir)
 	if err != nil {
@@ -999,14 +1000,16 @@ func newest(dir string) (file, error) {
 
 	var best file
 
-	// Links to folders aren't followed: WalkDir doesn't.
-	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	root := walkRoot(dir)
+
+	// Links to folders below root aren't followed: WalkDir doesn't.
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			return walkError(dir, path, err)
+			return walkError(root, path, err)
 		}
 
 		if entry.IsDir() {
-			return tooDeep(dir, path)
+			return tooDeep(root, path)
 		}
 
 		f, ok := route(path, entry)
@@ -1025,6 +1028,19 @@ func newest(dir string) (file, error) {
 	}
 
 	return best, nil
+}
+
+// walkRoot is dir as newest walks it, ending in a separator: WalkDir
+// takes its root by Lstat, so that a Routes folder that is a link, or on
+// Windows a junction, would be no folder, but Lstat follows a path that
+// ends in one, on Windows as on POSIX. filepath.EvalSymlinks would follow
+// no junction.
+func walkRoot(dir string) string {
+	if os.IsPathSeparator(dir[len(dir)-1]) {
+		return dir
+	}
+
+	return dir + string(filepath.Separator)
 }
 
 // walkError is err of path in newest's walk of dir: dir's, which can't

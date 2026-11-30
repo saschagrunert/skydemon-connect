@@ -284,6 +284,8 @@ func (p *Plan) message(route string) string {
 	}
 
 	other := strings.Join(p.Other, " ")
+	// New always gives DOF/, but a plan may be made by hand: ICAO's
+	// item 18 is then 0.
 	if other == "" {
 		other = "0"
 	}
