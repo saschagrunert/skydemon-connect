@@ -320,10 +320,11 @@ const (
 // per byte rounded up, so that with writeSlackMS added the timeout covers a
 // write's time on the wire.
 func writeMultiplier(baud uint32) uint32 {
-	const msPerBit = bitsPerByte * msPerSecond
+	// A byte's bits take bitsPerByte/baud seconds: bitMSPerByte/baud ms.
+	const bitMSPerByte = bitsPerByte * msPerSecond
 
-	perByte := msPerBit / baud
-	if msPerBit%baud != 0 {
+	perByte := bitMSPerByte / baud
+	if bitMSPerByte%baud != 0 {
 		perByte++
 	}
 

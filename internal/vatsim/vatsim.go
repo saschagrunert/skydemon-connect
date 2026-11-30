@@ -218,9 +218,6 @@ func remarks(dep, dest, typ string) string {
 	return strings.Join(out, " ")
 }
 
-// FPL is the plan as an ICAO flight plan message, an item a line.
-func (p *Plan) FPL() string { return p.message(p.Route) }
-
 // URL is VATSIM's prefile page filled in with the plan, ErrTooLong when it
 // would be longer than maxURL.
 //
@@ -277,8 +274,9 @@ const (
 	levelUnknown     = "A000"
 )
 
-// message is FPL with route as item 15's route, with placeholders where
-// the plan doesn't know.
+// message is the plan as an ICAO flight plan message, an item a line,
+// with route as item 15's route, and placeholders where the plan doesn't
+// know.
 func (p *Plan) message(route string) string {
 	rules := "I"
 	if p.VFR {
@@ -528,39 +526,40 @@ var codeRE = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,4}$`)
 
 // coordinates is a position as ICAO writes significant points, degrees and
 // minutes: 5122N01156E.
-func coordinates(lat, lon float64) string {
-	return angle(lat, latDegWidth, "N", "S") + angle(lon, lonDegWidth, "E", "W")
-}
-
-// angle is degrees and whole minutes, rounded, then the hemisphere.
-func angle(v float64, degWidth int, pos, neg string) string {
-	hemi := pos
-	if v < 0 {
-		hemi, v = neg, -v
-	}
-
-	minutes := int(math.Round(v * minutesPerH))
-
-	return fmt.Sprintf("%0*d%02d%s", degWidth, minutes/minutesPerH, minutes%minutesPerH, hemi)
-}
+func coordinates(lat, lon float64) string { return coordinatesIn(lat, lon, minutesPerH) }
 
 // preciseCoordinates is coordinates to the second: 503338N0071029E.
 func preciseCoordinates(lat, lon float64) string {
-	return preciseAngle(lat, latDegWidth, "N", "S") + preciseAngle(lon, lonDegWidth, "E", "W")
+	return coordinatesIn(lat, lon, secondsPerDeg)
 }
 
-// preciseAngle is angle to the whole second, rounded, so that 59.5"
-// carries into the minute, and on into the degree.
-func preciseAngle(v float64, degWidth int, pos, neg string) string {
+// coordinatesIn is coordinates in whole units of a degree, perDeg of
+// them: minutesPerH for minutes, secondsPerDeg for seconds.
+func coordinatesIn(lat, lon float64, perDeg int) string {
+	return angle(lat, latDegWidth, perDeg, "N", "S") + angle(lon, lonDegWidth, perDeg, "E", "W")
+}
+
+// angle is degrees, then minutes and, for secondsPerDeg units a degree,
+// seconds, rounded to the unit, so that 59.5" carries into the minute,
+// and on into the degree; then the hemisphere.
+func angle(v float64, degWidth, perDeg int, pos, neg string) string {
 	hemi := pos
 	if v < 0 {
 		hemi, v = neg, -v
 	}
 
-	seconds := int(math.Round(v * secondsPerDeg))
+	units := int(math.Round(v * float64(perDeg)))
 
-	return fmt.Sprintf("%0*d%02d%02d%s", degWidth, seconds/secondsPerDeg,
-		seconds/minutesPerH%minutesPerH, seconds%minutesPerH, hemi)
+	var b strings.Builder
+
+	_, _ = fmt.Fprintf(&b, "%0*d", degWidth, units/perDeg)
+
+	// Each place below the degree, minutes then seconds, is of 60.
+	for per := perDeg / minutesPerH; per >= 1; per /= minutesPerH {
+		_, _ = fmt.Fprintf(&b, "%02d", units/per%minutesPerH)
+	}
+
+	return b.String() + hemi
 }
 
 // tas is the cruise profile's true airspeed at a level, in whole knots,

@@ -101,6 +101,33 @@ func TestWarnInsideAuto(t *testing.T) {
 	}
 }
 
+// Without the networks, auto still sends to this PC, and the log says
+// why once.
+func TestAutoNetworksFail(t *testing.T) {
+	t.Parallel()
+
+	spec, err := Parse("auto", 49002)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l, logs := testutil.Logger()
+	r := spec.Resolver(l)
+	r.networks = func() ([]netip.Prefix, error) { return nil, errNoInterfaces }
+
+	for range 2 {
+		if got := r.Known(); len(got) != 1 || got[0] != netip.MustParseAddrPort("127.0.0.1:49002") {
+			t.Errorf("targets %v", got)
+		}
+	}
+
+	if strings.Count(logs.String(), "targets: network interfaces: no interfaces") != 1 {
+		t.Errorf("log %q", logs.String())
+	}
+}
+
+var errNoInterfaces = errors.New("no interfaces")
+
 func TestParseErrors(t *testing.T) {
 	t.Parallel()
 

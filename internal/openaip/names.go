@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 // How far openAIP's item may be from SkyDemon's point, by the point's
@@ -32,11 +33,9 @@ const (
 	// kept, e.g. for the EFB's column.
 	maxIdent = 5
 	maxName  = 40
-	// retryLater is when to ask again after an error without a back-off,
-	// e.g. offline; minRetry the least wait, also after a back-off of a
-	// second.
-	retryLater = 5 * time.Minute
-	minRetry   = time.Minute
+	// tooLargeFor is how long a country of more than maxPages pages isn't
+	// asked for again: it would be as large again soon.
+	tooLargeFor = 24 * time.Hour
 )
 
 // Point is a route's point to name: its position and SkyDemon's type of
@@ -161,22 +160,28 @@ type Namer struct {
 	log    *log.Logger
 	// airports are the sim's, nil or empty before it gave them.
 	airports func() []position.Airport
+	// now is time.Now, a test's clock.
+	now func() time.Time
+	// lastErr tells the last naming's error, "" for none.
+	lastErr throttle.Changes
 
 	mu sync.Mutex
-	// lastErr is the text of the last naming's error, "" for none, and
-	// lastNames the names logged last.
-	lastErr   string
+	// lastNames are the names logged last.
 	lastNames []Name
 	// lastPoints are the points noCountry looked at last.
 	lastPoints string
+	// tooLarge is until when a country's items of an endpoint, of more
+	// than maxPages pages, aren't asked for.
+	tooLarge map[need]time.Time
 }
 
 // NewNamer returns a namer that asks c, keeping countries' items in cache,
 // with the sim's airports, and logging to l.
 func NewNamer(c *Client, cache *Cache, airports func() []position.Airport, l *log.Logger) *Namer {
 	return &Namer{
-		client: c, cache: cache, log: l, airports: airports,
-		mu: sync.Mutex{}, lastErr: "", lastNames: nil, lastPoints: "",
+		client: c, cache: cache, log: l, airports: airports, now: time.Now,
+		lastErr: throttle.Changes{}, mu: sync.Mutex{}, lastNames: nil, lastPoints: "",
+		tooLarge: map[need]time.Time{},
 	}
 }
 
@@ -207,6 +212,8 @@ func (n *Namer) Kept(points []Point) []Name {
 		items[want.ep] = append(items[want.ep], kept...)
 	}
 
+	n.cache.retain(needs)
+
 	return n.match(points, items)
 }
 
@@ -215,25 +222,31 @@ func (n *Namer) Kept(points []Point) []Name {
 // openAIP has. Requests run until app is done, countries are asked for
 // until ctx is, e.g. for a newer route: a country being fetched is
 // fetched whole, and kept. After a back-off error, see stops, or with ctx
-// done, the rest come from the cache, if kept, and the wait is the
-// client's back-off, else retryLater; with ctx done it is 0. Without the
-// sim's airports there are no names, and the wait is minRetry, for them
-// to come.
+// done, the rest come from the cache, if kept, and the wait is
+// throttle.Retry's of the client's back-off; with ctx done it is 0.
+// Without the sim's airports there are no names, and the wait is
+// throttle.MinRetry, for them to come.
 func (n *Namer) Names(app, ctx context.Context, points []Point) ([]Name, time.Duration) {
 	needs, err := n.needsOf(points)
 	if err != nil {
-		if n.failed(err.Error()) {
+		if n.lastErr.Changed(err.Error()) {
 			n.log.Printf("route: names from openAIP: %v", err)
 		}
 
-		return make([]Name, len(points)), minRetry
+		return make([]Name, len(points)), throttle.MinRetry
 	}
 
 	items, failed := n.fetchAll(app, ctx, needs)
+
+	// With ctx done, a newer route's files, which Kept read, stay.
+	if ctx.Err() == nil {
+		n.cache.retain(needs)
+	}
+
 	names := n.match(points, items)
 
 	if failed == nil {
-		n.failed("")
+		n.lastErr.Changed("")
 	}
 
 	// Stopping, there is no one to tell, nor a reason to try again.
@@ -241,17 +254,12 @@ func (n *Namer) Names(app, ctx context.Context, points []Point) ([]Name, time.Du
 		return names, 0
 	}
 
-	retry := n.client.Backoff()
-	if retry <= 0 {
-		retry = retryLater
-	}
-
-	retry = max(retry, minRetry)
+	retry := throttle.Retry(n.client.Backoff())
 
 	// Tried again and again, e.g. with a key refused for good, the log
 	// tells only of another error.
 	text := strings.ReplaceAll(failed.Error(), "\n", "; ")
-	if n.failed(text) {
+	if n.lastErr.Changed(text) {
 		n.log.Printf("route: names from openAIP: %s; using those kept only, trying again in %s",
 			text, retry.Round(time.Second))
 	}
@@ -274,13 +282,7 @@ func (n *Namer) fetchAll(app, ctx context.Context, needs []need) (map[Endpoint][
 	for _, want := range needs {
 		got, err := n.fetch(app, want, stopped || ctx.Err() != nil)
 		if err != nil {
-			if !slices.ContainsFunc(
-				failed,
-				func(e error) bool { return e.Error() == err.Error() },
-			) {
-				failed = append(failed, err)
-			}
-
+			failed = throttle.AppendNew(failed, err)
 			stopped = stopped || stops(err)
 		}
 
@@ -296,18 +298,6 @@ func stops(err error) bool {
 
 	return errors.Is(err, ErrAuth) || errors.Is(err, ErrBlocked) || errors.As(err, &rate) ||
 		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-}
-
-// failed notes the error text of the last naming, "" for none, and
-// reports whether it is another than before.
-func (n *Namer) failed(text string) bool {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	changed := text != n.lastErr
-	n.lastErr = text
-
-	return changed
 }
 
 // needsOf is the countries' items of each endpoint that points need, or
@@ -372,10 +362,18 @@ func (n *Namer) noCountry(points []Point, none int) {
 }
 
 // fetch is want's items: kept and fresh, else asked for unless offline,
-// else kept, if stale. An error is the request's.
+// else kept, if stale. An error is the request's. A country of more than
+// maxPages pages isn't one, but is logged, and isn't asked for again for
+// tooLargeFor: asked for again and again, it would cost as many requests
+// each time.
 func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, error) {
 	kept, fresh, ok := n.cache.Get(want.ep, want.country)
-	if (ok && fresh) || offline {
+
+	n.mu.Lock()
+	until := n.tooLarge[want]
+	n.mu.Unlock()
+
+	if (ok && fresh) || offline || n.now().Before(until) {
 		return kept, nil
 	}
 
@@ -384,6 +382,17 @@ func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, err
 	}
 
 	got, err := n.client.List(ctx, want.ep, want.country)
+	if errors.Is(err, errTooManyPages) {
+		n.mu.Lock()
+		n.tooLarge[want] = n.now().Add(tooLargeFor)
+		n.mu.Unlock()
+
+		n.log.Printf("route: names from openAIP: %v; using those kept of it, asking again in %s",
+			err, tooLargeFor)
+
+		return kept, nil
+	}
+
 	if err != nil {
 		return kept, err
 	}
@@ -646,17 +655,22 @@ func dropBrackets(s string) string {
 }
 
 // fold replaces the capital letters of European alphabets with A-Z.
-func fold(s string) string {
-	return strings.NewReplacer(
-		"À", "A", "Á", "A", "Â", "A", "Ã", "A", "Ä", "A", "Å", "A", "Ą", "A", "Ă", "A",
-		"Æ", "AE", "Ç", "C", "Ć", "C", "Č", "C", "Ď", "D", "Đ", "D",
-		"È", "E", "É", "E", "Ê", "E", "Ë", "E", "Ę", "E", "Ě", "E", "Ğ", "G",
-		"Ì", "I", "Í", "I", "Î", "I", "Ï", "I", "İ", "I",
-		"Ł", "L", "Ľ", "L", "Ĺ", "L", "Ñ", "N", "Ń", "N", "Ň", "N",
-		"Ò", "O", "Ó", "O", "Ô", "O", "Õ", "O", "Ö", "O", "Ø", "O", "Ő", "O", "Œ", "OE",
-		"Ř", "R", "Ŕ", "R", "Ś", "S", "Š", "S", "Ş", "S", "ß", "SS", "ẞ", "SS",
-		"Ť", "T", "Ţ", "T", "Þ", "TH",
-		"Ù", "U", "Ú", "U", "Û", "U", "Ü", "U", "Ů", "U", "Ű", "U",
-		"Ý", "Y", "Ÿ", "Y", "Ź", "Z", "Ż", "Z", "Ž", "Z",
-	).Replace(s)
-}
+func fold(s string) string { return folder.Replace(s) }
+
+// folder is fold's: made once, as fold runs for each place of a GeoNames
+// dump, also of a large country.
+//
+//nolint:gochecknoglobals // made once, read only
+var folder = strings.NewReplacer(
+	"À", "A", "Á", "A", "Â", "A", "Ã", "A", "Ä", "A", "Å", "A", "Ą", "A", "Ă", "A", "Ā", "A",
+	"Æ", "AE", "Ç", "C", "Ć", "C", "Č", "C", "Ċ", "C", "Ď", "D", "Đ", "D", "Ð", "D",
+	"È", "E", "É", "E", "Ê", "E", "Ë", "E", "Ę", "E", "Ě", "E", "Ē", "E", "Ė", "E",
+	"Ğ", "G", "Ģ", "G", "Ġ", "G", "Ħ", "H",
+	"Ì", "I", "Í", "I", "Î", "I", "Ï", "I", "İ", "I", "Ī", "I", "Į", "I", "Ķ", "K",
+	"Ł", "L", "Ľ", "L", "Ĺ", "L", "Ļ", "L", "Ñ", "N", "Ń", "N", "Ň", "N", "Ņ", "N",
+	"Ò", "O", "Ó", "O", "Ô", "O", "Õ", "O", "Ö", "O", "Ø", "O", "Ő", "O", "Œ", "OE",
+	"Ř", "R", "Ŕ", "R", "Ś", "S", "Š", "S", "Ş", "S", "Ș", "S", "ß", "SS", "ẞ", "SS",
+	"Ť", "T", "Ţ", "T", "Ț", "T", "Þ", "TH",
+	"Ù", "U", "Ú", "U", "Û", "U", "Ü", "U", "Ů", "U", "Ű", "U", "Ū", "U", "Ų", "U",
+	"Ý", "Y", "Ÿ", "Y", "Ź", "Z", "Ż", "Z", "Ž", "Z",
+)

@@ -39,9 +39,8 @@ const (
 	// ask every few seconds, and the sim's browser engine keeps few.
 	idleTimeout = 60 * time.Second
 	// writeTimeout bounds a whole answer to /route. One to /vatsim or
-	// /simbrief has none: it waits while the browser starts, which
-	// Windows may hold up with its choice of an app for as long as the
-	// pilot takes.
+	// /simbrief has none: it waits while the browser starts, which may
+	// take long on a busy PC, also with the sim running; see openingFor.
 	writeTimeout = 30 * time.Second
 	// cacheFor is how long an answer to a request that isn't the
 	// plugin's, e.g. a web page's image, is the route looked up last:
@@ -410,7 +409,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	)
 
 	query := r.URL.Query()
-	if query.Has("plugin") && strings.HasPrefix(r.Header.Get("Origin"), "coui://") {
+	if query.Has("plugin") && simOrigin(r.Header.Get("Origin")) {
 		client := clientG1000
 		if query.Get("client") == "efb" {
 			client = clientEFB
@@ -602,13 +601,10 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 
 // allowOrigin lets the plugin, on a coui:// page of the sim, read the
 // answer, and reports whether to answer: not to a web page in a browser,
-// whose requests carry another origin. A refused origin is logged once,
-// the first few of them: should the sim's ever change, the log tells.
+// whose requests carry another origin, which is logged, see
+// logRefused.
 func (s *Server) allowOrigin(w http.ResponseWriter, origin string) bool {
-	w.Header().Set("Vary", "Origin")
-
-	if strings.HasPrefix(origin, "coui://") {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
+	if allowSim(w, origin) {
 		w.Header().Set("Access-Control-Expose-Headers", PluginHeader+", "+G1000Header)
 
 		return true
@@ -618,6 +614,14 @@ func (s *Server) allowOrigin(w http.ResponseWriter, origin string) bool {
 		return true
 	}
 
+	s.logRefused(origin)
+
+	return false
+}
+
+// logRefused logs a refused origin once, the first few of them: should
+// the sim's ever change, the log tells.
+func (s *Server) logRefused(origin string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -625,9 +629,26 @@ func (s *Server) allowOrigin(w http.ResponseWriter, origin string) bool {
 		s.refused[origin] = true
 		s.log.Printf("route: refused a request from %q, not the sim", origin)
 	}
-
-	return false
 }
+
+// allowSim lets a coui:// page of the sim at origin read the answer, which
+// varies by origin, and reports whether origin is one.
+func allowSim(w http.ResponseWriter, origin string) bool {
+	w.Header().Set("Vary", "Origin")
+
+	if !simOrigin(origin) {
+		return false
+	}
+
+	w.Header().Set("Access-Control-Allow-Origin", origin)
+
+	return true
+}
+
+// simOrigin reports whether origin is a coui:// page of the sim's: the
+// plugins' requests carry one, a web page's in a browser another, and
+// curl's none.
+func simOrigin(origin string) bool { return strings.HasPrefix(origin, "coui://") }
 
 // fromPlugin logs a client's first request, with its origin, which tells
 // what the sim sends, and, once, that MSFS runs another plugin than the
@@ -964,20 +985,24 @@ func reasonFor(path string, err error) string {
 // folders, and folders in them.
 const maxDepth = 3
 
+// errRoutesFolder is SkyDemon's Routes folder that isn't there or can't
+// be read, as its error says, not a route.
+var errRoutesFolder = errors.New("SkyDemon's routes")
+
 // newest is the .flightplan saved last in dir or the folders below it.
+// dir that can't be listed is errRoutesFolder, as one that isn't there.
 func newest(dir string) (file, error) {
 	_, err := os.Stat(dir)
 	if err != nil {
-		return file{}, fmt.Errorf("SkyDemon's routes: %w", err)
+		return file{}, fmt.Errorf("%w: %w", errRoutesFolder, err)
 	}
 
 	var best file
 
-	// Links to folders aren't followed: WalkDir doesn't. Errors below dir,
-	// e.g. a folder gone since the listing, skip that part only.
-	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	// Links to folders aren't followed: WalkDir doesn't.
+	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			return nil //nolint:nilerr // skip what can't be read
+			return walkError(dir, path, err)
 		}
 
 		if entry.IsDir() {
@@ -991,12 +1016,26 @@ func newest(dir string) (file, error) {
 
 		return nil
 	})
+	if err != nil {
+		return file{}, fmt.Errorf("%w: %w", errRoutesFolder, err)
+	}
 
 	if best.path == "" {
 		return file{}, fmt.Errorf("%w in %s", errNoRoutes, dir)
 	}
 
 	return best, nil
+}
+
+// walkError is err of path in newest's walk of dir: dir's, which can't
+// be listed, ends it; one below, e.g. of a folder gone since the listing,
+// skips that part only.
+func walkError(dir, path string, err error) error {
+	if path == dir {
+		return err
+	}
+
+	return nil
 }
 
 // tooDeep is filepath.SkipDir for a folder more than maxDepth-1 below dir.

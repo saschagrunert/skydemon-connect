@@ -58,7 +58,7 @@ const (
 	cellsPerDeg = 10
 	latCells    = 180*cellsPerDeg + 1
 	lonCells    = 360 * cellsPerDeg
-	// maxSearchM is the farthest Nearest looks, which keeps it quick.
+	// maxSearchM is the farthest Within looks, which keeps it quick.
 	maxSearchM = 50_000
 	// earthRadiusM is position's mean radius, less a little, so that a
 	// degree is taken as a little shorter than it is, and the cells looked
@@ -390,28 +390,8 @@ func cellOf(lat, lon int32) uint32 {
 	return uint32(y)*lonCells + uint32(x) //nolint:gosec // both within the grid
 }
 
-// Nearest is the place nearest to lat, lon within maxM metres, 0 for one
-// right there, and how far it is; false without one. It looks maxSearchM
-// far at most.
-func (p *Places) Nearest(lat, lon, maxM float64) (Place, float64, bool) {
-	maxM = min(maxM, maxSearchM)
-	best, bestM := -1, maxM+roundingM
-
-	p.each(lat, lon, maxM, func(i uint32, m float64) {
-		if m <= bestM {
-			best, bestM = int(i), m
-		}
-	})
-
-	if best < 0 {
-		return Place{}, 0, false
-	}
-
-	return p.place(uint32(best)), bestM, true
-}
-
-// Within are the places within maxM metres of lat, lon, as Nearest finds
-// them, whose countries keep takes, all for a nil keep, nearest first.
+// Within are the places within maxM metres of lat, lon, 0 for one right
+// there, whose countries keep takes, all for a nil keep, nearest first.
 // It looks maxSearchM far at most, also for a maxM farther.
 func (p *Places) Within(lat, lon, maxM float64, keep func(country string) bool) []Near {
 	var near []Near
@@ -430,7 +410,7 @@ func (p *Places) Within(lat, lon, maxM float64, keep func(country string) bool) 
 }
 
 // each calls fn with each place, and how far it is, of the cells within
-// maxM of lat, lon, which the callers bound to maxSearchM: some may be
+// maxM of lat, lon, which Within bounds to maxSearchM: some may be
 // farther.
 func (p *Places) each(lat, lon, maxM float64, fn func(i uint32, m float64)) {
 	if p == nil || !usable(lat, lon, maxM) {
@@ -602,7 +582,7 @@ func (p *Places) distanceM(i uint32, lat, lon float64) float64 {
 	return position.DistanceM(lat, lon, float64(p.lat[i])/scale, float64(p.lon[i])/scale)
 }
 
-// usable reports whether Nearest can look for a place within maxM of
+// usable reports whether Within can look for places within maxM of
 // lat, lon: a position, and a distance.
 func usable(lat, lon, maxM float64) bool {
 	return position.Finite(lat) && position.Finite(lon) && maxM >= 0 &&

@@ -3,6 +3,8 @@
 package serial
 
 import (
+	"errors"
+	"io"
 	"syscall"
 	"testing"
 	"time"
@@ -78,5 +80,33 @@ func TestCloseCancelsBlockedWrite(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("Close didn't cancel the blocked write")
+	}
+}
+
+// A write that timed out is a short write, also one a driver failed with
+// a timeout's error; others are errors of their own.
+func TestWritten(t *testing.T) {
+	t.Parallel()
+
+	const errorAccessDenied syscall.Errno = 5
+
+	for _, tc := range []struct {
+		name  string
+		n     int
+		err   error
+		short bool
+	}{
+		{"all", 4, nil, false},
+		{"fewer", 2, nil, true},
+		{"ERROR_SEM_TIMEOUT", 0, errSemTimeout, true},
+		{"ERROR_TIMEOUT", 1, errTimeout, true},
+		{"ERROR_ACCESS_DENIED", 0, errorAccessDenied, false},
+	} {
+		n, err := written(tc.n, 4, tc.err)
+		if n != tc.n || errors.Is(err, io.ErrShortWrite) != tc.short ||
+			(err == nil) != (tc.err == nil && !tc.short) ||
+			tc.err != nil && !errors.Is(err, tc.err) {
+			t.Errorf("%s: %d, %v", tc.name, n, err)
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -682,6 +683,55 @@ func TestNoRoute(t *testing.T) {
 	if rec.Code != http.StatusNotFound || reason(t, rec) != "SkyDemon's Routes folder not found" {
 		t.Errorf("missing folder, not the plugin: status %d: %s", rec.Code, rec.Body)
 	}
+}
+
+// A Routes folder that can't be listed is one that can't be read, not one
+// without routes, also for the forms.
+func TestUnreadableFolder(t *testing.T) {
+	t.Parallel()
+
+	dir := unreadable(t)
+	browser := &opener{}
+	l, out := testutil.Logger()
+	s := routeserver.New(dir, plugin, l)
+	s.SetForms(airports, browser.open)
+
+	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+	if rec.Code != http.StatusNotFound ||
+		reason(t, rec) != "SkyDemon's Routes folder can't be read: see the log" {
+		t.Errorf("status %d: %s", rec.Code, rec.Body)
+	}
+
+	if !strings.Contains(out.String(), "route: SkyDemon's routes: open "+dir) {
+		t.Errorf("log:\n%s", out.String())
+	}
+
+	if rec := request(t, s, http.MethodPost, coui, file()); rec.Code !=
+		http.StatusServiceUnavailable || browser.count() != 0 {
+		t.Errorf("VATSIM: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// unreadable is a folder that can't be listed, after skipping where none
+// can be made: on Windows, or as root.
+func unreadable(t *testing.T) string {
+	t.Helper()
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that can't be listed")
+	}
+
+	dir := t.TempDir()
+	copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+	err := os.Chmod(dir, 0o300) //nolint:gosec // a folder: neither listed nor read
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a folder, as it was
+
+	return dir
 }
 
 // The reasons fit one line of the MFD, after "SkyDemonConnect: ".

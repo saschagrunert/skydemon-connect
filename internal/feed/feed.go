@@ -405,8 +405,8 @@ func (f *Feed) SetTraffic(t []position.Traffic) {
 // be sent at now.
 type TrafficFunc func(own position.Sample, now time.Time) []position.Traffic
 
-// SetTrafficFunc makes the traffic sent with fn, from Run's goroutine,
-// instead of SetTraffic's.
+// SetTrafficFunc makes the traffic sent with fn, from Run's traffic
+// goroutine, one call at a time, instead of SetTraffic's.
 func (f *Feed) SetTrafficFunc(fn TrafficFunc) {
 	f.mu.Lock()
 	f.trafficFunc = fn

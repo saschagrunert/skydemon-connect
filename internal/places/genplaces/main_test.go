@@ -116,9 +116,10 @@ func TestRun(t *testing.T) {
 		{50.3, 8.7, strings.TrimSpace(long[:40])},
 		{-33.9, 151.2, "Zeilenbruch"},
 	} {
-		got, m, ok := p.Nearest(want.lat, want.lon, 1)
-		if !ok || got.Name != want.name || got.Country != "QQ" || m > 0.01 {
-			t.Errorf("%f, %f: %q, %.2f m, %v", want.lat, want.lon, got.Name, m, ok)
+		near := p.Within(want.lat, want.lon, 1, nil)
+		if len(near) != 1 || near[0].Name != want.name || near[0].Country != "QQ" ||
+			near[0].M > 0.01 {
+			t.Errorf("%f, %f: %+v", want.lat, want.lon, near)
 		}
 	}
 }

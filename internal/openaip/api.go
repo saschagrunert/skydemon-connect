@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 const (
@@ -180,10 +182,6 @@ func (a *apiItem) item() (Item, bool) {
 const (
 	// authBackoff follows a refused key: it won't work again soon.
 	authBackoff = time.Hour
-	// rateBackoff follows a 429 without a Retry-After; maxRetryAfter
-	// bounds one with.
-	rateBackoff   = 15 * time.Minute
-	maxRetryAfter = 24 * time.Hour
 )
 
 // statusError is the error of an answer other than 200 OK with JSON, as
@@ -214,7 +212,7 @@ func statusError(resp *http.Response, body []byte, now time.Time) error {
 		return fmt.Errorf("%w %d, a redirect, not followed", errStatus, resp.StatusCode)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		// Also Cloudflare's page of it.
-		return &RateLimitError{RetryAfter: retryAfter(resp.Header.Get("Retry-After"), now)}
+		return &RateLimitError{RetryAfter: throttle.RetryAfter(resp.Header.Get("Retry-After"), now)}
 	case key && isJSON(contentType):
 		return fmt.Errorf("%w: status %d%s", ErrAuth, resp.StatusCode, refusal(body))
 	case key || resp.StatusCode == http.StatusOK:
@@ -309,8 +307,9 @@ func blockedError(resp *http.Response, body []byte) error {
 // characters, "" without one.
 func pageTitle(body []byte) string {
 	page := string(body)
+	lower := lowerASCII(page)
 
-	start := strings.Index(strings.ToLower(page), "<title")
+	start := strings.Index(lower, "<title")
 	if start < 0 {
 		return ""
 	}
@@ -320,26 +319,27 @@ func pageTitle(body []byte) string {
 		return ""
 	}
 
-	title := page[start+open+1:]
-	if end := strings.Index(strings.ToLower(title), "</title"); end >= 0 {
+	from := start + open + 1
+	title := page[from:]
+
+	if end := strings.Index(lower[from:], "</title"); end >= 0 {
 		title = title[:end]
 	}
 
 	return oneLine(html.UnescapeString(title), maxTitle)
 }
 
-// retryAfter is how long a Retry-After says to wait, rateBackoff without
-// one, at most maxRetryAfter.
-func retryAfter(v string, now time.Time) time.Duration {
-	d := rateBackoff
+// lowerASCII is s with A-Z in lower case and all else as it is, so that
+// its offsets are s's: strings.ToLower changes the length of some
+// letters, e.g. İ, and of bytes that aren't UTF-8.
+func lowerASCII(s string) string {
+	b := []byte(s)
 
-	secs, err := strconv.Atoi(strings.TrimSpace(v))
-	if err == nil {
-		// Bounded first: a huge number would overflow a Duration.
-		d = time.Duration(min(secs, int(maxRetryAfter/time.Second))) * time.Second
-	} else if at, err := http.ParseTime(v); err == nil { //nolint:noinlineerr // the else's
-		d = at.Sub(now)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
 	}
 
-	return min(max(d, time.Second), maxRetryAfter)
+	return string(b)
 }

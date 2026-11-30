@@ -18,9 +18,10 @@ func FuzzDecode(f *testing.F) {
 		}
 
 		for _, at := range [][2]float64{{50.1, 8.1}, {90, 0}, {-90, 180}, {0, 0}} {
-			_, m, ok := p.Nearest(at[0], at[1], maxSearchM)
-			if ok && !(m >= 0 && m <= maxSearchM+roundingM) {
-				t.Errorf("%v: %f m", at, m)
+			for _, near := range p.Within(at[0], at[1], maxSearchM, nil) {
+				if !(near.M >= 0 && near.M <= maxSearchM+roundingM) {
+					t.Errorf("%v: %f m", at, near.M)
+				}
 			}
 		}
 	})

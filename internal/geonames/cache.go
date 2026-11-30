@@ -10,6 +10,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 const (
@@ -104,37 +105,8 @@ func (c *Cache) Downloads() string {
 
 // Prune deletes the countries' places fetched more than KeepFor ago, by
 // their files' modification time, and downloads and files of places
-// being written left over, and returns how many.
-func (c *Cache) Prune() int {
-	if c.dir == "" {
-		return 0
-	}
-
-	entries, err := os.ReadDir(c.dir)
-	if err != nil {
-		return 0
-	}
-
-	pruned := 0
-
-	for _, entry := range entries {
-		keep, ok := keepFor(entry.Name())
-		if !ok || entry.IsDir() {
-			continue
-		}
-
-		info, err := entry.Info()
-		if err != nil || c.now().Sub(info.ModTime()) <= keep {
-			continue
-		}
-
-		if os.Remove(filepath.Join(c.dir, entry.Name())) == nil {
-			pruned++
-		}
-	}
-
-	return pruned
-}
+// being written left over, and returns how many. See throttle.PruneDir.
+func (c *Cache) Prune() int { return throttle.PruneDir(c.dir, c.now(), keepFor) }
 
 // keepFor is how long Prune keeps the file of name, false for one it
 // keeps.
