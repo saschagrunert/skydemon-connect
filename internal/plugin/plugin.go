@@ -102,7 +102,7 @@ func Install(userDirs []string, version string, replace bool) []Result {
 	out := make([]Result, 0, len(userDirs))
 
 	// Hashed once for all of them: Install runs again on every retry.
-	content, id, filesErr := files()
+	content, _, filesErr := files()
 
 	for _, dir := range userDirs {
 		community, err := communityFolder(dir)
@@ -118,7 +118,7 @@ func Install(userDirs []string, version string, replace bool) []Result {
 			continue
 		}
 
-		r := installInto(community, content, id, version, replace)
+		r := installInto(community, content, version, replace)
 		r.Community = community
 		out = append(out, r)
 	}
@@ -220,12 +220,12 @@ func files() (map[string][]byte, string, error) {
 // installInto installs the package into community, unless the same files
 // are there, a newer version of them, or, without update, any package of
 // ours. A changed package is written next to the old one and then swapped
-// in, so that MSFS never sees half of it. content and id are the package's
-// files and ID, as files returns them, stamped with version: see stamp.
+// in, so that MSFS never sees half of it. content is the package's files,
+// as files returns them, stamped with version: see stamp.
 func installInto(
 	community string,
 	content map[string][]byte,
-	id, version string,
+	version string,
 	update bool,
 ) Result {
 	var r Result
@@ -257,7 +257,7 @@ func installInto(
 	case state == older && !update:
 		r.Outdated = true
 	default:
-		r.Changed, r.Err = true, replace(community, target, stamped(content, id, version),
+		r.Changed, r.Err = true, replace(community, target, stamped(content, version),
 			version, os.Rename)
 	}
 
@@ -349,12 +349,28 @@ func installed(target string, content map[string][]byte, version string) (packag
 	switch {
 	case err == nil && man.Creator == creator:
 	case err != nil && hasPlugins(target):
-		return older, nil // ours, its manifest lost to an install cut off
+		return withoutManifest(target, version)
 	default:
 		return missing, fmt.Errorf("%s %w", target, errNotOurs)
 	}
 
 	return byVersion(target, content, man.PackageVersion, version)
+}
+
+// withoutManifest reports whether target, SkyDemonConnect's package
+// without its manifest, is older or a newer copy's: replace writes the
+// manifest last, so that one cut off there, or still at work, left it.
+// Not current even with the same files, as MSFS loads no package without
+// a manifest.
+func withoutManifest(target, version string) (packageState, error) {
+	have := readStamp(target)
+	if newerThan(have, "", version) > 0 {
+		// The newer copy writes it again at its next start.
+		return missing, fmt.Errorf("%s (%s, without its manifest, this one's %s) %w",
+			target, have.Version, version, errNewer)
+	}
+
+	return older, nil
 }
 
 // byVersion reports whether target, SkyDemonConnect's package whose

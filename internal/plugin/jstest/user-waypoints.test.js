@@ -490,6 +490,30 @@ test("loadV1: a Direct-To whose legs have the fix as an ICAO value only", async 
   assert.equal(plan.legs.find((p) => p.user).user, "VRP03");
 });
 
+test("loadV1: a named one the Direct-To keeps takes the next digit of its name", async () => {
+  const { resolve, loadV1 } = g1000();
+  const log = [];
+  const m = fms(log);
+  const route = {
+    id: "e",
+    name: "E",
+    points: [
+      ROUTE.points[0],
+      { ...at(1), type: "ReportingPoint", ident: "E" },
+      { ...at(3), type: "ReportingPoint", ident: "E" },
+      ROUTE.points.at(-1),
+    ],
+  };
+  let plan = await resolve(m, route);
+  assert.deepEqual(plain(plan.legs.map((p) => p.user)), ["E", "E2"]);
+  assert.equal(await loadV1(m, route, plan), true);
+  // E2 has the Direct-To to it: E3, not E22.
+  m.dto = ["USD    E2   "];
+  plan = await resolve(m, route);
+  assert.equal(await loadV1(m, route, plan), true);
+  assert.deepEqual(plain(plan.legs.map((p) => p.user)), ["E", "E3"]);
+});
+
 test("loadV1: a load that fails midway notes its user waypoints for the next", async () => {
   const { resolve, loadV1 } = g1000();
   const log = [];
@@ -600,6 +624,113 @@ test("loadV2: its own user waypoints, the pilot's kept, put back when refused", 
   // The pilot's own VRP01 is never touched.
   assert.equal(m.repo.get(PILOT.icao), PILOT);
   assert.ok(log.every(([, icao]) => icao !== PILOT.icao));
+});
+
+/** Lets the promises waiting run. */
+async function flush() {
+  for (let i = 0; i < 10; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/**
+ * A load's state as the G1000 plugin keeps it, and its predicates for
+ * loadV2: late once it took too long, taken once another took over.
+ */
+function loadRun() {
+  const run = { late: false, taken: false };
+  run.current = () => !run.late && !run.taken;
+  run.isTaken = () => run.taken;
+  return run;
+}
+
+test("loadV2: one taking too long starts nothing more, its user waypoints left only to one taking over", async () => {
+  // Each load answers once the test says.
+  const answers = [];
+  const garminsdk = {
+    GarminPrimaryFlightPlanRouteLoader: class {
+      loadRoute() {
+        return new Promise((resolve) => answers.push(resolve));
+      }
+    },
+  };
+  const { resolve, loadV2 } = g1000(garminsdk);
+  const log = [];
+  const m = fms(log);
+  m.bus.facilities = {};
+  // The load of route, handed to the loader: { loading }.
+  const load = async (route, run) => {
+    const loading = loadV2(
+      m,
+      route,
+      await resolve(m, route),
+      run.current,
+      run.isTaken,
+    );
+    await flush();
+    return { loading };
+  };
+  const first = await load(ROUTE, loadRun());
+  answers[0](true);
+  assert.equal(await first.loading, true);
+  const users = usersOf("NXI");
+  const routeUsers = users.map((icao) => m.repo.get(icao));
+
+  // Too long while the old user waypoints are looked up: nothing added,
+  // nothing handed to the loader.
+  const plan = await resolve(m, SHORT);
+  const get = m.facLoader.getFacility;
+  let release = null;
+  m.facLoader.getFacility = (type, icao) =>
+    release
+      ? get(type, icao)
+      : new Promise((done) => (release = () => done(get(type, icao))));
+  const slowRun = loadRun();
+  log.length = 0;
+  const slow = loadV2(m, SHORT, plan, slowRun.current, slowRun.isTaken);
+  await flush();
+  slowRun.late = true;
+  release();
+  assert.equal(await slow, false);
+  assert.deepEqual(log, []);
+  assert.equal(answers.length, 1);
+  m.facLoader.getFacility = get;
+
+  // Refused after its time, nothing having taken over: put back.
+  const lateRun = loadRun();
+  const refused = await load(SHORT, lateRun);
+  lateRun.late = true;
+  answers[1](false);
+  assert.equal(await refused.loading, false);
+  assert.deepEqual(
+    users.map((icao) => m.repo.get(icao)),
+    routeUsers,
+  );
+
+  // Loaded after its time: the old ones removed as for any load.
+  const loadedRun = loadRun();
+  log.length = 0;
+  const loaded = await load(SHORT, loadedRun);
+  loadedRun.late = true;
+  answers[2](true);
+  assert.equal(await loaded.loading, true);
+  assert.deepEqual(logged(log, "remove"), users.slice(1));
+
+  // Refused once another took over: neither put back nor removed, but
+  // noted, so that the next load removes them.
+  const takenRun = loadRun();
+  log.length = 0;
+  const taken = await load(ROUTE, takenRun);
+  takenRun.taken = true;
+  answers[3](false);
+  assert.equal(await taken.loading, false);
+  assert.deepEqual(logged(log, "add"), users);
+  assert.deepEqual(logged(log, "remove"), []);
+  log.length = 0;
+  const direct = await load(DIRECT, loadRun());
+  answers[4](true);
+  assert.equal(await direct.loading, true);
+  assert.deepEqual(logged(log, "remove").sort(), [...users].sort());
 });
 
 test("loadV2: ours another instrument has are removed, the Direct-To's kept", async () => {

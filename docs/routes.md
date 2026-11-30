@@ -61,6 +61,8 @@ older than its release, and a development build after a release newer
 than it. The log says so and what to do, and the MFD and the EFB app
 don't ask to restart MSFS. Of the same version, this copy's files replace
 others, e.g. damaged ones, or another development build's of that version.
+A build without a version, e.g. of a clone without its tags, replaces any
+plugin whose files differ, also a newer one.
 
 A route planned on a tablet reaches the G1000 once it is opened and saved in
 SkyDemon on the PC.
@@ -101,15 +103,16 @@ with the route after asking. Should the G1000 outlive a flight, e.g. one
 restarted, the next one starts over as above: the flight plan the G1000
 loads as it starts doesn't count as changed.
 
-A route the G1000 fails to load, e.g. as its flight plan isn't ready yet, is
-tried once more by itself, as the MFD says; should that fail too, the MFD
-says to save the route in SkyDemon again, which tries anew, even
-unchanged. While SkyDemonConnect doesn't answer, e.g. as it isn't running
-or runs with `-no-route`, or answers with an error, the MFD says so once,
-after about a minute, and again when it is back. When it runs without a
-route to hand out, as SkyDemon's Routes folder isn't found or can't be
-read, or the route saved last can't be read, the MFD says why, once, and
-the log names the folder or file.
+A route the G1000 fails to load, e.g. as its flight plan isn't ready
+yet, or doesn't load within a minute, is tried once more by itself, as
+the MFD says, once the G1000 is done with it, after 3 minutes at most;
+should that fail too, the MFD says to save the route in SkyDemon again,
+which tries anew, even unchanged. While SkyDemonConnect doesn't answer,
+e.g. as it isn't running or runs with `-no-route`, or answers with an
+error, the MFD says so once, after about a minute, and again when it is
+back. When it runs without a route to hand out, as SkyDemon's Routes
+folder isn't found or can't be read, or the route saved last can't be
+read, the MFD says why, once, and the log names the folder or file.
 
 The route last saved is the folder's newest file by modification time:
 deleting it hands on the one saved before it, as a new route.
@@ -310,7 +313,8 @@ avionics that take routes from the EFB:
   minute, until a G1000 plugin would have asked as well. Should the sim
   not find the route's airports yet, e.g. as it still loads, the app sends
   it once they are found, looking again after 30 seconds, then twice as
-  long each time, up to 5 minutes.
+  long each time, up to 5 minutes. A route found only once the aircraft
+  has left its start, or a new flight has started, isn't sent by itself.
 - **Elsewhere and in flight**, a route saved during the flight brings a
   notification; open the app and tap **Send to avionics**. It also sends a
   route saved before the flight, which is only sent by itself at its start.

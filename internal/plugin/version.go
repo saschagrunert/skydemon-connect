@@ -17,18 +17,17 @@ import (
 const stampName = "skydemon-connect.json"
 
 // stamp is what stampName holds: SkyDemonConnect's version, e.g.
-// v1.3.0-rc.1, and the ID of the package's files, see files.
+// v1.3.0-rc.1.
 type stamp struct {
 	Version string `json:"version"`
-	ID      string `json:"id"`
 }
 
-// stamped is content with its stamp, of id and version, to install.
-func stamped(content map[string][]byte, id, version string) map[string][]byte {
+// stamped is content with its stamp, of version, to install.
+func stamped(content map[string][]byte, version string) map[string][]byte {
 	out := maps.Clone(content)
 
-	b, err := json.Marshal(stamp{Version: version, ID: id})
-	if err == nil { // two strings always are
+	b, err := json.Marshal(stamp{Version: version})
+	if err == nil { // a string always is
 		out[stampName] = append(b, '\n')
 	}
 
@@ -42,7 +41,7 @@ func readStamp(dir string) stamp {
 
 	b, err := os.ReadFile(filepath.Join(dir, stampName))
 	if err == nil && json.Unmarshal(b, &s) != nil {
-		s = stamp{Version: "", ID: ""}
+		s = stamp{Version: ""}
 	}
 
 	return s
@@ -71,11 +70,14 @@ func newerThan(have stamp, manVersion, version string) int {
 	return compareVersions(have.Version, version)
 }
 
-// describeRE splits a version as git describe makes it: v1.3.0,
-// v1.3.0-rc.1, v1.3.0-5-gabcdef or v1.3.0-rc.1-5-gabcdef, without a
-// -dirty at its end.
-var describeRE = regexp.MustCompile(
-	`^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.]+?))?(?:-(\d+)-g[0-9a-f]+)?$`)
+// describeRE splits a build after a tag, as git describe names it without
+// a -dirty at its end, e.g. v1.3.0-5-gabcdef or v1.3.0-rc.1-5-gabcdef,
+// into the tag and the commits since.
+var describeRE = regexp.MustCompile(`^(.+)-(\d+)-g[0-9a-f]+$`)
+
+// tagRE splits a tag into its numbers and its pre-release, whose parts may
+// hold hyphens, as of v1.3.0-rc.1 or v1.3.0-beta-2.
+var tagRE = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$`)
 
 // version is a version's parts: its numbers, its pre-release's, e.g. rc
 // and 1 of -rc.1, and the commits since its tag, of git describe.
@@ -85,19 +87,29 @@ type version struct {
 	commits int
 }
 
-// parseVersion is the parts of a version, see describeRE; of one that
-// isn't, the numbers it starts with, else 0.0.0.
+// parseVersion is the parts of a version, see describeRE and tagRE, its
+// build metadata after a "+" left out, as semantic versioning orders
+// without it; of one that isn't, the numbers it starts with, else 0.0.0.
 func parseVersion(s string) version {
 	var v version
 
-	match := describeRE.FindStringSubmatch(strings.TrimSuffix(s, "-dirty"))
+	s, _, _ = strings.Cut(s, "+")
+
+	tag := strings.TrimSuffix(s, "-dirty")
+	if m := describeRE.FindStringSubmatch(tag); m != nil {
+		tag = m[1]
+		v.commits, _ = strconv.Atoi(m[2]) // too many for an int: 0
+	}
+
+	match := tagRE.FindStringSubmatch(tag)
 	if match == nil {
 		match = versionRE.FindStringSubmatch(s)
 		if match == nil {
-			return v
+			return version{numbers: [3]int{}, pre: nil, commits: 0}
 		}
 
-		match = append(match, "", "")
+		match = append(match, "")
+		v.commits = 0
 	}
 
 	for i := range v.numbers {
@@ -112,8 +124,6 @@ func parseVersion(s string) version {
 	if match[4] != "" {
 		v.pre = strings.Split(match[4], ".")
 	}
-
-	v.commits, _ = strconv.Atoi(match[5]) // "" is none: 0
 
 	return v
 }
@@ -152,17 +162,17 @@ func compareVersions(a, b string) int {
 // pre-release with more parts after one it starts with.
 func comparePre(a, b []string) int {
 	for i := range min(len(a), len(b)) {
-		numA, errA := strconv.Atoi(a[i])
-		numB, errB := strconv.Atoi(b[i])
+		numA, okA := preNumber(a[i])
+		numB, okB := preNumber(b[i])
 
 		var c int
 
 		switch {
-		case errA == nil && errB == nil:
+		case okA && okB:
 			c = cmp.Compare(numA, numB)
-		case errA == nil:
+		case okA:
 			c = -1
-		case errB == nil:
+		case okB:
 			c = 1
 		default:
 			c = strings.Compare(a[i], b[i])
@@ -174,4 +184,17 @@ func comparePre(a, b []string) int {
 	}
 
 	return cmp.Compare(len(a), len(b))
+}
+
+// preNumber is the value of a pre-release's part of digits only, which
+// semantic versioning compares as a number: "-1" or "+1" is no number.
+// A number too large for an int counts as a word.
+func preNumber(s string) (int, bool) {
+	if s == "" || strings.Trim(s, "0123456789") != "" {
+		return 0, false
+	}
+
+	n, err := strconv.Atoi(s)
+
+	return n, err == nil
 }
