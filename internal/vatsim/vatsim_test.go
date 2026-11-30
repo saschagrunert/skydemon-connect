@@ -280,6 +280,20 @@ func TestTransponderOnly(t *testing.T) {
 	}
 }
 
+// A plan made by hand, not by New, without item 18 has ICAO's 0 there.
+func TestWithoutOther(t *testing.T) {
+	t.Parallel()
+
+	p := vatsim.Plan{
+		Callsign: "DEXXX", VFR: true, Type: "C172", Wake: "L", Departure: "EDDK",
+		Destination: "EDDP", Route: "DCT",
+	}
+
+	if fpl := p.FPL(); !strings.HasSuffix(fpl, "\n-0)") {
+		t.Errorf("FPL %q", fpl)
+	}
+}
+
 // A point between that rounds to the one before it, or to the departure or
 // the destination, is left out of the route.
 func TestRouteRepeats(t *testing.T) {

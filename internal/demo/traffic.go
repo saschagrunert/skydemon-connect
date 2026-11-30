@@ -32,19 +32,15 @@ const (
 	icaoTest3 = 0xF00003
 )
 
-// offset moves lat/lon dist NM towards bearing (degrees true). Flat, which
-// is close enough over a few miles.
+// offset moves lat/lon dist NM towards bearing (degrees true), also less
+// than 0, behind. Flat, which is close enough over a few miles, as for
+// the own aircraft's circle; position's Ahead moves by a speed and a
+// time, forwards only.
 func offset(lat, lon, bearing, dist float64) (float64, float64) {
 	b := bearing / position.DegPerRad
 
 	return lat + dist/nmPerDegree*math.Cos(b),
 		position.Norm180(lon + dist/nmPerDegree*math.Sin(b)/math.Cos(lat/position.DegPerRad))
-}
-
-// flatNM is the flat distance between two points.
-func flatNM(lat1, lon1, lat2, lon2 float64) float64 {
-	return math.Hypot((lat2-lat1)*nmPerDegree,
-		position.Norm180(lon2-lon1)*nmPerDegree*math.Cos(lat1/position.DegPerRad))
 }
 
 // withOwn returns the track and ground speed of a target that moves at
@@ -106,7 +102,8 @@ func (tt *TestTraffic) At(own position.Sample, now time.Time) []position.Traffic
 	lat2, lon2 = offset(lat2, lon2, own.TrackTrue+quarterCircle, passOffsetNM)
 	track2, gs2 := withOwn(own, own.TrackTrue+halfCircle, closing)
 
-	if !tt.anchored || flatNM(own.Lat, own.Lon, tt.anchorLat, tt.anchorLon) > reanchorNM {
+	away := position.DistanceM(own.Lat, own.Lon, tt.anchorLat, tt.anchorLon) / position.MetersPerNM
+	if !tt.anchored || away > reanchorNM {
 		tt.anchorLat, tt.anchorLon = offset(own.Lat, own.Lon, 0, groundNorthNM)
 		tt.anchorAltM = max(own.AltM-groundBelowFt*position.FeetToMeters, 0)
 		tt.anchored = true

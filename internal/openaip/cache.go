@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/places"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
@@ -31,20 +32,14 @@ const (
 	cacheDirMode = 0o700
 	// KeepFor is how long after they were fetched a country's items are
 	// deleted by Prune: those not used for that long likely won't be soon.
-	KeepFor = 90 * 24 * time.Hour
-	// partsFor is how old a file of items being written, left over, e.g.
-	// by a crash, is deleted by Prune: one being written is never as old.
-	partsFor = 24 * time.Hour
+	KeepFor  = 90 * 24 * time.Hour
 	cacheExt = ".json.gz"
-	// tmpExt ends the name of a file of items being written, e.g.
-	// airports_DE.json.gz.123.tmp, see fileio.Write.
-	tmpExt = ".tmp"
 )
 
 // Cache keeps countries' items on disk, one gzipped JSON file per
 // endpoint and country, with when they were fetched, and those the last
-// route needed in memory while their files don't change, see retain.
-// Errors aren't kept.
+// route needed in memory while their files don't change, see retain,
+// also those it couldn't write. Errors aren't kept.
 type Cache struct {
 	dir string
 	// now is time.Now, a test's clock.
@@ -58,12 +53,26 @@ type Cache struct {
 
 // readFile is a cache file's items, when they were fetched, and the
 // file's modification time and size, by which it is read again once
-// changed.
+// changed: noFile for items that couldn't be written while there is no
+// file.
 type readFile struct {
 	items   []Item
 	fetched time.Time
 	mod     time.Time
 	size    int64
+}
+
+// noFile is a readFile's size without a file.
+const noFile = -1
+
+// of reports whether f is of the file as it is, by its info, or of none,
+// by a Stat's error.
+func (f *readFile) of(info os.FileInfo, err error) bool {
+	if err != nil {
+		return f.size == noFile
+	}
+
+	return f.size == info.Size() && f.mod.Equal(info.ModTime())
 }
 
 // cached is a cache file.
@@ -83,7 +92,7 @@ func NewCache(dir string) *Cache {
 // whether any are kept. Items fetched at a time ahead, by a clock that
 // was wrong then, aren't fresh.
 func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
-	if c.dir == "" || !isCountry(country) {
+	if c.dir == "" || !places.IsCountry(country) {
 		return nil, false, false
 	}
 
@@ -97,9 +106,12 @@ func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
 	return f.items, throttle.Fresh(f.fetched, c.now(), FreshFor), true
 }
 
-// Put keeps endpoint's items in a country, as fetched now.
+// Put keeps endpoint's items in a country, as fetched now. Items it
+// can't write, e.g. to a full disk, it keeps in memory while the file
+// stays as it was, or none, see retain: they aren't fetched again for
+// each route.
 func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
-	if c.dir == "" || !isCountry(country) {
+	if c.dir == "" || !places.IsCountry(country) {
 		return nil
 	}
 
@@ -108,7 +120,33 @@ func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
 	}
 
 	fetched := c.now().UTC()
+	path := c.path(endpoint, country)
+	err := c.write(path, items, fetched)
 
+	// Kept as written, not to be read back for the next route; not
+	// written, as fetched, while the file stays as it is.
+	f := readFile{items: items, fetched: fetched, mod: time.Time{}, size: noFile}
+
+	info, statErr := os.Stat(path)
+	if statErr == nil {
+		f.mod, f.size = info.ModTime(), info.Size()
+	}
+
+	c.remember(need{ep: endpoint, country: country}, f)
+
+	return err
+}
+
+// Prune deletes the countries' items fetched more than KeepFor ago, by
+// their files' modification time, files of items being written left
+// over, and the tiles of earlier versions, e.g.
+// airports_51.25_12.00.json.gz, which none asks for any more, and
+// returns how many. See throttle.PruneDir.
+func (c *Cache) Prune() int { return throttle.PruneDir(c.dir, c.now(), keepFor) }
+
+// write writes items, fetched at fetched, to path, in the cache's
+// folder, made if needed.
+func (c *Cache) write(path string, items []Item, fetched time.Time) error {
 	raw, err := json.Marshal(cached{Version: cacheVersion, Fetched: fetched, Items: items})
 	if err != nil {
 		return fmt.Errorf("openAIP cache: %w", err)
@@ -130,51 +168,28 @@ func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
 		return fmt.Errorf("openAIP cache: %w", err)
 	}
 
-	key, path := need{ep: endpoint, country: country}, c.path(endpoint, country)
-
-	err = fileio.Write(path, b.Bytes())
-	if err != nil {
-		c.forget(key)
-
-		return err
-	}
-
-	// Kept as written, not to be read back for the next route.
-	info, err := os.Stat(path)
-	if err == nil {
-		c.remember(key, readFile{
-			items: items, fetched: fetched, mod: info.ModTime(), size: info.Size(),
-		})
-	}
-
-	return nil
+	return fileio.Write(path, b.Bytes())
 }
 
-// Prune deletes the countries' items fetched more than KeepFor ago, by
-// their files' modification time, files of items being written left
-// over, and the tiles of earlier versions, e.g.
-// airports_51.25_12.00.json.gz, which none asks for any more, and
-// returns how many. See throttle.PruneDir.
-func (c *Cache) Prune() int { return throttle.PruneDir(c.dir, c.now(), keepFor) }
-
-// loaded is key's file as read before, unless it changed since, else
-// as read now; false for none, or one that can't be read.
+// loaded is key's file as read or written before, unless it changed
+// since, else as read now; false for none, or one that can't be read.
 func (c *Cache) loaded(key need) (readFile, bool) {
 	path := c.path(key.ep, key.country)
 
 	info, err := os.Stat(path)
-	if err != nil {
-		c.forget(key)
-
-		return readFile{}, false
-	}
 
 	c.mu.Lock()
 	f, ok := c.read[key]
 	c.mu.Unlock()
 
-	if ok && f.mod.Equal(info.ModTime()) && f.size == info.Size() {
+	if ok && f.of(info, err) {
 		return f, true
+	}
+
+	if err != nil {
+		c.forget(key)
+
+		return readFile{}, false
 	}
 
 	items, fetched, ok := load(path)
@@ -255,8 +270,8 @@ func keepFor(name string) (time.Duration, bool) {
 	const tileParts = 3
 
 	switch {
-	case strings.HasSuffix(name, tmpExt) && strings.Contains(name, cacheExt+"."):
-		return partsFor, true
+	case throttle.Writing(name, cacheExt):
+		return throttle.PartsFor, true
 	case !strings.HasSuffix(name, cacheExt):
 		return 0, false
 	case len(strings.Split(name, "_")) == tileParts:
@@ -269,10 +284,4 @@ func keepFor(name string) (time.Duration, bool) {
 // path is the file of ep's items in a country, e.g. airports_DE.json.gz.
 func (c *Cache) path(ep Endpoint, country string) string {
 	return filepath.Join(c.dir, string(ep)+"_"+country+cacheExt)
-}
-
-// isCountry reports whether s is an ISO 3166-1 alpha-2 code, as a file's
-// name may hold it.
-func isCountry(s string) bool {
-	return len(s) == 2 && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'A' && s[1] <= 'Z'
 }

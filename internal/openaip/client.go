@@ -30,6 +30,11 @@ const (
 	// maxPages bounds the pages of one country: 50000 items, more than
 	// the USA's airports.
 	maxPages = 50
+	// resumeFor is how long the pages of a country got before a request
+	// failed are kept, to go on from at the next try: openAIP's data
+	// changes little in that time, and a country of many pages isn't
+	// asked for from its first again for each error.
+	resumeFor = time.Hour
 )
 
 // Errors of List.
@@ -97,8 +102,20 @@ type Client struct {
 	now  func() time.Time
 	gate *throttle.Gate
 
-	// mu makes the requests one at a time.
+	// mu makes the requests one at a time, and guards partial.
 	mu sync.Mutex
+	// partial are the countries' pages got before a request failed, by
+	// endpoint and country.
+	partial map[need]pages
+}
+
+// pages are a country's pages got: their items, how many requests got
+// them, the page to ask for next, and when the first came.
+type pages struct {
+	items    []Item
+	requests int
+	next     int
+	since    time.Time
 }
 
 // New returns a client with key that sends userAgent, e.g.
@@ -114,6 +131,7 @@ func New(key, userAgent string) *Client {
 		now:       time.Now,
 		gate:      throttle.NewGate(requestGap, time.Now, throttle.Sleep),
 		mu:        sync.Mutex{},
+		partial:   map[need]pages{},
 	}
 }
 
@@ -123,9 +141,11 @@ func New(key, userAgent string) *Client {
 func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // List is endpoint's items in a country, by its ISO 3166-1 alpha-2 code,
-// of up to maxPages pages, an error with more. After ErrAuth or
-// ErrBlocked it asks nothing for an hour, and after a RateLimitError for
-// its RetryAfter, returning that error meanwhile.
+// of up to maxPages pages, an error with more. A request failing, the
+// pages got before it are kept for resumeFor, and the next List of the
+// country goes on from the page that failed. After ErrAuth or ErrBlocked
+// it asks nothing for an hour, and after a RateLimitError for its
+// RetryAfter, returning that error meanwhile.
 func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([]Item, error) {
 	if *c.key == "" {
 		return nil, ErrNoKey
@@ -139,36 +159,90 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 		return nil, err
 	}
 
-	var items []Item
+	key := need{ep: endpoint, country: country}
+	got := c.resume(key)
 
 	// Requests are counted, not pages: a server's page numbers may be
 	// any.
-	page := 1
-	for range maxPages {
-		got, next, err := c.page(ctx, endpoint, country, page)
+	for got.requests < maxPages {
+		items, next, err := c.page(ctx, endpoint, country, got.next)
 		if err != nil {
+			c.keep(key, got)
+
 			return nil, c.backOff(fmt.Errorf("openAIP %s of %s: %w", endpoint, country, err))
 		}
 
-		items = append(items, got...)
+		if got.requests == 0 {
+			got.since = c.now()
+		}
 
-		page = next
-		if page == 0 {
+		got.items = append(got.items, items...)
+		got.requests++
+
+		got.next = next
+		if next == 0 {
 			break
 		}
 	}
 
 	// Part of a country would be kept for an AIRAC cycle as all of it.
-	if page != 0 {
+	if got.next != 0 {
 		return nil, fmt.Errorf("openAIP %s of %s: %w", endpoint, country, errTooManyPages)
 	}
 
-	return items, nil
+	return got.items, nil
 }
 
 // Backoff is how long the client asks nothing more, after ErrAuth,
 // ErrBlocked or a RateLimitError, 0 when it asks.
 func (c *Client) Backoff() time.Duration { return c.gate.Backoff() }
+
+// resume is key's pages got before, taken, if they are younger than
+// resumeFor, else none, to start at the first page; older ones of other
+// countries go. c.mu is held.
+func (c *Client) resume(key need) pages {
+	got, ok := c.partial[key]
+	delete(c.partial, key)
+
+	for other, p := range c.partial {
+		if !throttle.Fresh(p.since, c.now(), resumeFor) {
+			delete(c.partial, other)
+		}
+	}
+
+	if !ok || !throttle.Fresh(got.since, c.now(), resumeFor) {
+		return pages{items: nil, requests: 0, next: 1, since: time.Time{}}
+	}
+
+	return got
+}
+
+// keep keeps got, key's pages before a request failed, if any, for
+// resume, and drops them resumeFor later unless they were taken: also
+// when no List comes, e.g. as no route needs the country any more or the
+// client backs off, a large country's items aren't held on. c.mu is
+// held.
+func (c *Client) keep(key need, got pages) {
+	if got.requests == 0 {
+		return
+	}
+
+	c.partial[key] = got
+
+	// Not got: the timer would hold its items for as long.
+	since := got.since
+
+	time.AfterFunc(resumeFor, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+
+		// These pages, or more of them kept since; not those of a try
+		// started anew, whose first page came later.
+		if p, ok := c.partial[key]; ok && p.since.Equal(since) {
+			delete(c.partial, key)
+		}
+	})
+}
 
 // backOff notes when to ask again after err, and returns err.
 func (c *Client) backOff(err error) error {

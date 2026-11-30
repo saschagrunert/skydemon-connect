@@ -760,18 +760,24 @@ func TestBodyRefused(t *testing.T) {
 }
 
 // Without SkyDemon's folder no form opens, as this PC's trouble, not the
-// route's: 503, with why.
+// route's: 503, with why, short for the EFB app; the log has the folder.
 func TestVATSIMNoFolder(t *testing.T) {
 	t.Parallel()
 
 	browser := &opener{}
-	s := routeserver.New(filepath.Join(t.TempDir(), "missing"), plugin, testutil.Log(t))
+	l, out := testutil.Logger()
+	missing := filepath.Join(t.TempDir(), "missing")
+	s := routeserver.New(missing, plugin, l)
 	s.SetForms(airports, browser.open)
 
+	// The log names the folder; the call failing is the OS's to name,
+	// e.g. stat, or GetFileAttributesEx on Windows.
 	rec := request(t, s, http.MethodPost, coui, file())
 	if rec.Code != http.StatusServiceUnavailable || browser.count() != 0 ||
-		!strings.HasPrefix(rec.Body.String(), "SkyDemon's routes: ") {
-		t.Errorf("%d %q", rec.Code, rec.Body.String())
+		rec.Body.String() != "SkyDemon's Routes folder not found\n" ||
+		!strings.Contains(out.String(), "route: SkyDemon's routes: ") ||
+		!strings.Contains(out.String(), missing) {
+		t.Errorf("%d %q, log:\n%s", rec.Code, rec.Body.String(), out)
 	}
 }
 

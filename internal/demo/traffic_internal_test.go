@@ -8,6 +8,11 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
+// distNM is the distance between two positions in NM.
+func distNM(lat1, lon1, lat2, lon2 float64) float64 {
+	return position.DistanceM(lat1, lon1, lat2, lon2) / position.MetersPerNM
+}
+
 func TestTestTraffic(t *testing.T) {
 	t.Parallel()
 
@@ -21,7 +26,7 @@ func TestTestTraffic(t *testing.T) {
 			t.Fatalf("%v: %d targets", d, len(targets))
 		}
 
-		if r := flatNM(own.Lat, own.Lon, targets[0].Lat, targets[0].Lon); math.Abs(r-2) > 0.01 {
+		if r := distNM(own.Lat, own.Lon, targets[0].Lat, targets[0].Lon); math.Abs(r-2) > 0.01 {
 			t.Errorf("%v: TEST1 %.3f NM away, want 2", d, r)
 		}
 
@@ -58,7 +63,7 @@ func TestTestTraffic(t *testing.T) {
 		}
 
 		abeam := gen.At(own, start.Add(tc.abeam))[1]
-		if r := flatNM(own.Lat, own.Lon, abeam.Lat, abeam.Lon); math.Abs(r-0.3) > 0.01 ||
+		if r := distNM(own.Lat, own.Lon, abeam.Lat, abeam.Lon); math.Abs(r-0.3) > 0.01 ||
 			abeam.Lat >= own.Lat {
 			t.Errorf("%v kt: TEST2 abeam: %.3f NM, %+v", tc.ownKt, r, abeam)
 		}
@@ -95,7 +100,7 @@ func TestTestTrafficMotion(t *testing.T) {
 
 		for i, b := range before {
 			a := after[i]
-			moved := flatNM(b.Lat, b.Lon, a.Lat, a.Lon)
+			moved := distNM(b.Lat, b.Lon, a.Lat, a.Lon)
 
 			// Within 2 kt: the circle turns TEST1's velocity by 1° a
 			// second.

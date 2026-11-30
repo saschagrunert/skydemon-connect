@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -246,6 +247,38 @@ func TestKept(t *testing.T) {
 	if got := n.Kept([]Point{talheim()}); got[0].Name != "Talheim im Tale" ||
 		len(f.requests()) != 0 {
 		t.Errorf("kept %+v, asked %v", got, f.requests())
+	}
+}
+
+// Places fetched that can't be kept, here as the cache's folder is a
+// file, name the towns all the same, and aren't fetched again while
+// fresh; the log says why they aren't kept.
+func TestNamesUnwritten(t *testing.T) {
+	t.Parallel()
+
+	n, _, f := testNamer(t, []places.Place{seat()})
+
+	blocked := filepath.Join(t.TempDir(), "geonames")
+
+	err := os.WriteFile(blocked, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l, out := testutil.Logger()
+	n.cache.dir, n.log = blocked, l
+
+	for range 2 {
+		towns, wait := n.Names(t.Context(), t.Context(), []Point{talheim()})
+		if towns[0].Name != "Talheim im Tale" || wait != 0 ||
+			!slices.Equal(f.requests(), []string{"AT"}) {
+			t.Errorf("%+v, %s, asked %v", towns, wait, f.requests())
+		}
+	}
+
+	if strings.Count(out.String(), "route: town names from GeoNames: GeoNames cache: ") != 1 ||
+		!strings.Contains(out.String(), "2 places of AT, of 2026-11-29, fetched") {
+		t.Errorf("log:\n%s", out)
 	}
 }
 

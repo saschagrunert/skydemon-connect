@@ -99,7 +99,7 @@ func TestWritten(t *testing.T) {
 		{"all", 4, nil, false},
 		{"fewer", 2, nil, true},
 		{"ERROR_SEM_TIMEOUT", 0, errSemTimeout, true},
-		{"ERROR_TIMEOUT", 1, errTimeout, true},
+		{"ERROR_TIMEOUT", 0, errTimeout, true},
 		{"ERROR_ACCESS_DENIED", 0, errorAccessDenied, false},
 	} {
 		n, err := written(tc.n, 4, tc.err)

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/saschagrunert/skydemon-connect/internal/places"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
@@ -21,7 +22,7 @@ func TestCountryTable(t *testing.T) {
 
 	for entry := range strings.FieldsSeq(icaoCountries) {
 		prefix, country, ok := strings.Cut(entry, ":")
-		if !ok || len(prefix) < 1 || len(prefix) > icaoLen || !isCountry(country) ||
+		if !ok || len(prefix) < 1 || len(prefix) > icaoLen || !places.IsCountry(country) ||
 			strings.Trim(prefix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" || seen[prefix] {
 			t.Errorf("entry %q", entry)
 		}
@@ -31,7 +32,7 @@ func TestCountryTable(t *testing.T) {
 
 	for entry := range strings.FieldsSeq(alsoAsk) {
 		country, also, ok := strings.Cut(entry, ":")
-		if !ok || !isCountry(country) || !isCountry(also) || seen["+"+country] {
+		if !ok || !places.IsCountry(country) || !places.IsCountry(also) || seen["+"+country] {
 			t.Errorf("also %q", entry)
 		}
 

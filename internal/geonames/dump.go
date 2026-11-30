@@ -243,11 +243,19 @@ func kindOf(code string) places.Kind {
 
 // nameOf is a place's name, cleaned as openAIP's: its name, else its
 // ASCII name where only that makes an ident with a letter, or any ident,
-// e.g. NIKO2, not 2, of "Николаевка-2"; where neither does, still its
-// name, "" for none.
+// e.g. NIKO2, not 2, of "Николаевка-2", or one as good that makes
+// another ident where the name has a letter an ident leaves out and the
+// ASCII name none, e.g. GHARD of "Ghardaia", not ARDAI of "Ɣardaia";
+// where neither does, still its name, "" for none. A transliteration of
+// letters that fold, e.g. Buehl of "Bühl", or of one that makes the same
+// ident, e.g. Hawaii of "Hawaiʻi", isn't taken.
 func nameOf(name, ascii string) string {
 	name, ascii = openaip.CleanName(name), openaip.CleanName(ascii)
-	if identRank(ascii) > identRank(name) {
+	asciiRank, nameRank := identRank(ascii), identRank(name)
+
+	if asciiRank > nameRank ||
+		asciiRank == nameRank && openaip.DropsLetter(name) && !openaip.DropsLetter(ascii) &&
+			openaip.Ident(ascii) != openaip.Ident(name) {
 		return ascii
 	}
 

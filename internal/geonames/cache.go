@@ -20,16 +20,9 @@ const (
 	FreshFor = 28 * 24 * time.Hour
 	// KeepFor is how long after they were fetched a country's places are
 	// deleted by Prune: those not used for that long likely won't be soon.
-	KeepFor = 90 * 24 * time.Hour
-	// partsFor is how old a download left over, e.g. by a crash, or a
-	// file of places being written, is deleted by Prune: one being made is
-	// never as old.
-	partsFor     = 24 * time.Hour
+	KeepFor      = 90 * 24 * time.Hour
 	cacheDirMode = 0o700
 	cacheExt     = ".bin.gz"
-	// tmpExt ends the name of a file of places being written, e.g.
-	// AT.bin.gz.123.tmp, see fileio.Write.
-	tmpExt = ".tmp"
 )
 
 // Cache keeps countries' places on disk, a file of places per country,
@@ -109,12 +102,12 @@ func (c *Cache) Downloads() string {
 func (c *Cache) Prune() int { return throttle.PruneDir(c.dir, c.now(), keepFor) }
 
 // keepFor is how long Prune keeps the file of name, false for one it
-// keeps.
+// keeps: a download left over, as a file of places being written, for
+// throttle.PartsFor.
 func keepFor(name string) (time.Duration, bool) {
 	switch {
-	case strings.HasSuffix(name, partExt),
-		strings.HasSuffix(name, tmpExt) && strings.Contains(name, cacheExt+"."):
-		return partsFor, true
+	case strings.HasSuffix(name, partExt), throttle.Writing(name, cacheExt):
+		return throttle.PartsFor, true
 	case strings.HasSuffix(name, cacheExt):
 		return KeepFor, true
 	default:

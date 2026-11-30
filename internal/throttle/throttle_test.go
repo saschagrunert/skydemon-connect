@@ -302,3 +302,25 @@ func TestPruneDir(t *testing.T) {
 		t.Error("pruned without a folder")
 	}
 }
+
+// A file being written of a kept one is named by it, a number and .tmp,
+// as fileio.Write names it.
+func TestWriting(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"AT.bin.gz.123.tmp", true},
+		{"airports_DE.json.gz.456.tmp", false},
+		{"AT.bin.gz", false},
+		{"AT.bin.gz.tmp1", false},
+		{"notes.tmp", false},
+		{"AT.bin.gz.123.tmp.x", false},
+	} {
+		if got := throttle.Writing(tc.name, ".bin.gz"); got != tc.want {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+}

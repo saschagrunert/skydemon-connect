@@ -295,7 +295,8 @@ func (s *Server) fileForm(w http.ResponseWriter, r *http.Request, f form) {
 	case errors.Is(err, ErrNotOpened):
 		http.Error(w, ErrNotOpened.Error(), http.StatusInternalServerError)
 	case errors.Is(err, errRoutesFolder):
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		// Short, for the EFB app: the log has the folder.
+		http.Error(w, reasonFor("", err), http.StatusServiceUnavailable)
 	default:
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 	}
