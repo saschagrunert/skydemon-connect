@@ -48,12 +48,20 @@ Behind this are two parts:
   its next start; the log (`route: MSFS plugin …`) says what happened.
   Another package of that name, or a link to one, is left alone.
 
-After an update of SkyDemonConnect, the plugin is updated when its files
-changed, but not while MSFS runs, as MSFS only reads its packages when it
-starts: with **Start with MSFS** that is when MSFS closes, so the new plugin
-runs from the next start on. Until then the MFD and the EFB app say to
-restart MSFS. Quit SkyDemonConnect while MSFS runs, and the update waits
-until the next time SkyDemonConnect runs and MSFS is closed or closes.
+After an update of SkyDemonConnect, the plugin is updated when its files or
+its version changed, but not while MSFS runs, as MSFS only reads its
+packages when it starts: with **Start with MSFS** that is when MSFS
+closes, so the new plugin runs from the next start on. Until then, where
+its files changed, the MFD and the EFB app say to restart MSFS. Quit
+SkyDemonConnect while MSFS runs, and the update waits until the next time
+SkyDemonConnect runs and MSFS is closed or closes.
+
+A plugin of a newer SkyDemonConnect, e.g. of another copy sharing the
+packages folder, is left alone: a pre-release, e.g. `v1.3.0-rc.1`, is
+older than its release, and a development build after a release newer
+than it. The log says so and what to do, and the MFD and the EFB app
+don't ask to restart MSFS. Of the same version, this copy's files replace
+others, e.g. damaged ones, or another development build's of that version.
 
 A route planned on a tablet reaches the G1000 once it is opened and saved in
 SkyDemon on the PC.
@@ -87,9 +95,11 @@ C182T:
 
 The MFD names a route by its departure and destination, e.g. `EDDP-EDDF`,
 where the sim has both airports, else by its file's name, as the EFB app
-does. Should the G1000 outlive a flight, e.g. one restarted, the next one
-starts over as above, but a flight plan changed since the route's load is
-only replaced with it after asking.
+does; asking, it waits 5 seconds at most for the airports. Within a flight,
+a flight plan changed since the route's load, e.g. by you, is only replaced
+with the route after asking. Should the G1000 outlive a flight, e.g. one
+restarted, the next one starts over as above: the flight plan the G1000
+loads as it starts doesn't count as changed.
 
 A route the G1000 fails to load, e.g. as its flight plan isn't ready yet, is
 tried once more by itself, as the MFD says; should that fail too, the MFD
@@ -297,7 +307,10 @@ avionics that take routes from the EFB:
 - **On the ground** within 5 NM of the route's start it sends it right away,
   15 seconds after the flight has started, or as soon as you save it. Should
   SkyDemonConnect start only during the flight, the app waits about half a
-  minute, until a G1000 plugin would have asked as well.
+  minute, until a G1000 plugin would have asked as well. Should the sim
+  not find the route's airports yet, e.g. as it still loads, the app sends
+  it once they are found, looking again after 30 seconds, then twice as
+  long each time, up to 5 minutes.
 - **Elsewhere and in flight**, a route saved during the flight brings a
   notification; open the app and tap **Send to avionics**. It also sends a
   route saved before the flight, which is only sent by itself at its start.
@@ -318,23 +331,23 @@ own names instead.
 On the ground, **Load fuel and payload** puts the route's weight and
 balance into the aircraft, also one with a G1000:
 
-- The fuel planned, all tanks together, goes into the aircraft's main tanks
-  first, then into its auxiliary, tip and external ones, each kind spread by
-  the tanks' capacity, up to what they hold. Aircraft with MSFS 2024's
-  modular fuel system don't say which tank is which: there it is spread over
-  all of them. SkyDemon saves fuel in litres, or in kg for an aircraft that
-  measures it by mass; a route whose aircraft isn't in it nor in SkyDemon's
-  `Aircraft` folder doesn't say which, and the page shows the fuel as
-  assumed litres.
+- The fuel planned, all tanks together, goes into the aircraft's main and
+  center tanks first, then into its auxiliary, tip and external ones, each
+  group spread by the tanks' capacity, up to what they hold. Aircraft with
+  MSFS 2024's modular fuel system don't say which tank is which: there it
+  is spread over all of them. SkyDemon saves fuel in litres, or in kg for
+  an aircraft that measures it by mass; a route whose aircraft isn't in it
+  nor in SkyDemon's `Aircraft` folder doesn't say which, and the page shows
+  the fuel as assumed litres.
 - Each payload goes onto the aircraft's station of its kind, found by their
   names: pilot, front seat, rear seats left and right, baggage. A row
   planned as one, e.g. "Front seats" or "Rear seats", is split evenly over
-  the row's two stations, "Row 1 Left" and "Row 1 Right" onto the pilot's
-  and the copilot's alike. A first row, e.g. "Row 1", is the front seats,
-  unless the names have the pilot's or a front seat apart, as SkyDemon's
-  DA40 has "Pilot", "Front Passenger" and "Row 1 Left": then it is the row
-  behind them. The page shows which goes where, and which has no station
-  in the aircraft.
+  the row's two stations. A first row, e.g. "Row 1", is the front seats,
+  "Row 1 Left" the pilot's and "Row 1 Right" the copilot's, unless the
+  names have the pilot's or a front seat apart, as SkyDemon's DA40 has
+  "Pilot", "Front Passenger" and "Row 1 Left": then it is the row behind
+  them. The page shows which goes where, and which has no station in the
+  aircraft.
 - A station the plan puts nothing on keeps the aircraft's own payload,
   e.g. a default copilot of 170 lb: the page lists each with its weight,
   and so does the message after loading.
@@ -417,11 +430,13 @@ names, which take from seconds to about a minute, e.g. for the USA; once
 kept, the route has them from its first answer on. They
 don't make it a new route, so the G1000 doesn't offer it again for them.
 So the idents depend on when the route came: the G1000 and the EFB app
-keep those they first got for a route, e.g. `VRP01` and the like when the
-names came later, for as long as the route stays the same, while the EFB
-app's log shows the full names below as they come. When not all names
-came, e.g. offline, SkyDemonConnect asks again once openAIP lets it, a
-minute later at the earliest, else after 5 minutes.
+each keep those they first got for a route, e.g. `VRP01` and the like when
+the names came later, for as long as the route stays the same in the
+flight, the EFB app while it stays the newest route, also when loaded or
+sent again. The EFB app's log shows the full names below as they come. As
+each asks on its own, the two may differ where names came in between.
+When not all names came, e.g. offline, SkyDemonConnect asks again once
+openAIP lets it, a minute later at the earliest, else after 5 minutes.
 
 What is sent: only with a key, SkyDemonConnect asks openAIP's server
 `api.core.openaip.net` for all airports, navaids and reporting points of

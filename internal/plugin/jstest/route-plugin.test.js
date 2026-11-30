@@ -768,14 +768,15 @@ const AT_START = {
 
 /**
  * A G1000 v1 with a plugin installed, its own route loaded, its FMS's
- * waypoints refused where refuse says, searches hang as for facLoader and
- * timers fired as for someTimers: { scope, p, fms, inserted }.
+ * waypoints refused where refuse says, searches hang as for facLoader,
+ * timers fired as for someTimers and fetch net.fetch, if net is given:
+ * { scope, p, fms, inserted }.
  */
 async function g1000(values, opts) {
   const o = opts || {};
   const scope = plugin(
     Object.assign({}, values),
-    {},
+    o.net || {},
     FRAMEWORK,
     null,
     someTimers(o.timers || []),
@@ -1336,6 +1337,77 @@ test("a new flight forgets the plan loaded in the flight before", async () => {
   await p.loadNow(LOAD_ROUTE, true);
   assert.deepEqual(asked, []);
   assert.equal(inserted.length, 2);
+});
+
+test("loadNow: a route tried again keeps the idents it first came with", async () => {
+  const net = {};
+  const { p, inserted } = await g1000(AT_START, { net });
+  p.load = () => {};
+  // First without the reporting point's name, which comes later.
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await p.pollOnce();
+  const named = Object.assign({}, LOAD_ROUTE, {
+    points: LOAD_ROUTE.points.map((pt, i) =>
+      i === 1 ? Object.assign({}, pt, { ident: "ABC" }) : pt,
+    ),
+  });
+  net.fetch = () => Promise.resolve(answer(named));
+  await p.pollOnce();
+  p.lastId = "r";
+  await p.loadNow(named, true);
+  // Tried again, as after a failed load.
+  await p.loadNow(named, true);
+  assert.deepEqual(inserted, ["USD    VRP01", "USD    VRP01"]);
+
+  // Another route by its names of then, this one's kept meanwhile, also
+  // when it loads after the other came, as when it was queued.
+  const other = Object.assign({}, named, { id: "s" });
+  net.fetch = () => Promise.resolve(answer(other));
+  await p.pollOnce();
+  p.lastId = "r";
+  await p.loadNow(named, true);
+  assert.equal(inserted[2], "USD    VRP01");
+  net.fetch = () => Promise.resolve(answer(named));
+  await p.pollOnce();
+  await p.loadNow(named, true);
+  assert.equal(inserted[3], "USD    VRP01");
+  p.lastId = "s";
+  await p.loadNow(other, true);
+  assert.equal(inserted[4], "USD    ABC  ");
+  // The other's first names stay too, once this one loaded after it.
+  const unnamed = Object.assign({}, LOAD_ROUTE, { id: "t" });
+  net.fetch = () => Promise.resolve(answer(unnamed));
+  await p.pollOnce();
+  p.lastId = "r";
+  await p.loadNow(named, true);
+  assert.equal(
+    p.keptNames(Object.assign({}, named, { id: "t" }))[1],
+    undefined,
+  );
+
+  // A new flight, by the names of then.
+  p.newFlight();
+  p.ownLoaded = Promise.resolve();
+  p.lastId = "r";
+  await p.loadNow(named, true);
+  assert.equal(inserted.at(-1), "USD    ABC  ");
+});
+
+test("offer: the poll doesn't wait long for the airports of the route's name", async () => {
+  // The airport searches never answer, as behind a load's: the name's
+  // 5 s are up at once.
+  const net = {};
+  const { p } = await g1000(AIRBORNE, {
+    net,
+    hang: new Set([S.Airport]),
+    timers: [5000],
+  });
+  const asked = [];
+  p.ask = (route) => asked.push(p.nameOf(route));
+  const route = Object.assign({}, LOAD_ROUTE, { savedAt: Date.now() + 1000 });
+  net.fetch = () => Promise.resolve(answer(route));
+  assert.equal(await p.pollOnce(), 3000);
+  assert.deepEqual(asked, ["Aa - Bb"]);
 });
 
 test("every MFD text fits a line, with four-letter idents", () => {

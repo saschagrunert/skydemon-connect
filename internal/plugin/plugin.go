@@ -57,8 +57,12 @@ const (
 
 var (
 	errNoPackagesPath = errors.New("no InstalledPackagesPath in " + userCfg)
+	errNotAbsolute    = errors.New("is not an absolute path")
 	errNotOurs        = errors.New("is another package of the same name, not touching it")
 	errLinked         = errors.New("is a link, e.g. to a copy in development, not touching it")
+	errNewer          = errors.New("is a newer SkyDemonConnect's package, not touching it: " +
+		"update this copy of SkyDemonConnect, or quit the newer one and delete the package " +
+		"while MSFS is closed to go back to this version")
 
 	// packagesPathRE finds InstalledPackagesPath "D:\MSFS 2024\Packages".
 	packagesPathRE = regexp.MustCompile(`^\s*InstalledPackagesPath\s+"([^"]+)"`)
@@ -79,7 +83,8 @@ type Result struct {
 	// was told not to replace it.
 	Outdated bool
 	// Foreign is whether the package found there isn't SkyDemonConnect's,
-	// or is a link, and was left alone: what MSFS runs is unknown.
+	// is a link, or another copy's of a newer version, and was left alone:
+	// what MSFS runs isn't this copy's package.
 	Foreign bool
 }
 
@@ -90,12 +95,14 @@ type Result struct {
 // A missing package is always installed. An older one is only replaced
 // with replace: MSFS indexes the packages when it starts, and files changed
 // while it runs may load half old, half new. Without replace it is left
-// alone and reported as Outdated.
+// alone and reported as Outdated. A newer one, see newerThan, is never
+// replaced: reported as an error, and as Foreign, as MSFS runs another
+// copy's package. The same files of an older version are older.
 func Install(userDirs []string, version string, replace bool) []Result {
 	out := make([]Result, 0, len(userDirs))
 
 	// Hashed once for all of them: Install runs again on every retry.
-	content, _, filesErr := files()
+	content, id, filesErr := files()
 
 	for _, dir := range userDirs {
 		community, err := communityFolder(dir)
@@ -111,7 +118,7 @@ func Install(userDirs []string, version string, replace bool) []Result {
 			continue
 		}
 
-		r := installInto(community, content, version, replace)
+		r := installInto(community, content, id, version, replace)
 		r.Community = community
 		out = append(out, r)
 	}
@@ -156,7 +163,8 @@ func communityFolder(dir string) (string, error) {
 
 		community := filepath.Join(packages, "Community")
 		if !filepath.IsAbs(community) {
-			break
+			return "", fmt.Errorf("InstalledPackagesPath %q in %s %w",
+				packages, dir, errNotAbsolute)
 		}
 
 		return community, nil
@@ -210,10 +218,16 @@ func files() (map[string][]byte, string, error) {
 }
 
 // installInto installs the package into community, unless the same files
-// are there, or, without update, any package of ours. A changed package is
-// written next to the old one and then swapped in, so that MSFS never sees
-// half of it. content is the package's files, as files returns them.
-func installInto(community string, content map[string][]byte, version string, update bool) Result {
+// are there, a newer version of them, or, without update, any package of
+// ours. A changed package is written next to the old one and then swapped
+// in, so that MSFS never sees half of it. content and id are the package's
+// files and ID, as files returns them, stamped with version: see stamp.
+func installInto(
+	community string,
+	content map[string][]byte,
+	id, version string,
+	update bool,
+) Result {
 	var r Result
 
 	info, err := os.Stat(community)
@@ -233,23 +247,31 @@ func installInto(community string, content map[string][]byte, version string, up
 
 	target := filepath.Join(community, Name)
 
-	state, err := installed(target, content)
+	state, err := installed(target, content, version)
 
 	switch {
 	case err != nil:
 		r.Err = err
-		r.Foreign = errors.Is(err, errNotOurs) || errors.Is(err, errLinked)
+		r.Foreign = foreign(err)
 	case state == current:
 	case state == older && !update:
 		r.Outdated = true
 	default:
-		r.Changed, r.Err = true, replace(community, target, content, version, os.Rename)
+		r.Changed, r.Err = true, replace(community, target, stamped(content, id, version),
+			version, os.Rename)
 	}
 
 	return r
 }
 
 var errNotDir = errors.New("is not a folder")
+
+// foreign reports whether err of installed is for a package left alone
+// that isn't this copy's: see Result.Foreign.
+func foreign(err error) bool {
+	return errors.Is(err, errNotOurs) || errors.Is(err, errLinked) ||
+		errors.Is(err, errNewer)
+}
 
 // leftoverAge is how old what an install left must be to be removed: a
 // younger one may be another copy's at work, e.g. of another Windows user
@@ -303,9 +325,10 @@ const (
 	current
 )
 
-// installed reports whether target holds content, older files or nothing.
-// A target that is not SkyDemonConnect's package is an error.
-func installed(target string, content map[string][]byte) (packageState, error) {
+// installed reports whether target holds content, older files or nothing,
+// content being SkyDemonConnect's version. A target that is not
+// SkyDemonConnect's package, or holds a newer version of it, is an error.
+func installed(target string, content map[string][]byte, version string) (packageState, error) {
 	info, err := os.Lstat(target)
 	if errors.Is(err, fs.ErrNotExist) {
 		return missing, nil
@@ -331,11 +354,45 @@ func installed(target string, content map[string][]byte) (packageState, error) {
 		return missing, fmt.Errorf("%s %w", target, errNotOurs)
 	}
 
-	if !holds(target, content) {
+	return byVersion(target, content, man.PackageVersion, version)
+}
+
+// byVersion reports whether target, SkyDemonConnect's package whose
+// manifest says manVersion, holds content, of version, or older files:
+// see installed and newerThan.
+func byVersion(
+	target string,
+	content map[string][]byte,
+	manVersion, version string,
+) (packageState, error) {
+	have := readStamp(target)
+	cmp := newerThan(have, manVersion, version)
+	same := holds(target, content)
+
+	switch {
+	case same && cmp >= 0:
+		return current, nil
+	case cmp > 0:
+		// E.g. of a newer copy of SkyDemonConnect sharing the packages
+		// folder, which would replace it again at its start.
+		return missing, fmt.Errorf("%s (%s, this one's %s) %w",
+			target, saidVersion(have, manVersion), version, errNewer)
+	default:
+		// Older, the same files with an older version, as of one that
+		// changed nothing in them, or other files of the same version,
+		// e.g. damaged ones.
 		return older, nil
 	}
+}
 
-	return current, nil
+// saidVersion is the version a package says: its stamp's, else its
+// manifest's.
+func saidVersion(have stamp, manVersion string) string {
+	if have.Version != "" {
+		return have.Version
+	}
+
+	return manVersion
 }
 
 // holds reports whether the package in dir holds content, and its
@@ -596,8 +653,11 @@ func write(dir string, content map[string][]byte, version string) ([]byte, error
 func packageVersion(version string) string {
 	m := versionRE.FindStringSubmatch(version)
 	if m == nil {
-		return "0.0.0"
+		return devVersion
 	}
 
 	return m[1] + "." + m[2] + "." + m[3]
 }
+
+// devVersion is the package version of a development build.
+const devVersion = "0.0.0"

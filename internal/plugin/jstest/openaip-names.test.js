@@ -110,7 +110,7 @@ test("namedIdent: a valid ident, else with a digit, cut to five", () => {
 
 test("userIdents: openAIP's idents first, then numbered by kind past them", () => {
   for (const scope of [g1000(), efb()]) {
-    const idents = plain(
+    const { idents, named } = plain(
       scope.userIdents(
         ["VRP", "VRP", "VRP", "VRP", "WPT", null, "VRP"],
         ["E", "E", "VRP01", "bad", undefined, "SKIP", undefined],
@@ -127,8 +127,12 @@ test("userIdents: openAIP's idents first, then numbered by kind past them", () =
       null,
       "VRP03",
     ]);
+    assert.deepEqual(named, [true, true, true, false, false, false, false]);
     // Without names, as before.
-    assert.deepEqual(plain(scope.userIdents(["VRP", "AD"])), ["VRP01", "AD01"]);
+    assert.deepEqual(plain(scope.userIdents(["VRP", "AD"])), {
+      idents: ["VRP01", "AD01"],
+      named: [false, false],
+    });
   }
 });
 

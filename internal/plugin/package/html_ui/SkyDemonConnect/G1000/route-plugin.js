@@ -79,6 +79,11 @@
   // starts, and the route can't do without its airports.
   const SEARCH_MS = 10000;
   const AIRPORT_SEARCH_MS = 60000;
+  // A route asked about is named by its airports, if their lookups answer
+  // within this, as they may wait behind a load's for a minute or more,
+  // and the polls wait for it: SkyDemonConnect takes the G1000 as gone 15 s
+  // after its last request, and the EFB app would offer to send the route.
+  const NAME_MS = 5000;
   // After this many navaid or waypoint lookups of a route without an
   // answer, its later points aren't looked for.
   const MAX_TIMEOUTS = 2;
@@ -313,35 +318,21 @@
   /**
    * The sim's facility of a kind nearest to p within m metres, as
    * { fac, m } with its distance, or null. A lookup the sim doesn't answer
-   * fails after limitMs, with timedOut set, so that the ones after it run.
+   * fails after limitMs, with timedOut set, so that the ones after it run:
+   * see within.
    */
   function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
-    const next = searching.then(() => {
-      let timer;
-      const late = new Promise((resolve, reject) => {
-        timer = setTimeout(() => {
-          const e = new Error("no answer in " + limitMs / 1000 + " s");
-          e.timedOut = true;
-          reject(e);
-        }, limitMs);
-      });
-      return Promise.race([
+    const next = searching.then(() =>
+      within(
         searchNearest(loader, p, searchType, facilityType, m),
-        late,
-      ]).then(
-        (near) => {
-          clearTimeout(timer);
-          return near;
-        },
-        (e) => {
-          clearTimeout(timer);
-          // A search that failed may be off: the next one starts anew.
-          generation++;
-          searches.delete(searchType);
-          throw e;
-        },
-      );
-    });
+        limitMs,
+      ).catch((e) => {
+        // A search that failed may be off: the next one starts anew.
+        generation++;
+        searches.delete(searchType);
+        throw e;
+      }),
+    );
     searching = next.catch(() => {});
     return next;
   }
@@ -651,8 +642,9 @@
 
   /**
    * The ident of a user waypoint of a point that openAIP, or GeoNames for
-   * a town, names ident: it, unless used already, else it with a digit 2 to 9 added, cut to five
-   * characters, e.g. E2; null when none is free or ident is none.
+   * a town, names ident: it, unless used already, else it with a digit 2
+   * to 9 added, cut to five characters, e.g. E2; null when none is free
+   * or ident is none.
    */
   function namedIdent(ident, used) {
     if (typeof ident !== "string" || !NAMED_IDENT.test(ident)) {
@@ -687,13 +679,14 @@
    * The idents of the user waypoints of a route's points by the prefix of
    * each, see userPrefix, null for a point without one: the ident of its
    * name in names, see namedIdents, else numbered by kind along the route,
-   * past those taken. Unique; null for one of a kind after MAX_USER.
+   * past those taken. Unique; null for one of a kind after MAX_USER. As
+   * { idents, named }, named whether a name gave each.
    */
   function userIdents(prefixes, names) {
     const named = namedIdents(prefixes, names);
     const used = new Set(named.filter(Boolean));
     const counts = new Map();
-    return prefixes.map((prefix, i) => {
+    const idents = prefixes.map((prefix, i) => {
       if (!prefix || named[i]) {
         return named[i];
       }
@@ -707,18 +700,19 @@
       counts.set(prefix, n);
       return id;
     });
+    return { idents, named: named.map(Boolean) };
   }
 
   /**
    * The sim's facility at each of the route's points, else null: the
    * airport of an aerodrome, else a navaid or waypoint, see nearestFix;
-   * the ident of the user waypoint of each without, see userIdents,
-   * whether openAIP's or GeoNames' name gave it, see namedIdents; and how
-   * many points
-   * have none as a navaid or waypoint search failed:
+   * the ident of the user waypoint of each without, see userIdents, by
+   * the points' names in names, else their own; whether openAIP's or
+   * GeoNames' name gave it, see namedIdents; and how many points have
+   * none as a navaid or waypoint search failed:
    * { facs, idents, named, failed }.
    */
-  async function facilitiesOf(loader, route) {
+  async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
     const facs = [];
     const prefixes = [];
@@ -733,13 +727,18 @@
       facs.push(fac);
       prefixes.push(fac ? null : userPrefix(p, look.same));
     }
-    const names = route.points.map((p) => p.ident);
-    return {
-      facs,
-      idents: userIdents(prefixes, names),
-      named: namedIdents(prefixes, names).map(Boolean),
-      failed: look.failed,
-    };
+    const { idents, named } = userIdents(prefixes, names || pointNames(route));
+    return { facs, idents, named, failed: look.failed };
+  }
+
+  /**
+   * The names of a route's points, which name their user waypoints, see
+   * namedIdent. Names may come after the route's first answer without
+   * making it another route: its user waypoints keep the idents of the
+   * names it first came with.
+   */
+  function pointNames(route) {
+    return route.points.map((p) => p.ident);
   }
   // ---- end shared: facilities ----
 
@@ -749,13 +748,14 @@
    * departure or the destination, every other airport, navaid or waypoint
    * found that one, every other point a user waypoint at its position,
    * with the ident user, named whether openAIP's or GeoNames' name gave
-   * it: see facilitiesOf. A failed navaid or waypoint search leaves user
-   * waypoints.
+   * it, by the points' names in names, else their own: see facilitiesOf.
+   * A failed navaid or waypoint search leaves user waypoints.
    */
-  async function resolve(fms, route) {
+  async function resolve(fms, route, names) {
     const { facs, idents, named, failed } = await facilitiesOf(
       fms.facLoader,
       route,
+      names,
     );
     const legs = route.points.map((p, index) => ({
       index,
@@ -815,10 +815,25 @@
       fms.hasDirectToFlightPlan()
     ) {
       for (const leg of fms.getDirectToFlightPlan().legs()) {
-        out.add(leg.leg.fixIcao);
+        out.add(fixIcaoOf(leg.leg));
       }
     }
     return out;
+  }
+
+  /**
+   * The ICAO string of a flight plan leg's fix: newer frameworks may have
+   * only its fixIcaoStruct, "" where neither says.
+   */
+  function fixIcaoOf(leg) {
+    if (typeof leg.fixIcao === "string") {
+      return leg.fixIcao;
+    }
+    return leg.fixIcaoStruct &&
+      sdk.ICAO &&
+      typeof sdk.ICAO.valueToStringV1 === "function"
+      ? sdk.ICAO.valueToStringV1(leg.fixIcaoStruct)
+      : "";
   }
 
   /**
@@ -902,16 +917,24 @@
     for (const fac of users) {
       loadedUsers.set(fac.icao, fac);
     }
+    // One kept only for the Direct-To is still ours to remove with a
+    // later load, also where the repository can't be gone through.
+    for (const [icao, fac] of ours) {
+      if (keep.has(icao) && !loadedUsers.has(icao)) {
+        loadedUsers.set(icao, fac);
+      }
+    }
   }
 
   /**
-   * Puts back the user waypoints of users that replaced old ones, each
-   * null if none, the earlier route's, and removes the others: for a load
-   * that failed. Refused before it started, the flight plan stays and may
-   * have them. The loader also fails when it is cancelled or throws after
-   * it emptied the flight plan: that is then empty or holds part of the
-   * route, whose user waypoints are gone or back where the earlier route
-   * had them, until the route is tried again, see failed.
+   * Puts back the earlier route's user waypoints in old that those of
+   * users replaced, and removes those of users that replaced none, null
+   * in old: for a load that failed, refused or thrown. Refused before it
+   * started, the flight plan stays and may have them. The loader also
+   * fails when it is cancelled or throws after it emptied the flight
+   * plan: that is then empty or holds part of the route, whose user
+   * waypoints are gone or back where the earlier route had them, until
+   * the route is tried again, see failed.
    */
   function putBack(fms, users, old) {
     users.forEach((fac, i) => {
@@ -965,32 +988,35 @@
     // them by a prefix and number alone: see userPrefix. In the scope of
     // the G1000's own, so that its map shows them. They are added before
     // the loader empties the flight plan: those they replace are kept for
-    // a load refused.
+    // a load refused, or one that throws.
     const users = userFacilities(fms, plan, "NXI");
     const old = [];
     for (const fac of users) {
       old.push(await facility(fms.facLoader, sdk.FacilityType.USR, fac.icao));
     }
-    for (const fac of users) {
-      fms.addUserFacility(fac);
-    }
-    for (const p of plan.legs) {
-      const leg = R.emptyEnrouteLeg();
-      leg.fixIcao = (p.fix || p.userFac).icaoStruct;
-      // The levels per leg become constraints after loading: see
-      // levelConstraints.
-      r.enroute.push(leg);
-    }
+    let ok = false;
+    try {
+      for (const fac of users) {
+        fms.addUserFacility(fac);
+      }
+      for (const p of plan.legs) {
+        const leg = R.emptyEnrouteLeg();
+        leg.fixIcao = (p.fix || p.userFac).icaoStruct;
+        // The levels per leg become constraints after loading: see
+        // levelConstraints.
+        r.enroute.push(leg);
+      }
 
-    const loader = new garmin.GarminPrimaryFlightPlanRouteLoader(fms, {
-      allowRnpArApproaches: false,
-    });
-
-    const ok = await loader.loadRoute(r);
-    if (ok === true) {
-      keepUsers(fms, users, "NXI");
-    } else {
-      putBack(fms, users, old);
+      const loader = new garmin.GarminPrimaryFlightPlanRouteLoader(fms, {
+        allowRnpArApproaches: false,
+      });
+      ok = await loader.loadRoute(r);
+    } finally {
+      if (ok === true) {
+        keepUsers(fms, users, "NXI");
+      } else {
+        putBack(fms, users, old);
+      }
     }
     return ok;
   }
@@ -1022,22 +1048,35 @@
     // The flight plan is empty: the user waypoints these replace aren't
     // in it.
     const users = userFacilities(fms, plan, "");
-    for (const fac of users) {
-      fms.addUserFacility(fac);
-    }
     let skipped = 0;
-    for (const p of plan.legs) {
-      // The inserted leg, undefined if refused.
-      if (!fms.insertWaypoint(enroute, p.fix || p.userFac)) {
-        p.inserted = false;
-        skipped++;
+    let built = false;
+    try {
+      for (const fac of users) {
+        fms.addUserFacility(fac);
+      }
+      for (const p of plan.legs) {
+        // The inserted leg, undefined if refused.
+        if (!fms.insertWaypoint(enroute, p.fix || p.userFac)) {
+          p.inserted = false;
+          skipped++;
+        }
+      }
+
+      if (plan.destination) {
+        fms.setDestination(plan.destination);
+      }
+      built = true;
+    } finally {
+      if (built) {
+        keepUsers(fms, users, "");
+      } else {
+        // Failed midway, the flight plan may hold some of these: none is
+        // removed, but they are noted for the next load to remove.
+        for (const fac of users) {
+          loadedUsers.set(fac.icao, fac);
+        }
       }
     }
-
-    if (plan.destination) {
-      fms.setDestination(plan.destination);
-    }
-    keepUsers(fms, users, "");
     await fpl.calculate(0);
 
     return skipped > 0 ? skipped : true;
@@ -1317,13 +1356,14 @@
 
   /**
    * That MSFS didn't find n points of a route yet, kept as user waypoints
-   * or positions at their place: see facilitiesOf.
+   * or positions at their place, see facilitiesOf: 2 points not found yet,
+   * or with bare, after a count of points, 2 not found yet.
    */
-  function notFoundText(n) {
-    return (n === 1 ? "1 point" : n + " points") + " not found yet";
+  function notFoundText(n, bare) {
+    return (bare ? String(n) : count(n, "point")) + " not found yet";
   }
 
-  // How many routes' names are kept: see named.
+  // How many routes' names are kept: see named and keptNames.
   const MAX_NAMES = 20;
 
   class SkyDemonConnectRoutePlugin extends sdk.AvionicsPlugin {
@@ -1361,6 +1401,9 @@
       // names are the routes' names by their ID, once their airports are
       // known: see routeName.
       this.names = new Map();
+      // kept are the names of the routes' points as they first came, by
+      // their ID: see keptNames.
+      this.kept = new Map();
       // loads runs one load after the other: v1's is many steps.
       this.loads = Promise.resolve();
       // ownLoaded is done once the G1000 has loaded its own route.
@@ -1451,7 +1494,25 @@
       this.reason = "";
       // The G1000 loads its own route again: not a change of the pilot's.
       this.loadedPlan = null;
+      this.kept.clear();
       this.ownLoaded = ownRouteLoaded(this.version);
+    }
+
+    /**
+     * The names of route's points as it first came in this flight, which
+     * name its user waypoints, see pointNames, also when it is loaded
+     * again after more names came; the latest few routes' are kept. The
+     * EFB app keeps those of its own first answer, which may differ where
+     * names came in between.
+     */
+    keptNames(route) {
+      if (!this.kept.has(route.id)) {
+        this.kept.set(route.id, pointNames(route));
+        if (this.kept.size > MAX_NAMES) {
+          this.kept.delete(this.kept.keys().next().value);
+        }
+      }
+      return this.kept.get(route.id);
     }
 
     /** A route's name: see routeName, the file's until its airports are known. */
@@ -1546,6 +1607,9 @@
       }
       this.because(answer.reason);
       const route = answer.route;
+      if (route) {
+        this.keptNames(route);
+      }
       const first = this.first;
       this.first = false;
       if (route && this.isNew(route)) {
@@ -1655,7 +1719,9 @@
         return;
       }
 
-      await this.lookUpName(route);
+      // By its airports' name if found in time, else its file's: see
+      // NAME_MS. Found later, it is the route's name from then on.
+      await within(this.lookUpName(route), NAME_MS).catch(() => {});
       const name = this.nameOf(route);
       if (savedBefore(route, this.startedAt, first)) {
         // Saved again, even unchanged, it is offered: see isNew.
@@ -1806,7 +1872,7 @@
           return;
         }
 
-        const plan = await resolve(fms, route);
+        const plan = await resolve(fms, route, this.keptNames(route));
         name = routeName(route, plan.departure, plan.destination);
         this.named(route, name);
 
@@ -1879,7 +1945,7 @@
               " loaded without " +
               without.join(", ") +
               (notFound && without.length === 1
-                ? "; " + plan.failed + " not found yet"
+                ? "; " + notFoundText(plan.failed, true)
                 : ""),
             true,
           );

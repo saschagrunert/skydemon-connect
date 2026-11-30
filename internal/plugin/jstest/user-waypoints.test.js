@@ -75,6 +75,8 @@ function g1000(garminsdk) {
           AvionicsPlugin: class {},
           // The FMS's repository: see fms.
           FacilityRepository: { getRepository: (bus) => bus.facilities },
+          // An ICAO value as a string: see fms's icaoValues.
+          ICAO: { valueToStringV1: (v) => v.string },
         },
         frameworkParts(),
       ),
@@ -234,7 +236,8 @@ test("userIdents: numbered by kind along the route, unique, to 1295", () => {
   const { userIdents } = g1000();
   assert.deepEqual(
     plain(
-      userIdents(["VRP", null, "TWN", "USR", "WPT", "VRP", "AD", "TWN", "USR"]),
+      userIdents(["VRP", null, "TWN", "USR", "WPT", "VRP", "AD", "TWN", "USR"])
+        .idents,
     ),
     [
       "VRP01",
@@ -254,7 +257,7 @@ test("userIdents: numbered by kind along the route, unique, to 1295", () => {
   for (let i = 0; i < 1296; i++) {
     prefixes.push("WPT", i % 100 === 0 ? "NAV" : null);
   }
-  const idents = plain(userIdents(prefixes));
+  const idents = plain(userIdents(prefixes).idents);
   const wpt = idents.filter((s, i) => prefixes[i] === "WPT");
   assert.equal(wpt[98], "WPT99");
   assert.equal(wpt[99], "WPT0A");
@@ -306,8 +309,9 @@ test("facilitiesOf: user waypoints by kind, a run on one fix as WPT", async () =
 /**
  * A G1000's FMS, as far as the loads use it, its user facilities those
  * given and those added, its Direct-To flight plan to the ICAO strings
- * in dto: what the loads did goes to log, and insertWaypoint throws while
- * failInsert is set.
+ * in dto, its legs' fixes as ICAO values only with icaoValues, as in newer
+ * frameworks: what the loads did goes to log, and insertWaypoint throws
+ * while failInsert is set.
  */
 function fms(log, users) {
   const plan = {
@@ -319,6 +323,7 @@ function fms(log, users) {
   const m = {
     repo,
     dto: [],
+    icaoValues: false,
     failInsert: false,
     bus: {
       facilities: {
@@ -342,7 +347,12 @@ function fms(log, users) {
     getPrimaryFlightPlan: () => plan,
     hasDirectToFlightPlan: () => m.dto.length > 0,
     getDirectToFlightPlan: () => ({
-      legs: () => m.dto.map((icao) => ({ leg: { fixIcao: icao } })),
+      legs: () =>
+        m.dto.map((icao) => ({
+          leg: m.icaoValues
+            ? { fixIcaoStruct: { string: icao } }
+            : { fixIcao: icao },
+        })),
     }),
     setOrigin: (f) => log.push(["origin", f.icao]),
     setDestination: (f) => log.push(["destination", f.icao]),
@@ -376,6 +386,13 @@ const SHORT = {
   points: [ROUTE.points[0], { ...at(3), type: "ReportingPoint" }].concat(
     ROUTE.points.slice(-1),
   ),
+};
+
+// A route of ROUTE's airports alone: no user waypoints.
+const DIRECT = {
+  id: "d",
+  name: "Direct",
+  points: [ROUTE.points[0]].concat(ROUTE.points.slice(-1)),
 };
 
 /** The ICAO strings of log's entries of what, e.g. add. */
@@ -447,6 +464,84 @@ test("loadV1: without a repository to go through, the last route's are removed",
     logged(log, "insert").map((icao) => icao.substring(7).trim()),
     ["VRP03"].concat(NAMES.slice(2, -1)),
   );
+
+  // The Direct-To gone, the next load removes SHORT's VRP01 too, though
+  // no repository says it is there.
+  m.dto = [];
+  log.length = 0;
+  assert.equal(await loadV1(m, DIRECT, await resolve(m, DIRECT)), true);
+  assert.ok(logged(log, "remove").includes(dto.icao));
+  assert.deepEqual([...m.repo.keys()], []);
+});
+
+test("loadV1: a Direct-To whose legs have the fix as an ICAO value only", async () => {
+  const { resolve, loadV1 } = g1000();
+  const log = [];
+  const m = fms(log);
+  m.icaoValues = true;
+  assert.equal(await loadV1(m, SHORT, await resolve(m, SHORT)), true);
+  const dto = m.repo.get(usersOf("")[0]);
+  m.dto = [dto.icao];
+  log.length = 0;
+  const plan = await resolve(m, ROUTE);
+  assert.equal(await loadV1(m, ROUTE, plan), true);
+  assert.equal(m.repo.get(dto.icao), dto);
+  assert.ok(log.every(([, icao]) => icao !== dto.icao));
+  assert.equal(plan.legs.find((p) => p.user).user, "VRP03");
+});
+
+test("loadV1: a load that fails midway notes its user waypoints for the next", async () => {
+  const { resolve, loadV1 } = g1000();
+  const log = [];
+  const m = fms(log);
+  m.bus.facilities = {};
+  assert.equal(await loadV1(m, SHORT, await resolve(m, SHORT)), true);
+  // ROUTE's are added, then the G1000 throws: none is removed.
+  m.failInsert = true;
+  log.length = 0;
+  await assert.rejects(loadV1(m, ROUTE, await resolve(m, ROUTE)), /refused/);
+  assert.deepEqual(logged(log, "add"), usersOf(""));
+  assert.deepEqual(logged(log, "remove"), []);
+  // The next load removes those it doesn't reuse, without a repository.
+  m.failInsert = false;
+  log.length = 0;
+  assert.equal(await loadV1(m, SHORT, await resolve(m, SHORT)), true);
+  assert.deepEqual(logged(log, "remove"), usersOf("").slice(1));
+});
+
+test("loadV2: a loader that throws puts the user waypoints back as well", async () => {
+  let fail = null;
+  const garminsdk = {
+    GarminPrimaryFlightPlanRouteLoader: class {
+      loadRoute() {
+        return fail ? Promise.reject(fail) : Promise.resolve(true);
+      }
+    },
+  };
+  const { resolve, loadV2 } = g1000(garminsdk);
+  const log = [];
+  const m = fms(log);
+  m.bus.facilities = {};
+  assert.equal(await loadV2(m, ROUTE, await resolve(m, ROUTE)), true);
+  const users = usersOf("NXI");
+  const route = users.map((icao) => m.repo.get(icao));
+
+  // Thrown, e.g. cancelled: ROUTE's user waypoints are back, the error
+  // goes on.
+  fail = new Error("cancelled");
+  log.length = 0;
+  await assert.rejects(loadV2(m, SHORT, await resolve(m, SHORT)), /cancelled/);
+  assert.deepEqual(
+    users.map((icao) => m.repo.get(icao)),
+    route,
+  );
+  assert.deepEqual(logged(log, "remove"), []);
+
+  // ROUTE's are still the ones the next load removes.
+  fail = null;
+  log.length = 0;
+  assert.equal(await loadV2(m, SHORT, await resolve(m, SHORT)), true);
+  assert.deepEqual(logged(log, "remove"), users.slice(1));
 });
 
 test("loadV2: its own user waypoints, the pilot's kept, put back when refused", async () => {
