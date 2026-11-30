@@ -228,8 +228,8 @@ func logServed(err error, l *log.Logger) {
 	}
 }
 
-// pluginState is how far the plugin's package reaches the G1000 and the
-// EFB, for routesText.
+// pluginState is how far the plugin's package reaches the route plugin
+// and the EFB, for routesText.
 type pluginState int
 
 const (
@@ -262,13 +262,14 @@ func pluginOf(msfs bool, st installState) pluginState {
 	return pluginMissing
 }
 
-// routesText says where the routes saved in dir go: the G1000 and the EFB
-// through the plugin's package, as p tells, and the GTN.
+// routesText says where the routes saved in dir go: the route plugin of the
+// G1000, the G3000 and the G3X Touch and the EFB through the plugin's
+// package, as p tells, and the GTN.
 func routesText(dir string, p pluginState, toGTN bool) string {
 	const (
-		missing = "not to the G1000 and the EFB: SkyDemonConnect's MSFS plugin isn't " +
+		missing = "not to the route plugin and the EFB: SkyDemonConnect's MSFS plugin isn't " +
 			"installed, see above"
-		unsure = "may not reach the G1000 and the EFB: see above"
+		unsure = "may not reach the route plugin and the EFB: see above"
 	)
 
 	saved := "routes saved in " + dir
@@ -276,10 +277,10 @@ func routesText(dir string, p pluginState, toGTN bool) string {
 	switch p {
 	case pluginOurs:
 		if toGTN {
-			return saved + " go to the G1000, the EFB and the GTN"
+			return saved + " go to the route plugin (G1000, G3000, G3X Touch), the EFB and the GTN"
 		}
 
-		return saved + " go to the G1000 and the EFB"
+		return saved + " go to the route plugin (G1000, G3000, G3X Touch) and the EFB"
 	case pluginUnsure:
 		if toGTN {
 			return saved + " go to the GTN, and " + unsure

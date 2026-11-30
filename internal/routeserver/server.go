@@ -1,6 +1,7 @@
-// Package routeserver hands the route last saved in SkyDemon to the G1000
-// plugin and the EFB app: it serves the newest .flightplan of SkyDemon's
-// Routes folder as JSON, on this PC only.
+// Package routeserver hands the route last saved in SkyDemon to the route
+// plugin of the G1000, the G3000 and the G3X Touch and to the EFB app: it
+// serves the newest .flightplan of SkyDemon's Routes folder as JSON, on
+// this PC only.
 package routeserver
 
 import (
@@ -47,15 +48,18 @@ const PluginHeader = "Skydemonconnect-Plugin"
 // one, so a restart alone may not load the new one, quitting MSFS does.
 const PluginUpdating = "updating"
 
-// G1000Header is "1" in answers to the EFB app while the G1000 plugin asks
-// for routes: in the aircraft flown, as only one sim runs, whose G1000
-// then loads them, and the EFB app sends none.
+// G1000Header is set in answers to the EFB app while the route plugin asks
+// for routes from avionics: in the aircraft flown, as only one sim runs,
+// whose avionics then load them, and the EFB app sends none. It is "1"
+// for the G1000, as the EFB apps of older versions read it, else the
+// avionics' name, e.g. "G3000": see avionicsName.
 const G1000Header = "Skydemonconnect-G1000"
 
 // What the plugins ask by: GET RoutePath with the query parameter
 // PluginParam, their ID, the EFB app's also with ClientParam ClientEFB,
-// and the EFB app's POST to VATSIMPath and SimBriefPath. The scripts have
-// them as text: a test checks that they match.
+// the route plugin's in the G3000 and the G3X Touch with ClientG3000 and
+// ClientG3X, and the EFB app's POST to VATSIMPath and SimBriefPath. The
+// scripts have them as text: a test checks that they match.
 const (
 	RoutePath    = "/route"
 	VATSIMPath   = "/vatsim"
@@ -63,17 +67,51 @@ const (
 	PluginParam  = "plugin"
 	ClientParam  = "client"
 	ClientEFB    = "efb"
+	ClientG3000  = "g3000"
+	ClientG3X    = "g3x"
 )
 
 // The clients asking, by the query parameter client, for the log: the
-// G1000 plugin sends none.
+// route plugin in the G1000 sends none.
 const (
 	clientG1000 = "the G1000"
+	clientG3000 = "the G3000"
+	clientG3X   = "the G3X Touch"
 	clientEFB   = "the EFB"
 )
 
-// G1000Fresh is how long after its last request the G1000 plugin counts as
-// asking: longer than it waits between requests, which a test checks.
+// clientOf is the client asking by its query parameter client: the route
+// plugin in the G1000 for any but the others'.
+func clientOf(param string) string {
+	switch param {
+	case ClientEFB:
+		return clientEFB
+	case ClientG3000:
+		return clientG3000
+	case ClientG3X:
+		return clientG3X
+	}
+
+	return clientG1000
+}
+
+// avionicsName is G1000Header's value for a client that is avionics, ""
+// for the EFB.
+func avionicsName(client string) string {
+	switch client {
+	case clientG1000:
+		return "1"
+	case clientG3000:
+		return "G3000"
+	case clientG3X:
+		return "G3X Touch"
+	}
+
+	return ""
+}
+
+// G1000Fresh is how long after its last request the route plugin counts
+// as asking: longer than it waits between requests, which a test checks.
 const G1000Fresh = 15 * time.Second
 
 // maxRefused is how many refused origins are logged.
@@ -126,8 +164,10 @@ type Server struct {
 	otherPlugin bool
 	// asked are the clients that asked, logged once.
 	asked map[string]bool
-	// g1000At is when the G1000 plugin asked last.
-	g1000At time.Time
+	// avionicsAt is when the route plugin asked last, and avionics from
+	// which avionics, as G1000Header names them.
+	avionicsAt time.Time
+	avionics   string
 	// opened is when each form last opened, by its form.
 	opened map[form]openState
 	// namings are NameRoutes', one for each of SetNamer's namers, in
@@ -233,13 +273,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if query.Has(PluginParam) && simOrigin(r.Header.Get("Origin")) {
-		client := clientG1000
-		if query.Get(ClientParam) == ClientEFB {
-			client = clientEFB
-		}
+		client := clientOf(query.Get(ClientParam))
 
-		if s.fromPlugin(client, query.Get(PluginParam), r.Header.Get("Origin")) {
-			w.Header().Set(G1000Header, "1")
+		avionics := s.fromPlugin(client, query.Get(PluginParam), r.Header.Get("Origin"))
+		if avionics != "" {
+			w.Header().Set(G1000Header, avionics)
 		}
 
 		got, reason = s.current(client)
@@ -377,9 +415,10 @@ func (s *Server) pluginHeader(id string) string {
 
 // fromPlugin logs a client's first request, with its origin, which tells
 // what the sim sends, and, once, that MSFS runs another plugin than the
-// one installed. It notes when the G1000 asks, and returns, for the EFB,
-// whether the G1000 asks for routes.
-func (s *Server) fromPlugin(client, id, origin string) bool {
+// one installed. It notes when the route plugin asks, and in which
+// avionics, and returns, for the EFB, G1000Header's value for the
+// avionics that ask for routes, "" for none.
+func (s *Server) fromPlugin(client, id, origin string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -389,12 +428,13 @@ func (s *Server) fromPlugin(client, id, origin string) bool {
 	}
 
 	now := time.Now()
-	g1000 := false
+	avionics := ""
 
-	if client == clientG1000 {
-		s.g1000At = now
-	} else {
-		g1000 = !s.g1000At.IsZero() && now.Sub(s.g1000At) < G1000Fresh
+	if name := avionicsName(client); name != "" {
+		s.avionicsAt = now
+		s.avionics = name
+	} else if !s.avionicsAt.IsZero() && now.Sub(s.avionicsAt) < G1000Fresh {
+		avionics = s.avionics
 	}
 
 	// Without an ID, e.g. with a linked package, there is nothing to tell.
@@ -410,7 +450,7 @@ func (s *Server) fromPlugin(client, id, origin string) bool {
 		}
 	}
 
-	return g1000
+	return avionics
 }
 
 // current is the newest route for a client, nil without one, and why

@@ -1,0 +1,674 @@
+// Unit tests of the route plugin in the G3000 and the G3X Touch: see
+// load.js. The G1000's are in route-plugin.test.js; the plugin is the
+// same, but where avionicsOf tells the avionics apart.
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { load, simVar, plain, quietConsole } = require("./load.js");
+
+/** The display's message element, as the plugin makes it. */
+function display() {
+  const el = { style: {}, textContent: "" };
+  return {
+    el,
+    document: {
+      getElementById: () => (el.id ? el : null),
+      createElement: () => el,
+      body: { appendChild: () => {} },
+    },
+  };
+}
+
+// The framework's enums, as far as the lookups and loads use them.
+const S = { Airport: "sA", Intersection: "sW", Vor: "sV", Ndb: "sN" };
+const T = { Airport: "A", Intersection: "W", VOR: "V", NDB: "N", USR: "U" };
+const BY_SEARCH = { sA: "A", sW: "W", sV: "V", sN: "N" };
+
+/** A facility of type at a position: its ICAO string has ident. */
+function fac(type, id, lat, lon) {
+  return { icao: type + "ED    " + id.padEnd(5), lat, lon };
+}
+
+/** The sim's facility loader with facilities, see route-plugin.test.js. */
+function facLoader(facilities) {
+  return {
+    startNearestSearchSession: (search) =>
+      Promise.resolve({
+        searchNearest: () =>
+          Promise.resolve({
+            added: facilities
+              .filter((f) => f.icao[0] === BY_SEARCH[search])
+              .map((f) => f.icao),
+            removed: [],
+          }),
+      }),
+    getFacility: (type, icao) => {
+      const f = facilities.find((x) => x.icao === icao);
+      return f ? Promise.resolve(f) : Promise.reject(new Error("none"));
+    },
+  };
+}
+
+// A route from EDAA to EDBB by a reporting point, and the sim's airports.
+const ROUTE = {
+  id: "r",
+  name: "Aa - Bb",
+  savedAt: 1,
+  points: [
+    { lat: 50, lon: 7, aerodrome: true, type: "Aerodrome" },
+    { lat: 50, lon: 7.5, type: "ReportingPoint", levelFt: 3000 },
+    { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+  ],
+};
+const AIRPORTS = [fac("A", "EDAA", 50, 7), fac("A", "EDBB", 50, 8)];
+// On the ground at the route's start.
+const AT_START = {
+  "SIM ON GROUND": 1,
+  "PLANE LATITUDE": 50,
+  "PLANE LONGITUDE": 7,
+};
+
+/**
+ * A Garmin FMS, as the G3000's and the G3X Touch's internal one: its
+ * flight plan's enroute legs, the constraints set, the user waypoints
+ * added, and its flight planner's handlers of events, by name.
+ */
+function garminFms() {
+  const legs = [];
+  const handlers = {};
+  const plan = {
+    segmentsOfType: (type) => (type === 2 ? [{ segmentIndex: 1, legs }] : []),
+    legs: () => legs.values(),
+    getBatchStack: () => undefined,
+  };
+  return {
+    legs,
+    handlers,
+    constraints: [],
+    users: [],
+    isPrimary: true,
+    facLoader: facLoader(AIRPORTS),
+    hasPrimaryFlightPlan: () => true,
+    getPrimaryFlightPlan: () => plan,
+    addUserFacility(f) {
+      this.users.push(f.icao);
+    },
+    removeUserFacility: () => {},
+    setUserConstraintAdvanced(segment, leg, phase, desc, meters) {
+      this.constraints.push([segment, leg, Math.round(meters / 0.3048)]);
+    },
+    flightPlanner: {
+      onEvent: (name) => ({ handle: (fn) => (handlers[name] = fn) }),
+    },
+  };
+}
+
+/**
+ * A route loader of the avionics, which loads the route's enroute legs
+ * into fms's plan, unless refuse; loaders holds what each was made with,
+ * routes the routes each loaded.
+ */
+function routeLoader(fmsOf, refuse) {
+  const made = { loaders: [], routes: [] };
+  made.Loader = class {
+    constructor(fms, options) {
+      made.loaders.push({ fms, options });
+      this.fms = fms;
+    }
+    loadRoute(r) {
+      made.routes.push(r);
+      if (refuse) {
+        return Promise.resolve(false);
+      }
+      for (const leg of r.enroute) {
+        fmsOf(this.fms).legs.push({
+          leg: { type: 1, fixIcao: leg.fixIcao.v1 },
+        });
+      }
+      return Promise.resolve(true);
+    }
+  };
+  return made;
+}
+
+/**
+ * A message dialog of the GTC's or the G3X Touch's kind: requests holds
+ * the inputs, answer(payload) answers the open request, and a request
+ * ends the one before as cancelled, as theirs do. Opening it while open
+ * throws, as the avionics do.
+ */
+function messageDialog() {
+  const d = { requests: [], opened: [], isOpen: false, resolve: null };
+  d.entry = {
+    ref: {
+      request: (input) =>
+        new Promise((resolve) => {
+          if (d.resolve) {
+            d.resolve({ wasCancelled: true });
+          }
+          d.resolve = resolve;
+          d.requests.push(input);
+        }),
+    },
+  };
+  d.open = (...args) => {
+    if (d.isOpen) {
+      throw new Error("already open");
+    }
+    d.isOpen = true;
+    d.opened.push(args);
+    return d.entry;
+  };
+  d.answer = (payload) => {
+    const resolve = d.resolve;
+    d.resolve = null;
+    d.isOpen = false;
+    resolve({ wasCancelled: false, payload });
+  };
+  return d;
+}
+
+/**
+ * The plugin's scope, with the SimVars given, its framework's AvionicsPlugin
+ * keeping the binder, as the sdk's does, and the other globals given.
+ */
+function scope(values, globals) {
+  const screen = display();
+  const quiet = quietConsole();
+  const out = load(
+    "SkyDemonConnect/route-plugin.js",
+    Object.assign(
+      {
+        console: quiet.console,
+        document: screen.document,
+        SimVar: simVar(values || {}),
+        fetch: () => Promise.reject(new Error("not here")),
+        msfssdk: {
+          registerPlugin: () => {},
+          AvionicsPlugin: class {
+            constructor(binder) {
+              this.binder = binder;
+            }
+          },
+          FacilitySearchType: S,
+          FacilityType: T,
+          FlightPlanSegmentType: { Enroute: 2, Destination: 3 },
+          FlightPlanRouteUtils: {
+            emptyRoute: () => ({ enroute: [] }),
+            emptyEnrouteLeg: () => ({ fixIcao: null }),
+          },
+          UserFacilityUtils: {
+            createFromLatLon: (icao, lat, lon) => ({
+              icao,
+              icaoStruct: { v1: icao },
+              lat,
+              lon,
+            }),
+          },
+        },
+      },
+      globals,
+    ),
+    [
+      "SkyDemonConnectRoutePlugin",
+      "avionicsOf",
+      "dialogAsker",
+      "syncedBatches",
+      "idle",
+    ],
+  );
+  out.screen = screen.el;
+  out.logged = quiet.logged;
+  return out;
+}
+
+/**
+ * A G3000 with the plugin installed in a GTC, gtc's parts over those of
+ * the left one of the MFD, its own route loaded: { s, p, fms, dialog,
+ * loader }. refuse: its route loader refuses the route.
+ */
+async function g3000(values, gtc, refuse, globals) {
+  const fms = garminFms();
+  const loader = routeLoader((f) => f, refuse);
+  const dialog = messageDialog();
+  const s = scope(
+    values,
+    Object.assign(
+      { garminsdk: { GarminPrimaryFlightPlanRouteLoader: loader.Loader } },
+      globals,
+    ),
+  );
+  const binder = {
+    fms,
+    gtcService: Object.assign(
+      { hasMfdMode: true, displayPaneControlIndex: 1, openPopup: dialog.open },
+      gtc,
+    ),
+  };
+  const p = new s.SkyDemonConnectRoutePlugin(binder);
+  p.onInstalled();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.ownLoaded = Promise.resolve();
+  return { s, p, fms, dialog, loader };
+}
+
+/**
+ * A G3X Touch with the plugin installed in its display, the first one
+ * unless secondary, as g3000 does, without its framework's route loader
+ * with noLoader, with an external navigator's flight plans with
+ * external; fms is the internal one, g3xFms its G3XFms.
+ */
+async function g3x(values, opts) {
+  const o = opts || {};
+  const fms = garminFms();
+  fms.isPrimary = !o.secondary;
+  const g3xFms = { internalFms: fms };
+  const loader = routeLoader((f) => f.internalFms, o.refuse);
+  const dialog = messageDialog();
+  const s = scope(values, {
+    garminsdk: {},
+    g3xtouch: o.noLoader
+      ? {}
+      : { G3XInternalPrimaryFlightPlanRouteLoader: loader.Loader },
+  });
+  const binder = {
+    fms: g3xFms,
+    uiService: { openMfdPopup: dialog.open },
+    config: { fms: { externalFplSourceCount: o.external ? 1 : 0 } },
+  };
+  const p = new s.SkyDemonConnectRoutePlugin(binder);
+  p.onInstalled();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.ownLoaded = Promise.resolve();
+  return { s, p, fms, g3xFms, dialog, loader };
+}
+
+test("avionicsOf: the G3000 by its GTC, the G3X Touch by its UI, else the G1000", () => {
+  const { avionicsOf } = scope();
+  const g1000 = avionicsOf(undefined);
+  assert.deepEqual(
+    [g1000.name, g1000.client, g1000.scope, g1000.altitudes, g1000.ask],
+    ["G1000", "", "NXI", true, null],
+  );
+  const gtc = (hasMfdMode, side) =>
+    avionicsOf({
+      fms: {},
+      gtcService: { hasMfdMode, displayPaneControlIndex: side },
+    });
+  const left = gtc(true, 1);
+  assert.deepEqual(
+    [left.name, left.client, left.scope, left.altitudes, left.elsewhere],
+    ["G3000", "g3000", "G3K", true, true],
+  );
+  // Only the left GTC that controls the MFD loads the routes.
+  assert.deepEqual(
+    [left.here, gtc(true, 2).here, gtc(false, 1).here],
+    [true, false, false],
+  );
+  const display = (isPrimary) =>
+    avionicsOf({ uiService: {}, fms: { internalFms: { isPrimary } } });
+  const first = display(true);
+  assert.deepEqual(
+    [first.name, first.client, first.scope, first.altitudes, first.elsewhere],
+    ["G3X Touch", "g3x", "G3X", false, false],
+  );
+  assert.deepEqual([first.here, display(false).here], [true, false]);
+});
+
+test("the G3000's plugin runs in the left GTC of the MFD only, asking as the G3000", async () => {
+  const { p } = await g3000({});
+  assert.match(p.url, /\/route\?plugin=.*&client=g3000$/);
+  assert.equal(p.version, "v2");
+  // The GTC asks for these.
+  assert.equal(p.onInit(), undefined);
+  assert.equal(p.registerGtcViews(), undefined);
+  assert.equal(p.getKnobStateOverrides(), null);
+  assert.equal(p.getLabelBarHandlers(), null);
+  assert.equal(p.onGtcInteractionEvent({}), false);
+
+  const right = await g3000({}, { displayPaneControlIndex: 2 });
+  assert.equal(right.p.url, undefined);
+  assert.match(right.s.logged.log.join("\n"), /not run here.*G3000/);
+});
+
+test("the G3X Touch's plugin runs in its first display only, with its route loader", async () => {
+  const { p } = await g3x({});
+  assert.match(p.url, /&client=g3x$/);
+  assert.equal(p.version, "v2");
+  assert.equal(p.fms(), p.binder.fms.internalFms);
+
+  const second = await g3x({}, { secondary: true });
+  assert.equal(second.p.url, undefined);
+  const none = await g3x({}, { noLoader: true });
+  assert.equal(none.p.url, undefined);
+  assert.match(none.s.logged.error.join("\n"), /no route loader in the G3X/);
+});
+
+test("loadNow: the G3000 gets our user waypoints in its scope, and the altitudes", async () => {
+  const { s, p, fms, loader } = await g3000(AT_START);
+  p.lastId = "r";
+  await p.loadNow(ROUTE, true);
+  assert.equal(s.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.deepEqual(fms.users, ["USDG3K VRP01"]);
+  assert.equal(loader.loaders[0].fms, fms);
+  assert.deepEqual(plain(loader.loaders[0].options), {
+    allowRnpArApproaches: false,
+  });
+  assert.deepEqual(
+    loader.routes[0].enroute.map((l) => l.fixIcao.v1),
+    ["USDG3K VRP01"],
+  );
+  assert.deepEqual(fms.constraints, [[1, 0, 3000]]);
+});
+
+test("loadNow: the G3X Touch's loader gets its G3XFms, the route no altitudes", async () => {
+  const { s, p, fms, g3xFms, loader } = await g3x(AT_START);
+  p.lastId = "r";
+  await p.loadNow(ROUTE, true);
+  assert.equal(s.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.deepEqual(fms.users, ["USDG3X VRP01"]);
+  assert.equal(loader.loaders[0].fms, g3xFms);
+  assert.deepEqual(fms.legs.length, 1);
+  assert.deepEqual(fms.constraints, []);
+});
+
+test("loadNow: a refused route names the avionics, and fits a line", async () => {
+  for (const [avionics, make] of [
+    ["G3000", () => g3000(AT_START, {}, true)],
+    ["G3X Touch", () => g3x(AT_START, { refuse: true })],
+  ]) {
+    const { s, p } = await make();
+    p.lastId = "r";
+    await p.loadNow(ROUTE, true);
+    const text =
+      "SkyDemonConnect: EDAA-EDBB not loaded (" +
+      avionics +
+      " refused it), trying again";
+    assert.equal(s.screen.textContent, text);
+    assert.ok(text.length <= 75, text);
+  }
+});
+
+test("ask: the GTC's dialog asks once, the latest route's answer loads", async () => {
+  const { p, dialog } = await g3000({});
+  const loaded = [];
+  p.load = (route) => loaded.push(route.id);
+  p.ask({ id: "a", name: "A" });
+  p.ask({ id: "b", name: "B" });
+  // Opened once: the second question asks in the same dialog.
+  assert.deepEqual(dialog.opened, [["MessageDialog1"]]);
+  assert.deepEqual(plain(dialog.requests[1]), {
+    message: "Load the SkyDemon route B?\nIt replaces the active flight plan.",
+    showRejectButton: true,
+    acceptButtonLabel: "LOAD",
+    rejectButtonLabel: "KEEP",
+  });
+  dialog.answer(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(loaded, ["b"]);
+  assert.equal(p.pending, null);
+
+  // Answered, it opens anew; KEEP loads nothing.
+  p.ask({ id: "c", name: "C" });
+  assert.equal(dialog.opened.length, 2);
+  dialog.answer(false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(loaded, ["b"]);
+  assert.equal(p.pending, null);
+});
+
+test("ask: the G3X Touch asks in its MFD's overlay", async () => {
+  const { p, dialog } = await g3x({});
+  const loaded = [];
+  p.load = (route) => loaded.push(route.id);
+  p.ask({ id: "a", name: "A" });
+  assert.deepEqual(dialog.opened, [["Overlay", "MessageDialog1"]]);
+  dialog.answer(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(loaded, ["a"]);
+});
+
+test("dialogAsker: a dialog that doesn't open throws, and opens anew next time", async () => {
+  const { dialogAsker } = scope();
+  const dialog = messageDialog();
+  dialog.isOpen = true;
+  const ask = dialogAsker(dialog.open);
+  assert.throws(() => ask("?"), /already open/);
+  dialog.isOpen = false;
+  const answer = ask("?");
+  assert.equal(dialog.opened.length, 1);
+  dialog.answer(true);
+  assert.equal(await answer, true);
+
+  // A request that throws, as of a dead dialog, frees it too.
+  let opens = 0;
+  const dead = dialogAsker(() => {
+    opens++;
+    return {
+      ref: {
+        request: () => {
+          throw new Error("dead");
+        },
+      },
+    };
+  });
+  assert.throws(() => dead("?"), /dead/);
+  assert.throws(() => dead("?"), /dead/);
+  assert.equal(opens, 2);
+});
+
+test("syncedBatches: another instrument's open batch of the primary plan", () => {
+  const { syncedBatches } = scope();
+  const fms = garminFms();
+  const busy = syncedBatches(fms);
+  const opened = fms.handlers.fplBatchOpened;
+  const closed = fms.handlers.fplBatchClosed;
+  opened({ isSynced: false, planIndex: 0, batch: { uuid: "own" } });
+  opened({ isSynced: true, planIndex: 1, batch: { uuid: "other plan" } });
+  assert.equal(busy(), false);
+  opened({ isSynced: true, planIndex: 0, batch: { uuid: "a" } });
+  assert.equal(busy(), true);
+  closed({ isSynced: true, planIndex: 0, batch: { uuid: "a" } });
+  assert.equal(busy(), false);
+  assert.equal(syncedBatches({})(), false);
+});
+
+test("idle: also waits while busy, and the G3000's loads wait for its MFD", async () => {
+  const s = scope(
+    {},
+    {
+      setTimeout: (fn) => setImmediate(fn),
+      clearTimeout: () => {},
+    },
+  );
+  const fms = garminFms();
+  let asked = 0;
+  await s.idle(fms, () => ++asked < 3);
+  assert.equal(asked, 3);
+
+  const gtc = await g3000({});
+  gtc.fms.handlers.fplBatchOpened({
+    isSynced: true,
+    planIndex: 0,
+    batch: { uuid: "a" },
+  });
+  assert.equal(gtc.p.busy(), true);
+  const display = await g3x({});
+  assert.equal(display.p.busy(), false);
+});
+
+test("a G3X Touch with an external navigator leaves the routes to the EFB app", async () => {
+  const { avionicsOf } = scope();
+  const external = avionicsOf({
+    uiService: {},
+    fms: { internalFms: { isPrimary: true } },
+    config: { fms: { externalFplSourceCount: 2 } },
+  });
+  assert.equal(external.name, "G3X Touch");
+  assert.equal(external.here, false);
+
+  const { p, s } = await g3x({}, { external: true });
+  assert.equal(p.url, undefined);
+  assert.match(s.logged.log.join("\n"), /not run here: .*another navigator/);
+});
+
+test("avionicsOf: a UI without the G3X Touch's FMS isn't one", () => {
+  const { avionicsOf } = scope();
+  assert.equal(avionicsOf({ uiService: {} }).name, "G1000");
+  assert.equal(avionicsOf({ uiService: {}, fms: {} }).name, "G1000");
+});
+
+test("a G3000 without the Garmin route loader doesn't run", async () => {
+  const { p, s } = await g3000({}, {}, false, { garminsdk: {} });
+  assert.equal(p.url, undefined);
+  assert.match(s.logged.error.join("\n"), /no route loader in the G3000/);
+});
+
+test("dialogAsker: closed, or answered without LOAD, is KEEP", async () => {
+  const { dialogAsker } = scope();
+  const dialog = messageDialog();
+  const ask = dialogAsker(dialog.open);
+  const closed = ask("?");
+  const resolve = dialog.resolve;
+  dialog.resolve = null;
+  dialog.isOpen = false;
+  resolve({ wasCancelled: true });
+  assert.equal(await closed, false);
+  const none = ask("?");
+  dialog.answer(undefined);
+  assert.equal(await none, false);
+
+  // In the plugin: the latest question closed loads nothing.
+  const { p, dialog: gtcDialog } = await g3000({});
+  const loaded = [];
+  p.load = (route) => loaded.push(route.id);
+  p.ask({ id: "a", name: "A" });
+  const close = gtcDialog.resolve;
+  gtcDialog.resolve = null;
+  close({ wasCancelled: true });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(loaded, []);
+  assert.equal(p.pending, null);
+});
+
+test("dialogAsker: a question replaced keeps the dialog open for the next", async () => {
+  const { dialogAsker } = scope();
+  const dialog = messageDialog();
+  const ask = dialogAsker(dialog.open);
+  const a = ask("A");
+  ask("B");
+  // A's end, as B replaced it, doesn't free the dialog B still holds.
+  assert.equal(await a, false);
+  ask("C");
+  assert.equal(dialog.opened.length, 1);
+  assert.deepEqual(
+    dialog.requests.map((r) => r.message),
+    ["A", "B", "C"],
+  );
+});
+
+test("ask: a GTC changed to another control mode asks in that mode's stack", async () => {
+  let mode = "MFD";
+  const dialogs = new Map();
+  const opened = [];
+  const gtc = {
+    activeControlMode: { get: () => mode },
+    selectedDisplayPane: { get: () => 1 },
+    openPopup: (key) => {
+      opened.push(mode);
+      if (!dialogs.has(mode)) {
+        dialogs.set(mode, messageDialog());
+      }
+      return dialogs.get(mode).open(key);
+    },
+  };
+  const { p } = await g3000({}, gtc);
+  const loaded = [];
+  p.load = (route) => loaded.push(route.id);
+  p.ask({ id: "a", name: "A" });
+  mode = "PFD";
+  p.ask({ id: "b", name: "B" });
+  assert.deepEqual(opened, ["MFD", "PFD"]);
+  // The MFD mode's question is the one before: it loads nothing more.
+  dialogs.get("MFD").answer(true);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(loaded, []);
+  dialogs.get("PFD").answer(true);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(loaded, ["b"]);
+  // Back in the MFD mode its dialog is closed: it opens anew there.
+  mode = "MFD";
+  p.ask({ id: "c", name: "C" });
+  assert.deepEqual(opened, ["MFD", "PFD", "MFD"]);
+});
+
+test("syncedBatches: ended by the plan deleted, after 60 s, and by clear", () => {
+  const clock = { now: 0 };
+  const { syncedBatches } = scope({}, { Date: { now: () => clock.now } });
+  const fms = garminFms();
+  const busy = syncedBatches(fms);
+  const open = (uuid) =>
+    fms.handlers.fplBatchOpened({
+      isSynced: true,
+      planIndex: 0,
+      batch: { uuid },
+    });
+  open("a");
+  fms.handlers.fplDeleted({ planIndex: 1 });
+  assert.equal(busy(), true);
+  fms.handlers.fplDeleted({ planIndex: 0 });
+  assert.equal(busy(), false);
+
+  open("b");
+  clock.now = 60000;
+  assert.equal(busy(), true);
+  clock.now = 60001;
+  assert.equal(busy(), false);
+
+  open("c");
+  busy.clear();
+  assert.equal(busy(), false);
+});
+
+test("a new flight ends the batches the G3000's MFD left open", async () => {
+  const { p, fms } = await g3000({});
+  fms.handlers.fplBatchOpened({
+    isSynced: true,
+    planIndex: 0,
+    batch: { uuid: "a" },
+  });
+  assert.equal(p.busy(), true);
+  p.newFlight();
+  assert.equal(p.busy(), false);
+});
+
+test("ask: the GTC's MFD mode has a dialog for each pane, the one wanted while none is selected", async () => {
+  let selected = 1;
+  let desired = 1;
+  const dialogs = new Map();
+  const opened = [];
+  const gtc = {
+    activeControlMode: { get: () => "MFD" },
+    selectedDisplayPane: { get: () => selected },
+    desiredDisplayPane: { get: () => desired },
+    openPopup: (key) => {
+      opened.push(desired);
+      if (!dialogs.has(desired)) {
+        dialogs.set(desired, messageDialog());
+      }
+      return dialogs.get(desired).open(key);
+    },
+  };
+  const { p } = await g3000({}, gtc);
+  p.load = () => {};
+  p.ask({ id: "a", name: "A" });
+  selected = desired = 2;
+  p.ask({ id: "b", name: "B" });
+  assert.deepEqual(opened, [1, 2]);
+  // No pane selected, e.g. with the GTC asleep: the pane it still controls.
+  selected = -1;
+  p.ask({ id: "c", name: "C" });
+  assert.deepEqual(opened, [1, 2]);
+  assert.equal(dialogs.get(2).requests.length, 2);
+});

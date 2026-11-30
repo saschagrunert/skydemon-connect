@@ -52,7 +52,7 @@ code.
 - Keep a change to one topic, with tests for what it changes.
 - Match the code around it: short comments that say why, doc comments on
   identifiers, table tests.
-- The G1000 plugin and the EFB app in `internal/plugin/package` are plain
+- The route plugin and the EFB app in `internal/plugin/package` are plain
   browser JavaScript, without a build step or npm packages.
 - Update [README.md](README.md) and the pages in [docs](docs) where the
   change makes them wrong.

@@ -15,6 +15,8 @@ stop with MSFS. It also brings:
   in SkyDemon.
 - **Your route in the avionics:** the route you save in SkyDemon loads into
   the [G1000](docs/routes.md#the-g1000), the
+  [G3000](docs/routes.md#the-g3000), the
+  [G3X Touch](docs/routes.md#the-g3x-touch), the
   [TDS GTNXi](docs/routes.md#tds-gtnxi), or
   [other avionics through the EFB](docs/routes.md#other-avionics), e.g.
   the GNS 430.
@@ -50,7 +52,7 @@ Which simulators, SkyDemon devices and aircraft work: see
 4. Start `SkyDemonConnect.exe`. Windows may warn you first, above all
    when it isn't signed: see [Windows warnings](#windows-warnings).
 5. If MSFS was already running, restart it once: MSFS loads
-   SkyDemonConnect's G1000 plugin and EFB app only when it starts.
+   SkyDemonConnect's route plugin and EFB app only when it starts.
 6. In SkyDemon, on the PC or a tablet: **Go Flying → Connect to X-Plane**.
    You don't need X-Plane, see [why](#why-does-skydemon-say-connect-to-x-plane).
 7. Check it works: start a flight in MSFS. The tray icon turns green and
@@ -75,7 +77,7 @@ Which simulators, SkyDemon devices and aircraft work: see
   Security → App & browser control). Recent Windows 11 updates let you
   turn it back on there; on older ones, only reinstalling Windows does.
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
-  only sends, and listens only for its G1000 plugin and EFB app on this PC.
+  only sends, and listens only for its route plugin and EFB app on this PC.
 
 ### Checking the download
 
@@ -193,7 +195,7 @@ the data from MSFS. You don't need X-Plane.
 ### Does it work with MSFS 2020?
 
 SkyDemonConnect is made for MSFS 2024 and tested with it only. **Start with
-MSFS**, the G1000 plugin and the EFB app are only set up in MSFS 2024's
+MSFS**, the route plugin and the EFB app are only set up in MSFS 2024's
 folders, so they don't work with MSFS 2020. Whether MSFS 2020's positions
 reach SkyDemon is not tested.
 
@@ -220,6 +222,13 @@ tablet works once you open and save it in SkyDemon on the PC.
   [G1000 NXi](docs/routes.md#the-g1000) in MSFS 2024,
   both its own and the copy of MSFS 2020's that MSFS 2024 carries over: the
   route loads by itself, with its altitudes.
+- Aircraft with Working Title's [G3000](docs/routes.md#the-g3000) of MSFS
+  2024, e.g. the TBM 930: as with the G1000, with its altitudes; the GTC
+  of the MFD asks.
+- Aircraft with Working Title's
+  [G3X Touch](docs/routes.md#the-g3x-touch) of MSFS 2024: as with the
+  G1000, without altitudes, as its own flight plan has no VNAV; with
+  another navigator, e.g. a GNS 430, the EFB app sends the route instead.
 - The [TDS GTNXi](docs/routes.md#tds-gtnxi): you import the route on the
   GTN, without altitudes.
 - [Other avionics](docs/routes.md#other-avionics) that take routes from

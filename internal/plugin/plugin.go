@@ -3,8 +3,9 @@
 // version built into the exe.
 //
 // The package, package/html_ui, holds plain JavaScript that asks the route
-// server for the route last saved in SkyDemon: SkyDemonConnect/G1000, a
-// plugin for the G1000's MFD, which loads it into the flight plan, and
+// server for the route last saved in SkyDemon: SkyDemonConnect, a plugin
+// for the G1000's MFD, the G3000's GTC and the G3X Touch, which loads it
+// into the flight plan, see Plugins for its targets, and
 // efb_ui/efb_apps/SkyDemonConnect, an EFB app, which sends it to other
 // avionics, shows it as a pilot log and loads its fuel and payload.
 package plugin

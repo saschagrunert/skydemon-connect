@@ -47,7 +47,7 @@ function frameworkParts(types) {
  */
 function g1000(types, con) {
   return load(
-    "SkyDemonConnect/G1000/route-plugin.js",
+    "SkyDemonConnect/route-plugin.js",
     {
       console: con || quietConsole().console,
       SimVar: simVar({}),

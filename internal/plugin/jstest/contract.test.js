@@ -11,7 +11,7 @@ const { test } = require("node:test");
 
 const HTML_UI = path.join(__dirname, "..", "package", "html_ui");
 const SCRIPTS = [
-  "SkyDemonConnect/G1000/route-plugin.js",
+  "SkyDemonConnect/route-plugin.js",
   "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
 ];
 

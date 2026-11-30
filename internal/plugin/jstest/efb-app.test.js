@@ -2597,7 +2597,9 @@ function routeSender(box) {
               status: box.route ? 200 : 404,
               headers: {
                 get: (h) =>
-                  h === "Skydemonconnect-G1000" && box.g1000 ? "1" : null,
+                  h === "Skydemonconnect-G1000" && box.g1000
+                    ? box.avionics || "1"
+                    : null,
               },
               json: () => Promise.resolve(box.route ? plain(box.route) : {}),
             }),
@@ -2706,6 +2708,23 @@ test("Sender: in an aircraft whose G1000 loads the routes, nothing is sent", asy
   assert.deepEqual(box.sent, []);
   // The page shows the route all the same.
   assert.equal(s.details.get().route.id, "r");
+});
+
+test("Sender: in an aircraft whose G3000 or G3X Touch loads the routes, nothing is sent", async () => {
+  for (const avionics of ["G3000", "G3X Touch"]) {
+    const box = { route: ROUTE, g1000: true, avionics };
+    const { s, logged } = routeSender(box);
+    await poll(s);
+    assert.deepEqual(box.sent, []);
+    assert.equal(
+      s.status.get(),
+      "The " + avionics + " loads SkyDemon's routes in this aircraft",
+    );
+    assert.match(
+      logged.log.join("\n"),
+      new RegExp("the " + avionics + " loads the routes"),
+    );
+  }
 });
 
 test("Sender: a route away from its start is offered by its name, sent with Send", async () => {
@@ -3435,9 +3454,9 @@ test("Sender: a send by itself waits for an answer, and goes neither after a new
   s.route = Object.assign({}, ROUTE, { id: "newer" });
   assert.equal(s.stillGoes(ROUTE, true, flight), false);
   s.route = ROUTE;
-  s.g1000 = true;
+  s.avionics = "G1000";
   assert.equal(s.stillGoes(ROUTE, true, flight), false);
-  s.g1000 = false;
+  s.avionics = false;
   assert.equal(s.stillGoes(ROUTE, true, flight), true);
   assert.equal(s.stillGoes(ROUTE, false, flight + 1), false);
   const log = logged.log.join("\n");
