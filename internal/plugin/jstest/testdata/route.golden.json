@@ -54,5 +54,13 @@
     "descentBurn": 10,
     "ceilingFt": 16400,
     "taxiFuel": 2
+  },
+  "profile": {
+    "emptyKg": 824.6,
+    "maxKg": 1150,
+    "envelopeMaxKg": 1150,
+    "fuelCapacity": 154,
+    "fuelUnusable": 6,
+    "fuelKgPerL": 0.84
   }
 }

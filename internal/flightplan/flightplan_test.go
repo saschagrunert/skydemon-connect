@@ -475,6 +475,102 @@ func TestParseLoads(t *testing.T) {
 	}
 }
 
+// The aircraft's masses and fuel capacity come with it, for the EFB app's
+// check against the sim's: the envelope's highest mass only of an envelope
+// known to hold its masses so, the unusable fuel no more than a tank holds,
+// and the fuel's density where known.
+func TestParseProfile(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, aircraft string
+		want           *route.Profile
+	}{
+		{name: "no aircraft", aircraft: "", want: nil},
+		{
+			name: "full",
+			aircraft: `<Aircraft Name="X" EmptyWeight="795.5" MaximumWeight="1200" FuelType="Avgas"` +
+				` EnvelopeType="DatumDistance"` +
+				` Envelope="2400.00,780.0,2400.00,980.0,2460.00,1280.0,2550.00,1280.0,2550.00,780.0">` +
+				`<LoadingPoints><FuelLoadingPoint Name="Left" Capacity="77" Unusable="3" />` +
+				`<LoadingPoint Name="Pilot" /><FuelLoadingPoint Name="Right" Capacity="50" />` +
+				`</LoadingPoints></Aircraft>`,
+			want: &route.Profile{
+				EmptyKg: 795.5, MaxKg: 1200, EnvelopeMaxKg: 1280, FuelCapacity: 127, FuelUnusable: 3,
+				FuelKgPerL: 0.72,
+			},
+		},
+		{
+			name: "none given",
+			aircraft: `<Aircraft Name="X" EmptyWeight="x" MaximumWeight="-1"` +
+				` EnvelopeType="DatumDistance" Envelope="">` +
+				`<LoadingPoints><FuelLoadingPoint Name="Fuel" Capacity="NaN" Unusable="5" />` +
+				`</LoadingPoints></Aircraft>`,
+			want: &route.Profile{},
+		},
+		{
+			name:     "diesel",
+			aircraft: `<Aircraft Name="X" FuelType="MoDiesel" />`,
+			want:     &route.Profile{FuelKgPerL: 0.84},
+		},
+		{
+			name:     "jet fuel",
+			aircraft: `<Aircraft Name="X" FuelType="JetA" />`,
+			want:     &route.Profile{FuelKgPerL: 0.80},
+		},
+		{
+			name:     "mogas",
+			aircraft: `<Aircraft Name="X" FuelType="Mogas" />`,
+			want:     &route.Profile{FuelKgPerL: 0.72},
+		},
+		{
+			name:     "avgas of a grade",
+			aircraft: `<Aircraft Name="X" FuelType="AvGas100LL" />`,
+			want:     &route.Profile{FuelKgPerL: 0.72},
+		},
+		{
+			name:     "a fuel of no known density",
+			aircraft: `<Aircraft Name="X" FuelType="Electric" />`,
+			want:     &route.Profile{},
+		},
+		{
+			name: "another envelope type",
+			aircraft: `<Aircraft Name="X" EnvelopeType="Moment"` +
+				` Envelope="1872000,780.0,2829000,1150.0" />`,
+			want: &route.Profile{},
+		},
+		{
+			name: "an envelope's mass missing",
+			aircraft: `<Aircraft Name="X" EnvelopeType="DatumDistance"` +
+				` Envelope="2400.00,780.0,2550.00" />`,
+			want: &route.Profile{},
+		},
+		{
+			name: "a bad mass",
+			aircraft: `<Aircraft Name="X" EnvelopeType="datumdistance"` +
+				` Envelope="2400.00,x,2550.00,1150.0,2500,1e9" />`,
+			want: &route.Profile{EnvelopeMaxKg: 1150},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+				tc.aircraft +
+				`<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome">` +
+				`<RhumbLineRoute To="N451000.00 E0110000.00" ToType="Aerodrome" />` +
+				`</PrimaryRoute></DivelementsFlightPlanner>`))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !reflect.DeepEqual(r.Profile, tc.want) {
+				t.Errorf("profile %+v, want %+v", r.Profile, tc.want)
+			}
+		})
+	}
+}
+
 // The aircraft's performance comes with the cruise profile the route is
 // planned with.
 func TestParsePerformance(t *testing.T) {

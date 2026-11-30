@@ -265,7 +265,8 @@ detail:
 - the fuel planned to be left at each point, after the taxi fuel, below
   the leg's fuel, in red below 0;
 - the fuel and payload planned, and the endurance at the cruise burn
-  after the taxi fuel.
+  after the taxi fuel, and below them where SkyDemon's aircraft and the
+  sim's differ, see [Fuel and payload](#fuel-and-payload).
 
 SkyDemon saves no winds with a route, so there is no heading or ground
 speed planned. In flight the page fills them in from the aircraft
@@ -376,6 +377,32 @@ Fuel planned for an aircraft without tanks the app can find isn't loaded,
 which it says too. The EFB's own Mass and Balance page doesn't show
 weights set this way, a known shortcoming of MSFS 2024, though the
 aircraft flies with them.
+
+Below the fuel and payload the page lists where the SkyDemon aircraft the
+route is planned with and the aircraft in the sim differ, so that a
+profile made for another variant, e.g. a DA40 NG's envelope up to 1280 kg
+for a DA40 XLT, stands out; nothing where they agree:
+
+- its empty weight, its maximum mass and the highest mass of its weight
+  and balance envelope, against the sim's empty weight and maximum gross
+  weight;
+- its tanks' capacity against what the sim's tanks hold, which agrees
+  anywhere from SkyDemon's usable fuel to all its tanks hold, as the sim
+  may count the unusable fuel or not. Fuel by mass is compared as a
+  volume, by the usual density of the aircraft's fuel in SkyDemon, e.g.
+  0.84 kg/L for diesel, as the sim's fuel weight may be another fuel's;
+  a batch's may differ by a few percent. A fuel of no known density, or
+  fuel in assumed litres, isn't compared.
+
+Masses and capacities within 2 % count as the same, as an empty weight
+with or without the oil and the unusable fuel, or the sim's pounds and
+gallons rounded, differ by that little. Each is compared only where both
+have one, so a route whose aircraft isn't in it nor in SkyDemon's
+`Aircraft` folder gets nothing compared, and an envelope other than one
+of lever arms and masses isn't. Lever arms and the center of gravity
+aren't compared: SkyDemon's and the sim's are from different datums.
+Which loading point goes onto which station the fuel and payload above
+already show.
 
 ## Names from openAIP
 
