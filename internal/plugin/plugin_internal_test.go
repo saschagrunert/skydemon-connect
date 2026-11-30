@@ -93,6 +93,11 @@ func TestInstall(t *testing.T) {
 		t.Errorf("manifest %+v, %v", man, err)
 	}
 
+	// The stamp says the whole version, and the files' ID.
+	if s := readStamp(target); s.Version != "v0.2.0-3-gabcdef" || s.ID != id {
+		t.Errorf("stamp %+v", s)
+	}
+
 	var layout struct {
 		Content []layoutEntry `json:"content"`
 	}
@@ -102,14 +107,15 @@ func TestInstall(t *testing.T) {
 		err = json.Unmarshal(b, &layout)
 	}
 
-	if err != nil || len(layout.Content) != len(content) {
+	all := stamped(content, id, "v0.2.0-3-gabcdef")
+	if err != nil || len(layout.Content) != len(all) {
 		t.Fatalf("layout %s, %v", b, err)
 	}
 
 	total := 0
 
 	for i, e := range layout.Content {
-		if len(content[e.Path]) != e.Size || (i > 0 && layout.Content[i-1].Path >= e.Path) {
+		if len(all[e.Path]) != e.Size || (i > 0 && layout.Content[i-1].Path >= e.Path) {
 			t.Errorf("layout entry %+v", e)
 		}
 
@@ -133,9 +139,23 @@ func TestInstallUpdate(t *testing.T) {
 		t.Fatalf("first install %+v", r)
 	}
 
-	// Up to date: nothing to do, also for a new SkyDemonConnect version.
-	if r := installOnce(t, user, "v0.3.0"); r.Err != nil || r.Changed {
+	// Up to date: nothing to do.
+	if r := installOnce(t, user, "v0.2.0"); r.Err != nil || r.Changed {
 		t.Errorf("second install %+v", r)
+	}
+
+	// A new SkyDemonConnect version with the same files: its manifest
+	// says the new one, for the next to tell which is newer.
+	if r := installWith(t, user, "v0.2.1", false); r.Err != nil || r.Changed || !r.Outdated {
+		t.Errorf("new version, not replacing %+v", r)
+	}
+
+	if r := installOnce(t, user, "v0.3.0"); r.Err != nil || !r.Changed {
+		t.Errorf("new version %+v", r)
+	}
+
+	if m, _ := readManifest(target); m.PackageVersion != "0.3.0" {
+		t.Errorf("version %q after a new one", m.PackageVersion)
 	}
 
 	// A changed file is replaced.
@@ -196,6 +216,245 @@ func TestInstallNewWhileRunning(t *testing.T) {
 	_, err := os.Stat(filepath.Join(community, Name, "layout.json"))
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+// A newer package, e.g. of a newer copy sharing the packages folder, is
+// left alone by an older SkyDemonConnect, unless its files are the same,
+// and reported as foreign, with what to do; a development build goes by
+// the files alone.
+func TestInstallLeavesNewerAlone(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	target := filepath.Join(community, Name)
+
+	if r := installOnce(t, user, "v1.3.0"); r.Err != nil || !r.Changed {
+		t.Fatalf("install %+v", r)
+	}
+
+	// The same files: up to date, the newer stamp kept.
+	if r := installOnce(t, user, "v1.2.0"); r.Err != nil || r.Changed || r.Outdated || r.Foreign {
+		t.Errorf("same files %+v", r)
+	}
+
+	changeScript(t, target)
+
+	for _, version := range []string{"v1.2.9", "v1.2.9-3-gabcdef", "v1.3.0-rc.2"} {
+		r := installOnce(t, user, version)
+		if !errors.Is(r.Err, errNewer) || r.Changed || r.Outdated || !r.Foreign {
+			t.Errorf("%s: %+v", version, r)
+		}
+
+		if r.Err != nil && (!strings.Contains(r.Err.Error(), "(v1.3.0, this one's "+version+")") ||
+			!strings.Contains(r.Err.Error(), "update this copy of SkyDemonConnect")) {
+			t.Errorf("%s: %v", version, r.Err)
+		}
+	}
+
+	if !changed(t, target) || readStamp(target).Version != "v1.3.0" {
+		t.Error("newer package replaced")
+	}
+
+	// A development build replaces what differs.
+	if r := installOnce(t, user, "dev"); r.Err != nil || !r.Changed {
+		t.Errorf("development build %+v", r)
+	}
+}
+
+// A pre-release is older than its release, a build after a tag newer
+// than the tag, so that two copies of these don't replace each other's
+// package at each start.
+func TestInstallOrdersBuilds(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	target := filepath.Join(community, Name)
+
+	if r := installOnce(t, user, "v1.3.0-rc.1"); r.Err != nil || !r.Changed {
+		t.Fatalf("install %+v", r)
+	}
+
+	for _, c := range []struct {
+		version string
+		replace bool
+	}{
+		{"v1.3.0-rc.2", true},
+		{"v1.3.0-rc.1", false},
+		{"v1.3.0", true},
+		{"v1.3.0-rc.2", false},
+		{"v1.3.0-5-gabcdef", true},
+		{"v1.3.0", false},
+		{"v1.3.0-12-g0123456", true},
+		{"v1.3.0-5-gabcdef", false},
+	} {
+		changeScript(t, target)
+
+		r := installOnce(t, user, c.version)
+		if c.replace && (r.Err != nil || !r.Changed) ||
+			!c.replace && (!errors.Is(r.Err, errNewer) || r.Changed || !r.Foreign) {
+			t.Errorf("%s: %+v", c.version, r)
+		}
+	}
+}
+
+// Of the same version, this copy's files win where they differ: another
+// build's, e.g. a development build amended after a tag, or damaged ones.
+func TestInstallSameVersion(t *testing.T) {
+	t.Parallel()
+
+	content, _, err := files()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	user, community := msfs(t)
+	target := filepath.Join(community, Name)
+
+	for _, version := range []string{"v1.3.0", "v1.3.0-1-gabcdef", "v1.3.0-1-gabcdef-dirty"} {
+		if r := installOnce(t, user, version); r.Err != nil {
+			t.Fatalf("%s: install %+v", version, r)
+		}
+
+		for _, id := range []string{"", "0", "~another build's"} {
+			changeScript(t, target)
+
+			b, err := json.Marshal(stamp{Version: version, ID: id})
+			if err == nil {
+				err = os.WriteFile(filepath.Join(target, stampName), b, 0o600)
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			r := installOnce(t, user, version)
+			if r.Err != nil || !r.Changed || r.Foreign || !holds(target, content) {
+				t.Errorf("%s, ID %q: %+v", version, id, r)
+			}
+		}
+	}
+}
+
+// A package of an older SkyDemonConnect, without a stamp, goes by its
+// manifest's numbers.
+func TestInstallWithoutStamp(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	target := filepath.Join(community, Name)
+
+	for _, c := range []struct {
+		manifest string
+		newer    bool
+	}{{"1.2.9", false}, {"1.3.0", false}, {"1.3.1", true}} {
+		if r := installOnce(t, user, "v1.3.0"); r.Err != nil {
+			t.Fatalf("install %+v", r)
+		}
+
+		changeScript(t, target)
+		unstamp(t, target, c.manifest)
+
+		r := installOnce(t, user, "v1.3.0-rc.1")
+		if c.newer {
+			if !errors.Is(r.Err, errNewer) || r.Changed || !r.Foreign ||
+				!strings.Contains(r.Err.Error(), "(1.3.1, this one's v1.3.0-rc.1)") {
+				t.Errorf("manifest %s: %+v", c.manifest, r)
+			}
+
+			continue
+		}
+
+		if r.Err != nil || !r.Changed {
+			t.Errorf("manifest %s: %+v", c.manifest, r)
+		}
+	}
+}
+
+// unstamp makes the package in target one an older SkyDemonConnect
+// installed, without a stamp, its manifest saying version.
+func unstamp(t *testing.T, target, version string) {
+	t.Helper()
+
+	man, err := readManifest(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	man.PackageVersion = version
+
+	b, err := json.Marshal(man)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(target, manifestName), b, 0o600)
+	}
+
+	if err == nil {
+		err = os.Remove(filepath.Join(target, stampName))
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// changeScript changes the G1000's script of the package in target, as
+// another build's or a damaged one.
+func changeScript(t *testing.T, target string) {
+	t.Helper()
+
+	err := os.WriteFile(filepath.Join(target, filepath.FromSlash(g1000Script[len(root)+1:])),
+		[]byte("changed"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// changed reports whether the package in target has the script of
+// changeScript.
+func changed(t *testing.T, target string) bool {
+	t.Helper()
+
+	b, _ := os.ReadFile(filepath.Join(target, filepath.FromSlash(g1000Script[len(root)+1:])))
+
+	return string(b) == "changed"
+}
+
+func TestCompareVersions(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"1.2.3", "1.2.3", 0},
+		{"v1.2.3", "1.2.3", 0},
+		{"1.2.3", "1.10.0", -1},
+		{"2.0.0", "1.99.99", 1},
+		{"0.0.0", "0.0.1", -1},
+		{"", "0.0.0", 0},
+		{"junk", "0.1.0", -1},
+		{"99999999999999999999.0.0", "0.0.0", 0},
+		{"v1.3.0-rc.1", "v1.3.0", -1},
+		{"v1.3.0-rc.1", "v1.3.0-rc.2", -1},
+		{"v1.3.0-rc.2", "v1.3.0-rc.10", -1},
+		{"v1.3.0-beta", "v1.3.0-rc.1", -1},
+		{"v1.3.0-rc", "v1.3.0-rc.1", -1},
+		{"v1.3.0-1", "v1.3.0-rc", -1},
+		{"v1.3.0-rc.1-4-gabcdef", "v1.3.0-rc.1", 1},
+		{"v1.3.0-rc.1-4-gabcdef", "v1.3.0", -1},
+		{"v1.3.0-5-gabcdef", "v1.3.0", 1},
+		{"v1.3.0-5-gabcdef", "v1.3.0-12-g0123456", -1},
+		{"v1.3.0-5-gabcdef-dirty", "v1.3.0-5-gabcdef", 0},
+		{"v1.3.0-5-gabcdef", "v1.3.1-rc.1", -1},
+		{"1.3.0+meta", "1.3.0", 0},
+	} {
+		if got := compareVersions(c.a, c.b); got != c.want {
+			t.Errorf("compareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+
+		if got := compareVersions(c.b, c.a); got != -c.want {
+			t.Errorf("compareVersions(%q, %q) = %d, want %d", c.b, c.a, got, -c.want)
+		}
 	}
 }
 
@@ -388,9 +647,14 @@ func TestInstallWithoutMSFS(t *testing.T) {
 		}
 	}
 
-	if !errors.Is(results[1].Err, errNoPackagesPath) ||
-		!errors.Is(results[2].Err, errNoPackagesPath) {
-		t.Errorf("no path: %v; relative: %v", results[1].Err, results[2].Err)
+	if !errors.Is(results[1].Err, errNoPackagesPath) {
+		t.Errorf("no path: %v", results[1].Err)
+	}
+
+	// The line is there, its path isn't one.
+	if !errors.Is(results[2].Err, errNotAbsolute) || errors.Is(results[2].Err, errNoPackagesPath) ||
+		!strings.Contains(results[2].Err.Error(), `"Packages"`) {
+		t.Errorf("relative: %v", results[2].Err)
 	}
 
 	if !errors.Is(results[3].Err, os.ErrNotExist) || results[3].Community == "" {

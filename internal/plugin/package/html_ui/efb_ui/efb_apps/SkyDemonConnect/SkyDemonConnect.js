@@ -72,8 +72,10 @@
   const LOOKUP_RETRY_MS = 30000;
   const LOOKUP_RETRY_MAX_MS = 300000;
   const NOTIFY_MS = 8000;
-  // How long after loading the fuel and payload they are read back.
+  // How long after loading the fuel and payload they are read back, and
+  // how long the sim may take to set each, taken as not set after it.
   const VERIFY_MS = 1000;
+  const SET_MS = 10000;
   // How often the live log and the block times look at the aircraft.
   const TICK_MS = 1000;
   // Below this ground speed no times are worked out.
@@ -157,9 +159,9 @@
   // What the aircraft holds may differ from what was set by this little.
   const FUEL_TOLERANCE_GAL = 0.2;
   const PAYLOAD_TOLERANCE_LBS = 1;
-  // The tanks of the legacy fuel system in the order they are filled, the
-  // mains first, and how many of the modular one's are looked at, which
-  // says nothing of their kind.
+  // The tanks of the legacy fuel system in the groups they are filled in,
+  // the mains and centers first, each group by capacity, and how many of
+  // the modular one's are looked at, which says nothing of their kind.
   const LEGACY_TANKS = [
     ["LEFT MAIN", "RIGHT MAIN", "CENTER", "CENTER2", "CENTER3"],
     ["LEFT AUX", "RIGHT AUX"],
@@ -381,35 +383,21 @@
   /**
    * The sim's facility of a kind nearest to p within m metres, as
    * { fac, m } with its distance, or null. A lookup the sim doesn't answer
-   * fails after limitMs, with timedOut set, so that the ones after it run.
+   * fails after limitMs, with timedOut set, so that the ones after it run:
+   * see within.
    */
   function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
-    const next = searching.then(() => {
-      let timer;
-      const late = new Promise((resolve, reject) => {
-        timer = setTimeout(() => {
-          const e = new Error("no answer in " + limitMs / 1000 + " s");
-          e.timedOut = true;
-          reject(e);
-        }, limitMs);
-      });
-      return Promise.race([
+    const next = searching.then(() =>
+      within(
         searchNearest(loader, p, searchType, facilityType, m),
-        late,
-      ]).then(
-        (near) => {
-          clearTimeout(timer);
-          return near;
-        },
-        (e) => {
-          clearTimeout(timer);
-          // A search that failed may be off: the next one starts anew.
-          generation++;
-          searches.delete(searchType);
-          throw e;
-        },
-      );
-    });
+        limitMs,
+      ).catch((e) => {
+        // A search that failed may be off: the next one starts anew.
+        generation++;
+        searches.delete(searchType);
+        throw e;
+      }),
+    );
     searching = next.catch(() => {});
     return next;
   }
@@ -719,8 +707,9 @@
 
   /**
    * The ident of a user waypoint of a point that openAIP, or GeoNames for
-   * a town, names ident: it, unless used already, else it with a digit 2 to 9 added, cut to five
-   * characters, e.g. E2; null when none is free or ident is none.
+   * a town, names ident: it, unless used already, else it with a digit 2
+   * to 9 added, cut to five characters, e.g. E2; null when none is free
+   * or ident is none.
    */
   function namedIdent(ident, used) {
     if (typeof ident !== "string" || !NAMED_IDENT.test(ident)) {
@@ -755,13 +744,14 @@
    * The idents of the user waypoints of a route's points by the prefix of
    * each, see userPrefix, null for a point without one: the ident of its
    * name in names, see namedIdents, else numbered by kind along the route,
-   * past those taken. Unique; null for one of a kind after MAX_USER.
+   * past those taken. Unique; null for one of a kind after MAX_USER. As
+   * { idents, named }, named whether a name gave each.
    */
   function userIdents(prefixes, names) {
     const named = namedIdents(prefixes, names);
     const used = new Set(named.filter(Boolean));
     const counts = new Map();
-    return prefixes.map((prefix, i) => {
+    const idents = prefixes.map((prefix, i) => {
       if (!prefix || named[i]) {
         return named[i];
       }
@@ -775,18 +765,19 @@
       counts.set(prefix, n);
       return id;
     });
+    return { idents, named: named.map(Boolean) };
   }
 
   /**
    * The sim's facility at each of the route's points, else null: the
    * airport of an aerodrome, else a navaid or waypoint, see nearestFix;
-   * the ident of the user waypoint of each without, see userIdents,
-   * whether openAIP's or GeoNames' name gave it, see namedIdents; and how
-   * many points
-   * have none as a navaid or waypoint search failed:
+   * the ident of the user waypoint of each without, see userIdents, by
+   * the points' names in names, else their own; whether openAIP's or
+   * GeoNames' name gave it, see namedIdents; and how many points have
+   * none as a navaid or waypoint search failed:
    * { facs, idents, named, failed }.
    */
-  async function facilitiesOf(loader, route) {
+  async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
     const facs = [];
     const prefixes = [];
@@ -801,13 +792,18 @@
       facs.push(fac);
       prefixes.push(fac ? null : userPrefix(p, look.same));
     }
-    const names = route.points.map((p) => p.ident);
-    return {
-      facs,
-      idents: userIdents(prefixes, names),
-      named: namedIdents(prefixes, names).map(Boolean),
-      failed: look.failed,
-    };
+    const { idents, named } = userIdents(prefixes, names || pointNames(route));
+    return { facs, idents, named, failed: look.failed };
+  }
+
+  /**
+   * The names of a route's points, which name their user waypoints, see
+   * namedIdent. Names may come after the route's first answer without
+   * making it another route: its user waypoints keep the idents of the
+   * names it first came with.
+   */
+  function pointNames(route) {
+    return route.points.map((p) => p.ident);
   }
   // ---- end shared: facilities ----
 
@@ -1212,10 +1208,11 @@
   /**
    * What kind of seat or hold a name is: pilot, front, rear-left,
    * rear-right, rear, passenger, baggage, or null. The first row, e.g.
-   * "Row 1", is the front one, unless behind: the names it is among, of
-   * the aircraft's stations or SkyDemon's loads, have the pilot or the
-   * front seats apart, as SkyDemon's DA40 has "Pilot", "Front Passenger"
-   * and "Row 1 Left", the row behind them; see frontApart.
+   * "Row 1", is the front one, its left seat the pilot's, as in most
+   * aircraft, unless behind: the names it is among, of the aircraft's
+   * stations or SkyDemon's loads, have the pilot or the front seats
+   * apart, as SkyDemon's DA40 has "Pilot", "Front Passenger" and "Row 1
+   * Left", the row behind them; see frontApart.
    */
   function kindOf(name, behind) {
     const n = " " + name.toLowerCase().replace(/[._\-:]+/g, " ") + " ";
@@ -1231,11 +1228,14 @@
     if (/pilot|captain/.test(n)) {
       return "pilot";
     }
-    if (/\bfront\b/.test(n) || (!behind && FIRST_ROW.test(n))) {
+    if (/\bfront\b/.test(n)) {
       return "front";
     }
     const left = /\b(left|l)\b/.test(n);
     const right = /\b(right|r)\b/.test(n);
+    if (!behind && FIRST_ROW.test(n)) {
+      return left ? "pilot" : "front";
+    }
     if (/rear|row|back|aft|middle|bench/.test(n)) {
       return left ? "rear-left" : right ? "rear-right" : "rear";
     }
@@ -1321,14 +1321,23 @@
   }
 
   // Where each kind goes, best first: the pilot onto a first row's seat in
-  // an aircraft without a pilot's station.
+  // an aircraft without a pilot's station, else the first seat of any
+  // passenger's, e.g. "Seat 1" or "Left Seat"; a passenger last onto the
+  // pilot's, e.g. "Row 1 Left" where no pilot is planned.
   const KIND_FALLBACK = {
-    pilot: ["pilot", "front"],
+    pilot: ["pilot", "front", "passenger"],
     front: ["front", "passenger", "pilot"],
     "rear-left": ["rear-left", "rear", "passenger"],
     "rear-right": ["rear-right", "rear", "passenger"],
     rear: ["rear", "rear-left", "rear-right", "passenger"],
-    passenger: ["passenger", "front", "rear", "rear-left", "rear-right"],
+    passenger: [
+      "passenger",
+      "front",
+      "rear",
+      "rear-left",
+      "rear-right",
+      "pilot",
+    ],
     baggage: ["baggage"],
   };
 
@@ -1357,18 +1366,47 @@
     return gallons * LITRES_PER_GALLON;
   }
 
+  /** A route's fuel unit as the page shows it: kg, else L. */
+  function fuelUnitText(unit) {
+    return unit === "kg" ? "kg" : "L";
+  }
+
+  /**
+   * An amount of fuel, as text, in unit, a route's, with the notes given
+   * in parentheses after it: 120.5 L (31.8 gal).
+   */
+  function withFuelUnit(text, unit, notes) {
+    return (
+      text +
+      " " +
+      fuelUnitText(unit) +
+      (notes.length > 0 ? " (" + notes.join(", ") + ")" : "")
+    );
+  }
+
   /**
    * Gallons as text in unit, to a tenth, e.g. 120.5 L, with the gallons
    * after it with withGallons: 120.5 L (31.8 gal).
    */
   function fuelText(gallons, unit, lbsPerGallon, withGallons) {
-    const u = unit === "kg" ? "kg" : "L";
-    return (
-      fuelIn(gallons, u, lbsPerGallon).toFixed(1) +
-      " " +
-      u +
-      (withGallons ? " (" + gallons.toFixed(1) + " gal)" : "")
+    return withFuelUnit(
+      fuelIn(gallons, unit, lbsPerGallon).toFixed(1),
+      unit,
+      withGallons ? [gallons.toFixed(1) + " gal"] : [],
     );
+  }
+
+  /** The fuel a route plans, all tanks together, in its unit: null without. */
+  function plannedFuel(route) {
+    const fuel = (route.loads || []).filter((l) => l.fuel);
+    return fuel.length > 0
+      ? fuel.reduce((sum, l) => sum + Number(l.amount), 0)
+      : null;
+  }
+
+  /** The fuel a route plans for taxiing, in its unit: 0 without. */
+  function taxiFuel(route) {
+    return (route.performance && Number(route.performance.taxiFuel)) || 0;
   }
 
   /**
@@ -1384,39 +1422,48 @@
    *   by default, kept as it is.
    */
   function loadPlan(route) {
-    const loads = route.loads || [];
-    const fuelLoads = loads.filter((l) => l.fuel);
-    const payloads = loads.filter((l) => !l.fuel);
+    const payloads = (route.loads || []).filter((l) => !l.fuel);
+    return Object.assign(fuelPlan(route), stationPlan(payloads));
+  }
 
-    let fuel = null;
-    let noTanks = false;
-    if (fuelLoads.length > 0) {
-      const amount = fuelLoads.reduce((s, l) => s + l.amount, 0);
-      const lbsPerGallon = SimVar.GetSimVarValue(
-        "FUEL WEIGHT PER GALLON",
-        "pounds",
-      );
-      const gallons = gallonsOf(amount, route.fuelUnit, lbsPerGallon);
-      const groups = simTanks();
-      // No flat(): the sim's engine is ES2017.
-      const capacity = groups.reduce(
-        (sum, group) => group.reduce((s, t) => s + t.capacity, sum),
-        0,
-      );
-      if (capacity > 0) {
-        fuel = {
-          gallons,
-          capacity,
-          tanks: fillTanks(groups, gallons),
-          assumed: assumedLitres(route),
-          unit: route.fuelUnit,
-          lbsPerGallon,
-        };
-      } else {
-        noTanks = true;
-      }
+  /** The fuel and noTanks of a route's loadPlan. */
+  function fuelPlan(route) {
+    const amount = plannedFuel(route);
+    if (amount === null) {
+      return { fuel: null, noTanks: false };
     }
+    const lbsPerGallon = SimVar.GetSimVarValue(
+      "FUEL WEIGHT PER GALLON",
+      "pounds",
+    );
+    const gallons = gallonsOf(amount, route.fuelUnit, lbsPerGallon);
+    const groups = simTanks();
+    // No flat(): the sim's engine is ES2017.
+    const capacity = groups.reduce(
+      (sum, group) => group.reduce((s, t) => s + t.capacity, sum),
+      0,
+    );
+    if (!(capacity > 0)) {
+      return { fuel: null, noTanks: true };
+    }
+    return {
+      fuel: {
+        gallons,
+        capacity,
+        tanks: fillTanks(groups, gallons),
+        assumed: assumedLitres(route),
+        unit: route.fuelUnit,
+        lbsPerGallon,
+      },
+      noTanks: false,
+    };
+  }
 
+  /**
+   * The stations, unplaced and others of a loadPlan of payloads, a
+   * route's loads but its fuel.
+   */
+  function stationPlan(payloads) {
     const stations = SimVar.GetSimVarValue("PAYLOAD STATION COUNT", "number");
     const sim = [];
     for (let i = 1; i <= stations; i++) {
@@ -1484,8 +1531,6 @@
     }
 
     return {
-      fuel,
-      noTanks,
       stations: sim
         .filter((s) => s.from.length > 0)
         .map((s) => ({ index: s.index, name: s.name, kg: s.kg, from: s.from })),
@@ -2100,6 +2145,23 @@
   }
 
   /**
+   * A Sender's facs before a lookup: the sim's facilities at a route's
+   * points, by its ID, by the names of its points it first came with,
+   * see pointNames, looked up again from retryAt on if not 0, waitMs
+   * after the failure before; result is found's once there.
+   */
+  function noFacilities() {
+    return {
+      id: null,
+      names: null,
+      found: null,
+      retryAt: 0,
+      waitMs: 0,
+      result: null,
+    };
+  }
+
+  /**
    * Asks SkyDemonConnect for routes, sends them to the avionics and loads
    * their fuel and payload. What it knows is for the app's page.
    */
@@ -2163,16 +2225,9 @@
       this.said = "";
       // away: no flight runs, or it has only just started.
       this.away = true;
-      // facs are the sim's facilities at the newest route's points, by
-      // its ID, looked up again from retryAt on if not 0, waitMs after
-      // the failure before; result is found's once there.
-      this.facs = {
-        id: null,
-        found: null,
-        retryAt: 0,
-        waitMs: 0,
-        result: null,
-      };
+      // facs are the sim's facilities at the newest route's points: see
+      // noFacilities.
+      this.facs = noFacilities();
       // shown is the answer the details are of, shownLoads its loads.
       // showAgainAt, if not 0, is when the same answer is shown again, as
       // its lookup failed.
@@ -2192,7 +2247,10 @@
     tick() {
       try {
         if (!inFlight()) {
-          this.tracking = false;
+          if (this.tracking) {
+            this.tracking = false;
+            this.live.set(null);
+          }
         } else {
           if (!this.tracking) {
             this.tracking = true;
@@ -2249,8 +2307,12 @@
         this.sentId = null;
         this.resendId = null;
         this.said = "";
-        // Its aircraft may be another, with other tanks and stations.
+        // Its aircraft may be another, with other tanks and stations, and
+        // the sim's facilities are looked up anew, as by the names of
+        // now, without the flight before's failures.
         this.shown = null;
+        this.showAgainAt = 0;
+        this.facs = noFacilities();
         this.loadStatus.set("");
         await sleep(AFTER_START_MS);
         if (!inFlight()) {
@@ -2445,14 +2507,11 @@
           }
         })
         .catch((e) => {
+          // Shown again once the lookup is tried again.
           if (this.shown === key) {
             this.showAgainAt = this.retryAt();
           }
           console.error("[SkyDemonConnect] route not shown: " + errorText(e));
-          // Shown again with the next answer, as the lookup is tried again.
-          if (this.shown === key) {
-            this.shown = null;
-          }
         });
     }
 
@@ -2467,12 +2526,15 @@
         same && facs.retryAt > 0 && (fresh || Date.now() >= facs.retryAt);
       if (!same || again) {
         // A failed lookup is tried again from its retryAt on, or right
-        // away when fresh, as for a send: one that failed for an airport
+        // away when fresh, as for Send: one that failed for an airport
         // fails, one that failed for a navaid or waypoint has user
-        // waypoints there meanwhile.
+        // waypoints there meanwhile. Its user waypoints keep the idents
+        // of the first.
+        const names = same ? facs.names : pointNames(route);
         const tried = {
           id: route.id,
-          found: facilitiesOf(this.facLoader, route),
+          names,
+          found: facilitiesOf(this.facLoader, route, names),
           retryAt: 0,
           waitMs: same ? facs.waitMs : 0,
           result: null,
@@ -2485,10 +2547,22 @@
               : LOOKUP_RETRY_MS;
           tried.retryAt = Date.now() + tried.waitMs;
         };
-        tried.found.then((r) => {
-          tried.result = r;
-          return r.failed ? later() : this.resend(route);
-        }, later);
+        tried.found
+          .then((r) => {
+            tried.result = r;
+            if (r.failed) {
+              later();
+            }
+            // A route not sent yet, as its lookup failed, goes with
+            // positions for the points still not found; one sent with
+            // them only once they are.
+            if (!r.failed || this.sentId !== route.id) {
+              this.resend(route);
+            }
+          }, later)
+          .catch((e) => {
+            console.error("[SkyDemonConnect] not sent again: " + errorText(e));
+          });
       }
       return this.facs.found;
     }
@@ -2515,8 +2589,9 @@
 
     /**
      * Sends route once more when it was sent by itself with positions for
-     * the navaids and waypoints not found, now found, if it is still the
-     * newest and the aircraft still at its start: see offer.
+     * the navaids and waypoints not found, now found, or wasn't sent as
+     * its lookup failed, now done, if it is still the newest and the
+     * aircraft still at its start: see offer.
      */
     resend(route) {
       if (this.resendId !== route.id) {
@@ -2532,7 +2607,9 @@
         console.log(
           "[SkyDemonConnect] " +
             this.nameOf(route) +
-            " sent again with its navaids",
+            (this.sentId === route.id
+              ? " sent again with its navaids"
+              : " sent, looked up again"),
         );
         this.send(route, true);
       }
@@ -2608,7 +2685,20 @@
         if (!sdk.FlightPlanRouteManager) {
           throw pilotError("this sim's EFB can't send routes");
         }
-        const { facs, idents, failed } = await this.facilitiesFor(route, true);
+        // The pilot's send looks a failed lookup up again at once; one by
+        // itself takes the one just done, which a resend follows, so as
+        // not to start another.
+        const { facs, idents, failed } = await this.facilitiesFor(
+          route,
+          !auto,
+        ).catch((e) => {
+          // E.g. no airport found while the sim still loads: sent by
+          // itself once the lookup tried again is done, see resend.
+          if (auto) {
+            this.resendId = route.id;
+          }
+          throw e;
+        });
         const manager = await sdk.FlightPlanRouteManager.getManager();
         await manager.sendRouteToAvionics(avionicsRoute(route, facs, idents));
         this.sentId = route.id;
@@ -2749,18 +2839,37 @@
           return;
         }
 
+        // The sim's SetSimVarValue answers with a promise, also when it
+        // refuses or takes long: each is logged, and what the aircraft
+        // holds read back all the same, as some may be set.
+        const sets = [];
+        const set = (name, unit, value) => {
+          sets.push(
+            within(
+              Promise.resolve().then(() =>
+                SimVar.SetSimVarValue(name, unit, value),
+              ),
+              SET_MS,
+            ).catch((e) => {
+              console.error(
+                "[SkyDemonConnect] " + name + " not set: " + errorText(e),
+              );
+            }),
+          );
+        };
         if (plan.fuel) {
           for (const t of plan.fuel.tanks) {
-            SimVar.SetSimVarValue(t.simvar, "gallons", t.gallons);
+            set(t.simvar, "gallons", t.gallons);
           }
         }
         for (const s of plan.stations) {
-          SimVar.SetSimVarValue(
+          set(
             "PAYLOAD STATION WEIGHT:" + s.index,
             "pounds",
             s.kg * POUNDS_PER_KG,
           );
         }
+        await Promise.all(sets);
 
         await sleep(VERIFY_MS);
         const loaded = loadedText(plan);
@@ -3071,15 +3180,11 @@
     // for a tick.
     const flying = !!(live && live.legIndex !== null && live.routeId === r.id);
     const empty = "<td></td>";
-    const unit = r.fuelUnit === "kg" ? "kg" : "L";
+    const unit = fuelUnitText(r.fuelUnit);
     const tenths = (v) => (v !== null ? v.toFixed(1) : "");
     // The fuel planned to be left at each point, null without.
-    const fuel = (r.loads || []).filter((l) => l.fuel);
-    const taxi = (r.performance && Number(r.performance.taxiFuel)) || 0;
-    let left =
-      fuel.length > 0
-        ? fuel.reduce((sum, l) => sum + Number(l.amount), 0) - taxi
-        : null;
+    const planned = plannedFuel(r);
+    let left = planned !== null ? planned - taxiFuel(r) : null;
     const leftHtml = () =>
       left !== null && Number.isFinite(left)
         ? below(fuelHtml(left.toFixed(1) + " rem", left))
@@ -3221,7 +3326,7 @@
     if (!live) {
       return "";
     }
-    const u = unit === "kg" ? "kg" : "L";
+    const u = fuelUnitText(unit);
     const parts = [
       "GS " + Math.round(live.gs) + " kt",
       "fuel " + fuelText(live.fob, u, live.lbsPerGallon, true) + " on board",
@@ -3300,20 +3405,19 @@
       return "";
     }
 
-    const fuel = loads.filter((l) => l.fuel);
+    const amount = plannedFuel(r);
     const plan = d.plan;
     let rows = "";
-    if (fuel.length > 0) {
-      const amount = fuel.reduce((s, l) => s + l.amount, 0);
-      const planned =
-        r.fuelUnit === "kg"
-          ? amountText(amount) + " kg"
-          : amountText(amount) +
-            " L (" +
-            (amount / LITRES_PER_GALLON).toFixed(1) +
-            " gal" +
-            (assumedLitres(r) ? ", " + ASSUMED_TEXT : "") +
-            ")";
+    if (amount !== null) {
+      // Litres also as gallons; kg are gallons only by the fuel's weight.
+      const notes =
+        fuelUnitText(r.fuelUnit) === "kg"
+          ? []
+          : [gallonsOf(amount, "L").toFixed(1) + " gal"];
+      if (assumedLitres(r)) {
+        notes.push(ASSUMED_TEXT);
+      }
+      const planned = withFuelUnit(amountText(amount), r.fuelUnit, notes);
       rows +=
         "<tr><td>Fuel</td><td>" +
         planned +
@@ -3328,7 +3432,7 @@
         "</td></tr>";
       // At the cruise burn, without what taxiing takes.
       const cruise = cruiseAt(r.performance, plannedLevel(r));
-      const taxi = (r.performance && r.performance.taxiFuel) || 0;
+      const taxi = taxiFuel(r);
       if (cruise && cruise.burn > 0 && amount > taxi) {
         rows +=
           "<tr><td>Endurance</td><td>" +
@@ -3337,8 +3441,7 @@
           burnText(cruise.burn, r.fuelUnit) +
           (taxi > 0
             ? ", after " +
-              amountText(taxi) +
-              (r.fuelUnit === "kg" ? " kg" : " L") +
+              withFuelUnit(amountText(taxi), r.fuelUnit, []) +
               " taxi fuel"
             : "") +
           "</td></tr>";
@@ -3472,6 +3575,8 @@
         times: sdk.FSComponent.createRef(),
       };
       this.subs = [];
+      // routeShown is the route's part of the page as last shown.
+      this.routeShown = null;
     }
 
     render() {
@@ -3568,15 +3673,13 @@
         sender.loadStatus.sub(() => this.showLoadCard(), true),
         sender.canLoad.sub(() => this.showLoadCard(), true),
         sender.details.sub((d) => {
-          r.route.instance.innerHTML = d
-            ? routeHtml(d, sender.live.get())
-            : "No route yet";
+          this.showRoute(d ? routeHtml(d, sender.live.get()) : "No route yet");
           r.loads.instance.innerHTML = d ? loadsHtml(d) : "";
         }, true),
         sender.live.sub((live) => {
           const d = sender.details.get();
           if (d) {
-            r.route.instance.innerHTML = routeHtml(d, live);
+            this.showRoute(routeHtml(d, live));
           }
           const text = liveHtml(live, d ? d.route.fuelUnit : "L");
           r.live.instance.textContent = text;
@@ -3599,6 +3702,17 @@
       const yes = can || sender.fileStatus.get() !== "";
       this.refs.fileCard.instance.style.display = yes ? "" : "none";
       this.refs.buttons.instance.style.display = can ? "" : "none";
+    }
+
+    /**
+     * Shows the route's part of the page as html when it changed: the live
+     * log is new each second, even where nothing in it changed.
+     */
+    showRoute(html) {
+      if (html !== this.routeShown) {
+        this.routeShown = html;
+        this.refs.route.instance.innerHTML = html;
+      }
     }
 
     /** The loading card only when it can load or says something. */
