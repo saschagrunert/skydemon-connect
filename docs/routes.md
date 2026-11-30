@@ -4,8 +4,8 @@ What happens to the route you last saved in SkyDemon on this PC: how
 SkyDemonConnect finds it and how it reaches the G1000, the TDS GTNXi, other
 avionics, the EFB app's pilot log with fuel and payload, VATSIM's flight
 plan form, SimBrief and MSFS's World Map, how its points can get names
-from openAIP and its towns from GeoNames, and how a SimBrief plan becomes
-a SkyDemon route.
+from openAIP, its towns from GeoNames and your user waypoints from
+SkyDemon, and how a SimBrief plan becomes a SkyDemon route.
 See also the [README](../README.md), the [reference](reference.md) and
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
@@ -153,10 +153,12 @@ aren't carried over.
 
 Every other point becomes a user waypoint at its position. With no names
 in SkyDemon's route, unless they come
-[from openAIP](#names-from-openaip), or for a town
-[from GeoNames](#town-names-from-geonames), the G1000 names it by what
-the point is there, numbered from 01 for each kind along the route, so
-the flight plan shows these instead of the names SkyDemon shows:
+[from openAIP](#names-from-openaip), for a town
+[from GeoNames](#town-names-from-geonames), or for one of your user
+waypoints [from SkyDemon's Waypoints folder](#names-of-your-user-waypoints),
+the G1000 names it by what the point is there, numbered from 01 for each
+kind along the route, so the flight plan shows these instead of the names
+SkyDemon shows:
 
 - `VRP01`, `VRP02`, …: a reporting point the sim has no waypoint for;
 - `AD01`, …: an aerodrome the sim has no airport for, e.g. a glider or
@@ -165,8 +167,9 @@ the flight plan shows these instead of the names SkyDemon shows:
   failed, see below;
 - `TWN01`, …: a point picked on a town, which SkyDemon shows by the
   town's name, unless GeoNames names it, see above;
-- `USR01`, …: one of your own user waypoints in SkyDemon, always, see
-  above: SkyDemon's route file has only its position, not its name;
+- `USR01`, …: one of your own user waypoints in SkyDemon that has no
+  name from SkyDemon's Waypoints folder, see above: SkyDemon's route file
+  has only its position, not its name;
 - `WPT01`, …: any other point, and one on the same navaid or waypoint as
   the point before, which the G1000 would make one leg of with it.
 
@@ -446,7 +449,8 @@ point the one within 300 m, and for a point SkyDemon knows no type of, a
 reporting point within 100 m; the nearest one each time. A town is kept
 as your town, never matched to openAIP's, which has no towns, and one of
 your own user waypoints as your point, also one right at a reporting
-point. A point gets the name in full, a reporting point's with its
+point: it gets its name [from SkyDemon](#names-of-your-user-waypoints).
+A point gets the name in full, a reporting point's with its
 airport's ICAO code, e.g. `ECHO (EDXY)`, and an ident of up to 5 letters
 and digits: the ICAO code, the navaid's identifier, or the name made
 short, e.g. `NOVEMBER 1` becomes `N1`, `Mühlwiese` `MUHLW`. The log lists
@@ -526,7 +530,7 @@ never matched to the sim's facilities or openAIP's, see
 [The G1000](#the-g1000), but gets a name from
 [GeoNames](https://www.geonames.org), of one of its populated places
 within 1 km of SkyDemon's point. Other points, also your own user
-waypoints, which keep `USR01` and the like, get no name from GeoNames.
+waypoints, get no name from GeoNames.
 
 SkyDemonConnect looks in two lists. GeoNames' places of 500 people or
 more are in `places.bin.gz` next to `SkyDemonConnect.exe`, as in the
@@ -634,6 +638,56 @@ administrative seats: their data is © GeoNames,
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), see
 [NOTICE.md](../NOTICE.md). SkyDemonConnect is not affiliated with
 GeoNames.
+
+## Names of your user waypoints
+
+SkyDemon's route file has only the position of a point that is one of
+your own user waypoints, so the G1000 would name it `USR01` and the like.
+SkyDemon keeps your user waypoints with their names in its `Waypoints`
+folder, `SkyDemon\Waypoints` in your Documents folder, as GPX files whose
+names end in `.userwaypoints.gpx`, e.g.
+`NoSync_SkyDemon Waypoints.userwaypoints.gpx`. SkyDemonConnect reads all
+of them, up to 16 of 8 MiB each, when it starts and again when one is
+saved, added or deleted, or, when one couldn't be read, e.g. an
+online-only OneDrive file while the PC is offline, after a minute, then
+twice as long each time up to 30 minutes. It names each point SkyDemon
+saved as a user waypoint by the one of them nearest to it within 25 m. SkyDemon saves
+the route's positions to a hundredth of a second of arc, the files' to 8
+decimals of a degree, so the two are within a metre; 25 m would still
+hold a position rounded to a whole second. Other points, e.g. a town, a
+reporting point or a point SkyDemon knows no type of, keep their names
+as above, also right at one of your user waypoints. With `-routes`, the
+folder is the `Waypoints` folder beside the nearest folder named `Routes`
+the given one is in, else the one beside the given folder, as for the
+aircraft.
+
+A user waypoint gets its name in full, made one line of at most 40
+characters as openAIP's names are, and as its ident its identifier in
+SkyDemon in capitals where it has one of up to 5 letters and digits, e.g.
+`TST1`, else one made short from the identifier, else from the name, as
+openAIP's are, e.g. `Test 1` becomes `TEST1`. Its category isn't used.
+The G1000 and the EFB app take the ident as they take
+[openAIP's](#names-from-openaip): the point's user waypoint is named by
+it, with a digit added where two would be the same, and user waypoints
+you made in the G1000 stay as they are. An identifier that is also a
+real ICAO code or navaid identifier, e.g. `EDAC`, may make the G1000's
+Direct-To list both, while the flight plan has yours. The ident is no
+official code, so [VATSIM's form](#filing-on-vatsim) and
+[SimBrief's page](#planning-in-simbrief) keep the point's coordinates.
+The EFB app's log shows the name below the point, without a credit: the
+names are yours.
+
+The names come as the route is read, with its first answer, also without
+an openAIP key or a network, and don't make it a new route. Should
+SkyDemon write its file of user waypoints only after the route was
+saved, e.g. for one just added or renamed, the route gets the name once
+the file is written: the EFB app's log shows it, while the G1000 and the
+EFB app keep the idents they first got for a route, as with openAIP's
+names. The log says at the start
+`route: names of your user waypoints in SkyDemon on`, with how many it
+read of which file, or `off` and why, e.g. no folder, and for each route
+which point is which of your user waypoints and how far it was, or how
+far the nearest was.
 
 ## Filing on VATSIM
 
@@ -780,7 +834,8 @@ The plan holds:
   once, then save again;
 - every other point as a user waypoint at its position, at the altitude
   of the leg to it, named as the G1000 names its user waypoints: by the
-  ident of its name from openAIP or GeoNames, e.g. `E` or `NVO`, else by
+  ident of its name from openAIP, GeoNames or your user waypoints in
+  SkyDemon, e.g. `E` or `NVO`, else by
   its kind, e.g. `VRP01`, `AD01` for an aerodrome the sim has no airport
   for, or `TWN01`;
 - the departure and the destination at 0 ft: for an airport the sim

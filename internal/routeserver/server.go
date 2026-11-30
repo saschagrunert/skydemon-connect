@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // Addr is where the plugin asks: the loopback only, never the network.
@@ -132,9 +131,11 @@ type Server struct {
 	// opened is when each form last opened, by its form.
 	opened map[form]openState
 	// namings are NameRoutes', one for each of SetNamer's namers, in
-	// their order, and local SetLocalNamer's.
-	namings []*naming
-	local   func(points []route.Point) []route.Name
+	// their order, and locals SetLocalNamer's, with localState the state
+	// of what they named the route read by, see localNow.
+	namings    []*naming
+	locals     []LocalNamer
+	localState string
 }
 
 // shown is a route the plugins get, nil for none, and why there is none.

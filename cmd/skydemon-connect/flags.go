@@ -180,7 +180,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 		"routes",
 		"",
 		`full path of the folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" in Documents; `+
-			`aircraft are read from "Aircraft" beside the nearest folder named Routes, else beside this one. `+
+			`aircraft and the names of user waypoints are read from "Aircraft" and "Waypoints" `+
+			`beside the nearest folder named Routes, else beside this one. `+
 			`Import latest SimBrief plan saves there too, also with -no-route`,
 	)
 	fs.StringVar(&c.name, "name", "MSFS",

@@ -721,7 +721,7 @@ func TestLocalNames(t *testing.T) {
 
 		s := routeserver.New(dir, plugin, testutil.Log(t))
 		towns := &townNames{calls: atomic.Int32{}}
-		s.SetLocalNamer(towns.names)
+		s.SetLocalNamer(routeserver.LocalNamer{Names: towns.names})
 		s.SetForms(nil, (&opener{}).open)
 
 		rec := get(t, s, routeserver.Addr, target, coui)
@@ -753,7 +753,7 @@ func TestLocalNames(t *testing.T) {
 		// With openAIP's names too: its reporting point's, and one for a
 		// town, which goes first.
 		s = routeserver.New(dir, plugin, testutil.Log(t))
-		s.SetLocalNamer(towns.names)
+		s.SetLocalNamer(routeserver.LocalNamer{Names: towns.names})
 		startNaming(t, s, func(_, _ context.Context, points []route.Point) (
 			[]route.Name, time.Duration,
 		) {

@@ -18,6 +18,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/userwaypoints"
 )
 
 // routesFunc hands SkyDemon's routes to the avionics until ctx is done.
@@ -155,20 +156,7 @@ func runRoutesWith(
 	srv := routeserver.New(dir, id, l)
 	srv.SetUpdating(updating.Load)
 
-	// The towns' names of the places bundled go with a route at once,
-	// those of their countries' places later, apart from openAIP's, which
-	// go first.
-	namers := []*route.Namer{namerOf(env, l)}
-	if env.towns != nil {
-		if towns := env.towns(l); towns != nil {
-			srv.SetLocalNamer(towns.local)
-			namers = append(namers, towns.namer)
-		}
-	}
-
-	// The names kept go with a route's first answer, the others come
-	// later, if at all: the routes go out without them meanwhile.
-	srv.SetNamer(namers...)
+	setNamers(srv, dir, env, l)
 	wg.Go(func() { srv.NameRoutes(ctx) })
 
 	links.forms.setServer(srv)
@@ -193,6 +181,29 @@ func routesFolder(c *config) (string, error) {
 	}
 
 	return filepath.Join(docs, "SkyDemon", "Routes"), nil
+}
+
+// setNamers sets the namers of the points of srv's routes, in dir. The
+// names of the pilot's user waypoints in SkyDemon go with a route at
+// once, read again as they change, as do the towns' names of the places
+// bundled; those of the towns' countries' places come later, apart from
+// openAIP's, which go first. The names kept go with a route's first
+// answer, the others come later, if at all: the routes go out without
+// them meanwhile.
+func setNamers(srv *routeserver.Server, dir string, env routeEnv, l *log.Logger) {
+	waypoints := userwaypoints.NewNamer(routeserver.WaypointsFolder(dir), l)
+	locals := []routeserver.LocalNamer{{Names: waypoints.Names, State: waypoints.State}}
+	namers := []*route.Namer{namerOf(env, l)}
+
+	if env.towns != nil {
+		if towns := env.towns(l); towns != nil {
+			locals = append(locals, routeserver.LocalNamer{Names: towns.local, State: nil})
+			namers = append(namers, towns.namer)
+		}
+	}
+
+	srv.SetLocalNamer(locals...)
+	srv.SetNamer(namers...)
 }
 
 // namerOf is env's namer of the routes' points, nil for none.

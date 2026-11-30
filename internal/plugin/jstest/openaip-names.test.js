@@ -249,6 +249,72 @@ test("the EFB's log credits GeoNames for a town's name from it", async () => {
   assert.ok(!(await html(ROUTE.points)).includes("GeoNames"));
 });
 
+test("SkyDemon's names of the pilot's user waypoints: their idents, no credit", async () => {
+  const app = efb();
+  const route = {
+    ...ROUTE,
+    points: [
+      { ...at(0), aerodrome: true, type: "Aerodrome" },
+      {
+        ...at(1),
+        type: "UserWaypoint",
+        name: "Test 1",
+        ident: "TEST1",
+        nameFrom: "skydemon",
+      },
+      { ...at(2), type: "UserWaypoint" },
+      {
+        ...at(3),
+        type: "UserWaypoint",
+        name: "Teich",
+        ident: "TCH",
+        nameFrom: "skydemon",
+      },
+      { ...at(4), aerodrome: true, type: "Aerodrome" },
+    ],
+  };
+
+  // Named ones take their idents in both, in place of USR01 and the like;
+  // the one without stays USR01.
+  const plugin = await g1000().facilitiesOf(NOTHING, route);
+  const { facs, idents, named } = await app.facilitiesOf(NOTHING, route);
+  assert.deepEqual(plain(plugin.idents), [
+    "AD01",
+    "TEST1",
+    "USR01",
+    "TCH",
+    "AD02",
+  ]);
+  assert.deepEqual(plain(idents), plain(plugin.idents));
+  assert.deepEqual(plain(named), [false, true, false, true, false]);
+
+  // The EFB's log shows the name below, and credits no one.
+  const html = app.routeHtml(
+    { route, legs: app.legsOf(route, facs, idents) },
+    null,
+  );
+  assert.ok(
+    html.includes('TEST1<div class="sdc-pos">Test 1 · N5000.0 E00706.0</div>'),
+    html,
+  );
+  assert.ok(!html.includes("openAIP") && !html.includes("GeoNames"), html);
+
+  // With openAIP's names too, openAIP's credit only.
+  const both = {
+    ...route,
+    points: route.points.concat([
+      { ...at(5), type: "ReportingPoint", name: "ECHO", ident: "E" },
+    ]),
+  };
+  const found = await app.facilitiesOf(NOTHING, both);
+  const bothHtml = app.routeHtml(
+    { route: both, legs: app.legsOf(both, found.facs, found.idents) },
+    null,
+  );
+  assert.ok(bothHtml.includes("Names: &copy; openAIP"), bothHtml);
+  assert.ok(!bothHtml.includes("GeoNames"), bothHtml);
+});
+
 test("userFacilities: an ident the Direct-To still goes to gets a digit", () => {
   const { userFacilities } = g1000();
   const user = (id) => "USD    " + id.padEnd(5);

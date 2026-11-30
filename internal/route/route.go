@@ -28,13 +28,14 @@ type Point struct {
 	// UserWaypoint, and name a user waypoint by it.
 	Type string `json:"type"`
 	// Name is the point's name from openAIP in full, e.g. "ECHO (EDQD)",
-	// or a town's from GeoNames, and Ident a short one for the avionics,
-	// e.g. "E": see Namer. Both are left out until the names came, and
-	// for a point without.
+	// a town's from GeoNames, or a user waypoint's as the pilot named it
+	// in SkyDemon, and Ident a short one for the avionics, e.g. "E": see
+	// Namer. Both are left out until the names came, and for a point
+	// without.
 	Name  string `json:"name,omitempty"`
 	Ident string `json:"ident,omitempty"`
-	// NameFrom is whose the name is, FromOpenAIP or FromGeoNames, for the
-	// EFB app to credit.
+	// NameFrom is whose the name is, FromOpenAIP, FromGeoNames or
+	// FromSkyDemon, for the EFB app to credit the first two.
 	NameFrom string `json:"nameFrom,omitempty"`
 	// Code is the Ident where it is the point's official code, an
 	// airport's ICAO code or a navaid's identifier, for VATSIM's form
@@ -52,6 +53,9 @@ type Name struct {
 const (
 	FromOpenAIP  = "openaip"
 	FromGeoNames = "geonames"
+	// FromSkyDemon is the pilot's own name of a user waypoint, in
+	// SkyDemon's Waypoints folder: no one's data to credit.
+	FromSkyDemon = "skydemon"
 )
 
 // Namer names a route's points, one Name for each, empty for a point it

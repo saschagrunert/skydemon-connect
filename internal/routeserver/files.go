@@ -76,7 +76,7 @@ func (s *Server) Watch(
 }
 
 // newestRoute is the newest route, nil without one, read again only when
-// its file changed.
+// its file, its aircraft or what the local namers name by changed.
 func (s *Server) newestRoute() *loaded {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -100,13 +100,13 @@ func (s *Server) newestLocked() *loaded {
 		return nil
 	}
 
-	aircraft := s.aircraftNow()
-	changed := !f.same(s.read) || aircraft != s.aircraft
+	aircraft, local := s.aircraftNow(), s.localNow()
+	changed := !f.same(s.read) || aircraft != s.aircraft || local != s.localState
 
 	// A load that failed is retried, less often each time.
 	switch {
 	case changed:
-		s.retryIn = retryLoad
+		s.retryIn, s.localState = retryLoad, local
 		s.loadLocked(f, true)
 	case s.err != nil && time.Since(s.loadedAt) >= s.retryIn:
 		s.retryIn = min(retryLoadGrows*s.retryIn, maxRetryLoad)
@@ -117,9 +117,9 @@ func (s *Server) newestLocked() *loaded {
 }
 
 // loadLocked loads the route of f, with mu held. An error is logged when
-// f or its aircraft changed, else, retried, only if it is another. A
-// changed f that fails leaves the plugins what they got before until its
-// retry fails too: see held.
+// f, its aircraft or what the local namers name by changed, else,
+// retried, only if it is another. A changed f that fails leaves the
+// plugins what they got before until its retry fails too: see held.
 func (s *Server) loadLocked(f file, changed bool) {
 	before := s.err
 
@@ -135,8 +135,8 @@ func (s *Server) loadLocked(f file, changed bool) {
 	if s.route != nil {
 		s.route.SavedAt = f.mod.UnixMilli()
 
-		if s.local != nil {
-			s.route.local = s.local(s.route.Points)
+		if len(s.locals) > 0 {
+			s.route.local = s.localNames(s.route.Points)
 			s.route = withNames(s.route, nil)
 		}
 	}
@@ -277,15 +277,24 @@ func routeFile(path string, entry fs.DirEntry) (file, bool) {
 // AircraftFolder is SkyDemon's folder of aircraft for its routes in dir:
 // Aircraft beside Routes, the nearest folder of that name dir is in, else
 // beside dir.
-func AircraftFolder(dir string) string {
+func AircraftFolder(dir string) string { return besideRoutes(dir, "Aircraft") }
+
+// WaypointsFolder is SkyDemon's folder of the pilot's user waypoints for
+// its routes in dir, as AircraftFolder: Waypoints beside Routes, the
+// nearest folder of that name dir is in, else beside dir.
+func WaypointsFolder(dir string) string { return besideRoutes(dir, "Waypoints") }
+
+// besideRoutes is SkyDemon's folder name beside its Routes folder, the
+// nearest folder of that name dir is in, else beside dir.
+func besideRoutes(dir, name string) string {
 	for d := filepath.Clean(dir); ; {
 		if strings.EqualFold(filepath.Base(d), "Routes") {
-			return filepath.Join(filepath.Dir(d), "Aircraft")
+			return filepath.Join(filepath.Dir(d), name)
 		}
 
 		up := filepath.Dir(d)
 		if up == d {
-			return filepath.Join(filepath.Dir(filepath.Clean(dir)), "Aircraft")
+			return filepath.Join(filepath.Dir(filepath.Clean(dir)), name)
 		}
 
 		d = up

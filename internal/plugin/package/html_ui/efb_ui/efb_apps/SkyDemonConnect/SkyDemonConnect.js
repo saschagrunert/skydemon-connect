@@ -793,8 +793,9 @@
   // string's five. VRP is a reporting point, AD an aerodrome the sim has
   // no airport for, e.g. a glider site, NAV a radio aid it has no VOR or
   // NDB for, TWN a point SkyDemon has on a town, USR one of the pilot's
-  // own user waypoints in SkyDemon, WPT any other point, and one on the
-  // same facility as the point before: see nearestFix.
+  // own user waypoints in SkyDemon not named from its Waypoints folder,
+  // WPT any other point, and one on the same facility as the point
+  // before: see nearestFix.
   const USER_PREFIXES = {
     reportingpoint: "VRP",
     radioaid: "NAV",
@@ -840,16 +841,16 @@
     return USER_DIGITS[first] + USER_DIGITS[last];
   }
 
-  // An ident SkyDemonConnect made from openAIP's name of the point, or
-  // GeoNames' of a town, see docs/routes.md, as the ICAO string's five
-  // characters take it.
+  // An ident SkyDemonConnect made from openAIP's name of the point,
+  // GeoNames' of a town, or the pilot's of a user waypoint in SkyDemon,
+  // see docs/routes.md, as the ICAO string's five characters take it.
   const NAMED_IDENT = /^[A-Z0-9]{1,5}$/;
 
   /**
-   * The ident of a user waypoint of a point that openAIP, or GeoNames for
-   * a town, names ident: it, unless used already, else it with a digit 2
-   * to 9 added, cut to five characters, e.g. E2; null when none is free
-   * or ident is none.
+   * The ident of a user waypoint of a point that openAIP, GeoNames for a
+   * town, or SkyDemon's user waypoints for one of them, names ident: it,
+   * unless used already, else it with a digit 2 to 9 added, cut to five
+   * characters, e.g. E2; null when none is free or ident is none.
    */
   function namedIdent(ident, used) {
     if (typeof ident !== "string" || !NAMED_IDENT.test(ident)) {
@@ -912,10 +913,9 @@
    * The sim's facility at each of the route's points, else null: the
    * airport of an aerodrome, else a navaid or waypoint, see nearestFix;
    * the ident of the user waypoint of each without, see userIdents, by
-   * the points' names in names, else their own; whether openAIP's or
-   * GeoNames' name gave it, see namedIdents; and how many points have
-   * none as a navaid or waypoint search failed:
-   * { facs, idents, named, failed }.
+   * the points' names in names, else their own; whether a name gave it,
+   * see namedIdents; and how many points have none as a navaid or
+   * waypoint search failed: { facs, idents, named, failed }.
    */
   async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
@@ -1165,8 +1165,8 @@
    * with its position in fromPos or toPos, else by its position alone:
    * see facilitiesOf. idents are those of the route's first answer, kept
    * for its ID as the G1000 keeps its own, also when names come later.
-   * fromName and toName are openAIP's or GeoNames' name of the point in
-   * full, "" without, as the route has them now.
+   * fromName and toName are openAIP's, GeoNames' or SkyDemon's name of
+   * the point in full, "" without, as the route has them now.
    */
   function legsOf(route, facs, idents) {
     const user = (i) => (!facs[i] && idents && idents[i]) || null;
@@ -3463,9 +3463,9 @@
   }
 
   /**
-   * A point of the log, as HTML: its name, and below it full, openAIP's
-   * or GeoNames' name of it in full, and pos or info if given, its
-   * position or what facilityInfo shows.
+   * A point of the log, as HTML: its name, and below it full, openAIP's,
+   * GeoNames' or SkyDemon's name of it in full, and pos or info if given,
+   * its position or what facilityInfo shows.
    */
   function pointHtml(name, pos, info, full) {
     const line = [full, pos || info].filter(Boolean).join(" · ");
@@ -3636,12 +3636,15 @@
   /**
    * The credits of the names of points shown, as HTML, as openAIP's and
    * GeoNames' data ask where it is shown: GeoNames' for a town's name from
-   * it, openAIP's for any other name; "" without names.
+   * it, none for a user waypoint's from SkyDemon, the pilot's own,
+   * openAIP's for any other name; "" without names.
    */
   function creditsHtml(points) {
     const named = points.filter((p) => p.name);
     const geoNames = named.some((p) => p.nameFrom === "geonames");
-    const openAIP = named.some((p) => p.nameFrom !== "geonames");
+    const openAIP = named.some(
+      (p) => p.nameFrom !== "geonames" && p.nameFrom !== "skydemon",
+    );
     return (
       (openAIP
         ? '<div class="sdc-dim">Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>'
