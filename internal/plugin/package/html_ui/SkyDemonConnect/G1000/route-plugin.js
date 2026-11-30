@@ -709,8 +709,9 @@
   // string's five. VRP is a reporting point, AD an aerodrome the sim has
   // no airport for, e.g. a glider site, NAV a radio aid it has no VOR or
   // NDB for, TWN a point SkyDemon has on a town, USR one of the pilot's
-  // own user waypoints in SkyDemon, WPT any other point, and one on the
-  // same facility as the point before: see nearestFix.
+  // own user waypoints in SkyDemon not named from its Waypoints folder,
+  // WPT any other point, and one on the same facility as the point
+  // before: see nearestFix.
   const USER_PREFIXES = {
     reportingpoint: "VRP",
     radioaid: "NAV",
@@ -756,16 +757,16 @@
     return USER_DIGITS[first] + USER_DIGITS[last];
   }
 
-  // An ident SkyDemonConnect made from openAIP's name of the point, or
-  // GeoNames' of a town, see docs/routes.md, as the ICAO string's five
-  // characters take it.
+  // An ident SkyDemonConnect made from openAIP's name of the point,
+  // GeoNames' of a town, or the pilot's of a user waypoint in SkyDemon,
+  // see docs/routes.md, as the ICAO string's five characters take it.
   const NAMED_IDENT = /^[A-Z0-9]{1,5}$/;
 
   /**
-   * The ident of a user waypoint of a point that openAIP, or GeoNames for
-   * a town, names ident: it, unless used already, else it with a digit 2
-   * to 9 added, cut to five characters, e.g. E2; null when none is free
-   * or ident is none.
+   * The ident of a user waypoint of a point that openAIP, GeoNames for a
+   * town, or SkyDemon's user waypoints for one of them, names ident: it,
+   * unless used already, else it with a digit 2 to 9 added, cut to five
+   * characters, e.g. E2; null when none is free or ident is none.
    */
   function namedIdent(ident, used) {
     if (typeof ident !== "string" || !NAMED_IDENT.test(ident)) {
@@ -828,10 +829,9 @@
    * The sim's facility at each of the route's points, else null: the
    * airport of an aerodrome, else a navaid or waypoint, see nearestFix;
    * the ident of the user waypoint of each without, see userIdents, by
-   * the points' names in names, else their own; whether openAIP's or
-   * GeoNames' name gave it, see namedIdents; and how many points have
-   * none as a navaid or waypoint search failed:
-   * { facs, idents, named, failed }.
+   * the points' names in names, else their own; whether a name gave it,
+   * see namedIdents; and how many points have none as a navaid or
+   * waypoint search failed: { facs, idents, named, failed }.
    */
   async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
@@ -868,9 +868,9 @@
    * positions only. A first or last point that is an airport becomes the
    * departure or the destination, every other airport, navaid or waypoint
    * found that one, every other point a user waypoint at its position,
-   * with the ident user and name, the openAIP or GeoNames name it came
-   * of, else null, by the points' names in names, else their own: see
-   * facilitiesOf. A failed navaid or waypoint search leaves user
+   * with the ident user and name, the openAIP, GeoNames or SkyDemon name
+   * it came of, else null, by the points' names in names, else their own:
+   * see facilitiesOf. A failed navaid or waypoint search leaves user
    * waypoints.
    */
   async function resolve(fms, route, names) {
@@ -969,7 +969,8 @@
    * see keepUsers. One the Direct-To flight plan still goes to is left
    * alone, as the v2 loader does its own: the leg gets the next number of
    * its kind free instead, which the EFB's log doesn't show, or one named
-   * by openAIP or GeoNames its name with a digit added, see namedIdent.
+   * by openAIP, GeoNames or SkyDemon its name with a digit added, see
+   * namedIdent.
    */
   function userFacilities(fms, plan, scope) {
     const inUse = directToIcaos(fms);

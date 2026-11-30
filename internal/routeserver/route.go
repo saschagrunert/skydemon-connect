@@ -22,7 +22,7 @@ type loaded struct {
 
 	// plan is the route as read, for VATSIM's form and SimBrief's page.
 	plan flightplan.Route
-	// local are the names of SetLocalNamer, nil without.
+	// local are the names of SetLocalNamer's namers, nil without.
 	local []route.Name
 }
 

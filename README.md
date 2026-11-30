@@ -245,7 +245,10 @@ names from [GeoNames](https://www.geonames.org), with or without a key:
 from a file in the zip, offline, and from GeoNames' list of the towns'
 countries, which SkyDemonConnect fetches by their codes for a route with
 towns and keeps; see
-[Town names from GeoNames](docs/routes.md#town-names-from-geonames).
+[Town names from GeoNames](docs/routes.md#town-names-from-geonames). Your
+own user waypoints get the names and identifiers you gave them in
+SkyDemon, from its `Waypoints` folder; see
+[Names of your user waypoints](docs/routes.md#names-of-your-user-waypoints).
 
 ## More
 

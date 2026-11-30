@@ -22,7 +22,8 @@ release, so please check with the latest one.
 - It sends UDP messages with your aircraft's position, attitude and the
   traffic around it, by default to this PC and to the broadcast address of
   each local network. Anyone on those networks can read them.
-- It serves the route last saved in SkyDemon on
+- It serves the route last saved in SkyDemon, with the names of your
+  user waypoints on it from SkyDemon's `Waypoints` folder, on
   `http://127.0.0.1:49080`, on this PC only. Web pages in a browser can't
   read the route or open the forms: a page can make the browser ask for
   the route, but the browser keeps the answer from it, and a page's

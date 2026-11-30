@@ -3,6 +3,7 @@ package routeserver
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -45,15 +46,61 @@ func (s *Server) SetNamer(namers ...*route.Namer) {
 	}
 }
 
-// SetLocalNamer lets the server name routes' points with local as each
-// is read, from what is on this PC only, e.g. towns from a file: at once,
-// with mu held, which the requests wait for. Where SetNamer's namer names
-// a point too, its name goes first. Call it before serving.
-func (s *Server) SetLocalNamer(local func(points []route.Point) []route.Name) {
+// LocalNamer names routes' points from what is on this PC only, see
+// SetLocalNamer.
+type LocalNamer struct {
+	// Names is a name for each of points, empty for one it has none for,
+	// at once, e.g. towns from a file.
+	Names func(points []route.Point) []route.Name
+	// State is what Names names by, e.g. its files' sizes and times, nil
+	// for nothing that changes apart from the route: a change reads the
+	// route again, as a change to its aircraft does.
+	State func() string
+}
+
+// SetLocalNamer lets the server name routes' points with locals as each
+// is read: at once, with mu held, which the requests wait for. Where two
+// name a point, the first's name goes, and SetNamer's namers' before
+// theirs. Call it before serving.
+func (s *Server) SetLocalNamer(locals ...LocalNamer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.local = local
+	s.locals = slices.DeleteFunc(slices.Clone(locals), func(l LocalNamer) bool {
+		return l.Names == nil
+	})
+}
+
+// localNames are the local namers' names of points, each point's of the
+// first that names it; with mu held.
+func (s *Server) localNames(points []route.Point) []route.Name {
+	names := make([]route.Name, len(points))
+
+	for _, local := range s.locals {
+		for i, name := range local.Names(points) {
+			if i < len(names) && names[i].Name == "" {
+				names[i] = name
+			}
+		}
+	}
+
+	return names
+}
+
+// localNow is the state of what the local namers name by, see
+// LocalNamer.State, "" for none; with mu held.
+func (s *Server) localNow() string {
+	var b strings.Builder
+
+	for _, local := range s.locals {
+		if local.State != nil {
+			b.WriteString(local.State())
+		}
+
+		b.WriteByte(0)
+	}
+
+	return b.String()
 }
 
 // NameRoutes names the points of the newest route with SetNamer's namers

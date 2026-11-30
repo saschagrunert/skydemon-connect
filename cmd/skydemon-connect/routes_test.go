@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -1037,5 +1039,93 @@ func TestRunRoutesForeign(t *testing.T) {
 			!strings.Contains(out.String(), tc.log) {
 			t.Errorf("%s: plugin ID %q, want %q; log:\n%s", tc.name, got, tc.id, out.String())
 		}
+	}
+}
+
+// The pilot's user waypoints are named from SkyDemon's Waypoints folder
+// beside its Routes folder, again when it changes, and the towns by the
+// towns' local namer, with or without the other namers.
+func TestSetNamers(t *testing.T) {
+	t.Parallel()
+
+	skyDemon := t.TempDir()
+	routes, wpts := filepath.Join(skyDemon, "Routes"), filepath.Join(skyDemon, "Waypoints")
+
+	for _, d := range []string{routes, wpts} {
+		err := os.Mkdir(d, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The route's first point, a user waypoint, is at N504928.00
+	// E0122745.00; its fifth is a town.
+	now := time.Now()
+	copyRoute(t, "Meerane - Altenburg.flightplan", routes, now)
+
+	path := filepath.Join(wpts, "NoSync_SkyDemon Waypoints.userwaypoints.gpx")
+	write := func(name string, mod time.Time) {
+		err := os.WriteFile(path, []byte(`<gpx version="1.1" creator="SkyDemon" `+
+			`xmlns="http://www.topografix.com/GPX/1/1">`+
+			`<wpt lat="50.82444444" lon="12.46250000"><name>`+name+`</name>`+
+			`<extensions><identifier /><category /></extensions></wpt></gpx>`), 0o600)
+		if err == nil {
+			err = os.Chtimes(path, mod, mod)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write("Startfeld", now)
+
+	towns := &townNames{
+		local: func(points []route.Point) []route.Name {
+			names := make([]route.Name, len(points))
+			for i, p := range points {
+				if p.Type == "Town" {
+					names[i] = route.Name{
+						Name: "Testhausen", Ident: "TESTH", From: route.FromGeoNames,
+					}
+				}
+			}
+
+			return names
+		},
+		namer: nil,
+	}
+
+	l, out := testutil.Logger()
+	srv := routeserver.New(routes, "", l)
+	setNamers(srv, routes, routeEnv{towns: func(*log.Logger) *townNames { return towns }}, l)
+
+	get := func() string {
+		t.Helper()
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			"http://"+routeserver.Addr+routeserver.RoutePath+"?"+routeserver.PluginParam+"=x", nil)
+		req.Host = routeserver.Addr
+		req.Header.Set("Origin", "coui://html_ui")
+
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+
+		return rec.Body.String()
+	}
+
+	if body := get(); !strings.Contains(body,
+		`"name":"Startfeld","ident":"START","nameFrom":"skydemon"`) ||
+		!strings.Contains(body, `"name":"Testhausen","ident":"TESTH","nameFrom":"geonames"`) ||
+		!strings.Contains(out.String(), "names of your user waypoints in SkyDemon on: 1 in "+
+			"NoSync_SkyDemon Waypoints.userwaypoints.gpx, in "+wpts) {
+		t.Errorf("%s\nlog:\n%s", body, out)
+	}
+
+	// Renamed in SkyDemon: the next answer has the new name.
+	write("Zielfeld", now.Add(time.Second))
+
+	if body := get(); !strings.Contains(body, `"name":"Zielfeld","ident":"ZIELF"`) {
+		t.Errorf("renamed: %s\nlog:\n%s", body, out)
 	}
 }

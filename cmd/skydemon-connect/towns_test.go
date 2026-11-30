@@ -396,7 +396,7 @@ func TestTownNamesRoute(t *testing.T) {
 		l := testutil.Log(t)
 		s := routeserver.New(routes, plugin, l)
 		towns := townNamer(path, cache, srv.URL, l)
-		s.SetLocalNamer(towns.local)
+		s.SetLocalNamer(routeserver.LocalNamer{Names: towns.local})
 		s.SetNamer(towns.namer)
 
 		ctx, cancel := context.WithCancel(t.Context())
