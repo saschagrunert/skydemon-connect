@@ -57,6 +57,14 @@ func NullIsland(lat, lon float64) bool {
 	return math.Abs(lat) < nullIslandDegrees && math.Abs(lon) < nullIslandDegrees
 }
 
+// ValidLatLon reports whether lat and lon are a position: numbers, lat
+// within ±90° and lon within ±180°.
+func ValidLatLon(lat, lon float64) bool {
+	// NaN fails every comparison, so it is caught by asking for what is
+	// valid.
+	return math.Abs(lat) <= maxLat && math.Abs(lon) <= halfCircle
+}
+
 // Finite reports whether v is a number, neither NaN nor infinite.
 func Finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
@@ -94,14 +102,15 @@ func (s *Sample) Ahead(d time.Duration) Sample {
 	lat := s.Lat + dist*math.Cos(trk)/earthRadius*DegPerRad
 	lon := s.Lon + dist*math.Sin(trk)/(earthRadius*cosLat)*DegPerRad
 
-	if math.Abs(lat) > maxLat {
-		return out
-	}
-
 	// Across the antimeridian; close to a pole, the step can be more
 	// than a full circle.
 	if math.Abs(lon) > halfCircle {
 		lon = Norm180(lon)
+	}
+
+	// Beyond a pole.
+	if !ValidLatLon(lat, lon) {
+		return out
 	}
 
 	out.Lat, out.Lon = lat, lon

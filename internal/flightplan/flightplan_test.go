@@ -185,6 +185,57 @@ func TestParseWithAircraftFile(t *testing.T) {
 	if r.AircraftFile != "Renamed.aircraft" || r.AircraftErr != nil {
 		t.Errorf("named one refused: %q, %v", r.AircraftFile, r.AircraftErr)
 	}
+
+	// Found nowhere, the named one refused is no failure to read it: the
+	// aircraft is only missing.
+	r = parse(refusing{MapFS: fstest.MapFS{"Cessna 172N (D-EABC).aircraft": {Data: other}}})
+	if r.AircraftFile != "" || r.AircraftErr != nil {
+		t.Errorf("refused, found nowhere: %q, %v", r.AircraftFile, r.AircraftErr)
+	}
+}
+
+// An aircraft whose name has a character Windows refuses in a file's
+// name, which SkyDemon then can't have saved it under, isn't looked for
+// under that name: found elsewhere, it is read from there, else it is
+// only missing.
+func TestParseWithAircraftNameWindowsRefuses(t *testing.T) {
+	t.Parallel()
+
+	aircraft, err := os.ReadFile("testdata/Diamond DA40D (D-EXXX).aircraft")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	route, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	starred := func(b []byte) []byte {
+		return []byte(strings.ReplaceAll(string(b),
+			`Name="Diamond DA40D"`, `Name="Diamond DA40D*"`))
+	}
+
+	for _, tc := range []struct {
+		name  string
+		files fstest.MapFS
+		want  string
+		opens int
+	}{
+		// The folder, then the file.
+		{"elsewhere", fstest.MapFS{"Renamed.aircraft": {Data: starred(aircraft)}}, "Renamed.aircraft", 2},
+		// The folder alone.
+		{"nowhere", fstest.MapFS{}, "", 1},
+	} {
+		dir := &opens{FS: tc.files, n: 0}
+
+		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(starred(route))), dir)
+		if err != nil || r.Aircraft.Name != "Diamond DA40D*" || r.AircraftFile != tc.want ||
+			r.AircraftErr != nil || dir.n != tc.opens {
+			t.Errorf("%s: aircraft %q in %q, %v, %d files opened, %v",
+				tc.name, r.Aircraft.Name, r.AircraftFile, r.AircraftErr, dir.n, err)
+		}
+	}
 }
 
 // A route and an aircraft declared in Windows-1252 or ISO-8859-1, as
@@ -471,6 +522,30 @@ func TestParsePerformance(t *testing.T) {
 			p.CruiseMissing != tc.missing || !slices.Equal(p.Entries, tc.want) {
 			t.Errorf("%q of %q: %+v", tc.profile, tc.profiles, r.Performance)
 		}
+	}
+}
+
+// The cruise profile's entries come by level, whatever their order in the
+// file.
+func TestParsePerformanceByLevel(t *testing.T) {
+	t.Parallel()
+
+	r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+		`<Aircraft Name="X"><CruiseProfiles><CruiseProfile Name="Eco">` +
+		`<Entry Level="4000" Airspeed="120" FuelBurn="30" />` +
+		`<Entry Level="2000" Airspeed="100" FuelBurn="20" /></CruiseProfile>` +
+		`</CruiseProfiles></Aircraft>` +
+		`<PrimaryRoute Start="N450000.00 E0110000.00" CruiseProfile="Eco">` +
+		`<RhumbLineRoute To="N451000.00 E0110000.00" /></PrimaryRoute>` +
+		`</DivelementsFlightPlanner>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if p := r.Performance; p == nil || !slices.Equal(p.Entries, []flightplan.CruiseEntry{
+		{LevelFt: 2000, Kt: 100, Burn: 20}, {LevelFt: 4000, Kt: 120, Burn: 30},
+	}) {
+		t.Errorf("entries %+v", p)
 	}
 }
 

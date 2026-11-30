@@ -126,6 +126,13 @@ func TestAirportListOtherOutOf(t *testing.T) {
 	}
 }
 
+// elementsOf reads a packet's airports as add does without a list.
+func elementsOf(msg []byte, n uint32) []position.Airport {
+	data := msg[listDataOffset:]
+
+	return airportsOf(data, n, elementSize(len(data), int(n)))
+}
+
 func TestAirportsOf(t *testing.T) {
 	t.Parallel()
 
@@ -134,7 +141,7 @@ func TestAirportsOf(t *testing.T) {
 	// Padded to 16 bytes before the doubles, as an unpacked struct is.
 	padded := msgAirports(airportsRequestID, 0, 1, 16, eddp, liph)
 
-	got := airportsOf(padded[listDataOffset:], 2)
+	got := elementsOf(padded, 2)
 	if len(got) != 2 || got[0] != eddp || got[1] != liph {
 		t.Errorf("padded %+v", got)
 	}
@@ -142,9 +149,20 @@ func TestAirportsOf(t *testing.T) {
 	// One airport with padding after it: still at its place.
 	tail := append(msgAirports(airportsRequestID, 0, 1, 12, eddp), 0, 0, 0, 0)
 
-	got = airportsOf(tail[listDataOffset:], 1)
+	got = elementsOf(tail, 1)
 	if len(got) != 1 || got[0] != eddp {
 		t.Errorf("with a tail %+v", got)
+	}
+
+	// MSFS 2020's layout, ident char[6] and region char[3]: an ident of
+	// six, without its NUL, ends before the region.
+	msfs2020 := msgAirports(airportsRequestID, 0, 1, 9,
+		position.Airport{Ident: "ABCDEFRGN", Lat: 1, Lon: 1},
+		position.Airport{Ident: "EDDP\x00\x00ED", Lat: eddp.Lat, Lon: eddp.Lon})
+
+	got = elementsOf(msfs2020, 2)
+	if len(got) != 2 || got[0].Ident != "ABCDEF" || got[1] != eddp {
+		t.Errorf("MSFS 2020 %+v", got)
 	}
 
 	bad := msgAirports(airportsRequestID, 0, 1, 12,
@@ -156,13 +174,35 @@ func TestAirportsOf(t *testing.T) {
 		position.Airport{Ident: "EDNY", Lat: 47.6713, Lon: 9.5114},
 	)
 
-	if got := airportsOf(bad[listDataOffset:], 6); len(got) != 1 || got[0].Ident != "EDNY" {
+	if got := elementsOf(bad, 6); len(got) != 1 || got[0].Ident != "EDNY" {
 		t.Errorf("bad ones kept: %+v", got)
 	}
 
-	if airportsOf(nil, 0) != nil || airportsOf(make([]byte, 10), 1) != nil ||
-		airportsOf(make([]byte, 24), 1) != nil {
+	if airportsOf(nil, 0, 0) != nil || airportsOf(make([]byte, 10), 1, 10) != nil ||
+		airportsOf(make([]byte, 24), 1, 24) != nil || airportsOf(make([]byte, 36), 2, 36) != nil {
 		t.Error("no room for an airport, but got one")
+	}
+}
+
+// A packet of one airport takes the element size of the list's first
+// packet of more, which it can't tell from padding after a shorter
+// element; MSFS 2024's packed one stays as it was.
+func TestAirportListElementSize(t *testing.T) {
+	t.Parallel()
+
+	eddp, edad, liph := testAirports()
+
+	for _, identLen := range []int{12, 16} {
+		var state airportState
+
+		state.ask(time.Now())
+		state.add(msgAirports(airportsRequestID, 0, 2, identLen, eddp, edad), time.Now())
+
+		got := state.add(msgAirports(airportsRequestID, 1, 2, identLen, liph), time.Now())
+		if len(got) != 3 || got[0] != eddp || got[1] != edad || got[2] != liph ||
+			state.size != identLen+airportDoubles {
+			t.Errorf("%d bytes before the doubles: %+v, element size %d", identLen, got, state.size)
+		}
 	}
 }
 

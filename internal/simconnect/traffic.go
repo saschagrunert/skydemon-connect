@@ -65,6 +65,9 @@ const (
 	numTrafficFloats
 )
 
+// numTrafficVars counts trafficVars: the floats and the ATC ID.
+const numTrafficVars = numTrafficFloats + 1
+
 // trafficVars returns the traffic definition: the floats indexed by the t*
 // constants, then the ATC ID (the registration or callsign) as a string.
 func trafficVars() []simVar {
@@ -120,7 +123,7 @@ func toTraffic(data []byte) (position.Traffic, bool) {
 	var v [numTrafficFloats]float64
 
 	_, err := binary.Decode(data, binary.LittleEndian, &v)
-	if err != nil || v[tUser] != 0 || !all(v[:], position.Finite) ||
+	if err != nil || v[tUser] != 0 || !allFinite(v[:]) ||
 		position.NullIsland(v[tLat], v[tLon]) {
 		return position.Traffic{}, false
 	}
@@ -146,9 +149,10 @@ func toTraffic(data []byte) (position.Traffic, bool) {
 	}, true
 }
 
-// all reports whether ok holds for every one of vs.
-func all(vs []float64, ok func(float64) bool) bool {
-	return !slices.ContainsFunc(vs, func(v float64) bool { return !ok(v) })
+// allFinite reports whether every one of vs is a number, neither NaN nor
+// infinite.
+func allFinite(vs []float64) bool {
+	return !slices.ContainsFunc(vs, func(v float64) bool { return !position.Finite(v) })
 }
 
 // trafficKind is the traffic of one object type: the request asked for
@@ -333,7 +337,7 @@ func (d *dispatcher) trafficData(buf []byte) {
 
 		d.log.Printf("simconnect: traffic data block of %d bytes (%d variables), want %d bytes "+
 			"(%d variables), not used", len(buf)-dataOffset,
-			binary.LittleEndian.Uint32(buf[defineCountOffset:]), trafficDataLen, len(trafficVars()))
+			binary.LittleEndian.Uint32(buf[defineCountOffset:]), trafficDataLen, numTrafficVars)
 	}
 
 	if d.traffic.add(binary.LittleEndian.Uint32(buf[requestIDOffset:]),

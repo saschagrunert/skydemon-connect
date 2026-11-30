@@ -78,7 +78,7 @@ func decode(b []byte) (string, encoding, error) {
 		return charset.Decode1252(b), cp1252, nil
 	case charset.IsLatin1(declared):
 		return charset.DecodeLatin1(b), latin1, nil
-	case declared == "", declared == "utf-8", declared == "utf8":
+	case declared == "", charset.IsUTF8(declared):
 		if utf8.Valid(b) {
 			return string(b), utf8Plain, nil
 		}

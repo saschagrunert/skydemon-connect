@@ -60,10 +60,11 @@ SkyDemon on the PC.
 
 `-no-route` turns all of this off, also for the GTN, the EFB, VATSIM and
 Plan in SimBrief below, and leaves the plugin alone; the
-[import from SimBrief](#importing-from-simbrief) still works. To remove
-the plugin, delete the `skydemon-connect-plugin` folder from the
-Community folder while MSFS is closed, and start SkyDemonConnect with
-`-no-route` from then on; otherwise it installs the plugin again.
+[import from SimBrief](#importing-from-simbrief) still works, into the
+folder `-routes` names, if given. To remove the plugin, delete the
+`skydemon-connect-plugin` folder from the Community folder while MSFS is
+closed, and start SkyDemonConnect with `-no-route` from then on;
+otherwise it installs the plugin again.
 
 ## The G1000
 
@@ -693,7 +694,7 @@ else is sent, and nothing is sent without a click. The log says that it
 asked for your SimBrief user's plan, not the username.
 
 The plan goes into SkyDemon's routes folder, `SkyDemon\Routes` in your
-Documents folder or the one `-routes` names, as
+Documents folder or the one `-routes` names, also with `-no-route`, as
 `SimBrief <departure>-<destination>.flightplan`, e.g.
 `SimBrief EDDK-EDLN.flightplan`; open it in SkyDemon from there. The
 file has the shape of SkyDemon's own routes, with nothing of

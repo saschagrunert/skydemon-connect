@@ -59,10 +59,11 @@ type exceptionKey struct {
 	code, index uint32
 }
 
-// exceptionNames are SIMCONNECT_EXCEPTION's names of the codes that come
-// up most, e.g. for a variable renamed in an SDK update.
-func exceptionNames() map[uint32]string {
-	return map[uint32]string{
+// exceptionName is SIMCONNECT_EXCEPTION's name of code, for the codes
+// that come up most, e.g. for a variable renamed in an SDK update; ""
+// for another. An array indexed by the code, not a map made each call.
+func exceptionName(code uint32) string {
+	names := [...]string{
 		1:  "ERROR",
 		2:  "SIZE_MISMATCH",
 		3:  "UNRECOGNIZED_ID",
@@ -83,12 +84,18 @@ func exceptionNames() map[uint32]string {
 		29: "DUPLICATE_ID",
 		31: "OUT_OF_BOUNDS",
 	}
+
+	if i := int(code); i < len(names) {
+		return names[i]
+	}
+
+	return ""
 }
 
 // exceptionCode is code for the log, with its name if known, e.g. "7
 // NAME_UNRECOGNIZED".
 func exceptionCode(code uint32) string {
-	if name, ok := exceptionNames()[code]; ok {
+	if name := exceptionName(code); name != "" {
 		return fmt.Sprintf("%d %s", code, name)
 	}
 

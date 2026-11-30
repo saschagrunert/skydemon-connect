@@ -35,8 +35,9 @@ const zipEpochYear = 1980
 
 var (
 	errTooEarly  = errors.New("time is before 1980, which zip can't hold")
-	errDuplicate = errors.New("two files of the same name")
-	errBadName   = errors.New("zip name must be relative, without . or .. elements")
+	errDuplicate = errors.New("two files of the same name, also in another case")
+	errBadName   = errors.New("zip name must be relative, without . or .. elements," +
+		` nor characters or names Windows refuses, e.g. ":" or NUL`)
 )
 
 func main() {
@@ -95,13 +96,16 @@ func write(out string, modified time.Time, files []string) error {
 			return err
 		}
 
-		if seen[name] {
+		// Windows' file names ignore case: README.md and readme.md would
+		// be extracted into one file.
+		key := strings.ToLower(name)
+		if seen[key] {
 			_ = f.Close()
 
 			return fmt.Errorf("%w: %s", errDuplicate, name)
 		}
 
-		seen[name] = true
+		seen[key] = true
 
 		err = add(archive, src, name, modified)
 		if err != nil {
@@ -133,17 +137,53 @@ func entry(arg string) (string, string, error) {
 
 	i := strings.LastIndex(arg, "=")
 
+	// Not a file of that name, also one Windows can't name at all, e.g.
+	// f=C:/x, whose stat fails as invalid rather than not there.
 	_, err := os.Stat(arg)
-	if i >= 0 && errors.Is(err, fs.ErrNotExist) {
+	if i >= 0 && err != nil {
 		src, name = arg[:i], arg[i+1:]
 	}
 
 	name = strings.ReplaceAll(name, `\`, "/")
-	if !fs.ValidPath(name) || name == "." || !filepath.IsLocal(filepath.FromSlash(name)) {
+	if !fs.ValidPath(name) || name == "." || !filepath.IsLocal(filepath.FromSlash(name)) ||
+		!windowsName(name) {
 		return "", "", fmt.Errorf("%w: %q", errBadName, name)
 	}
 
 	return src, name, nil
+}
+
+// windowsName reports whether Windows can extract the zip's entry name,
+// which the zip is for, also when it is made on another system: without
+// a drive or stream's ":", other characters Windows refuses, or an
+// element named as a device, e.g. NUL or com1.txt.
+func windowsName(name string) bool {
+	if strings.ContainsFunc(name, func(r rune) bool {
+		return r < ' ' || strings.ContainsRune(`:*?"<>|`, r)
+	}) {
+		return false
+	}
+
+	for elem := range strings.SplitSeq(name, "/") {
+		base, _, _ := strings.Cut(elem, ".")
+		if reserved(strings.TrimRight(base, " ")) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// reserved reports whether base, a name without its extension, is a
+// device's on Windows, in any case.
+func reserved(base string) bool {
+	switch base = strings.ToUpper(base); base {
+	case "CON", "PRN", "AUX", "NUL":
+		return true
+	}
+
+	return len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) &&
+		base[3] >= '1' && base[3] <= '9'
 }
 
 func add(archive *zip.Writer, src, name string, modified time.Time) error {

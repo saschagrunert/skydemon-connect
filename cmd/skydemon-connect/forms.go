@@ -63,7 +63,6 @@ const (
 	// gives it: a shorter one isn't kept.
 	wholeAirports = position.WholeWorld
 	airportsName  = "airports.gz"
-	dirMode       = 0o700
 	fileMode      = 0o600
 )
 

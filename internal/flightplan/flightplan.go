@@ -11,6 +11,7 @@
 package flightplan
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -101,8 +102,8 @@ type Performance struct {
 	CruiseMissing bool
 	// TrueAirspeed is whether its airspeeds are true, else indicated.
 	TrueAirspeed bool
-	// Entries are by level, the profile's own airspeed and burn alone
-	// without any.
+	// Entries are by level, lowest first, whatever their order in the
+	// file; the profile's own airspeed and burn alone without any.
 	Entries []CruiseEntry
 	// ClimbFpm is the rate of climb at sea level and at the ceiling.
 	ClimbFpm, ClimbFpmCeiling   float64
@@ -397,16 +398,19 @@ var errNotGuessed = errors.New("not in the file named after it")
 
 // guessAircraft is the aircraft of the name and registration in the file
 // SkyDemon names after both, guess; errNotGuessed without, another error
-// for a file that couldn't be read.
+// for a file that couldn't be read. A guess Windows refuses as a file's
+// name, so that SkyDemon saved the aircraft under another, isn't there
+// either: it isn't tried with a character Windows refuses, and a folder
+// that refuses it otherwise, with fs.ErrInvalid, doesn't hold it.
 func guessAircraft(dir fs.FS, guess, name, registration string) (*aircraftDoc, error) {
-	if !fs.ValidPath(guess) || strings.ContainsAny(guess, `/\`) {
+	if !fs.ValidPath(guess) || strings.ContainsFunc(guess, notInFileName) {
 		return nil, errNotGuessed
 	}
 
 	a, err := readAircraft(dir, guess)
 
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrInvalid):
 		return nil, errNotGuessed
 	case err != nil:
 		return nil, err
@@ -416,6 +420,10 @@ func guessAircraft(dir fs.FS, guess, name, registration string) (*aircraftDoc, e
 		return nil, errNotGuessed
 	}
 }
+
+// notInFileName reports whether r can't be in a file's name on Windows:
+// a separator, a control character or one of `:*?"<>|`.
+func notInFileName(r rune) bool { return r < ' ' || strings.ContainsRune(`/\:*?"<>|`, r) }
 
 // scanAircraft is the aircraft of the name and registration in any file
 // of dir but guess, tried already, and its file's name; nil and ""
@@ -601,6 +609,11 @@ func performance(d *doc) *Performance {
 				{LevelFt: 0, Kt: number(p.Airspeed), Burn: number(p.FuelBurn)},
 			}
 		}
+
+		// Once here, for CruiseAt.
+		slices.SortStableFunc(out.Entries, func(a, b CruiseEntry) int {
+			return cmp.Compare(a.LevelFt, b.LevelFt)
+		})
 	}
 
 	return out
@@ -809,16 +822,13 @@ func angle(s string, pos, neg byte, degDigits int, limit float64) (float64, erro
 
 	num := s[1:]
 
-	deg, degErr := strconv.Atoi(num[:degDigits])
-	minutes, minErr := strconv.Atoi(num[degDigits : degDigits+minuteDigits])
-	sec, secErr := strconv.ParseFloat(num[degDigits+minuteDigits:], 64)
+	// plain made sure of the digits: Atoi can't fail, and ParseFloat only
+	// on seconds too large, as +Inf, which the check below refuses.
+	deg, _ := strconv.Atoi(num[:degDigits])
+	minutes, _ := strconv.Atoi(num[degDigits : degDigits+minuteDigits])
+	sec, _ := strconv.ParseFloat(num[degDigits+minuteDigits:], 64)
 
-	if errors.Join(degErr, minErr, secErr) != nil {
-		return 0, errBadPosition
-	}
-
-	// NaN fails every comparison, so it is caught by asking for what is valid.
-	if minutes < 0 || minutes >= minutesPerDegree || !(sec >= 0 && sec < minutesPerDegree) {
+	if minutes >= minutesPerDegree || sec >= minutesPerDegree {
 		return 0, errBadPosition
 	}
 

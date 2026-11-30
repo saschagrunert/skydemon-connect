@@ -199,10 +199,40 @@ func TestFileBase(t *testing.T) {
 		{"eddk", "EDDK", "SimBrief EDDK-EDDK"},
 		{`..\x/:*`, "", "SimBrief X-ZZZZ"},
 	} {
-		got := FileBase(&Plan{Origin: tc.origin, Destination: tc.destination})
+		got := fileBase(&Plan{Origin: tc.origin, Destination: tc.destination})
 		if got != tc.want {
 			t.Errorf("%q %q: %q, want %q", tc.origin, tc.destination, got, tc.want)
 		}
+	}
+}
+
+// An OFP whose origin and destination have no ICAO codes, e.g. a field
+// without one, is saved as ZZZZ to ZZZZ, as a flight plan names them.
+func TestSaveWithoutCodes(t *testing.T) {
+	t.Parallel()
+
+	ofp := strings.NewReplacer(`"icao_code": "EDDK"`, `"icao_code": ""`,
+		`"icao_code": "EDLN"`, `"icao_code": " "`).Replace(string(readFixture(t, "ofp.json")))
+
+	p, err := decodeOFP([]byte(ofp))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if p.Origin != "" || p.Destination != "" {
+		t.Fatalf("codes %q, %q", p.Origin, p.Destination)
+	}
+
+	dir := t.TempDir()
+
+	name, err := Save(dir, p, nil, "")
+	if err != nil || name != "SimBrief ZZZZ-ZZZZ.flightplan" {
+		t.Fatalf("saved as %q: %v", name, err)
+	}
+
+	_, err = os.Stat(filepath.Join(dir, name))
+	if err != nil {
+		t.Error(err)
 	}
 }
 

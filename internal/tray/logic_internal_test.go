@@ -306,9 +306,9 @@ func TestTooltipBudget(t *testing.T) {
 	t.Parallel()
 
 	st := feed.Status{Kind: feed.Failed, Err: strings.Repeat("x", feed.MaxErrLen)}
-	if n := len(tooltip(st.String())); n != tooltipRoom {
+	if n := len(tooltip(st.String())); n != feed.TooltipRoom {
 		t.Errorf("a %d-character error makes a %d-character tooltip, room for %d",
-			feed.MaxErrLen, n, tooltipRoom)
+			feed.MaxErrLen, n, feed.TooltipRoom)
 	}
 }
 
@@ -337,6 +337,23 @@ func TestAddedMessage(t *testing.T) {
 
 		if len(got) >= 256 {
 			t.Errorf("%s: too long for a balloon: %q", tc.name, got)
+		}
+	}
+}
+
+// A "&" in a menu's text, e.g. of a folder, shows as one, not as the
+// next character's key.
+func TestMenuText(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ in, want string }{
+		{"Open log", "Open log"},
+		{`NMEA: C:\Users\Tom & Jerry`, `NMEA: C:\Users\Tom && Jerry`},
+		{"&&", "&&&&"},
+		{"", ""},
+	} {
+		if got := menuText(tc.in); got != tc.want {
+			t.Errorf("%q: %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

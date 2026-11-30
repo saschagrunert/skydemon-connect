@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
@@ -25,23 +24,11 @@ const (
 	// openAIPCache is the folder in appDir that openAIP's answers are kept
 	// in.
 	openAIPCache = "openaip"
-	// maxKeyFile is far more than a key.
-	maxKeyFile = 4096
 	// maxKey is far longer than openAIP's keys.
 	maxKey = 256
 )
 
 var errBadKey = errors.New("not an API key: one line of letters, digits and punctuation")
-
-// appDir is SkyDemonConnect's folder in %LOCALAPPDATA%, "" without one.
-func appDir() string {
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		return ""
-	}
-
-	return filepath.Join(dir, "SkyDemonConnect")
-}
 
 // openAIPKey is the openAIP API key, from the environment variable, else
 // from the file in dir, and where it came from; "" for none. A file
@@ -61,24 +48,17 @@ func openAIPKey(dir string, getenv func(string) string) (string, string, error) 
 
 	path := filepath.Join(dir, openAIPKeyFile)
 
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
+	text, err := readAppFile(path)
+
+	switch {
+	case errors.Is(err, os.ErrNotExist):
 		return "", "", nil
-	}
-
-	if err != nil {
+	case err != nil:
 		return "", path, err
 	}
 
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, maxKeyFile)
-	if err != nil {
-		return "", path, err
-	}
-
-	// Notepad may save a byte order mark; an empty file is no key.
-	key := strings.TrimSpace(strings.TrimPrefix(string(b), "\uFEFF"))
+	// An empty file is no key.
+	key := strings.TrimSpace(text)
 	if key == "" {
 		return "", "", nil
 	}
@@ -137,7 +117,7 @@ func openAIPNamer(
 	kept := openaip.NewCache(cache)
 	kept.Prune()
 
-	n := openaip.NewNamer(openaip.New(key, "SkyDemonConnect/"+version), kept, airports, l)
+	n := openaip.NewNamer(openaip.New(key, userAgent()), kept, airports, l)
 
 	return &routeserver.Namer{
 		Names: func(app, ctx context.Context, points []routeserver.Point) (

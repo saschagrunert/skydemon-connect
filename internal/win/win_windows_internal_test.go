@@ -26,6 +26,30 @@ func TestAlreadyRunning(t *testing.T) {
 	}
 }
 
+// A call that found the mutex doesn't keep it: once the instance that
+// holds it ends, the next call takes it, as a start by MSFS asks again
+// while another copy ends.
+func TestAlreadyRunningLetsGo(t *testing.T) {
+	t.Parallel()
+
+	name := fmt.Sprintf(`Local\SkyDemonConnectTestLetsGo%d`, os.Getpid())
+
+	other, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(UTF16Ptr(name))))
+	if other == 0 {
+		t.Fatal(err)
+	}
+
+	if !alreadyRunning(name) {
+		t.Fatal("not running while held")
+	}
+
+	_ = syscall.CloseHandle(syscall.Handle(other))
+
+	if alreadyRunning(name) {
+		t.Error("still running once the holder let go")
+	}
+}
+
 // shellExecuteInfo is as large as SHELLEXECUTEINFOW, which ShellExecuteEx
 // checks by its Size.
 func TestShellExecuteInfoSize(t *testing.T) {

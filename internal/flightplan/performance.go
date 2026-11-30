@@ -1,21 +1,15 @@
 package flightplan
 
-import (
-	"cmp"
-	"slices"
-)
-
 // CruiseAt is the cruise profile's airspeed and burn at a level, between
 // its entries, as the EFB app's pilot log works it out: the lowest entry's
-// below it, the highest one's above. ok is false without entries.
+// below it, the highest one's above. ok is false without entries, which
+// must be by level, as Parse gives them.
 func (p *Performance) CruiseAt(levelFt int) (CruiseEntry, bool) {
 	if p == nil || len(p.Entries) == 0 {
 		return CruiseEntry{}, false
 	}
 
-	entries := slices.SortedFunc(slices.Values(p.Entries), func(a, b CruiseEntry) int {
-		return cmp.Compare(a.LevelFt, b.LevelFt)
-	})
+	entries := p.Entries
 
 	if levelFt <= entries[0].LevelFt {
 		return entries[0], true

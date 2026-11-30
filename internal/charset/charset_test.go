@@ -41,6 +41,21 @@ func TestTo1252(t *testing.T) {
 	}
 }
 
+// UTF-8 is named in either spelling, in any case; ASCII isn't UTF-8 to
+// write back.
+func TestIsUTF8(t *testing.T) {
+	t.Parallel()
+
+	for label, want := range map[string]bool{
+		"utf-8": true, "UTF-8": true, "utf8": true, "Utf8": true,
+		"us-ascii": false, "ascii": false, "utf-16": false, "": false, "windows-1252": false,
+	} {
+		if got := charset.IsUTF8(label); got != want {
+			t.Errorf("%q: %v, want %v", label, got, want)
+		}
+	}
+}
+
 // encoding/xml reads files declared in either.
 func TestXMLReader(t *testing.T) {
 	t.Parallel()

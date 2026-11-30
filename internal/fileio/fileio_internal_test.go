@@ -178,20 +178,23 @@ func TestWriteNewThenWrite(t *testing.T) {
 }
 
 // The new file is removed also while another program has it open for a
-// moment, but not forever, nor after another error.
+// moment, but not forever, nor after another error. Tried once, as by
+// WriteOnce, it isn't waited for.
 func TestRemoveTemp(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name         string
 		errs         []error
+		tries        int
 		calls, waits int
 	}{
-		{"removed", []error{nil}, 1, 0},
-		{"gone", []error{fs.ErrNotExist}, 1, 0},
-		{"busy for a moment", []error{errBusy, errBusy, nil}, 3, 2},
-		{"another error", []error{errOther}, 1, 0},
-		{"busy for too long", nil, replaceTries, replaceTries - 1},
+		{"removed", []error{nil}, replaceTries, 1, 0},
+		{"gone", []error{fs.ErrNotExist}, replaceTries, 1, 0},
+		{"busy for a moment", []error{errBusy, errBusy, nil}, replaceTries, 3, 2},
+		{"another error", []error{errOther}, replaceTries, 1, 0},
+		{"busy for too long", nil, replaceTries, replaceTries, replaceTries - 1},
+		{"busy, once", nil, 1, 1, 0},
 	} {
 		calls, waits := 0, 0
 		remove := func(string) error {
@@ -203,7 +206,8 @@ func TestRemoveTemp(t *testing.T) {
 			return errBusy
 		}
 
-		removeTemp("x.tmp", remove, func(err error) bool { return errors.Is(err, errBusy) },
+		removeTemp("x.tmp", tc.tries, remove,
+			func(err error) bool { return errors.Is(err, errBusy) },
 			func(time.Duration) { waits++ })
 
 		if calls != tc.calls || waits != tc.waits {

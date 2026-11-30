@@ -158,7 +158,8 @@ type input struct {
 	// routes hands SkyDemon's routes to the avionics until its context is
 	// done; nil leaves them alone.
 	routes routesFunc
-	// airports, set by startFeed, receives the sim's airports.
+	// airports, set by startRoutes, receives the sim's airports; nil
+	// with -no-route.
 	airports func([]position.Airport)
 	// msfsExited reports whether the MSFS process that started the app
 	// exited; nil when it isn't watched.

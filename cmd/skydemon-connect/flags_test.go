@@ -105,7 +105,6 @@ func TestParseFlagsValidates(t *testing.T) {
 		{errDemoPlace, []string{"-demo-lon", "10"}},
 		{errTestTraffic, []string{"-test-traffic", "-no-traffic"}},
 		{errTrafficUDP, []string{"-test-traffic", "-udp=", "-com", "COM11"}},
-		{errRoutes, []string{"-routes", `D:\Routes`, "-no-route"}},
 		{errRoutesPath, []string{"-routes", `Routes`}},
 	} {
 		_, usage, err := parseFlags(tc.args)
@@ -198,6 +197,57 @@ func TestPassOn(t *testing.T) {
 
 	if c := flags(t, "-udp=auto"); c.passOn != nil {
 		t.Errorf("an option at its default: passOn %q", c.passOn)
+	}
+
+	// -routes goes with -no-route too: the import from SimBrief saves
+	// there.
+	c = flags(t, "-no-route", "-routes", routes)
+
+	want = []string{`-no-route=true`, `-routes=` + routes}
+	if !slices.Equal(c.passOn, want) || c.routes != routes || !c.noRoute {
+		t.Errorf("with -no-route: passOn %q, routes %q", c.passOn, c.routes)
+	}
+}
+
+// A value too large for an option names its limits; one without limits
+// of its own, as an option added later may be, says so in general.
+func TestOutOfRange(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, value, want string
+		err               error
+	}{
+		{"-baud", `"1e99"`, "-baud: baud rate must be", serial.ErrBaud},
+		{"-demo-lat", `"1e999"`, "-demo-lat must be within ±85, not 1e999", errDemoLat},
+		{"-demo-lon", `"1e999"`, "-demo-lon must be within ±180, not 1e999", errDemoLon},
+		{"-other", `"1e999"`, "-other is out of range: 1e999", errOutOfRange},
+	} {
+		err := outOfRange(tc.name, tc.value)
+		if !errors.Is(err, tc.err) || !strings.HasPrefix(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
+		}
+	}
+}
+
+// -version tells the version, whatever else is given, also options that
+// validate would refuse.
+func TestParseFlagsVersion(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"-version"}, {"-version", "-udp="}, {"-udp=", "-version"}, {"-version", "-quiet"},
+	} {
+		c, usage, err := parseFlags(args)
+		if err != nil || usage != "" || !c.version {
+			t.Errorf("%q: %v, %q, %+v", args, err, usage, c)
+		}
+	}
+
+	// One that flag itself can't parse is still an error.
+	_, _, err := parseFlags([]string{"-version", "-baud=x"})
+	if !errors.Is(err, errNotWhole) {
+		t.Errorf("-version -baud=x: %v", err)
 	}
 }
 

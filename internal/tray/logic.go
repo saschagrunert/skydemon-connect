@@ -49,11 +49,8 @@ func glyph(kind feed.Kind) icon.Glyph {
 	return icon.Arrow
 }
 
-// Tooltip layout: the title line, then the feed's status.
-const (
-	tooltipTitle = feed.TooltipTitle
-	tooltipRoom  = feed.TooltipRoom
-)
+// tooltipTitle is the tooltip's title line, before the feed's status.
+const tooltipTitle = feed.TooltipTitle
 
 // tooltip is the tooltip text for a status, as feed.Status.String gives it.
 func tooltip(status string) string { return tooltipTitle + status }
@@ -221,6 +218,11 @@ type menuState struct {
 	// app's import.
 	noImport bool
 }
+
+// menuText is text as a menu item shows it literally: a "&" there marks
+// the next character as the item's key, so that e.g. a log in
+// "C:\Users\Tom & Jerry" would show as "Tom _Jerry"; "&&" is one "&".
+func menuText(text string) string { return strings.ReplaceAll(text, "&", "&&") }
 
 // menu returns the tray menu.
 func menu(s *menuState) []menuItem {

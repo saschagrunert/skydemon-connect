@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -293,6 +294,50 @@ func TestSimBriefImportOnce(t *testing.T) {
 			"Couldn't get your latest plan from SimBrief: context canceled") {
 		t.Errorf("told %q, log %s", told, out.String())
 	}
+}
+
+// An import started from the tray tells what happened once it is done,
+// and then lets the next one start.
+func TestSimBriefImportStart(t *testing.T) {
+	t.Parallel()
+
+	s, routes, _ := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		return testSimBriefPlan(), nil
+	})
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type note struct {
+		text  string
+		isErr bool
+	}
+
+	told := make(chan note, 1)
+	report := func(text string, isErr bool) { told <- note{text: text, isErr: isErr} }
+
+	for _, want := range []string{"SimBrief EDDK-EDLN.flightplan", "SimBrief EDDK-EDLN.flightplan"} {
+		s.start(report)
+
+		if n := <-told; n.isErr || n.text != fmt.Sprintf(savedText, want) {
+			t.Errorf("told %+v, want %s saved", n, want)
+		}
+
+		// The import ended: the next isn't told one is running.
+		s.work.Wait()
+
+		s.mu.Lock()
+		running := s.cancel != nil
+		s.mu.Unlock()
+
+		if running {
+			t.Error("still running after it told")
+		}
+	}
+
+	s.close()
 }
 
 // -routes is the routes folder, else SkyDemon's own in Documents.

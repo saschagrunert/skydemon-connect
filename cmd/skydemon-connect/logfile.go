@@ -17,7 +17,6 @@ const (
 	logStem     = "SkyDemonConnect"
 	logName     = logStem + ".log"
 	previousLog = "SkyDemonConnect.previous.log"
-	logDirMode  = 0o750
 	logFileMode = 0o640
 	// logFlags are the log's line prefix: date and time.
 	logFlags = log.Ldate | log.Ltime
@@ -38,7 +37,7 @@ type openedLog struct {
 // app.
 func openLog(dirs ...string) openedLog {
 	for _, d := range dirs {
-		_ = os.MkdirAll(d, logDirMode)
+		_ = os.MkdirAll(d, dirMode)
 
 		opened, err := createLog(d)
 		if err == nil {
@@ -61,10 +60,7 @@ func createLog(dir string) (openedLog, error) { return createLogWith(dir, os.Ren
 
 // createLogWith is createLog with rename, replaced in tests.
 func createLogWith(dir string, rename func(from, to string) error) (openedLog, error) {
-	const (
-		create = os.O_CREATE | os.O_WRONLY | os.O_EXCL
-		reuse  = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
-	)
+	const create = os.O_CREATE | os.O_WRONLY | os.O_EXCL
 
 	path := filepath.Join(dir, logName)
 
@@ -78,7 +74,7 @@ func createLogWith(dir string, rename func(from, to string) error) (openedLog, e
 		busy = err
 	}
 
-	f, err := os.OpenFile(ownLog(dir), reuse, logFileMode)
+	f, err := createOwnLog(dir)
 
 	return openedLog{file: f, busy: busy}, err
 }
@@ -96,13 +92,19 @@ func ownLog(dir string) string {
 	return filepath.Join(dir, fmt.Sprintf("%s.%d.log", logStem, os.Getpid()))
 }
 
+// createOwnLog creates this process's own log in dir, ownLog, or empties
+// one an exited process with its PID left.
+func createOwnLog(dir string) (*os.File, error) {
+	return os.OpenFile(ownLog(dir), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, logFileMode)
+}
+
 // openOwnLog opens this process's own log in the first of dirs it can
 // write to, for a start that mustn't touch the main log; nil without any.
 func openOwnLog(dirs ...string) *os.File {
 	for _, d := range dirs {
-		_ = os.MkdirAll(d, logDirMode)
+		_ = os.MkdirAll(d, dirMode)
 
-		f, err := os.OpenFile(ownLog(d), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, logFileMode)
+		f, err := createOwnLog(d)
 		if err == nil {
 			return f
 		}
@@ -115,6 +117,23 @@ func openOwnLog(dirs ...string) *os.File {
 // process's own log in the first of dirs it can, and reports whether it
 // could: a box would wait unseen at MSFS's start.
 func logUsage(text string, dirs ...string) bool {
+	// Its first line: the rest is how to see the options.
+	text, _, _ = strings.Cut(text, "\n")
+
+	return logOwnf(dirs, "SkyDemonConnect %s not started, an option in exe.xml is wrong: %s",
+		version, text)
+}
+
+// logNotStarted writes why a start by MSFS didn't start, text, to this
+// process's own log in the first of dirs it can, and reports whether it
+// could, as logUsage.
+func logNotStarted(text string, dirs ...string) bool {
+	return logOwnf(dirs, "SkyDemonConnect %s not started: %s", version, text)
+}
+
+// logOwnf writes one line, formatted, to this process's own log in the
+// first of dirs it can, and reports whether it could.
+func logOwnf(dirs []string, format string, args ...any) bool {
 	f := openOwnLog(dirs...)
 	if f == nil {
 		return false
@@ -122,10 +141,7 @@ func logUsage(text string, dirs ...string) bool {
 
 	defer func() { _ = f.Close() }()
 
-	// Its first line: the rest is how to see the options.
-	text, _, _ = strings.Cut(text, "\n")
-	newLogger(f).Printf("SkyDemonConnect %s not started, an option in exe.xml is wrong: %s",
-		version, text)
+	newLogger(f).Printf(format, args...)
 
 	return true
 }

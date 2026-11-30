@@ -113,9 +113,9 @@ func angle(v float64, pos, neg byte, degDigits int) string {
 		sec/hundredths, sec%hundredths)
 }
 
-// FileBase is the name of p's file without its extension, e.g. "SimBrief
+// fileBase is the name of p's file without its extension, e.g. "SimBrief
 // EDDK-EDDM".
-func FileBase(p *Plan) string {
+func fileBase(p *Plan) string {
 	origin, destination := p.Origin, p.Destination
 	if origin == "" {
 		origin = "ZZZZ"
@@ -129,7 +129,7 @@ func FileBase(p *Plan) string {
 }
 
 // Save writes p, for aircraft a, nil for none, as a .flightplan into
-// SkyDemon's routes folder dir, and returns the file's name: FileBase's,
+// SkyDemon's routes folder dir, and returns the file's name: fileBase's,
 // else, while that holds a file the record at recordPath doesn't have as
 // written here, as it is now, with " (2)", " (3)" and so on. Without a
 // record, "", nothing is replaced. The file written goes into the
@@ -149,7 +149,7 @@ func save(
 	before func(path string),
 ) (string, error) {
 	data := FlightPlan(p, a)
-	base := FileBase(p)
+	base := fileBase(p)
 	rec := readRecord(recordPath)
 
 	for n := 1; n <= maxCopies; n++ {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -101,8 +102,8 @@ func TestMakeIcon(t *testing.T) {
 func TestTooltipRoom(t *testing.T) {
 	t.Parallel()
 
-	if room := len(notifyIconData{}.Tip) - 1; room != tooltipRoom {
-		t.Errorf("Tip holds %d characters, tooltipRoom is %d", room, tooltipRoom)
+	if room := len(notifyIconData{}.Tip) - 1; room != feed.TooltipRoom {
+		t.Errorf("Tip holds %d characters, feed.TooltipRoom is %d", room, feed.TooltipRoom)
 	}
 }
 
@@ -229,7 +230,9 @@ func TestCommandVATSIM(t *testing.T) {
 
 			return errNoBrowser
 		},
+		post: func(uintptr, uint32) {},
 	}
+	clicked.window.Store(fakeHWND)
 
 	clicked.command(idVATSIM)
 	clicked.command(idSimBrief)
@@ -254,21 +257,63 @@ func TestCommandVATSIM(t *testing.T) {
 	}
 }
 
-// While a box the tray owns is open, tray clicks are ignored: the menu
-// can't run a second command meanwhile. (Without the box, a click would
-// open the menu, which needs a desktop.)
+// fakeHWND is the window of a tray without one: what is posted to it is
+// recorded rather than sent.
+const fakeHWND = 0x1234
+
+// fakeUI records what a tray of fakeTray shows and posts.
+type fakeUI struct {
+	errs, infos []string
+	posted      []uint32
+	quits       int
+	// during runs once, while the next box is open.
+	during func()
+}
+
+// fakeTray is a tray with a window that only records what is posted to
+// it, and boxes that record what they show, while the tray holds notes,
+// as ownedError and ownedInfo do.
+func fakeTray(t *testing.T) (*tray, *fakeUI, *testutil.Buffer) {
+	t.Helper()
+
+	l, logs := testutil.Logger()
+	screen := &fakeUI{}
+	faked := &tray{
+		opts: Options{Feed: feed.New(feed.Outputs{}, l), Log: l}, notes: make(chan note, 1),
+	}
+
+	box := func(shown *[]string) func(string) {
+		return func(text string) {
+			faked.modal = true
+
+			*shown = append(*shown, text)
+
+			if during := screen.during; during != nil {
+				screen.during = nil
+				during()
+			}
+
+			faked.modal = false
+			faked.showHeld()
+		}
+	}
+
+	faked.showError, faked.showInfo = box(&screen.errs), box(&screen.infos)
+	faked.post = func(_ uintptr, message uint32) { screen.posted = append(screen.posted, message) }
+	faked.postQuit = func() { screen.quits++ }
+	faked.notify = (&fakeShell{}).notify
+	faked.window.Store(fakeHWND)
+
+	return faked, screen, logs
+}
+
+// A note goes to the tray's thread, one at a time, and shows in a box
+// once none is open. (A click with no box open would open the menu, see
+// TestMenuHoldsNotes.)
 func TestReportNote(t *testing.T) {
 	t.Parallel()
 
-	var errs, infos []string
-
-	l, out := testutil.Logger()
-	reported := &tray{
-		opts:      Options{Log: l},
-		showError: func(text string) { errs = append(errs, text) },
-		showInfo:  func(text string) { infos = append(infos, text) },
-		notes:     make(chan note, 1),
-	}
+	reported, screen, out := fakeTray(t)
 
 	// One note waits at a time; it shows as an error or as information.
 	reported.report("first", true)
@@ -288,16 +333,45 @@ func TestReportNote(t *testing.T) {
 	reported.report("held", true)
 	reported.showNote()
 
-	if !slices.Equal(errs, []string{"first"}) || !slices.Equal(infos, []string{"info"}) {
-		t.Errorf("errors %q, information %q", errs, infos)
+	if !slices.Equal(screen.errs, []string{"first"}) ||
+		!slices.Equal(screen.infos, []string{"info"}) {
+		t.Errorf("errors %q, information %q", screen.errs, screen.infos)
 	}
 
 	reported.modal = false
 	reported.showHeld()
 	reported.showHeld()
 
-	if !slices.Equal(errs, []string{"first", "held"}) {
-		t.Errorf("after the box: errors %q", errs)
+	if !slices.Equal(screen.errs, []string{"first", "held"}) {
+		t.Errorf("after the box: errors %q", screen.errs)
+	}
+
+	// A note that comes while a box is open shows as it closes.
+	screen.during = func() {
+		reported.report("during", false)
+		reported.showNote()
+	}
+
+	reported.report("box", true)
+	reported.showNote()
+
+	if !slices.Equal(screen.errs, []string{"first", "held", "box"}) ||
+		!slices.Equal(screen.infos, []string{"info", "during"}) {
+		t.Errorf("after a box: errors %q, information %q", screen.errs, screen.infos)
+	}
+
+	// Without the window a note is only logged, not queued: it neither
+	// shows later nor keeps the next one out.
+	reported.window.Store(0)
+	reported.report("closed", true)
+	reported.window.Store(fakeHWND)
+	reported.showNote()
+	reported.report("open again", false)
+	reported.showNote()
+
+	if !slices.Equal(screen.infos, []string{"info", "during", "open again"}) ||
+		!slices.Equal(screen.errs, []string{"first", "held", "box"}) {
+		t.Errorf("after the window: errors %q, information %q", screen.errs, screen.infos)
 	}
 
 	// Quitting, a note, also one held, is only logged: no box opens as
@@ -311,15 +385,20 @@ func TestReportNote(t *testing.T) {
 	reported.report("at the end", false)
 	reported.showNote()
 
-	if len(errs) != 2 || len(infos) != 1 {
-		t.Errorf("quitting: errors %q, information %q", errs, infos)
+	if len(screen.errs) != 3 || len(screen.infos) != 3 {
+		t.Errorf("quitting: errors %q, information %q", screen.errs, screen.infos)
+	}
+
+	// Each note queued is posted to the window, once.
+	if want := slices.Repeat([]uint32{wmNote}, 9); !slices.Equal(screen.posted, want) {
+		t.Errorf("posted %x, want %x", screen.posted, want)
 	}
 
 	// What isn't shown is logged: a note dropped, or one without the
-	// window, as here.
+	// window.
 	for _, want := range []string{
 		"tray: not shown, another note waits: second",
-		"tray: not shown, the tray is closed: first",
+		"tray: not shown, the tray is closed: closed",
 		"tray: not shown, a newer note came: older",
 		"tray: not shown, quitting: held at the end",
 		"tray: not shown, quitting: at the end",
@@ -327,6 +406,108 @@ func TestReportNote(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("log %q, want %q", out.String(), want)
 		}
+	}
+
+	if got := out.String(); strings.Contains(got, "open again") {
+		t.Errorf("log %q: a note after the window came back was dropped", got)
+	}
+}
+
+// While the menu is open, its loop still dispatches posted messages: a
+// click on the icon opens no second menu, and a note, e.g. of an import
+// finished, no box inside it. The note shows once the menu closed, after
+// the box of the command picked, if any.
+func TestMenuHoldsNotes(t *testing.T) {
+	t.Parallel()
+
+	menuTray, screen, _ := fakeTray(t)
+
+	var tracked int
+
+	for _, step := range []struct {
+		cmd   int
+		errs  []string
+		infos []string
+	}{
+		{0, nil, []string{"finished 1"}},
+		// Open log without a log: its box first.
+		{idLog, []string{noLogText}, []string{"finished 1", "finished 2"}},
+	} {
+		menuTray.track = func(uintptr) int {
+			tracked++
+			if tracked > 2 {
+				t.Fatal("a click opened the menu inside the menu")
+			}
+
+			menuTray.wndProc(0, wmTray, 0, wmLButtonUp)
+			menuTray.report("finished "+strconv.Itoa(tracked), false)
+			menuTray.wndProc(0, wmNote, 0, 0)
+
+			if len(screen.infos) != tracked-1 {
+				t.Errorf("a box opened inside the menu: %q", screen.infos)
+			}
+
+			return step.cmd
+		}
+
+		menuTray.wndProc(0, wmTray, 0, wmRButtonUp)
+
+		if !slices.Equal(screen.errs, step.errs) || !slices.Equal(screen.infos, step.infos) ||
+			menuTray.modal {
+			t.Errorf("command %d: errors %q, information %q, modal %v",
+				step.cmd, screen.errs, screen.infos, menuTray.modal)
+		}
+	}
+
+	if tracked != 2 {
+		t.Errorf("menu shown %d times, want 2", tracked)
+	}
+}
+
+// MSFS closing, with -auto, closes Quit, and the next tick quits; so does
+// WM_CLOSE. A note held for a box open then is only logged.
+func TestQuit(t *testing.T) {
+	t.Parallel()
+
+	closed := make(chan struct{})
+	close(closed)
+
+	for _, tc := range []struct {
+		name string
+		quit func(*tray)
+	}{
+		{"Quit closed", func(q *tray) {
+			q.opts.Quit = closed
+			q.wndProc(0, wmTimer, timerID, 0)
+		}},
+		{"WM_CLOSE", func(q *tray) { q.wndProc(0, wmClose, 0, 0) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			quitting, screen, logs := fakeTray(t)
+
+			// A tick with Quit open only refreshes.
+			quitting.opts.Quit = make(chan struct{})
+			quitting.tick()
+
+			screen.during = func() {
+				quitting.report("finished", false)
+				quitting.showNote()
+				tc.quit(quitting)
+			}
+
+			quitting.showError("a box")
+
+			if screen.quits != 1 || !quitting.quitting || len(screen.infos) != 0 {
+				t.Errorf("quit %d times, quitting %v, information %q",
+					screen.quits, quitting.quitting, screen.infos)
+			}
+
+			if got := logs.String(); !strings.Contains(got, "tray: not shown, quitting: finished") {
+				t.Errorf("log %q", got)
+			}
+		})
 	}
 }
 
@@ -606,6 +787,66 @@ func TestIconRedrawn(t *testing.T) {
 	}
 
 	trayIcon.destroyIcons()
+}
+
+var errNoIcon = errors.New("no icon")
+
+// Icons that can't be drawn anew after a change of scaling are logged,
+// and the old ones kept, at the old size, so that the next change tries
+// again; nothing is sent.
+func TestIconsNotRedrawn(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, logs := shellTray(t, shell)
+
+	trayIcon.refresh()
+	shell.take()
+
+	trayIcon.drawIcon = func(*image.NRGBA) (uintptr, error) { return 0, errNoIcon }
+	trayIcon.iconSize = -1 // as drawn before a change
+
+	trayIcon.scalingMaybeChanged()
+
+	if got := shell.take(); got != "" || trayIcon.iconSize != -1 {
+		t.Errorf("calls %q, size %d", got, trayIcon.iconSize)
+	}
+
+	if got := logs.String(); !strings.Contains(got, "tray: icons: no icon") {
+		t.Errorf("log %q", got)
+	}
+}
+
+// TaskbarCreated, Explorer restarted, draws the icons anew and adds the
+// icon again.
+func TestTaskbarCreated(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	var drawn int
+
+	trayIcon.drawIcon = func(*image.NRGBA) (uintptr, error) {
+		drawn++
+
+		return uintptr(drawn), nil // a handle never destroyed here
+	}
+
+	trayIcon.refresh()
+	shell.take()
+
+	const taskbarCreated = 0xC123
+
+	trayIcon.taskbarCreated = taskbarCreated
+
+	if r := trayIcon.wndProc(0, taskbarCreated, 0, 0); r != 0 {
+		t.Errorf("wndProc: %d", r)
+	}
+
+	if got := shell.take(); got != "add" || drawn != len(kinds()) {
+		t.Errorf("calls %q, %d icons drawn", got, drawn)
+	}
 }
 
 // A balloon that failed while the icon is there is tried again at the next

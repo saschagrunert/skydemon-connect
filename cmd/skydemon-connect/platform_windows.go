@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"syscall"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -20,6 +21,16 @@ import (
 // tempDirText is shown when the exe runs from inside an archive.
 const tempDirText = "SkyDemonConnect is running from inside the zip or a temporary folder." +
 	` Extract the zip to a folder of its own first, e.g. %LOCALAPPDATA%\Programs\SkyDemonConnect.`
+
+const (
+	// instanceWait is how long a start by MSFS waits for another copy to
+	// end, as one does for up to routesWait after MSFS closed, while it
+	// updates the plugin: MSFS started again meanwhile would otherwise
+	// find it still running and start none. instancePoll is how often it
+	// is asked.
+	instanceWait = routesWait + 5*time.Second
+	instancePoll = 250 * time.Millisecond
+)
 
 // prepare restricts where DLLs are loaded from, before anything, e.g. the
 // -help message box, loads one, and returns why it couldn't.
@@ -45,7 +56,12 @@ func run(c *config) int {
 	// One instance only: a double-click and exe.xml would otherwise both
 	// send. Checked before the log is opened, so as not to touch the
 	// running instance's log.
-	if win.AlreadyRunning() {
+	wait := time.Duration(0)
+	if c.auto {
+		wait = instanceWait
+	}
+
+	if !gone(win.AlreadyRunning, wait, instancePoll) {
 		switch {
 		case c.auto:
 			// Started by MSFS, so silently: a log of its own says why
@@ -64,13 +80,13 @@ func run(c *config) int {
 	// Run from inside the zip, the DLL is missing and "Start with MSFS"
 	// would write a path that is gone tomorrow.
 	if insideArchive(filepath.Dir(exe)) {
-		win.ShowError(tempDirText)
+		notStarted(tempDirText, c.auto, exe)
 
 		return exitError
 	}
 
 	if c.console {
-		return runConsoleWindow(c)
+		return runConsoleWindow(c, exe)
 	}
 
 	return runTray(c, exe)
@@ -79,14 +95,24 @@ func run(c *config) int {
 // logAlreadyRunning logs, to a log of this process's own, that another
 // copy runs, which an -auto start doesn't show.
 func logAlreadyRunning(exe string) {
-	f := openOwnLog(logDirs(exe)...)
-	if f == nil {
-		return
+	logOwnf(logDirs(exe), "SkyDemonConnect %s: another copy is running; exiting", version)
+}
+
+// notStarted tells why the app didn't start, text: in a box, or, started
+// by MSFS (auto), in a log of this process's own, see showUnlessLogged.
+func notStarted(text string, auto bool, exe string) {
+	showUnlessLogged(text, auto && logNotStarted(text, logDirs(exe)...))
+}
+
+// showUnlessLogged shows the error text in a box, unless logged: MSFS
+// started the app, and a log has it. A box would wait unseen at the sim's
+// start, and keep the single-instance mutex, so that MSFS's next start
+// would find the app still running. Without any log, the box shows all
+// the same: nothing else would tell.
+func showUnlessLogged(text string, logged bool) {
+	if !logged {
+		win.ShowError(text)
 	}
-
-	newLogger(f).Printf("SkyDemonConnect %s: another copy is running; exiting", version)
-
-	_ = f.Close()
 }
 
 // addrInUse reports whether err is of a port another program listens on:
@@ -117,11 +143,12 @@ func onSessionEnd(fn func()) error {
 }
 
 // runConsoleWindow runs the console mode in a console window of its own.
-// Errors are shown in a message box too: the window closes on exit.
-func runConsoleWindow(c *config) int {
+// Errors are shown in a message box too, the window closes on exit, or,
+// started by MSFS, logged, see notStarted.
+func runConsoleWindow(c *config, exe string) int {
 	out, err := win.Console()
 	if err != nil {
-		win.ShowError(err.Error())
+		notStarted(err.Error(), c.auto, exe)
 
 		return exitError
 	}
@@ -134,7 +161,7 @@ func runConsoleWindow(c *config) int {
 
 	err = runConsoleUntilInterrupt(c, out)
 	if err != nil {
-		win.ShowError(err.Error())
+		notStarted(err.Error(), c.auto, exe)
 
 		return exitError
 	}
@@ -144,15 +171,15 @@ func runConsoleWindow(c *config) int {
 
 // logDirs are where the log goes: next to the exe, as when started via
 // exe.xml the working directory is MSFS's, or in a read-only folder to
-// %LOCALAPPDATA%.
+// appDir, in %LOCALAPPDATA%.
 func logDirs(exe string) []string {
 	var dirs []string
 	if exe != "" {
 		dirs = append(dirs, filepath.Dir(exe))
 	}
 
-	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		dirs = append(dirs, filepath.Join(local, "SkyDemonConnect"))
+	if dir := appDir(); dir != "" {
+		dirs = append(dirs, dir)
 	}
 
 	return dirs
@@ -186,7 +213,7 @@ func runTray(c *config, exe string) int {
 	r, err := startWatched(context.Background(), c, simconnect.Run, runRoutes, l)
 	if err != nil {
 		l.Printf("startup: %v", err)
-		win.ShowError(err.Error())
+		showUnlessLogged(err.Error(), c.auto && logFile != nil)
 
 		return exitError
 	}
@@ -196,7 +223,7 @@ func runTray(c *config, exe string) int {
 	if err != nil {
 		l.Printf("tray: %v", err)
 		r.stop() // nothing is sent while the error shows
-		win.ShowError(trayFailedText(err, logPath))
+		showUnlessLogged(trayFailedText(err, logPath), c.auto && logFile != nil)
 
 		return exitError
 	}
@@ -228,7 +255,8 @@ func trayOptions(c *config, r *running, exe, logPath string, l *log.Logger) *tra
 
 // reportUsage tells of a wrong option. Started by MSFS (-auto), where a box
 // would wait unseen at the sim's start, it goes to a log of this process's
-// own instead, unless none can be written.
+// own instead, unless none can be written. It comes before the
+// single-instance mutex is taken: a box doesn't keep it.
 func reportUsage(text string, auto bool) {
 	exe, err := os.Executable()
 	if err != nil {

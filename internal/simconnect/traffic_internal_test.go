@@ -58,7 +58,7 @@ func trafficBlock(t *testing.T, v [numTrafficFloats]float64, atcID string) []byt
 func msgTraffic(request, object, entry, outOf uint32, data []byte) []byte {
 	defineCount := uint32(0)
 	if data != nil {
-		defineCount = uint32(len(trafficVars()))
+		defineCount = numTrafficVars
 	}
 
 	var b []byte
@@ -631,5 +631,58 @@ func TestTrafficDataShortLogged(t *testing.T) {
 
 	if want = "traffic="; r.String() != want {
 		t.Errorf("events %q, want %q", r.String(), want)
+	}
+}
+
+// An answer of another definition, one too short for its header, and any
+// without a traffic handler, as with -no-traffic, are left alone: nothing
+// is kept, handed on or logged.
+func TestTrafficDataIgnored(t *testing.T) {
+	t.Parallel()
+
+	block := trafficBlock(t, trafficFloats(), "DLH4AB")
+	other := msgTraffic(firstAircraft, 7, 1, 1, block)
+	binary.LittleEndian.PutUint32(other[defineIDOffset:], defineID)
+
+	for _, tc := range []struct {
+		name    string
+		msg     []byte
+		handler bool
+	}{
+		{"another definition", other, true},
+		{"too short", msgTraffic(firstAircraft, 7, 1, 1, block)[:dataOffset-1], true},
+		{"no handler", msgTraffic(firstAircraft, 7, 1, 1, block), false},
+	} {
+		var r trafficRecorder
+
+		l, out := testutil.Logger()
+		c := &fakeConn{onTraffic: func(_ *fakeConn, request, objectType, radius uint32) {
+			r.ask(request, objectType, radius)
+		}}
+		d := &dispatcher{log: l, h: r.handlers(), connected: true}
+
+		// Asked, so that an answer would count.
+		trafficTick(c, d, time.Now())
+
+		if !tc.handler {
+			d.h.Traffic = nil
+		}
+
+		d.trafficData(tc.msg)
+
+		if got := d.traffic.all(); len(got) != 0 || r.String() != "" || out.String() != "" ||
+			len(r.asks) != 2 {
+			t.Errorf("%s: traffic %+v, events %q, log %q, asked %q",
+				tc.name, got, r.String(), out.String(), r.asks)
+		}
+	}
+}
+
+// The traffic definition has as many variables as numTrafficVars counts.
+func TestNumTrafficVars(t *testing.T) {
+	t.Parallel()
+
+	if n := len(trafficVars()); n != numTrafficVars {
+		t.Errorf("%d variables, numTrafficVars is %d", n, numTrafficVars)
 	}
 }
