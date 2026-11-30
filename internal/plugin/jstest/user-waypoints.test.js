@@ -65,7 +65,7 @@ function frameworkParts() {
 /** The G1000 plugin's scope, with garminsdk as the framework's. */
 function g1000(garminsdk) {
   return load(
-    "SkyDemonConnect/G1000/route-plugin.js",
+    "SkyDemonConnect/route-plugin.js",
     {
       console: quietConsole().console,
       SimVar: simVar({}),

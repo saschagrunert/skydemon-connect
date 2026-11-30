@@ -77,7 +77,7 @@ const readonly = (...names) =>
 
 export default [
   {
-    // The G1000 plugin and the EFB app: plain scripts of the sim's
+    // The route plugin and the EFB app: plain scripts of the sim's
     // browser engine, which is ES2017, with its globals.
     files: ["internal/plugin/package/**/*.js"],
     languageOptions: {

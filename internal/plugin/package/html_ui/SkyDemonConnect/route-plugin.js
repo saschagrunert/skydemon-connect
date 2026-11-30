@@ -1,15 +1,20 @@
 /**
- * SkyDemonConnect's G1000 route plugin.
+ * SkyDemonConnect's route plugin.
  *
- * A global plugin for the MFD of Working Title's G1000 NXi, both versions in
- * MSFS 2024: v2 (target AS1000v2_MFD) and v1, the copy of MSFS 2020's
- * (AS1000_MFD). Every few seconds it asks SkyDemonConnect on this PC for the
- * route last saved in SkyDemon, and loads it into the active flight plan: on
- * the ground near its start right away, otherwise, if saved during the
- * flight, after asking.
+ * A global plugin for Working Title's Garmin avionics in MSFS 2024: the MFD
+ * of the G1000 NXi, both versions, v2 (target AS1000v2_MFD) and v1, the
+ * copy of MSFS 2020's (AS1000_MFD); a GTC of the G3000 (WTG3000v2_GTC), the
+ * left one that controls the MFD; and the first display of a G3X Touch
+ * without an external navigator (G3XTouchv2). Every few seconds it asks
+ * SkyDemonConnect on this PC for the route last saved in SkyDemon, and
+ * loads it into the active flight plan: on the ground near its start
+ * right away, otherwise, if saved during the flight, after asking. The G1000 is the one meant where the
+ * comments say the G1000 or its MFD: the others do the same, but where an
+ * avionics' part says otherwise, see avionicsOf.
  *
- * Plain JavaScript on purpose: it uses the avionics framework the G1000
- * already loaded (window.msfssdk, window.garminsdk), so it needs no build.
+ * Plain JavaScript on purpose: it uses the avionics framework the avionics
+ * already loaded (window.msfssdk, window.garminsdk, and the G3X Touch's
+ * window.g3xtouch), so it needs no build.
  */
 (function () {
   "use strict";
@@ -118,6 +123,243 @@
   };
   const AT = sdk.AltitudeRestrictionType ? sdk.AltitudeRestrictionType.At : 1;
   const LEG = sdk.LegType || {};
+  // The G3X Touch's own part of the framework, with its route loader.
+  const g3x = window.g3xtouch;
+  // The key of the message dialog of the G3000's GTC, GtcViewKeys's, and of
+  // the G3X Touch, UiViewKeys's, and the G3X Touch's layer of popups,
+  // UiViewStackLayer.Overlay.
+  const DIALOG_KEY = "MessageDialog1";
+  const OVERLAY_LAYER = "Overlay";
+  // The flight plan the routes go to, Fms.PRIMARY_PLAN_INDEX.
+  const PRIMARY_PLAN = 0;
+  // A batch of changes another instrument opened is taken as closed after
+  // this, should its close be missed: as long as one of the plugin's own
+  // loads may take, LOAD_MS.
+  const SYNCED_BATCH_MS = 60000;
+
+  /**
+   * Asks with the message dialog of the G3000's GTC or the G3X Touch, which
+   * open opens in the view stack shown, as a view entry whose ref takes a
+   * request, see GtcMessageDialog and UiMessageDialog: a function of the
+   * question's text, which returns whether LOAD was chosen, false for KEEP
+   * and for a question closed or replaced. stack names the view stack
+   * shown, e.g. the GTC's of its control mode: a question while one of
+   * ours is still open there asks in its dialog, as the avionics throw on
+   * a popup opened twice in a stack, and a request ends the one before,
+   * as replaced. One still open in another stack, e.g. of the GTC's MFD
+   * mode after the pilot changed to its PFD mode, keeps the question
+   * before, which no longer loads anything: see askIn.
+   */
+  function dialogAsker(open, stack = () => "") {
+    // Our dialogs open, by their stack: { entry, seq }, seq that of the
+    // question last asked in it.
+    const shown = new Map();
+    let asked = 0;
+    return (text) => {
+      const seq = ++asked;
+      const key = String(stack());
+      let held = shown.get(key);
+      if (!held) {
+        held = { entry: open(), seq };
+        shown.set(key, held);
+      }
+      held.seq = seq;
+      const done = () => {
+        if (shown.get(key) === held && held.seq === seq) {
+          shown.delete(key);
+        }
+      };
+      let answer;
+      try {
+        answer = held.entry.ref.request({
+          message: text,
+          showRejectButton: true,
+          acceptButtonLabel: "LOAD",
+          rejectButtonLabel: "KEEP",
+        });
+      } catch (e) {
+        done();
+        throw e;
+      }
+      return Promise.resolve(answer).then(
+        (result) => {
+          done();
+          return !!result && !result.wasCancelled && result.payload === true;
+        },
+        (e) => {
+          done();
+          throw e;
+        },
+      );
+    };
+  }
+
+  /**
+   * The view stack a G3000 GTC shows, gtc's GtcService, which opens its
+   * popups there: one for each of its control modes, the MFD's for each
+   * display pane. The GTC keys them by the pane it wants to control,
+   * its private desiredDisplayPane, see getCurrentMainViewStackKey, which
+   * selectedDisplayPane is too, but while no pane is selected, -1.
+   */
+  function gtcStack(gtc) {
+    const get = (sub) =>
+      sub && typeof sub.get === "function" ? sub.get() : "";
+    const mode = get(gtc.activeControlMode);
+    if (mode !== "MFD") {
+      return mode;
+    }
+    const selected = get(gtc.selectedDisplayPane);
+    const pane =
+      selected === "" || selected === -1
+        ? get(gtc.desiredDisplayPane)
+        : selected;
+    return mode + pane;
+  }
+
+  /**
+   * The avionics a plugin runs in, told by its binder, which each fills
+   * with parts of its own, the G1000 without one too:
+   * - name, as the pilot's messages call it;
+   * - client, the query parameter client of its requests, by which
+   *   SkyDemonConnect tells the EFB app which avionics load the routes,
+   *   "" for the G1000's, which send none;
+   * - here, whether this instrument loads the routes: the avionics load
+   *   the plugin into each of theirs of its target, but one loads them,
+   *   and why, should none of them, else "";
+   * - loads, whether it can: the framework has its route loader;
+   * - fms(binder), the FMS of the flight plan the routes go to;
+   * - scope and loader(fms), the user waypoints' scope, see userIcao, and
+   *   the route loader of the EFB's routes: see loadV2;
+   * - altitudes, whether the levels go to the avionics' VNAV, see
+   *   setLevels;
+   * - ask(text), the question in a dialog, see dialogAsker; the G1000's,
+   *   null, asks its own way, see ask;
+   * - elsewhere, whether the avionics load routes of their own, e.g. the
+   *   EFB's, in another instrument, whose changes to the flight plan the
+   *   loads wait for too: see idle.
+   */
+  function avionicsOf(binder) {
+    const b = binder || {};
+    const garminLoader = (fms) =>
+      new garmin.GarminPrimaryFlightPlanRouteLoader(fms, {
+        allowRnpArApproaches: false,
+      });
+    const hasGarminLoader = !!(
+      garmin && garmin.GarminPrimaryFlightPlanRouteLoader
+    );
+    if (b.gtcService) {
+      const gtc = b.gtcService;
+      return {
+        name: "G3000",
+        client: "g3000",
+        // The GTC that controls the MFD, whose flight plan it is, on the
+        // left: of two horizontal ones, as in the TBM 930, the pilot's; of
+        // four vertical ones, the left of the MFD's two. Its MFD loads the
+        // EFB's routes, which the GTC's flight planner and facility
+        // repository are synced with.
+        here: !!gtc.hasMfdMode && gtc.displayPaneControlIndex === 1,
+        why: "",
+        loads: hasGarminLoader,
+        fms: (bb) => bb.fms,
+        scope: "G3K",
+        loader: garminLoader,
+        altitudes: true,
+        ask: dialogAsker(
+          () => gtc.openPopup(DIALOG_KEY),
+          () => gtcStack(gtc),
+        ),
+        elsewhere: true,
+      };
+    }
+    if (b.uiService && b.fms && b.fms.internalFms) {
+      const ui = b.uiService;
+      const fmsConfig = b.config && b.config.fms;
+      const external = !!fmsConfig && fmsConfig.externalFplSourceCount > 0;
+      return {
+        name: "G3X Touch",
+        client: "g3x",
+        // The first display, the primary one, which loads the EFB's
+        // routes into its internal flight plan. That one has no VNAV: its
+        // FMS, unlike an external navigator's, has no vertical path
+        // calculator, and nothing in the G3X Touch sets its altitudes.
+        // Not one with an external navigator, e.g. a GNS 430 or a GTN,
+        // whose flight plan it may fly: the EFB app sends that one the
+        // routes, while the route plugin asking would stop it.
+        here: !!b.fms.internalFms.isPrimary && !external,
+        why: external
+          ? "its flight plans may come from another navigator, which the " +
+            "EFB app sends the routes"
+          : "",
+        loads: !!(g3x && g3x.G3XInternalPrimaryFlightPlanRouteLoader),
+        fms: (bb) => bb.fms.internalFms,
+        scope: "G3X",
+        loader: () => new g3x.G3XInternalPrimaryFlightPlanRouteLoader(b.fms),
+        altitudes: false,
+        ask: dialogAsker(() => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY)),
+        elsewhere: false,
+      };
+    }
+    return {
+      name: "G1000",
+      client: "",
+      here: true,
+      why: "",
+      loads: true,
+      fms: (bb) => bb.fms,
+      scope: "NXI",
+      loader: garminLoader,
+      altitudes: true,
+      ask: null,
+      elsewhere: false,
+    };
+  }
+
+  /**
+   * Whether a batch of changes to fms's primary flight plan is open in
+   * another instrument, as its flight planner tells: an open batch shows
+   * in the plan's batch stack only in the instrument that opened it, see
+   * idle. Undefined events, as of an older framework, tell none. A close
+   * missed, e.g. as that instrument reloaded, would hold up every load:
+   * the plan deleted, a batch open for SYNCED_BATCH_MS, and clear(), for
+   * a new flight, end them.
+   */
+  function syncedBatches(fms) {
+    // The open batches' times opened, by their UUID.
+    const open = new Map();
+    const planner = fms && fms.flightPlanner;
+    const busy = () => {
+      const now = Date.now();
+      for (const [uuid, at] of open) {
+        if (now - at > SYNCED_BATCH_MS) {
+          open.delete(uuid);
+        }
+      }
+      return open.size > 0;
+    };
+    busy.clear = () => open.clear();
+    if (!planner || typeof planner.onEvent !== "function") {
+      return busy;
+    }
+    const ours = (e) => !!e && e.planIndex === PRIMARY_PLAN;
+    const track = (opened) => (e) => {
+      if (!ours(e) || !e.isSynced || !e.batch) {
+        return;
+      }
+      if (opened) {
+        open.set(e.batch.uuid, Date.now());
+      } else {
+        open.delete(e.batch.uuid);
+      }
+    };
+    planner.onEvent("fplBatchOpened").handle(track(true));
+    planner.onEvent("fplBatchClosed").handle(track(false));
+    planner.onEvent("fplDeleted").handle((e) => {
+      if (ours(e)) {
+        open.clear();
+      }
+    });
+    return busy;
+  }
 
   let messageTimer;
 
@@ -1095,11 +1337,12 @@
   }
 
   /**
-   * v2: hands the route to the loader the G1000 uses for the EFB's Send to
-   * Avionics, as a route the EFB could have sent. Once current says the
-   * load no longer counts, as it took too long or a newer load or flight
-   * took over, it starts nothing more; once taken says the latter, it
-   * leaves the user waypoints to that, else keeps or puts them back.
+   * v2: hands the route to the loader the avionics, the G1000 unless
+   * given, use for the EFB's Send to Avionics, as a route the EFB could
+   * have sent: see avionicsOf. Once current says the load no longer
+   * counts, as it took too long or a newer load or flight took over, it
+   * starts nothing more; once taken says the latter, it leaves the user
+   * waypoints to that, else keeps or puts them back.
    */
   async function loadV2(
     fms,
@@ -1107,6 +1350,7 @@
     plan,
     current = () => true,
     taken = () => false,
+    avionics = avionicsOf(),
   ) {
     const R = sdk.FlightPlanRouteUtils;
     checkUsers(plan);
@@ -1125,10 +1369,10 @@
 
     // The user waypoints are ours, not the loader's, which would name
     // them by a prefix and number alone: see userPrefix. In the scope of
-    // the G1000's own, so that its map shows them. They are added before
-    // the loader empties the flight plan: those they replace are kept for
-    // a load refused, or one that throws.
-    const users = userFacilities(fms, plan, "NXI");
+    // the avionics' own, so that their map shows them. They are added
+    // before the loader empties the flight plan: those they replace are
+    // kept for a load refused, or one that throws.
+    const users = userFacilities(fms, plan, avionics.scope);
     const old = [];
     for (const fac of users) {
       old.push(await facility(fms.facLoader, sdk.FacilityType.USR, fac.icao));
@@ -1149,15 +1393,12 @@
         r.enroute.push(leg);
       }
 
-      const loader = new garmin.GarminPrimaryFlightPlanRouteLoader(fms, {
-        allowRnpArApproaches: false,
-      });
-      ok = await loader.loadRoute(r);
+      ok = await avionics.loader(fms).loadRoute(r);
     } finally {
       if (taken()) {
         noteUsers(users);
       } else if (ok === true) {
-        keepLoadedUsers(fms, users, "NXI");
+        keepLoadedUsers(fms, users, avionics.scope);
       } else {
         putBack(fms, users, old);
       }
@@ -1491,8 +1732,41 @@
 
   class SkyDemonConnectRoutePlugin extends sdk.AvionicsPlugin {
     onInstalled() {
+      this.avionics = avionicsOf(this.binder);
+      const avionics = this.avionics.name;
+      if (!this.avionics.here) {
+        console.log(
+          "[SkyDemonConnect] route plugin not run here: " +
+            (this.avionics.why ||
+              "another of the " + avionics + "'s instruments loads the routes"),
+        );
+        return;
+      }
+      if (!this.avionics.loads) {
+        console.error(
+          "[SkyDemonConnect] no route loader in the " +
+            avionics +
+            ", plugin not run",
+        );
+        return;
+      }
+      // The G1000 v1 has no route loader: see loadV1. The others are v2.
       this.version =
-        garmin && garmin.GarminPrimaryFlightPlanRouteLoader ? "v2" : "v1";
+        avionics !== "G1000" ||
+        (garmin && garmin.GarminPrimaryFlightPlanRouteLoader)
+          ? "v2"
+          : "v1";
+      // The requests name the avionics, but for the G1000's.
+      this.url =
+        ROUTE_URL +
+        (this.avionics.client
+          ? "&client=" + encodeURIComponent(this.avionics.client)
+          : "");
+      // Whether another instrument changes the flight plan as a whole:
+      // see idle.
+      this.busy = this.avionics.elsewhere
+        ? syncedBatches(this.fms())
+        : () => false;
       // lastId is the route last loaded or asked about, pending the one a
       // dialog asks about. asked counts the dialogs opened, so that only
       // the latest one's answer loads pending.
@@ -1546,7 +1820,8 @@
       this.ownPlan = null;
       this.ownLoaded = this.ownSettled();
       console.log(
-        "[SkyDemonConnect] route plugin installed in the G1000 " + this.version,
+        "[SkyDemonConnect] route plugin installed in the " +
+          (avionics === "G1000" ? "G1000 " + this.version : avionics),
       );
       // startLate: the flight's start wasn't seen within START_MS.
       // loadedPlan is the route last loaded, { id, plan }, plan as
@@ -1566,6 +1841,33 @@
         })
         .then(() => sleep(AFTER_START_MS))
         .then(() => this.poll());
+    }
+
+    // The G3000's GTC calls these of each of its plugins, the G3X Touch
+    // onInit, as their abstract plugins have them: none does anything.
+    onInit() {}
+
+    registerGtcViews() {}
+
+    getKnobStateOverrides() {
+      return null;
+    }
+
+    getLabelBarHandlers() {
+      return null;
+    }
+
+    onGtcInteractionEvent() {
+      return false;
+    }
+
+    /**
+     * The FMS of the flight plan the routes go to, see avionicsOf, null
+     * without.
+     */
+    fms() {
+      const binder = this.binder;
+      return binder && binder.fms ? this.avionics.fms(binder) || null : null;
     }
 
     /**
@@ -1611,10 +1913,10 @@
     async ownSettled() {
       const flight = this.flight;
       await ownRouteLoaded(this.version);
-      const fms = this.binder && this.binder.fms;
+      const fms = this.fms();
       try {
         if (fms && fms.hasPrimaryFlightPlan()) {
-          await idle(fms);
+          await idle(fms, this.busy);
           if (this.flight === flight) {
             this.ownPlan = planSignature(fms);
           }
@@ -1704,6 +2006,9 @@
       this.loadedPlan = null;
       this.ownPlan = null;
       this.kept.clear();
+      if (this.busy.clear) {
+        this.busy.clear();
+      }
       this.ownLoaded = this.ownSettled();
     }
 
@@ -1742,7 +2047,7 @@
       if (running) {
         return running;
       }
-      const fms = this.binder && this.binder.fms;
+      const fms = this.fms();
       const points = route.points;
       const last = points[points.length - 1];
       if (
@@ -1799,7 +2104,7 @@
       const flight = this.flight;
       let resp;
       try {
-        resp = await fetchWithin(ROUTE_URL);
+        resp = await fetchWithin(this.url);
       } catch (e) {
         this.down(e, NO_ANSWER_TEXT);
         return RETRY_MS;
@@ -1851,7 +2156,11 @@
             route,
             this.nameOf(route) +
               " not offered (" +
-              pilotText(e, "G1000 error", "MSFS didn't answer") +
+              pilotText(
+                e,
+                this.avionics.name + " error",
+                "MSFS didn't answer",
+              ) +
               ")",
           );
         }
@@ -1879,7 +2188,7 @@
       this.failures++;
       if (this.failures === 1) {
         console.log(
-          "[SkyDemonConnect] no route from " + ROUTE_URL + ": " + errorText(e),
+          "[SkyDemonConnect] no route from " + this.url + ": " + errorText(e),
         );
       }
       if (this.failures === DOWN_POLLS) {
@@ -1989,6 +2298,10 @@
       // dialog's answer counts.
       this.pending = route;
       const seq = ++this.asked;
+      if (this.avionics.ask) {
+        this.askIn(route, seq);
+        return;
+      }
 
       const views = this.binder.viewService;
       if (!views) {
@@ -2044,6 +2357,39 @@
       } else {
         setTimeout(done, DIALOG_MS);
       }
+    }
+
+    /**
+     * ask for the G3000 and the G3X Touch, as the dialog seq: their
+     * dialog's request ends with an answer, also when it is closed, and
+     * a newer question in it ends the one before, see dialogAsker. One
+     * that fails to open throws, as the G1000's does.
+     */
+    askIn(route, seq) {
+      const answer = this.avionics.ask(
+        "Load the SkyDemon route " +
+          this.nameOf(route) +
+          "?\nIt replaces the active flight plan.",
+      );
+      const done = () => {
+        const latest = this.asked === seq ? this.pending : null;
+        if (this.asked === seq) {
+          this.pending = null;
+        }
+        return latest;
+      };
+      answer.then(
+        (accept) => {
+          const latest = done();
+          if (accept && latest) {
+            this.load(latest);
+          }
+        },
+        (e) => {
+          done();
+          console.error("[SkyDemonConnect] no answer: " + errorText(e));
+        },
+      );
     }
 
     /**
@@ -2128,7 +2474,7 @@
           throw late;
         }
 
-        const fms = this.binder.fms;
+        const fms = this.fms();
         if (!fms || !fms.hasPrimaryFlightPlan()) {
           this.failed(route, name + " not loaded (no flight plan)", !unasked);
           return;
@@ -2141,7 +2487,7 @@
           return;
         }
 
-        await idle(fms);
+        await idle(fms, this.busy);
         if (gone()) {
           return;
         }
@@ -2170,7 +2516,7 @@
         const taken = () => run.taken;
         const loading =
           this.version === "v2"
-            ? loadV2(fms, route, plan, current, taken)
+            ? loadV2(fms, route, plan, current, taken, this.avionics)
             : loadV1(fms, route, plan, current);
         left.loading = loading;
         this.inLoader = within(loading, LOADER_MS).catch(() => {});
@@ -2182,7 +2528,11 @@
         }
         if (ok !== true && typeof ok !== "number") {
           this.leftBy(route, left);
-          this.failed(route, name + " not loaded (G1000 refused it)", !unasked);
+          this.failed(
+            route,
+            name + " not loaded (" + this.avionics.name + " refused it)",
+            !unasked,
+          );
           return;
         }
 
@@ -2194,8 +2544,11 @@
         if (typeof ok === "number") {
           without.push(count(ok, "point"));
         }
+        // The G3X Touch's flight plan takes none: see avionicsOf.
         try {
-          const { missing, dropped } = setLevels(fms, route, plan);
+          const { missing, dropped } = this.avionics.altitudes
+            ? setLevels(fms, route, plan)
+            : { missing: 0, dropped: 0 };
           if (missing + dropped > 0) {
             without.push(count(missing + dropped, "altitude"));
           }
@@ -2227,14 +2580,17 @@
         // Saving it again doesn't help.
         if (e && e.tooMany) {
           this.failedSave = saveOf(route);
-          message(name + " has too many points for the G1000", true);
+          message(
+            name + " has too many points for the " + this.avionics.name,
+            true,
+          );
           return;
         }
         this.failed(
           route,
           name +
             " not loaded (" +
-            pilotText(e, "G1000 error", "MSFS didn't answer") +
+            pilotText(e, this.avionics.name + " error", "MSFS didn't answer") +
             ")",
           !unasked,
         );
@@ -2357,10 +2713,11 @@
 
   /**
    * Waits while the flight plan is being changed as a whole, e.g. by a
-   * route the G1000 loads, for IDLE_MS at most: v2 refuses to load a route
+   * route the G1000 loads, or, as busy says, in another instrument, see
+   * syncedBatches, for IDLE_MS at most: v2 refuses to load a route
    * meanwhile.
    */
-  async function idle(fms) {
+  async function idle(fms, busy = () => false) {
     const until = Date.now() + IDLE_MS;
     while (Date.now() < until) {
       const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
@@ -2369,7 +2726,7 @@
       }
       // Undefined without an open batch.
       const batches = fpl.getBatchStack();
-      if (!batches || batches.length === 0) {
+      if ((!batches || batches.length === 0) && !busy()) {
         return;
       }
       await sleep(IDLE_POLL_MS);

@@ -1,7 +1,10 @@
 package plugin
 
 import (
+	"encoding/xml"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,8 +40,11 @@ func TestScriptsMatchServer(t *testing.T) {
 	}
 
 	for path, want := range map[string][]string{
-		g1000Script: append([]string{
+		routeScript: append([]string{
 			base + routeserver.RoutePath + "?" + routeserver.PluginParam + `=" + encodeURIComponent(PLUGIN_ID)`,
+			`"&` + routeserver.ClientParam + `="`,
+			`client: "` + routeserver.ClientG3000 + `",`,
+			`client: "` + routeserver.ClientG3X + `",`,
 		}, both...),
 		efbScript: append([]string{
 			base + routeserver.RoutePath + "?" + routeserver.ClientParam + "=" +
@@ -62,7 +68,7 @@ func TestScriptsMatchServer(t *testing.T) {
 // numberRE finds a script's constant of a number, e.g. const POLL_MS = 3000;.
 var numberRE = regexp.MustCompile(`(?m)^\s*const ([A-Z_]+) = (\d+);$`)
 
-// The EFB app learns that the G1000 plugin asks for routes for as long as
+// The EFB app learns that the route plugin asks for routes for as long as
 // it asked within routeserver.G1000Fresh: longer than the plugin takes
 // between two requests, waiting POLL_MS after each and, when it offers a
 // route, NAME_MS at most for its name.
@@ -71,7 +77,7 @@ func TestG1000AsksWhileFresh(t *testing.T) {
 
 	consts := map[string]int{}
 
-	for _, match := range numberRE.FindAllStringSubmatch(script(t, g1000Script), -1) {
+	for _, match := range numberRE.FindAllStringSubmatch(script(t, routeScript), -1) {
 		n, err := strconv.Atoi(match[2])
 		if err != nil {
 			t.Fatal(err)
@@ -116,13 +122,14 @@ func number(t *testing.T, path, name string) int {
 	return 0
 }
 
-// The EFB app tells that a G1000 loads the routes by its requests: after
-// a flight has started, it asks for its first route only once the G1000
-// plugin asked, so as not to send one the G1000 is about to load.
+// The EFB app tells that the avionics load the routes by the route
+// plugin's requests: after a flight has started, it asks for its first
+// route only once the plugin asked, so as not to send one the avionics
+// are about to load.
 func TestEFBWaitsForG1000(t *testing.T) {
 	t.Parallel()
 
-	g1000 := number(t, g1000Script, "AFTER_START_MS")
+	g1000 := number(t, routeScript, "AFTER_START_MS")
 	efb := number(t, efbScript, "AFTER_START_MS")
 
 	if efb <= g1000 {
@@ -141,5 +148,41 @@ func TestEFBWaitsForOpening(t *testing.T) {
 	if want := int(routeserver.OpeningFor.Milliseconds()); efb < want {
 		t.Errorf("the EFB waits %d ms for a page to open, not the route server's %d ms",
 			efb, want)
+	}
+}
+
+// The avionics load the route plugin for the targets they ask the plugin
+// system for, as their sources have them: the G1000 NXi's MFD,
+// WTG1000_MFD.tsx's, and that of MSFS 2020's copy, the G3000's GTC,
+// WTG3000GtcInstrument.tsx's, and the G3X Touch's, G3XTouchFsInstrument's.
+func TestPluginTargets(t *testing.T) {
+	t.Parallel()
+
+	var list struct {
+		Plugins []struct {
+			Target string `xml:"target,attr"`
+			Path   string `xml:",chardata"`
+		} `xml:"Plugin"`
+	}
+
+	err := xml.Unmarshal([]byte(script(t, root+"/html_ui/Plugins/"+pluginsXML)), &list)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	paths := map[string]string{}
+	for _, p := range list.Plugins {
+		paths[p.Target] = p.Path
+	}
+
+	want := []string{"AS1000_MFD", "AS1000v2_MFD", "G3XTouchv2", "WTG3000v2_GTC"}
+	if got := slices.Sorted(maps.Keys(paths)); !slices.Equal(got, want) {
+		t.Errorf("targets %v, want %v", got, want)
+	}
+
+	for target, p := range paths {
+		if p != "coui://html_ui/"+routeScript[len(root+"/html_ui/"):] {
+			t.Errorf("%s: %s, not the route plugin", target, p)
+		}
 	}
 }

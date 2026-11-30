@@ -75,7 +75,7 @@ func TestInstall(t *testing.T) {
 		t.Errorf("ID %q, files say %q", ID(), id)
 	}
 
-	js := string(content["html_ui/SkyDemonConnect/G1000/route-plugin.js"])
+	js := string(content["html_ui/SkyDemonConnect/route-plugin.js"])
 	if strings.Contains(js, idPlaceholder) || !strings.Contains(js, `"`+id+`"`) {
 		t.Error("plugin without its ID")
 	}
@@ -159,7 +159,7 @@ func TestInstallUpdate(t *testing.T) {
 	}
 
 	// A changed file is replaced.
-	script := filepath.Join(target, "html_ui", "SkyDemonConnect", "G1000", "route-plugin.js")
+	script := filepath.Join(target, "html_ui", "SkyDemonConnect", "route-plugin.js")
 
 	err := os.WriteFile(script, []byte("old"), 0o600)
 	if err != nil {
@@ -386,12 +386,12 @@ func unstamp(t *testing.T, target, version string) {
 	}
 }
 
-// changeScript changes the G1000's script of the package in target, as
+// changeScript changes the route plugin's script of the package in target, as
 // another build's or a damaged one.
 func changeScript(t *testing.T, target string) {
 	t.Helper()
 
-	err := os.WriteFile(filepath.Join(target, filepath.FromSlash(g1000Script[len(root)+1:])),
+	err := os.WriteFile(filepath.Join(target, filepath.FromSlash(routeScript[len(root)+1:])),
 		[]byte("changed"), 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -403,7 +403,7 @@ func changeScript(t *testing.T, target string) {
 func changed(t *testing.T, target string) bool {
 	t.Helper()
 
-	b, _ := os.ReadFile(filepath.Join(target, filepath.FromSlash(g1000Script[len(root)+1:])))
+	b, _ := os.ReadFile(filepath.Join(target, filepath.FromSlash(routeScript[len(root)+1:])))
 
 	return string(b) == "changed"
 }
@@ -823,7 +823,7 @@ func TestReplaceRollsBack(t *testing.T) {
 		t.Fatal(r.Err)
 	}
 
-	script := filepath.Join(target, "html_ui", "SkyDemonConnect", "G1000", "route-plugin.js")
+	script := filepath.Join(target, "html_ui", "SkyDemonConnect", "route-plugin.js")
 
 	err := os.WriteFile(script, []byte("old"), 0o600)
 	if err != nil {
@@ -885,9 +885,10 @@ func TestPutBack(t *testing.T) {
 	putBack("", target, nil) // nothing to put back: no panic, no change
 }
 
-// The package's two scripts, by their path in the embedded files.
+// The package's two scripts, by their path in the embedded files: the
+// route plugin of the G1000, the G3000 and the G3X Touch, and the EFB app.
 const (
-	g1000Script = root + "/html_ui/SkyDemonConnect/G1000/route-plugin.js"
+	routeScript = root + "/html_ui/SkyDemonConnect/route-plugin.js"
 	efbScript   = root + "/html_ui/efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js"
 )
 
@@ -936,12 +937,12 @@ func shared(t *testing.T, path string) map[string][]string {
 	return out
 }
 
-// The parts the G1000 plugin and the EFB app share are the same code, so
+// The parts the route plugin and the EFB app share are the same code, so
 // that a change to one is made to both; their comments may differ.
 func TestSharedScripts(t *testing.T) {
 	t.Parallel()
 
-	g1000, efb := shared(t, g1000Script), shared(t, efbScript)
+	g1000, efb := shared(t, routeScript), shared(t, efbScript)
 
 	for _, name := range []string{"facilities", "helpers", "requests"} {
 		a, b := g1000[name], efb[name]

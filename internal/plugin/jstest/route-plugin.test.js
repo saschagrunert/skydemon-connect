@@ -60,7 +60,7 @@ function plugin(values, net, sdk, clock, globals) {
     "SkyDemonConnectRoutePlugin",
   ];
   const out = load(
-    "SkyDemonConnect/G1000/route-plugin.js",
+    "SkyDemonConnect/route-plugin.js",
     Object.assign(
       {
         console: quiet.console,

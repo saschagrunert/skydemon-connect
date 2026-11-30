@@ -1,17 +1,19 @@
 # SkyDemon routes in the avionics
 
 What happens to the route you last saved in SkyDemon on this PC: how
-SkyDemonConnect finds it and how it reaches the G1000, the TDS GTNXi, other
-avionics, the EFB app's pilot log with fuel and payload, VATSIM's flight
-plan form, SimBrief and MSFS's World Map, how its points can get names
-from openAIP, its towns from GeoNames and your user waypoints from
-SkyDemon, and how a SimBrief plan becomes a SkyDemon route.
+SkyDemonConnect finds it and how it reaches the G1000, the G3000, the G3X
+Touch, the TDS GTNXi, other avionics, the EFB app's pilot log with fuel
+and payload, VATSIM's flight plan form, SimBrief and MSFS's World Map, how
+its points can get names from openAIP, its towns from GeoNames and your
+user waypoints from SkyDemon, and how a SimBrief plan becomes a SkyDemon
+route.
 See also the [README](../README.md), the [reference](reference.md) and
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
 ## How the route gets there
 
-With the G1000:
+With the G1000 (the [G3000](#the-g3000) and the
+[G3X Touch](#the-g3x-touch) alike):
 
 1. Save the route in SkyDemon on this PC.
 2. Start the flight in MSFS. On the ground within 5 NM of the route's
@@ -45,11 +47,12 @@ Behind this are two parts:
   registration, and again when the aircraft is changed or added there.
   With `-routes`, that folder is the one beside the nearest folder named
   `Routes` the given one is in, else the one beside the given folder.
-- A plugin for the G1000 asks for it every few seconds. SkyDemonConnect
-  installs it as the package `skydemon-connect-plugin` in MSFS 2024's
-  Community folder, found through MSFS's `UserCfg.opt`. MSFS loads it at
-  its next start; the log (`route: MSFS plugin …`) says what happened.
-  Another package of that name, or a link to one, is left alone.
+- A plugin for the G1000, the G3000 and the G3X Touch asks for it every
+  few seconds. SkyDemonConnect installs it as the package
+  `skydemon-connect-plugin` in MSFS 2024's Community folder, found
+  through MSFS's `UserCfg.opt`. MSFS loads it at its next start; the log
+  (`route: MSFS plugin …`) says what happened. Another package of that
+  name, or a link to one, is left alone.
 
 After an update of SkyDemonConnect, the plugin is updated when its files or
 its version changed, but not while MSFS runs, as MSFS only reads its
@@ -73,8 +76,8 @@ others, e.g. damaged ones, or another development build's of that version.
 A build without a version, e.g. of a clone without its tags, replaces any
 plugin whose files differ, also a newer one.
 
-A route planned on a tablet reaches the G1000 once it is opened and saved in
-SkyDemon on the PC.
+A route planned on a tablet reaches the avionics once it is opened and saved
+in SkyDemon on the PC.
 
 `-no-route` turns all of this off, also for the GTN, the EFB, VATSIM,
 Plan in SimBrief and Save route for MSFS below, and leaves the plugin
@@ -218,6 +221,64 @@ In detail:
   destination's circuit altitude close behind it. The waypoint before it
   is then checked the same way.
 
+## The G3000
+
+In aircraft with Working Title's G3000 of MSFS 2024, also as the G5000,
+e.g. in the TBM 930, the route goes to the G3000 as to the G1000 above: by
+itself on the ground near its start, after asking elsewhere and in
+flight, with the same names of its user waypoints and the same
+altitudes. What differs:
+
+- The plugin runs in the GTC that controls the MFD, on the left: of two
+  GTCs side by side the pilot's. What the G1000's MFD says, that GTC
+  shows, and it asks in its message dialog: **LOAD** or **KEEP**. A
+  route saved while it asks takes the question over; closing the dialog
+  otherwise counts as **KEEP**. Each control mode of the GTC has its own
+  dialog: after you change it, e.g. from MFD to PFD, a route saved then
+  asks in the mode shown, and the question left in the other mode no
+  longer loads anything. Should the dialog be open for a question of the
+  G3000's own, the GTC says that the route wasn't offered, and offers it
+  once more a few seconds later. The other GTCs do nothing.
+- The G3000 loads the flight plan of the EFB in its MFD, as the G1000
+  does: the plugin waits for that, and for any other change of the
+  flight plan as a whole there, before it loads the route.
+- The user waypoints are the G3000's own kind, so that its maps and its
+  list of user waypoints show them.
+- The altitudes are those the G1000 gets: the G3000's VNAV plans its
+  path the same way, one descent at 6° at most. Where an aircraft has
+  the G3000's advanced VNAV, its flight plan may show the climbs'
+  altitudes too.
+
+The plugin is set up for the G3000 of MSFS 2024 only, not for a copy of
+MSFS 2020's, which uses other targets and has no route loader for the
+plugin to use.
+
+## The G3X Touch
+
+In aircraft with Working Title's G3X Touch of MSFS 2024, the route goes to
+it as to the G1000 above, but without altitudes, unless the G3X Touch can
+fly the flight plan of another navigator, e.g. a GNS 430 or a GTN: the
+plugin then does nothing, and the [EFB app](#other-avionics) sends the
+route to the aircraft's avionics, as without the plugin. What differs:
+
+- The plugin runs in the first display, the only one or usually the
+  PFD. What the G1000's MFD says, that display shows, and it asks in the
+  message dialog of its MFD pane, **LOAD** or **KEEP**, which a display
+  showing the PFD alone splits for. A route saved while it asks takes
+  the question over; closing the dialog otherwise counts as **KEEP**.
+  Should the dialog be open for a question of the G3X Touch's own, e.g.
+  of its flight plan page, the display says that the route wasn't
+  offered, and offers it once more a few seconds later. The other
+  displays do nothing.
+- No altitudes: the G3X Touch's own flight plan has no VNAV. The EFB
+  app's pilot log still shows the route's.
+- The user waypoints are named as for the G1000, e.g. `VRP01`, rather
+  than the G3X Touch's `FPL000` of the EFB's routes, and are its own
+  kind, so that its maps show them.
+
+As for the G3000, the plugin is set up for the G3X Touch of MSFS 2024
+only.
+
 ## TDS GTNXi
 
 With the [TDS GTNXi](https://www.tdssim.com) installed, the saved route also
@@ -331,7 +392,7 @@ avionics that take routes from the EFB:
 - **On the ground** within 5 NM of the route's start it sends it right away,
   15 seconds after the flight has started, or as soon as you save it. Should
   SkyDemonConnect start only during the flight, the app waits about half a
-  minute, until a G1000 plugin would have asked as well. Should the sim
+  minute, until a route plugin would have asked as well. Should the sim
   not find the route's airports yet, e.g. as it still loads, the app sends
   it once they are found, looking again after 30 seconds, then twice as
   long each time, up to 5 minutes. A route found only once the aircraft
@@ -342,8 +403,9 @@ avionics that take routes from the EFB:
 
 The page says whether and when the route was sent, with a green dot; **Send
 again** sends it once more, e.g. after the flight plan was changed in the
-avionics. In an aircraft whose G1000 loads the routes, the app sends
-nothing: the G1000 plugin loads them, with their altitudes. The avionics get
+avionics. In an aircraft whose G1000, G3000 or G3X Touch loads the routes,
+the app sends nothing, and says which loads them: the plugin does, the
+G1000's and the G3000's with their altitudes. The avionics get
 the route as the EFB would send it, with the airports, navaids and waypoints
 found as for the G1000, the other points as positions named as the G1000's
 user waypoints, e.g. `VRP01`, also where a Direct-To made it `VRP03` in
@@ -803,7 +865,7 @@ seconds doesn't open the same page again, as for VATSIM's form.
 
 **Save route for MSFS** in the tray menu saves the route last saved in
 SkyDemon as a flight plan for MSFS, a `.pln` file, which MSFS's World Map
-loads: for aircraft that neither the G1000 plugin nor the EFB app reach,
+loads: for aircraft that neither the route plugin nor the EFB app reach,
 e.g. with avionics that only take the sim's flight plan, which they get
 as the flight starts. Load it in the World Map before the flight, from
 the folder below; the box after the click says which file it is.
@@ -902,12 +964,12 @@ The route holds:
   default airframes have registrations of their own, e.g. N040SB, so pick
   your aircraft in SkyDemon then.
 
-The route saved is then the newest one, so SkyDemonConnect hands it to
-the G1000, the EFB app and the GTN like any route saved in SkyDemon. If
+The route saved is then the newest one, so SkyDemonConnect hands it to the
+route plugin, the EFB app and the GTN like any route saved in SkyDemon. If
 another tool, e.g. Navigraph's plugin for the G1000, already loaded
 SimBrief's plan there, the MFD asks before replacing it, also at the
 route's start unless the tool loaded it as the flight started: answer
-**KEEP**. A SimBrief plan imported in MSFS's own EFB is the plan the
-G1000 loads from the EFB as the flight starts: at the route's start it
-is replaced without asking. `-no-route` turns the routes off, for the
+**KEEP**. A SimBrief plan imported in MSFS's own EFB is the plan the G1000
+loads from the EFB as the flight starts: at the route's start it is
+replaced without asking. `-no-route` turns the routes off, for the
 avionics, not the import, which only needs SkyDemon's routes folder.

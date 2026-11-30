@@ -645,6 +645,51 @@ func TestG1000ForEFB(t *testing.T) {
 	})
 }
 
+// The header names the avionics whose route plugin asked last, by the
+// query parameter client of its requests: "1" for the G1000's, which
+// sends none, as the EFB apps of older versions read it.
+func TestAvionicsForEFB(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		query, header, log string
+	}{
+		{"", "1", "the G1000"},
+		{"&client=" + routeserver.ClientG3000, "G3000", "the G3000"},
+		{"&client=" + routeserver.ClientG3X, "G3X Touch", "the G3X Touch"},
+		{"&client=other", "1", "the G1000"},
+	} {
+		t.Run(tc.header+tc.query, func(t *testing.T) {
+			t.Parallel()
+
+			l, out := testutil.Logger()
+
+			dir := t.TempDir()
+			copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+			s := routeserver.New(dir, plugin, l)
+
+			rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin+tc.query, coui)
+			if rec.Code != http.StatusOK || rec.Header().Get(routeserver.G1000Header) != "" {
+				t.Errorf("avionics: status %d, headers %v", rec.Code, rec.Header())
+			}
+
+			rec = get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+			if h := rec.Header().Get(routeserver.G1000Header); h != tc.header {
+				t.Errorf("header %q, want %q", h, tc.header)
+			}
+
+			for _, want := range []string{
+				tc.log + " asked for the first time", "for " + tc.log,
+			} {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("no %q in:\n%s", want, out.String())
+				}
+			}
+		})
+	}
+}
+
 // Without an ID of its own, e.g. with a linked package, the server has
 // nothing to tell a plugin, nor logs one.
 func TestNoPluginID(t *testing.T) {

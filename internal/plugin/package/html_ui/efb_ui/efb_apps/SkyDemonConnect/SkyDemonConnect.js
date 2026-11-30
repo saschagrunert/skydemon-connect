@@ -9,8 +9,9 @@
  * the fallback for avionics without a plugin of their own, such as the
  * GNS 430 and 530 of MSFS 2024: on the ground near its start right away,
  * otherwise, if saved during the flight, when the pilot taps Send. In an
- * aircraft whose G1000 runs SkyDemonConnect's G1000 plugin, which loads
- * routes itself, with their altitudes, it sends nothing.
+ * aircraft whose G1000, G3000 or G3X Touch runs SkyDemonConnect's route
+ * plugin, which loads routes itself, the G1000's and the G3000's with
+ * their altitudes, it sends nothing.
  *
  * On the ground, Load puts SkyDemon's fuel and payload into the aircraft:
  * the fuel spread over its tanks by their capacity, each payload onto the
@@ -20,7 +21,7 @@
  * filled in with the route, in the browser on the PC, and Plan in SimBrief
  * SimBrief's dispatch page, for the pilot's own SimBrief account.
  *
- * Plain JavaScript like the G1000 plugin: it uses the avionics framework
+ * Plain JavaScript like the route plugin: it uses the avionics framework
  * and the app registry the EFB already loaded (window.msfssdk,
  * window.EFB_API), so it needs no build. The EFB loads it as
  * efb_apps/<name>/<name>.js.
@@ -42,8 +43,9 @@
   // The header says this in place of an ID while an update of these files
   // waits for MSFS to close: a restart may come too soon for it.
   const PLUGIN_UPDATING = "updating";
-  // Set while SkyDemonConnect's G1000 plugin asks for routes: in this
-  // aircraft then, as only one sim runs.
+  // Set while SkyDemonConnect's route plugin asks for routes: in this
+  // aircraft then, as only one sim runs. It names the avionics it runs
+  // in, "1" for the G1000: see avionicsLoading.
   const G1000_HEADER = "Skydemonconnect-G1000";
   const ROUTE_URL =
     "http://127.0.0.1:49080/route?client=efb&plugin=" +
@@ -59,9 +61,9 @@
   // tanks (fuelName in flightplan.go): never a seat.
   const TANK_NAME =
     /fuel|tank|avgas|mogas|kraftstoff|treibstoff|carburant|combustible|brandstof/;
-  // The G1000 plugin asks for the first time 8 s after the flight has
+  // The route plugin asks for the first time 8 s after the flight has
   // started: the EFB waits longer, as contract_internal_test.go checks, so
-  // as not to send a route a G1000 is about to load.
+  // as not to send a route the avionics are about to load.
   const AFTER_START_MS = 15000;
   const POLL_MS = 3000;
   // Failed connections are costly for the sim's browser engine: ask less
@@ -138,7 +140,7 @@
   // A radio aid's and the sim's position agree closer, and every other
   // point is a waypoint only where it was placed on one: an IFR waypoint,
   // or a VFR reporting point the sim knows, published to the second. As
-  // the G1000 plugin does.
+  // the route plugin does.
   const NAVAID_MATCH_M = 0.25 * METERS_PER_NM;
   const FIX_MATCH_M = 0.1 * METERS_PER_NM;
   // Navaids and waypoints are looked for this far, so that the log tells
@@ -364,8 +366,19 @@
   }
   // ---- end shared: requests ----
 
+  /**
+   * The avionics whose route plugin loads the routes, as SkyDemonConnect's
+   * header names them, e.g. the G3000, the G1000 for "1"; "" for none.
+   */
+  function avionicsLoading(header) {
+    if (!header) {
+      return "";
+    }
+    return header === "1" ? "G1000" : String(header);
+  }
+
   // ---- shared: helpers ----
-  // These are the G1000 plugin's, as are the requests and facilities.
+  // These are the route plugin's, as are the requests and facilities.
 
   /** s as text of HTML, its markup characters escaped. */
   function escapeHtml(s) {
@@ -404,7 +417,7 @@
 
   /**
    * Whether a flight runs: the EFB runs in the menus too. Only awayStates
-   * are none, as for the G1000 plugin: any other state, e.g. none where
+   * are none, as for the route plugin: any other state, e.g. none where
    * the EFB's page has none, or should a pause be one, keeps the flight
    * going, as does a sim whose state can't be told.
    */
@@ -490,7 +503,7 @@
   // ---- end shared: helpers ----
 
   // ---- shared: facilities ----
-  // These and the functions down to facilitiesOf are the G1000 plugin's,
+  // These and the functions down to facilitiesOf are the route plugin's,
   // with the EFB's facility loader: the two are loaded by different
   // instruments, which share no code.
 
@@ -1131,7 +1144,7 @@
   }
 
   /**
-   * A route's name in the app's messages, as the G1000 plugin names it:
+   * A route's name in the app's messages, as the route plugin names it:
    * DEP-DEST by the sim's airports at its first and last point where both
    * are, see facilitiesOf, else the name of its file.
    */
@@ -2391,13 +2404,15 @@
       // tells without savedAt.
       this.startedAt = Date.now();
       this.first = true;
-      this.g1000 = false;
+      // avionics is the name of the avionics whose route plugin loads the
+      // routes, e.g. the G1000, false without.
+      this.avionics = false;
       // failing is what the page says while SkyDemonConnect doesn't
       // answer, or answers with an error, null while it answers.
       this.failing = null;
-      // settleUntil: after SkyDemonConnect was back, a G1000 plugin asks
+      // settleUntil: after SkyDemonConnect was back, a route plugin asks
       // again only within its RETRY_MS; until then no route goes out by
-      // itself, so as not to send one the G1000 is about to load.
+      // itself, so as not to send one the avionics are about to load.
       this.settleUntil = 0;
       this.warned = false;
       // offered is the permanent notification of a route to send, offering
@@ -2535,15 +2550,15 @@
         return POLL_MS;
       }
       const route = answer.route;
-      const g1000 = resp.headers.get(G1000_HEADER) === "1";
-      const settling = !g1000 && Date.now() < this.settleUntil;
+      const avionics = avionicsLoading(resp.headers.get(G1000_HEADER));
+      const settling = !avionics && Date.now() < this.settleUntil;
       const first = this.first;
       if (!settling) {
         this.first = false;
       }
       // Not SkyDemonConnect's: a fault of the page's.
       try {
-        this.update(route, g1000, first, settling, answer.reason);
+        this.update(route, avionics, first, settling, answer.reason);
       } catch (e) {
         console.error("[SkyDemonConnect] route not shown: " + errorText(e));
         if (e && e.stack) {
@@ -2618,7 +2633,7 @@
      * why, if SkyDemonConnect says. While settling a new route is shown,
      * not yet offered.
      */
-    update(route, g1000, first, settling, reason) {
+    update(route, avionics, first, settling, reason) {
       this.route = route;
       this.show(route);
       this.showCanLoad();
@@ -2630,20 +2645,25 @@
         this.fileStatus.set("");
       }
 
-      if (g1000) {
-        // The G1000 loads this route, and the ones after it.
-        if (!this.g1000) {
-          this.g1000 = true;
-          console.log("[SkyDemonConnect] the G1000 loads the routes");
+      if (avionics) {
+        // The G1000, or other avionics, load this route, and the ones
+        // after it.
+        if (this.avionics !== avionics) {
+          this.avionics = avionics;
+          console.log(
+            "[SkyDemonConnect] the " + avionics + " loads the routes",
+          );
         }
         this.lastId = route ? route.id : this.lastId;
         this.withdraw();
         this.canSend.set(false);
         this.sent.set(false);
-        this.status.set("The G1000 loads SkyDemon's routes in this aircraft");
+        this.status.set(
+          "The " + avionics + " loads SkyDemon's routes in this aircraft",
+        );
         return;
       }
-      this.g1000 = false;
+      this.avionics = false;
 
       if (!route) {
         this.canSend.set(false);
@@ -2669,7 +2689,9 @@
       }
       if (settling) {
         this.withdraw();
-        this.status.set("Waiting to see whether a G1000 loads the route");
+        this.status.set(
+          "Waiting to see whether the avionics' route plugin loads the route",
+        );
         return;
       }
       this.lastId = route.id;
@@ -2840,7 +2862,7 @@
         return;
       }
       this.resendId = null;
-      if (this.route.id === route.id && !this.g1000 && atStart(route)) {
+      if (this.route.id === route.id && !this.avionics && atStart(route)) {
         console.log(
           "[SkyDemonConnect] " +
             this.nameOf(route) +
@@ -2903,7 +2925,7 @@
 
     /** Sends the newest route, as the page's Send button does. */
     sendNewest() {
-      if (this.route && !this.g1000) {
+      if (this.route && !this.avionics) {
         this.withdraw();
         // A send of the pilot's needs none by itself after it.
         this.resendId = null;
@@ -3011,8 +3033,8 @@
         return false;
       } else if (auto && this.route.id !== route.id) {
         why = "a newer route came";
-      } else if (auto && this.g1000) {
-        why = "the G1000 loads the routes";
+      } else if (auto && this.avionics) {
+        why = "the " + this.avionics + " loads the routes";
       } else if (auto && !atStart(route)) {
         why = "the aircraft left its start";
         // A resend of one sent with positions: the page still says so.
@@ -3615,7 +3637,7 @@
       '<table class="sdc-legs"><tr class="sdc-dim">' +
       head("point", "", "") +
       // The leg's altitude, to the point, not the one the G1000 crosses
-      // the point at, see levelConstraints in the G1000 plugin.
+      // the point at, see levelConstraints in the route plugin.
       head("alt", "Leg alt", "ft, TAS kt") +
       head("trk", "Trk " + (allMagnetic ? "°M" : "°T"), "NM") +
       head("time", "Time", "to go") +

@@ -118,7 +118,7 @@ func oldPlugin(t *testing.T) (exexml.Installs, string) {
 	installPlugin(installs, testutil.Log(t), true)
 
 	script := filepath.Join(community, plugin.Name, "html_ui", "SkyDemonConnect",
-		"G1000", "route-plugin.js")
+		"route-plugin.js")
 
 	err = os.WriteFile(script, []byte("old"), 0o600)
 	if err != nil {
@@ -126,6 +126,22 @@ func oldPlugin(t *testing.T) (exexml.Installs, string) {
 	}
 
 	return installs, script
+}
+
+// communityOf is the Community folder of oldPlugin's script, which is in
+// the package however deep the package keeps it.
+func communityOf(t *testing.T, script string) string {
+	t.Helper()
+
+	for dir := script; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) == plugin.Name {
+			return filepath.Dir(dir)
+		}
+	}
+
+	t.Fatalf("%s: not in the package", script)
+
+	return ""
 }
 
 // An update found while MSFS runs waits until MSFS is closed, or until the
@@ -345,7 +361,7 @@ func lockedCommunity(t *testing.T) (exexml.Installs, string, func()) {
 	}
 
 	installs, script := oldPlugin(t)
-	community := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(script)))))
+	community := communityOf(t, script)
 
 	err := os.Chmod(community, 0o500) //nolint:gosec // a folder: read and list only
 	if err != nil {
@@ -603,7 +619,7 @@ func TestRunRoutesUpdatesLater(t *testing.T) {
 	})
 
 	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.String(),
-		"go to the G1000 and the EFB"); {
+		"go to the route plugin (G1000, G3000, G3X Touch) and the EFB"); {
 		if time.Now().After(deadline) {
 			t.Fatalf("not serving:\n%s", out.String())
 		}
@@ -640,9 +656,9 @@ func TestRoutesText(t *testing.T) {
 	t.Parallel()
 
 	const (
-		missing = "not to the G1000 and the EFB: SkyDemonConnect's MSFS plugin isn't " +
+		missing = "not to the route plugin and the EFB: SkyDemonConnect's MSFS plugin isn't " +
 			"installed, see above"
-		unsure = "may not reach the G1000 and the EFB: see above"
+		unsure = "may not reach the route plugin and the EFB: see above"
 	)
 
 	for _, tc := range []struct {
@@ -650,9 +666,9 @@ func TestRoutesText(t *testing.T) {
 		gtn    bool
 		want   string
 	}{
-		{pluginOurs, true, `routes saved in D:\R go to the G1000, the EFB and the GTN`},
+		{pluginOurs, true, `routes saved in D:\R go to the route plugin (G1000, G3000, G3X Touch), the EFB and the GTN`},
 		{pluginNoMSFS, true, `routes saved in D:\R go to the GTN`},
-		{pluginOurs, false, `routes saved in D:\R go to the G1000 and the EFB`},
+		{pluginOurs, false, `routes saved in D:\R go to the route plugin (G1000, G3000, G3X Touch) and the EFB`},
 		{pluginNoMSFS, false, `routes saved in D:\R; no avionics found (neither MSFS 2024 nor the TDS GTNXi)`},
 		// MSFS 2024 found, but no Community folder.
 		{pluginMissing, true, `routes saved in D:\R go to the GTN, ` + missing},
@@ -766,7 +782,7 @@ func TestInstallPluginDenied(t *testing.T) {
 	}
 
 	installs, script := oldPlugin(t)
-	community := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(script)))))
+	community := communityOf(t, script)
 
 	err := os.Chmod(community, 0o200) // a folder: neither listed nor searched
 	if err != nil {
@@ -1009,8 +1025,8 @@ func TestRunRoutesForeign(t *testing.T) {
 		installs exexml.Installs
 		id, log  string
 	}{
-		{"ours", ours, plugin.ID(), " go to the G1000 and the EFB\n"},
-		{"others'", exexml.Installs{foreignInstall(t)}, "", " may not reach the G1000 and the EFB: see above"},
+		{"ours", ours, plugin.ID(), " go to the route plugin (G1000, G3000, G3X Touch) and the EFB\n"},
+		{"others'", exexml.Installs{foreignInstall(t)}, "", " may not reach the route plugin and the EFB: see above"},
 	} {
 		// A port of its own, known before: the server answers only a
 		// request to the address it listens on.
