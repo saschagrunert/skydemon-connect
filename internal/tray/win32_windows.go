@@ -32,6 +32,7 @@ var (
 	procCreatePopupMenu        = user32.NewProc("CreatePopupMenu")
 	procAppendMenuW            = user32.NewProc("AppendMenuW")
 	procTrackPopupMenu         = user32.NewProc("TrackPopupMenu")
+	procEndMenu                = user32.NewProc("EndMenu")
 	procDestroyMenu            = user32.NewProc("DestroyMenu")
 	procSetForegroundWindow    = user32.NewProc("SetForegroundWindow")
 	procGetCursorPos           = user32.NewProc("GetCursorPos")

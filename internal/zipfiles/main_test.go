@@ -127,6 +127,9 @@ func TestEntry(t *testing.T) {
 		// What Windows refuses, also when the zip is made elsewhere.
 		"f=C:/x", "f=a:b", "f=a*", "f=a?", `f=a"b`, "f=a<b", "f=a>b", "f=a|b", "f=a\tb",
 		"f=NUL", "f=nul", "f=docs/con.md", "f=Com1.txt", "f=LPT9", "f=aux .txt",
+		"f=com\u00B9", "f=LPT\u00B3.txt", "f=conin$", "f=CONOUT$.log",
+		// Windows drops a trailing dot or space.
+		"f=a.", "f=a ", "f=docs./x", "f=.../x", "f=docs /x",
 	} {
 		_, _, err := entry(arg)
 		if !errors.Is(err, errBadName) {
@@ -135,7 +138,10 @@ func TestEntry(t *testing.T) {
 	}
 
 	// Names that only start as a device's are fine.
-	for _, arg := range []string{"f=console.md", "f=COM10", "f=nullable/a", "f=LPT", "f=com0"} {
+	for _, arg := range []string{
+		"f=console.md", "f=COM10", "f=nullable/a", "f=LPT", "f=com0", "f=com\u00B4", "f=conin",
+		"f=.hidden", "f=a b",
+	} {
 		_, _, err := entry(arg)
 		if err != nil {
 			t.Errorf("%s: %v", arg, err)
@@ -143,7 +149,8 @@ func TestEntry(t *testing.T) {
 	}
 }
 
-// Two files whose names differ only in case would be one on Windows.
+// Two files whose names differ only in case would be one on Windows, so
+// would a file and a folder of a name.
 func TestDuplicateInAnotherCase(t *testing.T) {
 	t.Parallel()
 
@@ -152,6 +159,27 @@ func TestDuplicateInAnotherCase(t *testing.T) {
 	err := run(filepath.Join(t.TempDir(), "out.zip"), "1764230400", inputs)
 	if !errors.Is(err, errDuplicate) {
 		t.Errorf("%v, want %v", err, errDuplicate)
+	}
+
+	for _, tc := range []struct {
+		names []string
+		free  bool
+	}{
+		{[]string{"docs/a.md", "docs/b.md", "Docs/c/d.md"}, true},
+		{[]string{"docs", "docs/x"}, false},
+		{[]string{"docs/x", "DOCS"}, false},
+		{[]string{"a/b/c", "A/B"}, false},
+		{[]string{"a/b", "a/b/c"}, false},
+		{[]string{"a/b", "a/bc"}, true},
+	} {
+		seen, free := newTaken(), true
+		for _, name := range tc.names {
+			free = seen.add(name) && free
+		}
+
+		if free != tc.free {
+			t.Errorf("%q: free %v", tc.names, free)
+		}
 	}
 }
 

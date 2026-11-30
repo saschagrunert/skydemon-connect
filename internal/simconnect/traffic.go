@@ -114,7 +114,7 @@ const genericCallsign = "AS-GEN"
 
 // toTraffic converts one object's data block, without its ICAO address;
 // ok is false for the user's own aircraft, for objects without a position
-// and for MSFS's generic AI aircraft.
+// or with one off the globe, and for MSFS's generic AI aircraft.
 func toTraffic(data []byte) (position.Traffic, bool) {
 	if len(data) < trafficDataLen {
 		return position.Traffic{}, false
@@ -124,7 +124,7 @@ func toTraffic(data []byte) (position.Traffic, bool) {
 
 	_, err := binary.Decode(data, binary.LittleEndian, &v)
 	if err != nil || v[tUser] != 0 || !allFinite(v[:]) ||
-		position.NullIsland(v[tLat], v[tLon]) {
+		!position.ValidLatLon(v[tLat], v[tLon]) || position.NullIsland(v[tLat], v[tLon]) {
 		return position.Traffic{}, false
 	}
 

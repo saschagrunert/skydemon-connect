@@ -114,11 +114,16 @@ func TestToTrafficSkipped(t *testing.T) {
 	inf := trafficFloats()
 	inf[tGS] = math.Inf(1)
 
+	north, west := trafficFloats(), trafficFloats()
+	north[tLat], west[tLon] = 90.5, -180.5
+
 	for name, data := range map[string][]byte{
 		"user":        trafficBlock(t, user, "ME"),
 		"null island": trafficBlock(t, null, "X"),
 		"NaN":         trafficBlock(t, nan, "X"),
 		"infinite":    trafficBlock(t, inf, "X"),
+		"past a pole": trafficBlock(t, north, "X"),
+		"past 180°":   trafficBlock(t, west, "X"),
 		"short":       trafficBlock(t, trafficFloats(), "X")[:trafficDataLen-1],
 		"AS-GEN":      trafficBlock(t, trafficFloats(), "AS-GEN"),
 		"as-gen":      trafficBlock(t, trafficFloats(), "as-gen"),

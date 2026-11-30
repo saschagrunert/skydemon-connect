@@ -119,15 +119,18 @@ and [Options](docs/reference.md#options).
 **Open log** shows where positions go and what happened with MSFS. When
 you [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
 attach the log it opens, usually `SkyDemonConnect.log`. A copy that MSFS
-starts with a wrong option in `exe.xml` quits and logs why to a
-`SkyDemonConnect.<number>.log` beside it, next to the exe (or in
-`%LOCALAPPDATA%\SkyDemonConnect`).
+starts can't start with a wrong option in `exe.xml`, from inside the
+zip, or when another copy still runs after 15 seconds; it then logs why
+to a `SkyDemonConnect.<number>.log` next to the exe (or in
+`%LOCALAPPDATA%\SkyDemonConnect`). Any other start waits up to 3
+seconds for a copy still ending, usually long enough for one just
+quit.
 
-- **`SimConnect.dll` not found:** keep it next to the exe, as in the zip, and
-  don't run the exe from inside the zip. Without one there, the SDK folder
-  named by the `MSFS2024_SDK` or `MSFS_SDK` environment variable, which the
-  SDK installer sets, is tried; a DLL next to the exe is always the one
-  used.
+- **`SimConnect.dll` not found:** keep it next to the exe, as in the zip,
+  and don't run the exe from inside the zip. Without one there, the SDK
+  folder named by the `MSFS2024_SDK` or `MSFS_SDK` environment variable,
+  which the SDK installer sets, is tried; a DLL next to the exe is always
+  the one used.
 - **`SimConnect.dll` can't be loaded:** install the
   [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe),
   or replace a 32-bit copy from FSX with the one from the zip.
@@ -136,7 +139,8 @@ starts with a wrong option in `exe.xml` quits and logs why to a
   broadcasts to Wi-Fi: send to the tablet directly, see
   [Tablets and phones](#tablets-and-phones).
 - **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
-  administrator, use **Start with MSFS**, so that MSFS starts it the same way.
+  administrator, use **Start with MSFS**, so that MSFS starts it the same
+  way.
 - **The icon is red, with a cross:** hover over it for the problem, or see
   **Open log**.
 - **The icon is green, but SkyDemon shows no position:** in SkyDemon,
@@ -152,8 +156,7 @@ starts with a wrong option in `exe.xml` quits and logs why to a
   asks first. For one saved before the flight the MFD says so: save it
   again to have it offered. **Open log**'s `route:` lines say where
   routes go and what happened to the plugin; `-no-route` turns routes
-  off. See
-  [The G1000](docs/routes.md#the-g1000).
+  off. See [The G1000](docs/routes.md#the-g1000).
 - **The EFB app isn't there:** if MSFS hasn't restarted since
   SkyDemonConnect first started, restart it once: MSFS loads the app only
   when it starts. On the EFB it is the app **SkyDemonConnect**, in every

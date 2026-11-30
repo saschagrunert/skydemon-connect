@@ -178,7 +178,7 @@ func (in Installs) Options() []string {
 			continue
 		}
 
-		orig, err := readRaw(path)
+		orig, _, err := readRaw(path)
 		if err != nil {
 			continue
 		}

@@ -35,8 +35,17 @@ func onSessionEnd(func()) error { return nil }
 // addrInUse reports whether err is of a port another program listens on.
 func addrInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 
-// watchMSFS has no MSFS to watch outside Windows.
-func watchMSFS(ctx context.Context, _ *log.Logger) (context.Context, bool) { return ctx, false }
+// noMSFS is the MSFS outside Windows: none, never watched.
+type noMSFS struct{}
+
+func (noMSFS) UntilExits(ctx context.Context, _ *log.Logger) (context.Context, bool) {
+	return ctx, false
+}
+
+func (noMSFS) Exited() bool { return false }
+
+// openMSFS has no MSFS to watch outside Windows.
+func openMSFS() msfsProcess { return noMSFS{} }
 
 // reportUsage tells of a wrong option on standard error: outside Windows
 // there is no box to wait unseen.

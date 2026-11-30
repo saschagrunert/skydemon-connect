@@ -7,6 +7,18 @@ codecov:
 comment:
   after_n_builds: 3
 
+# The project may drop a little, e.g. as code moves; new code is held to
+# 80 %, not to the project's average.
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 0.5%
+    patch:
+      default:
+        target: 80%
+
 # Test helpers and a build tool, not the app.
 ignore:
   - internal/testutil

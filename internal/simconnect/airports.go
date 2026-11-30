@@ -74,8 +74,9 @@ type airportState struct {
 	size        int
 	emptyLogged bool
 	// listSize is the element size of the list asked for, from its first
-	// packet of two elements or more, 0 before: a packet of one, whose
-	// padding elementSize can't tell from a longer element, takes it.
+	// packet of two elements or more, 0 before: a packet whose padding
+	// packetElementSize can't tell from longer elements, e.g. of one,
+	// takes it.
 	listSize int
 }
 
@@ -188,14 +189,14 @@ func (as *airportState) add(buf []byte, now time.Time) []position.Airport {
 }
 
 // elementSize is the size of one of a packet's n elements in its dataLen
-// bytes: the list's, for a packet of one once a longer one told it, else
-// as elementSize has it.
+// bytes: the list's, once a longer packet told it, for a packet of one
+// or one it fits with padding after it, else as packetElementSize has it.
 func (as *airportState) elementSize(dataLen int, n uint32) int {
-	if n < 2 && as.listSize > 0 {
+	if as.listSize > 0 && (n < 2 || fits(as.listSize, dataLen, int(n))) {
 		return as.listSize
 	}
 
-	size := elementSize(dataLen, int(n))
+	size := packetElementSize(dataLen, int(n))
 	if n >= 2 && as.listSize == 0 {
 		as.listSize = size
 	}
@@ -224,7 +225,8 @@ func airportsOf(data []byte, n uint32, size int) []position.Airport {
 		lon := math.Float64frombits(binary.LittleEndian.Uint64(pos[8:]))
 		ident := airportIdent(el[:identLen])
 
-		if ident == "" || !position.ValidLatLon(lat, lon) {
+		// 0°/0° is a facility without a position, as in toTraffic.
+		if ident == "" || !position.ValidLatLon(lat, lon) || position.NullIsland(lat, lon) {
 			continue
 		}
 
@@ -234,14 +236,21 @@ func airportsOf(data []byte, n uint32, size int) []position.Airport {
 	return out
 }
 
-// elementSize is the size of one of n elements in a packet's dataLen
-// bytes: MSFS 2024's packed one, unless the packet doesn't fit it.
-func elementSize(dataLen, n int) int {
-	if dataLen >= airportSize*n && dataLen < airportSize*n+maxTail {
+// packetElementSize is the size of one of n elements in a packet's
+// dataLen bytes, from the packet alone: MSFS 2024's packed one, unless
+// the packet doesn't fit it.
+func packetElementSize(dataLen, n int) int {
+	if fits(airportSize, dataLen, n) {
 		return airportSize
 	}
 
 	return dataLen / n
+}
+
+// fits reports whether n elements of size bytes fill dataLen, but for
+// padding after them.
+func fits(size, dataLen, n int) bool {
+	return dataLen >= size*n && dataLen < size*n+maxTail
 }
 
 // airportIdent is the NUL-terminated ident, if it is capital letters and

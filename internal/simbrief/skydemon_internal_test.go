@@ -198,6 +198,8 @@ func TestFileBase(t *testing.T) {
 		{"EDDK", "EDLN", "SimBrief EDDK-EDLN"},
 		{"eddk", "EDDK", "SimBrief EDDK-EDDK"},
 		{`..\x/:*`, "", "SimBrief X-ZZZZ"},
+		{"::", "EDDM", "SimBrief ZZZZ-EDDM"},
+		{"EDDK", " ", "SimBrief EDDK-ZZZZ"},
 	} {
 		got := fileBase(&Plan{Origin: tc.origin, Destination: tc.destination})
 		if got != tc.want {

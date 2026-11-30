@@ -53,14 +53,9 @@ func moveNew(src, dst string) error {
 	return nil
 }
 
-const (
-	// maxShortPath is the length from which os passes a path in the \\?\
-	// form: MAX_PATH, less room for an 8.3 name.
-	maxShortPath = 248
-	// maxLongPath is the most UTF-16 characters a path has in that form,
-	// with its NUL.
-	maxLongPath = 32768
-)
+// maxShortPath is the length from which os passes a path in the \\?\
+// form: MAX_PATH, less room for an 8.3 name.
+const maxShortPath = 248
 
 // longPath is path in the \\?\ form, which Win32 calls take beyond
 // MAX_PATH, as os's own calls get it (fixLongPath): for an absolute path
@@ -74,21 +69,11 @@ func longPath(path string) string {
 		return path
 	}
 
-	p, err := syscall.UTF16FromString(path)
+	full, err := syscall.FullPath(path)
 	if err != nil {
 		return path
 	}
 
-	// The length without its NUL, or, when buf is too small, the size
-	// needed, which no path has.
-	buf := make([]uint16, maxLongPath)
-
-	n, err := syscall.GetFullPathName(&p[0], maxLongPath, &buf[0], nil)
-	if err != nil || n == 0 || n >= maxLongPath {
-		return path
-	}
-
-	full := syscall.UTF16ToString(buf[:n])
 	if share, ok := strings.CutPrefix(full, `\\`); ok {
 		return `\\?\UNC\` + share
 	}

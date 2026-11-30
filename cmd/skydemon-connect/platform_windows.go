@@ -22,16 +22,6 @@ import (
 const tempDirText = "SkyDemonConnect is running from inside the zip or a temporary folder." +
 	` Extract the zip to a folder of its own first, e.g. %LOCALAPPDATA%\Programs\SkyDemonConnect.`
 
-const (
-	// instanceWait is how long a start by MSFS waits for another copy to
-	// end, as one does for up to routesWait after MSFS closed, while it
-	// updates the plugin: MSFS started again meanwhile would otherwise
-	// find it still running and start none. instancePoll is how often it
-	// is asked.
-	instanceWait = routesWait + 5*time.Second
-	instancePoll = 250 * time.Millisecond
-)
-
 // prepare restricts where DLLs are loaded from, before anything, e.g. the
 // -help message box, loads one, and returns why it couldn't.
 func prepare() error {
@@ -55,18 +45,23 @@ func run(c *config) int {
 
 	// One instance only: a double-click and exe.xml would otherwise both
 	// send. Checked before the log is opened, so as not to touch the
-	// running instance's log.
-	wait := time.Duration(0)
+	// running instance's log. A copy quit or closed with MSFS just now
+	// may still be ending.
+	wait := startWait
 	if c.auto {
 		wait = instanceWait
+		// Opened before the wait: MSFS closing meanwhile still ends
+		// this copy.
+		c.msfs = openMSFS()
 	}
 
-	if !gone(win.AlreadyRunning, wait, instancePoll) {
+	ok, waited := othersGone(win.AlreadyRunning, wait)
+	if !ok {
 		switch {
 		case c.auto:
 			// Started by MSFS, so silently: a log of its own says why
 			// nothing happened.
-			logAlreadyRunning(exe)
+			logAlreadyRunning(exe, waited)
 		case len(os.Args) > 1:
 			win.ShowInfo("SkyDemonConnect is already running; quit it to start it with " +
 				"these options. " + tray.IconHint)
@@ -74,6 +69,12 @@ func run(c *config) int {
 			win.ShowInfo("SkyDemonConnect is already running. " + tray.IconHint)
 		}
 
+		return 0
+	}
+
+	c.waited = waited
+
+	if closedMeanwhile(c, logDirs(exe)...) {
 		return 0
 	}
 
@@ -93,9 +94,10 @@ func run(c *config) int {
 }
 
 // logAlreadyRunning logs, to a log of this process's own, that another
-// copy runs, which an -auto start doesn't show.
-func logAlreadyRunning(exe string) {
-	logOwnf(logDirs(exe), "SkyDemonConnect %s: another copy is running; exiting", version)
+// copy still runs after waited, which an -auto start doesn't show.
+func logAlreadyRunning(exe string, waited time.Duration) {
+	logOwnf(logDirs(exe), "SkyDemonConnect %s: another copy is running after waiting %v; exiting",
+		version, waited.Round(time.Second))
 }
 
 // notStarted tells why the app didn't start, text: in a box, or, started
@@ -123,11 +125,8 @@ func addrInUse(err error) bool {
 	return errors.Is(err, syscall.Errno(wsaeAddrInUse))
 }
 
-// watchMSFS returns a context that is done when MSFS, which started this
-// copy with -auto, exits, and whether MSFS is watched.
-func watchMSFS(ctx context.Context, l *log.Logger) (context.Context, bool) {
-	return win.UntilMSFSExits(ctx, l)
-}
+// openMSFS opens MSFS, the parent process, for watching.
+func openMSFS() msfsProcess { return win.OpenMSFS() }
 
 // onSessionEnd calls fn at logoff or shutdown, before Windows ends the
 // process. Without it, which only a failing window leads to, the app is

@@ -38,22 +38,25 @@ saved, or why it couldn't, e.g. without
 `%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`.
 
 In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
-During an active pause (the Pause key) the last position keeps being sent,
-standing still once MSFS's frames stop changing. Whether MSFS 2024 counts its
-Esc menu as a menu or as a pause is not verified yet; the log says which
-(`simconnect: no flight running` or nothing).
+During an active pause (the Pause key) the last position keeps being
+sent, standing still once MSFS's frames stop changing. Whether MSFS 2024
+counts its Esc menu as a menu or as a pause is not verified yet; the log
+says which (`simconnect: no flight running` or nothing).
 
-Only one copy runs at a time in a Windows session. Each start writes a fresh
-`SkyDemonConnect.log` next to the exe (or in `%LOCALAPPDATA%\SkyDemonConnect`
-if that folder is read-only) and keeps the previous one as
-`SkyDemonConnect.previous.log`; `-console` writes none. A copy run from the
-same folder in another Windows session, or started by MSFS while another copy
-runs, logs to `SkyDemonConnect.<number>.log` instead, which is deleted after
-a week. So does a copy MSFS starts with a wrong option in `exe.xml`: it
-doesn't start, and says why there, not in `SkyDemonConnect.log`. A copy
-MSFS starts waits up to 15 seconds for one still ending, e.g. updating
-the plugin after MSFS closed. When it can't start, its log says why,
-not a box, unless it can write no log at all.
+Only one copy runs at a time in a Windows session. Each start writes a
+fresh `SkyDemonConnect.log` next to the exe (or in
+`%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only) and keeps
+the previous one as `SkyDemonConnect.previous.log`; `-console` writes
+none. A copy run from the same folder in another Windows session, or
+started by MSFS while another copy runs, logs to
+`SkyDemonConnect.<number>.log` instead, which is deleted after a week.
+So does a copy MSFS starts with a wrong option in `exe.xml`: it doesn't
+start, and says why there, not in `SkyDemonConnect.log`. A copy MSFS
+starts waits up to 15 seconds for one still ending, e.g. updating the
+plugin after MSFS closed, and doesn't start if MSFS closed meanwhile;
+any other start waits up to 3 seconds, usually long enough for one just
+quit. When it can't start, its log says why, not a box, unless it can
+write no log at all.
 
 ## Start with MSFS
 
@@ -64,12 +67,13 @@ options this copy was started with that differ from the defaults, e.g.
 `-test-traffic`, `-quiet` or `-version`, which only make sense for one
 start. `-no-route` and `-routes` are passed on.
 
-The original `exe.xml` is backed up once to `exe.xml.bak-skydemonconnect`
-(an empty one if there was none), and the file as it was before the latest
-change to `exe.xml.prev-skydemonconnect`. After moving the exe, or to change
-the options, start it the new way: the menu item then reads "Start with MSFS
-(set up differently, click to use this copy)", and a click replaces the
-entry with this copy's.
+The original `exe.xml` is backed up once to
+`exe.xml.bak-skydemonconnect`, and the file as it was before the latest
+change to `exe.xml.prev-skydemonconnect`; one that wasn't there, or was
+blank, is backed up as an `exe.xml` without entries. After moving the
+exe, or to change the options, start it the new way: the menu item then
+reads "Start with MSFS (set up differently, click to use this copy)",
+and a click replaces the entry with this copy's.
 
 MSFS starts it with `-auto`, and it exits when MSFS exits. If it can't tell
 that MSFS started it, it exits when MSFS's SimConnect session ends instead,

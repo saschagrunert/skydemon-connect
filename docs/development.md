@@ -6,18 +6,18 @@ also the [README](../README.md), the [reference](reference.md) and
 
 ## How it works
 
-SkyDemonConnect loads `SimConnect.dll` at runtime (no cgo) and reads the user
-aircraft on every MSFS frame. Thirty times a second it sends the newest
-position as
+SkyDemonConnect loads `SimConnect.dll` at runtime (no cgo) and reads the
+user aircraft on every MSFS frame. Thirty times a second it sends the
+newest position as
 [ForeFlight simulator messages](https://foreflight.com/support/network-gps)
-(`XGPS` and `XATT` on UDP port 49002) and, with `-com`, as NMEA sentences.
-The track is the ground track, including wind drift; all directions are
-true. Once a second it asks MSFS for the aircraft and helicopters within
-30 NM and sends up to 50 of them as `XTRAFFIC`, ranked as in the
-[reference](reference.md#traffic), leaving out your own and those labelled
-`AS-GEN`. The plugin is plain
-JavaScript using the avionics' own flight planning code, in a folder per
-avionics; it lives in `internal/plugin/package` and is built into the exe.
+(`XGPS` and `XATT` on UDP port 49002) and, with `-com`, as NMEA
+sentences. The track is the ground track, including wind drift; all
+directions are true. Once a second it asks MSFS for the aircraft and
+helicopters within 30 NM and sends up to 50 of them as `XTRAFFIC`,
+ranked as in the [reference](reference.md#traffic), leaving out your own
+and those labelled `AS-GEN`. The plugin is plain JavaScript using the
+avionics' own flight planning code, in a folder per avionics; it lives
+in `internal/plugin/package` and is built into the exe.
 
 ## Build, test and release
 
@@ -77,8 +77,8 @@ published there is public at once, still without the zip until the job
 is done, and keeps none if CI fails; a draft stays hidden until then.
 
 To bump the MSFS SDK, golangci-lint, Prettier, node, Go or zizmor, see
-the comments at the top of the Makefile
-and in `.github/workflows/ci.yml`; Dependabot covers the actions, go-winres
-and govulncheck. GitHub turns off
-scheduled workflows after 60 days without activity in the repository;
-re-enable the weekly `ci` run in the Actions tab if it was.
+the comments at the top of the Makefile and in
+`.github/workflows/ci.yml`; Dependabot covers the actions, go-winres and
+govulncheck. GitHub turns off scheduled workflows after 60 days without
+activity in the repository; re-enable the weekly `ci` run in the Actions
+tab if it was.

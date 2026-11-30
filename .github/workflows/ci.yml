@@ -187,7 +187,7 @@ jobs:
             *) base= ;;
           esac
           inputs='^(go\.mod|LICENSE|NOTICE\.md|README\.md|docs/(reference|routes)\.md|internal/(zipfiles|simconnect|places|openaip|geonames|fileio|position|throttle)/|tools/|\.github/workflows/(ci|simconnect-dll)\.yml)'
-          pins='^[-+].*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract|PLACES|GEONAMES)'
+          pins='^[-+].*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract|PLACES|GEONAMES|NOTICE|LICENSE|README|docs/)'
           # No pipes into grep -q: under pipefail, a writer cut off by
           # SIGPIPE would fail the test.
           if [[ -z "$base" ]] ||

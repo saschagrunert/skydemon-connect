@@ -378,13 +378,17 @@ func findAircraft(dir fs.FS, name, registration string) (*aircraftDoc, string, e
 		return a, guess, nil
 	}
 
+	// Windows opens the guess in any case: a file named so but for the
+	// case was read, or failed, already.
+	read := !errors.Is(err, errNoGuessFile)
+
 	if errors.Is(err, errNotGuessed) {
 		err = nil
 	}
 
 	// Found in another file, the aircraft is no longer missing: what
 	// failed of the guess, e.g. a name Windows doesn't allow, is moot.
-	a, file, scanErr := scanAircraft(dir, guess, name, registration)
+	a, file, scanErr := scanAircraft(dir, guess, read, name, registration)
 	if a != nil {
 		return a, file, nil
 	}
@@ -393,25 +397,29 @@ func findAircraft(dir fs.FS, name, registration string) (*aircraftDoc, string, e
 }
 
 // errNotGuessed: the file SkyDemon would name the aircraft's isn't there,
-// or holds another one.
-var errNotGuessed = errors.New("not in the file named after it")
+// errNoGuessFile, or holds another one.
+var (
+	errNotGuessed  = errors.New("not in the file named after it")
+	errNoGuessFile = fmt.Errorf("%w: no such file", errNotGuessed)
+)
 
 // guessAircraft is the aircraft of the name and registration in the file
-// SkyDemon names after both, guess; errNotGuessed without, another error
-// for a file that couldn't be read. A guess Windows refuses as a file's
-// name, so that SkyDemon saved the aircraft under another, isn't there
-// either: it isn't tried with a character Windows refuses, and a folder
-// that refuses it otherwise, with fs.ErrInvalid, doesn't hold it.
+// SkyDemon names after both, guess; errNotGuessed without, errNoGuessFile
+// without that file, another error for a file that couldn't be read. A
+// guess Windows refuses as a file's name, so that SkyDemon saved the
+// aircraft under another, isn't there either: it isn't tried with a
+// character Windows refuses, and a folder that refuses it otherwise, with
+// fs.ErrInvalid, doesn't hold it.
 func guessAircraft(dir fs.FS, guess, name, registration string) (*aircraftDoc, error) {
 	if !fs.ValidPath(guess) || strings.ContainsFunc(guess, notInFileName) {
-		return nil, errNotGuessed
+		return nil, errNoGuessFile
 	}
 
 	a, err := readAircraft(dir, guess)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrInvalid):
-		return nil, errNotGuessed
+		return nil, errNoGuessFile
 	case err != nil:
 		return nil, err
 	case a.is(name, registration):
@@ -427,8 +435,15 @@ func notInFileName(r rune) bool { return r < ' ' || strings.ContainsRune(`/\:*?"
 
 // scanAircraft is the aircraft of the name and registration in any file
 // of dir but guess, tried already, and its file's name; nil and ""
-// without, with the files that couldn't be read.
-func scanAircraft(dir fs.FS, guess, name, registration string) (*aircraftDoc, string, error) {
+// without, with the files that couldn't be read. With the guess read, a
+// file named so but for the case is skipped too: Windows opened it for
+// the guess, whose error isn't reported twice.
+func scanAircraft(
+	dir fs.FS,
+	guess string,
+	read bool,
+	name, registration string,
+) (*aircraftDoc, string, error) {
 	entries, err := fs.ReadDir(dir, ".")
 	if err != nil {
 		return nil, "", fmt.Errorf("aircraft folder: %w", err)
@@ -437,7 +452,8 @@ func scanAircraft(dir fs.FS, guess, name, registration string) (*aircraftDoc, st
 	var errs []error
 
 	for _, entry := range entries {
-		if entry.Name() == guess || entry.IsDir() ||
+		if entry.Name() == guess || read && strings.EqualFold(entry.Name(), guess) ||
+			entry.IsDir() ||
 			!strings.EqualFold(path.Ext(entry.Name()), aircraftExt) {
 			continue
 		}

@@ -114,9 +114,9 @@ func angle(v float64, pos, neg byte, degDigits int) string {
 }
 
 // fileBase is the name of p's file without its extension, e.g. "SimBrief
-// EDDK-EDDM".
+// EDDK-EDDM". A code that is empty once cleaned is ZZZZ.
 func fileBase(p *Plan) string {
-	origin, destination := p.Origin, p.Destination
+	origin, destination := code(p.Origin, maxCode), code(p.Destination, maxCode)
 	if origin == "" {
 		origin = "ZZZZ"
 	}
@@ -125,7 +125,7 @@ func fileBase(p *Plan) string {
 		destination = "ZZZZ"
 	}
 
-	return namePrefix + code(origin, maxCode) + "-" + code(destination, maxCode)
+	return namePrefix + origin + "-" + destination
 }
 
 // Save writes p, for aircraft a, nil for none, as a .flightplan into

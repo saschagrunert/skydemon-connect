@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -203,9 +205,10 @@ const (
 	pluginNoMSFS pluginState = iota
 	// pluginOurs: SkyDemonConnect's package is in an installation.
 	pluginOurs
-	// pluginUnsure: only a failed update or install, or other packages of
-	// the name, e.g. a link, were found: an older package may still be
-	// there, or the one MSFS runs may be SkyDemonConnect's.
+	// pluginUnsure: only a failed update or install, other packages of
+	// the name, e.g. a link, or packages that couldn't be looked at were
+	// found: an older package may still be there, or the one MSFS runs
+	// may be SkyDemonConnect's.
 	pluginUnsure
 	// pluginMissing: nothing was found in a Community folder, e.g.
 	// without one.
@@ -334,7 +337,8 @@ type installState struct {
 	// ours: SkyDemonConnect's package is in at least one installation,
 	// installed, up to date or to be updated. unsure: a Community folder
 	// was looked into, e.g. one an update failed in, which may have left
-	// the older package, or one that holds another package of the name.
+	// the older package, or one that holds another package of the name,
+	// or its package couldn't be looked at.
 	later, foreign, ours, unsure bool
 }
 
@@ -354,8 +358,7 @@ func installPlugin(installs exexml.Installs, l *log.Logger, update bool) install
 	results := plugin.Install(dirs, version, update)
 
 	for _, r := range results {
-		// Found: what its Community folder holds is known.
-		if r.Err == nil || r.Changed || r.Foreign {
+		if foundIn(r) {
 			found++
 		}
 
@@ -375,15 +378,38 @@ func installPlugin(installs exexml.Installs, l *log.Logger, update bool) install
 	return st
 }
 
+// foundIn reports whether r tells what its Community folder holds, or
+// that it may hold the plugin.
+func foundIn(r plugin.Result) bool {
+	return r.Err == nil || r.Changed || r.Foreign || unknownPackage(r)
+}
+
+// unknownPackage reports whether r is of a Community folder that may hold
+// the plugin, whose package couldn't be looked at, e.g. as access was
+// denied, as its error's path tells. A Community folder that can't be
+// read, isn't there or isn't a folder holds none; a package refused is
+// known.
+func unknownPackage(r plugin.Result) bool {
+	pathErr, ok := errors.AsType[*fs.PathError](r.Err)
+	if !ok || r.Community == "" || r.Changed || r.Foreign {
+		return false
+	}
+
+	pkg := filepath.Join(r.Community, plugin.Name)
+	rel, err := filepath.Rel(pkg, pathErr.Path)
+
+	return err == nil && filepath.IsLocal(rel)
+}
+
 // logInstall logs what Install did in one installation, and reports
-// whether there is more to do: an update left for later, or a write that
-// failed, not a package refused.
+// whether there is more to do: an update left for later, a write that
+// failed, or a package that couldn't be looked at, not a package refused.
 func logInstall(r plugin.Result, l *log.Logger) bool {
 	switch {
 	case r.Err != nil:
 		l.Printf("route: MSFS plugin: %v", r.Err)
 
-		return r.Changed
+		return r.Changed || unknownPackage(r)
 	case r.Outdated:
 		l.Printf("route: MSFS plugin in %s is updated once MSFS is closed; "+
 			"MSFS loads the new one at its next start", r.Community)

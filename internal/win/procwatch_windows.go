@@ -14,51 +14,108 @@ import (
 	"unsafe"
 )
 
-var errNotWatched = errors.New("not the process to watch")
+var (
+	errNotWatched = errors.New("not the process to watch")
+	errWatched    = errors.New("watched already")
+)
 
-// UntilMSFSExits returns a context that is done when the parent process,
-// MSFS with -auto, exits. That ends the app also when MSFS closes before
-// SimConnect ever answered. A parent that isn't MSFS, e.g. a launcher that
-// exits right away, is not watched; the bool reports whether it is.
-func UntilMSFSExits(ctx context.Context, l *log.Logger) (context.Context, bool) {
+// Process is a process opened to be watched, see OpenMSFS.
+type Process struct {
+	h    syscall.Handle
+	name string
+	// err is why it isn't watched, nil when it is.
+	err error
+}
+
+// OpenMSFS opens the parent process, MSFS with -auto, at once: the app
+// may wait for another copy to end first, and MSFS closing meanwhile
+// then still ends it, as the handle tells, while the PID may be another
+// process's by then. A parent that isn't MSFS, e.g. a launcher that
+// exits right away, is not watched.
+func OpenMSFS() *Process {
 	accept := func(h syscall.Handle, path string) bool {
 		return isMSFS(path) && startedBeforeUs(h)
 	}
 
-	ctx, err := watchProcess(ctx, os.Getppid(), accept, l)
-	if err != nil {
-		l.Printf("auto: not watching the process that started us: %v", err)
+	return openProcess(os.Getppid(), accept)
+}
+
+// UntilExits returns a context that is done when p exits, which ends the
+// app also when MSFS closes before SimConnect ever answered, and whether
+// p is watched; l tells why not. The handle goes to the watch, which
+// closes it as p exits: a second call watches nothing, and Exited
+// reports false from then on, as the context tells.
+func (p *Process) UntilExits(ctx context.Context, l *log.Logger) (context.Context, bool) {
+	if p.err != nil {
+		l.Printf("auto: not watching the process that started us: %v", p.err)
 
 		return ctx, false
 	}
 
-	return ctx, true
+	h := p.h
+	p.h, p.err = 0, errWatched
+
+	return watchHandle(ctx, h, p.name, l), true
+}
+
+// Exited reports whether p exited already, before UntilExits watches it;
+// false for one not to be watched.
+func (p *Process) Exited() bool {
+	if p.err != nil {
+		return false
+	}
+
+	ev, _ := syscall.WaitForSingleObject(p.h, 0)
+
+	return ev == syscall.WAIT_OBJECT_0
 }
 
 // watchProcess returns a context that is done when process pid exits, if
 // accept accepts it and its executable's path; otherwise ctx and an
-// error. The watching goroutine lives as long as that process, which with
-// -auto is as long as the app.
+// error.
 func watchProcess(
 	ctx context.Context,
 	pid int,
 	accept func(h syscall.Handle, path string) bool,
 	l *log.Logger,
 ) (context.Context, error) {
+	p := openProcess(pid, accept)
+	if p.err != nil {
+		return ctx, p.err
+	}
+
+	return watchHandle(ctx, p.h, p.name, l), nil
+}
+
+// openProcess opens process pid to be watched, if accept accepts it and
+// its executable's path.
+func openProcess(pid int, accept func(h syscall.Handle, path string) bool) *Process {
 	const access = 0x00100000 | 0x1000 // SYNCHRONIZE, PROCESS_QUERY_LIMITED_INFORMATION
 
 	h, err := syscall.OpenProcess(access, false, uint32(pid)) //nolint:gosec // a PID
 	if err != nil {
-		return ctx, fmt.Errorf("open process %d: %w", pid, err)
+		return &Process{h: 0, name: "", err: fmt.Errorf("open process %d: %w", pid, err)}
 	}
 
 	name := processName(h)
 	if !accept(h, name) {
 		_ = syscall.CloseHandle(h)
 
-		return ctx, fmt.Errorf("%w: %q", errNotWatched, name)
+		return &Process{h: 0, name: name, err: fmt.Errorf("%w: %q", errNotWatched, name)}
 	}
 
+	return &Process{h: h, name: name, err: nil}
+}
+
+// watchHandle returns a context that is done when process h, of the
+// executable name, exits, and closes h then. The watching goroutine lives
+// as long as that process, which with -auto is as long as the app.
+func watchHandle(
+	ctx context.Context,
+	h syscall.Handle,
+	name string,
+	l *log.Logger,
+) context.Context {
 	ctx, cancel := context.WithCancel(ctx)
 
 	go func() {
@@ -84,7 +141,7 @@ func watchProcess(
 		cancel()
 	}()
 
-	return ctx, nil
+	return ctx
 }
 
 // pollExit returns once process h exited, true, or ctx is done or the

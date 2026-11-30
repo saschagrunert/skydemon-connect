@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -823,7 +824,7 @@ func TestSaveIfUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = save(path, []byte("before"), []byte("before"), []byte("ours"))
+	err = save(path, []byte("before"), true, []byte("before"), []byte("ours"))
 	if !errors.Is(err, errChanged) || readFile(t, path) != "theirs" {
 		t.Errorf("err %v, file %q", err, readFile(t, path))
 	}
@@ -832,9 +833,35 @@ func TestSaveIfUnchanged(t *testing.T) {
 		t.Errorf("backed up although nothing was changed: %q", left)
 	}
 
-	err = save(path, []byte("theirs"), []byte("theirs"), []byte("ours"))
+	err = save(path, []byte("theirs"), true, []byte("theirs"), []byte("ours"))
 	if err != nil || readFile(t, path) != "ours" {
 		t.Errorf("err %v, file %q", err, readFile(t, path))
+	}
+
+	// A file made blank where there was none is a change, and one gone
+	// where there was a blank one.
+	blank := filepath.Join(dir, "blank.xml")
+
+	err = os.WriteFile(blank, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = save(blank, nil, false, []byte(skeleton), []byte("ours"))
+	if !errors.Is(err, errChanged) || readFile(t, blank) != "" {
+		t.Errorf("made blank: err %v, file %q", err, readFile(t, blank))
+	}
+
+	gone := filepath.Join(dir, "gone.xml")
+
+	err = save(gone, []byte{}, true, []byte(skeleton), []byte("ours"))
+	if !errors.Is(err, errChanged) {
+		t.Errorf("gone: err %v", err)
+	}
+
+	_, err = os.Stat(gone)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("gone: written, %v", err)
 	}
 }
 
@@ -1251,16 +1278,16 @@ func TestOptions(t *testing.T) {
 	}
 }
 
-// A missing file reads as nil, an empty one as bytes that aren't: update
-// and settable tell by that whether a file is there to be read-only.
+// A missing file reads as not there, an empty one as there: update and
+// settable tell by that whether a file is there to be read-only.
 func TestReadRaw(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 
-	b, err := readRaw(filepath.Join(dir, "gone.xml"))
-	if b != nil || err != nil {
-		t.Errorf("missing: %q, %v", b, err)
+	b, exists, err := readRaw(filepath.Join(dir, "gone.xml"))
+	if b != nil || exists || err != nil {
+		t.Errorf("missing: %q, %v, %v", b, exists, err)
 	}
 
 	empty := filepath.Join(dir, "exe.xml")
@@ -1270,8 +1297,8 @@ func TestReadRaw(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b, err = readRaw(empty)
-	if b == nil || len(b) != 0 || err != nil {
-		t.Errorf("empty: %#v, %v", b, err)
+	b, exists, err = readRaw(empty)
+	if len(b) != 0 || !exists || err != nil {
+		t.Errorf("empty: %#v, %v, %v", b, exists, err)
 	}
 }
