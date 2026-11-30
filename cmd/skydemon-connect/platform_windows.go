@@ -243,7 +243,7 @@ func trayOptions(c *config, r *running, exe, logPath string, l *log.Logger) *tra
 		VATSIM:       r.vatsim,
 		SimBrief:     r.simbrief,
 		Import:       r.importSimBrief,
-		SessionEnd:   r.stop,
+		SessionEnd:   r.endSession,
 		Version:      version,
 		LogPath:      logPath,
 		ExePath:      exe,

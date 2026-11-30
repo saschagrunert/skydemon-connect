@@ -58,7 +58,7 @@ function app(values, globals) {
       "Sender",
       "loadsHtml",
       "timesHtml",
-      "liveHtml",
+      "liveText",
       "profileHtml",
       "facilityInfo",
       "routeName",
@@ -1088,9 +1088,9 @@ test("timesHtml: the block times, and the flight and block time", () => {
   assert.match(timesHtml(t), /<td>0:17<\/td><\/tr>/);
 });
 
-test("liveHtml: speed, fuel, flow, wind and the heading to steer", () => {
-  const { liveHtml } = app();
-  assert.equal(liveHtml(null, "L"), "");
+test("liveText: speed, fuel, flow, wind and the heading to steer", () => {
+  const { liveText } = app();
+  assert.equal(liveText(null, "L"), "");
   const live = {
     gs: 101.4,
     fob: 20,
@@ -1100,7 +1100,7 @@ test("liveHtml: speed, fuel, flow, wind and the heading to steer", () => {
     heading: { deg: 93, mag: true },
   };
   assert.equal(
-    liveHtml(live, "L"),
+    liveText(live, "L"),
     "GS 101 kt · fuel 75.7 L (20.0 gal) on board · 30.3 L/h (8.0 gal/h)" +
       " · wind 270°T 15 kt · HDG 093°M on this leg",
   );
@@ -1108,7 +1108,7 @@ test("liveHtml: speed, fuel, flow, wind and the heading to steer", () => {
   live.heading = null;
   live.flow = 0;
   assert.equal(
-    liveHtml(live, "kg"),
+    liveText(live, "kg"),
     "GS 101 kt · fuel 54.4 kg (20.0 gal) on board · wind calm",
   );
 });
@@ -2986,4 +2986,245 @@ test("view: the route's part of the page is written only when it changed", () =>
   assert.equal(writes, 4);
   assert.doesNotMatch(html, /ATD/);
   assert.equal(view.refs.live.instance.style.display, "none");
+});
+
+test("fetchWithin: a body without an answer fails after 10 s, aborted, the options sent", async () => {
+  const clock = timers();
+  const aborted = [];
+  class AbortController {
+    constructor() {
+      this.signal = {};
+    }
+    abort() {
+      aborted.push(true);
+    }
+  }
+  const asked = [];
+  const { fetchWithin } = app(
+    {},
+    {
+      setTimeout: clock.setTimeout,
+      clearTimeout: clock.clearTimeout,
+      AbortController,
+      fetch: (url, init) => {
+        asked.push(init);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: () => new Promise(() => {}),
+          text: () => Promise.resolve("opened"),
+        });
+      },
+    },
+  );
+  const resp = await fetchWithin("http://127.0.0.1:49080/vatsim", {
+    method: "POST",
+    headers: { "Skydemonconnect-File": "1" },
+  });
+  assert.deepEqual(plain(asked), [
+    {
+      cache: "no-store",
+      method: "POST",
+      headers: { "Skydemonconnect-File": "1" },
+      signal: {},
+    },
+  ]);
+  assert.equal(resp.status, 200);
+  const body = resp.json();
+  clock.fire(10000);
+  await assert.rejects(body, /no answer in 10 s/);
+  assert.equal(aborted.length, 1);
+  // A body in time is the body, and its timer stopped.
+  assert.equal(await resp.text(), "opened");
+  clock.fire(10000);
+  assert.equal(aborted.length, 1);
+});
+
+test("Sender: File on VATSIM without an answer says so after 2 minutes, not 10 s, a tap meanwhile asks nothing more", async () => {
+  const clock = timers();
+  const net = { asked: 0 };
+  const scope = app(Object.assign({}, C172), {
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    fetch: () => {
+      net.asked++;
+      return net.answer();
+    },
+  });
+  const s = new scope.Sender({}, null);
+  s.fileId = "r";
+  net.answer = () => new Promise(() => {});
+  const filing = s.fileOnVatsim();
+  assert.equal(s.fileOnVatsim(), filing);
+  assert.equal(net.asked, 1);
+  assert.equal(s.fileStatus.get(), "VATSIM: opening on the PC…");
+  // The browser may take long to start on a busy PC.
+  clock.fire(10000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(s.fileStatus.get(), "VATSIM: opening on the PC…");
+  clock.fire(120000);
+  await filing;
+  assert.equal(
+    s.fileStatus.get(),
+    "VATSIM: not opened (no answer in 2 minutes; if it didn't come up, try again)",
+  );
+
+  // Asked again once done; the body of an answer never comes either.
+  net.answer = () =>
+    Promise.resolve({
+      ok: false,
+      status: 429,
+      headers: { get: () => null },
+      text: () => new Promise(() => {}),
+    });
+  const again = s.planInSimBrief();
+  assert.equal(net.asked, 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  clock.fire(120000);
+  await again;
+  assert.equal(
+    s.fileStatus.get(),
+    "SimBrief: not opened (no answer in 2 minutes; if it didn't come up, try again)",
+  );
+});
+
+test("Sender: File on VATSIM for a newer route asks while one for the route before still waits", async () => {
+  const clock = timers();
+  const net = { asked: 0 };
+  const scope = app(Object.assign({}, C172), {
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    fetch: () => {
+      net.asked++;
+      return net.answer();
+    },
+  });
+  const s = new scope.Sender({}, null);
+  s.fileId = "a";
+  net.answer = () => new Promise(() => {});
+  const first = s.fileOnVatsim();
+  assert.equal(net.asked, 1);
+
+  s.fileId = "b";
+  net.answer = () =>
+    Promise.resolve({
+      ok: false,
+      status: 429,
+      headers: { get: () => null },
+      text: () => Promise.resolve("being opened"),
+    });
+  const second = s.fileOnVatsim();
+  assert.notEqual(second, first);
+  assert.equal(net.asked, 2);
+  await second;
+  assert.equal(s.fileStatus.get(), "VATSIM: being opened in the PC's browser");
+
+  // The first one's late end says nothing over the newer route's.
+  clock.fire(120000);
+  await first;
+  assert.equal(s.fileStatus.get(), "VATSIM: being opened in the PC's browser");
+});
+
+test("loadPlan: fuel into the tanks of the modular fuel system by their capacity", () => {
+  const values = Object.assign({}, C172, {
+    "NEW FUEL SYSTEM": 1,
+    "FUELSYSTEM TANK CAPACITY:1": 30,
+    "FUELSYSTEM TANK CAPACITY:3": 10,
+    // Past the tanks looked at.
+    "FUELSYSTEM TANK CAPACITY:21": 50,
+  });
+  const { loadPlan } = app(values);
+  const plan = plain(
+    loadPlan({
+      fuelUnit: "L",
+      loads: [{ name: "Fuel", fuel: true, amount: 20 * 3.785411784 }],
+    }),
+  );
+  assert.equal(plan.fuel.capacity, 40);
+  assert.deepEqual(
+    plan.fuel.tanks.map((t) => [t.simvar, Math.round(t.gallons * 1000) / 1000]),
+    [
+      ["FUELSYSTEM TANK QUANTITY:1", 15],
+      ["FUELSYSTEM TANK QUANTITY:3", 5],
+    ],
+  );
+});
+
+test("Sender: a new flight shows the fuel and payload in its aircraft at once", async () => {
+  const box = { route: FUELLED };
+  const { s, values } = routeSender(box);
+  await poll(s);
+  assert.deepEqual(plain(s.details.get().plan.stations.map((st) => st.name)), [
+    "Pilot",
+  ]);
+
+  // Another aircraft, with no seat for the pilot and one tank, whose
+  // facilities the sim takes long to find.
+  box.state = 1;
+  await poll(s);
+  Object.assign(values, {
+    "PAYLOAD STATION COUNT": 1,
+    "PAYLOAD STATION NAME:1": "Baggage",
+    "FUEL TANK RIGHT MAIN CAPACITY": 0,
+  });
+  box.held = new Promise(() => {});
+  box.state = 3;
+  await poll(s);
+  const plan = s.details.get().plan;
+  assert.deepEqual(plain(plan.stations), []);
+  assert.deepEqual(plain(plan.unplaced), ["Pilot"]);
+  assert.equal(plan.fuel.tanks.length, 1);
+});
+
+test("Sender: a send by itself waits for an answer, and goes neither after a newer route nor with the G1000", () => {
+  const { s, logged } = routeSender({ route: ROUTE });
+  const flight = s.flight;
+  // No answer yet: sent once there is one, see resend; the pilot's goes.
+  s.route = null;
+  assert.equal(s.stillGoes(ROUTE, true, flight), false);
+  assert.equal(s.resendId, "r");
+  assert.equal(s.stillGoes(ROUTE, false, flight), true);
+
+  s.route = Object.assign({}, ROUTE, { id: "newer" });
+  assert.equal(s.stillGoes(ROUTE, true, flight), false);
+  s.route = ROUTE;
+  s.g1000 = true;
+  assert.equal(s.stillGoes(ROUTE, true, flight), false);
+  s.g1000 = false;
+  assert.equal(s.stillGoes(ROUTE, true, flight), true);
+  assert.equal(s.stillGoes(ROUTE, false, flight + 1), false);
+  const log = logged.log.join("\n");
+  assert.match(log, /Aa - Bb not sent: a newer route came/);
+  assert.match(log, /Aa - Bb not sent: the G1000 loads the routes/);
+  assert.match(log, /Aa - Bb not sent: it was for the flight before/);
+});
+
+test("Sender: a route answered once the flight was left is neither sent nor shown", async () => {
+  const box = {};
+  Object.defineProperty(box, "route", {
+    get: () => {
+      // Loading starts while SkyDemonConnect answers.
+      box.state = 1;
+      return ROUTE;
+    },
+  });
+  const { s } = routeSender(box);
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  assert.equal(s.details.get(), null);
+});
+
+test("Sender: Load in the air loads nothing, and says so", async () => {
+  const box = { route: FUELLED, g1000: true };
+  const { s, values } = routeSender(box);
+  await poll(s);
+  values["SIM ON GROUND"] = 0;
+  await s.loadNewest();
+  assert.equal(
+    s.loadStatus.get(),
+    "Fuel and payload can only be loaded on the ground",
+  );
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], undefined);
+  assert.equal(values["PAYLOAD STATION WEIGHT:1"], undefined);
 });

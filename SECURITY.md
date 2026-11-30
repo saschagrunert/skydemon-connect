@@ -23,8 +23,10 @@ release, so please check with the latest one.
   traffic around it, by default to this PC and to the broadcast address of
   each local network. Anyone on those networks can read them.
 - It serves the route last saved in SkyDemon on
-  `http://127.0.0.1:49080`, on this PC only. Web pages in a browser are
-  refused. Any program on the PC, and any MSFS package, can read the route
+  `http://127.0.0.1:49080`, on this PC only. Web pages in a browser can't
+  read the route or open the forms: a page can make the browser ask for
+  the route, but the browser keeps the answer from it, and a page's
+  request to open a form is refused. Any program on the PC, and any MSFS package, can read the route
   and ask SkyDemonConnect to open VATSIM's flight plan form or SimBrief's
   dispatch page, the only pages it ever opens, in the browser. The plan
   is in the page's link: opening it sends the plan, e.g. the route, the

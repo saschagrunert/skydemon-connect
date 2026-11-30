@@ -96,8 +96,9 @@ func sessionEndOf(ends chan<- func(), err error) func(func()) error {
 	}
 }
 
-// The session's end stops the console, and its call returns only once the
-// console did: Windows may end the process as soon as it returns.
+// The session's end stops the console, with errSessionEnd as the cause,
+// and its call returns only once the console did: Windows may end the
+// process as soon as it returns.
 func TestUntilInterruptSessionEnd(t *testing.T) {
 	t.Parallel()
 
@@ -107,6 +108,11 @@ func TestUntilInterruptSessionEnd(t *testing.T) {
 	stopped := make(chan struct{})
 	console := func(ctx context.Context) error {
 		<-ctx.Done()
+
+		if !sessionEnding(ctx) {
+			t.Errorf("stopped by %v", context.Cause(ctx))
+		}
+
 		close(stopped)
 
 		return ctx.Err()

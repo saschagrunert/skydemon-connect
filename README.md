@@ -71,11 +71,16 @@ Which simulators, SkyDemon devices and aircraft work: see
 
 ### Checking the download
 
-To check that the zip is the one this repository built, run
-`gh attestation verify SkyDemonConnect-<version>.zip -R saschagrunert/skydemon-connect`
-([GitHub CLI](https://cli.github.com)). `SHA256SUMS` from the same release
-only shows that the download isn't broken: compare it with `Get-FileHash`
-in PowerShell.
+To check that the zip is the one this repository's release workflow built
+from the version's tag, run this, with the version, e.g. `v1.2.0`, for
+`<version>` twice ([GitHub CLI](https://cli.github.com)):
+
+```powershell
+gh attestation verify SkyDemonConnect-<version>.zip -R saschagrunert/skydemon-connect --signer-workflow saschagrunert/skydemon-connect/.github/workflows/release.yml --source-ref refs/tags/<version>
+```
+
+`SHA256SUMS` from the same release only shows that the download isn't
+broken: compare it with `Get-FileHash` in PowerShell.
 
 Once the zip checks out, you may right-click it → Properties → Unblock,
 before you extract it. SmartScreen then doesn't ask when you start the exe.

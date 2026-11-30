@@ -32,6 +32,7 @@ describes what each target needs. In short, from any OS:
 | `make test`          | runs the tests with the race detector, and `make test-js`    |
 | `make test-js`       | checks the plugin's JavaScript with node and runs its tests  |
 | `make lint`          | runs the pinned golangci-lint, for the host and Windows      |
+| `make lint-js`       | checks the plugin's JavaScript and its tests with ESLint     |
 | `make verify-format` | checks the Markdown, YAML, JSON and JavaScript with Prettier |
 | `make format`        | formats them                                                 |
 | `make demo`          | flies the demo circle in a console, without MSFS             |

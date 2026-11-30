@@ -10,6 +10,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/places"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
@@ -87,7 +88,7 @@ func TestCountriesOf(t *testing.T) {
 		position.Airport{Ident: "EGJJ", Lat: 49.2079, Lon: -2.1955},
 		position.Airport{Ident: "LFRD", Lat: 48.5877, Lon: -2.08})
 
-	got := countriesOf(countryTable(), airports, []Point{
+	got := countriesOf(countryTable(), airports, []route.Point{
 		{Lat: 50.1005, Lon: 8.9005, Type: "ReportingPoint"}, // 21 km from LFZA and EDZA
 		{Lat: 50.1, Lon: 8.6, Type: "Aerodrome"},            // on EDZA, LFZA 43 km off
 		{Lat: 50.1, Lon: 9.2, Type: "Aerodrome"},            // on LFZA, EDZA 43 km off
@@ -122,10 +123,11 @@ func TestNamesAcrossBorder(t *testing.T) {
 	c, _ := testClient(t, s)
 	n := NewNamer(c, NewCache(t.TempDir()), testAirports, testutil.Log(t))
 
-	points := append(testPoints(), Point{Lat: 50.1005, Lon: 8.9005, Type: "ReportingPoint"})
+	points := append(testPoints(), route.Point{Lat: 50.1005, Lon: 8.9005, Type: "ReportingPoint"})
 
 	names, retry := n.Names(t.Context(), t.Context(), points)
-	if retry != 0 || names[8] != (Name{Name: "SIERRA (QQFA)", Ident: "S"}) {
+	if retry != 0 ||
+		names[8] != (route.Name{Name: "SIERRA (QQFA)", Ident: "S", From: route.FromOpenAIP}) {
 		t.Errorf("names %+v, retry %s", names, retry)
 	}
 
@@ -168,7 +170,7 @@ func TestNamesWithoutAirports(t *testing.T) {
 
 	for range 2 {
 		names, retry := n.Names(t.Context(), t.Context(), testPoints())
-		if len(names) != 8 || names[0] != (Name{}) || retry != throttle.MinRetry ||
+		if len(names) != 8 || names[0] != (route.Name{}) || retry != throttle.MinRetry ||
 			lister.calls != 0 {
 			t.Errorf("names %+v, retry %s, %d requests", names, retry, lister.calls)
 		}
@@ -178,7 +180,7 @@ func TestNamesWithoutAirports(t *testing.T) {
 		t.Errorf("log:\n%s", out)
 	}
 
-	if names := n.Kept(testPoints()); len(names) != 8 || names[0] != (Name{}) {
+	if names := n.Kept(testPoints()); len(names) != 8 || names[0] != (route.Name{}) {
 		t.Errorf("kept %+v", names)
 	}
 
@@ -209,8 +211,8 @@ func TestNamesNoCountry(t *testing.T) {
 	n := testNamer(lister, NewCache(""), l)
 
 	points := append(testPoints(),
-		Point{Lat: 0, Lon: 0, Type: "Unknown"}, Point{Lat: 0, Lon: 0.1, Type: "Town"},
-		Point{Lat: 0, Lon: 0.2, Type: "UserWaypoint"})
+		route.Point{Lat: 0, Lon: 0, Type: "Unknown"}, route.Point{Lat: 0, Lon: 0.1, Type: "Town"},
+		route.Point{Lat: 0, Lon: 0.2, Type: "UserWaypoint"})
 
 	for range 2 {
 		_, _ = n.Names(t.Context(), t.Context(), points)
@@ -228,8 +230,8 @@ var errNoSuchCountry = errors.New("status 400")
 func TestNamesCountryFails(t *testing.T) {
 	t.Parallel()
 
-	border := Point{Lat: 50.1005, Lon: 8.9005, Type: "ReportingPoint"}
-	points := append([]Point{border}, testPoints()...)
+	border := route.Point{Lat: 50.1005, Lon: 8.9005, Type: "ReportingPoint"}
+	points := append([]route.Point{border}, testPoints()...)
 
 	for _, tc := range []struct {
 		err   error

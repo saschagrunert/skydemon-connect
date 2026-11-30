@@ -1,0 +1,148 @@
+package plugin
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"reflect"
+	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
+)
+
+// update writes the golden files anew: go test ./internal/plugin -update.
+//
+//nolint:gochecknoglobals // a test's flag
+var update = flag.Bool("update", false, "write the golden files anew")
+
+// routeGolden is the route's JSON with every key, which jstest's
+// contract.test.js checks the scripts against.
+const routeGolden = "jstest/testdata/route.golden.json"
+
+// fullRoute is a route with every field set, none zero, so that its JSON
+// has every key the route server sends.
+func fullRoute() route.Route {
+	return route.Route{
+		ID:   "4f2a9c1e7b3d5a60",
+		Name: "Padova - TrevisoS.Angelo",
+		Points: []route.Point{
+			{
+				Lat:         45.395,
+				Lon:         11.849,
+				LevelFt:     2500,
+				FlightLevel: true,
+				LevelAtEnd:  true,
+				Aerodrome:   true,
+				Type:        "Aerodrome",
+				Name:        "PADOVA",
+				Ident:       "LIPU",
+				NameFrom:    "openaip",
+				Code:        "LIPU",
+			},
+		},
+		SavedAt:     1764500000000,
+		LevelFt:     3500,
+		FlightLevel: true,
+		VFR:         true,
+		Aircraft: route.Aircraft{
+			Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40",
+		},
+		CruiseProfile: "55 %",
+		Loads:         []route.Load{{Name: "Main Fuel Tank", Fuel: true, Amount: 74}},
+		FuelUnit:      "L",
+		Performance: &route.Performance{
+			Cruise:           "55 %",
+			TrueAirspeed:     true,
+			Entries:          []route.CruiseEntry{{LevelFt: 2000, Kt: 108, Burn: 13.8}},
+			ClimbFpm:         700,
+			ClimbFpmCeiling:  200,
+			ClimbKIAS:        75,
+			ClimbBurn:        20,
+			ClimbBurnCeiling: 15,
+			DescentFpm:       500,
+			DescentKIAS:      110,
+			DescentBurn:      10,
+			CeilingFt:        16400,
+			TaxiFuel:         2,
+		},
+		FuelUnitAssumed: true,
+	}
+}
+
+// The route's JSON is what the scripts read: a key renamed, added or
+// dropped changes it, and go test -update writes the golden file anew,
+// which contract.test.js then checks the scripts against.
+func TestRouteGolden(t *testing.T) {
+	t.Parallel()
+
+	r := fullRoute()
+	nonZero(t, reflect.ValueOf(r), "route")
+
+	got, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if *update {
+		err := os.WriteFile(routeGolden, append(got, '\n'), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	b, err := os.ReadFile(routeGolden)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// By value, not by text: Prettier may format the file otherwise.
+	var gotJSON, wantJSON any
+
+	err = json.Unmarshal(got, &gotJSON)
+	if err == nil {
+		err = json.Unmarshal(b, &wantJSON)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(gotJSON, wantJSON) {
+		t.Errorf("the route's JSON changed, see go test ./internal/plugin -update:\n%s", got)
+	}
+}
+
+// nonZero fails for each field of v that is zero, also in structs,
+// slices' elements and what pointers point to, by its path: a field added
+// to the route is to be set in fullRoute too.
+func nonZero(t *testing.T, v reflect.Value, path string) {
+	t.Helper()
+
+	switch v.Kind() { //nolint:exhaustive // the rest are values
+	case reflect.Struct:
+		for i := range v.NumField() {
+			nonZero(t, v.Field(i), path+"."+v.Type().Field(i).Name)
+		}
+	case reflect.Slice:
+		if v.Len() == 0 {
+			t.Errorf("%s is empty", path)
+		}
+
+		for i := range v.Len() {
+			nonZero(t, v.Index(i), fmt.Sprintf("%s[%d]", path, i))
+		}
+	case reflect.Pointer:
+		if v.IsNil() {
+			t.Errorf("%s is nil", path)
+
+			return
+		}
+
+		nonZero(t, v.Elem(), path)
+	default:
+		if v.IsZero() {
+			t.Errorf("%s is zero", path)
+		}
+	}
+}

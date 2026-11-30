@@ -16,6 +16,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/geonames"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
 
@@ -79,7 +80,7 @@ type routeEnv struct {
 	// check is pluginCheck, retry pluginRetry, exitWait msfsExitWait.
 	check, retry, exitWait time.Duration
 	// namer names the routes' points, nil for none: openAIPNamer's.
-	namer func(*log.Logger) *routeserver.Namer
+	namer func(*log.Logger) *route.Namer
 	// towns names the routes' towns, nil for none: townNamer's.
 	towns func(*log.Logger) *townNames
 }
@@ -94,7 +95,7 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		check:    pluginCheck,
 		retry:    pluginRetry,
 		exitWait: msfsExitWait,
-		namer: func(l *log.Logger) *routeserver.Namer {
+		namer: func(l *log.Logger) *route.Namer {
 			return openAIPNamer(appDir(), os.Getenv, airportsOf(links.forms), l)
 		},
 		towns: func(l *log.Logger) *townNames {
@@ -157,7 +158,7 @@ func runRoutesWith(
 	// The towns' names of the places bundled go with a route at once,
 	// those of their countries' places later, apart from openAIP's, which
 	// go first.
-	namers := []*routeserver.Namer{namerOf(env, l)}
+	namers := []*route.Namer{namerOf(env, l)}
 	if env.towns != nil {
 		if towns := env.towns(l); towns != nil {
 			srv.SetLocalNamer(towns.local)
@@ -195,7 +196,7 @@ func routesFolder(c *config) (string, error) {
 }
 
 // namerOf is env's namer of the routes' points, nil for none.
-func namerOf(env routeEnv, l *log.Logger) *routeserver.Namer {
+func namerOf(env routeEnv, l *log.Logger) *route.Namer {
 	if env.namer == nil {
 		return nil
 	}
@@ -292,9 +293,8 @@ func routesText(dir string, p pluginState, toGTN bool) string {
 
 // updatePluginLater updates the plugin once MSFS is closed, and tries
 // again when that fails, e.g. with files MSFS held just after it closed,
-// calling updated once it is up to date. When ctx is done it updates if
-// MSFS is closed, waiting for it only when the app stops because MSFS
-// closed: a Quit, or Windows ending the session, isn't kept waiting.
+// calling updated once it is up to date. When ctx is done it updates as
+// updateAtEnd does.
 func updatePluginLater(
 	ctx context.Context,
 	l *log.Logger,
@@ -315,20 +315,15 @@ func updatePluginLater(
 	for tries := 0; tries < pluginTries; {
 		select {
 		case <-ctx.Done():
-			wait := time.Duration(0)
-			if msfsClosed() {
-				wait = env.exitWait
-			}
-
-			if gone(env.running, wait, msfsExitPoll) {
-				installPlugin(env.installs, l, true)
-			} else {
-				l.Printf("route: MSFS plugin is updated the next time SkyDemonConnect " +
-					"runs and MSFS is closed or closes")
-			}
+			updateAtEnd(ctx, l, env, msfsClosed)
 
 			return
 		case now := <-tick.C:
+			// A tick that comes with the end goes to it.
+			if ctx.Err() != nil {
+				continue
+			}
+
 			if env.running() {
 				next, quick = time.Time{}, pluginQuick
 
@@ -361,10 +356,41 @@ func updatePluginLater(
 		"SkyDemonConnect starts and MSFS is closed or closes", pluginTries)
 }
 
+// updateAtEnd updates the plugin as the app stops, as ctx, done, tells, if
+// MSFS is closed, waiting for it only when the app stops because MSFS
+// closed: a Quit isn't kept waiting. As Windows ends the session it
+// doesn't update at all: Windows may end the process halfway, which
+// would leave MSFS without the plugin.
+func updateAtEnd(ctx context.Context, l *log.Logger, env routeEnv, msfsClosed func() bool) {
+	const later = "MSFS plugin is updated the next time SkyDemonConnect runs and MSFS is " +
+		"closed or closes"
+
+	wait := time.Duration(0)
+	if msfsClosed() {
+		wait = env.exitWait
+	}
+
+	// Windows may end the session while MSFS is waited for.
+	if gone(env.running, wait, msfsExitPoll, endingOf(ctx)) && !sessionEnding(ctx) {
+		installPlugin(env.installs, l, true)
+
+		return
+	}
+
+	if sessionEnding(ctx) {
+		l.Printf("route: %v; %s", errSessionEnd, later)
+
+		return
+	}
+
+	l.Printf("route: %s", later)
+}
+
 // gone reports whether running, asked every so often, turned false,
-// waiting at most wait for it: MSFS to close, or, at a start by MSFS,
-// another copy to end, as win.AlreadyRunning tells. A wait of 0 asks once.
-func gone(running func() bool, wait, every time.Duration) bool {
+// waiting at most wait for it, and not once stop is closed: MSFS to
+// close, or, at a start by MSFS, another copy to end, as
+// win.AlreadyRunning tells. A wait of 0 asks once.
+func gone(running func() bool, wait, every time.Duration, stop <-chan struct{}) bool {
 	deadline := time.Now().Add(wait)
 
 	for running() {
@@ -372,7 +398,11 @@ func gone(running func() bool, wait, every time.Duration) bool {
 			return false
 		}
 
-		time.Sleep(every)
+		select {
+		case <-stop:
+			return false
+		case <-time.After(every):
+		}
 	}
 
 	return true

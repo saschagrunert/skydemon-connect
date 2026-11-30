@@ -8,7 +8,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // gfpPoint is one GFP point: an airport's code, if found, then degrees and
@@ -28,9 +28,9 @@ func FuzzGFP(f *testing.F) {
 			return
 		}
 
-		r := &routeserver.Route{
+		r := &route.Route{
 			ID: "1", Name: "fuzz", LevelFt: 0, VFR: true,
-			Points: []routeserver.Point{{Lat: lat, Lon: lon, Aerodrome: aerodrome}},
+			Points: []route.Point{{Lat: lat, Lon: lon, Aerodrome: aerodrome}},
 		}
 
 		plan, idents := gtn.GFP(r, []position.Airport{{Ident: "EDDP", Lat: lat, Lon: lon}})

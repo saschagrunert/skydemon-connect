@@ -3,6 +3,8 @@ package openaip
 import (
 	"testing"
 	"unicode/utf8"
+
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 )
 
 // Any page has a title or none, never a panic, on one line of at most
@@ -16,7 +18,7 @@ func FuzzPageTitle(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, b []byte) {
 		title := pageTitle(b)
-		if utf8.RuneCountInString(title) > maxTitle || title != oneLine(title, maxTitle) {
+		if utf8.RuneCountInString(title) > maxTitle || title != ident.OneLine(title, maxTitle) {
 			t.Errorf("title %q", title)
 		}
 	})

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
@@ -269,11 +270,11 @@ func refusal(body []byte) string {
 	}
 
 	text := ""
-	if code := oneLine(answer.Code, maxTitle); code != "" {
+	if code := ident.OneLine(answer.Code, maxTitle); code != "" {
 		text += fmt.Sprintf(", code %q", code)
 	}
 
-	if message := oneLine(answer.Message, maxTitle); message != "" {
+	if message := ident.OneLine(answer.Message, maxTitle); message != "" {
 		text += fmt.Sprintf(", %q", message)
 	}
 
@@ -326,7 +327,7 @@ func pageTitle(body []byte) string {
 		title = title[:end]
 	}
 
-	return oneLine(html.UnescapeString(title), maxTitle)
+	return ident.OneLine(html.UnescapeString(title), maxTitle)
 }
 
 // lowerASCII is s with A-Z in lower case and all else as it is, so that

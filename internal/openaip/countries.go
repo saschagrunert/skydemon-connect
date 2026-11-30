@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // icaoCountries maps the nationality letters of ICAO location indicators
@@ -149,7 +150,11 @@ const (
 // countriesOf are the countries of each point, by the sim's airports near
 // it: those of all within nearM, and that of the nearest within farM,
 // each with the one to also ask, see alsoAsk. nil for a point without.
-func countriesOf(table map[string]string, airports []position.Airport, points []Point) [][]string {
+func countriesOf(
+	table map[string]string,
+	airports []position.Airport,
+	points []route.Point,
+) [][]string {
 	out := make([][]string, len(points))
 
 	for i, p := range points {
@@ -195,7 +200,11 @@ type nearCountry struct {
 
 // nearCountries are the countries of the airports within farM of p, one
 // for each airport.
-func nearCountries(table map[string]string, airports []position.Airport, p Point) []nearCountry {
+func nearCountries(
+	table map[string]string,
+	airports []position.Airport,
+	p route.Point,
+) []nearCountry {
 	var found []nearCountry
 
 	for _, a := range airports {

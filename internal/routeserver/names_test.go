@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -23,8 +24,8 @@ type slowNamer struct {
 
 func (n *slowNamer) names(
 	_, ctx context.Context,
-	points []routeserver.Point,
-) ([]routeserver.Name, time.Duration) {
+	points []route.Point,
+) ([]route.Name, time.Duration) {
 	n.calls.Add(1)
 
 	select {
@@ -37,9 +38,9 @@ func (n *slowNamer) names(
 }
 
 // echo is names for n points, the third named ECHO.
-func echo(n int) []routeserver.Name {
-	names := make([]routeserver.Name, n)
-	names[2] = routeserver.Name{Name: "ECHO (QQTA)", Ident: "E"}
+func echo(n int) []route.Name {
+	names := make([]route.Name, n)
+	names[2] = route.Name{Name: "ECHO (QQTA)", Ident: "E"}
 
 	return names
 }
@@ -49,17 +50,17 @@ func echo(n int) []routeserver.Name {
 func startNaming(t *testing.T, s *routeserver.Server, names namesFunc) {
 	t.Helper()
 
-	startNamer(t, s, &routeserver.Namer{Names: names, Kept: nil})
+	startNamer(t, s, &route.Namer{Names: names, Kept: nil})
 }
 
 // namesFunc is a Namer's Names.
 type namesFunc = func(
 	app, ctx context.Context,
-	points []routeserver.Point,
-) ([]routeserver.Name, time.Duration)
+	points []route.Point,
+) ([]route.Name, time.Duration)
 
 // startNamer runs s.NameRoutes with namer until the test ends.
-func startNamer(t *testing.T, s *routeserver.Server, namer *routeserver.Namer) {
+func startNamer(t *testing.T, s *routeserver.Server, namer *route.Namer) {
 	t.Helper()
 
 	s.SetNamer(namer)
@@ -90,7 +91,7 @@ func TestNames(t *testing.T) {
 
 		s := routeserver.New(dir, plugin, testutil.Log(t))
 		namer := &slowNamer{release: make(chan struct{}), calls: atomic.Int32{}}
-		s.SetNamer(&routeserver.Namer{Names: namer.names, Kept: nil})
+		s.SetNamer(&route.Namer{Names: namer.names, Kept: nil})
 
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -100,9 +101,9 @@ func TestNames(t *testing.T) {
 			close(done)
 		}()
 
-		route := "/route?plugin=" + plugin
+		target := "/route?plugin=" + plugin
 
-		before := decode(t, get(t, s, routeserver.Addr, route, coui))
+		before := decode(t, get(t, s, routeserver.Addr, target, coui))
 
 		synctest.Wait()
 
@@ -112,7 +113,7 @@ func TestNames(t *testing.T) {
 
 		// Read again while being named, the route isn't named anew.
 		touch(t, path, now.Add(time.Second/2))
-		_ = get(t, s, routeserver.Addr, route, coui)
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
@@ -123,7 +124,7 @@ func TestNames(t *testing.T) {
 		close(namer.release)
 		synctest.Wait()
 
-		rec := get(t, s, routeserver.Addr, route, coui)
+		rec := get(t, s, routeserver.Addr, target, coui)
 		named := decode(t, rec)
 
 		if named.ID != before.ID ||
@@ -143,7 +144,7 @@ func TestNames(t *testing.T) {
 		touch(t, path, now.Add(time.Second))
 		synctest.Wait()
 
-		again := decode(t, get(t, s, routeserver.Addr, route, coui))
+		again := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if again.Points[2].Name != "ECHO (QQTA)" || namer.calls.Load() != 1 {
 			t.Errorf("read again: %+v, %d calls", again.Points[2], namer.calls.Load())
 		}
@@ -151,7 +152,7 @@ func TestNames(t *testing.T) {
 		// Another route is named anew.
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(time.Minute))
 
-		other := decode(t, get(t, s, routeserver.Addr, route, coui))
+		other := decode(t, get(t, s, routeserver.Addr, target, coui))
 
 		synctest.Wait()
 
@@ -178,27 +179,27 @@ func TestNamesAgain(t *testing.T) {
 
 		var calls atomic.Int32
 
-		startNaming(t, s, func(_, _ context.Context, points []routeserver.Point) (
-			[]routeserver.Name, time.Duration,
+		startNaming(t, s, func(_, _ context.Context, points []route.Point) (
+			[]route.Name, time.Duration,
 		) {
 			names := echo(len(points))
 			if calls.Add(1) < 3 {
-				names[3] = routeserver.Name{Name: "", Ident: ""}
+				names[3] = route.Name{Name: "", Ident: ""}
 
 				return names[:3], time.Minute
 			}
 
-			names[3] = routeserver.Name{Name: "NOVEMBER 1", Ident: "N1"}
+			names[3] = route.Name{Name: "NOVEMBER 1", Ident: "N1"}
 
 			return names, 0
 		})
 
-		route := "/route?plugin=" + plugin
-		_ = get(t, s, routeserver.Addr, route, coui)
+		target := "/route?plugin=" + plugin
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
-		partial := decode(t, get(t, s, routeserver.Addr, route, coui))
+		partial := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if partial.Points[2].Ident != "E" || partial.Points[3].Ident != "" || calls.Load() != 1 {
 			t.Errorf("partly named %+v, %d calls", partial.Points[2:4], calls.Load())
 		}
@@ -206,7 +207,7 @@ func TestNamesAgain(t *testing.T) {
 		time.Sleep(2*time.Minute + time.Second)
 		synctest.Wait()
 
-		named := decode(t, get(t, s, routeserver.Addr, route, coui))
+		named := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if named.Points[3].Ident != "N1" || named.ID != partial.ID || calls.Load() != 3 {
 			t.Errorf("named %+v, %d calls", named.Points[2:4], calls.Load())
 		}
@@ -237,8 +238,8 @@ func TestNamesNewer(t *testing.T) {
 
 		var stopped, calls atomic.Int32
 
-		startNaming(t, s, func(app, ctx context.Context, points []routeserver.Point) (
-			[]routeserver.Name, time.Duration,
+		startNaming(t, s, func(app, ctx context.Context, points []route.Point) (
+			[]route.Name, time.Duration,
 		) {
 			// The first route's naming takes until released, with its
 			// fetch in flight: the newer route stops it from starting
@@ -251,7 +252,7 @@ func TestNamesNewer(t *testing.T) {
 				}
 
 				names := echo(len(points))
-				names[2] = routeserver.Name{Name: "OLD", Ident: "OLD"}
+				names[2] = route.Name{Name: "OLD", Ident: "OLD"}
 
 				return names, 0
 			}
@@ -259,13 +260,13 @@ func TestNamesNewer(t *testing.T) {
 			return echo(len(points)), 0
 		})
 
-		route := "/route?plugin=" + plugin
-		first := decode(t, get(t, s, routeserver.Addr, route, coui))
+		target := "/route?plugin=" + plugin
+		first := decode(t, get(t, s, routeserver.Addr, target, coui))
 
 		synctest.Wait()
 
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(time.Minute))
-		_ = get(t, s, routeserver.Addr, route, coui)
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
@@ -276,7 +277,7 @@ func TestNamesNewer(t *testing.T) {
 		close(release)
 		synctest.Wait()
 
-		newer := decode(t, get(t, s, routeserver.Addr, route, coui))
+		newer := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if stopped.Load() != 1 || calls.Load() != 2 || newer.ID == first.ID ||
 			newer.Points[2].Ident != "E" {
 			t.Errorf("stopped %d, %d calls, %+v", stopped.Load(), calls.Load(), newer.Points)
@@ -300,9 +301,9 @@ func TestNamesKept(t *testing.T) {
 		// asks for it.
 		var inKept atomic.Bool
 
-		startNamer(t, s, &routeserver.Namer{
-			Names: func(_, ctx context.Context, points []routeserver.Point) (
-				[]routeserver.Name, time.Duration,
+		startNamer(t, s, &route.Namer{
+			Names: func(_, ctx context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
 			) {
 				select {
 				case <-release:
@@ -310,13 +311,13 @@ func TestNamesKept(t *testing.T) {
 				}
 
 				names := echo(len(points))
-				names[3] = routeserver.Name{Name: "NOVEMBER 1", Ident: "N1"}
+				names[3] = route.Name{Name: "NOVEMBER 1", Ident: "N1"}
 
 				return names, 0
 			},
 			// Without the server's lock held: a request meanwhile, here the
 			// VATSIM form's, isn't held up.
-			Kept: func(points []routeserver.Point) []routeserver.Name {
+			Kept: func(points []route.Point) []route.Name {
 				if !inKept.Swap(true) {
 					_, _ = s.VATSIM(time.Now())
 
@@ -329,9 +330,9 @@ func TestNamesKept(t *testing.T) {
 
 		// Set before serving, the namer's kept names go with the first
 		// answer, also before NameRoutes runs.
-		route := "/route?plugin=" + plugin
+		target := "/route?plugin=" + plugin
 
-		first := decode(t, get(t, s, routeserver.Addr, route, coui))
+		first := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if first.Points[2].Ident != "E" || first.Points[3].Ident != "" {
 			t.Errorf("first answer %+v", first.Points[2:4])
 		}
@@ -339,7 +340,7 @@ func TestNamesKept(t *testing.T) {
 		close(release)
 		synctest.Wait()
 
-		all := decode(t, get(t, s, routeserver.Addr, route, coui))
+		all := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if all.Points[3].Ident != "N1" || all.ID != first.ID {
 			t.Errorf("named %+v", all.Points[2:4])
 		}
@@ -362,9 +363,9 @@ func TestNamersApart(t *testing.T) {
 
 		var slowCalls atomic.Int32
 
-		quick := &routeserver.Namer{
-			Names: func(_, _ context.Context, points []routeserver.Point) (
-				[]routeserver.Name, time.Duration,
+		quick := &route.Namer{
+			Names: func(_, _ context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
 			) {
 				return echo(len(points)), 0
 			},
@@ -372,16 +373,16 @@ func TestNamersApart(t *testing.T) {
 		}
 		// As GeoNames' with a download in flight: blocked until released,
 		// also once a newer route stops it.
-		slow := &routeserver.Namer{
-			Names: func(_, _ context.Context, points []routeserver.Point) (
-				[]routeserver.Name, time.Duration,
+		slow := &route.Namer{
+			Names: func(_, _ context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
 			) {
 				slowCalls.Add(1)
 				<-release
 
-				names := make([]routeserver.Name, len(points))
-				names[2] = routeserver.Name{Name: "SLOW", Ident: "S"}
-				names[3] = routeserver.Name{Name: "TOWN", Ident: "T"}
+				names := make([]route.Name, len(points))
+				names[2] = route.Name{Name: "SLOW", Ident: "S"}
+				names[3] = route.Name{Name: "TOWN", Ident: "T"}
 
 				return names, 0
 			},
@@ -398,12 +399,12 @@ func TestNamersApart(t *testing.T) {
 			close(done)
 		}()
 
-		route := "/route?plugin=" + plugin
-		_ = get(t, s, routeserver.Addr, route, coui)
+		target := "/route?plugin=" + plugin
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
-		first := decode(t, get(t, s, routeserver.Addr, route, coui))
+		first := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if first.Points[2].Ident != "E" || first.Points[3].Ident != "" {
 			t.Errorf("while the other fetches %+v", first.Points[2:4])
 		}
@@ -411,11 +412,11 @@ func TestNamersApart(t *testing.T) {
 		// A newer route gets the quick names while the slow one's fetch
 		// for the route before still runs.
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(time.Minute))
-		_ = get(t, s, routeserver.Addr, route, coui)
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
-		newer := decode(t, get(t, s, routeserver.Addr, route, coui))
+		newer := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if newer.ID == first.ID || newer.Points[2].Ident != "E" || slowCalls.Load() != 1 {
 			t.Errorf("newer %+v, %d slow calls", newer.Points[2:4], slowCalls.Load())
 		}
@@ -423,7 +424,7 @@ func TestNamersApart(t *testing.T) {
 		close(release)
 		synctest.Wait()
 
-		all := decode(t, get(t, s, routeserver.Addr, route, coui))
+		all := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if all.ID != newer.ID || all.Points[2].Ident != "E" || all.Points[3].Ident != "T" ||
 			slowCalls.Load() != 2 {
 			t.Errorf("all %+v, %d slow calls", all.Points[2:4], slowCalls.Load())
@@ -446,23 +447,23 @@ func TestNamersStale(t *testing.T) {
 
 		s := routeserver.New(dir, plugin, testutil.Log(t))
 		release := make(chan struct{}, 1)
-		quick := &routeserver.Namer{
-			Names: func(_, _ context.Context, points []routeserver.Point) (
-				[]routeserver.Name, time.Duration,
+		quick := &route.Namer{
+			Names: func(_, _ context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
 			) {
 				return echo(len(points)), 0
 			},
 			Kept: nil,
 		}
 		// Names the first route at once, the newer one once released.
-		slow := &routeserver.Namer{
-			Names: func(_, _ context.Context, points []routeserver.Point) (
-				[]routeserver.Name, time.Duration,
+		slow := &route.Namer{
+			Names: func(_, _ context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
 			) {
 				<-release
 
-				names := make([]routeserver.Name, len(points))
-				names[3] = routeserver.Name{Name: "TOWN", Ident: "T"}
+				names := make([]route.Name, len(points))
+				names[3] = route.Name{Name: "TOWN", Ident: "T"}
 
 				return names, 0
 			},
@@ -481,22 +482,22 @@ func TestNamersStale(t *testing.T) {
 			close(done)
 		}()
 
-		route := "/route?plugin=" + plugin
-		_ = get(t, s, routeserver.Addr, route, coui)
+		target := "/route?plugin=" + plugin
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
-		first := decode(t, get(t, s, routeserver.Addr, route, coui))
+		first := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if first.Points[2].Ident != "E" || first.Points[3].Ident != "T" {
 			t.Fatalf("first %+v", first.Points[2:4])
 		}
 
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(time.Minute))
-		_ = get(t, s, routeserver.Addr, route, coui)
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
-		newer := decode(t, get(t, s, routeserver.Addr, route, coui))
+		newer := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if newer.ID == first.ID || newer.Points[2].Ident != "E" || newer.Points[3].Ident == "T" {
 			t.Errorf("newer %+v", newer.Points[2:4])
 		}
@@ -523,40 +524,40 @@ func TestNamesBack(t *testing.T) {
 
 		var calls atomic.Int32
 
-		startNaming(t, s, func(_, _ context.Context, points []routeserver.Point) (
-			[]routeserver.Name, time.Duration,
+		startNaming(t, s, func(_, _ context.Context, points []route.Point) (
+			[]route.Name, time.Duration,
 		) {
 			names := echo(len(points))
 
 			if calls.Add(1) == 2 {
 				<-release
 
-				names[2] = routeserver.Name{Name: "OLD", Ident: "OLD"}
+				names[2] = route.Name{Name: "OLD", Ident: "OLD"}
 			}
 
 			return names, 0
 		})
 
-		route := "/route?plugin=" + plugin
-		_ = get(t, s, routeserver.Addr, route, coui)
+		target := "/route?plugin=" + plugin
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
-		first := decode(t, get(t, s, routeserver.Addr, route, coui))
+		first := decode(t, get(t, s, routeserver.Addr, target, coui))
 
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(time.Minute))
-		_ = get(t, s, routeserver.Addr, route, coui)
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
 		touch(t, path, now.Add(2*time.Minute))
-		_ = get(t, s, routeserver.Addr, route, coui)
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 		close(release)
 		synctest.Wait()
 
-		back := decode(t, get(t, s, routeserver.Addr, route, coui))
+		back := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if back.ID != first.ID || back.Points[2].Ident != "E" || calls.Load() != 2 {
 			t.Errorf("back %+v, %d calls", back.Points[2:4], calls.Load())
 		}
@@ -576,9 +577,9 @@ func TestNamesKeptLate(t *testing.T) {
 
 		var once sync.Once
 
-		startNamer(t, s, &routeserver.Namer{
-			Names: func(_, ctx context.Context, points []routeserver.Point) (
-				[]routeserver.Name, time.Duration,
+		startNamer(t, s, &route.Namer{
+			Names: func(_, ctx context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
 			) {
 				select {
 				case <-inKept:
@@ -587,12 +588,12 @@ func TestNamesKeptLate(t *testing.T) {
 				}
 
 				names := echo(len(points))
-				names[3] = routeserver.Name{Name: "NOVEMBER 1", Ident: "N1"}
+				names[3] = route.Name{Name: "NOVEMBER 1", Ident: "N1"}
 
 				return names, 0
 			},
 			// Reads until released, while the names come.
-			Kept: func(points []routeserver.Point) []routeserver.Name {
+			Kept: func(points []route.Point) []route.Name {
 				once.Do(func() { close(inKept) })
 				<-release
 
@@ -600,16 +601,16 @@ func TestNamesKeptLate(t *testing.T) {
 			},
 		})
 
-		route := "/route?plugin=" + plugin
+		target := "/route?plugin=" + plugin
 		got := make(chan *httptest.ResponseRecorder)
 
-		go func() { got <- get(t, s, routeserver.Addr, route, coui) }()
+		go func() { got <- get(t, s, routeserver.Addr, target, coui) }()
 
 		synctest.Wait()
 		close(release)
 
 		first := decode(t, <-got)
-		again := decode(t, get(t, s, routeserver.Addr, route, coui))
+		again := decode(t, get(t, s, routeserver.Addr, target, coui))
 
 		if first.Points[3].Ident != "N1" || again.Points[3].Ident != "N1" {
 			t.Errorf("first %+v, again %+v", first.Points[2:4], again.Points[2:4])
@@ -632,9 +633,9 @@ func TestNamesNewerKept(t *testing.T) {
 
 		var calls, kept atomic.Int32
 
-		startNamer(t, s, &routeserver.Namer{
-			Names: func(_, ctx context.Context, points []routeserver.Point) (
-				[]routeserver.Name, time.Duration,
+		startNamer(t, s, &route.Namer{
+			Names: func(_, ctx context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
 			) {
 				// The first route's fetch ends once released, the newer
 				// one's never.
@@ -645,30 +646,30 @@ func TestNamesNewerKept(t *testing.T) {
 				}
 
 				names := echo(len(points))
-				names[2] = routeserver.Name{Name: "OLD", Ident: "OLD"}
+				names[2] = route.Name{Name: "OLD", Ident: "OLD"}
 
 				return names, 0
 			},
-			Kept: func(points []routeserver.Point) []routeserver.Name {
+			Kept: func(points []route.Point) []route.Name {
 				kept.Add(1)
 
 				return keptEcho(points)
 			},
 		})
 
-		route := "/route?plugin=" + plugin
-		_ = get(t, s, routeserver.Addr, route, coui)
+		target := "/route?plugin=" + plugin
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(time.Minute))
-		_ = get(t, s, routeserver.Addr, route, coui)
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 		close(release)
 		synctest.Wait()
 
-		newer := decode(t, get(t, s, routeserver.Addr, route, coui))
+		newer := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if newer.Points[2].Ident != "E" || calls.Load() != 2 || kept.Load() != 2 {
 			t.Errorf("newer %+v, %d calls, %d kept", newer.Points[2:4], calls.Load(), kept.Load())
 		}
@@ -676,7 +677,7 @@ func TestNamesNewerKept(t *testing.T) {
 }
 
 // keptEcho is echo for points, as kept.
-func keptEcho(points []routeserver.Point) []routeserver.Name { return echo(len(points)) }
+func keptEcho(points []route.Point) []route.Name { return echo(len(points)) }
 
 // Without a namer, NameRoutes has nothing to do.
 func TestNameRoutesWithout(t *testing.T) {
@@ -689,14 +690,14 @@ func TestNameRoutesWithout(t *testing.T) {
 // townNames names a route's towns, as from GeoNames, counting the calls.
 type townNames struct{ calls atomic.Int32 }
 
-func (n *townNames) names(points []routeserver.Point) []routeserver.Name {
+func (n *townNames) names(points []route.Point) []route.Name {
 	n.calls.Add(1)
 
-	names := make([]routeserver.Name, len(points))
+	names := make([]route.Name, len(points))
 	for i, p := range points {
 		if p.Type == "Town" {
-			names[i] = routeserver.Name{
-				Name: "Testhausen", Ident: "TESTH", Code: "", From: routeserver.FromGeoNames,
+			names[i] = route.Name{
+				Name: "Testhausen", Ident: "TESTH", Code: "", From: route.FromGeoNames,
 			}
 		}
 	}
@@ -714,20 +715,20 @@ func TestLocalNames(t *testing.T) {
 		dir := t.TempDir()
 		copyRoute(t, dir, "Plauen - Zwickau.flightplan", time.Now())
 
-		route := "/route?plugin=" + plugin
+		target := "/route?plugin=" + plugin
 		plain := decode(t, get(t, routeserver.New(dir, plugin, testutil.Log(t)), routeserver.Addr,
-			route, coui))
+			target, coui))
 
 		s := routeserver.New(dir, plugin, testutil.Log(t))
 		towns := &townNames{calls: atomic.Int32{}}
 		s.SetLocalNamer(towns.names)
 		s.SetForms(nil, (&opener{}).open)
 
-		rec := get(t, s, routeserver.Addr, route, coui)
+		rec := get(t, s, routeserver.Addr, target, coui)
 		first := decode(t, rec)
 
 		if first.ID != plain.ID || first.Points[1].Ident != "TESTH" ||
-			first.Points[1].NameFrom != routeserver.FromGeoNames ||
+			first.Points[1].NameFrom != route.FromGeoNames ||
 			first.Points[3].Name != "Testhausen" || first.Points[2].Name != "" {
 			t.Errorf("first answer %+v, ID %s, was %s", first.Points, first.ID, plain.ID)
 		}
@@ -744,7 +745,7 @@ func TestLocalNames(t *testing.T) {
 		}
 
 		// Asked again, the route isn't read nor named again.
-		_ = get(t, s, routeserver.Addr, route, coui)
+		_ = get(t, s, routeserver.Addr, target, coui)
 		if towns.calls.Load() != 1 {
 			t.Errorf("%d calls", towns.calls.Load())
 		}
@@ -753,23 +754,23 @@ func TestLocalNames(t *testing.T) {
 		// town, which goes first.
 		s = routeserver.New(dir, plugin, testutil.Log(t))
 		s.SetLocalNamer(towns.names)
-		startNaming(t, s, func(_, _ context.Context, points []routeserver.Point) (
-			[]routeserver.Name, time.Duration,
+		startNaming(t, s, func(_, _ context.Context, points []route.Point) (
+			[]route.Name, time.Duration,
 		) {
-			names := make([]routeserver.Name, len(points))
-			names[2] = routeserver.Name{Name: "ECHO", Ident: "E", From: routeserver.FromOpenAIP}
-			names[3] = routeserver.Name{Name: "NORD", Ident: "N", From: routeserver.FromOpenAIP}
+			names := make([]route.Name, len(points))
+			names[2] = route.Name{Name: "ECHO", Ident: "E", From: route.FromOpenAIP}
+			names[3] = route.Name{Name: "NORD", Ident: "N", From: route.FromOpenAIP}
 
 			return names, 0
 		})
 
-		_ = get(t, s, routeserver.Addr, route, coui)
+		_ = get(t, s, routeserver.Addr, target, coui)
 
 		synctest.Wait()
 
-		both := decode(t, get(t, s, routeserver.Addr, route, coui))
+		both := decode(t, get(t, s, routeserver.Addr, target, coui))
 		if both.ID != plain.ID || both.Points[1].Ident != "TESTH" || both.Points[2].Ident != "E" ||
-			both.Points[2].NameFrom != routeserver.FromOpenAIP || both.Points[3].Ident != "N" ||
+			both.Points[2].NameFrom != route.FromOpenAIP || both.Points[3].Ident != "N" ||
 			both.Points[0].Name != "" {
 			t.Errorf("named %+v", both.Points)
 		}

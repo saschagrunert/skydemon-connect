@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
@@ -91,10 +91,6 @@ func newSimBriefImport(c *config, l *log.Logger) *simbriefImport {
 		appDir: appDir(),
 		routes: func() (string, error) { return routesFolder(c) },
 		latest: simbrief.New(userAgent()).Latest,
-		work:   sync.WaitGroup{},
-		mu:     sync.Mutex{},
-		cancel: nil,
-		closed: false,
 	}
 }
 
@@ -241,7 +237,7 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 		s.log.Printf("simbrief: aircraft: %v", err)
 	}
 
-	var ref *flightplan.Aircraft
+	var ref *route.Aircraft
 
 	aircraft := "no aircraft of its registration in " + aircraftDir
 	if found {

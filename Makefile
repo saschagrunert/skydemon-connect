@@ -18,6 +18,8 @@ GOLANGCI_LINT_VERSION = 2.15.0
 # pinned by the digest of its index. Bump both by hand; for the digest, see
 # `skopeo inspect --format '{{.Digest}}' docker://docker.io/library/node:<version>-slim`.
 PRETTIER_VERSION = 3.10.1
+# ESLint, which checks the plugin's JavaScript and its tests, the same way.
+ESLINT_VERSION = 10.15.0
 NODE_VERSION = 26.13.1
 NODE_DIGEST = sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc
 NODE_IMAGE = docker.io/library/node:$(NODE_VERSION)-slim@$(NODE_DIGEST)
@@ -55,12 +57,17 @@ SDK_DIR := $(BUILD_DIR)/sdk-$(SDK_VERSION)
 # internal/places. GeoNames makes cities500.zip anew each day, so there is
 # no checksum to pin: genplaces writes the SHA-256 of the one it got into
 # places.bin.gz, which SkyDemonConnect logs, and prints it in the build's
-# log. The file is made anew when its generator or format changes.
+# log. The file is made anew when its generator or format changes: when a
+# Go file of genplaces, or of a package of the module it imports, does, as
+# go list tells, relative to the checkout. It is asked only as make looks
+# at $(PLACES), see .SECONDEXPANSION below, as it may take a moment.
 GEONAMES_URL = https://download.geonames.org/export/dump/cities500.zip
 GEONAMES_ZIP := $(BUILD_DIR)/cities500.zip
 PLACES := $(BUILD_DIR)/places.bin.gz
-PLACES_SOURCES = $(filter-out %_test.go,$(wildcard internal/places/*.go internal/places/genplaces/*.go)) \
-	internal/geonames/dump.go internal/openaip/names.go
+PLACES_SOURCES = $(patsubst $(shell sed -n 's/^module //p' go.mod)/%,%,$(shell \
+	GOTOOLCHAIN=$(GOTOOLCHAIN) $(HOST_GO) list -deps \
+	-f '{{if not .Standard}}{{range .GoFiles}}{{$$.ImportPath}}/{{.}} {{end}}{{end}}' \
+	./internal/places/genplaces))
 
 LDFLAGS := -s -w -H windowsgui -X main.version=$(VERSION)
 
@@ -203,7 +210,9 @@ $(SDK_DIR)/SimConnect.dll:
 places: $(PLACES) ## Make build/places.bin.gz of GeoNames' cities500, for the towns' names (needs curl)
 
 # The download goes once the file is made, which make bundle then takes.
-$(PLACES): $(PLACES_SOURCES)
+# The second expansion lists PLACES_SOURCES only for this rule.
+.SECONDEXPANSION:
+$(PLACES): $$(PLACES_SOURCES)
 	@command -v curl >/dev/null || { echo "ERROR: make places needs curl" >&2; exit 1; }
 	@mkdir -p $(BUILD_DIR)
 	curl -sSfL --retry 3 -o $(GEONAMES_ZIP).part "$(GEONAMES_URL)"
@@ -306,6 +315,16 @@ verify-format: ## Verify the Markdown, YAML, JSON and JavaScript are formatted (
 format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs podman or CONTAINER_RUNTIME=docker)
 	$(PRETTIER_FILES) --write
 
+# ESLint runs as Prettier does, with eslint.config.mjs, which imports
+# nothing: npx brings ESLint alone.
+ESLINT = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:z -w /w $(PRETTIER_USER) \
+	-e NPM_CONFIG_UPDATE_NOTIFIER=false --entrypoint npx \
+	$(NODE_IMAGE) --yes eslint@$(ESLINT_VERSION) --max-warnings 0
+
+.PHONY: lint-js
+lint-js: ## Check the plugin's JavaScript and its tests with ESLint (needs podman or CONTAINER_RUNTIME=docker)
+	$(ESLINT) eslint.config.mjs internal/plugin/package internal/plugin/jstest
+
 # govulncheck loads the packages with the go on the PATH, which may be
 # older than go.mod's toolchain: the toolchain's own comes first. Git
 # Bash's PATH takes Unix paths, which cygpath makes of Go's C:\....
@@ -321,12 +340,17 @@ $(BUILD_DIR)/govulncheck$(EXE): tools/go.mod tools/go.sum
 	@mkdir -p $(BUILD_DIR)
 	cd tools && $(HOST_GO) build -o ../$(BUILD_DIR)/govulncheck$(EXE) golang.org/x/vuln/cmd/govulncheck
 
+# CI's actions/setup-go exports GOTOOLCHAIN=local, which overrides the
+# Makefile's: the go it installed is checked to be go.mod's toolchain.
 .PHONY: verify-tidy
-verify-tidy: ## Verify go.mod and tools/go.mod are tidy and pin the same Go
+verify-tidy: ## Verify go.mod and tools/go.mod are tidy and pin the same Go, which go is
 	$(GO) mod tidy -diff
 	cd tools && $(GO) mod tidy -diff
 	@[ "$$(grep -E '^(go|toolchain) ' go.mod)" = "$$(grep -E '^(go|toolchain) ' tools/go.mod)" ] || \
 		{ echo "ERROR: go.mod and tools/go.mod pin different Go versions" >&2; exit 1; }
+	@want="$$(sed -n 's/^toolchain //p' go.mod)" && got="$$($(GO) env GOVERSION)" && \
+		[ "$$got" = "$$want" ] || \
+		{ echo "ERROR: go is $$got, not go.mod's toolchain $$want (GOTOOLCHAIN=$$GOTOOLCHAIN)" >&2; exit 1; }
 
 .PHONY: clean
 clean: ## Remove build output

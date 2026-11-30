@@ -47,3 +47,27 @@ func linkOrRename(
 
 	return replace(tmp, path, replaceTries, os.Rename, busy, time.Sleep)
 }
+
+// moveNew moves the file at src to dst, unless there is a file: linked to
+// dst as placeNew links, then src removed while it is still that file.
+// Not one step, as Windows' moveNew is, which the app runs on: a file put
+// at src in the moment between stays, beside dst.
+func moveNew(src, dst string) error {
+	err := placeNew(src, dst)
+	if err != nil {
+		return err
+	}
+
+	// Renamed, where the file system can't link: src is gone.
+	from, err := os.Lstat(src)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	to, toErr := os.Lstat(dst)
+	if err != nil || toErr != nil || !os.SameFile(from, to) {
+		return errors.Join(err, toErr)
+	}
+
+	return os.Remove(src)
+}

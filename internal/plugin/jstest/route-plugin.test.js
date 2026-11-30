@@ -1138,15 +1138,18 @@ test("a new flight in the same instrument starts over, the start waited for 120 
   // Still the first flight.
   notify(3);
   assert.equal(p.lastId, "a");
-  // Restarted.
+  // Restarted: the flight ends as it is left, and starts over.
   clock.now = 9000;
+  const flight = p.flight;
   notify(2);
+  assert.equal(p.asked, asked + 1);
+  assert.equal(p.flight, flight + 1);
   notify(3);
   assert.equal(p.startedAt, 9000);
   assert.equal(p.lastId, null);
   assert.equal(p.failedSave, null);
   assert.equal(p.first, true);
-  assert.equal(p.asked, asked + 1);
+  assert.equal(p.asked, asked + 2);
 });
 
 test("setLevels: the destination's circuit altitude is never a flight level", () => {
@@ -1973,6 +1976,88 @@ test("offer: asked by the airports of the route's name", async () => {
   await p.pollOnce();
   assert.deepEqual(asked, ["EDAA-EDBB"]);
   assert.equal(p.lookups.size, 0);
+});
+
+test("between flights no route is asked for, nor loaded or asked about", async () => {
+  const box = { state: 3, notify: null };
+  const sdk = Object.assign({}, FRAMEWORK, {
+    GameState: { mainmenu: 0, loading: 1, briefing: 2, ingame: 3 },
+    GameStateProvider: {
+      get: () => ({
+        get: () => box.state,
+        sub: (fn) => {
+          box.notify = fn;
+          return { destroy: () => {} };
+        },
+      }),
+    },
+    Wait: { awaitSubscribable: () => Promise.resolve() },
+  });
+  const net = { asked: 0 };
+  net.fetch = () => {
+    net.asked++;
+    return net.answer();
+  };
+  const scope = plugin(AT_START, net, sdk);
+  const p = new scope.SkyDemonConnectRoutePlugin();
+  p.onInstalled();
+  await settle();
+  const state = (s) => {
+    box.state = s;
+    box.notify(s);
+  };
+  state(3);
+  const loaded = [];
+  p.load = (route) => loaded.push(route.id);
+  p.ask = (route) => loaded.push("asked " + route.id);
+
+  // Restarted, the instrument kept: left, the flight ends at once, a
+  // dialog still open loading nothing, and the loading asks for nothing.
+  const flight = p.flight;
+  const asked = p.asked;
+  p.pending = LOAD_ROUTE;
+  state(1);
+  assert.equal(p.flight, flight + 1);
+  assert.equal(p.asked, asked + 1);
+  assert.equal(p.pending, null);
+  net.answer = () => Promise.resolve(answer(LOAD_ROUTE));
+  assert.equal(await p.pollOnce(), 3000);
+  state(2);
+  assert.equal(await p.pollOnce(), 3000);
+  assert.equal(net.asked, 0);
+
+  // An answer that comes once the flight was left again is none.
+  state(3);
+  let reply;
+  net.answer = () =>
+    new Promise((resolve) => {
+      reply = resolve;
+    });
+  const polling = p.pollOnce();
+  state(1);
+  reply(answer(LOAD_ROUTE));
+  await polling;
+  assert.equal(net.asked, 1);
+  assert.deepEqual(loaded, []);
+  assert.equal(p.lastId, null);
+
+  // In the flight, it loads at its start.
+  state(3);
+  net.answer = () => Promise.resolve(answer(LOAD_ROUTE));
+  await p.pollOnce();
+  assert.deepEqual(loaded, ["r"]);
+
+  // A load still waiting for the G1000's own route as the flight is
+  // left ends there.
+  delete p.load;
+  let own;
+  p.ownLoaded = new Promise((resolve) => (own = resolve));
+  const loading = p.load(LOAD_ROUTE, true);
+  await settle();
+  state(1);
+  own();
+  await loading;
+  assert.match(scope.logged.log.join("\n"), /Aa - Bb not loaded: a new flight/);
 });
 
 test("every MFD text fits a line, with four-letter idents", () => {

@@ -168,3 +168,39 @@ func TestPollExit(t *testing.T) {
 		t.Error("this process: reported as exited")
 	}
 }
+
+// A watch that can check its process neither by waiting for it nor by its
+// exit code gives up, which GaveUp tells, and its context isn't done: the
+// app then ends with the SimConnect session.
+func TestWatchGivesUp(t *testing.T) {
+	t.Parallel()
+
+	const vmRead = 0x0010 // PROCESS_VM_READ: neither SYNCHRONIZE nor a query
+
+	h, err := syscall.OpenProcess(vmRead, false, uint32(os.Getpid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := &Process{h: h, name: `C:\MSFS\FlightSimulator2024.exe`}
+	if p.GaveUp() {
+		t.Error("gave up before watching")
+	}
+
+	ctx, watched := p.UntilExits(t.Context(), testutil.Log(t))
+	if !watched {
+		t.Fatal("not watched")
+	}
+
+	for deadline := time.Now().Add(10 * time.Second); !p.GaveUp(); {
+		if time.Now().After(deadline) {
+			t.Fatal("still watching a process it can't check")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if ctx.Err() != nil {
+		t.Error("done, though the process runs")
+	}
+}

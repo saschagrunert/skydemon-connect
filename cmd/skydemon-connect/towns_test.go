@@ -17,9 +17,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -95,28 +97,34 @@ func countryZip(t *testing.T, country string, lines ...string) []byte {
 }
 
 // geoNamesServer serves zips, by their paths, e.g. "/AT.zip", and counts
-// the requests and keeps their User-Agent.
+// the requests and checks their User-Agent. It keeps no connection open
+// after an answer: in a synctest bubble, a client's connection waiting
+// for the next would never let the bubble's time move on.
 func geoNamesServer(t *testing.T, zips map[string][]byte) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 
 	var requests atomic.Int32
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
+	srv := httptest.NewUnstartedServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
 
-		if !strings.HasPrefix(r.Header.Get("User-Agent"), "SkyDemonConnect/") {
-			t.Errorf("User-Agent %q", r.Header.Get("User-Agent"))
-		}
+			if !strings.HasPrefix(r.Header.Get("User-Agent"), "SkyDemonConnect/") {
+				t.Errorf("User-Agent %q", r.Header.Get("User-Agent"))
+			}
 
-		b, ok := zips[r.URL.Path]
-		if !ok {
-			http.NotFound(w, r)
+			b, ok := zips[r.URL.Path]
+			if !ok {
+				http.NotFound(w, r)
 
-			return
-		}
+				return
+			}
 
-		_, _ = w.Write(b)
-	}))
+			_, _ = w.Write(b)
+		}),
+	)
+	srv.Config.SetKeepAlivesEnabled(false)
+	srv.Start()
 	t.Cleanup(srv.Close)
 
 	return srv, &requests
@@ -192,7 +200,7 @@ func TestTownNamer(t *testing.T) {
 		t.Fatalf("log:\n%s", out)
 	}
 
-	points := []routeserver.Point{
+	points := []route.Point{
 		{Lat: 50.5, Lon: 12.7, Type: "Aerodrome"},
 		{Lat: 50.5, Lon: 12.7, Type: "Town"},
 		{Lat: 50.5, Lon: 12.7, Type: "Unknown"},
@@ -201,13 +209,13 @@ func TestTownNamer(t *testing.T) {
 	}
 
 	got := towns.local(points)
-	want := routeserver.Name{
-		Name: "Mühlwiese an der Probe", Ident: "MUHLW", Code: "", From: routeserver.FromGeoNames,
+	want := route.Name{
+		Name: "Mühlwiese an der Probe", Ident: "MUHLW", Code: "", From: route.FromGeoNames,
 	}
 
-	if len(got) != len(points) || got[1] != want || got[0] != (routeserver.Name{}) ||
-		got[2] != (routeserver.Name{}) || got[3] != (routeserver.Name{}) ||
-		got[4] != (routeserver.Name{}) {
+	if len(got) != len(points) || got[1] != want || got[0] != (route.Name{}) ||
+		got[2] != (route.Name{}) || got[3] != (route.Name{}) ||
+		got[4] != (route.Name{}) {
 		t.Errorf("names %+v", got)
 	}
 
@@ -233,13 +241,13 @@ func TestTownNamer(t *testing.T) {
 // and the municipality's seat Großgemeinde 102 m from Talheim; Austria's
 // places have the village Almdorf 496 m away, and Talheim im Tale 60 m
 // away, nearer than the seat.
-func almdorf() routeserver.Point {
-	return routeserver.Point{Lat: 47.31234, Lon: 13.61234, Type: "Town"}
+func almdorf() route.Point {
+	return route.Point{Lat: 47.31234, Lon: 13.61234, Type: "Town"}
 }
 
 // talheim is SkyDemon's town Talheim, see almdorf.
-func talheim() routeserver.Point {
-	return routeserver.Point{Lat: 47.21234, Lon: 13.72345, Type: "Town"}
+func talheim() route.Point {
+	return route.Point{Lat: 47.21234, Lon: 13.72345, Type: "Town"}
 }
 
 // bundledAustria is the bundled places about Almdorf and Talheim.
@@ -292,8 +300,8 @@ func TestTownNamesLater(t *testing.T) {
 
 	srv, requests := geoNamesServer(t, map[string][]byte{"/AT.zip": austriaZip(t)})
 	path, dir := writePlaces(t, bundledAustria()), t.TempDir()
-	points := []routeserver.Point{almdorf(), {Lat: 47.3, Lon: 13.7, Type: "Aerodrome"}, talheim()}
-	idents := func(names []routeserver.Name) string {
+	points := []route.Point{almdorf(), {Lat: 47.3, Lon: 13.7, Type: "Aerodrome"}, talheim()}
+	idents := func(names []route.Name) string {
 		out := make([]string, 0, len(names))
 		for _, n := range names {
 			out = append(out, n.Ident)
@@ -379,72 +387,63 @@ func TestTownNamesRoute(t *testing.T) {
 		geoNamesLine("Kleindorf", "P", "PPL", "DE", lat-metresNorth(40), lon),
 	)})
 
-	routes := t.TempDir()
+	routes, cache := t.TempDir(), t.TempDir()
 	copyRoute(t, "Plauen - Zwickau.flightplan", routes, time.Now())
 
 	const plugin = "0123456789abcdef"
 
-	l := testutil.Log(t)
-	s := routeserver.New(routes, plugin, l)
-	towns := townNamer(path, t.TempDir(), srv.URL, l)
-	s.SetLocalNamer(towns.local)
-	s.SetNamer(towns.namer)
+	synctest.Test(t, func(t *testing.T) {
+		l := testutil.Log(t)
+		s := routeserver.New(routes, plugin, l)
+		towns := townNamer(path, cache, srv.URL, l)
+		s.SetLocalNamer(towns.local)
+		s.SetNamer(towns.namer)
 
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
 
-	go func() {
-		s.NameRoutes(ctx)
-		close(done)
-	}()
+		go func() {
+			s.NameRoutes(ctx)
+			close(done)
+		}()
 
-	defer func() {
-		cancel()
-		<-done
-	}()
+		defer func() {
+			cancel()
+			<-done
+		}()
 
-	route := func() routeserver.Route {
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
-			"http://"+routeserver.Addr+"/route?plugin="+plugin, nil)
-		req.Host = routeserver.Addr
-		req.Header.Set("Origin", "coui://html_ui")
+		fetch := func() route.Route {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+				"http://"+routeserver.Addr+"/route?plugin="+plugin, nil)
+			req.Host = routeserver.Addr
+			req.Header.Set("Origin", "coui://html_ui")
 
-		rec := httptest.NewRecorder()
-		s.ServeHTTP(rec, req)
+			rec := httptest.NewRecorder()
+			s.ServeHTTP(rec, req)
 
-		var r routeserver.Route
+			var r route.Route
 
-		err := json.Unmarshal(rec.Body.Bytes(), &r)
-		if err != nil || rec.Code != http.StatusOK {
-			t.Fatalf("%d: %v", rec.Code, err)
-		}
-
-		return r
-	}
-
-	first := route()
-	if first.Points[1].Name != "Großstadt" || first.Points[1].NameFrom != routeserver.FromGeoNames {
-		t.Fatalf("first %+v", first.Points[1])
-	}
-
-	deadline := time.Now().Add(10 * time.Second)
-
-	for {
-		r := route()
-		if r.Points[1].Name == "Kleindorf" && r.Points[1].Ident == "KLEIN" {
-			if r.ID != first.ID {
-				t.Errorf("ID %s, was %s", r.ID, first.ID)
+			err := json.Unmarshal(rec.Body.Bytes(), &r)
+			if err != nil || rec.Code != http.StatusOK {
+				t.Fatalf("%d: %v", rec.Code, err)
 			}
 
-			break
+			return r
 		}
 
-		if time.Now().After(deadline) {
-			t.Fatalf("not renamed: %+v", r.Points[1])
+		first := fetch()
+		if first.Points[1].Name != "Großstadt" || first.Points[1].NameFrom != route.FromGeoNames {
+			t.Fatalf("first %+v", first.Points[1])
 		}
 
-		time.Sleep(10 * time.Millisecond)
-	}
+		// The namer fetched the country's places, and named the route.
+		synctest.Wait()
+
+		r := fetch()
+		if r.Points[1].Name != "Kleindorf" || r.Points[1].Ident != "KLEIN" || r.ID != first.ID {
+			t.Errorf("renamed %+v, ID %s, was %s", r.Points[1], r.ID, first.ID)
+		}
+	})
 }
 
 // runRoutes loads the places before serving, without a namer of openAIP

@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
-	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 const (
@@ -20,27 +18,28 @@ const (
 	FreshFor = 28 * 24 * time.Hour
 	// KeepFor is how long after they were fetched a country's places are
 	// deleted by Prune: those not used for that long likely won't be soon.
-	KeepFor      = 90 * 24 * time.Hour
-	cacheDirMode = 0o700
-	cacheExt     = ".bin.gz"
+	KeepFor  = 90 * 24 * time.Hour
+	cacheExt = ".bin.gz"
 )
 
 // Cache keeps countries' places on disk, a file of places per country,
 // e.g. AT.bin.gz, fetched when it was last changed.
 type Cache struct {
-	dir string
+	files diskcache.Dir
 	// now is time.Now, a test's clock.
 	now func() time.Time
 }
 
 // NewCache returns a cache in dir, which it creates when needed; "" keeps
 // nothing.
-func NewCache(dir string) *Cache { return &Cache{dir: dir, now: time.Now} }
+func NewCache(dir string) *Cache {
+	return &Cache{files: diskcache.New(dir, cacheExt, KeepFor), now: time.Now}
+}
 
 // Get is a country's places as kept, and when they were fetched; false
 // for none, also for a file that is broken or of an older format.
 func (c *Cache) Get(country string) (*places.Places, time.Time, bool) {
-	if c.dir == "" || !places.IsCountry(country) {
+	if !c.files.Keeps() || !places.IsCountry(country) {
 		return nil, time.Time{}, false
 	}
 
@@ -67,7 +66,7 @@ func (c *Cache) Put(country string, dump Dump) (*places.Places, error) {
 		return nil, fmt.Errorf("GeoNames cache: %w", err)
 	}
 
-	if c.dir == "" || !places.IsCountry(country) {
+	if !c.files.Keeps() || !places.IsCountry(country) {
 		return p, nil
 	}
 
@@ -78,44 +77,40 @@ func (c *Cache) Put(country string, dump Dump) (*places.Places, error) {
 		return p, fmt.Errorf("GeoNames cache: %w", err)
 	}
 
-	err = os.MkdirAll(c.dir, cacheDirMode)
+	err = c.files.Put(country, b.Bytes())
 	if err != nil {
 		return p, fmt.Errorf("GeoNames cache: %w", err)
 	}
 
-	return p, fileio.Write(c.path(country), b.Bytes())
+	return p, nil
 }
 
 // Downloads is the folder to download into, made if needed: the cache's,
 // on the same disk, else "", the system's temporary folder.
 func (c *Cache) Downloads() string {
-	if c.dir == "" || os.MkdirAll(c.dir, cacheDirMode) != nil {
+	if !c.files.Keeps() {
 		return ""
 	}
 
-	return c.dir
+	dir, err := c.files.Make()
+	if err != nil {
+		return ""
+	}
+
+	return dir
 }
 
 // Prune deletes the countries' places fetched more than KeepFor ago, by
 // their files' modification time, and downloads and files of places
-// being written left over, and returns how many. See throttle.PruneDir.
-func (c *Cache) Prune() int { return throttle.PruneDir(c.dir, c.now(), keepFor) }
+// being written left over, and returns how many. See diskcache.Dir.Prune.
+func (c *Cache) Prune() int { return c.files.Prune(c.now(), downloads) }
 
-// keepFor is how long Prune keeps the file of name, false for one it
-// keeps: a download left over, as a file of places being written, for
-// throttle.PartsFor.
-func keepFor(name string) (time.Duration, bool) {
-	switch {
-	case strings.HasSuffix(name, partExt), throttle.Writing(name, cacheExt):
-		return throttle.PartsFor, true
-	case strings.HasSuffix(name, cacheExt):
-		return KeepFor, true
-	default:
-		return 0, false
-	}
+// downloads keeps the file of name, a download left over, as a file of
+// places being written, for diskcache.PartsFor; false for a file of
+// another name.
+func downloads(name string) (time.Duration, bool) {
+	return diskcache.PartsFor, strings.HasSuffix(name, partExt)
 }
 
 // path is the file of a country's places, e.g. AT.bin.gz.
-func (c *Cache) path(country string) string {
-	return filepath.Join(c.dir, country+cacheExt)
-}
+func (c *Cache) path(country string) string { return c.files.Path(country) }

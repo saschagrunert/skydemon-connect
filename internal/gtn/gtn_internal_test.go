@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -32,10 +32,10 @@ func TestStaleRetry(t *testing.T) {
 			}
 		}
 
-		route := func(lat float64) *routeserver.Route {
-			return &routeserver.Route{
+		startAt := func(lat float64) *route.Route {
+			return &route.Route{
 				Name:   "Test",
-				Points: []routeserver.Point{{Lat: lat, Lon: 12}, {Lat: 52, Lon: 13}},
+				Points: []route.Point{{Lat: lat, Lon: 12}, {Lat: 52, Lon: 13}},
 			}
 		}
 
@@ -43,7 +43,7 @@ func TestStaleRetry(t *testing.T) {
 		defer w.Close()
 
 		block()
-		w.SetRoute(route(51))
+		w.SetRoute(startAt(51))
 
 		stale := w.retries
 
@@ -53,10 +53,10 @@ func TestStaleRetry(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		w.SetRoute(route(50))
+		w.SetRoute(startAt(50))
 
 		block()
-		w.SetRoute(route(49))
+		w.SetRoute(startAt(49))
 
 		w.mu.Lock()
 		pending, retries, retryIn := w.retry, w.retries, w.retryIn

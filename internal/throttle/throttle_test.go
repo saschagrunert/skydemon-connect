@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -214,113 +211,6 @@ func TestChanges(t *testing.T) {
 	} {
 		if got := c.Changed(tc.text); got != tc.want {
 			t.Errorf("%q: %v", tc.text, got)
-		}
-	}
-}
-
-// Fresh is younger than its time, and not ahead of now.
-func TestFresh(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-
-	for _, tc := range []struct {
-		age  time.Duration
-		want bool
-	}{
-		{0, true},
-		{time.Hour, true},
-		{24 * time.Hour, false},
-		{-time.Second, false},
-		{-365 * 24 * time.Hour, false},
-	} {
-		if got := throttle.Fresh(now.Add(-tc.age), now, 24*time.Hour); got != tc.want {
-			t.Errorf("%s old: %v", tc.age, got)
-		}
-	}
-}
-
-// PruneDir deletes the files it is told to keep for less than their age,
-// and those it is told to keep for 0, also dated ahead, but not others,
-// nor folders, nor files dated ahead, as by a clock that is behind.
-func TestPruneDir(t *testing.T) {
-	t.Parallel()
-
-	now := time.Now()
-	dir := t.TempDir()
-
-	for name, age := range map[string]time.Duration{
-		"old.keep":    3 * time.Hour,
-		"new.keep":    time.Hour,
-		"ahead.keep":  -time.Hour,
-		"future.keep": -48 * time.Hour,
-		"old.other":   1000 * time.Hour,
-		"new.never":   0,
-		"ahead.never": -time.Hour,
-	} {
-		path := filepath.Join(dir, name)
-
-		err := os.WriteFile(path, nil, 0o600)
-		if err == nil {
-			err = os.Chtimes(path, now.Add(-age), now.Add(-age))
-		}
-
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	err := os.Mkdir(filepath.Join(dir, "old.keep.d"), 0o700)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	keepFor := func(name string) (time.Duration, bool) {
-		if strings.HasSuffix(name, ".never") {
-			return 0, true
-		}
-
-		return 2 * time.Hour, strings.Contains(name, ".keep")
-	}
-
-	if n := throttle.PruneDir(dir, now, keepFor); n != 3 {
-		t.Errorf("%d pruned", n)
-	}
-
-	for name, wantGone := range map[string]bool{
-		"old.keep": true, "new.keep": false, "ahead.keep": false, "future.keep": false,
-		"old.other": false, "old.keep.d": false, "new.never": true, "ahead.never": true,
-	} {
-		_, err := os.Stat(filepath.Join(dir, name))
-		if gone := os.IsNotExist(err); gone != wantGone {
-			t.Errorf("%s: gone %v", name, gone)
-		}
-	}
-
-	if throttle.PruneDir("", now, keepFor) != 0 ||
-		throttle.PruneDir(filepath.Join(dir, "none"), now, keepFor) != 0 {
-		t.Error("pruned without a folder")
-	}
-}
-
-// A file being written of a kept one is named by it, a number and .tmp,
-// as fileio.Write names it.
-func TestWriting(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name string
-		want bool
-	}{
-		{"AT.bin.gz.123.tmp", true},
-		{"airports_DE.json.gz.456.tmp", false},
-		{"AT.bin.gz", false},
-		{"AT.bin.gz.tmp1", false},
-		{"notes.tmp", false},
-		{"AT.bin.gz.123.tmp.x", false},
-	} {
-		if got := throttle.Writing(tc.name, ".bin.gz"); got != tc.want {
-			t.Errorf("%s: %v", tc.name, got)
 		}
 	}
 }

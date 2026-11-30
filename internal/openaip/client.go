@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
@@ -205,12 +206,12 @@ func (c *Client) resume(key need) pages {
 	delete(c.partial, key)
 
 	for other, p := range c.partial {
-		if !throttle.Fresh(p.since, c.now(), resumeFor) {
+		if !diskcache.Fresh(p.since, c.now(), resumeFor) {
 			delete(c.partial, other)
 		}
 	}
 
-	if !ok || !throttle.Fresh(got.since, c.now(), resumeFor) {
+	if !ok || !diskcache.Fresh(got.since, c.now(), resumeFor) {
 		return pages{items: nil, requests: 0, next: 1, since: time.Time{}}
 	}
 

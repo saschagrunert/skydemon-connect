@@ -1,0 +1,58 @@
+{
+  "id": "4f2a9c1e7b3d5a60",
+  "name": "Padova - TrevisoS.Angelo",
+  "points": [
+    {
+      "lat": 45.395,
+      "lon": 11.849,
+      "levelFt": 2500,
+      "flightLevel": true,
+      "levelAtEnd": true,
+      "aerodrome": true,
+      "type": "Aerodrome",
+      "name": "PADOVA",
+      "ident": "LIPU",
+      "nameFrom": "openaip"
+    }
+  ],
+  "savedAt": 1764500000000,
+  "levelFt": 3500,
+  "flightLevel": true,
+  "vfr": true,
+  "aircraft": {
+    "name": "Diamond DA40D",
+    "registration": "D-EXXX",
+    "type": "DA40"
+  },
+  "cruiseProfile": "55 %",
+  "loads": [
+    {
+      "name": "Main Fuel Tank",
+      "fuel": true,
+      "amount": 74
+    }
+  ],
+  "fuelUnit": "L",
+  "fuelUnitAssumed": true,
+  "performance": {
+    "cruise": "55 %",
+    "trueAirspeed": true,
+    "entries": [
+      {
+        "levelFt": 2000,
+        "kt": 108,
+        "burn": 13.8
+      }
+    ],
+    "climbFpm": 700,
+    "climbFpmCeiling": 200,
+    "climbKias": 75,
+    "climbBurn": 20,
+    "climbBurnCeiling": 15,
+    "descentFpm": 500,
+    "descentKias": 110,
+    "descentBurn": 10,
+    "ceilingFt": 16400,
+    "taxiFuel": 2
+  }
+}

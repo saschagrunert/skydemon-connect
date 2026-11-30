@@ -263,3 +263,67 @@ func TestRemoveTemp(t *testing.T) {
 		}
 	}
 }
+
+// A file being written of a kept one is named by it, a number and .tmp,
+// as temp names it.
+func TestIsTemp(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"AT.bin.gz.123.tmp", true},
+		{"airports_DE.json.gz.456.tmp", false},
+		{"AT.bin.gz", false},
+		{"AT.bin.gz.tmp1", false},
+		{"notes.tmp", false},
+		{"AT.bin.gz.123.tmp.x", false},
+		{"AT.bin.gz..tmp", false},
+		{".bin.gz.1.tmp", true},
+	} {
+		if got := IsTemp(tc.name, ".bin.gz"); got != tc.want {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+}
+
+// A file moved onto one fails as there, and leaves both as they were; to
+// a free path it is moved, and a gone one fails as gone.
+func TestMoveNewOnto(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "old.flightplan"), filepath.Join(dir, "other.flightplan")
+
+	for p, text := range map[string]string{src: "old", dst: "other"} {
+		err := os.WriteFile(p, []byte(text), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := MoveNew(src, dst)
+	if !errors.Is(err, fs.ErrExist) {
+		t.Errorf("onto a file: %v", err)
+	}
+
+	aside := src + ".1.old"
+
+	err = MoveNew(src, aside)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for p, want := range map[string]string{src: "", dst: "other", aside: "old"} {
+		b, err := os.ReadFile(p)
+		if string(b) != want || (want == "") != errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: %q, %v", filepath.Base(p), b, err)
+		}
+	}
+
+	err = MoveNew(src, aside+"2")
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("gone: %v", err)
+	}
+}

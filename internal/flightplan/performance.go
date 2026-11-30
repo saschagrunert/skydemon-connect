@@ -1,12 +1,14 @@
 package flightplan
 
+import "github.com/saschagrunert/skydemon-connect/internal/route"
+
 // CruiseAt is the cruise profile's airspeed and burn at a level, between
 // its entries, as the EFB app's pilot log works it out: the lowest entry's
 // below it, the highest one's above. ok is false without entries, which
 // must be by level, as Parse gives them.
-func (p *Performance) CruiseAt(levelFt int) (CruiseEntry, bool) {
+func (p *Performance) CruiseAt(levelFt int) (route.CruiseEntry, bool) {
 	if p == nil || len(p.Entries) == 0 {
-		return CruiseEntry{}, false
+		return route.CruiseEntry{}, false
 	}
 
 	entries := p.Entries
@@ -20,7 +22,7 @@ func (p *Performance) CruiseAt(levelFt int) (CruiseEntry, bool) {
 			a, b := entries[i-1], entries[i]
 			f := float64(levelFt-a.LevelFt) / float64(b.LevelFt-a.LevelFt)
 
-			return CruiseEntry{
+			return route.CruiseEntry{
 				LevelFt: levelFt,
 				Kt:      a.Kt + f*(b.Kt-a.Kt),
 				Burn:    a.Burn + f*(b.Burn-a.Burn),

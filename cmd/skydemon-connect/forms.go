@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
@@ -63,7 +65,6 @@ const (
 	// gives it: a shorter one isn't kept.
 	wholeAirports = position.WholeWorld
 	airportsName  = "airports.gz"
-	fileMode      = 0o600
 )
 
 // forms are VATSIM's flight plan form and SimBrief's dispatch page for the
@@ -93,10 +94,7 @@ type forms struct {
 
 // newForms returns the forms, with the airports kept in cache.
 func newForms(cache string, l *log.Logger) *forms {
-	return &forms{
-		log: l, open: openBrowser, cache: cache, loading: sync.Mutex{}, work: sync.WaitGroup{},
-		mu: sync.Mutex{}, srv: nil, airports: nil, read: false, failed: false, closed: false,
-	}
+	return &forms{log: l, open: openBrowser, cache: cache}
 }
 
 // airportsFile is where the sim's airports are kept: SkyDemonConnect's
@@ -200,34 +198,22 @@ func (f *forms) readCache() {
 	}
 }
 
-// writeAirports writes a to path through a new file, renamed over it.
+// writeAirports writes a to path whole, see fileio.Write, making its
+// folder if needed.
 func writeAirports(path string, a []position.Airport) error {
-	dir := filepath.Dir(path)
-
-	err := os.MkdirAll(dir, dirMode)
+	err := os.MkdirAll(filepath.Dir(path), dirMode)
 	if err != nil {
 		return fmt.Errorf("airports folder: %w", err)
 	}
 
-	f, err := os.CreateTemp(dir, ".airports-*.tmp")
-	if err != nil {
-		return fmt.Errorf("airports: %w", err)
-	}
+	var b bytes.Buffer
 
-	tmp := f.Name()
-
-	err = errors.Join(position.WriteAirports(f, a), f.Close())
+	err = position.WriteAirports(&b, a)
 	if err == nil {
-		err = os.Chmod(tmp, fileMode)
-	}
-
-	if err == nil {
-		err = os.Rename(tmp, path)
+		err = fileio.Write(path, b.Bytes())
 	}
 
 	if err != nil {
-		_ = os.Remove(tmp)
-
 		return fmt.Errorf("airports: %w", err)
 	}
 

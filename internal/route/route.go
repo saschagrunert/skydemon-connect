@@ -1,0 +1,150 @@
+// Package route is a route as the plugins take it, and what names its
+// points: the types that the route server, the namers, the GTN's writer
+// and the .flightplan reader share. The JSON is what the plugins' scripts
+// read: a test checks it against a golden file.
+package route
+
+import (
+	"context"
+	"time"
+)
+
+// Point is a point of a route as the plugin takes it.
+type Point struct {
+	Lat float64 `json:"lat"`
+	Lon float64 `json:"lon"`
+	// LevelFt is the altitude of the leg to the point, 0 for the start.
+	LevelFt int `json:"levelFt"`
+	// FlightLevel is whether LevelFt is a flight level, e.g. FL55 as
+	// 5500: the avionics take it as one, not as an altitude on QNH.
+	FlightLevel bool `json:"flightLevel"`
+	// LevelAtEnd is whether the leg reaches it only by its end, not by
+	// its start.
+	LevelAtEnd bool `json:"levelAtEnd"`
+	Aerodrome  bool `json:"aerodrome"`
+	// Type is what SkyDemon has the point as, e.g. Aerodrome, RadioAid,
+	// ReportingPoint, Town, UserWaypoint or Unknown: the avionics look
+	// for a navaid or a waypoint at it, but not at a Town or a
+	// UserWaypoint, and name a user waypoint by it.
+	Type string `json:"type"`
+	// Name is the point's name from openAIP in full, e.g. "ECHO (EDQD)",
+	// or a town's from GeoNames, and Ident a short one for the avionics,
+	// e.g. "E": see Namer. Both are left out until the names came, and
+	// for a point without.
+	Name  string `json:"name,omitempty"`
+	Ident string `json:"ident,omitempty"`
+	// NameFrom is whose the name is, FromOpenAIP or FromGeoNames, for the
+	// EFB app to credit.
+	NameFrom string `json:"nameFrom,omitempty"`
+	// Code is the Ident where it is the point's official code, an
+	// airport's ICAO code or a navaid's identifier, for VATSIM's form
+	// and SimBrief's page only: "" for an Ident made up from the name.
+	Code string `json:"-"`
+}
+
+// Name is a point's name, ident, code and whose it is, see Point; all ""
+// for a point without.
+type Name struct {
+	Name, Ident, Code, From string
+}
+
+// Whose a name is, see Point.NameFrom.
+const (
+	FromOpenAIP  = "openaip"
+	FromGeoNames = "geonames"
+)
+
+// Namer names a route's points, one Name for each, empty for a point it
+// has no name for.
+type Namer struct {
+	// Names names them, and says how long to wait before naming them
+	// again: 0 once it named all it can, more when it couldn't ask for
+	// all, e.g. offline. It may take long, e.g. asking a server: it
+	// should give up once app, the server's, is done, and start nothing
+	// new once ctx, the route's, is, which a newer route ends; what it
+	// started, e.g. a fetch the newer one likely needs too, may end.
+	Names func(app, ctx context.Context, points []Point) ([]Name, time.Duration)
+	// Kept names them from what it holds only, at once, e.g. from a
+	// cache on disk: a new route is served with these, if any.
+	Kept func(points []Point) []Name
+}
+
+// Aircraft is the aircraft a route is planned for, as named in SkyDemon.
+type Aircraft struct {
+	Name         string `json:"name"`
+	Registration string `json:"registration"`
+	Type         string `json:"type"`
+}
+
+// Load is what a loading point of the route's weight and balance holds.
+type Load struct {
+	Name string `json:"name"`
+	// Fuel is whether it is a fuel tank. Fuel is in litres, or in kg for
+	// an aircraft that measures it by mass, see Route.FuelUnit and
+	// flightplan.Route.FuelMass; anything else in kg. SkyDemon saves
+	// these units whatever it shows:
+	// 74 + 74 for the 39.1 US gal of a pilot log, an empty weight of
+	// 824.6 for a DA40.
+	Fuel   bool    `json:"fuel"`
+	Amount float64 `json:"amount"`
+}
+
+// CruiseEntry is the airspeed and the fuel burn at one level of a cruise
+// profile.
+type CruiseEntry struct {
+	LevelFt int `json:"levelFt"`
+	// Kt is the airspeed, true or indicated as the profile says.
+	Kt float64 `json:"kt"`
+	// Burn is the fuel burned per hour, in the fuel's unit.
+	Burn float64 `json:"burn"`
+}
+
+// Performance is the aircraft's as planned in SkyDemon: see
+// flightplan.Performance. Fuel burns are per hour, in Route.FuelUnit.
+type Performance struct {
+	Cruise           string        `json:"cruise"`
+	TrueAirspeed     bool          `json:"trueAirspeed"`
+	Entries          []CruiseEntry `json:"entries"`
+	ClimbFpm         float64       `json:"climbFpm"`
+	ClimbFpmCeiling  float64       `json:"climbFpmCeiling"`
+	ClimbKIAS        float64       `json:"climbKias"`
+	ClimbBurn        float64       `json:"climbBurn"`
+	ClimbBurnCeiling float64       `json:"climbBurnCeiling"`
+	DescentFpm       float64       `json:"descentFpm"`
+	DescentKIAS      float64       `json:"descentKias"`
+	DescentBurn      float64       `json:"descentBurn"`
+	CeilingFt        int           `json:"ceilingFt"`
+	TaxiFuel         float64       `json:"taxiFuel"`
+}
+
+// Route is a route as the plugin takes it.
+type Route struct {
+	// ID changes with what the avionics get, the points, their levels and
+	// types and the rules: the plugin loads a route once, also when only
+	// its weight and balance changed.
+	ID string `json:"id"`
+	// Name is the file's name without .flightplan, as SkyDemon names
+	// routes, e.g. "Padova - TrevisoS.Angelo".
+	Name   string  `json:"name"`
+	Points []Point `json:"points"`
+	// SavedAt is when the route was saved, as its file's modification
+	// time, in milliseconds since 1970: the plugins tell by it a route
+	// saved before the flight from one saved during it.
+	SavedAt int64 `json:"savedAt"`
+	LevelFt int   `json:"levelFt"`
+	// FlightLevel is whether LevelFt is a flight level.
+	FlightLevel   bool     `json:"flightLevel"`
+	VFR           bool     `json:"vfr"`
+	Aircraft      Aircraft `json:"aircraft"`
+	CruiseProfile string   `json:"cruiseProfile"`
+	Loads         []Load   `json:"loads"`
+	// FuelUnit is "L" or "kg".
+	FuelUnit string `json:"fuelUnit"`
+	// FuelUnitAssumed is whether FuelUnit is "L" only for want of the
+	// aircraft, which the route only refers to, and which isn't in
+	// SkyDemon's Aircraft folder either.
+	FuelUnitAssumed bool `json:"fuelUnitAssumed"`
+	// Performance is null without the route's aircraft, in it or in its
+	// own file.
+	Performance *Performance `json:"performance"`
+}

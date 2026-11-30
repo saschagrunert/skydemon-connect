@@ -94,8 +94,12 @@ const (
 // state is what path holds, as r tells: a file that can't be read, e.g.
 // one another program holds, or of a size the record can't have
 // written, is taken.
-func (r record) state(path string) fileState {
-	f, err := os.Open(path)
+func (r record) state(path string) fileState { return r.stateOf(path, path) }
+
+// stateOf is state of the file at file, as r has the one at path: of a
+// file moved aside, to tell whether it is as written here still.
+func (r record) stateOf(path, file string) fileState {
+	f, err := os.Open(file)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

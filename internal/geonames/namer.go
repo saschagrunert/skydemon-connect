@@ -11,7 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
@@ -29,13 +32,6 @@ const (
 	noListFor = 24 * time.Hour
 )
 
-// Point is a route's point: its position and SkyDemon's type of it, of
-// which only Town is named.
-type Point struct {
-	Lat, Lon float64
-	Type     string
-}
-
 // Town is a town's name from GeoNames, "" for none, how far GeoNames'
 // place is from it, and which list it is of, e.g. "GeoNames AT" or
 // "GeoNames cities500".
@@ -43,6 +39,21 @@ type Town struct {
 	Name string
 	M    float64
 	From string
+}
+
+// Names are the names of towns: GeoNames' name, cleaned by ident.Clean,
+// and an ident made of it by ident.Of, without a code, as it isn't one;
+// empty for a point without.
+func Names(towns []Town) []route.Name {
+	names := make([]route.Name, len(towns))
+
+	for i, town := range towns {
+		if name := ident.Clean(town.Name); name != "" {
+			names[i] = route.Name{Name: name, Ident: ident.Of(name), From: route.FromGeoNames}
+		}
+	}
+
+	return names
 }
 
 // lister is what a Namer fetches from: a Client, or a test's.
@@ -101,7 +112,7 @@ func NewNamer(bundled *places.Places, c *Client, cache *Cache, l *log.Logger) *N
 // Local is a Town for each of points, from the countries' places read
 // and the bundled ones only: quick, as a route is read. All but towns
 // have none.
-func (n *Namer) Local(points []Point) []Town {
+func (n *Namer) Local(points []route.Point) []Town {
 	n.mu.Lock()
 	lists := maps.Clone(n.lists)
 	n.mu.Unlock()
@@ -119,7 +130,7 @@ func (n *Namer) Local(points []Point) []Town {
 
 // Kept is Local after reading the places kept of the towns' countries,
 // fresh or not, without fetching any: for a route about to be served.
-func (n *Namer) Kept(points []Point) []Town {
+func (n *Namer) Kept(points []route.Point) []Town {
 	for _, country := range n.countriesOf(points) {
 		n.read(country)
 	}
@@ -134,7 +145,7 @@ func (n *Namer) Kept(points []Point) []Town {
 // route without towns fetches nothing. After a back-off, see stops, or
 // with ctx done, the rest are as kept, if they are, and the wait is
 // throttle.Retry's of the client's back-off; with ctx done it is 0.
-func (n *Namer) Names(app, ctx context.Context, points []Point) ([]Town, time.Duration) {
+func (n *Namer) Names(app, ctx context.Context, points []route.Point) ([]Town, time.Duration) {
 	countries := n.countriesOf(points)
 	failed := n.updateAll(app, ctx, countries)
 	towns := n.Local(points)
@@ -218,7 +229,7 @@ func (n *Namer) update(ctx context.Context, country string, offline bool) error 
 	until := n.noList[country]
 	n.mu.Unlock()
 
-	if ok && throttle.Fresh(kept.fetched, n.now(), FreshFor) || offline || n.now().Before(until) ||
+	if ok && diskcache.Fresh(kept.fetched, n.now(), FreshFor) || offline || n.now().Before(until) ||
 		n.client == nil {
 		return nil
 	}
@@ -325,7 +336,7 @@ func (n *Namer) town(lists map[string]list, lat, lon float64) Town {
 
 // countriesOf are the countries of points' towns, see countriesAt, in
 // the route's order, each once.
-func (n *Namer) countriesOf(points []Point) []string {
+func (n *Namer) countriesOf(points []route.Point) []string {
 	var out []string
 
 	for _, pt := range points {
@@ -371,4 +382,4 @@ func (n *Namer) countriesAt(lat, lon float64) []string {
 }
 
 // isTown reports whether SkyDemon has pt on a town.
-func isTown(pt Point) bool { return strings.EqualFold(pt.Type, "Town") }
+func isTown(pt route.Point) bool { return strings.EqualFold(pt.Type, "Town") }

@@ -12,9 +12,8 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/geonames"
-	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 const (
@@ -39,8 +38,8 @@ func placesPath() string {
 // townNames name the routes' towns from GeoNames: local as each route is
 // read, namer once the places of the towns' countries came.
 type townNames struct {
-	local func([]routeserver.Point) []routeserver.Name
-	namer *routeserver.Namer
+	local func([]route.Point) []route.Name
+	namer *route.Namer
 }
 
 // townNamer names the routes' towns from the places at path, and from
@@ -86,32 +85,22 @@ func townNamer(path, dir, base string, l *log.Logger) *townNames {
 	}
 
 	return &townNames{
-		local: func(points []routeserver.Point) []routeserver.Name {
-			return t.names(t.namer.Local(townPoints(points)))
+		local: func(points []route.Point) []route.Name {
+			return t.names(t.namer.Local(points))
 		},
-		namer: &routeserver.Namer{
-			Names: func(app, ctx context.Context, points []routeserver.Point) (
-				[]routeserver.Name, time.Duration,
+		namer: &route.Namer{
+			Names: func(app, ctx context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
 			) {
-				found, wait := t.namer.Names(app, ctx, townPoints(points))
+				found, wait := t.namer.Names(app, ctx, points)
 
 				return t.names(found), wait
 			},
-			Kept: func(points []routeserver.Point) []routeserver.Name {
-				return t.names(t.namer.Kept(townPoints(points)))
+			Kept: func(points []route.Point) []route.Name {
+				return t.names(t.namer.Kept(points))
 			},
 		},
 	}
-}
-
-// townPoints are a route's points as GeoNames names them.
-func townPoints(points []routeserver.Point) []geonames.Point {
-	out := make([]geonames.Point, 0, len(points))
-	for _, p := range points {
-		out = append(out, geonames.Point{Lat: p.Lat, Lon: p.Lon, Type: p.Type})
-	}
-
-	return out
 }
 
 // towns names a route's towns by GeoNames' places, see geonames.Namer.
@@ -121,23 +110,13 @@ type towns struct {
 
 	mu sync.Mutex
 	// last are the names logged last.
-	last []routeserver.Name
+	last []route.Name
 }
 
-// names are the names of found: GeoNames' name, cleaned as openAIP's,
-// and an ident made of it as of openAIP's, without a code, as it isn't
-// one; empty for a point without. The points named are logged, unless
-// they are those logged last.
-func (t *towns) names(found []geonames.Town) []routeserver.Name {
-	names := make([]routeserver.Name, len(found))
-
-	for i, town := range found {
-		if name := openaip.CleanName(town.Name); name != "" {
-			names[i] = routeserver.Name{
-				Name: name, Ident: openaip.Ident(name), Code: "", From: routeserver.FromGeoNames,
-			}
-		}
-	}
+// names are the names of found, see geonames.Names. The points named are
+// logged, unless they are those logged last.
+func (t *towns) names(found []geonames.Town) []route.Name {
+	names := geonames.Names(found)
 
 	t.mu.Lock()
 	same := slices.Equal(names, t.last)
@@ -153,7 +132,7 @@ func (t *towns) names(found []geonames.Town) []routeserver.Name {
 
 // logNames logs the towns named, how far GeoNames' place was and of
 // which list, and how many.
-func (t *towns) logNames(names []routeserver.Name, found []geonames.Town) {
+func (t *towns) logNames(names []route.Name, found []geonames.Town) {
 	named := 0
 
 	for i, name := range names {
