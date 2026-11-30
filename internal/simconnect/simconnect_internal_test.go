@@ -155,6 +155,20 @@ func TestBadDataLoggedOnce(t *testing.T) {
 	}
 }
 
+// An exception's code is logged with its name, if known, else alone.
+func TestExceptionCode(t *testing.T) {
+	t.Parallel()
+
+	for code, want := range map[uint32]string{
+		1: "1 ERROR", 7: "7 NAME_UNRECOGNIZED", 31: "31 OUT_OF_BOUNDS",
+		0: "0", 6: "6", 32: "32", 4294967295: "4294967295",
+	} {
+		if got := exceptionCode(code); got != want {
+			t.Errorf("%d: %q, want %q", code, got, want)
+		}
+	}
+}
+
 // An exception says which call and argument it is about; a short one is
 // logged with its code only.
 func TestExceptionDetails(t *testing.T) {

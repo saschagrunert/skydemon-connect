@@ -42,8 +42,10 @@ func write(path string, data []byte, tries int) error {
 	}
 
 	if err != nil {
+		// A virus scanner may still have it open, as in writeNew; tried
+		// as often as the replace, so that WriteOnce doesn't wait.
 		if tmp != "" {
-			_ = os.Remove(tmp)
+			removeTemp(tmp, tries, os.Remove, busy, time.Sleep)
 		}
 
 		return fmt.Errorf("write: %w", err)
@@ -87,7 +89,7 @@ func WriteNew(path string, data []byte) error { return writeNew(path, data, plac
 func writeNew(path string, data []byte, place func(tmp, path string) error) error {
 	tmp, err := temp(path, data)
 	if tmp != "" {
-		defer removeTemp(tmp, os.Remove, busy, time.Sleep)
+		defer removeTemp(tmp, replaceTries, os.Remove, busy, time.Sleep)
 	}
 
 	if err != nil {
@@ -103,15 +105,17 @@ func writeNew(path string, data []byte, place func(tmp, path string) error) erro
 }
 
 // removeTemp removes tmp, if it is still there: a new file another
-// program, e.g. a virus scanner, has open is tried again for about a
-// second, so that none is left beside the file written.
+// program, e.g. a virus scanner, has open is tried again, tries times in
+// all, replaceTries for about a second, so that none is left beside the
+// file written.
 func removeTemp(
 	tmp string,
+	tries int,
 	remove func(string) error,
 	busy func(error) bool,
 	sleep func(time.Duration),
 ) {
-	for try := range replaceTries {
+	for try := range tries {
 		if try > 0 {
 			sleep(replaceWait)
 		}

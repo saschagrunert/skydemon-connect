@@ -1,7 +1,8 @@
 build/
 /skydemon-connect
 *.exe
-SkyDemonConnect.log
+SkyDemonConnect*.log
+/places.bin.gz
 *.test
 *.out
 *.prof

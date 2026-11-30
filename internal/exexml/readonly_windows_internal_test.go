@@ -9,33 +9,46 @@ import (
 	"time"
 )
 
-// A read-only exe.xml is reported as such at once, not retried as busy.
+// A read-only exe.xml is reported as such at once, not retried as busy,
+// also a blank one, and isn't settable.
 func TestSetReadOnly(t *testing.T) {
 	t.Parallel()
 
-	_, store, _ := setup(t)
+	for name, content := range map[string]string{
+		"with entries": sample, "empty": "", "blank": " \r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	err := os.WriteFile(store, []byte(sample), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+			_, store, _ := setup(t)
 
-	err = os.Chmod(store, 0o400) // sets FILE_ATTRIBUTE_READONLY
-	if err != nil {
-		t.Fatal(err)
-	}
+			err := os.WriteFile(store, []byte(content), 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	t.Cleanup(func() { _ = os.Chmod(store, 0o600) })
+			err = os.Chmod(store, 0o400) // sets FILE_ATTRIBUTE_READONLY
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	start := time.Now()
+			t.Cleanup(func() { _ = os.Chmod(store, 0o600) })
 
-	err = (Installs{store}).Set(true, `C:\x.exe`, nil)
-	if !errors.Is(err, errReadOnly) || time.Since(start) >= 100*time.Millisecond {
-		t.Errorf("after %v: %v", time.Since(start), err)
-	}
+			start := time.Now()
 
-	if got := readFile(t, store); got != sample {
-		t.Error("the read-only file was changed")
+			err = (Installs{store}).Set(true, `C:\x.exe`, nil)
+			if !errors.Is(err, errReadOnly) || time.Since(start) >= 100*time.Millisecond {
+				t.Errorf("after %v: %v", time.Since(start), err)
+			}
+
+			if got := readFile(t, store); got != content {
+				t.Error("the read-only file was changed")
+			}
+
+			if _, ok := settable(store, `C:\x.exe`, ""); ok {
+				t.Error("settable")
+			}
+		})
 	}
 }
 

@@ -285,3 +285,52 @@ func TestVATSIMFormClose(t *testing.T) {
 		}
 	})
 }
+
+// The tray's item opens the form in the background and hands what to
+// tell to the tray's report.
+func TestFormForTray(t *testing.T) {
+	t.Parallel()
+
+	v := newForms("", testutil.Log(t))
+	told := make(chan string, 1)
+
+	v.forTray(simbriefTray(), false)(func(text string, _ bool) { told <- text })
+
+	if got := <-told; got != formsReadyText {
+		t.Errorf("told %q", got)
+	}
+
+	v.close()
+}
+
+var errTestNoAerodrome = errors.New("the route starts at no aerodrome")
+
+// What the tray tells as the route server opens the form, or why not:
+// nothing once opened, that it is being opened or was a moment ago, no
+// browser, or why the route makes no plan.
+func TestFileNowTexts(t *testing.T) {
+	t.Parallel()
+
+	v := newForms("", testutil.Log(t))
+	v.setServer(routeserver.New(t.TempDir(), "", testutil.Log(t)))
+
+	f := vatsimTray()
+
+	for _, tc := range []struct {
+		err   error
+		want  string
+		isErr bool
+	}{
+		{nil, "", false},
+		{routeserver.ErrBeingOpened, "VATSIM's flight plan form is being opened in the browser.", false},
+		{routeserver.ErrJustOpened, f.justText(), false},
+		{routeserver.ErrNotOpened, f.failedText(), true},
+		{errTestNoAerodrome, "No flight plan for VATSIM: the route starts at no aerodrome.", true},
+	} {
+		f.open = func(*routeserver.Server, string) error { return tc.err }
+
+		if got, isErr := v.fileNow(&f); got != tc.want || isErr != tc.isErr {
+			t.Errorf("%v: %q, %v; want %q, %v", tc.err, got, isErr, tc.want, tc.isErr)
+		}
+	}
+}

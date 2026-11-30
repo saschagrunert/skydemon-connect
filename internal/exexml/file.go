@@ -42,12 +42,16 @@ func update(path string, enable bool, exePath, commandLine string) error {
 		return err
 	}
 
-	// A file that wasn't there is backed up as one without entries.
+	// Also a blank file that is there can't be replaced when read-only.
+	if orig != nil && readOnly(path) {
+		return errReadOnly
+	}
+
+	// A file that wasn't there, or is blank, is backed up as one without
+	// entries.
 	before := orig
 	if !existed {
 		before = []byte(skeleton)
-	} else if readOnly(path) {
-		return errReadOnly
 	}
 
 	return save(path, orig, before, b)
@@ -67,8 +71,8 @@ func settable(path, exePath, commandLine string) (string, bool) {
 		return "", false
 	}
 
-	b, existed, err := change(orig, true, exePath, commandLine)
-	if err != nil || b != nil && existed && readOnly(path) {
+	b, _, err := change(orig, true, exePath, commandLine)
+	if err != nil || b != nil && orig != nil && readOnly(path) {
 		return "", false
 	}
 
@@ -220,11 +224,16 @@ func backup(path string, orig []byte) error {
 	return fileio.Write(prev, orig)
 }
 
-// readRaw returns the file's bytes; a missing file has none.
+// readRaw returns the file's bytes; a missing file has none, nil, while
+// an empty one's aren't nil.
 func readRaw(path string) ([]byte, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
+	}
+
+	if err == nil && b == nil {
+		b = []byte{}
 	}
 
 	return b, err

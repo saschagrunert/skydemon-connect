@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
@@ -25,8 +24,6 @@ const (
 	// simbriefRecordFile, in appDir, records the routes the import wrote,
 	// which it may replace while they are unchanged.
 	simbriefRecordFile = "simbrief-written.json"
-	// maxUserFile is far more than a username.
-	maxUserFile = 4096
 	// importWait bounds an import, SimBrief's answer and the file
 	// written.
 	importWait = time.Minute
@@ -44,24 +41,16 @@ func simbriefUser(dir string) (simbrief.User, string, error) {
 
 	path := filepath.Join(dir, simbriefUserFile)
 
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
+	text, err := readAppFile(path)
+
+	switch {
+	case errors.Is(err, os.ErrNotExist):
 		return simbrief.User{}, path, errNoUserFile
-	}
-
-	if err != nil {
+	case err != nil:
 		return simbrief.User{}, path, err
 	}
 
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, maxUserFile)
-	if err != nil {
-		return simbrief.User{}, path, err
-	}
-
-	// Notepad may save a byte order mark.
-	line, _, _ := strings.Cut(strings.TrimPrefix(string(b), "\uFEFF"), "\n")
+	line, _, _ := strings.Cut(text, "\n")
 	if strings.TrimSpace(line) == "" {
 		return simbrief.User{}, path, errNoUserFile
 	}
@@ -101,7 +90,7 @@ func newSimBriefImport(c *config, l *log.Logger) *simbriefImport {
 		log:    l,
 		appDir: appDir(),
 		routes: func() (string, error) { return routesFolder(c) },
-		latest: simbrief.New("SkyDemonConnect/" + version).Latest,
+		latest: simbrief.New(userAgent()).Latest,
 		work:   sync.WaitGroup{},
 		mu:     sync.Mutex{},
 		cancel: nil,

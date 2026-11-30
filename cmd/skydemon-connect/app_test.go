@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -112,6 +115,62 @@ func TestStartDemoEndToEnd(t *testing.T) {
 
 	if d := time.Since(start); d >= shutdownWait {
 		t.Errorf("stop took %v", d)
+	}
+}
+
+// A host name, of which nothing is known at the start, is looked up in
+// the background, and the positions go to it once it resolved, with
+// -test-traffic's aircraft around them.
+func TestStartFeedResolvesAndTestTraffic(t *testing.T) {
+	t.Parallel()
+
+	// The targets are IPv4 only: skipped as targets' own test of the
+	// lookup is, without localhost's IPv4 address.
+	addrs, err := net.DefaultResolver.LookupNetIP(t.Context(), "ip4", "localhost")
+	if err != nil || !slices.Contains(addrs, netip.MustParseAddr("127.0.0.1")) {
+		t.Skipf("no localhost at 127.0.0.1 on this system: %v, %v", addrs, err)
+	}
+
+	conn := testutil.ListenUDP(t)
+	port := strconv.Itoa(int(netip.MustParseAddrPort(conn.LocalAddr().String()).Port()))
+	l, out := testutil.Logger()
+	c := flags(t, "-udp", "localhost:"+port, "-demo", "-test-traffic")
+
+	r, err := startFeed(t.Context(), c, input{sim: simconnect.Run}, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var gps, traffic bool
+
+	buf := make([]byte, 512)
+
+	for !gps || !traffic {
+		n, _, err := conn.ReadFrom(buf)
+		if err != nil {
+			t.Fatalf("position %v, traffic %v: %v", gps, traffic, err)
+		}
+
+		msg := string(buf[:n])
+		gps = gps || strings.HasPrefix(msg, "XGPS")
+		traffic = traffic || strings.HasPrefix(msg, "XTRAFFIC") && strings.Contains(msg, "TEST1")
+	}
+
+	r.stop()
+
+	for _, want := range []string{
+		"test traffic: TEST1 to TEST3 around the own aircraft",
+		"udp: localhost:" + port + ", no target yet (resolving names)",
+		"udp: sending to 127.0.0.1:" + port,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("log without %q:\n%s", want, out.String())
+		}
 	}
 }
 

@@ -28,10 +28,12 @@ const (
 	listDataOffset    = 28
 	// SIMCONNECT_DATA_FACILITY_AIRPORT ends in Latitude, Longitude and
 	// Altitude; before them is the ident, char[9] and the region char[3]
-	// in MSFS 2024, 36 bytes packed. Another size is taken from the
-	// packet, so that another ident length doesn't shift the positions.
+	// in MSFS 2024, 36 bytes packed, char[6] and char[3] in MSFS 2020.
+	// Another size is taken from the packet, so that another ident length
+	// doesn't shift the positions.
 	airportDoubles = 3 * 8
-	airportSize    = 9 + 3 + airportDoubles
+	regionLen      = 3
+	airportSize    = 9 + regionLen + airportDoubles
 	// maxTail is how much a packet may have beyond its elements, as
 	// padding.
 	maxTail = 8
@@ -71,6 +73,10 @@ type airportState struct {
 	// log; emptyLogged is set once a list without airports was logged.
 	size        int
 	emptyLogged bool
+	// listSize is the element size of the list asked for, from its first
+	// packet of two elements or more, 0 before: a packet of one, whose
+	// padding elementSize can't tell from a longer element, takes it.
+	listSize int
 }
 
 // nextID is the ID of the next request.
@@ -81,6 +87,7 @@ func (as *airportState) ask(now time.Time) {
 	as.id = as.nextID()
 	as.requests++
 	as.packets, as.outOf, as.done, as.asked, as.heard = nil, 0, false, true, now
+	as.listSize = 0
 }
 
 // again, as a flight starts, lets the next tick ask again after a short
@@ -153,12 +160,14 @@ func (as *airportState) add(buf []byte, now time.Time) []position.Airport {
 		return nil // not this list's
 	}
 
-	as.packets[h.entry] = airportsOf(buf[listDataOffset:], h.n)
-	as.heard = now
-
+	size := 0
 	if h.n > 0 {
-		as.size = elementSize(len(buf)-listDataOffset, int(h.n))
+		size = as.elementSize(len(buf)-listDataOffset, h.n)
+		as.size = size
 	}
+
+	as.packets[h.entry] = airportsOf(buf[listDataOffset:], h.n, size)
+	as.heard = now
 
 	if len(as.packets) < int(as.outOf) {
 		return nil
@@ -178,17 +187,30 @@ func (as *airportState) add(buf []byte, now time.Time) []position.Airport {
 	return all
 }
 
-// airportsOf reads n SIMCONNECT_DATA_FACILITY_AIRPORT from data, skipping
-// those without an ident or a position.
-func airportsOf(data []byte, n uint32) []position.Airport {
-	if n == 0 || uint64(len(data)) < uint64(n)*airportDoubles {
-		return nil
+// elementSize is the size of one of a packet's n elements in its dataLen
+// bytes: the list's, for a packet of one once a longer one told it, else
+// as elementSize has it.
+func (as *airportState) elementSize(dataLen int, n uint32) int {
+	if n < 2 && as.listSize > 0 {
+		return as.listSize
 	}
 
-	size := elementSize(len(data), int(n))
-	identLen := min(size-airportDoubles, position.MaxIdent)
+	size := elementSize(dataLen, int(n))
+	if n >= 2 && as.listSize == 0 {
+		as.listSize = size
+	}
 
-	if identLen <= 0 {
+	return size
+}
+
+// airportsOf reads n SIMCONNECT_DATA_FACILITY_AIRPORT of size bytes each
+// from data, skipping those without an ident or a position. The ident
+// ends before the region, so that a full one, without its NUL, doesn't
+// run into it.
+func airportsOf(data []byte, n uint32, size int) []position.Airport {
+	identLen := min(size-airportDoubles-regionLen, position.MaxIdent)
+	// size is above 0 once identLen is.
+	if n == 0 || identLen <= 0 || len(data)/size < int(n) {
 		return nil
 	}
 
@@ -202,8 +224,7 @@ func airportsOf(data []byte, n uint32) []position.Airport {
 		lon := math.Float64frombits(binary.LittleEndian.Uint64(pos[8:]))
 		ident := airportIdent(el[:identLen])
 
-		if ident == "" || !position.Finite(lat) || !position.Finite(lon) || math.Abs(lat) > 90 ||
-			math.Abs(lon) > 180 {
+		if ident == "" || !position.ValidLatLon(lat, lon) {
 			continue
 		}
 

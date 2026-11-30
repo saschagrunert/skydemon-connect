@@ -1250,3 +1250,28 @@ func TestOptions(t *testing.T) {
 		t.Errorf("a commented-out entry, or another add-on's: options %q", got)
 	}
 }
+
+// A missing file reads as nil, an empty one as bytes that aren't: update
+// and settable tell by that whether a file is there to be read-only.
+func TestReadRaw(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	b, err := readRaw(filepath.Join(dir, "gone.xml"))
+	if b != nil || err != nil {
+		t.Errorf("missing: %q, %v", b, err)
+	}
+
+	empty := filepath.Join(dir, "exe.xml")
+
+	err = os.WriteFile(empty, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b, err = readRaw(empty)
+	if b == nil || len(b) != 0 || err != nil {
+		t.Errorf("empty: %#v, %v", b, err)
+	}
+}

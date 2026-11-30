@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +19,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -435,17 +438,84 @@ func updated(script string) bool {
 func TestRoutesText(t *testing.T) {
 	t.Parallel()
 
+	const (
+		missing = "not to the G1000 and the EFB: SkyDemonConnect's MSFS plugin isn't " +
+			"installed, see above"
+		unsure = "may not reach the G1000 and the EFB: see above"
+	)
+
 	for _, tc := range []struct {
-		plugin, gtn bool
-		want        string
+		plugin pluginState
+		gtn    bool
+		want   string
 	}{
-		{true, true, `routes saved in D:\R go to the G1000, the EFB and the GTN`},
-		{false, true, `routes saved in D:\R go to the GTN`},
-		{true, false, `routes saved in D:\R go to the G1000 and the EFB`},
-		{false, false, `routes saved in D:\R; no avionics found (neither MSFS 2024 nor the TDS GTNXi)`},
+		{pluginOurs, true, `routes saved in D:\R go to the G1000, the EFB and the GTN`},
+		{pluginNoMSFS, true, `routes saved in D:\R go to the GTN`},
+		{pluginOurs, false, `routes saved in D:\R go to the G1000 and the EFB`},
+		{pluginNoMSFS, false, `routes saved in D:\R; no avionics found (neither MSFS 2024 nor the TDS GTNXi)`},
+		// MSFS 2024 found, but no Community folder.
+		{pluginMissing, true, `routes saved in D:\R go to the GTN, ` + missing},
+		{pluginMissing, false, `routes saved in D:\R go nowhere yet, ` + missing},
+		// A failed update, which may leave the older package, or another
+		// package of the name, e.g. a link to SkyDemonConnect's own.
+		{pluginUnsure, true, `routes saved in D:\R go to the GTN, and ` + unsure},
+		{pluginUnsure, false, `routes saved in D:\R ` + unsure},
 	} {
 		if got := routesText(`D:\R`, tc.plugin, tc.gtn); got != tc.want {
 			t.Errorf("plugin %v, GTN %v: %q, want %q", tc.plugin, tc.gtn, got, tc.want)
+		}
+	}
+}
+
+// The plugin's state: SkyDemonConnect's package anywhere, else whatever
+// was found in a Community folder, a failed update, which may leave the
+// older package, or another package of the name, else nothing.
+func TestPluginOf(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		msfs bool
+		st   installState
+		want pluginState
+	}{
+		{false, installState{}, pluginNoMSFS},
+		{true, installState{ours: true, unsure: true}, pluginOurs},
+		{true, installState{later: true, unsure: true}, pluginUnsure},
+		{true, installState{foreign: true, unsure: true}, pluginUnsure},
+		{true, installState{later: true}, pluginMissing},
+	} {
+		if got := pluginOf(tc.msfs, tc.st); got != tc.want {
+			t.Errorf("%+v: %v, want %v", tc.st, got, tc.want)
+		}
+	}
+
+	// As installPlugin finds them.
+	ours, _ := oldPlugin(t)
+	l := testutil.Log(t)
+
+	// A packages folder without its Community folder.
+	user := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(user, "UserCfg.opt"),
+		[]byte(`InstalledPackagesPath "`+t.TempDir()+`"`+"\r\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		installs exexml.Installs
+		want     pluginState
+	}{
+		{"ours", ours, pluginOurs},
+		{"ours and another's", exexml.Installs{foreignInstall(t), ours[0]}, pluginOurs},
+		{"another's", exexml.Installs{foreignInstall(t)}, pluginUnsure},
+		{"no Community folder", exexml.Installs{filepath.Join(user, "exe.xml")}, pluginMissing},
+		{"no settings", exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}, pluginMissing},
+	} {
+		st := installPlugin(tc.installs, l, false)
+		if got := pluginOf(true, st); got != tc.want {
+			t.Errorf("%s: %v, want %v (%+v)", tc.name, got, tc.want, st)
 		}
 	}
 }
@@ -633,12 +703,13 @@ func TestInstallPluginForeign(t *testing.T) {
 	ours, _ := oldPlugin(t)
 	l := testutil.Log(t)
 
-	if st := installPlugin(exexml.Installs{foreignInstall(t), ours[0]}, l, false); st.foreign {
+	st := installPlugin(exexml.Installs{foreignInstall(t), ours[0]}, l, false)
+	if st.foreign || !st.ours {
 		t.Error("foreign with one installation of ours")
 	}
 
 	others := exexml.Installs{foreignInstall(t), foreignInstall(t)}
-	if st := installPlugin(others, l, false); !st.foreign {
+	if st := installPlugin(others, l, false); !st.foreign || st.ours {
 		t.Error("not foreign with others' packages only")
 	}
 
@@ -652,7 +723,54 @@ func TestInstallPluginForeign(t *testing.T) {
 	}
 
 	withGone := exexml.Installs{foreignInstall(t), filepath.Join(gone, "exe.xml")}
-	if st := installPlugin(withGone, l, false); !st.foreign {
+	if st := installPlugin(withGone, l, false); !st.foreign || st.ours {
 		t.Error("an installation without a Community folder counted")
+	}
+}
+
+// The plugin's ID goes with the routes only where MSFS may run
+// SkyDemonConnect's own package: with others' packages alone, the one
+// MSFS runs mustn't be asked to restart for ours. The log says where the
+// routes go.
+func TestRunRoutesForeign(t *testing.T) {
+	t.Parallel()
+
+	ours, _ := oldPlugin(t)
+
+	for _, tc := range []struct {
+		name     string
+		installs exexml.Installs
+		id, log  string
+	}{
+		{"ours", ours, plugin.ID(), " go to the G1000 and the EFB\n"},
+		{"others'", exexml.Installs{foreignInstall(t)}, "", " may not reach the G1000 and the EFB: see above"},
+	} {
+		// A port of its own, known before: the server answers only a
+		// request to the address it listens on.
+		free, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		env := testEnv(tc.installs, notRunning)
+		env.addr = free.Addr().String()
+		_ = free.Close()
+
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		l, out := testutil.Logger()
+		c := flags(t, "-routes", t.TempDir())
+		links := testLinks(t, nil)
+
+		runRoutesWith(ctx, c, links, l, env)
+		cancel()
+
+		rec := httptest.NewRecorder()
+		links.forms.srv.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(),
+			http.MethodGet, "http://"+env.addr+"/route", nil))
+
+		if got := rec.Header().Get(routeserver.PluginHeader); got != tc.id ||
+			!strings.Contains(out.String(), tc.log) {
+			t.Errorf("%s: plugin ID %q, want %q; log:\n%s", tc.name, got, tc.id, out.String())
+		}
 	}
 }

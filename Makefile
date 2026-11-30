@@ -262,7 +262,7 @@ test-js: ## Check the plugin's JavaScript and run its unit tests (needs node)
 	$(NODE) --test $(if $(JS_COVERAGE),$(JS_COVERAGE_FLAGS)) $(JS_TESTS)
 
 .PHONY: demo
-demo: ## Run a demo flight on this machine (console, port 49002)
+demo: ## Fly the demo circle in a console (sends to this PC and the local networks, port 49002)
 	$(HOST_GO) run ./cmd/skydemon-connect -demo -console
 
 .PHONY: lint

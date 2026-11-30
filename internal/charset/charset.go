@@ -78,8 +78,8 @@ func InLatin1(r rune) bool { return r < high1252 || r >= latin1Start && r <= max
 
 // To1252 returns r's Windows-1252 byte, if it has one.
 func To1252(r rune) (byte, bool) {
-	if r < high1252 || r >= latin1Start && r <= maxByte {
-		return byte(r), true //nolint:gosec // r <= maxByte, checked above
+	if InLatin1(r) {
+		return byte(r), true //nolint:gosec // r <= maxByte, as InLatin1
 	}
 
 	for i, c := range from1252() {
@@ -91,17 +91,18 @@ func To1252(r rune) (byte, bool) {
 	return 0, false
 }
 
+// IsUTF8 reports whether label names UTF-8, also spelled "utf8". ASCII
+// isn't counted: a file declared so isn't UTF-8 to write back.
+func IsUTF8(label string) bool {
+	return strings.EqualFold(label, "utf-8") || strings.EqualFold(label, "utf8")
+}
+
 // passThrough reports whether label names UTF-8, as Go's own "utf-8"
 // spelled otherwise, or ASCII, which is a part of it: encoding/xml reads
 // those itself.
 func passThrough(label string) bool {
-	for _, l := range []string{"utf-8", "utf8", "us-ascii", "ascii"} {
-		if strings.EqualFold(label, l) {
-			return true
-		}
-	}
-
-	return false
+	return IsUTF8(label) || strings.EqualFold(label, "us-ascii") ||
+		strings.EqualFold(label, "ascii")
 }
 
 // errUnknown is an encoding other than these two.

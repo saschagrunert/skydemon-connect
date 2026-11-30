@@ -250,6 +250,36 @@ func TestLogUsage(t *testing.T) {
 	}
 }
 
+// Why a start by MSFS didn't start goes to its own log, where it can.
+func TestLogNotStarted(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	if !logNotStarted(tempDirTestText, dir) {
+		t.Fatal("not logged")
+	}
+
+	got, err := os.ReadFile(ownLog(dir))
+	if err != nil || !strings.HasSuffix(string(got), "not started: "+tempDirTestText+"\n") {
+		t.Errorf("log %q, %v", got, err)
+	}
+
+	notADir := filepath.Join(dir, "file")
+
+	err = os.WriteFile(notADir, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if logNotStarted("x", notADir) {
+		t.Error("logged without a folder")
+	}
+}
+
+// tempDirTestText is a reason not to start.
+const tempDirTestText = "SkyDemonConnect is running from inside the zip"
+
 func isPerProcessLog(path string) bool {
 	return strings.HasPrefix(filepath.Base(path), logStem+".") &&
 		filepath.Base(path) != logName && filepath.Base(path) != previousLog

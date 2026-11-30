@@ -48,7 +48,6 @@ var (
 	errDemoPlace   = errors.New("-demo-lat and -demo-lon only work with -demo")
 	errTestTraffic = errors.New("-test-traffic doesn't work with -no-traffic")
 	errTrafficUDP  = errors.New("-test-traffic needs UDP: NMEA has no traffic")
-	errRoutes      = errors.New("-routes doesn't work with -no-route")
 	errRoutesPath  = errors.New(`-routes must be a full path, e.g. D:\SkyDemon\Routes`)
 	errName        = fmt.Errorf(
 		"-name must be 1 to %d printable ASCII characters, no commas",
@@ -114,6 +113,12 @@ func parseFlags(args []string) (config, string, error) {
 		return c, help(fs), err
 	}
 
+	// -version tells only the version, whatever else is given, e.g. a
+	// -udp= that validate would refuse without -com.
+	if err == nil && c.version {
+		return c, "", nil
+	}
+
 	opts.set, opts.rest = map[string]bool{}, fs.Args()
 
 	fs.Visit(func(f *flag.Flag) {
@@ -168,7 +173,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 		"routes",
 		"",
 		`full path of the folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" in Documents; `+
-			`aircraft are read from "Aircraft" beside the nearest folder named Routes, else beside this one`,
+			`aircraft are read from "Aircraft" beside the nearest folder named Routes, else beside this one. `+
+			`Import latest SimBrief plan saves there too, also with -no-route`,
 	)
 	fs.StringVar(&c.name, "name", "MSFS",
 		"simulator name in the ForeFlight messages, up to "+strconv.Itoa(maxName)+
@@ -184,8 +190,9 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.quiet, localFlag("quiet"), false, "with -console: no status line")
 	fs.BoolVar(&c.console, localFlag("console"), false, "show a console instead of the tray icon")
 	fs.BoolVar(&c.auto, localFlag("auto"), false,
-		`started by MSFS (exe.xml): no welcome balloon or "already running" dialog,`+
-			" a wrong option logged rather than shown, exit when MSFS closes")
+		`started by MSFS (exe.xml): no welcome balloon; wait up to 15 s for another copy to end;`+
+			` "already running", a wrong option or a failed start logged rather than shown,`+
+			" while a log can be written; exit when MSFS closes")
 	fs.BoolVar(&c.version, localFlag("version"), false, "show the version and exit")
 
 	return local
@@ -251,6 +258,7 @@ func outOfRange(name, value string) error {
 		return fmt.Errorf("%w, not %s", errDemoLon, value)
 	}
 
+	// None other takes a number yet, but one added later may.
 	return fmt.Errorf("%s %w: %s", name, errOutOfRange, value)
 }
 
@@ -348,10 +356,9 @@ func validateFeatures(c *config) error {
 	switch {
 	case c.testTraffic && c.noTraffic:
 		return errTestTraffic
-	case c.routes != "" && c.noRoute:
-		return errRoutes
-	// MSFS starts the exe in its own folder: a relative path would point
-	// elsewhere then.
+	// -routes is kept with -no-route: Import latest SimBrief plan saves
+	// there. MSFS starts the exe in its own folder: a relative path would
+	// point elsewhere then.
 	case c.routes != "" && !filepath.IsAbs(c.routes):
 		return errRoutesPath
 	}

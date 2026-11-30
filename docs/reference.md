@@ -50,7 +50,10 @@ if that folder is read-only) and keeps the previous one as
 same folder in another Windows session, or started by MSFS while another copy
 runs, logs to `SkyDemonConnect.<number>.log` instead, which is deleted after
 a week. So does a copy MSFS starts with a wrong option in `exe.xml`: it
-doesn't start, and says why there, not in `SkyDemonConnect.log`.
+doesn't start, and says why there, not in `SkyDemonConnect.log`. A copy
+MSFS starts waits up to 15 seconds for one still ending, e.g. updating
+the plugin after MSFS closed. When it can't start, its log says why,
+not a box, unless it can write no log at all.
 
 ## Start with MSFS
 
@@ -168,12 +171,15 @@ click removes the entry.
 | `-test-traffic` | off     | three made-up aircraft around yours, instead of MSFS's traffic                       |
 | `-console`      | off     | a console window with a live status line instead of the tray                         |
 | `-quiet`        | off     | with `-console`: no status line                                                      |
-| `-auto`         | off     | for `exe.xml`: no welcome; logs "already running" or a bad option; exits with MSFS   |
+| `-auto`         | off     | for `exe.xml`: no welcome; waits for a copy ending; logs errors; exits with MSFS     |
 | `-version`      |         | show the version                                                                     |
 
 `-udp` takes comma-separated `host` or `host:port` targets (port 49002 if
 left out). `auto` is this PC and every local network; `-udp=` turns UDP
 off, for use with `-com`.
+
+`-routes` is also where **Import latest SimBrief plan** saves, also with
+`-no-route`.
 
 `-com` is for apps that read a GPS from a serial port: create a virtual
 null-modem pair, e.g. COM11 and COM12 with

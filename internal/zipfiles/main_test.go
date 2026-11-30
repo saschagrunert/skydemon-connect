@@ -122,11 +122,36 @@ func TestEntry(t *testing.T) {
 		}
 	}
 
-	for _, arg := range []string{"f=", "f=/etc/x", "f=../x", "f=a/../x", "f=.", "f=a//b", "f=a\\..\\..\\x"} {
+	for _, arg := range []string{
+		"f=", "f=/etc/x", "f=../x", "f=a/../x", "f=.", "f=a//b", "f=a\\..\\..\\x",
+		// What Windows refuses, also when the zip is made elsewhere.
+		"f=C:/x", "f=a:b", "f=a*", "f=a?", `f=a"b`, "f=a<b", "f=a>b", "f=a|b", "f=a\tb",
+		"f=NUL", "f=nul", "f=docs/con.md", "f=Com1.txt", "f=LPT9", "f=aux .txt",
+	} {
 		_, _, err := entry(arg)
 		if !errors.Is(err, errBadName) {
 			t.Errorf("%s: %v, want %v", arg, err, errBadName)
 		}
+	}
+
+	// Names that only start as a device's are fine.
+	for _, arg := range []string{"f=console.md", "f=COM10", "f=nullable/a", "f=LPT", "f=com0"} {
+		_, _, err := entry(arg)
+		if err != nil {
+			t.Errorf("%s: %v", arg, err)
+		}
+	}
+}
+
+// Two files whose names differ only in case would be one on Windows.
+func TestDuplicateInAnotherCase(t *testing.T) {
+	t.Parallel()
+
+	inputs := append(files(t, "README.md"), files(t, "readme.md")...)
+
+	err := run(filepath.Join(t.TempDir(), "out.zip"), "1764230400", inputs)
+	if !errors.Is(err, errDuplicate) {
+		t.Errorf("%v, want %v", err, errDuplicate)
 	}
 }
 

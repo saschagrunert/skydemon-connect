@@ -130,6 +130,30 @@ func TestIsFinite(t *testing.T) {
 	}
 }
 
+func TestValidLatLon(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		lat, lon float64
+		want     bool
+	}{
+		{51.4239, 12.2364, true},
+		{0, 0, true},
+		{90, 180, true},
+		{-90, -180, true},
+		{90.0001, 0, false},
+		{0, -180.0001, false},
+		{math.NaN(), 0, false},
+		{0, math.NaN(), false},
+		{math.Inf(1), 0, false},
+		{0, math.Inf(-1), false},
+	} {
+		if got := position.ValidLatLon(tc.lat, tc.lon); got != tc.want {
+			t.Errorf("%v, %v: %v, want %v", tc.lat, tc.lon, got, tc.want)
+		}
+	}
+}
+
 func TestDistanceM(t *testing.T) {
 	t.Parallel()
 

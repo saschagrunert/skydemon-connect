@@ -51,8 +51,8 @@ func TestCruiseAt(t *testing.T) {
 	t.Parallel()
 
 	p := &flightplan.Performance{Entries: []flightplan.CruiseEntry{
-		{LevelFt: 4000, Kt: 120, Burn: 30},
 		{LevelFt: 2000, Kt: 100, Burn: 20},
+		{LevelFt: 4000, Kt: 120, Burn: 30},
 	}}
 
 	for _, tc := range []struct {

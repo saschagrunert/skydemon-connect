@@ -87,11 +87,14 @@ type Writer struct {
 	written string
 	kept    bool
 	// retry is the pending retry of a failed write, nil without one, due
-	// at retryAt; the next is due retryIn after a failed one. failed is
-	// the plan whose failure was logged, to log it once.
+	// at retryAt; the next is due retryIn after a failed one. retries
+	// counts the retries set, so that one stopped too late is told from
+	// the one pending. failed is the plan whose failure was logged, to
+	// log it once.
 	retry   *time.Timer
 	retryAt time.Time
 	retryIn time.Duration
+	retries uint64
 	failed  string
 	// closed: no more writes, nor retries.
 	closed bool
@@ -110,6 +113,7 @@ func New(dir string, l *log.Logger) *Writer {
 		retry:    nil,
 		retryAt:  time.Time{},
 		retryIn:  retryAfter,
+		retries:  0,
 		failed:   "",
 		closed:   false,
 	}
@@ -265,7 +269,10 @@ func readPlan(path string) ([]byte, error) {
 // later, less often each time it fails again.
 func (w *Writer) failedWrite(plan string, err error) {
 	if w.retry == nil {
-		w.retry, w.retryAt = time.AfterFunc(w.retryIn, w.again), time.Now().Add(w.retryIn)
+		w.retries++
+		n := w.retries
+		w.retry = time.AfterFunc(w.retryIn, func() { w.again(n) })
+		w.retryAt = time.Now().Add(w.retryIn)
 	}
 
 	if plan != w.failed {
@@ -275,11 +282,17 @@ func (w *Writer) failedWrite(plan string, err error) {
 	}
 }
 
-// again is the retry of a failed write; should it fail too, the next is
-// due twice as late.
-func (w *Writer) again() {
+// again is the retry n of a failed write; should it fail too, the next is
+// due twice as late. One stopped, by settled or Close, after it fired but
+// before it got the lock does nothing: there is no failure to retry, or a
+// newer retry is pending, which it mustn't lose.
+func (w *Writer) again(n uint64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
+	if w.retry == nil || n != w.retries {
+		return
+	}
 
 	w.retry = nil
 	w.retryIn = min(retryGrowth*w.retryIn, maxRetryAfter)

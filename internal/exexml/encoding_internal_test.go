@@ -46,6 +46,12 @@ func TestEncodingRoundTrip(t *testing.T) {
 		// Another declared encoding, even if all ASCII, gets only ASCII.
 		{"declared windows-1250", []byte("<?xml version=\"1.0\" encoding=\"Windows-1250\"?>\n" +
 			"<SimBase.Document>\n</SimBase.Document>\n"), bytewise},
+		// So does ASCII, which isn't UTF-8 to write back.
+		{"declared us-ascii", []byte("<?xml version=\"1.0\" encoding=\"US-ASCII\"?>\n" +
+			"<SimBase.Document>\n</SimBase.Document>\n"), bytewise},
+		{"declared utf8", []byte("<?xml version=\"1.0\" encoding=\"utf8\"?>\n" +
+			"<SimBase.Document><Launch.Addon><Name>\xc3\xa4</Name></Launch.Addon>\n" +
+			"</SimBase.Document>\n"), utf8Plain},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

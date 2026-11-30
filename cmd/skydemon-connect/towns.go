@@ -81,7 +81,7 @@ func townNamer(path, dir, base string, l *log.Logger) *townNames {
 	kept.Prune()
 
 	t := &towns{
-		namer: geonames.NewNamer(p, geonames.New(base, "SkyDemonConnect/"+version), kept, l),
+		namer: geonames.NewNamer(p, geonames.New(base, userAgent()), kept, l),
 		log:   l, mu: sync.Mutex{}, last: nil,
 	}
 

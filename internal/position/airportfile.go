@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"strconv"
 	"strings"
 )
@@ -20,8 +19,6 @@ const (
 	// whole world's airports take.
 	maxAirportFile = 16 << 20
 	airportFields  = 3
-	maxLatDeg      = 90
-	maxLonDeg      = 180
 )
 
 var errNoAirports = errors.New("no airports in the file")
@@ -90,9 +87,7 @@ func airportLine(line string) (Airport, bool) {
 	lat, latErr := strconv.ParseFloat(f[1], 64)
 	lon, lonErr := strconv.ParseFloat(f[2], 64)
 
-	// NaN fails every comparison.
-	if latErr != nil || lonErr != nil || !(math.Abs(lat) <= maxLatDeg) ||
-		!(math.Abs(lon) <= maxLonDeg) {
+	if latErr != nil || lonErr != nil || !ValidLatLon(lat, lon) {
 		return Airport{}, false
 	}
 

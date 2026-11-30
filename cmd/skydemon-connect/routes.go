@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -120,7 +121,7 @@ func runRoutesWith(
 		return
 	}
 
-	l.Printf("route: %s", routesText(dir, len(env.installs) > 0, w != nil))
+	l.Printf("route: %s", routesText(dir, pluginOf(len(env.installs) > 0, st), w != nil))
 
 	// The ID tells the plugin MSFS runs to ask for a restart: not when
 	// MSFS may run another package of that name, e.g. a linked one.
@@ -193,21 +194,77 @@ func logServed(err error, l *log.Logger) {
 	}
 }
 
+// pluginState is how far the plugin's package reaches the G1000 and the
+// EFB, for routesText.
+type pluginState int
+
+const (
+	// pluginNoMSFS: no MSFS 2024 installation was found.
+	pluginNoMSFS pluginState = iota
+	// pluginOurs: SkyDemonConnect's package is in an installation.
+	pluginOurs
+	// pluginUnsure: only a failed update or install, or other packages of
+	// the name, e.g. a link, were found: an older package may still be
+	// there, or the one MSFS runs may be SkyDemonConnect's.
+	pluginUnsure
+	// pluginMissing: nothing was found in a Community folder, e.g.
+	// without one.
+	pluginMissing
+)
+
+// pluginOf is the plugin's state as installPlugin found it, st, with MSFS
+// 2024 found or not.
+func pluginOf(msfs bool, st installState) pluginState {
+	switch {
+	case !msfs:
+		return pluginNoMSFS
+	case st.ours:
+		return pluginOurs
+	case st.unsure:
+		return pluginUnsure
+	}
+
+	return pluginMissing
+}
+
 // routesText says where the routes saved in dir go: the G1000 and the EFB
-// through the plugin's package, the GTN.
-func routesText(dir string, toPlugin, toGTN bool) string {
+// through the plugin's package, as p tells, and the GTN.
+func routesText(dir string, p pluginState, toGTN bool) string {
+	const (
+		missing = "not to the G1000 and the EFB: SkyDemonConnect's MSFS plugin isn't " +
+			"installed, see above"
+		unsure = "may not reach the G1000 and the EFB: see above"
+	)
+
 	saved := "routes saved in " + dir
 
-	switch {
-	case toPlugin && toGTN:
-		return saved + " go to the G1000, the EFB and the GTN"
-	case toGTN:
-		return saved + " go to the GTN"
-	case toPlugin:
+	switch p {
+	case pluginOurs:
+		if toGTN {
+			return saved + " go to the G1000, the EFB and the GTN"
+		}
+
 		return saved + " go to the G1000 and the EFB"
-	default:
-		return saved + "; no avionics found (neither MSFS 2024 nor the TDS GTNXi)"
+	case pluginUnsure:
+		if toGTN {
+			return saved + " go to the GTN, and " + unsure
+		}
+
+		return saved + " " + unsure
+	case pluginMissing:
+		if toGTN {
+			return saved + " go to the GTN, " + missing
+		}
+
+		return saved + " go nowhere yet, " + missing
+	case pluginNoMSFS:
 	}
+
+	if toGTN {
+		return saved + " go to the GTN"
+	}
+
+	return saved + "; no avionics found (neither MSFS 2024 nor the TDS GTNXi)"
 }
 
 // updatePluginLater updates the plugin once MSFS is closed, and tries
@@ -252,8 +309,9 @@ func updatePluginLater(ctx context.Context, l *log.Logger, env routeEnv, msfsClo
 		pluginTries)
 }
 
-// gone reports whether MSFS isn't running, waiting at most wait for it to
-// close.
+// gone reports whether running, asked every so often, turned false,
+// waiting at most wait for it: MSFS to close, or, at a start by MSFS,
+// another copy to end, as win.AlreadyRunning tells. A wait of 0 asks once.
 func gone(running func() bool, wait, every time.Duration) bool {
 	deadline := time.Now().Add(wait)
 
@@ -273,7 +331,11 @@ type installState struct {
 	// later: an update was left for later, or failed. foreign: in each
 	// installation found another package of the name, or a link, was left
 	// alone, so that whatever MSFS runs isn't SkyDemonConnect's own.
-	later, foreign bool
+	// ours: SkyDemonConnect's package is in at least one installation,
+	// installed, up to date or to be updated. unsure: a Community folder
+	// was looked into, e.g. one an update failed in, which may have left
+	// the older package, or one that holds another package of the name.
+	later, foreign, ours, unsure bool
 }
 
 // installPlugin installs or, with update, updates the plugin next to
@@ -289,7 +351,9 @@ func installPlugin(installs exexml.Installs, l *log.Logger, update bool) install
 		found, foreign int
 	)
 
-	for _, r := range plugin.Install(dirs, version, update) {
+	results := plugin.Install(dirs, version, update)
+
+	for _, r := range results {
 		// Found: what its Community folder holds is known.
 		if r.Err == nil || r.Changed || r.Foreign {
 			found++
@@ -303,6 +367,10 @@ func installPlugin(installs exexml.Installs, l *log.Logger, update bool) install
 	}
 
 	st.foreign = found > 0 && foreign == found
+	st.ours = slices.ContainsFunc(results, func(r plugin.Result) bool {
+		return r.Err == nil && !r.Foreign
+	})
+	st.unsure = found > 0
 
 	return st
 }

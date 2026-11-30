@@ -3,8 +3,8 @@
 package tray
 
 import (
-	"errors"
 	"fmt"
+	"image"
 	"log"
 	"path/filepath"
 	"runtime"
@@ -22,11 +22,12 @@ const (
 	timerID = 1
 	tickMS  = 1000
 	iconID  = 1
-	// smallIconSize is the tray icon size at 100 % scaling.
-	smallIconSize = 16
+	// defaultIconSize is the small icon size at 100 % scaling, when
+	// Windows doesn't tell the window's.
+	defaultIconSize = 16
+	// iconNotShownText is logged when the icon couldn't be shown.
+	iconNotShownText = "Shell_NotifyIcon failed"
 )
-
-var errIconNotShown = errors.New("Shell_NotifyIcon failed")
 
 // Options configure the tray.
 type Options struct {
@@ -115,8 +116,10 @@ type tray struct {
 	// e.g. after it failed with the icon there.
 	pending *balloonText
 	retried int
-	// modal: a message box is open; tray clicks are ignored until it is
-	// closed, so that the menu can't run a second command meanwhile.
+	// modal: a message box or the menu is open; tray clicks are ignored
+	// and notes held until it is closed, so that the menu can't run a
+	// second command meanwhile, nor a box open inside the menu's loop,
+	// which still dispatches posted messages.
 	modal bool
 	// ending: Windows is ending the session; the icon is left to it,
 	// since a call into Explorer, which is ending too, may stall.
@@ -132,6 +135,13 @@ type tray struct {
 	open func(string) error
 	// notify is Shell_NotifyIcon, or a test's own; nil is the real one.
 	notify func(operation uintptr, nid *notifyIconData) bool
+	// The tests' own Win32 calls, nil for the real ones: post is
+	// PostMessage, postQuit PostQuitMessage, track TrackPopupMenu at the
+	// cursor, returning the command picked, and drawIcon makeIcon.
+	post     func(hwnd uintptr, message uint32)
+	postQuit func()
+	track    func(menu uintptr) int
+	drawIcon func(img *image.NRGBA) (uintptr, error)
 }
 
 // installs returns the exe.xml files to edit.
@@ -192,7 +202,7 @@ func (t *tray) smallIconSize() int {
 
 	size, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
 	if size == 0 {
-		return smallIconSize
+		return defaultIconSize
 	}
 
 	return int(size)
@@ -202,8 +212,13 @@ func (t *tray) smallIconSize() int {
 func (t *tray) makeIcons() error {
 	size := t.smallIconSize()
 
+	draw := makeIcon
+	if t.drawIcon != nil {
+		draw = t.drawIcon
+	}
+
 	for _, kind := range kinds() {
-		h, err := makeIcon(icon.Render(size, colour(kind), glyph(kind)))
+		h, err := draw(icon.Render(size, colour(kind), glyph(kind)))
 		if err != nil {
 			return err
 		}
@@ -277,10 +292,17 @@ func (t *tray) ownedInfo(text string) {
 }
 
 // report hands a note to the tray's thread, from any goroutine, and lets
-// the window show it. A note while another waits is dropped, and one
-// without the window, before Run made it or after it ended, isn't shown:
-// both are only logged.
+// the window show it. A note without the window, before Run made it or
+// after it ended, isn't queued, so that it doesn't show up later or keep
+// the next out; one while another waits is dropped. Both are only logged.
 func (t *tray) report(text string, isErr bool) {
+	hwnd := t.window.Load()
+	if hwnd == 0 {
+		t.opts.Log.Printf("tray: not shown, the tray is closed: %s", text)
+
+		return
+	}
+
 	select {
 	case t.notes <- note{text: text, isErr: isErr}:
 	default:
@@ -289,26 +311,41 @@ func (t *tray) report(text string, isErr bool) {
 		return
 	}
 
-	hwnd := t.window.Load()
-	if hwnd == 0 {
-		t.opts.Log.Printf("tray: not shown, the tray is closed: %s", text)
+	t.postMessage(hwnd, wmNote)
+}
+
+// postMessage posts message to the window hwnd, from any goroutine.
+func (t *tray) postMessage(hwnd uintptr, message uint32) {
+	if t.post != nil {
+		t.post(hwnd, message)
 
 		return
 	}
 
-	_, _, _ = procPostMessageW.Call(hwnd, wmNote, 0, 0)
+	_, _, _ = procPostMessageW.Call(hwnd, uintptr(message), 0, 0)
+}
+
+// postQuitMessage ends the message loop once the window procedure
+// returned.
+func (t *tray) postQuitMessage() {
+	if t.postQuit != nil {
+		t.postQuit()
+
+		return
+	}
+
+	_, _, _ = procPostQuitMessage.Call(0)
 }
 
 // showNote shows the note waiting, in a box the window owns. With a box
-// open already, it is held until that box closed, so that boxes don't
-// stack: e.g. an import's result after its "being imported".
+// or the menu open already, it is held until that closed, so that boxes
+// don't stack: e.g. an import's result after its "being imported".
 func (t *tray) showNote() {
 	select {
 	case n := <-t.notes:
 		switch routeNote(t.modal, t.quitting) {
 		case noteShown:
 			t.show(n)
-			t.showHeld()
 		case noteHeld:
 			if old := t.held.hold(n); old != nil {
 				t.opts.Log.Printf("tray: not shown, a newer note came: %s", old.text)
@@ -329,8 +366,8 @@ func (t *tray) show(n note) {
 	}
 }
 
-// showHeld shows the note held while a box was open, if any, once none
-// is; quitting, it only logs it.
+// showHeld shows the note held while a box or the menu was open, if
+// any, once none is; quitting, it only logs it.
 func (t *tray) showHeld() {
 	if t.modal && !t.quitting {
 		return
@@ -447,7 +484,7 @@ func (t *tray) showIcon() {
 	switch {
 	case !t.added && !t.iconFailed:
 		t.iconFailed = true
-		t.opts.Log.Printf("tray: %v, trying again", errIconNotShown)
+		t.opts.Log.Printf("tray: %s, trying again", iconNotShownText)
 	case t.added && t.iconFailed:
 		t.iconFailed = false
 		t.opts.Log.Printf("tray: icon shown")
@@ -578,7 +615,7 @@ func (t *tray) endSession() {
 		t.opts.SessionEnd()
 	}
 
-	_, _, _ = procPostQuitMessage.Call(0)
+	t.postQuitMessage()
 }
 
 // quit ends the message loop; Run's destroy then removes the icon. No
@@ -587,7 +624,7 @@ func (t *tray) quit() {
 	t.quitting = true
 	t.showHeld()
 
-	_, _, _ = procPostQuitMessage.Call(0)
+	t.postQuitMessage()
 }
 
 // loop runs the message loop until WM_QUIT, or GetMessage fails.
@@ -625,7 +662,7 @@ func appendMenu(handle uintptr, item menuItem) {
 		flags |= mfChecked
 	}
 
-	p := win.UTF16Ptr(item.text)
+	p := win.UTF16Ptr(menuText(item.text))
 	_, _, _ = procAppendMenuW.Call(handle, flags, uintptr(item.id), uintptr(unsafe.Pointer(p)))
 }
 
@@ -664,6 +701,27 @@ func (t *tray) showMenu() {
 		appendMenu(handle, item)
 	}
 
+	// The menu's loop dispatches posted messages: a click on the icon or
+	// a note then waits, as with a box open.
+	t.modal = true
+	cmd := t.trackMenu(handle)
+	t.modal = false
+
+	t.postMessage(t.hwnd, wmNull)
+
+	t.command(cmd)
+	// A note that came while the menu was open, unless the command
+	// opened a box, which showed it as it closed.
+	t.showHeld()
+}
+
+// trackMenu shows the menu handle at the cursor until it closes, and
+// returns the command picked, 0 for none.
+func (t *tray) trackMenu(handle uintptr) int {
+	if t.track != nil {
+		return t.track(handle)
+	}
+
 	var pt point
 
 	_, _, _ = procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
@@ -681,9 +739,8 @@ func (t *tray) showMenu() {
 		t.hwnd,
 		0,
 	)
-	_, _, _ = procPostMessageW.Call(t.hwnd, wmNull, 0, 0)
 
-	t.command(int(cmd))
+	return int(cmd)
 }
 
 func (t *tray) command(cmd int) {
@@ -817,7 +874,7 @@ func (t *tray) scalingMaybeChanged() {
 }
 
 // trayClick handles the icon's callback message: a click opens the menu,
-// unless a box the tray owns is open; that click is dropped.
+// unless a box the tray owns or the menu is open; that click is dropped.
 func (t *tray) trayClick(lparam uintptr) {
 	if t.modal {
 		return
