@@ -29,6 +29,10 @@ stop with MSFS. It also brings:
   Nothing is planned until you press Generate there. The other way round,
   it [imports your latest SimBrief plan](docs/routes.md#importing-from-simbrief)
   as a SkyDemon route, to fly a plan made in SimBrief with SkyDemon.
+- **MSFS's World Map:** it saves the route
+  [as a flight plan for MSFS](docs/routes.md#flight-plans-for-msfs), to
+  load in the World Map, for aircraft whose avionics take the sim's
+  flight plan but none of the above.
 
 Which simulators, SkyDemon devices and aircraft work: see
 [Questions](#questions).
@@ -204,11 +208,11 @@ SkyDemon on the same PC, and on tablets and phones (iPad, iPhone, Android)
 on the same network, see [Tablets and phones](#tablets-and-phones). They
 all get the position and the traffic.
 
-Routes are different: the avionics, VATSIM and SimBrief get the route last
-saved in SkyDemon **on this PC**. SkyDemonConnect reads it from
-`SkyDemon\Routes` in your Documents folder, also when OneDrive keeps that
-folder; `-routes` names another one. A route planned on a tablet works
-once you open and save it in SkyDemon on the PC.
+Routes are different: the avionics, VATSIM, SimBrief and MSFS's World Map
+get the route last saved in SkyDemon **on this PC**. SkyDemonConnect reads
+it from `SkyDemon\Routes` in your Documents folder, also when OneDrive
+keeps that folder; `-routes` names another one. A route planned on a
+tablet works once you open and save it in SkyDemon on the PC.
 
 ### Which aircraft get the route?
 
@@ -221,6 +225,10 @@ once you open and save it in SkyDemon on the PC.
 - [Other avionics](docs/routes.md#other-avionics) that take routes from
   the EFB, e.g. the GNS 430 and 530 of MSFS 2024: the EFB app sends the
   route, without altitudes per leg.
+- Any aircraft whose avionics load the flight plan of MSFS's World Map:
+  **Save route for MSFS** saves the route as a
+  [flight plan for MSFS](docs/routes.md#flight-plans-for-msfs), which you
+  load in the World Map before the flight.
 
 The [EFB app's pilot log](docs/routes.md#the-efb-app) works in every
 aircraft.
@@ -245,7 +253,7 @@ towns and keeps; see
 with MSFS (and adding it to MSFS's `exe.xml` by hand), the demo, traffic,
 all options, sending to a tablet, updating and uninstalling.
 [docs/routes.md](docs/routes.md) describes SkyDemon routes in the avionics,
-on VATSIM and in SimBrief. To build it yourself, see
+on VATSIM, in SimBrief and in MSFS's World Map. To build it yourself, see
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md) and
 [CONTRIBUTING.md](https://github.com/saschagrunert/skydemon-connect/blob/main/CONTRIBUTING.md);
 to report a security problem,

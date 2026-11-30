@@ -242,6 +242,7 @@ func trayOptions(c *config, r *running, exe, logPath string, l *log.Logger) *tra
 		Destinations: r.destinations,
 		VATSIM:       r.vatsim,
 		SimBrief:     r.simbrief,
+		MSFSPlan:     r.msfsPlan,
 		Import:       r.importSimBrief,
 		SessionEnd:   r.endSession,
 		Version:      version,

@@ -270,14 +270,14 @@ func TestVATSIMFormClose(t *testing.T) {
 
 		f := vatsimTray()
 
-		v.file(&f, report)
+		v.forTray(f, false)(report)
 		v.close()
 
 		if len(told) != 1 || <-told != formsReadyText {
 			t.Error("closed before the form was done")
 		}
 
-		v.file(&f, report)
+		v.forTray(f, false)(report)
 		synctest.Wait()
 
 		if len(told) != 0 {

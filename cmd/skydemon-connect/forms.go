@@ -19,8 +19,8 @@ import (
 // folder.
 var errFormsNoRoutes = errors.New("SkyDemon's routes not found")
 
-// formsReadyText is what the tray's File on VATSIM and Plan in SimBrief
-// tell before the route server runs.
+// formsReadyText is what the tray's File on VATSIM, Plan in SimBrief and
+// Save route for MSFS tell before the route server runs.
 const formsReadyText = "SkyDemon's routes aren't ready yet; try again in a moment."
 
 // trayForm is a form the tray opens in the browser: what it tells when
@@ -242,14 +242,16 @@ func (f *forms) forTray(form trayForm, off bool) func(func(string, bool)) {
 		return nil
 	}
 
-	return func(report func(string, bool)) { f.file(&form, report) }
+	return func(report func(string, bool)) {
+		f.inBackground(func() (string, bool) { return f.fileNow(&form) }, report)
+	}
 }
 
-// file opens form for the tray, in the background: reading the route and
-// starting the browser may take a while. What happened instead goes to
-// report, with whether it is an error. Once closed, it does nothing: the
-// app is stopping.
-func (f *forms) file(form *trayForm, report func(text string, isErr bool)) {
+// inBackground runs work for the tray, in the background: reading the
+// route and starting the browser or writing a file may take a while. What
+// work returns to tell, if anything, goes to report, with whether it is
+// an error. Once closed, it does nothing: the app is stopping.
+func (f *forms) inBackground(work func() (string, bool), report func(text string, isErr bool)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -258,14 +260,14 @@ func (f *forms) file(form *trayForm, report func(text string, isErr bool)) {
 	}
 
 	f.work.Go(func() {
-		if text, isErr := f.fileNow(form); text != "" {
+		if text, isErr := work(); text != "" {
 			report(text, isErr)
 		}
 	})
 }
 
-// close lets no more forms be opened, and returns once those being
-// opened are.
+// close lets no more forms be opened, nor plans saved, and returns once
+// those being opened or saved are.
 func (f *forms) close() {
 	f.mu.Lock()
 	f.closed = true
@@ -274,19 +276,30 @@ func (f *forms) close() {
 	f.work.Wait()
 }
 
-// fileNow opens form, and returns what to tell when it didn't open, and
-// whether that is an error, rather than its being opened already.
-func (f *forms) fileNow(form *trayForm) (string, bool) {
+// server is the route server, nil before it runs, and else what to tell,
+// a reason after noPlan, with whether it is an error.
+func (f *forms) server(noPlan string) (*routeserver.Server, string, bool) {
 	f.mu.Lock()
 	srv, failed := f.srv, f.failed
 	f.mu.Unlock()
 
 	switch {
 	case srv == nil && failed:
-		return form.noPlan + sentence(errFormsNoRoutes), true
+		return nil, noPlan + sentence(errFormsNoRoutes), true
 	case srv == nil:
 		// The plugin is still being installed, at the start.
-		return formsReadyText, false
+		return nil, formsReadyText, false
+	}
+
+	return srv, "", false
+}
+
+// fileNow opens form, and returns what to tell when it didn't open, and
+// whether that is an error, rather than its being opened already.
+func (f *forms) fileNow(form *trayForm) (string, bool) {
+	srv, text, isErr := f.server(form.noPlan)
+	if srv == nil {
+		return text, isErr
 	}
 
 	err := form.open(srv, "the tray")

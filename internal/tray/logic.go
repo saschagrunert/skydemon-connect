@@ -18,6 +18,7 @@ const (
 	idVATSIM   = 102
 	idSimBrief = 103
 	idImport   = 104
+	idMSFSPlan = 105
 	idQuit     = 999
 )
 
@@ -85,7 +86,8 @@ const IconHint = "Its icon is in the system tray (click ^ if it is hidden)."
 const (
 	welcomeTitle = "SkyDemonConnect is running"
 	welcomeText  = IconHint + " Click it to file on VATSIM, plan in or import from SimBrief, " +
-		"have MSFS start it, open the log or quit. In SkyDemon: Go Flying → Connect to X-Plane."
+		"save the route for MSFS, have MSFS start it, open the log or quit. " +
+		"In SkyDemon: Go Flying → Connect to X-Plane."
 	problemTitle = "SkyDemonConnect: problem"
 	addedTitle   = "Starts with MSFS"
 	addedText    = "From the next MSFS start, MSFS launches it and it quits when MSFS closes. " +
@@ -101,8 +103,8 @@ const (
 	noLogText = "Can't save a log file, neither in the exe's folder nor in %LOCALAPPDATA%\\SkyDemonConnect."
 )
 
-// note is what File on VATSIM, Plan in SimBrief or Import latest
-// SimBrief plan tells, from the goroutine it works on.
+// note is what File on VATSIM, Plan in SimBrief, Import latest SimBrief
+// plan or Save route for MSFS tells, from the goroutine it works on.
 type note struct {
 	text  string
 	isErr bool
@@ -184,7 +186,13 @@ const (
 	// routes, also with -no-route: it only needs the routes folder. It
 	// tells what happened only after the click: the menu doesn't fetch.
 	importText = "Import latest SimBrief plan"
-	// routesOffText is why neither can, with -no-route.
+	// msfsPlanText saves the newest route as a flight plan for MSFS's
+	// World Map; greyed out as vatsimText, and it tells what happened only
+	// after the click, as importText.
+	msfsPlanText    = "Save route for MSFS"
+	noMSFSPlanStart = "Save route for MSFS ("
+	// routesOffText is why none of these but importText can, with
+	// -no-route.
 	routesOffText = "SkyDemon routes are off"
 )
 
@@ -217,6 +225,8 @@ type menuState struct {
 	// noImport: Import latest SimBrief plan can't work, without the
 	// app's import.
 	noImport bool
+	// noMSFSPlan is why Save route for MSFS can't work, "" when it can.
+	noMSFSPlan string
 }
 
 // menuText is text as a menu item shows it literally: a "&" there marks
@@ -266,11 +276,17 @@ func menu(s *menuState) []menuItem {
 		importPlan = menuItem{text: importText}
 	}
 
+	msfsPlan := menuItem{text: msfsPlanText, id: idMSFSPlan}
+	if s.noMSFSPlan != "" {
+		msfsPlan = menuItem{text: noMSFSPlanStart + s.noMSFSPlan + ")"}
+	}
+
 	return append(items,
 		menuItem{separator: true},
 		file,
 		plan,
 		importPlan,
+		msfsPlan,
 		start,
 		openLog,
 		menuItem{separator: true},

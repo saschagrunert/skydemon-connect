@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SimBase.Document Type="AceXML" version="1,0">
+    <Descr>AceXML Document</Descr>
+    <FlightPlan.FlightPlan>
+        <Title>Bonn-Hangelar - Leipzig &amp; &lt;Halle&gt;</Title>
+        <FPType>VFR</FPType>
+        <CruisingAlt>5500</CruisingAlt>
+        <DepartureID>EDKB</DepartureID>
+        <DepartureLLA></DepartureLLA>
+        <DestinationID>EDDP</DestinationID>
+        <DestinationLLA>N51° 25' 26.35",E12° 14' 11.00",+000000.00</DestinationLLA>
+        <Descr>EDKB to EDDP</Descr>
+        <DepartureName>Bonn-Hangelar</DepartureName>
+        <DestinationName>Leipzig &amp; "Halle" &lt;Schkeuditz&gt;</DestinationName>
+        <AppVersion>
+            <AppVersionMajor>11</AppVersionMajor>
+            <AppVersionBuild>282174</AppVersionBuild>
+        </AppVersion>
+        <ATCWaypoint id="EDKB">
+            <ATCWaypointType>Airport</ATCWaypointType>
+            <WorldPosition>N50° 46' 7.55",E7° 9' 50.15",+000000.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>EDKB</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="E">
+            <ATCWaypointType>User</ATCWaypointType>
+            <WorldPosition>N50° 33' 38.00",E7° 10' 29.00",+002300.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>E</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="VRP01">
+            <ATCWaypointType>User</ATCWaypointType>
+            <WorldPosition>N50° 36' 30.00",E6° 45' 9.20",+005500.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>VRP01</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="NVO">
+            <ATCWaypointType>User</ATCWaypointType>
+            <WorldPosition>N50° 49' 21.60",E6° 38' 11.50",+005500.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>NVO</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="EUSKI">
+            <ATCWaypointType>User</ATCWaypointType>
+            <WorldPosition>N50° 39' 36.00",E6° 47' 24.00",+005500.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>EUSKI</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="TWN01">
+            <ATCWaypointType>User</ATCWaypointType>
+            <WorldPosition>N50° 54' 0.00",E7° 30' 0.00",+005500.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>TWN01</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="USR01">
+            <ATCWaypointType>User</ATCWaypointType>
+            <WorldPosition>N51° 0' 0.00",E8° 0' 0.00",+005500.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>USR01</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="EDGS">
+            <ATCWaypointType>Airport</ATCWaypointType>
+            <WorldPosition>N50° 42' 28.00",E8° 4' 58.00",+005500.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>EDGS</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="NAV01">
+            <ATCWaypointType>User</ATCWaypointType>
+            <WorldPosition>N50° 57' 0.00",E8° 30' 0.00",+005500.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>NAV01</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="MUHLW">
+            <ATCWaypointType>User</ATCWaypointType>
+            <WorldPosition>N51° 6' 0.00",E9° 0' 0.00",+005500.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>MUHLW</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="AD01">
+            <ATCWaypointType>User</ATCWaypointType>
+            <WorldPosition>N51° 12' 0.00",E10° 0' 0.00",+005500.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>AD01</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="WPT01">
+            <ATCWaypointType>User</ATCWaypointType>
+            <WorldPosition>N51° 18' 0.00",E11° 0' 0.00",+005500.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>WPT01</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="EDDP">
+            <ATCWaypointType>Airport</ATCWaypointType>
+            <WorldPosition>N51° 25' 26.35",E12° 14' 11.00",+000000.00</WorldPosition>
+            <ICAO>
+                <ICAOIdent>EDDP</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+    </FlightPlan.FlightPlan>
+</SimBase.Document>

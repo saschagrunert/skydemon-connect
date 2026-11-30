@@ -1,0 +1,44 @@
+package routeserver
+
+import (
+	"fmt"
+
+	"github.com/saschagrunert/skydemon-connect/internal/pln"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+)
+
+// MSFSPlan is a route as a flight plan for MSFS's World Map.
+type MSFSPlan struct {
+	// Name is the route's, see route.Route.Name.
+	Name string
+	// Data is the .pln, Waypoints its points as it has them.
+	Data      []byte
+	Waypoints []pln.Waypoint
+	// AirportsKnown is whether the sim's whole list of airports was
+	// known: without, an aerodrome the list lacks is a user waypoint,
+	// though the sim may have its airport.
+	AirportsKnown bool
+}
+
+// MSFSPlan is the newest route as a flight plan for MSFS's World Map, at
+// its level, else its highest leg's, with its aerodromes among SetForms'
+// airports and the names the namers have kept for it, as the forms get
+// them; or why there is none, as for OpenVATSIM.
+func (s *Server) MSFSPlan() (*MSFSPlan, error) {
+	route, err := s.newestOrWhy()
+	if err != nil {
+		return nil, err
+	}
+
+	airports := s.airportsNow()
+
+	data, wps, err := pln.Write(&route.Route, route.plan.PlannedLevelFt(), airports)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", route.Name, err)
+	}
+
+	return &MSFSPlan{
+		Name: route.Name, Data: data, Waypoints: wps,
+		AirportsKnown: len(airports) >= position.WholeWorld,
+	}, nil
+}
