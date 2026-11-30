@@ -11,7 +11,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -20,7 +20,7 @@ const exported = "FPN/RI:F:EDDP,N51254E012142:F:N51326E012116:F:EDAD,N51499E0121
 	"F:EDAZ,N52122E013096:F:ETSH,N51461E013100"
 
 // leipzigHolzdorf is the test route as the route server serves it.
-func leipzigHolzdorf(t *testing.T) *routeserver.Route {
+func leipzigHolzdorf(t *testing.T) *route.Route {
 	t.Helper()
 
 	f, err := os.Open("../flightplan/testdata/LeipzigHalle - Holzdorf.flightplan")
@@ -35,7 +35,7 @@ func leipzigHolzdorf(t *testing.T) *routeserver.Route {
 		t.Fatal(err)
 	}
 
-	r := &routeserver.Route{
+	r := &route.Route{
 		ID:      "1",
 		Name:    "LeipzigHalle - Holzdorf",
 		Points:  nil,
@@ -45,7 +45,7 @@ func leipzigHolzdorf(t *testing.T) *routeserver.Route {
 
 	for _, p := range plan.Points {
 		r.Points = append(r.Points,
-			routeserver.Point{Lat: p.Lat, Lon: p.Lon, Aerodrome: p.Aerodrome})
+			route.Point{Lat: p.Lat, Lon: p.Lon, Aerodrome: p.Aerodrome})
 	}
 
 	return r
@@ -84,7 +84,7 @@ func TestGFP(t *testing.T) {
 		t.Errorf("without airports %q, %q", plan, idents)
 	}
 
-	south := &routeserver.Route{ID: "2", Name: "x", Points: []routeserver.Point{
+	south := &route.Route{ID: "2", Name: "x", Points: []route.Point{
 		{Lat: -33.780417, Lon: -70.245, Aerodrome: false},
 		{Lat: -0.0001, Lon: 179.99999, Aerodrome: true},
 	}, LevelFt: 0, VFR: false}
@@ -113,9 +113,9 @@ func TestWriter(t *testing.T) {
 		t.Errorf("written without a route: %v", err)
 	}
 
-	route := leipzigHolzdorf(t)
+	r := leipzigHolzdorf(t)
 
-	w.SetRoute(route)
+	w.SetRoute(r)
 
 	if b, _ := os.ReadFile(path); strings.Contains(string(b), "EDDP") {
 		t.Errorf("airports before they came: %s", b)
@@ -128,7 +128,7 @@ func TestWriter(t *testing.T) {
 	}
 
 	// The same again: not written again.
-	w.SetRoute(route)
+	w.SetRoute(r)
 
 	if n := strings.Count(out.String(), "for the GTN"); n != 2 {
 		t.Errorf("written %d times:\n%s", n, out.String())

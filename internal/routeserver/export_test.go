@@ -7,6 +7,9 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
+// ErrTooBig is a file too large for a route.
+var ErrTooBig = errTooBig
+
 // SetWriteTimeout sets the write timeout RunOn serves with, for a test to
 // pass it quickly.
 func SetWriteTimeout(s *Server, d time.Duration) { s.writeTimeout = d }

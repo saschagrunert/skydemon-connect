@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -28,6 +29,10 @@ const (
 	// updated once MSFS is gone: longer than the rest, as a package cut
 	// off halfway is missing at MSFS's next start.
 	routesWait = 10 * time.Second
+	// sessionEndWait is how long the end waits for the routes as Windows
+	// ends the session: well below the 5 s after which Windows ends the
+	// process, which is why no plugin update is started then.
+	sessionEndWait = 3 * time.Second
 	// instanceWait is how long a start by MSFS waits for another copy to
 	// end, as one does for up to routesWait after MSFS closed, while it
 	// updates the plugin: MSFS started again meanwhile would otherwise
@@ -44,6 +49,59 @@ const (
 	// address).
 	targetRefresh = 10 * time.Second
 )
+
+// errSessionEnd is the cause of an end as Windows ends the session
+// (logoff, shutdown), for the log; the session's end itself is told by
+// ending, as it may come after another end started.
+var errSessionEnd = errors.New("logoff or shutdown")
+
+// ending is closed as Windows ends the session (logoff, shutdown), also
+// after the app started to stop for another reason, e.g. MSFS closing as
+// the session ends: the end then waits sessionEndWait at most, and leaves
+// a plugin update to the next start.
+type ending struct {
+	once sync.Once
+	done chan struct{}
+}
+
+type endingKey struct{}
+
+// withEnding returns ctx with the ending its work is told of, the one
+// ctx already has if any.
+func withEnding(ctx context.Context) (context.Context, *ending) {
+	if e, ok := ctx.Value(endingKey{}).(*ending); ok {
+		return ctx, e
+	}
+
+	e := &ending{done: make(chan struct{})}
+
+	return context.WithValue(ctx, endingKey{}, e), e
+}
+
+// signal tells that Windows ends the session; later calls do nothing.
+func (e *ending) signal() { e.once.Do(func() { close(e.done) }) }
+
+// endingOf is closed as Windows ends the session ctx's work runs in: never
+// without withEnding.
+func endingOf(ctx context.Context) <-chan struct{} {
+	e, ok := ctx.Value(endingKey{}).(*ending)
+	if !ok {
+		return nil
+	}
+
+	return e.done
+}
+
+// sessionEnding reports whether Windows ends the session ctx's work runs
+// in.
+func sessionEnding(ctx context.Context) bool {
+	select {
+	case <-endingOf(ctx):
+		return true
+	default:
+		return false
+	}
+}
 
 // outputs are the opened destinations.
 type outputs struct {
@@ -62,18 +120,25 @@ func nmeaText(c *config) string { return fmt.Sprintf("%s at %d baud", c.com, c.b
 
 // shutdown closes the outputs once the background work, already
 // told to stop, ended or shutdownWait passed.
-func (o *outputs) shutdown(work *sync.WaitGroup, l *log.Logger) {
+func (o *outputs) shutdown(work *sync.WaitGroup, ending <-chan struct{}, l *log.Logger) {
 	// Closing the COM port first ends a write blocked in the driver,
 	// which the wait below would otherwise sit out. An open that blocks
 	// in the driver, e.g. of a Bluetooth port whose device is off, is
 	// still waited out.
 	closeQuietly(o.Serial)
-	waitFor(work, shutdownWait, "background work", l)
+	waitFor(work, shutdownWait, ending, "background work", l)
 	closeQuietly(o.UDP)
 }
 
-// waitFor waits until work is done, at most for wait.
-func waitFor(work *sync.WaitGroup, wait time.Duration, what string, l *log.Logger) {
+// waitFor waits until work is done, at most for wait, or sessionEndWait
+// once ending is closed, whichever ends first.
+func waitFor(
+	work *sync.WaitGroup,
+	wait time.Duration,
+	ending <-chan struct{},
+	what string,
+	l *log.Logger,
+) {
 	done := make(chan struct{})
 
 	go func() {
@@ -81,10 +146,26 @@ func waitFor(work *sync.WaitGroup, wait time.Duration, what string, l *log.Logge
 		close(done)
 	}()
 
-	select {
-	case <-done:
-	case <-time.After(wait):
-		l.Printf("shutdown: gave up waiting for the %s", what)
+	deadline := time.Now().Add(wait)
+
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+
+	for {
+		select {
+		case <-done:
+			return
+		case <-ending:
+			ending = nil
+
+			if time.Now().Add(sessionEndWait).Before(deadline) {
+				timer.Reset(sessionEndWait)
+			}
+		case <-timer.C:
+			l.Printf("shutdown: gave up waiting for the %s", what)
+
+			return
+		}
 	}
 }
 
@@ -145,8 +226,10 @@ type running struct {
 	quit <-chan struct{}
 	// stop ends the background work and closes the outputs: the COM port
 	// at once, the UDP socket once the work ended, so that the SimConnect
-	// session closes cleanly, or after shutdownWait.
-	stop func()
+	// session closes cleanly, or after shutdownWait. endSession does so
+	// as Windows ends the session, see ending, also cutting short a stop
+	// already waiting.
+	stop, endSession func()
 	// destinations lists where positions go, for the tray's menu.
 	destinations func() []string
 	// vatsim opens VATSIM's flight plan form for the newest route, for the
@@ -178,9 +261,9 @@ type input struct {
 	// programData is where %PROGRAMDATA% points, below which the TDS
 	// GTNXi is looked for; "" looks for none.
 	programData string
-	// quitOnSessionEnd: the app exits when a SimConnect session ends,
-	// i.e. MSFS closed; see sessionEndQuits.
-	quitOnSessionEnd bool
+	// quitOnSessionEnd reports whether the app exits when a SimConnect
+	// session ends, i.e. MSFS closed; see sessionEndQuits. nil never does.
+	quitOnSessionEnd func() bool
 }
 
 // msfsExited reports, if watched, whether MSFS exited: ctx, UntilExits' of
@@ -225,8 +308,11 @@ func linksOf(
 // sessionEndQuits reports whether the app exits when a SimConnect session
 // ends: with -auto, unless the MSFS process itself is watched, which also
 // covers MSFS closing before a session started, and doesn't end the app
-// when only the connection drops.
-func sessionEndQuits(auto, msfsWatched bool) bool { return auto && !msfsWatched }
+// when only the connection drops. A watch that gave up, as gaveUp tells
+// when the session ends, counts as none: MSFS's exit ends the app no more.
+func sessionEndQuits(auto, msfsWatched bool, gaveUp func() bool) func() bool {
+	return func() bool { return auto && (!msfsWatched || gaveUp()) }
+}
 
 // msfsProcess is MSFS, which started this copy with -auto, opened to be
 // watched.
@@ -236,6 +322,9 @@ type msfsProcess interface {
 	UntilExits(ctx context.Context, l *log.Logger) (context.Context, bool)
 	// Exited reports whether MSFS exited already.
 	Exited() bool
+	// GaveUp reports whether watching MSFS gave up, e.g. as its exit code
+	// can't be read: its exit then ends the app no more.
+	GaveUp() bool
 }
 
 // closedMeanwhile reports whether MSFS, which started this copy with
@@ -267,7 +356,7 @@ func othersGone(running func() bool, wait time.Duration) (bool, time.Duration) {
 	}
 
 	start := time.Now()
-	ok := gone(running, wait, instancePoll)
+	ok := gone(running, wait, instancePoll, nil)
 
 	return ok, time.Since(start)
 }
@@ -289,7 +378,7 @@ func startWatched(
 		l.Printf("startup: waited %v for another copy to end", c.waited.Round(time.Millisecond))
 	}
 
-	ctx, watched := parent, false
+	ctx, watched, gaveUp := parent, false, func() bool { return false }
 
 	if c.auto {
 		msfs := c.msfs
@@ -298,6 +387,7 @@ func startWatched(
 		}
 
 		ctx, watched = msfs.UntilExits(parent, l)
+		gaveUp = msfs.GaveUp
 	}
 
 	return startFeed(ctx, c, input{
@@ -306,7 +396,7 @@ func startWatched(
 		airports:         nil,
 		msfsExited:       msfsExited(parent, ctx, watched),
 		programData:      os.Getenv("PROGRAMDATA"),
-		quitOnSessionEnd: sessionEndQuits(c.auto, watched),
+		quitOnSessionEnd: sessionEndQuits(c.auto, watched, gaveUp),
 	}, l)
 }
 
@@ -326,7 +416,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		f.SetTrafficFunc(demo.NewTestTraffic(time.Now()).At)
 	}
 
-	ctx, cancel := context.WithCancel(parent)
+	parent, ending := withEnding(parent)
+	ctx, cancel := context.WithCancelCause(parent)
 	// quit is done when parent is, or when the feed asks to quit.
 	quit, requestQuit := context.WithCancel(parent)
 
@@ -346,33 +437,70 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		})
 	}
 
-	// stop may run twice: deferred, and at logoff from the tray. The
-	// routes are waited for alongside the rest, so that the end takes
-	// routesWait at most, not shutdownWait more. A form being opened
-	// from the tray counts as theirs, so does an import from SimBrief.
-	stop := sync.OnceFunc(func() {
-		cancel()
-		requestQuit()
-		routes.Go(links.forms.close)
-		routes.Go(imports.close)
-
-		var waits sync.WaitGroup
-
-		waits.Go(func() { waitFor(&routes, routesWait, "routes", l) })
-		outs.shutdown(&wg, l)
-		waits.Wait()
-	})
+	stop, endSession := endOf(cancel, requestQuit, ending, &routes, &wg, outs, l,
+		links.forms.close, imports.close)
 
 	return &running{
 		feed:         f,
 		quit:         quit.Done(),
 		stop:         stop,
+		endSession:   endSession,
 		destinations: destinationsOf(outs, f, c),
 		vatsim:       links.forms.forTray(vatsimTray(), c.noRoute),
 		simbrief:     links.forms.forTray(simbriefTray(), c.noRoute),
 
 		importSimBrief: imports.start,
 	}, nil
+}
+
+// endOf returns how startFeed's work ends: stop, and endSession as
+// Windows ends the session. The end may come twice: deferred, and at
+// logoff from the tray. The routes, and closes, e.g. a form being opened
+// from the tray or an import from SimBrief, are waited for alongside the
+// rest, so that the end takes routesWait at most, not shutdownWait more,
+// or sessionEndWait once Windows ends the session, also when that comes
+// as an end for another reason already waits, which a second call then
+// waits for.
+func endOf(
+	cancel context.CancelCauseFunc,
+	requestQuit func(),
+	ending *ending,
+	routes, work *sync.WaitGroup,
+	outs *outputs,
+	l *log.Logger,
+	closes ...func(),
+) (func(), func()) {
+	var started atomic.Bool
+
+	ended := make(chan struct{})
+
+	end := func(cause error) {
+		if !started.CompareAndSwap(false, true) {
+			<-ended
+
+			return
+		}
+
+		defer close(ended)
+
+		cancel(cause)
+		requestQuit()
+
+		for _, c := range closes {
+			routes.Go(c)
+		}
+
+		var waits sync.WaitGroup
+
+		waits.Go(func() { waitFor(routes, routesWait, ending.done, "routes", l) })
+		outs.shutdown(work, ending.done, l)
+		waits.Wait()
+	}
+
+	return func() { end(nil) }, func() {
+		ending.signal()
+		end(errSessionEnd)
+	}
 }
 
 // destinationsOf lists where the feed's positions go, for the tray's menu.
@@ -484,7 +612,7 @@ func runInput(
 		Live:      f.SetLive,
 		Connected: f.SetConnected,
 		Ended: func() {
-			if src.quitOnSessionEnd {
+			if src.quitOnSessionEnd != nil && src.quitOnSessionEnd() {
 				l.Printf("auto: MSFS closed, exiting")
 				quit()
 			}

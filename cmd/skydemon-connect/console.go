@@ -86,7 +86,8 @@ func runConsoleUntilInterrupt(c *config, out io.Writer) error {
 
 // untilInterrupt runs console until Ctrl+C, SIGTERM or the session's end,
 // as sessionEnd tells it: onSessionEnd, or a test's. sessionEnd's call
-// returns once console did. Why sessionEnd can't tell, and that a second
+// returns once console did, which the ending of console's context, closed
+// then, keeps short, also after a Ctrl+C. Why sessionEnd can't tell, and that a second
 // Ctrl+C quits at once, is logged to out, the console's statusLine.
 func untilInterrupt(
 	out io.Writer,
@@ -95,8 +96,10 @@ func untilInterrupt(
 ) error {
 	l := log.New(out, "", log.Ltime)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx, ending := withEnding(context.Background())
+
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
@@ -110,7 +113,7 @@ func untilInterrupt(
 		case <-signals:
 			signal.Stop(signals)
 			l.Printf("console: stopping; press Ctrl+C again to quit at once")
-			cancel()
+			cancel(nil)
 		case <-ctx.Done():
 		}
 	}()
@@ -118,7 +121,8 @@ func untilInterrupt(
 	done := make(chan struct{})
 
 	err := sessionEnd(func() {
-		cancel()
+		ending.signal()
+		cancel(errSessionEnd)
 		<-done
 	})
 	if err != nil {

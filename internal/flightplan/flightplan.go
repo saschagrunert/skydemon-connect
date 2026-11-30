@@ -1,6 +1,6 @@
 // Package flightplan reads the route of a SkyDemon .flightplan file, the
 // format SkyDemon saves routes in, with the aircraft and the weight and
-// balance planned.
+// balance planned, and writes one, as SimBrief's plans are saved.
 //
 // A saved route holds positions only, no names or airport codes:
 //
@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // Point is one point of a route.
@@ -49,11 +50,6 @@ type Point struct {
 	Type string
 }
 
-// Aircraft is the aircraft a route is planned for, as named in SkyDemon.
-type Aircraft struct {
-	Name, Registration, Type string
-}
-
 // Equipment is what the route's aircraft says for an ICAO flight plan, as
 // SkyDemon's aircraft setup has it: empty without.
 type Equipment struct {
@@ -66,27 +62,6 @@ type Equipment struct {
 	HexCode string
 	// MaxWeightKg is the maximum take-off mass, 0 without.
 	MaxWeightKg float64
-}
-
-// Load is what a loading point of the route's weight and balance holds.
-type Load struct {
-	Name string
-	// Fuel is whether it is a fuel tank. Fuel is in litres, or in kg with
-	// Route.FuelMass; anything else in kg. SkyDemon saves these units
-	// whatever it shows: 74 + 74 for the 39.1 US gal of a pilot log, an
-	// empty weight of 824.6 for a DA40.
-	Fuel   bool
-	Amount float64
-}
-
-// CruiseEntry is the airspeed and the fuel burn at one level of a cruise
-// profile.
-type CruiseEntry struct {
-	LevelFt int
-	// Kt is the airspeed, true or indicated as the profile says.
-	Kt float64
-	// Burn is the fuel burned per hour, in the fuel's unit.
-	Burn float64
 }
 
 // Performance is what the aircraft does as planned in SkyDemon: its
@@ -104,7 +79,7 @@ type Performance struct {
 	TrueAirspeed bool
 	// Entries are by level, lowest first, whatever their order in the
 	// file; the profile's own airspeed and burn alone without any.
-	Entries []CruiseEntry
+	Entries []route.CruiseEntry
 	// ClimbFpm is the rate of climb at sea level and at the ceiling.
 	ClimbFpm, ClimbFpmCeiling   float64
 	ClimbKIAS                   float64
@@ -127,14 +102,14 @@ type Route struct {
 	FlightLevel bool
 	// VFR is whether the route is planned for VFR.
 	VFR      bool
-	Aircraft Aircraft
+	Aircraft route.Aircraft
 	// Equipment is the aircraft's for a flight plan.
 	Equipment Equipment
 	// CruiseProfile names the aircraft's cruise profile planned with,
 	// e.g. "55 %".
 	CruiseProfile string
 	// Loads are the route's weight and balance, in SkyDemon's order.
-	Loads []Load
+	Loads []route.Load
 	// FuelMass is whether the aircraft's fuel is measured by mass.
 	FuelMass bool
 	// FuelUnitKnown is whether the route's aircraft says how its fuel is
@@ -474,14 +449,14 @@ func scanAircraft(
 // AircraftIn are the aircraft in dir, SkyDemon's folder of .aircraft
 // files, in the order of their files' names, with the files that
 // couldn't be read.
-func AircraftIn(dir fs.FS) ([]Aircraft, error) {
+func AircraftIn(dir fs.FS) ([]route.Aircraft, error) {
 	entries, err := fs.ReadDir(dir, ".")
 	if err != nil {
 		return nil, fmt.Errorf("aircraft folder: %w", err)
 	}
 
 	var (
-		out  []Aircraft
+		out  []route.Aircraft
 		errs []error
 	)
 
@@ -497,7 +472,7 @@ func AircraftIn(dir fs.FS) ([]Aircraft, error) {
 			continue
 		}
 
-		out = append(out, Aircraft{Name: a.Name, Registration: a.Registration, Type: a.Type})
+		out = append(out, route.Aircraft{Name: a.Name, Registration: a.Registration, Type: a.Type})
 	}
 
 	return out, errors.Join(errs...)
@@ -532,18 +507,18 @@ func readAircraft(dir fs.FS, name string) (*aircraftDoc, error) {
 
 // aircraft is the aircraft planned with, the route's aircraft or as it
 // refers to it.
-func aircraft(d *doc) Aircraft {
+func aircraft(d *doc) route.Aircraft {
 	switch {
 	case d.Aircraft != nil:
-		return Aircraft{
+		return route.Aircraft{
 			Name: d.Aircraft.Name, Registration: d.Aircraft.Registration, Type: d.Aircraft.Type,
 		}
 	case d.AircraftRef != nil:
-		return Aircraft{
+		return route.Aircraft{
 			Name: d.AircraftRef.Name, Registration: d.AircraftRef.Registration, Type: "",
 		}
 	default:
-		return Aircraft{Name: "", Registration: "", Type: ""}
+		return route.Aircraft{Name: "", Registration: "", Type: ""}
 	}
 }
 
@@ -615,19 +590,19 @@ func performance(d *doc) *Performance {
 				continue
 			}
 
-			out.Entries = append(out.Entries, CruiseEntry{
+			out.Entries = append(out.Entries, route.CruiseEntry{
 				LevelFt: levelFt, Kt: number(entry.Airspeed), Burn: number(entry.FuelBurn),
 			})
 		}
 
 		if len(out.Entries) == 0 {
-			out.Entries = []CruiseEntry{
+			out.Entries = []route.CruiseEntry{
 				{LevelFt: 0, Kt: number(p.Airspeed), Burn: number(p.FuelBurn)},
 			}
 		}
 
 		// Once here, for CruiseAt.
-		slices.SortStableFunc(out.Entries, func(a, b CruiseEntry) int {
+		slices.SortStableFunc(out.Entries, func(a, b route.CruiseEntry) int {
 			return cmp.Compare(a.LevelFt, b.LevelFt)
 		})
 	}
@@ -686,7 +661,7 @@ func fuelUnitKnown(d *doc) bool {
 // loads is the route's weight and balance. A tank is a loading point the
 // aircraft has for fuel, or, without the aircraft's, one named so: see
 // fuelName.
-func loads(d *doc) []Load {
+func loads(d *doc) []route.Load {
 	tanks := map[string]bool{}
 
 	if d.Aircraft != nil {
@@ -695,7 +670,7 @@ func loads(d *doc) []Load {
 		}
 	}
 
-	out := make([]Load, 0, len(d.Route.WeightBalance))
+	out := make([]route.Load, 0, len(d.Route.WeightBalance))
 
 	for _, entry := range d.Route.WeightBalance {
 		amount, ok := nonNegative(entry.Weight)
@@ -710,7 +685,7 @@ func loads(d *doc) []Load {
 			fuel = fuelName(entry.Name)
 		}
 
-		out = append(out, Load{Name: entry.Name, Fuel: fuel, Amount: amount})
+		out = append(out, route.Load{Name: entry.Name, Fuel: fuel, Amount: amount})
 	}
 
 	return out
@@ -790,105 +765,4 @@ func ceiling(s string) int {
 // flightLevel reports whether a level is given as a flight level, FL55.
 func flightLevel(s string) bool {
 	return level(s) > 0 && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(s)), "FL")
-}
-
-const (
-	// positionParts: latitude and longitude.
-	positionParts = 2
-	latDegDigits  = 2
-	lonDegDigits  = 3
-	maxLat        = 90
-	maxLon        = 180
-)
-
-// position parses "N452346.00 E0115053.00": degrees, minutes and seconds.
-func position(s string) (float64, float64, error) {
-	parts := strings.Fields(s)
-	if len(parts) != positionParts {
-		return 0, 0, fmt.Errorf("%w %q", errBadPosition, s)
-	}
-
-	lat, latErr := angle(parts[0], 'N', 'S', latDegDigits, maxLat)
-	lon, lonErr := angle(parts[1], 'E', 'W', lonDegDigits, maxLon)
-
-	if latErr != nil || lonErr != nil {
-		return 0, 0, fmt.Errorf("%w %q", errBadPosition, s)
-	}
-
-	return lat, lon, nil
-}
-
-const (
-	minuteDigits     = 2
-	minutesPerDegree = 60
-	secondsPerDegree = 3600
-)
-
-// angle parses one hemisphere letter, then degDigits digits of degrees, two
-// of minutes and the seconds, with decimals.
-func angle(s string, pos, neg byte, degDigits int, limit float64) (float64, error) {
-	if !plain(s, degDigits) {
-		return 0, errBadPosition
-	}
-
-	sign, err := hemisphere(s[0], pos, neg)
-	if err != nil {
-		return 0, err
-	}
-
-	num := s[1:]
-
-	// plain made sure of the digits: Atoi can't fail, and ParseFloat only
-	// on seconds too large, as +Inf, which the check below refuses.
-	deg, _ := strconv.Atoi(num[:degDigits])
-	minutes, _ := strconv.Atoi(num[degDigits : degDigits+minuteDigits])
-	sec, _ := strconv.ParseFloat(num[degDigits+minuteDigits:], 64)
-
-	if minutes >= minutesPerDegree || sec >= minutesPerDegree {
-		return 0, errBadPosition
-	}
-
-	v := float64(deg) + float64(minutes)/minutesPerDegree + sec/secondsPerDegree
-	if v > limit {
-		return 0, errBadPosition
-	}
-
-	return sign * v, nil
-}
-
-// plain reports whether s, after its letter, is degDigits digits, two
-// more of minutes, and at least two of seconds, with decimals. Atoi and
-// ParseFloat would also take a sign, ParseFloat an exponent: "N-10000.00"
-// or "N45000+1.5" is no position.
-func plain(s string, degDigits int) bool {
-	if len(s) < 1+degDigits+minuteDigits+minuteDigits {
-		return false
-	}
-
-	whole, frac, _ := strings.Cut(s[1+degDigits+minuteDigits:], ".")
-
-	return len(whole) >= minuteDigits && digits(s[1:1+degDigits+minuteDigits]+whole) && digits(frac)
-}
-
-// digits reports whether s is decimal digits only.
-func digits(s string) bool {
-	for _, c := range []byte(s) {
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-
-	return true
-}
-
-// hemisphere is 1 for pos, -1 for neg.
-func hemisphere(c, pos, neg byte) (float64, error) {
-	switch c {
-	case pos:
-		return 1, nil
-	case neg:
-		return -1, nil
-	default:
-		return 0, errBadPosition
-	}
 }

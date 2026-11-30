@@ -60,8 +60,8 @@
   const TANK_NAME =
     /fuel|tank|avgas|mogas|kraftstoff|treibstoff|carburant|combustible|brandstof/;
   // The G1000 plugin asks for the first time 8 s after the flight has
-  // started: the EFB waits longer, so as not to send a route a G1000 is
-  // about to load.
+  // started: the EFB waits longer, as contract_internal_test.go checks, so
+  // as not to send a route a G1000 is about to load.
   const AFTER_START_MS = 15000;
   const POLL_MS = 3000;
   // Failed connections are costly for the sim's browser engine: ask less
@@ -69,6 +69,11 @@
   const RETRY_MS = 30000;
   // A request SkyDemonConnect doesn't answer fails after this.
   const FETCH_MS = 10000;
+  // How long a request to open VATSIM's or SimBrief's page on the PC may
+  // take: SkyDemonConnect answers once the browser started, which may take
+  // long on a busy PC, and takes a form as being opened for as long, see
+  // routeserver.OpeningFor, as contract_internal_test.go checks.
+  const OPEN_MS = 120000;
   // A route whose facilities the sim didn't all find, as a search failed,
   // is looked up again after this, not with every answer, and after twice
   // as long with each failure again, up to LOOKUP_RETRY_MAX_MS.
@@ -178,16 +183,6 @@
   // The version of the EFB API this app follows: 1.0.3's App.
   const EFB_API_VERSION = "1.0.3";
 
-  function distanceM(lat1, lon1, lat2, lon2) {
-    const rad = Math.PI / 180;
-    const dLat = (lat2 - lat1) * rad;
-    const dLon = (lon2 - lon1) * rad;
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
-    return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
-  }
-
   /**
    * The rhumb line from one point to the next, as SkyDemon's legs are:
    * { nm, track }, the track true, in degrees.
@@ -225,11 +220,6 @@
     return { deg: deg === 0 ? 360 : deg, mag };
   }
 
-  /** The ident of a facility's ICAO string: type, region (2), airport (4), ident. */
-  function ident(fac) {
-    return fac.icao.substring(7).trim();
-  }
-
   /** A position as SkyDemon's user waypoints show: N5122.8 E01156.5. */
   function position(p) {
     const part = (v, pos, neg, digits) => {
@@ -244,20 +234,6 @@
       );
     };
     return part(p.lat, "N", "S", 2) + " " + part(p.lon, "E", "W", 3);
-  }
-
-  function escapeHtml(s) {
-    return String(s).replace(
-      /[&<>"']/g,
-      (c) =>
-        ({
-          "&": "&amp;",
-          "<": "&lt;",
-          ">": "&gt;",
-          '"': "&quot;",
-          "'": "&#39;",
-        })[c],
-    );
   }
 
   // ---- shared: requests ----
@@ -315,18 +291,28 @@
   }
 
   /**
-   * fetch, failing after FETCH_MS, and aborted then where the sim's
-   * browser engine can, so that a request that hangs doesn't stop the
-   * polls. These are the G1000 plugin's.
+   * fetch with options, not cached, as { ok, status, headers, json, text }:
+   * the answer fails after ms, FETCH_MS unless given, and so does reading
+   * its body with json or text, after as long again. Either aborts the request then
+   * where the sim's browser engine can, so that one that hangs doesn't
+   * stop the polls or keep its connection open. These are the G1000
+   * plugin's.
    */
-  function fetchWithin(url) {
+  function fetchWithin(url, options, ms = FETCH_MS) {
     const abort =
       typeof AbortController === "function" ? new AbortController() : null;
-    const options = { cache: "no-store" };
+    const init = Object.assign({ cache: "no-store" }, options);
     if (abort) {
-      options.signal = abort.signal;
+      init.signal = abort.signal;
     }
-    return within(fetch(url, options), FETCH_MS, () => abort && abort.abort());
+    const stop = () => abort && abort.abort();
+    return within(fetch(url, init), ms, stop).then((resp) => ({
+      ok: resp.ok,
+      status: resp.status,
+      headers: resp.headers,
+      json: () => within(resp.json(), ms, stop),
+      text: () => within(resp.text(), ms, stop),
+    }));
   }
 
   /**
@@ -342,26 +328,25 @@
 
   // What the MFD and the EFB app say while SkyDemonConnect doesn't answer,
   // as when it doesn't run or runs with -no-route, or answers with an
-  // error, and once it answers again.
+  // error.
   const NO_ANSWER_TEXT =
     "SkyDemonConnect isn't answering: start it (or drop -no-route)";
   const ERROR_ANSWER_TEXT =
     "SkyDemonConnect answers with an error: see SkyDemonConnect.log";
-  const BACK_TEXT = "SkyDemonConnect is back: SkyDemon routes load again";
 
   /**
-   * The route of an answer of SkyDemonConnect's, ok or 404: { route,
-   * reason }, route null for a 404, reason then why, "" for none saved
-   * yet, also from an older SkyDemonConnect, which says none. A route
-   * that can't be read throws.
+   * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
+   * gives it: { route, reason }, route null for a 404, reason then why, ""
+   * for none saved yet, also from an older SkyDemonConnect, which says
+   * none. A route that can't be read throws.
    */
   async function routeOf(resp) {
     if (resp.ok) {
-      return { route: await within(resp.json(), FETCH_MS), reason: "" };
+      return { route: await resp.json(), reason: "" };
     }
     let reason = "";
     try {
-      const body = await within(resp.json(), FETCH_MS);
+      const body = await resp.json();
       if (body && typeof body.reason === "string") {
         reason = body.reason;
       }
@@ -372,13 +357,155 @@
   }
   // ---- end shared: requests ----
 
+  // ---- shared: helpers ----
+  // These are the G1000 plugin's, as are the requests and facilities.
+
+  /** s as text of HTML, its markup characters escaped. */
+  function escapeHtml(s) {
+    return String(s).replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /**
+   * The sim's game states: the framework doesn't export them, the sim has
+   * them as a global, e.g. GameState.ingame. Undefined without either.
+   */
+  function gameStates() {
+    if (sdk.GameState) {
+      return sdk.GameState;
+    }
+    return typeof GameState !== "undefined" ? GameState : undefined;
+  }
+
+  /** The game states G of no flight: the main menu, loading and briefing. */
+  function awayStates(G) {
+    return [G.mainmenu, G.loading, G.briefing].filter((s) => s !== undefined);
+  }
+
+  /**
+   * Whether a flight runs: the EFB runs in the menus too. Only awayStates
+   * are none, as for the G1000 plugin: any other state, e.g. none where
+   * the EFB's page has none, or should a pause be one, keeps the flight
+   * going, as does a sim whose state can't be told.
+   */
+  function inFlight() {
+    const G = gameStates();
+    const state = sdk.GameStateProvider && G && sdk.GameStateProvider.get();
+    if (!state || typeof state.get !== "function") {
+      return true;
+    }
+    return !awayStates(G).includes(state.get());
+  }
+
+  function onGround() {
+    return SimVar.GetSimVarValue("SIM ON GROUND", "bool") !== 0;
+  }
+
+  /** How far the aircraft is from the start of a route, in meters. */
+  function distanceFromStart(route) {
+    const start = route.points[0];
+    return distanceM(
+      SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"),
+      SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"),
+      start.lat,
+      start.lon,
+    );
+  }
+
+  /** Whether the aircraft is on the ground near the start of a route. */
+  function atStart(route) {
+    return onGround() && distanceFromStart(route) <= NEAR_START_M;
+  }
+
+  /**
+   * The highest level of the route's legs, as { feet, flightLevel }: the
+   * route's own only without any, as a leg without its own has it.
+   */
+  function highest(route) {
+    let top = null;
+    for (const p of route.points) {
+      if ((p.levelFt || 0) > (top ? top.levelFt : 0)) {
+        top = p;
+      }
+    }
+    return top
+      ? { feet: top.levelFt, flightLevel: !!top.flightLevel }
+      : { feet: route.levelFt || 0, flightLevel: !!route.flightLevel };
+  }
+
+  /**
+   * An altitude for the avionics, null without: feet, or as a flight level
+   * with flightLevel, which the avionics take as a level, e.g. 55 for FL55,
+   * not as feet.
+   */
+  function altitude(feet, flightLevel) {
+    if (!(feet > 0)) {
+      return null;
+    }
+    return flightLevel
+      ? {
+          __Type: "JS_FlightAltitude",
+          altitude: Math.round(feet / 100),
+          isFlightLevel: true,
+        }
+      : { __Type: "JS_FlightAltitude", altitude: feet, isFlightLevel: false };
+  }
+
+  /**
+   * An airport's elevation in feet, or NaN: the highest of its own and its
+   * runways', as older facilities have none of their own, and one missing
+   * may be 0.
+   */
+  function elevationFt(airport) {
+    const meters = (airport.runways || [])
+      .map((rwy) => rwy.elevation)
+      .concat(airport.altitude)
+      .filter((m) => Number.isFinite(m));
+    // Whole feet: a round elevation in meters comes back a little above it,
+    // which would round the circuit altitude up a step.
+    return meters.length > 0
+      ? Math.round(Math.max(...meters) / METERS_PER_FT)
+      : NaN;
+  }
+  // ---- end shared: helpers ----
+
   // ---- shared: facilities ----
-  // The sim's nearest-facility searches, one for each kind, made once and
-  // kept: each search reports only what changed since its last one, so
-  // what it found is kept too: { session, found: Set of ICAO strings }.
   // These and the functions down to facilitiesOf are the G1000 plugin's,
   // with the EFB's facility loader: the two are loaded by different
   // instruments, which share no code.
+
+  /** The distance between two positions in meters, on a great circle. */
+  function distanceM(lat1, lon1, lat2, lon2) {
+    const rad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * rad;
+    const dLon = (lon2 - lon1) * rad;
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+
+  /** The ident of a facility's ICAO string: type, region (2), airport (4), ident. */
+  function ident(fac) {
+    return fac.icao.substring(7).trim();
+  }
+
+  // The sim's nearest-facility searches, one for each kind, made once and
+  // kept: each search reports only what changed since its last one, so
+  // what it found is kept too: { session, found: Set of ICAO strings }.
   const searches = new Map();
   // searching runs them one after the other, a search's found being its
   // last one's. generation counts the failed ones: a lookup still running
@@ -813,23 +940,6 @@
   }
   // ---- end shared: facilities ----
 
-  /**
-   * The highest level of the route's legs, as the G1000 plugin's, as
-   * { feet, flightLevel }: the route's own only without any, as a leg
-   * without its own has it.
-   */
-  function highest(route) {
-    let top = null;
-    for (const p of route.points) {
-      if ((p.levelFt || 0) > (top ? top.levelFt : 0)) {
-        top = p;
-      }
-    }
-    return top
-      ? { feet: top.levelFt, flightLevel: !!top.flightLevel }
-      : { feet: route.levelFt || 0, flightLevel: !!route.flightLevel };
-  }
-
   /** The highest level of the route's legs, in feet: see highest. */
   function highestLevel(route) {
     return highest(route).feet;
@@ -864,17 +974,10 @@
       last--;
     }
 
-    // As a flight level the avionics take the level, e.g. 55 for FL55,
-    // not feet.
     const cruise = highest(route);
-    if (cruise.feet > 0) {
-      r.cruiseAltitude = {
-        __Type: "JS_FlightAltitude",
-        altitude: cruise.flightLevel
-          ? Math.round(cruise.feet / 100)
-          : cruise.feet,
-        isFlightLevel: cruise.flightLevel,
-      };
+    const cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
+    if (cruiseAltitude) {
+      r.cruiseAltitude = cruiseAltitude;
     }
     r.isVfr = !!route.vfr;
 
@@ -943,20 +1046,6 @@
     return perf.trueAirspeed
       ? cruise.kt
       : cruise.kt * (1 + TAS_PER_FOOT * Math.max(levelFt, 0));
-  }
-
-  /**
-   * An airport's elevation in feet, or NaN: the highest of its own and its
-   * runways', as the G1000 plugin's.
-   */
-  function elevationFt(airport) {
-    const meters = (airport.runways || [])
-      .map((rwy) => rwy.elevation)
-      .concat(airport.altitude)
-      .filter((m) => Number.isFinite(m));
-    return meters.length > 0
-      ? Math.round(Math.max(...meters) / METERS_PER_FT)
-      : NaN;
   }
 
   // The framework's frequency types, should an older one not export them.
@@ -1580,45 +1669,9 @@
     return "skydemon-connect-" + Date.now() + "-" + Math.random();
   }
 
-  /**
-   * The sim's game states: the framework doesn't export them, the sim has
-   * them as a global, e.g. GameState.ingame. Undefined without either.
-   */
-  function gameStates() {
-    if (sdk.GameState) {
-      return sdk.GameState;
-    }
-    return typeof GameState !== "undefined" ? GameState : undefined;
-  }
-
-  /**
-   * Whether a flight runs: the EFB runs in the menus too. Only the main
-   * menu, loading and briefing are none, as for the G1000 plugin: any
-   * other state, e.g. none where the EFB's page has none, or should a
-   * pause be one, keeps the flight going.
-   */
-  function inFlight() {
-    const G = gameStates();
-    if (!sdk.GameStateProvider || !G) {
-      return true;
-    }
-    const state = sdk.GameStateProvider.get().get();
-    return ![G.mainmenu, G.loading, G.briefing].some(
-      (s) => s !== undefined && s === state,
-    );
-  }
-
-  function onGround() {
-    return SimVar.GetSimVarValue("SIM ON GROUND", "bool") !== 0;
-  }
-
   /** The sim's UTC, as the rest of the page shows times: 14:32Z. */
   function zuluNow() {
     return zuluText(SimVar.GetSimVarValue("E:ZULU TIME", "seconds"));
-  }
-
-  function sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /** No block times yet: the sim's UTC in seconds of the day, null until then. */
@@ -2129,22 +2182,6 @@
     return { nm: Math.sqrt(dx * dx + dy * dy) * 60, along };
   }
 
-  /** How far the aircraft is from the start of a route, in meters. */
-  function distanceFromStart(route) {
-    const start = route.points[0];
-    return distanceM(
-      SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"),
-      SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"),
-      start.lat,
-      start.lon,
-    );
-  }
-
-  /** Whether the aircraft is on the ground near the start of a route. */
-  function atStart(route) {
-    return onGround() && distanceFromStart(route) <= NEAR_START_M;
-  }
-
   /** Seconds from one UTC time of day to another, over midnight too. */
   function secondsBetween(from, to) {
     return (to - from + SECONDS_PER_DAY) % SECONDS_PER_DAY;
@@ -2188,10 +2225,12 @@
       this.loadStatus = sdk.Subject.create("");
       // canFile: a route to open VATSIM's form or SimBrief's page with;
       // fileStatus says what happened when one was opened with the route
-      // of fileId.
+      // of fileId. opening holds the requests to open one running, by
+      // their URL.
       this.canFile = sdk.Subject.create(false);
       this.fileStatus = sdk.Subject.create("");
       this.fileId = null;
+      this.opening = new Map();
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -2304,37 +2343,12 @@
     async pollOnce() {
       if (!inFlight()) {
         if (!this.away) {
-          this.away = true;
-          this.flight++;
-          this.withdraw();
-          this.canSend.set(false);
-          this.canLoad.set(false);
-          this.canFile.set(false);
-          this.status.set("Waiting for the flight to start");
+          this.leaveFlight();
         }
         return POLL_MS;
       }
       if (this.away) {
-        // A new flight: a route saved before it is only sent at its start.
-        this.away = false;
-        this.flight++;
-        this.startedAt = Date.now();
-        this.first = true;
-        this.lastId = null;
-        this.sentId = null;
-        this.resendId = null;
-        this.said = "";
-        // Its aircraft may be another, with other tanks and stations, and
-        // the sim's facilities are looked up anew, as by the names of
-        // now, without the flight before's failures.
-        this.shown = null;
-        this.showAgainAt = 0;
-        this.facs = noFacilities();
-        this.loadStatus.set("");
-        // The flight's sends wait only for the avionics to be done with
-        // the last one's, should they still be: the others end at their
-        // next step, see stillGoes.
-        this.queue = this.sending;
+        this.startFlight();
         await sleep(AFTER_START_MS);
         if (!inFlight()) {
           return POLL_MS;
@@ -2378,6 +2392,10 @@
         this.status.set("SkyDemonConnect's route can't be read");
         return POLL_MS;
       }
+      // The flight was left meanwhile: the next poll says so.
+      if (!inFlight()) {
+        return POLL_MS;
+      }
       const route = answer.route;
       const g1000 = resp.headers.get(G1000_HEADER) === "1";
       const settling = !g1000 && Date.now() < this.settleUntil;
@@ -2395,6 +2413,46 @@
         }
       }
       return POLL_MS;
+    }
+
+    /**
+     * Ends the flight left, see pollOnce: its sends and loads end at their
+     * next step, and the page offers none until the next one starts.
+     */
+    leaveFlight() {
+      this.away = true;
+      this.flight++;
+      this.withdraw();
+      this.canSend.set(false);
+      this.canLoad.set(false);
+      this.canFile.set(false);
+      this.status.set("Waiting for the flight to start");
+    }
+
+    /**
+     * Starts a new flight, see pollOnce: a route saved before it is only
+     * sent at its start.
+     */
+    startFlight() {
+      this.away = false;
+      this.flight++;
+      this.startedAt = Date.now();
+      this.first = true;
+      this.lastId = null;
+      this.sentId = null;
+      this.resendId = null;
+      this.said = "";
+      // Its aircraft may be another, with other tanks and stations, and
+      // the sim's facilities are looked up anew, as by the names of now,
+      // without the flight before's failures.
+      this.shown = null;
+      this.showAgainAt = 0;
+      this.facs = noFacilities();
+      this.loadStatus.set("");
+      // The flight's sends wait only for the avionics to be done with the
+      // last one's, should they still be: the others end at their next
+      // step, see stillGoes.
+      this.queue = this.sending;
     }
 
     /**
@@ -2516,6 +2574,17 @@
       if (loads !== this.shownLoads) {
         this.shownLoads = loads;
         this.loadStatus.set("");
+      }
+
+      // The fuel and payload shown go into the aircraft of now at once, as
+      // Load's do, e.g. another one in a new flight: the details shown
+      // may wait a minute or more for the facilities of the route.
+      const d = this.details.get();
+      if (d) {
+        const plan = safeLoadPlan(d.route);
+        if (JSON.stringify(plan) !== JSON.stringify(d.plan)) {
+          this.details.set(Object.assign({}, d, { plan }));
+        }
       }
 
       this.facilitiesFor(route)
@@ -2851,9 +2920,26 @@
     /**
      * Asks SkyDemonConnect, at url, to open name's page in the PC's
      * browser, and says what happened in fileStatus, by name, then what
-     * the pilot does there.
+     * the pilot does there. A tap while it asks for the same route asks
+     * nothing more; one for a newer route asks, its answer saying what
+     * happened, e.g. that the page is being opened.
      */
-    async openOnPc(url, name, then) {
+    openOnPc(url, name, then) {
+      const key = url + " " + this.fileId;
+      const running = this.opening.get(key);
+      if (running) {
+        return running;
+      }
+      const done = () => {
+        this.opening.delete(key);
+      };
+      const opening = this.askToOpen(url, name, then).then(done, done);
+      this.opening.set(key, opening);
+      return opening;
+    }
+
+    /** openOnPc's request, also when it gets no answer: see fetchWithin. */
+    async askToOpen(url, name, then) {
       // A result for a route since replaced isn't this one's.
       const id = this.fileId;
       const say = (text) => {
@@ -2863,11 +2949,11 @@
       };
       say("opening on the PC…");
       try {
-        const resp = await fetch(url, {
-          method: "POST",
-          headers: { [FILE_HEADER]: "1" },
-          cache: "no-store",
-        });
+        const resp = await fetchWithin(
+          url,
+          { method: "POST", headers: { [FILE_HEADER]: "1" } },
+          OPEN_MS,
+        );
         if (resp.status === 429) {
           // Being opened, or just opened, by a tap before or the tray.
           const being = (await resp.text()).trim() === "being opened";
@@ -2892,7 +2978,9 @@
             pilotText(
               e,
               "SkyDemonConnect didn't answer",
-              "SkyDemonConnect didn't answer",
+              "no answer in " +
+                OPEN_MS / 60000 +
+                " minutes; if it didn't come up, try again",
             ) +
             ")",
         );
@@ -3431,7 +3519,7 @@
    * and gallons, the sim's wind and the heading to steer on the leg flown
    * with it: "" before its engines run.
    */
-  function liveHtml(live, unit) {
+  function liveText(live, unit) {
     if (!live) {
       return "";
     }
@@ -3800,7 +3888,7 @@
           if (d) {
             this.showDetails(d, live);
           }
-          const text = liveHtml(live, d ? d.route.fuelUnit : "L");
+          const text = liveText(live, d ? d.route.fuelUnit : "L");
           if (text !== this.liveShown) {
             this.liveShown = text;
             r.live.instance.textContent = text;

@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 func parseFile(t *testing.T, name string) flightplan.Route {
@@ -54,12 +55,12 @@ func TestParseWithAircraft(t *testing.T) {
 		"Diamond DA40D  (D-EXXX).AIRCRAFT": {Data: aircraft},
 	}
 
-	route, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	plan, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	r, err := flightplan.ParseWithAircraft(strings.NewReader(string(route)), dir)
+	r, err := flightplan.ParseWithAircraft(strings.NewReader(string(plan)), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,13 +80,13 @@ func TestParseWithAircraft(t *testing.T) {
 		t.Errorf("performance %+v, want %+v", r.Performance, held.Performance)
 	}
 
-	if !slices.ContainsFunc(r.Loads, func(l flightplan.Load) bool { return l.Fuel }) {
+	if !slices.ContainsFunc(r.Loads, func(l route.Load) bool { return l.Fuel }) {
 		t.Errorf("no fuel in %+v", r.Loads)
 	}
 
 	// Not there, or no folder: the route only refers to it.
 	for _, d := range []fs.FS{fstest.MapFS{}, nil} {
-		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(route)), d)
+		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(plan)), d)
 		if err != nil || !r.AircraftReferred || r.AircraftFile != "" || r.Performance != nil ||
 			r.Aircraft.Type != "" {
 			t.Errorf("%v: %+v, %v", d, r, err)
@@ -136,7 +137,7 @@ func TestParseWithAircraftFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	route, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	plan, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +147,7 @@ func TestParseWithAircraftFile(t *testing.T) {
 	parse := func(dir fs.FS) flightplan.Route {
 		t.Helper()
 
-		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(route)), dir)
+		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(plan)), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,7 +225,7 @@ func TestParseWithAircraftNameWindowsRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	route, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	plan, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +248,7 @@ func TestParseWithAircraftNameWindowsRefuses(t *testing.T) {
 	} {
 		dir := &opens{FS: tc.files, n: 0}
 
-		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(starred(route))), dir)
+		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(starred(plan))), dir)
 		if err != nil || r.Aircraft.Name != "Diamond DA40D*" || r.AircraftFile != tc.want ||
 			r.AircraftErr != nil || dir.n != tc.opens {
 			t.Errorf("%s: aircraft %q in %q, %v, %d files opened, %v",
@@ -266,7 +267,7 @@ func TestParseSingleByteEncodings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	route, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	plan, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +276,7 @@ func TestParseSingleByteEncodings(t *testing.T) {
 	latin1 := strings.Replace(strings.TrimPrefix(string(aircraft), "\uFEFF"),
 		`encoding="utf-8"`, `encoding="ISO-8859-1"`, 1)
 	latin1 = strings.ReplaceAll(latin1, `Name="Diamond DA40D"`, "Name=\"M\xFCller DA40D\"")
-	cp1252 := strings.Replace(string(route), `encoding="utf-8"`, `encoding="windows-1252"`, 1)
+	cp1252 := strings.Replace(string(plan), `encoding="utf-8"`, `encoding="windows-1252"`, 1)
 	cp1252 = strings.ReplaceAll(cp1252, `Name="Diamond DA40D"`, "Name=\"M\xFCller DA40D\"")
 
 	r, err := flightplan.ParseWithAircraft(strings.NewReader(cp1252), fstest.MapFS{
@@ -327,13 +328,13 @@ func TestParseWithAircraftRenamedTank(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	route, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	plan, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	renamed := strings.Replace(string(route), `Name="Main Fuel Tank"`, `Name="Main Tank"`, 1)
-	if renamed == string(route) {
+	renamed := strings.Replace(string(plan), `Name="Main Fuel Tank"`, `Name="Main Tank"`, 1)
+	if renamed == string(plan) {
 		t.Fatal("no main tank in the route")
 	}
 
@@ -444,8 +445,8 @@ func TestParseLoads(t *testing.T) {
 
 	r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
 
-	wantAircraft := flightplan.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
-	want := []flightplan.Load{
+	wantAircraft := route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
+	want := []route.Load{
 		{Name: "Main Fuel Tank", Fuel: true, Amount: 74},
 		{Name: "Pilot", Fuel: false, Amount: 80},
 		{Name: "Front Passenger", Fuel: false, Amount: 0},
@@ -468,7 +469,7 @@ func TestParseLoads(t *testing.T) {
 		want[i].Amount = 0
 	}
 
-	if r.Aircraft != (flightplan.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: ""}) ||
+	if r.Aircraft != (route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: ""}) ||
 		!slices.Equal(r.Loads, want) {
 		t.Errorf("aircraft %+v, loads %+v", r.Aircraft, r.Loads)
 	}
@@ -487,8 +488,8 @@ func TestParsePerformance(t *testing.T) {
 	}
 
 	if p.Cruise != "55 %" || !p.TrueAirspeed || len(p.Entries) != 17 ||
-		p.Entries[1] != (flightplan.CruiseEntry{LevelFt: 2000, Kt: 108, Burn: 13.8}) ||
-		p.Entries[16] != (flightplan.CruiseEntry{LevelFt: 16400, Kt: 119, Burn: 13.8}) {
+		p.Entries[1] != (route.CruiseEntry{LevelFt: 2000, Kt: 108, Burn: 13.8}) ||
+		p.Entries[16] != (route.CruiseEntry{LevelFt: 16400, Kt: 119, Burn: 13.8}) {
 		t.Errorf("cruise %+v", p)
 	}
 
@@ -515,7 +516,7 @@ func TestParsePerformance(t *testing.T) {
 		}
 
 		if p := r.Performance; p == nil || p.CeilingFt != 0 || !slices.Equal(p.Entries,
-			[]flightplan.CruiseEntry{{LevelFt: 2000, Kt: 108, Burn: 13.8}}) {
+			[]route.CruiseEntry{{LevelFt: 2000, Kt: 108, Burn: 13.8}}) {
 			t.Errorf("%s: %+v", huge, p)
 		}
 	}
@@ -530,14 +531,14 @@ func TestParsePerformance(t *testing.T) {
 	// the first instead, flagged, and without any profile there is none.
 	for _, tc := range []struct {
 		profile, profiles, cruise string
-		want                      []flightplan.CruiseEntry
+		want                      []route.CruiseEntry
 		missing                   bool
 	}{
-		{"Eco", eco + fast, "Eco", []flightplan.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}, false},
-		{"Gone", eco + fast, "Eco", []flightplan.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}, true},
-		{"Gone", fast, "Fast", []flightplan.CruiseEntry{{LevelFt: 0, Kt: 120, Burn: 30}}, true},
+		{"Eco", eco + fast, "Eco", []route.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}, false},
+		{"Gone", eco + fast, "Eco", []route.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}, true},
+		{"Gone", fast, "Fast", []route.CruiseEntry{{LevelFt: 0, Kt: 120, Burn: 30}}, true},
 		{"Gone", "", "", nil, true},
-		{"", eco, "Eco", []flightplan.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}, true},
+		{"", eco, "Eco", []route.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}, true},
 	} {
 		r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
 			`<Aircraft Name="X"><CruiseProfiles>` + tc.profiles +
@@ -573,7 +574,7 @@ func TestParsePerformanceByLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if p := r.Performance; p == nil || !slices.Equal(p.Entries, []flightplan.CruiseEntry{
+	if p := r.Performance; p == nil || !slices.Equal(p.Entries, []route.CruiseEntry{
 		{LevelFt: 2000, Kt: 100, Burn: 20}, {LevelFt: 4000, Kt: 120, Burn: 30},
 	}) {
 		t.Errorf("entries %+v", p)
@@ -595,11 +596,11 @@ func TestParseLoadsWithoutAircraft(t *testing.T) {
 	for _, tc := range []struct {
 		name, aircraft string
 		mass, known    bool
-		want           []flightplan.Load
+		want           []route.Load
 	}{
 		{
 			name: "none",
-			want: []flightplan.Load{
+			want: []route.Load{
 				{Name: "Fuel", Fuel: true, Amount: 50},
 				{Name: "Pilot", Fuel: false, Amount: 70.5},
 				{Name: "Left Tank", Fuel: true, Amount: 30},
@@ -609,7 +610,7 @@ func TestParseLoadsWithoutAircraft(t *testing.T) {
 		{
 			name:     "aircraft without tanks",
 			aircraft: `<Aircraft Name="X"><LoadingPoints><LoadingPoint Name="Pilot" /></LoadingPoints></Aircraft>`,
-			want: []flightplan.Load{
+			want: []route.Load{
 				{Name: "Fuel", Fuel: true, Amount: 50},
 				{Name: "Pilot", Fuel: false, Amount: 70.5},
 				{Name: "Left Tank", Fuel: true, Amount: 30},
@@ -624,7 +625,7 @@ func TestParseLoadsWithoutAircraft(t *testing.T) {
 			mass:  true,
 			known: true,
 			// The aircraft's tanks tell, not the names.
-			want: []flightplan.Load{
+			want: []route.Load{
 				{Name: "Fuel", Fuel: true, Amount: 50},
 				{Name: "Pilot", Fuel: false, Amount: 70.5},
 				{Name: "Left Tank", Fuel: false, Amount: 30},
@@ -779,7 +780,7 @@ func TestParseSouthWestAndLevels(t *testing.T) {
 func TestParseErrors(t *testing.T) {
 	t.Parallel()
 
-	route := func(start, to string) string {
+	plan := func(start, to string) string {
 		return `<DivelementsFlightPlanner><PrimaryRoute Start="` + start + `" StartType="Aerodrome">` +
 			`<RhumbLineRoute To="` + to + `" ToType="Aerodrome" /></PrimaryRoute></DivelementsFlightPlanner>`
 	}
@@ -790,22 +791,22 @@ func TestParseErrors(t *testing.T) {
 		"not XML":         "{}",
 		"no route":        "<DivelementsFlightPlanner/>",
 		"one point":       `<DivelementsFlightPlanner><PrimaryRoute Start="` + good + `"/></DivelementsFlightPlanner>`,
-		"no start":        route("", good),
-		"bad hemisphere":  route("X512526.35 E0121411.00", good),
-		"lat as lon":      route("E512526.35 N0121411.00", good),
-		"minutes over 59": route(good, "N516026.35 E0121411.00"),
-		"seconds 60":      route(good, "N512560.00 E0121411.00"),
-		"over the pole":   route(good, "N910000.00 E0121411.00"),
-		"lon over 180":    route(good, "N512526.35 E1810000.00"),
-		"too short":       route(good, "N5125 E01214"),
-		"one part":        route(good, "N512526.35"),
-		"NaN seconds":     route(good, "N5125NaN E0121411.00"),
-		"signed degrees":  route(good, "N-10000.00 E0121411.00"),
-		"signed minutes":  route(good, "N51+526.35 E0121411.00"),
-		"signed seconds":  route(good, "N5125+6.35 E0121411.00"),
-		"exponent":        route(good, "N51251e1 E0121411.00"),
-		"two dots":        route(good, "N512526.3.5 E0121411.00"),
-		"short seconds":   route(good, "N5125.55 E0121411.00"),
+		"no start":        plan("", good),
+		"bad hemisphere":  plan("X512526.35 E0121411.00", good),
+		"lat as lon":      plan("E512526.35 N0121411.00", good),
+		"minutes over 59": plan(good, "N516026.35 E0121411.00"),
+		"seconds 60":      plan(good, "N512560.00 E0121411.00"),
+		"over the pole":   plan(good, "N910000.00 E0121411.00"),
+		"lon over 180":    plan(good, "N512526.35 E1810000.00"),
+		"too short":       plan(good, "N5125 E01214"),
+		"one part":        plan(good, "N512526.35"),
+		"NaN seconds":     plan(good, "N5125NaN E0121411.00"),
+		"signed degrees":  plan(good, "N-10000.00 E0121411.00"),
+		"signed minutes":  plan(good, "N51+526.35 E0121411.00"),
+		"signed seconds":  plan(good, "N5125+6.35 E0121411.00"),
+		"exponent":        plan(good, "N51251e1 E0121411.00"),
+		"two dots":        plan(good, "N512526.3.5 E0121411.00"),
+		"short seconds":   plan(good, "N5125.55 E0121411.00"),
 	} {
 		_, err := flightplan.Parse(strings.NewReader(doc))
 		if err == nil {
@@ -830,7 +831,7 @@ func TestAircraftIn(t *testing.T) {
 	t.Parallel()
 
 	got, err := flightplan.AircraftIn(os.DirFS("testdata"))
-	if err != nil || !slices.Equal(got, []flightplan.Aircraft{
+	if err != nil || !slices.Equal(got, []route.Aircraft{
 		{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"},
 	}) {
 		t.Errorf("testdata: %+v, %v", got, err)
@@ -843,7 +844,7 @@ func TestAircraftIn(t *testing.T) {
 		"d.aircraft/x": {Data: []byte(`<Aircraft Name="D" />`)},
 		"e.flightplan": {Data: []byte(`<Aircraft Name="E" />`)},
 	})
-	if err == nil || !slices.Equal(got, []flightplan.Aircraft{
+	if err == nil || !slices.Equal(got, []route.Aircraft{
 		{
 			Name:         "A",
 			Registration: "D-EAAA",

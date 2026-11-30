@@ -1,21 +1,16 @@
 package openaip
 
 import (
-	"bytes"
-	"compress/gzip"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
-	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 const (
@@ -28,8 +23,7 @@ const (
 	// what was kept without it is asked for anew.
 	cacheVersion = 2
 	// maxCached bounds a file, unpacked: the USA's reporting points.
-	maxCached    = 64 << 20
-	cacheDirMode = 0o700
+	maxCached = 64 << 20
 	// KeepFor is how long after they were fetched a country's items are
 	// deleted by Prune: those not used for that long likely won't be soon.
 	KeepFor  = 90 * 24 * time.Hour
@@ -41,7 +35,7 @@ const (
 // route needed in memory while their files don't change, see retain,
 // also those it couldn't write. Errors aren't kept.
 type Cache struct {
-	dir string
+	files diskcache.Dir
 	// now is time.Now, a test's clock.
 	now func() time.Time
 
@@ -85,14 +79,17 @@ type cached struct {
 // NewCache returns a cache in dir, which it creates when needed; "" keeps
 // nothing.
 func NewCache(dir string) *Cache {
-	return &Cache{dir: dir, now: time.Now, mu: sync.Mutex{}, read: map[need]readFile{}}
+	return &Cache{
+		files: diskcache.New(dir, cacheExt, KeepFor), now: time.Now,
+		read: map[need]readFile{},
+	}
 }
 
 // Get is ep's items in a country as kept, whether they are fresh, and
 // whether any are kept. Items fetched at a time ahead, by a clock that
 // was wrong then, aren't fresh.
 func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
-	if c.dir == "" || !places.IsCountry(country) {
+	if !c.files.Keeps() || !places.IsCountry(country) {
 		return nil, false, false
 	}
 
@@ -103,7 +100,7 @@ func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
 		return nil, false, false
 	}
 
-	return f.items, throttle.Fresh(f.fetched, c.now(), FreshFor), true
+	return f.items, diskcache.Fresh(f.fetched, c.now(), FreshFor), true
 }
 
 // Put keeps endpoint's items in a country, as fetched now. Items it
@@ -111,7 +108,7 @@ func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
 // stays as it was, or none, see retain: they aren't fetched again for
 // each route.
 func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
-	if c.dir == "" || !places.IsCountry(country) {
+	if !c.files.Keeps() || !places.IsCountry(country) {
 		return nil
 	}
 
@@ -121,7 +118,7 @@ func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
 
 	fetched := c.now().UTC()
 	path := c.path(endpoint, country)
-	err := c.write(path, items, fetched)
+	err := c.write(fileKey(endpoint, country), items, fetched)
 
 	// Kept as written, not to be read back for the next route; not
 	// written, as fetched, while the file stays as it is.
@@ -141,34 +138,25 @@ func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
 // their files' modification time, files of items being written left
 // over, and the tiles of earlier versions, e.g.
 // airports_51.25_12.00.json.gz, which none asks for any more, and
-// returns how many. See throttle.PruneDir.
-func (c *Cache) Prune() int { return throttle.PruneDir(c.dir, c.now(), keepFor) }
+// returns how many. See diskcache.Dir.Prune.
+func (c *Cache) Prune() int { return c.files.Prune(c.now(), tiles) }
 
-// write writes items, fetched at fetched, to path, in the cache's
-// folder, made if needed.
-func (c *Cache) write(path string, items []Item, fetched time.Time) error {
+// write writes items, fetched at fetched, as key's file.
+func (c *Cache) write(key string, items []Item, fetched time.Time) error {
 	raw, err := json.Marshal(cached{Version: cacheVersion, Fetched: fetched, Items: items})
+	if err == nil {
+		raw, err = diskcache.Gzip(raw)
+	}
+
+	if err == nil {
+		err = c.files.Put(key, raw)
+	}
+
 	if err != nil {
 		return fmt.Errorf("openAIP cache: %w", err)
 	}
 
-	var b bytes.Buffer
-
-	zw := gzip.NewWriter(&b)
-
-	_, err = zw.Write(raw)
-
-	err = errors.Join(err, zw.Close())
-	if err != nil {
-		return fmt.Errorf("openAIP cache: %w", err)
-	}
-
-	err = os.MkdirAll(c.dir, cacheDirMode)
-	if err != nil {
-		return fmt.Errorf("openAIP cache: %w", err)
-	}
-
-	return fileio.Write(path, b.Bytes())
+	return nil
 }
 
 // loaded is key's file as read or written before, unless it changed
@@ -208,17 +196,7 @@ func (c *Cache) loaded(key need) (readFile, bool) {
 // load is the items of a cache file, and when they were fetched; false
 // for one that can't be read, or is of another version.
 func load(path string) ([]Item, time.Time, bool) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, time.Time{}, false
-	}
-
-	zr, err := gzip.NewReader(bytes.NewReader(b))
-	if err != nil {
-		return nil, time.Time{}, false
-	}
-
-	raw, err := fileio.ReadAtMost(zr, maxCached)
+	raw, err := diskcache.ReadGzip(path, maxCached)
 	if err != nil {
 		return nil, time.Time{}, false
 	}
@@ -263,25 +241,19 @@ func (c *Cache) retain(keys []need) {
 	}
 }
 
-// keepFor is how long Prune keeps the file of name, false for one it
-// keeps; a tile always goes.
-func keepFor(name string) (time.Duration, bool) {
+// tiles keeps the file of name, a tile of an earlier version, for 0, so
+// that Prune deletes it; false for a file of another name.
+func tiles(name string) (time.Duration, bool) {
 	// A country's has one underscore, a tile's two.
 	const tileParts = 3
 
-	switch {
-	case throttle.Writing(name, cacheExt):
-		return throttle.PartsFor, true
-	case !strings.HasSuffix(name, cacheExt):
-		return 0, false
-	case len(strings.Split(name, "_")) == tileParts:
-		return 0, true
-	default:
-		return KeepFor, true
-	}
+	return 0, strings.HasSuffix(name, cacheExt) && len(strings.Split(name, "_")) == tileParts
 }
+
+// fileKey is the key of ep's items in a country, e.g. airports_DE.
+func fileKey(ep Endpoint, country string) string { return string(ep) + "_" + country }
 
 // path is the file of ep's items in a country, e.g. airports_DE.json.gz.
 func (c *Cache) path(ep Endpoint, country string) string {
-	return filepath.Join(c.dir, string(ep)+"_"+country+cacheExt)
+	return c.files.Path(fileKey(ep, country))
 }

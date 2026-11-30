@@ -22,10 +22,10 @@ const (
 	// openEvery is how often a form is opened at most: one tap more
 	// doesn't open a second tab.
 	openEvery = 5 * time.Second
-	// openingFor is how long a form being opened holds up the next
+	// OpeningFor is how long a form being opened holds up the next
 	// request for it: Windows may never return from opening the browser,
 	// and the form would never open again.
-	openingFor = 2 * time.Minute
+	OpeningFor = 2 * time.Minute
 )
 
 // form is a page filled in with the newest route, opened in the PC's
@@ -66,7 +66,7 @@ func (f form) String() string {
 
 // of is the form filled in with route, with its aerodromes among
 // airports, to go off blocks shortly after now.
-func (f form) of(route *Route, airports []position.Airport, now time.Time) (string, error) {
+func (f form) of(route *loaded, airports []position.Airport, now time.Time) (string, error) {
 	plan, fill := vatsim.New, (*vatsim.Plan).URL
 	if f == formSimBrief {
 		plan, fill = vatsim.Draft, (*vatsim.Plan).SimBrief
@@ -126,7 +126,7 @@ func (s *Server) airportsNow() []position.Airport {
 
 // codes are the official codes of route's points openAIP gave, by index,
 // for the form's route.
-func codes(route *Route) []string {
+func codes(route *loaded) []string {
 	out := make([]string, 0, len(route.Points))
 	for _, p := range route.Points {
 		out = append(out, p.Code)
@@ -139,7 +139,7 @@ func codes(route *Route) []string {
 // aircraft and registration, and the points' codes, which may come later:
 // the form for a fixed time, as the off-block time and the date move with
 // the clock.
-func (f form) key(route *Route, airports []position.Airport) string {
+func (f form) key(route *loaded, airports []position.Airport) string {
 	key, _ := f.of(route, airports, time.Time{}) // fails as the form does
 
 	return key
@@ -201,7 +201,7 @@ func (s *Server) openForm(f form, client string) error {
 // it, as the route's first answer has them, so that the form has their
 // codes at once; or why there is none: ErrNoRoute, a route that can't be
 // read, or SkyDemon's folder that can't, errRoutesFolder.
-func (s *Server) newestOrWhy() (*Route, error) {
+func (s *Server) newestOrWhy() (*loaded, error) {
 	route, err := s.readNewest()
 	if err != nil {
 		return nil, err
@@ -212,7 +212,7 @@ func (s *Server) newestOrWhy() (*Route, error) {
 
 // readNewest is newestOrWhy's route, or why there is none, without the
 // names kept: it holds mu, which withKept doesn't while it reads them.
-func (s *Server) readNewest() (*Route, error) {
+func (s *Server) readNewest() (*loaded, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -304,7 +304,7 @@ func (s *Server) fileForm(w http.ResponseWriter, r *http.Request, f form) {
 
 // startOpening notes that f, filled in as key says, is being opened, and
 // returns since when: ErrBeingOpened while another request opens f, for
-// up to openingFor, ErrJustOpened within openEvery of one that opened it
+// up to OpeningFor, ErrJustOpened within openEvery of one that opened it
 // filled in the same.
 func (s *Server) startOpening(f form, key string) (time.Time, error) {
 	s.mu.Lock()
@@ -313,7 +313,7 @@ func (s *Server) startOpening(f form, key string) (time.Time, error) {
 	state := s.opened[f]
 
 	switch {
-	case state.opening && time.Since(state.since) < openingFor:
+	case state.opening && time.Since(state.since) < OpeningFor:
 		return time.Time{}, ErrBeingOpened
 	case key == state.key && !state.at.IsZero() && time.Since(state.at) < openEvery:
 		return time.Time{}, ErrJustOpened
@@ -326,7 +326,7 @@ func (s *Server) startOpening(f form, key string) (time.Time, error) {
 }
 
 // doneOpening ends startOpening's of since, and starts openEvery for f
-// filled in as key says if it opened. One taken over after openingFor
+// filled in as key says if it opened. One taken over after OpeningFor
 // leaves the state to the request that took it over.
 func (s *Server) doneOpening(f form, since time.Time, done bool, key string) {
 	s.mu.Lock()

@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -25,6 +26,8 @@ type Process struct {
 	name string
 	// err is why it isn't watched, nil when it is.
 	err error
+	// gaveUp is set once the watch gave up, see GaveUp.
+	gaveUp atomic.Bool
 }
 
 // OpenMSFS opens the parent process, MSFS with -auto, at once: the app
@@ -55,8 +58,13 @@ func (p *Process) UntilExits(ctx context.Context, l *log.Logger) (context.Contex
 	h := p.h
 	p.h, p.err = 0, errWatched
 
-	return watchHandle(ctx, h, p.name, l), true
+	return watchHandle(ctx, h, p.name, l, func() { p.gaveUp.Store(true) }), true
 }
+
+// GaveUp reports whether the watch UntilExits started gave up, as p could
+// be checked no more: p's exit then doesn't end its context, and the app
+// should end with the SimConnect session instead.
+func (p *Process) GaveUp() bool { return p.gaveUp.Load() }
 
 // Exited reports whether p exited already, before UntilExits watches it;
 // false for one not to be watched.
@@ -92,12 +100,14 @@ func openProcess(pid int, accept func(h syscall.Handle, path string) bool) *Proc
 
 // watchHandle returns a context that is done when process h, of the
 // executable name, exits, and closes h then. The watching goroutine lives
-// as long as that process, which with -auto is as long as the app.
+// as long as that process, which with -auto is as long as the app, or
+// until it can check h no more, which it tells gaveUp.
 func watchHandle(
 	ctx context.Context,
 	h syscall.Handle,
 	name string,
 	l *log.Logger,
+	gaveUp func(),
 ) context.Context {
 	ctx, cancel := context.WithCancel(ctx)
 
@@ -112,8 +122,9 @@ func watchHandle(
 
 			if !pollExit(ctx, h) {
 				if ctx.Err() == nil {
-					l.Printf("auto: can't check %s any more; it won't end the app",
-						filepath.Base(name))
+					l.Printf("auto: can't check %s any more; the end of its SimConnect "+
+						"session ends the app instead", filepath.Base(name))
+					gaveUp()
 				}
 
 				return

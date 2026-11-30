@@ -1,0 +1,193 @@
+// Package ident makes names and idents of points alike, whoever named
+// them: names on one line, of at most 40 characters, and idents for the
+// avionics, of 1 to 5 of A-Z and 0-9, made from the names where there is
+// no official code. openAIP's names and GeoNames' towns get them, and
+// genplaces runs them for each place it bundles.
+package ident
+
+import (
+	"slices"
+	"strings"
+	"unicode"
+)
+
+const (
+	// maxIdent is the avionics' longest ident; maxName the longest name
+	// kept, e.g. for the EFB's column.
+	maxIdent = 5
+	maxName  = 40
+)
+
+// Clean is a name on one line, without control characters, of at most
+// maxName characters.
+func Clean(s string) string { return OneLine(s, maxName) }
+
+// Of is the ident made from a name, Clean, "" for none: what is in
+// brackets is left out, letters are folded to A-Z, e.g. Ä to A, spelled
+// letters shortened, e.g. "NOVEMBER 1" to N1, and the rest cut to 5
+// characters, keeping a number at the end, e.g. "AUTOBAHN 3" to AUTO3.
+func Of(name string) string { return identOf(Clean(name)) }
+
+// DropsLetter reports whether Of leaves out a letter of name, outside
+// brackets: one that folds to none of A-Z, e.g. Ɣ, or one of another
+// script, e.g. Cyrillic.
+func DropsLetter(name string) bool {
+	return strings.ContainsFunc(fold(strings.ToUpper(dropBrackets(Clean(name)))),
+		func(r rune) bool { return unicode.IsLetter(r) && !isIdentRune(r) })
+}
+
+// OneLine is s on one line, without control characters, of at most n
+// characters: Clean's, for other text too, e.g. a server's error.
+func OneLine(s string, n int) string {
+	s = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || !unicode.IsPrint(r) && !unicode.IsSpace(r) {
+			return -1
+		}
+
+		return r
+	}, s)), " ")
+
+	if r := []rune(s); len(r) > n {
+		s = strings.TrimSpace(string(r[:n]))
+	}
+
+	return s
+}
+
+// Valid reports whether s can be an ident in the avionics, e.g. an
+// airport's ICAO code: 1 to 5 of A-Z and 0-9.
+func Valid(s string) bool {
+	return s != "" && len(s) <= maxIdent && strings.IndexFunc(s, func(r rune) bool {
+		return !isIdentRune(r)
+	}) < 0
+}
+
+func isIdentRune(r rune) bool { return r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' }
+
+// phonetic is the ICAO spelling alphabet, with the spellings in use: each
+// word stands for its first letter.
+const phonetic = "ALFA ALPHA BRAVO CHARLIE DELTA ECHO FOXTROT GOLF HOTEL INDIA JULIET " +
+	"JULIETT KILO LIMA MIKE NOVEMBER OSCAR PAPA QUEBEC ROMEO SIERRA TANGO UNIFORM " +
+	"VICTOR WHISKEY WHISKY XRAY YANKEE ZULU"
+
+// maxDigits is how many digits at a name's end an ident keeps.
+const maxDigits = 3
+
+// identOf is Of of a name that is clean already.
+func identOf(name string) string {
+	s := fold(strings.ToUpper(dropBrackets(name)))
+	s = strings.ReplaceAll(s, "X-RAY", "XRAY")
+
+	words := strings.FieldsFunc(s, func(r rune) bool { return !isIdentRune(r) })
+	spelled := strings.Fields(phonetic)
+
+	for i, w := range words {
+		if slices.Contains(spelled, w) {
+			words[i] = w[:1]
+		}
+	}
+
+	id := strings.Join(words, "")
+	if len(id) <= maxIdent {
+		return id
+	}
+
+	last := words[len(words)-1]
+	if len(words) > 1 && len(last) <= maxDigits && strings.Trim(last, "0123456789") == "" {
+		return id[:maxIdent-len(last)] + last
+	}
+
+	return id[:maxIdent]
+}
+
+// dropBrackets is s without what is in round brackets.
+func dropBrackets(s string) string {
+	var b strings.Builder
+
+	depth := 0
+
+	for _, r := range s {
+		switch {
+		case r == '(':
+			depth++
+		case r == ')' && depth > 0:
+			depth--
+		case depth == 0:
+			b.WriteRune(r)
+		}
+	}
+
+	return b.String()
+}
+
+// fold replaces the capital letters of Latin alphabets with A-Z, see
+// folds.
+func fold(s string) string { return folder.Replace(s) }
+
+// folder is fold's: made once, as fold runs for each place of a GeoNames
+// dump, also of a large country.
+//
+//nolint:gochecknoglobals // made once, read only
+var folder = newFolder()
+
+// folds are the capital letters of Latin alphabets, those of U+00C0 to
+// U+024F and U+1E00 to U+1EFF, e.g. Vietnamese's and the dots and lines
+// below of transliterations, by what of A-Z they fold to. fold runs
+// after strings.ToUpper, which leaves a letter without a capital as it
+// is, e.g. ß: such are here as they are. Letters that are none of A-Z,
+// e.g. Ʒ (ezh), aren't folded, and an ident leaves them out;
+// TestFoldLatin lists them.
+func folds() []struct{ to, from string } {
+	return []struct{ to, from string }{
+		// Ə, Azerbaijani's schwa, as in English names, e.g. Ganja.
+		{"A", "ÀÁÂÃÄÅĀĂĄǍǞǠǺȀȂȦȺƏḀẚẠẢẤẦẨẪẬẮẰẲẴẶ"},
+		{"AE", "ÆǢǼ"},
+		{"B", "ƁƂɃḂḄḆ"},
+		{"C", "ÇĆĈĊČƇȻḈ"},
+		{"D", "ĎĐÐƉƊƋȡḊḌḎḐḒ"},
+		{"DZ", "ǄǱ"},
+		{"E", "ÈÉÊËĒĔĖĘĚƎƐȄȆȨɆḔḖḘḚḜẸẺẼẾỀỂỄỆ"},
+		{"F", "ƑḞ"},
+		{"G", "ĜĞĠĢƓǤǦǴḠ"},
+		{"H", "ĤĦȞḢḤḦḨḪẖ"},
+		{"I", "ÌÍÎÏĨĪĬĮİƖƗǏȈȊḬḮỈỊ"},
+		{"IJ", "Ĳ"},
+		{"J", "ĴǰȷɈ"},
+		{"K", "ĶƘǨḰḲḴ"},
+		{"L", "ĹĻĽĿŁȴȽḶḸḺḼ"},
+		{"LJ", "Ǉ"},
+		{"LL", "Ỻ"},
+		{"M", "ḾṀṂ"},
+		{"N", "ÑŃŅŇŉŊƝǸȠȵṄṆṈṊ"},
+		{"NJ", "Ǌ"},
+		{"O", "ÒÓÔÕÖØŌŎŐƆƟƠǑǪǬǾȌȎȪȬȮȰṌṎṐṒỌỎỐỒỔỖỘỚỜỞỠỢ"},
+		{"OE", "Œ"},
+		{"OU", "Ȣ"},
+		{"P", "ƤṔṖ"},
+		{"Q", "Ɋ"},
+		{"R", "ŔŖŘƦȐȒɌṘṚṜṞ"},
+		{"S", "ŚŜŞŠȘⱾṠṢṤṦṨẜẝ"},
+		{"SS", "ßẞ"},
+		{"T", "ŢŤŦƫƬƮȚȶȾṪṬṮṰẗ"},
+		{"TH", "Þ"},
+		{"U", "ÙÚÛÜŨŪŬŮŰŲƯǓǕǗǙǛȔȖɄṲṴṶṸṺỤỦỨỪỬỮỰ"},
+		{"V", "ƲṼṾỼ"},
+		{"W", "ŴẀẂẄẆẈẘ"},
+		{"X", "ẊẌ"},
+		{"Y", "ÝŶŸƳȲɎẎẙỲỴỶỸỾ"},
+		{"Z", "ŹŻŽƵȤⱿẐẒẔ"},
+	}
+}
+
+// newFolder is a replacer of each letter of folds with what it folds to.
+func newFolder() *strings.Replacer {
+	var pairs []string
+
+	for _, f := range folds() {
+		for _, r := range f.from {
+			pairs = append(pairs, string(r), f.to)
+		}
+	}
+
+	return strings.NewReplacer(pairs...)
+}

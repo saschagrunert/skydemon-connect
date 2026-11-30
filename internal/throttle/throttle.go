@@ -1,16 +1,14 @@
 // Package throttle holds what the clients of openAIP and GeoNames share
 // in asking a server sparingly, and their namers in trying again: a gate
 // that spaces requests and holds them back after the server asked to
-// wait, a Retry-After's wait, when to try a naming again, and the
-// pruning of the files they keep.
+// wait, a Retry-After's wait, when to try a naming again, and logging
+// an error that comes again and again once.
 package throttle
 
 import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,9 +27,6 @@ const (
 	// MinRetry is the least wait before trying a naming again, also
 	// after a back-off of a second.
 	MinRetry = time.Minute
-	// PartsFor is how old a file being made, left over, e.g. by a crash,
-	// is to be deleted by PruneDir: one being made is never as old.
-	PartsFor = 24 * time.Hour
 )
 
 // Gate spaces the requests to a server and holds them back for a while
@@ -182,61 +177,4 @@ func (c *Changes) Changed(text string) bool {
 	c.last = text
 
 	return changed
-}
-
-// Fresh reports whether what was fetched at fetched is fresh as of now:
-// younger than freshFor, and not of a time ahead, as by a clock that was
-// wrong then, which would keep it fresh for that long more.
-func Fresh(fetched, now time.Time, freshFor time.Duration) bool {
-	age := now.Sub(fetched)
-
-	return age >= 0 && age < freshFor
-}
-
-// Writing reports whether the file of name is one being written of a kept
-// file that ends in ext, e.g. AT.bin.gz.123.tmp of .bin.gz, see
-// fileio.Write: PruneDir's keepFor keeps it for PartsFor.
-func Writing(name, ext string) bool {
-	return strings.HasSuffix(name, ".tmp") && strings.Contains(name, ext+".")
-}
-
-// PruneDir deletes the files in dir that keepFor takes, by their names,
-// and that are older, by their modification time as of now, than it
-// keeps them, those it keeps for 0 whatever their time, and returns how
-// many. Folders stay. A file dated ahead stays: the clock may be behind
-// now, e.g. not set yet, rather than it was ahead then, and Fresh takes
-// it as stale, so that its next use writes it anew.
-func PruneDir(dir string, now time.Time, keepFor func(name string) (time.Duration, bool)) int {
-	if dir == "" {
-		return 0
-	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return 0
-	}
-
-	pruned := 0
-
-	for _, entry := range entries {
-		keep, ok := keepFor(entry.Name())
-		if !ok || entry.IsDir() {
-			continue
-		}
-
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-
-		if keep > 0 && now.Sub(info.ModTime()) <= keep {
-			continue
-		}
-
-		if os.Remove(filepath.Join(dir, entry.Name())) == nil {
-			pruned++
-		}
-	}
-
-	return pruned
 }

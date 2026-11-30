@@ -25,6 +25,10 @@ const (
 	reanchorNM = 10.0
 
 	halfCircle = 180.0
+	maxLat     = 90.0
+
+	// testTargets is how many made-up targets there are.
+	testTargets = 3
 
 	// ICAO addresses of the made-up targets.
 	icaoTest1 = 0xF00001
@@ -35,12 +39,18 @@ const (
 // offset moves lat/lon dist NM towards bearing (degrees true), also less
 // than 0, behind. Flat, which is close enough over a few miles, as for
 // the own aircraft's circle; position's Ahead moves by a speed and a
-// time, forwards only.
-func offset(lat, lon, bearing, dist float64) (float64, float64) {
-	b := bearing / position.DegPerRad
+// time, forwards only. Within dist of a pole, where a flat step would
+// pass the pole or turn a step east into any longitude, it reports false.
+func offset(lat, lon, bearing, dist float64) (float64, float64, bool) {
+	if maxLat-math.Abs(lat) <= math.Abs(dist)/nmPerDegree {
+		return lat, lon, false
+	}
 
-	return lat + dist/nmPerDegree*math.Cos(b),
-		position.Norm180(lon + dist/nmPerDegree*math.Sin(b)/math.Cos(lat/position.DegPerRad))
+	b := bearing / position.DegPerRad
+	lat2 := lat + dist/nmPerDegree*math.Cos(b)
+	lon2 := position.Norm180(lon + dist/nmPerDegree*math.Sin(b)/math.Cos(lat/position.DegPerRad))
+
+	return lat2, lon2, position.ValidLatLon(lat2, lon2)
 }
 
 // withOwn returns the track and ground speed of a target that moves at
@@ -65,6 +75,8 @@ func withOwn(own position.Sample, relTrack, relKt float64) (float64, float64) {
 //   - TEST3 stands on the ground, 1 NM north of where the own aircraft
 //     was first seen and 2000 ft below, until it is 10 NM away.
 //
+// Close to a pole, those that would pass it are left out.
+//
 // It is not safe for concurrent use.
 type TestTraffic struct {
 	start time.Time
@@ -88,7 +100,7 @@ func (tt *TestTraffic) At(own position.Sample, now time.Time) []position.Traffic
 
 	omega := circleSpeedKt / circleRadiusNM / secondsPerH // rad/s
 	bearing := position.Norm360(-omega * t * position.DegPerRad)
-	lat1, lon1 := offset(own.Lat, own.Lon, bearing, circleRadiusNM)
+	lat1, lon1, ok1 := offset(own.Lat, own.Lon, bearing, circleRadiusNM)
 	track1, gs1 := withOwn(own, bearing-quarterCircle, circleSpeedKt)
 
 	// It closes at both speeds, however fast the own aircraft is; once
@@ -98,30 +110,40 @@ func (tt *TestTraffic) At(own position.Sample, now time.Time) []position.Traffic
 	tt.ahead = passFromNM - math.Mod(passFromNM-tt.ahead, passNM)
 	tt.last = now
 
-	lat2, lon2 := offset(own.Lat, own.Lon, own.TrackTrue, tt.ahead)
-	lat2, lon2 = offset(lat2, lon2, own.TrackTrue+quarterCircle, passOffsetNM)
+	lat2, lon2, ok2 := offset(own.Lat, own.Lon, own.TrackTrue, tt.ahead)
+	lat2, lon2, abeam := offset(lat2, lon2, own.TrackTrue+quarterCircle, passOffsetNM)
 	track2, gs2 := withOwn(own, own.TrackTrue+halfCircle, closing)
 
 	away := position.DistanceM(own.Lat, own.Lon, tt.anchorLat, tt.anchorLon) / position.MetersPerNM
 	if !tt.anchored || away > reanchorNM {
-		tt.anchorLat, tt.anchorLon = offset(own.Lat, own.Lon, 0, groundNorthNM)
+		lat, lon, ok := offset(own.Lat, own.Lon, 0, groundNorthNM)
+		tt.anchorLat, tt.anchorLon, tt.anchored = lat, lon, ok
 		tt.anchorAltM = max(own.AltM-groundBelowFt*position.FeetToMeters, 0)
-		tt.anchored = true
 	}
 
-	return []position.Traffic{
-		{
+	traffic := make([]position.Traffic, 0, testTargets)
+
+	if ok1 {
+		traffic = append(traffic, position.Traffic{
 			Callsign: "TEST1", ICAO: icaoTest1, Lat: lat1, Lon: lon1, AltM: own.AltM,
 			TrackTrue: track1, GSKnots: gs1, Airborne: true,
-		},
-		{
+		})
+	}
+
+	if ok2 && abeam {
+		traffic = append(traffic, position.Traffic{
 			Callsign: "TEST2", ICAO: icaoTest2, Lat: lat2, Lon: lon2,
 			AltM:      own.AltM + passAboveFt*position.FeetToMeters,
 			TrackTrue: track2, GSKnots: gs2, Airborne: true,
-		},
-		{
+		})
+	}
+
+	if tt.anchored {
+		traffic = append(traffic, position.Traffic{
 			Callsign: "TEST3", ICAO: icaoTest3, Lat: tt.anchorLat, Lon: tt.anchorLon,
 			AltM: tt.anchorAltM,
-		},
+		})
 	}
+
+	return traffic
 }

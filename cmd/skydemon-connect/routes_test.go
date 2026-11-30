@@ -488,6 +488,62 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 	}
 }
 
+// As Windows ends the session, an update pending is left for the next
+// start, also with MSFS closed: Windows may end the process halfway. The
+// session's end may also come while the end, for another reason, waits
+// for MSFS to close.
+func TestUpdatePluginAtSessionEnd(t *testing.T) {
+	t.Parallel()
+
+	for _, during := range []bool{false, true} {
+		installs, script := oldPlugin(t)
+
+		synctest.Test(t, func(t *testing.T) {
+			var running atomic.Bool
+
+			running.Store(true)
+
+			env := testEnv(installs, running.Load)
+			env.check, env.retry, env.exitWait = time.Hour, time.Hour, msfsExitWait
+
+			l, out := testutil.Logger()
+			ctx, ending := withEnding(t.Context())
+			ctx, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+
+			go func() {
+				updatePluginLater(ctx, l, env, func() bool { return true }, func() {})
+				close(done)
+			}()
+
+			synctest.Wait()
+
+			if during {
+				// MSFS still closing as the app stops.
+				cancel()
+				time.Sleep(time.Second)
+			} else {
+				running.Store(false)
+			}
+
+			start := time.Now()
+
+			ending.signal()
+			cancel()
+
+			<-done
+
+			want := "route: logoff or shutdown; MSFS plugin is updated the next time " +
+				"SkyDemonConnect runs and MSFS is closed or closes"
+			if !isOld(t, script) || time.Since(start) > msfsExitPoll ||
+				!strings.Contains(out.String(), want) {
+				t.Errorf("during %v: updated %v after %v\n%s", during, !isOld(t, script),
+					time.Since(start), out.String())
+			}
+		})
+	}
+}
+
 // runRoutes serves until it is stopped, the forms with it.
 func TestRunRoutes(t *testing.T) {
 	t.Parallel()
@@ -765,11 +821,11 @@ func TestGone(t *testing.T) {
 		return calls < 3
 	}
 
-	if !gone(closing, time.Second, time.Millisecond) || calls != 3 {
+	if !gone(closing, time.Second, time.Millisecond, nil) || calls != 3 {
 		t.Errorf("closing: %d calls", calls)
 	}
 
-	if gone(func() bool { return true }, 5*time.Millisecond, time.Millisecond) {
+	if gone(func() bool { return true }, 5*time.Millisecond, time.Millisecond, nil) {
 		t.Error("still running, yet gone")
 	}
 }

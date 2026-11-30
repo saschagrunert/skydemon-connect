@@ -9,9 +9,10 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
@@ -29,32 +30,10 @@ const (
 	// unknownM is for a point SkyDemon knows no type of: only one right
 	// on a reporting point gets its name.
 	unknownM = 100
-	// maxIdent is the avionics' longest ident; maxName the longest name
-	// kept, e.g. for the EFB's column.
-	maxIdent = 5
-	maxName  = 40
 	// tooLargeFor is how long a country of more than maxPages pages isn't
 	// asked for again: it would be as large again soon.
 	tooLargeFor = 24 * time.Hour
 )
-
-// Point is a route's point to name: its position and SkyDemon's type of
-// it, e.g. Aerodrome, RadioAid, ReportingPoint, Town, UserWaypoint or
-// Unknown.
-type Point struct {
-	Lat, Lon float64
-	Type     string
-}
-
-// Name is a point's name from openAIP: Name in full, e.g. "ECHO (EDQD)",
-// and Ident for the avionics, e.g. "E", of 1 to 5 of A-Z and 0-9. Code is
-// the Ident only where it is the point's official code, an airport's ICAO
-// code or a navaid's identifier, for a flight plan; "" for one made from
-// the name, e.g. a reporting point's. All are "" for a point openAIP has
-// nothing at.
-type Name struct {
-	Name, Ident, Code string
-}
 
 // kind is what a point is looked up as.
 type kind int
@@ -167,7 +146,7 @@ type Namer struct {
 
 	mu sync.Mutex
 	// lastNames are the names logged last.
-	lastNames []Name
+	lastNames []route.Name
 	// lastPoints are the points noCountry looked at last.
 	lastPoints string
 	// tooLarge is until when a country's items of an endpoint, of more
@@ -199,10 +178,10 @@ type need struct {
 // Kept is Names from the countries' items kept only, fresh or not,
 // without asking openAIP: quick, for a route about to be served. A point
 // whose countries aren't kept has no name.
-func (n *Namer) Kept(points []Point) []Name {
+func (n *Namer) Kept(points []route.Point) []route.Name {
 	needs, err := n.needsOf(points)
 	if err != nil {
-		return make([]Name, len(points))
+		return make([]route.Name, len(points))
 	}
 
 	items := map[Endpoint][]Item{}
@@ -226,14 +205,17 @@ func (n *Namer) Kept(points []Point) []Name {
 // throttle.Retry's of the client's back-off; with ctx done it is 0.
 // Without the sim's airports there are no names, and the wait is
 // throttle.MinRetry, for them to come.
-func (n *Namer) Names(app, ctx context.Context, points []Point) ([]Name, time.Duration) {
+func (n *Namer) Names(
+	app, ctx context.Context,
+	points []route.Point,
+) ([]route.Name, time.Duration) {
 	needs, err := n.needsOf(points)
 	if err != nil {
 		if n.lastErr.Changed(err.Error()) {
 			n.log.Printf("route: names from openAIP: %v", err)
 		}
 
-		return make([]Name, len(points)), throttle.MinRetry
+		return make([]route.Name, len(points)), throttle.MinRetry
 	}
 
 	items, failed := n.fetchAll(app, ctx, needs)
@@ -303,8 +285,8 @@ func stops(err error) bool {
 // needsOf is the countries' items of each endpoint that points need, or
 // errNoAirports; none for points looked up in nothing, e.g. towns and
 // user waypoints alone.
-func (n *Namer) needsOf(points []Point) ([]need, error) {
-	lookedUp := func(p Point) bool { return len(kindOf(p.Type).endpoints()) > 0 }
+func (n *Namer) needsOf(points []route.Point) ([]need, error) {
+	lookedUp := func(p route.Point) bool { return len(kindOf(p.Type).endpoints()) > 0 }
 	if !slices.ContainsFunc(points, lookedUp) {
 		return nil, nil
 	}
@@ -346,9 +328,15 @@ func (n *Namer) needsOf(points []Point) ([]need, error) {
 }
 
 // noCountry logs how many of points have no country, none, once for the
-// points.
-func (n *Namer) noCountry(points []Point, none int) {
-	key := fmt.Sprint(points)
+// points' places: not again for names or levels added since.
+func (n *Namer) noCountry(points []route.Point, none int) {
+	var b strings.Builder
+
+	for _, p := range points {
+		fmt.Fprintf(&b, "%v %v %v;", p.Lat, p.Lon, p.Type)
+	}
+
+	key := b.String()
 
 	n.mu.Lock()
 	logged := n.lastPoints == key
@@ -445,16 +433,16 @@ func (n *Namer) checkFields(want need, items []Item) {
 // match names each point by the nearest item it takes within its kind's
 // radius, and logs how many were named, and how far each was, unless the
 // names are those logged last.
-func (n *Namer) match(points []Point, items map[Endpoint][]Item) []Name {
+func (n *Namer) match(points []route.Point, items map[Endpoint][]Item) []route.Name {
 	icao := map[string]string{}
 
 	for _, a := range items[Airports] {
-		if a.ID != "" && validIdent(a.ICAO) {
+		if a.ID != "" && ident.Valid(a.ICAO) {
 			icao[a.ID] = a.ICAO
 		}
 	}
 
-	names := make([]Name, len(points))
+	names := make([]route.Name, len(points))
 	dists := make([]float64, len(points))
 
 	for i, p := range points {
@@ -478,7 +466,7 @@ func (n *Namer) match(points []Point, items map[Endpoint][]Item) []Name {
 
 // logNames logs the points named, how far openAIP's item was, and how
 // many.
-func (n *Namer) logNames(points []Point, names []Name, dists []float64) {
+func (n *Namer) logNames(points []route.Point, names []route.Name, dists []float64) {
 	named := 0
 
 	for i, name := range names {
@@ -500,7 +488,7 @@ func (n *Namer) logNames(points []Point, names []Name, dists []float64) {
 
 // nearest is the item nearest to p of those pointKind takes, within its
 // radius, the item's endpoint and its distance in metres; nil without.
-func nearest(p Point, pointKind kind, items map[Endpoint][]Item) (*Item, Endpoint, float64) {
+func nearest(p route.Point, pointKind kind, items map[Endpoint][]Item) (*Item, Endpoint, float64) {
 	var (
 		best   *Item
 		bestEp Endpoint
@@ -527,209 +515,38 @@ func nearest(p Point, pointKind kind, items map[Endpoint][]Item) (*Item, Endpoin
 // nameOf is item's name, a reporting point's with the ICAO code of its
 // first airport that has one, e.g. "ECHO (EDQD)". The ident is an
 // airport's ICAO code or a navaid's identifier, which are its code too,
-// else made from the name, without a code.
-func nameOf(item *Item, endpoint Endpoint, icao map[string]string) Name {
-	name := cleanName(item.Name)
+// else made from the name, without a code. A name is route.FromOpenAIP's.
+func nameOf(item *Item, endpoint Endpoint, icao map[string]string) route.Name {
+	name := ident.Clean(item.Name)
 	if name == "" {
-		return Name{}
+		return route.Name{}
 	}
 
 	switch endpoint {
 	case Airports:
-		if validIdent(item.ICAO) {
-			return Name{Name: name, Ident: item.ICAO, Code: item.ICAO}
+		if ident.Valid(item.ICAO) {
+			return route.Name{
+				Name:  name,
+				Ident: item.ICAO,
+				Code:  item.ICAO,
+				From:  route.FromOpenAIP,
+			}
 		}
 	case Navaids:
-		if validIdent(item.Identifier) {
-			return Name{Name: name, Ident: item.Identifier, Code: item.Identifier}
+		if ident.Valid(item.Identifier) {
+			return route.Name{
+				Name: name, Ident: item.Identifier, Code: item.Identifier, From: route.FromOpenAIP,
+			}
 		}
 	case ReportingPoints:
 		for _, id := range item.Airports {
 			if code := icao[id]; code != "" {
-				return Name{Name: name + " (" + code + ")", Ident: identOf(name), Code: ""}
+				return route.Name{
+					Name: name + " (" + code + ")", Ident: ident.Of(name), From: route.FromOpenAIP,
+				}
 			}
 		}
 	}
 
-	return Name{Name: name, Ident: identOf(name), Code: ""}
-}
-
-// CleanName is s as openAIP's names are kept, see cleanName: for names
-// from elsewhere, e.g. towns from GeoNames, to be shown alike.
-func CleanName(s string) string { return cleanName(s) }
-
-// Ident is the ident made from a name, as for a point openAIP names
-// without a code, see identOf: for names from elsewhere, e.g. towns from
-// GeoNames, to get idents alike.
-func Ident(name string) string { return identOf(cleanName(name)) }
-
-// DropsLetter reports whether Ident leaves out a letter of name, outside
-// brackets: one that folds to none of A-Z, e.g. Ɣ, or one of another
-// script, e.g. Cyrillic.
-func DropsLetter(name string) bool {
-	return strings.ContainsFunc(fold(strings.ToUpper(dropBrackets(cleanName(name)))),
-		func(r rune) bool { return unicode.IsLetter(r) && !isIdentRune(r) })
-}
-
-// cleanName is a name on one line, without control characters, of at
-// most maxName characters.
-func cleanName(s string) string { return oneLine(s, maxName) }
-
-// oneLine is s on one line, without control characters, of at most n
-// characters.
-func oneLine(s string, n int) string {
-	s = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || !unicode.IsPrint(r) && !unicode.IsSpace(r) {
-			return -1
-		}
-
-		return r
-	}, s)), " ")
-
-	if r := []rune(s); len(r) > n {
-		s = strings.TrimSpace(string(r[:n]))
-	}
-
-	return s
-}
-
-// validIdent reports whether s can be an ident in the avionics: 1 to 5 of
-// A-Z and 0-9.
-func validIdent(s string) bool {
-	return s != "" && len(s) <= maxIdent && strings.IndexFunc(s, func(r rune) bool {
-		return !isIdentRune(r)
-	}) < 0
-}
-
-func isIdentRune(r rune) bool { return r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' }
-
-// phonetic is the ICAO spelling alphabet, with the spellings in use: each
-// word stands for its first letter.
-const phonetic = "ALFA ALPHA BRAVO CHARLIE DELTA ECHO FOXTROT GOLF HOTEL INDIA JULIET " +
-	"JULIETT KILO LIMA MIKE NOVEMBER OSCAR PAPA QUEBEC ROMEO SIERRA TANGO UNIFORM " +
-	"VICTOR WHISKEY WHISKY XRAY YANKEE ZULU"
-
-// maxDigits is how many digits at a name's end an ident keeps.
-const maxDigits = 3
-
-// identOf is an ident made from a name, "" for none: what is in brackets
-// is left out, letters are folded to A-Z, e.g. Ä to A, spelled letters
-// shortened, e.g. "NOVEMBER 1" to N1, and the rest cut to 5 characters,
-// keeping a number at the end, e.g. "AUTOBAHN 3" to AUTO3.
-func identOf(name string) string {
-	s := fold(strings.ToUpper(dropBrackets(name)))
-	s = strings.ReplaceAll(s, "X-RAY", "XRAY")
-
-	words := strings.FieldsFunc(s, func(r rune) bool { return !isIdentRune(r) })
-	spelled := strings.Fields(phonetic)
-
-	for i, w := range words {
-		if slices.Contains(spelled, w) {
-			words[i] = w[:1]
-		}
-	}
-
-	id := strings.Join(words, "")
-	if len(id) <= maxIdent {
-		return id
-	}
-
-	last := words[len(words)-1]
-	if len(words) > 1 && len(last) <= maxDigits && strings.Trim(last, "0123456789") == "" {
-		return id[:maxIdent-len(last)] + last
-	}
-
-	return id[:maxIdent]
-}
-
-// dropBrackets is s without what is in round brackets.
-func dropBrackets(s string) string {
-	var b strings.Builder
-
-	depth := 0
-
-	for _, r := range s {
-		switch {
-		case r == '(':
-			depth++
-		case r == ')' && depth > 0:
-			depth--
-		case depth == 0:
-			b.WriteRune(r)
-		}
-	}
-
-	return b.String()
-}
-
-// fold replaces the capital letters of Latin alphabets with A-Z, see
-// folds.
-func fold(s string) string { return folder.Replace(s) }
-
-// folder is fold's: made once, as fold runs for each place of a GeoNames
-// dump, also of a large country.
-//
-//nolint:gochecknoglobals // made once, read only
-var folder = newFolder()
-
-// folds are the capital letters of Latin alphabets, those of U+00C0 to
-// U+024F and U+1E00 to U+1EFF, e.g. Vietnamese's and the dots and lines
-// below of transliterations, by what of A-Z they fold to. fold runs
-// after strings.ToUpper, which leaves a letter without a capital as it
-// is, e.g. ß: such are here as they are. Letters that are none of A-Z,
-// e.g. Ʒ (ezh), aren't folded, and an ident leaves them out;
-// TestFoldLatin lists them.
-func folds() []struct{ to, from string } {
-	return []struct{ to, from string }{
-		// Ə, Azerbaijani's schwa, as in English names, e.g. Ganja.
-		{"A", "ÀÁÂÃÄÅĀĂĄǍǞǠǺȀȂȦȺƏḀẚẠẢẤẦẨẪẬẮẰẲẴẶ"},
-		{"AE", "ÆǢǼ"},
-		{"B", "ƁƂɃḂḄḆ"},
-		{"C", "ÇĆĈĊČƇȻḈ"},
-		{"D", "ĎĐÐƉƊƋȡḊḌḎḐḒ"},
-		{"DZ", "ǄǱ"},
-		{"E", "ÈÉÊËĒĔĖĘĚƎƐȄȆȨɆḔḖḘḚḜẸẺẼẾỀỂỄỆ"},
-		{"F", "ƑḞ"},
-		{"G", "ĜĞĠĢƓǤǦǴḠ"},
-		{"H", "ĤĦȞḢḤḦḨḪẖ"},
-		{"I", "ÌÍÎÏĨĪĬĮİƖƗǏȈȊḬḮỈỊ"},
-		{"IJ", "Ĳ"},
-		{"J", "ĴǰȷɈ"},
-		{"K", "ĶƘǨḰḲḴ"},
-		{"L", "ĹĻĽĿŁȴȽḶḸḺḼ"},
-		{"LJ", "Ǉ"},
-		{"LL", "Ỻ"},
-		{"M", "ḾṀṂ"},
-		{"N", "ÑŃŅŇŉŊƝǸȠȵṄṆṈṊ"},
-		{"NJ", "Ǌ"},
-		{"O", "ÒÓÔÕÖØŌŎŐƆƟƠǑǪǬǾȌȎȪȬȮȰṌṎṐṒỌỎỐỒỔỖỘỚỜỞỠỢ"},
-		{"OE", "Œ"},
-		{"OU", "Ȣ"},
-		{"P", "ƤṔṖ"},
-		{"Q", "Ɋ"},
-		{"R", "ŔŖŘƦȐȒɌṘṚṜṞ"},
-		{"S", "ŚŜŞŠȘⱾṠṢṤṦṨẜẝ"},
-		{"SS", "ßẞ"},
-		{"T", "ŢŤŦƫƬƮȚȶȾṪṬṮṰẗ"},
-		{"TH", "Þ"},
-		{"U", "ÙÚÛÜŨŪŬŮŰŲƯǓǕǗǙǛȔȖɄṲṴṶṸṺỤỦỨỪỬỮỰ"},
-		{"V", "ƲṼṾỼ"},
-		{"W", "ŴẀẂẄẆẈẘ"},
-		{"X", "ẊẌ"},
-		{"Y", "ÝŶŸƳȲɎẎẙỲỴỶỸỾ"},
-		{"Z", "ŹŻŽƵȤⱿẐẒẔ"},
-	}
-}
-
-// newFolder is a replacer of each letter of folds with what it folds to.
-func newFolder() *strings.Replacer {
-	var pairs []string
-
-	for _, f := range folds() {
-		for _, r := range f.from {
-			pairs = append(pairs, string(r), f.to)
-		}
-	}
-
-	return strings.NewReplacer(pairs...)
+	return route.Name{Name: name, Ident: ident.Of(name), From: route.FromOpenAIP}
 }

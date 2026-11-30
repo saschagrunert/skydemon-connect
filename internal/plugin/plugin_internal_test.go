@@ -943,7 +943,7 @@ func TestSharedScripts(t *testing.T) {
 
 	g1000, efb := shared(t, g1000Script), shared(t, efbScript)
 
-	for _, name := range []string{"facilities", "requests"} {
+	for _, name := range []string{"facilities", "helpers", "requests"} {
 		a, b := g1000[name], efb[name]
 		if len(a) == 0 || len(b) == 0 {
 			t.Errorf("%s: shared in the G1000's %d lines, in the EFB's %d", name, len(a), len(b))

@@ -13,136 +13,15 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"unicode"
 
+	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 var errOffline = errors.New("offline")
-
-func TestIdentOf(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct{ name, want string }{
-		{"ECHO", "E"},
-		{"NOVEMBER 1", "N1"},
-		{"Sierra 2", "S2"},
-		{"WHISKY-1", "W1"},
-		{"X-RAY", "X"},
-		{"ALFA BRAVO", "AB"},
-		{"AUTOKINO", "AUTOK"},
-		{"KREUZUNG", "KREUZ"},
-		{"D", "D"},
-		{"Mühlwiese", "MUHLW"},
-		{"ÄÖÜ ß", "AOUSS"},
-		{"Žatec", "ZATEC"},
-		// Romanian's comma below, Icelandic's eth, the Baltic languages'
-		// macrons, dots, ogoneks and cedillas, Maltese's dots and h.
-		{"Brașov", "BRASO"},
-		{"ȘȚ șț", "STST"},
-		{"Ðð", "DD"},
-		{"Āā Ēē Īī Ūū", "AAEEI"},
-		{"Ėė Įį Ųų", "EEIIU"},
-		{"Ģģ Ķķ Ļļ Ņņ", "GGKKL"},
-		{"Ħħ Ġġ Ċċ", "HHGGC"},
-		{"Ķekava", "KEKAV"},
-		{"Ħamrun", "HAMRU"},
-		// Japanese's macrons, Vietnamese's, Esperanto's, Sami's, Welsh's
-		// and Azerbaijani's letters.
-		{"Ōsaka", "OSAKA"},
-		{"Hà Nội", "HANOI"},
-		{"Đà Nẵng", "DANAN"},
-		{"ĉĝĥĵŝŭ", "CGHJS"},
-		{"Ŋŧ Ŵŷ", "NTWY"},
-		{"Gəncə", "GANCA"},
-		// Transliterations' dots and lines below, e.g. of Arabic names.
-		{"Ḩalab", "HALAB"},
-		{"Ṣūr", "SUR"},
-		{"Ẕẖ", "ZH"},
-		{"AUTOBAHNKREUZ 3", "AUTO3"},
-		{"TOWER 12", "TOW12"},
-		{"ECHO (EDQD)", "E"},
-		{"(ONLY)", ""},
-		{"---", ""},
-		{"", ""},
-	} {
-		if got := identOf(tc.name); got != tc.want {
-			t.Errorf("identOf(%q) = %q, want %q", tc.name, got, tc.want)
-		}
-
-		if got := identOf(tc.name); got != "" && !validIdent(got) {
-			t.Errorf("identOf(%q) = %q, not an ident", tc.name, got)
-		}
-	}
-}
-
-// Each letter of Latin alphabets, U+00C0 to U+024F and U+1E00 to U+1EFF,
-// folds to A-Z once upper case, as identOf has it, but those listed:
-// letters that are none of A-Z, which an ident leaves out.
-func TestFoldLatin(t *testing.T) {
-	t.Parallel()
-
-	// By the capital where there is one, e.g. Ƣ for ƣ.
-	unfolded := "ĸƄƍƔƛƜƢƧƩƪƱƷƸƺƻƼƾǶǷǀǁǂǃǮȜȸȹɁɅẟ"
-
-	for _, block := range [][2]rune{{0x00C0, 0x024F}, {0x1E00, 0x1EFF}} {
-		for r := block[0]; r <= block[1]; r++ {
-			if !unicode.IsLetter(r) {
-				continue
-			}
-
-			upper := strings.ToUpper(string(r))
-			got := fold(upper)
-			azOnly := strings.IndexFunc(got, func(c rune) bool { return c < 'A' || c > 'Z' }) < 0
-			listed := strings.Contains(unfolded, upper) || strings.ContainsRune(unfolded, r)
-
-			if azOnly == listed {
-				t.Errorf("%U %c: folds to %q, listed as unfolded: %v", r, r, got, listed)
-			}
-		}
-	}
-}
-
-// A letter an ident leaves out is one that folds to none of A-Z, outside
-// brackets; digits and marks are no letters.
-func TestDropsLetter(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name string
-		want bool
-	}{
-		{"Bühl", false},
-		{"Ærø 2", false},
-		{"Ḩalab", false},
-		{"Ɣana", true},
-		{"Тестово", true},
-		{"ĸ", true},
-		{"Bühl (Ɣ)", false},
-		{"A-1 ·", false},
-		{"", false},
-	} {
-		if got := DropsLetter(tc.name); got != tc.want {
-			t.Errorf("DropsLetter(%q) = %v", tc.name, got)
-		}
-	}
-}
-
-func TestCleanName(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct{ name, want string }{
-		{"  ECHO\t\n 1 ", "ECHO 1"},
-		{"A\x00B\u200bC", "ABC"},
-		{strings.Repeat("A", 50), strings.Repeat("A", maxName)},
-	} {
-		if got := cleanName(tc.name); got != tc.want {
-			t.Errorf("cleanName(%q) = %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}
 
 // fakeLister serves items by endpoint and country, or fails.
 type fakeLister struct {
@@ -212,8 +91,8 @@ func testNamer(lister lister, cache *Cache, l *log.Logger) *Namer {
 
 // testPoints are a route's points in DE, each near one of testdata's
 // items, or not.
-func testPoints() []Point {
-	return []Point{
+func testPoints() []route.Point {
+	return []route.Point{
 		{Lat: 50.1003, Lon: 8.6004, Type: "Aerodrome"},      // TESTHAUSEN, QQTA
 		{Lat: 50.1505, Lon: 8.6505, Type: "RadioAid"},       // on the DME, 66 m from the VOR
 		{Lat: 50.1215, Lon: 8.6210, Type: "ReportingPoint"}, // ECHO, 181 m
@@ -259,25 +138,25 @@ func testItems(t *testing.T) map[need][]Item {
 	return out
 }
 
-func wantNames() []Name {
-	return []Name{
-		{Name: "TESTHAUSEN", Ident: "QQTA", Code: "QQTA"},
-		{Name: "TESTVOR", Ident: "TVR", Code: "TVR"},
-		{Name: "ECHO (QQTA)", Ident: "E"},
-		{Name: "NOVEMBER 1", Ident: "N1"},
+func wantNames() []route.Name {
+	return []route.Name{
+		{Name: "TESTHAUSEN", Ident: "QQTA", Code: "QQTA", From: route.FromOpenAIP},
+		{Name: "TESTVOR", Ident: "TVR", Code: "TVR", From: route.FromOpenAIP},
+		{Name: "ECHO (QQTA)", Ident: "E", From: route.FromOpenAIP},
+		{Name: "NOVEMBER 1", Ident: "N1", From: route.FromOpenAIP},
 		{},
-		{Name: "Mühlwiese Strip", Ident: "MUHLW"},
+		{Name: "Mühlwiese Strip", Ident: "MUHLW", From: route.FromOpenAIP},
 		{},
-		{Name: "WHISKEY", Ident: "W"},
+		{Name: "WHISKEY", Ident: "W", From: route.FromOpenAIP},
 	}
 }
 
 // check returns a check of Names' answer against wantNames, which
 // returns the wait.
-func check(t *testing.T) func([]Name, time.Duration) time.Duration {
+func check(t *testing.T) func([]route.Name, time.Duration) time.Duration {
 	t.Helper()
 
-	return func(got []Name, retry time.Duration) time.Duration {
+	return func(got []route.Name, retry time.Duration) time.Duration {
 		t.Helper()
 		checkNames(t, got)
 
@@ -285,7 +164,7 @@ func check(t *testing.T) func([]Name, time.Duration) time.Duration {
 	}
 }
 
-func checkNames(t *testing.T, got []Name) {
+func checkNames(t *testing.T, got []route.Name) {
 	t.Helper()
 
 	want := wantNames()
@@ -356,7 +235,7 @@ func TestNames(t *testing.T) {
 		t.Errorf("%d files kept read", got)
 	}
 
-	n.Kept([]Point{{Lat: 50.1, Lon: 8.6, Type: "Town"}})
+	n.Kept([]route.Point{{Lat: 50.1, Lon: 8.6, Type: "Town"}})
 
 	if got := len(cache.read); got != 0 {
 		t.Errorf("%d files kept read after a route without any", got)
@@ -369,7 +248,7 @@ func TestNames(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	n.Names(t.Context(), ctx, []Point{{Lat: 50.1, Lon: 8.6, Type: "Town"}})
+	n.Names(t.Context(), ctx, []route.Point{{Lat: 50.1, Lon: 8.6, Type: "Town"}})
 
 	if got := len(cache.read); got != 3 {
 		t.Errorf("%d files kept read after names thrown away", got)
@@ -394,13 +273,13 @@ func TestNamesOwn(t *testing.T) {
 			}
 			n := testNamer(lister, NewCache(t.TempDir()), l)
 
-			own := []Point{
+			own := []route.Point{
 				{Lat: 50.1003, Lon: 8.6004, Type: typ},                  // TESTHAUSEN
 				{Lat: 50.1505, Lon: 8.6505, Type: strings.ToLower(typ)}, // the VOR
 				{Lat: 50.0103, Lon: 8.5100, Type: typ},                  // WHISKEY, 33 m
 			}
 
-			named := func(n Name) bool { return n != Name{} }
+			named := func(n route.Name) bool { return n != route.Name{} }
 
 			names, retry := n.Names(t.Context(), t.Context(), own)
 			if len(names) != 3 || slices.ContainsFunc(names, named) ||
@@ -417,9 +296,11 @@ func TestNamesOwn(t *testing.T) {
 			}
 
 			// Beside a reporting point, only its endpoints are asked for.
-			route := append([]Point{{Lat: 50.0103, Lon: 8.5100, Type: "ReportingPoint"}}, own...)
+			points := append(
+				[]route.Point{{Lat: 50.0103, Lon: 8.5100, Type: "ReportingPoint"}},
+				own...)
 
-			names, _ = n.Names(t.Context(), t.Context(), route)
+			names, _ = n.Names(t.Context(), t.Context(), points)
 			navaids := func(w need) bool { return w.ep == Navaids }
 
 			if names[0].Name != "WHISKEY" || slices.ContainsFunc(names[1:], named) ||
@@ -439,8 +320,10 @@ func TestKeptNone(t *testing.T) {
 	n := testNamer(lister, NewCache(t.TempDir()), l)
 
 	names := n.Kept(testPoints())
-	if len(names) != 8 || slices.ContainsFunc(names, func(n Name) bool { return n != Name{} }) ||
-		lister.calls != 0 || out.String() != "" {
+	if len(names) != 8 ||
+		slices.ContainsFunc(names, func(n route.Name) bool { return n != route.Name{} }) ||
+		lister.calls != 0 ||
+		out.String() != "" {
 		t.Errorf("names %+v, %d requests:\n%s", names, lister.calls, out)
 	}
 }
@@ -483,7 +366,7 @@ func TestNamesStale(t *testing.T) {
 		t.Context(),
 		t.Context(),
 		testPoints(),
-	); got[1] != (Name{}) ||
+	); got[1] != (route.Name{}) ||
 		lister.calls != 7 ||
 		retry != 0 {
 		t.Errorf("%d requests, names %+v", lister.calls, got)
@@ -501,7 +384,8 @@ func TestNamesFailing(t *testing.T) {
 
 	got, retry := n.Names(t.Context(), t.Context(), testPoints())
 	// Each country is tried: one failing may be the only one.
-	if len(got) != 8 || got[0] != (Name{}) || lister.calls != 3 || retry != throttle.RetryLater ||
+	if len(got) != 8 || got[0] != (route.Name{}) || lister.calls != 3 ||
+		retry != throttle.RetryLater ||
 		!strings.Contains(out.String(),
 			"names from openAIP: offline; using those kept only, trying again in 5m0s") {
 		t.Errorf("%d requests, names %+v:\n%s", lister.calls, got, out)
@@ -640,7 +524,7 @@ func TestCache(t *testing.T) {
 	touch(c.path(Airports, south), old)
 	touch(other, old)
 	touch(c.path(Navaids, south), clock.now().Add(-KeepFor+time.Hour))
-	touch(leftOver, clock.now().Add(-throttle.PartsFor-time.Hour))
+	touch(leftOver, clock.now().Add(-diskcache.PartsFor-time.Hour))
 	touch(written, clock.now().Add(-time.Minute))
 
 	if n := c.Prune(); n != 3 {
@@ -890,7 +774,7 @@ func TestNamesAppDone(t *testing.T) {
 	}
 
 	got, retry := n.Names(app, t.Context(), testPoints())
-	if len(got) != 8 || got[0] != (Name{}) || retry != 0 || lister.calls != 0 ||
+	if len(got) != 8 || got[0] != (route.Name{}) || retry != 0 || lister.calls != 0 ||
 		out.String() != "" {
 		t.Errorf("%d requests, names %+v, trying again in %s:\n%s", lister.calls, got, retry, out)
 	}
@@ -922,7 +806,7 @@ func TestNamesTooLarge(t *testing.T) {
 		clock.add(tc.after)
 
 		names, retry := n.Names(t.Context(), t.Context(), testPoints())
-		if retry != 0 || names[0] != (Name{}) || lister.calls != tc.calls {
+		if retry != 0 || names[0] != (route.Name{}) || lister.calls != tc.calls {
 			t.Errorf("after %s: %d requests, trying again in %s", tc.after, lister.calls, retry)
 		}
 	}

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // A route's ID leaves the names out: one that came late doesn't make it
@@ -15,8 +17,8 @@ import (
 func TestRouteIDWithoutNames(t *testing.T) {
 	t.Parallel()
 
-	r := &Route{
-		Points: []Point{
+	r := &loaded{
+		Points: []route.Point{
 			{Lat: 50.1, Lon: 8.6, LevelFt: 0, Aerodrome: true, Type: "Aerodrome"},
 			{Lat: 50.12, Lon: 8.62, LevelFt: 2500, FlightLevel: true, Type: "ReportingPoint"},
 		},
@@ -24,16 +26,25 @@ func TestRouteIDWithoutNames(t *testing.T) {
 		VFR:     true,
 	}
 
-	named := withNames(r, []Name{{Name: "TESTHAUSEN", Ident: "QQTA"}, {Name: "ECHO", Ident: "E"}})
-	if routeID(named) != routeID(r) || named.Points[1].Ident != "E" || r.Points[1].Ident != "" {
-		t.Errorf("ID %s with names, %s without; %+v", routeID(named), routeID(r), r.Points)
+	named := withNames(
+		r,
+		[]route.Name{{Name: "TESTHAUSEN", Ident: "QQTA"}, {Name: "ECHO", Ident: "E"}},
+	)
+	if routeID(&named.Route) != routeID(&r.Route) || named.Points[1].Ident != "E" ||
+		r.Points[1].Ident != "" {
+		t.Errorf(
+			"ID %s with names, %s without; %+v",
+			routeID(&named.Route),
+			routeID(&r.Route),
+			r.Points,
+		)
 	}
 
 	b, err := json.Marshal(struct {
-		Points      []Point `json:"points"`
-		LevelFt     int     `json:"levelFt"`
-		FlightLevel bool    `json:"flightLevel"`
-		VFR         bool    `json:"vfr"`
+		Points      []route.Point `json:"points"`
+		LevelFt     int           `json:"levelFt"`
+		FlightLevel bool          `json:"flightLevel"`
+		VFR         bool          `json:"vfr"`
 	}{r.Points, r.LevelFt, r.FlightLevel, r.VFR})
 	if err != nil {
 		t.Fatal(err)
@@ -42,13 +53,13 @@ func TestRouteIDWithoutNames(t *testing.T) {
 	h := fnv.New64a()
 	_, _ = h.Write(b)
 
-	if want := strconv.FormatUint(h.Sum64(), 16); routeID(r) != want {
-		t.Errorf("ID %s, was %s", routeID(r), want)
+	if want := strconv.FormatUint(h.Sum64(), 16); routeID(&r.Route) != want {
+		t.Errorf("ID %s, was %s", routeID(&r.Route), want)
 	}
 
 	// Fewer names than points, e.g. from a namer that gave up, name the
 	// first ones only.
-	if short := withNames(r, []Name{{Name: "A", Ident: "A"}}); short.Points[1].Name != "" {
+	if short := withNames(r, []route.Name{{Name: "A", Ident: "A"}}); short.Points[1].Name != "" {
 		t.Errorf("points %+v", short.Points)
 	}
 }
@@ -65,15 +76,15 @@ func TestFormKeyCodes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	names := make([]Name, len(r.Points))
-	names[3] = Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
+	names := make([]route.Name, len(r.Points))
+	names[3] = route.Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
 
 	key := formVATSIM.key(r, nil)
 	if key == "" || formVATSIM.key(withNames(r, names), nil) != key {
 		t.Errorf("key %q, with a made-up ident %q", key, formVATSIM.key(withNames(r, names), nil))
 	}
 
-	names[6] = Name{Name: "NOERVENICH", Ident: "NVO", Code: "NVO"}
+	names[6] = route.Name{Name: "NOERVENICH", Ident: "NVO", Code: "NVO"}
 	if coded := formVATSIM.key(withNames(r, names), nil); coded == key ||
 		!strings.Contains(coded, "+DCT+NVO") {
 		t.Errorf("key with a code %q, without %q", coded, key)
@@ -85,26 +96,26 @@ func TestFormKeyCodes(t *testing.T) {
 func TestWithLocalNames(t *testing.T) {
 	t.Parallel()
 
-	town := Name{Name: "Testhausen", Ident: "TESTH", Code: "", From: FromGeoNames}
-	r := &Route{
-		Points: []Point{{Type: "Town"}, {Type: "Town"}, {Type: "ReportingPoint"}},
-		local:  []Name{town, town, {}},
+	town := route.Name{Name: "Testhausen", Ident: "TESTH", Code: "", From: route.FromGeoNames}
+	r := &loaded{
+		Points: []route.Point{{Type: "Town"}, {Type: "Town"}, {Type: "ReportingPoint"}},
+		local:  []route.Name{town, town, {}},
 	}
 
 	if got := withNames(
 		r,
 		nil,
 	); got.Points[0].Ident != "TESTH" || got.Points[1].Name != "Testhausen" ||
-		got.Points[0].NameFrom != FromGeoNames || got.Points[2].Name != "" ||
+		got.Points[0].NameFrom != route.FromGeoNames || got.Points[2].Name != "" ||
 		r.Points[0].Name != "" {
 		t.Errorf("local only %+v", got.Points)
 	}
 
-	echo := Name{Name: "ECHO", Ident: "E", Code: "", From: FromOpenAIP}
+	echo := route.Name{Name: "ECHO", Ident: "E", Code: "", From: route.FromOpenAIP}
 
-	got := withNames(r, []Name{{}, echo, echo})
+	got := withNames(r, []route.Name{{}, echo, echo})
 	if got.Points[0].Ident != "TESTH" || got.Points[1].Ident != "E" ||
-		got.Points[1].NameFrom != FromOpenAIP || got.Points[2].Ident != "E" {
+		got.Points[1].NameFrom != route.FromOpenAIP || got.Points[2].Ident != "E" {
 		t.Errorf("both %+v", got.Points)
 	}
 }

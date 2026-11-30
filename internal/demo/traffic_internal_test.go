@@ -95,7 +95,7 @@ func TestTestTrafficMotion(t *testing.T) {
 
 		before := gen.At(own, start.Add(20*time.Second))
 
-		own.Lat, own.Lon = offset(own.Lat, own.Lon, own.TrackTrue, ownKt*step.Hours())
+		own.Lat, own.Lon, _ = offset(own.Lat, own.Lon, own.TrackTrue, ownKt*step.Hours())
 		after := gen.At(own, start.Add(20*time.Second+step))
 
 		for i, b := range before {
@@ -146,5 +146,44 @@ func TestTestTrafficAnchor(t *testing.T) {
 	own.Lat += 10 / nmPerDegree
 	if got := gen.At(own, start.Add(2*time.Minute))[2]; got.Lat <= own.Lat || got.GSKnots != 0 {
 		t.Errorf("15 NM on: TEST3 %+v, want 1 NM north of %v", got, own.Lat)
+	}
+}
+
+// Close to a pole, the targets that would pass it are left out, and those
+// sent are positions near the own aircraft, also across the antimeridian.
+func TestTestTrafficPoles(t *testing.T) {
+	t.Parallel()
+
+	start := time.Now()
+
+	for _, tc := range []struct {
+		lat float64
+		// want is how many targets there are at the start, heading north.
+		want int
+	}{
+		{89.9, 3},   // 6 NM from the pole
+		{-89.96, 2}, // 2.4 NM: TEST1, 2 NM out, and TEST3, not TEST2, 3 NM ahead
+		{89.99, 0},
+		{90, 0},
+		{-90, 0},
+	} {
+		for _, trk := range []float64{0, 90, 180, 270} {
+			gen := NewTestTraffic(start)
+			own := position.Sample{Lat: tc.lat, Lon: 179.9, AltM: 762, GSKnots: 100, TrackTrue: trk}
+
+			for _, d := range []time.Duration{0, 20 * time.Second, time.Minute, 5 * time.Minute} {
+				targets := gen.At(own, start.Add(d))
+				if d == 0 && trk == 0 && len(targets) != tc.want {
+					t.Errorf("%v°: %d targets, want %d", tc.lat, len(targets), tc.want)
+				}
+
+				for _, x := range targets {
+					if !position.ValidLatLon(x.Lat, x.Lon) ||
+						distNM(own.Lat, own.Lon, x.Lat, x.Lon) > 2*passFromNM {
+						t.Errorf("%v°, track %v°, after %v: %+v", tc.lat, trk, d, x)
+					}
+				}
+			}
+		}
 	}
 }

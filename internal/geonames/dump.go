@@ -21,7 +21,7 @@ import (
 	"unicode"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
-	"github.com/saschagrunert/skydemon-connect/internal/openaip"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
 )
 
@@ -241,7 +241,7 @@ func kindOf(code string) places.Kind {
 	}
 }
 
-// nameOf is a place's name, cleaned as openAIP's: its name, else its
+// nameOf is a place's name, cleaned by ident.Clean: its name, else its
 // ASCII name where only that makes an ident with a letter, or any ident,
 // e.g. NIKO2, not 2, of "Николаевка-2", or one as good that makes
 // another ident where the name has a letter an ident leaves out and the
@@ -250,12 +250,12 @@ func kindOf(code string) places.Kind {
 // letters that fold, e.g. Buehl of "Bühl", or of one that makes the same
 // ident, e.g. Hawaii of "Hawaiʻi", isn't taken.
 func nameOf(name, ascii string) string {
-	name, ascii = openaip.CleanName(name), openaip.CleanName(ascii)
+	name, ascii = ident.Clean(name), ident.Clean(ascii)
 	asciiRank, nameRank := identRank(ascii), identRank(name)
 
 	if asciiRank > nameRank ||
-		asciiRank == nameRank && openaip.DropsLetter(name) && !openaip.DropsLetter(ascii) &&
-			openaip.Ident(ascii) != openaip.Ident(name) {
+		asciiRank == nameRank && ident.DropsLetter(name) && !ident.DropsLetter(ascii) &&
+			ident.Of(ascii) != ident.Of(name) {
 		return ascii
 	}
 
@@ -265,12 +265,12 @@ func nameOf(name, ascii string) string {
 // identRank is how well name makes an ident: 2 for one with a letter, 1
 // for digits only, 0 for none.
 func identRank(name string) int {
-	ident := openaip.Ident(name)
+	id := ident.Of(name)
 
 	switch {
-	case strings.ContainsFunc(ident, unicode.IsLetter):
+	case strings.ContainsFunc(id, unicode.IsLetter):
 		return 2 //nolint:mnd // the best
-	case ident != "":
+	case id != "":
 		return 1
 	default:
 		return 0

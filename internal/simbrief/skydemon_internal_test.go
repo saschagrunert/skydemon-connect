@@ -4,35 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
 
-	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
-
-func TestPosition(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		lat, lon float64
-		want     string
-	}{
-		{50.865917, 7.142744, "N505157.30 E0070833.88"},
-		{0, 0, "N000000.00 E0000000.00"},
-		{-33.946111, -118.408333, "S335646.00 W1182430.00"},
-		{90, 180, "N900000.00 E1800000.00"},
-		// Seconds rounded up to the next minute and degree.
-		{50.9999999, 6.9999999, "N510000.00 E0070000.00"},
-	} {
-		if got := Position(tc.lat, tc.lon); got != tc.want {
-			t.Errorf("%v %v: %s, want %s", tc.lat, tc.lon, got, tc.want)
-		}
-	}
-}
 
 // testPlan is the synthetic OFP's plan.
 func testPlan(t *testing.T) *Plan {
@@ -61,55 +40,6 @@ func testAircraft() fstest.MapFS {
 	}
 }
 
-// The file reads back as the plan's points, types and level, IFR or
-// VFR, with the aircraft it refers to found in SkyDemon's folder, as
-// ParseWithAircraft finds a route's aircraft.
-func TestFlightPlanRoundTrip(t *testing.T) {
-	t.Parallel()
-
-	p := testPlan(t)
-
-	for _, tc := range []struct {
-		name     string
-		vfr      bool
-		aircraft *flightplan.Aircraft
-	}{
-		{"VFR, no aircraft", true, nil},
-		{"IFR, aircraft", false, &flightplan.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX"}},
-	} {
-		p.VFR = tc.vfr
-		b := FlightPlan(p, tc.aircraft)
-
-		r, err := flightplan.ParseWithAircraft(bytes.NewReader(b), testAircraft())
-		if err != nil {
-			t.Fatalf("%s: %v\n%s", tc.name, err, b)
-		}
-
-		if len(r.Points) != len(p.Points) || r.VFR != tc.vfr || r.LevelFt != p.LevelFt ||
-			r.FlightLevel {
-			t.Fatalf("%s: %+v", tc.name, r)
-		}
-
-		for i, pt := range r.Points {
-			want := p.Points[i]
-			// SkyDemon's hundredth of a second.
-			if math.Abs(pt.Lat-want.Lat) > 1.0/360000 || math.Abs(pt.Lon-want.Lon) > 1.0/360000 ||
-				pt.Type != want.Type || i > 0 && (pt.LevelFt != p.LevelFt || pt.LevelAtEnd) {
-				t.Errorf("%s: point %d %+v, want %+v", tc.name, i, pt, want)
-			}
-		}
-
-		switch {
-		case tc.aircraft == nil && (r.AircraftReferred || r.Aircraft.Registration != ""):
-			t.Errorf("%s: aircraft %+v", tc.name, r.Aircraft)
-		case tc.aircraft != nil && (r.AircraftFile != "renamed.aircraft" ||
-			r.Aircraft.Type != "DA40"):
-			t.Errorf("%s: aircraft %+v from %q, %v", tc.name, r.Aircraft, r.AircraftFile,
-				r.AircraftErr)
-		}
-	}
-}
-
 // The synthetic OFP's file, in full, in the shape SkyDemon writes, with
 // nothing of SkyDemonConnect's own.
 func TestFlightPlanText(t *testing.T) {
@@ -132,7 +62,7 @@ func TestFlightPlanText(t *testing.T) {
 	}
 
 	// The aircraft's reference comes first, as SkyDemon writes it.
-	got = string(FlightPlan(testPlan(t), &flightplan.Aircraft{
+	got = string(FlightPlan(testPlan(t), &route.Aircraft{
 		Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40",
 	}))
 	want = strings.Replace(want, "<DivelementsFlightPlanner>\n", "<DivelementsFlightPlanner>\n"+
@@ -140,18 +70,6 @@ func TestFlightPlanText(t *testing.T) {
 
 	if got != want {
 		t.Errorf("with the aircraft\n%s", got)
-	}
-}
-
-// The aircraft's name and registration are escaped.
-func TestFlightPlanEscapes(t *testing.T) {
-	t.Parallel()
-
-	b := FlightPlan(testPlan(t), &flightplan.Aircraft{Name: `A "B" & <C>`, Registration: "D-E"})
-
-	r, err := flightplan.Parse(bytes.NewReader(b))
-	if err != nil || r.Aircraft.Name != `A "B" & <C>` || r.Aircraft.Registration != "D-E" {
-		t.Errorf("%+v, %v\n%s", r.Aircraft, err, b)
 	}
 }
 
@@ -260,7 +178,7 @@ func TestSave(t *testing.T) {
 
 	// The pilot saved it in SkyDemon: it is theirs now.
 	first := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
-	saved := []byte(declaration + "<DivelementsFlightPlanner />\n")
+	saved := []byte(`<?xml version="1.0" encoding="utf-8"?>` + "\n<DivelementsFlightPlanner />\n")
 
 	err := os.WriteFile(first, saved, 0o600)
 	if err != nil {
@@ -334,6 +252,117 @@ func TestSaveRace(t *testing.T) {
 	if r := readRecord(recordPath); len(r.Files) != 1 ||
 		filepath.Base(r.Files[0].Path) != name {
 		t.Errorf("record %+v", r)
+	}
+}
+
+// A file of the record SkyDemon saves over just as it is replaced, after
+// it was looked at, is left as SkyDemon saved it, the next name taken:
+// saved before it is moved aside, it goes back; saved once it is aside,
+// SkyDemon's keeps the name, and the one aside goes. Nothing is left
+// aside.
+func TestSaveReplaceRace(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		// at is the call of before that SkyDemon saves at: 1 before the
+		// move aside, 2 before the new file.
+		at int
+	}{
+		{"saved before the move", 1},
+		{"saved once aside", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
+			first := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
+			p := testPlan(t)
+
+			name, err := Save(dir, p, nil, recordPath)
+			if err != nil || name != filepath.Base(first) {
+				t.Fatalf("saved %q, %v", name, err)
+			}
+
+			saved := []byte("SkyDemon's")
+			calls := 0
+			before := func(path string) {
+				calls++
+				if calls != tc.at || path != first {
+					return
+				}
+
+				err := os.WriteFile(path, saved, 0o600)
+				if err != nil {
+					t.Error(err)
+				}
+			}
+
+			p.LevelFt = 4500
+
+			name, err = save(dir, p, nil, recordPath, before)
+			if err != nil || name != "SimBrief EDDK-EDLN (2).flightplan" {
+				t.Fatalf("saved %q, %v", name, err)
+			}
+
+			b, err := os.ReadFile(first)
+			if err != nil || !bytes.Equal(b, saved) {
+				t.Errorf("SkyDemon's file %q, %v", b, err)
+			}
+
+			entries, err := os.ReadDir(dir)
+			if err != nil || len(entries) != 2 {
+				t.Errorf("files %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+// A file of the record that is replaced leaves nothing aside, and one
+// deleted just before it is moved aside is written as to a free name.
+func TestSaveReplaceGone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
+	first := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
+	p := testPlan(t)
+
+	for range 2 {
+		name, err := Save(dir, p, nil, recordPath)
+		if err != nil || name != filepath.Base(first) {
+			t.Fatalf("saved %q, %v", name, err)
+		}
+	}
+
+	deleted := false
+	before := func(path string) {
+		if !deleted {
+			deleted = true
+
+			err := os.Remove(path)
+			if err != nil {
+				t.Error(err)
+			}
+		}
+	}
+
+	p.LevelFt = 4500
+
+	name, err := save(dir, p, nil, recordPath, before)
+	if err != nil || name != filepath.Base(first) {
+		t.Fatalf("saved %q, %v", name, err)
+	}
+
+	b, err := os.ReadFile(first)
+	if err != nil || !bytes.Equal(b, FlightPlan(p, nil)) {
+		t.Errorf("file %q, %v", b, err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("files %v, %v", entries, err)
 	}
 }
 

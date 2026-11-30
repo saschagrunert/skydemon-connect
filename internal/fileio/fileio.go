@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -20,6 +21,9 @@ const (
 	// that another program, e.g. a virus scanner or MSFS, has open.
 	replaceTries = 10
 	replaceWait  = 100 * time.Millisecond
+	// tempExt ends the name of a new file of Write's: the file's name, a
+	// random number and tempExt, e.g. AT.bin.gz.123.tmp.
+	tempExt = ".tmp"
 )
 
 // ErrTooBig is a file larger than ReadAtMost reads.
@@ -57,7 +61,7 @@ func write(path string, data []byte, tries int) error {
 // its name; "" when none was made. On an error the new file is still
 // there, for the caller to remove.
 func temp(path string, data []byte) (string, error) {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*"+tempExt)
 	if err != nil {
 		return "", err
 	}
@@ -75,6 +79,16 @@ func temp(path string, data []byte) (string, error) {
 	}
 
 	return tmp, err
+}
+
+// IsTemp reports whether the file of name is a new file of Write's, see
+// temp, of a file whose name ends in ext, e.g. AT.bin.gz.123.tmp of
+// .bin.gz: one left over, e.g. by a crash, for a caller to delete.
+func IsTemp(name, ext string) bool {
+	rest, ok := strings.CutSuffix(name, tempExt)
+	i := strings.LastIndexByte(rest, '.')
+
+	return ok && i > 0 && i < len(rest)-1 && strings.HasSuffix(rest[:i], ext)
 }
 
 // WriteNew writes data to path as Write does, but only if there is no
@@ -98,6 +112,20 @@ func writeNew(path string, data []byte, place func(tmp, path string) error) erro
 	err = place(tmp, path)
 	if err != nil {
 		return fmt.Errorf("write: %w", err)
+	}
+
+	return nil
+}
+
+// MoveNew moves the file at src to dst, unless there is a file at dst,
+// also one made meanwhile by another program: then it returns an error
+// that is fs.ErrExist. A file another program has open for a moment is
+// tried again, as Write does. How the file is moved without replacing one
+// is moveNew's, of each system.
+func MoveNew(src, dst string) error {
+	err := replace(src, dst, replaceTries, moveNew, busy, time.Sleep)
+	if err != nil {
+		return fmt.Errorf("move: %w", err)
 	}
 
 	return nil

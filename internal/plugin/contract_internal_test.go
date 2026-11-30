@@ -93,3 +93,53 @@ func TestG1000AsksWhileFresh(t *testing.T) {
 			between, routeserver.G1000Fresh)
 	}
 }
+
+// number is the script's constant of a number named name: see numberRE.
+func number(t *testing.T, path, name string) int {
+	t.Helper()
+
+	for _, match := range numberRE.FindAllStringSubmatch(script(t, path), -1) {
+		if match[1] != name {
+			continue
+		}
+
+		n, err := strconv.Atoi(match[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return n
+	}
+
+	t.Fatalf("%s: no %s", path, name)
+
+	return 0
+}
+
+// The EFB app tells that a G1000 loads the routes by its requests: after
+// a flight has started, it asks for its first route only once the G1000
+// plugin asked, so as not to send one the G1000 is about to load.
+func TestEFBWaitsForG1000(t *testing.T) {
+	t.Parallel()
+
+	g1000 := number(t, g1000Script, "AFTER_START_MS")
+	efb := number(t, efbScript, "AFTER_START_MS")
+
+	if efb <= g1000 {
+		t.Errorf("the EFB asks %d ms after a flight's start, not after the G1000's %d ms",
+			efb, g1000)
+	}
+}
+
+// The EFB waits for an answer to open VATSIM's or SimBrief's page as long
+// as the route server takes a form as being opened.
+func TestEFBWaitsForOpening(t *testing.T) {
+	t.Parallel()
+
+	efb := number(t, efbScript, "OPEN_MS")
+
+	if want := int(routeserver.OpeningFor.Milliseconds()); efb < want {
+		t.Errorf("the EFB waits %d ms for a page to open, not the route server's %d ms",
+			efb, want)
+	}
+}

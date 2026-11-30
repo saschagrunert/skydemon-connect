@@ -16,6 +16,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
 const (
@@ -428,7 +430,9 @@ func appendPoint(points []Point, pt Point) []Point {
 
 // samePosition reports whether a and b are at the same position, as
 // SkyDemon saves it.
-func samePosition(a, b Point) bool { return Position(a.Lat, a.Lon) == Position(b.Lat, b.Lon) }
+func samePosition(a, b Point) bool {
+	return flightplan.Position(a.Lat, a.Lon) == flightplan.Position(b.Lat, b.Lon)
+}
 
 // pseudo reports whether f, of the ident, is no point to fly to: the top
 // of climb or of descent, a position (ltlg) of the ident TOC or TOD, or
@@ -468,23 +472,6 @@ const (
 	typeAerodrome = "Aerodrome"
 	typeRadioAid  = "RadioAid"
 	typeUnknown   = "Unknown"
-)
-
-// What SkyDemon's route is written with, see FlightPlan, in the shape of
-// the routes SkyDemon saves. CONFIRMED to open in SkyDemon and show the
-// route: a great-circle route from an aerodrome, its legs RhumbLineRoute
-// with LevelChange="B", ReferencedAirfields at its end, Rules="Ifr", the
-// level in feet, no AircraftReference and no CruiseProfile. CONFIRMED as
-// SkyDemon writes it: an aircraft's AircraftReference, Name then
-// Registration, the first element of DivelementsFlightPlanner, before
-// PrimaryRoute; not yet tried in SkyDemon with an aircraft found there.
-// UNCONFIRMED: how SkyDemon writes a flight level, so feet are written,
-// always, also above the transition altitude.
-const (
-	courseType  = "GreatCircle"
-	levelChange = "B"
-	rulesIFR    = "Ifr"
-	rulesVFR    = "Vfr"
 )
 
 // toType is SkyDemon's type of a fix of SimBrief's type: apt an

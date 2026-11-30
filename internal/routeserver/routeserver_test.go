@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -66,14 +67,14 @@ func get(t *testing.T, s http.Handler, host, path, origin string) *httptest.Resp
 	return rec
 }
 
-func decode(t *testing.T, rec *httptest.ResponseRecorder) routeserver.Route {
+func decode(t *testing.T, rec *httptest.ResponseRecorder) route.Route {
 	t.Helper()
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
 
-	var r routeserver.Route
+	var r route.Route
 
 	err := json.Unmarshal(rec.Body.Bytes(), &r)
 	if err != nil {
@@ -186,21 +187,21 @@ func TestRouteLoads(t *testing.T) {
 	s := routeserver.New(dir, plugin, l)
 	r := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
 
-	da40 := routeserver.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
+	da40 := route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
 	if r.Aircraft != da40 || r.CruiseProfile != "55 %" || r.FuelUnit != "L" || r.FuelUnitAssumed ||
 		len(r.Loads) != 7 ||
-		r.Loads[0] != (routeserver.Load{Name: "Main Fuel Tank", Fuel: true, Amount: 74}) ||
-		r.Loads[5] != (routeserver.Load{Name: "Baggage", Fuel: false, Amount: 12.5}) {
+		r.Loads[0] != (route.Load{Name: "Main Fuel Tank", Fuel: true, Amount: 74}) ||
+		r.Loads[5] != (route.Load{Name: "Baggage", Fuel: false, Amount: 12.5}) {
 		t.Fatalf("route %+v", r)
 	}
 
 	if p := r.Performance; p == nil || p.Cruise != "55 %" || len(p.Entries) != 17 ||
-		p.Entries[1] != (routeserver.CruiseEntry{LevelFt: 2000, Kt: 108, Burn: 13.8}) ||
+		p.Entries[1] != (route.CruiseEntry{LevelFt: 2000, Kt: 108, Burn: 13.8}) ||
 		p.DescentFpm != 700 || p.TaxiFuel != 8 {
 		t.Errorf("performance %+v", r.Performance)
 	}
 
-	rewrite := func(old, replacement string, mod time.Time) routeserver.Route {
+	rewrite := func(old, replacement string, mod time.Time) route.Route {
 		t.Helper()
 
 		b, err := os.ReadFile(path)
@@ -255,24 +256,22 @@ func TestRouteAircraftFile(t *testing.T) {
 
 	l, out := testutil.Logger()
 	s := routeserver.New(routes, plugin, l)
-	route := func() routeserver.Route {
+	fetch := func() route.Route {
 		t.Helper()
 
 		return decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
 	}
 
-	notFound := `aircraft "Diamond DA40D" (D-EXXX) not found in ` + aircraft
-	if r := route(); r.Aircraft.Type != "" || r.Performance != nil ||
-		!strings.Contains(out.String(), notFound) {
-		t.Fatalf("without the file: %+v\n%s", r, out.String())
+	if r := fetch(); r.Aircraft.Type != "" || r.Performance != nil || !r.FuelUnitAssumed {
+		t.Fatalf("without the file: %+v", r)
 	}
 
 	// Added: the folder changed.
 	file := copyRoute(t, aircraft, "Diamond DA40D (D-EXXX).aircraft", now)
 	touch(t, aircraft, now.Add(time.Second))
 
-	da40 := routeserver.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
-	if r := route(); r.Aircraft != da40 || r.Performance == nil || r.Performance.Cruise != "55 %" ||
+	da40 := route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
+	if r := fetch(); r.Aircraft != da40 || r.Performance == nil || r.Performance.Cruise != "55 %" ||
 		r.FuelUnitAssumed || !r.Loads[0].Fuel {
 		t.Errorf("route %+v", r)
 	}
@@ -296,7 +295,7 @@ func TestRouteAircraftFile(t *testing.T) {
 
 	touch(t, file, now.Add(2*time.Second))
 
-	if r := route(); r.Aircraft.Type != "DA42" {
+	if r := fetch(); r.Aircraft.Type != "DA42" {
 		t.Errorf("changed: %+v", r.Aircraft)
 	}
 
@@ -310,10 +309,9 @@ func TestRouteAircraftFile(t *testing.T) {
 
 	touch(t, file, now.Add(3*time.Second))
 
-	gone := `aircraft D-EXXX has no cruise profile "55 %", using "Eco" instead`
-	if r := route(); r.Performance == nil || r.Performance.Cruise != "Eco" ||
-		len(r.Performance.Entries) == 0 || !strings.Contains(out.String(), gone) {
-		t.Errorf("profile gone: %+v\n%s", r.Performance, out.String())
+	if r := fetch(); r.Performance == nil || r.Performance.Cruise != "Eco" ||
+		len(r.Performance.Entries) == 0 {
+		t.Errorf("profile gone: %+v", r.Performance)
 	}
 }
 
@@ -843,8 +841,10 @@ func TestNoRoute(t *testing.T) {
 		t.Errorf("status %d: %s", rec.Code, rec.Body)
 	}
 
-	if !strings.Contains(out.String(), "broken.FLIGHTPLAN: parse: no PrimaryRoute") {
-		t.Errorf("log:\n%s", out.String())
+	_, err = s.VATSIM(time.Now())
+	if !errors.Is(err, routeserver.ErrUnreadable) ||
+		!strings.Contains(err.Error(), "broken.FLIGHTPLAN") {
+		t.Errorf("VATSIM: %v", err)
 	}
 
 	folder := filepath.Join(dir, "missing")
@@ -950,12 +950,14 @@ func TestTooBig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	l, out := testutil.Logger()
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	if rec := get(t, s, routeserver.Addr, "/route", coui); rec.Code != http.StatusNotFound {
+		t.Errorf("status %d", rec.Code)
+	}
 
-	s := routeserver.New(dir, plugin, l)
-	if rec := get(t, s, routeserver.Addr, "/route", coui); rec.Code != http.StatusNotFound ||
-		!strings.Contains(out.String(), "larger than 1 MiB") {
-		t.Errorf("status %d, log %q", rec.Code, out.String())
+	_, err = s.VATSIM(time.Now())
+	if !errors.Is(err, routeserver.ErrTooBig) || !errors.Is(err, routeserver.ErrUnreadable) {
+		t.Errorf("VATSIM: %v", err)
 	}
 }
 
@@ -1259,7 +1261,7 @@ func TestWatch(t *testing.T) {
 
 		go func() {
 			s.Watch(ctx, time.Second, active.Load,
-				func(r *routeserver.Route) { got = append(got, r.Name) })
+				func(r *route.Route) { got = append(got, r.Name) })
 			close(done)
 		}()
 
@@ -1308,7 +1310,7 @@ func TestCruiseMissing(t *testing.T) {
 		{"D-EXXX", "", "Eco", `the route names no cruise profile of aircraft D-EXXX, using "Eco" instead`},
 	} {
 		plan := &flightplan.Route{
-			Aircraft:      flightplan.Aircraft{Registration: tc.reg},
+			Aircraft:      route.Aircraft{Registration: tc.reg},
 			CruiseProfile: tc.profile,
 			Performance:   &flightplan.Performance{Cruise: tc.used, CruiseMissing: true},
 		}

@@ -5,13 +5,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
-	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -101,8 +99,8 @@ func TestOpenAIPNamer(t *testing.T) {
 
 		// Names kept come from the disk only: none yet.
 		if namer != nil {
-			kept := namer.Kept([]routeserver.Point{{Lat: 50, Lon: 8, Type: "ReportingPoint"}})
-			if len(kept) != 1 || kept[0] != (routeserver.Name{}) {
+			kept := namer.Kept([]route.Point{{Lat: 50, Lon: 8, Type: "ReportingPoint"}})
+			if len(kept) != 1 || kept[0] != (route.Name{}) {
 				t.Errorf("kept %+v", kept)
 			}
 		}
@@ -115,27 +113,6 @@ func TestOpenAIPNamer(t *testing.T) {
 	}
 }
 
-// openAIP's names reach the route server as from openAIP, for the EFB
-// to credit; a point openAIP has nothing at as from nowhere.
-func TestNamesOf(t *testing.T) {
-	t.Parallel()
-
-	got := namesOf([]openaip.Name{
-		{Name: "ECHO (EDQD)", Ident: "E", Code: ""},
-		{Name: "FRANKFURT/MAIN", Ident: "EDDF", Code: "EDDF"},
-		{Name: "", Ident: "", Code: ""},
-	})
-
-	want := []routeserver.Name{
-		{Name: "ECHO (EDQD)", Ident: "E", Code: "", From: routeserver.FromOpenAIP},
-		{Name: "FRANKFURT/MAIN", Ident: "EDDF", Code: "EDDF", From: routeserver.FromOpenAIP},
-		{Name: "", Ident: "", Code: "", From: ""},
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("%+v", got)
-	}
-}
-
 // Without a namer the routes go out without names.
 func TestNamerOf(t *testing.T) {
 	t.Parallel()
@@ -145,8 +122,8 @@ func TestNamerOf(t *testing.T) {
 		t.Error("a namer without one")
 	}
 
-	want := &routeserver.Namer{Names: nil, Kept: nil}
-	env.namer = func(*log.Logger) *routeserver.Namer { return want }
+	want := &route.Namer{Names: nil, Kept: nil}
+	env.namer = func(*log.Logger) *route.Namer { return want }
 
 	if namerOf(env, testutil.Log(t)) != want {
 		t.Error("not env's namer")

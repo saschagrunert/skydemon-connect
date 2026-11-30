@@ -29,11 +29,13 @@ defaults:
   run:
     shell: bash
 
-# The toolchain line of go.mod, which tools/go.mod repeats (make
-# verify-tidy checks that they agree), is the Go every job uses, locally
-# too: a current stable release, so that the binary does not ship a
-# standard library with known vulnerabilities. Dependabot doesn't bump it;
-# a failing weekly govulncheck is the signal to bump it and release.
+# The toolchain line of go.mod, which tools/go.mod repeats, is the Go
+# every job uses, locally too: setup-go installs it and exports
+# GOTOOLCHAIN=local, which overrides the Makefile's, so make verify-tidy
+# checks that both files agree and that go is that version. It is a
+# current stable release, so that the binary does not ship a standard
+# library with known vulnerabilities. Dependabot doesn't bump it; a
+# failing weekly govulncheck is the signal to bump it and release.
 # Caching is off: the suite takes seconds, the main module has no
 # dependencies, and the tools module is small.
 
@@ -64,6 +66,10 @@ jobs:
         with:
           persist-credentials: false
       - run: make verify-format
+        env:
+          CONTAINER_RUNTIME: docker
+      # The plugin's JavaScript and its tests, with the pinned ESLint.
+      - run: make lint-js
         env:
           CONTAINER_RUNTIME: docker
 

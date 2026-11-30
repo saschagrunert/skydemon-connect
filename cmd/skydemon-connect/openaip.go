@@ -1,17 +1,15 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 const (
@@ -87,7 +85,7 @@ func openAIPNamer(
 	getenv func(string) string,
 	airports func() []position.Airport,
 	l *log.Logger,
-) *routeserver.Namer {
+) *route.Namer {
 	key, from, err := openAIPKey(dir, getenv)
 
 	switch {
@@ -119,45 +117,7 @@ func openAIPNamer(
 
 	n := openaip.NewNamer(openaip.New(key, userAgent()), kept, airports, l)
 
-	return &routeserver.Namer{
-		Names: func(app, ctx context.Context, points []routeserver.Point) (
-			[]routeserver.Name, time.Duration,
-		) {
-			names, wait := n.Names(app, ctx, pointsOf(points))
-
-			return namesOf(names), wait
-		},
-		Kept: func(points []routeserver.Point) []routeserver.Name {
-			return namesOf(n.Kept(pointsOf(points)))
-		},
-	}
-}
-
-// pointsOf are a route's points as openAIP names them.
-func pointsOf(points []routeserver.Point) []openaip.Point {
-	out := make([]openaip.Point, 0, len(points))
-	for _, p := range points {
-		out = append(out, openaip.Point{Lat: p.Lat, Lon: p.Lon, Type: p.Type})
-	}
-
-	return out
-}
-
-// namesOf are openAIP's names as the route server takes them.
-func namesOf(names []openaip.Name) []routeserver.Name {
-	out := make([]routeserver.Name, 0, len(names))
-	for _, name := range names {
-		from := ""
-		if name.Name != "" {
-			from = routeserver.FromOpenAIP
-		}
-
-		out = append(out, routeserver.Name{
-			Name: name.Name, Ident: name.Ident, Code: name.Code, From: from,
-		})
-	}
-
-	return out
+	return &route.Namer{Names: n.Names, Kept: n.Kept}
 }
 
 // airportsOf are the sim's airports the forms keep, nil without.

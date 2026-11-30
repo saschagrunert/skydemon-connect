@@ -1,0 +1,129 @@
+package ident
+
+import (
+	"strings"
+	"testing"
+	"unicode"
+)
+
+func TestIdentOf(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, want string }{
+		{"ECHO", "E"},
+		{"NOVEMBER 1", "N1"},
+		{"Sierra 2", "S2"},
+		{"WHISKY-1", "W1"},
+		{"X-RAY", "X"},
+		{"ALFA BRAVO", "AB"},
+		{"AUTOKINO", "AUTOK"},
+		{"KREUZUNG", "KREUZ"},
+		{"D", "D"},
+		{"Mühlwiese", "MUHLW"},
+		{"ÄÖÜ ß", "AOUSS"},
+		{"Žatec", "ZATEC"},
+		// Romanian's comma below, Icelandic's eth, the Baltic languages'
+		// macrons, dots, ogoneks and cedillas, Maltese's dots and h.
+		{"Brașov", "BRASO"},
+		{"ȘȚ șț", "STST"},
+		{"Ðð", "DD"},
+		{"Āā Ēē Īī Ūū", "AAEEI"},
+		{"Ėė Įį Ųų", "EEIIU"},
+		{"Ģģ Ķķ Ļļ Ņņ", "GGKKL"},
+		{"Ħħ Ġġ Ċċ", "HHGGC"},
+		{"Ķekava", "KEKAV"},
+		{"Ħamrun", "HAMRU"},
+		// Japanese's macrons, Vietnamese's, Esperanto's, Sami's, Welsh's
+		// and Azerbaijani's letters.
+		{"Ōsaka", "OSAKA"},
+		{"Hà Nội", "HANOI"},
+		{"Đà Nẵng", "DANAN"},
+		{"ĉĝĥĵŝŭ", "CGHJS"},
+		{"Ŋŧ Ŵŷ", "NTWY"},
+		{"Gəncə", "GANCA"},
+		// Transliterations' dots and lines below, e.g. of Arabic names.
+		{"Ḩalab", "HALAB"},
+		{"Ṣūr", "SUR"},
+		{"Ẕẖ", "ZH"},
+		{"AUTOBAHNKREUZ 3", "AUTO3"},
+		{"TOWER 12", "TOW12"},
+		{"ECHO (EDQD)", "E"},
+		{"(ONLY)", ""},
+		{"---", ""},
+		{"", ""},
+	} {
+		if got := identOf(tc.name); got != tc.want {
+			t.Errorf("identOf(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+
+		if got := identOf(tc.name); got != "" && !Valid(got) {
+			t.Errorf("identOf(%q) = %q, not an ident", tc.name, got)
+		}
+	}
+}
+
+// Each letter of Latin alphabets, U+00C0 to U+024F and U+1E00 to U+1EFF,
+// folds to A-Z once upper case, as identOf has it, but those listed:
+// letters that are none of A-Z, which an ident leaves out.
+func TestFoldLatin(t *testing.T) {
+	t.Parallel()
+
+	// By the capital where there is one, e.g. Ƣ for ƣ.
+	unfolded := "ĸƄƍƔƛƜƢƧƩƪƱƷƸƺƻƼƾǶǷǀǁǂǃǮȜȸȹɁɅẟ"
+
+	for _, block := range [][2]rune{{0x00C0, 0x024F}, {0x1E00, 0x1EFF}} {
+		for r := block[0]; r <= block[1]; r++ {
+			if !unicode.IsLetter(r) {
+				continue
+			}
+
+			upper := strings.ToUpper(string(r))
+			got := fold(upper)
+			azOnly := strings.IndexFunc(got, func(c rune) bool { return c < 'A' || c > 'Z' }) < 0
+			listed := strings.Contains(unfolded, upper) || strings.ContainsRune(unfolded, r)
+
+			if azOnly == listed {
+				t.Errorf("%U %c: folds to %q, listed as unfolded: %v", r, r, got, listed)
+			}
+		}
+	}
+}
+
+// A letter an ident leaves out is one that folds to none of A-Z, outside
+// brackets; digits and marks are no letters.
+func TestDropsLetter(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"Bühl", false},
+		{"Ærø 2", false},
+		{"Ḩalab", false},
+		{"Ɣana", true},
+		{"Тестово", true},
+		{"ĸ", true},
+		{"Bühl (Ɣ)", false},
+		{"A-1 ·", false},
+		{"", false},
+	} {
+		if got := DropsLetter(tc.name); got != tc.want {
+			t.Errorf("DropsLetter(%q) = %v", tc.name, got)
+		}
+	}
+}
+
+func TestClean(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, want string }{
+		{"  ECHO\t\n 1 ", "ECHO 1"},
+		{"A\x00B\u200bC", "ABC"},
+		{strings.Repeat("A", 50), strings.Repeat("A", maxName)},
+	} {
+		if got := Clean(tc.name); got != tc.want {
+			t.Errorf("Clean(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

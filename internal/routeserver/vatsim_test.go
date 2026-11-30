@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
@@ -193,7 +194,7 @@ func TestVATSIMOpens(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		browser := &opener{}
-		s, out := vatsimServer(t, true, browser)
+		s, _ := vatsimServer(t, true, browser)
 
 		rec := request(t, s, http.MethodPost, coui, file())
 		if rec.Code != http.StatusNoContent ||
@@ -221,10 +222,6 @@ func TestVATSIMOpens(t *testing.T) {
 		if rec := request(t, s, http.MethodPost, "", file()); rec.Code != http.StatusNoContent ||
 			browser.count() != 2 {
 			t.Errorf("later: %d, opened %d", rec.Code, browser.count())
-		}
-
-		if !strings.Contains(out.String(), "VATSIM's flight plan form opened") {
-			t.Errorf("log:\n%s", out.String())
 		}
 	})
 }
@@ -532,12 +529,12 @@ func TestVATSIMAnotherAircraft(t *testing.T) {
 // Bonn-Hangelar's and the Noervenich VOR's with their codes, a reporting
 // point's and Dueren-Huertgenwald's, a strip without an ICAO code, with
 // idents made up from the names, which are no codes.
-func bonnNames(n int) []routeserver.Name {
-	names := make([]routeserver.Name, n)
-	names[1] = routeserver.Name{Name: "BONN-HANGELAR", Ident: "EDKB", Code: "EDKB"}
-	names[3] = routeserver.Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
-	names[5] = routeserver.Name{Name: "DUEREN-HUERTGENWALD", Ident: "DUERE", Code: ""}
-	names[6] = routeserver.Name{Name: "NOERVENICH", Ident: "NVO", Code: "NVO"}
+func bonnNames(n int) []route.Name {
+	names := make([]route.Name, n)
+	names[1] = route.Name{Name: "BONN-HANGELAR", Ident: "EDKB", Code: "EDKB"}
+	names[3] = route.Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
+	names[5] = route.Name{Name: "DUEREN-HUERTGENWALD", Ident: "DUERE", Code: ""}
+	names[6] = route.Name{Name: "NOERVENICH", Ident: "NVO", Code: "NVO"}
 
 	return names
 }
@@ -547,12 +544,12 @@ func bonnNames(n int) []routeserver.Name {
 func formRoute(t *testing.T, form string) string {
 	t.Helper()
 
-	_, route, ok := strings.Cut(form, "&route=")
-	if !ok || strings.Contains(route, "&") {
+	_, field, ok := strings.Cut(form, "&route=")
+	if !ok || strings.Contains(field, "&") {
 		t.Fatalf("no route last in %s", form)
 	}
 
-	return strings.ReplaceAll(route, "+", " ")
+	return strings.ReplaceAll(field, "+", " ")
 }
 
 // The form's route names a point by the code openAIP gave, an airport's
@@ -596,8 +593,8 @@ func TestVATSIMCodes(t *testing.T) {
 
 		startNaming(t, s, func(
 			_, ctx context.Context,
-			points []routeserver.Point,
-		) ([]routeserver.Name, time.Duration) {
+			points []route.Point,
+		) ([]route.Name, time.Duration) {
 			select {
 			case <-release:
 			case <-ctx.Done():
@@ -666,16 +663,16 @@ func TestVATSIMKeptCodes(t *testing.T) {
 			browser := &opener{}
 			s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
 			s.SetForms(airports, browser.open)
-			s.SetNamer(&routeserver.Namer{
+			s.SetNamer(&route.Namer{
 				Names: func(
 					_, _ context.Context,
-					_ []routeserver.Point,
-				) ([]routeserver.Name, time.Duration) {
+					_ []route.Point,
+				) ([]route.Name, time.Duration) {
 					t.Error("named, not kept")
 
 					return nil, 0
 				},
-				Kept: func(points []routeserver.Point) []routeserver.Name {
+				Kept: func(points []route.Point) []route.Name {
 					names := bonnNames(len(points))
 					names[0].Code = "EDKA"
 
@@ -781,7 +778,7 @@ func TestVATSIMNoFolder(t *testing.T) {
 	}
 }
 
-// A form being opened for longer than openingFor, as by a browser that
+// A form being opened for longer than OpeningFor, as by a browser that
 // never came up, holds up the next request no more; the one before, done
 // late, then leaves the state to the one opening it now.
 func TestBeingOpenedStale(t *testing.T) {

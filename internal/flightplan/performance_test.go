@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // The route's aircraft says what a flight plan needs of it; one only
@@ -24,7 +25,7 @@ func TestParseEquipment(t *testing.T) {
 
 	r = parseFile(t, "Bonn-Hangelar round.flightplan")
 	if r.Equipment != (flightplan.Equipment{}) || r.Performance != nil ||
-		r.Aircraft != (flightplan.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: ""}) {
+		r.Aircraft != (route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: ""}) {
 		t.Errorf("aircraft %+v, equipment %+v", r.Aircraft, r.Equipment)
 	}
 
@@ -50,7 +51,7 @@ func TestParseEquipment(t *testing.T) {
 func TestCruiseAt(t *testing.T) {
 	t.Parallel()
 
-	p := &flightplan.Performance{Entries: []flightplan.CruiseEntry{
+	p := &flightplan.Performance{Entries: []route.CruiseEntry{
 		{LevelFt: 2000, Kt: 100, Burn: 20},
 		{LevelFt: 4000, Kt: 120, Burn: 30},
 	}}

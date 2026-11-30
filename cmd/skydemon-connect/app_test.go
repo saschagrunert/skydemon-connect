@@ -20,7 +20,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -32,7 +32,7 @@ func TestOpenOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer outs.shutdown(&sync.WaitGroup{}, testutil.Log(t))
+	defer outs.shutdown(&sync.WaitGroup{}, nil, testutil.Log(t))
 
 	if len(outs.targets) == 0 || outs.UDP == nil || outs.Serial != nil {
 		t.Errorf("targets %v, udp %v, serial %v", outs.targets, outs.UDP, outs.Serial)
@@ -50,7 +50,7 @@ func TestOpenOutputsNamesOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer outs.shutdown(&sync.WaitGroup{}, l)
+	defer outs.shutdown(&sync.WaitGroup{}, nil, l)
 
 	if want := "udp: tablet.invalid:49002, no target yet (resolving names)\n"; !strings.HasSuffix(
 		out.String(), want) {
@@ -106,8 +106,9 @@ func TestStartWatchedOpenedMSFS(t *testing.T) {
 	})
 }
 
-// fakeMSFS is an MSFS opened to be watched, exited or not.
-type fakeMSFS struct{ exited bool }
+// fakeMSFS is an MSFS opened to be watched, exited or not, whose watch
+// gave up or not.
+type fakeMSFS struct{ exited, gaveUp bool }
 
 func (m fakeMSFS) UntilExits(ctx context.Context, _ *log.Logger) (context.Context, bool) {
 	if !m.exited {
@@ -121,6 +122,45 @@ func (m fakeMSFS) UntilExits(ctx context.Context, _ *log.Logger) (context.Contex
 }
 
 func (m fakeMSFS) Exited() bool { return m.exited }
+
+func (m fakeMSFS) GaveUp() bool { return m.gaveUp }
+
+// An -auto start whose watch of MSFS gave up quits as the SimConnect
+// session ends: else the copy MSFS started would outlive it.
+func TestStartWatchedGaveUp(t *testing.T) {
+	t.Parallel()
+
+	ended := func(ctx context.Context, _ *log.Logger, h simconnect.Handlers) {
+		h.Ended()
+		<-ctx.Done()
+	}
+
+	for _, gaveUp := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			c := flags(t, "-udp", "127.0.0.1", "-auto")
+			c.msfs = fakeMSFS{exited: false, gaveUp: gaveUp}
+
+			r, err := startWatched(t.Context(), c, ended, nil, testutil.Log(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.stop()
+
+			synctest.Wait()
+
+			select {
+			case <-r.quit:
+				if !gaveUp {
+					t.Error("quit as the session ended, while MSFS is watched")
+				}
+			default:
+				if gaveUp {
+					t.Error("no quit as the session ended, with the watch given up")
+				}
+			}
+		})
+	}
+}
 
 // An -auto start whose MSFS closed, while it waited for another copy or
 // before, doesn't start, and says so in a log of its own; one whose MSFS
@@ -336,13 +376,17 @@ func TestRunInputTraffic(t *testing.T) {
 func TestSessionEndQuits(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct{ auto, watched, want bool }{
-		{false, false, false},
-		{true, false, true},
-		{true, true, false}, // MSFS's own exit ends the app
+	for _, tc := range []struct{ auto, watched, gaveUp, want bool }{
+		{false, false, false, false},
+		{false, true, true, false},
+		{true, false, false, true},
+		{true, true, false, false}, // MSFS's own exit ends the app
+		{true, true, true, true},   // but no longer
 	} {
-		if got := sessionEndQuits(tc.auto, tc.watched); got != tc.want {
-			t.Errorf("sessionEndQuits(auto %v, watched %v) = %v", tc.auto, tc.watched, got)
+		gaveUp := func() bool { return tc.gaveUp }
+		if got := sessionEndQuits(tc.auto, tc.watched, gaveUp)(); got != tc.want {
+			t.Errorf("sessionEndQuits(auto %v, watched %v, gave up %v) = %v",
+				tc.auto, tc.watched, tc.gaveUp, got)
 		}
 	}
 }
@@ -364,7 +408,7 @@ func TestStartFeedQuit(t *testing.T) {
 			r, err := startFeed(
 				t.Context(),
 				c,
-				input{sim: sim, quitOnSessionEnd: quits},
+				input{sim: sim, quitOnSessionEnd: func() bool { return quits }},
 				testutil.Log(t),
 			)
 			if err != nil {
@@ -469,9 +513,9 @@ func TestStartFeedRoutesGTN(t *testing.T) {
 			<-ctx.Done()
 		}
 		routes := func(ctx context.Context, _ *config, links routeLinks, _ *log.Logger) {
-			links.gtn.SetRoute(&routeserver.Route{
+			links.gtn.SetRoute(&route.Route{
 				ID: "1", Name: "Treviso", LevelFt: 0, VFR: true,
-				Points: []routeserver.Point{
+				Points: []route.Point{
 					{Lat: 45.6484, Lon: 12.1944, Aerodrome: true},
 					{Lat: 45.4, Lon: 11.85, Aerodrome: false},
 				},
@@ -535,6 +579,112 @@ func TestStopWaitsOnce(t *testing.T) {
 	})
 }
 
+// As Windows ends the session, from the tray or the console, the end
+// waits sessionEndWait at most, which the routes are told, also when it
+// comes as an end for another reason already waits, e.g. MSFS closing as
+// the session ends; a stop after it waits no more.
+func TestEndSessionWaitsLess(t *testing.T) {
+	t.Parallel()
+
+	conn := testutil.ListenUDP(t)
+
+	for _, from := range []string{"tray", "console", "tray after a stop", "console after a stop"} {
+		synctest.Test(t, func(t *testing.T) {
+			stuck := make(chan struct{})
+			defer close(stuck)
+
+			var told atomic.Bool
+
+			routes := func(ctx context.Context, _ *config, _ routeLinks, _ *log.Logger) {
+				<-ctx.Done()
+				<-endingOf(ctx)
+				told.Store(sessionEnding(ctx))
+				<-stuck
+			}
+
+			c := flags(t, "-udp", conn.LocalAddr().String(), "-routes", t.TempDir())
+
+			parent, ending := withEnding(t.Context())
+
+			parent, cancel := context.WithCancelCause(parent)
+			defer cancel(nil)
+
+			r, err := startFeed(parent, c, input{sim: idleSim, routes: routes},
+				testutil.Log(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			stopped := make(chan struct{})
+
+			if strings.HasSuffix(from, "after a stop") {
+				go func() {
+					r.stop()
+					close(stopped)
+				}()
+
+				time.Sleep(time.Second)
+			} else {
+				close(stopped)
+			}
+
+			start := time.Now()
+
+			if strings.HasPrefix(from, "tray") {
+				r.endSession()
+			} else {
+				ending.signal()
+				cancel(errSessionEnd)
+				r.stop()
+			}
+
+			r.stop()
+			<-stopped
+
+			if took := time.Since(start); took != sessionEndWait || !told.Load() {
+				t.Errorf("%s: the end took %v, want %v; routes told %v",
+					from, took, sessionEndWait, told.Load())
+			}
+		})
+	}
+}
+
+// waitFor waits sessionEndWait at most once ending is closed, but not
+// longer than it was to wait anyway.
+func TestWaitForEnding(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		wait, endAfter, want time.Duration
+	}{
+		{wait: 10 * time.Second, endAfter: time.Second, want: time.Second + sessionEndWait},
+		{wait: 10 * time.Second, endAfter: 8 * time.Second, want: 10 * time.Second},
+		{wait: shutdownWait, endAfter: 0, want: shutdownWait},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var work sync.WaitGroup
+
+			stuck := make(chan struct{})
+			defer close(stuck)
+
+			work.Go(func() { <-stuck })
+
+			ending := make(chan struct{})
+
+			time.AfterFunc(tc.endAfter, func() { close(ending) })
+
+			start := time.Now()
+
+			waitFor(&work, tc.wait, ending, "work", testutil.Log(t))
+
+			if took := time.Since(start); took != tc.want {
+				t.Errorf("wait %v, ending after %v: took %v, want %v",
+					tc.wait, tc.endAfter, took, tc.want)
+			}
+		})
+	}
+}
+
 // fakeOutput is a UDP and serial output that records being closed.
 type fakeOutput struct{ closed atomic.Bool }
 
@@ -584,7 +734,7 @@ func TestShutdownGivesUp(t *testing.T) {
 			}
 		}()
 
-		outs.shutdown(&work, l)
+		outs.shutdown(&work, nil, l)
 
 		if took := time.Since(start); took != shutdownWait {
 			t.Errorf("shutdown took %v, want %v", took, shutdownWait)

@@ -1,18 +1,17 @@
 package simbrief
 
 import (
-	"bytes"
-	"encoding/xml"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
-	"math"
+	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 const (
@@ -25,92 +24,42 @@ const (
 	maxCopies = 99
 	// maxOwnFile is far more than a route this package writes.
 	maxOwnFile = 4 << 20
-	// declaration starts SkyDemon's files.
-	declaration = `<?xml version="1.0" encoding="utf-8"?>` + "\n"
+	// asideLen is how many random letters and digits name a file moved
+	// aside, see replaceOwn.
+	asideLen = 8
 )
 
 // errNoFreeName: every name up to maxCopies holds another file.
 var errNoFreeName = errors.New("no free file name")
 
-// FlightPlan is p as SkyDemon's .flightplan, for aircraft a, nil for none,
-// from p's first point at its cruise altitude, as SkyDemon writes one:
-//
-//	<PrimaryRoute CourseType="GreatCircle" Start="N505157.30 E0070833.90" StartType="Aerodrome" Level="2300" Rules="Ifr">
-//	  <RhumbLineRoute To="N504921.60 E0063811.50" ToType="RadioAid" Level="2300" LevelChange="B" />
-//
-// See ofp.go for what of it is CONFIRMED to open in SkyDemon.
-func FlightPlan(p *Plan, a *flightplan.Aircraft) []byte {
-	var b bytes.Buffer
-
-	level := strconv.Itoa(p.LevelFt)
-
-	b.WriteString(declaration + "<DivelementsFlightPlanner>\n")
+// FlightPlan is p as SkyDemon's .flightplan, for
+// aircraft a, nil for none, from p's first point at its cruise altitude,
+// each leg at it too. See flightplan.Format for what of it is CONFIRMED
+// to open in SkyDemon.
+func FlightPlan(p *Plan, a *route.Aircraft) []byte {
+	r := flightplan.Route{
+		Points:           make([]flightplan.Point, 0, len(p.Points)),
+		LevelFt:          p.LevelFt,
+		VFR:              p.VFR,
+		AircraftReferred: a != nil,
+	}
 
 	if a != nil {
-		b.WriteString(`  <AircraftReference Name="` + attr(a.Name) + `" Registration="` +
-			attr(a.Registration) + `" />` + "\n")
+		r.Aircraft = *a
 	}
 
-	rules := rulesIFR
-	if p.VFR {
-		rules = rulesVFR
+	for i, pt := range p.Points {
+		level := p.LevelFt
+		if i == 0 {
+			level = 0
+		}
+
+		r.Points = append(r.Points, flightplan.Point{
+			Lat: pt.Lat, Lon: pt.Lon, LevelFt: level, Type: pt.Type,
+		})
 	}
 
-	start := p.Points[0]
-	b.WriteString(`  <PrimaryRoute CourseType="` + courseType + `" Start="` +
-		Position(start.Lat, start.Lon) + `" StartType="` + attr(start.Type) + `" Level="` + level +
-		`" Rules="` + rules + `">` + "\n")
-
-	for _, pt := range p.Points[1:] {
-		b.WriteString(`    <RhumbLineRoute To="` + Position(pt.Lat, pt.Lon) + `" ToType="` +
-			attr(pt.Type) + `" Level="` + level + `" LevelChange="` + levelChange + `" />` + "\n")
-	}
-
-	b.WriteString("    <ReferencedAirfields />\n  </PrimaryRoute>\n</DivelementsFlightPlanner>\n")
-
-	return b.Bytes()
-}
-
-// attr is s escaped for an attribute.
-func attr(s string) string {
-	var b strings.Builder
-
-	_ = xml.EscapeText(&b, []byte(s)) // a Builder never fails
-
-	return b.String()
-}
-
-const (
-	secondsPerDegree = 3600
-	// hundredths: SkyDemon writes seconds to two decimals.
-	hundredths = 100
-	// latDigits and lonDigits are the digits of their degrees.
-	latDigits = 2
-	lonDigits = 3
-)
-
-// Position is lat and lon as SkyDemon writes a position, to the
-// hundredth of a second, e.g. "N505157.30 E0070833.90".
-func Position(lat, lon float64) string {
-	return angle(lat, 'N', 'S', latDigits) + " " + angle(lon, 'E', 'W', lonDigits)
-}
-
-// angle is v in degrees, of degDigits digits, minutes and seconds, after
-// its hemisphere's letter.
-func angle(v float64, pos, neg byte, degDigits int) string {
-	hemisphere := pos
-	if v < 0 {
-		hemisphere, v = neg, -v
-	}
-
-	const perMinute, perDegree = 60 * hundredths, secondsPerDegree * hundredths
-
-	total := int64(math.Round(v * perDegree))
-	deg, rest := total/perDegree, total%perDegree
-	minutes, sec := rest/perMinute, rest%perMinute
-
-	return fmt.Sprintf("%c%0*d%02d%02d.%02d", hemisphere, degDigits, deg, minutes,
-		sec/hundredths, sec%hundredths)
+	return flightplan.Format(&r)
 }
 
 // fileBase is the name of p's file without its extension, e.g. "SimBrief
@@ -135,16 +84,16 @@ func fileBase(p *Plan) string {
 // record, "", nothing is replaced. The file written goes into the
 // record; that failing is ErrNotRecorded, with the file's name: the file
 // is saved. A file made meanwhile by another program is left alone too.
-func Save(dir string, p *Plan, a *flightplan.Aircraft, recordPath string) (string, error) {
+func Save(dir string, p *Plan, a *route.Aircraft, recordPath string) (string, error) {
 	return save(dir, p, a, recordPath, func(string) {})
 }
 
-// save is Save, calling before as a file that isn't there is written:
-// a test's, to make it meanwhile.
+// save is Save, calling before as path is about to be changed, after it
+// was looked at, see writeAs: a test's, to make or change it meanwhile.
 func save(
 	dir string,
 	p *Plan,
-	a *flightplan.Aircraft,
+	a *route.Aircraft,
 	recordPath string,
 	before func(path string),
 ) (string, error) {
@@ -160,7 +109,7 @@ func save(
 
 		path := filepath.Join(dir, name)
 
-		written, err := writeAs(rec.state(path), path, data, before)
+		written, err := writeAs(rec, path, data, before)
 		if err != nil {
 			return "", fmt.Errorf("save %s: %w", name, err)
 		}
@@ -184,18 +133,25 @@ func save(
 	return "", fmt.Errorf("%w for %s in %s", errNoFreeName, base, dir)
 }
 
-// writeAs writes data to path, which holds state, and reports whether it
-// did: not over a file taken, nor over one made just before, before
-// being called as there was none.
-func writeAs(state fileState, path string, data []byte, before func(string)) (bool, error) {
-	switch state {
+// writeAs writes data to path, as rec tells what it holds, and reports
+// whether it did: not over a file taken, nor over one made or changed
+// just before, see replaceOwn. before is called before each step that
+// changes path.
+func writeAs(rec record, path string, data []byte, before func(string)) (bool, error) {
+	switch rec.state(path) {
 	case taken:
 		return false, nil
 	case replaceable:
-		return true, fileio.Write(path, data)
+		return replaceOwn(rec, path, data, before)
 	case absent:
 	}
 
+	return writeFree(path, data, before)
+}
+
+// writeFree writes data to path, which held no file, and reports whether
+// it did: not if a file was made there meanwhile.
+func writeFree(path string, data []byte, before func(string)) (bool, error) {
 	before(path)
 
 	err := fileio.WriteNew(path, data)
@@ -203,7 +159,76 @@ func writeAs(state fileState, path string, data []byte, before func(string)) (bo
 		return false, nil
 	}
 
-	return true, err
+	return err == nil, err
+}
+
+// replaceOwn replaces the file at path, which rec has as written here,
+// with data, and reports whether it did. A route SkyDemon saves at path
+// in the meantime is never replaced: the file is moved aside first, as
+// path.<random>.old, without replacing a file there, and checked again
+// against rec. One that changed since it was looked at goes back, and
+// path counts as taken. Then data goes to path, without replacing a file
+// either: one made there meanwhile keeps the name, and the file moved
+// aside, this program's own as written, goes.
+//
+// Windows can't move a file and check what it moved in one step: a
+// program that opened the file before the move, letting it be moved,
+// could write to it after the check, into the file moved aside, which
+// goes. One that opened it without, as most do, makes the move fail as
+// busy: it is tried again for about a second, then path stays as it is,
+// with an error. A file left aside, e.g. by a crash, is no route: it
+// ends in .old.
+func replaceOwn(rec record, path string, data []byte, before func(string)) (bool, error) {
+	aside := path + "." + strings.ToLower(rand.Text()[:asideLen]) + ".old"
+
+	before(path)
+
+	err := fileio.MoveNew(path, aside)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Deleted meanwhile, e.g. in SkyDemon: a free name.
+		return writeFree(path, data, before)
+	case err != nil:
+		return false, err
+	}
+
+	switch rec.stateOf(path, aside) {
+	case replaceable:
+	case absent:
+		// Gone meanwhile, e.g. taken by a virus scanner: a free name.
+		return writeFree(path, data, before)
+	case taken:
+		return false, putBack(aside, path)
+	}
+
+	before(path)
+
+	err = fileio.WriteNew(path, data)
+
+	switch {
+	case errors.Is(err, fs.ErrExist):
+		_ = os.Remove(aside)
+
+		return false, nil
+	case err != nil:
+		return false, errors.Join(err, putBack(aside, path))
+	}
+
+	_ = os.Remove(aside) // replaced: a virus scanner's may stay, ending in .old
+
+	return true, nil
+}
+
+// putBack moves the file moved aside back to path, without replacing a
+// file made there meanwhile: then it stays aside, as the error says.
+func putBack(aside, path string) error {
+	err := fileio.MoveNew(aside, path)
+	if err != nil {
+		return fmt.Errorf("%s kept as %s: %w", filepath.Base(path), filepath.Base(aside), err)
+	}
+
+	return nil
 }
 
 // Match is the aircraft in SkyDemon's folder of aircraft dir of the
@@ -211,15 +236,15 @@ func writeAs(state fileState, path string, data []byte, before func(string)) (bo
 // first by its file's name. ok is false without, also for no
 // registration or without the folder; the error tells of the files that
 // couldn't be read.
-func Match(dir fs.FS, registration string) (flightplan.Aircraft, bool, error) {
+func Match(dir fs.FS, registration string) (route.Aircraft, bool, error) {
 	want := plainRegistration(registration)
 	if want == "" {
-		return flightplan.Aircraft{}, false, nil
+		return route.Aircraft{}, false, nil
 	}
 
 	all, err := flightplan.AircraftIn(dir)
 	if len(all) == 0 && errors.Is(err, fs.ErrNotExist) {
-		return flightplan.Aircraft{}, false, nil
+		return route.Aircraft{}, false, nil
 	}
 
 	for _, a := range all {
@@ -228,7 +253,7 @@ func Match(dir fs.FS, registration string) (flightplan.Aircraft, bool, error) {
 		}
 	}
 
-	return flightplan.Aircraft{}, false, err
+	return route.Aircraft{}, false, err
 }
 
 // plainRegistration is r without dashes and spaces, in capitals.

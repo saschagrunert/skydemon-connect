@@ -19,7 +19,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // Name is the flight plan's name in the GTN's import list. One fixed file:
@@ -79,7 +79,7 @@ type Writer struct {
 	dir string
 
 	mu       sync.Mutex
-	route    *routeserver.Route
+	route    *route.Route
 	airports []position.Airport
 	// written is the plan last written, "" before the first; kept is set
 	// while it is the plan the file was kept instead of, which a whole
@@ -102,25 +102,11 @@ type Writer struct {
 
 // New returns a Writer into dir.
 func New(dir string, l *log.Logger) *Writer {
-	return &Writer{
-		log:      l,
-		dir:      dir,
-		mu:       sync.Mutex{},
-		route:    nil,
-		airports: nil,
-		written:  "",
-		kept:     false,
-		retry:    nil,
-		retryAt:  time.Time{},
-		retryIn:  retryAfter,
-		retries:  0,
-		failed:   "",
-		closed:   false,
-	}
+	return &Writer{log: l, dir: dir, retryIn: retryAfter}
 }
 
 // SetRoute hands over the newest route.
-func (w *Writer) SetRoute(r *routeserver.Route) {
+func (w *Writer) SetRoute(r *route.Route) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -225,7 +211,7 @@ var identRE = regexp.MustCompile(`F:[A-Z0-9]+,`)
 // moreCodes reports whether the plan at path is r's with more than n
 // airport codes. Only a file of a plan's size is read, not a link: the
 // folder is shared with the PC's other users.
-func moreCodes(path string, r *routeserver.Route, n int) bool {
+func moreCodes(path string, r *route.Route, n int) bool {
 	b, err := readPlan(path)
 	if err != nil {
 		return false
@@ -303,7 +289,7 @@ func (w *Writer) again(n uint64) {
 // every point as F:, an aerodrome found among airports as its code and
 // position, every other point as its position alone. idents are the
 // airports found.
-func GFP(r *routeserver.Route, airports []position.Airport) (string, []string) {
+func GFP(r *route.Route, airports []position.Airport) (string, []string) {
 	parts := make([]string, 0, len(r.Points))
 
 	var idents []string

@@ -44,6 +44,8 @@ func (noMSFS) UntilExits(ctx context.Context, _ *log.Logger) (context.Context, b
 
 func (noMSFS) Exited() bool { return false }
 
+func (noMSFS) GaveUp() bool { return false }
+
 // openMSFS has no MSFS to watch outside Windows.
 func openMSFS() msfsProcess { return noMSFS{} }
 
