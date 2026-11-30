@@ -471,11 +471,12 @@ func TestStartFeedRoutes(t *testing.T) {
 
 			synctest.Wait()
 
-			// The tray's File on VATSIM and Plan in SimBrief, off with
-			// -no-route.
-			if (r.vatsim == nil) != noRoute || (r.simbrief == nil) != noRoute {
-				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v", noRoute, r.vatsim != nil,
-					r.simbrief != nil)
+			// The tray's File on VATSIM, Plan in SimBrief and Save route
+			// for MSFS, off with -no-route.
+			if (r.vatsim == nil) != noRoute || (r.simbrief == nil) != noRoute ||
+				(r.msfsPlan == nil) != noRoute {
+				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v, MSFS %v", noRoute, r.vatsim != nil,
+					r.simbrief != nil, r.msfsPlan != nil)
 			}
 
 			select {

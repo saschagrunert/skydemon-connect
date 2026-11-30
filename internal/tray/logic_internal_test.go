@@ -129,13 +129,15 @@ func TestMenu(t *testing.T) {
 		texts = append(texts, item.text)
 	}
 
-	if !slices.Equal(ids, []int{idVATSIM, idSimBrief, idImport, idMSFS, idLog, idQuit}) {
+	if !slices.Equal(ids,
+		[]int{idVATSIM, idSimBrief, idImport, idMSFSPlan, idMSFS, idLog, idQuit}) {
 		t.Errorf("command IDs %v", ids)
 	}
 
 	want := []string{
 		"SkyDemonConnect v1.2.3", "Waiting for MSFS", "UDP: 127.0.0.1", "NMEA: COM11 at 115200",
-		"", vatsimText, simbriefText, importText, startText, "Open log", "", "Quit",
+		"", vatsimText, simbriefText, importText, msfsPlanText, startText, "Open log", "",
+		"Quit",
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("menu %q, want %q", texts, want)
@@ -257,6 +259,32 @@ func TestMenuImport(t *testing.T) {
 		})
 		if i < 0 || i+1 >= len(items) || items[i+1] != tc.want {
 			t.Errorf("%s: menu %+v, want %+v after Plan in SimBrief", tc.name, items, tc.want)
+		}
+	}
+}
+
+// Save route for MSFS comes right after Import latest SimBrief plan, and
+// is greyed out with -no-route, saying why.
+func TestMenuMSFSPlan(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		state menuState
+		want  menuItem
+	}{
+		{"on", menuState{}, menuItem{text: msfsPlanText, id: idMSFSPlan}},
+		{
+			"routes off",
+			menuState{noMSFSPlan: routesOffText},
+			menuItem{text: "Save route for MSFS (SkyDemon routes are off)"},
+		},
+	} {
+		items := menu(&tc.state)
+
+		i := slices.IndexFunc(items, func(m menuItem) bool { return m.text == importText })
+		if i < 0 || i+1 >= len(items) || items[i+1] != tc.want {
+			t.Errorf("%s: menu %+v, want %+v after the import", tc.name, items, tc.want)
 		}
 	}
 }

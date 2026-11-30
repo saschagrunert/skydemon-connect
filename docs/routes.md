@@ -3,8 +3,9 @@
 What happens to the route you last saved in SkyDemon on this PC: how
 SkyDemonConnect finds it and how it reaches the G1000, the TDS GTNXi, other
 avionics, the EFB app's pilot log with fuel and payload, VATSIM's flight
-plan form and SimBrief, how its points can get names from openAIP and its
-towns from GeoNames, and how a SimBrief plan becomes a SkyDemon route.
+plan form, SimBrief and MSFS's World Map, how its points can get names
+from openAIP and its towns from GeoNames, and how a SimBrief plan becomes
+a SkyDemon route.
 See also the [README](../README.md), the [reference](reference.md) and
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
@@ -26,7 +27,9 @@ the GNS 430, by itself on the ground near the route's start, otherwise when
 you tap **Send to avionics**. **File on VATSIM**, in the tray menu or the
 EFB app, opens [VATSIM's flight plan form](#filing-on-vatsim) filled in
 with it, **Plan in SimBrief** [SimBrief's dispatch
-page](#planning-in-simbrief).
+page](#planning-in-simbrief). **Save route for MSFS**, in the tray menu,
+saves it as a [flight plan for MSFS](#flight-plans-for-msfs), to load in
+the World Map.
 
 Behind this are two parts:
 
@@ -73,12 +76,12 @@ plugin whose files differ, also a newer one.
 A route planned on a tablet reaches the G1000 once it is opened and saved in
 SkyDemon on the PC.
 
-`-no-route` turns all of this off, also for the GTN, the EFB, VATSIM and
-Plan in SimBrief below, and leaves the plugin alone; the
-[import from SimBrief](#importing-from-simbrief) still works, into the
-folder `-routes` names, if given. To remove the plugin, delete the
-`skydemon-connect-plugin` folder from the Community folder while MSFS is
-closed, and start SkyDemonConnect with `-no-route` from then on;
+`-no-route` turns all of this off, also for the GTN, the EFB, VATSIM,
+Plan in SimBrief and Save route for MSFS below, and leaves the plugin
+alone; the [import from SimBrief](#importing-from-simbrief) still works,
+into the folder `-routes` names, if given. To remove the plugin, delete
+the `skydemon-connect-plugin` folder from the Community folder while MSFS
+is closed, and start SkyDemonConnect with `-no-route` from then on;
 otherwise it installs the plugin again.
 
 ## The G1000
@@ -741,6 +744,63 @@ times, the fuel's endurance and the altitude. Plan in SimBrief is for
 SimBrief's plan and Navigraph Charts; a SimBrief airframe set up for the
 aircraft makes SimBrief's own prefile closer. A second tap within 5
 seconds doesn't open the same page again, as for VATSIM's form.
+
+## Flight plans for MSFS
+
+**Save route for MSFS** in the tray menu saves the route last saved in
+SkyDemon as a flight plan for MSFS, a `.pln` file, which MSFS's World Map
+loads: for aircraft that neither the G1000 plugin nor the EFB app reach,
+e.g. with avionics that only take the sim's flight plan, which they get
+as the flight starts. Load it in the World Map before the flight, from
+the folder below; the box after the click says which file it is.
+
+The plans go into `SkyDemonConnect\Flight plans` in your Documents folder,
+made at the first click, named as the route, e.g.
+`Padova - TrevisoS.Angelo.pln`. A file is never replaced: where one of
+that name holds another plan, e.g. of the route before it was changed,
+or one saved there in MSFS, the plan goes into
+`Padova - TrevisoS.Angelo (2).pln`, and so on; the same plan again is
+the file that holds it already, so clicking twice makes no copy. Delete
+the ones you no longer need; after 99 of a route's name, the box says to.
+A route's name Windows keeps for a device, e.g. `CON`, gets a `_` before
+it, and a long one is cut. The log says which file it was and which
+points are airports and user waypoints.
+
+The plan holds:
+
+- the route's rules, VFR or IFR, and its level as the cruising altitude,
+  else its highest leg's, in feet, also for a flight level;
+- each aerodrome as the sim's airport, by its code, where the sim has one
+  within 1 NM of it, as for the GTN, en route at the altitude of the leg
+  to it. Only the sim's list of airports, kept once MSFS gave it, see
+  [VATSIM's form](#filing-on-vatsim), makes it the sim's: before, an
+  aerodrome is a user waypoint, as below, e.g. `EDKB` by
+  [openAIP's](#names-from-openaip) code, so that the plan never names an
+  airport the sim lacks. The box then says so: start a flight in MSFS
+  once, then save again;
+- every other point as a user waypoint at its position, at the altitude
+  of the leg to it, named as the G1000 names its user waypoints: by the
+  ident of its name from openAIP or GeoNames, e.g. `E` or `NVO`, else by
+  its kind, e.g. `VRP01`, `AD01` for an aerodrome the sim has no airport
+  for, or `TWN01`;
+- the departure and the destination at 0 ft: for an airport the sim
+  takes its own elevation; a user waypoint there is written at 0 ft.
+
+Navaids and reporting points are user waypoints too, also where the sim
+has them: a navaid or a waypoint of the sim's goes in a plan by its ident
+and its ICAO region, which neither SkyDemon nor openAIP gives, and MSFS
+2024 fails a plan with one it can't find. So a VOR is a user waypoint
+named as its identifier, e.g. `NVO`, right at the VOR, and the numbers,
+e.g. `VRP02`, may differ from the G1000's, where the sim's own waypoints
+take none. A route starting or ending elsewhere than at an airport the
+sim has starts or ends at a user waypoint: the plan's departure or
+destination is then that user waypoint, by its name, e.g. `USR01`, and
+its position at 0 ft.
+
+The plan has the names as they are at the click: one made before
+openAIP's names came, e.g. the first time a country is flown in, has
+`VRP01` and the like; click again once they came, which saves a new file.
+`-no-route` turns Save route for MSFS off.
 
 ## Importing from SimBrief
 

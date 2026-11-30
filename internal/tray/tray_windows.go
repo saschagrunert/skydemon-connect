@@ -63,6 +63,11 @@ type Options struct {
 	// hands what to tell, also on success, to report as VATSIM does. Nil
 	// greys the item out.
 	Import func(report func(text string, isErr bool))
+	// MSFSPlan, called by "Save route for MSFS", saves the newest route as
+	// a flight plan for MSFS's World Map in the background, and hands what
+	// to tell, also on success, to report as VATSIM does. Nil, with
+	// -no-route, greys the item out.
+	MSFSPlan func(report func(text string, isErr bool))
 	// SessionEnd, if set, is called when Windows ends the session (logoff,
 	// shutdown): the process may be ended as soon as the tray handled
 	// that, so stop the work there; Run returns too, if there is time.
@@ -82,9 +87,10 @@ const className = "SkyDemonConnectTray"
 
 type tray struct {
 	opts Options
-	// notes are what File on VATSIM, Plan in SimBrief and Import latest
-	// SimBrief plan tell, for the tray's thread to show, and held the one
-	// that came while a box was open, shown once it closed.
+	// notes are what File on VATSIM, Plan in SimBrief, Import latest
+	// SimBrief plan and Save route for MSFS tell, for the tray's thread to
+	// show, and held the one that came while a box was open, shown once it
+	// closed.
 	notes chan note
 	held  heldNote
 	// window is hwnd for report, from other goroutines: 0 before the
@@ -725,6 +731,10 @@ func (t *tray) showMenu() {
 
 	state.noImport = t.opts.Import == nil
 
+	if t.opts.MSFSPlan == nil {
+		state.noMSFSPlan = routesOffText
+	}
+
 	if state.canStart {
 		installs := t.installs()
 		state.msfsFound = len(installs) > 0
@@ -794,6 +804,8 @@ func (t *tray) command(cmd int) {
 		t.planInSimBrief()
 	case idImport:
 		t.importFromSimBrief()
+	case idMSFSPlan:
+		t.saveForMSFS()
 	case idQuit:
 		t.quit()
 	}
@@ -844,6 +856,14 @@ func (t *tray) planInSimBrief() {
 func (t *tray) importFromSimBrief() {
 	if t.opts.Import != nil {
 		t.opts.Import(t.report)
+	}
+}
+
+// saveForMSFS saves the newest route as a flight plan for MSFS's World
+// Map, in the background.
+func (t *tray) saveForMSFS() {
+	if t.opts.MSFSPlan != nil {
+		t.opts.MSFSPlan(t.report)
 	}
 }
 

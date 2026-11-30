@@ -236,6 +236,9 @@ type running struct {
 	// tray, which gets what to tell instead, and simbrief SimBrief's
 	// dispatch page; nil with -no-route.
 	vatsim, simbrief func(report func(text string, isErr bool))
+	// msfsPlan saves the newest route as a flight plan for MSFS's World
+	// Map, for the tray, which gets what to tell; nil with -no-route.
+	msfsPlan func(report func(text string, isErr bool))
 	// importSimBrief imports the pilot's latest SimBrief plan into
 	// SkyDemon's routes, for the tray, also with -no-route: it only needs
 	// the routes folder.
@@ -448,6 +451,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		destinations: destinationsOf(outs, f, c),
 		vatsim:       links.forms.forTray(vatsimTray(), c.noRoute),
 		simbrief:     links.forms.forTray(simbriefTray(), c.noRoute),
+		msfsPlan:     links.forms.planForTray(msfsPlansDir, c.noRoute),
 
 		importSimBrief: imports.start,
 	}, nil
@@ -456,11 +460,11 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 // endOf returns how startFeed's work ends: stop, and endSession as
 // Windows ends the session. The end may come twice: deferred, and at
 // logoff from the tray. The routes, and closes, e.g. a form being opened
-// from the tray or an import from SimBrief, are waited for alongside the
-// rest, so that the end takes routesWait at most, not shutdownWait more,
-// or sessionEndWait once Windows ends the session, also when that comes
-// as an end for another reason already waits, which a second call then
-// waits for.
+// or a plan being saved from the tray, or an import from SimBrief, are
+// waited for alongside the rest, so that the end takes routesWait at
+// most, not shutdownWait more, or sessionEndWait once Windows ends the
+// session, also when that comes as an end for another reason already
+// waits, which a second call then waits for.
 func endOf(
 	cancel context.CancelCauseFunc,
 	requestQuit func(),

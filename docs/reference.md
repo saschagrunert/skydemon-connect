@@ -2,9 +2,9 @@
 
 What the [README](../README.md) leaves out: the tray menu, starting with
 MSFS, the demo, traffic, updating, all options, sending to a tablet and
-the networks `auto` covers. SkyDemon routes in the avionics, on VATSIM and
-in SimBrief are in [SkyDemon routes](routes.md), how it works and how to
-build it in
+the networks `auto` covers. SkyDemon routes in the avionics, on VATSIM, in
+SimBrief and in MSFS's World Map are in [SkyDemon routes](routes.md), how
+it works and how to build it in
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
 ## Tray icon
@@ -19,11 +19,12 @@ The menu shows the status and where positions go (UDP addresses, the COM
 port), then [**File on VATSIM…**](routes.md#filing-on-vatsim),
 [**Plan in SimBrief…**](routes.md#planning-in-simbrief),
 [**Import latest SimBrief plan**](routes.md#importing-from-simbrief),
-**Start with MSFS**, **Open log** and **Quit**. An item is greyed out
-when it can't work, and says why:
+[**Save route for MSFS**](routes.md#flight-plans-for-msfs), **Start with
+MSFS**, **Open log** and **Quit**. An item is greyed out when it can't
+work, and says why:
 
-- **File on VATSIM…** and **Plan in SimBrief…** with `-no-route`
-  ("SkyDemon routes are off");
+- **File on VATSIM…**, **Plan in SimBrief…** and **Save route for MSFS**
+  with `-no-route` ("SkyDemon routes are off");
 - **Open log** when no folder for the log was writable ("can't save a log
   file");
 - **Start with MSFS** when neither the Microsoft Store's nor Steam's MSFS
@@ -31,10 +32,11 @@ when it can't work, and says why:
   found: start it once first"), or when the exe's own path is unknown
   ("can't find its own program file").
 
-Without a route saved, or with one that can't be read, **File on VATSIM…**
-and **Plan in SimBrief…** say so once clicked. **Import latest SimBrief
-plan** works also with `-no-route`, and says once clicked which file it
-saved, or why it couldn't, e.g. without
+Without a route saved, or with one that can't be read, **File on VATSIM…**,
+**Plan in SimBrief…** and **Save route for MSFS** say so once clicked.
+**Save route for MSFS** and **Import latest SimBrief plan**, which works
+also with `-no-route`, say once clicked which file they saved, or why
+they couldn't, e.g. without
 `%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`.
 
 In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
