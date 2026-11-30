@@ -117,6 +117,9 @@ type Route struct {
 	FuelUnitKnown bool
 	// Performance is nil without the route's aircraft.
 	Performance *Performance
+	// Profile is the aircraft's masses and fuel capacity, nil without the
+	// route's aircraft.
+	Profile *route.Profile
 	// AircraftReferred is whether the route only refers to its aircraft,
 	// by name and registration, instead of holding it; AircraftFile is
 	// then the file it was read from, "" when not found, and AircraftErr
@@ -134,11 +137,6 @@ var (
 	errTooShort    = errors.New("a route needs at least two points")
 	errBadPosition = errors.New("bad position")
 )
-
-// named is an element with a Name.
-type named struct {
-	Name string `xml:"Name,attr"`
-}
 
 // doc is the part of a .flightplan that matters here.
 type doc struct {
@@ -185,6 +183,8 @@ type aircraftDoc struct {
 	Registration        string `xml:"Registration,attr"`
 	Type                string `xml:"Type,attr"`
 	FuelMeasurementType string `xml:"FuelMeasurementType,attr"`
+	// FuelType is its fuel, e.g. Avgas, JetA or MoDiesel.
+	FuelType            string `xml:"FuelType,attr"`
 	Equipment1          string `xml:"Equipment1,attr"`
 	Equipment2          string `xml:"Equipment2,attr"`
 	PbnEquipment        string `xml:"PbnEquipment,attr"`
@@ -192,10 +192,16 @@ type aircraftDoc struct {
 	OtherNavEquipment   string `xml:"OtherNavEquipment,attr"`
 	HexCode             string `xml:"HexCode,attr"`
 	MaximumWeight       string `xml:"MaximumWeight,attr"`
+	EmptyWeight         string `xml:"EmptyWeight,attr"`
+	// Envelope is the weight and balance envelope's corners, of the
+	// EnvelopeType, e.g. DatumDistance: "2400.00,780.000000,2400.00,..."
+	// for pairs of a lever arm in mm and a mass in kg.
+	EnvelopeType string `xml:"EnvelopeType,attr"`
+	Envelope     string `xml:"Envelope,attr"`
 	// Tanks are its loading points for fuel.
-	Tanks          []named `xml:"LoadingPoints>FuelLoadingPoint"`
-	TaxiFuel       string  `xml:"TaxiFuel,attr"`
-	ServiceCeiling string  `xml:"ServiceCeiling,attr"`
+	Tanks          []tankDoc `xml:"LoadingPoints>FuelLoadingPoint"`
+	TaxiFuel       string    `xml:"TaxiFuel,attr"`
+	ServiceCeiling string    `xml:"ServiceCeiling,attr"`
 	Climb          struct {
 		FpmSL             string `xml:"FpmSL,attr"`
 		FpmSC             string `xml:"FpmSC,attr"`
@@ -209,6 +215,14 @@ type aircraftDoc struct {
 		FuelBurn          string `xml:"FuelBurn,attr"`
 	} `xml:"DescentProfile"`
 	Cruise []cruiseDoc `xml:"CruiseProfiles>CruiseProfile"`
+}
+
+// tankDoc is one of an aircraft's tanks, with what it holds and the part
+// of it that can't be used, in the fuel's unit.
+type tankDoc struct {
+	Name     string `xml:"Name,attr"`
+	Capacity string `xml:"Capacity,attr"`
+	Unusable string `xml:"Unusable,attr"`
 }
 
 // cruiseDoc is one of an aircraft's cruise profiles.
@@ -257,6 +271,7 @@ func ParseWithAircraft(r io.Reader, aircraftDir fs.FS) (Route, error) {
 		FuelMass:         fuelMass(&d),
 		FuelUnitKnown:    fuelUnitKnown(&d),
 		Performance:      performance(&d),
+		Profile:          profile(&d),
 		AircraftReferred: referred,
 		AircraftFile:     file,
 		AircraftErr:      aircraftErr,
@@ -608,6 +623,78 @@ func performance(d *doc) *Performance {
 	}
 
 	return out
+}
+
+// profile is the aircraft's masses and fuel capacity: nil without the
+// route's aircraft.
+func profile(d *doc) *route.Profile {
+	a := d.Aircraft
+	if a == nil {
+		return nil
+	}
+
+	out := &route.Profile{
+		EmptyKg:       number(a.EmptyWeight),
+		MaxKg:         number(a.MaximumWeight),
+		EnvelopeMaxKg: envelopeMax(a.EnvelopeType, a.Envelope),
+		FuelCapacity:  0,
+		FuelUnusable:  0,
+		FuelKgPerL:    fuelDensity(a.FuelType),
+	}
+
+	for _, t := range a.Tanks {
+		capacity := number(t.Capacity)
+		out.FuelCapacity += capacity
+		out.FuelUnusable += min(number(t.Unusable), capacity)
+	}
+
+	return out
+}
+
+// fuelDensity is the usual density of a fuel of SkyDemon's in kg per
+// litre, by a word of its name, e.g. MoDiesel, JetA. A given batch may
+// differ by a few percent, e.g. mogas at 0.74 to 0.75, Jet A at 0.775 to
+// 0.84: the EFB app's check of the fuel capacity, within 2 %, may then
+// tell apart tanks that hold the same. 0 for a fuel of no known density.
+func fuelDensity(fuel string) float64 {
+	f := strings.ToLower(fuel)
+
+	for _, d := range []struct {
+		word   string
+		kgPerL float64
+	}{
+		{"diesel", 0.84},
+		{"jet", 0.80},
+		{"avgas", 0.72},
+		{"mogas", 0.72},
+	} {
+		if strings.Contains(f, d.word) {
+			return d.kgPerL
+		}
+	}
+
+	return 0
+}
+
+// envelopeMax is the highest mass of an envelope of the type, 0 without
+// one. Only a DatumDistance envelope, pairs of a lever arm and a mass, is
+// known to have its masses so: another type's is none.
+func envelopeMax(typ, envelope string) float64 {
+	if !strings.EqualFold(strings.TrimSpace(typ), "DatumDistance") {
+		return 0
+	}
+
+	values := strings.Split(envelope, ",")
+	if len(values)%2 != 0 {
+		return 0
+	}
+
+	highest := 0.0
+	for i := 1; i < len(values); i += 2 {
+		highest = max(highest, number(values[i]))
+	}
+
+	return highest
 }
 
 // number is a non-negative number of an attribute up to maxNumber, 0 for

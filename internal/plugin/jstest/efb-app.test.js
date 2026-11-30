@@ -41,6 +41,9 @@ function app(values, globals) {
       "kindOf",
       "rowOf",
       "loadPlan",
+      "safeLoadPlan",
+      "aircraftCheck",
+      "differ",
       "loadedText",
       "Tracker",
       "cruiseAt",
@@ -1064,6 +1067,249 @@ test("loadsHtml: fuel, endurance, payloads, the aircraft's own, escaped", () => 
   const plan = loadPlan(none);
   plan.fuel = null;
   assert.match(loadsHtml({ route: none, plan }), /no tanks found/);
+});
+
+const LBS = 2.20462262;
+
+test("aircraftCheck: where SkyDemon's aircraft and the sim's differ", () => {
+  const values = Object.assign({}, C172, {
+    "EMPTY WEIGHT": 795 * LBS,
+    "MAX GROSS WEIGHT": 1200 * LBS,
+  });
+  const { aircraftCheck } = app(values);
+  const route = {
+    fuelUnit: "L",
+    profile: {
+      emptyKg: 900,
+      maxKg: 1200,
+      envelopeMaxKg: 1280,
+      fuelCapacity: 154,
+      fuelUnusable: 6,
+    },
+  };
+  // The sim's 40 gal, 151.4 L, are between SkyDemon's usable fuel and all
+  // its tanks hold.
+  assert.deepEqual(plain(aircraftCheck(route)), [
+    "SkyDemon's empty weight 900 kg, the sim's 795 kg",
+    "SkyDemon's envelope up to 1280 kg, the sim's maximum mass 1200 kg",
+  ]);
+
+  // Smaller tanks; the maximum mass says what the envelope would.
+  values["FUEL TANK LEFT MAIN CAPACITY"] = 14;
+  values["FUEL TANK RIGHT MAIN CAPACITY"] = 14;
+  route.profile.maxKg = 1280;
+  assert.deepEqual(plain(aircraftCheck(route)), [
+    "SkyDemon's empty weight 900 kg, the sim's 795 kg",
+    "SkyDemon's maximum mass 1280 kg, the sim's 1200 kg",
+    "SkyDemon's fuel capacity 154 L (148 usable), the sim's 106.0 L (28.0 gal)",
+  ]);
+
+  // Both above the sim's, apart: each.
+  route.profile.envelopeMaxKg = 1350;
+  assert.deepEqual(plain(aircraftCheck(route)).slice(1, 3), [
+    "SkyDemon's maximum mass 1280 kg, the sim's 1200 kg",
+    "SkyDemon's envelope up to 1350 kg, the sim's maximum mass 1200 kg",
+  ]);
+});
+
+test("aircraftCheck: SkyDemon's aircraft and the sim's agree within 2 %", () => {
+  const values = Object.assign({}, C172, {
+    // 821 kg and 1150 kg, rounded to the pound.
+    "EMPTY WEIGHT": 1810,
+    "MAX GROSS WEIGHT": 2535,
+    // 39 gal, 147.6 L, about SkyDemon's usable fuel.
+    "FUEL TANK LEFT MAIN CAPACITY": 19.5,
+    "FUEL TANK RIGHT MAIN CAPACITY": 19.5,
+  });
+  const { aircraftCheck } = app(values);
+  const route = {
+    fuelUnit: "L",
+    profile: {
+      emptyKg: 824.6,
+      maxKg: 1150,
+      envelopeMaxKg: 1150,
+      fuelCapacity: 154,
+      fuelUnusable: 6,
+    },
+  };
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+
+  // All the sim's tanks hold, a little more than SkyDemon's: the same.
+  values["FUEL TANK LEFT MAIN CAPACITY"] = 20.5;
+  values["FUEL TANK RIGHT MAIN CAPACITY"] = 20.5;
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+
+  // Without SkyDemon's profile, e.g. of a route whose aircraft wasn't
+  // found, nothing to compare.
+  values["EMPTY WEIGHT"] = 1500 * LBS;
+  delete route.profile;
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+});
+
+test("aircraftCheck: told apart beyond 2 %, not within", () => {
+  const values = { "EMPTY WEIGHT": 970 * LBS };
+  const { aircraftCheck, differ } = app(values);
+  const route = { fuelUnit: "L", profile: { emptyKg: 1000 } };
+  // 3 % apart.
+  assert.deepEqual(plain(aircraftCheck(route)), [
+    "SkyDemon's empty weight 1000 kg, the sim's 970 kg",
+  ]);
+  // 1.5 % apart.
+  values["EMPTY WEIGHT"] = 985 * LBS;
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+
+  // 2 % of the larger, either way round, is the same; beyond it isn't.
+  assert.equal(differ(1000, 980), false);
+  assert.equal(differ(980, 1000), false);
+  assert.equal(differ(1000, 979), true);
+  assert.equal(differ(979, 1000), true);
+});
+
+test("aircraftCheck: no envelope, no line of it", () => {
+  const { aircraftCheck } = app({ "MAX GROSS WEIGHT": 1200 * LBS });
+  const route = {
+    fuelUnit: "L",
+    profile: { maxKg: 1200, envelopeMaxKg: 0 },
+  };
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+});
+
+test("aircraftCheck: nothing where the sim says no mass or tanks", () => {
+  // None of the sim's masses, nor its tanks: each is 0.
+  const { aircraftCheck } = app({});
+  const route = {
+    fuelUnit: "L",
+    profile: {
+      emptyKg: 900,
+      maxKg: 1280,
+      envelopeMaxKg: 1280,
+      fuelCapacity: 154,
+      fuelUnusable: 6,
+    },
+  };
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+  // The envelope alone.
+  route.profile.maxKg = 0;
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+});
+
+test("aircraftCheck: fuel by mass as volumes, by SkyDemon's fuel's density", () => {
+  // Diesel in SkyDemon, the sim's fuel weight Jet A's, 6.7 lb/gal.
+  const values = Object.assign({}, C172, {
+    "FUEL WEIGHT PER GALLON": 6.7,
+    // 300 L.
+    "FUEL TANK LEFT MAIN CAPACITY": 150 / 3.785411784,
+    "FUEL TANK RIGHT MAIN CAPACITY": 150 / 3.785411784,
+  });
+  const { aircraftCheck } = app(values);
+  // 300 L of diesel, 252 kg: the same, though by the sim's fuel weight
+  // its 300 L are 241 kg.
+  const route = {
+    fuelUnit: "kg",
+    profile: { fuelCapacity: 252, fuelUnusable: 0, fuelKgPerL: 0.84 },
+  };
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+
+  // 220 kg, 262 L: the sim's in kg by the same density.
+  route.profile.fuelCapacity = 220;
+  assert.deepEqual(plain(aircraftCheck(route)), [
+    "SkyDemon's fuel capacity 220 kg, the sim's 252.0 kg (79.3 gal)",
+  ]);
+
+  // A fuel of no known density isn't compared.
+  route.profile.fuelKgPerL = 0;
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+});
+
+test("aircraftCheck: fuel in assumed litres isn't compared", () => {
+  // 40 gal, 151.4 L.
+  const { aircraftCheck } = app(Object.assign({}, C172));
+  const route = {
+    fuelUnit: "L",
+    profile: { fuelCapacity: 300, fuelUnusable: 0 },
+  };
+  assert.equal(plain(aircraftCheck(route)).length, 1);
+  route.fuelUnitAssumed = true;
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+});
+
+test("safeLoadPlan: the differences for the page, never in Load's way", () => {
+  const values = Object.assign({}, C172, { "EMPTY WEIGHT": 795 * LBS });
+  const logged = quietConsole();
+  const { loadPlan, safeLoadPlan } = app(values, {
+    console: logged.console,
+  });
+  const route = {
+    fuelUnit: "L",
+    profile: { emptyKg: 900 },
+    loads: [{ name: "Pilot", fuel: false, amount: 80 }],
+  };
+  assert.deepEqual(plain(safeLoadPlan(route).differences), [
+    "SkyDemon's empty weight 900 kg, the sim's 795 kg",
+  ]);
+  // Load's plan goes without them.
+  assert.equal(loadPlan(route).differences, undefined);
+
+  // A check that fails leaves the plan as it is.
+  route.profile = {
+    get emptyKg() {
+      throw new Error("broken");
+    },
+  };
+  const plan = plain(safeLoadPlan(route));
+  assert.deepEqual(plan.differences, []);
+  assert.deepEqual(
+    plan.stations.map((s) => [s.index, s.kg]),
+    [[1, 80]],
+  );
+  assert.match(logged.logged.error.join("\n"), /aircraft check: .*broken/);
+});
+
+test("loadsHtml: the differences below, escaped, also without loads", () => {
+  const values = Object.assign({}, C172, { "EMPTY WEIGHT": 795 * LBS });
+  const { safeLoadPlan, loadsHtml } = app(values);
+  const route = {
+    // Not SkyDemonConnect's units: never HTML.
+    fuelUnit: "<b>L</b>",
+    points: [],
+    profile: { emptyKg: 900, fuelCapacity: 300 },
+    loads: [{ name: "Pilot", fuel: false, amount: 80 }],
+  };
+  const html = loadsHtml({ route, plan: safeLoadPlan(route) });
+  assert.ok(!html.includes("<b>"), html);
+  assert.ok(
+    html.includes(
+      "</table>" +
+        '<div class="sdc-check"><div class="sdc-dim">' +
+        "SkyDemon's aircraft and the sim's differ:</div>" +
+        '<div class="sdc-warn">SkyDemon&#39;s empty weight 900 kg,' +
+        " the sim&#39;s 795 kg</div>" +
+        '<div class="sdc-warn">SkyDemon&#39;s fuel capacity 300 L,' +
+        " the sim&#39;s 151.4 L (40.0 gal)</div></div>",
+    ),
+    html,
+  );
+
+  // Without loads, the differences alone.
+  route.fuelUnit = "L";
+  route.profile = { emptyKg: 900 };
+  route.loads = [];
+  assert.equal(
+    loadsHtml({ route, plan: safeLoadPlan(route) }),
+    '<div class="sdc-head">Fuel and payload</div>' +
+      '<div class="sdc-check"><div class="sdc-dim">' +
+      "SkyDemon's aircraft and the sim's differ:</div>" +
+      '<div class="sdc-warn">SkyDemon&#39;s empty weight 900 kg,' +
+      " the sim&#39;s 795 kg</div></div>",
+  );
+
+  // Where they agree, nothing.
+  values["EMPTY WEIGHT"] = 900 * LBS;
+  assert.equal(loadsHtml({ route, plan: safeLoadPlan(route) }), "");
+  route.loads = [{ name: "Fuel", fuel: true, amount: 50 }];
+  assert.ok(
+    !loadsHtml({ route, plan: safeLoadPlan(route) }).includes("sdc-check"),
+  );
 });
 
 test("timesHtml: the block times, and the flight and block time", () => {

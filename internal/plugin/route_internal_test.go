@@ -67,6 +67,14 @@ func fullRoute() route.Route {
 			TaxiFuel:         2,
 		},
 		FuelUnitAssumed: true,
+		Profile: &route.Profile{
+			EmptyKg:       824.6,
+			MaxKg:         1150,
+			EnvelopeMaxKg: 1150,
+			FuelCapacity:  154,
+			FuelUnusable:  6,
+			FuelKgPerL:    0.84,
+		},
 	}
 }
 

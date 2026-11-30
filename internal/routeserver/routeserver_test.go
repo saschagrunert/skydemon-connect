@@ -201,6 +201,14 @@ func TestRouteLoads(t *testing.T) {
 		t.Errorf("performance %+v", r.Performance)
 	}
 
+	// For the EFB app's check against the sim's aircraft.
+	if p := r.Profile; p == nil || *p != (route.Profile{
+		EmptyKg: 824.6, MaxKg: 1150, EnvelopeMaxKg: 1150, FuelCapacity: 154, FuelUnusable: 6,
+		FuelKgPerL: 0.84,
+	}) {
+		t.Errorf("profile %+v", r.Profile)
+	}
+
 	rewrite := func(old, replacement string, mod time.Time) route.Route {
 		t.Helper()
 
@@ -262,7 +270,8 @@ func TestRouteAircraftFile(t *testing.T) {
 		return decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
 	}
 
-	if r := fetch(); r.Aircraft.Type != "" || r.Performance != nil || !r.FuelUnitAssumed {
+	if r := fetch(); r.Aircraft.Type != "" || r.Performance != nil || r.Profile != nil ||
+		!r.FuelUnitAssumed {
 		t.Fatalf("without the file: %+v", r)
 	}
 
@@ -272,7 +281,7 @@ func TestRouteAircraftFile(t *testing.T) {
 
 	da40 := route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
 	if r := fetch(); r.Aircraft != da40 || r.Performance == nil || r.Performance.Cruise != "55 %" ||
-		r.FuelUnitAssumed || !r.Loads[0].Fuel {
+		r.Profile == nil || r.Profile.EmptyKg != 824.6 || r.FuelUnitAssumed || !r.Loads[0].Fuel {
 		t.Errorf("route %+v", r)
 	}
 

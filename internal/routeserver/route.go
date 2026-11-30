@@ -41,6 +41,7 @@ func loadedOf(name string, plan *flightplan.Route) *loaded {
 		FuelUnit:        fuelLitres,
 		FuelUnitAssumed: !plan.FuelUnitKnown,
 		Performance:     performance(plan.Performance),
+		Profile:         profile(plan.Profile),
 		plan:            *plan,
 	}
 
@@ -82,6 +83,17 @@ func performance(p *flightplan.Performance) *route.Performance {
 		CeilingFt:        p.CeilingFt,
 		TaxiFuel:         p.TaxiFuel,
 	}
+}
+
+// profile is a copy of the route's, nil without.
+func profile(p *route.Profile) *route.Profile {
+	if p == nil {
+		return nil
+	}
+
+	out := *p
+
+	return &out
 }
 
 // idPoint is a route.Point without its names, which come later: they don't

@@ -117,6 +117,24 @@ type Performance struct {
 	TaxiFuel         float64       `json:"taxiFuel"`
 }
 
+// Profile is the route's aircraft as SkyDemon has it, for the EFB app to
+// check the sim's aircraft against: its masses in kg, its fuel in
+// Route.FuelUnit, each 0 where SkyDemon has none.
+type Profile struct {
+	EmptyKg float64 `json:"emptyKg"`
+	// MaxKg is the maximum take-off mass, EnvelopeMaxKg the highest mass
+	// of the weight and balance envelope, which may differ from it.
+	MaxKg         float64 `json:"maxKg"`
+	EnvelopeMaxKg float64 `json:"envelopeMaxKg"`
+	// FuelCapacity is what all its tanks hold, FuelUnusable the part of
+	// it that can't be used.
+	FuelCapacity float64 `json:"fuelCapacity"`
+	FuelUnusable float64 `json:"fuelUnusable"`
+	// FuelKgPerL is the density of its fuel, to tell a capacity in kg as
+	// a volume: 0 for a fuel of no known density.
+	FuelKgPerL float64 `json:"fuelKgPerL"`
+}
+
 // Route is a route as the plugin takes it.
 type Route struct {
 	// ID changes with what the avionics get, the points, their levels and
@@ -147,4 +165,7 @@ type Route struct {
 	// Performance is null without the route's aircraft, in it or in its
 	// own file.
 	Performance *Performance `json:"performance"`
+	// Profile is null without the route's aircraft, in it or in its own
+	// file.
+	Profile *Profile `json:"profile"`
 }

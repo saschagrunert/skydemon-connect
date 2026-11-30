@@ -170,6 +170,13 @@
   // What the aircraft holds may differ from what was set by this little.
   const FUEL_TOLERANCE_GAL = 0.2;
   const PAYLOAD_TOLERANCE_LBS = 1;
+  // SkyDemon's aircraft and the sim's differ by more than this part of the
+  // larger mass or fuel capacity to be told apart: by less, e.g. an empty
+  // weight with or without the oil and the unusable fuel, a few kg of 800,
+  // or pounds and gallons rounded, they are the same; a profile of another
+  // variant differs by more, e.g. a maximum mass of 1280 kg for 1200 kg,
+  // 6 %.
+  const CHECK_TOLERANCE = 0.02;
   // The tanks of the legacy fuel system in the groups they are filled in,
   // the mains and centers first, each group by capacity, and how many of
   // the modular one's are looked at, which says nothing of their kind.
@@ -1521,6 +1528,125 @@
     return Object.assign(fuelPlan(route), stationPlan(payloads));
   }
 
+  /**
+   * Whether SkyDemon's mass or fuel capacity a and the sim's b differ by
+   * more than CHECK_TOLERANCE.
+   */
+  function differ(a, b) {
+    return Math.abs(a - b) > CHECK_TOLERANCE * Math.max(a, b);
+  }
+
+  /** A mass in kg as text, whole: 795 kg. */
+  function kgText(kg) {
+    return Math.round(kg) + " kg";
+  }
+
+  /**
+   * Where SkyDemon's aircraft, the route's, and the sim's differ, as plain
+   * text, [] where they agree: the empty weight, the maximum mass and the
+   * envelope's highest, and the fuel capacity, each only where both say
+   * one. The loading points and stations aren't, as the page's fuel and
+   * payload show which go where; nor are lever arms: SkyDemon's and the
+   * sim's datums differ.
+   */
+  function aircraftCheck(route) {
+    const out = [];
+    const p = route.profile || {};
+    const kg = (name) => SimVar.GetSimVarValue(name, "pounds") / POUNDS_PER_KG;
+
+    const empty = kg("EMPTY WEIGHT");
+    const emptyKg = Number(p.emptyKg);
+    if (emptyKg > 0 && empty > 0 && differ(emptyKg, empty)) {
+      out.push(
+        "SkyDemon's empty weight " +
+          kgText(emptyKg) +
+          ", the sim's " +
+          kgText(empty),
+      );
+    }
+
+    const max = kg("MAX GROSS WEIGHT");
+    const maxKg = Number(p.maxKg);
+    const envelopeKg = Number(p.envelopeMaxKg);
+    const maxDiffers = maxKg > 0 && max > 0 && differ(maxKg, max);
+    if (maxDiffers) {
+      out.push(
+        "SkyDemon's maximum mass " +
+          kgText(maxKg) +
+          ", the sim's " +
+          kgText(max),
+      );
+    }
+    // Unless the maximum mass said as much.
+    if (
+      envelopeKg > 0 &&
+      max > 0 &&
+      differ(envelopeKg, max) &&
+      !(maxDiffers && !differ(envelopeKg, maxKg))
+    ) {
+      out.push(
+        "SkyDemon's envelope up to " +
+          kgText(envelopeKg) +
+          ", the sim's maximum mass " +
+          kgText(max),
+      );
+    }
+
+    const fuel = fuelCapacityText(route, p);
+    if (fuel) {
+      out.push(fuel);
+    }
+    return out;
+  }
+
+  /**
+   * Where SkyDemon's fuel capacity, of its profile p, and the sim's tanks
+   * differ, as text, else "". They are compared as volumes: fuel by mass by
+   * SkyDemon's density of its fuel, both sides, as the sim's fuel weight
+   * may be another fuel's, e.g. Jet A's for a diesel. The sim's capacity
+   * may count the unusable fuel or not: it agrees anywhere from SkyDemon's
+   * usable fuel to all its tanks hold. Fuel in assumed litres, see
+   * assumedLitres, isn't compared: it may be kg.
+   */
+  function fuelCapacityText(route, p) {
+    const capacity = Number(p.fuelCapacity);
+    const byMass = fuelUnitText(route.fuelUnit) === "kg";
+    const density = Number(p.fuelKgPerL);
+    if (!(capacity > 0) || (byMass && !(density > 0)) || assumedLitres(route)) {
+      return "";
+    }
+    const gallons = simTanks().reduce(
+      (sum, group) => group.reduce((s, t) => s + t.capacity, sum),
+      0,
+    );
+    if (!(gallons > 0)) {
+      return "";
+    }
+    // In litres, and SkyDemon's in its unit.
+    const toLitres = byMass ? 1 / density : 1;
+    const litres = gallons * LITRES_PER_GALLON;
+    // No more than the capacity, as SkyDemonConnect sends it.
+    const usable = capacity - (Number(p.fuelUnusable) || 0);
+    if (
+      litres >= usable * toLitres * (1 - CHECK_TOLERANCE) &&
+      litres <= capacity * toLitres * (1 + CHECK_TOLERANCE)
+    ) {
+      return "";
+    }
+    return (
+      "SkyDemon's fuel capacity " +
+      withFuelUnit(
+        amountText(capacity),
+        route.fuelUnit,
+        usable < capacity ? [amountText(usable) + " usable"] : [],
+      ) +
+      ", the sim's " +
+      withFuelUnit((litres / toLitres).toFixed(1), route.fuelUnit, [
+        gallons.toFixed(1) + " gal",
+      ])
+    );
+  }
+
   /** The fuel and noTanks of a route's loadPlan. */
   function fuelPlan(route) {
     const amount = plannedFuel(route);
@@ -1646,13 +1772,18 @@
   const ASSUMED_TEXT =
     "assumed litres: the aircraft is neither in the route nor in SkyDemon's Aircraft folder";
 
-  /** loadPlan, or nothing to load where the aircraft can't tell. */
+  /**
+   * loadPlan, or nothing to load where the aircraft can't tell, as the page
+   * shows it: with differences, where SkyDemon's aircraft and the sim's
+   * differ, see aircraftCheck, [] where it can't tell.
+   */
   function safeLoadPlan(route) {
+    let plan;
     try {
-      return loadPlan(route);
+      plan = loadPlan(route);
     } catch (e) {
       console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
-      return {
+      plan = {
         fuel: null,
         noTanks: false,
         stations: [],
@@ -1660,6 +1791,13 @@
         others: [],
       };
     }
+    try {
+      plan.differences = aircraftCheck(route);
+    } catch (e) {
+      console.error("[SkyDemonConnect] aircraft check: " + errorText(e));
+      plan.differences = [];
+    }
+    return plan;
   }
 
   function uuid() {
@@ -3594,16 +3732,20 @@
     );
   }
 
-  /** The fuel and payload part of the page, as HTML: "" without any. */
+  /**
+   * The fuel and payload part of the page, as HTML, with where SkyDemon's
+   * aircraft and the sim's differ below: "" without any.
+   */
   function loadsHtml(d) {
     const r = d.route;
     const loads = r.loads || [];
-    if (loads.length === 0) {
+    const plan = d.plan;
+    const differences = plan.differences || [];
+    if (loads.length === 0 && differences.length === 0) {
       return "";
     }
 
     const amount = plannedFuel(r);
-    const plan = d.plan;
     let rows = "";
     if (amount !== null) {
       // Litres also as gallons; kg are gallons only by the fuel's weight.
@@ -3670,9 +3812,26 @@
 
     return (
       '<div class="sdc-head">Fuel and payload</div>' +
-      '<table class="sdc-loads">' +
-      rows +
-      "</table>"
+      (rows !== "" ? '<table class="sdc-loads">' + rows + "</table>" : "") +
+      differencesHtml(differences)
+    );
+  }
+
+  /**
+   * Where SkyDemon's aircraft and the sim's differ, as HTML, a line each:
+   * "" where they agree.
+   */
+  function differencesHtml(differences) {
+    if (differences.length === 0) {
+      return "";
+    }
+    return (
+      '<div class="sdc-check"><div class="sdc-dim">' +
+      "SkyDemon's aircraft and the sim's differ:</div>" +
+      differences
+        .map((t) => '<div class="sdc-warn">' + escapeHtml(t) + "</div>")
+        .join("") +
+      "</div>"
     );
   }
 
@@ -3751,6 +3910,9 @@
     ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #6a7282; }" +
     ".skydemon-connect .sdc-low { color: #ff6060; }" +
+    // Below the table of the fuel and payload, in the page's flow.
+    ".skydemon-connect .sdc-check { margin-top: 12px; }" +
+    ".skydemon-connect .sdc-warn { color: #ffc040; }" +
     ".skydemon-connect .sdc-times td { padding-right: 20px; }";
 
   /** The app's page: the route, its state in the avionics, its loads. */
