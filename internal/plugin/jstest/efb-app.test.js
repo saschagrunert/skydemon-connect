@@ -1920,7 +1920,7 @@ test("Sender: what sending says, by the route's name and in plain words", async 
   };
   s.route = route;
   // No route manager: the EFB's own words.
-  await s.sendNow(route, false);
+  await s.send(route);
   assert.equal(s.status.get(), "Not sent (this sim's EFB can't send routes)");
   assert.deepEqual(notes, [
     "<file> not sent (this sim's EFB can't send routes)",
@@ -2255,12 +2255,14 @@ function simLoader(box) {
 
 /**
  * A Sender of an app in the game state box.state, on the ground at EDAA,
- * its engines running, asking SkyDemonConnect for box.route, with the
- * G1000 plugin asking too while box.g1000; the sim's facilities as for
- * simLoader, its sends to the avionics in box.sent, failing while
- * box.sendFails, and the SimVars named in box.refused refused, those in
- * box.slow never set nor answered. Date.now is clock.now; the timers of
- * box.timers' delays fire on their own, the others never:
+ * its engines running, asking SkyDemonConnect for box.route, which
+ * doesn't answer while box.offline, with the G1000 plugin asking too
+ * while box.g1000; the sim's facilities as for simLoader, its sends to
+ * the avionics in box.sent, failing while box.sendFails, never answered
+ * while box.sendHangs, taken once box.sendHeld is done, if given, and
+ * the SimVars named in box.refused refused,
+ * those in box.slow never set nor answered. Date.now is clock.now; the
+ * timers of box.timers' delays fire on their own, the others never:
  * { s, notes, values, logged, clock }.
  */
 function routeSender(box) {
@@ -2316,15 +2318,17 @@ function routeSender(box) {
       clearTimeout: (t) => t && clearImmediate(t),
       GameState: { mainmenu: 0, loading: 1, briefing: 2, ingame: 3 },
       fetch: () =>
-        Promise.resolve({
-          ok: !!box.route,
-          status: box.route ? 200 : 404,
-          headers: {
-            get: (h) =>
-              h === "Skydemonconnect-G1000" && box.g1000 ? "1" : null,
-          },
-          json: () => Promise.resolve(box.route ? plain(box.route) : {}),
-        }),
+        box.offline
+          ? Promise.reject(new Error("connection refused"))
+          : Promise.resolve({
+              ok: !!box.route,
+              status: box.route ? 200 : 404,
+              headers: {
+                get: (h) =>
+                  h === "Skydemonconnect-G1000" && box.g1000 ? "1" : null,
+              },
+              json: () => Promise.resolve(box.route ? plain(box.route) : {}),
+            }),
       msfssdk: {
         DisplayComponent: class {},
         Subject,
@@ -2345,9 +2349,13 @@ function routeSender(box) {
           getManager: () =>
             Promise.resolve({
               sendRouteToAvionics: (r) =>
-                box.sendFails
-                  ? Promise.reject(new Error("refused"))
-                  : Promise.resolve(box.sent.push(r)),
+                box.sendHangs
+                  ? new Promise(() => {})
+                  : box.sendHeld
+                    ? box.sendHeld.then(() => box.sent.push(r))
+                    : box.sendFails
+                      ? Promise.reject(new Error("refused"))
+                      : Promise.resolve(box.sent.push(r)),
             }),
         },
       },
@@ -2593,6 +2601,191 @@ test("Sender: a lookup done after a newer answer came doesn't show its route", a
   assert.equal(s.details.get().route.id, "newer");
 });
 
+test("Sender: Send after a failed lookup looks it up again at once", async () => {
+  const box = { route: ROUTE, down: true };
+  const { s, values } = routeSender(box);
+  values["SIM ON GROUND"] = 0;
+  await poll(s);
+  assert.equal(s.details.get(), null);
+  // Not 30 s later: now.
+  box.down = false;
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+});
+
+test("Sender: a send by itself whose lookup took long goes only into its flight, at its start", async () => {
+  // The lookup answers once released: meanwhile the flight is left and
+  // a new one starts 39 NM away.
+  let release;
+  const box = {
+    route: ROUTE,
+    held: new Promise((resolve) => {
+      release = resolve;
+    }),
+  };
+  const { s, values } = routeSender(box);
+  await poll(s);
+  box.state = 1;
+  await poll(s);
+  box.state = 3;
+  values["PLANE LONGITUDE"] = 6;
+  await poll(s);
+  const offered =
+    "New route, not sent yet: tap Send to avionics to replace the flight plan";
+  assert.equal(s.status.get(), offered);
+  release();
+  box.held = null;
+  await settle();
+  assert.deepEqual(box.sent, []);
+  assert.equal(s.sent.get(), false);
+  assert.equal(s.status.get(), offered);
+
+  // The same flight, the aircraft taxied away from the start meanwhile.
+  const taxied = {
+    route: ROUTE,
+    held: new Promise((resolve) => {
+      release = resolve;
+    }),
+  };
+  const t = routeSender(taxied);
+  await poll(t.s);
+  t.values["PLANE LONGITUDE"] = 6;
+  release();
+  taxied.held = null;
+  await settle();
+  assert.deepEqual(taxied.sent, []);
+  assert.equal(
+    t.s.status.get(),
+    "Not sent: you left its start. Tap Send to avionics to send it anyway",
+  );
+});
+
+test("Sender: a send the avionics don't take fails after 60 s, the next one goes", async () => {
+  const box = {
+    route: ROUTE,
+    sendHangs: true,
+    timers: [15000, 1000, 60000],
+  };
+  const { s, notes } = routeSender(box);
+  await poll(s);
+  assert.equal(s.status.get(), "Not sent (MSFS didn't answer)");
+  assert.deepEqual(notes, ["EDAA-EDBB not sent (MSFS didn't answer)"]);
+  box.sendHangs = false;
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+});
+
+test("Sender: a send the avionics take only in the next flight is none of it", async () => {
+  let release;
+  const box = {
+    route: ROUTE,
+    sendHeld: new Promise((resolve) => {
+      release = resolve;
+    }),
+  };
+  const { s, notes, values } = routeSender(box);
+  await poll(s);
+  box.state = 1;
+  await poll(s);
+  box.state = 3;
+  values["PLANE LONGITUDE"] = 6;
+  await poll(s);
+  const offered =
+    "New route, not sent yet: tap Send to avionics to replace the flight plan";
+  assert.equal(s.status.get(), offered);
+  // Send waits for the avionics to be done with the one before.
+  s.sendNewest();
+  await settle();
+  assert.deepEqual(box.sent, []);
+  release();
+  await settle();
+  assert.equal(box.sent.length, 2);
+  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.deepEqual(
+    notes.filter((n) => n.endsWith("sent to the avionics")),
+    ["EDAA-EDBB sent to the avionics"],
+  );
+
+  // Without the tap, the flight before's is none of this one's.
+  const late = { route: ROUTE };
+  late.sendHeld = new Promise((resolve) => {
+    release = resolve;
+  });
+  const t = routeSender(late);
+  await poll(t.s);
+  late.state = 1;
+  await poll(t.s);
+  late.state = 3;
+  t.values["PLANE LONGITUDE"] = 6;
+  await poll(t.s);
+  release();
+  await settle();
+  assert.equal(late.sent.length, 1);
+  assert.equal(t.s.sent.get(), false);
+  assert.equal(t.s.status.get(), offered);
+  assert.deepEqual(t.notes.slice(-1), [
+    "New SkyDemon route EDAA-EDBB: open SkyDemonConnect and tap Send to avionics to load it",
+  ]);
+});
+
+test("Sender: a resend once the start was left leaves what the page says of the send", async () => {
+  // Sent with a position for the waypoint not found, the resend comes
+  // after the aircraft left the start, e.g. behind a slow send.
+  const box = { route: ROUTE, hang: true, timers: [15000, 1000, 10000] };
+  const { s, values, logged } = routeSender(box);
+  await poll(s);
+  const said =
+    "Sent to the avionics at 01:00Z; 1 point not found yet, as positions";
+  assert.equal(s.status.get(), said);
+  values["PLANE LONGITUDE"] = 6;
+  await s.send(ROUTE, true);
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), said);
+  assert.equal(s.sent.get(), true);
+  assert.match(
+    logged.log.join("\n"),
+    /Aa - Bb not sent: the aircraft left its start/,
+  );
+});
+
+test("Sender: a retry done while SkyDemonConnect doesn't answer is sent once it does", async () => {
+  const box = { route: ROUTE, down: true };
+  const { s, clock } = routeSender(box);
+  await poll(s);
+  assert.equal(s.status.get(), "Not sent (MSFS error)");
+
+  // The retry's lookup, 30 s later, takes long; SkyDemonConnect goes.
+  let release;
+  box.down = false;
+  box.held = new Promise((resolve) => {
+    release = resolve;
+  });
+  clock.now += 30000;
+  await poll(s);
+  box.offline = true;
+  clock.now += 3000;
+  await poll(s);
+  assert.equal(s.route, null);
+  release();
+  box.held = null;
+  await settle();
+  assert.deepEqual(box.sent, []);
+
+  // Back, once it has settled: see settleUntil.
+  box.offline = false;
+  clock.now += 30000;
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  clock.now += 34000;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+});
+
 // ROUTE with 20 gallons of fuel, in litres.
 const FUELLED = Object.assign({}, ROUTE, {
   loads: ROUTE.loads.concat({ name: "Fuel", fuel: true, amount: 75.708 }),
@@ -2613,6 +2806,22 @@ test("Sender: a failed send says why, and Load loads", async () => {
   );
   assert.match(s.loadStatus.get(), /^Loaded at 01:00Z: fuel 75\.7 L/);
   assert.equal(notes.at(-1), "Fuel and payload of EDAA-EDBB loaded");
+});
+
+test("Sender: Load loads at once, also while a send is not done, once a tap", async () => {
+  const box = { route: FUELLED, sendHangs: true };
+  const { s, values } = routeSender(box);
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  assert.equal(s.canLoad.get(), true);
+  const loading = s.loadNewest();
+  assert.equal(s.loadStatus.get(), "Loading…");
+  // Tapped again meanwhile: nothing more.
+  assert.equal(s.loadNewest(), loading);
+  await loading;
+  assert.ok(Math.abs(values["FUEL TANK LEFT MAIN QUANTITY"] - 10) < 1e-3);
+  assert.match(s.loadStatus.get(), /^Loaded at 01:00Z/);
+  assert.notEqual(s.loadNewest(), loading);
 });
 
 test("Sender: a SimVar refused or not answered, the rest is loaded and read back", async () => {
@@ -2692,15 +2901,36 @@ test("view: the route's part of the page is written only when it changed", () =>
       writes++;
     },
   });
+  // The live card's and the loads' writes too.
+  const others = { textContent: 0, innerHTML: 0 };
+  for (const [el, prop] of [
+    [view.refs.live.instance, "textContent"],
+    [view.refs.loads.instance, "innerHTML"],
+  ]) {
+    let v = el[prop];
+    Object.defineProperty(el, prop, {
+      get: () => v,
+      set: (x) => {
+        v = x;
+        others[prop]++;
+      },
+    });
+  }
   view.onAfterRender(tree);
   assert.equal(html, "No route yet");
-  sender.details.set({
+  const details = () => ({
     route: ROUTE,
     legs: scope.legsOf(ROUTE, [null, null, null], ["AD01", "VRP01", "AD02"]),
     plan: scope.loadPlan(ROUTE),
   });
+  sender.details.set(details());
   assert.match(html, /VRP01/);
   assert.equal(writes, 2);
+  assert.equal(others.innerHTML, 2);
+  // Shown again, the same: nothing written.
+  sender.details.set(details());
+  assert.equal(writes, 2);
+  assert.equal(others.innerHTML, 2);
   // On the ground, the live log each second, the same: written once.
   const live = {
     routeId: "r",
@@ -2716,4 +2946,18 @@ test("view: the route's part of the page is written only when it changed", () =>
   }
   assert.equal(writes, 2);
   assert.match(view.refs.live.instance.textContent, /^GS 0 kt/);
+  // Empty at first, then once.
+  assert.equal(others.textContent, 2);
+
+  // Along the legs, the live log is in the route's part.
+  sender.live.set(
+    Object.assign({}, live, { legIndex: 1, at: [], passed: [3600] }),
+  );
+  assert.equal(writes, 3);
+  assert.match(html, /ATD/);
+  // Gone, e.g. as the flight ended: the route alone again.
+  sender.live.set(null);
+  assert.equal(writes, 4);
+  assert.doesNotMatch(html, /ATD/);
+  assert.equal(view.refs.live.instance.style.display, "none");
 });

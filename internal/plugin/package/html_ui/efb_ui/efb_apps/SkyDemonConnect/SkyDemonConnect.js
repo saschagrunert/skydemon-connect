@@ -76,6 +76,9 @@
   // how long the sim may take to set each, taken as not set after it.
   const VERIFY_MS = 1000;
   const SET_MS = 10000;
+  // A send the avionics don't take in this fails, so that the sends
+  // after it run.
+  const SEND_MS = 60000;
   // How often the live log and the block times look at the aircraft.
   const TICK_MS = 1000;
   // Below this ground speed no times are worked out.
@@ -2234,8 +2237,17 @@
       this.shown = "";
       this.showAgainAt = 0;
       this.shownLoads = "[]";
-      // sends and loads run one after the other.
+      // sends run one after the other. A load of fuel and payload, while
+      // loading, runs on its own: it needs no lookup, which a send may
+      // wait a minute or more for.
       this.queue = Promise.resolve();
+      // sending is done once the avionics are done with the last send,
+      // at most after SEND_MS.
+      this.sending = Promise.resolve();
+      this.loading = null;
+      // flight counts the flights started and left, so that a send or
+      // load goes only into the flight it was for.
+      this.flight = 0;
     }
 
     start() {
@@ -2290,6 +2302,7 @@
       if (!inFlight()) {
         if (!this.away) {
           this.away = true;
+          this.flight++;
           this.withdraw();
           this.canSend.set(false);
           this.canLoad.set(false);
@@ -2301,6 +2314,7 @@
       if (this.away) {
         // A new flight: a route saved before it is only sent at its start.
         this.away = false;
+        this.flight++;
         this.startedAt = Date.now();
         this.first = true;
         this.lastId = null;
@@ -2314,6 +2328,10 @@
         this.showAgainAt = 0;
         this.facs = noFacilities();
         this.loadStatus.set("");
+        // The flight's sends wait only for the avionics to be done with
+        // the last one's, should they still be: the others end at their
+        // next step, see stillGoes.
+        this.queue = this.sending;
         await sleep(AFTER_START_MS);
         if (!inFlight()) {
           return POLL_MS;
@@ -2442,6 +2460,10 @@
       if (route.id === this.lastId) {
         // Again, e.g. after SkyDemonConnect was back, or the G1000 gone.
         this.status.set(this.said || "Not sent to the avionics yet");
+        // A resend its lookup was done for meanwhile goes now.
+        if (!settling) {
+          this.resend(route);
+        }
         return;
       }
       if (settling) {
@@ -2553,12 +2575,7 @@
             if (r.failed) {
               later();
             }
-            // A route not sent yet, as its lookup failed, goes with
-            // positions for the points still not found; one sent with
-            // them only once they are.
-            if (!r.failed || this.sentId !== route.id) {
-              this.resend(route);
-            }
+            this.resend(route);
           }, later)
           .catch((e) => {
             console.error("[SkyDemonConnect] not sent again: " + errorText(e));
@@ -2591,19 +2608,27 @@
      * Sends route once more when it was sent by itself with positions for
      * the navaids and waypoints not found, now found, or wasn't sent as
      * its lookup failed, now done, if it is still the newest and the
-     * aircraft still at its start: see offer.
+     * aircraft still at its start: see offer. Called once its lookup is
+     * done, and with each answer after, as SkyDemonConnect may not have
+     * answered then: without its answer, there is no newest route to
+     * tell by, and the resend waits for it.
      */
     resend(route) {
-      if (this.resendId !== route.id) {
+      const facs = this.facs;
+      // A route not sent yet, as its lookup failed, goes with positions
+      // for the points still not found; one sent with them only once
+      // they are.
+      if (
+        this.resendId !== route.id ||
+        !this.route ||
+        facs.id !== route.id ||
+        !facs.result ||
+        (facs.result.failed > 0 && this.sentId === route.id)
+      ) {
         return;
       }
       this.resendId = null;
-      if (
-        this.route &&
-        this.route.id === route.id &&
-        !this.g1000 &&
-        atStart(route)
-      ) {
+      if (this.route.id === route.id && !this.g1000 && atStart(route)) {
         console.log(
           "[SkyDemonConnect] " +
             this.nameOf(route) +
@@ -2676,11 +2701,13 @@
 
     /** Sends a route; auto: by itself, at its start. */
     send(route, auto) {
-      this.queue = this.queue.then(() => this.sendNow(route, !!auto));
+      const flight = this.flight;
+      this.queue = this.queue.then(() => this.sendNow(route, !!auto, flight));
       return this.queue;
     }
 
-    async sendNow(route, auto) {
+    /** Sends route into flight, the flight it was sent in: see stillGoes. */
+    async sendNow(route, auto, flight) {
       try {
         if (!sdk.FlightPlanRouteManager) {
           throw pilotError("this sim's EFB can't send routes");
@@ -2694,13 +2721,29 @@
         ).catch((e) => {
           // E.g. no airport found while the sim still loads: sent by
           // itself once the lookup tried again is done, see resend.
-          if (auto) {
+          if (auto && this.flight === flight) {
             this.resendId = route.id;
           }
           throw e;
         });
-        const manager = await sdk.FlightPlanRouteManager.getManager();
-        await manager.sendRouteToAvionics(avionicsRoute(route, facs, idents));
+        if (!this.stillGoes(route, auto, flight)) {
+          return;
+        }
+        const sending = within(
+          sdk.FlightPlanRouteManager.getManager().then((manager) =>
+            manager.sendRouteToAvionics(avionicsRoute(route, facs, idents)),
+          ),
+          SEND_MS,
+        );
+        this.sending = sending.catch(() => {});
+        await sending;
+        // Taken by the avionics only once the flight was left: of none.
+        if (this.flight !== flight) {
+          console.log(
+            "[SkyDemonConnect] " + route.name + " sent, for the flight before",
+          );
+          return;
+        }
         this.sentId = route.id;
         this.resendId = auto && failed ? route.id : null;
         const newest = this.route && this.route.id === route.id;
@@ -2720,6 +2763,15 @@
         );
       } catch (e) {
         const why = pilotText(e, "MSFS error", "MSFS didn't answer");
+        if (this.flight !== flight) {
+          console.log(
+            "[SkyDemonConnect] " +
+              route.name +
+              " not sent, for the flight before: " +
+              errorText(e),
+          );
+          return;
+        }
         if (this.route && this.route.id === route.id) {
           this.say("Not sent (" + why + ")");
         }
@@ -2728,6 +2780,41 @@
           console.error(e.stack);
         }
       }
+    }
+
+    /**
+     * Whether a send of route, its lookup done, still goes: in flight,
+     * the flight it was sent in, as the lookup may have taken a minute or
+     * more; by itself, auto, only while it is the newest, the G1000
+     * doesn't load the routes and the aircraft is at its start. Without
+     * SkyDemonConnect's answer meanwhile, one by itself waits for it: see
+     * resend. Logs why not.
+     */
+    stillGoes(route, auto, flight) {
+      let why = "";
+      if (this.flight !== flight) {
+        why = "it was for the flight before";
+      } else if (auto && !this.route) {
+        this.resendId = route.id;
+        return false;
+      } else if (auto && this.route.id !== route.id) {
+        why = "a newer route came";
+      } else if (auto && this.g1000) {
+        why = "the G1000 loads the routes";
+      } else if (auto && !atStart(route)) {
+        why = "the aircraft left its start";
+        // A resend of one sent with positions: the page still says so.
+        if (this.sentId !== route.id) {
+          this.say(
+            "Not sent: you left its start. Tap Send to avionics to send it anyway",
+          );
+        }
+      }
+      if (why) {
+        console.log("[SkyDemonConnect] " + route.name + " not sent: " + why);
+        return false;
+      }
+      return true;
     }
 
     /**
@@ -2815,14 +2902,21 @@
       const d = this.details.get();
       const route =
         d && this.route && d.route.id === this.route.id ? d.route : null;
-      if (!route) {
-        return this.queue;
+      // A tap while it loads loads nothing more.
+      if (!route || this.loading) {
+        return this.loading || Promise.resolve();
       }
-      this.queue = this.queue.then(() => this.loadNow(route));
-      return this.queue;
+      this.loadStatus.set("Loading…");
+      const done = () => {
+        this.loading = null;
+      };
+      const loading = this.loadNow(route, this.flight).then(done, done);
+      this.loading = loading;
+      return loading;
     }
 
-    async loadNow(route) {
+    /** Loads route's fuel and payload into flight, the one it is for. */
+    async loadNow(route, flight) {
       if (!onGround()) {
         this.loadStatus.set(
           "Fuel and payload can only be loaded on the ground",
@@ -2872,6 +2966,10 @@
         await Promise.all(sets);
 
         await sleep(VERIFY_MS);
+        if (this.flight !== flight) {
+          this.loadStatus.set("");
+          return;
+        }
         const loaded = loadedText(plan);
         const name = this.nameOf(route);
         this.loadStatus.set(loaded.text);
@@ -3162,6 +3260,14 @@
   }
 
   /**
+   * Whether live is a live log of route along its legs: one of the route
+   * shown before stays for a tick.
+   */
+  function logsLive(live, route) {
+    return !!(live && live.legIndex !== null && live.routeId === route.id);
+  }
+
+  /**
    * The route's part of the page, as HTML, with the live log in flight: as
    * a paper pilot log, each leg with its time and fuel in still air, the
    * fuel planned to be left at each point, after the taxi fuel, and in
@@ -3176,9 +3282,7 @@
       [a.name, a.registration].filter(Boolean).join(" "),
       r.vfr ? "VFR" : "IFR",
     ].filter(Boolean);
-    // Only a live log of this route: one of the route shown before stays
-    // for a tick.
-    const flying = !!(live && live.legIndex !== null && live.routeId === r.id);
+    const flying = logsLive(live, r);
     const empty = "<td></td>";
     const unit = fuelUnitText(r.fuelUnit);
     const tenths = (v) => (v !== null ? v.toFixed(1) : "");
@@ -3575,8 +3679,14 @@
         times: sdk.FSComponent.createRef(),
       };
       this.subs = [];
-      // routeShown is the route's part of the page as last shown.
+      // routeShown is the route's part of the page as last shown, of
+      // detailsShown, with the live log if loggedShown; loadsShown and
+      // liveShown are the loads' and the live card's.
       this.routeShown = null;
+      this.detailsShown = undefined;
+      this.loggedShown = false;
+      this.loadsShown = null;
+      this.liveShown = null;
     }
 
     render() {
@@ -3673,17 +3783,24 @@
         sender.loadStatus.sub(() => this.showLoadCard(), true),
         sender.canLoad.sub(() => this.showLoadCard(), true),
         sender.details.sub((d) => {
-          this.showRoute(d ? routeHtml(d, sender.live.get()) : "No route yet");
-          r.loads.instance.innerHTML = d ? loadsHtml(d) : "";
+          this.showDetails(d, sender.live.get());
+          const loads = d ? loadsHtml(d) : "";
+          if (loads !== this.loadsShown) {
+            this.loadsShown = loads;
+            r.loads.instance.innerHTML = loads;
+          }
         }, true),
         sender.live.sub((live) => {
           const d = sender.details.get();
           if (d) {
-            this.showRoute(routeHtml(d, live));
+            this.showDetails(d, live);
           }
           const text = liveHtml(live, d ? d.route.fuelUnit : "L");
-          r.live.instance.textContent = text;
-          shown(r.live.instance, text !== "");
+          if (text !== this.liveShown) {
+            this.liveShown = text;
+            r.live.instance.textContent = text;
+            shown(r.live.instance, text !== "");
+          }
         }, true),
         sender.times.sub((t) => {
           r.times.instance.innerHTML = timesHtml(t);
@@ -3702,6 +3819,22 @@
       const yes = can || sender.fileStatus.get() !== "";
       this.refs.fileCard.instance.style.display = yes ? "" : "none";
       this.refs.buttons.instance.style.display = can ? "" : "none";
+    }
+
+    /**
+     * Shows the route's part of the page for the details d, null without,
+     * and live, the live log: made anew only for other details, or while
+     * the live log of d's route is or was in it, as without that the
+     * part is d's alone.
+     */
+    showDetails(d, live) {
+      const logged = !!d && logsLive(live, d.route);
+      if (d === this.detailsShown && !logged && !this.loggedShown) {
+        return;
+      }
+      this.detailsShown = d;
+      this.loggedShown = logged;
+      this.showRoute(d ? routeHtml(d, live) : "No route yet");
     }
 
     /**

@@ -55,6 +55,7 @@ function plugin(values, net, sdk, clock, globals) {
     "nearestFacility",
     "nearestFix",
     "resolve",
+    "facility",
     "SkyDemonConnectRoutePlugin",
   ];
   const out = load(
@@ -769,8 +770,8 @@ const AT_START = {
 /**
  * A G1000 v1 with a plugin installed, its own route loaded, its FMS's
  * waypoints refused where refuse says, searches hang as for facLoader,
- * timers fired as for someTimers and fetch net.fetch, if net is given:
- * { scope, p, fms, inserted }.
+ * timers fired as for someTimers, else as clock has them, and fetch
+ * net.fetch, if net is given: { scope, p, fms, inserted }.
  */
 async function g1000(values, opts) {
   const o = opts || {};
@@ -779,7 +780,7 @@ async function g1000(values, opts) {
     o.net || {},
     FRAMEWORK,
     null,
-    someTimers(o.timers || []),
+    o.clock || someTimers(o.timers || []),
   );
   const p = new scope.SkyDemonConnectRoutePlugin();
   p.onInstalled();
@@ -1408,6 +1409,312 @@ test("offer: the poll doesn't wait long for the airports of the route's name", a
   net.fetch = () => Promise.resolve(answer(route));
   assert.equal(await p.pollOnce(), 3000);
   assert.deepEqual(asked, ["Aa - Bb"]);
+});
+
+/** Runs what is due now and the promises after it, a few rounds. */
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+test("loadNow: the lookup of the name running is waited for, not searched again", async () => {
+  // The airport searches never answer: the name's 5 s are up at once,
+  // the departure's 60 s when held says.
+  const held = [];
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 5000) {
+        return setImmediate(fn);
+      }
+      if (ms === 60000) {
+        held.push(fn);
+      }
+      return null;
+    },
+    clearTimeout: (t) => t && clearImmediate(t),
+  };
+  const net = {};
+  const { scope, p, fms } = await g1000(AIRBORNE, {
+    net,
+    hang: new Set([S.Airport]),
+    clock,
+  });
+  const asked = [];
+  p.ask = (route) => asked.push(route.id);
+  const route = Object.assign({}, LOAD_ROUTE, { savedAt: Date.now() + 1000 });
+  net.fetch = () => Promise.resolve(answer(route));
+  await p.pollOnce();
+  assert.deepEqual(asked, ["r"]);
+  assert.equal(fms.facLoader.starts, 1);
+
+  // LOAD: no search of its own while the offer's runs.
+  const loading = p.load(route);
+  await settle();
+  assert.equal(fms.facLoader.starts, 1);
+  assert.equal(held.length, 1);
+  held[0]();
+  await loading;
+  assert.equal(fms.facLoader.starts, 1);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect: Aa - Bb not loaded (MSFS didn't answer), trying again",
+  );
+  assert.match(
+    scope.logged.log.join("\n"),
+    /Aa - Bb: no airports for its name: no answer in 60 s/,
+  );
+  assert.equal(p.lookups.size, 0);
+});
+
+test("load: one the G1000 never finishes fails after 60 s, the next one runs after 3 min", async () => {
+  const { scope, p, fms, inserted } = await g1000(AIRBORNE, {
+    timers: [60000, 180000],
+  });
+  const empty = fms.emptyPrimaryFlightPlan;
+  let hang = true;
+  fms.emptyPrimaryFlightPlan = () => {
+    if (hang) {
+      hang = false;
+      return new Promise(() => {});
+    }
+    return empty();
+  };
+  p.lastId = "r";
+  await p.load(LOAD_ROUTE);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect: EDAA-EDBB not loaded (MSFS didn't answer), trying again",
+  );
+  await p.load(LOAD_ROUTE);
+  assert.equal(scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.deepEqual(inserted, ["USD    VRP01"]);
+});
+
+/**
+ * Holds the first call of fms's emptyPrimaryFlightPlan until release:
+ * { calls, release }.
+ */
+function holdFirstEmpty(fms) {
+  const empty = fms.emptyPrimaryFlightPlan;
+  const held = { calls: 0, release: null };
+  fms.emptyPrimaryFlightPlan = () => {
+    held.calls++;
+    return held.calls === 1
+      ? new Promise((resolve) => (held.release = resolve))
+      : empty();
+  };
+  return held;
+}
+
+test("load: one done after its 60 s changes nothing more, the retry waits for it", async () => {
+  const { scope, p, fms, inserted } = await g1000(AIRBORNE, {
+    timers: [60000],
+  });
+  const held = holdFirstEmpty(fms);
+  const added = [];
+  fms.addUserFacility = (f) => added.push(f.icao);
+  p.lastId = "r";
+  const first = p.load(LOAD_ROUTE);
+  await settle();
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect: EDAA-EDBB not loaded (MSFS didn't answer), trying again",
+  );
+  // Tried again: once the G1000 is done with the first.
+  const retry = p.load(LOAD_ROUTE);
+  await settle();
+  assert.equal(held.calls, 1);
+  held.release();
+  await first;
+  await retry;
+  assert.equal(held.calls, 2);
+  // The first's user waypoints were never added: only the retry's.
+  assert.deepEqual(added, ["USD    VRP01"]);
+  assert.deepEqual(inserted, ["USD    VRP01"]);
+  assert.equal(scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.equal(p.loadedPlan.id, "r");
+});
+
+test("load: one of the flight before ends at its next step, the G1000 waited for", async () => {
+  const { scope, p, fms, inserted } = await g1000(AT_START);
+  let own;
+  p.ownLoaded = new Promise((resolve) => (own = resolve));
+  p.lastId = "r";
+  const old = p.load(LOAD_ROUTE, true);
+  await settle();
+  // Restarted meanwhile: the same route, at its start again.
+  p.newFlight();
+  p.ownLoaded = Promise.resolve();
+  p.lastId = "r";
+  await p.load(LOAD_ROUTE, true);
+  assert.deepEqual(inserted, ["USD    VRP01"]);
+  own();
+  await old;
+  assert.deepEqual(inserted, ["USD    VRP01"]);
+  assert.match(scope.logged.log.join("\n"), /not loaded: a new flight/);
+
+  // Restarted while the G1000 loads it: the new flight's load waits for
+  // the G1000, the old one changes nothing more.
+  const held = holdFirstEmpty(fms);
+  p.lastId = "r";
+  const busy = p.load(LOAD_ROUTE, true);
+  await settle();
+  assert.equal(held.calls, 1);
+  p.newFlight();
+  p.ownLoaded = Promise.resolve();
+  p.lastId = "r";
+  const next = p.load(LOAD_ROUTE, true);
+  await settle();
+  assert.equal(held.calls, 1);
+  held.release();
+  await busy;
+  await next;
+  assert.equal(held.calls, 2);
+  assert.deepEqual(inserted, ["USD    VRP01", "USD    VRP01"]);
+  assert.equal(scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+});
+
+test("loadNow: in flight on to the nearest leg, loaded also when that fails", async () => {
+  const { scope, p, fms } = await g1000(AIRBORNE);
+  let activated = 0;
+  fms.activateNearestLeg = () => activated++;
+  await p.loadNow(LOAD_ROUTE, false);
+  assert.equal(activated, 1);
+  assert.equal(scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+
+  // Another route, whose VRP01 goes, which the G1000 refuses: loaded.
+  fms.activateNearestLeg = () => {
+    throw new Error("no leg");
+  };
+  fms.removeUserFacility = () => {
+    throw new Error("busy");
+  };
+  const other = Object.assign({}, LOAD_ROUTE, {
+    id: "w",
+    points: LOAD_ROUTE.points.map((pt, i) =>
+      i === 1 ? Object.assign({}, pt, { type: "Unknown" }) : pt,
+    ),
+  });
+  await p.loadNow(other, false);
+  assert.equal(scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.equal(p.loadedPlan.id, "w");
+  const errors = scope.logged.error.join("\n");
+  assert.match(errors, /old user waypoints not removed: busy/);
+  assert.match(errors, /nearest leg not activated: no leg/);
+});
+
+test("loadNow: without a flight plan, tried again", async () => {
+  const { scope, p, fms } = await g1000(AT_START);
+  fms.hasPrimaryFlightPlan = () => false;
+  p.lastId = "r";
+  await p.loadNow(LOAD_ROUTE, true);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect: Aa - Bb not loaded (no flight plan), trying again",
+  );
+  assert.equal(p.lastId, null);
+});
+
+test("loadNow: waits while the flight plan is changed as a whole", async () => {
+  const { p, fms, inserted } = await g1000(AT_START, { timers: [250] });
+  let open = 2;
+  fms.getPrimaryFlightPlan().getBatchStack = () =>
+    open-- > 0 ? [{}] : undefined;
+  p.lastId = "r";
+  await p.loadNow(LOAD_ROUTE, true);
+  assert.equal(open, -1);
+  assert.deepEqual(inserted, ["USD    VRP01"]);
+});
+
+test("loadNow: legs that don't match the points get no altitudes on the way", async () => {
+  const { scope, p, fms } = await g1000(AT_START);
+  const insert = fms.insertWaypoint;
+  fms.insertWaypoint = (segment, f) => {
+    fms.legs.push({ leg: { type: 1, fixIcao: "WED    OTHER" } });
+    return insert(segment, f);
+  };
+  p.lastId = "r";
+  await p.loadNow(LOAD_ROUTE, true);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect: EDAA-EDBB loaded without 1 altitude",
+  );
+  assert.match(
+    scope.logged.log.join("\n"),
+    /2 legs for 1 points: no altitudes on the way/,
+  );
+});
+
+test("v2 waits for the sim's route manager, then for the G1000's own load", async () => {
+  let ready = null;
+  let asked = 0;
+  const scope = plugin(
+    AIRBORNE,
+    {},
+    {
+      FlightPlanRouteManager: {
+        getManager: () => {
+          asked++;
+          return new Promise((resolve) => (ready = resolve));
+        },
+      },
+    },
+    null,
+    Object.assign(someTimers([5000]), {
+      garminsdk: { GarminPrimaryFlightPlanRouteLoader: class {} },
+    }),
+  );
+  const p = new scope.SkyDemonConnectRoutePlugin();
+  p.onInstalled();
+  assert.equal(p.version, "v2");
+  let done = false;
+  p.ownLoaded.then(() => (done = true));
+  await settle();
+  assert.equal(asked, 1);
+  assert.equal(done, false);
+  ready({});
+  await settle();
+  assert.equal(done, true);
+});
+
+test("facility: of an older loader, a navaid it lacks is none, an airport fails", async () => {
+  const { facility } = plugin({}, {}, FRAMEWORK);
+  const loader = facLoader(AIRPORTS);
+  assert.equal(await facility(loader, T.VOR, "VED    XYZ  "), null);
+  await assert.rejects(facility(loader, T.Airport, "AED    EDXX "), /none/);
+  assert.equal(
+    (await facility(loader, T.Airport, AIRPORTS[0].icao)).icao,
+    AIRPORTS[0].icao,
+  );
+
+  // A newer one's tryGetFacility, by an ICAO value.
+  const newer = plugin(
+    {},
+    {},
+    Object.assign({ ICAO: { stringV1ToValue: (s) => ({ s }) } }, FRAMEWORK),
+  );
+  const asked = [];
+  const tries = {
+    tryGetFacility: (type, value) => {
+      asked.push([type, value.s]);
+      return Promise.resolve(null);
+    },
+  };
+  assert.equal(await newer.facility(tries, T.Airport, "AED    EDXX "), null);
+  assert.deepEqual(plain(asked), [[T.Airport, "AED    EDXX "]]);
+});
+
+test("offer: asked by the airports of the route's name", async () => {
+  const net = {};
+  const { p } = await g1000(AIRBORNE, { net });
+  const asked = [];
+  p.ask = (route) => asked.push(p.nameOf(route));
+  const route = Object.assign({}, LOAD_ROUTE, { savedAt: Date.now() + 1000 });
+  net.fetch = () => Promise.resolve(answer(route));
+  await p.pollOnce();
+  assert.deepEqual(asked, ["EDAA-EDBB"]);
+  assert.equal(p.lookups.size, 0);
 });
 
 test("every MFD text fits a line, with four-letter idents", () => {

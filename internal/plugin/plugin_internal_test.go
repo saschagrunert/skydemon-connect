@@ -93,8 +93,8 @@ func TestInstall(t *testing.T) {
 		t.Errorf("manifest %+v, %v", man, err)
 	}
 
-	// The stamp says the whole version, and the files' ID.
-	if s := readStamp(target); s.Version != "v0.2.0-3-gabcdef" || s.ID != id {
+	// The stamp says the whole version.
+	if s := readStamp(target); s.Version != "v0.2.0-3-gabcdef" {
 		t.Errorf("stamp %+v", s)
 	}
 
@@ -107,7 +107,7 @@ func TestInstall(t *testing.T) {
 		err = json.Unmarshal(b, &layout)
 	}
 
-	all := stamped(content, id, "v0.2.0-3-gabcdef")
+	all := stamped(content, "v0.2.0-3-gabcdef")
 	if err != nil || len(layout.Content) != len(all) {
 		t.Fatalf("layout %s, %v", b, err)
 	}
@@ -316,22 +316,11 @@ func TestInstallSameVersion(t *testing.T) {
 			t.Fatalf("%s: install %+v", version, r)
 		}
 
-		for _, id := range []string{"", "0", "~another build's"} {
-			changeScript(t, target)
+		changeScript(t, target)
 
-			b, err := json.Marshal(stamp{Version: version, ID: id})
-			if err == nil {
-				err = os.WriteFile(filepath.Join(target, stampName), b, 0o600)
-			}
-
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			r := installOnce(t, user, version)
-			if r.Err != nil || !r.Changed || r.Foreign || !holds(target, content) {
-				t.Errorf("%s, ID %q: %+v", version, id, r)
-			}
+		r := installOnce(t, user, version)
+		if r.Err != nil || !r.Changed || r.Foreign || !holds(target, content) {
+			t.Errorf("%s: %+v", version, r)
 		}
 	}
 }
@@ -447,6 +436,20 @@ func TestCompareVersions(t *testing.T) {
 		{"v1.3.0-5-gabcdef-dirty", "v1.3.0-5-gabcdef", 0},
 		{"v1.3.0-5-gabcdef", "v1.3.1-rc.1", -1},
 		{"1.3.0+meta", "1.3.0", 0},
+		{"v1.3.0-beta-2", "v1.3.0", -1},
+		{"v1.3.0-rc-1", "v1.3.0", -1},
+		{"v1.3.0-beta-2", "v1.3.0-rc-1", -1},
+		{"v1.3.0-rc-1", "v1.3.0-rc.1", 1},
+		{"v1.3.0-rc-1-3-gabcdef", "v1.3.0-rc-1", 1},
+		{"v1.3.0-rc-1-3-gabcdef-dirty", "v1.3.0", -1},
+		{"v1.3.0-beta-2", "v1.2.9-5-gabcdef", 1},
+		{"v1.3.0-rc.1+build", "v1.3.0-rc.1", 0},
+		{"v1.3.0-rc.1+build", "v1.3.0-rc.2", -1},
+		{"v1.3.0-rc.1+build.5", "v1.3.0", -1},
+		{"v1.3.0-5-gabcdef+build", "v1.3.0", 1},
+		{"v1.3.0-rc.-1", "v1.3.0-rc.1", 1},
+		{"v1.3.0-rc.-1", "v1.3.0-rc.a", -1},
+		{"v1.3.0-rc.99999999999999999999", "v1.3.0-rc.2", 1},
 	} {
 		if got := compareVersions(c.a, c.b); got != c.want {
 			t.Errorf("compareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
@@ -716,6 +719,31 @@ func TestInstallWithoutManifest(t *testing.T) {
 	_, err = readManifest(target)
 	if err != nil {
 		t.Errorf("manifest not back: %v", err)
+	}
+
+	// A newer copy's, cut off or still at work before its manifest, is
+	// left alone by its stamp, the same files or not.
+	if r := installOnce(t, user, "v1.1.0"); r.Err != nil || !r.Changed {
+		t.Fatalf("install %+v", r)
+	}
+
+	err = os.Remove(filepath.Join(target, manifestName))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, version := range []string{"v1.0.0", "v1.1.0-rc.1"} {
+		r := installOnce(t, user, version)
+		said := "(v1.1.0, without its manifest, this one's " + version + ")"
+
+		if !errors.Is(r.Err, errNewer) || r.Changed || !r.Foreign ||
+			!strings.Contains(r.Err.Error(), said) {
+			t.Errorf("%s, newer without its manifest %+v", version, r)
+		}
+	}
+
+	if r := installOnce(t, user, "v1.1.0"); r.Err != nil || !r.Changed || r.Foreign {
+		t.Errorf("same version without its manifest %+v", r)
 	}
 }
 

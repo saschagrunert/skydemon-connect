@@ -41,6 +41,13 @@
   // load waits this long at most for it, looking every IDLE_POLL_MS.
   const IDLE_MS = 30000;
   const IDLE_POLL_MS = 250;
+  // A load the G1000 doesn't finish in this fails, as the MFD says: the
+  // route loader's steps and v1's have no limit of their own.
+  const LOAD_MS = 60000;
+  // The next load waits for the G1000 to be done with the one before,
+  // which goes on after LOAD_MS, this long at most: should it never be,
+  // the loads don't stop for good.
+  const LOADER_MS = 180000;
   const POLL_MS = 3000;
   // Failed connections are costly for the sim's browser engine: ask less
   // often while SkyDemonConnect isn't running. After DOWN_POLLS failed
@@ -747,9 +754,10 @@
    * positions only. A first or last point that is an airport becomes the
    * departure or the destination, every other airport, navaid or waypoint
    * found that one, every other point a user waypoint at its position,
-   * with the ident user, named whether openAIP's or GeoNames' name gave
-   * it, by the points' names in names, else their own: see facilitiesOf.
-   * A failed navaid or waypoint search leaves user waypoints.
+   * with the ident user and name, the openAIP or GeoNames name it came
+   * of, else null, by the points' names in names, else their own: see
+   * facilitiesOf. A failed navaid or waypoint search leaves user
+   * waypoints.
    */
   async function resolve(fms, route, names) {
     const { facs, idents, named, failed } = await facilitiesOf(
@@ -757,6 +765,7 @@
       route,
       names,
     );
+    const given = names || pointNames(route);
     const legs = route.points.map((p, index) => ({
       index,
       lat: p.lat,
@@ -764,7 +773,9 @@
       airport: p.aerodrome ? facs[index] : null,
       fix: facs[index],
       user: idents[index],
-      named: named[index],
+      // The name its ident came of: should a Direct-To still go to that
+      // ident, the digit goes after the name, see userFacilities.
+      name: named[index] ? given[index] : null,
       inserted: true,
     }));
 
@@ -826,7 +837,7 @@
    * only its fixIcaoStruct, "" where neither says.
    */
   function fixIcaoOf(leg) {
-    if (typeof leg.fixIcao === "string") {
+    if (typeof leg.fixIcao === "string" && leg.fixIcao !== "") {
       return leg.fixIcao;
     }
     return leg.fixIcaoStruct &&
@@ -865,8 +876,8 @@
       .filter((p) => !p.fix)
       .map((p) => {
         if (inUse.has(userIcao(scope, p.user))) {
-          p.user = p.named
-            ? namedIdent(p.user, used) || free("WPT")
+          p.user = p.name
+            ? namedIdent(p.name, used) || free("WPT")
             : free(p.user.slice(0, -2));
           taken.add(p.user);
         }
@@ -927,6 +938,28 @@
   }
 
   /**
+   * keepUsers for a route that loaded: should it throw, the route is
+   * still loaded, and users are noted for the next load to remove.
+   */
+  function keepLoadedUsers(fms, users, scope) {
+    try {
+      keepUsers(fms, users, scope);
+    } catch (e) {
+      noteUsers(users);
+      console.error(
+        "[SkyDemonConnect] old user waypoints not removed: " + errorText(e),
+      );
+    }
+  }
+
+  /** Notes users for the next load to remove, unless it reuses them. */
+  function noteUsers(users) {
+    for (const fac of users) {
+      loadedUsers.set(fac.icao, fac);
+    }
+  }
+
+  /**
    * Puts back the earlier route's user waypoints in old that those of
    * users replaced, and removes those of users that replaced none, null
    * in old: for a load that failed, refused or thrown. Refused before it
@@ -966,9 +999,18 @@
 
   /**
    * v2: hands the route to the loader the G1000 uses for the EFB's Send to
-   * Avionics, as a route the EFB could have sent.
+   * Avionics, as a route the EFB could have sent. Once current says the
+   * load no longer counts, as it took too long or a newer load or flight
+   * took over, it starts nothing more; once taken says the latter, it
+   * leaves the user waypoints to that, else keeps or puts them back.
    */
-  async function loadV2(fms, route, plan) {
+  async function loadV2(
+    fms,
+    route,
+    plan,
+    current = () => true,
+    taken = () => false,
+  ) {
     const R = sdk.FlightPlanRouteUtils;
     checkUsers(plan);
 
@@ -994,6 +1036,9 @@
     for (const fac of users) {
       old.push(await facility(fms.facLoader, sdk.FacilityType.USR, fac.icao));
     }
+    if (!current()) {
+      return false;
+    }
     let ok = false;
     try {
       for (const fac of users) {
@@ -1012,8 +1057,10 @@
       });
       ok = await loader.loadRoute(r);
     } finally {
-      if (ok === true) {
-        keepUsers(fms, users, "NXI");
+      if (taken()) {
+        noteUsers(users);
+      } else if (ok === true) {
+        keepLoadedUsers(fms, users, "NXI");
       } else {
         putBack(fms, users, old);
       }
@@ -1023,11 +1070,14 @@
 
   /**
    * v1 has no route loader: builds the plan leg by leg. Returns true, or
-   * the number of points the G1000 refused.
+   * the number of points the G1000 refused. current as for loadV2.
    */
-  async function loadV1(fms, route, plan) {
+  async function loadV1(fms, route, plan, current = () => true) {
     checkUsers(plan);
     await fms.emptyPrimaryFlightPlan();
+    if (!current()) {
+      return false;
+    }
 
     const fpl = fms.getPrimaryFlightPlan();
     if (plan.departure) {
@@ -1068,13 +1118,11 @@
       built = true;
     } finally {
       if (built) {
-        keepUsers(fms, users, "");
+        keepLoadedUsers(fms, users, "");
       } else {
         // Failed midway, the flight plan may hold some of these: none is
         // removed, but they are noted for the next load to remove.
-        for (const fac of users) {
-          loadedUsers.set(fac.icao, fac);
-        }
+        noteUsers(users);
       }
     }
     await fpl.calculate(0);
@@ -1366,6 +1414,18 @@
   // How many routes' names are kept: see named and keptNames.
   const MAX_NAMES = 20;
 
+  /**
+   * Sets key to value in map, as its newest: the oldest goes past
+   * MAX_NAMES.
+   */
+  function remember(map, key, value) {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > MAX_NAMES) {
+      map.delete(map.keys().next().value);
+    }
+  }
+
   class SkyDemonConnectRoutePlugin extends sdk.AvionicsPlugin {
     onInstalled() {
       this.version =
@@ -1401,10 +1461,21 @@
       // names are the routes' names by their ID, once their airports are
       // known: see routeName.
       this.names = new Map();
+      // lookups are those of the names running, by the routes' ID: see
+      // lookUpName.
+      this.lookups = new Map();
       // kept are the names of the routes' points as they first came, by
       // their ID: see keptNames.
       this.kept = new Map();
-      // loads runs one load after the other: v1's is many steps.
+      // loads runs one load after the other: v1's is many steps. flight
+      // counts the flights, see newFlight: a load goes only into the one
+      // it was for. inLoader is done once the G1000 is done with the
+      // last load handed to it, at most after LOADER_MS; run is that
+      // load's, run.late once it took too long, run.taken once a newer
+      // load or flight took over: see loadV2.
+      this.flight = 0;
+      this.inLoader = Promise.resolve();
+      this.run = null;
       this.loads = Promise.resolve();
       // ownLoaded is done once the G1000 has loaded its own route.
       this.ownLoaded = ownRouteLoaded(this.version);
@@ -1496,6 +1567,14 @@
       this.loadedPlan = null;
       this.kept.clear();
       this.ownLoaded = ownRouteLoaded(this.version);
+      // The flight's loads wait only for the G1000 to be done with the
+      // last one's, should it still be: the others end at their next
+      // step, see loadNow.
+      this.flight++;
+      if (this.run) {
+        this.run.taken = true;
+      }
+      this.loads = this.inLoader;
     }
 
     /**
@@ -1507,10 +1586,7 @@
      */
     keptNames(route) {
       if (!this.kept.has(route.id)) {
-        this.kept.set(route.id, pointNames(route));
-        if (this.kept.size > MAX_NAMES) {
-          this.kept.delete(this.kept.keys().next().value);
-        }
+        remember(this.kept, route.id, pointNames(route));
       }
       return this.kept.get(route.id);
     }
@@ -1522,18 +1598,20 @@
 
     /** Notes a route's name, the latest few routes'. */
     named(route, name) {
-      this.names.delete(route.id);
-      this.names.set(route.id, name);
-      if (this.names.size > MAX_NAMES) {
-        this.names.delete(this.names.keys().next().value);
-      }
+      remember(this.names, route.id, name);
     }
 
     /**
      * Finds the airports a route's name is of, to ask by it: see
-     * routeName. Without, it keeps its file's.
+     * routeName. Without, it keeps its file's. One lookup per route at a
+     * time, which a load waits for rather than search again: see
+     * loadNow. Never fails: the error, else null.
      */
-    async lookUpName(route) {
+    lookUpName(route) {
+      const running = this.lookups.get(route.id);
+      if (running) {
+        return running;
+      }
       const fms = this.binder && this.binder.fms;
       const points = route.points;
       const last = points[points.length - 1];
@@ -1545,20 +1623,28 @@
         !points[0].aerodrome ||
         !last.aerodrome
       ) {
-        return;
+        return Promise.resolve(null);
       }
-      try {
-        const departure = await nearestAirport(fms.facLoader, points[0]);
-        const destination = await nearestAirport(fms.facLoader, last);
-        this.named(route, routeName(route, departure, destination));
-      } catch (e) {
-        console.log(
-          "[SkyDemonConnect] " +
-            route.name +
-            ": no airports for its name: " +
-            errorText(e),
-        );
-      }
+      const lookup = (async () => {
+        try {
+          const departure = await nearestAirport(fms.facLoader, points[0]);
+          const destination = await nearestAirport(fms.facLoader, last);
+          this.named(route, routeName(route, departure, destination));
+          return null;
+        } catch (e) {
+          console.log(
+            "[SkyDemonConnect] " +
+              route.name +
+              ": no airports for its name: " +
+              errorText(e),
+          );
+          return e;
+        } finally {
+          this.lookups.delete(route.id);
+        }
+      })();
+      this.lookups.set(route.id, lookup);
+      return lookup;
     }
 
     /** Asks for the route, again and again, whatever happens. */
@@ -1814,11 +1900,14 @@
     }
 
     /**
-     * Loads route once the loads before it are done, failed or not.
-     * unasked: without having asked, as the aircraft is at its start.
+     * Loads route once the loads before it are done, failed or not, and
+     * the G1000 with them. unasked: without having asked, as the aircraft
+     * is at its start.
      */
     load(route, unasked) {
-      const run = () => this.loadNow(route, !!unasked);
+      const flight = this.flight;
+      const run = () =>
+        this.loadNow(route, !!unasked, flight).then(() => this.inLoader);
       this.loads = this.loads.then(run, run);
       return this.loads;
     }
@@ -1859,12 +1948,36 @@
       message(text + ": save it again", true);
     }
 
-    async loadNow(route, unasked) {
+    /**
+     * Loads route into the flight it was for, flight, see newFlight: one
+     * started since ends it at its next step, quietly.
+     */
+    async loadNow(route, unasked, flight = this.flight) {
       let name = this.nameOf(route);
+      const gone = () => {
+        if (this.flight === flight) {
+          return false;
+        }
+        console.log("[SkyDemonConnect] " + name + " not loaded: a new flight");
+        return true;
+      };
       try {
         await this.ownLoaded;
-        await this.lookUpName(route);
+        if (gone()) {
+          return;
+        }
+        // A lookup of its name still running, e.g. the offer's, searches
+        // the airports resolve needs: waited for rather than searched
+        // again behind it. Without an answer, neither would resolve's.
+        const lookup = this.lookups.get(route.id);
+        const late = lookup ? await lookup : null;
         name = this.nameOf(route);
+        if (gone()) {
+          return;
+        }
+        if (late && late.timedOut) {
+          throw late;
+        }
 
         const fms = this.binder.fms;
         if (!fms || !fms.hasPrimaryFlightPlan()) {
@@ -1875,8 +1988,14 @@
         const plan = await resolve(fms, route, this.keptNames(route));
         name = routeName(route, plan.departure, plan.destination);
         this.named(route, name);
+        if (gone()) {
+          return;
+        }
 
         await idle(fms);
+        if (gone()) {
+          return;
+        }
         // The waits may have taken a while. A newer route seen meanwhile
         // is loaded or asked about itself; off the ground or away from the
         // start by now, the flight plan isn't replaced without asking.
@@ -1888,10 +2007,27 @@
           return;
         }
 
-        const ok =
+        // This one takes over from the load before, should the G1000
+        // still be at it: see LOADER_MS. Taking longer than LOAD_MS, it
+        // no longer counts, and fails.
+        const run = { late: false, taken: false };
+        if (this.run) {
+          this.run.taken = true;
+        }
+        this.run = run;
+        const current = () => !run.late && !run.taken;
+        const taken = () => run.taken;
+        const loading =
           this.version === "v2"
-            ? await loadV2(fms, route, plan)
-            : await loadV1(fms, route, plan);
+            ? loadV2(fms, route, plan, current, taken)
+            : loadV1(fms, route, plan, current);
+        this.inLoader = within(loading, LOADER_MS).catch(() => {});
+        const ok = await within(loading, LOAD_MS, () => {
+          run.late = true;
+        });
+        if (gone()) {
+          return;
+        }
         if (ok !== true && typeof ok !== "number") {
           this.failed(route, name + " not loaded (G1000 refused it)", !unasked);
           return;
@@ -1915,12 +2051,19 @@
           console.error("[SkyDemonConnect] altitudes not set: " + errorText(e));
         }
 
-        // In flight, on to the leg nearest to the aircraft.
+        // In flight, on to the leg nearest to the aircraft. Should that
+        // fail, the route is still loaded, from its first leg.
         if (
           SimVar.GetSimVarValue("SIM ON GROUND", "bool") === 0 &&
           typeof fms.activateNearestLeg === "function"
         ) {
-          fms.activateNearestLeg();
+          try {
+            fms.activateNearestLeg();
+          } catch (e) {
+            console.error(
+              "[SkyDemonConnect] nearest leg not activated: " + errorText(e),
+            );
+          }
         }
         this.loadedPlan = { id: route.id, plan: planSignature(fms) };
 
@@ -1955,6 +2098,9 @@
           message(name + " loaded");
         }
       } catch (e) {
+        if (gone()) {
+          return;
+        }
         // Saving it again doesn't help.
         if (e && e.tooMany) {
           this.failedSave = saveOf(route);
@@ -1996,11 +2142,7 @@
     }
     const fixes = [];
     for (const def of fpl.legs()) {
-      const leg = def.leg || {};
-      fixes.push(
-        leg.fixIcao ||
-          (leg.fixIcaoStruct ? JSON.stringify(leg.fixIcaoStruct) : ""),
-      );
+      fixes.push(fixIcaoOf(def.leg || {}));
     }
     return fixes.join(",");
   }

@@ -258,13 +258,13 @@ test("userFacilities: an ident the Direct-To still goes to gets a digit", () => 
       legs: () => icaos.map((icao) => ({ leg: { fixIcao: icao } })),
     }),
   });
-  // Each id named by openAIP unless named is false for it.
+  // Each id openAIP's name unless named by kind, in byKind.
   const legs = (ids, byKind) =>
     ids.map((id) => ({
       ...at(1),
       fix: null,
       user: id,
-      named: !(byKind || []).includes(id),
+      name: (byKind || []).includes(id) ? null : id,
     }));
 
   const ids = ["E", "E2", "N1", "VRP01", "ABCDE", "ADAM", "AD01", "NAVIS"];
