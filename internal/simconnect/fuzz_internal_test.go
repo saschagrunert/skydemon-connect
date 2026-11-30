@@ -38,7 +38,10 @@ func FuzzHandle(f *testing.F) {
 			},
 		}
 
+		// Asked, so that the traffic's and the airports' answers are
+		// taken.
 		_, _ = d.traffic.due(time.Now(), noAsk)
+		d.airports.ask(time.Now())
 
 		// Twice: the second time with whatever state the first left.
 		d.handle(buf)

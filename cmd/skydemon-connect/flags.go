@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
@@ -78,9 +79,15 @@ type config struct {
 	quiet, console   bool
 	auto             bool
 	version          bool
-	// prepared is what prepare couldn't do, nil when it could, logged as
-	// the feed starts.
+	// prepared is what prepare couldn't do, nil when it could, and waited
+	// how long the start waited for another copy to end: both are logged
+	// as the feed starts.
 	prepared error
+	waited   time.Duration
+	// msfs is MSFS with -auto, opened before the wait for another copy,
+	// so that MSFS closing meanwhile still ends this one; nil opens it as
+	// the feed starts.
+	msfs msfsProcess
 }
 
 // given are the options as given, which validate checks into a config.
@@ -190,7 +197,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.quiet, localFlag("quiet"), false, "with -console: no status line")
 	fs.BoolVar(&c.console, localFlag("console"), false, "show a console instead of the tray icon")
 	fs.BoolVar(&c.auto, localFlag("auto"), false,
-		`started by MSFS (exe.xml): no welcome balloon; wait up to 15 s for another copy to end;`+
+		`started by MSFS (exe.xml): no welcome balloon; wait up to `+
+			strconv.Itoa(int(instanceWait/time.Second))+` s for another copy to end;`+
 			` "already running", a wrong option or a failed start logged rather than shown,`+
 			" while a log can be written; exit when MSFS closes")
 	fs.BoolVar(&c.version, localFlag("version"), false, "show the version and exit")

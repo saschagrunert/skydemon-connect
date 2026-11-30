@@ -1,10 +1,10 @@
 # Third-party files
 
-The release zip contains `SimConnect.dll`, unmodified, from the Microsoft
-Flight Simulator 2024 SDK. It is Microsoft's, under the SDK license in
-`MSFS SDK EULA.pdf`, and is not covered by SkyDemonConnect's Apache License
-2.0. It is included only so that SkyDemonConnect works without installing the
-SDK.
+The release zip contains `SimConnect.dll`, unmodified, from the
+Microsoft Flight Simulator 2024 SDK. It is Microsoft's, under the SDK
+license in `MSFS SDK EULA.pdf`, and is not covered by SkyDemonConnect's
+Apache License 2.0. It is included only so that SkyDemonConnect works
+without installing the SDK.
 
 `SimConnect.dll` needs the Microsoft Visual C++ 2015-2022 runtime (x64),
 which most PCs that run MSFS already have; otherwise install
@@ -12,8 +12,8 @@ which most PCs that run MSFS already have; otherwise install
 Microsoft.
 
 With an API key of the user's own, SkyDemonConnect fetches names of
-airports, navaids and reporting points from [openAIP](https://www.openaip.net)
-while it runs, by country, see
+airports, navaids and reporting points from
+[openAIP](https://www.openaip.net) while it runs, by country, see
 [Names from openAIP](docs/routes.md#names-from-openaip). That data is
 © openAIP, under openAIP's licence,
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), and is

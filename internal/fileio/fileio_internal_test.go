@@ -177,6 +177,54 @@ func TestWriteNewThenWrite(t *testing.T) {
 	}
 }
 
+// A failed write's new file, still open after the tries of the write, is
+// tried the rest of Write's in the background: WriteOnce doesn't wait,
+// nor leaves a file for each of its caller's retries.
+func TestRemoveNew(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		errs         []error
+		tries        int
+		calls, waits int
+		spawned      bool
+	}{
+		{"removed", []error{nil}, 1, 1, 0, false},
+		{"another error", []error{errOther}, 1, 1, 0, false},
+		{"busy, once", []error{errBusy, nil}, 1, 2, 1, true},
+		{"busy for too long, once", nil, 1, replaceTries, replaceTries - 1, true},
+		{"busy for too long", nil, replaceTries, replaceTries, replaceTries - 1, false},
+	} {
+		calls, waits, spawned := 0, 0, false
+		remove := func(string) error {
+			calls++
+			if calls <= len(tc.errs) {
+				return tc.errs[calls-1]
+			}
+
+			return errBusy
+		}
+
+		removeNew("x.tmp", tc.tries, remove,
+			func(err error) bool { return errors.Is(err, errBusy) },
+			func(time.Duration) { waits++ },
+			func(f func()) {
+				if calls != tc.tries {
+					t.Errorf("%s: in the background after %d calls", tc.name, calls)
+				}
+
+				spawned = true
+
+				f()
+			})
+
+		if calls != tc.calls || waits != tc.waits || spawned != tc.spawned {
+			t.Errorf("%s: %d calls, %d waits, in the background %v", tc.name, calls, waits, spawned)
+		}
+	}
+}
+
 // The new file is removed also while another program has it open for a
 // moment, but not forever, nor after another error. Tried once, as by
 // WriteOnce, it isn't waited for.

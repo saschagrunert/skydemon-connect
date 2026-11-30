@@ -32,7 +32,7 @@ func update(path string, enable bool, exePath, commandLine string) error {
 		return err
 	}
 
-	orig, err := readRaw(path)
+	orig, exists, err := readRaw(path)
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func update(path string, enable bool, exePath, commandLine string) error {
 	}
 
 	// Also a blank file that is there can't be replaced when read-only.
-	if orig != nil && readOnly(path) {
+	if exists && readOnly(path) {
 		return errReadOnly
 	}
 
@@ -54,7 +54,7 @@ func update(path string, enable bool, exePath, commandLine string) error {
 		before = []byte(skeleton)
 	}
 
-	return save(path, orig, before, b)
+	return save(path, orig, exists, before, b)
 }
 
 // settable returns the text of the file at path, as update reads it, and
@@ -66,13 +66,13 @@ func settable(path, exePath, commandLine string) (string, bool) {
 		return "", false
 	}
 
-	orig, err := readRaw(path)
+	orig, exists, err := readRaw(path)
 	if err != nil {
 		return "", false
 	}
 
 	b, _, err := change(orig, true, exePath, commandLine)
-	if err != nil || b != nil && orig != nil && readOnly(path) {
+	if err != nil || b != nil && exists && readOnly(path) {
 		return "", false
 	}
 
@@ -109,13 +109,13 @@ func change(orig []byte, enable bool, exePath, commandLine string) ([]byte, bool
 	return b, existed, err
 }
 
-// save writes b over the file at path that held orig, after backing up
-// before, what orig means. It is checked for another installer's change
-// before the backup, so that the backup is of what this change starts
-// from, and again before the write, so as not to undo one made during the
-// backup.
-func save(path string, orig, before, b []byte) error {
-	err := unchanged(path, orig)
+// save writes b over the file at path that held orig, or wasn't there
+// unless exists, after backing up before, what orig means. It is checked
+// for another installer's change before the backup, so that the backup is
+// of what this change starts from, and again before the write, so as not
+// to undo one made during the backup.
+func save(path string, orig []byte, exists bool, before, b []byte) error {
+	err := unchanged(path, orig, exists)
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func save(path string, orig, before, b []byte) error {
 		return fmt.Errorf("backup: %w", err)
 	}
 
-	err = unchanged(path, orig)
+	err = unchanged(path, orig, exists)
 	if err != nil {
 		return err
 	}
@@ -133,15 +133,16 @@ func save(path string, orig, before, b []byte) error {
 	return fileio.Write(path, b)
 }
 
-// unchanged returns errChanged unless path still holds orig: another
-// installer changed it meanwhile, whose change mustn't be undone.
-func unchanged(path string, orig []byte) error {
-	now, err := readRaw(path)
+// unchanged returns errChanged unless path still holds orig, or still
+// isn't there unless exists: another installer changed it meanwhile, e.g.
+// made it blank, whose change mustn't be undone.
+func unchanged(path string, orig []byte, exists bool) error {
+	now, there, err := readRaw(path)
 	if err != nil {
 		return err
 	}
 
-	if !bytes.Equal(now, orig) {
+	if there != exists || !bytes.Equal(now, orig) {
 		return errChanged
 	}
 
@@ -224,17 +225,13 @@ func backup(path string, orig []byte) error {
 	return fileio.Write(prev, orig)
 }
 
-// readRaw returns the file's bytes; a missing file has none, nil, while
-// an empty one's aren't nil.
-func readRaw(path string) ([]byte, error) {
+// readRaw returns the file's bytes, and whether it is there: a missing
+// file has none, nor has a blank one.
+func readRaw(path string) ([]byte, bool, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, false, nil
 	}
 
-	if err == nil && b == nil {
-		b = []byte{}
-	}
-
-	return b, err
+	return b, err == nil, err
 }

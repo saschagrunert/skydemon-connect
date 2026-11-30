@@ -5,6 +5,7 @@ package win
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -68,6 +69,60 @@ func TestWatchProcess(t *testing.T) {
 	case <-ctx.Done():
 	case <-time.After(10 * time.Second):
 		t.Error("not done after the process exited")
+	}
+}
+
+// A process opened before it exits, as MSFS is before a start waits for
+// another copy, ends the watch once watched, though it exited before.
+func TestOpenProcessExitedBeforeWatch(t *testing.T) {
+	t.Parallel()
+
+	cmd := exec.CommandContext(t.Context(), "ping", "-n", "60", "127.0.0.1")
+
+	err := cmd.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := openProcess(cmd.Process.Pid, func(syscall.Handle, string) bool { return true })
+	if p.err != nil {
+		t.Fatal(p.err)
+	}
+
+	if p.Exited() {
+		t.Error("exited while running")
+	}
+
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+
+	if !p.Exited() {
+		t.Error("exit not seen")
+	}
+
+	ctx, watched := p.UntilExits(t.Context(), testutil.Log(t))
+	if !watched {
+		t.Fatal("not watched")
+	}
+
+	// The handle went to the watch: not asked again, nor watched twice.
+	again, watchedAgain := p.UntilExits(t.Context(), testutil.Log(t))
+	if p.Exited() || watchedAgain || again != t.Context() {
+		t.Errorf("after the watch: exited %v, watched again %v", p.Exited(), watchedAgain)
+	}
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+		t.Error("not done for a process that exited before it was watched")
+	}
+
+	// One not accepted isn't watched, and the context is the one given.
+	p = openProcess(os.Getpid(), func(syscall.Handle, string) bool { return false })
+
+	ctx, watched = p.UntilExits(t.Context(), testutil.Log(t))
+	if watched || ctx != t.Context() || !errors.Is(p.err, errNotWatched) || p.Exited() {
+		t.Errorf("not accepted: watched %v, %v", watched, p.err)
 	}
 }
 

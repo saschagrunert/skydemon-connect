@@ -69,7 +69,7 @@ func TestProcsExist(t *testing.T) {
 	for _, p := range []*syscall.LazyProc{
 		procRegisterClassExW, procCreateWindowExW, procDefWindowProcW, procGetMessageW,
 		procTranslateMessage, procDispatchMessageW, procPostQuitMessage, procPostMessageW,
-		procCreatePopupMenu, procAppendMenuW, procTrackPopupMenu, procDestroyMenu,
+		procCreatePopupMenu, procAppendMenuW, procTrackPopupMenu, procDestroyMenu, procEndMenu,
 		procSetForegroundWindow, procGetCursorPos, procSetTimer, procKillTimer,
 		procDestroyWindow, procCreateIconIndirect, procGetSystemMetrics,
 		procRegisterWindowMessageW, procGetDpiForWindow, procGetSystemMetricsForDpi,
@@ -120,7 +120,7 @@ func TestToggleMSFS(t *testing.T) {
 			Log:      testutil.Log(t),
 		},
 		// A message box would wait for a click that never comes.
-		showError: func(text string) { t.Error(text) },
+		box: func(_ uintptr, text string, _ bool) { t.Error(text) },
 	}
 
 	for _, want := range []exexml.State{exexml.Ours, exexml.Absent, exexml.Ours} {
@@ -132,7 +132,7 @@ func TestToggleMSFS(t *testing.T) {
 	}
 
 	// Another copy's entry: a click replaces it with this copy's.
-	moved := &tray{opts: clicked.opts, showError: clicked.showError}
+	moved := &tray{opts: clicked.opts, box: clicked.box}
 	moved.opts.ExePath = `C:\Moved\SkyDemonConnect.exe`
 
 	if got := installs.State(moved.opts.ExePath, moved.opts.AutoArgs); got != exexml.Other {
@@ -148,13 +148,13 @@ func TestToggleMSFS(t *testing.T) {
 	// The balloon after each click that replaces the entry, without the
 	// icon there: it says options are gone only when the entry had some.
 	// Each is a tray of its own, never a copy of one.
-	plain := &tray{opts: moved.opts, showError: moved.showError}
+	plain := &tray{opts: moved.opts, box: moved.box}
 	plain.opts.AutoArgs = nil
 
-	again := &tray{opts: plain.opts, showError: plain.showError}
+	again := &tray{opts: plain.opts, box: plain.box}
 	again.opts.ExePath = `C:\Again\SkyDemonConnect.exe`
 
-	withOpts := &tray{opts: moved.opts, showError: moved.showError}
+	withOpts := &tray{opts: moved.opts, box: moved.box}
 
 	for _, step := range []struct {
 		name    string
@@ -186,8 +186,8 @@ func TestCommandOpenLogWithoutLog(t *testing.T) {
 	var shown []string
 
 	clicked := &tray{
-		opts:      Options{Log: testutil.Log(t)},
-		showError: func(text string) { shown = append(shown, text) },
+		opts: Options{Log: testutil.Log(t)},
+		box:  func(_ uintptr, text string, _ bool) { shown = append(shown, text) },
 	}
 
 	clicked.command(idLog)
@@ -223,14 +223,14 @@ func TestCommandVATSIM(t *testing.T) {
 				report("saved", false)
 			},
 		},
-		notes:     make(chan note, 1),
-		showError: func(text string) { shown = append(shown, text) },
+		notes: make(chan note, 1),
+		box:   func(_ uintptr, text string, _ bool) { shown = append(shown, text) },
 		open: func(u string) error {
 			opened = append(opened, u)
 
 			return errNoBrowser
 		},
-		post: func(uintptr, uint32) {},
+		post: func(uintptr, uint32) bool { return true },
 	}
 	clicked.window.Store(fakeHWND)
 
@@ -266,13 +266,15 @@ type fakeUI struct {
 	errs, infos []string
 	posted      []uint32
 	quits       int
+	menusEnded  int
 	// during runs once, while the next box is open.
 	during func()
+	// postFails: posting fails.
+	postFails bool
 }
 
 // fakeTray is a tray with a window that only records what is posted to
-// it, and boxes that record what they show, while the tray holds notes,
-// as ownedError and ownedInfo do.
+// it, and boxes that record what they show.
 func fakeTray(t *testing.T) (*tray, *fakeUI, *testutil.Buffer) {
 	t.Helper()
 
@@ -282,25 +284,25 @@ func fakeTray(t *testing.T) (*tray, *fakeUI, *testutil.Buffer) {
 		opts: Options{Feed: feed.New(feed.Outputs{}, l), Log: l}, notes: make(chan note, 1),
 	}
 
-	box := func(shown *[]string) func(string) {
-		return func(text string) {
-			faked.modal = true
+	faked.box = func(_ uintptr, text string, isErr bool) {
+		if isErr {
+			screen.errs = append(screen.errs, text)
+		} else {
+			screen.infos = append(screen.infos, text)
+		}
 
-			*shown = append(*shown, text)
-
-			if during := screen.during; during != nil {
-				screen.during = nil
-				during()
-			}
-
-			faked.modal = false
-			faked.showHeld()
+		if during := screen.during; during != nil {
+			screen.during = nil
+			during()
 		}
 	}
+	faked.post = func(_ uintptr, message uint32) bool {
+		screen.posted = append(screen.posted, message)
 
-	faked.showError, faked.showInfo = box(&screen.errs), box(&screen.infos)
-	faked.post = func(_ uintptr, message uint32) { screen.posted = append(screen.posted, message) }
+		return !screen.postFails
+	}
 	faked.postQuit = func() { screen.quits++ }
+	faked.endMenu = func() { screen.menusEnded++ }
 	faked.notify = (&fakeShell{}).notify
 	faked.window.Store(fakeHWND)
 
@@ -497,7 +499,7 @@ func TestQuit(t *testing.T) {
 				tc.quit(quitting)
 			}
 
-			quitting.showError("a box")
+			quitting.owned("a box", true)
 
 			if screen.quits != 1 || !quitting.quitting || len(screen.infos) != 0 {
 				t.Errorf("quit %d times, quitting %v, information %q",
@@ -508,6 +510,88 @@ func TestQuit(t *testing.T) {
 				t.Errorf("log %q", got)
 			}
 		})
+	}
+}
+
+// Quitting while the menu is open closes it, and the command picked as it
+// closed doesn't run; a click queued before the quit opens no menu.
+func TestQuitWhileMenuOpen(t *testing.T) {
+	t.Parallel()
+
+	closed := make(chan struct{})
+	close(closed)
+
+	menuTray, screen, _ := fakeTray(t)
+	menuTray.opts.Quit = closed
+
+	tracked := 0
+	menuTray.track = func(uintptr) int {
+		tracked++
+
+		menuTray.wndProc(0, wmTimer, timerID, 0)
+
+		return idLog // without a log: a box, were it run
+	}
+
+	menuTray.wndProc(0, wmTray, 0, wmRButtonUp)
+	menuTray.wndProc(0, wmTray, 0, wmLButtonUp)
+
+	if tracked != 1 || screen.menusEnded != 1 || screen.quits != 1 || len(screen.errs) != 0 {
+		t.Errorf("menu shown %d times, ended %d, quit %d times, errors %q",
+			tracked, screen.menusEnded, screen.quits, screen.errs)
+	}
+
+	if menuTray.modal || menuTray.menuOpen {
+		t.Error("still modal")
+	}
+
+	// Without a menu, none is closed.
+	quitting, screen, _ := fakeTray(t)
+	quitting.quit()
+
+	if screen.menusEnded != 0 {
+		t.Errorf("no menu, yet %d closed", screen.menusEnded)
+	}
+}
+
+// A note the window won't show is logged and taken out of the way of the
+// next: one after the tray quit, one the window couldn't be told of, and
+// one waiting as the window goes.
+func TestNotesAtTheEnd(t *testing.T) {
+	t.Parallel()
+
+	ending, screen, logs := fakeTray(t)
+
+	screen.postFails = true
+
+	ending.report("not posted", true)
+
+	screen.postFails = false
+
+	ending.report("next", false)
+	ending.showNote()
+
+	if !slices.Equal(screen.infos, []string{"next"}) || len(screen.errs) != 0 {
+		t.Errorf("errors %q, information %q", screen.errs, screen.infos)
+	}
+
+	ending.report("waiting", false)
+	ending.quit()
+	ending.report("after the quit", false)
+	ending.destroy()
+
+	if len(screen.infos) != 1 || len(ending.notes) != 0 {
+		t.Errorf("information %q, %d notes left", screen.infos, len(ending.notes))
+	}
+
+	for _, want := range []string{
+		"tray: not shown, the window wasn't told: not posted",
+		"tray: not shown, the tray is closed: after the quit",
+		"tray: not shown, the tray is closed: waiting",
+	} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log %q, want %q", logs.String(), want)
+		}
 	}
 }
 

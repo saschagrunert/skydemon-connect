@@ -130,7 +130,7 @@ func TestAirportListOtherOutOf(t *testing.T) {
 func elementsOf(msg []byte, n uint32) []position.Airport {
 	data := msg[listDataOffset:]
 
-	return airportsOf(data, n, elementSize(len(data), int(n)))
+	return airportsOf(data, n, packetElementSize(len(data), int(n)))
 }
 
 func TestAirportsOf(t *testing.T) {
@@ -171,10 +171,11 @@ func TestAirportsOf(t *testing.T) {
 		position.Airport{Ident: "EDXX", Lat: math.NaN(), Lon: 1},
 		position.Airport{Ident: "EDYY", Lat: 91, Lon: 1},
 		position.Airport{Ident: "EDZZ", Lat: 1, Lon: 181},
+		position.Airport{Ident: "EDNN", Lat: 0, Lon: 0},
 		position.Airport{Ident: "EDNY", Lat: 47.6713, Lon: 9.5114},
 	)
 
-	if got := elementsOf(bad, 6); len(got) != 1 || got[0].Ident != "EDNY" {
+	if got := elementsOf(bad, 7); len(got) != 1 || got[0].Ident != "EDNY" {
 		t.Errorf("bad ones kept: %+v", got)
 	}
 
@@ -203,6 +204,20 @@ func TestAirportListElementSize(t *testing.T) {
 			state.size != identLen+airportDoubles {
 			t.Errorf("%d bytes before the doubles: %+v, element size %d", identLen, got, state.size)
 		}
+	}
+
+	// MSFS 2020's 33 bytes, a packet padded to 4 bytes: the last one, of
+	// two, has 68, which split in two would shift the second airport.
+	var state airportState
+
+	state.ask(time.Now())
+	state.add(msgAirports(airportsRequestID, 0, 2, 9, eddp, edad, liph, eddp), time.Now())
+
+	last := append(msgAirports(airportsRequestID, 1, 2, 9, edad, liph), 0, 0)
+
+	got := state.add(last, time.Now())
+	if len(got) != 6 || got[4] != edad || got[5] != liph || state.size != 33 {
+		t.Errorf("MSFS 2020, padded: %+v, element size %d", got, state.size)
 	}
 }
 

@@ -28,6 +28,17 @@ const (
 	// updated once MSFS is gone: longer than the rest, as a package cut
 	// off halfway is missing at MSFS's next start.
 	routesWait = 10 * time.Second
+	// instanceWait is how long a start by MSFS waits for another copy to
+	// end, as one does for up to routesWait after MSFS closed, while it
+	// updates the plugin: MSFS started again meanwhile would otherwise
+	// find it still running and start none. startWait is how long any
+	// other start waits, e.g. right after Quit, for a copy that, usually,
+	// neither updates the plugin nor waits for a form or an import: its
+	// shutdown, and a moment to close and log. instancePoll is how often
+	// it is asked.
+	instanceWait = routesWait + 5*time.Second
+	startWait    = shutdownWait + time.Second
+	instancePoll = 250 * time.Millisecond
 	// How often "auto" UDP targets and host names follow network changes
 	// (Wi-Fi reconnects, a laptop changing networks, a tablet's new
 	// address).
@@ -172,7 +183,7 @@ type input struct {
 	quitOnSessionEnd bool
 }
 
-// msfsExited reports, if watched, whether MSFS exited: ctx, watchMSFS's of
+// msfsExited reports, if watched, whether MSFS exited: ctx, UntilExits' of
 // parent, is done, but not parent, e.g. by Ctrl+C in the console; else
 // nil.
 func msfsExited(parent, ctx context.Context, watched bool) func() bool {
@@ -217,8 +228,52 @@ func linksOf(
 // when only the connection drops.
 func sessionEndQuits(auto, msfsWatched bool) bool { return auto && !msfsWatched }
 
+// msfsProcess is MSFS, which started this copy with -auto, opened to be
+// watched.
+type msfsProcess interface {
+	// UntilExits returns a context that is done when MSFS exits, and
+	// whether MSFS is watched; l tells why not.
+	UntilExits(ctx context.Context, l *log.Logger) (context.Context, bool)
+	// Exited reports whether MSFS exited already.
+	Exited() bool
+}
+
+// closedMeanwhile reports whether MSFS, which started this copy with
+// -auto, closed already, e.g. while the start waited for another copy,
+// and logs that to a log of the copy's own in the first of dirs it can:
+// starting would replace the log, update the plugin and show the icon,
+// only to quit.
+func closedMeanwhile(c *config, dirs ...string) bool {
+	if !c.auto || c.msfs == nil || !c.msfs.Exited() {
+		return false
+	}
+
+	if c.waited == 0 {
+		logOwnf(dirs, "SkyDemonConnect %s: MSFS closed before the start; exiting", version)
+	} else {
+		logOwnf(dirs, "SkyDemonConnect %s: MSFS closed while waiting %v for another copy; exiting",
+			version, c.waited.Round(time.Second))
+	}
+
+	return true
+}
+
+// othersGone reports whether no other copy runs, as running tells,
+// waiting up to wait for one to end, and how long it waited: 0 when none
+// ran.
+func othersGone(running func() bool, wait time.Duration) (bool, time.Duration) {
+	if !running() {
+		return true, 0
+	}
+
+	start := time.Now()
+	ok := gone(running, wait, instancePoll)
+
+	return ok, time.Since(start)
+}
+
 // startWatched starts the feed from sim and routes, as startFeed; with
-// -auto, MSFS's exit ends it, as watchMSFS tells.
+// -auto, MSFS's exit ends it, as c.msfs, or else openMSFS, tells.
 func startWatched(
 	parent context.Context,
 	c *config,
@@ -230,9 +285,19 @@ func startWatched(
 		l.Printf("startup: %v", c.prepared)
 	}
 
+	if c.waited > 0 {
+		l.Printf("startup: waited %v for another copy to end", c.waited.Round(time.Millisecond))
+	}
+
 	ctx, watched := parent, false
+
 	if c.auto {
-		ctx, watched = watchMSFS(parent, l)
+		msfs := c.msfs
+		if msfs == nil {
+			msfs = openMSFS()
+		}
+
+		ctx, watched = msfs.UntilExits(parent, l)
 	}
 
 	return startFeed(ctx, c, input{

@@ -3,11 +3,14 @@ package main
 import (
 	"errors"
 	"flag"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
 )
@@ -77,6 +80,43 @@ func TestParseFlags(t *testing.T) {
 	c, _, err = parseFlags([]string{"-version"})
 	if err != nil || !c.version {
 		t.Errorf("-version: %v %+v", err, c)
+	}
+}
+
+// The help, docs/reference.md and the README tell how long -auto, and any
+// other start, waits for another copy as it does.
+func TestInstanceWaitTold(t *testing.T) {
+	t.Parallel()
+
+	secs := strconv.Itoa(int(instanceWait / time.Second))
+	other := strconv.Itoa(int(startWait / time.Second))
+
+	_, usage, _ := parseFlags([]string{"-help"})
+	if want := "wait up to " + secs + " s for another copy"; !strings.Contains(
+		strings.Join(strings.Fields(usage), " "), want) {
+		t.Errorf("-help doesn't say %q:\n%s", want, usage)
+	}
+
+	for page, wants := range map[string][]string{
+		"docs/reference.md": {
+			"waits up to " + secs + " seconds for one still ending",
+			"any other start waits up to " + other + " seconds",
+		},
+		"README.md": {
+			"still runs after " + secs + " seconds",
+			"Any other start waits up to " + other + " seconds",
+		},
+	} {
+		b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(page)))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, want := range wants {
+			if !strings.Contains(strings.Join(strings.Fields(string(b)), " "), want) {
+				t.Errorf("%s doesn't say %q", page, want)
+			}
+		}
 	}
 }
 

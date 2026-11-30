@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -517,6 +519,72 @@ func TestPluginOf(t *testing.T) {
 		if got := pluginOf(true, st); got != tc.want {
 			t.Errorf("%s: %v, want %v (%+v)", tc.name, got, tc.want, st)
 		}
+	}
+}
+
+// A Community folder whose package couldn't be looked at may hold the
+// plugin, unlike one that isn't there or holds another package.
+func TestUnknownPackage(t *testing.T) {
+	t.Parallel()
+
+	community := filepath.Join(t.TempDir(), "Community")
+	pkg := filepath.Join(community, plugin.Name)
+	denied := func(path string) error {
+		return fmt.Errorf("%s: %w", path,
+			&fs.PathError{Op: "lstat", Path: path, Err: fs.ErrPermission})
+	}
+
+	for _, tc := range []struct {
+		name string
+		r    plugin.Result
+		want bool
+	}{
+		{"up to date", plugin.Result{Community: community}, false},
+		{"package denied", plugin.Result{Community: community, Err: denied(pkg)}, true},
+		{"its file denied", plugin.Result{
+			Community: community, Err: denied(filepath.Join(pkg, "manifest.json")),
+		}, true},
+		{"Community folder denied", plugin.Result{Community: community, Err: denied(community)}, false},
+		{"another package", plugin.Result{Community: community, Err: denied(pkg + "2")}, false},
+		{"not a folder", plugin.Result{Community: community, Err: errSim}, false},
+		{"no settings", plugin.Result{Err: denied(pkg)}, false},
+		{"another's", plugin.Result{Community: community, Err: denied(pkg), Foreign: true}, false},
+		{"update failed", plugin.Result{Community: community, Err: denied(pkg), Changed: true}, false},
+	} {
+		if got := unknownPackage(tc.r); got != tc.want {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+}
+
+// A package that can't be looked at, e.g. denied, may be the plugin, and
+// is tried again, as the log says.
+func TestInstallPluginDenied(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that can't be searched")
+	}
+
+	installs, script := oldPlugin(t)
+	community := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(script)))))
+
+	err := os.Chmod(community, 0o200) // a folder: neither listed nor searched
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(community, 0o700) }) //nolint:gosec // a folder, as it was
+
+	l, out := testutil.Logger()
+
+	st := installPlugin(installs, l, true)
+	if got := pluginOf(true, st); got != pluginUnsure || !st.later || st.foreign {
+		t.Errorf("%v, %+v; log:\n%s", got, st, out.String())
+	}
+
+	if !strings.Contains(out.String(), "permission denied") {
+		t.Errorf("log:\n%s", out.String())
 	}
 }
 

@@ -179,6 +179,24 @@ func TestParseWithAircraftFile(t *testing.T) {
 		t.Errorf("unreadable: %q, %v", r.AircraftFile, r.AircraftErr)
 	}
 
+	// A file named so but for the case, which Windows opens for the
+	// named one, isn't read again: its error is told once.
+	r = parse(folding{fstest.MapFS{
+		"diamond da40d (d-exxx).aircraft": {Data: []byte("<Aircraft")},
+		"cessna 172n (d-eabc).aircraft":   {Data: other},
+	}})
+	if r.AircraftFile != "" || r.AircraftErr == nil ||
+		strings.Count(strings.ToLower(r.AircraftErr.Error()), "(d-exxx).aircraft") != 1 {
+		t.Errorf("another case: %q, %v", r.AircraftFile, r.AircraftErr)
+	}
+
+	// Without a file named so, e.g. elsewhere than on Windows, one named
+	// so but for the case is read.
+	r = parse(fstest.MapFS{"diamond da40d (d-exxx).aircraft": {Data: aircraft}})
+	if r.AircraftFile != "diamond da40d (d-exxx).aircraft" || r.AircraftErr != nil {
+		t.Errorf("another case, not opened: %q, %v", r.AircraftFile, r.AircraftErr)
+	}
+
 	// Found in another file, what failed of the named one is moot, e.g.
 	// a name Windows refuses, as one with a colon.
 	r = parse(refusing{MapFS: fstest.MapFS{"Renamed.aircraft": {Data: aircraft}}})
@@ -284,6 +302,19 @@ func (r refusing) Open(name string) (fs.File, error) {
 	}
 
 	return f, nil
+}
+
+// folding is an fs.FS of files named in lower case that opens a name in
+// any case, as Windows does.
+type folding struct{ files fstest.MapFS }
+
+func (f folding) Open(name string) (fs.File, error) {
+	file, err := f.files.Open(strings.ToLower(name))
+	if err != nil {
+		return nil, fmt.Errorf("open: %w", err)
+	}
+
+	return file, nil
 }
 
 // An aircraft's file may be newer than the route: a tank renamed since

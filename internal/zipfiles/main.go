@@ -35,9 +35,10 @@ const zipEpochYear = 1980
 
 var (
 	errTooEarly  = errors.New("time is before 1980, which zip can't hold")
-	errDuplicate = errors.New("two files of the same name, also in another case")
-	errBadName   = errors.New("zip name must be relative, without . or .. elements," +
-		` nor characters or names Windows refuses, e.g. ":" or NUL`)
+	errDuplicate = errors.New("two files, or a file and a folder, of the same name," +
+		" also in another case")
+	errBadName = errors.New("zip name must be relative, without . or .. elements," +
+		` nor characters or names Windows refuses, e.g. ":", NUL or a trailing dot`)
 )
 
 func main() {
@@ -84,7 +85,7 @@ func write(out string, modified time.Time, files []string) error {
 	}
 
 	archive := zip.NewWriter(f)
-	seen := map[string]bool{}
+	seen := newTaken()
 
 	for _, arg := range files {
 		var src, name string
@@ -96,16 +97,11 @@ func write(out string, modified time.Time, files []string) error {
 			return err
 		}
 
-		// Windows' file names ignore case: README.md and readme.md would
-		// be extracted into one file.
-		key := strings.ToLower(name)
-		if seen[key] {
+		if !seen.add(name) {
 			_ = f.Close()
 
 			return fmt.Errorf("%w: %s", errDuplicate, name)
 		}
-
-		seen[key] = true
 
 		err = add(archive, src, name, modified)
 		if err != nil {
@@ -128,6 +124,45 @@ func write(out string, modified time.Time, files []string) error {
 	}
 
 	return nil
+}
+
+// taken holds the names in the zip, and their folders', in lower case:
+// Windows' file names ignore case, so that README.md and readme.md would
+// be extracted into one file, and a file docs can't be beside a folder
+// docs.
+type taken struct{ files, folders map[string]bool }
+
+func newTaken() *taken { return &taken{files: map[string]bool{}, folders: map[string]bool{}} }
+
+// add takes name, a file's, and reports whether it and its folders were
+// free.
+func (t *taken) add(name string) bool {
+	key := strings.ToLower(name)
+	if t.files[key] || t.folders[key] {
+		return false
+	}
+
+	var folders []string
+
+	for i, r := range key {
+		if r == '/' {
+			folders = append(folders, key[:i])
+		}
+	}
+
+	for _, folder := range folders {
+		if t.files[folder] {
+			return false
+		}
+	}
+
+	t.files[key] = true
+
+	for _, folder := range folders {
+		t.folders[folder] = true
+	}
+
+	return true
 }
 
 // entry splits a <file>[=<name in zip>] argument into the file and its
@@ -155,8 +190,9 @@ func entry(arg string) (string, string, error) {
 
 // windowsName reports whether Windows can extract the zip's entry name,
 // which the zip is for, also when it is made on another system: without
-// a drive or stream's ":", other characters Windows refuses, or an
-// element named as a device, e.g. NUL or com1.txt.
+// a drive or stream's ":", other characters Windows refuses, an element
+// named as a device, e.g. NUL or com1.txt, or one ending in a dot or a
+// space, which Windows drops.
 func windowsName(name string) bool {
 	if strings.ContainsFunc(name, func(r rune) bool {
 		return r < ' ' || strings.ContainsRune(`:*?"<>|`, r)
@@ -165,6 +201,10 @@ func windowsName(name string) bool {
 	}
 
 	for elem := range strings.SplitSeq(name, "/") {
+		if strings.HasSuffix(elem, ".") || strings.HasSuffix(elem, " ") {
+			return false
+		}
+
 		base, _, _ := strings.Cut(elem, ".")
 		if reserved(strings.TrimRight(base, " ")) {
 			return false
@@ -175,15 +215,21 @@ func windowsName(name string) bool {
 }
 
 // reserved reports whether base, a name without its extension, is a
-// device's on Windows, in any case.
+// device's on Windows, in any case: COM and LPT go with 1 to 9, and with
+// the superscript digits 1 to 3, which Windows takes for them too.
 func reserved(base string) bool {
 	switch base = strings.ToUpper(base); base {
-	case "CON", "PRN", "AUX", "NUL":
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
 		return true
 	}
 
-	return len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) &&
-		base[3] >= '1' && base[3] <= '9'
+	n, ok := strings.CutPrefix(base, "COM")
+	if !ok {
+		n, ok = strings.CutPrefix(base, "LPT")
+	}
+
+	return ok && ((len(n) == 1 && n[0] >= '1' && n[0] <= '9') ||
+		n == "\u00B9" || n == "\u00B2" || n == "\u00B3")
 }
 
 func add(archive *zip.Writer, src, name string, modified time.Time) error {

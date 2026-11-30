@@ -44,8 +44,7 @@ release, so please check with the latest one.
   and installs its package in MSFS 2024's Community folder.
 - Only with an openAIP API key set up, it asks openAIP for the data of
   the countries the route's points are in, by their codes, with the key,
-  see
-  [Names from openAIP](docs/routes.md#names-from-openaip).
+  see [Names from openAIP](docs/routes.md#names-from-openaip).
 - It names the route's towns from `places.bin.gz` next to the exe, and,
   only for a route with towns, from the lists of the towns' countries,
   which it downloads from GeoNames (`download.geonames.org`), sending

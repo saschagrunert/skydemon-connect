@@ -32,7 +32,8 @@ var ErrTooBig = errors.New("file too large")
 func Write(path string, data []byte) error { return write(path, data, replaceTries) }
 
 // WriteOnce is Write without waiting for a path another program has open,
-// for a caller that tries again later by itself.
+// for a caller that tries again later by itself. A new file left open by
+// another program is removed in the background.
 func WriteOnce(path string, data []byte) error { return write(path, data, 1) }
 
 func write(path string, data []byte, tries int) error {
@@ -42,10 +43,8 @@ func write(path string, data []byte, tries int) error {
 	}
 
 	if err != nil {
-		// A virus scanner may still have it open, as in writeNew; tried
-		// as often as the replace, so that WriteOnce doesn't wait.
 		if tmp != "" {
-			removeTemp(tmp, tries, os.Remove, busy, time.Sleep)
+			removeNew(tmp, tries, os.Remove, busy, time.Sleep, func(f func()) { go f() })
 		}
 
 		return fmt.Errorf("write: %w", err)
@@ -104,17 +103,41 @@ func writeNew(path string, data []byte, place func(tmp, path string) error) erro
 	return nil
 }
 
+// removeNew removes tmp, the new file of a write that failed, which a
+// virus scanner may still have open, as in writeNew: tried tries times,
+// as often as the replace, so that WriteOnce doesn't wait. Still there,
+// the rest of replaceTries go on in the background, by spawn, so that a
+// caller that tries again later doesn't leave a file each time.
+func removeNew(
+	tmp string,
+	tries int,
+	remove func(string) error,
+	busy func(error) bool,
+	sleep func(time.Duration),
+	spawn func(func()),
+) {
+	if removeTemp(tmp, tries, remove, busy, sleep) || tries >= replaceTries {
+		return
+	}
+
+	spawn(func() {
+		sleep(replaceWait)
+		removeTemp(tmp, replaceTries-tries, remove, busy, sleep)
+	})
+}
+
 // removeTemp removes tmp, if it is still there: a new file another
 // program, e.g. a virus scanner, has open is tried again, tries times in
 // all, replaceTries for about a second, so that none is left beside the
-// file written.
+// file written. It reports whether trying again is no use: tmp is gone,
+// or the error isn't one of a file open.
 func removeTemp(
 	tmp string,
 	tries int,
 	remove func(string) error,
 	busy func(error) bool,
 	sleep func(time.Duration),
-) {
+) bool {
 	for try := range tries {
 		if try > 0 {
 			sleep(replaceWait)
@@ -122,9 +145,11 @@ func removeTemp(
 
 		err := remove(tmp)
 		if err == nil || errors.Is(err, fs.ErrNotExist) || !busy(err) {
-			return
+			return true
 		}
 	}
+
+	return false
 }
 
 // replace renames tmp to path, which replaces path, also on Windows. A

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,9 +41,17 @@ func readAppFile(path string) (string, error) {
 
 	defer func() { _ = f.Close() }()
 
+	// The tray tells of the error: one without the path, e.g. too large,
+	// wouldn't say which file.
 	b, err := fileio.ReadAtMost(f, maxAppFile)
-	if err != nil {
+
+	var pathErr *fs.PathError
+
+	switch {
+	case errors.As(err, &pathErr):
 		return "", err
+	case err != nil:
+		return "", fmt.Errorf("%s: %w", path, err)
 	}
 
 	return strings.TrimPrefix(string(b), "\uFEFF"), nil

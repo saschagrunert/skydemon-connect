@@ -58,7 +58,8 @@ func TestOpenOutputsNamesOnly(t *testing.T) {
 	}
 }
 
-// What prepare couldn't do is logged as the feed starts.
+// What prepare couldn't do is logged as the feed starts, and how long the
+// start waited for another copy.
 func TestStartWatchedLogsPrepared(t *testing.T) {
 	t.Parallel()
 
@@ -66,6 +67,7 @@ func TestStartWatchedLogsPrepared(t *testing.T) {
 		l, out := testutil.Logger()
 		c := flags(t, "-udp", "127.0.0.1")
 		c.prepared = errSim
+		c.waited = 3250 * time.Millisecond
 
 		r, err := startWatched(t.Context(), c, idleSim, nil, l)
 		if err != nil {
@@ -74,8 +76,120 @@ func TestStartWatchedLogsPrepared(t *testing.T) {
 
 		r.stop()
 
-		if !strings.Contains(out.String(), "startup: no sim\n") {
+		if !strings.Contains(out.String(), "startup: no sim\n") ||
+			!strings.Contains(out.String(), "startup: waited 3.25s for another copy to end\n") {
 			t.Errorf("log %q", out.String())
+		}
+	})
+}
+
+// An -auto start watches MSFS as opened before its wait for another copy:
+// MSFS gone meanwhile ends the app at once.
+func TestStartWatchedOpenedMSFS(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		c := flags(t, "-udp", "127.0.0.1", "-auto")
+		c.msfs = fakeMSFS{exited: true}
+
+		r, err := startWatched(t.Context(), c, idleSim, nil, testutil.Log(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.stop()
+
+		select {
+		case <-r.quit:
+		case <-time.After(time.Minute):
+			t.Error("MSFS gone, yet no quit")
+		}
+	})
+}
+
+// fakeMSFS is an MSFS opened to be watched, exited or not.
+type fakeMSFS struct{ exited bool }
+
+func (m fakeMSFS) UntilExits(ctx context.Context, _ *log.Logger) (context.Context, bool) {
+	if !m.exited {
+		return ctx, true
+	}
+
+	exited, exit := context.WithCancel(ctx)
+	exit()
+
+	return exited, true
+}
+
+func (m fakeMSFS) Exited() bool { return m.exited }
+
+// An -auto start whose MSFS closed, while it waited for another copy or
+// before, doesn't start, and says so in a log of its own; one whose MSFS
+// runs, or one MSFS didn't start, starts.
+func TestClosedMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	const (
+		whileWaiting = "MSFS closed while waiting 4s for another copy; exiting"
+		before       = "MSFS closed before the start; exiting"
+	)
+
+	for _, tc := range []struct {
+		name   string
+		auto   bool
+		msfs   msfsProcess
+		waited time.Duration
+		want   string
+	}{
+		{"closed while waiting", true, fakeMSFS{exited: true}, 4 * time.Second, whileWaiting},
+		{"closed before", true, fakeMSFS{exited: true}, 0, before},
+		{"running", true, fakeMSFS{exited: false}, time.Second, ""},
+		{"not opened", true, nil, time.Second, ""},
+		{"not -auto", false, fakeMSFS{exited: true}, time.Second, ""},
+	} {
+		dir := t.TempDir()
+		c := &config{auto: tc.auto, msfs: tc.msfs, waited: tc.waited}
+
+		if got := closedMeanwhile(c, dir); got != (tc.want != "") {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+
+		b, err := os.ReadFile(ownLog(dir))
+		if tc.want != "" && (err != nil || !strings.Contains(string(b), tc.want)) {
+			t.Errorf("%s: log %q, %v", tc.name, b, err)
+		}
+
+		if tc.want == "" && err == nil {
+			t.Errorf("%s: logged %q", tc.name, b)
+		}
+	}
+}
+
+// othersGone waits for another copy, and tells how long: not at all when
+// none runs.
+func TestOthersGone(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		ending := func() bool {
+			calls++
+
+			return calls < 3
+		}
+
+		ok, waited := othersGone(ending, time.Minute)
+		if !ok || waited != instancePoll {
+			t.Errorf("ending: %v after %v", ok, waited)
+		}
+
+		ok, waited = othersGone(func() bool { return false }, time.Minute)
+		if !ok || waited != 0 {
+			t.Errorf("none: %v after %v", ok, waited)
+		}
+
+		ok, waited = othersGone(func() bool { return true }, instanceWait)
+		if ok || waited < instanceWait {
+			t.Errorf("running: %v after %v", ok, waited)
 		}
 	})
 }
