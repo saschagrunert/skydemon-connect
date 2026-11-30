@@ -33,6 +33,14 @@ jobs:
         with:
           name: ${{ inputs.artifact }}
           path: dll
+      # For the log only, checking nothing: the DLL's signature and
+      # signer, as Smart App Control judges the DLL as well as the exe.
+      - shell: pwsh
+        run: |
+          Get-ChildItem -Recurse -File -Filter SimConnect.dll dll | ForEach-Object {
+            $sig = Get-AuthenticodeSignature -FilePath $_.FullName
+            Write-Output "SimConnect.dll's signature: $($sig.Status), $($sig.SignerCertificate.Subject)"
+          }
       # The artifact keeps the path below the upload's wildcard, e.g.
       # sdk-1.8.2/SimConnect.dll.
       - run: |

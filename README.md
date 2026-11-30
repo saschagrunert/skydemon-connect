@@ -43,8 +43,8 @@ Which simulators, SkyDemon devices and aircraft work: see
 3. Extract it (right-click → Extract All) to a folder of its own in your
    profile, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into
    Downloads. See [Where to put it](#where-to-put-it).
-4. Start `SkyDemonConnect.exe`. Windows may warn you first, as it isn't
-   signed: see [Windows warnings](#windows-warnings).
+4. Start `SkyDemonConnect.exe`. Windows may warn you first, above all
+   when it isn't signed: see [Windows warnings](#windows-warnings).
 5. If MSFS was already running, restart it once: MSFS loads
    SkyDemonConnect's G1000 plugin and EFB app only when it starts.
 6. In SkyDemon, on the PC or a tablet: **Go Flying → Connect to X-Plane**.
@@ -59,13 +59,17 @@ Which simulators, SkyDemon devices and aircraft work: see
 
 ### Windows warnings
 
-- **SmartScreen** may ask first, as the exe isn't signed: choose More info →
-  Run anyway. Unblocking the zip, see
+- **Signed or not**: a signed exe has a Digital Signatures tab, naming the
+  signer, in its Properties (right-click it); an unsigned one has none.
+- **SmartScreen** may ask first, above all when the exe isn't signed:
+  choose More info → Run anyway. Unblocking the zip, see
   [Checking the download](#checking-the-download), avoids that.
-- **Smart App Control** on Windows 11 blocks unsigned apps. The only way
-  around it is to turn it off (Windows Security → App & browser control).
-  Recent Windows 11 updates let you turn it back on there; on older ones,
-  only reinstalling Windows does.
+- **Smart App Control** on Windows 11 blocks unsigned apps, and judges the
+  DLLs they load too, such as Microsoft's `SimConnect.dll`. A signed exe
+  gets past it for the exe's part; if it still blocks SkyDemonConnect, or
+  for an unsigned exe, the only way around it is to turn it off (Windows
+  Security → App & browser control). Recent Windows 11 updates let you
+  turn it back on there; on older ones, only reinstalling Windows does.
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
   only sends, and listens only for its G1000 plugin and EFB app on this PC.
 
