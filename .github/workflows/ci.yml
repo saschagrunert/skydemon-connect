@@ -172,10 +172,12 @@ jobs:
   # lists, and places.bin.gz with the packages genplaces makes it of), the
   # Makefile's SDK pins or bundle steps, or the SimConnect binding, in a
   # push or a pull request, and in every other run, e.g. the weekly one.
-  # Without a diff, e.g. on a first or a forced push, it is tested. The
-  # packages are those go list -deps lists, for Linux, where genplaces and
-  # zipfiles run, and for Windows, where the binding does, so that the
-  # list follows the imports.
+  # Without a diff, e.g. on a first or a forced push, it is tested, and so
+  # it is when go or make fails here, with a warning. The packages are
+  # those go list -deps lists, for Linux, where genplaces and zipfiles run,
+  # and for Windows, where the binding does, so that the list follows the
+  # imports. tools/go.mod isn't one: of its tools, only go-winres goes into
+  # the exe, which every run builds anyway, and the DLL's test doesn't use.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -186,7 +188,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # the commits to compare
+      # Without it, go list takes the runner's go, which fetches go.mod's
+      # toolchain, or fails, which tests the DLL.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        continue-on-error: true
         with:
           go-version-file: go.mod
           cache: false
@@ -195,37 +200,48 @@ jobs:
           BEFORE: ${{ github.event.before }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          # test_dll says why, sets the output and ends the step.
+          test_dll() {
+            echo "$1: the DLL is tested"
+            echo test-dll=true >> "$GITHUB_OUTPUT"
+            exit 0
+          }
           case "$GITHUB_EVENT_NAME" in
             push) base=$BEFORE ;;
             pull_request) base=$BASE ;;
             *) base= ;;
           esac
-          module=$(go list -m)
+          [[ -n "$base" ]] || test_dll "no commit to compare with"
+          module=$(go list -m) || test_dll "::warning::go list -m failed"
           packages=$(for goos in linux windows; do
             GOOS=$goos go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' \
               ./internal/places/genplaces ./internal/zipfiles ./internal/simconnect || exit
-          done)
-          shipped=$(make -s bundle-files)
+          done) || test_dll "::warning::go list -deps failed"
+          shipped=$(make -s bundle-files) || test_dll "::warning::make bundle-files failed"
           # Files, and folders ending in /, of the checkout.
           inputs=$(
             while read -r p; do echo "${p#"$module"/}/"; done <<<"$packages"
-            printf '%s\n' "$shipped" go.mod tools/go.mod tools/go.sum .github/workflows/ci.yml .github/workflows/simconnect-dll.yml
+            printf '%s\n' "$shipped" go.mod .github/workflows/ci.yml .github/workflows/simconnect-dll.yml
           )
           echo "Inputs of the bundle:"
           sort -u <<<"$inputs"
+          # Without renames, a file moved out of an input folder counts;
+          # unquoted, a path of other than ASCII matches.
+          files=$(git -c core.quotepath=off diff --no-renames --name-only "$base" HEAD) ||
+            test_dll "no diff to $base, e.g. after a forced push"
+          makefile=$(git diff "$base" HEAD -- Makefile) ||
+            test_dll "no diff to $base, e.g. after a forced push"
           pins='^[-+].*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract|PLACES|GEONAMES|NOTICE|LICENSE|README|docs/)'
           # No pipes into grep -q: under pipefail, a writer cut off by
           # SIGPIPE would fail the test.
-          if [[ -z "$base" ]] ||
-            ! files=$(git diff --name-only "$base" HEAD 2>/dev/null) ||
-            ! makefile=$(git diff "$base" HEAD -- Makefile 2>/dev/null) ||
-            awk 'NR == FNR { if ($0 == "") next; if (/\/$/) dirs[$0]; else names[$0]; next }
+          if awk 'NR == FNR { if ($0 == "") next; if (/\/$/) dirs[$0]; else names[$0]; next }
               $0 in names { found = 1 }
               { for (d in dirs) if (index($0, d) == 1) found = 1 }
               END { exit !found }' <(printf '%s\n' "$inputs") <(printf '%s\n' "$files") ||
             grep -qE "$pins" <<<"$makefile"; then
-            echo test-dll=true >> "$GITHUB_OUTPUT"
+            test_dll "an input of the bundle changed"
           fi
+          echo "No input of the bundle changed: the DLL isn't tested"
 
   # The release zip, with SimConnect.dll from the pinned MSFS SDK installer
   # (650 MB): built weekly, on demand, on every push to main, and for a pull
@@ -233,13 +249,15 @@ jobs:
   # main keep the zip as an artifact of its own name, so that each commit
   # on main can be tried as a release would ship it. Its SimConnect.dll is
   # tested when changes says so, so that a broken bundle, or a binding the
-  # real DLL rejects, shows before a merge or a tag.
+  # real DLL rejects, shows before a merge or a tag. Should changes fail,
+  # the zip is still built where it always is.
   bundle:
     needs: changes
     if: >-
+      !cancelled() && (
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' && needs.changes.outputs.test-dll == 'true')
+      (github.event_name == 'pull_request' && needs.changes.outputs.test-dll == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -310,8 +328,9 @@ jobs:
       # The image's make, and Git Bash's unzip.
       - run: make lint build
 
-  # The workflows, with actionlint of tools/go.mod, which also runs the
-  # runner's shellcheck on their run steps.
+  # The workflows, with actionlint of tools/go.mod, which runs the
+  # Makefile's pinned shellcheck on their run steps, not the runner's,
+  # which an image update could change under unrelated pull requests.
   actionlint:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -324,7 +343,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: shellcheck --version
       - run: make actionlint
 
   tidy:

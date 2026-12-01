@@ -33,7 +33,7 @@ gives the same exe everywhere; CI installs that one, which
 | `make test-js`       | checks the plugin's JavaScript with node and runs its tests       | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
 | `make lint`          | runs the pinned golangci-lint, for the host and Windows           | curl and tar (unzip on Windows)                                                  |
 | `make lint-js`       | checks the plugin's JavaScript and its tests with ESLint          | podman                                                                           |
-| `make actionlint`    | checks the GitHub workflows with actionlint                       | Go (shellcheck to check their scripts too)                                       |
+| `make actionlint`    | checks the GitHub workflows with actionlint and shellcheck        | Go, curl and tar (unzip on Windows)                                              |
 | `make verify-format` | checks the Markdown, YAML, JSON and JavaScript with Prettier      | podman                                                                           |
 | `make format`        | formats them                                                      | podman                                                                           |
 | `make demo`          | flies the demo circle in a console, without MSFS                  | Go                                                                               |
@@ -50,14 +50,17 @@ each day, so a rebuild of the same commit on another day differs in
 file of GeoNames' `AT.zip` alike, as SkyDemonConnect does when it fetches
 one for a route's towns.
 
-The exe has no Go build ID, which would depend on how the Go toolchain
-itself was built, so releases after v0.5.0 can be rebuilt byte for byte:
-on the tag, `make build VERSION=<tag>` gives the exe of the release zip,
-as long as that is unsigned, for `sha256sum` to compare. With the
-`places.bin.gz` of the release zip copied to `build/`,
-`make bundle VERSION=<tag> -o build/places.bin.gz` takes it as it is,
-rather than make it of the day's GeoNames data, and gives the release zip
-itself.
+The exe has no Go build ID, which may differ between builds of the same
+Go release, so a release after v0.5.0 can be rebuilt byte for byte with
+any unpatched build of the Go release in go.mod's `toolchain` line: the
+Makefile downloads the official one unless the local `go` is exactly that
+version. A patched Go, e.g. a distribution's FIPS build, may still give
+another exe. For an unsigned release, on the tag,
+`make build VERSION=<tag>` gives the exe of the release zip, for
+`sha256sum` to compare, and with the `places.bin.gz` of the release zip
+copied to `build/`, `make bundle VERSION=<tag> -o build/places.bin.gz`
+takes it as it is, rather than make it of the day's GeoNames data, and
+gives the release zip itself.
 
 The route's JSON, which the plugin's scripts read, is kept with every key
 in `internal/plugin/jstest/testdata/route.golden.json`: a field of the
@@ -117,14 +120,17 @@ The release notes:
   once published: with them on, a draft, or no release made by hand,
   still works, while a release published by hand fails and says so.
 
-To bump the MSFS SDK, golangci-lint, Prettier, Go or zizmor, see the
-comments at the top of the Makefile and in `.github/workflows/ci.yml`;
-Dependabot covers the actions, the node image in
-`tools/node/Containerfile`, ESLint and its dependencies in
+To bump the MSFS SDK, golangci-lint, shellcheck, node's major version
+(to the next LTS), Go or zizmor, see the comments at the top of the
+Makefile and in `.github/workflows/ci.yml`; Dependabot covers the
+actions, the node image's minor and patch versions in
+`tools/node/Containerfile`, Prettier, ESLint and their dependencies in
 `tools/js/package-lock.json`, and go-winres, govulncheck and actionlint
-in `tools/go.mod`. GitHub turns off scheduled workflows after 60 days
-without activity in the repository; re-enable the weekly `ci` run in the
-Actions tab if it was.
+in `tools/go.mod`, with the dependencies they require. A Prettier bump
+may format some files anew: run `make format` and push that to
+Dependabot's pull request. GitHub turns off scheduled workflows after 60
+days without activity in the repository; re-enable the weekly `ci` run in
+the Actions tab if it was.
 
 ## Signing
 

@@ -8,30 +8,50 @@ export GOTOOLCHAIN := $(GOTOOLCHAIN)
 
 # golangci-lint ships as a binary, not as a Go tool dependency (its authors
 # advise against building it from source), so bump the version and the
-# checksums below by hand. govulncheck and actionlint are pinned in
-# tools/go.mod, which Dependabot keeps current.
+# checksums below by hand. shellcheck, which actionlint runs on the
+# workflows' scripts, ships binaries only too: bump it and its checksums by
+# hand. govulncheck, go-winres and actionlint are pinned in tools/go.mod,
+# which Dependabot keeps current.
 GOLANGCI_LINT_VERSION = 2.15.0
+SHELLCHECK_VERSION = 0.11.0
 
-# Prettier, which formats the Markdown, YAML, JSON and the plugin's
-# JavaScript, has no binary releases: npx runs this version of the npm
-# package in the node image, which test-js can run node in as well. Bump it
-# by hand. The image is pinned by the digest of its index in
-# tools/node/Containerfile, of which this takes the FROM line only, and
-# which Dependabot keeps current. ESLint and its dependencies are pinned in
-# tools/js/package-lock.json, see lint-js.
-PRETTIER_VERSION = 3.10.1
-NODE_IMAGE := $(shell sed -n 's/^FROM //p' tools/node/Containerfile)
+# Prettier and ESLint, of the Markdown, YAML, JSON and the plugin's
+# JavaScript, run in the node image, which test-js can run node in as well,
+# with their dependencies as tools/js/package-lock.json pins them, see
+# JS_TOOL. The image is pinned by the digest of its index in
+# tools/node/Containerfile, of which this takes the image of the first FROM
+# line. Dependabot keeps both current, but for node's major versions: bump
+# those by hand, to the next LTS.
+# The image is the first word after FROM that isn't a flag, such as
+# --platform=....
+NODE_IMAGE := $(if $(wildcard tools/node/Containerfile),$(shell \
+	awk '{ sub(/\r$$/, "") } $$1 == "FROM" { for (i = 2; i <= NF; i++) if ($$i !~ /^--/) \
+	{ print $$i; break }; exit }' tools/node/Containerfile))
+# Expanded in the recipes that run the image only, so that make build
+# works without it.
+NODE_IMAGE_CHECKED = $(or $(NODE_IMAGE),$(error no FROM line in tools/node/Containerfile))
 CONTAINER_RUNTIME ?= podman
 
-# SHA-256 checksums for downloaded tools, named <TOOL>_SHA256_<os>_<arch>,
-# from the release's checksums.txt.
+# SHA-256 checksums for downloaded tools, named <TOOL>_SHA256_<os>_<arch>.
 # Downloads fail when no checksum is pinned for the current platform.
+# golangci-lint's, from the release's checksums.txt:
 GOLANGCI_LINT_SHA256_linux_amd64 = 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
 GOLANGCI_LINT_SHA256_linux_arm64 = b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998
 GOLANGCI_LINT_SHA256_darwin_amd64 = 767b899a28285e88ded2823d5dcc4bc5ef681173eb2d80f029a7b17ee4ece3b8
 GOLANGCI_LINT_SHA256_darwin_arm64 = d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5
 GOLANGCI_LINT_SHA256_windows_amd64 = cd7ea6063c95de245e17e5246e42bdc14bb221792c429dbd239ab3a6ade6ca6a
 GOLANGCI_LINT_SHA256_windows_arm64 = 4fb8988abf186158e30af1b8a0fb3671cf2cb02bc91d7e6ce6996f4c1e922e9a
+# shellcheck's releases have no checksums file: these are the SHA-256
+# digests GitHub shows for the release's .tar.gz and .zip assets, see
+#   gh api repos/koalaman/shellcheck/releases/tags/v<version> \
+#     --jq '.assets[] | "\(.name) \(.digest)"'
+# Windows has an amd64 exe only, which Windows on arm64 emulates.
+SHELLCHECK_SHA256_linux_amd64 = b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+SHELLCHECK_SHA256_linux_arm64 = 68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
+SHELLCHECK_SHA256_darwin_amd64 = c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51
+SHELLCHECK_SHA256_darwin_arm64 = 339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f
+SHELLCHECK_SHA256_windows_amd64 = 8a4e35ab0b331c85d73567b12f2a444df187f483e5079ceffa6bda1faa2e740e
+SHELLCHECK_SHA256_windows_arm64 = $(SHELLCHECK_SHA256_windows_amd64)
 
 BUILD_DIR := build
 BINARY := $(BUILD_DIR)/SkyDemonConnect.exe
@@ -67,14 +87,18 @@ PLACES_SOURCES = $(patsubst $(shell sed -n 's/^module //p' go.mod)/%,%,$(shell \
 	-f '{{if not .Standard}}{{range .GoFiles}}{{$$.ImportPath}}/{{.}} {{end}}{{end}}' \
 	./internal/places/genplaces))
 
-# No build ID: Go derives it from the toolchain's own binaries too, so that
-# the same Go release built elsewhere, e.g. a distribution's, would give
-# another exe. Without it, the same commit and VERSION give the same exe.
+# No build ID: it hashes the compiler's identity too, which for a release
+# is its version string, but which a distribution's build of that release
+# may change, e.g. with a GOEXPERIMENT default. Without it, the same
+# commit and VERSION give the same exe with any unpatched build of the
+# same Go release; GOTOOLCHAIN above downloads the official one unless the
+# local go is exactly that version. A patched Go, e.g. a FIPS build, may
+# still give another exe.
 LDFLAGS := -s -w -H windowsgui -buildid= -X main.version=$(VERSION)
 
 # The exe's icon and version resource, which Explorer, SmartScreen, the
-# firewall prompt and Task Manager show. Windows wants a numeric file version:
-# v1.2.3 becomes 1.2.3.0, anything else 0.0.0.0.
+# firewall prompt and Task Manager show. Windows wants a numeric file
+# version: v1.2.3 becomes 1.2.3.0, anything else 0.0.0.0.
 SYSO := cmd/skydemon-connect/rsrc_windows_amd64.syso
 FILE_VERSION := $(or $(shell echo "$(VERSION)" | sed -nE 's/^v?([0-9]+)\.([0-9]+)\.([0-9]+).*/\1.\2.\3.0/p'),0.0.0.0)
 
@@ -88,10 +112,11 @@ HOST_ARCH := $(shell GOTOOLCHAIN=local $(GO) env GOHOSTARCH 2>/dev/null)
 # The build's own tools run here, also when GOOS=windows is exported.
 HOST_GO := GOOS=$(HOST_OS) GOARCH=$(HOST_ARCH) $(GO)
 
-# Executables on a Windows host need .exe, and golangci-lint ships as a zip
-# there.
+# Executables on a Windows host need .exe, and golangci-lint and
+# shellcheck ship as zips there.
 EXE := $(if $(filter windows,$(HOST_OS)),.exe)
-LINT_ARCHIVE := $(if $(filter windows,$(HOST_OS)),zip,tar.gz)
+GOLANGCI_LINT_ARCHIVE := $(if $(filter windows,$(HOST_OS)),zip,tar.gz)
+SHELLCHECK_ARCHIVE := $(if $(filter windows,$(HOST_OS)),zip,tar.gz)
 # unpack extracts file $(2) from archive $(1) into $(BUILD_DIR).
 unpack = $(if $(filter windows,$(HOST_OS)),unzip -q -o -j $(1) $(2) -d $(BUILD_DIR),tar -xzf $(1) -C $(BUILD_DIR) --strip-components=1 $(2))
 
@@ -99,9 +124,11 @@ unpack = $(if $(filter windows,$(HOST_OS)),unzip -q -o -j $(1) $(2) -d $(BUILD_D
 # it is linted for both: the host run never loads *_windows.go files.
 LINT_OSES = $(sort $(HOST_OS) windows)
 
-# A GOLANGCI_LINT given from outside, e.g. GOLANGCI_LINT=golangci-lint for
-# one on the PATH, is used as it is; the default is downloaded.
+# A GOLANGCI_LINT or SHELLCHECK given from outside, e.g.
+# GOLANGCI_LINT=golangci-lint for one on the PATH, is used as it is; the
+# default is downloaded.
 GOLANGCI_LINT ?= $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE)
+SHELLCHECK ?= $(BUILD_DIR)/shellcheck-$(SHELLCHECK_VERSION)$(EXE)
 
 COLOR := \033[36m
 NOCOLOR := \033[0m
@@ -123,12 +150,14 @@ define check_sha256
 endef
 
 # verify_checksum checks a downloaded tool against the SHA-256 checksum
-# pinned for the current OS and architecture.
-# Usage: $(call verify_checksum,file,TOOL)
+# pinned for the current OS and architecture; without one, it says to
+# install the tool and run the target with it, the third argument.
+# Usage:
+#   $(call verify_checksum,file,TOOL,make lint GOLANGCI_LINT=golangci-lint)
 define verify_checksum
 	if [ -z "$($(2)_SHA256_$(HOST_OS)_$(HOST_ARCH))" ]; then \
 		echo "ERROR: no pinned SHA-256 checksum for $(2) on $(HOST_OS)/$(HOST_ARCH);" \
-			"install golangci-lint and run make lint GOLANGCI_LINT=golangci-lint" >&2; \
+			"install it and run $(3)" >&2; \
 		rm -f "$(1)"; \
 		exit 1; \
 	fi; \
@@ -254,7 +283,7 @@ test: test-js ## Run the tests with the race detector and coverage, and test-js
 # Codecov.
 NODE ?= node
 NODE_IN_IMAGE = $(CONTAINER_RUNTIME) run --rm --network none -v "$(CURDIR)":/w:z -w /w \
-	$(PRETTIER_USER) --entrypoint node $(NODE_IMAGE)
+	$(CONTAINER_USER) --entrypoint node $(NODE_IMAGE_CHECKED)
 JS_FILES = $(shell find internal/plugin/package -name '*.js' | sort)
 JS_TESTS = $(sort $(wildcard internal/plugin/jstest/*.test.js))
 JS_COVERAGE ?=
@@ -291,59 +320,64 @@ lint: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Run golangci-lint for the hos
 # tar (GNU) can't.
 $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE):
 	@mkdir -p $(BUILD_DIR)
-	curl -sSfL --retry 3 -o $(BUILD_DIR)/golangci-lint.$(LINT_ARCHIVE) \
-		https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(HOST_OS)-$(HOST_ARCH).$(LINT_ARCHIVE)
-	$(call verify_checksum,$(BUILD_DIR)/golangci-lint.$(LINT_ARCHIVE),GOLANGCI_LINT)
-	$(call unpack,$(BUILD_DIR)/golangci-lint.$(LINT_ARCHIVE),golangci-lint-$(GOLANGCI_LINT_VERSION)-$(HOST_OS)-$(HOST_ARCH)/golangci-lint$(EXE))
+	curl -sSfL --retry 3 -o $(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE) \
+		https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(HOST_OS)-$(HOST_ARCH).$(GOLANGCI_LINT_ARCHIVE)
+	$(call verify_checksum,$(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE),GOLANGCI_LINT,make lint GOLANGCI_LINT=golangci-lint)
+	$(call unpack,$(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE),golangci-lint-$(GOLANGCI_LINT_VERSION)-$(HOST_OS)-$(HOST_ARCH)/golangci-lint$(EXE))
 	mv $(BUILD_DIR)/golangci-lint$(EXE) $@
-	rm $(BUILD_DIR)/golangci-lint.$(LINT_ARCHIVE)
+	rm $(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE)
 
 # Rootful Docker runs the image as root, which would leave the files of
 # make format owned by root: it runs as the caller instead. Rootless
 # Docker and Podman map root to the caller already, and Podman, also as
 # docker, has no SecurityOptions to tell.
-PRETTIER_USER = $$(o=$$($(CONTAINER_RUNTIME) info -f '{{json .SecurityOptions}}' 2>/dev/null) && \
+CONTAINER_USER = $$(o=$$($(CONTAINER_RUNTIME) info -f '{{json .SecurityOptions}}' 2>/dev/null) && \
 	! printf '%s' "$$o" | grep -q rootless && printf -- '--user %s:%s -e HOME=/tmp' "$$(id -u)" "$$(id -g)")
-PRETTIER = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:z -w /w $(PRETTIER_USER) \
-	-e NPM_CONFIG_UPDATE_NOTIFIER=false --entrypoint npx \
-	$(NODE_IMAGE) --yes prettier@$(PRETTIER_VERSION) --ignore-unknown --no-error-on-unmatched-pattern
+
+# JS_TOOL runs tool $(1) of tools/js in the node image, with the checkout
+# mounted at /w, read-only unless $(2) is rw: npm ci installs the packages
+# of tools/js/package-lock.json in the container, outside the checkout,
+# without their install scripts. Dependabot keeps the lock current; to
+# make it by hand, in tools/js (GNU date):
+#   podman run --rm -v "$PWD":/w:z -w /w --entrypoint npm \
+#     "$(awk '$1 == "FROM" { print $2; exit }' ../node/Containerfile)" \
+#     install --package-lock-only --ignore-scripts \
+#     --before="$(date -d '7 days ago' +%F)"
+# --before leaves out what is newer than a week, also of the dependencies.
+# Rootful podman or docker would leave the lock owned by root: add
+# --user "$(id -u):$(id -g)" -e HOME=/tmp there.
+JS_TOOL = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:$(or $(2),ro),z -w /w $(CONTAINER_USER) \
+	-e NPM_CONFIG_UPDATE_NOTIFIER=false --entrypoint sh $(NODE_IMAGE_CHECKED) -c \
+	'mkdir /tmp/js && cp tools/js/package.json tools/js/package-lock.json /tmp/js && \
+	npm ci --prefix /tmp/js --ignore-scripts --no-audit --no-fund --loglevel=error && \
+	exec "/tmp/js/node_modules/.bin/$$0" "$$@"' $(1)
 
 # Only the files git tracks, less any deleted since: Prettier reads no
 # global gitignore, so it would also check what local tools leave in the
 # checkout. Without git, nothing would be checked: that fails.
-PRETTIER_FILES = git rev-parse --git-dir >/dev/null && git ls-files -z | xargs -0 $(PRETTIER)
+# Usage: $(call prettier_files,ro|rw) --check|--write
+prettier_files = git rev-parse --git-dir >/dev/null && git ls-files -z | \
+	xargs -0 $(call JS_TOOL,prettier,$(1)) --ignore-unknown --no-error-on-unmatched-pattern
 
 .PHONY: verify-format
 verify-format: ## Verify the Markdown, YAML, JSON and JavaScript are formatted (needs podman or CONTAINER_RUNTIME=docker)
-	$(PRETTIER_FILES) --check
+	$(call prettier_files,ro) --check
 
 .PHONY: format
 format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs podman or CONTAINER_RUNTIME=docker)
-	$(PRETTIER_FILES) --write
+	$(call prettier_files,rw) --write
 
-# ESLint runs in the node image as Prettier does, with eslint.config.mjs,
-# which imports nothing, and the packages of tools/js/package-lock.json,
-# which npm ci installs in the container, outside the checkout, without
-# their install scripts. The checkout is mounted read-only. Dependabot
-# keeps the lock current; made by hand, in tools/js, it takes releases a
-# week old, as Dependabot does:
-#   podman run --rm -v "$PWD":/w:z -w /w --entrypoint npm <NODE_IMAGE> \
-#     install --package-lock-only --ignore-scripts --before=<a week ago>
-ESLINT = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:ro,z -w /w $(PRETTIER_USER) \
-	-e NPM_CONFIG_UPDATE_NOTIFIER=false --entrypoint sh $(NODE_IMAGE) -c \
-	'mkdir /tmp/eslint && cp tools/js/package.json tools/js/package-lock.json /tmp/eslint && \
-	npm ci --prefix /tmp/eslint --ignore-scripts --no-audit --no-fund --loglevel=error && \
-	exec /tmp/eslint/node_modules/.bin/eslint --max-warnings 0 "$$@"' eslint
-
+# ESLint follows eslint.config.mjs, which imports nothing.
 .PHONY: lint-js
 lint-js: ## Check the plugin's JavaScript and its tests with ESLint (needs podman or CONTAINER_RUNTIME=docker)
-	$(ESLINT) eslint.config.mjs internal/plugin/package internal/plugin/jstest
+	$(call JS_TOOL,eslint) --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest
 
 # govulncheck loads the packages with the go on the PATH, which may be
 # older than go.mod's toolchain: the toolchain's own comes first. Git
 # Bash's PATH takes Unix paths, which cygpath makes of Go's C:\....
 GOROOT_BIN = $$(d="$$($(GO) env GOROOT)" && { command -v cygpath >/dev/null && cygpath -u "$$d" || echo "$$d"; })/bin
 
+# actionlint isn't checked: it runs in CI only and never ships.
 .PHONY: govulncheck
 govulncheck: $(BUILD_DIR)/govulncheck$(EXE) $(BUILD_DIR)/go-winres$(EXE) ## Check the release build and its tools for known vulnerabilities
 	PATH="$(GOROOT_BIN):$$PATH" GOOS=windows $(BUILD_DIR)/govulncheck$(EXE) ./...
@@ -354,11 +388,22 @@ $(BUILD_DIR)/govulncheck$(EXE): tools/go.mod tools/go.sum
 	@mkdir -p $(BUILD_DIR)
 	cd tools && $(HOST_GO) build -o $(abspath $(BUILD_DIR))/govulncheck$(EXE) golang.org/x/vuln/cmd/govulncheck
 
-# The workflows, with the shellcheck on the PATH, if any, for their run
-# steps, as CI's runner has it.
+# The workflows, and their run steps with the pinned shellcheck.
 .PHONY: actionlint
-actionlint: $(BUILD_DIR)/actionlint$(EXE) ## Check the GitHub workflows with actionlint (and shellcheck, if found)
-	$(BUILD_DIR)/actionlint$(EXE)
+actionlint: $(BUILD_DIR)/actionlint$(EXE) $(filter $(BUILD_DIR)/%,$(SHELLCHECK)) ## Check the GitHub workflows with actionlint and shellcheck
+	$(BUILD_DIR)/actionlint$(EXE) -shellcheck "$(SHELLCHECK)"
+
+# The archives name the OS and the architecture as uname does, but
+# Windows', a zip of its amd64 exe alone, which has neither.
+SHELLCHECK_PLATFORM := $(if $(filter windows,$(HOST_OS)),,$(HOST_OS).$(if $(filter arm64,$(HOST_ARCH)),aarch64,x86_64).)
+$(BUILD_DIR)/shellcheck-$(SHELLCHECK_VERSION)$(EXE):
+	@mkdir -p $(BUILD_DIR)
+	curl -sSfL --retry 3 -o $(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE) \
+		https://github.com/koalaman/shellcheck/releases/download/v$(SHELLCHECK_VERSION)/shellcheck-v$(SHELLCHECK_VERSION).$(SHELLCHECK_PLATFORM)$(SHELLCHECK_ARCHIVE)
+	$(call verify_checksum,$(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE),SHELLCHECK,make actionlint SHELLCHECK=shellcheck)
+	$(call unpack,$(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE),$(if $(filter windows,$(HOST_OS)),shellcheck.exe,shellcheck-v$(SHELLCHECK_VERSION)/shellcheck))
+	mv $(BUILD_DIR)/shellcheck$(EXE) $@
+	rm $(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE)
 
 $(BUILD_DIR)/actionlint$(EXE): tools/go.mod tools/go.sum
 	@mkdir -p $(BUILD_DIR)
