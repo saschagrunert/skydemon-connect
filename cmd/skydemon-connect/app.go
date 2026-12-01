@@ -274,6 +274,10 @@ type input struct {
 	// programData is where %PROGRAMDATA% points, below which the TDS
 	// GTNXi is looked for; "" looks for none.
 	programData string
+	// gtnCheck, asked before each write, returns why the GTNXi's folder,
+	// its argument, isn't safe to write to; nil writes without asking,
+	// see gtnCheckOf.
+	gtnCheck func(dir string) error
 	// quitOnSessionEnd reports whether the app exits when a SimConnect
 	// session ends, i.e. MSFS closed; see sessionEndQuits. nil never does.
 	quitOnSessionEnd func() bool
@@ -370,22 +374,32 @@ func closedMeanwhile(c *config, dirs ...string) bool {
 
 // othersGone reports whether no other copy runs, as running tells,
 // waiting up to wait for one to end, how long it waited, 0 when none
-// ran, and whether it asked that one to quit: quit, unless nil, asks it
-// before the wait, see takeOver, which then lasts takeOverWait at least.
+// ran, and whether it asked that one to quit: quit, unless nil, asks it,
+// see takeOver, and the wait then lasts takeOverWait at least from then.
+// Until it could ask, it asks again at each look: a copy just started
+// may not have its tray window yet.
 func othersGone(running, quit func() bool, wait time.Duration) (bool, time.Duration, bool) {
 	if !running() {
 		return true, 0, false
 	}
 
-	asked := quit != nil && quit()
-	if asked {
-		wait = max(wait, takeOverWait)
+	start := time.Now()
+	asked := false
+
+	for running() {
+		if quit != nil && !asked && quit() {
+			asked = true
+			wait = max(wait, time.Since(start)+takeOverWait)
+		}
+
+		if time.Since(start) >= wait {
+			return false, time.Since(start), asked
+		}
+
+		time.Sleep(instancePoll)
 	}
 
-	start := time.Now()
-	ok := gone(running, wait, instancePoll, nil)
-
-	return ok, time.Since(start), asked
+	return true, time.Since(start), asked
 }
 
 // takeOver is othersGone's quit: quit for a start by MSFS (auto) that
@@ -438,12 +452,15 @@ func startWatched(
 		gaveUp = msfs.GaveUp
 	}
 
+	programData := os.Getenv("PROGRAMDATA")
+
 	return startFeed(ctx, c, input{
 		sim:              sim,
 		routes:           routes,
 		airports:         nil,
 		msfsExited:       msfsExited(parent, ctx, watched),
-		programData:      os.Getenv("PROGRAMDATA"),
+		programData:      programData,
+		gtnCheck:         gtnCheck(programData),
 		quitOnSessionEnd: sessionEndQuits(c.auto, watched, gaveUp),
 		settingsDir:      c.settingsDir,
 		trafficOn:        nil,
@@ -637,7 +654,7 @@ func startRoutes(
 		return
 	}
 
-	links.gtn = newGTN(src.programData, l)
+	links.gtn = newGTN(src.programData, src.gtnCheck, l)
 	w := links.gtn
 
 	// SimConnect's handlers must not block, and a short list of airports

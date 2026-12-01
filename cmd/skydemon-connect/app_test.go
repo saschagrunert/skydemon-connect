@@ -261,6 +261,20 @@ func TestOthersGone(t *testing.T) {
 		if ok || waited < instanceWait || waited >= takeOverWait || asked {
 			t.Errorf("no tray: %v after %v, asked %v", ok, waited, asked)
 		}
+
+		// A copy just started has no tray window yet: it is asked again
+		// at each look until it has, and then gets takeOverWait.
+		quits = 0
+		late := func() bool {
+			quits++
+
+			return quits == 3
+		}
+
+		ok, waited, asked = othersGone(func() bool { return true }, late, instanceWait)
+		if ok || waited < 2*instancePoll+takeOverWait || !asked || quits != 3 {
+			t.Errorf("tray late: %v after %v, asked %v, %d times", ok, waited, asked, quits)
+		}
 	})
 }
 
@@ -513,7 +527,16 @@ func TestStartFeedRoutes(t *testing.T) {
 				<-ctx.Done()
 			}
 
-			src := input{sim: idleSim, routes: routes, programData: programData}
+			var checks atomic.Int32
+
+			src := input{
+				sim: idleSim, routes: routes, programData: programData,
+				gtnCheck: func(string) error {
+					checks.Add(1)
+
+					return nil
+				},
+			}
 
 			r, err := startFeed(t.Context(), c, src, testutil.Log(t))
 			if err != nil {
@@ -534,7 +557,17 @@ func TestStartFeedRoutes(t *testing.T) {
 			select {
 			case links := <-called:
 				if noRoute || links.gtn == nil {
-					t.Errorf("-no-route %v: routes handed over, GTN %v", noRoute, links.gtn)
+					t.Fatalf("-no-route %v: routes handed over, GTN %v", noRoute, links.gtn)
+				}
+
+				// The GTN's writer asks the input's check before writing.
+				links.gtn.SetRoute(&route.Route{
+					Name:   "Test",
+					Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}},
+				})
+
+				if n := checks.Load(); n != 1 {
+					t.Errorf("GTN folder checked %d times, want once", n)
 				}
 			default:
 				if !noRoute {

@@ -53,7 +53,56 @@ const (
 var (
 	errNotDir  = errors.New("is not a folder")
 	errNotPlan = errors.New("not a plan of SkyDemonConnect's")
+	// ErrLinked is why CheckFolder finds a folder unsafe: one on its path
+	// is a link.
+	ErrLinked = errors.New("is a link, e.g. a junction")
+	// ErrNotTrusted is why CheckFolder finds a folder unsafe: one below
+	// %PROGRAMDATA% belongs to an owner not trusted.
+	ErrNotTrusted = errors.New("isn't owned by Administrators, SYSTEM or this user")
 )
+
+// CheckFolder returns why dir, the FPL folder below programData, see
+// Folder, isn't safe for a copy run as administrator to write to, nil if
+// it is. Other users of the PC can make folders in %PROGRAMDATA%: a
+// junction there, followed with the administrators' rights, could lead
+// the plan anywhere. So no folder on dir's path may be a link, a reparse
+// point, as linked tells, and each below programData must belong to an
+// owner that trusted tells is trusted, e.g. the administrators, SYSTEM
+// or this user.
+func CheckFolder(programData, dir string, linked, trusted func(path string) (bool, error)) error {
+	top := filepath.Clean(programData)
+	below := true
+
+	for p := filepath.Clean(dir); ; p = filepath.Dir(p) {
+		if strings.EqualFold(p, top) {
+			below = false
+		}
+
+		link, err := linked(p)
+
+		switch {
+		case err != nil:
+			return fmt.Errorf("link: %w", err)
+		case link:
+			return fmt.Errorf("%s %w", p, ErrLinked)
+		}
+
+		if below {
+			ok, err := trusted(p)
+
+			switch {
+			case err != nil:
+				return fmt.Errorf("owner of %s: %w", p, err)
+			case !ok:
+				return fmt.Errorf("%s %w", p, ErrNotTrusted)
+			}
+		}
+
+		if filepath.Dir(p) == p {
+			return nil
+		}
+	}
+}
 
 // Folder is the TDS GTNXi's FPL folder below programData, where the
 // %PROGRAMDATA% environment variable points; "" when the GTNXi isn't
@@ -77,6 +126,9 @@ func Folder(programData string) string {
 type Writer struct {
 	log *log.Logger
 	dir string
+	// check returns why dir isn't safe to write to, before each write;
+	// nil checks nothing.
+	check func(dir string) error
 
 	mu       sync.Mutex
 	route    *route.Route
@@ -101,8 +153,15 @@ type Writer struct {
 }
 
 // New returns a Writer into dir.
-func New(dir string, l *log.Logger) *Writer {
-	return &Writer{log: l, dir: dir, retryIn: retryAfter}
+func New(dir string, l *log.Logger) *Writer { return NewChecked(dir, nil, l) }
+
+// NewChecked returns a Writer into dir that asks check, unless nil, before
+// each write whether dir is safe to write to, e.g. CheckFolder's for a
+// copy run as administrator: the folder may change while it runs. A
+// folder found unsafe fails the write, which is logged and tried again,
+// as any.
+func NewChecked(dir string, check func(dir string) error, l *log.Logger) *Writer {
+	return &Writer{log: l, dir: dir, check: check, retryIn: retryAfter}
 }
 
 // SetRoute hands over the newest route.
@@ -168,7 +227,7 @@ func (w *Writer) write() {
 		return
 	}
 
-	err := replaceFile(path, []byte(plan))
+	err := replaceFile(path, []byte(plan), w.check)
 	if err != nil {
 		w.failedWrite(plan, err)
 
@@ -332,8 +391,9 @@ func coord(v float64, degWidth int, pos, neg string) string {
 // tried again later, see failedWrite, not while the Writer is locked. The FPL
 // folder is under %PROGRAMDATA%, where other users of the PC can create
 // files: a link planted under path's name is replaced, not followed, and
-// the GTN never reads a half-written plan.
-func replaceFile(path string, data []byte) error {
+// the GTN never reads a half-written plan. check, unless nil, says first
+// why the folder isn't safe to write to.
+func replaceFile(path string, data []byte, check func(dir string) error) error {
 	dir := filepath.Dir(path)
 
 	fi, err := os.Stat(dir)
@@ -343,6 +403,13 @@ func replaceFile(path string, data []byte) error {
 
 	if !fi.IsDir() {
 		return fmt.Errorf("GTN folder %s %w", dir, errNotDir)
+	}
+
+	if check != nil {
+		err = check(dir)
+		if err != nil {
+			return fmt.Errorf("not written as administrator: %w", err)
+		}
 	}
 
 	err = fileio.WriteOnce(path, data)

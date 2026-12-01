@@ -1,8 +1,11 @@
 package gtn_test
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -195,6 +198,31 @@ func TestWriterFolderGone(t *testing.T) {
 	}
 }
 
+// A checked Writer asks before each write, and writes nothing while the
+// folder isn't safe, which is logged as a failed write.
+func TestWriterChecked(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	l, out := testutil.Logger()
+	checks := 0
+
+	w := gtn.NewChecked(dir, func(d string) error {
+		checks++
+
+		return fmt.Errorf("%s %w", d, gtn.ErrLinked)
+	}, l)
+	defer w.Close()
+
+	w.SetRoute(leipzigHolzdorf(t))
+
+	_, err := os.Stat(filepath.Join(dir, gtn.Name+".gfp"))
+	if err == nil || checks != 1 ||
+		!strings.Contains(out.String(), "not written as administrator: "+dir+" is a link") {
+		t.Errorf("written: %v, checked %d times; log:\n%s", err == nil, checks, out.String())
+	}
+}
+
 func TestFolder(t *testing.T) {
 	t.Parallel()
 
@@ -219,6 +247,50 @@ func TestFolder(t *testing.T) {
 		t.Errorf("no %%PROGRAMDATA%%: %q", got)
 	}
 }
+
+// For a copy run as administrator, the GTN's folder is safe only without
+// a link on its whole path, and with each folder below %PROGRAMDATA%
+// trusted; %PROGRAMDATA% and the folders above it needn't be.
+func TestCheckFolder(t *testing.T) {
+	t.Parallel()
+
+	programData := filepath.Join(t.TempDir(), "ProgramData")
+	tds := filepath.Join(programData, "TDS")
+	fpl := filepath.Join(tds, "GTNXi", "FPL")
+
+	among := func(paths ...string) func(string) (bool, error) {
+		return func(p string) (bool, error) { return slices.Contains(paths, p), nil }
+	}
+	outside := func(paths ...string) func(string) (bool, error) {
+		return func(p string) (bool, error) { return !slices.Contains(paths, p), nil }
+	}
+	failing := func(string) (bool, error) { return false, errFailed }
+
+	for _, tc := range []struct {
+		name            string
+		linked, trusted func(string) (bool, error)
+		want            error
+	}{
+		{"safe", among(), outside(programData, filepath.Dir(programData)), nil},
+		{"FPL linked", among(fpl), among(fpl, filepath.Dir(fpl), tds), gtn.ErrLinked},
+		{"above linked", among(filepath.Dir(programData)), outside(), gtn.ErrLinked},
+		{"TDS untrusted", among(), outside(tds), gtn.ErrNotTrusted},
+		{"FPL untrusted", among(), outside(fpl), gtn.ErrNotTrusted},
+		{"links unknown", failing, outside(), errFailed},
+		{"owner unknown", among(), failing, errFailed},
+	} {
+		err := gtn.CheckFolder(programData, fpl, tc.linked, tc.trusted)
+
+		switch {
+		case tc.want == nil && err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		case tc.want != nil && !errors.Is(err, tc.want):
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
+		}
+	}
+}
+
+var errFailed = errors.New("failed")
 
 // A write that fails, e.g. while the GTN holds the file, is tried again,
 // and logged once.

@@ -74,7 +74,10 @@ type simbriefImport struct {
 	// latest fetches the user's latest plan: simbrief.Client's, or a
 	// test's.
 	latest func(context.Context, simbrief.User) (*simbrief.Plan, error)
-	work   sync.WaitGroup
+	// docs is the Documents folder, for blockedText: documentsDir, or a
+	// test's.
+	docs func() (string, error)
+	work sync.WaitGroup
 
 	mu sync.Mutex
 	// cancel ends the import running, nil without.
@@ -91,6 +94,7 @@ func newSimBriefImport(c *config, l *log.Logger) *simbriefImport {
 		appDir: appDir(),
 		routes: func() (string, error) { return routesFolder(c) },
 		latest: simbrief.New(userAgent()).Latest,
+		docs:   documentsDir,
 	}
 }
 
@@ -258,7 +262,8 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 
-		return "Couldn't save the plan to SkyDemon's Routes folder: " + sentence(err), true
+		return "Couldn't save the plan to SkyDemon's Routes folder: " + sentence(err) +
+			blockedText(err, dir, s.docs), true
 	}
 
 	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s",

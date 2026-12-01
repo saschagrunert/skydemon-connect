@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -888,6 +889,67 @@ func TestGone(t *testing.T) {
 	}
 }
 
+// A copy run as administrator writes for the TDS GTNXi only while its
+// check finds the folder safe, asked before each write, and logs why not.
+func TestNewGTNChecked(t *testing.T) {
+	t.Parallel()
+
+	programData := t.TempDir()
+	fpl := filepath.Join(programData, "TDS", "GTNXi", "FPL")
+
+	err := os.MkdirAll(fpl, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var checked []string
+
+	safe := true
+	check := func(dir string) error {
+		checked = append(checked, dir)
+
+		if !safe {
+			return fmt.Errorf("%s %w", dir, gtn.ErrLinked)
+		}
+
+		return nil
+	}
+
+	l, out := testutil.Logger()
+
+	w := newGTN(programData, check, l)
+	if w == nil {
+		t.Fatal("no GTN")
+	}
+
+	defer w.Close()
+
+	plan := filepath.Join(fpl, gtn.Name+".gfp")
+
+	w.SetRoute(
+		&route.Route{Name: "Safe", Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}}},
+	)
+
+	_, err = os.Stat(plan)
+	if err != nil || !slices.Equal(checked, []string{fpl}) {
+		t.Errorf("a safe folder: %v, checked %q", err, checked)
+	}
+
+	_ = os.Remove(plan)
+	safe = false
+
+	w.SetRoute(
+		&route.Route{Name: "Unsafe", Points: []route.Point{{Lat: 50, Lon: 12}, {Lat: 52, Lon: 13}}},
+	)
+
+	_, err = os.Stat(plan)
+	if err == nil || len(checked) != 2 ||
+		!strings.Contains(out.String(), "not written as administrator: "+fpl+" is a link") ||
+		!strings.Contains(out.String(), "checked before each write") {
+		t.Errorf("an unsafe folder: %v, checked %q; log:\n%s", err, checked, out.String())
+	}
+}
+
 // With the TDS GTNXi, a saved route is written for it, also when another
 // copy serves the G1000: routes go on reaching it until the end.
 func TestRunRoutesGTN(t *testing.T) {
@@ -918,11 +980,11 @@ func TestRunRoutesGTN(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l, out := testutil.Logger()
 
-		if newGTN(t.TempDir(), l) != nil {
+		if newGTN(t.TempDir(), nil, l) != nil {
 			t.Error("a GTN without the TDS GTNXi")
 		}
 
-		w := newGTN(programData, l)
+		w := newGTN(programData, nil, l)
 		if w == nil {
 			t.Fatal("no GTN")
 		}

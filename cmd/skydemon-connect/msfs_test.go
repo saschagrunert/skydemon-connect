@@ -166,3 +166,39 @@ func TestMSFSPlansDir(t *testing.T) {
 		t.Errorf("%q, %v", dir, err)
 	}
 }
+
+// A write denied in the Documents folder, as Controlled folder access
+// does, says how to allow the app.
+func TestSaveMSFSPlanBlocked(t *testing.T) {
+	t.Parallel()
+
+	l := testutil.Log(t)
+	v := newForms("", l)
+
+	if v.docs == nil {
+		t.Fatal("no Documents folder to tell")
+	}
+
+	docs, routes := t.TempDir(), t.TempDir()
+	v.docs = func() (string, error) { return docs, nil }
+	v.setServer(routeserver.New(routes, "", l))
+
+	b, err := os.ReadFile("../../internal/flightplan/testdata/Padova - TrevisoS.Angelo.flightplan")
+	if err == nil {
+		err = os.WriteFile(filepath.Join(routes, "Padova - TrevisoS.Angelo.flightplan"), b, 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	readOnly(t, docs)
+
+	plans := filepath.Join(docs, "SkyDemonConnect", "Flight plans")
+
+	got, isErr := v.saveMSFSPlan(func() (string, error) { return plans, nil })
+	if !isErr || !strings.HasPrefix(got, msfsFailedText) ||
+		!strings.HasSuffix(got, "."+blockedHint) {
+		t.Errorf("%q", got)
+	}
+}

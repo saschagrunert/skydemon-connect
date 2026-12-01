@@ -73,9 +73,11 @@ func (s *statusLine) end() {
 
 // runConsoleUntilInterrupt runs the console mode on out until Ctrl+C, or,
 // so that the SimConnect session and the COM port are closed properly,
-// until the console window is closed or the session ends. On Windows Go
-// turns closing the console into SIGTERM; logoff and shutdown come from
-// onSessionEnd, which waits until the app shut down.
+// until the console window is closed, the app is asked to close or the
+// session ends. On Windows Go turns closing the console into SIGTERM;
+// logoff and shutdown come from onSessionEnd, which waits until the app
+// shut down, and so does a close, e.g. by taskkill without /F, which
+// stops it as Ctrl+C does.
 func runConsoleUntilInterrupt(c *config, out io.Writer) error {
 	status := &statusLine{out: out}
 
@@ -84,14 +86,16 @@ func runConsoleUntilInterrupt(c *config, out io.Writer) error {
 	})
 }
 
-// untilInterrupt runs console until Ctrl+C, SIGTERM or the session's end,
-// as sessionEnd tells it: onSessionEnd, or a test's. sessionEnd's call
-// returns once console did, which the ending of console's context, closed
-// then, keeps short, also after a Ctrl+C. Why sessionEnd can't tell, and that a second
-// Ctrl+C quits at once, is logged to out, the console's statusLine.
+// untilInterrupt runs console until Ctrl+C, SIGTERM, a close or the
+// session's end, as sessionEnd tells the last two: onSessionEnd, or a
+// test's. sessionEnd's call of the end returns once console did, which
+// the ending of console's context, closed then, keeps short, also after a
+// Ctrl+C; its call of the close stops console as Ctrl+C does. Why
+// sessionEnd can't tell, and that a second Ctrl+C quits at once, is
+// logged to out, the console's statusLine.
 func untilInterrupt(
 	out io.Writer,
-	sessionEnd func(func()) error,
+	sessionEnd func(end, closed func()) error,
 	console func(context.Context) error,
 ) error {
 	l := log.New(out, "", log.Ltime)
@@ -124,6 +128,12 @@ func untilInterrupt(
 		ending.signal()
 		cancel(errSessionEnd)
 		<-done
+	}, func() {
+		if ctx.Err() == nil {
+			l.Printf("console: asked to close, stopping")
+		}
+
+		cancel(nil)
 	})
 	if err != nil {
 		l.Printf("console: logoff and shutdown end it at once: %v", err)

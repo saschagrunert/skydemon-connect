@@ -77,6 +77,9 @@ type forms struct {
 	open func(string) error
 	// cache is the file the airports are kept in, "" for none.
 	cache string
+	// docs is the Documents folder, for blockedText: documentsDir, or a
+	// test's.
+	docs func() (string, error)
 	// loading is held while the cache is read, outside mu, so that one
 	// read serves every caller, and the sim's airports aren't held up.
 	loading sync.Mutex
@@ -94,7 +97,7 @@ type forms struct {
 
 // newForms returns the forms, with the airports kept in cache.
 func newForms(cache string, l *log.Logger) *forms {
-	return &forms{log: l, open: openBrowser, cache: cache}
+	return &forms{log: l, open: openBrowser, cache: cache, docs: documentsDir}
 }
 
 // airportsFile is where the sim's airports are kept: SkyDemonConnect's

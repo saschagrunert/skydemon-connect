@@ -1038,12 +1038,13 @@ func TestTaskbarCreated(t *testing.T) {
 }
 
 // A balloon that failed while the icon is there is tried again at the next
-// refresh, without a change of state, up to maxBalloonRetries times.
+// refresh, without a change of state, up to maxBalloonRetries times, and
+// then counts as gone, logged.
 func TestBalloonRetried(t *testing.T) {
 	t.Parallel()
 
 	shell := &fakeShell{}
-	trayIcon, _ := shellTray(t, shell)
+	trayIcon, logs := shellTray(t, shell)
 
 	trayIcon.refresh()
 	shell.take()
@@ -1080,8 +1081,143 @@ func TestBalloonRetried(t *testing.T) {
 	}
 
 	want := strings.Repeat(",modify balloon", maxBalloonRetries+1)[1:]
-	if got := shell.take(); got != want || trayIcon.pending == nil {
-		t.Errorf("kept failing: calls %q, want %q", got, want)
+	if got := shell.take(); got != want || trayIcon.pending != nil {
+		t.Errorf("kept failing: calls %q, want %q, pending %+v", got, want, trayIcon.pending)
+	}
+
+	if got := logs.String(); strings.Count(got, "giving up") != 1 {
+		t.Errorf("log %q", got)
+	}
+}
+
+// The balloon saying to restart MSFS still shows after another one gave
+// up: it waits for none to be pending, and it is said once only.
+func TestRestartAfterBalloonGaveUp(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	var installed atomic.Bool
+
+	installed.Store(true)
+
+	trayIcon.opts.PluginInstalled = func() bool { return installed.Swap(false) }
+
+	trayIcon.refresh()
+	shell.take()
+
+	shell.fail = map[uintptr]bool{nimModify: true}
+
+	trayIcon.balloon(welcomeTitle, welcomeText, niifInfo)
+
+	for range maxBalloonRetries + 1 {
+		trayIcon.tick()
+	}
+
+	if trayIcon.pending != nil || !trayIcon.restartDue {
+		t.Fatalf("pending %+v, restart due %v", trayIcon.pending, trayIcon.restartDue)
+	}
+
+	shell.fail = nil
+	shell.take()
+
+	trayIcon.shownAt = time.Now().Add(-restartGap)
+	trayIcon.tick()
+
+	title := syscall.UTF16ToString(trayIcon.nid.InfoTitle[:])
+	if got := shell.take(); got != "modify balloon" || title != restartTitle {
+		t.Errorf("calls %q, balloon %q", got, title)
+	}
+}
+
+// A problem's balloon is taken back once the problem is over, so that
+// Windows, holding it e.g. during a full-screen game, doesn't show it
+// late; once only, and not after another balloon replaced it.
+func TestProblemBalloonTakenBack(t *testing.T) {
+	t.Parallel()
+
+	trayIcon, _ := shellTray(t, &fakeShell{})
+
+	var infos []string
+
+	trayIcon.notify = func(_ uintptr, nid *notifyIconData) bool {
+		if nid.Flags&nifInfo != 0 {
+			infos = append(infos, syscall.UTF16ToString(nid.Info[:]))
+		}
+
+		return true
+	}
+
+	trayIcon.refresh()
+	trayIcon.balloon(problemTitle, "SimConnect.dll not found", niifError)
+	trayIcon.refresh() // the feed waits: the problem is over
+	trayIcon.refresh()
+
+	if want := []string{"SimConnect.dll not found", ""}; !slices.Equal(infos, want) {
+		t.Errorf("balloons %q, want %q", infos, want)
+	}
+
+	infos = nil
+
+	trayIcon.balloon(problemTitle, "SimConnect.dll not found", niifError)
+	trayIcon.balloon(welcomeTitle, welcomeText, niifInfo)
+	trayIcon.refresh()
+
+	if want := []string{"SimConnect.dll not found", welcomeText}; !slices.Equal(infos, want) {
+		t.Errorf("replaced: balloons %q, want %q", infos, want)
+	}
+}
+
+// A problem is over once the feed no longer fails with it.
+func TestStale(t *testing.T) {
+	t.Parallel()
+
+	const problem = "SimConnect.dll not found"
+
+	for _, tc := range []struct {
+		st   feed.Status
+		want bool
+	}{
+		{feed.Status{Kind: feed.Failed, Err: problem}, false},
+		{feed.Status{Kind: feed.Failed, Err: "another"}, true},
+		{feed.Status{Kind: feed.Waiting}, true},
+	} {
+		if got := stale(tc.st, problem); got != tc.want {
+			t.Errorf("%+v: %v, want %v", tc.st, got, tc.want)
+		}
+	}
+}
+
+// A balloon still pending when Explorer restarts gets its retries anew
+// once the icon is back.
+func TestBalloonRetriedAfterExplorerRestart(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	trayIcon.refresh()
+
+	shell.fail = map[uintptr]bool{nimModify: true}
+
+	trayIcon.balloon(welcomeTitle, welcomeText, niifInfo)
+
+	for range maxBalloonRetries {
+		trayIcon.refresh()
+	}
+
+	if trayIcon.pending == nil || trayIcon.retried != maxBalloonRetries {
+		t.Fatalf("pending %+v, retried %d", trayIcon.pending, trayIcon.retried)
+	}
+
+	shell.fail = nil
+	shell.take()
+
+	trayIcon.explorerRestarted()
+
+	if got := shell.take(); got != "add,modify balloon" || trayIcon.pending != nil {
+		t.Errorf("calls %q, pending %+v", got, trayIcon.pending)
 	}
 }
 

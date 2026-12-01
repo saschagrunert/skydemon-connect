@@ -76,6 +76,12 @@ fresh `SkyDemonConnect.log` next to the exe (or in
 the previous one as `SkyDemonConnect.previous.log`; `-console` writes
 none. **Open log** opens it.
 
+So the log may be in either place. If the exe is in a folder only
+administrators can change, e.g. under `C:\Program Files`, a copy started
+by MSFS run as administrator writes the log next to the exe, and one you
+start writes it to `%LOCALAPPDATA%\SkyDemonConnect`. **Open log** opens
+the one of the copy running.
+
 A copy run from the same folder in another Windows session, or started
 by MSFS while another copy runs, logs to `SkyDemonConnect.<number>.log`
 instead, which is deleted after a week. So does a copy MSFS starts with

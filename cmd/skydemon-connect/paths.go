@@ -57,6 +57,33 @@ func readAppFile(path string) (string, error) {
 	return strings.TrimPrefix(string(b), "\uFEFF"), nil
 }
 
+// blockedHint follows a write into the Documents folder that was denied:
+// Windows Security's Controlled folder access, which guards Documents,
+// blocks apps it doesn't know there with a bare "Access is denied".
+const blockedHint = " Windows Security's Controlled folder access may have blocked it: " +
+	"in Windows Security, open Virus & threat protection, Manage ransomware protection, " +
+	"Allow an app through Controlled folder access, and add SkyDemonConnect.exe."
+
+// blockedText is blockedHint when err denied access to dir, a folder in
+// the Documents folder docs tells, and "" otherwise.
+func blockedText(err error, dir string, docs func() (string, error)) string {
+	if !errors.Is(err, fs.ErrPermission) {
+		return ""
+	}
+
+	d, docsErr := docs()
+	if docsErr != nil || d == "" {
+		return ""
+	}
+
+	rel, relErr := filepath.Rel(d, dir)
+	if relErr != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+
+	return blockedHint
+}
+
 // userAgent is what the app tells the servers it asks, e.g.
 // "SkyDemonConnect/v1.2.0".
 func userAgent() string { return "SkyDemonConnect/" + version }

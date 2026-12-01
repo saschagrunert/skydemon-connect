@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -43,4 +45,55 @@ func TestReadAppFile(t *testing.T) {
 	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "missing.txt") {
 		t.Errorf("missing: %v", err)
 	}
+}
+
+// The hint at Controlled folder access follows an access denied in the
+// Documents folder, and nothing else: another error, a folder elsewhere,
+// e.g. the routes set with -routes, or no Documents folder.
+func TestBlockedText(t *testing.T) {
+	t.Parallel()
+
+	docs := filepath.Join(t.TempDir(), "Documents")
+	plans := filepath.Join(docs, "SkyDemonConnect", "Flight plans")
+	denied := &fs.PathError{Op: "open", Path: filepath.Join(plans, "a.pln"), Err: fs.ErrPermission}
+	inDocs := func() (string, error) { return docs, nil }
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		dir  string
+		docs func() (string, error)
+		want string
+	}{
+		{"denied in Documents", denied, plans, inDocs, blockedHint},
+		{"denied, wrapped", fmt.Errorf("save a.pln: %w", denied), plans, inDocs, blockedHint},
+		{"Documents itself", denied, docs, inDocs, blockedHint},
+		{"another error", fs.ErrNotExist, plans, inDocs, ""},
+		{"elsewhere", denied, filepath.Join(filepath.Dir(docs), "Routes"), inDocs, ""},
+		{"beside Documents", denied, docs + "2", inDocs, ""},
+		{"no folder", denied, "", inDocs, ""},
+		{"no Documents", denied, plans, func() (string, error) { return "", errSim }, ""},
+	} {
+		if got := blockedText(tc.err, tc.dir, tc.docs); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// readOnly makes dir one this process can't write to, until the test
+// ends; it skips where a mode can't do that: on Windows, whose folders
+// it doesn't keep from writes, and as root, who writes anyway.
+func readOnly(t *testing.T, dir string) {
+	t.Helper()
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a folder's mode doesn't deny writes here")
+	}
+
+	err := os.Chmod(dir, 0o500) //nolint:gosec // a folder: read and list only
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a folder, as made
 }
