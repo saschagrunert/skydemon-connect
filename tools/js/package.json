@@ -1,0 +1,8 @@
+{
+  "name": "skydemon-connect-tools",
+  "private": true,
+  "description": "ESLint for make lint-js, pinned with its dependencies in package-lock.json, which Dependabot keeps current",
+  "devDependencies": {
+    "eslint": "10.15.0"
+  }
+}
