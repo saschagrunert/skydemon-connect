@@ -61,12 +61,22 @@ var (
 type config struct {
 	// spec is -udp, parsed.
 	spec *targets.Spec
-	// passOn are the options "Start with MSFS" writes to exe.xml, so that
+	// passOn are the options "Start with MSFS" saves as settings, so that
 	// MSFS starts the app as it was started now, e.g. "-name=My Sim".
 	passOn []string
 	// args are the options as given, for the log.
-	args      []string
-	name, com string
+	args []string
+	// given are the names of the options given, which the settings don't
+	// change.
+	given map[string]bool
+	// udp is -udp as given, or from the settings.
+	udp string
+	// notes are what the settings file did, see withSettings, logged as
+	// the feed starts.
+	notes []string
+	// settingsDir holds the settings file, see configure; "" for none.
+	settingsDir string
+	name, com   string
 	// routes is -routes, SkyDemon's own Routes folder when "".
 	routes string
 	// baud is -baud, checked.
@@ -130,6 +140,7 @@ func parseFlags(args []string) (config, string, error) {
 	}
 
 	opts.set, opts.rest = map[string]bool{}, fs.Args()
+	c.given = opts.set
 
 	fs.Visit(func(f *flag.Flag) {
 		opts.set[f.Name] = true
@@ -412,7 +423,7 @@ func validateOutputs(c *config, opts *given) error {
 		return errTrafficUDP
 	}
 
-	c.spec = spec
+	c.spec, c.udp = spec, opts.udp
 
 	c.baud, err = serial.CheckBaud(opts.baud)
 	if err != nil {

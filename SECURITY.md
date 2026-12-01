@@ -52,7 +52,11 @@ release, so please check with the latest one.
   `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. See
   [Importing from SimBrief](docs/routes.md#importing-from-simbrief).
 - It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
-  and installs its package in MSFS 2024's Community folder.
+  with `-auto` alone, and installs its package in MSFS 2024's Community
+  folder. Its settings, the SimBrief user and the openAIP key are in
+  `%LOCALAPPDATA%\SkyDemonConnect`, in plain text, which programs
+  running as you can read; the key is never in the settings file or the
+  log.
 - Only with an openAIP API key set up, it asks openAIP for the data of
   the countries the route's points are in, by their codes, with the key,
   see [Names from openAIP](docs/names.md#names-from-openaip).

@@ -27,13 +27,15 @@ To turn it on:
 1. Log in to your openAIP account on [openaip.net](https://www.openaip.net),
    open your profile's **API Clients** page, request a client and copy its
    API key.
-2. Save the key alone in a text file
-   `%LOCALAPPDATA%\SkyDemonConnect\openaip-key.txt`, e.g. with Notepad, or
-   set the environment variable `OPENAIP_API_KEY` to it, which goes first.
-   There is no option for it: **Start with MSFS** would write the key into
-   MSFS's `exe.xml` and its backups.
-3. Restart SkyDemonConnect. The log says `route: names from openAIP on`,
-   or `off` and why.
+2. In the tray menu, choose **Settings → openAIP key…** and paste the
+   key. SkyDemonConnect saves it alone in
+   `%LOCALAPPDATA%\SkyDemonConnect\openaip-key.txt`, which you may also
+   write yourself, e.g. with Notepad; the environment variable
+   `OPENAIP_API_KEY` goes first. There is no option for it, so that the
+   key is never on a command line or in the log.
+3. Restart SkyDemonConnect: choose **Quit** and start it, or restart MSFS
+   if MSFS starts it. The log says `route: names from openAIP on`, or
+   `off` and why.
 
 Each time a route is read, SkyDemonConnect tells the countries of its
 points by the sim's airports near them: the countries of all within 30 km,

@@ -54,6 +54,82 @@ func QuoteArg(s string) string {
 	return b.String()
 }
 
+// SplitArgs splits a Windows command line, e.g. an entry's, as Go's
+// runtime does for os.Args, which the app's options come from: 2n
+// backslashes before a quote are n backslashes, 2n+1 are n and a literal
+// quote, other backslashes are literal, and quotes group; two quotes
+// inside quotes are a literal quote, and end the quoted part, as
+// CommandLineToArgvW did before 2008.
+func SplitArgs(cmd string) []string {
+	var args []string
+
+	for {
+		cmd = strings.TrimLeft(cmd, " \t")
+		if cmd == "" {
+			return args
+		}
+
+		var arg string
+
+		arg, cmd = nextArg(cmd)
+		args = append(args, arg)
+	}
+}
+
+// nextArg is the argument cmd starts with, and the rest of cmd, see
+// SplitArgs.
+func nextArg(cmd string) (string, string) {
+	var arg strings.Builder
+
+	quoted := false
+
+	for cmd != "" && (quoted || cmd[0] != ' ' && cmd[0] != '\t') {
+		switch cmd[0] {
+		case '\\':
+			cmd = backslashes(cmd, &arg)
+		case '"':
+			if quoted && strings.HasPrefix(cmd, `""`) {
+				arg.WriteByte('"')
+
+				cmd = cmd[1:]
+			}
+
+			quoted = !quoted
+			cmd = cmd[1:]
+		default:
+			arg.WriteByte(cmd[0])
+
+			cmd = cmd[1:]
+		}
+	}
+
+	return arg.String(), cmd
+}
+
+// backslashes writes the backslashes cmd starts with to arg, as they read
+// before a quote or not, and returns the rest of cmd.
+func backslashes(cmd string, arg *strings.Builder) string {
+	// perQuote backslashes before a quote are one.
+	const perQuote = 2
+
+	n := len(cmd) - len(strings.TrimLeft(cmd, `\`))
+	if n == len(cmd) || cmd[n] != '"' {
+		arg.WriteString(cmd[:n])
+
+		return cmd[n:]
+	}
+
+	arg.WriteString(strings.Repeat(`\`, n/perQuote))
+
+	if n%perQuote == 1 {
+		arg.WriteByte('"')
+
+		return cmd[n+1:]
+	}
+
+	return cmd[n:]
+}
+
 // entryState reports what doc says about our entry: none, one for exePath
 // and commandLine and not disabled, or another. Comments inside the entry
 // are ignored. Two entries of ours, e.g. one left from an older version,

@@ -110,7 +110,7 @@ func TestSimBriefImportFails(t *testing.T) {
 		err        error
 		want       string
 	}{
-		{"no user", "", false, nil, "No SimBrief user set up: put your SimBrief username or pilot ID on the first line of "},
+		{"no user", "", false, nil, "No SimBrief user set up: choose Settings → SimBrief user… in the tray menu."},
 		{"bad user", "a b", false, nil, "Couldn't read your SimBrief user: simbrief-user.txt: not a SimBrief"},
 		{"no routes", testSimBriefName, true, nil, "SkyDemon's routes folder isn't there: "},
 		{

@@ -43,9 +43,22 @@ type Options struct {
 	LogPath string
 	// ExePath is written to exe.xml by "Start with MSFS".
 	ExePath string
-	// AutoArgs are the options "Start with MSFS" writes after -auto, as
-	// given, e.g. "-name=My Sim"; they are quoted as needed.
-	AutoArgs []string
+	// OptionsSaved reports whether the settings hold the options this
+	// copy was started with, which Start with MSFS saves, see SaveOptions:
+	// until they do, an entry of ours counts as set up differently. Nil:
+	// they do.
+	OptionsSaved func() bool
+	// SaveOptions, called as Start with MSFS adds its entry, with -auto
+	// alone, saves the options this copy was started with, and those of
+	// the entries it replaces, given as their command lines, as settings,
+	// so that every start uses them. It returns those it saved, and those
+	// it left out as the settings have others, for the
+	// balloon, e.g. "udp=127.0.0.1,192.168.1.23"; on an error, exe.xml is
+	// left as it is. Nil saves none.
+	SaveOptions func(entries []string) ([]string, []string, error)
+	// Settings, if set, are the items of the Settings submenu, asked for
+	// each time the menu opens.
+	Settings func() []Setting
 	// Destinations, if set, returns where positions go, one menu line
 	// each, e.g. "UDP: 127.0.0.1, 192.168.1.255" (the default port left
 	// out) or "NMEA: COM11 at 115200 baud".
@@ -177,18 +190,23 @@ type tray struct {
 	timer bool
 	// open is opener's, set by tests.
 	open func(string) error
+	// settings are the Settings submenu's items of the menu open last.
+	settings []Setting
+	// dialogs shows the settings' boxes, made at the first.
+	dialogs *win.Dialogs
 	// notify is Shell_NotifyIcon, or a test's own; nil is the real one.
 	notify func(operation uintptr, nid *notifyIconData) bool
 	// The tests' own Win32 calls, nil for the real ones: post is
 	// PostMessage, reporting whether it worked, postQuit PostQuitMessage,
 	// track TrackPopupMenu at the cursor, returning the command picked,
 	// endMenu EndMenu, box MessageBox, owned by hwnd, of an error with
-	// isErr, and drawIcon makeIcon.
+	// isErr, input a box asking for text, and drawIcon makeIcon.
 	post     func(hwnd uintptr, message uint32) bool
 	postQuit func()
 	track    func(menu uintptr) int
 	endMenu  func()
 	box      func(hwnd uintptr, text string, isErr bool)
+	input    func(hwnd uintptr, ask *Ask) (string, bool, error)
 	drawIcon func(img *image.NRGBA) (uintptr, error)
 }
 
@@ -727,9 +745,24 @@ func (t *tray) loop() error {
 	}
 }
 
-func appendMenu(handle uintptr, item menuItem) {
+// appendMenu appends item to the menu handle; the Settings item, with
+// its submenu of settings.
+func appendMenu(handle uintptr, item menuItem, settings []Setting) {
 	if item.separator {
 		_, _, _ = procAppendMenuW.Call(handle, mfSeparator, 0, 0)
+
+		return
+	}
+
+	if item.settings {
+		// DestroyMenu of the menu destroys its submenus too.
+		sub, _, _ := procCreatePopupMenu.Call()
+		for _, s := range settingsMenu(settings) {
+			appendMenu(sub, s, nil)
+		}
+
+		p := win.UTF16Ptr(menuText(item.text))
+		_, _, _ = procAppendMenuW.Call(handle, mfString|mfPopup, sub, uintptr(unsafe.Pointer(p)))
 
 		return
 	}
@@ -779,11 +812,18 @@ func (t *tray) showMenu() {
 	if state.canStart {
 		installs := t.installs()
 		state.msfsFound = len(installs) > 0
-		state.msfs = installs.State(t.opts.ExePath, t.opts.AutoArgs)
+		state.msfs = t.startState(installs)
 	}
 
+	t.settings = nil
+	if t.opts.Settings != nil {
+		t.settings = t.opts.Settings()
+	}
+
+	state.settings = len(t.settings) > 0
+
 	for _, item := range menu(state) {
-		appendMenu(handle, item)
+		appendMenu(handle, item, t.settings)
 	}
 
 	// The menu's loop dispatches posted messages: a click on the icon or
@@ -849,7 +889,82 @@ func (t *tray) command(cmd int) {
 		t.saveForMSFS()
 	case idQuit:
 		t.quit()
+	default:
+		if s := settingOf(t.settings, cmd); s != nil {
+			t.changeSetting(s)
+		}
 	}
+}
+
+// startState is what Start with MSFS shows for installs, see startState.
+func (t *tray) startState(installs exexml.Installs) exexml.State {
+	saved := t.opts.OptionsSaved == nil || t.opts.OptionsSaved()
+
+	return startState(installs.State(t.opts.ExePath, nil), saved)
+}
+
+// changeSetting changes s, asking for its text first if it asks, and
+// tells what it did in a balloon, or why it couldn't in a box.
+func (t *tray) changeSetting(s *Setting) {
+	text := ""
+
+	if s.Ask != nil {
+		got, ok, err := t.ask(s.Ask)
+
+		switch {
+		case t.quitting:
+			// The box closed as the tray quits, e.g. with MSFS: nothing
+			// is changed, nor told.
+			return
+		case err != nil:
+			t.opts.Log.Printf("tray: settings: %v", err)
+			t.owned("Couldn't open the box to type in: "+err.Error(), true)
+
+			return
+		case !ok:
+			return
+		}
+
+		text = got
+	}
+
+	msg, err := s.Change(text)
+
+	switch {
+	case err != nil:
+		t.owned(win.Sentence(err), true)
+	case msg != "":
+		t.balloon(settingsTitle, msg, niifInfo)
+	}
+}
+
+// ask asks for a text in a box the tray window owns, and returns it and
+// whether OK took it. While it is open, tray clicks are ignored and notes
+// held, as with owned.
+func (t *tray) ask(a *Ask) (string, bool, error) {
+	t.modal = true
+
+	defer func() {
+		t.modal = false
+		t.showHeld()
+	}()
+
+	if t.input != nil {
+		return t.input(t.hwnd, a)
+	}
+
+	if t.dialogs == nil {
+		t.dialogs = win.NewDialogs()
+	}
+
+	text, ok, err := t.dialogs.Input(t.hwnd, &win.Input{
+		Title: a.Title, Prompt: a.Prompt, Text: a.Text, Check: a.Check, Secret: a.Secret,
+	})
+	if err != nil {
+		return "", false, fmt.Errorf("input: %w", err)
+	}
+
+	return text, ok, nil
 }
 
 // opener opens a file or a URL: win.Open, or a test's own.
@@ -911,18 +1026,27 @@ func (t *tray) saveForMSFS() {
 func (t *tray) toggleMSFS() {
 	// A click removes this copy's own entry, and replaces any other, e.g.
 	// for a moved exe, other options or one disabled by hand, with this
-	// copy's.
+	// copy's, with -auto alone: the options, this copy's and the old
+	// entry's, go into the settings first.
 	installs := t.installs()
-	enable := installs.State(t.opts.ExePath, t.opts.AutoArgs) != exexml.Ours
-	// Read before Set replaces them: the balloon tells of options gone,
-	// when this copy has none of its own to show, and the log what they
-	// were, e.g. a -udp to give again.
-	var oldOptions []string
-	if enable && len(t.opts.AutoArgs) == 0 {
-		oldOptions = installs.Options()
+	enable := t.startState(installs) != exexml.Ours
+
+	var saved, skipped []string
+
+	if enable && t.opts.SaveOptions != nil {
+		var err error
+
+		saved, skipped, err = t.opts.SaveOptions(installs.Options())
+		if err != nil {
+			t.opts.Log.Printf("tray: start with MSFS: %v", err)
+			t.owned("Couldn't save the options as settings, so MSFS's list of programs "+
+				"is left as it is:\n\n"+err.Error(), true)
+
+			return
+		}
 	}
 
-	err := installs.Set(enable, t.opts.ExePath, t.opts.AutoArgs)
+	err := installs.Set(enable, t.opts.ExePath, nil)
 	if err != nil {
 		t.opts.Log.Printf("tray: exe.xml: %v", err)
 		t.owned("Couldn't change the list of programs MSFS starts (its exe.xml):\n\n"+
@@ -931,14 +1055,10 @@ func (t *tray) toggleMSFS() {
 		return
 	}
 
-	t.opts.Log.Printf("tray: start with MSFS: %v (%s %v)", enable, t.opts.ExePath, t.opts.AutoArgs)
-
-	for _, line := range oldOptions {
-		t.opts.Log.Printf("tray: start with MSFS: options removed, the entry was: %s", line)
-	}
+	t.opts.Log.Printf("tray: start with MSFS: %v (%s -auto)", enable, t.opts.ExePath)
 
 	if enable {
-		t.balloon(addedTitle, addedMessage(t.opts.AutoArgs, len(oldOptions) > 0), niifInfo)
+		t.balloon(addedTitle, addedMessage(saved, skipped), niifInfo)
 	} else {
 		t.balloon(removedTitle, removedText, niifInfo)
 	}

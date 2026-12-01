@@ -345,27 +345,39 @@ func TestTooltipBudget(t *testing.T) {
 func TestAddedMessage(t *testing.T) {
 	t.Parallel()
 
-	args := []string{"-udp=auto,192.168.1.23:49002", "-com=COM11"}
+	saved := []string{"udp=127.0.0.1,192.168.1.23", "com=COM11"}
+	skipped := []string{"udp=192.168.1.9"}
+	many := make([]string, 12)
+
+	for i := range many {
+		many[i] = "routes=D:\\SkyDemon\\Routes" + strings.Repeat("x", i)
+	}
 
 	for _, tc := range []struct {
-		name       string
-		args       []string
-		hadOptions bool
-		want       string
+		name           string
+		saved, skipped []string
+		want           string
 	}{
-		// A new entry without options needs no options line.
-		{"no options, none before", nil, false, addedText},
-		// Replacing one, e.g. with -udp, says that its options are gone.
-		{"no options, some before", nil, true, "Options: none (the old entry's options are removed). " + addedText},
-		{"options, none before", args, false, "Options: -udp=auto,192.168.1.23:49002 -com=COM11. " + addedText},
-		{"options, some before", args, true, "Options: -udp=auto,192.168.1.23:49002 -com=COM11. " + addedText},
+		// A new entry, or options saved already, needs no settings line.
+		{"none saved", nil, nil, addedText},
+		{"some saved", saved, nil, "Saved as settings: udp=127.0.0.1,192.168.1.23 com=COM11. " + addedText},
+		{
+			"some left out", saved, skipped,
+			"Saved as settings: udp=127.0.0.1,192.168.1.23 com=COM11. " +
+				"Left out, as the settings have others: udp=192.168.1.9. " + addedText,
+		},
+		{
+			"too many", many, many,
+			"Options saved as settings: 12. " +
+				"Options left out, as the settings have others: 12 (see the log). " + addedText,
+		},
 	} {
-		got := addedMessage(tc.args, tc.hadOptions)
+		got := addedMessage(tc.saved, tc.skipped)
 		if got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 
-		if len(got) >= 256 {
+		if len(got) >= maxBalloon {
 			t.Errorf("%s: too long for a balloon: %q", tc.name, got)
 		}
 	}
