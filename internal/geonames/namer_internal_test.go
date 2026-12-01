@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
@@ -273,13 +276,103 @@ func TestKept(t *testing.T) {
 	}
 }
 
+// A country's places asked for by several at once, e.g. a newer route's
+// Kept while the route before's names are looked up, are read by one of
+// them only.
+func TestKeptAtOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		n, _, _ := testNamer(t, []places.Place{seat()})
+
+		_, err := n.cache.Put("AT", townDump())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var reads atomic.Int32
+
+		n.cache.load = func(path string) (*places.Places, error) {
+			reads.Add(1)
+			time.Sleep(time.Second)
+
+			return places.Load(path)
+		}
+
+		var wg sync.WaitGroup
+
+		for range 4 {
+			wg.Go(func() {
+				if got := n.Kept([]route.Point{talheim()}); got[0].Name != "Talheim im Tale" {
+					t.Errorf("kept %+v", got)
+				}
+			})
+		}
+
+		wg.Wait()
+
+		if got := reads.Load(); got != 1 {
+			t.Errorf("read %d times", got)
+		}
+	})
+}
+
+// The places of a country no longer needed are dropped once a route
+// without it was named, and read again from the disk, not fetched, once
+// a route needs them again.
+func TestNamesRetain(t *testing.T) {
+	t.Parallel()
+
+	elsewhere := places.Place{Name: "Irgendwo", Lat: 50, Lon: 8, Country: "DE"}
+	n, clk, f := testNamer(t, []places.Place{seat(), elsewhere})
+
+	read := func() []string {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+
+		return slices.Sorted(maps.Keys(n.lists))
+	}
+
+	if towns, _ := n.Names(t.Context(), t.Context(), []route.Point{talheim()}); towns[0].Name !=
+		"Talheim im Tale" || !slices.Equal(read(), []string{"AT"}) {
+		t.Fatalf("%+v, read %v", towns, read())
+	}
+
+	// Asked for while a newer route is named: kept for it.
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	other := []route.Point{{Lat: 50, Lon: 8, Type: "Town"}}
+	_, _ = n.Names(t.Context(), done, other)
+
+	if got := read(); !slices.Equal(got, []string{"AT"}) {
+		t.Errorf("with the route's context done, read %v", got)
+	}
+
+	_, _ = n.Names(t.Context(), t.Context(), other)
+
+	if got := read(); len(got) != 0 {
+		t.Errorf("not needed, still read %v", got)
+	}
+
+	// The file's time, by the PC's clock, is not ahead of the namer's.
+	clk.add(time.Minute)
+
+	towns, _ := n.Names(t.Context(), t.Context(), []route.Point{talheim()})
+	if towns[0].Name != "Talheim im Tale" || !slices.Equal(read(), []string{"AT"}) ||
+		!slices.Equal(f.requests(), []string{"AT", "DE"}) {
+		t.Errorf("again %+v, read %v, asked %v", towns, read(), f.requests())
+	}
+}
+
 // Places fetched that can't be kept, here as the cache's folder is a
 // file, name the towns all the same, and aren't fetched again while
 // fresh; the log says why they aren't kept.
 func TestNamesUnwritten(t *testing.T) {
 	t.Parallel()
 
-	n, _, f := testNamer(t, []places.Place{seat()})
+	elsewhere := places.Place{Name: "Irgendwo", Lat: 50, Lon: 8, Country: "DE"}
+	n, _, f := testNamer(t, []places.Place{seat(), elsewhere})
 
 	blocked := filepath.Join(t.TempDir(), "geonames")
 
@@ -302,6 +395,16 @@ func TestNamesUnwritten(t *testing.T) {
 	if strings.Count(out.String(), "route: town names from GeoNames: GeoNames cache: ") != 1 ||
 		!strings.Contains(out.String(), "2 places of AT, of 2026-11-29, fetched") {
 		t.Errorf("log:\n%s", out)
+	}
+
+	// Held while a route needs them only: a later route that needs them
+	// again fetches them again.
+	_, _ = n.Names(t.Context(), t.Context(), []route.Point{{Lat: 50, Lon: 8, Type: "Town"}})
+
+	towns, _ := n.Names(t.Context(), t.Context(), []route.Point{talheim()})
+	if towns[0].Name != "Talheim im Tale" ||
+		!slices.Equal(f.requests(), []string{"AT", "DE", "AT"}) {
+		t.Errorf("later %+v, asked %v", towns, f.requests())
 	}
 }
 

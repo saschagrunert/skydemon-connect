@@ -3071,12 +3071,16 @@ test("Sender: a retry done while SkyDemonConnect doesn't answer is sent once it 
   await settle();
   assert.deepEqual(box.sent, []);
 
-  // Back, once it has settled: see settleUntil.
+  // Back, once it has settled, the plugin's last request having failed
+  // after 10 s at most and its next 30 s after: see settleUntil.
   box.offline = false;
   clock.now += 30000;
   await poll(s);
   assert.deepEqual(box.sent, []);
-  clock.now += 34000;
+  clock.now += 40000;
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  clock.now += 4000;
   await poll(s);
   assert.equal(box.sent.length, 1);
   assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");

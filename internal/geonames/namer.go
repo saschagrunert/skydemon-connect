@@ -76,6 +76,9 @@ type Namer struct {
 	now func() time.Time
 	// lastErr tells the last naming's error, "" for none.
 	lastErr throttle.Changes
+	// reading lets one goroutine at a time read a country's places, see
+	// read.
+	reading diskcache.Loads[string]
 
 	mu sync.Mutex
 	// lists are the countries' places read, by their codes.
@@ -96,8 +99,8 @@ type list struct {
 func NewNamer(bundled *places.Places, c *Client, cache *Cache, l *log.Logger) *Namer {
 	n := &Namer{
 		bundled: bundled, client: nil, cache: cache, log: l, now: time.Now,
-		lastErr: throttle.Changes{}, mu: sync.Mutex{}, lists: map[string]list{},
-		noList: map[string]time.Time{},
+		lastErr: throttle.Changes{}, reading: diskcache.Loads[string]{}, mu: sync.Mutex{},
+		lists: map[string]list{}, noList: map[string]time.Time{},
 	}
 
 	// Without a client nothing is fetched: a nil *Client isn't a nil
@@ -148,6 +151,12 @@ func (n *Namer) Kept(points []route.Point) []Town {
 func (n *Namer) Names(app, ctx context.Context, points []route.Point) ([]Town, time.Duration) {
 	countries := n.countriesOf(points)
 	failed := n.updateAll(app, ctx, countries)
+
+	// With ctx done, a newer route's places, which Kept read, stay.
+	if ctx.Err() == nil {
+		n.retain(countries)
+	}
+
 	towns := n.Local(points)
 
 	if len(failed) == 0 {
@@ -173,6 +182,21 @@ func (n *Namer) Names(app, ctx context.Context, points []route.Point) ([]Town, t
 	}
 
 	return towns, retry
+}
+
+// retain drops the places read but those of countries, a route's, as
+// openAIP's Cache.retain does: a country flown in before, e.g. a large
+// one of tens of MB, isn't held for the rest of the session. Kept on
+// disk, its places are read again once a route needs them.
+func (n *Namer) retain(countries []string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	for country := range n.lists {
+		if !slices.Contains(countries, country) {
+			delete(n.lists, country)
+		}
+	}
 }
 
 // allKept reports whether the places of all countries are read.
@@ -284,8 +308,13 @@ func (n *Namer) fetch(ctx context.Context, country string) error {
 	return nil
 }
 
-// read reads a country's places kept, if they aren't read yet.
+// read reads a country's places kept, if they aren't read yet. One
+// goroutine at a time reads them: another, e.g. a newer route's Kept
+// while the names of the one before are looked up, waits for it and
+// finds them read, rather than reading the same file at once.
 func (n *Namer) read(country string) {
+	defer n.reading.Lock(country)()
+
 	n.mu.Lock()
 	_, ok := n.lists[country]
 	n.mu.Unlock()

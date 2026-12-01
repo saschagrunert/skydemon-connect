@@ -38,6 +38,10 @@ type Cache struct {
 	files diskcache.Dir
 	// now is time.Now, a test's clock.
 	now func() time.Time
+	// load is the package's load, a test's.
+	load func(path string) ([]Item, time.Time, bool)
+	// loads lets one goroutine at a time read a file, see loaded.
+	loads diskcache.Loads[need]
 
 	mu sync.Mutex
 	// read are the files read or written, by endpoint and country: each
@@ -80,7 +84,7 @@ type cached struct {
 // nothing.
 func NewCache(dir string) *Cache {
 	return &Cache{
-		files: diskcache.New(dir, cacheExt, KeepFor), now: time.Now,
+		files: diskcache.New(dir, cacheExt, KeepFor), now: time.Now, load: load,
 		read: map[need]readFile{},
 	}
 }
@@ -106,11 +110,14 @@ func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
 // Put keeps endpoint's items in a country, as fetched now. Items it
 // can't write, e.g. to a full disk, it keeps in memory while the file
 // stays as it was, or none, see retain: they aren't fetched again for
-// each route.
+// each route. It waits for a read of the file to end, see loaded, which
+// would put what it read over the items.
 func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
 	if !c.files.Keeps() || !places.IsCountry(country) {
 		return nil
 	}
+
+	defer c.loads.Lock(need{ep: endpoint, country: country})()
 
 	if items == nil {
 		items = []Item{}
@@ -161,7 +168,12 @@ func (c *Cache) write(key string, items []Item, fetched time.Time) error {
 
 // loaded is key's file as read or written before, unless it changed
 // since, else as read now; false for none, or one that can't be read.
+// One goroutine at a time reads it: another, e.g. a newer route's Kept
+// while the names of the one before are looked up, waits for it and
+// takes what it read, rather than reading the same file at once.
 func (c *Cache) loaded(key need) (readFile, bool) {
+	defer c.loads.Lock(key)()
+
 	path := c.path(key.ep, key.country)
 
 	info, err := os.Stat(path)
@@ -180,7 +192,7 @@ func (c *Cache) loaded(key need) (readFile, bool) {
 		return readFile{}, false
 	}
 
-	items, fetched, ok := load(path)
+	items, fetched, ok := c.load(path)
 	if !ok {
 		c.forget(key)
 

@@ -11,7 +11,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
@@ -642,6 +644,106 @@ func TestCacheReadOnce(t *testing.T) {
 	}
 }
 
+// A file asked for by several at once, e.g. a newer route's Kept while
+// the route before's names are looked up, is read by one of them only.
+func TestCacheReadAtOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		items := []Item{{ID: "1", Name: "A", Lat: 50.1, Lon: 8.6}}
+
+		err := NewCache(dir).Put(Airports, testCountry, items)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		c := NewCache(dir)
+
+		var reads atomic.Int32
+
+		c.load = func(path string) ([]Item, time.Time, bool) {
+			reads.Add(1)
+			time.Sleep(time.Second)
+
+			return load(path)
+		}
+
+		var wg sync.WaitGroup
+
+		for range 4 {
+			wg.Go(func() {
+				if items, _, ok := c.Get(Airports, testCountry); !ok || len(items) != 1 {
+					t.Errorf("%+v, %v", items, ok)
+				}
+			})
+		}
+
+		wg.Wait()
+
+		if got := reads.Load(); got != 1 {
+			t.Errorf("read %d times", got)
+		}
+	})
+}
+
+// Items put while their file is being read, here ones that can't be
+// written to a folder that can't be written to, are those kept: the read
+// doesn't put the file's over them.
+func TestCachePutWhileRead(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that can't be written to")
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+
+		old := []Item{{ID: "1", Name: "OLD", Lat: 50.1, Lon: 8.6}}
+
+		err := NewCache(dir).Put(Airports, testCountry, old)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = os.Chmod(dir, 0o500) //nolint:gosec // a folder: read, not written
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a folder, as it was
+
+		c := NewCache(dir)
+		release := make(chan struct{})
+
+		c.load = func(path string) ([]Item, time.Time, bool) {
+			<-release
+
+			return load(path)
+		}
+
+		var wg sync.WaitGroup
+
+		wg.Go(func() { _, _, _ = c.Get(Airports, testCountry) })
+		synctest.Wait()
+
+		wg.Go(func() {
+			err := c.Put(Airports, testCountry, []Item{{ID: "1", Name: "NEW", Lat: 50.1, Lon: 8.6}})
+			if err == nil {
+				t.Error("written to a folder that can't be")
+			}
+		})
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		if items, _, ok := c.Get(Airports, testCountry); !ok || names(items) != "NEW" {
+			t.Errorf("%+v, kept %v", items, ok)
+		}
+	})
+}
+
 // Items that can't be written, here as the cache's folder is a file, are
 // kept in memory while there is no file, fresh as fetched, until no
 // route needs them.
@@ -768,8 +870,8 @@ func TestNamesAppDone(t *testing.T) {
 	app, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := n.fetch(app, need{ep: Airports, country: testCountry}, false)
-	if !errors.Is(err, context.Canceled) || lister.calls != 0 {
+	_, asked, err := n.fetch(app, need{ep: Airports, country: testCountry}, false)
+	if !errors.Is(err, context.Canceled) || asked || lister.calls != 0 {
 		t.Errorf("%d requests, error %v", lister.calls, err)
 	}
 

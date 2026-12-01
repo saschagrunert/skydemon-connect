@@ -1,0 +1,96 @@
+[
+  {
+    "name": "a digit added never takes another point's own ident",
+    "prefixes": ["VRP", "VRP", "VRP"],
+    "names": ["E", "E", "E2"],
+    "want": ["E", "E3", "E2"]
+  },
+  {
+    "name": "own idents after the duplicate go first too",
+    "prefixes": ["VRP", "VRP", "VRP", "VRP", "VRP"],
+    "names": ["E", "E", "E", "E2", "E3"],
+    "want": ["E", "E4", "E5", "E2", "E3"]
+  },
+  {
+    "name": "a duplicate of an ident with a digit is numbered by kind",
+    "prefixes": [
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "TWN",
+      "TWN"
+    ],
+    "names": [
+      "TOW12",
+      "TOW12",
+      "AU123",
+      "AU123",
+      "N1",
+      "N1",
+      "E2",
+      "E2",
+      "AUT2A",
+      "AUT2A"
+    ],
+    "want": [
+      "TOW12",
+      "VRP01",
+      "AU123",
+      "VRP02",
+      "N1",
+      "VRP03",
+      "E2",
+      "VRP04",
+      "AUT2A",
+      "TWN01"
+    ]
+  },
+  {
+    "name": "cut to five characters for the digit",
+    "prefixes": ["VRP", "TWN", "VRP"],
+    "names": ["ABCDE", "ABCDE", "ABCD2"],
+    "want": ["ABCDE", "ABCD3", "ABCD2"]
+  },
+  {
+    "name": "numbered by kind past the named, none for a facility",
+    "prefixes": ["VRP", "VRP", "VRP", "VRP", "WPT", "", "VRP"],
+    "names": ["E", "E", "VRP01", "bad", "", "SKIP", ""],
+    "want": ["E", "E2", "VRP01", "VRP02", "WPT01", "", "VRP03"]
+  },
+  {
+    "name": "no ident of a name that can't be one",
+    "prefixes": ["VRP", "VRP", "VRP", "VRP"],
+    "names": ["e", "ABCDEF", "A-1", " A"],
+    "want": ["VRP01", "VRP02", "VRP03", "VRP04"]
+  },
+  {
+    "name": "numbered once the digits ran out",
+    "prefixes": [
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP",
+      "VRP"
+    ],
+    "names": ["X", "X", "X", "X", "X", "X", "X", "X", "X", "X"],
+    "want": ["X", "X2", "X3", "X4", "X5", "X6", "X7", "X8", "X9", "VRP01"]
+  },
+  {
+    "name": "an airport of the plan takes its code in the .pln only",
+    "prefixes": ["", "VRP", "VRP", "AD"],
+    "names": ["EDKB", "EDKB", "E", "EDKB"],
+    "airports": ["EDKB"],
+    "want": ["", "EDKB", "E", "EDKB2"],
+    "wantPln": ["", "EDKB2", "E", "EDKB3"]
+  }
+]

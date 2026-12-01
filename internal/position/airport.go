@@ -43,11 +43,39 @@ const (
 	nearDeg = 0.1
 )
 
+// HelipadM is how far an airport whose code takes may be from the
+// nearest airport, one whose code doesn't, e.g. a heliport's DE-0123, to
+// be SkyDemon's aerodrome there: the heliport is a helipad on the
+// airfield, not a hospital's pad near it.
+const HelipadM = 500
+
 // NearestAirport is the airport nearest to lat, lon within
 // AerodromeMatchM whose code takes: the sim's airport that SkyDemon's
 // aerodrome there is. One nearer whose code doesn't, e.g. a heliport's
-// DE-0123 by an airport, leaves the airport its match.
+// DE-0123, leaves the airport its match where it lies within HelipadM of
+// it, on the airfield; farther, e.g. a hospital's pad, there is none, as
+// the aerodrome is the pad.
 func NearestAirport(
+	airports []Airport,
+	lat, lon float64,
+	takes func(ident string) bool,
+) (Airport, bool) {
+	nearest, ok := nearestWithin(airports, lat, lon, func(string) bool { return true })
+	if !ok || takes(nearest.Ident) {
+		return nearest, ok
+	}
+
+	best, ok := nearestWithin(airports, lat, lon, takes)
+	if !ok || DistanceM(nearest.Lat, nearest.Lon, best.Lat, best.Lon) > HelipadM {
+		return Airport{Ident: "", Lat: 0, Lon: 0}, false
+	}
+
+	return best, true
+}
+
+// nearestWithin is the airport nearest to lat, lon within
+// AerodromeMatchM whose code takes.
+func nearestWithin(
 	airports []Airport,
 	lat, lon float64,
 	takes func(ident string) bool,

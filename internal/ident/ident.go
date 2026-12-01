@@ -26,7 +26,8 @@ func Clean(s string) string { return OneLine(s, maxName) }
 // brackets is left out, letters are folded to A-Z, e.g. Ä to A, spelled
 // letters shortened in a name of nothing else but numbers, e.g.
 // "NOVEMBER 1" to N1 but "Victor Harbor" to VICTO, and the rest cut to 5
-// characters, keeping a number at the end, e.g. "AUTOBAHN 3" to AUTO3.
+// characters, keeping a number of up to 3 characters at the end, e.g.
+// "AUTOBAHN 3" to AUTO3 and "AUTOBAHN 2A" to AUT2A.
 func Of(name string) string { return identOf(Clean(name)) }
 
 // DropsLetter reports whether Of leaves out a letter of name, outside
@@ -99,8 +100,10 @@ func identOf(name string) string {
 		return id
 	}
 
+	// A number at the end is kept, as the spelled names keep it, e.g. 3 or
+	// 2A: AUTOBAHN 2A is AUT2A, as AUTOBAHN 3 is AUTO3.
 	last := words[len(words)-1]
-	if len(words) > 1 && len(last) <= maxDigits && strings.Trim(last, "0123456789") == "" {
+	if len(words) > 1 && len(last) <= maxDigits && isNumber(last) {
 		return id[:maxIdent-len(last)] + last
 	}
 

@@ -1,6 +1,7 @@
 package pln
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,6 +64,48 @@ func TestUserIdents(t *testing.T) {
 	got, err = userIdents(many[1:], make([]string, maxUser), nil)
 	if err != nil || got[maxUser-1] != "WPTZZ" {
 		t.Errorf("as many as can be: %v", err)
+	}
+}
+
+// userIdentsTable is the table of idents that the G1000 plugin's
+// userIdents is checked against too, by openaip-names.test.js.
+const userIdentsTable = "../plugin/jstest/testdata/user-idents.json"
+
+// The idents are the G1000 plugin's, of the cases of userIdentsTable: an
+// airport of the plan, the plan's only, takes its code where wantPln
+// says.
+func TestUserIdentsAsPlugin(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile(userIdentsTable)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var cases []struct {
+		Name     string   `json:"name"`
+		Prefixes []string `json:"prefixes"`
+		Names    []string `json:"names"`
+		Airports []string `json:"airports"`
+		Want     []string `json:"want"`
+		WantPln  []string `json:"wantPln"`
+	}
+
+	err = json.Unmarshal(raw, &cases)
+	if err != nil || len(cases) == 0 {
+		t.Fatalf("%s: %d cases, %v", userIdentsTable, len(cases), err)
+	}
+
+	for _, tc := range cases {
+		want := tc.Want
+		if tc.WantPln != nil {
+			want = tc.WantPln
+		}
+
+		got, err := userIdents(tc.Prefixes, tc.Names, tc.Airports)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %q, %v, want %q", tc.Name, got, err, want)
+		}
 	}
 }
 

@@ -198,21 +198,27 @@ the sim's facilities, and name the others. The GTN, the EFB app and MSFS's
 flight plans refer to this.
 
 SkyDemon saves positions only, no names or airport codes, but what each
-point is. Each of its aerodromes becomes the sim's airport within 1 NM, the
-first and last one the departure and destination; each radio aid the sim's
-nearest VOR or NDB within 0.25 NM; and any other point, e.g. a reporting
-point or an IFR waypoint, the sim's nearest waypoint, VOR or NDB within
-0.1 NM, as SkyDemon places it on one. The waypoints include the sim's
-IFR, terminal, RNAV and VFR ones, so any of them within 0.1 NM takes the
-point. Within 10 m of each other, a VOR goes before an NDB, and for other
-points a waypoint before both. That finds a VOR or NDB, an IFR or RNAV
-waypoint such as ERUKI or ADMUM, and a VFR reporting point where the sim
-has one there among its waypoints. A point found so shows the sim's
-ident, also where [openAIP](names.md#names-from-openaip) has a name for
-it: the sim's facilities go first. A town is kept as your town, and one
-of your own user waypoints in SkyDemon as your point, never matched to
-the sim's facilities, also one right at it. Runways, circuits and
-procedures aren't carried over.
+point is. Each of its aerodromes becomes the sim's nearest airport within
+1 NM whose code is only letters and digits, so that a heliport with a
+code such as `DE-0123` next to an airport leaves the airport its match;
+the first and last one are the departure and destination. Where the
+sim's nearest airport has such a code, the airport is taken only if it
+lies within 500 m of it, as for a helipad on the airfield: an aerodrome
+at a hospital's pad near an airport stays a user waypoint. Each radio
+aid becomes the sim's nearest VOR or NDB within 0.25 NM, and any other
+point, e.g. a reporting point or an IFR waypoint, the sim's nearest
+waypoint, VOR or NDB within 0.1 NM, as SkyDemon places it on one. The
+waypoints include the sim's IFR, terminal, RNAV and VFR ones, so any of
+them within 0.1 NM takes the point. Within 10 m of each other, a VOR
+goes before an NDB, and for other points a waypoint before both. That
+finds a VOR or NDB, an IFR or RNAV waypoint such as ERUKI or ADMUM, and
+a VFR reporting point where the sim has one there among its waypoints.
+A point found so shows the sim's ident, also where
+[openAIP](names.md#names-from-openaip) has a name for it: the sim's
+facilities go first. A town is kept as your town, and one of your own
+user waypoints in SkyDemon as your point, never matched to the sim's
+facilities, also one right at it. Runways, circuits and procedures
+aren't carried over.
 
 Every other point becomes a user waypoint at its position. With no names
 in SkyDemon's route, unless they come
@@ -300,8 +306,10 @@ The plan has no altitudes: the GTN's format has none.
 Each of SkyDemon's aerodromes becomes the sim's airport within 1 NM, as
 for the G1000: the nearest one whose code is only letters and digits, so
 that a heliport with a code such as `DE-0123` next to an airport leaves
-the airport its match. The other points stay positions: the GTN gets no
-navaids or waypoints, which would need MSFS's list of all of them.
+the airport its match, but one at a hospital's pad more than 500 m from
+the airport stays a position. The other points stay positions: the GTN
+gets no navaids or waypoints, which would need MSFS's list of all of
+them.
 
 The airport codes come from MSFS. SkyDemonConnect asks it for every
 airport of the world once it connects, also without the GTN, for
@@ -527,10 +535,12 @@ The plan holds:
   of the leg to it, named as the G1000 names its user waypoints: by the
   ident of its name from openAIP, GeoNames or your user waypoints in
   SkyDemon, e.g. `E` or `NVO`, with a digit added where another point
-  has it already, e.g. `E2`, and, in the plan only, not in the G1000,
-  where an airport of the plan has it, e.g. `EDKB2`; else by its kind,
-  e.g. `VRP01`, `AD01` for an aerodrome the sim has no airport for, or
-  `TWN01`;
+  has it already, e.g. `E2`, but never another point's own ident nor
+  to an ident with a digit, see
+  [Names from openAIP](names.md#names-from-openaip), and, in the plan
+  only, not in the G1000, where an airport of the plan has it, e.g.
+  `EDKB2`; else by its kind, e.g. `VRP01`, `AD01` for an aerodrome the
+  sim has no airport for, or `TWN01`;
 - the departure and the destination at 0 ft: for an airport the sim
   takes its own elevation; a user waypoint there is written at 0 ft.
 

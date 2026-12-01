@@ -54,6 +54,7 @@ function plugin(values, net, sdk, clock, globals) {
     "setLevels",
     "nearestFacility",
     "nearestFix",
+    "nearestAirport",
     "resolve",
     "facility",
     "planSignature",
@@ -1046,6 +1047,27 @@ test("nearestFacility: a search without an answer fails, the next starts anew", 
   assert.equal(near.fac.icao, "VED    ABC  ");
   await nearestFacility(loader, p, S.Vor, T.VOR, 100, 10000);
   assert.equal(loader.starts, 3);
+});
+
+test("nearestAirport: of letters and digits only, as the GTN's and the .pln's", async () => {
+  const { nearestAirport } = plugin({}, {}, FRAMEWORK, null, someTimers([]));
+  const p = { lat: 50, lon: 7 };
+  // A heliport right at the point, on its airfield 290 m away.
+  const heliport = fac("A", "DE-0123", 50, 7);
+  const airport = fac("A", "EDAA", 50, 7.004);
+  assert.equal(
+    await nearestAirport(facLoader([heliport, airport]), p),
+    airport,
+  );
+  assert.equal(await nearestAirport(facLoader([heliport]), p), null);
+  // A hospital's pad 1.1 km from the airport: the pad, no airport.
+  const far = fac("A", "EDBB", 50, 7.015);
+  assert.equal(await nearestAirport(facLoader([heliport, far]), p), null);
+  // Nearer the airport than the pad: the airport.
+  const q = { lat: 50, lon: 7.012 };
+  assert.equal(await nearestAirport(facLoader([heliport, far]), q), far);
+  const near = fac("A", "1N7", 50, 7.001);
+  assert.equal(await nearestAirport(facLoader([airport, near]), p), near);
 });
 
 test("nearestFix: the same fix as the point before, and the searches after two timeouts", async () => {

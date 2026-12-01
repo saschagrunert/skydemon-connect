@@ -209,20 +209,25 @@ func userNumber(n int) string {
 // namedIdent is the ident of a user waypoint whose point's name has
 // ident, as the G1000 plugin's: ident, unless used already, else it with
 // a digit 2 to 9, cut to five characters, e.g. E2; "" for none free or no
-// ident.
+// ident. An ident with a digit gets none added: TOW12 would become TOW13,
+// which reads as another point, TOWER 13, and AUT2A AUT22.
 func namedIdent(id string, used map[string]bool) string {
 	if !ident.Valid(id) {
 		return ""
 	}
 
+	if !used[id] {
+		return id
+	}
+
+	if strings.ContainsAny(id, "0123456789") {
+		return ""
+	}
+
 	const maxIdent, lastDigit = 5, 9
 
-	for d := 1; d <= lastDigit; d++ {
-		candidate := id
-		if d > 1 {
-			candidate = id[:min(len(id), maxIdent-1)] + string(rune('0'+d))
-		}
-
+	for d := 2; d <= lastDigit; d++ {
+		candidate := id[:min(len(id), maxIdent-1)] + string(rune('0'+d))
 		if !used[candidate] {
 			return candidate
 		}
@@ -231,28 +236,41 @@ func namedIdent(id string, used map[string]bool) string {
 	return ""
 }
 
-// userIdents are the idents of the user waypoints of a route's points,
-// "" for a point without a prefix: the ident of its name in names, see
-// namedIdent, else its prefix numbered by kind along the route, past
-// those taken, as the G1000 plugin's userIdents. Unlike there, the
-// plan's airports' codes in taken are taken too: a user waypoint of the
-// same ID would stand twice in the plan, while the G1000's user
-// waypoints have ICAOs of their own. errTooMany for a kind beyond
-// maxUser.
-func userIdents(prefixes, names, taken []string) ([]string, error) {
-	used := setOf(taken)
+// namedIdents are the idents of the user waypoints of a route's points
+// with a prefix that their names give, see namedIdent, "" for the
+// others, each added to used, as the G1000 plugin's namedIdents. Each
+// point's own ident goes first, the digits after, so that one added
+// never takes another point's own: ECHO, ECHO and ECHO 2 are E, E3 and
+// E2, not E, E2 and E22.
+func namedIdents(prefixes, names []string, used map[string]bool) []string {
 	ids := make([]string, len(prefixes))
 
-	for i, prefix := range prefixes {
-		if prefix == "" {
-			continue
-		}
+	for _, own := range []bool{true, false} {
+		for i, prefix := range prefixes {
+			if prefix == "" || ids[i] != "" {
+				continue
+			}
 
-		if id := namedIdent(names[i], used); id != "" {
-			ids[i], used[id] = id, true
+			if id := namedIdent(names[i], used); id != "" && (!own || id == names[i]) {
+				ids[i], used[id] = id, true
+			}
 		}
 	}
 
+	return ids
+}
+
+// userIdents are the idents of the user waypoints of a route's points,
+// "" for a point without a prefix: the ident of its name in names, see
+// namedIdents, else its prefix numbered by kind along the route, past
+// those taken, as the G1000 plugin's userIdents. Unlike there, the
+// plan's airports' codes in taken are taken too: a user waypoint of the
+// same ID would stand twice in the plan, while the G1000's user
+// waypoints have ICAOs of their own. Both are checked against
+// user-idents.json. errTooMany for a kind beyond maxUser.
+func userIdents(prefixes, names, taken []string) ([]string, error) {
+	used := setOf(taken)
+	ids := namedIdents(prefixes, names, used)
 	counts := map[string]int{}
 
 	for i, prefix := range prefixes {

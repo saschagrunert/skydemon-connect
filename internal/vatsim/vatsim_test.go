@@ -312,6 +312,35 @@ func TestRouteRepeats(t *testing.T) {
 	if p.Route != "DCT 4510N01100E DCT 4520N01100E" {
 		t.Errorf("route %q", p.Route)
 	}
+
+	// One with a code, e.g. a VOR on the airfield, is kept, also on
+	// SimBrief's page, to the second.
+	codes := []string{"", "ABC", "", "", "", "XYZ", ""}
+
+	p, err := vatsim.New(&r, nil, codes, now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if p.Route != "DCT ABC DCT 4510N01100E DCT 4520N01100E DCT XYZ" ||
+		p.PreciseRoute != "DCT ABC DCT 451000N0110000E DCT 451010N0110000E "+
+			"DCT 452000N0110000E DCT XYZ" {
+		t.Errorf("with codes: route %q, precise %q", p.Route, p.PreciseRoute)
+	}
+
+	// One of the departure's or the destination's code, e.g. SkyDemon's
+	// aerodrome listed twice, is left out.
+	codes = []string{"EDAA", "ABC", "EDAA", "", "EDBB", "XYZ", "EDBB"}
+
+	p, err = vatsim.New(&r, nil, codes, now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if p.Route != "DCT ABC DCT 4510N01100E DCT XYZ" ||
+		p.PreciseRoute != "DCT ABC DCT 451010N0110000E DCT XYZ" {
+		t.Errorf("aerodromes twice: route %q, precise %q", p.Route, p.PreciseRoute)
+	}
 }
 
 // A point between goes by its code where it has one, an aerodrome's ICAO

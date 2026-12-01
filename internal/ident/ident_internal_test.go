@@ -60,6 +60,15 @@ func TestIdentOf(t *testing.T) {
 		{"Ẕẖ", "ZH"},
 		{"AUTOBAHNKREUZ 3", "AUTO3"},
 		{"TOWER 12", "TOW12"},
+		// A number with a letter after it is kept alike, but not a
+		// longer one, nor a word that isn't one.
+		{"AUTOBAHN 2A", "AUT2A"},
+		{"AUTOBAHN 12B", "AU12B"},
+		{"AUTOBAHN 123", "AU123"},
+		{"AUTOBAHN 123A", "AUTOB"},
+		{"AUTOBAHN 1234", "AUTOB"},
+		{"AUTOBAHN A2", "AUTOB"},
+		{"AUTOBAHN AB", "AUTOB"},
 		{"ECHO (EDQD)", "E"},
 		{"(ONLY)", ""},
 		{"---", ""},
