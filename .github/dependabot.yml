@@ -12,8 +12,14 @@ updates:
       actions:
         patterns: ["*"]
   # The main module has no dependencies; the tools module pins govulncheck,
-  # go-winres and actionlint. Its requirements are all indirect, as tool
-  # directives record them, so all dependency types are allowed.
+  # go-winres and actionlint. Only the three tools are bumped, and their own
+  # dependencies with them as their go.mod files require: bumped alone, one
+  # may break a tool's build, as go.yaml.in/yaml/v4 v4.0.0 did actionlint's.
+  # Tool directives record every requirement as indirect, which Dependabot
+  # skips unless an entry allows dependency-type all, so each has both.
+  # A vulnerable dependency of a tool is no longer bumped on its own by
+  # version updates: govulncheck's weekly run flags it, and a security
+  # update, if enabled, or a bump by hand fixes it.
   - package-ecosystem: gomod
     directory: /tools
     schedule:
@@ -21,22 +27,34 @@ updates:
     cooldown:
       default-days: 7
     allow:
-      - dependency-type: all
+      - dependency-name: github.com/rhysd/actionlint
+        dependency-type: all
+      - dependency-name: github.com/tc-hib/go-winres
+        dependency-type: all
+      - dependency-name: golang.org/x/vuln
+        dependency-type: all
     groups:
       tools:
         patterns: ["*"]
   # The node image of make format, lint-js and test-js, which the Makefile
-  # reads from tools/node/Containerfile: its tag and digest.
+  # reads from tools/node/Containerfile: its tag and digest. Not its major
+  # version, which is bumped by hand to the next LTS.
   - package-ecosystem: docker
     directory: /tools/node
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       node:
         patterns: ["*"]
-  # ESLint, for make lint-js, with its dependencies, which the lock pins.
+  # Prettier and ESLint, for make format and lint-js, with their
+  # dependencies, which the lock pins. A Prettier bump may format some
+  # files anew, which fails make verify-format: run make format and push
+  # that to the pull request.
   - package-ecosystem: npm
     directory: /tools/js
     schedule:
@@ -44,5 +62,5 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      eslint:
+      js-tools:
         patterns: ["*"]

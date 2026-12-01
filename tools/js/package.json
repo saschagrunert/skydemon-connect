@@ -1,8 +1,9 @@
 {
   "name": "skydemon-connect-tools",
   "private": true,
-  "description": "ESLint for make lint-js, pinned with its dependencies in package-lock.json, which Dependabot keeps current",
+  "description": "Prettier and ESLint for make format and lint-js, pinned with their dependencies in package-lock.json, which Dependabot keeps current",
   "devDependencies": {
-    "eslint": "10.15.0"
+    "eslint": "10.15.0",
+    "prettier": "3.10.1"
   }
 }
