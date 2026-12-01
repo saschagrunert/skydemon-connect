@@ -9,7 +9,8 @@ import (
 
 // MSFSPlan is a route as a flight plan for MSFS's World Map.
 type MSFSPlan struct {
-	// Name is the route's, see route.Route.Name.
+	// Name is the route's, with which of its file's routes it is, see
+	// route.Route.Title.
 	Name string
 	// Data is the .pln, Waypoints its points as it has them.
 	Data      []byte
@@ -34,11 +35,11 @@ func (s *Server) MSFSPlan() (*MSFSPlan, error) {
 
 	data, wps, err := pln.Write(&route.Route, route.plan.PlannedLevelFt(), airports)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", route.Name, err)
+		return nil, fmt.Errorf("%s: %w", route.Title(), err)
 	}
 
 	return &MSFSPlan{
-		Name: route.Name, Data: data, Waypoints: wps,
+		Name: route.Title(), Data: data, Waypoints: wps,
 		AirportsKnown: len(airports) >= position.WholeWorld,
 	}, nil
 }

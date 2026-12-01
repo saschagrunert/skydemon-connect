@@ -216,3 +216,19 @@ func TestPluginTargets(t *testing.T) {
 		}
 	}
 }
+
+// The route server serves the route of a file of several at its start
+// where the route plugin loads a route by itself, and the EFB app sends
+// one: within routeserver.NearStartNM, so that a route served at its
+// start loads there.
+func TestNearStartAsServer(t *testing.T) {
+	t.Parallel()
+
+	want := "const NEAR_START_M = " + strconv.Itoa(routeserver.NearStartNM) + " * METERS_PER_NM;"
+
+	for _, path := range []string{routeScript, efbScript} {
+		if !strings.Contains(script(t, path), want) {
+			t.Errorf("%s: no %s", path, want)
+		}
+	}
+}

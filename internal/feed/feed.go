@@ -207,6 +207,12 @@ type Feed struct {
 	mu     sync.Mutex
 	// have is true while sample is a position from the current session.
 	have bool
+	// airborneAt is when the aircraft last flew in the flight the sim
+	// runs, see position.Flight; newFlight that the next position starts
+	// another flight: none came yet since the sim was in its menu or
+	// loading, as a position at 0°/0° tells, or since a session ended.
+	airborneAt time.Time
+	newFlight  bool
 	// live is true while the sim is connected and in a flight.
 	live bool
 	// connected is true while a session with the sim is up.
@@ -220,6 +226,7 @@ func New(out Outputs, l *log.Logger) *Feed {
 		out:       out,
 		errs:      report.NewSettled(l, outputSettle),
 		forgotten: map[string]uint64{},
+		newFlight: true,
 	}
 }
 
@@ -236,13 +243,21 @@ func (f *Feed) Update(s position.Sample) {
 	defer f.mu.Unlock()
 
 	if s.IsNullIsland() {
-		f.have = false
+		f.have, f.newFlight = false, true
 
 		return
 	}
 
 	now := time.Now()
 	f.frames.count(now)
+
+	if f.newFlight {
+		f.newFlight, f.airborneAt = false, time.Time{}
+	}
+
+	if !s.OnGround && s.GSKnots >= position.TaxiKnots {
+		f.airborneAt = now
+	}
 
 	if !f.have || s.Lat != f.sample.Lat || s.Lon != f.sample.Lon {
 		f.moved, f.same = now, 0
@@ -319,6 +334,9 @@ func (f *Feed) SetConnected(connected bool) {
 	defer f.mu.Unlock()
 
 	f.connected = connected
+	if !connected {
+		f.newFlight = true
+	}
 }
 
 // SetError puts the feed into the Failed state until the next Update or
@@ -373,6 +391,19 @@ func (f *Feed) Status() Status {
 		FrameRate: f.frames.at(now),
 		Connected: f.connected,
 	}
+}
+
+// Flight is the aircraft in the flight the sim runs, and whether there
+// is one: none before its first position, after the main menu or
+// loading, or once the session ended. The Esc menu, which isn't live,
+// holds the flight: its last position stays, see position.Flight.Live.
+func (f *Feed) Flight() (position.Flight, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return position.Flight{
+		Sample: f.sample, AirborneAt: f.airborneAt, Live: f.have && f.live,
+	}, !f.newFlight
 }
 
 // trafficHz is how often the other aircraft are sent. Traffic receivers

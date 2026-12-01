@@ -956,3 +956,179 @@ func TestAircraftIn(t *testing.T) {
 		t.Errorf("no folder: %v", err)
 	}
 }
+
+// parseRoutesFile parses every route of the file name of the testdata,
+// with the aircraft of the testdata.
+func parseRoutesFile(t *testing.T, name string) []flightplan.Route {
+	t.Helper()
+
+	f, err := os.Open("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = f.Close() }()
+
+	routes, skipped, err := flightplan.ParseRoutes(f, os.DirFS("testdata"))
+	if err != nil || skipped != nil {
+		t.Fatal(err, skipped)
+	}
+
+	return routes
+}
+
+// A plan with several landings is a route for each flight, in the file's
+// order, each with its own points, level, rules, cruise profile and loads,
+// all with the one aircraft.
+func TestParseRoutes(t *testing.T) {
+	t.Parallel()
+
+	routes := parseRoutesFile(t, "Kamenz - Rothenburg.flightplan")
+	if len(routes) != 3 {
+		t.Fatalf("%d routes", len(routes))
+	}
+
+	for i, w := range []struct {
+		points      int
+		levelFt     int
+		flightLevel bool
+		vfr         bool
+		cruise      string
+		used        string
+		fuel        float64
+		loads       int
+	}{
+		{3, 2500, false, true, "55 %", "55 %", 120, 4},
+		{3, 5500, true, false, "65 %", "65 %", 100, 4},
+		// A profile the aircraft hasn't: its first.
+		{2, 3000, false, true, "99 %", "55 %", 80, 2},
+	} {
+		r := routes[i]
+
+		if len(r.Points) != w.points || r.LevelFt != w.levelFt || r.FlightLevel != w.flightLevel ||
+			r.VFR != w.vfr || r.CruiseProfile != w.cruise {
+			t.Errorf("route %d: %+v", i+1, r)
+		}
+
+		if r.Performance == nil || r.Performance.Cruise != w.used ||
+			r.Performance.CruiseMissing != (w.cruise != w.used) {
+			t.Errorf("route %d: performance %+v", i+1, r.Performance)
+		}
+
+		if len(r.Loads) != w.loads || !r.Loads[0].Fuel || r.Loads[0].Amount != w.fuel ||
+			r.Fuel() != w.fuel {
+			t.Errorf("route %d: loads %+v, fuel %v", i+1, r.Loads, r.Fuel())
+		}
+
+		if r.Aircraft.Registration != "D-EXXX" || !r.AircraftReferred ||
+			r.AircraftFile != "Diamond DA40D (D-EXXX).aircraft" || r.Profile == nil {
+			t.Errorf("route %d: aircraft %+v from %q", i+1, r.Aircraft, r.AircraftFile)
+		}
+	}
+
+	// Each starts where the one before landed.
+	for i := 1; i < len(routes); i++ {
+		end, start := routes[i-1].Points[len(routes[i-1].Points)-1], routes[i].Points[0]
+		if !near(end.Lat, start.Lat) || !near(end.Lon, start.Lon) || !start.Aerodrome {
+			t.Errorf("route %d starts at %+v, not at %+v", i+1, start, end)
+		}
+	}
+
+	// The route's level for a leg without its own, the leg's else.
+	if p := routes[1].Points; p[1].LevelFt != 4000 || p[1].FlightLevel || !p[1].LevelAtEnd ||
+		p[2].LevelFt != 5500 || !p[2].FlightLevel {
+		t.Errorf("route 2's points %+v", p)
+	}
+
+	// Parse reads the primary route alone, as ever.
+	if r := parseFile(t, "Kamenz - Rothenburg.flightplan"); !reflect.DeepEqual(r.Points,
+		routes[0].Points) || r.LevelFt != routes[0].LevelFt {
+		t.Errorf("Parse: %+v", r)
+	}
+}
+
+// A file of one route is one route, as Parse reads it.
+func TestParseRoutesOne(t *testing.T) {
+	t.Parallel()
+
+	routes := parseRoutesFile(t, "Bonn-Hangelar round.flightplan")
+
+	r, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	one, err := flightplan.ParseWithAircraft(strings.NewReader(string(r)), os.DirFS("testdata"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(routes) != 1 || !reflect.DeepEqual(routes[0], one) {
+		t.Errorf("routes %+v, want %+v", routes, one)
+	}
+}
+
+// Two routes, the second in the file's order whatever comes between, and
+// a route that can't be read named by its number, failing them all.
+func TestParseRoutesOrderAndErrors(t *testing.T) {
+	t.Parallel()
+
+	routeXML := func(element, start, to string) string {
+		return `<` + element + ` Start="` + start + `" StartType="Aerodrome" Level="2000">` +
+			`<RhumbLineRoute To="` + to + `" ToType="Aerodrome" /></` + element + `>`
+	}
+
+	a, b, c := "N510000.00 E0120000.00", "N511000.00 E0120000.00", "N512000.00 E0120000.00"
+	doc := func(routes ...string) string {
+		return `<DivelementsFlightPlanner><AircraftReference Name="X" Registration="D-EXYZ" />` +
+			strings.Join(routes, "") + `</DivelementsFlightPlanner>`
+	}
+
+	three := doc(routeXML("PrimaryRoute", a, b), "<Other/>", routeXML("Route", b, c),
+		routeXML("Route", c, a))
+
+	routes, skipped, err := flightplan.ParseRoutes(strings.NewReader(three), nil)
+	if err != nil || skipped != nil || len(routes) != 3 {
+		t.Fatalf("%d routes, %v, %v", len(routes), skipped, err)
+	}
+
+	for i, lat := range []float64{51, 51 + 10.0/60, 51 + 20.0/60} {
+		if r := routes[i]; !near(r.Points[0].Lat, lat) || r.Aircraft.Registration != "D-EXYZ" ||
+			r.Number != i+1 || r.FileRoutes != 3 {
+			t.Errorf("route %d: %+v", i+1, r)
+		}
+	}
+
+	// A primary route that can't be read fails them all.
+	for name, w := range map[string]struct {
+		doc, err string
+	}{
+		"routes without a primary one": {doc(routeXML("Route", a, b)), "no PrimaryRoute"},
+		"a bad primary one": {
+			doc(routeXML("PrimaryRoute", a, "X1"), routeXML("Route", b, c)),
+			"point 1: ",
+		},
+	} {
+		_, _, err := flightplan.ParseRoutes(strings.NewReader(w.doc), nil)
+		if err == nil || !strings.HasPrefix(err.Error(), w.err) {
+			t.Errorf("%s: %v, want %q…", name, err, w.err)
+		}
+	}
+
+	// A later one, e.g. one SkyDemon saved without points yet, is left
+	// out, the others are read, numbered in the file.
+	partly := doc(routeXML("PrimaryRoute", a, b), routeXML("Route", "X1", c),
+		`<Route Start="`+c+`" />`, routeXML("Route", c, a))
+
+	routes, skipped, err = flightplan.ParseRoutes(strings.NewReader(partly), nil)
+	if err != nil || len(routes) != 2 || len(skipped) != 2 ||
+		!strings.HasPrefix(skipped[0].Error(), "route 2: start: ") ||
+		skipped[1].Error() != "route 3: a route needs at least two points" {
+		t.Fatalf("%d routes, %v, %v", len(routes), skipped, err)
+	}
+
+	if routes[0].Number != 1 || routes[1].Number != 4 || routes[1].FileRoutes != 4 ||
+		!near(routes[1].Points[0].Lat, 51+20.0/60) {
+		t.Errorf("routes %+v", routes)
+	}
+}

@@ -1002,3 +1002,97 @@ func TestNearestAirborneFirst(t *testing.T) {
 		t.Errorf("parked from %d to %d", got[2].ICAO, got[maxTraffic-1].ICAO)
 	}
 }
+
+// Flight tells when the aircraft last flew in the flight the sim runs:
+// off the ground at position.TaxiKnots or more, not a blip of it set down
+// as the flight starts. The main menu, loading or a session's end start
+// another flight, an Esc menu doesn't: it holds its last position.
+func TestFlight(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f := New(Outputs{}, testutil.Log(t))
+		ground := position.Sample{Lat: 51, Lon: 12, OnGround: true}
+		set := position.Sample{Lat: 51, Lon: 12, GSKnots: 0}
+
+		if _, ok := f.Flight(); ok {
+			t.Error("a flight before any")
+		}
+
+		f.SetLive(true)
+		f.Update(set)
+		f.Update(ground)
+
+		got, ok := f.Flight()
+		if !ok || !got.Live || got.Sample != ground || !got.AirborneAt.IsZero() {
+			t.Errorf("on the ground: %+v, %v", got, ok)
+		}
+
+		// Off the ground at 30 kt flies, below doesn't, nor does a run on
+		// the ground, e.g. a takeoff given up.
+		time.Sleep(time.Second)
+		f.Update(position.Sample{Lat: 51, Lon: 12, GSKnots: 29.99})
+		f.Update(position.Sample{Lat: 51, Lon: 12, GSKnots: 60, OnGround: true})
+
+		if got, _ := f.Flight(); !got.AirborneAt.IsZero() {
+			t.Errorf("flew slowly or on the ground at %v", got.AirborneAt)
+		}
+
+		f.Update(position.Sample{Lat: 51, Lon: 12, GSKnots: position.TaxiKnots})
+
+		if got, _ := f.Flight(); !got.AirborneAt.Equal(time.Now()) {
+			t.Errorf("at 30 kt, flew at %v", got.AirborneAt)
+		}
+
+		time.Sleep(time.Second)
+		f.Update(flying())
+
+		flew := time.Now()
+		if got, _ := f.Flight(); !got.AirborneAt.Equal(flew) {
+			t.Errorf("flew at %v, want %v", got.AirborneAt, flew)
+		}
+
+		// Landed, and through the Esc menu: the same flight.
+		time.Sleep(time.Second)
+		f.Update(ground)
+		f.SetLive(false)
+
+		// Its last position stays, not live.
+		if got, ok := f.Flight(); !ok || got.Live || got.Sample != ground {
+			t.Errorf("in the Esc menu: %+v, %v", got, ok)
+		}
+
+		f.SetLive(true)
+
+		// Resumed, its position is still the one from before.
+		if got, ok := f.Flight(); !ok || got.Live {
+			t.Errorf("resumed, before a position: %+v, %v", got, ok)
+		}
+
+		f.Update(ground)
+
+		if got, ok := f.Flight(); !ok || !got.Live || !got.AirborneAt.Equal(flew) {
+			t.Errorf("after the Esc menu: %+v, %v", got, ok)
+		}
+
+		for name, end := range map[string]func(){
+			"main menu":   func() { f.Update(position.Sample{}) },
+			"session end": func() { f.SetConnected(true); f.SetConnected(false) },
+		} {
+			f.Update(flying())
+			end()
+			f.Update(ground)
+
+			if got, _ := f.Flight(); !got.AirborneAt.IsZero() {
+				t.Errorf("%s: flew at %v in the next flight", name, got.AirborneAt)
+			}
+
+			// None till its first position.
+			end()
+
+			if _, ok := f.Flight(); ok {
+				t.Errorf("%s: a flight before its first position", name)
+			}
+		}
+	})
+}

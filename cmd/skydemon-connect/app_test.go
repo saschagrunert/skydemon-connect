@@ -879,6 +879,26 @@ func TestLinksOfMSFSClosed(t *testing.T) {
 	}
 }
 
+// The route server learns the aircraft's flight from the feed, to tell
+// which route of a file of several is flown.
+func TestLinksOfFlight(t *testing.T) {
+	t.Parallel()
+
+	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	links, _ := linksOf(f, flags(t), input{}, func() {}, testutil.Log(t))
+
+	if _, ok := links.flight(); ok {
+		t.Error("a flight before the sim's")
+	}
+
+	f.SetLive(true)
+	f.Update(position.Sample{Lat: 51, Lon: 12, OnGround: true})
+
+	if got, ok := links.flight(); !ok || got.Sample.Lat != 51 || !got.Sample.OnGround {
+		t.Errorf("flight %+v, %v", got, ok)
+	}
+}
+
 func idleSim(ctx context.Context, _ *log.Logger, _ simconnect.Handlers) { <-ctx.Done() }
 
 // MSFS exited when the watched context is done, but not when its parent

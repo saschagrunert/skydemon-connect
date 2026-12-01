@@ -1,6 +1,8 @@
 {
   "id": "4f2a9c1e7b3d5a60",
   "name": "Padova - TrevisoS.Angelo",
+  "routeNumber": 2,
+  "routeCount": 3,
   "points": [
     {
       "lat": 45.395,

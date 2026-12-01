@@ -45,6 +45,26 @@ type Sample struct {
 	HeadingTrue float64 // degrees true, [0, 360)
 	Pitch       float64 // degrees, nose up positive
 	Roll        float64 // degrees, right wing down positive
+	// OnGround is whether the aircraft is on the ground, as the sim's SIM
+	// ON GROUND says: which route of several to serve, see routeserver.
+	OnGround bool
+}
+
+// TaxiKnots is the ground speed below which an aircraft on the ground
+// taxis or stands, rather than taking off, landing or touching and going,
+// and from which one off the ground flies, rather than being set down as
+// a flight starts.
+const TaxiKnots = 30
+
+// Flight is the user aircraft in the flight the sim runs: its newest
+// sample, and when it last flew in that flight, off the ground at
+// TaxiKnots or more, zero if not yet.
+type Flight struct {
+	Sample     Sample
+	AirborneAt time.Time
+	// Live is whether Sample is current: not while the sim's Esc menu
+	// holds the flight, Sample then the last before it.
+	Live bool
 }
 
 // IsNullIsland reports whether s sits at 0°/0°, which the simulator reports

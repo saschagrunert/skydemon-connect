@@ -16,6 +16,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/geonames"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/userwaypoints"
@@ -34,6 +35,10 @@ type routeLinks struct {
 	// msfsClosed reports whether the app stops because MSFS closed, and
 	// connected whether a session with MSFS is up.
 	msfsClosed, connected func() bool
+	// flight is the sim's aircraft in its flight, by which the route
+	// server tells which route of a file of several is flown; nil for
+	// none, which serves the first.
+	flight func() (position.Flight, bool)
 	// installed is set once the plugin was installed while MSFS ran,
 	// which loads it only at its next start, for the tray to say so; nil
 	// for none to tell.
@@ -165,6 +170,10 @@ func runRoutesWith(
 
 	srv := routeserver.New(dir, id, l)
 	srv.SetUpdating(updating.Load)
+
+	if links.flight != nil {
+		srv.SetFlight(links.flight)
+	}
 
 	// A folder given with -routes that is missing is a mistake to tell.
 	if c.routes == "" {

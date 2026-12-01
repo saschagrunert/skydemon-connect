@@ -76,12 +76,12 @@ func (f form) of(route *loaded, airports []position.Airport, now time.Time) (str
 	// too many points.
 	p, err := plan(&route.plan, airports, codes(route), now)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", route.Name, err)
+		return "", fmt.Errorf("%s: %w", route.Title(), err)
 	}
 
 	u, err := fill(&p)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", route.Name, err)
+		return "", fmt.Errorf("%s: %w", route.Title(), err)
 	}
 
 	return u, nil

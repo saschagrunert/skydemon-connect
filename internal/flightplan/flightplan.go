@@ -1,4 +1,4 @@
-// Package flightplan reads the route of a SkyDemon .flightplan file, the
+// Package flightplan reads the routes of a SkyDemon .flightplan file, the
 // format SkyDemon saves routes in, with the aircraft and the weight and
 // balance planned, and writes one, as SimBrief's plans are saved.
 //
@@ -7,7 +7,11 @@
 //	<PrimaryRoute Start="N512526.35 E0121411.00" StartType="Aerodrome" Level="2000" Rules="Vfr">
 //	  <RhumbLineRoute To="N513236.00 E0121136.00" ToType="ReportingPoint" Level="MSL" />
 //
-// so which aerodrome a point is has to be looked up by its position.
+// so which aerodrome a point is has to be looked up by its position. A
+// plan with several landings is several routes in one file, one for each
+// flight: the PrimaryRoute, then a Route element for each flight after
+// the first, each with its own start, level, rules, cruise profile and
+// weight and balance.
 package flightplan
 
 import (
@@ -93,9 +97,13 @@ type Performance struct {
 	TaxiFuel float64
 }
 
-// Route is the primary route of a flight plan.
+// Route is a route of a flight plan: its primary route, or one of those
+// after it, see ParseRoutes.
 type Route struct {
-	Points []Point
+	// Number is which of its file's routes it is, from 1 for the primary
+	// one, and FileRoutes how many the file holds, also those left out.
+	Number, FileRoutes int
+	Points             []Point
 	// LevelFt is the planned level in feet, 0 when not given. Flight
 	// levels are given as feet, e.g. FL55 as 5500, with FlightLevel set.
 	LevelFt     int
@@ -140,37 +148,44 @@ var (
 
 // doc is the part of a .flightplan that matters here.
 type doc struct {
-	// Aircraft is the aircraft planned with, the route's aircraft:
-	// written into the route, or read from its file for a route that only
-	// refers to it by name, see ParseWithAircraft.
+	// Aircraft is the aircraft planned with, the routes' aircraft:
+	// written into the file, or read from its own file for routes that
+	// only refer to it by name, see ParseWithAircraft.
 	Aircraft    *aircraftDoc `xml:"Aircraft"`
 	AircraftRef *struct {
 		Name         string `xml:"Name,attr"`
 		Registration string `xml:"Registration,attr"`
 	} `xml:"AircraftReference"`
-	Route *struct {
-		Start         string `xml:"Start,attr"`
-		StartType     string `xml:"StartType,attr"`
-		Level         string `xml:"Level,attr"`
-		Rules         string `xml:"Rules,attr"`
-		CruiseProfile string `xml:"CruiseProfile,attr"`
-		// WeightBalance is what each loading point holds.
-		WeightBalance []struct {
-			Name   string `xml:"Name,attr"`
-			Weight string `xml:"Weight,attr"`
-		} `xml:"WeightBalance>LoadingPoint"`
-		// Legs are every element with a To, whatever the course type:
-		// RhumbLineRoute and its siblings.
-		// A leg's Level is the altitude set for it, "MSL" without one:
-		// then it is the route's, which changes with it in SkyDemon.
-		Legs []struct {
-			To     string `xml:"To,attr"`
-			ToType string `xml:"ToType,attr"`
-			Level  string `xml:"Level,attr"`
-			// LevelChange is "B" or "F": see Point.LevelAtEnd.
-			LevelChange string `xml:"LevelChange,attr"`
-		} `xml:",any"`
-	} `xml:"PrimaryRoute"`
+	// Primary is the first route, Others those after it, of a plan with
+	// several landings, in the file's order: SkyDemon saves the primary
+	// one first.
+	Primary *routeDoc  `xml:"PrimaryRoute"`
+	Others  []routeDoc `xml:"Route"`
+}
+
+// routeDoc is a route of a .flightplan, the PrimaryRoute or a Route.
+type routeDoc struct {
+	Start         string `xml:"Start,attr"`
+	StartType     string `xml:"StartType,attr"`
+	Level         string `xml:"Level,attr"`
+	Rules         string `xml:"Rules,attr"`
+	CruiseProfile string `xml:"CruiseProfile,attr"`
+	// WeightBalance is what each loading point holds.
+	WeightBalance []struct {
+		Name   string `xml:"Name,attr"`
+		Weight string `xml:"Weight,attr"`
+	} `xml:"WeightBalance>LoadingPoint"`
+	// Legs are every element with a To, whatever the course type:
+	// RhumbLineRoute and its siblings.
+	// A leg's Level is the altitude set for it, "MSL" without one:
+	// then it is the route's, which changes with it in SkyDemon.
+	Legs []struct {
+		To     string `xml:"To,attr"`
+		ToType string `xml:"ToType,attr"`
+		Level  string `xml:"Level,attr"`
+		// LevelChange is "B" or "F": see Point.LevelAtEnd.
+		LevelChange string `xml:"LevelChange,attr"`
+	} `xml:",any"`
 }
 
 // aircraftDoc is an aircraft as SkyDemon saves it: in a route, or in a
@@ -246,38 +261,95 @@ func Parse(r io.Reader) (Route, error) { return ParseWithAircraft(r, nil) }
 // refers to it read from aircraftDir, SkyDemon's folder of .aircraft files.
 // One not there leaves the route as Parse reads it.
 func ParseWithAircraft(r io.Reader, aircraftDir fs.FS) (Route, error) {
+	routes, _, err := ParseRoutes(r, aircraftDir)
+	if err != nil {
+		return Route{}, err
+	}
+
+	return routes[0], nil
+}
+
+// ParseRoutes reads every route of a .flightplan, as ParseWithAircraft
+// reads the primary one, in the file's order: the primary route first,
+// then, for a plan with several landings, the route of each flight after
+// it. They share the aircraft. A route after the primary one that can't
+// be read, e.g. one without points yet, as SkyDemon may save a plan
+// still being made, is left out, the others still flown: skipped says
+// why, naming it, e.g. "route 3: a route needs at least two points". A
+// primary route that can't be read fails them all.
+func ParseRoutes(r io.Reader, aircraftDir fs.FS) ([]Route, []error, error) {
 	var d doc
 
 	err := decoder(r).Decode(&d)
 	if err != nil {
-		return Route{}, fmt.Errorf("read flight plan: %w", err)
+		return nil, nil, fmt.Errorf("read flight plan: %w", err)
 	}
 
-	if d.Route == nil {
-		return Route{}, errNoRoute
+	if d.Primary == nil {
+		return nil, nil, errNoRoute
 	}
 
 	referred, file, aircraftErr := referredAircraft(&d, aircraftDir)
 
-	out := Route{
-		Points:           nil,
-		LevelFt:          level(d.Route.Level),
-		FlightLevel:      flightLevel(d.Route.Level),
-		VFR:              strings.EqualFold(d.Route.Rules, "Vfr"),
-		Aircraft:         aircraft(&d),
-		Equipment:        equipment(&d),
-		CruiseProfile:    d.Route.CruiseProfile,
-		Loads:            loads(&d),
-		FuelMass:         fuelMass(&d),
-		FuelUnitKnown:    fuelUnitKnown(&d),
-		Performance:      performance(&d),
-		Profile:          profile(&d),
-		AircraftReferred: referred,
-		AircraftFile:     file,
-		AircraftErr:      aircraftErr,
+	docs := make([]*routeDoc, 0, 1+len(d.Others))
+	docs = append(docs, d.Primary)
+
+	for i := range d.Others {
+		docs = append(docs, &d.Others[i])
 	}
 
-	out.Points, err = points(&d, out.LevelFt, out.FlightLevel)
+	var (
+		out     = make([]Route, 0, len(docs))
+		skipped []error
+	)
+
+	for i, rdoc := range docs {
+		one, err := routeOf(&d, rdoc)
+
+		switch {
+		case err != nil && i == 0:
+			return nil, nil, err
+		case err != nil:
+			// The primary route is route 1.
+			skipped = append(skipped, fmt.Errorf("route %d: %w", i+1, err))
+
+			continue
+		}
+
+		one.Number, one.FileRoutes = i+1, len(docs)
+		one.AircraftReferred, one.AircraftFile, one.AircraftErr = referred, file, aircraftErr
+		out = append(out, one)
+	}
+
+	return out, skipped, nil
+}
+
+// routeOf is the route rdoc of d, with d's aircraft, but not where that
+// came from: see referredAircraft.
+func routeOf(d *doc, rdoc *routeDoc) (Route, error) {
+	out := Route{
+		Number:           0,
+		FileRoutes:       0,
+		Points:           nil,
+		LevelFt:          level(rdoc.Level),
+		FlightLevel:      flightLevel(rdoc.Level),
+		VFR:              strings.EqualFold(rdoc.Rules, "Vfr"),
+		Aircraft:         aircraft(d),
+		Equipment:        equipment(d),
+		CruiseProfile:    rdoc.CruiseProfile,
+		Loads:            loads(d, rdoc),
+		FuelMass:         fuelMass(d),
+		FuelUnitKnown:    fuelUnitKnown(d),
+		Performance:      performance(d, rdoc),
+		Profile:          profile(d),
+		AircraftReferred: false,
+		AircraftFile:     "",
+		AircraftErr:      nil,
+	}
+
+	var err error
+
+	out.Points, err = points(rdoc, out.LevelFt, out.FlightLevel)
 	if err != nil {
 		return Route{}, err
 	}
@@ -295,17 +367,17 @@ func decoder(r io.Reader) *xml.Decoder {
 	return dec
 }
 
-// points are the route's, the legs without a level of their own at the
-// route's, levelFt, a flight level with atFlightLevel.
-func points(d *doc, levelFt int, atFlightLevel bool) ([]Point, error) {
-	start, err := point(d.Route.Start, d.Route.StartType)
+// points are rdoc's, the legs without a level of their own at the route's,
+// levelFt, a flight level with atFlightLevel.
+func points(rdoc *routeDoc, levelFt int, atFlightLevel bool) ([]Point, error) {
+	start, err := point(rdoc.Start, rdoc.StartType)
 	if err != nil {
 		return nil, fmt.Errorf("start: %w", err)
 	}
 
 	out := []Point{start}
 
-	for _, leg := range d.Route.Legs {
+	for _, leg := range rdoc.Legs {
 		if leg.To == "" {
 			continue // the weight and balance, airfields and such
 		}
@@ -556,17 +628,17 @@ func equipment(d *doc) Equipment {
 	}
 }
 
-// performance is the aircraft's, with the cruise profile the route is
-// planned with: nil without the route's aircraft. A profile not found is
-// the aircraft's first, flagged as CruiseMissing.
-func performance(d *doc) *Performance {
+// performance is the aircraft's, with the cruise profile rdoc is planned
+// with: nil without the route's aircraft. A profile not found is the
+// aircraft's first, flagged as CruiseMissing.
+func performance(d *doc, rdoc *routeDoc) *Performance {
 	a := d.Aircraft
 	if a == nil {
 		return nil
 	}
 
 	out := &Performance{
-		Cruise:           d.Route.CruiseProfile,
+		Cruise:           rdoc.CruiseProfile,
 		TrueAirspeed:     false,
 		Entries:          nil,
 		ClimbFpm:         number(a.Climb.FpmSL),
@@ -582,7 +654,7 @@ func performance(d *doc) *Performance {
 	}
 
 	i := slices.IndexFunc(a.Cruise, func(p cruiseDoc) bool {
-		return p.Name == d.Route.CruiseProfile
+		return p.Name == rdoc.CruiseProfile
 	})
 	if i < 0 {
 		out.Cruise, out.CruiseMissing = "", true
@@ -745,10 +817,10 @@ func fuelUnitKnown(d *doc) bool {
 	return strings.EqualFold(t, "Mass") || strings.EqualFold(t, "Volume")
 }
 
-// loads is the route's weight and balance. A tank is a loading point the
+// loads is rdoc's weight and balance. A tank is a loading point the
 // aircraft has for fuel, or, without the aircraft's, one named so: see
 // fuelName.
-func loads(d *doc) []route.Load {
+func loads(d *doc, rdoc *routeDoc) []route.Load {
 	tanks := map[string]bool{}
 
 	if d.Aircraft != nil {
@@ -757,9 +829,9 @@ func loads(d *doc) []route.Load {
 		}
 	}
 
-	out := make([]route.Load, 0, len(d.Route.WeightBalance))
+	out := make([]route.Load, 0, len(rdoc.WeightBalance))
 
-	for _, entry := range d.Route.WeightBalance {
+	for _, entry := range rdoc.WeightBalance {
 		amount, ok := nonNegative(entry.Weight)
 		if !ok {
 			continue

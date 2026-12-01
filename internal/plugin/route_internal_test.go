@@ -24,8 +24,10 @@ const routeGolden = "jstest/testdata/route.golden.json"
 // has every key the route server sends.
 func fullRoute() route.Route {
 	return route.Route{
-		ID:   "4f2a9c1e7b3d5a60",
-		Name: "Padova - TrevisoS.Angelo",
+		ID:          "4f2a9c1e7b3d5a60",
+		Name:        "Padova - TrevisoS.Angelo",
+		RouteNumber: 2,
+		RouteCount:  3,
 		Points: []route.Point{
 			{
 				Lat:         45.395,
