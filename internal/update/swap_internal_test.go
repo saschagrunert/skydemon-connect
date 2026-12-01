@@ -1,0 +1,469 @@
+package update
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// write writes files, name to content, into dir.
+func write(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+
+	for name, body := range files {
+		p := zipPath(dir, name)
+
+		err := os.MkdirAll(filepath.Dir(p), 0o700)
+		if err == nil {
+			err = os.WriteFile(p, []byte(body), 0o600)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// contents are the files in dir, by their names with forward slashes,
+// but for those in StagingName and the journal.
+func contents(t *testing.T, dir string) map[string]string {
+	t.Helper()
+
+	out := map[string]string{}
+
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && d.Name() == StagingName:
+			return filepath.SkipDir
+		case d.IsDir() || d.Name() == JournalName:
+			return nil
+		}
+
+		b, err := os.ReadFile(p) //nolint:gosec // a test's own folder
+		if err != nil {
+			return err
+		}
+
+		rel, _ := filepath.Rel(dir, p)
+		out[filepath.ToSlash(rel)] = string(b)
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return out
+}
+
+// installed is an app's folder as the old version left it, with a file
+// of the pilot's own, and the folder staging with the new version's.
+func installed(t *testing.T) (string, string, []string) {
+	t.Helper()
+
+	dir := t.TempDir()
+	write(t, dir, map[string]string{
+		ExeName: "old exe", DLLName: "old dll", "README.md": "old readme",
+		"SkyDemonConnect.log": "the log", "notes.txt": "mine",
+		"SimConnect.dll.old": "stale",
+	})
+
+	staging := filepath.Join(dir, StagingName)
+	write(t, staging, map[string]string{
+		ExeName: "new exe", DLLName: "new dll", "README.md": "new readme",
+		"docs/reference.md": "new reference",
+	})
+
+	return dir, staging, []string{"README.md", DLLName, ExeName, "docs/reference.md"}
+}
+
+// The new files go in, the old ones kept with .old until the new version
+// runs, then deleted; the pilot's own files and the log stay.
+func TestSwap(t *testing.T) {
+	t.Parallel()
+
+	dir, staging, files := installed(t)
+	j := &Journal{From: "v1.0.0", To: "v1.1.0", Channel: "releases"}
+
+	err := Swap(dir, staging, files, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]string{
+		ExeName: "new exe", DLLName: "new dll", "README.md": "new readme",
+		"docs/reference.md": "new reference", "SkyDemonConnect.log": "the log",
+		"notes.txt": "mine", ExeName + OldExt: "old exe", DLLName + OldExt: "old dll",
+		"README.md" + OldExt: "old readme",
+	}
+
+	got := contents(t, dir)
+	if !mapsEqual(got, want) {
+		t.Errorf("after the swap:\n%v\nwant\n%v", got, want)
+	}
+
+	saved, err := ReadJournal(dir)
+	if err != nil || saved.State != Pending || saved.To != "v1.1.0" ||
+		!slices.Equal(saved.Replaced, []string{"README.md", DLLName, ExeName}) ||
+		!slices.Equal(saved.Added, []string{"docs/reference.md"}) {
+		t.Errorf("journal %+v %v", saved, err)
+	}
+
+	err = Cleanup(dir, saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got = contents(t, dir)
+	for name := range got {
+		if strings.HasSuffix(name, OldExt) {
+			t.Errorf("%s left", name)
+		}
+	}
+}
+
+// Restore puts the old files back and removes those added, also when
+// run again, or for a swap that only got halfway.
+func TestRestore(t *testing.T) {
+	t.Parallel()
+
+	dir, staging, files := installed(t)
+	before := contents(t, dir)
+	delete(before, DLLName+OldExt)
+
+	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
+
+	err := Swap(dir, staging, files, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		err = Restore(dir, j)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got := contents(t, dir)
+		if !mapsEqual(got, before) {
+			t.Errorf("restored:\n%v\nwant\n%v", got, before)
+		}
+	}
+}
+
+// failingOps are os's operations, but for the renames to a file whose
+// name is fail, but from one ending in OldExt, which fail every time, as
+// of a file held; renames lists the renames tried, by the names they go
+// to.
+func failingOps(fail string, renames *[]string) ops {
+	fops := osOps()
+	fops.rename = func(from, dst string) error {
+		*renames = append(*renames, filepath.Base(dst))
+
+		if filepath.Base(dst) == fail && !strings.HasSuffix(from, OldExt) {
+			return fs.ErrPermission
+		}
+
+		return os.Rename(from, dst)
+	}
+	fops.sleep = func(time.Duration) {}
+
+	return fops
+}
+
+// A rename refused a few times, e.g. as a virus scanner checks the new
+// exe, is tried again, and the swap goes through.
+func TestSwapRetries(t *testing.T) {
+	t.Parallel()
+
+	dir, staging, files := installed(t)
+
+	var slept time.Duration
+
+	refused := map[string]int{}
+
+	fops := osOps()
+	fops.rename = func(from, dst string) error {
+		// The exe's move aside, and the new one's in.
+		if name := filepath.Base(dst); strings.HasPrefix(name, ExeName) &&
+			refused[name] < renameTries-1 {
+			refused[name]++
+
+			return fs.ErrPermission
+		}
+
+		return os.Rename(from, dst)
+	}
+	fops.sleep = func(d time.Duration) { slept += d }
+
+	err := swap(dir, staging, files, &Journal{}, fops)
+	if err != nil || readFile(t, dir, ExeName) != "new exe" ||
+		readFile(t, dir, ExeName+OldExt) != "old exe" || slept != 2*(renameTries-1)*renameWait {
+		t.Errorf("%v, slept %v", err, slept)
+	}
+
+	_, err = os.Stat(staging)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("staging left: %v", err)
+	}
+}
+
+// A swap that fails halfway, e.g. as a virus scanner holds a file, puts
+// back what it moved, and the journal says it failed, so that the
+// version isn't tried again.
+func TestSwapFails(t *testing.T) {
+	t.Parallel()
+
+	for _, fail := range []string{"README.md", DLLName + OldExt, ExeName, "reference.md"} {
+		dir, staging, files := installed(t)
+		before := contents(t, dir)
+		delete(before, DLLName+OldExt)
+
+		var renames []string
+
+		err := swap(dir, staging, files, &Journal{}, failingOps(fail, &renames))
+		if !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("%s: %v", fail, err)
+		}
+
+		got := contents(t, dir)
+		if !mapsEqual(got, before) {
+			t.Errorf("%s: after a failed swap:\n%v\nwant\n%v", fail, got, before)
+		}
+
+		j, err := ReadJournal(dir)
+		if err != nil || j.State != Failed {
+			t.Errorf("%s: journal %+v %v", fail, j, err)
+		}
+	}
+}
+
+// A swap whose undo fails too leaves the journal Restoring, with the old
+// files kept; another swap then doesn't start, nor delete them, until
+// Restore put them back.
+func TestSwapUndoFails(t *testing.T) {
+	t.Parallel()
+
+	dir, staging, files := installed(t)
+
+	fops := osOps()
+	fops.rename = func(from, dst string) error {
+		// The exe can't be moved in, nor back.
+		if filepath.Base(dst) == ExeName {
+			return fs.ErrPermission
+		}
+
+		return os.Rename(from, dst)
+	}
+	fops.sleep = func(time.Duration) {}
+
+	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
+
+	err := swap(dir, staging, files, j, fops)
+	if !errors.Is(err, fs.ErrPermission) || j.State != Restoring {
+		t.Fatalf("%v %+v", err, j)
+	}
+
+	saved, err := ReadJournal(dir)
+	if err != nil || saved.State != Restoring || readFile(t, dir, ExeName+OldExt) != "old exe" {
+		t.Fatalf("journal %+v %v", saved, err)
+	}
+
+	write(t, staging, map[string]string{ExeName: "newer exe"})
+
+	err = Swap(dir, staging, []string{ExeName}, &Journal{From: "v1.0.0", To: "v1.2.0"})
+	if !errors.Is(err, ErrUnfinished) || readFile(t, dir, ExeName+OldExt) != "old exe" {
+		t.Errorf("swapped over an unfinished one: %v", err)
+	}
+
+	err = Restore(dir, saved)
+	if err != nil || readFile(t, dir, ExeName) != "old exe" ||
+		readFile(t, dir, DLLName) != "old dll" || readFile(t, dir, "README.md") != "old readme" {
+		t.Errorf("restored: %v", err)
+	}
+}
+
+// No update is swapped in over one swapped in and not confirmed, nor
+// over a journal that can't be read; one confirmed or failed is
+// replaced.
+func TestSwapRefuses(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		journal string
+		want    error
+	}{
+		{`{"state": "pending"}`, ErrUnfinished},
+		{`{"state": "restoring"}`, ErrUnfinished},
+		{`{`, errJournal},
+		{`{"state": "failed"}`, nil},
+		{`{"state": "confirmed"}`, nil},
+	} {
+		dir, staging, files := installed(t)
+		write(t, dir, map[string]string{JournalName: tc.journal})
+
+		err := Swap(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
+		if !errors.Is(err, tc.want) ||
+			(tc.want != nil) != (readFile(t, dir, ExeName) == "old exe") {
+			t.Errorf("%s: %v, exe %q", tc.journal, err, readFile(t, dir, ExeName))
+		}
+	}
+}
+
+// The journal of an update is removed by its own cleanup only, not one
+// of an update after it.
+func TestRemoveJournal(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	done := &Journal{From: "v1.0.0", To: "v1.1.0", State: Confirmed}
+
+	for _, now := range []*Journal{
+		{From: "v1.1.0", To: "v1.2.0", State: Pending},
+		{From: "v1.0.0", To: "v1.1.0", State: Pending},
+		{From: "v0.9.0", To: "v1.1.0", State: Confirmed},
+	} {
+		err := WriteJournal(dir, now)
+		if err == nil {
+			err = RemoveJournal(dir, done)
+		}
+
+		_, read := ReadJournal(dir)
+		if err != nil || read != nil {
+			t.Errorf("%+v: %v %v", now, err, read)
+		}
+	}
+
+	err := WriteJournal(dir, done)
+	if err == nil {
+		err = RemoveJournal(dir, done)
+	}
+
+	_, read := ReadJournal(dir)
+	if err != nil || !errors.Is(read, fs.ErrNotExist) {
+		t.Errorf("its own: %v %v", err, read)
+	}
+
+	err = RemoveJournal(dir, done)
+	if err != nil {
+		t.Errorf("none: %v", err)
+	}
+}
+
+// readFile is the content of name in dir, "" if it isn't there.
+func readFile(t *testing.T, dir, name string) string {
+	t.Helper()
+
+	b, err := os.ReadFile(zipPath(dir, name))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+
+	return string(b)
+}
+
+// The exe goes last: a new exe means all files are new.
+func TestSwapExeLast(t *testing.T) {
+	t.Parallel()
+
+	dir, staging, files := installed(t)
+
+	var renames []string
+
+	err := swap(dir, staging, files, &Journal{}, failingOps("", &renames))
+	if err != nil || len(renames) != 7 ||
+		!slices.Equal(renames[len(renames)-2:], []string{ExeName + OldExt, ExeName}) {
+		t.Errorf("%q %v", renames, err)
+	}
+}
+
+// A file of the zip where the folder has a folder isn't swapped, and
+// the version not tried again.
+func TestSwapFolder(t *testing.T) {
+	t.Parallel()
+
+	dir, staging, files := installed(t)
+
+	err := os.MkdirAll(filepath.Join(dir, "docs", "reference.md"), 0o700)
+	if err == nil {
+		err = Swap(dir, staging, files, &Journal{})
+	}
+
+	if !errors.Is(err, ErrBadZip) {
+		t.Errorf("%v", err)
+	}
+
+	j, err := ReadJournal(dir)
+	if err != nil || j.State != Failed || readFile(t, dir, ExeName) != "old exe" {
+		t.Errorf("journal %+v %v", j, err)
+	}
+}
+
+// A journal that names a file outside the folder isn't taken.
+func TestReadJournal(t *testing.T) {
+	t.Parallel()
+
+	for _, body := range []string{
+		`{"replaced": ["../x"]}`, `{"added": ["C:/Windows/x"]}`, `{"added": ["a\\..\\..\\x"]}`,
+		`{`, strings.Repeat(" ", maxJournal+1),
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{JournalName: body})
+
+		_, err := ReadJournal(dir)
+		if err == nil {
+			t.Errorf("%.40s: taken", body)
+		}
+	}
+
+	dir := t.TempDir()
+
+	_, err := ReadJournal(dir)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("none: %v", err)
+	}
+}
+
+// mapsEqual reports whether a and b hold the same.
+func mapsEqual(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+
+	for k, v := range a {
+		if w, ok := b[k]; !ok || w != v {
+			return false
+		}
+	}
+
+	return true
+}
+
+// A file missing from the staging folder isn't waited for.
+func TestSwapMissingNotRetried(t *testing.T) {
+	t.Parallel()
+
+	dir, staging, files := installed(t)
+
+	err := os.Remove(filepath.Join(staging, ExeName))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var slept time.Duration
+
+	fops := osOps()
+	fops.sleep = func(d time.Duration) { slept += d }
+
+	err = swap(dir, staging, files, &Journal{}, fops)
+	if !errors.Is(err, fs.ErrNotExist) || slept != 0 || readFile(t, dir, ExeName) != "old exe" {
+		t.Errorf("%v, slept %v", err, slept)
+	}
+}

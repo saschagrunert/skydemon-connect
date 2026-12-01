@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/zipname"
 )
 
 // files writes the named files with some content and returns their paths.
@@ -172,9 +174,9 @@ func TestDuplicateInAnotherCase(t *testing.T) {
 		{[]string{"a/b", "a/b/c"}, false},
 		{[]string{"a/b", "a/bc"}, true},
 	} {
-		seen, free := newTaken(), true
+		seen, free := zipname.NewTaken(), true
 		for _, name := range tc.names {
-			free = seen.add(name) && free
+			free = seen.Add(name) && free
 		}
 
 		if free != tc.free {

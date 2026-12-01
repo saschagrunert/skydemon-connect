@@ -30,6 +30,7 @@ Import latest SimBrief plan
 Save route for MSFS
 ✓ Start with MSFS
 Settings                    ▸
+Updates                     ▸
 Open log
 ─────────────────────────────
 Quit
@@ -42,8 +43,9 @@ addresses, and with `-com` the COM port (`NMEA: COM11 at 115200 baud`).
 [**Import latest SimBrief plan**](routes.md#importing-from-simbrief) and
 [**Save route for MSFS**](routes.md#flight-plans-for-msfs) are about
 routes; [**Start with MSFS**](#start-with-msfs) is ticked when MSFS
-starts this copy; [**Settings**](#settings) holds the settings. An item
-is greyed out when it can't work, and says why:
+starts this copy; [**Settings**](#settings) holds the settings and
+[**Updates**](#updates) how SkyDemonConnect updates itself. An item is
+greyed out when it can't work, and says why:
 
 - **File on VATSIM…**, **Plan in SimBrief…** and **Save route for MSFS**
   with the routes off, in the settings or by `-no-route` ("SkyDemon
@@ -174,12 +176,80 @@ UDP only, as NMEA on `-com` has no traffic sentences, and so does
 `-test-traffic`. **Settings → Send traffic** turns it off and on at
 once, or `-no-traffic` for one start.
 
+## Updates
+
+SkyDemonConnect updates itself, by default to each new release, while
+MSFS isn't running. **Updates** in the tray menu picks what it updates
+to:
+
+- **Releases**, the default: each new release, as on the
+  [releases page](https://github.com/saschagrunert/skydemon-connect/releases),
+  never a pre-release.
+- **Unstable: each build of main**: the latest build of the code on
+  GitHub, a pre-release named `unstable-` and its version, e.g.
+  `unstable-v0.6.0-12-g95cce61`, made anew with each change. It has the
+  newest fixes, and the newest mistakes.
+- **Off**: it stays as it is.
+
+**Check now** checks at once and says what it found; otherwise it checks
+a minute after it starts and every six hours. A newer version is
+downloaded, checked and extracted into the folder
+`SkyDemonConnect-update` next to the exe in the background, also in
+flight. It is installed only while MSFS isn't running, and never during a
+flight:
+
+- A copy you started quits once MSFS is closed, e.g. right after MSFS
+  closed, and starts the new version with the same options. A balloon
+  says `Updated to v1.2.0 (Releases).`
+- A copy MSFS started installs it as it quits with MSFS: MSFS starts
+  the new version next time, and the balloon says so then.
+
+The new version updates the
+[plugin](routes.md#plugin-updates-and-turning-routes-off) in MSFS's
+Community folder at once, as MSFS is closed. A copy in a console window
+(`-console`) doesn't update itself, and one flying the
+[demo](#demo) (`-demo`) doesn't install an update while it runs.
+
+Only a newer version is installed. A build of main, e.g.
+`v0.6.0-12-g95cce61`, the twelfth change after `v0.6.0`, is newer than
+`v0.6.0` and older than `v0.6.1`. So going from **Unstable** to
+**Releases** while the build of main is newer than the latest release
+waits for a newer release. To go back to an older version, set
+**Updates** to **Off** and extract its zip by hand, as below.
+
+The files the update replaces, e.g. `SkyDemonConnect.exe`, are kept as
+`SkyDemonConnect.exe.old` until the new version runs, then deleted;
+files of the folder that aren't in the zip stay. If the update can't be
+put in place, e.g. as a virus scanner took the new exe or a program
+holds a file, also when tried again for a second, or the new version
+doesn't start within a minute, e.g. as Windows blocks it, the old files
+are put back, and that version isn't tried again; a newer one is. A copy
+you started then starts again; one MSFS started is the old version at
+MSFS's next start. Either says so once, in a balloon;
+`SkyDemonConnect.previous.log` then has the details (`update:`). A file
+of the new version still in use is moved aside, as `.discard`, and
+deleted later. One that can't even be moved, e.g. as a virus scanner
+holds it, is put back at the next start, before SkyDemonConnect loads
+its files; a balloon says so once, and no update is installed until it
+is: if it stays, restart Windows. A start of the new version that puts
+the old one back starts that in its place. `SkyDemonConnect-update.json`
+next to the exe keeps track of this; if it can't be read, updates wait,
+and a balloon says to delete it. A copy whose folder it can't write to,
+e.g. below `C:\Program Files`, says so once and stops checking until it
+starts again; move it to a folder of your own, see
+[Where to put it](../README.md#where-to-put-it). A copy built by hand, of
+a version that isn't a release's or a build of main's, never updates;
+its **Updates** items say "development build". How the download is
+checked is in
+[SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md).
+
 ## Update and uninstall
 
-To update, choose **Quit**, extract the new zip into the same folder and
-replace the files; if you extract it elsewhere, click **Start with MSFS**
-again in the new copy. The new copy updates the plugin in MSFS's
-Community folder when MSFS is closed, or as soon as it closes, see
+To update by hand, e.g. with **Updates** off, choose **Quit**, extract
+the new zip into the same folder and replace the files; if you extract
+it elsewhere, click **Start with MSFS** again in the new copy. The new
+copy updates the plugin in MSFS's Community folder when MSFS is closed,
+or as soon as it closes, see
 [Plugin updates and turning routes off](routes.md#plugin-updates-and-turning-routes-off).
 
 To uninstall, untick **Start with MSFS** (if it reads "set up differently",
@@ -219,8 +289,10 @@ every start, also MSFS's:
   editor, also for the options without an item, e.g. `com=COM11`.
 
 Changes in the menu to the tablet and the traffic apply at once, and the
-SimBrief user at the next import. Everything else, and changes to the
-file by hand, apply once SkyDemonConnect starts again: choose **Quit**
+SimBrief user at the next import. [**Updates**](#updates), a menu of its
+own, keeps its choice in the settings too, as `updates=unstable` or
+`updates=off`, and applies it at once. Everything else, and changes to
+the file by hand, apply once SkyDemonConnect starts again: choose **Quit**
 and start it, or restart MSFS if MSFS starts it; the balloon says so.
 With traffic off in the settings, SkyDemonConnect still asks MSFS for
 it, and drops it, so that it can turn it on without a restart.
@@ -229,12 +301,13 @@ The settings are in `%LOCALAPPDATA%\SkyDemonConnect\settings.txt`, one
 option a line as on the command line but without the dash, e.g.
 `udp=127.0.0.1,192.168.1.23` or `no-traffic=true`, for any option that
 **Start with MSFS** saves: `-udp`, `-com`, `-baud`, `-no-xatt`,
-`-no-traffic`, `-no-route`, `-routes` and `-name`. Lines starting with
-`#` are comments. A line that is wrong, e.g. `baud=9600` without `com`,
-is left out, and the log says why (`settings:`). The SimBrief user and
-the openAIP key keep their own files, `simbrief-user.txt` and
-`openaip-key.txt`, in the same folder. To go back to the defaults,
-delete `settings.txt`; **Open settings file** shows where it is.
+`-no-traffic`, `-no-route`, `-routes`, `-name` and `-updates`. Lines
+starting with `#` are comments. A line that is wrong, e.g. `baud=9600`
+without `com`, is left out, and the log says why (`settings:`). The
+SimBrief user and the openAIP key keep their own files,
+`simbrief-user.txt` and `openaip-key.txt`, in the same folder. To go
+back to the defaults, delete `settings.txt`; **Open settings file** shows
+where it is.
 
 An item is greyed out when this copy was started with its option, e.g.
 "Send to a tablet (-udp given at start)": an option given goes first.
@@ -257,24 +330,26 @@ it saves the option as a setting. An entry in `exe.xml` with options, as
 older versions wrote, still works, its options going first in MSFS's
 copy; the same click moves them into the settings.
 
-| Option          | Default | Meaning                                                                                                                          |
-| --------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `-udp`          | `auto`  | where to send the UDP messages, see below                                                                                        |
-| `-com`          |         | also write NMEA (RMC, GGA, GSA) to a COM port                                                                                    |
-| `-baud`         | 115200  | COM port baud rate (with `-com`)                                                                                                 |
-| `-no-xatt`      | off     | don't send attitude messages                                                                                                     |
-| `-no-traffic`   | off     | don't send the aircraft around yours                                                                                             |
-| `-no-route`     | off     | turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, Save route for MSFS; the plugin isn't installed or updated |
-| `-routes`       |         | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes`                                             |
-| `-name`         | MSFS    | simulator name in the messages, up to 32 ASCII characters, no commas                                                             |
-| `-demo`         | off     | fly a 100 kt circle without MSFS                                                                                                 |
-| `-demo-lat`     | 51.4239 | centre of the demo circle (Leipzig/Halle), with `-demo`                                                                          |
-| `-demo-lon`     | 12.2364 |                                                                                                                                  |
-| `-test-traffic` | off     | three made-up aircraft around yours, instead of MSFS's traffic                                                                   |
-| `-console`      | off     | a console window with a live status line instead of the tray                                                                     |
-| `-quiet`        | off     | with `-console`: no status line                                                                                                  |
-| `-auto`         | off     | used by [**Start with MSFS**](#start-with-msfs): don't add it yourself                                                           |
-| `-version`      |         | show the version                                                                                                                 |
+| Option           | Default  | Meaning                                                                                                                          |
+| ---------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `-udp`           | `auto`   | where to send the UDP messages, see below                                                                                        |
+| `-com`           |          | also write NMEA (RMC, GGA, GSA) to a COM port                                                                                    |
+| `-baud`          | 115200   | COM port baud rate (with `-com`)                                                                                                 |
+| `-no-xatt`       | off      | don't send attitude messages                                                                                                     |
+| `-no-traffic`    | off      | don't send the aircraft around yours                                                                                             |
+| `-no-route`      | off      | turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, Save route for MSFS; the plugin isn't installed or updated |
+| `-routes`        |          | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes`                                             |
+| `-name`          | MSFS     | simulator name in the messages, up to 32 ASCII characters, no commas                                                             |
+| `-updates`       | releases | what SkyDemonConnect [updates itself](#updates) to: `releases`, `unstable` or `off`                                              |
+| `-demo`          | off      | fly a 100 kt circle without MSFS                                                                                                 |
+| `-demo-lat`      | 51.4239  | centre of the demo circle (Leipzig/Halle), with `-demo`                                                                          |
+| `-demo-lon`      | 12.2364  |                                                                                                                                  |
+| `-test-traffic`  | off      | three made-up aircraft around yours, instead of MSFS's traffic                                                                   |
+| `-console`       | off      | a console window with a live status line instead of the tray                                                                     |
+| `-quiet`         | off      | with `-console`: no status line                                                                                                  |
+| `-auto`          | off      | used by [**Start with MSFS**](#start-with-msfs): don't add it yourself                                                           |
+| `-finish-update` |          | used by the [update](#updates) itself: don't add it yourself                                                                     |
+| `-version`       |          | show the version                                                                                                                 |
 
 `-udp` takes comma-separated `host` or `host:port` targets (port 49002 if
 left out). `auto` is this PC and every local network; `-udp=` turns UDP

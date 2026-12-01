@@ -124,12 +124,15 @@ func TestTrayOptions(t *testing.T) {
 		settings:        newLiveSettings(c, t.TempDir(), l),
 	}
 
-	opts := trayOptions(c, r, `C:\SkyDemonConnect\SkyDemonConnect.exe`, `C:\x.log`, l)
+	exe := `C:\SkyDemonConnect\SkyDemonConnect.exe`
+	updates := newAppUpdate(c, exe, r.settings, func() bool { return false }, l)
+	opts := trayOptions(c, r, updates, exe, `C:\x.log`, l)
 
 	if opts.Feed != r.feed || opts.Quit != r.quit || opts.Log != l || !opts.Auto ||
 		opts.Version != version || opts.ExePath != `C:\SkyDemonConnect\SkyDemonConnect.exe` ||
 		opts.LogPath != `C:\x.log` || opts.Settings == nil || opts.OptionsSaved == nil ||
-		opts.SaveOptions == nil || opts.Destinations == nil || opts.PluginInstalled == nil || opts.VATSIM != nil {
+		opts.SaveOptions == nil || opts.Destinations == nil || opts.PluginInstalled == nil || opts.VATSIM != nil ||
+		opts.Updates == nil || opts.Notice == nil || opts.UpdateDue == nil || opts.Started == nil {
 		t.Errorf("options %+v", opts)
 	}
 }

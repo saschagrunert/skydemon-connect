@@ -93,3 +93,66 @@ func TestStartState(t *testing.T) {
 		}
 	}
 }
+
+// The Updates submenu's items are as Settings', from idUpdates, with the
+// channels a choice of one, and a line before Check now.
+func TestUpdatesMenu(t *testing.T) {
+	t.Parallel()
+
+	updates := []Setting{
+		{Text: "Releases", Radio: true},
+		{Text: "Unstable", Radio: true, Checked: true},
+		{Text: "Off", Radio: true},
+		{Text: "Check now", Separate: true},
+	}
+
+	want := []menuItem{
+		{text: "Releases", id: idUpdates, radio: true},
+		{text: "Unstable", id: idUpdates + 1, radio: true, checked: true},
+		{text: "Off", id: idUpdates + 2, radio: true},
+		{text: "Check now", id: idUpdates + 3, separate: true},
+	}
+
+	items := updatesMenu(updates)
+	if !slices.Equal(items, want) {
+		t.Errorf("items %+v\nwant %+v", items, want)
+	}
+
+	first, last, checked, ok := radioGroup(items)
+	if !ok || first != idUpdates || last != idUpdates+2 || checked != idUpdates+1 {
+		t.Errorf("radio group %d %d %d %v", first, last, checked, ok)
+	}
+
+	if s := itemOf(updates, idUpdates+3, idUpdates); s != &updates[3] {
+		t.Errorf("Check now is %+v", s)
+	}
+
+	if s := itemOf(updates, idSettings, idUpdates); s != nil {
+		t.Errorf("a setting's command is %+v", s)
+	}
+
+	// Greyed out, nothing is ticked.
+	for i := range updates {
+		updates[i].Off = "development build"
+	}
+
+	items = updatesMenu(updates)
+	if _, _, _, ok := radioGroup(items); ok || items[0].text != "Releases (development build)" ||
+		!items[3].separate {
+		t.Errorf("greyed out: %+v", items)
+	}
+
+	// The submenu comes after Settings, before Open log.
+	menuItems := menu(&menuState{settings: true, updates: true, hasLog: true})
+
+	i := slices.IndexFunc(menuItems, func(m menuItem) bool { return m.updates })
+	if i < 1 || !menuItems[i-1].settings || menuItems[i].text != updatesText ||
+		menuItems[i+1].id != idLog {
+		t.Errorf("menu %+v", menuItems)
+	}
+
+	menuItems = menu(&menuState{hasLog: true})
+	if slices.ContainsFunc(menuItems, func(m menuItem) bool { return m.updates }) {
+		t.Errorf("Updates without items: %+v", menuItems)
+	}
+}

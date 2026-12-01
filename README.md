@@ -9,7 +9,8 @@ phone. Other simulator bridges usually send one a second, so the aircraft
 jumps.
 
 SkyDemonConnect is a single `.exe` in the system tray, which can start and
-stop with MSFS. It also brings:
+stop with MSFS, and [updates itself](docs/reference.md#updates). It also
+brings:
 
 - [**Traffic:**](docs/reference.md#traffic) the aircraft around you show up
   in SkyDemon.
@@ -292,7 +293,7 @@ SkyDemon, from its `Waypoints` folder; see
 
 [docs/reference.md](docs/reference.md) describes the tray menu, the log,
 starting with MSFS (and adding it to MSFS's `exe.xml` by hand), the demo,
-traffic, all options, sending to a tablet, updating and uninstalling.
+traffic, all options, sending to a tablet, updates and uninstalling.
 [docs/routes.md](docs/routes.md) describes SkyDemon routes in the avionics,
 on VATSIM, in SimBrief and in MSFS's World Map, and
 [docs/names.md](docs/names.md) how the route's points get names. To
@@ -336,6 +337,10 @@ accounts. It sends only this, for the features you use:
   ID, to [SimBrief](https://www.simbrief.com).
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
   SimBrief's dispatch page in your browser with the route, once clicked.
+- Unless **Updates** is off, a minute after it starts and every six
+  hours, its own version, as the user agent, to
+  [GitHub](https://github.com), to ask for a newer one, which it
+  downloads from there, see [Updates](docs/reference.md#updates).
 
 Those services' own privacy policies apply to what they get.
 

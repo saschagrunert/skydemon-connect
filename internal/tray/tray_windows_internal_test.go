@@ -76,6 +76,7 @@ func TestProcsExist(t *testing.T) {
 		procDestroyIcon, procShellNotifyIconW, procCreateDIBSection,
 		procCreateBitmap, procDeleteObject, procChangeWindowMsgFilter, procGetModuleHandleW,
 		procCoInitializeEx, procCoUninitialize, procFindWindowW, procGetWindowThreadProcID,
+		procCheckMenuRadioItem,
 	} {
 		err := p.Find()
 		if err != nil {
@@ -1354,5 +1355,100 @@ func TestChangeSettingQuitting(t *testing.T) {
 
 	if clicked.pending != nil {
 		t.Errorf("balloon %+v", clicked.pending)
+	}
+}
+
+// What the updates tell shows in a balloon of its own once none waits,
+// and the Updates submenu's items change as Settings' do, telling in a
+// balloon of their own.
+func TestUpdatesNotice(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	notices := []string{"Updated to v1.1.0 (Releases).", ""}
+	trayIcon.opts.Notice = func() string {
+		n := notices[0]
+		notices = notices[1:]
+
+		return n
+	}
+
+	trayIcon.refresh()
+	shell.take()
+
+	waiting := balloonText{title: problemTitle, text: "SimConnect.dll not found", flags: niifError}
+	trayIcon.pending = &waiting
+	trayIcon.sayNotice()
+
+	if len(notices) != 2 || *trayIcon.pending != waiting {
+		t.Fatalf("asked while a balloon waits: %q", notices)
+	}
+
+	trayIcon.pending = nil
+	trayIcon.sayNotice()
+
+	title := syscall.UTF16ToString(trayIcon.nid.InfoTitle[:])
+	if got := shell.take(); got != "modify balloon" || title != updatesTitle {
+		t.Errorf("calls %q, balloon %q", got, title)
+	}
+
+	trayIcon.sayNotice()
+
+	if got := shell.take(); got != "" {
+		t.Errorf("said again: %q", got)
+	}
+
+	var changed []string
+
+	trayIcon.updates = []Setting{
+		{Text: "Releases", Radio: true, Change: func(string) (string, error) {
+			changed = append(changed, "releases")
+
+			return "Updates: Releases.", nil
+		}},
+	}
+
+	trayIcon.command(idUpdates)
+
+	if got := trayIcon.pending; !slices.Equal(changed, []string{"releases"}) ||
+		(got != nil && got.title != updatesTitle) {
+		t.Errorf("changed %q, pending %+v", changed, got)
+	}
+}
+
+// An update due quits the tray, but not while a box or the menu is open.
+func TestInstallDue(t *testing.T) {
+	t.Parallel()
+
+	quitting, screen, logs := fakeTray(t)
+
+	asked := 0
+	quitting.opts.UpdateDue = func() bool {
+		asked++
+
+		return true
+	}
+
+	quitting.modal = true
+	quitting.tick()
+
+	if asked != 0 || quitting.quitting {
+		t.Fatalf("asked %d times with a box open", asked)
+	}
+
+	quitting.modal = false
+	quitting.tick()
+
+	if asked != 1 || !quitting.quitting || screen.quits != 1 ||
+		!strings.Contains(logs.String(), "tray: quitting to install an update") {
+		t.Errorf("asked %d, quits %d, log %q", asked, screen.quits, logs)
+	}
+
+	quitting.tick()
+
+	if asked != 1 {
+		t.Errorf("asked again while quitting")
 	}
 }

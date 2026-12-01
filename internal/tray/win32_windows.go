@@ -31,6 +31,7 @@ var (
 	procPostMessageW           = user32.NewProc("PostMessageW")
 	procCreatePopupMenu        = user32.NewProc("CreatePopupMenu")
 	procAppendMenuW            = user32.NewProc("AppendMenuW")
+	procCheckMenuRadioItem     = user32.NewProc("CheckMenuRadioItem")
 	procTrackPopupMenu         = user32.NewProc("TrackPopupMenu")
 	procEndMenu                = user32.NewProc("EndMenu")
 	procDestroyMenu            = user32.NewProc("DestroyMenu")
@@ -89,6 +90,7 @@ const (
 	mfPopup     = 0x010
 	mfChecked   = 0x008
 	mfSeparator = 0x800
+	mfByCommand = 0x000
 
 	tpmRightButton = 0x0002
 	tpmNoNotify    = 0x0080

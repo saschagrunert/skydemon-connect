@@ -253,6 +253,8 @@ type running struct {
 	pluginInstalled func() bool
 	// settings are the settings while the feed runs, for the tray.
 	settings *liveSettings
+	// msfsClosed reports whether the app stops because MSFS closed.
+	msfsClosed func() bool
 }
 
 // simFunc runs the simulator connection: simconnect.Run, or a fake in
@@ -521,6 +523,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		importSimBrief:  imports.start,
 		pluginInstalled: func() bool { return links.installed.Swap(false) },
 		settings:        settings,
+		msfsClosed:      links.msfsClosed,
 	}, nil
 }
 

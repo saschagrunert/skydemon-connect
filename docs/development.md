@@ -142,24 +142,24 @@ the Actions tab if it was.
 
 Once `ci` passed for a push to `main`, the `unstable` workflow publishes
 the zip of `main`'s newest commit as a pre-release, which anyone, and the
-app's updates once it has them, can download without signing in to
-GitHub, as a run's artifacts need. Nobody tried these builds in the sim:
-they are untested.
+app's updates on the Unstable channel, can download without signing in
+to GitHub, as a run's artifacts need. Nobody tried these builds in the
+sim: they are untested.
 
 What it publishes, which the app's updates may rely on:
 
 - **The unstable build** is, of the releases
   `GET /repos/saschagrunert/skydemon-connect/releases` lists whose tag
   starts with `unstable-` and that are pre-releases, the complete one
-  (see below) of the highest version, as the plugin's updates order
-  versions: by the `v*` tag's numbers and pre-release, as semantic
-  versioning does, then by the commits since it; not by the list's order
-  or dates. There may be none, before the first publish or once deleted
-  by hand: then there is nothing to update to. Without signing in,
-  GitHub allows 60 requests an hour from an IP address, shared by all
-  that use it: check rarely, with one request a check. Being a pre-release, it is never
-  GitHub's latest release (`releases/latest`), which stays the newest
-  `v*` release.
+  (see below) of the highest version, as the app's updates
+  (`internal/update`) order versions: by the `v*` tag's numbers and
+  pre-release, as semantic versioning does, then by the commits since
+  it; not by the list's order or dates. There may be none, before the
+  first publish or once deleted by hand: then there is nothing to update
+  to. Without signing in, GitHub allows 60 requests an hour from an IP
+  address, shared by all that use it: check rarely, with one request a
+  check. Being a pre-release, it is never GitHub's latest release
+  (`releases/latest`), which stays the newest `v*` release.
 - **Its tag** is `unstable-<version>`, made at the commit the zip was
   built of and never moved. The version is
   `git describe --tags --match 'v[0-9]*' --long` of the commit, e.g.
