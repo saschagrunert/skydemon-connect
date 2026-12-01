@@ -191,7 +191,7 @@ const maxDepth = 3
 
 // errRoutesFolder is SkyDemon's Routes folder that isn't there or can't
 // be read, as its error says, not a route.
-var errRoutesFolder = errors.New("SkyDemon's routes")
+var errRoutesFolder = errors.New("SkyDemon's Routes folder")
 
 // newest is the .flightplan saved last in dir or the folders below it.
 // dir that can't be listed, also a file, is errRoutesFolder, as one that

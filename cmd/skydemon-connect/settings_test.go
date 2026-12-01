@@ -565,7 +565,7 @@ func TestSettingsNextStart(t *testing.T) {
 
 	dir := t.TempDir()
 
-	check := item(t, s.liveSettings, "SkyDemon's routes folder").Ask.Check
+	check := item(t, s.liveSettings, "SkyDemon's Routes folder").Ask.Check
 
 	err := check("Routes")
 	if !errors.Is(err, errNotFull) {
@@ -577,12 +577,12 @@ func TestSettingsNextStart(t *testing.T) {
 		t.Error("a folder that isn't there was taken")
 	}
 
-	if msg := change(t, s.liveSettings, "SkyDemon's routes folder", dir); msg !=
-		"SkyDemon's routes folder: "+dir+". "+restartText {
+	if msg := change(t, s.liveSettings, "SkyDemon's Routes folder", dir); msg !=
+		"SkyDemon's Routes folder: "+dir+". "+restartText {
 		t.Errorf("folder: %q", msg)
 	}
 
-	if it := item(t, s.liveSettings, "SkyDemon's routes folder"); it.Ask.Text != dir {
+	if it := item(t, s.liveSettings, "SkyDemon's Routes folder"); it.Ask.Text != dir {
 		t.Errorf("folder then: %q", it.Ask.Text)
 	}
 
@@ -672,7 +672,7 @@ func TestSettingsOff(t *testing.T) {
 		{[]string{"-test-traffic"}, "Send traffic", "-test-traffic given at start"},
 		{[]string{"-udp=", "-com", "COM1"}, "Send traffic", "UDP is off"},
 		{[]string{"-no-route"}, "SkyDemon routes", "-no-route given at start"},
-		{[]string{"-routes", routes}, "SkyDemon's routes folder", "-routes given at start"},
+		{[]string{"-routes", routes}, "SkyDemon's Routes folder", "-routes given at start"},
 		{nil, "Send to a tablet", ""},
 		{[]string{"-auto", "-udp", "192.168.1.23"}, "Send to a tablet", fromEntryText},
 	} {

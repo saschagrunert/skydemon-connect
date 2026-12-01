@@ -200,7 +200,7 @@ every start, also MSFS's:
   PC and every local network again (`auto`). It applies at once.
 - **Send traffic** turns the [traffic](#traffic) off and on, at once.
 - **SkyDemon routes** turns the [routes](routes.md) off and on, and
-  **SkyDemon's routes folder…** sets the folder SkyDemon saves them to,
+  **SkyDemon's Routes folder…** sets the folder SkyDemon saves them to,
   as `-routes` does; empty, it is SkyDemon's own.
 - **SimBrief user…** sets the user that
   [Import latest SimBrief plan](routes.md#importing-from-simbrief)

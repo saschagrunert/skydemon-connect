@@ -177,7 +177,7 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 	}
 
 	if err != nil {
-		s.log.Printf("simbrief: SkyDemon's routes: %v", err)
+		s.log.Printf("simbrief: SkyDemon's Routes folder: %v", err)
 
 		return "SkyDemon's Routes folder isn't there: " + sentence(err) +
 			" Save a route in SkyDemon once, or set the folder in Settings.", true
