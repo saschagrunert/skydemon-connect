@@ -439,9 +439,16 @@ balance into the aircraft, also one with a G1000:
 The app then reads back what the aircraft holds and says so: some aircraft,
 e.g. with their own tablet for fuel and payload, keep theirs and take none.
 Fuel planned for an aircraft without tanks the app can find isn't loaded,
-which it says too. The EFB's own Mass and Balance page doesn't show
-weights set this way, a known shortcoming of MSFS 2024, though the
-aircraft flies with them.
+which it says too. Below, while that message shows in the flight, until
+the next Load, other loads planned or the flight's end, it shows what the
+aircraft weighs now and its maximum, e.g. "The aircraft now weighs 1121 of
+1200 kg", in red above the maximum.
+
+MSFS 2024's own EFB app **Mass and balance** plans with its own seat
+occupants, e.g. 170 lb on each front seat, and still shows them after a
+Load, which doesn't set them; its total mass and its fuel follow what the
+aircraft holds, as does the line of what it weighs above. Its **LOAD
+AIRCRAFT** puts its own plan into the aircraft, in place of SkyDemon's.
 
 Below the fuel and payload the page lists where the SkyDemon aircraft the
 route is planned with and the aircraft in the sim differ, so that a
