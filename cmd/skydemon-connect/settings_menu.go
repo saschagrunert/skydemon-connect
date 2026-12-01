@@ -305,13 +305,13 @@ func (s *liveSettings) routesItem(now *config) tray.Setting {
 	}
 }
 
-// folderItem is SkyDemon's routes folder…, from the next start.
+// folderItem is SkyDemon's Routes folder…, from the next start.
 func (s *liveSettings) folderItem(values map[string]string) tray.Setting {
 	return tray.Setting{
-		Text: "SkyDemon's routes folder…",
+		Text: "SkyDemon's Routes folder…",
 		Off:  s.off("routes"),
 		Ask: &tray.Ask{
-			Title: "SkyDemon's routes folder",
+			Title: "SkyDemon's Routes folder",
 			Prompt: "The folder SkyDemon saves its routes to, as a full path, e.g. " +
 				`D:\SkyDemon\Routes. Leave it empty for SkyDemon's own, ` +
 				`SkyDemon\Routes in Documents.`,
@@ -329,7 +329,7 @@ func (s *liveSettings) folderItem(values map[string]string) tray.Setting {
 				where = text
 			}
 
-			return whenText("SkyDemon's routes folder: "+where, text == s.started.routes), nil
+			return whenText("SkyDemon's Routes folder: "+where, text == s.started.routes), nil
 		},
 	}
 }

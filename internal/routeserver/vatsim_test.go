@@ -772,7 +772,7 @@ func TestVATSIMNoFolder(t *testing.T) {
 	rec := request(t, s, http.MethodPost, coui, file())
 	if rec.Code != http.StatusServiceUnavailable || browser.count() != 0 ||
 		rec.Body.String() != "SkyDemon's Routes folder not found\n" ||
-		!strings.Contains(out.String(), "route: SkyDemon's routes: ") ||
+		!strings.Contains(out.String(), "route: SkyDemon's Routes folder: ") ||
 		!strings.Contains(out.String(), missing) {
 		t.Errorf("%d %q, log:\n%s", rec.Code, rec.Body.String(), out)
 	}

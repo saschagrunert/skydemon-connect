@@ -952,7 +952,7 @@ func TestUnreadableFolder(t *testing.T) {
 		t.Errorf("status %d: %s", rec.Code, rec.Body)
 	}
 
-	if !strings.Contains(out.String(), "route: SkyDemon's routes: open "+dir) {
+	if !strings.Contains(out.String(), "route: SkyDemon's Routes folder: open "+dir) {
 		t.Errorf("log:\n%s", out.String())
 	}
 

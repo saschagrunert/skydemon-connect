@@ -224,7 +224,7 @@ all get the position and the traffic.
 Routes are different: the avionics, VATSIM, SimBrief and MSFS's World Map
 get the route last saved in SkyDemon **on this PC**. SkyDemonConnect reads
 it from `SkyDemon\Routes` in your Documents folder, also when OneDrive
-keeps that folder; **Settings → SkyDemon's routes folder…** in the tray
+keeps that folder; **Settings → SkyDemon's Routes folder…** in the tray
 menu names another one. A route planned on a tablet works once you open
 and save it in SkyDemon on the PC.
 
