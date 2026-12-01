@@ -3,6 +3,7 @@
   "name": "Padova - TrevisoS.Angelo",
   "routeNumber": 2,
   "routeCount": 3,
+  "follows": "9d0b6e2f4a8c1357",
   "points": [
     {
       "lat": 45.395,

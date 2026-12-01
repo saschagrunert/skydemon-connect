@@ -60,8 +60,14 @@ func later() time.Time {
 }
 
 // landed puts the aircraft on the ground at lat, lon, after a flight,
-// since anything before.
+// since anything before, stopped there for a minute.
 func (f *fakeFlight) landed(lat, lon float64) {
+	f.touched(lat, lon, time.Minute)
+}
+
+// touched puts the aircraft on the ground at lat, lon, after a flight,
+// since anything before, stopped there for stopped.
+func (f *fakeFlight) touched(lat, lon float64, stopped time.Duration) {
 	flew := later()
 
 	f.mu.Lock()
@@ -70,9 +76,18 @@ func (f *fakeFlight) landed(lat, lon float64) {
 	f.flight = position.Flight{
 		Sample:     position.Sample{Lat: lat, Lon: lon, GSKnots: 5, OnGround: true},
 		AirborneAt: flew,
+		Stopped:    stopped,
 		Live:       true,
 	}
 	f.ok = true
+}
+
+// stopFor stops the aircraft for stopped.
+func (f *fakeFlight) stopFor(stopped time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.flight.Stopped = stopped
 }
 
 // moved puts the aircraft on the ground at lat, lon without a flight.
@@ -102,7 +117,7 @@ func (f *fakeFlight) fly() {
 	defer f.mu.Unlock()
 
 	f.flight.Sample.OnGround, f.flight.Sample.GSKnots = false, 110
-	f.flight.AirborneAt = flew
+	f.flight.AirborneAt, f.flight.Stopped = flew, 0
 }
 
 // served is the route served to the G1000.
@@ -212,8 +227,113 @@ func TestSeveralRoutes(t *testing.T) {
 
 	there.landed(bautzenLat, bautzenLon)
 
-	if got := served(t, again); got.ID != second.ID {
+	if got := served(t, again); got.ID != second.ID || got.Follows != first.ID {
 		t.Errorf("second again: %+v", got)
+	}
+}
+
+// After landing at the next route's start the route flown stays until
+// the aircraft has stopped there for 20 s, below 30 kt on the ground: a
+// touch and go, a bounced landing or a go-around after touching down,
+// also one slower than 30 kt for a while, changes nothing, for the
+// G1000, the EFB app and the forms alike. Then the next route follows
+// the one flown; started there without a flight, it follows none.
+func TestSeveralRoutesTouchAndGo(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, severalRoutes, time.Now().Add(-time.Hour))
+
+	var flight fakeFlight
+
+	s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
+	s.SetFlight(flight.get)
+	s.SetForms(airports, (&opener{}).open)
+
+	first := served(t, s)
+	if first.Follows != "" {
+		t.Errorf("the first follows %q", first.Follows)
+	}
+
+	// Slower than 30 kt on the ground for less than 20 s, then off again.
+	for _, stopped := range []time.Duration{0, time.Second, 20*time.Second - time.Millisecond} {
+		flight.touched(bautzenLat, bautzenLon, stopped)
+
+		if got := served(t, s); got.ID != first.ID || got.Follows != "" {
+			t.Errorf("stopped for %v: route %d", stopped, got.RouteNumber)
+		}
+
+		if efb := decode(t, get(t, s, routeserver.Addr, "/route", coui)); efb.ID != first.ID {
+			t.Errorf("stopped for %v: route %d for the EFB app", stopped, efb.RouteNumber)
+		}
+
+		form, err := s.VATSIM(time.Now())
+		if err != nil || !strings.Contains(form, "&altitude=2500&") {
+			t.Errorf("stopped for %v: VATSIM's form %s, %v", stopped, form, err)
+		}
+
+		flight.fly()
+
+		if got := served(t, s); got.ID != first.ID {
+			t.Errorf("gone around after %v: route %d", stopped, got.RouteNumber)
+		}
+	}
+
+	// Landed, and stopped: route 2 after 20 s.
+	flight.touched(bautzenLat, bautzenLon, 10*time.Second)
+
+	if got := served(t, s); got.ID != first.ID {
+		t.Errorf("stopped for 10 s: route %d", got.RouteNumber)
+	}
+
+	flight.stopFor(20 * time.Second)
+
+	second := served(t, s)
+	if second.RouteNumber != 2 || second.Follows != first.ID {
+		t.Errorf("stopped for 20 s: route %d, following %q", second.RouteNumber, second.Follows)
+	}
+
+	if efb := decode(t, get(t, s, routeserver.Addr, "/route", coui)); efb.ID != second.ID {
+		t.Errorf("stopped for 20 s: route %d for the EFB app", efb.RouteNumber)
+	}
+
+	// Taken off from there: route 2 is flown, and follows the first still.
+	flight.fly()
+
+	if got := served(t, s); got.ID != second.ID || got.Follows != first.ID {
+		t.Errorf("route 2 flown: route %d, following %q", got.RouteNumber, got.Follows)
+	}
+
+	// Moved to route 1's start: route 1, which follows none.
+	flight.moved(kamenzLat, kamenzLon)
+
+	if got := served(t, s); got.ID != first.ID || got.Follows != "" {
+		t.Errorf("moved to route 1's start: route %d, following %q", got.RouteNumber, got.Follows)
+	}
+
+	// Saved anew, the route served follows none, also the same one.
+	flight.landed(bautzenLat, bautzenLon)
+
+	if got := served(t, s); got.ID != second.ID || got.Follows != first.ID {
+		t.Errorf("landed again: route %d, following %q", got.RouteNumber, got.Follows)
+	}
+
+	copyRoute(t, dir, severalRoutes, time.Now())
+
+	if got := served(t, s); got.ID != second.ID || got.Follows != "" {
+		t.Errorf("saved anew: route %d, following %q", got.RouteNumber, got.Follows)
+	}
+
+	// A flight started at route 2's start: it follows none.
+	other := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
+
+	var there fakeFlight
+
+	other.SetFlight(there.get)
+	there.moved(bautzenLat, bautzenLon)
+
+	if got := served(t, other); got.ID != second.ID || got.Follows != "" {
+		t.Errorf("started at route 2's start: route %d, following %q", got.RouteNumber, got.Follows)
 	}
 }
 
@@ -486,6 +606,52 @@ func TestSeveralRoutesSavedAgain(t *testing.T) {
 
 // A file read again unchanged, as its aircraft changed, keeps the route
 // served, also on the ground away from any start.
+// The file read again unchanged, as its aircraft changed, the next route
+// still follows the one flown.
+func TestSeveralRoutesAircraftChangedFollows(t *testing.T) {
+	t.Parallel()
+
+	docs := t.TempDir()
+	dir, aircraft := filepath.Join(docs, "Routes"), filepath.Join(docs, "Aircraft")
+
+	for _, d := range []string{dir, aircraft} {
+		err := os.Mkdir(d, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	then := time.Now().Add(-time.Hour)
+	file := copyRoute(t, aircraft, "Diamond DA40D (D-EXXX).aircraft", then)
+	copyRoute(t, dir, severalRoutes, then)
+
+	var flight fakeFlight
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s.SetFlight(flight.get)
+
+	flight.moved(kamenzLat, kamenzLon)
+
+	first := served(t, s)
+
+	flight.fly()
+	flight.landed(bautzenLat, bautzenLon)
+
+	if got := served(t, s); got.RouteNumber != 2 || got.Follows != first.ID {
+		t.Fatalf("route %d following %q", got.RouteNumber, got.Follows)
+	}
+
+	err := os.Chtimes(file, then.Add(time.Minute), then.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := served(t, s); got.RouteNumber != 2 || got.Follows != first.ID {
+		t.Errorf("aircraft changed: route %d following %q, want 2 following %q",
+			got.RouteNumber, got.Follows, first.ID)
+	}
+}
+
 func TestSeveralRoutesAircraftChanged(t *testing.T) {
 	t.Parallel()
 
@@ -789,6 +955,142 @@ const (
 	townXML       = "N511500.00 E0141900.00"
 )
 
+// saveRoutes saves the file at path anew with routes in place of its
+// own, a minute later than now.
+func saveRoutes(t *testing.T, path, routes string) {
+	t.Helper()
+
+	b, err := os.ReadFile(path)
+	if err == nil {
+		text := regexp.MustCompile(`(?s)<PrimaryRoute .*</Route>`).
+			ReplaceAllString(string(b), routes)
+		err = os.WriteFile(path, []byte(text), 0o600)
+	}
+
+	later := time.Now().Add(time.Minute)
+	if err == nil {
+		err = os.Chtimes(path, later, later)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Saved anew where the route flown ends, the next route there follows it
+// only unchanged, whether the aircraft had stopped there for 20 s by then
+// or does so after: the avionics have it as it was. The one after that
+// follows the next as ever.
+func TestSeveralRoutesSavedAtTheEndFollows(t *testing.T) {
+	t.Parallel()
+
+	next := routeXML("Route", bautzenXML, rothenburgXML) +
+		routeXML("Route", rothenburgXML, kamenzXML)
+	flown := routeXML("PrimaryRoute", kamenzXML, townXML, bautzenXML) + next
+	changed := routeXML("PrimaryRoute", kamenzXML, rothenburgXML, bautzenXML) + next
+
+	for _, tc := range []struct {
+		name             string
+		routes           string
+		stoppedBefore    bool
+		followsUnchanged bool
+	}{
+		{"unchanged, stopped before", flown, true, true},
+		{"unchanged, stopped after", flown, false, true},
+		{"changed, stopped before", changed, true, false},
+		{"changed, stopped after", changed, false, false},
+	} {
+		dir, path := writeRoutes(t, flown)
+
+		var flight fakeFlight
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+		s.SetFlight(flight.get)
+
+		flight.moved(kamenzLat, kamenzLon)
+
+		first := served(t, s)
+
+		flight.fly()
+
+		stopped := 5 * time.Second
+		if tc.stoppedBefore {
+			stopped = time.Minute
+		}
+
+		flight.touched(bautzenLat, bautzenLon, stopped)
+		saveRoutes(t, path, tc.routes)
+
+		if !tc.stoppedBefore {
+			if got := served(t, s); got.RouteNumber != 1 {
+				t.Errorf("%s: route %d before the 20 s", tc.name, got.RouteNumber)
+			}
+
+			flight.stopFor(20 * time.Second)
+		}
+
+		want := ""
+		if tc.followsUnchanged {
+			want = first.ID
+		}
+
+		second := served(t, s)
+		if second.RouteNumber != 2 || second.Follows != want {
+			t.Errorf("%s: route %d following %q, want 2 following %q",
+				tc.name, second.RouteNumber, second.Follows, want)
+		}
+
+		flight.fly()
+		flight.landed(rothenburgLat, rothenburgLon)
+
+		if got := served(t, s); got.RouteNumber != 3 || got.Follows != second.ID {
+			t.Errorf("%s: then route %d following %q, want 3 following %q",
+				tc.name, got.RouteNumber, got.Follows, second.ID)
+		}
+	}
+}
+
+// Saved changed where the route flown ends, then anew with that route
+// starting elsewhere, the file starts over: the route after the one
+// chosen then follows it as ever.
+func TestSeveralRoutesChangedThenStartedOver(t *testing.T) {
+	t.Parallel()
+
+	next := routeXML("Route", bautzenXML, rothenburgXML) +
+		routeXML("Route", rothenburgXML, kamenzXML)
+	dir, path := writeRoutes(t, routeXML("PrimaryRoute", kamenzXML, townXML, bautzenXML)+next)
+
+	var flight fakeFlight
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s.SetFlight(flight.get)
+
+	flight.moved(kamenzLat, kamenzLon)
+	served(t, s)
+	flight.fly()
+	flight.touched(bautzenLat, bautzenLon, 5*time.Second)
+	saveRoutes(t, path, routeXML("PrimaryRoute", kamenzXML, rothenburgXML, bautzenXML)+next)
+
+	if got := served(t, s); got.RouteNumber != 1 {
+		t.Fatalf("changed: route %d", got.RouteNumber)
+	}
+
+	saveRoutes(t, path, routeXML("PrimaryRoute", townXML, bautzenXML)+next)
+
+	second := served(t, s)
+	if second.RouteNumber != 2 || second.Follows != "" {
+		t.Fatalf("started over: route %d following %q", second.RouteNumber, second.Follows)
+	}
+
+	flight.fly()
+	flight.landed(rothenburgLat, rothenburgLon)
+
+	if got := served(t, s); got.RouteNumber != 3 || got.Follows != second.ID {
+		t.Errorf("then route %d following %q, want 3 following %q",
+			got.RouteNumber, got.Follows, second.ID)
+	}
+}
+
 // Two circuits at Kamenz, then a flight to Bautzen: each circuit is
 // served until it was flown, the flight after the second.
 func TestSeveralRoutesCircuits(t *testing.T) {
@@ -914,8 +1216,9 @@ func TestSeveralRoutesCircuitSavedAgain(t *testing.T) {
 
 	flight.landed(kamenzLat, kamenzLon)
 
-	if got := served(t, s); got.RouteNumber != 1 {
-		t.Fatalf("route %d at the start", got.RouteNumber)
+	first := served(t, s)
+	if first.RouteNumber != 1 {
+		t.Fatalf("route %d at the start", first.RouteNumber)
 	}
 
 	flight.fly()
@@ -928,7 +1231,9 @@ func TestSeveralRoutesCircuitSavedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := served(t, s); got.RouteNumber != 2 {
-		t.Errorf("circuit flown, saved again: route %d, want 2", got.RouteNumber)
+	// The next one, after the circuit flown.
+	if got := served(t, s); got.RouteNumber != 2 || got.Follows != first.ID {
+		t.Errorf("circuit flown, saved again: route %d following %q, want 2 following %q",
+			got.RouteNumber, got.Follows, first.ID)
 	}
 }

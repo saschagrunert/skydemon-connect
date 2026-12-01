@@ -293,3 +293,28 @@ func TestNearestAirport(t *testing.T) {
 		t.Error("an airport out of none")
 	}
 }
+
+// SimDuration is the sim's time of a real one at the sample's rate, the
+// real one where the sample has none the sim runs at.
+func TestSimDuration(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		rate float64
+		want time.Duration
+	}{
+		{0, 4 * time.Second},
+		{1, 4 * time.Second},
+		{0.25, time.Second},
+		{2, 8 * time.Second},
+		{128, 512 * time.Second},
+		{129, 4 * time.Second},
+		{-1, 4 * time.Second},
+		{math.NaN(), 4 * time.Second},
+	} {
+		s := position.Sample{SimRate: tc.rate}
+		if got := s.SimDuration(4 * time.Second); got != tc.want {
+			t.Errorf("rate %v: %v, want %v", tc.rate, got, tc.want)
+		}
+	}
+}

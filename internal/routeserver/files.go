@@ -128,10 +128,7 @@ func (s *Server) newestLocked() *loaded {
 func (s *Server) loadLocked(f file, changed bool) {
 	before := s.err
 
-	got := shown{route: s.route, reason: s.reason}
-	if s.held != nil {
-		got = *s.held
-	}
+	got := s.shownLocked()
 
 	s.held = nil
 	skipped := s.readLocked(f)

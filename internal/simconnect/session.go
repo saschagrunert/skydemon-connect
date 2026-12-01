@@ -236,16 +236,10 @@ func session(ctx context.Context, l *log.Logger, open opener, h Handlers) (bool,
 		d.sends.record(c, "add "+v.name)
 	}
 
-	// The Sim event tells a flight from the menus, where a sim that sends
-	// no frames would otherwise look paused. Not verified against a real
-	// MSFS 2024: should it not send it, the session is live from its OPEN
-	// on.
-	err = c.subscribe(eventSim, "Sim")
+	err = subscribe(c, &d.sends)
 	if err != nil {
-		return false, fmt.Errorf("subscribe Sim: %w", err)
+		return false, err
 	}
-
-	d.sends.record(c, "subscribe Sim")
 
 	err = c.requestData()
 	if err != nil {
@@ -265,6 +259,28 @@ func session(ctx context.Context, l *log.Logger, open opener, h Handlers) (bool,
 	}
 
 	return dispatch(ctx, c, d)
+}
+
+// subscribe asks c for the system events, noting the calls in s. The Sim
+// event tells a flight from the menus, where a sim that sends no frames
+// would otherwise look paused; Pause_EX1 whether the sim is paused, the
+// active pause too, which the Sim event doesn't tell, see Handlers.Paused.
+// Neither is verified against a real MSFS 2024: without Sim, the session
+// is live from its OPEN on; without Pause_EX1, the sim counts as running.
+func subscribe(c conn, s *sends) error {
+	for _, event := range []struct {
+		id   uint32
+		name string
+	}{{eventSim, "Sim"}, {eventPause, "Pause_EX1"}} {
+		err := c.subscribe(event.id, event.name)
+		if err != nil {
+			return fmt.Errorf("subscribe %s: %w", event.name, err)
+		}
+
+		s.record(c, "subscribe "+event.name)
+	}
+
+	return nil
 }
 
 // callRequestData names requestData's calls in the log.

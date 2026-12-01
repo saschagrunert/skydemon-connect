@@ -457,6 +457,47 @@ func TestSessionEndQuits(t *testing.T) {
 	}
 }
 
+// The sim's pause reaches the feed: the aircraft's time stopped doesn't
+// count meanwhile.
+func TestStartFeedPaused(t *testing.T) {
+	t.Parallel()
+
+	conn := testutil.ListenUDP(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		done := make(chan struct{})
+		sim := func(ctx context.Context, _ *log.Logger, h simconnect.Handlers) {
+			stopped := position.Sample{Lat: 51, Lon: 12, OnGround: true}
+
+			h.Connected(true)
+			h.Live(true)
+			h.Update(stopped)
+			h.Paused(true)
+
+			for range 10 {
+				time.Sleep(time.Second)
+				h.Update(stopped)
+			}
+
+			close(done)
+			<-ctx.Done()
+		}
+
+		r, err := startFeed(t.Context(), flags(t, "-udp", conn.LocalAddr().String()),
+			input{sim: sim}, testutil.Log(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.stop()
+
+		<-done
+
+		if got, _ := r.feed.Flight(); got.Stopped != 0 {
+			t.Errorf("paused, stopped for %v", got.Stopped)
+		}
+	})
+}
+
 func TestStartFeedQuit(t *testing.T) {
 	t.Parallel()
 

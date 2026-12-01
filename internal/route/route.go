@@ -153,9 +153,15 @@ type Route struct {
 	// RouteCount how many the file holds: SkyDemon saves a plan with
 	// several landings as several routes in one file, one for each
 	// flight. 1 of 1 for most.
-	RouteNumber int     `json:"routeNumber"`
-	RouteCount  int     `json:"routeCount"`
-	Points      []Point `json:"points"`
+	RouteNumber int `json:"routeNumber"`
+	RouteCount  int `json:"routeCount"`
+	// Follows is the ID of the route before this one in its file when
+	// this one is served as the next flight, once the aircraft flew that
+	// one and stopped at this one's start: the route plugin then replaces
+	// that route, with the procedures the pilot added, by this one
+	// without asking. "" otherwise.
+	Follows string  `json:"follows"`
+	Points  []Point `json:"points"`
 	// SavedAt is when the route was saved, as its file's modification
 	// time, in milliseconds since 1970: the plugins tell by it a route
 	// saved before the flight from one saved during it.

@@ -36,6 +36,10 @@ type Handlers struct {
 	// a menu or loading. It starts as false, so the first call is
 	// Live(true). An active pause (the Pause key) is expected to stay live.
 	Live func(live bool)
+	// Paused is called with each Pause_EX1 event with whether the sim is
+	// paused, the active pause too, see pausedFlags. A session's end, see
+	// Connected, ends its pause. Nil: not told.
+	Paused func(paused bool)
 	// Ended is called when a session that had connected ends: the sim
 	// closed or crashed.
 	Ended func()
@@ -161,6 +165,7 @@ func simVars() [numVars]simVar {
 		varPitch:    float64Var("PLANE PITCH DEGREES", unitDegrees), // MSFS: nose down positive
 		varBank:     float64Var("PLANE BANK DEGREES", unitDegrees),  // MSFS: left bank positive
 		varOnGround: float64Var("SIM ON GROUND", "bool"),
+		varSimRate:  float64Var("SIMULATION RATE", "number"),
 	}
 }
 
@@ -175,6 +180,7 @@ const (
 	varPitch
 	varBank
 	varOnGround
+	varSimRate
 
 	numVars
 )
@@ -200,6 +206,7 @@ func toSample(v *[numVars]float64) position.Sample {
 		Pitch:       -v[varPitch],
 		Roll:        -v[varBank],
 		OnGround:    v[varOnGround] != 0,
+		SimRate:     v[varSimRate],
 	}
 }
 

@@ -107,6 +107,27 @@ func exceptionCode(code uint32) string {
 // after subscribing.
 const eventSim = 1
 
+// eventPause is the client event ID of the "Pause_EX1" system event: its
+// dwData the pause's flags, 0 for none, else e.g. 4 for the active
+// pause, sent on every change.
+const eventPause = 2
+
+// The Pause_EX1 flags that stop the user's aircraft's time, as
+// SimConnect.h names them: PAUSE_STATE_FLAG_PAUSE, the full pause,
+// PAUSE_STATE_FLAG_PAUSE_WITH_SOUND, FSX's, and
+// PAUSE_STATE_FLAG_ACTIVE_PAUSE. PAUSE_STATE_FLAG_SIM_PAUSE (8), which
+// the SDK describes as pausing the user's sim while the rest runs, is
+// left out: what sets it in MSFS 2024 isn't known, e.g. its menus, which
+// the Sim event tells already, and should it stay set, the time stopped
+// would count only once the aircraft moved or after the feed's longest
+// pause, see feed.Feed.SetPaused.
+const (
+	pauseFull      = 1
+	pauseWithSound = 2
+	pauseActive    = 4
+	pausedFlags    = pauseFull | pauseWithSound | pauseActive
+)
+
 // dispatcher handles the messages of one session and keeps what they told
 // so far.
 type dispatcher struct {
@@ -123,6 +144,8 @@ type dispatcher struct {
 	liveAt time.Time
 	// simKnown is set once a Sim event came.
 	simKnown bool
+	// pauseFlags are those of the last Pause_EX1 event, 0 before one.
+	pauseFlags uint32
 	// connected is set by OPEN: the sim answered.
 	connected bool
 	// stopped is set while the Sim event reports no flight running: the
@@ -250,8 +273,30 @@ func (d *dispatcher) data(buf []byte) {
 
 // event handles a SIMCONNECT_RECV_EVENT.
 func (d *dispatcher) event(buf []byte) {
-	if len(buf) >= eventMinSize && binary.LittleEndian.Uint32(buf[eventIDOffset:]) == eventSim {
-		d.sim(binary.LittleEndian.Uint32(buf[eventDataOffset:]) != 0)
+	if len(buf) < eventMinSize {
+		return
+	}
+
+	data := binary.LittleEndian.Uint32(buf[eventDataOffset:])
+
+	switch binary.LittleEndian.Uint32(buf[eventIDOffset:]) {
+	case eventSim:
+		d.sim(data != 0)
+	case eventPause:
+		d.pause(data)
+	}
+}
+
+// pause logs a change of the Pause_EX1 flags, and tells Paused whether
+// they stop the aircraft's time, see pausedFlags.
+func (d *dispatcher) pause(flags uint32) {
+	if flags != d.pauseFlags {
+		d.log.Printf("simconnect: pause flags %d", flags)
+		d.pauseFlags = flags
+	}
+
+	if d.h.Paused != nil {
+		d.h.Paused(flags&pausedFlags != 0)
 	}
 }
 

@@ -48,6 +48,24 @@ type Sample struct {
 	// OnGround is whether the aircraft is on the ground, as the sim's SIM
 	// ON GROUND says: which route of several to serve, see routeserver.
 	OnGround bool
+	// SimRate is how fast the sim runs, as its SIMULATION RATE says: 1 in
+	// real time, 0.5 at half the speed. 0 where it doesn't say, as for
+	// real time: see SimDuration.
+	SimRate float64
+}
+
+// maxSimRate is the fastest the sim runs, 128 times real time: a rate
+// above is none.
+const maxSimRate = 128
+
+// SimDuration is how much time of the sim's d of real time is at the
+// sample's rate, see SimRate: d itself without a rate.
+func (s *Sample) SimDuration(d time.Duration) time.Duration {
+	if !(s.SimRate > 0 && s.SimRate <= maxSimRate) {
+		return d
+	}
+
+	return time.Duration(float64(d) * s.SimRate)
 }
 
 // TaxiKnots is the ground speed below which an aircraft on the ground
@@ -62,6 +80,13 @@ const TaxiKnots = 30
 type Flight struct {
 	Sample     Sample
 	AirborneAt time.Time
+	// Stopped is how much of the sim's time the aircraft has been on the
+	// ground below TaxiKnots without a break, since the sim last went
+	// live: 0 while it isn't, and in the Esc menu; a pause, also the
+	// active one, doesn't count. A landing that ends the flight stays so;
+	// a touch and go, or a go-around after touching down, doesn't for
+	// long.
+	Stopped time.Duration
 	// Live is whether Sample is current: not while the sim's Esc menu
 	// holds the flight, Sample then the last before it.
 	Live bool

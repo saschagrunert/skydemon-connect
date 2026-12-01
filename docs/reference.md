@@ -66,7 +66,9 @@ In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
 During an active pause (the Pause key) the last position keeps being
 sent, standing still once MSFS's frames stop changing. Whether MSFS 2024
 counts its Esc menu as a menu or as a pause is not verified yet; the log
-says which (`simconnect: no flight running` or nothing).
+says which (`simconnect: no flight running`, or
+`simconnect: pause flags N` with MSFS's Pause_EX1 flags, e.g. 4 for the
+active pause, at each change).
 
 ## Log
 
