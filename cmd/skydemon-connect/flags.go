@@ -148,7 +148,7 @@ func parseFlags(args []string) (config, string, error) {
 	}
 
 	if err != nil {
-		return c, err.Error() + "\n\nRun with -help to see the options.", fmt.Errorf(
+		return c, err.Error() + "\n\n" + optionsHint, fmt.Errorf(
 			"parse flags: %w",
 			err,
 		)
@@ -201,10 +201,9 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.quiet, localFlag("quiet"), false, "with -console: no status line")
 	fs.BoolVar(&c.console, localFlag("console"), false, "show a console instead of the tray icon")
 	fs.BoolVar(&c.auto, localFlag("auto"), false,
-		`started by MSFS (exe.xml): no welcome balloon; wait up to `+
-			strconv.Itoa(int(instanceWait/time.Second))+` s for another copy to end;`+
-			` "already running", a wrong option or a failed start logged rather than shown,`+
-			" while a log can be written; exit when MSFS closes")
+		"used by Start with MSFS; don't add it yourself. No welcome balloon; wait up to "+
+			strconv.Itoa(int(instanceWait/time.Second))+" s for another copy to end; "+
+			"errors logged rather than shown, while a log can be written; exit when MSFS closes")
 	fs.BoolVar(&c.version, localFlag("version"), false, "show the version and exit")
 
 	return local
@@ -290,6 +289,12 @@ func isInt(fs *flag.FlagSet, name string) bool {
 
 	return isInt
 }
+
+// optionsHint follows a wrong option: a shortcut's Target is no place for
+// -help, whose box the pilot would have to find first. The path is as
+// Explorer shows it in the zip.
+const optionsHint = `The options are explained in docs\reference.md (section Options), ` +
+	"in the zip and at github.com/saschagrunert/skydemon-connect."
 
 // helpIntro starts -help: where options go, and where they are explained.
 const helpIntro = "SkyDemonConnect options. Add them after the exe in a shortcut's " +

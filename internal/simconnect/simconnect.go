@@ -54,6 +54,8 @@ var (
 	errVCRuntime = errors.New("SimConnect.dll can't be loaded: " +
 		"install the Microsoft Visual C++ runtime (vc_redist.x64.exe)")
 	errNot64Bit = errors.New("SimConnect.dll is not the 64-bit one from the MSFS 2024 SDK")
+	errBlocked  = errors.New("SimConnect.dll blocked by Windows (e.g. Smart App Control): " +
+		"see Windows warnings in the README")
 	errCantLoad = errors.New("SimConnect.dll can't be loaded, see the log")
 	errOldDLL   = errors.New("SimConnect.dll lacks functions: use the one from the MSFS 2024 SDK")
 )
@@ -62,6 +64,13 @@ var (
 const (
 	errModNotFound  = 126 // a DLL it imports, e.g. the VC++ runtime, is missing
 	errBadExeFormat = 193 // not a 64-bit DLL
+	// ERROR_INVALID_IMAGE_HASH: code integrity refused its signature;
+	// ERROR_ACCESS_DISABLED_BY_POLICY: a software restriction policy or
+	// AppLocker; ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION: App Control,
+	// which Smart App Control is.
+	errInvalidImageHash = 577
+	errDisabledByPolicy = 1260
+	errIntegrityPolicy  = 4551
 )
 
 // setupError is a problem the user must fix: user is what they are told,
@@ -81,6 +90,10 @@ func loadFailure(err error) error {
 		return errVCRuntime
 	case errors.Is(err, syscall.Errno(errBadExeFormat)):
 		return errNot64Bit
+	case errors.Is(err, syscall.Errno(errIntegrityPolicy)),
+		errors.Is(err, syscall.Errno(errDisabledByPolicy)),
+		errors.Is(err, syscall.Errno(errInvalidImageHash)):
+		return errBlocked
 	}
 
 	return errCantLoad

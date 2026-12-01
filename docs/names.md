@@ -63,14 +63,14 @@ name of no others but numbers. The log lists each point named and how
 far openAIP's position was from SkyDemon's. The ICAO codes and the
 navaids' identifiers, not the idents made short, also go in
 [VATSIM's form](routes.md#filing-on-vatsim) and
-[SimBrief's page](routes.md#planning-in-simbrief).
+[SimBrief's dispatch page](routes.md#planning-in-simbrief).
 
 In the G1000, the G3000 and the G3X Touch, a point the sim has no
 facility for becomes a user waypoint
 named by its ident instead of `VRP01` and the like, with a digit added
 where two would be the same, e.g. `E2`, and so does the position the EFB
 app sends to other avionics; airports, navaids and waypoints the sim has
-stay the sim's. The EFB app's log shows the name in full below each
+stay the sim's. The EFB app's pilot log shows the name in full below each
 point, with `Names: © openAIP (www.openaip.net), CC BY-NC 4.0` below the
 legs.
 
@@ -92,8 +92,9 @@ So the idents depend on when the route came: the G1000 and the EFB app
 each keep those they first got for a route, e.g. `VRP01` and the like when
 the names came later, for as long as the route stays the same in the
 flight, the EFB app while it stays the newest route, also when loaded or
-sent again. The EFB app's log shows the full names below as they come. As
-each asks on its own, the two may differ where names came in between.
+sent again. The EFB app's pilot log shows the full names below as they
+come. As each asks on its own, the two may differ where names came in
+between.
 When not all names came, e.g. offline, SkyDemonConnect asks again once
 openAIP lets it, a minute later at the earliest, else after 5 minutes.
 
@@ -183,11 +184,12 @@ their letters too where the name has no others but numbers, e.g.
 [openAIP's](#names-from-openaip): the town's user waypoint is named by it,
 with a digit added where two would be the same. The ident is no official
 code, so [VATSIM's form](routes.md#filing-on-vatsim) and [SimBrief's
-page](routes.md#planning-in-simbrief) keep the town's coordinates. The log
-lists each town named, how far GeoNames' place was from SkyDemon's point
-and which list it is from. The EFB app's log shows the name below the
-point, with `Town names: © GeoNames (geonames.org), CC BY 4.0` below the
-legs, after openAIP's credit when it names other points.
+dispatch page](routes.md#planning-in-simbrief) keep the town's
+coordinates. The log lists each town named, how far GeoNames' place was
+from SkyDemon's point and which list it is from. The EFB app's pilot log
+shows the name below the point, with
+`Town names: © GeoNames (geonames.org), CC BY 4.0` below the legs, after
+openAIP's credit when it names other points.
 
 ### The countries' places
 
@@ -210,7 +212,7 @@ under the same route. openAIP's names don't wait for GeoNames' list, nor
 GeoNames' for openAIP's data, and a route saved meanwhile gets both as
 they come. So the first time a country is flown in, a town may
 show the bundled list's name, or `TWN01`, at first, and the village's
-name in the EFB app's log a few seconds later; as with openAIP's, the
+name in the EFB app's pilot log a few seconds later; as with openAIP's, the
 G1000 and the EFB app keep the idents they first got for a route. Once
 the list is kept, the route has the village's names from its first
 answer on. A route without towns fetches nothing.
@@ -282,17 +284,17 @@ you made in the G1000 stay as they are. An identifier that is also a
 real ICAO code or navaid identifier, e.g. `EDAC`, may make the G1000's
 Direct-To list both, while the flight plan has yours. The ident is no
 official code, so [VATSIM's form](routes.md#filing-on-vatsim) and
-[SimBrief's page](routes.md#planning-in-simbrief) keep the point's coordinates.
-The EFB app's log shows the name below the point, without a credit: the
-names are yours.
+[SimBrief's dispatch page](routes.md#planning-in-simbrief) keep the
+point's coordinates. The EFB app's pilot log shows the name below the
+point, without a credit: the names are yours.
 
 The names come as the route is read, with its first answer, also without
 an openAIP key or a network, and don't make it a new route. Should
 SkyDemon write its file of user waypoints only after the route was
 saved, e.g. for one just added or renamed, the route gets the name once
-the file is written: the EFB app's log shows it, while the G1000 and the
-EFB app keep the idents they first got for a route, as with openAIP's
-names. The log says at the start
+the file is written: the EFB app's pilot log shows it, while the G1000
+and the EFB app keep the idents they first got for a route, as with
+openAIP's names. The log says at the start
 `route: names of your user waypoints in SkyDemon on`, with how many it
 read of which file, or `off` and why, e.g. no folder, and for each route
 which point is which of your user waypoints and how far it was, or how

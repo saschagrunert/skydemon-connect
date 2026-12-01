@@ -16,7 +16,7 @@ how to build it in
 | grey, with a ring | waiting for MSFS: not running, loading or in its menu                     |
 | red, with a cross | a problem, e.g. `SimConnect.dll` missing; hover for details               |
 
-A right-click on the icon opens the menu, e.g.:
+Clicking the icon opens the menu, e.g.:
 
 ```text
 SkyDemonConnect v0.5.0
@@ -144,14 +144,17 @@ Every aircraft and helicopter MSFS simulates within 30 NM is sent to
 SkyDemon once a second, whoever created it: MSFS's own AI and live
 traffic, and traffic injectors such as BeyondATC or FSLTL. When there are
 more than 50, it sends the airborne ones first, then those moving on the
-ground, then the parked ones, each nearest first, up to 50. Whether MSFS
-2024 hands out multiplayer aircraft this way is not verified yet. The
-label is the aircraft's ATC ID as MSFS shows it, for airliners mostly the
-registration rather than the flight number, or `T` and its made-up ICAO
-address without one. Aircraft labelled `AS-GEN`, MSFS's generic AI models,
-are left out, as they exist only in your sim, not on VATSIM or IVAO.
-Traffic goes over UDP only, as NMEA on `-com` has no traffic sentences,
-and so does `-test-traffic`. `-no-traffic` turns it off.
+ground, then the parked ones, each nearest first, up to 50. VATSIM
+traffic from vPilot shows up too, as vPilot adds its aircraft to MSFS
+like an injector; MSFS's own multiplayer traffic is not verified yet.
+SkyDemon shows helicopters like aeroplanes: ForeFlight's traffic message
+has no field for the kind of aircraft. The label is the aircraft's ATC
+ID as MSFS shows it, for airliners mostly the registration rather than
+the flight number, or `T` and its made-up ICAO address without one.
+Aircraft labelled `AS-GEN`, MSFS's generic AI models, are left out, as
+they exist only in your sim, not on VATSIM or IVAO. Traffic goes over
+UDP only, as NMEA on `-com` has no traffic sentences, and so does
+`-test-traffic`. `-no-traffic` turns it off.
 
 ## Update and uninstall
 
@@ -208,7 +211,7 @@ ticked instead, the entry already has the option.
 | `-test-traffic` | off     | three made-up aircraft around yours, instead of MSFS's traffic                       |
 | `-console`      | off     | a console window with a live status line instead of the tray                         |
 | `-quiet`        | off     | with `-console`: no status line                                                      |
-| `-auto`         | off     | for `exe.xml`: no welcome; waits for a copy ending; logs errors; exits with MSFS     |
+| `-auto`         | off     | used by [**Start with MSFS**](#start-with-msfs): don't add it yourself               |
 | `-version`      |         | show the version                                                                     |
 
 `-udp` takes comma-separated `host` or `host:port` targets (port 49002 if

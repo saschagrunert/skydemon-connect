@@ -260,6 +260,8 @@ func trayOptions(c *config, r *running, exe, logPath string, l *log.Logger) *tra
 		ExePath:      exe,
 		Log:          l,
 		Auto:         c.auto,
+
+		PluginInstalled: r.pluginInstalled,
 	}
 }
 

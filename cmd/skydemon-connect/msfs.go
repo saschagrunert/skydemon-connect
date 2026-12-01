@@ -18,7 +18,7 @@ const (
 	// msfsNoAirportsText follows msfsSavedText while the sim's airports
 	// aren't known, and an aerodrome is a user waypoint for it.
 	msfsNoAirportsText = " Its aerodromes are user waypoints until MSFS gives its airports: " +
-		"start a flight in MSFS once, then save again."
+		"start a flight in MSFS once, then click Save route for MSFS again."
 )
 
 // msfsPlansDir is where Save route for MSFS saves the flight plans:

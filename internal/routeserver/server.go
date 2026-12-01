@@ -131,6 +131,8 @@ type Server struct {
 	// nil without.
 	plugin   string
 	updating func() bool
+	// defaultDir: dir is SkyDemon's own, see SetDefaultFolder.
+	defaultDir bool
 	// writeTimeout is RunOn's, see the constant; shorter in tests.
 	writeTimeout time.Duration
 	// airports and open are SetForms', nil without.
@@ -316,6 +318,15 @@ func notFound(w http.ResponseWriter, reason string) {
 // the plugin's ID, and the log says so. Call it before serving.
 func (s *Server) SetUpdating(updating func() bool) {
 	s.updating = updating
+}
+
+// SetDefaultFolder tells the server that its folder is SkyDemon's own,
+// not one given with -routes: while it is missing, no route was saved on
+// this PC yet, e.g. by a pilot who plans on a tablet only, which the
+// plugins then aren't told as a problem; the log still names the folder,
+// and the forms still fail with it. Call it before serving.
+func (s *Server) SetDefaultFolder() {
+	s.defaultDir = true
 }
 
 // httpServer is the server RunOn serves with. net/http's own errors,

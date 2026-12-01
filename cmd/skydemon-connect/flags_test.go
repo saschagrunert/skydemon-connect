@@ -32,7 +32,7 @@ func TestParseFlags(t *testing.T) {
 	_, usage, err := parseFlags([]string{"-hz", "10"}) // removed: always 30 Hz
 	if err == nil || !errors.Is(err, errUnknown) ||
 		!strings.HasPrefix(usage, "unknown option -hz\n") ||
-		!strings.HasSuffix(usage, "Run with -help to see the options.") {
+		!strings.HasSuffix(usage, "\n\n"+optionsHint) {
 		t.Errorf("unknown flag: %v, usage %q", err, usage)
 	}
 
@@ -152,7 +152,7 @@ func TestParseFlagsValidates(t *testing.T) {
 		_, usage, err := parseFlags(tc.args)
 		if !errors.Is(err, tc.want) ||
 			!strings.Contains(strings.SplitN(usage, "\n", 2)[0], tc.want.Error()) ||
-			!strings.Contains(usage, "-help") {
+			!strings.HasSuffix(usage, optionsHint) {
 			t.Errorf("%v: %v, usage %q", tc.args, err, usage)
 		}
 	}

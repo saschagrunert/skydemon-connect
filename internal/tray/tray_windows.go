@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
@@ -77,6 +78,11 @@ type Options struct {
 	Log *log.Logger
 	// Auto: started by MSFS; no welcome balloon.
 	Auto bool
+	// PluginInstalled, if set, reports once that SkyDemonConnect's MSFS
+	// plugin was installed while MSFS ran, which loads it only at its
+	// next start: a balloon then says to restart MSFS. Asked once a
+	// second, after the welcome.
+	PluginInstalled func() bool
 	// msfs are the exe.xml files "Start with MSFS" edits, set by tests;
 	// nil finds them each time, so that an MSFS installed meanwhile is
 	// seen.
@@ -149,6 +155,11 @@ type tray struct {
 	// e.g. after it failed with the icon there.
 	pending *balloonText
 	retried int
+	// shownAt is when the last balloon was shown. restartDue: the plugin
+	// was installed while MSFS ran, and the balloon saying to restart
+	// MSFS waits for the others, see sayRestart.
+	shownAt    time.Time
+	restartDue bool
 	// modal: a message box or the menu is open; tray clicks are ignored
 	// and notes held until it is closed, so that the menu can't run a
 	// second command meanwhile, nor a box open inside the menu's loop,
@@ -218,7 +229,7 @@ func Run(opts *Options) error {
 
 	// No greeting when MSFS started the app, nor before a problem balloon.
 	if !opts.Auto && t.status.last != feed.Failed {
-		t.balloon(welcomeTitle, welcomeText, niifInfo)
+		t.balloon(welcomeTitle, t.welcome(), niifInfo)
 	}
 
 	return t.loop()
@@ -622,7 +633,7 @@ func (t *tray) balloon(title, text string, flags uint32) {
 	copyUTF16(t.nid.Info[:], text)
 
 	if t.added && t.shell(nimModify, nifInfo) {
-		t.pending = nil
+		t.pending, t.shownAt = nil, time.Now()
 
 		return
 	}
@@ -983,7 +994,47 @@ func (t *tray) tick() {
 		t.quit()
 	default:
 		t.refresh()
+		t.sayRestart()
 	}
+}
+
+// welcome is the welcome balloon's text: with the plugin installed
+// already, also that MSFS needs a restart, which a balloon of its own
+// right after would replace.
+func (t *tray) welcome() string {
+	if t.pluginInstalled() {
+		return welcomeRestartText
+	}
+
+	return welcomeText
+}
+
+// pluginInstalled reports, once, whether the plugin was installed while
+// MSFS ran.
+func (t *tray) pluginInstalled() bool {
+	return t.opts.PluginInstalled != nil && t.opts.PluginInstalled()
+}
+
+// restartGap is how long a balloon is left before the one saying to
+// restart MSFS replaces it.
+const restartGap = 10 * time.Second
+
+// sayRestart says to restart MSFS once the plugin was installed while it
+// ran, as a balloon of its own, without taking another's place: not
+// while one waits for the icon, nor while there is a problem, whose
+// balloon matters more, nor within restartGap of the last one shown.
+func (t *tray) sayRestart() {
+	if t.pluginInstalled() {
+		t.restartDue = true
+	}
+
+	if !t.restartDue || t.pending != nil || t.status.last == feed.Failed ||
+		time.Since(t.shownAt) < restartGap {
+		return
+	}
+
+	t.restartDue = false
+	t.balloon(restartTitle, restartText, niifInfo)
 }
 
 // wndProc is the window procedure. Run creates the window once per

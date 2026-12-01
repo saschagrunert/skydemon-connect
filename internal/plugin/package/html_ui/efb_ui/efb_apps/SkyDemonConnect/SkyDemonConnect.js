@@ -336,10 +336,11 @@
   }
 
   // What the MFD and the EFB app say while SkyDemonConnect doesn't answer,
-  // as when it doesn't run or runs with -no-route, or answers with an
-  // error.
+  // as when it doesn't run, runs with -no-route or can't listen, or answers
+  // with an error. Most pilots need to start it, and Start with MSFS then
+  // starts it from the next time on.
   const NO_ANSWER_TEXT =
-    "SkyDemonConnect isn't answering: start it (or drop -no-route)";
+    "SkyDemonConnect isn't answering: start it, and tick Start with MSFS";
   const ERROR_ANSWER_TEXT =
     "SkyDemonConnect answers with an error: see SkyDemonConnect.log";
 
@@ -2671,7 +2672,7 @@
         this.status.set(
           reason
             ? "SkyDemonConnect: " + reason
-            : "No route saved in SkyDemon yet",
+            : "No SkyDemon route on this PC yet: save one in SkyDemon on the PC",
         );
         return;
       }
@@ -3902,7 +3903,7 @@
     ".skydemon-connect .sdc-buttons .sdc-button { padding: 10px 20px;" +
     " margin: 0 12px 12px 0; }" +
     ".skydemon-connect .sdc-button { padding: 10px 28px; border-radius: 8px;" +
-    " background: #00a0e0; color: white; white-space: nowrap; }" +
+    " background: #0078c0; color: white; white-space: nowrap; }" +
     ".skydemon-connect table { border-collapse: collapse; }" +
     ".skydemon-connect td { padding: 4px 24px 4px 0; }" +
     ".skydemon-connect .sdc-legs td:not(:first-child) { text-align: right; }" +
@@ -4010,7 +4011,7 @@
             F.buildComponent(
               "div",
               null,
-              "Opens VATSIM's flight plan form or SimBrief's planner," +
+              "Opens VATSIM's flight plan form or SimBrief's dispatch page," +
                 " filled in with the route, in the PC's browser, not here:" +
                 " in VR, take the headset off to go on there. SimBrief" +
                 " needs your own account.",

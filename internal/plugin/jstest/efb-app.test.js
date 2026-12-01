@@ -1922,7 +1922,7 @@ test("Sender: no answer, an error and SkyDemonConnect's reason for no route", as
   assert.equal(await s.pollOnce(), 30000);
   assert.equal(
     s.status.get(),
-    "SkyDemonConnect isn't answering: start it (or drop -no-route)",
+    "SkyDemonConnect isn't answering: start it, and tick Start with MSFS",
   );
   net.fetch = () => Promise.resolve(response(500));
   assert.equal(await s.pollOnce(), 30000);
@@ -1932,17 +1932,22 @@ test("Sender: no answer, an error and SkyDemonConnect's reason for no route", as
   );
   net.fetch = () =>
     Promise.resolve(
-      response(404, { reason: "SkyDemon's Routes folder not found" }),
+      response(404, {
+        reason: "SkyDemon's Routes folder can't be read: see the log",
+      }),
     );
   assert.equal(await s.pollOnce(), 3000);
   assert.equal(
     s.status.get(),
-    "SkyDemonConnect: SkyDemon's Routes folder not found",
+    "SkyDemonConnect: SkyDemon's Routes folder can't be read: see the log",
   );
   // An older SkyDemonConnect says no reason.
   net.fetch = () => Promise.resolve(response(404));
   await s.pollOnce();
-  assert.equal(s.status.get(), "No route saved in SkyDemon yet");
+  assert.equal(
+    s.status.get(),
+    "No SkyDemon route on this PC yet: save one in SkyDemon on the PC",
+  );
 });
 
 test("Sender: an update says once to quit MSFS while it waits, else to restart", async () => {

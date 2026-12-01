@@ -95,7 +95,7 @@ func (s *Server) newestLocked() *loaded {
 		}
 
 		s.err, s.route, s.read, s.aircraft = err, nil, file{}, aircraftState{}
-		s.reason, s.held = reasonFor("", err), nil
+		s.reason, s.held = s.folderReason(err), nil
 
 		return nil
 	}
@@ -173,6 +173,16 @@ func reasonFor(path string, err error) string {
 	default:
 		return "SkyDemon's Routes folder can't be read: see the log"
 	}
+}
+
+// folderReason is reasonFor the routes folder's err, for the plugins: ""
+// for SkyDemon's own folder that isn't there, see SetDefaultFolder.
+func (s *Server) folderReason(err error) string {
+	if s.defaultDir && errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+
+	return reasonFor("", err)
 }
 
 // maxDepth is how deep below dir routes are looked for: SkyDemon's route

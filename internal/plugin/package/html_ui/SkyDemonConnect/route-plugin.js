@@ -492,10 +492,11 @@
   }
 
   // What the MFD and the EFB app say while SkyDemonConnect doesn't answer,
-  // as when it doesn't run or runs with -no-route, or answers with an
-  // error.
+  // as when it doesn't run, runs with -no-route or can't listen, or answers
+  // with an error. Most pilots need to start it, and Start with MSFS then
+  // starts it from the next time on.
   const NO_ANSWER_TEXT =
-    "SkyDemonConnect isn't answering: start it (or drop -no-route)";
+    "SkyDemonConnect isn't answering: start it, and tick Start with MSFS";
   const ERROR_ANSWER_TEXT =
     "SkyDemonConnect answers with an error: see SkyDemonConnect.log";
 
@@ -1210,9 +1211,9 @@
    * plan once the new route is, and those it doesn't reuse are removed,
    * see keepUsers. One the Direct-To flight plan still goes to is left
    * alone, as the v2 loader does its own: the leg gets the next number of
-   * its kind free instead, which the EFB's log doesn't show, or one named
-   * by openAIP, GeoNames or SkyDemon its name with a digit added, see
-   * namedIdent.
+   * its kind free instead, which the EFB's pilot log doesn't show, or one
+   * named by openAIP, GeoNames or SkyDemon its name with a digit added,
+   * see namedIdent.
    */
   function userFacilities(fms, plan, scope) {
     const inUse = directToIcaos(fms);
@@ -2282,7 +2283,7 @@
           name +
             " starts " +
             Math.round(fromStart / METERS_PER_NM) +
-            " NM away: save it again to load it",
+            " NM away: save it again in SkyDemon",
         );
         return;
       }

@@ -1009,3 +1009,83 @@ func TestBalloonRetriedWhileSending(t *testing.T) {
 		t.Errorf("balloon sent %d times, want %d", got, maxBalloonRetries+1)
 	}
 }
+
+// A plugin installed while MSFS runs makes a tick say to restart MSFS,
+// once, without taking another balloon's place: not within restartGap of
+// the last one shown, nor while one waits for the icon or there is a
+// problem.
+func TestPluginInstalledBalloon(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	var installed atomic.Bool
+
+	installed.Store(true)
+
+	trayIcon.opts.PluginInstalled = func() bool { return installed.Swap(false) }
+
+	trayIcon.refresh()
+	trayIcon.balloon(welcomeTitle, welcomeText, niifInfo)
+	shell.take()
+
+	trayIcon.tick()
+
+	if got := shell.take(); got != "" || !trayIcon.restartDue {
+		t.Fatalf("the welcome replaced at once: calls %q", got)
+	}
+
+	waiting := balloonText{title: problemTitle, text: "SimConnect.dll not found", flags: niifError}
+	trayIcon.pending, trayIcon.shownAt = &waiting, time.Now().Add(-restartGap)
+	trayIcon.sayRestart()
+
+	if got := shell.take(); got != "" || trayIcon.pending == nil || *trayIcon.pending != waiting {
+		t.Fatalf("a balloon waiting replaced: calls %q, pending %+v", got, trayIcon.pending)
+	}
+
+	trayIcon.pending = nil
+	trayIcon.status.last = feed.Failed
+	trayIcon.sayRestart()
+
+	if got := shell.take(); got != "" {
+		t.Fatalf("said during a problem: %q", got)
+	}
+
+	trayIcon.status.last = feed.Waiting
+	trayIcon.sayRestart()
+
+	title := syscall.UTF16ToString(trayIcon.nid.InfoTitle[:])
+	if got := shell.take(); got != "modify balloon" || title != restartTitle ||
+		trayIcon.restartDue {
+		t.Fatalf("calls %q, balloon %q", got, title)
+	}
+
+	trayIcon.shownAt = time.Now().Add(-restartGap)
+	trayIcon.tick()
+
+	if got := shell.take(); got != "" {
+		t.Errorf("said twice: %q", got)
+	}
+}
+
+// The welcome says to restart MSFS too when the plugin was installed
+// already, and only then.
+func TestWelcomeWithRestart(t *testing.T) {
+	t.Parallel()
+
+	installed := true
+	trayIcon := &tray{opts: Options{PluginInstalled: func() bool {
+		was := installed
+		installed = false
+
+		return was
+	}}}
+
+	first := trayIcon.welcome()
+	second := trayIcon.welcome()
+
+	if first != welcomeRestartText || second != welcomeText {
+		t.Errorf("welcome %q, then %q", first, second)
+	}
+}
