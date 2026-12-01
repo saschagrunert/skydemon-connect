@@ -23,21 +23,10 @@ To report a security problem, don't describe it in an issue: see
 
 ## Building and testing
 
+The exe builds from any OS: `make build`, `make test`, `make lint` and
+`make verify-format` cover most changes.
 [Build, test and release](docs/development.md#build-test-and-release)
-describes what each target needs. In short, from any OS:
-
-| Command              | What it does                                                 |
-| -------------------- | ------------------------------------------------------------ |
-| `make build`         | builds `build/SkyDemonConnect.exe`, cross-compiled           |
-| `make test`          | runs the tests with the race detector, and `make test-js`    |
-| `make test-js`       | checks the plugin's JavaScript with node and runs its tests  |
-| `make lint`          | runs the pinned golangci-lint, for the host and Windows      |
-| `make lint-js`       | checks the plugin's JavaScript and its tests with ESLint     |
-| `make verify-format` | checks the Markdown, YAML, JSON and JavaScript with Prettier |
-| `make format`        | formats them                                                 |
-| `make demo`          | flies the demo circle in a console, without MSFS             |
-| `make bundle`        | builds the release zip with `SimConnect.dll`                 |
-| `make help`          | lists all targets                                            |
+lists the targets and what each needs; `make help` lists all of them.
 
 The Makefile uses the Go of go.mod's `toolchain` line. The root module has
 no dependencies; please keep it that way. CI also checks spelling with

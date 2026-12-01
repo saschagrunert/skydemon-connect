@@ -14,12 +14,9 @@ stop with MSFS. It also brings:
 - [**Traffic:**](docs/reference.md#traffic) the aircraft around you show up
   in SkyDemon.
 - **Your route in the avionics:** the route you save in SkyDemon loads into
-  the [G1000](docs/routes.md#the-g1000), the
-  [G3000](docs/routes.md#the-g3000), the
-  [G3X Touch](docs/routes.md#the-g3x-touch), the
-  [TDS GTNXi](docs/routes.md#tds-gtnxi), or
-  [other avionics through the EFB](docs/routes.md#other-avionics), e.g.
-  the GNS 430.
+  the G1000, the G3000, the G3X Touch, the TDS GTNXi, or other avionics
+  through the EFB, e.g. the GNS 430. See
+  [which aircraft get the route](#which-aircraft-get-the-route).
 - [**A pilot log in the EFB:**](docs/routes.md#the-efb-app) the route
   with live times and block times in flight. It also loads the route's
   [fuel and payload](docs/routes.md#fuel-and-payload).
@@ -49,7 +46,7 @@ Which simulators, SkyDemon devices and aircraft work: see
 3. Extract it (right-click → Extract All) to a folder of its own in your
    profile, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into
    Downloads. See [Where to put it](#where-to-put-it).
-4. Start `SkyDemonConnect.exe`. Windows may warn you first, above all
+4. Start `SkyDemonConnect.exe`. Windows may warn you first, especially
    when it isn't signed: see [Windows warnings](#windows-warnings).
 5. If MSFS was already running, restart it once: MSFS loads
    SkyDemonConnect's route plugin and EFB app only when it starts.
@@ -67,17 +64,20 @@ Which simulators, SkyDemon devices and aircraft work: see
 
 - **Signed or not**: a signed exe has a Digital Signatures tab, naming the
   signer, in its Properties (right-click it); an unsigned one has none.
-- **SmartScreen** may ask first, above all when the exe isn't signed:
+- **SmartScreen** may ask first, especially when the exe isn't signed:
   choose More info → Run anyway. Unblocking the zip, see
   [Checking the download](#checking-the-download), avoids that.
-- **Smart App Control** on Windows 11 blocks unsigned apps, and judges the
-  DLLs they load too, such as Microsoft's `SimConnect.dll`. A signed exe
-  gets past it for the exe's part; if it still blocks SkyDemonConnect, or
-  for an unsigned exe, the only way around it is to turn it off (Windows
-  Security → App & browser control). Recent Windows 11 updates let you
-  turn it back on there; on older ones, only reinstalling Windows does.
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
   only sends, and listens only for its route plugin and EFB app on this PC.
+
+> [!WARNING]
+> **Smart App Control** on Windows 11 blocks unsigned apps, and also
+> judges the DLLs they load, such as Microsoft's `SimConnect.dll`. A
+> signed exe gets past it for the exe's part. If it still blocks
+> SkyDemonConnect, or the exe isn't signed, the only way around it is to
+> turn it off (Windows Security → App & browser control). Recent Windows
+> 11 updates let you turn it back on there; on older ones, only
+> reinstalling Windows does.
 
 ### Checking the download
 
@@ -121,8 +121,8 @@ Elsewhere and in flight it works differently, see
 A tablet or phone on the same Wi-Fi as the PC gets the positions without
 any setup.
 
-If it gets nothing, e.g. as your router doesn't pass broadcasts to Wi-Fi,
-send to the tablet directly. Choose **Quit** and start the exe in
+If it gets nothing, e.g. because your router doesn't pass broadcasts to
+Wi-Fi, send to the tablet directly. Choose **Quit** and start the exe in
 PowerShell with the tablet's address, e.g. `192.168.1.23`, and this PC's:
 `.\SkyDemonConnect.exe -udp "127.0.0.1:49002,192.168.1.23:49002"`. How
 this works, what to avoid and how to keep it when MSFS starts
@@ -133,13 +133,12 @@ and [Options](docs/reference.md#options).
 
 **Open log** shows where positions go and what happened with MSFS. When
 you [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
-attach the log it opens, usually `SkyDemonConnect.log`. A copy that MSFS
-starts can't start with a wrong option in `exe.xml`, from inside the
-zip, or when another copy still runs after 15 seconds; it then logs why
-to a `SkyDemonConnect.<number>.log` next to the exe (or in
-`%LOCALAPPDATA%\SkyDemonConnect`). Any other start waits up to 3
-seconds for a copy still ending, usually long enough for one just
-quit.
+attach the log it opens, usually `SkyDemonConnect.log`. If MSFS starts
+SkyDemonConnect and it can't run (a wrong option in `exe.xml`, the exe
+still in the zip, or another copy still running after 15 seconds), it
+writes why to `SkyDemonConnect.<number>.log` next to the exe instead, or
+in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
+[Log](docs/reference.md#log).
 
 - **`SimConnect.dll` not found:** keep it next to the exe, as in the zip,
   and don't run the exe from inside the zip. Without one there, the SDK
@@ -163,16 +162,21 @@ quit.
   other simulator bridge, so that SkyDemon gets one feed only. A firewall
   in other security software, e.g. an antivirus suite, may block what
   SkyDemonConnect sends: allow `SkyDemonConnect.exe` there.
-- **The G1000 doesn't get the route:** if MSFS hasn't restarted since
-  SkyDemonConnect first started, restart it once. The aircraft needs the
-  G1000 NXi, and the route must be saved in SkyDemon on this PC. On the
-  ground, it loads by itself only within 5 NM of the route's start, and
-  the MFD asks first over a flight plan typed in or of another tool;
-  elsewhere, only a route saved during the flight is offered, and the MFD
-  asks first. For one saved before the flight the MFD says so: save it
-  again to have it offered. **Open log**'s `route:` lines say where
-  routes go and what happened to the plugin; `-no-route` turns routes
-  off. See [The G1000](docs/routes.md#the-g1000).
+- **The G1000, G3000 or G3X Touch doesn't get the route:** if MSFS hasn't
+  restarted since SkyDemonConnect first started, restart it once. The
+  aircraft needs one of the avionics in
+  [Which aircraft get the route?](#which-aircraft-get-the-route), and the
+  route must be saved in SkyDemon on this PC. On the ground, it loads by
+  itself only within 5 NM of the route's start, and the avionics ask
+  first over a flight plan typed in or from another tool. Elsewhere, only
+  a route saved during the flight is offered, after asking. For one saved
+  before the flight the avionics say so: save it again to have it
+  offered. **Open log**'s `route:` lines say where routes go and what
+  happened to the plugin; `-no-route` turns routes off. See
+  [The G1000](docs/routes.md#the-g1000),
+  [the G3000](docs/routes.md#the-g3000) and
+  [the G3X Touch](docs/routes.md#the-g3x-touch), which with a GNS or GTN
+  as its navigator gets the route from the EFB app instead.
 - **The EFB app isn't there:** if MSFS hasn't restarted since
   SkyDemonConnect first started, restart it once: MSFS loads the app only
   when it starts. On the EFB it is the app **SkyDemonConnect**, in every
@@ -218,26 +222,27 @@ tablet works once you open and save it in SkyDemon on the PC.
 
 ### Which aircraft get the route?
 
-- Aircraft with Working Title's
-  [G1000 NXi](docs/routes.md#the-g1000) in MSFS 2024,
-  both its own and the copy of MSFS 2020's that MSFS 2024 carries over: the
-  route loads by itself, with its altitudes.
-- Aircraft with Working Title's [G3000](docs/routes.md#the-g3000) of MSFS
-  2024, e.g. the TBM 930: as with the G1000, with its altitudes; the GTC
-  of the MFD asks.
-- Aircraft with Working Title's
-  [G3X Touch](docs/routes.md#the-g3x-touch) of MSFS 2024: as with the
-  G1000, without altitudes, as its own flight plan has no VNAV; with
-  another navigator, e.g. a GNS 430, the EFB app sends the route instead.
-- The [TDS GTNXi](docs/routes.md#tds-gtnxi): you import the route on the
-  GTN, without altitudes.
-- [Other avionics](docs/routes.md#other-avionics) that take routes from
-  the EFB, e.g. the GNS 430 and 530 of MSFS 2024: the EFB app sends the
-  route, without altitudes per leg.
-- Any aircraft whose avionics load the flight plan of MSFS's World Map:
-  **Save route for MSFS** saves the route as a
-  [flight plan for MSFS](docs/routes.md#flight-plans-for-msfs), which you
-  load in the World Map before the flight.
+| Avionics                                                   | How the route gets there                       | Altitudes    |
+| ---------------------------------------------------------- | ---------------------------------------------- | ------------ |
+| [G1000 NXi](docs/routes.md#the-g1000)                      | by itself near the start, else the MFD asks    | yes          |
+| [G3000](docs/routes.md#the-g3000), e.g. TBM 930            | as the G1000; the GTC asks                     | yes          |
+| [G3X Touch](docs/routes.md#the-g3x-touch)                  | as the G1000; the display asks                 | no           |
+| [TDS GTNXi](docs/routes.md#tds-gtnxi)                      | you import it on the GTN                       | no           |
+| [Other avionics](docs/routes.md#other-avionics)            | the EFB app sends it                           | cruise only  |
+| [MSFS's flight plan](docs/routes.md#flight-plans-for-msfs) | **Save route for MSFS**, load in the World Map | each point's |
+
+- The G1000 NXi is Working Title's, both MSFS 2024's and the copy of
+  MSFS 2020's that MSFS 2024 carries over, e.g. in the DA40. The G3000
+  (also as the G5000) and the G3X Touch are those of MSFS 2024.
+- Away from the start and in flight, the avionics ask **LOAD** or
+  **KEEP** first, see [The G1000](docs/routes.md#the-g1000).
+- The G3X Touch's own flight plan has no VNAV. With a GNS 430 or a GTN as
+  its navigator, the EFB app sends the route to that instead.
+- Other avionics are those that take routes from the EFB, e.g. the GNS
+  430 and 530 of MSFS 2024: the EFB app sends the route by itself near
+  the start, else when you tap **Send to avionics**.
+- MSFS's flight plan, from the World Map, is for aircraft whose avionics
+  take it but none of the above.
 
 The [EFB app's pilot log](docs/routes.md#the-efb-app) works in every
 aircraft.
@@ -261,9 +266,9 @@ SkyDemon, from its `Waypoints` folder; see
 
 ## More
 
-[docs/reference.md](docs/reference.md) describes the tray menu, starting
-with MSFS (and adding it to MSFS's `exe.xml` by hand), the demo, traffic,
-all options, sending to a tablet, updating and uninstalling.
+[docs/reference.md](docs/reference.md) describes the tray menu, the log,
+starting with MSFS (and adding it to MSFS's `exe.xml` by hand), the demo,
+traffic, all options, sending to a tablet, updating and uninstalling.
 [docs/routes.md](docs/routes.md) describes SkyDemon routes in the avionics,
 on VATSIM, in SimBrief and in MSFS's World Map. To build it yourself, see
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md) and
@@ -279,23 +284,23 @@ certificate by [SignPath Foundation](https://signpath.org).
 - Committers and reviewers: [saschagrunert](https://github.com/saschagrunert)
 - Approvers: [saschagrunert](https://github.com/saschagrunert)
 
-Only `SkyDemonConnect.exe` is signed, as the repository's
-[release workflow](.github/workflows/release.yml) builds it from the
-version's tag, and only once an approver approves the release in
-SignPath. `SimConnect.dll` in the zip is Microsoft's, unmodified and not
-signed by this, see [NOTICE.md](NOTICE.md). Releases made before signing
-was set up are not signed.
+Only `SkyDemonConnect.exe` is signed. The repository's
+[release workflow](https://github.com/saschagrunert/skydemon-connect/blob/main/.github/workflows/release.yml)
+builds it from the version's tag, and SignPath signs it only after an
+approver approves the release. `SimConnect.dll` in the zip is
+Microsoft's, unmodified and not signed by this, see
+[NOTICE.md](NOTICE.md). Releases made before signing was set up are not
+signed.
 
-### Privacy policy
+## Privacy policy
 
 SkyDemonConnect collects no personal data, has no telemetry and no
 accounts. It sends only this, for the features you use:
 
 - The aircraft's position and the traffic, to SkyDemon on this PC and on
   [tablets and phones](#tablets-and-phones): by default as a broadcast in
-  every network the PC is in, see
-  [Which networks `auto` covers](docs/reference.md#which-networks-auto-covers),
-  or to the one tablet you set.
+  every network the PC is in, or to the one tablet you set, see
+  [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
 - With an openAIP API key of your own, the route's countries, to
   [openAIP](https://www.openaip.net), see
   [Can the route's points have names?](#can-the-routes-points-have-names)

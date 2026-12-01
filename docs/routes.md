@@ -37,8 +37,10 @@ Behind this are two parts:
 
 - SkyDemonConnect reads the newest `.flightplan` in `SkyDemon\Routes` in
   your Documents folder, where SkyDemon saves routes on the PC (`-routes`
-  for another folder). It hands it out on `http://127.0.0.1:49080/route`,
-  to this PC only, so the firewall doesn't ask. Web pages in a browser are
+  for another folder), or in the folders in it up to two levels down, so
+  routes you sort into folders count too. It hands it out on
+  `http://127.0.0.1:49080/route`, to this PC only, so the firewall
+  doesn't ask. Web pages in a browser are
   refused, but any program on the PC, and any MSFS package (on a `coui://`
   page), can read the route and ask to open VATSIM's form or SimBrief's
   dispatch page, the only pages SkyDemonConnect ever opens. A route
@@ -55,17 +57,16 @@ Behind this are two parts:
   name, or a link to one, is left alone.
 
 After an update of SkyDemonConnect, the plugin is updated when its files or
-its version changed, but not while MSFS runs, as MSFS only reads its
-packages when it starts: it is updated as MSFS closes, also for a
-restart right away, as SkyDemonConnect looks every second, so the new
-plugin runs from the next start on. Until then, where its files changed,
-the MFD and the EFB app say to quit MSFS; a plugin of a version that
-didn't say so yet, as at the first update from one, says to restart MSFS
-instead. Should MSFS still run an older plugin once the new one is
-installed, they say to restart MSFS. Quit SkyDemonConnect while MSFS
-runs, or should the update fail 10 times, as the log says, and the
-update waits until the next time SkyDemonConnect runs and MSFS is closed
-or closes.
+its version changed, but not while MSFS runs, because MSFS only reads its
+packages when it starts. It is updated as MSFS closes, also for a
+restart right away, because SkyDemonConnect looks every second, so the
+new plugin runs from the next start on. Until then, where its files
+changed, the MFD and the EFB app say to quit MSFS; a plugin of a version
+that didn't say so yet, as at the first update from one, says to restart
+MSFS instead. If MSFS still runs an older plugin once the new one is
+installed, they say to restart MSFS. If you quit SkyDemonConnect while
+MSFS runs, or the update fails 10 times (the log says so), the update
+waits until SkyDemonConnect next runs and MSFS is closed or closes.
 
 A plugin of a newer SkyDemonConnect, e.g. of another copy sharing the
 packages folder, is left alone: a pre-release, e.g. `v1.3.0-rc.1`, is
@@ -134,8 +135,9 @@ writing it, is read again 3 seconds later; only should that fail too is
 it said, the route before staying meanwhile. File on VATSIM and Plan in
 SimBrief say meanwhile that the route can't be read.
 
-The route last saved is the folder's newest file by modification time:
-deleting it hands on the one saved before it, as a new route.
+The route last saved is the newest file by modification time, in the
+folder or the folders in it up to two levels down: deleting it hands on
+the one saved before it, as a new route.
 
 SkyDemon saves positions only, no names or airport codes, but what each
 point is. Each of its aerodromes becomes the sim's airport within 1 NM, the
@@ -230,8 +232,8 @@ flight, with the same names of its user waypoints and the same
 altitudes. What differs:
 
 - The plugin runs in the GTC that controls the MFD, on the left: of two
-  GTCs side by side the pilot's. What the G1000's MFD says, that GTC
-  shows, and it asks in its message dialog: **LOAD** or **KEEP**. A
+  GTCs side by side the pilot's. That GTC shows what the G1000's MFD
+  says, and it asks in its message dialog: **LOAD** or **KEEP**. A
   route saved while it asks takes the question over; closing the dialog
   otherwise counts as **KEEP**. Each control mode of the GTC has its own
   dialog: after you change it, e.g. from MFD to PFD, a route saved then
@@ -262,7 +264,7 @@ plugin then does nothing, and the [EFB app](#other-avionics) sends the
 route to the aircraft's avionics, as without the plugin. What differs:
 
 - The plugin runs in the first display, the only one or usually the
-  PFD. What the G1000's MFD says, that display shows, and it asks in the
+  PFD. That display shows what the G1000's MFD says, and it asks in the
   message dialog of its MFD pane, **LOAD** or **KEEP**, which a display
   showing the PFD alone splits for. A route saved while it asks takes
   the question over; closing the dialog otherwise counts as **KEEP**.
@@ -351,10 +353,10 @@ or, after a turn within 2 NM of it, once 3 NM on along the next leg, more
 than an orbit short of it covers, or clearly nearer to that leg, at the
 time it came nearest; so a route that comes back near an earlier leg,
 e.g. a figure of eight or an out-and-back, goes on along the route. More
-than 2 NM off the leg, e.g. after a direct-to, it goes on with a later
+than 2 NM off the leg, e.g. after a Direct-To, it goes on with a later
 leg once the aircraft has tracked along it within 1 NM for 3 NM, which
 an orbit never does. A point the aircraft never came within 2 NM of,
-e.g. one a direct-to left out, has no time, nor has the start for a
+e.g. one a Direct-To left out, has no time, nor has the start for a
 takeoff elsewhere. A route new to the page in the air starts at its nearest
 leg, of those about as near the one the aircraft tracks along, e.g. the
 last on final of a round trip, else the first.
@@ -385,9 +387,9 @@ Known limits of the log:
 ### Other avionics
 
 Avionics without a plugin of their own, such as the GNS 430 and 530 of MSFS
-2024, get the route from the app. It sends the route to the avionics as the
-EFB's **Send to Avionics** does, without the tap, to all of the aircraft's
-avionics that take routes from the EFB:
+2024, get the route from the app. It sends the route to the avionics as
+the button **Send to Avionics** of MSFS's own EFB does, without the tap,
+to all of the aircraft's avionics that take routes from the EFB:
 
 - **On the ground** within 5 NM of the route's start it sends it right away,
   15 seconds after the flight has started, or as soon as you save it. Should
@@ -419,7 +421,7 @@ On the ground, **Load fuel and payload** puts the route's weight and
 balance into the aircraft, also one with a G1000:
 
 - The fuel planned, all tanks together, goes into the aircraft's main and
-  center tanks first, then into its auxiliary, tip and external ones, each
+  centre tanks first, then into its auxiliary, tip and external ones, each
   group spread by the tanks' capacity, up to what they hold. Aircraft with
   MSFS 2024's modular fuel system don't say which tank is which: there it
   is spread over all of them. SkyDemon saves fuel in litres, or in kg for
@@ -467,10 +469,10 @@ with or without the oil and the unusable fuel, or the sim's pounds and
 gallons rounded, differ by that little. Each is compared only where both
 have one, so a route whose aircraft isn't in it nor in SkyDemon's
 `Aircraft` folder gets nothing compared, and an envelope other than one
-of lever arms and masses isn't. Lever arms and the center of gravity
-aren't compared: SkyDemon's and the sim's are from different datums.
-Which loading point goes onto which station the fuel and payload above
-already show.
+of lever arms and masses isn't. Lever arms and the centre of gravity
+aren't compared: SkyDemon's and the sim's are from different datums. The
+fuel and payload above already show which loading point goes onto which
+station.
 
 ## Names from openAIP
 
@@ -521,7 +523,8 @@ ICAO codes and the navaids' identifiers, not the idents made short, also
 go in [VATSIM's form](#filing-on-vatsim) and
 [SimBrief's page](#planning-in-simbrief).
 
-In the G1000, a point the sim has no facility for becomes a user waypoint
+In the G1000, the G3000 and the G3X Touch, a point the sim has no
+facility for becomes a user waypoint
 named by its ident instead of `VRP01` and the like, with a digit added
 where two would be the same, e.g. `E2`, and so does the position the EFB
 app sends to other avionics; airports, navaids and waypoints the sim has
@@ -703,25 +706,24 @@ GeoNames.
 
 ## Names of your user waypoints
 
-SkyDemon's route file has only the position of a point that is one of
-your own user waypoints, so the G1000 would name it `USR01` and the like.
+SkyDemon's route file has only the position of a point that is one of your
+own user waypoints, so the G1000 would name it `USR01` and the like.
 SkyDemon keeps your user waypoints with their names in its `Waypoints`
 folder, `SkyDemon\Waypoints` in your Documents folder, as GPX files whose
-names end in `.userwaypoints.gpx`, e.g.
-`NoSync_SkyDemon Waypoints.userwaypoints.gpx`. SkyDemonConnect reads all
-of them, up to 16 of 8 MiB each, when it starts and again when one is
-saved, added or deleted, or, when one couldn't be read, e.g. an
-online-only OneDrive file while the PC is offline, after a minute, then
-twice as long each time up to 30 minutes. It names each point SkyDemon
-saved as a user waypoint by the one of them nearest to it within 25 m. SkyDemon saves
-the route's positions to a hundredth of a second of arc, the files' to 8
-decimals of a degree, so the two are within a metre; 25 m would still
-hold a position rounded to a whole second. Other points, e.g. a town, a
-reporting point or a point SkyDemon knows no type of, keep their names
-as above, also right at one of your user waypoints. With `-routes`, the
-folder is the `Waypoints` folder beside the nearest folder named `Routes`
-the given one is in, else the one beside the given folder, as for the
-aircraft.
+names end in `.userwaypoints.gpx`, e.g. `NoSync_SkyDemon
+Waypoints.userwaypoints.gpx`. SkyDemonConnect reads all of them, up to 16
+of 8 MiB each, when it starts and again when one is saved, added or
+deleted, or, when one couldn't be read, e.g. an online-only OneDrive file
+while the PC is offline, after a minute, then twice as long each time up
+to 30 minutes. It names each point SkyDemon saved as a user waypoint by
+the one of them nearest to it within 25 m. SkyDemon saves the route's
+positions to a hundredth of a second of arc, the files' to 8 decimals of a
+degree, so the two are within a metre; 25 m would still hold a position
+rounded to a whole second. Other points, e.g. a town, a reporting point or
+a point SkyDemon knows no type of, keep their names as above, also right
+at one of your user waypoints. With `-routes`, the folder is the
+`Waypoints` folder beside the nearest folder named `Routes` the given one
+is in, else the one beside the given folder, as for the aircraft.
 
 A user waypoint gets its name in full, made one line of at most 40
 characters as openAIP's names are, and as its ident its identifier in
@@ -782,9 +784,9 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
   GTN, which may be one of the sim's own, also before openAIP's names
   came. Without either, e.g. for a strip, or before MSFS ever answered,
   it is ZZZZ. The position then goes in DEP/ or DEST/ and, as the form
-  has no field for these, in the remarks. The sim's list of airports is kept in
-  `%LOCALAPPDATA%\SkyDemonConnect` (`airports.gz`, a few hundred KB), so a
-  plan filed at the desk, with MSFS closed, gets the codes of the last
+  has no field for these, in the remarks. The sim's list of airports is
+  kept in `%LOCALAPPDATA%\SkyDemonConnect` (`airports.gz`, a few hundred
+  KB), so a plan filed at the desk, with MSFS closed, gets the codes of the last
   session.
 - **Off blocks:** 15 minutes from now, rounded up to 5 minutes, in UTC,
   with its date as DOF/.
