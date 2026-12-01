@@ -118,6 +118,10 @@ jobs:
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
           github-artifact-id: ${{ needs.build.outputs.artifact-id }}
+          # The exe's product version, which the artifact configuration
+          # requires: build passes the tag to make as VERSION.
+          parameters: |
+            version: "${{ github.ref_name }}"
           wait-for-completion: true
           # An hour for the approval, then the job fails: re-run it.
           wait-for-completion-timeout-in-seconds: 3600
@@ -259,7 +263,8 @@ jobs:
 
           - [Install](${docs}/README.md#install) and [checking the download](${docs}/README.md#checking-the-download)
           - [Questions](${docs}/README.md#questions): MSFS 2020, Store or Steam, SkyDemon devices, aircraft
-          - [All the details](${docs}/docs/reference.md) and [SkyDemon routes in the avionics](${docs}/docs/routes.md)"
+          - [All the details](${docs}/docs/reference.md) and [SkyDemon routes in the avionics](${docs}/docs/routes.md)
+          - [Code signing policy](${docs}/README.md#code-signing-policy) and [privacy policy](${docs}/README.md#privacy-policy)"
           geonames="The towns' names in \`places.bin.gz\` come from GeoNames' \`cities500.zip\` with the SHA-256 \`$GEONAMES_SHA256\`."
           notes+="
 

@@ -271,6 +271,44 @@ on VATSIM, in SimBrief and in MSFS's World Map. To build it yourself, see
 to report a security problem,
 [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md).
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io),
+certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [saschagrunert](https://github.com/saschagrunert)
+- Approvers: [saschagrunert](https://github.com/saschagrunert)
+
+Only `SkyDemonConnect.exe` is signed, as the repository's
+[release workflow](.github/workflows/release.yml) builds it from the
+version's tag, and only once an approver approves the release in
+SignPath. `SimConnect.dll` in the zip is Microsoft's, unmodified and not
+signed by this, see [NOTICE.md](NOTICE.md). Releases made before signing
+was set up are not signed.
+
+### Privacy policy
+
+SkyDemonConnect collects no personal data, has no telemetry and no
+accounts. It sends only this, for the features you use:
+
+- The aircraft's position and the traffic, to SkyDemon on this PC and on
+  [tablets and phones](#tablets-and-phones): by default as a broadcast in
+  every network the PC is in, see
+  [Which networks `auto` covers](docs/reference.md#which-networks-auto-covers),
+  or to the one tablet you set.
+- With an openAIP API key of your own, the route's countries, to
+  [openAIP](https://www.openaip.net), see
+  [Can the route's points have names?](#can-the-routes-points-have-names)
+- For a route with towns, the towns' country codes, to
+  [GeoNames](https://www.geonames.org), to download its lists of those
+  countries.
+- With **Import latest SimBrief plan**, your SimBrief username or pilot
+  ID, to [SimBrief](https://www.simbrief.com).
+- **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's or
+  SimBrief's page in your browser with the route, once clicked.
+
+Those services' own privacy policies apply to what they get.
+
 ## License
 
 [Apache License 2.0](LICENSE). SkyDemonConnect is not affiliated with or
