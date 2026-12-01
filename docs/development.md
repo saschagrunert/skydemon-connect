@@ -127,13 +127,20 @@ environment `signpath`, which GitHub creates on its first use: harmless.
 2. In SignPath, in the organization made for it, create the project for
    this repository and link the trusted build system GitHub.com to it.
 3. Add an artifact configuration to the project. The `build` job uploads
-   the exe as an artifact, which is a zip with the exe at its top:
+   the exe as an artifact, which is a zip with the exe at its top. The
+   Foundation requires the product name and version to be restricted;
+   the `sign` job passes the tag as `version`, which `make` sets as the
+   exe's product version:
 
    ```xml
    <?xml version="1.0" encoding="utf-8"?>
    <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+     <parameters>
+       <parameter name="version" required="true" />
+     </parameters>
      <zip-file>
-       <pe-file path="SkyDemonConnect.exe">
+       <pe-file path="SkyDemonConnect.exe" product-name="SkyDemonConnect"
+                product-version="${version}" original-filename="SkyDemonConnect.exe">
          <authenticode-sign />
        </pe-file>
      </zip-file>
