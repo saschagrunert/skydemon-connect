@@ -231,7 +231,8 @@ func TestAhead(t *testing.T) {
 	}
 }
 
-// The nearest airport within a nautical mile is SkyDemon's aerodrome there;
+// The nearest airport within a nautical mile whose code takes is
+// SkyDemon's aerodrome there, also with one nearer whose code doesn't;
 // only those within 0.1° of latitude are measured, which never leaves out
 // one within the mile, also across the antimeridian.
 func TestNearestAirport(t *testing.T) {
@@ -245,6 +246,8 @@ func TestNearestAirport(t *testing.T) {
 		// Across the antimeridian, on Fiji's Taveuni.
 		{Ident: "NFNM", Lat: -16.6906, Lon: 179.8770},
 		{Ident: "EAST", Lat: -16.6906, Lon: -179.9990},
+		// A heliport 0.4 NM north of EDAC.
+		{Ident: "DE-0123", Lat: 50.9817 + 0.4/60, Lon: 12.5061},
 	}
 
 	for _, tc := range []struct {
@@ -255,6 +258,8 @@ func TestNearestAirport(t *testing.T) {
 		{51.4239 + 0.4/60, 12.2364, "NEAR"},
 		// 0.9 NM north of EDAC: within the mile.
 		{50.9817 + 0.9/60, 12.5061, "EDAC"},
+		// 0.1 NM from the heliport, 0.3 NM from EDAC.
+		{50.9817 + 0.3/60, 12.5061, "EDAC"},
 		// 1.1 NM north: none.
 		{50.9817 + 1.1/60, 12.5061, ""},
 		// 0.2° away in latitude, the same longitude: left out at once.
@@ -264,13 +269,20 @@ func TestNearestAirport(t *testing.T) {
 		{-16.6906, 179.8771, "NFNM"},
 		{0, 0, ""},
 	} {
-		a, ok := position.NearestAirport(airports, tc.lat, tc.lon)
+		a, ok := position.NearestAirport(airports, tc.lat, tc.lon, position.IsIdent)
 		if ok != (tc.want != "") || ok && a.Ident != tc.want {
 			t.Errorf("%v, %v: %+v, %v, want %q", tc.lat, tc.lon, a, ok, tc.want)
 		}
 	}
 
-	if _, ok := position.NearestAirport(nil, 51.4239, 12.2364); ok {
+	anyCode := func(string) bool { return true }
+
+	a, _ := position.NearestAirport(airports, 50.9817+0.3/60, 12.5061, anyCode)
+	if a.Ident != "DE-0123" {
+		t.Errorf("any code: %+v", a)
+	}
+
+	if _, ok := position.NearestAirport(nil, 51.4239, 12.2364, anyCode); ok {
 		t.Error("an airport out of none")
 	}
 }

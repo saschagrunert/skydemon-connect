@@ -154,7 +154,8 @@ in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
   [Tablets and phones](#tablets-and-phones).
 - **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
   administrator, use **Start with MSFS**, so that MSFS starts it the same
-  way.
+  way: a copy you started before, not as administrator, then quits for
+  the one MSFS starts.
 - **The icon is red, with a cross:** hover over it for the problem, or see
   **Open log**.
 - **The icon is green, but SkyDemon shows no position:** in SkyDemon,

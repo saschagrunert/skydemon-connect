@@ -78,6 +78,15 @@ func TestGFP(t *testing.T) {
 		t.Errorf("airports %q", idents)
 	}
 
+	// A heliport by an airport, nearer to SkyDemon's aerodrome, has a code
+	// the GTN doesn't take: the airport is the aerodrome still.
+	r := leipzigHolzdorf(t)
+	heliport := position.Airport{Ident: "DE-0123", Lat: r.Points[0].Lat, Lon: r.Points[0].Lon}
+
+	if plan, _ = gtn.GFP(r, append(simAirports(), heliport)); plan != exported {
+		t.Errorf("with a heliport\n%s", plan)
+	}
+
 	// Without the airports, every point by its position.
 	plan, idents = gtn.GFP(leipzigHolzdorf(t), nil)
 	if strings.Contains(plan, "ED") || idents != nil {

@@ -81,9 +81,12 @@ a wrong option in `exe.xml`: it doesn't start, and says why there, not in
 
 A copy MSFS starts waits up to 15 seconds for one still ending, e.g.
 updating the plugin after MSFS closed, and doesn't start if MSFS closed
-meanwhile. Any other start waits up to 3 seconds, usually long enough for
-one just quit. When a copy can't start, its log says why, not a box,
-unless it can write no log at all.
+meanwhile. With MSFS run as administrator, it first asks a copy that
+isn't, e.g. one you started, to quit, as that one can't reach MSFS, and
+then waits up to 30 seconds for it; a copy in a console window, without
+the tray icon, isn't asked. Any other start waits up to 3 seconds,
+usually long enough for one just quit. When a copy can't start, its log
+says why, not a box, unless it can write no log at all.
 
 ## Start with MSFS
 

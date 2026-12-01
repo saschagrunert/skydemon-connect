@@ -50,6 +50,8 @@ var (
 	procCreateBitmap           = gdi32.NewProc("CreateBitmap")
 	procDeleteObject           = gdi32.NewProc("DeleteObject")
 	procChangeWindowMsgFilter  = user32.NewProc("ChangeWindowMessageFilterEx")
+	procFindWindowW            = user32.NewProc("FindWindowW")
+	procGetWindowThreadProcID  = user32.NewProc("GetWindowThreadProcessId")
 	procGetModuleHandleW       = kernel32.NewProc("GetModuleHandleW")
 	procCoInitializeEx         = ole32.NewProc("CoInitializeEx")
 	procCoUninitialize         = ole32.NewProc("CoUninitialize")

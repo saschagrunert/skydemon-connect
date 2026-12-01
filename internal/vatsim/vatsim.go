@@ -453,8 +453,7 @@ func aerodrome(p flightplan.Point, code string, airports []position.Airport) (st
 			return code, ""
 		}
 
-		if a, ok := position.NearestAirport(airports, p.Lat, p.Lon); ok &&
-			icaoRE.MatchString(a.Ident) {
+		if a, ok := position.NearestAirport(airports, p.Lat, p.Lon, icaoRE.MatchString); ok {
 			return a.Ident, ""
 		}
 	}

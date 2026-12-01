@@ -58,8 +58,8 @@ func TestOpenOutputsNamesOnly(t *testing.T) {
 	}
 }
 
-// What prepare couldn't do is logged as the feed starts, and how long the
-// start waited for another copy.
+// What prepare couldn't do is logged as the feed starts, how long the
+// start waited for another copy, and that it asked that one to quit.
 func TestStartWatchedLogsPrepared(t *testing.T) {
 	t.Parallel()
 
@@ -68,6 +68,7 @@ func TestStartWatchedLogsPrepared(t *testing.T) {
 		c := flags(t, "-udp", "127.0.0.1")
 		c.prepared = errSim
 		c.waited = 3250 * time.Millisecond
+		c.askedOther = true
 
 		r, err := startWatched(t.Context(), c, idleSim, nil, l)
 		if err != nil {
@@ -77,7 +78,8 @@ func TestStartWatchedLogsPrepared(t *testing.T) {
 		r.stop()
 
 		if !strings.Contains(out.String(), "startup: no sim\n") ||
-			!strings.Contains(out.String(), "startup: waited 3.25s for another copy to end\n") {
+			!strings.Contains(out.String(), "startup: waited 3.25s for another copy to end\n") ||
+			!strings.Contains(out.String(), "startup: asked the copy running to quit: ") {
 			t.Errorf("log %q", out.String())
 		}
 	})
@@ -205,7 +207,8 @@ func TestClosedMeanwhile(t *testing.T) {
 }
 
 // othersGone waits for another copy, and tells how long: not at all when
-// none runs.
+// none runs. Given quit, it asks one running to quit first, and none that
+// doesn't run, and waits takeOverWait for one it asked.
 func TestOthersGone(t *testing.T) {
 	t.Parallel()
 
@@ -217,21 +220,70 @@ func TestOthersGone(t *testing.T) {
 			return calls < 3
 		}
 
-		ok, waited := othersGone(ending, time.Minute)
-		if !ok || waited != instancePoll {
-			t.Errorf("ending: %v after %v", ok, waited)
+		ok, waited, asked := othersGone(ending, nil, time.Minute)
+		if !ok || waited != instancePoll || asked {
+			t.Errorf("ending: %v after %v, asked %v", ok, waited, asked)
 		}
 
-		ok, waited = othersGone(func() bool { return false }, time.Minute)
-		if !ok || waited != 0 {
-			t.Errorf("none: %v after %v", ok, waited)
+		quits := 0
+		quit := func() bool {
+			quits++
+
+			return true
 		}
 
-		ok, waited = othersGone(func() bool { return true }, instanceWait)
-		if ok || waited < instanceWait {
-			t.Errorf("running: %v after %v", ok, waited)
+		ok, waited, asked = othersGone(func() bool { return false }, quit, time.Minute)
+		if !ok || waited != 0 || asked || quits != 0 {
+			t.Errorf("none: %v after %v, asked %v, %d times", ok, waited, asked, quits)
+		}
+
+		calls = 0
+
+		ok, waited, asked = othersGone(ending, quit, time.Minute)
+		if !ok || waited != instancePoll || !asked || quits != 1 {
+			t.Errorf("asked: %v after %v, asked %v, %d times", ok, waited, asked, quits)
+		}
+
+		ok, waited, asked = othersGone(func() bool { return true }, nil, instanceWait)
+		if ok || waited < instanceWait || asked {
+			t.Errorf("running: %v after %v, asked %v", ok, waited, asked)
+		}
+
+		// Asked to quit, it gets longer; without a tray to ask, as with
+		// -console, it doesn't.
+		ok, waited, asked = othersGone(func() bool { return true }, quit, instanceWait)
+		if ok || waited < takeOverWait || !asked {
+			t.Errorf("asked, running: %v after %v, asked %v", ok, waited, asked)
+		}
+
+		ok, waited, asked = othersGone(func() bool { return true }, func() bool { return false },
+			instanceWait)
+		if ok || waited < instanceWait || waited >= takeOverWait || asked {
+			t.Errorf("no tray: %v after %v, asked %v", ok, waited, asked)
 		}
 	})
+}
+
+// Only a start by MSFS that runs elevated asks another copy to quit: one
+// unelevated, or not by MSFS, waits only.
+func TestTakeOver(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		auto, elevated, want bool
+	}{
+		{auto: true, elevated: true, want: true},
+		{auto: true, elevated: false, want: false},
+		{auto: false, elevated: true, want: false},
+		{auto: false, elevated: false, want: false},
+	} {
+		elevated := func() bool { return tc.elevated }
+		quit := func() bool { return true }
+
+		if got := takeOver(tc.auto, elevated, quit) != nil; got != tc.want {
+			t.Errorf("auto %v, elevated %v: asks %v", tc.auto, tc.elevated, got)
+		}
+	}
 }
 
 func TestStartDemoEndToEnd(t *testing.T) {

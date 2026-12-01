@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
@@ -84,6 +85,35 @@ type Options struct {
 
 // className is the tray window's class.
 const className = "SkyDemonConnectTray"
+
+// QuitUnelevated asks the copy running, by its tray window, to quit, as
+// Quit would, if it doesn't run elevated, and reports whether it asked:
+// for a copy MSFS run as administrator started, which the one running
+// can't reach. One elevated, or one that can't be told, e.g. without a
+// tray, as with -console, is left be. A copy elevated can post to one
+// that isn't, not the other way round.
+func QuitUnelevated() bool {
+	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(win.UTF16Ptr(className))), 0)
+	if hwnd == 0 {
+		return false
+	}
+
+	var pid uint32
+
+	_, _, _ = procGetWindowThreadProcID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 || int(pid) == os.Getpid() {
+		return false
+	}
+
+	elevated, err := win.ProcessElevated(pid)
+	if err != nil || elevated {
+		return false
+	}
+
+	r, _, _ := procPostMessageW.Call(hwnd, wmClose, 0, 0)
+
+	return r != 0
+}
 
 type tray struct {
 	opts Options

@@ -75,7 +75,7 @@ func TestProcsExist(t *testing.T) {
 		procRegisterWindowMessageW, procGetDpiForWindow, procGetSystemMetricsForDpi,
 		procDestroyIcon, procShellNotifyIconW, procCreateDIBSection,
 		procCreateBitmap, procDeleteObject, procChangeWindowMsgFilter, procGetModuleHandleW,
-		procCoInitializeEx, procCoUninitialize,
+		procCoInitializeEx, procCoUninitialize, procFindWindowW, procGetWindowThreadProcID,
 	} {
 		err := p.Find()
 		if err != nil {

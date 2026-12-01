@@ -288,8 +288,10 @@ listed, restart the GTN: some versions read the folder only when they start.
 The plan has no altitudes: the GTN's format has none.
 
 Each of SkyDemon's aerodromes becomes the sim's airport within 1 NM, as
-for the G1000. The other points stay positions: the GTN gets no navaids or
-waypoints, which would need MSFS's list of all of them.
+for the G1000: the nearest one whose code is only letters and digits, so
+that a heliport with a code such as `DE-0123` next to an airport leaves
+the airport its match. The other points stay positions: the GTN gets no
+navaids or waypoints, which would need MSFS's list of all of them.
 
 The airport codes come from MSFS. SkyDemonConnect asks it for every
 airport of the world once it connects, also without the GTN, for
@@ -514,9 +516,11 @@ The plan holds:
 - every other point as a user waypoint at its position, at the altitude
   of the leg to it, named as the G1000 names its user waypoints: by the
   ident of its name from openAIP, GeoNames or your user waypoints in
-  SkyDemon, e.g. `E` or `NVO`, else by
-  its kind, e.g. `VRP01`, `AD01` for an aerodrome the sim has no airport
-  for, or `TWN01`;
+  SkyDemon, e.g. `E` or `NVO`, with a digit added where another point
+  has it already, e.g. `E2`, and, in the plan only, not in the G1000,
+  where an airport of the plan has it, e.g. `EDKB2`; else by its kind,
+  e.g. `VRP01`, `AD01` for an aerodrome the sim has no airport for, or
+  `TWN01`;
 - the departure and the destination at 0 ft: for an airport the sim
   takes its own elevation; a user waypoint there is written at 0 ft.
 
@@ -564,10 +568,11 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
 - **Departure and destination:** the ICAO code
   [openAIP](names.md#names-from-openaip) has for SkyDemon's first and last
   aerodrome, else the ICAO code of the sim's airport at it, as for the
-  GTN, which may be one of the sim's own, also before openAIP's names
-  came. Without either, e.g. for a strip, or before MSFS ever answered, it
-  is ZZZZ. The position then goes in DEP/ or DEST/ and, as the form has no
-  field for these, in the remarks. The sim's list of airports is kept in
+  GTN but the nearest one with a code of 4 letters, which may be one of
+  the sim's own, also before openAIP's names came. Without either, e.g.
+  for a strip, or before MSFS ever answered, it is ZZZZ. The position
+  then goes in DEP/ or DEST/ and, as the form has no field for these, in
+  the remarks. The sim's list of airports is kept in
   `%LOCALAPPDATA%\SkyDemonConnect` (`airports.gz`, a few hundred KB), so a
   plan filed at the desk, with MSFS closed, gets the codes of the last
   session.

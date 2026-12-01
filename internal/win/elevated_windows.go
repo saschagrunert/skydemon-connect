@@ -1,0 +1,62 @@
+//go:build windows
+
+package win
+
+import (
+	"fmt"
+	"syscall"
+	"unsafe"
+)
+
+// tokenElevation is TOKEN_INFORMATION_CLASS's TokenElevation.
+const tokenElevation = 20
+
+// Elevated reports whether this process runs elevated, as administrator,
+// e.g. started by an MSFS run so; false where that can't be told.
+func Elevated() bool {
+	self, err := syscall.GetCurrentProcess()
+	if err != nil {
+		return false
+	}
+
+	elevated, err := handleElevated(self)
+
+	return err == nil && elevated
+}
+
+// ProcessElevated reports whether process pid runs elevated.
+func ProcessElevated(pid uint32) (bool, error) {
+	const access = 0x1000 // PROCESS_QUERY_LIMITED_INFORMATION
+
+	h, err := syscall.OpenProcess(access, false, pid)
+	if err != nil {
+		return false, fmt.Errorf("open process %d: %w", pid, err)
+	}
+
+	defer func() { _ = syscall.CloseHandle(h) }()
+
+	return handleElevated(h)
+}
+
+// handleElevated reports whether the process of h runs elevated, by its
+// token.
+func handleElevated(h syscall.Handle) (bool, error) {
+	var token syscall.Token
+
+	err := syscall.OpenProcessToken(h, syscall.TOKEN_QUERY, &token)
+	if err != nil {
+		return false, fmt.Errorf("open process token: %w", err)
+	}
+
+	defer func() { _ = token.Close() }()
+
+	var elevation, n uint32
+
+	err = syscall.GetTokenInformation(token, tokenElevation,
+		(*byte)(unsafe.Pointer(&elevation)), uint32(unsafe.Sizeof(elevation)), &n)
+	if err != nil {
+		return false, fmt.Errorf("token elevation: %w", err)
+	}
+
+	return elevation != 0, nil
+}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -110,6 +111,54 @@ func TestOpenAIPNamer(t *testing.T) {
 	_, err := os.Stat(filepath.Join(dir, openAIPCache))
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("cache folder: %v", err)
+	}
+}
+
+// The files of openAIP and GeoNames kept too long are deleted at the
+// start also with their names off: without a key, or without the places.
+func TestNamersPruneOff(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, file string
+		off        func(dir string, l *log.Logger) bool
+	}{
+		{"openAIP", filepath.Join(openAIPCache, "airports_DE.json.gz"), func(dir string, l *log.Logger) bool {
+			return openAIPNamer(dir, env(""), nil, l) == nil
+		}},
+		{"GeoNames", filepath.Join(geoNamesCache, "AT.bin.gz"), func(dir string, l *log.Logger) bool {
+			return townNamer("", dir, noGeoNames, l) == nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.file)
+			old := time.Now().Add(-100 * 24 * time.Hour)
+
+			err := os.MkdirAll(filepath.Dir(path), 0o700)
+			if err == nil {
+				err = os.WriteFile(path, []byte("kept"), 0o600)
+			}
+
+			if err == nil {
+				err = os.Chtimes(path, old, old)
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !tc.off(dir, testutil.Log(t)) {
+				t.Fatal("names on")
+			}
+
+			_, err = os.Stat(path)
+			if !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("kept: %v", err)
+			}
+		})
 	}
 }
 

@@ -78,14 +78,24 @@ func validKey(key string) bool {
 
 // openAIPNamer names the routes' points from openAIP with the user's key,
 // by their countries, told by the sim's airports, and keeps what it got
-// in dir; nil without a key, so that nothing is asked. It logs once
-// which, never the key.
+// in dir; nil without a key, so that nothing is asked. It prunes what is
+// kept either way, and logs once which, never the key.
 func openAIPNamer(
 	dir string,
 	getenv func(string) string,
 	airports func() []position.Airport,
 	l *log.Logger,
 ) *route.Namer {
+	cache := ""
+	if dir != "" {
+		cache = filepath.Join(dir, openAIPCache)
+	}
+
+	// Pruned also without a key, e.g. one removed: the answers kept
+	// would stay for good else.
+	kept := openaip.NewCache(cache)
+	kept.Prune()
+
 	key, from, err := openAIPKey(dir, getenv)
 
 	switch {
@@ -104,16 +114,8 @@ func openAIPNamer(
 		return nil
 	}
 
-	cache := ""
-	if dir != "" {
-		cache = filepath.Join(dir, openAIPCache)
-	}
-
 	l.Printf("route: names from openAIP on, with the API key from %s; "+
 		"the routes' countries are asked of openAIP", from)
-
-	kept := openaip.NewCache(cache)
-	kept.Prune()
 
 	n := openaip.NewNamer(openaip.New(key, userAgent()), kept, airports, l)
 
