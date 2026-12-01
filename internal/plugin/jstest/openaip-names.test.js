@@ -3,6 +3,8 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { test } = require("node:test");
 const { load, simVar, plain, quietConsole } = require("./load.js");
 
@@ -133,6 +135,32 @@ test("userIdents: openAIP's idents first, then numbered by kind past them", () =
       idents: ["VRP01", "AD01"],
       named: [false, false],
     });
+  }
+});
+
+// The cases that pln.go's userIdents is checked against too, so that the
+// .pln names the user waypoints as the avionics do: with the plan's
+// airports, its own rule, the .pln's idents are wantPln.
+const USER_IDENTS = JSON.parse(
+  fs.readFileSync(path.join(__dirname, "testdata", "user-idents.json"), "utf8"),
+);
+
+test("userIdents: as pln.go's, of user-idents.json", () => {
+  assert.ok(USER_IDENTS.length > 0, "no cases");
+  for (const scope of [g1000(), efb()]) {
+    for (const c of USER_IDENTS) {
+      const { idents } = plain(
+        scope.userIdents(
+          c.prefixes.map((p) => p || null),
+          c.names,
+        ),
+      );
+      assert.deepEqual(
+        idents.map((id) => id || ""),
+        c.want,
+        c.name,
+      );
+    }
   }
 });
 
@@ -342,10 +370,11 @@ test("userFacilities: an ident the Direct-To still goes to gets a digit", () => 
   );
   // Not 01: openAIP's idents keep their name, with a digit added past
   // those taken and the Direct-To's, also one that looks like a name by
-  // kind; by kind, the next number.
+  // kind, but not one with a digit, N1, which gets a WPT; by kind, the
+  // next number.
   assert.deepEqual(
     plan.legs.map((p) => p.user),
-    ["E3", "E2", "N12", "VRP02", "ABCD2", "ADAM2", "AD02", "NAVI2"],
+    ["E3", "E2", "WPT01", "VRP02", "ABCD2", "ADAM2", "AD02", "NAVI2"],
   );
   assert.deepEqual(
     facs.map((f) => f.icao),

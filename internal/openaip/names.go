@@ -268,10 +268,15 @@ func (n *Namer) fetchAll(app, ctx context.Context, needs []need) (map[Endpoint][
 	)
 
 	for _, want := range needs {
-		got, err := n.fetch(app, want, stopped || ctx.Err() != nil)
+		got, asked, err := n.fetch(app, want, stopped || ctx.Err() != nil)
 
-		timeouts++
-		if !timedOut(err) {
+		// Only requests count: a country kept in between, e.g. along a
+		// border, doesn't keep a link that hangs from stopping them.
+		switch {
+		case !asked:
+		case timedOut(err):
+			timeouts++
+		default:
 			timeouts = 0
 		}
 
@@ -370,11 +375,11 @@ func (n *Namer) noCountry(points []route.Point, none int) {
 }
 
 // fetch is want's items: kept and fresh, else asked for unless offline,
-// else kept, if stale. An error is the request's. A country of more than
-// maxPages pages isn't one, but is logged, and isn't asked for again for
-// tooLargeFor: asked for again and again, it would cost as many requests
-// each time.
-func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, error) {
+// else kept, if stale, and whether they were asked for. An error is the
+// request's. A country of more than maxPages pages isn't one, but is
+// logged, and isn't asked for again for tooLargeFor: asked for again and
+// again, it would cost as many requests each time.
+func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, bool, error) {
 	kept, fresh, ok := n.cache.Get(want.ep, want.country)
 
 	n.mu.Lock()
@@ -382,11 +387,11 @@ func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, err
 	n.mu.Unlock()
 
 	if (ok && fresh) || offline || n.now().Before(until) {
-		return kept, nil
+		return kept, false, nil
 	}
 
 	if ctx.Err() != nil {
-		return kept, fmt.Errorf("openAIP: %w", ctx.Err())
+		return kept, false, fmt.Errorf("openAIP: %w", ctx.Err())
 	}
 
 	got, err := n.client.List(ctx, want.ep, want.country)
@@ -398,11 +403,11 @@ func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, err
 		n.log.Printf("route: names from openAIP: %v; using those kept of it, asking again in %s",
 			err, tooLargeFor)
 
-		return kept, nil
+		return kept, true, nil
 	}
 
 	if err != nil {
-		return kept, err
+		return kept, true, err
 	}
 
 	n.checkFields(want, got)
@@ -412,7 +417,7 @@ func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, err
 		n.log.Printf("route: names from openAIP: %v", err)
 	}
 
-	return got, nil
+	return got, true, nil
 }
 
 // checkFields logs a field that none of a country's items has, e.g. an

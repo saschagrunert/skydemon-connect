@@ -286,6 +286,37 @@ func TestNamesTimeoutsStop(t *testing.T) {
 	}
 }
 
+// Along a border, a country kept between two that time out doesn't count:
+// the requests stop after two timeouts all the same.
+func TestNamesTimeoutsStopBetweenKept(t *testing.T) {
+	t.Parallel()
+
+	timeout := fmt.Errorf("request: %w", context.DeadlineExceeded)
+	lister := &fakeLister{
+		mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0,
+		failFor: map[string]error{"FR": timeout}, onList: nil, asked: nil,
+	}
+	cache := NewCache(t.TempDir())
+	n := testNamer(lister, cache, testutil.Log(t))
+
+	endpoints := []Endpoint{Airports, Navaids, ReportingPoints}
+	needs := make([]need, 0, 2*len(endpoints))
+
+	for _, endpoint := range endpoints {
+		err := cache.Put(endpoint, "DE", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		needs = append(needs, need{ep: endpoint, country: "DE"}, need{ep: endpoint, country: "FR"})
+	}
+
+	_, err := n.fetchAll(t.Context(), t.Context(), needs)
+	if !errors.Is(err, context.DeadlineExceeded) || lister.calls != maxTimeouts {
+		t.Errorf("%d requests %v, error %v", lister.calls, lister.asked, err)
+	}
+}
+
 // A newer route, which ends the route's context, lets the fetch in flight
 // end, and keeps it, but stops the others.
 func TestNamesStoppedBetweenCountries(t *testing.T) {

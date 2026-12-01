@@ -28,12 +28,14 @@ type Cache struct {
 	files diskcache.Dir
 	// now is time.Now, a test's clock.
 	now func() time.Time
+	// load is places.Load, a test's.
+	load func(path string) (*places.Places, error)
 }
 
 // NewCache returns a cache in dir, which it creates when needed; "" keeps
 // nothing.
 func NewCache(dir string) *Cache {
-	return &Cache{files: diskcache.New(dir, cacheExt, KeepFor), now: time.Now}
+	return &Cache{files: diskcache.New(dir, cacheExt, KeepFor), now: time.Now, load: places.Load}
 }
 
 // Get is a country's places as kept, and when they were fetched; false
@@ -50,7 +52,7 @@ func (c *Cache) Get(country string) (*places.Places, time.Time, bool) {
 		return nil, time.Time{}, false
 	}
 
-	p, err := places.Load(path)
+	p, err := c.load(path)
 	if err != nil || p.Source != SourcePrefix+country {
 		return nil, time.Time{}, false
 	}

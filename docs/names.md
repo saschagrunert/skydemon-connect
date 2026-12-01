@@ -61,10 +61,11 @@ airport's ICAO code, e.g. `ECHO (EDXY)`, and an ident of up to 5 letters
 and digits: the ICAO code, the navaid's identifier, or the name made
 short, e.g. `NOVEMBER 1` becomes `N1`, `ECHO 2A` `E2A`, `Mühlwiese`
 `MUHLW`: words of the spelling alphabet become their letters only in a
-name of no others but numbers. The log lists each point named and how
-far openAIP's position was from SkyDemon's. The ICAO codes and the
-navaids' identifiers, not the idents made short, also go in
-[VATSIM's form](routes.md#filing-on-vatsim) and
+name of no others but numbers, and a number at the end of up to 3
+characters stays, e.g. `AUTOBAHN 2A` becomes `AUT2A`. The log lists
+each point named and how far openAIP's position was from SkyDemon's. The
+ICAO codes and the navaids' identifiers, not the idents made short, also
+go in [VATSIM's form](routes.md#filing-on-vatsim) and
 [SimBrief's dispatch page](routes.md#planning-in-simbrief).
 
 In the G1000, the G3000 and the G3X Touch, a point the sim has no
@@ -72,8 +73,17 @@ facility for becomes a user waypoint named by its ident instead of
 `VRP01` and the like, with a digit added where two would be the same,
 e.g. `E2`, and so does the position the EFB app sends to other
 avionics; airports, navaids and waypoints the sim has stay the sim's.
-The EFB app's pilot log shows the name in full below each point, with
-`Names: © openAIP (www.openaip.net), CC BY-NC 4.0` below the legs.
+Each point keeps its own ident, and the digit makes one that no other
+point of the route has as its own: with `ECHO` twice and `ECHO 2`, the
+second `ECHO` becomes `E3`, so that `E2` is `ECHO 2`. An ident with a
+digit gets none added, as it would read as another point, e.g. `TOW13`
+for a second `TOWER 12`: such a second one is named by its kind
+instead, e.g. `VRP01`.
+[MSFS's flight plans](routes.md#flight-plans-for-msfs) have the same
+idents, but take the codes of the plan's airports as used too, e.g.
+`EDKB2`. The EFB app's pilot log shows the name in full below each
+point, with `Names: © openAIP (www.openaip.net), CC BY-NC 4.0` below
+the legs.
 
 Such an ident may be the same as a real ICAO code or navaid identifier,
 e.g. a reporting point named after a town with a VOR: the G1000's
@@ -240,6 +250,10 @@ then, and offline, the list kept is used, and without one the bundled
 list. Those fetched more than 90 days ago are deleted when
 SkyDemonConnect starts, as are files left over for a day from a download
 or a write that broke off, e.g. `AT-123.zip.part` or `AT.bin.gz.456.tmp`.
+In memory, SkyDemonConnect holds the lists of the countries the route
+needs only, and reads the others again when a route needs them; a list
+that can't be written, e.g. to a full disk, is held while the route
+needs it, and fetched again for a later route that needs it again.
 
 The bundled places come from GeoNames' `cities500`, which is downloaded
 when the release is built, so they are as new as the release. Both lists

@@ -469,23 +469,27 @@ func route(points []flightplan.Point, codes []string,
 ) string {
 	parts := []string{"DCT"}
 
-	// A point that rounds to the one before it, or to the departure or
-	// the destination, is left out, as is one of the same code as the
-	// one before: the same point twice is no route. A code is not compared
-	// with the departure's and the destination's, which may be the sim's.
-	first, last := points[0], points[len(points)-1]
+	// A point that rounds to the one before it, or one without a code to
+	// the departure or the destination, is left out, as is one of the
+	// same code as the one before, or as the departure's or the
+	// destination's in codes, e.g. SkyDemon's aerodrome listed twice: the
+	// same point twice is no route. A point of another code, e.g. a VOR on
+	// the airfield, stays; the plan's departure and destination, which
+	// may be the sim's codes, aren't compared.
+	n := len(points) - 1
+	first, last := coords(points[0].Lat, points[0].Lon), coords(points[n].Lat, points[n].Lon)
 	skip := map[string]bool{
-		coords(first.Lat, first.Lon): true,
-		coords(last.Lat, last.Lon):   true,
+		first: true, last: true,
+		pointName(first, 0, codes): true, pointName(last, n, codes): true,
 	}
 
 	previous, previousName := "", ""
 
-	for i := 1; i < len(points)-1; i++ {
+	for i := 1; i < n; i++ {
 		c := coords(points[i].Lat, points[i].Lon)
 
 		name := pointName(c, i, codes)
-		if c == previous || name == previousName || skip[c] {
+		if c == previous || name == previousName || skip[name] {
 			continue
 		}
 

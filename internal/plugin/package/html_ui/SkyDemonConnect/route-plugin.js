@@ -78,6 +78,11 @@
   // SkyDemon's aerodrome positions and the sim's differ by a few hundred
   // metres.
   const AERODROME_MATCH_M = 1 * METERS_PER_NM;
+  // How far an airport may be from the sim's nearest airport whose code
+  // isn't one, e.g. a heliport's DE-0123, to be taken for SkyDemon's
+  // aerodrome there: a helipad on the airfield, not a hospital's pad
+  // near it. position.HelipadM, as contract_internal_test.go checks.
+  const HELIPAD_M = 500;
   // A radio aid's and the sim's position agree closer, and every other
   // point is a waypoint only where it was placed on one: an IFR waypoint,
   // or a VFR reporting point the sim knows, published to the second.
@@ -774,16 +779,58 @@
       search.found.add(icao);
     }
 
+    let nearest = null;
     let best = null;
     for (const icao of search.found) {
       const fac = await facility(loader, facilityType, icao);
       const d = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
-      if (d <= m && (!best || d < best.m)) {
+      if (d > m) {
+        continue;
+      }
+      if (!nearest || d < nearest.m) {
+        nearest = { fac, m: d };
+      }
+      if (matchable(fac, facilityType) && (!best || d < best.m)) {
         best = { fac, m: d };
       }
     }
 
-    return best;
+    return onAirfield(nearest, best);
+  }
+
+  // An airport's code that SkyDemonConnect takes, as position.IsIdent
+  // does: 1 to 9 letters and digits. A heliport's such as DE-0123 next
+  // to an airport leaves the airport the match, as in the GTN's plan.
+  const AIRPORT_IDENT = /^[A-Z0-9]{1,9}$/;
+
+  /**
+   * Whether fac, of facilityType, may be matched: any but an airport, and
+   * an airport of AIRPORT_IDENT.
+   */
+  function matchable(fac, facilityType) {
+    return (
+      facilityType !== sdk.FacilityType.Airport ||
+      AIRPORT_IDENT.test(ident(fac))
+    );
+  }
+
+  /**
+   * best, the nearest facility found that may be matched, unless the
+   * nearest of all, e.g. a heliport's DE-0123, may not and best is
+   * farther than HELIPAD_M from it: a helipad on an airfield is the
+   * airfield, a hospital's pad near it isn't, as position.NearestAirport
+   * has it. Each as { fac, m }, or null.
+   */
+  function onAirfield(nearest, best) {
+    if (
+      !best ||
+      nearest === best ||
+      distanceM(nearest.fac.lat, nearest.fac.lon, best.fac.lat, best.fac.lon) <=
+        HELIPAD_M
+    ) {
+      return best;
+    }
+    return null;
   }
 
   /**
@@ -809,7 +856,10 @@
     });
   }
 
-  /** The sim's airport nearest to p within AERODROME_MATCH_M, or null. */
+  /**
+   * The sim's airport nearest to p within AERODROME_MATCH_M whose code is
+   * of AIRPORT_IDENT, or null.
+   */
   async function nearestAirport(loader, p) {
     const near = await nearestFacility(
       loader,
@@ -1009,14 +1059,22 @@
    * The ident of a user waypoint of a point that openAIP, GeoNames for a
    * town, or SkyDemon's user waypoints for one of them, names ident: it,
    * unless used already, else it with a digit 2 to 9 added, cut to five
-   * characters, e.g. E2; null when none is free or ident is none.
+   * characters, e.g. E2; null when none is free or ident is none. An
+   * ident with a digit gets none added: TOW12 would become TOW13, which
+   * reads as another point, TOWER 13, and AUT2A AUT22.
    */
   function namedIdent(ident, used) {
     if (typeof ident !== "string" || !NAMED_IDENT.test(ident)) {
       return null;
     }
-    for (let d = 1; d <= 9; d++) {
-      const id = d === 1 ? ident : ident.substring(0, 4) + d;
+    if (!used.has(ident)) {
+      return ident;
+    }
+    if (/[0-9]/.test(ident)) {
+      return null;
+    }
+    for (let d = 2; d <= 9; d++) {
+      const id = ident.substring(0, 4) + d;
       if (!used.has(id)) {
         return id;
       }
@@ -1027,17 +1085,27 @@
   /**
    * The idents of the user waypoints of a route's points with a prefix,
    * see userPrefix, that the name of each in names gives, see namedIdent,
-   * else null: unique.
+   * else null: unique. Each point's own ident goes first, the digits
+   * after, so that one added never takes another point's own: ECHO,
+   * ECHO and ECHO 2 are E, E3 and E2, not E, E2 and E22. The .pln's
+   * namedIdents in pln.go does the same, as user-idents.json checks.
    */
   function namedIdents(prefixes, names) {
     const used = new Set();
-    return prefixes.map((prefix, i) => {
-      const id = prefix && names ? namedIdent(names[i], used) : null;
-      if (id) {
-        used.add(id);
-      }
-      return id;
-    });
+    const ids = prefixes.map(() => null);
+    for (const own of [true, false]) {
+      prefixes.forEach((prefix, i) => {
+        if (!prefix || !names || ids[i]) {
+          return;
+        }
+        const id = namedIdent(names[i], used);
+        if (id && (!own || id === names[i])) {
+          ids[i] = id;
+          used.add(id);
+        }
+      });
+    }
+    return ids;
   }
 
   /**

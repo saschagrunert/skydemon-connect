@@ -232,9 +232,10 @@ func TestAhead(t *testing.T) {
 }
 
 // The nearest airport within a nautical mile whose code takes is
-// SkyDemon's aerodrome there, also with one nearer whose code doesn't;
-// only those within 0.1° of latitude are measured, which never leaves out
-// one within the mile, also across the antimeridian.
+// SkyDemon's aerodrome there, also with one nearer whose code doesn't on
+// its airfield, but not with one more than HelipadM from it, as a
+// hospital's pad; only those within 0.1° of latitude are measured, which
+// never leaves out one within the mile, also across the antimeridian.
 func TestNearestAirport(t *testing.T) {
 	t.Parallel()
 
@@ -246,8 +247,10 @@ func TestNearestAirport(t *testing.T) {
 		// Across the antimeridian, on Fiji's Taveuni.
 		{Ident: "NFNM", Lat: -16.6906, Lon: 179.8770},
 		{Ident: "EAST", Lat: -16.6906, Lon: -179.9990},
-		// A heliport 0.4 NM north of EDAC.
-		{Ident: "DE-0123", Lat: 50.9817 + 0.4/60, Lon: 12.5061},
+		// A heliport 0.2 NM north of EDAC, on its airfield.
+		{Ident: "DE-0123", Lat: 50.9817 + 0.2/60, Lon: 12.5061},
+		// A hospital's pad 0.6 NM south of EDDP, 1.1 km from it.
+		{Ident: "DE-0456", Lat: 51.4239 - 0.6/60, Lon: 12.2364},
 	}
 
 	for _, tc := range []struct {
@@ -260,6 +263,10 @@ func TestNearestAirport(t *testing.T) {
 		{50.9817 + 0.9/60, 12.5061, "EDAC"},
 		// 0.1 NM from the heliport, 0.3 NM from EDAC.
 		{50.9817 + 0.3/60, 12.5061, "EDAC"},
+		// At the hospital's pad, 0.6 NM from EDDP: none.
+		{51.4239 - 0.6/60, 12.2364, ""},
+		// Nearer EDDP than the pad: EDDP.
+		{51.4239 - 0.25/60, 12.2364, "EDDP"},
 		// 1.1 NM north: none.
 		{50.9817 + 1.1/60, 12.5061, ""},
 		// 0.2° away in latitude, the same longitude: left out at once.

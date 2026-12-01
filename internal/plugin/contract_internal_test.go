@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
 
@@ -135,6 +136,35 @@ func TestEFBWaitsForG1000(t *testing.T) {
 	if efb <= g1000 {
 		t.Errorf("the EFB asks %d ms after a flight's start, not after the G1000's %d ms",
 			efb, g1000)
+	}
+}
+
+// After SkyDemonConnect was back, the EFB sends no route by itself until
+// the route plugin asked again: by its own RETRY_MS and FETCH_MS, which
+// are to be at least the plugin's, the plugin's last request failing
+// after FETCH_MS at most and the next coming RETRY_MS after it.
+func TestEFBSettlesForG1000(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"RETRY_MS", "FETCH_MS"} {
+		g1000 := number(t, routeScript, name)
+		efb := number(t, efbScript, name)
+
+		if efb < g1000 {
+			t.Errorf("%s: the EFB's %d ms, less than the G1000's %d ms", name, efb, g1000)
+		}
+	}
+}
+
+// Both scripts take an airport for a heliport on its airfield as
+// position.NearestAirport does, for the GTN's plan and the .pln.
+func TestHelipadAsGo(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{routeScript, efbScript} {
+		if got := number(t, path, "HELIPAD_M"); got != position.HelipadM {
+			t.Errorf("%s: HELIPAD_M %d, position.HelipadM %d", path, got, position.HelipadM)
+		}
 	}
 }
 
