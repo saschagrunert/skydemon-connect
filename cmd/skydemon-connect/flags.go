@@ -18,6 +18,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
+	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
 const (
@@ -79,6 +80,8 @@ type config struct {
 	name, com   string
 	// routes is -routes, SkyDemon's own Routes folder when "".
 	routes string
+	// updates is -updates, checked.
+	updates update.Channel
 	// baud is -baud, checked.
 	baud             uint32
 	demoLat, demoLon float64
@@ -89,6 +92,8 @@ type config struct {
 	quiet, console   bool
 	auto             bool
 	version          bool
+	// finishUpdate is -finish-update, see finishUpdate.
+	finishUpdate bool
 	// prepared is what prepare couldn't do, nil when it could, and waited
 	// how long the start waited for another copy to end: both are logged
 	// as the feed starts.
@@ -105,8 +110,8 @@ type config struct {
 
 // given are the options as given, which validate checks into a config.
 type given struct {
-	udp  string
-	baud int
+	udp, updates string
+	baud         int
 	// set holds the names of the options given.
 	set map[string]bool
 	// rest are the arguments after the options.
@@ -204,6 +209,9 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 			" ASCII characters, no commas")
 	fs.StringVar(&c.com, "com", "", "COM port for NMEA output, e.g. COM11")
 	fs.IntVar(&opts.baud, "baud", defaultBaud, "COM port baud rate (with -com)")
+	fs.StringVar(&opts.updates, "updates", update.Releases.String(),
+		"how it updates itself, while MSFS isn't running: releases (the latest release), "+
+			"unstable (the latest build of main) or off")
 	fs.BoolVar(&c.demo, localFlag("demo"), false,
 		"fly a 100 kt circle without MSFS, to test SkyDemon")
 	fs.Float64Var(&c.demoLat, localFlag("demo-lat"), defaultDemoLat, "demo circle centre latitude")
@@ -218,6 +226,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 			strconv.Itoa(int(takeOverWait/time.Second))+" s after asking it to quit; "+
 			"errors logged rather than shown, while a log can be written; exit when MSFS closes")
 	fs.BoolVar(&c.version, localFlag("version"), false, "show the version and exit")
+	fs.BoolVar(&c.finishUpdate, localFlag("finish-update"), false,
+		"used by the update itself; don't add it yourself")
 
 	return local
 }
@@ -315,9 +325,9 @@ const helpIntro = "SkyDemonConnect options. Add them after the exe in a shortcut
 	`docs\reference.md (section Options), in the zip and at ` +
 	"github.com/saschagrunert/skydemon-connect.\n"
 
-// helpLast are the options -help lists last: -auto is MSFS's, -version
-// tells only the version.
-func helpLast() []string { return []string{"auto", "version"} }
+// helpLast are the options -help lists last: -auto is MSFS's,
+// -finish-update the update's, -version tells only the version.
+func helpLast() []string { return []string{"auto", "finish-update", "version"} }
 
 // help lists the options for -help, readable in a message box too: flag's
 // own layout aligns with tabs, which a dialog's font doesn't.
@@ -372,6 +382,11 @@ func validate(c *config, opts *given) error {
 	err := validateFeatures(c)
 	if err != nil {
 		return err
+	}
+
+	c.updates, err = update.ParseChannel(opts.updates)
+	if err != nil {
+		return fmt.Errorf("-updates %w", err)
 	}
 
 	err = validateDemo(c, opts)

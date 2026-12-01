@@ -14,12 +14,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/zipname"
 )
 
 const (
@@ -85,7 +86,7 @@ func write(out string, modified time.Time, files []string) error {
 	}
 
 	archive := zip.NewWriter(f)
-	seen := newTaken()
+	seen := zipname.NewTaken()
 
 	for _, arg := range files {
 		var src, name string
@@ -97,7 +98,7 @@ func write(out string, modified time.Time, files []string) error {
 			return err
 		}
 
-		if !seen.add(name) {
+		if !seen.Add(name) {
 			_ = f.Close()
 
 			return fmt.Errorf("%w: %s", errDuplicate, name)
@@ -126,45 +127,6 @@ func write(out string, modified time.Time, files []string) error {
 	return nil
 }
 
-// taken holds the names in the zip, and their folders', in lower case:
-// Windows' file names ignore case, so that README.md and readme.md would
-// be extracted into one file, and a file docs can't be beside a folder
-// docs.
-type taken struct{ files, folders map[string]bool }
-
-func newTaken() *taken { return &taken{files: map[string]bool{}, folders: map[string]bool{}} }
-
-// add takes name, a file's, and reports whether it and its folders were
-// free.
-func (t *taken) add(name string) bool {
-	key := strings.ToLower(name)
-	if t.files[key] || t.folders[key] {
-		return false
-	}
-
-	var folders []string
-
-	for i, r := range key {
-		if r == '/' {
-			folders = append(folders, key[:i])
-		}
-	}
-
-	for _, folder := range folders {
-		if t.files[folder] {
-			return false
-		}
-	}
-
-	t.files[key] = true
-
-	for _, folder := range folders {
-		t.folders[folder] = true
-	}
-
-	return true
-}
-
 // entry splits a <file>[=<name in zip>] argument into the file and its
 // name in the zip, which uses forward slashes, also for a \ on Linux.
 func entry(arg string) (string, string, error) {
@@ -180,56 +142,11 @@ func entry(arg string) (string, string, error) {
 	}
 
 	name = strings.ReplaceAll(name, `\`, "/")
-	if !fs.ValidPath(name) || name == "." || !filepath.IsLocal(filepath.FromSlash(name)) ||
-		!windowsName(name) {
+	if !zipname.Valid(name) {
 		return "", "", fmt.Errorf("%w: %q", errBadName, name)
 	}
 
 	return src, name, nil
-}
-
-// windowsName reports whether Windows can extract the zip's entry name,
-// which the zip is for, also when it is made on another system: without
-// a drive or stream's ":", other characters Windows refuses, an element
-// named as a device, e.g. NUL or com1.txt, or one ending in a dot or a
-// space, which Windows drops.
-func windowsName(name string) bool {
-	if strings.ContainsFunc(name, func(r rune) bool {
-		return r < ' ' || strings.ContainsRune(`:*?"<>|`, r)
-	}) {
-		return false
-	}
-
-	for elem := range strings.SplitSeq(name, "/") {
-		if strings.HasSuffix(elem, ".") || strings.HasSuffix(elem, " ") {
-			return false
-		}
-
-		base, _, _ := strings.Cut(elem, ".")
-		if reserved(strings.TrimRight(base, " ")) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// reserved reports whether base, a name without its extension, is a
-// device's on Windows, in any case: COM and LPT go with 1 to 9, and with
-// the superscript digits 1 to 3, which Windows takes for them too.
-func reserved(base string) bool {
-	switch base = strings.ToUpper(base); base {
-	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
-		return true
-	}
-
-	n, ok := strings.CutPrefix(base, "COM")
-	if !ok {
-		n, ok = strings.CutPrefix(base, "LPT")
-	}
-
-	return ok && ((len(n) == 1 && n[0] >= '1' && n[0] <= '9') ||
-		n == "\u00B9" || n == "\u00B2" || n == "\u00B3")
 }
 
 func add(archive *zip.Writer, src, name string, modified time.Time) error {

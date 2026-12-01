@@ -146,6 +146,40 @@ func logOwnf(dirs []string, format string, args ...any) bool {
 	return true
 }
 
+// appendLog opens logName in the first of dirs it can, to append to, and
+// returns a logger to it and how to close it: for -finish-update, which
+// adds to the log of the copy that started it, and that copy, which adds
+// to its log again once the update failed. Without any, its logger
+// discards.
+func appendLog(dirs ...string) (*log.Logger, func()) {
+	for _, d := range dirs {
+		f, err := os.OpenFile(filepath.Join(d, logName), os.O_APPEND|os.O_CREATE|os.O_WRONLY,
+			logFileMode)
+		if err == nil {
+			return newLogger(f), func() { _ = f.Close() }
+		}
+	}
+
+	return newLogger(nil), func() {}
+}
+
+// appendLogFile opens the log at path, to append to, and returns a
+// logger to it and how to close it: for a copy that closed its log, and
+// adds to it again, whichever it was, e.g. its own as the main one was
+// busy. Without it, or path "", its logger discards.
+func appendLogFile(path string) (*log.Logger, func()) {
+	if path == "" {
+		return newLogger(nil), func() {}
+	}
+
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, logFileMode)
+	if err != nil {
+		return newLogger(nil), func() {}
+	}
+
+	return newLogger(f), func() { _ = f.Close() }
+}
+
 // newLogger returns a logger writing to f, which openLog opened, or one
 // that discards its output when f is nil.
 func newLogger(f *os.File) *log.Logger {

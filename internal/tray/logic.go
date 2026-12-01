@@ -23,7 +23,9 @@ const (
 	// idSettings is the Settings submenu's first item, the others
 	// following it.
 	idSettings = 200
-	idQuit     = 999
+	// idUpdates is the Updates submenu's first item, as idSettings.
+	idUpdates = 300
+	idQuit    = 999
 )
 
 // colour returns the icon colour of a state.
@@ -169,8 +171,12 @@ type menuItem struct {
 	id        int
 	checked   bool
 	separator bool
-	// settings: the item opens the Settings submenu, of settingsMenu.
-	settings bool
+	// settings: the item opens the Settings submenu, of settingsMenu;
+	// updates the Updates submenu, of updatesMenu.
+	settings, updates bool
+	// radio: the item is one of a choice, ticked with a dot. separate: a
+	// line goes before it.
+	radio, separate bool
 }
 
 // Menu texts for items that can't be used: greyed out, so that they don't
@@ -237,8 +243,9 @@ type menuState struct {
 	noImport bool
 	// noMSFSPlan is why Save route for MSFS can't work, "" when it can.
 	noMSFSPlan string
-	// settings: the Settings submenu has items.
-	settings bool
+	// settings: the Settings submenu has items; updates: the Updates
+	// submenu has.
+	settings, updates bool
 }
 
 // menuText is text as a menu item shows it literally: a "&" there marks
@@ -302,7 +309,7 @@ func menu(s *menuState) []menuItem {
 		start,
 	)
 
-	return append(append(items, settingsItem(s)...),
+	return append(append(append(items, settingsItem(s)...), updatesItem(s)...),
 		openLog,
 		menuItem{separator: true},
 		menuItem{text: "Quit", id: idQuit},

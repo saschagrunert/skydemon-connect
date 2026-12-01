@@ -62,7 +62,8 @@ func TestParseFlags(t *testing.T) {
 	}
 
 	// The help is for a message box: no tab alignment, every option, says
-	// where they go and where more is, and ends with -auto and -version.
+	// where they go and where more is, and ends with -auto, -finish-update
+	// and -version.
 	_, usage, err = parseFlags([]string{"-help"})
 	if !errors.Is(err, flag.ErrHelp) || strings.Contains(usage, "\t") ||
 		!strings.HasPrefix(usage, helpIntro) ||
@@ -72,7 +73,8 @@ func TestParseFlags(t *testing.T) {
 		!strings.Contains(usage, "\n-udp (default auto):\n    comma-separated UDP targets "+
 			"(host or host:port) for the ForeFlight messages, port 49002 if left out; -udp= "+
 			"disables UDP (with -com). \"auto\" is this PC and every local network (Wi-Fi "+
-			"tablets)\n\n-auto:\n") ||
+			"tablets)\n\n-updates (default releases):\n") ||
+		!strings.Contains(usage, "or off\n\n-auto:\n") ||
 		!strings.HasSuffix(usage, "\n-version:\n    show the version and exit\n") {
 		t.Errorf("-help: %v\n%s", err, usage)
 	}

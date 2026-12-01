@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -39,9 +40,12 @@ func prepare() error {
 func run(c *config) int {
 	// Without the exe's path, "Start with MSFS" is off and the log goes to
 	// %LOCALAPPDATA%, not to MSFS's folder.
-	exe, err := os.Executable()
-	if err != nil {
-		exe = ""
+	exe := exePath()
+
+	// Started by the update, which waits for it: no box, no other copy to
+	// wait for.
+	if c.finishUpdate {
+		return finishUpdate(c, exe, updatePlugin, logDirs(exe)...)
 	}
 
 	// One instance only: a double-click and exe.xml would otherwise both
@@ -96,6 +100,16 @@ func run(c *config) int {
 	}
 
 	return runTray(c, exe)
+}
+
+// exePath is the exe's path, "" if unknown.
+func exePath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+
+	return exe
 }
 
 // logAlreadyRunning logs, to a log of this process's own, that another
@@ -231,14 +245,13 @@ func runTray(c *config, exe string) int {
 		_ = debug.SetCrashOutput(logFile, debug.CrashOptions{})
 	}
 
-	// A log of this process's own says why, and the start line where it
-	// is, as the main log tells nothing of this start.
-	if busy == nil {
-		l.Printf("SkyDemonConnect %s starting (%s)", version, optionsText(c))
-	} else {
-		l.Printf("SkyDemonConnect %s starting (%s), logging to %s", version, optionsText(c),
-			logPath)
-		l.Print(busyText(busy))
+	logStart(l, c, busy, logPath)
+
+	// Before anything loads SimConnect.dll, which an update may put back;
+	// a new version that put the old one back starts that in its place.
+	note, back := recoverAtStart(exe, l)
+	if back && handOver(exe, c.args, startChild, releaseInstance, l) {
+		return 0
 	}
 
 	r, err := startWatched(context.Background(), c, simconnect.Run, runRoutes, l)
@@ -250,7 +263,13 @@ func runTray(c *config, exe string) int {
 	}
 	defer r.stop()
 
-	err = tray.Run(trayOptions(c, r, exe, logPath, l))
+	updates := newAppUpdate(c, exe, r.settings,
+		func() bool { return c.demo || r.feed.Status().Connected }, l)
+	updates.msfsClosed = r.msfsClosed
+	updates.tell(note)
+	updates.run()
+
+	err = tray.Run(trayOptions(c, r, updates, exe, logPath, l))
 	if err != nil {
 		l.Printf("tray: %v", err)
 		r.stop() // nothing is sent while the error shows
@@ -260,13 +279,48 @@ func runTray(c *config, exe string) int {
 	}
 
 	r.stop() // before "bye": the log then ends with the shutdown
-	l.Printf("bye")
+
+	// The update's own lines end the log instead. Closing a nil file
+	// only fails.
+	closeLog := func() { _ = logFile.Close() }
+
+	if !updates.finish(closeLog, func() *log.Logger { return reopenLog(logPath) }) {
+		l.Printf("bye")
+	}
 
 	return 0
 }
 
-// trayOptions are the tray's for the running feed r.
-func trayOptions(c *config, r *running, exe, logPath string, l *log.Logger) *tray.Options {
+// logStart logs the start of c, to the log at logPath, which is this
+// process's own as busy, unless nil, tells: it says why, and the start
+// line where it is, as the main log tells nothing of this start.
+func logStart(l *log.Logger, c *config, busy error, logPath string) {
+	if busy == nil {
+		l.Printf("SkyDemonConnect %s starting (%s)", version, optionsText(c))
+
+		return
+	}
+
+	l.Printf("SkyDemonConnect %s starting (%s), logging to %s", version, optionsText(c), logPath)
+	l.Print(busyText(busy))
+}
+
+// reopenLog is a logger that appends to the log at path again, once
+// closed; one that discards without.
+func reopenLog(path string) *log.Logger {
+	l, _ := appendLogFile(path)
+
+	return l
+}
+
+// trayOptions are the tray's for the running feed r, with updates.
+func trayOptions(
+	c *config,
+	r *running,
+	updates *appUpdate,
+	exe, logPath string,
+	l *log.Logger,
+) *tray.Options {
 	return &tray.Options{
 		Feed:         r.feed,
 		Quit:         r.quit,
@@ -278,14 +332,21 @@ func trayOptions(c *config, r *running, exe, logPath string, l *log.Logger) *tra
 		SimBrief:     r.simbrief,
 		MSFSPlan:     r.msfsPlan,
 		Import:       r.importSimBrief,
-		SessionEnd:   r.endSession,
-		Version:      version,
-		LogPath:      logPath,
-		ExePath:      exe,
-		Log:          l,
-		Auto:         c.auto,
+		SessionEnd: func() {
+			updates.ended.Store(true)
+			r.endSession()
+		},
+		Version: version,
+		LogPath: logPath,
+		ExePath: exe,
+		Log:     l,
+		Auto:    c.auto,
 
 		PluginInstalled: r.pluginInstalled,
+		Updates:         updates.items,
+		Notice:          updates.notice,
+		UpdateDue:       updates.due,
+		Started:         updates.started,
 	}
 }
 
@@ -294,12 +355,7 @@ func trayOptions(c *config, r *running, exe, logPath string, l *log.Logger) *tra
 // own instead, unless none can be written. It comes before the
 // single-instance mutex is taken: a box doesn't keep it.
 func reportUsage(text string, auto bool) {
-	exe, err := os.Executable()
-	if err != nil {
-		exe = ""
-	}
-
-	if auto && logUsage(text, logDirs(exe)...) {
+	if auto && logUsage(text, logDirs(exePath())...) {
 		return
 	}
 
@@ -323,6 +379,19 @@ func documentsDir() (string, error) {
 
 	return dir, nil
 }
+
+// updatePlugin updates the plugin for -finish-update, while MSFS is
+// closed.
+func updatePlugin(l *log.Logger) { installPlugin(exexml.Find(), l, !msfsRunning()) }
+
+// releaseInstance lets go of the single-instance mutex, for the copy an
+// update starts.
+func releaseInstance() { win.ReleaseInstance() }
+
+// retakeInstance takes the single-instance mutex again, once the copy an
+// update started ended, and reports whether it could: no other copy
+// started meanwhile.
+func retakeInstance() bool { return !win.AlreadyRunning() }
 
 // msfsRunning reports whether MSFS runs on this PC.
 func msfsRunning() bool { return win.MSFSRunning() }

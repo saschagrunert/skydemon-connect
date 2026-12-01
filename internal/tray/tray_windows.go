@@ -96,6 +96,20 @@ type Options struct {
 	// next start: a balloon then says to restart MSFS. Asked once a
 	// second, after the welcome.
 	PluginInstalled func() bool
+	// Updates, if set, are the items of the Updates submenu, asked for
+	// each time the menu opens, as Settings.
+	Updates func() []Setting
+	// Notice, if set, is asked once a second for what the updates tell,
+	// "" for nothing, which a balloon then shows, while none waits for
+	// the icon; the first, if there is one at the start, in place of the
+	// welcome.
+	Notice func() string
+	// UpdateDue, if set, is asked once a second while no box or menu is
+	// open: true quits the tray, as Quit does, to install an update.
+	UpdateDue func() bool
+	// Started, if set, is called once the tray's window is made, before
+	// the welcome: the app runs.
+	Started func()
 	// msfs are the exe.xml files "Start with MSFS" edits, set by tests;
 	// nil finds them each time, so that an MSFS installed meanwhile is
 	// seen.
@@ -193,8 +207,9 @@ type tray struct {
 	timer bool
 	// open is opener's, set by tests.
 	open func(string) error
-	// settings are the Settings submenu's items of the menu open last.
-	settings []Setting
+	// settings and updates are the Settings and Updates submenus' items
+	// of the menu open last.
+	settings, updates []Setting
 	// dialogs shows the settings' boxes, made at the first.
 	dialogs *win.Dialogs
 	// notify is Shell_NotifyIcon, or a test's own; nil is the real one.
@@ -248,9 +263,19 @@ func Run(opts *Options) error {
 		return err
 	}
 
-	// No greeting when MSFS started the app, nor before a problem balloon.
+	if opts.Started != nil {
+		opts.Started()
+	}
+
+	// No greeting when MSFS started the app, nor before a problem balloon;
+	// what the updates tell, e.g. of the update just installed, goes
+	// first.
 	if !opts.Auto && t.status.last != feed.Failed {
-		t.balloon(welcomeTitle, t.welcome(), niifInfo)
+		if n := t.notice(); n != "" {
+			t.balloon(updatesTitle, n, niifInfo)
+		} else {
+			t.balloon(welcomeTitle, t.welcome(), niifInfo)
+		}
 	}
 
 	return t.loop()
@@ -804,23 +829,25 @@ func (t *tray) loop() error {
 }
 
 // appendMenu appends item to the menu handle; the Settings item, with
-// its submenu of settings.
-func appendMenu(handle uintptr, item menuItem, settings []Setting) {
+// its submenu of settings, and the Updates item, with its of updates.
+func appendMenu(handle uintptr, item menuItem, settings, updates []Setting) {
 	if item.separator {
 		_, _, _ = procAppendMenuW.Call(handle, mfSeparator, 0, 0)
 
 		return
 	}
 
-	if item.settings {
-		// DestroyMenu of the menu destroys its submenus too.
-		sub, _, _ := procCreatePopupMenu.Call()
-		for _, s := range settingsMenu(settings) {
-			appendMenu(sub, s, nil)
-		}
+	if item.separate {
+		_, _, _ = procAppendMenuW.Call(handle, mfSeparator, 0, 0)
+	}
 
-		p := win.UTF16Ptr(menuText(item.text))
-		_, _, _ = procAppendMenuW.Call(handle, mfString|mfPopup, sub, uintptr(unsafe.Pointer(p)))
+	switch {
+	case item.settings:
+		appendSubMenu(handle, item.text, settingsMenu(settings))
+
+		return
+	case item.updates:
+		appendSubMenu(handle, item.text, updatesMenu(updates))
 
 		return
 	}
@@ -836,6 +863,24 @@ func appendMenu(handle uintptr, item menuItem, settings []Setting) {
 
 	p := win.UTF16Ptr(menuText(item.text))
 	_, _, _ = procAppendMenuW.Call(handle, flags, uintptr(item.id), uintptr(unsafe.Pointer(p)))
+}
+
+// appendSubMenu appends the item text to the menu handle, with a submenu
+// of items, whose choice, of the items with radio, is ticked with a dot.
+func appendSubMenu(handle uintptr, text string, items []menuItem) {
+	// DestroyMenu of the menu destroys its submenus too.
+	sub, _, _ := procCreatePopupMenu.Call()
+	for _, s := range items {
+		appendMenu(sub, s, nil, nil)
+	}
+
+	if first, last, checked, ok := radioGroup(items); ok {
+		_, _, _ = procCheckMenuRadioItem.Call(sub, uintptr(first), uintptr(last),
+			uintptr(checked), mfByCommand)
+	}
+
+	p := win.UTF16Ptr(menuText(text))
+	_, _, _ = procAppendMenuW.Call(handle, mfString|mfPopup, sub, uintptr(unsafe.Pointer(p)))
 }
 
 func (t *tray) showMenu() {
@@ -873,15 +918,19 @@ func (t *tray) showMenu() {
 		state.msfs = t.startState(installs)
 	}
 
-	t.settings = nil
+	t.settings, t.updates = nil, nil
 	if t.opts.Settings != nil {
 		t.settings = t.opts.Settings()
 	}
 
-	state.settings = len(t.settings) > 0
+	if t.opts.Updates != nil {
+		t.updates = t.opts.Updates()
+	}
+
+	state.settings, state.updates = len(t.settings) > 0, len(t.updates) > 0
 
 	for _, item := range menu(state) {
-		appendMenu(handle, item, t.settings)
+		appendMenu(handle, item, t.settings, t.updates)
 	}
 
 	// The menu's loop dispatches posted messages: a click on the icon or
@@ -948,9 +997,17 @@ func (t *tray) command(cmd int) {
 	case idQuit:
 		t.quit()
 	default:
-		if s := settingOf(t.settings, cmd); s != nil {
-			t.changeSetting(s)
-		}
+		t.subMenuCommand(cmd)
+	}
+}
+
+// subMenuCommand runs the command cmd of the Settings or Updates
+// submenu, if it is one.
+func (t *tray) subMenuCommand(cmd int) {
+	if s := settingOf(t.settings, cmd); s != nil {
+		t.changeSetting(s, settingsTitle)
+	} else if s := itemOf(t.updates, cmd, idUpdates); s != nil {
+		t.changeSetting(s, updatesTitle)
 	}
 }
 
@@ -962,8 +1019,8 @@ func (t *tray) startState(installs exexml.Installs) exexml.State {
 }
 
 // changeSetting changes s, asking for its text first if it asks, and
-// tells what it did in a balloon, or why it couldn't in a box.
-func (t *tray) changeSetting(s *Setting) {
+// tells what it did in a balloon of title, or why it couldn't in a box.
+func (t *tray) changeSetting(s *Setting, title string) {
 	text := ""
 
 	if s.Ask != nil {
@@ -992,7 +1049,7 @@ func (t *tray) changeSetting(s *Setting) {
 	case err != nil:
 		t.owned(win.Sentence(err), true)
 	case msg != "":
-		t.balloon(settingsTitle, msg, niifInfo)
+		t.balloon(title, msg, niifInfo)
 	}
 }
 
@@ -1173,7 +1230,41 @@ func (t *tray) tick() {
 	default:
 		t.refresh()
 		t.sayRestart()
+		t.sayNotice()
+		t.installDue()
 	}
+}
+
+// notice is what the updates tell, "" for nothing.
+func (t *tray) notice() string {
+	if t.opts.Notice == nil {
+		return ""
+	}
+
+	return t.opts.Notice()
+}
+
+// sayNotice shows what the updates tell, if anything, in a balloon,
+// while none waits for the icon; it waits meanwhile.
+func (t *tray) sayNotice() {
+	if t.pending != nil {
+		return
+	}
+
+	if n := t.notice(); n != "" {
+		t.balloon(updatesTitle, n, niifInfo)
+	}
+}
+
+// installDue quits the tray to install an update, once it is due, while
+// no box or menu is open: what one shows, or is typed in it, would go.
+func (t *tray) installDue() {
+	if t.opts.UpdateDue == nil || t.modal || t.quitting || !t.opts.UpdateDue() {
+		return
+	}
+
+	t.opts.Log.Printf("tray: quitting to install an update")
+	t.quit()
 }
 
 // welcome is the welcome balloon's text: with the plugin installed

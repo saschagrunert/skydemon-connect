@@ -38,6 +38,13 @@ func gtnCheck(string) func(string) error { return nil }
 // addrInUse reports whether err is of a port another program listens on.
 func addrInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 
+// releaseInstance has no single-instance mutex to let go of outside
+// Windows.
+func releaseInstance() {}
+
+// retakeInstance has none to take again either: it always can.
+func retakeInstance() bool { return true }
+
 // noMSFS is the MSFS outside Windows: none, never watched.
 type noMSFS struct{}
 
