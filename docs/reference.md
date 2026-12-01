@@ -88,8 +88,9 @@ meanwhile. With MSFS run as administrator, it first asks a copy that
 isn't, e.g. one you started, to quit, as that one can't reach MSFS, and
 then waits up to 30 seconds for it; a copy in a console window, without
 the tray icon, isn't asked. Any other start waits up to 3 seconds,
-usually long enough for one just quit. When a copy can't start, its log
-says why, not a box, unless it can write no log at all.
+usually long enough for one just quit. When a copy started by MSFS
+fails, its log says why instead of a box, unless it can write no log at
+all; a copy you start yourself shows a box.
 
 ## Start with MSFS
 
@@ -169,7 +170,9 @@ once, or `-no-traffic` for one start.
 
 To update, choose **Quit**, extract the new zip into the same folder and
 replace the files; if you extract it elsewhere, click **Start with MSFS**
-again in the new copy.
+again in the new copy. The new copy updates the plugin in MSFS's
+Community folder when MSFS is closed, or as soon as it closes, see
+[Plugin updates and turning routes off](routes.md#plugin-updates-and-turning-routes-off).
 
 To uninstall, untick **Start with MSFS** (if it reads "set up differently",
 click it twice: the first click puts this copy's entry in its place),
@@ -246,24 +249,24 @@ it saves the option as a setting. An entry in `exe.xml` with options, as
 older versions wrote, still works, its options going first in MSFS's
 copy; the same click moves them into the settings.
 
-| Option          | Default | Meaning                                                                              |
-| --------------- | ------- | ------------------------------------------------------------------------------------ |
-| `-udp`          | `auto`  | where to send the UDP messages, see below                                            |
-| `-com`          |         | also write NMEA (RMC, GGA, GSA) to a COM port                                        |
-| `-baud`         | 115200  | COM port baud rate (with `-com`)                                                     |
-| `-no-xatt`      | off     | don't send attitude messages                                                         |
-| `-no-traffic`   | off     | don't send the aircraft around yours                                                 |
-| `-no-route`     | off     | don't hand SkyDemon routes to the avionics, nor install the plugin                   |
-| `-routes`       |         | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes` |
-| `-name`         | MSFS    | simulator name in the messages, up to 32 ASCII characters, no commas                 |
-| `-demo`         | off     | fly a 100 kt circle without MSFS                                                     |
-| `-demo-lat`     | 51.4239 | centre of the demo circle (Leipzig/Halle), with `-demo`                              |
-| `-demo-lon`     | 12.2364 |                                                                                      |
-| `-test-traffic` | off     | three made-up aircraft around yours, instead of MSFS's traffic                       |
-| `-console`      | off     | a console window with a live status line instead of the tray                         |
-| `-quiet`        | off     | with `-console`: no status line                                                      |
-| `-auto`         | off     | used by [**Start with MSFS**](#start-with-msfs): don't add it yourself               |
-| `-version`      |         | show the version                                                                     |
+| Option          | Default | Meaning                                                                                                                          |
+| --------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `-udp`          | `auto`  | where to send the UDP messages, see below                                                                                        |
+| `-com`          |         | also write NMEA (RMC, GGA, GSA) to a COM port                                                                                    |
+| `-baud`         | 115200  | COM port baud rate (with `-com`)                                                                                                 |
+| `-no-xatt`      | off     | don't send attitude messages                                                                                                     |
+| `-no-traffic`   | off     | don't send the aircraft around yours                                                                                             |
+| `-no-route`     | off     | turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, Save route for MSFS; the plugin isn't installed or updated |
+| `-routes`       |         | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes`                                             |
+| `-name`         | MSFS    | simulator name in the messages, up to 32 ASCII characters, no commas                                                             |
+| `-demo`         | off     | fly a 100 kt circle without MSFS                                                                                                 |
+| `-demo-lat`     | 51.4239 | centre of the demo circle (Leipzig/Halle), with `-demo`                                                                          |
+| `-demo-lon`     | 12.2364 |                                                                                                                                  |
+| `-test-traffic` | off     | three made-up aircraft around yours, instead of MSFS's traffic                                                                   |
+| `-console`      | off     | a console window with a live status line instead of the tray                                                                     |
+| `-quiet`        | off     | with `-console`: no status line                                                                                                  |
+| `-auto`         | off     | used by [**Start with MSFS**](#start-with-msfs): don't add it yourself                                                           |
+| `-version`      |         | show the version                                                                                                                 |
 
 `-udp` takes comma-separated `host` or `host:port` targets (port 49002 if
 left out). `auto` is this PC and every local network; `-udp=` turns UDP

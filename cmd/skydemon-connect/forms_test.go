@@ -88,7 +88,7 @@ func TestVATSIMForm(t *testing.T) {
 	none.noServer()
 
 	got, isErr := none.fileNow(&f)
-	if got != "No flight plan for VATSIM: SkyDemon's routes not found." || !isErr {
+	if got != "No flight plan for VATSIM: SkyDemon's Routes folder not found." || !isErr {
 		t.Errorf("no routes: %q", got)
 	}
 }
@@ -163,7 +163,7 @@ func TestSimBriefForm(t *testing.T) {
 	none.noServer()
 
 	got, isErr = none.fileNow(&f)
-	if got != "No plan for SimBrief: SkyDemon's routes not found." || !isErr {
+	if got != "No plan for SimBrief: SkyDemon's Routes folder not found." || !isErr {
 		t.Errorf("no routes: %q", got)
 	}
 }

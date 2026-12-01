@@ -47,7 +47,7 @@ release, so please check with the latest one.
 - Only when you click **Import latest SimBrief plan**, it sends your
   SimBrief username or pilot ID, from `simbrief-user.txt`, to SimBrief
   (`www.simbrief.com`), gets your latest plan back and saves it in
-  SkyDemon's routes folder, never over a file it didn't write or that
+  SkyDemon's Routes folder, never over a file it didn't write or that
   changed since, which it tells by its own record in
   `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. See
   [Importing from SimBrief](docs/routes.md#importing-from-simbrief).

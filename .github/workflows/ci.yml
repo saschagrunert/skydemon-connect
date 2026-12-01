@@ -119,11 +119,16 @@ jobs:
       # Windows image. Fail here, clearly, should the image drop it.
       - if: runner.os == 'Windows'
         run: gcc --version
-      # In Git Bash on Windows, with the image's make, as in make-windows;
-      # test-js runs with the image's node, on Windows too.
+      # In Git Bash on Windows, with the image's make, as in make-windows.
+      # The Go tests, whose coverage goes to Codecov; the js job runs the
+      # JavaScript's with the pinned node, for its coverage.
       - env:
           CGO_ENABLED: "1"
-        run: make test
+        run: make test-go
+      # test-js once more with the image's node, as a contributor on
+      # Windows would run it: its find and node calls in Git Bash.
+      - if: runner.os == 'Windows'
+        run: make test-js
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: build/coverage.out

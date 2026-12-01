@@ -188,7 +188,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.noTraffic, "no-traffic", false,
 		"don't send the aircraft around yours (XTRAFFIC) over UDP")
 	fs.BoolVar(&c.noRoute, "no-route", false,
-		"don't hand the route last saved in SkyDemon to the avionics, nor install the plugin")
+		"turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, "+
+			"Save route for MSFS; the plugin isn't installed or updated")
 	fs.StringVar(
 		&c.routes,
 		"routes",
@@ -213,7 +214,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.console, localFlag("console"), false, "show a console instead of the tray icon")
 	fs.BoolVar(&c.auto, localFlag("auto"), false,
 		"used by Start with MSFS; don't add it yourself. No welcome balloon; wait up to "+
-			strconv.Itoa(int(instanceWait/time.Second))+" s for another copy to end; "+
+			strconv.Itoa(int(instanceWait/time.Second))+" s for another copy to end, or "+
+			strconv.Itoa(int(takeOverWait/time.Second))+" s after asking it to quit; "+
 			"errors logged rather than shown, while a log can be written; exit when MSFS closes")
 	fs.BoolVar(&c.version, localFlag("version"), false, "show the version and exit")
 
@@ -310,7 +312,8 @@ const optionsHint = `The options are explained in docs\reference.md (section Opt
 // helpIntro starts -help: where options go, and where they are explained.
 const helpIntro = "SkyDemonConnect options. Add them after the exe in a shortcut's " +
 	`Target, or in PowerShell, e.g. .\SkyDemonConnect.exe -demo. More in ` +
-	"docs/reference.md#options (in the zip and at github.com/saschagrunert/skydemon-connect).\n"
+	`docs\reference.md (section Options), in the zip and at ` +
+	"github.com/saschagrunert/skydemon-connect.\n"
 
 // helpLast are the options -help lists last: -auto is MSFS's, -version
 // tells only the version.

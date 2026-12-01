@@ -13,6 +13,10 @@ defaults:
   run:
     shell: bash
 
+# The artifacts are kept for 30 days, as long as GitHub lets a run's
+# failed jobs be re-run, e.g. sign after its hour for the approval, which
+# needs build's exe, or release, which needs bundle's files.
+
 jobs:
   # Only commits on main are released, and only tags that are a version:
   # the tag name ends up in make variables and file names.
@@ -65,12 +69,15 @@ jobs:
           name: unsigned-exe
           path: build/SkyDemonConnect.exe
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
   # Signs the exe through SignPath, once set up as docs/development.md
   # says: with the secret SIGNPATH_API_TOKEN and the four SIGNPATH_
-  # variables. Without the secret the exe is released unsigned, which the
-  # log notes. Only this job has the token, and it runs no build tools.
+  # variables. With neither the secret nor any of the variables, the exe
+  # is released unsigned, which the log notes; with some of them only, the
+  # job fails, so that once signing is set up, a deleted secret doesn't
+  # ship an unsigned exe. Only this job has the token, and it runs no
+  # build tools.
   # The action hands this job's GITHUB_TOKEN to SignPath, which fetches
   # build's artifact with it: read-only, but for the repository's runs,
   # logs, artifacts and contents, until the job ends. The job waits for
@@ -97,12 +104,19 @@ jobs:
           SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
         run: |
+          names=(ORGANIZATION_ID PROJECT_SLUG SIGNING_POLICY_SLUG ARTIFACT_CONFIGURATION_SLUG)
           if [[ "$TOKEN_SET" != true ]]; then
+            for name in "${names[@]}"; do
+              if [[ -n "${!name}" ]]; then
+                echo "::error::the variable SIGNPATH_$name is set, the secret SIGNPATH_API_TOKEN not: add the secret again, or delete the SIGNPATH_ variables to release unsigned"
+                exit 1
+              fi
+            done
             echo "::notice::no secret SIGNPATH_API_TOKEN: the exe is released unsigned"
             echo signed=false >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          for name in ORGANIZATION_ID PROJECT_SLUG SIGNING_POLICY_SLUG ARTIFACT_CONFIGURATION_SLUG; do
+          for name in "${names[@]}"; do
             if [[ -z "${!name}" ]]; then
               echo "::error::the secret SIGNPATH_API_TOKEN is set, the variable SIGNPATH_$name not"
               exit 1
@@ -154,7 +168,7 @@ jobs:
           name: signed-exe
           path: signed/SkyDemonConnect.exe
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
   # The zip, of the exe sign signed, or of build's when unsigned.
   bundle:
@@ -198,13 +212,13 @@ jobs:
             build/SkyDemonConnect.exe
             build/SHA256SUMS
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simconnect-dll
           path: build/sdk-*/SimConnect.dll
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
   # The SimConnect.dll in this zip, tested as ci tests its own download.
   simconnect-dll:

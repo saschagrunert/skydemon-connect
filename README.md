@@ -25,8 +25,8 @@ stop with MSFS. It also brings:
 - **SimBrief:** it opens SimBrief's dispatch page
   [filled in with the route](docs/routes.md#planning-in-simbrief), for
   your own SimBrief account; Navigraph Charts imports the plan from there.
-  Nothing is planned until you press Generate there. The other way round,
-  it [imports your latest SimBrief plan](docs/routes.md#importing-from-simbrief)
+  Nothing is planned until you press Generate there. It also
+  [imports your latest SimBrief plan](docs/routes.md#importing-from-simbrief)
   as a SkyDemon route, to fly a plan made in SimBrief with SkyDemon.
 - **MSFS's World Map:** it saves the route
   [as a flight plan for MSFS](docs/routes.md#flight-plans-for-msfs), to
@@ -46,12 +46,13 @@ Which simulators, SkyDemon devices and aircraft work: see
 3. Extract it (right-click → Extract All) to a folder of its own in your
    profile, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into
    Downloads. See [Where to put it](#where-to-put-it).
-4. Start `SkyDemonConnect.exe`. Windows may warn you first, especially
-   when it isn't signed: see [Windows warnings](#windows-warnings).
+4. Start `SkyDemonConnect.exe`. It isn't signed yet, so Windows warns
+   you first: see [Windows warnings](#windows-warnings).
 5. If MSFS was already running, restart it once: MSFS loads
    SkyDemonConnect's route plugin and EFB app only when it starts.
-6. In SkyDemon, on the PC or a tablet: **Go Flying → Connect to X-Plane**.
-   You don't need X-Plane, see [why](#why-does-skydemon-say-connect-to-x-plane).
+6. In SkyDemon, on the PC or a tablet: **Go Flying → Connect to
+   X-Plane**. You don't need X-Plane, see
+   [why](#why-does-skydemon-say-connect-to-x-plane).
 7. Check it works: start a flight in MSFS. The tray icon turns green and
    SkyDemon shows the aircraft moving. The icon's tooltip shows MSFS's frame
    rate, the altitude, ground speed and track, e.g.
@@ -62,22 +63,22 @@ Which simulators, SkyDemon devices and aircraft work: see
 
 ### Windows warnings
 
-- **Signed or not**: a signed exe has a Digital Signatures tab, naming the
-  signer, in its Properties (right-click it); an unsigned one has none.
-- **SmartScreen** may ask first, especially when the exe isn't signed:
-  choose More info → Run anyway. Unblocking the zip, see
+- **Not signed yet**: `SkyDemonConnect.exe` has no code signature, so its
+  Properties (right-click it) show no Digital Signatures tab. Signed
+  releases are planned.
+- **SmartScreen** asks first: choose More info → Run anyway. Unblocking
+  the zip once it checks out, see
   [Checking the download](#checking-the-download), avoids that.
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
   only sends, and listens only for its route plugin and EFB app on this PC.
 
 > [!WARNING]
-> **Smart App Control** on Windows 11 blocks unsigned apps, and also
-> judges the DLLs they load, such as Microsoft's `SimConnect.dll`. A
-> signed exe gets past it for the exe's part. If it still blocks
-> SkyDemonConnect, or the exe isn't signed, the only way around it is to
-> turn it off (Windows Security → App & browser control). Recent Windows
-> 11 updates let you turn it back on there; on older ones, only
-> reinstalling Windows does.
+> **Smart App Control** on Windows 11 blocks unsigned apps, so it blocks
+> SkyDemonConnect, and it also judges the DLLs they load, such as
+> Microsoft's `SimConnect.dll`. The only way around it is to turn it off
+> (Windows Security → App & browser control). Recent Windows 11 updates
+> let you turn it back on there; on older ones, only reinstalling Windows
+> does.
 
 ### Checking the download
 
@@ -135,7 +136,8 @@ and what to avoid: see
 you [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
 attach the log it opens, usually `SkyDemonConnect.log`. If MSFS starts
 SkyDemonConnect and it can't run (a wrong option in `exe.xml`, the exe
-still in the zip, or another copy still running after 15 seconds), it
+still in the zip, or another copy still running after 15 seconds, or 30
+seconds if it was asked to quit, as MSFS runs as administrator), it
 writes why to `SkyDemonConnect.<number>.log` next to the exe instead, or
 in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
 [Log](docs/reference.md#log).
@@ -146,18 +148,19 @@ in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
   which the SDK installer sets, is tried; a DLL next to the exe is always
   the one used.
 - **`SimConnect.dll` can't be loaded:** install the
-  [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe),
-  or replace a 32-bit copy from FSX with the one from the zip.
-- **Windows blocked `SimConnect.dll`:** Smart App Control or a policy
+  [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **`SimConnect.dll` is not the 64-bit one from the MSFS 2024 SDK, or
+  lacks functions:** replace it with the one from the zip; it may be a
+  32-bit copy from FSX or an older one.
+- **`SimConnect.dll` blocked by Windows:** Smart App Control or a policy
   stopped it, see [Windows warnings](#windows-warnings).
 - **The tablet gets nothing:** it must be on the same network as the PC, not
   a guest Wi-Fi, and without a VPN in the way. Some routers don't pass
   broadcasts to Wi-Fi: send to the tablet directly, see
   [Tablets and phones](#tablets-and-phones).
 - **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
-  administrator, use **Start with MSFS**, so that MSFS starts it the same
-  way: a copy you started before, not as administrator, then quits for
-  the one MSFS starts.
+  administrator, a copy you start yourself can't reach it. Tick **Start
+  with MSFS** and restart MSFS: the copy MSFS starts replaces yours.
 - **The icon is red, with a cross:** hover over it for the problem, or see
   **Open log**.
 - **The icon is green, but SkyDemon shows no position:** in SkyDemon,
@@ -227,20 +230,22 @@ and save it in SkyDemon on the PC.
 
 ### Which aircraft get the route?
 
-| Avionics                                                   | How the route gets there                       | Altitudes    |
-| ---------------------------------------------------------- | ---------------------------------------------- | ------------ |
-| [G1000 NXi](docs/routes.md#the-g1000)                      | by itself near the start, else the MFD asks    | yes          |
-| [G3000](docs/routes.md#the-g3000), e.g. TBM 930            | as the G1000; the GTC asks                     | yes          |
-| [G3X Touch](docs/routes.md#the-g3x-touch)                  | as the G1000; the display asks                 | no           |
-| [TDS GTNXi](docs/routes.md#tds-gtnxi)                      | you import it on the GTN                       | no           |
-| [Other avionics](docs/routes.md#other-avionics)            | the EFB app sends it                           | cruise only  |
-| [MSFS's flight plan](docs/routes.md#flight-plans-for-msfs) | **Save route for MSFS**, load in the World Map | each point's |
+| Avionics                                                   | How the route gets there                                                | Altitudes    |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------- | ------------ |
+| [G1000 NXi](docs/routes.md#the-g1000)                      | by itself near the start; elsewhere the MFD asks if saved in the flight | yes          |
+| [G3000](docs/routes.md#the-g3000), e.g. TBM 930            | as the G1000; the GTC asks                                              | yes          |
+| [G3X Touch](docs/routes.md#the-g3x-touch)                  | as the G1000; the display asks                                          | no           |
+| [TDS GTNXi](docs/routes.md#tds-gtnxi)                      | you import it on the GTN                                                | no           |
+| [Other avionics](docs/routes.md#other-avionics)            | the EFB app sends it                                                    | cruise only  |
+| [MSFS's flight plan](docs/routes.md#flight-plans-for-msfs) | **Save route for MSFS**, load in the World Map                          | each point's |
 
 - The G1000 NXi is Working Title's, both MSFS 2024's and the copy of
   MSFS 2020's that MSFS 2024 carries over, e.g. in the DA40. The G3000
   (also as the G5000) and the G3X Touch are those of MSFS 2024.
-- Away from the start and in flight, the avionics ask **LOAD** or
-  **KEEP** first, see [The G1000](docs/routes.md#the-g1000).
+- Away from the start and in flight, a route saved during the flight
+  makes the avionics ask **LOAD** or **KEEP**. A route saved before the
+  flight is loaded only at its start: elsewhere, save it again in
+  SkyDemon to be asked. See [The G1000](docs/routes.md#the-g1000).
 - The G3X Touch's own flight plan has no VNAV. With a GNS 430 or a GTN as
   its navigator, the EFB app sends the route to that instead.
 - Other avionics are those that take routes from the EFB, e.g. the GNS
@@ -285,19 +290,18 @@ to report a security problem,
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://signpath.io),
-certificate by [SignPath Foundation](https://signpath.org).
+Releases are not signed yet: Windows may warn about them, see
+[Windows warnings](#windows-warnings).
 
 - Committers and reviewers: [saschagrunert](https://github.com/saschagrunert)
 - Approvers: [saschagrunert](https://github.com/saschagrunert)
 
-Only `SkyDemonConnect.exe` is signed. The repository's
+Once signing is set up, only `SkyDemonConnect.exe` will be signed,
+built by the repository's
 [release workflow](https://github.com/saschagrunert/skydemon-connect/blob/main/.github/workflows/release.yml)
-builds it from the version's tag, and SignPath signs it only after an
-approver approves the release. `SimConnect.dll` in the zip is
-Microsoft's, unmodified and not signed by this, see
-[NOTICE.md](NOTICE.md). Releases made before signing was set up are not
-signed.
+from the version's tag and signed only after an approver approves the
+release. `SimConnect.dll` in the zip is Microsoft's, unmodified, see
+[NOTICE.md](NOTICE.md).
 
 ## Privacy policy
 

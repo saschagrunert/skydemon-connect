@@ -127,7 +127,7 @@ func TestSaveMSFSPlan(t *testing.T) {
 	none.noServer()
 
 	if got, isErr := none.saveMSFSPlan(dir); got != "No flight plan for MSFS: "+
-		"SkyDemon's routes not found." || !isErr {
+		"SkyDemon's Routes folder not found." || !isErr {
 		t.Errorf("no routes: %q", got)
 	}
 }

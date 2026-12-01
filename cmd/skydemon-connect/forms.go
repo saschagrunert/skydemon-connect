@@ -17,7 +17,7 @@ import (
 
 // errFormsNoRoutes: the route server never ran, e.g. without SkyDemon's
 // folder.
-var errFormsNoRoutes = errors.New("SkyDemon's routes not found")
+var errFormsNoRoutes = errors.New("SkyDemon's Routes folder not found")
 
 // formsReadyText is what the tray's File on VATSIM, Plan in SimBrief and
 // Save route for MSFS tell before the route server runs.

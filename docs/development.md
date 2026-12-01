@@ -29,7 +29,8 @@ gives the same exe everywhere; CI installs that one, which
 | Command              | What it does                                                      | Needs                                                                            |
 | -------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `make build`         | builds `build/SkyDemonConnect.exe`, cross-compiled                | Go                                                                               |
-| `make test`          | runs the tests with the race detector, and `make test-js`         | a C compiler for the race detector (`make test RACE=` without)                   |
+| `make test`          | runs `make test-js`, then `make test-go`                          | what those need                                                                  |
+| `make test-go`       | runs the Go tests with the race detector and coverage             | a C compiler for the race detector (`make test-go RACE=` without)                |
 | `make test-js`       | checks the plugin's JavaScript with node and runs its tests       | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
 | `make lint`          | runs the pinned golangci-lint, for the host and Windows           | curl and tar (unzip on Windows)                                                  |
 | `make lint-js`       | checks the plugin's JavaScript and its tests with ESLint          | podman                                                                           |
@@ -134,18 +135,29 @@ the Actions tab if it was.
 
 ## Signing
 
-The release workflow's `sign` job signs `SkyDemonConnect.exe` with an
-Authenticode signature, through [SignPath](https://signpath.io), with the
-certificate of the [SignPath Foundation](https://signpath.org), which is
-free for open-source projects. Windows 11's Smart App Control blocks
-unsigned apps, and SmartScreen warns less about signed ones. Only the exe
-is signed: `SimConnect.dll` stays as Microsoft ships it, and Smart App
+Releases are not signed yet. The SignPath Foundation declined the
+application in December 2026, for lack of public visibility of the
+project; releases stay unsigned until a reapplication succeeds, and
+until then the `sign` job only notes in its log that the exe is released
+unsigned. The steps below stay for then.
+
+Once set up, the release workflow's `sign` job signs
+`SkyDemonConnect.exe` with an Authenticode signature, through
+[SignPath](https://signpath.io), with the certificate of the
+[SignPath Foundation](https://signpath.org), which is free for
+open-source projects. Windows 11's Smart App Control blocks unsigned
+apps, and SmartScreen warns less about signed ones. Only the exe is
+signed: `SimConnect.dll` stays as Microsoft ships it, and Smart App
 Control judges it too as the exe loads it, so a signed exe alone may not
 get past it. The `simconnect-dll` job notes the DLL's signature in its
-log. Until signing is set up, the `sign` job only notes in its log that
-the exe is released unsigned, and the zip is as before. Either way, every
-release runs the job, on Windows, and records a deployment to the
-environment `signpath`, which GitHub creates on its first use: harmless.
+log. Until signing is set up, without the secret and the variables of
+step 5, the `sign` job only notes in its log that the exe is released
+unsigned, and the zip is as before. With some of them only, it fails and
+says which, so that once signing is set up, a deleted secret stops the
+release rather than ship an unsigned exe; to release unsigned again,
+delete the variables too. Either way, every release runs the job, on
+Windows, and records a deployment to the environment `signpath`, which
+GitHub creates on its first use: harmless.
 
 1. Apply for the repository at the SignPath Foundation, and read its
    conditions: among them, a code signing policy on the project's page,
@@ -179,10 +191,12 @@ environment `signpath`, which GitHub creates on its first use: harmless.
    the approvers, and, as SignPath offers, only this repository's
    `release.yml` and its `v*` tags allowed. Every request then waits for an
    approval in SignPath: the `sign` job waits an hour for it, and fails
-   after that; re-run the failed jobs to submit a new request. Leave
-   re-runs allowed, should the policy offer to refuse them: the workflow
-   runs only on the tag's push, so the only other retry is to delete the
-   tag and push it anew.
+   after that; re-run the failed jobs to submit a new request. That works
+   for 30 days, as long as GitHub lets a run be re-run and the release
+   workflow keeps the unsigned exe, which the re-run sends to SignPath
+   again. Leave re-runs allowed, should the policy offer to refuse them:
+   the workflow runs only on the tag's push, so the only other retry,
+   also after the 30 days, is to delete the tag and push it anew.
 5. Make an API token of a SignPath user that may submit requests for that
    policy. On GitHub, under Settings → Environments, the `sign` job uses
    the environment `signpath`, which its first run creates if it doesn't
@@ -190,9 +204,9 @@ environment `signpath`, which GitHub creates on its first use: harmless.
    add to it the secret `SIGNPATH_API_TOKEN` and the variables
    `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`,
    `SIGNPATH_SIGNING_POLICY_SLUG` and
-   `SIGNPATH_ARTIFACT_CONFIGURATION_SLUG`, the IDs and slugs SignPath shows.
-   With the secret set but a variable missing, the job fails and says
-   which.
+   `SIGNPATH_ARTIFACT_CONFIGURATION_SLUG`, the IDs and slugs SignPath
+   shows. With the secret set but a variable missing, or a variable set
+   but the secret missing, the job fails and says which.
 6. Try it with a pre-release tag, e.g. `v1.2.0-rc.1`. The `sign` job checks
    the signed exe with `Get-AuthenticodeSignature` on Windows: the
    signature must be valid, trusted by Windows, and timestamped, so that it

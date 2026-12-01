@@ -78,5 +78,6 @@ body:
       label: Options and setup
       description: >
         Options SkyDemonConnect runs with, e.g. -udp, whether Start with
-        MSFS is on, other simulator bridges or add-ons, VPN or network
-        details if positions don't arrive.
+        MSFS is on, whether MSFS runs as administrator, other simulator
+        bridges or add-ons, VPN or network details if positions don't
+        arrive.
