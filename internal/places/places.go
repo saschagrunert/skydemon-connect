@@ -2,7 +2,7 @@
 // town is, from a file of names and positions made at build time from
 // GeoNames' cities500 by internal/places/genplaces, which ships beside
 // the exe, or of a country's places from GeoNames, see internal/geonames:
-// see docs/routes.md.
+// see docs/names.md.
 //
 // The file is gzip of: the magic "SDCPLACE", the version (uint16), the
 // source, the date and the SHA-256 of the download it was made of (each a

@@ -2,9 +2,10 @@
 
 What the [README](../README.md) leaves out: the tray menu, the log,
 starting with MSFS, the demo, traffic, updating, all options, and sending
-to a tablet. SkyDemon routes in the avionics, on VATSIM, in
-SimBrief and in MSFS's World Map are in [SkyDemon routes](routes.md), how
-it works and how to build it in
+to a tablet. SkyDemon routes in the avionics, on VATSIM, in SimBrief and
+in MSFS's World Map are in [SkyDemon routes](routes.md), the names of
+their points in [Names of the route's points](names.md), how it works and
+how to build it in
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
 ## Tray icon

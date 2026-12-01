@@ -2,8 +2,9 @@
 
 What happens to the route you last saved in SkyDemon on this PC: how
 SkyDemonConnect finds it, how it reaches the avionics, the EFB app,
-MSFS's World Map, VATSIM and SimBrief, how its points get names, and how a
-SimBrief plan becomes a SkyDemon route. See also the
+MSFS's World Map, VATSIM and SimBrief, and how a SimBrief plan becomes a
+SkyDemon route. How its points get names is in
+[Names of the route's points](names.md). See also the
 [README](../README.md), the [reference](reference.md) and
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
@@ -18,9 +19,6 @@ SimBrief plan becomes a SkyDemon route. See also the
   [filing on VATSIM](#filing-on-vatsim),
   [planning in SimBrief](#planning-in-simbrief),
   [importing from SimBrief](#importing-from-simbrief)
-- Names: [from openAIP](#names-from-openaip),
-  [towns from GeoNames](#town-names-from-geonames),
-  [your user waypoints](#names-of-your-user-waypoints)
 - [Plugin updates and turning routes off](#plugin-updates-and-turning-routes-off)
 
 ## How the route gets there
@@ -204,20 +202,20 @@ point. Within 10 m of each other, a VOR goes before an NDB, and for other
 points a waypoint before both. That finds a VOR or NDB, an IFR or RNAV
 waypoint such as ERUKI or ADMUM, and a VFR reporting point where the sim
 has one there among its waypoints. A point found so shows the sim's
-ident, also where [openAIP](#names-from-openaip) has a name for it: the
+ident, also where [openAIP](names.md#names-from-openaip) has a name for it: the
 sim's facilities go first. A town is kept as your town, and one of your
 own user waypoints in SkyDemon as your point, never matched to the sim's
 facilities, also one right at it. Runways, circuits and procedures
 aren't carried over.
 
 Every other point becomes a user waypoint at its position. With no names
-in SkyDemon's route, unless they come
-[from openAIP](#names-from-openaip), for a town
-[from GeoNames](#town-names-from-geonames), or for one of your user
-waypoints [from SkyDemon's Waypoints folder](#names-of-your-user-waypoints),
-the G1000 names it by what the point is there, numbered from 01 for each
-kind along the route, so the flight plan shows these instead of the names
-SkyDemon shows:
+in SkyDemon's route, unless they come [from
+openAIP](names.md#names-from-openaip), for a town [from
+GeoNames](names.md#town-names-from-geonames), or for one of your user
+waypoints [from SkyDemon's Waypoints
+folder](names.md#names-of-your-user-waypoints), the G1000 names it by what
+the point is there, numbered from 01 for each kind along the route, so the
+flight plan shows these instead of the names SkyDemon shows:
 
 - `VRP01`, `VRP02`, …: a reporting point the sim has no waypoint for;
 - `AD01`, …: an aerodrome the sim has no airport for, e.g. a glider or
@@ -510,7 +508,7 @@ The plan holds:
   to it. Only the sim's list of airports, kept once MSFS gave it, see
   [VATSIM's form](#filing-on-vatsim), makes it the sim's: before, an
   aerodrome is a user waypoint, as below, e.g. `EDKB` by
-  [openAIP's](#names-from-openaip) code, so that the plan never names an
+  [openAIP's](names.md#names-from-openaip) code, so that the plan never names an
   airport the sim lacks. The box then says so: start a flight in MSFS
   once, then save again;
 - every other point as a user waypoint at its position, at the altitude
@@ -564,7 +562,7 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
   and the Mode S address goes in CODE/.
 - **Rules:** the route's; the type of flight is G.
 - **Departure and destination:** the ICAO code
-  [openAIP](#names-from-openaip) has for SkyDemon's first and last
+  [openAIP](names.md#names-from-openaip) has for SkyDemon's first and last
   aerodrome, else the ICAO code of the sim's airport at it, as for the
   GTN, which may be one of the sim's own, also before openAIP's names
   came. Without either, e.g. for a strip, or before MSFS ever answered, it
@@ -580,7 +578,7 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
   The level is the route's, or for a route without one, its highest
   leg's.
 - **Route:** DCT and each point between the departure and the destination,
-  DCT between them. A point [openAIP](#names-from-openaip) knows as an
+  DCT between them. A point [openAIP](names.md#names-from-openaip) knows as an
   airport with an ICAO code or as a VOR or NDB with an identifier goes by
   that code, e.g. `EDKB` or `NVO`, if it is 2 to 5 letters and digits
   starting with a letter. Any other point goes as its position to the
@@ -702,286 +700,6 @@ route's start unless the tool loaded it as the flight started: answer
 loads from the EFB as the flight starts: at the route's start it is
 replaced without asking. `-no-route` turns the routes off, for the
 avionics, not the import, which only needs SkyDemon's routes folder.
-
-## Names from openAIP
-
-SkyDemon saves a route's points as positions, without names, and the sim
-has no names for many of them, e.g. most VFR reporting points. With an
-API key of your own, SkyDemonConnect looks the points up in the airports,
-navaids and reporting points of [openAIP](https://www.openaip.net). This is
-off without a key: SkyDemonConnect then sends nothing to openAIP.
-
-To turn it on:
-
-1. Log in to your openAIP account on [openaip.net](https://www.openaip.net),
-   open your profile's **API Clients** page, request a client and copy its
-   API key.
-2. Save the key alone in a text file
-   `%LOCALAPPDATA%\SkyDemonConnect\openaip-key.txt`, e.g. with Notepad, or
-   set the environment variable `OPENAIP_API_KEY` to it, which goes first.
-   There is no option for it: **Start with MSFS** would write the key into
-   MSFS's `exe.xml` and its backups.
-3. Restart SkyDemonConnect. The log says `route: names from openAIP on`,
-   or `off` and why.
-
-Each time a route is read, SkyDemonConnect tells the countries of its
-points by the sim's airports near them: the countries of all within 30 km,
-and that of the nearest within 300 km; an airport's ICAO code tells its
-country, e.g. `ED` and `ET` Germany. For a territory, e.g. Jersey, it also
-takes the country it belongs to, e.g. the United Kingdom, and for Kosovo
-and Western Sahara the country whose ICAO codes their airports had, as
-openAIP may list their data under either. The log says how many points
-have no country. SkyDemonConnect takes the sim's airports from the list it
-keeps for [VATSIM](#filing-on-vatsim), so until MSFS gave them once, there
-are no names; the log says so.
-
-It then looks for each point among openAIP's airports, navaids and
-reporting points of its countries: for an aerodrome the airport within
-1 NM, for a radio aid the VOR or NDB within 0.25 NM, for a reporting
-point the one within 300 m, and for a point SkyDemon knows no type of, a
-reporting point within 100 m; the nearest one each time. A town is kept
-as your town, never matched to openAIP's, which has no towns, and one of
-your own user waypoints as your point, also one right at a reporting
-point: it gets its name [from SkyDemon](#names-of-your-user-waypoints).
-A point gets the name in full, a reporting point's with its
-airport's ICAO code, e.g. `ECHO (EDXY)`, and an ident of up to 5 letters
-and digits: the ICAO code, the navaid's identifier, or the name made
-short, e.g. `NOVEMBER 1` becomes `N1`, `Mühlwiese` `MUHLW`. The log lists
-each point named and how far openAIP's position was from SkyDemon's. The
-ICAO codes and the navaids' identifiers, not the idents made short, also
-go in [VATSIM's form](#filing-on-vatsim) and
-[SimBrief's page](#planning-in-simbrief).
-
-In the G1000, the G3000 and the G3X Touch, a point the sim has no
-facility for becomes a user waypoint
-named by its ident instead of `VRP01` and the like, with a digit added
-where two would be the same, e.g. `E2`, and so does the position the EFB
-app sends to other avionics; airports, navaids and waypoints the sim has
-stay the sim's. The EFB app's log shows the name in full below each
-point, with `Names: © openAIP (www.openaip.net), CC BY-NC 4.0` below the
-legs.
-
-Such an ident may be the same as a real ICAO code or navaid identifier,
-e.g. a reporting point named after a town with a VOR: the G1000's
-Direct-To may then list both, while the flight plan has ours, as our user
-waypoints have a region of their own. This is still to be checked in the
-sim.
-
-The names never hold the route back: it goes to the avionics and the EFB
-app at once, with the names of openAIP's data kept, see below, and the
-others follow when they come. A country's data not kept yet takes about
-a second for each thousand airports, navaids or reporting points of it,
-so the first time a country is flown in, the route goes out without
-names, which take from seconds to about a minute, e.g. for the USA; once
-kept, the route has them from its first answer on. They
-don't make it a new route, so the G1000 doesn't offer it again for them.
-So the idents depend on when the route came: the G1000 and the EFB app
-each keep those they first got for a route, e.g. `VRP01` and the like when
-the names came later, for as long as the route stays the same in the
-flight, the EFB app while it stays the newest route, also when loaded or
-sent again. The EFB app's log shows the full names below as they come. As
-each asks on its own, the two may differ where names came in between.
-When not all names came, e.g. offline, SkyDemonConnect asks again once
-openAIP lets it, a minute later at the earliest, else after 5 minutes.
-
-What is sent: only with a key, SkyDemonConnect asks openAIP's server
-`api.core.openaip.net` for all airports, navaids and reporting points of
-each country the route's points are in, by its two-letter code, e.g. `DE`,
-never for an area or the points themselves, with your key, which ties the
-requests to your openAIP account. The key goes to openAIP only, in a
-header, and SkyDemonConnect never logs it or writes it anywhere.
-
-openAIP's answers are kept in `%LOCALAPPDATA%\SkyDemonConnect\openaip`,
-one file for each kind and country, a few MB for a large country, and
-asked for again after 28 days, an AIRAC cycle; until there is an answer,
-and offline, the names kept are used. Those fetched more than 90 days ago
-are deleted when SkyDemonConnect starts, as are files left over for a day
-from a write that broke off. An answer that can't be written, e.g. to a
-full disk, is kept in memory while the route needs it, and not asked for
-again meanwhile. A kind of a country of more than 50 pages of openAIP's,
-50000 items, is used as kept and asked for again a day later, noted
-while SkyDemonConnect runs only. SkyDemonConnect asks at most once a
-second. When a request for a page fails, the next try within an hour
-goes on from that page, keeping the pages before it in memory. After
-openAIP refused the key it asks nothing for an hour, as it does after
-openAIP's site blocked the request: the log then says so, with the title
-of the page that Cloudflare, which guards the site, answered with. After
-openAIP said too many requests came, it asks nothing for as long as
-openAIP says, else 15 minutes. Without an answer and nothing kept, the
-route has no names.
-
-The names are openAIP's data, © openAIP,
-[www.openaip.net](https://www.openaip.net), under its licence, which is
-[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/):
-non-commercial use, with attribution. SkyDemonConnect ships none of it:
-each user fetches it with their own key. SkyDemonConnect is not
-affiliated with openAIP.
-
-## Town names from GeoNames
-
-A point picked on a town, which SkyDemon shows by the town's name, is
-never matched to the sim's facilities or openAIP's, see
-[How points are matched and named](#how-points-are-matched-and-named),
-but gets a name from
-[GeoNames](https://www.geonames.org), of one of its populated places
-within 1 km of SkyDemon's point. Other points, also your own user
-waypoints, get no name from GeoNames.
-
-SkyDemonConnect looks in two lists. GeoNames' places of 500 people or
-more are in `places.bin.gz` next to `SkyDemonConnect.exe`, as in the
-release zip, so they work offline, without a key or an account. They
-miss many villages and hamlets that SkyDemon names, so SkyDemonConnect
-also fetches all populated places of a town's country from GeoNames, in
-the background, as described below. For each town it looks in its
-country's list where that is kept, else in the bundled one.
-
-Of the places within 1 km it takes the nearest, e.g. one 31 m away, of
-those as near a seat first, else by name, with a few exceptions for
-GeoNames' administrative seats, its places that are the seat of a
-capital, a state or a district (`PPLC`, `PPLG`, `PPLA`, `PPLA2`) or of a
-municipality or the like (`PPLA3` to `PPLA5`):
-
-- A seat at the nearest place, less than 50 m from it, is the town: GeoNames
-  often has a municipality's seat at the position of one of its hamlets.
-- A capital, a state's or a district's seat at most 150 m farther than
-  the nearest place is the town, so that a town in a city isn't named by
-  a part of it a little nearer. Where the nearest is a part of a place
-  (`PPLX`), e.g. a city's old town or district, such a seat anywhere
-  within 1 km is the town, and a municipality's seat at most 150 m
-  farther: farther, the part may be a village of its own.
-- A seat never gives way. GeoNames may have a municipality's seat apart
-  from the village a map names, e.g. 110 m from it and 100 m nearer to
-  SkyDemon's town: that town gets the municipality's name, as nothing
-  GeoNames has tells it from the many seats that are the town.
-
-A town without a place within 1 km keeps `TWN01` and the like, as does
-every town without `places.bin.gz`, e.g. an exe copied without it, or
-with one of an older format; the log then says once, at the start,
-`route: town names from GeoNames off` and why, and nothing is fetched
-either.
-
-The names come as the route is read, with its first answer, also without
-an openAIP key, and don't make it a new route. A town gets GeoNames' name
-in full, made one line of at most 40 characters as openAIP's names are,
-and an ident made short alike, a word of the spelling alphabet to its
-letter too, e.g. `Mühlwiese an der Probe` becomes `MUHLW` and `Lima`
-`L`, which the G1000 and the EFB app take as they take
-[openAIP's](#names-from-openaip): the town's user waypoint is named by it,
-with a digit added where two would be the same. The ident is no official
-code, so [VATSIM's form](#filing-on-vatsim) and
-[SimBrief's page](#planning-in-simbrief) keep the town's coordinates. The
-log lists each town named, how far GeoNames' place was from SkyDemon's
-point and which list it is from. The EFB app's log shows the name below
-the point, with `Town names: © GeoNames (geonames.org), CC BY 4.0` below
-the legs, after openAIP's credit when it names other points.
-
-### The countries' places
-
-A town's country is that of the nearest place of the bundled list
-within 50 km, which SkyDemonConnect tells on this PC, without the sim's
-airports; a town farther from any, e.g. far out at sea, has none, and
-nothing is fetched for it. Near a border, where a place of another
-country is less than 3 km farther than the nearest, the town is taken to
-be in both. For each such country SkyDemonConnect fetches GeoNames' list
-of it, e.g. `AT.zip` from
-`https://download.geonames.org/export/dump/`, 1.5 MB for Austria, a few
-tens of MB for the largest countries, and keeps its populated places,
-reduced as the bundled ones and without those that are no more
-(historical, abandoned or destroyed), about 200 kB for Austria.
-
-This never holds the route back: it goes to the avionics and the EFB app
-at once, with the names of the lists kept, and the names of a list
-fetched follow when it came, as [openAIP's](#names-from-openaip) do, also
-under the same route. openAIP's names don't wait for GeoNames' list, nor
-GeoNames' for openAIP's data, and a route saved meanwhile gets both as
-they come. So the first time a country is flown in, a town may
-show the bundled list's name, or `TWN01`, at first, and the village's
-name in the EFB app's log a few seconds later; as with openAIP's, the
-G1000 and the EFB app keep the idents they first got for a route. Once
-the list is kept, the route has the village's names from its first
-answer on. A route without towns fetches nothing.
-
-What is sent: only the country's two-letter code, in the file's name,
-e.g. `AT.zip`, to GeoNames' download server `download.geonames.org`,
-with `SkyDemonConnect/` and its version as the User-Agent; no key,
-account, position or route. SkyDemonConnect fetches one country at a
-time, at most one request a second. After an error it tries again after
-5 minutes, after GeoNames refused a request (403) after an hour, and after
-GeoNames said too many requests came (429) after as long as it says, else
-15 minutes. After a request that timed out, as on a slow link (no
-connection or no answer within 30 seconds, or a download not done within
-15 minutes), or a download that broke off, it tries again after an hour,
-twice as long each time again, up to a day; a connection refused at once,
-as offline, is an error as above. After a download that can't be
-written, e.g. to a full disk, it tries again after an hour. A country
-GeoNames has no list of, or one that can't be used, e.g. larger than
-128 MiB, is asked for again a day later; that is noted while
-SkyDemonConnect runs only, so after a restart it is asked for again.
-
-The lists are kept in `%LOCALAPPDATA%\SkyDemonConnect\geonames`, one file
-for each country, e.g. `AT.bin.gz`, and fetched again after 28 days; until
-then, and offline, the list kept is used, and without one the bundled
-list. Those fetched more than 90 days ago are deleted when
-SkyDemonConnect starts, as are files left over for a day from a download
-or a write that broke off, e.g. `AT-123.zip.part` or `AT.bin.gz.456.tmp`.
-
-The bundled places come from GeoNames' `cities500`, which is downloaded
-when the release is built, so they are as new as the release. Both lists
-are reduced to the places' names, positions, countries and kinds, e.g.
-administrative seats: their data is © GeoNames,
-[www.geonames.org](https://www.geonames.org), under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), see
-[NOTICE.md](../NOTICE.md). SkyDemonConnect is not affiliated with
-GeoNames.
-
-## Names of your user waypoints
-
-SkyDemon's route file has only the position of a point that is one of your
-own user waypoints, so the G1000 would name it `USR01` and the like.
-SkyDemon keeps your user waypoints with their names in its `Waypoints`
-folder, `SkyDemon\Waypoints` in your Documents folder, as GPX files whose
-names end in `.userwaypoints.gpx`, e.g. `NoSync_SkyDemon
-Waypoints.userwaypoints.gpx`. SkyDemonConnect reads all of them, up to 16
-of 8 MiB each, when it starts and again when one is saved, added or
-deleted, or, when one couldn't be read, e.g. an online-only OneDrive file
-while the PC is offline, after a minute, then twice as long each time up
-to 30 minutes. It names each point SkyDemon saved as a user waypoint by
-the one of them nearest to it within 25 m. SkyDemon saves the route's
-positions to a hundredth of a second of arc, the files' to 8 decimals of a
-degree, so the two are within a metre; 25 m would still hold a position
-rounded to a whole second. Other points, e.g. a town, a reporting point or
-a point SkyDemon knows no type of, keep their names as above, also right
-at one of your user waypoints. With `-routes`, the folder is the
-`Waypoints` folder beside the nearest folder named `Routes` the given one
-is in, else the one beside the given folder, as for the aircraft.
-
-A user waypoint gets its name in full, made one line of at most 40
-characters as openAIP's names are, and as its ident its identifier in
-SkyDemon in capitals where it has one of up to 5 letters and digits, e.g.
-`TST1`, else one made short from the identifier, else from the name, as
-openAIP's are, e.g. `Test 1` becomes `TEST1`. Its category isn't used.
-The G1000 and the EFB app take the ident as they take
-[openAIP's](#names-from-openaip): the point's user waypoint is named by
-it, with a digit added where two would be the same, and user waypoints
-you made in the G1000 stay as they are. An identifier that is also a
-real ICAO code or navaid identifier, e.g. `EDAC`, may make the G1000's
-Direct-To list both, while the flight plan has yours. The ident is no
-official code, so [VATSIM's form](#filing-on-vatsim) and
-[SimBrief's page](#planning-in-simbrief) keep the point's coordinates.
-The EFB app's log shows the name below the point, without a credit: the
-names are yours.
-
-The names come as the route is read, with its first answer, also without
-an openAIP key or a network, and don't make it a new route. Should
-SkyDemon write its file of user waypoints only after the route was
-saved, e.g. for one just added or renamed, the route gets the name once
-the file is written: the EFB app's log shows it, while the G1000 and the
-EFB app keep the idents they first got for a route, as with openAIP's
-names. The log says at the start
-`route: names of your user waypoints in SkyDemon on`, with how many it
-read of which file, or `off` and why, e.g. no folder, and for each route
-which point is which of your user waypoints and how far it was, or how
-far the nearest was.
 
 ## Plugin updates and turning routes off
 

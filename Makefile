@@ -171,20 +171,20 @@ bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK and the p
 # The entries get SOURCE_DATE_EPOCH, or else the commit's time, so the same
 # commit gives the same zip on the same day: places.bin.gz is of the day's
 # GeoNames data.
-# docs/reference.md and docs/routes.md keep their folder, so that the
-# README's links to them work. docs/development.md is for developers and
-# stays out: the shipped pages link it on GitHub.
+# docs/reference.md, docs/routes.md and docs/names.md keep their folder,
+# so that the README's links to them work. docs/development.md is for
+# developers and stays out: the shipped pages link it on GitHub.
 # The SDK files are checked again, as they may come from an earlier build;
 # on a mismatch they are removed, to be extracted anew.
 $(BUNDLE): $(BINARY) $(SDK_DIR)/SimConnect.dll $(PLACES) README.md docs/reference.md docs/routes.md \
-		LICENSE NOTICE.md
+		docs/names.md LICENSE NOTICE.md
 	@( $(call check_sha256,$(SDK_DIR)/SimConnect.dll,$(SIMCONNECT_SHA256),keep) ) && \
 		( $(call check_sha256,$(SDK_DIR)/MSFS SDK EULA.pdf,$(EULA_SHA256),keep) ) || \
 		{ rm -f $(SDK_DIR)/SimConnect.dll "$(SDK_DIR)/MSFS SDK EULA.pdf"; exit 1; }
 	$(HOST_GO) run ./internal/zipfiles $@ "$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}" \
 		$(BINARY) $(SDK_DIR)/SimConnect.dll "$(SDK_DIR)/MSFS SDK EULA.pdf" $(PLACES) README.md \
 		docs/reference.md=docs/reference.md docs/routes.md=docs/routes.md \
-		LICENSE NOTICE.md
+		docs/names.md=docs/names.md LICENSE NOTICE.md
 
 # The SDK installer is an MSI with external cabinets; msiextract unpacks
 # all of it, of which two files are kept.
