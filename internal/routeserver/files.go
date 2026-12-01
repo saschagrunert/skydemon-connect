@@ -76,7 +76,8 @@ func (s *Server) Watch(
 }
 
 // newestRoute is the newest route, nil without one, read again only when
-// its file, its aircraft or what the local namers name by changed.
+// its file, its aircraft or what the local namers name by changed: of a
+// file of several routes, the one the aircraft flies, see choose.
 func (s *Server) newestRoute() *loaded {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -94,7 +95,7 @@ func (s *Server) newestLocked() *loaded {
 			s.log.Printf("route: %v", err)
 		}
 
-		s.err, s.route, s.read, s.aircraft = err, nil, file{}, aircraftState{}
+		s.err, s.routes, s.route, s.read, s.aircraft = err, nil, nil, file{}, aircraftState{}
 		s.reason, s.held = s.folderReason(err), nil
 
 		return nil
@@ -113,6 +114,10 @@ func (s *Server) newestLocked() *loaded {
 		s.loadLocked(f, false)
 	}
 
+	if s.route != nil {
+		s.chooseLocked()
+	}
+
 	return s.route
 }
 
@@ -129,24 +134,13 @@ func (s *Server) loadLocked(f file, changed bool) {
 	}
 
 	s.held = nil
-	s.read, s.loadedAt = f, time.Now()
-	s.route, s.err = load(f.path, s.aircraftDir)
-
-	if s.route != nil {
-		s.route.SavedAt = f.mod.UnixMilli()
-
-		if len(s.locals) > 0 {
-			s.route.local = s.localNames(s.route.Points)
-			s.route = withNames(s.route, nil)
-		}
-	}
-
+	skipped := s.readLocked(f)
 	s.aircraft = s.aircraftNow()
 	s.reason = reasonFor(f.path, s.err)
 
 	switch {
 	case s.err == nil:
-		s.logAircraft(filepath.Base(f.path), &s.route.plan)
+		s.logRoutes(filepath.Base(f.path), skipped)
 		s.nameLocked()
 	case changed || before.Error() != s.err.Error():
 		s.log.Printf("route: %s: %v", filepath.Base(f.path), s.err)
@@ -155,6 +149,50 @@ func (s *Server) loadLocked(f file, changed bool) {
 	if s.err != nil && changed {
 		s.held = &got
 	}
+}
+
+// logRoutes logs what of the routes read from the file name is to know:
+// their aircraft, see logAircraft, how many there are of a file of
+// several, and why those skipped were left out.
+func (s *Server) logRoutes(name string, skipped []error) {
+	s.logAircraft(name, s.routes)
+
+	if count := s.routes[0].RouteCount; count > 1 {
+		s.log.Printf("route: %s: %d routes, one for each flight, each served from its "+
+			"start, on the ground", name, count)
+	}
+
+	for _, err := range skipped {
+		s.log.Printf("route: %s: %v; left out, the others are served", name, err)
+	}
+}
+
+// readLocked reads the routes of f, with their local names, and sets the
+// one to serve first, see firstLocked, with mu held; it returns why the
+// routes left out were left out.
+func (s *Server) readLocked(f file) []error {
+	var skipped []error
+
+	s.read, s.loadedAt = f, time.Now()
+	s.routes, skipped, s.err = load(f.path, s.aircraftDir)
+	s.route = nil
+
+	for i, r := range s.routes {
+		r.SavedAt = f.mod.UnixMilli()
+
+		if len(s.locals) > 0 {
+			r.local = s.localNames(r.Points)
+			s.routes[i] = withNames(r, nil)
+		}
+	}
+
+	if s.err == nil {
+		s.firstLocked()
+		s.good, s.goodRoutes = f, s.routes
+		s.route = s.routes[s.chosen]
+	}
+
+	return skipped
 }
 
 var errNoRoutes = errors.New("no saved SkyDemon route yet")
@@ -344,12 +382,18 @@ func (s *Server) aircraftNow() aircraftState {
 	return state
 }
 
-// logAircraft logs where the aircraft of a route that only refers to it
-// came from, if it does, and a cruise profile the aircraft no longer has.
-func (s *Server) logAircraft(name string, plan *flightplan.Route) {
-	if p := plan.Performance; p != nil && p.CruiseMissing {
-		s.log.Printf("route: %s: %s", name, cruiseMissing(plan))
+// logAircraft logs where the aircraft of routes, read from the file
+// name, that only refer to it came from, if they do, and a cruise profile
+// the aircraft no longer has.
+func (s *Server) logAircraft(name string, routes []*loaded) {
+	for _, r := range routes {
+		if p := r.plan.Performance; p != nil && p.CruiseMissing {
+			s.log.Printf("route: %s: %s", inFile(name, &r.Route), cruiseMissing(&r.plan))
+		}
 	}
+
+	// The routes share it.
+	plan := &routes[0].plan
 
 	switch {
 	case !plan.AircraftReferred:
@@ -363,6 +407,16 @@ func (s *Server) logAircraft(name string, plan *flightplan.Route) {
 		s.log.Printf("route: %s: aircraft %q (%s) not found in %s", name, plan.Aircraft.Name,
 			plan.Aircraft.Registration, s.aircraftDir)
 	}
+}
+
+// inFile is the file name for r, of the routes it holds: the name of a
+// file of one, else, e.g., "route 2 of 3 of Padova - Venezia.flightplan".
+func inFile(name string, r *route.Route) string {
+	if r.RouteCount <= 1 {
+		return name
+	}
+
+	return fmt.Sprintf("route %d of %d of %s", r.RouteNumber, r.RouteCount, name)
 }
 
 // cruiseMissing says that plan's cruise profile is none of its aircraft's,
@@ -385,29 +439,46 @@ func cruiseMissing(plan *flightplan.Route) string {
 	return what + ", which has none"
 }
 
-// load reads the route at path, with its aircraft from aircraftDir if it
-// only refers to it.
-func load(path, aircraftDir string) (*loaded, error) {
+// load reads the routes of the file at path, in its order, with their
+// aircraft from aircraftDir if they only refer to it, and why those left
+// out were, see flightplan.ParseRoutes.
+func load(path, aircraftDir string) ([]*loaded, []error, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("open: %w", err)
+		return nil, nil, fmt.Errorf("open: %w", err)
 	}
 
 	defer func() { _ = f.Close() }()
 
 	b, err := fileio.ReadAtMost(f, maxFile)
 	if errors.Is(err, fileio.ErrTooBig) {
-		return nil, errTooBig
+		return nil, nil, errTooBig
 	}
 
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	plan, err := flightplan.ParseWithAircraft(bytes.NewReader(b), os.DirFS(aircraftDir))
+	plans, skipped, err := flightplan.ParseRoutes(bytes.NewReader(b), os.DirFS(aircraftDir))
 	if err != nil {
-		return nil, fmt.Errorf("parse: %w", err)
+		return nil, nil, fmt.Errorf("parse: %w", err)
 	}
 
-	return loadedOf(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), &plan), nil
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	out := make([]*loaded, 0, len(plans))
+
+	// The second of identical routes, and so on, is told apart from the
+	// first by its count.
+	same := map[string]int{}
+
+	for i := range plans {
+		r := loadedOf(name, &plans[i])
+		first := r.ID
+		same[first]++
+		r.ID = routeID(&r.Route, same[first])
+
+		out = append(out, r)
+	}
+
+	return out, skipped, nil
 }

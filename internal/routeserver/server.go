@@ -138,6 +138,8 @@ type Server struct {
 	// airports and open are SetForms', nil without.
 	airports func() []position.Airport
 	open     func(string) error
+	// flight is SetFlight's, nil without.
+	flight func() (position.Flight, bool)
 
 	mu sync.Mutex
 	// read is the file route, or err, is from, and aircraft the state
@@ -146,11 +148,25 @@ type Server struct {
 	// read again after an error.
 	read     file
 	aircraft aircraftState
+	// routes are those of the file read, in its order, nil without; route
+	// is the one of them served, routes[chosen], with the names that came,
+	// chosen since chosenAt: see choose.
+	routes   []*loaded
 	route    *loaded
+	chosen   int
+	chosenAt time.Time
 	err      error
 	lookedAt time.Time
 	loadedAt time.Time
 	retryIn  time.Duration
+
+	// good is the file last read without an error, and goodRoutes its
+	// routes, of which chosen is served, or was before an error: a file
+	// saved anew is told from them, also after a load or the folder failed
+	// meanwhile, see firstLocked.
+	good       file
+	goodRoutes []*loaded
+
 	// reason is why there is no route, for the plugins, "" with one or
 	// none saved yet: see reasonFor.
 	reason string
@@ -496,7 +512,7 @@ func (s *Server) current(client string) (*loaded, string) {
 	got, reason := s.shownLocked()
 	if got != nil && got.ID != s.served[client] {
 		s.served[client] = got.ID
-		s.log.Printf("route: %q, %d points, for %s", got.Name, len(got.Points), client)
+		s.log.Printf("route: %q, %d points, for %s", got.Title(), len(got.Points), client)
 	}
 
 	return got, reason

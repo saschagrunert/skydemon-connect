@@ -334,7 +334,7 @@ func Write(r *route.Route, cruiseFt int, airports []position.Airport) ([]byte, [
 
 	descr := dep.ID + " to " + dest.ID
 
-	title := oneLine(r.Name)
+	title := oneLine(r.Title())
 	if title == "" {
 		title = descr
 	}

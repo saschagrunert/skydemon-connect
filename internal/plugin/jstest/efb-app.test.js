@@ -613,6 +613,41 @@ test("routeHtml: the pilot log with planned, live and passed columns", () => {
   assert.ok(!routeHtml(d, live).includes("00:50Z"));
 });
 
+test("routeHtml: which route of its file's several, by the title", () => {
+  const { routeHtml, legsOf } = app();
+  const route = {
+    id: "r",
+    name: "Test <A>",
+    fuelUnit: "L",
+    vfr: true,
+    aircraft: { name: "DA40", registration: "D-EXXX" },
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1 },
+    ],
+  };
+  const about = (r) => {
+    const html = routeHtml({ route: r, legs: legsOf(r, [null, null]) }, null);
+    const title = '<div class="sdc-title">Test &lt;A&gt;</div>';
+    assert.ok(html.startsWith(title), html);
+    const rest = html.slice(title.length);
+    return rest.slice(0, rest.indexOf("</div>") + "</div>".length);
+  };
+  const line = (text) => '<div class="sdc-dim">' + text + "</div>";
+  assert.equal(
+    about(Object.assign({ routeNumber: 2, routeCount: 3 }, route)),
+    line("Route 2 of 3 · DA40 D-EXXX · VFR"),
+  );
+  // One alone, or from an older SkyDemonConnect, says nothing of it.
+  for (const r of [
+    Object.assign({ routeNumber: 1, routeCount: 1 }, route),
+    route,
+    Object.assign({ routeNumber: "2", routeCount: 3 }, route),
+  ]) {
+    assert.equal(about(r), line("DA40 D-EXXX · VFR"));
+  }
+});
+
 test("routeHtml: six columns of two lines, with units, as wide as the page", () => {
   const { routeHtml, legsOf } = app();
   const route = {

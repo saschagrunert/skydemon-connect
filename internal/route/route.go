@@ -6,6 +6,7 @@ package route
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -147,8 +148,14 @@ type Route struct {
 	ID string `json:"id"`
 	// Name is the file's name without .flightplan, as SkyDemon names
 	// routes, e.g. "Padova - TrevisoS.Angelo".
-	Name   string  `json:"name"`
-	Points []Point `json:"points"`
+	Name string `json:"name"`
+	// RouteNumber is which of its file's routes this is, from 1, and
+	// RouteCount how many the file holds: SkyDemon saves a plan with
+	// several landings as several routes in one file, one for each
+	// flight. 1 of 1 for most.
+	RouteNumber int     `json:"routeNumber"`
+	RouteCount  int     `json:"routeCount"`
+	Points      []Point `json:"points"`
 	// SavedAt is when the route was saved, as its file's modification
 	// time, in milliseconds since 1970: the plugins tell by it a route
 	// saved before the flight from one saved during it.
@@ -172,4 +179,14 @@ type Route struct {
 	// Profile is null without the route's aircraft, in it or in its own
 	// file.
 	Profile *Profile `json:"profile"`
+}
+
+// Title is the route's name, with which of its file's routes it is where
+// the file holds several, e.g. "Padova - Venezia (route 2 of 3)".
+func (r *Route) Title() string {
+	if r.RouteCount <= 1 {
+		return r.Name
+	}
+
+	return fmt.Sprintf("%s (route %d of %d)", r.Name, r.RouteNumber, r.RouteCount)
 }

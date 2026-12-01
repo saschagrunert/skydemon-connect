@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DivelementsFlightPlanner>
+  <AircraftReference Name="Diamond DA40D" Registration="D-EXXX" />
+  <PrimaryRoute CourseType="GreatCircle" Start="N511748.00 E0140742.00" StartType="Aerodrome" Level="2500" CruiseProfile="55 %" Rules="Vfr" PlannedFuel="120.000000">
+    <RhumbLineRoute To="N511500.00 E0141900.00" ToType="Town" Level="MSL" LevelChange="B" />
+    <RhumbLineRoute To="N511136.00 E0143112.00" ToType="Aerodrome" Level="MSL" LevelChange="B" />
+    <WeightBalance>
+      <LoadingPoint Name="Main Fuel Tank" Weight="120.00" />
+      <LoadingPoint Name="Pilot" Weight="80.00" />
+      <LoadingPoint Name="Front Passenger" Weight="75.00" />
+      <LoadingPoint Name="Baggage" Weight="10.00" />
+    </WeightBalance>
+    <ReferencedAirfields />
+  </PrimaryRoute>
+  <Route CourseType="GreatCircle" Start="N511136.00 E0143112.00" StartType="Aerodrome" Level="FL55" CruiseProfile="65 %" Rules="Ifr" PlannedFuel="100.000000">
+    <RhumbLineRoute To="N511630.00 E0144400.00" ToType="ReportingPoint" Level="4000" LevelChange="F" />
+    <RhumbLineRoute To="N512148.00 E0145700.00" ToType="Aerodrome" Level="MSL" LevelChange="B" />
+    <WeightBalance>
+      <LoadingPoint Name="Main Fuel Tank" Weight="100.00" />
+      <LoadingPoint Name="Pilot" Weight="80.00" />
+      <LoadingPoint Name="Front Passenger" Weight="0.00" />
+      <LoadingPoint Name="Baggage" Weight="25.00" />
+    </WeightBalance>
+    <ReferencedAirfields />
+  </Route>
+  <Route CourseType="GreatCircle" Start="N512148.00 E0145700.00" StartType="Aerodrome" Level="3000" CruiseProfile="99 %" Rules="Vfr" PlannedFuel="80.000000">
+    <RhumbLineRoute To="N511748.00 E0140742.00" ToType="Aerodrome" Level="MSL" LevelChange="B" />
+    <WeightBalance>
+      <LoadingPoint Name="Main Fuel Tank" Weight="80.00" />
+      <LoadingPoint Name="Pilot" Weight="80.00" />
+    </WeightBalance>
+    <ReferencedAirfields />
+  </Route>
+</DivelementsFlightPlanner>

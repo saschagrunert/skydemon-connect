@@ -8,7 +8,8 @@ SkyDemon route. How its points get names is in
 [README](../README.md), the [reference](reference.md) and
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
-- [How the route gets there](#how-the-route-gets-there)
+- [How the route gets there](#how-the-route-gets-there), and
+  [routes with several landings](#routes-with-several-landings)
 - Avionics: [the G1000](#the-g1000), [the G3000](#the-g3000),
   [the G3X Touch](#the-g3x-touch),
   [how points are matched and named](#how-points-are-matched-and-named),
@@ -73,6 +74,59 @@ Behind this are two parts:
 
 A route planned on a tablet reaches the avionics once it is opened and saved
 in SkyDemon on the PC.
+
+## Routes with several landings
+
+SkyDemon saves a plan with several landings, e.g. from A to C with a stop
+at B, or a round trip from A to B and back, as several routes in one
+file: one for each flight, from one landing to the next, each with its
+own altitude, rules, cruise profile, fuel and payload. SkyDemonConnect
+hands out one of them at a time, the one you fly: to the avionics, the
+EFB app, the GTN, VATSIM's form, SimBrief's page and **Save route for
+MSFS** alike. It tells which by where the aircraft is in MSFS:
+
+- At first, it is the first route, unless the aircraft is on the ground
+  at another's start, as below.
+- Saved again in SkyDemon, the route handed out before stays in flight,
+  also with MSFS paused in its menu, on the ground at its start, e.g. a
+  flight from A after circuits at A, changed there, and at its end once
+  flown, e.g. back at A after a round trip, as without the save: found
+  in the file by its start and points, else its start and destination,
+  else its start, also with routes added or removed before it. Otherwise
+  the file starts over as at first, by the aircraft's last position,
+  also paused.
+  A failed read of the file meanwhile, e.g. while SkyDemon saves it,
+  changes nothing.
+- On the ground, taxiing or stopped (below 30 kt), within 5 NM of a
+  route's start:
+  - the route handed out stays at its own start until it has been flown:
+    while you taxi out, or in a flight started again there;
+  - otherwise it is the next route after it that starts there: landed at
+    B, the route from B. So a round trip goes on to its second route at
+    B, and circuits from A back to A go on to a route from A after them;
+  - otherwise, once flown, the route stays: landed back at A at the end of
+    a round trip, the first route isn't handed out again while you taxi
+    in;
+  - otherwise it is the first route that starts there, e.g. for a new
+    flight started at an earlier route's start.
+- In flight, elsewhere, and without a flight, e.g. in MSFS's menus, the
+  route stays. A flight started anew in MSFS, after its main menu or
+  loading, counts as not flown yet; one resumed from the pause menu
+  doesn't.
+
+To the G1000, the G3000 and the G3X Touch the next route is a new one: on
+the ground at its start they load it by themselves, as any route. The EFB
+app says which it shows below its name, e.g. `Route 2 of 3`, a plan for
+MSFS is named so, e.g. `Plan (route 2 of 3).pln`, and the log says when
+it changes (`route: route 2 of 3 of Plan.flightplan, as the aircraft is
+on the ground at its start`). To start over, save the file again in
+SkyDemon on the ground away from the route handed out, its start and,
+once flown, its end, or start a new flight in MSFS: that hands out the
+first route, or, at another route's start, that one, as above.
+
+A route SkyDemon saved that can't be read, e.g. one without points yet,
+is left out, and the log says so; the others are still handed out, by
+their numbers in the file.
 
 ## The G1000
 
@@ -340,6 +394,8 @@ flight, so that it fits the EFB's window, which doesn't scroll sideways:
 
 In detail:
 
+- which route of its file it is, e.g. `Route 2 of 3`, for a plan with
+  [several landings](#routes-with-several-landings);
 - the aircraft, the rules, and the cruise profile planned with: its
   airspeed, true or indicated as the profile has it, and fuel burn at the
   route's altitude, the climb and the descent;
@@ -519,10 +575,11 @@ the folder below; the box after the click says which file it is.
 
 The plans go into `SkyDemonConnect\Flight plans` in your Documents folder,
 made at the first click, named as the route, e.g.
-`Padova - TrevisoS.Angelo.pln`. A file is never replaced: where one of
-that name holds another plan, e.g. of the route before it was changed,
-or one saved there in MSFS, the plan goes into
-`Padova - TrevisoS.Angelo (2).pln`, and so on; the same plan again is
+`Padova - TrevisoS.Angelo.pln`, or `Plan (route 2 of 3).pln` for one of
+a plan with [several landings](#routes-with-several-landings). A file is
+never replaced: where one of that name holds another plan, e.g. of the
+route before it was changed, or one saved there in MSFS, the plan goes
+into `Padova - TrevisoS.Angelo (2).pln`, and so on; the same plan again is
 the file that holds it already, so clicking twice makes no copy. Delete
 the ones you no longer need; after 99 of a route's name, the box says to.
 A route's name Windows keeps for a device, e.g. `CON`, gets a `_` before

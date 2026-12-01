@@ -31,6 +31,8 @@ func loadedOf(name string, plan *flightplan.Route) *loaded {
 	// The slices are never nil: the plugins get [] for none.
 	out := &loaded{
 		Name:            name,
+		RouteNumber:     plan.Number,
+		RouteCount:      plan.FileRoutes,
 		Points:          make([]route.Point, 0, len(plan.Points)),
 		LevelFt:         plan.LevelFt,
 		FlightLevel:     plan.FlightLevel,
@@ -57,7 +59,7 @@ func loadedOf(name string, plan *flightplan.Route) *loaded {
 			})
 	}
 
-	out.ID = routeID(&out.Route)
+	out.ID = routeID(&out.Route, 1)
 
 	return out
 }
@@ -108,8 +110,12 @@ type idPoint struct {
 	Type        string  `json:"type"`
 }
 
-// routeID hashes what the avionics get of a route, but the points' names.
-func routeID(r *route.Route) string {
+// routeID hashes what the avionics get of a route, but the points' names,
+// and, from the second, which of the identical routes of its file it is,
+// nth: so a route keeps its ID, as with older versions, also with routes
+// added to its file or removed, but two the same are two for the
+// avionics.
+func routeID(r *route.Route, nth int) string {
 	points := make([]idPoint, 0, len(r.Points))
 	for _, p := range r.Points {
 		points = append(points, idPoint{
@@ -118,12 +124,19 @@ func routeID(r *route.Route) string {
 		})
 	}
 
+	// 0, left out, for the first.
+	same := 0
+	if nth > 1 {
+		same = nth
+	}
+
 	b, _ := json.Marshal(struct { //nolint:errchkjson // plain values
 		Points      []idPoint `json:"points"`
 		LevelFt     int       `json:"levelFt"`
 		FlightLevel bool      `json:"flightLevel"`
 		VFR         bool      `json:"vfr"`
-	}{points, r.LevelFt, r.FlightLevel, r.VFR})
+		Same        int       `json:"same,omitempty"`
+	}{points, r.LevelFt, r.FlightLevel, r.VFR, same})
 
 	h := fnv.New64a()
 	_, _ = h.Write(b) // a hash doesn't fail

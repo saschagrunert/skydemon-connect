@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"testing/fstest"
 
@@ -13,7 +14,8 @@ import (
 
 // Parse never panics, and what it reads is in range: positions on the
 // globe, levels and the aircraft's numbers neither negative nor beyond
-// any aircraft's. The input is also the aircraft a route refers to.
+// any aircraft's, of each route of a file of several. The input is also
+// the aircraft a route refers to.
 func FuzzParse(f *testing.F) {
 	files, err := filepath.Glob("testdata/*")
 	if err != nil {
@@ -30,10 +32,26 @@ func FuzzParse(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, b []byte) {
-		r, err := flightplan.ParseWithAircraft(bytes.NewReader(b),
-			fstest.MapFS{"Any.aircraft": {Data: b}})
-		if err == nil {
-			checkRoute(t, &r)
+		dir := fstest.MapFS{"Any.aircraft": {Data: b}}
+
+		routes, skipped, err := flightplan.ParseRoutes(bytes.NewReader(b), dir)
+		if err == nil && (len(routes) == 0 || routes[0].Number != 1) {
+			t.Error("no primary route")
+		}
+
+		for i := range routes {
+			checkRoute(t, &routes[i])
+
+			r := &routes[i]
+			if r.FileRoutes != len(routes)+len(skipped) || i > 0 && r.Number <= routes[i-1].Number {
+				t.Errorf("route %d of %d after %d", r.Number, r.FileRoutes, i)
+			}
+		}
+
+		// The primary route alone, as ParseRoutes reads it first.
+		r, err := flightplan.ParseWithAircraft(bytes.NewReader(b), dir)
+		if (err == nil) != (len(routes) > 0) || err == nil && !reflect.DeepEqual(r, routes[0]) {
+			t.Errorf("ParseWithAircraft %+v, %v; ParseRoutes %+v", r, err, routes)
 		}
 	})
 }

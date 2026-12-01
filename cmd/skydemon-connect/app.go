@@ -321,6 +321,7 @@ func linksOf(
 			return ended.Load() || (src.msfsExited != nil && src.msfsExited())
 		},
 		connected: func() bool { return c.demo || f.Status().Connected },
+		flight:    f.Flight,
 		installed: new(atomic.Bool),
 	}
 

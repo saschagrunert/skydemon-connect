@@ -160,6 +160,7 @@ func simVars() [numVars]simVar {
 		varHeading:  float64Var("PLANE HEADING DEGREES TRUE", unitDegrees),
 		varPitch:    float64Var("PLANE PITCH DEGREES", unitDegrees), // MSFS: nose down positive
 		varBank:     float64Var("PLANE BANK DEGREES", unitDegrees),  // MSFS: left bank positive
+		varOnGround: float64Var("SIM ON GROUND", "bool"),
 	}
 }
 
@@ -173,6 +174,7 @@ const (
 	varHeading
 	varPitch
 	varBank
+	varOnGround
 
 	numVars
 )
@@ -197,6 +199,7 @@ func toSample(v *[numVars]float64) position.Sample {
 		HeadingTrue: heading,
 		Pitch:       -v[varPitch],
 		Roll:        -v[varBank],
+		OnGround:    v[varOnGround] != 0,
 	}
 }
 

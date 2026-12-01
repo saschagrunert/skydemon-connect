@@ -258,6 +258,10 @@ and save it in SkyDemon on the PC.
   the start, else when you tap **Send to avionics**.
 - MSFS's flight plan, from the World Map, is for aircraft whose avionics
   take it but none of the above.
+- A plan with several landings is several routes in SkyDemon, one for
+  each flight: each goes out once the aircraft is on the ground at its
+  start, see
+  [Routes with several landings](docs/routes.md#routes-with-several-landings).
 
 The [EFB app's pilot log](docs/routes.md#the-efb-app) works in every
 aircraft.

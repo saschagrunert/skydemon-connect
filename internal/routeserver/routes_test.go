@@ -1,0 +1,934 @@
+package routeserver_test
+
+import (
+	"context"
+	"log"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+)
+
+// severalRoutes is the testdata's file of three routes: Kamenz to
+// Bautzen, Bautzen to Rothenburg, Rothenburg to Kamenz.
+const severalRoutes = "Kamenz - Rothenburg.flightplan"
+
+// The starts of severalRoutes' routes.
+const (
+	kamenzLat, kamenzLon         = 51 + 17.0/60 + 48.0/3600, 14 + 7.0/60 + 42.0/3600
+	bautzenLat, bautzenLon       = 51 + 11.0/60 + 36.0/3600, 14 + 31.0/60 + 12.0/3600
+	rothenburgLat, rothenburgLon = 51 + 21.0/60 + 48.0/3600, 14 + 57.0/60
+)
+
+// fakeFlight is the sim's aircraft as SetFlight takes it.
+type fakeFlight struct {
+	mu     sync.Mutex
+	flight position.Flight
+	ok     bool
+}
+
+func (f *fakeFlight) get() (position.Flight, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.flight, f.ok
+}
+
+// clockStep is more than a step of the clock, which on Windows moves only
+// every 0.5 to 15.6 ms.
+const clockStep = 20 * time.Millisecond
+
+// later is a time clockStep after now, by the clock itself: it waits
+// until then, so that what happened before it, e.g. a route chosen, is
+// before it, also by a coarse clock.
+func later() time.Time {
+	start := time.Now()
+
+	for time.Since(start) < clockStep {
+		time.Sleep(time.Millisecond)
+	}
+
+	return time.Now()
+}
+
+// landed puts the aircraft on the ground at lat, lon, after a flight,
+// since anything before.
+func (f *fakeFlight) landed(lat, lon float64) {
+	flew := later()
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.flight = position.Flight{
+		Sample:     position.Sample{Lat: lat, Lon: lon, GSKnots: 5, OnGround: true},
+		AirborneAt: flew,
+		Live:       true,
+	}
+	f.ok = true
+}
+
+// moved puts the aircraft on the ground at lat, lon without a flight.
+func (f *fakeFlight) moved(lat, lon float64) {
+	f.landed(lat, lon)
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.flight.AirborneAt = time.Time{}
+}
+
+// esc holds the flight in the sim's Esc menu: its last position stays,
+// not live.
+func (f *fakeFlight) esc() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.flight.Live = false
+}
+
+// fly takes the aircraft off the ground, since anything before.
+func (f *fakeFlight) fly() {
+	flew := later()
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.flight.Sample.OnGround, f.flight.Sample.GSKnots = false, 110
+	f.flight.AirborneAt = flew
+}
+
+// served is the route served to the G1000.
+func served(t *testing.T, s *routeserver.Server) route.Route {
+	t.Helper()
+
+	return decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+}
+
+// A file of several routes, one for each flight of a plan with several
+// landings, serves one route: the first, until the aircraft is on the
+// ground at the start of another, e.g. after landing where the next one
+// starts; in flight it stays. Each has its own ID, and is said in the log,
+// and the forms and the plan for MSFS are of it.
+func TestSeveralRoutes(t *testing.T) {
+	t.Parallel()
+
+	// SkyDemon's folders, with the aircraft the routes refer to.
+	docs := t.TempDir()
+	dir, aircraft := filepath.Join(docs, "Routes"), filepath.Join(docs, "Aircraft")
+
+	for _, d := range []string{dir, aircraft} {
+		err := os.Mkdir(d, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	copyRoute(t, aircraft, "Diamond DA40D (D-EXXX).aircraft", time.Now().Add(-time.Hour))
+	copyRoute(t, dir, severalRoutes, time.Now().Add(-time.Hour))
+
+	var (
+		out    testutil.Buffer
+		flight fakeFlight
+	)
+
+	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	s.SetFlight(flight.get)
+	s.SetForms(airports, (&opener{}).open)
+
+	first := served(t, s)
+	if first.Name != "Kamenz - Rothenburg" || first.RouteNumber != 1 || first.RouteCount != 3 ||
+		first.LevelFt != 2500 || !first.VFR || len(first.Points) != 3 {
+		t.Fatalf("first %+v", first)
+	}
+
+	flight.landed(bautzenLat, bautzenLon)
+
+	second := served(t, s)
+	if second.RouteNumber != 2 || second.RouteCount != 3 || second.ID == first.ID ||
+		second.LevelFt != 5500 || !second.FlightLevel || second.VFR ||
+		second.CruiseProfile != "65 %" || second.Loads[0].Amount != 100 {
+		t.Fatalf("second %+v", second)
+	}
+
+	for _, want := range []string{
+		"route: Kamenz - Rothenburg.flightplan: 3 routes, one for each flight",
+		"route: route 2 of 3 of Kamenz - Rothenburg.flightplan, as the aircraft is on the " +
+			"ground at its start",
+		`route: "Kamenz - Rothenburg (route 2 of 3)", 3 points, for the G1000`,
+		// Once, as the routes share it.
+		"route: Kamenz - Rothenburg.flightplan: aircraft D-EXXX from ",
+		// The third's own profile.
+		`route: route 3 of 3 of Kamenz - Rothenburg.flightplan: aircraft D-EXXX has no cruise ` +
+			`profile "99 %", using "55 %" instead`,
+	} {
+		if strings.Count(out.String(), want) != 1 {
+			t.Errorf("no %q in the log:\n%s", want, out.String())
+		}
+	}
+
+	form, err := s.VATSIM(time.Now())
+	if err != nil || !strings.Contains(form, "&altitude=5500&") {
+		t.Errorf("VATSIM's form %s, %v", form, err)
+	}
+
+	plan, err := s.MSFSPlan()
+	if err != nil || plan.Name != "Kamenz - Rothenburg (route 2 of 3)" ||
+		!strings.Contains(string(plan.Data), "<Title>Kamenz - Rothenburg (route 2 of 3)</Title>") {
+		t.Errorf("plan for MSFS %+v, %v", plan, err)
+	}
+
+	// In flight, and landed at the first route's start, where no later
+	// one starts, the route flown stays.
+	flight.fly()
+
+	if got := served(t, s); got.ID != second.ID {
+		t.Errorf("in flight: route %d", got.RouteNumber)
+	}
+
+	flight.landed(kamenzLat, kamenzLon)
+
+	if got := served(t, s); got.ID != second.ID {
+		t.Errorf("landed elsewhere: route %d", got.RouteNumber)
+	}
+
+	// Read again, as by another server, each route keeps its ID.
+	again := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
+
+	var there fakeFlight
+
+	again.SetFlight(there.get)
+
+	if got := served(t, again); got.ID != first.ID {
+		t.Errorf("first again: %+v", got)
+	}
+
+	there.landed(bautzenLat, bautzenLon)
+
+	if got := served(t, again); got.ID != second.ID {
+		t.Errorf("second again: %+v", got)
+	}
+}
+
+// A route's ID is its own, by what it holds: the same alone in a file and
+// with routes added or removed before it, as with older versions, but
+// another for each of identical routes of a file.
+func TestSeveralRoutesIDs(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile(filepath.Join("..", "flightplan", "testdata", severalRoutes))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := string(b)
+	others := regexp.MustCompile(`(?s)\s*<Route .*</Route>`)
+	primary := regexp.MustCompile(`(?s)<PrimaryRoute .*</PrimaryRoute>`).FindString(text)
+
+	kamenz, bautzen, rothenburg := [2]float64{kamenzLat, kamenzLon},
+		[2]float64{bautzenLat, bautzenLon}, [2]float64{rothenburgLat, rothenburgLon}
+
+	// ids are the IDs of the routes of a file of text, served one after
+	// the other as the aircraft lands at each of the starts.
+	ids := func(text string, starts ...[2]float64) []string {
+		t.Helper()
+
+		dir := t.TempDir()
+
+		err := os.WriteFile(filepath.Join(dir, severalRoutes), []byte(text), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var flight fakeFlight
+
+		s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
+		s.SetFlight(flight.get)
+
+		out := make([]string, 0, len(starts))
+
+		for i, at := range starts {
+			flight.landed(at[0], at[1])
+
+			got := served(t, s)
+			if got.RouteNumber != i+1 {
+				t.Fatalf("route %d at start %d", got.RouteNumber, i+1)
+			}
+
+			out = append(out, got.ID)
+		}
+
+		return out
+	}
+
+	first := strings.ReplaceAll(primary, "PrimaryRoute", "Route")
+	// Circuits at Kamenz, from the first route.
+	circuit := strings.ReplaceAll(first, `To="`+bautzenXML+`"`, `To="`+kamenzXML+`"`)
+
+	several := ids(text, kamenz, bautzen, rothenburg)
+	alone := ids(others.ReplaceAllString(text, ""), kamenz)
+	twice := ids(others.ReplaceAllString(text, "\n"+first), kamenz, kamenz)
+	thrice := ids(others.ReplaceAllString(text, "\n"+first+"\n"+first), kamenz, kamenz, kamenz)
+	added := ids(strings.Replace(text, "</PrimaryRoute>", "</PrimaryRoute>\n"+circuit, 1),
+		kamenz, kamenz, bautzen, rothenburg)
+
+	if several[0] == several[1] || several[1] == several[2] || several[0] == several[2] ||
+		alone[0] != several[0] || twice[0] != several[0] || twice[1] == twice[0] ||
+		thrice[1] != twice[1] || thrice[2] == thrice[1] || thrice[2] == thrice[0] {
+		t.Errorf("IDs %v, alone %v, twice %v, thrice %v", several, alone, twice, thrice)
+	}
+
+	if added[0] != several[0] || added[2] != several[1] || added[3] != several[2] ||
+		added[1] == added[0] {
+		t.Errorf("IDs with a route added %v, without %v", added, several)
+	}
+
+	// The first's ID is that of a route alone in a file, as of older
+	// versions: its hash of the points, the levels and the rules only.
+	if want := "1a2e98198ef5b7cf"; several[0] != want {
+		t.Errorf("the first's ID %s, want %s", several[0], want)
+	}
+}
+
+// The route plugin and the GTN get the route flown: Watch hands on a route
+// as another of the file's is served.
+func TestSeveralRoutesWatch(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, severalRoutes, time.Now().Add(-time.Hour))
+
+	var flight fakeFlight
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s.SetFlight(flight.get)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	got := make(chan int, 10)
+
+	go s.Watch(ctx, time.Millisecond, func() bool { return true }, func(r *route.Route) {
+		got <- r.RouteNumber
+	})
+
+	for _, want := range []int{1, 2} {
+		select {
+		case n := <-got:
+			if n != want {
+				t.Fatalf("route %d, want %d", n, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("no route %d", want)
+		}
+
+		flight.landed(bautzenLat, bautzenLon)
+	}
+}
+
+// A file saved anew starts over from its first route, then chosen by
+// where the aircraft is, also in the Esc menu by its last position; but
+// saved anew in flight, also in the Esc menu, it keeps the route flown,
+// found by its points, also with routes added or removed before it, and
+// after a load or the folder failed meanwhile.
+func TestSeveralRoutesSavedAgain(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	saved := time.Now().Add(-time.Hour)
+	path := copyRoute(t, dir, severalRoutes, saved)
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := string(b)
+	primary := regexp.MustCompile(`(?s)<PrimaryRoute .*</PrimaryRoute>`).FindString(text)
+	// The first route as a later one, and the second as the primary one.
+	first := strings.ReplaceAll(primary, "PrimaryRoute", "Route")
+	second := regexp.MustCompile(`(?s)<Route .*?</Route>`).FindString(text)
+
+	var flight fakeFlight
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s.SetFlight(flight.get)
+
+	flight.landed(bautzenLat, bautzenLon)
+
+	if got := served(t, s); got.RouteNumber != 2 {
+		t.Fatalf("route %d", got.RouteNumber)
+	}
+
+	// save saves the file anew, as text, else as it is.
+	save := func(text string) {
+		t.Helper()
+
+		saved = saved.Add(time.Minute)
+
+		err := os.WriteFile(path, []byte(text), 0o600)
+		if err == nil {
+			err = os.Chtimes(path, saved, saved)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// halfSaved saves half the file, as SkyDemon may be read writing it,
+	// which fails to load.
+	halfSaved := func() {
+		save(text[:len(text)/2])
+
+		if rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui); rec.Code != 200 {
+			t.Errorf("held: %d", rec.Code)
+		}
+	}
+
+	// folderGone takes the routes folder away for a request.
+	folderGone := func() {
+		err := os.Rename(dir, dir+"-gone")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui); rec.Code != 404 {
+			t.Errorf("without the folder: %d", rec.Code)
+		}
+
+		err = os.Rename(dir+"-gone", dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		// at: where the aircraft is, before it's saved anew; failed, if
+		// set, makes a load fail before.
+		at, failed func()
+		text       string
+		want       int
+	}{
+		{"in flight", flight.fly, nil, text, 2},
+		{"in the Esc menu, in flight", func() { flight.fly(); flight.esc() }, nil, text, 2},
+		{
+			"with a route added before it, in flight", flight.fly, nil,
+			strings.Replace(text, "</PrimaryRoute>", "</PrimaryRoute>\n"+first, 1), 3,
+		},
+		{
+			"with the first removed, in flight", flight.fly, nil,
+			strings.Replace(strings.Replace(text, primary, "", 1), second,
+				strings.ReplaceAll(second, "Route", "PrimaryRoute"), 1), 1,
+		},
+		{"as before, in flight", flight.fly, nil, text, 2},
+		{"after a load failed, in flight", flight.fly, halfSaved, text, 2},
+		{"after the folder failed, in flight", flight.fly, folderGone, text, 2},
+		{
+			"after a load failed, with a route added, in flight", flight.fly, halfSaved,
+			strings.Replace(text, "</PrimaryRoute>", "</PrimaryRoute>\n"+first, 1), 3,
+		},
+		// The same start, after a flight: the first, as for a new file.
+		{"at the first's start", func() { flight.landed(kamenzLat, kamenzLon) }, nil, text, 1},
+		{"at the third's start", func() { flight.landed(rothenburgLat, rothenburgLon) }, nil, text, 3},
+		{
+			"at the third's start, in the Esc menu",
+			func() { flight.landed(rothenburgLat, rothenburgLon); flight.esc() }, nil, text, 3,
+		},
+		{
+			"moved to the third's start, in the Esc menu",
+			func() { flight.moved(rothenburgLat, rothenburgLon); flight.esc() }, nil, text, 3,
+		},
+		{"on the ground elsewhere", func() { flight.landed(50, 10) }, nil, text, 1},
+		{
+			"with a route added, on the ground", func() { flight.landed(bautzenLat, bautzenLon) }, nil,
+			strings.Replace(text, "</PrimaryRoute>", "</PrimaryRoute>\n"+first, 1), 3,
+		},
+		{
+			"without a flight", func() {
+				flight.mu.Lock()
+				flight.ok = false
+				flight.mu.Unlock()
+			},
+			nil, text, 1,
+		},
+	} {
+		// From the second route served, at its start.
+		flight.landed(bautzenLat, bautzenLon)
+		save(text)
+
+		if got := served(t, s); got.RouteNumber != 2 {
+			t.Fatalf("%s: route %d before", tc.name, got.RouteNumber)
+		}
+
+		tc.at()
+
+		if tc.failed != nil {
+			tc.failed()
+		}
+
+		save(tc.text)
+
+		got := served(t, s)
+		if got.RouteNumber != tc.want {
+			t.Errorf("%s: route %d, want %d", tc.name, got.RouteNumber, tc.want)
+		}
+	}
+}
+
+// A file read again unchanged, as its aircraft changed, keeps the route
+// served, also on the ground away from any start.
+func TestSeveralRoutesAircraftChanged(t *testing.T) {
+	t.Parallel()
+
+	docs := t.TempDir()
+	dir, aircraft := filepath.Join(docs, "Routes"), filepath.Join(docs, "Aircraft")
+
+	for _, d := range []string{dir, aircraft} {
+		err := os.Mkdir(d, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	then := time.Now().Add(-time.Hour)
+	file := copyRoute(t, aircraft, "Diamond DA40D (D-EXXX).aircraft", then)
+	copyRoute(t, dir, severalRoutes, then)
+
+	var (
+		out    testutil.Buffer
+		flight fakeFlight
+	)
+
+	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	s.SetFlight(flight.get)
+
+	flight.landed(bautzenLat, bautzenLon)
+
+	if got := served(t, s); got.RouteNumber != 2 {
+		t.Fatalf("route %d", got.RouteNumber)
+	}
+
+	flight.landed(50, 10)
+
+	err := os.Chtimes(file, then.Add(time.Minute), then.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := served(t, s); got.RouteNumber != 2 ||
+		strings.Count(out.String(), "aircraft D-EXXX from") != 2 {
+		t.Errorf("route %d, log:\n%s", got.RouteNumber, out.String())
+	}
+}
+
+// A route SkyDemon saved without points, e.g. while still being planned,
+// is left out, as the log says, and the others are served by their
+// numbers in the file.
+func TestSeveralRoutesOneLeftOut(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile(filepath.Join("..", "flightplan", "testdata", severalRoutes))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	text := strings.Replace(string(b), "</DivelementsFlightPlanner>",
+		`<Route Start="N511748.00 E0140742.00" StartType="Aerodrome" />`+
+			"</DivelementsFlightPlanner>", 1)
+
+	err = os.WriteFile(filepath.Join(dir, severalRoutes), []byte(text), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		out    testutil.Buffer
+		flight fakeFlight
+	)
+
+	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	s.SetFlight(flight.get)
+
+	flight.landed(rothenburgLat, rothenburgLon)
+
+	got := served(t, s)
+	if got.RouteNumber != 3 || got.RouteCount != 4 || !strings.Contains(out.String(),
+		"route: Kamenz - Rothenburg.flightplan: route 4: a route needs at least two points; "+
+			"left out, the others are served") ||
+		!strings.Contains(out.String(), "route: Kamenz - Rothenburg.flightplan: 4 routes,") {
+		t.Errorf("route %d of %d, log:\n%s", got.RouteNumber, got.RouteCount, out.String())
+	}
+}
+
+// Of two routes the same, the one flown stays when the file is saved anew
+// in flight, not the first like it, and so does the one served at its
+// start on the ground, e.g. the flight after circuits changed.
+func TestSeveralRoutesSavedAgainSame(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile(filepath.Join("..", "flightplan", "testdata", severalRoutes))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := string(b)
+	primary := regexp.MustCompile(`(?s)<PrimaryRoute .*</PrimaryRoute>`).FindString(text)
+	text = regexp.MustCompile(`(?s)\s*<Route .*</Route>`).ReplaceAllString(text,
+		"\n"+strings.ReplaceAll(primary, "PrimaryRoute", "Route"))
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, severalRoutes)
+	saved := time.Now().Add(-time.Hour)
+
+	save := func() {
+		t.Helper()
+
+		saved = saved.Add(time.Minute)
+
+		err := os.WriteFile(path, []byte(text), 0o600)
+		if err == nil {
+			err = os.Chtimes(path, saved, saved)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	save()
+
+	var flight fakeFlight
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s.SetFlight(flight.get)
+
+	flight.landed(kamenzLat, kamenzLon)
+
+	if got := served(t, s); got.RouteNumber != 1 {
+		t.Fatalf("route %d at the start", got.RouteNumber)
+	}
+
+	flight.fly()
+	flight.landed(kamenzLat, kamenzLon)
+
+	if got := served(t, s); got.RouteNumber != 2 {
+		t.Fatalf("route %d after the first", got.RouteNumber)
+	}
+
+	flight.fly()
+	save()
+
+	if got := served(t, s); got.RouteNumber != 2 {
+		t.Errorf("saved again in flight: route %d", got.RouteNumber)
+	}
+
+	flight.landed(kamenzLat, kamenzLon)
+	save()
+
+	if got := served(t, s); got.RouteNumber != 2 {
+		t.Errorf("saved again at its start: route %d", got.RouteNumber)
+	}
+}
+
+// Another file saved in flight is a new one: its first route is served,
+// whatever is like the route flown.
+func TestSeveralRoutesOtherFileInFlight(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, severalRoutes, time.Now().Add(-time.Hour))
+
+	var flight fakeFlight
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s.SetFlight(flight.get)
+
+	flight.landed(bautzenLat, bautzenLon)
+
+	if got := served(t, s); got.RouteNumber != 2 {
+		t.Fatalf("route %d", got.RouteNumber)
+	}
+
+	flight.fly()
+
+	b, err := os.ReadFile(filepath.Join(dir, severalRoutes))
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "Other.flightplan"), b, 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := served(t, s); got.Name != "Other" || got.RouteNumber != 1 {
+		t.Errorf("%q, route %d", got.Name, got.RouteNumber)
+	}
+}
+
+// A file read again for its aircraft, but holding fewer routes, as it was
+// changed without its size and time, starts over: no route served is out
+// of its routes.
+func TestSeveralRoutesFewerUnseen(t *testing.T) {
+	t.Parallel()
+
+	docs := t.TempDir()
+	dir, aircraft := filepath.Join(docs, "Routes"), filepath.Join(docs, "Aircraft")
+
+	for _, d := range []string{dir, aircraft} {
+		err := os.Mkdir(d, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	then := time.Now().Add(-time.Hour)
+	file := copyRoute(t, aircraft, "Diamond DA40D (D-EXXX).aircraft", then)
+	path := copyRoute(t, dir, severalRoutes, then)
+
+	var flight fakeFlight
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s.SetFlight(flight.get)
+
+	flight.landed(rothenburgLat, rothenburgLon)
+
+	if got := served(t, s); got.RouteNumber != 3 {
+		t.Fatalf("route %d", got.RouteNumber)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The last route as spaces, the size kept.
+	text := string(b)
+	last := regexp.MustCompile(`(?s)<Route [^>]*Start="N512148[^>]*>.*?</Route>`).FindString(text)
+	text = strings.Replace(text, last, strings.Repeat(" ", len(last)), 1)
+
+	err = os.WriteFile(path, []byte(text), 0o600)
+	if err == nil {
+		err = os.Chtimes(path, then, then)
+	}
+
+	if err == nil {
+		err = os.Chtimes(file, then.Add(time.Minute), then.Add(time.Minute))
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	flight.landed(50, 10)
+
+	if got := served(t, s); got.RouteNumber != 1 || got.RouteCount != 2 {
+		t.Errorf("route %d of %d", got.RouteNumber, got.RouteCount)
+	}
+}
+
+// writeRoutes writes a file of severalRoutes' name into a new folder,
+// the testdata's with its routes as text, and returns the folder and the
+// file's path.
+func writeRoutes(t *testing.T, routes string) (string, string) {
+	t.Helper()
+
+	b, err := os.ReadFile(filepath.Join("..", "flightplan", "testdata", severalRoutes))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := regexp.MustCompile(`(?s)<PrimaryRoute .*</Route>`).ReplaceAllString(string(b), routes)
+	dir := t.TempDir()
+	path := filepath.Join(dir, severalRoutes)
+
+	err = os.WriteFile(path, []byte(text), 0o600)
+	if err == nil {
+		then := time.Now().Add(-time.Hour)
+		err = os.Chtimes(path, then, then)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return dir, path
+}
+
+// routeXML is a route of the file as SkyDemon saves it, the primary one
+// or a later one, as element says, from start by the points.
+func routeXML(element, start string, points ...string) string {
+	var b strings.Builder
+
+	b.WriteString(`<` + element + ` Start="` + start + `" StartType="Aerodrome" Level="2000" ` +
+		`Rules="Vfr">`)
+
+	for _, p := range points {
+		b.WriteString(`<RhumbLineRoute To="` + p + `" ToType="Aerodrome" Level="MSL" />`)
+	}
+
+	b.WriteString(`</` + element + `>`)
+
+	return b.String()
+}
+
+// The points of routeXML's routes.
+const (
+	kamenzXML     = "N511748.00 E0140742.00"
+	bautzenXML    = "N511136.00 E0143112.00"
+	rothenburgXML = "N512148.00 E0145700.00"
+	townXML       = "N511500.00 E0141900.00"
+)
+
+// Two circuits at Kamenz, then a flight to Bautzen: each circuit is
+// served until it was flown, the flight after the second.
+func TestSeveralRoutesCircuits(t *testing.T) {
+	t.Parallel()
+
+	circuit := []string{townXML, kamenzXML}
+	dir, _ := writeRoutes(t, routeXML("PrimaryRoute", kamenzXML, circuit...)+
+		routeXML("Route", kamenzXML, circuit...)+routeXML("Route", kamenzXML, bautzenXML))
+
+	var flight fakeFlight
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s.SetFlight(flight.get)
+
+	flight.landed(kamenzLat, kamenzLon)
+
+	for i, want := range []int{1, 1, 2, 2, 3, 3} {
+		// A circuit flown between every second look.
+		if i > 0 && i%2 == 0 {
+			flight.fly()
+			flight.landed(kamenzLat, kamenzLon)
+		}
+
+		if got := served(t, s); got.RouteNumber != want {
+			t.Errorf("look %d: route %d, want %d", i+1, got.RouteNumber, want)
+		}
+	}
+}
+
+// Saved anew on the ground at the end of the route flown, where no later
+// route starts, the route stays, as it would without the save, e.g. back
+// at Kamenz after a round trip, also saved again; not flown since it was
+// served, the file starts over, at the first route's start.
+func TestSeveralRoutesSavedAgainAtTheEnd(t *testing.T) {
+	t.Parallel()
+
+	roundTrip := routeXML("PrimaryRoute", kamenzXML, bautzenXML) +
+		routeXML("Route", bautzenXML, kamenzXML)
+
+	for _, flown := range []bool{true, false} {
+		routes := roundTrip
+		if !flown {
+			// A flight from Kamenz after it: the file starts over with the
+			// first route, not with that, the next one at Kamenz.
+			routes += routeXML("Route", kamenzXML, rothenburgXML)
+		}
+
+		dir, path := writeRoutes(t, routes)
+
+		var flight fakeFlight
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+		s.SetFlight(flight.get)
+
+		flight.landed(bautzenLat, bautzenLon)
+
+		if got := served(t, s); got.RouteNumber != 2 {
+			t.Fatalf("route %d at Bautzen", got.RouteNumber)
+		}
+
+		want := 1
+
+		if flown {
+			flight.fly()
+
+			want = 2
+		}
+
+		flight.landed(kamenzLat, kamenzLon)
+
+		if !flown {
+			// Moved there on the ground, without a flight, and held in
+			// the Esc menu, where no route is chosen by the position.
+			flight.moved(kamenzLat, kamenzLon)
+			flight.esc()
+		}
+
+		if got := served(t, s); got.RouteNumber != 2 {
+			t.Fatalf("flown %v: route %d back at Kamenz", flown, got.RouteNumber)
+		}
+
+		later := time.Now().Add(time.Minute)
+
+		err := os.Chtimes(path, later, later)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := served(t, s); got.RouteNumber != want {
+			t.Errorf("flown %v: saved again at the end: route %d, want %d",
+				flown, got.RouteNumber, want)
+		}
+
+		// Saved anew once more, it stays.
+		later = later.Add(time.Minute)
+
+		err = os.Chtimes(path, later, later)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := served(t, s); got.RouteNumber != want {
+			t.Errorf("flown %v: saved again twice: route %d, want %d",
+				flown, got.RouteNumber, want)
+		}
+	}
+}
+
+// A circuit flown and saved anew before the server looked again is
+// flown: the next circuit is served, as without the save, not the one
+// flown again, though the aircraft is at its start as well.
+func TestSeveralRoutesCircuitSavedAgain(t *testing.T) {
+	t.Parallel()
+
+	circuit := []string{townXML, kamenzXML}
+	dir, path := writeRoutes(t, routeXML("PrimaryRoute", kamenzXML, circuit...)+
+		routeXML("Route", kamenzXML, circuit...))
+
+	var flight fakeFlight
+
+	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s.SetFlight(flight.get)
+
+	flight.landed(kamenzLat, kamenzLon)
+
+	if got := served(t, s); got.RouteNumber != 1 {
+		t.Fatalf("route %d at the start", got.RouteNumber)
+	}
+
+	flight.fly()
+	flight.landed(kamenzLat, kamenzLon)
+
+	later := time.Now().Add(time.Minute)
+
+	err := os.Chtimes(path, later, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := served(t, s); got.RouteNumber != 2 {
+		t.Errorf("circuit flown, saved again: route %d, want 2", got.RouteNumber)
+	}
+}

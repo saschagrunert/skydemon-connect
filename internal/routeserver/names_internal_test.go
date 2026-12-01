@@ -30,12 +30,12 @@ func TestRouteIDWithoutNames(t *testing.T) {
 		r,
 		[]route.Name{{Name: "TESTHAUSEN", Ident: "QQTA"}, {Name: "ECHO", Ident: "E"}},
 	)
-	if routeID(&named.Route) != routeID(&r.Route) || named.Points[1].Ident != "E" ||
+	if routeID(&named.Route, 1) != routeID(&r.Route, 1) || named.Points[1].Ident != "E" ||
 		r.Points[1].Ident != "" {
 		t.Errorf(
 			"ID %s with names, %s without; %+v",
-			routeID(&named.Route),
-			routeID(&r.Route),
+			routeID(&named.Route, 1),
+			routeID(&r.Route, 1),
 			r.Points,
 		)
 	}
@@ -53,8 +53,8 @@ func TestRouteIDWithoutNames(t *testing.T) {
 	h := fnv.New64a()
 	_, _ = h.Write(b)
 
-	if want := strconv.FormatUint(h.Sum64(), 16); routeID(&r.Route) != want {
-		t.Errorf("ID %s, was %s", routeID(&r.Route), want)
+	if want := strconv.FormatUint(h.Sum64(), 16); routeID(&r.Route, 1) != want {
+		t.Errorf("ID %s, was %s", routeID(&r.Route, 1), want)
 	}
 
 	// Fewer names than points, e.g. from a namer that gave up, name the
@@ -71,11 +71,12 @@ func TestFormKeyCodes(t *testing.T) {
 
 	path := filepath.Join("..", "flightplan", "testdata", "Bonn-Hangelar round.flightplan")
 
-	r, err := load(path, "")
+	routes, _, err := load(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	r := routes[0]
 	names := make([]route.Name, len(r.Points))
 	names[3] = route.Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
 

@@ -222,7 +222,7 @@ func (w *Writer) write() {
 		w.settled()
 		w.written, w.kept = plan, true
 		w.log.Printf("route: %q for the GTN kept as %s, with more airport codes than known yet",
-			w.route.Name, Name)
+			w.route.Title(), Name)
 
 		return
 	}
@@ -242,7 +242,7 @@ func (w *Writer) write() {
 		via = "by positions only"
 	}
 
-	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Name, Name, via)
+	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Title(), Name, via)
 }
 
 // settled ends a failure: the plan the file holds is the one to, written

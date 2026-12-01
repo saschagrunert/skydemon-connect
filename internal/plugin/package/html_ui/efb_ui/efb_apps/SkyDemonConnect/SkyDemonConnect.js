@@ -3675,6 +3675,20 @@
   }
 
   /**
+   * Which of its file's routes route is, e.g. Route 2 of 3, where the
+   * file holds several, one for each flight of a plan with several
+   * landings: "" for one alone, also from an older SkyDemonConnect, which
+   * says neither.
+   */
+  function routeOfText(route) {
+    const n = route.routeNumber;
+    const of = route.routeCount;
+    return Number.isInteger(n) && Number.isInteger(of) && of > 1 && n >= 1
+      ? "Route " + n + " of " + of
+      : "";
+  }
+
+  /**
    * Whether live is a live log of route along its legs: one of the route
    * shown before stays for a tick.
    */
@@ -3694,6 +3708,7 @@
     const r = d.route;
     const a = r.aircraft || {};
     const about = [
+      routeOfText(r),
       [a.name, a.registration].filter(Boolean).join(" "),
       r.vfr ? "VFR" : "IFR",
     ].filter(Boolean);
