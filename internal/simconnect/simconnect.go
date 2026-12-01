@@ -55,7 +55,7 @@ var (
 		"install the Microsoft Visual C++ runtime (vc_redist.x64.exe)")
 	errNot64Bit = errors.New("SimConnect.dll is not the 64-bit one from the MSFS 2024 SDK")
 	errBlocked  = errors.New("SimConnect.dll blocked by Windows (e.g. Smart App Control): " +
-		"see Windows warnings in the README")
+		"see README.md (section Windows warnings)")
 	errCantLoad = errors.New("SimConnect.dll can't be loaded, see the log")
 	errOldDLL   = errors.New("SimConnect.dll lacks functions: use the one from the MSFS 2024 SDK")
 )

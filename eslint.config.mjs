@@ -72,6 +72,69 @@ const rules = {
   "prefer-const": "error",
 };
 
+// The sim's browser engine, Coherent GT, has ES2017's built-ins only.
+// ecmaVersion 2017 below rejects newer syntax, also RegExp flags, and
+// no-undef newer globals such as globalThis, BigInt or WeakRef, but not
+// newer functions of the globals ES2017 has: these rules do. Static ones
+// are named with their object; methods by name, when called, as the code
+// has properties of such names, e.g. a point's at.
+const newerStatics = {
+  Array: ["fromAsync"],
+  Error: ["isError"],
+  Map: ["groupBy"],
+  Math: ["f16round", "sumPrecise"],
+  Object: ["fromEntries", "groupBy", "hasOwn"],
+  Promise: ["allSettled", "any", "try", "withResolvers"],
+  RegExp: ["escape"],
+};
+const newerMethods = [
+  "at",
+  "difference",
+  "finally",
+  "findLast",
+  "findLastIndex",
+  "flat",
+  "flatMap",
+  "intersection",
+  "isDisjointFrom",
+  "isSubsetOf",
+  "isSupersetOf",
+  "isWellFormed",
+  "matchAll",
+  "replaceAll",
+  "symmetricDifference",
+  "toReversed",
+  "toSorted",
+  "toSpliced",
+  "toWellFormed",
+  "trimEnd",
+  "trimStart",
+  "union",
+  "with",
+];
+const es2017 = {
+  "no-restricted-properties": [
+    "error",
+    ...Object.entries(newerStatics).flatMap(([object, properties]) =>
+      properties.map((property) => ({
+        object,
+        property,
+        message: "It is newer than ES2017, which the sim's browser engine has.",
+      })),
+    ),
+  ],
+  "no-restricted-syntax": [
+    "error",
+    {
+      selector:
+        "CallExpression > MemberExpression.callee[computed=false]" +
+        `[property.name=/^(${newerMethods.join("|")})$/]`,
+      message:
+        "This method is newer than ES2017, which the sim's browser engine has.",
+    },
+  ],
+};
+
 /** The globals named, as read-only ones. */
 const readonly = (...names) =>
   Object.fromEntries(names.map((name) => [name, "readonly"]));
@@ -98,7 +161,7 @@ export default [
         "window",
       ),
     },
-    rules,
+    rules: { ...rules, ...es2017 },
   },
   {
     // Their tests, which node runs.

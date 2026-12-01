@@ -112,7 +112,7 @@ func TestSimBriefImportFails(t *testing.T) {
 	}{
 		{"no user", "", false, nil, "No SimBrief user set up: choose Settings → SimBrief user… in the tray menu."},
 		{"bad user", "a b", false, nil, "Couldn't read your SimBrief user: simbrief-user.txt: not a SimBrief"},
-		{"no routes", testSimBriefName, true, nil, "SkyDemon's routes folder isn't there: "},
+		{"no routes", testSimBriefName, true, nil, "SkyDemon's Routes folder isn't there: "},
 		{
 			"unknown", testSimBriefName, false, simbrief.ErrUnknownUser,
 			"SimBrief doesn't know your SimBrief user: check the username or pilot ID in ",
@@ -183,7 +183,7 @@ func TestSimBriefImport(t *testing.T) {
 
 	text, isErr := s.now(t.Context())
 	if isErr ||
-		text != "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's routes: open it in SkyDemon." {
+		text != "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it in SkyDemon." {
 		t.Fatalf("%q, %v; log %s", text, isErr, out.String())
 	}
 
@@ -215,7 +215,7 @@ func TestSimBriefImport(t *testing.T) {
 
 	text, isErr = s.now(t.Context())
 	if isErr ||
-		text != "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's routes: open it in SkyDemon." {
+		text != "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it in SkyDemon." {
 		t.Errorf("again: %q, %v", text, isErr)
 	}
 }
@@ -242,7 +242,7 @@ func TestSimBriefImportUnrecorded(t *testing.T) {
 
 	for _, want := range []string{"SimBrief EDDK-EDLN.flightplan", "SimBrief EDDK-EDLN (2).flightplan"} {
 		text, isErr := s.now(t.Context())
-		if isErr || text != "Saved "+want+" to SkyDemon's routes: open it in SkyDemon." {
+		if isErr || text != "Saved "+want+" to SkyDemon's Routes folder: open it in SkyDemon." {
 			t.Errorf("%q, %v, want %s", text, isErr, want)
 		}
 	}

@@ -696,7 +696,7 @@ test("a retry at the start, the start left since, says so", async () => {
   await p.pollOnce();
   assert.equal(
     scope.screen.textContent,
-    "SkyDemonConnect: A not loaded, you left its start: save it again",
+    "SkyDemonConnect: A: you left its start, save it again in SkyDemon",
   );
   // Saved again: offered anew.
   assert.equal(p.isNew(Object.assign({}, route, { savedAt: 6000 })), true);

@@ -2270,10 +2270,10 @@
         // Saved again, even unchanged, it is offered: see isNew.
         this.failedSave = saveOf(route);
         // A retry of a load at the start, the aircraft gone from it since:
-        // said, as the MFD said it tries again.
+        // said, as the MFD said it tries again, after "not loaded".
         if (this.retried === saveOf(route).key) {
           message(
-            name + " not loaded, you left its start: save it again",
+            name + ": you left its start, save it again in SkyDemon",
             true,
           );
           return;

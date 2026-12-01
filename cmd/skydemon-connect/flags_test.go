@@ -66,7 +66,7 @@ func TestParseFlags(t *testing.T) {
 	_, usage, err = parseFlags([]string{"-help"})
 	if !errors.Is(err, flag.ErrHelp) || strings.Contains(usage, "\t") ||
 		!strings.HasPrefix(usage, helpIntro) ||
-		!strings.Contains(usage, "docs/reference.md#options") ||
+		!strings.Contains(usage, `docs\reference.md (section Options)`) ||
 		!strings.Contains(usage, "\n-baud (default 115200):\n    COM port baud rate") ||
 		!strings.Contains(usage, "\n-udp (default auto):\n") ||
 		!strings.Contains(usage, "\n-udp (default auto):\n    comma-separated UDP targets "+
@@ -84,8 +84,8 @@ func TestParseFlags(t *testing.T) {
 }
 
 // The help, docs/reference.md and the README tell how long -auto waits for
-// another copy as it does, and docs/reference.md how long any other start
-// does.
+// another copy as it does, also after asking it to quit, and
+// docs/reference.md how long any other start does.
 func TestInstanceWaitTold(t *testing.T) {
 	t.Parallel()
 
@@ -94,9 +94,13 @@ func TestInstanceWaitTold(t *testing.T) {
 	takeOver := strconv.Itoa(int(takeOverWait / time.Second))
 
 	_, usage, _ := parseFlags([]string{"-help"})
-	if want := "wait up to " + secs + " s for another copy"; !strings.Contains(
-		strings.Join(strings.Fields(usage), " "), want) {
-		t.Errorf("-help doesn't say %q:\n%s", want, usage)
+	for _, want := range []string{
+		"wait up to " + secs + " s for another copy",
+		"or " + takeOver + " s after asking it to quit",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(usage), " "), want) {
+			t.Errorf("-help doesn't say %q:\n%s", want, usage)
+		}
 	}
 
 	for page, wants := range map[string][]string{
@@ -106,7 +110,8 @@ func TestInstanceWaitTold(t *testing.T) {
 			"then waits up to " + takeOver + " seconds for it",
 		},
 		"README.md": {
-			"still running after " + secs + " seconds",
+			"still running after " + secs + " seconds, or " + takeOver +
+				" seconds if it was asked to quit",
 		},
 	} {
 		b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(page)))

@@ -268,8 +268,12 @@ verify-version: ## Verify that -ldflags still sets the version (not on Windows)
 RACE ?= -race
 
 .PHONY: test
-# ci.yml's test jobs run it on Linux and, in Git Bash, on Windows.
-test: test-js ## Run the tests with the race detector and coverage, and test-js
+test: test-js test-go ## Run test-js, then test-go
+
+.PHONY: test-go
+# ci.yml's test jobs run it on Linux and, in Git Bash, on Windows; its js
+# job runs test-js, with the pinned node.
+test-go: ## Run the Go tests with the race detector and coverage
 	@mkdir -p $(BUILD_DIR)
 	$(GO) test $(RACE) -count=1 -coverprofile=$(BUILD_DIR)/coverage.out -covermode=atomic ./...
 

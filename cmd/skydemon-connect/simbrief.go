@@ -97,7 +97,7 @@ func newSimBriefImport(c *config, l *log.Logger) *simbriefImport {
 // Texts of Import latest SimBrief plan.
 const (
 	importingText = "Your latest SimBrief plan is being imported."
-	savedText     = "Saved %s to SkyDemon's routes: open it in SkyDemon."
+	savedText     = "Saved %s to SkyDemon's Routes folder: open it in SkyDemon."
 )
 
 // start imports in the background, unless an import runs already or the
@@ -179,8 +179,8 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 	if err != nil {
 		s.log.Printf("simbrief: SkyDemon's routes: %v", err)
 
-		return "SkyDemon's routes folder isn't there: " + sentence(err) +
-			" Save a route in SkyDemon once, or set SkyDemon's routes folder in Settings.", true
+		return "SkyDemon's Routes folder isn't there: " + sentence(err) +
+			" Save a route in SkyDemon once, or set the folder in Settings.", true
 	}
 
 	s.log.Printf("simbrief: fetching the latest plan of %v", u)
@@ -258,7 +258,7 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 
-		return "Couldn't save the plan to SkyDemon's routes: " + sentence(err), true
+		return "Couldn't save the plan to SkyDemon's Routes folder: " + sentence(err), true
 	}
 
 	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s",

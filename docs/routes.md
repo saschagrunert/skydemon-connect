@@ -39,10 +39,11 @@ in every aircraft. It sends it to [other avionics](#other-avionics), e.g.
 the GNS 430, by itself on the ground near the route's start, otherwise when
 you tap **Send to avionics**. **File on VATSIM**, in the tray menu or the
 EFB app, opens [VATSIM's flight plan form](#filing-on-vatsim) filled in
-with it, **Plan in SimBrief** [SimBrief's dispatch
-page](#planning-in-simbrief). **Save route for MSFS**, in the tray menu,
-saves it as a [flight plan for MSFS](#flight-plans-for-msfs), to load in
-the World Map.
+with it, **Plan in SimBrief**
+[SimBrief's dispatch page](#planning-in-simbrief). **Save route for
+MSFS**, in the tray menu, saves it as a
+[flight plan for MSFS](#flight-plans-for-msfs), to load in the World
+Map.
 
 Behind this are two parts:
 
@@ -184,9 +185,8 @@ differs:
   app's pilot log still shows the route's.
 - The user waypoints are named as in
   [How points are matched and named](#how-points-are-matched-and-named),
-  e.g. `VRP01`, rather
-  than the G3X Touch's `FPL000` of the EFB's routes, and are its own
-  kind, so that its maps show them.
+  e.g. `VRP01`, rather than the G3X Touch's `FPL000` of the EFB's
+  routes, and are its own kind, so that its maps show them.
 
 As for the G3000, the plugin is set up for the G3X Touch of MSFS 2024
 only.
@@ -208,20 +208,21 @@ point. Within 10 m of each other, a VOR goes before an NDB, and for other
 points a waypoint before both. That finds a VOR or NDB, an IFR or RNAV
 waypoint such as ERUKI or ADMUM, and a VFR reporting point where the sim
 has one there among its waypoints. A point found so shows the sim's
-ident, also where [openAIP](names.md#names-from-openaip) has a name for it: the
-sim's facilities go first. A town is kept as your town, and one of your
-own user waypoints in SkyDemon as your point, never matched to the sim's
-facilities, also one right at it. Runways, circuits and procedures
-aren't carried over.
+ident, also where [openAIP](names.md#names-from-openaip) has a name for
+it: the sim's facilities go first. A town is kept as your town, and one
+of your own user waypoints in SkyDemon as your point, never matched to
+the sim's facilities, also one right at it. Runways, circuits and
+procedures aren't carried over.
 
 Every other point becomes a user waypoint at its position. With no names
-in SkyDemon's route, unless they come [from
-openAIP](names.md#names-from-openaip), for a town [from
-GeoNames](names.md#town-names-from-geonames), or for one of your user
-waypoints [from SkyDemon's Waypoints
-folder](names.md#names-of-your-user-waypoints), the G1000 names it by what
-the point is there, numbered from 01 for each kind along the route, so the
-flight plan shows these instead of the names SkyDemon shows:
+in SkyDemon's route, unless they come
+[from openAIP](names.md#names-from-openaip), for a town
+[from GeoNames](names.md#town-names-from-geonames), or for one of your
+user waypoints
+[from SkyDemon's Waypoints folder](names.md#names-of-your-user-waypoints),
+the G1000 names it by what the point is there, numbered from 01 for each
+kind along the route, so the flight plan shows these instead of the
+names SkyDemon shows:
 
 - `VRP01`, `VRP02`, …: a reporting point the sim has no waypoint for;
 - `AD01`, …: an aerodrome the sim has no airport for, e.g. a glider or
@@ -519,9 +520,9 @@ The plan holds:
   to it. Only the sim's list of airports, kept once MSFS gave it, see
   [VATSIM's form](#filing-on-vatsim), makes it the sim's: before, an
   aerodrome is a user waypoint, as below, e.g. `EDKB` by
-  [openAIP's](names.md#names-from-openaip) code, so that the plan never names an
-  airport the sim lacks. The box then says so: start a flight in MSFS
-  once, then click **Save route for MSFS** again;
+  [openAIP's](names.md#names-from-openaip) code, so that the plan never
+  names an airport the sim lacks. The box then says so: start a flight
+  in MSFS once, then click **Save route for MSFS** again;
 - every other point as a user waypoint at its position, at the altitude
   of the leg to it, named as the G1000 names its user waypoints: by the
   ident of its name from openAIP, GeoNames or your user waypoints in
@@ -591,23 +592,24 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
   at the route's level; an indicated one is made true by 2 % per 1000 ft.
   The level is the route's, or for a route without one, its highest
   leg's.
-- **Route:** DCT and each point between the departure and the destination,
-  DCT between them. A point [openAIP](names.md#names-from-openaip) knows as an
-  airport with an ICAO code or as a VOR or NDB with an identifier goes by
-  that code, e.g. `EDKB` or `NVO`, if it is 2 to 5 letters and digits
-  starting with a letter. Any other point goes as its position to the
-  minute, e.g. `5122N01156E`: a reporting point or a strip without an
-  ICAO code, whose idents in the G1000 are made up from their names, a
-  navaid of a 1-character identifier, and any point without openAIP's
-  key or before its names came. ICAO's item
-  15 takes a significant point's coded designator, of 2 to 5 characters,
-  e.g. a navaid's or a named waypoint's, or its position; an aerodrome's
-  ICAO code is no significant point, but VATSIM's form takes it, so
-  SkyDemonConnect puts it there. The sim's idents never go in the route:
-  some, e.g. of strips, aren't official. The codes may come after the
-  route, e.g. the first time a country is flown in: **File on VATSIM**
-  again then opens the form with them, even within the 5 seconds in which
-  a second tap doesn't open the same form again.
+- **Route:** DCT and each point between the departure and the
+  destination, DCT between them. A point
+  [openAIP](names.md#names-from-openaip) knows as an airport with an ICAO
+  code or as a VOR or NDB with an identifier goes by that code, e.g.
+  `EDKB` or `NVO`, if it is 2 to 5 letters and digits starting with a
+  letter. Any other point goes as its position to the minute, e.g.
+  `5122N01156E`: a reporting point or a strip without an ICAO code,
+  whose idents in the G1000 are made up from their names, a navaid of a
+  1-character identifier, and any point without openAIP's key or before
+  its names came. ICAO's item 15 takes a significant point's coded
+  designator, of 2 to 5 characters, e.g. a navaid's or a named
+  waypoint's, or its position; an aerodrome's ICAO code is no
+  significant point, but VATSIM's form takes it, so SkyDemonConnect puts
+  it there. The sim's idents never go in the route: some, e.g. of
+  strips, aren't official. The codes may come after the route, e.g. the
+  first time a country is flown in: **File on VATSIM** again then opens
+  the form with them, even within the 5 seconds in which a second tap
+  doesn't open the same form again.
 - **Times:** the enroute time is the legs' at the profile's true airspeeds,
   without wind, which SkyDemon doesn't save with a route. The endurance is
   the fuel planned, after the taxi fuel, at the cruise burn, as the EFB
@@ -680,7 +682,7 @@ the username or pilot ID goes to SimBrief, the plan comes back. Nothing
 else is sent, and nothing is sent without a click. The log says that it
 asked for your SimBrief user's plan, not the username.
 
-The plan goes into SkyDemon's routes folder, `SkyDemon\Routes` in your
+The plan goes into SkyDemon's Routes folder, `SkyDemon\Routes` in your
 Documents folder or the one `-routes` names, also with `-no-route`, as
 `SimBrief <departure>-<destination>.flightplan`, e.g.
 `SimBrief EDDK-EDLN.flightplan`; open it in SkyDemon from there. The
@@ -693,7 +695,7 @@ saved in SkyDemon since, is never replaced: the plan then goes into
 `SimBrief EDDK-EDLN (2).flightplan`, and so on. A box says which file it
 was, or why there is none: no `simbrief-user.txt`, SimBrief not knowing
 the user or having no plan for it, no connection to SimBrief, or no
-routes folder (save a route in SkyDemon once).
+Routes folder (save a route in SkyDemon once).
 
 The route holds:
 
@@ -715,7 +717,7 @@ route's start unless the tool loaded it as the flight started: answer
 **KEEP**. A SimBrief plan imported in MSFS's own EFB is the plan the G1000
 loads from the EFB as the flight starts: at the route's start it is
 replaced without asking. `-no-route` turns the routes off, for the
-avionics, not the import, which only needs SkyDemon's routes folder.
+avionics, not the import, which only needs SkyDemon's Routes folder.
 
 ## Plugin updates and turning routes off
 
@@ -746,7 +748,7 @@ SkyDemonConnect stops handing out the route, so the avionics, the GTN,
 the EFB app, VATSIM, Plan in SimBrief and Save route for MSFS get none,
 and it no longer installs or updates the plugin. A plugin already
 installed stays. The [import from SimBrief](#importing-from-simbrief)
-still works, into SkyDemon's routes folder. To remove the plugin, turn
+still works, into SkyDemon's Routes folder. To remove the plugin, turn
 the routes off, quit SkyDemonConnect, and delete the
 `skydemon-connect-plugin` folder from the Community folder while MSFS is
 closed; with the routes on, it installs the plugin again.
