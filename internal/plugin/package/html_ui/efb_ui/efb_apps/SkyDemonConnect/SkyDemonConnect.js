@@ -2443,6 +2443,13 @@
       this.details = sdk.Subject.create(null);
       this.canLoad = sdk.Subject.create(false);
       this.loadStatus = sdk.Subject.create("");
+      // mass: what the aircraft weighs now, see totalMass, read each
+      // second while weighing: from a load read back until what loading
+      // said goes, or the flight; null else.
+      this.mass = sdk.Subject.create(null);
+      this.weighing = false;
+      // weighFailed: a read of the mass failed while weighing, logged once.
+      this.weighFailed = false;
       // canFile: a route to open VATSIM's form or SimBrief's page with;
       // fileStatus says what happened when one was opened with the route
       // of fileId. opening holds the requests to open one running, by
@@ -2549,6 +2556,9 @@
       } catch (e) {
         console.error("[SkyDemonConnect] live log: " + errorText(e));
       }
+      // After a load, what the aircraft weighs as it changes, e.g. as fuel
+      // burns: it never throws.
+      this.weigh();
       setTimeout(() => this.tick(), TICK_MS);
     }
 
@@ -2646,6 +2656,10 @@
     leaveFlight() {
       this.away = true;
       this.flight++;
+      // What loading said stays, but not the mass: the next flight's
+      // aircraft may be another.
+      this.weighing = false;
+      this.weigh();
       this.withdraw();
       this.canSend.set(false);
       this.canLoad.set(false);
@@ -2672,7 +2686,7 @@
       this.shown = null;
       this.showAgainAt = 0;
       this.facs = noFacilities();
-      this.loadStatus.set("");
+      this.sayLoad("");
       // The flight's sends wait only for the avionics to be done with the
       // last one's, should they still be: the others end at their next
       // step, see stillGoes.
@@ -2804,7 +2818,7 @@
       const loads = JSON.stringify(route.loads || []);
       if (loads !== this.shownLoads) {
         this.shownLoads = loads;
-        this.loadStatus.set("");
+        this.sayLoad("");
       }
 
       // The fuel and payload shown go into the aircraft of now at once, as
@@ -3230,7 +3244,7 @@
       if (!route || this.loading) {
         return this.loading || Promise.resolve();
       }
-      this.loadStatus.set("Loading…");
+      this.sayLoad("Loading…");
       const done = () => {
         this.loading = null;
       };
@@ -3242,16 +3256,14 @@
     /** Loads route's fuel and payload into flight, the one it is for. */
     async loadNow(route, flight) {
       if (!onGround()) {
-        this.loadStatus.set(
-          "Fuel and payload can only be loaded on the ground",
-        );
+        this.sayLoad("Fuel and payload can only be loaded on the ground");
         return;
       }
 
       try {
         const plan = loadPlan(route);
         if (!plan.fuel && plan.stations.length === 0) {
-          this.loadStatus.set(
+          this.sayLoad(
             "This aircraft has no tanks or seats to load SkyDemon's into",
           );
           return;
@@ -3291,12 +3303,12 @@
 
         await sleep(VERIFY_MS);
         if (this.flight !== flight) {
-          this.loadStatus.set("");
+          this.sayLoad("");
           return;
         }
         const loaded = loadedText(plan);
         const name = this.nameOf(route);
-        this.loadStatus.set(loaded.text);
+        this.sayLoad(loaded.text, true);
         this.notify(
           loaded.ok
             ? "Fuel and payload of " + name + " loaded"
@@ -3305,8 +3317,50 @@
         );
       } catch (e) {
         const why = pilotText(e, "MSFS refused them", "MSFS didn't answer");
-        this.loadStatus.set("Not loaded (" + why + ")");
+        this.sayLoad("Not loaded (" + why + ")");
         this.notify("Fuel and payload not loaded (" + why + ")", "error");
+      }
+    }
+
+    /**
+     * Says what loading did, and, if weigh, below it what the aircraft
+     * weighs now, as long as it says so.
+     */
+    sayLoad(text, weigh) {
+      this.loadStatus.set(text);
+      this.weighing = !!weigh;
+      this.weighFailed = false;
+      this.weigh();
+    }
+
+    /**
+     * Shows what the aircraft weighs now while weighing, in a flight, see
+     * mass: null else, also where the sim says nothing or fails, which is
+     * logged once a load, as it is read each second, and never in Load's
+     * way.
+     */
+    weigh() {
+      let mass = null;
+      try {
+        mass = this.weighing && inFlight() ? totalMass() : null;
+      } catch (e) {
+        this.weighError(e);
+      }
+      // Its showing can fail too, which mustn't make a load seem refused.
+      try {
+        if (JSON.stringify(mass) !== JSON.stringify(this.mass.get())) {
+          this.mass.set(mass);
+        }
+      } catch (e) {
+        this.weighError(e);
+      }
+    }
+
+    /** Logs e, a failure of weigh, once a load. */
+    weighError(e) {
+      if (!this.weighFailed) {
+        this.weighFailed = true;
+        console.error("[SkyDemonConnect] mass: " + errorText(e));
       }
     }
 
@@ -3446,6 +3500,43 @@
       text: "Loaded at " + zuluNow() + ": " + out.join("; "),
       ok,
     };
+  }
+
+  /**
+   * The aircraft's mass of now, its fuel and payload with it, and its
+   * maximum, from the sim, in whole kg: { kg, maxKg }, maxKg 0 without
+   * one; null where the sim says none.
+   */
+  function totalMass() {
+    const kg = (name) =>
+      Number(SimVar.GetSimVarValue(name, "pounds")) / POUNDS_PER_KG;
+    const total = kg("TOTAL WEIGHT");
+    if (!(Number.isFinite(total) && total > 0)) {
+      return null;
+    }
+    const max = kg("MAX GROSS WEIGHT");
+    return {
+      kg: Math.round(total),
+      maxKg: Number.isFinite(max) && max > 0 ? Math.round(max) : 0,
+    };
+  }
+
+  /**
+   * The aircraft's mass of now, see totalMass, as HTML, in red above its
+   * maximum: "" without.
+   */
+  function massHtml(mass) {
+    if (!mass) {
+      return "";
+    }
+    const text =
+      "The aircraft now weighs " +
+      mass.kg +
+      (mass.maxKg > 0 ? " of " + mass.maxKg : "") +
+      " kg";
+    return mass.maxKg > 0 && mass.kg > mass.maxKg
+      ? '<span class="sdc-low">' + text + "</span>"
+      : text;
   }
 
   /** The stations of a plan's others, as text: Copilot 77 kg, … */
@@ -4006,6 +4097,8 @@
     ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #6a7282; }" +
     ".skydemon-connect .sdc-low { color: #ff6060; }" +
+    // Below what loading said, in the load card.
+    ".skydemon-connect .sdc-mass { margin-top: 8px; }" +
     // Below the table of the fuel and payload, in the page's flow.
     ".skydemon-connect .sdc-check { margin-top: 12px; }" +
     ".skydemon-connect .sdc-warn { color: #ffc040; }" +
@@ -4022,6 +4115,7 @@
         loads: sdk.FSComponent.createRef(),
         load: sdk.FSComponent.createRef(),
         loadCard: sdk.FSComponent.createRef(),
+        mass: sdk.FSComponent.createRef(),
         file: sdk.FSComponent.createRef(),
         plan: sdk.FSComponent.createRef(),
         buttons: sdk.FSComponent.createRef(),
@@ -4065,7 +4159,12 @@
         F.buildComponent(
           "div",
           { ref: this.refs.loadCard, class: "sdc-card" },
-          F.buildComponent("div", { class: "sdc-grow" }, sender.loadStatus),
+          F.buildComponent(
+            "div",
+            { class: "sdc-grow" },
+            F.buildComponent("div", null, sender.loadStatus),
+            F.buildComponent("div", { ref: this.refs.mass, class: "sdc-mass" }),
+          ),
           F.buildComponent(
             "div",
             { ref: this.refs.load, class: "sdc-button" },
@@ -4133,6 +4232,11 @@
         sender.fileStatus.sub(() => this.showFileCard(), true),
         sender.loadStatus.sub(() => this.showLoadCard(), true),
         sender.canLoad.sub(() => this.showLoadCard(), true),
+        sender.mass.sub((mass) => {
+          const html = massHtml(mass);
+          r.mass.instance.innerHTML = html;
+          shown(r.mass.instance, html !== "");
+        }, true),
         sender.details.sub((d) => {
           this.showDetails(d, sender.live.get());
           const loads = d ? loadsHtml(d) : "";

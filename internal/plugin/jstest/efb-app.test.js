@@ -45,6 +45,8 @@ function app(values, globals) {
       "aircraftCheck",
       "differ",
       "loadedText",
+      "totalMass",
+      "massHtml",
       "Tracker",
       "cruiseAt",
       "rhumbLine",
@@ -3501,4 +3503,217 @@ test("Sender: Load in the air loads nothing, and says so", async () => {
   );
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], undefined);
   assert.equal(values["PAYLOAD STATION WEIGHT:1"], undefined);
+});
+
+test("totalMass: the aircraft's mass of now and its maximum, in whole kg", () => {
+  const values = {
+    "TOTAL WEIGHT": 1121.4 * LBS,
+    // Rounded, not cut off, as the mass is.
+    "MAX GROSS WEIGHT": 1199.6 * LBS,
+  };
+  const { totalMass, massHtml } = app(values);
+  assert.deepEqual(plain(totalMass()), { kg: 1121, maxKg: 1200 });
+  assert.equal(
+    massHtml(totalMass()),
+    "The aircraft now weighs 1121 of 1200 kg",
+  );
+
+  // Above the maximum in red; at it, as shown, not.
+  values["TOTAL WEIGHT"] = 1200.4 * LBS;
+  assert.equal(
+    massHtml(totalMass()),
+    "The aircraft now weighs 1200 of 1200 kg",
+  );
+  values["TOTAL WEIGHT"] = 1250 * LBS;
+  assert.equal(
+    massHtml(totalMass()),
+    '<span class="sdc-low">The aircraft now weighs 1250 of 1200 kg</span>',
+  );
+
+  // No maximum: the mass alone, never red.
+  for (const none of [0, -5, NaN, Infinity, null, "x"]) {
+    values["MAX GROSS WEIGHT"] = none;
+    assert.deepEqual(plain(totalMass()), { kg: 1250, maxKg: 0 }, String(none));
+    assert.equal(massHtml(totalMass()), "The aircraft now weighs 1250 kg");
+  }
+
+  // No mass: nothing.
+  for (const none of [0, -5, NaN, Infinity, null, "x"]) {
+    values["TOTAL WEIGHT"] = none;
+    assert.equal(totalMass(), null, String(none));
+  }
+  assert.equal(massHtml(null), "");
+});
+
+test("Sender: after Load, what the aircraft weighs now, until what loading said goes", async () => {
+  const box = { route: FUELLED };
+  const { s, values, logged } = routeSender(box);
+  Object.assign(values, {
+    "TOTAL WEIGHT": 1000 * LBS,
+    "MAX GROSS WEIGHT": 1100 * LBS,
+  });
+  await poll(s);
+  // Not before a load.
+  s.weigh();
+  assert.equal(s.mass.get(), null);
+
+  await s.loadNewest();
+  assert.match(s.loadStatus.get(), /^Loaded at/);
+  assert.deepEqual(plain(s.mass.get()), { kg: 1000, maxKg: 1100 });
+  // As it changes, e.g. as fuel burns, by tick.
+  values["TOTAL WEIGHT"] = 990 * LBS;
+  s.weigh();
+  assert.deepEqual(plain(s.mass.get()), { kg: 990, maxKg: 1100 });
+  // Not in the menus, before the flight is seen left.
+  box.state = 1;
+  s.weigh();
+  assert.equal(s.mass.get(), null);
+  box.state = 3;
+  s.weigh();
+  assert.deepEqual(plain(s.mass.get()), { kg: 990, maxKg: 1100 });
+  // Not set again while the same.
+  let sets = 0;
+  const set = s.mass.set;
+  s.mass.set = (v) => {
+    sets++;
+    set(v);
+  };
+  values["TOTAL WEIGHT"] = 990.2 * LBS;
+  s.weigh();
+  assert.equal(sets, 0);
+  s.mass.set = set;
+  // Nothing where the sim says nothing.
+  values["TOTAL WEIGHT"] = 0;
+  s.weigh();
+  assert.equal(s.mass.get(), null);
+  values["TOTAL WEIGHT"] = 990 * LBS;
+  s.weigh();
+  assert.notEqual(s.mass.get(), null);
+
+  // Loading again: not until it's read back.
+  const loading = s.loadNewest();
+  assert.equal(s.mass.get(), null);
+  await loading;
+  assert.deepEqual(plain(s.mass.get()), { kg: 990, maxKg: 1100 });
+
+  // Other loads planned: what loading said goes, and the mass with it.
+  box.route = Object.assign({}, FUELLED, {
+    id: "other",
+    loads: [{ name: "Pilot", fuel: false, amount: 90 }],
+  });
+  await poll(s);
+  assert.equal(s.loadStatus.get(), "");
+  s.weigh();
+  assert.equal(s.mass.get(), null);
+
+  // The flight left: what loading said stays, the mass doesn't.
+  await s.loadNewest();
+  assert.notEqual(s.mass.get(), null);
+  box.state = 1;
+  await poll(s);
+  assert.match(s.loadStatus.get(), /^Loaded at/);
+  assert.equal(s.mass.get(), null);
+  // Nor in the next, maybe in another aircraft, before it is seen.
+  box.state = 3;
+  s.weigh();
+  assert.equal(s.mass.get(), null);
+
+  // A SimVar that fails is logged, never in Load's way.
+  await poll(s);
+  await poll(s);
+  Object.defineProperty(values, "TOTAL WEIGHT", {
+    get: () => {
+      throw new Error("no such SimVar");
+    },
+  });
+  await s.loadNewest();
+  assert.match(s.loadStatus.get(), /^Loaded at/);
+  assert.equal(s.mass.get(), null);
+  // Once a load, though read each second.
+  s.weigh();
+  s.weigh();
+  const failed = () =>
+    logged.error.filter((e) => /mass: no such SimVar/.test(e)).length;
+  assert.equal(failed(), 1);
+  await s.loadNewest();
+  assert.equal(failed(), 2);
+
+  // Nor does a failure to show it, logged as well.
+  Object.defineProperty(values, "TOTAL WEIGHT", { value: 990 * LBS });
+  const set2 = s.mass.set;
+  s.mass.set = (v) => {
+    set2(v);
+    throw new Error("not shown");
+  };
+  await s.loadNewest();
+  assert.match(s.loadStatus.get(), /^Loaded at/);
+  assert.equal(logged.error.filter((e) => /mass: not shown/.test(e)).length, 1);
+  s.mass.set = set2;
+});
+
+test("Sender: tick weighs the aircraft each second while weighing", () => {
+  const { s, values } = sender();
+  values["TOTAL WEIGHT"] = 800 * LBS;
+  s.tick();
+  assert.equal(s.mass.get(), null);
+  s.weighing = true;
+  s.tick();
+  assert.deepEqual(plain(s.mass.get()), { kg: 800, maxKg: 0 });
+});
+
+test("view: what the aircraft weighs now below what loading said, in red above its maximum", () => {
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const scope = app(values, {
+    msfssdk: {
+      DisplayComponent: class {
+        constructor(props) {
+          this.props = props;
+        }
+        onAfterRender() {}
+      },
+      Subject: LiveSubject,
+      FSComponent,
+      FacilityLoader: class {},
+      FacilityRepository: { getRepository: () => ({}) },
+    },
+  });
+  const sender = new scope.Sender({}, null);
+  const view = new scope.SkyDemonConnectView({ sender });
+  const tree = view.render();
+  view.onAfterRender(tree);
+  const mass = view.refs.mass.instance;
+  // In the load card's text, below what loading said, spaced by a margin
+  // as Coherent GT leaves out a flex box's gap.
+  const text = view.refs.loadCard.instance.children[0];
+  assert.equal(text.props.class, "sdc-grow");
+  assert.deepEqual(text.children[0].children, [sender.loadStatus]);
+  assert.equal(text.children[1], mass);
+  assert.match(scope.STYLE, /\.sdc-mass \{ margin-top: 8px; \}/);
+  assert.equal(mass.style.display, "none");
+
+  sender.mass.set({ kg: 1121, maxKg: 1200 });
+  assert.equal(mass.innerHTML, "The aircraft now weighs 1121 of 1200 kg");
+  assert.equal(mass.style.display, "");
+  sender.mass.set({ kg: 1210, maxKg: 1200 });
+  assert.match(mass.innerHTML, /^<span class="sdc-low">/);
+  sender.mass.set(null);
+  assert.equal(mass.style.display, "none");
+});
+
+test("loadsHtml: a payload as the route plans it, not as the sim holds it", () => {
+  // Read back as pounds after Load: 82 kg are 180.8 lb.
+  const values = Object.assign({}, C172, {
+    "PAYLOAD STATION WEIGHT:1": 82 * LBS,
+  });
+  const { loadPlan, loadsHtml } = app(values);
+  const html = (kg) => {
+    const route = {
+      fuelUnit: "L",
+      loads: [{ name: "Pilot", fuel: false, amount: kg }],
+    };
+    return loadsHtml({ route, plan: loadPlan(route) });
+  };
+  assert.match(html(82), /<td>Pilot<\/td><td>82 kg<\/td>/);
+  // To a tenth, e.g. 180 lb as kg, never cut off to the kg below.
+  assert.match(html(180 / LBS), /<td>Pilot<\/td><td>81\.6 kg<\/td>/);
 });
