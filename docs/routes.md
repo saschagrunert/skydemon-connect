@@ -1,14 +1,27 @@
 # SkyDemon routes in the avionics
 
 What happens to the route you last saved in SkyDemon on this PC: how
-SkyDemonConnect finds it and how it reaches the G1000, the G3000, the G3X
-Touch, the TDS GTNXi, other avionics, the EFB app's pilot log with fuel
-and payload, VATSIM's flight plan form, SimBrief and MSFS's World Map, how
-its points can get names from openAIP, its towns from GeoNames and your
-user waypoints from SkyDemon, and how a SimBrief plan becomes a SkyDemon
-route.
-See also the [README](../README.md), the [reference](reference.md) and
+SkyDemonConnect finds it, how it reaches the avionics, the EFB app,
+MSFS's World Map, VATSIM and SimBrief, how its points get names, and how a
+SimBrief plan becomes a SkyDemon route. See also the
+[README](../README.md), the [reference](reference.md) and
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
+
+- [How the route gets there](#how-the-route-gets-there)
+- Avionics: [the G1000](#the-g1000), [the G3000](#the-g3000),
+  [the G3X Touch](#the-g3x-touch),
+  [how points are matched and named](#how-points-are-matched-and-named),
+  [altitudes](#altitudes), [the TDS GTNXi](#tds-gtnxi)
+- [The EFB app](#the-efb-app) and its [fuel and payload](#fuel-and-payload)
+- [Other avionics](#other-avionics), through the EFB app
+- [Flight plans for MSFS](#flight-plans-for-msfs),
+  [filing on VATSIM](#filing-on-vatsim),
+  [planning in SimBrief](#planning-in-simbrief),
+  [importing from SimBrief](#importing-from-simbrief)
+- Names: [from openAIP](#names-from-openaip),
+  [towns from GeoNames](#town-names-from-geonames),
+  [your user waypoints](#names-of-your-user-waypoints)
+- [Plugin updates and turning routes off](#plugin-updates-and-turning-routes-off)
 
 ## How the route gets there
 
@@ -54,39 +67,12 @@ Behind this are two parts:
   `skydemon-connect-plugin` in MSFS 2024's Community folder, found
   through MSFS's `UserCfg.opt`. MSFS loads it at its next start; the log
   (`route: MSFS plugin …`) says what happened. Another package of that
-  name, or a link to one, is left alone.
-
-After an update of SkyDemonConnect, the plugin is updated when its files or
-its version changed, but not while MSFS runs, because MSFS only reads its
-packages when it starts. It is updated as MSFS closes, also for a
-restart right away, because SkyDemonConnect looks every second, so the
-new plugin runs from the next start on. Until then, where its files
-changed, the MFD and the EFB app say to quit MSFS; a plugin of a version
-that didn't say so yet, as at the first update from one, says to restart
-MSFS instead. If MSFS still runs an older plugin once the new one is
-installed, they say to restart MSFS. If you quit SkyDemonConnect while
-MSFS runs, or the update fails 10 times (the log says so), the update
-waits until SkyDemonConnect next runs and MSFS is closed or closes.
-
-A plugin of a newer SkyDemonConnect, e.g. of another copy sharing the
-packages folder, is left alone: a pre-release, e.g. `v1.3.0-rc.1`, is
-older than its release, and a development build after a release newer
-than it. The log says so and what to do, and the MFD and the EFB app
-don't ask to restart MSFS. Of the same version, this copy's files replace
-others, e.g. damaged ones, or another development build's of that version.
-A build without a version, e.g. of a clone without its tags, replaces any
-plugin whose files differ, also a newer one.
+  name, or a link to one, is left alone. How it is updated, and how
+  `-no-route` turns all this off, is in
+  [Plugin updates and turning routes off](#plugin-updates-and-turning-routes-off).
 
 A route planned on a tablet reaches the avionics once it is opened and saved
 in SkyDemon on the PC.
-
-`-no-route` turns all of this off, also for the GTN, the EFB, VATSIM,
-Plan in SimBrief and Save route for MSFS below, and leaves the plugin
-alone; the [import from SimBrief](#importing-from-simbrief) still works,
-into the folder `-routes` names, if given. To remove the plugin, delete
-the `skydemon-connect-plugin` folder from the Community folder while MSFS
-is closed, and start SkyDemonConnect with `-no-route` from then on;
-otherwise it installs the plugin again.
 
 ## The G1000
 
@@ -138,6 +124,74 @@ SimBrief say meanwhile that the route can't be read.
 The route last saved is the newest file by modification time, in the
 folder or the folders in it up to two levels down: deleting it hands on
 the one saved before it, as a new route.
+
+## The G3000
+
+In aircraft with Working Title's G3000 of MSFS 2024, also as the G5000,
+e.g. in the TBM 930, the route goes to the G3000 as to the
+[G1000](#the-g1000): by itself on the ground near its start, after asking
+elsewhere and in flight, with the same
+[names of its user waypoints](#how-points-are-matched-and-named) and the
+same [altitudes](#altitudes). What differs:
+
+- The plugin runs in the GTC that controls the MFD, on the left: of two
+  GTCs side by side the pilot's. That GTC shows what the G1000's MFD
+  says, and it asks in its message dialog: **LOAD** or **KEEP**. A
+  route saved while it asks takes the question over; closing the dialog
+  otherwise counts as **KEEP**. Each control mode of the GTC has its own
+  dialog: after you change it, e.g. from MFD to PFD, a route saved then
+  asks in the mode shown, and the question left in the other mode no
+  longer loads anything. Should the dialog be open for a question of the
+  G3000's own, the GTC says that the route wasn't offered, and offers it
+  once more a few seconds later. The other GTCs do nothing.
+- The G3000 loads the flight plan of the EFB in its MFD, as the G1000
+  does: the plugin waits for that, and for any other change of the
+  flight plan as a whole there, before it loads the route.
+- The user waypoints are the G3000's own kind, so that its maps and its
+  list of user waypoints show them.
+- The altitudes are those the G1000 gets: the G3000's VNAV plans its
+  path the same way, one descent at 6° at most. Where an aircraft has
+  the G3000's advanced VNAV, its flight plan may show the climbs'
+  altitudes too.
+
+The plugin is set up for the G3000 of MSFS 2024 only, not for a copy of
+MSFS 2020's, which uses other targets and has no route loader for the
+plugin to use.
+
+## The G3X Touch
+
+In aircraft with Working Title's G3X Touch of MSFS 2024, the route goes to
+it as to the [G1000](#the-g1000), but without altitudes, unless the G3X
+Touch can fly the flight plan of another navigator, e.g. a GNS 430 or a
+GTN: the plugin then does nothing, and the [EFB app](#other-avionics)
+sends the route to the aircraft's avionics, as without the plugin. What
+differs:
+
+- The plugin runs in the first display, the only one or usually the
+  PFD. That display shows what the G1000's MFD says, and it asks in the
+  message dialog of its MFD pane, **LOAD** or **KEEP**, which a display
+  showing the PFD alone splits for. A route saved while it asks takes
+  the question over; closing the dialog otherwise counts as **KEEP**.
+  Should the dialog be open for a question of the G3X Touch's own, e.g.
+  of its flight plan page, the display says that the route wasn't
+  offered, and offers it once more a few seconds later. The other
+  displays do nothing.
+- No altitudes: the G3X Touch's own flight plan has no VNAV. The EFB
+  app's pilot log still shows the route's.
+- The user waypoints are named as in
+  [How points are matched and named](#how-points-are-matched-and-named),
+  e.g. `VRP01`, rather
+  than the G3X Touch's `FPL000` of the EFB's routes, and are its own
+  kind, so that its maps show them.
+
+As for the G3000, the plugin is set up for the G3X Touch of MSFS 2024
+only.
+
+## How points are matched and named
+
+How the G1000, the G3000 and the G3X Touch find the route's points among
+the sim's facilities, and name the others. The GTN, the EFB app and MSFS's
+flight plans refer to this.
 
 SkyDemon saves positions only, no names or airport codes, but what each
 point is. Each of its aerodromes becomes the sim's airport within 1 NM, the
@@ -196,6 +250,8 @@ ground at the route's start the G1000 then loads it once more, unless the
 flight plan was changed since, and the EFB app below, if it sent the
 route by itself, sends it once more when the points are found.
 
+## Altitudes
+
 The G1000 gets the altitudes of SkyDemon's legs, but its flight plan shows
 only those of the descent. The climbs stay yours: VNAV only flies descents.
 In detail:
@@ -223,64 +279,6 @@ In detail:
   destination's circuit altitude close behind it. The waypoint before it
   is then checked the same way.
 
-## The G3000
-
-In aircraft with Working Title's G3000 of MSFS 2024, also as the G5000,
-e.g. in the TBM 930, the route goes to the G3000 as to the G1000 above: by
-itself on the ground near its start, after asking elsewhere and in
-flight, with the same names of its user waypoints and the same
-altitudes. What differs:
-
-- The plugin runs in the GTC that controls the MFD, on the left: of two
-  GTCs side by side the pilot's. That GTC shows what the G1000's MFD
-  says, and it asks in its message dialog: **LOAD** or **KEEP**. A
-  route saved while it asks takes the question over; closing the dialog
-  otherwise counts as **KEEP**. Each control mode of the GTC has its own
-  dialog: after you change it, e.g. from MFD to PFD, a route saved then
-  asks in the mode shown, and the question left in the other mode no
-  longer loads anything. Should the dialog be open for a question of the
-  G3000's own, the GTC says that the route wasn't offered, and offers it
-  once more a few seconds later. The other GTCs do nothing.
-- The G3000 loads the flight plan of the EFB in its MFD, as the G1000
-  does: the plugin waits for that, and for any other change of the
-  flight plan as a whole there, before it loads the route.
-- The user waypoints are the G3000's own kind, so that its maps and its
-  list of user waypoints show them.
-- The altitudes are those the G1000 gets: the G3000's VNAV plans its
-  path the same way, one descent at 6° at most. Where an aircraft has
-  the G3000's advanced VNAV, its flight plan may show the climbs'
-  altitudes too.
-
-The plugin is set up for the G3000 of MSFS 2024 only, not for a copy of
-MSFS 2020's, which uses other targets and has no route loader for the
-plugin to use.
-
-## The G3X Touch
-
-In aircraft with Working Title's G3X Touch of MSFS 2024, the route goes to
-it as to the G1000 above, but without altitudes, unless the G3X Touch can
-fly the flight plan of another navigator, e.g. a GNS 430 or a GTN: the
-plugin then does nothing, and the [EFB app](#other-avionics) sends the
-route to the aircraft's avionics, as without the plugin. What differs:
-
-- The plugin runs in the first display, the only one or usually the
-  PFD. That display shows what the G1000's MFD says, and it asks in the
-  message dialog of its MFD pane, **LOAD** or **KEEP**, which a display
-  showing the PFD alone splits for. A route saved while it asks takes
-  the question over; closing the dialog otherwise counts as **KEEP**.
-  Should the dialog be open for a question of the G3X Touch's own, e.g.
-  of its flight plan page, the display says that the route wasn't
-  offered, and offers it once more a few seconds later. The other
-  displays do nothing.
-- No altitudes: the G3X Touch's own flight plan has no VNAV. The EFB
-  app's pilot log still shows the route's.
-- The user waypoints are named as for the G1000, e.g. `VRP01`, rather
-  than the G3X Touch's `FPL000` of the EFB's routes, and are its own
-  kind, so that its maps show them.
-
-As for the G3000, the plugin is set up for the G3X Touch of MSFS 2024
-only.
-
 ## TDS GTNXi
 
 With the [TDS GTNXi](https://www.tdssim.com) installed, the saved route also
@@ -306,20 +304,27 @@ says which (`route: … for the GTN`).
 ## The EFB app
 
 SkyDemonConnect's package also brings the EFB app **SkyDemonConnect**, in
-every aircraft. Its page shows the route last saved, as a pilot log of six
-columns, each cell with a second, smaller line, the fuel's in flight with
-a third, so that it fits the EFB's window, which doesn't scroll sideways:
-the point; **Leg alt** and below it the TAS; the track and below it the
-distance; the leg's time and below it, in flight, the time to go; the ETA,
-or below it the ATA of a point passed; and the leg's fuel, below it the
-fuel planned to remain (rem) and, in flight, the fuel left there. In
-detail:
+every aircraft. Its page shows the route last saved as a pilot log of six
+columns. Each cell has a second, smaller line, and the fuel's a third in
+flight, so that it fits the EFB's window, which doesn't scroll sideways:
+
+| Column  | Top line                      | Below                                                                    |
+| ------- | ----------------------------- | ------------------------------------------------------------------------ |
+| (point) | the point's ident             | its full name, if any, and its position or its frequencies and elevation |
+| Leg alt | the leg's altitude (ft or FL) | the true airspeed (kt)                                                   |
+| Trk     | the track                     | the distance (NM)                                                        |
+| Time    | the leg's time                | in flight, the time to go                                                |
+| ETA     | in flight, the ETA            | the ATA of a point passed                                                |
+| Fuel    | the leg's fuel                | the fuel planned to remain (rem), and in flight the fuel left            |
+
+In detail:
 
 - the aircraft, the rules, and the cruise profile planned with: its
   airspeed, true or indicated as the profile has it, and fuel burn at the
   route's altitude, the climb and the descent;
 - each leg with its altitude (**Leg alt**, that of the leg to the point,
-  not the altitude the G1000 crosses the point at, see above, so the two
+  not the altitude the G1000 crosses the point at, see
+  [Altitudes](#altitudes), so the two
   may differ, e.g. 2000 ft and 2300 ft), magnetic track, distance, to a
   tenth below 0.5 NM, and the profile's true airspeed at that altitude, an
   indicated one made true by 2 % per 1000 ft, to the airport, navaid or
@@ -384,37 +389,6 @@ Known limits of the log:
 - Where the sim says no game state, a flight restarted in the air isn't
   noticed: its log goes on.
 
-### Other avionics
-
-Avionics without a plugin of their own, such as the GNS 430 and 530 of MSFS
-2024, get the route from the app. It sends the route to the avionics as
-the button **Send to Avionics** of MSFS's own EFB does, without the tap,
-to all of the aircraft's avionics that take routes from the EFB:
-
-- **On the ground** within 5 NM of the route's start it sends it right away,
-  15 seconds after the flight has started, or as soon as you save it. Should
-  SkyDemonConnect start only during the flight, the app waits about half a
-  minute, until a route plugin would have asked as well. Should the sim
-  not find the route's airports yet, e.g. as it still loads, the app sends
-  it once they are found, looking again after 30 seconds, then twice as
-  long each time, up to 5 minutes. A route found only once the aircraft
-  has left its start, or a new flight has started, isn't sent by itself.
-- **Elsewhere and in flight**, a route saved during the flight brings a
-  notification; open the app and tap **Send to avionics**. It also sends a
-  route saved before the flight, which is only sent by itself at its start.
-
-The page says whether and when the route was sent, with a green dot; **Send
-again** sends it once more, e.g. after the flight plan was changed in the
-avionics. In an aircraft whose G1000, G3000 or G3X Touch loads the routes,
-the app sends nothing, and says which loads them: the plugin does, the
-G1000's and the G3000's with their altitudes. The avionics get
-the route as the EFB would send it, with the airports, navaids and waypoints
-found as for the G1000, the other points as positions named as the G1000's
-user waypoints, e.g. `VRP01`, also where a Direct-To made it `VRP03` in
-the G1000, the highest altitude as the cruise altitude and no altitudes
-per leg. Avionics that name their user waypoints themselves show their
-own names instead.
-
 ### Fuel and payload
 
 On the ground, **Load fuel and payload** puts the route's weight and
@@ -473,6 +447,261 @@ of lever arms and masses isn't. Lever arms and the centre of gravity
 aren't compared: SkyDemon's and the sim's are from different datums. The
 fuel and payload above already show which loading point goes onto which
 station.
+
+## Other avionics
+
+Avionics without a plugin of their own, such as the GNS 430 and 530 of
+MSFS 2024, get the route from the [EFB app](#the-efb-app). It sends the
+route to the avionics as the button **Send to Avionics** of MSFS's own EFB
+does, without the tap, to all of the aircraft's avionics that take routes
+from the EFB:
+
+- **On the ground** within 5 NM of the route's start it sends it right away,
+  15 seconds after the flight has started, or as soon as you save it. Should
+  SkyDemonConnect start only during the flight, the app waits about half a
+  minute, until a route plugin would have asked as well. Should the sim
+  not find the route's airports yet, e.g. as it still loads, the app sends
+  it once they are found, looking again after 30 seconds, then twice as
+  long each time, up to 5 minutes. A route found only once the aircraft
+  has left its start, or a new flight has started, isn't sent by itself.
+- **Elsewhere and in flight**, a route saved during the flight brings a
+  notification; open the app and tap **Send to avionics**. It also sends a
+  route saved before the flight, which is only sent by itself at its start.
+
+The page says whether and when the route was sent, with a green dot; **Send
+again** sends it once more, e.g. after the flight plan was changed in the
+avionics. In an aircraft whose G1000, G3000 or G3X Touch loads the routes,
+the app sends nothing, and says which loads them: the plugin does, the
+G1000's and the G3000's with their altitudes. The avionics get
+the route as the EFB would send it, with the airports, navaids and waypoints
+found as for the G1000, the other points as positions named as the G1000's
+user waypoints, e.g. `VRP01`, also where a Direct-To made it `VRP03` in
+the G1000, the highest altitude as the cruise altitude and no altitudes
+per leg. Avionics that name their user waypoints themselves show their
+own names instead.
+
+## Flight plans for MSFS
+
+**Save route for MSFS** in the tray menu saves the route last saved in
+SkyDemon as a flight plan for MSFS, a `.pln` file, which MSFS's World Map
+loads: for aircraft that neither the route plugin nor the EFB app reach,
+e.g. with avionics that only take the sim's flight plan, which they get
+as the flight starts. Load it in the World Map before the flight, from
+the folder below; the box after the click says which file it is.
+
+The plans go into `SkyDemonConnect\Flight plans` in your Documents folder,
+made at the first click, named as the route, e.g.
+`Padova - TrevisoS.Angelo.pln`. A file is never replaced: where one of
+that name holds another plan, e.g. of the route before it was changed,
+or one saved there in MSFS, the plan goes into
+`Padova - TrevisoS.Angelo (2).pln`, and so on; the same plan again is
+the file that holds it already, so clicking twice makes no copy. Delete
+the ones you no longer need; after 99 of a route's name, the box says to.
+A route's name Windows keeps for a device, e.g. `CON`, gets a `_` before
+it, and a long one is cut. The log says which file it was and which
+points are airports and user waypoints.
+
+The plan holds:
+
+- the route's rules, VFR or IFR, and its level as the cruising altitude,
+  else its highest leg's, in feet, also for a flight level;
+- each aerodrome as the sim's airport, by its code, where the sim has one
+  within 1 NM of it, as for the GTN, en route at the altitude of the leg
+  to it. Only the sim's list of airports, kept once MSFS gave it, see
+  [VATSIM's form](#filing-on-vatsim), makes it the sim's: before, an
+  aerodrome is a user waypoint, as below, e.g. `EDKB` by
+  [openAIP's](#names-from-openaip) code, so that the plan never names an
+  airport the sim lacks. The box then says so: start a flight in MSFS
+  once, then save again;
+- every other point as a user waypoint at its position, at the altitude
+  of the leg to it, named as the G1000 names its user waypoints: by the
+  ident of its name from openAIP, GeoNames or your user waypoints in
+  SkyDemon, e.g. `E` or `NVO`, else by
+  its kind, e.g. `VRP01`, `AD01` for an aerodrome the sim has no airport
+  for, or `TWN01`;
+- the departure and the destination at 0 ft: for an airport the sim
+  takes its own elevation; a user waypoint there is written at 0 ft.
+
+Navaids and reporting points are user waypoints too, also where the sim
+has them: a navaid or a waypoint of the sim's goes in a plan by its ident
+and its ICAO region, which neither SkyDemon nor openAIP gives, and MSFS
+2024 fails a plan with one it can't find. So a VOR is a user waypoint
+named as its identifier, e.g. `NVO`, right at the VOR, and the numbers,
+e.g. `VRP02`, may differ from the G1000's, where the sim's own waypoints
+take none. A route starting or ending elsewhere than at an airport the
+sim has starts or ends at a user waypoint: the plan's departure or
+destination is then that user waypoint, by its name, e.g. `USR01`, and
+its position at 0 ft.
+
+The plan has the names as they are at the click: one made before
+openAIP's names came, e.g. the first time a country is flown in, has
+`VRP01` and the like; click again once they came, which saves a new file.
+`-no-route` turns Save route for MSFS off.
+
+## Filing on VATSIM
+
+VATSIM takes flight plans on its website only. **File on VATSIM…** in the
+tray menu, or **File on VATSIM** in the EFB app, opens its flight plan
+form in the PC's default browser, filled in with the route last saved. Log
+in there if asked, check the plan, change what you like and press File;
+your pilot client, e.g. vPilot, finds the plan when you connect. The EFB
+app only asks SkyDemonConnect to open the form, on the PC, and says so
+at once: in VR, take the headset off for it. A second tap within 5
+seconds doesn't open the same form again, nor one while it is still being
+opened; one being opened for over 2 minutes, e.g. as Windows never came
+back from starting the browser, no longer holds up the next. A web page
+in a browser can't make SkyDemonConnect open anything, and it only ever
+opens VATSIM's form and [SimBrief's dispatch page](#planning-in-simbrief).
+
+The plan comes from the route and its aircraft, as set up in SkyDemon:
+
+- **Callsign:** the registration without its dash, e.g. DEXXX, also as
+  REG/.
+- **Aircraft:** the type, and the wake category by the maximum take-off
+  mass: L up to 7000 kg, M below 136000 kg, H from there. The equipment
+  and the transponder are as SkyDemon has them, with S added where it
+  lists VHF, VOR and ILS (V, O and L). PBN/, COM/ and NAV/ are filled in,
+  and the Mode S address goes in CODE/.
+- **Rules:** the route's; the type of flight is G.
+- **Departure and destination:** the ICAO code
+  [openAIP](#names-from-openaip) has for SkyDemon's first and last
+  aerodrome, else the ICAO code of the sim's airport at it, as for the
+  GTN, which may be one of the sim's own, also before openAIP's names
+  came. Without either, e.g. for a strip, or before MSFS ever answered, it
+  is ZZZZ. The position then goes in DEP/ or DEST/ and, as the form has no
+  field for these, in the remarks. The sim's list of airports is kept in
+  `%LOCALAPPDATA%\SkyDemonConnect` (`airports.gz`, a few hundred KB), so a
+  plan filed at the desk, with MSFS closed, gets the codes of the last
+  session.
+- **Off blocks:** 15 minutes from now, rounded up to 5 minutes, in UTC,
+  with its date as DOF/.
+- **Speed and level:** the cruising speed is the profile's true airspeed
+  at the route's level; an indicated one is made true by 2 % per 1000 ft.
+  The level is the route's, or for a route without one, its highest
+  leg's.
+- **Route:** DCT and each point between the departure and the destination,
+  DCT between them. A point [openAIP](#names-from-openaip) knows as an
+  airport with an ICAO code or as a VOR or NDB with an identifier goes by
+  that code, e.g. `EDKB` or `NVO`, if it is 2 to 5 letters and digits
+  starting with a letter. Any other point goes as its position to the
+  minute, e.g. `5122N01156E`: a reporting point or a strip without an
+  ICAO code, whose idents in the G1000 are made up from their names, a
+  navaid of a 1-character identifier, and any point without openAIP's
+  key or before its names came. ICAO's item
+  15 takes a significant point's coded designator, of 2 to 5 characters,
+  e.g. a navaid's or a named waypoint's, or its position; an aerodrome's
+  ICAO code is no significant point, but VATSIM's form takes it, so
+  SkyDemonConnect puts it there. The sim's idents never go in the route:
+  some, e.g. of strips, aren't official. The codes may come after the
+  route, e.g. the first time a country is flown in: **File on VATSIM**
+  again then opens the form with them, even within the 5 seconds in which
+  a second tap doesn't open the same form again.
+- **Times:** the enroute time is the legs' at the profile's true airspeeds,
+  without wind, which SkyDemon doesn't save with a route. The endurance is
+  the fuel planned, after the taxi fuel, at the cruise burn, as the EFB
+  app shows it.
+
+No alternate is set. A route whose aircraft isn't in it nor in SkyDemon's
+`Aircraft` folder leaves the type, the equipment, the speed and the times
+for you to fill in. The aircraft needs a registration of at most 7
+characters without its dash, for the callsign, and a route with more than
+about 100 points is too long for the form's link, as one with more than
+about 90 is for [SimBrief's](#planning-in-simbrief), whose link has the
+positions to the second: SkyDemonConnect says so instead of opening it.
+
+## Planning in SimBrief
+
+**Plan in SimBrief…** in the tray menu, or **Plan in SimBrief** in the EFB
+app, next to File on VATSIM, opens SimBrief's dispatch page in the PC's
+default browser, filled in with the same plan as
+[VATSIM's form](#filing-on-vatsim). SimBrief needs your own SimBrief
+(Navigraph) account: sign in there if asked, check the plan and press
+Generate. The plan is in the page's link, so the browser sends it to
+SimBrief, Navigraph's service, as it opens the page, as it sends VATSIM's
+to VATSIM; nothing is planned until you press Generate. Navigraph Charts
+then imports the plan from SimBrief (Flights → Import from SimBrief).
+
+The link gives SimBrief:
+
+- the departure and the destination, as ICAO codes, left out for ZZZZ;
+- the aircraft's ICAO type, left out without one: SimBrief then asks;
+- the callsign, left out without a registration or for one over 7
+  characters, which SimBrief doesn't need: you can type one in there;
+- the cruising altitude in feet, also for a flight level, and the rules,
+  VFR or IFR;
+- the off-block date and time, in UTC, as for VATSIM, also the next day
+  past midnight UTC;
+- the same points as VATSIM's route, without its leading DCT and with
+  positions to the second, e.g. `503338N0071029E`: two points in the
+  same minute but not the same second are both kept, where VATSIM's
+  route keeps one.
+
+The registration isn't given: SimBrief takes it from its airframes.
+SimBrief plans the rest itself, e.g. the alternate, the fuel and the
+speed, and may change the altitude, e.g. 2300 ft to 3500 ft. Its own
+prefile on VATSIM takes its plan's values, with the equipment and the
+registration of SimBrief's airframe for the type and the points without
+DCT between them. To file on VATSIM, use **File on VATSIM**: it takes
+the equipment and the registration of SkyDemon's aircraft, SkyDemon's
+times, the fuel's endurance and the altitude. Plan in SimBrief is for
+SimBrief's plan and Navigraph Charts; a SimBrief airframe set up for the
+aircraft makes SimBrief's own prefile closer. A second tap within 5
+seconds doesn't open the same page again, as for VATSIM's form.
+
+## Importing from SimBrief
+
+**Import latest SimBrief plan** in the tray menu is the other way round:
+it fetches the flight plan you last generated in SimBrief and saves it as
+a SkyDemon route, for a flight planned in SimBrief, e.g. IFR, to fly with
+SkyDemon.
+
+To set it up, save your SimBrief username, or your numeric SimBrief
+pilot ID, alone on the first line of a text file
+`%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`, e.g. with Notepad.
+There is no option for it, as for the openAIP key. Nothing else is
+needed: SimBrief's fetcher is public and takes no key.
+
+Each click asks SimBrief, at `www.simbrief.com`, for your latest plan:
+the username or pilot ID goes to SimBrief, the plan comes back. Nothing
+else is sent, and nothing is sent without a click. The log says that it
+asked for your SimBrief user's plan, not the username.
+
+The plan goes into SkyDemon's routes folder, `SkyDemon\Routes` in your
+Documents folder or the one `-routes` names, also with `-no-route`, as
+`SimBrief <departure>-<destination>.flightplan`, e.g.
+`SimBrief EDDK-EDLN.flightplan`; open it in SkyDemon from there. The
+file has the shape of SkyDemon's own routes, with nothing of
+SkyDemonConnect's in it. SkyDemonConnect notes the last 20 files it
+wrote, with a checksum of each, in
+`%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`, and replaces only
+one of those, unchanged since. Any other file of that name, e.g. one
+saved in SkyDemon since, is never replaced: the plan then goes into
+`SimBrief EDDK-EDLN (2).flightplan`, and so on. A box says which file it
+was, or why there is none: no `simbrief-user.txt`, SimBrief not knowing
+the user or having no plan for it, no connection to SimBrief, or no
+routes folder (save a route in SkyDemon once).
+
+The route holds:
+
+- the departure, SimBrief's navlog's points and the destination, without
+  the top of climb and of descent, as SkyDemon's aerodromes, radio aids,
+  e.g. VORs, and other points, by their positions;
+- SimBrief's cruise altitude, in feet, for every leg;
+- the rules, IFR unless SimBrief's plan is VFR;
+- the aircraft of SkyDemon's `Aircraft` folder with the registration of
+  SimBrief's airframe, whatever its dashes, else none: SimBrief's
+  default airframes have registrations of their own, e.g. N040SB, so pick
+  your aircraft in SkyDemon then.
+
+The route saved is then the newest one, so SkyDemonConnect hands it to the
+route plugin, the EFB app and the GTN like any route saved in SkyDemon. If
+another tool, e.g. Navigraph's plugin for the G1000, already loaded
+SimBrief's plan there, the MFD asks before replacing it, also at the
+route's start unless the tool loaded it as the flight started: answer
+**KEEP**. A SimBrief plan imported in MSFS's own EFB is the plan the G1000
+loads from the EFB as the flight starts: at the route's start it is
+replaced without asking. `-no-route` turns the routes off, for the
+avionics, not the import, which only needs SkyDemon's routes folder.
 
 ## Names from openAIP
 
@@ -592,7 +821,8 @@ affiliated with openAIP.
 
 A point picked on a town, which SkyDemon shows by the town's name, is
 never matched to the sim's facilities or openAIP's, see
-[The G1000](#the-g1000), but gets a name from
+[How points are matched and named](#how-points-are-matched-and-named),
+but gets a name from
 [GeoNames](https://www.geonames.org), of one of its populated places
 within 1 km of SkyDemon's point. Other points, also your own user
 waypoints, get no name from GeoNames.
@@ -753,225 +983,35 @@ read of which file, or `off` and why, e.g. no folder, and for each route
 which point is which of your user waypoints and how far it was, or how
 far the nearest was.
 
-## Filing on VATSIM
+## Plugin updates and turning routes off
 
-VATSIM takes flight plans on its website only. **File on VATSIM…** in the
-tray menu, or **File on VATSIM** in the EFB app, opens its flight plan
-form in the PC's default browser, filled in with the route last saved. Log
-in there if asked, check the plan, change what you like and press File;
-your pilot client, e.g. vPilot, finds the plan when you connect. The EFB
-app only asks SkyDemonConnect to open the form, on the PC, and says so
-at once: in VR, take the headset off for it. A second tap within 5
-seconds doesn't open the same form again, nor one while it is still being
-opened; one being opened for over 2 minutes, e.g. as Windows never came
-back from starting the browser, no longer holds up the next. A web page
-in a browser can't make SkyDemonConnect open anything, and it only ever
-opens VATSIM's form and [SimBrief's dispatch page](#planning-in-simbrief).
+After an update of SkyDemonConnect, the plugin is updated when its files or
+its version changed, but not while MSFS runs, because MSFS only reads its
+packages when it starts. It is updated as MSFS closes, also for a
+restart right away, because SkyDemonConnect looks every second, so the
+new plugin runs from the next start on. Until then, where its files
+changed, the MFD and the EFB app say to quit MSFS; a plugin of a version
+that didn't say so yet, as at the first update from one, says to restart
+MSFS instead. If MSFS still runs an older plugin once the new one is
+installed, they say to restart MSFS. If you quit SkyDemonConnect while
+MSFS runs, or the update fails 10 times (the log says so), the update
+waits until SkyDemonConnect next runs and MSFS is closed or closes.
 
-The plan comes from the route and its aircraft, as set up in SkyDemon:
+A plugin of a newer SkyDemonConnect, e.g. of another copy sharing the
+packages folder, is left alone: a pre-release, e.g. `v1.3.0-rc.1`, is
+older than its release, and a development build after a release newer
+than it. The log says so and what to do, and the MFD and the EFB app
+don't ask to restart MSFS. Of the same version, this copy's files replace
+others, e.g. damaged ones, or another development build's of that version.
+A build without a version, e.g. of a clone without its tags, replaces any
+plugin whose files differ, also a newer one.
 
-- **Callsign:** the registration without its dash, e.g. DEXXX, also as
-  REG/.
-- **Aircraft:** the type, and the wake category by the maximum take-off
-  mass: L up to 7000 kg, M below 136000 kg, H from there. The equipment
-  and the transponder are as SkyDemon has them, with S added where it
-  lists VHF, VOR and ILS (V, O and L). PBN/, COM/ and NAV/ are filled in,
-  and the Mode S address goes in CODE/.
-- **Rules:** the route's; the type of flight is G.
-- **Departure and destination:** the ICAO code
-  [openAIP](#names-from-openaip) has for SkyDemon's first and last
-  aerodrome, else the ICAO code of the sim's airport at it, as for the
-  GTN, which may be one of the sim's own, also before openAIP's names
-  came. Without either, e.g. for a strip, or before MSFS ever answered,
-  it is ZZZZ. The position then goes in DEP/ or DEST/ and, as the form
-  has no field for these, in the remarks. The sim's list of airports is
-  kept in `%LOCALAPPDATA%\SkyDemonConnect` (`airports.gz`, a few hundred
-  KB), so a plan filed at the desk, with MSFS closed, gets the codes of the last
-  session.
-- **Off blocks:** 15 minutes from now, rounded up to 5 minutes, in UTC,
-  with its date as DOF/.
-- **Speed and level:** the cruising speed is the profile's true airspeed
-  at the route's level; an indicated one is made true by 2 % per 1000 ft.
-  The level is the route's, or for a route without one, its highest
-  leg's.
-- **Route:** DCT and each point between the departure and the destination,
-  DCT between them. A point [openAIP](#names-from-openaip) knows as an
-  airport with an ICAO code or as a VOR or NDB with an identifier goes by
-  that code, e.g. `EDKB` or `NVO`, if it is 2 to 5 letters and digits
-  starting with a letter. Any other point goes as its position to the
-  minute, e.g. `5122N01156E`: a reporting point or a strip without an
-  ICAO code, whose idents in the G1000 are made up from their names, a
-  navaid of a 1-character identifier, and any point without openAIP's
-  key or before its names came. ICAO's item
-  15 takes a significant point's coded designator, of 2 to 5 characters,
-  e.g. a navaid's or a named waypoint's, or its position; an aerodrome's
-  ICAO code is no significant point, but VATSIM's form takes it, so
-  SkyDemonConnect puts it there. The sim's idents never go in the route:
-  some, e.g. of strips, aren't official. The codes may come after the
-  route, e.g. the first time a country is flown in: **File on VATSIM**
-  again then opens the form with them, even within the 5 seconds in which
-  a second tap doesn't open the same form again.
-- **Times:** the enroute time is the legs' at the profile's true airspeeds,
-  without wind, which SkyDemon doesn't save with a route. The endurance is
-  the fuel planned, after the taxi fuel, at the cruise burn, as the EFB
-  app shows it.
-
-No alternate is set. A route whose aircraft isn't in it nor in SkyDemon's
-`Aircraft` folder leaves the type, the equipment, the speed and the times
-for you to fill in. The aircraft needs a registration of at most 7
-characters without its dash, for the callsign, and a route with more than
-about 100 points is too long for the form's link, as one with more than
-about 90 is for [SimBrief's](#planning-in-simbrief), whose link has the
-positions to the second: SkyDemonConnect says so instead of opening it.
-
-## Planning in SimBrief
-
-**Plan in SimBrief…** in the tray menu, or **Plan in SimBrief** in the EFB
-app, next to File on VATSIM, opens SimBrief's dispatch page in the PC's
-default browser, filled in with the same plan as
-[VATSIM's form](#filing-on-vatsim). SimBrief needs your own SimBrief
-(Navigraph) account: sign in there if asked, check the plan and press
-Generate. The plan is in the page's link, so the browser sends it to
-SimBrief, Navigraph's service, as it opens the page, as it sends VATSIM's
-to VATSIM; nothing is planned until you press Generate. Navigraph Charts
-then imports the plan from SimBrief (Flights → Import from SimBrief).
-
-The link gives SimBrief:
-
-- the departure and the destination, as ICAO codes, left out for ZZZZ;
-- the aircraft's ICAO type, left out without one: SimBrief then asks;
-- the callsign, left out without a registration or for one over 7
-  characters, which SimBrief doesn't need: you can type one in there;
-- the cruising altitude in feet, also for a flight level, and the rules,
-  VFR or IFR;
-- the off-block date and time, in UTC, as for VATSIM, also the next day
-  past midnight UTC;
-- the same points as VATSIM's route, without its leading DCT and with
-  positions to the second, e.g. `503338N0071029E`: two points in the
-  same minute but not the same second are both kept, where VATSIM's
-  route keeps one.
-
-The registration isn't given: SimBrief takes it from its airframes.
-SimBrief plans the rest itself, e.g. the alternate, the fuel and the
-speed, and may change the altitude, e.g. 2300 ft to 3500 ft. Its own
-prefile on VATSIM takes its plan's values, with the equipment and the
-registration of SimBrief's airframe for the type and the points without
-DCT between them. To file on VATSIM, use **File on VATSIM**: it takes
-the equipment and the registration of SkyDemon's aircraft, SkyDemon's
-times, the fuel's endurance and the altitude. Plan in SimBrief is for
-SimBrief's plan and Navigraph Charts; a SimBrief airframe set up for the
-aircraft makes SimBrief's own prefile closer. A second tap within 5
-seconds doesn't open the same page again, as for VATSIM's form.
-
-## Flight plans for MSFS
-
-**Save route for MSFS** in the tray menu saves the route last saved in
-SkyDemon as a flight plan for MSFS, a `.pln` file, which MSFS's World Map
-loads: for aircraft that neither the route plugin nor the EFB app reach,
-e.g. with avionics that only take the sim's flight plan, which they get
-as the flight starts. Load it in the World Map before the flight, from
-the folder below; the box after the click says which file it is.
-
-The plans go into `SkyDemonConnect\Flight plans` in your Documents folder,
-made at the first click, named as the route, e.g.
-`Padova - TrevisoS.Angelo.pln`. A file is never replaced: where one of
-that name holds another plan, e.g. of the route before it was changed,
-or one saved there in MSFS, the plan goes into
-`Padova - TrevisoS.Angelo (2).pln`, and so on; the same plan again is
-the file that holds it already, so clicking twice makes no copy. Delete
-the ones you no longer need; after 99 of a route's name, the box says to.
-A route's name Windows keeps for a device, e.g. `CON`, gets a `_` before
-it, and a long one is cut. The log says which file it was and which
-points are airports and user waypoints.
-
-The plan holds:
-
-- the route's rules, VFR or IFR, and its level as the cruising altitude,
-  else its highest leg's, in feet, also for a flight level;
-- each aerodrome as the sim's airport, by its code, where the sim has one
-  within 1 NM of it, as for the GTN, en route at the altitude of the leg
-  to it. Only the sim's list of airports, kept once MSFS gave it, see
-  [VATSIM's form](#filing-on-vatsim), makes it the sim's: before, an
-  aerodrome is a user waypoint, as below, e.g. `EDKB` by
-  [openAIP's](#names-from-openaip) code, so that the plan never names an
-  airport the sim lacks. The box then says so: start a flight in MSFS
-  once, then save again;
-- every other point as a user waypoint at its position, at the altitude
-  of the leg to it, named as the G1000 names its user waypoints: by the
-  ident of its name from openAIP, GeoNames or your user waypoints in
-  SkyDemon, e.g. `E` or `NVO`, else by
-  its kind, e.g. `VRP01`, `AD01` for an aerodrome the sim has no airport
-  for, or `TWN01`;
-- the departure and the destination at 0 ft: for an airport the sim
-  takes its own elevation; a user waypoint there is written at 0 ft.
-
-Navaids and reporting points are user waypoints too, also where the sim
-has them: a navaid or a waypoint of the sim's goes in a plan by its ident
-and its ICAO region, which neither SkyDemon nor openAIP gives, and MSFS
-2024 fails a plan with one it can't find. So a VOR is a user waypoint
-named as its identifier, e.g. `NVO`, right at the VOR, and the numbers,
-e.g. `VRP02`, may differ from the G1000's, where the sim's own waypoints
-take none. A route starting or ending elsewhere than at an airport the
-sim has starts or ends at a user waypoint: the plan's departure or
-destination is then that user waypoint, by its name, e.g. `USR01`, and
-its position at 0 ft.
-
-The plan has the names as they are at the click: one made before
-openAIP's names came, e.g. the first time a country is flown in, has
-`VRP01` and the like; click again once they came, which saves a new file.
-`-no-route` turns Save route for MSFS off.
-
-## Importing from SimBrief
-
-**Import latest SimBrief plan** in the tray menu is the other way round:
-it fetches the flight plan you last generated in SimBrief and saves it as
-a SkyDemon route, for a flight planned in SimBrief, e.g. IFR, to fly with
-SkyDemon.
-
-To set it up, save your SimBrief username, or your numeric SimBrief
-pilot ID, alone on the first line of a text file
-`%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`, e.g. with Notepad.
-There is no option for it, as for the openAIP key. Nothing else is
-needed: SimBrief's fetcher is public and takes no key.
-
-Each click asks SimBrief, at `www.simbrief.com`, for your latest plan:
-the username or pilot ID goes to SimBrief, the plan comes back. Nothing
-else is sent, and nothing is sent without a click. The log says that it
-asked for your SimBrief user's plan, not the username.
-
-The plan goes into SkyDemon's routes folder, `SkyDemon\Routes` in your
-Documents folder or the one `-routes` names, also with `-no-route`, as
-`SimBrief <departure>-<destination>.flightplan`, e.g.
-`SimBrief EDDK-EDLN.flightplan`; open it in SkyDemon from there. The
-file has the shape of SkyDemon's own routes, with nothing of
-SkyDemonConnect's in it. SkyDemonConnect notes the last 20 files it
-wrote, with a checksum of each, in
-`%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`, and replaces only
-one of those, unchanged since. Any other file of that name, e.g. one
-saved in SkyDemon since, is never replaced: the plan then goes into
-`SimBrief EDDK-EDLN (2).flightplan`, and so on. A box says which file it
-was, or why there is none: no `simbrief-user.txt`, SimBrief not knowing
-the user or having no plan for it, no connection to SimBrief, or no
-routes folder (save a route in SkyDemon once).
-
-The route holds:
-
-- the departure, SimBrief's navlog's points and the destination, without
-  the top of climb and of descent, as SkyDemon's aerodromes, radio aids,
-  e.g. VORs, and other points, by their positions;
-- SimBrief's cruise altitude, in feet, for every leg;
-- the rules, IFR unless SimBrief's plan is VFR;
-- the aircraft of SkyDemon's `Aircraft` folder with the registration of
-  SimBrief's airframe, whatever its dashes, else none: SimBrief's
-  default airframes have registrations of their own, e.g. N040SB, so pick
-  your aircraft in SkyDemon then.
-
-The route saved is then the newest one, so SkyDemonConnect hands it to the
-route plugin, the EFB app and the GTN like any route saved in SkyDemon. If
-another tool, e.g. Navigraph's plugin for the G1000, already loaded
-SimBrief's plan there, the MFD asks before replacing it, also at the
-route's start unless the tool loaded it as the flight started: answer
-**KEEP**. A SimBrief plan imported in MSFS's own EFB is the plan the G1000
-loads from the EFB as the flight starts: at the route's start it is
-replaced without asking. `-no-route` turns the routes off, for the
-avionics, not the import, which only needs SkyDemon's routes folder.
+`-no-route` turns the routes off: SkyDemonConnect stops handing out the
+route, so the avionics, the GTN, the EFB app, VATSIM, Plan in SimBrief and
+Save route for MSFS get none, and it no longer installs or updates the
+plugin. A plugin already installed stays. The [import from
+SimBrief](#importing-from-simbrief) still works, into the folder `-routes`
+names, if given. To remove the plugin, delete the
+`skydemon-connect-plugin` folder from the Community folder while MSFS is
+closed, and start SkyDemonConnect with `-no-route` from then on; otherwise
+it installs the plugin again.
