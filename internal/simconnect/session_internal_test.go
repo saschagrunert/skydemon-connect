@@ -276,9 +276,10 @@ func TestLoopFlightEvents(t *testing.T) {
 		msgEvent(eventSim, 0),       // in the main menu, before OPEN
 		msgOpen(),                   // connected, but not live
 		msgEvent(eventSim, 1), data, // a flight
-		msgEvent(eventSim, 1), // no change: no second Live(true)
-		msgEvent(eventSim, 0), // back to the menu
-		msgEvent(99, 1),       // not ours: ignored
+		msgEvent(eventSim, 1),   // no change: no second Live(true)
+		msgEvent(eventSim, 0),   // back to the menu
+		msgEvent(99, 1),         // not ours: ignored
+		msgEvent(eventPause, 4), // paused: told to no Paused
 		msgQuit(),
 	}}
 	got, _, out := runLoop(t, c)
@@ -287,12 +288,67 @@ func TestLoopFlightEvents(t *testing.T) {
 		t.Errorf("events %q, want %q", got, want)
 	}
 
-	if subs := strings.Join(c.events, " "); subs != "Sim=1" {
+	if subs := strings.Join(c.events, " "); subs != "Sim=1 Pause_EX1=2" {
 		t.Errorf("subscriptions %q", subs)
 	}
 
 	if !strings.Contains(out, "simconnect: no flight running (menu or loading)") {
 		t.Errorf("log %q", out)
+	}
+}
+
+// The Pause_EX1 event says whether the sim is paused, by the flags that
+// stop the aircraft's time, the active pause too, but not the sim pause;
+// each change of the flags is logged once.
+func TestLoopPause(t *testing.T) {
+	t.Parallel()
+
+	c := &fakeConn{msgs: [][]byte{
+		msgOpen(), msgEvent(eventSim, 1),
+		msgEvent(eventPause, 4), // the active pause
+		msgEvent(eventPause, 0),
+		msgEvent(eventPause, 8), // the sim pause: not counted
+		msgEvent(eventPause, 9), // and the full pause
+		msgEvent(eventPause, 9),
+		msgEvent(eventPause, 2), // FSX's
+		msgQuit(),
+	}}
+
+	var (
+		pausedMu sync.Mutex
+		paused   []bool
+	)
+
+	h := (&recorder{}).handlers()
+	h.Paused = func(p bool) {
+		pausedMu.Lock()
+		defer pausedMu.Unlock()
+
+		paused = append(paused, p)
+	}
+
+	l, out := testutil.Logger()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+
+		open, _ := opens(t, cancel, c)
+		loop(ctx, l, open, h)
+	})
+
+	pausedMu.Lock()
+	defer pausedMu.Unlock()
+
+	if want := []bool{true, false, false, true, true, true}; !slices.Equal(paused, want) {
+		t.Errorf("paused %v, want %v", paused, want)
+	}
+
+	// Each change once.
+	for flags, n := range map[string]int{"4": 1, "0": 1, "8": 1, "9": 1, "2": 1} {
+		if got := strings.Count(out.String(), "simconnect: pause flags "+flags+"\n"); got != n {
+			t.Errorf("pause flags %s logged %d times, log %q", flags, got, out.String())
+		}
 	}
 }
 

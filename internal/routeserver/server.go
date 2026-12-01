@@ -155,6 +155,13 @@ type Server struct {
 	route    *loaded
 	chosen   int
 	chosenAt time.Time
+	// follows is the ID of the route that route follows, "" for none: see
+	// route.Route.Follows and chooseLocked.
+	follows string
+	// edited is whether the route served, flown, was saved anew changed
+	// where it ends, before the next one was chosen: that one then
+	// follows none, see onGroundAgainLocked.
+	edited   bool
 	err      error
 	lookedAt time.Time
 	loadedAt time.Time
@@ -196,10 +203,12 @@ type Server struct {
 	localState string
 }
 
-// shown is a route the plugins get, nil for none, and why there is none.
+// shown is a route the plugins get, nil for none, and why there is none,
+// with the ID of the route it follows, see route.Route.Follows.
 type shown struct {
-	route  *loaded
-	reason string
+	route   *loaded
+	reason  string
+	follows string
 }
 
 // New returns a Server for the routes in dir, for the plugin of the given
@@ -280,10 +289,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// curl isn't the G1000. A web page's request without an origin, as an
 	// image's, would pass for it otherwise; the plugin's carries one, as
 	// it reads the answer.
-	var (
-		got    *loaded
-		reason string
-	)
+	var got shown
 
 	if query.Has(PluginParam) && simOrigin(r.Header.Get("Origin")) {
 		client := clientOf(query.Get(ClientParam))
@@ -293,23 +299,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(G1000Header, avionics)
 		}
 
-		got, reason = s.current(client)
+		got = s.current(client)
 	} else {
-		got, reason = s.cachedRoute()
+		got = s.cachedRoute()
 	}
 
-	if got == nil {
-		notFound(w, reason)
+	if got.route == nil {
+		notFound(w, got.reason)
 
 		return
 	}
 
-	got = s.withKept(got)
-
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
-	err := json.NewEncoder(w).Encode(&got.Route)
+	out := s.withKept(got.route).Route
+	out.Follows = got.follows
+
+	err := json.NewEncoder(w).Encode(&out)
 	if err != nil {
 		s.log.Printf("route: send: %v", err)
 	}
@@ -503,34 +510,35 @@ func (s *Server) fromPlugin(client, id, origin string) string {
 
 // current is the newest route for a client, nil without one, and why
 // not, see reasonFor, and logs what changed.
-func (s *Server) current(client string) (*loaded, string) {
+func (s *Server) current(client string) shown {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.newestLocked()
 
-	got, reason := s.shownLocked()
-	if got != nil && got.ID != s.served[client] {
-		s.served[client] = got.ID
-		s.log.Printf("route: %q, %d points, for %s", got.Title(), len(got.Points), client)
+	got := s.shownLocked()
+	if got.route != nil && got.route.ID != s.served[client] {
+		s.served[client] = got.route.ID
+		s.log.Printf("route: %q, %d points, for %s",
+			got.route.Title(), len(got.route.Points), client)
 	}
 
-	return got, reason
+	return got
 }
 
 // shownLocked is the route the plugins get, nil without one, and why
 // not: the route read, else held's; with mu held.
-func (s *Server) shownLocked() (*loaded, string) {
+func (s *Server) shownLocked() shown {
 	if s.held != nil {
-		return s.held.route, s.held.reason
+		return *s.held
 	}
 
-	return s.route, s.reason
+	return shown{route: s.route, reason: s.reason, follows: s.follows}
 }
 
 // cachedRoute is the route looked up last, nil without one, and why not,
 // unless that was more than cacheFor ago: newestRoute then.
-func (s *Server) cachedRoute() (*loaded, string) {
+func (s *Server) cachedRoute() shown {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

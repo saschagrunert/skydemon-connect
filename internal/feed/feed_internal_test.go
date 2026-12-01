@@ -1096,3 +1096,167 @@ func TestFlight(t *testing.T) {
 		}
 	})
 }
+
+// stayFor sends s to f every 100 ms for d, as the sim does each frame.
+func stayFor(f *Feed, s position.Sample, d time.Duration) {
+	for end := time.Now().Add(d); time.Now().Before(end); {
+		time.Sleep(100 * time.Millisecond)
+		f.Update(s)
+	}
+}
+
+// wantStopped checks f's Flight's Stopped, why saying when.
+func wantStopped(t *testing.T, f *Feed, want time.Duration, why string) {
+	t.Helper()
+
+	if got, _ := f.Flight(); got.Stopped != want {
+		t.Errorf("%s: stopped for %v, want %v", why, got.Stopped, want)
+	}
+}
+
+// A pause the sim doesn't say ended holds the time stopped 10 minutes at
+// most, and only while the aircraft doesn't move; the sim going live or
+// not, or another flight, ends it.
+func TestFlightPausedStuck(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f := New(Outputs{}, testutil.Log(t))
+		slow := position.Sample{Lat: 51, Lon: 12, GSKnots: 5, OnGround: true}
+
+		f.SetLive(true)
+		f.Update(slow)
+		f.SetPaused(true)
+		stayFor(f, slow, maxPause/2)
+		// Told again: still the same pause.
+		f.SetPaused(true)
+		stayFor(f, slow, maxPause/2-time.Second)
+		wantStopped(t, f, 0, "paused")
+		stayFor(f, slow, 2*time.Second)
+		wantStopped(t, f, 1100*time.Millisecond, "paused for longer than 10 minutes")
+
+		// Moving, it isn't paused.
+		f.SetPaused(false)
+		f.SetPaused(true)
+		stayFor(f, slow, time.Second)
+		wantStopped(t, f, 1100*time.Millisecond, "paused anew")
+
+		moving := slow
+		moving.Lat += 1e-5
+		f.Update(moving)
+		stayFor(f, moving, time.Second)
+		wantStopped(t, f, 2100*time.Millisecond, "moving while paused")
+
+		// A position from before the pause, come late, doesn't end it.
+		f.SetPaused(false)
+		f.SetPaused(true)
+
+		late := moving
+		late.Lat += 1e-5
+		f.Update(late)
+		stayFor(f, late, time.Minute)
+		wantStopped(t, f, 2100*time.Millisecond, "a late position, paused")
+
+		// Going live or not, or another flight, ends it.
+		for name, end := range map[string]func(){
+			"the Esc menu":   func() { f.SetLive(false); f.SetLive(true) },
+			"another flight": func() { f.Update(position.Sample{}) },
+		} {
+			f.SetPaused(true)
+			end()
+			f.Update(slow)
+			stayFor(f, slow, time.Second)
+			wantStopped(t, f, time.Second, "paused, then "+name)
+		}
+	})
+}
+
+// Flight tells how long the aircraft has stopped, on the ground below
+// position.TaxiKnots without a break, in the sim's time: a landing run or
+// a touch and go at 30 kt or more, or off the ground, is no stop, and the
+// count starts anew after it, as it does after the Esc menu, where it is
+// 0, and in another flight. A pause, also the active one, and a gap
+// without positions don't count, a sim running at half the speed counts
+// half.
+func TestFlightStopped(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f := New(Outputs{}, testutil.Log(t))
+		slow := position.Sample{Lat: 51, Lon: 12, GSKnots: 29.99, OnGround: true}
+		still := position.Sample{Lat: 51, Lon: 12, OnGround: true, SimRate: 1}
+		stay := func(s position.Sample, d time.Duration) { stayFor(f, s, d) }
+		stopped := func(want time.Duration, why string) {
+			t.Helper()
+			wantStopped(t, f, want, why)
+		}
+
+		f.SetLive(true)
+		f.Update(flying())
+		stopped(0, "flying")
+
+		// Touched down at 30 kt: not yet.
+		landing := position.Sample{Lat: 51, Lon: 12, GSKnots: position.TaxiKnots, OnGround: true}
+		f.Update(landing)
+		stay(landing, time.Second)
+		stopped(0, "landing run")
+
+		f.Update(slow)
+		stay(slow, 5*time.Second)
+		stay(still, 5*time.Second)
+		stopped(10*time.Second, "slowed down and stopped")
+
+		// Going again, 30 kt on the ground or off it, starts over.
+		for name, going := range map[string]position.Sample{
+			"30 kt on the ground": {Lat: 51, Lon: 12, GSKnots: position.TaxiKnots, OnGround: true},
+			"off the ground":      {Lat: 51, Lon: 12, GSKnots: 5},
+		} {
+			f.Update(going)
+			stopped(0, name)
+			f.Update(slow)
+			stay(slow, 2*time.Second)
+			stopped(2*time.Second, name+", stopped again")
+		}
+
+		// Paused, also actively, positions coming on: no time passes.
+		f.SetPaused(true)
+		stay(slow, time.Minute)
+		stopped(2*time.Second, "paused")
+		f.SetPaused(false)
+		stay(slow, time.Second)
+		stopped(3*time.Second, "paused and on again")
+
+		// At half the speed, half the time; a gap counts a second at most.
+		stay(position.Sample{Lat: 51, Lon: 12, OnGround: true, SimRate: 0.5}, 4*time.Second)
+		stopped(5*time.Second, "at half the speed")
+		time.Sleep(time.Minute)
+		f.Update(slow)
+		stopped(6*time.Second, "after a gap")
+
+		// The Esc menu: none, and anew after it, also with positions
+		// meanwhile.
+		f.SetLive(false)
+		stopped(0, "Esc menu")
+		f.Update(slow)
+		stay(slow, time.Minute)
+		stopped(0, "Esc menu, positions coming")
+		f.SetLive(true)
+		stopped(0, "resumed, before a position")
+		f.Update(slow)
+		stay(slow, 3*time.Second)
+		stopped(3*time.Second, "resumed")
+
+		// Another flight.
+		f.Update(position.Sample{})
+		f.Update(slow)
+		stopped(0, "another flight")
+
+		// A session paused as it ended: the next isn't.
+		f.SetPaused(true)
+		f.SetConnected(true)
+		f.SetConnected(false)
+		f.Update(slow)
+		stay(slow, time.Second)
+		stopped(time.Second, "the next session")
+	})
+}

@@ -58,6 +58,8 @@ function plugin(values, net, sdk, clock, globals) {
     "resolve",
     "facility",
     "planSignature",
+    "routeSignature",
+    "sameRoute",
     "SkyDemonConnectRoutePlugin",
   ];
   const out = load(
@@ -747,7 +749,21 @@ function facLoader(facilities, hang) {
 const FRAMEWORK = {
   FacilitySearchType: S,
   FacilityType: T,
-  FlightPlanSegmentType: { Enroute: 2, Destination: 3 },
+  FlightPlanSegmentType: {
+    Departure: 1,
+    Enroute: 2,
+    Destination: 3,
+    Arrival: 4,
+    Approach: 5,
+  },
+  // The framework's values, those of the legs these tests tell apart.
+  LegType: {
+    HA: 12,
+    HF: 13,
+    HM: 14,
+    Discontinuity: 99,
+    ThruDiscontinuity: 100,
+  },
   FlightPlanRouteUtils: {
     emptyRoute: () => ({ enroute: [] }),
     emptyEnrouteLeg: () => ({ fixIcao: null }),
@@ -792,12 +808,13 @@ const AT_START = {
  * waypoints refused where refuse says, searches hang as for facLoader,
  * timers fired as for someTimers, else as clock has them, fetch
  * net.fetch, if net is given, and the globals of garminsdk, e.g. v2's:
- * { scope, p, fms, inserted }.
+ * { scope, p, fms, inserted, sim }, sim the SimVars, to change.
  */
 async function g1000(values, opts) {
   const o = opts || {};
+  const sim = Object.assign({}, values);
   const scope = plugin(
-    Object.assign({}, values),
+    sim,
     o.net || {},
     FRAMEWORK,
     null,
@@ -842,7 +859,7 @@ async function g1000(values, opts) {
     setUserConstraintAdvanced: () => {},
   };
   p.binder = { fms, viewService: o.views };
-  return { scope, p, fms, inserted };
+  return { scope, p, fms, inserted, sim };
 }
 
 /**
@@ -1293,6 +1310,489 @@ test("at the start, another's plan is asked about: KEEP keeps it, LOAD replaces 
   await p.loads;
   assert.deepEqual(inserted, ["USD    VRP01"]);
   assert.equal(scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+});
+
+// The next route of a file of several, from EDBB, where LOAD_ROUTE ends,
+// to EDCC, as SkyDemonConnect serves it once the aircraft flew LOAD_ROUTE
+// and stopped at EDBB: it follows LOAD_ROUTE.
+const NEXT_ROUTE = {
+  id: "r2",
+  name: "Aa - Bb",
+  savedAt: 1,
+  follows: "r",
+  points: [
+    { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+    { lat: 50, lon: 8.5, type: "ReportingPoint", levelFt: 3000 },
+    { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+  ],
+};
+
+/**
+ * A G1000 of g1000 that loaded LOAD_ROUTE at its start, SkyDemonConnect
+ * serving it, whose flight plan has its origin and destination airports,
+ * and the segments the procedures the pilot adds go to, as the Garmin
+ * FMS has them: departure before the enroute legs, arrival and
+ * approach after them. { p, fms, inserted, sim, net, dialog, departure,
+ * arrival, procedures }, procedures the approach's legs.
+ */
+async function flewFirstRoute() {
+  const net = {};
+  const { dialog, views } = messageDialog();
+  const g = await g1000(AT_START, {
+    net,
+    views,
+    facilities: [...AIRPORTS, fac("A", "EDCC", 50, 9)],
+  });
+  const departure = [];
+  const arrival = [];
+  const procedures = [];
+  const segments = {
+    1: departure,
+    2: g.fms.legs,
+    4: arrival,
+    5: procedures,
+  };
+  const base = g.fms.getPrimaryFlightPlan();
+  const plan = Object.assign({}, base, {
+    segmentsOfType: (type) =>
+      segments[type] ? [{ segmentIndex: type - 1, legs: segments[type] }] : [],
+    // The airports' legs too, as Fms.setOrigin and setDestination add
+    // them, the destination's until an arrival or approach replaces it.
+    legs: () => {
+      const airport = (icao) =>
+        icao ? [{ leg: { type: 15, fixIcao: icao } }] : [];
+      const destination =
+        arrival.length + procedures.length > 0
+          ? []
+          : airport(plan.destinationAirport);
+      return [
+        ...airport(plan.originAirport),
+        ...departure,
+        ...g.fms.legs,
+        ...arrival,
+        ...procedures,
+        ...destination,
+      ].values();
+    },
+  });
+  const empty = g.fms.emptyPrimaryFlightPlan;
+  Object.assign(g.fms, {
+    getPrimaryFlightPlan: () => plan,
+    setOrigin: (f) => {
+      plan.originAirport = f.icao;
+    },
+    setDestination: (f) => {
+      plan.destinationAirport = f.icao;
+    },
+    emptyPrimaryFlightPlan: () => {
+      for (const legs of [departure, arrival, procedures]) {
+        legs.length = 0;
+      }
+      plan.originAirport = plan.destinationAirport = undefined;
+      return empty();
+    },
+  });
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  return Object.assign(g, { net, dialog, departure, arrival, procedures });
+}
+
+// An approach to EDBB, as the pilot loads it, after the enroute legs.
+const APPROACH = [
+  { leg: { type: 15, fixIcao: "WED    IAF01" } },
+  { leg: { type: 18, fixIcao: "WED    FAF01" } },
+  { leg: { type: 18, fixIcao: "RED  EDBBRW27" } },
+];
+
+// The destination as the last enroute leg, which the G1000 adds as an
+// approach is loaded in flight without an arrival: Fms.manageAirportLeg.
+const DESTINATION_LEG = { leg: { type: 18, fixIcao: "AED    EDBB " } };
+
+/**
+ * The legs of a Direct-To to the leg of fix, flagged as such, as
+ * Fms.createDirectToExisting adds them after it.
+ */
+function directTo(fix) {
+  return [
+    { leg: { type: 99 }, flags: 1 },
+    { leg: { type: 15, fixIcao: "" }, flags: 1 },
+    { leg: { type: 7, fixIcao: fix }, flags: 1 },
+  ];
+}
+
+// What the pilot does to the route flown's flight plan in flight, as the
+// Garmin FMS changes the plan for it, which leaves it the route flown.
+const ROUTE_KEPT = [
+  [
+    "an approach loaded in flight",
+    (g) => {
+      g.fms.legs.push(DESTINATION_LEG);
+      g.procedures.push(...APPROACH);
+    },
+  ],
+  ["an approach loaded on the ground", (g) => g.procedures.push(...APPROACH)],
+  [
+    "a Direct-To to the destination, then an approach",
+    (g) => {
+      // Fms.moveDirectToDestinationLeg.
+      g.fms.legs.push(DESTINATION_LEG, ...directTo("AED    EDBB "));
+      g.procedures.push(...APPROACH);
+    },
+  ],
+  [
+    "a Direct-To to a point of the route",
+    (g) => g.fms.legs.splice(1, 0, ...directTo("USD    VRP01")),
+  ],
+  [
+    "a Direct-To to a point not in the plan",
+    (g) => {
+      // Fms.createDirectToRandom: a plan of its own.
+      g.fms.hasDirectToFlightPlan = () => true;
+      g.fms.getDirectToFlightPlan = () => ({
+        legs: () => directTo("WED    OTHER").values(),
+      });
+      g.procedures.push(...APPROACH);
+    },
+  ],
+  [
+    "the approach activated, a Direct-To to its first leg",
+    (g) => {
+      g.fms.legs.push(DESTINATION_LEG);
+      g.procedures.push(...APPROACH.slice(0, 1));
+      g.procedures.push(...directTo("WED    IAF01"), ...APPROACH.slice(1));
+    },
+  ],
+  [
+    "vectors to final",
+    (g) => {
+      // Fms.activateVtf: the approach anew, a discontinuity before its
+      // final approach fix, flagged VectorsToFinal.
+      g.fms.legs.push(DESTINATION_LEG);
+      g.procedures.push(
+        APPROACH[0],
+        { leg: { type: 100 }, flags: 8 },
+        { leg: APPROACH[1].leg, flags: 16 },
+        APPROACH[2],
+      );
+    },
+  ],
+  [
+    "a leg activated",
+    // Fms.activateLeg changes no legs, but those of a Direct-To before.
+    (g) => g.procedures.push(...APPROACH),
+  ],
+  [
+    "a hold at a point of the route",
+    (g) => {
+      // Fms.insertHold: the hold after its fix's leg.
+      g.fms.legs.push({ leg: { type: 14, fixIcao: "USD    VRP01" } });
+      g.procedures.push(...APPROACH);
+    },
+  ],
+  [
+    "a departure and its runway",
+    (g) =>
+      g.departure.push(
+        { leg: { type: 15, fixIcao: "RED  EDAARW09" } },
+        { leg: { type: 18, fixIcao: "WED    SID01" } },
+      ),
+  ],
+  [
+    "an arrival from the route's last point",
+    (g) => {
+      // Fms.planRemoveDuplicateLeg drops the enroute leg.
+      g.fms.legs.splice(0, 1);
+      g.arrival.push(
+        { leg: { type: 15, fixIcao: "USD    VRP01" } },
+        { leg: { type: 18, fixIcao: "WED    STAR1" } },
+      );
+      g.procedures.push(...APPROACH);
+    },
+  ],
+  [
+    "a departure to the route's first point",
+    (g) => {
+      g.fms.legs.splice(0, 1);
+      g.departure.push(
+        { leg: { type: 15, fixIcao: "RED  EDAARW09" } },
+        { leg: { type: 18, fixIcao: "USD    VRP01" } },
+      );
+    },
+  ],
+  [
+    "a discontinuity closed, altitudes changed",
+    (g) => g.procedures.push(...APPROACH),
+  ],
+];
+
+test("at the next route's start, the route flown, changed by procedures, Direct-Tos or holds, is replaced without asking", async () => {
+  for (const [name, change] of ROUTE_KEPT) {
+    const g = await flewFirstRoute();
+    change(g);
+    g.sim["PLANE LONGITUDE"] = 8;
+    // A touch and go, a bounced landing or a go-around: SkyDemonConnect
+    // still serves the route flown, which is loaded already.
+    await g.p.pollOnce();
+    await g.p.loads;
+    assert.equal(g.inserted.length, 1, name);
+    assert.deepEqual(g.dialog.accepts, [], name);
+    // Stopped for 20 s: the next one, which follows it.
+    g.net.fetch = () => Promise.resolve(answer(NEXT_ROUTE));
+    await g.p.pollOnce();
+    await g.p.loads;
+    assert.deepEqual(g.inserted, ["USD    VRP01", "USD    VRP01"], name);
+    assert.deepEqual(g.dialog.accepts, [], name);
+    assert.deepEqual(g.procedures, [], name);
+    assert.equal(
+      g.scope.screen.textContent,
+      "SkyDemonConnect: EDBB-EDCC loaded",
+      name,
+    );
+  }
+});
+
+test("at the next route's start, a plan changed otherwise, or not the route it follows, is asked about", async () => {
+  const other = { leg: { type: 18, fixIcao: "WED    OTHER" } };
+  for (const [name, change, route] of [
+    [
+      "an enroute waypoint added",
+      (g) => g.fms.legs.splice(1, 0, other),
+      NEXT_ROUTE,
+    ],
+    [
+      "an enroute waypoint removed",
+      (g) => {
+        g.fms.legs.splice(0, 1);
+        g.procedures.push(...APPROACH);
+      },
+      NEXT_ROUTE,
+    ],
+    [
+      "the last point removed, an arrival from elsewhere",
+      (g) => {
+        g.fms.legs.splice(0, 1);
+        g.arrival.push({ leg: { type: 15, fixIcao: "WED    STAR1" } });
+      },
+      NEXT_ROUTE,
+    ],
+    [
+      "a waypoint after the destination's leg",
+      (g) => g.fms.legs.push(DESTINATION_LEG, other),
+      NEXT_ROUTE,
+    ],
+    [
+      "a Direct-To to a waypoint added",
+      (g) => g.fms.legs.push(other, ...directTo("WED    OTHER")),
+      NEXT_ROUTE,
+    ],
+    [
+      "an airway",
+      // Fms.insertAirwaySegment: its legs as enroute ones.
+      (g) => g.fms.legs.push({ leg: { type: 18, fixIcao: "WED    AWY01" } }),
+      NEXT_ROUTE,
+    ],
+    [
+      "the plan inverted",
+      // Fms.invertFlightplan: the airports swapped, and an approach to
+      // the new destination.
+      (g) => {
+        g.fms.setOrigin({ icao: "AED    EDBB " });
+        g.fms.setDestination({ icao: "AED    EDAA " });
+        g.procedures.push(...APPROACH);
+      },
+      NEXT_ROUTE,
+    ],
+    [
+      "a Direct-To to a point not in the plan, on the G3X Touch",
+      // G3XFms.createDirectTo: the flight plan emptied for it.
+      (g) => {
+        g.fms.emptyPrimaryFlightPlan();
+        g.fms.legs.push(
+          { leg: { type: 15, fixIcao: "WED    OTHER" } },
+          ...directTo("WED    OTHER"),
+        );
+      },
+      NEXT_ROUTE,
+    ],
+    [
+      "a plan entered for the next flight",
+      (g) => {
+        g.fms.legs.splice(0, g.fms.legs.length, other);
+        g.fms.setOrigin({ icao: "AED    EDBB " });
+        g.fms.setDestination({ icao: "AED    EDCC " });
+      },
+      NEXT_ROUTE,
+    ],
+    [
+      "another destination",
+      (g) => g.fms.setDestination({ icao: "AED    EDCC " }),
+      NEXT_ROUTE,
+    ],
+    // Not served as the next one, e.g. by an older SkyDemonConnect, or
+    // for a flight from EDBB started there: the first route's rule.
+    [
+      "a route that follows none",
+      (g) => g.procedures.push(...APPROACH),
+      { ...NEXT_ROUTE, follows: "" },
+    ],
+    [
+      "a route that follows another",
+      (g) => g.procedures.push(...APPROACH),
+      { ...NEXT_ROUTE, follows: "x" },
+    ],
+  ]) {
+    const g = await flewFirstRoute();
+    change(g);
+    const before = [...g.fms.legs];
+    g.sim["PLANE LONGITUDE"] = 8;
+    g.net.fetch = () => Promise.resolve(answer(route));
+    await g.p.pollOnce();
+    await g.p.loads;
+    assert.equal(g.inserted.length, 1, name);
+    assert.equal(g.dialog.accepts.length, 1, name);
+    assert.match(
+      g.dialog.input.inputString,
+      /^Load the SkyDemon route EDBB-EDCC\?/,
+      name,
+    );
+    assert.deepEqual(g.fms.legs, before, name);
+  }
+});
+
+test("flownBefore: not without the route's signature as loaded", async () => {
+  const g = await flewFirstRoute();
+  // As where the FMS couldn't say, now as then.
+  g.p.loadedPlan.route = null;
+  g.fms.getPrimaryFlightPlan().segmentsOfType = undefined;
+  assert.equal(g.scope.routeSignature(g.fms), null);
+  assert.equal(g.p.flownBefore(g.fms, NEXT_ROUTE), false);
+  g.procedures.push(...APPROACH);
+  assert.equal(g.p.foreignPlan(g.fms, NEXT_ROUTE), true);
+});
+
+test("routeSignature: the airports and enroute fixes, not the procedures, a discontinuity, a Direct-To, a hold nor the destination's leg", () => {
+  const scope = plugin(
+    {},
+    {},
+    Object.assign({}, FRAMEWORK, {
+      ICAO: { valueToStringV1: (v) => "A      " + v.ident },
+    }),
+  );
+  const enroute = [
+    { leg: { type: 18, fixIcao: "USD    VRP01" } },
+    // Holds at it, of each kind.
+    { leg: { type: 12, fixIcao: "USD    VRP01" } },
+    { leg: { type: 13, fixIcao: "USD    VRP01" } },
+    { leg: { type: 14, fixIcao: "USD    VRP01" } },
+    { leg: { type: 99, fixIcao: "" } },
+    { leg: { type: 100, fixIcao: "" } },
+    { leg: { type: 18, fixIcaoStruct: { ident: "BBB" } } },
+    // A Direct-To to it, and the destination's leg the G1000 adds.
+    ...directTo("A      BBB"),
+    { leg: { type: 18, fixIcaoStruct: { ident: "EDBB" } } },
+  ];
+  const segments = {
+    1: [
+      { leg: { type: 15, fixIcao: "RED  EDAARW09" } },
+      { leg: { type: 18, fixIcao: "WED    SID01" } },
+      { leg: { type: 99 }, flags: 1 },
+    ],
+    2: enroute,
+    5: [
+      ...directTo("WED    IAF01"),
+      { leg: { type: 18, fixIcao: "WED    FAF01" } },
+    ],
+  };
+  const plan = {
+    originAirport: "AED    EDAA ",
+    destinationAirportIcao: { ident: "EDBB" },
+    segmentsOfType: (type) =>
+      segments[type] ? [{ legs: segments[type] }] : [],
+  };
+  const fms = {
+    hasPrimaryFlightPlan: () => true,
+    getPrimaryFlightPlan: () => plan,
+  };
+  // Without an arrival, the approach's first leg.
+  assert.deepEqual(plain(scope.routeSignature(fms)), {
+    origin: "AED    EDAA ",
+    destination: "A      EDBB",
+    fixes: ["USD    VRP01", "A      BBB"],
+    departureEnd: "WED    SID01",
+    arrivalStart: "WED    FAF01",
+  });
+  // With one, the arrival's.
+  segments[4] = [{ leg: { type: 15, fixIcao: "WED    STAR1" } }];
+  assert.equal(scope.routeSignature(fms).arrivalStart, "WED    STAR1");
+  // An empty plan, or one the FMS can't tell, has none.
+  enroute.length = 0;
+  plan.originAirport = "";
+  plan.destinationAirportIcao = undefined;
+  assert.equal(scope.routeSignature(fms), null);
+  plan.segmentsOfType = undefined;
+  assert.equal(scope.routeSignature(fms), null);
+});
+
+test("sameRoute: the same airports and fixes, but the first or last a procedure took", () => {
+  const { sameRoute } = plugin({}, {}, FRAMEWORK);
+  const was = {
+    origin: "A",
+    destination: "B",
+    fixes: ["P1", "P2", "P3"],
+    departureEnd: "",
+    arrivalStart: "",
+  };
+  const now = (fixes, departureEnd = "", arrivalStart = "") =>
+    Object.assign({}, was, { fixes, departureEnd, arrivalStart });
+  for (const [name, plan, want] of [
+    ["the same", now(["P1", "P2", "P3"]), true],
+    ["the first taken", now(["P2", "P3"], "P1"), true],
+    ["the last taken", now(["P1", "P2"], "", "P3"), true],
+    ["both taken", now(["P2"], "P1", "P3"), true],
+    [
+      "both there, a procedure at each",
+      now(["P1", "P2", "P3"], "P1", "P3"),
+      true,
+    ],
+    ["the first gone", now(["P2", "P3"]), false],
+    ["the last gone", now(["P1", "P2"]), false],
+    ["the last gone, another arrival", now(["P1", "P2"], "", "X"), false],
+    ["one in between gone", now(["P1", "P3"], "P1", "P3"), false],
+    ["one added", now(["P1", "P2", "X", "P3"]), false],
+    [
+      "another origin",
+      Object.assign(now(["P1", "P2", "P3"]), { origin: "C" }),
+      false,
+    ],
+    [
+      "another destination",
+      Object.assign(now(["P1", "P2", "P3"]), { destination: "C" }),
+      false,
+    ],
+    ["none", null, false],
+  ]) {
+    assert.equal(sameRoute(was, plan), want, name);
+  }
+  assert.equal(sameRoute(null, was), false);
+  // A route of one point a procedure took at both ends.
+  const one = Object.assign({}, was, { fixes: ["P1"] });
+  assert.equal(sameRoute(one, now([], "P1", "P1")), true);
+  assert.equal(sameRoute(one, now([], "", "P1")), true);
+  assert.equal(sameRoute(one, now([])), false);
+});
+
+test("the next route away from its start isn't loaded by itself", async () => {
+  const g = await flewFirstRoute();
+  // On the ground 6 NM from its start, e.g. taxied away there.
+  g.sim["PLANE LONGITUDE"] = 8 + 6 / 60 / Math.cos((50 * Math.PI) / 180);
+  g.net.fetch = () => Promise.resolve(answer(NEXT_ROUTE));
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.equal(g.inserted.length, 1);
+  assert.deepEqual(g.dialog.accepts, []);
+  assert.match(g.scope.screen.textContent, /starts 6 NM away/);
 });
 
 test("ownSettled: notes the plan the G1000 loaded, for its flight only", async () => {

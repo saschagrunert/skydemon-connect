@@ -28,6 +28,7 @@ func fullRoute() route.Route {
 		Name:        "Padova - TrevisoS.Angelo",
 		RouteNumber: 2,
 		RouteCount:  3,
+		Follows:     "9d0b6e2f4a8c1357",
 		Points: []route.Point{
 			{
 				Lat:         45.395,

@@ -24,6 +24,11 @@ func TestToSample(t *testing.T) {
 		}
 	}
 
+	// A unit SimConnect doesn't take for the variable drops every frame.
+	if got := simVars()[varSimRate]; got != (simVar{"SIMULATION RATE", "number", datatypeFloat64}) {
+		t.Errorf("sim rate %+v", got)
+	}
+
 	var v [numVars]float64
 
 	v[varLat], v[varLon], v[varAlt], v[varGS] = 51.4, 12.2, 762, 100
@@ -51,6 +56,11 @@ func TestToSample(t *testing.T) {
 	v[varOnGround] = 1
 	if s := toSample(&v); !s.OnGround {
 		t.Error("not on the ground with SIM ON GROUND 1")
+	}
+
+	v[varSimRate] = 0.5
+	if s := toSample(&v); s.SimRate != 0.5 {
+		t.Errorf("sim rate %v, want 0.5", s.SimRate)
 	}
 }
 
@@ -88,13 +98,13 @@ func TestTrackFromVelocity(t *testing.T) {
 
 // goldenData is a SIMCONNECT_RECV_SIMOBJECT_DATA message written out by
 // hand from SimConnect.h, rather than from the offsets under test: lat
-// 51.5, lon 12.25, ground speed 100 kt, on the ground, every other
-// variable 0.
+// 51.5, lon 12.25, ground speed 100 kt, on the ground, in real time,
+// every other variable 0.
 func goldenData(t *testing.T) []byte {
 	t.Helper()
 
 	const fields = "" +
-		"78000000" + // dwSize, 120 bytes
+		"80000000" + // dwSize, 128 bytes
 		"04000000" + // dwVersion
 		"08000000" + // dwID: SIMCONNECT_RECV_ID_SIMOBJECT_DATA
 		"01000000" + // dwRequestID
@@ -103,7 +113,7 @@ func goldenData(t *testing.T) []byte {
 		"00000000" + // dwFlags
 		"01000000" + // dwentrynumber
 		"01000000" + // dwoutof
-		"0a000000" + // dwDefineCount
+		"0b000000" + // dwDefineCount
 		"0000000000c04940" + // PLANE LATITUDE 51.5
 		"0000000000802840" + // PLANE LONGITUDE 12.25
 		"0000000000000000" + // PLANE ALTITUDE
@@ -113,7 +123,8 @@ func goldenData(t *testing.T) []byte {
 		"0000000000000000" + // PLANE HEADING DEGREES TRUE
 		"0000000000000000" + // PLANE PITCH DEGREES
 		"0000000000000000" + // PLANE BANK DEGREES
-		"000000000000f03f" // SIM ON GROUND 1
+		"000000000000f03f" + // SIM ON GROUND 1
+		"000000000000f03f" // SIMULATION RATE 1
 
 	b, err := hex.DecodeString(fields)
 	if err != nil {
@@ -150,7 +161,7 @@ func TestBadDataLoggedOnce(t *testing.T) {
 	}
 
 	if updates != 0 || strings.Count(out.String(), "simconnect: data block") != 1 ||
-		!strings.Contains(out.String(), "of 112 bytes (10 variables), want 120") {
+		!strings.Contains(out.String(), "of 120 bytes (11 variables), want 128") {
 		t.Errorf("%d updates, log %q", updates, out.String())
 	}
 
@@ -171,7 +182,8 @@ func TestBadDataLoggedOnce(t *testing.T) {
 	}
 
 	// Each variable at its offset, the last too.
-	if last.Lat != 51.5 || last.Lon != 12.25 || last.GSKnots != 100 || !last.OnGround {
+	if last.Lat != 51.5 || last.Lon != 12.25 || last.GSKnots != 100 || !last.OnGround ||
+		last.SimRate != 1 {
 		t.Errorf("sample %+v", last)
 	}
 }

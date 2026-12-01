@@ -103,7 +103,20 @@ MSFS** alike. It tells which by where the aircraft is in MSFS:
     while you taxi out, or in a flight started again there;
   - otherwise it is the next route after it that starts there: landed at
     B, the route from B. So a round trip goes on to its second route at
-    B, and circuits from A back to A go on to a route from A after them;
+    B, and circuits from A back to A go on to a route from A after them.
+    Once the route handed out has been flown, only after the aircraft has
+    stayed on the ground below 30 kt there for 20 seconds without a
+    break, as it does taxiing off the runway: after a touch and go, a
+    bounced landing or a go-around after touching down, the route flown
+    stays, everywhere, as it does after a stop and go shorter than that
+    below 30 kt; most take longer, and count as a stop. The 20 seconds
+    are the sim's: they run slower at a slower simulation rate, and
+    don't run while MSFS says it is paused, also in the active pause,
+    for 10 minutes of a pause at most, and only while the aircraft
+    doesn't move. Should MSFS take its Esc menu for a menu, they start
+    anew after it; whether MSFS 2024 does, and how it reports its
+    pauses, is not verified yet: the log says, e.g.
+    `simconnect: pause flags 4` for the active pause;
   - otherwise, once flown, the route stays: landed back at A at the end of
     a round trip, the first route isn't handed out again while you taxi
     in;
@@ -115,11 +128,22 @@ MSFS** alike. It tells which by where the aircraft is in MSFS:
   doesn't.
 
 To the G1000, the G3000 and the G3X Touch the next route is a new one: on
-the ground at its start they load it by themselves, as any route. The EFB
-app says which it shows below its name, e.g. `Route 2 of 3`, a plan for
-MSFS is named so, e.g. `Plan (route 2 of 3).pln`, and the log says when
-it changes (`route: route 2 of 3 of Plan.flightplan, as the aircraft is
-on the ground at its start`). To start over, save the file again in
+the ground at its start they load it by themselves, as any route, also
+over the route just flown, with what you did to it in flight: a
+departure, arrival or approach added or changed, also its runway or
+vectors to final, a leg activated, a Direct-To (on the G3X Touch only
+to a point of the flight plan: one elsewhere replaces its flight plan),
+a hold at one of its points, and the legs the G1000 changes with them,
+e.g. the destination it adds before an approach loaded in flight, or
+the route's first or last point a procedure starts or ends at: that
+flight is over. Any other change to that flight plan, e.g. a waypoint or
+an airway added or removed, another destination, the plan inverted, or a
+flight plan you already entered for the next flight, makes them ask, as
+for a first route. The EFB app says which it shows below its name, e.g.
+`Route 2 of 3`, a plan for MSFS is named so, e.g.
+`Plan (route 2 of 3).pln`, and the log says when it changes
+(`route: route 2 of 3 of Plan.flightplan, as the aircraft is on the
+ground at its start`). To start over, save the file again in
 SkyDemon on the ground away from the route handed out, its start and,
 once flown, its end, or start a new flight in MSFS: that hands out the
 first route, or, at another route's start, that one, as above.
@@ -156,9 +180,13 @@ The MFD names a route by its departure and destination, e.g. `EDDP-EDDF`,
 where the sim has both airports, else by its file's name, as the EFB app
 does; asking, it waits 5 seconds at most for the airports. Within a flight,
 a flight plan changed since the route's load, e.g. by you, is only replaced
-with the route after asking. Should the G1000 outlive a flight, e.g. one
-restarted, the next one starts over as above: the flight plan the G1000
-loads as it starts doesn't count as changed.
+with the route after asking, but for the next route of a plan with
+[several landings](#routes-with-several-landings), which replaces the
+route flown before it also with the procedures, Direct-Tos and holds
+you added or changed, as above.
+Should the G1000 outlive a flight, e.g. one restarted, the next one
+starts over as above: the flight plan the G1000 loads as it starts
+doesn't count as changed.
 
 A route the G1000 fails to load, e.g. as its flight plan isn't ready
 yet, or doesn't load within a minute, is tried once more by itself, as

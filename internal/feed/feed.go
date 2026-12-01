@@ -45,6 +45,19 @@ const (
 // e.g. stuttering, and guessing further would only overshoot.
 const maxAhead = 100 * time.Millisecond
 
+// maxStopStep is the most of the time between two positions that counts
+// as stopped, see flightLocked: the sim sends one each frame.
+const maxStopStep = time.Second
+
+// maxPause is how long a pause, see SetPaused, holds the time stopped at
+// most: should the sim not say it ended, the aircraft counts as stopped
+// again after it.
+const maxPause = 10 * time.Minute
+
+// pauseSettle is how long after a pause began a position that moved
+// doesn't end it: one from a frame before it may still come.
+const pauseSettle = time.Second
+
 // outputSettle is how long an output must keep failing before it counts as
 // failing, logged and shown, and keep working before it counts as working
 // again: one that flaps, e.g. a send failing every other time, doesn't log
@@ -213,6 +226,16 @@ type Feed struct {
 	// loading, as a position at 0°/0° tells, or since a session ended.
 	airborneAt time.Time
 	newFlight  bool
+	// stopped is how long of the sim's time the aircraft has been on the
+	// ground below position.TaxiKnots, see position.Flight.Stopped, until
+	// stoppedAt, when its last position came, zero while it isn't, or no
+	// position came since the sim last went live. paused is whether the
+	// sim is paused, the active pause too, since pausedAt: its time
+	// doesn't count, see flightLocked.
+	stopped   time.Duration
+	stoppedAt time.Time
+	paused    bool
+	pausedAt  time.Time
 	// live is true while the sim is connected and in a flight.
 	live bool
 	// connected is true while a session with the sim is up.
@@ -243,7 +266,8 @@ func (f *Feed) Update(s position.Sample) {
 	defer f.mu.Unlock()
 
 	if s.IsNullIsland() {
-		f.have, f.newFlight = false, true
+		f.have, f.newFlight, f.stopped, f.stoppedAt = false, true, 0, time.Time{}
+		f.paused = false
 
 		return
 	}
@@ -255,9 +279,7 @@ func (f *Feed) Update(s position.Sample) {
 		f.newFlight, f.airborneAt = false, time.Time{}
 	}
 
-	if !s.OnGround && s.GSKnots >= position.TaxiKnots {
-		f.airborneAt = now
-	}
+	f.flightLocked(s, now)
 
 	if !f.have || s.Lat != f.sample.Lat || s.Lon != f.sample.Lon {
 		f.moved, f.same = now, 0
@@ -304,7 +326,8 @@ func (r *frameRate) at(now time.Time) int {
 // SetLive records whether the sim is connected and in a flight. Either
 // change starts over: a new session doesn't repeat the previous one's last
 // position, and an ended one stops the feed, so that the EFB shows the GPS
-// as lost.
+// as lost. The aircraft counts as stopped anew from its next position: an
+// Esc menu on a landing run isn't time stopped.
 func (f *Feed) SetLive(live bool) {
 	f.mu.Lock()
 
@@ -314,7 +337,7 @@ func (f *Feed) SetLive(live bool) {
 		return
 	}
 
-	f.live, f.have = live, false
+	f.live, f.have, f.stopped, f.stoppedAt, f.paused = live, false, 0, time.Time{}, false
 
 	// Outputs are judged afresh: an error from before, e.g. of a COM port
 	// that came back meanwhile, would otherwise show as a new problem
@@ -328,15 +351,31 @@ func (f *Feed) SetLive(live bool) {
 }
 
 // SetConnected records whether a session with the sim is up, in a flight
-// or not, for Status.
+// or not, for Status. A session's end ends its pause.
 func (f *Feed) SetConnected(connected bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.connected = connected
 	if !connected {
-		f.newFlight = true
+		f.newFlight, f.paused = true, false
 	}
+}
+
+// SetPaused records whether the sim is paused, the active pause too: the
+// time the aircraft has stopped doesn't count meanwhile, see
+// position.Flight.Stopped, for maxPause at most, and only until the
+// aircraft moves, which a paused one doesn't, see pauseSettle. The pause ends also as the
+// sim goes live or not, and with the session or the flight.
+func (f *Feed) SetPaused(paused bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if paused && !f.paused {
+		f.pausedAt = time.Now()
+	}
+
+	f.paused = paused
 }
 
 // SetError puts the feed into the Failed state until the next Update or
@@ -401,8 +440,15 @@ func (f *Feed) Flight() (position.Flight, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	live := f.have && f.live
+
+	var stopped time.Duration
+	if live {
+		stopped = f.stopped
+	}
+
 	return position.Flight{
-		Sample: f.sample, AirborneAt: f.airborneAt, Live: f.have && f.live,
+		Sample: f.sample, AirborneAt: f.airborneAt, Stopped: stopped, Live: live,
 	}, !f.newFlight
 }
 
@@ -479,6 +525,44 @@ func (f *Feed) Run(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// flightLocked notes when the aircraft of s, at now, flew and how long it
+// has stopped, see position.Flight, with mu held. Of the time since the
+// position before, only the sim's counts: none while it is paused, see
+// SetPaused, at most maxStopStep, as a sim that sends nothing doesn't
+// run, and as fast as the sim runs, see position.Sample.SimRate.
+func (f *Feed) flightLocked(s position.Sample, now time.Time) {
+	if !s.OnGround && s.GSKnots >= position.TaxiKnots {
+		f.airborneAt = now
+	}
+
+	switch {
+	case !s.OnGround || s.GSKnots >= position.TaxiKnots:
+		f.stopped, f.stoppedAt = 0, time.Time{}
+	case f.stoppedAt.IsZero():
+		f.stoppedAt = now
+	default:
+		f.stopped += f.stopStepLocked(s, now)
+		f.stoppedAt = now
+	}
+}
+
+// stopStepLocked is how much of the time from the position before to s,
+// at now, the aircraft stopped counts, see flightLocked, with mu held.
+func (f *Feed) stopStepLocked(s position.Sample, now time.Time) time.Duration {
+	// A paused aircraft doesn't move: one that does isn't, once the
+	// positions sent before the pause have come.
+	if f.paused && now.Sub(f.pausedAt) >= pauseSettle &&
+		(s.Lat != f.sample.Lat || s.Lon != f.sample.Lon) {
+		f.paused = false
+	}
+
+	if f.paused && now.Sub(f.pausedAt) < maxPause {
+		return 0
+	}
+
+	return s.SimDuration(min(now.Sub(f.stoppedAt), maxStopStep))
 }
 
 // forgetLocked forgets the errors of keys, and unlocks f.mu: errs.Forget

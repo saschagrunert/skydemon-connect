@@ -128,6 +128,11 @@
   };
   const AT = sdk.AltitudeRestrictionType ? sdk.AltitudeRestrictionType.At : 1;
   const LEG = sdk.LegType || {};
+  // LegDefinitionFlags.DirectTo: the legs of a Direct-To to a leg of the
+  // flight plan.
+  const DIRECT_TO = sdk.LegDefinitionFlags
+    ? sdk.LegDefinitionFlags.DirectTo
+    : 1;
   // The G3X Touch's own part of the framework, with its route loader.
   const g3x = window.g3xtouch;
   // The key of the message dialog of the G3000's GTC, GtcViewKeys's, and of
@@ -1893,8 +1898,8 @@
           (avionics === "G1000" ? "G1000 " + this.version : avionics),
       );
       // startLate: the flight's start wasn't seen within START_MS.
-      // loadedPlan is the route last loaded, { id, plan }, plan as
-      // planSignature has it once loaded.
+      // loadedPlan is the route last loaded, { id, plan, route }, plan as
+      // planSignature has it once loaded, route as routeSignature does.
       this.startLate = false;
       this.loadedPlan = null;
       this.watchFlights();
@@ -2002,14 +2007,38 @@
      * G1000 loaded as the flight started, e.g. one typed in, one changed
      * since, or one another tool loaded, such as Navigraph's: then not
      * replaced without asking. An empty one, or one the FMS can't tell,
-     * is none.
+     * is none, as is, for route, the route before it of its file, flown,
+     * see flownBefore.
      */
-    foreignPlan(fms) {
+    foreignPlan(fms, route) {
       const plan = planSignature(fms);
       if (plan === null || plan === "" || plan === this.ownPlan) {
         return false;
       }
-      return !this.loadedPlan || this.loadedPlan.plan !== plan;
+      if (this.loadedPlan && this.loadedPlan.plan === plan) {
+        return false;
+      }
+      return !this.flownBefore(fms, route);
+    }
+
+    /**
+     * Whether the flight plan is the route that route follows, see its
+     * follows: SkyDemonConnect serves route as the next of its file once
+     * the aircraft flew that one and stopped at route's start, 20 s of
+     * the sim's time on the ground below 30 kt, so that flight is over.
+     * The route loaded last, its legs as loaded but for the procedures
+     * the pilot added or changed on the way, a departure, arrival or
+     * approach, a hold, a Direct-To, and the legs the G1000 changes with
+     * them, as routeSignature and sameRoute tell: any other change, e.g.
+     * a waypoint added, or a plan for the next flight entered, is the
+     * pilot's.
+     */
+    flownBefore(fms, route) {
+      const before = this.loadedPlan;
+      if (!route || !route.follows || !before || before.id !== route.follows) {
+        return false;
+      }
+      return sameRoute(before.route, routeSignature(fms));
     }
 
     /**
@@ -2567,7 +2596,7 @@
         if (unasked && route.id !== this.lastId) {
           return;
         }
-        if (unasked && (!atStart(route) || this.foreignPlan(fms))) {
+        if (unasked && (!atStart(route) || this.foreignPlan(fms, route))) {
           this.ask(route);
           return;
         }
@@ -2641,7 +2670,11 @@
             );
           }
         }
-        this.loadedPlan = { id: route.id, plan: planSignature(fms) };
+        this.loadedPlan = {
+          id: route.id,
+          plan: planSignature(fms),
+          route: routeSignature(fms),
+        };
         this.sayLoaded(route, name, plan, without, unasked);
       } catch (e) {
         if (gone()) {
@@ -2734,6 +2767,123 @@
       fixes.push(fixIcaoOf(def.leg || {}));
     }
     return fixes.join(",");
+  }
+
+  /**
+   * What of the primary flight plan a route loaded makes, which the
+   * pilot's procedures and the G1000's own changes in flight leave, as
+   * the Garmin FMS of the avionics makes them: { origin, destination,
+   * fixes, departureEnd, arrivalStart }, see sameRoute. The origin and
+   * destination airports and the fixes of the enroute legs, the route's
+   * points, see loadV2, but no departure, arrival or approach, nor the
+   * runways, nor the destination's leg, which an approach replaces. Nor
+   * the destination as the last enroute leg, which the G1000 adds as an
+   * approach is loaded in flight without an arrival, nor the legs of a
+   * Direct-To to a leg of it, see DIRECT_TO, nor a hold at one of its
+   * points, nor a discontinuity. departureEnd is the fix the departure
+   * ends at, arrivalStart the one the arrival, else the approach, starts
+   * at, "" without. null where the FMS can't say, or the plan has none
+   * of these.
+   */
+  function routeSignature(fms) {
+    const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
+    const types = sdk.FlightPlanSegmentType;
+    if (!fpl || typeof fpl.segmentsOfType !== "function" || !types) {
+      return null;
+    }
+    const legsOf = (type) => {
+      const out = [];
+      for (const segment of type === undefined
+        ? []
+        : fpl.segmentsOfType(type)) {
+        for (const leg of segment.legs) {
+          if (!isDiscontinuity(leg) && !(leg.flags & DIRECT_TO)) {
+            out.push(leg);
+          }
+        }
+      }
+      return out;
+    };
+    const destination = airportIcaoOf(fpl, "destination");
+    const fixes = legsOf(types.Enroute)
+      .filter((leg) => !isHold(leg))
+      .map((leg) => fixIcaoOf(leg.leg));
+    if (destination !== "" && fixes[fixes.length - 1] === destination) {
+      fixes.pop();
+    }
+    const origin = airportIcaoOf(fpl, "origin");
+    if (origin === "" && destination === "" && fixes.length === 0) {
+      return null;
+    }
+    const departure = legsOf(types.Departure);
+    const arrival = legsOf(types.Arrival);
+    const next = arrival.length > 0 ? arrival : legsOf(types.Approach);
+    return {
+      origin,
+      destination,
+      fixes,
+      departureEnd:
+        departure.length > 0
+          ? fixIcaoOf(departure[departure.length - 1].leg)
+          : "",
+      arrivalStart: next.length > 0 ? fixIcaoOf(next[0].leg) : "",
+    };
+  }
+
+  /**
+   * Whether now, a flight plan as routeSignature has it, is still was,
+   * the route as loaded: its airports and enroute fixes the same. A
+   * departure that ends, or an arrival or approach that starts, at the
+   * route's first or last point takes that point's leg, as the FMS
+   * removes such a duplicate from the enroute ones: then it may lack
+   * there.
+   */
+  function sameRoute(was, now) {
+    if (
+      !was ||
+      !now ||
+      was.origin !== now.origin ||
+      was.destination !== now.destination
+    ) {
+      return false;
+    }
+    const fixes = was.fixes;
+    const first = fixes.length > 0 && fixes[0] === now.departureEnd ? 1 : 0;
+    const last =
+      fixes.length > 0 && fixes[fixes.length - 1] === now.arrivalStart ? 1 : 0;
+    for (const from of first ? [0, 1] : [0]) {
+      for (const cut of last ? [0, 1] : [0]) {
+        const kept = fixes.slice(from, fixes.length - cut);
+        if (
+          kept.length === now.fixes.length &&
+          kept.every((f, i) => f === now.fixes[i])
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Whether a flight plan's leg is a hold, at the fix of the one before. */
+  function isHold(leg) {
+    const type = leg.leg.type;
+    return [LEG.HA, LEG.HF, LEG.HM].some((t) => t !== undefined && t === type);
+  }
+
+  /**
+   * The ICAO string of a flight plan's origin or destination airport, as
+   * which says: newer frameworks may have only its IcaoValue, "" without.
+   */
+  function airportIcaoOf(fpl, which) {
+    const icao = fpl[which + "Airport"];
+    if (typeof icao === "string") {
+      return icao;
+    }
+    const value = fpl[which + "AirportIcao"];
+    return value && sdk.ICAO && typeof sdk.ICAO.valueToStringV1 === "function"
+      ? sdk.ICAO.valueToStringV1(value)
+      : "";
   }
 
   /**

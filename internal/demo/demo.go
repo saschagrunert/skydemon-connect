@@ -45,6 +45,7 @@ func at(lat, lon float64, t time.Duration) position.Sample {
 		Pitch:       0,
 		Roll:        bank,
 		OnGround:    false,
+		SimRate:     1,
 	}
 }
 

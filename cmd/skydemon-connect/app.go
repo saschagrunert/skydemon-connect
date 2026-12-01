@@ -724,6 +724,7 @@ func runInput(
 	h := simconnect.Handlers{
 		Update:    f.Update,
 		Live:      f.SetLive,
+		Paused:    f.SetPaused,
 		Connected: f.SetConnected,
 		Ended: func() {
 			if src.quitOnSessionEnd != nil && src.quitOnSessionEnd() {

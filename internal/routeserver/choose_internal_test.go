@@ -1,6 +1,7 @@
 package routeserver
 
 import (
+	"cmp"
 	"testing"
 	"time"
 
@@ -28,8 +29,8 @@ func north(p route.Point, nm float64) route.Point {
 
 // The route flown is chosen on the ground at a route's start only, taxiing:
 // the next one after a landing, also of a round trip or after circuits,
-// the one served while it wasn't flown yet, and none other at the end of
-// the last.
+// once stopped there for stopFor, the one served while it wasn't flown
+// yet, and none other at the end of the last.
 func TestChoose(t *testing.T) {
 	t.Parallel()
 
@@ -45,29 +46,41 @@ func TestChoose(t *testing.T) {
 		current int
 		at      route.Point
 		// flown: airborne since the current route was chosen; esc: the
-		// sim's Esc menu holds the flight.
-		flown, air, noFlight, esc bool
-		knots                     float64
-		want                      int
+		// sim's Esc menu holds the flight; going: not stopped, else for
+		// stopped, stopFor if 0. next: the next route after current.
+		flown, air, noFlight, esc, going, next bool
+		knots                                  float64
+		stopped                                time.Duration
+		want                                   int
 	}{
 		{name: "no flight", routes: roundTrip, at: airportB, flown: true, noFlight: true, want: 0},
 		{name: "Esc menu", routes: roundTrip, at: airportB, flown: true, esc: true, want: 0},
 		{name: "at 30 kt", routes: roundTrip, at: airportB, flown: true, knots: 30, want: 0},
-		{name: "below 30 kt", routes: roundTrip, at: airportB, flown: true, knots: 29.99, want: 1},
+		{name: "below 30 kt", routes: roundTrip, at: airportB, flown: true, knots: 29.99, want: 1, next: true},
 		{name: "in flight", routes: roundTrip, at: airportB, flown: true, air: true, want: 0},
 		{name: "landing run", routes: roundTrip, at: airportB, flown: true, knots: 45, want: 0},
 		{name: "elsewhere", routes: roundTrip, at: airportC, flown: true, want: 0},
 		{name: "taxiing out", routes: roundTrip, at: airportA, knots: 15, want: 0},
-		{name: "landed", routes: roundTrip, at: airportB, flown: true, knots: 15, want: 1},
-		{name: "landed, taxied in", routes: roundTrip, at: airportB, flown: true, want: 1},
-		{name: "started at the next", routes: roundTrip, at: airportB, want: 1},
+		{name: "landed", routes: roundTrip, at: airportB, flown: true, knots: 15, want: 1, next: true},
+		{name: "landed, taxied in", routes: roundTrip, at: airportB, flown: true, want: 1, next: true},
+		{name: "touch and go", routes: roundTrip, at: airportB, flown: true, knots: 25, going: true, want: 0},
+		{
+			name: "a stop and go", routes: roundTrip, at: airportB, flown: true,
+			stopped: stopFor - 10*time.Millisecond, want: 0,
+		},
+		{name: "stopped long enough", routes: roundTrip, at: airportB, flown: true, stopped: stopFor, want: 1, next: true},
+		{name: "started at the next", routes: roundTrip, at: airportB, going: true, want: 1},
 		{name: "back where it began", routes: roundTrip, current: 1, at: airportA, flown: true, want: 1},
 		{name: "a new flight there", routes: roundTrip, current: 1, at: airportA, want: 0},
 		{name: "the next flight's", routes: roundTrip, current: 1, at: airportB, want: 1},
 		{name: "after the last", routes: roundTrip, current: 1, at: airportB, flown: true, want: 1},
 		{
 			name: "circuits flown", routes: routesVia(airportA, airportA, airportB), at: airportA,
-			flown: true, want: 1,
+			flown: true, want: 1, next: true,
+		},
+		{
+			name: "circuits, touch and go", routes: routesVia(airportA, airportA, airportB), at: airportA,
+			flown: true, knots: 20, stopped: 5 * time.Second, want: 0,
 		},
 		{
 			name: "before the circuits", routes: routesVia(airportA, airportA, airportB), at: airportA,
@@ -85,7 +98,7 @@ func TestChoose(t *testing.T) {
 			name: "one before, flown", routes: routesVia(airportA, airportB, airportC, airportD),
 			current: 2, at: airportB, flown: true, want: 2,
 		},
-		{name: "within 5 NM", routes: roundTrip, at: north(airportB, 4.9), flown: true, want: 1},
+		{name: "within 5 NM", routes: roundTrip, at: north(airportB, 4.9), flown: true, want: 1, next: true},
 		{name: "beyond 5 NM", routes: roundTrip, at: north(airportB, 5.1), flown: true, want: 0},
 	} {
 		f := position.Flight{
@@ -93,14 +106,20 @@ func TestChoose(t *testing.T) {
 				Lat: tc.at.Lat, Lon: tc.at.Lon, GSKnots: tc.knots, OnGround: !tc.air,
 			},
 			AirborneAt: since.Add(-time.Minute),
+			Stopped:    cmp.Or(tc.stopped, stopFor),
 			Live:       !tc.esc,
 		}
 		if tc.flown {
 			f.AirborneAt = since.Add(time.Minute)
 		}
 
-		if got := choose(tc.routes, tc.current, since, f, !tc.noFlight); got != tc.want {
-			t.Errorf("%s: route %d, want %d", tc.name, got+1, tc.want+1)
+		if tc.going {
+			f.Stopped = 0
+		}
+
+		got, next := choose(tc.routes, tc.current, since, f, !tc.noFlight)
+		if got != tc.want || next != tc.next {
+			t.Errorf("%s: route %d, next %v, want %d, %v", tc.name, got+1, next, tc.want+1, tc.next)
 		}
 	}
 }
