@@ -14,7 +14,7 @@ Microsoft.
 With an API key of the user's own, SkyDemonConnect fetches names of
 airports, navaids and reporting points from
 [openAIP](https://www.openaip.net) while it runs, by country, see
-[Names from openAIP](docs/routes.md#names-from-openaip). That data is
+[Names from openAIP](docs/names.md#names-from-openaip). That data is
 © openAIP, under openAIP's licence,
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), and is
 not covered by SkyDemonConnect's Apache License 2.0. SkyDemonConnect keeps
@@ -25,7 +25,7 @@ source contains any of it: the test data is made up.
 The release zip also contains `places.bin.gz`, made from the `cities500`
 data of [GeoNames](https://www.geonames.org) when the release is built,
 which names the towns of SkyDemon's routes, see
-[Town names from GeoNames](docs/routes.md#town-names-from-geonames). That
+[Town names from GeoNames](docs/names.md#town-names-from-geonames). That
 data is © GeoNames, [www.geonames.org](https://www.geonames.org), under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and is not
 covered by SkyDemonConnect's Apache License 2.0. It is modified: reduced to

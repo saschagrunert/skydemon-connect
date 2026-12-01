@@ -1,8 +1,8 @@
 # Development
 
 How SkyDemonConnect works, and how to build, test and release it. See
-also the [README](../README.md), the [reference](reference.md) and
-[SkyDemon routes](routes.md).
+also the [README](../README.md), the [reference](reference.md),
+[SkyDemon routes](routes.md) and [Names of the route's points](names.md).
 
 ## How it works
 
@@ -81,7 +81,7 @@ ruleset.
 The release notes:
 
 - **Without a release made by hand**, the notes link the README, the
-  reference, the routes page and the code signing and privacy policies
+  reference, the routes and names pages, the code signing and privacy policies
   on GitHub, give the SHA-256 of the GeoNames `cities500.zip` that
   `places.bin.gz` was made of, and list what GitHub generates from the
   pull requests merged since the last release, except Dependabot's:

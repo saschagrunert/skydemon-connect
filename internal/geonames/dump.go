@@ -3,7 +3,7 @@
 // bundled beside the exe, see internal/places, and from the populated
 // places of the towns' countries, which it fetches from GeoNames'
 // download server as needed, one country at a time, sending only the
-// country's code, and keeps on disk. See docs/routes.md.
+// country's code, and keeps on disk. See docs/names.md.
 package geonames
 
 import (

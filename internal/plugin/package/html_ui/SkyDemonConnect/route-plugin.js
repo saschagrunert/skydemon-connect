@@ -1001,7 +1001,7 @@
 
   // An ident SkyDemonConnect made from openAIP's name of the point,
   // GeoNames' of a town, or the pilot's of a user waypoint in SkyDemon,
-  // see docs/routes.md, as the ICAO string's five characters take it.
+  // see docs/names.md, as the ICAO string's five characters take it.
   const NAMED_IDENT = /^[A-Z0-9]{1,5}$/;
 
   /**

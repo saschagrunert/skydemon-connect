@@ -254,15 +254,15 @@ from [openAIP](https://www.openaip.net), SkyDemonConnect looks up the
 names of airports, navaids and reporting points there, asking openAIP
 for the route's countries only, not its area or points. It is off
 without a key; see
-[Names from openAIP](docs/routes.md#names-from-openaip). Towns get their
+[Names from openAIP](docs/names.md#names-from-openaip). Towns get their
 names from [GeoNames](https://www.geonames.org), with or without a key:
 from a file in the zip, offline, and from GeoNames' list of the towns'
 countries, which SkyDemonConnect fetches by their codes for a route with
 towns and keeps; see
-[Town names from GeoNames](docs/routes.md#town-names-from-geonames). Your
+[Town names from GeoNames](docs/names.md#town-names-from-geonames). Your
 own user waypoints get the names and identifiers you gave them in
 SkyDemon, from its `Waypoints` folder; see
-[Names of your user waypoints](docs/routes.md#names-of-your-user-waypoints).
+[Names of your user waypoints](docs/names.md#names-of-your-user-waypoints).
 
 ## More
 
@@ -270,7 +270,9 @@ SkyDemon, from its `Waypoints` folder; see
 starting with MSFS (and adding it to MSFS's `exe.xml` by hand), the demo,
 traffic, all options, sending to a tablet, updating and uninstalling.
 [docs/routes.md](docs/routes.md) describes SkyDemon routes in the avionics,
-on VATSIM, in SimBrief and in MSFS's World Map. To build it yourself, see
+on VATSIM, in SimBrief and in MSFS's World Map, and
+[docs/names.md](docs/names.md) how the route's points get names. To
+build it yourself, see
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md) and
 [CONTRIBUTING.md](https://github.com/saschagrunert/skydemon-connect/blob/main/CONTRIBUTING.md);
 to report a security problem,

@@ -263,7 +263,7 @@ jobs:
 
           - [Install](${docs}/README.md#install) and [checking the download](${docs}/README.md#checking-the-download)
           - [Questions](${docs}/README.md#questions): MSFS 2020, Store or Steam, SkyDemon devices, aircraft
-          - [All the details](${docs}/docs/reference.md) and [SkyDemon routes in the avionics](${docs}/docs/routes.md)
+          - [All the details](${docs}/docs/reference.md) and [SkyDemon routes in the avionics](${docs}/docs/routes.md), with [their points' names](${docs}/docs/names.md)
           - [Code signing policy](${docs}/README.md#code-signing-policy) and [privacy policy](${docs}/README.md#privacy-policy)"
           geonames="The towns' names in \`places.bin.gz\` come from GeoNames' \`cities500.zip\` with the SHA-256 \`$GEONAMES_SHA256\`."
           notes+="
