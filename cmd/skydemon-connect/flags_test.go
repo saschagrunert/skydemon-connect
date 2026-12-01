@@ -83,8 +83,9 @@ func TestParseFlags(t *testing.T) {
 	}
 }
 
-// The help, docs/reference.md and the README tell how long -auto, and any
-// other start, waits for another copy as it does.
+// The help, docs/reference.md and the README tell how long -auto waits for
+// another copy as it does, and docs/reference.md how long any other start
+// does.
 func TestInstanceWaitTold(t *testing.T) {
 	t.Parallel()
 
@@ -100,11 +101,10 @@ func TestInstanceWaitTold(t *testing.T) {
 	for page, wants := range map[string][]string{
 		"docs/reference.md": {
 			"waits up to " + secs + " seconds for one still ending",
-			"any other start waits up to " + other + " seconds",
+			"Any other start waits up to " + other + " seconds",
 		},
 		"README.md": {
-			"still runs after " + secs + " seconds",
-			"Any other start waits up to " + other + " seconds",
+			"still running after " + secs + " seconds",
 		},
 	} {
 		b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(page)))

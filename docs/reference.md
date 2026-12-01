@@ -1,8 +1,8 @@
 # SkyDemonConnect in detail
 
-What the [README](../README.md) leaves out: the tray menu, starting with
-MSFS, the demo, traffic, updating, all options, sending to a tablet and
-the networks `auto` covers. SkyDemon routes in the avionics, on VATSIM, in
+What the [README](../README.md) leaves out: the tray menu, the log,
+starting with MSFS, the demo, traffic, updating, all options, and sending
+to a tablet. SkyDemon routes in the avionics, on VATSIM, in
 SimBrief and in MSFS's World Map are in [SkyDemon routes](routes.md), how
 it works and how to build it in
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
@@ -15,13 +15,32 @@ it works and how to build it in
 | grey, with a ring | waiting for MSFS: not running, loading or in its menu                     |
 | red, with a cross | a problem, e.g. `SimConnect.dll` missing; hover for details               |
 
-The menu shows the status and where positions go (UDP addresses, the COM
-port), then [**File on VATSIM…**](routes.md#filing-on-vatsim),
+A right-click on the icon opens the menu, e.g.:
+
+```text
+SkyDemonConnect v0.5.0
+30 fps · 2500 ft · 100 kt · trk 090
+UDP: 127.0.0.1, 192.168.1.255
+─────────────────────────────
+File on VATSIM…
+Plan in SimBrief…
+Import latest SimBrief plan
+Save route for MSFS
+✓ Start with MSFS
+Open log
+─────────────────────────────
+Quit
+```
+
+At the top are the version, the status and where positions go: the UDP
+addresses, and with `-com` the COM port (`NMEA: COM11 at 115200 baud`).
+[**File on VATSIM…**](routes.md#filing-on-vatsim),
 [**Plan in SimBrief…**](routes.md#planning-in-simbrief),
-[**Import latest SimBrief plan**](routes.md#importing-from-simbrief),
-[**Save route for MSFS**](routes.md#flight-plans-for-msfs), **Start with
-MSFS**, **Open log** and **Quit**. An item is greyed out when it can't
-work, and says why:
+[**Import latest SimBrief plan**](routes.md#importing-from-simbrief) and
+[**Save route for MSFS**](routes.md#flight-plans-for-msfs) are about
+routes; [**Start with MSFS**](#start-with-msfs) is ticked when MSFS
+starts this copy. An item is greyed out when it can't work, and says
+why:
 
 - **File on VATSIM…**, **Plan in SimBrief…** and **Save route for MSFS**
   with `-no-route` ("SkyDemon routes are off");
@@ -45,20 +64,25 @@ sent, standing still once MSFS's frames stop changing. Whether MSFS 2024
 counts its Esc menu as a menu or as a pause is not verified yet; the log
 says which (`simconnect: no flight running` or nothing).
 
+## Log
+
 Only one copy runs at a time in a Windows session. Each start writes a
 fresh `SkyDemonConnect.log` next to the exe (or in
 `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only) and keeps
 the previous one as `SkyDemonConnect.previous.log`; `-console` writes
-none. A copy run from the same folder in another Windows session, or
-started by MSFS while another copy runs, logs to
-`SkyDemonConnect.<number>.log` instead, which is deleted after a week.
-So does a copy MSFS starts with a wrong option in `exe.xml`: it doesn't
-start, and says why there, not in `SkyDemonConnect.log`. A copy MSFS
-starts waits up to 15 seconds for one still ending, e.g. updating the
-plugin after MSFS closed, and doesn't start if MSFS closed meanwhile;
-any other start waits up to 3 seconds, usually long enough for one just
-quit. When it can't start, its log says why, not a box, unless it can
-write no log at all.
+none. **Open log** opens it.
+
+A copy run from the same folder in another Windows session, or started
+by MSFS while another copy runs, logs to `SkyDemonConnect.<number>.log`
+instead, which is deleted after a week. So does a copy MSFS starts with
+a wrong option in `exe.xml`: it doesn't start, and says why there, not in
+`SkyDemonConnect.log`.
+
+A copy MSFS starts waits up to 15 seconds for one still ending, e.g.
+updating the plugin after MSFS closed, and doesn't start if MSFS closed
+meanwhile. Any other start waits up to 3 seconds, usually long enough for
+one just quit. When a copy can't start, its log says why, not a box,
+unless it can write no log at all.
 
 ## Start with MSFS
 
@@ -113,17 +137,17 @@ made-up aircraft around yours, to see traffic in SkyDemon.
 ## Traffic
 
 Every aircraft and helicopter MSFS simulates within 30 NM is sent to
-SkyDemon once a second, whoever created it: MSFS's own AI and live traffic,
-and traffic injectors such as BeyondATC or FSLTL. Of more than 50, the 50
-sent are the airborne ones first, then those moving on the ground, then the
-parked ones, each nearest first. Whether MSFS 2024 hands out multiplayer
-aircraft this way is not verified yet. The label is the aircraft's ATC ID as
-MSFS shows it, for airliners mostly the registration rather than the flight
-number, or `T` and its made-up ICAO address without one. Aircraft labelled
-`AS-GEN`, MSFS's generic AI models, are left out, as they exist only in your
-sim, not on VATSIM or IVAO. Traffic goes over UDP only, as NMEA on `-com`
-has no traffic sentences, and so does `-test-traffic`. `-no-traffic` turns
-it off.
+SkyDemon once a second, whoever created it: MSFS's own AI and live
+traffic, and traffic injectors such as BeyondATC or FSLTL. When there are
+more than 50, it sends the airborne ones first, then those moving on the
+ground, then the parked ones, each nearest first, up to 50. Whether MSFS
+2024 hands out multiplayer aircraft this way is not verified yet. The
+label is the aircraft's ATC ID as MSFS shows it, for airliners mostly the
+registration rather than the flight number, or `T` and its made-up ICAO
+address without one. Aircraft labelled `AS-GEN`, MSFS's generic AI models,
+are left out, as they exist only in your sim, not on VATSIM or IVAO.
+Traffic goes over UDP only, as NMEA on `-com` has no traffic sentences,
+and so does `-test-traffic`. `-no-traffic` turns it off.
 
 ## Update and uninstall
 
@@ -158,8 +182,11 @@ To use an option, choose **Quit** and start the exe with it. If MSFS
 starts SkyDemonConnect too, the menu of the copy you just started reads
 "Start with MSFS (set up differently, click to use this copy)": click it
 there, so that MSFS starts it with the option as well. If the item is
-ticked instead, the entry already has the option; leave it alone, as a
-click removes the entry.
+ticked instead, the entry already has the option.
+
+> [!CAUTION]
+> A click on a ticked **Start with MSFS** removes the entry: leave it
+> alone.
 
 | Option          | Default | Meaning                                                                              |
 | --------------- | ------- | ------------------------------------------------------------------------------------ |
@@ -197,7 +224,10 @@ once it is.
 
 `auto` sends to this PC and to each local network's broadcast address,
 e.g. `192.168.1.255`, so a tablet on the same Wi-Fi gets it without any
-setup.
+setup. It covers every network adapter with IPv4 and broadcast, also e.g.
+Hyper-V's or WSL's, public Wi-Fi, and VPNs whose adapter looks like
+Ethernet to Windows (most corporate ones); dial-up and tunnel adapters
+are left out.
 
 If your router doesn't pass broadcasts to Wi-Fi, or to send to one tablet
 only, give its address together with this PC's:
@@ -207,11 +237,3 @@ hold broadcasts back for devices that save power, the broadcast copy can
 come up to 300 ms late. The messages carry no time, so the aircraft jumps
 back. Host names such as `ipad.local:49002` work too and are looked up again
 every 10 seconds.
-
-## Which networks `auto` covers
-
-`auto` covers every network adapter with IPv4 and broadcast, also e.g.
-Hyper-V's or WSL's, public Wi-Fi, and VPNs whose adapter looks like Ethernet
-to Windows (most corporate ones); dial-up and tunnel adapters are left out.
-To send to one tablet instead, see
-[Sending to a tablet](#sending-to-a-tablet).

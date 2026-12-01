@@ -27,8 +27,9 @@ release, so please check with the latest one.
   `http://127.0.0.1:49080`, on this PC only. Web pages in a browser can't
   read the route or open the forms: a page can make the browser ask for
   the route, but the browser keeps the answer from it, and a page's
-  request to open a form is refused. Any program on the PC, and any MSFS package, can read the route
-  and ask SkyDemonConnect to open VATSIM's flight plan form or SimBrief's
+  request to open a form is refused. Any program on the PC, and any MSFS
+  package, can read the route and ask SkyDemonConnect to open VATSIM's
+  flight plan form or SimBrief's
   dispatch page, the only pages it ever opens, in the browser. The plan
   is in the page's link: opening it sends the plan, e.g. the route, the
   callsign, the aerodromes and the off-block time, to the site opened,
@@ -36,9 +37,10 @@ release, so please check with the latest one.
   do it there, logged in to VATSIM or signed in to your own SimBrief
   account. A program, or another Windows user's copy of SkyDemonConnect,
   that listens on `127.0.0.1:49080` first can hand routes of its own to
-  your G1000 and EFB app as if they were yours: the G1000 loads them at
-  their start, and the EFB app offers their fuel and payload under
-  **Load**. While SkyDemonConnect runs, the only sign is a line in its
+  your G1000, G3000, G3X Touch and EFB app as if they were yours: the
+  avionics load them at their start, and the EFB app offers their fuel
+  and payload under **Load fuel and payload**. While SkyDemonConnect
+  runs, the only sign is a line in its
   log that another copy serves the routes; while it doesn't, there is
   none. See
   [How the route gets there](docs/routes.md#how-the-route-gets-there).
