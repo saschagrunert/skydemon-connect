@@ -79,3 +79,6 @@ var errNoBrowser = errors.New("no browser to open outside Windows")
 
 // openBrowser opens nothing outside Windows, where the app runs for tests.
 func openBrowser(string) error { return errNoBrowser }
+
+// openFile opens nothing outside Windows either.
+func openFile(string) error { return errNoBrowser }

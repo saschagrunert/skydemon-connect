@@ -122,12 +122,12 @@ A tablet or phone on the same Wi-Fi as the PC gets the positions without
 any setup.
 
 If it gets nothing, e.g. because your router doesn't pass broadcasts to
-Wi-Fi, send to the tablet directly. Choose **Quit** and start the exe in
-PowerShell with the tablet's address, e.g. `192.168.1.23`, and this PC's:
-`.\SkyDemonConnect.exe -udp "127.0.0.1:49002,192.168.1.23:49002"`. How
-this works, what to avoid and how to keep it when MSFS starts
-SkyDemonConnect: see [Sending to a tablet](docs/reference.md#sending-to-a-tablet)
-and [Options](docs/reference.md#options).
+Wi-Fi, send to the tablet directly: in the tray menu, choose **Settings →
+Send to a tablet…** and type the tablet's IP address, e.g.
+`192.168.1.23`, which its Wi-Fi settings show. SkyDemonConnect then sends
+to it and to this PC at once, also when MSFS starts it. How this works
+and what to avoid: see
+[Sending to a tablet](docs/reference.md#sending-to-a-tablet).
 
 ## Troubleshooting
 
@@ -175,7 +175,8 @@ in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
   a route saved during the flight is offered, after asking. For one saved
   before the flight the avionics say so: save it again to have it
   offered. **Open log**'s `route:` lines say where routes go and what
-  happened to the plugin; `-no-route` turns routes off. See
+  happened to the plugin; **Settings → SkyDemon routes** turns routes
+  off. See
   [The G1000](docs/routes.md#the-g1000),
   [the G3000](docs/routes.md#the-g3000) and
   [the G3X Touch](docs/routes.md#the-g3x-touch), which with a GNS or GTN
@@ -184,7 +185,7 @@ in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
   SkyDemonConnect first started, restart it once: MSFS loads the app only
   when it starts. On the EFB it is the app **SkyDemonConnect**, in every
   aircraft; you can add it to the EFB's favourites. **Open log**'s
-  `route:` lines say what happened to it. With `-no-route`
+  `route:` lines say what happened to it. With SkyDemon routes off
   SkyDemonConnect doesn't install it. See
   [The EFB app](docs/routes.md#the-efb-app).
 - **The map still jumps:** another simulator bridge is still running, or the
@@ -220,8 +221,9 @@ all get the position and the traffic.
 Routes are different: the avionics, VATSIM, SimBrief and MSFS's World Map
 get the route last saved in SkyDemon **on this PC**. SkyDemonConnect reads
 it from `SkyDemon\Routes` in your Documents folder, also when OneDrive
-keeps that folder; `-routes` names another one. A route planned on a
-tablet works once you open and save it in SkyDemon on the PC.
+keeps that folder; **Settings → SkyDemon's routes folder…** in the tray
+menu names another one. A route planned on a tablet works once you open
+and save it in SkyDemon on the PC.
 
 ### Which aircraft get the route?
 

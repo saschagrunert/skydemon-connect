@@ -248,7 +248,9 @@ func trayOptions(c *config, r *running, exe, logPath string, l *log.Logger) *tra
 	return &tray.Options{
 		Feed:         r.feed,
 		Quit:         r.quit,
-		AutoArgs:     c.passOn,
+		OptionsSaved: r.settings.optionsSaved,
+		SaveOptions:  r.settings.saveOptions,
+		Settings:     r.settings.items,
 		Destinations: r.destinations,
 		VATSIM:       r.vatsim,
 		SimBrief:     r.simbrief,
@@ -305,3 +307,6 @@ func msfsRunning() bool { return win.MSFSRunning() }
 
 // openBrowser opens a URL in the default browser.
 func openBrowser(u string) error { return win.OpenURL(u) }
+
+// openFile opens a file in the program registered for its kind.
+func openFile(path string) error { return win.Open(path) }

@@ -1,9 +1,10 @@
 # SkyDemonConnect in detail
 
 What the [README](../README.md) leaves out: the tray menu, the log,
-starting with MSFS, the demo, traffic, updating, all options, and sending
-to a tablet. SkyDemon routes in the avionics, on VATSIM, in SimBrief and
-in MSFS's World Map are in [SkyDemon routes](routes.md), the names of
+starting with MSFS, the demo, traffic, updating, the settings and all
+options, and sending to a tablet. SkyDemon routes in the avionics, on
+VATSIM, in SimBrief and in MSFS's World Map are in
+[SkyDemon routes](routes.md), the names of
 their points in [Names of the route's points](names.md), how it works and
 how to build it in
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
@@ -28,6 +29,7 @@ Plan in SimBrief…
 Import latest SimBrief plan
 Save route for MSFS
 ✓ Start with MSFS
+Settings                    ▸
 Open log
 ─────────────────────────────
 Quit
@@ -40,11 +42,12 @@ addresses, and with `-com` the COM port (`NMEA: COM11 at 115200 baud`).
 [**Import latest SimBrief plan**](routes.md#importing-from-simbrief) and
 [**Save route for MSFS**](routes.md#flight-plans-for-msfs) are about
 routes; [**Start with MSFS**](#start-with-msfs) is ticked when MSFS
-starts this copy. An item is greyed out when it can't work, and says
-why:
+starts this copy; [**Settings**](#settings) holds the settings. An item
+is greyed out when it can't work, and says why:
 
 - **File on VATSIM…**, **Plan in SimBrief…** and **Save route for MSFS**
-  with `-no-route` ("SkyDemon routes are off");
+  with the routes off, in the settings or by `-no-route` ("SkyDemon
+  routes are off");
 - **Open log** when no folder for the log was writable ("can't save a log
   file");
 - **Start with MSFS** when neither the Microsoft Store's nor Steam's MSFS
@@ -91,19 +94,24 @@ says why, not a box, unless it can write no log at all.
 ## Start with MSFS
 
 **Start with MSFS** adds the exe to MSFS's `exe.xml` (Microsoft Store and
-Steam), so that MSFS starts it and it quits with MSFS. The entry gets the
-options this copy was started with that differ from the defaults, e.g.
-`-udp`, but not `-auto`, `-console`, `-demo`, `-demo-lat`, `-demo-lon`,
-`-test-traffic`, `-quiet` or `-version`, which only make sense for one
-start. `-no-route` and `-routes` are passed on.
+Steam), so that MSFS starts it and it quits with MSFS. The entry has
+`-auto` alone: MSFS's copy reads the [settings](#settings) like any
+other. The options this copy was started with that differ from the
+defaults and that the settings can hold, e.g. `-udp`, are saved as
+settings first, and so are those of an entry an older version wrote,
+e.g. `-auto -udp=…`, but for those the settings have already; the
+balloon names them. `-auto`, `-console`, `-demo`, `-demo-lat`,
+`-demo-lon`, `-test-traffic`, `-quiet` and `-version` only make sense
+for one start, and are neither.
 
 The original `exe.xml` is backed up once to
 `exe.xml.bak-skydemonconnect`, and the file as it was before the latest
 change to `exe.xml.prev-skydemonconnect`; one that wasn't there, or was
-blank, is backed up as an `exe.xml` without entries. After moving the
-exe, or to change the options, start it the new way: the menu item then
-reads "Start with MSFS (set up differently, click to use this copy)",
-and a click replaces the entry with this copy's.
+blank, is backed up as an `exe.xml` without entries. The menu item reads
+"Start with MSFS (set up differently, click to use this copy)" after
+moving the exe, for an entry with options, or while this copy's options
+aren't saved as settings: a click replaces the entry with this copy's
+and saves the options. A click on a ticked item removes the entry.
 
 MSFS starts it with `-auto`, and it exits when MSFS exits. If it can't tell
 that MSFS started it, it exits when MSFS's SimConnect session ends instead,
@@ -154,7 +162,8 @@ the flight number, or `T` and its made-up ICAO address without one.
 Aircraft labelled `AS-GEN`, MSFS's generic AI models, are left out, as
 they exist only in your sim, not on VATSIM or IVAO. Traffic goes over
 UDP only, as NMEA on `-com` has no traffic sentences, and so does
-`-test-traffic`. `-no-traffic` turns it off.
+`-test-traffic`. **Settings → Send traffic** turns it off and on at
+once, or `-no-traffic` for one start.
 
 ## Update and uninstall
 
@@ -178,6 +187,50 @@ next to `exe.xml`. The line `InstalledPackagesPath` names a folder, e.g.
 `D:\MSFS 2024\Packages`; the Community folder is inside it. The log names
 the Community folder too (`route: MSFS plugin …`).
 
+## Settings
+
+**Settings** in the tray menu changes what most pilots set once, for
+every start, also MSFS's:
+
+- **Send to a tablet…** asks for the tablet's address, see
+  [Sending to a tablet](#sending-to-a-tablet). Empty, it sends to this
+  PC and every local network again (`auto`). It applies at once.
+- **Send traffic** turns the [traffic](#traffic) off and on, at once.
+- **SkyDemon routes** turns the [routes](routes.md) off and on, and
+  **SkyDemon's routes folder…** sets the folder SkyDemon saves them to,
+  as `-routes` does; empty, it is SkyDemon's own.
+- **SimBrief user…** sets the user that
+  [Import latest SimBrief plan](routes.md#importing-from-simbrief)
+  fetches the plan of, and applies at once.
+- **openAIP key…** sets the API key for
+  [names from openAIP](names.md#names-from-openaip); the box hides it.
+- **Open settings file** opens the settings in Notepad or your `.txt`
+  editor, also for the options without an item, e.g. `com=COM11`.
+
+Changes in the menu to the tablet and the traffic apply at once, and the
+SimBrief user at the next import. Everything else, and changes to the
+file by hand, apply once SkyDemonConnect starts again: choose **Quit**
+and start it, or restart MSFS if MSFS starts it; the balloon says so.
+With traffic off in the settings, SkyDemonConnect still asks MSFS for
+it, and drops it, so that it can turn it on without a restart.
+
+The settings are in `%LOCALAPPDATA%\SkyDemonConnect\settings.txt`, one
+option a line as on the command line but without the dash, e.g.
+`udp=127.0.0.1,192.168.1.23` or `no-traffic=true`, for any option that
+**Start with MSFS** saves: `-udp`, `-com`, `-baud`, `-no-xatt`,
+`-no-traffic`, `-no-route`, `-routes` and `-name`. Lines starting with
+`#` are comments. A line that is wrong, e.g. `baud=9600` without `com`,
+is left out, and the log says why (`settings:`). The SimBrief user and
+the openAIP key keep their own files, `simbrief-user.txt` and
+`openaip-key.txt`, in the same folder. To go back to the defaults,
+delete `settings.txt`; **Open settings file** shows where it is.
+
+An item is greyed out when this copy was started with its option, e.g.
+"Send to a tablet (-udp given at start)": an option given goes first.
+After an update, MSFS's copy may have its options from an entry an older
+version wrote ("set in MSFS's entry: click Start with MSFS"): one click
+on **Start with MSFS** moves them into the settings.
+
 ## Options
 
 Add options in PowerShell (`.\SkyDemonConnect.exe -demo`) or to a shortcut's
@@ -185,15 +238,13 @@ target; `-help` lists them. Quote comma-separated lists in PowerShell, e.g.
 `-udp "127.0.0.1:49002,192.168.1.23:49002"`, and write `-udp=` rather than
 `-udp ""`, which PowerShell 5.1 drops.
 
-To use an option, choose **Quit** and start the exe with it. If MSFS
-starts SkyDemonConnect too, the menu of the copy you just started reads
-"Start with MSFS (set up differently, click to use this copy)": click it
-there, so that MSFS starts it with the option as well. If the item is
-ticked instead, the entry already has the option.
-
-> [!CAUTION]
-> A click on a ticked **Start with MSFS** removes the entry: leave it
-> alone.
+An option given goes first, for that start: the [settings](#settings)
+fill in the others. To keep one for every start, also MSFS's, set it in
+**Settings**, or start the exe with it and click **Start with MSFS**
+there, which then reads "set up differently, click to use this copy":
+it saves the option as a setting. An entry in `exe.xml` with options, as
+older versions wrote, still works, its options going first in MSFS's
+copy; the same click moves them into the settings.
 
 | Option          | Default | Meaning                                                                              |
 | --------------- | ------- | ------------------------------------------------------------------------------------ |
@@ -237,10 +288,12 @@ Ethernet to Windows (most corporate ones); dial-up and tunnel adapters
 are left out.
 
 If your router doesn't pass broadcasts to Wi-Fi, or to send to one tablet
-only, give its address together with this PC's:
-`-udp "127.0.0.1:49002,192.168.1.23:49002"`. Don't add the tablet's address
-to `auto`: the tablet then gets every position twice, and as access points
-hold broadcasts back for devices that save power, the broadcast copy can
-come up to 300 ms late. The messages carry no time, so the aircraft jumps
-back. Host names such as `ipad.local:49002` work too and are looked up again
-every 10 seconds.
+only, choose **Settings → Send to a tablet…** and type its address, e.g.
+`192.168.1.23`: SkyDemonConnect then sends to it and to this PC only,
+which is `-udp "127.0.0.1:49002,192.168.1.23:49002"`. A comma-separated
+list there is taken as it is, as for `-udp`. Don't add the tablet's
+address to `auto`, which the box refuses: the tablet then gets every
+position twice, and as access points hold broadcasts back for devices
+that save power, the broadcast copy can come up to 300 ms late. The
+messages carry no time, so the aircraft jumps back. Host names such as
+`ipad.local:49002` work too and are looked up again every 10 seconds.

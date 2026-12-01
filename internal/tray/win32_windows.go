@@ -86,6 +86,7 @@ const (
 
 	mfString    = 0x000
 	mfGrayed    = 0x001
+	mfPopup     = 0x010
 	mfChecked   = 0x008
 	mfSeparator = 0x800
 

@@ -251,6 +251,8 @@ type running struct {
 	// pluginInstalled reports once that the plugin was installed while
 	// MSFS ran, for the tray to say to restart MSFS.
 	pluginInstalled func() bool
+	// settings are the settings while the feed runs, for the tray.
+	settings *liveSettings
 }
 
 // simFunc runs the simulator connection: simconnect.Run, or a fake in
@@ -275,6 +277,13 @@ type input struct {
 	// quitOnSessionEnd reports whether the app exits when a SimConnect
 	// session ends, i.e. MSFS closed; see sessionEndQuits. nil never does.
 	quitOnSessionEnd func() bool
+	// settingsDir holds the settings file, which the tray's Settings
+	// change while the feed runs; "" for none.
+	settingsDir string
+	// trafficOn, if set, turns the sim's traffic on and off while the
+	// feed runs, as the settings change; nil leaves it as -no-traffic
+	// says.
+	trafficOn *atomic.Bool
 }
 
 // msfsExited reports, if watched, whether MSFS exited: ctx, UntilExits' of
@@ -413,6 +422,10 @@ func startWatched(
 		l.Printf("startup: waited %v for another copy to end", c.waited.Round(time.Millisecond))
 	}
 
+	for _, n := range c.notes {
+		l.Printf("settings: %s", n)
+	}
+
 	ctx, watched, gaveUp := parent, false, func() bool { return false }
 
 	if c.auto {
@@ -432,6 +445,8 @@ func startWatched(
 		msfsExited:       msfsExited(parent, ctx, watched),
 		programData:      os.Getenv("PROGRAMDATA"),
 		quitOnSessionEnd: sessionEndQuits(c.auto, watched, gaveUp),
+		settingsDir:      c.settingsDir,
+		trafficOn:        nil,
 	}, l)
 }
 
@@ -444,7 +459,6 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	}
 
 	f := feed.New(outs.Outputs, l)
-	f.SetTargets(outs.targets)
 
 	if c.testTraffic {
 		l.Printf("test traffic: TEST1 to TEST3 around the own aircraft")
@@ -458,6 +472,9 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 	var wg, routes sync.WaitGroup
 
+	settings := newLiveSettings(c, src.settingsDir, l)
+	src.trafficOn = trafficSwitch(c, src.settingsDir)
+
 	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
 	startRoutes(ctx, &routes, c, &src, links, l)
 
@@ -466,11 +483,9 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	wg.Go(func() { f.Run(ctx) })
 	wg.Go(func() { runInput(ctx, f, c, src, quitWithMSFS, l) })
 
-	if c.spec.Dynamic() {
-		wg.Go(func() {
-			outs.resolver.Refresh(ctx, targetRefresh, outs.targets, f.SetTargets)
-		})
-	}
+	udp := newUDPTargets(ctx, &wg, f, l)
+	udp.use(c.spec, outs.resolver, outs.targets)
+	liveOutputs(settings, outs, udp, src.trafficOn, f)
 
 	stop, endSession := endOf(cancel, requestQuit, ending, &routes, &wg, outs, l,
 		links.forms.close, imports.close)
@@ -487,7 +502,51 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 		importSimBrief:  imports.start,
 		pluginInstalled: func() bool { return links.installed.Swap(false) },
+		settings:        settings,
 	}, nil
+}
+
+// trafficSwitch is the switch of the sim's traffic that the settings in
+// dir turn on and off while the app runs, nil without settings or with
+// -no-traffic given. With the switch, MSFS is asked for the traffic also
+// while it is off in the settings, once a second, and it is dropped: so
+// it can be turned on without a restart.
+func trafficSwitch(c *config, dir string) *atomic.Bool {
+	if dir == "" || c.given["no-traffic"] {
+		return nil
+	}
+
+	var sending atomic.Bool
+
+	sending.Store(!c.noTraffic)
+
+	return &sending
+}
+
+// liveOutputs lets settings change where positions go, while UDP is on,
+// and the traffic, with trafficOn, and open their file.
+func liveOutputs(
+	settings *liveSettings,
+	outs *outputs,
+	udp *udpTargets,
+	trafficOn *atomic.Bool,
+	f *feed.Feed,
+) {
+	settings.open = openFile
+
+	if outs.UDP != nil {
+		settings.useUDP = udp.change
+	}
+
+	if trafficOn != nil {
+		settings.useTraffic = func(on bool) {
+			trafficOn.Store(on)
+
+			if !on {
+				f.SetTraffic(nil)
+			}
+		}
+	}
 }
 
 // endOf returns how startFeed's work ends: stop, and endSession as
@@ -659,12 +718,32 @@ func runInput(
 		Airports: src.airports,
 	}
 
-	// -test-traffic replaces the sim's traffic, which only goes over UDP.
-	if !c.noTraffic && !c.testTraffic && !c.spec.Empty() {
-		h.Traffic = f.SetTraffic
-	}
+	h.Traffic = trafficOf(c, src.trafficOn, f)
 
 	src.sim(ctx, l, h)
+}
+
+// trafficOf is what gets the sim's traffic, nil for nothing, so that it
+// isn't asked for: -test-traffic replaces it, which only goes over UDP,
+// and -no-traffic turns it off. With sending, the settings turn it on and
+// off while it runs: it is asked for then, and dropped while off.
+func trafficOf(c *config, sending *atomic.Bool, f *feed.Feed) func([]position.Traffic) {
+	switch {
+	case c.testTraffic || c.spec.Empty():
+		return nil
+	case sending != nil:
+		return func(t []position.Traffic) {
+			if !sending.Load() {
+				t = nil
+			}
+
+			f.SetTraffic(t)
+		}
+	case c.noTraffic:
+		return nil
+	}
+
+	return f.SetTraffic
 }
 
 // trayFailedText is what the box says when the tray icon can't be shown:

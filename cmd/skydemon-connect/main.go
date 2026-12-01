@@ -34,8 +34,9 @@ func main() {
 		os.Exit(0)
 	}
 
-	// Logged once the log is open.
+	// Logged once the log is open, as what the settings did.
 	c.prepared = prepared
+	c = configure(&c, appDir())
 
 	os.Exit(run(&c))
 }

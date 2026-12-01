@@ -7,59 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-// splitArgv splits a Windows command line as CommandLineToArgvW and Go's
-// runtime do: 2n backslashes before a quote are n backslashes, 2n+1 are n
-// and a literal quote, other backslashes are literal, and quotes group.
-func splitArgv(cmd string) []string {
-	var args []string
-
-	for cmd != "" {
-		if cmd[0] == ' ' || cmd[0] == '\t' {
-			cmd = cmd[1:]
-
-			continue
-		}
-
-		var arg strings.Builder
-
-		quoted := false
-
-		for cmd != "" && (quoted || cmd[0] != ' ' && cmd[0] != '\t') {
-			switch cmd[0] {
-			case '\\':
-				n := len(cmd) - len(strings.TrimLeft(cmd, `\`))
-				if n < len(cmd) && cmd[n] == '"' {
-					arg.WriteString(strings.Repeat(`\`, n/2))
-
-					cmd = cmd[n:]
-					if n%2 == 1 {
-						arg.WriteByte('"')
-
-						cmd = cmd[1:]
-					}
-
-					continue
-				}
-
-				arg.WriteString(cmd[:n])
-
-				cmd = cmd[n:]
-			case '"':
-				quoted = !quoted
-				cmd = cmd[1:]
-			default:
-				arg.WriteByte(cmd[0])
-
-				cmd = cmd[1:]
-			}
-		}
-
-		args = append(args, arg.String())
-	}
-
-	return args
-}
-
 // The command line reads back as the options it was made of.
 func FuzzCommandLine(f *testing.F) {
 	for _, seed := range [][2]string{
@@ -80,7 +27,7 @@ func FuzzCommandLine(f *testing.F) {
 
 		args := []string{a, b}
 
-		got := splitArgv(commandLine(args))
+		got := SplitArgs(commandLine(args))
 		if want := append([]string{autoArg}, args...); !slices.Equal(got, want) {
 			t.Errorf("%q reads back as %q, want %q", commandLine(args), got, want)
 		}

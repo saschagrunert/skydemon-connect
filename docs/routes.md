@@ -667,11 +667,13 @@ it fetches the flight plan you last generated in SimBrief and saves it as
 a SkyDemon route, for a flight planned in SimBrief, e.g. IFR, to fly with
 SkyDemon.
 
-To set it up, save your SimBrief username, or your numeric SimBrief
-pilot ID, alone on the first line of a text file
-`%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`, e.g. with Notepad.
-There is no option for it, as for the openAIP key. Nothing else is
-needed: SimBrief's fetcher is public and takes no key.
+To set it up, choose **Settings → SimBrief user…** in the tray menu and
+type your SimBrief username, or your numeric SimBrief pilot ID; the next
+click on the import uses it. SkyDemonConnect saves it alone in
+`%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`, whose first line you
+may also write yourself, e.g. with Notepad. There is no option for it, as
+for the openAIP key. Nothing else is needed: SimBrief's fetcher is public
+and takes no key.
 
 Each click asks SimBrief, at `www.simbrief.com`, for your latest plan:
 the username or pilot ID goes to SimBrief, the plan comes back. Nothing
@@ -738,12 +740,13 @@ others, e.g. damaged ones, or another development build's of that version.
 A build without a version, e.g. of a clone without its tags, replaces any
 plugin whose files differ, also a newer one.
 
-`-no-route` turns the routes off: SkyDemonConnect stops handing out the
-route, so the avionics, the GTN, the EFB app, VATSIM, Plan in SimBrief and
-Save route for MSFS get none, and it no longer installs or updates the
-plugin. A plugin already installed stays. The [import from
-SimBrief](#importing-from-simbrief) still works, into the folder `-routes`
-names, if given. To remove the plugin, delete the
+**Settings → SkyDemon routes** in the tray menu turns the routes off,
+from SkyDemonConnect's next start, as `-no-route` does for one start:
+SkyDemonConnect stops handing out the route, so the avionics, the GTN,
+the EFB app, VATSIM, Plan in SimBrief and Save route for MSFS get none,
+and it no longer installs or updates the plugin. A plugin already
+installed stays. The [import from SimBrief](#importing-from-simbrief)
+still works, into SkyDemon's routes folder. To remove the plugin, turn
+the routes off, quit SkyDemonConnect, and delete the
 `skydemon-connect-plugin` folder from the Community folder while MSFS is
-closed, and start SkyDemonConnect with `-no-route` from then on; otherwise
-it installs the plugin again.
+closed; with the routes on, it installs the plugin again.

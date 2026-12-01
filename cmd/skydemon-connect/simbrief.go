@@ -163,8 +163,8 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 	case errors.Is(err, errNoUserFile):
 		s.log.Printf("simbrief: no user in %s", userFile)
 
-		return "No SimBrief user set up: put your SimBrief username or pilot ID " +
-			"on the first line of " + userFile + ".", true
+		return "No SimBrief user set up: choose Settings → SimBrief user… in the " +
+			"tray menu.", true
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 
@@ -180,7 +180,7 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 		s.log.Printf("simbrief: SkyDemon's routes: %v", err)
 
 		return "SkyDemon's routes folder isn't there: " + sentence(err) +
-			" Save a route in SkyDemon once, or set -routes.", true
+			" Save a route in SkyDemon once, or set SkyDemon's routes folder in Settings.", true
 	}
 
 	s.log.Printf("simbrief: fetching the latest plan of %v", u)

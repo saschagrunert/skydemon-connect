@@ -1,6 +1,7 @@
 package tray
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
@@ -19,6 +20,9 @@ const (
 	idSimBrief = 103
 	idImport   = 104
 	idMSFSPlan = 105
+	// idSettings is the Settings submenu's first item, the others
+	// following it.
+	idSettings = 200
 	idQuit     = 999
 )
 
@@ -92,11 +96,6 @@ const (
 	addedTitle   = "Starts with MSFS"
 	addedText    = "From the next MSFS start, MSFS launches it and it quits when MSFS closes. " +
 		"Keep the exe in this folder."
-	// addedArgs comes before the options passed on, if there are any.
-	addedArgs = "Options: "
-	// addedNoArgs comes first when an entry with options was replaced by
-	// one without.
-	addedNoArgs  = "Options: none (the old entry's options are removed). "
 	removedTitle = "No longer starts with MSFS"
 	removedText  = "MSFS no longer launches SkyDemonConnect."
 	// restartTitle and restartText follow the plugin's install while MSFS
@@ -170,6 +169,8 @@ type menuItem struct {
 	id        int
 	checked   bool
 	separator bool
+	// settings: the item opens the Settings submenu, of settingsMenu.
+	settings bool
 }
 
 // Menu texts for items that can't be used: greyed out, so that they don't
@@ -236,6 +237,8 @@ type menuState struct {
 	noImport bool
 	// noMSFSPlan is why Save route for MSFS can't work, "" when it can.
 	noMSFSPlan string
+	// settings: the Settings submenu has items.
+	settings bool
 }
 
 // menuText is text as a menu item shows it literally: a "&" there marks
@@ -290,32 +293,46 @@ func menu(s *menuState) []menuItem {
 		msfsPlan = menuItem{text: noMSFSPlanStart + s.noMSFSPlan + ")"}
 	}
 
-	return append(items,
+	items = append(items,
 		menuItem{separator: true},
 		file,
 		plan,
 		importPlan,
 		msfsPlan,
 		start,
+	)
+
+	return append(append(items, settingsItem(s)...),
 		openLog,
 		menuItem{separator: true},
 		menuItem{text: "Quit", id: idQuit},
 	)
 }
 
-// addedMessage is the balloon text after Start with MSFS wrote args to
-// exe.xml: they replace whatever an entry there had, so they are shown,
-// first, so that the balloon's length limit cuts the general text instead.
-// hadOptions is whether the entry replaced had options: without args, the
-// balloon then says that they are gone. Otherwise, e.g. for a new entry or
-// a moved exe's, no args need no options line.
-func addedMessage(args []string, hadOptions bool) string {
-	switch {
-	case len(args) > 0:
-		return addedArgs + strings.Join(args, " ") + ". " + addedText
-	case hadOptions:
-		return addedNoArgs + addedText
+// addedMessage is the balloon text after Start with MSFS added its entry,
+// with -auto alone, and saved the options this copy was started with, and
+// those of the entry it replaced, as settings, but for those skipped, as
+// the settings have others. Both are shown first, as they are, or
+// counted, with the log to see, where that leaves no room for the
+// general text, which goes then.
+func addedMessage(saved, skipped []string) string {
+	var lists, counts string
+
+	if len(saved) > 0 {
+		lists += addedSaved + strings.Join(saved, " ") + ". "
+		counts += fmt.Sprintf(addedSavedCount, len(saved))
 	}
 
-	return addedText
+	if len(skipped) > 0 {
+		lists += addedSkipped + strings.Join(skipped, " ") + ". "
+		counts += fmt.Sprintf(addedSkippedCount, len(skipped))
+	}
+
+	for _, text := range []string{lists + addedText, lists, counts + addedText} {
+		if len(text) < maxBalloon {
+			return text
+		}
+	}
+
+	return counts
 }

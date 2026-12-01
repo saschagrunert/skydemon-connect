@@ -107,75 +107,174 @@ func TestTooltipRoom(t *testing.T) {
 	}
 }
 
-// Start with MSFS ticks and unticks: each click flips the entry.
+// Start with MSFS ticks and unticks: each click flips the entry, which
+// has -auto alone. Adding it saves this copy's options, and those of the
+// entry it replaces, as settings first.
 func TestToggleMSFS(t *testing.T) {
 	t.Parallel()
 
 	installs := exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
+	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+
+	var (
+		saved   bool
+		entries [][]string
+	)
+
 	clicked := &tray{
 		opts: Options{
-			ExePath:  `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`,
-			msfs:     installs,
-			AutoArgs: []string{"-udp=auto,192.168.1.23:49002", "-name=My Sim"},
-			Log:      testutil.Log(t),
+			ExePath:      exe,
+			msfs:         installs,
+			OptionsSaved: func() bool { return saved },
+			SaveOptions: func(old []string) ([]string, []string, error) {
+				entries = append(entries, old)
+				saved = true
+
+				return []string{"name=My Sim"}, []string{"udp=192.168.1.9"}, nil
+			},
+			Log: testutil.Log(t),
 		},
 		// A message box would wait for a click that never comes.
 		box: func(_ uintptr, text string, _ bool) { t.Error(text) },
 	}
 
+	// Without the options saved, even this copy's entry is set up
+	// differently: the click saves them, and keeps the entry.
 	for _, want := range []exexml.State{exexml.Ours, exexml.Absent, exexml.Ours} {
 		clicked.toggleMSFS()
 
-		if got := installs.State(clicked.opts.ExePath, clicked.opts.AutoArgs); got != want {
+		if got := installs.State(exe, nil); got != want {
 			t.Fatalf("after a click: %v, want %v", got, want)
 		}
 	}
 
-	// Another copy's entry: a click replaces it with this copy's.
-	moved := &tray{opts: clicked.opts, box: clicked.box}
-	moved.opts.ExePath = `C:\Moved\SkyDemonConnect.exe`
-
-	if got := installs.State(moved.opts.ExePath, moved.opts.AutoArgs); got != exexml.Other {
-		t.Fatalf("another copy's entry: %v", got)
+	if len(entries) != 2 || entries[0] != nil || entries[1] != nil {
+		t.Errorf("options saved with the entries %q", entries)
 	}
 
-	moved.toggleMSFS()
-
-	if got := installs.State(moved.opts.ExePath, moved.opts.AutoArgs); got != exexml.Ours {
-		t.Errorf("after replacing: %v", got)
+	if got := clicked.pending; got == nil ||
+		got.text != addedMessage([]string{"name=My Sim"}, []string{"udp=192.168.1.9"}) {
+		t.Errorf("balloon %+v", got)
 	}
 
-	// The balloon after each click that replaces the entry, without the
-	// icon there: it says options are gone only when the entry had some.
-	// Each is a tray of its own, never a copy of one.
-	plain := &tray{opts: moved.opts, box: moved.box}
-	plain.opts.AutoArgs = nil
+	saved = false
 
-	again := &tray{opts: plain.opts, box: plain.box}
-	again.opts.ExePath = `C:\Again\SkyDemonConnect.exe`
+	if clicked.startState(installs) != exexml.Other {
+		t.Error("an entry of ours, the options not saved: not set up differently")
+	}
 
-	withOpts := &tray{opts: moved.opts, box: moved.box}
+	clicked.toggleMSFS()
 
-	for _, step := range []struct {
-		name    string
-		clicked *tray
-		want    string
-	}{
-		{"without options, replacing some", plain, addedMessage(nil, true)},
-		{"moved, none before", again, addedMessage(nil, false)},
-		{"with options, none before", withOpts, addedMessage(withOpts.opts.AutoArgs, false)},
-	} {
-		step.clicked.toggleMSFS()
+	if !saved || len(entries) != 3 || installs.State(exe, nil) != exexml.Ours {
+		t.Errorf("not saved: %v, %q", saved, entries)
+	}
 
-		got := step.clicked.pending
-		if got == nil || got.title != addedTitle || got.text != step.want {
-			t.Errorf("%s: balloon %+v, want %q", step.name, got, step.want)
+	// An older version's entry with options: they go to the settings, and
+	// the entry has -auto alone.
+	err := installs.Set(true, exe, []string{"-udp=127.0.0.1,192.168.1.23"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clicked.toggleMSFS()
+
+	if want := []string{"-auto -udp=127.0.0.1,192.168.1.23"}; !slices.Equal(entries[3], want) ||
+		installs.State(exe, nil) != exexml.Ours {
+		t.Errorf("old entry: options %q, state %v", entries[3], installs.State(exe, nil))
+	}
+}
+
+// When the options can't be saved, exe.xml stays as it is, and a box
+// says why.
+func TestToggleMSFSNotSaved(t *testing.T) {
+	t.Parallel()
+
+	installs := exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
+	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+
+	var shown []string
+
+	clicked := &tray{
+		opts: Options{
+			ExePath: exe,
+			msfs:    installs,
+			SaveOptions: func([]string) ([]string, []string, error) {
+				return nil, nil, errNoBrowser
+			},
+			Log: testutil.Log(t),
+		},
+		box: func(_ uintptr, text string, _ bool) { shown = append(shown, text) },
+	}
+
+	clicked.toggleMSFS()
+
+	if installs.State(exe, nil) != exexml.Absent || len(shown) != 1 ||
+		!strings.Contains(shown[0], errNoBrowser.Error()) {
+		t.Errorf("state %v, shown %q", installs.State(exe, nil), shown)
+	}
+}
+
+// A setting's item asks for its text, unless cancelled, changes it, and
+// tells what it did in a balloon, or why it couldn't in a box; one
+// without a box changes at once.
+func TestChangeSetting(t *testing.T) {
+	t.Parallel()
+
+	var (
+		changed []string
+		shown   []string
+		answer  = "192.168.1.23"
+		ok      = true
+	)
+
+	change := func(text string) (string, error) {
+		changed = append(changed, text)
+		if text == "wrong" {
+			return "", errNoBrowser
 		}
 
-		opts := step.clicked.opts
-		if state := installs.State(opts.ExePath, opts.AutoArgs); state != exexml.Ours {
-			t.Errorf("%s: %v after the click", step.name, state)
-		}
+		return "changed " + text, nil
+	}
+
+	clicked := &tray{
+		opts: Options{Log: testutil.Log(t)},
+		box:  func(_ uintptr, text string, _ bool) { shown = append(shown, text) },
+		input: func(_ uintptr, a *Ask) (string, bool, error) {
+			if a.Title != "Tablet" {
+				t.Errorf("asked %+v", a)
+			}
+
+			return answer, ok, nil
+		},
+		settings: []Setting{
+			{Text: "Send to a tablet…", Ask: &Ask{Title: "Tablet"}, Change: change},
+			{Text: "Send traffic", Change: change},
+		},
+	}
+
+	clicked.command(idSettings)
+
+	if got := clicked.pending; got == nil || got.title != settingsTitle ||
+		got.text != "changed 192.168.1.23" {
+		t.Errorf("balloon %+v", got)
+	}
+
+	ok = false
+
+	clicked.command(idSettings)
+
+	ok, answer = true, "wrong"
+
+	clicked.command(idSettings)
+	clicked.command(idSettings + 1)
+	clicked.command(idSettings + 2) // no such item
+
+	if want := []string{"192.168.1.23", "wrong", ""}; !slices.Equal(changed, want) {
+		t.Errorf("changed %q, want %q", changed, want)
+	}
+
+	if want := []string{"No browser."}; !slices.Equal(shown, want) {
+		t.Errorf("shown %q, want %q", shown, want)
 	}
 }
 
@@ -1087,5 +1186,37 @@ func TestWelcomeWithRestart(t *testing.T) {
 
 	if first != welcomeRestartText || second != welcomeText {
 		t.Errorf("welcome %q, then %q", first, second)
+	}
+}
+
+// A box closed as the tray quits, e.g. with MSFS, changes nothing and
+// tells nothing.
+func TestChangeSettingQuitting(t *testing.T) {
+	t.Parallel()
+
+	var clicked *tray
+
+	clicked = &tray{
+		opts: Options{Log: testutil.Log(t)},
+		box:  func(_ uintptr, text string, _ bool) { t.Error(text) },
+		input: func(uintptr, *Ask) (string, bool, error) {
+			clicked.quitting = true
+
+			return "", false, errNoBrowser
+		},
+		settings: []Setting{{
+			Text: "Send to a tablet…", Ask: &Ask{Title: "Tablet"},
+			Change: func(string) (string, error) {
+				t.Error("changed")
+
+				return "", nil
+			},
+		}},
+	}
+
+	clicked.command(idSettings)
+
+	if clicked.pending != nil {
+		t.Errorf("balloon %+v", clicked.pending)
 	}
 }
