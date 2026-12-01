@@ -23,6 +23,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      previous: ${{ steps.previous.outputs.tag }}
     steps:
       - env:
           TAG: ${{ github.ref_name }}
@@ -36,6 +38,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # The release before, where GitHub's notes start: the newest version
+      # tag without a pre-release before this commit, none for the first.
+      # Left to GitHub, it may take an unstable-* tag, see unstable.yml.
+      - id: previous
+        run: |
+          tags=$(git tag --merged "$GITHUB_SHA^" --list 'v[0-9]*' --sort=-version:refname)
+          tag=$(grep -m1 -xE 'v[0-9]+\.[0-9]+\.[0-9]+' <<<"$tags" || true)
+          echo "Notes start at: ${tag:-the first commit}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   # Everything ci runs for a pull request, with read-only permissions.
   ci:
@@ -232,7 +243,7 @@ jobs:
   # repository's "release tags" ruleset lets only admins make, move or
   # delete a v* tag, and check allows main's only. Keep that ruleset.
   release:
-    needs: [bundle, simconnect-dll]
+    needs: [check, bundle, simconnect-dll]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -263,6 +274,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
           GEONAMES_SHA256: ${{ needs.bundle.outputs.geonames-sha256 }}
+          PREVIOUS: ${{ needs.check.outputs.previous }}
         run: |
           assets=(build/SkyDemonConnect-*.zip build/SHA256SUMS)
           draft=$(gh api "repos/$GH_REPO/releases" --paginate \
@@ -286,6 +298,7 @@ jobs:
           case "$draft" in
             "")
               flags=(--verify-tag --generate-notes --title "$TAG" --notes "$notes")
+              [[ -n "$PREVIOUS" ]] && flags+=(--notes-start-tag "$PREVIOUS")
               [[ "$TAG" == *-* ]] && flags+=(--prerelease)
               gh release create "$TAG" "${flags[@]}" "${assets[@]}"
               ;;

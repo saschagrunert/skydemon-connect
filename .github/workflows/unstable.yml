@@ -1,0 +1,242 @@
+name: unstable
+# Publishes main's newest commit, once ci passed for its push, as a
+# pre-release of the tag unstable-<version>: the zip ci's bundle job built
+# and its SHA256SUMS, which anyone can download without signing in to
+# GitHub, as a run's artifacts need. Then it deletes the unstable
+# releases before, and their tags, so that one remains.
+# docs/development.md says what the release holds.
+# workflow_run, which zizmor warns of as it runs with write permissions for
+# any run, also a fork's: publish's if takes only pushes to main, and the
+# run looked up for main's commit is checked once more. Of a job at the
+# end of ci, release.yml's call of ci, which grants read-only permissions,
+# would fail at once, as no job it calls may ask for more.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Runs no build tools and checks nothing out: it takes ci's files as
+  # they are, from a run that had read-only permissions only.
+  publish:
+    # workflow_run runs with this repository's token whatever started ci,
+    # e.g. a pull request from a fork whose branch is named main, so only
+    # ci's runs of a push to this repository's main start it, and only
+    # those where every job passed or was skipped. A fork publishes none.
+    # Not the weekly run, which runs govulncheck and the bundle only, nor
+    # one on demand: re-run ci's run instead.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One at a time, never cancelled midway. GitHub keeps only the newest
+    # of the runs waiting and cancels the others, which may be a newer
+    # commit's: so each run publishes main's newest commit, not
+    # necessarily the one it was started for.
+    concurrency:
+      group: unstable
+      cancel-in-progress: false
+    permissions:
+      actions: read # ci's run and its artifacts
+      contents: write # make and delete the tags, releases and assets
+      id-token: write # sign the build provenance
+      attestations: write # keep it with the repository
+    steps:
+      # The commit is the one main was at when ci's run completed,
+      # GITHUB_SHA, which the build provenance names: once main moved on,
+      # the event of its newer commit's run follows. It is published
+      # already if an unstable release of it is out with both assets; else
+      # its ci run must be a push to this repository's main that passed.
+      # While that isn't done, its own run publishes it.
+      - id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          skip() {
+            echo "::notice::$1: nothing is published"
+            echo publish=false >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            skip "main moved on from $GITHUB_SHA to $head since"
+          fi
+          # The tags of the unstable releases out with both assets.
+          # shellcheck disable=SC2016 # jq's variables
+          published=$(gh api "repos/$GH_REPO/releases" --paginate --jq '.[]
+            | select((.draft | not) and .prerelease and (.tag_name | startswith("unstable-")))
+            | (.tag_name | ltrimstr("unstable-")) as $version
+            | [.assets[].name] as $names
+            | select(($names | any(. == "SHA256SUMS")) and ($names | any(. == "SkyDemonConnect-" + $version + ".zip")))
+            | .tag_name')
+          while read -r tag; do
+            if [[ "$tag" =~ -g([0-9a-f]{7,40})$ && "$head" == "${BASH_REMATCH[1]}"* ]]; then
+              echo "keep=$tag" >> "$GITHUB_OUTPUT"
+              skip "$head is published already, as $tag"
+            fi
+          done <<<"$published"
+          run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$head&per_page=1" \
+            --jq '.workflow_runs[0] // empty')
+          [[ -n "$run" ]] || skip "no ci run for main's $head yet"
+          field() { jq -r "$1" <<<"$run"; }
+          if [[ "$(field .status)" != completed || "$(field .conclusion)" != success ]]; then
+            skip "ci for main's $head is $(field .status), $(field .conclusion)"
+          fi
+          if [[ "$(field .event)" != push || "$(field .head_branch)" != main ||
+            "$(field .head_sha)" != "$head" || "$(field .path)" != .github/workflows/ci.yml ||
+            "$(field .head_repository.full_name)" != "$GH_REPO" ]]; then
+            echo "::error::ci's run $(field .html_url) isn't of a push of $head to $GH_REPO's main"
+            exit 1
+          fi
+          {
+            echo publish=true
+            echo "run-id=$(field .id)"
+            echo "url=$(field .html_url)"
+            echo "sha=$head"
+            # Its first line only, as one line of the output.
+            echo "subject=$(field '(.head_commit.message // "") | split("\n")[0]' | tr -d '\r')"
+          } >> "$GITHUB_OUTPUT"
+      # Each into a folder of its own, as it is: the zip isn't unpacked.
+      # download-artifact checks each against the digest ci uploaded.
+      - if: steps.run.outputs.publish == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: SkyDemonConnect-*.zip
+          path: download/zip
+          skip-decompress: true
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.run.outputs.run-id }}
+      - if: steps.run.outputs.publish == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: SHA256SUMS
+          path: download/sums
+          skip-decompress: true
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.run.outputs.run-id }}
+      # One zip, named by git describe --long of the commit, whose SHA-256
+      # SHA256SUMS gives on its one line, and which holds the exe.
+      - id: check
+        if: steps.run.outputs.publish == 'true'
+        env:
+          SHA: ${{ steps.run.outputs.sha }}
+        run: |
+          shopt -s nullglob dotglob
+          zips=(download/zip/*)
+          sums=(download/sums/*)
+          if [[ ${#zips[@]} != 1 || ! -f "${zips[0]}" || ${#sums[@]} != 1 || ! -f "${sums[0]}" ]]; then
+            echo "::error::ci's run has not one zip and one SHA256SUMS: ${zips[*]} ${sums[*]}"
+            exit 1
+          fi
+          mapfile -t lines < "${sums[0]}"
+          re='^([0-9a-f]{64})  SkyDemonConnect-(v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?-[0-9]+-g([0-9a-f]{7,40}))\.zip$'
+          if [[ ${#lines[@]} != 1 || ! "${lines[0]}" =~ $re ]]; then
+            echo "::error::SHA256SUMS isn't one line for one zip of a build after a v* tag: ${lines[*]}"
+            exit 1
+          fi
+          sum=${BASH_REMATCH[1]}
+          version=${BASH_REMATCH[2]}
+          abbrev=${BASH_REMATCH[4]}
+          if [[ "$SHA" != "$abbrev"* ]]; then
+            echo "::error::the zip is of $version, not of $SHA"
+            exit 1
+          fi
+          read -r actual _ < <(sha256sum "${zips[0]}")
+          if [[ "$actual" != "$sum" ]]; then
+            echo "::error::the zip's SHA-256 is $actual, SHA256SUMS says $sum"
+            exit 1
+          fi
+          names=$(unzip -Z1 "${zips[0]}")
+          if ! grep -qx SkyDemonConnect.exe <<<"$names"; then
+            echo "::error::the zip holds no SkyDemonConnect.exe"
+            exit 1
+          fi
+          mkdir release
+          mv "${zips[0]}" "release/SkyDemonConnect-$version.zip"
+          mv "${sums[0]}" release/SHA256SUMS
+          (cd release && sha256sum --check --strict SHA256SUMS)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Which gh attestation verify checks with this workflow as the signer,
+      # on main: that the zip is what this repository's workflows built and
+      # published, not that this job built it.
+      - if: steps.run.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/SkyDemonConnect-*.zip
+      # A new tag at the commit, never moved, and a release of it: gh makes
+      # it a draft, uploads the assets and only then publishes it, so that
+      # it is never out without them. Any failure fails the run, with the
+      # release before left as it was. A tag of this version, or a release
+      # of it left incomplete by a run that failed, is taken or replaced.
+      - id: publish
+        if: steps.run.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ steps.run.outputs.sha }}
+          SUBJECT: ${{ steps.run.outputs.subject }}
+          RUN_URL: ${{ steps.run.outputs.url }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          tag=unstable-$VERSION
+          notes="> [!WARNING]
+          > An untested build of \`main\`, not a release: it may not work, or break what worked. Take a [release](https://github.com/$GH_REPO/releases/latest) unless you test what is coming.
+
+          - Commit: $SHA $SUBJECT
+          - CI run: $RUN_URL"
+          at=$(TAG=$tag gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --paginate \
+            --jq '.[] | select(.ref == "refs/tags/" + env.TAG) | .object.sha')
+          if [[ -z "$at" ]]; then
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$SHA" --silent
+          elif [[ "$at" != "$SHA" ]]; then
+            echo "::error::the tag $tag is at $at, not at $SHA"
+            exit 1
+          fi
+          incomplete=$(TAG=$tag gh api "repos/$GH_REPO/releases" --paginate \
+            --jq '.[] | select(.tag_name == env.TAG) | .id')
+          while read -r id; do
+            [[ -z "$id" ]] || gh api -X DELETE "repos/$GH_REPO/releases/$id" --silent
+          done <<<"$incomplete"
+          gh release create "$tag" --verify-tag --prerelease --latest=false \
+            --title "Unstable $VERSION" --notes "$notes" \
+            "release/SkyDemonConnect-$VERSION.zip" release/SHA256SUMS
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # Once main's newest commit is out, the releases of the other unstable
+      # tags go, and then those tags, also any without a release: of
+      # unstable-*, and of unstable, should an earlier version of this
+      # workflow have made it. Run also when it was out already, so that a
+      # run that failed here is made up for.
+      - if: steps.run.outputs.keep != '' || steps.publish.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEEP: ${{ steps.run.outputs.keep || steps.publish.outputs.tag }}
+        run: |
+          old=$(gh api "repos/$GH_REPO/releases" --paginate --jq '.[]
+            | select((.tag_name == "unstable" or (.tag_name | startswith("unstable-"))) and .tag_name != env.KEEP)
+            | "\(.id) \(.tag_name)"')
+          while read -r id tag; do
+            [[ -n "$id" ]] || continue
+            echo "Deleting the release of $tag"
+            gh api -X DELETE "repos/$GH_REPO/releases/$id" --silent
+          done <<<"$old"
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/unstable" --paginate --jq '.[].ref
+            | select((. == "refs/tags/unstable" or startswith("refs/tags/unstable-")) and . != "refs/tags/" + env.KEEP)')
+          while read -r ref; do
+            [[ -n "$ref" ]] || continue
+            echo "Deleting $ref"
+            gh api -X DELETE "repos/$GH_REPO/git/$ref" --silent
+          done <<<"$refs"
