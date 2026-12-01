@@ -148,6 +148,8 @@ in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
 - **`SimConnect.dll` can't be loaded:** install the
   [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe),
   or replace a 32-bit copy from FSX with the one from the zip.
+- **Windows blocked `SimConnect.dll`:** Smart App Control or a policy
+  stopped it, see [Windows warnings](#windows-warnings).
 - **The tablet gets nothing:** it must be on the same network as the PC, not
   a guest Wi-Fi, and without a VPN in the way. Some routers don't pass
   broadcasts to Wi-Fi: send to the tablet directly, see
@@ -312,8 +314,8 @@ accounts. It sends only this, for the features you use:
   countries.
 - With **Import latest SimBrief plan**, your SimBrief username or pilot
   ID, to [SimBrief](https://www.simbrief.com).
-- **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's or
-  SimBrief's page in your browser with the route, once clicked.
+- **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
+  SimBrief's dispatch page in your browser with the route, once clicked.
 
 Those services' own privacy policies apply to what they get.
 

@@ -64,9 +64,10 @@ Behind this are two parts:
   few seconds. SkyDemonConnect installs it as the package
   `skydemon-connect-plugin` in MSFS 2024's Community folder, found
   through MSFS's `UserCfg.opt`. MSFS loads it at its next start; the log
-  (`route: MSFS plugin …`) says what happened. Another package of that
-  name, or a link to one, is left alone. How it is updated, and how
-  `-no-route` turns all this off, is in
+  (`route: MSFS plugin …`) says what happened; if it installs the
+  plugin while MSFS runs, a balloon at the tray icon says to restart
+  MSFS once. Another package of that name, or a link to one, is left
+  alone. How it is updated, and how `-no-route` turns all this off, is in
   [Plugin updates and turning routes off](#plugin-updates-and-turning-routes-off).
 
 A route planned on a tablet reaches the avionics once it is opened and saved
@@ -109,12 +110,17 @@ yet, or doesn't load within a minute, is tried once more by itself, as
 the MFD says, once the G1000 is done with it, after 3 minutes at most;
 should that fail too, the MFD says to save the route in SkyDemon again,
 which tries anew, even unchanged. While SkyDemonConnect doesn't answer,
-e.g. as it isn't running or runs with `-no-route`, or answers with an
-error, the MFD says so once, after about a minute, and again when it is
-back. When it runs without a route to hand out, as SkyDemon's Routes
-folder isn't found or can't be read, or the route saved last can't be
-read, the MFD says why, once, and the log names the folder or file. A
-route that can't be read just as it is saved, e.g. as SkyDemon is still
+e.g. as it isn't running, runs with `-no-route` or can't listen, or
+answers with an error, the MFD says so once, after about a minute (it
+isn't answering: start it, and tick **Start with MSFS**), and again when
+it is back. When it runs without a route to hand out, as SkyDemon's
+Routes folder isn't found or can't be read, or the route saved last
+can't be read, the MFD says why, once, and the log names the folder or
+file. Without SkyDemon's own Routes folder on this PC, e.g. when you
+plan on a tablet only, the MFD says nothing and the EFB app says that
+there is no SkyDemon route on this PC yet; the log names the folder. A
+folder given with `-routes` that is missing is said as above. A route
+that can't be read just as it is saved, e.g. as SkyDemon is still
 writing it, is read again 3 seconds later; only should that fail too is
 it said, the route before staying meanwhile. File on VATSIM and Plan in
 SimBrief say meanwhile that the route can't be read.
@@ -236,8 +242,11 @@ and the other kinds alike, and the user waypoints of the route before
 are removed from the map, but one a Direct-To still goes to: the new
 route's point of that name takes the next free number of its kind
 instead, e.g. a route with `VRP01` and `VRP02` and a Direct-To to
-`VRP01` gets `VRP03` and `VRP02`. User waypoints you made in the G1000
-stay as they are, also one of the same name.
+`VRP01` gets `VRP03` and `VRP02`. The MSFS 2024 G1000 NXi, the G3000 and
+the G3X Touch cancel the Direct-To as they load a route, so the new
+number only matters when they refuse a route and keep the flight plan
+they had, Direct-To included. User waypoints you made in the G1000 stay
+as they are, also one of the same name.
 
 When MSFS doesn't answer the search for a navaid or waypoint within 10
 seconds, e.g. while it still loads its data as the flight starts, that
@@ -351,20 +360,20 @@ left there, in red below 0, as the aircraft flies now, the fuel in the
 route's unit; the legs behind it turn grey, with the time each waypoint
 was passed, and the takeoff as ATD at the start.
 
-On the ground the log stays on the first leg until the takeoff, also on
-a round trip taxiing near its last. Then it goes on one leg after the
+On the ground the pilot log stays on the first leg until the takeoff, also
+on a round trip taxiing near its last. Then it goes on one leg after the
 other: past a point once beyond it along the leg or within 0.5 NM of it,
 or, after a turn within 2 NM of it, once 3 NM on along the next leg, more
 than an orbit short of it covers, or clearly nearer to that leg, at the
-time it came nearest; so a route that comes back near an earlier leg,
-e.g. a figure of eight or an out-and-back, goes on along the route. More
-than 2 NM off the leg, e.g. after a Direct-To, it goes on with a later
-leg once the aircraft has tracked along it within 1 NM for 3 NM, which
-an orbit never does. A point the aircraft never came within 2 NM of,
-e.g. one a Direct-To left out, has no time, nor has the start for a
-takeoff elsewhere. A route new to the page in the air starts at its nearest
-leg, of those about as near the one the aircraft tracks along, e.g. the
-last on final of a round trip, else the first.
+time it came nearest; so a route that comes back near an earlier leg, e.g.
+a figure of eight or an out-and-back, goes on along the route. More than
+2 NM off the leg, e.g. after a Direct-To, it goes on with a later leg once
+the aircraft has tracked along it within 1 NM for 3 NM, which an orbit
+never does. A point the aircraft never came within 2 NM of, e.g. one a
+Direct-To left out, has no time, nor has the start for a takeoff
+elsewhere. A route new to the page in the air starts at its nearest leg,
+of those about as near the one the aircraft tracks along, e.g. the last on
+final of a round trip, else the first.
 
 Below, it notes the block times as they happen: engine start, off blocks,
 takeoff, landing, on blocks and engine stop, in the sim's UTC, and the
@@ -380,14 +389,14 @@ stay those of the flight before.
 The page says when SkyDemonConnect isn't answering or answers with an
 error, as the MFD does, and why it has no route, if it says.
 
-Known limits of the log:
+Known limits of the pilot log:
 
 - A round trip picked up in the air near its airport, on a final more
   than 60° off its last leg, stays on its first leg.
 - A landing not on the last leg, e.g. on an out-and-back turned back
   short of its far point, gets no ATA.
 - Where the sim says no game state, a flight restarted in the air isn't
-  noticed: its log goes on.
+  noticed: its pilot log goes on.
 
 ### Fuel and payload
 
@@ -512,7 +521,7 @@ The plan holds:
   aerodrome is a user waypoint, as below, e.g. `EDKB` by
   [openAIP's](names.md#names-from-openaip) code, so that the plan never names an
   airport the sim lacks. The box then says so: start a flight in MSFS
-  once, then save again;
+  once, then click **Save route for MSFS** again;
 - every other point as a user waypoint at its position, at the altitude
   of the leg to it, named as the G1000 names its user waypoints: by the
   ident of its name from openAIP, GeoNames or your user waypoints in

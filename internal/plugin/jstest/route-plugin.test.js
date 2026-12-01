@@ -242,7 +242,7 @@ test("a route saved during the flight is asked about, though SkyDemonConnect was
   assert.deepEqual(asked, ["A"]);
   assert.equal(
     old.scope.screen.textContent,
-    "SkyDemonConnect: B starts 200 NM away: save it again to load it",
+    "SkyDemonConnect: B starts 200 NM away: save it again in SkyDemon",
   );
 });
 
@@ -394,7 +394,7 @@ test("the MFD says once that SkyDemonConnect isn't answering, and when it is bac
   await p.pollOnce();
   assert.equal(
     scope.screen.textContent,
-    "SkyDemonConnect isn't answering: start it (or drop -no-route)",
+    "SkyDemonConnect isn't answering: start it, and tick Start with MSFS",
   );
   // The details in the log only.
   assert.match(scope.logged.log.join("\n"), /Failed to fetch/);
@@ -443,11 +443,11 @@ test("the MFD says once why SkyDemonConnect has no route", async () => {
       headers: { get: () => null },
       json: () => Promise.resolve({ reason }),
     });
-  net.fetch = why("SkyDemon's Routes folder not found");
+  net.fetch = why("SkyDemon's Routes folder can't be read: see the log");
   await p.pollOnce();
   assert.equal(
     scope.screen.textContent,
-    "SkyDemonConnect: SkyDemon's Routes folder not found",
+    "SkyDemonConnect: SkyDemon's Routes folder can't be read: see the log",
   );
   scope.screen.textContent = "";
   await p.pollOnce();

@@ -85,9 +85,9 @@ const IconHint = "Its icon is in the system tray (click ^ if it is hidden)."
 // Balloon texts.
 const (
 	welcomeTitle = "SkyDemonConnect is running"
-	welcomeText  = IconHint + " Click it to file on VATSIM, plan in or import from SimBrief, " +
-		"save the route for MSFS, have MSFS start it, open the log or quit. " +
-		"In SkyDemon: Go Flying → Connect to X-Plane."
+	welcomeText  = "In SkyDemon: Go Flying → Connect to X-Plane. To have MSFS start " +
+		"SkyDemonConnect, click this icon in the system tray (^ if hidden) and tick " +
+		"Start with MSFS."
 	problemTitle = "SkyDemonConnect: problem"
 	addedTitle   = "Starts with MSFS"
 	addedText    = "From the next MSFS start, MSFS launches it and it quits when MSFS closes. " +
@@ -99,9 +99,18 @@ const (
 	addedNoArgs  = "Options: none (the old entry's options are removed). "
 	removedTitle = "No longer starts with MSFS"
 	removedText  = "MSFS no longer launches SkyDemonConnect."
+	// restartTitle and restartText follow the plugin's install while MSFS
+	// runs, which loads it only at its next start.
+	restartTitle = "MSFS plugin installed"
+	restartText  = "Restart MSFS once: it loads SkyDemonConnect's route plugin and EFB " +
+		"app only when it starts."
 	// noLogText is shown for Open log when no folder took the log.
 	noLogText = "Can't save a log file, neither in the exe's folder nor in %LOCALAPPDATA%\\SkyDemonConnect."
 )
+
+// welcomeRestartText is the welcome while the plugin, just installed,
+// waits for MSFS's restart: one balloon after the other would replace it.
+const welcomeRestartText = welcomeText + " " + restartText
 
 // note is what File on VATSIM, Plan in SimBrief, Import latest SimBrief
 // plan or Save route for MSFS tells, from the goroutine it works on.

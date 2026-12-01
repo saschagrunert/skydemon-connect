@@ -92,12 +92,32 @@ func testLinks(t *testing.T, w *gtn.Writer) routeLinks {
 		forms:      newForms("", testutil.Log(t)),
 		msfsClosed: notRunning,
 		connected:  func() bool { return true },
+		installed:  new(atomic.Bool),
 	}
 }
 
 // oldPlugin makes an MSFS installation with an older plugin and returns it
 // and the plugin's script.
 func oldPlugin(t *testing.T) (exexml.Installs, string) {
+	t.Helper()
+
+	installs, community := withoutPlugin(t)
+	installPlugin(installs, testutil.Log(t), true)
+
+	script := filepath.Join(community, plugin.Name, "html_ui", "SkyDemonConnect",
+		"route-plugin.js")
+
+	err := os.WriteFile(script, []byte("old"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return installs, script
+}
+
+// withoutPlugin makes an MSFS installation without the plugin and returns
+// it and its Community folder.
+func withoutPlugin(t *testing.T) (exexml.Installs, string) {
 	t.Helper()
 
 	user, packages := t.TempDir(), t.TempDir()
@@ -114,18 +134,7 @@ func oldPlugin(t *testing.T) (exexml.Installs, string) {
 		t.Fatal(err)
 	}
 
-	installs := exexml.Installs{filepath.Join(user, "exe.xml")}
-	installPlugin(installs, testutil.Log(t), true)
-
-	script := filepath.Join(community, plugin.Name, "html_ui", "SkyDemonConnect",
-		"route-plugin.js")
-
-	err = os.WriteFile(script, []byte("old"), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return installs, script
+	return exexml.Installs{filepath.Join(user, "exe.xml")}, community
 }
 
 // communityOf is the Community folder of oldPlugin's script, which is in
@@ -631,6 +640,11 @@ func TestRunRoutesUpdatesLater(t *testing.T) {
 		t.Error("updated while MSFS runs")
 	}
 
+	// The older plugin MSFS runs asks to quit MSFS itself.
+	if links.installed.Load() {
+		t.Error("an update left for later counts as installed")
+	}
+
 	running.Store(false)
 
 	for deadline := time.Now().Add(5 * time.Second); !updated(script); {
@@ -639,6 +653,32 @@ func TestRunRoutesUpdatesLater(t *testing.T) {
 		}
 
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// A plugin installed while MSFS runs makes the tray say to restart MSFS,
+// which loads it only at its next start; one installed with MSFS closed
+// doesn't.
+func TestRunRoutesInstalledWhileMSFSRuns(t *testing.T) {
+	t.Parallel()
+
+	for _, running := range []bool{true, false} {
+		installs, community := withoutPlugin(t)
+		links := testLinks(t, nil)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		runRoutesWith(ctx, flags(t, "-routes", t.TempDir()), links, testutil.Log(t),
+			testEnv(installs, func() bool { return running }))
+		cancel()
+
+		_, err := os.Stat(filepath.Join(community, plugin.Name, "manifest.json"))
+		if err != nil {
+			t.Fatalf("MSFS running %v: %v", running, err)
+		}
+
+		if links.installed.Load() != running {
+			t.Errorf("MSFS running %v: installed told %v", running, links.installed.Load())
+		}
 	}
 }
 

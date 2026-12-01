@@ -58,7 +58,7 @@ func TestSaveMSFSPlan(t *testing.T) {
 
 	want := "Saved Padova - TrevisoS.Angelo.pln in " + plans + ": load it in MSFS's World Map."
 	noAirports := " Its aerodromes are user waypoints until MSFS gives its airports: " +
-		"start a flight in MSFS once, then save again."
+		"start a flight in MSFS once, then click Save route for MSFS again."
 
 	if got, isErr := v.saveMSFSPlan(dir); got != want+noAirports || isErr {
 		t.Errorf("saved without the airports: %q", got)

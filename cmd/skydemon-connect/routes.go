@@ -34,6 +34,10 @@ type routeLinks struct {
 	// msfsClosed reports whether the app stops because MSFS closed, and
 	// connected whether a session with MSFS is up.
 	msfsClosed, connected func() bool
+	// installed is set once the plugin was installed while MSFS ran,
+	// which loads it only at its next start, for the tray to say so; nil
+	// for none to tell.
+	installed *atomic.Bool
 }
 
 // routeCheck is how often a newly saved route is looked for, for the GTN.
@@ -126,7 +130,7 @@ func runRoutesWith(
 	// start, which a restart of MSFS alone doesn't bring either.
 	var updating atomic.Bool
 
-	st := installPlugin(env.installs, l, !env.running())
+	st := installAtStart(env, links, l)
 	if st.later {
 		updating.Store(true)
 		wg.Go(func() {
@@ -156,6 +160,11 @@ func runRoutesWith(
 	srv := routeserver.New(dir, id, l)
 	srv.SetUpdating(updating.Load)
 
+	// A folder given with -routes that is missing is a mistake to tell.
+	if c.routes == "" {
+		srv.SetDefaultFolder()
+	}
+
 	setNamers(srv, dir, env, l)
 	wg.Go(func() { srv.NameRoutes(ctx) })
 
@@ -166,6 +175,20 @@ func runRoutesWith(
 	}
 
 	logServed(srv.RunOn(ctx, env.addr), l)
+}
+
+// installAtStart installs or updates the plugin, an update only while
+// MSFS is closed, and tells links of a plugin installed while MSFS runs,
+// which MSFS loads only at its next start.
+func installAtStart(env routeEnv, links routeLinks, l *log.Logger) installState {
+	running := env.running()
+
+	st := installPlugin(env.installs, l, !running)
+	if running && st.installed && links.installed != nil {
+		links.installed.Store(true)
+	}
+
+	return st
 }
 
 // routesFolder is the folder SkyDemon saves its routes to: -routes, else
@@ -429,8 +452,9 @@ type installState struct {
 	// installed, up to date or to be updated. unsure: a Community folder
 	// was looked into, e.g. one an update failed in, which may have left
 	// the older package, or one that holds another package of the name,
-	// or its package couldn't be looked at.
-	later, foreign, ours, unsure bool
+	// or its package couldn't be looked at. installed: a package was
+	// installed or replaced, in at least one installation.
+	later, foreign, ours, unsure, installed bool
 }
 
 // installPlugin installs or, with update, updates the plugin next to
@@ -458,6 +482,7 @@ func installPlugin(installs exexml.Installs, l *log.Logger, update bool) install
 		}
 
 		st.later = logInstall(r, l) || st.later
+		st.installed = st.installed || (r.Changed && r.Err == nil)
 	}
 
 	st.foreign = found > 0 && foreign == found

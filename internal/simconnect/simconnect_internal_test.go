@@ -261,6 +261,9 @@ func TestLoadFailure(t *testing.T) {
 	}{
 		{fmt.Errorf("LoadLibraryEx: %w", syscall.Errno(errModNotFound)), errVCRuntime},
 		{fmt.Errorf("LoadLibraryEx: %w", syscall.Errno(errBadExeFormat)), errNot64Bit},
+		{fmt.Errorf("LoadLibraryEx: %w", syscall.Errno(errIntegrityPolicy)), errBlocked},
+		{fmt.Errorf("LoadLibraryEx: %w", syscall.Errno(errDisabledByPolicy)), errBlocked},
+		{fmt.Errorf("LoadLibraryEx: %w", syscall.Errno(errInvalidImageHash)), errBlocked},
 		{fmt.Errorf("LoadLibraryEx: %w", syscall.Errno(5)), errCantLoad},
 	} {
 		got := loadFailure(tc.err)
@@ -275,7 +278,9 @@ func TestLoadFailure(t *testing.T) {
 func TestUserErrorsFitTheTooltip(t *testing.T) {
 	t.Parallel()
 
-	for _, err := range []error{errNotFound, errVCRuntime, errNot64Bit, errCantLoad, errOldDLL} {
+	for _, err := range []error{
+		errNotFound, errVCRuntime, errNot64Bit, errBlocked, errCantLoad, errOldDLL,
+	} {
 		if n := len(err.Error()); n > feed.MaxErrLen {
 			t.Errorf("%q: %d characters, room for %d", err, n, feed.MaxErrLen)
 		}

@@ -17,7 +17,7 @@ const SimBriefURL = "https://dispatch.simbrief.com/options/custom"
 
 // ErrTooLongSimBrief is SimBrief's when its page's URL would be longer
 // than maxURL.
-var ErrTooLongSimBrief = errors.New("the route has too many points for SimBrief's page")
+var ErrTooLongSimBrief = errors.New("the route has too many points for SimBrief's dispatch page")
 
 // SimBrief is SimBrief's dispatch page filled in with the plan: the
 // departure and destination, the type, the callsign, the cruising

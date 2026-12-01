@@ -915,6 +915,24 @@ func TestNoRoute(t *testing.T) {
 	if rec.Code != http.StatusNotFound || reason(t, rec) != "SkyDemon's Routes folder not found" {
 		t.Errorf("missing folder, not the plugin: status %d: %s", rec.Code, rec.Body)
 	}
+
+	// SkyDemon's own folder missing, as for a pilot who plans on a tablet
+	// only: no route was saved on this PC yet, no problem for the
+	// plugins, while the log and the forms still name the folder.
+	ownLog, out := testutil.Logger()
+	own := routeserver.New(folder, plugin, ownLog)
+	own.SetDefaultFolder()
+
+	rec = get(t, own, routeserver.Addr, "/route?plugin="+plugin, coui)
+	if rec.Code != http.StatusNotFound || reason(t, rec) != "" ||
+		!strings.Contains(out.String(), folder) {
+		t.Errorf("own folder missing: status %d: %s, log:\n%s", rec.Code, rec.Body, out)
+	}
+
+	_, err = own.VATSIM(time.Now())
+	if err == nil || !strings.Contains(err.Error(), folder) {
+		t.Errorf("VATSIM, own folder missing: %v", err)
+	}
 }
 
 // A Routes folder that can't be listed is one that can't be read, not one

@@ -248,6 +248,9 @@ type running struct {
 	// SkyDemon's routes, for the tray, also with -no-route: it only needs
 	// the routes folder.
 	importSimBrief func(report func(text string, isErr bool))
+	// pluginInstalled reports once that the plugin was installed while
+	// MSFS ran, for the tray to say to restart MSFS.
+	pluginInstalled func() bool
 }
 
 // simFunc runs the simulator connection: simconnect.Run, or a fake in
@@ -305,6 +308,7 @@ func linksOf(
 			return ended.Load() || (src.msfsExited != nil && src.msfsExited())
 		},
 		connected: func() bool { return c.demo || f.Status().Connected },
+		installed: new(atomic.Bool),
 	}
 
 	return links, func() {
@@ -481,7 +485,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		simbrief:     links.forms.forTray(simbriefTray(), c.noRoute),
 		msfsPlan:     links.forms.planForTray(msfsPlansDir, c.noRoute),
 
-		importSimBrief: imports.start,
+		importSimBrief:  imports.start,
+		pluginInstalled: func() bool { return links.installed.Swap(false) },
 	}, nil
 }
 

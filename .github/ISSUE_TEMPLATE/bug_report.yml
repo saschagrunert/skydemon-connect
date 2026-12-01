@@ -11,7 +11,9 @@ body:
     id: version
     attributes:
       label: SkyDemonConnect version
-      description: The first line of the tray menu, e.g. v0.3.2.
+      description: >
+        The first line of the tray menu, e.g. v0.3.2, or the zip's name if
+        it doesn't start.
     validations:
       required: true
   - type: textarea
@@ -28,13 +30,18 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: SkyDemonConnect.log
+      label: Logs
       description: >
-        Tray menu → Open log, right after the problem. Drag the file here,
-        or paste its text. It shows folders of your user profile, so remove
-        what you don't want to share.
+        `SkyDemonConnect.log`, from tray menu → Open log, right after the
+        problem. If SkyDemonConnect was restarted since, also
+        `SkyDemonConnect.previous.log` from the same folder, and if MSFS
+        starts it, any `SkyDemonConnect.<number>.log` next to the exe or in
+        `%LOCALAPPDATA%\SkyDemonConnect`. Drag the files here, or paste their
+        text. They show folders of your user profile, so remove what you
+        don't want to share. If SkyDemonConnect doesn't start at all, leave
+        this empty and describe what you saw under What happened.
     validations:
-      required: true
+      required: false
   - type: input
     id: msfs
     attributes:
