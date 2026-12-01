@@ -81,7 +81,9 @@ extract once. Find the run with `gh run list --branch main --workflow ci`,
 but download from its page: `gh run download` takes every artifact for a
 zip, so it unpacks the release zip and fails on the others. The newest
 artifact isn't necessarily the newest commit's, as runs finish out of
-order. None of them has build provenance: that comes with releases only.
+order. The artifacts have no build provenance; a zip published as an
+[unstable build](#unstable-builds), which needs no sign-in, keeps its
+attestation, also once the next build replaced it.
 
 Pushing a `v*` tag on `main` runs CI and publishes a release with
 `SHA256SUMS` and build provenance, which `gh attestation verify` checks,
@@ -98,12 +100,15 @@ The release notes:
   reference, the routes and names pages, the code signing and privacy policies
   on GitHub, give the SHA-256 of the GeoNames `cities500.zip` that
   `places.bin.gz` was made of, and list what GitHub generates from the
-  pull requests merged since the last release, except Dependabot's:
-  their titles.
+  pull requests merged since the last release, the newest tag like
+  `v1.2.0` before it, except Dependabot's: their titles.
 - **For notes users can read**, publish a release on GitHub's page, which
   also makes the tag on `main`, or save a draft for the tag before
-  pushing it. The `release` job runs without an approval on GitHub, as
-  soon as the zip is built. With signing set up, the zip is built only
+  pushing it. With **Generate release notes** there, pick the `v*` tag
+  before as the previous tag: left to choose, GitHub may take an
+  `unstable-*` tag, often on the very commit, see
+  [Unstable builds](#unstable-builds). The `release` job runs without an
+  approval on GitHub, as soon as the zip is built. With signing set up, the zip is built only
   after the exe's signing request is approved in SignPath, which the
   `sign` job waits up to an hour for.
 - **A draft**: the `release` job uploads the assets to it, replacing any
@@ -132,6 +137,97 @@ may format some files anew: run `make format` and push that to
 Dependabot's pull request. GitHub turns off scheduled workflows after 60
 days without activity in the repository; re-enable the weekly `ci` run in
 the Actions tab if it was.
+
+## Unstable builds
+
+Once `ci` passed for a push to `main`, the `unstable` workflow publishes
+the zip of `main`'s newest commit as a pre-release, which anyone, and the
+app's updates once it has them, can download without signing in to
+GitHub, as a run's artifacts need. Nobody tried these builds in the sim:
+they are untested.
+
+What it publishes, which the app's updates may rely on:
+
+- **The unstable build** is, of the releases
+  `GET /repos/saschagrunert/skydemon-connect/releases` lists whose tag
+  starts with `unstable-` and that are pre-releases, the complete one
+  (see below) of the highest version, as the plugin's updates order
+  versions: by the `v*` tag's numbers and pre-release, as semantic
+  versioning does, then by the commits since it; not by the list's order
+  or dates. There may be none, before the first publish or once deleted
+  by hand: then there is nothing to update to. Without signing in,
+  GitHub allows 60 requests an hour from an IP address, shared by all
+  that use it: check rarely, with one request a check. Being a pre-release, it is never
+  GitHub's latest release (`releases/latest`), which stays the newest
+  `v*` release.
+- **Its tag** is `unstable-<version>`, made at the commit the zip was
+  built of and never moved. The version is
+  `git describe --tags --match 'v[0-9]*' --long` of the commit, e.g.
+  `v0.6.1-3-g1a2b3c4`, also on a tagged commit (`v0.7.0-0-g…`). The exe
+  in the zip has that version, which `-version` prints. **Its title** is
+  `Unstable <version>`.
+- **Its assets** are `SkyDemonConnect-<version>.zip`, the zip `ci`'s
+  `bundle` job built, as a release's but for the version (the exe,
+  `SimConnect.dll`, `places.bin.gz`, the docs, `NOTICE.md`…), and
+  `SHA256SUMS`, with the zip's SHA-256 and name on its one line, which is
+  what tells the zip's name and so the version.
+- **Its notes** give the commit's SHA and subject, the URL of the `ci`
+  run and a warning that this is an untested build of `main`.
+- **Replacing it**: each publish makes a new tag and release, with both
+  assets uploaded before it is published, and only then deletes the
+  unstable releases before and their tags. For those seconds, or after a
+  run that failed in between, two may be out. A complete one has both
+  assets and the zip that `SHA256SUMS` names; check the zip against it.
+- **Build provenance**, which
+  `gh attestation verify SkyDemonConnect-<version>.zip -R saschagrunert/skydemon-connect --signer-workflow saschagrunert/skydemon-connect/.github/workflows/unstable.yml --source-ref refs/heads/main --source-digest <commit>`
+  checks, also once the release is gone, with the commit's full SHA from
+  the notes, which starts with the hex after the `g` of the version: the
+  attestation names the commit the workflow ran at, and it publishes
+  the zip of that commit only. It names the `unstable` workflow, which
+  publishes the zip, not `ci`'s run, which built it. The README's command
+  for releases, with `release.yml` and the version's tag, takes no
+  unstable zip.
+
+The workflow runs once `ci` completed, through `workflow_run`, and goes
+on only for a `ci` run of a push to this repository's `main` in which
+every job passed or was skipped, the DLL's test too when it ran: not for
+the weekly run, one on demand, pull requests or forks. It builds
+nothing, and goes on only while `main` is still at the commit it was
+when that `ci` run completed, which the build provenance names: once
+`main` moved on, the run for the newer commit follows. Unless a complete
+unstable release of that commit is out already, it looks up the commit's
+`ci` run, checks that it is a push to `main` of this repository and
+passed, downloads the zip and `SHA256SUMS` that run's `bundle` job
+uploaded, checks that the zip's name is of that commit and its SHA-256
+the one in `SHA256SUMS`, attests it, makes the tag and publishes the
+release. Then it deletes the other unstable releases and tags, also
+when the commit was out already, so that a run that failed there is made
+up for. Its runs go one at a time, and GitHub cancels those waiting but
+the newest: so each run publishes `main`'s newest commit, rather than
+the one it was started for. The zip is trusted as far as `ci`'s run is:
+any of its jobs, e.g. one whose tool was compromised, could upload
+artifacts of those names first, as for the release workflow's.
+
+When `main`'s newest commit fails `ci`, nothing is published for it, and
+the unstable build stays the last one published, which may be older than
+the last commit that passed `ci`: a commit that passed after `main` moved
+on is never published. A run that fails, e.g. as GitHub refuses the tag
+or the release, publishes nothing new, leaves the unstable build as it
+was, and shows red. To publish once more, e.g. after a flaky failure,
+re-run `ci`'s failed jobs, or the failed `unstable` run, of `main`'s
+newest commit: while `main` is still there, it publishes it, taking the
+tag a failed run made, and replacing a release it left incomplete.
+
+The "release tags" ruleset covers `v*` tags only, so the workflow's
+token may make and delete the `unstable-*` tags. It is unverified on
+GitHub whether that token, which may not change workflows, may make a
+tag at a commit of `main` that changed one: a tag at a commit `main`
+already has, and never moved, should not count as such a change. Keep
+immutable releases off, which may keep the old tags from being deleted.
+Clones keep the `unstable-*` tags they fetched:
+`git fetch --prune --prune-tags` drops the ones deleted. The Makefile
+and `ci` name builds by `v*` tags only, so that no `unstable-*` tag ever
+names one, and the release workflow's notes start at a `v*` tag.
 
 ## Signing
 

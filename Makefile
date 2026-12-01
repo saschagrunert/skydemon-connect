@@ -55,7 +55,9 @@ SHELLCHECK_SHA256_windows_arm64 = $(SHELLCHECK_SHA256_windows_amd64)
 
 BUILD_DIR := build
 BINARY := $(BUILD_DIR)/SkyDemonConnect.exe
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# Of v* tags only: the tags unstable-<version>, see
+# .github/workflows/unstable.yml, aren't versions.
+VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
 BUNDLE := $(BUILD_DIR)/SkyDemonConnect-$(VERSION).zip
 
 # The MSFS 2024 SDK whose SimConnect.dll the release zip ships. To bump,

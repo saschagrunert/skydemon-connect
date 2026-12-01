@@ -61,6 +61,11 @@ Which simulators, SkyDemon devices and aircraft work: see
 8. To have MSFS start and stop it, tick **Start with MSFS** in the tray
    menu.
 
+The newest commit on `main` is also published once it passed CI, as an
+`unstable-…` pre-release under
+[releases](https://github.com/saschagrunert/skydemon-connect/releases):
+untested, for trying what's coming, not for flying.
+
 ### Windows warnings
 
 - **Not signed yet**: `SkyDemonConnect.exe` has no code signature, so its
