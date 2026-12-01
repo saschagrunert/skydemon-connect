@@ -33,6 +33,10 @@ const (
 	// tooLargeFor is how long a country of more than maxPages pages isn't
 	// asked for again: it would be as large again soon.
 	tooLargeFor = 24 * time.Hour
+	// maxTimeouts is how many requests in a row may time out before the
+	// rest wait for the next try: a link that hangs would hold each for
+	// the client's timeout.
+	maxTimeouts = 2
 )
 
 // kind is what a point is looked up as.
@@ -250,22 +254,32 @@ func (n *Namer) Names(
 }
 
 // fetchAll is the items of needs, by endpoint, see fetch, asked for with
-// app until ctx is done or one stops the requests, see stops, and the
-// requests' errors. One country failing otherwise, e.g. one openAIP
-// doesn't take, doesn't keep the others from being asked for.
+// app until ctx or app is done, one stops the requests, see stops, or
+// maxTimeouts in a row timed out, and the requests' errors. One country
+// failing otherwise, e.g. one openAIP doesn't take or by a request's
+// timeout, doesn't keep the others from being asked for.
 func (n *Namer) fetchAll(app, ctx context.Context, needs []need) (map[Endpoint][]Item, error) {
 	items := map[Endpoint][]Item{}
 
 	var (
-		failed  []error
-		stopped bool
+		failed   []error
+		stopped  bool
+		timeouts int
 	)
 
 	for _, want := range needs {
 		got, err := n.fetch(app, want, stopped || ctx.Err() != nil)
+
+		timeouts++
+		if !timedOut(err) {
+			timeouts = 0
+		}
+
 		if err != nil {
 			failed = throttle.AppendNew(failed, err)
-			stopped = stopped || stops(err)
+			// A request's own timeout is a context.DeadlineExceeded too:
+			// only app done stops the others, or a few in a row.
+			stopped = stopped || stops(err) || app.Err() != nil || timeouts >= maxTimeouts
 		}
 
 		items[want.ep] = append(items[want.ep], got...)
@@ -274,12 +288,18 @@ func (n *Namer) fetchAll(app, ctx context.Context, needs []need) (map[Endpoint][
 	return items, errors.Join(failed...)
 }
 
-// stops reports whether err stops the requests: a back-off, or app done.
+// timedOut reports whether err is of a request that timed out.
+func timedOut(err error) bool {
+	var timeout interface{ Timeout() bool }
+
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout()
+}
+
+// stops reports whether err, a back-off, stops the requests.
 func stops(err error) bool {
 	var rate *RateLimitError
 
-	return errors.Is(err, ErrAuth) || errors.Is(err, ErrBlocked) || errors.As(err, &rate) ||
-		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	return errors.Is(err, ErrAuth) || errors.Is(err, ErrBlocked) || errors.As(err, &rate)
 }
 
 // needsOf is the countries' items of each endpoint that points need, or

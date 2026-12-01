@@ -44,13 +44,19 @@ const (
 )
 
 // NearestAirport is the airport nearest to lat, lon within
-// AerodromeMatchM: the sim's airport that SkyDemon's aerodrome there is.
-func NearestAirport(airports []Airport, lat, lon float64) (Airport, bool) {
+// AerodromeMatchM whose code takes: the sim's airport that SkyDemon's
+// aerodrome there is. One nearer whose code doesn't, e.g. a heliport's
+// DE-0123 by an airport, leaves the airport its match.
+func NearestAirport(
+	airports []Airport,
+	lat, lon float64,
+	takes func(ident string) bool,
+) (Airport, bool) {
 	best, bestM := Airport{Ident: "", Lat: 0, Lon: 0}, math.Inf(1)
 
 	for _, a := range airports {
 		// Far ones go without the trigonometry.
-		if math.Abs(a.Lat-lat) > nearDeg {
+		if math.Abs(a.Lat-lat) > nearDeg || !takes(a.Ident) {
 			continue
 		}
 

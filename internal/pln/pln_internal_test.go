@@ -33,17 +33,19 @@ func TestUserNumber(t *testing.T) {
 	}
 }
 
-// A name's ident goes first, with a digit where it is taken; the others
-// are numbered by kind past the idents taken, as the G1000 plugin's.
+// A name's ident goes first, with a digit where it is taken, also by an
+// airport of the plan; the others are numbered by kind past the idents
+// taken, as the G1000 plugin's.
 func TestUserIdents(t *testing.T) {
 	t.Parallel()
 
 	got, err := userIdents(
-		[]string{"VRP", "", "VRP", "VRP", "TWN", "VRP", "WPT", "VRP"},
-		[]string{"VRP01", "EDKB", "E", "E", "ABCDE", "ABCDE", "", "bad"},
+		[]string{"VRP", "", "VRP", "VRP", "TWN", "VRP", "WPT", "VRP", "AD"},
+		[]string{"VRP01", "EDKB", "E", "E", "ABCDE", "ABCDE", "", "bad", "EDKB"},
+		[]string{"EDKB"},
 	)
 
-	want := []string{"VRP01", "", "E", "E2", "ABCDE", "ABCD2", "WPT01", "VRP02"}
+	want := []string{"VRP01", "", "E", "E2", "ABCDE", "ABCD2", "WPT01", "VRP02", "EDKB2"}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("%q, %v, want %q", got, err, want)
 	}
@@ -53,12 +55,12 @@ func TestUserIdents(t *testing.T) {
 		many[i] = "WPT"
 	}
 
-	_, err = userIdents(many, make([]string, len(many)))
+	_, err = userIdents(many, make([]string, len(many)), nil)
 	if err == nil {
 		t.Error("too many: no error")
 	}
 
-	got, err = userIdents(many[1:], make([]string, maxUser))
+	got, err = userIdents(many[1:], make([]string, maxUser), nil)
 	if err != nil || got[maxUser-1] != "WPTZZ" {
 		t.Errorf("as many as can be: %v", err)
 	}

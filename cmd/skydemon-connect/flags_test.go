@@ -91,6 +91,7 @@ func TestInstanceWaitTold(t *testing.T) {
 
 	secs := strconv.Itoa(int(instanceWait / time.Second))
 	other := strconv.Itoa(int(startWait / time.Second))
+	takeOver := strconv.Itoa(int(takeOverWait / time.Second))
 
 	_, usage, _ := parseFlags([]string{"-help"})
 	if want := "wait up to " + secs + " s for another copy"; !strings.Contains(
@@ -102,6 +103,7 @@ func TestInstanceWaitTold(t *testing.T) {
 		"docs/reference.md": {
 			"waits up to " + secs + " seconds for one still ending",
 			"Any other start waits up to " + other + " seconds",
+			"then waits up to " + takeOver + " seconds for it",
 		},
 		"README.md": {
 			"still running after " + secs + " seconds",

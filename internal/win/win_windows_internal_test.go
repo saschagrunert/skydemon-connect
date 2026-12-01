@@ -12,6 +12,22 @@ import (
 	"unsafe"
 )
 
+// This process's elevation reads the same by its own handle and by its
+// PID, as another's is read; a PID of none is an error.
+func TestElevated(t *testing.T) {
+	t.Parallel()
+
+	elevated, err := ProcessElevated(uint32(os.Getpid()))
+	if err != nil || elevated != Elevated() {
+		t.Errorf("by PID %v, %v; by handle %v", elevated, err, Elevated())
+	}
+
+	_, err = ProcessElevated(0)
+	if err == nil {
+		t.Error("PID 0: no error")
+	}
+}
+
 func TestAlreadyRunning(t *testing.T) {
 	t.Parallel()
 

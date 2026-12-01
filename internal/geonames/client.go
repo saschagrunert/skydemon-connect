@@ -1,6 +1,7 @@
 package geonames
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
 	"fmt"
@@ -51,7 +52,7 @@ const (
 var (
 	// ErrNoCountry: GeoNames has no dump of the country (404).
 	ErrNoCountry = errors.New("GeoNames has no list of the country")
-	// ErrUnusable: the dump came, but too large, or not a zip of its
+	// ErrUnusable: the dump came, but too large, or a zip without its
 	// places.
 	ErrUnusable = errors.New("GeoNames' list can't be used")
 	// errBackOff: GeoNames refused the request or said too many came;
@@ -128,8 +129,8 @@ func httpsOnly(req *http.Request, via []*http.Request) error {
 // alpha-2 code, from GeoNames' dump of it, e.g. AT.zip: downloaded into a
 // file in dir, "" for the system's temporary folder, which goes once
 // read. A dump that came but can't be used is ErrUnusable. After a
-// refusal or a 429 it asks nothing for a while, returning that error
-// meanwhile.
+// refusal or a 429, or a download that broke off or isn't a whole zip, it
+// asks nothing for a while, returning that error meanwhile.
 func (c *Client) Country(ctx context.Context, country, dir string) (Dump, error) {
 	if !places.IsCountry(country) {
 		return Dump{}, fmt.Errorf("GeoNames %q: %w", country, ErrNoCountry)
@@ -155,8 +156,10 @@ func (c *Client) Country(ctx context.Context, country, dir string) (Dump, error)
 
 	dump, err := ReadZip(path, country)
 	if err != nil {
-		return Dump{}, fmt.Errorf("GeoNames %s: %w: %w", country, ErrUnusable, err)
+		return Dump{}, c.backOff(fmt.Errorf("GeoNames %s: %w", country, c.zipErr(err)))
 	}
+
+	c.slow = 0
 
 	return dump, nil
 }
@@ -164,13 +167,28 @@ func (c *Client) Country(ctx context.Context, country, dir string) (Dump, error)
 // Backoff is how long the client asks nothing more, 0 when it asks.
 func (c *Client) Backoff() time.Duration { return c.gate.Backoff() }
 
+// zipErr is err of ReadZip, as Country returns it: one that isn't a
+// whole zip, e.g. a captive portal's page or an answer cut short, is as a
+// download that broke off, see downloaded; any other, e.g. a list too
+// large, a zip without it or one that can't be read here, can't be used.
+func (c *Client) zipErr(err error) error {
+	if !errors.Is(err, zip.ErrFormat) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		c.slow = 0
+
+		return fmt.Errorf("%w: %w", ErrUnusable, err)
+	}
+
+	c.slow = min(max(slowGrows*c.slow, slowBackoff), maxSlowBackoff)
+
+	return &waitError{why: "no whole zip: " + err.Error(), wait: c.slow}
+}
+
 // downloaded is err of a download, as Country returns it: one too large
 // can't be used, and one that broke off or took too long, unless ctx is
-// done, makes the client wait, see slowBackoff; one that came ends that.
+// done, makes the client wait, see slowBackoff; one whose zip is read,
+// see Country, ends that.
 func (c *Client) downloaded(ctx context.Context, err error) error {
 	switch {
-	case err == nil:
-		c.slow = 0
 	case errors.Is(err, fileio.ErrTooBig):
 		err = fmt.Errorf("%w: %w", ErrUnusable, err)
 	case ctx.Err() == nil && errors.Is(err, errUnwritten):

@@ -101,6 +101,8 @@ func Waypoints(r *route.Route, airports []position.Airport) ([]Waypoint, error) 
 	prefixes := make([]string, len(r.Points))
 	names := make([]string, len(r.Points))
 
+	var taken []string
+
 	for i, p := range r.Points {
 		out[i] = Waypoint{
 			Lat: p.Lat, Lon: p.Lon, AltFt: p.LevelFt, Aerodrome: p.Aerodrome, Name: p.Name,
@@ -109,6 +111,7 @@ func Waypoints(r *route.Route, airports []position.Airport) ([]Waypoint, error) 
 
 		if id, ok := airportAt(p, airports); ok {
 			out[i].ID, out[i].Airport = id, true
+			taken = append(taken, id)
 
 			continue
 		}
@@ -116,7 +119,7 @@ func Waypoints(r *route.Route, airports []position.Airport) ([]Waypoint, error) 
 		prefixes[i] = prefixOf(p)
 	}
 
-	ids, err := userIdents(prefixes, names)
+	ids, err := userIdents(prefixes, names, taken)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +142,7 @@ func airportAt(p route.Point, airports []position.Airport) (string, bool) {
 		return "", false
 	}
 
-	if a, ok := position.NearestAirport(airports, p.Lat, p.Lon); ok && position.IsIdent(a.Ident) {
+	if a, ok := position.NearestAirport(airports, p.Lat, p.Lon, position.IsIdent); ok {
 		return a.Ident, true
 	}
 
@@ -231,10 +234,13 @@ func namedIdent(id string, used map[string]bool) string {
 // userIdents are the idents of the user waypoints of a route's points,
 // "" for a point without a prefix: the ident of its name in names, see
 // namedIdent, else its prefix numbered by kind along the route, past
-// those taken, as the G1000 plugin's userIdents. errTooMany for a kind
-// beyond maxUser.
-func userIdents(prefixes, names []string) ([]string, error) {
-	used := map[string]bool{}
+// those taken, as the G1000 plugin's userIdents. Unlike there, the
+// plan's airports' codes in taken are taken too: a user waypoint of the
+// same ID would stand twice in the plan, while the G1000's user
+// waypoints have ICAOs of their own. errTooMany for a kind beyond
+// maxUser.
+func userIdents(prefixes, names, taken []string) ([]string, error) {
+	used := setOf(taken)
 	ids := make([]string, len(prefixes))
 
 	for i, prefix := range prefixes {
@@ -273,6 +279,16 @@ func userIdents(prefixes, names []string) ([]string, error) {
 	}
 
 	return ids, nil
+}
+
+// setOf is a set of ids.
+func setOf(ids []string) map[string]bool {
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+
+	return set
 }
 
 // Write is r as a .pln, at the cruising altitude cruiseFt, the route's

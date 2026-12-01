@@ -44,6 +44,11 @@ const (
 	instanceWait = routesWait + 5*time.Second
 	startWait    = shutdownWait + time.Second
 	instancePoll = 250 * time.Millisecond
+	// takeOverWait is how long a start that asked another copy to quit,
+	// see takeOver, waits for it: longer than instanceWait, as that copy
+	// may update the plugin as it ends, and MSFS would else be left with
+	// none.
+	takeOverWait = 30 * time.Second
 	// How often "auto" UDP targets and host names follow network changes
 	// (Wi-Fi reconnects, a laptop changing networks, a tablet's new
 	// address).
@@ -351,17 +356,35 @@ func closedMeanwhile(c *config, dirs ...string) bool {
 }
 
 // othersGone reports whether no other copy runs, as running tells,
-// waiting up to wait for one to end, and how long it waited: 0 when none
-// ran.
-func othersGone(running func() bool, wait time.Duration) (bool, time.Duration) {
+// waiting up to wait for one to end, how long it waited, 0 when none
+// ran, and whether it asked that one to quit: quit, unless nil, asks it
+// before the wait, see takeOver, which then lasts takeOverWait at least.
+func othersGone(running, quit func() bool, wait time.Duration) (bool, time.Duration, bool) {
 	if !running() {
-		return true, 0
+		return true, 0, false
+	}
+
+	asked := quit != nil && quit()
+	if asked {
+		wait = max(wait, takeOverWait)
 	}
 
 	start := time.Now()
 	ok := gone(running, wait, instancePoll, nil)
 
-	return ok, time.Since(start)
+	return ok, time.Since(start), asked
+}
+
+// takeOver is othersGone's quit: quit for a start by MSFS (auto) that
+// runs elevated, as MSFS runs as administrator then, which a copy running
+// unelevated, e.g. one started by hand, can't reach; nil, to wait only,
+// for any other start.
+func takeOver(auto bool, elevated, quit func() bool) func() bool {
+	if auto && elevated() {
+		return quit
+	}
+
+	return nil
 }
 
 // startWatched starts the feed from sim and routes, as startFeed; with
@@ -375,6 +398,11 @@ func startWatched(
 ) (*running, error) {
 	if c.prepared != nil {
 		l.Printf("startup: %v", c.prepared)
+	}
+
+	if c.askedOther {
+		l.Printf("startup: asked the copy running to quit: MSFS runs as administrator, " +
+			"and that copy doesn't, so it can't reach MSFS")
 	}
 
 	if c.waited > 0 {

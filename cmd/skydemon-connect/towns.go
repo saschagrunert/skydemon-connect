@@ -45,9 +45,19 @@ type townNames struct {
 // townNamer names the routes' towns from the places at path, and from
 // those of the towns' countries, fetched from GeoNames' dumps at base and
 // kept in dir, "" for none; nil without the places at path, so that the
-// towns keep their numbered idents and nothing is fetched. It logs once
-// which.
+// towns keep their numbered idents and nothing is fetched. It prunes what
+// is kept in dir either way, and logs once which.
 func townNamer(path, dir, base string, l *log.Logger) *townNames {
+	cache := ""
+	if dir != "" {
+		cache = filepath.Join(dir, geoNamesCache)
+	}
+
+	// Pruned also without the places, e.g. of an exe copied alone: the
+	// countries' kept would stay for good else.
+	kept := geonames.NewCache(cache)
+	kept.Prune()
+
 	if path == "" {
 		l.Printf("route: town names from GeoNames off: the exe's folder isn't known")
 
@@ -67,17 +77,9 @@ func townNamer(path, dir, base string, l *log.Logger) *townNames {
 		return nil
 	}
 
-	cache := ""
-	if dir != "" {
-		cache = filepath.Join(dir, geoNamesCache)
-	}
-
 	l.Printf("route: town names from GeoNames on: %d places of %s of %s, "+
 		"downloaded with SHA-256 %s, from %s; the places of the towns' countries are "+
 		"fetched from GeoNames as needed, by their codes", p.Len(), p.Source, p.Date, p.SHA256, path)
-
-	kept := geonames.NewCache(cache)
-	kept.Prune()
 
 	t := &towns{
 		namer: geonames.NewNamer(p, geonames.New(base, userAgent()), kept, l),

@@ -1,10 +1,14 @@
 package geonames
 
 import (
+	"archive/zip"
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -149,8 +153,9 @@ func TestCountry(t *testing.T) {
 	}
 }
 
-// A zip too large, by its length or its bytes, one that isn't one, and
-// a redirect to plain HTTP are errors, and leave no download.
+// A zip too large, by its length or its bytes, one without the text of
+// the places, and a redirect to plain HTTP are errors, and leave no
+// download.
 func TestCountryRefuses(t *testing.T) {
 	t.Parallel()
 
@@ -170,12 +175,12 @@ func TestCountryRefuses(t *testing.T) {
 
 			_, _ = w.Write(make([]byte, 2000))
 		}, fileio.ErrTooBig},
-		{"not a zip", func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte("<html>not a zip</html>"))
-		}, ErrUnusable},
 		{"no text", func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write(zipOf(t, "readme.txt", "none"))
 		}, ErrNoText},
+		{"unknown compression", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(rawZipOf(t, "AT.txt", 99))
+		}, zip.ErrAlgorithm},
 		{"redirect", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "http://example.invalid/AT.zip", http.StatusFound)
 		}, errNotHTTPS},
@@ -197,7 +202,7 @@ func TestCountryRefuses(t *testing.T) {
 
 			// What came, but can't be used, isn't fetched again soon.
 			unusable := errors.Is(tc.is, fileio.ErrTooBig) || errors.Is(tc.is, ErrNoText) ||
-				errors.Is(tc.is, ErrUnusable)
+				errors.Is(tc.is, zip.ErrAlgorithm)
 			if errors.Is(err, ErrUnusable) != unusable {
 				t.Errorf("unusable: %v", err)
 			}
@@ -211,6 +216,62 @@ func TestCountryRefuses(t *testing.T) {
 				t.Errorf("back-off %s", c.Backoff())
 			}
 		})
+	}
+}
+
+// rawZipOf is a zip of name, stored by method, e.g. one the reader has
+// no decompressor for.
+func rawZipOf(t *testing.T, name string, method uint16) []byte {
+	t.Helper()
+
+	var b bytes.Buffer
+
+	archive := zip.NewWriter(&b)
+
+	w, err := archive.CreateRaw(&zip.FileHeader{Name: name, Method: method})
+	if err == nil {
+		_, err = w.Write([]byte("places"))
+	}
+
+	if err == nil {
+		err = archive.Close()
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return b.Bytes()
+}
+
+// Only a zip that isn't whole, as of a download cut short or a web page,
+// makes the client wait, as after one that broke off; any other error of
+// reading it, e.g. a file locked by a virus scanner, makes the country's
+// list unusable, which waits for that country alone.
+func TestZipErr(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		err  error
+		wait bool
+	}{
+		{zip.ErrFormat, true},
+		{fmt.Errorf("AT.txt: read: %w", io.ErrUnexpectedEOF), true},
+		{zip.ErrAlgorithm, false},
+		{zip.ErrChecksum, false},
+		{fmt.Errorf("AT.txt: %w", fileio.ErrTooBig), false},
+		{fmt.Errorf("%w: more than 5", ErrTooMany), false},
+		{fmt.Errorf("AT.txt: read: %w", bufio.ErrTooLong), false},
+		{ErrNoText, false},
+		{fs.ErrPermission, false},
+	} {
+		c, _ := testClient(serve(t, http.NotFound))
+
+		err := c.zipErr(tc.err)
+		if errors.Is(err, errBackOff) != tc.wait || errors.Is(err, ErrUnusable) == tc.wait ||
+			!strings.Contains(err.Error(), tc.err.Error()) {
+			t.Errorf("%v: %v", tc.err, err)
+		}
 	}
 }
 
@@ -271,14 +332,16 @@ func TestCountryBacksOff(t *testing.T) {
 	}
 }
 
-// A download that breaks off, or takes too long, as on a slow link, makes
-// the client ask nothing for an hour, twice as long each time again, up
-// to a day; one that came starts that anew. One refused at once, as
-// offline, makes it wait for nothing.
+// A download that breaks off, or takes too long, as on a slow link, or
+// isn't a whole zip, e.g. a captive portal's page, makes the client ask
+// nothing for an hour, twice as long each time again, up to a day; one
+// that came starts that anew. One refused at once, as offline, makes it
+// wait for nothing.
 func TestCountrySlow(t *testing.T) {
 	t.Parallel()
 
-	var mode atomic.Int32 // 0 breaks off, 1 comes, 2 hangs
+	// 0 breaks off, 1 comes, 2 hangs, 3 is a web page, 4 is cut short.
+	var mode atomic.Int32
 
 	zipped := zipOf(t, "AT.txt", village("Moosbichl", 47.23456, 13.34567))
 	s := serve(t, func(w http.ResponseWriter, r *http.Request) {
@@ -294,6 +357,10 @@ func TestCountrySlow(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		case 1:
 			_, _ = w.Write(zipped)
+		case 3:
+			_, _ = w.Write([]byte("<html>Sign in to the Wi-Fi</html>"))
+		case 4:
+			_, _ = w.Write(zipped[:len(zipped)/2])
 		default:
 			select {
 			case <-r.Context().Done():
@@ -304,7 +371,9 @@ func TestCountrySlow(t *testing.T) {
 	c, clk := testClient(s)
 	dir := t.TempDir()
 
-	for _, want := range []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour} {
+	for i, want := range []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour} {
+		mode.Store([]int32{0, 3, 4}[i])
+
 		_, err := c.Country(t.Context(), "AT", dir)
 		if !errors.Is(err, errBackOff) || !stops(err) || c.Backoff() != want {
 			t.Fatalf("%v, back-off %s, not %s", err, c.Backoff(), want)

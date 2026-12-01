@@ -57,10 +57,12 @@ point: it gets its name [from SkyDemon](#names-of-your-user-waypoints).
 A point gets the name in full, a reporting point's with its
 airport's ICAO code, e.g. `ECHO (EDXY)`, and an ident of up to 5 letters
 and digits: the ICAO code, the navaid's identifier, or the name made
-short, e.g. `NOVEMBER 1` becomes `N1`, `Mühlwiese` `MUHLW`. The log lists
-each point named and how far openAIP's position was from SkyDemon's. The
-ICAO codes and the navaids' identifiers, not the idents made short, also
-go in [VATSIM's form](routes.md#filing-on-vatsim) and
+short, e.g. `NOVEMBER 1` becomes `N1`, `ECHO 2A` `E2A`, `Mühlwiese`
+`MUHLW`: words of the spelling alphabet become their letters only in a
+name of no others but numbers. The log lists each point named and how
+far openAIP's position was from SkyDemon's. The ICAO codes and the
+navaids' identifiers, not the idents made short, also go in
+[VATSIM's form](routes.md#filing-on-vatsim) and
 [SimBrief's page](routes.md#planning-in-simbrief).
 
 In the G1000, the G3000 and the G3X Touch, a point the sim has no
@@ -174,9 +176,10 @@ either.
 The names come as the route is read, with its first answer, also without
 an openAIP key, and don't make it a new route. A town gets GeoNames' name
 in full, made one line of at most 40 characters as openAIP's names are,
-and an ident made short alike, a word of the spelling alphabet to its
-letter too, e.g. `Mühlwiese an der Probe` becomes `MUHLW` and `Lima` `L`,
-which the G1000 and the EFB app take as they take
+and an ident made short alike, the words of the spelling alphabet to
+their letters too where the name has no others but numbers, e.g.
+`Mühlwiese an der Probe` becomes `MUHLW`, `Lima` `L` and `Victor Harbor`
+`VICTO`, which the G1000 and the EFB app take as they take
 [openAIP's](#names-from-openaip): the town's user waypoint is named by it,
 with a digit added where two would be the same. The ident is no official
 code, so [VATSIM's form](routes.md#filing-on-vatsim) and [SimBrief's
@@ -221,12 +224,13 @@ time, at most one request a second. After an error it tries again after
 GeoNames said too many requests came (429) after as long as it says, else
 15 minutes. After a request that timed out, as on a slow link (no
 connection or no answer within 30 seconds, or a download not done within
-15 minutes), or a download that broke off, it tries again after an hour,
-twice as long each time again, up to a day; a connection refused at once,
-as offline, is an error as above. After a download that can't be
-written, e.g. to a full disk, it tries again after an hour. A country
-GeoNames has no list of, or one that can't be used, e.g. larger than
-128 MiB, is asked for again a day later; that is noted while
+15 minutes), or a download that broke off or isn't a whole zip, e.g. a
+Wi-Fi's sign-in page, it tries again after an hour, twice as long each
+time again, up to a day; a connection refused at once, as offline, is an
+error as above. After a download that can't be written, e.g. to a full
+disk, it tries again after an hour. A country GeoNames has no list of,
+or one that can't be used, e.g. larger than 128 MiB or a zip without the
+country's places, is asked for again a day later; that is noted while
 SkyDemonConnect runs only, so after a restart it is asked for again.
 
 The lists are kept in `%LOCALAPPDATA%\SkyDemonConnect\geonames`, one file

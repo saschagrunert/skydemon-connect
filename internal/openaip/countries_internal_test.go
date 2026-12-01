@@ -3,6 +3,7 @@ package openaip
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -225,8 +226,8 @@ func TestNamesNoCountry(t *testing.T) {
 
 var errNoSuchCountry = errors.New("status 400")
 
-// One country failing doesn't keep the others from being asked for, but
-// a back-off stops the requests.
+// One country failing, also by a request's timeout, doesn't keep the
+// others from being asked for, but a back-off stops the requests.
 func TestNamesCountryFails(t *testing.T) {
 	t.Parallel()
 
@@ -238,6 +239,7 @@ func TestNamesCountryFails(t *testing.T) {
 		calls int
 	}{
 		{errNoSuchCountry, 5},
+		{fmt.Errorf("request: %w", context.DeadlineExceeded), 5},
 		{ErrBlocked, 2},
 	} {
 		l, out := testutil.Logger()
@@ -263,6 +265,24 @@ func TestNamesCountryFails(t *testing.T) {
 		if errors.Is(tc.err, errNoSuchCountry) {
 			checkNames(t, names[1:])
 		}
+	}
+}
+
+// Requests that time out, as on a link that hangs, stop the others after
+// two in a row, until the next try.
+func TestNamesTimeoutsStop(t *testing.T) {
+	t.Parallel()
+
+	timeout := fmt.Errorf("request: %w", context.DeadlineExceeded)
+	lister := &fakeLister{
+		mu: sync.Mutex{}, items: testItems(t), err: timeout, calls: 0, backoff: 0,
+		failFor: nil, onList: nil, asked: nil,
+	}
+	n := testNamer(lister, NewCache(t.TempDir()), testutil.Log(t))
+
+	_, retry := n.Names(t.Context(), t.Context(), testPoints())
+	if lister.calls != maxTimeouts || retry < throttle.MinRetry {
+		t.Errorf("%d requests %v, retry %s", lister.calls, lister.asked, retry)
 	}
 }
 

@@ -84,6 +84,9 @@ type config struct {
 	// as the feed starts.
 	prepared error
 	waited   time.Duration
+	// askedOther is whether the start asked another copy to quit, see
+	// takeOver, logged as the feed starts too.
+	askedOther bool
 	// msfs is MSFS with -auto, opened before the wait for another copy,
 	// so that MSFS closing meanwhile still ends this one; nil opens it as
 	// the feed starts.

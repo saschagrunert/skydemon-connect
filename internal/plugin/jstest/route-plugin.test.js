@@ -1750,6 +1750,46 @@ test("load: at the start, one v2 never finishes, a plan typed meanwhile is asked
   assert.equal(box.calls, 1);
 });
 
+test("load: at the start, one v2 done after its 3 min doesn't take a plan typed meanwhile as ours", async () => {
+  // v2's loader: the first load fills the flight plan, then finishes
+  // only after the G1000's 3 minutes.
+  const box = { calls: 0, finish: null };
+  const garminsdk = {
+    GarminPrimaryFlightPlanRouteLoader: class {
+      loadRoute() {
+        box.calls++;
+        box.fms.legs.length = 0;
+        box.fms.legs.push({ leg: { type: 1, fixIcao: "AED    EDAA " } });
+        return box.calls === 1
+          ? new Promise((resolve) => (box.finish = resolve))
+          : Promise.resolve(true);
+      }
+    },
+  };
+  const clock = timers();
+  const { scope, p, fms } = await g1000(AT_START, { clock, garminsdk });
+  box.fms = fms;
+  ownLoad(scope, p);
+  const asked = [];
+  p.ask = (route) => asked.push(route.id);
+  p.lastId = "r";
+  p.load(AIRPORTS_ROUTE, true);
+  await settle();
+  clock.tick(60000);
+  await settle();
+  assert.match(scope.screen.textContent, /trying again$/);
+  clock.tick(120000);
+  await settle();
+  // The pilot types a waypoint, then the load ends at last.
+  fms.legs.push({ leg: { type: 1, fixIcao: "WED    OTHER" } });
+  box.finish(true);
+  await settle();
+  p.lastId = "r";
+  await p.load(AIRPORTS_ROUTE, true);
+  assert.deepEqual(asked, ["r"]);
+  assert.equal(box.calls, 1);
+});
+
 test("load: at the start, one v1 threw midway is tried again without asking", async () => {
   const { scope, p, fms, inserted } = await g1000(AT_START);
   fms.legs.push({ leg: { type: 1, fixIcao: "AED    EDDP " } });

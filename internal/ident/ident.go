@@ -24,7 +24,8 @@ func Clean(s string) string { return OneLine(s, maxName) }
 
 // Of is the ident made from a name, Clean, "" for none: what is in
 // brackets is left out, letters are folded to A-Z, e.g. Ä to A, spelled
-// letters shortened, e.g. "NOVEMBER 1" to N1, and the rest cut to 5
+// letters shortened in a name of nothing else but numbers, e.g.
+// "NOVEMBER 1" to N1 but "Victor Harbor" to VICTO, and the rest cut to 5
 // characters, keeping a number at the end, e.g. "AUTOBAHN 3" to AUTO3.
 func Of(name string) string { return identOf(Clean(name)) }
 
@@ -81,9 +82,15 @@ func identOf(name string) string {
 	words := strings.FieldsFunc(s, func(r rune) bool { return !isIdentRune(r) })
 	spelled := strings.Fields(phonetic)
 
-	for i, w := range words {
-		if slices.Contains(spelled, w) {
-			words[i] = w[:1]
+	// Only a name of spelled letters and numbers is spelled, e.g.
+	// NOVEMBER 1 or ECHO 2A: Victor Harbor is a town.
+	isSpelled := func(w string) bool { return slices.Contains(spelled, w) || isNumber(w) }
+
+	if !slices.ContainsFunc(words, func(w string) bool { return !isSpelled(w) }) {
+		for i, w := range words {
+			if slices.Contains(spelled, w) {
+				words[i] = w[:1]
+			}
 		}
 	}
 
@@ -98,6 +105,21 @@ func identOf(name string) string {
 	}
 
 	return id[:maxIdent]
+}
+
+// isNumber reports whether w, a word of an ident's runes, is a number,
+// e.g. 12, or a short one with a letter after it, e.g. 2A.
+func isNumber(w string) bool {
+	const digits = "0123456789"
+
+	if strings.Trim(w, digits) == "" {
+		return true
+	}
+
+	n := len(w) - 1
+
+	return n >= 1 && n <= maxDigits && w[n] >= 'A' && w[n] <= 'Z' &&
+		strings.Trim(w[:n], digits) == ""
 }
 
 // dropBrackets is s without what is in round brackets.

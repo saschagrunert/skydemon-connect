@@ -287,8 +287,9 @@ func (w *Writer) again(n uint64) {
 
 // GFP is r as a Garmin flight plan, written as SkyDemon writes its own:
 // every point as F:, an aerodrome found among airports as its code and
-// position, every other point as its position alone. idents are the
-// airports found.
+// position, every other point as its position alone. Only a code of
+// letters and digits is taken, as identRE finds. idents are the airports
+// found.
 func GFP(r *route.Route, airports []position.Airport) (string, []string) {
 	parts := make([]string, 0, len(r.Points))
 
@@ -298,7 +299,7 @@ func GFP(r *route.Route, airports []position.Airport) (string, []string) {
 		pos := coord(p.Lat, latDegWidth, "N", "S") + coord(p.Lon, lonDegWidth, "E", "W")
 
 		if p.Aerodrome {
-			if a, ok := position.NearestAirport(airports, p.Lat, p.Lon); ok {
+			if a, ok := position.NearestAirport(airports, p.Lat, p.Lon, position.IsIdent); ok {
 				pos = a.Ident + "," + pos
 				idents = append(idents, a.Ident)
 			}

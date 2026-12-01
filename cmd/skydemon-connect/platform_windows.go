@@ -55,13 +55,17 @@ func run(c *config) int {
 		c.msfs = openMSFS()
 	}
 
-	ok, waited := othersGone(win.AlreadyRunning, wait)
+	// Started by an MSFS run as administrator, the copy running quits for
+	// this one, if it can't reach MSFS.
+	quit := takeOver(c.auto, win.Elevated, tray.QuitUnelevated)
+
+	ok, waited, asked := othersGone(win.AlreadyRunning, quit, wait)
 	if !ok {
 		switch {
 		case c.auto:
 			// Started by MSFS, so silently: a log of its own says why
 			// nothing happened.
-			logAlreadyRunning(exe, waited)
+			logAlreadyRunning(exe, waited, asked)
 		case len(os.Args) > 1:
 			win.ShowInfo("SkyDemonConnect is already running; quit it to start it with " +
 				"these options. " + tray.IconHint)
@@ -72,7 +76,7 @@ func run(c *config) int {
 		return 0
 	}
 
-	c.waited = waited
+	c.waited, c.askedOther = waited, asked
 
 	if closedMeanwhile(c, logDirs(exe)...) {
 		return 0
@@ -94,10 +98,16 @@ func run(c *config) int {
 }
 
 // logAlreadyRunning logs, to a log of this process's own, that another
-// copy still runs after waited, which an -auto start doesn't show.
-func logAlreadyRunning(exe string, waited time.Duration) {
-	logOwnf(logDirs(exe), "SkyDemonConnect %s: another copy is running after waiting %v; exiting",
-		version, waited.Round(time.Second))
+// copy still runs after waited, asked to quit or not, which an -auto
+// start doesn't show.
+func logAlreadyRunning(exe string, waited time.Duration, asked bool) {
+	other := "another copy"
+	if asked {
+		other += ", asked to quit as MSFS runs as administrator,"
+	}
+
+	logOwnf(logDirs(exe), "SkyDemonConnect %s: %s is running after waiting %v; exiting",
+		version, other, waited.Round(time.Second))
 }
 
 // notStarted tells why the app didn't start, text: in a box, or, started

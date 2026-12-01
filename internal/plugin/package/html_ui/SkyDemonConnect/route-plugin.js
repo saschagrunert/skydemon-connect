@@ -2519,7 +2519,11 @@
             ? loadV2(fms, route, plan, current, taken, this.avionics)
             : loadV1(fms, route, plan, current);
         left.loading = loading;
-        this.inLoader = within(loading, LOADER_MS).catch(() => {});
+        // Once LOADER_MS is up, the next load takes over, also from a
+        // plan this one may yet change: see leftBy.
+        this.inLoader = within(loading, LOADER_MS, () => {
+          run.taken = true;
+        }).catch(() => {});
         const ok = await within(loading, LOAD_MS, () => {
           run.late = true;
         });

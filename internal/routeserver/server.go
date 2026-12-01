@@ -212,12 +212,7 @@ func (s *Server) RunOn(ctx context.Context, addr string) error {
 
 	s.host = listener.Addr().String()
 
-	srv := &http.Server{
-		Handler:           s,
-		ReadHeaderTimeout: readHeaderTimeout,
-		WriteTimeout:      s.writeTimeout,
-		IdleTimeout:       idleTimeout,
-	}
+	srv := s.httpServer()
 
 	go func() {
 		<-ctx.Done()
@@ -321,6 +316,32 @@ func notFound(w http.ResponseWriter, reason string) {
 // the plugin's ID, and the log says so. Call it before serving.
 func (s *Server) SetUpdating(updating func() bool) {
 	s.updating = updating
+}
+
+// httpServer is the server RunOn serves with. net/http's own errors,
+// e.g. a handler's panic or a failed accept, whose lines start with
+// "http: ", go to the log: the GUI build has no stderr, where they would
+// go else.
+func (s *Server) httpServer() *http.Server {
+	return &http.Server{
+		Handler:           s,
+		ReadHeaderTimeout: readHeaderTimeout,
+		WriteTimeout:      s.writeTimeout,
+		IdleTimeout:       idleTimeout,
+		ErrorLog:          log.New(logWriter{log: s.log}, "", 0),
+	}
+}
+
+// logWriter writes what is written to log, after "route: ": a panic's
+// stack, written at once, gets it on its first line only.
+type logWriter struct {
+	log *log.Logger
+}
+
+func (w logWriter) Write(p []byte) (int, error) {
+	w.log.Print("route: " + strings.TrimSuffix(string(p), "\n"))
+
+	return len(p), nil
 }
 
 // accept reports whether r asks for the route, and answers it if not,
