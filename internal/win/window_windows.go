@@ -6,6 +6,7 @@ import "unsafe"
 
 // Window messages that both of the app's windows handle.
 const (
+	WMClose           = 0x0010
 	WMQueryEndSession = 0x0011
 	WMEndSession      = 0x0016
 )

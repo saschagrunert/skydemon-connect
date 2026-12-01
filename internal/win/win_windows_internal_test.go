@@ -5,8 +5,10 @@ package win
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -89,6 +91,7 @@ func TestProcsExist(t *testing.T) {
 		procDefWindowProcW, procGetMessageW, procDispatchMessageW,
 		procShellExecuteExW, procCoInitializeEx, procCoUninitialize,
 		procSetConsoleMode, procSHGetKnownFolderPath, procCoTaskMemFree,
+		procGetNamedSecurityInfoW,
 	} {
 		err := p.Find()
 		if err != nil {
@@ -107,13 +110,121 @@ func TestDocuments(t *testing.T) {
 	}
 }
 
+// A junction is a reparse point, its folder and the folder of this user's
+// it points to aren't; both are this user's, or the administrators' when
+// the test runs elevated, as on CI.
+func TestReparsePointAndOwner(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "Target")
+	link := filepath.Join(dir, "Junction")
+
+	err := os.Mkdir(target, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	//nolint:gosec // the test's own folders
+	out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, target).
+		CombinedOutput()
+	if err != nil {
+		t.Skipf("junctions can't be made: %v: %s", err, out)
+	}
+
+	for path, want := range map[string]bool{dir: false, target: false, link: true} {
+		got, err := IsReparsePoint(path)
+		if err != nil || got != want {
+			t.Errorf("%s: reparse point %v, %v; want %v", path, got, err, want)
+		}
+
+		trusted, err := TrustedOwner(path)
+		if err != nil || !trusted {
+			t.Errorf("%s: trusted %v, %v", path, trusted, err)
+		}
+	}
+
+	missing := filepath.Join(dir, "Missing")
+
+	_, err = IsReparsePoint(missing)
+	if err == nil {
+		t.Error("a reparse point missing: no error")
+	}
+
+	_, err = TrustedOwner(missing)
+	if err == nil {
+		t.Error("the owner of none: no error")
+	}
+}
+
+// This process's user has a SID, of the NT authority.
+func TestUserSID(t *testing.T) {
+	t.Parallel()
+
+	sid, err := userSID()
+	if err != nil || !strings.HasPrefix(sid, "S-1-5-") {
+		t.Errorf("SID %q, %v", sid, err)
+	}
+}
+
+// A path that can't be one, with a NUL, is an error, not a folder safe.
+func TestOwnerOfNoPath(t *testing.T) {
+	t.Parallel()
+
+	const bad = "C:\\a\x00b"
+
+	sid, err := ownerSID(bad)
+	if err == nil || sid != "" {
+		t.Errorf("owner %q, %v", sid, err)
+	}
+
+	trusted, err := TrustedOwner(bad)
+	if err == nil || trusted {
+		t.Errorf("trusted %v, %v", trusted, err)
+	}
+
+	link, err := IsReparsePoint(bad)
+	if err == nil || link {
+		t.Errorf("reparse point %v, %v", link, err)
+	}
+}
+
 // The session window can be created; the session end itself can't be
 // tested.
 func TestOnSessionEnd(t *testing.T) {
 	t.Parallel()
 
-	err := OnSessionEnd(func() { t.Error("called without a session end") })
+	err := OnSessionEnd(func() { t.Error("called without a session end") },
+		func() { t.Error("called without a close") })
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The session window's procedure lets the session end, calls fn as it
+// ends and closed on WM_CLOSE, e.g. from taskkill without /F, which it
+// handles itself, so that the window stays.
+func TestSessionProc(t *testing.T) {
+	t.Parallel()
+
+	var ended, closed int
+
+	proc := sessionProc(func() { ended++ }, func() { closed++ })
+
+	for _, step := range []struct {
+		message       uint32
+		wparam, want  uintptr
+		ended, closed int
+	}{
+		{WMQueryEndSession, 0, 1, 0, 0},
+		{WMEndSession, 0, 0, 0, 0}, // the session goes on
+		{WMEndSession, 1, 0, 1, 0},
+		{WMClose, 0, 0, 1, 1},
+	} {
+		if r := proc(0, step.message, step.wparam, 0); r != step.want ||
+			ended != step.ended || closed != step.closed {
+			t.Errorf("message %#x, wparam %d: returned %d, ended %d, closed %d times",
+				step.message, step.wparam, r, ended, closed)
+		}
 	}
 }

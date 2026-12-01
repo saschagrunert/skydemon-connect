@@ -68,6 +68,13 @@ release, so please check with the latest one.
   [Town names from GeoNames](docs/names.md#town-names-from-geonames).
 - With the TDS GTNXi installed, it writes the route to
   `%PROGRAMDATA%\TDS\GTNXi\FPL`, a folder other users of the PC can read.
+  When it runs as administrator, e.g. started by MSFS run as
+  administrator, or can't tell whether it does, it writes there only if,
+  checked before each write, no folder on the way is a link, such as a
+  junction, and the folders below `%PROGRAMDATA%` belong to
+  Administrators, SYSTEM or you, so that another user can't lead the file
+  elsewhere. A folder whose permissions let other users change it could
+  still be swapped between that check and the write.
 
 How to check that a download is the one this repository built is in the
 [README](README.md#checking-the-download).

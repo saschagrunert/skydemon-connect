@@ -79,6 +79,7 @@ func testImport(t *testing.T, user string, latest func() (*simbrief.Plan, error)
 	s := newSimBriefImport(&config{routes: routes}, l)
 	s.appDir = app
 	s.latest = func(context.Context, simbrief.User) (*simbrief.Plan, error) { return latest() }
+	s.docs = func() (string, error) { return docs, nil }
 
 	return s, routes, out
 }
@@ -352,5 +353,32 @@ func TestRoutesFolder(t *testing.T) {
 	dir, err = routesFolder(&config{})
 	if err == nil && !strings.HasSuffix(dir, filepath.Join("SkyDemon", "Routes")) {
 		t.Errorf("default: %q", dir)
+	}
+}
+
+// A write denied in SkyDemon's Routes folder in Documents, as
+// Controlled folder access does, says how to allow the app.
+func TestSimBriefImportBlocked(t *testing.T) {
+	t.Parallel()
+
+	if newSimBriefImport(&config{}, testutil.Log(t)).docs == nil {
+		t.Fatal("no Documents folder to tell")
+	}
+
+	s, routes, _ := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		return testSimBriefPlan(), nil
+	})
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	readOnly(t, routes)
+
+	text, isErr := s.now(t.Context())
+	if !isErr || !strings.HasPrefix(text, "Couldn't save the plan to SkyDemon's Routes folder: ") ||
+		!strings.HasSuffix(text, "."+blockedHint) {
+		t.Errorf("%q", text)
 	}
 }

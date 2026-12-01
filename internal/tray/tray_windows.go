@@ -168,6 +168,9 @@ type tray struct {
 	// e.g. after it failed with the icon there.
 	pending *balloonText
 	retried int
+	// problemShown is the problem whose balloon was shown last, "" when
+	// the last was another's; it is taken back once the problem is over.
+	problemShown string
 	// shownAt is when the last balloon was shown. restartDue: the plugin
 	// was installed while MSFS ran, and the balloon saying to restart
 	// MSFS waits for the others, see sayRestart.
@@ -555,7 +558,14 @@ func (t *tray) showIcon() {
 		ops = []uintptr{nimAdd, nimModify}
 	}
 
+	wasAdded := t.added
 	t.added = t.shell(ops[0], flags) || t.shell(ops[1], flags)
+
+	// Back, e.g. after Explorer restarted: a balloon pending gets its
+	// retries anew, at the new icon.
+	if t.added && !wasAdded {
+		t.retried = 0
+	}
 
 	switch {
 	case !t.added && !t.iconFailed:
@@ -576,9 +586,18 @@ const maxBalloonRetries = 3
 
 // showPending shows the balloon pending, if the icon is there: once it was
 // added, or after a balloon failed, at a later refresh, maxBalloonRetries
-// times at most.
+// times at most. After that it counts as gone, maybe shown all the same,
+// so that later balloons, e.g. the one saying to restart MSFS, which
+// waits for none to be pending, still show.
 func (t *tray) showPending() {
-	if !t.added || t.pending == nil || t.retried >= maxBalloonRetries {
+	if !t.added || t.pending == nil {
+		return
+	}
+
+	if t.retried >= maxBalloonRetries {
+		t.opts.Log.Printf("tray: balloon %q not shown, giving up", t.pending.title)
+		t.shown(*t.pending)
+
 		return
 	}
 
@@ -628,10 +647,37 @@ func (t *tray) refresh() {
 
 // dropStaleProblem forgets a queued problem balloon once st is no longer
 // that problem: one that is over by the time the icon is there isn't news.
+// One shown is taken back, as Windows may still hold it, e.g. during a
+// full-screen game or do not disturb, and show it once over.
 func (t *tray) dropStaleProblem(st feed.Status) {
-	if p := t.pending; p != nil && p.flags == niifError &&
-		(st.Kind != feed.Failed || st.Err != p.text) {
+	if p := t.pending; p != nil && p.flags == niifError && stale(st, p.text) {
 		t.pending = nil
+	}
+
+	if t.problemShown != "" && stale(st, t.problemShown) {
+		t.problemShown = ""
+		t.takeBack()
+	}
+}
+
+// stale reports whether st is no longer the feed failing with problem.
+func stale(st feed.Status, problem string) bool {
+	return st.Kind != feed.Failed || st.Err != problem
+}
+
+// takeBack removes the balloon shown, or held by Windows to show later:
+// a balloon without text, the documented way.
+func (t *tray) takeBack() {
+	if !t.added {
+		return
+	}
+
+	t.nid.InfoFlags = 0
+	copyUTF16(t.nid.InfoTitle[:], "")
+	copyUTF16(t.nid.Info[:], "")
+
+	if !t.shell(nimModify, nifInfo) {
+		t.opts.Log.Printf("tray: the problem's balloon couldn't be taken back")
 	}
 }
 
@@ -650,18 +696,30 @@ func (t *tray) balloon(title, text string, flags uint32) {
 	copyUTF16(t.nid.InfoTitle[:], title)
 	copyUTF16(t.nid.Info[:], text)
 
+	b := balloonText{title: title, text: text, flags: flags}
+
 	if t.added && t.shell(nimModify, nifInfo) {
-		t.pending, t.shownAt = nil, time.Now()
+		t.shown(b)
 
 		return
 	}
 
-	b := balloonText{title: title, text: text, flags: flags}
 	if t.pending == nil || *t.pending != b {
 		t.retried = 0
 	}
 
 	t.pending = &b
+}
+
+// shown notes b as shown, or maybe shown: nothing is pending, and a
+// problem's balloon is the one to take back once it is over.
+func (t *tray) shown(b balloonText) {
+	t.pending, t.shownAt = nil, time.Now()
+
+	t.problemShown = ""
+	if b.flags == niifError {
+		t.problemShown = b.text
+	}
 }
 
 // session handles Windows ending the session (logoff, shutdown): the

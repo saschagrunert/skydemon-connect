@@ -77,7 +77,7 @@ func (f *forms) saveMSFSPlan(dir func() (string, error)) (string, bool) {
 	if err != nil {
 		f.log.Printf("route: flight plan for MSFS: %v", err)
 
-		return msfsFailedText + sentence(err), true
+		return msfsFailedText + sentence(err) + blockedText(err, folder, f.docs), true
 	}
 
 	f.log.Printf("route: %q for MSFS as %s, %s", plan.Name, filepath.Join(folder, name),

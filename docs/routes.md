@@ -301,7 +301,10 @@ goes to its flight plan folder, `%PROGRAMDATA%\TDS\GTNXi\FPL`, as
 newest route, and again each time a route is saved. On the GTN, open the
 flight plan catalog and choose **Menu → Import → SKYDEMON**. If it isn't
 listed, restart the GTN: some versions read the folder only when they start.
-The plan has no altitudes: the GTN's format has none.
+The plan has no altitudes: the GTN's format has none. When it runs as
+administrator, SkyDemonConnect doesn't write into a folder another user
+could have redirected, see [SECURITY.md](../SECURITY.md), and the log
+says so (`route: GTN flight plan: not written as administrator`).
 
 Each of SkyDemon's aerodromes becomes the sim's airport within 1 NM, as
 for the G1000: the nearest one whose code is only letters and digits, so

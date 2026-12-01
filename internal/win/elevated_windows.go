@@ -14,14 +14,20 @@ const tokenElevation = 20
 // Elevated reports whether this process runs elevated, as administrator,
 // e.g. started by an MSFS run so; false where that can't be told.
 func Elevated() bool {
-	self, err := syscall.GetCurrentProcess()
-	if err != nil {
-		return false
-	}
-
-	elevated, err := handleElevated(self)
+	elevated, err := SelfElevated()
 
 	return err == nil && elevated
+}
+
+// SelfElevated reports whether this process runs elevated, or why that
+// can't be told.
+func SelfElevated() (bool, error) {
+	self, err := syscall.GetCurrentProcess()
+	if err != nil {
+		return false, fmt.Errorf("current process: %w", err)
+	}
+
+	return handleElevated(self)
 }
 
 // ProcessElevated reports whether process pid runs elevated.

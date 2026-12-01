@@ -23,9 +23,12 @@ var (
 // shut down. The console's control events don't do this: Windows doesn't
 // send logoff or shutdown to a process that loaded user32.dll, as
 // SimConnect.dll does. A hidden top-level window gets WM_ENDSESSION
-// instead; a message-only window wouldn't. It returns an error if that
-// window can't be created. Call it once.
-func OnSessionEnd(fn func()) error {
+// instead; a message-only window wouldn't. That window also gets
+// WM_CLOSE, e.g. from taskkill without /F: closed is called then, and
+// should only start the shutdown, as the window keeps serving the
+// session's end. It returns an error if that window can't be created.
+// Call it once.
+func OnSessionEnd(fn, closed func()) error {
 	errc := make(chan error, 1)
 
 	go func() {
@@ -33,7 +36,7 @@ func OnSessionEnd(fn func()) error {
 		// the process lives.
 		runtime.LockOSThread()
 
-		err := sessionWindow(fn)
+		err := sessionWindow(sessionProc(fn, closed))
 		errc <- err
 
 		if err != nil {
@@ -55,11 +58,15 @@ func OnSessionEnd(fn func()) error {
 	return <-errc
 }
 
-// sessionWindow creates the hidden window that calls fn on WM_ENDSESSION.
-func sessionWindow(fn func()) error {
+// sessionProc is the session window's procedure: it calls fn on
+// WM_ENDSESSION, and closed on WM_CLOSE, which would otherwise destroy
+// the window, ending the notice of the session's end.
+func sessionProc(
+	fn, closed func(),
+) func(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 	// message is a UINT: as a uint32, the undefined upper half of its
 	// 64-bit register is ignored, as in internal/tray.
-	proc := func(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
+	return func(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 		switch message {
 		case WMQueryEndSession:
 			return 1 // nothing to save: the session may end
@@ -69,13 +76,20 @@ func sessionWindow(fn func()) error {
 			}
 
 			return 0
+		case WMClose:
+			closed()
+
+			return 0
 		}
 
 		r, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wparam, lparam)
 
 		return r
 	}
+}
 
+// sessionWindow creates the hidden window whose procedure is proc.
+func sessionWindow(proc func(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr) error {
 	inst, _, _ := procGetModuleHandleW.Call(0)
 	cls := UTF16Ptr("SkyDemonConnectSession")
 

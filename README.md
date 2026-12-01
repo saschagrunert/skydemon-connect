@@ -71,6 +71,11 @@ Which simulators, SkyDemon devices and aircraft work: see
   [Checking the download](#checking-the-download), avoids that.
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
   only sends, and listens only for its route plugin and EFB app on this PC.
+- **Controlled folder access** may block **Save route for MSFS** and
+  **Import latest SimBrief plan**, which write into Documents: in Windows
+  Security, open Virus & threat protection → Manage ransomware
+  protection → Allow an app through Controlled folder access, and add
+  `SkyDemonConnect.exe`.
 
 > [!WARNING]
 > **Smart App Control** on Windows 11 blocks unsigned apps, so it blocks

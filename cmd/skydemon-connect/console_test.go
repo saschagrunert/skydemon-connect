@@ -84,15 +84,54 @@ func TestRunConsole(t *testing.T) {
 	})
 }
 
-// sessionEndOf is a sessionEnd that hands its fn to ends, if given, and
-// returns err.
-func sessionEndOf(ends chan<- func(), err error) func(func()) error {
-	return func(fn func()) error {
+// sessionEndOf is a sessionEnd that hands its end to ends and its close
+// to closes, each if given, and returns err.
+func sessionEndOf(ends, closes chan<- func(), err error) func(end, closed func()) error {
+	return func(end, closed func()) error {
 		if ends != nil {
-			ends <- fn
+			ends <- end
+		}
+
+		if closes != nil {
+			closes <- closed
 		}
 
 		return err
+	}
+}
+
+// A close, e.g. by taskkill without /F, stops the console as Ctrl+C does,
+// not as the session's end, and says so once.
+func TestUntilInterruptClose(t *testing.T) {
+	t.Parallel()
+
+	var out testutil.Buffer
+
+	closes := make(chan func(), 1)
+	sessionEnd := sessionEndOf(nil, closes, nil)
+
+	console := func(ctx context.Context) error {
+		<-ctx.Done()
+
+		if sessionEnding(ctx) || !errors.Is(context.Cause(ctx), context.Canceled) {
+			t.Errorf("stopped by %v", context.Cause(ctx))
+		}
+
+		return ctx.Err()
+	}
+
+	result := make(chan error, 1)
+
+	go func() { result <- untilInterrupt(&out, sessionEnd, console) }()
+
+	closed := <-closes
+	closed()
+	closed()
+
+	err := <-result
+	if !errors.Is(err, context.Canceled) ||
+		strings.Count(out.String(), "console: asked to close, stopping") != 1 {
+		t.Errorf("err %v, output %q", err, out.String())
 	}
 }
 
@@ -120,7 +159,7 @@ func TestUntilInterruptSessionEnd(t *testing.T) {
 
 	result := make(chan error, 1)
 
-	go func() { result <- untilInterrupt(&out, sessionEndOf(ends, nil), console) }()
+	go func() { result <- untilInterrupt(&out, sessionEndOf(ends, nil, nil), console) }()
 
 	(<-ends)()
 
@@ -145,7 +184,7 @@ func TestUntilInterruptNoSessionEnd(t *testing.T) {
 
 	err := untilInterrupt(
 		&out,
-		sessionEndOf(nil, errSim),
+		sessionEndOf(nil, nil, errSim),
 		func(context.Context) error { return nil },
 	)
 	if err != nil ||

@@ -44,16 +44,22 @@ type routeLinks struct {
 const routeCheck = 2 * time.Second
 
 // newGTN is the writer of flight plans for the TDS GTNXi installed below
-// programData, nil without one.
-func newGTN(programData string, l *log.Logger) *gtn.Writer {
+// programData, nil without one. check, unless nil, is asked before each
+// write whether the folder is safe to write to, see gtn.NewChecked.
+func newGTN(programData string, check func(dir string) error, l *log.Logger) *gtn.Writer {
 	dir := gtn.Folder(programData)
 	if dir == "" {
 		return nil
 	}
 
-	l.Printf("route: routes go to the TDS GTNXi too, as %s in %s", gtn.Name, dir)
+	checked := ""
+	if check != nil {
+		checked = ", its folder checked before each write as this copy runs as administrator"
+	}
 
-	return gtn.New(dir, l)
+	l.Printf("route: routes go to the TDS GTNXi too, as %s in %s%s", gtn.Name, dir, checked)
+
+	return gtn.NewChecked(dir, check, l)
 }
 
 const (

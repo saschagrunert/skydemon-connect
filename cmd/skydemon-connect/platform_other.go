@@ -28,9 +28,12 @@ func run(c *config) int {
 	return 0
 }
 
-// onSessionEnd has no session end to wait for outside Windows: SIGTERM
-// covers it.
-func onSessionEnd(func()) error { return nil }
+// onSessionEnd has no session end or close to wait for outside Windows:
+// SIGTERM covers both.
+func onSessionEnd(_, _ func()) error { return nil }
+
+// gtnCheck checks nothing outside Windows, where the TDS GTNXi isn't.
+func gtnCheck(string) func(string) error { return nil }
 
 // addrInUse reports whether err is of a port another program listens on.
 func addrInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }

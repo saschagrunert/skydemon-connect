@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
@@ -135,15 +136,36 @@ func addrInUse(err error) bool {
 	return errors.Is(err, syscall.Errno(wsaeAddrInUse))
 }
 
+// gtnCheck is gtnCheckOf for this process.
+func gtnCheck(programData string) func(string) error {
+	return gtnCheckOf(win.SelfElevated, programData)
+}
+
+// gtnCheckOf is, for a copy run as administrator, as elevated tells, or
+// one that can't tell, the check of the TDS GTNXi's folder below
+// programData before each write there, see gtn.CheckFolder; nil for any
+// other, which writes with its user's rights only.
+func gtnCheckOf(elevated func() (bool, error), programData string) func(string) error {
+	is, err := elevated()
+	if !is && err == nil {
+		return nil
+	}
+
+	return func(dir string) error {
+		return gtn.CheckFolder(programData, dir, win.IsReparsePoint, win.TrustedOwner)
+	}
+}
+
 // openMSFS opens MSFS, the parent process, for watching.
 func openMSFS() msfsProcess { return win.OpenMSFS() }
 
 // onSessionEnd calls fn at logoff or shutdown, before Windows ends the
-// process. Without it, which only a failing window leads to, the app is
-// ended as before: the sim's session times out, the COM port is closed by
-// Windows. It returns why it can't.
-func onSessionEnd(fn func()) error {
-	err := win.OnSessionEnd(fn)
+// process, and closed when the app is asked to close, e.g. by taskkill
+// without /F. Without it, which only a failing window leads to, the app
+// is ended as before: the sim's session times out, the COM port is
+// closed by Windows. It returns why it can't.
+func onSessionEnd(fn, closed func()) error {
+	err := win.OnSessionEnd(fn, closed)
 	if err != nil {
 		return fmt.Errorf("session end: %w", err)
 	}
