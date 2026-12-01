@@ -11,9 +11,9 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-  # The main module has no dependencies; the tools module pins govulncheck
-  # and go-winres. Its requirements are all indirect, as tool directives
-  # record them, so all dependency types are allowed.
+  # The main module has no dependencies; the tools module pins govulncheck,
+  # go-winres and actionlint. Its requirements are all indirect, as tool
+  # directives record them, so all dependency types are allowed.
   - package-ecosystem: gomod
     directory: /tools
     schedule:
@@ -24,4 +24,25 @@ updates:
       - dependency-type: all
     groups:
       tools:
+        patterns: ["*"]
+  # The node image of make format, lint-js and test-js, which the Makefile
+  # reads from tools/node/Containerfile: its tag and digest.
+  - package-ecosystem: docker
+    directory: /tools/node
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      node:
+        patterns: ["*"]
+  # ESLint, for make lint-js, with its dependencies, which the lock pins.
+  - package-ecosystem: npm
+    directory: /tools/js
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      eslint:
         patterns: ["*"]

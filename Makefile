@@ -8,21 +8,19 @@ export GOTOOLCHAIN := $(GOTOOLCHAIN)
 
 # golangci-lint ships as a binary, not as a Go tool dependency (its authors
 # advise against building it from source), so bump the version and the
-# checksums below by hand. govulncheck is pinned in tools/go.mod, which
-# Dependabot keeps current.
+# checksums below by hand. govulncheck and actionlint are pinned in
+# tools/go.mod, which Dependabot keeps current.
 GOLANGCI_LINT_VERSION = 2.15.0
 
 # Prettier, which formats the Markdown, YAML, JSON and the plugin's
 # JavaScript, has no binary releases: npx runs this version of the npm
-# package in the node image, which test-js can run node in as well,
-# pinned by the digest of its index. Bump both by hand; for the digest, see
-# `skopeo inspect --format '{{.Digest}}' docker://docker.io/library/node:<version>-slim`.
+# package in the node image, which test-js can run node in as well. Bump it
+# by hand. The image is pinned by the digest of its index in
+# tools/node/Containerfile, of which this takes the FROM line only, and
+# which Dependabot keeps current. ESLint and its dependencies are pinned in
+# tools/js/package-lock.json, see lint-js.
 PRETTIER_VERSION = 3.10.1
-# ESLint, which checks the plugin's JavaScript and its tests, the same way.
-ESLINT_VERSION = 10.15.0
-NODE_VERSION = 26.13.1
-NODE_DIGEST = sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc
-NODE_IMAGE = docker.io/library/node:$(NODE_VERSION)-slim@$(NODE_DIGEST)
+NODE_IMAGE := $(shell sed -n 's/^FROM //p' tools/node/Containerfile)
 CONTAINER_RUNTIME ?= podman
 
 # SHA-256 checksums for downloaded tools, named <TOOL>_SHA256_<os>_<arch>,
@@ -69,7 +67,10 @@ PLACES_SOURCES = $(patsubst $(shell sed -n 's/^module //p' go.mod)/%,%,$(shell \
 	-f '{{if not .Standard}}{{range .GoFiles}}{{$$.ImportPath}}/{{.}} {{end}}{{end}}' \
 	./internal/places/genplaces))
 
-LDFLAGS := -s -w -H windowsgui -X main.version=$(VERSION)
+# No build ID: Go derives it from the toolchain's own binaries too, so that
+# the same Go release built elsewhere, e.g. a distribution's, would give
+# another exe. Without it, the same commit and VERSION give the same exe.
+LDFLAGS := -s -w -H windowsgui -buildid= -X main.version=$(VERSION)
 
 # The exe's icon and version resource, which Explorer, SmartScreen, the
 # firewall prompt and Task Manager show. Windows wants a numeric file version:
@@ -163,28 +164,33 @@ $(BINARY): $(BUILD_DIR)/go-winres$(EXE)
 
 $(BUILD_DIR)/go-winres$(EXE): tools/go.mod tools/go.sum
 	@mkdir -p $(BUILD_DIR)
-	cd tools && $(HOST_GO) build -o ../$(BUILD_DIR)/go-winres$(EXE) github.com/tc-hib/go-winres
+	cd tools && $(HOST_GO) build -o $(abspath $(BUILD_DIR))/go-winres$(EXE) github.com/tc-hib/go-winres
 
 .PHONY: bundle
 bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK and the places (needs msiextract)
 
+# The files of the checkout that the zip ships, which ci.yml's changes job
+# takes from make bundle-files. Those in docs keep their folder, so that
+# the README's links to them work. docs/development.md is for developers
+# and stays out: the shipped pages link it on GitHub.
+BUNDLE_FILES = README.md docs/reference.md docs/routes.md docs/names.md LICENSE NOTICE.md
+
 # The entries get SOURCE_DATE_EPOCH, or else the commit's time, so the same
 # commit gives the same zip on the same day: places.bin.gz is of the day's
 # GeoNames data.
-# docs/reference.md, docs/routes.md and docs/names.md keep their folder,
-# so that the README's links to them work. docs/development.md is for
-# developers and stays out: the shipped pages link it on GitHub.
 # The SDK files are checked again, as they may come from an earlier build;
 # on a mismatch they are removed, to be extracted anew.
-$(BUNDLE): $(BINARY) $(SDK_DIR)/SimConnect.dll $(PLACES) README.md docs/reference.md docs/routes.md \
-		docs/names.md LICENSE NOTICE.md
+$(BUNDLE): $(BINARY) $(SDK_DIR)/SimConnect.dll $(PLACES) $(BUNDLE_FILES)
 	@( $(call check_sha256,$(SDK_DIR)/SimConnect.dll,$(SIMCONNECT_SHA256),keep) ) && \
 		( $(call check_sha256,$(SDK_DIR)/MSFS SDK EULA.pdf,$(EULA_SHA256),keep) ) || \
 		{ rm -f $(SDK_DIR)/SimConnect.dll "$(SDK_DIR)/MSFS SDK EULA.pdf"; exit 1; }
 	$(HOST_GO) run ./internal/zipfiles $@ "$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}" \
-		$(BINARY) $(SDK_DIR)/SimConnect.dll "$(SDK_DIR)/MSFS SDK EULA.pdf" $(PLACES) README.md \
-		docs/reference.md=docs/reference.md docs/routes.md=docs/routes.md \
-		docs/names.md=docs/names.md LICENSE NOTICE.md
+		$(BINARY) $(SDK_DIR)/SimConnect.dll "$(SDK_DIR)/MSFS SDK EULA.pdf" $(PLACES) \
+		$(foreach f,$(BUNDLE_FILES),$(if $(findstring /,$(f)),$(f)=$(f),$(f)))
+
+.PHONY: bundle-files
+bundle-files:
+	@printf '%s\n' $(BUNDLE_FILES)
 
 # The SDK installer is an MSI with external cabinets; msiextract unpacks
 # all of it, of which two files are kept.
@@ -315,11 +321,19 @@ verify-format: ## Verify the Markdown, YAML, JSON and JavaScript are formatted (
 format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs podman or CONTAINER_RUNTIME=docker)
 	$(PRETTIER_FILES) --write
 
-# ESLint runs as Prettier does, with eslint.config.mjs, which imports
-# nothing: npx brings ESLint alone.
-ESLINT = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:z -w /w $(PRETTIER_USER) \
-	-e NPM_CONFIG_UPDATE_NOTIFIER=false --entrypoint npx \
-	$(NODE_IMAGE) --yes eslint@$(ESLINT_VERSION) --max-warnings 0
+# ESLint runs in the node image as Prettier does, with eslint.config.mjs,
+# which imports nothing, and the packages of tools/js/package-lock.json,
+# which npm ci installs in the container, outside the checkout, without
+# their install scripts. The checkout is mounted read-only. Dependabot
+# keeps the lock current; made by hand, in tools/js, it takes releases a
+# week old, as Dependabot does:
+#   podman run --rm -v "$PWD":/w:z -w /w --entrypoint npm <NODE_IMAGE> \
+#     install --package-lock-only --ignore-scripts --before=<a week ago>
+ESLINT = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:ro,z -w /w $(PRETTIER_USER) \
+	-e NPM_CONFIG_UPDATE_NOTIFIER=false --entrypoint sh $(NODE_IMAGE) -c \
+	'mkdir /tmp/eslint && cp tools/js/package.json tools/js/package-lock.json /tmp/eslint && \
+	npm ci --prefix /tmp/eslint --ignore-scripts --no-audit --no-fund --loglevel=error && \
+	exec /tmp/eslint/node_modules/.bin/eslint --max-warnings 0 "$$@"' eslint
 
 .PHONY: lint-js
 lint-js: ## Check the plugin's JavaScript and its tests with ESLint (needs podman or CONTAINER_RUNTIME=docker)
@@ -338,7 +352,17 @@ govulncheck: $(BUILD_DIR)/govulncheck$(EXE) $(BUILD_DIR)/go-winres$(EXE) ## Chec
 # Built for the host: go tool would build it for GOOS=windows.
 $(BUILD_DIR)/govulncheck$(EXE): tools/go.mod tools/go.sum
 	@mkdir -p $(BUILD_DIR)
-	cd tools && $(HOST_GO) build -o ../$(BUILD_DIR)/govulncheck$(EXE) golang.org/x/vuln/cmd/govulncheck
+	cd tools && $(HOST_GO) build -o $(abspath $(BUILD_DIR))/govulncheck$(EXE) golang.org/x/vuln/cmd/govulncheck
+
+# The workflows, with the shellcheck on the PATH, if any, for their run
+# steps, as CI's runner has it.
+.PHONY: actionlint
+actionlint: $(BUILD_DIR)/actionlint$(EXE) ## Check the GitHub workflows with actionlint (and shellcheck, if found)
+	$(BUILD_DIR)/actionlint$(EXE)
+
+$(BUILD_DIR)/actionlint$(EXE): tools/go.mod tools/go.sum
+	@mkdir -p $(BUILD_DIR)
+	cd tools && $(HOST_GO) build -o $(abspath $(BUILD_DIR))/actionlint$(EXE) github.com/rhysd/actionlint/cmd/actionlint
 
 # CI's actions/setup-go exports GOTOOLCHAIN=local, which overrides the
 # Makefile's: the go it installed is checked to be go.mod's toolchain.

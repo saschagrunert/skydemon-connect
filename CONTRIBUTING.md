@@ -31,10 +31,11 @@ lists the targets and what each needs; `make help` lists all of them.
 The Makefile uses the Go of go.mod's `toolchain` line. The root module has
 no dependencies; please keep it that way. CI also checks spelling with
 [typos](https://github.com/crate-ci/typos) (`_typos.toml` holds the
-exceptions), audits the workflows with
-[zizmor](https://github.com/zizmorcore/zizmor) and runs the tests on
-Windows, which only a Windows machine or CI can do for the Windows-only
-code.
+exceptions), checks the workflows with
+[actionlint](https://github.com/rhysd/actionlint) (`make actionlint`),
+audits them with [zizmor](https://github.com/zizmorcore/zizmor) and runs
+the tests on Windows, which only a Windows machine or CI can do for the
+Windows-only code.
 
 ## Pull requests
 

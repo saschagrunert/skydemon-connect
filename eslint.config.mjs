@@ -1,7 +1,8 @@
 // ESLint's configuration for the plugin's JavaScript and its tests, see
-// make lint-js. npx runs ESLint without any package of the repository's,
-// so this imports nothing: the rules are those of eslint:recommended, by
-// name, and a few more the code follows.
+// make lint-js. ESLint, of tools/js, is installed outside the checkout,
+// where this can't import its packages, so it imports nothing: the rules
+// are those of eslint:recommended, by name, and a few more the code
+// follows.
 const rules = {
   // eslint:recommended
   "constructor-super": "error",
