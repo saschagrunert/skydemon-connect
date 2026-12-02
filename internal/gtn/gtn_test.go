@@ -54,6 +54,21 @@ func leipzigHolzdorf(t *testing.T) *route.Route {
 	return r
 }
 
+// fplDir is a new FPL folder, in a GTNXi folder of its own, for the user
+// waypoints.
+func fplDir(t *testing.T) string {
+	t.Helper()
+
+	dir := filepath.Join(t.TempDir(), "GTNXi", "FPL")
+
+	err := os.MkdirAll(dir, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return dir
+}
+
 // simAirports are the sim's airports of the route, a few hundred metres
 // from SkyDemon's positions, and two others nearby.
 func simAirports() []position.Airport {
@@ -109,7 +124,7 @@ func TestGFP(t *testing.T) {
 func TestWriter(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir := fplDir(t)
 
 	l, out := testutil.Logger()
 
@@ -161,7 +176,7 @@ func TestWriter(t *testing.T) {
 func TestWriterReplacesLink(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir := fplDir(t)
 	victim := filepath.Join(t.TempDir(), "victim.txt")
 
 	err := os.WriteFile(victim, []byte("keep"), 0o600)
@@ -203,7 +218,7 @@ func TestWriterFolderGone(t *testing.T) {
 func TestWriterChecked(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir := fplDir(t)
 	l, out := testutil.Logger()
 	checks := 0
 
@@ -229,7 +244,7 @@ func TestWriterChecked(t *testing.T) {
 func TestWriterForeignFile(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir := fplDir(t)
 	path := filepath.Join(dir, gtn.Name+".gfp")
 	l, out := testutil.Logger()
 	refuse, own := true, false
@@ -250,7 +265,7 @@ func TestWriterForeignFile(t *testing.T) {
 	}
 
 	w.SetOwnerCheck(func(p string) (bool, error) {
-		if p != path {
+		if p != path && p != filepath.Join(filepath.Dir(dir), gtn.WaypointsName) {
 			t.Errorf("checked %s", p)
 		}
 
@@ -385,7 +400,7 @@ func TestWriterRetries(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		dir := t.TempDir()
+		dir := fplDir(t)
 		path := filepath.Join(dir, gtn.Name+".gfp")
 
 		// A folder in its place: renaming the plan over it fails.
@@ -431,7 +446,7 @@ func TestWriterBacksOff(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		dir := t.TempDir()
+		dir := fplDir(t)
 		path := filepath.Join(dir, gtn.Name+".gfp")
 
 		err := os.Mkdir(path, 0o700)
@@ -507,7 +522,7 @@ func TestWriterFailureEndsWithPlan(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		dir := t.TempDir()
+		dir := fplDir(t)
 		path := filepath.Join(dir, gtn.Name+".gfp")
 
 		l, out := testutil.Logger()
@@ -558,7 +573,7 @@ func TestWriterClose(t *testing.T) {
 		time.Sleep(time.Minute)
 		synctest.Wait()
 
-		dir := t.TempDir()
+		dir := fplDir(t)
 		closed := gtn.New(dir, testutil.Log(t))
 		closed.Close()
 		closed.SetRoute(leipzigHolzdorf(t))
@@ -575,7 +590,7 @@ func TestWriterClose(t *testing.T) {
 func TestWriterKeepsCodes(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir := fplDir(t)
 	path := filepath.Join(dir, gtn.Name+".gfp")
 
 	err := os.WriteFile(path, []byte(exported), 0o600)
@@ -630,7 +645,7 @@ func manyAirports() []position.Airport {
 func TestWriterWholeListReplaces(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir := fplDir(t)
 	path := filepath.Join(dir, gtn.Name+".gfp")
 
 	err := os.WriteFile(path, []byte(exported), 0o600)
@@ -655,7 +670,7 @@ func TestWriterWholeListReplaces(t *testing.T) {
 func TestWriterWholeListAfterKept(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir := fplDir(t)
 	path := filepath.Join(dir, gtn.Name+".gfp")
 
 	err := os.WriteFile(path, []byte(exported), 0o600)
@@ -682,7 +697,7 @@ func TestWriterWholeListAfterKept(t *testing.T) {
 func TestWriterIgnoresLinkedPlan(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir := fplDir(t)
 	elsewhere := filepath.Join(t.TempDir(), "plan.gfp")
 
 	err := os.WriteFile(elsewhere, []byte(exported), 0o600)

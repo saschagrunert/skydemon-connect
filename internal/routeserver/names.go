@@ -21,12 +21,15 @@ type naming struct {
 	naming string
 }
 
-// namedRoute is the names of a route's points, by the route's ID, and
-// whether they are all it gets: not after an error, e.g. offline.
+// namedRoute is the names of a route's points, by the route's ID,
+// whether they are all it gets: not after an error, e.g. offline, and
+// whether the namer answered, with all or not: not for the names it kept,
+// see withKept.
 type namedRoute struct {
-	id    string
-	names []route.Name
-	done  bool
+	id       string
+	names    []route.Name
+	done     bool
+	answered bool
 }
 
 // SetNamer lets the server name routes' points with namers, each on its
@@ -236,13 +239,26 @@ func (s *Server) withKept(r *loaded) *loaded {
 	for i, n := range unnamed {
 		// Others may have come meanwhile, from NameRoutes.
 		if n.named.id != r.ID {
-			n.named = namedRoute{id: r.ID, names: kept[i], done: false}
+			n.named = namedRoute{id: r.ID, names: kept[i], done: false, answered: false}
 		}
 	}
 
 	s.src.route = withNames(s.src.route, s.namesLocked(r.ID))
 
 	return s.src.route
+}
+
+// namedLocked reports whether every namer answered for the route of ID
+// id, with all its names or not, e.g. offline: the names that come soon
+// came. True without namers; with mu held.
+func (s *Server) namedLocked(id string) bool {
+	for _, n := range s.namings {
+		if n.named.id != id || !n.named.answered {
+			return false
+		}
+	}
+
+	return true
 }
 
 // namesLocked are the names of the route of ID id, of the namers that
@@ -302,7 +318,7 @@ func (s *Server) setNames(n *naming, id string, names []route.Name, done bool) b
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	n.named = namedRoute{id: id, names: names, done: done}
+	n.named = namedRoute{id: id, names: names, done: done, answered: true}
 	if s.src.route == nil || s.src.route.ID != id {
 		return false
 	}

@@ -60,6 +60,18 @@ func OneLine(s string, n int) string {
 	return s
 }
 
+// Plain is name, Clean, in capitals A-Z and digits, its words apart by
+// single spaces, of at most n characters, for avionics that take no
+// other, e.g. the GTN's comments: letters are folded as Of folds them,
+// and every other character parts words, e.g. "Mühlwiese (EDXY)" is
+// "MUHLWIESE EDXY".
+func Plain(name string, n int) string {
+	words := strings.FieldsFunc(fold(strings.ToUpper(Clean(name))),
+		func(r rune) bool { return !isIdentRune(r) })
+
+	return OneLine(strings.Join(words, " "), n)
+}
+
 // Valid reports whether s can be an ident in the avionics, e.g. an
 // airport's ICAO code: 1 to 5 of A-Z and 0-9.
 func Valid(s string) bool { return ValidUpTo(s, maxIdent) }

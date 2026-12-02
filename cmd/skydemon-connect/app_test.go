@@ -652,14 +652,15 @@ func TestStartFeedRoutes(t *testing.T) {
 					t.Fatalf("-no-route %v: routes handed over, GTN %v", noRoute, links.gtn)
 				}
 
-				// The GTN's writer asks the input's check before writing.
-				links.gtn.SetRoute(&route.Route{
+				// The GTN's writer asks the input's check before writing,
+				// the plan and the user waypoints each.
+				links.gtn.SetNamedRoute(&route.Route{
 					Name:   "Test",
 					Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}},
-				})
+				}, true)
 
-				if n := checks.Load(); n != 1 {
-					t.Errorf("GTN folder checked %d times, want once", n)
+				if n := checks.Load(); n != 2 {
+					t.Errorf("GTN folder checked %d times, want twice", n)
 				}
 			default:
 				if !noRoute {
@@ -691,13 +692,13 @@ func TestStartFeedRoutesGTN(t *testing.T) {
 			<-ctx.Done()
 		}
 		routes := func(ctx context.Context, _ *config, links routeLinks, _ *log.Logger) {
-			links.gtn.SetRoute(&route.Route{
+			links.gtn.SetNamedRoute(&route.Route{
 				ID: "1", Name: "Treviso", LevelFt: 0, VFR: true,
 				Points: []route.Point{
 					{Lat: 45.6484, Lon: 12.1944, Aerodrome: true},
 					{Lat: 45.4, Lon: 11.85, Aerodrome: false},
 				},
-			})
+			}, true)
 			<-ctx.Done()
 			links.gtn.Close()
 		}

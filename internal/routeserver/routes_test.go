@@ -436,7 +436,7 @@ func TestSeveralRoutesWatch(t *testing.T) {
 
 	got := make(chan int, 10)
 
-	go s.Watch(ctx, time.Millisecond, func() bool { return true }, func(r *route.Route) {
+	go s.Watch(ctx, time.Millisecond, func() bool { return true }, func(r *route.Route, _ bool) {
 		got <- r.RouteNumber
 	})
 

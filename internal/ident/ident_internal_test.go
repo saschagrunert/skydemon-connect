@@ -151,3 +151,27 @@ func TestClean(t *testing.T) {
 		}
 	}
 }
+
+// Plain is capitals A-Z, digits and single spaces only, cut to n.
+func TestPlain(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		n    int
+		want string
+	}{
+		{"Mühlwiese (EDXY)", 40, "MUHLWIESE EDXY"},
+		{"Saint-Rémy, de Provence", 40, "SAINT REMY DE PROVENCE"},
+		{"Saint-Rémy, de Provence", 11, "SAINT REMY"},
+		{"  a\tb\r\nc ", 40, "A B C"},
+		{"Straße 2a", 40, "STRASSE 2A"},
+		{"\u6771\u4eac \u13e3 ,;", 40, ""},
+		{"Test 1", 3, "TES"},
+		{"", 5, ""},
+	} {
+		if got := Plain(tc.name, tc.n); got != tc.want {
+			t.Errorf("%q, %d: %q, want %q", tc.name, tc.n, got, tc.want)
+		}
+	}
+}

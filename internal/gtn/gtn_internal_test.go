@@ -77,3 +77,71 @@ func TestStaleRetry(t *testing.T) {
 		}
 	})
 }
+
+// A wait for the names stopped after it fired, as the names or another
+// route came while it waited for the lock, writes nothing once it runs.
+func TestStaleNamesWait(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "GTNXi", "FPL")
+
+		err := os.MkdirAll(dir, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r := &route.Route{
+			ID:     "1",
+			Name:   "Test",
+			Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}},
+		}
+
+		w := New(dir, testutil.Log(t))
+		defer w.Close()
+
+		w.SetNamedRoute(r, false)
+
+		w.mu.Lock()
+		stale := w.waits
+		w.mu.Unlock()
+
+		other := *r
+		other.ID = "2"
+		w.SetNamedRoute(&other, false)
+
+		w.waited(stale)
+
+		_, err = os.Stat(filepath.Join(filepath.Dir(dir), WaypointsName))
+		if !os.IsNotExist(err) || w.waitedOut {
+			t.Errorf("written by a stale wait: %v, %v", err, w.waitedOut)
+		}
+
+		// The names came: the wait, stopped too late, leaves it so.
+		w.mu.Lock()
+		current := w.waits
+		w.mu.Unlock()
+
+		w.SetNamedRoute(&other, true)
+		w.waited(current)
+
+		w.mu.Lock()
+		defer w.mu.Unlock()
+
+		if w.waitedOut {
+			t.Error("waited out once named")
+		}
+
+		// Closed: no wait left.
+		w.waitForNames()
+
+		pending := w.namesWait
+		w.mu.Unlock()
+		w.Close()
+		w.mu.Lock()
+
+		if pending == nil || w.namesWait != nil {
+			t.Errorf("wait %v, after Close %v", pending, w.namesWait)
+		}
+	})
+}

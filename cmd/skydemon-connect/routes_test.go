@@ -1285,7 +1285,9 @@ func TestGone(t *testing.T) {
 }
 
 // A copy run as administrator writes for the TDS GTNXi only while its
-// check finds the folder safe, asked before each write, and logs why not.
+// check finds the folder safe, asked before each write, of the plan into
+// FPL and of the user waypoints into GTNXi, and logs why not: the user
+// waypoints wait for the plan.
 func TestNewGTNChecked(t *testing.T) {
 	t.Parallel()
 
@@ -1320,25 +1322,31 @@ func TestNewGTNChecked(t *testing.T) {
 	defer w.Close()
 
 	plan := filepath.Join(fpl, gtn.Name+".gfp")
+	gtnxi := filepath.Dir(fpl)
+	waypoints := filepath.Join(gtnxi, gtn.WaypointsName)
 
-	w.SetRoute(
+	w.SetNamedRoute(
 		&route.Route{Name: "Safe", Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}}},
+		true,
 	)
 
 	_, err = os.Stat(plan)
-	if err != nil || !slices.Equal(checked, []string{fpl}) {
-		t.Errorf("a safe folder: %v, checked %q", err, checked)
+	_, wptErr := os.Stat(waypoints)
+
+	if err != nil || wptErr != nil || !slices.Equal(checked, []string{fpl, gtnxi}) {
+		t.Errorf("a safe folder: %v, %v, checked %q", err, wptErr, checked)
 	}
 
 	_ = os.Remove(plan)
 	safe = false
 
-	w.SetRoute(
+	w.SetNamedRoute(
 		&route.Route{Name: "Unsafe", Points: []route.Point{{Lat: 50, Lon: 12}, {Lat: 52, Lon: 13}}},
+		true,
 	)
 
 	_, err = os.Stat(plan)
-	if err == nil || len(checked) != 2 ||
+	if err == nil || len(checked) != 3 ||
 		!strings.Contains(out.String(), "not written as administrator: "+fpl+" is a link") ||
 		!strings.Contains(out.String(), "checked before each write") {
 		t.Errorf("an unsafe folder: %v, checked %q; log:\n%s", err, checked, out.String())
@@ -1412,6 +1420,11 @@ func TestRunRoutesGTN(t *testing.T) {
 			t.Errorf("plan %q, %v\n%s", got, err, out.String())
 		}
 
+		_, err = os.Stat(filepath.Join(filepath.Dir(fpl), gtn.WaypointsName))
+		if !os.IsNotExist(err) {
+			t.Errorf("user waypoints of airports only: %v", err)
+		}
+
 		// A route saved later still reaches the GTN.
 		copyRoute(t, "LeipzigHalle - Holzdorf.flightplan", routes, saved.Add(time.Minute))
 		time.Sleep(routeCheck)
@@ -1420,6 +1433,13 @@ func TestRunRoutesGTN(t *testing.T) {
 		later, err := os.ReadFile(plan)
 		if err != nil || len(later) == 0 || bytes.Equal(later, got) {
 			t.Errorf("later plan %q, %v\n%s", later, err, out.String())
+		}
+
+		// Its points that aren't airports the sim has get their names, as
+		// user waypoints; Padova's had none.
+		wpt, err := os.ReadFile(filepath.Join(filepath.Dir(fpl), gtn.WaypointsName))
+		if err != nil || !strings.HasPrefix(string(wpt), "VRP01,SDC VRP01,") {
+			t.Errorf("user waypoints %q, %v\n%s", wpt, err, out.String())
 		}
 
 		cancel()

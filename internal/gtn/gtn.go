@@ -1,5 +1,7 @@
 // Package gtn writes the route last saved in SkyDemon as a Garmin flight
-// plan for the TDS GTNXi, which imports .gfp files from its FPL folder.
+// plan for the TDS GTNXi, which imports .gfp files from its FPL folder,
+// and the names of its points as the GTN's user waypoints, which it
+// imports from user.wpt in the folder above.
 //
 // SkyDemon saves positions only, so each of its aerodromes is looked up
 // among the sim's airports by its position.
@@ -51,8 +53,10 @@ const (
 )
 
 var (
-	errNotDir  = errors.New("is not a folder")
-	errNotPlan = errors.New("not a plan of SkyDemonConnect's")
+	errNotDir = errors.New("is not a folder")
+	// errNotRegular is a file that is a link, or not a regular file, or
+	// was swapped for another while it was opened: not read.
+	errNotRegular = errors.New("not a regular file")
 	// ErrLinked is why CheckFolder finds a folder unsafe: one on its path
 	// is a link.
 	ErrLinked = errors.New("is a link, e.g. a junction")
@@ -121,8 +125,9 @@ func Folder(programData string) string {
 	return dir
 }
 
-// Writer writes the route as Name.gfp into a folder whenever the route or
-// the airports change.
+// Writer writes the route as Name.gfp into a folder, and its points'
+// names as WaypointsName into the folder above, whenever the route, its
+// names or the airports change.
 type Writer struct {
 	log *log.Logger
 	dir string
@@ -138,25 +143,48 @@ type Writer struct {
 	// list of airports writes all the same.
 	written string
 	kept    bool
+	// waypoints is the file of user waypoints last written, see
+	// UserWaypoints, "" for none, and waypointsSet whether the file is as
+	// it says, written or removed: not before the first write, nor while
+	// one not SkyDemonConnect's is there.
+	waypoints    string
+	waypointsSet bool
+	// waypointsKept is set while the file is one kept instead, see
+	// writeWaypoints, which a whole list of airports writes all the same.
+	waypointsKept bool
+	// named is whether the route's names are all in, see SetNamedRoute;
+	// namesWait, unless nil, writes the user waypoints without them once
+	// maxNamesWait is over, and waitedOut is set once it was, until another
+	// route or the names come. waits counts the waits set, so that one
+	// stopped too late is told from the one pending.
+	named     bool
+	namesWait *time.Timer
+	waitedOut bool
+	waits     uint64
 	// retry is the pending retry of a failed write, nil without one, due
 	// at retryAt; the next is due retryIn after a failed one. retries
 	// counts the retries set, so that one stopped too late is told from
-	// the one pending. failed is the plan whose failure was logged, to
-	// log it once.
-	retry   *time.Timer
-	retryAt time.Time
-	retryIn time.Duration
-	retries uint64
-	failed  string
+	// the one pending. failed and failedWaypoints are the plan and the
+	// file of user waypoints whose failure was logged, see failedWrite, to
+	// log each once.
+	retry           *time.Timer
+	retryAt         time.Time
+	retryIn         time.Duration
+	retries         uint64
+	failed          string
+	failedWaypoints string
 	// closed: no more writes, nor retries.
 	closed bool
-	// trusted, unless nil, reports whether a file the Writer couldn't
-	// replace is the user's, Administrators' or SYSTEM's, see
-	// SetOwnerCheck; warning is what to tell of one that isn't, until
-	// Warning took it, and warned that it was told, until a write works.
-	trusted func(path string) (bool, error)
-	warning string
-	warned  bool
+	// trusted, unless nil, reports whether a file is the user's,
+	// Administrators' or SYSTEM's, see SetOwnerCheck; warnings are what to
+	// tell, until Warning took them, warned that a plan the Writer
+	// couldn't replace was told, until a write works, and
+	// foreignWaypoints that a file of user waypoints not SkyDemonConnect's
+	// was, until it is gone.
+	trusted          func(path string) (bool, error)
+	warnings         []string
+	warned           bool
+	foreignWaypoints bool
 }
 
 // NewChecked returns a Writer into dir that asks check, unless nil, before
@@ -172,7 +200,8 @@ func NewChecked(dir string, check func(dir string) error, l *log.Logger) *Writer
 // replace that trusted says another user of the PC made: the GTN may load
 // that user's route. The folder is shared with the PC's other users,
 // who may put a file there before SkyDemonConnect does, which a copy not
-// run as administrator then can't replace.
+// run as administrator then can't replace. A file of user waypoints such
+// a user made is never SkyDemonConnect's, see UserWaypoints.
 func (w *Writer) SetOwnerCheck(trusted func(path string) (bool, error)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -180,25 +209,37 @@ func (w *Writer) SetOwnerCheck(trusted func(path string) (bool, error)) {
 	w.trusted = trusted
 }
 
-// Warning returns, once, what to tell the pilot of the GTN's file, "" for
-// nothing: one another user of the PC made, which can't be replaced, see
-// SetOwnerCheck.
+// Warning returns, once, what to tell the pilot of the GTN's files, ""
+// for nothing: a plan another user of the PC made, which can't be
+// replaced, see SetOwnerCheck, or a file of user waypoints not
+// SkyDemonConnect's, which is left alone. Each is returned on its own,
+// the first first.
 func (w *Writer) Warning() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	text := w.warning
-	w.warning = ""
+	if len(w.warnings) == 0 {
+		return ""
+	}
+
+	text := w.warnings[0]
+	w.warnings = w.warnings[1:]
 
 	return text
 }
 
-// SetRoute hands over the newest route.
-func (w *Writer) SetRoute(r *route.Route) {
+// SetNamedRoute hands over the newest route, with named whether its names
+// are all in that come soon: until they are, the user waypoints wait for
+// them, at most maxNamesWait, see writeWaypoints.
+func (w *Writer) SetNamedRoute(r *route.Route, named bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	w.route = r
+	if w.route == nil || r.ID != w.route.ID || named {
+		w.stopWait()
+	}
+
+	w.route, w.named = r, named
 	w.write()
 }
 
@@ -222,23 +263,34 @@ func (w *Writer) Close() {
 		w.retry.Stop()
 		w.retry = nil
 	}
+
+	w.stopWait()
 }
 
-// write writes the plan if it changed. Without the airports yet, the
-// aerodromes are written by their positions, and again with their codes
-// once the airports came.
+// write writes the plan and then the user waypoints, each if it changed,
+// and settles a failure once both are as they should be. The user
+// waypoints are left as they are while the plan isn't, e.g. its folder
+// is gone.
 func (w *Writer) write() {
 	if w.route == nil || w.closed {
 		return
 	}
 
+	if w.writePlan() && w.writeWaypoints() {
+		w.settled()
+	}
+}
+
+// writePlan writes the plan if it changed, and reports whether the file
+// holds it, or one kept instead, see below. Without the airports yet, the
+// aerodromes are written by their positions, and again with their codes
+// once the airports came.
+func (w *Writer) writePlan() bool {
 	whole := len(w.airports) >= wholeAirports
 
 	plan, idents := GFP(w.route, w.airports)
 	if w.unchanged(plan, whole) {
-		w.settled()
-
-		return
+		return true
 	}
 
 	path := filepath.Join(w.dir, Name+".gfp")
@@ -248,23 +300,21 @@ func (w *Writer) write() {
 	// these are a short one: kept, until a whole list came, also one that
 	// gives the same plan as the short one.
 	if !whole && moreCodes(path, w.route, len(idents)) {
-		w.settled()
 		w.written, w.kept = plan, true
 		w.log.Printf("route: %q for the GTN kept as %s, with more airport codes than known yet",
 			w.route.Title(), Name)
 
-		return
+		return true
 	}
 
 	err := replaceFile(path, []byte(plan), w.check)
 	if err != nil {
-		w.failedWrite(plan, err)
+		w.failedWrite(&w.failed, plan, "GTN flight plan", err)
 		w.foreign(path)
 
-		return
+		return false
 	}
 
-	w.settled()
 	w.written, w.kept = plan, false
 
 	via := "with the airports " + strings.Join(idents, ", ")
@@ -273,6 +323,8 @@ func (w *Writer) write() {
 	}
 
 	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Title(), Name, via)
+
+	return true
 }
 
 // foreign notes a file at path, which couldn't be replaced, that another
@@ -288,7 +340,7 @@ func (w *Writer) foreign(path string) {
 	}
 
 	w.warned = true
-	w.warning = fmt.Sprintf(foreignText, path)
+	w.warnings = append(w.warnings, fmt.Sprintf(foreignText, path))
 	w.log.Printf("route: GTN flight plan: %s belongs to another user of the PC", path)
 }
 
@@ -298,11 +350,11 @@ const foreignText = "The GTN's flight plan %s belongs to another user of the PC,
 	"so the GTN may load their route: delete it, as administrator, and " +
 	"SkyDemonConnect writes it anew."
 
-// settled ends a failure: the plan the file holds is the one to, written
-// or kept. A retry pending is stopped, and the next failure is logged and
-// tried again after retryAfter; a file another user made is told again.
+// settled ends a failure: the files hold what they are to, written or
+// kept. A retry pending is stopped, and the next failure is logged and
+// tried again after retryAfter; a plan another user made is told again.
 func (w *Writer) settled() {
-	w.failed, w.retryIn, w.warned = "", retryAfter, false
+	w.failed, w.failedWaypoints, w.retryIn, w.warned = "", "", retryAfter, false
 
 	if w.retry != nil {
 		w.retry.Stop()
@@ -324,7 +376,7 @@ var identRE = regexp.MustCompile(`F:[A-Z0-9]+,`)
 // airport codes. Only a file of a plan's size is read, not a link: the
 // folder is shared with the PC's other users.
 func moreCodes(path string, r *route.Route, n int) bool {
-	b, err := readPlan(path)
+	b, err := readAtMost(path, maxPlan)
 	if err != nil {
 		return false
 	}
@@ -335,37 +387,48 @@ func moreCodes(path string, r *route.Route, n int) bool {
 	return len(codes) > n && string(identRE.ReplaceAll(b, []byte("F:"))) == positions
 }
 
-// readPlan reads the regular file at path, not a link, up to maxPlan
-// bytes: one swapped for a link between the checks isn't read.
-func readPlan(path string) ([]byte, error) {
+// readAtMost reads the regular file at path, not a link, up to n bytes:
+// errNotRegular for a link or another kind of file, also one swapped for
+// a link between the checks, fileio.ErrTooBig for a larger one, and an
+// error that fs.ErrNotExist matches for none.
+func readAtMost(path string, n int64) ([]byte, error) {
 	link, err := os.Lstat(path)
-	if err != nil || !link.Mode().IsRegular() {
-		return nil, errNotPlan
+	if err != nil {
+		return nil, fmt.Errorf("read: %w", err)
+	}
+
+	if !link.Mode().IsRegular() {
+		return nil, errNotRegular
 	}
 
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("read plan: %w", err)
+		return nil, fmt.Errorf("read: %w", err)
 	}
 
 	defer func() { _ = f.Close() }()
 
 	opened, err := f.Stat()
-	if err != nil || !os.SameFile(link, opened) {
-		return nil, errNotPlan
+	if err != nil {
+		return nil, fmt.Errorf("read: %w", err)
 	}
 
-	b, err := fileio.ReadAtMost(f, maxPlan)
+	if !os.SameFile(link, opened) {
+		return nil, errNotRegular
+	}
+
+	b, err := fileio.ReadAtMost(f, n)
 	if err != nil {
-		return nil, errNotPlan
+		return nil, fmt.Errorf("read %s: %w", filepath.Base(path), err)
 	}
 
 	return b, nil
 }
 
-// failedWrite logs, once per plan, that writing it failed, and tries again
-// later, less often each time it fails again.
-func (w *Writer) failedWrite(plan string, err error) {
+// failedWrite logs, once per data, that writing it, the file of what,
+// failed, noting it in failed, also data "" that a file's removal did,
+// and tries again later, less often each time it fails again.
+func (w *Writer) failedWrite(failed *string, data, what string, err error) {
 	if w.retry == nil {
 		w.retries++
 		n := w.retries
@@ -373,10 +436,11 @@ func (w *Writer) failedWrite(plan string, err error) {
 		w.retryAt = time.Now().Add(w.retryIn)
 	}
 
-	if plan != w.failed {
-		w.failed = plan
-		w.log.Printf("route: GTN flight plan: %v; trying again in %v, then less often, "+
-			"up to every %v", err, time.Until(w.retryAt).Round(time.Second), maxRetryAfter)
+	if key := what + "\x00" + data; key != *failed {
+		*failed = key
+
+		w.log.Printf("route: %s: %v; trying again in %v, then less often, "+
+			"up to every %v", what, err, time.Until(w.retryAt).Round(time.Second), maxRetryAfter)
 	}
 }
 
@@ -408,7 +472,7 @@ func GFP(r *route.Route, airports []position.Airport) (string, []string) {
 	var idents []string
 
 	for _, p := range r.Points {
-		pos := coord(p.Lat, latDegWidth, "N", "S") + coord(p.Lon, lonDegWidth, "E", "W")
+		pos := gfpPosition(p.Lat, p.Lon)
 
 		if p.Aerodrome {
 			if a, ok := position.NearestAirport(airports, p.Lat, p.Lon, position.IsIdent); ok {
@@ -423,13 +487,15 @@ func GFP(r *route.Route, airports []position.Airport) (string, []string) {
 	return "FPN/RI:" + strings.Join(parts, ":"), idents
 }
 
+// gfpPosition is a position as GFP writes it, e.g. N51254E012142.
+func gfpPosition(lat, lon float64) string {
+	return coord(lat, latDegWidth, "N", "S") + coord(lon, lonDegWidth, "E", "W")
+}
+
 // coord writes an angle as GFP does, degrees and minutes to a tenth
 // without separators: 51.423985 is N51254, 12.236389 E012142.
 func coord(v float64, degWidth int, pos, neg string) string {
-	// Midpoints round to even, as SkyDemon (.NET's Math.Round) does, of
-	// the position as SkyDemon keeps it.
-	v = math.RoundToEven(v*skyDemonDecimals) / skyDemonDecimals
-	tenths, negative := position.Units(v, tenthsPerDegree, math.RoundToEven)
+	tenths, negative := tenthsOf(v)
 
 	hemi := pos
 	if negative {
@@ -441,6 +507,17 @@ func coord(v float64, degWidth int, pos, neg string) string {
 	return fmt.Sprintf("%s%0*d%03d", hemi, degWidth, deg, rest)
 }
 
+// tenthsOf is an angle as GFP has it, in tenths of a minute, without its
+// sign, and whether it is negative, see position.Units: what coord
+// writes, and the user waypoints' positions are, see degreesOf.
+func tenthsOf(v float64) (int64, bool) {
+	// Midpoints round to even, as SkyDemon (.NET's Math.Round) does, of
+	// the position as SkyDemon keeps it.
+	v = math.RoundToEven(v*skyDemonDecimals) / skyDemonDecimals
+
+	return position.Units(v, tenthsPerDegree, math.RoundToEven)
+}
+
 // replaceFile writes data to path with fileio.WriteOnce: a failed write is
 // tried again later, see failedWrite, not while the Writer is locked. The FPL
 // folder is under %PROGRAMDATA%, where other users of the PC can create
@@ -448,8 +525,28 @@ func coord(v float64, degWidth int, pos, neg string) string {
 // the GTN never reads a half-written plan. check, unless nil, says first
 // why the folder isn't safe to write to.
 func replaceFile(path string, data []byte, check func(dir string) error) error {
-	dir := filepath.Dir(path)
+	err := checkDir(filepath.Dir(path), check)
+	if err != nil {
+		return err
+	}
 
+	return writeFile(path, data)
+}
+
+// writeFile writes data to path with fileio.WriteOnce, see replaceFile,
+// in a folder checked already.
+func writeFile(path string, data []byte) error {
+	err := fileio.WriteOnce(path, data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+
+	return nil
+}
+
+// checkDir returns why the GTN's folder dir isn't one to write to: it
+// isn't a folder, or check, unless nil, says it isn't safe; nil if it is.
+func checkDir(dir string, check func(dir string) error) error {
 	fi, err := os.Stat(dir)
 	if err != nil {
 		return fmt.Errorf("GTN folder: %w", err)
@@ -464,11 +561,6 @@ func replaceFile(path string, data []byte, check func(dir string) error) error {
 		if err != nil {
 			return fmt.Errorf("not written as administrator: %w", err)
 		}
-	}
-
-	err = fileio.WriteOnce(path, data)
-	if err != nil {
-		return fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 
 	return nil

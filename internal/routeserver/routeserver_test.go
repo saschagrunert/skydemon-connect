@@ -1564,7 +1564,7 @@ func TestWatch(t *testing.T) {
 
 		go func() {
 			s.Watch(ctx, time.Second, active.Load,
-				func(r *route.Route) { got = append(got, r.Name) })
+				func(r *route.Route, _ bool) { got = append(got, r.Name) })
 			close(done)
 		}()
 
@@ -1596,6 +1596,103 @@ func TestWatch(t *testing.T) {
 		want := "LeipzigHalle - Holzdorf,Padova - TrevisoS.Angelo,LeipzigHalle - Holzdorf"
 		if strings.Join(got, ",") != want {
 			t.Errorf("changed %q, want %q", got, want)
+		}
+	})
+}
+
+// Names that come after the route hand it on again, of the same ID, as
+// the GTN takes them too, its name and its ident each, and so does every
+// namer's answer, also one without all names, e.g. offline; the names a
+// namer kept, which a request is served with, are none, and the same
+// names again hand nothing on.
+func TestWatchNames(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", time.Now())
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+
+		var name, id atomic.Pointer[string]
+
+		name.Store(new(""))
+		id.Store(new(""))
+		s.SetLocalNamer(routeserver.LocalNamer{
+			Names: func(points []route.Point) []route.Name {
+				names := make([]route.Name, len(points))
+				names[1] = route.Name{Name: *name.Load(), Ident: *id.Load()}
+
+				return names
+			},
+			State: func() string { return *name.Load() + "\x00" + *id.Load() },
+		})
+
+		answer := make(chan time.Duration)
+
+		startNamer(t, s, &route.Namer{
+			Names: func(_, ctx context.Context, points []route.Point) ([]route.Name, time.Duration) {
+				select {
+				case wait := <-answer:
+					return make([]route.Name, len(points)), wait
+				case <-ctx.Done():
+					return nil, 0
+				}
+			},
+			Kept: func(points []route.Point) []route.Name { return make([]route.Name, len(points)) },
+		})
+
+		var (
+			got []string
+			ids []string
+		)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		watch := func(r *route.Route, named bool) {
+			p := r.Points[1]
+			got = append(got, fmt.Sprintf("%s/%s/%v", p.Ident, p.Name, named))
+			ids = append(ids, r.ID)
+		}
+
+		go func() {
+			s.Watch(ctx, time.Second, func() bool { return true }, watch)
+			close(done)
+		}()
+
+		step := func(change func()) {
+			change()
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+		}
+
+		step(func() {})
+		step(func() {
+			decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
+		})
+
+		if len(got) != 1 {
+			t.Errorf("the names kept taken for an answer: %q", got)
+		}
+
+		step(func() { answer <- time.Hour })
+		step(func() { id.Store(new("EC")) })
+		step(func() { name.Store(new("Echo")) })
+
+		// Another route: none answered for it yet.
+		step(func() {
+			copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now().Add(time.Minute))
+		})
+		step(func() { answer <- 0 })
+
+		cancel()
+		<-done
+
+		want := "//false,//true,EC//true,EC/Echo/true,EC/Echo/false,EC/Echo/true"
+		if strings.Join(got, ",") != want || len(ids) != 6 || ids[0] != ids[3] ||
+			ids[3] == ids[4] {
+			t.Errorf("handed on %q, IDs %q; want %q", got, ids, want)
 		}
 	})
 }
