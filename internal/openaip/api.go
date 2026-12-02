@@ -79,12 +79,15 @@ func listURL(base string, endpoint Endpoint, country string, page int) string {
 //
 // CONFIRMED: {limit, totalCount, totalPages, nextPage, page, items}, with
 // nextPage only when another page follows. Pages follow by nextPage, else
-// by totalPages, always after the page asked for: see decodePage.
+// by totalPages, always after the page asked for: see decodePage. An
+// answer without items, e.g. {"message":...}, is no page, and the items
+// of all pages, also those left out, must be totalCount: see Client.List.
 type apiPage struct {
-	Items      []apiItem `json:"items"`
-	Page       int       `json:"page"`
-	NextPage   int       `json:"nextPage"`
-	TotalPages int       `json:"totalPages"`
+	Items      *[]apiItem `json:"items"`
+	Page       int        `json:"page"`
+	NextPage   int        `json:"nextPage"`
+	TotalPages int        `json:"totalPages"`
+	TotalCount *int       `json:"totalCount"`
 }
 
 // apiItem is an airport, navaid or reporting point of a page.
@@ -109,30 +112,72 @@ type apiItem struct {
 	} `json:"geometry"`
 }
 
-// decodePage is the items of page n, and the next page's number, 0 for
-// none: always more than n, whatever the answer says, so that pages
-// end.
-func decodePage(b []byte, n int) ([]Item, int, error) {
+// Errors of an answer that isn't all of a list.
+var (
+	// errNoItems: an answer without items, e.g. a message.
+	errNoItems = errors.New("answer without items")
+	// errIncomplete: the pages had more or fewer items than the answer
+	// counts, or one before the last had none.
+	errIncomplete = errors.New("not all of the list")
+	// errNoneUsable: none of a list's items has a name and a position,
+	// as when openAIP calls a field otherwise.
+	errNoneUsable = errors.New("items without a name or a position")
+)
+
+// listPage is a page decoded: its items kept, the next page's number, 0
+// for none, how many items it had, also those left out, and the
+// answer's totalCount, -1 without one.
+type listPage struct {
+	items []Item
+	next  int
+	raw   int
+	total int
+}
+
+// decodePage is page n: its next page always more than n, whatever the
+// answer says, so that pages end. An answer without items, or a page
+// without any before the last, is an error.
+func decodePage(b []byte, n int) (listPage, error) {
 	var p apiPage
 
 	err := json.Unmarshal(b, &p)
 	if err != nil {
-		return nil, 0, fmt.Errorf("answer: %w", err)
+		return listPage{}, fmt.Errorf("answer: %w", err)
 	}
 
-	items := make([]Item, 0, len(p.Items))
+	if p.Items == nil {
+		return listPage{}, errNoItems
+	}
 
-	for i := range p.Items {
-		it, ok := p.Items[i].item()
+	raw := *p.Items
+	if len(raw) == 0 && n < p.TotalPages {
+		return listPage{}, fmt.Errorf("%w: page %d of %d without items", errIncomplete, n,
+			p.TotalPages)
+	}
+
+	got := listPage{items: make([]Item, 0, len(raw)), next: p.next(n), raw: len(raw), total: -1}
+
+	if p.TotalCount != nil {
+		got.total = *p.TotalCount
+	}
+
+	for i := range raw {
+		it, ok := raw[i].item()
 		if ok {
-			items = append(items, it)
+			got.items = append(got.items, it)
 		}
 	}
 
+	return got, nil
+}
+
+// next is the number of the page after p, page n, 0 for none: always
+// more than n, and none after an empty page or past the total.
+func (p *apiPage) next(n int) int {
 	next := 0
 
 	switch {
-	case len(p.Items) == 0:
+	case len(*p.Items) == 0:
 	case p.NextPage > n:
 		next = p.NextPage
 	case n < p.TotalPages:
@@ -143,7 +188,7 @@ func decodePage(b []byte, n int) ([]Item, int, error) {
 		next = 0
 	}
 
-	return items, next, nil
+	return next
 }
 
 // item is a as kept, and whether it has a name and a position.

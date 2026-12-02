@@ -136,7 +136,7 @@ func TestRun(t *testing.T) {
 		t.Fatal("not a UDP addr")
 	}
 
-	f.SetTargets([]netip.AddrPort{a.AddrPort()})
+	f.SetTargets([]netip.AddrPort{a.AddrPort()}, nil)
 
 	err := conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if err != nil {
@@ -206,7 +206,7 @@ func TestTargets(t *testing.T) {
 
 	f := feed.New(feed.Outputs{}, testutil.Log(t))
 	a := netip.MustParseAddrPort("192.0.2.1:49002")
-	f.SetTargets([]netip.AddrPort{a})
+	f.SetTargets([]netip.AddrPort{a}, nil)
 
 	got := f.Targets()
 	got[0] = netip.AddrPort{}

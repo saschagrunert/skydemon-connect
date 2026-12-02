@@ -177,6 +177,68 @@ func TestWriteNewThenWrite(t *testing.T) {
 	}
 }
 
+// A Temp is written in full before it is put at its path, where it
+// replaces no file, also one made in between; Remove leaves nothing
+// beside the file.
+func TestTemp(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "route.flightplan")
+
+	f, err := NewTemp(path, []byte("new"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	temps, err := filepath.Glob(filepath.Join(dir, "route.flightplan.*"+tempExt))
+	if err != nil || len(temps) != 1 {
+		t.Fatalf("new files %q, %v", temps, err)
+	}
+
+	b, err := os.ReadFile(temps[0])
+	if err != nil || string(b) != "new" {
+		t.Errorf("before it is put: %q, %v", b, err)
+	}
+
+	err = os.WriteFile(path, []byte("other"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = f.Place()
+	if !errors.Is(err, fs.ErrExist) {
+		t.Errorf("over another: %v", err)
+	}
+
+	err = os.Remove(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = f.Place()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.Remove()
+
+	b, err = os.ReadFile(path)
+	if err != nil || string(b) != "new" {
+		t.Errorf("file %q, %v", b, err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("files %v, %v", entries, err)
+	}
+
+	_, err = NewTemp(filepath.Join(dir, "gone", "x"), []byte("x"))
+	if err == nil {
+		t.Error("no folder: no error")
+	}
+}
+
 // A failed write's new file, still open after the tries of the write, is
 // tried the rest of Write's in the background: WriteOnce doesn't wait,
 // nor leaves a file for each of its caller's retries.

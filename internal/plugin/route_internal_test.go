@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
 
 // update writes the golden files anew: go test ./internal/plugin -update.
@@ -155,5 +158,26 @@ func nonZero(t *testing.T, v reflect.Value, path string) {
 		if v.IsZero() {
 			t.Errorf("%s is zero", path)
 		}
+	}
+}
+
+// A route far longer than any planned, of 500 points named in 40
+// characters beyond ASCII, sends well within what the plugins read of an
+// answer, routeserver.MaxProven, so that the cap never cuts off a route.
+func TestRouteFitsProof(t *testing.T) {
+	t.Parallel()
+
+	r := fullRoute()
+	p := r.Points[0]
+	p.Name, p.Ident = strings.Repeat("Ä", 40), "ABCDE"
+	r.Points = slices.Repeat([]route.Point{p}, 500)
+
+	got, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got) > routeserver.MaxProven/2 {
+		t.Errorf("%d bytes, of %d", len(got), routeserver.MaxProven)
 	}
 }

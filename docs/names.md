@@ -48,7 +48,10 @@ and Western Sahara the country whose ICAO codes their airports had, as
 openAIP may list their data under either. The log says how many points
 have no country. SkyDemonConnect takes the sim's airports from the list it
 keeps for [VATSIM](routes.md#filing-on-vatsim), so until MSFS gave them
-once, there are no names; the log says so.
+once, there are no names; the log says so. While it has only part of
+them, as MSFS gives in its main menu, points far from those have no
+country yet, and the names are asked for again each minute until the
+whole list came.
 
 It then looks for each point among openAIP's airports, navaids and
 reporting points of its countries: for an aerodrome the airport within
@@ -120,21 +123,26 @@ header, and SkyDemonConnect never logs it or writes it anywhere.
 openAIP's answers are kept in `%LOCALAPPDATA%\SkyDemonConnect\openaip`,
 one file for each kind and country, a few MB for a large country, and
 asked for again after 28 days, an AIRAC cycle; until there is an answer,
-and offline, the names kept are used. Those fetched more than 90 days ago
-are deleted when SkyDemonConnect starts, as are files left over for a day
-from a write that broke off. An answer that can't be written, e.g. to a
-full disk, is kept in memory while the route needs it, and not asked for
-again meanwhile. A kind of a country of more than 50 pages of openAIP's,
-50000 items, is used as kept and asked for again a day later, noted
-while SkyDemonConnect runs only. SkyDemonConnect asks at most once a
-second. When a request for a page fails, the next try within an hour
-goes on from that page, keeping the pages before it in memory. After
-openAIP refused the key it asks nothing for an hour, as it does after
-openAIP's site blocked the request: the log then says so, with the title
-of the page that Cloudflare, which guards the site, answered with. After
-openAIP said too many requests came, it asks nothing for as long as
-openAIP says, else 15 minutes. Without an answer and nothing kept, the
-route has no names.
+and offline, the names kept are used. An answer that isn't all of the
+list, as one without items or whose pages hold fewer or more than it
+counts, is an error, and replaces nothing kept; a country whose count
+doesn't add up, or changed between its pages, as while openAIP's data
+is edited, is asked for again an hour later. Those fetched more than
+90 days ago are deleted when SkyDemonConnect starts, as are files left
+over for a day from a write that broke off. An answer that can't be
+written, e.g. to a full disk, is kept in memory while the route needs it,
+and not asked for again meanwhile. A kind of a country of more than 50
+pages of openAIP's, 50000 items, or whose items all lack a name or a
+position, is used as kept and asked for again a day later, also for the
+same route, noted while SkyDemonConnect runs only. SkyDemonConnect asks
+at most once a second. When a request for a page fails, the next try
+within an hour goes on from that page, keeping the pages before it in
+memory. After openAIP refused the key it asks nothing for an hour, as it
+does after openAIP's site blocked the request: the log then says so, with
+the title of the page that Cloudflare, which guards the site, answered
+with. After openAIP said too many requests came, it asks nothing for as
+long as openAIP says, else 15 minutes. Without an answer and nothing
+kept, the route has no names.
 
 The names are openAIP's data, © openAIP,
 [www.openaip.net](https://www.openaip.net), under its licence, which is
@@ -243,8 +251,9 @@ time again, up to a day; a connection refused at once, as offline, is an
 error as above. After a download that can't be written, e.g. to a full
 disk, it tries again after an hour. A country GeoNames has no list of,
 or one that can't be used, e.g. larger than 128 MiB or a zip without the
-country's places, is asked for again a day later; that is noted while
-SkyDemonConnect runs only, so after a restart it is asked for again.
+country's places, is asked for again a day later, also for the same
+route; that is noted while SkyDemonConnect runs only, so after a restart
+it is asked for again.
 
 The lists are kept in `%LOCALAPPDATA%\SkyDemonConnect\geonames`, one file
 for each country, e.g. `AT.bin.gz`, and fetched again after 28 days; until

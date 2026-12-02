@@ -3,16 +3,24 @@
 package win
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
+	"syscall"
 	"unsafe"
 )
 
 var (
-	procShellExecuteExW = shell32.NewProc("ShellExecuteExW")
-	procCoInitializeEx  = ole32.NewProc("CoInitializeEx")
-	procCoUninitialize  = ole32.NewProc("CoUninitialize")
+	procShellExecuteExW            = shell32.NewProc("ShellExecuteExW")
+	procCoInitializeEx             = ole32.NewProc("CoInitializeEx")
+	procCoUninitialize             = ole32.NewProc("CoUninitialize")
+	procGetSystemWindowsDirectoryW = kernel32.NewProc("GetSystemWindowsDirectoryW")
+	procGetShellWindow             = user32.NewProc("GetShellWindow")
+	procGetWindowThreadProcessID   = user32.NewProc("GetWindowThreadProcessId")
 )
 
 const (
@@ -54,13 +62,146 @@ type shellExecuteInfo struct {
 // use shell extensions that need COM: the calling goroutine is locked to
 // its OS thread for the call, and COM is set up on that thread and torn
 // down after. A thread that has COM already, e.g. the tray's, keeps it.
-func Open(file string) error { return open(file, seeMaskNoAsync) }
+// A process run as administrator, or one that can't tell, opens it
+// through Explorer instead, see viaExplorer, if the desktop's Explorer
+// runs as this process's user.
+func Open(file string) error { return systemLauncher().open(file, seeMaskNoAsync) }
 
-// OpenURL opens a URL in the default browser, as Open, without any box
-// of Windows': a failure is the caller's to tell.
-func OpenURL(u string) error { return open(u, seeMaskNoAsync|seeMaskFlagNoUI) }
+// OpenURL opens a URL in the default browser, as Open. With
+// ShellExecuteEx, Windows shows no box of its own: a failure is the
+// caller's to tell. Through Explorer, Windows may show its own, e.g.
+// without a browser, and a failure after Explorer started isn't told.
+func OpenURL(u string) error {
+	return systemLauncher().open(u, seeMaskNoAsync|seeMaskFlagNoUI)
+}
 
-func open(target string, mask uint32) error {
+// launcher opens files and URLs: with shell, ShellExecuteEx, or, while
+// elevated tells this process runs as administrator and desktopIsSelf
+// that the desktop's Explorer runs as its user, with explorer.
+type launcher struct {
+	elevated, desktopIsSelf func() bool
+	shell                   func(target string, mask uint32) error
+	explorer                func(target string) error
+}
+
+// systemLauncher is the system's launcher.
+func systemLauncher() launcher {
+	return launcher{
+		elevated: func() bool {
+			is, err := SelfElevated()
+
+			return is || err != nil
+		},
+		desktopIsSelf: desktopIsSelf, shell: shellExecute, explorer: viaExplorer,
+	}
+}
+
+// open opens target, with the ShellExecuteEx flags mask unless through
+// Explorer.
+func (l launcher) open(target string, mask uint32) error {
+	if l.elevated() && l.desktopIsSelf() {
+		return l.explorer(target)
+	}
+
+	return l.shell(target, mask)
+}
+
+// desktopIsSelf reports whether the desktop's Explorer, the process of
+// the shell's window, runs as this process's user; false where that
+// can't be told. MSFS run as administrator with another account's
+// password runs the app as that account, whose files, e.g. the settings
+// in its %LOCALAPPDATA%, the desktop's user may not read: Explorer would
+// open them as that user.
+func desktopIsSelf() bool {
+	hwnd, _, _ := procGetShellWindow.Call()
+	if hwnd == 0 {
+		return false
+	}
+
+	var pid uint32
+
+	_, _, _ = procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return false
+	}
+
+	theirs, err := processUserSID(pid)
+	if err != nil {
+		return false
+	}
+
+	ours, err := userSID()
+
+	return err == nil && ours == theirs
+}
+
+var (
+	errExplorer = errors.New("couldn't start Explorer")
+	errQuote    = errors.New("has a quote, which Explorer can't be given")
+)
+
+// viaExplorer opens target as the user's own Explorer does, without
+// administrator rights. A process run as administrator, e.g. one that an
+// MSFS run so started, would else start the browser or the editor as
+// administrator too, and with a browser not yet running, the whole
+// browser session. Explorer started with a file or a URL hands it to the
+// Explorer that runs the desktop, unelevated, and ends. Of the two known
+// ways, it is the simple one: the other, IShellDispatch2.ShellExecute of
+// the desktop's shell view, takes a chain of COM calls through vtables,
+// with VARIANT and BSTR values, that nothing else here needs, and can't
+// be tried without a desktop. Explorer drops the verb, but "open" is the
+// only one used, and tells nothing of a failure after it started: it
+// ends with 1 either way. Not tried on a PC: Explorer set to open folder
+// windows in a separate process, and the longest URLs, e.g. VATSIM's of
+// up to 2000 characters, see vatsim's maxURL, on Explorer's command
+// line.
+func viaExplorer(target string) error {
+	if strings.ContainsRune(target, '"') {
+		return fmt.Errorf("%s %w", target, errQuote)
+	}
+
+	dir, err := windowsDir()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errExplorer, err)
+	}
+
+	// Its full path, not one PATH or the working directory, e.g. MSFS's,
+	// offers.
+	cmd := exec.CommandContext(context.Background(), //nolint:gosec // Windows' own Explorer
+		filepath.Join(dir, "explorer.exe"))
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: explorerArgs(target)}
+
+	err = cmd.Start()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errExplorer, err)
+	}
+
+	// Not waited for: only its handle is let go of.
+	_ = cmd.Process.Release()
+
+	return nil
+}
+
+// explorerArgs is Explorer's command line to open target: quoted whole,
+// as Explorer takes a comma for the end of an argument, e.g. in a folder
+// "Smith, John".
+func explorerArgs(target string) string { return `explorer.exe "` + target + `"` }
+
+// windowsDir is the Windows folder, where explorer.exe is.
+func windowsDir() (string, error) {
+	buf := make([]uint16, syscall.MAX_PATH)
+
+	n, _, err := procGetSystemWindowsDirectoryW.Call(uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(len(buf)))
+	if n == 0 || n >= uintptr(len(buf)) {
+		return "", fmt.Errorf("GetSystemWindowsDirectory: %w", err)
+	}
+
+	return syscall.UTF16ToString(buf[:n]), nil
+}
+
+// shellExecute opens target with ShellExecuteEx, with the flags mask.
+func shellExecute(target string, mask uint32) error {
 	runtime.LockOSThread()
 
 	defer runtime.UnlockOSThread()

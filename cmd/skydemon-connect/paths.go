@@ -94,8 +94,9 @@ const (
 // appText is the text of b, a file the pilot wrote, without its byte
 // order mark: UTF-16 with one, or without one but with a NUL, which no
 // text of UTF-8 or Windows-1252 holds, as exexml takes it too; else
-// UTF-8, else, if it isn't valid UTF-8, Windows-1252, as Notepad saved
-// "ANSI" on a western Windows.
+// UTF-8, else, if it isn't valid UTF-8, the system's ANSI code page, as
+// Notepad saved "ANSI", e.g. Windows-1250 on a Polish Windows, see
+// charset.DecodeANSI.
 func appText(b []byte) string {
 	switch {
 	case bytes.HasPrefix(b, []byte(utf8BOM)):
@@ -109,7 +110,7 @@ func appText(b []byte) string {
 	}
 
 	if !utf8.Valid(b) {
-		return charset.Decode1252(b)
+		return charset.DecodeANSI(b)
 	}
 
 	return string(b)

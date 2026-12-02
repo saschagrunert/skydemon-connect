@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
@@ -48,11 +49,18 @@ func TestReadAppFile(t *testing.T) {
 }
 
 // A file Notepad saved as UTF-16, little or big endian, or as ANSI, which
-// isn't UTF-8, reads as its text.
+// isn't UTF-8, reads as its text. ANSI is the system's code page: e.g. Ł
+// on a Polish Windows, see charset's tests; elsewhere than on Windows,
+// Windows-1252's £.
 func TestReadAppFileEncodings(t *testing.T) {
 	t.Parallel()
 
 	path := filepath.Join(t.TempDir(), "user.txt")
+
+	ansi := "£ukasz"
+	if runtime.GOOS == "windows" {
+		ansi = charset.DecodeANSI([]byte("\xA3ukasz"))
+	}
 
 	for _, tc := range []struct {
 		name string
@@ -68,6 +76,7 @@ func TestReadAppFileEncodings(t *testing.T) {
 		{"UTF-16 LE, no BOM", []byte("k\x00e\x00y\x00\r\x00\n\x00"), "key\r\n"},
 		{"UTF-16 BE, no BOM", []byte("\x00k\x00\xFC\x00y"), "k\u00FCy"},
 		{"Windows-1252", []byte("J\xFCrgen \x80"), "Jürgen €"},
+		{"ANSI", []byte("\xA3ukasz"), ansi},
 	} {
 		err := os.WriteFile(path, tc.data, 0o600)
 		if err != nil {

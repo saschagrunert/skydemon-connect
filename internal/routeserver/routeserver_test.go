@@ -480,7 +480,8 @@ func TestNewestRoute(t *testing.T) {
 		rec.Header().Get("Cache-Control") != "no-store" ||
 		rec.Header().Get(routeserver.PluginHeader) != plugin ||
 		rec.Header().Get("Access-Control-Expose-Headers") !=
-			routeserver.PluginHeader+", "+routeserver.G1000Header+", "+routeserver.ProofHeader {
+			routeserver.PluginHeader+", "+routeserver.G1000Header+", "+
+				routeserver.ProofHeader+", Content-Length" {
 		t.Errorf("headers %v", rec.Header())
 	}
 
@@ -688,6 +689,91 @@ func TestAvionicsForEFB(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A route the route plugin says it failed to load for good, by its query
+// parameter failed, is the EFB app's to send: its answers then carry no
+// header, but for another route, and again once the plugin no longer says
+// so, e.g. for a route saved anew.
+func TestFailedForEFB(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, client, header string
+	}{
+		{"G1000", "", "1"},
+		{"G3000", "&client=" + routeserver.ClientG3000, "G3000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			l, out := testutil.Logger()
+
+			dir := t.TempDir()
+			copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+			s := routeserver.New(dir, plugin, l)
+			avionics := "/route?plugin=" + plugin + tc.client
+
+			efb := func() string {
+				rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+				if rec.Code != http.StatusOK {
+					t.Errorf("EFB: status %d", rec.Code)
+				}
+
+				return rec.Header().Get(routeserver.G1000Header)
+			}
+
+			id := decode(t, get(t, s, routeserver.Addr, avionics, coui)).ID
+
+			// Logged as it changes, not with each request.
+			for _, step := range []struct {
+				failed, header string
+			}{
+				{id, ""},
+				{id, ""},
+				{"other", tc.header},
+				{"", tc.header},
+			} {
+				query := ""
+				if step.failed != "" {
+					query = "&" + routeserver.FailedParam + "=" + step.failed
+				}
+
+				rec := get(t, s, routeserver.Addr, avionics+query, coui)
+				if rec.Code != http.StatusOK || rec.Header().Get(routeserver.G1000Header) != "" {
+					t.Errorf("avionics: status %d, headers %v", rec.Code, rec.Header())
+				}
+
+				if h := efb(); h != step.header {
+					t.Errorf("failed %q: header %q, want %q", step.failed, h, step.header)
+				}
+			}
+
+			logged := "failed to load the route; the EFB app may send it"
+			if n := strings.Count(out.String(), logged); n != 2 {
+				t.Errorf("logged %d failed loads:\n%s", n, out.String())
+			}
+		})
+	}
+}
+
+// Without a route, the EFB app learns all the same that the avionics load
+// the routes, also while they say a load failed.
+func TestFailedWithoutRoute(t *testing.T) {
+	t.Parallel()
+
+	l, _ := testutil.Logger()
+
+	s := routeserver.New(t.TempDir(), plugin, l)
+
+	get(t, s, routeserver.Addr,
+		"/route?plugin="+plugin+"&"+routeserver.FailedParam+"=gone", coui)
+
+	rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+	if rec.Code != http.StatusNotFound || rec.Header().Get(routeserver.G1000Header) != "1" {
+		t.Errorf("EFB: status %d, headers %v", rec.Code, rec.Header())
 	}
 }
 

@@ -223,18 +223,20 @@ func (s *Server) newestOrWhy() (*loaded, error) {
 }
 
 // readNewest is newestOrWhy's route, or why there is none, without the
-// names kept: it holds mu, which withKept doesn't while it reads them.
+// names kept, which withKept reads without mu held.
 func (s *Server) readNewest() (*loaded, error) {
+	s.look()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	route := s.newestLocked()
+	route := s.src.route
 
 	switch {
 	case route != nil:
 		return route, nil
 	case s.src.read.path != "":
-		// newestLocked keeps the file it couldn't load.
+		// A look keeps the file it couldn't load.
 		return nil, fmt.Errorf("%w: %s: %w", ErrUnreadable, filepath.Base(s.src.read.path),
 			s.src.err)
 	case s.src.err != nil && !errors.Is(s.src.err, errNoRoutes):
@@ -261,7 +263,7 @@ func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 
 	sim := allowSim(w, origin)
 	if sim {
-		w.Header().Set("Access-Control-Expose-Headers", ProofHeader)
+		w.Header().Set("Access-Control-Expose-Headers", ProofHeader+", Content-Length")
 	}
 
 	w.Header().Set("Cache-Control", "no-store")

@@ -139,7 +139,8 @@ func TestTrayOptions(t *testing.T) {
 	if opts.Feed != r.feed || opts.Quit != r.quit || opts.Log != l || !opts.Auto ||
 		opts.Version != version || opts.ExePath != `C:\SkyDemonConnect\SkyDemonConnect.exe` ||
 		opts.LogPath != `C:\x.log` || opts.Settings == nil || opts.OptionsSaved == nil ||
-		opts.SaveOptions == nil || opts.Destinations == nil || opts.PluginInstalled == nil || opts.VATSIM != nil ||
+		opts.SaveOptions == nil || opts.OptionsMoved == nil || opts.Destinations == nil ||
+		opts.PluginInstalled == nil || opts.VATSIM != nil ||
 		opts.Updates == nil || opts.Notice == nil || opts.UpdateDue == nil || opts.Started == nil {
 		t.Errorf("options %+v", opts)
 	}
@@ -319,6 +320,7 @@ func testStart(t *testing.T, others int, ran *[]string) startEnv {
 		},
 		elevated:     func() bool { return false },
 		quitOther:    func() bool { return false },
+		trayShown:    func() bool { return false },
 		openMSFS:     func() msfsProcess { return fakeMSFS{} },
 		show:         func(text string) { *ran = append(*ran, "show: "+text) },
 		finishUpdate: runs("finish"),
@@ -328,25 +330,31 @@ func testStart(t *testing.T, others int, ran *[]string) startEnv {
 }
 
 // A start waits for another copy to end, a moment, and then runs; with
-// that copy still running it says so and ends. -finish-update doesn't
-// look at the other copy, which is the one that waits for it.
+// that copy still running it says so and ends, at once when that copy's
+// tray window is there. -finish-update doesn't look at the other copy,
+// which is the one that waits for it.
 func TestRunWith(t *testing.T) {
 	t.Parallel()
+
+	const running = "show: SkyDemonConnect is already running. " + tray.IconHint
 
 	for _, tc := range []struct {
 		name   string
 		args   []string
 		others int
+		shown  bool
 		want   string
 		waited bool
 	}{
-		{"none", nil, 0, "tray", false},
-		{"ends", nil, 2, "tray", true},
-		{"console", []string{"-console"}, 0, "console", false},
-		{"runs", nil, 1000, "show: SkyDemonConnect is already running. " + tray.IconHint, true},
-		{"runs, options", []string{"-name", "x"}, 1000, "show: SkyDemonConnect is already " +
-			"running; quit it to start it with these options. " + tray.IconHint, true},
-		{"finish", []string{"-finish-update"}, 1000, "finish", false},
+		{"none", nil, 0, false, "tray", false},
+		{"ends", nil, 2, false, "tray", true},
+		{"console", []string{"-console"}, 0, false, "console", false},
+		{"runs", nil, 1000, false, running, true},
+		{"runs, shown", nil, 1000, true, running, false},
+		{"shown, mutex free", nil, 0, true, "tray", false},
+		{"runs, options", []string{"-name", "x"}, 1000, false, "show: SkyDemonConnect is " +
+			"already running; quit it to start it with these options. " + tray.IconHint, true},
+		{"finish", []string{"-finish-update"}, 1000, true, "finish", false},
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			var ran []string
@@ -354,7 +362,10 @@ func TestRunWith(t *testing.T) {
 			c := flags(t, tc.args...)
 			start := time.Now()
 
-			code := runWith(c, testStart(t, tc.others, &ran))
+			env := testStart(t, tc.others, &ran)
+			env.trayShown = func() bool { return tc.shown }
+
+			code := runWith(c, env)
 			if code != 0 || !slices.Equal(ran, []string{tc.want}) ||
 				(time.Since(start) > 0) != tc.waited {
 				t.Errorf("%s: code %d, ran %q after %v", tc.name, code, ran, time.Since(start))
@@ -379,6 +390,7 @@ func testTray(t *testing.T, dir string, run func(*tray.Options) error) trayEnv {
 			return nil, errSim
 		},
 		release: func() {},
+		retake:  func() bool { return true },
 		sim:     idleSim,
 		routes:  func(context.Context, *config, routeLinks, *log.Logger) {},
 		tray:    run,
@@ -475,31 +487,70 @@ func TestRunTrayHandsOver(t *testing.T) {
 	}
 }
 
-// A new version whose old one doesn't start goes on, with its log open
-// again, which says why.
+// A new version whose old one doesn't start takes the single-instance
+// mutex again and goes on, with its log open again, which says why. If
+// another copy took the mutex meanwhile, it ends for that one, saying so
+// in a log of its own, and leaves the log, that copy's now, alone.
 func TestRunTrayHandBackFails(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	exe := filepath.Join(dir, "SkyDemonConnect.exe")
-	conn := testutil.ListenUDP(t)
-	c := flags(t, "-udp", conn.LocalAddr().String())
+	for _, retaken := range []bool{true, false} {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "SkyDemonConnect.exe")
+		conn := testutil.ListenUDP(t)
+		c := flags(t, "-udp", conn.LocalAddr().String())
 
-	ran := false
-	env := testTray(t, dir, func(*tray.Options) error {
-		ran = true
+		var order []string
 
-		return nil
-	})
-	env.recover = func(string, *log.Logger) (string, atStart) { return "", handBack }
-	env.start = func(string, []string) (child, error) { return nil, errSim }
+		ran := false
+		env := testTray(t, dir, func(*tray.Options) error {
+			ran = true
 
-	code := runTrayWith(c, exe, env)
+			return nil
+		})
+		env.recover = func(string, *log.Logger) (string, atStart) { return "", handBack }
+		env.release = func() { order = append(order, "release") }
+		env.start = func(string, []string) (child, error) {
+			order = append(order, "start")
 
-	got := readFile(t, dir, logName)
-	if code != 0 || !ran || !strings.Contains(got, "the old version didn't start, so this "+
-		"copy goes on: "+errSim.Error()) || !strings.HasSuffix(got, " "+byeLine+"\n") {
-		t.Errorf("code %d, ran %v\n%s", code, ran, got)
+			return nil, errSim
+		}
+		env.retake = func() bool {
+			order = append(order, "retake")
+
+			// The other copy moved the log aside as it started.
+			if !retaken {
+				err := os.Rename(filepath.Join(dir, logName), filepath.Join(dir, previousLog))
+				if err != nil {
+					t.Error(err)
+				}
+			}
+
+			return retaken
+		}
+
+		code := runTrayWith(c, exe, env)
+
+		if want := []string{"release", "start", "retake"}; code != 0 || ran != retaken ||
+			!slices.Equal(order, want) {
+			t.Errorf("retaken %v: code %d, ran %v, order %q", retaken, code, ran, order)
+		}
+
+		if retaken {
+			got := readFile(t, dir, logName)
+			if !strings.Contains(got, "the old version didn't start, so this copy goes on: "+
+				errSim.Error()) || !strings.HasSuffix(got, " "+byeLine+"\n") {
+				t.Errorf("log:\n%s", got)
+			}
+
+			continue
+		}
+
+		_, err := os.Stat(filepath.Join(dir, logName))
+		if !errors.Is(err, os.ErrNotExist) || !strings.Contains(readOwnLog(t, dir),
+			"another copy started meanwhile; this copy ends for it") {
+			t.Errorf("not retaken: log %v", err)
+		}
 	}
 }
 

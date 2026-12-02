@@ -684,19 +684,120 @@ func TestDecodePage(t *testing.T) {
 		{`{"page":1,"items":[{"name":"A","airports":[{"_id":"x"},"y",3],` +
 			`"geometry":{"coordinates":[1,2]}}]}`, 1, 0, 1},
 	} {
-		items, next, err := decodePage([]byte(tc.body), tc.page)
-		if err != nil || next != tc.next || len(items) != tc.n {
-			t.Errorf("%s: %d items, next %d, %v", tc.body, len(items), next, err)
+		p, err := decodePage([]byte(tc.body), tc.page)
+		if err != nil || p.next != tc.next || len(p.items) != tc.n {
+			t.Errorf("%s: %d items, next %d, %v", tc.body, len(p.items), p.next, err)
 		}
 
-		if strings.Contains(tc.body, `"_id":"x"`) && strings.Join(items[0].Airports, ",") != "x,y" {
-			t.Errorf("airports %q", items[0].Airports)
+		if strings.Contains(tc.body, `"_id":"x"`) &&
+			strings.Join(p.items[0].Airports, ",") != "x,y" {
+			t.Errorf("airports %q", p.items[0].Airports)
 		}
 	}
 
-	_, _, err := decodePage([]byte("<html>"), 1)
-	if err == nil {
-		t.Error("HTML decoded")
+	// What a page had, also the items left out, and what the answer
+	// counts, -1 without.
+	for _, tc := range []struct {
+		body       string
+		raw, total int
+	}{
+		{`{"totalCount":7,"items":[` + item + `,{"name":"B"}]}`, 2, 7},
+		{`{"items":[` + item + `]}`, 1, -1},
+		{`{"totalCount":0,"items":[]}`, 0, 0},
+	} {
+		p, err := decodePage([]byte(tc.body), 1)
+		if err != nil || p.raw != tc.raw || p.total != tc.total {
+			t.Errorf("%s: %d items, %d counted, %v", tc.body, p.raw, p.total, err)
+		}
+	}
+
+	// Not a page: HTML, an answer without items, as a message of
+	// openAIP's with 200, or with none, and an empty page before the
+	// last.
+	for _, tc := range []struct {
+		body string
+		want error
+	}{
+		{"<html>", nil},
+		{`{"message":"Something went wrong","status":200}`, errNoItems},
+		{`{"page":1,"totalPages":1,"items":null}`, errNoItems},
+		{`{"limit":1000,"totalCount":2001,"totalPages":3,"page":2,"items":[]}`, errIncomplete},
+	} {
+		_, err := decodePage([]byte(tc.body), 2)
+		if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.body, err, tc.want)
+		}
+	}
+}
+
+// An answer that isn't all of the list is an error, so that the country
+// kept stays: one without items, one whose pages had fewer items than it
+// counts, also by an empty page, and one of items that are all left out,
+// e.g. without their geometry. Only a page that failed keeps the pages
+// before it, to go on from; the others start anew.
+func TestListIncomplete(t *testing.T) {
+	t.Parallel()
+
+	const item = `{"name":"A","geometry":{"coordinates":[1,2]}}`
+
+	for _, tc := range []struct {
+		name  string
+		pages []string
+		want  error
+		kept  int
+	}{
+		{"a message", []string{`{"message":"Server busy"}`}, errNoItems, 0},
+		{"an empty page", []string{
+			`{"totalCount":3,"totalPages":3,"page":1,"items":[` + item + `]}`,
+			`{"totalCount":3,"totalPages":3,"page":2,"items":[]}`,
+		}, errIncomplete, 1},
+		{"fewer than counted", []string{
+			`{"totalCount":3,"totalPages":2,"page":1,"items":[` + item + `]}`,
+			`{"totalCount":3,"totalPages":2,"page":2,"items":[` + item + `]}`,
+		}, errIncomplete, 0},
+		{"counted less later", []string{
+			`{"totalCount":3,"totalPages":2,"page":1,"items":[` + item + `]}`,
+			`{"totalCount":2,"totalPages":2,"page":2,"items":[` + item + `]}`,
+		}, errIncomplete, 0},
+		{"counted more later", []string{
+			`{"totalCount":2,"totalPages":2,"page":1,"items":[` + item + `]}`,
+			`{"totalCount":3,"totalPages":2,"page":2,"items":[` + item + `]}`,
+		}, errIncomplete, 0},
+		{"more than counted", []string{
+			`{"totalCount":1,"totalPages":1,"page":1,"items":[` + item + `,` + item + `]}`,
+		}, errIncomplete, 0},
+		{"without geometry", []string{
+			`{"totalCount":2,"totalPages":1,"page":1,"items":[{"name":"A"},{"name":"B"}]}`,
+		}, errNoneUsable, 0},
+	} {
+		s := &stub{t: t}
+		s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(tc.pages[min(page, len(tc.pages))-1]))
+
+			return true
+		}
+
+		c, _ := testClient(t, s)
+
+		items, err := c.List(t.Context(), Airports, testCountry)
+		if !errors.Is(err, tc.want) || items != nil || len(c.partial) != tc.kept {
+			t.Errorf("%s: %d items, error %v, kept %+v", tc.name, len(items), err, c.partial)
+		}
+	}
+
+	// Some left out, the others are the list.
+	s := &stub{t: t}
+	s.answer = answer(http.StatusOK, "application/json", "",
+		`{"totalCount":2,"totalPages":1,"page":1,"items":[{"name":"A"},`+item+`]}`)
+
+	c, _ := testClient(t, s)
+
+	items, err := c.List(t.Context(), Airports, testCountry)
+	if err != nil || len(items) != 1 {
+		t.Errorf("some left out: %d items, %v", len(items), err)
 	}
 }
 

@@ -118,16 +118,55 @@ func WriteNew(path string, data []byte) error { return writeNew(path, data, plac
 // writeNew is WriteNew, with place putting the new file at path, or a
 // test's.
 func writeNew(path string, data []byte, place func(tmp, path string) error) error {
-	tmp, err := temp(path, data)
-	if tmp != "" {
-		defer removeTemp(tmp, replaceTries, os.Remove, busy, time.Sleep)
+	f, err := NewTemp(path, data)
+	if err != nil {
+		return err
 	}
+
+	defer f.Remove()
+
+	return f.place(place)
+}
+
+// Temp is a new file of WriteNew's, written and synced beside the file it
+// is for, to be put there later: see NewTemp.
+type Temp struct {
+	tmp, path string
+}
+
+// NewTemp writes data to a new file in path's folder, synced, as WriteNew
+// does, for Place to put at path later: path then changes only by the
+// rename, not for as long as the write takes. Call Remove once done.
+func NewTemp(path string, data []byte) (*Temp, error) {
+	tmp, err := temp(path, data)
+	f := &Temp{tmp: tmp, path: path}
 
 	if err != nil {
-		return fmt.Errorf("write: %w", err)
+		f.Remove()
+
+		return nil, fmt.Errorf("write: %w", err)
 	}
 
-	err = place(tmp, path)
+	return f, nil
+}
+
+// Place puts the new file at its path, as WriteNew does: only if there
+// is no file at path, also one made meanwhile by another program, else
+// it returns an error that is fs.ErrExist.
+func (f *Temp) Place() error { return f.place(placeNew) }
+
+// Remove removes the new file if it is still there, e.g. not put at its
+// path, or linked there, see placeNew: a virus scanner's hold on it is
+// waited for, as Write does.
+func (f *Temp) Remove() {
+	if f.tmp != "" {
+		removeTemp(f.tmp, replaceTries, os.Remove, busy, time.Sleep)
+	}
+}
+
+// place is Place, with place putting the new file at path, or a test's.
+func (f *Temp) place(place func(tmp, path string) error) error {
+	err := place(f.tmp, f.path)
 	if err != nil {
 		return fmt.Errorf("write: %w", err)
 	}

@@ -14,8 +14,9 @@ import (
 // change while it runs: each change replaces the one before, and its
 // refresh of "auto" and host names.
 type udpTargets struct {
-	// set hands the feed its destinations.
-	set func([]netip.AddrPort)
+	// set hands the feed its destinations, and those of them named, see
+	// targets.Resolver.Named.
+	set func(t, named []netip.AddrPort)
 	// refresh runs fn in the background until the feed stops, or the
 	// cancel it returns is called.
 	refresh func(fn func(ctx context.Context)) context.CancelFunc
@@ -66,7 +67,7 @@ func (u *udpTargets) use(spec *targets.Spec, r *targets.Resolver, known targets.
 	gen := u.gen
 
 	u.resolver = r
-	u.set(known)
+	u.set(known, r.Named(known))
 
 	if !spec.Dynamic() {
 		return
@@ -77,7 +78,7 @@ func (u *udpTargets) use(spec *targets.Spec, r *targets.Resolver, known targets.
 		defer u.mu.Unlock()
 
 		if u.gen == gen {
-			u.set(t)
+			u.set(t, r.Named(t))
 		}
 	}
 

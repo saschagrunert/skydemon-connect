@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +122,41 @@ func TestRun(t *testing.T) {
 			near[0].M > 0.01 {
 			t.Errorf("%f, %f: %+v", want.lat, want.lon, near)
 		}
+	}
+}
+
+// The release workflow reads the SHA-256 of the GeoNames download, which
+// its notes and SBOM give, from genplaces' line in the build's log with
+// sed -nE 's/<re>/\1/p': the line keeps the form that <re> takes.
+func TestSummaryReleaseReads(t *testing.T) {
+	t.Parallel()
+
+	workflow := filepath.Join("..", "..", "..", ".github", "workflows", "release.yml")
+
+	b, err := os.ReadFile(workflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sed := regexp.MustCompile(`sed -nE 's/(\^genplaces: [^/]*)/\\1/p'`).FindSubmatch(b)
+	if sed == nil {
+		t.Fatalf("%s reads no genplaces line with sed -nE 's/^genplaces: .../\\1/p'", workflow)
+	}
+
+	reads, err := regexp.Compile(string(sed[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sha := strings.Repeat("0a", sha256.Size)
+	line := made{
+		origin: places.Origin{Source: "GeoNames cities500", Date: "2026-11-29", SHA256: sha},
+		places: 230000, skipped: 12,
+	}.summary()
+
+	got := reads.FindStringSubmatch(line)
+	if len(got) != 2 || got[1] != sha {
+		t.Errorf("%s takes %q of %q, want %s", workflow, got, line, sha)
 	}
 }
 

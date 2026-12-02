@@ -1,0 +1,62 @@
+name: run-exe
+# The SkyDemonConnect.exe of a zip, started on Windows, for release (the
+# zip it ships) and unstable (the zip it publishes), as ci's make-windows
+# job starts the exe it builds: flying the demo in a console, it sends
+# XGPS to the UDP port it is given, see TestRealExe. So an exe that
+# doesn't start, e.g. as its manifest or resources are broken, ships to
+# no one.
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: the artifact holding the zip, SkyDemonConnect-*.zip, among other files
+        required: true
+        type: string
+      sha256:
+        description: the zip's SHA-256, as the job that made it gave it
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: download
+      # The zip the caller's job made, not another of that name: any job of
+      # the run can replace an artifact, but not that job's outputs.
+      # Extracted into the checkout, as the exe refuses to run from a
+      # temporary folder. go test passes when no test matches -run: a
+      # renamed test would test nothing.
+      - env:
+          ZIP_SHA256: ${{ inputs.sha256 }}
+        run: |
+          shopt -s nullglob
+          zips=(download/SkyDemonConnect-*.zip)
+          if (( ${#zips[@]} != 1 )); then
+            echo "::error::want one SkyDemonConnect-*.zip in the artifact, got: ${zips[*]}"
+            exit 1
+          fi
+          printf '%s  %s\n' "$ZIP_SHA256" "${zips[0]}" | sha256sum --check --strict
+          unzip -q "${zips[0]}" -d app
+          SKYDEMONCONNECT_EXE="$(cygpath -w "$PWD/app/SkyDemonConnect.exe")"
+          export SKYDEMONCONNECT_EXE
+          go test -count=1 -run '^TestRealExe$' -v ./cmd/skydemon-connect | tee test.log
+          grep -q -- '--- PASS: TestRealExe' test.log

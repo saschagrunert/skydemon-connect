@@ -1,16 +1,21 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
 const (
@@ -22,6 +27,9 @@ const (
 	// minBackoff is the wait after a check that failed, doubled with each
 	// one after it, up to Every.
 	minBackoff = 15 * time.Minute
+	// busyTries is how many checks in a row that found the build of main
+	// being published wait minBackoff only, see backoff.
+	busyTries = 3
 )
 
 // Source is where the releases come from: Client, or a test's.
@@ -82,7 +90,7 @@ type Updater struct {
 	// so that each check after doesn't log it again.
 	refused string
 	// makeStaging is makeStaging, or a test's.
-	makeStaging func(dir string) (string, error)
+	makeStaging func(dir string, keep bool) (string, error)
 }
 
 // New returns an updater of cfg. A copy whose version isn't one, e.g. a
@@ -117,7 +125,8 @@ func (u *Updater) Off() error {
 
 // Run checks for updates, FirstCheck after it starts, then Every, at
 // once when asked to by CheckNow, and after an error again sooner, until
-// ctx is done.
+// ctx is done. The download of an update a run before didn't install
+// stays for a check that offers it again, see tidy.
 func (u *Updater) Run(ctx context.Context) {
 	if u.off != nil {
 		u.cfg.Log.Printf("update: off for this build: %v", u.off)
@@ -126,7 +135,7 @@ func (u *Updater) Run(ctx context.Context) {
 	}
 
 	// Left from an update that never came to its swap.
-	_ = os.RemoveAll(filepath.Join(u.cfg.Dir, StagingName))
+	u.tidy()
 
 	wait, failures := FirstCheck, 0
 
@@ -274,14 +283,17 @@ func (u *Updater) refuse(channel Channel, err error, asked bool) {
 }
 
 // backoff is how long to wait after failures checks that failed, the
-// last with err.
+// last with err. A build of main being published waits minBackoff for
+// busyTries failures, as it is complete within seconds, and then longer,
+// as another error does: one whose zip never matches would otherwise be
+// downloaded each time.
 func backoff(failures int, err error) time.Duration {
 	if rl, ok := errors.AsType[*RateLimitError](err); ok {
 		return max(rl.Wait, minBackoff)
 	}
 
 	if errors.Is(err, ErrBusy) {
-		return minBackoff
+		failures = max(failures-busyTries+1, 1)
 	}
 
 	d := minBackoff
@@ -475,40 +487,48 @@ func (u *Updater) isStaged(v Version, channel Channel) bool {
 	return u.staged != nil && u.staged.Channel == channel && u.staged.Version.String() == v.String()
 }
 
-// drop forgets the update staged, if any, and removes its folder.
+// drop forgets the update staged, if any, and removes the staging
+// folder, with the download it keeps, see keptName: a check offered
+// another version, or none to install.
 func (u *Updater) drop() {
 	u.mu.Lock()
-	s := u.staged
 	u.staged = nil
 	u.mu.Unlock()
 
-	if s != nil {
-		_ = os.RemoveAll(s.Dir)
-	}
+	_ = os.RemoveAll(filepath.Join(u.cfg.Dir, StagingName))
 }
 
-// download downloads c's zip, checks it against sums, the release's
-// SHA256SUMS, and extracts it, for channel.
-func (u *Updater) download(
-	ctx context.Context,
-	c *Candidate,
-	sums []byte,
-	channel Channel,
-) error {
+// download downloads c's zip, or takes the one kept, see kept, checks it
+// against sums, the release's SHA256SUMS, signed, keeps it with sums for
+// a later start, and extracts it, for channel.
+func (u *Updater) download(ctx context.Context, c *Candidate, sums []byte, channel Channel) error {
 	// Whatever was staged is replaced, and gone if this fails.
-	u.drop()
+	u.mu.Lock()
+	u.staged = nil
+	u.mu.Unlock()
 
-	dir, err := u.makeStaging(u.cfg.Dir)
+	data, reused := u.kept(c, sums)
+
+	dir, err := u.makeStaging(u.cfg.Dir, reused)
 	if err != nil {
 		return err
 	}
 
-	u.cfg.Log.Printf("update: %s: %s is newer than %s; downloading %s", channel, c.Version,
-		u.current, c.Zip.Name)
+	if reused {
+		u.cfg.Log.Printf("update: %s: %s is newer than %s; %s kept from before, with the same %s",
+			channel, c.Version, u.current, c.Zip.Name, sumsName)
+	} else {
+		u.cfg.Log.Printf("update: %s: %s is newer than %s; downloading %s", channel, c.Version,
+			u.current, c.Zip.Name)
 
-	data, err := u.cfg.Source.Fetch(ctx, c.Zip, maxZip)
-	if err == nil {
-		err = verify(data, sums, c.Zip.Name, c.Zip.Digest)
+		data, err = u.cfg.Source.Fetch(ctx, c.Zip, maxZip)
+		if err == nil {
+			err = verify(data, sums, c.Zip.Name, c.Zip.Digest)
+		}
+
+		if err == nil {
+			err = writeKept(dir, c.Zip.Name, data, sums)
+		}
 	}
 
 	if err != nil {
@@ -532,10 +552,90 @@ func (u *Updater) download(
 	u.mu.Unlock()
 
 	u.cfg.Log.Printf("update: %s: %s, of %d bytes, has the SHA-256 of its SHA256SUMS, %x, "+
-		"which is signed; extracted into %s: %s", channel, c.Zip.Name, len(data), sha256.Sum256(data), dir,
-		strings.Join(files, " "))
+		"which is signed; extracted into %s: %s", channel, c.Zip.Name, len(data),
+		sha256.Sum256(data), dir, strings.Join(files, " "))
 
 	return nil
+}
+
+// kept is c's zip as the staging folder keeps it, see keptName, and
+// whether it is there: only with sums, c's SHA256SUMS, signed, the same
+// bytes as the one kept with it, and of the SHA-256 that sums gives, and
+// GitHub's digest. What a check doesn't offer so is never taken.
+func (u *Updater) kept(c *Candidate, sums []byte) ([]byte, bool) {
+	dir := filepath.Join(u.cfg.Dir, StagingName, keptName)
+
+	keptSums, err := readAtMost(filepath.Join(dir, sumsName), maxSums)
+	if err != nil || !bytes.Equal(keptSums, sums) {
+		return nil, false
+	}
+
+	data, err := readAtMost(filepath.Join(dir, c.Zip.Name), maxZip)
+	if err != nil || verify(data, sums, c.Zip.Name, c.Zip.Digest) != nil {
+		return nil, false
+	}
+
+	return data, true
+}
+
+// tidy removes what is left in the staging folder from an update that
+// never came to its swap, as a run starts: its files, extracted, but not
+// the download kept, see keptName, which a check that offers it again
+// takes, see download, and one that offers anything else removes.
+func (u *Updater) tidy() {
+	staging := filepath.Join(u.cfg.Dir, StagingName)
+
+	entries, err := os.ReadDir(staging)
+	if err != nil || !slices.ContainsFunc(entries, isKept) {
+		_ = os.RemoveAll(staging)
+
+		return
+	}
+
+	for _, e := range entries {
+		if !isKept(e) {
+			_ = os.RemoveAll(filepath.Join(staging, e.Name()))
+		}
+	}
+
+	u.cfg.Log.Printf("update: a download kept from before, taken if a check offers it again")
+}
+
+// isKept reports whether e is the folder keptName.
+func isKept(e fs.DirEntry) bool { return e.IsDir() && e.Name() == keptName }
+
+// writeKept writes data, the zip of the name, and sums, its SHA256SUMS,
+// into keptName in staging, for a later start, see kept.
+func writeKept(staging, name string, data, sums []byte) error {
+	dir := filepath.Join(staging, keptName)
+
+	err := os.Mkdir(dir, dirMode)
+	if err == nil {
+		err = writeSynced(filepath.Join(dir, name), data)
+	}
+
+	if err == nil {
+		err = writeSynced(filepath.Join(dir, sumsName), sums)
+	}
+
+	return err
+}
+
+// readAtMost reads the file at path, of limit bytes at most.
+func readAtMost(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	b, err := fileio.ReadAtMost(f, limit)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+
+	return b, nil
 }
 
 // sentence is err's text as a sentence: capitalised, but for a version

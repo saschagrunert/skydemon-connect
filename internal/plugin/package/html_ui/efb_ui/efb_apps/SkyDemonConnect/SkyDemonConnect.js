@@ -308,9 +308,10 @@
   }
 
   /**
-   * fetch with options, not cached, as { ok, status, headers, json, text }:
+   * fetch with options, not cached, as { ok, status, headers, text, upTo }:
    * the answer fails after ms, FETCH_MS unless given, and so does reading
-   * its body with json or text, after as long again. Either aborts the request then
+   * its body with text, or upTo, see bodyUpTo, after as long again. Either
+   * aborts the request then
    * where the sim's browser engine can, so that one that hangs doesn't
    * stop the polls or keep its connection open. These are the G1000
    * plugin's.
@@ -327,8 +328,8 @@
       ok: resp.ok,
       status: resp.status,
       headers: resp.headers,
-      json: () => within(resp.json(), ms, stop),
       text: () => within(resp.text(), ms, stop),
+      upTo: (max) => within(bodyUpTo(resp, max), ms, stop),
     }));
   }
 
@@ -354,19 +355,19 @@
 
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
-   * gives it: { route, reason }, route null for a 404, reason then why, ""
-   * for none saved yet, also from an older SkyDemonConnect, which says
-   * none. A route that can't be read throws.
+   * gives it, with its body, as text: { route, reason }, route null for a
+   * 404, reason then why, "" for none saved yet, also from an older
+   * SkyDemonConnect, which says none. A route that can't be read throws.
    */
-  async function routeOf(resp) {
+  function routeOf(resp, body) {
     if (resp.ok) {
-      return { route: await resp.json(), reason: "" };
+      return { route: JSON.parse(body), reason: "" };
     }
     let reason = "";
     try {
-      const body = await resp.json();
-      if (body && typeof body.reason === "string") {
-        reason = body.reason;
+      const why = JSON.parse(body);
+      if (why && typeof why.reason === "string") {
+        reason = why.reason;
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
@@ -395,17 +396,27 @@
   }
 
   // SkyDemonConnect writes its token here when it installs the package,
-  // and proves with each answer that it is the copy that did: with the
-  // HMAC of the nonce the request carries, keyed with the token, in this
-  // header. Another program listening on its port, e.g. while it doesn't
-  // run, can't, and its answers are refused, as are those of a
-  // SkyDemonConnect from before the token, which proves nothing, e.g. one
-  // run again after an update, which leaves the newer package alone. Left
-  // as it is, in a package SkyDemonConnect didn't install, e.g. a linked
-  // one, nothing is checked.
+  // and proves with each answer that it is the copy that did, and that the
+  // answer is as it sent it: with the HMAC, keyed with the token, of the
+  // request, with the nonce it carries, and of the answer, see proofOf, in
+  // this header. Another program listening on its port, e.g. while it
+  // doesn't run, can't, also not with a proof SkyDemonConnect gave it for
+  // the request, which is of SkyDemonConnect's answer only. Its answers are
+  // refused, as are those of a SkyDemonConnect from before the token,
+  // which proves nothing, e.g. one run again after an update, which leaves
+  // the newer package alone, and from before the proof was of the answer,
+  // whose proof is of the nonce only. Left as it is, in a package
+  // SkyDemonConnect didn't install, e.g. a linked one, nothing is checked.
   const TOKEN = "@SKYDEMON_CONNECT_TOKEN@";
   const PROOF_HEADER = "Skydemonconnect-Proof";
   const NONCE_PARAM = "nonce";
+  // A proof as SkyDemonConnect sends it: an HMAC-SHA256 in hex.
+  const PROOF_FORM = /^[0-9a-f]{64}$/;
+  // The longest body of an answer whose proof is checked, in bytes:
+  // routeserver.MaxProven, which SkyDemonConnect never exceeds, far more
+  // than a route's. Another program's longer one, which would hold up the
+  // sim while it is read and hashed, isn't.
+  const MAX_PROVEN = 262144;
   const NOT_OURS_TEXT =
     "Another program or an older SkyDemonConnect answers: routes not taken";
 
@@ -483,13 +494,82 @@
     return out;
   }
 
-  /** The bytes of ASCII text, as tokens and nonces are. */
-  function asciiBytes(s) {
+  /**
+   * The bytes of text in UTF-8, as SkyDemonConnect sends answers, and of
+   * tokens and nonces, which are ASCII. Text decoded from UTF-8 has no
+   * lone surrogate, which this would encode as a character of its own.
+   */
+  function utf8Bytes(s) {
     const out = [];
     for (let i = 0; i < s.length; i++) {
-      out.push(s.charCodeAt(i) & 0xff);
+      let c = s.charCodeAt(i);
+      // A pair of surrogates is one character above 0xffff.
+      if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length) {
+        const low = s.charCodeAt(i + 1);
+        if (low >= 0xdc00 && low < 0xe000) {
+          c = 0x10000 + ((c - 0xd800) << 10) + (low - 0xdc00);
+          i++;
+        }
+      }
+      if (c < 0x80) {
+        out.push(c);
+      } else if (c < 0x800) {
+        out.push(0xc0 | (c >>> 6), 0x80 | (c & 0x3f));
+      } else if (c < 0x10000) {
+        out.push(0xe0 | (c >>> 12), 0x80 | ((c >>> 6) & 0x3f));
+        out.push(0x80 | (c & 0x3f));
+      } else {
+        out.push(0xf0 | (c >>> 18), 0x80 | ((c >>> 12) & 0x3f));
+        out.push(0x80 | ((c >>> 6) & 0x3f), 0x80 | (c & 0x3f));
+      }
     }
     return out;
+  }
+
+  /**
+   * bytes, an array of numbers from 0 to 255, decoded from UTF-8 as text,
+   * as SkyDemonConnect sends it: a byte that starts no character, or one
+   * cut short, becomes U+FFFD.
+   */
+  function utf8Text(bytes) {
+    const units = [];
+    const more = (i) => i < bytes.length && (bytes[i] & 0xc0) === 0x80;
+    let i = 0;
+    while (i < bytes.length) {
+      const b = bytes[i];
+      let c = b;
+      let n = 1;
+      if (b >= 0xc2 && b < 0xe0 && more(i + 1)) {
+        c = ((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f);
+        n = 2;
+      } else if (b >= 0xe0 && b < 0xf0 && more(i + 1) && more(i + 2)) {
+        c = ((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6);
+        c |= bytes[i + 2] & 0x3f;
+        n = c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 0 : 3;
+      } else if (b >= 0xf0 && b < 0xf5 && more(i + 1) && more(i + 2)) {
+        c = ((b & 0x07) << 18) | ((bytes[i + 1] & 0x3f) << 12);
+        c |= ((bytes[i + 2] & 0x3f) << 6) | (bytes[i + 3] & 0x3f);
+        n = more(i + 3) && c >= 0x10000 && c <= 0x10ffff ? 4 : 0;
+      } else if (b >= 0x80) {
+        n = 0;
+      }
+      if (n === 0) {
+        c = 0xfffd;
+        n = 1;
+      }
+      i += n;
+      if (c > 0xffff) {
+        c -= 0x10000;
+        units.push(0xd800 | (c >>> 10), 0xdc00 | (c & 0x3ff));
+      } else {
+        units.push(c);
+      }
+    }
+    let text = "";
+    for (let at = 0; at < units.length; at += 4096) {
+      text += String.fromCharCode.apply(null, units.slice(at, at + 4096));
+    }
+    return text;
   }
 
   /** bytes in lowercase hex. */
@@ -497,16 +577,16 @@
     return bytes.map((b) => (b < 16 ? "0" : "") + b.toString(16)).join("");
   }
 
-  /** The HMAC-SHA256 of the ASCII text msg, keyed with key, in hex. */
+  /** The HMAC-SHA256 of the text msg, keyed with key, in hex. */
   function hmacSha256(key, msg) {
-    let k = asciiBytes(key);
+    let k = utf8Bytes(key);
     if (k.length > 64) {
       k = sha256(k);
     }
     while (k.length < 64) {
       k.push(0);
     }
-    const inner = sha256(k.map((b) => b ^ 0x36).concat(asciiBytes(msg)));
+    const inner = sha256(k.map((b) => b ^ 0x36).concat(utf8Bytes(msg)));
     return hex(sha256(k.map((b) => b ^ 0x5c).concat(inner)));
   }
 
@@ -535,33 +615,138 @@
   }
 
   /**
-   * Whether resp, as fetchWithin gives it, is SkyDemonConnect's answer to
-   * the request with nonce, see TOKEN: always without a token installed.
+   * The target of url, an http:// one, as its request names it: its path
+   * and query.
    */
-  function proven(resp, nonce) {
-    if (TOKEN === "@SKYDEMON_CONNECT_" + "TOKEN@") {
-      return true;
-    }
-    const proof = resp.headers && resp.headers.get(PROOF_HEADER);
-    return proof === hmacSha256(TOKEN, nonce);
+  function targetOf(url) {
+    return url.replace(/^[a-z]+:\/\/[^/?]*/, "");
   }
 
   /**
-   * Asks SkyDemonConnect at url, with a nonce: { resp }, its answer, ok or
-   * 404, else { e, text }, what failed and what to say, as when it doesn't
-   * answer, answers with an error or without its proof, as another
-   * program or a SkyDemonConnect from before the token does, whose
-   * answer is never read.
+   * The proof of an answer, keyed with key, as routeserver.Proof makes it:
+   * the HMAC-SHA256 of the request's method and target, the answer's
+   * status, its headers PLUGIN_HEADER and G1000_HEADER, "" without, and
+   * the SHA-256 of its body, bytes, an array, in hex, a line each.
+   */
+  function proofOf(key, method, target, resp, bytes) {
+    const lines = [method, target, String(resp.status)];
+    for (const name of [PLUGIN_HEADER, G1000_HEADER]) {
+      lines.push(resp.headers.get(name) || "");
+    }
+    lines.push(hex(sha256(bytes)));
+    return hmacSha256(key, lines.join("\n"));
+  }
+
+  /**
+   * The body of resp, a fetch's answer, as { text, bytes }, the bytes an
+   * array, or null once it is longer than max bytes. Where the sim's
+   * browser engine streams the body, it stops reading there; else it reads
+   * it whole, as text, which only an answer that told a length of at most
+   * max may be read with, see mayBeProven, and encodes it again.
+   */
+  async function bodyUpTo(resp, max) {
+    const reader =
+      resp.body && typeof resp.body.getReader === "function"
+        ? resp.body.getReader()
+        : null;
+    if (!reader) {
+      const text = await resp.text();
+      const bytes = utf8Bytes(text);
+      return bytes.length > max ? null : { text, bytes };
+    }
+    const bytes = [];
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) {
+        return { text: utf8Text(bytes), bytes };
+      }
+      if (bytes.length + chunk.value.length > max) {
+        Promise.resolve(reader.cancel()).catch(() => {});
+        return null;
+      }
+      for (let i = 0; i < chunk.value.length; i++) {
+        bytes.push(chunk.value[i]);
+      }
+    }
+  }
+
+  /** Whether no token was installed, see TOKEN: nothing is checked. */
+  function tokenless() {
+    return TOKEN === "@SKYDEMON_CONNECT_" + "TOKEN@";
+  }
+
+  /**
+   * Whether resp, as fetchWithin gives it, may be SkyDemonConnect's, so
+   * that its body is read: with a proof of the form SkyDemonConnect sends
+   * and, but for a 204, which has no body, the length of its body, at
+   * most MAX_PROVEN, as SkyDemonConnect always tells it.
+   */
+  function mayBeProven(resp) {
+    const proof = resp.headers.get(PROOF_HEADER);
+    if (!proof || !PROOF_FORM.test(proof)) {
+      return false;
+    }
+    const length = resp.headers.get("Content-Length");
+    return (
+      resp.status === 204 ||
+      (!!length && /^[0-9]+$/.test(length) && Number(length) <= MAX_PROVEN)
+    );
+  }
+
+  /**
+   * Whether resp, as fetchWithin gives it, with the bytes of its body, is
+   * SkyDemonConnect's answer, as it sent it, to the request of method to
+   * target, see TOKEN.
+   */
+  function proven(resp, bytes, method, target) {
+    return (
+      resp.headers.get(PROOF_HEADER) ===
+      proofOf(TOKEN, method, target, resp, bytes)
+    );
+  }
+
+  /**
+   * fetchWithin of url with a nonce, with options and ms, its body read as
+   * text: { resp, body, proven }, proven whether it is SkyDemonConnect's
+   * answer, as it sent it, see proven: always without a token installed.
+   * Of one that can't be, see mayBeProven, no body is read, and of one
+   * longer than MAX_PROVEN no more than that: its body is "". It fails as
+   * fetchWithin does, also as the body is read.
+   */
+  async function fetchProven(url, options, ms) {
+    const target = withNonce(url, newNonce());
+    const resp = await fetchWithin(target, options, ms);
+    if (tokenless()) {
+      return { resp, body: await resp.text(), proven: true };
+    }
+    const read = mayBeProven(resp) ? await resp.upTo(MAX_PROVEN) : null;
+    if (!read) {
+      return { resp, body: "", proven: false };
+    }
+    const method = (options && options.method) || "GET";
+    return {
+      resp,
+      body: read.text,
+      proven: proven(resp, read.bytes, method, targetOf(target)),
+    };
+  }
+
+  /**
+   * Asks SkyDemonConnect at url, with a nonce: { resp, body }, its answer,
+   * ok or 404, with its body as text, else { e, text }, what failed and
+   * what to say, as when it doesn't answer, answers with an error or
+   * without its proof, as another program or a SkyDemonConnect from
+   * before the token does, whose answer is never taken.
    */
   async function askServer(url) {
-    const nonce = newNonce();
-    let resp;
+    let asked;
     try {
-      resp = await fetchWithin(withNonce(url, nonce));
+      asked = await fetchProven(url);
     } catch (e) {
       return { e, text: NO_ANSWER_TEXT };
     }
-    if (!proven(resp, nonce)) {
+    const resp = asked.resp;
+    if (!asked.proven) {
       return {
         e: new Error(
           "HTTP " + resp.status + " without SkyDemonConnect's proof",
@@ -572,7 +757,7 @@
     if (resp.status !== 404 && !resp.ok) {
       return { e: new Error("HTTP " + resp.status), text: ERROR_ANSWER_TEXT };
     }
-    return { resp };
+    return { resp, body: asked.body };
   }
   // ---- end shared: requests ----
 
@@ -2183,10 +2368,18 @@
       // motion is where the track moved along was taken last, { at,
       // track }: see trackOf.
       this.motion = null;
-      // airborneSince is when the aircraft left the ground last; flown,
-      // whether it flew since, as fast or high as for a takeoff.
+      // airborneSince is when the aircraft left the ground last; lifted,
+      // that it stayed up long enough to have moved off, see blockTimes;
+      // flown, whether it flew since, as fast or high as for a takeoff.
+      // airStart: the flight started in the air, flown without a lift-off
+      // seen, so that none after it is its takeoff.
       this.airborneSince = null;
+      this.lifted = false;
       this.flown = false;
+      this.airStart = false;
+      // landedOn is the route followed as the aircraft last landed, whose
+      // destination's ATA that landing is: see tick.
+      this.landedOn = null;
       this.times = noTimes();
     }
 
@@ -2227,6 +2420,12 @@
       this.prev = { running, onGround };
 
       const t = this.times;
+      // Also before the engines run, e.g. in a glider, whose takeoff is
+      // the start's ATD as any: see follow.
+      const following = !!route && route.points.length >= 2;
+      if (following) {
+        this.follow(route, zulu, onGround);
+      }
       if (!running && t.takeoff === null && t.landing === null) {
         return { live: null, times: t };
       }
@@ -2247,8 +2446,7 @@
         at: [],
         passed: [],
       };
-      if (route && route.points.length >= 2) {
-        this.follow(route, zulu, onGround);
+      if (following) {
         live.routeId = route.id;
         live.legIndex = this.legIndex;
         const from = route.points[this.legIndex - 1];
@@ -2260,9 +2458,10 @@
         );
         live.at = this.ahead(route, zulu, gs, fob);
         // The destination's ATA is the landing on the last leg, which
-        // the leg flown never moves past.
+        // the leg flown never moves past: on this route, not one of the
+        // route before, e.g. at the start of a direct route after it.
         const last = route.points.length - 1;
-        if (this.legIndex === last) {
+        if (this.legIndex === last && this.landedOn === route.id) {
           this.passed[last] = t.landing;
         }
         live.passed = this.passed.slice();
@@ -2285,44 +2484,58 @@
         }
       }
       let t = this.times;
-      // Started on the runway with the engines running, only after an
-      // engine start seen: the takeoff roll would be. At parking, also
-      // with them running, as MSFS starts one ready to taxi. Not after a
-      // landing or as it lands, as for a flight started in the air.
-      if (
-        onGround &&
-        running &&
-        gs > MOVING_KT &&
-        (t.engineStart !== null || this.runwayStart === false) &&
-        t.offBlocks === null &&
-        t.takeoff === null &&
-        t.landing === null &&
-        !this.flown
-      ) {
-        t.offBlocks = zulu;
+      if (onGround && gs > MOVING_KT) {
+        this.movedOff(zulu, running);
       }
 
       if (prev && prev.onGround && !onGround) {
         this.airborneSince = zulu;
+        this.lifted = false;
+      }
+      // Lifting off is moving off, at airborneSince, as a helicopter may
+      // without taxiing, once the aircraft flies or stayed up for STAND_S:
+      // not as the sim's ground flag drops for a moment, e.g. as it
+      // settles. The stand before then ends, also as one on blocks for a
+      // turnaround, see below, and the next starts as it stands again.
+      const since = this.airborneSince;
+      if (
+        !onGround &&
+        since !== null &&
+        !this.lifted &&
+        (gs >= TAKEOFF_KT ||
+          agl >= TAKEOFF_AGL_FT ||
+          secondsBetween(since, zulu) >= STAND_S)
+      ) {
+        this.lifted = true;
+        this.movedOff(since, running);
+        if (this.turnaround(since, running)) {
+          this.nextOffBlocks = since;
+        }
+        this.stopSince = null;
       }
       if (onGround) {
         this.airborneSince = null;
       } else if (gs >= TAKEOFF_KT || agl >= TAKEOFF_AGL_FT) {
         this.flown = true;
+        if (this.airborneSince === null && t.takeoff === null) {
+          this.airStart = true;
+        }
         if (this.airborneSince !== null && this.nextOffBlocks !== null) {
           // The next flight, the engines kept running since the last: its
           // own times, and its own pilot log.
           const off = this.nextOffBlocks;
-          const since = this.airborneSince;
           this.restart();
           this.airborneSince = since;
+          this.lifted = true;
           this.flown = true;
           this.heldStart = true;
           t = this.times;
           t.offBlocks = off;
         }
         if (this.airborneSince !== null) {
-          if (t.takeoff === null) {
+          // Not after a landing of a flight started in the air, e.g. a
+          // bounce or a touch and go: its takeoff came before it.
+          if (t.takeoff === null && !this.airStart) {
             t.takeoff = this.airborneSince;
           }
           // A touch and go, a bounce: the landing is the next one.
@@ -2334,6 +2547,7 @@
       // Also without a takeoff, for a flight started in the air.
       if (prev && !prev.onGround && onGround && this.flown) {
         t.landing = zulu;
+        this.landedOn = this.routeId;
       }
       if (onGround) {
         this.flown = false;
@@ -2354,11 +2568,7 @@
           // Only a stop for taxiing, unless the next takeoff tells that a
           // long one was a turnaround: off blocks is then the last time
           // the aircraft moved off.
-          if (
-            t.onBlocks !== null &&
-            (this.nextOffBlocks !== null ||
-              (running && secondsBetween(this.stopSince, zulu) >= TURNAROUND_S))
-          ) {
+          if (this.turnaround(zulu, running)) {
             this.nextOffBlocks = zulu;
           }
           this.stopSince = null;
@@ -2370,6 +2580,43 @@
           t.engineStop = null;
         }
       }
+    }
+
+    /**
+     * Notes off blocks at at, the aircraft moving off, taxiing or lifting
+     * off, see blockTimes. Started on the runway with the engines running,
+     * only after an engine start seen: the takeoff roll would be. At
+     * parking, also with them running, as MSFS starts one ready to taxi.
+     * Not after a landing or as it lands, as for a flight started in the
+     * air.
+     */
+    movedOff(at, running) {
+      const t = this.times;
+      if (
+        running &&
+        (t.engineStart !== null || this.runwayStart === false) &&
+        t.offBlocks === null &&
+        t.takeoff === null &&
+        t.landing === null &&
+        !this.flown
+      ) {
+        t.offBlocks = at;
+      }
+    }
+
+    /**
+     * Whether the aircraft moving off at zulu may be off blocks for the
+     * next flight: on blocks after a stand of TURNAROUND_S, the engines
+     * running, or moving off again after such a stand.
+     */
+    turnaround(zulu, running) {
+      return (
+        this.times.onBlocks !== null &&
+        (this.nextOffBlocks !== null ||
+          (running &&
+            this.stopSince !== null &&
+            secondsBetween(this.stopSince, zulu) >= TURNAROUND_S))
+      );
     }
 
     /**
@@ -2769,13 +3016,13 @@
       };
       say("opening on the PC…");
       try {
-        const nonce = newNonce();
-        const resp = await fetchWithin(
-          withNonce(url, nonce),
+        const asked = await fetchProven(
+          url,
           { method: "POST", headers: { [FILE_HEADER]: "1" } },
           OPEN_MS,
         );
-        if (!proven(resp, nonce)) {
+        const resp = asked.resp;
+        if (!asked.proven) {
           console.error(
             "[SkyDemonConnect] " +
               name +
@@ -2789,7 +3036,7 @@
         }
         if (resp.status === 429) {
           // Being opened, or just opened, by a tap before or the tray.
-          const being = (await resp.text()).trim() === BEING_OPENED;
+          const being = asked.body.trim() === BEING_OPENED;
           say(
             being
               ? "being opened in the PC's browser"
@@ -2800,7 +3047,7 @@
         }
         if (!resp.ok) {
           // SkyDemonConnect says why, e.g. "no route saved yet".
-          const why = (await resp.text()).trim();
+          const why = asked.body.trim();
           console.error("[SkyDemonConnect] " + name + ": HTTP " + resp.status);
           throw pilotError(why || "SkyDemonConnect refused it");
         }
@@ -3188,7 +3435,7 @@
       // can't be read leaves the route shown as it is.
       let answer;
       try {
-        answer = await routeOf(resp);
+        answer = routeOf(resp, asked.body);
       } catch (e) {
         console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
         this.status.set("SkyDemonConnect's route can't be read");
@@ -3311,6 +3558,15 @@
           "The " + avionics + " loads SkyDemon's routes in this aircraft",
         );
         return;
+      }
+      // Gone, or failed to load this route for good: SkyDemonConnect then
+      // leaves it to the app, see routeserver.FailedParam.
+      if (this.avionics) {
+        console.log(
+          "[SkyDemonConnect] the " +
+            this.avionics +
+            " no longer loads the route: Send sends it",
+        );
       }
       this.avionics = false;
 
@@ -4524,6 +4780,10 @@
       this.loggedShown = false;
       this.loadsShown = null;
       this.liveShown = null;
+      // hidden: the EFB paused or closed the app, until it resumes or
+      // opens it: the route's part and the live card, made anew each
+      // second in flight, wait for that meanwhile. See showLive.
+      this.hidden = false;
     }
 
     render() {
@@ -4630,25 +4890,16 @@
           shown(r.mass.instance, html !== "");
         }, true),
         sender.details.sub((d) => {
-          this.showDetails(d, sender.live.get());
+          if (!this.hidden) {
+            this.showDetails(d, sender.live.get());
+          }
           const loads = d ? loadsHtml(d) : "";
           if (loads !== this.loadsShown) {
             this.loadsShown = loads;
             r.loads.instance.innerHTML = loads;
           }
         }, true),
-        sender.live.sub((live) => {
-          const d = sender.details.get();
-          if (d) {
-            this.showDetails(d, live);
-          }
-          const text = liveText(live, d ? d.route.fuelUnit : "L");
-          if (text !== this.liveShown) {
-            this.liveShown = text;
-            r.live.instance.textContent = text;
-            shown(r.live.instance, text !== "");
-          }
-        }, true),
+        sender.live.sub(() => this.showLive(), true),
         sender.times.sub((t) => {
           r.times.instance.innerHTML = timesHtml(t);
         }, true),
@@ -4695,6 +4946,28 @@
       }
     }
 
+    /**
+     * Shows the live log, in the route's part, see showDetails, and the
+     * live card, unless hidden: the tracker goes on meanwhile. Not
+     * before the page is made.
+     */
+    showLive() {
+      if (this.hidden || !this.refs.live.instance) {
+        return;
+      }
+      const sender = this.props.sender;
+      const d = sender.details.get();
+      const live = sender.live.get();
+      this.showDetails(d, live);
+      const text = liveText(live, d ? d.route.fuelUnit : "L");
+      if (text !== this.liveShown) {
+        this.liveShown = text;
+        const el = this.refs.live.instance;
+        el.textContent = text;
+        el.style.display = text !== "" ? "" : "none";
+      }
+    }
+
     /** The loading card only when it can load or says something. */
     showLoadCard() {
       const sender = this.props.sender;
@@ -4702,11 +4975,27 @@
       this.refs.loadCard.instance.style.display = yes ? "" : "none";
     }
 
-    // The EFB calls these on an app's view.
-    onOpen() {}
-    onClose() {}
-    onResume() {}
-    onPause() {}
+    /** Shows the page again, as it is now: see hidden. */
+    unhide() {
+      this.hidden = false;
+      this.showLive();
+    }
+
+    // The EFB calls these on an app's view. Paused or closed, the page
+    // isn't shown, see hidden; opened or resumed, it shows what changed
+    // meanwhile.
+    onOpen() {
+      this.unhide();
+    }
+    onClose() {
+      this.hidden = true;
+    }
+    onResume() {
+      this.unhide();
+    }
+    onPause() {
+      this.hidden = true;
+    }
     onUpdate() {}
     routeGamepadInteractionEvent() {}
     handlePageKeyAction() {}

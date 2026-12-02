@@ -25,7 +25,10 @@ import (
 // MSFS, installs it as it ends, through the new version's -finish-update.
 // Either way the old copy swaps the files, renaming its own to *.old,
 // starts the new one, and waits for it to confirm, in the journal, that
-// it runs; otherwise it puts its own files back.
+// it runs; otherwise it puts its own files back. An update not installed
+// as the copy ends, e.g. as MSFS still runs, stays downloaded: a check
+// after the next start that offers it again takes it, checked anew,
+// without downloading it again, see update.Updater.Run.
 
 const (
 	// confirmWait is how long the old copy waits for the new one to
@@ -660,7 +663,8 @@ func (h *handOff) close() {
 // stopped: when the tray quit for it, starting the new version as this
 // copy was started; or as a copy MSFS started ends, MSFS closed, through
 // the new version's -finish-update, so that MSFS starts it next time.
-// Nothing is installed as Windows ends the session. closeLog closes the
+// Nothing is installed as Windows ends the session; an update not
+// installed stays for the next start. closeLog closes the
 // log, which the new version opens, and reopen appends to it again,
 // should the update fail, and returns how to close it again. It reports
 // whether it closed the log.
@@ -690,7 +694,8 @@ func (a *appUpdate) finish(closeLog func(), reopen func() (*log.Logger, func()))
 	case s == nil:
 		return false
 	case !gone(a.running, a.exitWait(), msfsExitPoll, nil):
-		a.l.Printf("update: MSFS still runs, so %s is installed later", s.Version)
+		a.l.Printf("update: MSFS still runs, so %s is installed later: it stays downloaded for "+
+			"the next start", s.Version)
 
 		return false
 	}

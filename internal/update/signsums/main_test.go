@@ -5,8 +5,10 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -16,36 +18,59 @@ import (
 const sums = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  " +
 	"SkyDemonConnect-v1.2.0.zip\n"
 
-// The seeds of the tests' keys, never the app's.
-func stableSeed() []byte   { return bytes.Repeat([]byte{1}, ed25519.SeedSize) }
-func unstableSeed() []byte { return bytes.Repeat([]byte{2}, ed25519.SeedSize) }
+// The seeds of the tests' keys, never the app's: stable, unstable, and
+// the next of each.
+func stableSeed() []byte       { return bytes.Repeat([]byte{1}, ed25519.SeedSize) }
+func unstableSeed() []byte     { return bytes.Repeat([]byte{2}, ed25519.SeedSize) }
+func nextSeed() []byte         { return bytes.Repeat([]byte{3}, ed25519.SeedSize) }
+func unstableNextSeed() []byte { return bytes.Repeat([]byte{4}, ed25519.SeedSize) }
+
+// pub is the public half of the key of seed.
+func pub(seed []byte) ed25519.PublicKey {
+	return ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey) //nolint:forcetypeassert // ed25519's
+}
 
 // keys are the public halves of the tests' keys.
 func keys() update.Keys {
-	pub := func(seed []byte) ed25519.PublicKey {
-		return ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey) //nolint:forcetypeassert // ed25519's
+	return update.Keys{
+		Stable:       pub(stableSeed()),
+		Unstable:     pub(unstableSeed()),
+		StableNext:   pub(nextSeed()),
+		UnstableNext: pub(unstableNextSeed()),
 	}
-
-	return update.Keys{Stable: pub(stableSeed()), Unstable: pub(unstableSeed())}
 }
 
-// env is a getenv with the key of seed, base64.
-func env(seed []byte) func(string) string {
+// env is a getenv with the keys of seeds, base64, a line each.
+func env(seeds ...[]byte) func(string) string {
 	return func(name string) string {
-		if name != keyEnv || seed == nil {
+		if name != keyEnv {
 			return ""
 		}
 
-		return base64.StdEncoding.EncodeToString(seed)
+		var s strings.Builder
+		for _, seed := range seeds {
+			s.WriteString(base64.StdEncoding.EncodeToString(seed) + "\n")
+		}
+
+		return s.String()
 	}
 }
 
-// The channel's key signs SHA256SUMS of the version's zip, and the
-// signature checks out with its public half; the key isn't printed.
+// A key of the channel, its own or its next, signs SHA256SUMS of the
+// version's zip, and the signature checks out with its public half; the
+// key isn't printed, its public half is.
 func TestRun(t *testing.T) {
 	t.Parallel()
 
-	for channel, seed := range map[string][]byte{"releases": stableSeed(), "unstable": unstableSeed()} {
+	for _, tc := range []struct {
+		channel string
+		seed    []byte
+	}{
+		{"releases", stableSeed()},
+		{"releases", nextSeed()},
+		{"unstable", unstableSeed()},
+		{"unstable", unstableNextSeed()},
+	} {
 		path := filepath.Join(t.TempDir(), "SHA256SUMS")
 
 		err := os.WriteFile(path, []byte(sums), 0o600)
@@ -55,9 +80,9 @@ func TestRun(t *testing.T) {
 
 		var out bytes.Buffer
 
-		err = run([]string{channel, "v1.2.0", path}, env(seed), keys(), &out)
+		err = run([]string{tc.channel, "v1.2.0", path}, env(tc.seed), keys(), &out)
 		if err != nil {
-			t.Fatalf("%s: %v", channel, err)
+			t.Fatalf("%s: %v", tc.channel, err)
 		}
 
 		sig, err := os.ReadFile(filepath.Join(filepath.Dir(path), update.SigName))
@@ -65,38 +90,42 @@ func TestRun(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		pub, _ := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
-
 		b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
-		if err != nil || !ed25519.Verify(pub, []byte(sums), b) {
-			t.Errorf("%s: signature %q %v", channel, sig, err)
+		if err != nil || !ed25519.Verify(pub(tc.seed), []byte(sums), b) ||
+			string(sig) != base64.StdEncoding.EncodeToString(b)+"\n" {
+			t.Errorf("%s: signature %q %v", tc.channel, sig, err)
 		}
 
-		if strings.Contains(out.String(), base64.StdEncoding.EncodeToString(seed)) {
-			t.Errorf("%s: the key printed: %s", channel, out.String())
+		if strings.Contains(out.String(), base64.StdEncoding.EncodeToString(tc.seed)) ||
+			!strings.Contains(out.String(), base64.StdEncoding.EncodeToString(pub(tc.seed))) {
+			t.Errorf("%s: the key printed, or not its public half: %s", tc.channel, out.String())
 		}
 	}
 }
 
-// No key, one that isn't, the other channel's, another file or version,
-// or a channel that isn't one, is an error, and nothing is signed.
+// No key, one that isn't, two, the other channel's, another file or
+// version, or a channel that isn't one, is an error, and nothing is
+// signed.
 func TestRunRefuses(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name, channel, version, sums string
-		seed                         []byte
+		seeds                        [][]byte
 		want                         error
 	}{
 		{"no key", "releases", "v1.2.0", sums, nil, errNoKey},
-		{"short key", "releases", "v1.2.0", sums, stableSeed()[:16], errKey},
-		{"unstable key", "releases", "v1.2.0", sums, unstableSeed(), errWrong},
-		{"stable key", "unstable", "v1.2.0", sums, stableSeed(), errWrong},
-		{"channel", "off", "v1.2.0", sums, stableSeed(), errChannel},
-		{"other version", "releases", "v1.2.1", sums, stableSeed(), errSums},
-		{"two lines", "releases", "v1.2.0", sums + sums, stableSeed(), errSums},
-		{"no newline", "releases", "v1.2.0", strings.TrimSpace(sums), stableSeed(), errSums},
-		{"not a version", "releases", "dev", sums, stableSeed(), update.ErrNoVersion},
+		{"short key", "releases", "v1.2.0", sums, [][]byte{stableSeed()[:16]}, errKey},
+		{"two keys", "releases", "v1.2.0", sums, [][]byte{stableSeed(), nextSeed()}, errKey},
+		{"unstable key", "releases", "v1.2.0", sums, [][]byte{unstableSeed()}, errWrong},
+		{"next of unstable", "releases", "v1.2.0", sums, [][]byte{unstableNextSeed()}, errWrong},
+		{"stable key", "unstable", "v1.2.0", sums, [][]byte{stableSeed()}, errWrong},
+		{"next of stable", "unstable", "v1.2.0", sums, [][]byte{nextSeed()}, errWrong},
+		{"channel", "off", "v1.2.0", sums, [][]byte{stableSeed()}, errChannel},
+		{"other version", "releases", "v1.2.1", sums, [][]byte{stableSeed()}, errSums},
+		{"two lines", "releases", "v1.2.0", sums + sums, [][]byte{stableSeed()}, errSums},
+		{"no newline", "releases", "v1.2.0", strings.TrimSpace(sums), [][]byte{stableSeed()}, errSums},
+		{"not a version", "releases", "dev", sums, [][]byte{stableSeed()}, update.ErrNoVersion},
 	} {
 		path := filepath.Join(t.TempDir(), "SHA256SUMS")
 
@@ -107,16 +136,81 @@ func TestRunRefuses(t *testing.T) {
 
 		var out bytes.Buffer
 
-		err = run([]string{tc.channel, tc.version, path}, env(tc.seed), keys(), &out)
+		err = run([]string{tc.channel, tc.version, path}, env(tc.seeds...), keys(), &out)
 
 		_, statErr := os.Stat(filepath.Join(filepath.Dir(path), update.SigName))
 		if !errors.Is(err, tc.want) || statErr == nil {
 			t.Errorf("%s: %v, signature %v", tc.name, err, statErr)
 		}
 
-		if tc.seed != nil &&
-			strings.Contains(err.Error(), base64.StdEncoding.EncodeToString(tc.seed)) {
-			t.Errorf("%s: the key in the error: %v", tc.name, err)
+		for _, seed := range tc.seeds {
+			if strings.Contains(err.Error(), base64.StdEncoding.EncodeToString(seed)) {
+				t.Errorf("%s: the key in the error: %v", tc.name, err)
+			}
 		}
+	}
+
+	for _, args := range [][]string{nil, {"releases", "v1.2.0"}, {"-generate"}, {"a", "b", "c", "d"}} {
+		err := run(args, env(stableSeed()), keys(), &bytes.Buffer{})
+		if !errors.Is(err, errUsage) {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}
+
+// -generate writes a new key's seed to a new file that only its owner
+// may read, and prints its public half, not the seed; a file there is
+// kept.
+func TestGenerate(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "next.key")
+
+	var out bytes.Buffer
+
+	err := run([]string{"-generate", path}, env(), keys(), &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	key, err := privateKey(string(b))
+	if err != nil {
+		t.Fatalf("seed %v", err)
+	}
+
+	seed := base64.StdEncoding.EncodeToString(key.Seed())
+	if strings.Contains(out.String(), seed) ||
+		!strings.Contains(out.String(), base64.StdEncoding.EncodeToString(pub(key.Seed()))) {
+		t.Errorf("printed %q", out.String())
+	}
+
+	info, err := os.Stat(path)
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != seedMode) {
+		t.Errorf("mode %v %v", info.Mode(), err)
+	}
+
+	err = run([]string{"-generate", path}, env(), keys(), &out)
+
+	again, readErr := os.ReadFile(path)
+	if !errors.Is(err, fs.ErrExist) || readErr != nil || !bytes.Equal(again, b) {
+		t.Errorf("overwritten: %v %v", err, readErr)
+	}
+
+	// Two keys are two.
+	other := filepath.Join(t.TempDir(), "other.key")
+
+	err = run([]string{"-generate", other}, env(), keys(), &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b2, err := os.ReadFile(other)
+	if err != nil || bytes.Equal(b, b2) {
+		t.Errorf("the same key twice: %v", err)
 	}
 }

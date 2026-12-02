@@ -143,9 +143,22 @@ func writeAs(rec record, path string, data []byte, before func(string)) (bool, e
 // writeFree writes data to path, which held no file, and reports whether
 // it did: not if a file was made there meanwhile.
 func writeFree(path string, data []byte, before func(string)) (bool, error) {
+	f, err := fileio.NewTemp(path, data)
+	if err != nil {
+		return false, err
+	}
+
+	defer f.Remove()
+
+	return placeFree(f, path, before)
+}
+
+// placeFree puts f, written for path, which held no file, at path, and
+// reports whether it did: not if a file was made there meanwhile.
+func placeFree(f *fileio.Temp, path string, before func(string)) (bool, error) {
 	before(path)
 
-	err := fileio.WriteNew(path, data)
+	err := f.Place()
 	if errors.Is(err, fs.ErrExist) {
 		return false, nil
 	}
@@ -169,17 +182,29 @@ func writeFree(path string, data []byte, before func(string)) (bool, error) {
 // busy: it is tried again for about a second, then path stays as it is,
 // with an error. A file left aside, e.g. by a crash, is no route: it
 // ends in .old.
+//
+// data is written and synced to a new file before the file at path is
+// moved aside, so that path holds no route only for the check and two
+// renames: meanwhile the newest route in the folder is the one saved
+// before, which the route server would hand out.
 func replaceOwn(rec record, path string, data []byte, before func(string)) (bool, error) {
+	f, err := fileio.NewTemp(path, data)
+	if err != nil {
+		return false, err
+	}
+
+	defer f.Remove()
+
 	aside := path + "." + strings.ToLower(rand.Text()[:asideLen]) + ".old"
 
 	before(path)
 
-	err := fileio.MoveNew(path, aside)
+	err = fileio.MoveNew(path, aside)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		// Deleted meanwhile, e.g. in SkyDemon: a free name.
-		return writeFree(path, data, before)
+		return placeFree(f, path, before)
 	case err != nil:
 		return false, err
 	}
@@ -188,14 +213,14 @@ func replaceOwn(rec record, path string, data []byte, before func(string)) (bool
 	case replaceable:
 	case absent:
 		// Gone meanwhile, e.g. taken by a virus scanner: a free name.
-		return writeFree(path, data, before)
+		return placeFree(f, path, before)
 	case taken:
 		return false, putBack(aside, path)
 	}
 
 	before(path)
 
-	err = fileio.WriteNew(path, data)
+	err = f.Place()
 
 	switch {
 	case errors.Is(err, fs.ErrExist):

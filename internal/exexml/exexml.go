@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 const (
@@ -101,7 +102,7 @@ func find(localAppData, appData string) Installs {
 	var out Installs
 
 	for _, dir := range []string{
-		filepath.Join(localAppData, "Packages", "Microsoft.Limitless_8wekyb3d8bbwe", "LocalCache"),
+		filepath.Join(localAppData, "Packages", storePackage, "LocalCache"),
 		filepath.Join(appData, "Microsoft Flight Simulator 2024"),
 	} {
 		fi, err := os.Stat(dir)
@@ -195,8 +196,28 @@ func (in Installs) Options() []string {
 // Cyrillic user name, it is written as Windows' short name of it, e.g.
 // C:\Users\UKASZ~1\SKYDEM~1.EXE, as MSFS may not read a character
 // reference, and Set fails for a path without one.
-func (in Installs) Set(enable bool, exePath string, args []string) error {
+//
+// It returns the files set as asked, also those that were already, and
+// why the others couldn't be, joined, each error naming its file.
+func (in Installs) Set(enable bool, exePath string, args []string) ([]string, error) {
 	return in.set(enable, exeOf(exePath, shortPath), args)
+}
+
+// storePackage is the Microsoft Store's MSFS 2024 package, in the path
+// of its exe.xml.
+const storePackage = "Microsoft.Limitless_8wekyb3d8bbwe"
+
+// Name names the MSFS install of the exe.xml at path, as Find finds it,
+// e.g. "Steam's MSFS"; else path.
+func Name(path string) string {
+	switch {
+	case strings.Contains(path, storePackage):
+		return "the Microsoft Store's MSFS"
+	case filepath.Base(filepath.Dir(path)) == "Microsoft Flight Simulator 2024":
+		return "Steam's MSFS"
+	}
+
+	return path
 }
 
 // state is State of target.
@@ -233,12 +254,15 @@ func (in Installs) state(target exe, args []string) State {
 }
 
 // set is Set of target.
-func (in Installs) set(enable bool, target exe, args []string) error {
+func (in Installs) set(enable bool, target exe, args []string) ([]string, error) {
 	if len(in) == 0 {
-		return errNoInstall
+		return nil, errNoInstall
 	}
 
-	var errs []error
+	var (
+		done []string
+		errs []error
+	)
 
 	commandLine := commandLine(args)
 
@@ -246,8 +270,12 @@ func (in Installs) set(enable bool, target exe, args []string) error {
 		err := update(p, enable, target, commandLine)
 		if err != nil {
 			errs = append(errs, inFile(p, err))
+
+			continue
 		}
+
+		done = append(done, p)
 	}
 
-	return errors.Join(errs...)
+	return done, errors.Join(errs...)
 }

@@ -38,6 +38,16 @@ type Ask struct {
 	Secret bool
 }
 
+// SavedOptions are what Options.SaveOptions did, each option as the
+// settings have it, e.g. "udp=127.0.0.1,192.168.1.23": Saved are the
+// options it saved as settings, Skipped those of the entries it left
+// out, as the settings have others, and Dropped those of the entries
+// that can't be read, as they are, e.g. "-nope", which go with the
+// entry.
+type SavedOptions struct {
+	Saved, Skipped, Dropped []string
+}
+
 // Settings texts.
 const (
 	settingsText  = "Settings"
@@ -48,12 +58,15 @@ const (
 	updatesTitle = "SkyDemonConnect updates"
 	// addedSaved comes before the options Start with MSFS saved as
 	// settings, if it saved any, and addedSkipped before those of the old
-	// entry it left out, as the settings have others; the counts stand in
+	// entry it left out, as the settings have others, and addedDropped
+	// before those it dropped, as they can't be read; the counts stand in
 	// for them where they are too long for the balloon.
 	addedSaved        = "Saved as settings: "
 	addedSkipped      = "Left out, as the settings have others: "
+	addedDropped      = "Dropped, as they can't be read: "
 	addedSavedCount   = "Options saved as settings: %d. "
 	addedSkippedCount = "Options left out, as the settings have others: %d (see the log). "
+	addedDroppedCount = "Options dropped, as they can't be read: %d (see the log). "
 	// MaxBalloon is the size of NOTIFYICONDATAW's szInfo, with its NUL: a
 	// balloon's text is shorter, counted in bytes to be safe.
 	MaxBalloon = 256

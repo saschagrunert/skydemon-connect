@@ -104,12 +104,17 @@ type Client struct {
 }
 
 // pages are a country's pages got: their items, how many requests got
-// them, the page to ask for next, and when the first came.
+// them, the page to ask for next, and when the first came; how many
+// items they had, also those left out, the last page's totalCount, -1
+// without one, and whether one page's differed from the page's before.
 type pages struct {
 	items    []Item
 	requests int
 	next     int
 	since    time.Time
+	raw      int
+	total    int
+	recount  bool
 }
 
 // New returns a client with key that sends userAgent, e.g.
@@ -133,11 +138,15 @@ func New(key, userAgent string) *Client {
 }
 
 // List is endpoint's items in a country, by its ISO 3166-1 alpha-2 code,
-// of up to maxPages pages, an error with more. A request failing, the
-// pages got before it are kept for resumeFor, and the next List of the
-// country goes on from the page that failed. After ErrAuth or ErrBlocked
-// it asks nothing for an hour, and after openAIP's rate limit for the
-// throttle.WaitError's Wait, returning that error meanwhile.
+// of up to maxPages pages, an error with more. An answer that isn't all
+// of the list, as the pages had more or fewer items than it counts, or
+// counted them otherwise, or one that has items but none with a name and
+// a position, is an error too: kept, it would stand for the whole country
+// for an AIRAC cycle. A request failing, the pages got before it are kept
+// for resumeFor, and the next List of the country goes on from the page
+// that failed. After ErrAuth or ErrBlocked it asks nothing for an hour,
+// and after openAIP's rate limit for the throttle.WaitError's Wait,
+// returning that error meanwhile.
 func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([]Item, error) {
 	if *c.key == "" {
 		return nil, ErrNoKey
@@ -157,7 +166,7 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 	// Requests are counted, not pages: a server's page numbers may be
 	// any.
 	for got.requests < maxPages {
-		items, next, err := c.page(ctx, endpoint, country, got.next)
+		p, err := c.page(ctx, endpoint, country, got.next)
 		if err != nil {
 			c.keep(key, got)
 
@@ -168,21 +177,45 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 			got.since = c.now()
 		}
 
-		got.items = append(got.items, items...)
+		// A count that changed between pages, e.g. as openAIP's data was
+		// edited meanwhile, or since pages kept before, tells of items
+		// shifted between pages: some may be missed.
+		got.recount = got.recount || got.requests > 0 && p.total != got.total
+		got.items = append(got.items, p.items...)
+		got.raw += p.raw
+		got.total = p.total
 		got.requests++
 
-		got.next = next
-		if next == 0 {
+		got.next = p.next
+		if p.next == 0 {
 			break
 		}
 	}
 
-	// Part of a country would be kept for an AIRAC cycle as all of it.
-	if got.next != 0 {
-		return nil, fmt.Errorf("openAIP %s of %s: %w", endpoint, country, errTooManyPages)
+	part := got.whole()
+	if part != nil {
+		return nil, fmt.Errorf("openAIP %s of %s: %w", endpoint, country, part)
 	}
 
 	return got.items, nil
+}
+
+// whole is the error of pages that aren't all of a list, nil for those
+// that are: part of a country would be kept for an AIRAC cycle as all of
+// it.
+func (p *pages) whole() error {
+	switch {
+	case p.next != 0:
+		return errTooManyPages
+	case p.recount:
+		return fmt.Errorf("%w: its count changed between pages", errIncomplete)
+	case p.total >= 0 && p.raw != p.total:
+		return fmt.Errorf("%w: %d items, of %d counted", errIncomplete, p.raw, p.total)
+	case p.raw > 0 && len(p.items) == 0:
+		return fmt.Errorf("all %d %w", p.raw, errNoneUsable)
+	}
+
+	return nil
 }
 
 // Backoff is how long the client asks nothing more, after ErrAuth,
@@ -257,29 +290,29 @@ func (c *Client) page(
 	endpoint Endpoint,
 	country string,
 	n int,
-) ([]Item, int, error) {
+) (listPage, error) {
 	err := c.gate.Wait(ctx)
 	if err != nil {
-		return nil, 0, err
+		return listPage{}, err
 	}
 
 	resp, err := fetch.Get(ctx, c.http, listURL(c.base, endpoint, country, n), c.userAgent,
 		map[string]string{keyHeader: string(*c.key), "Accept": "application/json"})
 	if err != nil {
 		// The URL in err holds no key: that goes in the header only.
-		return nil, 0, err
+		return listPage{}, err
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
 	// A web page with 200, too, isn't the API's answer.
 	if resp.StatusCode != http.StatusOK || isHTML(resp.Header.Get("Content-Type")) {
-		return nil, 0, statusError(resp, fetch.ErrBody(resp.Body), c.now())
+		return listPage{}, statusError(resp, fetch.ErrBody(resp.Body), c.now())
 	}
 
 	b, err := fileio.ReadAtMost(resp.Body, maxBody)
 	if err != nil {
-		return nil, 0, fmt.Errorf("answer: %w", err)
+		return listPage{}, fmt.Errorf("answer: %w", err)
 	}
 
 	return decodePage(b, n)

@@ -32,9 +32,16 @@ const (
 	// unknownM is for a point SkyDemon knows no type of: only one right
 	// on a reporting point gets its name.
 	unknownM = 100
-	// tooLargeFor is how long a country of more than maxPages pages isn't
-	// asked for again: it would be as large again soon.
-	tooLargeFor = 24 * time.Hour
+	// heldBackFor is how long a country of more than maxPages pages, or
+	// one whose items are all left out, isn't asked for again: it would
+	// be the same again soon.
+	heldBackFor = 24 * time.Hour
+	// incompleteFor is how long a country whose answer wasn't all of the
+	// list isn't asked for again: as long as the pages of a failed request
+	// are kept, resumeFor, so that the next try starts anew, and a count
+	// that changed while it was asked for, as openAIP's data was edited,
+	// has settled.
+	incompleteFor = resumeFor
 	// maxTimeouts is how many requests in a row may time out before the
 	// rest wait for the next try: a link that hangs would hold each for
 	// the client's timeout.
@@ -155,9 +162,9 @@ type Namer struct {
 	lastNames []route.Name
 	// lastPoints are the points noCountry looked at last.
 	lastPoints string
-	// tooLarge is until when a country's items of an endpoint, of more
-	// than maxPages pages, aren't asked for.
-	tooLarge map[need]time.Time
+	// heldBack is until when a country's items of an endpoint aren't
+	// asked for, see fetch.
+	heldBack map[need]time.Time
 }
 
 // NewNamer returns a namer that asks c, keeping countries' items in cache,
@@ -165,7 +172,7 @@ type Namer struct {
 func NewNamer(c *Client, cache *Cache, airports func() []position.Airport, l *log.Logger) *Namer {
 	return &Namer{
 		client: c, cache: cache, log: l, airports: airports, now: time.Now,
-		tooLarge: map[need]time.Time{},
+		heldBack: map[need]time.Time{},
 	}
 }
 
@@ -184,7 +191,7 @@ type need struct {
 // without asking openAIP: quick, for a route about to be served. A point
 // whose countries aren't kept has no name.
 func (n *Namer) Kept(points []route.Point) []route.Name {
-	needs, err := n.needsOf(points)
+	needs, _, err := n.needsOf(points)
 	if err != nil {
 		return make([]route.Name, len(points))
 	}
@@ -209,12 +216,15 @@ func (n *Namer) Kept(points []route.Point) []route.Name {
 // done, the rest come from the cache, if kept, and the wait is
 // throttle.Retry's of the client's back-off; with ctx done it is 0.
 // Without the sim's airports there are no names, and the wait is
-// throttle.MinRetry, for them to come.
+// throttle.MinRetry, for them to come; so it is with fewer than a whole
+// world's, as in MSFS's main menu, which may lack those that tell some
+// points' countries. A country held back, see fetch, is asked for again
+// once its wait is over, without another route.
 func (n *Namer) Names(
 	app, ctx context.Context,
 	points []route.Point,
 ) ([]route.Name, time.Duration) {
-	needs, err := n.needsOf(points)
+	needs, short, err := n.needsOf(points)
 	if err != nil {
 		if n.lastErr.Changed(err.Error()) {
 			n.log.Printf("route: names from openAIP: %v", err)
@@ -237,11 +247,20 @@ func (n *Namer) Names(
 	}
 
 	// Stopping, there is no one to tell, nor a reason to try again.
-	if failed == nil || ctx.Err() != nil || app.Err() != nil {
+	if ctx.Err() != nil || app.Err() != nil {
 		return names, 0
 	}
 
-	retry := throttle.Retry(n.client.Backoff())
+	wait := n.heldBackFor(needs)
+	if short {
+		wait = throttle.Sooner(wait, throttle.MinRetry)
+	}
+
+	if failed == nil {
+		return names, wait
+	}
+
+	retry := throttle.Sooner(wait, throttle.Retry(n.client.Backoff()))
 
 	// Tried again and again, e.g. with a key refused for good, the log
 	// tells only of another error.
@@ -301,13 +320,29 @@ func stops(err error) bool {
 	return errors.Is(err, ErrAuth) || errors.Is(err, ErrBlocked) || wait
 }
 
+// heldBackFor is how long until the first of needs held back, see fetch,
+// is asked for again, 0 for none.
+func (n *Namer) heldBackFor(needs []need) time.Duration {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	var wait time.Duration
+
+	for _, want := range needs {
+		wait = throttle.Sooner(wait, n.heldBack[want].Sub(n.now()))
+	}
+
+	return wait
+}
+
 // needsOf is the countries' items of each endpoint that points need, or
-// errNoAirports; none for points looked up in nothing, e.g. towns and
-// user waypoints alone.
-func (n *Namer) needsOf(points []route.Point) ([]need, error) {
+// errNoAirports, and whether the sim's airports are fewer than a whole
+// world's, position.WholeWorld, which may leave out countries; none for
+// points looked up in nothing, e.g. towns and user waypoints alone.
+func (n *Namer) needsOf(points []route.Point) ([]need, bool, error) {
 	lookedUp := func(p route.Point) bool { return len(kindOf(p.Type).endpoints()) > 0 }
 	if !slices.ContainsFunc(points, lookedUp) {
-		return nil, nil
+		return nil, false, nil
 	}
 
 	var airports []position.Airport
@@ -316,7 +351,7 @@ func (n *Namer) needsOf(points []route.Point) ([]need, error) {
 	}
 
 	if len(airports) == 0 {
-		return nil, errNoAirports
+		return nil, false, errNoAirports
 	}
 
 	var needs []need
@@ -343,7 +378,7 @@ func (n *Namer) needsOf(points []route.Point) ([]need, error) {
 
 	n.noCountry(points, none)
 
-	return needs, nil
+	return needs, len(airports) < position.WholeWorld, nil
 }
 
 // noCountry logs how many of points have no country, none, once for the
@@ -368,16 +403,33 @@ func (n *Namer) noCountry(points []route.Point, none int) {
 	}
 }
 
+// heldBackAfter is how long a country isn't asked for again after err,
+// List's, 0 for an error to try again soon after, or none: heldBackFor
+// for one that would be the same, incompleteFor for an answer that wasn't
+// all of the list.
+func heldBackAfter(err error) time.Duration {
+	switch {
+	case errors.Is(err, errTooManyPages), errors.Is(err, errNoneUsable):
+		return heldBackFor
+	case errors.Is(err, errIncomplete):
+		return incompleteFor
+	}
+
+	return 0
+}
+
 // fetch is want's items: kept and fresh, else asked for unless offline,
 // else kept, if stale, and whether they were asked for. An error is the
-// request's. A country of more than maxPages pages isn't one, but is
-// logged, and isn't asked for again for tooLargeFor: asked for again and
-// again, it would cost as many requests each time.
+// request's. A country of more than maxPages pages, whose items are all
+// left out, or whose answer wasn't all of the list, see Client.List,
+// isn't one, but is logged, and is held back, see heldBackAfter: asked
+// for again and again, it may be the same, and cost as many requests,
+// up to maxPages, each time.
 func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, bool, error) {
 	kept, fresh, ok := n.cache.Get(want.ep, want.country)
 
 	n.mu.Lock()
-	until := n.tooLarge[want]
+	until := n.heldBack[want]
 	n.mu.Unlock()
 
 	if (ok && fresh) || offline || n.now().Before(until) {
@@ -389,13 +441,13 @@ func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, boo
 	}
 
 	got, err := n.client.List(ctx, want.ep, want.country)
-	if errors.Is(err, errTooManyPages) {
+	if wait := heldBackAfter(err); wait > 0 {
 		n.mu.Lock()
-		n.tooLarge[want] = n.now().Add(tooLargeFor)
+		n.heldBack[want] = n.now().Add(wait)
 		n.mu.Unlock()
 
 		n.log.Printf("route: names from openAIP: %v; using those kept of it, asking again in %s",
-			err, tooLargeFor)
+			err, wait)
 
 		return kept, true, nil
 	}

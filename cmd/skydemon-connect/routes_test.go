@@ -758,22 +758,36 @@ func serveTestRoutes(
 	return "", nil, nil, nil
 }
 
-// proofFrom is the route server's proof of nonce, at addr.
-func proofFrom(t *testing.T, addr, nonce string) string {
+// proofFrom is the route server's proof of its answer to a request with
+// nonce, from the sim, at addr, and that answer.
+func proofFrom(t *testing.T, addr, nonce string) (string, *routeserver.Answer) {
 	t.Helper()
 
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet,
-		"http://"+addr+routeserver.RoutePath+"?"+routeserver.NonceParam+"="+nonce, http.NoBody)
+	target := routeserver.RoutePath + "?" + routeserver.NonceParam + "=" + nonce
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+target,
+		http.NoBody)
+	req.Header.Set("Origin", "coui://html_ui")
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, _ = io.Copy(io.Discard, resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 
-	return resp.Header.Get(routeserver.ProofHeader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return resp.Header.Get(routeserver.ProofHeader), &routeserver.Answer{
+		Method: http.MethodGet,
+		Target: target,
+		Status: resp.StatusCode,
+		Plugin: resp.Header.Get(routeserver.PluginHeader),
+		G1000:  resp.Header.Get(routeserver.G1000Header),
+		Body:   body,
+	}
 }
 
 // The plugin is installed with a token, the same at the next start, by
@@ -786,10 +800,12 @@ func TestRunRoutesKeepsToken(t *testing.T) {
 	installs, community := withoutPlugin(t)
 
 	tokens, proofs := make([]string, 0, 2), make([]string, 0, 2)
+	answers := make([]*routeserver.Answer, 0, 2)
 
 	for range 2 {
 		addr, out, done, cancel := serveTestRoutes(t, installs, notRunning)
-		proofs = append(proofs, proofFrom(t, addr, nonce))
+		proof, answer := proofFrom(t, addr, nonce)
+		proofs, answers = append(proofs, proof), append(answers, answer)
 
 		cancel()
 		<-done
@@ -807,7 +823,7 @@ func TestRunRoutesKeepsToken(t *testing.T) {
 	}
 
 	for i, p := range proofs {
-		if p != routeserver.Proof(tokens[0], nonce) {
+		if p != routeserver.Proof(tokens[0], answers[i]) {
 			t.Errorf("start %d: proof %q", i+1, p)
 		}
 	}
@@ -835,7 +851,7 @@ func TestRunRoutesTokenLater(t *testing.T) {
 	running.Store(true)
 
 	addr, out, _, _ := serveTestRoutes(t, installs, running.Load)
-	proof := proofFrom(t, addr, nonce)
+	proof, answer := proofFrom(t, addr, nonce)
 
 	running.Store(false)
 
@@ -848,7 +864,7 @@ func TestRunRoutesTokenLater(t *testing.T) {
 	}
 
 	if !strings.Contains(out.String(), "route: MSFS plugin gets a new token") ||
-		proof != routeserver.Proof(stampToken(t, community), nonce) {
+		proof != routeserver.Proof(stampToken(t, community), answer) {
 		t.Errorf("proof %q, stamp %q; log:\n%s", proof, stampToken(t, community), out.String())
 	}
 }

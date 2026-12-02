@@ -146,6 +146,19 @@ func Retry(backoff time.Duration) time.Duration {
 	return max(backoff, MinRetry)
 }
 
+// Sooner is the shorter of two waits before naming again, 0 being none:
+// a naming waits for the first of them.
+func Sooner(a, b time.Duration) time.Duration {
+	switch {
+	case a <= 0:
+		return max(b, 0)
+	case b <= 0:
+		return a
+	}
+
+	return min(a, b)
+}
+
 // WaitError is a server's answer that asks to wait, e.g. a 429, or one
 // after which the client waits all the same, e.g. a download that broke
 // off: no request is sent for Wait. Err says why.

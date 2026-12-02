@@ -28,7 +28,8 @@ func FuzzPageTitle(f *testing.F) {
 }
 
 // decodePage never panics: its items have a name and a position on the
-// globe, and the next page is after this one, or none.
+// globe, are no more than the page had, and the next page is after this
+// one, or none.
 func FuzzDecodePage(f *testing.F) {
 	files, err := filepath.Glob("testdata/*.json")
 	if err != nil {
@@ -46,18 +47,20 @@ func FuzzDecodePage(f *testing.F) {
 
 	f.Add([]byte(`{"items":[{"name":"X","geometry":{"coordinates":[12]}}],"nextPage":-1}`), 3)
 	f.Add([]byte(`{"items":[],"totalPages":1e9}`), 0)
+	f.Add([]byte(`{"items":[],"totalPages":3,"totalCount":2}`), 2)
+	f.Add([]byte(`{"message":"x"}`), 1)
 
 	f.Fuzz(func(t *testing.T, b []byte, n int) {
-		items, next, err := decodePage(b, n)
+		p, err := decodePage(b, n)
 		if err != nil {
 			return
 		}
 
-		if next != 0 && next <= n {
-			t.Errorf("page %d: next %d", n, next)
+		if p.next != 0 && p.next <= n || len(p.items) > p.raw {
+			t.Errorf("page %d: next %d, %d items of %d", n, p.next, len(p.items), p.raw)
 		}
 
-		for i, it := range items {
+		for i, it := range p.items {
 			if it.Name == "" || !position.ValidLatLon(it.Lat, it.Lon) {
 				t.Errorf("item %d: %+v", i, it)
 			}

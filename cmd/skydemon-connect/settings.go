@@ -14,10 +14,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 // The settings file holds options as the command line takes them, one a
@@ -74,8 +77,7 @@ func settable() map[string]bool {
 
 	set.VisitAll(func(f *flag.Flag) {
 		if !local[f.Name] {
-			b, ok := f.Value.(interface{ IsBoolFlag() bool })
-			out[f.Name] = ok && b.IsBoolFlag()
+			out[f.Name] = isBoolFlag(f)
 		}
 	})
 
@@ -127,13 +129,19 @@ func settingLine(line string) (string, string, bool, bool) {
 	}
 
 	name, value, hasValue := strings.Cut(line, "=")
-	value = strings.TrimSpace(value)
 
-	if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
-		value = value[1 : len(value)-1]
+	return strings.TrimLeft(strings.TrimSpace(name), "-"), unquote(value), hasValue, true
+}
+
+// unquote is s without spaces around, and without one pair of quotes
+// around it, e.g. of a path Explorer's Copy as path gives.
+func unquote(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = s[1 : len(s)-1]
 	}
 
-	return strings.TrimLeft(strings.TrimSpace(name), "-"), value, hasValue, true
+	return s
 }
 
 // settingOrder are the names of values in the order withSettings tries
@@ -321,13 +329,29 @@ func canonical(name, value string) string {
 
 // entryOptions are the options of an exe.xml entry's command line that
 // the settings can hold, unless at their default, as Start with MSFS
-// passed them on.
-func entryOptions(line string) ([]setting, error) {
+// passed them on; and those that can't be read, as the line has them,
+// e.g. "-nope" or "-udp" without its value, with why, joined. The others
+// are read all the same: MSFS's start of the entry fails on any of them.
+func entryOptions(line string) ([]setting, []string, error) {
 	set, local := newFlags()
 
-	err := set.Parse(exexml.SplitArgs(line))
-	if err != nil {
-		return nil, friendly(err, set)
+	var (
+		dropped []string
+		errs    []error
+	)
+
+	for _, option := range optionArgs(exexml.SplitArgs(line), set) {
+		err := set.Parse(option)
+		if err == nil && set.NArg() > 0 {
+			err = fmt.Errorf("%q %w", set.Arg(0), errNotOption)
+		} else if err != nil {
+			err = friendly(err, set)
+		}
+
+		if err != nil {
+			dropped = append(dropped, strings.Join(option, " "))
+			errs = append(errs, err)
+		}
 	}
 
 	var out []setting
@@ -338,7 +362,42 @@ func entryOptions(line string) ([]setting, error) {
 		}
 	})
 
-	return out, nil
+	return out, dropped, errors.Join(errs...)
+}
+
+var errNotOption = errors.New("isn't an option")
+
+// optionArgs are args split into their options, as set would read them:
+// each with its value, if it takes the next arg; an arg that is none
+// alone.
+func optionArgs(args []string, set *flag.FlagSet) [][]string {
+	var out [][]string
+
+	for i := 0; i < len(args); i++ {
+		option := []string{args[i]}
+
+		name, dashed := strings.CutPrefix(args[i], "-")
+		name = strings.TrimPrefix(name, "-")
+		_, _, inline := strings.Cut(name, "=")
+
+		if f := set.Lookup(name); dashed && !inline && f != nil && !isBoolFlag(f) &&
+			i+1 < len(args) {
+			i++
+			option = append(option, args[i])
+		}
+
+		out = append(out, option)
+	}
+
+	return out
+}
+
+// isBoolFlag reports whether f is an option on or off, which takes no
+// next arg.
+func isBoolFlag(f *flag.Flag) bool {
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+
+	return ok && b.IsBoolFlag()
 }
 
 // optionOf is the setting of a passed-on option, e.g. "-udp=auto".
@@ -379,9 +438,18 @@ type liveSettings struct {
 	// open opens a file, e.g. the settings file in Notepad.
 	open   func(string) error
 	getenv func(string) string
+	// isFolder checks a routes folder typed, for at most folderWait, see
+	// checkFolder.
+	isFolder   func(string) error
+	folderWait time.Duration
 	// dir holds the settings file, the openAIP key and the SimBrief
 	// user; "" for none, when nothing can be saved.
 	dir string
+
+	// moved: Start with MSFS saved the options as settings, see
+	// saveOptions, and replaced MSFS's entry, see optionsMoved, and
+	// hasn't removed it since.
+	moved atomic.Bool
 
 	// mu keeps one change of the file at a time, and guards readErr.
 	mu sync.Mutex
@@ -392,7 +460,9 @@ type liveSettings struct {
 
 // newLiveSettings are the settings in dir of the app started with c.
 func newLiveSettings(c *config, dir string, l *log.Logger) *liveSettings {
-	return &liveSettings{l: l, started: c, dir: dir, getenv: os.Getenv}
+	return &liveSettings{
+		l: l, started: c, dir: dir, getenv: os.Getenv, isFolder: isFolder, folderWait: folderWait,
+	}
 }
 
 // current is the settings file's values now, and the config they make
@@ -488,21 +558,20 @@ func (s *liveSettings) optionsSaved() bool {
 	return true
 }
 
-// errEntry is an exe.xml entry whose options can't be read: Start with
-// MSFS then leaves exe.xml as it is, rather than drop them.
-var errEntry = errors.New("MSFS's entry for SkyDemonConnect has options that can't be read")
-
 // saveOptions saves as settings the options this copy was started with,
 // and those of the exe.xml entries that Start with MSFS replaces with
 // -auto alone, given as their command lines. An entry's option the
 // settings have with another value, or another entry has, is left out:
-// the settings went first in the tray's copy. It returns the options
-// saved and those left out, e.g. "udp=192.168.1.23"; an entry it can't
-// read is an error.
-func (s *liveSettings) saveOptions(entries []string) ([]string, []string, error) {
+// the settings went first in the tray's copy. One that can't be read is
+// dropped, logged: MSFS's start of that entry fails, and so the entry
+// can still be replaced, and then removed. It returns the options saved,
+// left out and dropped, e.g. "udp=192.168.1.23".
+func (s *liveSettings) saveOptions(entries []string) (tray.SavedOptions, error) {
+	var none tray.SavedOptions
+
 	values, _, err := readSettings(s.dir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("couldn't read the settings: %w", err)
+		return none, fmt.Errorf("couldn't read the settings: %w", err)
 	}
 
 	var saves []setting
@@ -514,50 +583,48 @@ func (s *liveSettings) saveOptions(entries []string) ([]string, []string, error)
 		}
 	}
 
-	var skipped []string
+	var out tray.SavedOptions
 
 	for _, line := range entries {
-		var left []string
+		var skipped, dropped []string
 
-		saves, left, err = s.entrySaves(line, values, saves)
+		saves, skipped, dropped = s.entrySaves(line, values, saves)
+		out.Skipped = append(out.Skipped, skipped...)
+		out.Dropped = append(out.Dropped, dropped...)
+	}
+
+	if len(saves) > 0 {
+		err = s.save(saves...)
 		if err != nil {
-			return nil, nil, err
+			return none, err
 		}
-
-		skipped = append(skipped, left...)
 	}
 
-	if len(saves) == 0 {
-		return nil, skipped, nil
+	for _, st := range saves {
+		out.Saved = append(out.Saved, st.String())
 	}
 
-	err = s.save(saves...)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	out := make([]string, len(saves))
-	for i, st := range saves {
-		out[i] = st.String()
-	}
-
-	return out, skipped, nil
+	return out, nil
 }
+
+// optionsMoved notes that Start with MSFS, after saveOptions, replaced
+// MSFS's entry with -auto alone, moved, so that the options it gave are
+// the settings' from MSFS's next start on; or removed it, not moved.
+func (s *liveSettings) optionsMoved(moved bool) { s.moved.Store(moved) }
 
 // entrySaves is saves with the options of the exe.xml entry's command
 // line added, and those left out: the ones values, the settings, or
-// saves have with another value. The same value counts as saved.
+// saves have with another value. The same value counts as saved. It
+// also returns those that can't be read, which it logs.
 func (s *liveSettings) entrySaves(
 	line string,
 	values map[string]string,
 	saves []setting,
-) ([]setting, []string, error) {
-	opts, err := entryOptions(line)
+) ([]setting, []string, []string) {
+	opts, dropped, err := entryOptions(line)
 	if err != nil {
-		s.l.Printf("settings: the old entry's options, %q: %v", line, err)
-
-		return nil, nil, fmt.Errorf("%w (%s); remove it, or fix it by hand: %w",
-			errEntry, line, err)
+		s.l.Printf("settings: the old entry %q: dropped what can't be read: %s (%v)", line,
+			strings.Join(dropped, " "), err)
 	}
 
 	var skipped []string
@@ -579,5 +646,5 @@ func (s *liveSettings) entrySaves(
 		}
 	}
 
-	return saves, skipped, nil
+	return saves, skipped, dropped
 }

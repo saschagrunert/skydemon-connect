@@ -439,6 +439,56 @@ func TestRunInputTraffic(t *testing.T) {
 	}
 }
 
+// The menu marks the targets that sending to fails.
+func TestUDPText(t *testing.T) {
+	t.Parallel()
+
+	local := netip.MustParseAddrPort("127.0.0.1:49002")
+	tablet := netip.MustParseAddrPort("192.168.1.23:4000")
+
+	for _, tc := range []struct {
+		to, failing []netip.AddrPort
+		want        string
+	}{
+		{nil, nil, ""},
+		{[]netip.AddrPort{local, tablet}, nil, "127.0.0.1, 192.168.1.23:4000"},
+		{[]netip.AddrPort{local, tablet}, []netip.AddrPort{tablet}, "127.0.0.1, 192.168.1.23:4000 (failing)"},
+	} {
+		if got := udpText(tc.to, tc.failing); got != tc.want {
+			t.Errorf("%v, failing %v: %q, want %q", tc.to, tc.failing, got, tc.want)
+		}
+	}
+}
+
+// The settings' switch decides whether the sim is asked for its traffic,
+// as it is turned; without the switch, it always is.
+func TestRunInputTrafficWanted(t *testing.T) {
+	t.Parallel()
+
+	var h simconnect.Handlers
+
+	sim := func(_ context.Context, _ *log.Logger, got simconnect.Handlers) { h = got }
+	f := feed.New(feed.Outputs{}, testutil.Log(t))
+
+	runInput(t.Context(), f, flags(t), input{sim: sim}, func() {}, testutil.Log(t))
+
+	if h.TrafficWanted != nil {
+		t.Error("without a switch: TrafficWanted set")
+	}
+
+	var on atomic.Bool
+
+	runInput(t.Context(), f, flags(t), input{sim: sim, trafficOn: &on}, func() {}, testutil.Log(t))
+
+	for _, want := range []bool{false, true, false} {
+		on.Store(want)
+
+		if h.TrafficWanted == nil || h.TrafficWanted() != want {
+			t.Errorf("switch %v: not told", want)
+		}
+	}
+}
+
 func TestSessionEndQuits(t *testing.T) {
 	t.Parallel()
 

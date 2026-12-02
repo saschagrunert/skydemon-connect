@@ -455,7 +455,7 @@ func TestNamesNoListKept(t *testing.T) {
 	f.err = fmt.Errorf("GeoNames AT: %w", ErrNoCountry)
 
 	towns, wait := n.Names(t.Context(), t.Context(), []route.Point{talheim()})
-	if towns[0].Name != "Talheim im Tale" || wait != 0 || len(f.requests()) != 1 ||
+	if towns[0].Name != "Talheim im Tale" || wait != noListFor || len(f.requests()) != 1 ||
 		!strings.Contains(out.String(), "the towns of AT are named from the places kept,") {
 		t.Errorf("kept %+v, %s, asked %v; log:\n%s", towns, wait, f.requests(), out)
 	}
@@ -525,7 +525,9 @@ func TestNamesLog(t *testing.T) {
 
 // After a back-off no more countries are asked for, and the wait is the
 // back-off; a country GeoNames has no list of isn't asked for again for
-// a day, and is no error; with the route's ctx done nothing is asked.
+// a day, and is no error, but the wait is until then, so that it is asked
+// for again without another route; with the route's ctx done nothing is
+// asked.
 func TestNamesFails(t *testing.T) {
 	t.Parallel()
 
@@ -551,18 +553,36 @@ func TestNamesFails(t *testing.T) {
 		t.Errorf("short back-off %s", wait)
 	}
 
+	// A country without a list, due to be asked for again before the
+	// back-off ends, sets the wait.
+	n, clk, f := testNamer(t, bundled)
+	f.err, f.backoff = waitError("status 429", time.Hour), time.Hour
+
+	n.mu.Lock()
+	n.noList["DE"] = clk.now().Add(time.Minute)
+	n.mu.Unlock()
+
+	if _, wait := n.Names(t.Context(), t.Context(), points); wait != time.Minute {
+		t.Errorf("no list due before the back-off ends: %s", wait)
+	}
+
 	// Austria's places, once fetched, stand for the bundled ones of it:
 	// they have no Grenzau.
-	n, clk, f := testNamer(t, bundled)
+	n, clk, f = testNamer(t, bundled)
 
 	towns, wait = n.Names(t.Context(), t.Context(), points)
-	if towns[0].Name != "" || wait != 0 || !slices.Equal(f.requests(), []string{"AT", "DE"}) {
+	if towns[0].Name != "" || wait != noListFor ||
+		!slices.Equal(f.requests(), []string{"AT", "DE"}) {
 		t.Errorf("no list of DE %+v, %s, asked %v", towns, wait, f.requests())
 	}
 
-	_, _ = n.Names(t.Context(), t.Context(), points)
+	clk.add(time.Hour)
 
-	clk.add(noListFor)
+	if _, wait := n.Names(t.Context(), t.Context(), points); wait != noListFor-time.Hour {
+		t.Errorf("no list of DE an hour later: %s", wait)
+	}
+
+	clk.add(noListFor - time.Hour)
 
 	_, _ = n.Names(t.Context(), t.Context(), points)
 
@@ -575,7 +595,7 @@ func TestNamesFails(t *testing.T) {
 	f.err = fmt.Errorf("GeoNames AT: %w: too large", ErrUnusable)
 
 	for range 2 {
-		if _, wait := n.Names(t.Context(), t.Context(), points); wait != 0 {
+		if _, wait := n.Names(t.Context(), t.Context(), points); wait != noListFor {
 			t.Errorf("unusable: %s", wait)
 		}
 	}

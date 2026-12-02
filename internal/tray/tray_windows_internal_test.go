@@ -121,6 +121,7 @@ func TestToggleMSFS(t *testing.T) {
 	var (
 		saved   bool
 		entries [][]string
+		moves   []bool
 	)
 
 	clicked := &tray{
@@ -128,11 +129,14 @@ func TestToggleMSFS(t *testing.T) {
 			ExePath:      exe,
 			msfs:         installs,
 			OptionsSaved: func() bool { return saved },
-			SaveOptions: func(old []string) ([]string, []string, error) {
+			OptionsMoved: func(moved bool) { moves = append(moves, moved) },
+			SaveOptions: func(old []string) (SavedOptions, error) {
 				entries = append(entries, old)
 				saved = true
 
-				return []string{"name=My Sim"}, []string{"udp=192.168.1.9"}, nil
+				return SavedOptions{
+					Saved: []string{"name=My Sim"}, Skipped: []string{"udp=192.168.1.9"},
+				}, nil
 			},
 			Log: testutil.Log(t),
 		},
@@ -155,7 +159,9 @@ func TestToggleMSFS(t *testing.T) {
 	}
 
 	if got := clicked.pending; got == nil ||
-		got.text != addedMessage([]string{"name=My Sim"}, []string{"udp=192.168.1.9"}) {
+		got.text != addedMessage(SavedOptions{
+			Saved: []string{"name=My Sim"}, Skipped: []string{"udp=192.168.1.9"},
+		}) {
 		t.Errorf("balloon %+v", got)
 	}
 
@@ -173,7 +179,7 @@ func TestToggleMSFS(t *testing.T) {
 
 	// An older version's entry with options: they go to the settings, and
 	// the entry has -auto alone.
-	err := installs.Set(true, exe, []string{"-udp=127.0.0.1,192.168.1.23"})
+	_, err := installs.Set(true, exe, []string{"-udp=127.0.0.1,192.168.1.23"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,6 +189,12 @@ func TestToggleMSFS(t *testing.T) {
 	if want := []string{"-auto -udp=127.0.0.1,192.168.1.23"}; !slices.Equal(entries[3], want) ||
 		installs.State(exe, nil) != exexml.Ours {
 		t.Errorf("old entry: options %q, state %v", entries[3], installs.State(exe, nil))
+	}
+
+	// Each of the four clicks that added the entry moved the options; the
+	// one that removed it took that back.
+	if want := []bool{true, false, true, true, true}; !slices.Equal(moves, want) {
+		t.Errorf("options moved %v, want %v", moves, want)
 	}
 }
 
@@ -200,8 +212,8 @@ func TestToggleMSFSNotSaved(t *testing.T) {
 		opts: Options{
 			ExePath: exe,
 			msfs:    installs,
-			SaveOptions: func([]string) ([]string, []string, error) {
-				return nil, nil, errNoBrowser
+			SaveOptions: func([]string) (SavedOptions, error) {
+				return SavedOptions{}, errNoBrowser
 			},
 			Log: testutil.Log(t),
 		},
@@ -213,6 +225,187 @@ func TestToggleMSFSNotSaved(t *testing.T) {
 	if installs.State(exe, nil) != exexml.Absent || len(shown) != 1 ||
 		!strings.Contains(shown[0], errNoBrowser.Error()) {
 		t.Errorf("state %v, shown %q", installs.State(exe, nil), shown)
+	}
+}
+
+// With one install's exe.xml changed and the other's not, a box says
+// which install changed, whose exe.xml couldn't be, and why, and what
+// became of the options: those of old entries left out or dropped only
+// if the file left as it is holds none, else the log names them. The log
+// names both files; no balloon says it starts with MSFS. Ticked then,
+// as the menu leaves out a file it can't change, e.g. one without
+// </SimBase.Document> or a read-only one, the options count as moved;
+// set up differently, e.g. as a copy before the change couldn't be written,
+// they don't.
+func TestToggleMSFSPartly(t *testing.T) {
+	t.Parallel()
+
+	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+	saved := SavedOptions{Saved: []string{"name=My Sim"}, Dropped: []string{"-nope"}}
+
+	for _, tc := range []struct {
+		name  string
+		store func(t *testing.T, path string)
+		moved bool
+		tail  string
+	}{
+		{
+			"no document end",
+			func(t *testing.T, path string) {
+				t.Helper()
+
+				err := os.WriteFile(path, []byte("<SimBase.Document>\r\n"), 0o600)
+				if err != nil {
+					t.Fatal(err)
+				}
+			},
+			true, "Saved as settings: name=My Sim. " + addedDropped + "-nope.",
+		},
+		{
+			"read-only, old entry",
+			func(t *testing.T, path string) {
+				t.Helper()
+
+				oldEntry(t, path, exe)
+
+				err := os.Chmod(path, 0o400)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+			},
+			true, "Saved as settings: name=My Sim. " + partlyLog,
+		},
+		{
+			"no copy before, old entry",
+			func(t *testing.T, path string) {
+				t.Helper()
+
+				oldEntry(t, path, exe)
+
+				// The copy before the latest change can't be written.
+				prev := path + ".prev-skydemonconnect"
+
+				err := os.Remove(prev)
+				if err == nil {
+					err = os.Mkdir(prev, 0o750)
+				}
+
+				if err != nil {
+					t.Fatal(err)
+				}
+			},
+			false, "Saved as settings: name=My Sim. " + partlyLog,
+		},
+	} {
+		steam := filepath.Join(t.TempDir(), "Microsoft Flight Simulator 2024", "exe.xml")
+		store := filepath.Join(t.TempDir(), "Packages", "Microsoft.Limitless_8wekyb3d8bbwe",
+			"LocalCache", "exe.xml")
+
+		for _, path := range []string{steam, store} {
+			err := os.MkdirAll(filepath.Dir(path), 0o750)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		tc.store(t, store)
+
+		installs := exexml.Installs{store, steam}
+		l, logs := testutil.Logger()
+
+		var (
+			shown []string
+			moved []bool
+		)
+
+		clicked := &tray{
+			opts: Options{
+				ExePath: exe, msfs: installs, Log: l,
+				SaveOptions:  func([]string) (SavedOptions, error) { return saved, nil },
+				OptionsMoved: func(m bool) { moved = append(moved, m) },
+			},
+			box: func(_ uintptr, text string, _ bool) { shown = append(shown, text) },
+		}
+
+		clicked.toggleMSFS()
+
+		want := "SkyDemonConnect starts with Steam's MSFS now, but the exe.xml of the " +
+			"Microsoft Store's MSFS couldn't be changed:\n\n"
+		if len(shown) != 1 || !strings.HasPrefix(shown[0], want) ||
+			!strings.HasSuffix(shown[0], "\n\n"+tc.tail) || clicked.pending != nil {
+			t.Errorf("%s: shown %q, want %q…%q; balloon %+v", tc.name, shown, want, tc.tail,
+				clicked.pending)
+		}
+
+		if !slices.Equal(moved, []bool{tc.moved}) {
+			t.Errorf("%s: moved %v, want %v", tc.name, moved, tc.moved)
+		}
+
+		if got := logs.String(); !strings.Contains(got, "tray: start with MSFS: true for "+
+			steam+" ("+exe+" -auto); not for "+store+": ") {
+			t.Errorf("%s: log %q", tc.name, got)
+		}
+	}
+}
+
+// oldEntry writes an older version's entry for exe, with an option, to
+// the exe.xml at path.
+func oldEntry(t *testing.T, path, exe string) {
+	t.Helper()
+
+	_, err := exexml.Installs{path}.Set(true, exe, []string{"-udp=192.168.1.9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Removing the entry from one install's exe.xml but not the other's, a
+// read-only one, says the other couldn't be changed, not that the app
+// still starts with that MSFS, which can't be told.
+func TestToggleMSFSPartlyRemoved(t *testing.T) {
+	t.Parallel()
+
+	steam := filepath.Join(t.TempDir(), "Microsoft Flight Simulator 2024", "exe.xml")
+	store := filepath.Join(t.TempDir(), "Packages", "Microsoft.Limitless_8wekyb3d8bbwe",
+		"LocalCache", "exe.xml")
+
+	for _, path := range []string{steam, store} {
+		err := os.MkdirAll(filepath.Dir(path), 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	installs := exexml.Installs{store, steam}
+	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+
+	_, err := installs.Set(true, exe, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Chmod(store, 0o400)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(store, 0o600) })
+
+	var shown []string
+
+	clicked := &tray{
+		opts: Options{ExePath: exe, msfs: installs, Log: testutil.Log(t)},
+		box:  func(_ uintptr, text string, _ bool) { shown = append(shown, text) },
+	}
+
+	clicked.toggleMSFS()
+
+	want := "SkyDemonConnect no longer starts with Steam's MSFS, but the exe.xml of the " +
+		"Microsoft Store's MSFS couldn't be changed:\n\n"
+	if len(shown) != 1 || !strings.HasPrefix(shown[0], want) || clicked.pending != nil {
+		t.Errorf("shown %q, want %q…; balloon %+v", shown, want, clicked.pending)
 	}
 }
 
@@ -1145,7 +1338,7 @@ func TestRestartAfterBalloonGaveUp(t *testing.T) {
 	shell.fail = nil
 	shell.take()
 
-	trayIcon.shownAt = time.Now().Add(-restartGap)
+	trayIcon.shownAt = time.Now().Add(-balloonGap)
 	trayIcon.tick()
 
 	title := syscall.UTF16ToString(trayIcon.nid.InfoTitle[:])
@@ -1269,7 +1462,7 @@ func TestBalloonRetriedWhileSending(t *testing.T) {
 }
 
 // A plugin installed while MSFS runs makes a tick say to restart MSFS,
-// once, without taking another balloon's place: not within restartGap of
+// once, without taking another balloon's place: not within balloonGap of
 // the last one shown, nor while one waits for the icon or there is a
 // problem.
 func TestPluginInstalledBalloon(t *testing.T) {
@@ -1290,15 +1483,17 @@ func TestPluginInstalledBalloon(t *testing.T) {
 
 	trayIcon.tick()
 
-	if got := shell.take(); got != "" || !trayIcon.restartDue {
+	// Not even asked yet, so that it is told later.
+	if got := shell.take(); got != "" || !installed.Load() {
 		t.Fatalf("the welcome replaced at once: calls %q", got)
 	}
 
 	waiting := balloonText{title: problemTitle, text: "SimConnect.dll not found", flags: niifError}
-	trayIcon.pending, trayIcon.shownAt = &waiting, time.Now().Add(-restartGap)
+	trayIcon.pending, trayIcon.shownAt = &waiting, time.Now().Add(-balloonGap)
 	trayIcon.sayRestart()
 
-	if got := shell.take(); got != "" || trayIcon.pending == nil || *trayIcon.pending != waiting {
+	if got := shell.take(); got != "" || trayIcon.pending == nil || *trayIcon.pending != waiting ||
+		!trayIcon.restartDue {
 		t.Fatalf("a balloon waiting replaced: calls %q, pending %+v", got, trayIcon.pending)
 	}
 
@@ -1319,7 +1514,7 @@ func TestPluginInstalledBalloon(t *testing.T) {
 		t.Fatalf("calls %q, balloon %q", got, title)
 	}
 
-	trayIcon.shownAt = time.Now().Add(-restartGap)
+	trayIcon.shownAt = time.Now().Add(-balloonGap)
 	trayIcon.tick()
 
 	if got := shell.take(); got != "" {
@@ -1375,8 +1570,10 @@ func TestRoutesProblemBalloon(t *testing.T) {
 	}
 }
 
-// A tick shows one balloon at most: a warning and the routes' problem,
-// each told once, show one after the other, neither in the other's place.
+// A tick shows one balloon at most, and not within balloonGap of the
+// last: a warning and the routes' problem, each told once, show one after
+// the other, the second held until the first was there long enough,
+// neither in the other's place.
 func TestTickOneBalloon(t *testing.T) {
 	t.Parallel()
 
@@ -1413,6 +1610,14 @@ func TestTickOneBalloon(t *testing.T) {
 		case want != "" && (got != "modify balloon" || title != want):
 			t.Errorf("calls %q, balloon %q, want %q", got, title, want)
 		}
+
+		trayIcon.tick()
+
+		if got := shell.take(); got != "" {
+			t.Errorf("after %q, within the gap: %q", want, got)
+		}
+
+		trayIcon.shownAt = trayIcon.shownAt.Add(-balloonGap)
 	}
 }
 
@@ -1434,6 +1639,38 @@ func TestWelcomeWithRestart(t *testing.T) {
 
 	if first != welcomeRestartText || second != welcomeText {
 		t.Errorf("welcome %q, then %q", first, second)
+	}
+}
+
+// With Start with MSFS ticked, the welcome doesn't say to tick it; with
+// the entry set up differently, it does.
+func TestWelcomeStartsWithMSFS(t *testing.T) {
+	t.Parallel()
+
+	installs := exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
+	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+	saved := true
+	trayIcon := &tray{opts: Options{
+		ExePath: exe, msfs: installs, OptionsSaved: func() bool { return saved },
+	}}
+
+	if got := trayIcon.welcome(); got != welcomeText {
+		t.Errorf("no entry: %q", got)
+	}
+
+	_, err := installs.Set(true, exe, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := trayIcon.welcome(); got != welcomeStartsText {
+		t.Errorf("ticked: %q", got)
+	}
+
+	saved = false
+
+	if got := trayIcon.welcome(); got != welcomeText {
+		t.Errorf("options not saved: %q", got)
 	}
 }
 

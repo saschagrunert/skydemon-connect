@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -72,15 +73,22 @@ func (f *fakeLister) List(_ context.Context, endpoint Endpoint, country string) 
 	return f.items[need{ep: endpoint, country: country}], nil
 }
 
-// testAirports are the sim's airports, made up: two in DE, one in FR.
+// testAirports are the sim's airports, made up: two in DE, one in FR,
+// among a whole world's, the others far away.
 func testAirports() []position.Airport {
-	return []position.Airport{
+	airports := []position.Airport{
 		{Ident: "EDZA", Lat: 50.10, Lon: 8.60},
 		{Ident: "EDZB", Lat: 50.20, Lon: 8.70},
 		{Ident: "LFZA", Lat: 50.10, Lon: 9.20},
 		// The sim's own code of a strip tells no country.
 		{Ident: "ZZ01", Lat: 50.12, Lon: 8.62},
 	}
+
+	for i := len(airports); i < position.WholeWorld; i++ {
+		airports = append(airports, position.Airport{Ident: "FAR", Lat: -80, Lon: float64(i) / 10})
+	}
+
+	return airports
 }
 
 // testNamer is a namer that asks lister, with the sim's testAirports.
@@ -88,7 +96,7 @@ func testNamer(lister lister, cache *Cache, l *log.Logger) *Namer {
 	return &Namer{
 		client: lister, cache: cache, log: l, airports: testAirports,
 		now:      func() time.Time { return cache.now() },
-		tooLarge: map[need]time.Time{},
+		heldBack: map[need]time.Time{},
 	}
 }
 
@@ -124,10 +132,12 @@ func testItems(t *testing.T) map[need][]Item {
 			t.Fatal(err)
 		}
 
-		items, _, err := decodePage(b, 1)
+		p, err := decodePage(b, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
+
+		items := p.items
 
 		// E.g. reporting-points-DE-1.json.
 		parts := strings.Split(strings.TrimSuffix(filepath.Base(f), ".json"), "-")
@@ -342,6 +352,35 @@ func TestKeptNone(t *testing.T) {
 		lister.calls != 0 ||
 		out.String() != "" {
 		t.Errorf("names %+v, %d requests:\n%s", names, lister.calls, out)
+	}
+}
+
+// An answer that isn't all of a list, at the refresh after FreshFor,
+// replaces nothing kept: the names stay, and are asked for again an hour
+// later, not each time before.
+func TestNamesIncompleteKeepsKept(t *testing.T) {
+	t.Parallel()
+
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
+	cache := NewCache(t.TempDir())
+	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
+	cache.now = clock.now
+	n := testNamer(lister, cache, testutil.Log(t))
+
+	check(t)(n.Names(t.Context(), t.Context(), testPoints()))
+	clock.add(FreshFor)
+
+	lister.err = fmt.Errorf("openAIP airports of DE: %w: 3 items, of 4 counted", errIncomplete)
+
+	for range 2 {
+		if retry := check(t)(n.Names(t.Context(), t.Context(), testPoints())); retry !=
+			incompleteFor || lister.calls != 6 {
+			t.Errorf("%d requests, trying again in %s", lister.calls, retry)
+		}
+	}
+
+	if items, fresh, ok := cache.Get(Airports, testCountry); !ok || fresh || len(items) != 4 {
+		t.Errorf("kept %d airports, fresh %v, %v", len(items), fresh, ok)
 	}
 }
 
@@ -900,40 +939,53 @@ func TestNamesAppDone(t *testing.T) {
 	}
 }
 
-// A country of more than maxPages pages isn't asked for again for a day,
-// nor taken as an error to try again soon for: it would be as large.
+// A country of more than maxPages pages, or whose items are all left
+// out, isn't asked for again for a day, one whose answer wasn't all of
+// the list for an hour, nor taken as an error to try again soon for: it
+// may be the same, and cost as many requests. The names are asked for
+// again once the wait is over, without another route.
 func TestNamesTooLarge(t *testing.T) {
 	t.Parallel()
 
-	l, out := testutil.Logger()
-	lister := &fakeLister{
-		mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0,
-		failFor: map[string]error{testCountry: errTooManyPages}, onList: nil, asked: nil,
-	}
-	cache := NewCache(t.TempDir())
-	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
-	cache.now = clock.now
-	n := testNamer(lister, cache, l)
-
-	for _, tc := range []struct {
-		after time.Duration
-		calls int
+	for _, held := range []struct {
+		err  error
+		wait time.Duration
 	}{
-		{0, 3},
-		{tooLargeFor - time.Second, 3},
-		{time.Second, 6},
+		{errTooManyPages, heldBackFor},
+		{errNoneUsable, heldBackFor},
+		{fmt.Errorf("%w: its count changed between pages", errIncomplete), incompleteFor},
 	} {
-		clock.add(tc.after)
-
-		names, retry := n.Names(t.Context(), t.Context(), testPoints())
-		if retry != 0 || names[0] != (route.Name{}) || lister.calls != tc.calls {
-			t.Errorf("after %s: %d requests, trying again in %s", tc.after, lister.calls, retry)
+		l, out := testutil.Logger()
+		lister := &fakeLister{
+			mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0,
+			failFor: map[string]error{testCountry: held.err}, onList: nil, asked: nil,
 		}
-	}
+		cache := NewCache(t.TempDir())
+		clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
+		cache.now = clock.now
+		n := testNamer(lister, cache, l)
 
-	if strings.Count(out.String(), "more than 50 pages; using those kept of it, "+
-		"asking again in 24h0m0s") != 6 {
-		t.Errorf("log:\n%s", out)
+		for _, tc := range []struct {
+			after, retry time.Duration
+			calls        int
+		}{
+			{0, held.wait, 3},
+			{held.wait - time.Second, time.Second, 3},
+			{time.Second, held.wait, 6},
+		} {
+			clock.add(tc.after)
+
+			names, retry := n.Names(t.Context(), t.Context(), testPoints())
+			if retry != tc.retry || names[0] != (route.Name{}) || lister.calls != tc.calls {
+				t.Errorf("%v after %s: %d requests, trying again in %s", held.err, tc.after,
+					lister.calls, retry)
+			}
+		}
+
+		if strings.Count(out.String(), held.err.Error()+"; using those kept of it, "+
+			"asking again in "+held.wait.String()) != 6 {
+			t.Errorf("log:\n%s", out)
+		}
 	}
 }
 

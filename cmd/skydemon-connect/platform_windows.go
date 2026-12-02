@@ -42,11 +42,12 @@ type startEnv struct {
 	// exe is the exe's path, "" if unknown.
 	exe string
 	// alreadyRunning takes the single-instance mutex, see
-	// win.AlreadyRunning; elevated and quitOther are takeOver's; show
-	// shows a box.
-	alreadyRunning, elevated, quitOther func() bool
-	openMSFS                            func() msfsProcess
-	show                                func(text string)
+	// win.AlreadyRunning; elevated and quitOther are takeOver's;
+	// trayShown tells whether another copy's tray window is there, see
+	// tray.Shown; show shows a box.
+	alreadyRunning, elevated, quitOther, trayShown func() bool
+	openMSFS                                       func() msfsProcess
+	show                                           func(text string)
 	// finishUpdate, tray and console run the copy: -finish-update, the
 	// tray, or -console.
 	finishUpdate, tray, console func(c *config, exe string) int
@@ -60,7 +61,8 @@ func systemStart() startEnv {
 
 	return startEnv{
 		exe: exe, alreadyRunning: win.AlreadyRunning, elevated: win.Elevated,
-		quitOther: tray.QuitUnelevated, openMSFS: openMSFS, show: win.ShowInfo,
+		quitOther: tray.QuitUnelevated, trayShown: tray.Shown, openMSFS: openMSFS,
+		show: win.ShowInfo,
 		finishUpdate: func(c *config, exe string) int {
 			return finishUpdate(c, exe, updatePlugin, logDirs(exe)...)
 		},
@@ -84,15 +86,8 @@ func runWith(c *config, env startEnv) int {
 
 	// One instance only: a double-click and exe.xml would otherwise both
 	// send. Checked before the log is opened, so as not to touch the
-	// running instance's log. A copy quit or closed with MSFS just now
-	// may still be ending.
-	wait := startWait
-	if c.auto {
-		wait = instanceWait
-		// Opened before the wait: MSFS closing meanwhile still ends
-		// this copy.
-		c.msfs = env.openMSFS()
-	}
+	// running instance's log.
+	wait := othersWait(c, env)
 
 	// Started by an MSFS run as administrator, the copy running quits for
 	// this one, if it can't reach MSFS.
@@ -134,6 +129,25 @@ func runWith(c *config, env startEnv) int {
 	}
 
 	return env.tray(c, exe)
+}
+
+// othersWait is how long the start of c in env waits for another copy to
+// end: a copy quit or closed with MSFS just now may still be ending. One
+// whose tray window is there isn't, e.g. one whose icon Windows 11 hides,
+// double-clicked again: the box then shows at once. A start by MSFS
+// waits longer, see instanceWait, and opens MSFS first, so that MSFS
+// closing meanwhile still ends it.
+func othersWait(c *config, env startEnv) time.Duration {
+	switch {
+	case c.auto:
+		c.msfs = env.openMSFS()
+
+		return instanceWait
+	case env.trayShown():
+		return 0
+	}
+
+	return startWait
 }
 
 // exePath is the exe's path, "" if unknown.
@@ -302,11 +316,13 @@ type trayEnv struct {
 	// elevated tells whether this copy runs as administrator.
 	elevated func() (bool, error)
 	// givesWay is givesWay, recover recoverAtStart; start and release
-	// are handOver's.
+	// are handOver's, and retake takes the single-instance mutex again
+	// when that failed, see retakeInstance.
 	givesWay func(exe string) (*update.Journal, bool)
 	recover  func(exe string, l *log.Logger) (string, atStart)
 	start    func(exe string, args []string) (child, error)
 	release  func()
+	retake   func() bool
 	// sim and routes run the feed's input, tray the tray until it quits.
 	sim    simFunc
 	routes routesFunc
@@ -320,7 +336,7 @@ func systemTray(exe string) trayEnv {
 	return trayEnv{
 		logDirs: logDirs(exe), elevated: win.SelfElevated, givesWay: givesWay,
 		recover: recoverAtStart, start: startChild, release: releaseInstance,
-		sim: simconnect.Run, routes: runRoutes, tray: tray.Run,
+		retake: retakeInstance, sim: simconnect.Run, routes: runRoutes, tray: tray.Run,
 	}
 }
 
@@ -450,14 +466,24 @@ func (tlog *trayLog) reopen() {
 
 // handBack starts the old version of exe, whose files this copy put
 // back, with args, in its place, see handOver, with the log closed, so
-// that the old version moves it aside as usual; and reports whether it
-// could. If not, the log is opened again, and says why.
+// that the old version moves it aside as usual; and reports whether this
+// copy is to end. If the old version didn't start, this copy takes the
+// single-instance mutex again, and goes on, its log opened again saying
+// why; unless another copy started meanwhile, which then runs instead:
+// a log of this process's own says so, as the log is that copy's now.
 func (tlog *trayLog) handBack(exe string, args []string, env trayEnv) bool {
 	err := handOver(exe, args, env.start, func() {
 		tlog.close()
 		env.release()
 	}, tlog.l)
 	if err == nil {
+		return true
+	}
+
+	if !env.retake() {
+		logOwnf(env.logDirs, "SkyDemonConnect %s: the old version didn't start (%v), and "+
+			"another copy started meanwhile; this copy ends for it", version, err)
+
 		return true
 	}
 
@@ -552,6 +578,7 @@ func trayOptions(
 		Quit:         r.quit,
 		OptionsSaved: r.settings.optionsSaved,
 		SaveOptions:  r.settings.saveOptions,
+		OptionsMoved: r.settings.optionsMoved,
 		Settings:     r.settings.items,
 		Destinations: r.destinations,
 		VATSIM:       r.vatsim,

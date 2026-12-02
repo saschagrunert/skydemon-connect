@@ -247,22 +247,33 @@ func TestVATSIMWithoutOrigin(t *testing.T) {
 }
 
 // The EFB's POST is answered also when the browser takes longer to start
-// than an answer to /route may take, e.g. as Windows asks for an app.
+// than an answer to /route may take, e.g. as Windows asks for an app, also
+// when proven, as the answer is held back for its proof.
 func TestVATSIMSlowBrowser(t *testing.T) {
 	t.Parallel()
 
-	s, _ := vatsimServer(t, true, nil)
-	routeserver.SetWriteTimeout(s, 50*time.Millisecond)
-	s.SetForms(airports, func(string) error {
-		time.Sleep(300 * time.Millisecond)
+	for _, proven := range []bool{false, true} {
+		s, _ := vatsimServer(t, true, nil)
+		routeserver.SetWriteTimeout(s, 50*time.Millisecond)
+		s.SetForms(airports, func(string) error {
+			time.Sleep(300 * time.Millisecond)
 
-		return nil
-	})
+			return nil
+		})
 
-	addr, _, _ := serve(t, s)
+		path := "/vatsim"
 
-	if code := post(t, addr, "/vatsim"); code != http.StatusNoContent {
-		t.Errorf("status %d", code)
+		if proven {
+			s.SetToken(token)
+
+			path += "?nonce=" + nonce
+		}
+
+		addr, _, _ := serve(t, s)
+
+		if code := post(t, addr, path); code != http.StatusNoContent {
+			t.Errorf("proven %v: status %d", proven, code)
+		}
 	}
 }
 

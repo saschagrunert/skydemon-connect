@@ -14,6 +14,16 @@ var ErrTooBig = errTooBig
 // pass it quickly.
 func SetWriteTimeout(s *Server, d time.Duration) { s.writeTimeout = d }
 
+// SetLookTimes sets how long a request waits for a look for the newest
+// route, and before one ended, and when one is logged as slow, for a test
+// of one that hangs to pass quickly.
+func SetLookTimes(s *Server, wait, first, slow time.Duration) {
+	s.looks.mu.Lock()
+	defer s.looks.mu.Unlock()
+
+	s.looks.wait, s.looks.first, s.looks.slowAfter = wait, first, slow
+}
+
 // CruiseMissing is cruiseMissing, for its test.
 func CruiseMissing(plan *flightplan.Route) string { return cruiseMissing(plan) }
 

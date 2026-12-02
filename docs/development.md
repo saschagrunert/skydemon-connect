@@ -98,10 +98,44 @@ Pushing a `v*` tag on `main` runs CI and publishes a release with
 naming the Go, the MSFS SDK installer and the GeoNames download it was
 made with. A tag like
 `v1.2.0-rc.1` makes a pre-release, to try the release first, also when
-published by hand. Nothing waits for an approval on GitHub: the
+published by hand. The tag must be a version as the app's updates parse
+it (`internal/update`'s `versionRE`): `v1.2.3`, or with a pre-release of
+dot-separated letters and digits, not `-dirty`. Nothing waits for an
+approval on GitHub: the
 repository's "release tags" ruleset lets only admins make, move or delete
 a `v*` tag, and only commits on `main` are released, so keep that
 ruleset.
+
+The release runs `ci` too, but for the steps of third-party tools that
+fetch code as they run (the Codecov upload, typos, zizmor): any job of a
+run can upload or replace the run's artifacts. Each job of the release
+gives the SHA-256 of what it made as an output, which no other job can
+set, and the jobs after it check the artifacts against it, up to the
+files published. The `run-exe` job extracts the zip on Windows and starts
+its exe with `-console -demo -quiet -udp 127.0.0.1:<port>`, which must
+send `XGPS` to that port (`TestRealExe`), as `ci`'s `make-windows` job
+does with the exe it builds; `make verify-version` checks that the exe's
+`LDFLAGS` set the version, and the zip's exe must hold it.
+
+**Before tagging**, run the release workflow by hand on `main`, or on a
+branch that changes it (**Actions → release → Run workflow**, or
+`gh workflow run release.yml --ref main`): a dry run of the commit's
+build, named as `ci`'s bundle names it, that runs all but signing and
+publishing, never asking for the signing environment. Otherwise a tag
+runs those steps for the first time, with the workflow as it is at the
+tag, so that a mistake there costs a moved tag or a version number: the
+build to bundle hand-off, the GeoNames SHA-256 that `genplaces` prints
+(its `TestSummaryReleaseReads` keeps that line as the workflow reads it),
+the SBOM and the tests of the zip. Signing runs the same `sign.yml` as
+every unstable build. Still only a tag runs:
+
+- the `update-signing-stable` environment and its key, in `sign-sums`;
+- the `release` job: its checks of the files against the other jobs'
+  outputs, the build provenance and the SBOM's attestation, and the
+  release notes;
+- publishing: a new release, or the assets of a draft or of a release
+  published by hand, with the checks for an immutable one or one with
+  assets already, see below.
 
 The release notes:
 
@@ -186,8 +220,11 @@ What it publishes, which the app's updates may rely on:
   `SHA256SUMS`, with the zip's SHA-256 and name on its one line, which is
   what tells the zip's name and so the version, and `SHA256SUMS.sig`, its
   signature with the unstable key, see [Update signing](#update-signing).
-- **Its notes** give the commit's SHA and subject, the URL of the `ci`
-  run and a warning that this is an untested build of `main`.
+- **Its notes** give a warning that this is an untested build of `main`,
+  the commit's SHA and subject and the URL of the `ci` run, then what
+  GitHub generates from the pull requests merged since the newest `v*`
+  tag without a pre-release in the commit's history, except
+  Dependabot's, as for a release.
 - **Replacing it**: each publish makes a new tag and release, with all
   assets uploaded before it is published, and only then deletes the
   unstable releases before and their tags. For those seconds, or after a
@@ -209,28 +246,42 @@ What it publishes, which the app's updates may rely on:
 The workflow runs once `ci` completed, through `workflow_run`, and goes
 on only for a `ci` run of a push to this repository's `main` in which
 every job passed or was skipped, the DLL's test too when it ran: not for
-the weekly run, one on demand, pull requests or forks. It builds
-nothing, and goes on only while `main` is still at the commit it was
-when that `ci` run completed, which the build provenance names: once
-`main` moved on, the run for the newer commit follows. Unless a complete
-unstable release of that commit is out already, it looks up the commit's
-`ci` run, checks that it is a push to `main` of this repository and
-passed, downloads the zip and `SHA256SUMS` that run's `bundle` job
-uploaded and checks that the zip's name is of that commit and its
-SHA-256 the one in `SHA256SUMS` (job `prepare`); signs `SHA256SUMS`
-(job `sign`, see [Update signing](#update-signing)); and attests the
-zip, makes the tag and publishes the release (job `publish`). Then it
-deletes the other unstable releases and tags, also when the commit was
-out already, so that a run that failed there is made up for. The
-`publish` jobs go one at a time, and GitHub cancels those waiting but
-the newest; each looks again whether `main` is still at its commit: so
-each run publishes `main`'s newest commit, rather than the one it was
-started for. The zip is trusted as far as `ci`'s run is: any of its
-jobs, e.g. one whose tool was compromised, could upload artifacts of
-those names first, as for the release workflow's. Its build provenance
-can't tell either: `ci`'s `bundle` job can't attest the zip itself, as
-the release workflow calls `ci` with read-only permissions, which no job
-it calls may exceed.
+the weekly run, one on demand, pull requests or forks. It goes on only
+while `main` is still at the commit it was when that `ci` run
+completed, which the build provenance names: once `main` moved on, the
+run for the newer commit follows. Unless a complete unstable release of
+that commit is out already, it looks up the commit's `ci` run, checks
+that it is a push to `main` of this repository and passed, downloads
+the zip and `SHA256SUMS` that run's `bundle` job uploaded and checks
+that the zip's name is of that commit and its SHA-256 the one in
+`SHA256SUMS` (job `prepare`); makes the zip anew of the commit,
+compares it byte for byte and checks that its exe holds the version
+(job `verify`, see below); starts its exe on Windows, as the release workflow does (job
+`run-exe`); signs `SHA256SUMS` (job `sign`, see
+[Update signing](#update-signing)); and attests the zip, makes the tag
+and publishes the release (job `publish`). Then it deletes the other
+unstable releases and tags, also when the commit was out already, so
+that a run that failed there is made up for. The `publish` jobs go one
+at a time, and GitHub cancels those waiting but the newest; each looks
+again whether `main` is still at its commit: so each run publishes
+`main`'s newest commit, rather than the one it was started for.
+
+Any job of `ci`'s run, e.g. one whose tool was compromised, could
+upload another zip and `SHA256SUMS` of those names, which agree with
+each other. So `verify`, without secrets, checks out the commit, checks
+that the zip's version is the one `make version DESCRIBE=--long` gives
+it, as `ci`'s `bundle` job names it (a zip of the real commit named,
+say, `v99.0.0-0-g<commit>` would be newer than every build after it),
+and runs `make bundle VERSION=<version>` with the `places.bin.gz`,
+`SimConnect.dll` and EULA of `ci`'s zip, the latter two checked against
+the Makefile's pins: it builds the exe anew, as reproducibly as a
+release's, and must give the zip itself. Only `places.bin.gz`, the
+towns' names of the day's GeoNames data, is taken unverified. Within
+the `unstable` run, each job checks the artifacts against the SHA-256
+that `prepare` and `sign` give as outputs, which no other job can set.
+The build provenance can't tell any of this: `ci`'s `bundle` job can't
+attest the zip itself, as the release workflow calls `ci` with
+read-only permissions, which no job it calls may exceed.
 
 When `main`'s newest commit fails `ci`, nothing is published for it, and
 the unstable build stays the last one published, which may be older than
@@ -267,31 +318,98 @@ The app's updates install a release only if its `SHA256SUMS.sig` is a
 signature of its `SHA256SUMS` by a key the app has: `SHA256SUMS.sig` is
 the base64 of the 64-byte Ed25519 signature over `SHA256SUMS` exactly as
 published, on one line, see `internal/update/sign.go`. There are two
-keys, each held only by a job of its own GitHub environment:
+keys, each held only by a job of its own GitHub environment, and each
+with a next key, which the app trusts as it does the key:
 
 - **Stable**, in the environment `update-signing-stable`, which only
   `v*` tags may deploy to: the release workflow's `sign-sums` job signs
-  each release with it. The Releases channel takes this key only.
+  each release with it. Its next key, `stableNext`, is made; its seed is
+  kept offline by the maintainer, not in GitHub. The Releases channel
+  takes these two keys only.
 - **Unstable**, in the environment `update-signing-unstable`, which only
   `main` may deploy to: the `unstable` workflow's `sign` job signs each
-  build of main with it. The Unstable channel takes either key.
+  build of main with it. It has no next key yet: one would go into
+  `unstableNext`. The Unstable channel takes the stable and the unstable
+  keys.
+
+Both jobs call `.github/workflows/sign.yml`, whose job takes the
+channel's environment, so that each build of main runs the same signing
+as a release, before a tag does; the environments' deployment rules,
+of the calling workflow's tag or branch, still decide. A reusable
+workflow gets only the secrets it is passed, an environment's too: so
+both callers pass `UPDATE_SIGNING_KEY` by name, which, with no
+repository secret of that name, the job takes from its environment. The
+job checks the `SHA256SUMS` it gets against the SHA-256 that the job
+that made it gave as an output.
 
 Each environment has the secret `UPDATE_SIGNING_KEY`: the base64 of the
 32-byte Ed25519 seed. The job gets `SHA256SUMS` alone, as an artifact,
 and runs `go run ./internal/update/signsums <releases|unstable>
 <version> SHA256SUMS`, which signs only a `SHA256SUMS` of that version's
-zip, checks that the key is the channel's, whose public half
-`internal/update/sign.go` has, and never prints the key. Without the
-secret the job fails and nothing is published: a release without the
-signature would not be installed by any copy.
+zip, checks that the key is one of the channel's, the key or its next,
+whose public halves `internal/update/sign.go` has, and never prints the
+key. Without the secret the job fails and nothing is published: a
+release without the signature would not be installed by any copy.
 
 To set up an environment, under Settings → Environments create it,
 limit its deployments to the tags `v*` (stable) or the branch `main`
-(unstable), without reviewers, and add the secret. To replace a key,
-e.g. one leaked, make a new pair, put its public half into
-`internal/update/sign.go` and release that, signed with the old key;
-only then sign with the new one. Copies older than that release take
-the old key only.
+(unstable), without reviewers, and add the secret.
+
+### Making a key
+
+`go run ./internal/update/signsums -generate <file>` makes a new key: it
+writes the seed, base64, to `<file>`, a new file, and prints the public
+half, never the seed; a file there already is kept. On Linux and macOS
+only you may read the file; on Windows it gets the folder's permissions,
+so write it into a folder only you can read. GitHub's secrets can be
+written but never read again, so a key that is only there is lost with
+the environment: keep the seed offline too, e.g. in a password manager
+or on a USB stick in a drawer, and delete `<file>` once it is in both
+places.
+
+### Rotating a key
+
+Copies take only the keys their own version has. v0.6.1, the release
+before the next key, has no updates. But builds of main, which run on
+the Releases channel unless set otherwise, have signed updates since
+the first of them, and those before the next key trust the stable key
+alone on that channel, and with the unstable key on Unstable. Builds of
+main update themselves on Unstable within a day; on Releases only to a
+release. So rotating the stable key needs one release out first that
+has the next key, signed with the stable key: the next release is it.
+Copies older than that, which never installed it, need to be installed
+anew by hand once the key is rotated.
+
+Once that release is out, the stable key is replaced, e.g. as it
+leaked, was lost or is to be retired, without a release in between:
+
+1. Put the next key's seed, kept offline, into the secret
+   `UPDATE_SIGNING_KEY` of `update-signing-stable`. From the next
+   release on, the copies take the releases signed with it.
+2. In a later release, make it the key: move its public half from
+   `stableNext` to `stableKey`, and put a new key's public half, see
+   above, into `stableNext`, its seed kept offline. The old key can go
+   from the exe in the same release, as every copy that updates trusts
+   the next key already.
+
+A leaked key is trusted by each copy until it installed the release of
+step 2, so make that one at once then.
+
+The unstable key is replaced so too once it has a next key in
+`unstableNext`, which a release, or builds of main, must carry first.
+Should the unstable key be lost before that, the copies on the Unstable
+channel still take the stable keys, but they only look at builds of
+main, which the unstable environment signs: make a new unstable key, put
+it into `unstableKey` and its seed into `update-signing-unstable`, and
+release that, signed with the stable key. Those copies get it by
+switching **Updates** to **Releases** until it is installed, then back,
+or by extracting its zip by hand. Should the stable key and its next
+both be lost, the other way round works: copies on Unstable still take
+the builds of main, signed with the unstable key, so put new stable keys
+into a build of main; copies on Releases get them by switching
+**Updates** to **Unstable** until that build is installed, then back.
+Only a copy that does neither stays as it is, which is why the seeds
+are kept offline too.
 
 ## Code signing
 

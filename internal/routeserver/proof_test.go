@@ -2,6 +2,8 @@ package routeserver_test
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -9,72 +11,233 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
-const token = "0123456789abcdef0123456789abcdef"
+const (
+	token = "0123456789abcdef0123456789abcdef"
+	nonce = "00112233445566778899aabbccddeeff"
+)
 
-// The proof is the HMAC-SHA256 the plugins work out themselves, of
-// RFC 4231's test case 2, and of a token and nonce as theirs, which their
-// test has too.
+// The proof is of the whole answer, as the plugins work it out
+// themselves, whose test has the same values: of a route, with text
+// beyond ASCII, and of an empty answer. Another value of any field is
+// another proof.
 func TestProof(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct{ token, nonce, want string }{
-		{
-			"Jefe", "what do ya want for nothing?",
-			"5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
-		},
-		{
-			token, "00112233445566778899aabbccddeeff",
-			"e2f18cb41fd0132236a07d04a640d4835d49aa14a1e3cadc7a6af79b13bd33bb",
-		},
+	route := routeserver.Answer{
+		Method: http.MethodGet, Target: "/route?client=efb&plugin=p1&nonce=" + nonce,
+		Status: http.StatusOK, Plugin: "p1", G1000: "G3000",
+		Body: []byte("{\"name\":\"Zürich ✈ 𝄞\"}\n"),
+	}
+	opened := routeserver.Answer{
+		Method: http.MethodPost, Target: "/vatsim?nonce=" + nonce,
+		Status: http.StatusNoContent,
+	}
+
+	for _, tc := range []struct {
+		a    routeserver.Answer
+		want string
+	}{
+		{route, "1346093aaeca3bf46257234af673c4332d42fb8b57635cf9b598bd83ce264ca2"},
+		{opened, "7b53b5b34ecc0484fa6f9be1753e95ccbcfb33c8246202515ab0be678da598fb"},
 	} {
-		if got := routeserver.Proof(tc.token, tc.nonce); got != tc.want {
-			t.Errorf("%q, %q: %s, want %s", tc.token, tc.nonce, got, tc.want)
+		if got := routeserver.Proof(token, &tc.a); got != tc.want {
+			t.Errorf("%+v: %s, want %s", tc.a, got, tc.want)
+		}
+	}
+
+	want := routeserver.Proof(token, &route)
+
+	for name, change := range map[string]func(a *routeserver.Answer){
+		"nonce": func(a *routeserver.Answer) {
+			a.Target = strings.Replace(a.Target, nonce, "ff"+nonce[2:], 1)
+		},
+		"client": func(a *routeserver.Answer) {
+			a.Target = strings.Replace(a.Target, "client=efb", "client=g3000", 1)
+		},
+		"method": func(a *routeserver.Answer) { a.Method = http.MethodPost },
+		"path":   func(a *routeserver.Answer) { a.Target = "/vatsim?nonce=" + nonce },
+		"status": func(a *routeserver.Answer) { a.Status = http.StatusNotFound },
+		"plugin": func(a *routeserver.Answer) { a.Plugin = routeserver.PluginUpdating },
+		"G1000":  func(a *routeserver.Answer) { a.G1000 = "" },
+		"body":   func(a *routeserver.Answer) { a.Body = []byte(`{"name":"Other"}`) },
+		"token":  func(*routeserver.Answer) {},
+	} {
+		a := route
+		change(&a)
+
+		key := token
+		if name == "token" {
+			key = strings.Repeat("f", len(token))
+		}
+
+		if routeserver.Proof(key, &a) == want {
+			t.Errorf("%s: the same proof", name)
 		}
 	}
 }
 
-// Each answer to a request with a nonce proves that it is this copy's, the
-// route's, a 404's and a form's, which the plugins may read; none without
-// a token or a nonce, or with a nonce too long.
+// proofOf is the proof the answer rec to a request of method to target
+// should carry, as the plugins check it.
+func proofOf(rec *httptest.ResponseRecorder, method, target string) string {
+	return routeserver.Proof(token, &routeserver.Answer{
+		Method: method,
+		Target: target,
+		Status: rec.Code,
+		Plugin: rec.Header().Get(routeserver.PluginHeader),
+		G1000:  rec.Header().Get(routeserver.G1000Header),
+		Body:   rec.Body.Bytes(),
+	})
+}
+
+// Each answer to a request of the sim's with a nonce proves what it is,
+// the route's, a 404's, the EFB app's with the avionics that ask, and a
+// form's, opened or not, which the plugins read; none without a token, a
+// nonce or the sim's origin, as a program's that isn't the plugin's, nor
+// with a nonce too long or not in hex.
 func TestProofSent(t *testing.T) {
 	t.Parallel()
-
-	const nonce = "00112233445566778899aabbccddeeff"
-
-	want := routeserver.Proof(token, nonce)
 
 	withRoute, _ := vatsimServer(t, true, &opener{})
 	withRoute.SetToken(token)
 
 	none := routeserver.New(t.TempDir(), plugin, testutil.Log(t))
 	none.SetToken(token)
+	none.SetForms(airports, (&opener{}).open)
 
 	noToken, _ := vatsimServer(t, true, &opener{})
+
+	// The route plugin asks first, which the EFB app is told.
+	requestTo(t, withRoute, "/route?plugin="+plugin, http.MethodGet, coui, nil)
+
+	route := "/route?plugin=" + plugin + "&nonce=" + nonce
 
 	for _, tc := range []struct {
 		name   string
 		s      http.Handler
-		path   string
+		target string
 		method string
-		want   string
+		origin string
+		proven bool
 		code   int
 	}{
-		{"route", withRoute, "/route?plugin=" + plugin + "&nonce=" + nonce, http.MethodGet, want, http.StatusOK},
-		{"no route", none, "/route?plugin=" + plugin + "&nonce=" + nonce, http.MethodGet, want, http.StatusNotFound},
-		{"form", withRoute, "/vatsim?nonce=" + nonce, http.MethodPost, want, http.StatusNoContent},
-		{"no nonce", withRoute, "/route?plugin=" + plugin, http.MethodGet, "", http.StatusOK},
-		{"too long", withRoute, "/route?nonce=" + strings.Repeat("0", 65), http.MethodGet, "", http.StatusOK},
-		{"no token", noToken, "/route?nonce=" + nonce, http.MethodGet, "", http.StatusOK},
+		{"route", withRoute, route, http.MethodGet, coui, true, http.StatusOK},
+		{
+			"EFB", withRoute, "/route?client=efb&plugin=" + plugin + "&nonce=" + nonce,
+			http.MethodGet, coui, true, http.StatusOK,
+		},
+		{"no route", none, route, http.MethodGet, coui, true, http.StatusNotFound},
+		{
+			"form", withRoute, "/vatsim?nonce=" + nonce, http.MethodPost, coui, true,
+			http.StatusNoContent,
+		},
+		{
+			"form again", withRoute, "/vatsim?nonce=" + nonce, http.MethodPost, coui, true,
+			http.StatusTooManyRequests,
+		},
+		{
+			"no form", none, "/simbrief?nonce=" + nonce, http.MethodPost, coui, true,
+			http.StatusNotFound,
+		},
+		{"no nonce", withRoute, "/route?plugin=" + plugin, http.MethodGet, coui, false, http.StatusOK},
+		{
+			"too long", withRoute, "/route?nonce=" + strings.Repeat("0", 65), http.MethodGet, coui,
+			false, http.StatusOK,
+		},
+		{
+			"not hex", withRoute, "/route?nonce=" + nonce[:30] + "%0A", http.MethodGet, coui, false,
+			http.StatusOK,
+		},
+		{"no token", noToken, route, http.MethodGet, coui, false, http.StatusOK},
+		{"no origin", withRoute, route, http.MethodGet, "", false, http.StatusOK},
+		{
+			"form no origin", withRoute, "/simbrief?nonce=" + nonce, http.MethodPost, "", false,
+			http.StatusNoContent,
+		},
 	} {
-		rec := requestTo(t, tc.s, tc.path, tc.method, coui, file())
-		if rec.Code != tc.code || rec.Header().Get(routeserver.ProofHeader) != tc.want {
-			t.Errorf("%s: %d, proof %q", tc.name, rec.Code,
-				rec.Header().Get(routeserver.ProofHeader))
+		rec := requestTo(t, tc.s, tc.target, tc.method, tc.origin, file())
+
+		want := ""
+		if tc.proven {
+			want = proofOf(rec, tc.method, tc.target)
 		}
 
-		if !strings.Contains(rec.Header().Get("Access-Control-Expose-Headers"),
+		if rec.Code != tc.code || rec.Header().Get(routeserver.ProofHeader) != want {
+			t.Errorf("%s: %d, proof %q, want %q", tc.name, rec.Code,
+				rec.Header().Get(routeserver.ProofHeader), want)
+		}
+
+		if tc.origin != "" && !strings.Contains(rec.Header().Get("Access-Control-Expose-Headers"),
 			routeserver.ProofHeader) {
 			t.Errorf("%s: not exposed: %v", tc.name, rec.Header())
+		}
+
+		// The plugins require the length of any but a 204.
+		if tc.proven && rec.Code != http.StatusNoContent &&
+			rec.Header().Get("Content-Length") != strconv.Itoa(rec.Body.Len()) {
+			t.Errorf("%s: length %q of %d", tc.name, rec.Header().Get("Content-Length"),
+				rec.Body.Len())
+		}
+
+		if tc.name == "EFB" && rec.Header().Get(routeserver.G1000Header) != "1" {
+			t.Errorf("EFB: headers %v", rec.Header())
+		}
+	}
+}
+
+// A request that is refused gets no proof: one to another Host, as a web
+// page's through a name that points here, a web page's, by its origin, a
+// POST without the EFB app's header, and one with a body.
+func TestProofRefused(t *testing.T) {
+	t.Parallel()
+
+	s, _ := vatsimServer(t, true, &opener{})
+	s.SetToken(token)
+
+	route := "/route?plugin=" + plugin + "&nonce=" + nonce
+	vatsim := "/vatsim?nonce=" + nonce
+
+	for _, tc := range []struct {
+		name   string
+		target string
+		method string
+		origin string
+		host   string
+		header map[string]string
+		body   string
+		code   int
+	}{
+		{"host", route, http.MethodGet, coui, "localhost:49080", nil, "", http.StatusForbidden},
+		{
+			"form host", vatsim, http.MethodPost, coui, "localhost:49080", file(), "",
+			http.StatusForbidden,
+		},
+		{"origin", route, http.MethodGet, "https://example.com", "", nil, "", http.StatusForbidden},
+		{
+			"form origin", vatsim, http.MethodPost, "https://example.com", "", file(), "",
+			http.StatusForbidden,
+		},
+		{"no file header", vatsim, http.MethodPost, coui, "", nil, "", http.StatusForbidden},
+		{"body", vatsim, http.MethodPost, coui, "", file(), "x", http.StatusBadRequest},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), tc.method,
+			"http://"+routeserver.Addr+tc.target, strings.NewReader(tc.body))
+
+		req.Host = routeserver.Addr
+		if tc.host != "" {
+			req.Host = tc.host
+		}
+
+		req.Header.Set("Origin", tc.origin)
+
+		for k, v := range tc.header {
+			req.Header.Set(k, v)
+		}
+
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+
+		if rec.Code != tc.code || rec.Header().Get(routeserver.ProofHeader) != "" {
+			t.Errorf("%s: %d, %v", tc.name, rec.Code, rec.Header())
 		}
 	}
 }
