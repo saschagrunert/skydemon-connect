@@ -7,6 +7,9 @@
         return POLL_MS;
       }
       const flight = this.flight;
+      // Also while SkyDemonConnect doesn't answer: a route waiting for its
+      // start isn't loaded once it answers again after a landing there.
+      this.seen = flightSeen(this.seen);
       const asked = await askServer(this.pollUrl());
       if (!asked.resp) {
         this.down(asked.e, asked.text);
@@ -39,10 +42,14 @@
       }
       const first = this.first;
       this.first = false;
-      if (route && this.isNew(route)) {
-        this.lastId = route.id;
+      if (route) {
         try {
-          await this.offer(route, first);
+          if (this.isNew(route)) {
+            this.lastId = route.id;
+            await this.offer(route, first);
+          } else {
+            await this.recheck(route);
+          }
         } catch (e) {
           // Not SkyDemonConnect's fault: say so, and ask again.
           this.pending = null;
@@ -142,11 +149,15 @@
     /**
      * Loads a new route near its start on the ground, unless the flight
      * plan is another's, see foreignPlan. Elsewhere it asks first, unless
-     * the route was saved before the flight: see savedBefore.
+     * the route was saved before the flight: see savedBefore. Without the
+     * aircraft's position yet, it waits for it; until the aircraft has
+     * flown, one saved before the flight waits for it at its start, as
+     * the position the sim had at first may be one from before the
+     * flight: see recheck.
      */
     async offer(route, first) {
       const flight = this.flight;
-      const fromStart = distanceFromStart(route);
+      this.waiting = null;
 
       // LOAD was chosen for it before its load failed.
       const confirmed = this.confirmed === saveOf(route).key;
@@ -157,12 +168,16 @@
         return;
       }
 
+      if (!positionKnown()) {
+        // E.g. as the flight is still being placed.
+        this.decided(route, "not offered yet, no position");
+        this.waiting = { first, forStart: false };
+        return;
+      }
+
       if (atStart(route)) {
-        // A dialog still open for an older route then loads nothing. Not
-        // waited for: the G1000 keeps asking meanwhile, which tells the
-        // EFB app that it loads the routes.
-        this.pending = null;
-        this.load(route, true);
+        this.decided(route, "loaded by itself, at its start");
+        this.loadAtStart(route);
         return;
       }
 
@@ -187,16 +202,72 @@
           return;
         }
         // Saved before this flight: likely one for another day.
+        this.decided(route, "saved before the flight, not offered");
+        this.waiting = { first, forStart: true };
         message(
           name +
             " starts " +
-            Math.round(fromStart / METERS_PER_NM) +
+            Math.round(distanceFromStart(route) / METERS_PER_NM) +
             " NM away: save it again in SkyDemon",
         );
         return;
       }
 
+      this.decided(route, "asked about");
       this.ask(route);
+    }
+
+    /** Loads route by itself, the aircraft at its start. */
+    loadAtStart(route) {
+      // A dialog still open for an older route then loads nothing. Not
+      // waited for: the G1000 keeps asking meanwhile, which tells the EFB
+      // app that it loads the routes.
+      this.pending = null;
+      this.load(route, true);
+    }
+
+    /**
+     * Takes the route last offered again, with each answer that still
+     * has it, while it waits, see offer: offered once the sim has the
+     * aircraft's position; one saved before the flight, whose distance
+     * the MFD said once, loaded by itself once the aircraft is on the
+     * ground at its start, unless it has flown since, which ends the
+     * wait.
+     */
+    async recheck(route) {
+      const w = this.waiting;
+      if (!w || !positionKnown()) {
+        return;
+      }
+      if (!w.forStart) {
+        await this.offer(route, w.first);
+      } else if (this.seen.flew) {
+        // It would load as the aircraft lands at its start.
+        this.waiting = null;
+        this.decided(
+          route,
+          "not loaded by itself at its start, as flown since",
+        );
+      } else if (atStart(route)) {
+        this.waiting = null;
+        this.decided(route, "loaded by itself, at its start now");
+        // As loaded at its start at first: saved again unchanged, it
+        // isn't loaded again.
+        this.failedSave = null;
+        this.loadAtStart(route);
+      }
+    }
+
+    /** Logs what was decided for route, with where the aircraft is. */
+    decided(route, what) {
+      console.log(
+        "[SkyDemonConnect] " +
+          this.nameOf(route) +
+          ": " +
+          what +
+          ", the aircraft " +
+          whereText(),
+      );
     }
 
     /** Asks whether to load route, which replaces the active flight plan. */

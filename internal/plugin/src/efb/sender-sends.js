@@ -1,28 +1,39 @@
     /**
      * Sends a new route near its start on the ground. Elsewhere it waits
      * for Send, and says so, also for a route saved before the flight:
-     * see savedBefore.
+     * see savedBefore. Without the aircraft's position yet, it waits for
+     * it; until the aircraft has flown, one not sent waits for it at its
+     * start, as the position the sim had at first may be one from before
+     * the flight: see recheck.
      */
     offer(route, first) {
       this.withdraw();
+      this.waiting = null;
 
-      const fromStart = distanceFromStart(route);
+      if (!positionKnown()) {
+        // E.g. as the flight is still being placed.
+        this.decided(route, "not sent yet, no position");
+        this.waiting = { first, position: true };
+        this.say("Not sent yet: waiting for the aircraft's position");
+        return;
+      }
 
       if (atStart(route)) {
+        this.decided(route, "sent by itself, at its start");
         this.send(route, true);
         return;
       }
 
       if (savedBefore(route, this.startedAt, first)) {
         // Saved before the flight: likely one for another day.
-        this.say(
-          "Not sent: it starts " +
-            Math.round(fromStart / METERS_PER_NM) +
-            " NM away. Tap Send to avionics to send it anyway",
-        );
+        this.decided(route, "saved before the flight, not sent");
+        this.waiting = { first, start: true, savedBefore: true };
+        this.say(awayText(route));
         return;
       }
 
+      this.decided(route, "offered");
+      this.waiting = { first, start: true };
       this.say(
         "New route, not sent yet: tap Send to avionics to replace the flight plan",
       );
@@ -42,12 +53,67 @@
       });
     }
 
+    /**
+     * Takes the newest route again, with each answer while it waits, see
+     * offer: offered once the sim has the aircraft's position, or anew
+     * once saved again during the flight; sent by itself once the
+     * aircraft is on the ground at its start, unless it has flown since,
+     * which ends that wait. Meanwhile the page says how far away one
+     * saved before the flight starts.
+     */
+    recheck(route) {
+      const w = this.waiting;
+      if (!w || !positionKnown()) {
+        return;
+      }
+      if (
+        w.position ||
+        (w.savedBefore && !savedBefore(route, this.startedAt, w.first))
+      ) {
+        this.offer(route, w.first);
+        return;
+      }
+      // Not once the aircraft has flown: it would go as the aircraft
+      // lands at its start.
+      if (w.start && this.seen.flew) {
+        this.decided(route, "not sent by itself at its start, as flown since");
+        // One saved before the flight is still offered once saved again.
+        w.start = false;
+      } else if (w.start && atStart(route)) {
+        this.waiting = null;
+        this.decided(route, "sent by itself, at its start now");
+        this.withdraw();
+        this.send(route, true);
+        return;
+      }
+      if (w.savedBefore) {
+        this.say(
+          !w.start && nearStart(route)
+            ? "Not sent: you have flown since. Tap Send to avionics to send it anyway"
+            : awayText(route),
+        );
+      }
+    }
+
+    /** Logs what was decided for route, with where the aircraft is. */
+    decided(route, what) {
+      console.log(
+        "[SkyDemonConnect] " +
+          this.nameOf(route) +
+          ": " +
+          what +
+          ", the aircraft " +
+          whereText(),
+      );
+    }
+
     /** Sends the newest route, as the page's Send button does. */
     sendNewest() {
       if (this.route && !this.avionics) {
         this.withdraw();
         // A send of the pilot's needs none by itself after it.
         this.resendId = null;
+        this.waiting = null;
         this.send(this.route);
       }
     }

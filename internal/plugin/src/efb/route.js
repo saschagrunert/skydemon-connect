@@ -195,3 +195,15 @@
       ? routeName(route, facs[0], facs[last])
       : route.name;
   }
+
+  /**
+   * What the page says of a route saved before the flight, away from its
+   * start.
+   */
+  function awayText(route) {
+    return (
+      "Not sent: it starts " +
+      Math.round(distanceFromStart(route) / METERS_PER_NM) +
+      " NM away. Tap Send to avionics to send it anyway"
+    );
+  }

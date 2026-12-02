@@ -70,6 +70,13 @@
       // without savedAt.
       this.startedAt = Date.now();
       this.first = true;
+      // waiting: the route last offered waits for the aircraft's position,
+      // or, forStart, for the aircraft at its start, { first, forStart },
+      // first as offer had it; null when it doesn't: see recheck. seen:
+      // whether the aircraft has flown in this flight, see flightSeen,
+      // which ends such a wait for its start.
+      this.waiting = null;
+      this.seen = notFlown();
       // failures counts the requests in a row SkyDemonConnect didn't
       // answer, toldDown is what the MFD said of it, "" for nothing.
       this.failures = 0;
@@ -313,6 +320,7 @@
       this.startedAt = Date.now();
       this.first = true;
       this.lastId = null;
+      this.seen = notFlown();
       this.retried = null;
       this.failedSave = null;
       this.confirmed = null;

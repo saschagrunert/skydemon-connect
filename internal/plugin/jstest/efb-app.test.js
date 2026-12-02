@@ -66,6 +66,7 @@ function app(values, globals, token) {
       "legsOf",
       "levelText",
       "savedBefore",
+      "positionKnown",
       "routeHtml",
       "within",
       "fetchWithin",
@@ -361,6 +362,29 @@ test("savedBefore: as the G1000 plugin's", () => {
   assert.equal(savedBefore({ savedAt: 1000 }, 2000, false), true);
   assert.equal(savedBefore({ savedAt: 3000 }, 2000, true), false);
   assert.equal(savedBefore({}, 2000, true), true);
+});
+
+test("positionKnown: on the globe, not at 0°/0°, as position.NullIsland", () => {
+  for (const [lat, lon, want] of [
+    [50, 7, true],
+    [0, 7, true],
+    [50, 0, true],
+    [-0.0001, 0, true],
+    [0, 0.0001, true],
+    [0.00009, -0.00009, false],
+    [0, 0, false],
+    [90, -180, true],
+    [90.1, 7, false],
+    [50, 180.1, false],
+    [NaN, 7, false],
+    [50, NaN, false],
+  ]) {
+    const { positionKnown } = app({
+      "PLANE LATITUDE": lat,
+      "PLANE LONGITUDE": lon,
+    });
+    assert.equal(positionKnown(), want, lat + "/" + lon);
+  }
 });
 
 /**
@@ -3243,6 +3267,406 @@ test("Sender: a route away from its start is offered by its name, sent with Send
     old.s.status.get(),
     "Not sent: it starts 39 NM away. Tap Send to avionics to send it anyway",
   );
+});
+
+/** What the page says of a route saved before the flight, nm away. */
+function away(nm) {
+  return (
+    "Not sent: it starts " +
+    nm +
+    " NM away. Tap Send to avionics to send it anyway"
+  );
+}
+
+const OFFERED =
+  "New route, not sent yet: tap Send to avionics to replace the flight plan";
+
+/** The lines logged that say text. */
+function saying(lines, text) {
+  return lines.filter((l) => l.includes(text));
+}
+
+test("Sender: a route saved before the flight goes by itself once the aircraft is at its start", async () => {
+  // As the flight starts, the sim may still have the aircraft where it
+  // was before, e.g. at the last flight's airport.
+  const box = { route: Object.assign({}, ROUTE, { savedAt: 1 }) };
+  const { s, notes, values, logged } = routeSender(box);
+  values["PLANE LATITUDE"] = 34;
+  values["PLANE LONGITUDE"] = -118;
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  assert.match(s.status.get(), /^Not sent: it starts \d+ NM away/);
+  // Logged once, with where the sim had the aircraft.
+  assert.deepEqual(saying(logged.log, "Aa - Bb:"), [
+    "[SkyDemonConnect] Aa - Bb: saved before the flight, not sent," +
+      " the aircraft at 34.0000, -118.0000 on the ground, 0 kt",
+  ]);
+  // Placed at its start and set down as the flight starts, the ground
+  // flag dropping for a moment: not flown.
+  values["SIM ON GROUND"] = 0;
+  await poll(s);
+  values["PLANE LATITUDE"] = 50;
+  values["PLANE LONGITUDE"] = 7;
+  await poll(s);
+  values["SIM ON GROUND"] = 1;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.deepEqual(notes, ["EDAA-EDBB sent to the avionics"]);
+  assert.equal(
+    saying(logged.log, "sent by itself, at its start now").length,
+    1,
+  );
+  // Once.
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+});
+
+test("Sender: a route waits for the aircraft's position, none at 0°/0°", async () => {
+  const waiting = "Not sent yet: waiting for the aircraft's position";
+  const box = { route: Object.assign({}, ROUTE, { savedAt: 1 }) };
+  const { s, notes, values, logged } = routeSender(box);
+  values["PLANE LATITUDE"] = 0;
+  values["PLANE LONGITUDE"] = 0;
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  assert.deepEqual(notes, []);
+  assert.equal(s.status.get(), waiting);
+  assert.equal(saying(logged.log, "no position").length, 1);
+  values["PLANE LATITUDE"] = 50;
+  values["PLANE LONGITUDE"] = 7;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+
+  // One saved during the flight, the aircraft then in flight: offered
+  // once, by a notification.
+  const during = { route: ROUTE };
+  const d = routeSender(during);
+  d.values["PLANE LATITUDE"] = 0;
+  d.values["PLANE LONGITUDE"] = 0;
+  await poll(d.s);
+  assert.equal(d.s.status.get(), waiting);
+  assert.deepEqual(d.notes, []);
+  d.values["SIM ON GROUND"] = 0;
+  d.values["GROUND VELOCITY"] = 100;
+  d.values["PLANE LATITUDE"] = 50;
+  d.values["PLANE LONGITUDE"] = 7;
+  await poll(d.s);
+  await poll(d.s);
+  assert.deepEqual(during.sent, []);
+  assert.equal(d.s.status.get(), OFFERED);
+  assert.equal(d.notes.length, 1);
+
+  // Without savedAt, as from an older SkyDemonConnect, the first route
+  // of the flight is still taken as saved before it, a later one not.
+  const unsaved = Object.assign({}, ROUTE);
+  delete unsaved.savedAt;
+  const o = { route: unsaved };
+  const u = routeSender(o);
+  u.values["PLANE LATITUDE"] = 0;
+  u.values["PLANE LONGITUDE"] = 0;
+  await poll(u.s);
+  u.values["PLANE LATITUDE"] = 50;
+  u.values["PLANE LONGITUDE"] = 6;
+  await poll(u.s);
+  assert.equal(u.s.status.get(), away(39));
+  o.route = Object.assign({}, unsaved, { id: "later" });
+  u.values["PLANE LATITUDE"] = 0;
+  u.values["PLANE LONGITUDE"] = 0;
+  await poll(u.s);
+  u.values["PLANE LATITUDE"] = 50;
+  u.values["PLANE LONGITUDE"] = 6;
+  await poll(u.s);
+  assert.equal(u.s.status.get(), OFFERED);
+});
+
+test("Sender: a route saved before the flight says how far away it starts as the aircraft taxies, sent once slow at its start", async () => {
+  const box = { route: Object.assign({}, ROUTE, { savedAt: 1 }) };
+  const { s, values } = routeSender(box);
+  const said = [];
+  const set = s.status.set;
+  s.status.set = (text) => {
+    if (text !== s.status.get()) {
+      said.push(text);
+    }
+    set(text);
+  };
+  values["PLANE LONGITUDE"] = 6;
+  values["GROUND VELOCITY"] = 15;
+  await poll(s);
+  await poll(s);
+  values["PLANE LONGITUDE"] = 6.5;
+  await poll(s);
+  await poll(s);
+  // Rolling near its start as for a takeoff, on the ground: not sent,
+  // nor taken for flown.
+  values["PLANE LONGITUDE"] = 6.9;
+  values["GROUND VELOCITY"] = 30;
+  await poll(s);
+  values["PLANE LONGITUDE"] = 6.95;
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  values["PLANE LONGITUDE"] = 7;
+  values["GROUND VELOCITY"] = 10;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(said, [
+    away(39),
+    away(19),
+    away(4),
+    away(2),
+    "Sent to the avionics at 01:00Z",
+  ]);
+});
+
+const FLOWN =
+  "Not sent: you have flown since. Tap Send to avionics to send it anyway";
+
+test("Sender: a route waiting for its start isn't sent by itself once the aircraft has flown", async () => {
+  // Started elsewhere, flown to its start, landed there.
+  const old = Object.assign({}, ROUTE, { savedAt: 1 });
+  const box = { route: old };
+  const { s, values, logged } = routeSender(box);
+  values["PLANE LONGITUDE"] = 6;
+  await poll(s);
+  Object.assign(values, { "SIM ON GROUND": 0, "GROUND VELOCITY": 30 });
+  await poll(s);
+  values["PLANE LONGITUDE"] = 6.1;
+  await poll(s);
+  values["PLANE LONGITUDE"] = 6.5;
+  await poll(s);
+  assert.deepEqual(saying(logged.log, "as flown since"), [
+    "[SkyDemonConnect] EDAA-EDBB: not sent by itself at its start, as flown" +
+      " since, the aircraft at 50.0000, 6.1000 in the air, 30 kt",
+  ]);
+  assert.equal(s.status.get(), away(19));
+  Object.assign(values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 60,
+    "PLANE LONGITUDE": 7,
+  });
+  await poll(s);
+  values["GROUND VELOCITY"] = 5;
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  assert.equal(s.status.get(), FLOWN);
+  assert.equal(saying(logged.log, "as flown since").length, 1);
+  // Saved again there, even unchanged, it goes as any route saved at
+  // its start.
+  box.route = Object.assign({}, old, { savedAt: 2000000 });
+  await poll(s);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+
+  // A new flight, at its start, though the sim had the aircraft
+  // elsewhere at first: sent.
+  box.route = old;
+  box.sent.length = 0;
+  box.state = 1;
+  await poll(s);
+  box.state = 3;
+  values["PLANE LONGITUDE"] = 6;
+  await poll(s);
+  values["PLANE LONGITUDE"] = 7;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+
+  // Started in the air, flying north, touching and going at its start,
+  // then stopping there.
+  const air = { route: old };
+  const a = routeSender(air);
+  Object.assign(a.values, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 100,
+    "PLANE LATITUDE": 49.9,
+  });
+  await poll(a.s);
+  a.values["PLANE LATITUDE"] = 49.95;
+  await poll(a.s);
+  Object.assign(a.values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 60,
+    "PLANE LATITUDE": 50,
+  });
+  await poll(a.s);
+  a.values["GROUND VELOCITY"] = 0;
+  await poll(a.s);
+  assert.deepEqual(air.sent, []);
+
+  // Saved during the flight, offered in flight: not sent on landing at
+  // its start either.
+  const during = { route: ROUTE };
+  const d = routeSender(during);
+  Object.assign(d.values, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 100,
+    "PLANE LONGITUDE": 6.9,
+  });
+  await poll(d.s);
+  d.values["PLANE LONGITUDE"] = 6.95;
+  await poll(d.s);
+  Object.assign(d.values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 5,
+    "PLANE LONGITUDE": 7,
+  });
+  await poll(d.s);
+  assert.deepEqual(during.sent, []);
+  assert.equal(d.s.status.get(), OFFERED);
+  assert.equal(d.notes.length, 1);
+});
+
+test("Sender: a state from before the flight, in the air, frozen, isn't taken for flown", async () => {
+  // As the flight starts, the sim has the aircraft at 0°/0°, then where
+  // the last flight was left in the air, not moving, then at its start.
+  const box = { route: Object.assign({}, ROUTE, { savedAt: 1 }) };
+  const { s, values } = routeSender(box);
+  Object.assign(values, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 120,
+    "PLANE LATITUDE": 0,
+    "PLANE LONGITUDE": 0,
+  });
+  await poll(s);
+  Object.assign(values, { "PLANE LATITUDE": 34, "PLANE LONGITUDE": -118 });
+  await poll(s);
+  await poll(s);
+  assert.match(s.status.get(), /^Not sent: it starts \d+ NM away/);
+  Object.assign(values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 0,
+    "PLANE LATITUDE": 50,
+    "PLANE LONGITUDE": 7,
+  });
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+});
+
+test("Sender: a flight while SkyDemonConnect didn't answer counts, a route waiting for its start not sent after it", async () => {
+  const box = { route: Object.assign({}, ROUTE, { savedAt: 1 }) };
+  const { s, values, clock } = routeSender(box);
+  values["PLANE LONGITUDE"] = 6;
+  await poll(s);
+  box.offline = true;
+  Object.assign(values, { "SIM ON GROUND": 0, "GROUND VELOCITY": 100 });
+  await poll(s);
+  values["PLANE LONGITUDE"] = 6.5;
+  await poll(s);
+  Object.assign(values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 0,
+    "PLANE LONGITUDE": 7,
+  });
+  await poll(s);
+  box.offline = false;
+  await poll(s);
+  clock.now += 45000;
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  assert.equal(s.status.get(), FLOWN);
+});
+
+test("Sender: a route saved during the flight, offered on a position from before it, goes by itself at its start", async () => {
+  const box = { route: ROUTE };
+  const { s, notes, values } = routeSender(box);
+  values["PLANE LATITUDE"] = 34;
+  values["PLANE LONGITUDE"] = -118;
+  await poll(s);
+  values["PLANE LATITUDE"] = 35;
+  await poll(s);
+  assert.equal(s.status.get(), OFFERED);
+  assert.equal(notes.length, 1);
+  assert.notEqual(s.offered, null);
+  values["PLANE LATITUDE"] = 50;
+  values["PLANE LONGITUDE"] = 7;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  // Its notification taken back.
+  assert.equal(s.offered, null);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+});
+
+test("Sender: a route saved before the flight and again during it, unchanged, is offered", async () => {
+  const old = Object.assign({}, ROUTE, { savedAt: 1 });
+  const box = { route: old };
+  const { s, notes, values } = routeSender(box);
+  values["PLANE LONGITUDE"] = 6;
+  await poll(s);
+  assert.equal(s.status.get(), away(39));
+  assert.deepEqual(notes, []);
+  box.route = Object.assign({}, old, { savedAt: 2000000 });
+  await poll(s);
+  assert.equal(s.status.get(), OFFERED);
+  assert.equal(notes.length, 1);
+  // Then sent at its start, as any route saved during the flight.
+  values["PLANE LONGITUDE"] = 7;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+});
+
+test("Sender: a route waiting for its start isn't sent by itself after Send, nor after the G1000, nor while settling", async () => {
+  const old = Object.assign({}, ROUTE, { savedAt: 1 });
+  // Sent with Send: not again at its start.
+  const box = { route: old };
+  const { s, values } = routeSender(box);
+  values["PLANE LONGITUDE"] = 6;
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  values["PLANE LONGITUDE"] = 7;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+
+  // The G1000 loads the routes meanwhile, then no longer: Send's, as
+  // the G1000 had it at its start.
+  const g = { route: old };
+  const t = routeSender(g);
+  t.values["PLANE LONGITUDE"] = 6;
+  await poll(t.s);
+  g.g1000 = true;
+  await poll(t.s);
+  g.g1000 = false;
+  t.values["PLANE LONGITUDE"] = 7;
+  await poll(t.s);
+  assert.deepEqual(g.sent, []);
+  assert.equal(t.s.canSend.get(), true);
+
+  // SkyDemonConnect was down: at its start by then, sent only once a
+  // route plugin would have asked as well.
+  const b = { route: old };
+  const u = routeSender(b);
+  u.values["PLANE LONGITUDE"] = 6;
+  await poll(u.s);
+  b.offline = true;
+  await poll(u.s);
+  b.offline = false;
+  u.values["PLANE LONGITUDE"] = 7;
+  await poll(u.s);
+  assert.deepEqual(b.sent, []);
+  u.clock.now += 45000;
+  await poll(u.s);
+  assert.equal(b.sent.length, 1);
+
+  // A newer route takes over: the one before isn't sent at its start,
+  // the newer one is, at its own.
+  const n = { route: old };
+  const v = routeSender(n);
+  v.values["PLANE LONGITUDE"] = 6;
+  await poll(v.s);
+  n.route = Object.assign({}, ROUTE, { id: "newer" });
+  await poll(v.s);
+  v.values["PLANE LONGITUDE"] = 7;
+  await poll(v.s);
+  assert.equal(n.sent.length, 1);
+  assert.equal(v.s.sentId, "newer");
 });
 
 test("Sender: a route sent with positions for the points not found goes again once they are", async () => {

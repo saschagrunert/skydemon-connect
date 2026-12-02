@@ -16,6 +16,9 @@
         }
       }
       const flight = this.flight;
+      // Also while SkyDemonConnect doesn't answer: a route waiting for its
+      // start isn't sent once it answers again after a landing there.
+      this.seen = flightSeen(this.seen);
 
       const asked = await askServer(ROUTE_URL);
       // The flight was left meanwhile: the next poll says so.
@@ -102,6 +105,7 @@
       this.startedAt = Date.now();
       this.first = true;
       this.lastId = null;
+      this.seen = notFlown();
       this.sentId = null;
       this.resendId = null;
       this.said = "";
@@ -159,6 +163,7 @@
           );
         }
         this.lastId = route ? route.id : this.lastId;
+        this.waiting = null;
         this.withdraw();
         this.canSend.set(false);
         this.sent.set(false);
@@ -194,9 +199,11 @@
       if (route.id === this.lastId) {
         // Again, e.g. after SkyDemonConnect was back, or the G1000 gone.
         this.status.set(this.said || "Not sent to the avionics yet");
-        // A resend its lookup was done for meanwhile goes now.
+        // A resend its lookup was done for meanwhile goes now, and one
+        // waiting, see offer, is taken again: see recheck.
         if (!settling) {
           this.resend(route);
+          this.recheck(route);
         }
         return;
       }
