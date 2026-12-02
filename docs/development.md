@@ -39,7 +39,8 @@ wiring of the packages below into the tray's run and the console's.
   files.
 - `internal/foreflight`: the ForeFlight simulator messages SkyDemon reads.
 - `internal/geonames`: names SkyDemon's towns from GeoNames.
-- `internal/gtn`: writes the route as a flight plan for the TDS GTNXi.
+- `internal/gtn`: writes the route as a flight plan for the TDS GTNXi, and
+  its points' names as the GTN's user waypoints.
 - `internal/icon`: draws the tray icon.
 - `internal/ident`: makes the names and idents of points alike.
 - `internal/logfile`: the log files, kept aside, of a process's own, or

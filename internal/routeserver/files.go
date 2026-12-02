@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -45,15 +46,18 @@ func (f file) same(o file) bool {
 	return f.path == o.path && f.size == o.size && f.mod.Equal(o.mod)
 }
 
-// Watch calls changed with the newest route whenever it changes, looking
-// every interval while active says so, until ctx is done. With none left,
-// what was handed on stays; with the newest deleted, the one saved before
-// it is the newest, and handed on.
+// Watch calls changed with the newest route whenever it, or its points'
+// names, change, looking every interval while active says so, until ctx
+// is done, and with named whether every namer answered for it, see
+// namedLocked: the names may come after the route, see NameRoutes, and
+// the GTN waits a while for them. With none left, what was handed on
+// stays; with the newest deleted, the one saved before it is the newest,
+// and handed on.
 func (s *Server) Watch(
 	ctx context.Context,
 	every time.Duration,
 	active func() bool,
-	changed func(*route.Route),
+	changed func(r *route.Route, named bool),
 ) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
@@ -63,9 +67,12 @@ func (s *Server) Watch(
 	for {
 		// Inactive, e.g. with MSFS closed, the folder is left alone.
 		if active() {
-			if r := s.newestRoute(); r != nil && r.ID != last {
-				last = r.ID
-				changed(&r.Route)
+			if r, named := s.newestNamed(); r != nil {
+				if key := watched(&r.Route, named); key != last {
+					last = key
+
+					changed(&r.Route, named)
+				}
 			}
 		}
 
@@ -77,17 +84,39 @@ func (s *Server) Watch(
 	}
 }
 
-// newestRoute is the newest route, nil without one, read again only when
+// watched is what Watch hands on a route anew for: its ID, its points'
+// names, and whether they are all in, named.
+func watched(r *route.Route, named bool) string {
+	var b strings.Builder
+
+	b.WriteString(r.ID + "\x00" + strconv.FormatBool(named))
+
+	for _, p := range r.Points {
+		b.WriteString("\x00" + p.Ident + "\x00" + p.Name)
+	}
+
+	return b.String()
+}
+
+// newestNamed is the newest route, nil without one, read again only when
 // its file, its aircraft or what the local namers name by changed: of a
 // file of several routes, the one the aircraft flies, see choose. A read
-// that hangs leaves the route read before, see look.
-func (s *Server) newestRoute() *loaded {
+// that hangs leaves the route read before, see look. named is whether
+// every namer answered for it, see namedLocked, as the route has the
+// names: both are taken at once, so that names that come meanwhile
+// aren't told before the route has them.
+func (s *Server) newestNamed() (*loaded, bool) {
 	s.look()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.src.route
+	r := s.src.route
+	if r == nil {
+		return nil, false
+	}
+
+	return r, s.namedLocked(r.ID)
 }
 
 // How long a look for the newest route is waited for, see look, and when

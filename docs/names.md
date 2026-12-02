@@ -85,9 +85,9 @@ for a second `TOWER 12`: such a second one is named by its kind
 instead, e.g. `VRP01`.
 [MSFS's flight plans](routes.md#flight-plans-for-msfs) have the same
 idents, but take the codes of the plan's airports as used too, e.g.
-`EDKB2`. The EFB app's pilot log shows the name in full below each
-point, with `Names: © openAIP (www.openaip.net), CC BY-NC 4.0` below
-the legs.
+`EDKB2`, and so do [the GTN's user waypoints](routes.md#tds-gtnxi).
+The EFB app's pilot log shows the name in full below each point, with
+`Names: © openAIP (www.openaip.net), CC BY-NC 4.0` below the legs.
 
 Such an ident may be the same as a real ICAO code or navaid identifier,
 e.g. a reporting point named after a town with a VOR: the G1000's

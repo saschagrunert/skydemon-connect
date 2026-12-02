@@ -34,11 +34,12 @@ With the G1000 (the [G3000](#the-g3000) and the
 3. Elsewhere and in flight, the MFD asks about a route saved during the
    flight: **LOAD** it, or **KEEP** the flight plan.
 
-The [TDS GTNXi](#tds-gtnxi) gets the route as a flight plan file, which
-you import on the GTN. The [EFB app](#the-efb-app) shows it as a pilot log
-in every aircraft. It sends it to [other avionics](#other-avionics), e.g.
-the GNS 430, by itself on the ground near the route's start, otherwise when
-you tap **Send to avionics**. **File on VATSIM**, in the tray menu or the
+The [TDS GTNXi](#tds-gtnxi) gets the route as a flight plan file, and
+its points' names as user waypoints, which you import on the GTN. The
+[EFB app](#the-efb-app) shows it as a pilot log in every aircraft. It
+sends it to [other avionics](#other-avionics), e.g. the GNS 430, by
+itself on the ground near the route's start, otherwise when you tap
+**Send to avionics**. **File on VATSIM**, in the tray menu or the
 EFB app, opens [VATSIM's flight plan form](#filing-on-vatsim) filled in
 with it, **Plan in SimBrief**
 [SimBrief's dispatch page](#planning-in-simbrief). **Save route for
@@ -399,16 +400,90 @@ In detail:
 
 With the [TDS GTNXi](https://www.tdssim.com) installed, the saved route also
 goes to its flight plan folder, `%PROGRAMDATA%\TDS\GTNXi\FPL`, as
-`SKYDEMON.gfp`. While SkyDemonConnect is connected to MSFS, it writes the
-newest route, and again each time a route is saved. On the GTN, open the
-flight plan catalog and choose **Menu → Import → SKYDEMON**. If it isn't
-listed, restart the GTN: some versions read the folder only when they start.
-The plan has no altitudes: the GTN's format has none. When it runs as
-administrator, SkyDemonConnect doesn't write into a folder another user
-could have redirected, see
+`SKYDEMON.gfp`, and the names of its points to the GTN's file of user
+waypoints, `%PROGRAMDATA%\TDS\GTNXi\user.wpt`. While SkyDemonConnect is
+connected to MSFS, it writes the newest route, and again each time a route
+is saved or its points' names come. The plan has no altitudes: the GTN's
+format has none. When it runs as administrator, SkyDemonConnect doesn't
+write into a folder another user could have redirected, see
 [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-skydemonconnect-exposes),
 and the log says so (`route: GTN flight plan: not written as
 administrator`).
+
+The plan's format has positions only, so the GTN names each point that
+isn't an airport after a user waypoint at its position, and makes one of
+its own where there is none, `USR000`, `USR001` and so on (`USRnnn`). So
+SkyDemonConnect writes a user waypoint at each such point, named as
+[MSFS's flight plans](#flight-plans-for-msfs) name it, as the G1000 does
+where the sim has no facility: by the ident of its name, e.g. `E` for
+`ECHO (EDXY)`, `TEST1` for your user waypoint `Test 1` or `MUHLW` for the
+town `Mühlwiese`, else by its kind, e.g. `VRP01` or `WPT01`, see
+[How points are matched and named](#how-points-are-matched-and-named).
+Its comment is `SDC` and the point's name in capitals, cut to 16
+characters, e.g. `SDC ECHO EDXY`, else its name on the GTN, e.g.
+`SDC VRP01`, and its position the plan's, to a tenth of a minute. The
+GTN reports `User waypoint import failed` for a line it doesn't take,
+and may lose the lines after it: SkyDemonConnect writes only names of up
+to 6 capitals and digits and comments of up to 16 capitals, digits and
+spaces, as the GTN was seen to take them.
+
+SkyDemonConnect writes `user.wpt` once the points' names from openAIP and
+GeoNames came, or after a minute without those that didn't, as the log
+says (`route: GTN user waypoints: … for`). Aerodromes the sim has no
+airport for get user waypoints only once MSFS's whole list of airports
+came, see below: before, they may be airports the list lacks, which the
+GTN would keep a user waypoint on. Until then, e.g. in MSFS's main menu
+or after a restart, a `user.wpt` of SkyDemonConnect's that holds the
+route's user waypoints, with those of the aerodromes a whole list gave,
+is kept, as the log says too (`route: GTN user waypoints: … for … kept`).
+
+In this order:
+
+1. Save the route in SkyDemon before you start the flight.
+2. Start MSFS. Before you start the flight, wait for the log line
+   `route: GTN user waypoints: … for`, which says how many it wrote or
+   kept. The GTN reads `user.wpt` only when it starts.
+3. On the GTN, first choose **Waypoints → Import Waypoints**. The key is
+   there while the file is.
+4. Then open the flight plan catalog and choose **Menu → Import →
+   SKYDEMON**. If it isn't listed, restart the GTN: some versions read the
+   folder only when they start.
+
+A route saved during the flight gets its plan, but the GTN still imports
+the names it read when it started: restart MSFS for the new ones, as
+restarting only the GTN's window didn't always read the file again.
+Otherwise the new points show as `USRnnn`.
+
+The GTN keeps its user waypoints, and SkyDemonConnect can neither read
+nor delete them:
+
+- Before you import a new route's user waypoints, delete the previous
+  route's on the GTN under **Waypoints → User Waypoints**: those whose
+  comment starts with `SDC`, and the GTN's own whose comment is
+  `GENERATED BY FLP IMPO`. Names such as `VRP01` and `WPT01` come again
+  in nearly every route, at other positions, and the GTN renames a name
+  it holds already as it imports it, and names a plan's point after a
+  user waypoint it holds within about half a nautical mile: the points
+  would show other names.
+- Previewing or importing the plan before the user waypoints were
+  imported makes the GTN create its own `USRnnn` at the points. A later
+  import of the names reuses those, and the points keep showing
+  `USRnnn` until you delete them. Then import the waypoints
+  again: an unchanged `user.wpt` imports again without a restart, a
+  changed one only after a restart of MSFS, as the GTN reads it as it
+  starts.
+- The GTN holds at most 1000 user waypoints. SkyDemonConnect writes at
+  most 1000.
+
+SkyDemonConnect never replaces or deletes a `user.wpt` that isn't its
+own, e.g. one with your own user waypoints, or another Windows user's:
+its own has only lines just as it writes them, each comment starting
+with `SDC`. It then writes no names, the GTN names the points `USRnnn`,
+and the tray warns of it once (`route: GTN user waypoints: … isn't
+SkyDemonConnect's`). Move that file elsewhere and restart MSFS for the
+names. The GTN's own **Export Waypoints** may write this file too (not
+checked): the names then stop, with that warning. For a route of
+airports only, SkyDemonConnect deletes its own file.
 
 Each of SkyDemon's aerodromes becomes the sim's airport within 1 NM, as
 for the G1000: the nearest one whose code is only letters and digits, so
@@ -422,9 +497,11 @@ The airport codes come from MSFS. SkyDemonConnect asks it for every
 airport of the world once it connects, also without the GTN, for
 [VATSIM](#filing-on-vatsim). If the answer in MSFS's main menu came short,
 it asks again when a flight starts. Until MSFS has answered, the plan holds
-positions only, and it is written again with the codes then. A plan of the
-same route with more codes is kept until MSFS's whole list came. The log
-says which (`route: … for the GTN`).
+positions only, and it is written again with the codes then; the user
+waypoints leave out the aerodromes until the whole list came. A plan of
+the same route with more codes is kept until MSFS's whole list came, and
+the user waypoints with it. The log says which (`route: … for the GTN`,
+`route: GTN user waypoints`).
 
 ## The EFB app
 

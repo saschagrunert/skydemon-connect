@@ -92,7 +92,8 @@ func newGTN(programData string, check func(dir string) error, l *log.Logger) *gt
 		checked = ", its folder checked before each write as this copy runs as administrator"
 	}
 
-	l.Printf("route: routes go to the TDS GTNXi too, as %s in %s%s", gtn.Name, dir, checked)
+	l.Printf("route: routes go to the TDS GTNXi too, as %s in %s, their points' names as %s "+
+		"in %s%s", gtn.Name, dir, gtn.WaypointsName, filepath.Dir(dir), checked)
 
 	return gtn.NewChecked(dir, check, l)
 }
@@ -250,7 +251,7 @@ func runRoutesWith(
 	links.forms.setServer(srv)
 
 	if w != nil {
-		wg.Go(func() { srv.Watch(ctx, routeCheck, links.connected, w.SetRoute) })
+		wg.Go(func() { srv.Watch(ctx, routeCheck, links.connected, w.SetNamedRoute) })
 	}
 
 	serveRoutes(ctx, srv, &env, links.problem, l)

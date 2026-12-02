@@ -1,0 +1,113 @@
+package gtn
+
+import (
+	"math"
+	"math/rand/v2"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// A user waypoint's position, read back and written as GFP, is the GFP
+// point's, and the tenth of a minute GFP has to within its decimals: on
+// the globe, at its ends, and at the midpoints of the tenths, which round
+// to even.
+func TestDegreesAsGFP(t *testing.T) {
+	t.Parallel()
+
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // test positions, not secrets
+
+	check := func(v float64) {
+		deg := degreesOf(v)
+
+		back, err := strconv.ParseFloat(deg, 64)
+		if err != nil {
+			t.Fatalf("%v: %q, %v", v, deg, err)
+		}
+
+		tenths, negative := tenthsOf(v)
+
+		want := float64(tenths) / tenthsPerDegree
+		if negative {
+			want = -want
+		}
+
+		if coord(back, lonDegWidth, "E", "W") != coord(v, lonDegWidth, "E", "W") ||
+			math.Abs(back-want) > 0.5e-7 || strings.HasPrefix(deg, "-0.0000000") {
+			t.Fatalf("%v: %q is %s, GFP %s", v, deg, coord(back, lonDegWidth, "E", "W"),
+				coord(v, lonDegWidth, "E", "W"))
+		}
+	}
+
+	for _, v := range []float64{
+		0, -0.0000001, 0.00008333, -0.00008334, 90, -90, 180, -180, 46.24, 7.45,
+		46.241667, 7.441667, 46.2833333, 7.7083333, 51.423985, 12.236389, 179.99999,
+	} {
+		check(v)
+	}
+
+	for k := range 6000 {
+		// The midpoints of the tenths, and next to them.
+		mid := (float64(k) + 0.5) / tenthsPerDegree
+		for _, v := range []float64{mid, -mid, mid + 1e-7, mid - 1e-7} {
+			check(v)
+		}
+	}
+
+	for range 100000 {
+		check(rng.Float64()*360 - 180)
+	}
+
+	if got := degreesOf(46.2400) + "," + degreesOf(7.45); got != "46.2400000,7.4500000" ||
+		gfpPosition(46.24, 7.45) != "N46144E007270" {
+		t.Errorf("the GTN's test: %s", got)
+	}
+}
+
+// Only a file of lines UserWaypoints writes, each ending in CRLF, is ours.
+func TestOurs(t *testing.T) {
+	t.Parallel()
+
+	line := "E,SDC ECHO EDXY,51.5000000,12.2000000"
+
+	for _, tc := range []struct {
+		file string
+		want bool
+	}{
+		{line + "\r\n", true},
+		{line + "\r\n" + "AD01,SDC,-1.0000000,-120.5000000\r\n", true},
+		{"ABCDEF,SDC 0123456789AB,90.0000000,180.0000000\r\n", true},
+		{"", false},
+		{"\r\n", false},
+		{line, false},
+		{line + "\n", false},
+		{line + "\r\n\r\n", false},
+		{line + "\r\nMINE,MY HOME,46.0000000,7.0000000\r\n", false},
+		{"e,SDC ECHO,51.5000000,12.2000000\r\n", false},
+		{"ABCDEFG,SDC ECHO,51.5000000,12.2000000\r\n", false},
+		{",SDC ECHO,51.5000000,12.2000000\r\n", false},
+		{"E,SDC 0123456789ABC,51.5000000,12.2000000\r\n", false},
+		{"E,SDCECHO,51.5000000,12.2000000\r\n", false},
+		{"E,ECHO,51.5000000,12.2000000\r\n", false},
+		{"E,SDC echo,51.5000000,12.2000000\r\n", false},
+		{"E,SDC  ECHO,51.5000000,12.2000000\r\n", false},
+		{"E,SDC ECHO ,51.5000000,12.2000000\r\n", false},
+		{"E,SDC ECHO,51.500000,12.2000000\r\n", false},
+		{"E,SDC ECHO,51.5000000,12.2\r\n", false},
+		{"E,SDC ECHO,151.5000000,12.2000000\r\n", false},
+		{"E,SDC ECHO,51.5000000,1212.2000000\r\n", false},
+		{"E,SDC ECHO,51.5000000,12.2000000,X\r\n", false},
+		{"E,SDC ECHO,51.5000000,12.200000\r\n", false},
+		{"E,SDC ECHO,90.0000001,12.2000000\r\n", false},
+		{"E,SDC ECHO,-91.0000000,12.2000000\r\n", false},
+		{"E,SDC ECHO,51.5000000,180.0000001\r\n", false},
+		{"E,SDC ECHO,51.5000000,-181.0000000\r\n", false},
+		{"E,SDC ECHO,51.5000000,200.0000000\r\n", false},
+		{"E,SDC ECHO,05.5000000,12.2000000\r\n", false},
+		{"E,SDC ECHO,-90.0000000,-179.9999999\r\nF,SDC,0.0000000,9.0000000\r\n", true},
+	} {
+		if got := ours([]byte(tc.file)); got != tc.want {
+			t.Errorf("%q: %v, want %v", tc.file, got, tc.want)
+		}
+	}
+}

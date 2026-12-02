@@ -3,6 +3,9 @@ package routeserver
 import (
 	"encoding/json"
 	"hash/fnv"
+	"io"
+	"log"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -118,5 +121,66 @@ func TestWithLocalNames(t *testing.T) {
 	if got.Points[0].Ident != "TESTH" || got.Points[1].Ident != "E" ||
 		got.Points[1].NameFrom != route.FromOpenAIP || got.Points[2].Ident != "E" {
 		t.Errorf("both %+v", got.Points)
+	}
+}
+
+// A route told named has the names of the answers it was told named by,
+// also as they come while it is taken.
+func TestNewestNamedAtOnce(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile(filepath.Join("..", "flightplan", "testdata",
+		"LeipzigHalle - Holzdorf.flightplan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+
+	err = os.WriteFile(filepath.Join(dir, "route.flightplan"), b, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(dir, "", log.New(io.Discard, "", 0))
+	n := &naming{namer: &route.Namer{}, toName: make(chan *loaded, 1)}
+
+	s.mu.Lock()
+	s.namings = []*naming{n}
+	s.mu.Unlock()
+
+	r, _ := s.newestNamed()
+	if r == nil {
+		t.Fatal("no route")
+	}
+
+	names := make([]route.Name, len(r.Points))
+	names[1] = route.Name{Name: "ECHO", Ident: "E"}
+
+	// Many times: with two locks, only some tries let an answer in
+	// between.
+	for range 5000 {
+		s.mu.Lock()
+		n.named = namedRoute{}
+		s.src.route = withNames(s.src.route, make([]route.Name, len(names)))
+		s.mu.Unlock()
+
+		answered := make(chan struct{})
+
+		go func() {
+			s.setNames(n, r.ID, names, true)
+			close(answered)
+		}()
+
+		for named := false; !named; {
+			var got *loaded
+
+			got, named = s.newestNamed()
+			if named && got.Points[1].Ident != "E" {
+				t.Fatalf("named without the names: %+v", got.Points[1])
+			}
+		}
+
+		<-answered
 	}
 }

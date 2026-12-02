@@ -1,6 +1,13 @@
 package gtn
 
-import "log"
+import (
+	"log"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
+)
 
 // New returns a Writer into dir, unchecked.
 func New(dir string, l *log.Logger) *Writer { return NewChecked(dir, nil, l) }
+
+// SetRoute hands over the newest route, with all its names.
+func (w *Writer) SetRoute(r *route.Route) { w.SetNamedRoute(r, true) }

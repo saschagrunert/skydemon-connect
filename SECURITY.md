@@ -49,8 +49,9 @@ release, so please check with the latest one.
   and keeps in `%LOCALAPPDATA%\SkyDemonConnect\geonames`, see
   [Town names from GeoNames](docs/names.md#town-names-from-geonames).
 - With the TDS GTNXi installed, it writes the route to
-  `%PROGRAMDATA%\TDS\GTNXi\FPL`, a folder other users of the PC can read.
-  When it runs as administrator, e.g. started by MSFS run as
+  `%PROGRAMDATA%\TDS\GTNXi\FPL`, and its points' names and positions as
+  `user.wpt` to `%PROGRAMDATA%\TDS\GTNXi`, folders other users of the PC
+  can read. When it runs as administrator, e.g. started by MSFS run as
   administrator, or can't tell whether it does, it writes there only if,
   checked before each write, no folder on the way is a link, such as a
   junction, and the folders below `%PROGRAMDATA%` belong to
@@ -59,7 +60,11 @@ release, so please check with the latest one.
   still be swapped between that check and the write. Another user may
   also put a `SKYDEMON.gfp` of their own there first, which a copy not
   run as administrator can't replace, so that the GTN loads their route:
-  the tray then warns of it.
+  the tray then warns of it. A `user.wpt` that isn't its own, by its
+  content, or that another user made, it doesn't replace or delete, and
+  it reads only a regular file of up to 128 KiB there, not a link. A
+  file swapped for another between that read and the write or delete
+  could still be replaced or deleted.
 - Run as administrator, it loads `SimConnect.dll` only if no other user
   of the PC may change it or its folder, e.g. by an access inherited from
   `C:\`.

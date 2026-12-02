@@ -1,0 +1,428 @@
+package gtn
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
+	"github.com/saschagrunert/skydemon-connect/internal/pln"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
+)
+
+// WaypointsName is the GTN's file of user waypoints, in the GTNXi folder,
+// the FPL folder's parent: Waypoints → Import Waypoints on the GTN imports
+// it, as the GTN read it when it started.
+const WaypointsName = "user.wpt"
+
+const (
+	// marker starts the comment of each user waypoint SkyDemonConnect
+	// writes, by which it tells its own file from one of the pilot's,
+	// also after a restart: see ours.
+	marker = "SDC"
+	// maxComment is the longest comment the GTN was seen to import: it
+	// fails a line with a longer one, and may drop the lines after it.
+	// Names have at most 6 characters, see ourLine.
+	maxComment = 16
+	// maxWaypoints is how many user waypoints the GTN holds; the points
+	// after are left out.
+	maxWaypoints = 1000
+	// maxWaypointLine is the longest line of ours: a name of 6, a comment
+	// of maxComment, -90.0000000, -180.0000000, three commas and CRLF.
+	maxWaypointLine = 6 + maxComment + 11 + 12 + 3 + 2
+	// maxWaypointsFile is maxWaypoints lines of ours at most: a larger
+	// file isn't ours.
+	maxWaypointsFile = maxWaypoints * maxWaypointLine
+	// degreeDecimals are the decimals of the user waypoints' positions,
+	// as the GTN imports them: a tenth of a minute, GFP's, to within
+	// 0.00000005°, so that a position is GFP's exactly, see degreesOf.
+	degreeDecimals = 7
+	// waypointsNewline ends each line, as the GTN's files are Windows'.
+	waypointsNewline = "\r\n"
+	// maxNamesWait is how long the user waypoints wait for their points'
+	// names, see SetNamedRoute, before they are written without those
+	// that didn't come, e.g. VRP01: the GTN imports the file it read as
+	// it started, and keeps a name it imported at a position. Fetching a
+	// country's names from openAIP or GeoNames takes some seconds.
+	maxNamesWait = time.Minute
+)
+
+// errNotOurs is a file of user waypoints not SkyDemonConnect's.
+var errNotOurs = errors.New("not SkyDemonConnect's")
+
+// ourLine is a line of a file of user waypoints that UserWaypoints
+// writes, as the GTN was seen to import them: a name of 1 to 6 of A-Z and
+// 0-9, a comment of marker and words of A-Z and 0-9, and the position in
+// degrees on the globe, see degreesOf; the comment's length is checked apart, see
+// safeLine.
+var ourLine = regexp.MustCompile(`^[A-Z0-9]{1,6},(` + marker + `(?: [A-Z0-9]+)*),` +
+	`-?(?:[1-8]?[0-9]\.[0-9]{7}|90\.0000000),` +
+	`-?(?:(?:1[0-7][0-9]|[1-9]?[0-9])\.[0-9]{7}|180\.0000000)$`)
+
+// safeLine reports whether line is one of UserWaypoints', ourLine with a
+// comment of at most maxComment characters: one the GTN imports. It
+// fails the import of another, and may drop the lines after it.
+func safeLine(line string) bool {
+	m := ourLine.FindStringSubmatch(line)
+
+	return len(m) == 2 && len(m[1]) <= maxComment
+}
+
+// UserWaypoints is the GTN's file of user waypoints of r's points that GFP
+// writes as positions, of airports, so that the GTN shows each by its
+// name rather than one of its own, e.g. USR000: "" for a route without.
+// An aerodrome is one only once airports is a whole world's list: before,
+// it may be an airport of the sim's that the list lacks, which the GTN
+// would keep a user waypoint on, and which the plan gets the code of once
+// the whole list came.
+// A line is Name,Comment,Latitude,Longitude, in degrees, as the TDS
+// manual has it, ending in CRLF.
+//
+// The names are those MSFS's flight plans give, see pln.Waypoints, as
+// the G1000 does its user waypoints: the ident of the point's name, e.g.
+// TEST1 for "Test 1", else its kind numbered, e.g. VRP01, unique, of 1 to
+// 5 of A-Z and 0-9. The comment is marker and the name in full, in
+// capitals A-Z, digits and spaces, cut to maxComment. The position is
+// GFP's, rounded to a tenth of a minute: the GTN names a plan's point by
+// the user waypoint at it, or by one it holds already within some half
+// a nautical mile. Points at the same position as GFP writes it
+// share the first one's line. A route pln.Waypoints can't name, e.g. of
+// one point, has none. Each line is checked to be safeLine, and left out
+// if it isn't, e.g. of a position off the globe.
+func UserWaypoints(r *route.Route, airports []position.Airport) string {
+	wps, err := pln.Waypoints(r, airports)
+	if err != nil {
+		return ""
+	}
+
+	whole := len(airports) >= wholeAirports
+
+	var b strings.Builder
+
+	seen := map[string]bool{}
+
+	for _, point := range wps {
+		pos := gfpPosition(point.Lat, point.Lon)
+		if point.Airport || point.Aerodrome && !whole || seen[pos] || len(seen) == maxWaypoints {
+			continue
+		}
+
+		line := point.ID + "," + commentOf(point) + "," + degreesOf(point.Lat) + "," +
+			degreesOf(point.Lon)
+		if !safeLine(line) {
+			continue
+		}
+
+		seen[pos] = true
+
+		b.WriteString(line + waypointsNewline)
+	}
+
+	return b.String()
+}
+
+// commentOf is the comment of wp's user waypoint: marker and its name in
+// full, else its ID, as ident.Plain has it, of at most maxComment
+// characters.
+func commentOf(wp pln.Waypoint) string {
+	name := wp.Name
+	if ident.Plain(name, maxComment) == "" {
+		name = wp.ID
+	}
+
+	return ident.Plain(marker+" "+name, maxComment)
+}
+
+// degreesOf is v as GFP writes it, see tenthsOf, in degrees with
+// degreeDecimals, e.g. 46.2400000 for N46144: read back and written as
+// GFP, it is the same.
+func degreesOf(v float64) string {
+	tenths, negative := tenthsOf(v)
+
+	deg := float64(tenths) / tenthsPerDegree
+	if negative {
+		deg = -deg
+	}
+
+	return strconv.FormatFloat(deg, 'f', degreeDecimals, 64)
+}
+
+// ours reports whether b is a file of user waypoints that UserWaypoints
+// wrote: lines of its, see safeLine, each ending in CRLF, at least one.
+func ours(b []byte) bool {
+	text, ok := strings.CutSuffix(string(b), waypointsNewline)
+	if !ok {
+		return false
+	}
+
+	for line := range strings.SplitSeq(text, waypointsNewline) {
+		if !safeLine(line) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// writeWaypoints writes the route's user waypoints, see UserWaypoints,
+// into the folder above the plan's, if they changed, or removes the file
+// for a route without, and reports whether the file is as it should be,
+// or one not SkyDemonConnect's was left alone. Without a whole list of
+// airports, a file of ours that holds them, and more at the route's
+// aerodromes only, is kept, see keeps, until a whole list came, also one
+// that gives the same. Each is logged. A failure is logged and tried
+// again, as the plan's.
+func (w *Writer) writeWaypoints() bool {
+	whole := len(w.airports) >= wholeAirports
+
+	data := UserWaypoints(w.route, w.airports)
+	if w.waypointsSet && data == w.waypoints && (!w.waypointsKept || !whole) {
+		return true
+	}
+
+	// Waiting is no failure: nothing to try again.
+	if data != "" && !w.named && !w.waitedOut {
+		w.waitForNames()
+
+		return true
+	}
+
+	path := filepath.Join(filepath.Dir(w.dir), WaypointsName)
+
+	kept, err := w.placeWaypoints(path, data, whole)
+
+	switch {
+	case errors.Is(err, errNotOurs):
+		w.waypointsSet = false
+		w.foreignFile(path, data != "")
+
+		return true
+	case err != nil:
+		w.failedWrite(&w.failedWaypoints, data, "GTN user waypoints", err)
+
+		return false
+	}
+
+	w.waypoints, w.waypointsSet, w.foreignWaypoints = data, true, false
+	w.waypointsKept = kept != ""
+	w.logWaypoints(path, data, kept)
+
+	return true
+}
+
+// logWaypoints logs the file of user waypoints at path: data written, or
+// kept, unless "", see placeWaypoints.
+func (w *Writer) logWaypoints(path, data, kept string) {
+	switch {
+	case kept != "":
+		w.log.Printf("route: GTN user waypoints: %d for %q kept as %s, with aerodromes "+
+			"the airports known yet can't tell", strings.Count(kept, waypointsNewline),
+			w.route.Title(), path)
+	case data == "":
+		w.log.Printf("route: GTN user waypoints: none for %q", w.route.Title())
+	case w.named:
+		w.log.Printf("route: GTN user waypoints: %d for %q as %s",
+			strings.Count(data, waypointsNewline), w.route.Title(), path)
+	default:
+		w.log.Printf("route: GTN user waypoints: %d for %q as %s, without the names that "+
+			"didn't come within %v", strings.Count(data, waypointsNewline), w.route.Title(),
+			path, maxNamesWait)
+	}
+}
+
+// waitForNames has the user waypoints written once maxNamesWait is over,
+// unless the route's names come before, and logs it, once a route.
+func (w *Writer) waitForNames() {
+	if w.namesWait != nil {
+		return
+	}
+
+	w.waits++
+	n := w.waits
+	w.namesWait = time.AfterFunc(maxNamesWait, func() { w.waited(n) })
+	w.log.Printf("route: GTN user waypoints for %q wait for the points' names, at most %v",
+		w.route.Title(), maxNamesWait)
+}
+
+// waited writes the user waypoints without the names that didn't come,
+// as the wait n is over, unless it was stopped meanwhile, see stopWait,
+// also too late to keep it from firing, e.g. by Close.
+func (w *Writer) waited(n uint64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.namesWait == nil || n != w.waits {
+		return
+	}
+
+	w.namesWait, w.waitedOut = nil, true
+	w.write()
+}
+
+// stopWait ends a wait for the names, see waitForNames, as another route
+// or the names came.
+func (w *Writer) stopWait() {
+	if w.namesWait != nil {
+		w.namesWait.Stop()
+		w.namesWait = nil
+	}
+
+	w.waitedOut = false
+}
+
+// placeWaypoints writes data to path, or removes the file at path for
+// "", unless a file there isn't SkyDemonConnect's, see ownFile:
+// errNotOurs then, for a file the pilot may keep their own user
+// waypoints in. Without a whole list of airports, as whole says, a file
+// of ours that keeps data, see keeps, is kept, and returned. Nothing is
+// done in a folder that isn't safe, see checkDir.
+func (w *Writer) placeWaypoints(path, data string, whole bool) (string, error) {
+	err := checkDir(filepath.Dir(path), w.check)
+	if err != nil {
+		return "", err
+	}
+
+	b, err := w.ownFile(path)
+	if err != nil {
+		return "", err
+	}
+
+	// Without a file, data "" keeps none, and there is none to remove.
+	if !whole && keeps(string(b), data, w.route) {
+		return string(b), nil
+	}
+
+	if data != "" {
+		return "", writeFile(path, []byte(data))
+	}
+
+	// None there is none to remove.
+	err = os.Remove(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("remove: %w", err)
+	}
+
+	return "", nil
+}
+
+// keeps reports whether file, a file of user waypoints of ours, holds
+// data's points, r's, and more at r's aerodromes only: as a whole list of
+// airports wrote it, while a short one leaves the aerodromes out, see
+// UserWaypoints. The points are told by their comments and positions,
+// not by their names: the whole list's are kept, which the plan's codes
+// gave, while a short one may name an aerodrome as a point, which takes
+// the name of a later point, e.g. KRANI, which is then KRAN2.
+func keeps(file, data string, r *route.Route) bool {
+	aerodromes := map[string]bool{}
+
+	for _, p := range r.Points {
+		if p.Aerodrome {
+			aerodromes[gfpPosition(p.Lat, p.Lon)] = true
+		}
+	}
+
+	want, have := pointsOf(data), pointsOf(file)
+
+	for point := range want {
+		if !have[point] {
+			return false
+		}
+	}
+
+	for point := range have {
+		if !want[point] && !aerodromes[positionOf(point)] {
+			return false
+		}
+	}
+
+	return true
+}
+
+// pointsOf is the set of the points of a file of user waypoints of ours:
+// each line without its name, its comment and position.
+func pointsOf(file string) map[string]bool {
+	points := map[string]bool{}
+
+	if file == "" {
+		return points
+	}
+
+	for line := range strings.SplitSeq(strings.TrimSuffix(file, waypointsNewline),
+		waypointsNewline) {
+		_, point, _ := strings.Cut(line, ",")
+		points[point] = true
+	}
+
+	return points
+}
+
+// positionOf is the GFP position of a point of pointsOf.
+func positionOf(point string) string {
+	f := strings.Split(point, ",")
+	lat, _ := strconv.ParseFloat(f[1], 64)
+	lon, _ := strconv.ParseFloat(f[2], 64)
+
+	return gfpPosition(lat, lon)
+}
+
+// ownFile is the file of user waypoints at path if it is
+// SkyDemonConnect's, nil without one, or why it isn't one to replace or
+// remove: errNotOurs for one that isn't SkyDemonConnect's, a link,
+// another kind of file, one too large, one ours doesn't take, or one
+// another user of the PC made.
+func (w *Writer) ownFile(path string) ([]byte, error) {
+	b, err := readAtMost(path, maxWaypointsFile)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	case errors.Is(err, errNotRegular) || errors.Is(err, fileio.ErrTooBig):
+		return nil, errNotOurs
+	case err != nil:
+		return nil, err
+	case !ours(b):
+		return nil, errNotOurs
+	case w.trusted == nil:
+		return b, nil
+	}
+
+	ok, err := w.trusted(path)
+
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("owner of %s: %w", path, err)
+	case !ok:
+		return nil, errNotOurs
+	}
+
+	return b, nil
+}
+
+// foreignFile notes a file of user waypoints at path not SkyDemonConnect's,
+// which it leaves alone: told and logged once, until it is gone, when
+// there are names to give, as named says.
+func (w *Writer) foreignFile(path string, named bool) {
+	if !named || w.foreignWaypoints {
+		return
+	}
+
+	w.foreignWaypoints = true
+	w.warnings = append(w.warnings, fmt.Sprintf(foreignWaypointsText, path))
+	w.log.Printf("route: GTN user waypoints: %s isn't SkyDemonConnect's, left alone: "+
+		"the GTN names the route's points as its own, e.g. USR000", path)
+}
+
+// foreignWaypointsText is what Warning tells of a file of user waypoints
+// not SkyDemonConnect's, of the path: also one of another Windows user's
+// copy.
+const foreignWaypointsText = "%s isn't one SkyDemonConnect wrote for you, e.g. your own " +
+	"user waypoints, so the GTN names the route's points USRnnn. Move it " +
+	"elsewhere and restart MSFS: the GTN reads it as it starts."
