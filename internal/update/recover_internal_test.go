@@ -98,7 +98,7 @@ func startAfter(t *testing.T, dir string) string {
 		return ""
 	}
 
-	_, _, err := Recover(dir, self)
+	_, _, err := Recover(dir, self, nil)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("recover: %v", err)
 	}
@@ -343,7 +343,7 @@ func TestRestoreHeld(t *testing.T) {
 		t.Errorf("%v %+v", err, j)
 	}
 
-	saved, did, err := Recover(dir, "v1.0.0")
+	saved, did, err := Recover(dir, "v1.0.0", nil)
 	if err != nil || did != Restored || saved.State != Failed ||
 		readFile(t, dir, DLLName) != "old dll" {
 		t.Errorf("recovered %+v %v", saved, err)
@@ -358,7 +358,7 @@ func TestRecover(t *testing.T) {
 
 	dir := t.TempDir()
 
-	_, _, err := Recover(dir, "v1.0.0")
+	_, _, err := Recover(dir, "v1.0.0", nil)
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("none: %v", err)
 	}
@@ -368,7 +368,7 @@ func TestRecover(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	j, did, err := Recover(dir, "v1.1.0")
+	j, did, err := Recover(dir, "v1.1.0", nil)
 	if err != nil || did != Nothing || j.State != Pending {
 		t.Errorf("to this one: %+v %v %v", j, did, err)
 	}
@@ -378,7 +378,7 @@ func TestRecover(t *testing.T) {
 		t.Errorf("confirmed by another: %v %v", confirmed, err)
 	}
 
-	j, did, err = Recover(dir, "v1.0.0")
+	j, did, err = Recover(dir, "v1.0.0", nil)
 	if err != nil || did != Forgotten || j == nil {
 		t.Errorf("of others: %+v %v %v", j, did, err)
 	}
@@ -395,14 +395,14 @@ func TestRecover(t *testing.T) {
 
 	write(t, dir, map[string]string{ExeName + DiscardExt: "x"})
 
-	_, _, err = Recover(dir, "v1.0.0")
+	_, _, err = Recover(dir, "v1.0.0", nil)
 	if err != nil || readFile(t, dir, ExeName+DiscardExt) != "" {
 		t.Errorf("discarded: %v", err)
 	}
 
 	write(t, dir, map[string]string{JournalName: "{"})
 
-	_, _, err = Recover(dir, "v1.0.0")
+	_, _, err = Recover(dir, "v1.0.0", nil)
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("broken: %v", err)
 	}

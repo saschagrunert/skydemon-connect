@@ -112,10 +112,11 @@ func verify(data, sums []byte, name, digest string) error {
 // extract writes the files of data, a zip, into dir, which must be there
 // and empty, and returns their names, with forward slashes, sorted. A
 // zip with names Windows refuses or would mix up, links, a file ending
-// in OldExt, more files or bytes than the bounds, or without ExeName and
-// DLLName at its top, is ErrBadZip, found before anything is extracted;
-// an entry that turns out bad as it is read, e.g. an exe that isn't one,
-// leaves what was extracted before it for the caller to remove.
+// in OldExt, NewExt or DiscardExt, more files or bytes than the bounds,
+// or without ExeName and DLLName at its top, is ErrBadZip, found before
+// anything is extracted; an entry that turns out bad as it is read,
+// e.g. an exe that isn't one, leaves what was extracted before it for
+// the caller to remove.
 func extract(data []byte, dir string) ([]string, error) {
 	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -206,6 +207,7 @@ func checkEntry(f *zip.File, taken *zipname.Taken) (bool, error) {
 	switch {
 	case !zipname.Valid(name) || strings.HasSuffix(strings.ToLower(name), OldExt) ||
 		strings.HasSuffix(strings.ToLower(name), DiscardExt) ||
+		strings.HasSuffix(strings.ToLower(name), NewExt) ||
 		strings.EqualFold(strings.Split(name, "/")[0], StagingName) ||
 		strings.EqualFold(name, JournalName):
 		return false, fmt.Errorf("%w: entry %q", ErrBadZip, f.Name)

@@ -1,15 +1,19 @@
 name: unstable
 # Publishes main's newest commit, once ci passed for its push, as a
-# pre-release of the tag unstable-<version>: the zip ci's bundle job built
-# and its SHA256SUMS, which anyone can download without signing in to
-# GitHub, as a run's artifacts need. Then it deletes the unstable
-# releases before, and their tags, so that one remains.
+# pre-release of the tag unstable-<version>: the zip ci's bundle job built,
+# its SHA256SUMS and the signature of that for the app's updates, which
+# anyone can download without signing in to GitHub, as a run's artifacts
+# need. Then it deletes the unstable releases before, and their tags, so
+# that one remains.
 # docs/development.md says what the release holds.
 # workflow_run, which zizmor warns of as it runs with write permissions for
-# any run, also a fork's: publish's if takes only pushes to main, and the
-# run looked up for main's commit is checked once more. Of a job at the
-# end of ci, release.yml's call of ci, which grants read-only permissions,
-# would fail at once, as no job it calls may ask for more.
+# any run, also a fork's: prepare's if takes only pushes to main, and the
+# run looked up for main's commit is checked once more; sign and publish
+# run only after prepare. Of a job at the end of ci, release.yml's call of
+# ci, which grants read-only permissions, would fail at once, as no job it
+# calls may ask for more: so the zip is attested here, not in ci's bundle
+# job, and its provenance can't tell it from another artifact of that
+# name in ci's run.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [ci]
@@ -24,8 +28,9 @@ defaults:
 
 jobs:
   # Runs no build tools and checks nothing out: it takes ci's files as
-  # they are, from a run that had read-only permissions only.
-  publish:
+  # they are, from a run that had read-only permissions only, and checks
+  # them.
+  prepare:
     # workflow_run runs with this repository's token whatever started ci,
     # e.g. a pull request from a fork whose branch is named main, so only
     # ci's runs of a push to this repository's main start it, and only
@@ -41,25 +46,23 @@ jobs:
       !github.event.repository.fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # One at a time, never cancelled midway. GitHub keeps only the newest
-    # of the runs waiting and cancels the others, which may be a newer
-    # commit's: so each run publishes main's newest commit, not
-    # necessarily the one it was started for.
-    concurrency:
-      group: unstable
-      cancel-in-progress: false
     permissions:
       actions: read # ci's run and its artifacts
-      contents: write # make and delete the tags, releases and assets
-      id-token: write # sign the build provenance
-      attestations: write # keep it with the repository
+      contents: read
+    outputs:
+      publish: ${{ steps.run.outputs.publish }}
+      keep: ${{ steps.run.outputs.keep }}
+      sha: ${{ steps.run.outputs.sha }}
+      subject: ${{ steps.run.outputs.subject }}
+      url: ${{ steps.run.outputs.url }}
+      version: ${{ steps.check.outputs.version }}
     steps:
       # The commit is the one main was at when ci's run completed,
       # GITHUB_SHA, which the build provenance names: once main moved on,
       # the event of its newer commit's run follows. It is published
-      # already if an unstable release of it is out with both assets; else
-      # its ci run must be a push to this repository's main that passed.
-      # While that isn't done, its own run publishes it.
+      # already if an unstable release of it is out with all three assets;
+      # else its ci run must be a push to this repository's main that
+      # passed. While that isn't done, its own run publishes it.
       - id: run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,13 +77,14 @@ jobs:
           if [[ "$head" != "$GITHUB_SHA" ]]; then
             skip "main moved on from $GITHUB_SHA to $head since"
           fi
-          # The tags of the unstable releases out with both assets.
+          # The tags of the unstable releases out with all three assets.
           # shellcheck disable=SC2016 # jq's variables
           published=$(gh api "repos/$GH_REPO/releases" --paginate --jq '.[]
             | select((.draft | not) and .prerelease and (.tag_name | startswith("unstable-")))
             | (.tag_name | ltrimstr("unstable-")) as $version
             | [.assets[].name] as $names
-            | select(($names | any(. == "SHA256SUMS")) and ($names | any(. == "SkyDemonConnect-" + $version + ".zip")))
+            | select(($names | any(. == "SHA256SUMS")) and ($names | any(. == "SHA256SUMS.sig"))
+              and ($names | any(. == "SkyDemonConnect-" + $version + ".zip")))
             | .tag_name')
           while read -r tag; do
             if [[ "$tag" =~ -g([0-9a-f]{7,40})$ && "$head" == "${BASH_REMATCH[1]}"* ]]; then
@@ -169,10 +173,128 @@ jobs:
           mv "${sums[0]}" release/SHA256SUMS
           (cd release && sha256sum --check --strict SHA256SUMS)
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The release's files for publish, and SHA256SUMS alone for sign.
+      - if: steps.run.outputs.publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unstable-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+      - if: steps.run.outputs.publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unstable-sums
+          path: release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  # Signs SHA256SUMS for the app's updates on the Unstable channel, which
+  # take a build only with this signature, see docs/development.md: with
+  # the unstable key, the secret UPDATE_SIGNING_KEY of the environment
+  # update-signing-unstable, which only main may deploy to. It gets
+  # SHA256SUMS alone and builds nothing but signsums, of main's commit
+  # that prepare checked, which signs only a SHA256SUMS of the version's
+  # zip; without the secret it fails, and nothing is published.
+  sign:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: update-signing-unstable
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unstable-sums
+          path: sums
+      - env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [[ -z "$UPDATE_SIGNING_KEY" ]]; then
+            echo "::error::the environment update-signing-unstable has no secret UPDATE_SIGNING_KEY: add it, see docs/development.md"
+            exit 1
+          fi
+          go run ./internal/update/signsums unstable "$VERSION" sums/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unstable-signed
+          path: |
+            sums/SHA256SUMS
+            sums/SHA256SUMS.sig
+          if-no-files-found: error
+          retention-days: 7
+
+  # Attests and publishes what prepare checked and sign signed, or, when
+  # it was out already, only deletes the releases before. Runs no build
+  # tools and checks nothing out.
+  publish:
+    needs: [prepare, sign]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && (
+      needs.prepare.outputs.keep != '' ||
+      (needs.prepare.outputs.publish == 'true' && needs.sign.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One at a time, never cancelled midway. GitHub keeps only the newest
+    # of the jobs waiting and cancels the others, which may be a newer
+    # commit's: so each run publishes main's newest commit, not
+    # necessarily the one it was started for, and the first step makes
+    # sure main is still at it, now that this job has its turn.
+    concurrency:
+      group: unstable
+      cancel-in-progress: false
+    permissions:
+      contents: write # make and delete the tags, releases and assets
+      id-token: write # sign the build provenance
+      attestations: write # keep it with the repository
+    steps:
+      - id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUBLISH: ${{ needs.prepare.outputs.publish }}
+          KEEP: ${{ needs.prepare.outputs.keep }}
+        run: |
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "::notice::main moved on from $GITHUB_SHA to $head since: nothing is published"
+            exit 0
+          fi
+          {
+            echo "publish=$PUBLISH"
+            echo "keep=$KEEP"
+          } >> "$GITHUB_OUTPUT"
+      # The signature is of this SHA256SUMS, which lists this zip.
+      - if: steps.head.outputs.publish == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unstable-release
+          path: release
+      - if: steps.head.outputs.publish == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unstable-signed
+          path: signed
+      - if: steps.head.outputs.publish == 'true'
+        run: |
+          cmp release/SHA256SUMS signed/SHA256SUMS
+          cp signed/SHA256SUMS.sig release/
+          (cd release && sha256sum --check --strict SHA256SUMS)
       # Which gh attestation verify checks with this workflow as the signer,
       # on main: that the zip is what this repository's workflows built and
       # published, not that this job built it.
-      - if: steps.run.outputs.publish == 'true'
+      - if: steps.head.outputs.publish == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/SkyDemonConnect-*.zip
@@ -182,14 +304,14 @@ jobs:
       # release before left as it was. A tag of this version, or a release
       # of it left incomplete by a run that failed, is taken or replaced.
       - id: publish
-        if: steps.run.outputs.publish == 'true'
+        if: steps.head.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          SHA: ${{ steps.run.outputs.sha }}
-          SUBJECT: ${{ steps.run.outputs.subject }}
-          RUN_URL: ${{ steps.run.outputs.url }}
-          VERSION: ${{ steps.check.outputs.version }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          SUBJECT: ${{ needs.prepare.outputs.subject }}
+          RUN_URL: ${{ needs.prepare.outputs.url }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           tag=unstable-$VERSION
           notes="> [!WARNING]
@@ -212,18 +334,18 @@ jobs:
           done <<<"$incomplete"
           gh release create "$tag" --verify-tag --prerelease --latest=false \
             --title "Unstable $VERSION" --notes "$notes" \
-            "release/SkyDemonConnect-$VERSION.zip" release/SHA256SUMS
+            "release/SkyDemonConnect-$VERSION.zip" release/SHA256SUMS release/SHA256SUMS.sig
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       # Once main's newest commit is out, the releases of the other unstable
       # tags go, and then those tags, also any without a release: of
       # unstable-*, and of unstable, should an earlier version of this
       # workflow have made it. Run also when it was out already, so that a
       # run that failed here is made up for.
-      - if: steps.run.outputs.keep != '' || steps.publish.outputs.tag != ''
+      - if: steps.head.outputs.keep != '' || steps.publish.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          KEEP: ${{ steps.run.outputs.keep || steps.publish.outputs.tag }}
+          KEEP: ${{ steps.head.outputs.keep || steps.publish.outputs.tag }}
         run: |
           old=$(gh api "repos/$GH_REPO/releases" --paginate --jq '.[]
             | select((.tag_name == "unstable" or (.tag_name | startswith("unstable-"))) and .tag_name != env.KEEP)

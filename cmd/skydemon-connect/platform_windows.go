@@ -17,6 +17,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
+	"github.com/saschagrunert/skydemon-connect/internal/update"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
@@ -35,17 +36,50 @@ func prepare() error {
 	return nil
 }
 
-// run starts the tray, or a console window with -console. The binary is
-// built for the GUI subsystem, so without -console no window appears.
-func run(c *config) int {
+// startEnv is what run works with: the system's, see systemStart, or a
+// test's.
+type startEnv struct {
+	// exe is the exe's path, "" if unknown.
+	exe string
+	// alreadyRunning takes the single-instance mutex, see
+	// win.AlreadyRunning; elevated and quitOther are takeOver's; show
+	// shows a box.
+	alreadyRunning, elevated, quitOther func() bool
+	openMSFS                            func() msfsProcess
+	show                                func(text string)
+	// finishUpdate, tray and console run the copy: -finish-update, the
+	// tray, or -console.
+	finishUpdate, tray, console func(c *config, exe string) int
+}
+
+// systemStart is the system's startEnv.
+func systemStart() startEnv {
 	// Without the exe's path, "Start with MSFS" is off and the log goes to
 	// %LOCALAPPDATA%, not to MSFS's folder.
 	exe := exePath()
 
+	return startEnv{
+		exe: exe, alreadyRunning: win.AlreadyRunning, elevated: win.Elevated,
+		quitOther: tray.QuitUnelevated, openMSFS: openMSFS, show: win.ShowInfo,
+		finishUpdate: func(c *config, exe string) int {
+			return finishUpdate(c, exe, updatePlugin, logDirs(exe)...)
+		},
+		tray: runTray, console: runConsoleWindow,
+	}
+}
+
+// run starts the tray, or a console window with -console. The binary is
+// built for the GUI subsystem, so without -console no window appears.
+func run(c *config) int { return runWith(c, systemStart()) }
+
+// runWith is run in env.
+func runWith(c *config, env startEnv) int {
+	exe := env.exe
+
 	// Started by the update, which waits for it: no box, no other copy to
 	// wait for.
 	if c.finishUpdate {
-		return finishUpdate(c, exe, updatePlugin, logDirs(exe)...)
+		return env.finishUpdate(c, exe)
 	}
 
 	// One instance only: a double-click and exe.xml would otherwise both
@@ -57,25 +91,25 @@ func run(c *config) int {
 		wait = instanceWait
 		// Opened before the wait: MSFS closing meanwhile still ends
 		// this copy.
-		c.msfs = openMSFS()
+		c.msfs = env.openMSFS()
 	}
 
 	// Started by an MSFS run as administrator, the copy running quits for
 	// this one, if it can't reach MSFS.
-	quit := takeOver(c.auto, win.Elevated, tray.QuitUnelevated)
+	quit := takeOver(c.auto, env.elevated, env.quitOther)
 
-	ok, waited, asked := othersGone(win.AlreadyRunning, quit, wait)
+	ok, waited, asked := othersGone(env.alreadyRunning, quit, wait)
 	if !ok {
 		switch {
 		case c.auto:
 			// Started by MSFS, so silently: a log of its own says why
 			// nothing happened.
 			logAlreadyRunning(exe, waited, asked)
-		case len(os.Args) > 1:
-			win.ShowInfo("SkyDemonConnect is already running; quit it to start it with " +
+		case len(c.args) > 0:
+			env.show("SkyDemonConnect is already running; quit it to start it with " +
 				"these options. " + tray.IconHint)
 		default:
-			win.ShowInfo("SkyDemonConnect is already running. " + tray.IconHint)
+			env.show("SkyDemonConnect is already running. " + tray.IconHint)
 		}
 
 		return 0
@@ -96,10 +130,10 @@ func run(c *config) int {
 	}
 
 	if c.console {
-		return runConsoleWindow(c, exe)
+		return env.console(c, exe)
 	}
 
-	return runTray(c, exe)
+	return env.tray(c, exe)
 }
 
 // exePath is the exe's path, "" if unknown.
@@ -216,48 +250,109 @@ func runConsoleWindow(c *config, exe string) int {
 
 // logDirs are where the log goes: next to the exe, as when started via
 // exe.xml the working directory is MSFS's, or in a read-only folder to
-// appDir, in %LOCALAPPDATA%.
-func logDirs(exe string) []string {
+// appDir, in %LOCALAPPDATA%; appDir first, should the exe's folder fail
+// trustedDir, as another user may have made it.
+func logDirs(exe string) []string { return logDirsOf(exe, appDir(), trustedDir) }
+
+// logDirsOf is logDirs with app, the app's own folder, and trusted, which
+// tells whether a folder is the user's own.
+func logDirsOf(exe, app string, trusted func(string) bool) []string {
 	var dirs []string
 	if exe != "" {
 		dirs = append(dirs, filepath.Dir(exe))
 	}
 
-	if dir := appDir(); dir != "" {
-		dirs = append(dirs, dir)
+	switch {
+	case app == "":
+	case len(dirs) > 0 && !trusted(dirs[0]):
+		dirs = append([]string{app}, dirs...)
+	default:
+		dirs = append(dirs, app)
 	}
 
 	return dirs
 }
 
-func runTray(c *config, exe string) int {
-	opened := openLog(logDirs(exe)...)
-	logFile, busy := opened.file, opened.busy
-	l, logPath := newLogger(logFile), ""
-
-	if logFile != nil {
-		defer func() { _ = logFile.Close() }()
-
-		logPath = logFile.Name()
-
-		// A panic's stack goes to the log too: the GUI subsystem has no
-		// standard error to print it to.
-		_ = debug.SetCrashOutput(logFile, debug.CrashOptions{})
+// trustedDir reports whether dir, the exe's folder, is no link, and
+// belongs to Administrators, SYSTEM or this user: no other user of the
+// PC made it, and so put a link of the log's name in it that leads
+// elsewhere, which a copy run as administrator would write through.
+func trustedDir(dir string) bool {
+	link, err := win.IsReparsePoint(dir)
+	if err != nil || link {
+		return false
 	}
 
-	logStart(l, c, busy, logPath)
+	owned, err := win.TrustedOwner(dir)
 
-	// Before anything loads SimConnect.dll, which an update may put back;
-	// a new version that put the old one back starts that in its place.
-	note, back := recoverAtStart(exe, l)
-	if back && handOver(exe, c.args, startChild, releaseInstance, l) {
+	return err == nil && owned
+}
+
+// trayEnv is what runTray works with: the system's, see systemTray, or a
+// test's.
+type trayEnv struct {
+	// logDirs are where the log goes, see logDirs.
+	logDirs []string
+	// elevated tells whether this copy runs as administrator.
+	elevated func() (bool, error)
+	// givesWay is givesWay, recover recoverAtStart; start and release
+	// are handOver's.
+	givesWay func(exe string) (*update.Journal, bool)
+	recover  func(exe string, l *log.Logger) (string, atStart)
+	start    func(exe string, args []string) (child, error)
+	release  func()
+	// sim and routes run the feed's input, tray the tray until it quits.
+	sim    simFunc
+	routes routesFunc
+	tray   func(*tray.Options) error
+	// updates, unless nil, sees the updates before they run.
+	updates func(*appUpdate)
+}
+
+// systemTray is the system's trayEnv for the copy of exe.
+func systemTray(exe string) trayEnv {
+	return trayEnv{
+		logDirs: logDirs(exe), elevated: win.SelfElevated, givesWay: givesWay,
+		recover: recoverAtStart, start: startChild, release: releaseInstance,
+		sim: simconnect.Run, routes: runRoutes, tray: tray.Run, updates: nil,
+	}
+}
+
+func runTray(c *config, exe string) int { return runTrayWith(c, exe, systemTray(exe)) }
+
+// runTrayWith is runTray in env.
+func runTrayWith(c *config, exe string, env trayEnv) int {
+	// Before the log is opened, which would move the installer's aside,
+	// and the new version's start then once more, out of reach.
+	if j, ok := env.givesWay(exe); ok {
+		logOwnf(env.logDirs, "SkyDemonConnect %s: process %d installs %s right now; this copy "+
+			"ends for it", version, j.Installer.PID, j.To)
+
 		return 0
 	}
 
-	r, err := startWatched(context.Background(), c, simconnect.Run, runRoutes, l)
+	tlog := openTrayLog(env.logDirs)
+	l, logPath, logged := tlog.l, tlog.path, c.auto && tlog.file != nil
+
+	defer tlog.close()
+
+	logStart(l, c, tlog.busy, logPath, env.elevated)
+
+	crashNote := tlog.crashNote()
+
+	// Before anything loads SimConnect.dll, which an update may put back;
+	// a new version that put the old one back starts that in its place,
+	// and a copy started as another installs an update gives way.
+	note, next := env.recover(exe, l)
+	if next == giveWay || (next == handBack && tlog.handBack(exe, c.args, env)) {
+		return 0
+	}
+
+	r, err := startWatched(context.Background(), c, env.sim, env.routes, l)
 	if err != nil {
 		l.Printf("startup: %v", err)
-		showUnlessLogged(err.Error(), c.auto && logFile != nil)
+		endedCleanly(exe, l)
+		showUnlessLogged(err.Error(), logged)
 
 		return exitError
 	}
@@ -266,51 +361,176 @@ func runTray(c *config, exe string) int {
 	updates := newAppUpdate(c, exe, r.settings,
 		func() bool { return c.demo || r.feed.Status().Connected }, l)
 	updates.msfsClosed = r.msfsClosed
+	updates.logPath = logPath
+	updates.tell(crashNote)
 	updates.tell(note)
+
+	if env.updates != nil {
+		env.updates(updates)
+	}
+
 	updates.run()
 
-	err = tray.Run(trayOptions(c, r, updates, exe, logPath, l))
+	err = env.tray(trayOptions(c, r, updates, exe, logPath, l))
 	if err != nil {
 		l.Printf("tray: %v", err)
 		r.stop() // nothing is sent while the error shows
-		showUnlessLogged(trayFailedText(err, logPath), c.auto && logFile != nil)
+		showUnlessLogged(trayFailedText(err, logPath), logged)
 
 		return exitError
 	}
 
-	r.stop() // before "bye": the log then ends with the shutdown
+	r.stop() // before byeLine: the log then ends with the shutdown
 
-	// The update's own lines end the log instead. Closing a nil file
-	// only fails.
-	closeLog := func() { _ = logFile.Close() }
-
-	if !updates.finish(closeLog, func() *log.Logger { return reopenLog(logPath) }) {
-		l.Printf("bye")
-	}
+	// The update's own lines end the log instead, and close it.
+	updates.finish(tlog.close, func() (*log.Logger, func()) { return appendLogFile(logPath) })
 
 	return 0
 }
 
-// logStart logs the start of c, to the log at logPath, which is this
-// process's own as busy, unless nil, tells: it says why, and the start
-// line where it is, as the main log tells nothing of this start.
-func logStart(l *log.Logger, c *config, busy error, logPath string) {
-	if busy == nil {
-		l.Printf("SkyDemonConnect %s starting (%s)", version, optionsText(c))
+// trayLog is the log of a tray's copy, see openTrayLog.
+type trayLog struct {
+	openedLog
 
+	l      *log.Logger
+	path   string
+	closed bool
+}
+
+// openTrayLog starts the log of a tray's copy in the first of dirs it
+// can, see openLog, which a panic's stack goes to as well: the GUI
+// subsystem has no standard error to print it to.
+func openTrayLog(dirs []string) *trayLog {
+	tlog := &trayLog{openedLog: openLog(dirs...)}
+	tlog.l = newLogger(tlog.file)
+
+	if tlog.file != nil {
+		tlog.path = tlog.file.Name()
+		_ = debug.SetCrashOutput(tlog.file, debug.CrashOptions{})
+	}
+
+	return tlog
+}
+
+// close ends the log, once, with byeLine, which tells the next start
+// that this one ended as it should, and lets go of it: the new version
+// of an update opens it anew.
+func (tlog *trayLog) close() {
+	if tlog.file == nil || tlog.closed {
 		return
 	}
 
-	l.Printf("SkyDemonConnect %s starting (%s), logging to %s", version, optionsText(c), logPath)
-	l.Print(busyText(busy))
+	tlog.l.Print(byeLine)
+	closeLogFile(tlog.file)
+
+	tlog.closed = true
 }
 
-// reopenLog is a logger that appends to the log at path again, once
-// closed; one that discards without.
-func reopenLog(path string) *log.Logger {
-	l, _ := appendLogFile(path)
+// reopen opens the log closed again, to append to, for the same logger.
+func (tlog *trayLog) reopen() {
+	if !tlog.closed {
+		return
+	}
 
-	return l
+	f, err := os.OpenFile(tlog.path, os.O_APPEND|os.O_WRONLY, logFileMode)
+	if err != nil {
+		return
+	}
+
+	tlog.file, tlog.closed = f, false
+	tlog.l.SetOutput(f)
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
+// handBack starts the old version of exe, whose files this copy put
+// back, with args, in its place, see handOver, with the log closed, so
+// that the old version moves it aside as usual; and reports whether it
+// could. If not, the log is opened again, and says why.
+func (tlog *trayLog) handBack(exe string, args []string, env trayEnv) bool {
+	err := handOver(exe, args, env.start, func() {
+		tlog.close()
+		env.release()
+	}, tlog.l)
+	if err == nil {
+		return true
+	}
+
+	tlog.reopen()
+	tlog.l.Printf("update: the old version didn't start, so this copy goes on: %v", err)
+
+	return false
+}
+
+// crashNote is what to tell of the run before, if it stopped
+// unexpectedly, see keepCrashLog; "" else.
+func (tlog *trayLog) crashNote() string {
+	if !tlog.rotated {
+		return ""
+	}
+
+	note := keepCrashLog(filepath.Dir(tlog.path))
+	if note != "" {
+		tlog.l.Printf("startup: the run before stopped unexpectedly; its log is kept as %s",
+			crashLog)
+	}
+
+	return note
+}
+
+// logStart logs the start of c, to the log at logPath, which is this
+// process's own as busy, unless nil, tells: it says why, and the start
+// line where it is, as the main log tells nothing of this start. It
+// also logs whether this copy runs as administrator, as elevated tells.
+func logStart(
+	l *log.Logger,
+	c *config,
+	busy error,
+	logPath string,
+	elevated func() (bool, error),
+) {
+	if busy == nil {
+		l.Printf("SkyDemonConnect %s starting (%s)", version, optionsText(c))
+	} else {
+		l.Printf("SkyDemonConnect %s starting (%s), logging to %s", version, optionsText(c),
+			logPath)
+		l.Print(busyText(busy))
+	}
+
+	switch is, err := elevated(); {
+	case err != nil:
+		l.Printf("startup: can't tell whether this copy runs as administrator: %v", err)
+	case is:
+		l.Print("startup: this copy runs as administrator")
+	default:
+		l.Print("startup: this copy runs without administrator rights")
+	}
+}
+
+// givesWay reports whether the copy of exe is to end at once, for an
+// update another copy installs right now, see update.GivesWay, and
+// returns its journal.
+func givesWay(exe string) (*update.Journal, bool) {
+	dir, ok := exeDir(exe)
+	if !ok {
+		return nil, false
+	}
+
+	return update.GivesWay(dir, version, processAlive)
+}
+
+// selfOwner is this process, for the journal of an update it installs.
+func selfOwner() update.Owner {
+	started, _ := win.SelfStarted()
+
+	return update.Owner{PID: os.Getpid(), Started: started}
+}
+
+// processAlive reports whether o still runs: the process of its PID,
+// started when it did.
+func processAlive(o update.Owner) bool {
+	started, err := win.ProcessStarted(o.PID)
+
+	return err == nil && o.Started != 0 && started == o.Started
 }
 
 // trayOptions are the tray's for the running feed r, with updates.
@@ -333,6 +553,9 @@ func trayOptions(
 		MSFSPlan:     r.msfsPlan,
 		Import:       r.importSimBrief,
 		SessionEnd: func() {
+			// Before the window procedure returns, after which Windows
+			// may end the process before byeLine.
+			l.Print(sessionEndLine)
 			updates.ended.Store(true)
 			r.endSession()
 		},

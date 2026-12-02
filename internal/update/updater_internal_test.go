@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -65,8 +67,8 @@ func (f *fakeSource) Fetch(_ context.Context, a Asset, limit int64) ([]byte, err
 }
 
 // publish puts version up as channel's newest release, its zip of files,
-// with its SHA256SUMS: the only release, or, of Unstable, a build of main
-// before those there.
+// with its SHA256SUMS, signed with the channel's test key: the only
+// release, or, of Unstable, a build of main before those there.
 func (f *fakeSource) publish(t *testing.T, channel Channel, version string, files ...zipFile) {
 	t.Helper()
 
@@ -84,6 +86,7 @@ func (f *fakeSource) publish(t *testing.T, channel Channel, version string, file
 	name := "SkyDemonConnect-" + version + ".zip"
 	zip := Asset{Name: name, URL: downloadBase + tag + "/" + name, Size: int64(len(data))}
 	sums := Asset{Name: sumsName, URL: downloadBase + tag + "/" + sumsName}
+	sig := Asset{Name: SigName, URL: downloadBase + tag + "/" + SigName}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -92,7 +95,7 @@ func (f *fakeSource) publish(t *testing.T, channel Channel, version string, file
 		f.releases, f.assets = map[Channel][]*Release{}, map[string][]byte{}
 	}
 
-	rel := &Release{Version: v, Tag: tag, Zips: []Asset{zip}, Sums: sums}
+	rel := &Release{Version: v, Tag: tag, Zips: []Asset{zip}, Sums: sums, Sig: sig}
 
 	if channel == Unstable {
 		f.releases[channel] = append([]*Release{rel}, f.releases[channel]...)
@@ -102,6 +105,13 @@ func (f *fakeSource) publish(t *testing.T, channel Channel, version string, file
 
 	f.assets[zip.URL] = data
 	f.assets[sums.URL] = fmt.Appendf(nil, "%x  %s\n", sha256.Sum256(data), name)
+
+	key := testStable()
+	if channel == Unstable {
+		key = testUnstable()
+	}
+
+	f.assets[sig.URL] = Sign(key, f.assets[sums.URL])
 }
 
 // asked is how often Latest was asked.
@@ -145,8 +155,8 @@ func newTest(
 	l, out := testutil.Logger()
 
 	return New(&Config{
-		Source: src, Log: l, Channel: channel.get, Skip: func() string { return "" },
-		Version: version, Dir: t.TempDir(),
+		Source: src, Log: l, Channel: channel.get, Skip: func() (string, string) { return "", "" },
+		Version: version, Dir: t.TempDir(), Keys: testKeys(),
 	}), out
 }
 
@@ -364,21 +374,31 @@ func TestUpdaterBackoff(t *testing.T) {
 	}
 }
 
-// A zip that doesn't match its SHA256SUMS isn't extracted; nor is the
-// version that didn't start before; with updates off nothing is asked;
-// a development build never checks.
+// A zip that doesn't match its SHA256SUMS, signed, isn't extracted; nor
+// is the version to skip, but when asked; with updates off nothing is
+// asked; a development build never checks.
 func TestUpdaterRefuses(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
 		src := &fakeSource{}
 		src.publish(t, Releases, "v1.1.0", appFiles()...)
-		src.assets[src.releases[Releases][0].Sums.URL] = []byte(
-			sum + "  SkyDemonConnect-v1.1.0.zip\n",
-		)
+		rel := src.releases[Releases][0]
+		src.assets[rel.Sums.URL] = []byte(sum + "  SkyDemonConnect-v1.1.0.zip\n")
+		src.assets[rel.Sig.URL] = Sign(testStable(), src.assets[rel.Sums.URL])
 
 		channel := &channelOf{ch: Releases}
 		u, out := newTest(t, "v1.0.0", src, channel)
+
+		var skip atomic.Bool
+
+		u.cfg.Skip = func() (string, string) {
+			if skip.Load() {
+				return "v1.1.0", "didn't start before"
+			}
+
+			return "", ""
+		}
 
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -399,13 +419,29 @@ func TestUpdaterRefuses(t *testing.T) {
 
 		src.publish(t, Releases, "v1.1.0", appFiles()...)
 
-		u.cfg.Skip = func() string { return "v1.1.0" }
+		skip.Store(true)
 
+		time.Sleep(Every)
+		synctest.Wait()
+
+		if u.Staged() != nil || !strings.Contains(out.String(),
+			"v1.1.0 didn't start before; waiting for a newer one, or Check now") {
+			t.Errorf("skipped version staged\n%s", out)
+		}
+
+		// Asked, it is tried again, and stays staged.
 		u.CheckNow()
 		synctest.Wait()
 
-		if u.Staged() != nil || !strings.Contains(u.Notice(), "didn't start before") {
-			t.Error("skipped version staged")
+		if u.Staged() == nil || !strings.Contains(out.String(), "trying it again, as asked") {
+			t.Errorf("not staged when asked\n%s", out)
+		}
+
+		time.Sleep(Every)
+		synctest.Wait()
+
+		if u.Staged() == nil {
+			t.Error("dropped again")
 		}
 
 		// No build of main at all: nothing to do, no error.
@@ -478,8 +514,8 @@ func TestUpdaterNotWritable(t *testing.T) {
 			t.Fatal("still checking")
 		}
 
-		// SHA256SUMS only, not the zip.
-		if fetched != 1 || !errors.Is(u.Off(), ErrNotWritable) ||
+		// SHA256SUMS and its signature only, not the zip.
+		if fetched != 2 || !errors.Is(u.Off(), ErrNotWritable) ||
 			!strings.HasPrefix(u.Notice(), "Updates can't be installed: ") ||
 			!strings.Contains(out.String(), "update: off until the next start") {
 			t.Errorf("fetched %d, off %v\n%s", fetched, u.Off(), out)
@@ -588,8 +624,8 @@ func TestUpdaterStagedOnce(t *testing.T) {
 	u.check(t.Context(), false, &failures)
 	u.check(t.Context(), true, &failures)
 
-	// SHA256SUMS twice, the zip once.
-	if fetched != 3 || u.Staged() == nil || !strings.Contains(u.Notice(), "is downloaded") {
+	// SHA256SUMS twice, its signature and the zip once.
+	if fetched != 4 || u.Staged() == nil || !strings.Contains(u.Notice(), "is downloaded") {
 		t.Errorf("fetched %d", fetched)
 	}
 }
@@ -644,6 +680,7 @@ func TestUpdaterUnstableFallsBack(t *testing.T) {
 
 	newest := src.releases[Unstable][0]
 	src.assets[newest.Sums.URL] = []byte(sum + "  SkyDemonConnect-v1.0.0-1-gabcdef0.zip\n")
+	src.sign(newest, testUnstable())
 
 	u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Unstable})
 	failures := 0
@@ -654,5 +691,177 @@ func TestUpdaterUnstableFallsBack(t *testing.T) {
 	if s == nil || s.Version.String() != "v1.0.0-1-gabcdef0" ||
 		!strings.Contains(out.String(), "unstable-v1.0.0-2-g1234567 isn't complete") {
 		t.Errorf("staged %+v\n%s", s, out)
+	}
+}
+
+// A release whose SHA256SUMS is signed, but not by a key its channel
+// takes, isn't downloaded: that is logged and told once, not at each
+// check, which goes on as usual, and told again when asked.
+func TestUpdaterSignature(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(f *fakeSource, rel *Release){
+		"other key": func(f *fakeSource, rel *Release) { f.sign(rel, testOther()) },
+		"unstable key": func(f *fakeSource, rel *Release) {
+			f.sign(rel, testUnstable())
+		},
+		"garbled": func(f *fakeSource, rel *Release) { f.assets[rel.Sig.URL] = []byte("x") },
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			src := &fakeSource{}
+			src.publish(t, Releases, "v1.1.0", appFiles()...)
+			change(src, src.releases[Releases][0])
+
+			u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Releases})
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			go u.Run(ctx)
+
+			time.Sleep(FirstCheck + 2*Every)
+			synctest.Wait()
+
+			if u.Staged() != nil || src.asked() != 3 {
+				t.Fatalf("%s: staged %+v, asked %d\n%s", name, u.Staged(), src.asked(), out)
+			}
+
+			if n := strings.Count(
+				out.String(),
+				"not installed: v1.1.0: "+ErrSignature.Error(),
+			); n != 1 {
+				t.Errorf("%s: logged %d times\n%s", name, n, out)
+			}
+
+			if n := u.Notice(); !strings.Contains(n, "signature is wrong") {
+				t.Errorf("%s: notice %q", name, n)
+			}
+
+			u.CheckNow()
+			synctest.Wait()
+
+			if n := u.Notice(); !strings.Contains(n, "signature is wrong") {
+				t.Errorf("%s: asked: notice %q", name, n)
+			}
+		})
+	}
+
+	// The unstable key signs builds of main.
+	synctest.Test(t, func(t *testing.T) {
+		src := &fakeSource{}
+		src.publish(t, Unstable, "v1.0.0-1-gabcdef0", appFiles()...)
+
+		u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Unstable})
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		go u.Run(ctx)
+
+		u.CheckNow()
+		synctest.Wait()
+
+		if u.Staged() == nil || !strings.Contains(out.String(), "which is signed") {
+			t.Errorf("not staged\n%s", out)
+		}
+	})
+}
+
+// sign signs rel's SHA256SUMS anew with key.
+func (f *fakeSource) sign(rel *Release, key ed25519.PrivateKey) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.assets[rel.Sig.URL] = Sign(key, f.assets[rel.Sums.URL])
+}
+
+// A release without its signature yet, e.g. one made by hand that gets
+// its assets, isn't complete: tried again sooner, and told only if asked;
+// once signed, it is staged.
+func TestUpdaterUnsignedYet(t *testing.T) {
+	t.Parallel()
+
+	for _, channel := range []Channel{Releases, Unstable} {
+		synctest.Test(t, func(t *testing.T) {
+			version := map[Channel]string{Releases: "v1.1.0", Unstable: "v1.0.0-1-gabcdef0"}[channel]
+
+			src := &fakeSource{}
+			src.publish(t, channel, version, appFiles()...)
+
+			rel := src.releases[channel][0]
+			sig := rel.Sig
+			rel.Sig = Asset{}
+
+			u, out := newTest(t, "v1.0.0", src, &channelOf{ch: channel})
+			failures := 0
+
+			wait, _ := u.check(t.Context(), false, &failures)
+			if wait != minBackoff || u.Staged() != nil || u.Notice() != "" ||
+				!strings.Contains(out.String(), "has no SHA256SUMS.sig yet") {
+				t.Errorf("%s: wait %v, staged %+v\n%s", channel, wait, u.Staged(), out)
+			}
+
+			u.check(t.Context(), true, &failures)
+
+			if n := u.Notice(); !strings.HasPrefix(n, "Couldn't check for updates: ") ||
+				strings.Contains(n, "signature is wrong") {
+				t.Errorf("%s: asked: notice %q", channel, n)
+			}
+
+			// Listed, but not downloadable yet: the same.
+			rel.Sig = sig
+			body := src.assets[sig.URL]
+			delete(src.assets, sig.URL)
+
+			u.check(t.Context(), false, &failures)
+
+			if u.Staged() != nil || u.Notice() != "" {
+				t.Errorf("%s: not there: staged", channel)
+			}
+
+			src.assets[sig.URL] = body
+
+			u.check(t.Context(), false, &failures)
+
+			if u.Staged() == nil {
+				t.Errorf("%s: not staged once signed\n%s", channel, out)
+			}
+		})
+	}
+}
+
+// The signature isn't looked at for a release not to install: one no
+// newer than this copy says nothing of it.
+func TestUpdaterUnsignedOlder(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{}
+	src.publish(t, Releases, "v1.0.0", appFiles()...)
+	src.releases[Releases][0].Sig = Asset{}
+
+	u, out := newTest(t, "v1.0.0-3-gabcdef0", src, &channelOf{ch: Releases})
+	failures := 0
+
+	u.check(t.Context(), true, &failures)
+
+	if n := u.Notice(); !strings.Contains(n, "is newer than v1.0.0") ||
+		strings.Contains(out.String(), SigName) {
+		t.Errorf("notice %q\n%s", n, out)
+	}
+}
+
+// A sentence of an error starts with a capital, but for a version.
+func TestSentence(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]string{
+		"offline":                  "Offline.",
+		"v1.0.0: SHA256SUMS isn't": "v1.0.0: SHA256SUMS isn't.",
+		"vanished.":                "Vanished.",
+		"":                         "",
+	} {
+		if got := sentence(errors.New(text)); got != want { //nolint:err113 // a test's text
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
 	}
 }

@@ -1,8 +1,8 @@
 // Package update keeps SkyDemonConnect up to date by itself: it asks
 // GitHub for the latest release, or the latest build of main, downloads
-// its zip, checks it against the release's SHA256SUMS and extracts it
-// next to the exe, for the app to swap in while MSFS isn't running. See
-// Updater, Swap and Restore.
+// its zip, checks it against the release's SHA256SUMS, signed with the
+// app's key, and extracts it next to the exe, for the app to swap in
+// while MSFS isn't running. See Updater, Swap and Restore.
 package update
 
 import (

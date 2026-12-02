@@ -76,9 +76,14 @@ active pause, at each change).
 
 Only one copy runs at a time in a Windows session. Each start writes a
 fresh `SkyDemonConnect.log` next to the exe (or in
-`%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only) and keeps
-the previous one as `SkyDemonConnect.previous.log`; `-console` writes
-none. **Open log** opens it.
+`%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, a link, or
+another user's) and keeps the previous one as
+`SkyDemonConnect.previous.log`; `-console` writes none. **Open log**
+opens it. The log says whether the copy runs as administrator. If the
+run before stopped unexpectedly, e.g. it crashed or was ended in Task
+Manager, its log is also kept as `SkyDemonConnect.crash.log`, which the
+next start doesn't replace, and a balloon says so: attach that file to a
+bug report.
 
 So the log may be in either place. If the exe is in a folder only
 administrators can change, e.g. under `C:\Program Files`, a copy started
@@ -112,8 +117,8 @@ defaults and that the settings can hold, e.g. `-udp`, are saved as
 settings first, and so are those of an entry an older version wrote,
 e.g. `-auto -udp=…`, but for those the settings have already; the
 balloon names them. `-auto`, `-console`, `-demo`, `-demo-lat`,
-`-demo-lon`, `-test-traffic`, `-quiet` and `-version` only make sense
-for one start, and are neither.
+`-demo-lon`, `-test-traffic`, `-quiet`, `-version` and `-finish-update`
+only make sense for one start, and are neither.
 
 The original `exe.xml` is backed up once to
 `exe.xml.bak-skydemonconnect`, and the file as it was before the latest
@@ -188,7 +193,9 @@ to:
 - **Unstable: each build of main**: the latest build of the code on
   GitHub, a pre-release named `unstable-` and its version, e.g.
   `unstable-v0.6.0-12-g95cce61`, made anew with each change. It has the
-  newest fixes, and the newest mistakes.
+  newest fixes, and the newest mistakes. Each change that passes CI
+  publishes a new one and deletes the one before, so watching the
+  repository's releases on GitHub notifies you of every change.
 - **Off**: it stays as it is.
 
 **Check now** checks at once and says what it found; otherwise it checks
@@ -202,7 +209,10 @@ flight:
   closed, and starts the new version with the same options. A balloon
   says `Updated to v1.2.0 (Releases).`
 - A copy MSFS started installs it as it quits with MSFS: MSFS starts
-  the new version next time, and the balloon says so then.
+  the new version next time, and the balloon says so then. If that start,
+  and the two after it, crash before the tray icon shows, the next start
+  puts the old version back; a start that ends on an error it shows, e.g.
+  a port in use, doesn't count, unless five did.
 
 The new version updates the
 [plugin](routes.md#plugin-updates-and-turning-routes-off) in MSFS's
@@ -218,15 +228,23 @@ waits for a newer release. To go back to an older version, set
 **Updates** to **Off** and extract its zip by hand, as below.
 
 The files the update replaces, e.g. `SkyDemonConnect.exe`, are kept as
-`SkyDemonConnect.exe.old` until the new version runs, then deleted;
-files of the folder that aren't in the zip stay. If the update can't be
-put in place, e.g. as a virus scanner took the new exe or a program
-holds a file, also when tried again for a second, or the new version
+`SkyDemonConnect.exe.old` until the new version runs, then deleted.
+Files of the folder that aren't in the zip stay, but for files of the
+version before that the new zip no longer has, if that version came by
+an update, which noted its files: they go too, kept as `.old` until the
+new version runs. A copy started while another installs an update, e.g.
+by a double-click just then, ends, so that the new version starts. If
+the update can't be put in place, e.g. as a virus scanner holds a file,
+also when tried again for a second, or the install is cut short, e.g.
+as Windows shut down, the old files are put back and that version is
+tried again after an hour, then two, then four, and then not until a
+newer one comes. If the new version
 doesn't start within a minute, e.g. as Windows blocks it, the old files
-are put back, and that version isn't tried again; a newer one is. A copy
-you started then starts again; one MSFS started is the old version at
-MSFS's next start. Either says so once, in a balloon;
-`SkyDemonConnect.previous.log` then has the details (`update:`). A file
+are put back, and that version isn't tried again; a newer one is.
+**Check now** tries either again at once. A copy you started then
+starts again; one MSFS started is the old version at MSFS's next start.
+Either says so once, in a balloon, which names the log with the details
+(`update:`), usually `SkyDemonConnect.previous.log`. A file
 of the new version still in use is moved aside, as `.discard`, and
 deleted later. One that can't even be moved, e.g. as a virus scanner
 holds it, is put back at the next start, before SkyDemonConnect loads
@@ -239,8 +257,11 @@ e.g. below `C:\Program Files`, says so once and stops checking until it
 starts again; move it to a folder of your own, see
 [Where to put it](../README.md#where-to-put-it). A copy built by hand, of
 a version that isn't a release's or a build of main's, never updates;
-its **Updates** items say "development build". How the download is
-checked is in
+its **Updates** items say "development build". The update installs only
+a zip whose release has `SHA256SUMS.sig`, a signature of its
+`SHA256SUMS` by SkyDemonConnect's own key; a newer release without it
+waits until it has it, and one with a wrong one isn't installed, which a
+balloon says once. How the download is checked is in
 [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md).
 
 ## Update and uninstall

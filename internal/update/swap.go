@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -20,7 +21,8 @@ import (
 // JournalName is the file next to the exe that tells how far an update
 // got, see Journal: the old version writes it before it swaps the files,
 // the new one confirms it once it runs, and the old one restores its
-// files if it doesn't.
+// files if it doesn't. Once done, it stays, with the files of the
+// version installed, for the next update.
 const JournalName = "SkyDemonConnect-update.json"
 
 const (
@@ -30,6 +32,21 @@ const (
 	// keeps until RemoveDiscarded deletes it, e.g.
 	// SkyDemonConnect.exe.discard.
 	DiscardExt = ".discard"
+	// NewExt ends the name a new file has in the exe's folder for the
+	// moment between its move from the staging folder, which a virus
+	// scanner may hold up, and the rename into place.
+	NewExt = ".new"
+	// maxStarts is how many starts of the new version that don't get as
+	// far as its tray put the old files back at the next.
+	maxStarts = 3
+	// maxCleanEnds is how many starts of the new version that end on an
+	// error of their own, before its tray, see EndedCleanly, put the old
+	// files back at the next.
+	maxCleanEnds = 5
+	// maxTries is how often a version that couldn't be swapped in is
+	// tried, the first try after an hour, each after twice as long.
+	maxTries   = 4
+	firstRetry = time.Hour
 )
 
 // State is how far an update got.
@@ -39,12 +56,20 @@ const (
 	// Pending is an update whose files are swapped, and whose new version
 	// wasn't seen running yet.
 	Pending State = "pending"
+	// Provisional is an update whose new version ran its -finish-update,
+	// but not yet as far as its tray: the first start that does confirms
+	// it; after maxStarts that don't, the old files come back.
+	Provisional State = "provisional"
 	// Confirmed is an update whose new version ran; the files of the old
 	// one, ending in OldExt, are left to delete.
 	Confirmed State = "confirmed"
-	// Failed is an update that couldn't be swapped in, or whose new
-	// version didn't run, and the old one's files are back; the version
-	// isn't tried again.
+	// Done is an update confirmed and cleaned up: the journal stays for
+	// the files of the version installed, Files, which the next update
+	// replaces, and removes those its zip lacks.
+	Done State = "done"
+	// Failed is an update that couldn't be swapped in, and is tried
+	// again later, see Retry, or whose new version didn't run, and isn't
+	// tried again; the old one's files are back.
 	Failed State = "failed"
 	// Restoring is an update whose old files couldn't all be put back
 	// yet, e.g. as a file was held: a later start puts back the rest, and
@@ -54,8 +79,8 @@ const (
 )
 
 var (
-	// ErrUnfinished is an update swapped in or being undone, see Pending
-	// and Restoring, which another update mustn't cut short.
+	// ErrUnfinished is an update swapped in or being undone, see Pending,
+	// Provisional and Restoring, which another update mustn't cut short.
 	ErrUnfinished = errors.New("an update before isn't finished")
 	// ErrConfirmed is an update its new version confirmed, which Restore
 	// doesn't undo.
@@ -63,6 +88,13 @@ var (
 )
 
 var errJournal = errors.New("update journal")
+
+// Owner is a process: its ID, and when it started, as the system tells,
+// which tells it from a later one with the same ID.
+type Owner struct {
+	PID     int   `json:"pid"`
+	Started int64 `json:"started"`
+}
 
 // Journal is what JournalName holds.
 type Journal struct {
@@ -74,9 +106,36 @@ type Journal struct {
 	State   State  `json:"state"`
 	// Replaced are the files, with forward slashes, that the update
 	// replaced, each kept with OldExt added until the new version runs,
-	// and Added those it added, which weren't there.
+	// and Added those it added, which weren't there. Removed are files of
+	// From that To lacks, kept so too, and Dirs the folders made for
+	// Added, which Restore removes again.
 	Replaced []string `json:"replaced"`
 	Added    []string `json:"added"`
+	Removed  []string `json:"removed,omitempty"`
+	Dirs     []string `json:"dirs,omitempty"`
+	// Files are all files of To, Was those of From as the journal before
+	// knew them, nil if it didn't, e.g. for a copy extracted by hand.
+	Files []string `json:"files,omitempty"`
+	Was   []string `json:"was,omitempty"`
+	// Installer is the copy that swapped the files in and waits for the
+	// new version: while it runs, the update is its own, see Recover.
+	// Log is its log, which -finish-update adds to, and which says why
+	// the update failed, if it did.
+	Installer Owner  `json:"installer,omitzero"`
+	Log       string `json:"log,omitempty"`
+	// Retry: the update failed as its files couldn't be swapped in, e.g.
+	// as one was held, or the install was cut short, Cut, not as the new
+	// version didn't run; it is tried again, see Skip. Tries is how often
+	// it failed so; At is when it failed last.
+	Retry bool      `json:"retry,omitempty"`
+	Cut   bool      `json:"cut,omitempty"`
+	Tries int       `json:"tries,omitempty"`
+	At    time.Time `json:"at,omitzero"`
+	// Starts are the starts of To, since the swap, that read the journal
+	// before their tray confirmed it, but for those that ended on an
+	// error of their own, CleanEnds, see EndedCleanly.
+	Starts    int `json:"starts,omitempty"`
+	CleanEnds int `json:"cleanEnds,omitempty"`
 	// Told: the pilot was told how it ended; ToldHeld: that files are
 	// held, which keep it Restoring.
 	Told     bool `json:"told"`
@@ -98,14 +157,19 @@ func ReadJournal(dir string) (*Journal, error) {
 		return nil, fmt.Errorf("%w: %w", errJournal, err)
 	}
 
+	return parseJournal(b)
+}
+
+// parseJournal parses b, a journal.
+func parseJournal(b []byte) (*Journal, error) {
 	var j Journal
 
-	err = json.Unmarshal(b, &j)
+	err := json.Unmarshal(b, &j)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errJournal, err)
 	}
 
-	for _, name := range slices.Concat(j.Replaced, j.Added) {
+	for _, name := range slices.Concat(j.Replaced, j.Added, j.Removed, j.Dirs, j.Files, j.Was) {
 		if !zipname.Valid(name) {
 			return nil, fmt.Errorf("%w: file %q", errJournal, name)
 		}
@@ -124,9 +188,11 @@ func WriteJournal(dir string, j *Journal) error {
 	return fileio.Write(filepath.Join(dir, JournalName), append(b, '\n'))
 }
 
-// RemoveJournal removes the journal in dir, if it is still of the update
-// of j, confirmed: not one of an update after it.
-func RemoveJournal(dir string, j *Journal) error {
+// Finish notes in dir that j's update is done, once its old files are
+// deleted: the journal keeps only the files of the version installed,
+// for the next update. A journal of another update, e.g. one after it,
+// stays as it is.
+func Finish(dir string, j *Journal) error {
 	now, err := ReadJournal(dir)
 
 	switch {
@@ -138,12 +204,119 @@ func RemoveJournal(dir string, j *Journal) error {
 		return nil
 	}
 
-	err = os.Remove(filepath.Join(dir, JournalName))
+	return WriteJournal(dir, &Journal{
+		From: now.From, To: now.To, Channel: now.Channel, State: Done, Files: now.Files,
+		Told: now.Told,
+	})
+}
+
+// Ran reports whether the journal in dir says that the update to version
+// to ran, see Provisional and Confirmed: what the old copy waits for.
+func Ran(dir, to string) bool {
+	j, err := ReadJournal(dir)
+
+	return err == nil && j.To == to && j.ran()
+}
+
+// Unfinished reports whether the journal in dir is of an update swapped
+// in or being undone, which Swap won't cut short, or one that can't be
+// read, which it won't either.
+func Unfinished(dir string) bool {
+	j, err := ReadJournal(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return false
 	}
 
-	return err
+	return err != nil || j.unfinished()
+}
+
+// Skip is the version j keeps from installing at now, and why, see
+// Config.Skip: one whose new version didn't run, or that couldn't be
+// swapped in maxTries times, or tried less than its wait ago; "" for
+// none.
+func (j *Journal) Skip(now time.Time) (string, string) {
+	if j == nil || j.State != Failed {
+		return "", ""
+	}
+
+	if !j.Retry {
+		return j.To, "didn't start before"
+	}
+
+	if j.Tries >= maxTries {
+		return j.To, fmt.Sprintf("couldn't be swapped in, %d times", j.Tries)
+	}
+
+	next := j.At.Add(firstRetry << max(j.Tries-1, 0))
+	if now.Before(next) {
+		return j.To, "couldn't be swapped in; tried again from " + next.Format(time.RFC3339)
+	}
+
+	return "", ""
+}
+
+// installed are the files of version self in the folder, as j tells:
+// To's of an update that ran, From's of one that failed; nil if j
+// doesn't know them.
+func (j *Journal) installed(self string) []string {
+	switch {
+	case j == nil:
+	case j.confirmed() && j.To == self:
+		return j.Files
+	case j.State == Failed && j.From == self:
+		return j.Was
+	}
+
+	return nil
+}
+
+// ran reports whether j's update ran: its new version confirmed it, or
+// its -finish-update did, for now.
+func (j *Journal) ran() bool {
+	return j.State == Provisional || j.State == Confirmed || j.State == Done
+}
+
+// unfinished reports whether j is of an update swapped in or being
+// undone.
+func (j *Journal) unfinished() bool {
+	return j.State == Pending || j.State == Provisional || j.State == Restoring
+}
+
+// installing reports whether j is an update whose installer, as alive
+// tells, still runs: its own while it waits for the new version.
+func (j *Journal) installing(alive func(Owner) bool) bool {
+	return j.State == Pending && j.Installer != (Owner{}) && alive != nil && alive(j.Installer)
+}
+
+// confirmed reports whether j's update was confirmed for good.
+func (j *Journal) confirmed() bool { return j.State == Confirmed || j.State == Done }
+
+// outcome is what to tell of j, for version self, see Started.
+func (j *Journal) outcome(self string) Outcome {
+	failed := j.State == Failed && (j.From == self || j.To == self)
+
+	switch {
+	case j.Told:
+	case j.confirmed() && j.To == self:
+		return Updated
+	case failed:
+		return j.failure()
+	}
+
+	return Nothing
+}
+
+// failure is how j's update, failed, failed: cut short, not swapped in,
+// or not run.
+func (j *Journal) failure() Outcome {
+	switch {
+	case j.Cut:
+		return CutShort
+	case j.Retry:
+		return NotSwapped
+	}
+
+	return NotRun
 }
 
 // ops are the file operations of Swap, Restore and Cleanup: os's, or a
@@ -154,13 +327,14 @@ type ops struct {
 	lstat    func(name string) (fs.FileInfo, error)
 	mkdirAll func(name string, mode fs.FileMode) error
 	sleep    func(time.Duration)
+	now      func() time.Time
 }
 
 // osOps are os's operations.
 func osOps() ops {
 	return ops{
 		rename: os.Rename, remove: os.Remove, lstat: os.Lstat, mkdirAll: os.MkdirAll,
-		sleep: time.Sleep,
+		sleep: time.Sleep, now: time.Now,
 	}
 }
 
@@ -194,24 +368,20 @@ func renameRetried(from, dst string, fops ops) error {
 // Swap moves files, extracted into staging, into dir, where each one
 // there already is kept with OldExt added, and writes j, of the update,
 // first, as Pending: a running exe, and a DLL it loaded, can be renamed
-// on Windows, not replaced. The exe goes last, so that a new exe in dir
-// means all files are new. On an error, the files moved are put back,
-// and the journal says Failed, so that the version isn't tried again, or
-// Restoring, if some couldn't be put back. Files of dir that files lacks
-// are left as they are. While the journal of an update before says
-// Pending or Restoring, it swaps nothing: ErrUnfinished.
+// on Windows, not replaced. The files of the version before that files
+// lacks, as the journal before tells them, are kept so too, and go with
+// the old ones. The exe goes last, so that a new exe in dir means all
+// files are new. On an error, the files moved are put back, and the
+// journal says Failed, to Retry later, or Restoring, if some couldn't be
+// put back. While the journal of an update before says Pending,
+// Provisional or Restoring, it swaps nothing: ErrUnfinished.
 func Swap(dir, staging string, files []string, j *Journal) error {
 	return swap(dir, staging, files, j, osOps())
 }
 
 func swap(dir, staging string, files []string, j *Journal, fops ops) error {
-	before, err := ReadJournal(dir)
-
-	switch {
-	case err == nil && (before.State == Pending || before.State == Restoring):
-		return fmt.Errorf("%w: from %s to %s, %s", ErrUnfinished, before.From, before.To,
-			before.State)
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
+	before, err := previous(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 
@@ -220,19 +390,23 @@ func swap(dir, staging string, files []string, j *Journal, fops ops) error {
 		return cmp.Compare(boolInt(a == ExeName), boolInt(b == ExeName))
 	})
 
-	err = prepare(dir, order, j, fops)
+	j.Files, j.Was = slices.Sorted(slices.Values(files)), before.installed(j.From)
+	j.carry(before)
+
+	err = prepare(dir, order, before, j, fops)
 	if err != nil {
 		// Nothing was moved yet.
-		j.State = Failed
+		j.Retry = true
+		failed(j, fops)
 
 		return errors.Join(err, WriteJournal(dir, j))
 	}
 
-	for _, f := range order {
-		err = swapFile(dir, staging, f, slices.Contains(j.Replaced, f), fops)
-		if err != nil {
-			return errors.Join(err, restore(dir, j, fops))
-		}
+	err = move(dir, staging, order, j, fops)
+	if err != nil {
+		j.Retry = true
+
+		return errors.Join(err, restore(dir, j, fops))
 	}
 
 	_ = os.RemoveAll(staging)
@@ -240,17 +414,91 @@ func swap(dir, staging string, files []string, j *Journal, fops ops) error {
 	return nil
 }
 
-// prepare plans the swap of files into dir in j, removes the old files
-// left, e.g. by an update whose cleanup didn't finish, as Restore would
-// take them for the swap's, and writes j, Pending.
-func prepare(dir string, files []string, j *Journal, fops ops) error {
+// previous is the journal in dir before an update, nil and an error
+// that is fs.ErrNotExist without one; ErrUnfinished if its update is.
+func previous(dir string) (*Journal, error) {
+	before, err := ReadJournal(dir)
+
+	switch {
+	case err != nil:
+		return nil, err
+	case before.unfinished():
+		return nil, fmt.Errorf("%w: from %s to %s, %s", ErrUnfinished, before.From, before.To,
+			before.State)
+	}
+
+	return before, nil
+}
+
+// carry takes over the failed tries of the same update from before,
+// see Retry.
+func (j *Journal) carry(before *Journal) {
+	j.Retry, j.Cut, j.Tries, j.At, j.Starts, j.CleanEnds = false, false, 0, time.Time{}, 0, 0
+
+	if before != nil && before.State == Failed && before.Retry && before.From == j.From &&
+		before.To == j.To {
+		j.Tries, j.At = before.Tries, before.At
+	}
+}
+
+// move moves the files j removes aside, and swaps in files, in order,
+// from staging into dir, see swapFile.
+func move(dir, staging string, files []string, j *Journal, fops ops) error {
+	for _, f := range j.Removed {
+		err := renameRetried(zipPath(dir, f), zipPath(dir, f)+OldExt, fops)
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, f := range files {
+		err := swapFile(dir, staging, f, slices.Contains(j.Replaced, f), fops)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// failed notes in j that its update failed, now: tried once more if it
+// is to be retried.
+func failed(j *Journal, fops ops) {
+	j.State = Failed
+	j.At = fops.now().UTC().Truncate(time.Second)
+
+	if j.Retry {
+		j.Tries++
+	}
+}
+
+// prepare plans the swap of files into dir in j, removes the old and new
+// files left, e.g. by an update whose cleanup didn't finish, of before's
+// too, as Restore would take them for the swap's, and writes j, Pending.
+func prepare(dir string, files []string, before, j *Journal, fops ops) error {
 	err := plan(dir, files, j, fops)
 	if err != nil {
 		return err
 	}
 
-	for _, f := range j.Replaced {
-		err := fops.remove(zipPath(dir, f) + OldExt)
+	var left []string
+
+	for _, f := range slices.Concat(j.Replaced, j.Removed) {
+		left = append(left, zipPath(dir, f)+OldExt)
+	}
+
+	for _, f := range files {
+		left = append(left, zipPath(dir, f)+NewExt)
+	}
+
+	if before != nil && before.State == Confirmed {
+		for _, f := range slices.Concat(before.Replaced, before.Removed) {
+			left = append(left, zipPath(dir, f)+OldExt)
+		}
+	}
+
+	for _, p := range left {
+		err := fops.remove(p)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -259,10 +507,13 @@ func prepare(dir string, files []string, j *Journal, fops ops) error {
 	return WriteJournal(dir, j)
 }
 
-// plan notes in j, as Pending, which of files replace one in dir, and
-// which are added; a folder where a file goes is an error.
+// plan notes in j, as Pending, which of files replace one in dir, which
+// are added, and the folders made for them, and which files of the
+// version before, j.Was, are removed; a folder or a link where a file
+// goes is an error. Any other file is replaced: OneDrive's files, e.g.,
+// are reparse points, which Go reports as irregular.
 func plan(dir string, files []string, j *Journal, fops ops) error {
-	j.State, j.Replaced, j.Added = Pending, nil, nil
+	j.State, j.Replaced, j.Added, j.Removed, j.Dirs = Pending, nil, nil, nil, nil
 
 	for _, f := range files {
 		info, err := fops.lstat(zipPath(dir, f))
@@ -270,16 +521,54 @@ func plan(dir string, files []string, j *Journal, fops ops) error {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			j.Added = append(j.Added, f)
+			j.Dirs = append(j.Dirs, missingDirs(dir, f, fops)...)
 		case err != nil:
 			return err
-		case !info.Mode().IsRegular():
+		case !replaceable(info):
 			return fmt.Errorf("%w: %s isn't a file", ErrBadZip, zipPath(dir, f))
 		default:
 			j.Replaced = append(j.Replaced, f)
 		}
 	}
 
+	slices.Sort(j.Dirs)
+	j.Dirs = slices.Compact(j.Dirs)
+
+	for _, f := range j.Was {
+		if slices.ContainsFunc(files, func(n string) bool { return strings.EqualFold(n, f) }) {
+			continue
+		}
+
+		info, err := fops.lstat(zipPath(dir, f))
+		if err == nil && replaceable(info) {
+			j.Removed = append(j.Removed, f)
+		}
+	}
+
 	return nil
+}
+
+// replaceable reports whether info is of a file the update may replace:
+// not a folder, nor a link, which may lead elsewhere.
+func replaceable(info fs.FileInfo) bool {
+	return !info.IsDir() && info.Mode()&fs.ModeSymlink == 0
+}
+
+// missingDirs are the folders of f, with forward slashes, that aren't in
+// dir yet.
+func missingDirs(dir, f string, fops ops) []string {
+	var out []string
+
+	for d := path.Dir(f); d != "."; d = path.Dir(d) {
+		_, err := fops.lstat(zipPath(dir, d))
+		if !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+
+		out = append(out, d)
+	}
+
+	return out
 }
 
 // boolInt is 1 for true, 0 for false.
@@ -293,41 +582,50 @@ func boolInt(b bool) int {
 
 // swapFile moves f from staging into dir, keeping the file there, if
 // replaced, with OldExt added; Restore puts it back if the move fails,
-// tried a while.
+// tried a while. The move from staging, which a virus scanner may hold
+// up, goes first, to a name with NewExt, while the file it replaces is
+// still in place: then only two renames within dir are left, so that the
+// moment without the exe in dir is short.
 func swapFile(dir, staging, f string, replaced bool, fops ops) error {
 	dst := zipPath(dir, f)
-
-	if replaced {
-		err := renameRetried(dst, dst+OldExt, fops)
-		if err != nil {
-			return err
-		}
-	}
 
 	err := fops.mkdirAll(filepath.Dir(dst), dirMode)
 	if err != nil {
 		return err
 	}
 
-	return renameRetried(zipPath(staging, f), dst, fops)
+	err = renameRetried(zipPath(staging, f), dst+NewExt, fops)
+	if err != nil {
+		return err
+	}
+
+	if replaced {
+		err = renameRetried(dst, dst+OldExt, fops)
+		if err != nil {
+			return err
+		}
+	}
+
+	return renameRetried(dst+NewExt, dst, fops)
 }
 
-// Restore puts back the files that j's update replaced, from their
-// copies with OldExt, the exe first, and removes those it added: the
-// update failed. It notes in the journal first that it is Restoring,
-// then, once all is back, that it Failed, so that the version isn't
-// tried again; until then a start puts back what is left. A file not
-// swapped yet is left as it is. A file in use, e.g. the exe running or a
-// DLL loaded, which can be renamed but not replaced, nor removed, is
-// moved aside first, with DiscardExt, for RemoveDiscarded to delete.
+// Restore puts back the files that j's update replaced or removed, from
+// their copies with OldExt, the exe first, and removes those it added,
+// and the folders made for them: the update failed. It notes in the
+// journal first that it is Restoring, then, once all is back, that it
+// Failed, so that the version isn't tried again, or only later, if j's
+// swap failed, see Retry; until then a start puts back what is left. A
+// file not swapped yet is left as it is. A file in use, e.g. the exe
+// running or a DLL loaded, which can be renamed but not replaced, nor
+// removed, is moved aside first, with DiscardExt, for RemoveDiscarded to
+// delete. An update its new version confirmed meanwhile stays:
+// ErrConfirmed.
 func Restore(dir string, j *Journal) error { return restore(dir, j, osOps()) }
 
 func restore(dir string, j *Journal, fops ops) error {
-	// The new version may have confirmed the update just now: its files
-	// stay, and the old ones may be gone already.
-	now, err := ReadJournal(dir)
-	if err == nil && now.State == Confirmed && now.From == j.From && now.To == j.To {
-		return fmt.Errorf("%w: from %s to %s", ErrConfirmed, j.From, j.To)
+	err := confirmedMeanwhile(dir, j)
+	if err != nil {
+		return err
 	}
 
 	if j.State != Restoring {
@@ -339,9 +637,38 @@ func restore(dir string, j *Journal, fops ops) error {
 		}
 	}
 
-	var errs []error
+	err = putBack(dir, j, fops)
+	if err != nil {
+		return err
+	}
 
-	exeFirst := slices.Clone(j.Replaced)
+	removeDirs(dir, j.Dirs, fops)
+	failed(j, fops)
+
+	return WriteJournal(dir, j)
+}
+
+// confirmedMeanwhile is ErrConfirmed if the new version of j's update
+// confirmed it just now, as the journal in dir tells: its files stay,
+// and the old ones may be gone already. A provisional one is undone only
+// by a start that found it so.
+func confirmedMeanwhile(dir string, j *Journal) error {
+	now, err := ReadJournal(dir)
+	if err != nil || now.From != j.From || now.To != j.To {
+		return nil //nolint:nilerr // no journal of it is no confirmation
+	}
+
+	if now.confirmed() || (now.State == Provisional && j.State != Provisional) {
+		return fmt.Errorf("%w: from %s to %s", ErrConfirmed, j.From, j.To)
+	}
+
+	return nil
+}
+
+// putBack puts back the files of j in dir, see Restore.
+func putBack(dir string, j *Journal, fops ops) error {
+	exeFirst := slices.Concat(j.Replaced, j.Removed)
+	errs := make([]error, 0, len(exeFirst)+len(j.Added))
 	slices.SortStableFunc(exeFirst, func(a, b string) int {
 		return cmp.Compare(boolInt(b == ExeName), boolInt(a == ExeName))
 	})
@@ -354,14 +681,26 @@ func restore(dir string, j *Journal, fops ops) error {
 		errs = append(errs, removeFile(zipPath(dir, f), fops))
 	}
 
-	err = errors.Join(errs...)
-	if err != nil {
-		return err
+	// Left by a swap cut short; one held goes with the next swap.
+	for _, f := range slices.Concat(j.Replaced, j.Added) {
+		_ = fops.remove(zipPath(dir, f) + NewExt)
 	}
 
-	j.State = Failed
+	return errors.Join(errs...)
+}
 
-	return WriteJournal(dir, j)
+// removeDirs removes the folders dirs of dir, the deepest first, as far
+// as they are empty.
+func removeDirs(dir string, dirs []string, fops ops) {
+	deepest := slices.Clone(dirs)
+	slices.SortFunc(deepest, func(a, b string) int {
+		return cmp.Or(cmp.Compare(strings.Count(b, "/"), strings.Count(a, "/")),
+			strings.Compare(a, b))
+	})
+
+	for _, d := range deepest {
+		_ = fops.remove(zipPath(dir, d))
+	}
 }
 
 // restoreFile moves dst with OldExt, if there, back to dst: at once, as
@@ -437,7 +776,7 @@ func setAside(dst string, fops ops) (string, error) {
 func RemoveDiscarded(dir string, j *Journal) error {
 	var errs []error
 
-	for _, f := range slices.Concat(j.Replaced, j.Added) {
+	for _, f := range slices.Concat(j.Replaced, j.Added, j.Removed) {
 		dst := zipPath(dir, f)
 		base := filepath.Base(dst)
 
@@ -481,78 +820,30 @@ func discardOf(name, base string) bool {
 }
 
 // Cleanup deletes the old files that j's update kept, once the new
-// version runs, and reports why any is left, e.g. the old exe, which
-// still runs for a moment.
+// version runs, and the folders the files it removed leave empty, and
+// reports why any is left, e.g. the old exe, which still runs for a
+// moment.
 func Cleanup(dir string, j *Journal) error { return cleanup(dir, j, osOps()) }
 
 func cleanup(dir string, j *Journal, fops ops) error {
 	var errs []error
 
-	for _, f := range j.Replaced {
+	for _, f := range slices.Concat(j.Replaced, j.Removed) {
 		err := fops.remove(zipPath(dir, f) + OldExt)
 		if !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, err)
 		}
 	}
 
-	return errors.Join(errs...)
-}
+	var emptied []string
 
-// Recover finishes, at the start of version self, the update the journal
-// in dir tells of, if a crash or a file held cut it short, before the
-// app loads any of its files, e.g. SimConnect.dll: one being restored,
-// or a pending one from self, which the old copy didn't confirm nor put
-// back, is restored, see Restore; a pending one to self is left for
-// Confirm; a pending one of other versions, whose files were replaced by
-// hand since, is forgotten, its journal removed. Of a finished one, the
-// files Restore moved aside are deleted, as far as they can be. It
-// returns the journal and what it did; without one, an error that is
-// fs.ErrNotExist.
-func Recover(dir, self string) (*Journal, Outcome, error) {
-	j, err := ReadJournal(dir)
-	if err != nil {
-		return nil, Nothing, err
-	}
-
-	switch {
-	case j.State == Restoring || (j.State == Pending && self == j.From):
-		return j, Restored, Restore(dir, j)
-	case j.State == Pending && self != j.To:
-		err = os.Remove(filepath.Join(dir, JournalName))
-		if errors.Is(err, fs.ErrNotExist) {
-			err = nil
+	for _, f := range j.Removed {
+		for d := path.Dir(f); d != "."; d = path.Dir(d) {
+			emptied = append(emptied, d)
 		}
-
-		return j, Forgotten, err
-	case j.State == Failed || j.State == Confirmed:
-		_ = RemoveDiscarded(dir, j)
 	}
 
-	return j, Nothing, nil
-}
+	removeDirs(dir, slices.Compact(slices.Sorted(slices.Values(emptied))), fops)
 
-// Outcome is what Recover did.
-type Outcome int
-
-const (
-	// Nothing was to do.
-	Nothing Outcome = iota
-	// Forgotten is a journal of other versions, removed.
-	Forgotten
-	// Restored are the old files put back, or tried to: the journal says
-	// Failed, or still Restoring.
-	Restored
-)
-
-// Confirm confirms the pending update to self, once self runs, and
-// reports whether it did.
-func Confirm(dir, self string) (*Journal, bool, error) {
-	j, err := ReadJournal(dir)
-	if err != nil || j.State != Pending || j.To != self {
-		return j, false, err
-	}
-
-	j.State = Confirmed
-
-	return j, true, WriteJournal(dir, j)
+	return errors.Join(errs...)
 }

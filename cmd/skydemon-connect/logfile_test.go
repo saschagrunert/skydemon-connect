@@ -338,3 +338,126 @@ func TestRemoveOldLogs(t *testing.T) {
 		}
 	}
 }
+
+// A process's own log of the name is made anew, not written through: a
+// link of that name, e.g. one another user made, leads nowhere.
+func TestCreateOwnLogLink(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "elsewhere.txt")
+
+	err := os.WriteFile(target, []byte("not the log's\n"), 0o600)
+	if err == nil {
+		err = os.Symlink(target, ownLog(dir))
+	}
+
+	if err != nil {
+		t.Skip("no links here:", err)
+	}
+
+	f, err := createOwnLog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newLogger(f).Print("mine")
+	_ = f.Close()
+
+	got, err := os.ReadFile(target)
+	if err != nil || string(got) != "not the log's\n" {
+		t.Errorf("written through the link: %q %v", got, err)
+	}
+
+	info, err := os.Lstat(ownLog(dir))
+	if err != nil || !info.Mode().IsRegular() {
+		t.Errorf("own log %v %v", info, err)
+	}
+}
+
+// openLog tells whether it moved a log before aside.
+func TestOpenLogRotated(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for _, want := range []bool{false, true} {
+		opened := openLog(dir)
+		if opened.file == nil || opened.rotated != want {
+			t.Errorf("rotated %v, want %v", opened.rotated, want)
+		}
+
+		if opened.file != nil {
+			_ = opened.file.Close()
+		}
+	}
+}
+
+// A log with a panic's or fatal error's stack, or without byeLine at its
+// end, is of a run that stopped unexpectedly; an empty one, or one that
+// ended as it should, isn't.
+func TestCrashed(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"", false},
+		{"2026/12/02 10:00:00 start\n2026/12/02 10:01:00 bye\n", false},
+		{"2026/12/02 10:00:00 start\r\n2026/12/02 10:01:00 bye\r\n", false},
+		{"2026/12/02 10:00:00 start\n", true},
+		{"2026/12/02 10:00:00 start\npanic: boom\n\ngoroutine 1 [running]:\n", true},
+		{"2026/12/02 10:00:00 start\nfatal error: concurrent map writes\n", true},
+		{"2026/12/02 10:00:00 start\npanic: boom\n2026/12/02 10:01:00 bye\n", true},
+		{"2026/12/02 10:00:00 the route is called bye\n2026/12/02 10:00:01 goodbye\n", true},
+		// Windows ended the session, which may end the process before
+		// the shutdown's lines are done.
+		{"2026/12/02 10:00:00 start\n2026/12/02 10:00:01 " + sessionEndLine +
+			"\n2026/12/02 10:00:01 feed: stopping\n", false},
+		{"2026/12/02 10:00:00 start\n2026/12/02 10:00:01 " + sessionEndLine +
+			"\npanic: boom\n", true},
+		// The log of a copy of the builds of main before this one, which
+		// ended without byeLine as it installed an update.
+		{"2026/12/02 10:00:00 SkyDemonConnect v0.6.1-3-gb8c2f24 starting ()\n" +
+			"2026/12/02 10:00:05 update: swapped in v0.7.0: replaced SimConnect.dll " +
+			"SkyDemonConnect.exe, added none, the old files kept with .old until it runs; " +
+			"starting C:\\SkyDemonConnect\\SkyDemonConnect.exe \n", false},
+		{"2026/12/02 10:00:05 update: swapped in v0.7.0: …\n2026/12/02 10:00:06 later\n", true},
+	} {
+		text, want := tc.text, tc.want
+		if got := crashed([]byte(text)); got != want {
+			t.Errorf("%q: %v, want %v", text, got, want)
+		}
+	}
+}
+
+// The log of a run that stopped unexpectedly is kept as crashLog, which
+// the next start doesn't replace, and the start tells of it; one that
+// ended as it should is told of no more.
+func TestKeepCrashLog(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{previousLog: "2026/12/02 10:00:00 start\npanic: boom\n"})
+
+	if note := keepCrashLog(dir); !strings.Contains(note, crashLog) {
+		t.Errorf("note %q", note)
+	}
+
+	if got := readFile(t, dir, crashLog); got != "2026/12/02 10:00:00 start\npanic: boom\n" {
+		t.Errorf("crash log %q", got)
+	}
+
+	writeFiles(t, dir, map[string]string{
+		previousLog: "2026/12/02 10:00:00 start\n2026/12/02 10:00:01 bye\n",
+	})
+
+	if note := keepCrashLog(dir); note != "" || readFile(t, dir, crashLog) == "" {
+		t.Errorf("note %q", note)
+	}
+
+	if note := keepCrashLog(t.TempDir()); note != "" {
+		t.Errorf("no log: %q", note)
+	}
+}

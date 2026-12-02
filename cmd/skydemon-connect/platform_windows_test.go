@@ -10,16 +10,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
+	"github.com/saschagrunert/skydemon-connect/internal/update"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
@@ -254,5 +259,353 @@ func TestDocumentsDir(t *testing.T) {
 	dir, err := documentsDir()
 	if err != nil || !filepath.IsAbs(dir) {
 		t.Errorf("Documents: %q, %v", dir, err)
+	}
+}
+
+// The log goes next to the exe in a folder of the user's own, else to
+// the app's folder in %LOCALAPPDATA% first.
+func TestLogDirsOf(t *testing.T) {
+	t.Parallel()
+
+	exe := `C:\SkyDemonConnect\SkyDemonConnect.exe`
+	app := `C:\Users\me\AppData\Local\SkyDemonConnect`
+	trusted := func(string) bool { return true }
+	untrusted := func(string) bool { return false }
+
+	for _, tc := range []struct {
+		exe, app string
+		trusted  func(string) bool
+		want     []string
+	}{
+		{exe, app, trusted, []string{`C:\SkyDemonConnect`, app}},
+		{exe, app, untrusted, []string{app, `C:\SkyDemonConnect`}},
+		{"", app, untrusted, []string{app}},
+		{exe, "", untrusted, []string{`C:\SkyDemonConnect`}},
+	} {
+		if got := logDirsOf(tc.exe, tc.app, tc.trusted); !slices.Equal(got, tc.want) {
+			t.Errorf("%q %q: %q, want %q", tc.exe, tc.app, got, tc.want)
+		}
+	}
+
+	// The test's own folder is the user's.
+	if !trustedDir(t.TempDir()) {
+		t.Error("the user's folder isn't trusted")
+	}
+}
+
+// testStart is a startEnv of an exe in a folder of its own, with another
+// copy running for as many looks as others says, which notes what it
+// runs and shows.
+func testStart(t *testing.T, others int, ran *[]string) startEnv {
+	t.Helper()
+
+	runs := func(what string) func(*config, string) int {
+		return func(*config, string) int {
+			*ran = append(*ran, what)
+
+			return 0
+		}
+	}
+
+	return startEnv{
+		exe: filepath.Join(t.TempDir(), "SkyDemonConnect.exe"),
+		alreadyRunning: func() bool {
+			others--
+
+			return others >= 0
+		},
+		elevated:     func() bool { return false },
+		quitOther:    func() bool { return false },
+		openMSFS:     func() msfsProcess { return fakeMSFS{} },
+		show:         func(text string) { *ran = append(*ran, "show: "+text) },
+		finishUpdate: runs("finish"),
+		tray:         runs("tray"),
+		console:      runs("console"),
+	}
+}
+
+// A start waits for another copy to end, a moment, and then runs; with
+// that copy still running it says so and ends. -finish-update doesn't
+// look at the other copy, which is the one that waits for it.
+func TestRunWith(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		others int
+		want   string
+		waited bool
+	}{
+		{"none", nil, 0, "tray", false},
+		{"ends", nil, 2, "tray", true},
+		{"console", []string{"-console"}, 0, "console", false},
+		{"runs", nil, 1000, "show: SkyDemonConnect is already running. " + tray.IconHint, true},
+		{"runs, options", []string{"-name", "x"}, 1000, "show: SkyDemonConnect is already " +
+			"running; quit it to start it with these options. " + tray.IconHint, true},
+		{"finish", []string{"-finish-update"}, 1000, "finish", false},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var ran []string
+
+			c := flags(t, tc.args...)
+			start := time.Now()
+
+			code := runWith(c, testStart(t, tc.others, &ran))
+			if code != 0 || !slices.Equal(ran, []string{tc.want}) ||
+				(time.Since(start) > 0) != tc.waited {
+				t.Errorf("%s: code %d, ran %q after %v", tc.name, code, ran, time.Since(start))
+			}
+		})
+	}
+}
+
+// testTray is a trayEnv of the tests' log folder, whose sim idles, and
+// whose tray runs tray.
+func testTray(t *testing.T, dir string, run func(*tray.Options) error) trayEnv {
+	t.Helper()
+
+	return trayEnv{
+		logDirs:  []string{dir},
+		elevated: func() (bool, error) { return true, nil },
+		givesWay: func(string) (*update.Journal, bool) { return nil, false },
+		recover:  func(string, *log.Logger) (string, atStart) { return "", goOn },
+		start: func(string, []string) (child, error) {
+			t.Error("started a copy")
+
+			return nil, errSim
+		},
+		release: func() {},
+		sim:     idleSim,
+		routes:  func(context.Context, *config, routeLinks, *log.Logger) {},
+		tray:    run,
+		updates: nil,
+	}
+}
+
+// A start logs that it runs as administrator, tells first that the run
+// before stopped unexpectedly, keeping its log, and ends its log with
+// byeLine, letting go of it.
+func TestRunTrayWith(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	writeFiles(t, dir, map[string]string{logName: "2026/12/02 10:00:00 start\npanic: boom\n"})
+
+	var notice string
+
+	conn := testutil.ListenUDP(t)
+	c := flags(t, "-udp", conn.LocalAddr().String())
+
+	code := runTrayWith(c, exe, testTray(t, dir, func(o *tray.Options) error {
+		notice = o.Notice()
+
+		return nil
+	}))
+
+	got := readFile(t, dir, logName)
+	if code != 0 || !strings.Contains(notice, crashLog) ||
+		!strings.Contains(readFile(t, dir, crashLog), "panic: boom") ||
+		!strings.Contains(got, "startup: this copy runs as administrator") ||
+		!strings.HasSuffix(got, " "+byeLine+"\n") {
+		t.Errorf("code %d, notice %q, log:\n%s", code, notice, got)
+	}
+
+	// Closed: the next start moves it aside.
+	err := os.Rename(filepath.Join(dir, logName), filepath.Join(dir, previousLog))
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// A new version that put the old one's files back starts the old one in
+// its place, as it was started, and ends; one started while another
+// copy installs an update ends at once. Neither starts the feed.
+func TestRunTrayHandsOver(t *testing.T) {
+	t.Parallel()
+
+	for _, next := range []atStart{handBack, giveWay} {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "SkyDemonConnect.exe")
+		env := testTray(t, dir, func(*tray.Options) error {
+			t.Error("the tray ran")
+
+			return nil
+		})
+		env.sim = func(context.Context, *log.Logger, simconnect.Handlers) {
+			t.Error("the sim ran")
+		}
+
+		env.recover = func(string, *log.Logger) (string, atStart) { return "", next }
+
+		var started [][]string
+
+		released := false
+		env.release = func() { released = true }
+		env.start = func(path string, args []string) (child, error) {
+			if path != exe {
+				t.Errorf("started %q", path)
+			}
+
+			started = append(started, args)
+
+			// The log is closed: the old version moves it aside.
+			err := os.Rename(filepath.Join(dir, logName), filepath.Join(dir, previousLog))
+			if err != nil {
+				t.Error(err)
+			}
+
+			return &fakeChild{done: make(chan struct{})}, nil
+		}
+
+		code := runTrayWith(flags(t, "-auto", "-no-route"), exe, env)
+
+		want := map[atStart]int{handBack: 1, giveWay: 0}[next]
+		logFile := map[atStart]string{handBack: previousLog, giveWay: logName}[next]
+
+		if code != 0 || len(started) != want || released != (want == 1) ||
+			(want == 1 && !slices.Equal(started[0], []string{"-auto", "-no-route"})) ||
+			!strings.HasSuffix(readFile(t, dir, logFile), " "+byeLine+"\n") {
+			t.Errorf("%v: code %d, started %q, released %v", next, code, started, released)
+		}
+	}
+}
+
+// A new version whose old one doesn't start goes on, with its log open
+// again, which says why.
+func TestRunTrayHandBackFails(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	conn := testutil.ListenUDP(t)
+	c := flags(t, "-udp", conn.LocalAddr().String())
+
+	ran := false
+	env := testTray(t, dir, func(*tray.Options) error {
+		ran = true
+
+		return nil
+	})
+	env.recover = func(string, *log.Logger) (string, atStart) { return "", handBack }
+	env.start = func(string, []string) (child, error) { return nil, errSim }
+
+	code := runTrayWith(c, exe, env)
+
+	got := readFile(t, dir, logName)
+	if code != 0 || !ran || !strings.Contains(got, "the old version didn't start, so this "+
+		"copy goes on: "+errSim.Error()) || !strings.HasSuffix(got, " "+byeLine+"\n") {
+		t.Errorf("code %d, ran %v\n%s", code, ran, got)
+	}
+}
+
+// A copy started while another installs an update ends before it opens
+// the log, which would move the installer's aside: a log of its own says
+// why.
+func TestRunTrayGivesWay(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	writeFiles(t, dir, map[string]string{logName: "the installer's\n"})
+
+	env := testTray(t, dir, func(*tray.Options) error {
+		t.Error("the tray ran")
+
+		return nil
+	})
+	env.givesWay = func(string) (*update.Journal, bool) {
+		return &update.Journal{To: "v1.1.0", Installer: update.Owner{PID: 42, Started: 1}}, true
+	}
+
+	code := runTrayWith(flags(t, "-auto"), exe, env)
+
+	if code != 0 || readFile(t, dir, logName) != "the installer's\n" ||
+		readFile(t, dir, previousLog) != "" ||
+		!strings.Contains(readOwnLog(t, dir), "process 42 installs v1.1.0 right now") {
+		t.Errorf("code %d", code)
+	}
+}
+
+// Before the copy starts again, or the new version of an update, which
+// opens the log anew, this copy lets go of its log, also of the handle
+// the runtime keeps for a panic's stack: else Windows wouldn't let the
+// copy started move it aside.
+func TestRunTrayClosesLog(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	conn := testutil.ListenUDP(t)
+	c := flags(t, "-udp", conn.LocalAddr().String())
+
+	var moved error
+
+	env := testTray(t, dir, func(*tray.Options) error { return nil })
+	env.updates = func(a *appUpdate) {
+		// Quit for an update that is gone by then: started again.
+		a.installing.Store(true)
+		a.release = func() {}
+		a.start = func(string, []string) (child, error) {
+			moved = os.Rename(filepath.Join(dir, logName), filepath.Join(dir, previousLog))
+
+			return &fakeChild{done: make(chan struct{})}, nil
+		}
+	}
+
+	code := runTrayWith(c, exe, env)
+
+	if code != 0 || moved != nil ||
+		!strings.Contains(readFile(t, dir, previousLog), "none to install now") {
+		t.Errorf("code %d, moved: %v\n%s", code, moved, readFile(t, dir, previousLog))
+	}
+}
+
+// closeLogFile lets go of the log, also of the runtime's handle for a
+// panic's stack.
+func TestCloseLogFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	f := openLog(dir).file
+	if f == nil {
+		t.Fatal("no log")
+	}
+
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+
+	closeLogFile(f)
+
+	err := os.Rename(filepath.Join(dir, logName), filepath.Join(dir, previousLog))
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// As Windows ends the session, the log notes it at once, before the
+// window procedure returns, after which Windows may end the process
+// before byeLine: the next start doesn't take that for a crash.
+func TestRunTraySessionEnd(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	conn := testutil.ListenUDP(t)
+	c := flags(t, "-udp", conn.LocalAddr().String())
+
+	var noted bool
+
+	code := runTrayWith(c, exe, testTray(t, dir, func(o *tray.Options) error {
+		o.SessionEnd()
+
+		noted = strings.Contains(readFile(t, dir, logName), " "+sessionEndLine+"\n")
+
+		return nil
+	}))
+
+	if code != 0 || !noted || crashed([]byte(readFile(t, dir, logName))) {
+		t.Errorf("code %d, noted %v\n%s", code, noted, readFile(t, dir, logName))
 	}
 }
