@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,6 +44,35 @@ type routeLinks struct {
 	// which loads it only at its next start, for the tray to say so; nil
 	// for none to tell.
 	installed *atomic.Bool
+	// problem is why the routes don't reach the avionics, for the tray to
+	// tell once; nil for none to tell.
+	problem *routeProblem
+}
+
+// routeProblem is why the routes don't reach the avionics, e.g. as
+// another program took their port, until the tray took it to tell.
+type routeProblem struct {
+	text atomic.Pointer[string]
+}
+
+// set notes text to tell, in place of one not told yet.
+func (p *routeProblem) set(text string) {
+	if p != nil {
+		p.text.Store(&text)
+	}
+}
+
+// take is the problem to tell, "" for none, once.
+func (p *routeProblem) take() string {
+	if p == nil {
+		return ""
+	}
+
+	if text := p.text.Swap(nil); text != nil {
+		return *text
+	}
+
+	return ""
 }
 
 // routeCheck is how often a newly saved route is looked for, for the GTN.
@@ -99,7 +129,37 @@ type routeEnv struct {
 	namer func(*log.Logger) *route.Namer
 	// towns names the routes' towns, nil for none: townNamer's.
 	towns func(*log.Logger) *townNames
+	// token is the one installed with the plugin, see plugin.Token, the
+	// same for every install of a run: runRoutesWith sets it.
+	token string
+	// listening is how the route server listens on addr.
+	listening *listening
+	// tokenWait is how long apart the plugin's token is read again, should
+	// it fail: plugin.TokenWait.
+	tokenWait time.Duration
 }
+
+// listening is how the route server listens, see serveRoutes: with
+// listen, routeserver.Listen for nil, again after retry, telling the port
+// as taken after giveUp.
+type listening struct {
+	listen        func(ctx context.Context, addr string) (net.Listener, error)
+	retry, giveUp time.Duration
+}
+
+// listenRetryGrows is how much longer each wait for the port is than the
+// one before, up to listenMaxWait.
+const listenRetryGrows = 2
+
+const (
+	// listenRetry is how long after the routes' port was found in use it
+	// is listened on again, twice as long each time, up to listenMaxWait,
+	// until listenGiveUp, then every listenSlowWait.
+	listenRetry    = time.Second
+	listenMaxWait  = 10 * time.Second
+	listenGiveUp   = 45 * time.Second
+	listenSlowWait = 30 * time.Second
+)
 
 // runRoutes brings the plugin up to date in each MSFS 2024 installation,
 // serves the route last saved in SkyDemon to it and writes it for the GTN.
@@ -111,6 +171,9 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		check:    pluginCheck,
 		retry:    pluginRetry,
 		exitWait: msfsExitWait,
+
+		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
+		tokenWait: plugin.TokenWait,
 		namer: func(l *log.Logger) *route.Namer {
 			return openAIPNamer(appDir(), os.Getenv, airportsOf(links.forms), l)
 		},
@@ -141,6 +204,8 @@ func runRoutesWith(
 	// start, which a restart of MSFS alone doesn't bring either.
 	var updating atomic.Bool
 
+	env.token = pluginToken(env.installs, env.tokenWait, links.problem, l)
+
 	st := installAtStart(env, links, l)
 	if st.later {
 		updating.Store(true)
@@ -161,6 +226,165 @@ func runRoutesWith(
 
 	l.Printf("route: %s", routesText(dir, pluginOf(len(env.installs) > 0, st), w != nil))
 
+	srv := newRouteServer(dir, c, links, env, st, updating.Load, l)
+
+	// No form opens once the app stops, also from the tray, without the
+	// server serving, e.g. after it couldn't listen.
+	_ = context.AfterFunc(ctx, srv.Stop)
+
+	wg.Go(func() { srv.NameRoutes(ctx) })
+
+	links.forms.setServer(srv)
+
+	if w != nil {
+		wg.Go(func() { srv.Watch(ctx, routeCheck, links.connected, w.SetRoute) })
+	}
+
+	serveRoutes(ctx, srv, &env, links.problem, l)
+
+	// Done by the end, which AfterFunc's call may not be yet.
+	if ctx.Err() != nil {
+		srv.Stop()
+	}
+}
+
+// tokenFailedText is what the tray tells once the plugin's token couldn't
+// be read.
+const tokenFailedText = "Couldn't read the token of SkyDemonConnect's MSFS plugin: the " +
+	"avionics and the EFB app may refuse its routes until MSFS restarts. See " +
+	"SkyDemonConnect.log."
+
+// pluginToken is the token to install the plugin with in installs, see
+// plugin.Token, read again wait apart, and logs whether it was kept. One that couldn't be read
+// is told as a problem: the plugin MSFS runs now may refuse the new one.
+func pluginToken(
+	installs exexml.Installs,
+	wait time.Duration,
+	problem *routeProblem,
+	l *log.Logger,
+) string {
+	token, from, err := plugin.Token(userDirs(installs), wait)
+
+	switch {
+	case err != nil:
+		l.Printf("route: %v; a new token is used, which the plugin MSFS runs now, if any, "+
+			"refuses until MSFS restarts with the plugin updated", err)
+		problem.set(tokenFailedText)
+	case from != "":
+		l.Printf("route: MSFS plugin's token kept from %s", from)
+	case len(installs) > 0:
+		l.Printf("route: MSFS plugin gets a new token")
+	}
+
+	return token
+}
+
+// serveRoutes serves srv on env.addr until ctx is done, listening as
+// listenFor does.
+func serveRoutes(
+	ctx context.Context,
+	srv *routeserver.Server,
+	env *routeEnv,
+	problem *routeProblem,
+	l *log.Logger,
+) {
+	listener := env.listening.listenFor(ctx, env.addr, problem, l)
+	if listener != nil {
+		logServed(srv.Serve(ctx, listener), l)
+	}
+}
+
+// listenFor listens on addr until it can, or ctx is done: nil then, or for
+// another error than the port in use, which it logs. A port in use is
+// listened on again, after lg.retry, then twice as long each time, up to
+// listenMaxWait: Windows may keep it for a while after the copy before
+// quit, while the connections it accepted close, and another program may
+// let go of it later. Only after lg.giveUp of that is it told as taken,
+// and listened on every listenSlowWait from then on.
+func (lg *listening) listenFor(
+	ctx context.Context,
+	addr string,
+	problem *routeProblem,
+	l *log.Logger,
+) net.Listener {
+	listen := lg.listen
+	if listen == nil {
+		listen = routeserver.Listen
+	}
+
+	var inUse portInUse
+
+	for wait := lg.retry; ; wait = nextWait(wait, inUse.told) {
+		listener, err := listen(ctx, addr)
+
+		switch {
+		case err == nil:
+			if !inUse.since.IsZero() {
+				l.Printf("route: listening on %s now", addr)
+			}
+
+			return listener
+		case !addrInUse(err) || ctx.Err() != nil:
+			logServed(err, l)
+
+			return nil
+		}
+
+		inUse.failed(err, lg.giveUp, problem, l)
+
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+	}
+}
+
+// portInUse is since when the routes' port was found in use, and whether
+// that was told as taken.
+type portInUse struct {
+	since time.Time
+	told  bool
+}
+
+// failed notes a listen that found the port in use, as err says: the
+// first is logged, and after giveUp it is told as taken, once.
+func (p *portInUse) failed(err error, giveUp time.Duration, problem *routeProblem, l *log.Logger) {
+	if p.since.IsZero() {
+		p.since = time.Now()
+
+		l.Printf("route: %v; trying again, as the copy before may still hold it "+
+			"for a moment", err)
+	}
+
+	if !p.told && time.Since(p.since) >= giveUp {
+		p.told = true
+
+		portTaken(err, problem, l)
+	}
+}
+
+// nextWait is the wait for the port after wait, once told as taken or not.
+func nextWait(wait time.Duration, told bool) time.Duration {
+	if told {
+		return listenSlowWait
+	}
+
+	return min(listenRetryGrows*wait, listenMaxWait)
+}
+
+// newRouteServer is the route server of the routes in dir, for the plugin
+// installed as st says, updating as updating says, see
+// routeserver.Server.SetUpdating.
+func newRouteServer(
+	dir string,
+	c *config,
+	links routeLinks,
+	env routeEnv,
+	st installState,
+	updating func() bool,
+	l *log.Logger,
+) *routeserver.Server {
 	// The ID tells the plugin MSFS runs to ask for a restart: not when
 	// MSFS may run another package of that name, e.g. a linked one.
 	id := plugin.ID()
@@ -169,7 +393,8 @@ func runRoutesWith(
 	}
 
 	srv := routeserver.New(dir, id, l)
-	srv.SetUpdating(updating.Load)
+	srv.SetUpdating(updating)
+	srv.SetToken(env.token)
 
 	if links.flight != nil {
 		srv.SetFlight(links.flight)
@@ -181,15 +406,8 @@ func runRoutesWith(
 	}
 
 	setNamers(srv, dir, env, l)
-	wg.Go(func() { srv.NameRoutes(ctx) })
 
-	links.forms.setServer(srv)
-
-	if w != nil {
-		wg.Go(func() { srv.Watch(ctx, routeCheck, links.connected, w.SetRoute) })
-	}
-
-	logServed(srv.RunOn(ctx, env.addr), l)
+	return srv
 }
 
 // installAtStart installs or updates the plugin, an update only while
@@ -198,7 +416,7 @@ func runRoutesWith(
 func installAtStart(env routeEnv, links routeLinks, l *log.Logger) installState {
 	running := env.running()
 
-	st := installPlugin(env.installs, l, !running)
+	st := installPluginWith(env.installs, env.token, l, !running)
 	if running && st.installed && links.installed != nil {
 		links.installed.Store(true)
 	}
@@ -253,15 +471,28 @@ func namerOf(env routeEnv, l *log.Logger) *route.Namer {
 	return env.namer(l)
 }
 
+// portTakenText is what the tray tells once another program listens on
+// the routes' port.
+const portTakenText = "Another program uses the routes' port, " + routeserver.Addr +
+	", e.g. another copy of SkyDemonConnect of another Windows user, or Windows keeps it: " +
+	"the avionics and the EFB app get no routes from this copy. SkyDemonConnect takes " +
+	"the port once it is free."
+
+// portTaken logs that another program listens on the routes' port, as
+// err says, and notes it as a problem for the tray.
+func portTaken(err error, problem *routeProblem, l *log.Logger) {
+	// One copy runs per Windows session: another copy is another user's,
+	// if it is one.
+	l.Printf("route: %v; another program listens there, e.g. another copy of "+
+		"SkyDemonConnect of another Windows user, or Windows keeps the port, e.g. "+
+		"for Hyper-V: the avionics get no routes from this copy, only that "+
+		"program's, if any; listening again every %v", err, listenSlowWait)
+	problem.set(portTakenText)
+}
+
 // logServed logs why the route server couldn't serve, if it couldn't.
 func logServed(err error, l *log.Logger) {
-	switch {
-	case addrInUse(err):
-		// Another copy, which serves them already: one copy runs per
-		// Windows session, so most likely another user's.
-		l.Printf("route: %v; another copy of SkyDemonConnect is probably running, "+
-			"e.g. of another Windows user, and serves the routes", err)
-	case err != nil:
+	if err != nil {
 		l.Printf("route: %v", err)
 	}
 }
@@ -384,7 +615,7 @@ func updatePluginLater(
 				continue
 			}
 
-			if !installPlugin(env.installs, l, true).later {
+			if !installPluginWith(env.installs, env.token, l, true).later {
 				updated()
 
 				return
@@ -422,7 +653,7 @@ func updateAtEnd(ctx context.Context, l *log.Logger, env routeEnv, msfsClosed fu
 
 	// Windows may end the session while MSFS is waited for.
 	if gone(env.running, wait, msfsExitPoll, endingOf(ctx)) && !sessionEnding(ctx) {
-		installPlugin(env.installs, l, true)
+		installPluginWith(env.installs, env.token, l, true)
 
 		return
 	}
@@ -472,20 +703,39 @@ type installState struct {
 	later, foreign, ours, unsure, installed bool
 }
 
-// installPlugin installs or, with update, updates the plugin next to
-// each of the exe.xml files, i.e. for each MSFS 2024 installation.
-func installPlugin(installs exexml.Installs, l *log.Logger, update bool) installState {
+// userDirs are the folders of installs' exe.xml files, MSFS's user
+// folders.
+func userDirs(installs exexml.Installs) []string {
 	dirs := make([]string, 0, len(installs))
 	for _, exeXML := range installs {
 		dirs = append(dirs, filepath.Dir(exeXML))
 	}
 
+	return dirs
+}
+
+// installPlugin is installPluginWith the token installed already, else a
+// new one, see plugin.Token, e.g. for -finish-update.
+func installPlugin(installs exexml.Installs, l *log.Logger, update bool) installState {
+	return installPluginWith(installs, pluginToken(installs, plugin.TokenWait, nil, l), l,
+		update)
+}
+
+// installPluginWith installs or, with update, updates the plugin, with
+// token, next to each of the exe.xml files, i.e. for each MSFS 2024
+// installation.
+func installPluginWith(
+	installs exexml.Installs,
+	token string,
+	l *log.Logger,
+	update bool,
+) installState {
 	var (
 		st             installState
 		found, foreign int
 	)
 
-	results := plugin.Install(dirs, version, update)
+	results := plugin.Install(userDirs(installs), version, token, update)
 
 	for _, r := range results {
 		if foundIn(r) {

@@ -56,7 +56,17 @@ Behind this are two parts:
   doesn't ask. Web pages in a browser are
   refused, but any program on the PC, and any MSFS package (on a `coui://`
   page), can read the route and ask to open VATSIM's form or SimBrief's
-  dispatch page, the only pages SkyDemonConnect ever opens. A route
+  dispatch page, the only pages SkyDemonConnect ever opens. Each answer
+  proves to the plugin and the EFB app that it is SkyDemonConnect's, by
+  the token installed with them, see [SECURITY.md](../SECURITY.md): they
+  take no routes from another program answering in its place, nor from
+  a SkyDemonConnect from before the token, which proves nothing, e.g. one
+  run again after an update, and say so; update that copy, or delete the
+  plugin's folder while MSFS and SkyDemonConnect are closed, to go back
+  to the older version. Should another program listen there first, or
+  Windows keep the port, e.g. for Hyper-V, SkyDemonConnect tries again
+  for 45 seconds, then says so in its log and a balloon at the tray
+  icon, and still takes the port once free. A route
   usually only names its aircraft: SkyDemonConnect then reads it from
   SkyDemon's `Aircraft` folder, the file with the same name and
   registration, and again when the aircraft is changed or added there.
@@ -482,8 +492,10 @@ with the engine running, off blocks then when the aircraft last moved off;
 until that takeoff, e.g. after a long hold while taxiing in, the times
 stay those of the flight before.
 
-The page says when SkyDemonConnect isn't answering or answers with an
-error, as the MFD does, and why it has no route, if it says.
+The page says when SkyDemonConnect isn't answering, answers with an
+error, or another program or an older SkyDemonConnect answers in its
+place, whose routes it doesn't take, as the MFD does, and why it has no
+route, if it says.
 
 Known limits of the pilot log:
 

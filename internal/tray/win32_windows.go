@@ -82,8 +82,9 @@ const (
 	nifTip     = 0x04
 	nifInfo    = 0x10
 
-	niifInfo  = 1
-	niifError = 3
+	niifInfo    = 1
+	niifWarning = 2
+	niifError   = 3
 
 	mfString    = 0x000
 	mfGrayed    = 0x001

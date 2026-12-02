@@ -56,6 +56,9 @@
   const VATSIM_URL = "http://127.0.0.1:49080/vatsim";
   const SIMBRIEF_URL = "http://127.0.0.1:49080/simbrief";
   const FILE_HEADER = "Skydemonconnect-File";
+  // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
+  // text, rather than that it was opened a moment ago.
+  const BEING_OPENED = "being opened";
   const BASE_URL = "coui://html_ui/efb_ui/efb_apps/SkyDemonConnect";
   // A tank's name, as SkyDemonConnect tells fuel by without the aircraft's
   // tanks (fuelName in flightplan.go): never a seat.
@@ -369,6 +372,207 @@
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
     }
     return { route: null, reason };
+  }
+
+  /**
+   * What to say of an answer, as fetchWithin gives it, of a
+   * SkyDemonConnect that installed other files than these since MSFS
+   * started, what of them, e.g. "plugin", to be updated: "" for none, also
+   * without an ID, e.g. for a linked package. While an update waits for
+   * MSFS to close, a restart may come too soon for it: quitting doesn't.
+   */
+  function updatedText(resp, what) {
+    const installed = resp.headers.get(PLUGIN_HEADER);
+    if (!installed || installed === PLUGIN_ID) {
+      return "";
+    }
+    return (
+      "SkyDemonConnect was updated: " +
+      (installed === PLUGIN_UPDATING ? "quit" : "restart") +
+      " MSFS to update its " +
+      what
+    );
+  }
+
+  // SkyDemonConnect writes its token here when it installs the package,
+  // and proves with each answer that it is the copy that did: with the
+  // HMAC of the nonce the request carries, keyed with the token, in this
+  // header. Another program listening on its port, e.g. while it doesn't
+  // run, can't, and its answers are refused, as are those of a
+  // SkyDemonConnect from before the token, which proves nothing, e.g. one
+  // run again after an update, which leaves the newer package alone. Left
+  // as it is, in a package SkyDemonConnect didn't install, e.g. a linked
+  // one, nothing is checked.
+  const TOKEN = "@SKYDEMON_CONNECT_TOKEN@";
+  const PROOF_HEADER = "Skydemonconnect-Proof";
+  const NONCE_PARAM = "nonce";
+  const NOT_OURS_TEXT =
+    "Another program or an older SkyDemonConnect answers: routes not taken";
+
+  // SHA-256's round constants.
+  const SHA256_K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+
+  /** x rotated right by n bits, of 32. */
+  function rotr(x, n) {
+    return (x >>> n) | (x << (32 - n));
+  }
+
+  /**
+   * The SHA-256 of bytes, an array of numbers from 0 to 255, as 32 of
+   * them: the sim's browser engine may have no crypto.subtle.
+   */
+  function sha256(bytes) {
+    const h = [
+      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
+      0x1f83d9ab, 0x5be0cd19,
+    ];
+    // Padded to whole blocks of 64 bytes, its length in bits at the end,
+    // in 8 bytes, of which the upper 4 are 0 for any text here.
+    const m = bytes.slice();
+    m.push(0x80);
+    while (m.length % 64 !== 56) {
+      m.push(0);
+    }
+    const bits = bytes.length * 8;
+    m.push(0, 0, 0, 0, bits >>> 24, (bits >>> 16) & 0xff, (bits >>> 8) & 0xff);
+    m.push(bits & 0xff);
+    const w = new Array(64);
+    for (let at = 0; at < m.length; at += 64) {
+      for (let i = 0; i < 16; i++) {
+        const j = at + i * 4;
+        w[i] = (m[j] << 24) | (m[j + 1] << 16) | (m[j + 2] << 8) | m[j + 3];
+      }
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+      }
+      const v = h.slice();
+      for (let i = 0; i < 64; i++) {
+        const e = v[4];
+        const a = v[0];
+        const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & v[5]) ^ (~e & v[6]);
+        const t1 = (v[7] + s1 + ch + SHA256_K[i] + w[i]) | 0;
+        const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & v[1]) ^ (a & v[2]) ^ (v[1] & v[2]);
+        v.pop();
+        v.unshift((t1 + s0 + maj) | 0);
+        v[4] = (v[4] + t1) | 0;
+      }
+      for (let i = 0; i < 8; i++) {
+        h[i] = (h[i] + v[i]) | 0;
+      }
+    }
+    const out = [];
+    for (const x of h) {
+      out.push(x >>> 24, (x >>> 16) & 0xff, (x >>> 8) & 0xff, x & 0xff);
+    }
+    return out;
+  }
+
+  /** The bytes of ASCII text, as tokens and nonces are. */
+  function asciiBytes(s) {
+    const out = [];
+    for (let i = 0; i < s.length; i++) {
+      out.push(s.charCodeAt(i) & 0xff);
+    }
+    return out;
+  }
+
+  /** bytes in lowercase hex. */
+  function hex(bytes) {
+    return bytes.map((b) => (b < 16 ? "0" : "") + b.toString(16)).join("");
+  }
+
+  /** The HMAC-SHA256 of the ASCII text msg, keyed with key, in hex. */
+  function hmacSha256(key, msg) {
+    let k = asciiBytes(key);
+    if (k.length > 64) {
+      k = sha256(k);
+    }
+    while (k.length < 64) {
+      k.push(0);
+    }
+    const inner = sha256(k.map((b) => b ^ 0x36).concat(asciiBytes(msg)));
+    return hex(sha256(k.map((b) => b ^ 0x5c).concat(inner)));
+  }
+
+  /**
+   * A nonce for a request: 16 random bytes in hex, from the sim's crypto
+   * where it has one.
+   */
+  function newNonce() {
+    const bytes = [];
+    const c = window.crypto;
+    if (c && typeof c.getRandomValues === "function") {
+      const a = new Uint8Array(16);
+      c.getRandomValues(a);
+      a.forEach((b) => bytes.push(b));
+    } else {
+      for (let i = 0; i < 16; i++) {
+        bytes.push(Math.floor(Math.random() * 256));
+      }
+    }
+    return hex(bytes);
+  }
+
+  /** url with nonce as its query parameter NONCE_PARAM. */
+  function withNonce(url, nonce) {
+    return url + (url.indexOf("?") < 0 ? "?" : "&") + NONCE_PARAM + "=" + nonce;
+  }
+
+  /**
+   * Whether resp, as fetchWithin gives it, is SkyDemonConnect's answer to
+   * the request with nonce, see TOKEN: always without a token installed.
+   */
+  function proven(resp, nonce) {
+    if (TOKEN === "@SKYDEMON_CONNECT_" + "TOKEN@") {
+      return true;
+    }
+    const proof = resp.headers && resp.headers.get(PROOF_HEADER);
+    return proof === hmacSha256(TOKEN, nonce);
+  }
+
+  /**
+   * Asks SkyDemonConnect at url, with a nonce: { resp }, its answer, ok or
+   * 404, else { e, text }, what failed and what to say, as when it doesn't
+   * answer, answers with an error or without its proof, as another
+   * program or a SkyDemonConnect from before the token does, whose
+   * answer is never read.
+   */
+  async function askServer(url) {
+    const nonce = newNonce();
+    let resp;
+    try {
+      resp = await fetchWithin(withNonce(url, nonce));
+    } catch (e) {
+      return { e, text: NO_ANSWER_TEXT };
+    }
+    if (!proven(resp, nonce)) {
+      return {
+        e: new Error(
+          "HTTP " + resp.status + " without SkyDemonConnect's proof",
+        ),
+        text: NOT_OURS_TEXT,
+      };
+    }
+    if (resp.status !== 404 && !resp.ok) {
+      return { e: new Error("HTTP " + resp.status), text: ERROR_ANSWER_TEXT };
+    }
+    return { resp };
   }
   // ---- end shared: requests ----
 
@@ -1213,29 +1417,46 @@
   }
 
   /**
-   * A route's name in the app's messages, as the route plugin names it:
-   * DEP-DEST by the sim's airports at its first and last point where both
-   * are, see facilitiesOf, else the name of its file.
+   * A route's name in the app's messages, see routeName, by facs, the
+   * sim's facilities at its points, see facilitiesOf: DEP-DEST where its
+   * first and last point are aerodromes the sim has.
    */
-  function routeName(route, facs) {
+  function routeNameOf(route, facs) {
     const last = route.points.length - 1;
     return last > 0 &&
       route.points[0].aerodrome &&
       route.points[last].aerodrome &&
-      facs &&
-      facs[0] &&
-      facs[last]
-      ? ident(facs[0]) + "-" + ident(facs[last])
+      facs
+      ? routeName(route, facs[0], facs[last])
       : route.name;
+  }
+
+  // ---- shared: names ----
+  /**
+   * A route's name on the MFD and in the EFB app's messages: DEP-DEST by
+   * the sim's airports at its first and last point where both are, else
+   * the name of its file.
+   */
+  function routeName(route, departure, destination) {
+    return departure && destination
+      ? ident(departure) + "-" + ident(destination)
+      : route.name;
+  }
+
+  /** n of a thing, e.g. 1 point or 3 points. */
+  function count(n, thing) {
+    return n + " " + thing + (n === 1 ? "" : "s");
   }
 
   /**
    * That MSFS didn't find n points of a route yet, kept as user waypoints
-   * or positions at their place: see facilitiesOf.
+   * or positions at their place, see facilitiesOf: 2 points not found yet,
+   * or with bare, after a count of points, 2 not found yet.
    */
-  function notFoundText(n) {
-    return (n === 1 ? "1 point" : n + " points") + " not found yet";
+  function notFoundText(n, bare) {
+    return (bare ? String(n) : count(n, "point")) + " not found yet";
   }
+  // ---- end shared: names ----
 
   /**
    * The legs as the page lists them, with the time and fuel each takes in
@@ -1783,12 +2004,14 @@
 
     const unplaced = [];
     for (const load of payloads) {
+      // A number, also should the route have none.
+      const amount = Number(load.amount) || 0;
       // A row of seats, split evenly over the row's stations.
       const row = rowOf(load.name, loadsBehind);
       const seats = row ? rowStations(sim, row) : [];
       if (seats.length > 0) {
         for (const s of seats) {
-          s.kg += load.amount / seats.length;
+          s.kg += amount / seats.length;
           s.from.push(load.name);
         }
         continue;
@@ -1813,12 +2036,12 @@
         }
       }
       if (!station) {
-        if (load.amount > 0) {
+        if (amount > 0) {
           unplaced.push(load.name);
         }
         continue;
       }
-      station.kg += load.amount;
+      station.kg += amount;
       station.from.push(load.name);
     }
 
@@ -2390,9 +2613,9 @@
    */
   function toLeg(p, a, b) {
     const k = Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
-    const bx = (b.lon - a.lon) * k;
+    const bx = lonApart(a.lon, b.lon) * k;
     const by = b.lat - a.lat;
-    const px = (p.lon - a.lon) * k;
+    const px = lonApart(a.lon, p.lon) * k;
     const py = p.lat - a.lat;
     const len2 = bx * bx + by * by;
     const along = len2 > 0 ? (px * bx + py * by) / len2 : 1;
@@ -2402,9 +2625,44 @@
     return { nm: Math.sqrt(dx * dx + dy * dy) * 60, along };
   }
 
+  /**
+   * Degrees of longitude from a to b, east positive, the short way, as
+   * rhumbLine goes: over 180° too.
+   */
+  function lonApart(a, b) {
+    const d = (b - a) % 360;
+    return d > 180 ? d - 360 : d < -180 ? d + 360 : d;
+  }
+
   /** Seconds from one UTC time of day to another, over midnight too. */
   function secondsBetween(from, to) {
     return (to - from + SECONDS_PER_DAY) % SECONDS_PER_DAY;
+  }
+
+  // What pilots are told of a failure of the app's own code, rather than
+  // of MSFS's, whose details go to the console.
+  const OWN_ERROR_TEXT = "an error of this app";
+
+  /** e, marked as a failure of the app's own code: see OWN_ERROR_TEXT. */
+  function ownError(e) {
+    const out = e && typeof e === "object" ? e : new Error(String(e));
+    out.own = true;
+    return out;
+  }
+
+  // What pilots are told when reading the aircraft's tanks, stations or
+  // weights failed: MSFS's SimVars, or the app's code working on them.
+  const READ_ERROR_TEXT = "the aircraft couldn't be read";
+
+  /** What fn returns, a failure of it marked as one reading the aircraft. */
+  function reading(fn) {
+    try {
+      return fn();
+    } catch (e) {
+      const out = e && typeof e === "object" ? e : new Error(String(e));
+      out.reading = true;
+      throw out;
+    }
   }
 
   /**
@@ -2425,6 +2683,311 @@
   }
 
   /**
+   * Asks SkyDemonConnect to open VATSIM's flight plan form or SimBrief's
+   * dispatch page, filled in with the newest route, in the PC's browser,
+   * and says what happened, for the app's page.
+   */
+  class FileOpener {
+    constructor() {
+      // canFile: a route to open them with; status says what happened
+      // when one was opened with the route of id. opening holds the
+      // requests to open one running, by their URL.
+      this.canFile = sdk.Subject.create(false);
+      this.status = sdk.Subject.create("");
+      this.id = null;
+      this.opening = new Map();
+    }
+
+    /**
+     * Takes in the newest route, null without: what VATSIM's form or
+     * SimBrief did is of the route it opened with.
+     */
+    take(route) {
+      this.canFile.set(!!route);
+      const id = route ? route.id : null;
+      if (id !== this.id) {
+        this.id = id;
+        this.status.set("");
+      }
+    }
+
+    /**
+     * Asks SkyDemonConnect to open VATSIM's flight plan form, filled in
+     * with the newest route, in the PC's browser: VATSIM has no way to
+     * file from here, the pilot logs in there and files.
+     */
+    fileOnVatsim() {
+      return this.openOnPc(
+        VATSIM_URL,
+        "VATSIM",
+        "log in there, check the plan and file it",
+      );
+    }
+
+    /**
+     * Asks SkyDemonConnect to open SimBrief's dispatch page, filled in
+     * with the newest route, in the PC's browser: the pilot signs in to
+     * their own SimBrief account there and presses Generate.
+     */
+    planInSimBrief() {
+      return this.openOnPc(
+        SIMBRIEF_URL,
+        "SimBrief",
+        "sign in there, check the plan and press Generate",
+      );
+    }
+
+    /**
+     * Asks SkyDemonConnect, at url, to open name's page in the PC's
+     * browser, and says what happened in status, by name, then what
+     * the pilot does there. A tap while it asks for the same route asks
+     * nothing more; one for a newer route asks, its answer saying what
+     * happened, e.g. that the page is being opened.
+     */
+    openOnPc(url, name, then) {
+      const key = url + " " + this.id;
+      const running = this.opening.get(key);
+      if (running) {
+        return running;
+      }
+      const done = () => {
+        this.opening.delete(key);
+      };
+      const opening = this.askToOpen(url, name, then).then(done, done);
+      this.opening.set(key, opening);
+      return opening;
+    }
+
+    /** openOnPc's request, also when it gets no answer: see fetchWithin. */
+    async askToOpen(url, name, then) {
+      // A result for a route since replaced isn't this one's.
+      const id = this.id;
+      const say = (text) => {
+        if (this.id === id) {
+          this.status.set(name + ": " + text);
+        }
+      };
+      say("opening on the PC…");
+      try {
+        const nonce = newNonce();
+        const resp = await fetchWithin(
+          withNonce(url, nonce),
+          { method: "POST", headers: { [FILE_HEADER]: "1" } },
+          OPEN_MS,
+        );
+        if (!proven(resp, nonce)) {
+          console.error(
+            "[SkyDemonConnect] " +
+              name +
+              ": HTTP " +
+              resp.status +
+              " without SkyDemonConnect's proof",
+          );
+          throw pilotError(
+            "another program or an older SkyDemonConnect answers",
+          );
+        }
+        if (resp.status === 429) {
+          // Being opened, or just opened, by a tap before or the tray.
+          const being = (await resp.text()).trim() === BEING_OPENED;
+          say(
+            being
+              ? "being opened in the PC's browser"
+              : "opened a moment ago on the PC; if it didn't come up, try" +
+                  " again in a few seconds",
+          );
+          return;
+        }
+        if (!resp.ok) {
+          // SkyDemonConnect says why, e.g. "no route saved yet".
+          const why = (await resp.text()).trim();
+          console.error("[SkyDemonConnect] " + name + ": HTTP " + resp.status);
+          throw pilotError(why || "SkyDemonConnect refused it");
+        }
+        say("opened in the PC's browser at " + zuluNow() + "; " + then);
+      } catch (e) {
+        say(
+          "not opened (" +
+            pilotText(
+              e,
+              "SkyDemonConnect didn't answer",
+              "no answer in " +
+                OPEN_MS / 60000 +
+                " minutes; if it didn't come up, try again",
+            ) +
+            ")",
+        );
+      }
+    }
+  }
+
+  /**
+   * Loads a route's fuel and payload into the aircraft, reads back what it
+   * holds and says so, with what the aircraft weighs since, for the app's
+   * page. nameOf names a route, notify shows a notification, see
+   * Sender.notify, and flight is the flight of now, see Sender.flight.
+   */
+  class Loader {
+    constructor(nameOf, notify, flight) {
+      this.nameOf = nameOf;
+      this.notify = notify;
+      this.flight = flight;
+      this.status = sdk.Subject.create("");
+      // mass: what the aircraft weighs now, see totalMass, read each
+      // second while weighing: from a load read back until what loading
+      // said goes, or the flight; null else.
+      this.mass = sdk.Subject.create(null);
+      this.weighing = false;
+      // weighFailed: a read of the mass failed while weighing, logged once.
+      this.weighFailed = false;
+      // loading is the load running, null without.
+      this.loading = null;
+    }
+
+    /**
+     * Loads route's fuel and payload into flight, as Load does, unless a
+     * load still runs: a tap while it loads loads nothing more. route is
+     * null without one the page shows.
+     */
+    loadNewest(route, flight) {
+      if (!route || this.loading) {
+        return this.loading || Promise.resolve();
+      }
+      this.say("Loading…");
+      const done = () => {
+        this.loading = null;
+      };
+      const loading = this.loadNow(route, flight).then(done, done);
+      this.loading = loading;
+      return loading;
+    }
+
+    /** Loads route's fuel and payload into flight, the one it is for. */
+    async loadNow(route, flight) {
+      if (!onGround()) {
+        this.say("Fuel and payload can only be loaded on the ground");
+        return;
+      }
+
+      try {
+        const plan = reading(() => loadPlan(route));
+        if (!plan.fuel && plan.stations.length === 0) {
+          this.say(
+            "This aircraft has no tanks or seats to load SkyDemon's into",
+          );
+          return;
+        }
+
+        // The sim's SetSimVarValue answers with a promise, also when it
+        // refuses or takes long: each is logged, and what the aircraft
+        // holds read back all the same, as some may be set.
+        const sets = [];
+        const set = (name, unit, value) => {
+          sets.push(
+            within(
+              Promise.resolve().then(() =>
+                SimVar.SetSimVarValue(name, unit, value),
+              ),
+              SET_MS,
+            ).catch((e) => {
+              console.error(
+                "[SkyDemonConnect] " + name + " not set: " + errorText(e),
+              );
+            }),
+          );
+        };
+        if (plan.fuel) {
+          for (const t of plan.fuel.tanks) {
+            set(t.simvar, "gallons", t.gallons);
+          }
+        }
+        for (const s of plan.stations) {
+          set(
+            "PAYLOAD STATION WEIGHT:" + s.index,
+            "pounds",
+            s.kg * POUNDS_PER_KG,
+          );
+        }
+        await Promise.all(sets);
+
+        await sleep(VERIFY_MS);
+        if (this.flight() !== flight) {
+          this.say("");
+          return;
+        }
+        const loaded = reading(() => loadedText(plan));
+        const name = this.nameOf(route);
+        this.say(loaded.text, true);
+        this.notify(
+          loaded.ok
+            ? "Fuel and payload of " + name + " loaded"
+            : "Fuel and payload of " + name + " only partly loaded",
+          loaded.ok ? "success" : "warning",
+        );
+      } catch (e) {
+        // MSFS's refusals are logged by set and read back: what failed is
+        // reading the aircraft, the plan and what it holds now, or else
+        // the app's own code.
+        const why = pilotText(
+          e,
+          e && e.reading ? READ_ERROR_TEXT : OWN_ERROR_TEXT,
+          "MSFS didn't answer",
+        );
+        this.say("Not loaded (" + why + ")");
+        this.notify("Fuel and payload not loaded (" + why + ")", "error");
+      }
+    }
+
+    /**
+     * Says what loading did, and, if weigh, below it what the aircraft
+     * weighs now, as long as it says so.
+     */
+    say(text, weigh) {
+      this.status.set(text);
+      this.weighing = !!weigh;
+      this.weighFailed = false;
+      this.weigh();
+    }
+
+    /**
+     * Shows what the aircraft weighs now while weighing, in a flight, see
+     * mass: null else, also where the sim says nothing or fails, which is
+     * logged once a load, as it is read each second, and never in Load's
+     * way.
+     */
+    weigh() {
+      let mass = null;
+      try {
+        mass = this.weighing && inFlight() ? totalMass() : null;
+      } catch (e) {
+        this.weighError(e);
+      }
+      // Its showing can fail too, which mustn't make a load seem refused.
+      try {
+        if (JSON.stringify(mass) !== JSON.stringify(this.mass.get())) {
+          this.mass.set(mass);
+        }
+      } catch (e) {
+        this.weighError(e);
+      }
+    }
+
+    /** Logs e, a failure of weigh, once a load. */
+    weighError(e) {
+      if (!this.weighFailed) {
+        this.weighFailed = true;
+        console.error("[SkyDemonConnect] mass: " + errorText(e));
+      }
+    }
+
+    /** Stops weighing, what loading said staying: see weigh. */
+    stopWeighing() {
+      this.weighing = false;
+      this.weigh();
+    }
+  }
+
+  /**
    * Asks SkyDemonConnect for routes, sends them to the avionics and loads
    * their fuel and payload. What it knows is for the app's page.
    */
@@ -2442,22 +3005,20 @@
       // details: the newest route as the page shows it, null without.
       this.details = sdk.Subject.create(null);
       this.canLoad = sdk.Subject.create(false);
-      this.loadStatus = sdk.Subject.create("");
-      // mass: what the aircraft weighs now, see totalMass, read each
-      // second while weighing: from a load read back until what loading
-      // said goes, or the flight; null else.
-      this.mass = sdk.Subject.create(null);
-      this.weighing = false;
-      // weighFailed: a read of the mass failed while weighing, logged once.
-      this.weighFailed = false;
-      // canFile: a route to open VATSIM's form or SimBrief's page with;
-      // fileStatus says what happened when one was opened with the route
-      // of fileId. opening holds the requests to open one running, by
-      // their URL.
-      this.canFile = sdk.Subject.create(false);
-      this.fileStatus = sdk.Subject.create("");
-      this.fileId = null;
-      this.opening = new Map();
+      // loader loads the fuel and payload, and says how it went in
+      // loadStatus, and what the aircraft weighs then in mass.
+      this.loader = new Loader(
+        (route) => this.nameOf(route),
+        (text, style) => this.notify(text, style),
+        () => this.flight,
+      );
+      this.loadStatus = this.loader.status;
+      this.mass = this.loader.mass;
+      // files opens VATSIM's form or SimBrief's page: canFile, whether
+      // there is a route to open them with, and fileStatus, what happened.
+      this.files = new FileOpener();
+      this.canFile = this.files.canFile;
+      this.fileStatus = this.files.status;
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -2517,7 +3078,6 @@
       // sending is done once the avionics are done with the last send,
       // at most after SEND_MS.
       this.sending = Promise.resolve();
-      this.loading = null;
       // flight counts the flights started and left, so that a send or
       // load goes only into the flight it was for.
       this.flight = 0;
@@ -2528,10 +3088,18 @@
       this.tick();
     }
 
-    /** The tracker, each second of a flight; each flight starts over. */
+    /**
+     * The tracker, each second of a flight; each flight starts over. A
+     * flight left ends here, see leaveFlight, also between two polls, which
+     * come every RETRY_MS while SkyDemonConnect doesn't answer: a flight
+     * restarted in between is a new one at the next poll all the same.
+     */
     tick() {
       try {
         if (!inFlight()) {
+          if (!this.away) {
+            this.leaveFlight();
+          }
           if (this.tracking) {
             this.tracking = false;
             this.live.set(null);
@@ -2562,6 +3130,7 @@
       setTimeout(() => this.tick(), TICK_MS);
     }
 
+    // ---- shared: poll ----
     /** Asks for the route, again and again, whatever happens. */
     async poll() {
       let next = POLL_MS;
@@ -2572,6 +3141,7 @@
       }
       setTimeout(() => this.poll(), next);
     }
+    // ---- end shared: poll ----
 
     /** Asks for the route once, in a flight, and returns when to ask again. */
     async pollOnce() {
@@ -2583,21 +3153,24 @@
       }
       if (this.away) {
         this.startFlight();
+        const started = this.flight;
         await sleep(AFTER_START_MS);
-        if (!inFlight()) {
+        // Left meanwhile, also to a flight started since: see tick.
+        if (this.flight !== started || !inFlight()) {
           return POLL_MS;
         }
       }
+      const flight = this.flight;
 
-      let resp;
-      try {
-        resp = await fetchWithin(ROUTE_URL);
-      } catch (e) {
-        return this.down(e, NO_ANSWER_TEXT);
+      const asked = await askServer(ROUTE_URL);
+      // The flight was left meanwhile: the next poll says so.
+      if (this.flight !== flight) {
+        return POLL_MS;
       }
-      if (resp.status !== 404 && !resp.ok) {
-        return this.down(new Error("HTTP " + resp.status), ERROR_ANSWER_TEXT);
+      if (!asked.resp) {
+        return this.down(asked.e, asked.text);
       }
+      const resp = asked.resp;
 
       if (this.failing) {
         this.failing = null;
@@ -2605,15 +3178,10 @@
         console.log("[SkyDemonConnect] connected");
       }
 
-      const installed = resp.headers.get(PLUGIN_HEADER);
-      if (installed && installed !== PLUGIN_ID && !this.warned) {
+      const updated = updatedText(resp, "EFB app as well");
+      if (updated && !this.warned) {
         this.warned = true;
-        this.notify(
-          "SkyDemonConnect was updated: " +
-            (installed === PLUGIN_UPDATING ? "quit" : "restart") +
-            " MSFS to update its EFB app as well",
-          "warning",
-        );
+        this.notify(updated, "warning");
       }
 
       // 404: no route saved yet, or why there is none. An answer that
@@ -2627,7 +3195,7 @@
         return POLL_MS;
       }
       // The flight was left meanwhile: the next poll says so.
-      if (!inFlight()) {
+      if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
       }
       const route = answer.route;
@@ -2650,7 +3218,7 @@
     }
 
     /**
-     * Ends the flight left, see pollOnce: its sends and loads end at their
+     * Ends the flight left, see tick and pollOnce: its sends and loads end at their
      * next step, and the page offers none until the next one starts.
      */
     leaveFlight() {
@@ -2658,13 +3226,15 @@
       this.flight++;
       // What loading said stays, but not the mass: the next flight's
       // aircraft may be another.
-      this.weighing = false;
-      this.weigh();
+      this.loader.stopWeighing();
       this.withdraw();
       this.canSend.set(false);
       this.canLoad.set(false);
       this.canFile.set(false);
       this.status.set("Waiting for the flight to start");
+      // In the next flight, should SkyDemonConnect still not answer, the
+      // page says so again: down says a text only as it changes.
+      this.failing = null;
     }
 
     /**
@@ -2722,13 +3292,7 @@
       this.route = route;
       this.show(route);
       this.showCanLoad();
-      this.canFile.set(!!route);
-      // What VATSIM's form or SimBrief did is of the route it opened with.
-      const fileId = route ? route.id : null;
-      if (fileId !== this.fileId) {
-        this.fileId = fileId;
-        this.fileStatus.set("");
-      }
+      this.files.take(route);
 
       if (avionics) {
         // The G1000, or other avionics, load this route, and the ones
@@ -2904,12 +3468,12 @@
     }
 
     /**
-     * A route's name, see routeName, by its facilities once they are
+     * A route's name, see routeNameOf, by its facilities once they are
      * known, else its file's.
      */
     nameOf(route) {
       const facs = this.facs;
-      return routeName(
+      return routeNameOf(
         route,
         facs.id === route.id && facs.result ? facs.result.facs : null,
       );
@@ -3048,9 +3612,15 @@
         if (!this.stillGoes(route, auto, flight)) {
           return;
         }
+        let sent;
+        try {
+          sent = avionicsRoute(route, facs, idents);
+        } catch (e) {
+          throw ownError(e);
+        }
         const sending = within(
           sdk.FlightPlanRouteManager.getManager().then((manager) =>
-            manager.sendRouteToAvionics(avionicsRoute(route, facs, idents)),
+            manager.sendRouteToAvionics(sent),
           ),
           SEND_MS,
         );
@@ -3077,11 +3647,15 @@
           );
         }
         this.notify(
-          routeName(route, facs) + " sent to the avionics",
+          routeNameOf(route, facs) + " sent to the avionics",
           "success",
         );
       } catch (e) {
-        const why = pilotText(e, "MSFS error", "MSFS didn't answer");
+        const why = pilotText(
+          e,
+          e && e.own ? OWN_ERROR_TEXT : "MSFS error",
+          "MSFS didn't answer",
+        );
         if (this.flight !== flight) {
           console.log(
             "[SkyDemonConnect] " +
@@ -3136,232 +3710,35 @@
       return true;
     }
 
-    /**
-     * Asks SkyDemonConnect to open VATSIM's flight plan form, filled in
-     * with the newest route, in the PC's browser: VATSIM has no way to
-     * file from here, the pilot logs in there and files.
-     */
+    /** Opens VATSIM's flight plan form for the newest route: see FileOpener. */
     fileOnVatsim() {
-      return this.openOnPc(
-        VATSIM_URL,
-        "VATSIM",
-        "log in there, check the plan and file it",
-      );
+      return this.files.fileOnVatsim();
     }
 
-    /**
-     * Asks SkyDemonConnect to open SimBrief's dispatch page, filled in
-     * with the newest route, in the PC's browser: the pilot signs in to
-     * their own SimBrief account there and presses Generate.
-     */
+    /** Opens SimBrief's dispatch page for the newest route: see FileOpener. */
     planInSimBrief() {
-      return this.openOnPc(
-        SIMBRIEF_URL,
-        "SimBrief",
-        "sign in there, check the plan and press Generate",
-      );
-    }
-
-    /**
-     * Asks SkyDemonConnect, at url, to open name's page in the PC's
-     * browser, and says what happened in fileStatus, by name, then what
-     * the pilot does there. A tap while it asks for the same route asks
-     * nothing more; one for a newer route asks, its answer saying what
-     * happened, e.g. that the page is being opened.
-     */
-    openOnPc(url, name, then) {
-      const key = url + " " + this.fileId;
-      const running = this.opening.get(key);
-      if (running) {
-        return running;
-      }
-      const done = () => {
-        this.opening.delete(key);
-      };
-      const opening = this.askToOpen(url, name, then).then(done, done);
-      this.opening.set(key, opening);
-      return opening;
-    }
-
-    /** openOnPc's request, also when it gets no answer: see fetchWithin. */
-    async askToOpen(url, name, then) {
-      // A result for a route since replaced isn't this one's.
-      const id = this.fileId;
-      const say = (text) => {
-        if (this.fileId === id) {
-          this.fileStatus.set(name + ": " + text);
-        }
-      };
-      say("opening on the PC…");
-      try {
-        const resp = await fetchWithin(
-          url,
-          { method: "POST", headers: { [FILE_HEADER]: "1" } },
-          OPEN_MS,
-        );
-        if (resp.status === 429) {
-          // Being opened, or just opened, by a tap before or the tray.
-          const being = (await resp.text()).trim() === "being opened";
-          say(
-            being
-              ? "being opened in the PC's browser"
-              : "opened a moment ago on the PC; if it didn't come up, try" +
-                  " again in a few seconds",
-          );
-          return;
-        }
-        if (!resp.ok) {
-          // SkyDemonConnect says why, e.g. "no route saved yet".
-          const why = (await resp.text()).trim();
-          console.error("[SkyDemonConnect] " + name + ": HTTP " + resp.status);
-          throw pilotError(why || "SkyDemonConnect refused it");
-        }
-        say("opened in the PC's browser at " + zuluNow() + "; " + then);
-      } catch (e) {
-        say(
-          "not opened (" +
-            pilotText(
-              e,
-              "SkyDemonConnect didn't answer",
-              "no answer in " +
-                OPEN_MS / 60000 +
-                " minutes; if it didn't come up, try again",
-            ) +
-            ")",
-        );
-      }
+      return this.files.planInSimBrief();
     }
 
     /**
      * Loads the fuel and payload the page shows, of the newest route, as
-     * Load does: see showCanLoad.
+     * Load does: see showCanLoad and Loader.
      */
     loadNewest() {
       const d = this.details.get();
       const route =
         d && this.route && d.route.id === this.route.id ? d.route : null;
-      // A tap while it loads loads nothing more.
-      if (!route || this.loading) {
-        return this.loading || Promise.resolve();
-      }
-      this.sayLoad("Loading…");
-      const done = () => {
-        this.loading = null;
-      };
-      const loading = this.loadNow(route, this.flight).then(done, done);
-      this.loading = loading;
-      return loading;
+      return this.loader.loadNewest(route, this.flight);
     }
 
-    /** Loads route's fuel and payload into flight, the one it is for. */
-    async loadNow(route, flight) {
-      if (!onGround()) {
-        this.sayLoad("Fuel and payload can only be loaded on the ground");
-        return;
-      }
-
-      try {
-        const plan = loadPlan(route);
-        if (!plan.fuel && plan.stations.length === 0) {
-          this.sayLoad(
-            "This aircraft has no tanks or seats to load SkyDemon's into",
-          );
-          return;
-        }
-
-        // The sim's SetSimVarValue answers with a promise, also when it
-        // refuses or takes long: each is logged, and what the aircraft
-        // holds read back all the same, as some may be set.
-        const sets = [];
-        const set = (name, unit, value) => {
-          sets.push(
-            within(
-              Promise.resolve().then(() =>
-                SimVar.SetSimVarValue(name, unit, value),
-              ),
-              SET_MS,
-            ).catch((e) => {
-              console.error(
-                "[SkyDemonConnect] " + name + " not set: " + errorText(e),
-              );
-            }),
-          );
-        };
-        if (plan.fuel) {
-          for (const t of plan.fuel.tanks) {
-            set(t.simvar, "gallons", t.gallons);
-          }
-        }
-        for (const s of plan.stations) {
-          set(
-            "PAYLOAD STATION WEIGHT:" + s.index,
-            "pounds",
-            s.kg * POUNDS_PER_KG,
-          );
-        }
-        await Promise.all(sets);
-
-        await sleep(VERIFY_MS);
-        if (this.flight !== flight) {
-          this.sayLoad("");
-          return;
-        }
-        const loaded = loadedText(plan);
-        const name = this.nameOf(route);
-        this.sayLoad(loaded.text, true);
-        this.notify(
-          loaded.ok
-            ? "Fuel and payload of " + name + " loaded"
-            : "Fuel and payload of " + name + " only partly loaded",
-          loaded.ok ? "success" : "warning",
-        );
-      } catch (e) {
-        const why = pilotText(e, "MSFS refused them", "MSFS didn't answer");
-        this.sayLoad("Not loaded (" + why + ")");
-        this.notify("Fuel and payload not loaded (" + why + ")", "error");
-      }
-    }
-
-    /**
-     * Says what loading did, and, if weigh, below it what the aircraft
-     * weighs now, as long as it says so.
-     */
+    /** Says what loading did: see Loader.say. */
     sayLoad(text, weigh) {
-      this.loadStatus.set(text);
-      this.weighing = !!weigh;
-      this.weighFailed = false;
-      this.weigh();
+      this.loader.say(text, weigh);
     }
 
-    /**
-     * Shows what the aircraft weighs now while weighing, in a flight, see
-     * mass: null else, also where the sim says nothing or fails, which is
-     * logged once a load, as it is read each second, and never in Load's
-     * way.
-     */
+    /** Shows what the aircraft weighs now: see Loader.weigh. */
     weigh() {
-      let mass = null;
-      try {
-        mass = this.weighing && inFlight() ? totalMass() : null;
-      } catch (e) {
-        this.weighError(e);
-      }
-      // Its showing can fail too, which mustn't make a load seem refused.
-      try {
-        if (JSON.stringify(mass) !== JSON.stringify(this.mass.get())) {
-          this.mass.set(mass);
-        }
-      } catch (e) {
-        this.weighError(e);
-      }
-    }
-
-    /** Logs e, a failure of weigh, once a load. */
-    weighError(e) {
-      if (!this.weighFailed) {
-        this.weighFailed = true;
-        console.error("[SkyDemonConnect] mass: " + errorText(e));
-      }
+      this.loader.weigh();
     }
 
     /** Says what happened to the newest route. */

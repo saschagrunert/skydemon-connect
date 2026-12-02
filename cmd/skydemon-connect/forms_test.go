@@ -307,11 +307,12 @@ var errTestNoAerodrome = errors.New("the route starts at no aerodrome")
 
 // What the tray tells as the route server opens the form, or why not:
 // nothing once opened, that it is being opened or was a moment ago, no
-// browser, or why the route makes no plan.
+// browser, or why the route makes no plan, which the log has too.
 func TestFileNowTexts(t *testing.T) {
 	t.Parallel()
 
-	v := newForms("", testutil.Log(t))
+	l, out := testutil.Logger()
+	v := newForms("", l)
 	v.setServer(routeserver.New(t.TempDir(), "", testutil.Log(t)))
 
 	f := vatsimTray()
@@ -332,5 +333,19 @@ func TestFileNowTexts(t *testing.T) {
 		if got, isErr := v.fileNow(&f); got != tc.want || isErr != tc.isErr {
 			t.Errorf("%v: %q, %v; want %q, %v", tc.err, got, isErr, tc.want, tc.isErr)
 		}
+	}
+
+	if want := "route: No flight plan for VATSIM: the route starts at no aerodrome\n"; out.String() != want {
+		t.Errorf("logged %q, want %q", out.String(), want)
+	}
+
+	// Without SkyDemon's folder, the routes never come.
+	none := newForms("", l)
+	none.noServer()
+	_, _ = none.fileNow(&f)
+
+	if !strings.HasSuffix(out.String(),
+		"route: No flight plan for VATSIM: SkyDemon's Routes folder not found\n") {
+		t.Errorf("logged %q", out.String())
 	}
 }

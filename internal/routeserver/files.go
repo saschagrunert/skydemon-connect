@@ -87,38 +87,39 @@ func (s *Server) newestRoute() *loaded {
 
 // newestLocked is newestRoute, with mu held.
 func (s *Server) newestLocked() *loaded {
-	s.lookedAt = time.Now()
+	src := &s.src
+	src.lookedAt = time.Now()
 
 	f, err := newest(s.dir)
 	if err != nil {
-		if s.err == nil || s.err.Error() != err.Error() {
+		if src.err == nil || src.err.Error() != err.Error() {
 			s.log.Printf("route: %v", err)
 		}
 
-		s.err, s.routes, s.route, s.read, s.aircraft = err, nil, nil, file{}, aircraftState{}
-		s.reason, s.held = s.folderReason(err), nil
+		src.clear(err, s.folderReason(err))
 
 		return nil
 	}
 
 	aircraft, local := s.aircraftNow(), s.localNow()
-	changed := !f.same(s.read) || aircraft != s.aircraft || local != s.localState
+	changed := !f.same(src.read) || aircraft != src.aircraft || local != s.localState
 
 	// A load that failed is retried, less often each time.
 	switch {
 	case changed:
-		s.retryIn, s.localState = retryLoad, local
+		src.retryIn, s.localState = retryLoad, local
 		s.loadLocked(f, true)
-	case s.err != nil && time.Since(s.loadedAt) >= s.retryIn:
-		s.retryIn = min(retryLoadGrows*s.retryIn, maxRetryLoad)
+	case src.err != nil && time.Since(src.loadedAt) >= src.retryIn:
+		src.retryIn = min(retryLoadGrows*src.retryIn, maxRetryLoad)
+
 		s.loadLocked(f, false)
 	}
 
-	if s.route != nil {
+	if src.route != nil {
 		s.chooseLocked()
 	}
 
-	return s.route
+	return src.route
 }
 
 // loadLocked loads the route of f, with mu held. An error is logged when
@@ -126,25 +127,26 @@ func (s *Server) newestLocked() *loaded {
 // retried, only if it is another. A changed f that fails leaves the
 // plugins what they got before until its retry fails too: see held.
 func (s *Server) loadLocked(f file, changed bool) {
-	before := s.err
+	src := &s.src
+	before := src.err
 
-	got := s.shownLocked()
+	got := src.shown()
 
-	s.held = nil
+	src.held = nil
 	skipped := s.readLocked(f)
-	s.aircraft = s.aircraftNow()
-	s.reason = reasonFor(f.path, s.err)
+	src.aircraft = s.aircraftNow()
+	src.reason = reasonFor(f.path, src.err)
 
 	switch {
-	case s.err == nil:
+	case src.err == nil:
 		s.logRoutes(filepath.Base(f.path), skipped)
 		s.nameLocked()
-	case changed || before.Error() != s.err.Error():
-		s.log.Printf("route: %s: %v", filepath.Base(f.path), s.err)
+	case changed || before.Error() != src.err.Error():
+		s.log.Printf("route: %s: %v", filepath.Base(f.path), src.err)
 	}
 
-	if s.err != nil && changed {
-		s.held = &got
+	if src.err != nil && changed {
+		src.held = &got
 	}
 }
 
@@ -152,9 +154,9 @@ func (s *Server) loadLocked(f file, changed bool) {
 // their aircraft, see logAircraft, how many there are of a file of
 // several, and why those skipped were left out.
 func (s *Server) logRoutes(name string, skipped []error) {
-	s.logAircraft(name, s.routes)
+	s.logAircraft(name, s.src.routes)
 
-	if count := s.routes[0].RouteCount; count > 1 {
+	if count := s.src.routes[0].RouteCount; count > 1 {
 		s.log.Printf("route: %s: %d routes, one for each flight, each served from its "+
 			"start, on the ground", name, count)
 	}
@@ -165,28 +167,29 @@ func (s *Server) logRoutes(name string, skipped []error) {
 }
 
 // readLocked reads the routes of f, with their local names, and sets the
-// one to serve first, see firstLocked, with mu held; it returns why the
+// one to serve first, see source.first, with mu held; it returns why the
 // routes left out were left out.
 func (s *Server) readLocked(f file) []error {
 	var skipped []error
 
-	s.read, s.loadedAt = f, time.Now()
-	s.routes, skipped, s.err = load(f.path, s.aircraftDir)
-	s.route = nil
+	src := &s.src
+	src.read, src.loadedAt = f, time.Now()
+	src.routes, skipped, src.err = load(f.path, s.aircraftDir)
+	src.route = nil
 
-	for i, r := range s.routes {
+	for i, r := range src.routes {
 		r.SavedAt = f.mod.UnixMilli()
 
 		if len(s.locals) > 0 {
 			r.local = s.localNames(r.Points)
-			s.routes[i] = withNames(r, nil)
+			src.routes[i] = withNames(r, nil)
 		}
 	}
 
-	if s.err == nil {
-		s.firstLocked()
-		s.good, s.goodRoutes = f, s.routes
-		s.route = s.routes[s.chosen]
+	if src.err == nil {
+		src.first(s.flight)
+		src.good, src.goodRoutes = f, src.routes
+		src.route = src.routes[src.chosen]
 	}
 
 	return skipped
@@ -360,7 +363,8 @@ type aircraftState struct {
 func (s *Server) aircraftNow() aircraftState {
 	var state aircraftState
 
-	if s.route == nil || !s.route.plan.AircraftReferred {
+	r := s.src.route
+	if r == nil || !r.plan.AircraftReferred {
 		return state
 	}
 
@@ -369,8 +373,8 @@ func (s *Server) aircraftNow() aircraftState {
 		state.folder = info.ModTime()
 	}
 
-	if s.route.plan.AircraftFile != "" {
-		info, err := os.Stat(filepath.Join(s.aircraftDir, s.route.plan.AircraftFile))
+	if r.plan.AircraftFile != "" {
+		info, err := os.Stat(filepath.Join(s.aircraftDir, r.plan.AircraftFile))
 		if err == nil {
 			state.file, state.size = info.ModTime(), info.Size()
 		}

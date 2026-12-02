@@ -13,6 +13,7 @@ package plugin
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -29,8 +30,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/saschagrunert/skydemon-connect/internal/charset"
 )
 
 // Name is the package's folder in the Community folder.
@@ -54,6 +53,12 @@ const (
 	// that the plugin can tell SkyDemonConnect which one MSFS loaded.
 	idPlaceholder = "@SKYDEMON_CONNECT_PLUGIN_ID@"
 	idLen         = 16
+	// tokenPlaceholder in the package's files becomes the token when
+	// installed, see Token, by which the plugins tell that an answer is
+	// this copy's, see routeserver.ProofHeader. Left in place, in a
+	// package SkyDemonConnect didn't install, e.g. a linked one, the
+	// plugins check nothing.
+	tokenPlaceholder = "@SKYDEMON_CONNECT_TOKEN@" //nolint:gosec // a placeholder, no credential
 )
 
 var (
@@ -91,7 +96,9 @@ type Result struct {
 
 // Install brings the package up to date in the Community folder named by
 // the UserCfg.opt in each of userDirs, MSFS's user folders (where exe.xml
-// is). version is SkyDemonConnect's, for the package's manifest.
+// is). version is SkyDemonConnect's, for the package's manifest, and token
+// the one to install with it, see Token; "" installs none, and the
+// plugins then check nothing. A package with another token is older.
 //
 // A missing package is always installed. An older one is only replaced
 // with replace: MSFS indexes the packages when it starts, and files changed
@@ -99,11 +106,12 @@ type Result struct {
 // alone and reported as Outdated. A newer one, see newerThan, is never
 // replaced: reported as an error, and as Foreign, as MSFS runs another
 // copy's package. The same files of an older version are older.
-func Install(userDirs []string, version string, replace bool) []Result {
+func Install(userDirs []string, version, token string, replace bool) []Result {
 	out := make([]Result, 0, len(userDirs))
 
 	// Hashed once for all of them: Install runs again on every retry.
 	content, _, filesErr := files()
+	content = withToken(content, token)
 
 	for _, dir := range userDirs {
 		community, err := communityFolder(dir)
@@ -119,7 +127,7 @@ func Install(userDirs []string, version string, replace bool) []Result {
 			continue
 		}
 
-		r := installInto(community, content, version, replace)
+		r := installInto(community, content, version, token, replace)
 		r.Community = community
 		out = append(out, r)
 	}
@@ -136,6 +144,208 @@ func ID() string {
 	}
 
 	return id
+}
+
+// tokenRE is a token as Token makes them.
+var tokenRE = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// Token is the token to install with the package, see tokenPlaceholder,
+// and the package it was kept from, "" for a new one: the token
+// SkyDemonConnect's package holds already in the Community folder named
+// by the UserCfg.opt in each of userDirs, the first found, so that it
+// stays the same across starts and updates, else a new one, at random.
+// The Community folder is in the user's profile, unless MSFS was told to
+// keep its packages elsewhere: other Windows users can't read it there.
+//
+// A package of ours, or one that may be, that can't be read is read again
+// a few times, wait apart, e.g. TokenWait: should none hold a token then,
+// err says why, with a new token, which a plugin MSFS runs now, with the
+// old one, refuses.
+func Token(userDirs []string, wait time.Duration) (string, string, error) {
+	return tokenOf(userDirs, tokenTries, wait)
+}
+
+// tokenTries is how often Token reads the packages at most, TokenWait
+// apart: a package may be held for a moment, e.g. by a virus scanner.
+const (
+	tokenTries = 3
+	TokenWait  = 500 * time.Millisecond
+)
+
+// tokenOf is Token, reading the packages tries times at most, waiting
+// wait in between.
+func tokenOf(userDirs []string, tries int, wait time.Duration) (string, string, error) {
+	var err error
+
+	for try := range tries {
+		if try > 0 {
+			time.Sleep(wait)
+		}
+
+		var token, from string
+
+		token, from, err = keptToken(userDirs)
+
+		switch {
+		case token != "":
+			return token, from, nil
+		case err == nil:
+			return newToken(), "", nil
+		}
+	}
+
+	return newToken(), "", fmt.Errorf("MSFS plugin's token: %w", err)
+}
+
+// keptToken is the token of the first package of ours of userDirs that
+// holds one, and that package's folder, "" for none, and should none hold
+// one, why packages that may hold one couldn't be read.
+func keptToken(userDirs []string) (string, string, error) {
+	var errs []error
+
+	for _, dir := range userDirs {
+		token, target, err := tokenIn(dir)
+
+		switch {
+		case token != "":
+			return token, target, nil
+		case err != nil:
+			errs = append(errs, err)
+		}
+	}
+
+	return "", "", errors.Join(errs...)
+}
+
+// tokenIn is the token of SkyDemonConnect's package in the Community
+// folder that the UserCfg.opt in dir names, "" for none, with the
+// package's folder, or why it couldn't be read: see ourPackage and
+// stampedToken.
+func tokenIn(dir string) (string, string, error) {
+	target, err := ourPackage(dir)
+	if target == "" || err != nil {
+		return "", "", err
+	}
+
+	token, err := stampedToken(target)
+	if token == "" || err != nil {
+		return "", "", err
+	}
+
+	return token, target, nil
+}
+
+// ourPackage is the folder of SkyDemonConnect's package in the Community
+// folder that the UserCfg.opt in dir names, "" for none: not there, a
+// link or another's; or why it couldn't be told.
+func ourPackage(dir string) (string, error) {
+	community, err := knownCommunity(dir)
+	if community == "" || err != nil {
+		return "", err
+	}
+
+	target := filepath.Join(community, Name)
+
+	info, err := os.Lstat(target)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("package: %w", err)
+	case !info.IsDir():
+		return "", nil
+	}
+
+	ours, err := isOurs(target)
+	if !ours || err != nil {
+		return "", err
+	}
+
+	return target, nil
+}
+
+// isOurs reports whether the package in target is SkyDemonConnect's, by
+// its manifest, else, without one or with one that isn't JSON, by its
+// plugin list, as Install tells; or why its manifest couldn't be read.
+func isOurs(target string) (bool, error) {
+	man, err := readManifest(target)
+	if err == nil {
+		return man.Creator == creator, nil
+	}
+
+	_, unread := errors.AsType[*fs.PathError](err)
+	if unread && !errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("%s: %w", target, err)
+	}
+
+	return hasPlugins(target), nil
+}
+
+// knownCommunity is communityFolder, "" without UserCfg.opt or a packages
+// folder it names, which Install tells of.
+func knownCommunity(dir string) (string, error) {
+	community, err := communityFolder(dir)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNoPackagesPath) ||
+		errors.Is(err, errNotAbsolute) {
+		return "", nil
+	}
+
+	return community, err
+}
+
+// stampedToken is the token the stamp of the package in target says, ""
+// for none: of an older SkyDemonConnect, without a token or a stamp, or
+// one that isn't one; or why the stamp couldn't be read.
+func stampedToken(target string) (string, error) {
+	file := filepath.Join(target, stampName)
+
+	b, err := os.ReadFile(file)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("stamp: %w", err)
+	}
+
+	var st stamp
+
+	err = json.Unmarshal(b, &st)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", file, err)
+	}
+
+	if !tokenRE.MatchString(st.Token) {
+		return "", nil
+	}
+
+	return st.Token, nil
+}
+
+// newToken is a new token, of 16 random bytes in hex.
+func newToken() string {
+	b := make([]byte, tokenBytes)
+	_, _ = rand.Read(b) // never fails
+
+	return hex.EncodeToString(b)
+}
+
+const tokenBytes = 16
+
+// withToken is content with token in place of tokenPlaceholder, content
+// itself for "" or another than Token makes.
+func withToken(content map[string][]byte, token string) map[string][]byte {
+	if !tokenRE.MatchString(token) {
+		return content
+	}
+
+	out := make(map[string][]byte, len(content))
+	for name, b := range content {
+		out[name] = bytes.ReplaceAll(b, []byte(tokenPlaceholder), []byte(token))
+	}
+
+	return out
 }
 
 // communityFolder is the Community folder below the packages folder that
@@ -156,10 +366,10 @@ func communityFolder(dir string) (string, error) {
 		}
 
 		// A folder below a user name such as Jürgen may be written in the
-		// ANSI code page rather than UTF-8.
+		// system's ANSI code page rather than UTF-8.
 		packages := match[1]
 		if !utf8.ValidString(packages) {
-			packages = charset.Decode1252([]byte(packages))
+			packages = decodeANSI([]byte(packages))
 		}
 
 		community := filepath.Join(packages, "Community")
@@ -222,11 +432,12 @@ func files() (map[string][]byte, string, error) {
 // are there, a newer version of them, or, without update, any package of
 // ours. A changed package is written next to the old one and then swapped
 // in, so that MSFS never sees half of it. content is the package's files,
-// as files returns them, stamped with version: see stamp.
+// as files returns them with token in them, stamped with version and token:
+// see stamp.
 func installInto(
 	community string,
 	content map[string][]byte,
-	version string,
+	version, token string,
 	update bool,
 ) Result {
 	var r Result
@@ -258,7 +469,7 @@ func installInto(
 	case state == older && !update:
 		r.Outdated = true
 	default:
-		r.Changed, r.Err = true, replace(community, target, stamped(content, version),
+		r.Changed, r.Err = true, replace(community, target, stamped(content, version, token),
 			version, os.Rename)
 	}
 

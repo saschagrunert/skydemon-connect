@@ -228,7 +228,7 @@ func (s *Server) withKept(r *loaded) *loaded {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.route == nil || s.route.ID != r.ID {
+	if s.src.route == nil || s.src.route.ID != r.ID {
 		return r
 	}
 
@@ -239,9 +239,9 @@ func (s *Server) withKept(r *loaded) *loaded {
 		}
 	}
 
-	s.route = withNames(s.route, s.namesLocked(r.ID))
+	s.src.route = withNames(s.src.route, s.namesLocked(r.ID))
 
-	return s.route
+	return s.src.route
 }
 
 // namesLocked are the names of the route of ID id, of the namers that
@@ -272,8 +272,8 @@ func (s *Server) namesLocked(id string) []route.Name {
 // hands it to each namer's naming, in place of one waiting, unless it
 // got all of that namer's or is being named by it; with mu held.
 func (s *Server) nameLocked() {
-	id := s.route.ID
-	s.route = withNames(s.route, s.namesLocked(id))
+	id := s.src.route.ID
+	s.src.route = withNames(s.src.route, s.namesLocked(id))
 
 	for _, n := range s.namings {
 		if (n.named.id == id && n.named.done) || n.naming == id {
@@ -288,7 +288,7 @@ func (s *Server) nameLocked() {
 		}
 
 		select {
-		case n.toName <- s.route:
+		case n.toName <- s.src.route:
 		default:
 		}
 	}
@@ -302,11 +302,11 @@ func (s *Server) setNames(n *naming, id string, names []route.Name, done bool) b
 	defer s.mu.Unlock()
 
 	n.named = namedRoute{id: id, names: names, done: done}
-	if s.route == nil || s.route.ID != id {
+	if s.src.route == nil || s.src.route.ID != id {
 		return false
 	}
 
-	s.route = withNames(s.route, s.namesLocked(id))
+	s.src.route = withNames(s.src.route, s.namesLocked(id))
 
 	return true
 }

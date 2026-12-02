@@ -17,16 +17,18 @@ import (
 const stampName = "skydemon-connect.json"
 
 // stamp is what stampName holds: SkyDemonConnect's version, e.g.
-// v1.3.0-rc.1.
+// v1.3.0-rc.1, and the token installed with the package, see Token, which
+// an older SkyDemonConnect didn't install.
 type stamp struct {
 	Version string `json:"version"`
+	Token   string `json:"token,omitempty"`
 }
 
-// stamped is content with its stamp, of version, to install.
-func stamped(content map[string][]byte, version string) map[string][]byte {
+// stamped is content with its stamp, of version and token, to install.
+func stamped(content map[string][]byte, version, token string) map[string][]byte {
 	out := maps.Clone(content)
 
-	b, err := json.Marshal(stamp{Version: version})
+	b, err := json.Marshal(stamp{Version: version, Token: token})
 	if err == nil { // a string always is
 		out[stampName] = append(b, '\n')
 	}
@@ -41,7 +43,7 @@ func readStamp(dir string) stamp {
 
 	b, err := os.ReadFile(filepath.Join(dir, stampName))
 	if err == nil && json.Unmarshal(b, &s) != nil {
-		s = stamp{Version: ""}
+		s = stamp{Version: "", Token: ""}
 	}
 
 	return s

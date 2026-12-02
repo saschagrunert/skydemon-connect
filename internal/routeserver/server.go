@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -114,9 +115,6 @@ func avionicsName(client string) string {
 // as asking: longer than it waits between requests, which a test checks.
 const G1000Fresh = 15 * time.Second
 
-// maxRefused is how many refused origins are logged.
-const maxRefused = 5
-
 // Server serves the newest route of a folder.
 type Server struct {
 	log *log.Logger
@@ -124,77 +122,37 @@ type Server struct {
 	// aircraftDir is SkyDemon's folder of aircraft, see AircraftFolder,
 	// for a route that only refers to its aircraft.
 	aircraftDir string
-	// host is the address requests must name: Addr, or where RunOn
+	// host is the address requests must name: Addr, or where Serve
 	// listens. Set before serving, read only after.
 	host string
 	// plugin is the ID of the plugin installed, updating SetUpdating's,
-	// nil without.
+	// nil without, and token SetToken's.
 	plugin   string
 	updating func() bool
+	token    string
 	// defaultDir: dir is SkyDemon's own, see SetDefaultFolder.
 	defaultDir bool
-	// writeTimeout is RunOn's, see the constant; shorter in tests.
+	// writeTimeout is Serve's, see the constant; shorter in tests.
 	writeTimeout time.Duration
 	// airports and open are SetForms', nil without.
 	airports func() []position.Airport
 	open     func(string) error
 	// flight is SetFlight's, nil without.
 	flight func() (position.Flight, bool)
+	// stopping is set once Serve is told to stop: no form opens after it.
+	stopping atomic.Bool
+	// once logs what is logged once, and forms limits how often the forms
+	// open; each has a lock of its own.
+	once  logOnce
+	forms formLimiter
 
 	mu sync.Mutex
-	// read is the file route, or err, is from, and aircraft the state
-	// of its aircraft's file then. lookedAt is when the folder was last
-	// looked at for it, loadedAt when read was, and retryIn when read is
-	// read again after an error.
-	read     file
-	aircraft aircraftState
-	// routes are those of the file read, in its order, nil without; route
-	// is the one of them served, routes[chosen], with the names that came,
-	// chosen since chosenAt: see choose.
-	routes   []*loaded
-	route    *loaded
-	chosen   int
-	chosenAt time.Time
-	// follows is the ID of the route that route follows, "" for none: see
-	// route.Route.Follows and chooseLocked.
-	follows string
-	// edited is whether the route served, flown, was saved anew changed
-	// where it ends, before the next one was chosen: that one then
-	// follows none, see onGroundAgainLocked.
-	edited   bool
-	err      error
-	lookedAt time.Time
-	loadedAt time.Time
-	retryIn  time.Duration
-
-	// good is the file last read without an error, and goodRoutes its
-	// routes, of which chosen is served, or was before an error: a file
-	// saved anew is told from them, also after a load or the folder failed
-	// meanwhile, see firstLocked.
-	good       file
-	goodRoutes []*loaded
-
-	// reason is why there is no route, for the plugins, "" with one or
-	// none saved yet: see reasonFor.
-	reason string
-	// held is what the plugins got before the newest file changed and
-	// couldn't be loaded, nil otherwise: they get it until the file's
-	// first retry fails too, as SkyDemon may still have been writing it.
-	held *shown
-	// served is the ID last served to each client, logged once.
-	served map[string]string
-	// refused are the origins logged as refused.
-	refused map[string]bool
-	// otherPlugin is whether another plugin was logged.
-	otherPlugin bool
-	// asked are the clients that asked, logged once.
-	asked map[string]bool
+	// src is the route file read and the route of it served.
+	src source
 	// avionicsAt is when the route plugin asked last, and avionics from
 	// which avionics, as G1000Header names them.
 	avionicsAt time.Time
 	avionics   string
-	// opened is when each form last opened, by its form.
-	opened map[form]openState
 	// namings are NameRoutes', one for each of SetNamer's namers, in
 	// their order, and locals SetLocalNamer's, with localState the state
 	// of what they named the route read by, see localNow.
@@ -221,33 +179,69 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		host:         Addr,
 		plugin:       plugin,
 		writeTimeout: writeTimeout,
-		served:       map[string]string{},
-		refused:      map[string]bool{},
-		asked:        map[string]bool{},
-		opened:       map[form]openState{},
+		once:         newLogOnce(),
+		forms:        formLimiter{opened: map[form]openState{}},
 	}
 }
 
-// RunOn serves on addr until ctx is done, e.g. on 127.0.0.1:0 in tests.
+// RunOn serves on addr until ctx is done, see Listen and Serve.
 func (s *Server) RunOn(ctx context.Context, addr string) error {
+	listener, err := Listen(ctx, addr)
+	if err != nil {
+		return err
+	}
+
+	return s.Serve(ctx, listener)
+}
+
+// Listen listens on addr for Serve. On Windows, a listener on 127.0.0.1
+// keeps other users' programs from listening there too, also with
+// SO_REUSEADDR; SO_EXCLUSIVEADDRUSE, which would keep the port from this
+// copy's next start until connections the one before accepted are gone,
+// isn't needed.
+func Listen(ctx context.Context, addr string) (net.Listener, error) {
 	lc := net.ListenConfig{}
 
 	listener, err := lc.Listen(ctx, "tcp", addr)
 	if err != nil {
-		return fmt.Errorf("listen on %s: %w", addr, err)
+		return nil, fmt.Errorf("listen on %s: %w", addr, err)
 	}
 
+	return listener, nil
+}
+
+// Serve serves on listener, e.g. one on 127.0.0.1:0 in tests, until ctx
+// is done, and returns once the answers being given are done, for up to
+// shutdownFor; then their connections are closed. No form opens once ctx
+// is done, so that none opens after the app said goodbye, or while an
+// update replaces its files.
+func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	s.host = listener.Addr().String()
 
 	srv := s.httpServer()
+	served := make(chan struct{})
 
-	go func() {
-		<-ctx.Done()
+	var wg sync.WaitGroup
 
-		_ = srv.Close()
-	}()
+	// Also should Serve fail, e.g. as the listener does: the answers being
+	// given are waited for then too.
+	wg.Go(func() {
+		select {
+		case <-ctx.Done():
+		case <-served:
+		}
 
-	err = srv.Serve(listener)
+		s.Stop()
+		shutdown(context.WithoutCancel(ctx), srv)
+	})
+
+	err := srv.Serve(listener)
+
+	// Serve returns at once as Shutdown starts, which waits for the
+	// answers.
+	close(served)
+	wg.Wait()
+
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)
 	}
@@ -255,10 +249,34 @@ func (s *Server) RunOn(ctx context.Context, addr string) error {
 	return nil
 }
 
+// Stop lets no more forms open, see OpenVATSIM, as Serve does as it stops:
+// also for a server that never served, e.g. as the port was taken, which
+// the tray still asks.
+func (s *Server) Stop() { s.stopping.Store(true) }
+
+// shutdownFor is how long Serve waits for the answers being given as it
+// stops, e.g. to the EFB's request to open a form while the browser
+// starts: well within the app's wait for the routes at its end.
+const shutdownFor = 3 * time.Second
+
+// shutdown stops srv, waiting for its answers for up to shutdownFor, then
+// closing their connections; ctx is for its values, not done.
+func shutdown(ctx context.Context, srv *http.Server) {
+	ctx, cancel := context.WithTimeout(ctx, shutdownFor)
+	defer cancel()
+
+	if srv.Shutdown(ctx) != nil {
+		_ = srv.Close()
+	}
+}
+
 // ServeHTTP answers GET /route with the newest route, 404 without one,
 // see notFound, and POST /vatsim and /simbrief, see FileHeader; 403 to a
 // web page: see accept. A request with a body, which none has, gets 400.
+// Each answer to a request with a nonce carries ProofHeader.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.prove(w, r)
+
 	// The server has no read timeout, which would cut /vatsim's answer
 	// short: a body declared but never sent would hold the connection
 	// until shutdown, as the server reads what is left of a body after the
@@ -412,7 +430,8 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 // logRefused.
 func (s *Server) allowOrigin(w http.ResponseWriter, origin string) bool {
 	if allowSim(w, origin) {
-		w.Header().Set("Access-Control-Expose-Headers", PluginHeader+", "+G1000Header)
+		w.Header().Set("Access-Control-Expose-Headers",
+			PluginHeader+", "+G1000Header+", "+ProofHeader)
 
 		return true
 	}
@@ -429,11 +448,7 @@ func (s *Server) allowOrigin(w http.ResponseWriter, origin string) bool {
 // logRefused logs a refused origin once, the first few of them: should
 // the sim's ever change, the log tells.
 func (s *Server) logRefused(origin string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if !s.refused[origin] && len(s.refused) < maxRefused {
-		s.refused[origin] = true
+	if s.once.refusedFirst(origin) {
 		s.log.Printf("route: refused a request from %q, not the sim", origin)
 	}
 }
@@ -474,13 +489,12 @@ func (s *Server) pluginHeader(id string) string {
 // avionics, and returns, for the EFB, G1000Header's value for the
 // avionics that ask for routes, "" for none.
 func (s *Server) fromPlugin(client, id, origin string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if !s.asked[client] {
-		s.asked[client] = true
+	if s.once.askedFirst(client) {
 		s.log.Printf("route: %s asked for the first time, from origin %q", client, origin)
 	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	now := time.Now()
 	avionics := ""
@@ -493,9 +507,7 @@ func (s *Server) fromPlugin(client, id, origin string) string {
 	}
 
 	// Without an ID, e.g. with a linked package, there is nothing to tell.
-	if s.plugin != "" && id != s.plugin && !s.otherPlugin {
-		s.otherPlugin = true
-
+	if s.plugin != "" && id != s.plugin && s.once.otherPluginFirst() {
 		if s.pluginHeader(id) == PluginUpdating {
 			s.log.Printf("route: MSFS runs an older plugin, which is updated once " +
 				"MSFS has closed; MSFS loads the new one at its next start")
@@ -516,24 +528,13 @@ func (s *Server) current(client string) shown {
 
 	s.newestLocked()
 
-	got := s.shownLocked()
-	if got.route != nil && got.route.ID != s.served[client] {
-		s.served[client] = got.route.ID
+	got := s.src.shown()
+	if got.route != nil && s.once.servedFirst(client, got.route.ID) {
 		s.log.Printf("route: %q, %d points, for %s",
 			got.route.Title(), len(got.route.Points), client)
 	}
 
 	return got
-}
-
-// shownLocked is the route the plugins get, nil without one, and why
-// not: the route read, else held's; with mu held.
-func (s *Server) shownLocked() shown {
-	if s.held != nil {
-		return *s.held
-	}
-
-	return shown{route: s.route, reason: s.reason, follows: s.follows}
 }
 
 // cachedRoute is the route looked up last, nil without one, and why not,
@@ -542,9 +543,9 @@ func (s *Server) cachedRoute() shown {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.lookedAt.IsZero() || time.Since(s.lookedAt) >= cacheFor {
+	if s.src.lookedAt.IsZero() || time.Since(s.src.lookedAt) >= cacheFor {
 		s.newestLocked()
 	}
 
-	return s.shownLocked()
+	return s.src.shown()
 }

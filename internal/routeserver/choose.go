@@ -31,7 +31,7 @@ const stopFor = 20 * time.Second
 
 // SetFlight lets the server tell which route of a file of several the
 // aircraft flies by where the sim's aircraft is, as flight says, with
-// whether there is a flight: see choose and firstLocked. Without, the
+// whether there is a flight: see choose and source.first. Without, the
 // first is served. Call it before serving.
 func (s *Server) SetFlight(flight func() (position.Flight, bool)) {
 	s.mu.Lock()
@@ -143,77 +143,82 @@ func atEnd(r *loaded, s position.Sample) bool {
 func nearStart(m float64) bool { return m <= NearStartNM*position.MetersPerNM }
 
 // chooseLocked serves the route of the file read the aircraft flies, see
-// choose, with mu held, and logs a change. The next one after the route
-// flown follows it, see route.Route.Follows, unless that was saved anew
-// changed, see edited; any other follows none.
+// source.choose, with mu held, and logs a change.
 func (s *Server) chooseLocked() {
-	if len(s.routes) < 2 || s.flight == nil {
+	if len(s.src.routes) < 2 || s.flight == nil {
 		return
 	}
 
 	f, ok := s.flight()
-
-	i, next := choose(s.routes, s.chosen, s.chosenAt, f, ok)
-	if i == s.chosen {
+	if !s.src.choose(f, ok) {
 		return
 	}
 
-	s.follows = ""
-	if next && !s.edited {
-		s.follows = s.route.ID
-	}
-
-	s.chosen, s.chosenAt, s.edited = i, time.Now(), false
-	s.route = s.routes[i]
-
 	s.log.Printf("route: %s, as the aircraft is on the ground at its start",
-		inFile(filepath.Base(s.read.path), &s.route.Route))
+		inFile(filepath.Base(s.src.read.path), &s.src.route.Route))
 	s.nameLocked()
 }
 
-// firstLocked sets the route to serve first of those just read, and
-// since when, with mu held. The file read again unchanged, as its
-// aircraft or what the local namers name by changed, keeps the route
-// served; so does one read again after a failed load or folder. Saved
-// anew, the first route is served, as for a new file, choose then telling
-// another by the aircraft's position; but see savedAgainLocked. It
-// follows none: the route served follows the one before only as
-// chooseLocked chose it, and as savedAgainLocked does at the end of the
-// route flown.
-func (s *Server) firstLocked() {
-	if s.good.same(s.read) && len(s.goodRoutes) == len(s.routes) {
+// choose serves the route the aircraft flies in flight f, ok if there is
+// one, see choose, and reports whether that is another. The next one
+// after the route flown follows it, see route.Route.Follows, unless that
+// was saved anew changed, see edited; any other follows none.
+func (src *source) choose(f position.Flight, ok bool) bool {
+	i, next := choose(src.routes, src.chosen, src.chosenAt, f, ok)
+	if i == src.chosen {
+		return false
+	}
+
+	src.follows = ""
+	if next && !src.edited {
+		src.follows = src.route.ID
+	}
+
+	src.chosen, src.chosenAt, src.edited = i, time.Now(), false
+	src.route = src.routes[i]
+
+	return true
+}
+
+// first sets the route to serve first of those just read, and since
+// when, the aircraft where flight, nil for none, says it is. The file
+// read again unchanged, as its aircraft or what the local namers name by
+// changed, keeps the route served; so does one read again after a failed
+// load or folder. Saved anew, the first route is served, as for a new
+// file, choose then telling another by the aircraft's position; but see
+// savedAgain. It follows none: the route served follows the one before
+// only as choose chose it, and as savedAgain does at the end of the route
+// flown.
+func (src *source) first(flight func() (position.Flight, bool)) {
+	if src.good.same(src.read) && len(src.goodRoutes) == len(src.routes) {
 		return
 	}
 
-	was, since := s.chosen, s.chosenAt
-	s.chosen, s.chosenAt, s.follows, s.edited = 0, time.Now(), "", false
+	was, since := src.chosen, src.chosenAt
+	src.chosen, src.chosenAt, src.follows, src.edited = 0, time.Now(), "", false
 
-	if s.good.path == s.read.path && was < len(s.goodRoutes) && s.flight != nil {
-		s.savedAgainLocked(s.goodRoutes[was], was, since)
+	if src.good.path == src.read.path && was < len(src.goodRoutes) && flight != nil {
+		if f, ok := flight(); ok {
+			src.savedAgain(f, src.goodRoutes[was], was, since)
+		}
 	}
 }
 
-// savedAgainLocked serves the route of the file saved anew like flown,
-// the one served of it before, at index was since since, see like, with
-// mu held: in flight, e.g. with a stop added before it; on the ground
+// savedAgain serves the route of the file saved anew like flown, the one
+// served of it before, at index was since since, see like, the aircraft
+// in flight f: in flight, e.g. with a stop added before it; on the ground
 // where it starts, e.g. circuits from A and a flight from A, the second
 // changed; and where it ends once flown since, e.g. back at A after a
 // round trip, still flown, unless the next route starts there, as choose
-// has it. Elsewhere on the ground the route the
-// aircraft is at is chosen at once, see choose, also in the Esc menu, by
-// the last position, so that the route served doesn't change as the
-// flight goes on.
-func (s *Server) savedAgainLocked(flown *loaded, was int, since time.Time) {
-	f, ok := s.flight()
-	if !ok {
-		return
-	}
-
-	i, alike := like(s.routes, flown, was)
+// has it. Elsewhere on the ground the route the aircraft is at is chosen
+// at once, see choose, also in the Esc menu, by the last position, so
+// that the route served doesn't change as the flight goes on.
+func (src *source) savedAgain(f position.Flight, flown *loaded, was int, since time.Time) {
+	i, alike := like(src.routes, flown, was)
 
 	if !f.Sample.OnGround {
 		if alike {
-			s.chosen = i
+			src.chosen = i
 		}
 
 		return
@@ -221,32 +226,32 @@ func (s *Server) savedAgainLocked(flown *loaded, was int, since time.Time) {
 
 	// By the last position, also in the Esc menu.
 	f.Live = true
-	s.onGroundAgainLocked(f, flown, i, alike, since)
+	src.onGroundAgain(f, flown, i, alike, since)
 }
 
-// onGroundAgainLocked is savedAgainLocked on the ground, in f, i the
-// route like flown, the one served before since since, if alike.
-func (s *Server) onGroundAgainLocked(
+// onGroundAgain is savedAgain on the ground, in f, i the route like
+// flown, the one served before since since, if alike.
+func (src *source) onGroundAgain(
 	f position.Flight, flown *loaded, i int, alike bool, since time.Time,
 ) {
 	switch {
 	// Before its start: a circuit flown ends where it starts.
-	case alike && f.AirborneAt.After(since) && atEnd(s.routes[i], f.Sample):
+	case alike && f.AirborneAt.After(since) && atEnd(src.routes[i], f.Sample):
 		// As if not saved anew: the next route there, if one starts, and
 		// the aircraft stopped, then or later. It follows the route flown
 		// only unchanged: the avionics have that one.
 		var next bool
 
-		edited := s.routes[i].ID != flown.ID
-		if s.chosen, next = choose(s.routes, i, since, f, true); s.chosen == i {
-			s.chosenAt, s.edited = since, edited
+		edited := src.routes[i].ID != flown.ID
+		if src.chosen, next = choose(src.routes, i, since, f, true); src.chosen == i {
+			src.chosenAt, src.edited = since, edited
 		} else if next && !edited {
-			s.follows = flown.ID
+			src.follows = flown.ID
 		}
-	case alike && atStart(s.routes[i], f.Sample):
-		s.chosen = i
+	case alike && atStart(src.routes[i], f.Sample):
+		src.chosen = i
 	default:
-		s.chosen, _ = choose(s.routes, 0, s.chosenAt, f, true)
+		src.chosen, _ = choose(src.routes, 0, src.chosenAt, f, true)
 	}
 }
 

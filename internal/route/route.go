@@ -10,11 +10,13 @@ import (
 	"time"
 )
 
-// Point is a point of a route as the plugin takes it.
+// Point is a point of a route as the plugin takes it, and as
+// flightplan.Point reads it.
 type Point struct {
 	Lat float64 `json:"lat"`
 	Lon float64 `json:"lon"`
-	// LevelFt is the altitude of the leg to the point, 0 for the start.
+	// LevelFt is the altitude of the leg to the point, in feet, 0 for the
+	// start.
 	LevelFt int `json:"levelFt"`
 	// FlightLevel is whether LevelFt is a flight level, e.g. FL55 as
 	// 5500: the avionics take it as one, not as an altitude on QNH.
@@ -22,11 +24,12 @@ type Point struct {
 	// LevelAtEnd is whether the leg reaches it only by its end, not by
 	// its start.
 	LevelAtEnd bool `json:"levelAtEnd"`
-	Aerodrome  bool `json:"aerodrome"`
+	// Aerodrome is whether SkyDemon has the point as an aerodrome.
+	Aerodrome bool `json:"aerodrome"`
 	// Type is what SkyDemon has the point as, e.g. Aerodrome, RadioAid,
-	// ReportingPoint, Town, UserWaypoint or Unknown: the avionics look
-	// for a navaid or a waypoint at it, but not at a Town or a
-	// UserWaypoint, and name a user waypoint by it.
+	// ReportingPoint, Town, for a point picked on a town, UserWaypoint or
+	// Unknown: the avionics look for a navaid or a waypoint at it, but
+	// not at a Town or a UserWaypoint, and name a user waypoint by it.
 	Type string `json:"type"`
 	// Name is the point's name from openAIP in full, e.g. "ECHO (EDQD)",
 	// a town's from GeoNames, or a user waypoint's as the pilot named it
@@ -104,22 +107,31 @@ type CruiseEntry struct {
 	Burn float64 `json:"burn"`
 }
 
-// Performance is the aircraft's as planned in SkyDemon: see
-// flightplan.Performance. Fuel burns are per hour, in Route.FuelUnit.
+// Performance is what the aircraft does as planned in SkyDemon: its
+// cruise profile the route is planned with, its climb and its descent,
+// see flightplan.Performance. Fuel burns are per hour, in Route.FuelUnit.
 type Performance struct {
-	Cruise           string        `json:"cruise"`
-	TrueAirspeed     bool          `json:"trueAirspeed"`
-	Entries          []CruiseEntry `json:"entries"`
-	ClimbFpm         float64       `json:"climbFpm"`
-	ClimbFpmCeiling  float64       `json:"climbFpmCeiling"`
-	ClimbKIAS        float64       `json:"climbKias"`
-	ClimbBurn        float64       `json:"climbBurn"`
-	ClimbBurnCeiling float64       `json:"climbBurnCeiling"`
-	DescentFpm       float64       `json:"descentFpm"`
-	DescentKIAS      float64       `json:"descentKias"`
-	DescentBurn      float64       `json:"descentBurn"`
-	CeilingFt        int           `json:"ceilingFt"`
-	TaxiFuel         float64       `json:"taxiFuel"`
+	// Cruise names the profile, e.g. "55 %".
+	Cruise string `json:"cruise"`
+	// TrueAirspeed is whether its airspeeds are true, else indicated.
+	TrueAirspeed bool `json:"trueAirspeed"`
+	// Entries are by level, lowest first, whatever their order in the
+	// file; the profile's own airspeed and burn alone without any.
+	Entries []CruiseEntry `json:"entries"`
+	// ClimbFpm is the rate of climb at sea level, ClimbFpmCeiling at the
+	// ceiling, and so the climb's burns.
+	ClimbFpm         float64 `json:"climbFpm"`
+	ClimbFpmCeiling  float64 `json:"climbFpmCeiling"`
+	ClimbKIAS        float64 `json:"climbKias"`
+	ClimbBurn        float64 `json:"climbBurn"`
+	ClimbBurnCeiling float64 `json:"climbBurnCeiling"`
+	// DescentFpm is the rate of descent, positive.
+	DescentFpm  float64 `json:"descentFpm"`
+	DescentKIAS float64 `json:"descentKias"`
+	DescentBurn float64 `json:"descentBurn"`
+	CeilingFt   int     `json:"ceilingFt"`
+	// TaxiFuel is the fuel planned for taxiing, in the fuel's unit.
+	TaxiFuel float64 `json:"taxiFuel"`
 }
 
 // Profile is the route's aircraft as SkyDemon has it, for the EFB app to

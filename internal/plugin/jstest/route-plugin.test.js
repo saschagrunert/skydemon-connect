@@ -3,7 +3,15 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { load, simVar, plain, quietConsole } = require("./load.js");
+const { URL } = require("node:url");
+const {
+  load,
+  simVar,
+  plain,
+  quietConsole,
+  TOKEN,
+  provenBy,
+} = require("./load.js");
 
 // Every text the MFD showed in these tests: see the last one.
 const shown = new Set();
@@ -34,9 +42,10 @@ function mfd() {
 /**
  * The plugin's scope, with the MFD's element and the SimVars given; fetch
  * is net.fetch, set by a test, the avionics framework has sdk's too,
- * Date.now is clock.now's, if given, and the other globals those given.
+ * Date.now is clock.now's, if given, and the other globals those given;
+ * installed with token, if given, see load.
  */
-function plugin(values, net, sdk, clock, globals) {
+function plugin(values, net, sdk, clock, globals, token) {
   const screen = mfd();
   const quiet = quietConsole();
   const names = [
@@ -79,6 +88,7 @@ function plugin(values, net, sdk, clock, globals) {
       globals,
     ),
     names,
+    token,
   );
   out.screen = screen.el;
   out.logged = quiet.logged;
@@ -193,10 +203,17 @@ test("errorText: the message only", () => {
 
 /**
  * A plugin as installed, its flight started at startedAt, the requests
- * never made by themselves: see plugin.
+ * never made by themselves, with token, if given: see plugin.
  */
-async function installed(values, startedAt, net) {
-  const scope = plugin(values, net || {});
+async function installed(values, startedAt, net, token) {
+  const scope = plugin(
+    values,
+    net || {},
+    undefined,
+    undefined,
+    undefined,
+    token,
+  );
   const p = new scope.SkyDemonConnectRoutePlugin();
   p.onInstalled();
   // Once it has seen the flight start.
@@ -434,6 +451,75 @@ test("the MFD says once that SkyDemonConnect isn't answering, and when it is bac
   net.fetch = () => Promise.resolve(answer(null));
   await p.pollOnce();
   assert.equal(scope.screen.textContent, "");
+});
+
+test("the MFD says another program answering after none did, at once", async () => {
+  const net = {};
+  const { scope, p } = await installed(AIRBORNE, 0, net, TOKEN);
+  net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  for (let i = 0; i < 3; i++) {
+    await p.pollOnce();
+  }
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect isn't answering: start it, and tick Start with MSFS",
+  );
+  net.fetch = () =>
+    Promise.resolve(
+      answer({ id: "a", name: "A", points: [{ lat: 51, lon: 12 }] }),
+    );
+  assert.equal(await p.pollOnce(), 30000);
+  assert.equal(
+    scope.screen.textContent,
+    "Another program or an older SkyDemonConnect answers: routes not taken",
+  );
+  scope.screen.textContent = "";
+  await p.pollOnce();
+  assert.equal(scope.screen.textContent, "");
+});
+
+test("installed, the plugin takes routes only of the copy that installed it", async () => {
+  const net = {};
+  const { scope, p } = await installed(AIRBORNE, 0, net, TOKEN);
+  const asked = [];
+  p.ask = (route) => asked.push(route.name);
+  const route = {
+    id: "a",
+    name: "A",
+    savedAt: 1000,
+    points: [{ lat: 51, lon: 12 }],
+  };
+  // Another program's answers, with no proof or another's, are none.
+  net.fetch = () => Promise.resolve(answer(route));
+  assert.equal(await p.pollOnce(), 30000);
+  net.fetch = provenBy("another copy's token!!!", answer(route));
+  assert.equal(await p.pollOnce(), 30000);
+  assert.equal(scope.screen.textContent, "");
+  assert.equal(await p.pollOnce(), 30000);
+  assert.equal(
+    scope.screen.textContent,
+    "Another program or an older SkyDemonConnect answers: routes not taken",
+  );
+  assert.deepEqual(asked, []);
+
+  // Each request has a nonce of its own, which the proof is of.
+  const nonces = new Set();
+  const proven = provenBy(TOKEN, answer(route));
+  net.fetch = (url) => {
+    nonces.add(new URL(url).searchParams.get("nonce"));
+    return proven(url);
+  };
+  assert.equal(await p.pollOnce(), 3000);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect is back: SkyDemon routes load again",
+  );
+  assert.deepEqual(asked, ["A"]);
+  await p.pollOnce();
+  assert.equal(nonces.size, 2);
+  for (const n of nonces) {
+    assert.match(n, /^[0-9a-f]{32}$/);
+  }
 });
 
 test("the MFD says once why SkyDemonConnect has no route", async () => {
@@ -974,6 +1060,63 @@ test("loadNow: an error in the G1000 in plain words", async () => {
     "SkyDemonConnect: EDAA-EDBB not loaded (G1000 error), trying again",
   );
   assert.match(scope.logged.error.join("\n"), /x is null/);
+});
+
+test("loadNow: a newer route seen while it waits for the G1000 loads nothing", async () => {
+  const { scope, p, inserted } = await g1000(AT_START);
+  const asked = [];
+  p.ask = (route) => asked.push(route.id);
+  let own;
+  p.ownLoaded = new Promise((resolve) => (own = resolve));
+  p.lastId = "r";
+  const loading = p.loadNow(LOAD_ROUTE, true);
+  p.lastId = "newer";
+  own();
+  await loading;
+  assert.deepEqual(inserted, []);
+  assert.deepEqual(asked, []);
+  assert.equal(scope.screen.textContent, "");
+});
+
+test("loadNow: the name's lookup it waits for, late or in a flight left", async () => {
+  const { scope, p, inserted } = await g1000(AT_START);
+  p.lastId = "r";
+  // The lookup got no answer: nor would the load's.
+  const late = new Error("no answer in 10 s");
+  late.timedOut = true;
+  p.lookups.set("r", Promise.resolve(late));
+  await p.loadNow(LOAD_ROUTE, true);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect: Aa - Bb not loaded (MSFS didn't answer), trying again",
+  );
+  assert.deepEqual(inserted, []);
+
+  // The flight left while it waited.
+  let found;
+  p.lookups.set("r", new Promise((resolve) => (found = resolve)));
+  p.lastId = "r";
+  scope.screen.textContent = "";
+  const loading = p.loadNow(LOAD_ROUTE, true);
+  await settle();
+  p.leaveFlight();
+  found(null);
+  await loading;
+  assert.deepEqual(inserted, []);
+  assert.equal(scope.screen.textContent, "");
+  assert.match(scope.logged.log.join("\n"), /Aa - Bb not loaded: a new flight/);
+});
+
+test("poll: a poll that fails is logged, and the next one comes all the same", async () => {
+  const timers = [];
+  const scope = plugin(AIRBORNE, {}, undefined, undefined, {
+    setTimeout: (fn, ms) => timers.push(ms),
+  });
+  const p = new scope.SkyDemonConnectRoutePlugin();
+  p.pollOnce = () => Promise.reject(new Error("boom"));
+  await p.poll();
+  assert.deepEqual(timers, [3000]);
+  assert.deepEqual(scope.logged.error, ["[SkyDemonConnect] poll: boom"]);
 });
 
 /**

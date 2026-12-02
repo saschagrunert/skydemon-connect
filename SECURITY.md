@@ -35,14 +35,34 @@ release, so please check with the latest one.
   callsign, the aerodromes and the off-block time, to the site opened,
   VATSIM or SimBrief (Navigraph's). Nothing is filed or planned until you
   do it there, logged in to VATSIM or signed in to your own SimBrief
-  account. A program, or another Windows user's copy of SkyDemonConnect,
-  that listens on `127.0.0.1:49080` first can hand routes of its own to
-  your G1000, G3000, G3X Touch and EFB app as if they were yours: the
-  avionics load them at their start, and the EFB app offers their fuel
-  and payload under **Load fuel and payload**. While SkyDemonConnect
-  runs, the only sign is a line in its
-  log that another copy serves the routes; while it doesn't, there is
-  none. See
+  account. The route plugin of your G1000, G3000 and G3X Touch and the EFB
+  app take routes, fuel and payload only from SkyDemonConnect: it
+  installs its package with a random token, kept in the package's
+  `skydemon-connect.json` and the same from then on, and each of its
+  answers carries an HMAC-SHA256, made with the token, of a random
+  number the request sent. So a program, or another Windows user's copy
+  of SkyDemonConnect, that listens on `127.0.0.1:49080` in its place,
+  e.g. while it doesn't run, can't hand them routes of its own: the MFD
+  and the EFB app say that another program answers. So does a
+  SkyDemonConnect from before the token, which proves nothing, while a
+  newer one's package is installed, e.g. after going back to an older
+  version, or with two versions sharing the packages folder: its routes
+  aren't taken until it is updated, or the plugin's folder deleted while
+  MSFS and SkyDemonConnect are closed. While SkyDemonConnect runs,
+  Windows keeps other programs from listening there too; one that
+  listens there first, or a port Windows keeps, keeps SkyDemonConnect
+  from serving the routes, which its log and a balloon at the tray icon
+  say after 45 seconds of trying again; it takes the port once free. A
+  token that can't be read at the start is replaced by a new one, which
+  the plugin MSFS runs then refuses until MSFS restarts: the log and a
+  balloon say so too. This holds while the token stays secret: programs
+  running as you can read it, and so can other Windows users where MSFS
+  keeps its packages outside your user folder, e.g. on another drive, as
+  `UserCfg.opt` tells. A package of that name SkyDemonConnect didn't
+  install, e.g. a linked one, checks nothing. The random numbers come
+  from the sim's browser engine, from `Math.random` where it offers
+  nothing better, which a program that watched many of them could
+  foresee. See
   [How the route gets there](docs/routes.md#how-the-route-gets-there).
 - Only when you click **Import latest SimBrief plan**, it sends your
   SimBrief username or pilot ID, from `simbrief-user.txt`, to SimBrief

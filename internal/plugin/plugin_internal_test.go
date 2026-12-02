@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -43,10 +44,13 @@ func installOnce(t *testing.T, user, version string) Result {
 	return installWith(t, user, version, true)
 }
 
+// testToken is the token the tests install with.
+const testToken = "00112233445566778899aabbccddeeff"
+
 func installWith(t *testing.T, user, version string, replace bool) Result {
 	t.Helper()
 
-	r := Install([]string{user}, version, replace)
+	r := Install([]string{user}, version, testToken, replace)
 	if len(r) != 1 {
 		t.Fatalf("results %+v", r)
 	}
@@ -80,6 +84,16 @@ func TestInstall(t *testing.T) {
 		t.Error("plugin without its ID")
 	}
 
+	// Installed with the token, which the ID doesn't depend on.
+	content = withToken(content, testToken)
+
+	for _, name := range []string{routeScript, efbScript} {
+		js := string(content[strings.TrimPrefix(name, root+"/")])
+		if strings.Contains(js, tokenPlaceholder) || !strings.Contains(js, `"`+testToken+`"`) {
+			t.Errorf("%s without the token", name)
+		}
+	}
+
 	for name, want := range content {
 		got, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(name)))
 		if err != nil || !bytes.Equal(got, want) {
@@ -94,7 +108,7 @@ func TestInstall(t *testing.T) {
 	}
 
 	// The stamp says the whole version.
-	if s := readStamp(target); s.Version != "v0.2.0-3-gabcdef" {
+	if s := readStamp(target); s.Version != "v0.2.0-3-gabcdef" || s.Token != testToken {
 		t.Errorf("stamp %+v", s)
 	}
 
@@ -107,7 +121,7 @@ func TestInstall(t *testing.T) {
 		err = json.Unmarshal(b, &layout)
 	}
 
-	all := stamped(content, "v0.2.0-3-gabcdef")
+	all := stamped(content, "v0.2.0-3-gabcdef", testToken)
 	if err != nil || len(layout.Content) != len(all) {
 		t.Fatalf("layout %s, %v", b, err)
 	}
@@ -308,6 +322,7 @@ func TestInstallSameVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	content = withToken(content, testToken)
 	user, community := msfs(t)
 	target := filepath.Join(community, Name)
 
@@ -639,7 +654,7 @@ func TestInstallWithoutMSFS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	results := Install([]string{noCfg, noPath, relative, noCommunity}, "v1.0.0", true)
+	results := Install([]string{noCfg, noPath, relative, noCommunity}, "v1.0.0", testToken, true)
 	if len(results) != 4 {
 		t.Fatalf("results %+v", results)
 	}
@@ -944,7 +959,7 @@ func TestSharedScripts(t *testing.T) {
 
 	g1000, efb := shared(t, routeScript), shared(t, efbScript)
 
-	for _, name := range []string{"facilities", "helpers", "requests"} {
+	for _, name := range []string{"facilities", "helpers", "names", "poll", "requests"} {
 		a, b := g1000[name], efb[name]
 		if len(a) == 0 || len(b) == 0 {
 			t.Errorf("%s: shared in the G1000's %d lines, in the EFB's %d", name, len(a), len(b))
@@ -990,5 +1005,135 @@ func TestNoScriptTests(t *testing.T) {
 		if strings.HasSuffix(name, ".test.js") || strings.Contains(name, "jstest") {
 			t.Errorf("test in the package: %s", name)
 		}
+	}
+}
+
+// The token is the one installed already, so that it stays the same across
+// starts and updates, else a new one each time: not one of another's
+// package of the name, or one that isn't a token.
+func TestToken(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	target := filepath.Join(community, Name)
+
+	token := func(dirs ...string) (string, string) {
+		t.Helper()
+
+		got, from, err := Token(dirs, 0)
+		if err != nil || !tokenRE.MatchString(got) {
+			t.Fatalf("token %q, %v", got, err)
+		}
+
+		return got, from
+	}
+
+	first, from1 := token(user)
+	second, from2 := token(user)
+
+	if first == second || from1 != "" || from2 != "" {
+		t.Errorf("without a package: %q, then %q, from %q and %q", first, second, from1, from2)
+	}
+
+	r := Install([]string{user}, "v1.0.0", first, true)
+	if r[0].Err != nil {
+		t.Fatal(r[0].Err)
+	}
+
+	if got, from := token(t.TempDir(), user); got != first || from != target {
+		t.Errorf("installed %q, got %q from %q", first, got, from)
+	}
+
+	// An update keeps it, with Token's.
+	kept, _ := token(user)
+
+	r = Install([]string{user}, "v1.1.0", kept, true)
+	if r[0].Err != nil || !r[0].Changed || readStamp(target).Token != first {
+		t.Errorf("updated %+v, stamp %+v", r[0], readStamp(target))
+	}
+
+	// Another token is another package, older, replaced as one.
+	r = Install([]string{user}, "v1.1.0", testToken, false)
+	if !r[0].Outdated {
+		t.Errorf("another token: %+v", r[0])
+	}
+
+	for name, edit := range map[string]func(){
+		"not a token": func() {
+			writeFile(t, filepath.Join(target, stampName), `{"version":"v1.1.0","token":"x"}`)
+		},
+		"an older SkyDemonConnect's": func() {
+			writeFile(t, filepath.Join(target, stampName), `{"version":"v1.0.0"}`)
+		},
+		"another's": func() {
+			writeFile(t, filepath.Join(target, stampName),
+				`{"version":"v1.1.0","token":"`+testToken+`"}`)
+			writeFile(t, filepath.Join(target, manifestName), `{"creator":"Someone"}`)
+		},
+	} {
+		edit()
+
+		if got, from := token(user); got == first || got == testToken || from != "" {
+			t.Errorf("%s: %q from %q", name, got, from)
+		}
+	}
+}
+
+// A package of ours whose token can't be read, read again, gives a new
+// token with why: the plugin MSFS runs may hold the old one. A stamp that
+// isn't JSON may be another copy's being written.
+func TestTokenUnreadable(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	target := filepath.Join(community, Name)
+
+	if r := Install([]string{user}, "v1.0.0", testToken, true); r[0].Err != nil {
+		t.Fatal(r[0].Err)
+	}
+
+	writeFile(t, filepath.Join(target, stampName), `{"version":`)
+
+	got, from, err := tokenOf([]string{user}, 2, 0)
+	if err == nil || !strings.Contains(err.Error(), stampName) || got == testToken ||
+		!tokenRE.MatchString(got) || from != "" {
+		t.Errorf("token %q from %q, %v", got, from, err)
+	}
+
+	// Another package holding one gives that one.
+	other, _ := msfs(t)
+	if r := Install([]string{other}, "v1.0.0", testToken, true); r[0].Err != nil {
+		t.Fatal(r[0].Err)
+	}
+
+	got, _, err = tokenOf([]string{user, other}, 2, 0)
+	if err != nil || got != testToken {
+		t.Errorf("with another package: %q, %v", got, err)
+	}
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		return // no file that can't be read
+	}
+
+	writeFile(t, filepath.Join(target, stampName), `{"version":"v1.0.0","token":"`+testToken+`"}`)
+
+	err = os.Chmod(filepath.Join(target, stampName), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err = tokenOf([]string{user}, 2, 0)
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("denied: %v", err)
+	}
+}
+
+// writeFile writes text to path.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+
+	err := os.WriteFile(path, []byte(text), 0o600)
+	if err != nil {
+		t.Fatal(err)
 	}
 }

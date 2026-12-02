@@ -251,17 +251,6 @@ func TestVATSIMWithoutOrigin(t *testing.T) {
 func TestVATSIMSlowBrowser(t *testing.T) {
 	t.Parallel()
 
-	// A free port: the server needs one it can name.
-	lc := net.ListenConfig{}
-
-	l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	addr := l.Addr().String()
-	_ = l.Close()
-
 	s, _ := vatsimServer(t, true, nil)
 	routeserver.SetWriteTimeout(s, 50*time.Millisecond)
 	s.SetForms(airports, func(string) error {
@@ -270,40 +259,10 @@ func TestVATSIMSlowBrowser(t *testing.T) {
 		return nil
 	})
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	addr, _, _ := serve(t, s)
 
-	done := make(chan error, 1)
-
-	go func() { done <- s.RunOn(ctx, addr) }()
-
-	var resp *http.Response
-
-	for range 50 {
-		url := "http://" + addr + "/vatsim"
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, http.NoBody)
-		req.Header.Set(routeserver.FileHeader, "1")
-
-		resp, err = http.DefaultClient.Do(req)
-		if err == nil {
-			break
-		}
-
-		select {
-		case err := <-done:
-			t.Skipf("port taken meanwhile: %v", err)
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_ = resp.Body.Close()
-
-	if resp.StatusCode != http.StatusNoContent {
-		t.Errorf("status %d", resp.StatusCode)
+	if code := post(t, addr, "/vatsim"); code != http.StatusNoContent {
+		t.Errorf("status %d", code)
 	}
 }
 
@@ -694,45 +653,14 @@ func TestVATSIMKeptCodes(t *testing.T) {
 func TestBodyRefused(t *testing.T) {
 	t.Parallel()
 
-	lc := net.ListenConfig{}
-
-	l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	addr := l.Addr().String()
-	_ = l.Close()
-
 	s, _ := vatsimServer(t, true, nil)
 	s.SetForms(airports, func(string) error { return nil })
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	done := make(chan error, 1)
-
-	go func() { done <- s.RunOn(ctx, addr) }()
+	addr, _, _ := serve(t, s)
+	ctx := t.Context()
 
 	for _, body := range []string{"Content-Length: 10", "Transfer-Encoding: chunked"} {
-		var (
-			c   net.Conn
-			err error
-		)
-
-		for range 50 {
-			c, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
-			if err == nil {
-				break
-			}
-
-			select {
-			case err := <-done:
-				t.Skipf("port taken meanwhile: %v", err)
-			case <-time.After(20 * time.Millisecond):
-			}
-		}
-
+		c, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		if err != nil {
 			t.Fatal(err)
 		}

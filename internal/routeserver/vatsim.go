@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -106,6 +107,8 @@ var (
 	ErrJustOpened  = errors.New("just opened")
 	ErrBeingOpened = errors.New("being opened")
 	ErrNotOpened   = errors.New("no browser opened")
+	// ErrStopping: the app is stopping, see Serve.
+	ErrStopping = errors.New("SkyDemonConnect is stopping")
 )
 
 // SetForms lets OpenVATSIM and OpenSimBrief open their forms through
@@ -161,6 +164,10 @@ func (s *Server) openForm(f form, client string) error {
 		return ErrNotOpened
 	}
 
+	if s.stopping.Load() {
+		return ErrStopping
+	}
+
 	route, err := s.newestOrWhy()
 	if err != nil {
 		return err
@@ -169,18 +176,23 @@ func (s *Server) openForm(f form, client string) error {
 	airports := s.airportsNow()
 	key := f.key(route, airports)
 
-	since, err := s.startOpening(f, key)
+	since, err := s.forms.start(f, key)
 	if err != nil {
 		return err
 	}
 
 	done := false
 
-	defer func() { s.doneOpening(f, since, done, key) }()
+	defer func() { s.forms.done(f, since, done, key) }()
 
 	u, err := f.of(route, airports, time.Now())
 	if err != nil {
 		return err
+	}
+
+	// Checked last: the route may have taken a while to read.
+	if s.stopping.Load() {
+		return ErrStopping
 	}
 
 	err = s.open(u)
@@ -221,11 +233,12 @@ func (s *Server) readNewest() (*loaded, error) {
 	switch {
 	case route != nil:
 		return route, nil
-	case s.read.path != "":
+	case s.src.read.path != "":
 		// newestLocked keeps the file it couldn't load.
-		return nil, fmt.Errorf("%w: %s: %w", ErrUnreadable, filepath.Base(s.read.path), s.err)
-	case s.err != nil && !errors.Is(s.err, errNoRoutes):
-		return nil, s.err
+		return nil, fmt.Errorf("%w: %s: %w", ErrUnreadable, filepath.Base(s.src.read.path),
+			s.src.err)
+	case s.src.err != nil && !errors.Is(s.src.err, errNoRoutes):
+		return nil, s.src.err
 	default:
 		return nil, ErrNoRoute
 	}
@@ -245,7 +258,11 @@ func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	origin := r.Header.Get("Origin")
+
 	sim := allowSim(w, origin)
+	if sim {
+		w.Header().Set("Access-Control-Expose-Headers", ProofHeader)
+	}
 
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -294,6 +311,8 @@ func (s *Server) fileForm(w http.ResponseWriter, r *http.Request, f form) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, ErrNotOpened):
 		http.Error(w, ErrNotOpened.Error(), http.StatusInternalServerError)
+	case errors.Is(err, ErrStopping):
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	case errors.Is(err, errRoutesFolder):
 		// Short, for the EFB app: the log has the folder.
 		http.Error(w, reasonFor("", err), http.StatusServiceUnavailable)
@@ -302,15 +321,23 @@ func (s *Server) fileForm(w http.ResponseWriter, r *http.Request, f form) {
 	}
 }
 
-// startOpening notes that f, filled in as key says, is being opened, and
+// formLimiter limits how often each form opens, see OpenVATSIM, under a
+// lock of its own.
+type formLimiter struct {
+	mu sync.Mutex
+	// opened is when each form last opened, by its form.
+	opened map[form]openState
+}
+
+// start notes that f, filled in as key says, is being opened, and
 // returns since when: ErrBeingOpened while another request opens f, for
 // up to OpeningFor, ErrJustOpened within openEvery of one that opened it
 // filled in the same.
-func (s *Server) startOpening(f form, key string) (time.Time, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (l *formLimiter) start(f form, key string) (time.Time, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 
-	state := s.opened[f]
+	state := l.opened[f]
 
 	switch {
 	case state.opening && time.Since(state.since) < OpeningFor:
@@ -320,19 +347,19 @@ func (s *Server) startOpening(f form, key string) (time.Time, error) {
 	}
 
 	state.opening, state.since = true, time.Now()
-	s.opened[f] = state
+	l.opened[f] = state
 
 	return state.since, nil
 }
 
-// doneOpening ends startOpening's of since, and starts openEvery for f
-// filled in as key says if it opened. One taken over after OpeningFor
-// leaves the state to the request that took it over.
-func (s *Server) doneOpening(f form, since time.Time, done bool, key string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// done ends start's of since, and starts openEvery for f filled in as key
+// says if it opened. One taken over after OpeningFor leaves the state to
+// the request that took it over.
+func (l *formLimiter) done(f form, since time.Time, done bool, key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 
-	state := s.opened[f]
+	state := l.opened[f]
 	if !state.since.Equal(since) {
 		return
 	}
@@ -343,5 +370,5 @@ func (s *Server) doneOpening(f form, since time.Time, done bool, key string) {
 		state.at, state.key = time.Now(), key
 	}
 
-	s.opened[f] = state
+	l.opened[f] = state
 }

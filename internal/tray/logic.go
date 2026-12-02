@@ -105,6 +105,8 @@ const (
 	restartTitle = "MSFS plugin installed"
 	restartText  = "Restart MSFS once: it loads SkyDemonConnect's route plugin and EFB " +
 		"app only when it starts."
+	// routesProblemTitle heads why the routes don't reach the avionics.
+	routesProblemTitle = "SkyDemon routes not served"
 	// noLogText is shown for Open log when no folder took the log.
 	noLogText = "Can't save a log file, neither in the exe's folder nor in %LOCALAPPDATA%\\SkyDemonConnect."
 )
