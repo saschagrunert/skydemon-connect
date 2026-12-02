@@ -39,11 +39,15 @@ type Config struct {
 	// Channel is the channel now, asked before each check, as the
 	// settings may change it.
 	Channel func() Channel
-	// Skip is a version not to install, "" for none: one that didn't
-	// start before.
-	Skip func() string
+	// Skip is a version not to install, "" for none, and why, for the
+	// log: one that didn't start before, or that couldn't be swapped in
+	// lately. Check now takes it all the same.
+	Skip func() (version, why string)
 	// Version is this copy's, Dir its exe's folder.
 	Version, Dir string
+	// Keys are the keys SHA256SUMS must be signed with; nil for the
+	// app's own, AppKeys, which only tests replace.
+	Keys *Keys
 }
 
 // Staged is an update, checked and extracted, to swap in.
@@ -62,6 +66,7 @@ type Staged struct {
 type Updater struct {
 	cfg     Config
 	current Version
+	keys    Keys
 	// off is why this copy never updates, nil when it may.
 	off error
 	// asks are the pilot's Check now, for Run.
@@ -73,6 +78,9 @@ type Updater struct {
 	notice string
 	// stopped is why Run stopped checking, nil while it checks.
 	stopped error
+	// refused is the last release refused for its signature, as logged,
+	// so that each check after doesn't log it again.
+	refused string
 	// makeStaging is makeStaging, or a test's.
 	makeStaging func(dir string) (string, error)
 }
@@ -82,8 +90,14 @@ type Updater struct {
 func New(cfg *Config) *Updater {
 	v, err := ParseVersion(cfg.Version)
 
+	keys := AppKeys()
+	if cfg.Keys != nil {
+		keys = *cfg.Keys
+	}
+
 	return &Updater{
-		cfg: *cfg, current: v, off: err, asks: make(chan struct{}, 1), makeStaging: makeStaging,
+		cfg: *cfg, current: v, keys: keys, off: err, asks: make(chan struct{}, 1),
+		makeStaging: makeStaging,
 	}
 }
 
@@ -207,6 +221,13 @@ func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Du
 		return Every, false
 	case ctx.Err() != nil:
 		return Every, false
+	case errors.Is(err, ErrSignature):
+		// Not the network's fault: asking again sooner won't help.
+		*failures = 0
+
+		u.refuse(channel, err, asked)
+
+		return Every, false
 	case errors.Is(err, ErrNotWritable):
 		u.cfg.Log.Printf("update: off until the next start: %v", err)
 		u.tell("Updates can't be installed: " + sentence(err) + " Move SkyDemonConnect to a " +
@@ -228,6 +249,28 @@ func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Du
 	}
 
 	return backoff(*failures, err), false
+}
+
+// refuse logs and tells, once, that channel's update isn't installed, as
+// err, ErrSignature, says; again if asked.
+func (u *Updater) refuse(channel Channel, err error, asked bool) {
+	u.drop()
+
+	key := channel.String() + ": " + err.Error()
+
+	u.mu.Lock()
+	again := u.refused == key
+	u.refused = key
+	u.mu.Unlock()
+
+	if again && !asked {
+		return
+	}
+
+	u.cfg.Log.Printf("update: %s: not installed: %v; it may not be SkyDemonConnect's",
+		channel, err)
+	u.tell("SkyDemonConnect doesn't install the update, as its signature is wrong: " +
+		sentence(err) + " It stays at " + u.current.String() + ".")
 }
 
 // backoff is how long to wait after failures checks that failed, the
@@ -277,6 +320,13 @@ func (u *Updater) update(ctx context.Context, channel Channel, asked bool) error
 		return nil
 	}
 
+	// Only now, for a version to install: one that isn't, e.g. older, is
+	// no reason to complain of its signature.
+	err = u.signed(ctx, c, sums, channel)
+	if err != nil {
+		return err
+	}
+
 	err = u.download(ctx, c, sums, channel)
 	if err != nil {
 		return err
@@ -290,9 +340,14 @@ func (u *Updater) update(ctx context.Context, channel Channel, asked bool) error
 }
 
 // wanted reports whether c of channel is to be downloaded: newer than this
-// copy, not the version that didn't start before, and not staged yet.
-// Otherwise it logs why, and tells it if asked.
+// copy, not staged yet, and not the version to skip, unless asked to
+// check. Otherwise it logs why, and tells it if asked.
 func (u *Updater) wanted(c *Candidate, channel Channel, asked bool) bool {
+	var skip, why string
+	if u.cfg.Skip != nil {
+		skip, why = u.cfg.Skip()
+	}
+
 	var text string
 
 	switch {
@@ -300,14 +355,16 @@ func (u *Updater) wanted(c *Candidate, channel Channel, asked bool) bool {
 		u.drop()
 		u.cfg.Log.Printf("update: %s: %s is the latest, this is %s", channel, c.Version, u.current)
 		text = upToDate(u.current, c.Version, channel)
-	case u.cfg.Skip != nil && c.Version.String() == u.cfg.Skip():
-		u.drop()
-		u.cfg.Log.Printf("update: %s: %s didn't start before; waiting for a newer one",
-			channel, c.Version)
-		text = c.Version.String() + " didn't start before, so " + u.current.String() +
-			" stays until a newer one comes."
 	case u.isStaged(c.Version, channel):
 		text = readyText(c.Version)
+	case c.Version.String() == skip && asked:
+		u.cfg.Log.Printf("update: %s: %s %s; trying it again, as asked", channel, c.Version, why)
+
+		return true
+	case c.Version.String() == skip:
+		u.drop()
+		u.cfg.Log.Printf("update: %s: %s %s; waiting for a newer one, or Check now", channel,
+			c.Version, why)
 	default:
 		return true
 	}
@@ -357,6 +414,39 @@ func (u *Updater) pick(
 	}
 
 	return nil, nil, err
+}
+
+// signed checks that sums, c's SHA256SUMS, is signed with a key of
+// channel, before its checksum is trusted. Without the signature, e.g.
+// while a release made by hand gets its assets, the release isn't
+// complete yet: ErrNoRelease, or ErrBusy of a build of main, which are
+// tried again later, and told only if asked. A signature that is there
+// but wrong is ErrSignature.
+func (u *Updater) signed(ctx context.Context, c *Candidate, sums []byte, channel Channel) error {
+	notReady := ErrNoRelease
+	if channel == Unstable {
+		notReady = ErrBusy
+	}
+
+	if c.Sig.Name == "" {
+		return fmt.Errorf("%w: %s has no %s yet", notReady, c.Tag, SigName)
+	}
+
+	sig, err := u.cfg.Source.Fetch(ctx, c.Sig, maxSig)
+
+	switch {
+	case missing(err):
+		return fmt.Errorf("%w: %s: %w", notReady, c.Tag, err)
+	case err != nil:
+		return err
+	}
+
+	err = checkSignature(sums, sig, u.keys.of(channel))
+	if err != nil {
+		return fmt.Errorf("%s: %w", c.Tag, err)
+	}
+
+	return nil
 }
 
 // upToDate says that this copy, of version cur, is the latest of channel,
@@ -441,24 +531,35 @@ func (u *Updater) download(
 	u.staged = &Staged{Version: c.Version, Channel: channel, Dir: dir, Files: files}
 	u.mu.Unlock()
 
-	u.cfg.Log.Printf("update: %s: %s, of %d bytes, has the SHA-256 of its SHA256SUMS, %x; "+
-		"extracted into %s: %s", channel, c.Zip.Name, len(data), sha256.Sum256(data), dir,
+	u.cfg.Log.Printf("update: %s: %s, of %d bytes, has the SHA-256 of its SHA256SUMS, %x, "+
+		"which is signed; extracted into %s: %s", channel, c.Zip.Name, len(data), sha256.Sum256(data), dir,
 		strings.Join(files, " "))
 
 	return nil
 }
 
-// sentence is err's text as a sentence: capitalised, with a full stop.
+// sentence is err's text as a sentence: capitalised, but for a version
+// it starts with, and with a full stop.
 func sentence(err error) string {
 	s := err.Error()
 	if s == "" {
 		return s
 	}
 
-	s = strings.ToUpper(s[:1]) + s[1:]
+	// Not a version's v, e.g. of "v1.2.0: ...".
+	if !versionStart(s) {
+		s = strings.ToUpper(s[:1]) + s[1:]
+	}
+
 	if !strings.HasSuffix(s, ".") {
 		s += "."
 	}
 
 	return s
+}
+
+// versionStart reports whether s starts with a version, v and a digit,
+// as a tag does.
+func versionStart(s string) bool {
+	return len(s) > 1 && s[0] == 'v' && s[1] >= '0' && s[1] <= '9'
 }

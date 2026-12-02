@@ -82,26 +82,37 @@ release, so please check with the latest one.
   repository's latest release, or, on the Unstable channel, for its
   releases, to find the newest build of main, without a token, sending
   only `SkyDemonConnect/<version>` as its user agent. It downloads the
-  zip and `SHA256SUMS` of that release from `github.com`, following
-  redirects only to GitHub's own download hosts, all over HTTPS, and
-  only of the size GitHub gives and a bound. It installs the zip only if
-  its SHA-256 is the one `SHA256SUMS` of the same release gives, and
-  GitHub's own digest of the asset, where GitHub gives one; it holds
+  zip, `SHA256SUMS` and `SHA256SUMS.sig` of that release from
+  `github.com`, following redirects only to GitHub's own download hosts,
+  all over HTTPS, and only of the size GitHub gives and a bound. Before
+  it trusts anything in `SHA256SUMS`, it checks `SHA256SUMS.sig`, an
+  Ed25519 signature of its exact bytes, against the public keys built
+  into the app: on the Releases channel the stable key only, on the
+  Unstable channel the stable or the unstable key. A release without the
+  signature isn't installed until it has one; one whose signature
+  doesn't match isn't installed, and the app says so once. It installs
+  the zip only if its SHA-256 is the one the signed `SHA256SUMS` gives,
+  and GitHub's own digest of the asset, where GitHub gives one; it holds
   `SkyDemonConnect.exe` and `SimConnect.dll`, and only names Windows
   extracts where they say, inside the folder; and its version is newer.
-  So it trusts GitHub, its TLS certificate and whoever can publish
-  releases in this repository, as the release workflow does: the
-  checksum shows that the zip is the one published, not who built it.
-  The exe isn't signed yet, so it can't check a signature; signed
-  releases could check that the new exe is signed by the same publisher
-  as the running one (Windows' `WinVerifyTrust`), which it doesn't do
-  yet. The build provenance that
-  [Checking the download](README.md#checking-the-download) checks by
-  hand isn't checked by the update. Builds of main on the Unstable
-  channel are built by the same CI from every change merged into `main`,
-  without a review of a release. The update replaces only the files the
-  zip holds, in the exe's folder, keeps the old ones until the new
-  version runs, and puts them back if it doesn't.
+  The private keys are secrets of two GitHub environments: the stable
+  one's only `v*` tags may use, the unstable one's only `main`; each
+  signs in a job of its own that gets only `SHA256SUMS`. So write access
+  to the repository's releases alone, e.g. a leaked token, can't ship an
+  update: that takes a workflow run that the environments let use the
+  key, from a `v*` tag, which only admins may push, or from `main`. A
+  build of main signed with the unstable key is never installed on the
+  Releases channel. The exe itself has no Authenticode signature, so the
+  update doesn't check one with Windows' `WinVerifyTrust`. The build
+  provenance that [Checking the
+  download](README.md#checking-the-download) checks by hand isn't
+  checked by the update. Builds of main on the Unstable channel are
+  built by the same CI from every change merged into `main`, without a
+  review of a release. The update replaces only the files the zip holds,
+  in the exe's folder, and removes only files of the version before that
+  the update before noted in its journal and the new zip lacks; it keeps
+  the old ones until the new version runs, and puts them back if it
+  doesn't.
 
 How to check that a download is the one this repository built is in the
 [README](README.md#checking-the-download).

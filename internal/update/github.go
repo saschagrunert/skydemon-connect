@@ -43,10 +43,12 @@ const (
 	downloadTimeout = 15 * time.Minute
 	// maxAPI bounds the API's answer, a release with its notes, maxList
 	// one of listed releases; maxSums
-	// SHA256SUMS; maxZip the zip; maxErrBody any other answer.
+	// SHA256SUMS, maxSig its signature; maxZip the zip; maxErrBody any
+	// other answer.
 	maxAPI     = 1 << 20
 	maxList    = 8 << 20
 	maxSums    = 64 << 10
+	maxSig     = 1 << 10
 	maxZip     = 128 << 20
 	maxErrBody = 64 << 10
 	// maxRedirects bounds the redirects followed, of a download to
@@ -108,16 +110,21 @@ type Release struct {
 	Version Version
 	// Tag is its tag.
 	Tag string
-	// Zips are its zips, Sums its SHA256SUMS.
+	// Zips are its zips, Sums its SHA256SUMS, Sig the signature of that,
+	// SigName, with no Name without one.
 	Zips []Asset
 	Sums Asset
+	Sig  Asset
 }
 
 // Candidate is the update a channel offers: its version, and the zip of
-// it, which SHA256SUMS lists.
+// it, which SHA256SUMS lists; the tag of its release, and the signature
+// of SHA256SUMS, SigName, with no Name without one.
 type Candidate struct {
 	Version Version
 	Zip     Asset
+	Tag     string
+	Sig     Asset
 }
 
 // releaseJSON is what GitHub's API tells of a release.
@@ -215,26 +222,16 @@ func parseUnstable(b []byte) ([]*Release, error) {
 	return nil, fmt.Errorf("%w: no build of main", ErrNoRelease)
 }
 
-// releaseOf is the release r, of version v, with its zips and SHA256SUMS,
-// of its own tag of repo.
+// releaseOf is the release r, of version v, with its zips, SHA256SUMS
+// and its signature, if any, of its own tag of repo. One without the
+// signature is still a release: the update refuses it, and says why.
 func releaseOf(r *releaseJSON, v Version) (*Release, error) {
 	rel := &Release{Version: v, Tag: r.TagName}
 
 	for _, a := range r.Assets {
-		isZip := strings.HasPrefix(a.Name, zipPrefix) && strings.HasSuffix(a.Name, zipExt)
-		if !isZip && a.Name != sumsName {
-			continue
-		}
-
-		asset, err := assetOf(r.TagName, a)
+		err := rel.take(a)
 		if err != nil {
 			return nil, err
-		}
-
-		if isZip {
-			rel.Zips = append(rel.Zips, asset)
-		} else {
-			rel.Sums = asset
 		}
 	}
 
@@ -243,6 +240,31 @@ func releaseOf(r *releaseJSON, v Version) (*Release, error) {
 	}
 
 	return rel, nil
+}
+
+// take notes a in rel, if it is one of its zips, its SHA256SUMS or the
+// signature of that.
+func (rel *Release) take(a assetJSON) error {
+	isZip := strings.HasPrefix(a.Name, zipPrefix) && strings.HasSuffix(a.Name, zipExt)
+	if !isZip && a.Name != sumsName && a.Name != SigName {
+		return nil
+	}
+
+	asset, err := assetOf(rel.Tag, a)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case isZip:
+		rel.Zips = append(rel.Zips, asset)
+	case a.Name == sumsName:
+		rel.Sums = asset
+	default:
+		rel.Sig = asset
+	}
+
+	return nil
 }
 
 // assetOf is a, which must be downloaded from the release of tag of
@@ -284,7 +306,7 @@ func candidate(rel *Release, sums []byte, channel Channel) (*Candidate, error) {
 		return nil, fmt.Errorf("%w: zip %s of the release %s", notReady, listed[0].Name, rel.Tag)
 	}
 
-	return &Candidate{Version: rel.Version, Zip: listed[0]}, nil
+	return &Candidate{Version: rel.Version, Zip: listed[0], Tag: rel.Tag, Sig: rel.Sig}, nil
 }
 
 // Client asks GitHub for the releases and downloads their assets,

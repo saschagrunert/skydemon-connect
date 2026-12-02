@@ -14,8 +14,8 @@ defaults:
     shell: bash
 
 # The artifacts are kept for 30 days, as long as GitHub lets a run's
-# failed jobs be re-run, e.g. sign after its hour for the approval, which
-# needs build's exe, or release, which needs bundle's files.
+# failed jobs be re-run, e.g. release, which needs bundle's files and
+# sign-sums' signature.
 
 jobs:
   # Only commits on main are released, and only tags that are a version:
@@ -57,12 +57,13 @@ jobs:
 
   # The exe, built without secrets or write permissions, as is the zip:
   # the builds run go-winres, msitools and the SDK installer's contents.
+  # A job of its own, where an Authenticode signing of the exe would go
+  # between it and bundle, as it did until the SignPath Foundation
+  # declined: see docs/development.md.
   build:
     needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,118 +73,16 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: make build VERSION="$GITHUB_REF_NAME"
-      # Zipped, as upload-artifact does by default: SignPath, see sign,
-      # takes the artifact as a zip, with the exe at its top.
-      - id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned-exe
+          name: exe
           path: build/SkyDemonConnect.exe
           if-no-files-found: error
           retention-days: 30
 
-  # Signs the exe through SignPath, once set up as docs/development.md
-  # says: with the secret SIGNPATH_API_TOKEN and the four SIGNPATH_
-  # variables. With neither the secret nor any of the variables, the exe
-  # is released unsigned, which the log notes; with some of them only, the
-  # job fails, so that once signing is set up, a deleted secret doesn't
-  # ship an unsigned exe. Only this job has the token, and it runs no
-  # build tools.
-  # The action hands this job's GITHUB_TOKEN to SignPath, which fetches
-  # build's artifact with it: read-only, but for the repository's runs,
-  # logs, artifacts and contents, until the job ends. The job waits for
-  # the request's approval by hand. Windows checks the signature as the
-  # users' PCs do.
-  sign:
-    needs: build
-    runs-on: windows-latest
-    timeout-minutes: 70
-    # Where the token can be kept for v* tags only; no approval here.
-    # Every release records a deployment to it, also unsigned.
-    environment: signpath
-    permissions:
-      actions: read # SignPath reads this run and downloads its artifact
-      contents: read
-    outputs:
-      signed: ${{ steps.setup.outputs.signed }}
-    steps:
-      - id: setup
-        env:
-          TOKEN_SET: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
-          ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
-        run: |
-          names=(ORGANIZATION_ID PROJECT_SLUG SIGNING_POLICY_SLUG ARTIFACT_CONFIGURATION_SLUG)
-          if [[ "$TOKEN_SET" != true ]]; then
-            for name in "${names[@]}"; do
-              if [[ -n "${!name}" ]]; then
-                echo "::error::the variable SIGNPATH_$name is set, the secret SIGNPATH_API_TOKEN not: add the secret again, or delete the SIGNPATH_ variables to release unsigned"
-                exit 1
-              fi
-            done
-            echo "::notice::no secret SIGNPATH_API_TOKEN: the exe is released unsigned"
-            echo signed=false >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          for name in "${names[@]}"; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::the secret SIGNPATH_API_TOKEN is set, the variable SIGNPATH_$name not"
-              exit 1
-            fi
-          done
-          echo signed=true >> "$GITHUB_OUTPUT"
-      - if: steps.setup.outputs.signed == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
-          github-artifact-id: ${{ needs.build.outputs.artifact-id }}
-          # The exe's product version, which the artifact configuration
-          # requires: build passes the tag to make as VERSION.
-          parameters: |
-            version: "${{ github.ref_name }}"
-          wait-for-completion: true
-          # An hour for the approval, then the job fails: re-run it.
-          wait-for-completion-timeout-in-seconds: 3600
-          # Unzipped: the signed exe alone.
-          output-artifact-directory: signed
-      # The signed artifact holds the exe only, with a valid signature that
-      # Windows trusts and a timestamp, which keeps it valid once the
-      # certificate expires.
-      - if: steps.setup.outputs.signed == 'true'
-        shell: pwsh
-        run: |
-          $files = @(Get-ChildItem -Recurse -File signed | ForEach-Object Name)
-          if ($files.Count -ne 1 -or $files[0] -ne 'SkyDemonConnect.exe') {
-            Write-Output "::error::SignPath's artifact holds $($files -join ', '), not SkyDemonConnect.exe alone"
-            exit 1
-          }
-          $sig = Get-AuthenticodeSignature -FilePath signed/SkyDemonConnect.exe
-          $sig | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
-          if ($sig.Status -ne 'Valid') {
-            Write-Output "::error::the signed exe's signature is $($sig.Status): $($sig.StatusMessage)"
-            exit 1
-          }
-          if ($null -eq $sig.TimeStamperCertificate) {
-            Write-Output "::error::the signed exe's signature has no timestamp"
-            exit 1
-          }
-      - if: steps.setup.outputs.signed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: signed-exe
-          path: signed/SkyDemonConnect.exe
-          if-no-files-found: error
-          retention-days: 30
-
-  # The zip, of the exe sign signed, or of build's when unsigned.
+  # The zip, of build's exe.
   bundle:
-    needs: sign
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -200,7 +99,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends msitools
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.sign.outputs.signed == 'true' && 'signed-exe' || 'unsigned-exe' }}
+          name: exe
           path: build
       # make -o takes the exe as it is, rather than build it anew.
       # genplaces prints the SHA-256 of the GeoNames download that
@@ -215,6 +114,52 @@ jobs:
           fi
           echo "geonames-sha256=$sha" >> "$GITHUB_OUTPUT"
       - run: cd build && sha256sum SkyDemonConnect-*.zip > SHA256SUMS
+      # What went into the zip besides the code, as SPDX, which release
+      # attests: the Go that built the exe, the MSFS SDK installer that
+      # SimConnect.dll comes from, and the GeoNames download of
+      # places.bin.gz, with their SHA-256 where there is one to pin.
+      - env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          GEONAMES_SHA256: ${{ steps.bundle.outputs.geonames-sha256 }}
+        run: |
+          var() { sed -n "s/^$1 = //p" Makefile; }
+          go=$(sed -n 's/^toolchain //p' go.mod)
+          sdk=$(var SDK_VERSION)
+          sdk_sha=$(var SDK_SHA256)
+          dll_sha=$(var SIMCONNECT_SHA256)
+          geonames=$(var GEONAMES_URL)
+          for v in "$go" "$sdk" "$sdk_sha" "$dll_sha" "$geonames"; do
+            [[ -n "$v" ]] || { echo "::error::go.mod or the Makefile lack a pin the SBOM names"; exit 1; }
+          done
+          jq -n --arg tag "$TAG" --arg repo "$REPO" --arg go "$go" \
+            --arg sdk "$sdk" --arg sdkSHA "$sdk_sha" --arg dllSHA "$dll_sha" \
+            --arg sdkURL "https://sdk.flightsimulator.com/msfs2024/files/installers/$sdk/MSFS2024_SDK_Core_Installer_$sdk.zip" \
+            --arg geonamesURL "$geonames" --arg geonamesSHA "$GEONAMES_SHA256" \
+            --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+            def pkg($id; $name; $version; $url): {SPDXID: ("SPDXRef-" + $id), name: $name,
+              versionInfo: $version, downloadLocation: $url, filesAnalyzed: false};
+            def sha($v): {checksums: [{algorithm: "SHA256", checksumValue: $v}]};
+            {
+              spdxVersion: "SPDX-2.3", dataLicense: "CC0-1.0", SPDXID: "SPDXRef-DOCUMENT",
+              name: ("SkyDemonConnect-" + $tag),
+              documentNamespace: ("https://github.com/" + $repo + "/releases/tag/" + $tag + "#sbom"),
+              creationInfo: {created: $created, creators: ["Tool: release.yml"]},
+              packages: [
+                pkg("app"; "SkyDemonConnect"; $tag; "https://github.com/" + $repo),
+                pkg("go"; "go"; $go; "https://go.dev/dl/"),
+                pkg("sdk"; "MSFS 2024 SDK Core Installer"; $sdk; $sdkURL) + sha($sdkSHA),
+                pkg("simconnect"; "SimConnect.dll"; $sdk; "NOASSERTION") + sha($dllSHA),
+                pkg("geonames"; "GeoNames cities500.zip"; "NOASSERTION"; $geonamesURL) + sha($geonamesSHA)
+              ],
+              relationships: [
+                {spdxElementId: "SPDXRef-DOCUMENT", relationshipType: "DESCRIBES", relatedSpdxElement: "SPDXRef-app"},
+                {spdxElementId: "SPDXRef-go", relationshipType: "BUILD_TOOL_OF", relatedSpdxElement: "SPDXRef-app"},
+                {spdxElementId: "SPDXRef-app", relationshipType: "CONTAINS", relatedSpdxElement: "SPDXRef-simconnect"},
+                {spdxElementId: "SPDXRef-simconnect", relationshipType: "GENERATED_FROM", relatedSpdxElement: "SPDXRef-sdk"},
+                {spdxElementId: "SPDXRef-app", relationshipType: "GENERATED_FROM", relatedSpdxElement: "SPDXRef-geonames"}
+              ]
+            }' > build/sbom.spdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -222,12 +167,62 @@ jobs:
             build/SkyDemonConnect-*.zip
             build/SkyDemonConnect.exe
             build/SHA256SUMS
+            build/sbom.spdx.json
+          if-no-files-found: error
+          retention-days: 30
+      # SHA256SUMS alone, for sign-sums.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sha256sums
+          path: build/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simconnect-dll
           path: build/sdk-*/SimConnect.dll
+          if-no-files-found: error
+          retention-days: 30
+
+  # Signs SHA256SUMS for the app's updates, which take a release only with
+  # this signature, see docs/development.md: with the stable key, the
+  # secret UPDATE_SIGNING_KEY of the environment update-signing-stable,
+  # which only v* tags may deploy to. It gets SHA256SUMS alone and builds
+  # nothing but signsums, which signs only a SHA256SUMS of this version's
+  # zip; without the secret it fails, and nothing is released.
+  sign-sums:
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: update-signing-stable
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sha256sums
+          path: sums
+      - env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [[ -z "$UPDATE_SIGNING_KEY" ]]; then
+            echo "::error::the environment update-signing-stable has no secret UPDATE_SIGNING_KEY: add it, see docs/development.md"
+            exit 1
+          fi
+          go run ./internal/update/signsums releases "$GITHUB_REF_NAME" sums/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-sums
+          path: |
+            sums/SHA256SUMS
+            sums/SHA256SUMS.sig
           if-no-files-found: error
           retention-days: 30
 
@@ -243,7 +238,7 @@ jobs:
   # repository's "release tags" ruleset lets only admins make, move or
   # delete a v* tag, and check allows main's only. Keep that ruleset.
   release:
-    needs: [check, bundle, simconnect-dll]
+    needs: [check, bundle, simconnect-dll, sign-sums]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -255,11 +250,24 @@ jobs:
         with:
           name: release
           path: build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-sums
+          path: signed
+      # The signature is of this SHA256SUMS, which lists this zip.
+      - run: |
+          cmp build/SHA256SUMS signed/SHA256SUMS
+          cp signed/SHA256SUMS.sig build/
+          (cd build && sha256sum --check --strict SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             build/SkyDemonConnect-*.zip
             build/SkyDemonConnect.exe
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: build/SkyDemonConnect-*.zip
+          sbom-path: build/sbom.spdx.json
       # Only the zip is published: a bare exe lacks SimConnect.dll. Tags with
       # a hyphen (v1.0.0-rc.1) are pre-releases, also one published by
       # hand. A release made by hand for its notes, published from GitHub's
@@ -267,8 +275,9 @@ jobs:
       # assets: a draft is then published, a published one keeps its notes.
       # Assets published are never replaced: a re-run builds another zip,
       # with another day's GeoNames data. A published release takes them
-      # only while it has none, and only with immutable releases off in
-      # the repository's settings; a draft takes them either way.
+      # only while it has none, and only if it isn't immutable, which
+      # releases are with the repository's setting on; a draft takes them
+      # either way.
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -276,7 +285,7 @@ jobs:
           GEONAMES_SHA256: ${{ needs.bundle.outputs.geonames-sha256 }}
           PREVIOUS: ${{ needs.check.outputs.previous }}
         run: |
-          assets=(build/SkyDemonConnect-*.zip build/SHA256SUMS)
+          assets=(build/SkyDemonConnect-*.zip build/SHA256SUMS build/SHA256SUMS.sig)
           draft=$(gh api "repos/$GH_REPO/releases" --paginate \
             --jq '.[] | select(.tag_name == env.TAG) | .draft')
           immutable=$(gh api "repos/$GH_REPO/releases" --paginate \
@@ -315,7 +324,7 @@ jobs:
               ;;
             false)
               if [[ "$immutable" == true ]]; then
-                echo "::error::the release $TAG is immutable and takes no assets: turn immutable releases off and tag a new version"
+                echo "::error::the release $TAG is immutable and takes no assets: save a release made by hand as a draft, and tag a new version"
                 exit 1
               fi
               count=$(gh release view "$TAG" --json assets --jq '.assets | length')

@@ -278,12 +278,13 @@ jobs:
       # unpacks a tar that any job with the runtime token could have saved,
       # anywhere, e.g. a build/go-winres that make bundle would run.
       - run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends msitools
-      # Named by git describe --long of the v* tags, e.g.
-      # SkyDemonConnect-v1.2.0-3-g1a2b3c4.zip, also on a tagged commit
-      # (v1.2.0-0-g...), so that it never takes the name of a release's
-      # zip, nor of an unstable-* tag, which unstable.yml makes to
-      # publish main's zip once all of this run passed.
-      - run: make bundle VERSION="$(git describe --tags --match 'v[0-9]*' --always --long --dirty)"
+      # Named by git describe --long of the highest v* tag, see the
+      # Makefile's VERSION, e.g. SkyDemonConnect-v1.2.0-3-g1a2b3c4.zip,
+      # also on a tagged commit (v1.2.0-0-g...), so that it never takes the
+      # name of a release's zip, nor of an unstable-* tag, which
+      # unstable.yml makes to publish main's zip once all of this run
+      # passed.
+      - run: make bundle DESCRIBE=--long
       - run: cd build && sha256sum SkyDemonConnect-*.zip > SHA256SUMS
       # Of main only, also when run on demand, so that the zips kept are all
       # main's. Not zipped once more: the download is the release zip

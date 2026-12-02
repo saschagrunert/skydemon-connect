@@ -9,13 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
@@ -37,11 +35,6 @@ const (
 	confirmWait = time.Minute
 	confirmPoll = 250 * time.Millisecond
 	killWait    = 5 * time.Second
-	// cleanupEvery is how often the new copy tries to delete the old
-	// files, which the old copy runs for a moment still, and cleanupTries
-	// how often; what is left goes at the next start.
-	cleanupEvery = 2 * time.Second
-	cleanupTries = 60
 	// restoreEvery is how often the old copy tries to put its files back
 	// once the new one failed, which may hold them for a moment as it
 	// ends, and restoreTries how often; what is left goes at the next
@@ -61,10 +54,15 @@ const (
 	// updatedText is told by the first tray of the new version: the
 	// version and the channel.
 	updatedText = "Updated to %s (%s)."
-	// failedText is told by the old copy once it is back: the version
-	// that couldn't be installed or didn't start, and its own. The copy
-	// that tells it started a fresh log, so the one before says why.
-	failedText = "The update to %s didn't work, so %s stays; " + previousLog + " says why."
+	// failedText is told once the old version is back: the version that
+	// didn't start, its own, and the log that says why.
+	failedText = "The update to %s didn't work, so %s stays; %s says why."
+	// retryText is told so of a version that couldn't be put in place,
+	// cutText of one whose install was cut short.
+	retryText = "The update to %s couldn't be put in place, e.g. as a virus scanner held a " +
+		"file, so %s stays for now; it is tried again later. %s says why."
+	cutText = "Installing %s was cut short, e.g. as Windows shut down, so %s stays for now; " +
+		"it is tried again later."
 	// heldText tells, once, that files of the update to a version that
 	// failed can't be put back yet.
 	heldText = "The update to %s didn't work, and some of its files are in use, e.g. by a " +
@@ -76,9 +74,8 @@ const (
 )
 
 var (
-	errNoUpdate = errors.New("no update to finish")
-	errEnded    = errors.New("ended before it ran")
-	errNotRun   = errors.New("didn't run within a minute")
+	errEnded  = errors.New("ended before it ran")
+	errNotRun = errors.New("didn't run within a minute")
 	// errConfirmedLate is a new version that confirmed the update just
 	// as it was ended for not confirming within a minute.
 	errConfirmedLate = errors.New("confirmed as it was ended")
@@ -128,20 +125,25 @@ type appUpdate struct {
 	c        *config
 	settings *liveSettings
 	l        *log.Logger
-	// self is this copy's version, exe its exe, dir the exe's folder.
-	self, exe, dir string
+	// self is this copy's version, exe its exe, dir the exe's folder, and
+	// logPath its log, which the journal names for -finish-update.
+	self, exe, dir, logPath string
 	// running reports whether MSFS runs, connected whether a session
 	// with it is up, or the demo flies: a flight may be live. msfsClosed
 	// reports whether the app ends as MSFS closed; nil never.
 	running, connected, msfsClosed func() bool
 	// start starts a copy of the exe, release lets go of the
 	// single-instance mutex for it, retake takes it again, reporting
-	// whether it could, as no other copy holds it, and swap is
-	// update.Swap: the real ones, or a test's.
+	// whether it could, as no other copy holds it, owner is this process,
+	// for the journal, and swap is update.Swap: the real ones, or a
+	// test's.
 	start   func(exe string, args []string) (child, error)
 	release func()
 	retake  func() bool
+	owner   func() update.Owner
 	swap    func(dir, staging string, files []string, j *update.Journal) error
+	// keys are a test's, nil for the app's own, see update.Config.
+	keys *update.Keys
 	// installing: the tray quit to install the update; ended: Windows
 	// ends the session, when nothing is installed.
 	installing, ended atomic.Bool
@@ -152,9 +154,9 @@ type appUpdate struct {
 
 	mu  sync.Mutex
 	ctx context.Context //nolint:containedctx // the checks', until stopChecks
-	// note is what the journal tells, e.g. of the update just installed,
-	// for the tray, "" for nothing.
-	note string
+	// notes are what to tell in balloons, the first first: of the last
+	// run, of the journal, e.g. of the update just installed.
+	notes []string
 }
 
 // newAppUpdate is the updates of the copy c, of exe, whose settings are
@@ -169,7 +171,7 @@ func newAppUpdate(
 	a := &appUpdate{
 		c: c, settings: s, l: l, self: version, exe: exe, dir: filepath.Dir(exe),
 		running: msfsRunning, connected: connected, start: startChild, release: releaseInstance,
-		retake: retakeInstance, swap: update.Swap,
+		retake: retakeInstance, owner: selfOwner, swap: update.Swap,
 	}
 
 	if _, ok := exeDir(exe); ok {
@@ -182,8 +184,8 @@ func newAppUpdate(
 // updater is the updater of a, asking source.
 func (a *appUpdate) updater(source update.Source) *update.Updater {
 	return update.New(&update.Config{
-		Source: source, Log: a.l, Channel: a.channel, Skip: a.failed,
-		Version: a.self, Dir: a.dir,
+		Source: source, Log: a.l, Channel: a.channel, Skip: a.skip,
+		Version: a.self, Dir: a.dir, Keys: a.keys,
 	})
 }
 
@@ -235,15 +237,16 @@ func (a *appUpdate) channel() update.Channel {
 	return now.updates
 }
 
-// failed is the version whose update failed, as the journal tells, not
-// to try again, "" for none.
-func (a *appUpdate) failed() string {
+// skip is the version the journal keeps from installing now, and why, ""
+// for none: one that didn't start before, or couldn't be put in place
+// lately, see update.Journal.Skip.
+func (a *appUpdate) skip() (string, string) {
 	j, err := update.ReadJournal(a.dir)
-	if err != nil || j.State != update.Failed {
-		return ""
+	if err != nil {
+		return "", ""
 	}
 
-	return j.To
+	return j.Skip(time.Now())
 }
 
 // checkOff is why Check now can't check, "" when it can.
@@ -333,12 +336,16 @@ func (a *appUpdate) choose(channel update.Channel) (string, error) {
 		"running; checking now.", nil
 }
 
-// notice is what to tell in a balloon, "" for nothing: the journal's
+// notice is what to tell in a balloon, "" for nothing: the notes kept
 // first, then the updater's.
 func (a *appUpdate) notice() string {
 	a.mu.Lock()
-	n := a.note
-	a.note = ""
+
+	var n string
+	if len(a.notes) > 0 {
+		n, a.notes = a.notes[0], a.notes[1:]
+	}
+
 	a.mu.Unlock()
 
 	if n == "" && a.u != nil {
@@ -355,7 +362,7 @@ func (a *appUpdate) notice() string {
 // finish.
 func (a *appUpdate) due() bool {
 	if a.u == nil || a.c.auto || a.connected() || a.u.Staged() == nil || a.running() ||
-		unfinished(a.dir) {
+		update.Unfinished(a.dir) {
 		return false
 	}
 
@@ -364,43 +371,72 @@ func (a *appUpdate) due() bool {
 	return true
 }
 
+// atStart is what a start does once recoverAtStart looked at the
+// journal.
+type atStart int
+
+const (
+	// goOn starts as usual.
+	goOn atStart = iota
+	// handBack starts the old version, whose files this copy, of the new
+	// one, put back, in its place, see handOver.
+	handBack
+	// giveWay ends this copy at once: another copy installs an update
+	// right now, whose new version is to start.
+	giveWay
+)
+
 // recoverAtStart finishes the update before of the copy of exe, as
 // update.Recover does, before the app loads any of its files, e.g.
 // SimConnect.dll, and returns what to tell, "" for nothing: that its
 // files can't be put back yet, or that the journal can't be read, which
-// keep updates from installing; see tell. It also reports whether this
-// copy, of the new version, put the old one's exe back: it then starts
-// that, see handOver, and ends.
-func recoverAtStart(exe string, l *log.Logger) (string, bool) {
+// keep updates from installing; see tell. It also says whether to go on,
+// hand back to the old version, or give way to a new one.
+func recoverAtStart(exe string, l *log.Logger) (string, atStart) {
 	dir, ok := exeDir(exe)
 	if !ok {
-		return "", false
+		return "", goOn
 	}
 
-	return recoverJournal(dir, version, l)
+	return recoverJournal(dir, version, processAlive, l)
 }
 
 // handOver starts exe, the old version this copy put back, with args,
 // the options this copy was started with, once it let go of the
-// single-instance mutex with release, and reports whether it could.
+// single-instance mutex, and of its log, with release, and returns why
+// it couldn't: the caller logs that, as the log may be closed.
 func handOver(
 	exe string,
 	args []string,
 	start func(string, []string) (child, error),
 	release func(),
 	l *log.Logger,
-) bool {
+) error {
 	l.Printf("update: the old version is back; starting it in this copy's place")
 	release()
 
 	_, err := start(exe, args)
-	if err != nil {
-		l.Printf("update: %v", err)
 
-		return false
+	return err
+}
+
+// endedCleanly notes, for the copy of exe, that its start ended on its
+// own before its tray, e.g. on an error of its settings, see
+// update.EndedCleanly: that doesn't count toward putting the old version
+// back, as a crash does.
+func endedCleanly(exe string, l *log.Logger) {
+	dir, ok := exeDir(exe)
+	if !ok {
+		return
 	}
 
-	return true
+	took, err := update.EndedCleanly(dir, version)
+	logErr(err, l)
+
+	if took {
+		l.Printf("update: this start of %s ended on an error of its own; it doesn't count "+
+			"toward putting the old version back", version)
+	}
 }
 
 // exeDir is the folder of exe, the app's, which the update replaces the
@@ -413,59 +449,76 @@ func exeDir(exe string) (string, bool) {
 	return filepath.Dir(exe), true
 }
 
-// tell keeps note for the tray, before what the journal tells as it
-// starts.
+// tell keeps note for a balloon, unless "", after those kept before.
 func (a *appUpdate) tell(note string) {
+	if note == "" {
+		return
+	}
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	a.note = note
+	a.notes = append(a.notes, note)
 }
 
 // recoverJournal is recoverAtStart in dir, for this copy, of version
-// self.
-func recoverJournal(dir, self string, l *log.Logger) (string, bool) {
-	j, did, err := update.Recover(dir, self)
+// self, with alive telling whether an update's installer still runs.
+func recoverJournal(
+	dir, self string,
+	alive func(update.Owner) bool,
+	l *log.Logger,
+) (string, atStart) {
+	j, did, err := update.Recover(dir, self, alive)
 
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return "", false
-	case j == nil:
+	switch did {
+	case update.Unreadable:
 		l.Printf("update: %v; no update is installed until it is deleted", err)
 
-		return fmt.Sprintf(journalText, update.JournalName), false
-	case did == update.Forgotten:
-		l.Printf("update: the journal of an update from %s to %s forgotten: this is %s, "+
-			"put in since", j.From, j.To, self)
-	case did == update.Restored && self != j.From && exeBack(dir, j):
+		return fmt.Sprintf(journalText, update.JournalName), goOn
+	case update.Installing:
+		l.Printf("update: process %d installs %s right now; this copy ends for it",
+			j.Installer.PID, j.To)
+
+		return "", giveWay
+	case update.HandOver:
 		// The new version, which runs here against the old one's files.
 		l.Printf("update: %s put back the files of %s, as the update didn't work: %v", self,
 			j.From, err)
 
-		return "", true
-	case j.State == update.Restoring:
+		return "", handBack
+	case update.Held, update.StillHeld:
 		l.Printf("update: the files of %s not all back yet, as the update to %s didn't work; "+
 			"tried again at the next start: %v", j.From, j.To, err)
 
-		if !j.ToldHeld {
-			j.ToldHeld = true
-			logErr(update.WriteJournal(dir, j), l)
-
-			return fmt.Sprintf(heldText, j.To), false
+		if did == update.Held {
+			return fmt.Sprintf(heldText, j.To), goOn
 		}
-	case err != nil:
-		l.Printf("update: %v", err)
+	case update.Nothing, update.Forgotten, update.Restored, update.Updated, update.NotRun,
+		update.NotSwapped, update.CutShort:
+		logRecovered(j, did, self, err, l)
 	}
 
-	return "", false
+	return "", goOn
 }
 
-// exeBack reports whether the exe of j's update, in dir, is the old
-// one's again.
-func exeBack(dir string, j *update.Journal) bool {
-	_, err := os.Lstat(filepath.Join(dir, update.ExeName+update.OldExt))
+// logRecovered logs the outcome of update.Recover, did, and its error,
+// at the start of version self, but for one recoverJournal tells of.
+func logRecovered(j *update.Journal, did update.Outcome, self string, err error, l *log.Logger) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return
+	case did == update.Forgotten:
+		l.Printf("update: the journal of an update from %s to %s forgotten: this is %s, "+
+			"put in since", j.From, j.To, self)
+	case did == update.Restored:
+		l.Printf("update: the files of %s put back, as the update to %s was cut short", j.From,
+			j.To)
+	case j != nil && j.To == self && j.Starts > 0:
+		l.Printf("update: start %d of %s since the update from %s, which its tray confirms",
+			j.Starts, self, j.From)
+	}
 
-	return slices.Contains(j.Replaced, update.ExeName) && errors.Is(err, fs.ErrNotExist)
+	logErr(err, l)
 }
 
 // logErr logs err, unless nil.
@@ -482,13 +535,8 @@ func (a *appUpdate) started() {
 		return
 	}
 
-	j, note := confirmJournal(a.dir, a.self, a.l)
-
-	a.mu.Lock()
-	if a.note == "" {
-		a.note = note
-	}
-	a.mu.Unlock()
+	j, note := confirmJournal(a.dir, a.self, a.logPath, a.l)
+	a.tell(note)
 
 	if j != nil && j.State == update.Confirmed {
 		ctx := a.context()
@@ -497,57 +545,60 @@ func (a *appUpdate) started() {
 	}
 }
 
-// unfinished reports whether the journal in dir is of an update swapped
-// in or being undone, which Swap won't cut short, or one that can't be
-// read, which it won't either.
-func unfinished(dir string) bool {
-	j, err := update.ReadJournal(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false
-	}
-
-	return err != nil || j.State == update.Pending || j.State == update.Restoring
-}
-
 // confirmJournal confirms the update to this copy, of version self, in
-// dir, and returns the journal and what to tell, once, "" for nothing: of
-// the update to self, or of one that failed, from self.
-func confirmJournal(dir, self string, l *log.Logger) (*update.Journal, string) {
-	j, confirmed, err := update.Confirm(dir, self)
+// dir, see update.Started, and returns the journal and what to tell,
+// once, "" for nothing, naming the logs next to logPath, this copy's.
+func confirmJournal(dir, self, logPath string, l *log.Logger) (*update.Journal, string) {
+	j, did, err := update.Started(dir, self)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, ""
-	case err != nil:
-		l.Printf("update: %v", err)
+	case j == nil:
+		logErr(err, l)
 
 		return nil, ""
-	case confirmed:
+	}
+
+	logErr(err, l)
+
+	switch did {
+	case update.Updated:
 		l.Printf("update: %s runs, updated from %s (%s)", self, j.From, j.Channel)
+
+		return j, fmt.Sprintf(updatedText, j.To, channelTitle(j.Channel))
+	case update.NotRun:
+		return j, fmt.Sprintf(failedText, j.To, j.From, logOf(j, logPath))
+	case update.NotSwapped:
+		return j, fmt.Sprintf(retryText, j.To, j.From, logOf(j, logPath))
+	case update.CutShort:
+		return j, fmt.Sprintf(cutText, j.To, j.From)
+	case update.Nothing, update.Forgotten, update.Unreadable, update.Installing,
+		update.Restored, update.HandOver, update.Held, update.StillHeld:
 	}
 
-	note := noteOf(j, self)
-	if note != "" {
-		j.Told = true
-		logErr(update.WriteJournal(dir, j), l)
-	}
-
-	return j, note
+	return j, ""
 }
 
-// noteOf is what to tell of j, for this copy, of version self, "" for
-// nothing: told already, or of other versions. A new version that put
-// the old one's files back, as the old copy couldn't, tells too.
-func noteOf(j *update.Journal, self string) string {
-	switch {
-	case j.Told:
-	case j.State == update.Confirmed && j.To == self:
-		return fmt.Sprintf(updatedText, j.To, channelTitle(j.Channel))
-	case j.State == update.Failed && (j.From == self || j.To == self):
-		return fmt.Sprintf(failedText, j.To, j.From)
+// logOf is the name of the log that says why j's update failed: of one
+// undone after starts of its new version that didn't get as far as its
+// tray, the crash log, if one was kept then, next to logPath, this
+// copy's log, as the log before is of the short start that put the old
+// version back; else the one before of the copy that started anew
+// since, or the installer's own, as the main log was busy.
+func logOf(j *update.Journal, logPath string) string {
+	if j.Starts > 0 && logPath != "" {
+		info, err := os.Stat(filepath.Join(filepath.Dir(logPath), crashLog))
+		if err == nil && !info.ModTime().Before(j.At.Add(-time.Minute)) {
+			return crashLog
+		}
 	}
 
-	return ""
+	if name := filepath.Base(j.Log); j.Log != "" && !strings.EqualFold(name, logName) {
+		return name
+	}
+
+	return previousLog
 }
 
 // channelTitle is the title of the channel named name, as the journal
@@ -561,32 +612,48 @@ func channelTitle(name string) string {
 	return ch.Title()
 }
 
-// cleanupOld deletes the old files of j, confirmed, in dir, trying again
-// every cleanupEvery, as the old copy runs for a moment still, and the
-// journal once they are gone, until ctx is done, as an update is
-// installed.
+// cleanupOld deletes the old files of j, confirmed, in dir, see
+// update.Tidy, until ctx is done, as an update is installed.
 func cleanupOld(ctx context.Context, dir string, j *update.Journal, l *log.Logger) {
-	var err error
+	err := update.Tidy(ctx, dir, j)
 
-	for try := range cleanupTries {
-		if try > 0 && throttle.Sleep(ctx, cleanupEvery) != nil {
-			return
-		}
+	switch {
+	case err == nil:
+		l.Printf("update: the old files of %s deleted", j.From)
+	case ctx.Err() != nil:
+	default:
+		l.Printf("update: the old files of %s are left, deleted at the next start: %v", j.From,
+			err)
+	}
+}
 
-		err = update.Cleanup(dir, j)
-		if err == nil {
-			l.Printf("update: the old files of %s deleted", j.From)
+// handOff is the log of a copy that installs an update: closed before
+// the new version starts, which opens it anew, and opened again to add
+// to, should the update fail, and closed once more before this version
+// starts again, or as the copy ends.
+type handOff struct {
+	shut   func()
+	reopen func() (*log.Logger, func())
+	l      *log.Logger
+	done   func()
+}
 
-			err = update.RemoveJournal(dir, j)
-			if err != nil {
-				l.Printf("update: %v", err)
-			}
-
-			return
-		}
+// again is a logger to the log, opened again once.
+func (h *handOff) again() *log.Logger {
+	if h.l == nil {
+		h.l, h.done = h.reopen()
 	}
 
-	l.Printf("update: the old files of %s are left, deleted at the next start: %v", j.From, err)
+	return h.l
+}
+
+// close closes the log opened again, if it is.
+func (h *handOff) close() {
+	if h.done != nil {
+		h.done()
+	}
+
+	h.l, h.done = nil, nil
 }
 
 // finish installs the update ready, once the tray ended and the feed
@@ -595,8 +662,9 @@ func cleanupOld(ctx context.Context, dir string, j *update.Journal, l *log.Logge
 // the new version's -finish-update, so that MSFS starts it next time.
 // Nothing is installed as Windows ends the session. closeLog closes the
 // log, which the new version opens, and reopen appends to it again,
-// should the update fail. It reports whether it closed the log.
-func (a *appUpdate) finish(closeLog func(), reopen func() *log.Logger) bool {
+// should the update fail, and returns how to close it again. It reports
+// whether it closed the log.
+func (a *appUpdate) finish(closeLog func(), reopen func() (*log.Logger, func())) bool {
 	if a.u == nil {
 		return false
 	}
@@ -610,10 +678,13 @@ func (a *appUpdate) finish(closeLog func(), reopen func() *log.Logger) bool {
 	}
 
 	s := a.u.Staged()
+	h := &handOff{shut: closeLog, reopen: reopen}
+
+	defer h.close()
 
 	switch {
 	case restart:
-		a.restart(s, closeLog, reopen)
+		a.restart(s, h)
 
 		return true
 	case s == nil:
@@ -624,7 +695,7 @@ func (a *appUpdate) finish(closeLog func(), reopen func() *log.Logger) bool {
 		return false
 	}
 
-	a.install(s, false, closeLog, reopen)
+	a.install(s, false, h)
 
 	return true
 }
@@ -633,18 +704,18 @@ func (a *appUpdate) finish(closeLog func(), reopen func() *log.Logger) bool {
 // and starts the new version; or, if there is none to install any more,
 // e.g. as the channel changed in the settings file, or MSFS started
 // meanwhile, starts this one again: it waits for the next time.
-func (a *appUpdate) restart(s *update.Staged, closeLog func(), reopen func() *log.Logger) {
+func (a *appUpdate) restart(s *update.Staged, h *handOff) {
 	running := a.running()
 	if s != nil && !running {
-		a.install(s, true, closeLog, reopen)
+		a.install(s, true, h)
 
 		return
 	}
 
 	a.l.Printf("update: none to install now, MSFS running %v; starting again", running)
-	closeLog()
+	h.shut()
 	a.release()
-	a.startAgain(reopen)
+	a.startAgain(h)
 }
 
 // exitWait is how long a copy MSFS started waits, as it ends, for MSFS
@@ -658,33 +729,34 @@ func (a *appUpdate) exitWait() time.Duration {
 	return 0
 }
 
-// startAgain starts this copy's exe again, as it was started.
-func (a *appUpdate) startAgain(reopen func() *log.Logger) {
+// startAgain starts this copy's exe again, as it was started, with the
+// log closed, which the copy started opens.
+func (a *appUpdate) startAgain(h *handOff) {
+	h.close()
+
 	_, err := a.start(a.exe, a.c.args)
 	if err != nil {
-		reopen().Printf("update: %v", err)
+		h.again().Printf("update: start again: %v", err)
 	}
 }
 
 // install swaps in s, starts it, and waits for it to confirm that it
 // runs; otherwise it puts the old files back, and, with restart, starts
 // this version again.
-func (a *appUpdate) install(
-	s *update.Staged,
-	restart bool,
-	closeLog func(),
-	reopen func() *log.Logger,
-) {
-	j := &update.Journal{From: a.self, To: s.Version.String(), Channel: s.Channel.String()}
+func (a *appUpdate) install(s *update.Staged, restart bool, h *handOff) {
+	j := &update.Journal{
+		From: a.self, To: s.Version.String(), Channel: s.Channel.String(), Installer: a.owner(),
+		Log: a.logPath,
+	}
 
 	err := a.swap(a.dir, s.Dir, s.Files, j)
 	if err != nil {
 		a.swapFailed(s, j, err)
 
 		if restart {
-			closeLog()
+			h.shut()
 			a.release()
-			a.startAgain(reopen)
+			a.startAgain(h)
 		}
 
 		return
@@ -695,15 +767,15 @@ func (a *appUpdate) install(
 		args = finishArgs(a.c)
 	}
 
-	a.l.Printf("update: swapped in %s: replaced %s, added %s, the old files kept with %s "+
-		"until it runs; starting %s %s", s.Version, listText(j.Replaced), listText(j.Added),
-		update.OldExt, a.exe, strings.Join(args, " "))
-	closeLog()
+	a.l.Printf("update: swapped in %s: replaced %s, added %s, removed %s, the old files kept "+
+		"with %s until it runs; starting %s %s", s.Version, listText(j.Replaced),
+		listText(j.Added), listText(j.Removed), update.OldExt, a.exe, strings.Join(args, " "))
+	h.shut()
 	a.release()
 
-	err = a.watch(args)
+	err = a.watch(args, j.To)
 	if err != nil {
-		a.watchFailed(s, j, err, restart, reopen)
+		a.watchFailed(s, j, err, restart, h)
 	}
 }
 
@@ -716,23 +788,26 @@ func (a *appUpdate) watchFailed(
 	j *update.Journal,
 	err error,
 	restart bool,
-	reopen func() *log.Logger,
+	h *handOff,
 ) {
 	switch {
 	case errors.Is(err, errConfirmedLate):
 		// It stays, but doesn't run: started anew, as it was.
-		reopen().Printf("update: %s %v", s.Version, err)
+		h.again().Printf("update: %s %v", s.Version, err)
 
 		if restart {
-			a.startAgain(reopen)
+			a.startAgain(h)
 		}
 
 		return
 	case !a.retake():
-		// A copy started meanwhile, the new version, as the files are,
-		// which settles the journal itself: it confirms or undoes it.
-		reopen().Printf("update: %s %v; another copy started meanwhile and settles it", s.Version,
-			err)
+		// A copy started meanwhile holds the mutex: the new version, as
+		// the files are, which confirms the update or, after its starts
+		// failed, undoes it; or another copy of this one, which gives way
+		// while this process runs, and puts the old files back at the
+		// next start once it ended.
+		h.again().Printf("update: %s %v; another copy started meanwhile and settles it",
+			s.Version, err)
 
 		return
 	}
@@ -740,15 +815,15 @@ func (a *appUpdate) watchFailed(
 	err = errors.Join(err, a.undo(j))
 
 	if j.State == update.Restoring {
-		reopen().Printf("update: %s not all back yet, as %s %v; the next start puts back the "+
+		h.again().Printf("update: %s not all back yet, as %s %v; the next start puts back the "+
 			"rest", a.self, s.Version, err)
 	} else {
-		reopen().Printf("update: %s back, as %s %v", a.self, s.Version, err)
+		h.again().Printf("update: %s back, as %s %v", a.self, s.Version, err)
 	}
 
 	if restart {
 		a.release()
-		a.startAgain(reopen)
+		a.startAgain(h)
 	}
 }
 
@@ -760,12 +835,17 @@ func (a *appUpdate) swapFailed(s *update.Staged, j *update.Journal, err error) {
 
 	switch j.State {
 	case update.Failed:
-		a.l.Printf("update: couldn't swap in %s, so %s stays, and %s isn't tried again: %v",
-			s.Version, a.self, s.Version, err)
+		next, why := j.Skip(time.Now())
+		if next == "" {
+			why = "is tried again"
+		}
+
+		a.l.Printf("update: couldn't swap in %s, so %s stays, and %s %s: %v", s.Version,
+			a.self, s.Version, why, err)
 	case update.Restoring:
 		a.l.Printf("update: couldn't swap in %s, and the files of %s aren't all back yet; "+
 			"the next start puts back the rest: %v", s.Version, a.self, err)
-	case update.Pending, update.Confirmed, "":
+	case update.Pending, update.Provisional, update.Confirmed, update.Done, "":
 		a.l.Printf("update: %s waits: %v", s.Version, err)
 	}
 }
@@ -803,8 +883,9 @@ func finishArgs(c *config) []string {
 }
 
 // watch starts the new version with args and waits until it confirmed
-// the update, or ended, or confirmWait passed, when it is ended.
-func (a *appUpdate) watch(args []string) error {
+// the update to version want, or ended, or confirmWait passed, when it
+// is ended.
+func (a *appUpdate) watch(args []string, want string) error {
 	p, err := a.start(a.exe, args)
 	if err != nil {
 		return err
@@ -828,7 +909,7 @@ func (a *appUpdate) watch(args []string) error {
 		}
 
 		switch {
-		case confirmed(a.dir):
+		case update.Ran(a.dir, want):
 			return nil
 		case ended:
 			return errEnded
@@ -836,7 +917,7 @@ func (a *appUpdate) watch(args []string) error {
 			err = kill(p)
 
 			// It may have confirmed just before it ended.
-			if confirmed(a.dir) {
+			if update.Ran(a.dir, want) {
 				return errConfirmedLate
 			}
 
@@ -861,51 +942,36 @@ func kill(p child) error {
 	return nil
 }
 
-// confirmed reports whether the update's journal in dir is no longer
-// pending: the new version confirmed it.
-func confirmed(dir string) bool {
-	j, err := update.ReadJournal(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return true
+// finishUpdate is -finish-update: the new version, started by the old as
+// it ended with MSFS, confirms the update for now, see
+// update.ConfirmFinish, and updates the plugin, unless -no-route, while
+// MSFS is closed, logging to the log the old one wrote, as the journal
+// names it, or else to that of dirs. It shows nothing. The update is
+// confirmed for good by the first start that gets as far as its tray,
+// and undone after a few that don't.
+func finishUpdate(c *config, exe string, plugin func(*log.Logger), dirs ...string) int {
+	dir := filepath.Dir(exe)
+	j, readErr := update.ReadJournal(dir)
+
+	path := ""
+	if readErr == nil {
+		path = j.Log
 	}
 
-	return err == nil && j.State != update.Pending
-}
-
-// finishUpdate is -finish-update: the new version, started by the old as
-// it ended with MSFS, updates the plugin, unless -no-route, while MSFS
-// is closed, and confirms the update, logging to the log of dirs the old
-// one wrote. It shows nothing.
-func finishUpdate(c *config, exe string, plugin func(*log.Logger), dirs ...string) int {
-	l, closeLog := appendLog(dirs...)
+	l, closeLog := appendLogIn(path, dirs...)
 	defer closeLog()
 
-	dir := filepath.Dir(exe)
-
-	j, err := update.ReadJournal(dir)
-	if err == nil && (j.State != update.Pending || j.To != version) {
-		err = fmt.Errorf("%w: the journal is %s, to %s", errNoUpdate, j.State, j.To)
-	}
-
+	// Confirmed first: the old copy waits for that, and a slow update of
+	// the plugin mustn't make it give up.
+	j, err := update.ConfirmFinish(dir, version)
 	if err != nil {
 		l.Printf("update: %s -finish-update: %v", version, err)
 
 		return exitError
 	}
 
-	// Confirmed first: the old copy waits for that, and a slow update of
-	// the plugin mustn't make it give up.
-	j.State = update.Confirmed
-
-	err = update.WriteJournal(dir, j)
-	if err != nil {
-		l.Printf("update: %v", err)
-
-		return exitError
-	}
-
-	l.Printf("update: %s confirmed, updated from %s; MSFS starts it next time", version,
-		j.From)
+	l.Printf("update: %s ran, updated from %s; MSFS starts it next time, which confirms it",
+		version, j.From)
 
 	if !c.noRoute {
 		plugin(l)

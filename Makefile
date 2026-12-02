@@ -56,8 +56,13 @@ SHELLCHECK_SHA256_windows_arm64 = $(SHELLCHECK_SHA256_windows_amd64)
 BUILD_DIR := build
 BINARY := $(BUILD_DIR)/SkyDemonConnect.exe
 # Of v* tags only: the tags unstable-<version>, see
-# .github/workflows/unstable.yml, aren't versions.
-VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
+# .github/workflows/unstable.yml, aren't versions. Of the highest of them
+# in the commit's history, a pre-release before its release, not the
+# nearest: a lower tag after a higher pre-release, e.g. v1.2.4 after
+# v1.3.0-rc.1, would make the builds after it older for the updates.
+# DESCRIBE=--long names a tagged commit's build so too, as ci's bundle.
+TOP_TAG = $(shell git -c versionsort.suffix=- tag --merged HEAD --list 'v[0-9]*' --sort=-version:refname 2>/dev/null | head -n 1)
+VERSION ?= $(shell git describe --tags --match '$(or $(TOP_TAG),v[0-9]*)' --always $(DESCRIBE) --dirty 2>/dev/null || echo dev)
 BUNDLE := $(BUILD_DIR)/SkyDemonConnect-$(VERSION).zip
 
 # The MSFS 2024 SDK whose SimConnect.dll the release zip ships. To bump,

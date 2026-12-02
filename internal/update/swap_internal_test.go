@@ -203,9 +203,11 @@ func TestSwapRetries(t *testing.T) {
 	}
 	fops.sleep = func(d time.Duration) { slept += d }
 
+	// The new exe's move in, as SkyDemonConnect.exe.new, the old one's
+	// aside, and the new one's into place.
 	err := swap(dir, staging, files, &Journal{}, fops)
 	if err != nil || readFile(t, dir, ExeName) != "new exe" ||
-		readFile(t, dir, ExeName+OldExt) != "old exe" || slept != 2*(renameTries-1)*renameWait {
+		readFile(t, dir, ExeName+OldExt) != "old exe" || slept != 3*(renameTries-1)*renameWait {
 		t.Errorf("%v, slept %v", err, slept)
 	}
 
@@ -216,8 +218,8 @@ func TestSwapRetries(t *testing.T) {
 }
 
 // A swap that fails halfway, e.g. as a virus scanner holds a file, puts
-// back what it moved, and the journal says it failed, so that the
-// version isn't tried again.
+// back what it moved, and the journal says it failed, to be tried again
+// later.
 func TestSwapFails(t *testing.T) {
 	t.Parallel()
 
@@ -239,7 +241,7 @@ func TestSwapFails(t *testing.T) {
 		}
 
 		j, err := ReadJournal(dir)
-		if err != nil || j.State != Failed {
+		if err != nil || j.State != Failed || !j.Retry || j.Tries != 1 || j.At.IsZero() {
 			t.Errorf("%s: journal %+v %v", fail, j, err)
 		}
 	}
@@ -302,6 +304,8 @@ func TestSwapRefuses(t *testing.T) {
 	}{
 		{`{"state": "pending"}`, ErrUnfinished},
 		{`{"state": "restoring"}`, ErrUnfinished},
+		{`{"state": "provisional"}`, ErrUnfinished},
+		{`{"state": "done"}`, nil},
 		{`{`, errJournal},
 		{`{"state": "failed"}`, nil},
 		{`{"state": "confirmed"}`, nil},
@@ -317,13 +321,17 @@ func TestSwapRefuses(t *testing.T) {
 	}
 }
 
-// The journal of an update is removed by its own cleanup only, not one
-// of an update after it.
-func TestRemoveJournal(t *testing.T) {
+// The journal of an update is marked done by its own cleanup only, not
+// one of an update after it, and keeps the files of the version
+// installed.
+func TestFinish(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	done := &Journal{From: "v1.0.0", To: "v1.1.0", State: Confirmed}
+	confirmed := &Journal{
+		From: "v1.0.0", To: "v1.1.0", State: Confirmed, Replaced: []string{ExeName},
+		Files: []string{DLLName, ExeName}, Told: true,
+	}
 
 	for _, now := range []*Journal{
 		{From: "v1.1.0", To: "v1.2.0", State: Pending},
@@ -332,26 +340,31 @@ func TestRemoveJournal(t *testing.T) {
 	} {
 		err := WriteJournal(dir, now)
 		if err == nil {
-			err = RemoveJournal(dir, done)
+			err = Finish(dir, confirmed)
 		}
 
-		_, read := ReadJournal(dir)
-		if err != nil || read != nil {
-			t.Errorf("%+v: %v %v", now, err, read)
+		read, readErr := ReadJournal(dir)
+		if err != nil || readErr != nil || read.State != now.State || read.From != now.From {
+			t.Errorf("%+v: %v %+v %v", now, err, read, readErr)
 		}
 	}
 
-	err := WriteJournal(dir, done)
+	err := WriteJournal(dir, confirmed)
 	if err == nil {
-		err = RemoveJournal(dir, done)
+		err = Finish(dir, confirmed)
 	}
 
-	_, read := ReadJournal(dir)
-	if err != nil || !errors.Is(read, fs.ErrNotExist) {
-		t.Errorf("its own: %v %v", err, read)
+	read, readErr := ReadJournal(dir)
+	if err != nil || readErr != nil || read.State != Done || read.Replaced != nil ||
+		!slices.Equal(read.installed("v1.1.0"), confirmed.Files) || !read.Told {
+		t.Errorf("its own: %v %+v %v", err, read, readErr)
 	}
 
-	err = RemoveJournal(dir, done)
+	err = os.Remove(filepath.Join(dir, JournalName))
+	if err == nil {
+		err = Finish(dir, confirmed)
+	}
+
 	if err != nil {
 		t.Errorf("none: %v", err)
 	}
@@ -378,8 +391,8 @@ func TestSwapExeLast(t *testing.T) {
 	var renames []string
 
 	err := swap(dir, staging, files, &Journal{}, failingOps("", &renames))
-	if err != nil || len(renames) != 7 ||
-		!slices.Equal(renames[len(renames)-2:], []string{ExeName + OldExt, ExeName}) {
+	if err != nil || len(renames) != 11 || !slices.Equal(renames[len(renames)-3:],
+		[]string{ExeName + NewExt, ExeName + OldExt, ExeName}) {
 		t.Errorf("%q %v", renames, err)
 	}
 }
@@ -412,6 +425,7 @@ func TestReadJournal(t *testing.T) {
 
 	for _, body := range []string{
 		`{"replaced": ["../x"]}`, `{"added": ["C:/Windows/x"]}`, `{"added": ["a\\..\\..\\x"]}`,
+		`{"removed": ["../x"]}`, `{"dirs": ["/x"]}`, `{"files": ["../x"]}`, `{"was": ["..\\x"]}`,
 		`{`, strings.Repeat(" ", maxJournal+1),
 	} {
 		dir := t.TempDir()

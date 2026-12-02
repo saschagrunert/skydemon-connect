@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
 // prepare has nothing to do outside Windows.
@@ -44,6 +46,14 @@ func releaseInstance() {}
 
 // retakeInstance has none to take again either: it always can.
 func retakeInstance() bool { return true }
+
+// selfOwner is this process, for an update's journal: outside Windows,
+// where nothing is installed, without its start.
+func selfOwner() update.Owner { return update.Owner{PID: os.Getpid(), Started: 0} }
+
+// processAlive tells no process alive outside Windows, where no update
+// is installed.
+func processAlive(update.Owner) bool { return false }
 
 // noMSFS is the MSFS outside Windows: none, never watched.
 type noMSFS struct{}
