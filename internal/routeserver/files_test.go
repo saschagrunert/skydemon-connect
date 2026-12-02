@@ -327,7 +327,10 @@ func TestLookWaitsForRunning(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	h.let()
 
-	if got := answered(t, "the first", first); got.Name != "Padova - TrevisoS.Angelo" {
+	// The first may itself have waited for a look started before it, and
+	// then gets the route saved meanwhile: never one older than Padova.
+	if got := answered(t, "the first", first); got.Name != "Padova - TrevisoS.Angelo" &&
+		got.Name != "Kamenz - Rothenburg" {
 		t.Errorf("the first: %+v", got)
 	}
 
