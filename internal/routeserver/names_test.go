@@ -679,12 +679,40 @@ func TestNamesNewerKept(t *testing.T) {
 // keptEcho is echo for points, as kept.
 func keptEcho(points []route.Point) []route.Name { return echo(len(points)) }
 
-// Without a namer, NameRoutes has nothing to do.
+// Without a namer, nil left out, NameRoutes has nothing to do: it
+// returns at once, logs nothing, and the route goes without names.
 func TestNameRoutesWithout(t *testing.T) {
 	t.Parallel()
 
-	s := routeserver.New(t.TempDir(), plugin, testutil.Log(t))
-	s.NameRoutes(t.Context())
+	dir := t.TempDir()
+	copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+	l, out := testutil.Logger()
+	s := routeserver.New(dir, plugin, l)
+	s.SetNamer(nil)
+
+	done := make(chan struct{})
+
+	go func() {
+		s.NameRoutes(t.Context())
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("NameRoutes didn't return")
+	}
+
+	if out.String() != "" {
+		t.Errorf("logged %q", out.String())
+	}
+
+	for i, p := range decode(t, get(t, s, routeserver.Addr, "/route", "")).Points {
+		if p.Name != "" || p.Ident != "" || p.NameFrom != "" {
+			t.Errorf("point %d named: %+v", i, p)
+		}
+	}
 }
 
 // townNames names a route's towns, as from GeoNames, counting the calls.

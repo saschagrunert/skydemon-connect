@@ -43,7 +43,7 @@ func (f *forms) planForTray(dir func() (string, error), off bool) func(func(stri
 	}
 
 	return func(report func(string, bool)) {
-		f.inBackground(func() (string, bool) { return f.saveMSFSPlan(dir) }, report)
+		f.work.run(func() (string, bool) { return f.saveMSFSPlan(dir) }, report)
 	}
 }
 

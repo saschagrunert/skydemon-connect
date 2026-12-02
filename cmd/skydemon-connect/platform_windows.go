@@ -143,11 +143,17 @@ func showUnlessLogged(text string, logged bool) {
 }
 
 // addrInUse reports whether err is of a port another program listens on:
-// Winsock's WSAEADDRINUSE, which syscall.EADDRINUSE is not on Windows.
+// Winsock's WSAEADDRINUSE, which syscall.EADDRINUSE is not on Windows, or
+// WSAEACCES, as for a port another user's program listens on at all
+// addresses, or one Windows reserves, e.g. for Hyper-V.
 func addrInUse(err error) bool {
-	const wsaeAddrInUse = 10048
+	const (
+		wsaeAddrInUse = 10048
+		wsaeAccess    = 10013
+	)
 
-	return errors.Is(err, syscall.Errno(wsaeAddrInUse))
+	return errors.Is(err, syscall.Errno(wsaeAddrInUse)) ||
+		errors.Is(err, syscall.Errno(wsaeAccess))
 }
 
 // gtnCheck is gtnCheckOf for this process.
@@ -343,6 +349,7 @@ func trayOptions(
 		Auto:    c.auto,
 
 		PluginInstalled: r.pluginInstalled,
+		RoutesProblem:   r.routesProblem,
 		Updates:         updates.items,
 		Notice:          updates.notice,
 		UpdateDue:       updates.due,

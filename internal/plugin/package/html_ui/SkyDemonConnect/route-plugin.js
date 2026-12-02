@@ -531,6 +531,207 @@
     }
     return { route: null, reason };
   }
+
+  /**
+   * What to say of an answer, as fetchWithin gives it, of a
+   * SkyDemonConnect that installed other files than these since MSFS
+   * started, what of them, e.g. "plugin", to be updated: "" for none, also
+   * without an ID, e.g. for a linked package. While an update waits for
+   * MSFS to close, a restart may come too soon for it: quitting doesn't.
+   */
+  function updatedText(resp, what) {
+    const installed = resp.headers.get(PLUGIN_HEADER);
+    if (!installed || installed === PLUGIN_ID) {
+      return "";
+    }
+    return (
+      "SkyDemonConnect was updated: " +
+      (installed === PLUGIN_UPDATING ? "quit" : "restart") +
+      " MSFS to update its " +
+      what
+    );
+  }
+
+  // SkyDemonConnect writes its token here when it installs the package,
+  // and proves with each answer that it is the copy that did: with the
+  // HMAC of the nonce the request carries, keyed with the token, in this
+  // header. Another program listening on its port, e.g. while it doesn't
+  // run, can't, and its answers are refused, as are those of a
+  // SkyDemonConnect from before the token, which proves nothing, e.g. one
+  // run again after an update, which leaves the newer package alone. Left
+  // as it is, in a package SkyDemonConnect didn't install, e.g. a linked
+  // one, nothing is checked.
+  const TOKEN = "@SKYDEMON_CONNECT_TOKEN@";
+  const PROOF_HEADER = "Skydemonconnect-Proof";
+  const NONCE_PARAM = "nonce";
+  const NOT_OURS_TEXT =
+    "Another program or an older SkyDemonConnect answers: routes not taken";
+
+  // SHA-256's round constants.
+  const SHA256_K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+
+  /** x rotated right by n bits, of 32. */
+  function rotr(x, n) {
+    return (x >>> n) | (x << (32 - n));
+  }
+
+  /**
+   * The SHA-256 of bytes, an array of numbers from 0 to 255, as 32 of
+   * them: the sim's browser engine may have no crypto.subtle.
+   */
+  function sha256(bytes) {
+    const h = [
+      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
+      0x1f83d9ab, 0x5be0cd19,
+    ];
+    // Padded to whole blocks of 64 bytes, its length in bits at the end,
+    // in 8 bytes, of which the upper 4 are 0 for any text here.
+    const m = bytes.slice();
+    m.push(0x80);
+    while (m.length % 64 !== 56) {
+      m.push(0);
+    }
+    const bits = bytes.length * 8;
+    m.push(0, 0, 0, 0, bits >>> 24, (bits >>> 16) & 0xff, (bits >>> 8) & 0xff);
+    m.push(bits & 0xff);
+    const w = new Array(64);
+    for (let at = 0; at < m.length; at += 64) {
+      for (let i = 0; i < 16; i++) {
+        const j = at + i * 4;
+        w[i] = (m[j] << 24) | (m[j + 1] << 16) | (m[j + 2] << 8) | m[j + 3];
+      }
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+      }
+      const v = h.slice();
+      for (let i = 0; i < 64; i++) {
+        const e = v[4];
+        const a = v[0];
+        const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & v[5]) ^ (~e & v[6]);
+        const t1 = (v[7] + s1 + ch + SHA256_K[i] + w[i]) | 0;
+        const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & v[1]) ^ (a & v[2]) ^ (v[1] & v[2]);
+        v.pop();
+        v.unshift((t1 + s0 + maj) | 0);
+        v[4] = (v[4] + t1) | 0;
+      }
+      for (let i = 0; i < 8; i++) {
+        h[i] = (h[i] + v[i]) | 0;
+      }
+    }
+    const out = [];
+    for (const x of h) {
+      out.push(x >>> 24, (x >>> 16) & 0xff, (x >>> 8) & 0xff, x & 0xff);
+    }
+    return out;
+  }
+
+  /** The bytes of ASCII text, as tokens and nonces are. */
+  function asciiBytes(s) {
+    const out = [];
+    for (let i = 0; i < s.length; i++) {
+      out.push(s.charCodeAt(i) & 0xff);
+    }
+    return out;
+  }
+
+  /** bytes in lowercase hex. */
+  function hex(bytes) {
+    return bytes.map((b) => (b < 16 ? "0" : "") + b.toString(16)).join("");
+  }
+
+  /** The HMAC-SHA256 of the ASCII text msg, keyed with key, in hex. */
+  function hmacSha256(key, msg) {
+    let k = asciiBytes(key);
+    if (k.length > 64) {
+      k = sha256(k);
+    }
+    while (k.length < 64) {
+      k.push(0);
+    }
+    const inner = sha256(k.map((b) => b ^ 0x36).concat(asciiBytes(msg)));
+    return hex(sha256(k.map((b) => b ^ 0x5c).concat(inner)));
+  }
+
+  /**
+   * A nonce for a request: 16 random bytes in hex, from the sim's crypto
+   * where it has one.
+   */
+  function newNonce() {
+    const bytes = [];
+    const c = window.crypto;
+    if (c && typeof c.getRandomValues === "function") {
+      const a = new Uint8Array(16);
+      c.getRandomValues(a);
+      a.forEach((b) => bytes.push(b));
+    } else {
+      for (let i = 0; i < 16; i++) {
+        bytes.push(Math.floor(Math.random() * 256));
+      }
+    }
+    return hex(bytes);
+  }
+
+  /** url with nonce as its query parameter NONCE_PARAM. */
+  function withNonce(url, nonce) {
+    return url + (url.indexOf("?") < 0 ? "?" : "&") + NONCE_PARAM + "=" + nonce;
+  }
+
+  /**
+   * Whether resp, as fetchWithin gives it, is SkyDemonConnect's answer to
+   * the request with nonce, see TOKEN: always without a token installed.
+   */
+  function proven(resp, nonce) {
+    if (TOKEN === "@SKYDEMON_CONNECT_" + "TOKEN@") {
+      return true;
+    }
+    const proof = resp.headers && resp.headers.get(PROOF_HEADER);
+    return proof === hmacSha256(TOKEN, nonce);
+  }
+
+  /**
+   * Asks SkyDemonConnect at url, with a nonce: { resp }, its answer, ok or
+   * 404, else { e, text }, what failed and what to say, as when it doesn't
+   * answer, answers with an error or without its proof, as another
+   * program or a SkyDemonConnect from before the token does, whose
+   * answer is never read.
+   */
+  async function askServer(url) {
+    const nonce = newNonce();
+    let resp;
+    try {
+      resp = await fetchWithin(withNonce(url, nonce));
+    } catch (e) {
+      return { e, text: NO_ANSWER_TEXT };
+    }
+    if (!proven(resp, nonce)) {
+      return {
+        e: new Error(
+          "HTTP " + resp.status + " without SkyDemonConnect's proof",
+        ),
+        text: NOT_OURS_TEXT,
+      };
+    }
+    if (resp.status !== 404 && !resp.ok) {
+      return { e: new Error("HTTP " + resp.status), text: ERROR_ANSWER_TEXT };
+    }
+    return { resp };
+  }
   // ---- end shared: requests ----
 
   // ---- shared: helpers ----
@@ -1764,10 +1965,11 @@
     return { missing: constraints.size - set, dropped };
   }
 
+  // ---- shared: names ----
   /**
-   * A route's name on the MFD, as the EFB app names it: DEP-DEST by the
-   * sim's airports at its first and last point where both are, else the
-   * name of its file.
+   * A route's name on the MFD and in the EFB app's messages: DEP-DEST by
+   * the sim's airports at its first and last point where both are, else
+   * the name of its file.
    */
   function routeName(route, departure, destination) {
     return departure && destination
@@ -1788,6 +1990,7 @@
   function notFoundText(n, bare) {
     return (bare ? String(n) : count(n, "point")) + " not found yet";
   }
+  // ---- end shared: names ----
 
   // How many routes' names are kept: see named and keptNames.
   const MAX_NAMES = 20;
@@ -1854,9 +2057,9 @@
       this.startedAt = Date.now();
       this.first = true;
       // failures counts the requests in a row SkyDemonConnect didn't
-      // answer, toldDown whether the MFD said so.
+      // answer, toldDown is what the MFD said of it, "" for nothing.
       this.failures = 0;
-      this.toldDown = false;
+      this.toldDown = "";
       this.warned = false;
       // retried is the save of a route, see saveOf, asked for again after
       // a failed load; failedSave the save of one not loaded, as it failed
@@ -2180,6 +2383,7 @@
       return lookup;
     }
 
+    // ---- shared: poll ----
     /** Asks for the route, again and again, whatever happens. */
     async poll() {
       let next = POLL_MS;
@@ -2190,6 +2394,7 @@
       }
       setTimeout(() => this.poll(), next);
     }
+    // ---- end shared: poll ----
 
     /**
      * Asks for the route once, in a flight, and returns when to ask again.
@@ -2200,29 +2405,18 @@
         return POLL_MS;
       }
       const flight = this.flight;
-      let resp;
-      try {
-        resp = await fetchWithin(this.url);
-      } catch (e) {
-        this.down(e, NO_ANSWER_TEXT);
+      const asked = await askServer(this.url);
+      if (!asked.resp) {
+        this.down(asked.e, asked.text);
         return RETRY_MS;
       }
-      if (resp.status !== 404 && !resp.ok) {
-        this.down(new Error("HTTP " + resp.status), ERROR_ANSWER_TEXT);
-        return RETRY_MS;
-      }
+      const resp = asked.resp;
       this.up();
 
-      const installed = resp.headers.get(PLUGIN_HEADER);
-      if (installed && installed !== PLUGIN_ID && !this.warned) {
+      const updated = updatedText(resp, "plugin");
+      if (updated && !this.warned) {
         this.warned = true;
-        message(
-          installed === PLUGIN_UPDATING
-            ? "SkyDemonConnect was updated: quit MSFS to update its plugin"
-            : "SkyDemonConnect was updated: restart MSFS to update its plugin",
-          true,
-          true,
-        );
+        message(updated, true, true);
       }
 
       // 404: no route saved yet, or why there is none.
@@ -2279,8 +2473,9 @@
 
     /**
      * Notes a request SkyDemonConnect didn't answer, or answered with an
-     * error, e: logged at the first, on the MFD as text after DOWN_POLLS in
-     * a row, once until it answers again.
+     * error, e: logged at the first, on the MFD as text from DOWN_POLLS in
+     * a row on, once until it answers again or the text is another, e.g.
+     * another program answering where none did.
      */
     down(e, text) {
       this.failures++;
@@ -2289,8 +2484,8 @@
           "[SkyDemonConnect] no route from " + this.url + ": " + errorText(e),
         );
       }
-      if (this.failures === DOWN_POLLS) {
-        this.toldDown = true;
+      if (this.failures >= DOWN_POLLS && text !== this.toldDown) {
+        this.toldDown = text;
         message(text, true, true);
       }
     }
@@ -2304,7 +2499,7 @@
         message(BACK_TEXT, false, true);
       }
       this.failures = 0;
-      this.toldDown = false;
+      this.toldDown = "";
     }
 
     /**
@@ -2541,160 +2736,58 @@
 
     /**
      * Loads route into the flight it was for, flight, see newFlight: one
-     * started since ends it at its next step, quietly.
+     * started since ends it at its next step, quietly. It prepares the
+     * load, see prepareLoad, hands it to the G1000, see handOff, and
+     * finishes it, see finishLoad.
      */
     async loadNow(route, unasked, flight = this.flight) {
-      let name = this.nameOf(route);
-      const gone = () => {
-        if (this.flight === flight) {
-          return false;
-        }
-        console.log("[SkyDemonConnect] " + name + " not loaded: a new flight");
-        return true;
+      // name is the route's as known by now; left is what a load handed
+      // to the G1000 may leave: see leftBy.
+      const load = {
+        route,
+        unasked,
+        flight,
+        name: this.nameOf(route),
+        left: null,
       };
-      // left is what a load handed to the G1000 may leave: see leftBy.
-      let left = null;
       try {
-        await this.ownLoaded;
-        if (gone()) {
+        const ready = await this.prepareLoad(load);
+        if (!ready) {
           return;
         }
-        // A lookup of its name still running, e.g. the offer's, searches
-        // the airports resolve needs: waited for rather than searched
-        // again behind it. Without an answer, neither would resolve's.
-        const lookup = this.lookups.get(route.id);
-        const late = lookup ? await lookup : null;
-        name = this.nameOf(route);
-        if (gone()) {
-          return;
-        }
-        if (late && late.timedOut) {
-          throw late;
-        }
-
-        const fms = this.fms();
-        if (!fms || !fms.hasPrimaryFlightPlan()) {
-          this.failed(route, name + " not loaded (no flight plan)", !unasked);
-          return;
-        }
-
-        const plan = await resolve(fms, route, this.keptNames(route));
-        name = routeName(route, plan.departure, plan.destination);
-        this.named(route, name);
-        if (gone()) {
-          return;
-        }
-
-        await idle(fms, this.busy);
-        if (gone()) {
-          return;
-        }
-        // The waits may have taken a while. A newer route seen meanwhile
-        // is loaded or asked about itself; off the ground or away from the
-        // start by now, or over another's flight plan, the flight plan
-        // isn't replaced without asking.
-        if (unasked && route.id !== this.lastId) {
-          return;
-        }
-        if (unasked && (!atStart(route) || this.foreignPlan(fms, route))) {
-          this.ask(route);
-          return;
-        }
-
-        // This one takes over from the load before, should the G1000
-        // still be at it: see LOADER_MS. Taking longer than LOAD_MS, it
-        // no longer counts, and fails.
-        const run = { late: false, taken: false };
-        if (this.run) {
-          this.run.taken = true;
-        }
-        this.run = run;
-        left = { fms, before: planSignature(fms), run, loading: null };
-        const current = () => !run.late && !run.taken;
-        const taken = () => run.taken;
-        const loading =
-          this.version === "v2"
-            ? loadV2(fms, route, plan, current, taken, this.avionics)
-            : loadV1(fms, route, plan, current);
-        left.loading = loading;
-        // Once LOADER_MS is up, the next load takes over, also from a
-        // plan this one may yet change: see leftBy.
-        this.inLoader = within(loading, LOADER_MS, () => {
-          run.taken = true;
-        }).catch(() => {});
-        const ok = await within(loading, LOAD_MS, () => {
-          run.late = true;
-        });
-        if (gone()) {
+        const ok = await this.handOff(load, ready.fms, ready.plan);
+        if (this.goneFrom(load)) {
           return;
         }
         if (ok !== true && typeof ok !== "number") {
-          this.leftBy(route, left);
+          this.leftBy(route, load.left);
           this.failed(
             route,
-            name + " not loaded (" + this.avionics.name + " refused it)",
+            load.name + " not loaded (" + this.avionics.name + " refused it)",
             !unasked,
           );
           return;
         }
-
-        // The route without them is still the route. Altitudes missing in
-        // the plan and those dropped before the last climb are one count,
-        // see levelConstraints. Navaids and waypoints MSFS didn't find are
-        // said apart: they are there, as user waypoints.
-        const without = [];
-        if (typeof ok === "number") {
-          without.push(count(ok, "point"));
-        }
-        // The G3X Touch's flight plan takes none: see avionicsOf.
-        try {
-          const { missing, dropped } = this.avionics.altitudes
-            ? setLevels(fms, route, plan)
-            : { missing: 0, dropped: 0 };
-          if (missing + dropped > 0) {
-            without.push(count(missing + dropped, "altitude"));
-          }
-        } catch (e) {
-          without.push("altitudes");
-          console.error("[SkyDemonConnect] altitudes not set: " + errorText(e));
-        }
-
-        // In flight, on to the leg nearest to the aircraft. Should that
-        // fail, the route is still loaded, from its first leg.
-        if (!onGround() && typeof fms.activateNearestLeg === "function") {
-          try {
-            fms.activateNearestLeg();
-          } catch (e) {
-            console.error(
-              "[SkyDemonConnect] nearest leg not activated: " + errorText(e),
-            );
-          }
-        }
-        this.loadedPlan = {
-          id: route.id,
-          plan: planSignature(fms),
-          route: routeSignature(fms),
-        };
-        this.sayLoaded(route, name, plan, without, unasked);
+        this.finishLoad(load, ready.fms, ready.plan, ok);
       } catch (e) {
-        if (gone()) {
+        if (this.goneFrom(load)) {
           return;
         }
-        if (left) {
-          this.leftBy(route, left);
+        if (load.left) {
+          this.leftBy(route, load.left);
         }
         // Saving it again doesn't help.
         if (e && e.tooMany) {
           this.failedSave = saveOf(route);
           message(
-            name + " has too many points for the " + this.avionics.name,
+            load.name + " has too many points for the " + this.avionics.name,
             true,
           );
           return;
         }
         this.failed(
           route,
-          name +
+          load.name +
             " not loaded (" +
             pilotText(e, this.avionics.name + " error", "MSFS didn't answer") +
             ")",
@@ -2704,6 +2797,159 @@
           console.error(e.stack);
         }
       }
+    }
+
+    /**
+     * Whether the flight of load, see loadNow, was left: logged, as it
+     * ends the load.
+     */
+    goneFrom(load) {
+      if (this.flight === load.flight) {
+        return false;
+      }
+      console.log(
+        "[SkyDemonConnect] " + load.name + " not loaded: a new flight",
+      );
+      return true;
+    }
+
+    /**
+     * Waits for what load, see loadNow, needs before the G1000 takes it,
+     * and returns { fms, plan }, plan as resolve makes it, or null for no
+     * load, as said: the flight left, no flight plan, a newer route seen
+     * meanwhile, or one asked about after all.
+     */
+    async prepareLoad(load) {
+      const route = load.route;
+      await this.ownLoaded;
+      if (this.goneFrom(load)) {
+        return null;
+      }
+      // A lookup of its name still running, e.g. the offer's, searches
+      // the airports resolve needs: waited for rather than searched
+      // again behind it. Without an answer, neither would resolve's.
+      const lookup = this.lookups.get(route.id);
+      const late = lookup ? await lookup : null;
+      load.name = this.nameOf(route);
+      if (this.goneFrom(load)) {
+        return null;
+      }
+      if (late && late.timedOut) {
+        throw late;
+      }
+
+      const fms = this.fms();
+      if (!fms || !fms.hasPrimaryFlightPlan()) {
+        this.failed(
+          route,
+          load.name + " not loaded (no flight plan)",
+          !load.unasked,
+        );
+        return null;
+      }
+
+      const plan = await resolve(fms, route, this.keptNames(route));
+      load.name = routeName(route, plan.departure, plan.destination);
+      this.named(route, load.name);
+      if (this.goneFrom(load)) {
+        return null;
+      }
+
+      await idle(fms, this.busy);
+      if (this.goneFrom(load)) {
+        return null;
+      }
+      // The waits may have taken a while. A newer route seen meanwhile
+      // is loaded or asked about itself; off the ground or away from the
+      // start by now, or over another's flight plan, the flight plan
+      // isn't replaced without asking.
+      if (load.unasked && route.id !== this.lastId) {
+        return null;
+      }
+      if (load.unasked && (!atStart(route) || this.foreignPlan(fms, route))) {
+        this.ask(route);
+        return null;
+      }
+      return { fms, plan };
+    }
+
+    /**
+     * Hands load, see loadNow, to the G1000, which loads plan into fms,
+     * and returns what the load ends with: true, or a count of points
+     * not found, once loaded; anything else, refused. It notes in load.left
+     * what the load may leave.
+     */
+    async handOff(load, fms, plan) {
+      // This one takes over from the load before, should the G1000
+      // still be at it: see LOADER_MS. Taking longer than LOAD_MS, it
+      // no longer counts, and fails.
+      const run = { late: false, taken: false };
+      if (this.run) {
+        this.run.taken = true;
+      }
+      this.run = run;
+      load.left = { fms, before: planSignature(fms), run, loading: null };
+      const current = () => !run.late && !run.taken;
+      const taken = () => run.taken;
+      const loading =
+        this.version === "v2"
+          ? loadV2(fms, load.route, plan, current, taken, this.avionics)
+          : loadV1(fms, load.route, plan, current);
+      load.left.loading = loading;
+      // Once LOADER_MS is up, the next load takes over, also from a
+      // plan this one may yet change: see leftBy.
+      this.inLoader = within(loading, LOADER_MS, () => {
+        run.taken = true;
+      }).catch(() => {});
+      return within(loading, LOAD_MS, () => {
+        run.late = true;
+      });
+    }
+
+    /**
+     * Finishes load, see loadNow, loaded into fms as ok says, see handOff:
+     * its altitudes, the leg to fly in flight, and what the MFD says.
+     */
+    finishLoad(load, fms, plan, ok) {
+      const route = load.route;
+      // The route without them is still the route. Altitudes missing in
+      // the plan and those dropped before the last climb are one count,
+      // see levelConstraints. Navaids and waypoints MSFS didn't find are
+      // said apart: they are there, as user waypoints.
+      const without = [];
+      if (typeof ok === "number") {
+        without.push(count(ok, "point"));
+      }
+      // The G3X Touch's flight plan takes none: see avionicsOf.
+      try {
+        const { missing, dropped } = this.avionics.altitudes
+          ? setLevels(fms, route, plan)
+          : { missing: 0, dropped: 0 };
+        if (missing + dropped > 0) {
+          without.push(count(missing + dropped, "altitude"));
+        }
+      } catch (e) {
+        without.push("altitudes");
+        console.error("[SkyDemonConnect] altitudes not set: " + errorText(e));
+      }
+
+      // In flight, on to the leg nearest to the aircraft. Should that
+      // fail, the route is still loaded, from its first leg.
+      if (!onGround() && typeof fms.activateNearestLeg === "function") {
+        try {
+          fms.activateNearestLeg();
+        } catch (e) {
+          console.error(
+            "[SkyDemonConnect] nearest leg not activated: " + errorText(e),
+          );
+        }
+      }
+      this.loadedPlan = {
+        id: route.id,
+        plan: planSignature(fms),
+        route: routeSignature(fms),
+      };
+      this.sayLoaded(route, load.name, plan, without, load.unasked);
     }
 
     /**

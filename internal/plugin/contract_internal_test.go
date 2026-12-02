@@ -27,7 +27,8 @@ func script(t *testing.T, path string) string {
 }
 
 // The scripts ask the route server where it listens, by its paths, query
-// parameters and headers, which they have as text of their own.
+// parameters and headers, which they have as text of their own, as they
+// have the texts of its answers they tell apart.
 func TestScriptsMatchServer(t *testing.T) {
 	t.Parallel()
 
@@ -38,6 +39,12 @@ func TestScriptsMatchServer(t *testing.T) {
 	both := []string{
 		header("PLUGIN_HEADER", routeserver.PluginHeader),
 		header("PLUGIN_UPDATING", routeserver.PluginUpdating),
+		header("PROOF_HEADER", routeserver.ProofHeader),
+		header("NONCE_PARAM", routeserver.NonceParam),
+		// Replaced as installed: see Token.
+		header("TOKEN", tokenPlaceholder),
+		// Told by in two parts, which the install leaves alone.
+		`TOKEN === "` + strings.TrimSuffix(tokenPlaceholder, "TOKEN@") + `" + "TOKEN@"`,
 	}
 
 	for path, want := range map[string][]string{
@@ -54,6 +61,9 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.SimBriefPath + `"`,
 			header("G1000_HEADER", routeserver.G1000Header),
 			header("FILE_HEADER", routeserver.FileHeader),
+			// The 429's text that tells a page being opened from one
+			// opened a moment ago.
+			header("BEING_OPENED", routeserver.ErrBeingOpened.Error()),
 		}, both...),
 	} {
 		text := script(t, path)

@@ -1,0 +1,164 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+)
+
+const (
+	// wholeAirports is the least a whole world's list has, as the sim
+	// gives it: a shorter one isn't kept.
+	wholeAirports = position.WholeWorld
+	airportsName  = "airports.gz"
+)
+
+// airportStore holds the sim's airports for the forms and Save route for
+// MSFS, and keeps them in a file, so that a plan made at the desk, without
+// the sim, gets the airports' codes too.
+type airportStore struct {
+	log *log.Logger
+	// cache is the file the airports are kept in, "" for none.
+	cache string
+	// loading is held while the cache is read, outside mu, so that one
+	// read serves every caller, and the sim's airports aren't held up.
+	loading sync.Mutex
+
+	mu       sync.Mutex
+	airports []position.Airport
+	// read: the cache was read, or the sim's whole list came first.
+	read bool
+}
+
+// newAirportStore returns the store of the airports kept in cache.
+func newAirportStore(cache string, l *log.Logger) *airportStore {
+	return &airportStore{log: l, cache: cache}
+}
+
+// airportsFile is where the sim's airports are kept: SkyDemonConnect's
+// folder in %LOCALAPPDATA%, where its log goes when the exe's folder is
+// read-only. "" without one.
+func airportsFile() string {
+	dir := appDir()
+	if dir == "" {
+		return ""
+	}
+
+	return filepath.Join(dir, airportsName)
+}
+
+// set hands over the sim's airports, as they come once a session, and
+// keeps a whole list. A short one, as MSFS gives in its main menu, doesn't
+// replace a longer one, e.g. the kept one.
+func (s *airportStore) set(a []position.Airport) {
+	whole := len(a) >= wholeAirports
+
+	s.mu.Lock()
+	if whole || len(a) >= len(s.airports) {
+		s.airports = a
+	}
+
+	if whole {
+		s.read = true
+	}
+	s.mu.Unlock()
+
+	if !whole || s.cache == "" {
+		return
+	}
+
+	err := writeAirports(s.cache, a)
+	if err != nil {
+		s.log.Printf("route: airports for the forms not kept: %v", err)
+
+		return
+	}
+
+	s.log.Printf("route: %d airports kept for the forms in %s", len(a), s.cache)
+}
+
+// current are the sim's, else, at the desk, the ones kept.
+func (s *airportStore) current() []position.Airport {
+	s.readCache()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.airports
+}
+
+// readCache reads the airports kept, once, unless the sim's whole list
+// came first, also while the file is read: that one counts.
+func (s *airportStore) readCache() {
+	s.loading.Lock()
+	defer s.loading.Unlock()
+
+	s.mu.Lock()
+	read := s.read || s.cache == ""
+	s.mu.Unlock()
+
+	if read {
+		return
+	}
+
+	a, err := readAirports(s.cache)
+
+	s.mu.Lock()
+	if !s.read {
+		s.read = true
+
+		if err == nil && len(a) > len(s.airports) {
+			s.airports = a
+		}
+	}
+	s.mu.Unlock()
+
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		s.log.Printf("route: airports for the forms: %v", err)
+	}
+}
+
+// writeAirports writes a to path whole, see fileio.Write, making its
+// folder if needed.
+func writeAirports(path string, a []position.Airport) error {
+	err := os.MkdirAll(filepath.Dir(path), dirMode)
+	if err != nil {
+		return fmt.Errorf("airports folder: %w", err)
+	}
+
+	var b bytes.Buffer
+
+	err = position.WriteAirports(&b, a)
+	if err == nil {
+		err = fileio.Write(path, b.Bytes())
+	}
+
+	if err != nil {
+		return fmt.Errorf("airports: %w", err)
+	}
+
+	return nil
+}
+
+func readAirports(path string) ([]position.Airport, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("airports: %w", err)
+	}
+
+	defer func() { _ = f.Close() }()
+
+	a, err := position.ReadAirports(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+
+	return a, nil
+}

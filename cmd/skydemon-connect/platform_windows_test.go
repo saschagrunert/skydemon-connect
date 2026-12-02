@@ -23,7 +23,9 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
-// Winsock's WSAEADDRINUSE is a port in use, also wrapped; others aren't.
+// Winsock's WSAEADDRINUSE is a port in use, also wrapped, and so is
+// WSAEACCES, of a port another user's program or Windows holds; others
+// aren't.
 func TestAddrInUseWindows(t *testing.T) {
 	t.Parallel()
 
@@ -32,6 +34,7 @@ func TestAddrInUseWindows(t *testing.T) {
 	for err, want := range map[error]bool{
 		inUse:                           true,
 		fmt.Errorf("listen: %w", inUse): true,
+		syscall.Errno(10013):            true,
 		syscall.EADDRINUSE:              false,
 		syscall.Errno(10061):            false, // WSAECONNREFUSED
 		errSim:                          false,

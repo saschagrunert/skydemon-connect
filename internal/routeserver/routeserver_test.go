@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -479,7 +480,7 @@ func TestNewestRoute(t *testing.T) {
 		rec.Header().Get("Cache-Control") != "no-store" ||
 		rec.Header().Get(routeserver.PluginHeader) != plugin ||
 		rec.Header().Get("Access-Control-Expose-Headers") !=
-			routeserver.PluginHeader+", "+routeserver.G1000Header {
+			routeserver.PluginHeader+", "+routeserver.G1000Header+", "+routeserver.ProofHeader {
 		t.Errorf("headers %v", rec.Header())
 	}
 
@@ -1224,92 +1225,236 @@ func TestNotFromPluginCached(t *testing.T) {
 	})
 }
 
-func TestRun(t *testing.T) {
+// serve serves s on a free port of the loopback, until cancel or the
+// test's end, and returns its address and what Serve returns.
+func serve(t *testing.T, s *routeserver.Server) (string, context.CancelFunc, <-chan error) {
+	t.Helper()
+
+	lc := net.ListenConfig{}
+
+	l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	done := make(chan error, 1)
+
+	go func() { done <- s.Serve(ctx, l) }()
+
+	return l.Addr().String(), cancel, done
+}
+
+// post is the status of the EFB's POST to path of addr, with its header
+// and origin.
+func post(t *testing.T, addr, path string) int {
+	t.Helper()
+
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost,
+		"http://"+addr+path, http.NoBody)
+	req.Header.Set(routeserver.FileHeader, "1")
+	req.Header.Set("Origin", coui)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	drain(resp)
+
+	return resp.StatusCode
+}
+
+// drain reads resp's body and closes it, so that its connection is kept
+// for the next request, not one made anew that the end waits for, see
+// http.Server.Shutdown.
+func drain(resp *http.Response) {
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+}
+
+// The route plugin and the EFB ask on the loopback only, never on the
+// network.
+func TestAddr(t *testing.T) {
+	t.Parallel()
+
+	host, port, err := net.SplitHostPort(routeserver.Addr)
+	if err != nil || !net.ParseIP(host).IsLoopback() || port != "49080" {
+		t.Errorf("Addr %s", routeserver.Addr)
+	}
+}
+
+func TestServe(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
 
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-
 	s := routeserver.New(dir, plugin, testutil.Log(t))
 	browser := &opener{}
 	s.SetForms(airports, browser.open)
 
-	go func() { done <- s.RunOn(ctx, routeserver.Addr) }()
+	addr, cancel, done := serve(t, s)
 
-	var (
-		resp *http.Response
-		err  error
-	)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		"http://"+addr+"/route", http.NoBody)
 
-	for range 50 {
-		select {
-		case err := <-done:
-			t.Skipf("port taken here, e.g. by SkyDemonConnect: %v", err)
-		default:
-		}
-
-		url := "http://" + routeserver.Addr + "/route"
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
-
-		resp, err = http.DefaultClient.Do(req)
-		if err == nil {
-			break
-		}
-
-		time.Sleep(20 * time.Millisecond)
-	}
-
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_ = resp.Body.Close()
+	drain(resp)
 
 	if resp.StatusCode != http.StatusOK {
-		// Another server answered, the port being taken.
-		select {
-		case err := <-done:
-			t.Skipf("port taken here, e.g. by SkyDemonConnect: %v", err)
-		case <-time.After(100 * time.Millisecond):
-		}
-
 		t.Errorf("status %d", resp.StatusCode)
 	}
 
 	// The EFB's POST, whose answer has no write timeout.
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
-		"http://"+routeserver.Addr+"/vatsim", http.NoBody)
-	req.Header.Set(routeserver.FileHeader, "1")
-	req.Header.Set("Origin", coui)
-
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_ = resp.Body.Close()
-
-	if resp.StatusCode != http.StatusNoContent || browser.count() != 1 {
-		t.Errorf("VATSIM: status %d, opened %d", resp.StatusCode, browser.count())
+	if code := post(t, addr, "/vatsim"); code != http.StatusNoContent || browser.count() != 1 {
+		t.Errorf("VATSIM: status %d, opened %d", code, browser.count())
 	}
 
 	cancel()
 
-	// Taken between the request and the listen, e.g. by the tests of the
-	// app running alongside.
-	var opErr *net.OpError
-
 	err = <-done
-	if errors.As(err, &opErr) && opErr.Op == "listen" {
-		t.Skipf("port taken here: %v", err)
-	}
-
 	if err != nil {
 		t.Error(err)
 	}
+
+	// Stopped, no form opens, also for the tray.
+	err = s.OpenSimBrief("the tray")
+	if !errors.Is(err, routeserver.ErrStopping) || browser.count() != 1 {
+		t.Errorf("after the end: %v, opened %d", err, browser.count())
+	}
+}
+
+// Stopped, also without serving, no form opens, the route not even read.
+func TestStop(t *testing.T) {
+	t.Parallel()
+
+	browser := &opener{}
+	s, out := vatsimServer(t, true, browser)
+	s.Stop()
+
+	err := s.OpenVATSIM("the tray")
+	if !errors.Is(err, routeserver.ErrStopping) || browser.count() != 0 ||
+		strings.Contains(out.String(), "Karlovy Vary") {
+		t.Errorf("%v, opened %d; log:\n%s", err, browser.count(), out.String())
+	}
+}
+
+// RunOn listens on the address given, and says so when it can't.
+func TestRunOn(t *testing.T) {
+	t.Parallel()
+
+	lc := net.ListenConfig{}
+
+	taken, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = taken.Close() }()
+
+	s := routeserver.New(t.TempDir(), plugin, testutil.Log(t))
+
+	err = s.RunOn(t.Context(), taken.Addr().String())
+	if err == nil || !strings.Contains(err.Error(), "listen on "+taken.Addr().String()) {
+		t.Errorf("port taken: %v", err)
+	}
+}
+
+// Serve returns once the answers being given are done: a browser opened
+// for the EFB doesn't outlast it, e.g. into an update.
+func TestServeWaitsForAnswers(t *testing.T) {
+	t.Parallel()
+
+	s, _ := vatsimServer(t, true, nil)
+
+	started := make(chan struct{})
+
+	var opened atomic.Bool
+
+	s.SetForms(airports, func(string) error {
+		close(started)
+		time.Sleep(200 * time.Millisecond)
+		opened.Store(true)
+
+		return nil
+	})
+
+	addr, cancel, done := serve(t, s)
+
+	answered := make(chan int, 1)
+
+	go func() {
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost,
+			"http://"+addr+"/vatsim", http.NoBody)
+		req.Header.Set(routeserver.FileHeader, "1")
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			answered <- 0
+
+			return
+		}
+
+		_ = resp.Body.Close()
+		answered <- resp.StatusCode
+	}()
+
+	<-started
+	cancel()
+
+	err := <-done
+	if err != nil {
+		t.Error(err)
+	}
+
+	if !opened.Load() {
+		t.Error("Serve returned before the browser opened")
+	}
+
+	if code := <-answered; code != http.StatusNoContent {
+		t.Errorf("status %d", code)
+	}
+}
+
+// Serve that fails, e.g. as its listener does, returns at once, its end
+// with it, and opens no form after.
+func TestServeFails(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		lc := net.ListenConfig{}
+
+		l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Skipf("no listener in the bubble: %v", err)
+		}
+
+		_ = l.Close()
+
+		s := routeserver.New(t.TempDir(), plugin, testutil.Log(t))
+		s.SetForms(airports, func(string) error { return nil })
+
+		err = s.Serve(t.Context(), l)
+		if err == nil {
+			t.Error("no error")
+		}
+
+		err = s.OpenVATSIM("the tray")
+		if !errors.Is(err, routeserver.ErrStopping) {
+			t.Errorf("after the end: %v", err)
+		}
+
+		// Nothing is left waiting for the end, which synctest.Test would
+		// wait for forever.
+		synctest.Wait()
+	})
 }
 
 func TestWatch(t *testing.T) {

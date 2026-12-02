@@ -30,29 +30,15 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
-// Point is one point of a route.
-type Point struct {
-	Lat, Lon float64
-	// LevelFt is the altitude of the leg to the point, in feet: the one
-	// set for the leg, else the route's level. 0 for the start, and when
-	// neither is given.
-	LevelFt int
-	// FlightLevel is whether LevelFt was given as a flight level.
-	FlightLevel bool
-	// LevelAtEnd is whether the leg reaches its level only by its end, at
-	// the point, rather than by its start: SkyDemon's LevelChange "F"
-	// rather than "B". SkyDemon sets it by itself, as its profile shows,
-	// it seems where airspace above the leg before allows the climb only
-	// after the leg's start.
-	LevelAtEnd bool
-	// Aerodrome is whether SkyDemon has the point as an aerodrome.
-	Aerodrome bool
-	// Type is what SkyDemon has the point as, e.g. Aerodrome, RadioAid,
-	// ReportingPoint, Town, for a point picked on a town, UserWaypoint,
-	// for one of the pilot's user waypoints in SkyDemon, which the file
-	// has no name of, or Unknown.
-	Type string
-}
+// Point is one point of a route, as the plugins take it, without the
+// names, which the route server adds: one type, so that a field added
+// reaches them. LevelFt is the one set for the leg, else the route's
+// level, 0 also when neither is given. LevelAtEnd is SkyDemon's
+// LevelChange "F" rather than "B": SkyDemon sets it by itself, as its
+// profile shows, it seems where airspace above the leg before allows the
+// climb only after the leg's start. Type is UserWaypoint for one of the
+// pilot's user waypoints in SkyDemon, which the file has no name of.
+type Point = route.Point
 
 // Equipment is what the route's aircraft says for an ICAO flight plan, as
 // SkyDemon's aircraft setup has it: empty without.
@@ -68,33 +54,17 @@ type Equipment struct {
 	MaxWeightKg float64
 }
 
-// Performance is what the aircraft does as planned in SkyDemon: its
-// cruise profile the route is planned with, its climb and its descent.
-// Fuel burns are per hour, in the fuel's unit.
+// Performance is what the aircraft does as planned in SkyDemon, see
+// route.Performance, which the plugins get of it: one type, so that a
+// field added reaches them.
 type Performance struct {
-	// Cruise names the profile, e.g. "55 %".
-	Cruise string
+	route.Performance
+
 	// CruiseMissing is whether the route's profile, Route.CruiseProfile,
 	// is none of the aircraft's, e.g. one deleted since, or the route
 	// names none: Cruise then names the aircraft's first, used instead,
 	// "" without any.
 	CruiseMissing bool
-	// TrueAirspeed is whether its airspeeds are true, else indicated.
-	TrueAirspeed bool
-	// Entries are by level, lowest first, whatever their order in the
-	// file; the profile's own airspeed and burn alone without any.
-	Entries []route.CruiseEntry
-	// ClimbFpm is the rate of climb at sea level and at the ceiling.
-	ClimbFpm, ClimbFpmCeiling   float64
-	ClimbKIAS                   float64
-	ClimbBurn, ClimbBurnCeiling float64
-	// DescentFpm is the rate of descent, positive.
-	DescentFpm  float64
-	DescentKIAS float64
-	DescentBurn float64
-	CeilingFt   int
-	// TaxiFuel is the fuel planned for taxiing, in the fuel's unit.
-	TaxiFuel float64
 }
 
 // Route is a route of a flight plan: its primary route, or one of those

@@ -251,6 +251,9 @@ type running struct {
 	// pluginInstalled reports once that the plugin was installed while
 	// MSFS ran, for the tray to say to restart MSFS.
 	pluginInstalled func() bool
+	// routesProblem tells once why the routes don't reach the avionics,
+	// "" for nothing, for the tray.
+	routesProblem func() string
 	// settings are the settings while the feed runs, for the tray.
 	settings *liveSettings
 	// msfsClosed reports whether the app stops because MSFS closed.
@@ -325,6 +328,7 @@ func linksOf(
 		connected: func() bool { return c.demo || f.Status().Connected },
 		flight:    f.Flight,
 		installed: new(atomic.Bool),
+		problem:   new(routeProblem),
 	}
 
 	return links, func() {
@@ -522,6 +526,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 		importSimBrief:  imports.start,
 		pluginInstalled: func() bool { return links.installed.Swap(false) },
+		routesProblem:   links.problem.take,
 		settings:        settings,
 		msfsClosed:      links.msfsClosed,
 	}, nil

@@ -88,6 +88,7 @@ func TestBalloonTexts(t *testing.T) {
 		{addedTitle, addedText},
 		{removedTitle, removedText},
 		{restartTitle, restartText},
+		{routesProblemTitle, ""},
 		{welcomeTitle, welcomeRestartText},
 		{problemTitle, ""},
 		{"", noLogText}, // a message box, which allows more; checked as a balloon

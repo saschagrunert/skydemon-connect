@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -14,7 +16,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -77,6 +81,10 @@ func testEnv(installs exexml.Installs, running func() bool) routeEnv {
 		exitWait: 0,
 		namer:    nil,
 		towns:    nil,
+
+		listening: &listening{
+			listen: routeserver.Listen, retry: 10 * time.Millisecond, giveUp: 50 * time.Millisecond,
+		},
 	}
 }
 
@@ -94,6 +102,7 @@ func testLinks(t *testing.T, w *gtn.Writer) routeLinks {
 		msfsClosed: notRunning,
 		connected:  func() bool { return true },
 		installed:  new(atomic.Bool),
+		problem:    new(routeProblem),
 	}
 }
 
@@ -683,6 +692,194 @@ func TestRunRoutesInstalledWhileMSFSRuns(t *testing.T) {
 	}
 }
 
+// stampToken is the token in the stamp of the plugin in community.
+func stampToken(t *testing.T, community string) string {
+	t.Helper()
+
+	b, err := os.ReadFile(filepath.Join(community, plugin.Name, "skydemon-connect.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stamp struct {
+		Token string `json:"token"`
+	}
+
+	err = json.Unmarshal(b, &stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return stamp.Token
+}
+
+// serveTestRoutes runs runRoutesWith with installs, MSFS running as running
+// says, until the test ends, and returns where its route server listens,
+// its log and when it is done.
+func serveTestRoutes(
+	t *testing.T,
+	installs exexml.Installs,
+	running func() bool,
+) (string, *testutil.Buffer, <-chan struct{}, context.CancelFunc) {
+	t.Helper()
+
+	l, out := testutil.Logger()
+	ctx, cancel := context.WithCancel(t.Context())
+	addrs := make(chan string, 1)
+	done := make(chan struct{})
+
+	env := testEnv(installs, running)
+	env.listening.listen = func(ctx context.Context, addr string) (net.Listener, error) {
+		listener, err := routeserver.Listen(ctx, addr)
+		if err == nil {
+			addrs <- listener.Addr().String()
+		}
+
+		return listener, err
+	}
+
+	go func() {
+		runRoutesWith(ctx, flags(t, "-routes", t.TempDir()), testLinks(t, nil), l, env)
+		close(done)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	select {
+	case addr := <-addrs:
+		return addr, out, done, cancel
+	case <-time.After(5 * time.Second):
+		t.Fatalf("not serving:\n%s", out.String())
+	}
+
+	return "", nil, nil, nil
+}
+
+// proofFrom is the route server's proof of nonce, at addr.
+func proofFrom(t *testing.T, addr, nonce string) string {
+	t.Helper()
+
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		"http://"+addr+routeserver.RoutePath+"?"+routeserver.NonceParam+"="+nonce, http.NoBody)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	return resp.Header.Get(routeserver.ProofHeader)
+}
+
+// The plugin is installed with a token, the same at the next start, by
+// which the route server proves its answers.
+func TestRunRoutesKeepsToken(t *testing.T) {
+	t.Parallel()
+
+	const nonce = "00112233445566778899aabbccddeeff"
+
+	installs, community := withoutPlugin(t)
+
+	tokens, proofs := make([]string, 0, 2), make([]string, 0, 2)
+
+	for range 2 {
+		addr, out, done, cancel := serveTestRoutes(t, installs, notRunning)
+		proofs = append(proofs, proofFrom(t, addr, nonce))
+
+		cancel()
+		<-done
+
+		tokens = append(tokens, stampToken(t, community))
+
+		if len(tokens) == 2 &&
+			!strings.Contains(out.String(), "route: MSFS plugin's token kept from") {
+			t.Errorf("log:\n%s", out.String())
+		}
+	}
+
+	if len(tokens[0]) != 32 || tokens[1] != tokens[0] {
+		t.Errorf("token %q, then %q", tokens[0], tokens[1])
+	}
+
+	for i, p := range proofs {
+		if p != routeserver.Proof(tokens[0], nonce) {
+			t.Errorf("start %d: proof %q", i+1, p)
+		}
+	}
+}
+
+// A plugin of an older SkyDemonConnect, without a token, found while MSFS
+// runs gets the token the route server proves with meanwhile, once MSFS
+// closed.
+func TestRunRoutesTokenLater(t *testing.T) {
+	t.Parallel()
+
+	const nonce = "00112233445566778899aabbccddeeff"
+
+	installs, script := oldPlugin(t)
+	community := communityOf(t, script)
+
+	err := os.WriteFile(filepath.Join(community, plugin.Name, "skydemon-connect.json"),
+		[]byte(`{"version":"v0.1.0"}`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var running atomic.Bool
+
+	running.Store(true)
+
+	addr, out, _, _ := serveTestRoutes(t, installs, running.Load)
+	proof := proofFrom(t, addr, nonce)
+
+	running.Store(false)
+
+	for deadline := time.Now().Add(5 * time.Second); !updated(script); {
+		if time.Now().After(deadline) {
+			t.Fatalf("not updated once MSFS closed:\n%s", out.String())
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	if !strings.Contains(out.String(), "route: MSFS plugin gets a new token") ||
+		proof != routeserver.Proof(stampToken(t, community), nonce) {
+		t.Errorf("proof %q, stamp %q; log:\n%s", proof, stampToken(t, community), out.String())
+	}
+}
+
+// A token that couldn't be read is logged and told: the plugin MSFS runs
+// may refuse the new one.
+func TestPluginTokenUnreadable(t *testing.T) {
+	t.Parallel()
+
+	installs, script := oldPlugin(t)
+
+	err := os.WriteFile(filepath.Join(communityOf(t, script), plugin.Name,
+		"skydemon-connect.json"), []byte(`{"version":`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l, out := testutil.Logger()
+	problem := new(routeProblem)
+
+	if token := pluginToken(installs, 0, problem, l); len(token) != 32 ||
+		problem.take() != tokenFailedText ||
+		!strings.Contains(out.String(), "; a new token is used") {
+		t.Errorf("token %q; log:\n%s", token, out.String())
+	}
+
+	if len(tokenFailedText) >= 256 {
+		t.Errorf("too long for a balloon: %d", len(tokenFailedText))
+	}
+}
+
 // updated reports whether script was replaced by the update. While the
 // update swaps the package's folders, the file is briefly missing, or on
 // Windows open: that is not updated yet.
@@ -844,8 +1041,8 @@ func TestInstallPluginDenied(t *testing.T) {
 	}
 }
 
-// A route port another program listens on is most likely another copy's,
-// as the log says.
+// A route port another program listens on may be another copy's, as the
+// log says, and the tray once, after a while of listening again.
 func TestRunRoutesPortTaken(t *testing.T) {
 	t.Parallel()
 
@@ -860,12 +1057,176 @@ func TestRunRoutesPortTaken(t *testing.T) {
 	env := testEnv(nil, notRunning)
 	env.addr = taken.Addr().String()
 
-	runRoutesWith(t.Context(), flags(t, "-routes", t.TempDir()), testLinks(t, nil), l, env)
+	links := testLinks(t, nil)
+	links.forms.open = func(u string) error {
+		t.Errorf("opened %s", u)
 
-	want := "; another copy of SkyDemonConnect is probably running, e.g. of another Windows user"
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		runRoutesWith(ctx, flags(t, "-routes", t.TempDir()), links, l, env)
+		close(done)
+	}()
+
+	told := ""
+	for deadline := time.Now().Add(5 * time.Second); told == ""; {
+		if time.Now().After(deadline) {
+			t.Fatalf("not told:\n%s", out.String())
+		}
+
+		time.Sleep(time.Millisecond)
+
+		told = links.problem.take()
+	}
+
+	cancel()
+	<-done
+
+	// Stopped without ever serving: no form opens from the tray.
+	form := vatsimTray()
+	if text, _ := links.forms.fileNow(&form); !strings.HasSuffix(text,
+		"SkyDemonConnect is stopping.") {
+		t.Errorf("after the end: %q", text)
+	}
+
+	want := "; another program listens there, e.g. another copy of SkyDemonConnect"
 	if !strings.Contains(out.String(), "route: listen on "+env.addr) ||
-		!strings.Contains(out.String(), want) {
+		strings.Count(out.String(), want) != 1 ||
+		strings.Count(out.String(), "trying again") != 1 {
 		t.Errorf("log:\n%s", out.String())
+	}
+
+	if again := links.problem.take(); told != portTakenText || again != "" {
+		t.Errorf("told %q, then %q", told, again)
+	}
+
+	// A balloon's text, which NOTIFYICONDATAW's Info holds.
+	if len(portTakenText) >= 256 {
+		t.Errorf("too long for a balloon: %d", len(portTakenText))
+	}
+}
+
+// fakeListener accepts nothing until closed.
+type fakeListener struct {
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (f *fakeListener) Accept() (net.Conn, error) {
+	<-f.closed
+
+	return nil, net.ErrClosed
+}
+
+func (f *fakeListener) Close() error {
+	f.once.Do(func() { close(f.closed) })
+
+	return nil
+}
+
+func (*fakeListener) Addr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 49080}
+}
+
+// addrInUseErr is the error of a listen on a port in use, as this system
+// gives it.
+func addrInUseErr(t *testing.T) error {
+	t.Helper()
+
+	config := net.ListenConfig{}
+
+	taken, err := config.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = taken.Close() }()
+
+	_, err = config.Listen(t.Context(), "tcp", taken.Addr().String())
+	if !addrInUse(err) {
+		t.Fatalf("not in use: %v", err)
+	}
+
+	return err
+}
+
+// A port in use, as Windows may keep it a while after the copy before
+// quit, is listened on again, ever less often: told as taken only after
+// listenGiveUp, and served once free.
+func TestServeRoutesRetries(t *testing.T) {
+	t.Parallel()
+
+	refusals := map[string]error{"in use": addrInUseErr(t)}
+	if runtime.GOOS == "windows" {
+		// WSAEACCES: another user's program listens on all addresses, or
+		// Windows keeps the port.
+		refusals["access"] = fmt.Errorf("listen: %w", syscall.Errno(10013))
+	}
+
+	for name, inUse := range refusals {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				l, out := testutil.Logger()
+				start := time.Now()
+
+				var tries atomic.Int32
+
+				env := testEnv(nil, notRunning)
+				env.listening.retry, env.listening.giveUp = listenRetry, listenGiveUp
+				env.listening.listen = func(context.Context, string) (net.Listener, error) {
+					tries.Add(1)
+
+					if time.Since(start) < 50*time.Second {
+						return nil, inUse
+					}
+
+					return &fakeListener{closed: make(chan struct{})}, nil
+				}
+
+				problem := new(routeProblem)
+				srv := routeserver.New(t.TempDir(), "", l)
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan struct{})
+
+				go func() {
+					serveRoutes(ctx, srv, &env, problem, l)
+					close(done)
+				}()
+
+				time.Sleep(listenGiveUp - time.Second)
+				synctest.Wait()
+
+				// At 0, 1, 3, 7, 15, 25 and 35 s.
+				if got := problem.take(); got != "" || tries.Load() != 7 {
+					t.Errorf("told %q after %d tries:\n%s", got, tries.Load(), out.String())
+				}
+
+				time.Sleep(2 * time.Second)
+				synctest.Wait()
+
+				if got := problem.take(); got != portTakenText {
+					t.Errorf("told %q:\n%s", got, out.String())
+				}
+
+				// Free at 50 s, listened on at 55 s.
+				time.Sleep(10 * time.Second)
+				synctest.Wait()
+
+				if !strings.Contains(out.String(), "route: listening on 127.0.0.1:0 now") ||
+					strings.Count(out.String(), "trying again") != 1 {
+					t.Errorf("log:\n%s", out.String())
+				}
+
+				cancel()
+				<-done
+			})
+		})
 	}
 }
 

@@ -16,6 +16,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { createHmac } = require("node:crypto");
+const { URL } = require("node:url");
 
 const HTML_UI = path.join(__dirname, "..", "package", "html_ui");
 const END = "})();";
@@ -35,12 +37,24 @@ function quietConsole() {
   };
 }
 
+// The token SkyDemonConnect writes into the scripts as it installs them,
+// as they have it before.
+const TOKEN_PLACEHOLDER = "@SKYDEMON_CONNECT_TOKEN@";
+
 /**
  * Runs file, a path below html_ui, with globals, and returns the names of
  * its scope asked for. Timers never fire unless globals bring their own.
+ * With token, the script is as installed with it, which must be as long as
+ * the placeholder, so that the ranges stay those of every other load.
  */
-function load(file, globals, names) {
-  const src = fs.readFileSync(path.join(HTML_UI, file), "utf8");
+function load(file, globals, names, token) {
+  let src = fs.readFileSync(path.join(HTML_UI, file), "utf8");
+  if (token !== undefined) {
+    if (token.length !== TOKEN_PLACEHOLDER.length) {
+      throw new Error("a token of " + TOKEN_PLACEHOLDER.length + " characters");
+    }
+    src = src.split(TOKEN_PLACEHOLDER).join(token);
+  }
   const end = src.lastIndexOf(END);
   if (end < 0) {
     throw new Error(file + ": no " + END + " at its end");
@@ -73,9 +87,32 @@ function simVar(values) {
   };
 }
 
+// A token as SkyDemonConnect installs it, as long as the placeholder.
+const TOKEN = "0123456789abcdef01234567";
+
+/**
+ * fetch answering with resp, as fetchWithin gives it, as the route server
+ * proves its answers with key, see routeserver.Proof: of the request's
+ * nonce.
+ */
+function provenBy(key, resp) {
+  return (url) => {
+    const nonce = new URL(url).searchParams.get("nonce");
+    const proof = createHmac("sha256", key).update(nonce).digest("hex");
+    return Promise.resolve(
+      Object.assign({}, resp, {
+        headers: {
+          get: (name) =>
+            name === "Skydemonconnect-Proof" ? proof : resp.headers.get(name),
+        },
+      }),
+    );
+  };
+}
+
 /** v as plain values of this realm, for assert's deep comparisons. */
 function plain(v) {
   return JSON.parse(JSON.stringify(v));
 }
 
-module.exports = { load, simVar, plain, quietConsole };
+module.exports = { load, simVar, plain, quietConsole, TOKEN, provenBy };

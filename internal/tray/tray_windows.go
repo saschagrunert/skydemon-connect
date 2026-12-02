@@ -96,6 +96,11 @@ type Options struct {
 	// next start: a balloon then says to restart MSFS. Asked once a
 	// second, after the welcome.
 	PluginInstalled func() bool
+	// RoutesProblem, if set, is asked once a second for why the routes
+	// don't reach the avionics, e.g. as another program took their port,
+	// "" for nothing, which a balloon then shows, once, while none waits
+	// for the icon.
+	RoutesProblem func() string
 	// Updates, if set, are the items of the Updates submenu, asked for
 	// each time the menu opens, as Settings.
 	Updates func() []Setting
@@ -1231,6 +1236,7 @@ func (t *tray) tick() {
 		t.refresh()
 		t.sayRestart()
 		t.sayNotice()
+		t.sayRoutesProblem()
 		t.installDue()
 	}
 }
@@ -1253,6 +1259,19 @@ func (t *tray) sayNotice() {
 
 	if n := t.notice(); n != "" {
 		t.balloon(updatesTitle, n, niifInfo)
+	}
+}
+
+// sayRoutesProblem shows why the routes don't reach the avionics, if
+// RoutesProblem tells, in a balloon, while none waits for the icon; it
+// waits meanwhile.
+func (t *tray) sayRoutesProblem() {
+	if t.pending != nil || t.opts.RoutesProblem == nil {
+		return
+	}
+
+	if p := t.opts.RoutesProblem(); p != "" {
+		t.balloon(routesProblemTitle, p, niifWarning)
 	}
 }
 

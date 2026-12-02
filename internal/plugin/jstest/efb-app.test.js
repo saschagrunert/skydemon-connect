@@ -3,7 +3,14 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { load, simVar, plain, quietConsole } = require("./load.js");
+const {
+  load,
+  simVar,
+  plain,
+  quietConsole,
+  TOKEN,
+  provenBy,
+} = require("./load.js");
 
 /**
  * A Subject of the avionics framework, enough for the app: get, set and
@@ -19,8 +26,11 @@ const Subject = {
   }),
 };
 
-/** The app's scope, with the SimVars given, and other globals. */
-function app(values, globals) {
+/**
+ * The app's scope, with the SimVars given, and other globals, installed
+ * with token, if given: see load.
+ */
+function app(values, globals, token) {
   return load(
     "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
     Object.assign(
@@ -66,12 +76,14 @@ function app(values, globals) {
       "liveText",
       "profileHtml",
       "facilityInfo",
-      "routeName",
+      "routeNameOf",
       "headingFor",
+      "toLeg",
       "noTimes",
       "STYLE",
       "SkyDemonConnectView",
     ],
+    token,
   );
 }
 
@@ -1527,17 +1539,17 @@ test("routeHtml: frequencies and elevations below the idents", () => {
   assert.ok(html.includes('LEG<div class="sdc-pos">115.95</div>'), html);
 });
 
-test("routeName: DEP-DEST where the sim has both airports, else the file's", () => {
-  const { routeName } = app();
+test("routeNameOf: DEP-DEST where the sim has both airports, else the file's", () => {
+  const { routeNameOf } = app();
   const dep = { icao: "A      EDDP " };
   const dest = { icao: "A      EDDF " };
   const route = {
     name: "Leipzig - Frankfurt",
     points: [{ aerodrome: true }, {}, { aerodrome: true }],
   };
-  assert.equal(routeName(route, [dep, null, dest]), "EDDP-EDDF");
-  assert.equal(routeName(route, [dep, null, null]), "Leipzig - Frankfurt");
-  assert.equal(routeName(route, null), "Leipzig - Frankfurt");
+  assert.equal(routeNameOf(route, [dep, null, dest]), "EDDP-EDDF");
+  assert.equal(routeNameOf(route, [dep, null, null]), "Leipzig - Frankfurt");
+  assert.equal(routeNameOf(route, null), "Leipzig - Frankfurt");
 });
 
 // A round trip, A to B to C and back to A, the usual local flight.
@@ -1919,14 +1931,18 @@ test("blockTimes: a short stop while taxiing in isn't on blocks", () => {
 
 /**
  * A Sender with fetch net.fetch, set by a test, and its notifications in
- * notes.
+ * notes, installed with token, if given.
  */
-function talking(net) {
+function talking(net, token) {
   const notes = [];
   const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
-  const scope = app(values, {
-    fetch: (...a) => net.fetch(...a),
-  });
+  const scope = app(
+    values,
+    {
+      fetch: (...a) => net.fetch(...a),
+    },
+    token,
+  );
   const s = new scope.Sender(
     {},
     {
@@ -1987,6 +2003,43 @@ test("Sender: no answer, an error and SkyDemonConnect's reason for no route", as
   );
 });
 
+test("Sender: installed, it takes routes only of the copy that installed it", async () => {
+  const net = {};
+  const { s } = talking(net, TOKEN);
+  const reason = response(404, {
+    reason: "SkyDemon's Routes folder not found",
+  });
+  const notOurs =
+    "Another program or an older SkyDemonConnect answers: routes not taken";
+  net.fetch = () => Promise.resolve(reason);
+  assert.equal(await s.pollOnce(), 30000);
+  assert.equal(s.status.get(), notOurs);
+  net.fetch = provenBy("another copy's token!!!", reason);
+  assert.equal(await s.pollOnce(), 30000);
+  assert.equal(s.status.get(), notOurs);
+  assert.equal(s.route, null);
+
+  net.fetch = provenBy(TOKEN, reason);
+  assert.equal(await s.pollOnce(), 3000);
+  assert.equal(
+    s.status.get(),
+    "SkyDemonConnect: SkyDemon's Routes folder not found",
+  );
+
+  // Nor does it take another program's word that a page opened.
+  s.files.id = "r";
+  const opened = { ...response(200, ""), status: 204 };
+  net.fetch = () => Promise.resolve(opened);
+  await s.fileOnVatsim();
+  assert.equal(
+    s.fileStatus.get(),
+    "VATSIM: not opened (another program or an older SkyDemonConnect answers)",
+  );
+  net.fetch = provenBy(TOKEN, opened);
+  await s.planInSimBrief();
+  assert.match(s.fileStatus.get(), /^SimBrief: opened in the PC's browser/);
+});
+
 test("Sender: an update says once to quit MSFS while it waits, else to restart", async () => {
   for (const [installed, want] of [
     ["updating", "quit"],
@@ -2016,7 +2069,7 @@ test("Sender: an update says once to quit MSFS while it waits, else to restart",
 test("Sender: File on VATSIM says it opens right away, and why not", async () => {
   const net = {};
   const { s } = talking(net);
-  s.fileId = "r";
+  s.files.id = "r";
   let answer;
   net.fetch = () =>
     new Promise((resolve) => {
@@ -2039,18 +2092,23 @@ test("Sender: File on VATSIM says it opens right away, and why not", async () =>
 test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does", async () => {
   const net = {};
   const { s } = talking(net);
-  s.fileId = "r";
+  s.files.id = "r";
   const asked = [];
   // SkyDemonConnect answers 204, which fetch counts as ok.
   let answer = { ...response(200, ""), status: 204 };
   net.fetch = (url, init) => {
-    asked.push([url, init.method, init.headers]);
+    // Each with a nonce of its own: see the proof's tests.
+    asked.push([
+      url.replace(/nonce=[0-9a-f]{32}$/, "nonce=N"),
+      init.method,
+      init.headers,
+    ]);
     return Promise.resolve(answer);
   };
   await s.planInSimBrief();
   assert.deepEqual(plain(asked), [
     [
-      "http://127.0.0.1:49080/simbrief",
+      "http://127.0.0.1:49080/simbrief?nonce=N",
       "POST",
       { "Skydemonconnect-File": "1" },
     ],
@@ -2062,7 +2120,7 @@ test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does",
 
   // VATSIM's goes to its own URL, and says it is VATSIM's.
   await s.fileOnVatsim();
-  assert.equal(asked[1][0], "http://127.0.0.1:49080/vatsim");
+  assert.equal(asked[1][0], "http://127.0.0.1:49080/vatsim?nonce=N");
   assert.match(
     s.fileStatus.get(),
     /^VATSIM: opened in the PC's browser at \d\d:\d\dZ; log in there, check the plan and file it$/,
@@ -2092,7 +2150,7 @@ test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does",
       late = resolve;
     });
   const planning = s.planInSimBrief();
-  s.fileId = "other";
+  s.files.id = "other";
   s.fileStatus.set("");
   late(response(200, ""));
   await planning;
@@ -2574,7 +2632,8 @@ function simLoader(box) {
  * while box.g1000; the sim's facilities as for simLoader, its sends to
  * the avionics in box.sent, failing while box.sendFails, never answered
  * while box.sendHangs, taken once box.sendHeld is done, if given, and
- * the SimVars named in box.refused refused,
+ * the SimVars named in box.refused refused, the route to send failing
+ * to be made while box.badRoute,
  * those in box.slow never set nor answered. Date.now is clock.now; the
  * timers of box.timers' delays fire on their own, the others never:
  * { s, notes, values, logged, clock }.
@@ -2632,19 +2691,23 @@ function routeSender(box) {
       clearTimeout: (t) => t && clearImmediate(t),
       GameState: { mainmenu: 0, loading: 1, briefing: 2, ingame: 3 },
       fetch: () =>
-        box.offline
-          ? Promise.reject(new Error("connection refused"))
-          : Promise.resolve({
-              ok: !!box.route,
-              status: box.route ? 200 : 404,
-              headers: {
-                get: (h) =>
-                  h === "Skydemonconnect-G1000" && box.g1000
-                    ? box.avionics || "1"
-                    : null,
-              },
-              json: () => Promise.resolve(box.route ? plain(box.route) : {}),
-            }),
+        box.fetchHeld
+          ? box.fetchHeld.then(() => {
+              throw new Error("connection refused");
+            })
+          : box.offline
+            ? Promise.reject(new Error("connection refused"))
+            : Promise.resolve({
+                ok: !!box.route,
+                status: box.route ? 200 : 404,
+                headers: {
+                  get: (h) =>
+                    h === "Skydemonconnect-G1000" && box.g1000
+                      ? box.avionics || "1"
+                      : null,
+                },
+                json: () => Promise.resolve(box.route ? plain(box.route) : {}),
+              }),
       msfssdk: {
         DisplayComponent: class {},
         Subject,
@@ -2658,7 +2721,12 @@ function routeSender(box) {
         FacilitySearchType: SEARCH,
         FacilityType: FAC_TYPE,
         FlightPlanRouteUtils: {
-          emptyRoute: () => ({ enroute: [] }),
+          emptyRoute: () => {
+            if (box.badRoute) {
+              throw new TypeError("route is undefined");
+            }
+            return { enroute: [] };
+          },
           emptyEnrouteLeg: () => ({ fixIcao: null, hasLatLon: false }),
         },
         FlightPlanRouteManager: {
@@ -3123,6 +3191,39 @@ test("Sender: a retry done while SkyDemonConnect doesn't answer is sent once it 
   assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
 });
 
+test("Sender: a request that fails once the flight was left says nothing", async () => {
+  const box = { route: ROUTE };
+  const { s } = routeSender(box);
+  await poll(s);
+  let fail;
+  box.fetchHeld = new Promise((resolve) => {
+    fail = resolve;
+  });
+  const polling = s.pollOnce();
+  await settle();
+  s.leaveFlight();
+  fail();
+  assert.equal(await polling, 3000);
+  assert.equal(s.status.get(), "Waiting for the flight to start");
+});
+
+test("Sender: SkyDemonConnect not answering across a flight change is said in the next flight", async () => {
+  const box = { route: ROUTE, offline: true };
+  const { s } = routeSender(box);
+  await poll(s);
+  const down =
+    "SkyDemonConnect isn't answering: start it, and tick Start with MSFS";
+  assert.equal(s.status.get(), down);
+
+  box.state = 1;
+  await poll(s);
+  assert.equal(s.status.get(), "Waiting for the flight to start");
+
+  box.state = 3;
+  await poll(s);
+  assert.equal(s.status.get(), down);
+});
+
 // ROUTE with 20 gallons of fuel, in litres.
 const FUELLED = Object.assign({}, ROUTE, {
   loads: ROUTE.loads.concat({ name: "Fuel", fuel: true, amount: 75.708 }),
@@ -3364,7 +3465,7 @@ test("Sender: File on VATSIM without an answer says so after 2 minutes, not 10 s
     },
   });
   const s = new scope.Sender({}, null);
-  s.fileId = "r";
+  s.files.id = "r";
   net.answer = () => new Promise(() => {});
   const filing = s.fileOnVatsim();
   assert.equal(s.fileOnVatsim(), filing);
@@ -3412,12 +3513,12 @@ test("Sender: File on VATSIM for a newer route asks while one for the route befo
     },
   });
   const s = new scope.Sender({}, null);
-  s.fileId = "a";
+  s.files.id = "a";
   net.answer = () => new Promise(() => {});
   const first = s.fileOnVatsim();
   assert.equal(net.asked, 1);
 
-  s.fileId = "b";
+  s.files.id = "b";
   net.answer = () =>
     Promise.resolve({
       ok: false,
@@ -3691,7 +3792,7 @@ test("Sender: tick weighs the aircraft each second while weighing", () => {
   values["TOTAL WEIGHT"] = 800 * LBS;
   s.tick();
   assert.equal(s.mass.get(), null);
-  s.weighing = true;
+  s.loader.weighing = true;
   s.tick();
   assert.deepEqual(plain(s.mass.get()), { kg: 800, maxKg: 0 });
 });
@@ -3751,4 +3852,240 @@ test("loadsHtml: a payload as the route plans it, not as the sim holds it", () =
   assert.match(html(82), /<td>Pilot<\/td><td>82 kg<\/td>/);
   // To a tenth, e.g. 180 lb as kg, never cut off to the kg below.
   assert.match(html(180 / LBS), /<td>Pilot<\/td><td>81\.6 kg<\/td>/);
+});
+
+test("toLeg: a leg over 180° of longitude, as the rhumb line goes", () => {
+  const { toLeg } = app();
+  const a = { lat: 0, lon: 179.5 };
+  const b = { lat: 0, lon: -179.5 };
+  const mid = toLeg({ lat: 0.1, lon: 180 }, a, b);
+  assert.ok(Math.abs(mid.nm - 6) < 1e-9, String(mid.nm));
+  assert.ok(Math.abs(mid.along - 0.5) < 1e-9, String(mid.along));
+  // East of b, past its end; west of a, before its start.
+  assert.ok(toLeg({ lat: 0, lon: -179 }, a, b).along > 1);
+  assert.ok(toLeg({ lat: 0, lon: 179 }, a, b).along < 0);
+  // The other way, too.
+  const back = toLeg({ lat: 0, lon: -179.75 }, b, a);
+  assert.ok(Math.abs(back.along - 0.25) < 1e-9, String(back.along));
+});
+
+test("blockTimes: a flight over midnight", () => {
+  const state = { zulu: 86390, gs: 0, ground: true, running: false };
+  const { t } = tracker(state);
+  // The sim's time of day starts over at midnight.
+  const tick = (change) => {
+    Object.assign(state, change);
+    state.zulu = (state.zulu + 1) % 86400;
+    return t.tick(null);
+  };
+  tick({});
+  const { times } = fly(tick);
+  assert.deepEqual(plain(times), {
+    engineStart: 86392,
+    offBlocks: 86393,
+    takeoff: 86395,
+    landing: 86397,
+    onBlocks: 86399,
+    engineStop: 5,
+  });
+});
+
+test("Tracker: an ETA after midnight is the next day's time", () => {
+  const state = { zulu: 86000, lat: 50, lon: 7 };
+  const { t } = tracker(state);
+  t.legIndex = 1;
+  const route = {
+    points: [
+      { lat: 50, lon: 7 },
+      { lat: 51, lon: 7 },
+    ],
+  };
+  // About 60 NM at 120 kt: half an hour, past midnight.
+  const at = t.ahead(route, 86000, 120, 40);
+  assert.ok(Math.abs(at[1].ete - 1800) < 5, String(at[1].ete));
+  assert.equal(at[1].eta, (86000 + at[1].ete) % 86400);
+  assert.ok(Math.abs(at[1].eta - 1400) < 5, String(at[1].eta));
+});
+
+test("loadedText: more fuel than the tanks hold, and a payload without a seat", () => {
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const { loadPlan, loadedText } = app(values);
+  const plan = loadPlan({
+    fuelUnit: "L",
+    loads: [
+      { name: "Fuel", fuel: true, amount: 200 },
+      { name: "Dog", fuel: false, amount: 5 },
+    ],
+  });
+  for (const t of plan.fuel.tanks) {
+    values[t.simvar] = t.gallons;
+  }
+  const loaded = loadedText(plan);
+  assert.equal(loaded.ok, false);
+  assert.equal(
+    loaded.text,
+    "Loaded at 01:00Z: fuel 151.4 L (40.0 gal), all its tanks hold, not the" +
+      " 200.0 L (52.8 gal) planned; no seat for Dog",
+  );
+});
+
+test("stationPlan: a payload's amount as a number, none for no number", () => {
+  const { loadPlan } = app(Object.assign({}, C172));
+  const plan = loadPlan({
+    fuelUnit: "L",
+    loads: [
+      { name: "Pilot", fuel: false, amount: "80" },
+      { name: "Front seats", fuel: false, amount: null },
+      { name: "Baggage", fuel: false, amount: "heavy" },
+    ],
+  });
+  assert.deepEqual(plain(plan.stations.map((st) => [st.index, st.kg])), [
+    [1, 80],
+    [2, 0],
+    [4, 0],
+  ]);
+  assert.deepEqual(plain(plan.unplaced), []);
+});
+
+test("Sender: a poll that fails is logged, and the next one comes all the same", async () => {
+  const quiet = quietConsole();
+  const timers = [];
+  const scope = app(
+    {},
+    {
+      console: quiet.console,
+      setTimeout: (fn, ms) => timers.push(ms),
+    },
+  );
+  const s = new scope.Sender({}, null);
+  s.pollOnce = () => Promise.reject(new Error("boom"));
+  await s.poll();
+  assert.deepEqual(timers, [3000]);
+  assert.deepEqual(quiet.logged.error, ["[SkyDemonConnect] poll: boom"]);
+});
+
+test("Sender: an unreadable route leaves the page as it is, a page's fault is logged", async () => {
+  const quiet = quietConsole();
+  const net = {};
+  const scope = app(
+    { "E:ZULU TIME": 3600 },
+    { console: quiet.console, fetch: (...a) => net.fetch(...a) },
+  );
+  const s = new scope.Sender({}, null);
+  s.away = false;
+  // 200 without JSON.
+  net.fetch = () => Promise.resolve(response(200));
+  assert.equal(await s.pollOnce(), 3000);
+  assert.equal(s.status.get(), "SkyDemonConnect's route can't be read");
+  assert.match(quiet.logged.error.join("\n"), /unreadable route: not JSON/);
+
+  net.fetch = () => Promise.resolve(response(404, { reason: "" }));
+  s.update = () => {
+    throw new Error("bad page");
+  };
+  assert.equal(await s.pollOnce(), 3000);
+  assert.match(quiet.logged.error.join("\n"), /route not shown: bad page/);
+});
+
+test("Sender: a flight restarted between two polls is a new one, its route sent at its start", async () => {
+  // The tick's timer never fires on its own: called by hand.
+  const box = { route: ROUTE, timers: [15000] };
+  const { s } = routeSender(box);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  // SkyDemonConnect asks every RETRY_MS while down: the flight is
+  // restarted in between, which only the tick sees.
+  box.state = 1;
+  s.tick();
+  box.state = 3;
+  s.tick();
+  assert.equal(s.status.get(), "Waiting for the flight to start");
+  await poll(s);
+  assert.equal(box.sent.length, 2);
+  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+});
+
+test("Sender: a flight left while it waits after its start asks for nothing", async () => {
+  const box = { route: ROUTE, timers: [15000] };
+  const { s } = routeSender(box);
+  // Left during the wait.
+  const polling = s.pollOnce();
+  box.state = 1;
+  assert.equal(await polling, 3000);
+  await settle();
+  assert.equal(s.details.get(), null);
+  assert.deepEqual(box.sent, []);
+  // Left and started anew during the wait: the next poll starts it.
+  box.state = 3;
+  const again = s.pollOnce();
+  box.state = 1;
+  s.tick();
+  box.state = 3;
+  assert.equal(await again, 3000);
+  await settle();
+  assert.deepEqual(box.sent, []);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+});
+
+test("Sender: a send failing once the flight was left says nothing", async () => {
+  let refuse;
+  const box = {
+    route: ROUTE,
+    sendHeld: new Promise((resolve, reject) => {
+      refuse = reject;
+    }),
+  };
+  const { s, notes, logged } = routeSender(box);
+  await poll(s);
+  box.state = 1;
+  await poll(s);
+  refuse(new Error("refused"));
+  await settle();
+  assert.deepEqual(notes, []);
+  assert.match(
+    logged.log.join("\n"),
+    /Aa - Bb not sent, for the flight before: refused/,
+  );
+  assert.equal(s.status.get(), "Waiting for the flight to start");
+});
+
+test("Sender: the app's own errors are said as its own, not MSFS's", async () => {
+  const box = { route: ROUTE, badRoute: true };
+  const { s, notes, values } = routeSender(box);
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  assert.equal(s.status.get(), "Not sent (an error of this app)");
+  assert.deepEqual(notes, ["EDAA-EDBB not sent (an error of this app)"]);
+
+  // A load whose plan can't be made, as the sim's stations can't be read:
+  // not the app's own error.
+  Object.defineProperty(values, "PAYLOAD STATION COUNT", {
+    get: () => {
+      throw new Error("no stations");
+    },
+  });
+  await s.loadNewest();
+  assert.equal(
+    s.loadStatus.get(),
+    "Not loaded (the aircraft couldn't be read)",
+  );
+  assert.equal(
+    notes[notes.length - 1],
+    "Fuel and payload not loaded (the aircraft couldn't be read)",
+  );
+});
+
+test("Sender: a load whose flight was left while read back says nothing", async () => {
+  const box = { route: ROUTE };
+  const { s, notes } = routeSender(box);
+  await poll(s);
+  notes.length = 0;
+  const loading = s.loadNewest();
+  assert.equal(s.loadStatus.get(), "Loading…");
+  s.leaveFlight();
+  await loading;
+  assert.equal(s.loadStatus.get(), "");
+  assert.equal(s.mass.get(), null);
+  assert.deepEqual(notes, []);
 });

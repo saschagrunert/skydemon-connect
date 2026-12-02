@@ -51,40 +51,25 @@ func loadedOf(name string, plan *flightplan.Route) *loaded {
 		out.FuelUnit = fuelKg
 	}
 
-	for _, p := range plan.Points {
-		out.Points = append(out.Points,
-			route.Point{
-				Lat: p.Lat, Lon: p.Lon, LevelFt: p.LevelFt, FlightLevel: p.FlightLevel,
-				LevelAtEnd: p.LevelAtEnd, Aerodrome: p.Aerodrome, Type: p.Type,
-			})
-	}
+	// The plan's points stay without names: the route served gets them.
+	out.Points = append(out.Points, plan.Points...)
 
 	out.ID = routeID(&out.Route, 1)
 
 	return out
 }
 
-// performance is the route's, nil without.
+// performance is the route's, nil without: a copy, but for CruiseMissing,
+// which the server logs.
 func performance(p *flightplan.Performance) *route.Performance {
 	if p == nil {
 		return nil
 	}
 
-	return &route.Performance{
-		Cruise:           p.Cruise,
-		TrueAirspeed:     p.TrueAirspeed,
-		Entries:          append([]route.CruiseEntry{}, p.Entries...),
-		ClimbFpm:         p.ClimbFpm,
-		ClimbFpmCeiling:  p.ClimbFpmCeiling,
-		ClimbKIAS:        p.ClimbKIAS,
-		ClimbBurn:        p.ClimbBurn,
-		ClimbBurnCeiling: p.ClimbBurnCeiling,
-		DescentFpm:       p.DescentFpm,
-		DescentKIAS:      p.DescentKIAS,
-		DescentBurn:      p.DescentBurn,
-		CeilingFt:        p.CeilingFt,
-		TaxiFuel:         p.TaxiFuel,
-	}
+	out := p.Performance
+	out.Entries = append([]route.CruiseEntry{}, p.Entries...)
+
+	return &out
 }
 
 // profile is a copy of the route's, nil without.

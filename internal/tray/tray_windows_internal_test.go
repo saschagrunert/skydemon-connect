@@ -1305,6 +1305,54 @@ func TestPluginInstalledBalloon(t *testing.T) {
 	}
 }
 
+// Why the routes aren't served shows once, but not while a balloon waits
+// for the icon.
+func TestRoutesProblemBalloon(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	var problem atomic.Pointer[string]
+
+	text := "Another program uses port 49080."
+	problem.Store(&text)
+
+	trayIcon.opts.RoutesProblem = func() string {
+		if p := problem.Swap(nil); p != nil {
+			return *p
+		}
+
+		return ""
+	}
+
+	trayIcon.refresh()
+	shell.take()
+
+	waiting := balloonText{title: problemTitle, text: "SimConnect.dll not found", flags: niifError}
+	trayIcon.pending = &waiting
+	trayIcon.sayRoutesProblem()
+
+	if got := shell.take(); got != "" || problem.Load() == nil {
+		t.Fatalf("a balloon waiting replaced: calls %q", got)
+	}
+
+	trayIcon.pending = nil
+	trayIcon.sayRoutesProblem()
+
+	title := syscall.UTF16ToString(trayIcon.nid.InfoTitle[:])
+	if got := shell.take(); got != "modify balloon" || title != routesProblemTitle ||
+		trayIcon.nid.InfoFlags != niifWarning {
+		t.Fatalf("calls %q, balloon %q", got, title)
+	}
+
+	trayIcon.sayRoutesProblem()
+
+	if got := shell.take(); got != "" {
+		t.Errorf("said twice: %q", got)
+	}
+}
+
 // The welcome says to restart MSFS too when the plugin was installed
 // already, and only then.
 func TestWelcomeWithRestart(t *testing.T) {
