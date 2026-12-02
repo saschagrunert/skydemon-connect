@@ -37,9 +37,10 @@ const (
 )
 
 var (
-	kernel32           = syscall.NewLazyDLL("kernel32.dll")
-	procLoadLibraryExW = kernel32.NewProc("LoadLibraryExW")
-	procCreateEventW   = kernel32.NewProc("CreateEventW")
+	kernel32                      = syscall.NewLazyDLL("kernel32.dll")
+	procLoadLibraryExW            = kernel32.NewProc("LoadLibraryExW")
+	procCreateEventW              = kernel32.NewProc("CreateEventW")
+	procGetFinalPathNameByHandleW = kernel32.NewProc("GetFinalPathNameByHandleW")
 )
 
 type api struct {
@@ -109,71 +110,164 @@ func loadLibrary(path string) (*syscall.DLL, error) {
 	return &syscall.DLL{Name: path, Handle: syscall.Handle(h)}, nil
 }
 
-// loadDLL loads the first of candidates that exists, once check, unless
-// nil, passed it. That one is final: when it fails to load, its error is
-// returned, and no later candidate is tried. A DLL next to the exe, as
-// the zip ships it, is then never swapped for an SDK folder's, which may
-// be one other users of the PC can write to, e.g. C:\MSFS 2024 SDK.
-func loadDLL(candidates []string, check func(path string) error) (*syscall.DLL, error) {
-	for _, p := range candidates {
-		_, err := os.Stat(p)
-		if err != nil {
-			continue
-		}
+// loadDLL loads the first of candidates that exists, held, once check,
+// unless nil, passed it, see loadFirst.
+func loadDLL(candidates []string, check func(path string, held heldDLL) error) (
+	*syscall.DLL,
+	error,
+) {
+	var dll *syscall.DLL
 
-		if check != nil {
-			err = check(p)
-			if err != nil {
-				return nil, &setupError{user: errUnsafeDLL, detail: err}
-			}
-		}
+	err := loadFirst(candidates, dllSteps[heldDLL]{
+		hold: holdDLL, check: check, release: heldDLL.release,
+		exists: func(path string) bool {
+			_, err := os.Stat(path)
 
-		dll, err := loadLibrary(p)
-		if err != nil {
-			return nil, &setupError{
-				user:   loadFailure(err),
-				detail: fmt.Errorf("load %s: %w", p, err),
-			}
-		}
+			return err == nil
+		},
+		load: func(path string) error {
+			var err error
 
-		return dll, nil
+			dll, err = loadLibrary(path)
+
+			return err
+		},
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	looked := "no candidate paths"
-	if len(candidates) > 0 {
-		looked = "looked in " + strings.Join(candidates, ", ")
+	return dll, nil
+}
+
+// heldDLL is a DLL and its folder, open, see holdDLL.
+type heldDLL struct {
+	file, dir syscall.Handle
+}
+
+// errNotItsFolder is a DLL whose folder, opened, isn't the one it is in,
+// as it is a link that leads elsewhere, or as one of the folders above
+// was moved meanwhile.
+var errNotItsFolder = errors.New("not in the folder checked")
+
+// holdDLL opens the DLL at path, and its folder, to read: the DLL shared
+// only to read, the folder to read and write, neither to delete. While
+// they are open, no one may change the DLL, nor move or delete either,
+// e.g. to put another DLL in its place between dllCheck and the load.
+func holdDLL(path string) (heldDLL, error) {
+	file, err := openHeld(path, syscall.FILE_SHARE_READ, 0)
+	if err != nil {
+		return heldDLL{}, err
 	}
 
-	return nil, &setupError{
-		user:   errNotFound,
-		detail: fmt.Errorf("%w; %s", errNotFound, looked),
+	dir, err := openHeld(filepath.Dir(path), syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE,
+		syscall.FILE_FLAG_BACKUP_SEMANTICS)
+	if err != nil {
+		_ = syscall.CloseHandle(file)
+
+		return heldDLL{}, fmt.Errorf("its folder: %w", err)
 	}
+
+	return heldDLL{file: file, dir: dir}, nil
+}
+
+// openHeld opens the file or folder at path to read, shared as share
+// tells, with flags.
+func openHeld(path string, share, flags uint32) (syscall.Handle, error) {
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return syscall.InvalidHandle, fmt.Errorf("path: %w", err)
+	}
+
+	h, err := syscall.CreateFile(
+		p, syscall.GENERIC_READ, share, nil, syscall.OPEN_EXISTING, flags, 0,
+	)
+	if err != nil {
+		return syscall.InvalidHandle, fmt.Errorf("open: %w", err)
+	}
+
+	return h, nil
+}
+
+// inFolder reports, as an error, whether file, open, isn't in dir, open.
+func inFolder(file, dir syscall.Handle) error {
+	f, err := finalPath(file)
+	if err != nil {
+		return err
+	}
+
+	d, err := finalPath(dir)
+	if err != nil {
+		return err
+	}
+
+	if !strings.EqualFold(strings.TrimRight(filepath.Dir(f), `\`), strings.TrimRight(d, `\`)) {
+		return fmt.Errorf("%s, %w %s", f, errNotItsFolder, d)
+	}
+
+	return nil
+}
+
+// finalPath is the path of the file or folder open as h, as Windows
+// tells it now, e.g. \\?\C:\Tools\SimConnect.dll.
+func finalPath(h syscall.Handle) (string, error) {
+	buf := make([]uint16, syscall.MAX_PATH)
+
+	for {
+		n, _, err := procGetFinalPathNameByHandleW.Call(uintptr(h),
+			uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0)
+
+		switch {
+		case n == 0:
+			return "", fmt.Errorf("GetFinalPathNameByHandle: %w", err)
+		case int(n) < len(buf):
+			return syscall.UTF16ToString(buf[:n]), nil
+		}
+
+		// Too short: n is the length it needs.
+		buf = make([]uint16, n)
+	}
+}
+
+// release closes h's files.
+func (h heldDLL) release() {
+	_ = syscall.CloseHandle(h.file)
+	_ = syscall.CloseHandle(h.dir)
 }
 
 // errOthersChange is a DLL, or its folder, that another user may change.
 var errOthersChange = errors.New("not loaded as administrator, as others may change it")
 
 // dllCheck is loadDLL's check of a process run as administrator, as an
-// elevated MSFS starts it, nil for another: the DLL, and its folder, must
-// be such that no other user of the PC may change them, or that user's
-// code would run as administrator. Should that not be told, it isn't
-// loaded either. The error names who else may change it, for the log,
-// e.g. Authenticated Users, which a folder directly under a drive, e.g.
+// elevated MSFS starts it, nil for another: the DLL at path, and its
+// folder, held, must be such that no other user of the PC may change
+// them, or that user's code would run as administrator. Should that not
+// be told, it isn't loaded either; nor a DLL that, a link, leads out of
+// its folder. The error names who else may change it, for the log, e.g.
+// Authenticated Users, which a folder directly under a drive, e.g.
 // D:\SkyDemonConnect, inherits Modify for.
-func dllCheck(elevated bool) func(path string) error {
+func dllCheck(elevated bool) func(path string, held heldDLL) error {
 	if !elevated {
 		return nil
 	}
 
-	return func(path string) error {
-		for _, p := range []string{path, filepath.Dir(path)} {
-			others, err := win.OthersWhoCanChange(p)
+	return func(path string, held heldDLL) error {
+		err := inFolder(held.file, held.dir)
+		if err != nil {
+			return fmt.Errorf("%s: %w: %w", path, errWhereNot, err)
+		}
+
+		for _, c := range []struct {
+			path string
+			h    syscall.Handle
+		}{{path, held.file}, {filepath.Dir(path), held.dir}} {
+			others, err := win.OthersWhoCanChangeOpen(c.h)
 
 			switch {
 			case err != nil:
-				return fmt.Errorf("%s: %w", p, err)
+				return fmt.Errorf("%s: %w", c.path, err)
 			case len(others) > 0:
-				return fmt.Errorf("%s: %w: %s", p, errOthersChange, strings.Join(others, ", "))
+				return fmt.Errorf("%s: %w: %s", c.path, errOthersChange, strings.Join(others, ", "))
 			}
 		}
 
@@ -230,7 +324,7 @@ func Run(ctx context.Context, l *log.Logger, h Handlers) {
 type dllOpener struct {
 	log   *log.Logger
 	a     *api
-	check func(path string) error
+	check func(path string, held heldDLL) error
 }
 
 func (o *dllOpener) open(name string) (conn, error) {
@@ -370,13 +464,19 @@ func (c *dllConn) subscribe(event uint32, name string) error {
 	return hr(r)
 }
 
+// nextDispatch is called for every message and every wait, so it calls
+// SyscallN rather than Proc.Call: Proc.Call's arguments, and p and n with
+// them, escape to the heap on each call, SyscallN's stay on the stack,
+// which the pointers converted in its argument list keep in place for the
+// call.
 func (c *dllConn) nextDispatch() []byte {
 	var (
 		p *byte
 		n uint32
 	)
 
-	r, _, _ := c.a.procGetNextDispatch.Call(
+	r, _, _ := syscall.SyscallN(
+		c.a.procGetNextDispatch.Addr(),
 		c.handle,
 		uintptr(unsafe.Pointer(&p)),
 		uintptr(unsafe.Pointer(&n)),

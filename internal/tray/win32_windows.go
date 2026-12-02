@@ -8,34 +8,22 @@ import (
 	"image"
 	"syscall"
 	"unsafe"
-
-	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // Minimal Win32 bindings for the tray UI.
 
 var (
-	user32   = syscall.NewLazyDLL("user32.dll")
-	shell32  = syscall.NewLazyDLL("shell32.dll")
-	gdi32    = syscall.NewLazyDLL("gdi32.dll")
-	kernel32 = syscall.NewLazyDLL("kernel32.dll")
-	ole32    = syscall.NewLazyDLL("ole32.dll")
+	user32  = syscall.NewLazyDLL("user32.dll")
+	shell32 = syscall.NewLazyDLL("shell32.dll")
+	gdi32   = syscall.NewLazyDLL("gdi32.dll")
 
-	procRegisterClassExW       = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW        = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW         = user32.NewProc("DefWindowProcW")
-	procGetMessageW            = user32.NewProc("GetMessageW")
-	procTranslateMessage       = user32.NewProc("TranslateMessage")
-	procDispatchMessageW       = user32.NewProc("DispatchMessageW")
 	procPostQuitMessage        = user32.NewProc("PostQuitMessage")
-	procPostMessageW           = user32.NewProc("PostMessageW")
 	procCreatePopupMenu        = user32.NewProc("CreatePopupMenu")
 	procAppendMenuW            = user32.NewProc("AppendMenuW")
 	procCheckMenuRadioItem     = user32.NewProc("CheckMenuRadioItem")
 	procTrackPopupMenu         = user32.NewProc("TrackPopupMenu")
 	procEndMenu                = user32.NewProc("EndMenu")
 	procDestroyMenu            = user32.NewProc("DestroyMenu")
-	procSetForegroundWindow    = user32.NewProc("SetForegroundWindow")
 	procGetCursorPos           = user32.NewProc("GetCursorPos")
 	procSetTimer               = user32.NewProc("SetTimer")
 	procKillTimer              = user32.NewProc("KillTimer")
@@ -52,39 +40,10 @@ var (
 	procDeleteObject           = gdi32.NewProc("DeleteObject")
 	procChangeWindowMsgFilter  = user32.NewProc("ChangeWindowMessageFilterEx")
 	procFindWindowW            = user32.NewProc("FindWindowW")
-	procGetWindowThreadProcID  = user32.NewProc("GetWindowThreadProcessId")
-	procGetModuleHandleW       = kernel32.NewProc("GetModuleHandleW")
-	procCoInitializeEx         = ole32.NewProc("CoInitializeEx")
-	procCoUninitialize         = ole32.NewProc("CoUninitialize")
 )
 
 const (
-	wmNull            = 0x0000
-	wmClose           = 0x0010
-	wmQueryEndSession = win.WMQueryEndSession
-	wmEndSession      = win.WMEndSession
-	wmSettingChange   = 0x001A
-	wmDisplayChange   = 0x007E
-	wmTimer           = 0x0113
-	wmDpiChanged      = 0x02E0
-	wmLButtonUp       = 0x0202
-	wmRButtonUp       = 0x0205
-	wmApp             = 0x8000
-	wmTray            = wmApp + 1
-	wmNote            = wmApp + 2
-
-	nimAdd    = 0
-	nimModify = 1
-	nimDelete = 2
-
-	nifMessage = 0x01
-	nifIcon    = 0x02
-	nifTip     = 0x04
-	nifInfo    = 0x10
-
-	niifInfo    = 1
-	niifWarning = 2
-	niifError   = 3
+	wmNull = 0x0000
 
 	mfString    = 0x000
 	mfGrayed    = 0x001
@@ -97,24 +56,14 @@ const (
 	tpmNoNotify    = 0x0080
 	tpmReturnCmd   = 0x0100
 
-	// COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE, as ShellExecute
-	// wants it.
-	coinitShell = 0x2 | 0x4
-
 	smCxSmIcon       = 49
 	msgfltAllow      = 1
 	highSurrogateMin = 0xD800
 	lowSurrogateMin  = 0xDC00
-	loWordMask       = 0xFFFF
 	bitmapHeaderSize = 40
 	bitsPerPixel     = 32
 	bitsPerMaskWord  = 16
 	bytesPerMaskWord = 2
-)
-
-type (
-	wndClassEx = win.WndClassEx
-	msg        = win.Msg
 )
 
 type point struct{ X, Y int32 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -55,9 +56,10 @@ func TestACLChangers(t *testing.T) {
 		ace(aceAllowed, 0x10, appends, 5, 11),         // inherited: append
 		ace(aceAllowedCallback, 0, modify, 5, 18),     // SYSTEM
 		ace(aceAllowedObject, 0, read, 5, 11),         // anything
+		ace(aceAllowedCallbackObject, 0, read, 5, 11), // so too
 	))
 
-	want := []string{"S-1-5-11", "S-1-5-18", "object ACE"}
+	want := []string{"S-1-5-11", "S-1-5-18", "object ACE", "object ACE"}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("%q, %v, want %q", got, err, want)
 	}
@@ -79,7 +81,8 @@ func TestACLChangers(t *testing.T) {
 }
 
 // A file of this user's own folder is changed by none but those trusted;
-// once Everyone may change it, others can, named so.
+// once Everyone may change it, others can, named so; so too as it is
+// open.
 func TestOthersWhoCanChange(t *testing.T) {
 	t.Parallel()
 
@@ -90,9 +93,23 @@ func TestOthersWhoCanChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	others, err := OthersWhoCanChange(path)
-	if err != nil || len(others) != 0 {
-		t.Errorf("own file: %q, %v", others, err)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = f.Close() }()
+
+	who := map[string]func() ([]string, error){
+		"path": func() ([]string, error) { return OthersWhoCanChange(path) },
+		"open": func() ([]string, error) { return OthersWhoCanChangeOpen(syscall.Handle(f.Fd())) },
+	}
+
+	for how, get := range who {
+		others, err := get()
+		if err != nil || len(others) != 0 {
+			t.Errorf("own file, by %s: %q, %v", how, others, err)
+		}
 	}
 
 	//nolint:gosec // the test's own file
@@ -102,9 +119,11 @@ func TestOthersWhoCanChange(t *testing.T) {
 		t.Skipf("icacls: %v: %s", err, out)
 	}
 
-	others, err = OthersWhoCanChange(path)
-	if err != nil || len(others) != 1 || !strings.HasPrefix(others[0], "S-1-1-0 (") {
-		t.Errorf("Everyone may change it: %q, %v", others, err)
+	for how, get := range who {
+		others, err := get()
+		if err != nil || len(others) != 1 || !strings.HasPrefix(others[0], "S-1-1-0 (") {
+			t.Errorf("Everyone may change it, by %s: %q, %v", how, others, err)
+		}
 	}
 
 	_, err = OthersWhoCanChange(filepath.Join(path, "missing"))

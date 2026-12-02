@@ -831,10 +831,16 @@ func loads(d *doc, rdoc *routeDoc) []route.Load {
 func fuelName(name string) bool {
 	n := strings.ToLower(name)
 
-	return slices.ContainsFunc([]string{
+	return slices.ContainsFunc(FuelWords(), func(w string) bool { return strings.Contains(n, w) })
+}
+
+// FuelWords are the words, in lower case, of which a loading point's name
+// with one is a tank's: see fuelName. The EFB app tells tanks by them too.
+func FuelWords() []string {
+	return []string{
 		"fuel", "tank", "avgas", "mogas", "kraftstoff", "treibstoff", "carburant",
 		"combustible", "brandstof",
-	}, func(w string) bool { return strings.Contains(n, w) })
+	}
 }
 
 func point(pos, typ string) (Point, error) {
@@ -852,13 +858,14 @@ func point(pos, typ string) (Point, error) {
 
 const (
 	feetPerFlightLevel = 100
-	// maxLevelFt is FL999, far above any aircraft SkyDemon plans for: a
+	// MaxLevelFt is FL999, far above any aircraft SkyDemon plans for: a
 	// level or ceiling above it is no real one, and would overflow int.
-	maxLevelFt = 999 * feetPerFlightLevel
+	// It is the highest level SkyDemonConnect reads, also of SimBrief.
+	MaxLevelFt = 999 * feetPerFlightLevel
 )
 
 // level is a route's level in feet: 2000, or FL55 as 5500. Anything else,
-// e.g. "MSL", or above maxLevelFt, is not given.
+// e.g. "MSL", or above MaxLevelFt, is not given.
 func level(s string) int {
 	s = strings.TrimSpace(s)
 	scale := 1
@@ -868,7 +875,7 @@ func level(s string) int {
 	}
 
 	v, err := strconv.Atoi(s)
-	if err != nil || v <= 0 || v > maxLevelFt/scale {
+	if err != nil || v <= 0 || v > MaxLevelFt/scale {
 		return 0
 	}
 
@@ -877,11 +884,11 @@ func level(s string) int {
 
 // feet is a non-negative altitude of an attribute in whole feet; ok is
 // false for anything else: no number, e.g. empty, a number below 0 or
-// above maxLevelFt, also NaN or infinity, which no aircraft has, and one
+// above MaxLevelFt, also NaN or infinity, which no aircraft has, and one
 // too large for a float64, such as 1e999.
 func feet(s string) (int, bool) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	if err != nil || !(v >= 0 && v <= maxLevelFt) {
+	if err != nil || !(v >= 0 && v <= MaxLevelFt) {
 		return 0, false
 	}
 

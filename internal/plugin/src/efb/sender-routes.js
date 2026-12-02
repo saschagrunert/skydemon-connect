@@ -1,0 +1,393 @@
+    /** Asks for the route once, in a flight, and returns when to ask again. */
+    async pollOnce() {
+      if (!inFlight()) {
+        if (!this.away) {
+          this.leaveFlight();
+        }
+        return POLL_MS;
+      }
+      if (this.away) {
+        this.startFlight();
+        const started = this.flight;
+        await sleep(AFTER_START_MS);
+        // Left meanwhile, also to a flight started since: see tick.
+        if (this.flight !== started || !inFlight()) {
+          return POLL_MS;
+        }
+      }
+      const flight = this.flight;
+
+      const asked = await askServer(ROUTE_URL);
+      // The flight was left meanwhile: the next poll says so.
+      if (this.flight !== flight) {
+        return POLL_MS;
+      }
+      if (!asked.resp) {
+        return this.down(asked.e, asked.text);
+      }
+      const resp = asked.resp;
+
+      if (this.failing) {
+        this.failing = null;
+        this.settleUntil = Date.now() + FETCH_MS + RETRY_MS + POLL_MS;
+        console.log("[SkyDemonConnect] connected");
+      }
+
+      const updated = updatedText(resp, "EFB app as well");
+      if (updated && !this.warned) {
+        this.warned = true;
+        this.notify(updated, "warning");
+      }
+
+      // 404: no route saved yet, or why there is none. An answer that
+      // can't be read leaves the route shown as it is.
+      let answer;
+      try {
+        answer = routeOf(resp, asked.body);
+      } catch (e) {
+        console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
+        this.status.set("SkyDemonConnect's route can't be read");
+        return POLL_MS;
+      }
+      // The flight was left meanwhile: the next poll says so.
+      if (this.flight !== flight || !inFlight()) {
+        return POLL_MS;
+      }
+      const route = answer.route;
+      const avionics = avionicsLoading(resp.headers.get(G1000_HEADER));
+      const settling = !avionics && Date.now() < this.settleUntil;
+      const first = this.first;
+      if (!settling) {
+        this.first = false;
+      }
+      // Not SkyDemonConnect's: a fault of the page's.
+      try {
+        this.update(route, avionics, first, settling, answer.reason);
+      } catch (e) {
+        console.error("[SkyDemonConnect] route not shown: " + errorText(e));
+        if (e && e.stack) {
+          console.error(e.stack);
+        }
+      }
+      return POLL_MS;
+    }
+
+    /**
+     * Ends the flight left, see tick and pollOnce: its sends and loads end at their
+     * next step, and the page offers none until the next one starts.
+     */
+    leaveFlight() {
+      this.away = true;
+      this.flight++;
+      // What loading said stays, but not the mass: the next flight's
+      // aircraft may be another.
+      this.loader.stopWeighing();
+      this.withdraw();
+      this.canSend.set(false);
+      this.canLoad.set(false);
+      this.canFile.set(false);
+      this.status.set("Waiting for the flight to start");
+      // In the next flight, should SkyDemonConnect still not answer, the
+      // page says so again: down says a text only as it changes.
+      this.failing = null;
+    }
+
+    /**
+     * Starts a new flight, see pollOnce: a route saved before it is only
+     * sent at its start.
+     */
+    startFlight() {
+      this.away = false;
+      this.flight++;
+      this.startedAt = Date.now();
+      this.first = true;
+      this.lastId = null;
+      this.sentId = null;
+      this.resendId = null;
+      this.said = "";
+      // Its aircraft may be another, with other tanks and stations, and
+      // the sim's facilities are looked up anew, as by the names of now,
+      // without the flight before's failures.
+      this.shown = null;
+      this.showAgainAt = 0;
+      this.facs = noFacilities();
+      this.sayLoad("");
+      // The flight's sends wait only for the avionics to be done with the
+      // last one's, should they still be: the others end at their next
+      // step, see stillGoes.
+      this.queue = this.sending;
+    }
+
+    /**
+     * Says that SkyDemonConnect didn't answer, or answered with an error,
+     * e, as text, once until it answers again or says another, and returns
+     * when to ask again.
+     */
+    down(e, text) {
+      if (this.failing !== text) {
+        this.failing = text;
+        this.route = null;
+        this.canSend.set(false);
+        this.canLoad.set(false);
+        this.canFile.set(false);
+        this.status.set(text);
+        console.log(
+          "[SkyDemonConnect] no route from " + ROUTE_URL + ": " + errorText(e),
+        );
+      }
+      return RETRY_MS;
+    }
+
+    /**
+     * Takes in the answer to a poll: route null without one, reason then
+     * why, if SkyDemonConnect says. While settling a new route is shown,
+     * not yet offered.
+     */
+    update(route, avionics, first, settling, reason) {
+      this.route = route;
+      this.show(route);
+      this.showCanLoad();
+      this.files.takeIn(route);
+
+      if (avionics) {
+        // The G1000, or other avionics, load this route, and the ones
+        // after it.
+        if (this.avionics !== avionics) {
+          this.avionics = avionics;
+          console.log(
+            "[SkyDemonConnect] the " + avionics + " loads the routes",
+          );
+        }
+        this.lastId = route ? route.id : this.lastId;
+        this.withdraw();
+        this.canSend.set(false);
+        this.sent.set(false);
+        this.status.set(
+          "The " + avionics + " loads SkyDemon's routes in this aircraft",
+        );
+        return;
+      }
+      // Gone, or failed to load this route for good: SkyDemonConnect then
+      // leaves it to the app, see routeserver.FailedParam.
+      if (this.avionics) {
+        console.log(
+          "[SkyDemonConnect] the " +
+            this.avionics +
+            " no longer loads the route: Send sends it",
+        );
+      }
+      this.avionics = false;
+
+      if (!route) {
+        this.canSend.set(false);
+        this.sent.set(false);
+        this.status.set(
+          reason
+            ? "SkyDemonConnect: " + reason
+            : "No SkyDemon route on this PC yet: save one in SkyDemon on the PC",
+        );
+        return;
+      }
+
+      this.canSend.set(true);
+      this.sent.set(route.id === this.sentId);
+      if (route.id === this.lastId) {
+        // Again, e.g. after SkyDemonConnect was back, or the G1000 gone.
+        this.status.set(this.said || "Not sent to the avionics yet");
+        // A resend its lookup was done for meanwhile goes now.
+        if (!settling) {
+          this.resend(route);
+        }
+        return;
+      }
+      if (settling) {
+        this.withdraw();
+        this.status.set(
+          "Waiting to see whether the avionics' route plugin loads the route",
+        );
+        return;
+      }
+      this.lastId = route.id;
+      this.offer(route, first);
+    }
+
+    /**
+     * Whether Load can load: on the ground, the newest route's loads, once
+     * the page shows them, as the route shown may be an older one until
+     * the sim found the newer one's facilities.
+     */
+    showCanLoad() {
+      const d = this.details.get();
+      const route = this.route;
+      this.canLoad.set(
+        !!route &&
+          !!d &&
+          d.route.id === route.id &&
+          (d.route.loads || []).length > 0 &&
+          onGround(),
+      );
+    }
+
+    /** Shows a route on the page when it changed, also its loads. */
+    show(route) {
+      const key = route ? JSON.stringify(route) : "";
+      const again = this.showAgainAt > 0 && Date.now() >= this.showAgainAt;
+      if (key === this.shown && !again) {
+        return;
+      }
+      this.shown = key;
+      this.showAgainAt = 0;
+      if (!route) {
+        this.details.set(null);
+        return;
+      }
+
+      // What was loaded no longer is what is planned.
+      const loads = JSON.stringify(route.loads || []);
+      if (loads !== this.shownLoads) {
+        this.shownLoads = loads;
+        this.sayLoad("");
+      }
+
+      // The fuel and payload shown go into the aircraft of now at once, as
+      // Load's do, e.g. another one in a new flight: the details shown
+      // may wait a minute or more for the facilities of the route.
+      const d = this.details.get();
+      if (d) {
+        const plan = safeLoadPlan(d.route);
+        if (JSON.stringify(plan) !== JSON.stringify(d.plan)) {
+          this.details.set(Object.assign({}, d, { plan }));
+        }
+      }
+
+      this.facilitiesFor(route)
+        .then(({ facs, idents, failed }) => {
+          // Not when a newer answer came meanwhile.
+          if (this.shown === key) {
+            this.details.set({
+              route,
+              legs: legsOf(route, facs, idents),
+              plan: safeLoadPlan(route),
+            });
+            this.showCanLoad();
+            if (failed) {
+              this.showAgainAt = this.retryAt();
+            }
+          }
+        })
+        .catch((e) => {
+          // Shown again once the lookup is tried again.
+          if (this.shown === key) {
+            this.showAgainAt = this.retryAt();
+          }
+          console.error("[SkyDemonConnect] route not shown: " + errorText(e));
+        });
+    }
+
+    /**
+     * The sim's facilities of a route, looked up once per route: see
+     * facilitiesOf.
+     */
+    facilitiesFor(route, fresh) {
+      const facs = this.facs;
+      const same = facs.id === route.id;
+      const again =
+        same && facs.retryAt > 0 && (fresh || Date.now() >= facs.retryAt);
+      if (!same || again) {
+        // A failed lookup is tried again from its retryAt on, or right
+        // away when fresh, as for Send: one that failed for an airport
+        // fails, one that failed for a navaid or waypoint has user
+        // waypoints there meanwhile. Its user waypoints keep the idents
+        // of the first.
+        const names = same ? facs.names : pointNames(route);
+        const tried = {
+          id: route.id,
+          names,
+          found: facilitiesOf(this.facLoader, route, names),
+          retryAt: 0,
+          waitMs: same ? facs.waitMs : 0,
+          result: null,
+        };
+        this.facs = tried;
+        const later = () => {
+          tried.waitMs =
+            tried.waitMs > 0
+              ? Math.min(tried.waitMs * 2, LOOKUP_RETRY_MAX_MS)
+              : LOOKUP_RETRY_MS;
+          tried.retryAt = Date.now() + tried.waitMs;
+        };
+        tried.found
+          .then((r) => {
+            tried.result = r;
+            if (r.failed) {
+              later();
+            }
+            this.resend(route);
+          }, later)
+          .catch((e) => {
+            console.error("[SkyDemonConnect] not sent again: " + errorText(e));
+          });
+      }
+      return this.facs.found;
+    }
+
+    /**
+     * A route's name, see routeNameOf, by its facilities once they are
+     * known, else its file's.
+     */
+    nameOf(route) {
+      const facs = this.facs;
+      return routeNameOf(
+        route,
+        facs.id === route.id && facs.result ? facs.result.facs : null,
+      );
+    }
+
+    /** A route's name once its facilities are looked up: see nameOf. */
+    named(route) {
+      return this.facilitiesFor(route).then(
+        () => this.nameOf(route),
+        () => route.name,
+      );
+    }
+
+    /**
+     * Sends route once more when it was sent by itself with positions for
+     * the navaids and waypoints not found, now found, or wasn't sent as
+     * its lookup failed, now done, if it is still the newest and the
+     * aircraft still at its start: see offer. Called once its lookup is
+     * done, and with each answer after, as SkyDemonConnect may not have
+     * answered then: without its answer, there is no newest route to
+     * tell by, and the resend waits for it.
+     */
+    resend(route) {
+      const facs = this.facs;
+      // A route not sent yet, as its lookup failed, goes with positions
+      // for the points still not found; one sent with them only once
+      // they are.
+      if (
+        this.resendId !== route.id ||
+        !this.route ||
+        facs.id !== route.id ||
+        !facs.result ||
+        (facs.result.failed > 0 && this.sentId === route.id)
+      ) {
+        return;
+      }
+      this.resendId = null;
+      if (this.route.id === route.id && !this.avionics && atStart(route)) {
+        console.log(
+          "[SkyDemonConnect] " +
+            this.nameOf(route) +
+            (this.sentId === route.id
+              ? " sent again with its navaids"
+              : " sent, looked up again"),
+        );
+        this.send(route, true);
+      }
+    }
+
+    /** When the newest route's failed lookup is tried again. */
+    retryAt() {
+      return this.facs.retryAt || Date.now() + LOOKUP_RETRY_MS;
+    }

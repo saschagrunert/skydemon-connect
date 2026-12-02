@@ -1,7 +1,8 @@
 // Package charset reads the two single-byte encodings Windows programs
 // declare in their XML files: Windows-1252, the ANSI code page of western
 // Windows, and ISO-8859-1. Each byte is one character. It also reads text
-// in the system's ANSI code page, whatever it is, see DecodeANSI.
+// in the system's ANSI code page, whatever it is, see DecodeANSI, and text
+// a user wrote, in whichever encoding Notepad saved it, see DecodeText.
 package charset
 
 import (

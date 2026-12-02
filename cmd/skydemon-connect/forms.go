@@ -3,11 +3,11 @@ package main
 import (
 	"errors"
 	"log"
-	"strings"
 	"sync"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // errFormsNoRoutes: the route server never ran, e.g. without SkyDemon's
@@ -134,7 +134,7 @@ func (f *forms) server(noPlan string) (*routeserver.Server, string, bool) {
 	case srv == nil && failed:
 		f.log.Printf("route: %s%v", noPlan, errFormsNoRoutes)
 
-		return nil, noPlan + sentence(errFormsNoRoutes), true
+		return nil, noPlan + win.FullStop(errFormsNoRoutes), true
 	case srv == nil:
 		// The plugin is still being installed, at the start.
 		return nil, formsReadyText, false
@@ -166,9 +166,6 @@ func (f *forms) fileNow(form *trayForm) (string, bool) {
 	default:
 		f.log.Printf("route: %s%v", form.noPlan, err)
 
-		return form.noPlan + sentence(err), true
+		return form.noPlan + win.FullStop(err), true
 	}
 }
-
-// sentence is err's text with one full stop at its end.
-func sentence(err error) string { return strings.TrimRight(err.Error(), ".") + "." }

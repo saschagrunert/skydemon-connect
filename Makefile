@@ -16,8 +16,9 @@ GOLANGCI_LINT_VERSION = 2.15.0
 SHELLCHECK_VERSION = 0.11.0
 
 # Prettier and ESLint, of the Markdown, YAML, JSON and the plugin's
-# JavaScript, run in the node image, which test-js can run node in as well,
-# with their dependencies as tools/js/package-lock.json pins them, see
+# JavaScript, and tsc, of the plugin's scripts, run in the node image,
+# which test-js can run node in as well, with their dependencies as
+# tools/js/package-lock.json pins them, see
 # JS_TOOL. The image is pinned by the digest of its index in
 # tools/node/Containerfile, of which this takes the image of the first FROM
 # line. Dependabot keeps both current, but for node's major versions: bump
@@ -395,7 +396,9 @@ JS_TOOL = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:$(or $(2),ro),z -w /w 
 
 # Only the files git tracks, less any deleted since: Prettier reads no
 # global gitignore, so it would also check what local tools leave in the
-# checkout. Without git, nothing would be checked: that fails.
+# checkout. Without git, nothing would be checked: that fails. Those in
+# .prettierignore, the fragments of the plugin's scripts, are left out:
+# the scripts made of them are checked instead.
 # Usage: $(call prettier_files,ro|rw) --check|--write
 prettier_files = git rev-parse --git-dir >/dev/null && git ls-files -z | \
 	xargs -0 $(call JS_TOOL,prettier,$(1)) --ignore-unknown --no-error-on-unmatched-pattern
@@ -412,6 +415,15 @@ format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs p
 .PHONY: lint-js
 lint-js: ## Check the plugin's JavaScript and its tests with ESLint (needs podman or CONTAINER_RUNTIME=docker)
 	$(call JS_TOOL,eslint) --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest
+
+# tsc checks the plugin's scripts against the typings of the MSFS SDK's
+# packages that tools/js pins, see internal/plugin/typecheck: their calls
+# into the avionics framework, e.g. of a member renamed or with arguments
+# of the wrong kind. Its tsconfig.json finds the packages where JS_TOOL
+# installs them, /tmp/js.
+.PHONY: typecheck-js
+typecheck-js: ## Check the plugin's scripts against the MSFS SDK's typings with tsc (needs podman or CONTAINER_RUNTIME=docker)
+	$(call JS_TOOL,tsc) -p internal/plugin/typecheck/tsconfig.json
 
 # govulncheck loads the packages with the go on the PATH, which may be
 # older than go.mod's toolchain: the toolchain's own comes first. Git

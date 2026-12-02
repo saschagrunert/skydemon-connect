@@ -1,0 +1,377 @@
+[
+  {
+    "route": {
+      "id": "",
+      "name": "",
+      "routeNumber": 0,
+      "routeCount": 0,
+      "follows": "",
+      "points": [
+        {
+          "lat": 50,
+          "lon": 7,
+          "levelFt": 0,
+          "flightLevel": false,
+          "levelAtEnd": false,
+          "aerodrome": true,
+          "type": ""
+        },
+        {
+          "lat": 50.5,
+          "lon": 7.5,
+          "levelFt": 3000,
+          "flightLevel": false,
+          "levelAtEnd": false,
+          "aerodrome": true,
+          "type": ""
+        }
+      ],
+      "savedAt": 0,
+      "levelFt": 4500,
+      "flightLevel": false,
+      "vfr": false,
+      "aircraft": {
+        "name": "",
+        "registration": "",
+        "type": ""
+      },
+      "cruiseProfile": "",
+      "loads": [
+        {
+          "name": "Fuel",
+          "fuel": true,
+          "amount": 100
+        }
+      ],
+      "fuelUnit": "",
+      "fuelUnitAssumed": false,
+      "performance": {
+        "cruise": "",
+        "trueAirspeed": false,
+        "entries": [
+          {
+            "levelFt": 2000,
+            "kt": 100,
+            "burn": 20
+          },
+          {
+            "levelFt": 6000,
+            "kt": 121,
+            "burn": 31
+          }
+        ],
+        "climbFpm": 0,
+        "climbFpmCeiling": 0,
+        "climbKias": 0,
+        "climbBurn": 0,
+        "climbBurnCeiling": 0,
+        "descentFpm": 0,
+        "descentKias": 0,
+        "descentBurn": 0,
+        "ceilingFt": 0,
+        "taxiFuel": 5
+      },
+      "profile": null
+    },
+    "speedKt": 123,
+    "enduranceMin": 212
+  },
+  {
+    "route": {
+      "id": "",
+      "name": "",
+      "routeNumber": 0,
+      "routeCount": 0,
+      "follows": "",
+      "points": [
+        {
+          "lat": 50,
+          "lon": 7,
+          "levelFt": 0,
+          "flightLevel": false,
+          "levelAtEnd": false,
+          "aerodrome": true,
+          "type": ""
+        },
+        {
+          "lat": 50.5,
+          "lon": 7.5,
+          "levelFt": 7500,
+          "flightLevel": false,
+          "levelAtEnd": false,
+          "aerodrome": true,
+          "type": ""
+        }
+      ],
+      "savedAt": 0,
+      "levelFt": 0,
+      "flightLevel": false,
+      "vfr": false,
+      "aircraft": {
+        "name": "",
+        "registration": "",
+        "type": ""
+      },
+      "cruiseProfile": "",
+      "loads": [
+        {
+          "name": "Fuel",
+          "fuel": true,
+          "amount": 50
+        }
+      ],
+      "fuelUnit": "",
+      "fuelUnitAssumed": false,
+      "performance": {
+        "cruise": "",
+        "trueAirspeed": true,
+        "entries": [
+          {
+            "levelFt": 2000,
+            "kt": 100,
+            "burn": 20
+          },
+          {
+            "levelFt": 6000,
+            "kt": 121,
+            "burn": 31
+          }
+        ],
+        "climbFpm": 0,
+        "climbFpmCeiling": 0,
+        "climbKias": 0,
+        "climbBurn": 0,
+        "climbBurnCeiling": 0,
+        "descentFpm": 0,
+        "descentKias": 0,
+        "descentBurn": 0,
+        "ceilingFt": 0,
+        "taxiFuel": 0
+      },
+      "profile": null
+    },
+    "speedKt": 121,
+    "enduranceMin": 97
+  },
+  {
+    "route": {
+      "id": "",
+      "name": "",
+      "routeNumber": 0,
+      "routeCount": 0,
+      "follows": "",
+      "points": [
+        {
+          "lat": 50,
+          "lon": 7,
+          "levelFt": 0,
+          "flightLevel": false,
+          "levelAtEnd": false,
+          "aerodrome": true,
+          "type": ""
+        },
+        {
+          "lat": 50.5,
+          "lon": 7.5,
+          "levelFt": 0,
+          "flightLevel": false,
+          "levelAtEnd": false,
+          "aerodrome": true,
+          "type": ""
+        }
+      ],
+      "savedAt": 0,
+      "levelFt": 1000,
+      "flightLevel": false,
+      "vfr": false,
+      "aircraft": {
+        "name": "",
+        "registration": "",
+        "type": ""
+      },
+      "cruiseProfile": "",
+      "loads": [
+        {
+          "name": "Fuel",
+          "fuel": true,
+          "amount": 80
+        }
+      ],
+      "fuelUnit": "",
+      "fuelUnitAssumed": false,
+      "performance": {
+        "cruise": "",
+        "trueAirspeed": false,
+        "entries": [
+          {
+            "levelFt": 2000,
+            "kt": 100,
+            "burn": 20
+          },
+          {
+            "levelFt": 6000,
+            "kt": 121,
+            "burn": 31
+          }
+        ],
+        "climbFpm": 0,
+        "climbFpmCeiling": 0,
+        "climbKias": 0,
+        "climbBurn": 0,
+        "climbBurnCeiling": 0,
+        "descentFpm": 0,
+        "descentKias": 0,
+        "descentBurn": 0,
+        "ceilingFt": 0,
+        "taxiFuel": 3
+      },
+      "profile": null
+    },
+    "speedKt": 102,
+    "enduranceMin": 231
+  },
+  {
+    "route": {
+      "id": "",
+      "name": "",
+      "routeNumber": 0,
+      "routeCount": 0,
+      "follows": "",
+      "points": [
+        {
+          "lat": 50,
+          "lon": 7,
+          "levelFt": 0,
+          "flightLevel": false,
+          "levelAtEnd": false,
+          "aerodrome": true,
+          "type": ""
+        },
+        {
+          "lat": 50.5,
+          "lon": 7.5,
+          "levelFt": 0,
+          "flightLevel": false,
+          "levelAtEnd": false,
+          "aerodrome": true,
+          "type": ""
+        }
+      ],
+      "savedAt": 0,
+      "levelFt": 3000,
+      "flightLevel": false,
+      "vfr": false,
+      "aircraft": {
+        "name": "",
+        "registration": "",
+        "type": ""
+      },
+      "cruiseProfile": "",
+      "loads": [
+        {
+          "name": "Fuel",
+          "fuel": true,
+          "amount": 5
+        }
+      ],
+      "fuelUnit": "",
+      "fuelUnitAssumed": false,
+      "performance": {
+        "cruise": "",
+        "trueAirspeed": false,
+        "entries": [
+          {
+            "levelFt": 2000,
+            "kt": 100,
+            "burn": 20
+          }
+        ],
+        "climbFpm": 0,
+        "climbFpmCeiling": 0,
+        "climbKias": 0,
+        "climbBurn": 0,
+        "climbBurnCeiling": 0,
+        "descentFpm": 0,
+        "descentKias": 0,
+        "descentBurn": 0,
+        "ceilingFt": 0,
+        "taxiFuel": 5
+      },
+      "profile": null
+    },
+    "speedKt": 106,
+    "enduranceMin": 0
+  },
+  {
+    "route": {
+      "id": "",
+      "name": "",
+      "routeNumber": 0,
+      "routeCount": 0,
+      "follows": "",
+      "points": [
+        {
+          "lat": 50,
+          "lon": 7,
+          "levelFt": 0,
+          "flightLevel": false,
+          "levelAtEnd": false,
+          "aerodrome": true,
+          "type": ""
+        },
+        {
+          "lat": 50.5,
+          "lon": 7.5,
+          "levelFt": 0,
+          "flightLevel": false,
+          "levelAtEnd": false,
+          "aerodrome": true,
+          "type": ""
+        }
+      ],
+      "savedAt": 0,
+      "levelFt": 3000,
+      "flightLevel": false,
+      "vfr": false,
+      "aircraft": {
+        "name": "",
+        "registration": "",
+        "type": ""
+      },
+      "cruiseProfile": "",
+      "loads": [
+        {
+          "name": "Fuel",
+          "fuel": true,
+          "amount": 60
+        }
+      ],
+      "fuelUnit": "",
+      "fuelUnitAssumed": false,
+      "performance": {
+        "cruise": "",
+        "trueAirspeed": true,
+        "entries": [
+          {
+            "levelFt": 3000,
+            "kt": 90,
+            "burn": 0
+          }
+        ],
+        "climbFpm": 0,
+        "climbFpmCeiling": 0,
+        "climbKias": 0,
+        "climbBurn": 0,
+        "climbBurnCeiling": 0,
+        "descentFpm": 0,
+        "descentKias": 0,
+        "descentBurn": 0,
+        "ceilingFt": 0,
+        "taxiFuel": 2
+      },
+      "profile": null
+    },
+    "speedKt": 90,
+    "enduranceMin": 0
+  }
+]

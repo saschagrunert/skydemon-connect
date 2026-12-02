@@ -457,13 +457,13 @@ func TestExeBack(t *testing.T) {
 	dir := t.TempDir()
 	j := &Journal{Replaced: []string{ExeName}}
 
-	if !exeBack(dir, j) || exeBack(dir, &Journal{Replaced: []string{DLLName}}) {
+	if !exeBack(dir, j, osOps()) || exeBack(dir, &Journal{Replaced: []string{DLLName}}, osOps()) {
 		t.Error("back")
 	}
 
 	write(t, dir, map[string]string{ExeName + OldExt: "old"})
 
-	if exeBack(dir, j) {
+	if exeBack(dir, j, osOps()) {
 		t.Error("back with its old one there")
 	}
 }
@@ -555,9 +555,10 @@ func TestGivesWay(t *testing.T) {
 	t.Parallel()
 
 	dir := swapped(t)
+	never := func(time.Duration) { t.Error("waited for an installer it didn't start") }
 
 	for self, want := range map[string]bool{"v1.0.0": true, "v0.9.0": true, "v1.1.0": false} {
-		if j, ok := GivesWay(dir, self, alive); ok != want || (ok && j.To != "v1.1.0") {
+		if j, ok := givesWay(dir, self, alive, 1, never); ok != want || (ok && j.To != "v1.1.0") {
 			t.Errorf("%s: %v %+v", self, ok, j)
 		}
 	}
@@ -568,6 +569,71 @@ func TestGivesWay(t *testing.T) {
 
 	if _, ok := GivesWay(t.TempDir(), "v1.0.0", alive); ok {
 		t.Error("gave way without a journal")
+	}
+}
+
+// The installer that started this copy, as it does that put the old
+// files back, but couldn't note so in the journal, which still says
+// Pending, is waited for, as it ends right after: then nothing gives
+// way, and the next start puts the old files back for good. One that
+// doesn't end is given way to, after a while.
+func TestGivesWayToParent(t *testing.T) {
+	t.Parallel()
+
+	dir := swapped(t)
+
+	j, err := ReadJournal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The installer's undo, tried twice: the journal can't be written,
+	// e.g. as the disk is full, but the old files go back.
+	fops := osOps()
+	fops.write = func(string, []byte) error { return fs.ErrPermission }
+
+	for range 2 {
+		err = restore(dir, j, fops)
+	}
+
+	saved, readErr := ReadJournal(dir)
+	if !errors.Is(err, fs.ErrPermission) || readErr != nil || saved.State != Pending ||
+		readFile(t, dir, ExeName) != "old exe" {
+		t.Fatalf("undone: %v %+v %v", err, saved, readErr)
+	}
+
+	var slept time.Duration
+
+	sleep := func(d time.Duration) { slept += d }
+	endsAfter := func(d time.Duration) func(Owner) bool {
+		return func(o Owner) bool { return o == installer() && slept < d }
+	}
+
+	j, ok := givesWay(dir, "v1.0.0", endsAfter(time.Second), installer().PID, sleep)
+	if ok || j != nil || slept != time.Second {
+		t.Errorf("ended after a second: %v %+v, slept %v", ok, j, slept)
+	}
+
+	slept = 0
+
+	j, ok = givesWay(dir, "v1.0.0", alive, installer().PID, sleep)
+	if !ok || j == nil || slept != installerWait {
+		t.Errorf("didn't end: %v %+v, slept %v", ok, j, slept)
+	}
+
+	// Its own new version, which it watches, doesn't wait for it.
+	slept = 0
+
+	_, ok = givesWay(dir, "v1.1.0", alive, installer().PID, sleep)
+	if ok || slept != 0 {
+		t.Errorf("new version: %v, slept %v", ok, slept)
+	}
+
+	// The installer ended: the start that didn't give way notes it.
+	j, did, err := Recover(dir, "v1.0.0", func(Owner) bool { return false })
+	if err != nil || did != Restored || j.State != Failed ||
+		readFile(t, dir, ExeName) != "old exe" {
+		t.Errorf("recovered: %+v %v %v", j, did, err)
 	}
 }
 

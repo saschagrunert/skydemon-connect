@@ -54,12 +54,21 @@ func TestInstallPlugin(t *testing.T) {
 		filepath.Join(t.TempDir(), "exe.xml"),
 	}
 
-	installPlugin(installs, l, true)
-	installPlugin(installs[:1], l, true)
+	tokenCopy := filepath.Join(t.TempDir(), plugin.TokenCopyName)
+
+	installPlugin(installs, tokenCopy, l, true)
+	installPlugin(installs[:1], tokenCopy, l, true)
 
 	_, err = os.Stat(filepath.Join(packages, "Community", plugin.Name, "manifest.json"))
 	if err != nil {
 		t.Error(err)
+	}
+
+	// The token installed is copied.
+	b, err := os.ReadFile(tokenCopy)
+	if err != nil || strings.TrimSpace(string(b)) != stampToken(t, filepath.Join(packages,
+		"Community")) {
+		t.Errorf("copy %q, %v", b, err)
 	}
 
 	for _, want := range []string{"installed in", "MSFS's settings", "up to date in"} {
@@ -112,7 +121,7 @@ func oldPlugin(t *testing.T) (exexml.Installs, string) {
 	t.Helper()
 
 	installs, community := withoutPlugin(t)
-	installPlugin(installs, testutil.Log(t), true)
+	installPlugin(installs, "", testutil.Log(t), true)
 
 	script := filepath.Join(community, plugin.Name, "html_ui", "SkyDemonConnect",
 		"route-plugin.js")
@@ -179,7 +188,7 @@ func TestUpdatePluginLater(t *testing.T) {
 			env := testEnv(installs, running.Load)
 			l := testutil.Log(t)
 
-			if !installPlugin(installs, l, !env.running()).later {
+			if !installPlugin(installs, "", l, !env.running()).later {
 				t.Fatalf("%s: no update left for later", closed)
 			}
 
@@ -409,7 +418,7 @@ func TestUpdatePluginRetries(t *testing.T) {
 		l, out := testutil.Logger()
 		env := testEnv(installs, notRunning)
 
-		if !installPlugin(installs, l, true).later {
+		if !installPlugin(installs, "", l, true).later {
 			t.Fatalf("update not left for later:\n%s", out.String())
 		}
 
@@ -870,7 +879,7 @@ func TestRunRoutesTokenLater(t *testing.T) {
 }
 
 // A token that couldn't be read is logged and told: the plugin MSFS runs
-// may refuse the new one.
+// may refuse the new one. Once copied, the copy's is used instead.
 func TestPluginTokenUnreadable(t *testing.T) {
 	t.Parallel()
 
@@ -884,11 +893,20 @@ func TestPluginTokenUnreadable(t *testing.T) {
 
 	l, out := testutil.Logger()
 	problem := new(routeProblem)
+	tokenCopy := filepath.Join(t.TempDir(), plugin.TokenCopyName)
 
-	if token := pluginToken(installs, 0, problem, l); len(token) != 32 ||
-		problem.take() != tokenFailedText ||
+	token := pluginToken(installs, tokenCopy, 0, problem, l)
+	if len(token) != 32 || problem.take() != tokenFailedText ||
 		!strings.Contains(out.String(), "; a new token is used") {
 		t.Errorf("token %q; log:\n%s", token, out.String())
+	}
+
+	// The next time, the copy kept of it, without a problem.
+	l, out = testutil.Logger()
+
+	if got := pluginToken(installs, tokenCopy, 0, problem, l); got != token ||
+		problem.take() != "" || !strings.Contains(out.String(), "; the token kept in "+tokenCopy) {
+		t.Errorf("token %q, kept %q; log:\n%s", got, token, out.String())
 	}
 
 	if len(tokenFailedText) >= 256 {
@@ -984,7 +1002,7 @@ func TestPluginOf(t *testing.T) {
 		{"no Community folder", exexml.Installs{filepath.Join(user, "exe.xml")}, pluginMissing},
 		{"no settings", exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}, pluginMissing},
 	} {
-		st := installPlugin(tc.installs, l, false)
+		st := installPlugin(tc.installs, "", l, false)
 		if got := pluginOf(true, st); got != tc.want {
 			t.Errorf("%s: %v, want %v (%+v)", tc.name, got, tc.want, st)
 		}
@@ -1047,7 +1065,7 @@ func TestInstallPluginDenied(t *testing.T) {
 
 	l, out := testutil.Logger()
 
-	st := installPlugin(installs, l, true)
+	st := installPlugin(installs, "", l, true)
 	if got := pluginOf(true, st); got != pluginUnsure || !st.later || st.foreign {
 		t.Errorf("%v, %+v; log:\n%s", got, st, out.String())
 	}
@@ -1465,13 +1483,13 @@ func TestInstallPluginForeign(t *testing.T) {
 	ours, _ := oldPlugin(t)
 	l := testutil.Log(t)
 
-	st := installPlugin(exexml.Installs{foreignInstall(t), ours[0]}, l, false)
+	st := installPlugin(exexml.Installs{foreignInstall(t), ours[0]}, "", l, false)
 	if st.foreign || !st.ours {
 		t.Error("foreign with one installation of ours")
 	}
 
 	others := exexml.Installs{foreignInstall(t), foreignInstall(t)}
-	if st := installPlugin(others, l, false); !st.foreign || st.ours {
+	if st := installPlugin(others, "", l, false); !st.foreign || st.ours {
 		t.Error("not foreign with others' packages only")
 	}
 
@@ -1485,7 +1503,7 @@ func TestInstallPluginForeign(t *testing.T) {
 	}
 
 	withGone := exexml.Installs{foreignInstall(t), filepath.Join(gone, "exe.xml")}
-	if st := installPlugin(withGone, l, false); !st.foreign || st.ours {
+	if st := installPlugin(withGone, "", l, false); !st.foreign || st.ours {
 		t.Error("an installation without a Community folder counted")
 	}
 }

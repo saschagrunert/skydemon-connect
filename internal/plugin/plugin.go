@@ -7,8 +7,11 @@
 // for the G1000's MFD, the G3000's GTC and the G3X Touch, which loads it
 // into the flight plan, see Plugins for its targets, and
 // efb_ui/efb_apps/SkyDemonConnect, an EFB app, which sends it to other
-// avionics, shows it as a pilot log and loads its fuel and payload.
+// avionics, shows it as a pilot log and loads its fuel and payload. The two
+// scripts are made of the fragments in src, see genscripts.
 package plugin
+
+//go:generate go run ./genscripts
 
 import (
 	"bufio"
@@ -32,6 +35,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
 // Name is the package's folder in the Community folder.
@@ -158,14 +162,23 @@ var tokenRE = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // stays the same across starts and updates, else a new one, at random.
 // The Community folder is in the user's profile, unless MSFS was told to
 // keep its packages elsewhere: other Windows users can't read it there.
+// copied is the file that keeps a copy of the token, see TokenCopyName,
+// "" for none: Token writes the token it returns there.
 //
 // A package of ours, or one that may be, that can't be read is read again
 // a few times, wait apart, e.g. TokenWait: should none hold a token then,
-// err says why, with a new token, which a plugin MSFS runs now, with the
-// old one, refuses.
-func Token(userDirs []string, wait time.Duration) (string, string, error) {
-	return tokenOf(userDirs, tokenTries, wait)
+// err says why, with the token copied keeps, and copied as from, so that
+// a package held for longer, e.g. by a virus scanner, doesn't make a new
+// token, which a plugin MSFS runs now, with the old one, would refuse;
+// without a copy, with a new token.
+func Token(userDirs []string, copied string, wait time.Duration) (string, string, error) {
+	return tokenOf(userDirs, copied, tokenTries, wait)
 }
+
+// TokenCopyName is the name of the file in SkyDemonConnect's own folder
+// that keeps a copy of the token, see Token: programs that can read the
+// package can read it there too.
+const TokenCopyName = "plugin-token.txt" //nolint:gosec // a file's name, no credential
 
 // tokenTries is how often Token reads the packages at most, TokenWait
 // apart: a package may be held for a moment, e.g. by a virus scanner.
@@ -176,7 +189,36 @@ const (
 
 // tokenOf is Token, reading the packages tries times at most, waiting
 // wait in between.
-func tokenOf(userDirs []string, tries int, wait time.Duration) (string, string, error) {
+func tokenOf(
+	userDirs []string,
+	copied string,
+	tries int,
+	wait time.Duration,
+) (string, string, error) {
+	token, from, err := packagesToken(userDirs, tries, wait)
+
+	switch {
+	case err == nil && token == "":
+		token = newToken()
+	case err != nil:
+		err = fmt.Errorf("MSFS plugin's token: %w", err)
+
+		token = copiedToken(copied)
+		if token != "" {
+			return token, copied, err
+		}
+
+		token = newToken()
+	}
+
+	keepCopy(copied, token)
+
+	return token, from, err
+}
+
+// packagesToken is keptToken, read tries times at most, wait apart, while
+// packages that may hold a token can't be read.
+func packagesToken(userDirs []string, tries int, wait time.Duration) (string, string, error) {
 	var err error
 
 	for try := range tries {
@@ -187,16 +229,49 @@ func tokenOf(userDirs []string, tries int, wait time.Duration) (string, string, 
 		var token, from string
 
 		token, from, err = keptToken(userDirs)
-
-		switch {
-		case token != "":
+		if token != "" || err == nil {
 			return token, from, nil
-		case err == nil:
-			return newToken(), "", nil
 		}
 	}
 
-	return newToken(), "", fmt.Errorf("MSFS plugin's token: %w", err)
+	return "", "", err
+}
+
+// maxCopy is more than the copy of a token holds.
+const maxCopy = 256
+
+// copiedToken is the token the file copied keeps, "" for none: no file,
+// one that can't be read, or one that holds no token.
+func copiedToken(copied string) string {
+	if copied == "" {
+		return ""
+	}
+
+	f, err := os.Open(copied)
+	if err != nil {
+		return ""
+	}
+
+	defer func() { _ = f.Close() }()
+
+	b, err := fileio.ReadAtMost(f, maxCopy)
+	token := strings.TrimSpace(string(b))
+
+	if err != nil || !tokenRE.MatchString(token) {
+		return ""
+	}
+
+	return token
+}
+
+// keepCopy writes token to the file copied, unless it keeps it already or
+// is "". A copy that can't be written only leaves Token without it.
+func keepCopy(copied, token string) {
+	if copied == "" || copiedToken(copied) == token {
+		return
+	}
+
+	_ = fileio.WriteMkdir(copied, []byte(token+"\n"))
 }
 
 // keptToken is the token of the first package of ours of userDirs that

@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/logfile"
+	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
@@ -322,8 +324,8 @@ func (a *appUpdate) items() []tray.Setting {
 
 // choose saves channel, and checks it at once.
 func (a *appUpdate) choose(channel update.Channel) (string, error) {
-	err := a.settings.save(setting{
-		name: "updates", value: channel.String(), remove: channel == update.Releases,
+	err := a.settings.save(settingsfile.Setting{
+		Name: "updates", Value: channel.String(), Remove: channel == update.Releases,
 	})
 	if err != nil {
 		return "", err
@@ -591,17 +593,17 @@ func confirmJournal(dir, self, logPath string, l *log.Logger) (*update.Journal, 
 // since, or the installer's own, as the main log was busy.
 func logOf(j *update.Journal, logPath string) string {
 	if j.Starts > 0 && logPath != "" {
-		info, err := os.Stat(filepath.Join(filepath.Dir(logPath), crashLog))
+		info, err := os.Stat(filepath.Join(filepath.Dir(logPath), logfile.Crash))
 		if err == nil && !info.ModTime().Before(j.At.Add(-time.Minute)) {
-			return crashLog
+			return logfile.Crash
 		}
 	}
 
-	if name := filepath.Base(j.Log); j.Log != "" && !strings.EqualFold(name, logName) {
+	if name := filepath.Base(j.Log); j.Log != "" && !strings.EqualFold(name, logfile.Name) {
 		return name
 	}
 
-	return previousLog
+	return logfile.Previous
 }
 
 // channelTitle is the title of the channel named name, as the journal
@@ -963,7 +965,7 @@ func finishUpdate(c *config, exe string, plugin func(*log.Logger), dirs ...strin
 		path = j.Log
 	}
 
-	l, closeLog := appendLogIn(path, dirs...)
+	l, closeLog := logfile.AppendIn(path, dirs...)
 	defer closeLog()
 
 	// Confirmed first: the old copy waits for that, and a slow update of

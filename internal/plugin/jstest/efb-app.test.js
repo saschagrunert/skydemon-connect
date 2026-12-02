@@ -118,6 +118,22 @@ test("kindOf: the kind of seat or hold of a name", () => {
     ["TT:MENU.PAYLOAD.BAGGAGE_1", "baggage"],
     ["Main Fuel Tank", null],
     ["Avionics", null],
+    // Words, not parts of others.
+    ["Autopilot computer", null],
+    ["Aircraft documents", null],
+    ["Throw cushion", null],
+    ["Cargo hook", null],
+    ["Rescue hoist", null],
+    // The pilot's also on the right, as in a helicopter.
+    ["Pilot (Right Front)", "pilot"],
+    ["Pilots", "pilot"],
+    ["Bags", "baggage"],
+    // A number right after the word.
+    ["Seat1", "passenger"],
+    ["Pax2", "passenger"],
+    ["Baggage1", "baggage"],
+    ["Row2 Left", "rear-left"],
+    ["Jumpseat", "passenger"],
   ]) {
     assert.equal(kindOf(name), kind, name);
   }
@@ -153,6 +169,17 @@ test("rowOf: a row of seats planned as one", () => {
     ["Pilot", null],
     ["Row 1 Left", null],
     ["Baggage", null],
+    // Two seats, by kind or by number.
+    ["Front seat", "front"],
+    ["Front occupants", "front"],
+    ["Pilots", "front"],
+    ["Crew", "front"],
+    ["Pilot & Instructor", "front"],
+    ["Seats 1 & 2", "front"],
+    ["Seats 3 and 4", "rear"],
+    ["Row 2 passengers", "rear"],
+    ["Seat 3", null],
+    ["Cargo hook", null],
   ]) {
     assert.equal(rowOf(name), row, name);
   }
@@ -202,6 +229,32 @@ test("loadPlan: fuel by the tanks' capacity, payload by kind", () => {
     ],
   );
   assert.deepEqual(plan.unplaced, ["Dog"]);
+});
+
+test("loadPlan: a front seat beside a pilot planned apart stays in front", () => {
+  const { loadPlan } = app({
+    "PAYLOAD STATION COUNT": 4,
+    "PAYLOAD STATION NAME:1": "Pilot",
+    "PAYLOAD STATION NAME:2": "Front Passenger",
+    "PAYLOAD STATION NAME:3": "Passenger 3",
+    "PAYLOAD STATION NAME:4": "Passenger 4",
+  });
+  const plan = plain(
+    loadPlan({
+      fuelUnit: "L",
+      loads: [
+        { name: "Pilot", fuel: false, amount: 80 },
+        { name: "Front seat", fuel: false, amount: 70 },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    plan.stations.map((s) => [s.index, s.kg]),
+    [
+      [1, 80],
+      [2, 70],
+    ],
+  );
 });
 
 test("loadPlan: fuel in kg by the aircraft's fuel weight", () => {
@@ -1832,6 +1885,82 @@ test("loadPlan: seats of no kind but a passenger's take every load, in order", (
       );
     }
   }
+});
+
+test("loadPlan: a C172's front seat as a row, its default pilot replaced", () => {
+  const { loadPlan } = app(
+    Object.assign({}, C172, { "PAYLOAD STATION WEIGHT:1": 170 }),
+  );
+  const plan = loadPlan({
+    loads: [{ name: "Front seat", fuel: false, amount: 160 }],
+  });
+  assert.deepEqual(plain(plan.stations.map((s) => [s.index, s.kg])), [
+    [1, 80],
+    [2, 80],
+  ]);
+  assert.deepEqual(plain(plan.others), []);
+});
+
+test("loadPlan: rows onto the stations of their numbers, in any order", () => {
+  const values = {
+    "PAYLOAD STATION COUNT": 6,
+    "PAYLOAD STATION NAME:1": "Pilot",
+    "PAYLOAD STATION NAME:2": "Copilot",
+    "PAYLOAD STATION NAME:3": "Row 1 Left",
+    "PAYLOAD STATION NAME:4": "Row 1 Right",
+    "PAYLOAD STATION NAME:5": "Row 2 Left",
+    "PAYLOAD STATION NAME:6": "Row 2 Right",
+  };
+  const { loadPlan } = app(values);
+  const plan = loadPlan({
+    loads: [
+      { name: "Pilot", fuel: false, amount: 80 },
+      { name: "Row 2", fuel: false, amount: 100 },
+      { name: "Row 1", fuel: false, amount: 140 },
+    ],
+  });
+  assert.deepEqual(plain(plan.stations.map((s) => [s.index, s.kg])), [
+    [1, 80],
+    [3, 70],
+    [4, 70],
+    [5, 50],
+    [6, 50],
+  ]);
+});
+
+test("loadPlan: seats by their numbers, a row's third seat emptied", () => {
+  let values = {
+    "PAYLOAD STATION COUNT": 4,
+    "PAYLOAD STATION NAME:1": "Seat 1",
+    "PAYLOAD STATION NAME:2": "Seat 2",
+    "PAYLOAD STATION NAME:3": "Seat 3",
+    "PAYLOAD STATION NAME:4": "Seat 4",
+  };
+  let plan = app(values).loadPlan({
+    loads: [{ name: "Seats 3 & 4", fuel: false, amount: 120 }],
+  });
+  assert.deepEqual(plain(plan.stations.map((s) => [s.index, s.kg])), [
+    [3, 60],
+    [4, 60],
+  ]);
+  // A bench of three: the row's weight on two of its seats, the third's
+  // default occupant gone.
+  values = {
+    "PAYLOAD STATION COUNT": 3,
+    "PAYLOAD STATION NAME:1": "Row 2 Left",
+    "PAYLOAD STATION NAME:2": "Row 2 Middle",
+    "PAYLOAD STATION NAME:3": "Row 2 Right",
+    "PAYLOAD STATION WEIGHT:2": 170,
+  };
+  plan = app(values).loadPlan({
+    loads: [{ name: "Row 2", fuel: false, amount: 150 }],
+  });
+  assert.deepEqual(plain(plan.stations.map((s) => [s.index, s.kg])), [
+    [1, 75],
+    [2, 0],
+    [3, 75],
+  ]);
+  assert.deepEqual(plain(plan.others), []);
 });
 
 test("loadPlan: passengers onto a first row's seats, the pilot's last", () => {

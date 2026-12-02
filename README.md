@@ -102,7 +102,10 @@ gh attestation verify SkyDemonConnect-<version>.zip -R saschagrunert/skydemon-co
 ```
 
 `SHA256SUMS` from the same release only shows that the download isn't
-broken: compare it with `Get-FileHash` in PowerShell.
+broken: compare it with `Get-FileHash` in PowerShell. `SHA256SUMS.sig`
+is for SkyDemonConnect's own [updates](docs/reference.md#updates), which
+check it before they install anything; to check a download yourself, use
+the command above.
 
 Once the zip checks out, you may right-click it → Properties → Unblock,
 before you extract it. SmartScreen then doesn't ask when you start the exe.
@@ -148,7 +151,8 @@ and what to avoid: see
 
 **Open log** shows where positions go and what happened with MSFS. When
 you [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
-attach the log it opens, usually `SkyDemonConnect.log`. If MSFS starts
+attach the log it opens, usually `SkyDemonConnect.log`, and
+`SkyDemonConnect.crash.log` if a balloon named it. If MSFS starts
 SkyDemonConnect and it can't run (a wrong option in `exe.xml`, the exe
 still in the zip, or another copy still running after 15 seconds, or 30
 seconds if it was asked to quit, as MSFS runs as administrator), it
@@ -219,6 +223,9 @@ in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
   `route:` lines say what happened to it. With SkyDemon routes off
   SkyDemonConnect doesn't install it. See
   [The EFB app](docs/routes.md#the-efb-app).
+- **An update doesn't install, or a balloon says it didn't work:** see
+  [When an update doesn't work](docs/reference.md#when-an-update-doesnt-work).
+  Updates install only while MSFS isn't running.
 - **The map still jumps:** another simulator bridge is still running, or the
   tablet gets the positions twice, see
   [Sending to a tablet](docs/reference.md#sending-to-a-tablet).

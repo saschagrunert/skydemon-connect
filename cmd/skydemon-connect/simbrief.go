@@ -13,6 +13,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 const (
@@ -173,7 +174,7 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 
-		return "Couldn't read your SimBrief user: " + sentence(err), true
+		return "Couldn't read your SimBrief user: " + win.FullStop(err), true
 	}
 
 	dir, err := s.routes()
@@ -184,7 +185,7 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 	if err != nil {
 		s.log.Printf("simbrief: SkyDemon's Routes folder: %v", err)
 
-		return "SkyDemon's Routes folder isn't there: " + sentence(err) +
+		return "SkyDemon's Routes folder isn't there: " + win.FullStop(err) +
 			" Save a route in SkyDemon once, or set the folder in Settings.", true
 	}
 
@@ -230,12 +231,12 @@ func fetchFailedText(err error, userFile string) string {
 		return "SimBrief doesn't know your SimBrief user: check the username or pilot ID in " +
 			userFile + "."
 	case errors.Is(err, simbrief.ErrRefused):
-		return sentence(err)
+		return win.FullStop(err)
 	case errors.Is(err, simbrief.ErrUnreachable):
 		return unreachableText
 	}
 
-	return "Couldn't get your latest plan from SimBrief: " + sentence(err)
+	return "Couldn't get your latest plan from SimBrief: " + win.FullStop(err)
 }
 
 // save writes plan into SkyDemon's routes folder dir, for its aircraft in
@@ -269,7 +270,7 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 
-		return "Couldn't save the plan to SkyDemon's Routes folder: " + sentence(err) +
+		return "Couldn't save the plan to SkyDemon's Routes folder: " + win.FullStop(err) +
 			blockedText(err, dir, s.docs), true
 	}
 

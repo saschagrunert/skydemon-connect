@@ -1,0 +1,3 @@
+# The fragments of the plugin's scripts, indented as in the scripts, which
+# Prettier checks instead: see internal/plugin/genscripts.
+internal/plugin/src/

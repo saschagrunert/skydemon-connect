@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -907,90 +906,6 @@ const (
 	efbScript   = root + "/html_ui/efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js"
 )
 
-// sharedRE matches the start of a part the two scripts share, by name:
-// they run in different instruments, which share no code, and so each
-// has a copy.
-var sharedRE = regexp.MustCompile(`(?m)^\s*// ---- shared: ([a-z ]+) ----$`)
-
-// shared is the code of each part of a script between its "shared" and
-// "end shared" lines, by name, without comments and blank lines, a line
-// each, trimmed.
-func shared(t *testing.T, path string) map[string][]string {
-	t.Helper()
-
-	b, err := embedded.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	out := map[string][]string{}
-
-	for _, m := range sharedRE.FindAllSubmatchIndex(b, -1) {
-		name := string(b[m[2]:m[3]])
-		rest := string(b[m[1]:])
-
-		end := strings.Index(rest, "// ---- end shared: "+name+" ----")
-		if end < 0 {
-			t.Fatalf("%s: no end of shared %s", path, name)
-		}
-
-		var code []string
-
-		for line := range strings.SplitSeq(rest[:end], "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" || strings.HasPrefix(line, "//") || strings.HasPrefix(line, "/*") ||
-				strings.HasPrefix(line, "*") {
-				continue
-			}
-
-			code = append(code, line)
-		}
-
-		out[name] = code
-	}
-
-	return out
-}
-
-// The parts the route plugin and the EFB app share are the same code, so
-// that a change to one is made to both; their comments may differ.
-func TestSharedScripts(t *testing.T) {
-	t.Parallel()
-
-	g1000, efb := shared(t, routeScript), shared(t, efbScript)
-
-	for _, name := range []string{"facilities", "helpers", "names", "poll", "requests"} {
-		a, b := g1000[name], efb[name]
-		if len(a) == 0 || len(b) == 0 {
-			t.Errorf("%s: shared in the G1000's %d lines, in the EFB's %d", name, len(a), len(b))
-
-			continue
-		}
-
-		for i := range max(len(a), len(b)) {
-			if i >= len(a) || i >= len(b) || a[i] != b[i] {
-				t.Errorf("%s differs at its code line %d:\nG1000: %q\nEFB:   %q", name, i+1,
-					at(a, i), at(b, i))
-
-				break
-			}
-		}
-	}
-
-	if len(g1000) != len(efb) {
-		t.Errorf("shared parts: G1000 %d, EFB %d", len(g1000), len(efb))
-	}
-}
-
-// at is lines[i], "" past its end.
-func at(lines []string, i int) string {
-	if i < len(lines) {
-		return lines[i]
-	}
-
-	return ""
-}
-
 // The package holds no tests of its scripts, which internal/plugin/jstest
 // keeps out of it.
 func TestNoScriptTests(t *testing.T) {
@@ -1020,7 +935,7 @@ func TestToken(t *testing.T) {
 	token := func(dirs ...string) (string, string) {
 		t.Helper()
 
-		got, from, err := Token(dirs, 0)
+		got, from, err := Token(dirs, "", 0)
 		if err != nil || !tokenRE.MatchString(got) {
 			t.Fatalf("token %q, %v", got, err)
 		}
@@ -1094,7 +1009,7 @@ func TestTokenUnreadable(t *testing.T) {
 
 	writeFile(t, filepath.Join(target, stampName), `{"version":`)
 
-	got, from, err := tokenOf([]string{user}, 2, 0)
+	got, from, err := tokenOf([]string{user}, "", 2, 0)
 	if err == nil || !strings.Contains(err.Error(), stampName) || got == testToken ||
 		!tokenRE.MatchString(got) || from != "" {
 		t.Errorf("token %q from %q, %v", got, from, err)
@@ -1106,7 +1021,7 @@ func TestTokenUnreadable(t *testing.T) {
 		t.Fatal(r[0].Err)
 	}
 
-	got, _, err = tokenOf([]string{user, other}, 2, 0)
+	got, _, err = tokenOf([]string{user, other}, "", 2, 0)
 	if err != nil || got != testToken {
 		t.Errorf("with another package: %q, %v", got, err)
 	}
@@ -1122,9 +1037,67 @@ func TestTokenUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err = tokenOf([]string{user}, 2, 0)
+	_, _, err = tokenOf([]string{user}, "", 2, 0)
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("denied: %v", err)
+	}
+}
+
+// The token is copied to the app's own folder, made as needed, and taken
+// from there while the package's can't be read, with why: not one that
+// isn't a token, and not without a package, which gets a new one.
+func TestTokenCopy(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	target := filepath.Join(community, Name)
+	copied := filepath.Join(t.TempDir(), "SkyDemonConnect", TokenCopyName)
+
+	first, from, err := Token([]string{user}, copied, 0)
+	if err != nil || from != "" || copiedToken(copied) != first {
+		t.Fatalf("without a package: %q from %q, copy %q, %v", first, from, copiedToken(copied),
+			err)
+	}
+
+	if r := Install([]string{user}, "v1.0.0", testToken, true); r[0].Err != nil {
+		t.Fatal(r[0].Err)
+	}
+
+	got, from, err := Token([]string{user}, copied, 0)
+	if err != nil || got != testToken || from != target || copiedToken(copied) != testToken {
+		t.Errorf("installed: %q from %q, copy %q, %v", got, from, copiedToken(copied), err)
+	}
+
+	// The package's stamp can't be read: the copy's token, with why.
+	writeFile(t, filepath.Join(target, stampName), `{"version":`)
+
+	got, from, err = tokenOf([]string{user}, copied, 2, 0)
+	if err == nil || !strings.Contains(err.Error(), stampName) || got != testToken ||
+		from != copied {
+		t.Errorf("unreadable: %q from %q, %v", got, from, err)
+	}
+
+	// A copy that holds no token: a new one, which it keeps from then on.
+	writeFile(t, copied, "not a token\n")
+
+	got, from, err = tokenOf([]string{user}, copied, 2, 0)
+	if err == nil || got == testToken || !tokenRE.MatchString(got) || from != "" ||
+		copiedToken(copied) != got {
+		t.Errorf("without a copy: %q from %q, copy %q, %v", got, from, copiedToken(copied), err)
+	}
+
+	// No package at all: a new one, not the copy's.
+	err = os.RemoveAll(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kept := copiedToken(copied)
+
+	got, from, err = Token([]string{user}, copied, 0)
+	if err != nil || got == kept || from != "" || copiedToken(copied) != got {
+		t.Errorf("without a package: %q from %q, copy %q, %v", got, from, copiedToken(copied),
+			err)
 	}
 }
 

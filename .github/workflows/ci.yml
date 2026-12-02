@@ -83,6 +83,10 @@ jobs:
       - run: make lint-js
         env:
           CONTAINER_RUNTIME: docker
+      # The plugin's scripts against the MSFS SDK's typings, with tsc.
+      - run: make typecheck-js
+        env:
+          CONTAINER_RUNTIME: docker
 
   # The plugin's JavaScript, which runs in the sim only: its syntax and
   # unit tests, with node of the image tools/node/Containerfile pins for

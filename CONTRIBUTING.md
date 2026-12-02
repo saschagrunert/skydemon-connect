@@ -12,7 +12,9 @@ It asks for what helps most:
 - the SkyDemonConnect version, shown at the top of the tray menu;
 - `SkyDemonConnect.log`, from **Open log** in the tray menu, right after
   the problem. Each start writes a new one and keeps the one before as
-  `SkyDemonConnect.previous.log`;
+  `SkyDemonConnect.previous.log`. If SkyDemonConnect stopped
+  unexpectedly, also `SkyDemonConnect.crash.log` from the same folder,
+  which a balloon names;
 - the MSFS version, and whether it is from the Microsoft Store or Steam;
 - the aircraft, and its avionics if the problem is with a route;
 - the SkyDemon device: the PC, or a tablet or phone, and its system;
@@ -27,6 +29,9 @@ The exe builds from any OS: `make build`, `make test`, `make lint` and
 `make verify-format` cover most changes.
 [Build, test and release](docs/development.md#build-test-and-release)
 lists the targets and what each needs; `make help` lists all of them.
+The plugin's two scripts are made of the fragments in
+`internal/plugin/src`: edit those and run `go generate ./internal/plugin`,
+see [the layout](docs/development.md#build-test-and-release).
 
 The Makefile uses the Go of go.mod's `toolchain` line. The root module has
 no dependencies; please keep it that way. CI also checks spelling with

@@ -241,23 +241,6 @@ func TestVATSIMAirportsKept(t *testing.T) {
 	}
 }
 
-// dottedError ends in a full stop, as Windows' messages do.
-type dottedError struct{}
-
-func (dottedError) Error() string { return "The system cannot find the file specified." }
-
-func TestSentence(t *testing.T) {
-	t.Parallel()
-
-	if got := sentence(dottedError{}); got != "The system cannot find the file specified." {
-		t.Errorf("sentence %q", got)
-	}
-
-	if got := sentence(errTestBrowser); got != "no browser." {
-		t.Errorf("sentence %q", got)
-	}
-}
-
 // Closing waits for a form being opened from the tray, and opens none
 // after: nothing runs once the app stopped.
 func TestVATSIMFormClose(t *testing.T) {

@@ -46,26 +46,18 @@ func (e encoding) holds(r rune) bool {
 	return true
 }
 
-// Byte order marks.
-const (
-	utf8BOM    = "\xEF\xBB\xBF"
-	utf16LEBOM = "\xFF\xFE"
-	utf16BEBOM = "\xFE\xFF"
-)
-
 // decode turns the file into a string. The encoding is taken from the XML
 // declaration only. Files declared Windows-1252, which is MSFS's default,
 // or ISO-8859-1 are read one character per byte, so writing them back
 // reproduces every byte of other add-ons' entries, even ones a tool wrote
 // in another encoding.
 func decode(b []byte) (string, encoding, error) {
-	if bytes.HasPrefix(b, []byte(utf16LEBOM)) || bytes.HasPrefix(b, []byte(utf16BEBOM)) ||
-		bytes.IndexByte(b, 0) >= 0 {
+	if charset.IsUTF16(b) {
 		return "", cp1252, errUTF16
 	}
 
-	if bytes.HasPrefix(b, []byte(utf8BOM)) {
-		return string(b[len(utf8BOM):]), utf8WithBOM, nil
+	if bytes.HasPrefix(b, []byte(charset.UTF8BOM)) {
+		return string(b[len(charset.UTF8BOM):]), utf8WithBOM, nil
 	}
 
 	declared := ""
@@ -116,7 +108,7 @@ func (e encoding) encode(doc string) ([]byte, error) {
 
 		return out, nil
 	case utf8WithBOM:
-		return []byte(utf8BOM + doc), nil
+		return []byte(charset.UTF8BOM + doc), nil
 	case utf8Plain:
 	}
 

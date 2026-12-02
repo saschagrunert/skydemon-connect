@@ -1,0 +1,142 @@
+  /**
+   * Asks SkyDemonConnect for routes, sends them to the avionics and loads
+   * their fuel and payload. What it knows is for the app's page.
+   */
+  class Sender {
+    constructor(bus, notifications) {
+      this.facLoader = new sdk.FacilityLoader(
+        sdk.FacilityRepository.getRepository(bus),
+      );
+      this.notifications = notifications || null;
+      // status says what happened to the route in the avionics.
+      this.status = sdk.Subject.create("Waiting for the flight to start");
+      this.canSend = sdk.Subject.create(false);
+      // sent: whether the newest route went to the avionics.
+      this.sent = sdk.Subject.create(false);
+      // details: the newest route as the page shows it, null without.
+      this.details = sdk.Subject.create(null);
+      this.canLoad = sdk.Subject.create(false);
+      // loader loads the fuel and payload, and says how it went in
+      // loadStatus, and what the aircraft weighs then in mass.
+      this.loader = new Loader(
+        (route) => this.nameOf(route),
+        (text, style) => this.notify(text, style),
+        () => this.flight,
+      );
+      this.loadStatus = this.loader.status;
+      this.mass = this.loader.mass;
+      // files opens VATSIM's form or SimBrief's page: canFile, whether
+      // there is a route to open them with, and fileStatus, what happened.
+      this.files = new FileOpener();
+      this.canFile = this.files.canFile;
+      this.fileStatus = this.files.status;
+      // live and times: the tracker's, live null when there is nothing.
+      this.tracker = new Tracker((name, unit) =>
+        SimVar.GetSimVarValue(name, unit),
+      );
+      this.live = sdk.Subject.create(null);
+      this.times = sdk.Subject.create(this.tracker.times);
+      this.tracking = false;
+      this.timesShown = "";
+      // route is the newest route, lastId the one last sent or offered.
+      this.route = null;
+      this.lastId = null;
+      // sentId is the route last sent to the avionics.
+      this.sentId = null;
+      // resendId is the route sent by itself with positions for navaids
+      // and waypoints not found, sent once more when they are.
+      this.resendId = null;
+      // A route saved before the flight, by its savedAt, is often an old
+      // one, for another airport: only sent near its start. startedAt is
+      // when the flight started; first, that no route was seen yet,
+      // tells without savedAt.
+      this.startedAt = Date.now();
+      this.first = true;
+      // avionics is the name of the avionics whose route plugin loads the
+      // routes, e.g. the G1000, false without.
+      this.avionics = false;
+      // failing is what the page says while SkyDemonConnect doesn't
+      // answer, or answers with an error, null while it answers.
+      this.failing = null;
+      // settleUntil: after SkyDemonConnect was back, a route plugin asks
+      // again only RETRY_MS after its last request failed, which may
+      // have taken FETCH_MS, and POLL_MS more to be sure; until then no
+      // route goes out by itself, so as not to send one the avionics are
+      // about to load. contract_internal_test.go checks the plugin's.
+      this.settleUntil = 0;
+      this.warned = false;
+      // offered is the permanent notification of a route to send, offering
+      // the ID of the route it is about while it is being made.
+      this.offered = null;
+      this.offering = null;
+      // said is what the page says of the newest route.
+      this.said = "";
+      // away: no flight runs, or it has only just started.
+      this.away = true;
+      // facs are the sim's facilities at the newest route's points: see
+      // noFacilities.
+      this.facs = noFacilities();
+      // shown is the answer the details are of, shownLoads its loads.
+      // showAgainAt, if not 0, is when the same answer is shown again, as
+      // its lookup failed.
+      this.shown = "";
+      this.showAgainAt = 0;
+      this.shownLoads = "[]";
+      // sends run one after the other. A load of fuel and payload, while
+      // loading, runs on its own: it needs no lookup, which a send may
+      // wait a minute or more for.
+      this.queue = Promise.resolve();
+      // sending is done once the avionics are done with the last send,
+      // at most after SEND_MS.
+      this.sending = Promise.resolve();
+      // flight counts the flights started and left, so that a send or
+      // load goes only into the flight it was for.
+      this.flight = 0;
+    }
+
+    start() {
+      this.poll();
+      this.tick();
+    }
+
+    /**
+     * The tracker, each second of a flight; each flight starts over. A
+     * flight left ends here, see leaveFlight, also between two polls, which
+     * come every RETRY_MS while SkyDemonConnect doesn't answer: a flight
+     * restarted in between is a new one at the next poll all the same.
+     */
+    tick() {
+      try {
+        if (!inFlight()) {
+          if (!this.away) {
+            this.leaveFlight();
+          }
+          if (this.tracking) {
+            this.tracking = false;
+            this.live.set(null);
+          }
+        } else {
+          if (!this.tracking) {
+            this.tracking = true;
+            this.tracker.reset();
+          }
+          // The route shown, whose legs the live log goes on: a newer
+          // one once its own are.
+          const d = this.details.get();
+          const t = this.tracker.tick(d ? d.route : null);
+          this.live.set(t.live);
+          // A copy when they changed, so that a change is one.
+          const times = JSON.stringify(t.times);
+          if (times !== this.timesShown) {
+            this.timesShown = times;
+            this.times.set(Object.assign({}, t.times));
+          }
+        }
+      } catch (e) {
+        console.error("[SkyDemonConnect] live log: " + errorText(e));
+      }
+      // After a load, what the aircraft weighs as it changes, e.g. as fuel
+      // burns: it never throws.
+      this.weigh();
+      setTimeout(() => this.tick(), TICK_MS);
+    }

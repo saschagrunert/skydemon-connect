@@ -19,6 +19,66 @@ and those labelled `AS-GEN`. The plugin is plain JavaScript using the
 avionics' own flight planning code, in a folder per avionics; it lives
 in `internal/plugin/package` and is built into the exe.
 
+## Packages
+
+`cmd/skydemon-connect` is the app: its options and settings, and the
+wiring of the packages below into the tray's run and the console's.
+
+- `internal/charset`: reads Windows-1252, ISO-8859-1, the ANSI code page
+  and text a user wrote in Notepad, whichever its encoding.
+- `internal/demo`: a fake flight, a circle, to test an EFB without MSFS.
+- `internal/diskcache`: the namers' cache of openAIP's items and
+  GeoNames' places, a file per key.
+- `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
+- `internal/feed`: sends the newest position to the outputs, and tells
+  its status.
+- `internal/fetch`: the HTTP client and GET the web clients share.
+- `internal/fileio`: writes files whole or not at all, and reads them up
+  to a size.
+- `internal/flightplan`: reads and writes SkyDemon's `.flightplan`
+  files.
+- `internal/foreflight`: the ForeFlight simulator messages SkyDemon reads.
+- `internal/geonames`: names SkyDemon's towns from GeoNames.
+- `internal/gtn`: writes the route as a flight plan for the TDS GTNXi.
+- `internal/icon`: draws the tray icon.
+- `internal/ident`: makes the names and idents of points alike.
+- `internal/logfile`: the log files, kept aside, of a process's own, or
+  of a crash.
+- `internal/nmea`: NMEA 0183 sentences, for `-com`.
+- `internal/openaip`: names the route's points from openAIP.
+- `internal/places`: the places near a position, from the file built
+  from GeoNames.
+- `internal/pln`: writes the route as an MSFS `.pln` flight plan.
+- `internal/plugin`: installs the MSFS plugin into the Community
+  folders, and holds its sources.
+- `internal/position`: the aircraft state from the sim to the outputs.
+- `internal/report`: logs errors that repeat once.
+- `internal/route`: the route as the plugins take it.
+- `internal/routeserver`: serves the newest route to the plugins and
+  the EFB app, on this PC only.
+- `internal/serial`: opens a COM port for NMEA.
+- `internal/settingsfile`: reads and edits the settings file's text.
+- `internal/simbrief`: imports the latest SimBrief plan as a SkyDemon
+  route.
+- `internal/simconnect`: reads the aircraft and traffic from
+  `SimConnect.dll`, without cgo.
+- `internal/targets`: turns `-udp` into UDP destinations.
+- `internal/testutil`: helpers the tests share.
+- `internal/throttle`: spaces the requests to openAIP and GeoNames.
+- `internal/tray`: the tray icon and menu; its logic is portable, its
+  Win32 calls behind an interface.
+- `internal/update`: checks, downloads and stages updates, and swaps
+  them in.
+- `internal/userwaypoints`: names the pilot's user waypoints from
+  SkyDemon's GPX files.
+- `internal/vatsim`: fills in VATSIM's flight plan form and SimBrief's
+  dispatch page.
+- `internal/win`: the Windows helpers: boxes, the hidden windows, the
+  single instance, the console, MSFS's process, opening files and URLs.
+- `internal/zipfiles`: the command that writes the release zip the same
+  each time.
+- `internal/zipname`: checks the names of a zip's entries for Windows.
+
 ## Build, test and release
 
 The exe is cross-compiled with Go from any OS. The Makefile uses the Go
@@ -34,6 +94,7 @@ gives the same exe everywhere; CI installs that one, which
 | `make test-js`       | checks the plugin's JavaScript with node and runs its tests       | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
 | `make lint`          | runs the pinned golangci-lint, for the host and Windows           | curl and tar (unzip on Windows)                                                  |
 | `make lint-js`       | checks the plugin's JavaScript and its tests with ESLint          | podman                                                                           |
+| `make typecheck-js`  | checks the plugin's scripts against the MSFS SDK's typings, tsc   | podman                                                                           |
 | `make actionlint`    | checks the GitHub workflows with actionlint and shellcheck        | Go, curl and tar (unzip on Windows)                                              |
 | `make verify-format` | checks the Markdown, YAML, JSON and JavaScript with Prettier      | podman                                                                           |
 | `make format`        | formats them                                                      | podman                                                                           |
@@ -68,7 +129,50 @@ in `internal/plugin/jstest/testdata/route.golden.json`: a field of the
 route added, renamed or dropped fails a Go test until
 `go test ./internal/plugin -update` writes the file anew, and a
 JavaScript test checks that the scripts read each of its keys, but those
-it lists as sent for neither.
+it lists as sent for neither. Next to it, `cruise.golden.json` keeps the
+true airspeed and the endurance VATSIM's form gets of a few routes, which
+the EFB app's pilot log is checked against. The rules both Go and
+the scripts have, e.g. which airport codes are taken, how far off an
+aerodrome may be or which names are tanks', are checked by
+`internal/plugin/contract_internal_test.go`.
+
+The plugin's two scripts, the route plugin's `route-plugin.js` and the EFB
+app's `SkyDemonConnect.js` in `internal/plugin/package`, are each one
+plain script, as MSFS loads them: in an engine without modules, into
+instruments that share no code. They are made of the fragments in
+`internal/plugin/src` by `internal/plugin/genscripts`, which joins each
+script's fragments, in the order it lists them, a blank line apart:
+
+- `src/shared` holds what both scripts have, each fragment between its
+  "shared" lines: the constants the shared code reads, the requests and
+  the proof of their answers, the helpers, the facility lookups, the
+  route's names and the poll.
+- `src/route-plugin` and `src/efb` hold what only one has, by concern,
+  e.g. the avionics, the loads, the levels, the tracker, the sender, the
+  HTML and the view.
+
+Edit the fragments, never the scripts, and run
+`go generate ./internal/plugin`: a Go test fails while a script differs
+from what its fragments make. The scripts stay committed, as the exe
+embeds them, and node, ESLint, Prettier and `make typecheck-js` check
+them; the fragments, indented as in the scripts and no scripts on their
+own, are left out (`.prettierignore`, `eslint.config.mjs`). Should
+`make format` change a script, make the same change in its fragment.
+
+`make typecheck-js` runs tsc, with `checkJs`, on the two scripts, against
+the typings Working Title publishes on npm of the avionics framework the
+sim ships (`@microsoft/msfs-sdk`, `-garminsdk`, `-wtg3x` for the G3X
+Touch and `-efb-api`), which `tools/js` pins:
+`internal/plugin/typecheck/msfs.d.ts` declares the globals the scripts
+read as those packages' and the few types their JSDoc names, e.g. the
+`FacilityLoader` and `Fms` that functions take. It catches a member of the
+framework renamed or gone, a call with too few arguments or one of the
+wrong kind, e.g. a flight phase where `setUserConstraintAdvanced` wants an
+altitude restriction, but not two numbers swapped, nor anything of a
+value the scripts take untyped, e.g. the plugin's binder. `strict` is off:
+the scripts' own values stay as loosely typed as JavaScript has them. The
+packages may lag the sim by a release; a Dependabot bump that fails it
+tells of a change in the framework the scripts call.
 
 Every push to `main` builds the zip as well, and so do the weekly and
 on-demand `ci` runs of `main`: each run keeps it for 30 days as an
@@ -91,20 +195,105 @@ The check to require for the real `SimConnect.dll`'s test is
 test passed or wasn't needed, while the test's own check, which runs only
 when an input of the bundle changed, is named differently when skipped.
 
-Pushing a `v*` tag on `main` runs CI and publishes a release with
-`SHA256SUMS`, its signature `SHA256SUMS.sig` for the app's updates, see
-[Update signing](#update-signing), build provenance, which
-`gh attestation verify` checks, and an SPDX SBOM attested to the zip,
-naming the Go, the MSFS SDK installer and the GeoNames download it was
-made with. A tag like
-`v1.2.0-rc.1` makes a pre-release, to try the release first, also when
-published by hand. The tag must be a version as the app's updates parse
-it (`internal/update`'s `versionRE`): `v1.2.3`, or with a pre-release of
-dot-separated letters and digits, not `-dirty`. Nothing waits for an
-approval on GitHub: the
-repository's "release tags" ruleset lets only admins make, move or delete
-a `v*` tag, and only commits on `main` are released, so keep that
-ruleset.
+The fuzz tests, `Fuzz…` functions in the tests of the packages that
+parse what comes from outside, e.g. `internal/update`,
+`internal/flightplan` and `internal/openaip`
+(`grep -rn '^func Fuzz' --include='*_test.go' .` lists them), run in
+`make test-go` and CI on their seeds only, as plain tests. To fuzz one
+locally, e.g. for a few minutes:
+
+```sh
+go test -run='^$' -fuzz='^FuzzParseVersion$' -fuzztime=5m ./internal/update
+```
+
+An input that fails is written to the package's `testdata/fuzz/`, where
+every `go test` runs it as a seed from then on: commit it with the fix.
+
+To bump the MSFS SDK, golangci-lint, shellcheck, node's major version
+(to the next LTS), Go or zizmor, see the comments at the top of the
+Makefile and in `.github/workflows/ci.yml`; the weekly `ci` run fails,
+which GitHub emails about, while any but node's is behind its latest
+release. Dependabot covers the actions, the node image's minor and patch
+versions in `tools/node/Containerfile`, Prettier, ESLint, tsc, the MSFS
+SDK's typings and their dependencies in `tools/js/package-lock.json`, and go-winres, govulncheck
+and actionlint in `tools/go.mod`, with the dependencies they require. A
+Prettier bump may format some files anew: run `make format` and push
+that to Dependabot's pull request. GitHub turns off scheduled workflows
+after 60 days without activity in the repository; re-enable the weekly
+`ci` run in the Actions tab if it was.
+
+### Trying an update
+
+A copy updates itself only if its version is one as the updates parse it
+(`internal/update`'s `versionRE`): a release's tag, or a build after one
+as `git describe` names it, e.g. `v0.6.1-8-gd0d7e87`. `go build` gives
+`dev`, a changed checkout `-dirty` and a clone without tags a bare
+commit: none of them update, and their **Updates** items say "development
+build". `make build` of a clean checkout with its tags names the exe like
+a build of main, which does update itself.
+
+The repository the updates come from (`repo` in
+`internal/update/github.go`) and the public keys
+(`internal/update/sign.go`) are constants. So a fork's build named like
+a version updates itself to this repository's releases, replacing the
+fork's code. A fork that publishes builds of its own needs its own
+`repo` and keys, see [Making a key](#making-a-key); otherwise build it
+without a version, e.g. `VERSION=dev`, or set **Updates** to **Off**.
+
+To try an update by hand, on Windows:
+
+1. `make bundle VERSION=v0.0.1` builds `build/SkyDemonConnect-v0.0.1.zip`,
+   older than every build published. It needs what `make bundle` needs,
+   see the table above.
+2. Quit any other copy, as only one runs at a time, and extract the zip
+   into a folder of your own, e.g.
+   `%LOCALAPPDATA%\Programs\SkyDemonConnect-test`.
+3. With MSFS closed, start it in PowerShell with
+   `.\SkyDemonConnect.exe -updates unstable`, which isn't saved, unlike
+   the **Updates** menu, whose choice your usual copy shares. The
+   Releases channel installs only a release with `SHA256SUMS.sig`, which
+   releases up to v0.6.1 lack. Not with `-console`, which never updates,
+   or `-demo`, which doesn't install.
+4. A minute later, or at once with **Updates → Check now**, it downloads
+   the newest build of main, quits, and starts that: a balloon says
+   `Updated to v… (Unstable).` The log's `update:` lines tell each step.
+
+Don't click **Start with MSFS** in that copy, as it would replace your
+usual copy's entry.
+
+### Releasing
+
+Pushing a `v*` tag on `main` runs the release workflow, which publishes
+a release with the zip, `SHA256SUMS`, and its signature `SHA256SUMS.sig`
+for the app's updates, see [Update signing](#update-signing). The zip
+has build provenance, which `gh attestation verify` checks, and an SPDX
+SBOM attested to it, naming the Go, the MSFS SDK installer and the
+GeoNames download it was made with. A tag like `v1.2.0-rc.1` makes a
+pre-release, to try the release first, also when published by hand.
+
+1. Check that `ci` passed on the commit of `main` to release.
+2. Do a dry run: **Actions → release → Run workflow** on `main`, or
+   `gh workflow run release.yml --ref main`, and wait for it to pass. Run
+   it on a branch that changes the release workflow too, before merging.
+3. For release notes users can read, save a draft for the tag on
+   GitHub's releases page first, see the release notes below.
+4. Push the tag, e.g. `v1.2.0`, at that commit. It must be a version as
+   the app's updates parse it: `v1.2.3`, or with a pre-release of
+   dot-separated letters and digits, not `-dirty`.
+5. Watch the run: `sign-sums` signs `SHA256SUMS` with the
+   `update-signing-stable` environment's key, then the `release` job
+   checks the files, attests them and publishes the release. If a job
+   fails, re-run the failed jobs, within 30 days, as long as the run's
+   artifacts are kept.
+6. Check the release: its three assets, the GeoNames line in its notes,
+   and the zip with the command in
+   [Checking the download](../README.md#checking-the-download). A copy on
+   the Releases channel downloads it at its next check, or at once with
+   **Check now**, and installs it once MSFS isn't running.
+
+Nothing waits for an approval on GitHub: the repository's "release tags"
+ruleset lets only admins make, move or delete a `v*` tag, and only
+commits on `main` are released, so keep that ruleset.
 
 The release runs `ci` too, but for the steps of third-party tools that
 fetch code as they run (the Codecov upload, typos, zizmor): any job of a
@@ -117,17 +306,15 @@ send `XGPS` to that port (`TestRealExe`), as `ci`'s `make-windows` job
 does with the exe it builds; `make verify-version` checks that the exe's
 `LDFLAGS` set the version, and the zip's exe must hold it.
 
-**Before tagging**, run the release workflow by hand on `main`, or on a
-branch that changes it (**Actions → release → Run workflow**, or
-`gh workflow run release.yml --ref main`): a dry run of the commit's
-build, named as `ci`'s bundle names it, that runs all but signing and
-publishing, never asking for the signing environment. Otherwise a tag
-runs those steps for the first time, with the workflow as it is at the
-tag, so that a mistake there costs a moved tag or a version number: the
-build to bundle hand-off, the GeoNames SHA-256 that `genplaces` prints
-(its `TestSummaryReleaseReads` keeps that line as the workflow reads it),
-the SBOM and the tests of the zip. Signing runs the same `sign.yml` as
-every unstable build. Still only a tag runs:
+The dry run builds the commit, named as `ci`'s bundle names it, and runs
+all but signing and publishing, never asking for the signing
+environment. Without it a tag runs those steps for the first time, with
+the workflow as it is at the tag, so that a mistake there costs a moved
+tag or a version number: the build to bundle hand-off, the GeoNames
+SHA-256 that `genplaces` prints (its `TestSummaryReleaseReads` keeps that
+line as the workflow reads it), the SBOM and the tests of the zip.
+Signing runs the same `sign.yml` as every unstable build. Still only a
+tag runs:
 
 - the `update-signing-stable` environment and its key, in `sign-sums`;
 - the `release` job: its checks of the files against the other jobs'
@@ -140,10 +327,10 @@ every unstable build. Still only a tag runs:
 The release notes:
 
 - **Without a release made by hand**, the notes link the README, the
-  reference, the routes and names pages, the code signing and privacy policies
-  on GitHub, give the SHA-256 of the GeoNames `cities500.zip` that
-  `places.bin.gz` was made of, and list what GitHub generates from the
-  pull requests merged since the last release, the newest tag like
+  reference, the routes and names pages, the code signing and privacy
+  policies on GitHub, give the SHA-256 of the GeoNames `cities500.zip`
+  that `places.bin.gz` was made of, and list what GitHub generates from
+  the pull requests merged since the last release, the newest tag like
   `v1.2.0` before it, except Dependabot's: their titles.
 - **For notes users can read**, publish a release on GitHub's page, which
   also makes the tag on `main`, or save a draft for the tag before
@@ -167,20 +354,6 @@ The release notes:
   works, while a release published by hand fails and says so; delete it,
   and its tag, and tag a new version, as its tag name can't be used
   again.
-
-To bump the MSFS SDK, golangci-lint, shellcheck, node's major version
-(to the next LTS), Go or zizmor, see the comments at the top of the
-Makefile and in `.github/workflows/ci.yml`; the weekly `ci` run fails,
-which GitHub emails about, while any but node's is behind its latest
-release. Dependabot covers the
-actions, the node image's minor and patch versions in
-`tools/node/Containerfile`, Prettier, ESLint and their dependencies in
-`tools/js/package-lock.json`, and go-winres, govulncheck and actionlint
-in `tools/go.mod`, with the dependencies they require. A Prettier bump
-may format some files anew: run `make format` and push that to
-Dependabot's pull request. GitHub turns off scheduled workflows after 60
-days without activity in the repository; re-enable the weekly `ci` run in
-the Actions tab if it was.
 
 ## Unstable builds
 
@@ -206,20 +379,16 @@ What it publishes, which the app's updates may rely on:
   (`releases/latest`), which stays the newest `v*` release.
 - **Its tag** is `unstable-<version>`, made at the commit the zip was
   built of and never moved. The version is `git describe --long` of the
-  commit by the highest `v*` tag in its history, a pre-release before
-  its release, as the Makefile's `VERSION` tells, e.g.
-  `v0.6.1-3-g1a2b3c4`, also on a tagged commit (`v0.7.0-0-g…`): not by
-  the nearest tag, so that a lower tag after a higher pre-release, e.g.
-  `v1.2.4` after `v1.3.0-rc.1`, doesn't make the builds after it older
-  than those before. The exe
-  in the zip has that version, which `-version` prints. **Its title** is
-  `Unstable <version>`.
+  commit by the highest `v*` tag in its history, as the Makefile's
+  `VERSION` tells, e.g. `v0.6.1-3-g1a2b3c4`, also on a tagged commit
+  (`v0.7.0-0-g…`). The exe in the zip has that version, which `-version`
+  prints. **Its title** is `Unstable <version>`.
 - **Its assets** are `SkyDemonConnect-<version>.zip`, the zip `ci`'s
-  `bundle` job built, as a release's but for the version (the exe,
-  `SimConnect.dll`, `places.bin.gz`, the docs, `NOTICE.md`…),
+  `bundle` job built, as a release's but for the version;
   `SHA256SUMS`, with the zip's SHA-256 and name on its one line, which is
-  what tells the zip's name and so the version, and `SHA256SUMS.sig`, its
-  signature with the unstable key, see [Update signing](#update-signing).
+  what tells the zip's name and so the version; and `SHA256SUMS.sig`,
+  its signature with the unstable key, see
+  [Update signing](#update-signing).
 - **Its notes** give a warning that this is an untested build of `main`,
   the commit's SHA and subject and the URL of the `ci` run, then what
   GitHub generates from the pull requests merged since the newest `v*`
@@ -236,81 +405,40 @@ What it publishes, which the app's updates may rely on:
 - **Build provenance**, which
   `gh attestation verify SkyDemonConnect-<version>.zip -R saschagrunert/skydemon-connect --signer-workflow saschagrunert/skydemon-connect/.github/workflows/unstable.yml --source-ref refs/heads/main --source-digest <commit>`
   checks, also once the release is gone, with the commit's full SHA from
-  the notes, which starts with the hex after the `g` of the version: the
-  attestation names the commit the workflow ran at, and it publishes
-  the zip of that commit only. It names the `unstable` workflow, which
-  publishes the zip, not `ci`'s run, which built it. The README's command
-  for releases, with `release.yml` and the version's tag, takes no
-  unstable zip.
+  the notes, which starts with the hex after the `g` of the version. It
+  names the `unstable` workflow, which publishes the zip, not `ci`'s run,
+  which built it. The README's command for releases, with `release.yml`
+  and the version's tag, takes no unstable zip.
 
-The workflow runs once `ci` completed, through `workflow_run`, and goes
-on only for a `ci` run of a push to this repository's `main` in which
-every job passed or was skipped, the DLL's test too when it ran: not for
-the weekly run, one on demand, pull requests or forks. It goes on only
-while `main` is still at the commit it was when that `ci` run
-completed, which the build provenance names: once `main` moved on, the
-run for the newer commit follows. Unless a complete unstable release of
-that commit is out already, it looks up the commit's `ci` run, checks
-that it is a push to `main` of this repository and passed, downloads
-the zip and `SHA256SUMS` that run's `bundle` job uploaded and checks
-that the zip's name is of that commit and its SHA-256 the one in
-`SHA256SUMS` (job `prepare`); makes the zip anew of the commit,
-compares it byte for byte and checks that its exe holds the version
-(job `verify`, see below); starts its exe on Windows, as the release workflow does (job
-`run-exe`); signs `SHA256SUMS` (job `sign`, see
-[Update signing](#update-signing)); and attests the zip, makes the tag
-and publishes the release (job `publish`). Then it deletes the other
-unstable releases and tags, also when the commit was out already, so
-that a run that failed there is made up for. The `publish` jobs go one
-at a time, and GitHub cancels those waiting but the newest; each looks
-again whether `main` is still at its commit: so each run publishes
-`main`'s newest commit, rather than the one it was started for.
-
-Any job of `ci`'s run, e.g. one whose tool was compromised, could
-upload another zip and `SHA256SUMS` of those names, which agree with
-each other. So `verify`, without secrets, checks out the commit, checks
-that the zip's version is the one `make version DESCRIBE=--long` gives
-it, as `ci`'s `bundle` job names it (a zip of the real commit named,
-say, `v99.0.0-0-g<commit>` would be newer than every build after it),
-and runs `make bundle VERSION=<version>` with the `places.bin.gz`,
-`SimConnect.dll` and EULA of `ci`'s zip, the latter two checked against
-the Makefile's pins: it builds the exe anew, as reproducibly as a
-release's, and must give the zip itself. Only `places.bin.gz`, the
-towns' names of the day's GeoNames data, is taken unverified. Within
-the `unstable` run, each job checks the artifacts against the SHA-256
-that `prepare` and `sign` give as outputs, which no other job can set.
-The build provenance can't tell any of this: `ci`'s `bundle` job can't
-attest the zip itself, as the release workflow calls `ci` with
-read-only permissions, which no job it calls may exceed.
+The workflow publishes only for a `ci` run of a push to this
+repository's `main` in which every job passed or was skipped, and only
+while `main` is still at that commit, so that each run publishes
+`main`'s newest commit. Before it signs, it checks the zip and
+`SHA256SUMS` that `ci`'s `bundle` job uploaded, as any job of that run
+could have replaced them: it makes the zip anew of the commit, which must
+give the zip itself byte for byte, with `places.bin.gz` the only file
+taken unverified, and starts its exe on Windows, as the release workflow
+does. How, and why, is in the comments of
+`.github/workflows/unstable.yml`.
 
 When `main`'s newest commit fails `ci`, nothing is published for it, and
-the unstable build stays the last one published, which may be older than
-the last commit that passed `ci`: a commit that passed after `main` moved
-on is never published. A run that fails, e.g. as GitHub refuses the tag
-or the release, publishes nothing new, leaves the unstable build as it
-was, and shows red. To publish once more, e.g. after a flaky failure,
-re-run `ci`'s failed jobs, or the failed `unstable` run, of `main`'s
-newest commit: while `main` is still there, it publishes it, taking the
-tag a failed run made, and replacing a release it left incomplete.
+the unstable build stays the last one published; a commit that passed
+after `main` moved on is never published. A run that fails publishes
+nothing new and shows red. To publish once more, e.g. after a flaky
+failure, re-run `ci`'s failed jobs, or the failed `unstable` run, of
+`main`'s newest commit.
 
 The "release tags" ruleset covers `v*` tags only, so the workflow's
 token may make and delete the `unstable-*` tags. It is unverified on
 GitHub whether that token, which may not change workflows, may make a
-tag at a commit of `main` that changed one: a tag at a commit `main`
-already has, and never moved, should not count as such a change.
-Immutable releases are on in the repository's settings, which both
-workflows work with: `gh release create` makes the release a draft,
-uploads its assets and only then publishes it, and the workflow deletes
-the old unstable releases first, then their tags, which GitHub allows.
-A tag name of an immutable release can't be used again once deleted.
-Each unstable tag names its commit, by the commits since the highest
-`v*` tag and the commit's hash, so a new commit gets a new one; only a
-commit published before, whose release was deleted since, e.g. as
-`main` was moved back to it, can't be published again, and the next
-commit is. Clones keep the `unstable-*` tags they fetched:
-`git fetch --prune --prune-tags` drops the ones deleted. The Makefile
-and `ci` name builds by `v*` tags only, so that no `unstable-*` tag ever
-names one, and the release workflow's notes start at a `v*` tag.
+tag at a commit of `main` that changed one. With immutable releases on,
+a tag name can't be used again once its release is deleted: a commit
+published before, e.g. as `main` was moved back to it, can't be
+published again, and the next commit is. Clones keep the `unstable-*`
+tags they fetched: `git fetch --prune --prune-tags` drops the ones
+deleted. The Makefile and `ci` name builds by `v*` tags only, so that no
+`unstable-*` tag ever names one, and the release workflow's notes start
+at a `v*` tag.
 
 ## Update signing
 

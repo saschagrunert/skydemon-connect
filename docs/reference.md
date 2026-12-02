@@ -306,37 +306,37 @@ The files the update replaces, e.g. `SkyDemonConnect.exe`, are kept as
 Files of the folder that aren't in the zip stay, but for files of the
 version before that the new zip no longer has, if that version came by
 an update, which noted its files: they go too, kept as `.old` until the
-new version runs. A copy started while another installs an update, e.g.
-by a double-click just then, ends, so that the new version starts. If
-the update can't be put in place, e.g. as a virus scanner holds a file,
-also when tried again for a second, or the install is cut short, e.g.
-as Windows shut down, the old files are put back and that version is
-tried again after an hour, then two, then four, and then not until a
-newer one comes. If the new version
-doesn't start within a minute, e.g. as Windows blocks it, the old files
-are put back, and that version isn't tried again; a newer one is.
-**Check now** tries either again at once. A copy you started then
-starts again; one MSFS started is the old version at MSFS's next start.
-Either says so once, in a balloon, which names the log with the details
-(`update:`), usually `SkyDemonConnect.previous.log`. A file
-of the new version still in use is moved aside, as `.discard`, and
-deleted later. One that can't even be moved, e.g. as a virus scanner
-holds it, is put back at the next start, before SkyDemonConnect loads
-its files; a balloon says so once, and no update is installed until it
-is: if it stays, restart Windows. A start of the new version that puts
-the old one back starts that in its place. `SkyDemonConnect-update.json`
-next to the exe keeps track of this; if it can't be read, updates wait,
-and a balloon says to delete it. A copy whose folder it can't write to,
-e.g. below `C:\Program Files`, says so once and stops checking until it
-starts again; move it to a folder of your own, see
-[Where to put it](../README.md#where-to-put-it). A copy built by hand, of
-a version that isn't a release's or a build of main's, never updates;
-its **Updates** items say "development build". The update installs only
-a zip whose release has `SHA256SUMS.sig`, a signature of its
-`SHA256SUMS` by SkyDemonConnect's own key; a newer release without it
-waits until it has it, and one with a wrong one isn't installed, which a
-balloon says once. How the download is checked is in
-[SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md).
+new version runs. `SkyDemonConnect-update.json` next to the exe keeps
+track of this. The update installs only a zip whose release has
+`SHA256SUMS.sig`, a signature of its `SHA256SUMS` by SkyDemonConnect's
+own key. How the download is checked is in
+[SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#updates).
+
+### When an update doesn't work
+
+If installing an update fails, the old files are put back. A copy you
+started then starts again; one MSFS started is the old version at MSFS's
+next start. A file of the new version still in use is moved aside, as
+`.discard`, and deleted later. A start of the new version that puts the
+old one back starts the old one in its place. Each failure is told once,
+in a balloon, which names the log with the details (its `update:`
+lines), usually `SkyDemonConnect.previous.log`. **Check now** tries a
+version held back after a failure again at once.
+
+| What you see                                                                          | What happened                                                                                                                                               | What to do                                                                                                                                                                |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Check now** says "Couldn't check for updates", e.g. offline                         | the check failed; checks on their own don't say so                                                                                                          | nothing: it checks again after 15 minutes, then 30, doubling up to six hours; at GitHub's rate limit, once it lifts                                                       |
+| **Check now** says the release "has no SHA256SUMS.sig yet"                            | the release isn't complete yet                                                                                                                              | nothing: it is installed once it has its signature                                                                                                                        |
+| "SkyDemonConnect doesn't install the update, as its signature is wrong"               | the release's `SHA256SUMS.sig` doesn't match SkyDemonConnect's key; it may not be SkyDemonConnect's                                                         | nothing: that release is never installed; please report it, see [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md)                    |
+| "The update to … couldn't be put in place"                                            | a file couldn't be replaced, also when tried again for a second, e.g. as a virus scanner held it                                                            | nothing: it is tried again at the first check at least an hour later, after a second failure two hours later, after a third four; after a fourth, only a newer version is |
+| "Installing … was cut short"                                                          | the install stopped halfway, e.g. as Windows shut down                                                                                                      | as above                                                                                                                                                                  |
+| "The update to … didn't work"                                                         | the new version didn't start within a minute, e.g. as Windows blocked it, or, started by MSFS, it crashed three starts in a row before its tray icon showed | see the log the balloon names. That version isn't tried again, a newer one is                                                                                             |
+| "… some of its files are in use, e.g. by a virus scanner"                             | a file of the new version couldn't even be moved aside                                                                                                      | nothing: the next start puts the old file back, before SkyDemonConnect loads its files; no update is installed until then. If it stays, restart Windows                   |
+| "Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe can't be read" | the file that keeps track of updates is damaged                                                                                                             | if no update is running, delete it                                                                                                                                        |
+| "Updates can't be installed"                                                          | the exe's folder can't be written to, e.g. below `C:\Program Files`; it stops checking until it starts again                                                | move it to a folder of your own, see [Where to put it](../README.md#where-to-put-it)                                                                                      |
+| the **Updates** items say "development build"                                         | a copy built by hand, of a version that isn't a release's or a build of main's                                                                              | none: it never updates. Use a release                                                                                                                                     |
+| a copy you start, e.g. by a double-click, ends at once                                | another copy is installing an update just then                                                                                                              | nothing: the new version starts                                                                                                                                           |
+| `SkyDemonConnect.exe` is missing from its folder after an update                      | a virus scanner held its files through every try as the old version was put back                                                                            | rename `SkyDemonConnect.exe.old`, or else the newest `SkyDemonConnect.exe.discard` (or `.1.discard` and on), to `SkyDemonConnect.exe`                                     |
 
 ## Update and uninstall
 
@@ -405,11 +405,11 @@ option that **Start with MSFS** saves: `-udp`, `-com`, `-baud`,
 `-updates`. Lines starting with `#` are comments. A line that is wrong,
 e.g. `baud=9600` without `com`, is left out, and the log says why
 (`settings:`). The SimBrief user and the openAIP key keep their own
-files, `simbrief-user.txt` and `openaip-key.txt`, in the same folder, on
-their first lines. Notepad may save them in any of its encodings, UTF-16
-and ANSI too, which is read in Windows' code page, e.g. Windows-1250 on
-a Polish Windows. To go back to the defaults, delete `settings.txt`;
-**Open settings file** shows where it is.
+files, `simbrief-user.txt` and `openaip-key.txt`, in the same folder,
+each on its first line that isn't blank. Notepad may save them in any of
+its encodings, UTF-16 and ANSI too, which is read in Windows' code page,
+e.g. Windows-1250 on a Polish Windows. To go back to the defaults,
+delete `settings.txt`; **Open settings file** shows where it is.
 
 An item is greyed out when this copy was started with its option, e.g.
 "Send to a tablet (-udp given at start)": an option given goes first.

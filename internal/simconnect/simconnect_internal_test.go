@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -303,6 +305,131 @@ func TestLoadFailure(t *testing.T) {
 		if !errors.Is(got, tc.want) {
 			t.Errorf("loadFailure(%v) = %v, want %v", tc.err, got, tc.want)
 		}
+	}
+}
+
+// fakeDLLs are the DLLs of a test of loadFirst, by path: those that
+// load, and those that don't, with their error; it records the steps.
+type fakeDLLs struct {
+	load map[string]error
+	// gone are paths that can't be opened, nor found, e.g. on a drive gone.
+	gone  []string
+	steps []string
+}
+
+// dllSteps are f's steps of loadFirst, check failing with checkErr
+// unless nil.
+func (f *fakeDLLs) dllSteps(checkErr error) dllSteps[string] {
+	return dllSteps[string]{
+		hold: func(path string) (string, error) {
+			if slices.Contains(f.gone, path) {
+				return "", syscall.Errno(21) // ERROR_NOT_READY
+			}
+
+			err, ok := f.load[path]
+			if !ok {
+				return "", fs.ErrNotExist
+			}
+
+			if errors.Is(err, fs.ErrPermission) {
+				return "", err
+			}
+
+			f.steps = append(f.steps, "hold "+path)
+
+			return "held " + path, nil
+		},
+		check: func(_, held string) error {
+			f.steps = append(f.steps, "check "+held)
+
+			return checkErr
+		},
+		load: func(path string) error {
+			f.steps = append(f.steps, "load "+path)
+
+			return f.load[path]
+		},
+		release: func(held string) { f.steps = append(f.steps, "release "+held) },
+		exists: func(path string) bool {
+			_, ok := f.load[path]
+
+			return ok
+		},
+	}
+}
+
+// The first DLL that exists is checked and loaded while held, and
+// released after; it is final, also when its check, or its load, fails,
+// or it can't be opened. Without any, the places looked in are told.
+func TestLoadFirst(t *testing.T) {
+	t.Parallel()
+
+	loadErr := fmt.Errorf("LoadLibraryEx: %w", syscall.Errno(errBadExeFormat))
+	candidates := []string{"missing", "first", "second"}
+	loads := []string{"hold first", "check held first", "load first", "release held first"}
+
+	for _, tc := range []struct {
+		name     string
+		first    error
+		checkErr error
+		user     error
+		steps    []string
+	}{
+		{name: "loads", steps: loads},
+		{
+			name: "unsafe", checkErr: fs.ErrPermission, user: errUnsafeDLL,
+			steps: []string{"hold first", "check held first", "release held first"},
+		},
+		{
+			name: "elsewhere", checkErr: errWhereNot, user: errCantLoad,
+			steps: []string{"hold first", "check held first", "release held first"},
+		},
+		{name: "broken", first: loadErr, user: errNot64Bit, steps: loads},
+		{name: "not opened", first: fs.ErrPermission, user: errCantLoad},
+	} {
+		f := &fakeDLLs{load: map[string]error{"first": tc.first, "second": nil}}
+
+		err := loadFirst(candidates, f.dllSteps(tc.checkErr))
+
+		var setup *setupError
+		if (tc.user == nil) != (err == nil) ||
+			(tc.user != nil && (!errors.As(err, &setup) || !errors.Is(setup.user, tc.user))) ||
+			!slices.Equal(f.steps, tc.steps) {
+			t.Errorf("%s: %v, steps %q", tc.name, err, f.steps)
+		}
+	}
+
+	f := &fakeDLLs{}
+
+	err := loadFirst(candidates, f.dllSteps(nil))
+	if !errors.Is(err, errNotFound) || len(f.steps) != 0 ||
+		!strings.HasSuffix(err.Error(), "; looked in missing, first, second") {
+		t.Errorf("none: %v, steps %q", err, f.steps)
+	}
+
+	// One that can't be opened, nor found, is as none.
+	f = &fakeDLLs{load: map[string]error{"second": nil}, gone: []string{"first"}}
+
+	err = loadFirst(candidates, f.dllSteps(nil))
+	if err != nil || !slices.Equal(f.steps,
+		[]string{"hold second", "check held second", "load second", "release held second"}) {
+		t.Errorf("gone: %v, steps %q", err, f.steps)
+	}
+
+	err = loadFirst(nil, f.dllSteps(nil))
+	if err == nil || !strings.HasSuffix(err.Error(), "; no candidate paths") {
+		t.Errorf("no candidates: %v", err)
+	}
+
+	// Without a check, as not elevated, it is loaded held all the same.
+	f = &fakeDLLs{load: map[string]error{"first": nil}}
+	s := f.dllSteps(nil)
+	s.check = nil
+
+	err = loadFirst(candidates, s)
+	if err != nil ||
+		!slices.Equal(f.steps, []string{"hold first", "load first", "release held first"}) {
+		t.Errorf("unchecked: %v, steps %q", err, f.steps)
 	}
 }
 

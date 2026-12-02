@@ -177,7 +177,8 @@ func TestProcsExist(t *testing.T) {
 		procShellExecuteExW, procCoInitializeEx, procCoUninitialize,
 		procSetConsoleMode, procSHGetKnownFolderPath, procCoTaskMemFree,
 		procGetNamedSecurityInfoW, procGetSystemWindowsDirectoryW, procGetShellWindow,
-		procGetWindowThreadProcessID,
+		procGetWindowThreadProcessID, procTranslateMessage, procPostMessageW,
+		procSetForegroundWindow,
 	} {
 		err := p.Find()
 		if err != nil {

@@ -1,0 +1,318 @@
+    /**
+     * Loads route once the loads before it are done, failed or not, and
+     * the G1000 with them. unasked: without having asked, as the aircraft
+     * is at its start.
+     */
+    load(route, unasked) {
+      const flight = this.flight;
+      const run = () =>
+        this.loadNow(route, !!unasked, flight).then(() => this.inLoader);
+      this.loads = this.loads.then(run, run);
+      return this.loads;
+    }
+
+    /**
+     * Asks for route again at the next poll, once for each time it was
+     * saved, e.g. as the FMS wasn't ready, and returns whether it will.
+     * Not after a newer route.
+     */
+    again(route) {
+      const key = saveOf(route).key;
+      if (this.retried === key || this.lastId !== route.id) {
+        return false;
+      }
+      this.retried = key;
+      this.lastId = null;
+      return true;
+    }
+
+    /**
+     * Says that route failed, text saying how, and asks for it again, see
+     * again, loading it then without asking if confirmed, chosen with
+     * LOAD; after that, saving it in SkyDemon again, even unchanged,
+     * tries anew. A route replaced meanwhile by a newer one is only said
+     * to have failed.
+     */
+    failed(route, text, confirmed) {
+      if (this.lastId !== null && this.lastId !== route.id) {
+        message(text, true);
+        return;
+      }
+      if (this.again(route)) {
+        this.confirmed = confirmed ? saveOf(route).key : null;
+        message(text + ", trying again", true);
+        return;
+      }
+      // The EFB app may send it meanwhile: see pollUrl.
+      this.failedSave = Object.assign(saveOf(route), { loadFailed: true });
+      message(text + ": save it again", true);
+    }
+
+    /**
+     * Loads route into the flight it was for, flight, see newFlight: one
+     * started since ends it at its next step, quietly. It prepares the
+     * load, see prepareLoad, hands it to the G1000, see handOff, and
+     * finishes it, see finishLoad.
+     */
+    async loadNow(route, unasked, flight = this.flight) {
+      // name is the route's as known by now; left is what a load handed
+      // to the G1000 may leave: see leftBy.
+      const load = {
+        route,
+        unasked,
+        flight,
+        name: this.nameOf(route),
+        left: null,
+      };
+      try {
+        const ready = await this.prepareLoad(load);
+        if (!ready) {
+          return;
+        }
+        const ok = await this.handOff(load, ready.fms, ready.plan);
+        if (this.goneFrom(load)) {
+          return;
+        }
+        if (ok !== true && typeof ok !== "number") {
+          this.leftBy(route, load.left);
+          this.failed(
+            route,
+            load.name + " not loaded (" + this.avionics.name + " refused it)",
+            !unasked,
+          );
+          return;
+        }
+        this.finishLoad(load, ready.fms, ready.plan, ok);
+      } catch (e) {
+        if (this.goneFrom(load)) {
+          return;
+        }
+        if (load.left) {
+          this.leftBy(route, load.left);
+        }
+        // Saving it again doesn't help.
+        if (e && e.tooMany) {
+          this.failedSave = saveOf(route);
+          message(
+            load.name + " has too many points for the " + this.avionics.name,
+            true,
+          );
+          return;
+        }
+        this.failed(
+          route,
+          load.name +
+            " not loaded (" +
+            pilotText(e, this.avionics.name + " error", "MSFS didn't answer") +
+            ")",
+          !unasked,
+        );
+        if (e && e.stack) {
+          console.error(e.stack);
+        }
+      }
+    }
+
+    /**
+     * Whether the flight of load, see loadNow, was left: logged, as it
+     * ends the load.
+     */
+    goneFrom(load) {
+      if (this.flight === load.flight) {
+        return false;
+      }
+      console.log(
+        "[SkyDemonConnect] " + load.name + " not loaded: a new flight",
+      );
+      return true;
+    }
+
+    /**
+     * Waits for what load, see loadNow, needs before the G1000 takes it,
+     * and returns { fms, plan }, plan as resolve makes it, or null for no
+     * load, as said: the flight left, no flight plan, a newer route seen
+     * meanwhile, or one asked about after all.
+     */
+    async prepareLoad(load) {
+      const route = load.route;
+      await this.ownLoaded;
+      if (this.goneFrom(load)) {
+        return null;
+      }
+      // A lookup of its name still running, e.g. the offer's, searches
+      // the airports resolve needs: waited for rather than searched
+      // again behind it. Without an answer, neither would resolve's.
+      const lookup = this.lookups.get(route.id);
+      const late = lookup ? await lookup : null;
+      load.name = this.nameOf(route);
+      if (this.goneFrom(load)) {
+        return null;
+      }
+      if (late && late.timedOut) {
+        throw late;
+      }
+
+      const fms = this.fms();
+      if (!fms || !fms.hasPrimaryFlightPlan()) {
+        this.failed(
+          route,
+          load.name + " not loaded (no flight plan)",
+          !load.unasked,
+        );
+        return null;
+      }
+
+      const plan = await resolve(fms, route, this.keptNames(route));
+      load.name = routeName(route, plan.departure, plan.destination);
+      this.named(route, load.name);
+      if (this.goneFrom(load)) {
+        return null;
+      }
+
+      await idle(fms, this.busy);
+      if (this.goneFrom(load)) {
+        return null;
+      }
+      // The waits may have taken a while. A newer route seen meanwhile
+      // is loaded or asked about itself; off the ground or away from the
+      // start by now, or over another's flight plan, the flight plan
+      // isn't replaced without asking.
+      if (load.unasked && route.id !== this.lastId) {
+        return null;
+      }
+      if (load.unasked && (!atStart(route) || this.foreignPlan(fms, route))) {
+        this.ask(route);
+        return null;
+      }
+      return { fms, plan };
+    }
+
+    /**
+     * Hands load, see loadNow, to the G1000, which loads plan into fms,
+     * and returns what the load ends with: true, or a count of points
+     * not found, once loaded; anything else, refused. It notes in load.left
+     * what the load may leave.
+     */
+    async handOff(load, fms, plan) {
+      // This one takes over from the load before, should the G1000
+      // still be at it: see LOADER_MS. Taking longer than LOAD_MS, it
+      // no longer counts, and fails, and v2's route loader, run.loader,
+      // is cancelled where it can be, see cancelLoad, so that it doesn't
+      // replace the flight plan minutes later.
+      const run = { late: false, taken: false, loader: null };
+      if (this.run) {
+        this.run.taken = true;
+      }
+      this.run = run;
+      load.left = { fms, before: planSignature(fms), run, loading: null };
+      const current = () => !run.late && !run.taken;
+      const taken = () => run.taken;
+      const loading =
+        this.version === "v2"
+          ? loadV2(
+              fms,
+              load.route,
+              plan,
+              current,
+              taken,
+              this.avionics,
+              (loader) => {
+                run.loader = loader;
+              },
+            )
+          : loadV1(fms, load.route, plan, current);
+      load.left.loading = loading;
+      // Once LOADER_MS is up, the next load takes over, also from a
+      // plan this one may yet change: see leftBy.
+      this.inLoader = within(loading, LOADER_MS, () => {
+        run.taken = true;
+      }).catch(() => {});
+      return within(loading, LOAD_MS, () => {
+        run.late = true;
+        cancelLoad(run.loader);
+      });
+    }
+
+    /**
+     * Finishes load, see loadNow, loaded into fms as ok says, see handOff:
+     * its altitudes, the leg to fly in flight, and what the MFD says.
+     */
+    finishLoad(load, fms, plan, ok) {
+      const route = load.route;
+      // The route without them is still the route. Altitudes missing in
+      // the plan and those dropped before the last climb are one count,
+      // see levelConstraints. Navaids and waypoints MSFS didn't find are
+      // said apart: they are there, as user waypoints.
+      const without = [];
+      if (typeof ok === "number") {
+        without.push(count(ok, "point"));
+      }
+      // The G3X Touch's flight plan takes none: see avionicsOf.
+      try {
+        const { missing, dropped } = this.avionics.altitudes
+          ? setLevels(fms, route, plan)
+          : { missing: 0, dropped: 0 };
+        if (missing + dropped > 0) {
+          without.push(count(missing + dropped, "altitude"));
+        }
+      } catch (e) {
+        without.push("altitudes");
+        console.error("[SkyDemonConnect] altitudes not set: " + errorText(e));
+      }
+
+      // In flight, on to the leg nearest to the aircraft. Should that
+      // fail, the route is still loaded, from its first leg.
+      if (!onGround() && typeof fms.activateNearestLeg === "function") {
+        try {
+          fms.activateNearestLeg();
+        } catch (e) {
+          console.error(
+            "[SkyDemonConnect] nearest leg not activated: " + errorText(e),
+          );
+        }
+      }
+      this.loadedPlan = {
+        id: route.id,
+        plan: planSignature(fms),
+        route: routeSignature(fms),
+      };
+      this.sayLoaded(route, load.name, plan, without, load.unasked);
+    }
+
+    /**
+     * Says that route loaded, by name, as resolve made plan, and what it
+     * was loaded without, see loadNow; unasked: without having asked.
+     */
+    sayLoaded(route, name, plan, without, unasked) {
+      // A navaid search the sim didn't answer, e.g. still loading its
+      // data as the flight starts: once more with the next poll, where
+      // the route loads without asking. Elsewhere the pilot may have
+      // changed the plan meanwhile.
+      // Retried, the next load says what it lacks, as this one's may
+      // not. Without points and altitudes, those not found are only
+      // logged, for one line of the MFD.
+      const retry =
+        plan.failed > 0 && unasked && atStart(route) && this.again(route);
+      const notFound = plan.failed > 0 ? notFoundText(plan.failed) : "";
+      if (retry) {
+        message(name + " loaded; " + notFound + ", retrying", true);
+      } else if (without.length > 0) {
+        if (notFound && without.length > 1) {
+          console.log("[SkyDemonConnect] " + name + ": " + notFound);
+        }
+        message(
+          name +
+            " loaded without " +
+            without.join(", ") +
+            (notFound && without.length === 1
+              ? "; " + notFoundText(plan.failed, true)
+              : ""),
+          true,
+        );
+      } else if (notFound) {
+        message(name + " loaded; " + notFound, true);
+      } else {
+        message(name + " loaded");
+      }
+    }
+  }

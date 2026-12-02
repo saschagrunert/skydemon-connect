@@ -34,8 +34,10 @@ body:
       description: >
         `SkyDemonConnect.log`, from tray menu → Open log, right after the
         problem. If SkyDemonConnect was restarted since, also
-        `SkyDemonConnect.previous.log` from the same folder, and if MSFS
-        starts it, any `SkyDemonConnect.<number>.log` next to the exe or in
+        `SkyDemonConnect.previous.log` from the same folder. If a balloon
+        said SkyDemonConnect stopped unexpectedly, also
+        `SkyDemonConnect.crash.log` from there. If MSFS starts it, also
+        any `SkyDemonConnect.<number>.log` next to the exe or in
         `%LOCALAPPDATA%\SkyDemonConnect`. Drag the files here, or paste their
         text. They show folders of your user profile, so remove what you
         don't want to share. If SkyDemonConnect doesn't start at all, leave

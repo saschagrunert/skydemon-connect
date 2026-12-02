@@ -1,0 +1,197 @@
+  /** The highest level of the route's legs, in feet: see highest. */
+  function highestLevel(route) {
+    return highest(route).feet;
+  }
+
+  /** A level as SkyDemon shows it: 4,500 ft, or FL55. */
+  function levelText(feet, flightLevel) {
+    return flightLevel
+      ? "FL" + Math.round(feet / 100)
+      : thousands(Math.round(feet)) + " ft";
+  }
+
+  /**
+   * The route as the EFB sends routes to the avionics, as the G1000
+   * plugin's v2 builds it: SkyDemon saves positions only. A first or last
+   * point that is an airport becomes the departure or the destination,
+   * every other airport, navaid or waypoint found that one, every other
+   * point a position, named by its ident in idents as the G1000's user
+   * waypoint is, for avionics that name theirs by it: see facilitiesOf.
+   */
+  function avionicsRoute(route, facs, idents) {
+    const R = sdk.FlightPlanRouteUtils;
+    const r = R.emptyRoute();
+    let first = 0;
+    let last = route.points.length - 1;
+    if (route.points[first].aerodrome && facs[first]) {
+      r.departureAirport = facs[first].icaoStruct;
+      first++;
+    }
+    if (last >= first && route.points[last].aerodrome && facs[last]) {
+      r.destinationAirport = facs[last].icaoStruct;
+      last--;
+    }
+
+    const cruise = highest(route);
+    const cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
+    if (cruiseAltitude) {
+      r.cruiseAltitude = cruiseAltitude;
+    }
+    r.isVfr = !!route.vfr;
+
+    for (let i = first; i <= last; i++) {
+      const leg = R.emptyEnrouteLeg();
+      if (facs[i]) {
+        leg.fixIcao = facs[i].icaoStruct;
+      } else {
+        leg.hasLatLon = true;
+        leg.lat = route.points[i].lat;
+        leg.lon = route.points[i].lon;
+        leg.name = (idents && idents[i]) || "";
+      }
+      r.enroute.push(leg);
+    }
+
+    return r;
+  }
+
+  /**
+   * The cruise profile's { kt, burn } at a level, between its entries:
+   * null without the profile.
+   */
+  function cruiseAt(perf, levelFt) {
+    const e = ((perf && perf.entries) || [])
+      .slice()
+      .sort((a, b) => a.levelFt - b.levelFt);
+    if (e.length === 0) {
+      return null;
+    }
+    if (levelFt <= e[0].levelFt) {
+      return e[0];
+    }
+    for (let i = 1; i < e.length; i++) {
+      if (levelFt <= e[i].levelFt) {
+        const a = e[i - 1];
+        const b = e[i];
+        const f = (levelFt - a.levelFt) / (b.levelFt - a.levelFt);
+        return {
+          kt: a.kt + f * (b.kt - a.kt),
+          burn: a.burn + f * (b.burn - a.burn),
+        };
+      }
+    }
+    return e[e.length - 1];
+  }
+
+  /** The route's planned level: its own, else its highest. */
+  function plannedLevel(route) {
+    return route.levelFt || highestLevel(route);
+  }
+
+  /** Whether the route's planned level is a flight level. */
+  function plannedFlightLevel(route) {
+    return route.levelFt > 0 ? !!route.flightLevel : highest(route).flightLevel;
+  }
+
+  /**
+   * The true airspeed of a cruise at a level: the profile's, or its
+   * indicated one made true, see TAS_PER_FOOT. 0 without.
+   */
+  function trueAirspeed(perf, cruise, levelFt) {
+    if (!cruise || !(cruise.kt > 0)) {
+      return 0;
+    }
+    return perf.trueAirspeed
+      ? cruise.kt
+      : cruise.kt * (1 + TAS_PER_FOOT * Math.max(levelFt, 0));
+  }
+
+  // The framework's frequency types, should an older one not export them.
+  const FREQ = sdk.FacilityFrequencyType || {
+    ATIS: 1,
+    Multicom: 2,
+    Unicom: 3,
+    CTAF: 4,
+    Tower: 6,
+  };
+
+  /** A frequency in MHz as 119.90 or 118.805. */
+  function mhzText(mhz) {
+    return mhz.toFixed(3).replace(/0$/, "");
+  }
+
+  /**
+   * An airport's frequency of a pilot log: its tower's as TWR, else the
+   * one for an aerodrome without, by its name AFIS or RADIO, else by its
+   * type, e.g. CTAF: "" without.
+   */
+  function towerText(freqs) {
+    const tower = freqs.find((f) => f.type === FREQ.Tower);
+    if (tower) {
+      return "TWR " + mhzText(tower.freqMHz);
+    }
+    const kinds = [
+      [FREQ.CTAF, "CTAF"],
+      [FREQ.Unicom, "UNICOM"],
+      [FREQ.Multicom, "MULTICOM"],
+    ];
+    for (const [type, kind] of kinds) {
+      const f = freqs.find((x) => x.type === type);
+      if (f) {
+        const name = String(f.name || "").toUpperCase();
+        const label = /AFIS|INFO/.test(name)
+          ? "AFIS"
+          : /RADIO/.test(name)
+            ? "RADIO"
+            : kind;
+        return label + " " + mhzText(f.freqMHz);
+      }
+    }
+    return "";
+  }
+
+  /**
+   * What a pilot log shows of a facility below its ident: a VOR's or an
+   * NDB's frequency, an airport's tower or AFIS and ATIS frequencies and
+   * its elevation, "" for any other.
+   */
+  function facilityInfo(fac) {
+    const kind = fac.icao.charAt(0);
+    if (kind === "V" && fac.freqMHz > 0) {
+      return mhzText(fac.freqMHz);
+    }
+    // An NDB's is in kHz, whatever its name says.
+    if (kind === "N" && fac.freqMHz > 0) {
+      return Math.round(fac.freqMHz * 10) / 10 + " kHz";
+    }
+    if (kind !== "A") {
+      return "";
+    }
+    const freqs = (fac.frequencies || []).filter(
+      (f) => f && typeof f.freqMHz === "number" && f.freqMHz > 0,
+    );
+    const atis = freqs.find((f) => f.type === FREQ.ATIS);
+    const elevation = elevationFt(fac);
+    return [
+      towerText(freqs),
+      atis ? "ATIS " + mhzText(atis.freqMHz) : "",
+      Number.isFinite(elevation) ? thousands(elevation) + " ft" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  /**
+   * A route's name in the app's messages, see routeName, by facs, the
+   * sim's facilities at its points, see facilitiesOf: DEP-DEST where its
+   * first and last point are aerodromes the sim has.
+   */
+  function routeNameOf(route, facs) {
+    const last = route.points.length - 1;
+    return last > 0 &&
+      route.points[0].aerodrome &&
+      route.points[last].aerodrome &&
+      facs
+      ? routeName(route, facs[0], facs[last])
+      : route.name;
+  }

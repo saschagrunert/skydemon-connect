@@ -95,6 +95,27 @@ func TestUnits(t *testing.T) {
 	}
 }
 
+// An angle's degrees, minutes, seconds and hundredths: 59.995" carries on
+// into the degree, and one that rounds to zero isn't negative.
+func TestDMSOf(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		v    float64
+		want position.DMS
+	}{
+		{50.86592, position.DMS{Deg: 50, Min: 51, Sec: 57, Hundredths: 31, Negative: false}},
+		{-7.142750, position.DMS{Deg: 7, Min: 8, Sec: 33, Hundredths: 90, Negative: true}},
+		{50 + 59.0/60 + 59.995/3600, position.DMS{Deg: 51, Min: 0, Sec: 0, Hundredths: 0, Negative: false}},
+		{-0.000001, position.DMS{Deg: 0, Min: 0, Sec: 0, Hundredths: 0, Negative: false}},
+		{-180, position.DMS{Deg: 180, Min: 0, Sec: 0, Hundredths: 0, Negative: true}},
+	} {
+		if got := position.DMSOf(tc.v); got != tc.want {
+			t.Errorf("DMSOf(%v) = %+v, want %+v", tc.v, got, tc.want)
+		}
+	}
+}
+
 func TestRoundAngle(t *testing.T) {
 	t.Parallel()
 

@@ -420,3 +420,42 @@ test("the keys left unread are sent", () => {
     assert.ok(paths.has(p), p + " is no key of the route any more");
   }
 });
+
+// What VATSIM's form gets of routes' cruise, which a Go test keeps to what
+// vatsim.go works out: the true airspeed, in whole knots, and the
+// endurance, in whole minutes, 0 without.
+const cruiseGolden = JSON.parse(
+  fs.readFileSync(
+    path.join(__dirname, "testdata", "cruise.golden.json"),
+    "utf8",
+  ),
+);
+
+test("the EFB's pilot log has the cruise of VATSIM's form", () => {
+  const { cruiseAt, trueAirspeed, plannedLevel, enduranceOf } = load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quietConsole().console,
+      SimVar: simVar({}),
+      msfssdk: { DisplayComponent: class {}, Subject },
+      EFB_API: { use: () => {} },
+    },
+    ["cruiseAt", "trueAirspeed", "plannedLevel", "enduranceOf"],
+  );
+  assert.ok(cruiseGolden.length > 0, "no routes in the golden file");
+  for (const [i, c] of cruiseGolden.entries()) {
+    const level = plannedLevel(c.route);
+    const kt = trueAirspeed(
+      c.route.performance,
+      cruiseAt(c.route.performance, level),
+      level,
+    );
+    assert.equal(Math.round(kt), c.speedKt, "route " + i + "'s airspeed");
+    const sec = enduranceOf(c.route);
+    assert.equal(
+      sec === null ? 0 : Math.round(sec / 60),
+      c.enduranceMin,
+      "route " + i + "'s endurance",
+    );
+  }
+});

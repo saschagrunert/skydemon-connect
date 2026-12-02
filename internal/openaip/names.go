@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/report"
@@ -242,75 +241,48 @@ func (n *Namer) Names(
 
 	names := n.match(points, items)
 
-	if failed == nil {
-		n.lastErr.Changed("")
-	}
-
-	// Stopping, there is no one to tell, nor a reason to try again.
-	if ctx.Err() != nil || app.Err() != nil {
-		return names, 0
-	}
-
 	wait := n.heldBackFor(needs)
 	if short {
 		wait = throttle.Sooner(wait, throttle.MinRetry)
 	}
 
-	if failed == nil {
-		return names, wait
+	retries := throttle.Retries{
+		Backoff: func() time.Duration { return n.client.Backoff() },
+		LastErr: &n.lastErr,
+		Tell: func(text string, retry time.Duration) {
+			n.log.Printf("route: names from openAIP: %s; using those kept only, trying again in %s",
+				text, retry.Round(time.Second))
+		},
 	}
 
-	retry := throttle.Sooner(wait, throttle.Retry(n.client.Backoff()))
-
-	// Tried again and again, e.g. with a key refused for good, the log
-	// tells only of another error.
-	text := strings.ReplaceAll(failed.Error(), "\n", "; ")
-	if n.lastErr.Changed(text) {
-		n.log.Printf("route: names from openAIP: %s; using those kept only, trying again in %s",
-			text, retry.Round(time.Second))
-	}
-
-	return names, retry
+	return names, retries.After(app, ctx, failed, wait)
 }
 
 // fetchAll is the items of needs, by endpoint, see fetch, asked for with
 // app until ctx or app is done, one stops the requests, see stops, or
-// maxTimeouts in a row timed out, and the requests' errors. One country
-// failing otherwise, e.g. one openAIP doesn't take or by a request's
-// timeout, doesn't keep the others from being asked for.
+// maxTimeouts in a row timed out, and the requests' errors, see
+// throttle.Fetches. One country failing otherwise, e.g. one openAIP
+// doesn't take or by a request's timeout, doesn't keep the others from
+// being asked for.
 func (n *Namer) fetchAll(app, ctx context.Context, needs []need) (map[Endpoint][]Item, error) {
 	items := map[Endpoint][]Item{}
 
-	var (
-		failed   []error
-		stopped  bool
-		timeouts int
-	)
+	fetches := throttle.Fetches[need]{
+		Fetch: func(ctx context.Context, want need, offline bool) (bool, error) {
+			got, asked, err := n.fetch(ctx, want, offline)
+			items[want.ep] = append(items[want.ep], got...)
 
-	for _, want := range needs {
-		got, asked, err := n.fetch(app, want, stopped || ctx.Err() != nil)
-
-		// Only requests count: a country kept in between, e.g. along a
-		// border, doesn't keep a link that hangs from stopping them.
-		switch {
-		case !asked:
-		case fetch.TimedOut(err):
-			timeouts++
-		default:
-			timeouts = 0
-		}
-
-		if err != nil {
-			failed = report.AppendNew(failed, err)
-			// A request's own timeout is a context.DeadlineExceeded too:
-			// only app done stops the others, or a few in a row.
-			stopped = stopped || stops(err) || app.Err() != nil || timeouts >= maxTimeouts
-		}
-
-		items[want.ep] = append(items[want.ep], got...)
+			return asked, err
+		},
+		// A request's own timeout is a context.DeadlineExceeded too: only
+		// app done stops the others, or a few in a row.
+		Stops:       func(err error) bool { return stops(err) || app.Err() != nil },
+		MaxTimeouts: maxTimeouts,
 	}
 
-	return items, errors.Join(failed...)
+	err := fetches.All(app, ctx, needs)
+
+	return items, err
 }
 
 // stops reports whether err, a back-off, stops the requests.

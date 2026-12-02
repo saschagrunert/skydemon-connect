@@ -13,6 +13,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
+	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -181,7 +182,9 @@ func (s *liveSettings) tabletItem(values map[string]string) tray.Setting {
 
 			value := udpFor(text)
 
-			err := s.save(setting{name: "udp", value: value, remove: value == targets.Auto})
+			err := s.save(settingsfile.Setting{
+				Name: "udp", Value: value, Remove: value == targets.Auto,
+			})
 			if err != nil {
 				return "", err
 			}
@@ -316,7 +319,9 @@ func (s *liveSettings) trafficItem(now *config) tray.Setting {
 		Off:     off,
 		Checked: sending,
 		Change: func(string) (string, error) {
-			err := s.save(setting{name: "no-traffic", value: trueValue, remove: !sending})
+			err := s.save(settingsfile.Setting{
+				Name: "no-traffic", Value: settingsfile.TrueValue, Remove: !sending,
+			})
 			if err != nil {
 				return "", err
 			}
@@ -345,7 +350,9 @@ func (s *liveSettings) routesItem(now *config) tray.Setting {
 		Off:     s.off("no-route"),
 		Checked: routes,
 		Change: func(string) (string, error) {
-			err := s.save(setting{name: "no-route", value: trueValue, remove: !routes})
+			err := s.save(settingsfile.Setting{
+				Name: "no-route", Value: settingsfile.TrueValue, Remove: !routes,
+			})
 			if err != nil {
 				return "", err
 			}
@@ -374,15 +381,15 @@ func (s *liveSettings) folderItem(values map[string]string) tray.Setting {
 			Check: func(text string) error {
 				var err error
 
-				unchecked, err = checkFolder(unquote(text), s.isFolder, s.folderWait)
+				unchecked, err = checkFolder(settingsfile.Unquote(text), s.isFolder, s.folderWait)
 
 				return err
 			},
 		},
 		Change: func(text string) (string, error) {
-			text = unquote(text)
+			text = settingsfile.Unquote(text)
 
-			err := s.save(setting{name: "routes", value: text, remove: text == ""})
+			err := s.save(settingsfile.Setting{Name: "routes", Value: text, Remove: text == ""})
 			if err != nil {
 				return "", err
 			}
@@ -539,12 +546,12 @@ func (s *liveSettings) fileItem(readErr error) tray.Setting {
 		Text: text,
 		Off:  s.off(""),
 		Change: func(string) (string, error) {
-			path := filepath.Join(s.dir, settingsFile)
+			path := filepath.Join(s.dir, settingsfile.Name)
 
 			// Also one too large opens, to be made shorter.
 			_, err := os.Stat(path)
 			if errors.Is(err, fs.ErrNotExist) {
-				err = writeAppFile(s.dir, settingsFile, settingsHeader)
+				err = writeAppFile(s.dir, settingsfile.Name, settingsfile.Header)
 			}
 
 			if err == nil {

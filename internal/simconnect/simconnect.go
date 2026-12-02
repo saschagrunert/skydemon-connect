@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"strings"
 	"syscall"
@@ -83,6 +84,10 @@ var (
 	// dllCheck.
 	errUnsafeDLL = errors.New("SimConnect.dll's folder isn't yours alone: " +
 		"move SkyDemonConnect into your user folder, see README")
+	// errWhereNot is a check that couldn't tell where the DLL held is,
+	// e.g. a link out of its folder: not loaded, as errCantLoad tells, as
+	// moving SkyDemonConnect may not help.
+	errWhereNot = errors.New("not told where it is")
 )
 
 // Windows error codes of LoadLibraryEx.
@@ -122,6 +127,83 @@ func loadFailure(err error) error {
 	}
 
 	return errCantLoad
+}
+
+// dllSteps are the steps of loadFirst, the system's or a test's: hold
+// opens the DLL at path, and its folder, so that no one may change,
+// move or delete them until release lets go of them, held; an error
+// that is fs.ErrNotExist without the DLL, and exists tells whether
+// there is one after another error. check, unless nil, checks them
+// held, see dllCheck; load loads the DLL at path, held, and keeps it.
+type dllSteps[H any] struct {
+	hold    func(path string) (H, error)
+	check   func(path string, held H) error
+	load    func(path string) error
+	release func(held H)
+	// exists reports whether there is a file at path, as os.Stat finds.
+	exists func(path string) bool
+}
+
+// loadFirst loads the first of candidates that exists, held, once
+// check, unless nil, passed it: no other file can be put in its place
+// between the check and the load. That one is final: when it fails to
+// load, its error is returned, and no later candidate is tried. A DLL
+// next to the exe, as the zip ships it, is then never swapped for an
+// SDK folder's, which may be one other users of the PC can write to,
+// e.g. C:\MSFS 2024 SDK.
+func loadFirst[H any](candidates []string, s dllSteps[H]) error {
+	for _, p := range candidates {
+		held, err := s.hold(p)
+
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil && !s.exists(p):
+			// E.g. an SDK folder on a drive gone, or one this user can't
+			// read: as no DLL, the next is tried. One there that can't be
+			// opened is final, as one that can't be loaded.
+			continue
+		case err != nil:
+			return &setupError{user: loadFailure(err), detail: fmt.Errorf("open %s: %w", p, err)}
+		}
+
+		err = loadHeld(p, held, s)
+		s.release(held)
+
+		return err
+	}
+
+	looked := "no candidate paths"
+	if len(candidates) > 0 {
+		looked = "looked in " + strings.Join(candidates, ", ")
+	}
+
+	return &setupError{
+		user:   errNotFound,
+		detail: fmt.Errorf("%w; %s", errNotFound, looked),
+	}
+}
+
+// loadHeld checks and loads the DLL at path, held, see loadFirst.
+func loadHeld[H any](path string, held H, s dllSteps[H]) error {
+	if s.check != nil {
+		err := s.check(path, held)
+		if err != nil {
+			user := errUnsafeDLL
+			if errors.Is(err, errWhereNot) {
+				user = errCantLoad
+			}
+
+			return &setupError{user: user, detail: err}
+		}
+	}
+
+	err := s.load(path)
+	if err != nil {
+		return &setupError{user: loadFailure(err), detail: fmt.Errorf("load %s: %w", path, err)}
+	}
+
+	return nil
 }
 
 // hresultError is a failed HRESULT, as SimConnect's functions return.

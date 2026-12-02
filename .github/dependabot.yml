@@ -62,10 +62,12 @@ updates:
     groups:
       node:
         patterns: ["*"]
-  # Prettier and ESLint, for make format and lint-js, with their
-  # dependencies, which the lock pins. A Prettier bump may format some
-  # files anew, which fails make verify-format: run make format and push
-  # that to the pull request.
+  # Prettier, ESLint, and tsc with the MSFS SDK's typings, for make
+  # format, lint-js and typecheck-js, with their dependencies, which the
+  # lock pins. A Prettier bump may format some files anew, which fails make
+  # verify-format: run make format and push that to the pull request. A
+  # typings bump that fails make typecheck-js tells of a change in the
+  # framework the plugin's scripts call.
   - package-ecosystem: npm
     directory: /tools/js
     schedule:

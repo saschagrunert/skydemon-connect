@@ -72,6 +72,9 @@ func TestCountryOf(t *testing.T) {
 		"HSSJ": "SS", "HSMK": "SS", "HSWW": "SS", "HSSK": "SD", "HSPN": "SD", "HSAK": "SS",
 		"HSAT": "SD", "HSKJ": "SS", "HSKA": "SD", "HSYL": "SS", "HSTU": "SS", "HSSM": "SS",
 		"HSSW": "SD", "LYPT": "XK", "GMMH": "EH", "GMML": "EH", "GMMA": "EH", "GMMN": "MA",
+		// The Faroes' heliports, and Svalbard's Bjørnøya and Hopen.
+		"EKFA": "FO", "EKKV": "FO", "EKMS": "FO", "EKSO": "FO", "EKSR": "FO", "EKSY": "FO",
+		"EKTB": "FO", "ENBJ": "SJ", "ENHO": "SJ", "EKBI": "DK", "ENBR": "NO",
 		// No country: not four letters, or no State's.
 		"ED": "", "EDD1": "", "eddp": "", "EDDPX": "", "QQTA": "", "XXXX": "", "": "",
 	} {

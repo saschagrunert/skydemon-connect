@@ -614,18 +614,32 @@ func TestStaleStandsStill(t *testing.T) {
 	})
 }
 
-func TestDropsNonFinite(t *testing.T) {
+// Samples that aren't numbers, or are off the globe, are dropped: neither
+// sent nor taken for the flight.
+func TestDropsInvalid(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
 		f, _ := newFeed(Outputs{})
 		f.SetLive(true)
 		f.Update(flying())
-		f.Update(position.Sample{Lat: math.NaN(), Lon: 12})
-		f.Update(position.Sample{Lat: 51, Lon: 12, AltM: math.Inf(1)})
 
-		if st := f.Status(); st.Kind != Sending || st.Sample != flying() {
-			t.Errorf("after NaN and Inf samples: %+v", st)
+		for _, s := range []position.Sample{
+			{Lat: math.NaN(), Lon: 12},
+			{Lat: 51, Lon: 12, AltM: math.Inf(1)},
+			{Lat: 90.5, Lon: 12, GSKnots: 100},
+			{Lat: 51, Lon: -180.5, GSKnots: 100},
+			{Lat: 1e300, Lon: 1e300, OnGround: true},
+		} {
+			f.Update(s)
+
+			if st := f.Status(); st.Kind != Sending || st.Sample != flying() {
+				t.Errorf("after %+v: %+v", s, st)
+			}
+
+			if got, _ := f.Flight(); got.Sample != flying() {
+				t.Errorf("after %+v, the flight's position %+v", s, got.Sample)
+			}
 		}
 	})
 }
@@ -1500,5 +1514,56 @@ func TestFlightStopped(t *testing.T) {
 		f.Update(slow)
 		stay(slow, time.Second)
 		stopped(time.Second, "the next session")
+
+		// Nor does the next session go on with the time stopped in the
+		// one before, even should the sim not go from live first.
+		f.SetConnected(true)
+		time.Sleep(time.Second / 2)
+		f.SetConnected(false)
+		f.Update(slow)
+		stopped(0, "a session after one stopped")
+	})
+}
+
+// A pause ends only with a position that moved from one of the same run,
+// not from one before the sim went live or not: the flight tracker
+// compares only those.
+func TestFlightPauseMovedSameRun(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		tracker := newFlightTracker()
+		before := position.Sample{Lat: 51, Lon: 12, OnGround: true}
+		after := position.Sample{Lat: 51.001, Lon: 12, OnGround: true}
+
+		tracker.setLive(true)
+		tracker.update(before, time.Now())
+		tracker.setLive(false)
+		tracker.setLive(true)
+		tracker.setPaused(true)
+		time.Sleep(2 * pauseSettle)
+
+		// The first position of the run, then one where it was.
+		tracker.update(after, time.Now())
+		time.Sleep(time.Second)
+		tracker.update(after, time.Now())
+
+		if !tracker.isPaused() {
+			t.Error("a position unlike the one before the Esc menu ended the pause")
+		}
+
+		if got, _ := tracker.flight(); got.Stopped != 0 {
+			t.Errorf("stopped for %v while paused", got.Stopped)
+		}
+
+		moved := after
+		moved.Lat += 1e-5
+
+		time.Sleep(time.Second)
+		tracker.update(moved, time.Now())
+
+		if tracker.isPaused() {
+			t.Error("moving in the run didn't end the pause")
+		}
 	})
 }

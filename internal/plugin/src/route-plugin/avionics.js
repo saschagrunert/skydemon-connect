@@ -1,0 +1,256 @@
+  /**
+   * Asks with the message dialog of the G3000's GTC or the G3X Touch, which
+   * open opens in the view stack shown, as a view entry whose ref takes a
+   * request, see GtcMessageDialog and UiMessageDialog: a function of the
+   * question's text, which returns whether LOAD was chosen, false for KEEP
+   * and for a question closed or replaced. stack names the view stack
+   * shown, e.g. the GTC's of its control mode: a question while one of
+   * ours is still open there asks in its dialog, as the avionics throw on
+   * a popup opened twice in a stack, and a request ends the one before,
+   * as replaced. One still open in another stack, e.g. of the GTC's MFD
+   * mode after the pilot changed to its PFD mode, keeps the question
+   * before, which no longer loads anything: see askIn.
+   */
+  function dialogAsker(open, stack = () => "") {
+    // Our dialogs open, by their stack: { entry, seq }, seq that of the
+    // question last asked in it.
+    const shown = new Map();
+    let asked = 0;
+    return (text) => {
+      const seq = ++asked;
+      const key = String(stack());
+      let held = shown.get(key);
+      if (!held) {
+        held = { entry: open(), seq };
+        shown.set(key, held);
+      }
+      held.seq = seq;
+      const done = () => {
+        if (shown.get(key) === held && held.seq === seq) {
+          shown.delete(key);
+        }
+      };
+      let answer;
+      try {
+        answer = held.entry.ref.request({
+          message: text,
+          showRejectButton: true,
+          acceptButtonLabel: "LOAD",
+          rejectButtonLabel: "KEEP",
+        });
+      } catch (e) {
+        done();
+        throw e;
+      }
+      return Promise.resolve(answer).then(
+        (result) => {
+          done();
+          return !!result && !result.wasCancelled && result.payload === true;
+        },
+        (e) => {
+          done();
+          throw e;
+        },
+      );
+    };
+  }
+
+  /**
+   * The view stack a G3000 GTC shows, gtc's GtcService, which opens its
+   * popups there: one for each of its control modes, the MFD's for each
+   * display pane. The GTC keys them by the pane it wants to control,
+   * its private desiredDisplayPane, see getCurrentMainViewStackKey, which
+   * selectedDisplayPane is too, but while no pane is selected, -1.
+   */
+  function gtcStack(gtc) {
+    const get = (sub) =>
+      sub && typeof sub.get === "function" ? sub.get() : "";
+    const mode = get(gtc.activeControlMode);
+    if (mode !== "MFD") {
+      return mode;
+    }
+    const selected = get(gtc.selectedDisplayPane);
+    const pane =
+      selected === "" || selected === -1
+        ? get(gtc.desiredDisplayPane)
+        : selected;
+    return mode + pane;
+  }
+
+  /**
+   * The avionics a plugin runs in, told by its binder, which each fills
+   * with parts of its own, null for a binder of none of them, e.g. one an
+   * update changed: rather than load with another's FMS and loader, the
+   * plugin then leaves the routes to the EFB app. Its parts:
+   * - name, as the pilot's messages call it;
+   * - client, the query parameter client of its requests, by which
+   *   SkyDemonConnect tells the EFB app which avionics load the routes,
+   *   "" for the G1000's, which send none;
+   * - here, whether this instrument loads the routes: the avionics load
+   *   the plugin into each of theirs of its target, but one loads them,
+   *   and why, should none of them, else "";
+   * - loads, whether it can: the framework has its route loader;
+   * - fms(binder), the FMS of the flight plan the routes go to;
+   * - scope and loader(fms), the user waypoints' scope, see userIcao, and
+   *   the route loader of the EFB's routes: see loadV2;
+   * - altitudes, whether the levels go to the avionics' VNAV, see
+   *   setLevels;
+   * - ask(text), the question in a dialog, see dialogAsker; the G1000's,
+   *   null, asks its own way, see ask;
+   * - elsewhere, whether the avionics load routes of their own, e.g. the
+   *   EFB's, in another instrument, whose changes to the flight plan the
+   *   loads wait for too: see idle.
+   * @returns {Avionics | null}
+   */
+  function avionicsOf(binder) {
+    const b = binder || {};
+    const hasGarminLoader = !!(
+      garmin && garmin.GarminPrimaryFlightPlanRouteLoader
+    );
+    if (b.gtcService) {
+      const gtc = b.gtcService;
+      return {
+        name: "G3000",
+        client: "g3000",
+        // The GTC that controls the MFD, whose flight plan it is, on the
+        // left: of two horizontal ones, as in the TBM 930, the pilot's; of
+        // four vertical ones, the left of the MFD's two. Its MFD loads the
+        // EFB's routes, which the GTC's flight planner and facility
+        // repository are synced with.
+        here: !!gtc.hasMfdMode && gtc.displayPaneControlIndex === 1,
+        why: "",
+        loads: hasGarminLoader,
+        fms: (bb) => bb.fms,
+        scope: "G3K",
+        loader: garminLoader,
+        altitudes: true,
+        ask: dialogAsker(
+          () => gtc.openPopup(DIALOG_KEY),
+          () => gtcStack(gtc),
+        ),
+        elsewhere: true,
+      };
+    }
+    if (b.uiService && b.fms && b.fms.internalFms) {
+      const ui = b.uiService;
+      // The count of external navigators, 0 without: one the config
+      // doesn't tell, as of another version, counts as one.
+      const fmsConfig = b.config && b.config.fms;
+      const count = fmsConfig ? fmsConfig.externalFplSourceCount : undefined;
+      const known = typeof count === "number";
+      const external = !known || count > 0;
+      return {
+        name: "G3X Touch",
+        client: "g3x",
+        // The first display, the primary one, which loads the EFB's
+        // routes into its internal flight plan. That one has no VNAV: its
+        // FMS, unlike an external navigator's, has no vertical path
+        // calculator, and nothing in the G3X Touch sets its altitudes.
+        // Not one with an external navigator, e.g. a GNS 430 or a GTN,
+        // whose flight plan it may fly: the EFB app sends that one the
+        // routes, while the route plugin asking would stop it.
+        here: !!b.fms.internalFms.isPrimary && !external,
+        why: !known
+          ? "its config doesn't tell whether its flight plans may come " +
+            "from another navigator; the EFB app sends the routes"
+          : external
+            ? "its flight plans may come from another navigator, which the " +
+              "EFB app sends the routes"
+            : "",
+        loads: !!(g3x && g3x.G3XInternalPrimaryFlightPlanRouteLoader),
+        fms: (bb) => bb.fms.internalFms,
+        scope: "G3X",
+        loader: () => new g3x.G3XInternalPrimaryFlightPlanRouteLoader(b.fms),
+        altitudes: false,
+        ask: dialogAsker(() => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY)),
+        elsewhere: false,
+      };
+    }
+    // The G1000's MFD binds its view service, which its dialog opens in,
+    // see ask, both versions, and neither the GTC's nor the G3X Touch's
+    // UI service.
+    const views = b.viewService;
+    if (views && typeof views.open === "function" && !b.uiService) {
+      return g1000Avionics();
+    }
+    return null;
+  }
+
+  /**
+   * The G1000's part: see avionicsOf.
+   * @returns {Avionics}
+   */
+  function g1000Avionics() {
+    return {
+      name: "G1000",
+      client: "",
+      here: true,
+      why: "",
+      loads: true,
+      fms: (bb) => bb.fms,
+      scope: "NXI",
+      loader: garminLoader,
+      altitudes: true,
+      ask: null,
+      elsewhere: false,
+    };
+  }
+
+  /**
+   * The route loader of the G1000's and the G3000's EFB routes.
+   * @param {Fms} fms
+   */
+  function garminLoader(fms) {
+    return new garmin.GarminPrimaryFlightPlanRouteLoader(fms, {
+      allowRnpArApproaches: false,
+    });
+  }
+
+  /**
+   * Whether a batch of changes to fms's primary flight plan is open in
+   * another instrument, as its flight planner tells: an open batch shows
+   * in the plan's batch stack only in the instrument that opened it, see
+   * idle. Undefined events, as of an older framework, tell none. A close
+   * missed, e.g. as that instrument reloaded, would hold up every load:
+   * the plan deleted, a batch open for SYNCED_BATCH_MS, and clear(), for
+   * a new flight, end them.
+   * @param {Fms} fms
+   * @returns {{ (): boolean, clear: () => void }}
+   */
+  function syncedBatches(fms) {
+    // The open batches' times opened, by their UUID.
+    const open = new Map();
+    const planner = fms && fms.flightPlanner;
+    const busy = () => {
+      const now = Date.now();
+      for (const [uuid, at] of open) {
+        if (now - at > SYNCED_BATCH_MS) {
+          open.delete(uuid);
+        }
+      }
+      return open.size > 0;
+    };
+    busy.clear = () => open.clear();
+    if (!planner || typeof planner.onEvent !== "function") {
+      return busy;
+    }
+    const ours = (e) => !!e && e.planIndex === PRIMARY_PLAN;
+    const track = (opened) => (e) => {
+      if (!ours(e) || !e.isSynced || !e.batch) {
+        return;
+      }
+      if (opened) {
+        open.set(e.batch.uuid, Date.now());
+      } else {
+        open.delete(e.batch.uuid);
+      }
+    };
+    planner.onEvent("fplBatchOpened").handle(track(true));
+    planner.onEvent("fplBatchClosed").handle(track(false));
+    planner.onEvent("fplDeleted").handle((e) => {
+      if (ours(e)) {
+        open.clear();
+      }
+    });
+    return busy;
+  }

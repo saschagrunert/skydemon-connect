@@ -26,60 +26,30 @@
     return;
   }
 
-  // SkyDemonConnect writes the ID of this plugin's files here when it
-  // installs it, and says when it installed another one since MSFS started.
+  // ---- shared: constants ----
+  // Those of the parts the route plugin and the EFB app share, see
+  // internal/plugin/src.
+
+  // SkyDemonConnect writes the ID of these files here when it installs
+  // them, and says when it installed others since MSFS started.
   const PLUGIN_ID = "@SKYDEMON_CONNECT_PLUGIN_ID@";
   const PLUGIN_HEADER = "Skydemonconnect-Plugin";
-  // The header says this in place of an ID while an update of this
-  // plugin waits for MSFS to close: a restart may come too soon for it.
+  // The header says this in place of an ID while an update of these files
+  // waits for MSFS to close: a restart may come too soon for it.
   const PLUGIN_UPDATING = "updating";
-  // Set in answers to the EFB app while this plugin asks for routes, which
-  // the proof of an answer is of, as of PLUGIN_HEADER: see proofOf.
+  // Set in answers to the EFB app while the route plugin asks for routes:
+  // in this aircraft then, as only one sim runs. It names the avionics the
+  // plugin runs in, "1" for the G1000, see the EFB's avionicsLoading, and
+  // the proof of an answer is of it, as of PLUGIN_HEADER: see proofOf.
   const G1000_HEADER = "Skydemonconnect-G1000";
-  const ROUTE_URL =
-    "http://127.0.0.1:49080/route?plugin=" + encodeURIComponent(PLUGIN_ID);
-  // The first request comes this long after the flight has started. The EFB
-  // app waits longer for it, to tell that a G1000 loads the routes.
-  const AFTER_START_MS = 8000;
-  // The G1000 loads the EFB's route by itself, which would replace ours: v2
-  // does 2 s after the flight has started and the sim's route manager is
-  // there, whichever comes last, and holds the flight plan from then until
-  // it is done. Ours waits this long after both, and no longer than
-  // MANAGER_MS for the manager, without which v2 loads none.
-  const OWN_LOAD_MS = 5000;
-  const MANAGER_MS = 30000;
-  // A route loaded while the flight plan is being changed is refused: a
-  // load waits this long at most for it, looking every IDLE_POLL_MS.
-  const IDLE_MS = 30000;
-  const IDLE_POLL_MS = 250;
-  // A load the G1000 doesn't finish in this fails, as the MFD says: the
-  // route loader's steps and v1's have no limit of their own.
-  const LOAD_MS = 60000;
-  // The next load waits for the G1000 to be done with the one before,
-  // which goes on after LOAD_MS, this long at most: should it never be,
-  // the loads don't stop for good.
-  const LOADER_MS = 180000;
   const POLL_MS = 3000;
-  // Failed connections are costly for the sim's browser engine: ask less
-  // often while SkyDemonConnect isn't running. After DOWN_POLLS failed
-  // requests in a row, the MFD says so.
-  const RETRY_MS = 30000;
-  const DOWN_POLLS = 3;
-  // What the MFD says once SkyDemonConnect answers again after that.
-  const BACK_TEXT = "SkyDemonConnect is back: SkyDemon routes load again";
-  // How long the flight's start is waited for at most: should the game
-  // state not say by then, e.g. in an older sim, the routes are asked for
-  // anyway, and the flight starts anew when it does say: see watchFlights.
-  const START_MS = 120000;
   // A request SkyDemonConnect doesn't answer fails after this.
   const FETCH_MS = 10000;
-  const MESSAGE_MS = 12000;
-  // Should a G1000's dialog have no onClose (both have one), it is taken
-  // as closed after this.
-  const DIALOG_MS = 120000;
   const METERS_PER_NM = 1852;
+  const METERS_PER_FT = 0.3048;
+  const EARTH_RADIUS_M = 6371008.8;
   // SkyDemon's aerodrome positions and the sim's differ by a few hundred
-  // metres.
+  // metres. position.AerodromeMatchM, as contract_internal_test.go checks.
   const AERODROME_MATCH_M = 1 * METERS_PER_NM;
   // How far an airport may be from the sim's nearest airport whose code
   // isn't one, e.g. a heliport's DE-0123, to be taken for SkyDemon's
@@ -104,18 +74,58 @@
   // starts, and the route can't do without its airports.
   const SEARCH_MS = 10000;
   const AIRPORT_SEARCH_MS = 60000;
+  // After this many navaid or waypoint lookups of a route without an
+  // answer, its later points aren't looked for.
+  const MAX_TIMEOUTS = 2;
+  // On the ground this close to its start, a route is loaded, or sent,
+  // without asking.
+  const NEAR_START_M = 5 * METERS_PER_NM;
+  // ---- end shared: constants ----
+
+  const ROUTE_URL =
+    "http://127.0.0.1:49080/route?plugin=" + encodeURIComponent(PLUGIN_ID);
+  // The first request comes this long after the flight has started. The EFB
+  // app waits longer for it, to tell that a G1000 loads the routes.
+  const AFTER_START_MS = 8000;
+  // The G1000 loads the EFB's route by itself, which would replace ours: v2
+  // does 2 s after the flight has started and the sim's route manager is
+  // there, whichever comes last, and holds the flight plan from then until
+  // it is done. Ours waits this long after both, and no longer than
+  // MANAGER_MS for the manager, without which v2 loads none.
+  const OWN_LOAD_MS = 5000;
+  const MANAGER_MS = 30000;
+  // A route loaded while the flight plan is being changed is refused: a
+  // load waits this long at most for it, looking every IDLE_POLL_MS.
+  const IDLE_MS = 30000;
+  const IDLE_POLL_MS = 250;
+  // A load the G1000 doesn't finish in this fails, as the MFD says: the
+  // route loader's steps and v1's have no limit of their own. The route
+  // loader is cancelled then, where it can be: see cancelLoad.
+  const LOAD_MS = 60000;
+  // The next load waits for the G1000 to be done with the one before,
+  // which may go on after LOAD_MS, this long at most: should it never be,
+  // the loads don't stop for good.
+  const LOADER_MS = 180000;
+  // Failed connections are costly for the sim's browser engine: ask less
+  // often while SkyDemonConnect isn't running. After DOWN_POLLS failed
+  // requests in a row, the MFD says so.
+  const RETRY_MS = 30000;
+  const DOWN_POLLS = 3;
+  // What the MFD says once SkyDemonConnect answers again after that.
+  const BACK_TEXT = "SkyDemonConnect is back: SkyDemon routes load again";
+  // How long the flight's start is waited for at most: should the game
+  // state not say by then, e.g. in an older sim, the routes are asked for
+  // anyway, and the flight starts anew when it does say: see watchFlights.
+  const START_MS = 120000;
+  const MESSAGE_MS = 12000;
+  // Should a G1000's dialog have no onClose (both have one), it is taken
+  // as closed after this.
+  const DIALOG_MS = 120000;
   // A route asked about is named by its airports, if their lookups answer
   // within this, as they may wait behind a load's for a minute or more,
   // and the polls wait for it: SkyDemonConnect takes the G1000 as gone 15 s
   // after its last request, and the EFB app would offer to send the route.
   const NAME_MS = 5000;
-  // After this many navaid or waypoint lookups of a route without an
-  // answer, its later points aren't looked for.
-  const MAX_TIMEOUTS = 2;
-  // On the ground this close to its start, a route is loaded without asking.
-  const NEAR_START_M = 5 * METERS_PER_NM;
-  const EARTH_RADIUS_M = 6371008.8;
-  const METERS_PER_FT = 0.3048;
   // The destination is reached at circuit altitude: this much above its
   // elevation, rounded up to ROUND_FT.
   const CIRCUIT_FT = 1000;
@@ -125,11 +135,14 @@
   // little from the route's.
   const MAX_DESCENT_DEG = 5;
   // The framework's values, should an older one not export its enums.
-  const PHASE = sdk.VerticalFlightPhase || {
-    Climb: "Climb",
-    Descent: "Descent",
-  };
+  const PHASE =
+    sdk.VerticalFlightPhase ||
+    /** @type {typeof sdk.VerticalFlightPhase} */ ({
+      Climb: "Climb",
+      Descent: "Descent",
+    });
   const AT = sdk.AltitudeRestrictionType ? sdk.AltitudeRestrictionType.At : 1;
+  /** @type {Partial<typeof sdk.LegType>} */
   const LEG = sdk.LegType || {};
   // LegDefinitionFlags.DirectTo: the legs of a Direct-To to a leg of the
   // flight plan.
@@ -252,6 +265,7 @@
    * - elsewhere, whether the avionics load routes of their own, e.g. the
    *   EFB's, in another instrument, whose changes to the flight plan the
    *   loads wait for too: see idle.
+   * @returns {Avionics | null}
    */
   function avionicsOf(binder) {
     const b = binder || {};
@@ -327,7 +341,10 @@
     return null;
   }
 
-  /** The G1000's part: see avionicsOf. */
+  /**
+   * The G1000's part: see avionicsOf.
+   * @returns {Avionics}
+   */
   function g1000Avionics() {
     return {
       name: "G1000",
@@ -344,7 +361,10 @@
     };
   }
 
-  /** The route loader of the G1000's and the G3000's EFB routes. */
+  /**
+   * The route loader of the G1000's and the G3000's EFB routes.
+   * @param {Fms} fms
+   */
   function garminLoader(fms) {
     return new garmin.GarminPrimaryFlightPlanRouteLoader(fms, {
       allowRnpArApproaches: false,
@@ -359,6 +379,8 @@
    * missed, e.g. as that instrument reloaded, would hold up every load:
    * the plan deleted, a batch open for SYNCED_BATCH_MS, and clear(), for
    * a new flight, end them.
+   * @param {Fms} fms
+   * @returns {{ (): boolean, clear: () => void }}
    */
   function syncedBatches(fms) {
     // The open batches' times opened, by their UUID.
@@ -947,7 +969,8 @@
   // ---- end shared: requests ----
 
   // ---- shared: helpers ----
-  // The EFB app has a copy of these, as of the requests and facilities.
+  // The route plugin and the EFB app share these, as the requests and
+  // facilities, see internal/plugin/src.
 
   /** s as text of HTML, its markup characters escaped. */
   function escapeHtml(s) {
@@ -985,8 +1008,9 @@
   }
 
   /**
-   * Whether a flight runs: not in one of awayStates. Any other state, e.g.
-   * none, or should a pause be one, keeps the flight going, as does a sim
+   * Whether a flight runs: not in one of awayStates, as the EFB runs in
+   * the menus too. Any other state, e.g. none, as the EFB's page may
+   * have, or should a pause be one, keeps the flight going, as does a sim
    * whose state can't be told.
    */
   function inFlight() {
@@ -1039,6 +1063,7 @@
    * An altitude for the avionics, null without: feet, or as a flight level
    * with flightLevel, which the avionics take as a level, e.g. 55 for FL55,
    * not as feet.
+   * @returns {FlightPlanRouteAltitude | null}
    */
   function altitude(feet, flightLevel) {
     if (!(feet > 0)) {
@@ -1072,9 +1097,10 @@
   // ---- end shared: helpers ----
 
   // ---- shared: facilities ----
-  // The EFB app has a copy of these, down to facilitiesOf. The code
-  // between the "shared" lines of the two files is the same, as
-  // plugin_internal_test.go checks; the comments may differ.
+  // The route plugin and the EFB app share these, down to facilitiesOf,
+  // each with its own facility loader: the two are loaded by different
+  // instruments, which share no code, and so each script has a copy, made
+  // of the same file, see internal/plugin/src.
 
   /** The distance between two positions in meters, on a great circle. */
   function distanceM(lat1, lon1, lat2, lon2) {
@@ -1095,6 +1121,7 @@
   // The sim's nearest-facility searches, one for each kind, made once and
   // kept: each search reports only what changed since its last one, so
   // what it found is kept too: { session, found: Set of ICAO strings }.
+  /** @type {Map<unknown, { loader: FacilityLoader, session: NearestSearchSession, found: Set<unknown> }>} */
   const searches = new Map();
   // searching runs them one after the other, a search's found being its
   // last one's. generation counts the failed ones: a lookup still running
@@ -1107,6 +1134,7 @@
    * { fac, m } with its distance, or null. A lookup the sim doesn't answer
    * fails after limitMs, with timedOut set, so that the ones after it run:
    * see within.
+   * @param {FacilityLoader} loader
    */
   function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
     const next = searching.then(() =>
@@ -1173,6 +1201,11 @@
     }
   }
 
+  /**
+   * The search of nearestFacility, in the sim's session for searchType,
+   * which is kept for the searches after it.
+   * @param {FacilityLoader} loader
+   */
   async function searchNearest(loader, p, searchType, facilityType, m) {
     const started = generation;
     let search = searches.get(searchType);
@@ -1257,6 +1290,7 @@
    * only. getFacility, of older ones, throws for both alike: null then
    * for navaids and waypoints, which can do without, but not for an
    * airport, whose lookup fails then.
+   * @param {FacilityLoader} loader
    */
   function facility(loader, type, icao) {
     if (
@@ -1277,6 +1311,7 @@
   /**
    * The sim's airport nearest to p within AERODROME_MATCH_M whose code is
    * of AIRPORT_IDENT, or null.
+   * @param {FacilityLoader} loader
    */
   async function nearestAirport(loader, p) {
     const near = await nearestFacility(
@@ -1331,6 +1366,7 @@
    * of the two, and sets same: a run of points on one fix gives the fix
    * once. It logs which it found, or the nearest one too far off, to tune
    * the radii.
+   * @param {FacilityLoader} loader
    */
   async function nearestFix(loader, p, index, look) {
     const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
@@ -1561,6 +1597,7 @@
    * the points' names in names, else their own; whether a name gave it,
    * see namedIdents; and how many points have none as a navaid or
    * waypoint search failed: { facs, idents, named, failed }.
+   * @param {FacilityLoader} loader
    */
   async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
@@ -1601,6 +1638,7 @@
    * it came of, else null, by the points' names in names, else their own:
    * see facilitiesOf. A failed navaid or waypoint search leaves user
    * waypoints.
+   * @param {Fms} fms
    */
   async function resolve(fms, route, names) {
     const { facs, idents, named, failed } = await facilitiesOf(
@@ -1661,7 +1699,10 @@
     }
   }
 
-  /** The ICAO strings of the fixes of the Direct-To flight plan. */
+  /**
+   * The ICAO strings of the fixes of the Direct-To flight plan.
+   * @param {Fms} fms
+   */
   function directToIcaos(fms) {
     const out = new Set();
     if (
@@ -1700,6 +1741,7 @@
    * its kind free instead, which the EFB's pilot log doesn't show, or one
    * named by openAIP, GeoNames or SkyDemon its name with a digit added,
    * see namedIdent.
+   * @param {Fms} fms
    */
   function userFacilities(fms, plan, scope) {
     const inUse = directToIcaos(fms);
@@ -1742,6 +1784,7 @@
    * some of another instrument's, and of the route loaded before, for a
    * repository that can't be gone through. Not those the Direct-To flight
    * plan still goes to.
+   * @param {Fms} fms
    */
   function keepUsers(fms, users, scope) {
     const keep = directToIcaos(fms);
@@ -1784,6 +1827,7 @@
   /**
    * keepUsers for a route that loaded: should it throw, the route is
    * still loaded, and users are noted for the next load to remove.
+   * @param {Fms} fms
    */
   function keepLoadedUsers(fms, users, scope) {
     try {
@@ -1812,6 +1856,7 @@
    * plan: that is then empty or holds part of the route, whose user
    * waypoints are gone or back where the earlier route had them, until
    * the route is tried again, see failed.
+   * @param {Fms} fms
    */
   function putBack(fms, users, old) {
     users.forEach((fac, i) => {
@@ -1829,7 +1874,12 @@
    * have sent: see avionicsOf. Once current says the load no longer
    * counts, as it took too long or a newer load or flight took over, it
    * starts nothing more; once taken says the latter, it leaves the user
-   * waypoints to that, else keeps or puts them back.
+   * waypoints to that, else keeps or puts them back. started is told the
+   * route loader as it starts, which a load taking too long cancels: see
+   * handOff.
+   * @param {Fms} fms
+   * @param {Avionics} [avionics]
+   * @param {(loader: FlightPlanRouteLoader) => void} [started]
    */
   async function loadV2(
     fms,
@@ -1838,6 +1888,7 @@
     current = () => true,
     taken = () => false,
     avionics = g1000Avionics(),
+    started = () => {},
   ) {
     const R = sdk.FlightPlanRouteUtils;
     checkUsers(plan);
@@ -1880,7 +1931,9 @@
         r.enroute.push(leg);
       }
 
-      ok = await avionics.loader(fms).loadRoute(r);
+      const loader = avionics.loader(fms);
+      started(loader);
+      ok = await loader.loadRoute(r);
     } finally {
       if (taken()) {
         noteUsers(users);
@@ -1894,8 +1947,26 @@
   }
 
   /**
+   * Stops the load of loader, a route loader, see loadV2, that took too
+   * long, where it can: the framework's loaders have cancelLoad, which
+   * ends their load as refused. One without goes on: see LOADER_MS and
+   * leftBy.
+   * @param {FlightPlanRouteLoader | null} loader
+   */
+  function cancelLoad(loader) {
+    if (!loader || typeof loader.cancelLoad !== "function") {
+      return;
+    }
+    console.log("[SkyDemonConnect] cancelling the load that took too long");
+    new Promise((resolve) => resolve(loader.cancelLoad())).catch((e) => {
+      console.error("[SkyDemonConnect] load not cancelled: " + errorText(e));
+    });
+  }
+
+  /**
    * v1 has no route loader: builds the plan leg by leg. Returns true, or
    * the number of points the G1000 refused. current as for loadV2.
+   * @param {Fms} fms
    */
   async function loadV1(fms, route, plan, current = () => true) {
     checkUsers(plan);
@@ -2076,6 +2147,7 @@
    * Where the route's points are in the loaded plan: for each index of a
    * point, the indices of its segment and leg. Points the G1000 refused
    * have none, nor does any on the way if the plan doesn't match the route.
+   * @param {FlightPlan} fpl
    */
   function fixes(fpl, route, plan) {
     const out = new Map();
@@ -2125,6 +2197,7 @@
    * Sets the constraints for the route's levels: see levelConstraints.
    * Returns how many are missing, with no fix in the plan for them, and
    * how many were dropped.
+   * @param {Fms} fms
    */
   function setLevels(fms, route, plan) {
     const levels = route.points.map((p) => p.levelFt || 0);
@@ -2260,6 +2333,7 @@
           : "");
       // Whether another instrument changes the flight plan as a whole:
       // see idle.
+      /** @type {{ (): boolean, clear?: () => void }} */
       this.busy = this.avionics.elsewhere
         ? syncedBatches(this.fms())
         : () => false;
@@ -3116,8 +3190,10 @@
     async handOff(load, fms, plan) {
       // This one takes over from the load before, should the G1000
       // still be at it: see LOADER_MS. Taking longer than LOAD_MS, it
-      // no longer counts, and fails.
-      const run = { late: false, taken: false };
+      // no longer counts, and fails, and v2's route loader, run.loader,
+      // is cancelled where it can be, see cancelLoad, so that it doesn't
+      // replace the flight plan minutes later.
+      const run = { late: false, taken: false, loader: null };
       if (this.run) {
         this.run.taken = true;
       }
@@ -3127,7 +3203,17 @@
       const taken = () => run.taken;
       const loading =
         this.version === "v2"
-          ? loadV2(fms, load.route, plan, current, taken, this.avionics)
+          ? loadV2(
+              fms,
+              load.route,
+              plan,
+              current,
+              taken,
+              this.avionics,
+              (loader) => {
+                run.loader = loader;
+              },
+            )
           : loadV1(fms, load.route, plan, current);
       load.left.loading = loading;
       // Once LOADER_MS is up, the next load takes over, also from a
@@ -3137,6 +3223,7 @@
       }).catch(() => {});
       return within(loading, LOAD_MS, () => {
         run.late = true;
+        cancelLoad(run.loader);
       });
     }
 
@@ -3236,6 +3323,7 @@
   /**
    * The primary flight plan's legs, by their fixes, to tell a change by,
    * or null where the FMS can't say.
+   * @param {Fms} fms
    */
   function planSignature(fms) {
     const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
@@ -3264,6 +3352,7 @@
    * ends at, arrivalStart the one the arrival, else the approach, starts
    * at, "" without. null where the FMS can't say, or the plan has none
    * of these.
+   * @param {Fms} fms
    */
   function routeSignature(fms) {
     const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
@@ -3354,6 +3443,7 @@
   /**
    * The ICAO string of a flight plan's origin or destination airport, as
    * which says: newer frameworks may have only its IcaoValue, "" without.
+   * @param {FlightPlan} fpl
    */
   function airportIcaoOf(fpl, which) {
     const icao = fpl[which + "Airport"];
@@ -3419,6 +3509,7 @@
    * route the G1000 loads, or, as busy says, in another instrument, see
    * syncedBatches, for IDLE_MS at most: v2 refuses to load a route
    * meanwhile.
+   * @param {Fms} fms
    */
   async function idle(fms, busy = () => false) {
     const until = Date.now() + IDLE_MS;

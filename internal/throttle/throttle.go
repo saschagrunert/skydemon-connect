@@ -1,8 +1,9 @@
 // Package throttle holds what the clients of openAIP and GeoNames share
 // in asking a server sparingly, and their namers in trying again: a gate
 // that spaces requests and holds them back after the server asked to
-// wait, the error that says so, a Retry-After's wait, and when to try a
-// naming again.
+// wait, the error that says so, a Retry-After's wait, when to try a
+// naming again, and the loop that fetches a route's countries' lists and
+// tells of its errors.
 package throttle
 
 import (

@@ -76,20 +76,35 @@ const rules = {
 // ecmaVersion 2017 below rejects newer syntax, also RegExp flags, and
 // no-undef newer globals such as globalThis, BigInt or WeakRef, but not
 // newer functions of the globals ES2017 has: these rules do. Static ones
-// are named with their object; methods by name, when called, as the code
-// has properties of such names, e.g. a point's at.
+// are named with their object, Intl's newer constructors too; methods by
+// name, when called, as the code has properties of such names, e.g. a
+// point's at, of the iterators' helpers those arrays don't have alike.
+// Newer global objects, e.g. Iterator, are no-undef's.
 const newerStatics = {
   Array: ["fromAsync"],
   Error: ["isError"],
+  Intl: [
+    "DisplayNames",
+    "DurationFormat",
+    "ListFormat",
+    "Locale",
+    "PluralRules",
+    "RelativeTimeFormat",
+    "Segmenter",
+    "supportedValuesOf",
+  ],
   Map: ["groupBy"],
   Math: ["f16round", "sumPrecise"],
   Object: ["fromEntries", "groupBy", "hasOwn"],
   Promise: ["allSettled", "any", "try", "withResolvers"],
   RegExp: ["escape"],
+  Symbol: ["asyncIterator"],
+  Uint8Array: ["fromBase64", "fromHex"],
 };
 const newerMethods = [
   "at",
   "difference",
+  "drop",
   "finally",
   "findLast",
   "findLastIndex",
@@ -102,7 +117,13 @@ const newerMethods = [
   "isWellFormed",
   "matchAll",
   "replaceAll",
+  "setFromBase64",
+  "setFromHex",
   "symmetricDifference",
+  "take",
+  "toArray",
+  "toBase64",
+  "toHex",
   "toReversed",
   "toSorted",
   "toSpliced",
@@ -112,6 +133,9 @@ const newerMethods = [
   "union",
   "with",
 ];
+// Properties newer than ES2017 of any object, as read: a symbol's
+// description.
+const newerProperties = ["description"];
 const es2017 = {
   "no-restricted-properties": [
     "error",
@@ -132,6 +156,13 @@ const es2017 = {
       message:
         "This method is newer than ES2017, which the sim's browser engine has.",
     },
+    {
+      selector:
+        "MemberExpression[computed=false]" +
+        `[property.name=/^(${newerProperties.join("|")})$/]`,
+      message:
+        "This property is newer than ES2017, which the sim's browser engine has.",
+    },
   ],
 };
 
@@ -140,6 +171,12 @@ const readonly = (...names) =>
   Object.fromEntries(names.map((name) => [name, "readonly"]));
 
 export default [
+  {
+    // The fragments the scripts are made of, see
+    // internal/plugin/genscripts: no script on their own, they are
+    // checked as the scripts.
+    ignores: ["internal/plugin/src/**"],
+  },
   {
     // The route plugin and the EFB app: plain scripts of the sim's
     // browser engine, which is ES2017, with its globals.
