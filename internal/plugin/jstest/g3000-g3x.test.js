@@ -284,9 +284,9 @@ async function g3x(values, opts) {
   return { s, p, fms, g3xFms, dialog, loader };
 }
 
-test("avionicsOf: the G3000 by its GTC, the G3X Touch by its UI, else the G1000", () => {
+test("avionicsOf: the G3000 by its GTC, the G3X Touch by its UI, the G1000 by its views", () => {
   const { avionicsOf } = scope();
-  const g1000 = avionicsOf(undefined);
+  const g1000 = avionicsOf({ fms: {}, viewService: { open: () => null } });
   assert.deepEqual(
     [g1000.name, g1000.client, g1000.scope, g1000.altitudes, g1000.ask],
     ["G1000", "", "NXI", true, null],
@@ -307,7 +307,11 @@ test("avionicsOf: the G3000 by its GTC, the G3X Touch by its UI, else the G1000"
     [true, false, false],
   );
   const display = (isPrimary) =>
-    avionicsOf({ uiService: {}, fms: { internalFms: { isPrimary } } });
+    avionicsOf({
+      uiService: {},
+      fms: { internalFms: { isPrimary } },
+      config: { fms: { externalFplSourceCount: 0 } },
+    });
   const first = display(true);
   assert.deepEqual(
     [first.name, first.client, first.scope, first.altitudes, first.elsewhere],
@@ -513,10 +517,48 @@ test("a G3X Touch with an external navigator leaves the routes to the EFB app", 
   assert.match(s.logged.log.join("\n"), /not run here: .*another navigator/);
 });
 
-test("avionicsOf: a UI without the G3X Touch's FMS isn't one", () => {
+test("avionicsOf: a binder of none of them is none, the plugin not run", () => {
   const { avionicsOf } = scope();
-  assert.equal(avionicsOf({ uiService: {} }).name, "G1000");
-  assert.equal(avionicsOf({ uiService: {}, fms: {} }).name, "G1000");
+  const views = { open: () => null };
+  for (const binder of [
+    undefined,
+    {},
+    { fms: {} },
+    // A UI without the G3X Touch's FMS, also with views.
+    { uiService: {} },
+    { uiService: {}, fms: {} },
+    { uiService: {}, fms: {}, viewService: views },
+    // A GTC or display whose service an update renamed.
+    { fms: {}, gtcService2: {} },
+    { fms: { internalFms: { isPrimary: true } }, uiService2: {} },
+    // Views that open nothing.
+    { fms: {}, viewService: {} },
+  ]) {
+    assert.equal(avionicsOf(binder), null, JSON.stringify(binder));
+  }
+
+  const s = scope();
+  const p = new s.SkyDemonConnectRoutePlugin({ fms: garminFms() });
+  p.onInstalled();
+  assert.equal(p.url, undefined);
+  assert.match(
+    s.logged.error.join("\n"),
+    /avionics not known, plugin not run: the EFB app sends the routes/,
+  );
+});
+
+test("avionicsOf: a G3X Touch whose config doesn't tell its navigators leaves the routes to the EFB app", () => {
+  const { avionicsOf } = scope();
+  for (const config of [undefined, {}, { fms: {} }]) {
+    const display = avionicsOf({
+      uiService: {},
+      fms: { internalFms: { isPrimary: true } },
+      config,
+    });
+    assert.equal(display.name, "G3X Touch");
+    assert.equal(display.here, false);
+    assert.match(display.why, /doesn't tell .* another navigator/);
+  }
 });
 
 test("a G3000 without the Garmin route loader doesn't run", async () => {

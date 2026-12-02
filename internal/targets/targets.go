@@ -189,6 +189,23 @@ func (r *Resolver) Known() List {
 	return dedupe(append(out, auto...))
 }
 
+// Named returns the destinations in l that the spec names, by address or
+// by a host name whose address it last looked up: not those only auto
+// adds, 127.0.0.1 and the local networks' broadcasts.
+func (r *Resolver) Named(l List) List {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return slices.DeleteFunc(slices.Clone(l), func(a netip.AddrPort) bool {
+		return !slices.Contains(r.spec.fixed, a) && !slices.ContainsFunc(r.spec.hosts,
+			func(h hostPort) bool {
+				last, ok := r.last[h]
+
+				return ok && last.addr == a
+			})
+	})
+}
+
 // Carry takes the addresses that from, the Resolver used before, looked
 // up for the host names r has too, as if r had: a setting applied again,
 // or changed in another target, keeps sending to them until r's first

@@ -263,13 +263,43 @@ $(PLACES): $$(PLACES_SOURCES)
 	rm -f $(GEONAMES_ZIP)
 
 .PHONY: verify-version
-# A host build with the same -X: go version -m can't check the exe itself,
-# since -trimpath leaves -ldflags out of its build info.
+# A host build with the exe's own LDFLAGS, but -H windowsgui, which only
+# a Windows binary takes: go version -m can't check the exe itself, since
+# -trimpath leaves -ldflags out of its build info. An exe that says dev
+# would never confirm an update to it, see internal/update.
 # On Windows -version shows a message box, so this runs elsewhere only.
-verify-version: ## Verify that -ldflags still sets the version (not on Windows)
+verify-version: ## Verify that the exe's -ldflags still set the version (not on Windows)
 	@[ "$(HOST_OS)" != windows ] || { echo "ERROR: verify-version needs a non-Windows host" >&2; exit 1; }
-	$(HOST_GO) run -ldflags "-X main.version=verify" ./cmd/skydemon-connect -version | \
-		grep -qx 'SkyDemonConnect verify'
+	$(HOST_GO) run -trimpath -buildvcs=false -ldflags "$(filter-out -H windowsgui,$(LDFLAGS))" \
+		./cmd/skydemon-connect -version | grep -qxF 'SkyDemonConnect $(VERSION)' || \
+		{ echo "ERROR: LDFLAGS don't make -version say $(VERSION)" >&2; exit 1; }
+
+# The zip's exe must hold its version in plain ASCII, as -ldflags' -X
+# sets it, see verify-version, which the release and unstable workflows
+# check of the zip they sign. No longer string holds it: -version joins
+# it at run time. So a version that is in every exe anyway, e.g. v1.0.0
+# of Go's own crypto/internal/entropy/v1.0.0 paths, which a dev exe
+# holds too, passes regardless; verify-version checks the -X itself.
+.PHONY: verify-bundle-version
+verify-bundle-version:
+	@unzip -p '$(BUNDLE)' SkyDemonConnect.exe | grep -aqF -- '$(VERSION)' || \
+		{ echo "ERROR: SkyDemonConnect.exe in $(BUNDLE) doesn't hold its version, $(VERSION)" >&2; exit 1; }
+
+# The version make builds, e.g. for the release workflow's dry run, and
+# which unstable.yml checks ci's zip is named by.
+.PHONY: version
+version:
+	@echo '$(VERSION)'
+
+# The newest version tag without a pre-release in the history of AT, a
+# commit, none before the first: where GitHub's notes of a release, or
+# of an unstable build, start. Left to GitHub, they may start at an
+# unstable-* tag, see .github/workflows/unstable.yml.
+AT ?= HEAD
+.PHONY: last-release
+last-release:
+	@tags=$$(git tag --merged '$(AT)' --list 'v[0-9]*' --sort=-version:refname) && \
+		{ printf '%s\n' "$$tags" | grep -m1 -xE 'v[0-9]+\.[0-9]+\.[0-9]+' || true; }
 
 # The race detector needs cgo and a C compiler; RACE= turns it off.
 RACE ?= -race

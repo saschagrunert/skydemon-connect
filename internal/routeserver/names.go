@@ -59,9 +59,10 @@ type LocalNamer struct {
 }
 
 // SetLocalNamer lets the server name routes' points with locals as each
-// is read: at once, with mu held, which the requests wait for. Where two
-// name a point, the first's name goes, and SetNamer's namers' before
-// theirs. Call it before serving.
+// is read: at once, as part of the read, which the requests wait for up
+// to lookFor, see look; they may be called from any goroutine, one at a
+// time. Where two name a point, the first's name goes, and SetNamer's
+// namers' before theirs. Call it before serving.
 func (s *Server) SetLocalNamer(locals ...LocalNamer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -72,7 +73,7 @@ func (s *Server) SetLocalNamer(locals ...LocalNamer) {
 }
 
 // localNames are the local namers' names of points, each point's of the
-// first that names it; with mu held.
+// first that names it; without mu held, see readRoutes.
 func (s *Server) localNames(points []route.Point) []route.Name {
 	names := make([]route.Name, len(points))
 
@@ -88,7 +89,7 @@ func (s *Server) localNames(points []route.Point) []route.Name {
 }
 
 // localNow is the state of what the local namers name by, see
-// LocalNamer.State, "" for none; with mu held.
+// LocalNamer.State, "" for none; without mu held, see lookNow.
 func (s *Server) localNow() string {
 	var b strings.Builder
 

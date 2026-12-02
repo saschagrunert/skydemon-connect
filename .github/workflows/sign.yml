@@ -1,0 +1,99 @@
+name: sign
+# Signs SHA256SUMS for the app's updates, which take a release only with
+# this signature, see docs/development.md: for release.yml with the stable
+# key, the secret UPDATE_SIGNING_KEY of the environment
+# update-signing-stable, which only v* tags may deploy to, and for
+# unstable.yml with the unstable key, of update-signing-unstable, which
+# only main may deploy to. The environment is the channel's, whichever
+# workflow calls this: its deployment rules, of the caller's ref, decide.
+# It gets SHA256SUMS alone, the one the caller's job made, and builds
+# nothing but signsums, which signs only a SHA256SUMS of the version's
+# zip; without the secret it fails, and nothing is published.
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: releases or unstable, the update channel whose key signs
+        required: true
+        type: string
+      version:
+        description: the version, whose zip SHA256SUMS must list alone
+        required: true
+        type: string
+      ref:
+        description: the commit to run signsums of, the version's
+        required: true
+        type: string
+      artifact:
+        description: the artifact holding SHA256SUMS alone
+        required: true
+        type: string
+      sums-sha256:
+        description: the SHA-256 of SHA256SUMS, as the job that made it gave it
+        required: true
+        type: string
+    # Named by the caller, as a reusable workflow gets no secret it isn't
+    # passed, an environment's neither: the job's environment gives it.
+    secrets:
+      UPDATE_SIGNING_KEY:
+        description: the channel's key, a secret of its environment
+        required: true
+    outputs:
+      sig-sha256:
+        description: the SHA-256 of SHA256SUMS.sig, which the artifact signed-sums holds with SHA256SUMS
+        value: ${{ jobs.sign.outputs.sig-sha256 }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.channel == 'releases' && 'update-signing-stable' || 'update-signing-unstable' }}
+    permissions:
+      contents: read
+    outputs:
+      sig-sha256: ${{ steps.sign.outputs.sig-sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: sums
+      # The SHA256SUMS the caller's job made, not another of that name: any
+      # job of the run can replace an artifact, but not that job's outputs.
+      - id: sign
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+          SUMS_SHA256: ${{ inputs.sums-sha256 }}
+        run: |
+          printf '%s  %s\n' "$SUMS_SHA256" sums/SHA256SUMS | sha256sum --check --strict
+          if [[ -z "$UPDATE_SIGNING_KEY" ]]; then
+            echo "::error::the environment of the $CHANNEL channel has no secret UPDATE_SIGNING_KEY: add it, see docs/development.md"
+            exit 1
+          fi
+          go run ./internal/update/signsums "$CHANNEL" "$VERSION" sums/SHA256SUMS
+          sha=$(sha256sum sums/SHA256SUMS.sig | cut -d ' ' -f 1)
+          echo "sig-sha256=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-sums
+          path: |
+            sums/SHA256SUMS
+            sums/SHA256SUMS.sig
+          if-no-files-found: error
+          retention-days: 30

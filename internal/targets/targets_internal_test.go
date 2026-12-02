@@ -315,6 +315,61 @@ func TestCarry(t *testing.T) {
 	other.Carry(other)
 }
 
+// Named tells the destinations the spec names, by address or host name,
+// from those auto adds.
+func TestNamed(t *testing.T) {
+	t.Parallel()
+
+	spec, err := Parse("auto,127.0.0.1,192.168.1.9,tablet.local,phone.local", 49002)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := spec.Resolver(testutil.Log(t))
+	r.networks = func() ([]netip.Prefix, error) {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}, nil
+	}
+	tabletDown := false
+	r.lookup = func(_ context.Context, name string) ([]netip.Addr, error) {
+		if name == "phone.local" || tabletDown {
+			return nil, errNoSuchHost
+		}
+
+		return []netip.Addr{netip.MustParseAddr("192.168.1.23")}, nil
+	}
+
+	all := r.Resolve(t.Context())
+	if want := "127.0.0.1:49002, 192.168.1.9:49002, 192.168.1.23:49002, " +
+		"192.168.1.255:49002"; all.String() != want {
+		t.Fatalf("resolved %s, want %s", all, want)
+	}
+
+	want := "127.0.0.1:49002, 192.168.1.9:49002, 192.168.1.23:49002"
+	if got := r.Named(all).String(); got != want {
+		t.Errorf("named %s, want %s", got, want)
+	}
+
+	// A host name whose lookups fail keeps its address for keepFailed
+	// lookups, and so counts as named.
+	tabletDown = true
+
+	for range keepFailed {
+		if got := r.Named(r.Resolve(t.Context())).String(); got != want {
+			t.Errorf("lookup failed: named %s, want %s", got, want)
+		}
+	}
+
+	// Without the names, only auto's.
+	auto, err := Parse("auto", 49002)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := auto.Resolver(testutil.Log(t)).Named(all); len(got) != 0 {
+		t.Errorf("auto alone named %s", got)
+	}
+}
+
 // TestResolveCancelled checks that a lookup cut short by shutdown is not
 // logged as a failure.
 func TestResolveCancelled(t *testing.T) {

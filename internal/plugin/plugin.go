@@ -30,6 +30,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
 )
 
 // Name is the package's folder in the Community folder.
@@ -369,7 +371,7 @@ func communityFolder(dir string) (string, error) {
 		// system's ANSI code page rather than UTF-8.
 		packages := match[1]
 		if !utf8.ValidString(packages) {
-			packages = decodeANSI([]byte(packages))
+			packages = charset.DecodeANSI([]byte(packages))
 		}
 
 		community := filepath.Join(packages, "Community")

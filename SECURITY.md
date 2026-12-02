@@ -39,30 +39,46 @@ release, so please check with the latest one.
   app take routes, fuel and payload only from SkyDemonConnect: it
   installs its package with a random token, kept in the package's
   `skydemon-connect.json` and the same from then on, and each of its
-  answers carries an HMAC-SHA256, made with the token, of a random
-  number the request sent. So a program, or another Windows user's copy
-  of SkyDemonConnect, that listens on `127.0.0.1:49080` in its place,
-  e.g. while it doesn't run, can't hand them routes of its own: the MFD
-  and the EFB app say that another program answers. So does a
-  SkyDemonConnect from before the token, which proves nothing, while a
-  newer one's package is installed, e.g. after going back to an older
-  version, or with two versions sharing the packages folder: its routes
-  aren't taken until it is updated, or the plugin's folder deleted while
-  MSFS and SkyDemonConnect are closed. While SkyDemonConnect runs,
-  Windows keeps other programs from listening there too; one that
-  listens there first, or a port Windows keeps, keeps SkyDemonConnect
-  from serving the routes, which its log and a balloon at the tray icon
-  say after 45 seconds of trying again; it takes the port once free. A
-  token that can't be read at the start is replaced by a new one, which
-  the plugin MSFS runs then refuses until MSFS restarts: the log and a
-  balloon say so too. This holds while the token stays secret: programs
-  running as you can read it, and so can other Windows users where MSFS
-  keeps its packages outside your user folder, e.g. on another drive, as
-  `UserCfg.opt` tells. A package of that name SkyDemonConnect didn't
-  install, e.g. a linked one, checks nothing. The random numbers come
-  from the sim's browser engine, from `Math.random` where it offers
-  nothing better, which a program that watched many of them could
-  foresee. See
+  answers carries an HMAC-SHA256, made with the token, of the request,
+  with a random number it carries, and of the answer itself: its status,
+  the headers the plugins read and its body. So a program, or another
+  Windows user's copy of SkyDemonConnect, that listens on
+  `127.0.0.1:49080` in its place, e.g. while it doesn't run or before it
+  starts, can't hand them routes of its own: the MFD and the EFB app say
+  that another program answers. Any program may send SkyDemonConnect the
+  same request, with the same random number, but the proof proves only
+  SkyDemonConnect's answer to it, which such a program could at most hand
+  on as it is. Only requests as the sim's pages send them get a proof: not
+  one without their origin, nor one SkyDemonConnect refuses, e.g. a web
+  page's or one to another host name. The plugins read an answer only with
+  a proof and the length of its body, at most 256 KiB, which
+  SkyDemonConnect never exceeds, and stop reading past it where the sim's
+  browser engine streams the body, so that another program's long answer
+  can't hold up the sim; where it doesn't, they rely on the length told. A
+  SkyDemonConnect from before the token, which proves nothing, or from
+  before the proof was of the answer, is taken for another program too
+  while a newer one's package is installed, e.g. after going back to an
+  older version, or with two versions sharing the packages folder: its
+  routes aren't taken until it is updated, or the plugin's folder deleted
+  while MSFS and SkyDemonConnect are closed. A plugin MSFS loaded before
+  an update that changed the proof refuses the updated SkyDemonConnect's
+  answers the same way, until MSFS restarts with the new plugin. While
+  SkyDemonConnect runs, Windows keeps other programs from listening there
+  too; one that listens there first, or a port Windows keeps, keeps
+  SkyDemonConnect from serving the routes, which its log and a balloon at
+  the tray icon say after 45 seconds of trying again; it takes the port
+  once free. A token that can't be read at the start is replaced by a new
+  one, which the plugin MSFS runs then refuses until MSFS restarts: the
+  log and a balloon say so too. This holds while the token stays secret:
+  programs running as you can read it, and so can other Windows users
+  where MSFS keeps its packages outside your user folder, e.g. on another
+  drive, as `UserCfg.opt` tells. A package of that name SkyDemonConnect
+  didn't install, e.g. a linked one, checks nothing. The random numbers
+  come from the sim's browser engine, from `Math.random` where it offers
+  nothing better, which a program that watched many of them could foresee:
+  it could then ask SkyDemonConnect for its answers to them beforehand and
+  hand them on later, e.g. once it is closed, which gives the plugins a
+  route SkyDemonConnect served then, not one of its own. See
   [How the route gets there](docs/routes.md#how-the-route-gets-there).
 - Only when you click **Import latest SimBrief plan**, it sends your
   SimBrief username or pilot ID, from `simbrief-user.txt`, to SimBrief
@@ -113,17 +129,24 @@ release, so please check with the latest one.
   all over HTTPS, and only of the size GitHub gives and a bound. Before
   it trusts anything in `SHA256SUMS`, it checks `SHA256SUMS.sig`, an
   Ed25519 signature of its exact bytes, against the public keys built
-  into the app: on the Releases channel the stable key only, on the
-  Unstable channel the stable or the unstable key. A release without the
+  into the app: on the Releases channel the stable key and its next,
+  which is to replace it, on the Unstable channel those or the unstable
+  key. A release without the
   signature isn't installed until it has one; one whose signature
   doesn't match isn't installed, and the app says so once. It installs
   the zip only if its SHA-256 is the one the signed `SHA256SUMS` gives,
   and GitHub's own digest of the asset, where GitHub gives one; it holds
   `SkyDemonConnect.exe` and `SimConnect.dll`, and only names Windows
   extracts where they say, inside the folder; and its version is newer.
-  The private keys are secrets of two GitHub environments: the stable
+  A download kept for the next start, as it wasn't installed yet, is
+  used only once a check finds the same zip with a `SHA256SUMS` of the
+  same bytes, whose signature that check verifies, and is checked so
+  anew; anything else the check finds removes it. The
+  private keys are secrets of two GitHub environments: the stable
   one's only `v*` tags may use, the unstable one's only `main`; each
-  signs in a job of its own that gets only `SHA256SUMS`. So write access
+  signs in a job of its own that gets only `SHA256SUMS`. The next stable
+  key's private half isn't in GitHub: the maintainer keeps it offline,
+  to sign with should the stable key leak or be lost. So write access
   to the repository's releases alone, e.g. a leaked token, can't ship an
   update: that takes a workflow run that the environments let use the
   key, from a `v*` tag, which only admins may push, or from `main`. A

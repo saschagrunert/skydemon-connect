@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // SigName is the asset next to SHA256SUMS with its signature: the base64
@@ -16,10 +17,15 @@ const SigName = sumsName + ".sig"
 
 // The app's public keys, the base64 of their 32 bytes: the stable one
 // signs releases, the unstable one builds of main, each in a job of its
-// own GitHub environment.
+// own GitHub environment. Each has a next one, "" for none, whose seed
+// is kept offline, trusted as it is: rotating a key is signing with its
+// next, see "Rotating a key" in docs/development.md. A next unstable key
+// would go into unstableNext.
 const (
-	stableKey   = "viZcd4eS3k7oPPTOlmyqxG6ChlH4xUzGmtgUiGoF97Q="
-	unstableKey = "5moIpWkeH1eVJ9dEd7B8KfoGOFDRUBXkyiizo2AuVN4="
+	stableKey    = "viZcd4eS3k7oPPTOlmyqxG6ChlH4xUzGmtgUiGoF97Q="
+	unstableKey  = "5moIpWkeH1eVJ9dEd7B8KfoGOFDRUBXkyiizo2AuVN4="
+	stableNext   = "EXz2ot2sHrpDs46RUcHYIrVQsHCnAh+tiiBdUlKGZ6o="
+	unstableNext = ""
 )
 
 var (
@@ -31,15 +37,36 @@ var (
 )
 
 // Keys are the public keys whose signature of SHA256SUMS the update
-// takes: Stable's on either channel, Unstable's on the Unstable channel
-// only.
+// takes: the stable ones on either channel, the unstable ones on the
+// Unstable channel only. Each is a key, and its next, nil for none, which
+// is to take over from it, trusted as it is.
 type Keys struct {
-	Stable, Unstable ed25519.PublicKey
+	Stable, Unstable         ed25519.PublicKey
+	StableNext, UnstableNext ed25519.PublicKey
 }
 
 // AppKeys are the app's own keys.
 func AppKeys() Keys {
-	return Keys{Stable: mustKey(stableKey), Unstable: mustKey(unstableKey)}
+	return Keys{
+		Stable: mustKey(stableKey), Unstable: mustKey(unstableKey),
+		StableNext: mustNext(stableNext), UnstableNext: mustNext(unstableNext),
+	}
+}
+
+// Signers are the keys that sign channel's releases: the stable ones of
+// Releases, the unstable ones of Unstable.
+func (k Keys) Signers(channel Channel) []ed25519.PublicKey {
+	var keys []ed25519.PublicKey
+
+	switch channel {
+	case Releases:
+		keys = []ed25519.PublicKey{k.Stable, k.StableNext}
+	case Unstable:
+		keys = []ed25519.PublicKey{k.Unstable, k.UnstableNext}
+	case Off:
+	}
+
+	return slices.DeleteFunc(keys, func(key ed25519.PublicKey) bool { return key == nil })
 }
 
 // ParseKey parses a public key as AppKeys has them: the base64 of its
@@ -63,13 +90,22 @@ func mustKey(s string) ed25519.PublicKey {
 	return k
 }
 
+// mustNext is mustKey of a next key, nil for "".
+func mustNext(s string) ed25519.PublicKey {
+	if s == "" {
+		return nil
+	}
+
+	return mustKey(s)
+}
+
 // of are the keys that channel takes.
 func (k Keys) of(channel Channel) []ed25519.PublicKey {
 	switch channel {
 	case Releases:
-		return []ed25519.PublicKey{k.Stable}
+		return k.Signers(Releases)
 	case Unstable:
-		return []ed25519.PublicKey{k.Stable, k.Unstable}
+		return slices.Concat(k.Signers(Releases), k.Signers(Unstable))
 	case Off:
 	}
 

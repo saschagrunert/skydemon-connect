@@ -52,15 +52,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	_, _ = fmt.Fprintf(
-		os.Stdout,
-		"genplaces: %d places, %d lines left out, of %s of %s, SHA-256 %s\n",
-		made.places,
-		made.skipped,
-		made.origin.Source,
-		made.origin.Date,
-		made.origin.SHA256,
-	)
+	_, _ = fmt.Fprintln(os.Stdout, made.summary())
 }
 
 // made is what run made: of what, how many places, and how many lines
@@ -68,6 +60,14 @@ func main() {
 type made struct {
 	origin          places.Origin
 	places, skipped int
+}
+
+// summary is the line genplaces prints, of which the release workflow
+// takes the download's SHA-256 for its notes and SBOM: it must end in
+// ", SHA-256 <hex>", see TestSummaryReleaseReads.
+func (m made) summary() string {
+	return fmt.Sprintf("genplaces: %d places, %d lines left out, of %s of %s, SHA-256 %s",
+		m.places, m.skipped, m.origin.Source, m.origin.Date, m.origin.SHA256)
 }
 
 // run writes out from the zip at in, of <name>.txt by the zip's name,

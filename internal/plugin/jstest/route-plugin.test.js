@@ -40,6 +40,17 @@ function mfd() {
 }
 
 /**
+ * The framework's AvionicsPlugin, keeping its binder, as the sdk's does:
+ * the G1000 MFD's unless given, its view service but nothing yet, which
+ * tells the G1000, see avionicsOf.
+ */
+class AvionicsPlugin {
+  constructor(binder = { viewService: { open: () => null } }) {
+    this.binder = binder;
+  }
+}
+
+/**
  * The plugin's scope, with the MFD's element and the SimVars given; fetch
  * is net.fetch, set by a test, the avionics framework has sdk's too,
  * Date.now is clock.now's, if given, and the other globals those given;
@@ -81,7 +92,7 @@ function plugin(values, net, sdk, clock, globals, token) {
         fetch: (...a) => net.fetch(...a),
         Date: clock ? { now: () => clock.now } : Date,
         msfssdk: Object.assign(
-          { registerPlugin: () => {}, AvionicsPlugin: class {} },
+          { registerPlugin: () => {}, AvionicsPlugin },
           sdk,
         ),
       },
@@ -235,7 +246,7 @@ function answer(route) {
     ok: !!route,
     status: route ? 200 : 404,
     headers: { get: () => null },
-    json: () => Promise.resolve(route),
+    text: () => Promise.resolve(JSON.stringify(route)),
   };
 }
 
@@ -404,6 +415,65 @@ test("a failed route is tried again once, then when saved again", async () => {
   assert.equal(p.again(again), true);
 });
 
+test("a route failed for good is told SkyDemonConnect until saved again, for the EFB app to send", async () => {
+  const net = {};
+  const { p } = await installed(AIRBORNE, 0, net);
+  const asked = [];
+  p.ask = (r) => asked.push(r.savedAt);
+  const route = {
+    id: "a/1",
+    name: "A",
+    savedAt: 1000,
+    points: [{ lat: 51, lon: 12 }],
+  };
+  let served = route;
+  const failed = [];
+  net.fetch = (url) => {
+    failed.push(new URL(url).searchParams.get("failed"));
+    return Promise.resolve(answer(served));
+  };
+  p.lastId = "a/1";
+  p.failed(route, "A not loaded (G1000 error)");
+  // Tried again: not yet.
+  assert.equal(p.isNew(route), true);
+  p.lastId = "a/1";
+  await p.pollOnce();
+  p.failed(route, "A not loaded (G1000 error)");
+  await p.pollOnce();
+  await p.pollOnce();
+  // Saved again: told once more, as asked before the answer, then not.
+  served = Object.assign({}, route, { savedAt: 2000 });
+  await p.pollOnce();
+  await p.pollOnce();
+  assert.deepEqual(failed, [null, "a/1", "a/1", "a/1", null]);
+  assert.deepEqual(asked, [2000]);
+  // Failed again, also tried again, then a newer route comes: told once
+  // more, then not.
+  p.failed(served, "A not loaded (G1000 error)");
+  p.failed(served, "A not loaded (G1000 error)");
+  served = { id: "c", name: "C", savedAt: 3000, points: route.points };
+  failed.length = 0;
+  await p.pollOnce();
+  await p.pollOnce();
+  assert.deepEqual(failed, ["a/1", null]);
+  assert.deepEqual(asked, [2000, 3000]);
+
+  // Not offered, as saved before the flight, it isn't told.
+  const old = await installed(AIRBORNE, 5000, net);
+  served = { id: "b", name: "B", savedAt: 4000, points: route.points };
+  failed.length = 0;
+  await old.p.pollOnce();
+  await old.p.pollOnce();
+  assert.deepEqual(failed, [null, null]);
+  // Nor in a new flight.
+  served = { id: "c", name: "C", savedAt: 3000, points: route.points };
+  p.failed(served, "C not loaded (G1000 error)");
+  p.failed(served, "C not loaded (G1000 error)");
+  assert.match(p.pollUrl(), /&failed=c$/);
+  p.newFlight();
+  assert.equal(p.pollUrl(), p.url);
+});
+
 test("the MFD says once that SkyDemonConnect isn't answering, and when it is back", async () => {
   const net = {};
   const { scope, p } = await installed(AIRBORNE, 0, net);
@@ -433,7 +503,12 @@ test("the MFD says once that SkyDemonConnect isn't answering, and when it is bac
 
   // An answer of an error isn't no answer.
   net.fetch = () =>
-    Promise.resolve({ ok: false, status: 500, headers: { get: () => null } });
+    Promise.resolve({
+      ok: false,
+      status: 500,
+      headers: { get: () => null },
+      text: () => Promise.resolve(""),
+    });
   for (let i = 0; i < 3; i++) {
     assert.equal(await p.pollOnce(), 30000);
   }
@@ -530,7 +605,7 @@ test("the MFD says once why SkyDemonConnect has no route", async () => {
       ok: false,
       status: 404,
       headers: { get: () => null },
-      json: () => Promise.resolve({ reason }),
+      text: () => Promise.resolve(JSON.stringify({ reason })),
     });
   net.fetch = why("SkyDemon's Routes folder can't be read: see the log");
   await p.pollOnce();
@@ -553,7 +628,7 @@ test("the MFD says once why SkyDemonConnect has no route", async () => {
       ok: false,
       status: 404,
       headers: { get: () => null },
-      json: () => Promise.reject(new Error("not JSON")),
+      text: () => Promise.resolve("not JSON"),
     });
   await p.pollOnce();
   assert.equal(scope.screen.textContent, "");
@@ -595,7 +670,7 @@ test("an updated SkyDemonConnect is said once, an unreadable route logged", asyn
       headers: {
         get: (name) => (name === "Skydemonconnect-Plugin" ? "newer" : null),
       },
-      json: () => Promise.reject(new SyntaxError("Unexpected token")),
+      text: () => Promise.resolve("<html>"),
     });
   assert.equal(await p.pollOnce(), 3000);
   assert.equal(
@@ -621,7 +696,7 @@ test("an updated SkyDemonConnect is said once, an unreadable route logged", asyn
       headers: {
         get: (name) => (name === "Skydemonconnect-Plugin" ? "updating" : null),
       },
-      json: () => Promise.resolve({ reason: "" }),
+      text: () => Promise.resolve(JSON.stringify({ reason: "" })),
     });
   await waiting.p.pollOnce();
   assert.equal(
@@ -2111,6 +2186,9 @@ test("loadNow: too many points, and lost altitudes with points not found", async
     "SkyDemonConnect: EDAA-EDBB has too many points for the G1000",
   );
   assert.equal(many.p.lastId, "m");
+  // Not one for the EFB app to send instead: see pollUrl.
+  assert.equal(many.p.failedSave.id, "m");
+  assert.equal(many.p.pollUrl(), many.p.url);
 });
 
 test("a new flight forgets the plan loaded in the flight before", async () => {

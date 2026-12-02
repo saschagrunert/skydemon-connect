@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,13 +61,16 @@ const G1000Header = "Skydemonconnect-G1000"
 // PluginParam, their ID, the EFB app's also with ClientParam ClientEFB,
 // the route plugin's in the G3000 and the G3X Touch with ClientG3000 and
 // ClientG3X, and the EFB app's POST to VATSIMPath and SimBriefPath. The
-// scripts have them as text: a test checks that they match.
+// route plugin's carry FailedParam, the ID of a route it failed to load
+// for good, which the EFB app may then send: see fromPlugin. The scripts
+// have them as text: a test checks that they match.
 const (
 	RoutePath    = "/route"
 	VATSIMPath   = "/vatsim"
 	SimBriefPath = "/simbrief"
 	PluginParam  = "plugin"
 	ClientParam  = "client"
+	FailedParam  = "failed"
 	ClientEFB    = "efb"
 	ClientG3000  = "g3000"
 	ClientG3X    = "g3x"
@@ -145,14 +149,18 @@ type Server struct {
 	// open; each has a lock of its own.
 	once  logOnce
 	forms formLimiter
+	// looks runs the looks for the newest route, see look.
+	looks looks
 
 	mu sync.Mutex
 	// src is the route file read and the route of it served.
 	src source
 	// avionicsAt is when the route plugin asked last, and avionics from
-	// which avionics, as G1000Header names them.
+	// which avionics, as G1000Header names them; failed is the route it
+	// said then it failed to load for good, "" for none.
 	avionicsAt time.Time
 	avionics   string
+	failed     string
 	// namings are NameRoutes', one for each of SetNamer's namers, in
 	// their order, and locals SetLocalNamer's, with localState the state
 	// of what they named the route read by, see localNow.
@@ -273,10 +281,9 @@ func shutdown(ctx context.Context, srv *http.Server) {
 // ServeHTTP answers GET /route with the newest route, 404 without one,
 // see notFound, and POST /vatsim and /simbrief, see FileHeader; 403 to a
 // web page: see accept. A request with a body, which none has, gets 400.
-// Each answer to a request with a nonce carries ProofHeader.
+// Each answer to a request of the sim's with a nonce carries
+// ProofHeader, but a refusal: see proving and send.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.prove(w, r)
-
 	// The server has no read timeout, which would cut /vatsim's answer
 	// short: a body declared but never sent would hold the connection
 	// until shutdown, as the server reads what is left of a body after the
@@ -291,53 +298,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.accept(w, r) {
-		return
-	}
-
-	w.Header().Set("Cache-Control", "no-store")
-
-	query := r.URL.Query()
-
-	if s.plugin != "" {
-		w.Header().Set(PluginHeader, s.pluginHeader(query.Get(PluginParam)))
-	}
-
-	// Only the plugin sends its ID, from the sim's origin: a browser or
-	// curl isn't the G1000. A web page's request without an origin, as an
-	// image's, would pass for it otherwise; the plugin's carries one, as
-	// it reads the answer.
-	var got shown
-
-	if query.Has(PluginParam) && simOrigin(r.Header.Get("Origin")) {
-		client := clientOf(query.Get(ClientParam))
-
-		avionics := s.fromPlugin(client, query.Get(PluginParam), r.Header.Get("Origin"))
-		if avionics != "" {
-			w.Header().Set(G1000Header, avionics)
-		}
-
-		got = s.current(client)
-	} else {
-		got = s.cachedRoute()
-	}
-
-	if got.route == nil {
-		notFound(w, got.reason)
+	if !s.proving(r) {
+		s.serve(w, r)
 
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-
-	out := s.withKept(got.route).Route
-	out.Follows = got.follows
-
-	err := json.NewEncoder(w).Encode(&out)
-	if err != nil {
-		s.log.Printf("route: send: %v", err)
-	}
+	p := &prover{ResponseWriter: w}
+	s.serve(p, r)
+	s.send(p, r)
 }
 
 // notFound answers that there is no route, with why as JSON, e.g.
@@ -368,6 +337,50 @@ func (s *Server) SetUpdating(updating func() bool) {
 // and the forms still fail with it. Call it before serving.
 func (s *Server) SetDefaultFolder() {
 	s.defaultDir = true
+}
+
+// serve answers r, see ServeHTTP, but one with a body.
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if !s.accept(w, r) {
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+
+	query := r.URL.Query()
+
+	if s.plugin != "" {
+		w.Header().Set(PluginHeader, s.pluginHeader(query.Get(PluginParam)))
+	}
+
+	// Only the plugin sends its ID, from the sim's origin: a browser or
+	// curl isn't the G1000. A web page's request without an origin, as an
+	// image's, would pass for it otherwise; the plugin's carries one, as
+	// it reads the answer.
+	var got shown
+
+	if query.Has(PluginParam) && simOrigin(r.Header.Get("Origin")) {
+		got = s.forPlugin(w, query, r.Header.Get("Origin"))
+	} else {
+		got = s.cachedRoute()
+	}
+
+	if got.route == nil {
+		notFound(w, got.reason)
+
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	out := s.withKept(got.route).Route
+	out.Follows = got.follows
+
+	err := json.NewEncoder(w).Encode(&out)
+	if err != nil {
+		s.log.Printf("route: send: %v", err)
+	}
 }
 
 // httpServer is the server RunOn serves with. net/http's own errors,
@@ -431,7 +444,7 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 func (s *Server) allowOrigin(w http.ResponseWriter, origin string) bool {
 	if allowSim(w, origin) {
 		w.Header().Set("Access-Control-Expose-Headers",
-			PluginHeader+", "+G1000Header+", "+ProofHeader)
+			PluginHeader+", "+G1000Header+", "+ProofHeader+", Content-Length")
 
 		return true
 	}
@@ -483,12 +496,32 @@ func (s *Server) pluginHeader(id string) string {
 	return s.plugin
 }
 
+// forPlugin is the route for a plugin's request of query, from origin,
+// see fromPlugin, and sets G1000Header for the EFB while the avionics
+// load the routes, but for a route they failed to load, which the EFB
+// app may send.
+func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin string) shown {
+	client := clientOf(query.Get(ClientParam))
+
+	avionics, failed := s.fromPlugin(client, query.Get(PluginParam),
+		query.Get(FailedParam), origin)
+
+	got := s.current(client)
+
+	if avionics != "" && (got.route == nil || got.route.ID != failed) {
+		w.Header().Set(G1000Header, avionics)
+	}
+
+	return got
+}
+
 // fromPlugin logs a client's first request, with its origin, which tells
 // what the sim sends, and, once, that MSFS runs another plugin than the
-// one installed. It notes when the route plugin asks, and in which
-// avionics, and returns, for the EFB, G1000Header's value for the
-// avionics that ask for routes, "" for none.
-func (s *Server) fromPlugin(client, id, origin string) string {
+// one installed. It notes when the route plugin asks, in which avionics,
+// and the route it failed to load for good, failed, logged as it
+// changes. For the EFB, it returns G1000Header's value for the avionics
+// that ask for routes, "" for none, and the route they failed to load.
+func (s *Server) fromPlugin(client, id, failed, origin string) (string, string) {
 	if s.once.askedFirst(client) {
 		s.log.Printf("route: %s asked for the first time, from origin %q", client, origin)
 	}
@@ -497,13 +530,13 @@ func (s *Server) fromPlugin(client, id, origin string) string {
 	defer s.mu.Unlock()
 
 	now := time.Now()
-	avionics := ""
+	avionics, failedID := "", ""
 
 	if name := avionicsName(client); name != "" {
-		s.avionicsAt = now
-		s.avionics = name
+		s.avionicsAskedLocked(client, name, failed, now)
 	} else if !s.avionicsAt.IsZero() && now.Sub(s.avionicsAt) < G1000Fresh {
 		avionics = s.avionics
+		failedID = s.failed
 	}
 
 	// Without an ID, e.g. with a linked package, there is nothing to tell.
@@ -517,16 +550,30 @@ func (s *Server) fromPlugin(client, id, origin string) string {
 		}
 	}
 
-	return avionics
+	return avionics, failedID
+}
+
+// avionicsAskedLocked notes that the route plugin of client asked at now,
+// in the avionics G1000Header names name, saying that it failed to load
+// the route of ID failed for good, "" for none, logged as it changes.
+// Call it with s.mu held.
+func (s *Server) avionicsAskedLocked(client, name, failed string, now time.Time) {
+	if failed != "" && failed != s.failed {
+		s.log.Printf("route: %s failed to load the route; the EFB app may send it", client)
+	}
+
+	s.avionicsAt = now
+	s.avionics = name
+	s.failed = failed
 }
 
 // current is the newest route for a client, nil without one, and why
 // not, see reasonFor, and logs what changed.
 func (s *Server) current(client string) shown {
+	s.look()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	s.newestLocked()
 
 	got := s.src.shown()
 	if got.route != nil && s.once.servedFirst(client, got.route.ID) {
@@ -538,14 +585,18 @@ func (s *Server) current(client string) shown {
 }
 
 // cachedRoute is the route looked up last, nil without one, and why not,
-// unless that was more than cacheFor ago: newestRoute then.
+// unless that was more than cacheFor ago: looked up again then.
 func (s *Server) cachedRoute() shown {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	due := s.src.lookedAt.IsZero() || time.Since(s.src.lookedAt) >= cacheFor
+	s.mu.Unlock()
 
-	if s.src.lookedAt.IsZero() || time.Since(s.src.lookedAt) >= cacheFor {
-		s.newestLocked()
+	if due {
+		s.look()
 	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	return s.src.shown()
 }

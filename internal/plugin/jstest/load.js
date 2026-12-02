@@ -16,8 +16,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { createHmac } = require("node:crypto");
+const { createHash, createHmac } = require("node:crypto");
 const { URL } = require("node:url");
+const { Buffer } = require("node:buffer");
 
 const HTML_UI = path.join(__dirname, "..", "package", "html_ui");
 const END = "})();";
@@ -91,22 +92,45 @@ function simVar(values) {
 const TOKEN = "0123456789abcdef01234567";
 
 /**
- * fetch answering with resp, as fetchWithin gives it, as the route server
+ * fetch answering with resp, as fetch gives it, as the route server
  * proves its answers with key, see routeserver.Proof: of the request's
- * nonce.
+ * method and target, with its nonce, and of resp's status, plugin ID,
+ * avionics and body, whose length it tells, but for a 204, unless resp
+ * tells one.
  */
 function provenBy(key, resp) {
-  return (url) => {
-    const nonce = new URL(url).searchParams.get("nonce");
-    const proof = createHmac("sha256", key).update(nonce).digest("hex");
-    return Promise.resolve(
-      Object.assign({}, resp, {
-        headers: {
-          get: (name) =>
-            name === "Skydemonconnect-Proof" ? proof : resp.headers.get(name),
+  return async (url, init) => {
+    const u = new URL(url);
+    const body = await resp.text();
+    const lines = [
+      (init && init.method) || "GET",
+      u.pathname + u.search,
+      String(resp.status),
+      resp.headers.get("Skydemonconnect-Plugin") || "",
+      resp.headers.get("Skydemonconnect-G1000") || "",
+      createHash("sha256").update(body, "utf8").digest("hex"),
+    ];
+    const proof = createHmac("sha256", key)
+      .update(lines.join("\n"))
+      .digest("hex");
+    return Object.assign({}, resp, {
+      headers: {
+        get: (name) => {
+          if (name === "Skydemonconnect-Proof") {
+            return proof;
+          }
+          const told = resp.headers.get(name);
+          if (
+            name === "Content-Length" &&
+            told === null &&
+            resp.status !== 204
+          ) {
+            return String(Buffer.byteLength(body, "utf8"));
+          }
+          return told;
         },
-      }),
-    );
+      },
+    });
   };
 }
 

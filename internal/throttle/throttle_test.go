@@ -176,6 +176,26 @@ func TestRetry(t *testing.T) {
 	}
 }
 
+// Of two waits the shorter goes, none counting as no wait.
+func TestSooner(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		a, b, want time.Duration
+	}{
+		{0, 0, 0},
+		{0, time.Minute, time.Minute},
+		{time.Hour, 0, time.Hour},
+		{time.Hour, time.Minute, time.Minute},
+		{time.Minute, time.Hour, time.Minute},
+		{-time.Second, -time.Second, 0},
+	} {
+		if got := throttle.Sooner(tc.a, tc.b); got != tc.want {
+			t.Errorf("Sooner(%s, %s) = %s, want %s", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
 // A WaitError says why and how long, and is its error.
 func TestWaitError(t *testing.T) {
 	t.Parallel()

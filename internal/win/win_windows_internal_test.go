@@ -3,6 +3,7 @@
 package win
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -79,6 +80,90 @@ func TestShellExecuteInfoSize(t *testing.T) {
 	}
 }
 
+// A copy run as administrator opens through Explorer, which runs
+// unelevated, while the desktop's Explorer runs as its user; any other,
+// e.g. one run as another account, MSFS's administrator, whose files the
+// desktop's user may not read, with ShellExecuteEx and the flags asked
+// for.
+func TestLauncher(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		elevated, sameUser bool
+		want               string
+	}{
+		{false, true, `shell C:\x.log 0x100`},
+		{true, true, `explorer C:\x.log`},
+		{true, false, `shell C:\x.log 0x100`},
+	} {
+		var got []string
+
+		l := launcher{
+			elevated:      func() bool { return tc.elevated },
+			desktopIsSelf: func() bool { return tc.sameUser },
+			shell: func(target string, mask uint32) error {
+				got = append(got, fmt.Sprintf("shell %s %#x", target, mask))
+
+				return nil
+			},
+			explorer: func(target string) error {
+				got = append(got, "explorer "+target)
+
+				return nil
+			},
+		}
+
+		err := l.open(`C:\x.log`, seeMaskNoAsync)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(got) != 1 || got[0] != tc.want {
+			t.Errorf("elevated %v, same user %v: %q, want %q", tc.elevated, tc.sameUser, got,
+				tc.want)
+		}
+	}
+
+	// A process's user is read by its PID as desktopIsSelf reads
+	// Explorer's: this one's is this user. Whose the desktop's Explorer
+	// is depends on the PC, e.g. CI's runner: only logged.
+	sid, err := processUserSID(uint32(os.Getpid()))
+	self, selfErr := userSID()
+
+	if err != nil || selfErr != nil || sid != self {
+		t.Errorf("this process's user %q, %v; want %q, %v", sid, err, self, selfErr)
+	}
+
+	t.Logf("the desktop's Explorer runs as this user: %v", desktopIsSelf())
+}
+
+// Explorer is in the Windows folder, and gets the target quoted whole;
+// one with a quote, which no path and no URL made here has, isn't
+// started.
+func TestExplorer(t *testing.T) {
+	t.Parallel()
+
+	dir, err := windowsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(filepath.Join(dir, "explorer.exe"))
+	if err != nil {
+		t.Errorf("explorer.exe: %v", err)
+	}
+
+	if got := explorerArgs(`C:\Users\Smith, John\x.log`); got !=
+		`explorer.exe "C:\Users\Smith, John\x.log"` {
+		t.Errorf("command line %s", got)
+	}
+
+	err = viaExplorer(`C:\x".log`)
+	if !errors.Is(err, errQuote) {
+		t.Errorf("with a quote: %v", err)
+	}
+}
+
 // Every Win32 procedure exists: NewProc only looks a name up on the first
 // call, which a typo would turn into a panic on a user's PC.
 func TestProcsExist(t *testing.T) {
@@ -91,7 +176,8 @@ func TestProcsExist(t *testing.T) {
 		procDefWindowProcW, procGetMessageW, procDispatchMessageW,
 		procShellExecuteExW, procCoInitializeEx, procCoUninitialize,
 		procSetConsoleMode, procSHGetKnownFolderPath, procCoTaskMemFree,
-		procGetNamedSecurityInfoW,
+		procGetNamedSecurityInfoW, procGetSystemWindowsDirectoryW, procGetShellWindow,
+		procGetWindowThreadProcessID,
 	} {
 		err := p.Find()
 		if err != nil {

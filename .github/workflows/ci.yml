@@ -11,8 +11,17 @@ on:
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
-  # The release workflow runs all of this before publishing.
+  # The release workflow runs all of this before publishing, also in its
+  # dry run, but for the third-party tools that fetch code as they run
+  # (Codecov's uploader, typos, zizmor's image): any job of a run can
+  # replace the run's artifacts, and those are what release.yml ships. It
+  # builds and bundles the exe itself.
   workflow_call:
+    inputs:
+      release:
+        description: called by release.yml, which builds and publishes
+        type: boolean
+        default: false
     secrets:
       CODECOV_TOKEN:
         required: false
@@ -91,14 +100,18 @@ jobs:
         env:
           CONTAINER_RUNTIME: docker
       # Not weekly: main's head was uploaded as it was pushed, and a
-      # Codecov outage mustn't fail the weekly run.
-      - if: github.event_name != 'schedule'
+      # Codecov outage mustn't fail the weekly run. Nor for a release, see
+      # workflow_call.
+      - if: github.event_name != 'schedule' && !inputs.release
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: build/js-lcov.info
           flags: js
           token: ${{ secrets.CODECOV_TOKEN }}
-          # Only a push to main fails on a Codecov outage, not a release.
+          # Only a push to main fails on a Codecov outage, or an uploader
+          # that fails its checks: main's coverage is what pull requests
+          # are compared with. That holds back main's unstable build until
+          # the failed jobs are re-run, or the next push passes.
           fail_ci_if_error: ${{ github.ref == 'refs/heads/main' }}
 
   # Windows is where the binary runs and the Win32 code paths are tested.
@@ -132,20 +145,19 @@ jobs:
       # Windows would run it: its find and node calls in Git Bash.
       - if: runner.os == 'Windows'
         run: make test-js
-      # Not weekly, as in js.
-      - if: github.event_name != 'schedule'
+      # Not weekly, nor for a release, as in js.
+      - if: github.event_name != 'schedule' && !inputs.release
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: build/coverage.out
           flags: ${{ runner.os }}
           token: ${{ secrets.CODECOV_TOKEN }}
-          # Only a push to main fails on a Codecov outage, not a release.
+          # Only a push to main fails on a Codecov outage, as in js.
           fail_ci_if_error: ${{ github.ref == 'refs/heads/main' }}
 
-  # Not for a tag, as release calls this: it builds the exe it ships
-  # itself.
+  # Not for a release, which builds the exe it ships itself.
   build:
-    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
+    if: github.event_name != 'schedule' && !inputs.release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -190,10 +202,10 @@ jobs:
   # and for Windows, where the binding does, so that the list follows the
   # imports. tools/go.mod isn't one: of its tools, only go-winres goes into
   # the exe, which every run builds anyway, and the DLL's test doesn't use.
-  # Not for a tag, as release calls this: it tests the DLL of its bundle
-  # itself, and bundle runs for no tag.
+  # Not for a release, which tests the DLL of its bundle itself, and for
+  # which bundle doesn't run.
   changes:
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ !inputs.release }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -265,11 +277,12 @@ jobs:
   # on main can be tried as a release would ship it. Its SimConnect.dll is
   # tested when changes says so, so that a broken bundle, or a binding the
   # real DLL rejects, shows before a merge or a tag. Should changes fail,
-  # the zip is still built where it always is.
+  # the zip is still built where it always is. Not for a release, which
+  # bundles its own.
   bundle:
     needs: changes
     if: >-
-      !cancelled() && !startsWith(github.ref, 'refs/tags/') && (
+      !cancelled() && !inputs.release && (
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' && needs.changes.outputs.test-dll == 'true'))
@@ -330,8 +343,8 @@ jobs:
 
   # The check to require for the DLL's test: simconnect-dll's own is
   # "simconnect-dll / test" when it runs, but "simconnect-dll" when it is
-  # skipped, as for a change the bundle doesn't see, a tag's run from
-  # release, which tests the DLL itself, or changes failing. This one is
+  # skipped, as for a change the bundle doesn't see, a release's run of
+  # ci, as release tests the DLL itself, or changes failing. This one is
   # always there: it fails when a job the test needs, or the test, failed
   # or was cancelled, and passes when they passed or were skipped.
   simconnect-dll-result:
@@ -370,6 +383,16 @@ jobs:
           cache: false
       # The image's make, and Git Bash's unzip.
       - run: make lint build
+      # The exe just built, started as run-exe.yml starts a release's: it
+      # flies the demo in a console and sends XGPS, see TestRealExe. From
+      # the checkout, as the exe refuses to run from a temporary folder.
+      # go test passes when no test matches -run: a renamed test would
+      # test nothing.
+      - run: |
+          SKYDEMONCONNECT_EXE="$(cygpath -w "$PWD/build/SkyDemonConnect.exe")"
+          export SKYDEMONCONNECT_EXE
+          go test -count=1 -run '^TestRealExe$' -v ./cmd/skydemon-connect | tee build/test-exe.log
+          grep -q -- '--- PASS: TestRealExe' build/test-exe.log
 
   # The workflows, with actionlint of tools/go.mod, which runs the
   # Makefile's pinned shellcheck on their run steps, not the runner's,
@@ -402,8 +425,9 @@ jobs:
           cache: false
       - run: make verify-tidy
 
+  # Neither this nor zizmor for a release, see workflow_call.
   typos:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.release
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -419,7 +443,7 @@ jobs:
   # write. The online audits, e.g. of actions with known vulnerabilities,
   # use the read-only token.
   zizmor:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.release
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -442,9 +466,10 @@ jobs:
   # the Go toolchain of go.mod and tools/go.mod. One behind upstream's
   # latest fails the weekly run, which GitHub tells of, unlike a warning
   # of a green run; on demand it is a warning. A version that couldn't be
-  # read, e.g. offline, is a warning only.
+  # read, e.g. offline, is a warning only. Not in release's dry run, which
+  # runs on demand too.
   pins:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.release
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

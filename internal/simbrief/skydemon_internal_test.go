@@ -379,6 +379,61 @@ func TestSaveReplaceGone(t *testing.T) {
 	}
 }
 
+// A file of the record is replaced by a new file written in full before
+// the old one is moved aside: the folder is without the route only for
+// the renames, not for the write too, as the route server would hand out
+// the route saved before meanwhile. The new file is gone afterwards.
+func TestSaveReplaceWrittenFirst(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
+	first := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
+	p := testPlan(t)
+
+	name, err := Save(dir, p, nil, recordPath)
+	if err != nil || name != filepath.Base(first) {
+		t.Fatalf("saved %q, %v", name, err)
+	}
+
+	p.LevelFt = 4500
+	want := FlightPlan(p, nil)
+
+	calls, ready := 0, false
+	before := func(string) {
+		calls++
+		if calls != 1 {
+			return
+		}
+
+		// Before the move aside.
+		temps, err := filepath.Glob(filepath.Join(dir, "*.tmp"))
+		if err != nil || len(temps) != 1 {
+			t.Errorf("new files %q, %v", temps, err)
+
+			return
+		}
+
+		b, err := os.ReadFile(temps[0])
+		ready = err == nil && bytes.Equal(b, want)
+	}
+
+	name, err = save(dir, p, nil, recordPath, before)
+	if err != nil || name != filepath.Base(first) || calls != 2 || !ready {
+		t.Fatalf("saved %q, %v, %d steps, written first %v", name, err, calls, ready)
+	}
+
+	b, err := os.ReadFile(first)
+	if err != nil || !bytes.Equal(b, want) {
+		t.Errorf("file %q, %v", b, err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("files %v, %v", entries, err)
+	}
+}
+
 // A name that holds something that can't be read, e.g. a file another
 // program holds, here a folder and a link to itself, is taken too.
 func TestSaveUnreadable(t *testing.T) {

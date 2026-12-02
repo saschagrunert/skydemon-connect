@@ -37,7 +37,15 @@ Quit
 ```
 
 At the top are the version, the status and where positions go: the UDP
-addresses, and with `-com` the COM port (`NMEA: COM11 at 115200 baud`).
+addresses, each marked `(failing)` while sending to it fails, and with
+`-com` the COM port (`NMEA: COM11 at 115200 baud`). The icon turns red
+when sending fails to every address, or to every address you named, e.g.
+a tablet behind a firewall or VPN, see
+[Sending to a tablet](#sending-to-a-tablet). `127.0.0.1` doesn't count
+there: a send to it works even with nothing listening. When only
+`auto`'s broadcasts fail, they are marked but the icon stays green, as
+SkyDemon on this PC still gets the positions. A host name that no longer
+resolves is left out of the menu and shows in the log only.
 [**File on VATSIM…**](routes.md#filing-on-vatsim),
 [**Plan in SimBrief…**](routes.md#planning-in-simbrief),
 [**Import latest SimBrief plan**](routes.md#importing-from-simbrief) and
@@ -103,9 +111,10 @@ meanwhile. With MSFS run as administrator, it first asks a copy that
 isn't, e.g. one you started, to quit, as that one can't reach MSFS, and
 then waits up to 30 seconds for it; a copy in a console window, without
 the tray icon, isn't asked. Any other start waits up to 3 seconds,
-usually long enough for one just quit. When a copy started by MSFS
-fails, its log says why instead of a box, unless it can write no log at
-all; a copy you start yourself shows a box.
+usually long enough for one just quit, but says at once that it is
+already running while that copy's icon is there. When a copy started by
+MSFS fails, its log says why instead of a box, unless it can write no
+log at all; a copy you start yourself shows a box.
 
 ## Start with MSFS
 
@@ -116,9 +125,11 @@ other. The options this copy was started with that differ from the
 defaults and that the settings can hold, e.g. `-udp`, are saved as
 settings first, and so are those of an entry an older version wrote,
 e.g. `-auto -udp=…`, but for those the settings have already; the
-balloon names them. `-auto`, `-console`, `-demo`, `-demo-lat`,
-`-demo-lon`, `-test-traffic`, `-quiet`, `-version` and `-finish-update`
-only make sense for one start, and are neither.
+balloon names them. Options of such an entry that can't be read, e.g.
+`-udp` without its value, with which MSFS couldn't start it anyway, are
+dropped, and the balloon and the log name them. `-auto`, `-console`,
+`-demo`, `-demo-lat`, `-demo-lon`, `-test-traffic`, `-quiet`, `-version`
+and `-finish-update` only make sense for one start, and are neither.
 
 The original `exe.xml` is backed up once to
 `exe.xml.bak-skydemonconnect`, and the file as it was before the latest
@@ -127,7 +138,10 @@ blank, is backed up as an `exe.xml` without entries. The menu item reads
 "Start with MSFS (set up differently, click to use this copy)" after
 moving the exe, for an entry with options, or while this copy's options
 aren't saved as settings: a click replaces the entry with this copy's
-and saves the options. A click on a ticked item removes the entry.
+and saves the options. A click on a ticked item removes the entry. With
+both installs, if one's `exe.xml` can't be changed, e.g. as it is
+read-only, a box says which install the click changed, whose `exe.xml`
+it couldn't change, and why.
 
 The exe's path goes into the entry as it is where `exe.xml`'s encoding,
 usually Windows-1252, holds it, as it holds e.g. ä and é. A path with
@@ -162,6 +176,12 @@ icacls D:\SkyDemonConnect /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" *S-1-5-
 That keeps you, the Administrators group and SYSTEM, and removes the
 rest. A copy you start yourself, not as administrator, loads it from any
 folder.
+
+What a copy run as administrator opens, the browser for **File on
+VATSIM…** and **Plan in SimBrief…**, the log and the settings file, it
+hands to Explorer, so that they open without administrator rights; not
+when it runs as another account than the one signed in, see below,
+whose files that one may not read: they open as that other account.
 
 If MSFS runs as administrator with another account's password, as on a
 PC where your own account isn't an administrator, that account is the
@@ -261,6 +281,13 @@ flight:
   puts the old version back; a start that ends on an error it shows, e.g.
   a port in use, doesn't count, unless five did.
 
+One not installed as SkyDemonConnect quits, e.g. as MSFS still runs or
+Windows shuts down, stays downloaded: if the check after the next start
+finds that same version, with the same `SHA256SUMS`, it is checked
+anew and installed as above, without downloading it again. If the check
+finds another version, or none newer, e.g. as the release was
+withdrawn, the download kept goes and is never installed.
+
 The new version updates the
 [plugin](routes.md#plugin-updates-and-turning-routes-off) in MSFS's
 Community folder at once, as MSFS is closed. A copy in a console window
@@ -348,7 +375,10 @@ every start, also MSFS's:
 - **Send traffic** turns the [traffic](#traffic) off and on, at once.
 - **SkyDemon routes** turns the [routes](routes.md) off and on, and
   **SkyDemon's Routes folder…** sets the folder SkyDemon saves them to,
-  as `-routes` does; empty, it is SkyDemon's own.
+  as `-routes` does; empty, it is SkyDemon's own. A path in quotes, as
+  Explorer's **Copy as path** gives it, is taken without them. A folder
+  that doesn't answer within 2 seconds, e.g. on a server switched off,
+  is taken unchecked, and the balloon says so.
 - **SimBrief user…** sets the user that
   [Import latest SimBrief plan](routes.md#importing-from-simbrief)
   fetches the plan of, and applies at once.
@@ -364,8 +394,8 @@ settings too, as `updates=unstable` or `updates=off`, and applies it at
 once. Everything else, and changes to the file by hand, apply once
 SkyDemonConnect starts again: choose **Quit** and start it, or restart
 MSFS if MSFS starts it; the balloon says so. With traffic off in the
-settings, SkyDemonConnect still asks MSFS for it, and drops it, so that
-it can turn it on without a restart.
+settings, SkyDemonConnect doesn't ask MSFS for it, but stays ready to,
+so that it can turn it on without a restart.
 
 The settings are in `%LOCALAPPDATA%\SkyDemonConnect\settings.txt`, of
 64 KB at most, one option a line as on the command line but without the
@@ -377,8 +407,9 @@ e.g. `baud=9600` without `com`, is left out, and the log says why
 (`settings:`). The SimBrief user and the openAIP key keep their own
 files, `simbrief-user.txt` and `openaip-key.txt`, in the same folder, on
 their first lines. Notepad may save them in any of its encodings, UTF-16
-and ANSI too. To go back to the defaults, delete `settings.txt`; **Open
-settings file** shows where it is.
+and ANSI too, which is read in Windows' code page, e.g. Windows-1250 on
+a Polish Windows. To go back to the defaults, delete `settings.txt`;
+**Open settings file** shows where it is.
 
 An item is greyed out when this copy was started with its option, e.g.
 "Send to a tablet (-udp given at start)": an option given goes first.
@@ -387,7 +418,8 @@ whose test traffic replaces MSFS's, and while UDP is off, as traffic
 goes over UDP only. After an update, MSFS's copy may have its options
 from an entry an older version wrote ("set in MSFS's entry: click Start
 with MSFS"): one click on **Start with MSFS** moves them into the
-settings.
+settings, and the item then reads "saved: applies at MSFS's next start"
+until MSFS starts SkyDemonConnect again.
 
 ## Options
 

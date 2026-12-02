@@ -132,14 +132,27 @@ function recording(value, reads) {
   return wrap(value, "");
 }
 
-/** An answer of SkyDemonConnect's with route, as fetch gives it. */
-function answer(route) {
-  return Promise.resolve({
-    ok: true,
-    status: 200,
-    headers: { get: () => null },
-    json: () => Promise.resolve(route),
-  });
+/**
+ * A script's fetch, which answers as SkyDemonConnect with route, and its
+ * JSON, whose parse of the answer's text is route behind a Proxy that
+ * adds the path of each key read to reads, see recording.
+ */
+function answering(route, reads) {
+  const text = JSON.stringify(route);
+  return {
+    fetch: () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        text: () => Promise.resolve(text),
+      }),
+    JSON: {
+      parse: (s, reviver) =>
+        s === text ? recording(route, reads) : JSON.parse(s, reviver),
+      stringify: JSON.stringify,
+    },
+  };
 }
 
 // Whether the timers fire: not once a script is done with, as the EFB
@@ -250,7 +263,7 @@ async function g1000Reads(route) {
             body: { appendChild: () => {} },
           },
           SimVar: simVar(Object.assign({}, values)),
-          fetch: () => answer(recording(route, reads)),
+          ...answering(route, reads),
           msfssdk: Object.assign(
             { registerPlugin: () => {}, AvionicsPlugin: class {} },
             FRAMEWORK,
@@ -260,7 +273,9 @@ async function g1000Reads(route) {
       ),
       ["SkyDemonConnectRoutePlugin"],
     );
+    // In the G1000's MFD, by its view service: see avionicsOf.
     const p = new scope.SkyDemonConnectRoutePlugin();
+    p.binder = { viewService: { open: () => null } };
     p.onInstalled();
     await settle();
     p.startedAt = 0;
@@ -330,7 +345,7 @@ async function efbReads(route) {
           },
         },
         GameState: { ingame: 3 },
-        fetch: () => answer(recording(route, reads)),
+        ...answering(route, reads),
         msfssdk: Object.assign(
           {
             DisplayComponent: class {},

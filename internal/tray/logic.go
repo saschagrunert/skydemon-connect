@@ -91,9 +91,13 @@ const IconHint = "Its icon is in the system tray (click ^ if it is hidden)."
 // Balloon texts.
 const (
 	welcomeTitle = "SkyDemonConnect is running"
-	welcomeText  = "In SkyDemon: Go Flying → Connect to X-Plane. To have MSFS start " +
-		"SkyDemonConnect, click this icon in the system tray (^ if hidden) and tick " +
-		"Start with MSFS."
+	// welcomeConnect starts the welcome; welcomeText says to tick Start
+	// with MSFS, welcomeStartsText that it is ticked.
+	welcomeConnect = "In SkyDemon: Go Flying → Connect to X-Plane."
+	welcomeText    = welcomeConnect + " To have MSFS start SkyDemonConnect, click this " +
+		"icon in the system tray (^ if hidden) and tick Start with MSFS."
+	welcomeStartsText = welcomeConnect + " MSFS starts SkyDemonConnect too: Start with MSFS " +
+		"is ticked."
 	problemTitle = "SkyDemonConnect: problem"
 	addedTitle   = "Starts with MSFS"
 	addedText    = "From the next MSFS start, MSFS launches it and it quits when MSFS closes. " +
@@ -321,27 +325,72 @@ func menu(s *menuState) []menuItem {
 // addedMessage is the balloon text after Start with MSFS added its entry,
 // with -auto alone, and saved the options this copy was started with, and
 // those of the entry it replaced, as settings, but for those skipped, as
-// the settings have others. Both are shown first, as they are, or
-// counted, with the log to see, where that leaves no room for the
-// general text, which goes then.
-func addedMessage(saved, skipped []string) string {
-	var lists, counts string
+// the settings have others, and those dropped, as they can't be read. All
+// are shown first, as they are, or counted, with the log to see, where
+// that leaves no room for the general text, which goes then.
+func addedMessage(saved SavedOptions) string {
+	var lists, counts strings.Builder
 
-	if len(saved) > 0 {
-		lists += addedSaved + strings.Join(saved, " ") + ". "
-		counts += fmt.Sprintf(addedSavedCount, len(saved))
+	for _, part := range []struct {
+		options      []string
+		start, count string
+	}{
+		{saved.Saved, addedSaved, addedSavedCount},
+		{saved.Skipped, addedSkipped, addedSkippedCount},
+		{saved.Dropped, addedDropped, addedDroppedCount},
+	} {
+		if len(part.options) > 0 {
+			lists.WriteString(part.start + strings.Join(part.options, " ") + ". ")
+			_, _ = fmt.Fprintf(&counts, part.count, len(part.options))
+		}
 	}
 
-	if len(skipped) > 0 {
-		lists += addedSkipped + strings.Join(skipped, " ") + ". "
-		counts += fmt.Sprintf(addedSkippedCount, len(skipped))
-	}
-
-	for _, text := range []string{lists + addedText, lists, counts + addedText} {
+	for _, text := range []string{
+		lists.String() + addedText, lists.String(), counts.String() + addedText,
+	} {
 		if len(text) < MaxBalloon {
 			return text
 		}
 	}
 
-	return counts
+	return counts.String()
+}
+
+// partlyLog stands in for the options of old entries left out or dropped
+// after a Start with MSFS that changed some exe.xml files only.
+const partlyLog = "The log names the options of the old entries left out or dropped."
+
+// partlySaved is what the box after a Start with MSFS that changed some
+// exe.xml files only says of saved, as addedMessage does, but in full:
+// the options saved, and those of the old entries left out or dropped
+// only if all these entries were replaced, done; else the log names them,
+// as those in a file left as it is still hold them.
+func partlySaved(saved SavedOptions, done bool) string {
+	var lists strings.Builder
+
+	parts := []struct {
+		options []string
+		start   string
+	}{
+		{saved.Saved, addedSaved},
+		{saved.Skipped, addedSkipped},
+		{saved.Dropped, addedDropped},
+	}
+
+	inLog := !done && len(saved.Skipped)+len(saved.Dropped) > 0
+	if inLog {
+		parts = parts[:1]
+	}
+
+	for _, part := range parts {
+		if len(part.options) > 0 {
+			lists.WriteString(part.start + strings.Join(part.options, " ") + ". ")
+		}
+	}
+
+	if inLog {
+		lists.WriteString(partlyLog)
+	}
+
+	return strings.TrimSpace(lists.String())
 }

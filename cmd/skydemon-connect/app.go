@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -546,9 +547,9 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 // trafficSwitch is the switch of the sim's traffic that the settings in
 // dir turn on and off while the app runs, nil without settings or with
-// -no-traffic given. With the switch, MSFS is asked for the traffic also
-// while it is off in the settings, once a second, and it is dropped: so
-// it can be turned on without a restart.
+// -no-traffic given. With the switch, the traffic is set up in each
+// session also while it is off in the settings, but only asked for while
+// on, see trafficWanted: so it can be turned on without a restart.
 func trafficSwitch(c *config, dir string) *atomic.Bool {
 	if dir == "" || c.given["no-traffic"] {
 		return nil
@@ -643,8 +644,7 @@ func destinationsOf(outs *outputs, f *feed.Feed, c *config) func() []string {
 		var lines []string
 
 		if outs.UDP != nil {
-			// Short, for the menu: without the default port.
-			t := targets.List(f.Targets()).Format(foreflight.Port)
+			t := udpText(f.Targets(), f.FailingTargets())
 			if t == "" {
 				t = "no target yet"
 			}
@@ -658,6 +658,21 @@ func destinationsOf(outs *outputs, f *feed.Feed, c *config) func() []string {
 
 		return lines
 	}
+}
+
+// udpText is the menu's list of the UDP targets to, without the default
+// port, with "(failing)" after each that is in failing. Which failures
+// also turn the icon red, feed.Feed decides, see its udpFailureLocked.
+func udpText(to, failing []netip.AddrPort) string {
+	s := make([]string, len(to))
+	for i, a := range to {
+		s[i] = targets.List{a}.Format(foreflight.Port)
+		if slices.Contains(failing, a) {
+			s[i] += " (failing)"
+		}
+	}
+
+	return strings.Join(s, ", ")
 }
 
 // gtnWarning is what the tray is to warn of the GTN's writer w, once,
@@ -768,10 +783,11 @@ func runInput(
 				quit()
 			}
 		},
-		Failed:      f.SetError,
-		Traffic:     nil,
-		Airports:    src.airports,
-		Unreachable: src.unreachable,
+		Failed:        f.SetError,
+		Traffic:       nil,
+		TrafficWanted: trafficWanted(src.trafficOn),
+		Airports:      src.airports,
+		Unreachable:   src.unreachable,
 	}
 
 	h.Traffic = trafficOf(c, src.trafficOn, f)
@@ -782,7 +798,9 @@ func runInput(
 // trafficOf is what gets the sim's traffic, nil for nothing, so that it
 // isn't asked for: -test-traffic replaces it, which only goes over UDP,
 // and -no-traffic turns it off. With sending, the settings turn it on and
-// off while it runs: it is asked for then, and dropped while off.
+// off while it runs: it is set up then, asked for only while on, see
+// trafficWanted, and an answer that comes after it was turned off is
+// dropped.
 func trafficOf(c *config, sending *atomic.Bool, f *feed.Feed) func([]position.Traffic) {
 	switch {
 	case c.testTraffic || c.spec.Empty():
@@ -800,6 +818,16 @@ func trafficOf(c *config, sending *atomic.Bool, f *feed.Feed) func([]position.Tr
 	}
 
 	return f.SetTraffic
+}
+
+// trafficWanted is whether to ask the sim for its traffic, with sending,
+// the settings' switch: nil, always, without one.
+func trafficWanted(sending *atomic.Bool) func() bool {
+	if sending == nil {
+		return nil
+	}
+
+	return sending.Load
 }
 
 // trayFailedText is what the box says when the tray icon can't be shown:

@@ -24,7 +24,7 @@ func TestUDPTargetsChange(t *testing.T) {
 	)
 
 	u := &udpTargets{
-		set: func(a []netip.AddrPort) { sets = append(sets, a) },
+		set: func(a, _ []netip.AddrPort) { sets = append(sets, a) },
 		refresh: func(fn func(context.Context)) context.CancelFunc {
 			refreshes = append(refreshes, fn)
 
@@ -72,6 +72,93 @@ func TestUDPTargetsChange(t *testing.T) {
 	}
 }
 
+// The feed is told which destinations the user named: a tablet, not
+// auto's.
+func TestUDPTargetsNamed(t *testing.T) {
+	t.Parallel()
+
+	var named [][]netip.AddrPort
+
+	u := &udpTargets{
+		set: func(_, n []netip.AddrPort) { named = append(named, n) },
+		refresh: func(func(context.Context)) context.CancelFunc {
+			return func() {}
+		},
+		l: testutil.Log(t),
+	}
+
+	tablet := netip.MustParseAddrPort("192.168.1.23:49002")
+
+	for _, list := range []string{"auto,192.168.1.23", "auto"} {
+		spec, err := targets.Parse(list, foreflight.Port)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		u.change(spec)
+	}
+
+	if len(named) != 2 || !slices.Equal(named[0], []netip.AddrPort{tablet}) || len(named[1]) != 0 {
+		t.Errorf("named %v, want %v, then none", named, tablet)
+	}
+}
+
+// A host name's address, which only the refresh finds, counts as named.
+func TestUDPTargetsNamedByRefresh(t *testing.T) {
+	t.Parallel()
+
+	var (
+		sets, named [][]netip.AddrPort
+		refreshes   []func(context.Context)
+	)
+
+	// Another port than auto's, so that the lookup adds a target.
+	spec, err := targets.Parse("auto,localhost:4000", foreflight.Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	host := netip.MustParseAddrPort("127.0.0.1:4000")
+	if !slices.Contains(spec.Resolver(testutil.Log(t)).Resolve(t.Context()), host) {
+		t.Skip("localhost doesn't resolve to 127.0.0.1 on this system")
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	u := &udpTargets{
+		set: func(a, n []netip.AddrPort) {
+			sets, named = append(sets, a), append(named, n)
+
+			// The refresh's first set is all it takes.
+			if len(sets) == 2 {
+				cancel()
+			}
+		},
+		refresh: func(fn func(context.Context)) context.CancelFunc {
+			refreshes = append(refreshes, fn)
+
+			return func() {}
+		},
+		l: testutil.Log(t),
+	}
+
+	u.change(spec)
+
+	if len(refreshes) != 1 || len(sets) != 1 || slices.Contains(sets[0], host) ||
+		len(named[0]) != 0 {
+		t.Fatalf("before the lookup: sets %v, named %v, %d refreshes", sets, named, len(refreshes))
+	}
+
+	refreshes[0](ctx)
+
+	// auto's, 127.0.0.1:49002 and the broadcasts, aren't named.
+	if len(sets) != 2 || !slices.Contains(sets[1], host) || len(sets[1]) < 2 ||
+		!slices.Equal(named[1], []netip.AddrPort{host}) {
+		t.Errorf("after the lookup: sets %v, named %v", sets, named)
+	}
+}
+
 // A setting applied again keeps sending to the host names' addresses
 // looked up before, rather than drop them until the next lookup.
 func TestUDPTargetsChangeKeepsHostNames(t *testing.T) {
@@ -92,7 +179,7 @@ func TestUDPTargetsChangeKeepsHostNames(t *testing.T) {
 	var sets [][]netip.AddrPort
 
 	u := &udpTargets{
-		set: func(a []netip.AddrPort) { sets = append(sets, a) },
+		set: func(a, _ []netip.AddrPort) { sets = append(sets, a) },
 		refresh: func(func(context.Context)) context.CancelFunc {
 			return func() {}
 		},

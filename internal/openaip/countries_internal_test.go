@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/places"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -199,6 +200,65 @@ func TestNamesWithoutAirports(t *testing.T) {
 
 	if _, retry := none.Names(t.Context(), t.Context(), testPoints()); retry != throttle.MinRetry {
 		t.Errorf("trying again in %s", retry)
+	}
+}
+
+// With fewer of the sim's airports than a whole world's, as MSFS gives
+// them in its main menu, points without one of them near have no
+// country, and the names are asked for again a minute later, also when
+// all came, until the whole list did.
+func TestNamesShortAirports(t *testing.T) {
+	t.Parallel()
+
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
+	whole := testAirports()
+
+	var (
+		lock     sync.Mutex
+		airports = whole[len(whole)-1:]
+	)
+
+	n := testNamer(lister, NewCache(t.TempDir()), testutil.Log(t))
+	n.airports = func() []position.Airport {
+		lock.Lock()
+		defer lock.Unlock()
+
+		return airports
+	}
+
+	names, retry := n.Names(t.Context(), t.Context(), testPoints())
+	if len(names) != 8 || names[0] != (route.Name{}) || retry != throttle.MinRetry ||
+		lister.calls != 0 {
+		t.Errorf("far ones only: names %+v, retry %s, %d requests", names, retry, lister.calls)
+	}
+
+	lock.Lock()
+	airports = whole[:4]
+	lock.Unlock()
+
+	if retry := check(t)(n.Names(t.Context(), t.Context(), testPoints())); retry !=
+		throttle.MinRetry {
+		t.Errorf("near ones only: trying again in %s", retry)
+	}
+
+	lock.Lock()
+	airports = whole
+	lock.Unlock()
+
+	if retry := check(t)(n.Names(t.Context(), t.Context(), testPoints())); retry != 0 {
+		t.Errorf("whole list: trying again in %s", retry)
+	}
+
+	// Also when openAIP asks to wait longer.
+	failing := &fakeLister{
+		mu: sync.Mutex{}, items: testItems(t), err: ErrAuth, calls: 0, backoff: time.Hour,
+	}
+	short := testNamer(failing, NewCache(t.TempDir()), testutil.Log(t))
+	short.airports = func() []position.Airport { return whole[:4] }
+
+	if _, retry := short.Names(t.Context(), t.Context(), testPoints()); retry !=
+		throttle.MinRetry {
+		t.Errorf("short and failing: trying again in %s", retry)
 	}
 }
 

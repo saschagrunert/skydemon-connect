@@ -213,7 +213,7 @@ func TestSet(t *testing.T) {
 		t.Fatalf("installs %v, enabled %v", installs, enabled(installs, exe))
 	}
 
-	err = installs.Set(true, exe, nil)
+	_, err = installs.Set(true, exe, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestSet(t *testing.T) {
 		t.Error("an entry for the old path counts for the moved exe")
 	}
 
-	err = installs.Set(true, moved, nil)
+	_, err = installs.Set(true, moved, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestSet(t *testing.T) {
 		t.Error("backup was overwritten")
 	}
 
-	err = installs.Set(false, "", nil)
+	_, err = installs.Set(false, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestSetDisableWithoutFiles(t *testing.T) {
 
 	installs, store, _ := setup(t)
 
-	err := installs.Set(false, "", nil)
+	_, err := installs.Set(false, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestSetNoInstall(t *testing.T) {
 		t.Fatalf("installs without MSFS folders: %v", installs)
 	}
 
-	err := installs.Set(true, `C:\x.exe`, nil)
+	_, err := installs.Set(true, `C:\x.exe`, nil)
 	if !errors.Is(err, errNoInstall) {
 		t.Errorf("expected errNoInstall without MSFS folders: %v", err)
 	}
@@ -314,6 +314,23 @@ func TestFind(t *testing.T) {
 
 	if got := Find(); len(got) != 1 || got[0] != steam {
 		t.Errorf("a relative folder must be skipped: %v", got)
+	}
+}
+
+// Name names the install of each file Find finds, and any other file by
+// its path.
+func TestName(t *testing.T) {
+	t.Parallel()
+
+	_, store, steam := setup(t)
+	other := filepath.Join(t.TempDir(), "exe.xml")
+
+	for path, want := range map[string]string{
+		store: "the Microsoft Store's MSFS", steam: "Steam's MSFS", other: other,
+	} {
+		if got := Name(path); got != want {
+			t.Errorf("%s: %q, want %q", path, got, want)
+		}
 	}
 }
 
@@ -433,7 +450,7 @@ func TestSetWrites(t *testing.T) {
 
 			target := exeOf(tc.exe, fakeShort(tc.short))
 
-			err = installs.set(true, target, tc.args)
+			_, err = installs.set(true, target, tc.args)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -490,7 +507,7 @@ func TestSetNoShortName(t *testing.T) {
 
 	target := exeOf(`C:\Users\Łukasz\SkyDemonConnect.exe`, fakeShort(""))
 
-	err = installs.set(true, target, nil)
+	_, err = installs.set(true, target, nil)
 	if !errors.Is(err, errNoShortName) {
 		t.Errorf("set: %v, want %v", err, errNoShortName)
 	}
@@ -502,7 +519,7 @@ func TestSetNoShortName(t *testing.T) {
 	// Short names off: Windows gives the path as it is.
 	target = exeOf(target.path, fakeShort(target.path))
 
-	err = installs.set(true, target, nil)
+	_, err = installs.set(true, target, nil)
 	if !errors.Is(err, errNoShortName) {
 		t.Errorf("set without short names: %v, want %v", err, errNoShortName)
 	}
@@ -517,7 +534,7 @@ func TestSetNoShortName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.set(false, target, nil)
+	_, err = installs.set(false, target, nil)
 	if err != nil || readFile(t, store) != sample {
 		t.Errorf("remove: %v", err)
 	}
@@ -606,7 +623,7 @@ func TestSetRefusesUTF16(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`, nil)
 	if !errors.Is(err, errUTF16) {
 		t.Errorf("UTF-16 exe.xml accepted: %v", err)
 	}
@@ -633,7 +650,7 @@ func TestSetReadError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`, nil)
 	if err == nil || strings.Count(err.Error(), path) != 1 ||
 		!strings.HasPrefix(err.Error(), "read "+path+": ") {
 		t.Errorf("read error not reported once, with its path: %v", err)
@@ -654,7 +671,7 @@ func TestSetLeavesNoTempFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -690,7 +707,7 @@ func TestSetBackupFailureAborts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`, nil)
 	if err == nil || !strings.Contains(err.Error(), "backup") {
 		t.Errorf("failed backup not reported: %v", err)
 	}
@@ -769,7 +786,7 @@ func TestSetPermissionError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`, nil)
 	if err == nil || strings.Count(err.Error(), store) != 1 ||
 		!strings.HasPrefix(err.Error(), "open "+store+": ") {
 		t.Errorf("permission error not reported once, with its path: %v", err)
@@ -786,7 +803,7 @@ func TestSetOwnErrorNamesFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`, nil)
 	if !errors.Is(err, errNoDocClose) || !strings.HasPrefix(err.Error(), store+": ") {
 		t.Errorf("own error without the file's path: %v", err)
 	}
@@ -804,7 +821,7 @@ func TestState(t *testing.T) {
 		t.Errorf("no files: %v", got)
 	}
 
-	err := installs.Set(true, exe, args)
+	_, err := installs.Set(true, exe, args)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -872,7 +889,7 @@ func TestSetSymlink(t *testing.T) {
 		t.Skipf("no symlinks here: %v", err)
 	}
 
-	err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -954,7 +971,7 @@ func TestBackupFirstAndPrevious(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -968,7 +985,7 @@ func TestBackupFirstAndPrevious(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(false, `C:\x.exe`, nil)
+	_, err = installs.Set(false, `C:\x.exe`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1070,7 +1087,7 @@ func TestSetBrokenSymlink(t *testing.T) {
 		t.Skipf("no symlinks here: %v", err)
 	}
 
-	err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`, nil)
 	if !errors.Is(err, errBrokenLink) {
 		t.Errorf("Set over a broken link: %v", err)
 	}
@@ -1113,9 +1130,10 @@ func TestSetRetryAfterPartialFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(true, exe, nil)
-	if !errors.Is(err, errNotFile) {
-		t.Fatalf("Set with Steam's backup a folder: %v", err)
+	done, err := installs.Set(true, exe, nil)
+	if !errors.Is(err, errNotFile) || !strings.Contains(err.Error(), steam) ||
+		!slices.Equal(done, []string{store}) {
+		t.Fatalf("Set with Steam's backup a folder: done %q, %v", done, err)
 	}
 
 	if got := installs.State(exe, nil); got != Other {
@@ -1128,9 +1146,9 @@ func TestSetRetryAfterPartialFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(true, exe, nil)
-	if err != nil {
-		t.Fatal(err)
+	done, err = installs.Set(true, exe, nil)
+	if err != nil || !slices.Equal(done, []string(installs)) {
+		t.Fatalf("done %q, %v", done, err)
 	}
 
 	if got := readFile(t, store); got != storeDoc {
@@ -1149,7 +1167,7 @@ func TestStateSkipsUnreadable(t *testing.T) {
 	installs, store, _ := setup(t)
 	exe := `C:\x.exe`
 
-	err := (Installs{store}).Set(true, exe, nil)
+	_, err := (Installs{store}).Set(true, exe, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1183,7 +1201,7 @@ func TestBackupOfNewFile(t *testing.T) {
 	installs := Installs{store}
 
 	for _, enable := range []bool{true, false} {
-		err := installs.Set(enable, `C:\x.exe`, nil)
+		_, err := installs.Set(enable, `C:\x.exe`, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1212,7 +1230,7 @@ func TestSetNoChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = installs.Set(false, "", nil)
+	_, err = installs.Set(false, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1263,7 +1281,7 @@ func TestOldEntryWithReference(t *testing.T) {
 		}
 
 		if tc.short != "" {
-			err = installs.set(true, target, nil)
+			_, err = installs.set(true, target, nil)
 
 			got := readFile(t, store)
 			if err != nil || strings.Count(got, "<Name>"+entryName+"</Name>") != 1 ||
@@ -1275,7 +1293,7 @@ func TestOldEntryWithReference(t *testing.T) {
 			continue
 		}
 
-		err = installs.set(false, target, nil)
+		_, err = installs.set(false, target, nil)
 		if err != nil || readFile(t, store) != sample || installs.state(target, nil) != Absent {
 			t.Errorf("%s: remove %v:\n%s", tc.name, err, readFile(t, store))
 		}
@@ -1293,7 +1311,7 @@ func TestStateLeavesOutRefusedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = (Installs{store}).Set(true, exe, nil)
+	_, err = (Installs{store}).Set(true, exe, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1302,7 +1320,7 @@ func TestStateLeavesOutRefusedFile(t *testing.T) {
 		t.Fatalf("with a file Set refuses: %v, want Ours", got)
 	}
 
-	err = installs.Set(false, exe, nil)
+	_, err = installs.Set(false, exe, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1339,7 +1357,7 @@ func TestDuplicateEntry(t *testing.T) {
 		t.Errorf("two entries: %v, want Other", got)
 	}
 
-	err = installs.Set(true, exe, nil)
+	_, err = installs.Set(true, exe, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1370,7 +1388,7 @@ func TestOptions(t *testing.T) {
 		// The same in both files: once.
 		{"with -udp", []string{"-udp=192.168.1.23", "-name=My Sim"}, []string{`-auto -udp=192.168.1.23 "-name=My Sim"`}},
 	} {
-		err := installs.Set(true, `C:\Moved\x.exe`, tc.args)
+		_, err := installs.Set(true, `C:\Moved\x.exe`, tc.args)
 		if err != nil {
 			t.Fatal(err)
 		}

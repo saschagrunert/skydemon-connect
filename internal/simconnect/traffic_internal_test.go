@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -434,6 +435,94 @@ func TestTrafficTickNotLive(t *testing.T) {
 
 	if want := "traffic=DLH4AB,traffic=DLH4AB DHHEL,dead,traffic=,live," +
 		"traffic=DLH4AB,traffic=DLH4AB DHHEL"; r.String() != want {
+		t.Errorf("events %q, want %q", r.String(), want)
+	}
+
+	if want := "2:2:55560 3:3:55560 4:2:55560 5:3:55560"; strings.Join(r.asks, " ") != want {
+		t.Errorf("asked %q, want %q", r.asks, want)
+	}
+}
+
+// After a request failed, turning the traffic off and on again in the
+// flight doesn't ask again: only the next flight does.
+func TestTrafficTickRequestFailsNotWanted(t *testing.T) {
+	t.Parallel()
+
+	var (
+		r      trafficRecorder
+		wanted atomic.Bool
+	)
+
+	wanted.Store(true)
+
+	c := &fakeConn{
+		requestErr: errFake,
+		onTraffic: func(_ *fakeConn, request, objectType, radius uint32) {
+			r.ask(request, objectType, radius)
+		},
+	}
+	h := r.handlers()
+	h.TrafficWanted = wanted.Load
+	d := &dispatcher{log: testutil.Log(t), h: h, connected: true}
+	now := time.Now()
+
+	trafficTick(c, d, now)
+
+	c.requestErr = nil
+
+	wanted.Store(false)
+	trafficTick(c, d, now.Add(trafficTimeout))
+	wanted.Store(true)
+	trafficTick(c, d, now.Add(2*trafficTimeout))
+
+	if len(r.asks) != 1 {
+		t.Fatalf("off and on: asked %q, want once", r.asks)
+	}
+
+	d.sim(false)
+	trafficTick(c, d, now.Add(3*trafficTimeout))
+	d.sim(true)
+	trafficTick(c, d, now.Add(4*trafficTimeout))
+
+	if len(r.asks) != 3 {
+		t.Errorf("next flight: asked %q, want twice more", r.asks)
+	}
+}
+
+// Traffic that isn't wanted isn't asked for, as while not live: what there
+// was is dropped, late answers are ignored, and once it is wanted again
+// it is asked for at once, in the same session.
+func TestTrafficTickNotWanted(t *testing.T) {
+	t.Parallel()
+
+	var (
+		r      trafficRecorder
+		wanted atomic.Bool
+	)
+
+	wanted.Store(true)
+
+	c := &fakeConn{onTraffic: func(_ *fakeConn, request, objectType, radius uint32) {
+		r.ask(request, objectType, radius)
+	}}
+	h := r.handlers()
+	h.TrafficWanted = wanted.Load
+	d := &dispatcher{log: testutil.Log(t), h: h, connected: true}
+	now := time.Now()
+
+	trafficTick(c, d, now)
+	d.trafficData(msgTraffic(firstAircraft, 7, 1, 1, trafficBlock(t, trafficFloats(), "DLH4AB")))
+
+	wanted.Store(false)
+	trafficTick(c, d, now.Add(trafficInterval))
+	trafficTick(c, d, now.Add(2*trafficInterval))
+	d.trafficData(msgTraffic(firstHelicopters, 8, 1, 1, trafficBlock(t, trafficFloats(), "LATE")))
+
+	wanted.Store(true)
+	trafficTick(c, d, now.Add(2*trafficInterval))
+	d.trafficData(msgTraffic(firstAircraft+2, 7, 1, 1, trafficBlock(t, trafficFloats(), "DLH4AB")))
+
+	if want := "traffic=DLH4AB,traffic=,traffic=DLH4AB"; r.String() != want {
 		t.Errorf("events %q, want %q", r.String(), want)
 	}
 

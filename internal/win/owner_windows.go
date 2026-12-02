@@ -108,6 +108,35 @@ func userSID() (string, error) {
 
 	defer func() { _ = token.Close() }()
 
+	return tokenUserSID(token)
+}
+
+// processUserSID is the SID of the user process pid runs as, as a
+// string.
+func processUserSID(pid uint32) (string, error) {
+	const access = 0x1000 // PROCESS_QUERY_LIMITED_INFORMATION
+
+	h, err := syscall.OpenProcess(access, false, pid)
+	if err != nil {
+		return "", fmt.Errorf("open process %d: %w", pid, err)
+	}
+
+	defer func() { _ = syscall.CloseHandle(h) }()
+
+	var token syscall.Token
+
+	err = syscall.OpenProcessToken(h, syscall.TOKEN_QUERY, &token)
+	if err != nil {
+		return "", fmt.Errorf("token of process %d: %w", pid, err)
+	}
+
+	defer func() { _ = token.Close() }()
+
+	return tokenUserSID(token)
+}
+
+// tokenUserSID is the SID of token's user, as a string.
+func tokenUserSID(token syscall.Token) (string, error) {
 	user, err := token.GetTokenUser()
 	if err != nil {
 		return "", fmt.Errorf("token user: %w", err)

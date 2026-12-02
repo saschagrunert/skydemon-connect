@@ -33,6 +33,9 @@
   // The header says this in place of an ID while an update of this
   // plugin waits for MSFS to close: a restart may come too soon for it.
   const PLUGIN_UPDATING = "updating";
+  // Set in answers to the EFB app while this plugin asks for routes, which
+  // the proof of an answer is of, as of PLUGIN_HEADER: see proofOf.
+  const G1000_HEADER = "Skydemonconnect-G1000";
   const ROUTE_URL =
     "http://127.0.0.1:49080/route?plugin=" + encodeURIComponent(PLUGIN_ID);
   // The first request comes this long after the flight has started. The EFB
@@ -228,7 +231,9 @@
 
   /**
    * The avionics a plugin runs in, told by its binder, which each fills
-   * with parts of its own, the G1000 without one too:
+   * with parts of its own, null for a binder of none of them, e.g. one an
+   * update changed: rather than load with another's FMS and loader, the
+   * plugin then leaves the routes to the EFB app. Its parts:
    * - name, as the pilot's messages call it;
    * - client, the query parameter client of its requests, by which
    *   SkyDemonConnect tells the EFB app which avionics load the routes,
@@ -250,10 +255,6 @@
    */
   function avionicsOf(binder) {
     const b = binder || {};
-    const garminLoader = (fms) =>
-      new garmin.GarminPrimaryFlightPlanRouteLoader(fms, {
-        allowRnpArApproaches: false,
-      });
     const hasGarminLoader = !!(
       garmin && garmin.GarminPrimaryFlightPlanRouteLoader
     );
@@ -283,8 +284,12 @@
     }
     if (b.uiService && b.fms && b.fms.internalFms) {
       const ui = b.uiService;
+      // The count of external navigators, 0 without: one the config
+      // doesn't tell, as of another version, counts as one.
       const fmsConfig = b.config && b.config.fms;
-      const external = !!fmsConfig && fmsConfig.externalFplSourceCount > 0;
+      const count = fmsConfig ? fmsConfig.externalFplSourceCount : undefined;
+      const known = typeof count === "number";
+      const external = !known || count > 0;
       return {
         name: "G3X Touch",
         client: "g3x",
@@ -296,10 +301,13 @@
         // whose flight plan it may fly: the EFB app sends that one the
         // routes, while the route plugin asking would stop it.
         here: !!b.fms.internalFms.isPrimary && !external,
-        why: external
-          ? "its flight plans may come from another navigator, which the " +
-            "EFB app sends the routes"
-          : "",
+        why: !known
+          ? "its config doesn't tell whether its flight plans may come " +
+            "from another navigator; the EFB app sends the routes"
+          : external
+            ? "its flight plans may come from another navigator, which the " +
+              "EFB app sends the routes"
+            : "",
         loads: !!(g3x && g3x.G3XInternalPrimaryFlightPlanRouteLoader),
         fms: (bb) => bb.fms.internalFms,
         scope: "G3X",
@@ -309,6 +317,18 @@
         elsewhere: false,
       };
     }
+    // The G1000's MFD binds its view service, which its dialog opens in,
+    // see ask, both versions, and neither the GTC's nor the G3X Touch's
+    // UI service.
+    const views = b.viewService;
+    if (views && typeof views.open === "function" && !b.uiService) {
+      return g1000Avionics();
+    }
+    return null;
+  }
+
+  /** The G1000's part: see avionicsOf. */
+  function g1000Avionics() {
     return {
       name: "G1000",
       client: "",
@@ -322,6 +342,13 @@
       ask: null,
       elsewhere: false,
     };
+  }
+
+  /** The route loader of the G1000's and the G3000's EFB routes. */
+  function garminLoader(fms) {
+    return new garmin.GarminPrimaryFlightPlanRouteLoader(fms, {
+      allowRnpArApproaches: false,
+    });
   }
 
   /**
@@ -467,9 +494,10 @@
   }
 
   /**
-   * fetch with options, not cached, as { ok, status, headers, json, text }:
+   * fetch with options, not cached, as { ok, status, headers, text, upTo }:
    * the answer fails after ms, FETCH_MS unless given, and so does reading
-   * its body with json or text, after as long again. Either aborts the request then
+   * its body with text, or upTo, see bodyUpTo, after as long again. Either
+   * aborts the request then
    * where the sim's browser engine can, so that one that hangs doesn't
    * stop the polls or keep its connection open.
    */
@@ -485,8 +513,8 @@
       ok: resp.ok,
       status: resp.status,
       headers: resp.headers,
-      json: () => within(resp.json(), ms, stop),
       text: () => within(resp.text(), ms, stop),
+      upTo: (max) => within(bodyUpTo(resp, max), ms, stop),
     }));
   }
 
@@ -512,19 +540,19 @@
 
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
-   * gives it: { route, reason }, route null for a 404, reason then why, ""
-   * for none saved yet, also from an older SkyDemonConnect, which says
-   * none. A route that can't be read throws.
+   * gives it, with its body, as text: { route, reason }, route null for a
+   * 404, reason then why, "" for none saved yet, also from an older
+   * SkyDemonConnect, which says none. A route that can't be read throws.
    */
-  async function routeOf(resp) {
+  function routeOf(resp, body) {
     if (resp.ok) {
-      return { route: await resp.json(), reason: "" };
+      return { route: JSON.parse(body), reason: "" };
     }
     let reason = "";
     try {
-      const body = await resp.json();
-      if (body && typeof body.reason === "string") {
-        reason = body.reason;
+      const why = JSON.parse(body);
+      if (why && typeof why.reason === "string") {
+        reason = why.reason;
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
@@ -553,17 +581,27 @@
   }
 
   // SkyDemonConnect writes its token here when it installs the package,
-  // and proves with each answer that it is the copy that did: with the
-  // HMAC of the nonce the request carries, keyed with the token, in this
-  // header. Another program listening on its port, e.g. while it doesn't
-  // run, can't, and its answers are refused, as are those of a
-  // SkyDemonConnect from before the token, which proves nothing, e.g. one
-  // run again after an update, which leaves the newer package alone. Left
-  // as it is, in a package SkyDemonConnect didn't install, e.g. a linked
-  // one, nothing is checked.
+  // and proves with each answer that it is the copy that did, and that the
+  // answer is as it sent it: with the HMAC, keyed with the token, of the
+  // request, with the nonce it carries, and of the answer, see proofOf, in
+  // this header. Another program listening on its port, e.g. while it
+  // doesn't run, can't, also not with a proof SkyDemonConnect gave it for
+  // the request, which is of SkyDemonConnect's answer only. Its answers are
+  // refused, as are those of a SkyDemonConnect from before the token,
+  // which proves nothing, e.g. one run again after an update, which leaves
+  // the newer package alone, and from before the proof was of the answer,
+  // whose proof is of the nonce only. Left as it is, in a package
+  // SkyDemonConnect didn't install, e.g. a linked one, nothing is checked.
   const TOKEN = "@SKYDEMON_CONNECT_TOKEN@";
   const PROOF_HEADER = "Skydemonconnect-Proof";
   const NONCE_PARAM = "nonce";
+  // A proof as SkyDemonConnect sends it: an HMAC-SHA256 in hex.
+  const PROOF_FORM = /^[0-9a-f]{64}$/;
+  // The longest body of an answer whose proof is checked, in bytes:
+  // routeserver.MaxProven, which SkyDemonConnect never exceeds, far more
+  // than a route's. Another program's longer one, which would hold up the
+  // sim while it is read and hashed, isn't.
+  const MAX_PROVEN = 262144;
   const NOT_OURS_TEXT =
     "Another program or an older SkyDemonConnect answers: routes not taken";
 
@@ -641,13 +679,82 @@
     return out;
   }
 
-  /** The bytes of ASCII text, as tokens and nonces are. */
-  function asciiBytes(s) {
+  /**
+   * The bytes of text in UTF-8, as SkyDemonConnect sends answers, and of
+   * tokens and nonces, which are ASCII. Text decoded from UTF-8 has no
+   * lone surrogate, which this would encode as a character of its own.
+   */
+  function utf8Bytes(s) {
     const out = [];
     for (let i = 0; i < s.length; i++) {
-      out.push(s.charCodeAt(i) & 0xff);
+      let c = s.charCodeAt(i);
+      // A pair of surrogates is one character above 0xffff.
+      if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length) {
+        const low = s.charCodeAt(i + 1);
+        if (low >= 0xdc00 && low < 0xe000) {
+          c = 0x10000 + ((c - 0xd800) << 10) + (low - 0xdc00);
+          i++;
+        }
+      }
+      if (c < 0x80) {
+        out.push(c);
+      } else if (c < 0x800) {
+        out.push(0xc0 | (c >>> 6), 0x80 | (c & 0x3f));
+      } else if (c < 0x10000) {
+        out.push(0xe0 | (c >>> 12), 0x80 | ((c >>> 6) & 0x3f));
+        out.push(0x80 | (c & 0x3f));
+      } else {
+        out.push(0xf0 | (c >>> 18), 0x80 | ((c >>> 12) & 0x3f));
+        out.push(0x80 | ((c >>> 6) & 0x3f), 0x80 | (c & 0x3f));
+      }
     }
     return out;
+  }
+
+  /**
+   * bytes, an array of numbers from 0 to 255, decoded from UTF-8 as text,
+   * as SkyDemonConnect sends it: a byte that starts no character, or one
+   * cut short, becomes U+FFFD.
+   */
+  function utf8Text(bytes) {
+    const units = [];
+    const more = (i) => i < bytes.length && (bytes[i] & 0xc0) === 0x80;
+    let i = 0;
+    while (i < bytes.length) {
+      const b = bytes[i];
+      let c = b;
+      let n = 1;
+      if (b >= 0xc2 && b < 0xe0 && more(i + 1)) {
+        c = ((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f);
+        n = 2;
+      } else if (b >= 0xe0 && b < 0xf0 && more(i + 1) && more(i + 2)) {
+        c = ((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6);
+        c |= bytes[i + 2] & 0x3f;
+        n = c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 0 : 3;
+      } else if (b >= 0xf0 && b < 0xf5 && more(i + 1) && more(i + 2)) {
+        c = ((b & 0x07) << 18) | ((bytes[i + 1] & 0x3f) << 12);
+        c |= ((bytes[i + 2] & 0x3f) << 6) | (bytes[i + 3] & 0x3f);
+        n = more(i + 3) && c >= 0x10000 && c <= 0x10ffff ? 4 : 0;
+      } else if (b >= 0x80) {
+        n = 0;
+      }
+      if (n === 0) {
+        c = 0xfffd;
+        n = 1;
+      }
+      i += n;
+      if (c > 0xffff) {
+        c -= 0x10000;
+        units.push(0xd800 | (c >>> 10), 0xdc00 | (c & 0x3ff));
+      } else {
+        units.push(c);
+      }
+    }
+    let text = "";
+    for (let at = 0; at < units.length; at += 4096) {
+      text += String.fromCharCode.apply(null, units.slice(at, at + 4096));
+    }
+    return text;
   }
 
   /** bytes in lowercase hex. */
@@ -655,16 +762,16 @@
     return bytes.map((b) => (b < 16 ? "0" : "") + b.toString(16)).join("");
   }
 
-  /** The HMAC-SHA256 of the ASCII text msg, keyed with key, in hex. */
+  /** The HMAC-SHA256 of the text msg, keyed with key, in hex. */
   function hmacSha256(key, msg) {
-    let k = asciiBytes(key);
+    let k = utf8Bytes(key);
     if (k.length > 64) {
       k = sha256(k);
     }
     while (k.length < 64) {
       k.push(0);
     }
-    const inner = sha256(k.map((b) => b ^ 0x36).concat(asciiBytes(msg)));
+    const inner = sha256(k.map((b) => b ^ 0x36).concat(utf8Bytes(msg)));
     return hex(sha256(k.map((b) => b ^ 0x5c).concat(inner)));
   }
 
@@ -693,33 +800,138 @@
   }
 
   /**
-   * Whether resp, as fetchWithin gives it, is SkyDemonConnect's answer to
-   * the request with nonce, see TOKEN: always without a token installed.
+   * The target of url, an http:// one, as its request names it: its path
+   * and query.
    */
-  function proven(resp, nonce) {
-    if (TOKEN === "@SKYDEMON_CONNECT_" + "TOKEN@") {
-      return true;
-    }
-    const proof = resp.headers && resp.headers.get(PROOF_HEADER);
-    return proof === hmacSha256(TOKEN, nonce);
+  function targetOf(url) {
+    return url.replace(/^[a-z]+:\/\/[^/?]*/, "");
   }
 
   /**
-   * Asks SkyDemonConnect at url, with a nonce: { resp }, its answer, ok or
-   * 404, else { e, text }, what failed and what to say, as when it doesn't
-   * answer, answers with an error or without its proof, as another
-   * program or a SkyDemonConnect from before the token does, whose
-   * answer is never read.
+   * The proof of an answer, keyed with key, as routeserver.Proof makes it:
+   * the HMAC-SHA256 of the request's method and target, the answer's
+   * status, its headers PLUGIN_HEADER and G1000_HEADER, "" without, and
+   * the SHA-256 of its body, bytes, an array, in hex, a line each.
+   */
+  function proofOf(key, method, target, resp, bytes) {
+    const lines = [method, target, String(resp.status)];
+    for (const name of [PLUGIN_HEADER, G1000_HEADER]) {
+      lines.push(resp.headers.get(name) || "");
+    }
+    lines.push(hex(sha256(bytes)));
+    return hmacSha256(key, lines.join("\n"));
+  }
+
+  /**
+   * The body of resp, a fetch's answer, as { text, bytes }, the bytes an
+   * array, or null once it is longer than max bytes. Where the sim's
+   * browser engine streams the body, it stops reading there; else it reads
+   * it whole, as text, which only an answer that told a length of at most
+   * max may be read with, see mayBeProven, and encodes it again.
+   */
+  async function bodyUpTo(resp, max) {
+    const reader =
+      resp.body && typeof resp.body.getReader === "function"
+        ? resp.body.getReader()
+        : null;
+    if (!reader) {
+      const text = await resp.text();
+      const bytes = utf8Bytes(text);
+      return bytes.length > max ? null : { text, bytes };
+    }
+    const bytes = [];
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) {
+        return { text: utf8Text(bytes), bytes };
+      }
+      if (bytes.length + chunk.value.length > max) {
+        Promise.resolve(reader.cancel()).catch(() => {});
+        return null;
+      }
+      for (let i = 0; i < chunk.value.length; i++) {
+        bytes.push(chunk.value[i]);
+      }
+    }
+  }
+
+  /** Whether no token was installed, see TOKEN: nothing is checked. */
+  function tokenless() {
+    return TOKEN === "@SKYDEMON_CONNECT_" + "TOKEN@";
+  }
+
+  /**
+   * Whether resp, as fetchWithin gives it, may be SkyDemonConnect's, so
+   * that its body is read: with a proof of the form SkyDemonConnect sends
+   * and, but for a 204, which has no body, the length of its body, at
+   * most MAX_PROVEN, as SkyDemonConnect always tells it.
+   */
+  function mayBeProven(resp) {
+    const proof = resp.headers.get(PROOF_HEADER);
+    if (!proof || !PROOF_FORM.test(proof)) {
+      return false;
+    }
+    const length = resp.headers.get("Content-Length");
+    return (
+      resp.status === 204 ||
+      (!!length && /^[0-9]+$/.test(length) && Number(length) <= MAX_PROVEN)
+    );
+  }
+
+  /**
+   * Whether resp, as fetchWithin gives it, with the bytes of its body, is
+   * SkyDemonConnect's answer, as it sent it, to the request of method to
+   * target, see TOKEN.
+   */
+  function proven(resp, bytes, method, target) {
+    return (
+      resp.headers.get(PROOF_HEADER) ===
+      proofOf(TOKEN, method, target, resp, bytes)
+    );
+  }
+
+  /**
+   * fetchWithin of url with a nonce, with options and ms, its body read as
+   * text: { resp, body, proven }, proven whether it is SkyDemonConnect's
+   * answer, as it sent it, see proven: always without a token installed.
+   * Of one that can't be, see mayBeProven, no body is read, and of one
+   * longer than MAX_PROVEN no more than that: its body is "". It fails as
+   * fetchWithin does, also as the body is read.
+   */
+  async function fetchProven(url, options, ms) {
+    const target = withNonce(url, newNonce());
+    const resp = await fetchWithin(target, options, ms);
+    if (tokenless()) {
+      return { resp, body: await resp.text(), proven: true };
+    }
+    const read = mayBeProven(resp) ? await resp.upTo(MAX_PROVEN) : null;
+    if (!read) {
+      return { resp, body: "", proven: false };
+    }
+    const method = (options && options.method) || "GET";
+    return {
+      resp,
+      body: read.text,
+      proven: proven(resp, read.bytes, method, targetOf(target)),
+    };
+  }
+
+  /**
+   * Asks SkyDemonConnect at url, with a nonce: { resp, body }, its answer,
+   * ok or 404, with its body as text, else { e, text }, what failed and
+   * what to say, as when it doesn't answer, answers with an error or
+   * without its proof, as another program or a SkyDemonConnect from
+   * before the token does, whose answer is never taken.
    */
   async function askServer(url) {
-    const nonce = newNonce();
-    let resp;
+    let asked;
     try {
-      resp = await fetchWithin(withNonce(url, nonce));
+      asked = await fetchProven(url);
     } catch (e) {
       return { e, text: NO_ANSWER_TEXT };
     }
-    if (!proven(resp, nonce)) {
+    const resp = asked.resp;
+    if (!asked.proven) {
       return {
         e: new Error(
           "HTTP " + resp.status + " without SkyDemonConnect's proof",
@@ -730,7 +942,7 @@
     if (resp.status !== 404 && !resp.ok) {
       return { e: new Error("HTTP " + resp.status), text: ERROR_ANSWER_TEXT };
     }
-    return { resp };
+    return { resp, body: asked.body };
   }
   // ---- end shared: requests ----
 
@@ -1625,7 +1837,7 @@
     plan,
     current = () => true,
     taken = () => false,
-    avionics = avionicsOf(),
+    avionics = g1000Avionics(),
   ) {
     const R = sdk.FlightPlanRouteUtils;
     checkUsers(plan);
@@ -2010,6 +2222,13 @@
   class SkyDemonConnectRoutePlugin extends sdk.AvionicsPlugin {
     onInstalled() {
       this.avionics = avionicsOf(this.binder);
+      if (!this.avionics) {
+        console.error(
+          "[SkyDemonConnect] avionics not known, plugin not run: the EFB app" +
+            " sends the routes",
+        );
+        return;
+      }
       const avionics = this.avionics.name;
       if (!this.avionics.here) {
         console.log(
@@ -2405,7 +2624,7 @@
         return POLL_MS;
       }
       const flight = this.flight;
-      const asked = await askServer(this.url);
+      const asked = await askServer(this.pollUrl());
       if (!asked.resp) {
         this.down(asked.e, asked.text);
         return RETRY_MS;
@@ -2422,7 +2641,7 @@
       // 404: no route saved yet, or why there is none.
       let answer;
       try {
-        answer = await routeOf(resp);
+        answer = routeOf(resp, asked.body);
       } catch (e) {
         console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
         return POLL_MS;
@@ -2458,6 +2677,20 @@
         }
       }
       return POLL_MS;
+    }
+
+    /**
+     * What pollOnce asks: this.url, with the route whose load failed for
+     * good, see failed, until it is saved anew or a newer one comes, so
+     * that SkyDemonConnect lets the EFB app send that one meanwhile. Not
+     * one only not offered, e.g. saved before the flight, nor one with
+     * too many points.
+     */
+    pollUrl() {
+      const failed = this.failedSave;
+      return failed && failed.loadFailed
+        ? this.url + "&failed=" + encodeURIComponent(failed.id)
+        : this.url;
     }
 
     /**
@@ -2730,7 +2963,8 @@
         message(text + ", trying again", true);
         return;
       }
-      this.failedSave = saveOf(route);
+      // The EFB app may send it meanwhile: see pollUrl.
+      this.failedSave = Object.assign(saveOf(route), { loadFailed: true });
       message(text + ": save it again", true);
     }
 

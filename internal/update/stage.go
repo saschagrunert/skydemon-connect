@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,11 @@ const (
 	// StagingName is the folder next to the exe that a zip is extracted
 	// into, until Swap moves its files in.
 	StagingName = "SkyDemonConnect-update"
+	// keptName is the folder in StagingName that keeps the download the
+	// files there were extracted from, the zip, SHA256SUMS and its
+	// signature, for a later start to check anew and take up, see
+	// Updater.resume.
+	keptName = "SkyDemonConnect-download"
 	// OldExt ends the name a file the update replaced keeps until the
 	// new version runs, e.g. SkyDemonConnect.exe.old.
 	OldExt = ".old"
@@ -110,7 +116,8 @@ func verify(data, sums []byte, name, digest string) error {
 }
 
 // extract writes the files of data, a zip, into dir, which must be there
-// and empty, and returns their names, with forward slashes, sorted. A
+// and hold none of them, and returns their names, with forward slashes,
+// sorted. A
 // zip with names Windows refuses or would mix up, links, a file ending
 // in OldExt, NewExt or DiscardExt, more files or bytes than the bounds,
 // or without ExeName and DLLName at its top, is ErrBadZip, found before
@@ -207,9 +214,7 @@ func checkEntry(f *zip.File, taken *zipname.Taken) (bool, error) {
 	switch {
 	case !zipname.Valid(name) || strings.HasSuffix(strings.ToLower(name), OldExt) ||
 		strings.HasSuffix(strings.ToLower(name), DiscardExt) ||
-		strings.HasSuffix(strings.ToLower(name), NewExt) ||
-		strings.EqualFold(strings.Split(name, "/")[0], StagingName) ||
-		strings.EqualFold(name, JournalName):
+		strings.HasSuffix(strings.ToLower(name), NewExt) || updates(name):
 		return false, fmt.Errorf("%w: entry %q", ErrBadZip, f.Name)
 	case f.FileInfo().IsDir():
 		return false, nil
@@ -220,6 +225,16 @@ func checkEntry(f *zip.File, taken *zipname.Taken) (bool, error) {
 	}
 
 	return true, nil
+}
+
+// updates reports whether name, of a zip's entry, is the update's own:
+// the journal, or in the staging folder, or in the folder that keeps the
+// download there.
+func updates(name string) bool {
+	top, _, _ := strings.Cut(name, "/")
+
+	return strings.EqualFold(name, JournalName) || strings.EqualFold(top, StagingName) ||
+		strings.EqualFold(top, keptName)
 }
 
 // extractFile writes f, checked, into dir, no larger than the zip says:
@@ -269,27 +284,72 @@ func writeSynced(p string, b []byte) error {
 	return errors.Join(err, f.Close())
 }
 
-// makeStaging makes StagingName in dir anew, empty, and returns it;
-// ErrNotWritable if dir can't take it, e.g. as it is read-only. It goes
-// before the download, so that a folder that can't take the update isn't
-// downloaded to.
-func makeStaging(dir string) (string, error) {
+// makeStaging makes StagingName in dir anew, empty, but with keep for
+// the download kept there, keptName, and returns it; ErrNotWritable if
+// dir can't take it, e.g. as it is read-only. It goes before the
+// download, so that a folder that can't take the update isn't downloaded
+// to. A staging folder before that can't be removed, e.g. as a virus
+// scanner holds one of its files, in a folder that takes a new one all
+// the same, is an error of its own, tried again later.
+func makeStaging(dir string, keep bool) (string, error) {
 	staging := filepath.Join(dir, StagingName)
 
-	err := os.RemoveAll(staging)
-	if err == nil {
-		err = os.Mkdir(staging, dirMode)
+	err := fs.ErrNotExist
+	if keep {
+		err = emptyBut(staging, keptName)
 	}
 
+	if errors.Is(err, fs.ErrNotExist) {
+		err = os.RemoveAll(staging)
+		if err == nil {
+			err = os.Mkdir(staging, dirMode)
+		}
+	}
+
+	switch {
+	case err == nil:
+		return staging, nil
+	case writable(dir):
+		return "", fmt.Errorf("staging folder %s: %w", staging, err)
+	}
+
+	return "", fmt.Errorf("%w %s: %w", ErrNotWritable, dir, err)
+}
+
+// emptyBut removes all in the folder dir but name.
+func emptyBut(dir, name string) error {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", fmt.Errorf("%w %s: %w", ErrNotWritable, dir, err)
+		return err
 	}
 
-	return staging, nil
+	var errs []error
+
+	for _, e := range entries {
+		if e.Name() != name {
+			errs = append(errs, os.RemoveAll(filepath.Join(dir, e.Name())))
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+// writable reports whether dir takes a new folder: one is made, and
+// removed again.
+func writable(dir string) bool {
+	probe, err := os.MkdirTemp(dir, StagingName+"-probe-*")
+	if err != nil {
+		return false
+	}
+
+	_ = os.Remove(probe)
+
+	return true
 }
 
 // stage extracts data, the zip, checked, into staging, as makeStaging
-// made it, and returns its files. On an error, staging is removed.
+// made it, empty but for the download kept, and returns its files. On
+// an error, staging is removed, the download too.
 func stage(data []byte, staging string) ([]string, error) {
 	files, err := extract(data, staging)
 	if err != nil {

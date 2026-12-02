@@ -36,7 +36,7 @@ func TestSetReadOnly(t *testing.T) {
 
 			start := time.Now()
 
-			err = (Installs{store}).Set(true, `C:\x.exe`, nil)
+			_, err = (Installs{store}).Set(true, `C:\x.exe`, nil)
 			if !errors.Is(err, errReadOnly) || time.Since(start) >= 100*time.Millisecond {
 				t.Errorf("after %v: %v", time.Since(start), err)
 			}
@@ -68,7 +68,7 @@ func TestStateLeavesOutReadOnly(t *testing.T) {
 
 	t.Cleanup(func() { _ = os.Chmod(steam, 0o600) })
 
-	err = (Installs{store}).Set(true, exe, nil)
+	_, err = (Installs{store}).Set(true, exe, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

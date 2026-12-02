@@ -41,6 +41,10 @@ func TestScriptsMatchServer(t *testing.T) {
 		header("PLUGIN_UPDATING", routeserver.PluginUpdating),
 		header("PROOF_HEADER", routeserver.ProofHeader),
 		header("NONCE_PARAM", routeserver.NonceParam),
+		// The proof is of it too, see proofOf.
+		header("G1000_HEADER", routeserver.G1000Header),
+		// The longest answer read, which the server never exceeds.
+		"const MAX_PROVEN = " + strconv.Itoa(routeserver.MaxProven) + ";",
 		// Replaced as installed: see Token.
 		header("TOKEN", tokenPlaceholder),
 		// Told by in two parts, which the install leaves alone.
@@ -51,6 +55,7 @@ func TestScriptsMatchServer(t *testing.T) {
 		routeScript: append([]string{
 			base + routeserver.RoutePath + "?" + routeserver.PluginParam + `=" + encodeURIComponent(PLUGIN_ID)`,
 			`"&` + routeserver.ClientParam + `="`,
+			`"&` + routeserver.FailedParam + `="`,
 			`client: "` + routeserver.ClientG3000 + `",`,
 			`client: "` + routeserver.ClientG3X + `",`,
 		}, both...),
@@ -59,7 +64,6 @@ func TestScriptsMatchServer(t *testing.T) {
 				routeserver.ClientEFB + "&" + routeserver.PluginParam + `=" +`,
 			base + routeserver.VATSIMPath + `"`,
 			base + routeserver.SimBriefPath + `"`,
-			header("G1000_HEADER", routeserver.G1000Header),
 			header("FILE_HEADER", routeserver.FileHeader),
 			// The 429's text that tells a page being opened from one
 			// opened a moment ago.

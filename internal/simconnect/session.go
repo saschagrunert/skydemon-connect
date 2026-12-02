@@ -381,23 +381,26 @@ func defineTraffic(c conn, s *sends) error {
 	return nil
 }
 
-// trafficTick asks for traffic when it is time to, while live. In the
-// menus or loading there is none: the last flight's is dropped, and the
-// next flight's asked for as it runs. A request that fails ends the
-// traffic until the session is live again, e.g. the next flight, not the
-// session: positions matter more. A broken pipe, the usual reason, ends
-// it anyway once the next data request fails.
+// trafficTick asks for traffic when it is time to, while live and wanted.
+// In the menus or loading there is none: the last flight's is dropped, and
+// the next flight's asked for as it runs; so too while it isn't wanted,
+// see Handlers.TrafficWanted, until it is again. A request that fails ends
+// the traffic until the session is live again, e.g. the next flight, not
+// the session: positions matter more. A broken pipe, the usual reason,
+// ends it anyway once the next data request fails.
 func trafficTick(c conn, d *dispatcher, now time.Time) {
 	if d.h.Traffic == nil {
 		return
 	}
 
-	if !d.live() {
+	if !d.trafficWanted() {
 		if d.traffic.reset() {
 			d.h.Traffic(nil)
 		}
 
-		d.trafficOff = false
+		if !d.live() {
+			d.trafficOff = false
+		}
 
 		return
 	}
@@ -424,6 +427,12 @@ func trafficTick(c conn, d *dispatcher, now time.Time) {
 	case changed:
 		d.h.Traffic(d.traffic.all())
 	}
+}
+
+// trafficWanted reports whether to ask for traffic: while live, and
+// wanted, see Handlers.TrafficWanted.
+func (d *dispatcher) trafficWanted() bool {
+	return d.live() && (d.h.TrafficWanted == nil || d.h.TrafficWanted())
 }
 
 // dispatch handles messages until the session ends or ctx is done. The

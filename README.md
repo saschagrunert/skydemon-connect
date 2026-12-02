@@ -178,6 +178,13 @@ in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
   a guest Wi-Fi, and without a VPN in the way. Some routers don't pass
   broadcasts to Wi-Fi: send to the tablet directly, see
   [Tablets and phones](#tablets-and-phones).
+- **The icon is red: `UDP: sending to 192.168.1.23 fails`:** the address
+  is the tablet's, or the one its host name resolved to. The tablet may
+  be off or no longer on this network, or this PC blocks what goes to it,
+  e.g. a firewall in security software or a VPN that blocks the local
+  network: allow `SkyDemonConnect.exe` there, or turn the VPN off. The
+  tray menu marks such an address `(failing)`, also the broadcasts of
+  `auto`, which don't turn the icon red.
 - **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
   administrator, a copy you start yourself can't reach it, and the icon
   turns red and says so. Tick **Start with MSFS** and restart MSFS: the

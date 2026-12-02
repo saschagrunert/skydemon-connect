@@ -196,6 +196,7 @@ func TestExtractRefused(t *testing.T) {
 		"discarded file": with(zipFile{name: "SkyDemonConnect.exe.Discard", body: "x"}),
 		"journal":        with(zipFile{name: JournalName, body: "{}"}),
 		"staging":        with(zipFile{name: StagingName + "/x", body: "x"}),
+		"kept":           with(zipFile{name: strings.ToLower(keptName) + "/SHA256SUMS", body: "x"}),
 		"link":           with(zipFile{name: "link", body: "/etc/passwd", mode: fs.ModeSymlink | 0o777}),
 		"too many":       many,
 	} {
@@ -336,7 +337,7 @@ func TestStage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := makeStaging(dir)
+	got, err := makeStaging(dir, false)
 	if err != nil || got != staging {
 		t.Fatalf("%s %v", got, err)
 	}
@@ -356,7 +357,7 @@ func TestStage(t *testing.T) {
 		t.Errorf("extracted %q %v", b, err)
 	}
 
-	_, err = makeStaging(dir)
+	_, err = makeStaging(dir, false)
 	if err == nil {
 		_, err = stage(makeZip(t, appFiles()[1:]...), staging)
 	}
@@ -375,7 +376,7 @@ func TestStage(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	write(t, filepath.Dir(file), map[string]string{"file": "x"})
 
-	_, err = makeStaging(file)
+	_, err = makeStaging(file, false)
 	if !errors.Is(err, ErrNotWritable) {
 		t.Errorf("below a file: %v, want %v", err, ErrNotWritable)
 	}
@@ -394,8 +395,74 @@ func TestStage(t *testing.T) {
 		t.Skip("the folder is writable all the same, e.g. as root or on Windows")
 	}
 
-	_, err = makeStaging(readOnly)
+	_, err = makeStaging(readOnly, false)
 	if !errors.Is(err, ErrNotWritable) {
 		t.Errorf("read-only: %v, want %v", err, ErrNotWritable)
+	}
+}
+
+// Made anew to keep the download there, the staging folder keeps it, as
+// it was, and loses all else; without one, it is made.
+func TestStageKeeps(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	staging := filepath.Join(dir, StagingName)
+
+	got, err := makeStaging(dir, true)
+	if err != nil || got != staging {
+		t.Fatalf("none before: %s %v", got, err)
+	}
+
+	write(t, staging, map[string]string{
+		ExeName: "left", "docs/a.md": "left", keptName + "/" + sumsName: "sums",
+	})
+
+	_, err = makeStaging(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := os.ReadDir(staging)
+	if err != nil || len(entries) != 1 || entries[0].Name() != keptName {
+		t.Errorf("left %v %v", entries, err)
+	}
+
+	b, err := os.ReadFile(filepath.Join(staging, keptName, sumsName))
+	if err != nil || string(b) != "sums" {
+		t.Errorf("kept %q %v", b, err)
+	}
+}
+
+// A staging folder before that can't be removed, as of a file held, in a
+// folder that is writable, is an error, but not ErrNotWritable, which
+// would stop the checks; no probe is left.
+func TestStageHeld(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	held := filepath.Join(dir, StagingName, "held")
+	write(t, held, map[string]string{"file": "x"})
+
+	// Its file can't be removed, as on Windows while a program holds it.
+	err := os.Chmod(held, 0o500) //nolint:gosec // read-only, for the test
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(held, 0o700) }) //nolint:gosec // its own again
+
+	if os.Remove(filepath.Join(held, "file")) == nil {
+		t.Skip("the file can be removed all the same, e.g. as root or on Windows")
+	}
+
+	_, err = makeStaging(dir, false)
+	if err == nil || errors.Is(err, ErrNotWritable) {
+		t.Errorf("held: %v", err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("left %v %v", entries, err)
 	}
 }

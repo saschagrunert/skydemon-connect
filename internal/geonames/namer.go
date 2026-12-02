@@ -147,7 +147,9 @@ func (n *Namer) Kept(points []route.Point) []Town {
 // done, countries are fetched until ctx is, e.g. for a newer route. A
 // route without towns fetches nothing. After a back-off, see stops, or
 // with ctx done, the rest are as kept, if they are, and the wait is
-// throttle.Retry's of the client's back-off; with ctx done it is 0.
+// throttle.Retry's of the client's back-off; with ctx done it is 0. A
+// country GeoNames has no list of, see fetch, is fetched again once its
+// wait is over, without another route.
 func (n *Namer) Names(app, ctx context.Context, points []route.Point) ([]Town, time.Duration) {
 	countries := n.countriesOf(points)
 	failed := n.updateAll(app, ctx, countries)
@@ -164,11 +166,16 @@ func (n *Namer) Names(app, ctx context.Context, points []route.Point) ([]Town, t
 	}
 
 	// Stopping, there is no one to tell, nor a reason to try again.
-	if len(failed) == 0 || ctx.Err() != nil || app.Err() != nil {
+	if ctx.Err() != nil || app.Err() != nil {
 		return towns, 0
 	}
 
-	retry := throttle.Retry(n.client.Backoff())
+	wait := n.noListWait(countries)
+	if len(failed) == 0 {
+		return towns, wait
+	}
+
+	retry := throttle.Sooner(wait, throttle.Retry(n.client.Backoff()))
 
 	using := "the places kept"
 	if !n.allKept(countries) {
@@ -197,6 +204,21 @@ func (n *Namer) retain(countries []string) {
 			delete(n.lists, country)
 		}
 	}
+}
+
+// noListWait is how long until the first of countries GeoNames had no
+// list of, see fetch, is fetched again, 0 for none.
+func (n *Namer) noListWait(countries []string) time.Duration {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	var wait time.Duration
+
+	for _, country := range countries {
+		wait = throttle.Sooner(wait, n.noList[country].Sub(n.now()))
+	}
+
+	return wait
 }
 
 // allKept reports whether the places of all countries are read.

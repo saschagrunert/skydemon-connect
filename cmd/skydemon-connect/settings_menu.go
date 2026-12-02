@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
@@ -26,8 +27,11 @@ const (
 		"or restart MSFS if MSFS starts it."
 	// noFolderText greys the items out without appDir.
 	noFolderText = "no folder for settings"
-	// fromEntryText greys out an item whose option MSFS's entry gave.
+	// fromEntryText greys out an item whose option MSFS's entry gave, and
+	// movedText one whose option Start with MSFS moved into the settings
+	// since: the item is free once MSFS starts the app anew.
 	fromEntryText = "set in MSFS's entry: click Start with MSFS"
+	movedText     = "saved: applies at MSFS's next start"
 	// udpOffText ends the tablet's prompt while the settings turn UDP off.
 	udpOffText = " UDP is off now: leave the field empty to keep it so."
 	// thisPC is where SkyDemon on this PC listens, which a tablet's
@@ -85,14 +89,16 @@ func (s *liveSettings) logReadErr(err error) {
 
 // off is why the item of the option name is greyed out, "" for none: the
 // option was given at the start, e.g. by MSFS's entry of an older
-// version, which a click on Start with MSFS moves into the settings, or
-// there is no folder for settings.
+// version, which a click on Start with MSFS moves into the settings,
+// after which it says so, or there is no folder for settings.
 func (s *liveSettings) off(name string) string {
 	switch {
 	case s.dir == "":
 		return noFolderText
 	case name == "" || !s.started.given[name]:
 		return ""
+	case s.started.auto && s.moved.Load() && s.optionsSaved():
+		return movedText
 	case s.started.auto:
 		return fromEntryText
 	}
@@ -350,8 +356,12 @@ func (s *liveSettings) routesItem(now *config) tray.Setting {
 	}
 }
 
-// folderItem is SkyDemon's Routes folder…, from the next start.
+// folderItem is SkyDemon's Routes folder…, from the next start. A folder
+// typed in quotes, as Explorer's Copy as path gives it, is taken without.
 func (s *liveSettings) folderItem(values map[string]string) tray.Setting {
+	// unchecked: the folder taken last couldn't be checked in time.
+	unchecked := false
+
 	return tray.Setting{
 		Text: "SkyDemon's Routes folder…",
 		Off:  s.off("routes"),
@@ -360,37 +370,70 @@ func (s *liveSettings) folderItem(values map[string]string) tray.Setting {
 			Prompt: "The folder SkyDemon saves its routes to, as a full path, e.g. " +
 				`D:\SkyDemon\Routes. Leave it empty for SkyDemon's own, ` +
 				`SkyDemon\Routes in Documents.`,
-			Text:  values["routes"],
-			Check: checkFolder,
+			Text: values["routes"],
+			Check: func(text string) error {
+				var err error
+
+				unchecked, err = checkFolder(unquote(text), s.isFolder, s.folderWait)
+
+				return err
+			},
 		},
 		Change: func(text string) (string, error) {
+			text = unquote(text)
+
 			err := s.save(setting{name: "routes", value: text, remove: text == ""})
 			if err != nil {
 				return "", err
 			}
 
-			where := "SkyDemon's own"
-			if text != "" {
+			// The note goes before the folder, which a balloon cuts short.
+			what, where := "SkyDemon's Routes folder: ", "SkyDemon's own"
+
+			switch {
+			case text == "":
+			case unchecked:
+				what, where = "SkyDemon's Routes folder, "+uncheckedText+": ", text
+			default:
 				where = text
 			}
 
-			return whenText("SkyDemon's Routes folder: "+where, text == s.started.routes), nil
+			return whenText(what+where, text == s.started.routes), nil
 		},
 	}
 }
 
+// uncheckedText says a routes folder couldn't be checked in time.
+const uncheckedText = "not checked as it didn't answer in time"
+
+// folderWait is how long checkFolder waits for a folder's check: one on
+// a server that doesn't answer, e.g. a share of a PC switched off, would
+// else hold the box, and with it the tray, until Windows gives up.
+const folderWait = 2 * time.Second
+
 // checkFolder says what is wrong with a routes folder typed, nil for
-// nothing: it must be a full path of a folder there, or "".
-func checkFolder(text string) error {
+// nothing: it must be a full path of a folder there, as isFolder tells,
+// or "". A folder isFolder doesn't tell of within wait is taken, and
+// reported unchecked.
+func checkFolder(text string, isFolder func(string) error, wait time.Duration) (bool, error) {
 	if text == "" {
-		return nil
+		return false, nil
 	}
 
 	if !filepath.IsAbs(text) {
-		return errNotFull
+		return false, errNotFull
 	}
 
-	return isFolder(text)
+	checked := make(chan error, 1)
+
+	go func() { checked <- isFolder(text) }()
+
+	select {
+	case err := <-checked:
+		return false, err
+	case <-time.After(wait):
+		return true, nil
+	}
 }
 
 // simbriefItem is SimBrief user…, in simbriefUserFile, which each import

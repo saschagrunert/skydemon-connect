@@ -2,6 +2,11 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # A dry run, of any branch: all but signing and publishing, which a tag
+  # would otherwise run for the first time, with the workflow as it is at
+  # the tag. Of the commit's build, named as ci's bundle names it. It
+  # never asks for the signing environment, which takes v* tags only.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,6 +21,10 @@ defaults:
 # The artifacts are kept for 30 days, as long as GitHub lets a run's
 # failed jobs be re-run, e.g. release, which needs bundle's files and
 # sign-sums' signature.
+# Any job of a run can upload or replace the run's artifacts, but no job
+# can set another's outputs: so each job gives the SHA-256 of what it
+# made as an output, and each job after it checks the artifact against
+# that, up to what release publishes.
 
 jobs:
   # Only commits on main are released, and only tags that are a version:
@@ -24,36 +33,53 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      version: ${{ steps.version.outputs.version }}
       previous: ${{ steps.previous.outputs.tag }}
     steps:
-      - env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
-            echo "::error::not a version tag: $TAG"
-            exit 1
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-      # The release before, where GitHub's notes start: the newest version
-      # tag without a pre-release before this commit, none for the first.
-      # Left to GitHub, it may take an unstable-* tag, see unstable.yml.
+      # A tag takes the grammar of internal/update's versionRE, which
+      # signsums and the app's updates parse versions with, for a release
+      # or a pre-release: v1.2.3 or v1.3.0-rc.1, of dot-separated parts of
+      # letters and digits, but neither a build's -<n>-g<commit> nor
+      # -dirty. A dry run's version is a build's, as unstable.yml takes it.
+      - id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            version=$TAG
+            re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$'
+          else
+            version=$(make -s version DESCRIBE=--long)
+            re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?-[0-9]+-g[0-9a-f]{7,40}$'
+          fi
+          if [[ ! "$version" =~ $re || "$version" == *-dirty ]]; then
+            echo "::error::not a version: $version"
+            exit 1
+          fi
+          echo "Version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'push'
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # The release before, where GitHub's notes start, see the Makefile's
+      # last-release: of the commit before this one.
       - id: previous
         run: |
-          tags=$(git tag --merged "$GITHUB_SHA^" --list 'v[0-9]*' --sort=-version:refname)
-          tag=$(grep -m1 -xE 'v[0-9]+\.[0-9]+\.[0-9]+' <<<"$tags" || true)
+          tag=$(make -s last-release AT="$GITHUB_SHA^")
           echo "Notes start at: ${tag:-the first commit}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-  # Everything ci runs for a pull request, with read-only permissions.
+  # Everything ci runs for a pull request, with read-only permissions, but
+  # the third-party tools that fetch code as they run, see ci.yml's
+  # workflow_call: so no Codecov token either.
   ci:
     needs: check
     uses: ./.github/workflows/ci.yml
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+    with:
+      release: true
 
   # The exe, built without secrets or write permissions, as is the zip:
   # the builds run go-winres, msitools and the SDK installer's contents.
@@ -61,9 +87,11 @@ jobs:
   # between it and bundle, as it did until the SignPath Foundation
   # declined: see docs/development.md.
   build:
-    needs: ci
+    needs: [check, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      exe-sha256: ${{ steps.sha.outputs.exe }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,7 +100,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: make build verify-version VERSION="$GITHUB_REF_NAME"
+      - env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: make build verify-version VERSION="$VERSION"
+      - id: sha
+        run: |
+          sha=$(sha256sum build/SkyDemonConnect.exe | cut -d ' ' -f 1)
+          echo "exe=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: exe
@@ -82,11 +116,14 @@ jobs:
 
   # The zip, of build's exe.
   bundle:
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       geonames-sha256: ${{ steps.bundle.outputs.geonames-sha256 }}
+      zip-sha256: ${{ steps.sha.outputs.zip }}
+      sums-sha256: ${{ steps.sha.outputs.sums }}
+      sbom-sha256: ${{ steps.sha.outputs.sbom }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,25 +138,35 @@ jobs:
         with:
           name: exe
           path: build
+      # The exe build made, not another of that name.
+      - env:
+          EXE_SHA256: ${{ needs.build.outputs.exe-sha256 }}
+        run: printf '%s  %s\n' "$EXE_SHA256" build/SkyDemonConnect.exe | sha256sum --check --strict
       # make -o takes the exe as it is, rather than build it anew.
       # genplaces prints the SHA-256 of the GeoNames download that
-      # places.bin.gz is made of, which the release notes give.
+      # places.bin.gz is made of, which the release notes give; its
+      # TestSummaryReleaseReads keeps that line as sed reads it. The zip's
+      # exe must hold its version, see the Makefile's verify-bundle-version:
+      # an exe that says dev would never confirm an update to it.
       - id: bundle
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
-          make bundle VERSION="$GITHUB_REF_NAME" -o build/SkyDemonConnect.exe | tee "$RUNNER_TEMP/bundle.log"
+          make bundle VERSION="$VERSION" -o build/SkyDemonConnect.exe | tee "$RUNNER_TEMP/bundle.log"
           sha=$(sed -nE 's/^genplaces: .*, SHA-256 ([0-9a-f]{64})$/\1/p' "$RUNNER_TEMP/bundle.log")
           if [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]]; then
             echo "::error::no SHA-256 of the GeoNames download in the build's log"
             exit 1
           fi
           echo "geonames-sha256=$sha" >> "$GITHUB_OUTPUT"
+          make verify-bundle-version VERSION="$VERSION"
       - run: cd build && sha256sum SkyDemonConnect-*.zip > SHA256SUMS
       # What went into the zip besides the code, as SPDX, which release
       # attests: the Go that built the exe, the MSFS SDK installer that
       # SimConnect.dll comes from, and the GeoNames download of
       # places.bin.gz, with their SHA-256 where there is one to pin.
       - env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.check.outputs.version }}
           REPO: ${{ github.repository }}
           GEONAMES_SHA256: ${{ steps.bundle.outputs.geonames-sha256 }}
         run: |
@@ -160,6 +207,15 @@ jobs:
                 {spdxElementId: "SPDXRef-app", relationshipType: "GENERATED_FROM", relatedSpdxElement: "SPDXRef-geonames"}
               ]
             }' > build/sbom.spdx.json
+      - id: sha
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          sha() { sha256sum "$1" | cut -d ' ' -f 1; }
+          zip=$(sha "build/SkyDemonConnect-$VERSION.zip")
+          sums=$(sha build/SHA256SUMS)
+          sbom=$(sha build/sbom.spdx.json)
+          printf 'zip=%s\nsums=%s\nsbom=%s\n' "$zip" "$sums" "$sbom" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -184,47 +240,26 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Signs SHA256SUMS for the app's updates, which take a release only with
-  # this signature, see docs/development.md: with the stable key, the
-  # secret UPDATE_SIGNING_KEY of the environment update-signing-stable,
-  # which only v* tags may deploy to. It gets SHA256SUMS alone and builds
-  # nothing but signsums, which signs only a SHA256SUMS of this version's
-  # zip; without the secret it fails, and nothing is released.
+  # Signs SHA256SUMS for the app's updates with the stable key, see
+  # sign.yml, which unstable.yml signs each build of main with too, so
+  # that it runs before a tag does. Not in a dry run. The key is named
+  # here, as a reusable workflow must be passed even an environment's
+  # secret: there is no repository secret of that name, and sign.yml's
+  # job takes it from its environment.
   sign-sums:
-    needs: bundle
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: update-signing-stable
+    needs: [check, bundle]
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/sign.yml
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sha256sums
-          path: sums
-      - env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: |
-          if [[ -z "$UPDATE_SIGNING_KEY" ]]; then
-            echo "::error::the environment update-signing-stable has no secret UPDATE_SIGNING_KEY: add it, see docs/development.md"
-            exit 1
-          fi
-          go run ./internal/update/signsums releases "$GITHUB_REF_NAME" sums/SHA256SUMS
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: signed-sums
-          path: |
-            sums/SHA256SUMS
-            sums/SHA256SUMS.sig
-          if-no-files-found: error
-          retention-days: 30
+    with:
+      channel: releases
+      version: ${{ needs.check.outputs.version }}
+      ref: ${{ github.sha }}
+      artifact: sha256sums
+      sums-sha256: ${{ needs.bundle.outputs.sums-sha256 }}
+    secrets:
+      UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
 
   # The SimConnect.dll in this zip, tested as ci tests its own download.
   simconnect-dll:
@@ -233,12 +268,22 @@ jobs:
     with:
       artifact: simconnect-dll
 
+  # The exe in this zip, started as ci starts the one it builds.
+  run-exe:
+    needs: bundle
+    uses: ./.github/workflows/run-exe.yml
+    with:
+      artifact: release
+      sha256: ${{ needs.bundle.outputs.zip-sha256 }}
+
   # Attests and publishes what bundle made; runs no build tools. It runs as
-  # soon as bundle and the DLL's test are done, without an approval: the
+  # soon as bundle and the tests are done, without an approval: the
   # repository's "release tags" ruleset lets only admins make, move or
-  # delete a v* tag, and check allows main's only. Keep that ruleset.
+  # delete a v* tag, and check allows main's only. Keep that ruleset. Not
+  # in a dry run.
   release:
-    needs: [check, bundle, simconnect-dll, sign-sums]
+    needs: [check, build, bundle, simconnect-dll, run-exe, sign-sums]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -254,19 +299,34 @@ jobs:
         with:
           name: signed-sums
           path: signed
-      # The signature is of this SHA256SUMS, which lists this zip.
-      - run: |
-          cmp build/SHA256SUMS signed/SHA256SUMS
+      # Each file is the one its job made, as that job's output tells, and
+      # the signature is of this SHA256SUMS, which lists this zip.
+      - env:
+          TAG: ${{ github.ref_name }}
+          EXE_SHA256: ${{ needs.build.outputs.exe-sha256 }}
+          ZIP_SHA256: ${{ needs.bundle.outputs.zip-sha256 }}
+          SUMS_SHA256: ${{ needs.bundle.outputs.sums-sha256 }}
+          SBOM_SHA256: ${{ needs.bundle.outputs.sbom-sha256 }}
+          SIG_SHA256: ${{ needs.sign-sums.outputs.sig-sha256 }}
+        run: |
+          printf '%s  %s\n' \
+            "$EXE_SHA256" build/SkyDemonConnect.exe \
+            "$ZIP_SHA256" "build/SkyDemonConnect-$TAG.zip" \
+            "$SUMS_SHA256" build/SHA256SUMS \
+            "$SUMS_SHA256" signed/SHA256SUMS \
+            "$SBOM_SHA256" build/sbom.spdx.json \
+            "$SIG_SHA256" signed/SHA256SUMS.sig |
+            sha256sum --check --strict
           cp signed/SHA256SUMS.sig build/
           (cd build && sha256sum --check --strict SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            build/SkyDemonConnect-*.zip
+            build/SkyDemonConnect-${{ github.ref_name }}.zip
             build/SkyDemonConnect.exe
       - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
-          subject-path: build/SkyDemonConnect-*.zip
+          subject-path: build/SkyDemonConnect-${{ github.ref_name }}.zip
           sbom-path: build/sbom.spdx.json
       # Only the zip is published: a bare exe lacks SimConnect.dll. Tags with
       # a hyphen (v1.0.0-rc.1) are pre-releases, also one published by
@@ -285,7 +345,7 @@ jobs:
           GEONAMES_SHA256: ${{ needs.bundle.outputs.geonames-sha256 }}
           PREVIOUS: ${{ needs.check.outputs.previous }}
         run: |
-          assets=(build/SkyDemonConnect-*.zip build/SHA256SUMS build/SHA256SUMS.sig)
+          assets=("build/SkyDemonConnect-$TAG.zip" build/SHA256SUMS build/SHA256SUMS.sig)
           draft=$(gh api "repos/$GH_REPO/releases" --paginate \
             --jq '.[] | select(.tag_name == env.TAG) | .draft')
           immutable=$(gh api "repos/$GH_REPO/releases" --paginate \

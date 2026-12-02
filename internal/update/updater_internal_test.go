@@ -306,9 +306,9 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 	})
 }
 
-// Errors are checked again sooner, and sooner still while the unstable
-// release is replaced; GitHub's rate limit is waited out; asked, an
-// error is told.
+// Errors are checked again sooner, and while the unstable release is
+// replaced, at first sooner still; GitHub's rate limit is waited out;
+// asked, an error is told.
 func TestUpdaterBackoff(t *testing.T) {
 	t.Parallel()
 
@@ -320,7 +320,13 @@ func TestUpdaterBackoff(t *testing.T) {
 			errOffline,
 			[]time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, Every, Every},
 		},
-		"busy":       {ErrBusy, []time.Duration{minBackoff, minBackoff}},
+		"busy": {
+			ErrBusy,
+			[]time.Duration{
+				15 * time.Minute, 15 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour,
+				2 * time.Hour, 4 * time.Hour, Every,
+			},
+		},
 		"rate limit": {&RateLimitError{Wait: 50 * time.Minute}, []time.Duration{50 * time.Minute}},
 		"short limit": {
 			&RateLimitError{Wait: time.Minute}, []time.Duration{minBackoff},
@@ -490,7 +496,7 @@ func TestUpdaterNotWritable(t *testing.T) {
 		src.publish(t, Releases, "v1.1.0", appFiles()...)
 
 		u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Releases})
-		u.makeStaging = func(dir string) (string, error) {
+		u.makeStaging = func(dir string, _ bool) (string, error) {
 			return "", fmt.Errorf("%w %s: %w", ErrNotWritable, dir, os.ErrPermission)
 		}
 
@@ -523,6 +529,38 @@ func TestUpdaterNotWritable(t *testing.T) {
 	})
 }
 
+// A staging folder that can't be made anew, in a folder that can be
+// written to, e.g. as a virus scanner holds a file of the one before, is
+// an error like another: tried again later, the checks go on.
+func TestUpdaterStagingHeld(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{}
+	src.publish(t, Releases, "v1.1.0", appFiles()...)
+
+	u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Releases})
+	u.makeStaging = func(dir string, _ bool) (string, error) {
+		return "", fmt.Errorf("staging folder %s: %w", dir, os.ErrPermission)
+	}
+
+	failures := 0
+
+	wait, stop := u.check(t.Context(), true, &failures)
+	if wait != minBackoff || stop || u.Off() != nil ||
+		!strings.HasPrefix(u.Notice(), "Couldn't check for updates: ") ||
+		strings.Contains(out.String(), "off until the next start") {
+		t.Errorf("wait %v, stop %v, off %v\n%s", wait, stop, u.Off(), out)
+	}
+
+	u.makeStaging = makeStaging
+
+	u.check(t.Context(), false, &failures)
+
+	if u.Staged() == nil {
+		t.Errorf("not staged once it could be\n%s", out)
+	}
+}
+
 // countingSource counts the downloads of a Source.
 type countingSource struct {
 	Source
@@ -549,12 +587,21 @@ func TestUpdaterUnstableMismatch(t *testing.T) {
 	rel.Zips[0].Size = int64(len(src.assets[rel.Zips[0].URL]))
 
 	u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Unstable})
-	failures := 3
+	failures := 1
 
 	wait, stop := u.check(t.Context(), false, &failures)
 	if wait != minBackoff || stop || u.Staged() != nil ||
 		!strings.Contains(out.String(), ErrBusy.Error()) {
 		t.Errorf("wait %v, stop %v\n%s", wait, stop, out)
+	}
+
+	// Once more and again: one whose zip never matches isn't downloaded
+	// every minBackoff for good.
+	u.check(t.Context(), false, &failures)
+
+	wait, _ = u.check(t.Context(), false, &failures)
+	if wait != 2*minBackoff {
+		t.Errorf("fourth: wait %v", wait)
 	}
 
 	// The same of a release is an error, waited out longer, as the
@@ -646,6 +693,249 @@ func TestUpdaterRemovesStaging(t *testing.T) {
 	_, err := os.Stat(filepath.Join(u.cfg.Dir, StagingName))
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("left: %v", err)
+	}
+}
+
+// keptBefore is a folder where an updater of v1.0.0 staged the newest
+// of src on channel, as a run before left it, which never installed it.
+func keptBefore(t *testing.T, src Source, channel Channel) string {
+	t.Helper()
+
+	u, out := newTest(t, "v1.0.0", src, &channelOf{ch: channel})
+	failures := 0
+
+	u.check(t.Context(), false, &failures)
+
+	if u.Staged() == nil {
+		t.Fatalf("not staged\n%s", out)
+	}
+
+	return u.cfg.Dir
+}
+
+// restarted is an updater of v1.0.0 on channel, started in dir as Run
+// starts, asking src, and how often it downloaded.
+func restarted(
+	t *testing.T,
+	dir string,
+	src Source,
+	channel Channel,
+) (*Updater, *testutil.Buffer, *int) {
+	t.Helper()
+
+	fetched := 0
+	u, out := newTest(t, "v1.0.0", &countingSource{Source: src, fetched: &fetched},
+		&channelOf{ch: channel})
+	u.cfg.Dir = dir
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	u.Run(ctx)
+
+	return u, out, &fetched
+}
+
+// keptZip is the path of the zip of version kept in dir.
+func keptZip(dir, version string) string {
+	return filepath.Join(dir, StagingName, keptName, zipPrefix+version+zipExt)
+}
+
+// The download of an update not installed is kept as a run starts, its
+// files extracted go, and nothing is staged until a check offers it
+// again: then it is taken, not downloaded again, the zip kept as it is,
+// and extracted anew. A newer one offered after it replaces it.
+func TestUpdaterKeeps(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{}
+	src.publish(t, Releases, "v1.1.0", appFiles()...)
+
+	dir := keptBefore(t, src, Releases)
+	staging := filepath.Join(dir, StagingName)
+
+	before, err := os.Stat(keptZip(dir, "v1.1.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u, out, fetched := restarted(t, dir, src, Releases)
+
+	entries, err := os.ReadDir(staging)
+	if u.Staged() != nil || *fetched != 0 || err != nil || len(entries) != 1 ||
+		entries[0].Name() != keptName {
+		t.Fatalf(
+			"at the start: staged %+v, fetched %d, left %v %v",
+			u.Staged(),
+			*fetched,
+			entries,
+			err,
+		)
+	}
+
+	failures := 0
+	u.check(t.Context(), false, &failures)
+
+	// SHA256SUMS and its signature, not the zip.
+	s := u.Staged()
+	if s == nil || s.Version.String() != "v1.1.0" || *fetched != 2 ||
+		!strings.Contains(out.String(), "SkyDemonConnect-v1.1.0.zip kept from before") {
+		t.Fatalf("staged %+v, fetched %d\n%s", s, *fetched, out)
+	}
+
+	b, err := os.ReadFile(filepath.Join(s.Dir, ExeName))
+	if err != nil || string(b) != "MZ new exe" {
+		t.Errorf("exe %q %v", b, err)
+	}
+
+	after, err := os.Stat(keptZip(dir, "v1.1.0"))
+	if err != nil || !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
+		t.Errorf("the zip kept written anew: %v", err)
+	}
+
+	// A newer one is downloaded, and kept in its place.
+	src.publish(t, Releases, "v1.2.0", appFiles()...)
+
+	u, _, fetched = restarted(t, dir, src, Releases)
+	u.check(t.Context(), false, &failures)
+
+	_, err = os.Stat(keptZip(dir, "v1.1.0"))
+	if s := u.Staged(); s == nil || s.Version.String() != "v1.2.0" || *fetched != 3 ||
+		!errors.Is(err, os.ErrNotExist) {
+		t.Errorf("newer: staged %+v, fetched %d, v1.1.0 kept %v", s, *fetched, err)
+	}
+
+	_, err = os.Stat(keptZip(dir, "v1.2.0"))
+	if err != nil {
+		t.Errorf("v1.2.0 not kept: %v", err)
+	}
+}
+
+// What is kept is installed only if a check offers it, as it was: not a
+// release deleted since, nor one GitHub no longer has as its latest, a
+// pre-release, nor a build of main replaced since, nor one whose
+// SHA256SUMS changed, or whose signature is no longer one this copy
+// takes; a zip kept that changed is downloaded again.
+func TestUpdaterKeptNotOffered(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, version, want string
+		channel             Channel
+		change              func(t *testing.T, src *fakeSource, dir string)
+		fetched             int
+		staged              bool
+	}{
+		{
+			name: "deleted", version: "v1.1.0", channel: Releases,
+			change: func(t *testing.T, src *fakeSource, _ string) {
+				t.Helper()
+				src.publish(t, Releases, "v1.0.0", appFiles()...)
+			},
+			fetched: 1,
+		},
+		{
+			// GitHub's latest is never a pre-release, see parseLatest.
+			name: "pre-release", version: "v1.1.0-rc.1", channel: Releases,
+			change: func(*testing.T, *fakeSource, string) {},
+		},
+		{
+			name: "replaced", version: "v1.0.0-1-gabcdef0", want: "v1.0.0-2-g1234567",
+			channel: Unstable,
+			change: func(t *testing.T, src *fakeSource, _ string) {
+				t.Helper()
+				src.publish(t, Unstable, "v1.0.0-2-g1234567", appFiles()...)
+			},
+			fetched: 3, staged: true,
+		},
+		{
+			name: "other sums", version: "v1.1.0", want: "v1.1.0", channel: Releases,
+			change: func(t *testing.T, src *fakeSource, _ string) {
+				t.Helper()
+				src.publish(t, Releases, "v1.1.0", appFiles()[:2]...)
+			},
+			fetched: 3, staged: true,
+		},
+		{
+			name: "zip changed", version: "v1.1.0", want: "v1.1.0", channel: Releases,
+			change: func(t *testing.T, _ *fakeSource, dir string) {
+				t.Helper()
+
+				err := os.WriteFile(keptZip(dir, "v1.1.0"), []byte("PK changed"), 0o600)
+				if err != nil {
+					t.Fatal(err)
+				}
+			},
+			fetched: 3, staged: true,
+		},
+		{
+			name: "other key", version: "v1.1.0", channel: Releases,
+			change: func(_ *testing.T, src *fakeSource, _ string) {
+				src.sign(src.releases[Releases][0], testOther())
+			},
+			fetched: 2,
+		},
+	} {
+		src := &fakeSource{}
+		src.publish(t, tc.channel, tc.version, appFiles()...)
+
+		dir := keptBefore(t, src, tc.channel)
+
+		if tc.name == "pre-release" {
+			// As GitHub's latest release, which isn't one.
+			src.releases[Releases] = nil
+		}
+
+		tc.change(t, src, dir)
+
+		u, out, fetched := restarted(t, dir, src, tc.channel)
+		failures := 0
+
+		u.check(t.Context(), false, &failures)
+
+		s := u.Staged()
+		if (s != nil) != tc.staged || (s != nil && s.Version.String() != tc.want) ||
+			*fetched != tc.fetched {
+			t.Errorf("%s: staged %+v, fetched %d\n%s", tc.name, s, *fetched, out)
+		}
+
+		if tc.staged {
+			continue
+		}
+
+		_, err := os.Stat(keptZip(dir, tc.version))
+		if tc.name != "pre-release" && !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: still kept: %v", tc.name, err)
+		}
+	}
+}
+
+// A download that can't be kept fails the check, and leaves no staging
+// folder.
+func TestUpdaterKeepFails(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{}
+	src.publish(t, Releases, "v1.1.0", appFiles()...)
+
+	u, _ := newTest(t, "v1.0.0", src, &channelOf{ch: Releases})
+	u.makeStaging = func(dir string, keep bool) (string, error) {
+		staging, err := makeStaging(dir, keep)
+		if err == nil {
+			// Where the download goes, a file.
+			write(t, staging, map[string]string{keptName: "x"})
+		}
+
+		return staging, err
+	}
+
+	failures := 0
+
+	wait, _ := u.check(t.Context(), false, &failures)
+
+	_, err := os.Stat(filepath.Join(u.cfg.Dir, StagingName))
+	if wait != minBackoff || u.Staged() != nil || !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wait %v, staged %+v, staging %v", wait, u.Staged(), err)
 	}
 }
 

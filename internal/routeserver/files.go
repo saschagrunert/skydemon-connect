@@ -2,6 +2,7 @@ package routeserver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -77,69 +79,311 @@ func (s *Server) Watch(
 
 // newestRoute is the newest route, nil without one, read again only when
 // its file, its aircraft or what the local namers name by changed: of a
-// file of several routes, the one the aircraft flies, see choose.
+// file of several routes, the one the aircraft flies, see choose. A read
+// that hangs leaves the route read before, see look.
 func (s *Server) newestRoute() *loaded {
+	s.look()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.newestLocked()
+	return s.src.route
 }
 
-// newestLocked is newestRoute, with mu held.
-func (s *Server) newestLocked() *loaded {
-	src := &s.src
-	src.lookedAt = time.Now()
+// How long a look for the newest route is waited for, see look, and when
+// one still running is logged.
+const (
+	// lookFor is how long a request, Watch or a tray action waits for a
+	// look: well within the plugins' wait for an answer, FETCH_MS, 10
+	// seconds.
+	lookFor = 2 * time.Second
+	// firstLookFor is lookFor until a look ended: before, there is no
+	// route to hand out instead, and the plugins would get none, and File
+	// on VATSIM would say that none was saved yet. Still within the
+	// plugins' wait, with room for the answer.
+	firstLookFor = 8 * time.Second
+	// slowLook is when a look still running is logged, as the routes
+	// served stay as they were until it ends.
+	slowLook = 10 * time.Second
+)
 
-	f, err := newest(s.dir)
-	if err != nil {
-		if src.err == nil || src.err.Error() != err.Error() {
-			s.log.Printf("route: %v", err)
-		}
+// looks runs the looks for the newest route one at a time, see look. Its
+// zero value is ready.
+type looks struct {
+	mu sync.Mutex
+	// running is closed once the look running ends, nil without one.
+	running chan struct{}
+	// looked: a look ended.
+	looked bool
+	// reading is what the look running reads, for the log, see read, and
+	// slow whether it was logged as slow.
+	reading string
+	slow    bool
+	// wait, first and slowAfter are lookFor, firstLookFor and slowLook,
+	// for 0; shorter in tests.
+	wait, first, slowAfter time.Duration
+}
 
-		src.clear(err, s.folderReason(err))
+// look looks for the newest route, see lookNow, on a goroutine of its
+// own, one look at a time: one running is waited for first, as it may
+// have looked before the change asked about. It waits lookFor at most,
+// firstLookFor until a look ended, also for the one before: a read that
+// hangs, e.g. of a file OneDrive is still downloading, holds up no
+// request, Watch or tray action for longer, nor anything else of the
+// server, as mu isn't held while reading. Meanwhile they get what was
+// read before, and once the look ends, what it read.
+func (s *Server) look() {
+	l := &s.looks
 
-		return nil
+	l.mu.Lock()
+
+	wait := cmp.Or(l.wait, lookFor)
+	if !l.looked {
+		wait = cmp.Or(l.first, firstLookFor)
 	}
 
-	aircraft, local := s.aircraftNow(), s.localNow()
-	changed := !f.same(src.read) || aircraft != src.aircraft || local != s.localState
+	slowAfter := cmp.Or(l.slowAfter, slowLook)
+	l.mu.Unlock()
 
-	// A load that failed is retried, less often each time.
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+
+	for {
+		l.mu.Lock()
+		running := l.running
+
+		if running == nil {
+			done := make(chan struct{})
+			l.running = done
+			l.mu.Unlock()
+
+			go func() {
+				defer close(done)
+
+				s.runLook(done, slowAfter)
+			}()
+
+			select {
+			case <-done:
+			case <-deadline.C:
+			}
+
+			return
+		}
+
+		l.mu.Unlock()
+
+		select {
+		case <-running:
+		case <-deadline.C:
+			return
+		}
+	}
+}
+
+// runLook is the look of look's goroutine, done closed once it ended: it
+// is logged once should it run longer than slowAfter, with what it reads,
+// and as it ends then, so that the log tells why the routes didn't
+// change meanwhile.
+func (s *Server) runLook(done chan struct{}, slowAfter time.Duration) {
+	l := &s.looks
+	start := time.Now()
+
+	slow := time.AfterFunc(slowAfter, func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+
+		// Ended meanwhile.
+		if l.running != done {
+			return
+		}
+
+		l.slow = true
+		s.log.Printf("route: still reading %s after %s; the route served stays as it was "+
+			"until that ends", l.reading, time.Since(start).Round(time.Second))
+	})
+
+	s.lookNow()
+	slow.Stop()
+
+	l.mu.Lock()
+	l.running, l.looked = nil, true
+	logged, what := l.slow, l.reading
+	l.slow, l.reading = false, ""
+	l.mu.Unlock()
+
+	if logged {
+		s.log.Printf("route: reading %s ended after %s", what,
+			time.Since(start).Round(time.Second))
+	}
+}
+
+// read notes what the look running reads, for the log.
+func (l *looks) read(what string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.reading = what
+}
+
+// lookNow looks for the newest route, holding mu only to take what was
+// read before and to set what it found, see saw: the folder, the files
+// and the local namers are read without it. Only look calls it, one at a
+// time, so that what was read before stays meanwhile.
+func (s *Server) lookNow() {
+	s.mu.Lock()
+	s.src.lookedAt = time.Now()
+	was, local := s.src, s.localState
+	s.mu.Unlock()
+
+	got := s.see(&was, local)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.saw(&got)
+}
+
+// sight is what a look found, see Server.see.
+type sight struct {
+	// f is the newest file, or err the folder's error.
+	f   file
+	err error
+	// hold: the file read is gone, see replaced, for less than goneFor:
+	// nothing else is read yet.
+	hold bool
+	// aircraft and local are the states of the route's aircraft and of
+	// what the local namers name by.
+	aircraft aircraftState
+	local    string
+	// changed: f, its aircraft or local changed, and retry: f is read
+	// again after a load that failed; then read is what was read.
+	changed, retry bool
+	read           readRoutes
+}
+
+// goneFor is how long the route of a file that is gone is still served,
+// while the newest file is one saved before it, see replaced: for one
+// retry of the plugins.
+const goneFor = retryLoad
+
+// see looks for the newest route, given what was read before, was, and
+// the state of what the local namers named it by then, local, and reads
+// it if needed: when its file, its aircraft or what the local namers
+// name by changed, or a load that failed is due to be retried, less
+// often each time. Without mu held.
+func (s *Server) see(was *source, local string) sight {
+	s.looks.read("SkyDemon's Routes folder " + s.dir)
+
+	f, err := newest(s.dir)
+	if holds(was, f, err) {
+		return sight{f: f, err: err, hold: true}
+	}
+
+	if err != nil {
+		return sight{f: f, err: err}
+	}
+
+	s.looks.read("the aircraft folder " + s.aircraftDir)
+
+	got := sight{f: f, aircraft: s.aircraftOf(was.route)}
+
+	s.looks.read("the files of the local names, e.g. " + WaypointsFolder(s.dir))
+	got.local = s.localNow()
+	got.changed = !f.same(was.read) || got.aircraft != was.aircraft || got.local != local
+	got.retry = !got.changed && was.err != nil && time.Since(was.loadedAt) >= was.retryIn
+
+	if got.changed || got.retry {
+		got.read = s.readRoutes(f)
+	}
+
+	return got
+}
+
+// holds reports whether the route served, as was has it, is still served
+// as its file is gone, see replaced: for goneFor since that was found.
+func holds(was *source, f file, err error) bool {
+	return replaced(was, f, err) && (was.goneAt.IsZero() || time.Since(was.goneAt) < goneFor)
+}
+
+// replaced reports whether the file of the route served, as was has it,
+// is gone, while the newest file now, f, else err, is one saved before
+// it, or none: as while SkyDemonConnect's SimBrief import replaces it,
+// for a moment, or after it was deleted. The route is then served for
+// goneFor more, before the one saved before it, so that a replaced
+// route's plugins don't get that one meanwhile.
+func replaced(was *source, f file, err error) bool {
 	switch {
-	case changed:
-		src.retryIn, s.localState = retryLoad, local
-		s.loadLocked(f, true)
-	case src.err != nil && time.Since(src.loadedAt) >= src.retryIn:
+	case was.route == nil:
+		return false
+	case err != nil:
+		if !errors.Is(err, errNoRoutes) {
+			return false
+		}
+	case f.path == was.read.path || f.mod.After(was.read.mod):
+		return false
+	}
+
+	_, statErr := os.Lstat(was.read.path)
+
+	return errors.Is(statErr, fs.ErrNotExist)
+}
+
+// saw sets what a look found, with mu held. A folder that failed is
+// logged when its error is another.
+func (s *Server) saw(got *sight) {
+	src := &s.src
+
+	if !got.hold {
+		src.goneAt = time.Time{}
+	}
+
+	switch {
+	case got.hold:
+		if src.goneAt.IsZero() {
+			src.goneAt = time.Now()
+		}
+	case got.err != nil:
+		if src.err == nil || src.err.Error() != got.err.Error() {
+			s.log.Printf("route: %v", got.err)
+		}
+
+		src.clear(got.err, s.folderReason(got.err))
+
+		return
+	case got.changed:
+		src.retryIn, s.localState = retryLoad, got.local
+		s.loadLocked(got.f, true, &got.read)
+	case got.retry:
 		src.retryIn = min(retryLoadGrows*src.retryIn, maxRetryLoad)
 
-		s.loadLocked(f, false)
+		s.loadLocked(got.f, false, &got.read)
 	}
 
 	if src.route != nil {
 		s.chooseLocked()
 	}
-
-	return src.route
 }
 
-// loadLocked loads the route of f, with mu held. An error is logged when
-// f, its aircraft or what the local namers name by changed, else,
+// loadLocked sets the routes read of f, with mu held. An error is logged
+// when f, its aircraft or what the local namers name by changed, else,
 // retried, only if it is another. A changed f that fails leaves the
 // plugins what they got before until its retry fails too: see held.
-func (s *Server) loadLocked(f file, changed bool) {
+func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 	src := &s.src
 	before := src.err
 
 	got := src.shown()
 
 	src.held = nil
-	skipped := s.readLocked(f)
-	src.aircraft = s.aircraftNow()
+
+	s.readLocked(f, read)
+	src.aircraft = read.aircraft
 	src.reason = reasonFor(f.path, src.err)
 
 	switch {
 	case src.err == nil:
-		s.logRoutes(filepath.Base(f.path), skipped)
+		s.logRoutes(filepath.Base(f.path), read.skipped)
 		s.nameLocked()
 	case changed || before.Error() != src.err.Error():
 		s.log.Printf("route: %s: %v", filepath.Base(f.path), src.err)
@@ -166,33 +410,57 @@ func (s *Server) logRoutes(name string, skipped []error) {
 	}
 }
 
-// readLocked reads the routes of f, with their local names, and sets the
-// one to serve first, see source.first, with mu held; it returns why the
-// routes left out were left out.
-func (s *Server) readLocked(f file) []error {
-	var skipped []error
+// readRoutes are the routes of a file, see load, with their local names,
+// why those left out were, the error that left out all, when they were
+// read, and the state of their aircraft then.
+type readRoutes struct {
+	routes   []*loaded
+	skipped  []error
+	err      error
+	at       time.Time
+	aircraft aircraftState
+}
 
-	src := &s.src
-	src.read, src.loadedAt = f, time.Now()
-	src.routes, skipped, src.err = load(f.path, s.aircraftDir)
-	src.route = nil
+// readRoutes reads the routes of f, with their local names, without mu
+// held: the local namers lock themselves.
+func (s *Server) readRoutes(f file) readRoutes {
+	got := readRoutes{at: time.Now()}
 
-	for i, r := range src.routes {
+	s.looks.read(f.path + " and its aircraft in " + s.aircraftDir)
+	got.routes, got.skipped, got.err = load(f.path, s.aircraftDir)
+
+	s.looks.read("the files of the local names of " + f.path)
+
+	for i, r := range got.routes {
 		r.SavedAt = f.mod.UnixMilli()
 
 		if len(s.locals) > 0 {
 			r.local = s.localNames(r.Points)
-			src.routes[i] = withNames(r, nil)
+			got.routes[i] = withNames(r, nil)
 		}
 	}
+
+	// The routes of a file share their aircraft.
+	if got.err == nil && len(got.routes) > 0 {
+		got.aircraft = s.aircraftOf(got.routes[0])
+	}
+
+	return got
+}
+
+// readLocked sets the routes read of f, and the one to serve first, see
+// source.first, with mu held.
+func (s *Server) readLocked(f file, read *readRoutes) {
+	src := &s.src
+	src.read, src.loadedAt = f, read.at
+	src.routes, src.err = read.routes, read.err
+	src.route = nil
 
 	if src.err == nil {
 		src.first(s.flight)
 		src.good, src.goodRoutes = f, src.routes
 		src.route = src.routes[src.chosen]
 	}
-
-	return skipped
 }
 
 var errNoRoutes = errors.New("no saved SkyDemon route yet")
@@ -358,12 +626,11 @@ type aircraftState struct {
 	size         int64
 }
 
-// aircraftNow is the state of the aircraft of the route read, with mu
-// held; zero for a route that holds its aircraft.
-func (s *Server) aircraftNow() aircraftState {
+// aircraftOf is the state of the aircraft of r, a route read, now; zero
+// for none, or a route that holds its aircraft.
+func (s *Server) aircraftOf(r *loaded) aircraftState {
 	var state aircraftState
 
-	r := s.src.route
 	if r == nil || !r.plan.AircraftReferred {
 		return state
 	}

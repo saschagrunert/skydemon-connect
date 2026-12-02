@@ -3,7 +3,7 @@ package routeserver
 import "time"
 
 // source is the newest route file read and the route of it served, see
-// newestLocked and choose: the server's, with its mu held.
+// look and choose: the server's, with its mu held.
 type source struct {
 	// read is the file route, or err, is from, and aircraft the state
 	// of its aircraft's file then. lookedAt is when the folder was last
@@ -44,6 +44,9 @@ type source struct {
 	// couldn't be loaded, nil otherwise: they get it until the file's
 	// first retry fails too, as SkyDemon may still have been writing it.
 	held *shown
+	// goneAt is when read, of the route served, was found gone, while the
+	// newest file was saved before it, zero otherwise: see replaced.
+	goneAt time.Time
 }
 
 // shown is the route the plugins get, nil without one, and why not: the

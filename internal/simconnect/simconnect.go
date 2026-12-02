@@ -14,8 +14,8 @@ import (
 )
 
 // Handlers receive what happens on the connection. All are called from the
-// connection goroutine, must not block, and must all be set but Traffic
-// and Airports.
+// connection goroutine and must not block. Those that say what nil does
+// may be nil; the others must be set.
 type Handlers struct {
 	// Update receives every sim frame's aircraft state.
 	Update func(position.Sample)
@@ -24,6 +24,12 @@ type Handlers struct {
 	// once a second, so about twice a second, and nil when the session
 	// ends or is no longer live. Nil: no traffic is asked for.
 	Traffic func([]position.Traffic)
+	// TrafficWanted reports whether to ask for traffic; it is called
+	// often. While it says no, nothing is asked for, as while not live,
+	// and Traffic gets nil if it had traffic. The traffic stays defined
+	// in the session, so that after a yes it is asked for at once,
+	// without a new session. Nil: always.
+	TrafficWanted func() bool
 	// Airports receives the airports of the sim's world, once a session,
 	// some seconds after it connected. Nil: they aren't asked for.
 	Airports func([]position.Airport)

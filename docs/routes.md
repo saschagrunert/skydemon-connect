@@ -57,16 +57,17 @@ Behind this are two parts:
   refused, but any program on the PC, and any MSFS package (on a `coui://`
   page), can read the route and ask to open VATSIM's form or SimBrief's
   dispatch page, the only pages SkyDemonConnect ever opens. Each answer
-  proves to the plugin and the EFB app that it is SkyDemonConnect's, by
-  the token installed with them, see [SECURITY.md](../SECURITY.md): they
-  take no routes from another program answering in its place, nor from
-  a SkyDemonConnect from before the token, which proves nothing, e.g. one
-  run again after an update, and say so; update that copy, or delete the
-  plugin's folder while MSFS and SkyDemonConnect are closed, to go back
-  to the older version. Should another program listen there first, or
-  Windows keep the port, e.g. for Hyper-V, SkyDemonConnect tries again
-  for 45 seconds, then says so in its log and a balloon at the tray
-  icon, and still takes the port once free. A route
+  proves to the plugin and the EFB app that it is SkyDemonConnect's, as it
+  sent it, by the token installed with them, see
+  [SECURITY.md](../SECURITY.md): they take no routes from another program
+  answering in its place, nor from a SkyDemonConnect from before the
+  token, which proves nothing, or from before the proof was of the whole
+  answer, e.g. one run again after an update, and say so; update that
+  copy, or delete the plugin's folder while MSFS and SkyDemonConnect are
+  closed, to go back to the older version. Should another program listen
+  there first, or Windows keep the port, e.g. for Hyper-V, SkyDemonConnect
+  tries again for 45 seconds, then says so in its log and a balloon at the
+  tray icon, and still takes the port once free. A route
   usually only names its aircraft: SkyDemonConnect then reads it from
   SkyDemon's `Aircraft` folder, the file with the same name and
   registration, and again when the aircraft is changed or added there.
@@ -202,16 +203,18 @@ A route the G1000 fails to load, e.g. as its flight plan isn't ready
 yet, or doesn't load within a minute, is tried once more by itself, as
 the MFD says, once the G1000 is done with it, after 3 minutes at most;
 should that fail too, the MFD says to save the route in SkyDemon again,
-which tries anew, even unchanged. While SkyDemonConnect doesn't answer,
-e.g. as it isn't running, runs with `-no-route` or can't listen, or
-answers with an error, the MFD says so once, after about a minute (it
-isn't answering: start it, and tick **Start with MSFS**), and again when
-it is back. When it runs without a route to hand out, as SkyDemon's
-Routes folder isn't found or can't be read, or the route saved last
-can't be read, the MFD says why, once, and the log names the folder or
-file. Without SkyDemon's own Routes folder on this PC, e.g. when you
-plan on a tablet only, the MFD says nothing and the EFB app says that
-there is no SkyDemon route on this PC yet; the log names the folder. A
+which tries anew, even unchanged; until then the EFB app offers
+[Send to avionics](#other-avionics) for it, which sends it as MSFS's own
+EFB does. While SkyDemonConnect doesn't answer, e.g. as it isn't
+running, runs with `-no-route` or can't listen, or answers with an
+error, the MFD says so once, after about a minute (it isn't answering:
+start it, and tick **Start with MSFS**), and again when it is back. When
+it runs without a route to hand out, as SkyDemon's Routes folder isn't
+found or can't be read, or the route saved last can't be read, the MFD
+says why, once, and the log names the folder or file. Without
+SkyDemon's own Routes folder on this PC, e.g. when you plan on a tablet
+only, the MFD says nothing and the EFB app says that there is no
+SkyDemon route on this PC yet; the log names the folder. A
 folder given with `-routes` that is missing is said as above. A route
 that can't be read just as it is saved, e.g. as SkyDemon is still
 writing it, is read again 3 seconds later; only should that fail too is
@@ -220,7 +223,14 @@ SimBrief say meanwhile that the route can't be read.
 
 The route last saved is the newest file by modification time, in the
 folder or the folders in it up to two levels down: deleting it hands on
-the one saved before it, as a new route.
+the one saved before it, as a new route, 3 seconds after the first
+request that finds it gone, so that a route replaced in that time, as by
+the [import from SimBrief](#importing-from-simbrief), is served next,
+never the one saved before. A read that hangs, e.g. of a file OneDrive
+is still downloading, holds up no answer for more than 2 seconds, the
+first after SkyDemonConnect starts for 8: the route read before is
+handed out until it ends. After 10 seconds the log says what it is still
+reading, and later when that ended.
 
 ## The G3000
 
@@ -260,9 +270,9 @@ plugin to use.
 In aircraft with Working Title's G3X Touch of MSFS 2024, the route goes to
 it as to the [G1000](#the-g1000), but without altitudes, unless the G3X
 Touch can fly the flight plan of another navigator, e.g. a GNS 430 or a
-GTN: the plugin then does nothing, and the [EFB app](#other-avionics)
-sends the route to the aircraft's avionics, as without the plugin. What
-differs:
+GTN, or its configuration doesn't say: the plugin then does nothing, and
+the [EFB app](#other-avionics) sends the route to the aircraft's
+avionics, as without the plugin. What differs:
 
 - The plugin runs in the first display, the only one or usually the
   PFD. That display shows what the G1000's MFD says, and it asks in the
@@ -483,14 +493,23 @@ final of a round trip, else the first.
 
 Below, it notes the block times as they happen: engine start, off blocks,
 takeoff, landing, on blocks and engine stop, in the sim's UTC, and the
-flight and block time. A flight started in the air has none for what came
-before, and one started on the runway with the engine running no engine
-start or off blocks; at parking with it running, off blocks still counts.
-An engine start after an engine stop or on blocks starts the times anew,
-for the next flight, as does a takeoff after two minutes or more on blocks
-with the engine running, off blocks then when the aircraft last moved off;
-until that takeoff, e.g. after a long hold while taxiing in, the times
-stay those of the flight before.
+flight and block time. A flight started in the air has no takeoff or
+times before it, also after a bounce or a touch and go, and one started
+on the runway with the engine running no engine start or off blocks; at
+parking with it running, off blocks still counts. Lifting off, as a
+helicopter may without taxiing, counts as moving off once the aircraft
+stayed up for 5 seconds or flew, at the lift-off, not as the sim's
+ground flag drops for a moment, e.g. as the aircraft settles. An
+aircraft without an engine, e.g. a glider, has no engine start or stop
+and no off blocks; its takeoff, landing and on blocks count as any
+aircraft's, and its takeoff is the ATD at the route's start. An engine
+start after an engine stop or on blocks starts the times anew, for the
+next flight, as does a takeoff after two minutes or more on blocks with
+the engine running, off blocks then when the aircraft last moved off or
+lifted off; until that takeoff, e.g. after a long hold while taxiing in,
+the times stay those of the flight before. As both need an engine, two
+flights of a glider in one session share one set of times, from the
+first takeoff to the last landing.
 
 The page says when SkyDemonConnect isn't answering, answers with an
 error, or another program or an older SkyDemonConnect answers in its
@@ -596,10 +615,15 @@ The page says whether and when the route was sent, with a green dot; **Send
 again** sends it once more, e.g. after the flight plan was changed in the
 avionics. In an aircraft whose G1000, G3000 or G3X Touch loads the routes,
 the app sends nothing, and says which loads them: the plugin does, the
-G1000's and the G3000's with their altitudes. The avionics get
-the route as the EFB would send it, with the airports, navaids and waypoints
-found as for the G1000, the other points as positions named as the G1000's
-user waypoints, e.g. `VRP01`, also where a Direct-To made it `VRP03` in
+G1000's and the G3000's with their altitudes. A route the plugin gave up
+on after its retry, see [the G1000](#the-g1000), the app sends with
+**Send to avionics**, not by itself, until it is saved again.
+Should the plugin not tell which avionics it runs in, e.g. after an
+update of MSFS changed them, it doesn't run, and the app sends the
+routes, as to other avionics. The avionics get the route as the EFB
+would send it, with the airports, navaids and waypoints found as for the
+G1000, the other points as positions named as the G1000's user
+waypoints, e.g. `VRP01`, also where a Direct-To made it `VRP03` in
 the G1000, the highest altitude as the cruise altitude and no altitudes
 per leg. Avionics that name their user waypoints themselves show their
 own names instead.
@@ -848,9 +872,13 @@ new plugin runs from the next start on. Until then, where its files
 changed, the MFD and the EFB app say to quit MSFS; a plugin of a version
 that didn't say so yet, as at the first update from one, says to restart
 MSFS instead. If MSFS still runs an older plugin once the new one is
-installed, they say to restart MSFS. If you quit SkyDemonConnect while
-MSFS runs, or the update fails 10 times (the log says so), the update
-waits until SkyDemonConnect next runs and MSFS is closed or closes.
+installed, they say to restart MSFS. A plugin from before the proof was
+of the whole answer, of a pre-release, says instead that another program
+or an older SkyDemonConnect answers, and takes no routes, until MSFS
+restarts with the new one; the log says to restart MSFS. If you quit
+SkyDemonConnect while MSFS runs, or the update fails 10 times (the log
+says so), the update waits until SkyDemonConnect next runs and MSFS is
+closed or closes.
 
 A plugin of a newer SkyDemonConnect, e.g. of another copy sharing the
 packages folder, is left alone: a pre-release, e.g. `v1.3.0-rc.1`, is

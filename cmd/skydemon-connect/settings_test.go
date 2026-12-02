@@ -222,14 +222,16 @@ func TestSetLine(t *testing.T) {
 }
 
 // An old exe.xml entry's options that the settings can hold: not local
-// ones, nor those at their default.
+// ones, nor those at their default. Those that can't be read are
+// dropped, as the line has them, with why; the others are read all the
+// same, also with a value of their own.
 func TestEntryOptions(t *testing.T) {
 	t.Parallel()
 
-	got, err := entryOptions(`-auto -udp=127.0.0.1,192.168.1.23 "-name=My Sim" -console ` +
-		`-baud=115200 -no-traffic`)
-	if err != nil {
-		t.Fatal(err)
+	got, dropped, err := entryOptions(`-auto -udp=127.0.0.1,192.168.1.23 "-name=My Sim" ` +
+		`-console -baud=115200 -no-traffic`)
+	if err != nil || dropped != nil {
+		t.Fatal(dropped, err)
 	}
 
 	want := []setting{
@@ -241,9 +243,26 @@ func TestEntryOptions(t *testing.T) {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 
-	_, err = entryOptions("-auto -nope")
-	if !errors.Is(err, errUnknown) {
-		t.Errorf("unknown option: %v", err)
+	for _, tc := range []struct {
+		line    string
+		want    []setting
+		dropped []string
+		err     error
+	}{
+		{"-auto -nope", nil, []string{"-nope"}, errUnknown},
+		{"-auto -udp", nil, []string{"-udp"}, errNoValue},
+		{
+			"-auto -nope -udp 192.168.1.9 -baud fast stray -no-traffic",
+			[]setting{{name: "no-traffic", value: "true"}, {name: "udp", value: "192.168.1.9"}},
+			[]string{"-nope", "-baud fast", "stray"},
+			errNotOption,
+		},
+	} {
+		got, dropped, err := entryOptions(tc.line)
+		if !slices.Equal(got, tc.want) || !slices.Equal(dropped, tc.dropped) ||
+			!errors.Is(err, tc.err) {
+			t.Errorf("%q: %+v, dropped %q, %v", tc.line, got, dropped, err)
+		}
 	}
 }
 
@@ -688,6 +707,59 @@ func TestSettingsNextStart(t *testing.T) {
 	if len(s.udp) != 0 || len(s.traffic) != 0 {
 		t.Errorf("applied at once: %q %v", s.udp, s.traffic)
 	}
+
+	// In quotes, as Explorer's Copy as path gives it: taken without.
+	quoted := ` "` + dir + `" `
+
+	if msg := change(t, s.liveSettings, "SkyDemon's Routes folder", quoted); msg !=
+		"SkyDemon's Routes folder: "+dir+". "+restartText {
+		t.Errorf("quoted: %q", msg)
+	}
+
+	if values, _, _ := readSettings(s.dir); values["routes"] != dir {
+		t.Errorf("quoted, saved: %q", values["routes"])
+	}
+}
+
+// A routes folder whose check doesn't answer in time, e.g. on a server
+// switched off, is taken, and said to be unchecked, rather than hold the
+// box and the tray; one that answers is checked.
+func TestSettingsFolderUnchecked(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+	s.folderWait = time.Millisecond
+
+	answer := make(chan error)
+	s.isFolder = func(string) error { return <-answer }
+
+	t.Cleanup(func() { close(answer) })
+
+	// A full path on Windows too, as \\server\Routes is.
+	offline := filepath.Join(t.TempDir(), "Routes")
+
+	if msg := change(t, s.liveSettings, "SkyDemon's Routes folder", offline); msg !=
+		"SkyDemon's Routes folder, "+uncheckedText+": "+offline+". "+restartText {
+		t.Errorf("unchecked: %q", msg)
+	}
+
+	if values, _, _ := readSettings(s.dir); values["routes"] != offline {
+		t.Errorf("saved %q", values["routes"])
+	}
+
+	// A folder too long for the balloon is cut short, not the note.
+	long := filepath.Join(t.TempDir(), strings.Repeat("Routes", 40))
+
+	if msg := change(t, s.liveSettings, "SkyDemon's Routes folder", long); !strings.HasPrefix(
+		msg, "SkyDemon's Routes folder, "+uncheckedText+": ") || !strings.HasSuffix(msg,
+		"…. "+restartText) {
+		t.Errorf("long, unchecked: %q", msg)
+	}
+
+	unchecked, err := checkFolder(offline, func(string) error { return errNotFolder }, time.Hour)
+	if unchecked || !errors.Is(err, errNotFolder) {
+		t.Errorf("answered: unchecked %v, %v", unchecked, err)
+	}
 }
 
 // The SimBrief user and the openAIP key go to their own files, which are
@@ -835,6 +907,46 @@ func TestSettingsOff(t *testing.T) {
 		}
 	}
 
+	// Once a click on Start with MSFS moved the entry's options into the
+	// settings, and replaced the entry, the item says so, rather than to
+	// click again, which would remove the entry; until they are gone from
+	// the settings. Saved, but with the entry not replaced, e.g. as
+	// exe.xml couldn't be changed, it still says to click.
+	moved := newTestSettings(t, "-auto", "-udp", "192.168.1.23")
+
+	_, err := moved.saveOptions(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := item(t, moved.liveSettings, "Send to a tablet").Off; got != fromEntryText {
+		t.Errorf("saved, entry not replaced: %q, want %q", got, fromEntryText)
+	}
+
+	moved.optionsMoved(true)
+
+	if got := item(t, moved.liveSettings, "Send to a tablet").Off; got != movedText {
+		t.Errorf("moved: %q, want %q", got, movedText)
+	}
+
+	// Unticked again: the entry is gone, and with it what moved.
+	moved.optionsMoved(false)
+
+	if got := item(t, moved.liveSettings, "Send to a tablet").Off; got != fromEntryText {
+		t.Errorf("moved, then removed: %q, want %q", got, fromEntryText)
+	}
+
+	moved.optionsMoved(true)
+
+	err = removeAppFile(moved.dir, settingsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := item(t, moved.liveSettings, "Send to a tablet").Off; got != fromEntryText {
+		t.Errorf("moved, then gone: %q, want %q", got, fromEntryText)
+	}
+
 	none := newLiveSettings(flags(t), "", testutil.Log(t))
 	for _, it := range none.items() {
 		if it.Off != noFolderText {
@@ -857,7 +969,7 @@ func TestSaveOptions(t *testing.T) {
 
 	change(t, s.liveSettings, "SkyDemon routes", "")
 
-	saved, skipped, err := s.saveOptions([]string{
+	got, err := s.saveOptions([]string{
 		"-auto -udp=127.0.0.1,192.168.1.23 -name=Old -no-route=false -console",
 		"-auto -udp=192.168.1.9 -no-route -name=\"My Sim\"",
 	})
@@ -866,12 +978,13 @@ func TestSaveOptions(t *testing.T) {
 	}
 
 	want := []string{"name=My Sim", "no-traffic=true", "udp=127.0.0.1,192.168.1.23"}
-	if !slices.Equal(saved, want) {
-		t.Errorf("saved %q, want %q", saved, want)
+	if !slices.Equal(got.Saved, want) {
+		t.Errorf("saved %q, want %q", got.Saved, want)
 	}
 
-	if want := []string{"name=Old", "udp=192.168.1.9"}; !slices.Equal(skipped, want) {
-		t.Errorf("left out %q, want %q", skipped, want)
+	if want := []string{"name=Old", "udp=192.168.1.9"}; !slices.Equal(got.Skipped, want) ||
+		got.Dropped != nil {
+		t.Errorf("left out %q, want %q; dropped %q", got.Skipped, want, got.Dropped)
 	}
 
 	values, _, _ := readSettings(s.dir)
@@ -881,9 +994,9 @@ func TestSaveOptions(t *testing.T) {
 	}
 
 	// Saved already: nothing more.
-	saved, skipped, err = s.saveOptions(nil)
-	if err != nil || saved != nil || skipped != nil {
-		t.Errorf("again: %q, %q, %v", saved, skipped, err)
+	got, err = s.saveOptions(nil)
+	if err != nil || got.Saved != nil || got.Skipped != nil {
+		t.Errorf("again: %+v, %v", got, err)
 	}
 
 	if !newTestSettings(t).optionsSaved() {
@@ -891,20 +1004,31 @@ func TestSaveOptions(t *testing.T) {
 	}
 }
 
-// An entry whose options can't be read saves nothing, and is an error,
-// so that exe.xml stays as it is.
+// The options of an entry that can't be read are dropped, named and
+// logged, and the others saved, so that the entry, which MSFS can't start
+// the app with, can be replaced, and then removed.
 func TestSaveOptionsUnreadable(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t, "-name", "My Sim")
 
-	_, _, err := s.saveOptions([]string{"-auto -udp=192.168.1.9", "-auto -nope"})
-	if !errors.Is(err, errEntry) || !strings.Contains(err.Error(), "-auto -nope") {
-		t.Errorf("error %v", err)
+	var logs *testutil.Buffer
+
+	s.l, logs = testutil.Logger()
+
+	got, err := s.saveOptions([]string{"-auto -udp=192.168.1.9", "-auto -nope -no-route -udp"})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if got := s.file(t, settingsFile); got != "" {
-		t.Errorf("saved %q", got)
+	if want := []string{"name=My Sim", "udp=192.168.1.9", "no-route=true"}; !slices.Equal(
+		got.Saved, want) || !slices.Equal(got.Dropped, []string{"-nope", "-udp"}) {
+		t.Errorf("saved %q, want %q; dropped %q", got.Saved, want, got.Dropped)
+	}
+
+	if !strings.Contains(logs.String(), `the old entry "-auto -nope -no-route -udp": `+
+		"dropped what can't be read: -nope -udp (") {
+		t.Errorf("log %q", logs)
 	}
 }
 

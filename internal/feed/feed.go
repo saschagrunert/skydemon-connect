@@ -20,6 +20,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/report"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
+	"github.com/saschagrunert/skydemon-connect/internal/targets"
 )
 
 // RateHz is the update rate. Real GPS receivers send 1-10 fixes a second; 30
@@ -71,14 +72,28 @@ const (
 )
 
 // What the tray says about failing UDP output; the details go to the log.
-// Each fits MaxErrLen.
+// Each fits MaxErrLen, as does namedFail's.
 const (
-	udpFailsText  = "UDP: sending to every target fails, see the log"
-	noTargetsText = "UDP: no target host name resolves, see the log"
+	udpFailsText   = "UDP: sending to every target fails, see the log"
+	namedFailsText = "UDP: sending to the targets you named fails, see the log"
+	noTargetsText  = "UDP: no target host name resolves, see the log"
 )
 
 // errNoTargets is logged while no UDP target resolves.
 var errNoTargets = errors.New("no target resolves")
+
+// namedFail is what the tray says while sending fails to named, the
+// targets the user named other than loopback: it lists them, without the
+// default port, where they fit MaxErrLen.
+func namedFail(named []netip.AddrPort) string {
+	msg := "UDP: sending to " + targets.List(named).Format(foreflight.Port) +
+		" fails, see the log"
+	if len(msg) > MaxErrLen {
+		return namedFailsText
+	}
+
+	return msg
+}
 
 // serialFails is what the tray says about a failing COM port, named name.
 func serialFails(name string) string {
@@ -202,6 +217,8 @@ type Feed struct {
 	same    int
 	frames  frameRate
 	targets []netip.AddrPort
+	// named are the targets the user named, see SetTargets.
+	named []netip.AddrPort
 	// keys are the Reporter keys of targets, see udpKey, made once, not
 	// for every send.
 	keys []string
@@ -405,8 +422,28 @@ func (f *Feed) Targets() []netip.AddrPort {
 	return slices.Clone(f.targets)
 }
 
+// FailingTargets returns the UDP destinations that sending to counts as
+// failing, see outputSettle.
+func (f *Feed) FailingTargets() []netip.AddrPort {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var failing []netip.AddrPort
+
+	for i, t := range f.targets {
+		if f.errs.Failing(f.keys[i]) {
+			failing = append(failing, t)
+		}
+	}
+
+	return failing
+}
+
 // SetTargets replaces the UDP destinations, e.g. after a network change.
-func (f *Feed) SetTargets(t []netip.AddrPort) {
+// named are those of t the user named, e.g. a tablet, rather than auto
+// added, see targets.Resolver.Named: UDP fails while sending to every one
+// of them fails, see udpFailureLocked.
+func (f *Feed) SetTargets(t, named []netip.AddrPort) {
 	f.mu.Lock()
 
 	// A target that comes back later and fails the same way is news.
@@ -418,7 +455,7 @@ func (f *Feed) SetTargets(t []netip.AddrPort) {
 		}
 	}
 
-	f.targets, f.keys = t, make([]string, len(t))
+	f.targets, f.named, f.keys = t, named, make([]string, len(t))
 	for i, to := range t {
 		f.keys[i] = udpKey(to)
 	}
@@ -434,9 +471,18 @@ func (f *Feed) Status() Status {
 	now := time.Now()
 	st := f.stateLocked(now)
 
+	// Only the UI asks whether an output fails: the positions go out
+	// either way, see stateLocked.
+	why := f.err
+	if st.kind == Sending {
+		if w := f.outputFailureLocked(); w != outputsWork {
+			st.kind, why = Failed, f.outputTextLocked(w)
+		}
+	}
+
 	return Status{
 		Sample:    st.sample,
-		Err:       st.why,
+		Err:       why,
 		Kind:      st.kind,
 		FrameRate: f.frames.at(now),
 		Connected: f.connected,
@@ -654,15 +700,15 @@ func (f *Feed) report(key string, gen uint64, err error) {
 
 // state is what the feed does at one moment.
 type state struct {
-	why    string // for Failed
 	sample position.Sample
 	kind   Kind
 	send   bool
 }
 
 // stateLocked is the one place that decides what the feed does: the sample
-// at now, whether to send it and the Kind the UI shows. Positions are also
-// sent while an output fails, so that it is retried.
+// at now, whether to send it and the Kind the UI shows, Sending also while
+// an output fails, which Status tells: the positions are sent then too,
+// so that it is retried, and each send needn't ask.
 func (f *Feed) stateLocked(now time.Time) state {
 	st := state{sample: f.sample, kind: Sending, send: f.err == "" && f.have && f.live}
 	if f.same >= staleFrames || now.Sub(f.moved) > staleAfter {
@@ -671,14 +717,9 @@ func (f *Feed) stateLocked(now time.Time) state {
 
 	switch {
 	case f.err != "":
-		st.kind, st.why = Failed, f.err
+		st.kind = Failed
 	case !st.send:
 		st.kind = Waiting
-	default:
-		st.why = f.outputFailureLocked()
-		if st.why != "" {
-			st.kind = Failed
-		}
 	}
 
 	return st
@@ -700,28 +741,99 @@ func (f *Feed) toSendLocked(now time.Time) (position.Sample, bool) {
 	return s, st.send
 }
 
-// outputFailureLocked is what the UI says about a failing output, "" while
-// they work: UDP fails while every target counts as failing, or while
-// there is none and no serial output either.
-func (f *Feed) outputFailureLocked() string {
+// outputFailure is which output fails, see outputFailureLocked.
+type outputFailure int
+
+const (
+	outputsWork outputFailure = iota
+	// failNoTargets: there is no UDP target, and no serial output.
+	failNoTargets
+	// failUDP: sending to every UDP target fails.
+	failUDP
+	// failNamed: sending to every target the user named other than
+	// loopback fails, see udpFailureLocked.
+	failNamed
+	// failSerial: writing to the COM port fails.
+	failSerial
+)
+
+// outputFailureLocked is the output that fails, outputsWork while they
+// work: UDP fails as udpFailureLocked tells, or while there is no target
+// and no serial output either. Only Status asks.
+func (f *Feed) outputFailureLocked() outputFailure {
 	if f.out.UDP != nil {
 		switch {
 		case len(f.targets) == 0:
 			// keyUDP fails only without serial output, see sendUDP.
 			if f.errs.Failing(keyUDP) {
-				return noTargetsText
+				return failNoTargets
 			}
-		case !slices.ContainsFunc(f.keys, func(k string) bool { return !f.errs.Failing(k) }):
-			return udpFailsText
+		default:
+			if w := f.udpFailureLocked(); w != outputsWork {
+				return w
+			}
 		}
 	}
 
 	if f.out.Serial != nil && f.errs.Failing(keySerial) {
+		return failSerial
+	}
+
+	return outputsWork
+}
+
+// outputTextLocked is what the UI says about failure w. It doesn't change
+// while w doesn't, as the tray shows each new text in a balloon: a
+// target that fails or works again, e.g. one of auto's broadcasts, only
+// changes its mark in the menu, see FailingTargets.
+func (f *Feed) outputTextLocked(w outputFailure) string {
+	switch w {
+	case failNoTargets:
+		return noTargetsText
+	case failUDP:
+		return udpFailsText
+	case failNamed:
+		return namedFail(slices.DeleteFunc(slices.Clone(f.named), isLoopback))
+	case failSerial:
 		return serialFails(f.out.SerialName)
+	case outputsWork:
 	}
 
 	return ""
 }
+
+// udpFailureLocked is how UDP fails, if it does: while sending to every
+// target the user named other than loopback fails, e.g. a tablet, which
+// a firewall or VPN may block, or to every target. Loopback, 127.0.0.1, takes a
+// send also with nothing listening, so it tells nothing of the tablet.
+// auto's broadcasts don't count alone: SkyDemon on this PC still gets the
+// positions while the network is blocked, and the menu marks them, see
+// FailingTargets.
+func (f *Feed) udpFailureLocked() outputFailure {
+	all, others, works := true, false, false
+
+	for i, t := range f.targets {
+		failing := f.errs.Failing(f.keys[i])
+		all = all && failing
+
+		if !isLoopback(t) && slices.Contains(f.named, t) {
+			others = true
+			works = works || !failing
+		}
+	}
+
+	switch {
+	case others && !works:
+		return failNamed
+	case all:
+		return failUDP
+	}
+
+	return outputsWork
+}
+
+// isLoopback reports whether t is this PC by a loopback address.
+func isLoopback(t netip.AddrPort) bool { return t.Addr().Unmap().IsLoopback() }
 
 // send sends s to every output. NMEA goes out at the full rate too, not
 // the 1-10 Hz of GPS receivers: a smooth map is the point, and a slow port
@@ -743,8 +855,8 @@ func (f *Feed) send(s position.Sample, now time.Time) {
 // udpKey is the Reporter key of the sends to t.
 func udpKey(t netip.AddrPort) string { return keyUDP + " " + t.String() }
 
-// sendUDP sends s to every target. UDP fails while every target does, or
-// while there is none and no serial output either.
+// sendUDP sends s to every target. When UDP counts as failing, see
+// outputFailureLocked.
 func (f *Feed) sendUDP(s position.Sample) {
 	buf := foreflight.AppendXGPS(f.udpBuf[:0], f.out.Name, s)
 

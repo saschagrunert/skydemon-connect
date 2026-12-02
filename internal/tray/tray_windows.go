@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -51,11 +53,15 @@ type Options struct {
 	// SaveOptions, called as Start with MSFS adds its entry, with -auto
 	// alone, saves the options this copy was started with, and those of
 	// the entries it replaces, given as their command lines, as settings,
-	// so that every start uses them. It returns those it saved, and those
-	// it left out as the settings have others, for the
-	// balloon, e.g. "udp=127.0.0.1,192.168.1.23"; on an error, exe.xml is
-	// left as it is. Nil saves none.
-	SaveOptions func(entries []string) ([]string, []string, error)
+	// so that every start uses them. It returns what it did, for the
+	// balloon; on an error, exe.xml is left as it is. Nil saves none.
+	SaveOptions func(entries []string) (SavedOptions, error)
+	// OptionsMoved, if set, is called with true once Start with MSFS,
+	// after SaveOptions, added its entry to every exe.xml the menu counts,
+	// see exexml.Installs.State: the options of the entries it replaced
+	// are the settings' from MSFS's next start on; with false once it
+	// removed its entry from any.
+	OptionsMoved func(moved bool)
 	// Settings, if set, are the items of the Settings submenu, asked for
 	// each time the menu opens.
 	Settings func() []Setting
@@ -135,15 +141,8 @@ const className = "SkyDemonConnectTray"
 // tray, as with -console, is left be. A copy elevated can post to one
 // that isn't, not the other way round.
 func QuitUnelevated() bool {
-	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(win.UTF16Ptr(className))), 0)
+	hwnd, pid := otherWindow()
 	if hwnd == 0 {
-		return false
-	}
-
-	var pid uint32
-
-	_, _, _ = procGetWindowThreadProcID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-	if pid == 0 || int(pid) == os.Getpid() {
 		return false
 	}
 
@@ -155,6 +154,33 @@ func QuitUnelevated() bool {
 	r, _, _ := procPostMessageW.Call(hwnd, wmClose, 0, 0)
 
 	return r != 0
+}
+
+// Shown reports whether another copy's tray window is there: that copy
+// runs, and won't end soon, as one that quits closes its window before
+// the slow part of its end.
+func Shown() bool {
+	hwnd, _ := otherWindow()
+
+	return hwnd != 0
+}
+
+// otherWindow is the tray window of another copy, and its process, 0 for
+// none.
+func otherWindow() (uintptr, uint32) {
+	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(win.UTF16Ptr(className))), 0)
+	if hwnd == 0 {
+		return 0, 0
+	}
+
+	var pid uint32
+
+	_, _, _ = procGetWindowThreadProcID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 || int(pid) == os.Getpid() {
+		return 0, 0
+	}
+
+	return hwnd, pid
 }
 
 type tray struct {
@@ -1156,12 +1182,12 @@ func (t *tray) toggleMSFS() {
 	installs := t.installs()
 	enable := t.startState(installs) != exexml.Ours
 
-	var saved, skipped []string
+	var saved SavedOptions
 
 	if enable && t.opts.SaveOptions != nil {
 		var err error
 
-		saved, skipped, err = t.opts.SaveOptions(installs.Options())
+		saved, err = t.opts.SaveOptions(installs.Options())
 		if err != nil {
 			t.opts.Log.Printf("tray: start with MSFS: %v", err)
 			t.owned("Couldn't save the options as settings, so MSFS's list of programs "+
@@ -1171,22 +1197,92 @@ func (t *tray) toggleMSFS() {
 		}
 	}
 
-	err := installs.Set(enable, t.opts.ExePath, nil)
-	if err != nil {
+	done, err := installs.Set(enable, t.opts.ExePath, nil)
+
+	switch {
+	case err != nil && len(done) == 0:
 		t.opts.Log.Printf("tray: exe.xml: %v", err)
 		t.owned("Couldn't change the list of programs MSFS starts (its exe.xml):\n\n"+
 			err.Error(), true)
 
 		return
+	case err != nil:
+		t.setPartly(enable, installs, done, saved, err)
+
+		return
 	}
 
 	t.opts.Log.Printf("tray: start with MSFS: %v (%s -auto)", enable, t.opts.ExePath)
+	t.optionsMoved(enable)
 
 	if enable {
-		t.balloon(addedTitle, addedMessage(saved, skipped), niifInfo)
+		t.balloon(addedTitle, addedMessage(saved), niifInfo)
 	} else {
 		t.balloon(removedTitle, removedText, niifInfo)
 	}
+}
+
+// optionsMoved tells OptionsMoved, if set, whether the entry is replaced,
+// moved, or removed.
+func (t *tray) optionsMoved(moved bool) {
+	if t.opts.OptionsMoved != nil {
+		t.opts.OptionsMoved(moved)
+	}
+}
+
+// setPartly tells that Start with MSFS, with enable, changed the exe.xml
+// files done of installs, but not the others, with err, in a box, and
+// logs it. Some files changed, which the next menu shows: the box says
+// which, and, as no balloon does, what became of the options. Added to
+// all the files the menu counts, it ticks Start with MSFS, and the
+// options count as moved.
+func (t *tray) setPartly(
+	enable bool,
+	installs exexml.Installs,
+	done []string,
+	saved SavedOptions,
+	err error,
+) {
+	failed := slices.DeleteFunc(slices.Clone(installs), func(p string) bool {
+		return slices.Contains(done, p)
+	})
+
+	t.opts.Log.Printf("tray: start with MSFS: %v for %s (%s -auto); not for %s: %v",
+		enable, strings.Join(done, ", "), t.opts.ExePath, strings.Join(failed, ", "), err)
+
+	t.optionsMoved(enable && t.startState(installs) == exexml.Ours)
+
+	text := partlyText(enable, done, failed) + ":\n\n" + err.Error()
+
+	// The files left as they are still hold their old entries.
+	if s := partlySaved(saved, len(failed.Options()) == 0); s != "" {
+		text += "\n\n" + s
+	}
+
+	t.owned(text, true)
+}
+
+// partlyText says that Start with MSFS added, with enable, or removed its
+// entry in the exe.xml files done, but couldn't change those failed:
+// whether those start the app is unknown, e.g. one that never had the
+// entry, or one with an older version's.
+func partlyText(enable bool, done, failed []string) string {
+	names := func(paths []string) string {
+		out := make([]string, len(paths))
+		for i, p := range paths {
+			out[i] = exexml.Name(p)
+		}
+
+		return strings.Join(out, " and ")
+	}
+
+	couldnt := "the exe.xml of " + names(failed) + " couldn't be changed"
+
+	if enable {
+		return "SkyDemonConnect starts with " + names(done) + " now, but " + couldnt
+	}
+
+	return "SkyDemonConnect no longer starts with " + names(done) + ", but " + couldnt
 }
 
 // explorerRestarted adds the icon again, drawn anew: Explorer restarted,
@@ -1233,7 +1329,8 @@ func (t *tray) trayClick(lparam uintptr) {
 }
 
 // tick quits once opts.Quit is closed, and refreshes otherwise. It shows
-// one balloon at most: one shown at once takes the place of the one
+// one balloon at most, and of the ones it asks for, none within
+// balloonGap of the last shown: one shown takes the place of the one
 // before on screen. The others wait for a later tick: what they tell is
 // asked for only as they show, so that nothing told once is lost.
 func (t *tray) tick() {
@@ -1244,7 +1341,7 @@ func (t *tray) tick() {
 		before := t.shownAt
 		t.refresh()
 
-		if t.shownAt.Equal(before) {
+		if t.shownAt.Equal(before) && time.Since(t.shownAt) >= balloonGap {
 			_ = t.sayRestart() || t.sayWarning() || t.sayNotice() || t.sayRoutesProblem()
 		}
 
@@ -1330,15 +1427,21 @@ func (t *tray) installDue() {
 	t.quit()
 }
 
-// welcome is the welcome balloon's text: with the plugin installed
+// welcome is the welcome balloon's text: without the advice to tick
+// Start with MSFS while it is ticked, and with the plugin installed
 // already, also that MSFS needs a restart, which a balloon of its own
 // right after would replace.
 func (t *tray) welcome() string {
-	if t.pluginInstalled() {
-		return welcomeRestartText
+	text := welcomeText
+	if filepath.IsAbs(t.opts.ExePath) && t.startState(t.installs()) == exexml.Ours {
+		text = welcomeStartsText
 	}
 
-	return welcomeText
+	if t.pluginInstalled() {
+		return text + " " + restartText
+	}
+
+	return text
 }
 
 // pluginInstalled reports, once, whether the plugin was installed while
@@ -1347,22 +1450,22 @@ func (t *tray) pluginInstalled() bool {
 	return t.opts.PluginInstalled != nil && t.opts.PluginInstalled()
 }
 
-// restartGap is how long a balloon is left before the one saying to
-// restart MSFS replaces it.
-const restartGap = 10 * time.Second
+// balloonGap is how long a balloon is left at least before one that a
+// tick asks for, e.g. a warning or the one saying to restart MSFS,
+// replaces it: long enough to be read.
+const balloonGap = 10 * time.Second
 
 // sayRestart says to restart MSFS once the plugin was installed while it
 // ran, as a balloon of its own, without taking another's place: not
 // while one waits for the icon, nor while there is a problem, whose
-// balloon matters more, nor within restartGap of the last one shown. It
-// reports whether it showed one.
+// balloon matters more; tick holds it within balloonGap of the last one
+// shown. It reports whether it showed one.
 func (t *tray) sayRestart() bool {
 	if t.pluginInstalled() {
 		t.restartDue = true
 	}
 
-	if !t.restartDue || t.pending != nil || t.status.last == feed.Failed ||
-		time.Since(t.shownAt) < restartGap {
+	if !t.restartDue || t.pending != nil || t.status.last == feed.Failed {
 		return false
 	}
 

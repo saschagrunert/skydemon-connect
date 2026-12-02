@@ -152,7 +152,7 @@ func TestSendUDP(t *testing.T) {
 		u.setFail(target(2))
 
 		f, logs := newFeed(Outputs{UDP: u, Name: "T"})
-		f.SetTargets([]netip.AddrPort{target(1), target(2), target(3)})
+		f.SetTargets([]netip.AddrPort{target(1), target(2), target(3)}, nil)
 		sendSettled(f, flying())
 		f.send(flying(), time.Now())
 
@@ -174,7 +174,7 @@ func TestSendUDP(t *testing.T) {
 
 	u := &fakeUDP{}
 	f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
-	f.SetTargets([]netip.AddrPort{target(1)})
+	f.SetTargets([]netip.AddrPort{target(1)}, nil)
 	f.send(flying(), time.Now())
 
 	if got := u.kinds(target(1)); !slices.Equal(got, []string{"XGPS"}) {
@@ -193,7 +193,7 @@ func (discardUDP) WriteToUDPAddrPort(b []byte, _ netip.AddrPort) (int, error) { 
 //nolint:paralleltest // AllocsPerRun panics in a parallel test
 func TestSendUDPAllocatesNothing(t *testing.T) {
 	f, _ := newFeed(Outputs{UDP: discardUDP{}, Name: "MSFS"})
-	f.SetTargets([]netip.AddrPort{target(1), target(2), target(3)})
+	f.SetTargets([]netip.AddrPort{target(1), target(2), target(3)}, nil)
 	f.sendUDP(flying())
 
 	if n := testing.AllocsPerRun(100, func() { f.sendUDP(flying()) }); n != 0 {
@@ -201,30 +201,91 @@ func TestSendUDPAllocatesNothing(t *testing.T) {
 	}
 }
 
-// TestUDPFailures checks when failing UDP sends make the feed Failed: only
-// when no target gets the position.
+// Deciding what to send, 30 times a second, allocates nothing, also while
+// an output fails: only Status asks whether one does.
+//
+//nolint:paralleltest // AllocsPerRun panics in a parallel test
+func TestToSendAllocatesNothing(t *testing.T) {
+	u := &fakeUDP{}
+	u.setFail(target(1), target(2))
+
+	f, _ := newFeed(Outputs{UDP: u, Name: "T"})
+	f.errs = report.New(testutil.Log(t))
+	f.SetTargets([]netip.AddrPort{local(), target(1), target(2)}, []netip.AddrPort{target(1)})
+	f.SetLive(true)
+	f.Update(flying())
+	f.sendUDP(flying())
+
+	if st := f.Status(); st.Kind != Failed {
+		t.Fatalf("status %+v, want Failed", st)
+	}
+
+	n := testing.AllocsPerRun(100, func() {
+		f.mu.Lock()
+		f.toSendLocked(time.Now())
+		f.mu.Unlock()
+	})
+	if n != 0 {
+		t.Errorf("%v allocations a send, want 0", n)
+	}
+}
+
+// local returns this PC, which auto and Send to a tablet send to.
+func local() netip.AddrPort { return netip.MustParseAddrPort("127.0.0.1:49002") }
+
+// TestUDPFailures checks when failing UDP sends make the feed Failed: when
+// no target gets the position, or no target the user named but loopback,
+// which takes a send always. auto's targets, those not named, don't count
+// alone, nor are they named in the error, which stays the same while they
+// fail or work again.
 func TestUDPFailures(t *testing.T) {
 	t.Parallel()
 
+	l := func(a ...netip.AddrPort) []netip.AddrPort { return a }
+	tablet := l(local(), target(1))
+
 	for _, tc := range []struct {
-		name    string
-		targets []netip.AddrPort
-		fail    []netip.AddrPort
-		serial  bool
-		want    Kind
-		err     string
+		name                 string
+		targets, named, fail []netip.AddrPort
+		serial               bool
+		want                 Kind
+		err                  string
 	}{
-		{"all work", []netip.AddrPort{target(1), target(2)}, nil, false, Sending, ""},
-		{"one of two fails", []netip.AddrPort{target(1), target(2)}, []netip.AddrPort{target(2)}, false, Sending, ""},
+		{"all work", l(target(1), target(2)), nil, nil, false, Sending, ""},
+		{"one of two fails", l(target(1), target(2)), nil, l(target(2)), false, Sending, ""},
+		{"all fail", l(target(1), target(2)), nil, l(target(1), target(2)), false, Failed, udpFailsText},
 		{
-			"all fail",
-			[]netip.AddrPort{target(1), target(2)},
-			[]netip.AddrPort{target(1), target(2)},
+			"named fail, and an auto broadcast",
+			l(local(), target(1), target(2), target(3)), l(local(), target(1), target(2)),
+			l(target(1), target(2), target(3)),
 			false,
-			Failed, udpFailsText,
+			Failed, "UDP: sending to 192.0.2.1, 192.0.2.2 fails, see the log",
 		},
-		{"no target", nil, nil, false, Failed, noTargetsText},
-		{"no target, but serial", nil, nil, true, Sending, ""},
+		{
+			"named fail, and this PC",
+			tablet, tablet, tablet,
+			false,
+			Failed, "UDP: sending to 192.0.2.1 fails, see the log",
+		},
+		{"auto: this PC works, its network fails", tablet, nil, l(target(1)), false, Sending, ""},
+		{
+			"this PC works, the tablet fails",
+			tablet, tablet, l(target(1)),
+			false,
+			Failed, "UDP: sending to 192.0.2.1 fails, see the log",
+		},
+		{"this PC fails, the tablet works", tablet, tablet, l(local()), false, Sending, ""},
+		{"one of two named fails", l(target(1), target(2)), l(target(1), target(2)), l(target(2)), false, Sending, ""},
+		{
+			"the tablet fails, auto's network works",
+			l(local(), target(1), target(2)), l(target(1)), l(target(1)),
+			false,
+			Failed, "UDP: sending to 192.0.2.1 fails, see the log",
+		},
+		{"only this PC", l(local()), l(local()), nil, false, Sending, ""},
+		{"only this PC, failing", l(local()), l(local()), l(local()), false, Failed, udpFailsText},
+		{"no target", nil, nil, nil, false, Failed, noTargetsText},
+		{"no target, but serial", nil, nil, nil, true, Sending, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -239,13 +300,17 @@ func TestUDPFailures(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				f, _ := newFeed(out)
-				f.SetTargets(tc.targets)
+				f.SetTargets(tc.targets, tc.named)
 				f.SetLive(true)
 				f.Update(flying())
 				sendSettled(f, flying())
 
 				if st := f.Status(); st.Kind != tc.want || st.Err != tc.err {
 					t.Errorf("status %v %q, want %v %q", st.Kind, st.Err, tc.want, tc.err)
+				}
+
+				if got := f.FailingTargets(); !slices.Equal(got, tc.fail) {
+					t.Errorf("failing %v, want %v", got, tc.fail)
 				}
 			})
 		})
@@ -283,7 +348,7 @@ func testUDPOutagesLoggedEachTime(t *testing.T) {
 			u.setFail(step.targets...)
 		}
 
-		f.SetTargets(step.targets)
+		f.SetTargets(step.targets, nil)
 		sendSettled(f, flying())
 	}
 
@@ -305,7 +370,7 @@ func TestUDPRecovers(t *testing.T) {
 		u.setFail(target(1))
 
 		f, logs := newFeed(Outputs{UDP: u, Name: "T"})
-		f.SetTargets([]netip.AddrPort{target(1)})
+		f.SetTargets([]netip.AddrPort{target(1)}, nil)
 		f.SetLive(true)
 		f.Update(flying())
 		sendSettled(f, flying())
@@ -335,7 +400,7 @@ func TestUDPFlappingSettles(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		u := &fakeUDP{}
 		f, logs := newFeed(Outputs{UDP: u, Name: "T"})
-		f.SetTargets([]netip.AddrPort{target(1)})
+		f.SetTargets([]netip.AddrPort{target(1)}, nil)
 		f.SetLive(true)
 		f.Update(flying())
 
@@ -473,7 +538,7 @@ func TestRunWithStuckSerial(t *testing.T) {
 		u := &fakeUDP{}
 		w := &serialWriter{block: true, release: make(chan struct{})}
 		f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true, Serial: w})
-		f.SetTargets([]netip.AddrPort{target(1)})
+		f.SetTargets([]netip.AddrPort{target(1)}, nil)
 		f.SetLive(true)
 		f.Update(flying())
 
@@ -573,12 +638,23 @@ func TestSerialFailsNamesPort(t *testing.T) {
 	}
 }
 
-// The failures the tray shows fit its tooltip.
+// The failures the tray shows fit its tooltip: failing targets are named
+// while they fit.
 func TestFailuresFitTheTooltip(t *testing.T) {
 	t.Parallel()
 
+	many := make([]netip.AddrPort, 10)
+	for i := range many {
+		many[i] = netip.MustParseAddrPort(fmt.Sprintf("[2001:db8::%d]:4000", i))
+	}
+
+	if got := namedFail(many); got != namedFailsText {
+		t.Errorf("%d targets: %q, want %q", len(many), got, namedFailsText)
+	}
+
 	for _, msg := range []string{
-		udpFailsText, noTargetsText, serialFails(""), serialFails(`\\.\COM255`),
+		udpFailsText, namedFailsText, noTargetsText, serialFails(""), serialFails(`\\.\COM255`),
+		namedFail([]netip.AddrPort{target(1)}), namedFail(many),
 	} {
 		if len(msg) > MaxErrLen {
 			t.Errorf("%q: %d characters, room for %d", msg, len(msg), MaxErrLen)
@@ -640,7 +716,7 @@ func TestLateReportForgotten(t *testing.T) {
 	t.Parallel()
 
 	for name, change := range map[string]func(*Feed){
-		"targets": func(f *Feed) { f.SetTargets(nil) },
+		"targets": func(f *Feed) { f.SetTargets(nil, nil) },
 		"live": func(f *Feed) {
 			f.SetLive(false)
 			f.SetLive(true)
@@ -652,7 +728,7 @@ func TestLateReportForgotten(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				udp := blockingUDP{release: make(chan struct{})}
 				f, logs := newFeed(Outputs{UDP: udp, Name: "T"})
-				f.SetTargets([]netip.AddrPort{target(1)})
+				f.SetTargets([]netip.AddrPort{target(1)}, nil)
 
 				sent := make(chan struct{})
 
@@ -667,7 +743,7 @@ func TestLateReportForgotten(t *testing.T) {
 				<-sent
 				time.Sleep(outputSettle)
 
-				f.SetTargets([]netip.AddrPort{target(1)})
+				f.SetTargets([]netip.AddrPort{target(1)}, nil)
 				f.sendUDP(flying())
 
 				if f.errs.Failing(udpKey(target(1))) || logs.String() != "" {
@@ -712,7 +788,7 @@ func TestForgetOutsideLock(t *testing.T) {
 	t.Parallel()
 
 	for name, change := range map[string]func(*Feed){
-		"targets": func(f *Feed) { f.SetTargets(nil) },
+		"targets": func(f *Feed) { f.SetTargets(nil, nil) },
 		"live":    func(f *Feed) { f.SetLive(false) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -722,7 +798,7 @@ func TestForgetOutsideLock(t *testing.T) {
 			l := log.New(w, "", 0)
 			f := New(Outputs{UDP: &fakeUDP{}, Name: "T"}, l)
 			f.errs = report.New(l)
-			f.SetTargets([]netip.AddrPort{target(1)})
+			f.SetTargets([]netip.AddrPort{target(1)}, nil)
 			f.SetLive(true)
 			f.errs.Report(udpKey(target(1)), errBoom)
 
@@ -799,7 +875,7 @@ func TestSendMovesPositionOn(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			u := &fakeUDP{}
 			f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
-			f.SetTargets([]netip.AddrPort{target(1)})
+			f.SetTargets([]netip.AddrPort{target(1)}, nil)
 			f.SetLive(true)
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -862,7 +938,7 @@ func TestRunSendsTraffic(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		u := &fakeUDP{}
 		f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
-		f.SetTargets([]netip.AddrPort{target(1), target(2)})
+		f.SetTargets([]netip.AddrPort{target(1), target(2)}, nil)
 		f.SetTraffic([]position.Traffic{{Callsign: "A", ICAO: 1}, {Callsign: "B", ICAO: 2}})
 		f.Update(flying())
 
@@ -926,7 +1002,7 @@ func TestRunMovesTrafficOn(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			u := &fakeUDP{}
 			f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
-			f.SetTargets([]netip.AddrPort{target(1)})
+			f.SetTargets([]netip.AddrPort{target(1)}, nil)
 			f.SetLive(true)
 			f.Update(position.Sample{Lat: 50, Lon: 12, GSKnots: 100, SimRate: tc.rate})
 
@@ -985,7 +1061,7 @@ func TestRunTrafficStill(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			u := &fakeUDP{}
 			f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
-			f.SetTargets([]netip.AddrPort{target(1)})
+			f.SetTargets([]netip.AddrPort{target(1)}, nil)
 			f.SetLive(true)
 			f.Update(position.Sample{Lat: 50, Lon: 12, GSKnots: 100, SimRate: 1})
 			f.SetPaused(paused)
@@ -1047,7 +1123,7 @@ func TestRunTrafficFunc(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		u := &fakeUDP{}
 		f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
-		f.SetTargets([]netip.AddrPort{target(1)})
+		f.SetTargets([]netip.AddrPort{target(1)}, nil)
 
 		var (
 			lock sync.Mutex

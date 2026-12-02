@@ -1930,6 +1930,221 @@ test("blockTimes: a short stop while taxiing in isn't on blocks", () => {
 });
 
 /**
+ * A helicopter's flight from its pad, straight up and down at gs 0, its
+ * engine started: landed at 1007, stood for stood seconds after.
+ */
+function hover(tick, stood) {
+  tick({ running: true }); // engine start
+  tick({ ground: false, agl: 10 }); // lift-off, off blocks
+  tick({ agl: 100 }); // takeoff
+  tick({ agl: 1000, gs: 100 });
+  tick({ agl: 5, gs: 0 });
+  tick({ ground: true, agl: 0 }); // landing
+  stand(tick, stood);
+}
+
+test("blockTimes: a helicopter lifting off and touching down straight up", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  hover(tick, 8);
+  let { times } = tick({});
+  assert.deepEqual(plain(times), {
+    engineStart: 1002,
+    offBlocks: 1003,
+    takeoff: 1003,
+    landing: 1007,
+    onBlocks: 1007,
+    engineStop: null,
+  });
+  // Up again after a short stand, the same flight, for 10 minutes.
+  tick({ ground: false, agl: 10 });
+  tick({ agl: 500 });
+  for (let i = 0; i < 600; i++) {
+    tick({ agl: 1000, gs: 100 });
+  }
+  tick({ agl: 5, gs: 0 });
+  // The stand before is none of this landing's.
+  ({ times } = tick({ ground: true, agl: 0 }));
+  assert.equal(times.landing, 1620);
+  assert.equal(times.onBlocks, null);
+  stand(tick, 6);
+  ({ times } = tick({ running: false }));
+  assert.deepEqual(plain(times), {
+    engineStart: 1002,
+    offBlocks: 1003,
+    takeoff: 1003,
+    landing: 1620,
+    onBlocks: 1620,
+    engineStop: 1627,
+  });
+});
+
+test("blockTimes: a helicopter lifting off after two minutes on blocks starts the next flight", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  hover(tick, 125);
+  assert.equal(tick({}).times.onBlocks, 1007);
+  tick({ ground: false, agl: 10 }); // lift-off at 1134
+  const { times } = tick({ agl: 100 });
+  assert.deepEqual(plain(times), {
+    engineStart: null,
+    offBlocks: 1134,
+    takeoff: 1134,
+    landing: null,
+    onBlocks: null,
+    engineStop: null,
+  });
+});
+
+test("blockTimes: started in the air, a bounce or a touch and go is no takeoff", () => {
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 2000,
+  };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ agl: 1000 });
+  tick({ ground: true, agl: 0, gs: 60 }); // touches at 1003
+  // Bounces for three seconds.
+  tick({ ground: false, agl: 3, gs: 55 });
+  tick({ agl: 8 });
+  tick({ agl: 4 });
+  let { times } = tick({ ground: true, agl: 0, gs: 50 }); // lands at 1007
+  assert.equal(times.takeoff, null);
+  assert.equal(times.landing, 1007);
+  // And goes, around the circuit, to land at 1015.
+  tick({ ground: false, agl: 20, gs: 60 });
+  for (let i = 0; i < 6; i++) {
+    tick({ agl: 1000, gs: 90 });
+  }
+  ({ times } = tick({ ground: true, agl: 0, gs: 55 }));
+  assert.equal(times.takeoff, null);
+  assert.equal(times.landing, 1015);
+});
+
+test("blockTimes: the ground flag dropping for a moment at the stand isn't off blocks", () => {
+  const state = {
+    zulu: 1000,
+    gs: 0,
+    ground: true,
+    running: true,
+    runway: false,
+  };
+  const { tick } = tracker(state);
+  tick({});
+  tick({});
+  tick({ ground: false, agl: 1 }); // at 1003, as it settles
+  tick({ ground: true, agl: 0 });
+  stand(tick, 95);
+  const { times } = tick({ gs: 10 }); // taxiing at 1100
+  assert.equal(times.offBlocks, 1100);
+});
+
+test("blockTimes: after two minutes on blocks, the ground flag dropping for a moment isn't moving off", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  hover(tick, 125);
+  tick({ ground: false, agl: 2 }); // at 1133, for a moment
+  tick({ ground: true, agl: 0 });
+  tick({ gs: 10 });
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 });
+  const { times } = tick({ agl: 100 });
+  // A turnaround still, off blocks as it moved off.
+  assert.equal(times.offBlocks, 1135);
+  assert.equal(times.takeoff, 1137);
+});
+
+test("blockTimes: hovering off blocks onto a taxiway keeps the flight", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  hover(tick, 8); // on blocks at 1007
+  // Up for six seconds, low and slow, and down rolling.
+  for (let i = 0; i < 6; i++) {
+    tick({ ground: false, agl: 10 });
+  }
+  tick({ ground: true, agl: 0, gs: 5 });
+  tick({ gs: 10 });
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 });
+  const { times } = tick({ agl: 100 });
+  assert.equal(times.offBlocks, 1003);
+  assert.equal(times.takeoff, 1003);
+});
+
+test("follow: without an engine, e.g. a glider, the takeoff is the start's ATD", () => {
+  const state = {
+    zulu: 1000,
+    gs: 0,
+    ground: true,
+    running: false,
+    lat: 50,
+    lon: 8,
+  };
+  const { tick } = tracker(state);
+  let { live, times } = tick({}, ROUND_TRIP);
+  assert.equal(live, null);
+  ({ live } = tick({ gs: 20, lon: 8.001 }, ROUND_TRIP)); // on tow
+  assert.equal(live, null);
+  ({ live, times } = tick(
+    { gs: 45, ground: false, agl: 10, lon: 8.003 },
+    ROUND_TRIP,
+  ));
+  assert.equal(times.takeoff, 1003);
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed), [1003, null, null, null]);
+  // Off blocks needs an engine.
+  assert.equal(times.offBlocks, null);
+});
+
+test("follow: a direct route after a landing gets no ATA of it, but of its own", () => {
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 1000,
+    lat: 50,
+    lon: 8.4,
+  };
+  const { tick } = tracker(state);
+  const ab = {
+    id: "ab",
+    points: [
+      { lat: 50, lon: 8 },
+      { lat: 50, lon: 8.5 },
+    ],
+  };
+  const bc = {
+    id: "bc",
+    points: [
+      { lat: 50, lon: 8.5 },
+      { lat: 50, lon: 9 },
+    ],
+  };
+  tick({}, ab);
+  let { live } = tick({ lon: 8.5, ground: true, agl: 0, gs: 50 }, ab);
+  assert.deepEqual(plain(live.passed), [null, 1002]);
+  stand(tick, 20);
+  // B to C, at B.
+  ({ live } = tick({}, bc));
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed), [null, null]);
+  tick({ gs: 60, lon: 8.501 }, bc);
+  tick({ ground: false, agl: 100, gs: 80, lon: 8.51 }, bc); // takeoff at 1025
+  tick({ agl: 1000, lon: 8.8 }, bc);
+  ({ live } = tick({ ground: true, agl: 0, gs: 50, lon: 9 }, bc));
+  assert.deepEqual(plain(live.passed), [1025, 1027]);
+});
+
+/**
  * A Sender with fetch net.fetch, set by a test, and its notifications in
  * notes, installed with token, if given.
  */
@@ -1954,17 +2169,22 @@ function talking(net, token) {
   return { s, notes, values };
 }
 
-/** A response of SkyDemonConnect's: status, its JSON body. */
+/**
+ * A response of SkyDemonConnect's: status, its body, text, or a value as
+ * JSON, none without.
+ */
 function response(status, body) {
+  let text = "";
+  if (typeof body === "string") {
+    text = body;
+  } else if (body !== undefined) {
+    text = JSON.stringify(body);
+  }
   return {
     ok: status === 200,
     status,
     headers: { get: () => null },
-    json: () =>
-      body === undefined
-        ? Promise.reject(new Error("not JSON"))
-        : Promise.resolve(body),
-    text: () => Promise.resolve(body === undefined ? "" : String(body)),
+    text: () => Promise.resolve(text),
   };
 }
 
@@ -2706,7 +2926,8 @@ function routeSender(box) {
                       ? box.avionics || "1"
                       : null,
                 },
-                json: () => Promise.resolve(box.route ? plain(box.route) : {}),
+                text: () =>
+                  Promise.resolve(JSON.stringify(box.route ? box.route : {})),
               }),
       msfssdk: {
         DisplayComponent: class {},
@@ -2818,6 +3039,35 @@ test("Sender: in an aircraft whose G1000 loads the routes, nothing is sent", asy
   assert.deepEqual(box.sent, []);
   // The page shows the route all the same.
   assert.equal(s.details.get().route.id, "r");
+});
+
+test("Sender: a route the G1000 failed to load for good is the app's to send, with Send", async () => {
+  // At its start, where the app would send it by itself.
+  const box = { route: ROUTE, g1000: true };
+  const { s, notes, logged } = routeSender(box);
+  await poll(s);
+  assert.equal(s.canSend.get(), false);
+  // SkyDemonConnect no longer says that the G1000 loads it.
+  box.g1000 = false;
+  await poll(s);
+  assert.match(
+    logged.log.join("\n"),
+    /the G1000 no longer loads the route: Send sends it/,
+  );
+  assert.equal(s.canSend.get(), true);
+  assert.equal(s.status.get(), "Not sent to the avionics yet");
+  // Not by itself: the G1000 tried it at its start.
+  assert.deepEqual(box.sent, []);
+  assert.deepEqual(notes, []);
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  // Saved again, the G1000 loads it again.
+  box.g1000 = true;
+  await poll(s);
+  assert.equal(s.canSend.get(), false);
+  assert.equal(box.sent.length, 1);
 });
 
 test("Sender: in an aircraft whose G3000 or G3X Touch loads the routes, nothing is sent", async () => {
@@ -3400,6 +3650,98 @@ test("view: the route's part of the page is written only when it changed", () =>
   assert.equal(view.refs.live.instance.style.display, "none");
 });
 
+test("view: paused or closed, the live log waits until resumed or opened", () => {
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const scope = app(values, {
+    msfssdk: {
+      DisplayComponent: class {
+        constructor(props) {
+          this.props = props;
+        }
+        onAfterRender() {}
+      },
+      Subject: LiveSubject,
+      FSComponent,
+      FacilityLoader: class {},
+      FacilityRepository: { getRepository: () => ({}) },
+    },
+  });
+  const sender = new scope.Sender({}, null);
+  const view = new scope.SkyDemonConnectView({ sender });
+  // Opened before it is made: nothing to show yet.
+  view.onOpen();
+  const tree = view.render();
+  let writes = 0;
+  let html = "";
+  Object.defineProperty(view.refs.route.instance, "innerHTML", {
+    get: () => html,
+    set: (v) => {
+      html = v;
+      writes++;
+    },
+  });
+  view.onAfterRender(tree);
+  sender.details.set({
+    route: ROUTE,
+    legs: scope.legsOf(ROUTE, [null, null, null], ["AD01", "VRP01", "AD02"]),
+    plan: scope.loadPlan(ROUTE),
+  });
+  assert.equal(writes, 2);
+  const live = (gs, passed) => ({
+    routeId: "r",
+    legIndex: 1,
+    at: [],
+    passed,
+    gs,
+    fob: 20,
+    lbsPerGallon: 6,
+    flow: 0,
+  });
+  sender.live.set(live(90, [3600]));
+  assert.equal(writes, 3);
+  assert.match(view.refs.live.instance.textContent, /^GS 90 kt/);
+
+  for (const [hide, show] of [
+    ["onPause", "onResume"],
+    ["onClose", "onOpen"],
+  ]) {
+    view[hide]();
+    const before = writes;
+    for (let gs = 91; gs < 95; gs++) {
+      sender.live.set(live(gs, [3600 + gs]));
+    }
+    assert.equal(writes, before, hide);
+    assert.match(view.refs.live.instance.textContent, /^GS 90 kt/, hide);
+    // Shown again, as it is now, once.
+    view[show]();
+    assert.equal(writes, before + 1, show);
+    assert.match(html, /01:01Z/, show);
+    assert.match(view.refs.live.instance.textContent, /^GS 94 kt/, show);
+    // And each second again.
+    sender.live.set(live(90, [3600]));
+    assert.equal(writes, before + 2, show);
+    assert.match(view.refs.live.instance.textContent, /^GS 90 kt/, show);
+  }
+  // Resumed without a pause, nothing changed: nothing written.
+  view.onResume();
+  assert.equal(writes, 7);
+
+  // A new route while paused, its loads at once, the route once resumed.
+  view.onPause();
+  sender.live.set(null);
+  const other = Object.assign({}, ROUTE, { id: "o", name: "Other" });
+  sender.details.set({
+    route: other,
+    legs: scope.legsOf(other, [null, null, null], ["AD03", "VRP01", "AD04"]),
+    plan: scope.loadPlan(other),
+  });
+  assert.equal(writes, 7);
+  assert.doesNotMatch(html, /AD03/);
+  view.onResume();
+  assert.equal(writes, 8);
+  assert.match(html, /AD03/);
+});
+
 test("fetchWithin: a body without an answer fails after 10 s, aborted, the options sent", async () => {
   const clock = timers();
   const aborted = [];
@@ -3412,6 +3754,8 @@ test("fetchWithin: a body without an answer fails after 10 s, aborted, the optio
     }
   }
   const asked = [];
+  // The body never comes the first time.
+  const bodies = [new Promise(() => {}), Promise.resolve("opened")];
   const { fetchWithin } = app(
     {},
     {
@@ -3424,8 +3768,7 @@ test("fetchWithin: a body without an answer fails after 10 s, aborted, the optio
           ok: true,
           status: 200,
           headers: { get: () => null },
-          json: () => new Promise(() => {}),
-          text: () => Promise.resolve("opened"),
+          text: () => bodies.shift(),
         });
       },
     },
@@ -3443,7 +3786,7 @@ test("fetchWithin: a body without an answer fails after 10 s, aborted, the optio
     },
   ]);
   assert.equal(resp.status, 200);
-  const body = resp.json();
+  const body = resp.text();
   clock.fire(10000);
   await assert.rejects(body, /no answer in 10 s/);
   assert.equal(aborted.length, 1);
@@ -3977,7 +4320,7 @@ test("Sender: an unreadable route leaves the page as it is, a page's fault is lo
   net.fetch = () => Promise.resolve(response(200));
   assert.equal(await s.pollOnce(), 3000);
   assert.equal(s.status.get(), "SkyDemonConnect's route can't be read");
-  assert.match(quiet.logged.error.join("\n"), /unreadable route: not JSON/);
+  assert.match(quiet.logged.error.join("\n"), /unreadable route: .*JSON/);
 
   net.fetch = () => Promise.resolve(response(404, { reason: "" }));
   s.update = () => {
