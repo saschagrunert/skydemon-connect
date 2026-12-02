@@ -683,7 +683,7 @@ func TestCoordinates(t *testing.T) {
 			`<RhumbLineRoute To="N000000.00 E0000000.00" /></PrimaryRoute>`)
 	p := newPlan(t, &r, nil, now())
 
-	if p.Route != "DCT 5100N00800E DCT 0000S00001W" ||
+	if p.Route != "DCT 5100N00800E DCT 0000N00001W" ||
 		!slices.Contains(p.Other, "DEP/3347S07015W") || p.LevelFt != 0 {
 		t.Errorf("plan %+v", p)
 	}

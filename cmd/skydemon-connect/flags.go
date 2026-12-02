@@ -60,24 +60,16 @@ var (
 )
 
 type config struct {
+	runState
+
 	// spec is -udp, parsed.
 	spec *targets.Spec
-	// passOn are the options "Start with MSFS" saves as settings, so that
-	// MSFS starts the app as it was started now, e.g. "-name=My Sim".
-	passOn []string
-	// args are the options as given, for the log.
-	args []string
-	// given are the names of the options given, which the settings don't
-	// change.
-	given map[string]bool
 	// udp is -udp as given, or from the settings.
 	udp string
 	// notes are what the settings file did, see withSettings, logged as
 	// the feed starts.
-	notes []string
-	// settingsDir holds the settings file, see configure; "" for none.
-	settingsDir string
-	name, com   string
+	notes     []string
+	name, com string
 	// routes is -routes, SkyDemon's own Routes folder when "".
 	routes string
 	// updates is -updates, checked.
@@ -94,6 +86,22 @@ type config struct {
 	version          bool
 	// finishUpdate is -finish-update, see finishUpdate.
 	finishUpdate bool
+}
+
+// runState is what isn't an option's value: the command line as given,
+// and what the start found and did. withSettings, which parses the
+// options anew, keeps it as it was.
+type runState struct {
+	// passOn are the options "Start with MSFS" saves as settings, so that
+	// MSFS starts the app as it was started now, e.g. "-name=My Sim".
+	passOn []string
+	// args are the options as given, for the log.
+	args []string
+	// given are the names of the options given, which the settings don't
+	// change.
+	given map[string]bool
+	// settingsDir holds the settings file, see configure; "" for none.
+	settingsDir string
 	// prepared is what prepare couldn't do, nil when it could, and waited
 	// how long the start waited for another copy to end: both are logged
 	// as the feed starts.

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
@@ -55,8 +56,9 @@ var (
 	// ErrUnusable: the dump came, but too large, or a zip without its
 	// places.
 	ErrUnusable = errors.New("GeoNames' list can't be used")
-	// errBackOff: GeoNames refused the request or said too many came;
-	// none is sent for a while.
+	// errBackOff: GeoNames refused the request or said too many came,
+	// or the download broke off or couldn't be written, in a
+	// throttle.WaitError: none is sent for a while.
 	errBackOff = errors.New("GeoNames asks to wait")
 	errStatus  = errors.New("status")
 	// errBroken: the answer broke off.
@@ -89,41 +91,22 @@ type Client struct {
 // New returns a client of the dumps at base, e.g. BaseURL, that sends
 // userAgent, e.g. "SkyDemonConnect/v1.2.0".
 func New(base, userAgent string) *Client {
-	transport := http.DefaultTransport
-	if t, ok := transport.(*http.Transport); ok {
-		t = t.Clone()
-		t.ResponseHeaderTimeout = headerTimeout
-		transport = t
-	}
-
 	return &Client{
 		base:      strings.TrimRight(base, "/"),
 		userAgent: userAgent,
-		http: &http.Client{
-			Transport: transport, Timeout: downloadTimeout, CheckRedirect: httpsOnly,
-			Jar: nil,
-		},
+		http: fetch.NewClient(downloadTimeout, headerTimeout,
+			fetch.Follow(fetch.Within(domain))),
 		maxZip: maxZip,
 		now:    time.Now,
 		gate:   throttle.NewGate(requestGap, time.Now, throttle.Sleep),
-		mu:     sync.Mutex{},
-		slow:   0,
 	}
 }
 
-var errNotHTTPS = errors.New("a redirect to other than HTTPS, not followed")
-
-// httpsOnly follows a redirect to HTTPS only, at most a few: GeoNames
-// gets nothing but the country's code, so where to doesn't matter more.
-func httpsOnly(req *http.Request, via []*http.Request) error {
-	const maxRedirects = 5
-
-	if req.URL.Scheme != "https" || len(via) >= maxRedirects {
-		return errNotHTTPS
-	}
-
-	return nil
-}
+// domain is GeoNames': a download is redirected over HTTPS to
+// geonames.org or one of its subdomains only, e.g.
+// download.geonames.org, at most a few times: the dump is trusted as
+// GeoNames', as SimBrief's plan is SimBrief's.
+const domain = "geonames.org"
 
 // Country is the populated places of a country, by its ISO 3166-1
 // alpha-2 code, from GeoNames' dump of it, e.g. AT.zip: downloaded into a
@@ -151,12 +134,12 @@ func (c *Client) Country(ctx context.Context, country, dir string) (Dump, error)
 
 	err = c.downloaded(ctx, err)
 	if err != nil {
-		return Dump{}, c.backOff(fmt.Errorf("GeoNames %s: %w", country, err))
+		return Dump{}, c.holdBack(fmt.Errorf("GeoNames %s: %w", country, err))
 	}
 
 	dump, err := ReadZip(path, country)
 	if err != nil {
-		return Dump{}, c.backOff(fmt.Errorf("GeoNames %s: %w", country, c.zipErr(err)))
+		return Dump{}, c.holdBack(fmt.Errorf("GeoNames %s: %w", country, c.zipErr(err)))
 	}
 
 	c.slow = 0
@@ -165,7 +148,7 @@ func (c *Client) Country(ctx context.Context, country, dir string) (Dump, error)
 }
 
 // Backoff is how long the client asks nothing more, 0 when it asks.
-func (c *Client) Backoff() time.Duration { return c.gate.Backoff() }
+func (c *Client) Backoff() time.Duration { return c.gate.Remaining() }
 
 // zipErr is err of ReadZip, as Country returns it: one that isn't a
 // whole zip, e.g. a captive portal's page or an answer cut short, is as a
@@ -180,7 +163,7 @@ func (c *Client) zipErr(err error) error {
 
 	c.slow = min(max(slowGrows*c.slow, slowBackoff), maxSlowBackoff)
 
-	return &waitError{why: "no whole zip: " + err.Error(), wait: c.slow}
+	return waitError("no whole zip: "+err.Error(), c.slow)
 }
 
 // downloaded is err of a download, as Country returns it: one too large
@@ -192,19 +175,19 @@ func (c *Client) downloaded(ctx context.Context, err error) error {
 	case errors.Is(err, fileio.ErrTooBig):
 		err = fmt.Errorf("%w: %w", ErrUnusable, err)
 	case ctx.Err() == nil && errors.Is(err, errUnwritten):
-		err = &waitError{why: err.Error(), wait: unwrittenBackoff}
+		err = waitError(err.Error(), unwrittenBackoff)
 	case ctx.Err() == nil && slow(err):
 		c.slow = min(max(slowGrows*c.slow, slowBackoff), maxSlowBackoff)
-		err = &waitError{why: err.Error(), wait: c.slow}
+		err = waitError(err.Error(), c.slow)
 	}
 
 	return err
 }
 
-// backOff notes when to ask again after err, and returns err.
-func (c *Client) backOff(err error) error {
-	if wait, ok := errors.AsType[*waitError](err); ok {
-		c.gate.BackOff(wait.wait, err)
+// holdBack notes when to ask again after err, and returns err.
+func (c *Client) holdBack(err error) error {
+	if wait, ok := errors.AsType[*throttle.WaitError](err); ok {
+		c.gate.BackOff(wait.Wait, err)
 	}
 
 	return err
@@ -212,27 +195,12 @@ func (c *Client) backOff(err error) error {
 
 // slow reports whether err is of a download that broke off or took too
 // long, as on a slow link, not one refused at once, as offline.
-func slow(err error) bool {
-	if errors.Is(err, errBroken) {
-		return true
-	}
-
-	var timeout interface{ Timeout() bool }
-
-	return errors.As(err, &timeout) && timeout.Timeout()
-}
+func slow(err error) bool { return errors.Is(err, errBroken) || fetch.TimedOut(err) }
 
 // waitError is errBackOff for wait, after why, e.g. "status 429".
-type waitError struct {
-	why  string
-	wait time.Duration
+func waitError(why string, wait time.Duration) *throttle.WaitError {
+	return &throttle.WaitError{Err: fmt.Errorf("%w: %s", errBackOff, why), Wait: wait}
 }
-
-func (e *waitError) Error() string {
-	return fmt.Sprintf("%v: %s; waiting %s", errBackOff, e.why, e.wait.Round(time.Second))
-}
-
-func (*waitError) Unwrap() error { return errBackOff }
 
 // download downloads country's zip into a new file in dir, and returns
 // its path, "" when none was made.
@@ -255,17 +223,9 @@ func (c *Client) get(ctx context.Context, country string) (*http.Response, error
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		c.base+"/"+country+".zip", http.NoBody)
+	resp, err := fetch.Get(ctx, c.http, c.base+"/"+country+".zip", c.userAgent, nil)
 	if err != nil {
-		return nil, fmt.Errorf("request: %w", err)
-	}
-
-	req.Header.Set("User-Agent", c.userAgent)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request: %w", err)
+		return nil, err
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -349,11 +309,9 @@ func statusError(resp *http.Response, now time.Time) error {
 	case http.StatusNotFound:
 		return ErrNoCountry
 	case http.StatusTooManyRequests:
-		return &waitError{
-			why: "status 429", wait: throttle.RetryAfter(resp.Header.Get("Retry-After"), now),
-		}
+		return waitError("status 429", throttle.RetryAfter(resp.Header.Get("Retry-After"), now))
 	case http.StatusForbidden:
-		return &waitError{why: "status 403", wait: blockedBackoff}
+		return waitError("status 403", blockedBackoff)
 	default:
 		return fmt.Errorf("%w %d", errStatus, resp.StatusCode)
 	}

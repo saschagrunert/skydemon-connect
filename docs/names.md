@@ -30,7 +30,9 @@ To turn it on:
 2. In the tray menu, choose **Settings → openAIP key…** and paste the
    key. SkyDemonConnect saves it alone in
    `%LOCALAPPDATA%\SkyDemonConnect\openaip-key.txt`, which you may also
-   write yourself, e.g. with Notepad; the environment variable
+   write yourself, e.g. with Notepad, the key on its first line that
+   isn't blank; the
+   environment variable
    `OPENAIP_API_KEY` goes first. There is no option for it, so that the
    key is never on a command line or in the log.
 3. Restart SkyDemonConnect: choose **Quit** and start it, or restart MSFS

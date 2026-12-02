@@ -12,15 +12,15 @@ import (
 )
 
 const (
-	// maxIdent is the avionics' longest ident; maxName the longest name
-	// kept, e.g. for the EFB's column.
+	// maxIdent is the avionics' longest ident.
 	maxIdent = 5
-	maxName  = 40
+	// MaxName is the longest name kept, e.g. for the EFB's column.
+	MaxName = 40
 )
 
 // Clean is a name on one line, without control characters, of at most
-// maxName characters.
-func Clean(s string) string { return OneLine(s, maxName) }
+// MaxName characters.
+func Clean(s string) string { return OneLine(s, MaxName) }
 
 // Of is the ident made from a name, Clean, "" for none: what is in
 // brackets is left out, letters are folded to A-Z, e.g. Ä to A, spelled
@@ -39,10 +39,14 @@ func DropsLetter(name string) bool {
 }
 
 // OneLine is s on one line, without control characters, of at most n
-// characters: Clean's, for other text too, e.g. a server's error.
+// characters: Clean's, for other text too, e.g. a server's error. Line
+// breaks and tabs are spaces, which keep the words apart.
 func OneLine(s string, n int) string {
 	s = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || !unicode.IsPrint(r) && !unicode.IsSpace(r) {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case unicode.IsControl(r) || !unicode.IsPrint(r):
 			return -1
 		}
 
@@ -58,8 +62,12 @@ func OneLine(s string, n int) string {
 
 // Valid reports whether s can be an ident in the avionics, e.g. an
 // airport's ICAO code: 1 to 5 of A-Z and 0-9.
-func Valid(s string) bool {
-	return s != "" && len(s) <= maxIdent && strings.IndexFunc(s, func(r rune) bool {
+func Valid(s string) bool { return ValidUpTo(s, maxIdent) }
+
+// ValidUpTo reports whether s is 1 to n of A-Z and 0-9: Valid's check,
+// for other codes too, e.g. the sim's airports', which are longer.
+func ValidUpTo(s string, n int) bool {
+	return s != "" && len(s) <= n && strings.IndexFunc(s, func(r rune) bool {
 		return !isIdentRune(r)
 	}) < 0
 }

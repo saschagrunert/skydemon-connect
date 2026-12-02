@@ -1,15 +1,14 @@
 // Package throttle holds what the clients of openAIP and GeoNames share
 // in asking a server sparingly, and their namers in trying again: a gate
 // that spaces requests and holds them back after the server asked to
-// wait, a Retry-After's wait, when to try a naming again, and logging
-// an error that comes again and again once.
+// wait, the error that says so, a Retry-After's wait, and when to try a
+// naming again.
 package throttle
 
 import (
 	"context"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,10 +51,7 @@ func NewGate(
 	now func() time.Time,
 	sleep func(context.Context, time.Duration) error,
 ) *Gate {
-	return &Gate{
-		gap: gap, now: now, sleep: sleep,
-		mu: sync.Mutex{}, last: time.Time{}, until: time.Time{}, err: nil,
-	}
+	return &Gate{gap: gap, now: now, sleep: sleep}
 }
 
 // Wait waits until gap has passed since the last request, or ctx is
@@ -103,8 +99,8 @@ func (g *Gate) Err() error {
 	return nil
 }
 
-// Backoff is how long the requests are held back, 0 when they aren't.
-func (g *Gate) Backoff() time.Duration {
+// Remaining is how long the requests are held back, 0 when they aren't.
+func (g *Gate) Remaining() time.Duration {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
@@ -150,31 +146,17 @@ func Retry(backoff time.Duration) time.Duration {
 	return max(backoff, MinRetry)
 }
 
-// AppendNew is errs with err, unless one of errs says the same.
-func AppendNew(errs []error, err error) []error {
-	if slices.ContainsFunc(errs, func(e error) bool { return e.Error() == err.Error() }) {
-		return errs
-	}
-
-	return append(errs, err)
+// WaitError is a server's answer that asks to wait, e.g. a 429, or one
+// after which the client waits all the same, e.g. a download that broke
+// off: no request is sent for Wait. Err says why.
+type WaitError struct {
+	Err  error
+	Wait time.Duration
 }
 
-// Changes tells a text, e.g. of a naming's error, from the last one, so
-// that one that comes again and again is logged once. Its zero value is
-// ready, with "" as the last.
-type Changes struct {
-	mu   sync.Mutex
-	last string
+// Error says why, and how long the client waits.
+func (e *WaitError) Error() string {
+	return fmt.Sprintf("%v; waiting %s", e.Err, e.Wait.Round(time.Second))
 }
 
-// Changed notes text as the last, and reports whether it is another than
-// before.
-func (c *Changes) Changed(text string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	changed := text != c.last
-	c.last = text
-
-	return changed
-}
+func (e *WaitError) Unwrap() error { return e.Err }

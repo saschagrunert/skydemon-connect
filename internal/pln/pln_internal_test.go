@@ -109,12 +109,12 @@ func TestUserIdentsAsPlugin(t *testing.T) {
 	}
 }
 
-// Names are on one line, their &, < and > escaped, an attribute's quotes
-// too.
+// Names are on one line, a tab a space, their &, < and > escaped, an
+// attribute's quotes too.
 func TestEscape(t *testing.T) {
 	t.Parallel()
 
-	if got := escapeText("A & B\t<C>  \"D\"\x00"); got != `A &amp; B&lt;C&gt; "D"` {
+	if got := escapeText("A & B\t<C>  \"D\"\x00"); got != `A &amp; B &lt;C&gt; "D"` {
 		t.Errorf("text %q", got)
 	}
 

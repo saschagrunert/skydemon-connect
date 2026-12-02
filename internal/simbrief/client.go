@@ -9,12 +9,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
@@ -23,11 +24,8 @@ const (
 	// while to put an OFP together.
 	timeout = 20 * time.Second
 	// maxBody bounds an OFP: a short VFR one, with its weather and
-	// NOTAMs, is some 300 KB; maxErrBody bounds any other answer.
-	maxBody    = 8 << 20
-	maxErrBody = 64 << 10
-	// maxRedirects bounds the redirects followed within SimBrief.
-	maxRedirects = 5
+	// NOTAMs, is some 300 KB.
+	maxBody = 8 << 20
 	// maxMessage bounds what SimBrief says, as shown.
 	maxMessage = 120
 )
@@ -40,11 +38,10 @@ var (
 	ErrUnknownUser = errors.New("SimBrief doesn't know your SimBrief user")
 	// ErrNoPlan is SimBrief's refusal of a user without an OFP.
 	ErrNoPlan = errors.New("SimBrief has no flight plan for your SimBrief user yet")
-	// errOffSite is a redirect away from SimBrief, which isn't followed.
-	errOffSite = errors.New("SimBrief redirected elsewhere; not followed")
-	// errTooManyRedirects is more than maxRedirects within SimBrief.
-	errTooManyRedirects = errors.New("SimBrief redirected too often")
-	errStatus           = errors.New("SimBrief answered with status")
+	// ErrUnreachable is no answer from SimBrief: no connection, a name
+	// that didn't resolve, or a timeout. It wraps the error.
+	ErrUnreachable = errors.New("couldn't reach SimBrief")
+	errStatus      = errors.New("SimBrief answered with status")
 )
 
 // Plan is an OFP's route, as SkyDemon gets it.
@@ -57,8 +54,11 @@ type Plan struct {
 	// Points are the origin, the fixes and the destination, in the order
 	// flown.
 	Points []Point
-	// LevelFt is the cruise altitude, in feet.
-	LevelFt int
+	// LevelFt is the cruise altitude, in feet, a flight level with
+	// FlightLevel, e.g. 7500 for FL75: at or above the origin's
+	// transition altitude.
+	LevelFt     int
+	FlightLevel bool
 	// VFR is whether it is planned for VFR, else IFR.
 	VFR bool
 	// Registration is the aircraft's, as SimBrief has it, "" without.
@@ -85,7 +85,7 @@ type Client struct {
 // New returns a client that sends userAgent, e.g.
 // "SkyDemonConnect/v1.2.0".
 func New(userAgent string) *Client {
-	return newClient(defaultBaseURL, userAgent, simbriefURL, maxBody)
+	return newClient(defaultBaseURL, userAgent, fetch.Within(allowedDomain), maxBody)
 }
 
 // newClient is New with SimBrief's fetcher at base, redirects followed
@@ -94,55 +94,25 @@ func newClient(base, userAgent string, allowed func(*url.URL) bool, limit int64)
 	return &Client{
 		base:      base,
 		userAgent: userAgent,
-		http: &http.Client{
-			Timeout: timeout,
-			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				switch {
-				case !allowed(req.URL):
-					return errOffSite
-				case len(via) >= maxRedirects:
-					return errTooManyRedirects
-				}
-
-				return nil
-			},
-		},
-		maxBody: limit,
+		http:      fetch.NewClient(timeout, 0, fetch.Follow(allowed)),
+		maxBody:   limit,
 	}
-}
-
-// simbriefURL reports whether u is SimBrief's, over HTTPS: simbrief.com
-// or one of its subdomains, e.g. www.simbrief.com.
-func simbriefURL(u *url.URL) bool {
-	host := strings.ToLower(u.Hostname())
-
-	return u.Scheme == "https" &&
-		(host == allowedDomain || strings.HasSuffix(host, "."+allowedDomain))
 }
 
 // Latest is the latest OFP of u. Its errors never name u: SimBrief's
 // refusal is ErrUnknownUser, ErrNoPlan, or ErrRefused with what it says.
 func (c *Client) Latest(ctx context.Context, u User) (*Plan, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fetchURL(c.base, u), http.NoBody)
+	resp, err := fetch.Get(ctx, c.http, fetchURL(c.base, u), c.userAgent,
+		map[string]string{"Accept": "application/json"})
 	if err != nil {
-		return nil, fmt.Errorf("request: %w", unnamed(err))
-	}
-
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", c.userAgent)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, unnamed(err)
+		return nil, reached(unnamed(err))
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrBody))
-
 		// SimBrief may say why with another status too.
-		if message, ok := refusal(body); ok && message != "" {
+		if message, ok := refusal(fetch.ErrBody(resp.Body)); ok && message != "" {
 			return nil, refusedError(message)
 		}
 
@@ -151,14 +121,26 @@ func (c *Client) Latest(ctx context.Context, u User) (*Plan, error) {
 
 	b, err := fileio.ReadAtMost(resp.Body, c.maxBody)
 	if err != nil {
-		return nil, fmt.Errorf("SimBrief's answer: %w", unnamed(err))
+		return nil, fmt.Errorf("SimBrief's answer: %w", reached(unnamed(err)))
 	}
 
 	return decodeOFP(b)
 }
 
+// reached is err, an error of asking SimBrief, as ErrUnreachable where it
+// is the network's: a net.Error, as a refused connection, a name that
+// didn't resolve or the client's timeout are, or the context's deadline.
+func reached(err error) error {
+	_, isNet := errors.AsType[net.Error](err)
+	if isNet || errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %w", ErrUnreachable, err)
+	}
+
+	return err
+}
+
 // unnamed is err without the URL a *url.Error has, which names the
-// user.
+// user, and what wraps it, e.g. fetch.Get's "request: ".
 func unnamed(err error) error {
 	if urlErr, ok := errors.AsType[*url.Error](err); ok {
 		return urlErr.Err

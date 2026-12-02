@@ -110,8 +110,11 @@ before you extract it. SmartScreen then doesn't ask when you start the exe.
 ### Where to put it
 
 A folder in your own profile, as in step 3, is safer than one directly
-under `C:\`, where other users of the PC can change files. Don't run the
-exe from inside the zip. The zip contains `SimConnect.dll` from the MSFS
+under a drive, e.g. `C:\` or `D:\`, where other users of the PC can
+change files. With MSFS run as administrator it is needed: SkyDemonConnect
+then doesn't load `SimConnect.dll` from a folder others can change, see
+[Run as administrator](docs/reference.md#run-as-administrator). Don't run
+the exe from inside the zip. The zip contains `SimConnect.dll` from the MSFS
 2024 SDK; see [NOTICE.md](NOTICE.md).
 
 ## Your first route
@@ -165,13 +168,20 @@ in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
   32-bit copy from FSX or an older one.
 - **`SimConnect.dll` blocked by Windows:** Smart App Control or a policy
   stopped it, see [Windows warnings](#windows-warnings).
+- **`SimConnect.dll`'s folder isn't yours alone:** run as administrator,
+  e.g. by an MSFS run so, SkyDemonConnect doesn't load a DLL other users
+  of the PC could have swapped, e.g. in a folder directly under `C:\` or
+  `D:\`; the log names who may change it. Move the SkyDemonConnect folder
+  to one of your own, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect`, or
+  see [Run as administrator](docs/reference.md#run-as-administrator).
 - **The tablet gets nothing:** it must be on the same network as the PC, not
   a guest Wi-Fi, and without a VPN in the way. Some routers don't pass
   broadcasts to Wi-Fi: send to the tablet directly, see
   [Tablets and phones](#tablets-and-phones).
 - **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
-  administrator, a copy you start yourself can't reach it. Tick **Start
-  with MSFS** and restart MSFS: the copy MSFS starts replaces yours.
+  administrator, a copy you start yourself can't reach it, and the icon
+  turns red and says so. Tick **Start with MSFS** and restart MSFS: the
+  copy MSFS starts replaces yours.
 - **The icon is red, with a cross:** hover over it for the problem, or see
   **Open log**.
 - **The icon is green, but SkyDemon shows no position:** in SkyDemon,

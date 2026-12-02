@@ -1,0 +1,106 @@
+package simbrief
+
+import (
+	"encoding/json"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// isCode reports whether s is of capitals and digits only, at most n.
+func isCode(s string, n int) bool {
+	return len(s) <= n && strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == ""
+}
+
+// decodeOFP never panics, and a plan it gives is a route: from the origin
+// to the destination, every point on the globe, at a cruise altitude up
+// to FL999, its codes of capitals and digits only.
+func FuzzDecodeOFP(f *testing.F) {
+	files, err := filepath.Glob("testdata/*.json")
+	if err != nil {
+		f.Fatal(err)
+	}
+
+	for _, name := range files {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			f.Fatal(err)
+		}
+
+		f.Add(b)
+	}
+
+	f.Add(ofpWith(`{"ident":"NVO","type":"vor-dme","pos_lat":"50.82","pos_long":"6.63"}`,
+		testDestination, testGeneral, testATC))
+	f.Add(ofpWith(`[]`, testDestination, `{"initial_altitude":{}}`, `{"flight_rules":7}`))
+	f.Add([]byte(`{"fetch":{"status":"Error: Unknown UserID"}}`))
+	f.Add([]byte(`[]`))
+
+	f.Fuzz(func(t *testing.T, b []byte) {
+		p, err := decodeOFP(b)
+		if err != nil {
+			return
+		}
+
+		if len(p.Points) < 2 || p.LevelFt < 1 || p.LevelFt > maxLevelFt ||
+			!isCode(p.Origin, maxCode) || !isCode(p.Destination, maxCode) || !isCode(p.ID, maxID) {
+			t.Fatalf("plan %+v", p)
+		}
+
+		for i, pt := range p.Points {
+			known := pt.Type == typeAerodrome || pt.Type == typeRadioAid || pt.Type == typeUnknown
+			if math.Abs(pt.Lat) > maxLat || math.Abs(pt.Lon) > maxLon ||
+				!isCode(pt.Ident, maxCode) || !known {
+				t.Errorf("point %d: %+v", i, pt)
+			}
+		}
+	})
+}
+
+// The values SimBrief gives as numbers or strings, or {} for none, never
+// fail the JSON: a number is finite, and the fixes an array, one fix, or
+// none.
+func FuzzUnmarshalJSON(f *testing.F) {
+	for _, seed := range []string{
+		`"51.4239"`, `51.4239`, `{}`, `""`, `null`, `"NaN"`, `"1e999"`, `"EDDK"`, `true`,
+		`[{"ident":"NVO","pos_lat":"50.82","pos_long":"6.63"}]`,
+		`{"ident":"NVO","pos_lat":"50.82","pos_long":"6.63"}`,
+		`[{"ident":{}}]`,
+	} {
+		f.Add([]byte(seed))
+	}
+
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if !json.Valid(b) {
+			return
+		}
+
+		var n number
+
+		err := n.UnmarshalJSON(b)
+		if err != nil || n.ok && (math.IsNaN(n.v) || math.IsInf(n.v, 0)) {
+			t.Errorf("number %+v, %v", n, err)
+		}
+
+		var s text
+
+		err = s.UnmarshalJSON(b)
+		if err != nil {
+			t.Errorf("text: %v", err)
+		}
+
+		var fx fixes
+
+		err = fx.UnmarshalJSON(b)
+		if err == nil {
+			return
+		}
+
+		// Only an array or a fix that isn't JSON's of a fix fails.
+		if c := strings.TrimSpace(string(b)); c == "" || c[0] != '[' && c[0] != '{' {
+			t.Errorf("fixes of %q: %v", b, err)
+		}
+	})
+}

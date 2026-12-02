@@ -182,6 +182,25 @@ func TestSendUDP(t *testing.T) {
 	}
 }
 
+// discardUDP takes every datagram, keeping none.
+type discardUDP struct{}
+
+func (discardUDP) WriteToUDPAddrPort(b []byte, _ netip.AddrPort) (int, error) { return len(b), nil }
+
+// Sending a position, 30 times a second, allocates nothing once the
+// buffer has grown, however many targets.
+//
+//nolint:paralleltest // AllocsPerRun panics in a parallel test
+func TestSendUDPAllocatesNothing(t *testing.T) {
+	f, _ := newFeed(Outputs{UDP: discardUDP{}, Name: "MSFS"})
+	f.SetTargets([]netip.AddrPort{target(1), target(2), target(3)})
+	f.sendUDP(flying())
+
+	if n := testing.AllocsPerRun(100, func() { f.sendUDP(flying()) }); n != 0 {
+		t.Errorf("%v allocations a send, want 0", n)
+	}
+}
+
 // TestUDPFailures checks when failing UDP sends make the feed Failed: only
 // when no target gets the position.
 func TestUDPFailures(t *testing.T) {
@@ -756,17 +775,27 @@ func (u *fakeUDP) sentLats(t *testing.T, dest netip.AddrPort) []float64 {
 // Positions go out at RateHz whatever the sim's frame rate, moved on to
 // the time they are sent: the aircraft moves the same distance between
 // any two packets. Without that, at 45 fps the steps alternate between one
-// frame's distance and two, at 25 fps every sixth packet repeats one.
+// frame's distance and two, at 25 fps every sixth packet repeats one. A
+// sim running faster or slower moves it as far as it runs.
 func TestSendMovesPositionOn(t *testing.T) {
 	t.Parallel()
 
 	const (
 		knots   = 100
-		metres  = knots * position.KnotsToMetersPerSecond / RateHz // per packet
-		degrees = 111195.0                                         // metres a degree north
+		degrees = 111195.0 // metres a degree north
 	)
 
-	for _, fps := range []int{25, 45, 60} {
+	for _, tc := range []struct {
+		fps  int
+		rate float64
+	}{{25, 1}, {45, 1}, {60, 0}, {30, 4}, {30, 0.25}} {
+		fps, rate := tc.fps, tc.rate
+		if rate == 0 {
+			rate = 1 // not told: real time
+		}
+
+		metres := rate * knots * position.KnotsToMetersPerSecond / RateHz // per packet
+
 		synctest.Test(t, func(t *testing.T) {
 			u := &fakeUDP{}
 			f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
@@ -785,11 +814,11 @@ func TestSendMovesPositionOn(t *testing.T) {
 			// Due north at a steady speed: the latitude is the time since
 			// start.
 			start := time.Now()
-			perSecond := knots * position.KnotsToMetersPerSecond / degrees
+			perSecond := rate * knots * position.KnotsToMetersPerSecond / degrees
 
 			for range 2 * fps {
 				lat := 51 + time.Since(start).Seconds()*perSecond
-				f.Update(position.Sample{Lat: lat, Lon: 12, GSKnots: knots})
+				f.Update(position.Sample{Lat: lat, Lon: 12, GSKnots: knots, SimRate: tc.rate})
 				time.Sleep(time.Second / time.Duration(fps))
 			}
 
@@ -809,15 +838,17 @@ func TestSendMovesPositionOn(t *testing.T) {
 			for i := 1; i < len(moving); i++ {
 				// 6 decimals are 0.11 m, which each end may be off by half.
 				if step := (moving[i] - moving[i-1]) * degrees; math.Abs(step-metres) > 0.25 {
-					t.Errorf("%d fps, packet %d: moved %.2f m, want %.2f", fps, i, step, metres)
+					t.Errorf("%d fps at %vx, packet %d: moved %.2f m, want %.2f",
+						fps, rate, i, step, metres)
 				}
 			}
 
 			ahead := (lats[len(lats)-1] - last) * degrees
 
-			want := maxAhead.Seconds() * knots * position.KnotsToMetersPerSecond
+			want := rate * maxAhead.Seconds() * knots * position.KnotsToMetersPerSecond
 			if math.Abs(ahead-want) > 0.25 {
-				t.Errorf("%d fps, hung sim: moved on %.2f m, want %.2f", fps, ahead, want)
+				t.Errorf("%d fps at %vx, hung sim: moved on %.2f m, want %.2f",
+					fps, rate, ahead, want)
 			}
 		})
 	}
@@ -871,6 +902,141 @@ func TestRunSendsTraffic(t *testing.T) {
 		cancel()
 		<-done
 	})
+}
+
+// The sim's traffic is sent where it is by then: moved on along its
+// track by the time since the sim told, as fast as the sim runs, 2 s at
+// most.
+func TestRunMovesTrafficOn(t *testing.T) {
+	t.Parallel()
+
+	const degrees = 111195.0 // metres a degree north
+
+	for _, tc := range []struct {
+		name string
+		age  time.Duration
+		rate float64
+		want float64 // metres north
+	}{
+		{"fresh", time.Millisecond, 1, 0.05},
+		{"half a second", 500 * time.Millisecond, 1, 25.72},
+		{"at 4x", 500 * time.Millisecond, 4, 102.89},
+		{"late", 10 * time.Second, 1, 102.89},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			u := &fakeUDP{}
+			f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
+			f.SetTargets([]netip.AddrPort{target(1)})
+			f.SetLive(true)
+			f.Update(position.Sample{Lat: 50, Lon: 12, GSKnots: 100, SimRate: tc.rate})
+
+			// The answer comes age before the first send, a second after
+			// Run starts.
+			traffic := []position.Traffic{{Callsign: "A", Lat: 51, Lon: 12, GSKnots: 100, ICAO: 1}}
+			before := max(tc.age-time.Second, 0)
+
+			f.SetTraffic(traffic)
+			time.Sleep(before)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				f.Run(ctx)
+			}()
+
+			if tc.age < time.Second {
+				time.Sleep(time.Second - tc.age)
+				f.SetTraffic(traffic)
+			}
+
+			time.Sleep(tc.age - before + time.Millisecond)
+			synctest.Wait()
+			cancel()
+			<-done
+
+			var lat float64
+
+			for _, p := range u.got {
+				if strings.HasPrefix(p.msg, "XTRAFFIC") {
+					lat, _ = strconv.ParseFloat(strings.Split(p.msg, ",")[2], 64)
+
+					break
+				}
+			}
+
+			if got := (lat - 51) * degrees; math.Abs(got-tc.want) > 1 {
+				t.Errorf("%s: moved on %.2f m, want %.2f", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
+// A target whose position the sim kept for stillAfter isn't moved on,
+// one that moves is; while the sim is paused, none is.
+func TestRunTrafficStill(t *testing.T) {
+	t.Parallel()
+
+	const degrees = 111195.0 // metres a degree north
+
+	for _, paused := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			u := &fakeUDP{}
+			f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
+			f.SetTargets([]netip.AddrPort{target(1)})
+			f.SetLive(true)
+			f.Update(position.Sample{Lat: 50, Lon: 12, GSKnots: 100, SimRate: 1})
+			f.SetPaused(paused)
+
+			moving := position.Traffic{Callsign: "A", Lat: 51, Lon: 12, GSKnots: 100, ICAO: 1}
+			still := position.Traffic{Callsign: "B", Lat: 52, Lon: 12, GSKnots: 100, ICAO: 2}
+
+			f.SetTraffic([]position.Traffic{moving, still})
+			time.Sleep(stillAfter + time.Second/2)
+
+			moving.Lat = 51.01
+			f.SetTraffic([]position.Traffic{moving, still})
+
+			// The first send, a second after the answer.
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				f.Run(ctx)
+			}()
+
+			time.Sleep(time.Second + time.Millisecond)
+			synctest.Wait()
+			cancel()
+			<-done
+
+			lats := map[string]float64{}
+
+			for _, p := range u.got {
+				fields := strings.Split(p.msg, ",")
+				if strings.HasPrefix(p.msg, "XTRAFFIC") {
+					lats[fields[1]], _ = strconv.ParseFloat(fields[2], 64)
+				}
+			}
+
+			wantA := 51.44 // a second at 100 kt
+			if paused {
+				wantA = 0
+			}
+
+			if got := (lats["1"] - 51.01) * degrees; math.Abs(got-wantA) > 1 {
+				t.Errorf("paused %v: the moving one moved on %.2f m, want %.2f", paused, got, wantA)
+			}
+
+			if got := (lats["2"] - 52) * degrees; math.Abs(got) > 1 {
+				t.Errorf("paused %v: the still one moved on %.2f m", paused, got)
+			}
+		})
+	}
 }
 
 // A TrafficFunc gets the position being sent, and is only called while

@@ -83,7 +83,7 @@ func townNamer(path, dir, base string, l *log.Logger) *townNames {
 
 	t := &towns{
 		namer: geonames.NewNamer(p, geonames.New(base, userAgent()), kept, l),
-		log:   l, mu: sync.Mutex{}, last: nil,
+		log:   l,
 	}
 
 	return &townNames{

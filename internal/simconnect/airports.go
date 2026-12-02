@@ -132,7 +132,7 @@ type listHeader struct{ n, entry, outOf uint32 }
 func readListHeader(buf []byte, id uint32) (listHeader, bool) {
 	if len(buf) < listDataOffset ||
 		binary.LittleEndian.Uint32(buf[listRequestOffset:]) != id {
-		return listHeader{n: 0, entry: 0, outOf: 0}, false
+		return listHeader{}, false
 	}
 
 	h := listHeader{

@@ -20,8 +20,6 @@ const (
 	maxRecorded = 20
 	// maxRecordFile is far more than maxRecorded entries.
 	maxRecordFile = 64 << 10
-	// recordDirMode is the record's folder's, SkyDemonConnect's own.
-	recordDirMode = 0o700
 )
 
 // ErrNotRecorded is a file saved, but not recorded as written here.
@@ -148,10 +146,10 @@ func (r record) write(path string) error {
 		return fmt.Errorf("record: %w", err)
 	}
 
-	err = os.MkdirAll(filepath.Dir(path), recordDirMode)
+	err = fileio.WriteMkdir(path, append(b, '\n'))
 	if err != nil {
 		return fmt.Errorf("record: %w", err)
 	}
 
-	return fileio.Write(path, append(b, '\n'))
+	return nil
 }

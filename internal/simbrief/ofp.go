@@ -129,18 +129,18 @@ type apiOFP struct {
 	apiStatus
 
 	Params struct {
-		RequestID text `json:"request_id"` //nolint:tagliatelle // SimBrief's name
+		RequestID text `json:"request_id"`
 	} `json:"params"`
 	Origin      apiAirport `json:"origin"`
 	Destination apiAirport `json:"destination"`
 	General     struct {
 		// InitialAltitude is the cruise altitude, in feet, CONFIRMED.
-		InitialAltitude number `json:"initial_altitude"` //nolint:tagliatelle // SimBrief's name
+		InitialAltitude number `json:"initial_altitude"`
 	} `json:"general"`
 	ATC struct {
 		// FlightRules is ICAO's item 8: I or V, CONFIRMED, Y or Z
 		// UNCONFIRMED.
-		FlightRules text `json:"flight_rules"` //nolint:tagliatelle // SimBrief's name
+		FlightRules text `json:"flight_rules"`
 	} `json:"atc"`
 	Aircraft struct {
 		// Registration is SimBrief's airframe's, CONFIRMED, also its
@@ -156,11 +156,14 @@ type apiOFP struct {
 }
 
 // apiAirport is the origin or the destination. CONFIRMED: their
-// positions in decimal degrees, as strings.
+// positions in decimal degrees, as strings. UNCONFIRMED: trans_alt, the
+// transition altitude in feet, which SimBrief's OFP is known to have, but
+// none of the OFPs tried here.
 type apiAirport struct {
-	ICAOCode text   `json:"icao_code"` //nolint:tagliatelle // SimBrief's name
-	Lat      number `json:"pos_lat"`   //nolint:tagliatelle // SimBrief's name
-	Lon      number `json:"pos_long"`  //nolint:tagliatelle // SimBrief's name
+	ICAOCode text   `json:"icao_code"`
+	Lat      number `json:"pos_lat"`
+	Lon      number `json:"pos_long"`
+	TransAlt number `json:"trans_alt"`
 }
 
 // apiFix is a fix of the navlog, in the order flown. CONFIRMED: ident,
@@ -174,9 +177,9 @@ type apiFix struct {
 	// Type is e.g. "apt", "vor", "wpt" or "ltlg" (a position, also the
 	// top of climb and of descent), CONFIRMED; "ndb" UNCONFIRMED.
 	Type         text   `json:"type"`
-	Lat          number `json:"pos_lat"`       //nolint:tagliatelle // SimBrief's name
-	Lon          number `json:"pos_long"`      //nolint:tagliatelle // SimBrief's name
-	AltitudeFeet number `json:"altitude_feet"` //nolint:tagliatelle // SimBrief's name
+	Lat          number `json:"pos_lat"`
+	Lon          number `json:"pos_long"`
+	AltitudeFeet number `json:"altitude_feet"`
 }
 
 // fixes are the navlog's fixes: an array, or the one fix itself, as
@@ -232,7 +235,7 @@ type number struct {
 // UnmarshalJSON reads a number, or a string of one; anything else is
 // none.
 func (n *number) UnmarshalJSON(b []byte) error {
-	*n = number{v: 0, ok: false}
+	*n = number{}
 
 	var s string
 	if json.Unmarshal(b, &s) != nil {
@@ -326,6 +329,7 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 		Destination:  destination.Ident,
 		Points:       []Point{origin},
 		LevelFt:      0,
+		FlightLevel:  false,
 		VFR:          vfr(string(ofp.ATC.FlightRules)),
 		Registration: strings.TrimSpace(string(ofp.Aircraft.Registration)),
 	}
@@ -351,6 +355,8 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	p.FlightLevel = flightLevel(p.LevelFt, ofp.Origin.TransAlt)
 
 	return p, nil
 }
@@ -507,10 +513,27 @@ func vfr(rules string) bool {
 // maxLevelFt is FL999, the highest level SkyDemonConnect reads.
 const maxLevelFt = 99900
 
+// highestTransitionFt is the highest transition altitude in use, the
+// USA's and Canada's 18,000 ft: a cruise at or above it is a flight level
+// wherever the plan starts.
+const highestTransitionFt = 18000
+
+// flightLevel reports whether a cruise of levelFt is a flight level: one
+// at or above the transition altitude, the origin's, transAlt, in feet,
+// else highestTransitionFt, as FL180 is the USA's lowest.
+func flightLevel(levelFt int, transAlt number) bool {
+	transition := float64(highestTransitionFt)
+	if transAlt.ok && transAlt.v >= 1 && transAlt.v <= maxLevelFt {
+		transition = transAlt.v
+	}
+
+	return float64(levelFt) >= transition
+}
+
 // cruise is the cruise altitude in feet: general.initial_altitude, else
 // the highest of the navlog's fixes. CONFIRMED: SkyDemon takes a level
-// in feet, e.g. Level="2300", which is written always. UNCONFIRMED: how
-// SkyDemon itself writes a flight level.
+// in feet, e.g. Level="2300"; at or above the transition altitude it is
+// written as a flight level, see flightLevel.
 func cruise(initial number, highest int) (int, error) {
 	feet := highest
 	if initial.ok && initial.v >= 1 && initial.v <= maxLevelFt {

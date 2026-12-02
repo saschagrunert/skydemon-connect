@@ -130,6 +130,45 @@ func backslashes(cmd string, arg *strings.Builder) string {
 	return cmd[n:]
 }
 
+// exe is the exe's path, and Windows' short name of it, see shortPath,
+// "" for none, or where the path is ASCII and needs none.
+type exe struct {
+	path, short string
+}
+
+// exeOf is the exe at path, its short name, if it needs one, by short.
+func exeOf(path string, short func(string) (string, error)) exe {
+	if !strings.ContainsFunc(path, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return exe{path: path, short: ""}
+	}
+
+	s, err := short(path)
+	if err != nil {
+		s = ""
+	}
+
+	return exe{path: path, short: s}
+}
+
+// in is the exe's path as written into a file of enc: the path itself,
+// where enc holds it, else its short name, where enc holds that.
+// errNoShortName without either: a character reference, which the file
+// would else hold, is unverified to be read by MSFS.
+func (e exe) in(enc encoding) (string, error) {
+	holds := func(s string) bool {
+		return !strings.ContainsFunc(s, func(r rune) bool { return !enc.holds(xmlRune(r)) })
+	}
+
+	switch {
+	case holds(e.path):
+		return e.path, nil
+	case e.short != "" && holds(e.short):
+		return e.short, nil
+	}
+
+	return "", errNoShortName
+}
+
 // entryState reports what doc says about our entry: none, one for exePath
 // and commandLine and not disabled, or another. Comments inside the entry
 // are ignored. Two entries of ours, e.g. one left from an older version,
@@ -354,8 +393,8 @@ func remove(doc string) string {
 // as they are, so that quotes in options and apostrophes in paths stay
 // literal. Runes holds rejects, which the file's encoding can't hold, are
 // written as numeric character references; whether MSFS's parser resolves
-// them (needed for e.g. Polish or Cyrillic user names) is not verified on
-// a real install.
+// them is not verified on a real install, so the exe's path is written so
+// only where it has no short name either, see exe.in.
 func escape(s string, holds func(rune) bool) string {
 	var out strings.Builder
 

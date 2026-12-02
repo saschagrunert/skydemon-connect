@@ -195,7 +195,7 @@ func TestReadZip(t *testing.T) {
 	}
 }
 
-// Up to the most places they are read, places.MaxPlaces for Parse;
+// Up to the most places they are read, places.MaxPlaces for parse;
 // more are ErrTooMany.
 func TestParseTooMany(t *testing.T) {
 	t.Parallel()
@@ -205,12 +205,12 @@ func TestParseTooMany(t *testing.T) {
 		line("Hoher Testkogel", "Hoher Testkogel", "T", "PK", "AT", 47.3, 13.3),
 	}, "\n")
 
-	list, skipped, err := parse(strings.NewReader(text), 2)
+	list, skipped, err := parseAtMost(strings.NewReader(text), 2)
 	if err != nil || len(list) != 2 || skipped != 1 {
 		t.Errorf("two: %d places, %d left out, %v", len(list), skipped, err)
 	}
 
-	_, _, err = parse(strings.NewReader(text+"\n"+village("Drei", 47.4, 13.4)), 2)
+	_, _, err = parseAtMost(strings.NewReader(text+"\n"+village("Drei", 47.4, 13.4)), 2)
 	if !errors.Is(err, ErrTooMany) {
 		t.Errorf("three: %v", err)
 	}

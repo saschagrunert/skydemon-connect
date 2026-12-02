@@ -267,6 +267,54 @@ func TestResolveKeepsAddress(t *testing.T) {
 	}
 }
 
+// A Resolver that carries the addresses of the one before knows them for
+// the host names both have, in Resolve's order, until its own lookup.
+func TestCarry(t *testing.T) {
+	t.Parallel()
+
+	parse := func(list string) *Resolver {
+		t.Helper()
+
+		spec, err := Parse(list, 49002)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r := spec.Resolver(testutil.Log(t))
+		r.lookup = func(_ context.Context, name string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr(map[string]string{
+				"tablet.local": "192.168.1.9", "phone.local": "192.168.1.10",
+			}[name])}, nil
+		}
+
+		return r
+	}
+
+	old := parse("tablet.local,phone.local")
+	if got := old.Known().String(); got != "" {
+		t.Errorf("before a lookup: %s", got)
+	}
+
+	want := old.Resolve(t.Context()).String()
+
+	again := parse("tablet.local,phone.local")
+	again.Carry(old)
+
+	if got := again.Known().String(); got != want {
+		t.Errorf("applied again: %s, want %s", got, want)
+	}
+
+	other := parse("10.0.0.1,phone.local,laptop.local")
+	other.Carry(old)
+
+	if got, want := other.Known().String(), "10.0.0.1:49002, 192.168.1.10:49002"; got != want {
+		t.Errorf("changed: %s, want %s", got, want)
+	}
+
+	other.Carry(nil)
+	other.Carry(other)
+}
+
 // TestResolveCancelled checks that a lookup cut short by shutdown is not
 // logged as a failure.
 func TestResolveCancelled(t *testing.T) {

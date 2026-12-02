@@ -101,7 +101,7 @@ func TestGFP(t *testing.T) {
 		{Lat: -0.0001, Lon: 179.99999, Aerodrome: true},
 	}, LevelFt: 0, VFR: false}
 
-	if plan, _ := gtn.GFP(south, nil); plan != "FPN/RI:F:S33468W070147:F:S00000E180000" {
+	if plan, _ := gtn.GFP(south, nil); plan != "FPN/RI:F:S33468W070147:F:N00000E180000" {
 		t.Errorf("south and west %q", plan)
 	}
 }
@@ -222,6 +222,93 @@ func TestWriterChecked(t *testing.T) {
 		t.Errorf("written: %v, checked %d times; log:\n%s", err == nil, checks, out.String())
 	}
 }
+
+// A file the Writer can't replace that another user made is told once,
+// and again once a write worked and fails anew; one of the user's own,
+// or without an owner check, isn't.
+func TestWriterForeignFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, gtn.Name+".gfp")
+	l, out := testutil.Logger()
+	refuse, own := true, false
+
+	w := gtn.NewChecked(dir, func(string) error {
+		if refuse {
+			return errDenied
+		}
+
+		return nil
+	}, l)
+	defer w.Close()
+
+	w.SetRoute(leipzigHolzdorf(t))
+
+	if got := w.Warning(); got != "" {
+		t.Errorf("without an owner check: %q", got)
+	}
+
+	w.SetOwnerCheck(func(p string) (bool, error) {
+		if p != path {
+			t.Errorf("checked %s", p)
+		}
+
+		return own, nil
+	})
+
+	r := leipzigHolzdorf(t)
+	r.Name = "Again"
+	w.SetRoute(r)
+
+	got := w.Warning()
+	if !strings.Contains(got, path+" belongs to another user") || w.Warning() != "" {
+		t.Errorf("warning %q", got)
+	}
+
+	r.Name = "Once more"
+	w.SetRoute(r)
+
+	if got := w.Warning(); got != "" {
+		t.Errorf("told twice: %q", got)
+	}
+
+	// Other plans, by fewer points each.
+	other := func() {
+		r.Points = r.Points[:len(r.Points)-1]
+		w.SetRoute(r)
+	}
+
+	refuse = false
+
+	other()
+
+	refuse = true
+
+	other()
+
+	if got := w.Warning(); got == "" {
+		t.Error("not told again after a write")
+	}
+
+	own, refuse = true, false
+
+	other()
+
+	refuse = true
+
+	other()
+
+	if got := w.Warning(); got != "" {
+		t.Errorf("the user's own: %q", got)
+	}
+
+	if n := strings.Count(out.String(), "belongs to another user of the PC"); n != 2 {
+		t.Errorf("logged %d times:\n%s", n, out)
+	}
+}
+
+var errDenied = errors.New("access denied")
 
 func TestFolder(t *testing.T) {
 	t.Parallel()

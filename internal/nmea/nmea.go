@@ -69,10 +69,10 @@ func sentence(body string) string {
 // digits and the hemisphere letter pos or neg. A value that rounds to zero
 // gets pos, so that there is no "0000.00000,S".
 func coordinate(v float64, degWidth int, pos, neg string) string {
-	units := int64(math.Round(math.Abs(v) * unitsPerDegree))
+	units, negative := position.Units(v, unitsPerDegree, math.Round)
 
 	hemisphere := pos
-	if v < 0 && units != 0 {
+	if negative {
 		hemisphere = neg
 	}
 

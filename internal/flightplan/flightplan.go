@@ -16,7 +16,6 @@ package flightplan
 
 import (
 	"cmp"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -248,9 +247,16 @@ func ParseWithAircraft(r io.Reader, aircraftDir fs.FS) (Route, error) {
 // why, naming it, e.g. "route 3: a route needs at least two points". A
 // primary route that can't be read fails them all.
 func ParseRoutes(r io.Reader, aircraftDir fs.FS) ([]Route, []error, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read flight plan: %w", err)
+	}
+
+	// Also one in Windows-1252 or ISO-8859-1, declared or not, as a file
+	// saved by an older SkyDemon or edited by hand may be.
 	var d doc
 
-	err := decoder(r).Decode(&d)
+	err = charset.DecodeXML(b, &d)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read flight plan: %w", err)
 	}
@@ -325,16 +331,6 @@ func routeOf(d *doc, rdoc *routeDoc) (Route, error) {
 	}
 
 	return out, nil
-}
-
-// decoder reads SkyDemon's XML from r, also one declared in Windows-1252
-// or ISO-8859-1, as a file saved by an older SkyDemon or edited by hand
-// may be.
-func decoder(r io.Reader) *xml.Decoder {
-	dec := xml.NewDecoder(r)
-	dec.CharsetReader = charset.XMLReader
-
-	return dec
 }
 
 // points are rdoc's, the legs without a level of their own at the route's,
@@ -552,12 +548,21 @@ func readAircraft(dir fs.FS, name string) (*aircraftDoc, error) {
 
 	defer func() { _ = f.Close() }()
 
-	a := aircraftDoc{fromFile: true}
-
-	err = decoder(io.LimitReader(f, maxAircraftFile)).Decode(&a)
+	b, err := io.ReadAll(io.LimitReader(f, maxAircraftFile))
 	if err != nil {
 		return nil, fmt.Errorf("read aircraft %s: %w", name, err)
 	}
+
+	// Also one in Windows-1252 or ISO-8859-1, declared or not, as a file
+	// saved by an older SkyDemon or edited by hand may be.
+	var a aircraftDoc
+
+	err = charset.DecodeXML(b, &a)
+	if err != nil {
+		return nil, fmt.Errorf("read aircraft %s: %w", name, err)
+	}
+
+	a.fromFile = true
 
 	return &a, nil
 }
@@ -640,8 +645,8 @@ func performance(d *doc, rdoc *routeDoc) *Performance {
 		out.TrueAirspeed = strings.EqualFold(p.AirspeedType, "True")
 
 		for _, entry := range p.Entries {
-			// One beyond any aircraft's levels is no entry, rather than
-			// one at 0 ft below the real ones.
+			// One beyond any aircraft's levels, or of no level, is no
+			// entry, rather than one at 0 ft below the real ones.
 			levelFt, ok := feet(entry.Level)
 			if !ok {
 				continue
@@ -833,7 +838,7 @@ func fuelName(name string) bool {
 }
 
 func point(pos, typ string) (Point, error) {
-	lat, lon, err := position(pos)
+	lat, lon, err := parsePosition(pos)
 	if err != nil {
 		return Point{}, err
 	}
@@ -870,17 +875,17 @@ func level(s string) int {
 	return v * scale
 }
 
-// feet is a non-negative altitude of an attribute in whole feet, 0 for
-// anything else; ok is false for a number below 0 or above maxLevelFt,
-// also NaN or infinity, which no aircraft has, and one too large for a
-// float64, such as 1e999, which ParseFloat makes infinity.
+// feet is a non-negative altitude of an attribute in whole feet; ok is
+// false for anything else: no number, e.g. empty, a number below 0 or
+// above maxLevelFt, also NaN or infinity, which no aircraft has, and one
+// too large for a float64, such as 1e999.
 func feet(s string) (int, bool) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	if (err == nil || errors.Is(err, strconv.ErrRange)) && !(v >= 0 && v <= maxLevelFt) {
+	if err != nil || !(v >= 0 && v <= maxLevelFt) {
 		return 0, false
 	}
 
-	return int(number(s)), true
+	return int(v), true
 }
 
 // ceiling is an aircraft's ceiling in feet, 0 when not given or beyond

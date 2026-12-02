@@ -5,6 +5,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 // A position as SkyDemon writes it, "N505157.30 E0070833.90": the
@@ -26,14 +28,15 @@ func Position(lat, lon float64) string {
 // formatAngle is v in degrees, of degDigits digits, minutes and seconds,
 // after its hemisphere's letter.
 func formatAngle(v float64, pos, neg byte, degDigits int) string {
-	hemisphere := pos
-	if v < 0 {
-		hemisphere, v = neg, -v
-	}
-
 	const perMinute, perDegree = 60 * hundredths, secondsPerDegree * hundredths
 
-	total := int64(math.Round(v * perDegree))
+	total, negative := position.Units(v, perDegree, math.Round)
+
+	hemisphere := pos
+	if negative {
+		hemisphere = neg
+	}
+
 	deg, rest := total/perDegree, total%perDegree
 	minutes, sec := rest/perMinute, rest%perMinute
 
@@ -50,8 +53,8 @@ const (
 	maxLon        = 180
 )
 
-// position parses "N452346.00 E0115053.00": degrees, minutes and seconds.
-func position(s string) (float64, float64, error) {
+// parsePosition parses "N452346.00 E0115053.00": degrees, minutes and seconds.
+func parsePosition(s string) (float64, float64, error) {
 	parts := strings.Fields(s)
 	if len(parts) != positionParts {
 		return 0, 0, fmt.Errorf("%w %q", errBadPosition, s)

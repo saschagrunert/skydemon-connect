@@ -129,7 +129,7 @@ func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
 
 	// Kept as written, not to be read back for the next route; not
 	// written, as fetched, while the file stays as it is.
-	f := readFile{items: items, fetched: fetched, mod: time.Time{}, size: noFile}
+	f := readFile{items: items, fetched: fetched, size: noFile}
 
 	info, statErr := os.Stat(path)
 	if statErr == nil {

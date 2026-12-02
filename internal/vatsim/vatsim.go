@@ -548,12 +548,13 @@ func coordinatesIn(lat, lon float64, perDeg int) string {
 // seconds, rounded to the unit, so that 59.5" carries into the minute,
 // and on into the degree; then the hemisphere.
 func angle(v float64, degWidth, perDeg int, pos, neg string) string {
-	hemi := pos
-	if v < 0 {
-		hemi, v = neg, -v
-	}
+	rounded, negative := position.Units(v, float64(perDeg), math.Round)
+	units := int(rounded)
 
-	units := int(math.Round(v * float64(perDeg)))
+	hemi := pos
+	if negative {
+		hemi = neg
+	}
 
 	var b strings.Builder
 

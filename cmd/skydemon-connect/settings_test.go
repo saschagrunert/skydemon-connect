@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -149,6 +151,21 @@ func TestWithSettings(t *testing.T) {
 		if !slices.Equal(c.notes, tc.notes) {
 			t.Errorf("%s: notes %q, want %q", tc.name, c.notes, tc.notes)
 		}
+	}
+}
+
+// The run state comes through settings that parse the options anew, all
+// of it.
+func TestWithSettingsKeepsRunState(t *testing.T) {
+	t.Parallel()
+
+	c := flags(t, "-auto")
+	c.settingsDir, c.prepared, c.waited, c.askedOther = "dir", errSim, time.Second, true
+	c.msfs = fakeMSFS{exited: true}
+
+	got := withSettings(c, map[string]string{"no-route": "true"})
+	if !got.noRoute || !reflect.DeepEqual(got.runState, c.runState) {
+		t.Errorf("run state %+v, want %+v", got.runState, c.runState)
 	}
 }
 
@@ -334,6 +351,67 @@ func TestTrafficOf(t *testing.T) {
 		if got := trafficOf(flags(t, tc.args...), tc.sending, f) != nil; got != tc.want {
 			t.Errorf("%q, switch %v: %v", tc.args, tc.sending != nil, got)
 		}
+	}
+
+	// What the switch lets through, the feed gets: all while on, none
+	// while off.
+	traffic := []position.Traffic{{Callsign: "D-EABC", ICAO: 1}}
+	got := trafficOf(flags(t), &sending, f)
+
+	for _, on := range []bool{true, false, true} {
+		sending.Store(on)
+		got(traffic)
+
+		if n := len(f.Traffic()); n != len(traffic) && on || n != 0 && !on {
+			t.Errorf("sending %v: feed has %d targets", on, n)
+		}
+	}
+
+	// Without the switch, all.
+	trafficOf(flags(t), nil, f)(traffic)
+
+	if n := len(f.Traffic()); n != 1 {
+		t.Errorf("without a switch: feed has %d targets", n)
+	}
+}
+
+// The settings turn the traffic off at once: the switch, and the feed's
+// traffic, which would else go on until the next answer; on again, the
+// next answer goes to the feed.
+func TestLiveOutputsTraffic(t *testing.T) {
+	t.Parallel()
+
+	var sending atomic.Bool
+
+	sending.Store(true)
+
+	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	s := newLiveSettings(flags(t), t.TempDir(), testutil.Log(t))
+	liveOutputs(s, &outputs{}, nil, &sending, f)
+
+	if s.useUDP != nil || s.useTraffic == nil {
+		t.Fatalf("UDP off: useUDP set %v, useTraffic set %v", s.useUDP != nil, s.useTraffic != nil)
+	}
+
+	f.SetTraffic([]position.Traffic{{Callsign: "D-EABC", ICAO: 1}})
+	s.useTraffic(false)
+
+	if sending.Load() || len(f.Traffic()) != 0 {
+		t.Errorf("off: switch %v, feed %v", sending.Load(), f.Traffic())
+	}
+
+	s.useTraffic(true)
+
+	if !sending.Load() {
+		t.Error("on: switch off")
+	}
+
+	// Without the switch, the settings can't.
+	off := newLiveSettings(flags(t), t.TempDir(), testutil.Log(t))
+	liveOutputs(off, &outputs{}, nil, nil, f)
+
+	if off.useTraffic != nil {
+		t.Error("useTraffic without a switch")
 	}
 }
 
@@ -547,6 +625,27 @@ func TestSettingsPromptRoom(t *testing.T) {
 	}
 }
 
+// A change that applies after a restart tells so whole, also of a folder
+// too long for the balloon with it: the folder is cut short instead.
+func TestWhenTextFits(t *testing.T) {
+	t.Parallel()
+
+	long := "SkyDemon's Routes folder: D:\\" + strings.Repeat("Ü", 200)
+
+	for _, live := range []bool{true, false} {
+		got := whenText(long, live)
+		if len(got) >= tray.MaxBalloon || !utf8.ValidString(got) ||
+			!strings.HasPrefix(got, "SkyDemon's Routes folder: D:\\ÜÜ") ||
+			live != strings.HasSuffix(got, "….") || !live && !strings.HasSuffix(got, restartText) {
+			t.Errorf("live %v: %d bytes: %q", live, len(got), got)
+		}
+	}
+
+	if got := whenText("Traffic on", true); got != "Traffic on." {
+		t.Errorf("short: %q", got)
+	}
+}
+
 // SkyDemon routes and their folder apply from the next start, and say so,
 // but when back to how the app runs.
 func TestSettingsNextStart(t *testing.T) {
@@ -652,6 +751,60 @@ func TestSettingsFiles(t *testing.T) {
 	if !slices.Equal(s.opened, []string{filepath.Join(s.dir, settingsFile)}) ||
 		s.file(t, settingsFile) != settingsHeader {
 		t.Errorf("opened %q: %q", s.opened, s.file(t, settingsFile))
+	}
+}
+
+// A settings file of up to 64 KB is read; a larger one isn't, which Open
+// settings file tells, and still opens, to be made shorter. Why it isn't
+// read is logged once, not each time the menu opens.
+func TestSettingsFileTooLarge(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+	l, logs := testutil.Logger()
+	s.l = l
+	path := filepath.Join(s.dir, settingsFile)
+
+	long := "udp=192.168.1.23\r\n# " + strings.Repeat("x", 8000) + "\r\n"
+
+	err := os.WriteFile(path, []byte(long), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if it := item(t, s.liveSettings, "Send to a tablet"); it.Ask.Text != "192.168.1.23" {
+		t.Errorf("8 KB: tablet %q", it.Ask.Text)
+	}
+
+	err = os.WriteFile(path, []byte(long+strings.Repeat("#\r\n", maxSettingsFile)), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 3 {
+		if it := item(t, s.liveSettings, "Open settings file"); it.Text !=
+			"Open settings file (not used: over 64 KB)" {
+			t.Errorf("too large: %q", it.Text)
+		}
+	}
+
+	if n := strings.Count(logs.String(), "settings: "+path+": file too large"); n != 1 {
+		t.Errorf("logged %d times: %q", n, logs)
+	}
+
+	change(t, s.liveSettings, "Open settings file", "")
+
+	if !slices.Equal(s.opened, []string{path}) {
+		t.Errorf("opened %q", s.opened)
+	}
+
+	err = os.WriteFile(path, []byte("udp=192.168.1.23\r\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if it := item(t, s.liveSettings, "Open settings file"); it.Text != "Open settings file" {
+		t.Errorf("shortened: %q", it.Text)
 	}
 }
 

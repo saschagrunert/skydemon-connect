@@ -92,7 +92,7 @@ func stateOf(files []file, err error) string {
 }
 
 // Names is a name for each of points, see NameOf: for one SkyDemon has
-// as a user waypoint, see IsUserWaypoint, the nearest of the files' user
+// as a user waypoint, see isUserWaypoint, the nearest of the files' user
 // waypoints within MatchM; empty for any other. The files are read again
 // first if they changed. The points named, and the user waypoints not,
 // are logged, unless the same were logged last.
@@ -108,7 +108,7 @@ func (n *Namer) Names(points []route.Point) []route.Name {
 
 	for i := range points {
 		p := &points[i]
-		if !IsUserWaypoint(p) {
+		if !isUserWaypoint(p) {
 			continue
 		}
 
@@ -154,7 +154,7 @@ func (n *Namer) stateLocked(files []file, err error) string {
 // nameOf is the name of the ith point, p, by the nearest user waypoint
 // within MatchM, and what to log of it, "" for nothing; with mu held.
 func (n *Namer) nameOf(i int, p *route.Point) (route.Name, string) {
-	w, metres := Nearest(n.list, p.Lat, p.Lon)
+	w, metres := nearest(n.list, p.Lat, p.Lon)
 
 	switch {
 	case w < 0:
@@ -332,5 +332,5 @@ func readFile(path string) ([]Waypoint, error) {
 
 	defer func() { _ = f.Close() }()
 
-	return Parse(f)
+	return parse(f)
 }

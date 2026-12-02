@@ -282,14 +282,14 @@ func TestListErrors(t *testing.T) {
 
 			_, err := c.List(t.Context(), Airports, testCountry)
 
-			var rate *RateLimitError
-			if errors.Is(err, ErrAuth) != tc.auth || errors.As(err, &rate) != (tc.status == 429) ||
-				strings.Contains(err.Error(), testKey) {
+			rate, isRate := errors.AsType[*throttle.WaitError](err)
+			if errors.Is(err, ErrAuth) != tc.auth || isRate != (tc.status == 429) ||
+				isRate && !errors.Is(err, errRateLimit) || strings.Contains(err.Error(), testKey) {
 				t.Fatalf("error %v", err)
 			}
 
-			if rate != nil && rate.RetryAfter != tc.wait {
-				t.Errorf("retry after %s, want %s", rate.RetryAfter, tc.wait)
+			if isRate && rate.Wait != tc.wait {
+				t.Errorf("retry after %s, want %s", rate.Wait, tc.wait)
 			}
 
 			if errors.Is(err, ErrBlocked) != (tc.name == "web page") ||

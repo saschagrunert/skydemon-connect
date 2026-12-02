@@ -125,19 +125,14 @@ func (s *airportStore) readCache() {
 	}
 }
 
-// writeAirports writes a to path whole, see fileio.Write, making its
-// folder if needed.
+// writeAirports writes a to path whole, see fileio.WriteMkdir, making
+// its folder if needed.
 func writeAirports(path string, a []position.Airport) error {
-	err := os.MkdirAll(filepath.Dir(path), dirMode)
-	if err != nil {
-		return fmt.Errorf("airports folder: %w", err)
-	}
-
 	var b bytes.Buffer
 
-	err = position.WriteAirports(&b, a)
+	err := position.WriteAirports(&b, a)
 	if err == nil {
-		err = fileio.Write(path, b.Bytes())
+		err = fileio.WriteMkdir(path, b.Bytes())
 	}
 
 	if err != nil {

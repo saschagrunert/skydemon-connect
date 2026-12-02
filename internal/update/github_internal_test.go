@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
@@ -305,7 +306,7 @@ func TestClient(t *testing.T) {
 			http.Redirect(w, r, "/file", http.StatusFound)
 		case "/loop":
 			n, _ := strconv.Atoi(r.URL.Query().Get("n"))
-			if n >= maxRedirects {
+			if n >= fetch.MaxRedirects {
 				_, _ = w.Write([]byte("0123456789"))
 
 				return
@@ -341,15 +342,15 @@ func TestClient(t *testing.T) {
 		t.Errorf("fetch: %q %v", b, err)
 	}
 
-	// maxRedirects redirects are followed, one more isn't.
+	// fetch.MaxRedirects redirects are followed, one more isn't.
 	b, err = c.Fetch(ctx, Asset{Name: "f", URL: srv.URL + "/loop?n=1", Size: 10}, 10)
 	if err != nil || string(b) != "0123456789" {
-		t.Errorf("fetch after %d redirects: %q %v", maxRedirects-1, b, err)
+		t.Errorf("fetch after %d redirects: %q %v", fetch.MaxRedirects-1, b, err)
 	}
 
 	_, err = c.Fetch(ctx, Asset{Name: "f", URL: srv.URL + "/loop?n=0", Size: 10}, 10)
-	if !errors.Is(err, errRedirects) {
-		t.Errorf("fetch after %d redirects: %v", maxRedirects, err)
+	if !errors.Is(err, fetch.ErrTooManyRedirects) {
+		t.Errorf("fetch after %d redirects: %v", fetch.MaxRedirects, err)
 	}
 
 	for name, tc := range map[string]struct {
@@ -361,7 +362,7 @@ func TestClient(t *testing.T) {
 		"smaller than GitHub says": {Asset{Name: "f", URL: srv.URL + "/file", Size: 11}, 100, errSize},
 		"said too large":           {Asset{Name: "f", URL: srv.URL + "/file", Size: 11}, 10, fileio.ErrTooBig},
 		"larger than the limit":    {Asset{Name: "f", URL: srv.URL + "/file", Size: 5}, 5, fileio.ErrTooBig},
-		"redirected away":          {Asset{Name: "f", URL: srv.URL + "/away", Size: 10}, 10, errOffSite},
+		"redirected away":          {Asset{Name: "f", URL: srv.URL + "/away", Size: 10}, 10, fetch.ErrOffSite},
 		"not found":                {Asset{Name: "f", URL: srv.URL + "/gone", Size: 10}, 10, errStatus},
 	} {
 		_, err := c.Fetch(ctx, tc.a, tc.limit)

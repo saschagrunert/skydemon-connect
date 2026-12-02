@@ -378,7 +378,7 @@ func TestAddedMessage(t *testing.T) {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 
-		if len(got) >= maxBalloon {
+		if len(got) >= MaxBalloon {
 			t.Errorf("%s: too long for a balloon: %q", tc.name, got)
 		}
 	}

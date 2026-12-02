@@ -10,8 +10,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/report"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
@@ -146,7 +148,7 @@ type Namer struct {
 	// now is time.Now, a test's clock.
 	now func() time.Time
 	// lastErr tells the last naming's error, "" for none.
-	lastErr throttle.Changes
+	lastErr report.Changes
 
 	mu sync.Mutex
 	// lastNames are the names logged last.
@@ -163,7 +165,6 @@ type Namer struct {
 func NewNamer(c *Client, cache *Cache, airports func() []position.Airport, l *log.Logger) *Namer {
 	return &Namer{
 		client: c, cache: cache, log: l, airports: airports, now: time.Now,
-		lastErr: throttle.Changes{}, mu: sync.Mutex{}, lastNames: nil, lastPoints: "",
 		tooLarge: map[need]time.Time{},
 	}
 }
@@ -274,14 +275,14 @@ func (n *Namer) fetchAll(app, ctx context.Context, needs []need) (map[Endpoint][
 		// border, doesn't keep a link that hangs from stopping them.
 		switch {
 		case !asked:
-		case timedOut(err):
+		case fetch.TimedOut(err):
 			timeouts++
 		default:
 			timeouts = 0
 		}
 
 		if err != nil {
-			failed = throttle.AppendNew(failed, err)
+			failed = report.AppendNew(failed, err)
 			// A request's own timeout is a context.DeadlineExceeded too:
 			// only app done stops the others, or a few in a row.
 			stopped = stopped || stops(err) || app.Err() != nil || timeouts >= maxTimeouts
@@ -293,18 +294,11 @@ func (n *Namer) fetchAll(app, ctx context.Context, needs []need) (map[Endpoint][
 	return items, errors.Join(failed...)
 }
 
-// timedOut reports whether err is of a request that timed out.
-func timedOut(err error) bool {
-	var timeout interface{ Timeout() bool }
-
-	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout()
-}
-
 // stops reports whether err, a back-off, stops the requests.
 func stops(err error) bool {
-	var rate *RateLimitError
+	_, wait := errors.AsType[*throttle.WaitError](err)
 
-	return errors.Is(err, ErrAuth) || errors.Is(err, ErrBlocked) || errors.As(err, &rate)
+	return errors.Is(err, ErrAuth) || errors.Is(err, ErrBlocked) || wait
 }
 
 // needsOf is the countries' items of each endpoint that points need, or
@@ -566,8 +560,14 @@ func nameOf(item *Item, endpoint Endpoint, icao map[string]string) route.Name {
 	case ReportingPoints:
 		for _, id := range item.Airports {
 			if code := icao[id]; code != "" {
+				// Cut to leave room for the code: a name is
+				// ident.MaxName characters at most.
+				suffix := " (" + code + ")"
+
 				return route.Name{
-					Name: name + " (" + code + ")", Ident: ident.Of(name), From: route.FromOpenAIP,
+					Name:  ident.OneLine(name, ident.MaxName-len(suffix)) + suffix,
+					Ident: ident.Of(name),
+					From:  route.FromOpenAIP,
 				}
 			}
 		}

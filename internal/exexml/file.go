@@ -24,7 +24,7 @@ func inFile(path string, err error) error {
 	return fmt.Errorf("%s: %w", path, err)
 }
 
-func update(path string, enable bool, exePath, commandLine string) error {
+func update(path string, enable bool, target exe, commandLine string) error {
 	// A symlinked exe.xml stays a symlink: the file it points to is
 	// edited.
 	path, err := resolve(path)
@@ -37,7 +37,7 @@ func update(path string, enable bool, exePath, commandLine string) error {
 		return err
 	}
 
-	b, existed, err := change(orig, enable, exePath, commandLine)
+	b, existed, err := change(orig, enable, target, commandLine)
 	if err != nil || b == nil {
 		return err
 	}
@@ -57,45 +57,69 @@ func update(path string, enable bool, exePath, commandLine string) error {
 	return save(path, orig, exists, before, b)
 }
 
-// settable returns the text of the file at path, as update reads it, and
-// whether update could add our entry to it: it can be read and decoded,
-// and has room for the entry, or has it already.
-func settable(path, exePath, commandLine string) (string, bool) {
+// settable returns the text of the file at path, as update reads it, the
+// exe's path as written into it, see exe.in, and whether update could add
+// our entry to it: it can be read and decoded, and has room for the
+// entry, or has it already. A file that can't hold the path, see
+// errNoShortName, counts as long as update could remove the entry: one
+// an older version wrote with character references, which matches the
+// path itself, reads as ours, so that unticking removes it.
+func settable(path string, target exe, commandLine string) (string, string, bool) {
 	path, err := resolve(path)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
 
 	orig, exists, err := readRaw(path)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
 
-	b, _, err := change(orig, true, exePath, commandLine)
+	doc, enc, err := decodeFile(orig)
+	if err != nil {
+		return "", "", false
+	}
+
+	// Without a name the file holds, what counts is whether the entry
+	// could be removed.
+	exePath, err := target.in(enc)
+
+	enable := err == nil
+	if !enable {
+		exePath = target.path
+	}
+
+	b, _, err := change(orig, enable, target, commandLine)
 	if err != nil || b != nil && exists && readOnly(path) {
-		return "", false
+		return "", "", false
 	}
 
-	doc, _, err := decodeFile(orig)
-
-	return doc, err == nil
+	return doc, exePath, true
 }
 
-// change returns the file orig with our entry added or removed, nil if
-// that changes nothing, and whether orig is a file at all, not missing or
-// blank.
-func change(orig []byte, enable bool, exePath, commandLine string) ([]byte, bool, error) {
+// change returns the file orig with our entry for target added or
+// removed, nil if that changes nothing, and whether orig is a file at
+// all, not missing or blank.
+func change(orig []byte, enable bool, target exe, commandLine string) ([]byte, bool, error) {
 	doc, enc, err := decodeFile(orig)
 	if err != nil {
 		return nil, true, err
 	}
 
 	existed := doc != ""
-
-	switch {
-	case !existed && !enable:
+	if !existed && !enable {
 		return nil, existed, nil // nothing to remove, and no reason to create the file
-	case enable && entryState(doc, exePath, commandLine) == Ours:
+	}
+
+	exePath := target.path
+	if enable {
+		exePath, err = target.in(enc)
+		if err != nil {
+			return nil, existed, err
+		}
+	}
+
+	if enable && entryState(doc, exePath, commandLine) == Ours {
 		return nil, existed, nil // already there, e.g. on a retry after another file failed
 	}
 
@@ -162,22 +186,18 @@ func resolve(path string) (string, error) {
 		return "", err
 	}
 
-	if info.Mode()&fs.ModeSymlink == 0 {
-		// Not a link itself; a linked folder above it is followed too.
-		target, err := filepath.EvalSymlinks(path)
-		if err != nil {
-			return path, nil //nolint:nilerr // the file is there, as it is
-		}
-
-		return target, nil
-	}
-
 	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
+
+	switch {
+	case err == nil:
+		return target, nil
+	case info.Mode()&fs.ModeSymlink == 0:
+		// Not a link itself, whose folders, linked ones followed, didn't
+		// resolve: the file is there, as it is.
+		return path, nil
+	default:
 		return "", errBrokenLink
 	}
-
-	return target, nil
 }
 
 // edited returns doc with our entry added or removed; an empty doc starts

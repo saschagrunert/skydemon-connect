@@ -132,35 +132,40 @@ func (s *Sample) IsFinite() bool {
 // zero or less, a standing aircraft or one at a pole is not moved.
 func (s *Sample) Ahead(d time.Duration) Sample {
 	out := *s
+	out.Lat, out.Lon = ahead(s.Lat, s.Lon, s.GSKnots, s.TrackTrue, d)
 
-	dist := s.GSKnots * KnotsToMetersPerSecond * d.Seconds()
+	return out
+}
+
+// ahead is lat, lon moved for d along track at gsKnots, as Ahead moves a
+// Sample: not at all for a d of zero or less, no speed or at a pole.
+func ahead(lat, lon, gsKnots, track float64, d time.Duration) (float64, float64) {
+	dist := gsKnots * KnotsToMetersPerSecond * d.Seconds()
 	if dist <= 0 {
-		return out
+		return lat, lon
 	}
 
-	cosLat := math.Cos(s.Lat / DegPerRad)
+	cosLat := math.Cos(lat / DegPerRad)
 	if cosLat < minCosLat {
-		return out
+		return lat, lon
 	}
 
-	trk := s.TrackTrue / DegPerRad
-	lat := s.Lat + dist*math.Cos(trk)/earthRadius*DegPerRad
-	lon := s.Lon + dist*math.Sin(trk)/(earthRadius*cosLat)*DegPerRad
+	trk := track / DegPerRad
+	toLat := lat + dist*math.Cos(trk)/earthRadius*DegPerRad
+	toLon := lon + dist*math.Sin(trk)/(earthRadius*cosLat)*DegPerRad
 
 	// Across the antimeridian; close to a pole, the step can be more
 	// than a full circle.
-	if math.Abs(lon) > halfCircle {
-		lon = Norm180(lon)
+	if math.Abs(toLon) > halfCircle {
+		toLon = Norm180(toLon)
 	}
 
 	// Beyond a pole.
-	if !ValidLatLon(lat, lon) {
-		return out
+	if !ValidLatLon(toLat, toLon) {
+		return lat, lon
 	}
 
-	out.Lat, out.Lon = lat, lon
-
-	return out
+	return toLat, toLon
 }
 
 // Norm360 normalises an angle in degrees to [0, 360), without negative
@@ -201,4 +206,15 @@ func Round(v float64, decimals int) float64 {
 // "360.00".
 func RoundAngle(deg float64, decimals int) float64 {
 	return Norm360(Round(Norm360(deg), decimals))
+}
+
+// Units is v, a latitude or longitude in degrees, in whole units of a
+// degree, perDegree of them, as round rounds it (math.Round, or
+// math.RoundToEven), without its sign, and whether it is negative: south
+// or west. One that rounds to zero isn't, so that each format writes it
+// with the letter of the north or east, never as S000000.00.
+func Units(v, perDegree float64, round func(float64) float64) (int64, bool) {
+	units := int64(round(math.Abs(v) * perDegree))
+
+	return units, v < 0 && units != 0
 }

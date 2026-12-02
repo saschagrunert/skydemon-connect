@@ -11,7 +11,18 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-  # The main module has no dependencies; the tools module pins govulncheck,
+  # The main module has no dependencies, so this does nothing until one
+  # comes.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      go:
+        patterns: ["*"]
+  # The tools module pins govulncheck,
   # go-winres and actionlint. Only the three tools are bumped, and their own
   # dependencies with them as their go.mod files require: bumped alone, one
   # may break a tool's build, as go.yaml.in/yaml/v4 v4.0.0 did actionlint's.

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
@@ -43,17 +43,12 @@ const (
 	downloadTimeout = 15 * time.Minute
 	// maxAPI bounds the API's answer, a release with its notes, maxList
 	// one of listed releases; maxSums
-	// SHA256SUMS, maxSig its signature; maxZip the zip; maxErrBody any
-	// other answer.
-	maxAPI     = 1 << 20
-	maxList    = 8 << 20
-	maxSums    = 64 << 10
-	maxSig     = 1 << 10
-	maxZip     = 128 << 20
-	maxErrBody = 64 << 10
-	// maxRedirects bounds the redirects followed, of a download to
-	// GitHub's storage.
-	maxRedirects = 5
+	// SHA256SUMS, maxSig its signature; maxZip the zip.
+	maxAPI  = 1 << 20
+	maxList = 8 << 20
+	maxSums = 64 << 10
+	maxSig  = 1 << 10
+	maxZip  = 128 << 20
 	// gitHubJSON is what the API is asked for.
 	gitHubJSON = "application/vnd.github+json"
 )
@@ -64,11 +59,9 @@ var (
 	ErrNoRelease = errors.New("no release to update to")
 	// ErrBusy is a build of main while CI publishes it, which takes a few
 	// seconds: its zip and SHA256SUMS may not be there, or not match.
-	ErrBusy      = errors.New("the build of main is being published; trying again later")
-	errOffSite   = errors.New("redirected away from GitHub; not followed")
-	errRedirects = errors.New("redirected too often")
-	errStatus    = errors.New("GitHub answered with status")
-	errSize      = errors.New("download isn't the size GitHub gave")
+	ErrBusy   = errors.New("the build of main is being published; trying again later")
+	errStatus = errors.New("GitHub answered with status")
+	errSize   = errors.New("download isn't the size GitHub gave")
 )
 
 // statusError is GitHub's answer of a status other than 200 that isn't
@@ -128,8 +121,6 @@ type Candidate struct {
 }
 
 // releaseJSON is what GitHub's API tells of a release.
-//
-//nolint:tagliatelle // GitHub's names
 type releaseJSON struct {
 	TagName    string      `json:"tag_name"`
 	Assets     []assetJSON `json:"assets"`
@@ -137,7 +128,6 @@ type releaseJSON struct {
 	Prerelease bool        `json:"prerelease"`
 }
 
-//nolint:tagliatelle // GitHub's names
 type assetJSON struct {
 	Name   string `json:"name"`
 	URL    string `json:"browser_download_url"`
@@ -324,25 +314,15 @@ func NewClient(userAgent string) *Client {
 	return newClient(apiBase, userAgent, gitHubURL, time.Now)
 }
 
-// newClient is NewClient with the releases' API at api, and redirects
-// followed only to URLs that allowed takes.
+// newClient is NewClient with the releases' API at api, and a few
+// redirects, e.g. of a download to GitHub's storage, followed only to
+// URLs that allowed takes. Its requests are bounded by their contexts.
 func newClient(api, userAgent string, allowed func(*url.URL) bool, now func() time.Time) *Client {
 	return &Client{
 		api:       api,
 		userAgent: userAgent,
 		now:       now,
-		http: &http.Client{
-			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				switch {
-				case !allowed(req.URL):
-					return errOffSite
-				case len(via) >= maxRedirects:
-					return errRedirects
-				}
-
-				return nil
-			},
-		},
+		http:      fetch.NewClient(0, 0, fetch.Follow(allowed)),
 	}
 }
 
@@ -431,7 +411,7 @@ func (c *Client) get(ctx context.Context, u string, limit int64, accept string) 
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrBody))
+		_ = fetch.ErrBody(resp.Body)
 
 		if wait, ok := rateLimited(resp, c.now()); ok {
 			return nil, &RateLimitError{Wait: wait}

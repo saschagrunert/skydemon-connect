@@ -7,6 +7,7 @@ package foreflight
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
@@ -30,32 +31,46 @@ const (
 //
 // The specification suggests 2-3 decimals for 1 Hz updates; at 30 Hz the
 // aircraft moves only a few metres between messages, so more are sent.
-func XGPS(name string, s position.Sample) string {
-	return fmt.Sprintf(
-		"XGPS%s,%.*f,%.*f,%.*f,%.*f,%.*f",
-		name,
-		coordDecimals,
-		position.Round(s.Lon, coordDecimals),
-		coordDecimals,
-		position.Round(s.Lat, coordDecimals),
-		altDecimals,
-		position.Round(s.AltM, altDecimals),
-		trackDecimals,
-		position.RoundAngle(s.TrackTrue, trackDecimals),
-		speedDecimals,
-		position.Round(s.GSKnots*position.KnotsToMetersPerSecond, speedDecimals),
-	)
+func XGPS(name string, s position.Sample) string { return string(AppendXGPS(nil, name, s)) }
+
+// AppendXGPS appends the message of XGPS to dst and returns the result:
+// sent 30 times a second, to each target, it needs no allocation of its
+// own once dst has room.
+func AppendXGPS(dst []byte, name string, s position.Sample) []byte {
+	dst = append(dst, "XGPS"...)
+	dst = append(dst, name...)
+	dst = appendField(dst, position.Round(s.Lon, coordDecimals), coordDecimals)
+	dst = appendField(dst, position.Round(s.Lat, coordDecimals), coordDecimals)
+	dst = appendField(dst, position.Round(s.AltM, altDecimals), altDecimals)
+	dst = appendField(dst, position.RoundAngle(s.TrackTrue, trackDecimals), trackDecimals)
+
+	return appendField(dst,
+		position.Round(s.GSKnots*position.KnotsToMetersPerSecond, speedDecimals), speedDecimals)
 }
 
 // XATT returns an attitude message: XATT<name>,heading_true,pitch,roll with
 // pitch up and roll right positive.
-func XATT(name string, s position.Sample) string {
+func XATT(name string, s position.Sample) string { return string(AppendXATT(nil, name, s)) }
+
+// AppendXATT appends the message of XATT to dst and returns the result, as
+// AppendXGPS.
+func AppendXATT(dst []byte, name string, s position.Sample) []byte {
 	const d = attitudeDecimals
 
-	return fmt.Sprintf("XATT%s,%.*f,%.*f,%.*f", name,
-		d, position.RoundAngle(s.HeadingTrue, d),
-		d, position.Round(s.Pitch, d),
-		d, position.Round(s.Roll, d))
+	dst = append(dst, "XATT"...)
+	dst = append(dst, name...)
+	dst = appendField(dst, position.RoundAngle(s.HeadingTrue, d), d)
+	dst = appendField(dst, position.Round(s.Pitch, d), d)
+
+	return appendField(dst, position.Round(s.Roll, d), d)
+}
+
+// appendField appends a comma and v with decimals places, as fmt's %.*f
+// prints it.
+func appendField(dst []byte, v float64, decimals int) []byte {
+	const bits = 64 // a float64
+
+	return strconv.AppendFloat(append(dst, ','), v, 'f', decimals, bits)
 }
 
 // XTRAFFIC returns a traffic message:

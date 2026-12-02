@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -32,7 +31,8 @@ const (
 // errNoUserFile: simbriefUserFile isn't there, or is empty.
 var errNoUserFile = errors.New("no SimBrief user set up")
 
-// simbriefUser is the user of the first line of simbriefUserFile in dir,
+// simbriefUser is the user of the first line of simbriefUserFile in dir
+// that isn't blank,
 // and the file's path, which is there also with an error.
 func simbriefUser(dir string) (simbrief.User, string, error) {
 	if dir == "" {
@@ -50,8 +50,8 @@ func simbriefUser(dir string) (simbrief.User, string, error) {
 		return simbrief.User{}, path, err
 	}
 
-	line, _, _ := strings.Cut(text, "\n")
-	if strings.TrimSpace(line) == "" {
+	line := firstLine(text)
+	if line == "" {
 		return simbrief.User{}, path, errNoUserFile
 	}
 
@@ -77,7 +77,8 @@ type simbriefImport struct {
 	// docs is the Documents folder, for blockedText: documentsDir, or a
 	// test's.
 	docs func() (string, error)
-	work sync.WaitGroup
+	// work runs the import.
+	work background
 
 	mu sync.Mutex
 	// cancel ends the import running, nil without.
@@ -123,7 +124,7 @@ func (s *simbriefImport) start(report func(text string, isErr bool)) {
 	ctx, cancel := context.WithTimeout(context.Background(), importWait)
 	s.cancel = cancel
 
-	s.work.Go(func() {
+	s.work.run(func() (string, bool) {
 		text, isErr := s.now(ctx)
 
 		s.mu.Lock()
@@ -138,11 +139,11 @@ func (s *simbriefImport) start(report func(text string, isErr bool)) {
 		if closed {
 			s.log.Printf("simbrief: not shown, stopping: %s", text)
 
-			return
+			return "", false
 		}
 
-		report(text, isErr)
-	})
+		return text, isErr
+	}, report)
 }
 
 // close imports nothing more, ends the import running, and returns once
@@ -156,7 +157,7 @@ func (s *simbriefImport) close() {
 	}
 	s.mu.Unlock()
 
-	s.work.Wait()
+	s.work.close()
 }
 
 // now imports, and returns what to tell, with whether it is an error.
@@ -215,6 +216,10 @@ func isFolder(dir string) error {
 
 var errNotFolder = errors.New("not a folder")
 
+// unreachableText is what the box says without an answer from SimBrief;
+// the log has the error.
+const unreachableText = "Couldn't reach SimBrief: check the internet connection, then try again."
+
 // fetchFailedText says why SimBrief's plan didn't come, with the user's
 // file, userFile, where SimBrief doesn't know the user.
 func fetchFailedText(err error, userFile string) string {
@@ -226,6 +231,8 @@ func fetchFailedText(err error, userFile string) string {
 			userFile + "."
 	case errors.Is(err, simbrief.ErrRefused):
 		return sentence(err)
+	case errors.Is(err, simbrief.ErrUnreachable):
+		return unreachableText
 	}
 
 	return "Couldn't get your latest plan from SimBrief: " + sentence(err)

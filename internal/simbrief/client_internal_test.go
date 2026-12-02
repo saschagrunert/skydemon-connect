@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
@@ -173,7 +175,8 @@ func TestLatestRedirects(t *testing.T) {
 	})
 
 	_, err = c.Latest(t.Context(), u)
-	if !errors.Is(err, errOffSite) || strings.Contains(err.Error(), testUser) || len(other) != 0 {
+	if !errors.Is(err, fetch.ErrOffSite) || strings.Contains(err.Error(), testUser) ||
+		len(other) != 0 {
 		t.Errorf("elsewhere: %v, requests there %q", err, other)
 	}
 
@@ -183,7 +186,7 @@ func TestLatestRedirects(t *testing.T) {
 	})
 
 	_, err = c.Latest(t.Context(), u)
-	if !errors.Is(err, errTooManyRedirects) {
+	if !errors.Is(err, fetch.ErrTooManyRedirects) {
 		t.Errorf("loop: %v", err)
 	}
 }
@@ -196,40 +199,32 @@ func TestLatestOffline(t *testing.T) {
 	base := srv.URL
 	srv.Close()
 
-	c := newClient(base, "SkyDemonConnect/test", simbriefURL, maxBody)
+	c := newClient(base, "SkyDemonConnect/test", fetch.Within(allowedDomain), maxBody)
 	u, _ := ParseUser(testUser)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	_, err := c.Latest(ctx, u)
-	if err == nil || strings.Contains(err.Error(), testUser) {
+	if !errors.Is(err, ErrUnreachable) || strings.Contains(err.Error(), testUser) {
 		t.Errorf("offline: %v", err)
 	}
-}
 
-func TestSimbriefURL(t *testing.T) {
-	t.Parallel()
-
-	for raw, want := range map[string]bool{
-		"https://www.simbrief.com/api/xml.fetcher.php": true,
-		"https://simbrief.com/x":                       true,
-		"https://WWW.SimBrief.com:443/x":               true,
-		"http://www.simbrief.com/x":                    false,
-		"https://simbrief.com.example.org/x":           false,
-		"https://notsimbrief.com/x":                    false,
-		"https://example.org/?simbrief.com":            false,
+	// A name that doesn't resolve, and the client's timeout, are no
+	// connection either; another error isn't.
+	for name, err := range map[string]error{
+		"name":     &net.DNSError{Err: "no such host", Name: "www.simbrief.com", IsNotFound: true},
+		"timeout":  context.DeadlineExceeded,
+		"wrapped":  fmt.Errorf("read: %w", &net.OpError{Op: "read", Err: errBody}),
+		"no match": errBody,
 	} {
-		u, err := url.Parse(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if got := simbriefURL(u); got != want {
-			t.Errorf("%s: %v", raw, got)
+		if got := errors.Is(reached(err), ErrUnreachable); got != (name != "no match") {
+			t.Errorf("%s: %v", name, reached(err))
 		}
 	}
 }
+
+var errBody = errors.New("body")
 
 // The default client asks SimBrief's fetcher.
 func TestNew(t *testing.T) {
@@ -238,7 +233,8 @@ func TestNew(t *testing.T) {
 	c := New("SkyDemonConnect/test")
 
 	u, err := url.Parse(c.base)
-	if err != nil || !simbriefURL(u) || c.http.Timeout != timeout || c.maxBody != maxBody {
+	if err != nil || !fetch.Within(allowedDomain)(u) || c.http.Timeout != timeout ||
+		c.maxBody != maxBody {
 		t.Errorf("client %+v", c)
 	}
 }

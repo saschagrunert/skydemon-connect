@@ -47,10 +47,7 @@ func (c *clock) add(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-var (
-	errTest = errors.New("status 429")
-	errSame = errors.New("status 429")
-)
+var errTest = errors.New("status 429")
 
 // Requests are a gap apart, the first at once; a back-off holds them
 // back, with its error, until it ends.
@@ -83,21 +80,21 @@ func TestGate(t *testing.T) {
 		t.Errorf("slept %v, %v", clk.slept, err)
 	}
 
-	if gate.Err() != nil || gate.Backoff() != 0 {
-		t.Errorf("backing off: %v, %s", gate.Err(), gate.Backoff())
+	if gate.Err() != nil || gate.Remaining() != 0 {
+		t.Errorf("backing off: %v, %s", gate.Err(), gate.Remaining())
 	}
 
 	gate.BackOff(time.Hour, errTest)
 	clk.add(time.Minute)
 
-	if !errors.Is(gate.Err(), errTest) || gate.Backoff() != 59*time.Minute {
-		t.Errorf("not backing off: %v, %s", gate.Err(), gate.Backoff())
+	if !errors.Is(gate.Err(), errTest) || gate.Remaining() != 59*time.Minute {
+		t.Errorf("not backing off: %v, %s", gate.Err(), gate.Remaining())
 	}
 
 	clk.add(time.Hour)
 
-	if gate.Err() != nil || gate.Backoff() != 0 {
-		t.Errorf("still backing off: %v, %s", gate.Err(), gate.Backoff())
+	if gate.Err() != nil || gate.Remaining() != 0 {
+		t.Errorf("still backing off: %v, %s", gate.Err(), gate.Remaining())
 	}
 
 	// A wait cut short is the error.
@@ -179,38 +176,12 @@ func TestRetry(t *testing.T) {
 	}
 }
 
-// An error that says the same as one before isn't added again.
-func TestAppendNew(t *testing.T) {
+// A WaitError says why and how long, and is its error.
+func TestWaitError(t *testing.T) {
 	t.Parallel()
 
-	var errs []error
-	for _, err := range []error{errTest, errSame, context.Canceled} {
-		errs = throttle.AppendNew(errs, err)
-	}
-
-	if len(errs) != 2 || !errors.Is(errs[0], errTest) || !errors.Is(errs[1], context.Canceled) {
-		t.Errorf("%v", errs)
-	}
-}
-
-// A text is another than the last only when it differs.
-func TestChanges(t *testing.T) {
-	t.Parallel()
-
-	var c throttle.Changes
-
-	for _, tc := range []struct {
-		text string
-		want bool
-	}{
-		{"", false},
-		{"offline", true},
-		{"offline", false},
-		{"refused", true},
-		{"", true},
-	} {
-		if got := c.Changed(tc.text); got != tc.want {
-			t.Errorf("%q: %v", tc.text, got)
-		}
+	var err error = &throttle.WaitError{Err: errTest, Wait: 90*time.Second + time.Millisecond}
+	if err.Error() != "status 429; waiting 1m30s" || !errors.Is(err, errTest) {
+		t.Errorf("%v", err)
 	}
 }

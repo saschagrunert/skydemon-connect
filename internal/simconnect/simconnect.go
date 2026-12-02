@@ -37,8 +37,9 @@ type Handlers struct {
 	// Live(true). An active pause (the Pause key) is expected to stay live.
 	Live func(live bool)
 	// Paused is called with each Pause_EX1 event with whether the sim is
-	// paused, the active pause too, see pausedFlags. A session's end, see
-	// Connected, ends its pause. Nil: not told.
+	// paused, the active pause too, see pausedFlags, and with true right
+	// after each Live(true) while it is: going live, the pause is told
+	// anew. A session's end, see Connected, ends its pause. Nil: not told.
 	Paused func(paused bool)
 	// Ended is called when a session that had connected ends: the sim
 	// closed or crashed.
@@ -47,7 +48,17 @@ type Handlers struct {
 	// missing SimConnect.dll, in words for the tray, and with nil once it
 	// is solved. Connecting is retried meanwhile.
 	Failed func(err error)
+	// Unreachable reports whether MSFS runs where this process can't
+	// reach it: as administrator, this process not. Asked as a session
+	// ends that didn't connect, it makes Failed tell ErrAdmin, until a
+	// session connects or it no longer tells so. Nil: never.
+	Unreachable func() bool
 }
+
+// ErrAdmin is what Failed tells while MSFS runs as administrator, as
+// Handlers.Unreachable tells, which a copy started by hand doesn't, but
+// the copy MSFS starts does.
+var ErrAdmin = errors.New("MSFS runs as administrator: tick Start with MSFS and restart MSFS")
 
 // What the user is told about a SimConnect.dll that can't be used. The
 // details, such as the path and the Windows error, go to the log. Each
@@ -62,6 +73,10 @@ var (
 		"see README.md (section Windows warnings)")
 	errCantLoad = errors.New("SimConnect.dll can't be loaded, see the log")
 	errOldDLL   = errors.New("SimConnect.dll lacks functions: use the one from the MSFS 2024 SDK")
+	// errUnsafeDLL is a DLL that another user of the PC may change, see
+	// dllCheck.
+	errUnsafeDLL = errors.New("SimConnect.dll's folder isn't yours alone: " +
+		"move SkyDemonConnect into your user folder, see README")
 )
 
 // Windows error codes of LoadLibraryEx.

@@ -129,9 +129,56 @@ moving the exe, for an entry with options, or while this copy's options
 aren't saved as settings: a click replaces the entry with this copy's
 and saves the options. A click on a ticked item removes the entry.
 
+The exe's path goes into the entry as it is where `exe.xml`'s encoding,
+usually Windows-1252, holds it, as it holds e.g. ä and é. A path with
+other characters, e.g. a Polish or Cyrillic user name, goes in as
+Windows' short name of it, e.g. `C:\Users\UKASZ~1\...\SKYDEM~1.EXE`;
+where the drive makes no short names, a box says so: move the exe to a
+folder of plain letters, e.g. `C:\SkyDemonConnect`, made your own if MSFS
+runs as administrator, see [below](#run-as-administrator).
+
 MSFS starts it with `-auto`, and it exits when MSFS exits. If it can't tell
 that MSFS started it, it exits when MSFS's SimConnect session ends instead,
 and keeps running if MSFS closes before a session started.
+
+### Run as administrator
+
+Started by an MSFS run as administrator, SkyDemonConnect runs as
+administrator too, and loads `SimConnect.dll` only if no other user of
+the PC may change it or its folder: their code would run as
+administrator. A folder directly under a drive, e.g. `C:\SkyDemonConnect`
+or `D:\SkyDemonConnect`, lets every user of the PC change it, as it
+inherits "Authenticated Users: Modify" from the drive. The tray icon
+then turns red with "SimConnect.dll's folder isn't yours alone", and the
+log names who may change it, e.g.
+`S-1-5-11 (NT AUTHORITY\Authenticated Users)`. Move the SkyDemonConnect
+folder into your profile, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect`,
+or make it yours alone, in a command prompt (for your folder):
+
+```bat
+icacls D:\SkyDemonConnect /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F
+```
+
+That keeps you, the Administrators group and SYSTEM, and removes the
+rest. A copy you start yourself, not as administrator, loads it from any
+folder.
+
+If MSFS runs as administrator with another account's password, as on a
+PC where your own account isn't an administrator, that account is the
+one that counts, and yours is another user's: neither your profile nor
+the line above helps. Then the folder must let only the Administrators
+group and SYSTEM change it, and belong to Administrators, in a command
+prompt run as administrator:
+
+```bat
+icacls D:\SkyDemonConnect /setowner *S-1-5-32-544 /T
+icacls D:\SkyDemonConnect /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX
+```
+
+Everyone else may only read it then, and updates need an administrator
+too.
+
+### Add it by hand
 
 To add it by hand, edit
 `%LOCALAPPDATA%\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\exe.xml`
@@ -296,7 +343,8 @@ every start, also MSFS's:
 
 - **Send to a tablet…** asks for the tablet's address, see
   [Sending to a tablet](#sending-to-a-tablet). Empty, it sends to this
-  PC and every local network again (`auto`). It applies at once.
+  PC and every local network again (`auto`). It applies at once while
+  UDP is on, else at the next start, e.g. after `udp=` turned it off.
 - **Send traffic** turns the [traffic](#traffic) off and on, at once.
 - **SkyDemon routes** turns the [routes](routes.md) off and on, and
   **SkyDemon's Routes folder…** sets the folder SkyDemon saves them to,
@@ -309,32 +357,37 @@ every start, also MSFS's:
 - **Open settings file** opens the settings in Notepad or your `.txt`
   editor, also for the options without an item, e.g. `com=COM11`.
 
-Changes in the menu to the tablet and the traffic apply at once, and the
-SimBrief user at the next import. [**Updates**](#updates), a menu of its
-own, keeps its choice in the settings too, as `updates=unstable` or
-`updates=off`, and applies it at once. Everything else, and changes to
-the file by hand, apply once SkyDemonConnect starts again: choose **Quit**
-and start it, or restart MSFS if MSFS starts it; the balloon says so.
-With traffic off in the settings, SkyDemonConnect still asks MSFS for
-it, and drops it, so that it can turn it on without a restart.
+Changes in the menu to the tablet, while UDP is on, and the traffic
+apply at once, and the SimBrief user at the next import.
+[**Updates**](#updates), a menu of its own, keeps its choice in the
+settings too, as `updates=unstable` or `updates=off`, and applies it at
+once. Everything else, and changes to the file by hand, apply once
+SkyDemonConnect starts again: choose **Quit** and start it, or restart
+MSFS if MSFS starts it; the balloon says so. With traffic off in the
+settings, SkyDemonConnect still asks MSFS for it, and drops it, so that
+it can turn it on without a restart.
 
-The settings are in `%LOCALAPPDATA%\SkyDemonConnect\settings.txt`, one
-option a line as on the command line but without the dash, e.g.
-`udp=127.0.0.1,192.168.1.23` or `no-traffic=true`, for any option that
-**Start with MSFS** saves: `-udp`, `-com`, `-baud`, `-no-xatt`,
-`-no-traffic`, `-no-route`, `-routes`, `-name` and `-updates`. Lines
-starting with `#` are comments. A line that is wrong, e.g. `baud=9600`
-without `com`, is left out, and the log says why (`settings:`). The
-SimBrief user and the openAIP key keep their own files,
-`simbrief-user.txt` and `openaip-key.txt`, in the same folder. To go
-back to the defaults, delete `settings.txt`; **Open settings file** shows
-where it is.
+The settings are in `%LOCALAPPDATA%\SkyDemonConnect\settings.txt`, of
+64 KB at most, one option a line as on the command line but without the
+dash, e.g. `udp=127.0.0.1,192.168.1.23` or `no-traffic=true`, for any
+option that **Start with MSFS** saves: `-udp`, `-com`, `-baud`,
+`-no-xatt`, `-no-traffic`, `-no-route`, `-routes`, `-name` and
+`-updates`. Lines starting with `#` are comments. A line that is wrong,
+e.g. `baud=9600` without `com`, is left out, and the log says why
+(`settings:`). The SimBrief user and the openAIP key keep their own
+files, `simbrief-user.txt` and `openaip-key.txt`, in the same folder, on
+their first lines. Notepad may save them in any of its encodings, UTF-16
+and ANSI too. To go back to the defaults, delete `settings.txt`; **Open
+settings file** shows where it is.
 
 An item is greyed out when this copy was started with its option, e.g.
 "Send to a tablet (-udp given at start)": an option given goes first.
-After an update, MSFS's copy may have its options from an entry an older
-version wrote ("set in MSFS's entry: click Start with MSFS"): one click
-on **Start with MSFS** moves them into the settings.
+**Send traffic** is also greyed out with `-test-traffic` given at start,
+whose test traffic replaces MSFS's, and while UDP is off, as traffic
+goes over UDP only. After an update, MSFS's copy may have its options
+from an entry an older version wrote ("set in MSFS's entry: click Start
+with MSFS"): one click on **Start with MSFS** moves them into the
+settings.
 
 ## Options
 

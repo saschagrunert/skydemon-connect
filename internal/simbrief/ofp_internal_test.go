@@ -202,6 +202,36 @@ func TestDecodeOFPCases(t *testing.T) {
 	}
 }
 
+// A cruise at or above the origin's transition altitude is a flight
+// level; without one, a cruise at 18,000 ft or above is.
+func TestDecodeOFPFlightLevel(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		transAlt, cruise string
+		want             bool
+	}{
+		{`"5000"`, "5500", true},
+		{`"5000"`, "5000", true},
+		{`5000`, "4500", false},
+		{`{}`, "17000", false},
+		{`{}`, "18000", true},
+		{`"18000"`, "17000", false},
+		{`"18000"`, "18000", true},
+		{`"0"`, "35000", true},
+	} {
+		body := strings.Replace(
+			string(ofpWith(`[]`, testDestination, `{"initial_altitude":"`+tc.cruise+`"}`, testATC)),
+			`"pos_long":7.1427}`, `"pos_long":7.1427,"trans_alt":`+tc.transAlt+`}`, 1)
+
+		p, err := decodeOFP([]byte(body))
+		if err != nil || p.FlightLevel != tc.want {
+			t.Errorf("%s ft, transition altitude %s: flight level %v, %v", tc.cruise, tc.transAlt,
+				p != nil && p.FlightLevel, err)
+		}
+	}
+}
+
 // SimBrief's refusals, CONFIRMED as these, are told in plain words; any
 // other in SimBrief's own, on one line. An answer that isn't an OFP is
 // an error too.

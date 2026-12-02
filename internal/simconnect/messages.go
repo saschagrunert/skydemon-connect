@@ -187,7 +187,7 @@ func (d *dispatcher) handle(buf []byte) bool {
 		case !d.simKnown:
 			d.liveAt = time.Now().Add(simGrace)
 		case !d.stopped:
-			d.h.Live(true)
+			d.goLive()
 		}
 	case recvQuit:
 		return true
@@ -310,7 +310,20 @@ func (d *dispatcher) tick(now time.Time) {
 	d.liveAt = time.Time{}
 
 	d.log.Printf("simconnect: no Sim event, taking a flight as running")
+	d.goLive()
+}
+
+// goLive tells Live(true), then Paused(true) if the sim is paused: going
+// live ends the feed's pause, see feed.Feed.SetLive, and Pause_EX1 comes
+// only as it changes, so a pause that began before, e.g. with the Esc
+// menu opened during the active pause, or before OPEN, would otherwise go
+// untold, and its time count as stopped.
+func (d *dispatcher) goLive() {
 	d.h.Live(true)
+
+	if d.h.Paused != nil && d.pauseFlags&pausedFlags != 0 {
+		d.h.Paused(true)
+	}
 }
 
 // sim turns the Sim event into Live, so that the feed stops in the
@@ -327,11 +340,13 @@ func (d *dispatcher) sim(running bool) {
 		// Asked for in the main menu, the airports may have come short or
 		// not at all: once a flight runs, MSFS has them.
 		d.airports.again(time.Now())
-	} else {
-		d.log.Printf("simconnect: no flight running (menu or loading)")
+		d.goLive()
+
+		return
 	}
 
-	d.h.Live(running)
+	d.log.Printf("simconnect: no flight running (menu or loading)")
+	d.h.Live(false)
 }
 
 // exception logs a SIMCONNECT_RECV_EXCEPTION the first time its code comes

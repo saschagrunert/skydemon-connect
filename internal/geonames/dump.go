@@ -94,7 +94,7 @@ func ReadZip(path, name string) (Dump, error) {
 			return Dump{}, fmt.Errorf("%s: %w", f.Name, err)
 		}
 
-		list, skipped, err := Parse(io.LimitReader(entry, maxText))
+		list, skipped, err := parse(io.LimitReader(entry, maxText))
 		_ = entry.Close()
 
 		if err != nil {
@@ -129,16 +129,16 @@ func sha256Of(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Parse is the populated places of GeoNames' lines in r, and how many
+// parse is the populated places of GeoNames' lines in r, and how many
 // lines were left out: those of other features, e.g. a mountain, of
 // places that are no more, see gone, and lines that aren't places, e.g.
 // without a position. More than places.MaxPlaces are ErrTooMany.
-func Parse(r io.Reader) ([]places.Place, int, error) {
-	return parse(r, places.MaxPlaces)
+func parse(r io.Reader) ([]places.Place, int, error) {
+	return parseAtMost(r, places.MaxPlaces)
 }
 
-// parse is Parse of no more than most places.
-func parse(r io.Reader, most int) ([]places.Place, int, error) {
+// parseAtMost is parse of no more than most places.
+func parseAtMost(r io.Reader, most int) ([]places.Place, int, error) {
 	var (
 		list    []places.Place
 		skipped int

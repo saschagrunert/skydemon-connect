@@ -127,8 +127,13 @@ func TestSimBriefImportFails(t *testing.T) {
 			"SimBrief.",
 		},
 		{
-			"offline", testSimBriefName, false, errTestOffline,
+			"other error", testSimBriefName, false, errTestOffline,
 			"Couldn't get your latest plan from SimBrief: dial tcp: no route to host.",
+		},
+		{
+			"offline", testSimBriefName, false,
+			fmt.Errorf("%w: %w", simbrief.ErrUnreachable, errTestOffline),
+			"Couldn't reach SimBrief: check the internet connection, then try again.",
 		},
 	} {
 		s, routes, out := testImport(t, tc.user, func() (*simbrief.Plan, error) {
@@ -327,7 +332,7 @@ func TestSimBriefImportStart(t *testing.T) {
 		}
 
 		// The import ended: the next isn't told one is running.
-		s.work.Wait()
+		s.work.work.Wait()
 
 		s.mu.Lock()
 		running := s.cancel != nil
