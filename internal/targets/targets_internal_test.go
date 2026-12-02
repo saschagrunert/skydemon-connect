@@ -74,8 +74,8 @@ func TestWarnInsideAuto(t *testing.T) {
 
 	l, logs := testutil.Logger()
 	r := spec.Resolver(l)
-	r.networks = func() ([]netip.Prefix, error) {
-		return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}, nil
+	r.networks = func() ([]netip.Prefix, error, error) {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}, nil, nil
 	}
 	r.lookup = func(context.Context, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("192.168.1.9")}, nil
@@ -113,7 +113,7 @@ func TestAutoNetworksFail(t *testing.T) {
 
 	l, logs := testutil.Logger()
 	r := spec.Resolver(l)
-	r.networks = func() ([]netip.Prefix, error) { return nil, errNoInterfaces }
+	r.networks = func() ([]netip.Prefix, error, error) { return nil, nil, errNoInterfaces }
 
 	for range 2 {
 		if got := r.Known(); len(got) != 1 || got[0] != netip.MustParseAddrPort("127.0.0.1:49002") {
@@ -326,8 +326,8 @@ func TestNamed(t *testing.T) {
 	}
 
 	r := spec.Resolver(testutil.Log(t))
-	r.networks = func() ([]netip.Prefix, error) {
-		return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}, nil
+	r.networks = func() ([]netip.Prefix, error, error) {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}, nil, nil
 	}
 	tabletDown := false
 	r.lookup = func(_ context.Context, name string) ([]netip.Addr, error) {
@@ -563,5 +563,218 @@ func TestRefreshNoTarget(t *testing.T) {
 		if !strings.Contains(logs.String(), "udp: no target resolves\n") {
 			t.Errorf("log %q", logs.String())
 		}
+	})
+}
+
+// One failure to list the network adapters keeps auto's last networks: a
+// second in a row drops them, until a list works again.
+func TestAutoNetworksKept(t *testing.T) {
+	t.Parallel()
+
+	spec, err := Parse("auto", 49002)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wifi := []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
+	results := []error{nil, errNoInterfaces, nil, errNoInterfaces, errNoInterfaces, nil}
+
+	l, logs := testutil.Logger()
+	r := spec.Resolver(l)
+	r.networks = func() ([]netip.Prefix, error, error) {
+		err := results[0]
+		results = results[1:]
+
+		if err != nil {
+			return nil, nil, err
+		}
+
+		return wifi, nil, nil
+	}
+
+	const both, local = "127.0.0.1:49002, 192.168.1.255:49002", "127.0.0.1:49002"
+
+	for i, want := range []string{both, both, both, both, local, both} {
+		if got := r.Resolve(t.Context()).String(); got != want {
+			t.Errorf("resolve %d: %s, want %s", i, got, want)
+		}
+	}
+
+	if n := strings.Count(logs.String(), "targets: network interfaces: no interfaces"); n != 2 {
+		t.Errorf("failure logged %d times, want 2: %q", n, logs)
+	}
+}
+
+var errAccess = errors.New("access denied")
+
+// An adapter whose addresses can't be read is left out, the others not,
+// and the log says which, once while it stays so.
+func TestNetworksSkipAdapter(t *testing.T) {
+	t.Parallel()
+
+	const running = net.FlagUp | net.FlagRunning | net.FlagBroadcast
+
+	list := func() ([]net.Interface, error) {
+		return []net.Interface{
+			{Name: "Wi-Fi", Flags: running},
+			{Name: "Ethernet", Flags: running},
+			{Name: "Ethernet 2", Flags: running},
+		}, nil
+	}
+	addrsOf := func(i *net.Interface) ([]net.Addr, error) {
+		if i.Name == "Wi-Fi" {
+			return []net.Addr{ipNet(t, "192.168.1.23/24")}, nil
+		}
+
+		return nil, errAccess
+	}
+
+	nets, skipped, err := networksOf(list, addrsOf)
+	if err != nil || len(nets) != 1 || nets[0] != netip.MustParsePrefix("192.168.1.0/24") {
+		t.Errorf("networks %v, %v", nets, err)
+	}
+
+	if skipped == nil || skipped.Error() != "Ethernet, Ethernet 2: access denied" ||
+		!errors.Is(skipped, errAccess) {
+		t.Errorf("skipped: %v", skipped)
+	}
+
+	spec, err := Parse("auto", 49002)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l, logs := testutil.Logger()
+	r := spec.Resolver(l)
+	r.networks = func() ([]netip.Prefix, error, error) { return networksOf(list, addrsOf) }
+
+	for range 3 {
+		if got, want := r.Known().String(), "127.0.0.1:49002, 192.168.1.255:49002"; got != want {
+			t.Errorf("targets %s, want %s", got, want)
+		}
+	}
+
+	want := "targets: network adapters left out: Ethernet, Ethernet 2: access denied\n"
+	if got := logs.String(); strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, want) {
+		t.Errorf("log %q, want one line %q", got, want)
+	}
+}
+
+// After a refresh dropped a target, e.g. the broadcast of a Wi-Fi down
+// for a moment, Refresh checks every fastRefresh, so that it is back
+// within one, and every interval again after fastFor.
+func TestRefreshFastAfterDrop(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		spec, err := Parse("auto", 49002)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		start := time.Now()
+		calls := 0
+		r := spec.Resolver(testutil.Log(t))
+		r.networks = func() ([]netip.Prefix, error, error) {
+			calls++
+
+			// The Wi-Fi is down from 9 s to 13.5 s.
+			if d := time.Since(start); d >= 9*time.Second && d < 13*time.Second+time.Second/2 {
+				return nil, nil, nil
+			}
+
+			return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}, nil, nil
+		}
+
+		type set struct {
+			to string
+			at time.Duration
+		}
+
+		var sets []set
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			r.Refresh(ctx, 10*time.Second, r.Known(), func(l []netip.AddrPort) {
+				sets = append(sets, set{at: time.Since(start), to: List(l).String()})
+			})
+		}()
+
+		time.Sleep(time.Minute + time.Second/2)
+		synctest.Wait()
+		cancel()
+		<-done
+
+		want := []set{
+			{at: 10 * time.Second, to: "127.0.0.1:49002"},
+			{at: 14 * time.Second, to: "127.0.0.1:49002, 192.168.1.255:49002"},
+		}
+		if !slices.Equal(sets, want) {
+			t.Errorf("sets %v, want %v", sets, want)
+		}
+
+		// Known's check, then every 10 s to 10 s, every second to 30 s
+		// and every 10 s again to 60 s.
+		if want := 1 + 2 + 20 + 3; calls != want {
+			t.Errorf("%d checks, want %d", calls, want)
+		}
+	})
+}
+
+// The fast checks after a network went down for a moment look at auto's
+// networks only: a host name whose lookups fail meanwhile keeps its
+// address for keepFailed checks of the interval, not of seconds.
+func TestRefreshFastKeepsHost(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		spec, err := Parse("auto,tablet.local:2", 49002)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r := spec.Resolver(testutil.Log(t))
+		start := time.Now()
+		// The Wi-Fi gone for 2 s, mDNS slow for 20 s.
+		within := func(from, to time.Duration) bool {
+			return time.Since(start) >= from && time.Since(start) < to
+		}
+		r.networks = func() ([]netip.Prefix, error, error) {
+			if within(10*time.Second, 12*time.Second) {
+				return nil, nil, nil
+			}
+
+			return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}, nil, nil
+		}
+		r.lookup = func(context.Context, string) ([]netip.Addr, error) {
+			if within(10*time.Second, 30*time.Second) {
+				return nil, errNoSuchHost
+			}
+
+			return []netip.Addr{netip.MustParseAddr("192.168.1.7")}, nil
+		}
+
+		tablet := netip.MustParseAddrPort("192.168.1.7:2")
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			r.Refresh(ctx, 10*time.Second, r.Known(), func(l []netip.AddrPort) {
+				if !slices.Contains(l, tablet) {
+					t.Errorf("after %s: the tablet dropped: %s", time.Since(start), List(l))
+				}
+			})
+		}()
+
+		time.Sleep(60 * time.Second)
+		synctest.Wait()
+		cancel()
+		<-done
 	})
 }

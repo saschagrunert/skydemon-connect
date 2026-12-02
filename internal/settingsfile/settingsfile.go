@@ -1,0 +1,153 @@
+// Package settingsfile reads and edits the text of the settings file: an
+// option a line, as the command line takes it but without the dash, e.g.
+// "udp=127.0.0.1,192.168.1.23", an option on or off also alone, e.g.
+// "no-traffic", with comments and blank lines, as Notepad keeps them.
+package settingsfile
+
+import (
+	"fmt"
+	"strings"
+)
+
+const (
+	// Name is the settings file's name, in the app's folder.
+	Name = "settings.txt"
+	// TrueValue turns an option on.
+	TrueValue = "true"
+	// Header starts a settings file the app makes.
+	Header = "# SkyDemonConnect's settings. Settings in the tray menu changes them;\r\n" +
+		"# you may edit them here too, which applies at the next start. One\r\n" +
+		"# option a line, as on the command line but without the dash, e.g.\r\n" +
+		"# udp=127.0.0.1,192.168.1.23 or no-traffic=true. See\r\n" +
+		"# docs\\reference.md (section Settings), in the zip and on GitHub.\r\n"
+)
+
+// Setting is an option of the settings file, without its dash; Remove
+// takes it out of the file.
+type Setting struct {
+	Name, Value string
+	Remove      bool
+}
+
+// String is the setting as the file and the log have it, e.g. "udp=auto".
+func (s Setting) String() string { return s.Name + "=" + s.Value }
+
+// OfOption is the setting of an option as the command line has it, e.g.
+// "-udp=auto".
+func OfOption(option string) Setting {
+	name, value, _ := strings.Cut(strings.TrimPrefix(option, "-"), "=")
+
+	return Setting{Name: name, Value: value}
+}
+
+// Parse reads a settings file's text, of the options names, each with
+// whether it is on or off: a setting a line, name=value, an option on or
+// off also alone, e.g. "no-traffic"; blank lines and those starting with
+// # are left out. It returns the values by name, the last of each, and
+// what is wrong with the other lines, for the log, which names no unknown
+// line's text: it may be, e.g., a key pasted into the wrong file.
+func Parse(text string, names map[string]bool) (map[string]string, []string) {
+	values := map[string]string{}
+
+	var notes []string
+
+	for i, line := range strings.Split(text, "\n") {
+		name, value, hasValue, ok := settingLine(line)
+		if !ok {
+			continue
+		}
+
+		isBool, known := names[name]
+
+		switch {
+		case !known:
+			notes = append(notes, fmt.Sprintf("line %d: no setting, left out", i+1))
+		case !hasValue && !isBool:
+			notes = append(notes, fmt.Sprintf("line %d: %s without a value, left out", i+1, name))
+		case !hasValue:
+			values[name] = TrueValue
+		default:
+			values[name] = value
+		}
+	}
+
+	return values, notes
+}
+
+// settingLine is a line's setting: its name, without dashes, and value,
+// without spaces around or quotes, whether it has one, and whether the
+// line has a setting at all.
+func settingLine(line string) (string, string, bool, bool) {
+	line = strings.TrimSpace(line)
+	if line == "" || strings.HasPrefix(line, "#") {
+		return "", "", false, false
+	}
+
+	name, value, hasValue := strings.Cut(line, "=")
+
+	return strings.TrimLeft(strings.TrimSpace(name), "-"), Unquote(value), hasValue, true
+}
+
+// Unquote is s without spaces around, and without one pair of quotes
+// around it, e.g. of a path Explorer's Copy as path gives.
+func Unquote(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = s[1 : len(s)-1]
+	}
+
+	return s
+}
+
+// Set is a settings file's text with s set, in place of its line, or
+// added at the end, or without its lines if s removes it, keeping the
+// other lines. A file without any is started with Header. Lines end in
+// CR LF, for Notepad.
+func Set(text string, s Setting) string {
+	line := s.String()
+	if s.Remove {
+		line = ""
+	}
+
+	out := replaceLine(strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), s.Name, line)
+
+	if len(out) == 0 {
+		return Header
+	}
+
+	joined := strings.Join(out, "\r\n") + "\r\n"
+	if strings.TrimSpace(text) == "" {
+		joined = Header + joined
+	}
+
+	return joined
+}
+
+// replaceLine is lines with the first of the setting name replaced by
+// line, or line added at the end, and the others of name left out, as
+// are blank lines at the end; "" for line leaves out all of name.
+func replaceLine(lines []string, name, line string) []string {
+	var out []string
+
+	for _, l := range lines {
+		got, _, _, ok := settingLine(l)
+
+		switch {
+		case !ok || got != name:
+			out = append(out, l)
+		case line != "":
+			out = append(out, line)
+			line = ""
+		}
+	}
+
+	for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
+		out = out[:len(out)-1]
+	}
+
+	if line != "" {
+		out = append(out, line)
+	}
+
+	return out
+}

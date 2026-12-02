@@ -175,8 +175,12 @@ func dialogTemplate(title string, items *[inputItems]dialogItem) []byte {
 // Sentence is err as a box shows it: a sentence, capitalised, with a full
 // stop, where errors have neither.
 func Sentence(err error) string {
-	text := strings.TrimRight(err.Error(), ".") + "."
+	text := FullStop(err)
 	r, n := utf8.DecodeRuneInString(text)
 
 	return string(unicode.ToUpper(r)) + text[n:]
 }
+
+// FullStop is err's text with one full stop at its end, to follow a text
+// of its own, e.g. "Couldn't save the plan: " + FullStop(err).
+func FullStop(err error) string { return strings.TrimRight(err.Error(), ".") + "." }

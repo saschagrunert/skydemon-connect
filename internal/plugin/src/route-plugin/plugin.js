@@ -1,0 +1,398 @@
+  // How many routes' names are kept: see named and keptNames.
+  const MAX_NAMES = 20;
+
+  /**
+   * Sets key to value in map, as its newest: the oldest goes past
+   * MAX_NAMES.
+   */
+  function remember(map, key, value) {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > MAX_NAMES) {
+      map.delete(map.keys().next().value);
+    }
+  }
+
+  class SkyDemonConnectRoutePlugin extends sdk.AvionicsPlugin {
+    onInstalled() {
+      this.avionics = avionicsOf(this.binder);
+      if (!this.avionics) {
+        console.error(
+          "[SkyDemonConnect] avionics not known, plugin not run: the EFB app" +
+            " sends the routes",
+        );
+        return;
+      }
+      const avionics = this.avionics.name;
+      if (!this.avionics.here) {
+        console.log(
+          "[SkyDemonConnect] route plugin not run here: " +
+            (this.avionics.why ||
+              "another of the " + avionics + "'s instruments loads the routes"),
+        );
+        return;
+      }
+      if (!this.avionics.loads) {
+        console.error(
+          "[SkyDemonConnect] no route loader in the " +
+            avionics +
+            ", plugin not run",
+        );
+        return;
+      }
+      // The G1000 v1 has no route loader: see loadV1. The others are v2.
+      this.version =
+        avionics !== "G1000" ||
+        (garmin && garmin.GarminPrimaryFlightPlanRouteLoader)
+          ? "v2"
+          : "v1";
+      // The requests name the avionics, but for the G1000's.
+      this.url =
+        ROUTE_URL +
+        (this.avionics.client
+          ? "&client=" + encodeURIComponent(this.avionics.client)
+          : "");
+      // Whether another instrument changes the flight plan as a whole:
+      // see idle.
+      /** @type {{ (): boolean, clear?: () => void }} */
+      this.busy = this.avionics.elsewhere
+        ? syncedBatches(this.fms())
+        : () => false;
+      // lastId is the route last loaded or asked about, pending the one a
+      // dialog asks about. asked counts the dialogs opened, so that only
+      // the latest one's answer loads pending.
+      this.lastId = null;
+      this.pending = null;
+      this.asked = 0;
+      // A route saved before the flight, by its savedAt, is often an old
+      // one, for another airport: only offered near its start. startedAt
+      // is when the flight started; first, that no answer came yet, tells
+      // without savedAt.
+      this.startedAt = Date.now();
+      this.first = true;
+      // failures counts the requests in a row SkyDemonConnect didn't
+      // answer, toldDown is what the MFD said of it, "" for nothing.
+      this.failures = 0;
+      this.toldDown = "";
+      this.warned = false;
+      // retried is the save of a route, see saveOf, asked for again after
+      // a failed load; failedSave the save of one not loaded, as it failed
+      // again or wasn't offered, offered again when saved anew.
+      this.retried = null;
+      this.failedSave = null;
+      // confirmed is the save of a route the pilot chose LOAD for whose
+      // load failed: tried again without asking again.
+      this.confirmed = null;
+      // reason is why SkyDemonConnect last said it has no route, "" for
+      // none: see because.
+      this.reason = "";
+      // names are the routes' names by their ID, once their airports are
+      // known: see routeName.
+      this.names = new Map();
+      // lookups are those of the names running, by the routes' ID: see
+      // lookUpName.
+      this.lookups = new Map();
+      // kept are the names of the routes' points as they first came, by
+      // their ID: see keptNames.
+      this.kept = new Map();
+      // loads runs one load after the other: v1's is many steps. flight
+      // counts the flights, see newFlight: a load goes only into the one
+      // it was for. inLoader is done once the G1000 is done with the
+      // last load handed to it, at most after LOADER_MS; run is that
+      // load's, run.late once it took too long, run.taken once a newer
+      // load or flight took over: see loadV2.
+      this.flight = 0;
+      this.inLoader = Promise.resolve();
+      this.run = null;
+      this.loads = Promise.resolve();
+      // ownLoaded is done once the G1000 has loaded its own route, ownPlan
+      // then that flight plan, as planSignature has it, null until then:
+      // see foreignPlan.
+      this.ownPlan = null;
+      this.ownLoaded = this.ownSettled();
+      console.log(
+        "[SkyDemonConnect] route plugin installed in the " +
+          (avionics === "G1000" ? "G1000 " + this.version : avionics),
+      );
+      // startLate: the flight's start wasn't seen within START_MS.
+      // loadedPlan is the route last loaded, { id, plan, route }, plan as
+      // planSignature has it once loaded, route as routeSignature does.
+      this.startLate = false;
+      this.loadedPlan = null;
+      this.watchFlights();
+      flightStarted()
+        .then(() => {
+          this.startedAt = Date.now();
+        })
+        .catch((e) => {
+          this.startLate = true;
+          console.error(
+            "[SkyDemonConnect] flight start not seen: " + errorText(e),
+          );
+        })
+        .then(() => sleep(AFTER_START_MS))
+        .then(() => this.poll());
+    }
+
+    // The G3000's GTC calls these of each of its plugins, the G3X Touch
+    // onInit, as their abstract plugins have them: none does anything.
+    onInit() {}
+
+    registerGtcViews() {}
+
+    getKnobStateOverrides() {
+      return null;
+    }
+
+    getLabelBarHandlers() {
+      return null;
+    }
+
+    onGtcInteractionEvent() {
+      return false;
+    }
+
+    /**
+     * The FMS of the flight plan the routes go to, see avionicsOf, null
+     * without.
+     */
+    fms() {
+      const binder = this.binder;
+      return binder && binder.fms ? this.avionics.fms(binder) || null : null;
+    }
+
+    /**
+     * Starts over with each flight after the first the instrument sees,
+     * should it outlive one, e.g. one restarted, which loads, briefs or
+     * goes to the menu in between, and with the first one if its start
+     * came after START_MS: a route saved before it is then only loaded at
+     * its start, and the G1000's own route is waited for again. Leaving
+     * one ends it at once, see leaveFlight. Another state in between,
+     * e.g. should a pause be one, starts nothing.
+     */
+    watchFlights() {
+      const G = gameStates();
+      const state = sdk.GameStateProvider && G && sdk.GameStateProvider.get();
+      if (!state || typeof state.sub !== "function") {
+        return;
+      }
+      const away = awayStates(G);
+      let flying = false;
+      let left = false;
+      state.sub((s) => {
+        if (s === G.ingame) {
+          if (left || (!flying && this.startLate)) {
+            left = false;
+            this.startLate = false;
+            this.newFlight();
+          }
+          flying = true;
+        } else if (flying && away.includes(s)) {
+          flying = false;
+          left = true;
+          console.log("[SkyDemonConnect] the flight left");
+          this.leaveFlight();
+        }
+      }, true);
+    }
+
+    /**
+     * Waits for the G1000's own route, see ownRouteLoaded, and notes the
+     * flight plan it left as ownPlan, once it is done changing it. Never
+     * fails.
+     */
+    async ownSettled() {
+      const flight = this.flight;
+      await ownRouteLoaded(this.version);
+      const fms = this.fms();
+      try {
+        if (fms && fms.hasPrimaryFlightPlan()) {
+          await idle(fms, this.busy);
+          if (this.flight === flight) {
+            this.ownPlan = planSignature(fms);
+          }
+        }
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] the G1000's route not noted: " + errorText(e),
+        );
+      }
+    }
+
+    /**
+     * Whether the flight plan is one neither SkyDemonConnect nor the
+     * G1000 loaded as the flight started, e.g. one typed in, one changed
+     * since, or one another tool loaded, such as Navigraph's: then not
+     * replaced without asking. An empty one, or one the FMS can't tell,
+     * is none, as is, for route, the route before it of its file, flown,
+     * see flownBefore.
+     */
+    foreignPlan(fms, route) {
+      const plan = planSignature(fms);
+      if (plan === null || plan === "" || plan === this.ownPlan) {
+        return false;
+      }
+      if (this.loadedPlan && this.loadedPlan.plan === plan) {
+        return false;
+      }
+      return !this.flownBefore(fms, route);
+    }
+
+    /**
+     * Whether the flight plan is the route that route follows, see its
+     * follows: SkyDemonConnect serves route as the next of its file once
+     * the aircraft flew that one and stopped at route's start, 20 s of
+     * the sim's time on the ground below 30 kt, so that flight is over.
+     * The route loaded last, its legs as loaded but for the procedures
+     * the pilot added or changed on the way, a departure, arrival or
+     * approach, a hold, a Direct-To, and the legs the G1000 changes with
+     * them, as routeSignature and sameRoute tell: any other change, e.g.
+     * a waypoint added, or a plan for the next flight entered, is the
+     * pilot's.
+     */
+    flownBefore(fms, route) {
+      const before = this.loadedPlan;
+      if (!route || !route.follows || !before || before.id !== route.follows) {
+        return false;
+      }
+      return sameRoute(before.route, routeSignature(fms));
+    }
+
+    /**
+     * Notes the flight plan a load of route that failed left, left as
+     * loadNow has it, as route's where the load changed it, e.g. one that
+     * threw midway, now and again once the load itself ends, e.g. one the
+     * G1000 finished too late: its retry doesn't take the plan for
+     * another's, see foreignPlan. Not once a newer load or flight took
+     * over, nor when LOADER_MS is up without the load ending: a plan
+     * changed meanwhile may be the pilot's, and the retry asks.
+     */
+    leftBy(route, left) {
+      const note = () => {
+        if (left.run.taken) {
+          return;
+        }
+        try {
+          const plan = planSignature(left.fms);
+          if (plan !== left.before) {
+            this.loadedPlan = { id: route.id, plan };
+          }
+        } catch (e) {
+          console.error(
+            "[SkyDemonConnect] the plan left not noted: " + errorText(e),
+          );
+        }
+      };
+      note();
+      left.loading.then(note, note);
+    }
+
+    /**
+     * Ends the flight before, as it is left, see watchFlights, and again
+     * as the next one starts, see newFlight: its loads end at their next
+     * step, a dialog still open loads nothing, and the polls ask for no
+     * route in between, see pollOnce.
+     */
+    leaveFlight() {
+      this.pending = null;
+      this.asked++;
+      // The next flight's loads wait only for the G1000 to be done with
+      // the last one's, should it still be: the others end at their next
+      // step, see loadNow.
+      this.flight++;
+      if (this.run) {
+        this.run.taken = true;
+      }
+      this.loads = this.inLoader;
+    }
+
+    /** Forgets the flight before: see watchFlights. */
+    newFlight() {
+      console.log("[SkyDemonConnect] a new flight");
+      this.leaveFlight();
+      this.startedAt = Date.now();
+      this.first = true;
+      this.lastId = null;
+      this.retried = null;
+      this.failedSave = null;
+      this.confirmed = null;
+      this.reason = "";
+      // The G1000 loads its own route again: not a change of the pilot's.
+      this.loadedPlan = null;
+      this.ownPlan = null;
+      this.kept.clear();
+      if (this.busy.clear) {
+        this.busy.clear();
+      }
+      this.ownLoaded = this.ownSettled();
+    }
+
+    /**
+     * The names of route's points as it first came in this flight, which
+     * name its user waypoints, see pointNames, also when it is loaded
+     * again after more names came; the latest few routes' are kept. The
+     * EFB app keeps those of its own first answer, which may differ where
+     * names came in between.
+     */
+    keptNames(route) {
+      if (!this.kept.has(route.id)) {
+        remember(this.kept, route.id, pointNames(route));
+      }
+      return this.kept.get(route.id);
+    }
+
+    /** A route's name: see routeName, the file's until its airports are known. */
+    nameOf(route) {
+      return this.names.get(route.id) || route.name;
+    }
+
+    /** Notes a route's name, the latest few routes'. */
+    named(route, name) {
+      remember(this.names, route.id, name);
+    }
+
+    /**
+     * Finds the airports a route's name is of, to ask by it: see
+     * routeName. Without, it keeps its file's. One lookup per route at a
+     * time, which a load waits for rather than search again: see
+     * loadNow. Never fails: the error, else null.
+     */
+    lookUpName(route) {
+      const running = this.lookups.get(route.id);
+      if (running) {
+        return running;
+      }
+      const fms = this.fms();
+      const points = route.points;
+      const last = points[points.length - 1];
+      if (
+        this.names.has(route.id) ||
+        !fms ||
+        !fms.facLoader ||
+        points.length < 2 ||
+        !points[0].aerodrome ||
+        !last.aerodrome
+      ) {
+        return Promise.resolve(null);
+      }
+      const lookup = (async () => {
+        try {
+          const departure = await nearestAirport(fms.facLoader, points[0]);
+          const destination = await nearestAirport(fms.facLoader, last);
+          this.named(route, routeName(route, departure, destination));
+          return null;
+        } catch (e) {
+          console.log(
+            "[SkyDemonConnect] " +
+              route.name +
+              ": no airports for its name: " +
+              errorText(e),
+          );
+          return e;
+        } finally {
+          this.lookups.delete(route.id);
+        }
+      })();
+      this.lookups.set(route.id, lookup);
+      return lookup;
+    }

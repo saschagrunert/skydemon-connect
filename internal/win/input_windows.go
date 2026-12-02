@@ -19,7 +19,6 @@ var (
 	procGetWindowTextW          = user32.NewProc("GetWindowTextW")
 	procSendMessageW            = user32.NewProc("SendMessageW")
 	procSetFocus                = user32.NewProc("SetFocus")
-	procSetForegroundWindow     = user32.NewProc("SetForegroundWindow")
 )
 
 const (
@@ -154,7 +153,8 @@ func (*Dialogs) initBox(hwnd uintptr, box *inputBox) {
 		uintptr(unsafe.Pointer(UTF16Ptr(box.in.Text))))
 	_, _, _ = procSendMessageW.Call(text, emSetSel, 0, dialogFailed)
 	_, _, _ = procSetFocus.Call(text)
-	_, _, _ = procSetForegroundWindow.Call(hwnd)
+
+	SetForeground(hwnd)
 
 	if box.shown != nil {
 		box.shown(hwnd)

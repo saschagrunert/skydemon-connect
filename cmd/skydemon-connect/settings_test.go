@@ -16,6 +16,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -181,7 +182,7 @@ func TestConfigure(t *testing.T) {
 		t.Errorf("no file: %+v", c)
 	}
 
-	err := os.WriteFile(filepath.Join(dir, settingsFile),
+	err := os.WriteFile(filepath.Join(dir, settingsfile.Name),
 		[]byte("\uFEFFudp=192.168.1.23\nfoo=1\n"), 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -192,32 +193,6 @@ func TestConfigure(t *testing.T) {
 		"settings.txt line 2: no setting, left out", "using udp=192.168.1.23",
 	}; c.udp != "192.168.1.23" || !slices.Equal(c.notes, want) {
 		t.Errorf("udp %q, notes %q, want %q", c.udp, c.notes, want)
-	}
-}
-
-// A setting replaces its line, or is added, and is removed with all its
-// lines; other lines stay, and a new file gets the header.
-func TestSetLine(t *testing.T) {
-	t.Parallel()
-
-	const old = "# mine\r\nudp=auto\r\nfoo=bar\r\nudp=1.2.3.4\r\n\r\n"
-
-	for _, tc := range []struct {
-		name, text, set, value string
-		remove                 bool
-		want                   string
-	}{
-		{"new file", "", "udp", "1.2.3.4", false, settingsHeader + "udp=1.2.3.4\r\n"},
-		{"replaced", old, "udp", "5.6.7.8", false, "# mine\r\nudp=5.6.7.8\r\nfoo=bar\r\n"},
-		{"added", old, "no-route", "true", false, strings.TrimSuffix(old, "\r\n") +
-			"no-route=true\r\n"},
-		{"removed", old, "udp", "", true, "# mine\r\nfoo=bar\r\n"},
-		{"removed, not there", "udp=1\n", "name", "", true, "udp=1\r\n"},
-		{"last removed", "udp=1\n", "udp", "", true, settingsHeader},
-	} {
-		if got := setLine(tc.text, tc.set, tc.value, tc.remove); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
-		}
 	}
 }
 
@@ -234,10 +209,10 @@ func TestEntryOptions(t *testing.T) {
 		t.Fatal(dropped, err)
 	}
 
-	want := []setting{
-		{name: "name", value: "My Sim"},
-		{name: "no-traffic", value: "true"},
-		{name: "udp", value: "127.0.0.1,192.168.1.23"},
+	want := []settingsfile.Setting{
+		{Name: "name", Value: "My Sim"},
+		{Name: "no-traffic", Value: "true"},
+		{Name: "udp", Value: "127.0.0.1,192.168.1.23"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("%+v, want %+v", got, want)
@@ -245,7 +220,7 @@ func TestEntryOptions(t *testing.T) {
 
 	for _, tc := range []struct {
 		line    string
-		want    []setting
+		want    []settingsfile.Setting
 		dropped []string
 		err     error
 	}{
@@ -253,7 +228,9 @@ func TestEntryOptions(t *testing.T) {
 		{"-auto -udp", nil, []string{"-udp"}, errNoValue},
 		{
 			"-auto -nope -udp 192.168.1.9 -baud fast stray -no-traffic",
-			[]setting{{name: "no-traffic", value: "true"}, {name: "udp", value: "192.168.1.9"}},
+			[]settingsfile.Setting{
+				{Name: "no-traffic", Value: "true"}, {Name: "udp", Value: "192.168.1.9"},
+			},
 			[]string{"-nope", "-baud fast", "stray"},
 			errNotOption,
 		},
@@ -538,9 +515,9 @@ func TestSettingsLive(t *testing.T) {
 
 	change(t, s.liveSettings, "Send to a tablet", "")
 
-	if !strings.HasSuffix(s.file(t, settingsFile), "\r\n") ||
-		strings.Contains(s.file(t, settingsFile), "\nudp=") {
-		t.Errorf("file %q", s.file(t, settingsFile))
+	if !strings.HasSuffix(s.file(t, settingsfile.Name), "\r\n") ||
+		strings.Contains(s.file(t, settingsfile.Name), "\nudp=") {
+		t.Errorf("file %q", s.file(t, settingsfile.Name))
 	}
 
 	if it := item(t, s.liveSettings, "Send traffic"); !it.Checked {
@@ -576,7 +553,7 @@ func TestSettingsByHand(t *testing.T) {
 
 	s := newTestSettings(t)
 
-	err := writeAppFile(s.dir, settingsFile, "no-traffic=true\nudp=192.168.1.9\n")
+	err := writeAppFile(s.dir, settingsfile.Name, "no-traffic=true\nudp=192.168.1.9\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +575,7 @@ func TestSettingsUDPOff(t *testing.T) {
 
 	s := newTestSettings(t)
 
-	err := writeAppFile(s.dir, settingsFile, "com=COM11\nudp=\n")
+	err := writeAppFile(s.dir, settingsfile.Name, "com=COM11\nudp=\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +589,7 @@ func TestSettingsUDPOff(t *testing.T) {
 		t.Errorf("empty: %q", msg)
 	}
 
-	if got := s.file(t, settingsFile); got != "com=COM11\nudp=\n" || len(s.udp) != 0 {
+	if got := s.file(t, settingsfile.Name); got != "com=COM11\nudp=\n" || len(s.udp) != 0 {
 		t.Errorf("file %q, udp %q", got, s.udp)
 	}
 
@@ -631,7 +608,7 @@ func TestSettingsPromptRoom(t *testing.T) {
 	s := newTestSettings(t)
 	s.getenv = func(string) string { return "set" }
 
-	err := writeAppFile(s.dir, settingsFile, "com=COM11\nudp=\n")
+	err := writeAppFile(s.dir, settingsfile.Name, "com=COM11\nudp=\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -814,15 +791,15 @@ func TestSettingsFiles(t *testing.T) {
 		t.Error("files not removed")
 	}
 
-	if strings.Contains(s.file(t, settingsFile), key) {
+	if strings.Contains(s.file(t, settingsfile.Name), key) {
 		t.Error("the key is in the settings")
 	}
 
 	change(t, s.liveSettings, "Open settings file", "")
 
-	if !slices.Equal(s.opened, []string{filepath.Join(s.dir, settingsFile)}) ||
-		s.file(t, settingsFile) != settingsHeader {
-		t.Errorf("opened %q: %q", s.opened, s.file(t, settingsFile))
+	if !slices.Equal(s.opened, []string{filepath.Join(s.dir, settingsfile.Name)}) ||
+		s.file(t, settingsfile.Name) != settingsfile.Header {
+		t.Errorf("opened %q: %q", s.opened, s.file(t, settingsfile.Name))
 	}
 }
 
@@ -835,7 +812,7 @@ func TestSettingsFileTooLarge(t *testing.T) {
 	s := newTestSettings(t)
 	l, logs := testutil.Logger()
 	s.l = l
-	path := filepath.Join(s.dir, settingsFile)
+	path := filepath.Join(s.dir, settingsfile.Name)
 
 	long := "udp=192.168.1.23\r\n# " + strings.Repeat("x", 8000) + "\r\n"
 
@@ -938,7 +915,7 @@ func TestSettingsOff(t *testing.T) {
 
 	moved.optionsMoved(true)
 
-	err = removeAppFile(moved.dir, settingsFile)
+	err = removeAppFile(moved.dir, settingsfile.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1040,7 +1017,7 @@ func TestStartFeedSettings(t *testing.T) {
 	first, second := testutil.ListenUDP(t), testutil.ListenUDP(t)
 	dir := t.TempDir()
 
-	err := writeAppFile(dir, settingsFile, "udp="+first.LocalAddr().String()+"\n")
+	err := writeAppFile(dir, settingsfile.Name, "udp="+first.LocalAddr().String()+"\n")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ package simconnect
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -126,7 +127,9 @@ func TestBindWrongDLL(t *testing.T) {
 func TestProcsExist(t *testing.T) {
 	t.Parallel()
 
-	for _, p := range []*syscall.LazyProc{procLoadLibraryExW, procCreateEventW} {
+	for _, p := range []*syscall.LazyProc{
+		procLoadLibraryExW, procCreateEventW, procGetFinalPathNameByHandleW,
+	} {
 		err := p.Find()
 		if err != nil {
 			t.Errorf("%s: %v", p.Name, err)
@@ -203,7 +206,7 @@ func TestLoadDLLCheck(t *testing.T) {
 
 	_ = dll.Release()
 
-	_, err = loadDLL([]string{own}, func(string) error { return errOthersChange })
+	_, err = loadDLL([]string{own}, func(string, heldDLL) error { return errOthersChange })
 
 	var setup *setupError
 	if !errors.As(err, &setup) || !errors.Is(setup.user, errUnsafeDLL) {
@@ -252,9 +255,74 @@ func TestDLLCheckFolder(t *testing.T) {
 		}
 	}
 
-	err = dllCheck(true)(path)
+	held, err := holdDLL(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer held.release()
+
+	err = dllCheck(true)(path, held)
 	if !errors.Is(err, errOthersChange) || !strings.HasPrefix(err.Error(), dir+": ") ||
 		!strings.Contains(err.Error(), "S-1-5-11 (") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// While held, a DLL can't be changed, moved or deleted, nor its folder
+// moved, so that the file checked is the one loaded; it can still be
+// read, and once released, moved.
+func TestHoldDLL(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "SkyDemonConnect")
+	path := filepath.Join(dir, "SimConnect.dll")
+
+	err := os.Mkdir(dir, 0o700)
+	if err == nil {
+		err = os.WriteFile(path, []byte("x"), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	held, err := holdDLL(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = inFolder(held.file, held.dir)
+	if err != nil {
+		t.Errorf("not in its folder: %v", err)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "x" {
+		t.Errorf("read: %q %v", b, err)
+	}
+
+	for what, err := range map[string]error{
+		"moved":          os.Rename(path, path+".old"),
+		"written":        os.WriteFile(path, []byte("y"), 0o600),
+		"deleted":        os.Remove(path),
+		"folder moved":   os.Rename(dir, dir+".old"),
+		"folder deleted": os.RemoveAll(dir),
+	} {
+		if err == nil {
+			t.Errorf("%s while held", what)
+		}
+	}
+
+	held.release()
+
+	err = os.Rename(path, path+".old")
+	if err != nil {
+		t.Errorf("released, not moved: %v", err)
+	}
+
+	_, err = holdDLL(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing: %v", err)
 	}
 }

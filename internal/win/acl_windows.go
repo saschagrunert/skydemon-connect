@@ -19,11 +19,13 @@ const (
 
 	// The ACE types that allow, of ACE_HEADER's AceType: ACCESS_ALLOWED,
 	// ACCESS_ALLOWED_CALLBACK, which has the same layout, and
-	// ACCESS_ALLOWED_OBJECT, which files don't have, but which is taken
-	// as allowing anything, being read no further.
-	aceAllowed         = 0
-	aceAllowedObject   = 5
-	aceAllowedCallback = 9
+	// ACCESS_ALLOWED_OBJECT and ACCESS_ALLOWED_CALLBACK_OBJECT, which
+	// files don't have, but which are taken as allowing anything, being
+	// read no further.
+	aceAllowed               = 0
+	aceAllowedObject         = 5
+	aceAllowedCallback       = 9
+	aceAllowedCallbackObject = 0xB
 	// inheritOnlyACE is INHERIT_ONLY_ACE: an ACE of the folder for what is
 	// made in it, not for the folder itself.
 	inheritOnlyACE = 0x08
@@ -45,6 +47,8 @@ const (
 	subAuthoritySize = 4
 )
 
+var procGetSecurityInfo = advapi32.NewProc("GetSecurityInfo")
+
 var (
 	errNoDACL  = errors.New("no access list: everyone may change it")
 	errBadDACL = errors.New("access list cut short")
@@ -57,23 +61,97 @@ var (
 // that aren't the Administrators group, SYSTEM, TrustedInstaller or this
 // process's user, each as its SID and name, e.g. "S-1-5-11 (NT
 // AUTHORITY\Authenticated Users)"; none if there are none. TrustedOwner,
-// of the owner only, misses an access.
+// of the owner only, misses an access. Another file may be at path a
+// moment later: see OthersWhoCanChangeOpen.
 func OthersWhoCanChange(path string) ([]string, error) {
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, fmt.Errorf("access list of %s: %w", path, err)
+	}
+
+	others, err := othersWho(func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
+		r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(p)), seFileObject,
+			ownerSecurityInformation|daclSecurityInformation, uintptr(unsafe.Pointer(owner)), 0,
+			uintptr(unsafe.Pointer(dacl)), 0, uintptr(unsafe.Pointer(descriptor)))
+
+		return r
+	})
+	if err != nil {
+		return nil, fmt.Errorf("access list of %s: %w", path, err)
+	}
+
+	return others, nil
+}
+
+// OthersWhoCanChangeOpen is OthersWhoCanChange of the file or folder open
+// as h, with READ_CONTROL: unlike a path, h stays the file checked, which
+// one opened without FILE_SHARE_DELETE nor FILE_SHARE_WRITE keeps as it
+// is, where it is, until h is closed.
+func OthersWhoCanChangeOpen(h syscall.Handle) ([]string, error) {
+	others, err := othersWho(func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
+		r, _, _ := procGetSecurityInfo.Call(uintptr(h), seFileObject,
+			ownerSecurityInformation|daclSecurityInformation, uintptr(unsafe.Pointer(owner)), 0,
+			uintptr(unsafe.Pointer(dacl)), 0, uintptr(unsafe.Pointer(descriptor)))
+
+		return r
+	})
+	if err != nil {
+		return nil, fmt.Errorf("access list: %w", err)
+	}
+
+	return others, nil
+}
+
+// othersWho is OthersWhoCanChange of what get gets the owner and the
+// access list of, as GetNamedSecurityInfoW or GetSecurityInfo do, into a
+// security descriptor, which is freed once they are read; get returns
+// their result.
+func othersWho(get func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr) (
+	[]string,
+	error,
+) {
 	user, err := userSID()
 	if err != nil {
 		return nil, err
 	}
 
-	owner, err := ownerSID(path)
+	var (
+		sid        *syscall.SID
+		dacl       *byte
+		descriptor uintptr
+	)
+
+	r := get(&sid, &dacl, &descriptor)
+	if r != 0 {
+		return nil, fmt.Errorf("security info: %w", syscall.Errno(r))
+	}
+
+	// sid and dacl point into the security descriptor.
+	defer func() { _, _ = syscall.LocalFree(syscall.Handle(descriptor)) }()
+
+	owner, err := sid.String()
+	if err != nil {
+		return nil, fmt.Errorf("owner: %w", err)
+	}
+
+	if dacl == nil {
+		return nil, errNoDACL
+	}
+
+	// The ACL's header holds its size, which bounds the rest.
+	size := binary.LittleEndian.Uint16(unsafe.Slice(dacl, aclHeaderSize)[2:])
+
+	sids, err := aclChangers(unsafe.Slice(dacl, max(size, aclHeaderSize)))
 	if err != nil {
 		return nil, err
 	}
 
-	sids, err := changers(path)
-	if err != nil {
-		return nil, err
-	}
+	return otherThan(user, owner, sids), nil
+}
 
+// otherThan are owner, and sids, an access list's changers, but those
+// trusted besides user, see OthersWhoCanChange, by their names.
+func otherThan(user, owner string, sids []string) []string {
 	var others []string
 
 	for i, sid := range append([]string{owner}, sids...) {
@@ -98,7 +176,7 @@ func OthersWhoCanChange(path string) ([]string, error) {
 		}
 	}
 
-	return others, nil
+	return others
 }
 
 // sidName is sid with its account's name, as far as Windows knows it,
@@ -119,44 +197,6 @@ func sidName(sid string) string {
 	default:
 		return sid + " (" + domain + `\` + account + ")"
 	}
-}
-
-// changers are the SIDs, as strings, that the access list of the file or
-// folder at path allows to change it, see changeRights.
-func changers(path string) ([]string, error) {
-	p, err := syscall.UTF16PtrFromString(path)
-	if err != nil {
-		return nil, fmt.Errorf("access list of %s: %w", path, err)
-	}
-
-	var (
-		dacl       *byte
-		descriptor uintptr
-	)
-
-	r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(p)), seFileObject,
-		daclSecurityInformation, 0, 0, uintptr(unsafe.Pointer(&dacl)), 0,
-		uintptr(unsafe.Pointer(&descriptor)))
-	if r != 0 {
-		return nil, fmt.Errorf("access list of %s: %w", path, syscall.Errno(r))
-	}
-
-	// dacl points into the security descriptor, freed once it was read.
-	defer func() { _, _ = syscall.LocalFree(syscall.Handle(descriptor)) }()
-
-	if dacl == nil {
-		return nil, fmt.Errorf("%s: %w", path, errNoDACL)
-	}
-
-	// The ACL's header holds its size, which bounds the rest.
-	size := binary.LittleEndian.Uint16(unsafe.Slice(dacl, aclHeaderSize)[2:])
-
-	sids, err := aclChangers(unsafe.Slice(dacl, max(size, aclHeaderSize)))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-
-	return sids, nil
 }
 
 // aclChangers are the SIDs that acl, an ACL as Windows lays it out, allows
@@ -205,7 +245,7 @@ func aceChanger(ace []byte) (string, bool, error) {
 	switch {
 	case flags&inheritOnlyACE != 0:
 		return "", false, nil
-	case typ == aceAllowedObject:
+	case typ == aceAllowedObject, typ == aceAllowedCallbackObject:
 		return "object ACE", true, nil
 	case typ != aceAllowed && typ != aceAllowedCallback:
 		return "", false, nil

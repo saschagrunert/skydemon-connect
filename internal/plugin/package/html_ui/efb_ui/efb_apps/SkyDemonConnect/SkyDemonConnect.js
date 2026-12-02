@@ -36,6 +36,10 @@
     return;
   }
 
+  // ---- shared: constants ----
+  // Those of the parts the route plugin and the EFB app share, see
+  // internal/plugin/src.
+
   // SkyDemonConnect writes the ID of these files here when it installs
   // them, and says when it installed others since MSFS started.
   const PLUGIN_ID = "@SKYDEMON_CONNECT_PLUGIN_ID@";
@@ -43,10 +47,51 @@
   // The header says this in place of an ID while an update of these files
   // waits for MSFS to close: a restart may come too soon for it.
   const PLUGIN_UPDATING = "updating";
-  // Set while SkyDemonConnect's route plugin asks for routes: in this
-  // aircraft then, as only one sim runs. It names the avionics it runs
-  // in, "1" for the G1000: see avionicsLoading.
+  // Set in answers to the EFB app while the route plugin asks for routes:
+  // in this aircraft then, as only one sim runs. It names the avionics the
+  // plugin runs in, "1" for the G1000, see the EFB's avionicsLoading, and
+  // the proof of an answer is of it, as of PLUGIN_HEADER: see proofOf.
   const G1000_HEADER = "Skydemonconnect-G1000";
+  const POLL_MS = 3000;
+  // A request SkyDemonConnect doesn't answer fails after this.
+  const FETCH_MS = 10000;
+  const METERS_PER_NM = 1852;
+  const METERS_PER_FT = 0.3048;
+  const EARTH_RADIUS_M = 6371008.8;
+  // SkyDemon's aerodrome positions and the sim's differ by a few hundred
+  // metres. position.AerodromeMatchM, as contract_internal_test.go checks.
+  const AERODROME_MATCH_M = 1 * METERS_PER_NM;
+  // How far an airport may be from the sim's nearest airport whose code
+  // isn't one, e.g. a heliport's DE-0123, to be taken for SkyDemon's
+  // aerodrome there: a helipad on the airfield, not a hospital's pad
+  // near it. position.HelipadM, as contract_internal_test.go checks.
+  const HELIPAD_M = 500;
+  // A radio aid's and the sim's position agree closer, and every other
+  // point is a waypoint only where it was placed on one: an IFR waypoint,
+  // or a VFR reporting point the sim knows, published to the second.
+  const NAVAID_MATCH_M = 0.25 * METERS_PER_NM;
+  const FIX_MATCH_M = 0.1 * METERS_PER_NM;
+  // Navaids and waypoints are looked for this far, so that the log tells
+  // how far off the nearest one was, to tune the radii above.
+  const FIX_SEARCH_M = 0.5 * METERS_PER_NM;
+  // Of the navaids and waypoints within their radius the nearest is the
+  // point's, unless one of a kind ranked before it is at most this much
+  // farther: the sim's VOR and a waypoint on it may differ by a little.
+  const FIX_TIE_M = 10;
+  // A navaid or waypoint lookup the sim doesn't answer fails after this,
+  // rather than hold up every one after it; an airport's after
+  // AIRPORT_SEARCH_MS, as the sim may still load its data as a flight
+  // starts, and the route can't do without its airports.
+  const SEARCH_MS = 10000;
+  const AIRPORT_SEARCH_MS = 60000;
+  // After this many navaid or waypoint lookups of a route without an
+  // answer, its later points aren't looked for.
+  const MAX_TIMEOUTS = 2;
+  // On the ground this close to its start, a route is loaded, or sent,
+  // without asking.
+  const NEAR_START_M = 5 * METERS_PER_NM;
+  // ---- end shared: constants ----
+
   const ROUTE_URL =
     "http://127.0.0.1:49080/route?client=efb&plugin=" +
     encodeURIComponent(PLUGIN_ID);
@@ -61,19 +106,17 @@
   const BEING_OPENED = "being opened";
   const BASE_URL = "coui://html_ui/efb_ui/efb_apps/SkyDemonConnect";
   // A tank's name, as SkyDemonConnect tells fuel by without the aircraft's
-  // tanks (fuelName in flightplan.go): never a seat.
+  // tanks, of flightplan.FuelWords, as contract_internal_test.go checks:
+  // never a seat.
   const TANK_NAME =
     /fuel|tank|avgas|mogas|kraftstoff|treibstoff|carburant|combustible|brandstof/;
   // The route plugin asks for the first time 8 s after the flight has
   // started: the EFB waits longer, as contract_internal_test.go checks, so
   // as not to send a route the avionics are about to load.
   const AFTER_START_MS = 15000;
-  const POLL_MS = 3000;
   // Failed connections are costly for the sim's browser engine: ask less
   // often while SkyDemonConnect isn't running.
   const RETRY_MS = 30000;
-  // A request SkyDemonConnect doesn't answer fails after this.
-  const FETCH_MS = 10000;
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see
@@ -112,8 +155,6 @@
   // How quickly the fuel flow shown follows the engines': per second.
   const FLOW_SMOOTHING = 0.1;
   const SECONDS_PER_DAY = 86400;
-  const METERS_PER_NM = 1852;
-  const METERS_PER_FT = 0.3048;
   // A point counts as passed this close; after an early turn, once the
   // aircraft came within NEAR_NM of it and has since moved AWAY_NM on
   // along the next leg, within TRACK_DEG of its track, from where it came
@@ -137,43 +178,11 @@
   const LEG_TRACK_DEG = 60;
   // Without the sim's track, the one moved along over this distance.
   const MOTION_NM = 0.1;
-  // SkyDemon's aerodrome positions and the sim's differ by a few hundred
-  // metres.
-  const AERODROME_MATCH_M = 1 * METERS_PER_NM;
-  // How far an airport may be from the sim's nearest airport whose code
-  // isn't one, e.g. a heliport's DE-0123, to be taken for SkyDemon's
-  // aerodrome there: a helipad on the airfield, not a hospital's pad
-  // near it. position.HelipadM, as contract_internal_test.go checks.
-  const HELIPAD_M = 500;
-  // A radio aid's and the sim's position agree closer, and every other
-  // point is a waypoint only where it was placed on one: an IFR waypoint,
-  // or a VFR reporting point the sim knows, published to the second. As
-  // the route plugin does.
-  const NAVAID_MATCH_M = 0.25 * METERS_PER_NM;
-  const FIX_MATCH_M = 0.1 * METERS_PER_NM;
-  // Navaids and waypoints are looked for this far, so that the log tells
-  // how far off the nearest one was, to tune the radii above.
-  const FIX_SEARCH_M = 0.5 * METERS_PER_NM;
-  // Of the navaids and waypoints within their radius the nearest is the
-  // point's, unless one of a kind ranked before it is at most this much
-  // farther: the sim's VOR and a waypoint on it may differ by a little.
-  const FIX_TIE_M = 10;
-  // A navaid or waypoint lookup the sim doesn't answer fails after this,
-  // rather than hold up every one after it; an airport's after
-  // AIRPORT_SEARCH_MS, as the sim may still load its data as a flight
-  // starts, and the route can't do without its airports.
-  const SEARCH_MS = 10000;
-  const AIRPORT_SEARCH_MS = 60000;
-  // After this many navaid or waypoint lookups of a route without an
-  // answer, its later points aren't looked for.
-  const MAX_TIMEOUTS = 2;
-  // On the ground this close to its start, a route is sent without asking.
-  const NEAR_START_M = 5 * METERS_PER_NM;
-  const EARTH_RADIUS_M = 6371008.8;
   const LITRES_PER_GALLON = 3.785411784;
   const POUNDS_PER_KG = 2.20462262;
   // An indicated airspeed is made true by this much per foot of altitude,
-  // the usual 2 % per 1000 ft, as for VATSIM's form.
+  // the usual 2 % per 1000 ft, as for VATSIM's form, which
+  // contract.test.js checks.
   const TAS_PER_FOOT = 0.02 / 1000;
   // Fuel by mass, without the aircraft's fuel weight: Jet A's.
   const DEFAULT_LBS_PER_GALLON = 6.7;
@@ -313,8 +322,7 @@
    * its body with text, or upTo, see bodyUpTo, after as long again. Either
    * aborts the request then
    * where the sim's browser engine can, so that one that hangs doesn't
-   * stop the polls or keep its connection open. These are the G1000
-   * plugin's.
+   * stop the polls or keep its connection open.
    */
   function fetchWithin(url, options, ms = FETCH_MS) {
     const abort =
@@ -773,7 +781,8 @@
   }
 
   // ---- shared: helpers ----
-  // These are the route plugin's, as are the requests and facilities.
+  // The route plugin and the EFB app share these, as the requests and
+  // facilities, see internal/plugin/src.
 
   /** s as text of HTML, its markup characters escaped. */
   function escapeHtml(s) {
@@ -811,10 +820,10 @@
   }
 
   /**
-   * Whether a flight runs: the EFB runs in the menus too. Only awayStates
-   * are none, as for the route plugin: any other state, e.g. none where
-   * the EFB's page has none, or should a pause be one, keeps the flight
-   * going, as does a sim whose state can't be told.
+   * Whether a flight runs: not in one of awayStates, as the EFB runs in
+   * the menus too. Any other state, e.g. none, as the EFB's page may
+   * have, or should a pause be one, keeps the flight going, as does a sim
+   * whose state can't be told.
    */
   function inFlight() {
     const G = gameStates();
@@ -846,8 +855,9 @@
   }
 
   /**
-   * The highest level of the route's legs, as { feet, flightLevel }: the
-   * route's own only without any, as a leg without its own has it.
+   * The highest level of the route's legs: its cruise altitude, as
+   * { feet, flightLevel }. The route's own only without any, as a leg
+   * without its own already has it.
    */
   function highest(route) {
     let top = null;
@@ -865,6 +875,7 @@
    * An altitude for the avionics, null without: feet, or as a flight level
    * with flightLevel, which the avionics take as a level, e.g. 55 for FL55,
    * not as feet.
+   * @returns {FlightPlanRouteAltitude | null}
    */
   function altitude(feet, flightLevel) {
     if (!(feet > 0)) {
@@ -898,9 +909,10 @@
   // ---- end shared: helpers ----
 
   // ---- shared: facilities ----
-  // These and the functions down to facilitiesOf are the route plugin's,
-  // with the EFB's facility loader: the two are loaded by different
-  // instruments, which share no code.
+  // The route plugin and the EFB app share these, down to facilitiesOf,
+  // each with its own facility loader: the two are loaded by different
+  // instruments, which share no code, and so each script has a copy, made
+  // of the same file, see internal/plugin/src.
 
   /** The distance between two positions in meters, on a great circle. */
   function distanceM(lat1, lon1, lat2, lon2) {
@@ -921,6 +933,7 @@
   // The sim's nearest-facility searches, one for each kind, made once and
   // kept: each search reports only what changed since its last one, so
   // what it found is kept too: { session, found: Set of ICAO strings }.
+  /** @type {Map<unknown, { loader: FacilityLoader, session: NearestSearchSession, found: Set<unknown> }>} */
   const searches = new Map();
   // searching runs them one after the other, a search's found being its
   // last one's. generation counts the failed ones: a lookup still running
@@ -933,6 +946,7 @@
    * { fac, m } with its distance, or null. A lookup the sim doesn't answer
    * fails after limitMs, with timedOut set, so that the ones after it run:
    * see within.
+   * @param {FacilityLoader} loader
    */
   function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
     const next = searching.then(() =>
@@ -999,6 +1013,11 @@
     }
   }
 
+  /**
+   * The search of nearestFacility, in the sim's session for searchType,
+   * which is kept for the searches after it.
+   * @param {FacilityLoader} loader
+   */
   async function searchNearest(loader, p, searchType, facilityType, m) {
     const started = generation;
     let search = searches.get(searchType);
@@ -1083,6 +1102,7 @@
    * only. getFacility, of older ones, throws for both alike: null then
    * for navaids and waypoints, which can do without, but not for an
    * airport, whose lookup fails then.
+   * @param {FacilityLoader} loader
    */
   function facility(loader, type, icao) {
     if (
@@ -1103,6 +1123,7 @@
   /**
    * The sim's airport nearest to p within AERODROME_MATCH_M whose code is
    * of AIRPORT_IDENT, or null.
+   * @param {FacilityLoader} loader
    */
   async function nearestAirport(loader, p) {
     const near = await nearestFacility(
@@ -1157,6 +1178,7 @@
    * of the two, and sets same: a run of points on one fix gives the fix
    * once. It logs which it found, or the nearest one too far off, to tune
    * the radii.
+   * @param {FacilityLoader} loader
    */
   async function nearestFix(loader, p, index, look) {
     const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
@@ -1387,6 +1409,7 @@
    * the points' names in names, else their own; whether a name gave it,
    * see namedIdents; and how many points have none as a navaid or
    * waypoint search failed: { facs, idents, named, failed }.
+   * @param {FacilityLoader} loader
    */
   async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
@@ -1796,26 +1819,51 @@
   const FIRST_ROW = /\b(row ?1|1st row|first row)\b/;
 
   /**
+   * A station's or a load's name as kindOf and the others have it: in
+   * lower case, its punctuation as spaces, one between words and one at
+   * either end, so that words are told apart, e.g. "aft" not in
+   * "aircraft", "pilot" not in "autopilot"; a number apart from the word
+   * before, e.g. "seat 1" of "Seat1".
+   */
+  function seatWords(name) {
+    return (
+      " " +
+      name
+        .toLowerCase()
+        .replace(/([a-z])(\d)/g, "$1 $2")
+        .replace(/[._\-:&+/,()]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim() +
+      " "
+    );
+  }
+
+  /**
    * What kind of seat or hold a name is: pilot, front, rear-left,
    * rear-right, rear, passenger, baggage, or null. The first row, e.g.
    * "Row 1", is the front one, its left seat the pilot's, as in most
    * aircraft, unless behind: the names it is among, of the aircraft's
    * stations or SkyDemon's loads, have the pilot or the front seats
    * apart, as SkyDemon's DA40 has "Pilot", "Front Passenger" and "Row 1
-   * Left", the row behind them; see frontApart.
+   * Left", the row behind them; see frontApart. A pilot is the pilot's
+   * also on the right, e.g. "Pilot (Right Front)", as in helicopters,
+   * whose pilot sits right: the station is told by its name, and left or
+   * right only matters for rows. A hook, sling or hoist is no hold.
    */
   function kindOf(name, behind) {
-    const n = " " + name.toLowerCase().replace(/[._\-:]+/g, " ") + " ";
-    if (TANK_NAME.test(n)) {
+    const n = seatWords(name);
+    if (TANK_NAME.test(n) || /\b(hook|sling|hoist)\b/.test(n)) {
       return null;
     }
-    if (/bag|luggage|cargo|freight|hold|storage|nose cone/.test(n)) {
+    if (
+      /\b(bags?|baggage|luggage|cargo|freight|hold|storage|nose cone)\b/.test(n)
+    ) {
       return "baggage";
     }
-    if (/co ?pilot|first officer|front (right|pass)|right front/.test(n)) {
+    if (/\b(co ?pilot|first officer)\b/.test(n)) {
       return "front";
     }
-    if (/pilot|captain/.test(n)) {
+    if (/\b(pilots?|captain)\b/.test(n)) {
       return "pilot";
     }
     if (/\bfront\b/.test(n)) {
@@ -1826,10 +1874,10 @@
     if (!behind && FIRST_ROW.test(n)) {
       return left ? "pilot" : "front";
     }
-    if (/rear|row|back|aft|middle|bench/.test(n)) {
+    if (/\b(rear|rows?|back|aft|middle|bench)\b/.test(n)) {
       return left ? "rear-left" : right ? "rear-right" : "rear";
     }
-    if (/pass|pax|seat|occupant/.test(n)) {
+    if (/\b(pass\w*|pax|seats?|jump ?seats?|occupants?)\b/.test(n)) {
       return "passenger";
     }
     return null;
@@ -1849,33 +1897,65 @@
   /**
    * The row of seats a payload is for, as SkyDemon may plan a row as one:
    * "front" for the pilot and the seat beside, "rear" for the seats behind,
-   * else null. A seat of its own isn't one, e.g. "Pilot" or "Row 1 Left".
-   * The first row is the front one unless behind: see kindOf.
+   * else null. A seat of its own isn't one, e.g. "Pilot" or "Row 1 Left";
+   * two of them are, e.g. "Pilot & Instructor", "Pilots" or "Seats 1 & 2",
+   * the first two the front ones. The first row is the front one unless
+   * behind: see kindOf.
    */
   function rowOf(name, behind) {
-    const n = " " + name.toLowerCase().replace(/[._\-:&+/]+/g, " ") + " ";
+    const n = seatWords(name);
     if (
-      /fuel|bag|luggage|cargo|freight/.test(n) ||
+      TANK_NAME.test(n) ||
+      /\b(bags?|baggage|luggage|cargo|freight)\b/.test(n) ||
       /\b(left|l|right|r)\b/.test(n)
     ) {
       return null;
     }
+    const seats = seatNumbers(name);
+    if (seats.length >= 2) {
+      return Math.min.apply(null, seats) <= 2 ? "front" : "rear";
+    }
     // The pilot with another: "Pilot & passenger", "Pilot and co-pilot".
     const others = n.replace(/\bpilot\b/, "");
     if (
-      (others !== n && /pass|pax|co ?pilot|front/.test(others)) ||
-      /\bfront (seats|row|bench|passengers)\b/.test(n) ||
+      (others !== n &&
+        /\b(pass\w*|pax|co ?pilot|front|instructor|student|occupants?)\b/.test(
+          others,
+        )) ||
+      /\b(pilots|crew)\b/.test(n) ||
+      /\bfront (seats?|row|bench|passengers|occupants)\b/.test(n) ||
       (!behind && FIRST_ROW.test(n))
     ) {
       return "front";
     }
     if (
-      /\b(rear|back|aft|middle) (seats|row|bench|passengers)\b/.test(n) ||
-      /\brow( ?\d+)?( seats)? $|\bbench\b/.test(n)
+      /\b(rear|back|aft|middle) (seats|row|bench|passengers|occupants)\b/.test(
+        n,
+      ) ||
+      /\b(row ?\d+|\d+[a-z]{2} row|row)( (seats|passengers|occupants))? $/.test(
+        n,
+      ) ||
+      /\bbench\b/.test(n)
     ) {
       return "rear";
     }
     return null;
+  }
+
+  /** The number of the row a name has, e.g. 2 of "Row 2", else null. */
+  function rowNumber(name) {
+    const n = seatWords(name);
+    const m = /\brow ?(\d+)\b/.exec(n) || /\b(\d+)[a-z]{2} row\b/.exec(n);
+    return m ? Number(m[1]) : null;
+  }
+
+  /**
+   * The numbers of the seats a name has, e.g. [1, 2] of "Seats 1 & 2" or
+   * [3] of "Seat 3", else [].
+   */
+  function seatNumbers(name) {
+    const m = /\bseats? (\d+(?: (?:and )?\d+)*) /.exec(seatWords(name));
+    return m ? m[1].split(/ (?:and )?/).map(Number) : [];
   }
 
   // The kinds of station each row is split over, one station of each
@@ -1891,23 +1971,70 @@
   };
 
   /**
-   * The free stations of a row, one of each of ROW_KINDS: [] if fewer than
-   * two, as a row on one station is no row.
+   * The free stations of the row of a load named name, one of each of
+   * ROW_KINDS, those of the row it numbers first, e.g. Row 2's for "Row
+   * 2", or the seats it numbers, e.g. "Seat 1" and "Seat 2" for "Seats 1
+   * & 2": [] if fewer than two, as a row on one station is no row.
    */
-  function rowStations(sim, row) {
+  function rowStations(sim, row, name) {
+    const free = sim.filter((x) => x.from.length === 0);
+    const seats = seatNumbers(name);
+    const numbered = [];
+    for (const n of seats) {
+      const s = free.find((x) => x.seat === n && !numbered.includes(x));
+      if (s) {
+        numbered.push(s);
+      }
+    }
+    if (seats.length >= 2 && numbered.length === seats.length) {
+      return numbered;
+    }
+    const number = rowNumber(name);
     const out = [];
     for (const kinds of ROW_KINDS[row]) {
       for (const kind of kinds) {
-        const s = sim.find(
-          (x) => x.kind === kind && x.from.length === 0 && !out.includes(x),
-        );
+        const fits = (x) => x.kind === kind && !out.includes(x);
+        const s =
+          (number !== null && free.find((x) => fits(x) && x.row === number)) ||
+          free.find(fits);
         if (s) {
           out.push(s);
           break;
         }
       }
+      // A front row whose pilot's seat is taken, e.g. by a load "Pilot",
+      // is the seat beside only: never one behind, e.g. "Passenger 3".
+      if (row === "front" && (out.length === 0 || out[0].kind !== "pilot")) {
+        break;
+      }
     }
     return out.length >= 2 ? out.slice(0, 2) : [];
+  }
+
+  // The seats of each row that a load of the row empties: see rowPartners.
+  const ROW_SEATS = {
+    front: ["pilot", "front"],
+    rear: ["rear-left", "rear-right", "rear"],
+  };
+
+  /**
+   * The free stations of the row that a load of it, see rowOf, went onto,
+   * placed: the seats beside, which the aircraft may hold an occupant of
+   * its own on by default, e.g. a C172's pilot of 170 lb, which a row
+   * planned as one replaces. Of the same row number where placed has
+   * one; without, only the front row's, as the rear may be many rows.
+   */
+  function rowPartners(sim, row, placed) {
+    const numbers = placed.map((s) => s.row).filter((r) => r !== null);
+    if (numbers.length === 0 && row !== "front") {
+      return [];
+    }
+    return sim.filter(
+      (s) =>
+        s.from.length === 0 &&
+        ROW_SEATS[row].includes(s.kind) &&
+        (numbers.length === 0 || numbers.includes(s.row)),
+    );
   }
 
   // Where each kind goes, best first: the pilot onto a first row's seat in
@@ -1997,6 +2124,22 @@
   /** The fuel a route plans for taxiing, in its unit: 0 without. */
   function taxiFuel(route) {
     return (route.performance && Number(route.performance.taxiFuel)) || 0;
+  }
+
+  /**
+   * How long the fuel planned, less the taxi fuel, lasts at the cruise
+   * burn of the planned level, in seconds: null without a burn or more
+   * fuel than taxiing takes. As VATSIM's form has it, see vatsim.go's
+   * endurance, which contract.test.js checks.
+   */
+  function enduranceOf(route) {
+    const amount = plannedFuel(route);
+    const cruise = cruiseAt(route.performance, plannedLevel(route));
+    const taxi = taxiFuel(route);
+    if (amount === null || !cruise || !(cruise.burn > 0) || !(amount > taxi)) {
+      return null;
+    }
+    return ((amount - taxi) / cruise.burn) * 3600;
   }
 
   /**
@@ -2184,21 +2327,28 @@
     );
     for (const s of sim) {
       s.kind = kindOf(s.raw, behind) || kindOf(s.name, behind);
+      const row = rowNumber(s.raw);
+      s.row = row !== null ? row : rowNumber(s.name);
+      const seats = seatNumbers(s.raw).concat(seatNumbers(s.name));
+      s.seat = seats.length > 0 ? seats[0] : null;
     }
     const loadsBehind = frontApart(payloads.map((l) => l.name));
 
     const unplaced = [];
+    // The rows planned as one, as { row, name, placed }: see rowPartners.
+    const rows = [];
     for (const load of payloads) {
       // A number, also should the route have none.
       const amount = Number(load.amount) || 0;
       // A row of seats, split evenly over the row's stations.
       const row = rowOf(load.name, loadsBehind);
-      const seats = row ? rowStations(sim, row) : [];
+      const seats = row ? rowStations(sim, row, load.name) : [];
       if (seats.length > 0) {
         for (const s of seats) {
           s.kg += amount / seats.length;
           s.from.push(load.name);
         }
+        rows.push({ row, name: load.name, placed: seats });
         continue;
       }
 
@@ -2228,6 +2378,16 @@
       }
       station.kg += amount;
       station.from.push(load.name);
+      if (row) {
+        rows.push({ row, name: load.name, placed: [station] });
+      }
+    }
+    // Once all are placed, the seats beside a row's are emptied, of
+    // nothing of the plan: see rowPartners.
+    for (const r of rows) {
+      for (const s of rowPartners(sim, r.row, r.placed)) {
+        s.from.push(r.name);
+      }
     }
 
     const others = [];
@@ -2949,7 +3109,7 @@
      * Takes in the newest route, null without: what VATSIM's form or
      * SimBrief did is of the route it opened with.
      */
-    take(route) {
+    takeIn(route) {
       this.canFile.set(!!route);
       const id = route ? route.id : null;
       if (id !== this.id) {
@@ -3539,7 +3699,7 @@
       this.route = route;
       this.show(route);
       this.showCanLoad();
-      this.files.take(route);
+      this.files.takeIn(route);
 
       if (avionics) {
         // The G1000, or other avionics, load this route, and the ones
@@ -4607,10 +4767,11 @@
       // At the cruise burn, without what taxiing takes.
       const cruise = cruiseAt(r.performance, plannedLevel(r));
       const taxi = taxiFuel(r);
-      if (cruise && cruise.burn > 0 && amount > taxi) {
+      const lasts = enduranceOf(r);
+      if (lasts !== null) {
         rows +=
           "<tr><td>Endurance</td><td>" +
-          duration(((amount - taxi) / cruise.burn) * 3600) +
+          duration(lasts) +
           ' h</td><td class="sdc-dim">at ' +
           burnText(cruise.burn, r.fuelUnit) +
           (taxi > 0
@@ -4752,10 +4913,15 @@
     ".skydemon-connect .sdc-warn { color: #ffc040; }" +
     ".skydemon-connect .sdc-times td { padding-right: 20px; }";
 
-  /** The app's page: the route, its state in the avionics, its loads. */
+  /**
+   * The app's page: the route, its state in the avionics, its loads.
+   * @extends {DisplayComponent<{ sender: Sender }>}
+   */
   class SkyDemonConnectView extends sdk.DisplayComponent {
+    /** @param {ComponentProps & { sender: Sender }} props */
     constructor(props) {
       super(props);
+      /** @type {Record<string, NodeReference<HTMLElement>>} */
       this.refs = {
         dot: sdk.FSComponent.createRef(),
         send: sdk.FSComponent.createRef(),
@@ -5117,11 +5283,13 @@
     }
 
     render() {
-      return sdk.FSComponent.buildComponent(SkyDemonConnectView, {
-        sender: this.sender,
-      });
+      /** @type {ComponentProps & { sender: Sender }} */
+      const props = { sender: this.sender };
+      return sdk.FSComponent.buildComponent(SkyDemonConnectView, props);
     }
   }
 
-  efb.use(SkyDemonConnect);
+  // The EFB API's App has private members, which no class of a script
+  // has: the EFB takes this one by its members, see EFB_API_VERSION.
+  efb.use(/** @type {any} */ (SkyDemonConnect));
 })();

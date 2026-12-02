@@ -46,19 +46,6 @@ const (
 // e.g. stuttering, and guessing further would only overshoot.
 const maxAhead = 100 * time.Millisecond
 
-// maxStopStep is the most of the time between two positions that counts
-// as stopped, see flightLocked: the sim sends one each frame.
-const maxStopStep = time.Second
-
-// maxPause is how long a pause, see SetPaused, holds the time stopped at
-// most: should the sim not say it ended, the aircraft counts as stopped
-// again after it.
-const maxPause = 10 * time.Minute
-
-// pauseSettle is how long after a pause began a position that moved
-// doesn't end it: one from a frame before it may still come.
-const pauseSettle = time.Second
-
 // outputSettle is how long an output must keep failing before it counts as
 // failing, logged and shown, and keep working before it counts as working
 // again: one that flaps, e.g. a send failing every other time, doesn't log
@@ -209,7 +196,9 @@ type fix struct {
 type Feed struct {
 	nmea chan fix
 	errs *report.Reporter
-	out  Outputs
+	// flight follows the flight the sim runs, see Flight.
+	flight *flightTracker
+	out    Outputs
 	// moved is when sample came, or last moved: a new frame at the same
 	// position doesn't make it fresh. same counts the frames since that
 	// did not move.
@@ -247,22 +236,6 @@ type Feed struct {
 	mu     sync.Mutex
 	// have is true while sample is a position from the current session.
 	have bool
-	// airborneAt is when the aircraft last flew in the flight the sim
-	// runs, see position.Flight; newFlight that the next position starts
-	// another flight: none came yet since the sim was in its menu or
-	// loading, as a position at 0°/0° tells, or since a session ended.
-	airborneAt time.Time
-	newFlight  bool
-	// stopped is how long of the sim's time the aircraft has been on the
-	// ground below position.TaxiKnots, see position.Flight.Stopped, until
-	// stoppedAt, when its last position came, zero while it isn't, or no
-	// position came since the sim last went live. paused is whether the
-	// sim is paused, the active pause too, since pausedAt: its time
-	// doesn't count, see flightLocked.
-	stopped   time.Duration
-	stoppedAt time.Time
-	paused    bool
-	pausedAt  time.Time
 	// live is true while the sim is connected and in a flight.
 	live bool
 	// connected is true while a session with the sim is up.
@@ -276,37 +249,32 @@ func New(out Outputs, l *log.Logger) *Feed {
 		out:       out,
 		errs:      report.NewSettled(l, outputSettle),
 		forgotten: map[string]uint64{},
-		newFlight: true,
+		flight:    newFlightTracker(),
 	}
 }
 
 // Update stores the newest sample from the sim. A sample at 0°/0° means
 // that the sim is loading or in its menu: the feed stops sending until a
 // real position arrives, so that the EFB doesn't show the last flight.
-// Samples with NaN or infinite values are dropped.
+// Samples with NaN or infinite values, or off the globe, are dropped.
 func (f *Feed) Update(s position.Sample) {
-	if !s.IsFinite() {
+	if !s.IsFinite() || !position.ValidLatLon(s.Lat, s.Lon) {
 		return
 	}
+
+	now := time.Now()
+	f.flight.update(s, now)
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if s.IsNullIsland() {
-		f.have, f.newFlight, f.stopped, f.stoppedAt = false, true, 0, time.Time{}
-		f.paused = false
+		f.have = false
 
 		return
 	}
 
-	now := time.Now()
 	f.frames.count(now)
-
-	if f.newFlight {
-		f.newFlight, f.airborneAt = false, time.Time{}
-	}
-
-	f.flightLocked(s, now)
 
 	if !f.have || s.Lat != f.sample.Lat || s.Lon != f.sample.Lon {
 		f.moved, f.same = now, 0
@@ -357,6 +325,8 @@ func (r *frameRate) at(now time.Time) int {
 // Esc menu on a landing run isn't time stopped. A pause ends too: the sim
 // tells it again as it goes live, see simconnect.Handlers.Paused.
 func (f *Feed) SetLive(live bool) {
+	f.flight.setLive(live)
+
 	f.mu.Lock()
 
 	if live == f.live {
@@ -365,7 +335,7 @@ func (f *Feed) SetLive(live bool) {
 		return
 	}
 
-	f.live, f.have, f.stopped, f.stoppedAt, f.paused = live, false, 0, time.Time{}, false
+	f.live, f.have = live, false
 
 	// Outputs are judged afresh: an error from before, e.g. of a COM port
 	// that came back meanwhile, would otherwise show as a new problem
@@ -374,15 +344,15 @@ func (f *Feed) SetLive(live bool) {
 }
 
 // SetConnected records whether a session with the sim is up, in a flight
-// or not, for Status. A session's end ends its pause.
+// or not, for Status. A session's end ends its flight, see Flight, and
+// its pause.
 func (f *Feed) SetConnected(connected bool) {
+	f.flight.setConnected(connected)
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.connected = connected
-	if !connected {
-		f.newFlight, f.paused = true, false
-	}
 }
 
 // SetPaused records whether the sim is paused, the active pause too: the
@@ -391,16 +361,7 @@ func (f *Feed) SetConnected(connected bool) {
 // aircraft moves, which a paused one doesn't, see pauseSettle; nor is the
 // traffic moved on, see SetTraffic. The pause ends also as the sim goes
 // live or not, and with the session or the flight.
-func (f *Feed) SetPaused(paused bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	if paused && !f.paused {
-		f.pausedAt = time.Now()
-	}
-
-	f.paused = paused
-}
+func (f *Feed) SetPaused(paused bool) { f.flight.setPaused(paused) }
 
 // SetError puts the feed into the Failed state until the next Update or
 // SetError(nil).
@@ -493,21 +454,7 @@ func (f *Feed) Status() Status {
 // is one: none before its first position, after the main menu or
 // loading, or once the session ended. The Esc menu, which isn't live,
 // holds the flight: its last position stays, see position.Flight.Live.
-func (f *Feed) Flight() (position.Flight, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	live := f.have && f.live
-
-	var stopped time.Duration
-	if live {
-		stopped = f.stopped
-	}
-
-	return position.Flight{
-		Sample: f.sample, AirborneAt: f.airborneAt, Stopped: stopped, Live: live,
-	}, !f.newFlight
-}
+func (f *Feed) Flight() (position.Flight, bool) { return f.flight.flight() }
 
 // trafficHz is how often the other aircraft are sent. Traffic receivers
 // report each target about once a second.
@@ -627,44 +574,6 @@ func (f *Feed) Run(ctx context.Context) {
 			}
 		}
 	}
-}
-
-// flightLocked notes when the aircraft of s, at now, flew and how long it
-// has stopped, see position.Flight, with mu held. Of the time since the
-// position before, only the sim's counts: none while it is paused, see
-// SetPaused, at most maxStopStep, as a sim that sends nothing doesn't
-// run, and as fast as the sim runs, see position.Sample.SimRate.
-func (f *Feed) flightLocked(s position.Sample, now time.Time) {
-	if !s.OnGround && s.GSKnots >= position.TaxiKnots {
-		f.airborneAt = now
-	}
-
-	switch {
-	case !s.OnGround || s.GSKnots >= position.TaxiKnots:
-		f.stopped, f.stoppedAt = 0, time.Time{}
-	case f.stoppedAt.IsZero():
-		f.stoppedAt = now
-	default:
-		f.stopped += f.stopStepLocked(s, now)
-		f.stoppedAt = now
-	}
-}
-
-// stopStepLocked is how much of the time from the position before to s,
-// at now, the aircraft stopped counts, see flightLocked, with mu held.
-func (f *Feed) stopStepLocked(s position.Sample, now time.Time) time.Duration {
-	// A paused aircraft doesn't move: one that does isn't, once the
-	// positions sent before the pause have come.
-	if f.paused && now.Sub(f.pausedAt) >= pauseSettle &&
-		(s.Lat != f.sample.Lat || s.Lon != f.sample.Lon) {
-		f.paused = false
-	}
-
-	if f.paused && now.Sub(f.pausedAt) < maxPause {
-		return 0
-	}
-
-	return s.SimDuration(min(now.Sub(f.stoppedAt), maxStopStep))
 }
 
 // forgetLocked forgets the errors of keys, and unlocks f.mu: errs.Forget
@@ -904,8 +813,10 @@ func (f *Feed) runTraffic(ctx context.Context) {
 			f.mu.Lock()
 			own, send := f.toSendLocked(now)
 			traffic, answered, fn, dests := f.traffic, f.trafficAt, f.trafficFunc, f.targets
-			told, paused := f.told, f.paused
+			told := f.told
 			f.mu.Unlock()
+
+			paused := f.flight.isPaused()
 
 			if !send {
 				continue
@@ -1011,13 +922,20 @@ func (f *Feed) queueNMEA(x fix) {
 	f.nmea <- x
 }
 
+// runSerial writes the fixes queueNMEA hands it until ctx is done.
 func (f *Feed) runSerial(ctx context.Context) {
+	// buf holds the sentences, reused for every fix: a writer doesn't keep
+	// what it is given.
+	var buf []byte
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case x := <-f.nmea:
-			_, err := io.WriteString(f.out.Serial, nmea.Sentences(x.sample, x.at))
+			buf = nmea.AppendSentences(buf[:0], x.sample, x.at)
+
+			_, err := f.out.Serial.Write(buf)
 			if serial.Working(err) {
 				err = nil
 			}

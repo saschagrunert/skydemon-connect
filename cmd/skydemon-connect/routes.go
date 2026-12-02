@@ -134,9 +134,17 @@ type routeEnv struct {
 	token string
 	// listening is how the route server listens on addr.
 	listening *listening
-	// tokenWait is how long apart the plugin's token is read again, should
-	// it fail: plugin.TokenWait.
-	tokenWait time.Duration
+	// tokenRead is how the plugin's token is read, nil for at once and
+	// without a copy.
+	tokenRead *tokenRead
+}
+
+// tokenRead is how the plugin's token is read, see plugin.Token: wait is
+// how long apart it is read again, should it fail, plugin.TokenWait, and
+// copied the file that keeps a copy of it, pluginTokenCopy, "" for none.
+type tokenRead struct {
+	wait   time.Duration
+	copied string
 }
 
 // listening is how the route server listens, see serveRoutes: with
@@ -173,7 +181,7 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		exitWait: msfsExitWait,
 
 		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
-		tokenWait: plugin.TokenWait,
+		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
 		namer: func(l *log.Logger) *route.Namer {
 			return openAIPNamer(appDir(), os.Getenv, airportsOf(links.forms), l)
 		},
@@ -204,7 +212,12 @@ func runRoutesWith(
 	// start, which a restart of MSFS alone doesn't bring either.
 	var updating atomic.Bool
 
-	env.token = pluginToken(env.installs, env.tokenWait, links.problem, l)
+	read := env.tokenRead
+	if read == nil {
+		read = &tokenRead{wait: 0, copied: ""}
+	}
+
+	env.token = pluginToken(env.installs, read.copied, read.wait, links.problem, l)
 
 	st := installAtStart(env, links, l)
 	if st.later {
@@ -255,17 +268,22 @@ const tokenFailedText = "Couldn't read the token of SkyDemonConnect's MSFS plugi
 	"SkyDemonConnect.log."
 
 // pluginToken is the token to install the plugin with in installs, see
-// plugin.Token, read again wait apart, and logs whether it was kept. One that couldn't be read
-// is told as a problem: the plugin MSFS runs now may refuse the new one.
+// plugin.Token, read again wait apart, else taken from, and copied to,
+// the file tokenCopy, and logs whether it was kept. One that could be
+// neither read nor taken from the copy is told as a problem: the plugin
+// MSFS runs now may refuse the new one.
 func pluginToken(
 	installs exexml.Installs,
+	tokenCopy string,
 	wait time.Duration,
 	problem *routeProblem,
 	l *log.Logger,
 ) string {
-	token, from, err := plugin.Token(userDirs(installs), wait)
+	token, from, err := plugin.Token(userDirs(installs), tokenCopy, wait)
 
 	switch {
+	case err != nil && from != "":
+		l.Printf("route: %v; the token kept in %s is used", err, from)
 	case err != nil:
 		l.Printf("route: %v; a new token is used, which the plugin MSFS runs now, if any, "+
 			"refuses until MSFS restarts with the plugin updated", err)
@@ -715,10 +733,16 @@ func userDirs(installs exexml.Installs) []string {
 }
 
 // installPlugin is installPluginWith the token installed already, else a
-// new one, see plugin.Token, e.g. for -finish-update.
-func installPlugin(installs exexml.Installs, l *log.Logger, update bool) installState {
-	return installPluginWith(installs, pluginToken(installs, plugin.TokenWait, nil, l), l,
-		update)
+// new one, see plugin.Token, e.g. for -finish-update, copied to the file
+// tokenCopy, see pluginTokenCopy.
+func installPlugin(
+	installs exexml.Installs,
+	tokenCopy string,
+	l *log.Logger,
+	update bool,
+) installState {
+	return installPluginWith(installs, pluginToken(installs, tokenCopy, plugin.TokenWait, nil, l),
+		l, update)
 }
 
 // installPluginWith installs or, with update, updates the plugin, with

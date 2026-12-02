@@ -17,7 +17,6 @@ func TestInputProcsExist(t *testing.T) {
 	for _, p := range []*syscall.LazyProc{
 		procDialogBoxIndirectParamW, procEndDialog, procGetDlgItem, procSetDlgItemTextW,
 		procGetWindowTextLengthW, procGetWindowTextW, procSendMessageW, procSetFocus,
-		procSetForegroundWindow,
 	} {
 		err := p.Find()
 		if err != nil {

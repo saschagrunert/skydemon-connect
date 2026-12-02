@@ -20,6 +20,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -108,7 +109,7 @@ func TestNotStartedLogged(t *testing.T) {
 func readOwnLog(t *testing.T, dir string) string {
 	t.Helper()
 
-	b, err := os.ReadFile(ownLog(dir))
+	b, err := os.ReadFile(logfile.Own(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,13 +401,13 @@ func testTray(t *testing.T, dir string, run func(*tray.Options) error) trayEnv {
 
 // A start logs that it runs as administrator, tells first that the run
 // before stopped unexpectedly, keeping its log, and ends its log with
-// byeLine, letting go of it.
+// logfile.ByeLine, letting go of it.
 func TestRunTrayWith(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "SkyDemonConnect.exe")
-	writeFiles(t, dir, map[string]string{logName: "2026/12/02 10:00:00 start\npanic: boom\n"})
+	writeFiles(t, dir, map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"})
 
 	var notice string
 
@@ -419,16 +420,16 @@ func TestRunTrayWith(t *testing.T) {
 		return nil
 	}))
 
-	got := readFile(t, dir, logName)
-	if code != 0 || !strings.Contains(notice, crashLog) ||
-		!strings.Contains(readFile(t, dir, crashLog), "panic: boom") ||
+	got := readFile(t, dir, logfile.Name)
+	if code != 0 || !strings.Contains(notice, logfile.Crash) ||
+		!strings.Contains(readFile(t, dir, logfile.Crash), "panic: boom") ||
 		!strings.Contains(got, "startup: this copy runs as administrator") ||
-		!strings.HasSuffix(got, " "+byeLine+"\n") {
+		!strings.HasSuffix(got, " "+logfile.ByeLine+"\n") {
 		t.Errorf("code %d, notice %q, log:\n%s", code, notice, got)
 	}
 
 	// Closed: the next start moves it aside.
-	err := os.Rename(filepath.Join(dir, logName), filepath.Join(dir, previousLog))
+	err := os.Rename(filepath.Join(dir, logfile.Name), filepath.Join(dir, logfile.Previous))
 	if err != nil {
 		t.Error(err)
 	}
@@ -466,7 +467,7 @@ func TestRunTrayHandsOver(t *testing.T) {
 			started = append(started, args)
 
 			// The log is closed: the old version moves it aside.
-			err := os.Rename(filepath.Join(dir, logName), filepath.Join(dir, previousLog))
+			err := os.Rename(filepath.Join(dir, logfile.Name), filepath.Join(dir, logfile.Previous))
 			if err != nil {
 				t.Error(err)
 			}
@@ -477,11 +478,11 @@ func TestRunTrayHandsOver(t *testing.T) {
 		code := runTrayWith(flags(t, "-auto", "-no-route"), exe, env)
 
 		want := map[atStart]int{handBack: 1, giveWay: 0}[next]
-		logFile := map[atStart]string{handBack: previousLog, giveWay: logName}[next]
+		logFile := map[atStart]string{handBack: logfile.Previous, giveWay: logfile.Name}[next]
 
 		if code != 0 || len(started) != want || released != (want == 1) ||
 			(want == 1 && !slices.Equal(started[0], []string{"-auto", "-no-route"})) ||
-			!strings.HasSuffix(readFile(t, dir, logFile), " "+byeLine+"\n") {
+			!strings.HasSuffix(readFile(t, dir, logFile), " "+logfile.ByeLine+"\n") {
 			t.Errorf("%v: code %d, started %q, released %v", next, code, started, released)
 		}
 	}
@@ -520,7 +521,8 @@ func TestRunTrayHandBackFails(t *testing.T) {
 
 			// The other copy moved the log aside as it started.
 			if !retaken {
-				err := os.Rename(filepath.Join(dir, logName), filepath.Join(dir, previousLog))
+				err := os.Rename(filepath.Join(dir, logfile.Name),
+					filepath.Join(dir, logfile.Previous))
 				if err != nil {
 					t.Error(err)
 				}
@@ -537,16 +539,16 @@ func TestRunTrayHandBackFails(t *testing.T) {
 		}
 
 		if retaken {
-			got := readFile(t, dir, logName)
+			got := readFile(t, dir, logfile.Name)
 			if !strings.Contains(got, "the old version didn't start, so this copy goes on: "+
-				errSim.Error()) || !strings.HasSuffix(got, " "+byeLine+"\n") {
+				errSim.Error()) || !strings.HasSuffix(got, " "+logfile.ByeLine+"\n") {
 				t.Errorf("log:\n%s", got)
 			}
 
 			continue
 		}
 
-		_, err := os.Stat(filepath.Join(dir, logName))
+		_, err := os.Stat(filepath.Join(dir, logfile.Name))
 		if !errors.Is(err, os.ErrNotExist) || !strings.Contains(readOwnLog(t, dir),
 			"another copy started meanwhile; this copy ends for it") {
 			t.Errorf("not retaken: log %v", err)
@@ -562,7 +564,7 @@ func TestRunTrayGivesWay(t *testing.T) {
 
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "SkyDemonConnect.exe")
-	writeFiles(t, dir, map[string]string{logName: "the installer's\n"})
+	writeFiles(t, dir, map[string]string{logfile.Name: "the installer's\n"})
 
 	env := testTray(t, dir, func(*tray.Options) error {
 		t.Error("the tray ran")
@@ -575,8 +577,8 @@ func TestRunTrayGivesWay(t *testing.T) {
 
 	code := runTrayWith(flags(t, "-auto"), exe, env)
 
-	if code != 0 || readFile(t, dir, logName) != "the installer's\n" ||
-		readFile(t, dir, previousLog) != "" ||
+	if code != 0 || readFile(t, dir, logfile.Name) != "the installer's\n" ||
+		readFile(t, dir, logfile.Previous) != "" ||
 		!strings.Contains(readOwnLog(t, dir), "process 42 installs v1.1.0 right now") {
 		t.Errorf("code %d", code)
 	}
@@ -602,7 +604,10 @@ func TestRunTrayClosesLog(t *testing.T) {
 		a.installing.Store(true)
 		a.release = func() {}
 		a.start = func(string, []string) (child, error) {
-			moved = os.Rename(filepath.Join(dir, logName), filepath.Join(dir, previousLog))
+			moved = os.Rename(
+				filepath.Join(dir, logfile.Name),
+				filepath.Join(dir, logfile.Previous),
+			)
 
 			return &fakeChild{done: make(chan struct{})}, nil
 		}
@@ -611,28 +616,28 @@ func TestRunTrayClosesLog(t *testing.T) {
 	code := runTrayWith(c, exe, env)
 
 	if code != 0 || moved != nil ||
-		!strings.Contains(readFile(t, dir, previousLog), "none to install now") {
-		t.Errorf("code %d, moved: %v\n%s", code, moved, readFile(t, dir, previousLog))
+		!strings.Contains(readFile(t, dir, logfile.Previous), "none to install now") {
+		t.Errorf("code %d, moved: %v\n%s", code, moved, readFile(t, dir, logfile.Previous))
 	}
 }
 
-// closeLogFile lets go of the log, also of the runtime's handle for a
+// logfile.CloseFile lets go of the log, also of the runtime's handle for a
 // panic's stack.
 func TestCloseLogFile(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 
-	f := openLog(dir).file
+	f := logfile.Open(dir).File
 	if f == nil {
 		t.Fatal("no log")
 	}
 
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 
-	closeLogFile(f)
+	logfile.CloseFile(f)
 
-	err := os.Rename(filepath.Join(dir, logName), filepath.Join(dir, previousLog))
+	err := os.Rename(filepath.Join(dir, logfile.Name), filepath.Join(dir, logfile.Previous))
 	if err != nil {
 		t.Error(err)
 	}
@@ -640,7 +645,7 @@ func TestCloseLogFile(t *testing.T) {
 
 // As Windows ends the session, the log notes it at once, before the
 // window procedure returns, after which Windows may end the process
-// before byeLine: the next start doesn't take that for a crash.
+// before logfile.ByeLine: the next start doesn't take that for a crash.
 func TestRunTraySessionEnd(t *testing.T) {
 	t.Parallel()
 
@@ -654,12 +659,12 @@ func TestRunTraySessionEnd(t *testing.T) {
 	code := runTrayWith(c, exe, testTray(t, dir, func(o *tray.Options) error {
 		o.SessionEnd()
 
-		noted = strings.Contains(readFile(t, dir, logName), " "+sessionEndLine+"\n")
+		noted = strings.Contains(readFile(t, dir, logfile.Name), " "+logfile.SessionEndLine+"\n")
 
 		return nil
 	}))
 
-	if code != 0 || !noted || crashed([]byte(readFile(t, dir, logName))) {
-		t.Errorf("code %d, noted %v\n%s", code, noted, readFile(t, dir, logName))
+	if code != 0 || !noted || logfile.Crashed([]byte(readFile(t, dir, logfile.Name))) {
+		t.Errorf("code %d, noted %v\n%s", code, noted, readFile(t, dir, logfile.Name))
 	}
 }

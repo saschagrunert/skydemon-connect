@@ -179,20 +179,24 @@ func parseJournal(b []byte) (*Journal, error) {
 }
 
 // WriteJournal writes j into dir, whole or not at all.
-func WriteJournal(dir string, j *Journal) error {
+func WriteJournal(dir string, j *Journal) error { return writeJournal(dir, j, osOps()) }
+
+func writeJournal(dir string, j *Journal, fops ops) error {
 	b, err := json.MarshalIndent(j, "", "  ")
 	if err != nil {
 		return fmt.Errorf("%w: %w", errJournal, err)
 	}
 
-	return fileio.Write(filepath.Join(dir, JournalName), append(b, '\n'))
+	return fops.write(filepath.Join(dir, JournalName), append(b, '\n'))
 }
 
 // Finish notes in dir that j's update is done, once its old files are
 // deleted: the journal keeps only the files of the version installed,
 // for the next update. A journal of another update, e.g. one after it,
 // stays as it is.
-func Finish(dir string, j *Journal) error {
+func Finish(dir string, j *Journal) error { return finish(dir, j, osOps()) }
+
+func finish(dir string, j *Journal, fops ops) error {
 	now, err := ReadJournal(dir)
 
 	switch {
@@ -204,10 +208,10 @@ func Finish(dir string, j *Journal) error {
 		return nil
 	}
 
-	return WriteJournal(dir, &Journal{
+	return writeJournal(dir, &Journal{
 		From: now.From, To: now.To, Channel: now.Channel, State: Done, Files: now.Files,
 		Told: now.Told,
-	})
+	}, fops)
 }
 
 // Ran reports whether the journal in dir says that the update to version
@@ -319,13 +323,14 @@ func (j *Journal) failure() Outcome {
 	return NotRun
 }
 
-// ops are the file operations of Swap, Restore and Cleanup: os's, or a
-// test's that fail.
+// ops are the file operations of Swap, Restore, Recover, Cleanup and
+// the journal's writes: os's, or a test's that fail.
 type ops struct {
 	rename   func(from, to string) error
 	remove   func(name string) error
 	lstat    func(name string) (fs.FileInfo, error)
 	mkdirAll func(name string, mode fs.FileMode) error
+	write    func(name string, b []byte) error
 	sleep    func(time.Duration)
 	now      func() time.Time
 }
@@ -334,7 +339,7 @@ type ops struct {
 func osOps() ops {
 	return ops{
 		rename: os.Rename, remove: os.Remove, lstat: os.Lstat, mkdirAll: os.MkdirAll,
-		sleep: time.Sleep, now: time.Now,
+		write: fileio.Write, sleep: time.Sleep, now: time.Now,
 	}
 }
 
@@ -399,7 +404,7 @@ func swap(dir, staging string, files []string, j *Journal, fops ops) error {
 		j.Retry = true
 		failed(j, fops)
 
-		return errors.Join(err, WriteJournal(dir, j))
+		return errors.Join(err, writeJournal(dir, j, fops))
 	}
 
 	err = move(dir, staging, order, j, fops)
@@ -504,7 +509,7 @@ func prepare(dir string, files []string, before, j *Journal, fops ops) error {
 		}
 	}
 
-	return WriteJournal(dir, j)
+	return writeJournal(dir, j, fops)
 }
 
 // plan notes in j, as Pending, which of files replace one in dir, which
@@ -631,7 +636,7 @@ func restore(dir string, j *Journal, fops ops) error {
 	if j.State != Restoring {
 		j.State = Restoring
 
-		err = WriteJournal(dir, j)
+		err = writeJournal(dir, j, fops)
 		if err != nil {
 			return err
 		}
@@ -645,7 +650,7 @@ func restore(dir string, j *Journal, fops ops) error {
 	removeDirs(dir, j.Dirs, fops)
 	failed(j, fops)
 
-	return WriteJournal(dir, j)
+	return writeJournal(dir, j, fops)
 }
 
 // confirmedMeanwhile is ErrConfirmed if the new version of j's update
@@ -673,8 +678,17 @@ func putBack(dir string, j *Journal, fops ops) error {
 		return cmp.Compare(boolInt(b == ExeName), boolInt(a == ExeName))
 	})
 
+	// A file whose old one didn't go back keeps its new one, which may be
+	// all there is of it.
+	kept := map[string]bool{}
+
 	for _, f := range exeFirst {
-		errs = append(errs, restoreFile(zipPath(dir, f), fops))
+		err := restoreFile(zipPath(dir, f), fops)
+		if err != nil {
+			kept[f] = true
+		}
+
+		errs = append(errs, err)
 	}
 
 	for _, f := range j.Added {
@@ -683,7 +697,9 @@ func putBack(dir string, j *Journal, fops ops) error {
 
 	// Left by a swap cut short; one held goes with the next swap.
 	for _, f := range slices.Concat(j.Replaced, j.Added) {
-		_ = fops.remove(zipPath(dir, f) + NewExt)
+		if !kept[f] {
+			_ = fops.remove(zipPath(dir, f) + NewExt)
+		}
 	}
 
 	return errors.Join(errs...)
@@ -703,8 +719,17 @@ func removeDirs(dir string, dirs []string, fops ops) {
 	}
 }
 
+// putBackTries bounds the rounds of restoreFile once dst is moved aside,
+// each rename of them tried a while, see renameRetried: a file at dst,
+// the exe above all, without which nothing starts, is worth the wait.
+const putBackTries = 5
+
 // restoreFile moves dst with OldExt, if there, back to dst: at once, as
-// one rename, or, with dst in use, after moving it aside.
+// one rename, or, with dst in use, after moving it aside. Each rename
+// but the first, which dst in use refuses, is tried a while, as a virus
+// scanner may hold a file for a moment. Should the old file still not
+// go back, the one moved aside does: no file at dst is worse than the
+// new one.
 func restoreFile(dst string, fops ops) error {
 	old := dst + OldExt
 
@@ -719,14 +744,34 @@ func restoreFile(dst string, fops ops) error {
 	}
 
 	aside, asideErr := setAside(dst, fops)
-	if asideErr != nil {
+
+	switch {
+	case errors.Is(asideErr, fs.ErrNotExist):
+		// None at dst, e.g. as a swap cut short moved it away.
+		aside = ""
+	case asideErr != nil:
 		return errors.Join(err, asideErr)
 	}
 
-	err = fops.rename(old, dst)
-	if err != nil && aside != "" {
-		// No file at dst is worse than the new one.
-		return errors.Join(err, fops.rename(aside, dst))
+	// Without one moved aside, the new file, if a swap cut short left it,
+	// takes dst instead: no file at dst is worse than the new one.
+	back := aside
+	if back == "" {
+		back = dst + NewExt
+	}
+
+	for range putBackTries {
+		err = renameRetried(old, dst, fops)
+		if err == nil {
+			return nil
+		}
+
+		backErr := renameRetried(back, dst, fops)
+		if backErr == nil {
+			return err
+		}
+
+		err = errors.Join(err, backErr)
 	}
 
 	return err
@@ -763,7 +808,7 @@ func setAside(dst string, fops ops) (string, error) {
 
 		_, err := fops.lstat(name)
 		if errors.Is(err, fs.ErrNotExist) {
-			return name, fops.rename(dst, name)
+			return name, renameRetried(dst, name, fops)
 		}
 	}
 
@@ -773,7 +818,9 @@ func setAside(dst string, fops ops) (string, error) {
 // RemoveDiscarded deletes the files that Restore moved aside, of the
 // files of j in dir, as far as they aren't in use any more, and reports
 // why any is left.
-func RemoveDiscarded(dir string, j *Journal) error {
+func RemoveDiscarded(dir string, j *Journal) error { return removeDiscarded(dir, j, osOps()) }
+
+func removeDiscarded(dir string, j *Journal, fops ops) error {
 	var errs []error
 
 	for _, f := range slices.Concat(j.Replaced, j.Added, j.Removed) {
@@ -787,7 +834,7 @@ func RemoveDiscarded(dir string, j *Journal) error {
 
 		for _, e := range entries {
 			if discardOf(e.Name(), base) {
-				err := os.Remove(filepath.Join(filepath.Dir(dst), e.Name()))
+				err := fops.remove(filepath.Join(filepath.Dir(dst), e.Name()))
 				if err != nil && !errors.Is(err, fs.ErrNotExist) {
 					errs = append(errs, err)
 				}

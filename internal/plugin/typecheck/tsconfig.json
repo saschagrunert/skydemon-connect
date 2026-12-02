@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2017",
+    "lib": ["ES2017", "DOM"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": [],
+    "skipLibCheck": true,
+    "strict": false,
+    "noImplicitThis": true,
+    "strictBindCallApply": true,
+    "paths": {
+      "@microsoft/*": ["/tmp/js/node_modules/@microsoft/*"]
+    }
+  },
+  "files": [
+    "msfs.d.ts",
+    "../package/html_ui/SkyDemonConnect/route-plugin.js",
+    "../package/html_ui/efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js"
+  ]
+}

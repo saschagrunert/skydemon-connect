@@ -2,7 +2,6 @@ package flightplan
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -11,13 +10,8 @@ import (
 
 // A position as SkyDemon writes it, "N505157.30 E0070833.90": the
 // hemisphere's letter, the degrees, the minutes and the seconds, to the
-// hundredth, of latitude and of longitude. Format writes it, Parse reads
-// it.
-
-const (
-	// hundredths: SkyDemon writes seconds to two decimals.
-	hundredths = 100
-)
+// hundredth, see position.DMSOf, of latitude and of longitude. Format
+// writes it, Parse reads it.
 
 // Position is lat and lon as SkyDemon writes a position, to the
 // hundredth of a second, e.g. "N505157.30 E0070833.90".
@@ -28,20 +22,15 @@ func Position(lat, lon float64) string {
 // formatAngle is v in degrees, of degDigits digits, minutes and seconds,
 // after its hemisphere's letter.
 func formatAngle(v float64, pos, neg byte, degDigits int) string {
-	const perMinute, perDegree = 60 * hundredths, secondsPerDegree * hundredths
-
-	total, negative := position.Units(v, perDegree, math.Round)
+	dms := position.DMSOf(v)
 
 	hemisphere := pos
-	if negative {
+	if dms.Negative {
 		hemisphere = neg
 	}
 
-	deg, rest := total/perDegree, total%perDegree
-	minutes, sec := rest/perMinute, rest%perMinute
-
-	return fmt.Sprintf("%c%0*d%02d%02d.%02d", hemisphere, degDigits, deg, minutes,
-		sec/hundredths, sec%hundredths)
+	return fmt.Sprintf("%c%0*d%02d%02d.%02d", hemisphere, degDigits, dms.Deg, dms.Min,
+		dms.Sec, dms.Hundredths)
 }
 
 const (

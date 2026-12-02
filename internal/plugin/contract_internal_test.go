@@ -1,8 +1,11 @@
 package plugin
 
 import (
+	"encoding/json"
 	"encoding/xml"
 	"maps"
+	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -10,8 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
 )
 
 // script is the embedded script at path, as text.
@@ -244,5 +250,207 @@ func TestNearStartAsServer(t *testing.T) {
 		if !strings.Contains(script(t, path), want) {
 			t.Errorf("%s: no %s", path, want)
 		}
+	}
+}
+
+// jsRegexpRE finds a script's constant of a regular expression without
+// flags, e.g. const AIRPORT_IDENT = /^[A-Z0-9]{1,9}$/;, also on the line
+// after the name.
+var jsRegexpRE = regexp.MustCompile(`(?m)^\s*const ([A-Z_]+) =\s+/(.+)/;$`)
+
+// jsRegexp is the source of the script's regular expression named name,
+// which Go's regexp takes as it is for the simple ones the scripts have.
+func jsRegexp(t *testing.T, path, name string) string {
+	t.Helper()
+
+	for _, match := range jsRegexpRE.FindAllStringSubmatch(script(t, path), -1) {
+		if match[1] == name {
+			return match[2]
+		}
+	}
+
+	t.Fatalf("%s: no %s", path, name)
+
+	return ""
+}
+
+// The EFB app tells a tank by its name, never a seat, by the words
+// SkyDemonConnect tells fuel by without the aircraft's tanks.
+func TestTankNameAsGo(t *testing.T) {
+	t.Parallel()
+
+	got := strings.Split(jsRegexp(t, efbScript, "TANK_NAME"), "|")
+	want := flightplan.FuelWords()
+
+	slices.Sort(got)
+	slices.Sort(want)
+
+	if !slices.Equal(got, want) {
+		t.Errorf("TANK_NAME's words %v, flightplan.FuelWords %v", got, want)
+	}
+}
+
+// Both scripts take an airport's code as position.IsIdent does, for the
+// GTN's plan and the .pln.
+func TestAirportIdentAsGo(t *testing.T) {
+	t.Parallel()
+
+	codes := []string{
+		"", "A", "EDDP", "K1G4", "eddp", "DE-0123", "ED DP", "Ä",
+		strings.Repeat("A", position.MaxIdent), strings.Repeat("A", position.MaxIdent+1),
+	}
+
+	for _, path := range []string{routeScript, efbScript} {
+		re := regexp.MustCompile(jsRegexp(t, path, "AIRPORT_IDENT"))
+
+		for _, code := range codes {
+			if got, want := re.MatchString(code), position.IsIdent(code); got != want {
+				t.Errorf(
+					"%s: AIRPORT_IDENT takes %q: %v, position.IsIdent %v",
+					path,
+					code,
+					got,
+					want,
+				)
+			}
+		}
+	}
+}
+
+// matchRE finds the script's AERODROME_MATCH_M, in nautical miles.
+var matchRE = regexp.MustCompile(`(?m)^\s*const AERODROME_MATCH_M = ([\d.]+) \* METERS_PER_NM;$`)
+
+// Both scripts take the sim's airport for SkyDemon's aerodrome as far off
+// as position.NearestAirport does.
+func TestAerodromeMatchAsGo(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{routeScript, efbScript} {
+		match := matchRE.FindStringSubmatch(script(t, path))
+		if match == nil {
+			t.Fatalf("%s: no AERODROME_MATCH_M", path)
+		}
+
+		nm, err := strconv.ParseFloat(match[1], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got := nm * float64(number(t, path, "METERS_PER_NM"))
+		if got != position.AerodromeMatchM {
+			t.Errorf("%s: AERODROME_MATCH_M %v m, position.AerodromeMatchM %v m", path, got,
+				float64(position.AerodromeMatchM))
+		}
+	}
+}
+
+// cruiseGolden is what VATSIM's form gets of routes' cruise, which
+// jstest's contract.test.js checks the EFB app's pilot log against.
+const cruiseGolden = "jstest/testdata/cruise.golden.json"
+
+// cruiseCase is a route, as the scripts get it, with the true airspeed
+// and the endurance VATSIM's form gets of it.
+type cruiseCase struct {
+	Route        route.Route `json:"route"`
+	SpeedKt      int         `json:"speedKt"`
+	EnduranceMin int         `json:"enduranceMin"`
+}
+
+// cruiseRoute is a route of two points, at level, the second's at legFt,
+// of the cruise entries given, true or indicated, with fuel and taxi
+// fuel.
+func cruiseRoute(
+	level, legFt int,
+	trueAirspeed bool,
+	entries []route.CruiseEntry,
+	fuel, taxi float64,
+) flightplan.Route {
+	return flightplan.Route{
+		Points: []flightplan.Point{
+			{Lat: 50, Lon: 7, Aerodrome: true},
+			{Lat: 50.5, Lon: 7.5, LevelFt: legFt, Aerodrome: true},
+		},
+		LevelFt: level,
+		Loads:   []route.Load{{Name: "Fuel", Fuel: true, Amount: fuel}},
+		Performance: &flightplan.Performance{
+			TrueAirspeed: trueAirspeed, Entries: entries, TaxiFuel: taxi,
+		},
+	}
+}
+
+// The EFB app's pilot log works out a route's true airspeed, between the
+// cruise entries, and its endurance as VATSIM's form gets them: go test
+// -update writes what the form gets anew, which contract.test.js then
+// checks the EFB app against.
+func TestCruiseAsVATSIM(t *testing.T) {
+	t.Parallel()
+
+	two := []route.CruiseEntry{
+		{LevelFt: 2000, Kt: 100, Burn: 20},
+		{LevelFt: 6000, Kt: 121, Burn: 31},
+	}
+
+	routes := []flightplan.Route{
+		// Indicated, between the entries, at the route's level.
+		cruiseRoute(4500, 3000, false, two, 100, 5),
+		// True, above the highest entry, at the highest leg's.
+		cruiseRoute(0, 7500, true, two, 50, 0),
+		// Indicated, below the lowest.
+		cruiseRoute(1000, 0, false, two, 80, 3),
+		// One entry; no more fuel than taxiing takes.
+		cruiseRoute(3000, 0, false, two[:1], 5, 5),
+		// No burn.
+		cruiseRoute(3000, 0, true, []route.CruiseEntry{{LevelFt: 3000, Kt: 90}}, 60, 2),
+	}
+
+	cases := make([]cruiseCase, 0, len(routes))
+
+	for _, r := range routes {
+		plan, err := vatsim.Draft(&r, nil, nil, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		cases = append(cases, cruiseCase{
+			Route: route.Route{
+				Points: r.Points, LevelFt: r.LevelFt, Loads: r.Loads,
+				Performance: &r.Performance.Performance,
+			},
+			SpeedKt:      plan.SpeedKt,
+			EnduranceMin: int(plan.Endurance.Minutes()),
+		})
+	}
+
+	got, err := json.MarshalIndent(cases, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if *update {
+		err := os.WriteFile(cruiseGolden, append(got, '\n'), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	b, err := os.ReadFile(cruiseGolden)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// By value, not by text: Prettier may format the file otherwise.
+	var gotJSON, wantJSON any
+
+	err = json.Unmarshal(got, &gotJSON)
+	if err == nil {
+		err = json.Unmarshal(b, &wantJSON)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(gotJSON, wantJSON) {
+		t.Errorf("VATSIM's cruise changed, see go test ./internal/plugin -update:\n%s", got)
 	}
 }

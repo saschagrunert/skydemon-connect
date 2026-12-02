@@ -20,7 +20,6 @@ var (
 	procCoUninitialize             = ole32.NewProc("CoUninitialize")
 	procGetSystemWindowsDirectoryW = kernel32.NewProc("GetSystemWindowsDirectoryW")
 	procGetShellWindow             = user32.NewProc("GetShellWindow")
-	procGetWindowThreadProcessID   = user32.NewProc("GetWindowThreadProcessId")
 )
 
 const (
@@ -118,9 +117,7 @@ func desktopIsSelf() bool {
 		return false
 	}
 
-	var pid uint32
-
-	_, _, _ = procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	pid := WindowProcess(hwnd)
 	if pid == 0 {
 		return false
 	}
@@ -200,18 +197,26 @@ func windowsDir() (string, error) {
 	return syscall.UTF16ToString(buf[:n]), nil
 }
 
+// InitShellCOM sets up COM on the calling thread, which must stay
+// locked to its goroutine, as ShellExecute wants it, and returns what
+// undoes that. S_OK and S_FALSE both need a CoUninitialize; a failure,
+// e.g. a thread set up another way, doesn't, and its undo does nothing.
+func InitShellCOM() func() {
+	r, _, _ := procCoInitializeEx.Call(0, coinitShell)
+	if int32(r) < 0 { //nolint:gosec // HRESULT, negative on failure
+		return func() {}
+	}
+
+	return func() { _, _, _ = procCoUninitialize.Call() }
+}
+
 // shellExecute opens target with ShellExecuteEx, with the flags mask.
 func shellExecute(target string, mask uint32) error {
 	runtime.LockOSThread()
 
 	defer runtime.UnlockOSThread()
 
-	// S_OK and S_FALSE both need a CoUninitialize; a failure, e.g. a
-	// thread set up another way, doesn't.
-	r, _, _ := procCoInitializeEx.Call(0, coinitShell)
-	if int32(r) >= 0 { //nolint:gosec // HRESULT, negative on failure
-		defer func() { _, _, _ = procCoUninitialize.Call() }()
-	}
+	defer InitShellCOM()()
 
 	info := shellExecuteInfo{
 		Mask: mask,

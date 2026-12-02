@@ -311,7 +311,8 @@ func TestSeveralRoutesTouchAndGo(t *testing.T) {
 		t.Errorf("moved to route 1's start: route %d, following %q", got.RouteNumber, got.Follows)
 	}
 
-	// Saved anew, the route served follows none, also the same one.
+	// Saved anew unchanged at its start, the route served still follows
+	// the one before it, as without the save.
 	flight.landed(bautzenLat, bautzenLon)
 
 	if got := served(t, s); got.ID != second.ID || got.Follows != first.ID {
@@ -320,7 +321,7 @@ func TestSeveralRoutesTouchAndGo(t *testing.T) {
 
 	copyRoute(t, dir, severalRoutes, time.Now())
 
-	if got := served(t, s); got.ID != second.ID || got.Follows != "" {
+	if got := served(t, s); got.ID != second.ID || got.Follows != first.ID {
 		t.Errorf("saved anew: route %d, following %q", got.RouteNumber, got.Follows)
 	}
 
@@ -1046,6 +1047,64 @@ func TestSeveralRoutesSavedAtTheEndFollows(t *testing.T) {
 		if got := served(t, s); got.RouteNumber != 3 || got.Follows != second.ID {
 			t.Errorf("%s: then route %d following %q, want 3 following %q",
 				tc.name, got.RouteNumber, got.Follows, second.ID)
+		}
+	}
+}
+
+// Saved anew at the start of the next route served, which follows the
+// route flown, it still follows that one while it is unchanged before it,
+// also with the next one changed; with the route flown changed, it
+// follows none.
+func TestSeveralRoutesSavedAtTheNextStartFollows(t *testing.T) {
+	t.Parallel()
+
+	last := routeXML("Route", rothenburgXML, kamenzXML)
+	flownXML := routeXML("PrimaryRoute", kamenzXML, townXML, bautzenXML)
+	flown := flownXML + routeXML("Route", bautzenXML, rothenburgXML) + last
+
+	for _, tc := range []struct {
+		name    string
+		routes  string
+		follows bool
+	}{
+		{"unchanged", flown, true},
+		{"next changed", flownXML + routeXML("Route", bautzenXML, townXML, rothenburgXML) + last, true},
+		{
+			"flown changed",
+			routeXML("PrimaryRoute", kamenzXML, rothenburgXML, bautzenXML) +
+				routeXML("Route", bautzenXML, rothenburgXML) + last,
+			false,
+		},
+	} {
+		dir, path := writeRoutes(t, flown)
+
+		var flight fakeFlight
+
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+		s.SetFlight(flight.get)
+
+		flight.moved(kamenzLat, kamenzLon)
+
+		first := served(t, s)
+
+		flight.fly()
+		flight.touched(bautzenLat, bautzenLon, time.Minute)
+
+		if got := served(t, s); got.RouteNumber != 2 || got.Follows != first.ID {
+			t.Fatalf("%s: route %d following %q before the save", tc.name, got.RouteNumber,
+				got.Follows)
+		}
+
+		saveRoutes(t, path, tc.routes)
+
+		want := ""
+		if tc.follows {
+			want = first.ID
+		}
+
+		if got := served(t, s); got.RouteNumber != 2 || got.Follows != want {
+			t.Errorf("%s: route %d following %q, want 2 following %q",
+				tc.name, got.RouteNumber, got.Follows, want)
 		}
 	}
 }

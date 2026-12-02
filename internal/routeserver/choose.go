@@ -188,18 +188,18 @@ func (src *source) choose(f position.Flight, ok bool) bool {
 // file, choose then telling another by the aircraft's position; but see
 // savedAgain. It follows none: the route served follows the one before
 // only as choose chose it, and as savedAgain does at the end of the route
-// flown.
+// flown, or at the start of the route served.
 func (src *source) first(flight func() (position.Flight, bool)) {
 	if src.good.same(src.read) && len(src.goodRoutes) == len(src.routes) {
 		return
 	}
 
-	was, since := src.chosen, src.chosenAt
+	was, since, followed := src.chosen, src.chosenAt, src.follows
 	src.chosen, src.chosenAt, src.follows, src.edited = 0, time.Now(), "", false
 
 	if src.good.path == src.read.path && was < len(src.goodRoutes) && flight != nil {
 		if f, ok := flight(); ok {
-			src.savedAgain(f, src.goodRoutes[was], was, since)
+			src.savedAgain(f, src.goodRoutes[was], was, since, followed)
 		}
 	}
 }
@@ -212,8 +212,11 @@ func (src *source) first(flight func() (position.Flight, bool)) {
 // round trip, still flown, unless the next route starts there, as choose
 // has it. Elsewhere on the ground the route the aircraft is at is chosen
 // at once, see choose, also in the Esc menu, by the last position, so
-// that the route served doesn't change as the flight goes on.
-func (src *source) savedAgain(f position.Flight, flown *loaded, was int, since time.Time) {
+// that the route served doesn't change as the flight goes on. followed is
+// the ID of the route flown followed, "" for none.
+func (src *source) savedAgain(
+	f position.Flight, flown *loaded, was int, since time.Time, followed string,
+) {
 	i, alike := like(src.routes, flown, was)
 
 	if !f.Sample.OnGround {
@@ -226,13 +229,14 @@ func (src *source) savedAgain(f position.Flight, flown *loaded, was int, since t
 
 	// By the last position, also in the Esc menu.
 	f.Live = true
-	src.onGroundAgain(f, flown, i, alike, since)
+	src.onGroundAgain(f, flown, i, alike, since, followed)
 }
 
 // onGroundAgain is savedAgain on the ground, in f, i the route like
-// flown, the one served before since since, if alike.
+// flown, the one served before since since, if alike, which followed the
+// route of the ID followed, "" for none.
 func (src *source) onGroundAgain(
-	f position.Flight, flown *loaded, i int, alike bool, since time.Time,
+	f position.Flight, flown *loaded, i int, alike bool, since time.Time, followed string,
 ) {
 	switch {
 	// Before its start: a circuit flown ends where it starts.
@@ -249,10 +253,24 @@ func (src *source) onGroundAgain(
 			src.follows = flown.ID
 		}
 	case alike && atStart(src.routes[i], f.Sample):
-		src.chosen = i
+		// As if not saved anew: it follows the route it followed while
+		// that is the one before it, unchanged, also with itself changed,
+		// e.g. at B after A to B, the route from B: the avionics have the
+		// route from A.
+		src.chosen, src.follows = i, src.before(i, followed)
 	default:
 		src.chosen, _ = choose(src.routes, 0, src.chosenAt, f, true)
 	}
+}
+
+// before is id if it is the ID of the route before the one at index i,
+// "" otherwise, also for none.
+func (src *source) before(i int, id string) string {
+	if id == "" || i == 0 || src.routes[i-1].ID != id {
+		return ""
+	}
+
+	return id
 }
 
 // How like a route of a file saved anew is the one flown of it before,

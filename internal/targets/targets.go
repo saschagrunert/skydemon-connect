@@ -4,6 +4,7 @@
 package targets
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -42,6 +43,19 @@ const lookupTimeout = 2 * time.Second
 // its last address is dropped: one slow answer, e.g. of mDNS for
 // ipad.local, doesn't cut the tablet off until the next refresh.
 const keepFailed = 3
+
+// keepNetworksFailed is how many times in a row listing the network
+// adapters may fail before auto's last networks are dropped: one failure,
+// e.g. as an adapter comes or goes, doesn't stop the broadcasts.
+const keepNetworksFailed = 1
+
+// After a refresh that dropped a target, e.g. the broadcast of a Wi-Fi
+// that went down for a moment, Refresh checks every fastRefresh for
+// fastFor, so that it is back as soon as the network is.
+const (
+	fastRefresh = time.Second
+	fastFor     = 20 * time.Second
+)
 
 // List is a list of UDP destinations.
 type List []netip.AddrPort
@@ -140,12 +154,17 @@ type Resolver struct {
 	// last holds each host name's last address, for keepFailed failed
 	// lookups.
 	last map[hostPort]lastGood
-	// networks returns the local networks auto broadcasts to.
-	networks func() ([]netip.Prefix, error)
+	// networks returns the local networks auto broadcasts to, see
+	// localNetworks.
+	networks func() (nets []netip.Prefix, skipped, err error)
 	// warned holds the targets logged as inside one of them, so that each
 	// is logged once.
 	warned map[netip.AddrPort]bool
-	mu     sync.Mutex
+	// lastNets are the networks it returned last, for
+	// keepNetworksFailed failures, counted in netsFailed.
+	lastNets   []netip.Prefix
+	netsFailed int
+	mu         sync.Mutex
 }
 
 // lastGood is a host name's last address, and how many lookups failed
@@ -235,6 +254,73 @@ func (r *Resolver) Carry(from *Resolver) {
 // then left out until it resolves again. A lookup cut short by ctx is not
 // logged: that is a shutdown, not a failure.
 func (r *Resolver) Resolve(ctx context.Context) List {
+	return r.resolveAll(ctx, true)
+}
+
+// Refresh calls set with the result of Resolve at once, for the host names
+// that Known leaves out, and then each time it changes from current,
+// checking every interval, until ctx is done. After a change that dropped
+// a target it checks every fastRefresh for fastFor, see there.
+func (r *Resolver) Refresh(
+	ctx context.Context,
+	every time.Duration,
+	current List,
+	set func([]netip.AddrPort),
+) {
+	period, fast := every, min(every, fastRefresh)
+	tick := time.NewTicker(period)
+
+	defer tick.Stop()
+
+	// The host names are looked up every interval, also while the fast
+	// checks look at auto's networks every fastRefresh; half of that is
+	// slack, as a tick comes a little less than an interval after the
+	// lookup before.
+	var fastUntil, lookedUp time.Time
+
+	for {
+		lookup := time.Since(lookedUp) >= every-fastRefresh/2
+		if lookup {
+			lookedUp = time.Now()
+		}
+
+		next := r.resolveAll(ctx, lookup)
+		if ctx.Err() != nil {
+			return // shutting down: lookups were cut short
+		}
+
+		if !slices.Equal(next, current) {
+			if r.changed(current, next) {
+				fastUntil = time.Now().Add(fastFor)
+			}
+
+			set(next)
+			current = next
+		}
+
+		want := every
+		if time.Now().Before(fastUntil) {
+			want = fast
+		}
+
+		if want != period {
+			period = want
+			tick.Reset(period)
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// resolveAll is Resolve, with the host names looked up, or, without
+// lookup, at the addresses they had last, which a failed lookup doesn't
+// count against: see Refresh's fast checks, which are for auto's
+// networks, and would otherwise use up keepFailed in seconds.
+func (r *Resolver) resolveAll(ctx context.Context, lookup bool) List {
 	s := r.spec
 	// An invalid (zero) address stands for a name that didn't resolve.
 	found := make([]netip.AddrPort, len(s.hosts))
@@ -242,6 +328,12 @@ func (r *Resolver) Resolve(ctx context.Context) List {
 	var wg sync.WaitGroup
 
 	for i, h := range s.hosts {
+		if !lookup {
+			found[i] = r.lastOf(h)
+
+			continue
+		}
+
 		wg.Go(func() {
 			a, err := r.resolve(ctx, h)
 			if ctx.Err() == nil {
@@ -267,41 +359,18 @@ func (r *Resolver) Resolve(ctx context.Context) List {
 	return dedupe(append(out, auto...))
 }
 
-// Refresh calls set with the result of Resolve at once, for the host names
-// that Known leaves out, and then each time it changes from current,
-// checking every interval, until ctx is done.
-func (r *Resolver) Refresh(
-	ctx context.Context,
-	every time.Duration,
-	current List,
-	set func([]netip.AddrPort),
-) {
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-
-	for {
-		next := r.Resolve(ctx)
-		if ctx.Err() != nil {
-			return // shutting down: lookups were cut short
-		}
-
-		if !slices.Equal(next, current) {
-			if len(next) == 0 {
-				r.log.Printf("udp: no target resolves")
-			} else {
-				r.log.Printf("udp: sending to %s", next)
-			}
-
-			set(next)
-			current = next
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
+// changed logs the targets next, which current changes to, and reports
+// whether one of current was dropped.
+func (r *Resolver) changed(current, next List) bool {
+	if len(next) == 0 {
+		r.log.Printf("udp: no target resolves")
+	} else {
+		r.log.Printf("udp: sending to %s", next)
 	}
+
+	return slices.ContainsFunc(current, func(a netip.AddrPort) bool {
+		return !slices.Contains(next, a)
+	})
 }
 
 // warnInside logs, once each, the targets on auto's port in one of nets,
@@ -324,6 +393,14 @@ func (r *Resolver) warnInside(targets List, nets []netip.Prefix) {
 			"twice; leave it out, or auto, see docs\\reference.md (section Sending to a tablet)",
 			t, nets[i])
 	}
+}
+
+// lastOf is h's last address while it is kept, else the zero one.
+func (r *Resolver) lastOf(h hostPort) netip.AddrPort {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.last[h].addr
 }
 
 // remember returns the address to use for h after a lookup that gave a,
@@ -361,14 +438,38 @@ func (r *Resolver) auto() (List, []netip.Prefix) {
 
 	out := List{netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), s.port)}
 
-	nets, err := r.networks()
+	nets, skipped, err := r.networks()
 	r.errs.Report("targets: network interfaces", err)
+	r.errs.Report("targets: network adapters left out", skipped)
+
+	nets = r.keepNetworks(nets, err)
 
 	for _, p := range nets {
 		out = append(out, netip.AddrPortFrom(broadcast(p), s.port))
 	}
 
 	return out, nets
+}
+
+// keepNetworks returns the networks to use after listing them gave nets,
+// or err: nets, or after a failure the last ones, while they are kept, see
+// keepNetworksFailed.
+func (r *Resolver) keepNetworks(nets []netip.Prefix, err error) []netip.Prefix {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if err == nil {
+		r.lastNets, r.netsFailed = nets, 0
+
+		return nets
+	}
+
+	r.netsFailed++
+	if r.netsFailed > keepNetworksFailed {
+		r.lastNets = nil
+	}
+
+	return r.lastNets
 }
 
 func dedupe(l List) List {
@@ -389,27 +490,51 @@ func dedupe(l List) List {
 // see broadcastAdapter, that has a broadcast address, see subnets. Their
 // subnet broadcasts are used instead of 255.255.255.255, which Windows
 // sends out of one adapter only: with VPN or Hyper-V adapters, often not
-// the Wi-Fi.
-func localNetworks() ([]netip.Prefix, error) {
-	ifaces, err := net.Interfaces()
+// the Wi-Fi. skipped says which adapters were left out as their addresses
+// couldn't be read, err why none could be listed.
+func localNetworks() ([]netip.Prefix, error, error) {
+	return networksOf(net.Interfaces, (*net.Interface).Addrs)
+}
+
+// networksOf is localNetworks with the adapters from list, and their
+// addresses from addrsOf.
+func networksOf(
+	list func() ([]net.Interface, error),
+	addrsOf func(*net.Interface) ([]net.Addr, error),
+) ([]netip.Prefix, error, error) {
+	ifaces, err := list()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	var addrs []net.Addr
+	var (
+		addrs   []net.Addr
+		names   []string
+		first   error
+		skipped error
+	)
 
 	for i := range ifaces {
 		if !broadcastAdapter(ifaces[i].Flags) {
 			continue
 		}
 
-		a, err := ifaces[i].Addrs()
-		if err == nil {
-			addrs = append(addrs, a...)
+		a, err := addrsOf(&ifaces[i])
+		if err != nil {
+			names = append(names, ifaces[i].Name)
+			first = cmp.Or(first, err)
+
+			continue
 		}
+
+		addrs = append(addrs, a...)
 	}
 
-	return subnets(addrs), nil
+	if first != nil {
+		skipped = fmt.Errorf("%s: %w", strings.Join(names, ", "), first)
+	}
+
+	return subnets(addrs), skipped, nil
 }
 
 // broadcastAdapter reports whether an adapter's networks get auto's

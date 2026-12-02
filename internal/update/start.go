@@ -75,6 +75,10 @@ const (
 // that went wrong, if it did; without a journal, an error that is
 // fs.ErrNotExist.
 func Recover(dir, self string, alive func(Owner) bool) (*Journal, Outcome, error) {
+	return recoverWith(dir, self, alive, osOps())
+}
+
+func recoverWith(dir, self string, alive func(Owner) bool, fops ops) (*Journal, Outcome, error) {
 	j, err := ReadJournal(dir)
 
 	switch {
@@ -88,24 +92,55 @@ func Recover(dir, self string, alive func(Owner) bool) (*Journal, Outcome, error
 	case j.installing(alive):
 		return j, installingFor(j, self), nil
 	case j.State == Restoring:
-		return restoringFor(dir, self, j)
+		return restoringFor(dir, self, j, fops)
 	case j.unfinished():
-		return unfinishedFor(dir, self, j)
+		return unfinishedFor(dir, self, j, fops)
 	case j.State == Failed, j.State == Confirmed, j.State == Done:
-		_ = RemoveDiscarded(dir, j)
+		_ = removeDiscarded(dir, j, fops)
 	}
 
 	return j, Nothing, nil
 }
 
+const (
+	// installerWait bounds how long GivesWay waits for the installer that
+	// started this process to end, polled every installerPoll.
+	installerWait = 10 * time.Second
+	installerPoll = 100 * time.Millisecond
+)
+
 // GivesWay reports whether a start of version self is to end at once,
 // as the journal in dir is of an update its installer, as alive tells,
 // installs right now, to another version, which is to start; and
-// returns the journal. It changes nothing: see Recover.
+// returns the journal. An installer that started this process, as one
+// does that put its old files back, to start again, is waited for a
+// while, see installerWait, as it ends right after: its journal may
+// still say Pending, if it couldn't be written as it put them back, and
+// no copy would run then. It changes nothing: see Recover.
 func GivesWay(dir, self string, alive func(Owner) bool) (*Journal, bool) {
+	return givesWay(dir, self, alive, os.Getppid(), time.Sleep)
+}
+
+// givesWay is GivesWay of a process that parent started.
+func givesWay(
+	dir, self string,
+	alive func(Owner) bool,
+	parent int,
+	sleep func(time.Duration),
+) (*Journal, bool) {
 	j, err := ReadJournal(dir)
 	if err != nil || !j.installing(alive) || self == j.To {
 		return nil, false
+	}
+
+	if j.Installer.PID == parent {
+		for range installerWait / installerPoll {
+			sleep(installerPoll)
+
+			if !alive(j.Installer) {
+				return nil, false
+			}
+		}
 	}
 
 	return j, true
@@ -126,17 +161,17 @@ func installingFor(j *Journal, self string) Outcome {
 // of version self, see Recover. Of self, the old version, the install
 // was cut short, by a crash, or a copy of it still in memory found it:
 // it is tried again later.
-func unfinishedFor(dir, self string, j *Journal) (*Journal, Outcome, error) {
+func unfinishedFor(dir, self string, j *Journal, fops ops) (*Journal, Outcome, error) {
 	switch self {
 	case j.From:
 		j.Retry, j.Cut = true, true
 
-		return restored(dir, self, j)
+		return restored(dir, self, j, fops)
 	case j.To:
-		return counted(dir, self, j)
+		return counted(dir, self, j, fops)
 	}
 
-	return forgotten(dir, j)
+	return forgotten(dir, j, fops)
 }
 
 // restoringFor recovers j, Restoring, in dir, at a start of version
@@ -144,34 +179,34 @@ func unfinishedFor(dir, self string, j *Journal) (*Journal, Outcome, error) {
 // put in by hand since, whose files stay: the journal is forgotten, and
 // only the old, new and discarded files of j's update, which aren't the
 // version's, are removed.
-func restoringFor(dir, self string, j *Journal) (*Journal, Outcome, error) {
+func restoringFor(dir, self string, j *Journal, fops ops) (*Journal, Outcome, error) {
 	if self == j.From || self == j.To {
-		return restored(dir, self, j)
+		return restored(dir, self, j, fops)
 	}
 
 	for _, f := range slices.Concat(j.Replaced, j.Removed) {
-		_ = os.Remove(zipPath(dir, f) + OldExt)
+		_ = fops.remove(zipPath(dir, f) + OldExt)
 	}
 
 	for _, f := range slices.Concat(j.Replaced, j.Added) {
-		_ = os.Remove(zipPath(dir, f) + NewExt)
+		_ = fops.remove(zipPath(dir, f) + NewExt)
 	}
 
-	_ = RemoveDiscarded(dir, j)
+	_ = removeDiscarded(dir, j, fops)
 
-	return forgotten(dir, j)
+	return forgotten(dir, j, fops)
 }
 
 // counted counts the start of version self, the new one of j's update,
 // pending or provisional, in dir, and restores it after maxStarts, or
 // once maxCleanEnds ended on an error of their own.
-func counted(dir, self string, j *Journal) (*Journal, Outcome, error) {
+func counted(dir, self string, j *Journal, fops ops) (*Journal, Outcome, error) {
 	j.Starts++
 	if j.Starts > maxStarts || j.CleanEnds >= maxCleanEnds {
-		return restored(dir, self, j)
+		return restored(dir, self, j, fops)
 	}
 
-	return j, Nothing, WriteJournal(dir, j)
+	return j, Nothing, writeJournal(dir, j, fops)
 }
 
 // EndedCleanly takes back the count of the start of version self, see
@@ -201,8 +236,8 @@ func EndedCleanly(dir, self string) (bool, error) {
 }
 
 // forgotten removes j, of an update of other versions, from dir.
-func forgotten(dir string, j *Journal) (*Journal, Outcome, error) {
-	err := os.Remove(filepath.Join(dir, JournalName))
+func forgotten(dir string, j *Journal, fops ops) (*Journal, Outcome, error) {
+	err := fops.remove(filepath.Join(dir, JournalName))
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
@@ -214,16 +249,16 @@ func forgotten(dir string, j *Journal) (*Journal, Outcome, error) {
 // tells what came of it: the old files back, but for some held, which
 // is told once; a copy of another version that put the old exe back
 // hands over to it.
-func restored(dir, self string, j *Journal) (*Journal, Outcome, error) {
-	err := Restore(dir, j)
+func restored(dir, self string, j *Journal, fops ops) (*Journal, Outcome, error) {
+	err := restore(dir, j, fops)
 
 	switch {
-	case self != j.From && exeBack(dir, j):
+	case self != j.From && exeBack(dir, j, fops):
 		return j, HandOver, err
 	case j.State == Restoring && !j.ToldHeld:
 		j.ToldHeld = true
 
-		return j, Held, errors.Join(err, WriteJournal(dir, j))
+		return j, Held, errors.Join(err, writeJournal(dir, j, fops))
 	case j.State == Restoring:
 		return j, StillHeld, err
 	}
@@ -233,8 +268,8 @@ func restored(dir, self string, j *Journal) (*Journal, Outcome, error) {
 
 // exeBack reports whether the exe of j's update, in dir, is the old
 // one's again.
-func exeBack(dir string, j *Journal) bool {
-	_, err := os.Lstat(filepath.Join(dir, ExeName+OldExt))
+func exeBack(dir string, j *Journal, fops ops) bool {
+	_, err := fops.lstat(filepath.Join(dir, ExeName+OldExt))
 
 	return slices.Contains(j.Replaced, ExeName) && errors.Is(err, fs.ErrNotExist)
 }
@@ -293,6 +328,10 @@ func Started(dir, self string) (*Journal, Outcome, error) {
 // until ctx is done, as an update is installed, and then notes that the
 // update is done, see Finish. It returns why files are left.
 func Tidy(ctx context.Context, dir string, j *Journal) error {
+	return tidy(ctx, dir, j, osOps())
+}
+
+func tidy(ctx context.Context, dir string, j *Journal, fops ops) error {
 	var err error
 
 	for try := range cleanupTries {
@@ -308,9 +347,9 @@ func Tidy(ctx context.Context, dir string, j *Journal) error {
 			}
 		}
 
-		err = Cleanup(dir, j)
+		err = cleanup(dir, j, fops)
 		if err == nil {
-			return Finish(dir, j)
+			return finish(dir, j, fops)
 		}
 	}
 

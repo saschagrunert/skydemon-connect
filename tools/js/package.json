@@ -1,9 +1,15 @@
 {
   "name": "skydemon-connect-tools",
   "private": true,
-  "description": "Prettier and ESLint for make format and lint-js, pinned with their dependencies in package-lock.json, which Dependabot keeps current",
+  "description": "Prettier, ESLint and tsc with the MSFS SDK's typings for make format, lint-js and typecheck-js, pinned with their dependencies in package-lock.json, which Dependabot keeps current",
   "devDependencies": {
+    "@microsoft/msfs-efb-api": "1.0.2",
+    "@microsoft/msfs-garminsdk": "2.3.4",
+    "@microsoft/msfs-sdk": "2.3.3",
+    "@microsoft/msfs-types": "1.14.6",
+    "@microsoft/msfs-wtg3x": "2.2.8",
     "eslint": "10.15.0",
-    "prettier": "3.10.1"
+    "prettier": "3.10.1",
+    "typescript": "7.0.2"
   }
 }

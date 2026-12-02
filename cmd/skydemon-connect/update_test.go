@@ -21,6 +21,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/logfile"
+	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
@@ -753,7 +755,7 @@ func TestFinishUpdate(t *testing.T) {
 	for _, noRoute := range []bool{false, true} {
 		dir := t.TempDir()
 		logs := t.TempDir()
-		writeFiles(t, logs, map[string]string{logName: "the old copy's log\n"})
+		writeFiles(t, logs, map[string]string{logfile.Name: "the old copy's log\n"})
 
 		err := update.WriteJournal(dir, &update.Journal{
 			From: "v1.0.0", To: version, State: update.Pending,
@@ -790,7 +792,7 @@ func TestFinishUpdate(t *testing.T) {
 				plugins)
 		}
 
-		text := readFile(t, logs, logName)
+		text := readFile(t, logs, logfile.Name)
 		if !strings.HasPrefix(text, "the old copy's log\n") ||
 			!strings.Contains(text, "MSFS starts it next time") {
 			t.Errorf("log %q", text)
@@ -1135,7 +1137,7 @@ func TestUpdatesGiven(t *testing.T) {
 
 	a, _ := testUpdate(t, t.TempDir(), &starts{}, "-updates=unstable")
 
-	err := a.settings.save(setting{name: "updates", value: "off"})
+	err := a.settings.save(settingsfile.Setting{Name: "updates", Value: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1146,7 +1148,7 @@ func TestUpdatesGiven(t *testing.T) {
 
 	plain, _ := testUpdate(t, t.TempDir(), &starts{})
 
-	err = plain.settings.save(setting{name: "updates", value: "off"})
+	err = plain.settings.save(settingsfile.Setting{Name: "updates", Value: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1206,27 +1208,6 @@ func TestCleanupStops(t *testing.T) {
 			t.Error("the new update's journal removed")
 		}
 	})
-}
-
-// appendLog adds to the log, made if needed, in the first folder it can.
-func TestAppendLog(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{logName: "before\n"})
-
-	l, closeLog := appendLog(filepath.Join(dir, "missing"), dir)
-	l.Print("after")
-	closeLog()
-
-	if got := readFile(t, dir, logName); !strings.HasPrefix(got, "before\n") ||
-		!strings.Contains(got, " after\n") || !strings.HasSuffix(got, " bye\n") {
-		t.Errorf("log %q", got)
-	}
-
-	l, closeLog = appendLog()
-	l.Print("nowhere")
-	closeLog()
 }
 
 // An update isn't installed over one before that is unfinished, as MSFS's
@@ -1590,35 +1571,6 @@ func TestInstallNoRetake(t *testing.T) {
 	})
 }
 
-// A copy adds to the log it closed again, whichever it was.
-func TestAppendLogFile(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	own := filepath.Join(dir, "SkyDemonConnect.123.log")
-	writeFiles(t, dir, map[string]string{"SkyDemonConnect.123.log": "own\n", logName: "main\n"})
-
-	l, closeLog := appendLogFile(own)
-	l.Print("again")
-	closeLog()
-
-	got := readFile(t, dir, "SkyDemonConnect.123.log")
-	if !strings.HasPrefix(got, "own\n") || !strings.Contains(got, " again\n") ||
-		!strings.HasSuffix(got, " bye\n") || readFile(t, dir, logName) != "main\n" {
-		t.Error("appended elsewhere")
-	}
-
-	for _, path := range []string{"", filepath.Join(dir, "gone.log")} {
-		l, closeLog = appendLogFile(path)
-		l.Print("nowhere")
-		closeLog()
-	}
-
-	if readFile(t, dir, "gone.log") != "" {
-		t.Error("made a log")
-	}
-}
-
 // The old copy takes the single-instance mutex again before it undoes
 // the update, and lets go of it once more before it starts itself again.
 func TestUndoHoldsMutex(t *testing.T) {
@@ -1726,13 +1678,13 @@ func TestFinishUpdateLog(t *testing.T) {
 		name, log, want string
 	}{
 		{"own", "SkyDemonConnect.123.log", "SkyDemonConnect.123.log"},
-		{"main", logName, logName},
-		{"not a log", "notes.txt", logName},
-		{"none", "", logName},
+		{"main", logfile.Name, logfile.Name},
+		{"not a log", "notes.txt", logfile.Name},
+		{"none", "", logfile.Name},
 	} {
 		dir, logs := t.TempDir(), t.TempDir()
 		writeFiles(t, logs, map[string]string{
-			"SkyDemonConnect.123.log": "own\n", logName: "main\n", "notes.txt": "mine\n",
+			"SkyDemonConnect.123.log": "own\n", logfile.Name: "main\n", "notes.txt": "mine\n",
 		})
 
 		path := ""
@@ -1764,8 +1716,8 @@ func TestLogOf(t *testing.T) {
 	t.Parallel()
 
 	for path, want := range map[string]string{
-		"":                          previousLog,
-		filepath.Join("x", logName): previousLog,
+		"":                               logfile.Previous,
+		filepath.Join("x", logfile.Name): logfile.Previous,
 		filepath.Join("x", "SkyDemonConnect.9.log"): "SkyDemonConnect.9.log",
 	} {
 		if got := logOf(&update.Journal{Log: path}, ""); got != want {
@@ -1872,28 +1824,28 @@ func TestEndedCleanly(t *testing.T) {
 	}
 }
 
-// An update undone after starts of its new version that crashed names
+// An update undone after starts of its new version that logfile.Crashed names
 // the crash log kept then, as the log before is of the short start that
 // put the old version back; one kept long before isn't named.
 func TestLogOfCrashed(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	logPath := filepath.Join(dir, logName)
-	writeFiles(t, dir, map[string]string{crashLog: "panic: boom\n"})
+	logPath := filepath.Join(dir, logfile.Name)
+	writeFiles(t, dir, map[string]string{logfile.Crash: "panic: boom\n"})
 
 	j := &update.Journal{Starts: 4, At: time.Now()}
-	if got := logOf(j, logPath); got != crashLog {
-		t.Errorf("crashed: %q", got)
+	if got := logOf(j, logPath); got != logfile.Crash {
+		t.Errorf("logfile.Crashed: %q", got)
 	}
 
 	j.At = time.Now().Add(time.Hour)
-	if got := logOf(j, logPath); got != previousLog {
+	if got := logOf(j, logPath); got != logfile.Previous {
 		t.Errorf("an old crash log: %q", got)
 	}
 
 	j.At, j.Starts = time.Now(), 0
-	if got := logOf(j, logPath); got != previousLog {
+	if got := logOf(j, logPath); got != logfile.Previous {
 		t.Errorf("not undone after starts: %q", got)
 	}
 }

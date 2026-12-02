@@ -161,34 +161,23 @@ func (n *Namer) Names(app, ctx context.Context, points []route.Point) ([]Town, t
 
 	towns := n.Local(points)
 
-	if len(failed) == 0 {
-		n.lastErr.Changed("")
+	retries := throttle.Retries{
+		// Called only after a fetch failed: without a client, none is
+		// fetched.
+		Backoff: func() time.Duration { return n.client.Backoff() },
+		LastErr: &n.lastErr,
+		Tell: func(text string, retry time.Duration) {
+			using := "the places kept"
+			if !n.allKept(countries) {
+				using = "the places bundled where none are kept"
+			}
+
+			n.log.Printf("route: town names from GeoNames: %s; using %s, trying again in %s",
+				text, using, retry.Round(time.Second))
+		},
 	}
 
-	// Stopping, there is no one to tell, nor a reason to try again.
-	if ctx.Err() != nil || app.Err() != nil {
-		return towns, 0
-	}
-
-	wait := n.noListWait(countries)
-	if len(failed) == 0 {
-		return towns, wait
-	}
-
-	retry := throttle.Sooner(wait, throttle.Retry(n.client.Backoff()))
-
-	using := "the places kept"
-	if !n.allKept(countries) {
-		using = "the places bundled where none are kept"
-	}
-
-	text := strings.ReplaceAll(errors.Join(failed...).Error(), "\n", "; ")
-	if n.lastErr.Changed(text) {
-		n.log.Printf("route: town names from GeoNames: %s; using %s, trying again in %s",
-			text, using, retry.Round(time.Second))
-	}
-
-	return towns, retry
+	return towns, retries.After(app, ctx, failed, n.noListWait(countries))
 }
 
 // retain drops the places read but those of countries, a route's, as
@@ -237,24 +226,15 @@ func (n *Namer) allKept(countries []string) bool {
 
 // updateAll updates the countries' places, see update, with app until
 // ctx is done or one stops the fetches, see stops, and returns the
-// fetches' errors, each once.
-func (n *Namer) updateAll(app, ctx context.Context, countries []string) []error {
-	var (
-		failed  []error
-		stopped bool
-	)
-
-	for _, country := range countries {
-		err := n.update(app, country, stopped || ctx.Err() != nil)
-		if err == nil {
-			continue
-		}
-
-		failed = report.AppendNew(failed, err)
-		stopped = stopped || stops(err)
+// fetches' errors, each once, see throttle.Fetches.
+func (n *Namer) updateAll(app, ctx context.Context, countries []string) error {
+	fetches := throttle.Fetches[string]{
+		Fetch:       n.update,
+		Stops:       stops,
+		MaxTimeouts: 0,
 	}
 
-	return failed
+	return fetches.All(app, ctx, countries)
 }
 
 // stops reports whether err stops the fetches: a back-off, or app done.
@@ -264,10 +244,10 @@ func stops(err error) bool {
 }
 
 // update makes a country's places read fresh, kept or else fetched
-// unless offline: an error is the fetch's, and the places kept, if any,
-// stay. Places fetched at a time ahead, by a clock that was wrong then,
-// aren't fresh.
-func (n *Namer) update(ctx context.Context, country string, offline bool) error {
+// unless offline, and whether they were fetched: an error is the
+// fetch's, and the places kept, if any, stay. Places fetched at a time
+// ahead, by a clock that was wrong then, aren't fresh.
+func (n *Namer) update(ctx context.Context, country string, offline bool) (bool, error) {
 	n.read(country)
 
 	n.mu.Lock()
@@ -277,10 +257,10 @@ func (n *Namer) update(ctx context.Context, country string, offline bool) error 
 
 	if ok && diskcache.Fresh(kept.fetched, n.now(), FreshFor) || offline || n.now().Before(until) ||
 		n.client == nil {
-		return nil
+		return false, nil
 	}
 
-	return n.fetch(ctx, country)
+	return true, n.fetch(ctx, country)
 }
 
 // fetch fetches a country's places, and keeps them: an error is the

@@ -19,6 +19,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
@@ -31,29 +32,6 @@ import (
 // command line goes first. A line that is wrong is logged and left out,
 // never fatal. The file is read as the app starts: a change by hand
 // applies from the next start.
-
-const (
-	// settingsFile is the settings file in appDir.
-	settingsFile = "settings.txt"
-	// trueValue turns an option on.
-	trueValue = "true"
-	// settingsHeader starts a settings file the app makes.
-	settingsHeader = "# SkyDemonConnect's settings. Settings in the tray menu changes them;\r\n" +
-		"# you may edit them here too, which applies at the next start. One\r\n" +
-		"# option a line, as on the command line but without the dash, e.g.\r\n" +
-		"# udp=127.0.0.1,192.168.1.23 or no-traffic=true. See\r\n" +
-		"# docs\\reference.md (section Settings), in the zip and on GitHub.\r\n"
-)
-
-// setting is an option of the settings file, without its dash; remove
-// takes it out of the file.
-type setting struct {
-	name, value string
-	remove      bool
-}
-
-// String is the setting as the file and the log have it, e.g. "udp=auto".
-func (s setting) String() string { return s.name + "=" + s.value }
 
 // newFlags is a flag set with the options defined, into a config thrown
 // away, and the names of the local ones, which the settings can't hold.
@@ -84,64 +62,10 @@ func settable() map[string]bool {
 	return out
 }
 
-// parseSettings reads a settings file's text: a setting a line,
-// name=value, an option on or off also alone, e.g. "no-traffic"; blank
-// lines and those starting with # are left out. It returns the values by
-// name, the last of each, and what is wrong with the other lines, for the
-// log, which names no unknown line's text: it may be, e.g., a key pasted
-// into the wrong file.
+// parseSettings reads a settings file's text, of the options settable,
+// see settingsfile.Parse.
 func parseSettings(text string) (map[string]string, []string) {
-	names := settable()
-	values := map[string]string{}
-
-	var notes []string
-
-	for i, line := range strings.Split(text, "\n") {
-		name, value, hasValue, ok := settingLine(line)
-		if !ok {
-			continue
-		}
-
-		isBool, known := names[name]
-
-		switch {
-		case !known:
-			notes = append(notes, fmt.Sprintf("line %d: no setting, left out", i+1))
-		case !hasValue && !isBool:
-			notes = append(notes, fmt.Sprintf("line %d: %s without a value, left out", i+1, name))
-		case !hasValue:
-			values[name] = trueValue
-		default:
-			values[name] = value
-		}
-	}
-
-	return values, notes
-}
-
-// settingLine is a line's setting: its name, without dashes, and value,
-// without spaces around or quotes, whether it has one, and whether the
-// line has a setting at all.
-func settingLine(line string) (string, string, bool, bool) {
-	line = strings.TrimSpace(line)
-	if line == "" || strings.HasPrefix(line, "#") {
-		return "", "", false, false
-	}
-
-	name, value, hasValue := strings.Cut(line, "=")
-
-	return strings.TrimLeft(strings.TrimSpace(name), "-"), unquote(value), hasValue, true
-}
-
-// unquote is s without spaces around, and without one pair of quotes
-// around it, e.g. of a path Explorer's Copy as path gives.
-func unquote(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		s = s[1 : len(s)-1]
-	}
-
-	return s
+	return settingsfile.Parse(text, settable())
 }
 
 // settingOrder are the names of values in the order withSettings tries
@@ -175,7 +99,7 @@ func withSettings(c *config, values map[string]string) config {
 	)
 
 	for _, name := range settingOrder(values) {
-		s := setting{name: name, value: values[name]}
+		s := settingsfile.Setting{Name: name, Value: values[name]}
 
 		if c.given[name] {
 			notes = append(notes, fmt.Sprintf("%s left out: -%s given", s, name))
@@ -225,7 +149,7 @@ func readSettings(dir string) (map[string]string, []string, error) {
 		return nil, nil, nil
 	}
 
-	text, err := readAppFileAtMost(filepath.Join(dir, settingsFile), maxSettingsFile)
+	text, err := readAppFileAtMost(filepath.Join(dir, settingsfile.Name), maxSettingsFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -236,7 +160,7 @@ func readSettings(dir string) (map[string]string, []string, error) {
 
 	values, notes := parseSettings(text)
 	for i, n := range notes {
-		notes[i] = settingsFile + " " + n
+		notes[i] = settingsfile.Name + " " + n
 	}
 
 	return values, notes, nil
@@ -253,59 +177,6 @@ func configure(c *config, dir string) config {
 	c.settingsDir = dir
 
 	return withSettings(c, values)
-}
-
-// setLine is a settings file's text with the setting name set to value,
-// in place of its line, or added at the end, or without its lines with
-// remove, keeping the other lines. A file without any is started with
-// settingsHeader. Lines end in CR LF, for Notepad.
-func setLine(text, name, value string, remove bool) string {
-	line := setting{name: name, value: value}.String()
-	if remove {
-		line = ""
-	}
-
-	out := replaceLine(strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), name, line)
-
-	if len(out) == 0 {
-		return settingsHeader
-	}
-
-	joined := strings.Join(out, "\r\n") + "\r\n"
-	if strings.TrimSpace(text) == "" {
-		joined = settingsHeader + joined
-	}
-
-	return joined
-}
-
-// replaceLine is lines with the first of the setting name replaced by
-// line, or line added at the end, and the others of name left out, as
-// are blank lines at the end; "" for line leaves out all of name.
-func replaceLine(lines []string, name, line string) []string {
-	var out []string
-
-	for _, l := range lines {
-		got, _, _, ok := settingLine(l)
-
-		switch {
-		case !ok || got != name:
-			out = append(out, l)
-		case line != "":
-			out = append(out, line)
-			line = ""
-		}
-	}
-
-	for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
-		out = out[:len(out)-1]
-	}
-
-	if line != "" {
-		out = append(out, line)
-	}
-
-	return out
 }
 
 // sameValue reports whether a and b are the same value of the option
@@ -332,7 +203,7 @@ func canonical(name, value string) string {
 // passed them on; and those that can't be read, as the line has them,
 // e.g. "-nope" or "-udp" without its value, with why, joined. The others
 // are read all the same: MSFS's start of the entry fails on any of them.
-func entryOptions(line string) ([]setting, []string, error) {
+func entryOptions(line string) ([]settingsfile.Setting, []string, error) {
 	set, local := newFlags()
 
 	var (
@@ -354,11 +225,11 @@ func entryOptions(line string) ([]setting, []string, error) {
 		}
 	}
 
-	var out []setting
+	var out []settingsfile.Setting
 
 	set.Visit(func(f *flag.Flag) {
 		if !local[f.Name] && f.Value.String() != f.DefValue {
-			out = append(out, setting{name: f.Name, value: f.Value.String()})
+			out = append(out, settingsfile.Setting{Name: f.Name, Value: f.Value.String()})
 		}
 	})
 
@@ -398,13 +269,6 @@ func isBoolFlag(f *flag.Flag) bool {
 	b, ok := f.Value.(interface{ IsBoolFlag() bool })
 
 	return ok && b.IsBoolFlag()
-}
-
-// optionOf is the setting of a passed-on option, e.g. "-udp=auto".
-func optionOf(option string) setting {
-	name, value, _ := strings.Cut(strings.TrimPrefix(option, "-"), "=")
-
-	return setting{name: name, value: value}
 }
 
 // writeAppFile writes text to the file name in dir, which it makes if
@@ -494,7 +358,7 @@ func onOff(on bool) string {
 var errNoAppDir = errors.New(`no folder for the settings: %LOCALAPPDATA% isn't set`)
 
 // save sets the settings in the file, in order.
-func (s *liveSettings) save(settings ...setting) error {
+func (s *liveSettings) save(settings ...settingsfile.Setting) error {
 	if s.dir == "" {
 		return errNoAppDir
 	}
@@ -502,7 +366,7 @@ func (s *liveSettings) save(settings ...setting) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	path := filepath.Join(s.dir, settingsFile)
+	path := filepath.Join(s.dir, settingsfile.Name)
 
 	text, err := readAppFileAtMost(path, maxSettingsFile)
 
@@ -514,17 +378,17 @@ func (s *liveSettings) save(settings ...setting) error {
 	}
 
 	for _, st := range settings {
-		text = setLine(text, st.name, st.value, st.remove)
+		text = settingsfile.Set(text, st)
 	}
 
-	err = writeAppFile(s.dir, settingsFile, text)
+	err = writeAppFile(s.dir, settingsfile.Name, text)
 	if err != nil {
 		return fmt.Errorf("couldn't save the settings: %w", err)
 	}
 
 	for _, st := range settings {
-		if st.remove {
-			s.l.Printf("settings: removed %s", st.name)
+		if st.Remove {
+			s.l.Printf("settings: removed %s", st.Name)
 		} else {
 			s.l.Printf("settings: saved %s", st)
 		}
@@ -547,10 +411,10 @@ func (s *liveSettings) optionsSaved() bool {
 	}
 
 	for _, o := range s.started.passOn {
-		st := optionOf(o)
+		st := settingsfile.OfOption(o)
 
-		v, ok := values[st.name]
-		if !ok || !sameValue(st.name, v, st.value) {
+		v, ok := values[st.Name]
+		if !ok || !sameValue(st.Name, v, st.Value) {
 			return false
 		}
 	}
@@ -574,11 +438,11 @@ func (s *liveSettings) saveOptions(entries []string) (tray.SavedOptions, error) 
 		return none, fmt.Errorf("couldn't read the settings: %w", err)
 	}
 
-	var saves []setting
+	var saves []settingsfile.Setting
 
 	for _, o := range s.started.passOn {
-		st := optionOf(o)
-		if v, ok := values[st.name]; !ok || !sameValue(st.name, v, st.value) {
+		st := settingsfile.OfOption(o)
+		if v, ok := values[st.Name]; !ok || !sameValue(st.Name, v, st.Value) {
 			saves = append(saves, st)
 		}
 	}
@@ -619,8 +483,8 @@ func (s *liveSettings) optionsMoved(moved bool) { s.moved.Store(moved) }
 func (s *liveSettings) entrySaves(
 	line string,
 	values map[string]string,
-	saves []setting,
-) ([]setting, []string, []string) {
+	saves []settingsfile.Setting,
+) ([]settingsfile.Setting, []string, []string) {
 	opts, dropped, err := entryOptions(line)
 	if err != nil {
 		s.l.Printf("settings: the old entry %q: dropped what can't be read: %s (%v)", line,
@@ -630,17 +494,19 @@ func (s *liveSettings) entrySaves(
 	var skipped []string
 
 	for _, st := range opts {
-		have, ok := values[st.name]
-		if i := slices.IndexFunc(saves, func(o setting) bool { return o.name == st.name }); i >= 0 {
-			have, ok = saves[i].value, true
+		have, ok := values[st.Name]
+		if i := slices.IndexFunc(saves, func(o settingsfile.Setting) bool {
+			return o.Name == st.Name
+		}); i >= 0 {
+			have, ok = saves[i].Value, true
 		}
 
 		switch {
 		case !ok:
 			saves = append(saves, st)
-		case !sameValue(st.name, have, st.value):
+		case !sameValue(st.Name, have, st.Value):
 			s.l.Printf("settings: %s of the old entry left out: the settings have %s=%s",
-				st, st.name, have)
+				st, st.Name, have)
 
 			skipped = append(skipped, st.String())
 		}

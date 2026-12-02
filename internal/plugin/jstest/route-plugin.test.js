@@ -2493,6 +2493,51 @@ test("load: at the start, one v2 never finishes, a plan typed meanwhile is asked
   assert.equal(box.calls, 1);
 });
 
+test("load: one v2 taking too long is cancelled, and the retry loads at once", async () => {
+  // v2's loader, as the framework's: the first load fills the flight
+  // plan and runs until cancelled, which ends it as refused.
+  const box = { calls: 0, cancels: 0, end: null };
+  const garminsdk = {
+    GarminPrimaryFlightPlanRouteLoader: class {
+      loadRoute() {
+        box.calls++;
+        box.fms.legs.length = 0;
+        box.fms.legs.push({ leg: { type: 1, fixIcao: "AED    EDAA " } });
+        return box.calls === 1
+          ? new Promise((resolve) => (box.end = resolve))
+          : Promise.resolve(true);
+      }
+      cancelLoad() {
+        box.cancels++;
+        box.end(false);
+        return Promise.resolve();
+      }
+    },
+  };
+  const clock = timers();
+  const { scope, p, fms } = await g1000(AT_START, { clock, garminsdk });
+  box.fms = fms;
+  ownLoad(scope, p);
+  const asked = [];
+  p.ask = (route) => asked.push(route.id);
+  p.lastId = "r";
+  p.load(AIRPORTS_ROUTE, true);
+  await settle();
+  assert.equal(box.cancels, 0);
+  clock.tick(60000);
+  await settle();
+  assert.equal(box.cancels, 1);
+  assert.match(scope.screen.textContent, /trying again$/);
+  // Not waiting out the G1000's 3 minutes, nor taking the plan the
+  // cancelled load left for another's.
+  p.lastId = "r";
+  await p.load(AIRPORTS_ROUTE, true);
+  assert.deepEqual(asked, []);
+  assert.equal(box.calls, 2);
+  assert.equal(box.cancels, 1);
+  assert.equal(scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+});
+
 test("load: at the start, one v2 done after its 3 min doesn't take a plan typed meanwhile as ours", async () => {
   // v2's loader: the first load fills the flight plan, then finishes
   // only after the G1000's 3 minutes.

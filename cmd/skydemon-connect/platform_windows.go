@@ -15,6 +15,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
@@ -169,7 +170,7 @@ func logAlreadyRunning(exe string, waited time.Duration, asked bool) {
 		other += ", asked to quit as MSFS runs as administrator,"
 	}
 
-	logOwnf(logDirs(exe), "SkyDemonConnect %s: %s is running after waiting %v; exiting",
+	logfile.Ownf(logDirs(exe), "SkyDemonConnect %s: %s is running after waiting %v; exiting",
 		version, other, waited.Round(time.Second))
 }
 
@@ -347,18 +348,18 @@ func runTrayWith(c *config, exe string, env trayEnv) int {
 	// Before the log is opened, which would move the installer's aside,
 	// and the new version's start then once more, out of reach.
 	if j, ok := env.givesWay(exe); ok {
-		logOwnf(env.logDirs, "SkyDemonConnect %s: process %d installs %s right now; this copy "+
-			"ends for it", version, j.Installer.PID, j.To)
+		logfile.Ownf(env.logDirs, "SkyDemonConnect %s: process %d installs %s right now; "+
+			"this copy ends for it", version, j.Installer.PID, j.To)
 
 		return 0
 	}
 
 	tlog := openTrayLog(env.logDirs)
-	l, logPath, logged := tlog.l, tlog.path, c.auto && tlog.file != nil
+	l, logPath, logged := tlog.l, tlog.path, c.auto && tlog.File != nil
 
 	defer tlog.close()
 
-	logStart(l, c, tlog.busy, logPath, env.elevated)
+	logStart(l, c, tlog.Busy, logPath, env.elevated)
 
 	crashNote := tlog.crashNote()
 
@@ -402,17 +403,17 @@ func runTrayWith(c *config, exe string, env trayEnv) int {
 		return exitError
 	}
 
-	r.stop() // before byeLine: the log then ends with the shutdown
+	r.stop() // before logfile.ByeLine: the log then ends with the shutdown
 
 	// The update's own lines end the log instead, and close it.
-	updates.finish(tlog.close, func() (*log.Logger, func()) { return appendLogFile(logPath) })
+	updates.finish(tlog.close, func() (*log.Logger, func()) { return logfile.AppendFile(logPath) })
 
 	return 0
 }
 
 // trayLog is the log of a tray's copy, see openTrayLog.
 type trayLog struct {
-	openedLog
+	logfile.Opened
 
 	l      *log.Logger
 	path   string
@@ -420,30 +421,30 @@ type trayLog struct {
 }
 
 // openTrayLog starts the log of a tray's copy in the first of dirs it
-// can, see openLog, which a panic's stack goes to as well: the GUI
+// can, see logfile.Open, which a panic's stack goes to as well: the GUI
 // subsystem has no standard error to print it to.
 func openTrayLog(dirs []string) *trayLog {
-	tlog := &trayLog{openedLog: openLog(dirs...)}
-	tlog.l = newLogger(tlog.file)
+	tlog := &trayLog{Opened: logfile.Open(dirs...)}
+	tlog.l = logfile.New(tlog.File)
 
-	if tlog.file != nil {
-		tlog.path = tlog.file.Name()
-		_ = debug.SetCrashOutput(tlog.file, debug.CrashOptions{})
+	if tlog.File != nil {
+		tlog.path = tlog.File.Name()
+		_ = debug.SetCrashOutput(tlog.File, debug.CrashOptions{})
 	}
 
 	return tlog
 }
 
-// close ends the log, once, with byeLine, which tells the next start
+// close ends the log, once, with logfile.ByeLine, which tells the next start
 // that this one ended as it should, and lets go of it: the new version
 // of an update opens it anew.
 func (tlog *trayLog) close() {
-	if tlog.file == nil || tlog.closed {
+	if tlog.File == nil || tlog.closed {
 		return
 	}
 
-	tlog.l.Print(byeLine)
-	closeLogFile(tlog.file)
+	tlog.l.Print(logfile.ByeLine)
+	logfile.CloseFile(tlog.File)
 
 	tlog.closed = true
 }
@@ -454,12 +455,12 @@ func (tlog *trayLog) reopen() {
 		return
 	}
 
-	f, err := os.OpenFile(tlog.path, os.O_APPEND|os.O_WRONLY, logFileMode)
+	f, err := os.OpenFile(tlog.path, os.O_APPEND|os.O_WRONLY, logfile.Mode)
 	if err != nil {
 		return
 	}
 
-	tlog.file, tlog.closed = f, false
+	tlog.File, tlog.closed = f, false
 	tlog.l.SetOutput(f)
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 }
@@ -481,7 +482,7 @@ func (tlog *trayLog) handBack(exe string, args []string, env trayEnv) bool {
 	}
 
 	if !env.retake() {
-		logOwnf(env.logDirs, "SkyDemonConnect %s: the old version didn't start (%v), and "+
+		logfile.Ownf(env.logDirs, "SkyDemonConnect %s: the old version didn't start (%v), and "+
 			"another copy started meanwhile; this copy ends for it", version, err)
 
 		return true
@@ -494,16 +495,16 @@ func (tlog *trayLog) handBack(exe string, args []string, env trayEnv) bool {
 }
 
 // crashNote is what to tell of the run before, if it stopped
-// unexpectedly, see keepCrashLog; "" else.
+// unexpectedly, see logfile.KeepCrash; "" else.
 func (tlog *trayLog) crashNote() string {
-	if !tlog.rotated {
+	if !tlog.Rotated {
 		return ""
 	}
 
-	note := keepCrashLog(filepath.Dir(tlog.path))
+	note := logfile.KeepCrash(filepath.Dir(tlog.path))
 	if note != "" {
 		tlog.l.Printf("startup: the run before stopped unexpectedly; its log is kept as %s",
-			crashLog)
+			logfile.Crash)
 	}
 
 	return note
@@ -525,7 +526,7 @@ func logStart(
 	} else {
 		l.Printf("SkyDemonConnect %s starting (%s), logging to %s", version, optionsText(c),
 			logPath)
-		l.Print(busyText(busy))
+		l.Print(logfile.BusyText(busy))
 	}
 
 	switch is, err := elevated(); {
@@ -587,8 +588,8 @@ func trayOptions(
 		Import:       r.importSimBrief,
 		SessionEnd: func() {
 			// Before the window procedure returns, after which Windows
-			// may end the process before byeLine.
-			l.Print(sessionEndLine)
+			// may end the process before logfile.ByeLine.
+			l.Print(logfile.SessionEndLine)
 			updates.ended.Store(true)
 			r.endSession()
 		},
@@ -640,7 +641,9 @@ func documentsDir() (string, error) {
 
 // updatePlugin updates the plugin for -finish-update, while MSFS is
 // closed.
-func updatePlugin(l *log.Logger) { installPlugin(exexml.Find(), l, !msfsRunning()) }
+func updatePlugin(l *log.Logger) {
+	installPlugin(exexml.Find(), pluginTokenCopy(), l, !msfsRunning())
+}
 
 // releaseInstance lets go of the single-instance mutex, for the copy an
 // update starts.

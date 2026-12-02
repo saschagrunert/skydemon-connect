@@ -22,64 +22,10 @@ release, so please check with the latest one.
 - It sends UDP messages with your aircraft's position, attitude and the
   traffic around it, by default to this PC and to the broadcast address of
   each local network. Anyone on those networks can read them.
-- It serves the route last saved in SkyDemon, with the names of your
-  user waypoints on it from SkyDemon's `Waypoints` folder, on
-  `http://127.0.0.1:49080`, on this PC only. Web pages in a browser can't
-  read the route or open the forms: a page can make the browser ask for
-  the route, but the browser keeps the answer from it, and a page's
-  request to open a form is refused. Any program on the PC, and any MSFS
-  package, can read the route and ask SkyDemonConnect to open VATSIM's
-  flight plan form or SimBrief's
-  dispatch page, the only pages it ever opens, in the browser. The plan
-  is in the page's link: opening it sends the plan, e.g. the route, the
-  callsign, the aerodromes and the off-block time, to the site opened,
-  VATSIM or SimBrief (Navigraph's). Nothing is filed or planned until you
-  do it there, logged in to VATSIM or signed in to your own SimBrief
-  account. The route plugin of your G1000, G3000 and G3X Touch and the EFB
-  app take routes, fuel and payload only from SkyDemonConnect: it
-  installs its package with a random token, kept in the package's
-  `skydemon-connect.json` and the same from then on, and each of its
-  answers carries an HMAC-SHA256, made with the token, of the request,
-  with a random number it carries, and of the answer itself: its status,
-  the headers the plugins read and its body. So a program, or another
-  Windows user's copy of SkyDemonConnect, that listens on
-  `127.0.0.1:49080` in its place, e.g. while it doesn't run or before it
-  starts, can't hand them routes of its own: the MFD and the EFB app say
-  that another program answers. Any program may send SkyDemonConnect the
-  same request, with the same random number, but the proof proves only
-  SkyDemonConnect's answer to it, which such a program could at most hand
-  on as it is. Only requests as the sim's pages send them get a proof: not
-  one without their origin, nor one SkyDemonConnect refuses, e.g. a web
-  page's or one to another host name. The plugins read an answer only with
-  a proof and the length of its body, at most 256 KiB, which
-  SkyDemonConnect never exceeds, and stop reading past it where the sim's
-  browser engine streams the body, so that another program's long answer
-  can't hold up the sim; where it doesn't, they rely on the length told. A
-  SkyDemonConnect from before the token, which proves nothing, or from
-  before the proof was of the answer, is taken for another program too
-  while a newer one's package is installed, e.g. after going back to an
-  older version, or with two versions sharing the packages folder: its
-  routes aren't taken until it is updated, or the plugin's folder deleted
-  while MSFS and SkyDemonConnect are closed. A plugin MSFS loaded before
-  an update that changed the proof refuses the updated SkyDemonConnect's
-  answers the same way, until MSFS restarts with the new plugin. While
-  SkyDemonConnect runs, Windows keeps other programs from listening there
-  too; one that listens there first, or a port Windows keeps, keeps
-  SkyDemonConnect from serving the routes, which its log and a balloon at
-  the tray icon say after 45 seconds of trying again; it takes the port
-  once free. A token that can't be read at the start is replaced by a new
-  one, which the plugin MSFS runs then refuses until MSFS restarts: the
-  log and a balloon say so too. This holds while the token stays secret:
-  programs running as you can read it, and so can other Windows users
-  where MSFS keeps its packages outside your user folder, e.g. on another
-  drive, as `UserCfg.opt` tells. A package of that name SkyDemonConnect
-  didn't install, e.g. a linked one, checks nothing. The random numbers
-  come from the sim's browser engine, from `Math.random` where it offers
-  nothing better, which a program that watched many of them could foresee:
-  it could then ask SkyDemonConnect for its answers to them beforehand and
-  hand them on later, e.g. once it is closed, which gives the plugins a
-  route SkyDemonConnect served then, not one of its own. See
-  [How the route gets there](docs/routes.md#how-the-route-gets-there).
+- It serves the route last saved in SkyDemon on `http://127.0.0.1:49080`,
+  on this PC only, for its route plugin and EFB app, and opens VATSIM's
+  flight plan form or SimBrief's dispatch page when asked, see
+  [The route server](#the-route-server).
 - Only when you click **Import latest SimBrief plan**, it sends your
   SimBrief username or pilot ID, from `simbrief-user.txt`, to SimBrief
   (`www.simbrief.com`), gets your latest plan back and saves it in
@@ -117,51 +63,140 @@ release, so please check with the latest one.
 - Run as administrator, it loads `SimConnect.dll` only if no other user
   of the PC may change it or its folder, e.g. by an access inherited from
   `C:\`.
+- Unless **Updates** is off, it downloads and installs its own updates
+  from GitHub, see [Updates](#updates).
 
-- Unless **Updates** is off, it updates itself, see
-  [Updates](docs/reference.md#updates). A minute after it starts and
-  every six hours it asks GitHub's API (`api.github.com`) for this
-  repository's latest release, or, on the Unstable channel, for its
-  releases, to find the newest build of main, without a token, sending
-  only `SkyDemonConnect/<version>` as its user agent. It downloads the
-  zip, `SHA256SUMS` and `SHA256SUMS.sig` of that release from
-  `github.com`, following redirects only to GitHub's own download hosts,
-  all over HTTPS, and only of the size GitHub gives and a bound. Before
-  it trusts anything in `SHA256SUMS`, it checks `SHA256SUMS.sig`, an
-  Ed25519 signature of its exact bytes, against the public keys built
-  into the app: on the Releases channel the stable key and its next,
-  which is to replace it, on the Unstable channel those or the unstable
-  key. A release without the
-  signature isn't installed until it has one; one whose signature
-  doesn't match isn't installed, and the app says so once. It installs
-  the zip only if its SHA-256 is the one the signed `SHA256SUMS` gives,
-  and GitHub's own digest of the asset, where GitHub gives one; it holds
-  `SkyDemonConnect.exe` and `SimConnect.dll`, and only names Windows
-  extracts where they say, inside the folder; and its version is newer.
-  A download kept for the next start, as it wasn't installed yet, is
-  used only once a check finds the same zip with a `SHA256SUMS` of the
-  same bytes, whose signature that check verifies, and is checked so
-  anew; anything else the check finds removes it. The
-  private keys are secrets of two GitHub environments: the stable
-  one's only `v*` tags may use, the unstable one's only `main`; each
-  signs in a job of its own that gets only `SHA256SUMS`. The next stable
-  key's private half isn't in GitHub: the maintainer keeps it offline,
-  to sign with should the stable key leak or be lost. So write access
-  to the repository's releases alone, e.g. a leaked token, can't ship an
-  update: that takes a workflow run that the environments let use the
-  key, from a `v*` tag, which only admins may push, or from `main`. A
-  build of main signed with the unstable key is never installed on the
-  Releases channel. The exe itself has no Authenticode signature, so the
-  update doesn't check one with Windows' `WinVerifyTrust`. The build
-  provenance that [Checking the
-  download](README.md#checking-the-download) checks by hand isn't
-  checked by the update. Builds of main on the Unstable channel are
+## The route server
+
+SkyDemonConnect serves the route last saved in SkyDemon, with the names
+of your user waypoints on it from SkyDemon's `Waypoints` folder, on
+`http://127.0.0.1:49080`, on this PC only. It opens VATSIM's flight plan
+form or SimBrief's dispatch page, the only pages it ever opens, in the
+browser when asked. The plan is in the page's link: opening it sends the
+plan, e.g. the route, the callsign, the aerodromes and the off-block
+time, to the site opened, VATSIM or SimBrief (Navigraph's). Nothing is
+filed or planned until you do it there, logged in to VATSIM or signed in
+to your own SimBrief account.
+
+The route plugin of your G1000, G3000 and G3X Touch and the EFB app take
+routes, fuel and payload only from SkyDemonConnect: it installs its
+package with a random token, kept in the package's
+`skydemon-connect.json`, with a copy in its own folder in
+`%LOCALAPPDATA%`, and the same from then on, and each of its answers
+carries an HMAC-SHA256, made with the token, of the request, with a
+random number it carries, and of the answer itself: its status, the
+headers the plugins read and its body. See
+[How the route gets there](docs/routes.md#how-the-route-gets-there).
+
+- **A web page** in a browser can't read the route or open the forms: a
+  page can make the browser ask for the route, but the browser keeps the
+  answer from it, and a page's request to open a form is refused. Only
+  requests as the sim's pages send them get a proof: not one without
+  their origin, nor one SkyDemonConnect refuses, e.g. a web page's or one
+  to another host name.
+- **Another program on this PC**, and any MSFS package, can read the
+  route and ask SkyDemonConnect to open VATSIM's form or SimBrief's
+  dispatch page. Programs running as you can also read the token, in the
+  package and in the copy, and the proof holds only while it stays
+  secret.
+  - One that listens on `127.0.0.1:49080` in SkyDemonConnect's place,
+    e.g. while it doesn't run or before it starts, can't hand the
+    plugins routes of its own: the MFD and the EFB app say that another
+    program answers.
+  - Any program may send SkyDemonConnect the same request, with the same
+    random number, but the proof proves only SkyDemonConnect's answer to
+    it, which such a program could at most hand on as it is. The random
+    numbers come from the sim's browser engine, from `Math.random` where
+    it offers nothing better, which a program that watched many of them
+    could foresee: it could then ask SkyDemonConnect for its answers to
+    them beforehand and hand them on later, e.g. once it is closed, which
+    gives the plugins a route SkyDemonConnect served then, not one of its
+    own.
+  - The plugins read an answer only with a proof and the length of its
+    body, at most 256 KiB, which SkyDemonConnect never exceeds, and stop
+    reading past it where the sim's browser engine streams the body, so
+    that another program's long answer can't hold up the sim; where it
+    doesn't, they rely on the length told.
+  - While SkyDemonConnect runs, Windows keeps other programs from
+    listening there too. One that listens there first, or a port Windows
+    keeps, keeps SkyDemonConnect from serving the routes, which its log
+    and a balloon at the tray icon say after 45 seconds of trying again;
+    it takes the port once free.
+- **Another Windows user**, or their copy of SkyDemonConnect, listening
+  on `127.0.0.1:49080` is another program as above. They can read the
+  token too where MSFS keeps its packages outside your user folder, e.g.
+  on another drive, as `UserCfg.opt` tells.
+- **The network** can't reach it: it listens on `127.0.0.1` only.
+
+A SkyDemonConnect from before the token, which proves nothing, or from
+before the proof was of the answer, is taken for another program too
+while a newer one's package is installed, e.g. after going back to an
+older version, or with two versions sharing the packages folder: its
+routes aren't taken until it is updated, or the plugin's folder deleted
+while MSFS and SkyDemonConnect are closed. A plugin MSFS loaded before
+an update that changed the proof refuses the updated SkyDemonConnect's
+answers the same way, until MSFS restarts with the new plugin. A token
+that can't be read in the package at the start, e.g. while a virus
+scanner holds the file, is taken from the copy; without one, it is
+replaced by a new one, which the plugin MSFS runs then refuses until
+MSFS restarts: the log and a balloon say so too. A package of that name
+SkyDemonConnect didn't install, e.g. a linked one, checks nothing.
+
+## Updates
+
+Unless **Updates** is off, SkyDemonConnect updates itself, see
+[Updates](docs/reference.md#updates). A minute after it starts and every
+six hours it asks GitHub's API (`api.github.com`) for this repository's
+latest release, or, on the Unstable channel, for its releases, to find
+the newest build of main, without a token, sending only
+`SkyDemonConnect/<version>` as its user agent. It downloads the zip,
+`SHA256SUMS` and `SHA256SUMS.sig` of that release from `github.com`.
+
+It installs the zip only if all of this holds:
+
+- `SHA256SUMS.sig` is an Ed25519 signature of the exact bytes of
+  `SHA256SUMS`, checked before anything in it is trusted, against the
+  public keys built into the app: on the Releases channel the stable key
+  and its next, which is to replace it, on the Unstable channel those or
+  the unstable key. A release without the signature isn't installed until
+  it has one; one whose signature doesn't match isn't installed, and the
+  app says so once.
+- Its SHA-256 is the one the signed `SHA256SUMS` gives, and GitHub's own
+  digest of the asset, where GitHub gives one.
+- It holds `SkyDemonConnect.exe` and `SimConnect.dll`, and only names
+  Windows extracts where they say, inside the folder.
+- Its version is newer.
+
+A download kept for the next start, as it wasn't installed yet, is used
+only once a check finds the same zip with a `SHA256SUMS` of the same
+bytes, whose signature that check verifies, and is checked so anew;
+anything else the check finds removes it. The update replaces only the
+files the zip holds, in the exe's folder, and removes only files of the
+version before that the update before noted in its journal and the new
+zip lacks; it keeps the old ones until the new version runs, and puts
+them back if it doesn't.
+
+- **The network**: everything goes over HTTPS, following redirects only
+  to GitHub's own download hosts, and only of the size GitHub gives and a
+  bound. A changed zip doesn't match the signed `SHA256SUMS`, and a
+  changed `SHA256SUMS` doesn't match its signature.
+- **Write access to the repository's releases** alone, e.g. a leaked
+  token, can't ship an update. The private keys are secrets of two
+  GitHub environments: the stable one's only `v*` tags may use, the
+  unstable one's only `main`; each signs in a job of its own that gets
+  only `SHA256SUMS`. So an update takes a workflow run that the
+  environments let use the key, from a `v*` tag, which only admins may
+  push, or from `main`. The next stable key's private half isn't in
+  GitHub: the maintainer keeps it offline, to sign with should the
+  stable key leak or be lost. A build of main signed with the unstable
+  key is never installed on the Releases channel.
+- **What it doesn't check**: the exe itself has no Authenticode
+  signature, so the update doesn't check one with Windows'
+  `WinVerifyTrust`. The build provenance that
+  [Checking the download](README.md#checking-the-download) checks by hand
+  isn't checked by the update. Builds of main on the Unstable channel are
   built by the same CI from every change merged into `main`, without a
-  review of a release. The update replaces only the files the zip holds,
-  in the exe's folder, and removes only files of the version before that
-  the update before noted in its journal and the new zip lacks; it keeps
-  the old ones until the new version runs, and puts them back if it
-  doesn't.
+  review of a release.
 
 How to check that a download is the one this repository built is in the
 [README](README.md#checking-the-download).

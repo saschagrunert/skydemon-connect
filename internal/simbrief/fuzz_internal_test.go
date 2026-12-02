@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
 // isCode reports whether s is of capitals and digits only, at most n.
@@ -44,7 +46,7 @@ func FuzzDecodeOFP(f *testing.F) {
 			return
 		}
 
-		if len(p.Points) < 2 || p.LevelFt < 1 || p.LevelFt > maxLevelFt ||
+		if len(p.Points) < 2 || p.LevelFt < 1 || p.LevelFt > flightplan.MaxLevelFt ||
 			!isCode(p.Origin, maxCode) || !isCode(p.Destination, maxCode) || !isCode(p.ID, maxID) {
 			t.Fatalf("plan %+v", p)
 		}

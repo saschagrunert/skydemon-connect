@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/saschagrunert/skydemon-connect/internal/charset"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
@@ -45,48 +44,6 @@ func TestReadAppFile(t *testing.T) {
 	_, err = readAppFile(filepath.Join(dir, "missing.txt"))
 	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "missing.txt") {
 		t.Errorf("missing: %v", err)
-	}
-}
-
-// A file Notepad saved as UTF-16, little or big endian, or as ANSI, which
-// isn't UTF-8, reads as its text. ANSI is the system's code page: e.g. Ł
-// on a Polish Windows, see charset's tests; elsewhere than on Windows,
-// Windows-1252's £.
-func TestReadAppFileEncodings(t *testing.T) {
-	t.Parallel()
-
-	path := filepath.Join(t.TempDir(), "user.txt")
-
-	ansi := "£ukasz"
-	if runtime.GOOS == "windows" {
-		ansi = charset.DecodeANSI([]byte("\xA3ukasz"))
-	}
-
-	for _, tc := range []struct {
-		name string
-		data []byte
-		want string
-	}{
-		{"UTF-8", []byte("Jürgen\r\n"), "Jürgen\r\n"},
-		{"UTF-8 BOM", []byte("\xEF\xBB\xBFJürgen"), "Jürgen"},
-		{"UTF-16 LE", []byte("\xFF\xFEJ\x00\xFC\x00r\x00\x3D\xD8\x00\xDE"), "Jür😀"},
-		{"UTF-16 BE", []byte("\xFE\xFF\x00J\x00\xFC\x00r\x00"), "Jür"},
-		{"UTF-16 odd byte", []byte("\xFF\xFEJ\x00r"), "J"},
-		// Without a byte order mark, told by where its NULs are.
-		{"UTF-16 LE, no BOM", []byte("k\x00e\x00y\x00\r\x00\n\x00"), "key\r\n"},
-		{"UTF-16 BE, no BOM", []byte("\x00k\x00\xFC\x00y"), "k\u00FCy"},
-		{"Windows-1252", []byte("J\xFCrgen \x80"), "Jürgen €"},
-		{"ANSI", []byte("\xA3ukasz"), ansi},
-	} {
-		err := os.WriteFile(path, tc.data, 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		got, err := readAppFile(path)
-		if err != nil || got != tc.want {
-			t.Errorf("%s: %q, %v, want %q", tc.name, got, err, tc.want)
-		}
 	}
 }
 

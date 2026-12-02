@@ -19,6 +19,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
@@ -195,7 +196,7 @@ func TestClosedMeanwhile(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, got)
 		}
 
-		b, err := os.ReadFile(ownLog(dir))
+		b, err := os.ReadFile(logfile.Own(dir))
 		if tc.want != "" && (err != nil || !strings.Contains(string(b), tc.want)) {
 			t.Errorf("%s: log %q, %v", tc.name, b, err)
 		}

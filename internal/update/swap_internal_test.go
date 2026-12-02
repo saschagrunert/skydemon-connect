@@ -81,8 +81,11 @@ func installed(t *testing.T) (string, string, []string) {
 		"docs/reference.md": "new reference",
 	})
 
-	return dir, staging, []string{"README.md", DLLName, ExeName, "docs/reference.md"}
+	return dir, staging, stagedFiles()
 }
+
+// stagedFiles are the files installed stages.
+func stagedFiles() []string { return []string{"README.md", DLLName, ExeName, "docs/reference.md"} }
 
 // The new files go in, the old ones kept with .old until the new version
 // runs, then deleted; the pilot's own files and the log stay.
@@ -479,5 +482,33 @@ func TestSwapMissingNotRetried(t *testing.T) {
 	err = swap(dir, staging, files, &Journal{}, fops)
 	if !errors.Is(err, fs.ErrNotExist) || slept != 0 || readFile(t, dir, ExeName) != "old exe" {
 		t.Errorf("%v, slept %v", err, slept)
+	}
+}
+
+// A swap cut short after moving the old exe aside, the new one still
+// beside it, whose old exe a virus scanner holds through every try of
+// the rollback, leaves the new exe in place rather than none.
+func TestRestoreOldHeld(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, ExeName)
+	write(t, dir, map[string]string{ExeName + OldExt: "old exe", ExeName + NewExt: "new exe"})
+
+	fops := osOps()
+	fops.sleep = func(time.Duration) {}
+	fops.rename = func(from, dst string) error {
+		if from == exe+OldExt {
+			return fs.ErrPermission
+		}
+
+		return os.Rename(from, dst)
+	}
+
+	err := restore(dir, &Journal{From: "v1", To: "v2", State: Pending, Replaced: []string{ExeName}},
+		fops)
+	if err == nil || readFile(t, dir, ExeName) != "new exe" ||
+		readFile(t, dir, ExeName+OldExt) != "old exe" {
+		t.Errorf("%v", err)
 	}
 }

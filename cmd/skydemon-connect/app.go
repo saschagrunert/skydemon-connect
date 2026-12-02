@@ -19,6 +19,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
@@ -380,10 +381,10 @@ func closedMeanwhile(c *config, dirs ...string) bool {
 	}
 
 	if c.waited == 0 {
-		logOwnf(dirs, "SkyDemonConnect %s: MSFS closed before the start; exiting", version)
+		logfile.Ownf(dirs, "SkyDemonConnect %s: MSFS closed before the start; exiting", version)
 	} else {
-		logOwnf(dirs, "SkyDemonConnect %s: MSFS closed while waiting %v for another copy; exiting",
-			version, c.waited.Round(time.Second))
+		logfile.Ownf(dirs, "SkyDemonConnect %s: MSFS closed while waiting %v for another "+
+			"copy; exiting", version, c.waited.Round(time.Second))
 	}
 
 	return true

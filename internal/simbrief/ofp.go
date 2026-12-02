@@ -383,7 +383,7 @@ func fixesOf(navlog []apiFix, origin, destination string) ([]Point, int, error) 
 			return nil, 0, fmt.Errorf("fix %d (%s): %w", i+1, ident, err)
 		}
 
-		if alt := f.AltitudeFeet; alt.ok && alt.v > 0 && alt.v <= maxLevelFt {
+		if alt := f.AltitudeFeet; alt.ok && alt.v > 0 && alt.v <= flightplan.MaxLevelFt {
 			highest = max(highest, int(alt.v))
 		}
 
@@ -510,9 +510,6 @@ func vfr(rules string) bool {
 	return false
 }
 
-// maxLevelFt is FL999, the highest level SkyDemonConnect reads.
-const maxLevelFt = 99900
-
 // highestTransitionFt is the highest transition altitude in use, the
 // USA's and Canada's 18,000 ft: a cruise at or above it is a flight level
 // wherever the plan starts.
@@ -523,7 +520,7 @@ const highestTransitionFt = 18000
 // else highestTransitionFt, as FL180 is the USA's lowest.
 func flightLevel(levelFt int, transAlt number) bool {
 	transition := float64(highestTransitionFt)
-	if transAlt.ok && transAlt.v >= 1 && transAlt.v <= maxLevelFt {
+	if transAlt.ok && transAlt.v >= 1 && transAlt.v <= flightplan.MaxLevelFt {
 		transition = transAlt.v
 	}
 
@@ -536,11 +533,11 @@ func flightLevel(levelFt int, transAlt number) bool {
 // written as a flight level, see flightLevel.
 func cruise(initial number, highest int) (int, error) {
 	feet := highest
-	if initial.ok && initial.v >= 1 && initial.v <= maxLevelFt {
+	if initial.ok && initial.v >= 1 && initial.v <= flightplan.MaxLevelFt {
 		feet = int(math.Round(initial.v))
 	}
 
-	if feet < 1 || feet > maxLevelFt {
+	if feet < 1 || feet > flightplan.MaxLevelFt {
 		return 0, errLevel
 	}
 

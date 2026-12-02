@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
 )
 
 // The command line reads back as the options it was made of.
@@ -79,11 +81,11 @@ func FuzzDecodeFile(f *testing.F) {
 	for _, seed := range []string{
 		sample,
 		skeleton,
-		utf8BOM + strings.Replace(sample, "Windows-1252", "utf-8", 1),
+		charset.UTF8BOM + strings.Replace(sample, "Windows-1252", "utf-8", 1),
 		strings.Replace(sample, "Windows-1252", "ISO-8859-1", 1) + "<!-- \x8e\xe9 -->",
 		strings.Replace(sample, "Windows-1252", "Windows-1250", 1) + "<!-- \xe8 -->",
 		"<SimBase.Document>\xff</SimBase.Document>",
-		utf16LEBOM + "<\x00",
+		charset.UTF16LEBOM + "<\x00",
 		" \r\n",
 		"",
 	} {

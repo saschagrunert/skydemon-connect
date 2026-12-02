@@ -218,3 +218,31 @@ func Units(v, perDegree float64, round func(float64) float64) (int64, bool) {
 
 	return units, v < 0 && units != 0
 }
+
+// DMS is an angle in degrees, minutes, seconds and hundredths of a
+// second, without its sign, and whether it is negative, as Units's.
+type DMS struct {
+	Deg, Min, Sec, Hundredths int64
+	Negative                  bool
+}
+
+// DMSOf is v, a latitude or longitude in degrees, as a DMS, rounded to
+// the hundredth of a second so that 59.995" carries into the minute, and
+// on into the degree: as SkyDemon's routes and the sim's plans write it.
+func DMSOf(v float64) DMS {
+	const (
+		perSecond = 100
+		perMinute = 60 * perSecond
+		perDegree = 60 * perMinute
+	)
+
+	units, negative := Units(v, perDegree, math.Round)
+
+	return DMS{
+		Deg:        units / perDegree,
+		Min:        units % perDegree / perMinute,
+		Sec:        units % perMinute / perSecond,
+		Hundredths: units % perSecond,
+		Negative:   negative,
+	}
+}

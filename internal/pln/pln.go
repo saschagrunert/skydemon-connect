@@ -24,7 +24,6 @@ package pln
 import (
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -449,21 +448,14 @@ func WorldPosition(lat, lon float64, altFt int) string {
 // angle is v as degrees, minutes and seconds to a hundredth, e.g.
 // N50° 12' 11.00", the hemisphere pos for 0.
 func angle(v float64, pos, neg string) string {
-	const (
-		perSecond = 100
-		perMinute = 60 * perSecond
-		perDegree = 60 * perMinute
-	)
-
-	units, negative := position.Units(v, perDegree, math.Round)
+	dms := position.DMSOf(v)
 
 	hemi := pos
-	if negative {
+	if dms.Negative {
 		hemi = neg
 	}
 
-	return fmt.Sprintf(`%s%d° %d' %d.%02d"`, hemi, units/perDegree, units%perDegree/perMinute,
-		units%perMinute/perSecond, units%perSecond)
+	return fmt.Sprintf(`%s%d° %d' %d.%02d"`, hemi, dms.Deg, dms.Min, dms.Sec, dms.Hundredths)
 }
 
 // oneLine is s on one line, without control characters, which XML 1.0

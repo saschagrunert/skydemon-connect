@@ -53,23 +53,17 @@ Behind this are two parts:
   for another folder), or in the folders in it up to two levels down, so
   routes you sort into folders count too. It hands it out on
   `http://127.0.0.1:49080/route`, to this PC only, so the firewall
-  doesn't ask. Web pages in a browser are
-  refused, but any program on the PC, and any MSFS package (on a `coui://`
-  page), can read the route and ask to open VATSIM's form or SimBrief's
-  dispatch page, the only pages SkyDemonConnect ever opens. Each answer
-  proves to the plugin and the EFB app that it is SkyDemonConnect's, as it
-  sent it, by the token installed with them, see
-  [SECURITY.md](../SECURITY.md): they take no routes from another program
-  answering in its place, nor from a SkyDemonConnect from before the
-  token, which proves nothing, or from before the proof was of the whole
-  answer, e.g. one run again after an update, and say so; update that
-  copy, or delete the plugin's folder while MSFS and SkyDemonConnect are
-  closed, to go back to the older version. Should another program listen
-  there first, or Windows keep the port, e.g. for Hyper-V, SkyDemonConnect
-  tries again for 45 seconds, then says so in its log and a balloon at the
-  tray icon, and still takes the port once free. A route
-  usually only names its aircraft: SkyDemonConnect then reads it from
-  SkyDemon's `Aircraft` folder, the file with the same name and
+  doesn't ask. Each answer proves to the plugin and the EFB app that it
+  is SkyDemonConnect's: they take no routes from another program
+  answering in its place, nor from an older SkyDemonConnect that can't
+  prove it, e.g. one run again after an update, and say so; update that
+  copy, or, to go back to the older version, delete the plugin's folder
+  while MSFS and SkyDemonConnect are closed. If another program, or
+  Windows, e.g. for Hyper-V, holds the port, the log and a balloon say
+  so. Who else can read the route, and how the proof works, is in
+  [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#the-route-server).
+  A route usually only names its aircraft: SkyDemonConnect then reads it
+  from SkyDemon's `Aircraft` folder, the file with the same name and
   registration, and again when the aircraft is changed or added there.
   With `-routes`, that folder is the one beside the nearest folder named
   `Routes` the given one is in, else the one beside the given folder.
@@ -201,7 +195,8 @@ doesn't count as changed.
 
 A route the G1000 fails to load, e.g. as its flight plan isn't ready
 yet, or doesn't load within a minute, is tried once more by itself, as
-the MFD says, once the G1000 is done with it, after 3 minutes at most;
+the MFD says, once the G1000 is done with it: at once where the G1000
+lets the load still running be cancelled, else after 3 minutes at most;
 should that fail too, the MFD says to save the route in SkyDemon again,
 which tries anew, even unchanged; until then the EFB app offers
 [Send to avionics](#other-avionics) for it, which sends it as MSFS's own
@@ -405,8 +400,10 @@ flight plan catalog and choose **Menu → Import → SKYDEMON**. If it isn't
 listed, restart the GTN: some versions read the folder only when they start.
 The plan has no altitudes: the GTN's format has none. When it runs as
 administrator, SkyDemonConnect doesn't write into a folder another user
-could have redirected, see [SECURITY.md](../SECURITY.md), and the log
-says so (`route: GTN flight plan: not written as administrator`).
+could have redirected, see
+[SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-skydemonconnect-exposes),
+and the log says so (`route: GTN flight plan: not written as
+administrator`).
 
 Each of SkyDemon's aerodromes becomes the sim's airport within 1 NM, as
 for the G1000: the nearest one whose code is only letters and digits, so
@@ -540,8 +537,13 @@ balance into the aircraft, also one with a G1000:
   the fuel as assumed litres.
 - Each payload goes onto the aircraft's station of its kind, found by their
   names: pilot, front seat, rear seats left and right, baggage. A row
-  planned as one, e.g. "Front seats" or "Rear seats", is split evenly over
-  the row's two stations. A first row, e.g. "Row 1", is the front seats,
+  planned as one, e.g. "Front seats", "Pilots", "Crew", "Seats 1 & 2",
+  "Rear seats" or "Row 2", is split evenly over the row's two stations,
+  those of the row it numbers where the aircraft numbers them too; a
+  "Front seat" beside a pilot planned apart goes onto the seat beside
+  only. Names are told by whole words, e.g. "Autopilot" isn't the pilot,
+  and a number right after a word counts, e.g. "Seat1". A first row,
+  e.g. "Row 1", is the front seats,
   "Row 1 Left" the pilot's and "Row 1 Right" the copilot's, unless the
   names have the pilot's or a front seat apart, as SkyDemon's DA40 has
   "Pilot", "Front Passenger" and "Row 1 Left": then it is the row behind
@@ -549,7 +551,9 @@ balance into the aircraft, also one with a G1000:
   aircraft.
 - A station the plan puts nothing on keeps the aircraft's own payload,
   e.g. a default copilot of 170 lb: the page lists each with its weight,
-  and so does the message after loading.
+  and so does the message after loading. A seat beside a row planned as
+  one is emptied instead, e.g. a bench's third seat for "Row 2", as the
+  row's load stands for all of it.
 
 The app then reads back what the aircraft holds and says so: some aircraft,
 e.g. with their own tablet for fuel and payload, keep theirs and take none.
@@ -782,8 +786,10 @@ The link gives SimBrief:
 - the aircraft's ICAO type, left out without one: SimBrief then asks;
 - the callsign, left out without a registration or for one over 7
   characters, which SimBrief doesn't need: you can type one in there;
-- the cruising altitude in feet, also for a flight level, and the rules,
-  VFR or IFR;
+- the cruising altitude in feet, also for a flight level;
+- the rules, VFR or IFR, as `flightrules`, which SimBrief's public
+  documentation doesn't list: whether it takes them isn't verified, so
+  check them on the page;
 - the off-block date and time, in UTC, as for VATSIM, also the next day
   past midnight UTC;
 - the same points as VATSIM's route, without its leading DCT and with
@@ -813,10 +819,10 @@ SkyDemon.
 To set it up, choose **Settings → SimBrief user…** in the tray menu and
 type your SimBrief username, or your numeric SimBrief pilot ID; the next
 click on the import uses it. SkyDemonConnect saves it alone in
-`%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`, whose first line you
-may also write yourself, e.g. with Notepad. There is no option for it, as
-for the openAIP key. Nothing else is needed: SimBrief's fetcher is public
-and takes no key.
+`%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`, which you may also
+write yourself, e.g. with Notepad, the user on its first line that isn't
+blank. There is no option for it, as for the openAIP key. Nothing else is
+needed: SimBrief's fetcher is public and takes no key.
 
 Each click asks SimBrief, at `www.simbrief.com`, for your latest plan:
 the username or pilot ID goes to SimBrief, the plan comes back. Nothing
@@ -873,19 +879,19 @@ changed, the MFD and the EFB app say to quit MSFS; a plugin of a version
 that didn't say so yet, as at the first update from one, says to restart
 MSFS instead. If MSFS still runs an older plugin once the new one is
 installed, they say to restart MSFS. A plugin from before the proof was
-of the whole answer, of a pre-release, says instead that another program
-or an older SkyDemonConnect answers, and takes no routes, until MSFS
-restarts with the new one; the log says to restart MSFS. If you quit
+of the whole answer, e.g. of a build of main, says instead that another
+program or an older SkyDemonConnect answers, and takes no routes, until
+MSFS restarts with the new one; the log says to restart MSFS. If you quit
 SkyDemonConnect while MSFS runs, or the update fails 10 times (the log
 says so), the update waits until SkyDemonConnect next runs and MSFS is
 closed or closes.
 
 A plugin of a newer SkyDemonConnect, e.g. of another copy sharing the
 packages folder, is left alone: a pre-release, e.g. `v1.3.0-rc.1`, is
-older than its release, and a development build after a release newer
-than it. The log says so and what to do, and the MFD and the EFB app
+older than its release, and a build of main after a release newer than
+it. The log says so and what to do, and the MFD and the EFB app
 don't ask to restart MSFS. Of the same version, this copy's files replace
-others, e.g. damaged ones, or another development build's of that version.
+others, e.g. damaged ones, or another build's of that version.
 A build without a version, e.g. of a clone without its tags, replaces any
 plugin whose files differ, also a newer one.
 
