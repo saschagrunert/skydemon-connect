@@ -2013,6 +2013,278 @@ test("the next route away from its start isn't loaded by itself", async () => {
   assert.match(g.scope.screen.textContent, /starts 6 NM away/);
 });
 
+test("a route saved before the flight loads by itself once the aircraft is at its start", async () => {
+  // As the flight starts, the sim may still have the aircraft where it
+  // was before, e.g. at the last flight's airport.
+  const net = {};
+  const g = await g1000(
+    Object.assign({}, AT_START, {
+      "PLANE LATITUDE": 34,
+      "PLANE LONGITUDE": -118,
+    }),
+    { net },
+  );
+  const asked = [];
+  g.p.ask = (route) => asked.push(route.id);
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, []);
+  assert.match(g.scope.screen.textContent, /starts \d+ NM away/);
+  // Said once, logged once, with where the sim had the aircraft.
+  g.scope.screen.textContent = "";
+  await g.p.pollOnce();
+  assert.equal(g.scope.screen.textContent, "");
+  assert.deepEqual(
+    g.scope.logged.log.filter((l) => l.includes("not offered")),
+    [
+      "[SkyDemonConnect] EDAA-EDBB: saved before the flight, not offered," +
+        " the aircraft at 34.0000, -118.0000 on the ground, 0 kt",
+    ],
+  );
+
+  // Rolling at its start as for a takeoff: not loaded.
+  Object.assign(g.sim, {
+    "GROUND VELOCITY": 40,
+    "PLANE LATITUDE": 50,
+    "PLANE LONGITUDE": 7,
+  });
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, []);
+  // Slow there.
+  g.sim["GROUND VELOCITY"] = 5;
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  // Once, also when saved again unchanged, as one loaded at its start.
+  await g.p.pollOnce();
+  await g.p.loads;
+  net.fetch = () =>
+    Promise.resolve(answer(Object.assign({}, LOAD_ROUTE, { savedAt: 2 })));
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  assert.deepEqual(asked, []);
+});
+
+test("a route saved before the flight isn't loaded by itself once the aircraft has flown", async () => {
+  // Started elsewhere, flown to its start, landed there.
+  const net = {};
+  const g = await g1000(Object.assign({}, AT_START, { "PLANE LONGITUDE": 6 }), {
+    net,
+  });
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await g.p.pollOnce();
+  Object.assign(g.sim, { "SIM ON GROUND": 0, "GROUND VELOCITY": 100 });
+  await g.p.pollOnce();
+  g.sim["PLANE LONGITUDE"] = 6.5;
+  await g.p.pollOnce();
+  g.sim["PLANE LONGITUDE"] = 6.9;
+  await g.p.pollOnce();
+  const flown = () =>
+    g.scope.logged.log.filter((l) => l.includes("as flown since")).length;
+  assert.equal(flown(), 1);
+  Object.assign(g.sim, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 60,
+    "PLANE LONGITUDE": 7,
+  });
+  await g.p.pollOnce();
+  g.sim["GROUND VELOCITY"] = 5;
+  await g.p.pollOnce();
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, []);
+  assert.equal(flown(), 1);
+
+  // A new flight, at its start, though the sim had the aircraft
+  // elsewhere at first: loaded.
+  g.p.newFlight();
+  g.p.ownLoaded = Promise.resolve();
+  g.sim["PLANE LONGITUDE"] = 6;
+  await g.p.pollOnce();
+  g.sim["PLANE LONGITUDE"] = 7;
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+
+  // Started in the air, flying north, touching and going at its start,
+  // then stopping there.
+  const air = await g1000(
+    { "SIM ON GROUND": 0, "GROUND VELOCITY": 100, "PLANE LONGITUDE": 7 },
+    { net },
+  );
+  air.sim["PLANE LATITUDE"] = 49.9;
+  await air.p.pollOnce();
+  air.sim["PLANE LATITUDE"] = 49.95;
+  await air.p.pollOnce();
+  Object.assign(air.sim, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 60,
+    "PLANE LATITUDE": 50,
+  });
+  await air.p.pollOnce();
+  air.sim["GROUND VELOCITY"] = 0;
+  await air.p.pollOnce();
+  await air.p.loads;
+  assert.deepEqual(air.inserted, []);
+});
+
+test("a state from before the flight, in the air, frozen, isn't taken for flown by the plugin", async () => {
+  // As the flight starts, the sim has the aircraft at 0°/0°, then where
+  // the last flight was left in the air, not moving, then at its start.
+  const net = {};
+  const g = await g1000(
+    {
+      "SIM ON GROUND": 0,
+      "GROUND VELOCITY": 120,
+      "PLANE LATITUDE": 0,
+      "PLANE LONGITUDE": 0,
+    },
+    { net },
+  );
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await g.p.pollOnce();
+  Object.assign(g.sim, { "PLANE LATITUDE": 34, "PLANE LONGITUDE": -118 });
+  await g.p.pollOnce();
+  await g.p.pollOnce();
+  assert.match(g.scope.screen.textContent, /starts \d+ NM away/);
+  Object.assign(g.sim, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 0,
+    "PLANE LATITUDE": 50,
+    "PLANE LONGITUDE": 7,
+  });
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+});
+
+test("a flight while SkyDemonConnect didn't answer counts for the plugin, a route waiting for its start not loaded after it", async () => {
+  const net = {};
+  const g = await g1000(Object.assign({}, AT_START, { "PLANE LONGITUDE": 6 }), {
+    net,
+  });
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await g.p.pollOnce();
+  net.fetch = () => Promise.reject(new Error("down"));
+  Object.assign(g.sim, { "SIM ON GROUND": 0, "GROUND VELOCITY": 100 });
+  await g.p.pollOnce();
+  g.sim["PLANE LONGITUDE"] = 6.5;
+  await g.p.pollOnce();
+  Object.assign(g.sim, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 0,
+    "PLANE LONGITUDE": 7,
+  });
+  await g.p.pollOnce();
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await g.p.pollOnce();
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, []);
+});
+
+test("a route loaded by itself at its start takes over from a dialog still open", async () => {
+  const net = {};
+  const { dialog, views } = messageDialog();
+  const g = await g1000(Object.assign({}, AT_START, { "PLANE LONGITUDE": 6 }), {
+    net,
+    views,
+  });
+  // One saved during the flight is asked about.
+  const during = Object.assign({}, LOAD_ROUTE, {
+    id: "a",
+    savedAt: Date.now() + 1000,
+  });
+  net.fetch = () => Promise.resolve(answer(during));
+  await g.p.pollOnce();
+  assert.equal(dialog.accepts.length, 1);
+  // A newer one saved before the flight, loaded once at its start.
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await g.p.pollOnce();
+  g.sim["PLANE LONGITUDE"] = 7;
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  // LOAD in the dialog loads nothing.
+  dialog.accepts[0](null, true);
+  await g.p.loads;
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+});
+
+test("a route waits for the aircraft's position, none at 0°/0°", async () => {
+  const net = {};
+  const g = await g1000(
+    Object.assign({}, AT_START, {
+      "PLANE LATITUDE": 0,
+      "PLANE LONGITUDE": 0,
+    }),
+    { net },
+  );
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await g.p.pollOnce();
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, []);
+  assert.equal(g.scope.screen.textContent, "");
+  const waited = g.scope.logged.log.filter((l) => l.includes("no position"));
+  assert.equal(waited.length, 1);
+  g.sim["PLANE LATITUDE"] = 50;
+  g.sim["PLANE LONGITUDE"] = 7;
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+
+  // One saved during the flight, the aircraft then in flight: asked
+  // about once.
+  const during = await g1000(
+    { "PLANE LATITUDE": 0, "PLANE LONGITUDE": 0 },
+    { net },
+  );
+  const asked = [];
+  during.p.ask = (route) => asked.push(route.id);
+  const now = Object.assign({}, LOAD_ROUTE, { savedAt: Date.now() + 1000 });
+  net.fetch = () => Promise.resolve(answer(now));
+  await during.p.pollOnce();
+  assert.deepEqual(asked, []);
+  during.sim["PLANE LATITUDE"] = 50;
+  during.sim["PLANE LONGITUDE"] = 7;
+  await during.p.pollOnce();
+  await during.p.pollOnce();
+  assert.deepEqual(asked, ["r"]);
+
+  // Without savedAt, as from an older SkyDemonConnect, the first route
+  // of the flight is still taken as saved before it, a later one not.
+  const unsaved = Object.assign({}, LOAD_ROUTE);
+  delete unsaved.savedAt;
+  const old = await g1000(
+    { "SIM ON GROUND": 1, "PLANE LATITUDE": 0, "PLANE LONGITUDE": 0 },
+    { net },
+  );
+  old.p.ask = (route) => asked.push(route.id);
+  net.fetch = () => Promise.resolve(answer(unsaved));
+  await old.p.pollOnce();
+  old.sim["PLANE LATITUDE"] = 50;
+  old.sim["PLANE LONGITUDE"] = 6;
+  await old.p.pollOnce();
+  assert.deepEqual(asked, ["r"]);
+  assert.match(old.scope.screen.textContent, /starts 39 NM away/);
+  const later = Object.assign({}, unsaved, { id: "later" });
+  net.fetch = () => Promise.resolve(answer(later));
+  old.sim["PLANE LATITUDE"] = 0;
+  old.sim["PLANE LONGITUDE"] = 0;
+  await old.p.pollOnce();
+  old.sim["PLANE LATITUDE"] = 50;
+  old.sim["PLANE LONGITUDE"] = 6;
+  await old.p.pollOnce();
+  assert.deepEqual(asked, ["r", "later"]);
+});
+
 test("ownSettled: notes the plan the G1000 loaded, for its flight only", async () => {
   const { scope, p, fms } = await g1000(AT_START, { timers: [8000] });
   fms.legs.push({ leg: { type: 1, fixIcao: "AED    EDDP " } });

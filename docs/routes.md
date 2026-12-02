@@ -28,9 +28,9 @@ With the G1000 (the [G3000](#the-g3000) and the
 [G3X Touch](#the-g3x-touch) alike):
 
 1. Save the route in SkyDemon on this PC.
-2. Start the flight in MSFS. On the ground within 5 NM of the route's
-   start, the G1000 loads the route by itself, unless another flight
-   plan is loaded: then the MFD asks.
+2. Start the flight in MSFS. On the ground, below 30 kt, within 5 NM of
+   the route's start, the G1000 loads the route by itself, unless another
+   flight plan is loaded: then the MFD asks.
 3. Elsewhere and in flight, the MFD asks about a route saved during the
    flight: **LOAD** it, or **KEEP** the flight plan.
 
@@ -164,14 +164,14 @@ in any aircraft with Working Title's G1000 NXi, both the MSFS 2024 one and
 the one carried over from MSFS 2020, e.g. in the COWS DA40 or the Carenado
 C182T:
 
-- **On the ground** within 5 NM of the route's start, the route replaces the
-  G1000's flight plan right away: once the G1000 has loaded the EFB's flight
-  plan, usually about 10 seconds after the flight has started, or as soon as
-  you save it, if the flight plan is empty, the one the G1000 loaded from
-  the EFB or one SkyDemonConnect loaded. Any other, e.g. one typed in or
-  loaded by another tool such as Navigraph's plugin, makes the MFD ask
-  first, as below. A plan loaded as the flight starts, before the G1000's
-  own load has settled, counts as the G1000's own.
+- **On the ground**, taxiing or stopped (below 30 kt), within 5 NM of the
+  route's start, the route replaces the G1000's flight plan right away: once
+  the G1000 has loaded the EFB's flight plan, usually about 10 seconds after
+  the flight has started, or as soon as you save it, if the flight plan is
+  empty, the one the G1000 loaded from the EFB or one SkyDemonConnect loaded.
+  Any other, e.g. one typed in or loaded by another tool such as Navigraph's
+  plugin, makes the MFD ask first, as below. A plan loaded as the flight
+  starts, before the G1000's own load has settled, counts as the G1000's own.
 - **Elsewhere and in flight**, a route saved during the flight makes the MFD
   ask first: **LOAD** replaces the active flight plan, **KEEP** leaves it, and
   either way the route isn't offered again until it is saved with changes to
@@ -179,7 +179,12 @@ C182T:
   doesn't. In flight the G1000 then flies to the nearest leg. A route saved
   before the flight, likely one for another day, is only loaded at its
   start: elsewhere the MFD says once how far away its start is, and saving
-  it again, even unchanged, offers it.
+  it again, even unchanged, offers it. Should the aircraft get to its start
+  on the ground before it has flown in this flight, as when MSFS had it
+  elsewhere at first, it loads by itself then; once it has flown (in the
+  air at 30 kt or more), landing there doesn't load it.
+- Until MSFS has the aircraft's position, which it gives as 0°/0° while it
+  still places the aircraft, a new route waits for it.
 
 The MFD names a route by its departure and destination, e.g. `EDDP-EDDF`,
 where the sim has both airports, else by its file's name, as the EFB app
@@ -603,17 +608,26 @@ route to the avionics as the button **Send to Avionics** of MSFS's own EFB
 does, without the tap, to all of the aircraft's avionics that take routes
 from the EFB:
 
-- **On the ground** within 5 NM of the route's start it sends it right away,
-  15 seconds after the flight has started, or as soon as you save it. Should
-  SkyDemonConnect start only during the flight, the app waits about half a
-  minute, until a route plugin would have asked as well. Should the sim
-  not find the route's airports yet, e.g. as it still loads, the app sends
-  it once they are found, looking again after 30 seconds, then twice as
-  long each time, up to 5 minutes. A route found only once the aircraft
-  has left its start, or a new flight has started, isn't sent by itself.
+- **On the ground**, taxiing or stopped (below 30 kt), within 5 NM of the
+  route's start it sends it right away, 15 seconds after the flight has
+  started, or as soon as you save it. Should SkyDemonConnect start only during
+  the flight, the app waits about half a minute, until a route plugin would
+  have asked as well. Should the sim not find the route's airports yet, e.g.
+  as it still loads, the app sends it once they are found, looking again after
+  30 seconds, then twice as long each time, up to 5 minutes. A route found
+  only once the aircraft has left its start, or a new flight has started,
+  isn't sent by itself.
 - **Elsewhere and in flight**, a route saved during the flight brings a
   notification; open the app and tap **Send to avionics**. It also sends a
-  route saved before the flight, which is only sent by itself at its start.
+  route saved before the flight, which is only sent by itself at its start:
+  the page says how far away that is, as the aircraft moves, and saving it
+  again, even unchanged, offers it as one saved during the flight. Should
+  the aircraft get to a route's start on the ground before it has flown in
+  this flight, as when MSFS had it elsewhere at first, the app sends the
+  route by itself then; once it has flown (in the air at 30 kt or more),
+  landing there doesn't send it, as the page says.
+- Until MSFS has the aircraft's position, which it gives as 0°/0° while it
+  still places the aircraft, the app waits for it, and the page says so.
 
 The page says whether and when the route was sent, with a green dot; **Send
 again** sends it once more, e.g. after the flight plan was changed in the

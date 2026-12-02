@@ -56,20 +56,102 @@
     return SimVar.GetSimVarValue("SIM ON GROUND", "bool") !== 0;
   }
 
-  /** How far the aircraft is from the start of a route, in meters. */
-  function distanceFromStart(route) {
-    const start = route.points[0];
-    return distanceM(
-      SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"),
-      SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"),
-      start.lat,
-      start.lon,
+  /**
+   * Whether the sim has the aircraft's position: on the globe, and not at
+   * 0°/0°, see NULL_ISLAND_DEG. Without, how far away a route starts
+   * says nothing.
+   */
+  function positionKnown() {
+    const lat = Math.abs(SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"));
+    const lon = Math.abs(SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"));
+    // NaN fails every comparison: asked for what is valid.
+    return (
+      lat <= 90 &&
+      lon <= 180 &&
+      (lat >= NULL_ISLAND_DEG || lon >= NULL_ISLAND_DEG)
     );
   }
 
-  /** Whether the aircraft is on the ground near the start of a route. */
+  /** How far the aircraft is from the start of a route, in meters. */
+  function distanceFromStart(route) {
+    const start = route.points[0];
+    const at = planePosition();
+    return distanceM(at.lat, at.lon, start.lat, start.lon);
+  }
+
+  function groundSpeedKt() {
+    return SimVar.GetSimVarValue("GROUND VELOCITY", "knots");
+  }
+
+  /**
+   * Whether the aircraft flies: off the ground at TAXI_KT or more, as
+   * SkyDemonConnect's flight has it.
+   */
+  function flying() {
+    return !onGround() && groundSpeedKt() >= TAXI_KT;
+  }
+
+  /** Nothing seen of a flight yet: see flightSeen. */
+  function notFlown() {
+    return { flew: false, at: null };
+  }
+
+  /**
+   * What was seen of the flight, seen as before, with the aircraft as it
+   * is now: { flew, at }, at where it flies, see flying, null where it
+   * doesn't or without its position. It flew once it flies at two looks
+   * in a row, moved between them: the sim may still have a state from
+   * before the flight as it starts, in the air, but that doesn't move.
+   */
+  function flightSeen(seen) {
+    const at = flying() && positionKnown() ? planePosition() : null;
+    const before = seen.at;
+    return {
+      flew:
+        seen.flew ||
+        (!!before && !!at && (at.lat !== before.lat || at.lon !== before.lon)),
+      at,
+    };
+  }
+
+  /** The aircraft's position, { lat, lon }. */
+  function planePosition() {
+    return {
+      lat: SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"),
+      lon: SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"),
+    };
+  }
+
+  /** Whether the aircraft is within NEAR_START_M of a route's start. */
+  function nearStart(route) {
+    return distanceFromStart(route) <= NEAR_START_M;
+  }
+
+  /**
+   * Whether the aircraft is on the ground near the start of a route,
+   * slower than TAXI_KT: not on a takeoff or landing run, nor touching
+   * and going.
+   */
   function atStart(route) {
-    return onGround() && distanceFromStart(route) <= NEAR_START_M;
+    return onGround() && groundSpeedKt() < TAXI_KT && nearStart(route);
+  }
+
+  /**
+   * Where the sim has the aircraft, for the log: its position, whether on
+   * the ground, and its ground speed.
+   */
+  function whereText() {
+    const at = (name) =>
+      Number(SimVar.GetSimVarValue(name, "degrees")).toFixed(4);
+    return (
+      "at " +
+      at("PLANE LATITUDE") +
+      ", " +
+      at("PLANE LONGITUDE") +
+      (onGround() ? " on the ground, " : " in the air, ") +
+      Math.round(groundSpeedKt()) +
+      " kt"
+    );
   }
 
   /**

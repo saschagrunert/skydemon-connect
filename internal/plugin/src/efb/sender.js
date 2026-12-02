@@ -52,6 +52,14 @@
       // tells without savedAt.
       this.startedAt = Date.now();
       this.first = true;
+      // waiting: the newest route, offered, waits for the aircraft's
+      // position, or, start, for the aircraft at its start, or, saved
+      // before the flight, for its next save, { first, position, start,
+      // savedBefore }, first as offer had it; null when it doesn't: see
+      // recheck. seen: whether the aircraft has flown in this flight, see
+      // flightSeen, which ends a wait for its start.
+      this.waiting = null;
+      this.seen = notFlown();
       // avionics is the name of the avionics whose route plugin loads the
       // routes, e.g. the G1000, false without.
       this.avionics = false;

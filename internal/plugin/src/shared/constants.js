@@ -52,4 +52,14 @@
   // On the ground this close to its start, a route is loaded, or sent,
   // without asking.
   const NEAR_START_M = 5 * METERS_PER_NM;
+  // The sim reports an aircraft without a position, e.g. one still being
+  // placed as a flight starts, at 0°/0°: closer than this to it in both is
+  // none, as position.NullIsland has it, which contract_internal_test.go
+  // checks.
+  const NULL_ISLAND_DEG = 1e-4;
+  // Below this ground speed an aircraft on the ground taxis or stands,
+  // rather than taking off, landing or touching and going, and from it
+  // one off the ground flies, rather than being set down as a flight
+  // starts: position.TaxiKnots, as contract_internal_test.go checks.
+  const TAXI_KT = 30;
   // ---- end shared: constants ----

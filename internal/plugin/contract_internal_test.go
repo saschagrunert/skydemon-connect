@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"maps"
+	"math"
 	"os"
 	"reflect"
 	"regexp"
@@ -249,6 +250,47 @@ func TestNearStartAsServer(t *testing.T) {
 	for _, path := range []string{routeScript, efbScript} {
 		if !strings.Contains(script(t, path), want) {
 			t.Errorf("%s: no %s", path, want)
+		}
+	}
+}
+
+// nullIslandRE finds the scripts' NULL_ISLAND_DEG, in degrees.
+var nullIslandRE = regexp.MustCompile(`(?m)^\s*const NULL_ISLAND_DEG = ([\d.e-]+);$`)
+
+// Both scripts take a position at 0°/0° for none as position.NullIsland
+// does, which SkyDemonConnect's feed ends a flight at: closer to it than
+// NULL_ISLAND_DEG in both, the comparison positionKnown makes.
+func TestNullIslandAsGo(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{routeScript, efbScript} {
+		match := nullIslandRE.FindStringSubmatch(script(t, path))
+		if match == nil {
+			t.Fatalf("%s: no NULL_ISLAND_DEG", path)
+		}
+
+		deg, err := strconv.ParseFloat(match[1], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		below := math.Nextafter(deg, 0)
+		if !position.NullIsland(below, -below) || position.NullIsland(deg, 0) ||
+			position.NullIsland(0, -deg) {
+			t.Errorf("%s: NULL_ISLAND_DEG %v, not position.NullIsland's", path, deg)
+		}
+	}
+}
+
+// Both scripts take an aircraft for flying, and one on the ground for at
+// a route's start, by position.TaxiKnots, as SkyDemonConnect's flight
+// and the route server do.
+func TestTaxiAsGo(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{routeScript, efbScript} {
+		if got := number(t, path, "TAXI_KT"); got != position.TaxiKnots {
+			t.Errorf("%s: TAXI_KT %d, position.TaxiKnots %d", path, got, position.TaxiKnots)
 		}
 	}
 }

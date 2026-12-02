@@ -80,6 +80,16 @@
   // On the ground this close to its start, a route is loaded, or sent,
   // without asking.
   const NEAR_START_M = 5 * METERS_PER_NM;
+  // The sim reports an aircraft without a position, e.g. one still being
+  // placed as a flight starts, at 0°/0°: closer than this to it in both is
+  // none, as position.NullIsland has it, which contract_internal_test.go
+  // checks.
+  const NULL_ISLAND_DEG = 1e-4;
+  // Below this ground speed an aircraft on the ground taxis or stands,
+  // rather than taking off, landing or touching and going, and from it
+  // one off the ground flies, rather than being set down as a flight
+  // starts: position.TaxiKnots, as contract_internal_test.go checks.
+  const TAXI_KT = 30;
   // ---- end shared: constants ----
 
   const ROUTE_URL =
@@ -1026,20 +1036,102 @@
     return SimVar.GetSimVarValue("SIM ON GROUND", "bool") !== 0;
   }
 
-  /** How far the aircraft is from the start of a route, in meters. */
-  function distanceFromStart(route) {
-    const start = route.points[0];
-    return distanceM(
-      SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"),
-      SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"),
-      start.lat,
-      start.lon,
+  /**
+   * Whether the sim has the aircraft's position: on the globe, and not at
+   * 0°/0°, see NULL_ISLAND_DEG. Without, how far away a route starts
+   * says nothing.
+   */
+  function positionKnown() {
+    const lat = Math.abs(SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"));
+    const lon = Math.abs(SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"));
+    // NaN fails every comparison: asked for what is valid.
+    return (
+      lat <= 90 &&
+      lon <= 180 &&
+      (lat >= NULL_ISLAND_DEG || lon >= NULL_ISLAND_DEG)
     );
   }
 
-  /** Whether the aircraft is on the ground near the start of a route. */
+  /** How far the aircraft is from the start of a route, in meters. */
+  function distanceFromStart(route) {
+    const start = route.points[0];
+    const at = planePosition();
+    return distanceM(at.lat, at.lon, start.lat, start.lon);
+  }
+
+  function groundSpeedKt() {
+    return SimVar.GetSimVarValue("GROUND VELOCITY", "knots");
+  }
+
+  /**
+   * Whether the aircraft flies: off the ground at TAXI_KT or more, as
+   * SkyDemonConnect's flight has it.
+   */
+  function flying() {
+    return !onGround() && groundSpeedKt() >= TAXI_KT;
+  }
+
+  /** Nothing seen of a flight yet: see flightSeen. */
+  function notFlown() {
+    return { flew: false, at: null };
+  }
+
+  /**
+   * What was seen of the flight, seen as before, with the aircraft as it
+   * is now: { flew, at }, at where it flies, see flying, null where it
+   * doesn't or without its position. It flew once it flies at two looks
+   * in a row, moved between them: the sim may still have a state from
+   * before the flight as it starts, in the air, but that doesn't move.
+   */
+  function flightSeen(seen) {
+    const at = flying() && positionKnown() ? planePosition() : null;
+    const before = seen.at;
+    return {
+      flew:
+        seen.flew ||
+        (!!before && !!at && (at.lat !== before.lat || at.lon !== before.lon)),
+      at,
+    };
+  }
+
+  /** The aircraft's position, { lat, lon }. */
+  function planePosition() {
+    return {
+      lat: SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"),
+      lon: SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"),
+    };
+  }
+
+  /** Whether the aircraft is within NEAR_START_M of a route's start. */
+  function nearStart(route) {
+    return distanceFromStart(route) <= NEAR_START_M;
+  }
+
+  /**
+   * Whether the aircraft is on the ground near the start of a route,
+   * slower than TAXI_KT: not on a takeoff or landing run, nor touching
+   * and going.
+   */
   function atStart(route) {
-    return onGround() && distanceFromStart(route) <= NEAR_START_M;
+    return onGround() && groundSpeedKt() < TAXI_KT && nearStart(route);
+  }
+
+  /**
+   * Where the sim has the aircraft, for the log: its position, whether on
+   * the ground, and its ground speed.
+   */
+  function whereText() {
+    const at = (name) =>
+      Number(SimVar.GetSimVarValue(name, "degrees")).toFixed(4);
+    return (
+      "at " +
+      at("PLANE LATITUDE") +
+      ", " +
+      at("PLANE LONGITUDE") +
+      (onGround() ? " on the ground, " : " in the air, ") +
+      Math.round(groundSpeedKt()) +
+      " kt"
+    );
   }
 
   /**
@@ -2349,6 +2441,13 @@
       // without savedAt.
       this.startedAt = Date.now();
       this.first = true;
+      // waiting: the route last offered waits for the aircraft's position,
+      // or, forStart, for the aircraft at its start, { first, forStart },
+      // first as offer had it; null when it doesn't: see recheck. seen:
+      // whether the aircraft has flown in this flight, see flightSeen,
+      // which ends such a wait for its start.
+      this.waiting = null;
+      this.seen = notFlown();
       // failures counts the requests in a row SkyDemonConnect didn't
       // answer, toldDown is what the MFD said of it, "" for nothing.
       this.failures = 0;
@@ -2592,6 +2691,7 @@
       this.startedAt = Date.now();
       this.first = true;
       this.lastId = null;
+      this.seen = notFlown();
       this.retried = null;
       this.failedSave = null;
       this.confirmed = null;
@@ -2698,6 +2798,9 @@
         return POLL_MS;
       }
       const flight = this.flight;
+      // Also while SkyDemonConnect doesn't answer: a route waiting for its
+      // start isn't loaded once it answers again after a landing there.
+      this.seen = flightSeen(this.seen);
       const asked = await askServer(this.pollUrl());
       if (!asked.resp) {
         this.down(asked.e, asked.text);
@@ -2730,10 +2833,14 @@
       }
       const first = this.first;
       this.first = false;
-      if (route && this.isNew(route)) {
-        this.lastId = route.id;
+      if (route) {
         try {
-          await this.offer(route, first);
+          if (this.isNew(route)) {
+            this.lastId = route.id;
+            await this.offer(route, first);
+          } else {
+            await this.recheck(route);
+          }
         } catch (e) {
           // Not SkyDemonConnect's fault: say so, and ask again.
           this.pending = null;
@@ -2833,11 +2940,15 @@
     /**
      * Loads a new route near its start on the ground, unless the flight
      * plan is another's, see foreignPlan. Elsewhere it asks first, unless
-     * the route was saved before the flight: see savedBefore.
+     * the route was saved before the flight: see savedBefore. Without the
+     * aircraft's position yet, it waits for it; until the aircraft has
+     * flown, one saved before the flight waits for it at its start, as
+     * the position the sim had at first may be one from before the
+     * flight: see recheck.
      */
     async offer(route, first) {
       const flight = this.flight;
-      const fromStart = distanceFromStart(route);
+      this.waiting = null;
 
       // LOAD was chosen for it before its load failed.
       const confirmed = this.confirmed === saveOf(route).key;
@@ -2848,12 +2959,16 @@
         return;
       }
 
+      if (!positionKnown()) {
+        // E.g. as the flight is still being placed.
+        this.decided(route, "not offered yet, no position");
+        this.waiting = { first, forStart: false };
+        return;
+      }
+
       if (atStart(route)) {
-        // A dialog still open for an older route then loads nothing. Not
-        // waited for: the G1000 keeps asking meanwhile, which tells the
-        // EFB app that it loads the routes.
-        this.pending = null;
-        this.load(route, true);
+        this.decided(route, "loaded by itself, at its start");
+        this.loadAtStart(route);
         return;
       }
 
@@ -2878,16 +2993,72 @@
           return;
         }
         // Saved before this flight: likely one for another day.
+        this.decided(route, "saved before the flight, not offered");
+        this.waiting = { first, forStart: true };
         message(
           name +
             " starts " +
-            Math.round(fromStart / METERS_PER_NM) +
+            Math.round(distanceFromStart(route) / METERS_PER_NM) +
             " NM away: save it again in SkyDemon",
         );
         return;
       }
 
+      this.decided(route, "asked about");
       this.ask(route);
+    }
+
+    /** Loads route by itself, the aircraft at its start. */
+    loadAtStart(route) {
+      // A dialog still open for an older route then loads nothing. Not
+      // waited for: the G1000 keeps asking meanwhile, which tells the EFB
+      // app that it loads the routes.
+      this.pending = null;
+      this.load(route, true);
+    }
+
+    /**
+     * Takes the route last offered again, with each answer that still
+     * has it, while it waits, see offer: offered once the sim has the
+     * aircraft's position; one saved before the flight, whose distance
+     * the MFD said once, loaded by itself once the aircraft is on the
+     * ground at its start, unless it has flown since, which ends the
+     * wait.
+     */
+    async recheck(route) {
+      const w = this.waiting;
+      if (!w || !positionKnown()) {
+        return;
+      }
+      if (!w.forStart) {
+        await this.offer(route, w.first);
+      } else if (this.seen.flew) {
+        // It would load as the aircraft lands at its start.
+        this.waiting = null;
+        this.decided(
+          route,
+          "not loaded by itself at its start, as flown since",
+        );
+      } else if (atStart(route)) {
+        this.waiting = null;
+        this.decided(route, "loaded by itself, at its start now");
+        // As loaded at its start at first: saved again unchanged, it
+        // isn't loaded again.
+        this.failedSave = null;
+        this.loadAtStart(route);
+      }
+    }
+
+    /** Logs what was decided for route, with where the aircraft is. */
+    decided(route, what) {
+      console.log(
+        "[SkyDemonConnect] " +
+          this.nameOf(route) +
+          ": " +
+          what +
+          ", the aircraft " +
+          whereText(),
+      );
     }
 
     /** Asks whether to load route, which replaces the active flight plan. */
