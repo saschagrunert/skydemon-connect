@@ -47,6 +47,40 @@ func TestReadAppFile(t *testing.T) {
 	}
 }
 
+// A file Notepad saved as UTF-16, little or big endian, or as ANSI, which
+// isn't UTF-8, reads as its text.
+func TestReadAppFileEncodings(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "user.txt")
+
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"UTF-8", []byte("Jürgen\r\n"), "Jürgen\r\n"},
+		{"UTF-8 BOM", []byte("\xEF\xBB\xBFJürgen"), "Jürgen"},
+		{"UTF-16 LE", []byte("\xFF\xFEJ\x00\xFC\x00r\x00\x3D\xD8\x00\xDE"), "Jür😀"},
+		{"UTF-16 BE", []byte("\xFE\xFF\x00J\x00\xFC\x00r\x00"), "Jür"},
+		{"UTF-16 odd byte", []byte("\xFF\xFEJ\x00r"), "J"},
+		// Without a byte order mark, told by where its NULs are.
+		{"UTF-16 LE, no BOM", []byte("k\x00e\x00y\x00\r\x00\n\x00"), "key\r\n"},
+		{"UTF-16 BE, no BOM", []byte("\x00k\x00\xFC\x00y"), "k\u00FCy"},
+		{"Windows-1252", []byte("J\xFCrgen \x80"), "Jürgen €"},
+	} {
+		err := os.WriteFile(path, tc.data, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := readAppFile(path)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: %q, %v, want %q", tc.name, got, err, tc.want)
+		}
+	}
+}
+
 // The hint at Controlled folder access follows an access denied in the
 // Documents folder, and nothing else: another error, a folder elsewhere,
 // e.g. the routes set with -routes, or no Documents folder.
@@ -96,4 +130,21 @@ func readOnly(t *testing.T, dir string) {
 	}
 
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a folder, as made
+}
+
+// The first line that isn't blank, trimmed, also after blank ones.
+func TestFirstLine(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]string{
+		"":                        "",
+		" \r\n\t\r\n":             "",
+		"key\r\nnote":             "key",
+		"\r\n  key  \r\nnote\r\n": "key",
+		"\n\nkey":                 "key",
+	} {
+		if got := firstLine(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
 }

@@ -17,6 +17,9 @@ import (
 const (
 	// Mode is the permission of the files Write writes.
 	Mode = 0o644
+	// DirMode is the permission of the folders WriteMkdir makes: the
+	// user's own.
+	DirMode = 0o700
 	// replaceTries and replaceWait bound the retries of replacing a file
 	// that another program, e.g. a virus scanner or MSFS, has open.
 	replaceTries = 10
@@ -24,6 +27,10 @@ const (
 	// tempExt ends the name of a new file of Write's: the file's name, a
 	// random number and tempExt, e.g. AT.bin.gz.123.tmp.
 	tempExt = ".tmp"
+	// MaxTempSuffix is the longest a new file of Write's, or WriteNew's,
+	// adds to the file's name: "." and os.CreateTemp's random number, of
+	// up to 10 digits, and tempExt. A caller leaves room for it in a name.
+	MaxTempSuffix = len(".4294967295") + len(tempExt)
 )
 
 // ErrTooBig is a file larger than ReadAtMost reads.
@@ -34,6 +41,17 @@ var ErrTooBig = errors.New("file too large")
 // an error the new file is removed and path is left as it was. A path
 // another program has open is tried again for about a second.
 func Write(path string, data []byte) error { return write(path, data, replaceTries) }
+
+// WriteMkdir is Write, making path's folder, and those above it, first
+// if needed, see DirMode.
+func WriteMkdir(path string, data []byte) error {
+	err := os.MkdirAll(filepath.Dir(path), DirMode)
+	if err != nil {
+		return err
+	}
+
+	return Write(path, data)
+}
 
 // WriteOnce is Write without waiting for a path another program has open,
 // for a caller that tries again later by itself. A new file left open by

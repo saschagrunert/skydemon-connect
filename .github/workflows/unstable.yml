@@ -35,7 +35,7 @@ jobs:
     # e.g. a pull request from a fork whose branch is named main, so only
     # ci's runs of a push to this repository's main start it, and only
     # those where every job passed or was skipped. A fork publishes none.
-    # Not the weekly run, which runs govulncheck and the bundle only, nor
+    # Not the weekly run, which skips the lint and the exe's build, nor
     # one on demand: re-run ci's run instead.
     if: >-
       github.event.workflow_run.conclusion == 'success' &&

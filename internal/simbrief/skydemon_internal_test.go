@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -49,9 +50,9 @@ func TestFlightPlanText(t *testing.T) {
 	want := `<?xml version="1.0" encoding="utf-8"?>
 <DivelementsFlightPlanner>
   <PrimaryRoute CourseType="GreatCircle" Start="N505157.30 E0070833.88" StartType="Aerodrome" Level="3500" Rules="Vfr">
-    <RhumbLineRoute To="N503338.00 E0071029.00" ToType="Unknown" Level="3500" LevelChange="B" />
-    <RhumbLineRoute To="N504921.60 E0063811.50" ToType="RadioAid" Level="3500" LevelChange="B" />
-    <RhumbLineRoute To="N511349.30 E0063016.20" ToType="Aerodrome" Level="3500" LevelChange="B" />
+    <RhumbLineRoute To="N503338.00 E0071029.00" ToType="Unknown" Level="MSL" LevelChange="B" />
+    <RhumbLineRoute To="N504921.60 E0063811.50" ToType="RadioAid" Level="MSL" LevelChange="B" />
+    <RhumbLineRoute To="N511349.30 E0063016.20" ToType="Aerodrome" Level="MSL" LevelChange="B" />
     <ReferencedAirfields />
   </PrimaryRoute>
 </DivelementsFlightPlanner>
@@ -70,6 +71,18 @@ func TestFlightPlanText(t *testing.T) {
 
 	if got != want {
 		t.Errorf("with the aircraft\n%s", got)
+	}
+
+	// Above the transition altitude, a flight level.
+	p := testPlan(t)
+	p.LevelFt, p.FlightLevel = 7500, true
+	got = string(FlightPlan(p, nil))
+	want = strings.Replace(strings.Replace(want,
+		`  <AircraftReference Name="Diamond DA40D" Registration="D-EXXX" />`+"\n", "", 1),
+		`Level="3500"`, `Level="FL75"`, 1)
+
+	if got != want {
+		t.Errorf("at a flight level\n%s", got)
 	}
 }
 
@@ -482,12 +495,7 @@ func TestSaveNoName(t *testing.T) {
 	dir := t.TempDir()
 	p := testPlan(t)
 
-	for n := 1; n <= maxCopies; n++ {
-		name := "SimBrief EDDK-EDLN" + ext
-		if n > 1 {
-			name = fmt.Sprintf("SimBrief EDDK-EDLN (%d)%s", n, ext)
-		}
-
+	for name := range fileio.Copies("SimBrief EDDK-EDLN", ext) {
 		err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600)
 		if err != nil {
 			t.Fatal(err)
@@ -495,7 +503,7 @@ func TestSaveNoName(t *testing.T) {
 	}
 
 	_, err := Save(dir, p, nil, "")
-	if !errors.Is(err, errNoFreeName) {
+	if !errors.Is(err, fileio.ErrNoFreeName) {
 		t.Errorf("all taken: %v", err)
 	}
 

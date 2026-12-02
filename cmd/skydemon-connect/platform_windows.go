@@ -123,7 +123,7 @@ func runWith(c *config, env startEnv) int {
 
 	// Run from inside the zip, the DLL is missing and "Start with MSFS"
 	// would write a path that is gone tomorrow.
-	if insideArchive(filepath.Dir(exe)) {
+	if insideArchive(filepath.Dir(exe), tempDirs()) {
 		notStarted(tempDirText, c.auto, exe)
 
 		return exitError
@@ -320,7 +320,7 @@ func systemTray(exe string) trayEnv {
 	return trayEnv{
 		logDirs: logDirs(exe), elevated: win.SelfElevated, givesWay: givesWay,
 		recover: recoverAtStart, start: startChild, release: releaseInstance,
-		sim: simconnect.Run, routes: runRoutes, tray: tray.Run, updates: nil,
+		sim: simconnect.Run, routes: runRoutes, tray: tray.Run,
 	}
 }
 
@@ -573,6 +573,7 @@ func trayOptions(
 
 		PluginInstalled: r.pluginInstalled,
 		RoutesProblem:   r.routesProblem,
+		Warning:         r.warning,
 		Updates:         updates.items,
 		Notice:          updates.notice,
 		UpdateDue:       updates.due,

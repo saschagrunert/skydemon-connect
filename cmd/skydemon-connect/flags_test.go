@@ -191,8 +191,12 @@ func TestParseFlagsValidatesUDP(t *testing.T) {
 	}
 }
 
+// An archiver's folder counts directly in the temporary folder, as
+// Windows names it long or short, also with the exe below it.
 func TestInsideArchive(t *testing.T) {
 	t.Parallel()
+
+	temps := []string{`C:\Users\a\AppData\Local\Temp`, `C:\Users\ADMINI~1\AppData\Local\Temp\`}
 
 	for _, tc := range []struct {
 		dir  string
@@ -200,13 +204,22 @@ func TestInsideArchive(t *testing.T) {
 	}{
 		{`C:\Users\a\AppData\Local\Temp\Temp1_SkyDemonConnect-v1.0.0.zip`, true},
 		{`C:\Users\a\AppData\Local\Temp\Temp1_x.ZIP\SkyDemonConnect`, true},
-		{`C:\Users\a\AppData\Local\Temp\7zO4C1B2A3D`, true},
+		{`c:\users\A\appdata\local\temp\Temp12_x.zip`, true},
+		{`C:\Users\ADMINI~1\AppData\Local\Temp\7zO4C1B2A3D`, true},
 		{`C:\Users\a\AppData\Local\Temp\Rar$EXa1234.5678`, true},
 		{`C:\Tools\SkyDemonConnect`, false},
 		{`C:\Users\a\AppData\Local\Temp\go-build123\b001\exe`, false}, // go run
+		{`C:\Users\a\Downloads\SkyDemonConnect.zip`, false},
+		{`C:\Users\a\Downloads\Temp1_SkyDemonConnect.zip`, false},
+		{`C:\Tools\7zO4C1B2A3D`, false},
+		{`C:\Users\a\AppData\Local\Temp\backup.zip`, false},
+		{`C:\Users\a\AppData\Local\Temp\Temp_x.zip`, false},
+		{`C:\Users\a\AppData\Local\Temp\7zOtools`, false},
+		{`C:\Users\a\AppData\Local\Temp\sub\7zO4C1B2A3D`, false},
+		{`C:\Users\a\AppData\Local\Temp`, false},
 		{`/tmp/zip/skydemon`, false},
 	} {
-		if got := insideArchive(tc.dir); got != tc.want {
+		if got := insideArchive(tc.dir, temps); got != tc.want {
 			t.Errorf("insideArchive(%q) = %v", tc.dir, got)
 		}
 	}

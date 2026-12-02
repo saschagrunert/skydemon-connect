@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -237,8 +238,10 @@ func TestChangeSetting(t *testing.T) {
 		return "changed " + text, nil
 	}
 
+	l, logs := testutil.Logger()
+
 	clicked := &tray{
-		opts: Options{Log: testutil.Log(t)},
+		opts: Options{Log: l},
 		box:  func(_ uintptr, text string, _ bool) { shown = append(shown, text) },
 		input: func(_ uintptr, a *Ask) (string, bool, error) {
 			if a.Title != "Tablet" {
@@ -276,6 +279,11 @@ func TestChangeSetting(t *testing.T) {
 
 	if want := []string{"No browser."}; !slices.Equal(shown, want) {
 		t.Errorf("shown %q, want %q", shown, want)
+	}
+
+	// What the box shows is logged too.
+	if want := "tray: Send to a tablet…: no browser\n"; !strings.HasSuffix(logs.String(), want) {
+		t.Errorf("log %q, want %q", logs, want)
 	}
 }
 
@@ -710,12 +718,26 @@ func TestTrayClickWhileModal(t *testing.T) {
 	}
 }
 
+// runOnce lets TestRun run Run once per process, which is all Run can:
+// with -count=2, the second run is skipped.
+//
+//nolint:gochecknoglobals // once per process, as Run
+var runOnce sync.Once
+
 // Run creates the window and icons and shows the icon (on a runner without
 // a desktop, Shell_NotifyIcon fails silently). When Windows ends the
 // session, the tray lets it, calls SessionEnd once and returns. Run can
 // only run once per process, so this is the one test of it.
 func TestRun(t *testing.T) {
 	t.Parallel()
+
+	first := false
+
+	runOnce.Do(func() { first = true })
+
+	if !first {
+		t.Skip("Run runs once per process, and ran in this one")
+	}
 
 	findWindow, sendMessage := user32.NewProc("FindWindowW"), user32.NewProc("SendMessageW")
 	class := win.UTF16Ptr(className)
@@ -1350,6 +1372,47 @@ func TestRoutesProblemBalloon(t *testing.T) {
 
 	if got := shell.take(); got != "" {
 		t.Errorf("said twice: %q", got)
+	}
+}
+
+// A tick shows one balloon at most: a warning and the routes' problem,
+// each told once, show one after the other, neither in the other's place.
+func TestTickOneBalloon(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	// once returns text the first time it is asked, "" after.
+	once := func(text string) func() string {
+		var told atomic.Bool
+
+		return func() string {
+			if told.Swap(true) {
+				return ""
+			}
+
+			return text
+		}
+	}
+
+	trayIcon.opts.Warning = once("The GTN's flight plan was made by another user.")
+	trayIcon.opts.RoutesProblem = once("Another program uses port 49080.")
+
+	trayIcon.refresh()
+	shell.take()
+
+	for _, want := range []string{warningTitle, routesProblemTitle, ""} {
+		trayIcon.tick()
+
+		got, title := shell.take(), syscall.UTF16ToString(trayIcon.nid.InfoTitle[:])
+
+		switch {
+		case want == "" && got != "":
+			t.Errorf("a third balloon: %q", got)
+		case want != "" && (got != "modify balloon" || title != want):
+			t.Errorf("calls %q, balloon %q, want %q", got, title, want)
+		}
 	}
 }
 

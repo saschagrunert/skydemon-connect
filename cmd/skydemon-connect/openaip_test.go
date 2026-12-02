@@ -43,6 +43,8 @@ func TestOpenAIPKey(t *testing.T) {
 		{"environment", " " + testOpenAIPKey + "\n", "other", false, testOpenAIPKey, openAIPKeyEnv, false},
 		{"file", "", "\ufeff" + testOpenAIPKey + "\r\n", false, testOpenAIPKey, openAIPKeyFile, false},
 		{"empty file", "", "\r\n", false, "", "", false},
+		{"lines below", "", testOpenAIPKey + "\r\nfrom openaip.net\r\n", false, testOpenAIPKey, openAIPKeyFile, false},
+		{"empty first line", "", " \r\n\t\r\n" + testOpenAIPKey, false, testOpenAIPKey, openAIPKeyFile, false},
 		{"two words", "", "my key", false, "", openAIPKeyFile, true},
 		{"bad environment", "k\x00ey", "", false, "", openAIPKeyEnv, true},
 		{"too long", "", strings.Repeat("k", maxKey+1), false, "", openAIPKeyFile, true},

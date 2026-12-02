@@ -536,7 +536,7 @@ func TestNamesFails(t *testing.T) {
 	points := []route.Point{{Lat: 48.41234, Lon: 13.21234, Type: "Town"}}
 
 	n, _, f := testNamer(t, bundled)
-	f.err, f.backoff = &waitError{why: "status 429", wait: time.Hour}, time.Hour
+	f.err, f.backoff = waitError("status 429", time.Hour), time.Hour
 
 	towns, wait := n.Names(t.Context(), t.Context(), points)
 	if towns[0].Name != "Grenzau" || wait != time.Hour ||

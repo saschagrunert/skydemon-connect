@@ -86,6 +86,11 @@ order. The artifacts have no build provenance; a zip published as an
 [unstable build](#unstable-builds), which needs no sign-in, keeps its
 attestation, also once the next build replaced it.
 
+The check to require for the real `SimConnect.dll`'s test is
+`simconnect-dll-result`: it is there in every run, and passes when the
+test passed or wasn't needed, while the test's own check, which runs only
+when an input of the bundle changed, is named differently when skipped.
+
 Pushing a `v*` tag on `main` runs CI and publishes a release with
 `SHA256SUMS`, its signature `SHA256SUMS.sig` for the app's updates, see
 [Update signing](#update-signing), build provenance, which
@@ -131,7 +136,9 @@ The release notes:
 
 To bump the MSFS SDK, golangci-lint, shellcheck, node's major version
 (to the next LTS), Go or zizmor, see the comments at the top of the
-Makefile and in `.github/workflows/ci.yml`; Dependabot covers the
+Makefile and in `.github/workflows/ci.yml`; the weekly `ci` run fails,
+which GitHub emails about, while any but node's is behind its latest
+release. Dependabot covers the
 actions, the node image's minor and patch versions in
 `tools/node/Containerfile`, Prettier, ESLint and their dependencies in
 `tools/js/package-lock.json`, and go-winres, govulncheck and actionlint

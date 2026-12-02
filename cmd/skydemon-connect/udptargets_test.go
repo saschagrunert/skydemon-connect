@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
@@ -68,5 +69,46 @@ func TestUDPTargetsChange(t *testing.T) {
 
 	if len(sets) != 3 {
 		t.Errorf("a refresh over set %v", sets)
+	}
+}
+
+// A setting applied again keeps sending to the host names' addresses
+// looked up before, rather than drop them until the next lookup.
+func TestUDPTargetsChangeKeepsHostNames(t *testing.T) {
+	t.Parallel()
+
+	spec, err := targets.Parse("localhost", foreflight.Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := spec.Resolver(testutil.Log(t))
+
+	resolved := r.Resolve(t.Context())
+	if len(resolved) == 0 {
+		t.Skip("localhost doesn't resolve on this system")
+	}
+
+	var sets [][]netip.AddrPort
+
+	u := &udpTargets{
+		set: func(a []netip.AddrPort) { sets = append(sets, a) },
+		refresh: func(func(context.Context)) context.CancelFunc {
+			return func() {}
+		},
+		l: testutil.Log(t),
+	}
+
+	u.use(spec, r, resolved)
+
+	again, err := targets.Parse("localhost", foreflight.Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u.change(again)
+
+	if len(sets) != 2 || !slices.Equal(sets[1], resolved) {
+		t.Errorf("applied again: sets %v, want %v kept", sets, resolved)
 	}
 }

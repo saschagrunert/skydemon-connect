@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
+	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
@@ -49,18 +50,10 @@ var (
 	// ErrBlocked: openAIP's site, not its API, answered: Cloudflare,
 	// which guards it, blocked the request, whatever the key.
 	ErrBlocked = errors.New("openAIP's site blocked the request (Cloudflare)")
+	// errRateLimit: openAIP said that too many requests came, in a
+	// throttle.WaitError, which tells how long none is sent.
+	errRateLimit = errors.New("openAIP's rate limit reached")
 )
-
-// RateLimitError is openAIP's answer that too many requests came: none
-// is sent for RetryAfter.
-type RateLimitError struct {
-	RetryAfter time.Duration
-}
-
-// Error says how long the client waits.
-func (e *RateLimitError) Error() string {
-	return fmt.Sprintf("openAIP's rate limit reached; waiting %s", e.RetryAfter.Round(time.Second))
-}
 
 // Endpoint is a list of the Core API: Airports, Navaids or
 // ReportingPoints.
@@ -128,25 +121,23 @@ func New(key, userAgent string) *Client {
 		base:      defaultBaseURL,
 		key:       &k,
 		userAgent: userAgent,
-		http:      &http.Client{Timeout: timeout, CheckRedirect: noRedirects},
-		now:       time.Now,
-		gate:      throttle.NewGate(requestGap, time.Now, throttle.Sleep),
-		mu:        sync.Mutex{},
-		partial:   map[need]pages{},
+		// No redirect is followed: Go would send the key's header along
+		// to any host, also over plain HTTP, as it does with all but a
+		// few. The redirect is then the answer, an error: see
+		// statusError.
+		http:    fetch.NewClient(timeout, 0, fetch.NoRedirects),
+		now:     time.Now,
+		gate:    throttle.NewGate(requestGap, time.Now, throttle.Sleep),
+		partial: map[need]pages{},
 	}
 }
-
-// noRedirects follows no redirect: Go would send the key's header along
-// to any host, also over plain HTTP, as it does with all but a few. The
-// redirect is then the answer, an error: see statusError.
-func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // List is endpoint's items in a country, by its ISO 3166-1 alpha-2 code,
 // of up to maxPages pages, an error with more. A request failing, the
 // pages got before it are kept for resumeFor, and the next List of the
 // country goes on from the page that failed. After ErrAuth or ErrBlocked
-// it asks nothing for an hour, and after a RateLimitError for its
-// RetryAfter, returning that error meanwhile.
+// it asks nothing for an hour, and after openAIP's rate limit for the
+// throttle.WaitError's Wait, returning that error meanwhile.
 func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([]Item, error) {
 	if *c.key == "" {
 		return nil, ErrNoKey
@@ -170,7 +161,7 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 		if err != nil {
 			c.keep(key, got)
 
-			return nil, c.backOff(fmt.Errorf("openAIP %s of %s: %w", endpoint, country, err))
+			return nil, c.holdBack(fmt.Errorf("openAIP %s of %s: %w", endpoint, country, err))
 		}
 
 		if got.requests == 0 {
@@ -195,8 +186,8 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 }
 
 // Backoff is how long the client asks nothing more, after ErrAuth,
-// ErrBlocked or a RateLimitError, 0 when it asks.
-func (c *Client) Backoff() time.Duration { return c.gate.Backoff() }
+// ErrBlocked or openAIP's rate limit, 0 when it asks.
+func (c *Client) Backoff() time.Duration { return c.gate.Remaining() }
 
 // resume is key's pages got before, taken, if they are younger than
 // resumeFor, else none, to start at the first page; older ones of other
@@ -212,7 +203,7 @@ func (c *Client) resume(key need) pages {
 	}
 
 	if !ok || !diskcache.Fresh(got.since, c.now(), resumeFor) {
-		return pages{items: nil, requests: 0, next: 1, since: time.Time{}}
+		return pages{next: 1}
 	}
 
 	return got
@@ -245,13 +236,13 @@ func (c *Client) keep(key need, got pages) {
 	})
 }
 
-// backOff notes when to ask again after err, and returns err.
-func (c *Client) backOff(err error) error {
-	var rate *RateLimitError
+// holdBack notes when to ask again after err, and returns err.
+func (c *Client) holdBack(err error) error {
+	wait, isWait := errors.AsType[*throttle.WaitError](err)
 
 	switch {
-	case errors.As(err, &rate):
-		c.gate.BackOff(rate.RetryAfter, err)
+	case isWait:
+		c.gate.BackOff(wait.Wait, err)
 	case errors.Is(err, ErrAuth), errors.Is(err, ErrBlocked):
 		c.gate.BackOff(authBackoff, err)
 	}
@@ -272,29 +263,18 @@ func (c *Client) page(
 		return nil, 0, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		listURL(c.base, endpoint, country, n), http.NoBody)
-	if err != nil {
-		return nil, 0, fmt.Errorf("request: %w", err)
-	}
-
-	req.Header.Set(keyHeader, string(*c.key))
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", c.userAgent)
-
-	resp, err := c.http.Do(req)
+	resp, err := fetch.Get(ctx, c.http, listURL(c.base, endpoint, country, n), c.userAgent,
+		map[string]string{keyHeader: string(*c.key), "Accept": "application/json"})
 	if err != nil {
 		// The URL in err holds no key: that goes in the header only.
-		return nil, 0, fmt.Errorf("request: %w", err)
+		return nil, 0, err
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
 	// A web page with 200, too, isn't the API's answer.
 	if resp.StatusCode != http.StatusOK || isHTML(resp.Header.Get("Content-Type")) {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrBody))
-
-		return nil, 0, statusError(resp, body, c.now())
+		return nil, 0, statusError(resp, fetch.ErrBody(resp.Body), c.now())
 	}
 
 	b, err := fileio.ReadAtMost(resp.Body, maxBody)

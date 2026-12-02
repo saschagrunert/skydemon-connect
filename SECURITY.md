@@ -94,7 +94,13 @@ release, so please check with the latest one.
   junction, and the folders below `%PROGRAMDATA%` belong to
   Administrators, SYSTEM or you, so that another user can't lead the file
   elsewhere. A folder whose permissions let other users change it could
-  still be swapped between that check and the write.
+  still be swapped between that check and the write. Another user may
+  also put a `SKYDEMON.gfp` of their own there first, which a copy not
+  run as administrator can't replace, so that the GTN loads their route:
+  the tray then warns of it.
+- Run as administrator, it loads `SimConnect.dll` only if no other user
+  of the PC may change it or its folder, e.g. by an access inherited from
+  `C:\`.
 
 - Unless **Updates** is off, it updates itself, see
   [Updates](docs/reference.md#updates). A minute after it starts and

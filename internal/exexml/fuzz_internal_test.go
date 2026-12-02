@@ -1,6 +1,7 @@
 package exexml
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 	"testing"
@@ -68,6 +69,36 @@ func FuzzAddRemove(f *testing.F) {
 
 		if got, want := remove(out), remove(doc); got != want {
 			t.Errorf("remove(add(doc)) = %q, want remove(doc) = %q", got, want)
+		}
+	})
+}
+
+// decodeFile never panics, and a file it reads, but a blank one, writes
+// back byte for byte, in the encoding it found.
+func FuzzDecodeFile(f *testing.F) {
+	for _, seed := range []string{
+		sample,
+		skeleton,
+		utf8BOM + strings.Replace(sample, "Windows-1252", "utf-8", 1),
+		strings.Replace(sample, "Windows-1252", "ISO-8859-1", 1) + "<!-- \x8e\xe9 -->",
+		strings.Replace(sample, "Windows-1252", "Windows-1250", 1) + "<!-- \xe8 -->",
+		"<SimBase.Document>\xff</SimBase.Document>",
+		utf16LEBOM + "<\x00",
+		" \r\n",
+		"",
+	} {
+		f.Add([]byte(seed))
+	}
+
+	f.Fuzz(func(t *testing.T, b []byte) {
+		doc, enc, err := decodeFile(b)
+		if err != nil || doc == "" {
+			return
+		}
+
+		back, err := enc.encode(doc)
+		if err != nil || !bytes.Equal(back, b) {
+			t.Errorf("encoding %v: %q, %v, want %q", enc, back, err, b)
 		}
 	})
 }

@@ -4,9 +4,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  # New standard library vulnerabilities appear, and the pinned MSFS SDK
-  # installer may go away, without a code change: the weekly run is
-  # govulncheck and the release bundle only.
+  # New standard library vulnerabilities appear, the pinned MSFS SDK
+  # installer may go away, a new runner image or Go may break the tests,
+  # and the versions pinned by hand age, without a code change: the weekly
+  # run is govulncheck, the tests, the release bundle and pins.
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -35,7 +36,8 @@ defaults:
 # checks that both files agree and that go is that version. It is a
 # current stable release, so that the binary does not ship a standard
 # library with known vulnerabilities. Dependabot doesn't bump it; a
-# failing weekly govulncheck is the signal to bump it and release.
+# failing weekly govulncheck is the signal to bump it and release, and
+# the weekly pins job warns of a newer one.
 # Caching is off: the suite takes seconds, the main module has no
 # dependencies, and the tools module is small.
 
@@ -75,9 +77,8 @@ jobs:
 
   # The plugin's JavaScript, which runs in the sim only: its syntax and
   # unit tests, with node of the image tools/node/Containerfile pins for
-  # Prettier, and their coverage of the package's scripts.
+  # Prettier, and, but weekly, their coverage of the package's scripts.
   js:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -89,7 +90,10 @@ jobs:
           make test-js NODE='$(NODE_IN_IMAGE)' JS_COVERAGE=1
         env:
           CONTAINER_RUNTIME: docker
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      # Not weekly: main's head was uploaded as it was pushed, and a
+      # Codecov outage mustn't fail the weekly run.
+      - if: github.event_name != 'schedule'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: build/js-lcov.info
           flags: js
@@ -99,7 +103,6 @@ jobs:
 
   # Windows is where the binary runs and the Win32 code paths are tested.
   test:
-    if: github.event_name != 'schedule'
     name: test / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -120,8 +123,8 @@ jobs:
       - if: runner.os == 'Windows'
         run: gcc --version
       # In Git Bash on Windows, with the image's make, as in make-windows.
-      # The Go tests, whose coverage goes to Codecov; the js job runs the
-      # JavaScript's with the pinned node, for its coverage.
+      # The Go tests, whose coverage goes to Codecov but weekly; the js
+      # job runs the JavaScript's with the pinned node, for its coverage.
       - env:
           CGO_ENABLED: "1"
         run: make test-go
@@ -129,7 +132,9 @@ jobs:
       # Windows would run it: its find and node calls in Git Bash.
       - if: runner.os == 'Windows'
         run: make test-js
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      # Not weekly, as in js.
+      - if: github.event_name != 'schedule'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: build/coverage.out
           flags: ${{ runner.os }}
@@ -137,8 +142,10 @@ jobs:
           # Only a push to main fails on a Codecov outage, not a release.
           fail_ci_if_error: ${{ github.ref == 'refs/heads/main' }}
 
+  # Not for a tag, as release calls this: it builds the exe it ships
+  # itself.
   build:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -183,7 +190,10 @@ jobs:
   # and for Windows, where the binding does, so that the list follows the
   # imports. tools/go.mod isn't one: of its tools, only go-winres goes into
   # the exe, which every run builds anyway, and the DLL's test doesn't use.
+  # Not for a tag, as release calls this: it tests the DLL of its bundle
+  # itself, and bundle runs for no tag.
   changes:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -259,7 +269,7 @@ jobs:
   bundle:
     needs: changes
     if: >-
-      !cancelled() && (
+      !cancelled() && !startsWith(github.ref, 'refs/tags/') && (
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' && needs.changes.outputs.test-dll == 'true'))
@@ -317,6 +327,32 @@ jobs:
     uses: ./.github/workflows/simconnect-dll.yml
     with:
       artifact: simconnect-dll
+
+  # The check to require for the DLL's test: simconnect-dll's own is
+  # "simconnect-dll / test" when it runs, but "simconnect-dll" when it is
+  # skipped, as for a change the bundle doesn't see, a tag's run from
+  # release, which tests the DLL itself, or changes failing. This one is
+  # always there: it fails when a job the test needs, or the test, failed
+  # or was cancelled, and passes when they passed or were skipped.
+  simconnect-dll-result:
+    needs: [changes, bundle, simconnect-dll]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          BUNDLE: ${{ needs.bundle.result }}
+          DLL: ${{ needs.simconnect-dll.result }}
+        run: |
+          echo "changes: $CHANGES, bundle: $BUNDLE, simconnect-dll: $DLL"
+          for result in "$CHANGES" "$BUNDLE" "$DLL"; do
+            case "$result" in
+              success | skipped) ;;
+              *) echo "::error::the DLL's test, or a job it needs, didn't pass"; exit 1 ;;
+            esac
+          done
 
   # The Makefile's Windows-host path (.exe tools, the zipped golangci-lint,
   # unzip), in Git Bash as a contributor on Windows would run it.
@@ -400,3 +436,64 @@ jobs:
           # changes. Bump it by hand with the action: Dependabot bumps
           # the action only.
           version: 1.33.1
+
+  # The versions pinned by hand, which Dependabot doesn't bump: the
+  # Makefile's golangci-lint, shellcheck and MSFS SDK, zizmor's above and
+  # the Go toolchain of go.mod and tools/go.mod. One behind upstream's
+  # latest fails the weekly run, which GitHub tells of, unlike a warning
+  # of a green run; on demand it is a warning. A version that couldn't be
+  # read, e.g. offline, is a warning only.
+  pins:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # check says whether pinned, of what, is latest, "" where that
+          # couldn't be read, and notes one behind.
+          behind=
+          check() {
+            if [[ -z "$2" || -z "$3" ]]; then
+              echo "::warning::$1: pinned ${2:-?}, latest ${3:-?}: couldn't read both"
+            elif [[ "$2" != "$3" ]]; then
+              echo "::warning::$1 is pinned at $2, the latest is $3: bump it by hand"
+              behind=1
+            else
+              echo "$1: $2, the latest"
+            fi
+          }
+          # release is the version of repository $1's latest release.
+          release() {
+            local tag
+            tag=$(gh api "repos/$1/releases/latest" --jq .tag_name) || return 0
+            echo "${tag#v}"
+          }
+          check golangci-lint "$(sed -n 's/^GOLANGCI_LINT_VERSION = //p' Makefile)" \
+            "$(release golangci/golangci-lint)"
+          check shellcheck "$(sed -n 's/^SHELLCHECK_VERSION = //p' Makefile)" \
+            "$(release koalaman/shellcheck)"
+          check zizmor \
+            "$(sed -nE '/zizmor-action@/,/version:/ s/^ +version: ([0-9.]+)$/\1/p' .github/workflows/ci.yml)" \
+            "$(release zizmorcore/zizmor)"
+          go=$(curl -fsSL --retry 3 'https://go.dev/dl/?mode=json' |
+            jq -r '[.[] | select(.stable)][0].version') || go=
+          for mod in go.mod tools/go.mod; do
+            check "Go of $mod" "$(sed -n 's/^toolchain //p' "$mod")" "$go"
+          done
+          # The SDK installer (Core) of sdk.json's first, the newest, entry,
+          # e.g. installers/1.8.2/MSFS2024_SDK_Core_Installer_1.8.2.zip.
+          sdk=$(curl -fsSL --retry 3 https://sdk.flightsimulator.com/msfs2024/files/sdk.json |
+            jq -r '.game_versions[0].downloads_menu["SDK Installer (Core)"].value' |
+            sed -n 's|^installers/\([^/]*\)/.*|\1|p') || sdk=
+          check "MSFS SDK" "$(sed -n 's/^SDK_VERSION = //p' Makefile)" "$sdk"
+          if [[ -n "$behind" && "$GITHUB_EVENT_NAME" == schedule ]]; then
+            echo "::error::a pinned version is behind, see the warnings"
+            exit 1
+          fi

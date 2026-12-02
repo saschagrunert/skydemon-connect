@@ -338,7 +338,7 @@ func addedMessage(saved, skipped []string) string {
 	}
 
 	for _, text := range []string{lists + addedText, lists, counts + addedText} {
-		if len(text) < maxBalloon {
+		if len(text) < MaxBalloon {
 			return text
 		}
 	}

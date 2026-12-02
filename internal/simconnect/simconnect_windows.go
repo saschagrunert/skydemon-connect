@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // Constants from SimConnect.h.
@@ -107,16 +109,23 @@ func loadLibrary(path string) (*syscall.DLL, error) {
 	return &syscall.DLL{Name: path, Handle: syscall.Handle(h)}, nil
 }
 
-// loadDLL loads the first of candidates that exists. That one is final:
-// when it fails to load, its error is returned, and no later candidate is
-// tried. A DLL next to the exe, as the zip ships it, is then never swapped
-// for an SDK folder's, which may be one other users of the PC can write
-// to, e.g. C:\MSFS 2024 SDK.
-func loadDLL(candidates []string) (*syscall.DLL, error) {
+// loadDLL loads the first of candidates that exists, once check, unless
+// nil, passed it. That one is final: when it fails to load, its error is
+// returned, and no later candidate is tried. A DLL next to the exe, as
+// the zip ships it, is then never swapped for an SDK folder's, which may
+// be one other users of the PC can write to, e.g. C:\MSFS 2024 SDK.
+func loadDLL(candidates []string, check func(path string) error) (*syscall.DLL, error) {
 	for _, p := range candidates {
 		_, err := os.Stat(p)
 		if err != nil {
 			continue
+		}
+
+		if check != nil {
+			err = check(p)
+			if err != nil {
+				return nil, &setupError{user: errUnsafeDLL, detail: err}
+			}
 		}
 
 		dll, err := loadLibrary(p)
@@ -138,6 +147,37 @@ func loadDLL(candidates []string) (*syscall.DLL, error) {
 	return nil, &setupError{
 		user:   errNotFound,
 		detail: fmt.Errorf("%w; %s", errNotFound, looked),
+	}
+}
+
+// errOthersChange is a DLL, or its folder, that another user may change.
+var errOthersChange = errors.New("not loaded as administrator, as others may change it")
+
+// dllCheck is loadDLL's check of a process run as administrator, as an
+// elevated MSFS starts it, nil for another: the DLL, and its folder, must
+// be such that no other user of the PC may change them, or that user's
+// code would run as administrator. Should that not be told, it isn't
+// loaded either. The error names who else may change it, for the log,
+// e.g. Authenticated Users, which a folder directly under a drive, e.g.
+// D:\SkyDemonConnect, inherits Modify for.
+func dllCheck(elevated bool) func(path string) error {
+	if !elevated {
+		return nil
+	}
+
+	return func(path string) error {
+		for _, p := range []string{path, filepath.Dir(path)} {
+			others, err := win.OthersWhoCanChange(p)
+
+			switch {
+			case err != nil:
+				return fmt.Errorf("%s: %w", p, err)
+			case len(others) > 0:
+				return fmt.Errorf("%s: %w: %s", p, errOthersChange, strings.Join(others, ", "))
+			}
+		}
+
+		return nil
 	}
 }
 
@@ -181,19 +221,21 @@ func Run(ctx context.Context, l *log.Logger, h Handlers) {
 
 	defer runtime.UnlockOSThread()
 
-	o := &dllOpener{log: l}
+	o := &dllOpener{log: l, check: dllCheck(win.Elevated())}
 	loop(ctx, l, o.open, h)
 }
 
-// dllOpener opens connections through SimConnect.dll, loading it first.
+// dllOpener opens connections through SimConnect.dll, loading it first,
+// once check, unless nil, passed it, see dllCheck.
 type dllOpener struct {
-	log *log.Logger
-	a   *api
+	log   *log.Logger
+	a     *api
+	check func(path string) error
 }
 
 func (o *dllOpener) open(name string) (conn, error) {
 	if o.a == nil {
-		dll, err := loadDLL(dllCandidates(exeDir(), os.Getenv))
+		dll, err := loadDLL(dllCandidates(exeDir(), os.Getenv), o.check)
 		if err != nil {
 			return nil, err
 		}

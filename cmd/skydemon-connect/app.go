@@ -17,6 +17,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/demo"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
+	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
@@ -254,6 +255,9 @@ type running struct {
 	// routesProblem tells once why the routes don't reach the avionics,
 	// "" for nothing, for the tray.
 	routesProblem func() string
+	// warning is, once, what the tray is to warn of, "" for nothing: a
+	// GTN flight plan another user of the PC made.
+	warning func() string
 	// settings are the settings while the feed runs, for the tray.
 	settings *liveSettings
 	// msfsClosed reports whether the app stops because MSFS closed.
@@ -283,6 +287,9 @@ type input struct {
 	// its argument, isn't safe to write to; nil writes without asking,
 	// see gtnCheckOf.
 	gtnCheck func(dir string) error
+	// gtnOwner, unless nil, tells whether a GTN flight plan that can't be
+	// replaced is the user's, see gtn.Writer.SetOwnerCheck.
+	gtnOwner func(path string) (bool, error)
 	// quitOnSessionEnd reports whether the app exits when a SimConnect
 	// session ends, i.e. MSFS closed; see sessionEndQuits. nil never does.
 	quitOnSessionEnd func() bool
@@ -293,6 +300,9 @@ type input struct {
 	// feed runs, as the settings change; nil leaves it as -no-traffic
 	// says.
 	trafficOn *atomic.Bool
+	// unreachable reports whether MSFS runs where this copy can't reach
+	// it, see simconnect.Handlers.Unreachable; nil never.
+	unreachable func() bool
 }
 
 // msfsExited reports, if watched, whether MSFS exited: ctx, UntilExits' of
@@ -320,7 +330,6 @@ func linksOf(
 	var ended atomic.Bool
 
 	links := routeLinks{
-		gtn:   nil,
 		forms: newForms(airportsFile(), l),
 		msfsClosed: func() bool {
 			return ended.Load() || (src.msfsExited != nil && src.msfsExited())
@@ -468,9 +477,11 @@ func startWatched(
 		msfsExited:       msfsExited(parent, ctx, watched),
 		programData:      programData,
 		gtnCheck:         gtnCheck(programData),
+		gtnOwner:         gtnOwnerCheck(),
 		quitOnSessionEnd: sessionEndQuits(c.auto, watched, gaveUp),
 		settingsDir:      c.settingsDir,
 		trafficOn:        nil,
+		unreachable:      msfsUnreachable,
 	}, l)
 }
 
@@ -500,7 +511,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	src.trafficOn = trafficSwitch(c, src.settingsDir)
 
 	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
-	startRoutes(ctx, &routes, c, &src, links, l)
+	startRoutes(ctx, &routes, c, &src, &links, l)
 
 	imports := newSimBriefImport(c, l)
 
@@ -527,6 +538,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		importSimBrief:  imports.start,
 		pluginInstalled: func() bool { return links.installed.Swap(false) },
 		routesProblem:   links.problem.take,
+		warning:         gtnWarning(links.gtn),
 		settings:        settings,
 		msfsClosed:      links.msfsClosed,
 	}, nil
@@ -648,15 +660,27 @@ func destinationsOf(outs *outputs, f *feed.Feed, c *config) func() []string {
 	}
 }
 
+// gtnWarning is what the tray is to warn of the GTN's writer w, once,
+// see gtn.Writer.Warning; "" without w.
+func gtnWarning(w *gtn.Writer) func() string {
+	return func() string {
+		if w == nil {
+			return ""
+		}
+
+		return w.Warning()
+	}
+}
+
 // startRoutes hands SkyDemon's routes to the avionics, unless -no-route,
 // and the sim's airports, which the GTN and the forms need, to the GTN's
-// writer and the forms.
+// writer, which it sets in links, and the forms.
 func startRoutes(
 	ctx context.Context,
 	work *sync.WaitGroup,
 	c *config,
 	src *input,
-	links routeLinks,
+	links *routeLinks,
 	l *log.Logger,
 ) {
 	if src.routes == nil || c.noRoute {
@@ -665,6 +689,10 @@ func startRoutes(
 
 	links.gtn = newGTN(src.programData, src.gtnCheck, l)
 	w := links.gtn
+
+	if w != nil && src.gtnOwner != nil {
+		w.SetOwnerCheck(src.gtnOwner)
+	}
 
 	// SimConnect's handlers must not block, and a short list of airports
 	// must not land after a whole one. The forms need them also without
@@ -677,7 +705,7 @@ func startRoutes(
 		links.forms.setAirports(a)
 	})
 
-	work.Go(func() { src.routes(ctx, c, links, l) })
+	work.Go(func() { src.routes(ctx, c, *links, l) })
 }
 
 // newest returns a send that hands values to fn in order, on a goroutine
@@ -740,9 +768,10 @@ func runInput(
 				quit()
 			}
 		},
-		Failed:   f.SetError,
-		Traffic:  nil,
-		Airports: src.airports,
+		Failed:      f.SetError,
+		Traffic:     nil,
+		Airports:    src.airports,
+		Unreachable: src.unreachable,
 	}
 
 	h.Traffic = trafficOf(c, src.trafficOn, f)
@@ -784,17 +813,47 @@ func trayFailedText(err error, logPath string) string {
 }
 
 // insideArchive reports whether dir is where an archiver runs an exe opened
-// from inside an archive: Explorer's %TEMP%\Temp1_SkyDemonConnect.zip,
-// 7-Zip's %TEMP%\7zO... or WinRAR's %TEMP%\Rar$EX....
-func insideArchive(dir string) bool {
-	return slices.ContainsFunc(
-		strings.FieldsFunc(
-			strings.ToLower(dir),
-			func(r rune) bool { return r == '\\' || r == '/' },
-		),
-		func(part string) bool {
-			return strings.HasSuffix(part, ".zip") || strings.HasPrefix(part, "7zo") ||
-				strings.HasPrefix(part, "rar$ex")
-		},
+// from inside an archive, in a folder of its own directly in one of temps,
+// the temporary folder as Windows names it, long or short: Explorer's
+// Temp1_SkyDemonConnect.zip, 7-Zip's 7zO and hex digits, e.g.
+// 7zO4C1B2A3D, or WinRAR's Rar$EX..., or a folder below it. A folder
+// named so elsewhere, e.g. a zip's own folder in Downloads, is none.
+func insideArchive(dir string, temps []string) bool {
+	parts := pathParts(dir)
+
+	return slices.ContainsFunc(temps, func(temp string) bool {
+		t := pathParts(temp)
+
+		return len(t) > 0 && len(parts) > len(t) && slices.Equal(parts[:len(t)], t) &&
+			archiveFolder(parts[len(t)])
+	})
+}
+
+// pathParts are the folders of path, in lower case, as Windows compares
+// them.
+func pathParts(path string) []string {
+	return strings.FieldsFunc(strings.ToLower(path), func(r rune) bool {
+		return r == '\\' || r == '/'
+	})
+}
+
+// archiveFolder reports whether name, in lower case, is a folder an
+// archiver extracts an archive's exe to, see insideArchive.
+func archiveFolder(name string) bool {
+	const (
+		digits = "0123456789"
+		hex    = digits + "abcdef"
 	)
+
+	if rest, ok := strings.CutPrefix(name, "7zo"); ok {
+		return rest != "" && strings.Trim(rest, hex) == ""
+	}
+
+	if rest, ok := strings.CutPrefix(name, "temp"); ok && strings.HasSuffix(rest, ".zip") {
+		n, _, found := strings.Cut(rest, "_")
+
+		return found && n != "" && strings.Trim(n, digits) == ""
+	}
+
+	return strings.HasPrefix(name, "rar$ex")
 }

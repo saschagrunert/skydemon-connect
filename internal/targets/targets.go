@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -164,18 +165,51 @@ func (s *Spec) Resolver(l *log.Logger) *Resolver {
 		last:     map[hostPort]lastGood{},
 		networks: localNetworks,
 		warned:   map[netip.AddrPort]bool{},
-		mu:       sync.Mutex{},
 	}
 }
 
 // Known returns the destinations that need no name lookup: the literal
-// addresses and auto's. With them the feed starts at once; Resolve adds
-// the host names later.
+// addresses, the host names' addresses already looked up, see Carry, and
+// auto's. With them the feed starts at once; Resolve adds the other host
+// names later.
 func (r *Resolver) Known() List {
-	auto, nets := r.auto()
-	r.warnInside(r.spec.fixed, nets)
+	out := slices.Clone(r.spec.fixed)
 
-	return dedupe(append(slices.Clone(r.spec.fixed), auto...))
+	r.mu.Lock()
+	for _, h := range r.spec.hosts {
+		if last, ok := r.last[h]; ok {
+			out = append(out, last.addr)
+		}
+	}
+	r.mu.Unlock()
+
+	auto, nets := r.auto()
+	r.warnInside(out, nets)
+
+	return dedupe(append(out, auto...))
+}
+
+// Carry takes the addresses that from, the Resolver used before, looked
+// up for the host names r has too, as if r had: a setting applied again,
+// or changed in another target, keeps sending to them until r's first
+// lookup, rather than drop them until then.
+func (r *Resolver) Carry(from *Resolver) {
+	if from == nil || from == r {
+		return
+	}
+
+	from.mu.Lock()
+	last := maps.Clone(from.last)
+	from.mu.Unlock()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, h := range r.spec.hosts {
+		if l, ok := last[h]; ok {
+			r.last[h] = l
+		}
+	}
 }
 
 // Resolve returns the destinations for the current network configuration.

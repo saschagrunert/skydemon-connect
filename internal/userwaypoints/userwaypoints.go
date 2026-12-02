@@ -11,7 +11,6 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -68,10 +67,10 @@ type wpt struct {
 	Identifier string `xml:"extensions>identifier"`
 }
 
-// Parse reads the user waypoints of a GPX file from r, at most maxFile
+// parse reads the user waypoints of a GPX file from r, at most maxFile
 // bytes of it. A waypoint without a valid position is left out, the
 // others kept.
-func Parse(r io.Reader) ([]Waypoint, error) {
+func parse(r io.Reader) ([]Waypoint, error) {
 	b, err := fileio.ReadAtMost(r, maxFile)
 	if errors.Is(err, fileio.ErrTooBig) {
 		return nil, errTooBig
@@ -104,40 +103,17 @@ func Parse(r io.Reader) ([]Waypoint, error) {
 	return out, nil
 }
 
-// decode decodes b as a GPX file. A file that isn't UTF-8 and doesn't
-// say it is another encoding, but says it is UTF-8, or says nothing, e.g.
-// edited by hand, is read as Windows-1252 rather than not at all.
+// decode decodes b as a GPX file, also one in Windows-1252, see
+// charset.DecodeXML.
 func decode(b []byte) (gpx, error) {
-	doc, converted, err := decodeText(string(b))
-	if err != nil && !converted && !utf8.Valid(b) {
-		doc, _, err = decodeText(charset.Decode1252(b))
-	}
+	var doc gpx
 
-	return doc, err
-}
-
-// decodeText decodes text as a GPX file, also one declared in
-// Windows-1252 or ISO-8859-1, and reports whether it was declared in
-// another encoding than UTF-8.
-func decodeText(text string) (gpx, bool, error) {
-	var (
-		doc       gpx
-		converted bool
-	)
-
-	dec := xml.NewDecoder(strings.NewReader(text))
-	dec.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
-		converted = !charset.IsUTF8(label)
-
-		return charset.XMLReader(label, input)
-	}
-
-	err := dec.Decode(&doc)
+	err := charset.DecodeXML(b, &doc)
 	if err != nil {
-		return gpx{}, converted, fmt.Errorf("%w: %w", errNoGPX, err)
+		return gpx{}, fmt.Errorf("%w: %w", errNoGPX, err)
 	}
 
-	return doc, converted, nil
+	return doc, nil
 }
 
 // NameOf is w's name for the avionics: the name in full, made one line of
@@ -146,9 +122,9 @@ func decodeText(text string) (gpx, bool, error) {
 // it, else from the name, as openAIP's are; no code, as it is none.
 // Empty without a name or an identifier.
 func NameOf(w *Waypoint) route.Name {
-	name := clean(w.Name)
+	name := ident.Clean(w.Name)
 	if name == "" {
-		name = clean(w.Identifier)
+		name = ident.Clean(w.Identifier)
 	}
 
 	if name == "" {
@@ -167,18 +143,14 @@ func NameOf(w *Waypoint) route.Name {
 	return route.Name{Name: name, Ident: id, From: route.FromSkyDemon}
 }
 
-// clean is s made one line by ident.Clean, its line breaks and tabs
-// spaces: Clean drops them, which would join the words.
-func clean(s string) string { return ident.Clean(strings.Join(strings.Fields(s), " ")) }
-
-// IsUserWaypoint reports whether SkyDemon has p as one of the pilot's
+// isUserWaypoint reports whether SkyDemon has p as one of the pilot's
 // user waypoints: only those are named so. A point of no type, Unknown,
 // may be anything, e.g. a position typed in, and keeps its WPT name.
-func IsUserWaypoint(p *route.Point) bool { return strings.EqualFold(p.Type, "UserWaypoint") }
+func isUserWaypoint(p *route.Point) bool { return strings.EqualFold(p.Type, "UserWaypoint") }
 
-// Nearest is the waypoint of list nearest to lat, lon, and how far it is,
+// nearest is the waypoint of list nearest to lat, lon, and how far it is,
 // -1 without any. Of those as near, the first goes.
-func Nearest(list []Waypoint, lat, lon float64) (int, float64) {
+func nearest(list []Waypoint, lat, lon float64) (int, float64) {
 	best, bestM := -1, 0.0
 
 	for i := range list {

@@ -150,10 +150,14 @@ type Writer struct {
 	failed  string
 	// closed: no more writes, nor retries.
 	closed bool
+	// trusted, unless nil, reports whether a file the Writer couldn't
+	// replace is the user's, Administrators' or SYSTEM's, see
+	// SetOwnerCheck; warning is what to tell of one that isn't, until
+	// Warning took it, and warned that it was told, until a write works.
+	trusted func(path string) (bool, error)
+	warning string
+	warned  bool
 }
-
-// New returns a Writer into dir.
-func New(dir string, l *log.Logger) *Writer { return NewChecked(dir, nil, l) }
 
 // NewChecked returns a Writer into dir that asks check, unless nil, before
 // each write whether dir is safe to write to, e.g. CheckFolder's for a
@@ -162,6 +166,31 @@ func New(dir string, l *log.Logger) *Writer { return NewChecked(dir, nil, l) }
 // as any.
 func NewChecked(dir string, check func(dir string) error, l *log.Logger) *Writer {
 	return &Writer{log: l, dir: dir, check: check, retryIn: retryAfter}
+}
+
+// SetOwnerCheck makes the Writer tell, see Warning, of a file it couldn't
+// replace that trusted says another user of the PC made: the GTN may load
+// that user's route. The folder is shared with the PC's other users,
+// who may put a file there before SkyDemonConnect does, which a copy not
+// run as administrator then can't replace.
+func (w *Writer) SetOwnerCheck(trusted func(path string) (bool, error)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.trusted = trusted
+}
+
+// Warning returns, once, what to tell the pilot of the GTN's file, "" for
+// nothing: one another user of the PC made, which can't be replaced, see
+// SetOwnerCheck.
+func (w *Writer) Warning() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	text := w.warning
+	w.warning = ""
+
+	return text
 }
 
 // SetRoute hands over the newest route.
@@ -230,6 +259,7 @@ func (w *Writer) write() {
 	err := replaceFile(path, []byte(plan), w.check)
 	if err != nil {
 		w.failedWrite(plan, err)
+		w.foreign(path)
 
 		return
 	}
@@ -245,11 +275,34 @@ func (w *Writer) write() {
 	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Title(), Name, via)
 }
 
+// foreign notes a file at path, which couldn't be replaced, that another
+// user of the PC made, see SetOwnerCheck, to be told once, and logs it.
+func (w *Writer) foreign(path string) {
+	if w.trusted == nil || w.warned {
+		return
+	}
+
+	ok, err := w.trusted(path)
+	if err != nil || ok {
+		return
+	}
+
+	w.warned = true
+	w.warning = fmt.Sprintf(foreignText, path)
+	w.log.Printf("route: GTN flight plan: %s belongs to another user of the PC", path)
+}
+
+// foreignText is what Warning tells of a file another user made, of the
+// path.
+const foreignText = "The GTN's flight plan %s belongs to another user of the PC, " +
+	"so the GTN may load their route: delete it, as administrator, and " +
+	"SkyDemonConnect writes it anew."
+
 // settled ends a failure: the plan the file holds is the one to, written
 // or kept. A retry pending is stopped, and the next failure is logged and
-// tried again after retryAfter.
+// tried again after retryAfter; a file another user made is told again.
 func (w *Writer) settled() {
-	w.failed, w.retryIn = "", retryAfter
+	w.failed, w.retryIn, w.warned = "", retryAfter, false
 
 	if w.retry != nil {
 		w.retry.Stop()
@@ -373,15 +426,16 @@ func GFP(r *route.Route, airports []position.Airport) (string, []string) {
 // coord writes an angle as GFP does, degrees and minutes to a tenth
 // without separators: 51.423985 is N51254, 12.236389 E012142.
 func coord(v float64, degWidth int, pos, neg string) string {
-	hemi := pos
-	if v < 0 {
-		hemi, v = neg, -v
-	}
-
 	// Midpoints round to even, as SkyDemon (.NET's Math.Round) does, of
 	// the position as SkyDemon keeps it.
 	v = math.RoundToEven(v*skyDemonDecimals) / skyDemonDecimals
-	tenths := int(math.RoundToEven(v * tenthsPerDegree))
+	tenths, negative := position.Units(v, tenthsPerDegree, math.RoundToEven)
+
+	hemi := pos
+	if negative {
+		hemi = neg
+	}
+
 	deg, rest := tenths/tenthsPerDegree, tenths%tenthsPerDegree
 
 	return fmt.Sprintf("%s%0*d%03d", hemi, degWidth, deg, rest)

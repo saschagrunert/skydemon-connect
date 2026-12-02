@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
@@ -45,12 +47,12 @@ var (
 	errNotAnAddr = errors.New("isn't an IP address or host name, e.g. 192.168.1.23")
 )
 
-// items are the Settings submenu's items, of the settings file now.
+// items are the Settings submenu's items, of the settings file now. Why
+// it can't be read is logged once, not each time the menu opens, and
+// told by Open settings file.
 func (s *liveSettings) items() []tray.Setting {
 	now, values, err := s.current()
-	if err != nil {
-		s.l.Printf("settings: %v", err)
-	}
+	s.logReadErr(err)
 
 	return []tray.Setting{
 		s.tabletItem(values),
@@ -59,7 +61,25 @@ func (s *liveSettings) items() []tray.Setting {
 		s.folderItem(values),
 		s.simbriefItem(),
 		s.openAIPItem(),
-		s.fileItem(),
+		s.fileItem(err),
+	}
+}
+
+// logReadErr logs err, of reading the settings, unless it was the last
+// logged: once again only after another, or after none.
+func (s *liveSettings) logReadErr(err error) {
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+
+	s.mu.Lock()
+	changed := msg != s.readErr
+	s.readErr = msg
+	s.mu.Unlock()
+
+	if changed && err != nil {
+		s.l.Printf("settings: %v", err)
 	}
 }
 
@@ -80,14 +100,39 @@ func (s *liveSettings) off(name string) string {
 	return "-" + name + " given at start"
 }
 
-// whenText is when a change applies: at once when live, else
-// restartText.
+// whenText is text, what changed, and when it applies: at once when live,
+// else restartText. The balloon cuts what doesn't fit: text is cut short
+// instead, e.g. a long folder's, so that restartText is told whole.
 func whenText(text string, live bool) string {
-	if live {
-		return text + "."
+	tail := "."
+	if !live {
+		tail = ". " + restartText
 	}
 
-	return text + ". " + restartText
+	return balloonCut(text, tray.MaxBalloon-1-len(tail)) + tail
+}
+
+// balloonCut is text, cut to n bytes with an ellipsis if longer: a
+// balloon's bytes, see tray.MaxBalloon, never fewer than its UTF-16
+// units.
+func balloonCut(text string, n int) string {
+	const ellipsis = "…"
+
+	if len(text) <= n {
+		return text
+	}
+
+	cut := 0
+
+	for i := range text {
+		if i > n-len(ellipsis) {
+			break
+		}
+
+		cut = i
+	}
+
+	return text[:cut] + ellipsis
 }
 
 // tabletPrompt asks for the tablet's address.
@@ -358,7 +403,7 @@ func (s *liveSettings) simbriefItem() tray.Setting {
 			Title: "SimBrief user",
 			Prompt: "Your SimBrief username, or your numeric SimBrief pilot ID, for " +
 				"Import latest SimBrief plan. Leave it empty to remove it.",
-			Text: s.firstLine(simbriefUserFile),
+			Text: s.fileLine(simbriefUserFile),
 			Check: func(text string) error {
 				if text == "" {
 					return nil
@@ -399,7 +444,7 @@ func (s *liveSettings) openAIPItem() tray.Setting {
 		Ask: &tray.Ask{
 			Title:  "openAIP API key",
 			Prompt: prompt,
-			Text:   s.firstLine(openAIPKeyFile),
+			Text:   s.fileLine(openAIPKeyFile),
 			Check: func(text string) error {
 				if text != "" && !validKey(text) {
 					return errBadKey
@@ -435,15 +480,26 @@ func maskKey(key string) string {
 }
 
 // fileItem is Open settings file, made first if it isn't there, e.g. for
-// -com, which has no item of its own.
-func (s *liveSettings) fileItem() tray.Setting {
+// -com, which has no item of its own. It tells readErr, why the file
+// can't be read, so that its settings aren't used.
+func (s *liveSettings) fileItem(readErr error) tray.Setting {
+	text := "Open settings file"
+
+	switch {
+	case errors.Is(readErr, fileio.ErrTooBig):
+		text += fmt.Sprintf(" (not used: over %d KB)", maxSettingsKB)
+	case readErr != nil:
+		text += " (not used: can't be read, see the log)"
+	}
+
 	return tray.Setting{
-		Text: "Open settings file",
+		Text: text,
 		Off:  s.off(""),
 		Change: func(string) (string, error) {
 			path := filepath.Join(s.dir, settingsFile)
 
-			_, err := readAppFile(path)
+			// Also one too large opens, to be made shorter.
+			_, err := os.Stat(path)
 			if errors.Is(err, fs.ErrNotExist) {
 				err = writeAppFile(s.dir, settingsFile, settingsHeader)
 			}
@@ -461,17 +517,15 @@ func (s *liveSettings) fileItem() tray.Setting {
 	}
 }
 
-// firstLine is the first line of the file name in dir, trimmed, "" for
-// none.
-func (s *liveSettings) firstLine(name string) string {
+// fileLine is the first line of the file name in dir, see firstLine, ""
+// for none.
+func (s *liveSettings) fileLine(name string) string {
 	text, err := readAppFile(filepath.Join(s.dir, name))
 	if err != nil {
 		return ""
 	}
 
-	line, _, _ := strings.Cut(text, "\n")
-
-	return strings.TrimSpace(line)
+	return firstLine(text)
 }
 
 // saveFile writes text alone to the file name in dir, or removes the

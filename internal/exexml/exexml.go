@@ -80,6 +80,12 @@ var (
 	errNotFile      = errors.New("is not a file")
 	errReadOnly     = errors.New("is read-only; clear Read-only in its Properties to change it")
 	errBrokenLink   = errors.New("is a link to a file that isn't there, not touching it" + byHand)
+	// errNoShortName is an exe's path a file can't hold, without a short
+	// name, see exe.in.
+	errNoShortName = errors.New("the path of SkyDemonConnect.exe has characters exe.xml " +
+		"can't hold, and Windows has no short name for it: move the SkyDemonConnect folder " +
+		"to one of plain letters that only you may change, see Run as administrator " +
+		`in docs\reference.md, and try again`)
 )
 
 // Installs are the exe.xml files of the MSFS 2024 installations on a PC.
@@ -135,35 +141,7 @@ const (
 // would try to add to it forever, and the entry in the others could never
 // be removed.
 func (in Installs) State(exePath string, args []string) State {
-	var ours, others, read int
-
-	commandLine := commandLine(args)
-
-	for _, p := range in {
-		doc, ok := settable(p, exePath, commandLine)
-		if !ok {
-			continue
-		}
-
-		read++
-
-		switch entryState(doc, exePath, commandLine) {
-		case Ours:
-			ours++
-		case Other:
-			others++
-		case Absent:
-		}
-	}
-
-	switch {
-	case read > 0 && ours == read:
-		return Ours
-	case ours > 0 || others > 0:
-		return Other
-	}
-
-	return Absent
+	return in.state(exeOf(exePath, shortPath), args)
 }
 
 // Options returns the command lines of the entries of SkyDemonConnect in
@@ -211,7 +189,51 @@ func (in Installs) Options() []string {
 // there, the copies hold an exe.xml without entries, which MSFS treats as
 // it treats none, so that the original never holds our entry. A file that
 // can't be changed doesn't stop the others.
+//
+// The path is written as it is where the file's encoding holds it, as
+// Windows-1252, MSFS's own, holds e.g. ä and é. Else, e.g. for a Polish or
+// Cyrillic user name, it is written as Windows' short name of it, e.g.
+// C:\Users\UKASZ~1\SKYDEM~1.EXE, as MSFS may not read a character
+// reference, and Set fails for a path without one.
 func (in Installs) Set(enable bool, exePath string, args []string) error {
+	return in.set(enable, exeOf(exePath, shortPath), args)
+}
+
+// state is State of target.
+func (in Installs) state(target exe, args []string) State {
+	var ours, others, read int
+
+	commandLine := commandLine(args)
+
+	for _, p := range in {
+		doc, exePath, ok := settable(p, target, commandLine)
+		if !ok {
+			continue
+		}
+
+		read++
+
+		switch entryState(doc, exePath, commandLine) {
+		case Ours:
+			ours++
+		case Other:
+			others++
+		case Absent:
+		}
+	}
+
+	switch {
+	case read > 0 && ours == read:
+		return Ours
+	case ours > 0 || others > 0:
+		return Other
+	}
+
+	return Absent
+}
+
+// set is Set of target.
+func (in Installs) set(enable bool, target exe, args []string) error {
 	if len(in) == 0 {
 		return errNoInstall
 	}
@@ -221,7 +243,7 @@ func (in Installs) Set(enable bool, exePath string, args []string) error {
 	commandLine := commandLine(args)
 
 	for _, p := range in {
-		err := update(p, enable, exePath, commandLine)
+		err := update(p, enable, target, commandLine)
 		if err != nil {
 			errs = append(errs, inFile(p, err))
 		}

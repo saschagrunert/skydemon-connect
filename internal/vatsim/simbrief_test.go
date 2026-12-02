@@ -203,7 +203,7 @@ func TestSimBriefCoordinates(t *testing.T) {
 
 	want := "DCT 510000N0080000E DCT 000029S0000031W DCT 123059S1800000W"
 	if p.PreciseRoute != want ||
-		p.Route != "DCT 5100N00800E DCT 0000S00001W DCT 1231S18000W" {
+		p.Route != "DCT 5100N00800E DCT 0000N00001W DCT 1231S18000W" {
 		t.Errorf("route %q, precise %q", p.Route, p.PreciseRoute)
 	}
 
@@ -296,7 +296,8 @@ func simbriefShared(t *testing.T, p *vatsim.Plan) shared {
 }
 
 // toMinutes is coordinates to the second, 503338N0071029E, to the minute,
-// 5034N00710E; anything else, e.g. a code, as it is.
+// 5034N00710E, of N or E where they round to zero; anything else, e.g. a
+// code, as it is.
 func toMinutes(t *testing.T, w string) string {
 	t.Helper()
 
@@ -304,18 +305,21 @@ func toMinutes(t *testing.T, w string) string {
 		return w
 	}
 
-	angle := func(digits string, degWidth int) string {
+	angle := func(digits string, degWidth int, hemi, pos string) string {
 		n, err := strconv.Atoi(digits)
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		minutes := int(math.Round(float64(n/10000*3600+n/100%100*60+n%100) / 60))
+		if minutes == 0 {
+			hemi = pos
+		}
 
-		return fmt.Sprintf("%0*d%02d", degWidth, minutes/60, minutes%60)
+		return fmt.Sprintf("%0*d%02d%s", degWidth, minutes/60, minutes%60, hemi)
 	}
 
-	return angle(w[:6], 2) + w[6:7] + angle(w[7:14], 3) + w[14:]
+	return angle(w[:6], 2, w[6:7], "N") + angle(w[7:14], 3, w[14:], "E")
 }
 
 // VATSIM's form and SimBrief's page get the same plan: the aerodromes,
@@ -361,7 +365,7 @@ func TestSimBriefAgrees(t *testing.T) {
 			want: shared{
 				dep: "LIPA", dest: "LIPB", typ: "C172", callsign: "DEABC", rules: "I",
 				date: "01JAN27", off: "0005", altitudeFt: 6500,
-				route: strings.Fields("4521N01110E DCT 4545N00000W"),
+				route: strings.Fields("4521N01110E DCT 4545N00000E"),
 			},
 		},
 	} {

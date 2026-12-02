@@ -140,6 +140,11 @@ linters:
     # path.
     gomodguard_v2:
       local-replace-directives: true
+    # The default analyzers, and shadow: a := that hides a variable of an
+    # outer scope, mostly err, is often a bug.
+    govet:
+      enable:
+        - shadow
     gocritic:
       enable-all: true
       disabled-checks:
@@ -196,6 +201,11 @@ linters:
           - gosec
         text: G115
         path: _test\.go
+      # Tests reuse err and got for each step.
+      - linters:
+          - govet
+        text: "shadow:"
+        path: _test\.go
       # A desktop app: the files it opens are the user's own, named by
       # flags, the exe's folder or the profile's environment.
       - linters:
@@ -207,6 +217,12 @@ linters:
       - linters:
           - dogsled
         path: _windows.*\.go
+      # JSON whose names are others': SimBrief's OFP, openAIP's API,
+      # GitHub's releases and MSFS's manifest.json. The app's own JSON,
+      # e.g. its caches, keeps to the rule.
+      - linters:
+          - tagliatelle
+        path: internal/(simbrief/ofp|openaip/api|update/github|plugin/plugin)\.go$
       # Struct fields mirror the Windows SDK's names.
       - linters:
           - revive

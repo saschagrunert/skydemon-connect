@@ -19,7 +19,10 @@ coverage:
       default:
         target: 80%
 
-# Test helpers and a build tool, not the app.
+# Test helpers and the build tools that make runs, not the app: they stay
+# in this module, as they import its packages, which tools' module can't.
 ignore:
   - internal/testutil
   - internal/icon/genpng
+  - internal/places/genplaces
+  - internal/zipfiles

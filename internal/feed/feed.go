@@ -202,6 +202,12 @@ type Feed struct {
 	same    int
 	frames  frameRate
 	targets []netip.AddrPort
+	// keys are the Reporter keys of targets, see udpKey, made once, not
+	// for every send.
+	keys []string
+	// udpBuf holds the messages sendUDP sends, reused for every position:
+	// only Run's loop calls it, one call at a time.
+	udpBuf []byte
 	// forgotten holds the gen at which each output's key was last
 	// forgotten, gen counting up with each SetLive or SetTargets that
 	// forgets: an outcome of a send begun before, reported once its key
@@ -209,9 +215,13 @@ type Feed struct {
 	// back as it was.
 	forgotten map[string]uint64
 	gen       uint64
-	// traffic are the other aircraft, sent at trafficHz; trafficFunc,
-	// when set, makes them instead.
+	// traffic are the other aircraft, sent at trafficHz, as the sim told
+	// at trafficAt; trafficFunc, when set, makes them instead. told is
+	// where each target, by its ICAO address, was first told to be at
+	// its latest position, made anew by each SetTraffic.
 	traffic     []position.Traffic
+	trafficAt   time.Time
+	told        map[uint32]toldAt
 	trafficFunc TrafficFunc
 	// err is the input's error, from SetError. Whether an output fails
 	// is errs's to say.
@@ -327,7 +337,8 @@ func (r *frameRate) at(now time.Time) int {
 // change starts over: a new session doesn't repeat the previous one's last
 // position, and an ended one stops the feed, so that the EFB shows the GPS
 // as lost. The aircraft counts as stopped anew from its next position: an
-// Esc menu on a landing run isn't time stopped.
+// Esc menu on a landing run isn't time stopped. A pause ends too: the sim
+// tells it again as it goes live, see simconnect.Handlers.Paused.
 func (f *Feed) SetLive(live bool) {
 	f.mu.Lock()
 
@@ -342,12 +353,7 @@ func (f *Feed) SetLive(live bool) {
 	// Outputs are judged afresh: an error from before, e.g. of a COM port
 	// that came back meanwhile, would otherwise show as a new problem
 	// until the next writes settle.
-	keys := []string{keyUDP, keySerial}
-	for _, t := range f.targets {
-		keys = append(keys, udpKey(t))
-	}
-
-	f.forgetLocked(keys)
+	f.forgetLocked(append([]string{keyUDP, keySerial}, f.keys...))
 }
 
 // SetConnected records whether a session with the sim is up, in a flight
@@ -365,8 +371,9 @@ func (f *Feed) SetConnected(connected bool) {
 // SetPaused records whether the sim is paused, the active pause too: the
 // time the aircraft has stopped doesn't count meanwhile, see
 // position.Flight.Stopped, for maxPause at most, and only until the
-// aircraft moves, which a paused one doesn't, see pauseSettle. The pause ends also as the
-// sim goes live or not, and with the session or the flight.
+// aircraft moves, which a paused one doesn't, see pauseSettle; nor is the
+// traffic moved on, see SetTraffic. The pause ends also as the sim goes
+// live or not, and with the session or the flight.
 func (f *Feed) SetPaused(paused bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -411,7 +418,11 @@ func (f *Feed) SetTargets(t []netip.AddrPort) {
 		}
 	}
 
-	f.targets = t
+	f.targets, f.keys = t, make([]string, len(t))
+	for i, to := range t {
+		f.keys[i] = udpKey(to)
+	}
+
 	f.forgetLocked(gone)
 }
 
@@ -456,6 +467,18 @@ func (f *Feed) Flight() (position.Flight, bool) {
 // report each target about once a second.
 const trafficHz = 1
 
+// maxTrafficAge caps how far the other aircraft are moved on to the time
+// they are sent, see SetTraffic: the sim answers for aircraft and for
+// helicopters once a second each, so an answer is a second old at most,
+// unless the sim is late, e.g. stuttering, and guessing further would
+// only overshoot.
+const maxTrafficAge = 2 * time.Second
+
+// stillAfter is how long the sim's answers keep a target's position
+// before it counts as still, see SetTraffic: the sim answers for each
+// target about once a second, with a new position while it moves.
+const stillAfter = 2 * time.Second
+
 // maxTraffic is how many of the other aircraft are sent, see nearest: a
 // busy airport with injected traffic can have hundreds.
 const maxTraffic = 50
@@ -471,11 +494,44 @@ const (
 	rankParked
 )
 
-// SetTraffic replaces the other aircraft sent while positions are.
+// toldAt is a target's position, and when the sim first told it.
+type toldAt struct {
+	lat, lon float64
+	at       time.Time
+}
+
+// SetTraffic replaces the other aircraft sent while positions are. They
+// are sent where they are by then, moved on along their tracks by the
+// time since, see maxTrafficAge, as the own position is; but not while
+// the sim is paused, see SetPaused, nor a target whose position the sim
+// kept for stillAfter, as paused, also in a pause the sim didn't tell.
 func (f *Feed) SetTraffic(t []position.Traffic) {
+	now := time.Now()
+
 	f.mu.Lock()
-	f.traffic = t
-	f.mu.Unlock()
+	defer f.mu.Unlock()
+
+	told := make(map[uint32]toldAt, len(t))
+
+	for _, target := range t {
+		was, ok := f.told[target.ICAO]
+		if !ok || was.lat != target.Lat || was.lon != target.Lon {
+			was = toldAt{lat: target.Lat, lon: target.Lon, at: now}
+		}
+
+		told[target.ICAO] = was
+	}
+
+	f.traffic, f.trafficAt, f.told = t, now, told
+}
+
+// Traffic returns the other aircraft SetTraffic set last, as the sim
+// told them.
+func (f *Feed) Traffic() []position.Traffic {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.traffic)
 }
 
 // TrafficFunc makes the other aircraft around own, the position about to
@@ -582,12 +638,13 @@ func (f *Feed) forgetLocked(keys []string) {
 }
 
 // report reports err for key, of a send begun at gen. A key forgotten
-// since is forgotten again: the outcome is of before.
+// since is forgotten again: the outcome is of before. Nothing was, while
+// gen is still the feed's, which saves looking up the key on every send.
 func (f *Feed) report(key string, gen uint64, err error) {
 	f.errs.Report(key, err)
 
 	f.mu.Lock()
-	late := f.forgotten[key] > gen
+	late := f.gen > gen && f.forgotten[key] > gen
 	f.mu.Unlock()
 
 	if late {
@@ -629,13 +686,15 @@ func (f *Feed) stateLocked(now time.Time) state {
 
 // toSendLocked returns the position to send at now, moved on by up to
 // maxAhead (see there) from when it last moved, and whether to send one.
+// It moves as fast as the sim runs, see position.Sample.SimRate: its
+// ground speed is of the sim's time.
 // Once it counts as standing still it is sent with ground speed 0, but
 // still moved on with its own: it stays where the last packets put it
 // instead of stepping back.
 func (f *Feed) toSendLocked(now time.Time) (position.Sample, bool) {
 	st := f.stateLocked(now)
 
-	s := f.sample.Ahead(min(now.Sub(f.moved), maxAhead))
+	s := f.sample.Ahead(f.sample.SimDuration(min(now.Sub(f.moved), maxAhead)))
 	s.GSKnots = st.sample.GSKnots
 
 	return s, st.send
@@ -652,9 +711,7 @@ func (f *Feed) outputFailureLocked() string {
 			if f.errs.Failing(keyUDP) {
 				return noTargetsText
 			}
-		case !slices.ContainsFunc(f.targets, func(t netip.AddrPort) bool {
-			return !f.errs.Failing(udpKey(t))
-		}):
+		case !slices.ContainsFunc(f.keys, func(k string) bool { return !f.errs.Failing(k) }):
 			return udpFailsText
 		}
 	}
@@ -689,24 +746,27 @@ func udpKey(t netip.AddrPort) string { return keyUDP + " " + t.String() }
 // sendUDP sends s to every target. UDP fails while every target does, or
 // while there is none and no serial output either.
 func (f *Feed) sendUDP(s position.Sample) {
-	gps := []byte(foreflight.XGPS(f.out.Name, s))
+	buf := foreflight.AppendXGPS(f.udpBuf[:0], f.out.Name, s)
 
-	var att []byte
+	n := len(buf)
 	if !f.out.NoAttitude {
-		att = []byte(foreflight.XATT(f.out.Name, s))
+		buf = foreflight.AppendXATT(buf, f.out.Name, s)
 	}
 
+	f.udpBuf = buf
+	gps, att := buf[:n], buf[n:]
+
 	f.mu.Lock()
-	dests, gen := f.targets, f.gen
+	dests, keys, gen := f.targets, f.keys, f.gen
 	f.mu.Unlock()
 
-	for _, t := range dests {
+	for i, t := range dests {
 		_, err := f.out.UDP.WriteToUDPAddrPort(gps, t)
-		if err == nil && att != nil {
+		if err == nil && len(att) > 0 {
 			_, err = f.out.UDP.WriteToUDPAddrPort(att, t)
 		}
 
-		f.report(udpKey(t), gen, err)
+		f.report(keys[i], gen, err)
 	}
 
 	// Having no target is a failure only without serial output.
@@ -731,7 +791,8 @@ func (f *Feed) runTraffic(ctx context.Context) {
 		case now := <-tick.C:
 			f.mu.Lock()
 			own, send := f.toSendLocked(now)
-			traffic, fn, dests := f.traffic, f.trafficFunc, f.targets
+			traffic, answered, fn, dests := f.traffic, f.trafficAt, f.trafficFunc, f.targets
+			told, paused := f.told, f.paused
 			f.mu.Unlock()
 
 			if !send {
@@ -739,10 +800,21 @@ func (f *Feed) runTraffic(ctx context.Context) {
 			}
 
 			if fn != nil {
-				traffic = fn(own, now)
+				f.sendTraffic(nearest(own, fn(own, now)), dests)
+
+				continue
 			}
 
-			f.sendTraffic(nearest(own, traffic), dests)
+			age := own.SimDuration(min(max(now.Sub(answered), 0), maxTrafficAge))
+			if paused {
+				age = 0
+			}
+
+			moving := func(t *position.Traffic) bool {
+				return answered.Sub(told[t.ICAO].at) < stillAfter
+			}
+
+			f.sendTraffic(movedOn(nearest(own, traffic), age, moving), dests)
 		}
 	}
 }
@@ -782,6 +854,24 @@ func nearest(own position.Sample, traffic []position.Traffic) []position.Traffic
 	})
 
 	return sorted[:maxTraffic]
+}
+
+// movedOn returns the targets in traffic that moving takes moved on for
+// d, see position.Traffic.Ahead, the others as they are, leaving traffic
+// as it is: it is shared.
+func movedOn(
+	traffic []position.Traffic,
+	d time.Duration,
+	moving func(*position.Traffic) bool,
+) []position.Traffic {
+	out := slices.Clone(traffic)
+	for i := range out {
+		if d > 0 && moving(&out[i]) {
+			out[i] = out[i].Ahead(d)
+		}
+	}
+
+	return out
 }
 
 // sendTraffic sends every target in traffic to dests. Failures show in the

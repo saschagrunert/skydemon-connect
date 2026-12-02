@@ -24,6 +24,8 @@ func TestPosition(t *testing.T) {
 		{90, 180, "N900000.00 E1800000.00"},
 		// Seconds rounded up to the next minute and degree.
 		{50.9999999, 6.9999999, "N510000.00 E0070000.00"},
+		// Rounded to zero: no S or W.
+		{-0.000001, -0.000001, "N000000.00 E0000000.00"},
 	} {
 		if got := flightplan.Position(tc.lat, tc.lon); got != tc.want {
 			t.Errorf("%v %v: %s, want %s", tc.lat, tc.lon, got, tc.want)
@@ -146,5 +148,55 @@ func TestFormatEmpty(t *testing.T) {
 	_, err := flightplan.Parse(bytes.NewReader(b))
 	if err == nil {
 		t.Error("parsed")
+	}
+}
+
+// Levels are written as SkyDemon writes them: a flight level as FL55, a
+// leg at the route's level, or at none, as MSL, which moves with it, and
+// read back alike.
+func TestFormatLevels(t *testing.T) {
+	t.Parallel()
+
+	plan := flightplan.Route{
+		Points: []flightplan.Point{
+			{Lat: 51, Lon: 14, Type: "Aerodrome"},
+			{Lat: 51.1, Lon: 14, LevelFt: 5500, FlightLevel: true, Type: "Unknown"},
+			{Lat: 51.2, Lon: 14, LevelFt: 5500, Type: "Unknown"},
+			{Lat: 51.3, Lon: 14, LevelFt: 6500, FlightLevel: true, Type: "Unknown"},
+			{Lat: 51.35, Lon: 14, LevelFt: 6550, FlightLevel: true, Type: "Unknown"},
+			{Lat: 51.4, Lon: 14, Type: "Aerodrome"},
+		},
+		LevelFt:     5500,
+		FlightLevel: true,
+	}
+
+	b := string(flightplan.Format(&plan))
+	for _, want := range []string{
+		`StartType="Aerodrome" Level="FL55" Rules="Ifr"`,
+		`To="N510600.00 E0140000.00" ToType="Unknown" Level="MSL"`,
+		`To="N511200.00 E0140000.00" ToType="Unknown" Level="5500"`,
+		`To="N511800.00 E0140000.00" ToType="Unknown" Level="FL65"`,
+		// Between flight levels: in feet, not rounded to one.
+		`To="N512100.00 E0140000.00" ToType="Unknown" Level="6550"`,
+		`To="N512400.00 E0140000.00" ToType="Aerodrome" Level="MSL"`,
+	} {
+		if !strings.Contains(b, want) {
+			t.Errorf("no %s in\n%s", want, b)
+		}
+	}
+
+	r, err := flightplan.Parse(strings.NewReader(b))
+	if err != nil || r.LevelFt != 5500 || !r.FlightLevel {
+		t.Fatalf("%+v, %v", r, err)
+	}
+
+	for i, want := range []struct {
+		ft int
+		fl bool
+	}{{0, false}, {5500, true}, {5500, false}, {6500, true}, {6550, false}, {5500, true}} {
+		if pt := r.Points[i]; pt.LevelFt != want.ft || pt.FlightLevel != want.fl {
+			t.Errorf("point %d: %d ft, flight level %v, want %+v",
+				i, pt.LevelFt, pt.FlightLevel, want)
+		}
 	}
 }

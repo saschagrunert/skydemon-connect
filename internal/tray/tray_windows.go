@@ -109,6 +109,10 @@ type Options struct {
 	// the icon; the first, if there is one at the start, in place of the
 	// welcome.
 	Notice func() string
+	// Warning, if set, is asked once a second for what to warn of, ""
+	// for nothing, e.g. the GTN's flight plan made by another user of the
+	// PC, which a warning balloon then shows, as Notice does.
+	Warning func() string
 	// UpdateDue, if set, is asked once a second while no box or menu is
 	// open: true quits the tray, as Quit does, to install an update.
 	UpdateDue func() bool
@@ -1052,6 +1056,7 @@ func (t *tray) changeSetting(s *Setting, title string) {
 
 	switch {
 	case err != nil:
+		t.opts.Log.Printf("tray: %s: %v", s.Text, err)
 		t.owned(win.Sentence(err), true)
 	case msg != "":
 		t.balloon(title, msg, niifInfo)
@@ -1227,16 +1232,22 @@ func (t *tray) trayClick(lparam uintptr) {
 	}
 }
 
-// tick quits once opts.Quit is closed, and refreshes otherwise.
+// tick quits once opts.Quit is closed, and refreshes otherwise. It shows
+// one balloon at most: one shown at once takes the place of the one
+// before on screen. The others wait for a later tick: what they tell is
+// asked for only as they show, so that nothing told once is lost.
 func (t *tray) tick() {
 	select {
 	case <-t.opts.Quit:
 		t.quit()
 	default:
+		before := t.shownAt
 		t.refresh()
-		t.sayRestart()
-		t.sayNotice()
-		t.sayRoutesProblem()
+
+		if t.shownAt.Equal(before) {
+			_ = t.sayRestart() || t.sayWarning() || t.sayNotice() || t.sayRoutesProblem()
+		}
+
 		t.installDue()
 	}
 }
@@ -1251,28 +1262,61 @@ func (t *tray) notice() string {
 }
 
 // sayNotice shows what the updates tell, if anything, in a balloon,
-// while none waits for the icon; it waits meanwhile.
-func (t *tray) sayNotice() {
+// while none waits for the icon; it waits meanwhile. It reports whether
+// it showed one.
+func (t *tray) sayNotice() bool {
 	if t.pending != nil {
-		return
+		return false
 	}
 
-	if n := t.notice(); n != "" {
-		t.balloon(updatesTitle, n, niifInfo)
+	n := t.notice()
+	if n == "" {
+		return false
 	}
+
+	t.balloon(updatesTitle, n, niifInfo)
+
+	return true
 }
 
 // sayRoutesProblem shows why the routes don't reach the avionics, if
 // RoutesProblem tells, in a balloon, while none waits for the icon; it
-// waits meanwhile.
-func (t *tray) sayRoutesProblem() {
+// waits meanwhile. It reports whether it showed one.
+func (t *tray) sayRoutesProblem() bool {
 	if t.pending != nil || t.opts.RoutesProblem == nil {
-		return
+		return false
 	}
 
-	if p := t.opts.RoutesProblem(); p != "" {
-		t.balloon(routesProblemTitle, p, niifWarning)
+	p := t.opts.RoutesProblem()
+	if p == "" {
+		return false
 	}
+
+	t.balloon(routesProblemTitle, p, niifWarning)
+
+	return true
+}
+
+// warningTitle is the title of a warning's balloon, see Options.Warning.
+const warningTitle = "SkyDemonConnect warning"
+
+// sayWarning shows what to warn of, if anything, in a warning balloon,
+// while none waits for the icon; it waits meanwhile. It reports whether
+// it showed one.
+func (t *tray) sayWarning() bool {
+	if t.pending != nil || t.opts.Warning == nil {
+		return false
+	}
+
+	w := t.opts.Warning()
+	if w == "" {
+		return false
+	}
+
+	t.opts.Log.Printf("tray: warning: %s", w)
+	t.balloon(warningTitle, w, niifWarning)
+
+	return true
 }
 
 // installDue quits the tray to install an update, once it is due, while
@@ -1310,19 +1354,22 @@ const restartGap = 10 * time.Second
 // sayRestart says to restart MSFS once the plugin was installed while it
 // ran, as a balloon of its own, without taking another's place: not
 // while one waits for the icon, nor while there is a problem, whose
-// balloon matters more, nor within restartGap of the last one shown.
-func (t *tray) sayRestart() {
+// balloon matters more, nor within restartGap of the last one shown. It
+// reports whether it showed one.
+func (t *tray) sayRestart() bool {
 	if t.pluginInstalled() {
 		t.restartDue = true
 	}
 
 	if !t.restartDue || t.pending != nil || t.status.last == feed.Failed ||
 		time.Since(t.shownAt) < restartGap {
-		return
+		return false
 	}
 
 	t.restartDue = false
 	t.balloon(restartTitle, restartText, niifInfo)
+
+	return true
 }
 
 // wndProc is the window procedure. Run creates the window once per

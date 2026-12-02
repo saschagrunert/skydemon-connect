@@ -5,6 +5,7 @@ package simconnect
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,7 +39,7 @@ func TestLoadDLLNotFound(t *testing.T) {
 
 	missing := filepath.Join(t.TempDir(), "SimConnect.dll")
 
-	_, err := loadDLL([]string{missing})
+	_, err := loadDLL([]string{missing}, nil)
 
 	var setup *setupError
 	if !errors.As(err, &setup) || !errors.Is(setup.user, errNotFound) ||
@@ -47,7 +48,7 @@ func TestLoadDLLNotFound(t *testing.T) {
 	}
 
 	// Without a place to look, the log says so.
-	_, err = loadDLL(nil)
+	_, err = loadDLL(nil, nil)
 	if err == nil || !strings.HasSuffix(err.Error(), "; no candidate paths") {
 		t.Errorf("no candidates: %v", err)
 	}
@@ -69,7 +70,7 @@ func TestLoadDLLWrongArchitecture(t *testing.T) {
 		t.Fatalf("got %v, want error %d", err, errBadExeFormat)
 	}
 
-	_, err = loadDLL([]string{dll32})
+	_, err = loadDLL([]string{dll32}, nil)
 
 	var setup *setupError
 	if !errors.As(err, &setup) || !errors.Is(setup.user, errNot64Bit) {
@@ -91,7 +92,7 @@ func TestLoadDLLFirstIsFinal(t *testing.T) {
 
 	good := filepath.Join(os.Getenv("SystemRoot"), "System32", "version.dll")
 
-	dll, err := loadDLL([]string{broken, good})
+	dll, err := loadDLL([]string{broken, good}, nil)
 	if err == nil {
 		_ = dll.Release()
 
@@ -145,7 +146,7 @@ func TestRealDLL(t *testing.T) {
 		t.Skip("SKYDEMONCONNECT_SIMCONNECT_DLL not set")
 	}
 
-	dll, err := loadDLL([]string{path})
+	dll, err := loadDLL([]string{path}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,5 +169,92 @@ func TestRealDLL(t *testing.T) {
 	// errNoSim (E_FAIL) is what the app takes for "MSFS isn't running".
 	if !errors.Is(err, errNoSim) {
 		t.Errorf("open without MSFS: %v, want %v", err, errNoSim)
+	}
+}
+
+// Run as administrator, a DLL that other users may change, or in a
+// folder they may, isn't loaded: one of this user's own folder is, as
+// without the check.
+func TestLoadDLLCheck(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	good := filepath.Join(os.Getenv("SystemRoot"), "System32", "version.dll")
+	own := filepath.Join(dir, "SimConnect.dll")
+
+	b, err := os.ReadFile(good)
+	if err != nil {
+		t.Skipf("no version.dll: %v", err)
+	}
+
+	err = os.WriteFile(own, b, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if dllCheck(false) != nil {
+		t.Error("checked unelevated")
+	}
+
+	dll, err := loadDLL([]string{own}, dllCheck(true))
+	if err != nil {
+		t.Fatalf("own folder: %v", err)
+	}
+
+	_ = dll.Release()
+
+	_, err = loadDLL([]string{own}, func(string) error { return errOthersChange })
+
+	var setup *setupError
+	if !errors.As(err, &setup) || !errors.Is(setup.user, errUnsafeDLL) {
+		t.Errorf("got %v, want errUnsafeDLL", err)
+	}
+}
+
+// A DLL others may not change, in a folder they may, isn't loaded run as
+// administrator either: the folder's check names who may.
+func TestDLLCheckFolder(t *testing.T) {
+	t.Parallel()
+
+	token, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = token.Close() }()
+
+	user, err := token.GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sid, err := user.User.Sid.String()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "SimConnect.dll")
+
+	err = os.WriteFile(path, []byte("x"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{
+		{dir, "/grant", "*S-1-5-11:(OI)(CI)M"},
+		{path, "/inheritance:r", "/grant:r", "*" + sid + ":F", "*S-1-5-18:F"},
+	} {
+		//nolint:gosec // the test's own files
+		out, err := exec.CommandContext(t.Context(), "icacls", args...).CombinedOutput()
+		if err != nil {
+			t.Skipf("icacls: %v: %s", err, out)
+		}
+	}
+
+	err = dllCheck(true)(path)
+	if !errors.Is(err, errOthersChange) || !strings.HasPrefix(err.Error(), dir+": ") ||
+		!strings.Contains(err.Error(), "S-1-5-11 (") {
+		t.Errorf("got %v", err)
 	}
 }

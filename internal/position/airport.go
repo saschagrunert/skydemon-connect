@@ -1,6 +1,10 @@
 package position
 
-import "math"
+import (
+	"math"
+
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
+)
 
 // Airport is an airport of the sim's world, by its code and position.
 type Airport struct {
@@ -15,19 +19,7 @@ const MaxIdent = 9
 
 // IsIdent reports whether s is an airport's code as the sim gives them: one
 // to MaxIdent capital letters and digits.
-func IsIdent(s string) bool {
-	if s == "" || len(s) > MaxIdent {
-		return false
-	}
-
-	for _, c := range []byte(s) {
-		if (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
-			return false
-		}
-	}
-
-	return true
-}
+func IsIdent(s string) bool { return ident.ValidUpTo(s, MaxIdent) }
 
 // WholeWorld is the least number of airports a list of the whole world
 // has, as the sim gives it: fewer, e.g. while MSFS is in its main menu, is
@@ -67,7 +59,7 @@ func NearestAirport(
 
 	best, ok := nearestWithin(airports, lat, lon, takes)
 	if !ok || DistanceM(nearest.Lat, nearest.Lon, best.Lat, best.Lon) > HelipadM {
-		return Airport{Ident: "", Lat: 0, Lon: 0}, false
+		return Airport{}, false
 	}
 
 	return best, true
@@ -80,7 +72,7 @@ func nearestWithin(
 	lat, lon float64,
 	takes func(ident string) bool,
 ) (Airport, bool) {
-	best, bestM := Airport{Ident: "", Lat: 0, Lon: 0}, math.Inf(1)
+	best, bestM := Airport{}, math.Inf(1)
 
 	for _, a := range airports {
 		// Far ones go without the trigonometry.

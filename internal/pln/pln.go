@@ -455,10 +455,10 @@ func angle(v float64, pos, neg string) string {
 		perDegree = 60 * perMinute
 	)
 
-	units := int64(math.Round(math.Abs(v) * perDegree))
+	units, negative := position.Units(v, perDegree, math.Round)
 
 	hemi := pos
-	if v < 0 && units > 0 {
+	if negative {
 		hemi = neg
 	}
 

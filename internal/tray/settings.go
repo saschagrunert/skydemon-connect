@@ -54,9 +54,9 @@ const (
 	addedSkipped      = "Left out, as the settings have others: "
 	addedSavedCount   = "Options saved as settings: %d. "
 	addedSkippedCount = "Options left out, as the settings have others: %d (see the log). "
-	// maxBalloon is the size of NOTIFYICONDATAW's szInfo, with its NUL: a
+	// MaxBalloon is the size of NOTIFYICONDATAW's szInfo, with its NUL: a
 	// balloon's text is shorter, counted in bytes to be safe.
-	maxBalloon = 256
+	MaxBalloon = 256
 )
 
 // settingsMenu are the Settings submenu's items, each of settings, by

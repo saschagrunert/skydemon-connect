@@ -19,9 +19,6 @@ const (
 	ext = ".flightplan"
 	// namePrefix starts the files' names, e.g. "SimBrief EDDK-EDDM".
 	namePrefix = "SimBrief "
-	// maxCopies bounds the names tried, "SimBrief EDDK-EDDM (99)" the
-	// last.
-	maxCopies = 99
 	// maxOwnFile is far more than a route this package writes.
 	maxOwnFile = 4 << 20
 	// asideLen is how many random letters and digits name a file moved
@@ -29,17 +26,15 @@ const (
 	asideLen = 8
 )
 
-// errNoFreeName: every name up to maxCopies holds another file.
-var errNoFreeName = errors.New("no free file name")
-
 // FlightPlan is p as SkyDemon's .flightplan, for
 // aircraft a, nil for none, from p's first point at its cruise altitude,
-// each leg at it too. See flightplan.Format for what of it is CONFIRMED
-// to open in SkyDemon.
+// a flight level or not, each leg at it too. See flightplan.Format for
+// what of it is CONFIRMED to open in SkyDemon.
 func FlightPlan(p *Plan, a *route.Aircraft) []byte {
 	r := flightplan.Route{
 		Points:           make([]flightplan.Point, 0, len(p.Points)),
 		LevelFt:          p.LevelFt,
+		FlightLevel:      p.FlightLevel,
 		VFR:              p.VFR,
 		AircraftReferred: a != nil,
 	}
@@ -55,7 +50,8 @@ func FlightPlan(p *Plan, a *route.Aircraft) []byte {
 		}
 
 		r.Points = append(r.Points, flightplan.Point{
-			Lat: pt.Lat, Lon: pt.Lon, LevelFt: level, Type: pt.Type,
+			Lat: pt.Lat, Lon: pt.Lon, LevelFt: level, FlightLevel: i > 0 && p.FlightLevel,
+			Type: pt.Type,
 		})
 	}
 
@@ -101,12 +97,7 @@ func save(
 	base := fileBase(p)
 	rec := readRecord(recordPath)
 
-	for n := 1; n <= maxCopies; n++ {
-		name := base + ext
-		if n > 1 {
-			name = fmt.Sprintf("%s (%d)%s", base, n, ext)
-		}
-
+	for name := range fileio.Copies(base, ext) {
 		path := filepath.Join(dir, name)
 
 		written, err := writeAs(rec, path, data, before)
@@ -130,7 +121,7 @@ func save(
 		return name, nil
 	}
 
-	return "", fmt.Errorf("%w for %s in %s", errNoFreeName, base, dir)
+	return "", fmt.Errorf("%w for %s in %s", fileio.ErrNoFreeName, base, dir)
 }
 
 // writeAs writes data to path, as rec tells what it holds, and reports

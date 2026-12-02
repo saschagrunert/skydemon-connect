@@ -20,8 +20,6 @@ const (
 	// PartsFor is how old a file being made, left over, e.g. by a crash,
 	// is to be deleted by Prune: one being made is never as old.
 	PartsFor = 24 * time.Hour
-	// dirMode keeps the folder the user's own.
-	dirMode = 0o700
 )
 
 // Dir is a folder of files of one extension, e.g. ".json.gz", one per
@@ -45,27 +43,20 @@ func (d Dir) Path(key string) string { return filepath.Join(d.dir, key+d.ext) }
 
 // Make creates the folder if needed, and returns it: for files other
 // than its own, e.g. downloads, to be put into it.
-func (d Dir) Make() (string, error) { return d.dir, os.MkdirAll(d.dir, dirMode) }
+func (d Dir) Make() (string, error) { return d.dir, os.MkdirAll(d.dir, fileio.DirMode) }
 
 // Put writes data as key's file, see fileio.Write, creating the folder
 // if needed.
-func (d Dir) Put(key string, data []byte) error {
-	_, err := d.Make()
-	if err != nil {
-		return err
-	}
-
-	return fileio.Write(d.Path(key), data)
-}
+func (d Dir) Put(key string, data []byte) error { return fileio.WriteMkdir(d.Path(key), data) }
 
 // Prune deletes the files written more than keepFor ago, by their
 // modification time as of now, and those being written left over, see
 // fileio.IsTemp, after PartsFor, and returns how many. more says how long
 // to keep the other files of the folder, e.g. downloads left over, by
 // their names, false for those it doesn't name; nil for none. See
-// PruneDir.
+// pruneDir.
 func (d Dir) Prune(now time.Time, more func(name string) (time.Duration, bool)) int {
-	return PruneDir(d.dir, now, func(name string) (time.Duration, bool) {
+	return pruneDir(d.dir, now, func(name string) (time.Duration, bool) {
 		if more != nil {
 			if keep, ok := more(name); ok {
 				return keep, true
@@ -83,13 +74,13 @@ func (d Dir) Prune(now time.Time, more func(name string) (time.Duration, bool)) 
 	})
 }
 
-// PruneDir deletes the files in dir that keepFor takes, by their names,
+// pruneDir deletes the files in dir that keepFor takes, by their names,
 // and that are older, by their modification time as of now, than it
 // keeps them, those it keeps for 0 whatever their time, and returns how
 // many. Folders stay. A file dated ahead stays: the clock may be behind
 // now, e.g. not set yet, rather than it was ahead then, and Fresh takes
 // it as stale, so that its next use writes it anew.
-func PruneDir(dir string, now time.Time, keepFor func(name string) (time.Duration, bool)) int {
+func pruneDir(dir string, now time.Time, keepFor func(name string) (time.Duration, bool)) int {
 	if dir == "" {
 		return 0
 	}

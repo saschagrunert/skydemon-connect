@@ -819,7 +819,9 @@ The route holds:
 - the departure, SimBrief's navlog's points and the destination, without
   the top of climb and of descent, as SkyDemon's aerodromes, radio aids,
   e.g. VORs, and other points, by their positions;
-- SimBrief's cruise altitude, in feet, for every leg;
+- SimBrief's cruise altitude for every leg, as the route's level: a
+  flight level at or above the departure's transition altitude, as
+  SimBrief gives it, or without one from 18,000 ft, else in feet;
 - the rules, IFR unless SimBrief's plan is VFR;
 - the aircraft of SkyDemon's `Aircraft` folder with the registration of
   SimBrief's airframe, whatever its dashes, else none: SimBrief's

@@ -31,10 +31,8 @@ const (
 	// pageLimit is the spec's limit, which it says usually defaults to
 	// 1000.
 	pageLimit = 1000
-	// maxBody bounds a page: 1000 items take a few hundred KiB; maxErrBody
-	// an error's answer, of which only a web page's title is used.
-	maxBody    = 16 << 20
-	maxErrBody = 64 << 10
+	// maxBody bounds a page: 1000 items take a few hundred KiB.
+	maxBody = 16 << 20
 )
 
 // Endpoints of the Core API, the spec's paths without their slash.
@@ -98,7 +96,7 @@ type apiPage struct {
 // with an _id, should openAIP ever expand them. A field gone missing, by
 // another name, makes no error: see Namer.checkFields.
 type apiItem struct {
-	ID         string            `json:"_id"` //nolint:tagliatelle // openAIP's name
+	ID         string            `json:"_id"`
 	Name       string            `json:"name"`
 	ICAOCode   string            `json:"icaoCode"`
 	Identifier string            `json:"identifier"`
@@ -157,14 +155,14 @@ func (a *apiItem) item() (Item, bool) {
 
 	item := Item{
 		ID: a.ID, Name: a.Name, Lat: c[1], Lon: c[0],
-		ICAO: a.ICAOCode, Identifier: a.Identifier, Type: a.Type, Airports: nil,
+		ICAO: a.ICAOCode, Identifier: a.Identifier, Type: a.Type,
 	}
 
 	for _, raw := range a.Airports {
 		var id string
 		if json.Unmarshal(raw, &id) != nil {
 			var obj struct {
-				ID string `json:"_id"` //nolint:tagliatelle // openAIP's name
+				ID string `json:"_id"`
 			}
 
 			_ = json.Unmarshal(raw, &obj)
@@ -186,7 +184,7 @@ const (
 )
 
 // statusError is the error of an answer other than 200 OK with JSON, as
-// of now, with body, up to maxErrBody of it.
+// of now, with body, as much of it as fetch.ErrBody reads.
 //
 // A web page, e.g. Cloudflare's, CONFIRMED for a request it blocks, with
 // 401, 403 or 200, or another answer to them that isn't JSON, is
@@ -213,7 +211,9 @@ func statusError(resp *http.Response, body []byte, now time.Time) error {
 		return fmt.Errorf("%w %d, a redirect, not followed", errStatus, resp.StatusCode)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		// Also Cloudflare's page of it.
-		return &RateLimitError{RetryAfter: throttle.RetryAfter(resp.Header.Get("Retry-After"), now)}
+		return &throttle.WaitError{
+			Err: errRateLimit, Wait: throttle.RetryAfter(resp.Header.Get("Retry-After"), now),
+		}
 	case key && isJSON(contentType):
 		return fmt.Errorf("%w: status %d%s", ErrAuth, resp.StatusCode, refusal(body))
 	case key || resp.StatusCode == http.StatusOK:

@@ -4,10 +4,13 @@
 package charset
 
 import (
+	"bytes"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 )
 
 // Windows-1252's bytes from high1252 to below latin1Start have characters
@@ -131,4 +134,45 @@ func XMLReader(label string, input io.Reader) (io.Reader, error) {
 	}
 
 	return strings.NewReader(decode(b)), nil
+}
+
+// DecodeXML decodes the XML document b into v, also one declared in
+// Windows-1252 or ISO-8859-1, see XMLReader. One that isn't UTF-8 but
+// doesn't say it is in another encoding, saying UTF-8 or nothing, e.g.
+// edited by hand or saved by an older program, is read as Windows-1252,
+// rather than not at all. v is set only once b decoded, to what it holds
+// alone: a try that failed may have filled a T in part.
+func DecodeXML[T any](b []byte, v *T) error {
+	var doc T
+
+	converted, err := decodeXML(b, &doc)
+	if err != nil && !converted && !utf8.Valid(b) {
+		doc = *new(T)
+		_, err = decodeXML([]byte(Decode1252(b)), &doc)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	*v = doc
+
+	return nil
+}
+
+// decodeXML decodes b into v, as DecodeXML does at first, and reports
+// whether b said it is in another encoding than UTF-8.
+func decodeXML(b []byte, v any) (bool, error) {
+	converted := false
+
+	dec := xml.NewDecoder(bytes.NewReader(b))
+	dec.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
+		converted = !IsUTF8(label)
+
+		return XMLReader(label, input)
+	}
+
+	err := dec.Decode(v)
+
+	return converted, err //nolint:wrapcheck // encoding/xml's say what failed, the callers what was read
 }

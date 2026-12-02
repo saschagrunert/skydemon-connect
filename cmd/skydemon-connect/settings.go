@@ -193,9 +193,7 @@ func withSettings(c *config, values map[string]string) config {
 		next, _, err := parseFlags(append(slices.Clone(taken), c.args...))
 		if err == nil {
 			out = next
-			out.args, out.passOn, out.given = c.args, c.passOn, c.given
-			out.prepared, out.waited, out.msfs = c.prepared, c.waited, c.msfs
-			out.settingsDir = c.settingsDir
+			out.runState = c.runState
 
 			used := make([]string, len(taken))
 			for i, t := range taken {
@@ -219,7 +217,7 @@ func readSettings(dir string) (map[string]string, []string, error) {
 		return nil, nil, nil
 	}
 
-	text, err := readAppFile(filepath.Join(dir, settingsFile))
+	text, err := readAppFileAtMost(filepath.Join(dir, settingsFile), maxSettingsFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -353,12 +351,7 @@ func optionOf(option string) setting {
 // writeAppFile writes text to the file name in dir, which it makes if
 // needed, whole or not at all.
 func writeAppFile(dir, name, text string) error {
-	err := os.MkdirAll(dir, dirMode)
-	if err != nil {
-		return err
-	}
-
-	return fileio.Write(filepath.Join(dir, name), []byte(text))
+	return fileio.WriteMkdir(filepath.Join(dir, name), []byte(text))
 }
 
 // removeAppFile removes the file name in dir, if it is there.
@@ -390,8 +383,11 @@ type liveSettings struct {
 	// user; "" for none, when nothing can be saved.
 	dir string
 
-	// mu keeps one change of the file at a time.
+	// mu keeps one change of the file at a time, and guards readErr.
 	mu sync.Mutex
+	// readErr is the error reading the file last logged, see items: "" for
+	// none.
+	readErr string
 }
 
 // newLiveSettings are the settings in dir of the app started with c.
@@ -438,7 +434,7 @@ func (s *liveSettings) save(settings ...setting) error {
 
 	path := filepath.Join(s.dir, settingsFile)
 
-	text, err := readAppFile(path)
+	text, err := readAppFileAtMost(path, maxSettingsFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

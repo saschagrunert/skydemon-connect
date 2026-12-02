@@ -45,7 +45,7 @@ func TestSetReadOnly(t *testing.T) {
 				t.Error("the read-only file was changed")
 			}
 
-			if _, ok := settable(store, `C:\x.exe`, ""); ok {
+			if _, _, ok := settable(store, exe{path: `C:\x.exe`, short: ""}, ""); ok {
 				t.Error("settable")
 			}
 		})

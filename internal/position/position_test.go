@@ -68,6 +68,33 @@ func TestRound(t *testing.T) {
 	}
 }
 
+// A value that rounds to zero isn't negative; midpoints round as told.
+func TestUnits(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		v, perDegree float64
+		round        func(float64) float64
+		want         int64
+		negative     bool
+	}{
+		{50.5, 60, math.Round, 3030, false},
+		{-33.25, 600, math.Round, 19950, true},
+		{-0.0001, 60, math.Round, 0, false},
+		{math.Copysign(0, -1), 60, math.Round, 0, false},
+		{-0.0001, 6000, math.Round, 1, true},
+		{-0.25, 10, math.Round, 3, true},
+		{-0.25, 10, math.RoundToEven, 2, true},
+		{0.05, 10, math.RoundToEven, 0, false},
+	} {
+		got, negative := position.Units(tc.v, tc.perDegree, tc.round)
+		if got != tc.want || negative != tc.negative {
+			t.Errorf("Units(%v, %v) = %d, %v, want %d, %v",
+				tc.v, tc.perDegree, got, negative, tc.want, tc.negative)
+		}
+	}
+}
+
 func TestRoundAngle(t *testing.T) {
 	t.Parallel()
 
@@ -228,6 +255,31 @@ func TestAhead(t *testing.T) {
 	s := position.Sample{Lat: 51, Lon: 12, GSKnots: 100}
 	if got := s.Ahead(-second); got != s {
 		t.Errorf("back in time: moved to %+v", got)
+	}
+}
+
+// A target moves as a Sample does, keeping its other fields.
+func TestTrafficAhead(t *testing.T) {
+	t.Parallel()
+
+	target := position.Traffic{
+		Callsign: "D-EABC", Lat: 60, Lon: 10, AltM: 900, VSFpm: 500, TrackTrue: 90,
+		GSKnots: 100, ICAO: 7, Airborne: true,
+	}
+
+	got := target.Ahead(time.Second)
+	if dLon := (got.Lon - 10) * 111195 * 0.5; math.Abs(dLon-51.44) > 0.05 ||
+		math.Abs(got.Lat-60) > 1e-9 {
+		t.Errorf("east: %+v, %.2f m", got, dLon)
+	}
+
+	got.Lat, got.Lon = target.Lat, target.Lon
+	if got != target {
+		t.Errorf("changed %+v, want %+v", got, target)
+	}
+
+	if got := target.Ahead(0); got != target {
+		t.Errorf("no time: moved to %+v", got)
 	}
 }
 

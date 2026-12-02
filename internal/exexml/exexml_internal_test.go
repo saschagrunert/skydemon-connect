@@ -30,8 +30,8 @@ const sample = "<?xml version=\"1.0\" encoding=\"Windows-1252\"?>\r\n" +
 	"</SimBase.Document>\r\n"
 
 // enabled reports whether installs launch exe with args.
-func enabled(installs Installs, exe string, args []string) bool {
-	return installs.State(exe, args) == Ours
+func enabled(installs Installs, exe string) bool {
+	return installs.State(exe, nil) == Ours
 }
 
 // has reports whether doc contains our entry for exePath and commandLine.
@@ -209,8 +209,8 @@ func TestSet(t *testing.T) {
 
 	const exe = `C:\Tools\Jürgen\SkyDemonConnect.exe`
 
-	if len(installs) != 2 || enabled(installs, exe, nil) {
-		t.Fatalf("installs %v, enabled %v", installs, enabled(installs, exe, nil))
+	if len(installs) != 2 || enabled(installs, exe) {
+		t.Fatalf("installs %v, enabled %v", installs, enabled(installs, exe))
 	}
 
 	err = installs.Set(true, exe, nil)
@@ -218,7 +218,7 @@ func TestSet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !enabled(installs, exe, nil) || !enabled(installs, strings.ToUpper(exe), nil) {
+	if !enabled(installs, exe) || !enabled(installs, strings.ToUpper(exe)) {
 		t.Fatal("not enabled")
 	}
 
@@ -237,7 +237,7 @@ func TestSet(t *testing.T) {
 	// After moving the exe, the old entry doesn't count, and enabling
 	// replaces it, without overwriting the backup of the original.
 	const moved = `C:\Other\SkyDemonConnect.exe`
-	if enabled(installs, moved, nil) {
+	if enabled(installs, moved) {
 		t.Error("an entry for the old path counts for the moved exe")
 	}
 
@@ -246,7 +246,7 @@ func TestSet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !enabled(installs, moved, nil) || enabled(installs, exe, nil) ||
+	if !enabled(installs, moved) || enabled(installs, exe) ||
 		strings.Count(readFile(t, store), "<Name>"+entryName+"</Name>") != 1 {
 		t.Errorf("entry not replaced:\n%s", readFile(t, store))
 	}
@@ -260,7 +260,7 @@ func TestSet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if enabled(installs, moved, nil) || readFile(t, store) != sample {
+	if enabled(installs, moved) || readFile(t, store) != sample {
 		t.Error("disable did not restore the original")
 	}
 }
@@ -294,7 +294,7 @@ func TestSetNoInstall(t *testing.T) {
 		t.Errorf("expected errNoInstall without MSFS folders: %v", err)
 	}
 
-	if enabled(installs, `C:\x.exe`, nil) {
+	if enabled(installs, `C:\x.exe`) {
 		t.Error("enabled without MSFS folders")
 	}
 }
@@ -328,8 +328,10 @@ func TestSetWrites(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, doc, exe string
-		args           []string
-		want           []string
+		// short is Windows' short name of exe, "" for none.
+		short string
+		args  []string
+		want  []string
 	}{
 		{
 			// A character XML doesn't allow would make the file
@@ -341,18 +343,28 @@ func TestSetWrites(t *testing.T) {
 			want: []string{"<CommandLine>-auto -name=a&#xFFFD;b</CommandLine>"},
 		},
 		{
-			// Characters outside Windows-1252 become references; its own
-			// at 0x80 to 0x9F, e.g. € and Š, are its bytes.
-			name: "references",
+			// Windows-1252's own characters at 0x80 to 0x9F, e.g. € and
+			// Š, are its bytes.
+			name: "Windows-1252",
 			doc:  sample,
-			exe:  `C:\Users\Łukasz €\Šárka\SkyDemonConnect.exe`,
-			want: []string{"<Path>C:\\Users\\&#x141;ukasz \x80\\\x8a\xe1rka\\SkyDemonConnect.exe</Path>"},
+			exe:  `C:\Users\Lukasz €\Šárka\SkyDemonConnect.exe`,
+			want: []string{"<Path>C:\\Users\\Lukasz \x80\\\x8a\xe1rka\\SkyDemonConnect.exe</Path>"},
 		},
 		{
-			name: "UTF-8 keeps characters",
-			doc:  strings.Replace(sample, "Windows-1252", "utf-8", 1),
-			exe:  `C:\Łukasz\SkyDemonConnect.exe`,
-			want: []string{`<Path>C:\Łukasz\SkyDemonConnect.exe</Path>`},
+			// A path with characters outside it is written as its short
+			// name.
+			name:  "short name",
+			doc:   sample,
+			exe:   `C:\Users\Łukasz\SkyDemonConnect.exe`,
+			short: `C:\Users\UKASZ~1\SKYDEM~1.EXE`,
+			want:  []string{`<Path>C:\Users\UKASZ~1\SKYDEM~1.EXE</Path>`},
+		},
+		{
+			name:  "UTF-8 keeps characters",
+			doc:   strings.Replace(sample, "Windows-1252", "utf-8", 1),
+			exe:   `C:\Łukasz\SkyDemonConnect.exe`,
+			short: `C:\UKASZ~1\SKYDEM~1.EXE`,
+			want:  []string{`<Path>C:\Łukasz\SkyDemonConnect.exe</Path>`},
 		},
 		{
 			// A blank file starts as the Windows-1252 skeleton.
@@ -369,8 +381,9 @@ func TestSetWrites(t *testing.T) {
 			doc: strings.Replace(
 				strings.Replace(sample, "Windows-1252", "Windows-1250", 1),
 				"SPAD.neXT</Name>", "SPAD\xe8</Name>", 1),
-			exe:  `C:\Users\Jürgen\SkyDemonConnect.exe`,
-			want: []string{`<Path>C:\Users\J&#xFC;rgen\SkyDemonConnect.exe</Path>`, "SPAD\xe8</Name>"},
+			exe:   `C:\Users\Jürgen\SkyDemonConnect.exe`,
+			short: `C:\Users\JURGEN~1\SKYDEM~1.EXE`,
+			want:  []string{`<Path>C:\Users\JURGEN~1\SKYDEM~1.EXE</Path>`, "SPAD\xe8</Name>"},
 		},
 		{
 			// Quotes and apostrophes stay literal: whether MSFS resolves
@@ -418,7 +431,9 @@ func TestSetWrites(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			err = installs.Set(true, tc.exe, tc.args)
+			target := exeOf(tc.exe, fakeShort(tc.short))
+
+			err = installs.set(true, target, tc.args)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -436,14 +451,75 @@ func TestSetWrites(t *testing.T) {
 
 			wellFormed(t, asUTF8(got))
 
-			if !enabled(installs, tc.exe, tc.args) {
+			if installs.state(target, tc.args) != Ours {
 				t.Error("the entry doesn't match its path and options")
 			}
 
-			if len(tc.args) > 0 && installs.State(tc.exe, nil) != Other {
+			if len(tc.args) > 0 && installs.state(target, nil) != Other {
 				t.Error("an entry with other options isn't another entry")
 			}
 		})
+	}
+}
+
+// errNoShort is fakeShort's failure.
+var errNoShort = errors.New("no short name")
+
+// fakeShort is a shortPath that gives short, or fails for "".
+func fakeShort(short string) func(string) (string, error) {
+	return func(string) (string, error) {
+		if short == "" {
+			return "", errNoShort
+		}
+
+		return short, nil
+	}
+}
+
+// A path exe.xml can't hold, without a short name, isn't written: the
+// pilot is told to move the exe. Removing the entry still works.
+func TestSetNoShortName(t *testing.T) {
+	t.Parallel()
+
+	installs, store, _ := setup(t)
+
+	err := os.WriteFile(store, []byte(sample), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	target := exeOf(`C:\Users\Łukasz\SkyDemonConnect.exe`, fakeShort(""))
+
+	err = installs.set(true, target, nil)
+	if !errors.Is(err, errNoShortName) {
+		t.Errorf("set: %v, want %v", err, errNoShortName)
+	}
+
+	if got := readFile(t, store); got != sample {
+		t.Errorf("changed:\n%s", got)
+	}
+
+	// Short names off: Windows gives the path as it is.
+	target = exeOf(target.path, fakeShort(target.path))
+
+	err = installs.set(true, target, nil)
+	if !errors.Is(err, errNoShortName) {
+		t.Errorf("set without short names: %v, want %v", err, errNoShortName)
+	}
+
+	withEntry, err := add(sample, `C:\x.exe`, autoArg, cp1252)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.WriteFile(store, []byte(withEntry), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = installs.set(false, target, nil)
+	if err != nil || readFile(t, store) != sample {
+		t.Errorf("remove: %v", err)
 	}
 }
 
@@ -1150,6 +1226,62 @@ func TestSetNoChange(t *testing.T) {
 // A file Set couldn't add to, e.g. one without </SimBase.Document>, is
 // left out of State: otherwise the entry in the other one would read as
 // Other for good, and a click could never remove it.
+// An entry an older version wrote with a character reference for what
+// the file's encoding can't hold: with a short name, it is another entry,
+// which Set replaces with one of the short name; without one, it is ours,
+// and unticking removes it.
+func TestOldEntryWithReference(t *testing.T) {
+	t.Parallel()
+
+	const path = `C:\Users\Łukasz\SkyDemonConnect.exe`
+
+	withEntry, err := add(sample, `C:\x.exe`, autoArg, cp1252)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	old := strings.Replace(withEntry, `C:\x.exe`, `C:\Users\&#x141;ukasz\SkyDemonConnect.exe`, 1)
+
+	for _, tc := range []struct {
+		name, short string
+		want        State
+	}{
+		{"short name", `C:\Users\UKASZ~1\SKYDEM~1.EXE`, Other},
+		{"none", "", Ours},
+	} {
+		_, store, _ := setup(t)
+		installs := Installs{store}
+
+		err = os.WriteFile(store, []byte(old), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		target := exeOf(path, fakeShort(tc.short))
+		if got := installs.state(target, nil); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+
+		if tc.short != "" {
+			err = installs.set(true, target, nil)
+
+			got := readFile(t, store)
+			if err != nil || strings.Count(got, "<Name>"+entryName+"</Name>") != 1 ||
+				!strings.Contains(got, "<Path>"+tc.short+"</Path>") ||
+				installs.state(target, nil) != Ours {
+				t.Errorf("%s: set %v:\n%s", tc.name, err, got)
+			}
+
+			continue
+		}
+
+		err = installs.set(false, target, nil)
+		if err != nil || readFile(t, store) != sample || installs.state(target, nil) != Absent {
+			t.Errorf("%s: remove %v:\n%s", tc.name, err, readFile(t, store))
+		}
+	}
+}
+
 func TestStateLeavesOutRefusedFile(t *testing.T) {
 	t.Parallel()
 

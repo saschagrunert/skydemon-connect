@@ -753,8 +753,6 @@ func setAside(old string) ([]byte, error) {
 }
 
 // manifest is MSFS's manifest.json of a package, in MSFS's names.
-//
-//nolint:tagliatelle // MSFS's own format
 type manifest struct {
 	Dependencies       []string `json:"dependencies"`
 	ContentType        string   `json:"content_type"`

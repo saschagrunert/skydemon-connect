@@ -29,7 +29,8 @@ const (
 var errBadKey = errors.New("not an API key: one line of letters, digits and punctuation")
 
 // openAIPKey is the openAIP API key, from the environment variable, else
-// from the file in dir, and where it came from; "" for none. A file
+// from the first line of the file in dir that isn't blank, and where it
+// came from; "" for none. A file
 // that can't be read, or doesn't hold a key, is an error.
 func openAIPKey(dir string, getenv func(string) string) (string, string, error) {
 	if key := strings.TrimSpace(getenv(openAIPKeyEnv)); key != "" {
@@ -55,8 +56,9 @@ func openAIPKey(dir string, getenv func(string) string) (string, string, error) 
 		return "", path, err
 	}
 
-	// An empty file is no key.
-	key := strings.TrimSpace(text)
+	// The first line, as the Settings item shows it: a note below it,
+	// e.g. where the key came from, stays out.
+	key := firstLine(text)
 	if key == "" {
 		return "", "", nil
 	}

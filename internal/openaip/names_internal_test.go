@@ -15,8 +15,10 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -85,8 +87,7 @@ func testAirports() []position.Airport {
 func testNamer(lister lister, cache *Cache, l *log.Logger) *Namer {
 	return &Namer{
 		client: lister, cache: cache, log: l, airports: testAirports,
-		now:     func() time.Time { return cache.now() },
-		lastErr: throttle.Changes{}, mu: sync.Mutex{}, lastNames: nil, lastPoints: "",
+		now:      func() time.Time { return cache.now() },
 		tooLarge: map[need]time.Time{},
 	}
 }
@@ -150,6 +151,20 @@ func wantNames() []route.Name {
 		{Name: "Mühlwiese Strip", Ident: "MUHLW", From: route.FromOpenAIP},
 		{},
 		{Name: "WHISKEY", Ident: "W", From: route.FromOpenAIP},
+	}
+}
+
+// A reporting point's name with its airport's code is ident.MaxName
+// characters at most, as every name: the name is cut, not the code.
+func TestNameOfLongReportingPoint(t *testing.T) {
+	t.Parallel()
+
+	item := &Item{Name: strings.Repeat("Nord Kreuz ", 5), Airports: []string{"a"}}
+
+	got := nameOf(item, ReportingPoints, map[string]string{"a": "EDQD"})
+	if want := "Nord Kreuz Nord Kreuz Nord Kreuz (EDQD)"; got.Name != want ||
+		utf8.RuneCountInString(got.Name) > ident.MaxName {
+		t.Errorf("name %q, want %q", got.Name, want)
 	}
 }
 
@@ -346,7 +361,10 @@ func TestNamesStale(t *testing.T) {
 	clock.add(FreshFor)
 
 	// Stale names until the back-off ends.
-	lister.err, lister.backoff = &RateLimitError{RetryAfter: 2 * time.Minute}, 110*time.Second
+	lister.err, lister.backoff = &throttle.WaitError{
+		Err:  errRateLimit,
+		Wait: 2 * time.Minute,
+	}, 110*time.Second
 
 	if retry := check(
 		t,

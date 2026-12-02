@@ -22,7 +22,7 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte{})
 
 	f.Fuzz(func(t *testing.T, b []byte) {
-		list, skipped, err := Parse(bytes.NewReader(b))
+		list, skipped, err := parse(bytes.NewReader(b))
 		if err != nil {
 			return
 		}

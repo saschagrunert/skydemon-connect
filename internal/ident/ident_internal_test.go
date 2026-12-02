@@ -141,8 +141,10 @@ func TestClean(t *testing.T) {
 
 	for _, tc := range []struct{ name, want string }{
 		{"  ECHO\t\n 1 ", "ECHO 1"},
+		{"Kreuz\nNord", "Kreuz Nord"},
+		{"Kreuz\r\nNord\tWest\u0085Ost", "Kreuz Nord West Ost"},
 		{"A\x00B\u200bC", "ABC"},
-		{strings.Repeat("A", 50), strings.Repeat("A", maxName)},
+		{strings.Repeat("A", 50), strings.Repeat("A", MaxName)},
 	} {
 		if got := Clean(tc.name); got != tc.want {
 			t.Errorf("Clean(%q) = %q, want %q", tc.name, got, tc.want)

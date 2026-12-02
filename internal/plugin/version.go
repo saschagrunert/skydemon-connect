@@ -43,7 +43,7 @@ func readStamp(dir string) stamp {
 
 	b, err := os.ReadFile(filepath.Join(dir, stampName))
 	if err == nil && json.Unmarshal(b, &s) != nil {
-		s = stamp{Version: "", Token: ""}
+		s = stamp{}
 	}
 
 	return s
@@ -107,7 +107,7 @@ func parseVersion(s string) version {
 	if match == nil {
 		match = versionRE.FindStringSubmatch(s)
 		if match == nil {
-			return version{numbers: [3]int{}, pre: nil, commits: 0}
+			return version{}
 		}
 
 		match = append(match, "")
@@ -117,7 +117,7 @@ func parseVersion(s string) version {
 	for i := range v.numbers {
 		n, err := strconv.Atoi(match[i+1])
 		if err != nil {
-			return version{numbers: [3]int{}, pre: nil, commits: 0}
+			return version{}
 		}
 
 		v.numbers[i] = n

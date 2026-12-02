@@ -286,6 +286,22 @@ func TestParseSingleByteEncodings(t *testing.T) {
 		r.AircraftFile != "Müller DA40D (D-EXXX).aircraft" || r.Performance == nil {
 		t.Errorf("%+v, %v", r, err)
 	}
+
+	// Saying UTF-8, or nothing, but not UTF-8, e.g. edited by hand: read
+	// as Windows-1252.
+	undeclared := strings.ReplaceAll(string(plan),
+		`Name="Diamond DA40D"`, "Name=\"M\xFCller DA40D\"")
+	raw := strings.ReplaceAll(strings.TrimPrefix(string(aircraft), "\uFEFF"),
+		`Name="Diamond DA40D"`, "Name=\"M\xFCller DA40D\"")
+	raw = strings.Replace(raw, `<?xml version="1.0" encoding="utf-8"?>`, "", 1)
+
+	r, err = flightplan.ParseWithAircraft(strings.NewReader(undeclared), fstest.MapFS{
+		"Müller DA40D (D-EXXX).aircraft": {Data: []byte(raw)},
+	})
+	if err != nil || r.Aircraft.Name != "Müller DA40D" || r.AircraftErr != nil ||
+		r.AircraftFile != "Müller DA40D (D-EXXX).aircraft" || r.Performance == nil {
+		t.Errorf("undeclared: %+v, %v", r, err)
+	}
 }
 
 // refusing is an fs.FS that refuses to open .aircraft files not in it, as
@@ -596,9 +612,11 @@ func TestParsePerformance(t *testing.T) {
 		t.Errorf("climb, descent %+v", p)
 	}
 
-	// A ceiling beyond any aircraft's is none, an entry at such a level
-	// left out.
-	for _, huge := range []string{"1e300", "1e999", "-1e999", "-5", "99901", "Inf", "NaN"} {
+	// A ceiling beyond any aircraft's, or of no number, is none, an entry
+	// at such a level left out.
+	for _, huge := range []string{
+		"1e300", "1e999", "-1e999", "-5", "99901", "Inf", "NaN", "", "high", "2000 ft",
+	} {
 		r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
 			`<Aircraft Name="X" ServiceCeiling="` + huge + `"><CruiseProfiles>` +
 			`<CruiseProfile Name="Eco"><Entry Level="` + huge + `" Airspeed="100" />` +

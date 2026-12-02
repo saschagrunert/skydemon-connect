@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -14,22 +15,17 @@ import (
 )
 
 const (
-	// maxCopies bounds the names tried, "<name> (99).pln" the last.
-	maxCopies = 99
 	// defaultName names the file of a route without a name.
 	defaultName = "SkyDemon route"
 	// badRunes can't be in a Windows file's name.
 	badRunes = `<>:"/\|?*`
 	// maxName is the longest name of a file, in UTF-16 units on Windows,
-	// in bytes elsewhere. maxBase leaves room in it for " (99)", Ext and
-	// the suffix of fileio's new file, "." and up to 10 digits and ".tmp":
-	// in bytes, which are at least as many as UTF-16 units.
+	// in bytes elsewhere. maxBase leaves room in it for fileio's copy's
+	// suffix, " (99)", Ext and the suffix of fileio's new file: in bytes,
+	// which are at least as many as UTF-16 units.
 	maxName = 255
-	maxBase = maxName - len(" (99)") - len(Ext) - len(".4294967295.tmp")
+	maxBase = maxName - fileio.MaxCopySuffix - len(Ext) - fileio.MaxTempSuffix
 )
-
-// errNoFreeName: every name up to maxCopies holds another file.
-var errNoFreeName = errors.New("no free file name")
 
 // FileBase is the name of a route's plan without its extension: the
 // route's, as SkyDemon names it after its file, with what a Windows file's
@@ -79,16 +75,11 @@ func Save(dir, base string, data []byte) (string, error) {
 // save is Save, calling before as a file is about to be written at path:
 // a test's, to make one there meanwhile.
 func save(dir, base string, data []byte, before func(path string)) (string, error) {
-	names := make([]string, maxCopies)
+	names := slices.Collect(fileio.Copies(base, Ext))
 
-	for i := range names {
-		names[i] = base + Ext
-		if i > 0 {
-			names[i] = fmt.Sprintf("%s (%d)%s", base, i+1, Ext)
-		}
-
-		if holds(filepath.Join(dir, names[i]), data) {
-			return names[i], nil
+	for _, name := range names {
+		if holds(filepath.Join(dir, name), data) {
+			return name, nil
 		}
 	}
 
@@ -113,7 +104,7 @@ func save(dir, base string, data []byte, before func(path string)) (string, erro
 		return name, nil
 	}
 
-	return "", fmt.Errorf("%w for %s: delete old plans in %s", errNoFreeName, base, dir)
+	return "", fmt.Errorf("%w for %s: delete old plans in %s", fileio.ErrNoFreeName, base, dir)
 }
 
 // holds reports whether the file at path holds data: not for a file that

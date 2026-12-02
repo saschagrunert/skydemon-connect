@@ -20,6 +20,7 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
@@ -183,7 +184,10 @@ func TestCountryRefuses(t *testing.T) {
 		}, zip.ErrAlgorithm},
 		{"redirect", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "http://example.invalid/AT.zip", http.StatusFound)
-		}, errNotHTTPS},
+		}, fetch.ErrOffSite},
+		{"redirect elsewhere", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://geonames.org.example.invalid/AT.zip", http.StatusFound)
+		}, fetch.ErrOffSite},
 		{"server down", func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusBadGateway)
 		}, errStatus},

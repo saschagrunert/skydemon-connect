@@ -14,6 +14,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/report"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
@@ -75,7 +76,7 @@ type Namer struct {
 	// now is time.Now, a test's clock.
 	now func() time.Time
 	// lastErr tells the last naming's error, "" for none.
-	lastErr throttle.Changes
+	lastErr report.Changes
 	// reading lets one goroutine at a time read a country's places, see
 	// read.
 	reading diskcache.Loads[string]
@@ -98,8 +99,7 @@ type list struct {
 // places with c, keeps them in cache, and logs to l.
 func NewNamer(bundled *places.Places, c *Client, cache *Cache, l *log.Logger) *Namer {
 	n := &Namer{
-		bundled: bundled, client: nil, cache: cache, log: l, now: time.Now,
-		lastErr: throttle.Changes{}, reading: diskcache.Loads[string]{}, mu: sync.Mutex{},
+		bundled: bundled, cache: cache, log: l, now: time.Now,
 		lists: map[string]list{}, noList: map[string]time.Time{},
 	}
 
@@ -228,7 +228,7 @@ func (n *Namer) updateAll(app, ctx context.Context, countries []string) []error 
 			continue
 		}
 
-		failed = throttle.AppendNew(failed, err)
+		failed = report.AppendNew(failed, err)
 		stopped = stopped || stops(err)
 	}
 

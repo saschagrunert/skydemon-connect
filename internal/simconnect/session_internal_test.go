@@ -352,6 +352,53 @@ func TestLoopPause(t *testing.T) {
 	}
 }
 
+// Going live, the sim is told paused again while it is: the feed forgets
+// a pause as it goes live, and Pause_EX1 comes only on a change, e.g. not
+// as the Esc menu closes during the active pause, or for a pause that
+// began before OPEN.
+func TestLoopPauseToldAsLive(t *testing.T) {
+	t.Parallel()
+
+	var r recorder
+
+	h := r.handlers()
+	h.Paused = func(p bool) { r.add(fmt.Sprintf("paused=%v", p)) }
+
+	l, _ := testutil.Logger()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+
+		open, _ := opens(t, cancel, &fakeConn{msgs: [][]byte{
+			msgEvent(eventPause, 4), // paused before OPEN
+			msgEvent(eventSim, 1),
+			msgOpen(),
+			msgEvent(eventSim, 0), // the Esc menu, still paused
+			msgEvent(eventSim, 1),
+			msgEvent(eventPause, 0),
+			msgEvent(eventSim, 0), // not paused: not told again
+			msgEvent(eventSim, 1),
+			msgQuit(),
+		}}, &fakeConn{msgs: [][]byte{
+			msgOpen(), // no Sim event: live after simGrace
+			msgEvent(eventPause, 1),
+		}, onRequest: func(n int) {
+			// The probe, after simGrace: the session ends.
+			if n == 2 {
+				cancel()
+			}
+		}})
+		loop(ctx, l, open, h)
+	})
+
+	want := "paused=true,live,paused=true,dead,live,paused=true,paused=false,dead,live,dead,ended," +
+		"paused=true,live,paused=true,dead"
+	if got := r.String(); got != want {
+		t.Errorf("events\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestLoopNoOpenAnswer(t *testing.T) {
 	t.Parallel()
 
@@ -475,6 +522,71 @@ func TestLoopSetupFailure(t *testing.T) {
 
 	if strings.Count(out, "not in C:\\x") != 1 {
 		t.Errorf("the detail is logged once:\n%s", out)
+	}
+}
+
+// MSFS running as administrator, this copy not, is told through Failed
+// as a session that didn't connect ends, until MSFS answers, or no longer
+// runs so; MSFS not running so isn't.
+func TestLoopUnreachable(t *testing.T) {
+	t.Parallel()
+
+	refused := func(n int) []any {
+		out := make([]any, n)
+		for i := range out {
+			out[i] = errNoSim
+		}
+
+		return out
+	}
+
+	answers := &fakeConn{msgs: [][]byte{msgOpen(), msgEvent(eventSim, 1), msgQuit()}}
+
+	for _, tc := range []struct {
+		name    string
+		conns   []any
+		running func(n int) bool
+		want    string
+	}{
+		{
+			"answers at last", append(refused(5), answers),
+			func(int) bool { return true },
+			"failed: " + ErrAdmin.Error() + ",fixed,live,dead,ended",
+		},
+		{"not running", refused(5), func(int) bool { return false }, ""},
+		{
+			"closes", refused(5), func(n int) bool { return n <= 3 },
+			"failed: " + ErrAdmin.Error() + ",fixed",
+		},
+		// Told once while it lasts, and again once it comes back.
+		{
+			"between", refused(5), func(n int) bool { return n != 3 },
+			"failed: " + ErrAdmin.Error() + ",fixed,failed: " + ErrAdmin.Error(),
+		},
+	} {
+		var r recorder
+
+		h := r.handlers()
+		asked := 0
+		h.Unreachable = func() bool {
+			asked++
+
+			return tc.running(asked)
+		}
+
+		l, _ := testutil.Logger()
+
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+
+			open, _ := opens(t, cancel, tc.conns...)
+			loop(ctx, l, open, h)
+		})
+
+		if got := r.String(); got != tc.want {
+			t.Errorf("%s: events %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 

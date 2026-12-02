@@ -25,6 +25,9 @@ type udpTargets struct {
 	// gen counts the uses: a refresh of an earlier one sets nothing.
 	gen  uint64
 	stop context.CancelFunc
+	// resolver is the one in use, whose addresses the next change
+	// carries over, see targets.Resolver.Carry.
+	resolver *targets.Resolver
 }
 
 // newUDPTargets are the destinations of f, refreshed in the background,
@@ -62,6 +65,7 @@ func (u *udpTargets) use(spec *targets.Spec, r *targets.Resolver, known targets.
 	u.gen++
 	gen := u.gen
 
+	u.resolver = r
 	u.set(known)
 
 	if !spec.Dynamic() {
@@ -82,9 +86,16 @@ func (u *udpTargets) use(spec *targets.Spec, r *targets.Resolver, known targets.
 	})
 }
 
-// change sends to spec from now on, as the settings changed it.
+// change sends to spec from now on, as the settings changed it. The host
+// names it keeps go on to the addresses they had, until they are looked
+// up anew.
 func (u *udpTargets) change(spec *targets.Spec) {
 	r := spec.Resolver(u.l)
+
+	u.mu.Lock()
+	r.Carry(u.resolver)
+	u.mu.Unlock()
+
 	known := r.Known()
 
 	to := "sending to " + known.String()
