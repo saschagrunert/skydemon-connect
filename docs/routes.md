@@ -61,7 +61,8 @@ Behind this are two parts:
   copy, or, to go back to the older version, delete the plugin's folder
   while MSFS and SkyDemonConnect are closed. If another program, or
   Windows, e.g. for Hyper-V, holds the port, the log and a balloon say
-  so. Who else can read the route, and how the proof works, is in
+  so, see [Troubleshooting](../README.md#troubleshooting). Who else can
+  read the route, and how the proof works, is in
   [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#the-route-server).
   A route usually only names its aircraft: SkyDemonConnect then reads it
   from SkyDemon's `Aircraft` folder, the file with the same name and
@@ -93,16 +94,20 @@ MSFS** alike. It tells which by where the aircraft is in MSFS:
 
 - At first, it is the first route, unless the aircraft is on the ground
   at another's start, as below.
-- Saved again in SkyDemon, the route handed out before stays in flight,
-  also with MSFS paused in its menu, on the ground at its start, e.g. a
-  flight from A after circuits at A, changed there, and at its end once
-  flown, e.g. back at A after a round trip, as without the save: found
-  in the file by its start and points, else its start and destination,
-  else its start, also with routes added or removed before it. Otherwise
+- When you save the file again in SkyDemon, the route handed out before
+  stays, as without the save, while the aircraft is:
+  - in flight, also with MSFS paused in its menu;
+  - on the ground at that route's start, e.g. a flight from A after
+    circuits at A, changed there;
+  - at that route's end once flown, e.g. back at A after a round trip.
+
+  SkyDemonConnect finds that route in the new file by its start and
+  points, else by its start and destination, else by its start alone,
+  also when routes before it were added or removed. In any other case
   the file starts over as at first, by the aircraft's last position,
-  also paused.
-  A failed read of the file meanwhile, e.g. while SkyDemon saves it,
-  changes nothing.
+  also while paused. A failed read of the file, e.g. while SkyDemon
+  saves it, changes nothing.
+
 - On the ground, taxiing or stopped (below 30 kt), within 5 NM of a
   route's start:
   - the route handed out stays at its own start until it has been flown:
@@ -110,19 +115,23 @@ MSFS** alike. It tells which by where the aircraft is in MSFS:
   - otherwise it is the next route after it that starts there: landed at
     B, the route from B. So a round trip goes on to its second route at
     B, and circuits from A back to A go on to a route from A after them.
-    Once the route handed out has been flown, only after the aircraft has
-    stayed on the ground below 30 kt there for 20 seconds without a
-    break, as it does taxiing off the runway: after a touch and go, a
-    bounced landing or a go-around after touching down, the route flown
-    stays, everywhere, as it does after a stop and go shorter than that
-    below 30 kt; most take longer, and count as a stop. The 20 seconds
-    are the sim's: they run slower at a slower simulation rate, and
-    don't run while MSFS says it is paused, also in the active pause,
-    for 10 minutes of a pause at most, and only while the aircraft
-    doesn't move. Should MSFS take its Esc menu for a menu, they start
-    anew after it; whether MSFS 2024 does, and how it reports its
-    pauses, is not verified yet: the log says, e.g.
-    `simconnect: pause flags 4` for the active pause;
+
+    Once the route handed out has been flown, this happens only after the
+    aircraft has stayed on the ground there below 30 kt for 20 seconds
+    without a break, as it does taxiing off the runway. After a touch and
+    go, a bounced landing or a go-around after touching down, the route
+    flown stays, everywhere. The same goes for a stop and go below
+    30 kt shorter than 20 seconds; most take longer, and count as a
+    stop.
+
+    The 20 seconds are the sim's: they run slower at a slower simulation
+    rate. They don't run while MSFS says it is paused, also in the active
+    pause, as long as the aircraft doesn't move, for up to 10 minutes of
+    a pause. Should MSFS take its Esc menu for a menu, they start anew
+    after it. Whether MSFS 2024 does, and how it reports its pauses, is
+    not verified yet; the log says, e.g. `simconnect: pause flags 4` for
+    the active pause;
+
   - otherwise, once flown, the route stays: landed back at A at the end of
     a round trip, the first route isn't handed out again while you taxi
     in;

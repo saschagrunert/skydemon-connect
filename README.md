@@ -48,7 +48,9 @@ Which simulators, SkyDemon devices and aircraft work: see
    profile, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into
    Downloads. See [Where to put it](#where-to-put-it).
 4. Start `SkyDemonConnect.exe`. It isn't signed, so Windows warns
-   you first: see [Windows warnings](#windows-warnings).
+   you first: see [Windows warnings](#windows-warnings). Its icon is in
+   the system tray, at the right of the taskbar; Windows 11 hides new
+   icons at first, so click ^ there if you don't see it.
 5. If MSFS was already running, restart it once: MSFS loads
    SkyDemonConnect's route plugin and EFB app only when it starts.
 6. In SkyDemon, on the PC or a tablet: **Go Flying → Connect to
@@ -75,6 +77,15 @@ untested, for trying what's coming, not for flying.
 - **SmartScreen** asks first: choose More info → Run anyway. Unblocking
   the zip once it checks out, see
   [Checking the download](#checking-the-download), avoids that.
+- **Microsoft Defender or another antivirus** may quarantine or delete
+  `SkyDemonConnect.exe`, as it is new and unsigned. Check the download
+  first, see [Checking the download](#checking-the-download). If it
+  checks out, restore it from quarantine (Windows Security: Virus &
+  threat protection → Protection history). Then exclude
+  SkyDemonConnect's folder, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect`
+  (Virus & threat protection settings → Manage settings → Exclusions), if
+  it holds nothing else; never Downloads. Exclude
+  the folder, not the file: updates unpack next to the exe.
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
   only sends, and listens only for its route plugin and EFB app on this PC.
 - **Controlled folder access** may block **Save route for MSFS** and
@@ -152,14 +163,19 @@ and what to avoid: see
 **Open log** shows where positions go and what happened with MSFS. When
 you [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
 attach the log it opens, usually `SkyDemonConnect.log`, and
-`SkyDemonConnect.crash.log` if a balloon named it. If MSFS starts
-SkyDemonConnect and it can't run (a wrong option in `exe.xml`, the exe
-still in the zip, or another copy still running after 15 seconds, or 30
-seconds if it was asked to quit, as MSFS runs as administrator), it
-writes why to `SkyDemonConnect.<number>.log` next to the exe instead, or
-in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
-[Log](docs/reference.md#log).
+`SkyDemonConnect.crash.log` if a balloon named it.
 
+If MSFS starts SkyDemonConnect and it can't run, it writes why to
+`SkyDemonConnect.<number>.log` next to the exe instead, or in
+`%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
+[Log](docs/reference.md#log). This happens e.g. with a wrong option in
+`exe.xml`, with the exe still in the zip, or when another copy is still
+running after 15 seconds, or 30 seconds if it was asked to quit, as MSFS
+runs as administrator.
+
+- **I don't see the tray icon:** Windows 11 hides new icons at first.
+  Click ^ at the right of the taskbar; to keep it in view, drag it from
+  there onto the taskbar.
 - **`SimConnect.dll` not found:** keep it next to the exe, as in the zip,
   and don't run the exe from inside the zip. Without one there, the SDK
   folder named by the `MSFS2024_SDK` or `MSFS_SDK` environment variable,
@@ -172,23 +188,38 @@ in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
   32-bit copy from FSX or an older one.
 - **`SimConnect.dll` blocked by Windows:** Smart App Control or a policy
   stopped it, see [Windows warnings](#windows-warnings).
-- **`SimConnect.dll`'s folder isn't yours alone:** run as administrator,
-  e.g. by an MSFS run so, SkyDemonConnect doesn't load a DLL other users
-  of the PC could have swapped, e.g. in a folder directly under `C:\` or
-  `D:\`; the log names who may change it. Move the SkyDemonConnect folder
-  to one of your own, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect`, or
-  see [Run as administrator](docs/reference.md#run-as-administrator).
+- **`SimConnect.dll`'s folder isn't yours alone:** a copy run as
+  administrator, e.g. one started by an MSFS run as administrator,
+  doesn't load a `SimConnect.dll` that other users of the PC could have
+  swapped, e.g. in a folder directly under `C:\` or `D:\`; the log names
+  who may change it. Move the SkyDemonConnect folder to one of your own, e.g.
+  `%LOCALAPPDATA%\Programs\SkyDemonConnect`, or see
+  [Run as administrator](docs/reference.md#run-as-administrator).
 - **The tablet gets nothing:** it must be on the same network as the PC, not
   a guest Wi-Fi, and without a VPN in the way. Some routers don't pass
   broadcasts to Wi-Fi: send to the tablet directly, see
   [Tablets and phones](#tablets-and-phones).
-- **The icon is red: `UDP: sending to 192.168.1.23 fails`:** the address
-  is the tablet's, or the one its host name resolved to. The tablet may
-  be off or no longer on this network, or this PC blocks what goes to it,
-  e.g. a firewall in security software or a VPN that blocks the local
-  network: allow `SkyDemonConnect.exe` there, or turn the VPN off. The
-  tray menu marks such an address `(failing)`, also the broadcasts of
-  `auto`, which don't turn the icon red.
+- **The icon is red: `Error: UDP: sending to 192.168.1.23 fails, see the log`:**
+  the address is the tablet's, or the one its host name resolved to. The
+  tablet may be off or no longer on this network, or this PC blocks what
+  goes to it, e.g. a firewall in security software or a VPN that blocks
+  the local network: allow `SkyDemonConnect.exe` there, or turn the VPN
+  off. The tray menu marks such an address `(failing)`, also the
+  broadcasts of `auto`, which don't turn the icon red.
+- **The icon is red: `Error: UDP: no target host name resolves, see the log`:**
+  every address SkyDemonConnect sends to is a host name given by `-udp`
+  or `settings.txt`, e.g. `-udp=ipad.local`, and none of them can be
+  looked up: the tablet is off, not on this network, or the network
+  doesn't answer for such names. (**Send to a tablet…** adds `127.0.0.1`
+  to a single address, so that doesn't lead here.) Type the tablet's IP
+  address in **Settings → Send to a tablet…** instead, see
+  [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
+- **The icon is red:
+  `Error: COM11: not working (is it plugged in, and an app reading the other end?), see the log`:**
+  with `-com`, the COM port can't be written to. Check that the port
+  exists, e.g. the USB adapter is plugged in or com0com's pair is set up,
+  and that the app reading the other end of the pair is running, see
+  [Options](docs/reference.md#options).
 - **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
   administrator, a copy you start yourself can't reach it, and the icon
   turns red and says so. Tick **Start with MSFS** and restart MSFS: the
@@ -216,6 +247,20 @@ in `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
   [the G3000](docs/routes.md#the-g3000) and
   [the G3X Touch](docs/routes.md#the-g3x-touch), which with a GNS or GTN
   as its navigator gets the route from the EFB app instead.
+- **A balloon says `SkyDemon routes not served`, as another program
+  uses the routes' port:** SkyDemonConnect hands routes to the avionics
+  and the EFB app on `127.0.0.1:49080`, and something else holds it.
+  It takes the port by itself once it is free. Usually it is one of:
+  - Another copy of SkyDemonConnect, of another Windows user still
+    signed in on this PC: quit it there, or sign that user out.
+  - Windows itself, which reserves ranges of ports e.g. for Hyper-V,
+    WSL or Docker. To see them, run
+    `netsh int ipv4 show excludedportrange protocol=tcp` in a command
+    prompt; if a range holds 49080, run `net stop winnat` and then
+    `net start winnat` in a command prompt run as administrator, or
+    restart Windows. This briefly interrupts the networking of WSL,
+    Docker and Hyper-V. Windows then reserves new ranges, which may
+    still hold 49080; if it keeps doing so, please report it.
 - **The EFB app isn't there:** if MSFS hasn't restarted since
   SkyDemonConnect first started, restart it once: MSFS loads the app only
   when it starts. On the EFB it is the app **SkyDemonConnect**, in every
@@ -350,8 +395,8 @@ accounts. It sends only this, for the features you use:
 
 - The aircraft's position and the traffic, to SkyDemon on this PC and on
   [tablets and phones](#tablets-and-phones): by default as a broadcast in
-  every network the PC is in, or to the one tablet you set, see
-  [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
+  every network the PC is in, or to this PC and the one tablet you set,
+  see [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
 - With an openAIP API key of your own, the route's countries, to
   [openAIP](https://www.openaip.net), see
   [Can the route's points have names?](#can-the-routes-points-have-names)
