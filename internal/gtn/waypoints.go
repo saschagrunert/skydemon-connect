@@ -103,7 +103,7 @@ func UserWaypoints(r *route.Route, airports []position.Airport) string {
 		return ""
 	}
 
-	whole := len(airports) >= wholeAirports
+	whole := position.IsWholeWorld(airports)
 
 	var b strings.Builder
 
@@ -181,7 +181,7 @@ func ours(b []byte) bool {
 // that gives the same. Each is logged. A failure is logged and tried
 // again, as the plan's.
 func (w *Writer) writeWaypoints() bool {
-	whole := len(w.airports) >= wholeAirports
+	whole := position.IsWholeWorld(w.airports)
 
 	data := UserWaypoints(w.route, w.airports)
 	if w.waypointsSet && data == w.waypoints && (!w.waypointsKept || !whole) {

@@ -34,6 +34,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
 // Name is the package's folder in the Community folder.
@@ -47,9 +48,8 @@ const creator = "SkyDemonConnect"
 var embedded embed.FS
 
 const (
-	root     = "package"
-	dirMode  = 0o755
-	fileMode = 0o644
+	root    = "package"
+	dirMode = 0o755
 	// minGameVersion is MSFS 2024's first release.
 	minGameVersion = "1.0.0"
 	userCfg        = "UserCfg.opt"
@@ -73,6 +73,11 @@ var (
 	errNewer          = errors.New("is a newer SkyDemonConnect's package, not touching it: " +
 		"update this copy of SkyDemonConnect, or quit the newer one and delete the package " +
 		"while MSFS is closed to go back to this version")
+	errUnsafeLink = errors.New("is a link, e.g. a junction, which SkyDemonConnect run as " +
+		"administrator doesn't follow")
+	errUntrusted = errors.New("isn't owned by Administrators, SYSTEM or this user, " +
+		"which SkyDemonConnect run as administrator doesn't write into")
+	errNotBelow = errors.New("is not in the Community folder")
 
 	// packagesPathRE finds InstalledPackagesPath "D:\MSFS 2024\Packages".
 	packagesPathRE = regexp.MustCompile(`^\s*InstalledPackagesPath\s+"([^"]+)"`)
@@ -98,11 +103,26 @@ type Result struct {
 	Foreign bool
 }
 
+// Owners tells of a path whether it is a link, e.g. a junction, and
+// whether its owner is trusted, e.g. the administrators, SYSTEM or this
+// user, as win.IsReparsePoint and win.TrustedOwner do.
+type Owners struct {
+	Linked  func(path string) (bool, error)
+	Trusted func(path string) (bool, error)
+}
+
 // Install brings the package up to date in the Community folder named by
 // the UserCfg.opt in each of userDirs, MSFS's user folders (where exe.xml
 // is). version is SkyDemonConnect's, for the package's manifest, and token
 // the one to install with it, see Token; "" installs none, and the
 // plugins then check nothing. A package with another token is older.
+//
+// owners, unless nil, is asked before each change in the Community
+// folder, for a copy run as administrator: other users of the PC may
+// change a Community folder they share, e.g. one directly under D:\,
+// and a junction swapped in there would lead the install anywhere. No
+// folder below the Community folder on the way to what is changed may
+// then be a link, nor belong to an owner not trusted.
 //
 // A missing package is always installed. An older one is only replaced
 // with replace: MSFS indexes the packages when it starts, and files changed
@@ -110,7 +130,7 @@ type Result struct {
 // alone and reported as Outdated. A newer one, see newerThan, is never
 // replaced: reported as an error, and as Foreign, as MSFS runs another
 // copy's package. The same files of an older version are older.
-func Install(userDirs []string, version, token string, replace bool) []Result {
+func Install(userDirs []string, version, token string, replace bool, owners *Owners) []Result {
 	out := make([]Result, 0, len(userDirs))
 
 	// Hashed once for all of them: Install runs again on every retry.
@@ -131,7 +151,7 @@ func Install(userDirs []string, version, token string, replace bool) []Result {
 			continue
 		}
 
-		r := installInto(community, content, version, token, replace)
+		r := installInto(community, content, version, token, replace, owners)
 		r.Community = community
 		out = append(out, r)
 	}
@@ -241,6 +261,7 @@ func installInto(
 	content map[string][]byte,
 	version, token string,
 	update bool,
+	owners *Owners,
 ) Result {
 	var r Result
 
@@ -271,8 +292,8 @@ func installInto(
 	case state == older && !update:
 		r.Outdated = true
 	default:
-		r.Changed, r.Err = true, replace(community, target, stamped(content, version, token),
-			version, os.Rename)
+		r.Changed, r.Err = true, replace(installing{community, owners},
+			target, stamped(content, version, token), version, os.Rename)
 	}
 
 	return r
@@ -324,9 +345,19 @@ func removeLeftovers(community string) {
 
 // removePackage removes the package in dir, its manifest first: should the
 // rest fail, e.g. with MSFS holding a file, what is left is no package
-// MSFS loads next to the installed one.
+// MSFS loads next to the installed one. A dir that isn't a folder, e.g. a
+// junction another user swapped in, is removed itself, not what it leads
+// to.
 func removePackage(dir string) {
-	_ = os.Remove(filepath.Join(dir, manifestName))
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return
+	}
+
+	if info.Mode().Type() == fs.ModeDir {
+		_ = os.Remove(filepath.Join(dir, manifestName))
+	}
+
 	_ = os.RemoveAll(dir)
 }
 
@@ -434,7 +465,7 @@ func holds(dir string, content map[string][]byte) bool {
 	}
 
 	for name, want := range content {
-		got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
+		got, err := readAtMost(filepath.Join(dir, filepath.FromSlash(name)), int64(len(want)))
 		if err != nil || !bytes.Equal(got, want) {
 			return false
 		}
@@ -443,16 +474,77 @@ func holds(dir string, content map[string][]byte) bool {
 	return true
 }
 
+// installing is the Community folder an install changes, and whom to ask
+// before each change, see Install.
+type installing struct {
+	community string
+	owners    *Owners
+}
+
+// check returns why dir, the Community folder or one below it, isn't safe
+// to change, see Install; nil if it is, or there is no one to ask.
+func (inst installing) check(dir string) error {
+	if inst.owners == nil {
+		return nil
+	}
+
+	rel, err := filepath.Rel(inst.community, dir)
+
+	switch {
+	case err == nil && rel == ".":
+		return nil
+	case err != nil || !filepath.IsLocal(rel):
+		return fmt.Errorf("%s %w", dir, errNotBelow)
+	}
+
+	p := inst.community
+	for name := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		p = filepath.Join(p, name)
+
+		err = inst.checkOne(p)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkOne returns why the folder p, below the Community folder, isn't
+// safe to change on the way: it is a link, or another's.
+func (inst installing) checkOne(p string) error {
+	link, err := inst.owners.Linked(p)
+
+	switch {
+	case err != nil:
+		return fmt.Errorf("link: %w", err)
+	case link:
+		return fmt.Errorf("%s %w", p, errUnsafeLink)
+	}
+
+	ok, err := inst.owners.Trusted(p)
+
+	switch {
+	case err != nil:
+		return fmt.Errorf("owner of %s: %w", p, err)
+	case !ok:
+		return fmt.Errorf("%s %w", p, errUntrusted)
+	}
+
+	return nil
+}
+
 // replace swaps the package at target for one with content, putting the
 // old one back should that fail. rename moves the new one into place:
 // os.Rename, or a fake in tests.
 func replace(
-	community, target string,
+	inst installing,
+	target string,
 	content map[string][]byte,
 	version string,
 	rename func(string, string) error,
 ) error {
-	tmp, err := os.MkdirTemp(community, leftoverPrefix)
+	tmp, err := os.MkdirTemp(inst.community, leftoverPrefix)
 	if err != nil {
 		return fmt.Errorf("install: %w", err)
 	}
@@ -462,19 +554,19 @@ func replace(
 	// Only the package under its name ever has a manifest, which makes it
 	// one MSFS loads: what an install cut off at any point leaves beside
 	// it never is.
-	man, err := write(tmp, content, version)
+	man, err := write(inst, tmp, content, version)
 	if err != nil {
 		return err
 	}
 
-	old, oldMan, err := moveAside(target, tmp+"-old")
+	old, oldMan, err := moveAside(inst, target, tmp+"-old")
 	if err != nil {
 		return err
 	}
 
 	err = rename(tmp, target)
 	if err == nil {
-		err = os.WriteFile(filepath.Join(target, manifestName), man, fileMode)
+		err = writeManifest(inst, target, man)
 		if err != nil {
 			// The new one goes back to tmp, which is removed, to make
 			// room for the old one.
@@ -483,7 +575,7 @@ func replace(
 	}
 
 	if err != nil {
-		putBack(old, target, oldMan)
+		putBack(inst, old, target, oldMan)
 
 		return fmt.Errorf("install %s: %w", target, err)
 	}
@@ -495,27 +587,55 @@ func replace(
 	return nil
 }
 
+// writeManifest writes the manifest man into the package at target, which
+// has none: one there, e.g. a link planted under its name, fails it.
+func writeManifest(inst installing, target string, man []byte) error {
+	err := inst.check(target)
+	if err != nil {
+		return err
+	}
+
+	err = fileio.WriteNew(filepath.Join(target, manifestName), man)
+	if err != nil {
+		return fmt.Errorf("manifest: %w", err)
+	}
+
+	return nil
+}
+
 // putBack moves the package at old, if any, back to target, with its
 // manifest; or else there is no package at all, rather than one beside
 // the next install.
-func putBack(old, target string, man []byte) {
+func putBack(inst installing, old, target string, man []byte) {
 	if old != "" && os.Rename(old, target) == nil && man != nil {
-		_ = os.WriteFile(filepath.Join(target, manifestName), man, fileMode)
+		_ = writeManifest(inst, target, man)
 	}
 }
 
 // moveAside moves the package at target, if any, to old: a folder can't be
 // renamed over another. It returns old, "" without a package, and the
 // manifest that setAside took.
-func moveAside(target, old string) (string, []byte, error) {
+func moveAside(inst installing, target, old string) (string, []byte, error) {
 	_, err := os.Lstat(target)
 	if err != nil {
 		return "", nil, nil //nolint:nilerr // nothing there to move
 	}
 
+	err = inst.check(target)
+	if err != nil {
+		return "", nil, err
+	}
+
 	err = os.Rename(target, old)
 	if err != nil {
 		return "", nil, fmt.Errorf("replace %s (is MSFS running?): %w", target, err)
+	}
+
+	err = inst.check(old)
+	if err != nil {
+		_ = os.Rename(old, target)
+
+		return "", nil, err
 	}
 
 	man, err := setAside(old)
@@ -538,7 +658,7 @@ func setAside(old string) ([]byte, error) {
 
 	file := filepath.Join(old, manifestName)
 
-	man, err := os.ReadFile(file)
+	man, err := readAtMost(file, maxSmallFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -581,10 +701,33 @@ func hasPlugins(dir string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// maxSmallFile bounds what is read of a package's manifest or stamp, far
+// more than either takes: another user of the PC may put a huge one in a
+// Community folder they share.
+const maxSmallFile = 64 << 10
+
+// readAtMost reads the file at p, at most n bytes of it: with more, it
+// returns fileio.ErrTooBig. An error opening it is a *fs.PathError.
+func readAtMost(p string, n int64) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, fmt.Errorf("read: %w", err)
+	}
+
+	defer func() { _ = f.Close() }()
+
+	b, err := fileio.ReadAtMost(f, n)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", p, err)
+	}
+
+	return b, nil
+}
+
 func readManifest(dir string) (manifest, error) {
 	var man manifest
 
-	b, err := os.ReadFile(filepath.Join(dir, manifestName))
+	b, err := readAtMost(filepath.Join(dir, manifestName), maxSmallFile)
 	if err != nil {
 		return man, fmt.Errorf("manifest: %w", err)
 	}
@@ -617,9 +760,58 @@ func fileTime(t time.Time) int64 {
 	return (t.Unix()-fileTimeEpoch)*ticksPerSecond + int64(t.Nanosecond())/nsPerTick
 }
 
-// write writes the package with content into dir, but for its manifest,
-// which it returns.
-func write(dir string, content map[string][]byte, version string) ([]byte, error) {
+// writeNew writes b to the new file p, in a folder of the package being
+// written, which it makes first, see mkdirAll.
+func (inst installing) writeNew(p string, b []byte) error {
+	err := inst.mkdirAll(filepath.Dir(p))
+	if err == nil {
+		err = fileio.WriteNew(p, b)
+	}
+
+	if err != nil {
+		return fmt.Errorf("install: %w", err)
+	}
+
+	return nil
+}
+
+// mkdirAll makes dir, below the Community folder, and the folders on the
+// way, a level at a time, each checked, see checkOne, before going into
+// it: a junction planted on the way leads no folder elsewhere.
+func (inst installing) mkdirAll(dir string) error {
+	rel, err := filepath.Rel(inst.community, dir)
+
+	switch {
+	case err == nil && rel == ".":
+		return nil
+	case err != nil || !filepath.IsLocal(rel):
+		return fmt.Errorf("%s %w", dir, errNotBelow)
+	}
+
+	p := inst.community
+	for name := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		p = filepath.Join(p, name)
+
+		err = os.Mkdir(p, dirMode)
+		if err != nil && !errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("make folder: %w", err)
+		}
+
+		if inst.owners != nil {
+			err = inst.checkOne(p)
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// write writes the package with content into dir, a new folder of inst's,
+// but for its manifest, which it returns. Each file is new: one there,
+// e.g. a link planted under its name, fails it.
+func write(inst installing, dir string, content map[string][]byte, version string) ([]byte, error) {
 	now := fileTime(time.Now())
 	layout := struct {
 		Content []layoutEntry `json:"content"`
@@ -629,14 +821,9 @@ func write(dir string, content map[string][]byte, version string) ([]byte, error
 	for name, b := range content {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 
-		err := os.MkdirAll(filepath.Dir(p), dirMode)
+		err := inst.writeNew(p, b)
 		if err != nil {
-			return nil, fmt.Errorf("install: %w", err)
-		}
-
-		err = os.WriteFile(p, b, fileMode)
-		if err != nil {
-			return nil, fmt.Errorf("install: %w", err)
+			return nil, err
 		}
 
 		layout.Content = append(layout.Content,
@@ -660,12 +847,13 @@ func write(dir string, content map[string][]byte, version string) ([]byte, error
 	}
 
 	b, err := json.MarshalIndent(layout, "", "  ")
-	if err == nil {
-		err = os.WriteFile(filepath.Join(dir, "layout.json"), append(b, '\n'), fileMode)
-	}
-
 	if err != nil {
 		return nil, fmt.Errorf("install: %w", err)
+	}
+
+	err = inst.writeNew(filepath.Join(dir, "layout.json"), append(b, '\n'))
+	if err != nil {
+		return nil, err
 	}
 
 	b, err = json.MarshalIndent(man, "", "  ")

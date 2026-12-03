@@ -934,9 +934,10 @@ wrote, with a checksum of each, in
 one of those, unchanged since. Any other file of that name, e.g. one
 saved in SkyDemon since, is never replaced: the plan then goes into
 `SimBrief EDDK-EDLN (2).flightplan`, and so on. A box says which file it
-was, or why there is none: no `simbrief-user.txt`, SimBrief not knowing
-the user or having no plan for it, no connection to SimBrief, or no
-Routes folder (save a route in SkyDemon once).
+was, or why there is none: no SimBrief user set up in **Settings →
+SimBrief user…**, SimBrief not knowing the user (check it there) or
+having no plan for it, no connection to SimBrief, or no Routes folder
+(save a route in SkyDemon once).
 
 The route holds:
 

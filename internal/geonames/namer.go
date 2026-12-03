@@ -43,14 +43,14 @@ type foundTown struct {
 }
 
 // namesOf are the names of towns: GeoNames' name, cleaned by ident.Clean,
-// and an ident made of it by ident.Of, without a code, as it isn't one;
+// and an ident made of it by ident.OfPlace, without a code, as it isn't one;
 // empty for a point without.
 func namesOf(towns []foundTown) []route.Name {
 	names := make([]route.Name, len(towns))
 
 	for i, town := range towns {
 		if name := ident.Clean(town.Name); name != "" {
-			names[i] = route.Name{Name: name, Ident: ident.Of(name), From: route.FromGeoNames}
+			names[i] = route.Name{Name: name, Ident: ident.OfPlace(name), From: route.FromGeoNames}
 		}
 	}
 

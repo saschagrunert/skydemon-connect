@@ -83,7 +83,7 @@ var (
 	// errUnsafeDLL is a DLL that another user of the PC may change, see
 	// dllCheck.
 	errUnsafeDLL = errors.New("SimConnect.dll's folder isn't yours alone: " +
-		"move SkyDemonConnect into your user folder, see README")
+		"move SkyDemonConnect, see README.md (Where to put it)")
 	// errWhereNot is a check that couldn't tell where the DLL held is,
 	// e.g. a link out of its folder: not loaded, as errCantLoad tells, as
 	// moving SkyDemonConnect may not help.

@@ -2,6 +2,7 @@ package position
 
 import (
 	"math"
+	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 )
@@ -17,14 +18,43 @@ type Airport struct {
 // MaxIdent is the longest code of an airport the sim gives.
 const MaxIdent = 9
 
-// IsIdent reports whether s is an airport's code as the sim gives them: one
+// IsIdent reports whether s is an airport's code that a plan takes: one
 // to MaxIdent capital letters and digits.
 func IsIdent(s string) bool { return ident.ValidUpTo(s, MaxIdent) }
 
+// IsSimIdent reports whether s is an airport's code as the sim gives
+// them: one to MaxIdent capital letters, digits and dashes, e.g. EDDP or
+// a heliport's DE-0123. Airports are kept with such codes too, so that
+// NearestAirport sees a heliport nearer than an airport; whose code takes
+// is up to its caller.
+func IsSimIdent(s string) bool {
+	return s != "" && len(s) <= MaxIdent && strings.IndexFunc(s, func(r rune) bool {
+		return r != '-' && (r < 'A' || r > 'Z') && (r < '0' || r > '9')
+	}) < 0
+}
+
 // WholeWorld is the least number of airports a list of the whole world
-// has, as the sim gives it: fewer, e.g. while MSFS is in its main menu, is
-// only part of it.
+// has, as the sim gives it, see IsWholeWorld: fewer, e.g. while MSFS is in its
+// main menu, is only part of it.
 const WholeWorld = 1000
+
+// IsWholeWorld reports whether airports is the whole world's list: one of at
+// least WholeWorld airports, not counting those whose code has a dash,
+// e.g. heliports' DE-0123, of which only part of it may have many.
+func IsWholeWorld(airports []Airport) bool {
+	n := 0
+
+	for _, a := range airports {
+		if !strings.Contains(a.Ident, "-") {
+			n++
+			if n >= WholeWorld {
+				return true
+			}
+		}
+	}
+
+	return false
+}
 
 const (
 	// AerodromeMatchM is how far SkyDemon's aerodrome may be from the

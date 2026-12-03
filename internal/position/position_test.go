@@ -1,7 +1,9 @@
 package position_test
 
 import (
+	"bytes"
 	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -355,6 +357,24 @@ func TestNearestAirport(t *testing.T) {
 		}
 	}
 
+	// The kept airports file keeps the pad, so a route from it after a
+	// restart doesn't start at EDDP either.
+	var kept bytes.Buffer
+
+	err := position.WriteAirports(&kept, airports)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read, err := position.ReadAirports(&kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if a, ok := position.NearestAirport(read, 51.4239-0.6/60, 12.2364, position.IsIdent); ok {
+		t.Errorf("hospital's pad of the kept airports: %+v", a)
+	}
+
 	anyCode := func(string) bool { return true }
 
 	a, _ := position.NearestAirport(airports, 50.9817+0.3/60, 12.5061, anyCode)
@@ -389,5 +409,29 @@ func TestSimDuration(t *testing.T) {
 		if got := s.SimDuration(4 * time.Second); got != tc.want {
 			t.Errorf("rate %v: %v, want %v", tc.rate, got, tc.want)
 		}
+	}
+}
+
+// Only a list of WholeWorld airports with plain codes is the whole
+// world's: heliports' dashed codes, of which part of it may have many,
+// don't count.
+func TestIsWholeWorld(t *testing.T) {
+	t.Parallel()
+
+	airports := make([]position.Airport, position.WholeWorld-1, position.WholeWorld+1)
+	for i := range airports {
+		airports[i].Ident = "ED" + strconv.Itoa(i)
+	}
+
+	if position.IsWholeWorld(airports) {
+		t.Error("one short, yet whole")
+	}
+
+	if position.IsWholeWorld(append(airports, position.Airport{Ident: "DE-0123"})) {
+		t.Error("a heliport made it whole")
+	}
+
+	if !position.IsWholeWorld(append(airports, position.Airport{Ident: "EDDP"})) {
+		t.Error("whole, yet not")
 	}
 }

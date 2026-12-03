@@ -45,9 +45,6 @@ const (
 	retryAfter    = 5 * time.Second
 	retryGrowth   = 2
 	maxRetryAfter = 5 * time.Minute
-	// wholeAirports is the least a whole world's list has: with fewer, a
-	// plan with more codes is kept.
-	wholeAirports = position.WholeWorld
 	// maxPlan is far more than any plan: SkyDemon's routes are a few KiB.
 	maxPlan = 64 << 10
 )
@@ -286,7 +283,7 @@ func (w *Writer) write() {
 // aerodromes are written by their positions, and again with their codes
 // once the airports came.
 func (w *Writer) writePlan() bool {
-	whole := len(w.airports) >= wholeAirports
+	whole := position.IsWholeWorld(w.airports)
 
 	plan, idents := GFP(w.route, w.airports)
 	if w.unchanged(plan, whole) {

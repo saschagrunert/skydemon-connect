@@ -69,8 +69,8 @@ Without a route saved, or with one that can't be read, **File on VATSIM…**,
 **Plan in SimBrief…** and **Save route for MSFS** say so once clicked.
 **Save route for MSFS** and **Import latest SimBrief plan**, which works
 also with `-no-route`, say once clicked which file they saved, or why
-they couldn't, e.g. without
-`%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`.
+they couldn't, e.g. without a SimBrief user set up in **Settings →
+SimBrief user…**.
 
 In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
 During an active pause (the Pause key) the last position keeps being

@@ -122,7 +122,7 @@ func checkAirports(t *testing.T, airports []position.Airport) {
 	t.Helper()
 
 	for _, a := range airports {
-		if !position.IsIdent(a.Ident) || !position.ValidLatLon(a.Lat, a.Lon) ||
+		if !position.IsSimIdent(a.Ident) || !position.ValidLatLon(a.Lat, a.Lon) ||
 			position.NullIsland(a.Lat, a.Lon) {
 			t.Errorf("airport %+v", a)
 		}

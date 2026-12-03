@@ -197,10 +197,9 @@ either.
 The names come as the route is read, with its first answer, also without
 an openAIP key, and don't make it a new route. A town gets GeoNames' name
 in full, made one line of at most 40 characters as openAIP's names are,
-and an ident made short alike, the words of the spelling alphabet to
-their letters too where the name has no others but numbers, e.g.
-`Mühlwiese an der Probe` becomes `MUHLW`, `Lima` `L` and `Victor Harbor`
-`VICTO`, which the G1000 and the EFB app take as they take
+and an ident made short alike, but without spelled letters, as a town is
+none, e.g. `Mühlwiese an der Probe` becomes `MUHLW`, `Lima` `LIMA` and
+`Victor Harbor` `VICTO`, which the G1000 and the EFB app take as they take
 [openAIP's](#names-from-openaip): the town's user waypoint is named by it,
 with a digit added where two would be the same. The ident is no official
 code, so [VATSIM's form](routes.md#filing-on-vatsim) and

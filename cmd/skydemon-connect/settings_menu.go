@@ -50,6 +50,7 @@ var (
 	errNoTarget  = errors.New("give the tablet's IP address or host name")
 	errNotFull   = errors.New(`give the folder's full path, e.g. D:\SkyDemon\Routes`)
 	errNotAnAddr = errors.New("isn't an IP address or host name, e.g. 192.168.1.23")
+	errAutoPort  = errors.New(`"auto" takes no port; leave the field empty for auto`)
 )
 
 // items are the Settings submenu's items, of the settings file now. Why
@@ -222,7 +223,7 @@ func sendingText(text string) string {
 		return "Sending to this PC and every local network"
 	case isThisPC(value):
 		return "Sending to this PC only"
-	case value == strings.TrimSpace(text):
+	case strings.EqualFold(value, strings.TrimSpace(text)):
 		return "Sending to " + value
 	}
 
@@ -231,14 +232,16 @@ func sendingText(text string) string {
 
 // udpFor is the -udp of the tablet text typed: auto without one, this PC
 // and the tablet with one, this PC alone for it, a list, e.g. with ports,
-// as it is.
+// as it is, and auto in any case as auto.
 func udpFor(text string) string {
 	text = strings.TrimSpace(text)
 
 	switch {
 	case text == "":
 		return targets.Auto
-	case strings.Contains(text, ",") || isAuto(text) || isThisPC(text):
+	case isAuto(text) && !strings.Contains(text, ","):
+		return strings.ToLower(text)
+	case strings.Contains(text, ",") || isThisPC(text):
 		return text
 	}
 
@@ -288,7 +291,11 @@ func checkTablet(text string) error {
 	}
 
 	spec, err := targets.Parse(value, foreflight.Port)
-	if err != nil {
+
+	switch {
+	case err != nil && slices.ContainsFunc(list, isAuto):
+		return errAutoPort
+	case err != nil:
 		return fmt.Errorf("%q %w", strings.TrimSpace(text), errNotAnAddr)
 	}
 

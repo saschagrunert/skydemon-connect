@@ -16,6 +16,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
+	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
@@ -223,6 +224,22 @@ func gtnCheckOf(elevated func() (bool, error), programData string) func(string) 
 	return func(dir string) error {
 		return gtn.CheckFolder(programData, dir, win.IsReparsePoint, win.TrustedOwner)
 	}
+}
+
+// pluginOwners is pluginOwnersOf for this process.
+func pluginOwners() *plugin.Owners { return pluginOwnersOf(win.SelfElevated) }
+
+// pluginOwnersOf is, for a copy run as administrator, as elevated tells,
+// or one that can't tell, how the plugin's install tells links and owners
+// below the Community folder, see plugin.Install; nil for any other,
+// which writes with its user's rights only.
+func pluginOwnersOf(elevated func() (bool, error)) *plugin.Owners {
+	is, err := elevated()
+	if !is && err == nil {
+		return nil
+	}
+
+	return &plugin.Owners{Linked: win.IsReparsePoint, Trusted: win.TrustedOwner}
 }
 
 // openMSFS opens MSFS, the parent process, for watching.

@@ -34,11 +34,11 @@ const (
 var errNoUserFile = errors.New("no SimBrief user set up")
 
 // simbriefUser is the user of the first line of simbriefUserFile in dir
-// that isn't blank,
-// and the file's path, which is there also with an error.
+// that isn't blank, and the file's path, which is there also with an
+// error: errNoAppDir without dir.
 func simbriefUser(dir string) (simbrief.User, string, error) {
 	if dir == "" {
-		return simbrief.User{}, `%LOCALAPPDATA%\SkyDemonConnect\` + simbriefUserFile, errNoUserFile
+		return simbrief.User{}, `%LOCALAPPDATA%\SkyDemonConnect\` + simbriefUserFile, errNoAppDir
 	}
 
 	path := filepath.Join(dir, simbriefUserFile)
@@ -172,6 +172,11 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 
 		return "No SimBrief user set up: choose Settings → SimBrief user… in the " +
 			"tray menu.", true
+	case errors.Is(err, errNoAppDir):
+		s.log.Printf("simbrief: no user: %v", err)
+
+		return "No SimBrief user can be set up: Windows gives SkyDemonConnect no folder " +
+			"for its settings (%LOCALAPPDATA%).", true
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 
@@ -194,9 +199,9 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 
 	plan, err := s.latest(ctx, u)
 	if err != nil {
-		s.log.Printf("simbrief: %v", err)
+		s.log.Printf("simbrief: %v, user in %s", err, userFile)
 
-		return fetchFailedText(err, userFile), true
+		return fetchFailedText(err), true
 	}
 
 	return s.save(dir, plan)
@@ -222,15 +227,14 @@ var errNotFolder = errors.New("not a folder")
 // the log has the error.
 const unreachableText = "Couldn't reach SimBrief: check the internet connection, then try again."
 
-// fetchFailedText says why SimBrief's plan didn't come, with the user's
-// file, userFile, where SimBrief doesn't know the user.
-func fetchFailedText(err error, userFile string) string {
+// fetchFailedText says why SimBrief's plan didn't come.
+func fetchFailedText(err error) string {
 	switch {
 	case errors.Is(err, simbrief.ErrNoPlan):
 		return "SimBrief has no flight plan for your SimBrief user yet: generate one there first."
 	case errors.Is(err, simbrief.ErrUnknownUser):
 		return "SimBrief doesn't know your SimBrief user: check the username or pilot ID in " +
-			userFile + "."
+			"Settings → SimBrief user… in the tray menu."
 	case errors.Is(err, simbrief.ErrRefused):
 		return win.FullStop(err)
 	case errors.Is(err, simbrief.ErrUnreachable):
