@@ -316,16 +316,76 @@ func (s *Server) nameLocked() {
 // reports.
 func (s *Server) setNames(n *naming, id string, names []route.Name, done bool) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	n.named = namedRoute{id: id, names: names, done: done, answered: true}
 	if s.src.route == nil || s.src.route.ID != id {
+		s.mu.Unlock()
+
 		return false
 	}
 
 	s.src.route = withNames(s.src.route, s.namesLocked(id))
+	misses := s.missesLocked(id)
+	s.mu.Unlock()
+
+	// The namers' Near may read their files: without mu held.
+	misses()
 
 	return true
+}
+
+// missesLocked is what logs the points of the route read, of ID id, that
+// are left without a name once every namer answered, by what the namers'
+// Near tells, e.g. `route: point 6 (Unknown) has no name: nearest openAIP
+// reporting point "X" 640 m away, nearest sim waypoint "Y" 1.2 km away`;
+// once a route, so as not to log the same again as names are asked for
+// again. It does nothing before, or without a namer's Near. With mu held.
+func (s *Server) missesLocked(id string) func() {
+	var nears []func([]route.Point) []string
+
+	for _, n := range s.namings {
+		if n.namer.Near != nil {
+			nears = append(nears, n.namer.Near)
+		}
+	}
+
+	if len(nears) == 0 || s.missed == id || !s.namedLocked(id) {
+		return func() {}
+	}
+
+	s.missed = id
+	// withNames makes the points anew: these stay as they are.
+	points := s.src.route.Points
+
+	return func() { s.logMisses(points, nears) }
+}
+
+// logMisses logs each of points without a name with what nears tell of
+// it, unless they tell nothing.
+func (s *Server) logMisses(points []route.Point, nears []func([]route.Point) []string) {
+	told := make([][]string, 0, len(nears))
+	for _, near := range nears {
+		told = append(told, near(points))
+	}
+
+	for i, p := range points {
+		if p.Name != "" {
+			continue
+		}
+
+		var parts []string
+
+		for _, t := range told {
+			if i < len(t) && t[i] != "" {
+				parts = append(parts, t[i])
+			}
+		}
+
+		if len(parts) > 0 {
+			s.log.Printf("route: point %d (%s) has no name: %s", i+1, p.Type,
+				strings.Join(parts, ", "))
+		}
+	}
 }
 
 // withNames is a copy of r with names, and its local names for the

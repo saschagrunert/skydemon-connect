@@ -23,6 +23,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
+	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 )
 
@@ -276,9 +277,12 @@ type input struct {
 	// routes hands SkyDemon's routes to the avionics until its context is
 	// done; nil leaves them alone.
 	routes routesFunc
-	// airports, set by startRoutes, receives the sim's airports; nil
-	// with -no-route.
-	airports func([]position.Airport)
+	// airports, set by startRoutes, receives the sim's airports, and
+	// fixes its waypoints, VORs and NDBs, which fixesEnded tells that
+	// their session ended; nil with -no-route.
+	airports   func([]position.Airport)
+	fixes      func(simfixes.Kind, []simfixes.Fix)
+	fixesEnded func()
 	// msfsExited reports whether the MSFS process that started the app
 	// exited; nil when it isn't watched.
 	msfsExited func() bool
@@ -340,6 +344,8 @@ func linksOf(
 		flight:    f.Flight,
 		installed: new(atomic.Bool),
 		problem:   new(routeProblem),
+		fixes:     simfixes.NewStore(fixesFolder(), l),
+		msfs:      func() bool { return !c.demo && f.Status().Connected },
 	}
 
 	return links, func() {
@@ -720,6 +726,7 @@ func startRoutes(
 
 		links.forms.setAirports(a)
 	})
+	src.fixes, src.fixesEnded = sendFixes(ctx, work, links.fixes)
 
 	work.Go(func() { src.routes(ctx, c, *links, l) })
 }
@@ -777,7 +784,7 @@ func runInput(
 		Update:    f.Update,
 		Live:      f.SetLive,
 		Paused:    f.SetPaused,
-		Connected: f.SetConnected,
+		Connected: connectedTo(f.SetConnected, src.fixesEnded),
 		Ended: func() {
 			if src.quitOnSessionEnd != nil && src.quitOnSessionEnd() {
 				l.Printf("auto: MSFS closed, exiting")
@@ -788,6 +795,7 @@ func runInput(
 		Traffic:       nil,
 		TrafficWanted: trafficWanted(src.trafficOn),
 		Airports:      src.airports,
+		Fixes:         src.fixes,
 		Unreachable:   src.unreachable,
 	}
 

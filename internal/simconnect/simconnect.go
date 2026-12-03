@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 )
 
 // Handlers receive what happens on the connection. All are called from the
@@ -34,6 +35,10 @@ type Handlers struct {
 	// Airports receives the airports of the sim's world, once a session,
 	// some seconds after it connected. Nil: they aren't asked for.
 	Airports func([]position.Airport)
+	// Fixes receives the waypoints, VORs or NDBs of the sim's world, the
+	// list of each kind once a session, as Airports. Nil: they aren't
+	// asked for.
+	Fixes func(kind simfixes.Kind, fixes []simfixes.Fix)
 	// Connected is called with each change of whether a session is
 	// connected to MSFS, in a flight or not, so that the UI can tell "MSFS
 	// not running" from "in its menu". It starts as false.

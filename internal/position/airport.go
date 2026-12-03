@@ -1,7 +1,9 @@
 package position
 
 import (
+	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
@@ -128,4 +130,18 @@ func DistanceM(lat1, lon1, lat2, lon2 float64) float64 {
 	a := sinLat*sinLat + math.Cos(lat1*rad)*math.Cos(lat2*rad)*sinLon*sinLon
 
 	return 2 * earthRadius * math.Asin(math.Min(1, math.Sqrt(a)))
+}
+
+// DistanceText is a distance of m metres for the log: in metres below a
+// kilometre, e.g. "640 m", else in kilometres to a tenth, e.g. "1.2 km"
+// or "5 km".
+func DistanceText(meters float64) string {
+	const metersPerKm, tenths = 1000, 10
+
+	if math.Round(meters) < metersPerKm {
+		return fmt.Sprintf("%.0f m", meters)
+	}
+
+	return strconv.FormatFloat(math.Round(meters/metersPerKm*tenths)/tenths, 'f', -1, 64) +
+		" km"
 }

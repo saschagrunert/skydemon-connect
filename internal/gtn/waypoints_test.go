@@ -1323,3 +1323,52 @@ func TestWriterWaypointsFileSize(t *testing.T) {
 		}
 	}
 }
+
+// A point the sim's waypoint, VOR or NDB names is a user waypoint of its
+// ident, e.g. a reporting point on an IFR waypoint, in place of VRP01,
+// as in MSFS's flight plan.
+func TestUserWaypointsSimFixes(t *testing.T) {
+	t.Parallel()
+
+	sim := func(lat float64, typ, id string) route.Point {
+		return route.Point{
+			Lat: lat, Lon: 12.2, Type: typ, Name: id, Ident: id, Code: id, NameFrom: route.FromSim,
+		}
+	}
+
+	r := &route.Route{ID: "sim", Name: "Sim", Points: []route.Point{
+		{Lat: 51.4239, Lon: 12.2364, Aerodrome: true, Type: "Aerodrome"},
+		sim(51.5, "ReportingPoint", "TESTA"),
+		sim(51.6, "Unknown", "TESTB"),
+		sim(51.7, "RadioAid", "TST"),
+		{Lat: 51.8, Lon: 12.2, Type: "ReportingPoint"},
+		{Lat: 51.7678, Lon: 13.1675, Aerodrome: true, Type: "Aerodrome"},
+	}}
+
+	want := "TESTA,SDC TESTA,51.5000000,12.2000000\r\n" +
+		"TESTB,SDC TESTB,51.6000000,12.2000000\r\n" +
+		"TST,SDC TST,51.7000000,12.2000000\r\n" +
+		"VRP01,SDC VRP01,51.8000000,12.2000000\r\n"
+
+	if got := gtn.UserWaypoints(r, wholeList()); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+
+	wps, err := pln.Waypoints(r, wholeList())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ids := make([]string, len(wps))
+	for i, wp := range wps {
+		ids[i] = wp.ID
+
+		if i > 0 && i < 5 && wp.Airport {
+			t.Errorf("%s is the sim's facility in the plan", wp.ID)
+		}
+	}
+
+	if !slices.Equal(ids[1:5], []string{"TESTA", "TESTB", "TST", "VRP01"}) {
+		t.Errorf("plan %q", ids)
+	}
+}

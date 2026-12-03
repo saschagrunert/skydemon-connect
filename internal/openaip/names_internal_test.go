@@ -1027,3 +1027,50 @@ func TestNamesRetry(t *testing.T) {
 		t.Errorf("log:\n%s", out)
 	}
 }
+
+// Near tells the nearest item kept within 5 km of each point looked up
+// as a reporting point, a radio aid or one of no type, without asking
+// openAIP: nothing for an aerodrome or a point of the pilot's own, and
+// nothing at all without the sim's airports.
+func TestNear(t *testing.T) {
+	t.Parallel()
+
+	l, _ := testutil.Logger()
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
+	cache := NewCache(t.TempDir())
+	n := testNamer(lister, cache, l)
+
+	points := append(testPoints(), route.Point{Lat: 50.0103, Lon: 8.5100, Type: "Town"})
+
+	// Nothing kept yet.
+	if got := n.Near(points); got[4] != "no openAIP reporting point within 5 km" ||
+		got[1] != "no openAIP VOR or NDB within 5 km" || lister.calls != 0 {
+		t.Errorf("none kept: %q, %d requests", got, lister.calls)
+	}
+
+	n.Names(t.Context(), t.Context(), points)
+
+	calls := lister.calls
+	got := n.Near(points)
+
+	for i, want := range map[int]string{
+		0: "",
+		1: `nearest openAIP navaid "TESTVOR" 66 m away`,
+		4: `nearest openAIP reporting point "WHISKEY" 143 m away`,
+		5: "",
+		8: "",
+	} {
+		if got[i] != want {
+			t.Errorf("point %d: %q, want %q", i+1, got[i], want)
+		}
+	}
+
+	if lister.calls != calls {
+		t.Errorf("%d requests", lister.calls-calls)
+	}
+
+	n.airports = func() []position.Airport { return nil }
+	if got := n.Near(points); slices.ContainsFunc(got, func(s string) bool { return s != "" }) {
+		t.Errorf("without airports: %q", got)
+	}
+}

@@ -1571,7 +1571,7 @@ func TestSetNamers(t *testing.T) {
 
 	l, out := testutil.Logger()
 	srv := routeserver.New(routes, "", l)
-	setNamers(srv, routes, routeEnv{towns: func(*log.Logger) *townNames { return towns }}, l)
+	setNamers(srv, routes, routeEnv{towns: func(*log.Logger) *townNames { return towns }}, nil, l)
 
 	get := func() string {
 		t.Helper()

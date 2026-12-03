@@ -343,6 +343,37 @@ test("SkyDemon's names of the pilot's user waypoints: their idents, no credit", 
   assert.ok(!bothHtml.includes("GeoNames"), bothHtml);
 });
 
+test("the sim's waypoint names a point by its ident, without a credit", async () => {
+  const app = efb();
+  const route = {
+    ...ROUTE,
+    points: [
+      { ...at(0), aerodrome: true, type: "Aerodrome" },
+      {
+        ...at(1),
+        type: "ReportingPoint",
+        name: "UMVEG",
+        ident: "UMVEG",
+        nameFrom: "sim",
+      },
+      { ...at(2), aerodrome: true, type: "Aerodrome" },
+    ],
+  };
+  // Where the sim's search finds nothing, e.g. one that failed, its user
+  // waypoint has the ident, as the G1000's.
+  const plugin = await g1000().facilitiesOf(NOTHING, route);
+  const { facs, idents } = await app.facilitiesOf(NOTHING, route);
+  assert.deepEqual(plain(idents), ["AD01", "UMVEG", "AD02"]);
+  assert.deepEqual(plain(idents), plain(plugin.idents));
+
+  const html = app.routeHtml(
+    { route, legs: app.legsOf(route, facs, idents) },
+    null,
+  );
+  assert.ok(html.includes("UMVEG"), html);
+  assert.ok(!html.includes("openAIP") && !html.includes("GeoNames"), html);
+});
+
 test("userFacilities: an ident the Direct-To still goes to gets a digit", () => {
   const { userFacilities } = g1000();
   const user = (id) => "USD    " + id.padEnd(5);
@@ -388,3 +419,48 @@ test("userFacilities: an ident the Direct-To still goes to gets a digit", () => 
   userFacilities(dto([user("X")]), full, "");
   assert.equal(full.legs[0].user, "WPT01");
 });
+
+const FIX_MATCHES = JSON.parse(
+  fs.readFileSync(path.join(__dirname, "testdata", "fix-matches.json"), "utf8"),
+);
+
+/** A facility loader of fixes { kind, ident, lat, lon }, as the sim's. */
+function fixLoader(fixes) {
+  const facs = fixes.map((f) => ({
+    icao: f.kind + "ED    " + f.ident.padEnd(5),
+    lat: f.lat,
+    lon: f.lon,
+  }));
+  return {
+    startNearestSearchSession: (search) =>
+      Promise.resolve({
+        searchNearest: () =>
+          Promise.resolve({
+            added: facs.filter((f) => f.icao[0] === search).map((f) => f.icao),
+            removed: [],
+          }),
+      }),
+    getFacility: (type, icao) => {
+      const f = facs.find((x) => x.icao === icao);
+      return f ? Promise.resolve(f) : Promise.reject(new Error("none"));
+    },
+  };
+}
+
+for (const [name, scope] of [
+  ["G1000", g1000],
+  ["EFB", efb],
+]) {
+  test(
+    name + ": facilitiesOf matches as simfixes, of fix-matches.json",
+    async () => {
+      const app = scope();
+      for (const tc of FIX_MATCHES) {
+        const route = { id: tc.name, points: tc.points };
+        const { facs } = await app.facilitiesOf(fixLoader(tc.fixes), route);
+        const got = facs.map((f) => (f ? f.icao.substring(7).trim() : ""));
+        assert.deepEqual(plain(got), tc.want, tc.name);
+      }
+    },
+  );
+}

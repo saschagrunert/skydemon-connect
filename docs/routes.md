@@ -336,6 +336,12 @@ user waypoints in SkyDemon as your point, never matched to the sim's
 facilities, also one right at it. Runways, circuits and procedures
 aren't carried over.
 
+SkyDemonConnect names the points the same way from
+[the sim's own waypoints, VORs and NDBs](names.md#names-from-the-sims-navigation-data),
+by the same radii and order, so that the GTN, the EFB app, MSFS's flight
+plans and the forms name a point as the G1000 loads it, e.g. `UMVEG`
+for a reporting point SkyDemon has on that IFR waypoint.
+
 Every other point becomes a user waypoint at its position. With no names
 in SkyDemon's route, unless they come
 [from openAIP](names.md#names-from-openaip), for a town
@@ -429,8 +435,9 @@ its own where there is none, `USR000`, `USR001` and so on (`USRnnn`). So
 SkyDemonConnect writes a user waypoint at each such point, named as
 [MSFS's flight plans](#flight-plans-for-msfs) name it, as the G1000 does
 where the sim has no facility: by the ident of its name, e.g. `E` for
-`ECHO (EDXY)`, `TEST1` for your user waypoint `Test 1` or `MUHLW` for the
-town `Mühlwiese`, else by its kind, e.g. `VRP01` or `WPT01`, see
+`ECHO (EDXY)`, `TEST1` for your user waypoint `Test 1`, `MUHLW` for the
+town `Mühlwiese` or `UMVEG` for a point on the sim's IFR waypoint of
+that ident, else by its kind, e.g. `VRP01` or `WPT01`, see
 [How points are matched and named](#how-points-are-matched-and-named).
 Its comment is `SDC` and the point's name in capitals, cut to 16
 characters, e.g. `SDC ECHO EDXY`, else its name on the GTN, e.g.
@@ -440,8 +447,9 @@ and may lose the lines after it: SkyDemonConnect writes only names of up
 to 6 capitals and digits and comments of up to 16 capitals, digits and
 spaces, as the GTN was seen to take them.
 
-SkyDemonConnect writes `user.wpt` once the points' names from openAIP and
-GeoNames came, or after a minute without those that didn't, as the log
+SkyDemonConnect writes `user.wpt` once the points' names from openAIP,
+the sim's waypoints, VORs and NDBs and GeoNames came, or after a minute
+without those that didn't, as the log
 says (`route: GTN user waypoints: … for`). Aerodromes the sim has no
 airport for get user waypoints only once MSFS's whole list of airports
 came, see below: before, they may be airports the list lacks, which the
@@ -853,8 +861,9 @@ The plan holds:
   in MSFS once, then click **Save route for MSFS** again;
 - every other point as a user waypoint at its position, at the altitude
   of the leg to it, named as the G1000 names its user waypoints: by the
-  ident of its name from openAIP, GeoNames or your user waypoints in
-  SkyDemon, e.g. `E` or `NVO`, with a digit added where another point
+  ident of its name from openAIP, the sim's waypoints, VORs and NDBs,
+  GeoNames or your user waypoints in SkyDemon, e.g. `E`, `NVO` or
+  `UMVEG`, with a digit added where another point
   has it already, e.g. `E2`, but never another point's own ident nor
   to an ident with a digit, see
   [Names from openAIP](names.md#names-from-openaip), and, in the plan
@@ -866,9 +875,13 @@ The plan holds:
 
 Navaids and reporting points are user waypoints too, also where the sim
 has them: a navaid or a waypoint of the sim's goes in a plan by its ident
-and its ICAO region, which neither SkyDemon nor openAIP gives, and MSFS
-2024 fails a plan with one it can't find. So a VOR is a user waypoint
-named as its identifier, e.g. `NVO`, right at the VOR, and the numbers,
+and its ICAO region, and MSFS 2024 fails a plan with one it can't find.
+SkyDemonConnect has the region of the sim's lists, but a plan saved with
+those kept from an earlier session, e.g. before a navigation data
+update, could name one the sim no longer has, so the plan never names
+one. So a VOR is a user waypoint named as its identifier, e.g. `NVO`,
+right at the VOR, and an IFR waypoint one named as it, e.g. `UMVEG`,
+and the numbers,
 e.g. `VRP02`, may differ from the G1000's, where the sim's own waypoints
 take none. A route starting or ending elsewhere than at an airport the
 sim has starts or ends at a user waypoint: the plan's departure or
@@ -927,16 +940,21 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
   [openAIP](names.md#names-from-openaip) knows as an airport with an ICAO
   code or as a VOR or NDB with an identifier goes by that code, e.g.
   `EDKB` or `NVO`, if it is 2 to 5 letters and digits starting with a
-  letter. Any other point goes as its position to the minute, e.g.
+  letter, and so does a point that is
+  [the sim's](names.md#names-from-the-sims-navigation-data) IFR waypoint
+  of five letters, e.g. `UMVEG`, or its VOR or NDB of two or three, by
+  the same radii as the G1000 loads it as that one. Any other point goes
+  as its position to the minute, e.g.
   `5122N01156E`: a reporting point or a strip without an ICAO code,
   whose idents in the G1000 are made up from their names, a navaid of a
-  1-character identifier, and any point without openAIP's key or before
-  its names came. ICAO's item 15 takes a significant point's coded
+  1-character identifier, a waypoint of the sim's with digits, e.g. a
+  terminal one, and any point without a name of these or before its
+  names came. ICAO's item 15 takes a significant point's coded
   designator, of 2 to 5 characters, e.g. a navaid's or a named
   waypoint's, or its position; an aerodrome's ICAO code is no
   significant point, but VATSIM's form takes it, so SkyDemonConnect puts
-  it there. The sim's idents never go in the route: some, e.g. of
-  strips, aren't official. The codes may come after the route, e.g. the
+  it there. The sim's idents of airports never go in the route: some,
+  e.g. of strips, aren't official. The codes may come after the route, e.g. the
   first time a country is flown in: **File on VATSIM** again then opens
   the form with them, even within the 5 seconds in which a second tap
   doesn't open the same form again.

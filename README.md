@@ -360,6 +360,9 @@ towns and keeps; see
 own user waypoints get the names and identifiers you gave them in
 SkyDemon, from its `Waypoints` folder; see
 [Names of your user waypoints](docs/names.md#names-of-your-user-waypoints).
+A point on one of MSFS's own waypoints, VORs or NDBs, e.g. an IFR
+waypoint such as `UMVEG`, gets its ident, as the G1000 shows it; see
+[Names from the sim's navigation data](docs/names.md#names-from-the-sims-navigation-data).
 
 ## More
 

@@ -18,6 +18,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/userwaypoints"
 )
 
@@ -45,6 +46,11 @@ type routeLinks struct {
 	// problem is why the routes don't reach the avionics, for the tray to
 	// tell once; nil for none to tell.
 	problem *routeProblem
+	// fixes holds the sim's waypoints, VORs and NDBs, which name the
+	// routes' points, nil for none; msfs reports whether a session with
+	// MSFS itself is up, not the demo's, nil for never.
+	fixes *simfixes.Store
+	msfs  func() bool
 }
 
 // routeProblem is why the routes don't reach the avionics, e.g. as
@@ -423,7 +429,7 @@ func newRouteServer(
 		srv.SetDefaultFolder()
 	}
 
-	setNamers(srv, dir, env, l)
+	setNamers(srv, dir, env, fixesNamer(links.fixes, links.msfs, l), l)
 
 	return srv
 }
@@ -461,13 +467,16 @@ func routesFolder(c *config) (string, error) {
 // names of the pilot's user waypoints in SkyDemon go with a route at
 // once, read again as they change, as do the towns' names of the places
 // bundled; those of the towns' countries' places come later, apart from
-// openAIP's, which go first. The names kept go with a route's first
-// answer, the others come later, if at all: the routes go out without
-// them meanwhile.
-func setNamers(srv *routeserver.Server, dir string, env routeEnv, l *log.Logger) {
+// openAIP's, which go first, and the sim's waypoints', VORs' and NDBs',
+// which go next, by fixes, nil for none. The names kept go with a
+// route's first answer, the others come later, if at all: the routes go
+// out without them meanwhile.
+func setNamers(
+	srv *routeserver.Server, dir string, env routeEnv, fixes *route.Namer, l *log.Logger,
+) {
 	waypoints := userwaypoints.NewNamer(flightplan.WaypointsFolder(dir), l)
 	locals := []routeserver.LocalNamer{{Names: waypoints.Names, State: waypoints.State}}
-	namers := []*route.Namer{namerOf(env, l)}
+	namers := []*route.Namer{namerOf(env, l), fixes}
 
 	if env.towns != nil {
 		if towns := env.towns(l); towns != nil {
