@@ -40,6 +40,6 @@ func (s *Server) MSFSPlan() (*MSFSPlan, error) {
 
 	return &MSFSPlan{
 		Name: route.Title(), Data: data, Waypoints: wps,
-		AirportsKnown: len(airports) >= position.WholeWorld,
+		AirportsKnown: position.IsWholeWorld(airports),
 	}, nil
 }

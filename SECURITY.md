@@ -65,6 +65,18 @@ release, so please check with the latest one.
   it reads only a regular file of up to 128 KiB there, not a link. A
   file swapped for another between that read and the write or delete
   could still be replaced or deleted.
+- Run as administrator, or when it can't tell whether it does, it
+  installs or replaces its package in a Community folder only if,
+  checked before each change, no folder below the Community folder on
+  the way is a link, such as a junction, and each belongs to
+  Administrators, SYSTEM or you. Other users of the PC may change a
+  Community folder they share, e.g. one directly under `D:\`, and could
+  otherwise lead the install elsewhere. The Community folder itself may
+  be a link, e.g. to another drive. Each file is written as a new one,
+  never through a file or link already there, and it reads at most
+  64 KiB of a package's manifest or stamp. A folder whose permissions let
+  other users change it could still be swapped between that check and
+  the change.
 - Run as administrator, it loads `SimConnect.dll` only if no other user
   of the PC may change it or its folder, e.g. by an access inherited from
   `C:\`.

@@ -77,10 +77,11 @@ func ReadAirports(r io.Reader) ([]Airport, error) {
 }
 
 // airportLine is an airport of a line "EDDP 51.42390 12.23640", with a code
-// as the sim gives them, as the file may be another's or damaged.
+// as the sim may give it, see IsSimIdent, as the file may be another's or
+// damaged.
 func airportLine(line string) (Airport, bool) {
 	f := strings.Fields(line)
-	if len(f) != airportFields || !IsIdent(f[0]) {
+	if len(f) != airportFields || !IsSimIdent(f[0]) {
 		return Airport{}, false
 	}
 

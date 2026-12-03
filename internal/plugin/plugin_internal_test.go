@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -51,7 +52,7 @@ const testToken = "00112233445566778899aabbccddeeff"
 func installWith(t *testing.T, user, version string, replace bool) Result {
 	t.Helper()
 
-	r := Install([]string{user}, version, testToken, replace)
+	r := Install([]string{user}, version, testToken, replace, nil)
 	if len(r) != 1 {
 		t.Fatalf("results %+v", r)
 	}
@@ -655,7 +656,8 @@ func TestInstallWithoutMSFS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	results := Install([]string{noCfg, noPath, relative, noCommunity}, "v1.0.0", testToken, true)
+	results := Install(
+		[]string{noCfg, noPath, relative, noCommunity}, "v1.0.0", testToken, true, nil)
 	if len(results) != 4 {
 		t.Fatalf("results %+v", results)
 	}
@@ -814,7 +816,9 @@ func TestMoveAsideStuck(t *testing.T) {
 
 	t.Cleanup(func() { _ = os.Chmod(target, 0o700) }) //nolint:gosec // a folder, as it was
 
-	old, man, err := moveAside(target, target+"-old")
+	inst := installing{community: filepath.Dir(target), owners: nil}
+
+	old, man, err := moveAside(inst, target, target+"-old")
 	if err == nil || old != "" || man != nil {
 		t.Errorf("moved aside: %q, %q, %v", old, man, err)
 	}
@@ -858,7 +862,7 @@ func TestReplaceRollsBack(t *testing.T) {
 
 	failing := func(string, string) error { return errFake }
 
-	err = replace(community, target, content, "v2.0.0", failing)
+	err = replace(installing{community: community, owners: nil}, target, content, "v2.0.0", failing)
 	if !errors.Is(err, errFake) || !strings.Contains(err.Error(), "install") {
 		t.Errorf("replace: %v", err)
 	}
@@ -891,14 +895,16 @@ func TestPutBack(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	putBack(old, target, []byte(`{"creator":"SkyDemonConnect"}`))
+	inst := installing{community: dir, owners: nil}
+
+	putBack(inst, old, target, []byte(`{"creator":"SkyDemonConnect"}`))
 
 	m, err := readManifest(target)
 	if err != nil || m.Creator != creator {
 		t.Errorf("manifest %+v, %v", m, err)
 	}
 
-	putBack("", target, nil) // nothing to put back: no panic, no change
+	putBack(inst, "", target, nil) // nothing to put back: no panic, no change
 }
 
 // The package's two scripts, by their path in the embedded files: the
@@ -952,7 +958,7 @@ func TestToken(t *testing.T) {
 		t.Errorf("without a package: %q, then %q, from %q and %q", first, second, from1, from2)
 	}
 
-	r := Install([]string{user}, "v1.0.0", first, true)
+	r := Install([]string{user}, "v1.0.0", first, true, nil)
 	if r[0].Err != nil {
 		t.Fatal(r[0].Err)
 	}
@@ -964,13 +970,13 @@ func TestToken(t *testing.T) {
 	// An update keeps it, with Token's.
 	kept, _ := token(user)
 
-	r = Install([]string{user}, "v1.1.0", kept, true)
+	r = Install([]string{user}, "v1.1.0", kept, true, nil)
 	if r[0].Err != nil || !r[0].Changed || readStamp(target).Token != first {
 		t.Errorf("updated %+v, stamp %+v", r[0], readStamp(target))
 	}
 
 	// Another token is another package, older, replaced as one.
-	r = Install([]string{user}, "v1.1.0", testToken, false)
+	r = Install([]string{user}, "v1.1.0", testToken, false, nil)
 	if !r[0].Outdated {
 		t.Errorf("another token: %+v", r[0])
 	}
@@ -1004,7 +1010,7 @@ func TestTokenUnreadable(t *testing.T) {
 	user, community := msfs(t)
 	target := filepath.Join(community, Name)
 
-	if r := Install([]string{user}, "v1.0.0", testToken, true); r[0].Err != nil {
+	if r := Install([]string{user}, "v1.0.0", testToken, true, nil); r[0].Err != nil {
 		t.Fatal(r[0].Err)
 	}
 
@@ -1018,7 +1024,7 @@ func TestTokenUnreadable(t *testing.T) {
 
 	// Another package holding one gives that one.
 	other, _ := msfs(t)
-	if r := Install([]string{other}, "v1.0.0", testToken, true); r[0].Err != nil {
+	if r := Install([]string{other}, "v1.0.0", testToken, true, nil); r[0].Err != nil {
 		t.Fatal(r[0].Err)
 	}
 
@@ -1061,7 +1067,7 @@ func TestTokenCopy(t *testing.T) {
 			err)
 	}
 
-	if r := Install([]string{user}, "v1.0.0", testToken, true); r[0].Err != nil {
+	if r := Install([]string{user}, "v1.0.0", testToken, true, nil); r[0].Err != nil {
 		t.Fatal(r[0].Err)
 	}
 
@@ -1100,5 +1106,266 @@ func TestTokenCopy(t *testing.T) {
 	if err != nil || got == kept || from != "" || copiedToken(copied) != got {
 		t.Errorf("without a package: %q from %q, copy %q, %v", got, from, copiedToken(copied),
 			err)
+	}
+}
+
+// A copy run as administrator changes nothing below the Community folder
+// that is a link or another user's, and asks of nothing above it: the
+// Community folder may well be a link, e.g. to another drive.
+func TestInstallingCheck(t *testing.T) {
+	t.Parallel()
+
+	community := filepath.Join(t.TempDir(), "Community")
+	pkg := filepath.Join(community, Name)
+	deep := filepath.Join(pkg, "html_ui", "Plugins")
+
+	for _, tc := range []struct {
+		name              string
+		dir               string
+		linked, untrusted string
+		want              error
+	}{
+		{"safe", deep, "", "", nil},
+		{"the Community folder itself", community, community, community, nil},
+		{"linked", deep, filepath.Join(pkg, "html_ui"), "", errUnsafeLink},
+		{"another's", deep, "", pkg, errUntrusted},
+		{"outside", filepath.Dir(community), "", "", errNotBelow},
+	} {
+		var asked []string
+
+		inst := installing{community: community, owners: &Owners{
+			Linked: func(p string) (bool, error) {
+				asked = append(asked, p)
+
+				return p == tc.linked, nil
+			},
+			Trusted: func(p string) (bool, error) { return p != tc.untrusted, nil },
+		}}
+
+		err := inst.check(tc.dir)
+		if !errors.Is(err, tc.want) || tc.want == nil && err != nil {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
+		}
+
+		for _, p := range asked {
+			rel, err := filepath.Rel(community, p)
+			if err != nil || !filepath.IsLocal(rel) {
+				t.Errorf("%s: asked of %s, not below the Community folder", tc.name, p)
+			}
+		}
+	}
+
+	none := installing{community: community, owners: nil}
+
+	err := none.check(filepath.Dir(community))
+	if err != nil {
+		t.Errorf("none to ask: %v", err)
+	}
+}
+
+// Install, as administrator, refuses a link swapped in below the
+// Community folder: nothing is written where it leads, and the package
+// isn't installed.
+func TestInstallRefusesLink(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+
+	owners := &Owners{
+		Linked: func(p string) (bool, error) {
+			return filepath.Base(p) == "html_ui", nil
+		},
+		Trusted: func(string) (bool, error) { return true, nil },
+	}
+
+	r := Install([]string{user}, "v1.0.0", testToken, true, owners)
+	if len(r) != 1 || !errors.Is(r[0].Err, errUnsafeLink) || !r[0].Changed || r[0].Foreign {
+		t.Fatalf("results %+v", r)
+	}
+
+	_, err := os.Lstat(filepath.Join(community, Name))
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("package installed anyway: %v", err)
+	}
+
+	// Trusting all, the same install goes ahead.
+	owners.Linked = func(string) (bool, error) { return false, nil }
+
+	r = Install([]string{user}, "v1.0.0", testToken, true, owners)
+	if len(r) != 1 || r[0].Err != nil || !r[0].Changed {
+		t.Fatalf("trusting all: %+v", r)
+	}
+}
+
+// A manifest or stamp far larger than one is, e.g. another user's in a
+// shared Community folder, isn't read whole: the package isn't taken for
+// ours by it.
+func TestHugeManifest(t *testing.T) {
+	t.Parallel()
+
+	_, community := msfs(t)
+	target := filepath.Join(community, Name)
+
+	err := os.Mkdir(target, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	huge := `{"creator":"SkyDemonConnect","title":"` + strings.Repeat("x", maxSmallFile) + `"}`
+	testutil.WriteFile(t, filepath.Join(target, manifestName), huge)
+	testutil.WriteFile(t, filepath.Join(target, stampName), huge)
+
+	_, err = readManifest(target)
+	if !errors.Is(err, fileio.ErrTooBig) {
+		t.Errorf("huge manifest read: %v", err)
+	}
+
+	if s := readStamp(target); s != (stamp{}) {
+		t.Errorf("huge stamp read: %+v", s)
+	}
+
+	_, err = stampedToken(target)
+	if !errors.Is(err, fileio.ErrTooBig) {
+		t.Errorf("huge stamp's token: %v", err)
+	}
+
+	ours, err := isOurs(target)
+	if ours || err != nil {
+		t.Errorf("huge manifest taken for ours: %v, %v", ours, err)
+	}
+}
+
+// A link planted on the way of a package's folder leads no folder
+// elsewhere: each level is checked before the next is made in it.
+func TestMkdirAllStopsAtLink(t *testing.T) {
+	t.Parallel()
+
+	community, elsewhere := t.TempDir(), t.TempDir()
+
+	err := os.Symlink(elsewhere, filepath.Join(community, "html_ui"))
+	if err != nil {
+		t.Skip("no symlinks:", err)
+	}
+
+	inst := installing{community: community, owners: &Owners{
+		Linked: func(p string) (bool, error) {
+			info, err := os.Lstat(p)
+
+			return err == nil && info.Mode()&fs.ModeSymlink != 0, err
+		},
+		Trusted: func(string) (bool, error) { return true, nil },
+	}}
+
+	err = inst.mkdirAll(filepath.Join(community, "html_ui", "Plugins"))
+	if !errors.Is(err, errUnsafeLink) {
+		t.Errorf("through a link: %v", err)
+	}
+
+	_, err = os.Lstat(filepath.Join(elsewhere, "Plugins"))
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("folder made where the link leads: %v", err)
+	}
+
+	err = inst.mkdirAll(filepath.Join(community, "a", "b"))
+	if err != nil {
+		t.Errorf("no link: %v", err)
+	}
+
+	err = inst.mkdirAll(elsewhere)
+	if !errors.Is(err, errNotBelow) {
+		t.Errorf("outside: %v", err)
+	}
+}
+
+// Replacing a package as administrator refuses another's package, a link
+// swapped in for the old one moved aside, or for the new one before its
+// manifest is written; each leaves the old package in place, loadable.
+func TestInstallReplaceRefusesAsAdmin(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		// linked and untrusted tell of p, the n-th time target is asked
+		// of, as the install goes.
+		linked, untrusted func(p, target string, n int) bool
+		want              error
+	}{
+		{
+			"another's package",
+			func(string, string, int) bool { return false },
+			func(p, target string, _ int) bool { return p == target },
+			errUntrusted,
+		},
+		{
+			"the old one swapped",
+			func(p, _ string, _ int) bool { return strings.HasSuffix(p, "-old") },
+			func(string, string, int) bool { return false },
+			errUnsafeLink,
+		},
+		{
+			"the new one swapped",
+			func(p, target string, n int) bool { return p == target && n == 2 },
+			func(string, string, int) bool { return false },
+			errUnsafeLink,
+		},
+	} {
+		user, community := msfs(t)
+		target := filepath.Join(community, Name)
+
+		if r := installOnce(t, user, "v1.0.0"); r.Err != nil {
+			t.Fatal(r.Err)
+		}
+
+		asked := 0
+		owners := &Owners{
+			Linked: func(p string) (bool, error) {
+				if p == target {
+					asked++
+				}
+
+				return tc.linked(p, target, asked), nil
+			},
+			Trusted: func(p string) (bool, error) { return !tc.untrusted(p, target, asked), nil },
+		}
+
+		r := Install([]string{user}, "v1.1.0", testToken, true, owners)
+		if len(r) != 1 || !errors.Is(r[0].Err, tc.want) {
+			t.Errorf("%s: %+v", tc.name, r)
+
+			continue
+		}
+
+		man, err := readManifest(target)
+		if err != nil || man.Creator != creator || readStamp(target).Version != "v1.0.0" {
+			t.Errorf("%s: old package %+v, %+v, %v", tc.name, man, readStamp(target), err)
+		}
+	}
+}
+
+// removePackage of a link swapped in for a package removes the link, not
+// the manifest of the folder it leads to.
+func TestRemovePackageLink(t *testing.T) {
+	t.Parallel()
+
+	dir, elsewhere := t.TempDir(), t.TempDir()
+	testutil.WriteFile(t, filepath.Join(elsewhere, manifestName), "{}")
+
+	link := filepath.Join(dir, "pkg")
+
+	err := os.Symlink(elsewhere, link)
+	if err != nil {
+		t.Skip("no symlinks:", err)
+	}
+
+	removePackage(link)
+
+	_, err = os.Stat(filepath.Join(elsewhere, manifestName))
+	if err != nil {
+		t.Errorf("manifest where the link led: %v", err)
+	}
+
+	_, err = os.Lstat(link)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("link left: %v", err)
 	}
 }

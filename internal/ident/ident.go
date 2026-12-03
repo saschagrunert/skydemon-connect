@@ -28,7 +28,12 @@ func Clean(s string) string { return OneLine(s, MaxName) }
 // "NOVEMBER 1" to N1 but "Victor Harbor" to VICTO, and the rest cut to 5
 // characters, keeping a number of up to 3 characters at the end, e.g.
 // "AUTOBAHN 3" to AUTO3 and "AUTOBAHN 2A" to AUT2A.
-func Of(name string) string { return identOf(Clean(name)) }
+func Of(name string) string { return identOf(Clean(name), true) }
+
+// OfPlace is Of for the name of a place, e.g. a town: without spelled
+// letters, as a town isn't one, e.g. Lima is LIMA and Québec QUEBE, not
+// L and Q.
+func OfPlace(name string) string { return identOf(Clean(name), false) }
 
 // DropsLetter reports whether Of leaves out a letter of name, outside
 // brackets: one that folds to none of A-Z, e.g. Ɣ, or one of another
@@ -95,8 +100,9 @@ const phonetic = "ALFA ALPHA BRAVO CHARLIE DELTA ECHO FOXTROT GOLF HOTEL INDIA J
 // maxDigits is how many digits at a name's end an ident keeps.
 const maxDigits = 3
 
-// identOf is Of of a name that is clean already.
-func identOf(name string) string {
+// identOf is Of of a name that is clean already, with spelled letters
+// shortened where spell is set, else OfPlace.
+func identOf(name string, spell bool) string {
 	s := fold(strings.ToUpper(dropBrackets(name)))
 	s = strings.ReplaceAll(s, "X-RAY", "XRAY")
 
@@ -107,7 +113,7 @@ func identOf(name string) string {
 	// NOVEMBER 1 or ECHO 2A: Victor Harbor is a town.
 	isSpelled := func(w string) bool { return slices.Contains(spelled, w) || isNumber(w) }
 
-	if !slices.ContainsFunc(words, func(w string) bool { return !isSpelled(w) }) {
+	if spell && !slices.ContainsFunc(words, func(w string) bool { return !isSpelled(w) }) {
 		for i, w := range words {
 			if slices.Contains(spelled, w) {
 				words[i] = w[:1]

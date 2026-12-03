@@ -35,7 +35,7 @@ func FuzzReadAirports(f *testing.F) {
 		}
 
 		for i, a := range airports {
-			if !position.IsIdent(a.Ident) || !position.ValidLatLon(a.Lat, a.Lon) {
+			if !position.IsSimIdent(a.Ident) || !position.ValidLatLon(a.Lat, a.Lon) {
 				t.Errorf("airport %d: %+v", i, a)
 			}
 		}

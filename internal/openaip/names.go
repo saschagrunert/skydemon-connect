@@ -345,7 +345,7 @@ func (n *Namer) needsOf(points []route.Point) ([]need, bool, error) {
 
 	n.logCountries(points, none, left)
 
-	return needs, len(airports) < position.WholeWorld, nil
+	return needs, !position.IsWholeWorld(airports), nil
 }
 
 // lookedUpCountries are the countries of each of points by airports, see

@@ -27,7 +27,8 @@ import (
 var errOffline = errors.New("offline")
 
 // A town's name is cleaned, with an ident made of it and no code, as
-// GeoNames'; a point without a town has none.
+// GeoNames', without spelled letters: Lima is a town, not L; a point
+// without a town has none.
 func TestNamesOfTowns(t *testing.T) {
 	t.Parallel()
 
@@ -35,11 +36,13 @@ func TestNamesOfTowns(t *testing.T) {
 		{Name: " Mühlwiese  an der Probe ", M: 12, From: "GeoNames AT"},
 		{},
 		{Name: "\x00", M: 3, From: "GeoNames cities500"},
+		{Name: "Lima", M: 5, From: "GeoNames cities500"},
 	})
 	want := []route.Name{
 		{Name: "Mühlwiese an der Probe", Ident: "MUHLW", From: route.FromGeoNames},
 		{},
 		{},
+		{Name: "Lima", Ident: "LIMA", From: route.FromGeoNames},
 	}
 
 	if !slices.Equal(got, want) {

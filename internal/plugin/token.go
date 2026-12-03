@@ -242,7 +242,7 @@ func knownCommunity(dir string) (string, error) {
 func stampedToken(target string) (string, error) {
 	file := filepath.Join(target, stampName)
 
-	b, err := os.ReadFile(file)
+	b, err := readAtMost(file, maxSmallFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

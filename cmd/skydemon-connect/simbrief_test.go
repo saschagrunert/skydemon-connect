@@ -53,7 +53,7 @@ func TestSimBriefUser(t *testing.T) {
 
 	// Without %LOCALAPPDATA%, it says where the file would be.
 	_, path, err := simbriefUser("")
-	if !errors.Is(err, errNoUserFile) || !strings.Contains(path, `%LOCALAPPDATA%`) {
+	if !errors.Is(err, errNoAppDir) || !strings.Contains(path, `%LOCALAPPDATA%`) {
 		t.Errorf("no folder: %q, %v", path, err)
 	}
 }
@@ -116,7 +116,8 @@ func TestSimBriefImportFails(t *testing.T) {
 		{"no routes", testSimBriefName, true, nil, "SkyDemon's Routes folder isn't there: "},
 		{
 			"unknown", testSimBriefName, false, simbrief.ErrUnknownUser,
-			"SimBrief doesn't know your SimBrief user: check the username or pilot ID in ",
+			"SimBrief doesn't know your SimBrief user: check the username or pilot ID in " +
+				"Settings → SimBrief user… in the tray menu.",
 		},
 		{
 			"no plan", testSimBriefName, false, simbrief.ErrNoPlan,
@@ -159,6 +160,17 @@ func TestSimBriefImportFails(t *testing.T) {
 		if strings.Contains(text+out.String(), testSimBriefName) {
 			t.Errorf("%s: names the user: %q, log %q", tc.name, text, out.String())
 		}
+	}
+
+	// Without a folder for the settings, the menu item to set the user up
+	// is greyed out: the box doesn't send the pilot there.
+	s, _, _ := testImport(t, "", func() (*simbrief.Plan, error) { return testSimBriefPlan(), nil })
+	s.appDir = ""
+
+	want := "No SimBrief user can be set up: Windows gives SkyDemonConnect no folder for its " +
+		"settings (%LOCALAPPDATA%)."
+	if text, isErr := s.now(t.Context()); !isErr || text != want {
+		t.Errorf("no folder: %q, %v, want %q", text, isErr, want)
 	}
 }
 

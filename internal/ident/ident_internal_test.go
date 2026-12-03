@@ -74,12 +74,34 @@ func TestIdentOf(t *testing.T) {
 		{"---", ""},
 		{"", ""},
 	} {
-		if got := identOf(tc.name); got != tc.want {
+		if got := identOf(tc.name, true); got != tc.want {
 			t.Errorf("identOf(%q) = %q, want %q", tc.name, got, tc.want)
 		}
 
-		if got := identOf(tc.name); got != "" && !Valid(got) {
+		if got := identOf(tc.name, true); got != "" && !Valid(got) {
 			t.Errorf("identOf(%q) = %q, not an ident", tc.name, got)
+		}
+	}
+}
+
+// A place's name is never spelled: Lima is a town, not L, while what
+// isn't spelled is as Of has it.
+func TestOfPlace(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, want string }{
+		{"Lima", "LIMA"},
+		{"Québec", "QUEBE"},
+		{"Pápa", "PAPA"},
+		{"Delta", "DELTA"},
+		{"Victor Harbor", "VICTO"},
+		{"Mühlwiese", "MUHLW"},
+		{"AUTOBAHN 2A", "AUT2A"},
+		{"Kilo 12 (EDXY)", "KIL12"},
+		{"", ""},
+	} {
+		if got := OfPlace(tc.name); got != tc.want {
+			t.Errorf("OfPlace(%q) = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

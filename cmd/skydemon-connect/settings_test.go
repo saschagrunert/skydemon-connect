@@ -278,6 +278,8 @@ func TestTablet(t *testing.T) {
 		{" 192.168.1.23 ", "127.0.0.1,192.168.1.23", "192.168.1.23", nil},
 		{"ipad.local:49003", "127.0.0.1,ipad.local:49003", "ipad.local:49003", nil},
 		{"auto", "auto", "", nil},
+		{" AUTO ", "auto", "", nil},
+		{"Auto:4000", "auto:4000", "", errAutoPort},
 		{"127.0.0.1", "127.0.0.1", "127.0.0.1", nil},
 		{"127.0.0.1:49002", "127.0.0.1:49002", "127.0.0.1:49002", nil},
 		{"1.2.3.4,5.6.7.8", "1.2.3.4,5.6.7.8", "1.2.3.4,5.6.7.8", nil},
@@ -316,6 +318,7 @@ func TestTablet(t *testing.T) {
 		"192.168.1.23":    "Sending to 192.168.1.23 and this PC",
 		"127.0.0.1":       "Sending to this PC only",
 		"1.2.3.4,5.6.7.8": "Sending to 1.2.3.4,5.6.7.8",
+		"AUTO":            "Sending to this PC and every local network",
 	} {
 		if got := sendingText(typed); got != want {
 			t.Errorf("%q: %q, want %q", typed, got, want)

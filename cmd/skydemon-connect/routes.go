@@ -264,9 +264,9 @@ func runRoutesWith(
 
 // tokenFailedText is what the tray tells once the plugin's token couldn't
 // be read.
-const tokenFailedText = "Couldn't read the token of SkyDemonConnect's MSFS plugin: the " +
-	"avionics and the EFB app may refuse its routes until MSFS restarts. See " +
-	"SkyDemonConnect.log."
+const tokenFailedText = "Couldn't read the key of SkyDemonConnect's MSFS plugin: the " +
+	"avionics and the EFB app may refuse its routes until MSFS restarts. See Open " +
+	"log in the tray menu."
 
 // pluginToken is the token to install the plugin with in installs, see
 // plugin.Token, read again wait apart, else taken from, and copied to,
@@ -760,7 +760,7 @@ func installPluginWith(
 		found, foreign int
 	)
 
-	results := plugin.Install(userDirs(installs), version, token, update)
+	results := plugin.Install(userDirs(installs), version, token, update, pluginOwners())
 
 	for _, r := range results {
 		if foundIn(r) {

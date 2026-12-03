@@ -42,11 +42,14 @@ func TestAirportFile(t *testing.T) {
 
 	zw := gzip.NewWriter(&bad)
 	_, _ = zw.Write([]byte("EDDP 51.4 12.2\nbroken\nX 91 0\nY 0 NaN\nTOOLONGIDENT 1 1\n" +
-		"DE-0123 1 1\nedxx 1 1\nED\x00X 1 1\n"))
+		"DE-0123 1 1\nedxx 1 1\nED\x00X 1 1\nED_X 1 1\n"))
 	_ = zw.Close()
 
+	// A heliport's DE-0123 is kept as the sim gives it.
 	out, err = position.ReadAirports(&bad)
-	if err != nil || !slices.Equal(out, []position.Airport{{Ident: "EDDP", Lat: 51.4, Lon: 12.2}}) {
+	if err != nil || !slices.Equal(out, []position.Airport{
+		{Ident: "EDDP", Lat: 51.4, Lon: 12.2}, {Ident: "DE-0123", Lat: 1, Lon: 1},
+	}) {
 		t.Errorf("read %v, %v", out, err)
 	}
 

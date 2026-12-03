@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -41,7 +40,7 @@ func stamped(content map[string][]byte, version, token string) map[string][]byte
 func readStamp(dir string) stamp {
 	var s stamp
 
-	b, err := os.ReadFile(filepath.Join(dir, stampName))
+	b, err := readAtMost(filepath.Join(dir, stampName), maxSmallFile)
 	if err == nil && json.Unmarshal(b, &s) != nil {
 		s = stamp{}
 	}

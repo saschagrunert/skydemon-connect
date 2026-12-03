@@ -21,6 +21,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
+	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -185,6 +186,41 @@ func TestGTNCheckOf(t *testing.T) {
 	err = gtnCheckOf(elevated, linked)(filepath.Join(linked, "TDS", "GTNXi", "FPL"))
 	if !errors.Is(err, gtn.ErrLinked) {
 		t.Errorf("below a junction: %v", err)
+	}
+}
+
+// Only a copy run as administrator asks of links and owners below the
+// Community folder, and a real install with them, all of this user's,
+// goes ahead.
+func TestPluginOwnersOf(t *testing.T) {
+	t.Parallel()
+
+	notElevated := func() (bool, error) { return false, nil }
+	elevated := func() (bool, error) { return true, nil }
+	unknown := func() (bool, error) { return false, errSim }
+
+	if pluginOwnersOf(notElevated) != nil {
+		t.Error("asked without running as administrator")
+	}
+
+	if pluginOwnersOf(unknown) == nil {
+		t.Error("not asked when that can't be told")
+	}
+
+	user, packages := t.TempDir(), t.TempDir()
+
+	err := os.Mkdir(filepath.Join(packages, "Community"), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testutil.WriteFile(t, filepath.Join(user, "UserCfg.opt"),
+		"InstalledPackagesPath \""+packages+"\"\r\n")
+
+	for _, r := range plugin.Install([]string{user}, "v1.0.0", "", true, pluginOwnersOf(elevated)) {
+		if r.Err != nil || !r.Changed {
+			t.Errorf("install as administrator: %+v", r)
+		}
 	}
 }
 

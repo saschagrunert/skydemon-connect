@@ -173,9 +173,14 @@ func TestAirportsOf(t *testing.T) {
 		position.Airport{Ident: "EDZZ", Lat: 1, Lon: 181},
 		position.Airport{Ident: "EDNN", Lat: 0, Lon: 0},
 		position.Airport{Ident: "EDNY", Lat: 47.6713, Lon: 9.5114},
+		position.Airport{Ident: "DE-0123", Lat: 47.6713, Lon: 9.5114},
+		position.Airport{Ident: "ED DP", Lat: 1, Lon: 1},
 	)
 
-	if got := elementsOf(bad, 7); len(got) != 1 || got[0].Ident != "EDNY" {
+	// A heliport's DE-0123 is kept, for position.NearestAirport to tell a
+	// hospital's pad from an airport.
+	if got := elementsOf(bad, 9); len(got) != 2 || got[0].Ident != "EDNY" ||
+		got[1].Ident != "DE-0123" {
 		t.Errorf("bad ones kept: %+v", got)
 	}
 
@@ -321,7 +326,7 @@ func TestLoopAirportsAgain(t *testing.T) {
 				c.msgs = append(c.msgs, msgAirports(request, 0, 1, 12, eddp),
 					msgEvent(eventSim, 0), msgEvent(eventSim, 0), msgEvent(eventSim, 1))
 			default:
-				many := make([]position.Airport, minAirports)
+				many := make([]position.Airport, position.WholeWorld)
 				for i := range many {
 					many[i] = liph
 				}
@@ -346,7 +351,7 @@ func TestLoopAirportsAgain(t *testing.T) {
 
 		loop(ctx, testutil.Log(t), opensOnce(c, cancel), h)
 
-		if asked != 2 || len(lists) != 2 || lists[0] != 1 || lists[1] != minAirports ||
+		if asked != 2 || len(lists) != 2 || lists[0] != 1 || lists[1] != position.WholeWorld ||
 			len(atLive) != 2 || atLive[0] != 1 || atLive[1] != 2 {
 			t.Errorf("asked %d times, %v at the flight starts, lists %v", asked, atLive, lists)
 		}

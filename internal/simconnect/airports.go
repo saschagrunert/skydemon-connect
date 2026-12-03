@@ -40,9 +40,6 @@ const (
 	// maxAirportPackets bounds the packets kept for one list: far more
 	// than 40,000 airports need.
 	maxAirportPackets = 4096
-	// minAirports is the least a whole world has: fewer, or only its
-	// cache, is asked for again when a flight starts.
-	minAirports = position.WholeWorld
 	// airportsLost is when a request without a packet of its answer for
 	// that long counts as lost, e.g. to an exception, and is asked again,
 	// up to maxLostAirports times a session and once more at each flight
@@ -60,8 +57,8 @@ type airportState struct {
 	outOf uint32
 	done  bool
 	// asked is set while a request is out or answered; whole once a list
-	// of at least minAirports came. heard is when the request went out or
-	// a packet of its answer came.
+	// of the whole world came, see position.IsWholeWorld. heard is when
+	// the request went out or a packet of its answer came.
 	asked, whole bool
 	heard        time.Time
 	// id is the last request's, requests how many were made, lost and
@@ -183,7 +180,7 @@ func (as *airportState) add(buf []byte, now time.Time) []position.Airport {
 	}
 
 	as.packets = nil
-	as.whole = len(all) >= minAirports
+	as.whole = position.IsWholeWorld(all)
 
 	return all
 }
@@ -253,11 +250,12 @@ func fits(size, dataLen, n int) bool {
 	return dataLen >= size*n && dataLen < size*n+maxTail
 }
 
-// airportIdent is the NUL-terminated ident, if it is capital letters and
-// digits.
+// airportIdent is the NUL-terminated ident, if it is one as the sim may
+// give it, see position.IsSimIdent: a heliport's DE-0123 too, so that
+// position.NearestAirport can tell a hospital's pad from an airport.
 func airportIdent(raw []byte) string {
 	s := cString(raw)
-	if !position.IsIdent(s) {
+	if !position.IsSimIdent(s) {
 		return ""
 	}
 

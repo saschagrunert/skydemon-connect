@@ -13,12 +13,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
-const (
-	// wholeAirports is the least a whole world's list has, as the sim
-	// gives it: a shorter one isn't kept.
-	wholeAirports = position.WholeWorld
-	airportsName  = "airports.gz"
-)
+const airportsName = "airports.gz"
 
 // airportStore holds the sim's airports for the forms and Save route for
 // MSFS, and keeps them in a file, so that a plan made at the desk, without
@@ -58,7 +53,7 @@ func airportsFile() string {
 // keeps a whole list. A short one, as MSFS gives in its main menu, doesn't
 // replace a longer one, e.g. the kept one.
 func (s *airportStore) set(a []position.Airport) {
-	whole := len(a) >= wholeAirports
+	whole := position.IsWholeWorld(a)
 
 	s.mu.Lock()
 	if whole || len(a) >= len(s.airports) {

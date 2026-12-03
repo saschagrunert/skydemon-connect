@@ -255,7 +255,7 @@ func nameOf(name, ascii string) string {
 
 	if asciiRank > nameRank ||
 		asciiRank == nameRank && ident.DropsLetter(name) && !ident.DropsLetter(ascii) &&
-			ident.Of(ascii) != ident.Of(name) {
+			ident.OfPlace(ascii) != ident.OfPlace(name) {
 		return ascii
 	}
 
@@ -265,7 +265,7 @@ func nameOf(name, ascii string) string {
 // identRank is how well name makes an ident: 2 for one with a letter, 1
 // for digits only, 0 for none.
 func identRank(name string) int {
-	id := ident.Of(name)
+	id := ident.OfPlace(name)
 
 	switch {
 	case strings.ContainsFunc(id, unicode.IsLetter):

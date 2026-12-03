@@ -174,7 +174,7 @@ func TestVATSIMAirportsKept(t *testing.T) {
 	t.Parallel()
 
 	cache := filepath.Join(t.TempDir(), "SkyDemonConnect", airportsName)
-	whole := make([]position.Airport, wholeAirports)
+	whole := make([]position.Airport, position.WholeWorld)
 
 	for i := range whole {
 		whole[i] = position.Airport{Ident: "EDDP", Lat: 51.4239, Lon: 12.2364}
@@ -193,7 +193,7 @@ func TestVATSIMAirportsKept(t *testing.T) {
 	v.setAirports(whole)
 
 	next := newForms(cache, log.New(&out, "", 0))
-	if a := next.currentAirports(); len(a) != wholeAirports || a[0] != whole[0] {
+	if a := next.currentAirports(); len(a) != position.WholeWorld || a[0] != whole[0] {
 		t.Errorf("read %d airports, log:\n%s", len(a), out.String())
 	}
 
@@ -201,25 +201,25 @@ func TestVATSIMAirportsKept(t *testing.T) {
 	// kept one, neither before nor after it was read; a whole one does.
 	next.setAirports(whole[:1])
 
-	if a := next.currentAirports(); len(a) != wholeAirports {
+	if a := next.currentAirports(); len(a) != position.WholeWorld {
 		t.Errorf("%d airports after a short list", len(a))
 	}
 
 	menu := newForms(cache, log.New(&out, "", 0))
 	menu.setAirports(whole[:1])
 
-	if a := menu.currentAirports(); len(a) != wholeAirports {
+	if a := menu.currentAirports(); len(a) != position.WholeWorld {
 		t.Errorf("%d airports, the short list first", len(a))
 	}
 
-	other := make([]position.Airport, wholeAirports)
+	other := make([]position.Airport, position.WholeWorld)
 	for i := range other {
 		other[i] = position.Airport{Ident: "LKKV", Lat: 50.2030, Lon: 12.9150}
 	}
 
 	next.setAirports(other)
 
-	if a := next.currentAirports(); len(a) != wholeAirports || a[0] != other[0] {
+	if a := next.currentAirports(); len(a) != position.WholeWorld || a[0] != other[0] {
 		t.Errorf("the sim's whole list didn't win: %v", a[0])
 	}
 
