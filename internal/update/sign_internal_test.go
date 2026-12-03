@@ -55,7 +55,7 @@ func TestAppKeys(t *testing.T) {
 
 	for _, s := range []string{"", "AAAA", "not base64!", base64.StdEncoding.EncodeToString(
 		make([]byte, ed25519.PublicKeySize+1))} {
-		_, err := ParseKey(s)
+		_, err := parseKey(s)
 		if !errors.Is(err, errKey) {
 			t.Errorf("%q: %v", s, err)
 		}

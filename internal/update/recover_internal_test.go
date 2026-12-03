@@ -108,7 +108,7 @@ func crashes(fn func()) bool {
 }
 
 // startAfter is the start of the version whose exe is in dir, after a
-// crash, Recover, then, as its tray starts, Confirm, and reports which
+// crash, Recover, then, as its tray starts, confirm, and reports which
 // version the folder holds then, "" without an exe, when none starts.
 func startAfter(t *testing.T, dir string) string {
 	t.Helper()
@@ -123,7 +123,7 @@ func startAfter(t *testing.T, dir string) string {
 		t.Fatalf("recover: %v", err)
 	}
 
-	_, _, err = Confirm(dir, self)
+	_, _, err = confirm(dir, self)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -444,7 +444,7 @@ func TestCrashPoints(t *testing.T) {
 			name: "tidy", setup: afterSwap(func(t *testing.T, dir string) *Journal {
 				t.Helper()
 
-				j, _, err := Confirm(dir, "v1.1.0")
+				j, _, err := confirm(dir, "v1.1.0")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -640,7 +640,7 @@ func TestRestoreScannerHolds(t *testing.T) {
 	}
 }
 
-// Restore puts back, the exe first, also files in use, e.g. the new exe
+// restore puts back, the exe first, also files in use, e.g. the new exe
 // running and its DLL loaded, moving those aside, and notes Restoring
 // first, Failed once all is back; removeDiscarded deletes what was moved
 // aside once it is no longer in use.
@@ -769,7 +769,7 @@ func TestRecover(t *testing.T) {
 		t.Errorf("to this one: %+v %v %v", j, did, err)
 	}
 
-	_, confirmed, err := Confirm(dir, "v1.0.0")
+	_, confirmed, err := confirm(dir, "v1.0.0")
 	if err != nil || confirmed {
 		t.Errorf("confirmed by another: %v %v", confirmed, err)
 	}
@@ -853,12 +853,12 @@ func TestRestoreConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, confirmed, err := Confirm(dir, "v1.1.0")
+	_, confirmed, err := confirm(dir, "v1.1.0")
 	if err != nil || !confirmed {
 		t.Fatal(err)
 	}
 
-	err = Restore(dir, j)
+	err = restore(dir, j, osOps())
 	if !errors.Is(err, ErrConfirmed) || testutil.ReadFile(t, dir, ExeName) != "new exe" {
 		t.Errorf("%v", err)
 	}
@@ -866,7 +866,7 @@ func TestRestoreConfirmed(t *testing.T) {
 	// One of another update, confirmed, doesn't stop it.
 	err = WriteJournal(dir, &Journal{From: "v0.9.0", To: "v1.0.0", State: Confirmed})
 	if err == nil {
-		err = Restore(dir, j)
+		err = restore(dir, j, osOps())
 	}
 
 	if err != nil || testutil.ReadFile(t, dir, ExeName) != "old exe" {

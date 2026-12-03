@@ -28,8 +28,8 @@ const JournalName = "SkyDemonConnect-update.json"
 const (
 	// maxJournal bounds the journal read.
 	maxJournal = 64 << 10
-	// DiscardExt ends the name a file in use that Restore moved aside
-	// keeps until removeDiscarded deletes it, e.g.
+	// DiscardExt ends the name a file in use that RestoreRetrying moved
+	// aside keeps until removeDiscarded deletes it, e.g.
 	// SkyDemonConnect.exe.discard.
 	DiscardExt = ".discard"
 	// NewExt ends the name a new file has in the exe's folder for the
@@ -82,8 +82,8 @@ var (
 	// ErrUnfinished is an update swapped in or being undone, see Pending,
 	// Provisional and Restoring, which another update mustn't cut short.
 	ErrUnfinished = errors.New("an update before isn't finished")
-	// ErrConfirmed is an update its new version confirmed, which Restore
-	// doesn't undo.
+	// ErrConfirmed is an update its new version confirmed, which
+	// RestoreRetrying doesn't undo.
 	ErrConfirmed = errors.New("the update is confirmed")
 )
 
@@ -108,7 +108,7 @@ type Journal struct {
 	// replaced, each kept with OldExt added until the new version runs,
 	// and Added those it added, which weren't there. Removed are files of
 	// From that To lacks, kept so too, and Dirs the folders made for
-	// Added, which Restore removes again.
+	// Added, which RestoreRetrying removes again.
 	Replaced []string `json:"replaced"`
 	Added    []string `json:"added"`
 	Removed  []string `json:"removed,omitempty"`
@@ -321,7 +321,7 @@ func (j *Journal) failure() Outcome {
 	return NotRun
 }
 
-// ops are the file operations of Swap, Restore, Recover, cleanup and
+// ops are the file operations of Swap, restore, Recover, cleanup and
 // the journal's writes: os's, or a test's that fail.
 type ops struct {
 	rename   func(from, to string) error
@@ -477,7 +477,7 @@ func failed(j *Journal, fops ops) {
 
 // prepare plans the swap of files into dir in j, removes the old and new
 // files left, e.g. by an update whose cleanup didn't finish, of before's
-// too, as Restore would take them for the swap's, and writes j, Pending.
+// too, as restore would take them for the swap's, and writes j, Pending.
 func prepare(dir string, files []string, before, j *Journal, fops ops) error {
 	err := plan(dir, files, j, fops)
 	if err != nil {
@@ -584,7 +584,7 @@ func boolInt(b bool) int {
 }
 
 // swapFile moves f from staging into dir, keeping the file there, if
-// replaced, with OldExt added; Restore puts it back if the move fails,
+// replaced, with OldExt added; restore puts it back if the move fails,
 // tried a while. The move from staging, which a virus scanner may hold
 // up, goes first, to a name with NewExt, while the file it replaces is
 // still in place: then only two renames within dir are left, so that the
@@ -612,7 +612,7 @@ func swapFile(dir, staging, f string, replaced bool, fops ops) error {
 	return renameRetried(dst+NewExt, dst, fops)
 }
 
-// Restore puts back the files that j's update replaced or removed, from
+// restore puts back the files that j's update replaced or removed, from
 // their copies with OldExt, the exe first, and removes those it added,
 // and the folders made for them: the update failed. It notes in the
 // journal first that it is Restoring, then, once all is back, that it
@@ -621,10 +621,8 @@ func swapFile(dir, staging, f string, replaced bool, fops ops) error {
 // file not swapped yet is left as it is. A file in use, e.g. the exe
 // running or a DLL loaded, which can be renamed but not replaced, nor
 // removed, is moved aside first, with DiscardExt, for removeDiscarded to
-// delete. An update its new version confirmed meanwhile stays:
-// ErrConfirmed.
-func Restore(dir string, j *Journal) error { return restore(dir, j, osOps()) }
-
+// delete, all with fops. An update its new version confirmed meanwhile
+// stays: ErrConfirmed. See RestoreRetrying.
 func restore(dir string, j *Journal, fops ops) error {
 	err := confirmedMeanwhile(dir, j)
 	if err != nil {
@@ -668,7 +666,7 @@ func confirmedMeanwhile(dir string, j *Journal) error {
 	return nil
 }
 
-// putBack puts back the files of j in dir, see Restore.
+// putBack puts back the files of j in dir, see restore.
 func putBack(dir string, j *Journal, fops ops) error {
 	exeFirst := slices.Concat(j.Replaced, j.Removed)
 	errs := make([]error, 0, len(exeFirst)+len(j.Added))
@@ -813,7 +811,7 @@ func setAside(dst string, fops ops) (string, error) {
 	return "", fmt.Errorf("%w: no name left to move %s aside", fs.ErrExist, dst)
 }
 
-// removeDiscarded deletes the files that Restore moved aside, of the
+// removeDiscarded deletes the files that restore moved aside, of the
 // files of j in dir, as far as they aren't in use any more, and reports
 // why any is left.
 func removeDiscarded(dir string, j *Journal, fops ops) error {

@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
@@ -247,7 +247,7 @@ func fetchFailedText(err error) string {
 // save writes plan into SkyDemon's routes folder dir, for its aircraft in
 // SkyDemon, and returns what to tell.
 func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
-	aircraftDir := routeserver.AircraftFolder(dir)
+	aircraftDir := flightplan.AircraftFolder(dir)
 
 	a, found, err := simbrief.Match(os.DirFS(aircraftDir), plan.Registration)
 	if err != nil {

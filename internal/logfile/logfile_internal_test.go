@@ -404,14 +404,14 @@ func TestKeepCrashLog(t *testing.T) {
 	}
 }
 
-// Append adds to the log, made if needed, in the first folder it can.
+// appendFirst adds to the log, made if needed, in the first folder it can.
 func TestAppendLog(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	testutil.WriteFile(t, filepath.Join(dir, Name), "before\n")
 
-	l, closeLog := Append(filepath.Join(dir, "missing"), dir)
+	l, closeLog := appendFirst(filepath.Join(dir, "missing"), dir)
 	l.Print("after")
 	closeLog()
 
@@ -420,7 +420,7 @@ func TestAppendLog(t *testing.T) {
 		t.Errorf("log %q", got)
 	}
 
-	l, closeLog = Append()
+	l, closeLog = appendFirst()
 	l.Print("nowhere")
 	closeLog()
 }

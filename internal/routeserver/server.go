@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
@@ -124,7 +125,7 @@ const G1000Fresh = 20 * time.Second
 type Server struct {
 	log *log.Logger
 	dir string
-	// aircraftDir is SkyDemon's folder of aircraft, see AircraftFolder,
+	// aircraftDir is SkyDemon's folder of aircraft, see flightplan.AircraftFolder,
 	// for a route that only refers to its aircraft.
 	aircraftDir string
 	// host is the address requests must name: Addr, or where Serve
@@ -184,7 +185,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 	return &Server{
 		log:          l,
 		dir:          dir,
-		aircraftDir:  AircraftFolder(dir),
+		aircraftDir:  flightplan.AircraftFolder(dir),
 		host:         Addr,
 		plugin:       plugin,
 		writeTimeout: writeTimeout,

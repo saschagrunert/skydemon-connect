@@ -2,18 +2,16 @@ package main
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"log"
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/geonames"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
@@ -221,7 +219,7 @@ func runRoutesWith(
 	env.token = pluginToken(env.installs, read.copied, read.wait, links.problem, l)
 
 	st := installAtStart(env, links, l)
-	if st.later {
+	if st.Later {
 		updating.Store(true)
 		wg.Go(func() {
 			updatePluginLater(ctx, l, env, links.msfsClosed, func() { updating.Store(false) })
@@ -400,14 +398,14 @@ func newRouteServer(
 	c *config,
 	links routeLinks,
 	env routeEnv,
-	st installState,
+	st plugin.Summary,
 	updating func() bool,
 	l *log.Logger,
 ) *routeserver.Server {
 	// The ID tells the plugin MSFS runs to ask for a restart: not when
 	// MSFS may run another package of that name, e.g. a linked one.
 	id := plugin.ID()
-	if st.foreign {
+	if st.Foreign {
 		id = ""
 	}
 
@@ -432,11 +430,11 @@ func newRouteServer(
 // installAtStart installs or updates the plugin, an update only while
 // MSFS is closed, and tells links of a plugin installed while MSFS runs,
 // which MSFS loads only at its next start.
-func installAtStart(env routeEnv, links routeLinks, l *log.Logger) installState {
+func installAtStart(env routeEnv, links routeLinks, l *log.Logger) plugin.Summary {
 	running := env.running()
 
 	st := installPluginWith(env.installs, env.token, l, !running)
-	if running && st.installed && links.installed != nil {
+	if running && st.Installed && links.installed != nil {
 		links.installed.Store(true)
 	}
 
@@ -466,7 +464,7 @@ func routesFolder(c *config) (string, error) {
 // answer, the others come later, if at all: the routes go out without
 // them meanwhile.
 func setNamers(srv *routeserver.Server, dir string, env routeEnv, l *log.Logger) {
-	waypoints := userwaypoints.NewNamer(routeserver.WaypointsFolder(dir), l)
+	waypoints := userwaypoints.NewNamer(flightplan.WaypointsFolder(dir), l)
 	locals := []routeserver.LocalNamer{{Names: waypoints.Names, State: waypoints.State}}
 	namers := []*route.Namer{namerOf(env, l)}
 
@@ -537,13 +535,13 @@ const (
 
 // pluginOf is the plugin's state as installPlugin found it, st, with MSFS
 // 2024 found or not.
-func pluginOf(msfs bool, st installState) pluginState {
+func pluginOf(msfs bool, st plugin.Summary) pluginState {
 	switch {
 	case !msfs:
 		return pluginNoMSFS
-	case st.ours:
+	case st.Ours:
 		return pluginOurs
-	case st.unsure:
+	case st.Unsure:
 		return pluginUnsure
 	}
 
@@ -634,7 +632,7 @@ func updatePluginLater(
 				continue
 			}
 
-			if !installPluginWith(env.installs, env.token, l, true).later {
+			if !installPluginWith(env.installs, env.token, l, true).Later {
 				updated()
 
 				return
@@ -708,20 +706,6 @@ func gone(running func() bool, wait, every time.Duration, stop <-chan struct{}) 
 	return true
 }
 
-// installState is what installPlugin found.
-type installState struct {
-	// later: an update was left for later, or failed. foreign: in each
-	// installation found another package of the name, or a link, was left
-	// alone, so that whatever MSFS runs isn't SkyDemonConnect's own.
-	// ours: SkyDemonConnect's package is in at least one installation,
-	// installed, up to date or to be updated. unsure: a Community folder
-	// was looked into, e.g. one an update failed in, which may have left
-	// the older package, or one that holds another package of the name,
-	// or its package couldn't be looked at. installed: a package was
-	// installed or replaced, in at least one installation.
-	later, foreign, ours, unsure, installed bool
-}
-
 // userDirs are the folders of installs' exe.xml files, MSFS's user
 // folders.
 func userDirs(installs exexml.Installs) []string {
@@ -741,7 +725,7 @@ func installPlugin(
 	tokenCopy string,
 	l *log.Logger,
 	update bool,
-) installState {
+) plugin.Summary {
 	return installPluginWith(installs, pluginToken(installs, tokenCopy, plugin.TokenWait, nil, l),
 		l, update)
 }
@@ -754,79 +738,27 @@ func installPluginWith(
 	token string,
 	l *log.Logger,
 	update bool,
-) installState {
-	var (
-		st             installState
-		found, foreign int
-	)
-
+) plugin.Summary {
 	results := plugin.Install(userDirs(installs), version, token, update, pluginOwners())
-
 	for _, r := range results {
-		if foundIn(r) {
-			found++
-		}
-
-		if r.Foreign {
-			foreign++
-		}
-
-		st.later = logInstall(r, l) || st.later
-		st.installed = st.installed || (r.Changed && r.Err == nil)
+		logInstall(r, l)
 	}
 
-	st.foreign = found > 0 && foreign == found
-	st.ours = slices.ContainsFunc(results, func(r plugin.Result) bool {
-		return r.Err == nil && !r.Foreign
-	})
-	st.unsure = found > 0
-
-	return st
+	return plugin.Summarize(results)
 }
 
-// foundIn reports whether r tells what its Community folder holds, or
-// that it may hold the plugin.
-func foundIn(r plugin.Result) bool {
-	return r.Err == nil || r.Changed || r.Foreign || unknownPackage(r)
-}
-
-// unknownPackage reports whether r is of a Community folder that may hold
-// the plugin, whose package couldn't be looked at, e.g. as access was
-// denied, as its error's path tells. A Community folder that can't be
-// read, isn't there or isn't a folder holds none; a package refused is
-// known.
-func unknownPackage(r plugin.Result) bool {
-	pathErr, ok := errors.AsType[*fs.PathError](r.Err)
-	if !ok || r.Community == "" || r.Changed || r.Foreign {
-		return false
-	}
-
-	pkg := filepath.Join(r.Community, plugin.Name)
-	rel, err := filepath.Rel(pkg, pathErr.Path)
-
-	return err == nil && filepath.IsLocal(rel)
-}
-
-// logInstall logs what Install did in one installation, and reports
-// whether there is more to do: an update left for later, a write that
-// failed, or a package that couldn't be looked at, not a package refused.
-func logInstall(r plugin.Result, l *log.Logger) bool {
+// logInstall logs what Install did in one installation.
+func logInstall(r plugin.Result, l *log.Logger) {
 	switch {
 	case r.Err != nil:
 		l.Printf("route: MSFS plugin: %v", r.Err)
-
-		return r.Changed || unknownPackage(r)
 	case r.Outdated:
 		l.Printf("route: MSFS plugin in %s is updated once MSFS is closed; "+
 			"MSFS loads the new one at its next start", r.Community)
-
-		return true
 	case r.Changed:
 		l.Printf("route: MSFS plugin installed in %s; MSFS loads it at its next start",
 			r.Community)
 	default:
 		l.Printf("route: MSFS plugin up to date in %s", r.Community)
 	}
-
-	return false
 }

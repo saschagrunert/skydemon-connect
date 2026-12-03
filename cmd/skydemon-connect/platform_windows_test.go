@@ -421,7 +421,7 @@ func testTray(t *testing.T, dir string, run func(*tray.Options) error) trayEnv {
 		elevated: func() (bool, error) { return true, nil },
 		givesWay: func(string) (*update.Journal, bool) { return nil, false },
 		recover:  func(string, *log.Logger) (string, atStart) { return "", goOn },
-		start: func(string, []string) (child, error) {
+		start: func(string, []string) (update.Child, error) {
 			t.Error("started a copy")
 
 			return nil, errSim
@@ -495,7 +495,7 @@ func TestRunTrayHandsOver(t *testing.T) {
 
 		released := false
 		env.release = func() { released = true }
-		env.start = func(path string, args []string) (child, error) {
+		env.start = func(path string, args []string) (update.Child, error) {
 			if path != exe {
 				t.Errorf("started %q", path)
 			}
@@ -547,7 +547,7 @@ func TestRunTrayHandBackFails(t *testing.T) {
 		})
 		env.recover = func(string, *log.Logger) (string, atStart) { return "", handBack }
 		env.release = func() { order = append(order, "release") }
-		env.start = func(string, []string) (child, error) {
+		env.start = func(string, []string) (update.Child, error) {
 			order = append(order, "start")
 
 			return nil, errSim
@@ -639,7 +639,7 @@ func TestRunTrayClosesLog(t *testing.T) {
 		// Quit for an update that is gone by then: started again.
 		a.installing.Store(true)
 		a.release = func() {}
-		a.start = func(string, []string) (child, error) {
+		a.start = func(string, []string) (update.Child, error) {
 			moved = os.Rename(
 				filepath.Join(dir, logfile.Name),
 				filepath.Join(dir, logfile.Previous),

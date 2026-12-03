@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -188,7 +187,7 @@ func TestUpdatePluginLater(t *testing.T) {
 			env := testEnv(installs, running.Load)
 			l := testutil.Log(t)
 
-			if !installPlugin(installs, "", l, !env.running()).later {
+			if !installPlugin(installs, "", l, !env.running()).Later {
 				t.Fatalf("%s: no update left for later", closed)
 			}
 
@@ -418,7 +417,7 @@ func TestUpdatePluginRetries(t *testing.T) {
 		l, out := testutil.Logger()
 		env := testEnv(installs, notRunning)
 
-		if !installPlugin(installs, "", l, true).later {
+		if !installPlugin(installs, "", l, true).Later {
 			t.Fatalf("update not left for later:\n%s", out.String())
 		}
 
@@ -954,14 +953,14 @@ func TestPluginOf(t *testing.T) {
 
 	for _, tc := range []struct {
 		msfs bool
-		st   installState
+		st   plugin.Summary
 		want pluginState
 	}{
-		{false, installState{}, pluginNoMSFS},
-		{true, installState{ours: true, unsure: true}, pluginOurs},
-		{true, installState{later: true, unsure: true}, pluginUnsure},
-		{true, installState{foreign: true, unsure: true}, pluginUnsure},
-		{true, installState{later: true}, pluginMissing},
+		{false, plugin.Summary{}, pluginNoMSFS},
+		{true, plugin.Summary{Ours: true, Unsure: true}, pluginOurs},
+		{true, plugin.Summary{Later: true, Unsure: true}, pluginUnsure},
+		{true, plugin.Summary{Foreign: true, Unsure: true}, pluginUnsure},
+		{true, plugin.Summary{Later: true}, pluginMissing},
 	} {
 		if got := pluginOf(tc.msfs, tc.st); got != tc.want {
 			t.Errorf("%+v: %v, want %v", tc.st, got, tc.want)
@@ -999,41 +998,6 @@ func TestPluginOf(t *testing.T) {
 	}
 }
 
-// A Community folder whose package couldn't be looked at may hold the
-// plugin, unlike one that isn't there or holds another package.
-func TestUnknownPackage(t *testing.T) {
-	t.Parallel()
-
-	community := filepath.Join(t.TempDir(), "Community")
-	pkg := filepath.Join(community, plugin.Name)
-	denied := func(path string) error {
-		return fmt.Errorf("%s: %w", path,
-			&fs.PathError{Op: "lstat", Path: path, Err: fs.ErrPermission})
-	}
-
-	for _, tc := range []struct {
-		name string
-		r    plugin.Result
-		want bool
-	}{
-		{"up to date", plugin.Result{Community: community}, false},
-		{"package denied", plugin.Result{Community: community, Err: denied(pkg)}, true},
-		{"its file denied", plugin.Result{
-			Community: community, Err: denied(filepath.Join(pkg, "manifest.json")),
-		}, true},
-		{"Community folder denied", plugin.Result{Community: community, Err: denied(community)}, false},
-		{"another package", plugin.Result{Community: community, Err: denied(pkg + "2")}, false},
-		{"not a folder", plugin.Result{Community: community, Err: errSim}, false},
-		{"no settings", plugin.Result{Err: denied(pkg)}, false},
-		{"another's", plugin.Result{Community: community, Err: denied(pkg), Foreign: true}, false},
-		{"update failed", plugin.Result{Community: community, Err: denied(pkg), Changed: true}, false},
-	} {
-		if got := unknownPackage(tc.r); got != tc.want {
-			t.Errorf("%s: %v", tc.name, got)
-		}
-	}
-}
-
 // A package that can't be looked at, e.g. denied, may be the plugin, and
 // is tried again, as the log says.
 func TestInstallPluginDenied(t *testing.T) {
@@ -1056,7 +1020,7 @@ func TestInstallPluginDenied(t *testing.T) {
 	l, out := testutil.Logger()
 
 	st := installPlugin(installs, "", l, true)
-	if got := pluginOf(true, st); got != pluginUnsure || !st.later || st.foreign {
+	if got := pluginOf(true, st); got != pluginUnsure || !st.Later || st.Foreign {
 		t.Errorf("%v, %+v; log:\n%s", got, st, out.String())
 	}
 
@@ -1480,12 +1444,12 @@ func TestInstallPluginForeign(t *testing.T) {
 	l := testutil.Log(t)
 
 	st := installPlugin(exexml.Installs{foreignInstall(t), ours[0]}, "", l, false)
-	if st.foreign || !st.ours {
+	if st.Foreign || !st.Ours {
 		t.Error("foreign with one installation of ours")
 	}
 
 	others := exexml.Installs{foreignInstall(t), foreignInstall(t)}
-	if st := installPlugin(others, "", l, false); !st.foreign || st.ours {
+	if st := installPlugin(others, "", l, false); !st.Foreign || st.Ours {
 		t.Error("not foreign with others' packages only")
 	}
 
@@ -1499,7 +1463,7 @@ func TestInstallPluginForeign(t *testing.T) {
 	}
 
 	withGone := exexml.Installs{foreignInstall(t), filepath.Join(gone, "exe.xml")}
-	if st := installPlugin(withGone, "", l, false); !st.foreign || st.ours {
+	if st := installPlugin(withGone, "", l, false); !st.Foreign || st.Ours {
 		t.Error("an installation without a Community folder counted")
 	}
 }

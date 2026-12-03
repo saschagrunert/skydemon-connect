@@ -104,3 +104,57 @@ func TestXMLReader(t *testing.T) {
 type failing struct{}
 
 func (failing) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+
+// DecodeXML reads a document in UTF-8, in the encoding it declares, or,
+// not UTF-8 but declaring none other, as Windows-1252; a try that failed
+// leaves nothing behind, and a document that doesn't decode leaves v as
+// it was.
+func TestDecodeXML(t *testing.T) {
+	t.Parallel()
+
+	type doc struct {
+		Items []string `xml:"item"`
+	}
+
+	for _, tc := range []struct {
+		name, in string
+		want     []string
+		fails    bool
+	}{
+		{"UTF-8", "<doc><item>Mühl</item></doc>", []string{"Mühl"}, false},
+		{
+			"Windows-1252 declared",
+			`<?xml version="1.0" encoding="windows-1252"?><doc><item>M` + "\xfc" + `hl</item></doc>`,
+			[]string{"Mühl"},
+			false,
+		},
+		{
+			"ISO-8859-1 declared",
+			`<?xml version="1.0" encoding="ISO-8859-1"?><doc><item>M` + "\xfc" + `hl</item></doc>`,
+			[]string{"Mühl"},
+			false,
+		},
+		{"undeclared", "<doc><item>a</item><item>M\xfchl</item></doc>", []string{"a", "Mühl"}, false},
+		{
+			"UTF-8 declared, but not",
+			`<?xml version="1.0" encoding="UTF-8"?><doc><item>a</item><item>M` + "\xfc" + `hl</item></doc>`,
+			[]string{"a", "Mühl"},
+			false,
+		},
+		{
+			"another encoding declared",
+			`<?xml version="1.0" encoding="koi8-r"?><doc><item>` + "\xfc" + `</item></doc>`,
+			[]string{"old"},
+			true,
+		},
+		{"cut short", "<doc><item>a</item><item>", []string{"old"}, true},
+		{"cut short, not UTF-8", "<doc><item>\xfc</item><item>", []string{"old"}, true},
+	} {
+		v := doc{Items: []string{"old"}}
+
+		err := charset.DecodeXML([]byte(tc.in), &v)
+		if (err != nil) != tc.fails || strings.Join(v.Items, "|") != strings.Join(tc.want, "|") {
+			t.Errorf("%s: %q, %v", tc.name, v.Items, err)
+		}
+	}
+}

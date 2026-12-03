@@ -12,6 +12,9 @@
 // flight: the PrimaryRoute, then a Route element for each flight after
 // the first, each with its own start, level, rules, cruise profile and
 // weight and balance.
+//
+// It also knows SkyDemon's folders beside its Routes folder: Aircraft and
+// Waypoints, see AircraftFolder and WaypointsFolder.
 package flightplan
 
 import (

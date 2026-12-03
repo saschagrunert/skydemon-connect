@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -31,22 +30,6 @@ import (
 // as the copy ends, e.g. as MSFS still runs, stays downloaded: a check
 // after the next start that offers it again takes it, checked anew,
 // without downloading it again, see update.Updater.Run.
-
-const (
-	// confirmWait is how long the old copy waits for the new one to
-	// confirm that it runs: its tray's start, or the plugin's update of
-	// -finish-update. confirmPoll is how often it looks, and killWait how
-	// long it waits for a new copy it ended to be gone.
-	confirmWait = time.Minute
-	confirmPoll = 250 * time.Millisecond
-	killWait    = 5 * time.Second
-	// restoreEvery is how often the old copy tries to put its files back
-	// once the new one failed, which may hold them for a moment as it
-	// ends, and restoreTries how often; what is left goes at the next
-	// start.
-	restoreEvery = time.Second
-	restoreTries = 10
-)
 
 // Update texts.
 const (
@@ -79,51 +62,6 @@ const (
 		"update runs, delete it."
 )
 
-var (
-	errEnded  = errors.New("ended before it ran")
-	errNotRun = errors.New("didn't run within a minute")
-	// errConfirmedLate is a new version that confirmed the update just
-	// as it was ended for not confirming within a minute.
-	errConfirmedLate = errors.New("confirmed as it was ended")
-)
-
-// child is a copy of the exe started: the new version, or the old one
-// again.
-type child interface {
-	// Done is closed once it ended.
-	Done() <-chan struct{}
-	// Kill ends it.
-	Kill() error
-}
-
-// execChild is a child process.
-type execChild struct {
-	p    *os.Process
-	done chan struct{}
-}
-
-func (c *execChild) Done() <-chan struct{} { return c.done }
-
-func (c *execChild) Kill() error { return c.p.Kill() }
-
-// startChild starts exe with args, in this process's folder, as its own.
-func startChild(exe string, args []string) (child, error) {
-	cmd := exec.CommandContext(context.Background(), exe, args...) //nolint:gosec // our own exe
-	if err := cmd.Start(); err != nil {                            //nolint:noinlineerr // short
-		return nil, fmt.Errorf("start %s: %w", exe, err)
-	}
-
-	c := &execChild{p: cmd.Process, done: make(chan struct{})}
-
-	go func() {
-		_ = cmd.Wait()
-
-		close(c.done)
-	}()
-
-	return c, nil
-}
-
 // appUpdate is the updates of a tray's copy.
 type appUpdate struct {
 	// u is the updater, nil without the exe's path or with an exe of
@@ -145,7 +83,7 @@ type appUpdate struct {
 	// whether it could, as no other copy holds it, owner is this process,
 	// for the journal, and swap is update.Swap: the real ones, or a
 	// test's.
-	start   func(exe string, args []string) (child, error)
+	start   func(exe string, args []string) (update.Child, error)
 	release func()
 	retake  func() bool
 	owner   func() update.Owner
@@ -178,9 +116,19 @@ func newAppUpdate(
 ) *appUpdate {
 	exe = longExe(exe)
 	a := &appUpdate{
-		c: c, settings: s, l: l, self: version, exe: exe, dir: filepath.Dir(exe),
-		running: msfsRunning, connected: connected, start: startChild, release: releaseInstance,
-		retake: retakeInstance, owner: selfOwner, swap: update.Swap,
+		c:         c,
+		settings:  s,
+		l:         l,
+		self:      version,
+		exe:       exe,
+		dir:       filepath.Dir(exe),
+		running:   msfsRunning,
+		connected: connected,
+		start:     update.StartChild,
+		release:   releaseInstance,
+		retake:    retakeInstance,
+		owner:     selfOwner,
+		swap:      update.Swap,
 	}
 
 	a.unusable = updaterOff(exe, a.self)
@@ -457,7 +405,7 @@ func recoverAtStart(exe string, l *log.Logger) (string, atStart) {
 func handOver(
 	exe string,
 	args []string,
-	start func(string, []string) (child, error),
+	start func(string, []string) (update.Child, error),
 	release func(),
 	l *log.Logger,
 ) error {
@@ -842,7 +790,7 @@ func (a *appUpdate) watchFailed(
 	h *handOff,
 ) {
 	switch {
-	case errors.Is(err, errConfirmedLate):
+	case errors.Is(err, update.ErrConfirmedLate):
 		// It stays, but doesn't run: started anew, as it was.
 		h.again().Printf("update: %s %v", s.Version, err)
 
@@ -863,7 +811,7 @@ func (a *appUpdate) watchFailed(
 		return
 	}
 
-	err = errors.Join(err, a.undo(j))
+	err = errors.Join(err, update.RestoreRetrying(a.dir, j))
 
 	if j.State == update.Restoring {
 		h.again().Printf("update: %s not all back yet, as %s %v; the next start puts back the "+
@@ -881,7 +829,7 @@ func (a *appUpdate) watchFailed(
 // swapFailed logs, and undoes, a swap of s, of j, that failed with err.
 func (a *appUpdate) swapFailed(s *update.Staged, j *update.Journal, err error) {
 	if j.State == update.Restoring {
-		err = errors.Join(err, a.undo(j))
+		err = errors.Join(err, update.RestoreRetrying(a.dir, j))
 	}
 
 	switch j.State {
@@ -901,27 +849,6 @@ func (a *appUpdate) swapFailed(s *update.Staged, j *update.Journal, err error) {
 	}
 }
 
-// undo puts the old files of j back, see update.Restore, trying again
-// for a while, as the new copy may hold them for a moment as it ends:
-// the journal then says Failed, the version not tried again, or else
-// Restoring, for a later start to finish.
-func (a *appUpdate) undo(j *update.Journal) error {
-	var err error
-
-	for try := range restoreTries {
-		if try > 0 {
-			time.Sleep(restoreEvery)
-		}
-
-		err = update.Restore(a.dir, j)
-		if err == nil {
-			break
-		}
-	}
-
-	return err
-}
-
 // finishArgs are the options of the new version's -finish-update, of
 // the copy c: -no-route keeps the plugin as it is.
 func finishArgs(c *config) []string {
@@ -934,63 +861,14 @@ func finishArgs(c *config) []string {
 }
 
 // watch starts the new version with args and waits until it confirmed
-// the update to version want, or ended, or confirmWait passed, when it
-// is ended.
+// the update to version want, see update.AwaitConfirm.
 func (a *appUpdate) watch(args []string, want string) error {
 	p, err := a.start(a.exe, args)
 	if err != nil {
 		return err
 	}
 
-	deadline := time.NewTimer(confirmWait)
-	defer deadline.Stop()
-
-	tick := time.NewTicker(confirmPoll)
-	defer tick.Stop()
-
-	for {
-		var ended, late bool
-
-		select {
-		case <-p.Done():
-			ended = true
-		case <-tick.C:
-		case <-deadline.C:
-			late = true
-		}
-
-		switch {
-		case update.Ran(a.dir, want):
-			return nil
-		case ended:
-			return errEnded
-		case late:
-			err = kill(p)
-
-			// It may have confirmed just before it ended.
-			if update.Ran(a.dir, want) {
-				return errConfirmedLate
-			}
-
-			return errors.Join(errNotRun, err)
-		}
-	}
-}
-
-// kill ends p, and waits for it to be gone, killWait at most.
-func kill(p child) error {
-	err := p.Kill()
-
-	select {
-	case <-p.Done():
-	case <-time.After(killWait):
-	}
-
-	if err != nil {
-		return fmt.Errorf("end it: %w", err)
-	}
-
-	return nil
+	return update.AwaitConfirm(a.dir, p, want)
 }
 
 // finishUpdate is -finish-update: the new version, started by the old as

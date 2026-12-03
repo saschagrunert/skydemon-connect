@@ -105,7 +105,7 @@ func TestParseChannel(t *testing.T) {
 
 	for _, s := range []string{"", "release", "main", "on"} {
 		_, err := ParseChannel(s)
-		if !errors.Is(err, ErrChannel) {
+		if !errors.Is(err, errChannel) {
 			t.Errorf("%q: %v", s, err)
 		}
 	}

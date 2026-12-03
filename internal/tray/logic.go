@@ -56,11 +56,8 @@ func glyph(kind feed.Kind) icon.Glyph {
 	return icon.Arrow
 }
 
-// tooltipTitle is the tooltip's title line, before the feed's status.
-const tooltipTitle = feed.TooltipTitle
-
 // tooltip is the tooltip text for a status, as feed.Status.String gives it.
-func tooltip(status string) string { return tooltipTitle + status }
+func tooltip(status string) string { return feed.TooltipTitle + status }
 
 // kinds are the states, each with its icon.
 func kinds() []feed.Kind { return []feed.Kind{feed.Waiting, feed.Sending, feed.Failed} }

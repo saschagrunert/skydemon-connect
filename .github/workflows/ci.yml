@@ -47,8 +47,10 @@ defaults:
 # library with known vulnerabilities. Dependabot doesn't bump it; a
 # failing weekly govulncheck is the signal to bump it and release, and
 # the weekly pins job warns of a newer one.
-# Caching is off: the suite takes seconds, the main module has no
-# dependencies, and the tools module is small.
+# Caching is off: the main module has no dependencies and the tools
+# module is small, so a cache would mostly save compiling the standard
+# library. The Linux tests take about a minute; the Windows ones about
+# four, half of that in internal/update, which a cache wouldn't speed up.
 
 jobs:
   lint:

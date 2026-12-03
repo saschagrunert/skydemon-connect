@@ -21,11 +21,11 @@ coverage:
 
 # Test helpers and the build tools that make runs, not the app: they stay
 # in this module, as they import its packages, which tools' module can't.
-# Not internal/plugin/genscripts, nor internal/update/signsums: they make
-# the plugin's scripts, which run in every user's sim, and sign the
-# SHA256SUMS every copy's updates trust, so their tests count.
+# Not internal/plugin/genscripts, internal/update/signsums nor
+# internal/zipfiles: they make the plugin's scripts, which run in every
+# user's sim, sign the SHA256SUMS every copy's updates trust, and write
+# the zip every user downloads, so their tests count.
 ignore:
   - internal/testutil
   - internal/icon/genpng
   - internal/places/genplaces
-  - internal/zipfiles

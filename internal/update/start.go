@@ -62,7 +62,7 @@ const (
 // in dir tells of, if a crash or a file held cut it short, before the
 // app loads any of its files, e.g. SimConnect.dll: one being restored,
 // by a start of one of its versions, or a pending or provisional one
-// from self, whose install was cut short, is restored, see Restore, the
+// from self, whose install was cut short, is restored, see restore, the
 // latter to be tried again later. A pending one whose installer still
 // runs, as alive tells, is its own: left for the new version to
 // confirm, and Installing for any other. A pending or provisional one to
@@ -70,7 +70,7 @@ const (
 // it, see also EndedCleanly. One of other versions, whose files were
 // replaced by hand since, is forgotten, its journal removed, so that it
 // doesn't keep later updates waiting, and none of the files there are
-// touched. Of a finished one, the files Restore moved aside are deleted,
+// touched. Of a finished one, the files restore moved aside are deleted,
 // as far as they can be. It returns the journal, what it did, and why
 // that went wrong, if it did; without a journal, an error that is
 // fs.ErrNotExist.
@@ -274,9 +274,9 @@ func exeBack(dir string, j *Journal, fops ops) bool {
 	return slices.Contains(j.Replaced, ExeName) && errors.Is(err, fs.ErrNotExist)
 }
 
-// Confirm confirms the pending or provisional update to self, once self
+// confirm confirms the pending or provisional update to self, once self
 // runs, and reports whether it did.
-func Confirm(dir, self string) (*Journal, bool, error) {
+func confirm(dir, self string) (*Journal, bool, error) {
 	j, err := ReadJournal(dir)
 	if err != nil || (j.State != Pending && j.State != Provisional) || j.To != self {
 		return j, false, err
@@ -309,7 +309,7 @@ func ConfirmFinish(dir, self string) (*Journal, error) {
 // once, which the journal then notes: Updated, NotRun or NotSwapped, as
 // of self or of the version it came from, or Nothing.
 func Started(dir, self string) (*Journal, Outcome, error) {
-	j, _, err := Confirm(dir, self)
+	j, _, err := confirm(dir, self)
 	if err != nil {
 		return nil, Nothing, err
 	}

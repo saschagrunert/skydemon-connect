@@ -2,7 +2,9 @@
 // GitHub for the latest release, or the latest build of main, downloads
 // its zip, checks it against the release's SHA256SUMS, signed with the
 // app's key, and extracts it next to the exe, for the app to swap in
-// while MSFS isn't running. See Updater, Swap and Restore.
+// while MSFS isn't running. See Updater and Swap; StartChild starts the
+// new version, AwaitConfirm waits for it to confirm that it runs, and
+// RestoreRetrying puts the old files back if it doesn't.
 package update
 
 import (
@@ -25,8 +27,8 @@ const (
 	Off
 )
 
-// ErrChannel is a channel that isn't one.
-var ErrChannel = errors.New("is releases, unstable or off")
+// errChannel is a channel that isn't one.
+var errChannel = errors.New("is releases, unstable or off")
 
 // Channels are the channels, in the order the menu lists them.
 func Channels() []Channel { return []Channel{Releases, Unstable, Off} }
@@ -39,7 +41,7 @@ func ParseChannel(s string) (Channel, error) {
 		}
 	}
 
-	return Off, fmt.Errorf("%q %w", s, ErrChannel)
+	return Off, fmt.Errorf("%q %w", s, errChannel)
 }
 
 // String is the channel's name in the settings: releases, unstable or

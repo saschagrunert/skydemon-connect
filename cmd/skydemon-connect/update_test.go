@@ -109,7 +109,7 @@ type starts struct {
 	dir      string
 }
 
-func (s *starts) start(_ string, args []string) (child, error) {
+func (s *starts) start(_ string, args []string) (update.Child, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -249,7 +249,7 @@ func TestInstallRestart(t *testing.T) {
 }
 
 // A new version that ends before it confirmed, e.g. blocked, or doesn't
-// confirm within confirmWait, is undone: the old files come back, the
+// confirm within a minute, is undone: the old files come back, the
 // journal says it failed, and a copy started by hand starts again.
 func TestInstallFails(t *testing.T) {
 	t.Parallel()
@@ -371,10 +371,15 @@ func TestInstallSwapFails(t *testing.T) {
 	})
 }
 
+// restoreSpan is how long update.RestoreRetrying tries to put the old
+// files back: (restoreTries-1) × restoreEvery there, 9 × 1s, its first
+// try at once. Freed halfway, a file is back at a later try.
+const restoreSpan = 9 * time.Second
+
 // heldFile makes the file name in dir one that can't be replaced, as a
 // file held on Windows, e.g. by a virus scanner: a folder with a file in
 // it, which no file can be renamed onto, and which can't be moved aside
-// either, as every name update.Restore would move it to is taken, by
+// either, as every name update.RestoreRetrying would move it to is taken, by
 // such folders too, which can't be removed. Removing the folder frees
 // it.
 func heldFile(t *testing.T, dir, name string) {
@@ -414,7 +419,8 @@ func TestInstallUndoRetried(t *testing.T) {
 		a, out := testUpdate(t, dir, held(t, dir))
 
 		go func() {
-			time.Sleep(confirmPoll + restoreEvery*restoreTries/2)
+			// Halfway between two of its tries, not at one.
+			time.Sleep(restoreSpan / 2)
 
 			_ = os.RemoveAll(filepath.Join(dir, "SimConnect.dll"))
 		}()
@@ -524,7 +530,8 @@ func TestInstallSwapUndoHeld(t *testing.T) {
 			j.State, j.Replaced = update.Restoring, []string{"SimConnect.dll"}
 
 			go func() {
-				time.Sleep(restoreEvery * 3)
+				// Halfway between two of its tries, not at one.
+				time.Sleep(restoreSpan / 2)
 
 				_ = os.RemoveAll(filepath.Join(dir, "SimConnect.dll"))
 			}()
@@ -1465,7 +1472,7 @@ func TestRecoverHandsOver(t *testing.T) {
 		t.Error("the old version hands over to itself")
 	}
 
-	failing := func(string, []string) (child, error) { return nil, errSim }
+	failing := func(string, []string) (update.Child, error) { return nil, errSim }
 	if handOver(exe, nil, failing, func() {}, l) == nil {
 		t.Error("handed over without a start")
 	}
@@ -1523,10 +1530,10 @@ func TestInstallConfirmedLate(t *testing.T) {
 		a, out := testUpdate(t, dir, s)
 
 		start := a.start
-		a.start = func(exe string, args []string) (child, error) {
+		a.start = func(exe string, args []string) (update.Child, error) {
 			c, err := start(exe, args)
 
-			return &confirmingKill{child: c, dir: dir}, err
+			return &confirmingKill{Child: c, dir: dir}, err
 		}
 
 		a.install(staged, true, logs(a, nil))
@@ -1542,7 +1549,7 @@ func TestInstallConfirmedLate(t *testing.T) {
 
 // confirmingKill is a child that confirms the update as it is killed.
 type confirmingKill struct {
-	child
+	update.Child
 
 	dir string
 }
@@ -1550,7 +1557,7 @@ type confirmingKill struct {
 func (c *confirmingKill) Kill() error {
 	confirmAndEnd(c.dir, []string{"-finish-update"}, &fakeChild{done: make(chan struct{})})
 
-	err := c.child.Kill()
+	err := c.Child.Kill()
 	if err != nil {
 		return fmt.Errorf("kill: %w", err)
 	}
@@ -1739,32 +1746,13 @@ func TestLogOf(t *testing.T) {
 	}
 }
 
-// startChild starts a program, here the test binary running no test,
-// whose end Done tells; a program that can't start is an error, which a
-// copy starting itself again logs to its log, opened again.
-func TestStartChild(t *testing.T) {
+// A copy that can't start itself again logs that to its log, opened
+// again.
+func TestStartAgainFails(t *testing.T) {
 	t.Parallel()
 
-	c, err := startChild(os.Args[0], []string{"-test.run=^$"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	select {
-	case <-c.Done():
-	case <-time.After(time.Minute):
-		_ = c.Kill()
-
-		t.Fatal("didn't end")
-	}
-
-	_, err = startChild(filepath.Join(t.TempDir(), "missing.exe"), nil)
-	if err == nil {
-		t.Error("started what isn't there")
-	}
-
 	a, _ := testUpdate(t, t.TempDir(), &starts{})
-	a.start = startChild
+	a.start = update.StartChild
 	a.exe = filepath.Join(t.TempDir(), "missing.exe")
 
 	l, out := testutil.Logger()

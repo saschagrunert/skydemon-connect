@@ -86,7 +86,7 @@ func TestRecoverProvisional(t *testing.T) {
 	}
 
 	// The old copy's undo, after it gave up waiting, leaves it.
-	err = Restore(dir, &Journal{From: "v1.0.0", To: "v1.1.0", State: Pending})
+	err = restore(dir, &Journal{From: "v1.0.0", To: "v1.1.0", State: Pending}, osOps())
 	if !errors.Is(err, ErrConfirmed) {
 		t.Errorf("undone: %v", err)
 	}
@@ -300,7 +300,7 @@ func TestSwapDropped(t *testing.T) {
 		t.Fatalf("%v %+v", err, j)
 	}
 
-	err = Restore(dir, j)
+	err = restore(dir, j, osOps())
 	if err != nil || testutil.ReadFile(t, dir, "old/gone.md") != "dropped" || isDir(dir, "docs") {
 		t.Errorf("restored: %v", err)
 	}
