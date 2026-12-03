@@ -4,7 +4,9 @@
 // imports from user.wpt in the folder above.
 //
 // SkyDemon saves positions only, so each of its aerodromes is looked up
-// among the sim's airports by its position.
+// among the sim's airports by its position. A point that is the sim's own
+// waypoint, VOR or NDB, as the route server found, goes by its ident, as
+// a waypoint of the GTN's own database, and needs no user waypoint.
 package gtn
 
 import (
@@ -14,12 +16,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
@@ -47,6 +49,13 @@ const (
 	maxRetryAfter = 5 * time.Minute
 	// maxPlan is far more than any plan: SkyDemon's routes are a few KiB.
 	maxPlan = 64 << 10
+	// planStart starts a plan's points, see planPoints, and pointSep parts
+	// them.
+	planStart = "FPN/RI:F:"
+	pointSep  = ":F:"
+	// maxLoggedIdents is how many of the idents of the sim's fixes the
+	// log lists of a plan, see via.
+	maxLoggedIdents = 20
 )
 
 var (
@@ -140,6 +149,18 @@ type Writer struct {
 	// list of airports writes all the same.
 	written string
 	kept    bool
+	// held is the plan the file holds, written or kept, of which the
+	// fallback plan is made, see writeFallback.
+	held string
+	// fallback is the fallback plan last written, "" for none, and
+	// fallbackSet whether the file is as it says, written, removed or
+	// one not SkyDemonConnect's left alone: not before the first write.
+	fallback    string
+	fallbackSet bool
+	// staleTold is set once a fallback plan of the route before that
+	// can't be replaced nor removed was told, see dropStale, until one is
+	// written or removed.
+	staleTold bool
 	// waypoints is the file of user waypoints last written, see
 	// UserWaypoints, "" for none, and waypointsSet whether the file is as
 	// it says, written or removed: not before the first write, nor while
@@ -161,14 +182,15 @@ type Writer struct {
 	// retry is the pending retry of a failed write, nil without one, due
 	// at retryAt; the next is due retryIn after a failed one. retries
 	// counts the retries set, so that one stopped too late is told from
-	// the one pending. failed and failedWaypoints are the plan and the
-	// file of user waypoints whose failure was logged, see failedWrite, to
-	// log each once.
+	// the one pending. failed, failedFallback and failedWaypoints are the
+	// plan, the fallback plan and the file of user waypoints whose failure
+	// was logged, see failedWrite, to log each once.
 	retry           *time.Timer
 	retryAt         time.Time
 	retryIn         time.Duration
 	retries         uint64
 	failed          string
+	failedFallback  string
 	failedWaypoints string
 	// closed: no more writes, nor retries.
 	closed bool
@@ -264,16 +286,19 @@ func (w *Writer) Close() {
 	w.stopWait()
 }
 
-// write writes the plan and then the user waypoints, each if it changed,
-// and settles a failure once both are as they should be. The user
-// waypoints are left as they are while the plan isn't, e.g. its folder
-// is gone.
+// write writes the plan, its fallback and then the user waypoints, each
+// if it changed, and settles a failure once all are as they should be.
+// The fallback and the user waypoints are left as they are while the
+// plan isn't, e.g. its folder is gone; the user waypoints are written
+// also while the fallback isn't.
 func (w *Writer) write() {
-	if w.route == nil || w.closed {
+	if w.route == nil || w.closed || !w.writePlan() {
 		return
 	}
 
-	if w.writePlan() && w.writeWaypoints() {
+	fallback := w.writeFallback()
+
+	if w.writeWaypoints() && fallback {
 		w.settled()
 	}
 }
@@ -296,8 +321,13 @@ func (w *Writer) writePlan() bool {
 	// at the start before the airports came, or from a whole list while
 	// these are a short one: kept, until a whole list came, also one that
 	// gives the same plan as the short one.
-	if !whole && moreCodes(path, w.route, len(idents)) {
-		w.written, w.kept = plan, true
+	held, keep := "", false
+	if !whole {
+		held, keep = moreCodes(path, w.route, len(idents))
+	}
+
+	if keep {
+		w.written, w.kept, w.held = plan, true, held
 		w.log.Printf("route: %q for the GTN kept as %s, with more airport codes than known yet",
 			w.route.Title(), Name)
 
@@ -312,16 +342,68 @@ func (w *Writer) writePlan() bool {
 		return false
 	}
 
-	w.written, w.kept = plan, false
+	w.written, w.kept, w.held = plan, false, plan
 
-	via := "with the airports " + strings.Join(idents, ", ")
-	if len(idents) == 0 {
-		via = "by positions only"
-	}
-
-	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Title(), Name, via)
+	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Title(), Name, via(idents, w.route))
 
 	return true
+}
+
+// via is how the plan of r names its points, of the airports idents, for
+// the log, on one line: e.g. "with the airports EDDP, EDAZ; 2 points by
+// ident (UMVEG, VP047); 3 by position", so that the pilot can tell which
+// points the GTN shows as its own waypoints, VORs and NDBs, and which by
+// the user waypoints at their positions. At most maxLoggedIdents idents
+// are listed.
+func via(idents []string, r *route.Route) string {
+	var fixes []string
+
+	for i := range r.Points {
+		if id := simIdent(&r.Points[i]); id != "" {
+			fixes = append(fixes, id)
+		}
+	}
+
+	positions := len(r.Points) - len(idents) - len(fixes)
+
+	if len(idents) == 0 && len(fixes) == 0 {
+		return "by positions only"
+	}
+
+	text := "with no airports"
+	if len(idents) > 0 {
+		text = "with the airports " + strings.Join(idents, ", ")
+	}
+
+	if len(fixes) > 0 {
+		text += "; " + byIdent(fixes)
+	}
+
+	if positions > 0 {
+		text += fmt.Sprintf("; %d by position", positions)
+	}
+
+	return text
+}
+
+// byIdent is how many points the plan names by the idents of the sim's
+// fixes, of fixes, for the log: e.g. "2 points by ident (UMVEG, VP047)",
+// listing at most maxLoggedIdents.
+func byIdent(fixes []string) string {
+	listed := fixes[:min(len(fixes), maxLoggedIdents)]
+
+	more := ""
+	if len(fixes) > len(listed) {
+		more = ", …"
+	}
+
+	points := "points"
+	if len(fixes) == 1 {
+		points = "point"
+	}
+
+	return fmt.Sprintf("%d %s by ident (%s%s)", len(fixes), points, strings.Join(listed, ", "),
+		more)
 }
 
 // foreign notes a file at path, which couldn't be replaced, that another
@@ -351,7 +433,8 @@ const foreignText = "The GTN's flight plan %s belongs to another user of the PC,
 // kept. A retry pending is stopped, and the next failure is logged and
 // tried again after retryAfter; a plan another user made is told again.
 func (w *Writer) settled() {
-	w.failed, w.failedWaypoints, w.retryIn, w.warned = "", "", retryAfter, false
+	w.failed, w.failedFallback, w.failedWaypoints = "", "", ""
+	w.retryIn, w.warned = retryAfter, false
 
 	if w.retry != nil {
 		w.retry.Stop()
@@ -366,22 +449,56 @@ func (w *Writer) unchanged(plan string, whole bool) bool {
 	return plan == w.written && (!w.kept || !whole)
 }
 
-// identRE finds an airport's code before its position in a GFP point.
-var identRE = regexp.MustCompile(`F:[A-Z0-9]+,`)
-
-// moreCodes reports whether the plan at path is r's with more than n
-// airport codes. Only a file of a plan's size is read, not a link: the
-// folder is shared with the PC's other users.
-func moreCodes(path string, r *route.Route, n int) bool {
+// moreCodes is the plan at path, and whether it is r's with more than n
+// airport codes: GFP's without airports, with a code of letters and
+// digits before the position of some of r's aerodromes. Only a file of a
+// plan's size is read, not a link: the folder is shared with the PC's
+// other users.
+func moreCodes(path string, r *route.Route, n int) (string, bool) {
 	b, err := readAtMost(path, maxPlan)
 	if err != nil {
-		return false
+		return "", false
 	}
 
-	positions, _ := GFP(r, nil)
-	codes := identRE.FindAllIndex(b, -1)
+	plan, _ := GFP(r, nil)
+	have, want := planPoints(string(b)), planPoints(plan)
 
-	return len(codes) > n && string(identRE.ReplaceAll(b, []byte("F:"))) == positions
+	if len(have) != len(want) || len(want) != len(r.Points) {
+		return "", false
+	}
+
+	codes := 0
+
+	for i, point := range have {
+		switch {
+		case point == want[i]:
+		case r.Points[i].Aerodrome && codeAt(point, want[i]):
+			codes++
+		default:
+			return "", false
+		}
+	}
+
+	return string(b), codes > n
+}
+
+// codeAt reports whether point, of a plan GFP writes, is the position
+// pos with an airport's code before it.
+func codeAt(point, pos string) bool {
+	code, at, ok := strings.Cut(point, ",")
+
+	return ok && at == pos && position.IsIdent(code)
+}
+
+// planPoints are the points of a plan GFP writes, each without its F:,
+// nil for none or no plan.
+func planPoints(plan string) []string {
+	points, ok := strings.CutPrefix(plan, planStart)
+	if !ok {
+		return nil
+	}
+
+	return strings.Split(points, pointSep)
 }
 
 // readAtMost reads the regular file at path, not a link, up to n bytes:
@@ -460,18 +577,31 @@ func (w *Writer) again(n uint64) {
 
 // GFP is r as a Garmin flight plan, written as SkyDemon writes its own:
 // every point as F:, an aerodrome found among airports as its code and
-// position, every other point as its position alone. Only a code of
-// letters and digits is taken, as identRE finds. idents are the airports
-// found.
+// position, a point that is the sim's waypoint, VOR or NDB as its ident
+// and the fix's position, see simIdent, every other point as its
+// position alone. Only a code of letters and digits is taken. idents
+// are the airports found.
+//
+// A point by an ident is a waypoint of the GTN's own database, which it
+// looks up by the ident, as Garmin's guideline for these files has it:
+// the position is optional, but tells apart waypoints of the same ident.
+// It is the sim's fix's, as the database has it, not SkyDemon's point,
+// which may be up to 0.25 NM off it, see simfixes: rounded to a tenth of
+// a minute, as all of GFP's are, a position published to a tenth comes
+// out as published.
 func GFP(r *route.Route, airports []position.Airport) (string, []string) {
 	parts := make([]string, 0, len(r.Points))
 
 	var idents []string
 
-	for _, p := range r.Points {
+	for i := range r.Points {
+		p := &r.Points[i]
 		pos := gfpPosition(p.Lat, p.Lon)
 
-		if p.Aerodrome {
+		switch id := simIdent(p); {
+		case id != "":
+			pos = id + "," + gfpPosition(fixPosition(p))
+		case p.Aerodrome:
 			if a, ok := position.NearestAirport(airports, p.Lat, p.Lon, position.IsIdent); ok {
 				pos = a.Ident + "," + pos
 				idents = append(idents, a.Ident)
@@ -482,6 +612,34 @@ func GFP(r *route.Route, airports []position.Airport) (string, []string) {
 	}
 
 	return "FPN/RI:" + strings.Join(parts, ":"), idents
+}
+
+// simIdent is the ident by which GFP names p, "" for a position: the
+// ident of the sim's waypoint, VOR or NDB that p is, see
+// route.Point.Fix, which the GTN's database has too, of 1 to 5
+// capital letters and digits, as Garmin's guideline allows; also where
+// p's name is another's, e.g. openAIP's MIKE 3 of the sim's VP047, as
+// the route plugin loads the sim's fix for it. No name is the GTN's,
+// e.g. openAIP's, a town's, one of the pilot's user waypoints or a kind
+// numbered, e.g. VRP01: an ident not in its database fails the import.
+// An aerodrome goes by its airport's code, see GFP.
+func simIdent(p *route.Point) string {
+	if p.Aerodrome || p.Fix == nil || !ident.Valid(p.Fix.Ident) {
+		return ""
+	}
+
+	return p.Fix.Ident
+}
+
+// fixPosition is where the sim has the fix p is, see simIdent: p's own
+// position without one.
+func fixPosition(p *route.Point) (float64, float64) {
+	if p.Fix == nil || !position.ValidLatLon(p.Fix.Lat, p.Fix.Lon) ||
+		position.NullIsland(p.Fix.Lat, p.Fix.Lon) {
+		return p.Lat, p.Lon
+	}
+
+	return p.Fix.Lat, p.Fix.Lon
 }
 
 // gfpPosition is a position as GFP writes it, e.g. N51254E012142.

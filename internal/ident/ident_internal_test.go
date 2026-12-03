@@ -174,7 +174,8 @@ func TestClean(t *testing.T) {
 	}
 }
 
-// Plain is capitals A-Z, digits and single spaces only, cut to n.
+// Plain is capitals A-Z, digits, slashes and single spaces only, cut to
+// n, without words of slashes only.
 func TestPlain(t *testing.T) {
 	t.Parallel()
 
@@ -190,6 +191,11 @@ func TestPlain(t *testing.T) {
 		{"Straße 2a", 40, "STRASSE 2A"},
 		{"\u6771\u4eac \u13e3 ,;", 40, ""},
 		{"Test 1", 3, "TES"},
+		{"Mike 1 (LOWI/ARR RWY26)", 40, "MIKE 1 LOWI/ARR RWY26"},
+		{"A / B // C/ /D", 40, "A B C/ /D"},
+		{"//", 40, ""},
+		{"a\\b-c", 40, "A B C"},
+		{"AB/CD", 3, "AB/"},
 		{"", 5, ""},
 	} {
 		if got := Plain(tc.name, tc.n); got != tc.want {

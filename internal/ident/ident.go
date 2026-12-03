@@ -65,14 +65,16 @@ func OneLine(s string, n int) string {
 	return s
 }
 
-// Plain is name, Clean, in capitals A-Z and digits, its words apart by
-// single spaces, of at most n characters, for avionics that take no
-// other, e.g. the GTN's comments: letters are folded as Of folds them,
-// and every other character parts words, e.g. "Mühlwiese (EDXY)" is
-// "MUHLWIESE EDXY".
+// Plain is name, Clean, in capitals A-Z, digits and slashes, its words
+// apart by single spaces, of at most n characters, for avionics that
+// take no other, e.g. the GTN's comments: letters are folded as Of folds
+// them, every other character parts words, and a word of slashes only is
+// left out, e.g. "Mühlwiese (EDXY)" is "MUHLWIESE EDXY", and "Mike 1
+// (LOWI/ARR)" "MIKE 1 LOWI/ARR".
 func Plain(name string, n int) string {
 	words := strings.FieldsFunc(fold(strings.ToUpper(Clean(name))),
-		func(r rune) bool { return !isIdentRune(r) })
+		func(r rune) bool { return !isIdentRune(r) && r != '/' })
+	words = slices.DeleteFunc(words, func(w string) bool { return strings.Trim(w, "/") == "" })
 
 	return OneLine(strings.Join(words, " "), n)
 }

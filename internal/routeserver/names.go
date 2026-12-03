@@ -276,9 +276,19 @@ func (s *Server) namesLocked(id string) []route.Name {
 		}
 
 		for i, name := range n.named.names {
+			fix := names[i]
+
 			if names[i].Name == "" {
 				names[i] = name
 			}
+
+			// The sim's fix a point is goes with it whoever names it, e.g.
+			// a reporting point openAIP names: see route.Point.Fix.
+			if fix.Fix.Ident == "" {
+				fix = name
+			}
+
+			names[i].Fix = fix.Fix
 		}
 	}
 
@@ -389,7 +399,8 @@ func (s *Server) logMisses(points []route.Point, nears []func([]route.Point) []s
 }
 
 // withNames is a copy of r with names, and its local names for the
-// points names gives none: r may be being sent.
+// points names gives none, with the sim's fixes names gives all the
+// same: r may be being sent.
 func withNames(r *loaded, names []route.Name) *loaded {
 	named := *r
 	named.Points = slices.Clone(r.Points)
@@ -405,12 +416,20 @@ func withNames(r *loaded, names []route.Name) *loaded {
 		}
 
 		if name.Name == "" && i < len(r.local) {
-			name, has = r.local[i], true
+			local := r.local[i]
+			local.Fix = name.Fix
+			name, has = local, true
 		}
 
 		if has {
 			p := &named.Points[i]
 			p.Name, p.Ident, p.Code, p.NameFrom = name.Name, name.Ident, name.Code, name.From
+			p.Fix = nil
+
+			if name.Fix.Ident != "" {
+				fix := name.Fix
+				p.Fix = &fix
+			}
 		}
 	}
 

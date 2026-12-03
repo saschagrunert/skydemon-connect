@@ -47,12 +47,27 @@ type Point struct {
 	// five letters, for VATSIM's form and SimBrief's page only: "" for an
 	// Ident made up from the name.
 	Code string `json:"-"`
+	// Fix is the sim's waypoint, VOR or NDB the point is, by the route
+	// plugin's rules, whoever's its name, e.g. VP047 for a reporting point
+	// openAIP names MIKE 3: for the GTN's plan, which names the point by
+	// it as a waypoint of its own data. nil for a point that is none.
+	Fix *Fix `json:"-"`
 }
 
-// Name is a point's name, ident, code and whose it is, see Point; all ""
-// for a point without.
+// Fix is the sim's waypoint, VOR or NDB a point is: its ident, e.g.
+// UMVEG, and where the sim has it.
+type Fix struct {
+	Ident    string
+	Lat, Lon float64
+}
+
+// Name is a point's name, ident, code and whose it is, see Point, and
+// the sim's fix it is, Fix.Ident "" for none; all "" and 0 for a point
+// without. A point's name is the first namer's that names it, its fix
+// the first namer's that has one, apart from its name.
 type Name struct {
 	Name, Ident, Code, From string
+	Fix                     Fix
 }
 
 // Whose a name is, see Point.NameFrom.

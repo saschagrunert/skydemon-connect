@@ -56,7 +56,7 @@ const namedWaypoints = "E,SDC ECHO EDXY,51.5000000,12.2000000\r\n" +
 	"E2,SDC ECHO EDXZ,51.8000000,12.5000000\r\n" +
 	"WPT01,SDC WPT01,51.9000000,12.6000000\r\n" +
 	"VRP01,SDC VRP01,52.0000000,12.7000000\r\n" +
-	"FELDB,SDC FELDBERG GLI,52.1000000,12.8000000\r\n" +
+	"FELDB,SDC FELDBERG GLIDER SITE,52.1000000,12.8000000\r\n" +
 	"AD01,SDC AD01,52.2000000,12.9000000\r\n"
 
 // Every point GFP writes as a position is a user waypoint at it, named as
@@ -115,7 +115,7 @@ func TestUserWaypoints(t *testing.T) {
 
 	short := strings.ReplaceAll(
 		namedWaypoints,
-		"FELDB,SDC FELDBERG GLI,52.1000000,12.8000000\r\n",
+		"FELDB,SDC FELDBERG GLIDER SITE,52.1000000,12.8000000\r\n",
 		"",
 	)
 	short = strings.ReplaceAll(short, "AD01,SDC AD01,52.2000000,12.9000000\r\n", "")
@@ -211,32 +211,57 @@ func TestUserWaypointsMany(t *testing.T) {
 	}
 }
 
-// safeLine is a line the GTN was seen to import, as the tests had it: a
-// name of up to 6 of A-Z and 0-9, a comment of up to 16 of A-Z, 0-9 and
-// spaces, starting with SDC, and two numbers in degrees.
+// safeLine is a line the GTN imports, as Garmin's guideline has it and
+// the sim showed: a name of up to 6 of A-Z and 0-9, a comment of up to 25
+// of A-Z, 0-9, spaces and /, starting with SDC, and two numbers in
+// degrees.
 var safeLine = regexp.MustCompile(
-	`^[A-Z0-9]{1,6},SDC[A-Z0-9 ]{0,13},-?[0-9]+\.[0-9]+,-?[0-9]+\.[0-9]+$`)
+	`^[A-Z0-9]{1,6},SDC[A-Z0-9 /]{0,22},-?[0-9]+\.[0-9]+,-?[0-9]+\.[0-9]+$`)
 
-// Whatever the points' names, idents and kinds, every line is one the GTN
-// imports, at the point's position as GFP writes it.
+// Whatever the points' names, idents, kinds and whose the names are,
+// every line is one the GTN imports, at the point's position as GFP
+// writes it; points named by the sim's fixes, which GFP writes by their
+// idents, have none.
 func FuzzUserWaypoints(f *testing.F) {
-	f.Add("ECHO (EDXY)", "E", "ReportingPoint", 51.5, 12.2, false)
+	f.Add("ECHO (EDXY)", "E", "ReportingPoint", 51.5, 12.2, false, false)
 	f.Add("Saint-Rémy, de Provence (LFXX) – \u13e3 \u6771\u4eac", "talow", "Town",
-		-45.0, -170.5, true)
-	f.Add("", "TA2LONGNAME", "UserWaypoint", 90.0, 180.0, false)
-	f.Add("a,b\r\nc", "AB,C", "", -89.99999, -179.99999, true)
+		-45.0, -170.5, true, false)
+	f.Add("", "TA2LONGNAME", "UserWaypoint", 90.0, 180.0, false, true)
+	f.Add("a,b\r\nc", "AB,C", "", -89.99999, -179.99999, true, true)
+	f.Add("Mike 1 (LOWI/ARR RWY26) //", "M1", "ReportingPoint", 47.2, 11.3, false, false)
+	f.Add("TESTA", "TESTA", "ReportingPoint", 47.2, 11.3, false, true)
 
-	f.Fuzz(func(t *testing.T, name, id, typ string, lat, lon float64, aerodrome bool) {
+	f.Fuzz(func(t *testing.T, name, id, typ string, lat, lon float64, aerodrome, sim bool) {
 		if !position.ValidLatLon(lat, lon) {
 			return
 		}
 
+		var fix *route.Fix
+		if sim {
+			fix = &route.Fix{Ident: id, Lat: lat, Lon: lon}
+		}
+
 		r := &route.Route{Points: []route.Point{
-			{Lat: lat, Lon: lon, Aerodrome: aerodrome, Type: typ, Name: name, Ident: id},
-			{Lat: -lat, Lon: -lon, Type: typ, Name: name + name, Ident: id},
+			{
+				Lat: lat, Lon: lon, Aerodrome: aerodrome, Type: typ, Name: name, Ident: id,
+				NameFrom: route.FromOpenAIP, Fix: fix,
+			},
+			{
+				Lat: -lat, Lon: -lon, Type: typ, Name: name + name, Ident: id,
+				NameFrom: route.FromOpenAIP, Fix: fix,
+			},
 		}}
 
 		got := gtn.UserWaypoints(r, nil)
+		// An aerodrome has none either without the airports.
+		if sim && ident.Valid(id) {
+			if got != "" {
+				t.Fatalf("sim's fixes %q", got)
+			}
+
+			return
+		}
+
 		if !strings.HasSuffix(got, "\r\n") {
 			t.Fatalf("%q", got)
 		}
@@ -1297,7 +1322,7 @@ func TestWriterWaitSettles(t *testing.T) {
 func TestWriterWaypointsFileSize(t *testing.T) {
 	t.Parallel()
 
-	line := "ABCDEF,SDC 0123456789AB,-89.0000000,-179.0000000\r\n"
+	line := "ABCDEF,SDC 0123456789ABCDEFGHI/K,-89.0000000,-179.0000000\r\n"
 
 	for _, tc := range []struct {
 		lines int
@@ -1324,31 +1349,44 @@ func TestWriterWaypointsFileSize(t *testing.T) {
 	}
 }
 
-// A point the sim's waypoint, VOR or NDB names is a user waypoint of its
-// ident, e.g. a reporting point on an IFR waypoint, in place of VRP01,
-// as in MSFS's flight plan.
+// simPoint is a point of type typ named by the sim's fix id, which the
+// sim has at fixLat, 12.2.
+func simPoint(lat float64, typ, id string, fixLat float64) route.Point {
+	return route.Point{
+		Lat: lat, Lon: 12.2, Type: typ, Name: id, Ident: id, Code: id, NameFrom: route.FromSim,
+		Fix: &route.Fix{Ident: id, Lat: fixLat, Lon: 12.2},
+	}
+}
+
+// A point the sim's waypoint, VOR or NDB names has no user waypoint: the
+// plan names it by its ident, as the GTN's own waypoint. MSFS's flight
+// plan still has a user waypoint of its ident, which takes the name from
+// a later point of the same ident.
 func TestUserWaypointsSimFixes(t *testing.T) {
 	t.Parallel()
 
-	sim := func(lat float64, typ, id string) route.Point {
-		return route.Point{
-			Lat: lat, Lon: 12.2, Type: typ, Name: id, Ident: id, Code: id, NameFrom: route.FromSim,
-		}
-	}
-
 	r := &route.Route{ID: "sim", Name: "Sim", Points: []route.Point{
 		{Lat: 51.4239, Lon: 12.2364, Aerodrome: true, Type: "Aerodrome"},
-		sim(51.5, "ReportingPoint", "TESTA"),
-		sim(51.6, "Unknown", "TESTB"),
-		sim(51.7, "RadioAid", "TST"),
+		simPoint(51.5, "ReportingPoint", "TESTA", 51.5001),
+		simPoint(51.6, "Unknown", "TESTB", 51.6),
+		simPoint(51.7, "RadioAid", "TST", 51.7),
 		{Lat: 51.8, Lon: 12.2, Type: "ReportingPoint"},
+		// openAIP's name of the same ident: a user waypoint, as the GTN's
+		// database may not have it.
+		{
+			Lat: 51.9, Lon: 12.2, Type: "ReportingPoint", Name: "TESTA", Ident: "TESTA",
+			NameFrom: route.FromOpenAIP,
+		},
+		// A sim's ident the plan can't take: a user waypoint.
+		simPoint(52.0, "Unknown", "TST-1", 52.0),
+		// The sim's fix again, its position SkyDemon's other point's.
+		simPoint(51.8, "Unknown", "TESTC", 51.8),
 		{Lat: 51.7678, Lon: 13.1675, Aerodrome: true, Type: "Aerodrome"},
 	}}
 
-	want := "TESTA,SDC TESTA,51.5000000,12.2000000\r\n" +
-		"TESTB,SDC TESTB,51.6000000,12.2000000\r\n" +
-		"TST,SDC TST,51.7000000,12.2000000\r\n" +
-		"VRP01,SDC VRP01,51.8000000,12.2000000\r\n"
+	want := "VRP01,SDC VRP01,51.8000000,12.2000000\r\n" +
+		"TEST2,SDC TESTA,51.9000000,12.2000000\r\n" +
+		"WPT01,SDC TST 1,52.0000000,12.2000000\r\n"
 
 	if got := gtn.UserWaypoints(r, wholeList()); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
@@ -1363,12 +1401,115 @@ func TestUserWaypointsSimFixes(t *testing.T) {
 	for i, wp := range wps {
 		ids[i] = wp.ID
 
-		if i > 0 && i < 5 && wp.Airport {
+		if i > 0 && i < len(wps)-1 && wp.Airport {
 			t.Errorf("%s is the sim's facility in the plan", wp.ID)
 		}
 	}
 
-	if !slices.Equal(ids[1:5], []string{"TESTA", "TESTB", "TST", "VRP01"}) {
+	want = "TESTA TESTB TST VRP01 TEST2 WPT01 TESTC"
+	if strings.Join(ids[1:8], " ") != want {
 		t.Errorf("plan %q", ids)
+	}
+
+	// Of the sim's fixes alone: none, the file removed.
+	only := &route.Route{ID: "only", Name: "Only", Points: []route.Point{
+		r.Points[0], r.Points[1], r.Points[3], r.Points[8],
+	}}
+	if got := gtn.UserWaypoints(only, wholeList()); got != "" {
+		t.Errorf("of the sim's fixes alone %q", got)
+	}
+}
+
+// A file of ours with a line at a point the sim's fix names now, e.g.
+// one written before its name came, or before such points went by their
+// idents, isn't kept for a short list of airports: written anew without
+// it. One without such a line is kept, the aerodromes' lines with it.
+func TestWriterWaypointsSimFixesKept(t *testing.T) {
+	t.Parallel()
+
+	dir := fplDir(t)
+	path := waypointsOf(dir)
+
+	r := named()
+	r.Points = slices.Insert(r.Points, 2, simPoint(51.55, "ReportingPoint", "TESTA", 51.55))
+
+	w := gtn.New(dir, testutil.Log(t))
+	w.SetAirports(wholeList())
+	w.SetRoute(r)
+	w.Close()
+
+	if b, _ := os.ReadFile(path); string(b) != namedWaypoints {
+		t.Fatalf("whole list %q", b)
+	}
+
+	// A restart with a short list.
+	restart := func() {
+		t.Helper()
+
+		l, out := testutil.Logger()
+
+		again := gtn.New(dir, l)
+		defer again.Close()
+
+		again.SetAirports(simAirports())
+		again.SetRoute(r)
+
+		if b, _ := os.ReadFile(path); string(b) == namedWaypoints &&
+			!strings.Contains(out.String(), `8 for "Named" kept as`) {
+			t.Errorf("not logged as kept\n%s", out.String())
+		}
+	}
+
+	restart()
+
+	if b, _ := os.ReadFile(path); string(b) != namedWaypoints {
+		t.Errorf("not kept %q", b)
+	}
+
+	old := strings.Replace(namedWaypoints, "BADDU,",
+		"TESTA,SDC TESTA,51.5500000,12.2000000\r\nBADDU,", 1)
+
+	err := os.WriteFile(path, []byte(old), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restart()
+
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "TESTA") ||
+
+		strings.Contains(string(b), "FELDB") || !strings.HasPrefix(string(b), "E,SDC ECHO EDXY,") {
+		t.Errorf("kept with the sim's fix %q", b)
+	}
+}
+
+// A comment has up to 25 capitals, digits, spaces and slashes, as the GTN
+// takes them: a longer one is cut, a slash kept, and a word of slashes
+// alone left out.
+func TestUserWaypointsComments(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, want string }{
+		{"Bramberg am Wildkogel", "SDC BRAMBERG AM WILDKOGEL"},
+		{"Bramberg am WildkogelX", "SDC BRAMBERG AM WILDKOGEL"},
+		{"Bramberg am Wildkoge X", "SDC BRAMBERG AM WILDKOGE"},
+		{"Mike 1 (LOWI/ARR RWY26)", "SDC MIKE 1 LOWI/ARR RWY26"},
+		{"Mike 1 (LOWI/ARR RWY26L)", "SDC MIKE 1 LOWI/ARR RWY26"},
+		{"Mike 1 (LOWI ARR/RWY26)", "SDC MIKE 1 LOWI ARR/RWY26"},
+		{"Mike 1 (LOWI ARR RW/26)", "SDC MIKE 1 LOWI ARR RW/26"},
+		{"Mike 1 (LOWI ARR RWY2/6)", "SDC MIKE 1 LOWI ARR RWY2/"},
+		{"A / B // C/", "SDC A B C/"},
+		{"/", "SDC M1"},
+		{"Echo\\Delta-1", "SDC ECHO DELTA 1"},
+	} {
+		r := &route.Route{Points: []route.Point{
+			{Lat: 47.2, Lon: 11.3, Type: "ReportingPoint", Name: tc.name, Ident: "M1"},
+			{Lat: 47.3, Lon: 11.3, Type: "ReportingPoint", Name: "x", Ident: "X"},
+		}}
+
+		got, _, _ := strings.Cut(gtn.UserWaypoints(r, nil), "\r\n")
+		if want := "M1," + tc.want + ",47.2000000,11.3000000"; got != want {
+			t.Errorf("%q: %q, want %q", tc.name, got, want)
+		}
 	}
 }

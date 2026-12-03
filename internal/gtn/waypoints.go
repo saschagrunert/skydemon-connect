@@ -28,10 +28,11 @@ const (
 	// writes, by which it tells its own file from one of the pilot's,
 	// also after a restart: see ours.
 	marker = "SDC"
-	// maxComment is the longest comment the GTN was seen to import: it
-	// fails a line with a longer one, and may drop the lines after it.
-	// Names have at most 6 characters, see ourLine.
-	maxComment = 16
+	// maxComment is the longest comment the GTN imports, as Garmin's
+	// guideline for these files has it, and as it was seen to: it fails a
+	// line with a longer one, and may drop the lines after it. Names have
+	// at most 6 characters, see ourLine: the GTN cuts longer ones to 6.
+	maxComment = 25
 	// maxWaypoints is how many user waypoints the GTN holds; the points
 	// after are left out.
 	maxWaypoints = 1000
@@ -60,10 +61,11 @@ var errNotOurs = errors.New("not SkyDemonConnect's")
 
 // ourLine is a line of a file of user waypoints that UserWaypoints
 // writes, as the GTN was seen to import them: a name of 1 to 6 of A-Z and
-// 0-9, a comment of marker and words of A-Z and 0-9, and the position in
-// degrees on the globe, see degreesOf; the comment's length is checked apart, see
-// safeLine.
-var ourLine = regexp.MustCompile(`^[A-Z0-9]{1,6},(` + marker + `(?: [A-Z0-9]+)*),` +
+// 0-9, a comment of marker and words of A-Z, 0-9 and /, and the position
+// in degrees on the globe, see degreesOf; the comment's length is checked
+// apart, see safeLine. Files written with shorter comments, of at most
+// 16 characters without /, are lines of it too.
+var ourLine = regexp.MustCompile(`^[A-Z0-9]{1,6},(` + marker + `(?: [A-Z0-9/]+)*),` +
 	`-?(?:[1-8]?[0-9]\.[0-9]{7}|90\.0000000),` +
 	`-?(?:(?:1[0-7][0-9]|[1-9]?[0-9])\.[0-9]{7}|180\.0000000)$`)
 
@@ -79,6 +81,8 @@ func safeLine(line string) bool {
 // UserWaypoints is the GTN's file of user waypoints of r's points that GFP
 // writes as positions, of airports, so that the GTN shows each by its
 // name rather than one of its own, e.g. USR000: "" for a route without.
+// A point GFP names by the sim's fix it is, see simIdent, whoever's its
+// name, is the GTN's own waypoint, and has none.
 // An aerodrome is one only once airports is a whole world's list: before,
 // it may be an airport of the sim's that the list lacks, which the GTN
 // would keep a user waypoint on, and which the plan gets the code of once
@@ -90,7 +94,7 @@ func safeLine(line string) bool {
 // the G1000 does its user waypoints: the ident of the point's name, e.g.
 // TEST1 for "Test 1", else its kind numbered, e.g. VRP01, unique, of 1 to
 // 5 of A-Z and 0-9. The comment is marker and the name in full, in
-// capitals A-Z, digits and spaces, cut to maxComment. The position is
+// capitals A-Z, digits, spaces and /, cut to maxComment. The position is
 // GFP's, rounded to a tenth of a minute: the GTN names a plan's point by
 // the user waypoint at it, or by one it holds already within some half
 // a nautical mile. Points at the same position as GFP writes it
@@ -109,9 +113,10 @@ func UserWaypoints(r *route.Route, airports []position.Airport) string {
 
 	seen := map[string]bool{}
 
-	for _, point := range wps {
+	for i, point := range wps {
 		pos := gfpPosition(point.Lat, point.Lon)
-		if point.Airport || point.Aerodrome && !whole || seen[pos] || len(seen) == maxWaypoints {
+		if point.Airport || point.Aerodrome && !whole || simIdent(&r.Points[i]) != "" ||
+			seen[pos] || len(seen) == maxWaypoints {
 			continue
 		}
 

@@ -67,11 +67,13 @@ release, so please check with the latest one.
   Administrators, SYSTEM or you, so that another user can't lead the file
   elsewhere. A folder whose permissions let other users change it could
   still be swapped between that check and the write. Another user may
-  also put a `SKYDEMON.gfp` of their own there first, which a copy not
-  run as administrator can't replace, so that the GTN loads their route:
-  the tray then warns of it. A `user.wpt` that isn't its own, by its
-  content, or that another user made, it doesn't replace or delete, and
-  it reads only a regular file of up to 128 KiB there, not a link. A
+  also put a `SKYDEMON.gfp` or `SKYDEMONP.gfp` of their own there first,
+  which a copy not run as administrator can't replace, and which it
+  doesn't delete, so that the GTN loads their route: the tray then warns
+  of it. A `user.wpt` that isn't its own, by its content, or that another
+  user made, it doesn't replace or delete, nor does it delete such a
+  `SKYDEMONP.gfp`, and it reads only a regular file of up to 128 KiB
+  there, not a link. A
   file swapped for another between that read and the write or delete
   could still be replaced or deleted.
 - Run as administrator, or when it can't tell whether it does, it
