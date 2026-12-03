@@ -478,9 +478,11 @@
 
   /**
    * How SkyDemon's fuel and payload go into the aircraft:
-   * - fuel: { gallons, capacity, tanks: [{ simvar, gallons }], assumed,
-   *   unit, lbsPerGallon }, null without fuel planned or tanks, assumed as
-   *   assumedLitres, unit the route's and lbsPerGallon the aircraft's;
+   * - fuel: { gallons, capacity, tanks: [{ simvar, gallons }], byName,
+   *   unmatched, unnamed, assumed, unit, lbsPerGallon }, null without
+   *   fuel planned or tanks, byName, unmatched and unnamed as fuelByName
+   *   has them, assumed as assumedLitres, unit the route's and
+   *   lbsPerGallon the aircraft's;
    * - noTanks: whether fuel is planned but the aircraft has no tanks;
    * - stations: [{ index, name, kg, from: [load names] }];
    * - unplaced: payloads with no station of their kind;
@@ -612,6 +614,153 @@
     );
   }
 
+  /**
+   * What a name says of the tanks it is, see TANK_KINDS: { kinds, side },
+   * e.g. ["main"] of "Main Tanks" or "Left main tank", side "left" or
+   * "right" of a name of one side only, e.g. "Left Main" or "L Tank",
+   * else null.
+   */
+  function tankKinds(name) {
+    const n = seatWords(name);
+    const left = /\b(left|l|lh)\b/.test(n);
+    const right = /\b(right|r|rh)\b/.test(n);
+    return {
+      kinds: Object.keys(TANK_KINDS).filter((k) => TANK_KINDS[k].test(n)),
+      side: left === right ? null : left ? "left" : "right",
+    };
+  }
+
+  /**
+   * The tanks, of fuelByName's, a fuel load of name goes into: those of
+   * its kinds, of its side where they have one, e.g. LEFT MAIN of "Left
+   * Main" but CENTER of "Left Center"; of a name of a side only, e.g.
+   * "Left Tank", that side's; else none.
+   */
+  function tanksOf(name, tanks) {
+    const want = tankKinds(name);
+    if (want.kinds.length === 0) {
+      return want.side === null
+        ? []
+        : tanks.filter((t) => t.side === want.side);
+    }
+    return tanks.filter(
+      (t) =>
+        t.kinds.some((k) => want.kinds.includes(k)) &&
+        (want.side === null || t.side === null || t.side === want.side),
+    );
+  }
+
+  /**
+   * SkyDemon's fuel loads, [{ name, amount, gallons }], the amount in the
+   * route's unit, into the tanks of their names, groups simTanks', where
+   * it plans more than one, as for an aircraft with mains and tips,
+   * rather than all together into the groups in turn: { tanks: [{ simvar,
+   * gallons }], every tank as fillTanks has them, byName: [{ name,
+   * amount, gallons, tanks: [simvar], over, spilled }] }, over the
+   * gallons more than its tanks hold, none below TINY_GAL, spilled the
+   * part of it that went into the others, as fillTanks fills them, once
+   * every load is in its own; the rest no tank holds. A route of an
+   * aircraft made of the sim's, see loadingPointNames, whose every load
+   * names a tank and every tank has one, goes tank by tank; any other by
+   * the kinds and sides of the names, see tanksOf. Each load fills its
+   * tanks as fillTanks does, group by group, e.g. a "Left Tank" the left
+   * main before the left tip, within a group by what they still hold,
+   * i.e. by their capacity unless another load shares one, the loads of
+   * fewer tanks first. Where a load with fuel has no tanks, e.g.
+   * "Auxiliary" in an aircraft without, none goes by name, so that no
+   * fuel is lost: { unmatched: [names], unnamed }, each name once,
+   * unnamed whether no tank has a kind, as the modular fuel system's
+   * have none.
+   */
+  function fuelByName(loads, groups) {
+    const all = [];
+    const byGroup = groups.map((group) =>
+      group.map((t) => {
+        const tank = Object.assign(tankKinds(tankName(t.simvar)), {
+          simvar: t.simvar,
+          capacity: t.capacity,
+          gallons: 0,
+        });
+        all.push(tank);
+        return tank;
+      }),
+    );
+    // gallons into tanks, of all, as fillTanks fills their groups, each
+    // tank's capacity the room it still has: what went in.
+    const fill = (tanks, gallons) => {
+      const subsets = byGroup.map((g) => g.filter((t) => tanks.includes(t)));
+      const into = fillTanks(
+        subsets.map((g) =>
+          g.map((t) => ({
+            simvar: t.simvar,
+            capacity: Math.max(0, t.capacity - t.gallons),
+          })),
+        ),
+        gallons,
+      );
+      let placed = 0;
+      subsets
+        .reduce((flat, g) => flat.concat(g), [])
+        .forEach((t, i) => {
+          t.gallons += into[i].gallons;
+          placed += into[i].gallons;
+        });
+      return placed;
+    };
+    const points = loadingPointNames(
+      all.map((t) => tankName(t.simvar)),
+      [],
+    ).tanks;
+    const names = new Set(loads.map((l) => l.name));
+    const own =
+      loads.every((l) => points.includes(l.name)) &&
+      points.every((p) => names.has(p));
+    const placed = loads.map((l) => ({
+      name: l.name,
+      amount: l.amount,
+      gallons: l.gallons,
+      tanks: own
+        ? all.filter((t, i) => points[i] === l.name)
+        : tanksOf(l.name, all),
+      over: 0,
+      spilled: 0,
+    }));
+    const unmatched = placed
+      .filter((p) => p.gallons > 0 && p.tanks.length === 0)
+      .map((p) => p.name);
+    if (unmatched.length > 0) {
+      return {
+        unmatched: Array.from(new Set(unmatched)),
+        unnamed: all.every((t) => t.kinds.length === 0),
+      };
+    }
+    // The loads of fewer tanks first, e.g. "Left Main" before "Mains",
+    // else in SkyDemon's order, so that the profile's order doesn't
+    // matter. No stable sort in the sim's ES2017.
+    const order = placed
+      .map((p, i) => ({ p, i }))
+      .sort((a, b) => a.p.tanks.length - b.p.tanks.length || a.i - b.i)
+      .map((x) => x.p);
+    for (const p of order) {
+      const over = p.gallons - fill(p.tanks, p.gallons);
+      p.over = over >= TINY_GAL ? over : 0;
+    }
+    for (const p of order) {
+      p.spilled = fill(all, p.over);
+    }
+    return {
+      tanks: all.map((t) => ({ simvar: t.simvar, gallons: t.gallons })),
+      byName: placed.map((p) => ({
+        name: p.name,
+        amount: p.amount,
+        gallons: p.gallons,
+        tanks: p.tanks.map((t) => t.simvar),
+        over: p.over,
+        spilled: p.spilled,
+      })),
+    };
+  }
+
   /** The fuel and noTanks of a route's loadPlan. */
   function fuelPlan(route) {
     const amount = plannedFuel(route);
@@ -632,11 +781,26 @@
     if (!(capacity > 0)) {
       return { fuel: null, noTanks: true };
     }
+    // Each load in its own amount, as SkyDemon saves each tank's.
+    const loads = route.loads
+      .filter((l) => l.fuel)
+      .map((l) => {
+        const amount = Number(l.amount) || 0;
+        return {
+          name: l.name,
+          amount,
+          gallons: gallonsOf(amount, route.fuelUnit, lbsPerGallon),
+        };
+      });
+    const named = loads.length > 1 ? fuelByName(loads, groups) : {};
     return {
       fuel: {
         gallons,
         capacity,
-        tanks: fillTanks(groups, gallons),
+        tanks: named.tanks || fillTanks(groups, gallons),
+        byName: named.byName || null,
+        unmatched: named.unmatched || [],
+        unnamed: !!named.unnamed,
         assumed: assumedLitres(route),
         unit: route.fuelUnit,
         lbsPerGallon,

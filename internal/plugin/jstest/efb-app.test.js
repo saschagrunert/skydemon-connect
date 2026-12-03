@@ -50,6 +50,7 @@ function app(values, globals, token) {
     [
       "kindOf",
       "rowOf",
+      "tankKinds",
       "loadPlan",
       "safeLoadPlan",
       "aircraftCheck",
@@ -281,6 +282,637 @@ test("loadedText: the fuel in the route's unit, with gallons", () => {
   const loaded = loadedText(plan);
   assert.equal(loaded.ok, true);
   assert.match(loaded.text, /: fuel 75\.7 L \(20\.0 gal\)$/);
+});
+
+const GAL = 3.785411784;
+
+// A Bonanza's tanks, legacy fuel system: mains and tips, and its stations.
+const BONANZA = {
+  "FUEL TANK LEFT MAIN CAPACITY": 40,
+  "FUEL TANK RIGHT MAIN CAPACITY": 40,
+  "FUEL TANK LEFT TIP CAPACITY": 15,
+  "FUEL TANK RIGHT TIP CAPACITY": 15,
+  "FUEL WEIGHT PER GALLON": 6,
+  "PAYLOAD STATION COUNT": 3,
+  "PAYLOAD STATION NAME:1": "Pilot",
+  "PAYLOAD STATION NAME:2": "Copilot",
+  "PAYLOAD STATION NAME:3": "Baggage",
+};
+
+test("tankKinds: the kinds and side of tank of a name", () => {
+  const { tankKinds } = app();
+  for (const [name, kinds, side] of [
+    ["Main Tanks", ["main"], null],
+    ["Main Fuel Tank", ["main"], null],
+    ["Left main tank", ["main"], "left"],
+    ["R Main", ["main"], "right"],
+    ["RH Aux", ["aux"], "right"],
+    ["Auxiliary Fuel Tank", ["aux"], null],
+    ["Tip Tanks", ["tip"], null],
+    ["Wingtip", ["tip"], null],
+    ["Centre", ["center"], null],
+    ["Center2 tank", ["center"], null],
+    ["Drop tank", ["external"], null],
+    ["External1 tank", ["external"], null],
+    ["Mains & Tips", ["main", "tip"], null],
+    ["Left/Right Tips", ["tip"], null],
+    ["Left Tank", [], "left"],
+    // Words, not parts of others.
+    ["Remaining fuel", [], null],
+    ["Rear tank", [], null],
+    ["Fuel", [], null],
+    ["Tank 3", [], null],
+  ]) {
+    assert.deepEqual(plain(tankKinds(name)), { kinds, side }, name);
+  }
+});
+
+/**
+ * The fuel of loadPlan of values' aircraft, with the fuel loads given as
+ * [name, gallons], in litres, and its tanks as [tank, gallons] to a
+ * tenth: "LEFT MAIN" of FUEL TANK LEFT MAIN QUANTITY.
+ */
+function fuelBy(values, fuel) {
+  const { loadPlan } = app(Object.assign({}, values));
+  const plan = plain(
+    loadPlan({
+      fuelUnit: "L",
+      loads: fuel.map(([name, gal]) => ({
+        name,
+        fuel: true,
+        amount: gal * GAL,
+      })),
+    }),
+  );
+  return Object.assign(plan.fuel, {
+    tanks: plan.fuel.tanks.map((t) => [
+      t.simvar.replace(/^FUEL TANK | QUANTITY$/g, ""),
+      Math.round(t.gallons * 10) / 10,
+    ]),
+  });
+}
+
+test("loadPlan: each of SkyDemon's tanks into the sim's of its name, by their capacity", () => {
+  const values = Object.assign({}, BONANZA);
+  const { loadPlan, loadsHtml, loadedText, aircraftCheck } = app(values);
+  // As SkyDemon saves it: each tank's fuel in litres, among the seats in
+  // the profile's order; its PlannedFuel, the first tank's only, isn't
+  // taken.
+  const route = {
+    fuelUnit: "L",
+    levelFt: 3000,
+    profile: { fuelCapacity: 110 * GAL, fuelUnusable: 6 * GAL },
+    loads: [
+      { name: "Main Tanks", fuel: true, amount: 264.98 },
+      { name: "Pilot", fuel: false, amount: 80 },
+      { name: "Copilot", fuel: false, amount: 70 },
+      { name: "Tip Tanks", fuel: true, amount: 68.14 },
+      { name: "Baggage", fuel: false, amount: 10 },
+    ],
+  };
+  const plan = loadPlan(route);
+  assert.ok(Math.abs(plan.fuel.gallons - 88) < 0.01);
+  assert.deepEqual(
+    plain(plan.fuel.tanks).map((t) => Math.round(t.gallons * 10) / 10),
+    [35, 35, 9, 9],
+  );
+  assert.deepEqual(
+    plain(plan.fuel.byName).map((l) => [l.name, l.amount, l.tanks, l.over]),
+    [
+      [
+        "Main Tanks",
+        264.98,
+        ["FUEL TANK LEFT MAIN QUANTITY", "FUEL TANK RIGHT MAIN QUANTITY"],
+        0,
+      ],
+      [
+        "Tip Tanks",
+        68.14,
+        ["FUEL TANK LEFT TIP QUANTITY", "FUEL TANK RIGHT TIP QUANTITY"],
+        0,
+      ],
+    ],
+  );
+  assert.deepEqual(plain(plan.fuel.unmatched), []);
+  assert.deepEqual(
+    plain(plan.stations).map((s) => [s.index, s.kg]),
+    [
+      [1, 80],
+      [2, 70],
+      [3, 10],
+    ],
+  );
+
+  const html = loadsHtml({ route, plan });
+  for (const text of [
+    "<td>Fuel</td><td>333.1 L (88.0 gal)</td>",
+    "into 4 of 4 tanks</td>",
+    "<td>Main Tanks</td><td>265.0 L</td>" +
+      '<td class="sdc-dim">→ Left main tank, Right main tank</td>',
+    "<td>Tip Tanks</td><td>68.1 L</td>" +
+      '<td class="sdc-dim">→ Left tip tank, Right tip tank</td>',
+    '<td>Pilot</td><td>80 kg</td><td class="sdc-dim">→ Pilot</td>',
+  ]) {
+    assert.ok(html.includes(text), text + " in " + html);
+  }
+  assert.doesNotMatch(html, /by total|more than they hold/);
+
+  // Loaded and read back as all fuel, its capacity SkyDemon's.
+  for (const t of plan.fuel.tanks) {
+    values[t.simvar] = t.gallons;
+  }
+  for (const s of plan.stations) {
+    values["PAYLOAD STATION WEIGHT:" + s.index] = s.kg * 2.20462262;
+  }
+  values["E:ZULU TIME"] = 3600;
+  const loaded = loadedText(plan);
+  assert.equal(loaded.ok, true, loaded.text);
+  assert.match(loaded.text, /: fuel 333\.1 L \(88\.0 gal\);/);
+  assert.deepEqual(plain(aircraftCheck(route)), []);
+});
+
+test("loadsHtml: a fuel load's name escaped", () => {
+  const { loadPlan, loadsHtml } = app(Object.assign({}, BONANZA));
+  const route = {
+    fuelUnit: "L",
+    levelFt: 3000,
+    loads: [
+      { name: "Main <i>Tanks</i>", fuel: true, amount: 70 * GAL },
+      { name: "Tip Tanks", fuel: true, amount: 18 * GAL },
+    ],
+  };
+  const html = loadsHtml({ route, plan: loadPlan(route) });
+  assert.ok(
+    html.includes(
+      "<td>Main &lt;i&gt;Tanks&lt;/i&gt;</td><td>265.0 L</td>" +
+        '<td class="sdc-dim">→ Left main tank, Right main tank</td>',
+    ),
+    html,
+  );
+  assert.ok(!html.includes("<i>"), html);
+});
+
+test("loadPlan: fuel of capacities rounded to cents of a litre is no more than they hold", () => {
+  const { loadPlan, loadsHtml } = app(Object.assign({}, BONANZA));
+  // A made profile keeps 40 gal as 151.42 L, 40.0009 gal: full mains
+  // spill nothing into the tips, which stay empty.
+  let route = {
+    fuelUnit: "L",
+    levelFt: 3000,
+    loads: [
+      { name: "Left main tank", fuel: true, amount: 151.42 },
+      { name: "Right main tank", fuel: true, amount: 151.42 },
+      { name: "Left tip tank", fuel: true, amount: 0 },
+      { name: "Right tip tank", fuel: true, amount: 0 },
+    ],
+  };
+  let plan = loadPlan(route);
+  assert.deepEqual(
+    plain(plan.fuel.tanks).map((t) => t.gallons),
+    [40, 40, 0, 0],
+  );
+  assert.deepEqual(
+    plain(plan.fuel.byName).map((l) => [l.over, l.spilled]),
+    [
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ],
+  );
+  let html = loadsHtml({ route, plan });
+  assert.ok(html.includes("into 2 of 4 tanks</td>"), html);
+  assert.doesNotMatch(html, /more than they hold/);
+
+  // All together, a trace into the tips: still the mains only.
+  route = {
+    fuelUnit: "L",
+    levelFt: 3000,
+    loads: [{ name: "Fuel", fuel: true, amount: 302.84 }],
+  };
+  plan = loadPlan(route);
+  assert.ok(plan.fuel.tanks[2].gallons > 0);
+  html = loadsHtml({ route, plan });
+  assert.ok(html.includes("into 2 of 4 tanks</td>"), html);
+});
+
+test("loadPlan: one fuel load, or loads of one name, all together as before", () => {
+  // All of it into the mains first, then the tips.
+  for (const fuel of [
+    [["Fuel", 88]],
+    [["Main Tanks", 88]],
+    [
+      ["Fuel", 70],
+      ["Fuel", 18],
+    ],
+  ]) {
+    const f = fuelBy(BONANZA, fuel);
+    assert.deepEqual(
+      f.tanks,
+      [
+        ["LEFT MAIN", 40],
+        ["RIGHT MAIN", 40],
+        ["LEFT TIP", 4],
+        ["RIGHT TIP", 4],
+      ],
+      JSON.stringify(fuel),
+    );
+    assert.equal(f.byName, null);
+  }
+  // Two of no kind: by total, the name once.
+  const { loadPlan, loadsHtml } = app(Object.assign({}, BONANZA));
+  const route = {
+    fuelUnit: "L",
+    levelFt: 3000,
+    loads: [
+      { name: "Fuel", fuel: true, amount: 70 * GAL },
+      { name: "Fuel", fuel: true, amount: 18 * GAL },
+    ],
+  };
+  const plan = loadPlan(route);
+  assert.deepEqual(plain(plan.fuel.unmatched), ["Fuel"]);
+  assert.equal(plan.fuel.unnamed, false);
+  assert.ok(
+    loadsHtml({ route, plan }).includes(
+      "into 4 of 4 tanks by total: no sim tanks for Fuel</td>",
+    ),
+  );
+});
+
+test("loadPlan: fuel loads by kind and side", () => {
+  // A DA40-like aircraft: mains and auxiliaries.
+  const da40 = {
+    "FUEL TANK LEFT MAIN CAPACITY": 14,
+    "FUEL TANK RIGHT MAIN CAPACITY": 14,
+    "FUEL TANK LEFT AUX CAPACITY": 6.5,
+    "FUEL TANK RIGHT AUX CAPACITY": 6.5,
+  };
+  assert.deepEqual(
+    fuelBy(da40, [
+      ["Main Fuel Tank", 20],
+      ["Auxiliary Fuel Tank", 10],
+    ]).tanks,
+    [
+      ["LEFT MAIN", 10],
+      ["RIGHT MAIN", 10],
+      ["LEFT AUX", 5],
+      ["RIGHT AUX", 5],
+    ],
+  );
+
+  // A side's: of its kinds, or all its tanks; a center has none.
+  const sides = {
+    "FUEL TANK LEFT MAIN CAPACITY": 20,
+    "FUEL TANK RIGHT MAIN CAPACITY": 20,
+    "FUEL TANK CENTER CAPACITY": 30,
+    "FUEL TANK LEFT TIP CAPACITY": 5,
+    "FUEL TANK RIGHT TIP CAPACITY": 5,
+  };
+  assert.deepEqual(
+    fuelBy(sides, [
+      ["Left Main", 10],
+      ["Right main tank", 15],
+      ["L Tip", 2],
+      ["Left Centre", 12],
+    ]).tanks,
+    [
+      ["LEFT MAIN", 10],
+      ["RIGHT MAIN", 15],
+      ["CENTER", 12],
+      ["LEFT TIP", 2],
+      ["RIGHT TIP", 0],
+    ],
+  );
+  // Of both sides, both.
+  assert.deepEqual(
+    fuelBy(sides, [
+      ["Mains", 30],
+      ["Left/Right Tips", 4],
+    ]).tanks.map((t) => t[1]),
+    [15, 15, 0, 2, 2],
+  );
+  // A group's tanks by their capacity.
+  assert.deepEqual(
+    fuelBy(sides, [
+      ["Mains & Centre", 35],
+      ["Tips", 0],
+    ]).tanks.map((t) => t[1]),
+    [10, 10, 15, 0, 0],
+  );
+
+  // The loads of fewer tanks first, whichever SkyDemon has first.
+  for (const fuel of [
+    [
+      ["Mains", 20],
+      ["Left Main", 10],
+    ],
+    [
+      ["Left Main", 10],
+      ["Mains", 20],
+    ],
+  ]) {
+    assert.deepEqual(
+      fuelBy(
+        {
+          "FUEL TANK LEFT MAIN CAPACITY": 20,
+          "FUEL TANK RIGHT MAIN CAPACITY": 20,
+        },
+        fuel,
+      ).tanks.map((t) => t[1]),
+      [16.7, 13.3],
+      JSON.stringify(fuel),
+    );
+  }
+
+  // A side's tanks group by group, as by total: the main first.
+  for (const [left, right, want] of [
+    [30, 30, [30, 30, 0, 0]],
+    [50, 42, [40, 40, 10, 2]],
+  ]) {
+    assert.deepEqual(
+      fuelBy(BONANZA, [
+        ["Left Tank", left],
+        ["Right Tank", right],
+      ]).tanks.map((t) => t[1]),
+      want,
+    );
+  }
+});
+
+test("loadPlan: fuel more than a load's tanks hold into the others, and said so", () => {
+  const { loadPlan, loadsHtml } = app(Object.assign({}, BONANZA));
+  const route = {
+    fuelUnit: "L",
+    levelFt: 3000,
+    loads: [
+      { name: "Main Tanks", fuel: true, amount: 85 * GAL },
+      { name: "Tip Tanks", fuel: true, amount: 10 * GAL },
+    ],
+  };
+  const plan = loadPlan(route);
+  // The mains full, 5 gal more into the tips, after the tips' own.
+  assert.deepEqual(
+    plain(plan.fuel.tanks).map((t) => Math.round(t.gallons * 10) / 10),
+    [40, 40, 7.5, 7.5],
+  );
+  assert.deepEqual(
+    plain(plan.fuel.byName).map((l) => Math.round(l.over * 10) / 10),
+    [5, 0],
+  );
+  const html = loadsHtml({ route, plan });
+  assert.ok(
+    html.includes(
+      "→ Left main tank, Right main tank; 18.9 L more than they hold into the other tanks</td>",
+    ),
+    html,
+  );
+  assert.doesNotMatch(html, /Right tip tank;/);
+
+  // More than all hold: all full, the rest left, as by total.
+  assert.deepEqual(
+    fuelBy(BONANZA, [
+      ["Main Tanks", 100],
+      ["Tip Tanks", 30],
+    ]).tanks,
+    [
+      ["LEFT MAIN", 40],
+      ["RIGHT MAIN", 40],
+      ["LEFT TIP", 15],
+      ["RIGHT TIP", 15],
+    ],
+  );
+});
+
+test("loadPlan: fuel no tank has room for isn't loaded, and said so", () => {
+  const mains = {
+    "FUEL TANK LEFT MAIN CAPACITY": 20,
+    "FUEL TANK RIGHT MAIN CAPACITY": 20,
+    "FUEL WEIGHT PER GALLON": 6,
+  };
+  /**
+   * loadPlan's tanks, row texts and what loading says of fuel, of the
+   * mains or the aircraft of values.
+   */
+  const loaded = (fuel, aircraft) => {
+    const values = Object.assign({ "E:ZULU TIME": 3600 }, aircraft || mains);
+    const { loadPlan, loadsHtml, loadedText } = app(values);
+    const route = {
+      fuelUnit: "L",
+      levelFt: 3000,
+      loads: fuel.map(([name, gal]) => ({
+        name,
+        fuel: true,
+        amount: gal * GAL,
+      })),
+    };
+    const plan = loadPlan(route);
+    for (const t of plan.fuel.tanks) {
+      values[t.simvar] = t.gallons;
+    }
+    return {
+      tanks: plain(plan.fuel.tanks).map((t) => Math.round(t.gallons * 10) / 10),
+      html: loadsHtml({ route, plan }),
+      loaded: loadedText(plan),
+    };
+  };
+
+  // Each side's own full, the other too.
+  let l = loaded([
+    ["Left Main", 30],
+    ["Right Main", 30],
+  ]);
+  assert.deepEqual(l.tanks, [20, 20]);
+  for (const side of ["Left", "Right"]) {
+    assert.ok(
+      l.html.includes(
+        "→ " +
+          side +
+          " main tank; 37.9 L more than they hold, not loaded: no other tank has room</td>",
+      ),
+      l.html,
+    );
+  }
+  assert.doesNotMatch(l.html, /into the other tanks/);
+  assert.equal(l.loaded.ok, false);
+  assert.match(
+    l.loaded.text,
+    /fuel 151\.4 L \(40\.0 gal\), all its tanks hold, not the 227\.1 L/,
+  );
+
+  // The side's own first, the mains' what is left of them: 40 of 45,
+  // whichever comes first.
+  for (const fuel of [
+    [
+      ["Main Tanks", 30],
+      ["Left Main", 15],
+    ],
+    [
+      ["Left Main", 15],
+      ["Main Tanks", 30],
+    ],
+  ]) {
+    l = loaded(fuel);
+    assert.deepEqual(l.tanks, [20, 20]);
+    assert.ok(
+      l.html.includes(
+        "→ Left main tank, Right main tank; 18.9 L more than they hold," +
+          " not loaded: no other tank has room</td>",
+      ),
+      l.html,
+    );
+    assert.ok(
+      l.html.includes('<td class="sdc-dim">→ Left main tank</td>'),
+      l.html,
+    );
+    assert.equal(l.loaded.ok, false);
+  }
+
+  // Part of it into the other tanks' room, the rest nowhere: 110 of 120.
+  l = loaded(
+    [
+      ["Main Tanks", 100],
+      ["Tip Tanks", 20],
+    ],
+    BONANZA,
+  );
+  assert.deepEqual(l.tanks, [40, 40, 15, 15]);
+  assert.ok(
+    l.html.includes(
+      "→ Left main tank, Right main tank; 75.7 L more than they hold, 37.9 L" +
+        " into the other tanks, 37.9 L not loaded: no tank has room</td>",
+    ),
+    l.html,
+  );
+  assert.ok(
+    l.html.includes('<td class="sdc-dim">→ Left tip tank, Right tip tank</td>'),
+    l.html,
+  );
+  assert.equal(l.loaded.ok, false);
+});
+
+test("loadPlan: a fuel load of no sim tanks puts all fuel by total, and says so", () => {
+  const mains = {
+    "FUEL TANK LEFT MAIN CAPACITY": 20,
+    "FUEL TANK RIGHT MAIN CAPACITY": 20,
+  };
+  for (const name of ["Auxiliary Fuel Tank", "Ferry <b>Tank</b>"]) {
+    const { loadPlan, loadsHtml } = app(Object.assign({}, mains));
+    const route = {
+      fuelUnit: "L",
+      levelFt: 3000,
+      loads: [
+        { name: "Main Fuel Tank", fuel: true, amount: 20 * GAL },
+        { name, fuel: true, amount: 10 * GAL },
+      ],
+    };
+    const plan = loadPlan(route);
+    // None of it lost.
+    assert.deepEqual(
+      plain(plan.fuel.tanks).map((t) => Math.round(t.gallons * 10) / 10),
+      [15, 15],
+      name,
+    );
+    assert.equal(plan.fuel.byName, null);
+    assert.deepEqual(plain(plan.fuel.unmatched), [name]);
+    const html = loadsHtml({ route, plan });
+    assert.ok(
+      html.includes(
+        "into 2 of 2 tanks by total: no sim tanks for " +
+          name.replace("<b>", "&lt;b&gt;").replace("</b>", "&lt;/b&gt;") +
+          "</td>",
+      ),
+      html,
+    );
+    assert.doesNotMatch(html, /Main Fuel Tank/);
+  }
+
+  // One of no fuel goes nowhere, the others by name.
+  const { loadPlan, loadsHtml } = app(Object.assign({}, mains));
+  const route = {
+    fuelUnit: "L",
+    levelFt: 3000,
+    loads: [
+      { name: "Left Main", fuel: true, amount: 12 * GAL },
+      { name: "Right Main", fuel: true, amount: 8 * GAL },
+      { name: "Auxiliary Fuel Tank", fuel: true, amount: 0 },
+    ],
+  };
+  const plan = loadPlan(route);
+  assert.deepEqual(
+    plain(plan.fuel.tanks).map((t) => Math.round(t.gallons * 10) / 10),
+    [12, 8],
+  );
+  assert.ok(
+    loadsHtml({ route, plan }).includes(
+      '<td>Auxiliary Fuel Tank</td><td>0 L</td><td class="sdc-dim">no such tank</td>',
+    ),
+  );
+});
+
+test("loadPlan: the modular fuel system's tanks by total, or tank by tank of their names", () => {
+  const modular = {
+    "NEW FUEL SYSTEM": 1,
+    "FUELSYSTEM TANK CAPACITY:1": 40,
+    "FUELSYSTEM TANK CAPACITY:2": 40,
+    "FUELSYSTEM TANK CAPACITY:4": 15,
+    "FUELSYSTEM TANK CAPACITY:5": 15,
+  };
+  // Its tanks say nothing of their kind.
+  const total = fuelBy(modular, [
+    ["Main Tanks", 70],
+    ["Tip Tanks", 18],
+  ]);
+  assert.deepEqual(
+    total.tanks.map((t) => t[1]),
+    [32, 32, 12, 12],
+  );
+  assert.deepEqual(total.unmatched, ["Main Tanks", "Tip Tanks"]);
+  assert.equal(total.unnamed, true);
+  {
+    const { loadPlan, loadsHtml } = app(Object.assign({}, modular));
+    const route = {
+      fuelUnit: "L",
+      levelFt: 3000,
+      loads: [
+        { name: "Main Tanks", fuel: true, amount: 70 * GAL },
+        { name: "Tip Tanks", fuel: true, amount: 18 * GAL },
+      ],
+    };
+    const html = loadsHtml({ route, plan: loadPlan(route) });
+    assert.ok(
+      html.includes(
+        "into 4 of 4 tanks by total: the sim doesn't name its tanks</td>",
+      ),
+      html,
+    );
+    assert.doesNotMatch(html, /no sim tanks/);
+  }
+
+  // An aircraft made of it names them by number, each a load.
+  const own = fuelBy(modular, [
+    ["Tank 1", 30],
+    ["Tank 2", 35],
+    ["Tank 4", 9],
+    ["Tank 5", 0],
+  ]);
+  assert.deepEqual(own.tanks, [
+    ["FUELSYSTEM TANK QUANTITY:1", 30],
+    ["FUELSYSTEM TANK QUANTITY:2", 35],
+    ["FUELSYSTEM TANK QUANTITY:4", 9],
+    ["FUELSYSTEM TANK QUANTITY:5", 0],
+  ]);
+  assert.deepEqual(own.unmatched, []);
+
+  // Not every tank's: by total.
+  const some = fuelBy(modular, [
+    ["Tank 1", 30],
+    ["Tank 2", 25],
+  ]);
+  assert.deepEqual(
+    some.tanks.map((t) => t[1]),
+    [20, 20, 7.5, 7.5],
+  );
+  assert.deepEqual(some.unmatched, ["Tank 1", "Tank 2"]);
 });
 
 test("fuel units: L and kg to and from gallons", () => {

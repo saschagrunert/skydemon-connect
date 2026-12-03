@@ -109,6 +109,11 @@
   const DEFAULT_LBS_PER_GALLON = 6.7;
   // What the aircraft holds may differ from what was set by this little.
   const FUEL_TOLERANCE_GAL = 0.2;
+  // Fuel of less than this is none: what a tank's capacity rounded to
+  // cents of a litre, as a SkyDemon aircraft keeps it, or a division
+  // leaves, e.g. 0.0009 gal of 40 gal as 151.42 L. A tank with no more
+  // is empty, and a load's tanks not holding that much more spill none.
+  const TINY_GAL = 0.01;
   const PAYLOAD_TOLERANCE_LBS = 1;
   // SkyDemon's aircraft and the sim's differ by more than this part of the
   // larger mass or fuel capacity to be told apart: by less, e.g. an empty
@@ -127,6 +132,18 @@
     ["EXTERNAL1", "EXTERNAL2"],
   ];
   const MAX_FUELSYSTEM_TANKS = 20;
+  // The kinds of tank, by the words of a name: a SkyDemon fuel load's,
+  // e.g. "Main Tanks", and a legacy tank's, e.g. "Left main tank", see
+  // tankKinds. "Main" is the mains only, not the centers; the modular
+  // fuel system's "Tank 3" is of none, as MSFS has no simvar of its
+  // tanks' names.
+  const TANK_KINDS = {
+    main: /\bmains?\b/,
+    center: /\b(cent(er|re)s?|ctr)\b/,
+    aux: /\baux\w*\b/,
+    tip: /\b(wing ?)?tips?\b/,
+    external: /\b(ext|externals?|drop)\b/,
+  };
   // The most engines whose fuel flow is summed, and payload stations
   // SkyDemonConnect takes for an aircraft it makes, as aircraft.Parse
   // does.

@@ -638,6 +638,22 @@ balance into the aircraft, also one with a G1000:
   an aircraft that measures it by mass; a route whose aircraft isn't in it
   nor in SkyDemon's `Aircraft` folder doesn't say which, and the page shows
   the fuel as assumed litres.
+- A SkyDemon aircraft with more than one tank instead puts each tank's fuel
+  into the sim's tanks of its name, e.g. "Main Tanks" into the left and
+  right main tanks and "Tip Tanks" into the tips, in the groups' order as
+  above. Names are told by whole words: main, centre or center, aux or
+  auxiliary, tip, and external, ext or drop, with left or right for that
+  side's only, e.g. "Left Main"; a name of a side alone, e.g. "Left Tank",
+  is all that side's tanks, its main first. Fuel more than its own tanks
+  hold goes into the others as above, and what none has room for isn't
+  loaded; the page says both. One made with
+  [Create SkyDemon aircraft](#create-skydemon-aircraft) puts each into the
+  tank it was made of, also with the modular fuel system. Where a tank with
+  fuel planned has no such tanks in the sim, e.g. "Auxiliary Fuel Tank" in
+  an aircraft without, or of no such name, e.g. "Ferry Tank", all fuel goes
+  together as above, and the page says "by total" with the tanks it had
+  none for, or that the sim doesn't name its tanks, as with the modular
+  fuel system. The page lists each tank with the sim's tanks it went into.
 - Each payload goes onto the aircraft's station of its kind, found by their
   names: pilot, front seat, rear seats left and right, baggage. A row
   planned as one, e.g. "Front seats", "Pilots", "Crew", "Seats 1 & 2",
@@ -734,7 +750,9 @@ From the sim, as the EFB app's fuel and payload read it:
 - the empty weight and the maximum mass, MSFS's maximum gross weight;
 - the tanks of the fuel system in use, as Load fills them, with their
   capacity, full of usable fuel, the unusable fuel MSFS gives spread over
-  them by their capacity;
+  them by their capacity, each named after its place, e.g. "Left main
+  tank", or its number, e.g. "Tank 3", so that Load puts each tank's fuel
+  back into it;
 - the fuel: AvGas 100LL for a piston engine, Jet A for a turbine, and
   for a piston engine whose fuel weighs 6.4 lb per gallon or more, a
   diesel; for another engine type by the fuel's weight. A fuel weight
