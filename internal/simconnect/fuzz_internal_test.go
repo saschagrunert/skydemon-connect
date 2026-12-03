@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 )
 
 // A fuzz input of FuzzHandle is a run of messages, each after a byte that
@@ -129,12 +130,26 @@ func checkAirports(t *testing.T, airports []position.Airport) {
 	}
 }
 
+// checkFixes checks what the dispatcher passes to Fixes: fixes of the
+// kind, as simfixes.New makes them.
+func checkFixes(t *testing.T, kind simfixes.Kind, fixes []simfixes.Fix) {
+	t.Helper()
+
+	for _, f := range fixes {
+		again, ok := simfixes.New(f.Kind(), f.Ident(), f.Region(), f.Lat(), f.Lon())
+		if f.Kind() != kind || !ok || again != f {
+			t.Errorf("%v fix %+v", kind, f)
+		}
+	}
+}
+
 // Whatever messages come from the sim, in whatever order and at whatever
-// times, handling them doesn't panic, and the traffic and the airports
-// passed on are valid, also those collected over several messages, such
-// as an answer spread over its entries, a list whose element size an
-// earlier packet told, or answers to requests asked again after a
-// timeout. A sample that isn't finite is passed on: the feed drops it.
+// times, handling them doesn't panic, and the traffic, the airports and
+// the fixes passed on are valid, also those collected over several
+// messages, such as an answer spread over its entries, a list whose
+// element size an earlier packet told, or answers to requests asked
+// again after a timeout. A sample that isn't finite is passed on: the
+// feed drops it.
 func FuzzHandle(f *testing.F) {
 	t := &testing.T{}
 	target := trafficBlock(t, trafficFloats(), "D-EXYZ")
@@ -172,6 +187,18 @@ func FuzzHandle(f *testing.F) {
 			atOnce(msgAirports(airportsRequestID, 0, 3, 9, eddp, edad)),
 			fuzzMsg{msg: msgAirports(airportsRequestID+1, 0, 1, 12, liph), wait: 61},
 		),
+		// Waypoints over two packets, MSFS 2020's VORs, an NDB.
+		fuzzInput(
+			atOnce(msgOpen()),
+			atOnce(msgFixes(recvWaypointList, waypointsRequestID, 0, 2, 9, waypointTail,
+				testWaypoints()[:2]...)),
+			atOnce(msgFixes(recvWaypointList, waypointsRequestID, 1, 2, 9, waypointTail,
+				testWaypoints()[2:]...)),
+			atOnce(msgFixes(recvVORList, vorsRequestID, 0, 1, 6, vorTail,
+				testFix{ident: "TST", lat: 50, lon: 7, flags: 1})),
+			atOnce(msgFixes(recvNDBList, ndbsRequestID, 0, 1, 9, ndbTail,
+				testFix{ident: "TB", region: "XX", lat: 50, lon: 7})),
+		),
 		{},
 		{0, 1, 2, 3},
 	} {
@@ -197,6 +224,9 @@ func FuzzHandle(f *testing.F) {
 				Failed:    func(error) {},
 				Traffic:   func(tr []position.Traffic) { checkTraffic(t, tr) },
 				Airports:  func(a []position.Airport) { checkAirports(t, a) },
+				Fixes: func(kind simfixes.Kind, fixes []simfixes.Fix) {
+					checkFixes(t, kind, fixes)
+				},
 			}
 
 			_, _ = session(ctx, log.New(io.Discard, "", 0),
@@ -216,9 +246,9 @@ func TestFuzzSeedsReachState(t *testing.T) {
 	eddp, edad, liph := testAirports()
 
 	for _, tc := range []struct {
-		name              string
-		input             []byte
-		traffic, airports int
+		name                     string
+		input                    []byte
+		traffic, airports, fixes int
 	}{
 		{
 			name: "traffic over entries",
@@ -246,6 +276,19 @@ func TestFuzzSeedsReachState(t *testing.T) {
 			),
 			airports: 3,
 		},
+		{
+			name: "fixes",
+			input: fuzzInput(
+				atOnce(msgOpen()),
+				atOnce(msgFixes(recvWaypointList, waypointsRequestID, 0, 2, 9, waypointTail,
+					testWaypoints()[:2]...)),
+				atOnce(msgFixes(recvWaypointList, waypointsRequestID, 1, 2, 9, waypointTail,
+					testWaypoints()[2:]...)),
+				atOnce(msgFixes(recvNDBList, ndbsRequestID, 0, 1, 9, ndbTail,
+					testFix{ident: "TB", region: "XX", lat: 50, lon: 7})),
+			),
+			fixes: 3,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -254,21 +297,22 @@ func TestFuzzSeedsReachState(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 
-				traffic, airports := 0, 0
+				traffic, airports, fixes := 0, 0, 0
 				c := &fuzzConn{pending: fuzzMessages(tc.input), done: cancel}
 				h := Handlers{
 					Update: func(position.Sample) {}, Live: func(bool) {},
 					Connected: func(bool) {}, Ended: func() {}, Failed: func(error) {},
 					Traffic:  func(tr []position.Traffic) { traffic = max(traffic, len(tr)) },
 					Airports: func(a []position.Airport) { airports = len(a) },
+					Fixes:    func(_ simfixes.Kind, f []simfixes.Fix) { fixes += len(f) },
 				}
 
 				_, _ = session(ctx, log.New(io.Discard, "", 0),
 					func(string) (conn, error) { return c, nil }, h)
 
-				if traffic != tc.traffic || airports != tc.airports {
-					t.Errorf("%d targets, %d airports, want %d, %d",
-						traffic, airports, tc.traffic, tc.airports)
+				if traffic != tc.traffic || airports != tc.airports || fixes != tc.fixes {
+					t.Errorf("%d targets, %d airports, %d fixes, want %d, %d, %d",
+						traffic, airports, fixes, tc.traffic, tc.airports, tc.fixes)
 				}
 			})
 		})

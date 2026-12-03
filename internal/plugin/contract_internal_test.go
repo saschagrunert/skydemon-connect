@@ -19,6 +19,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
 )
 
@@ -420,6 +421,55 @@ func TestAerodromeMatchAsGo(t *testing.T) {
 		if got != position.AerodromeMatchM {
 			t.Errorf("%s: AERODROME_MATCH_M %v m, position.AerodromeMatchM %v m", path, got,
 				float64(position.AerodromeMatchM))
+		}
+	}
+}
+
+// nmRE finds a script's constant of nautical miles, e.g.
+// "const FIX_MATCH_M = 0.1 * METERS_PER_NM;".
+var nmRE = regexp.MustCompile(`(?m)^\s*const ([A-Z_]+) = ([\d.]+) \* METERS_PER_NM;$`)
+
+// nmConst is the script's constant name of nautical miles, in metres.
+func nmConst(t *testing.T, path, name string) float64 {
+	t.Helper()
+
+	for _, match := range nmRE.FindAllStringSubmatch(script(t, path), -1) {
+		if match[1] != name {
+			continue
+		}
+
+		nm, err := strconv.ParseFloat(match[2], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return nm * float64(number(t, path, "METERS_PER_NM"))
+	}
+
+	t.Fatalf("%s: no %s", path, name)
+
+	return 0
+}
+
+// Both scripts take the sim's navaid or waypoint for a route's point as
+// far off as simfixes' namer does, which names the point by it for the
+// GTN, the forms and the EFB app, so that they name it as the G1000 loads
+// it.
+func TestFixMatchAsGo(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{routeScript, efbScript} {
+		for name, want := range map[string]float64{
+			"NAVAID_MATCH_M": simfixes.NavaidMatchM,
+			"FIX_MATCH_M":    simfixes.FixMatchM,
+		} {
+			if got := nmConst(t, path, name); math.Abs(got-want) > 1e-9 {
+				t.Errorf("%s: %s %v m, simfixes' %v m", path, name, got, want)
+			}
+		}
+
+		if got := number(t, path, "FIX_TIE_M"); got != simfixes.FixTieM {
+			t.Errorf("%s: FIX_TIE_M %v m, simfixes.FixTieM %v m", path, got, simfixes.FixTieM)
 		}
 	}
 }

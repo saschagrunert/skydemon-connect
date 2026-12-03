@@ -427,11 +427,15 @@ func (c *dllConn) requestTraffic(request, objectType, radius uint32) error {
 }
 
 func (c *dllConn) requestAirports(request uint32) error {
+	return c.requestFixes(facilityListAirport, request)
+}
+
+func (c *dllConn) requestFixes(listType, request uint32) error {
 	if c.a.procRequestAllFacilities == nil {
 		return errNoAllFacilities
 	}
 
-	r, _, _ := c.a.procRequestAllFacilities.Call(c.handle, facilityListAirport, uintptr(request))
+	r, _, _ := c.a.procRequestAllFacilities.Call(c.handle, uintptr(listType), uintptr(request))
 
 	return hr(r)
 }

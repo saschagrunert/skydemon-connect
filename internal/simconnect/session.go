@@ -50,6 +50,9 @@ type conn interface {
 	// requestAirports asks once for every airport of the world, answered
 	// with request.
 	requestAirports(request uint32) error
+	// requestFixes asks once for every fix of the world of the
+	// SIMCONNECT_FACILITY_LIST_TYPE listType, answered with request.
+	requestFixes(listType, request uint32) error
 	// subscribe asks for the system event name, sent with the event ID.
 	subscribe(event uint32, name string) error
 	// requestData asks for the user's aircraft every sim frame, answered
@@ -446,6 +449,7 @@ func dispatch(ctx context.Context, c conn, d *dispatcher) (bool, error) {
 
 		trafficTick(c, d, time.Now())
 		airportsTick(c, d)
+		fixesTick(c, d)
 
 		buf := c.nextDispatch()
 		if buf == nil {

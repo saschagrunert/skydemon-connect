@@ -1,0 +1,318 @@
+[
+  {
+    "name": "a reporting point on a waypoint within 0.1 NM",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "ReportingPoint"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "W",
+        "ident": "TESTA",
+        "lat": 50.001349,
+        "lon": 7.0
+      }
+    ],
+    "want": ["TESTA"]
+  },
+  {
+    "name": "a reporting point too far from it",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "ReportingPoint"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "W",
+        "ident": "TESTA",
+        "lat": 50.0019785,
+        "lon": 7.0
+      }
+    ],
+    "want": [""]
+  },
+  {
+    "name": "a point of no type on an NDB",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "Unknown"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "N",
+        "ident": "TB",
+        "lat": 50.0008993,
+        "lon": 7.0
+      }
+    ],
+    "want": ["TB"]
+  },
+  {
+    "name": "a radio aid on a VOR within 0.25 NM, never a waypoint",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "RadioAid"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "V",
+        "ident": "TST",
+        "lat": 50.003957,
+        "lon": 7.0
+      },
+      {
+        "kind": "W",
+        "ident": "TESTA",
+        "lat": 50.000045,
+        "lon": 7.0
+      }
+    ],
+    "want": ["TST"]
+  },
+  {
+    "name": "a radio aid too far from its VOR",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "RadioAid"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "V",
+        "ident": "TST",
+        "lat": 50.0044966,
+        "lon": 7.0
+      }
+    ],
+    "want": [""]
+  },
+  {
+    "name": "a waypoint before a VOR at most 10 m nearer",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "ReportingPoint"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "W",
+        "ident": "TESTA",
+        "lat": 50.0004497,
+        "lon": 7.0
+      },
+      {
+        "kind": "V",
+        "ident": "TST",
+        "lat": 50.0003957,
+        "lon": 7.0
+      }
+    ],
+    "want": ["TESTA"]
+  },
+  {
+    "name": "a VOR more than 10 m nearer before a waypoint",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "ReportingPoint"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "W",
+        "ident": "TESTA",
+        "lat": 50.0006295,
+        "lon": 7.0
+      },
+      {
+        "kind": "V",
+        "ident": "TST",
+        "lat": 50.0003957,
+        "lon": 7.0
+      }
+    ],
+    "want": ["TST"]
+  },
+  {
+    "name": "a VOR before an NDB at most 10 m nearer",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "Unknown"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "V",
+        "ident": "TST",
+        "lat": 50.0004497,
+        "lon": 7.0
+      },
+      {
+        "kind": "N",
+        "ident": "TB",
+        "lat": 50.0004047,
+        "lon": 7.0
+      }
+    ],
+    "want": ["TST"]
+  },
+  {
+    "name": "towns, user waypoints and aerodromes are never matched",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "Town"
+      },
+      {
+        "lat": 50.0,
+        "lon": 7.1,
+        "type": "UserWaypoint"
+      },
+      {
+        "lat": 50.0,
+        "lon": 7.2,
+        "type": "Aerodrome",
+        "aerodrome": true
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "W",
+        "ident": "TESTA",
+        "lat": 50.0,
+        "lon": 7.0
+      },
+      {
+        "kind": "W",
+        "ident": "TESTB",
+        "lat": 50.0,
+        "lon": 7.1
+      },
+      {
+        "kind": "V",
+        "ident": "TST",
+        "lat": 50.0,
+        "lon": 7.2
+      }
+    ],
+    "want": ["", "", ""]
+  },
+  {
+    "name": "the same fix twice in a row is named once",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "ReportingPoint"
+      },
+      {
+        "lat": 50.0001799,
+        "lon": 7.0,
+        "type": "Unknown"
+      },
+      {
+        "lat": 50.0,
+        "lon": 7.1,
+        "type": "ReportingPoint"
+      },
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "ReportingPoint"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "W",
+        "ident": "TESTA",
+        "lat": 50.0,
+        "lon": 7.0
+      },
+      {
+        "kind": "W",
+        "ident": "TESTB",
+        "lat": 50.0,
+        "lon": 7.1
+      }
+    ],
+    "want": ["TESTA", "", "TESTB", "TESTA"]
+  },
+  {
+    "name": "a point of the pilot's own between breaks the run",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "ReportingPoint"
+      },
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "Town"
+      },
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "ReportingPoint"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "W",
+        "ident": "TESTA",
+        "lat": 50.0,
+        "lon": 7.0
+      }
+    ],
+    "want": ["TESTA", "", "TESTA"]
+  },
+  {
+    "name": "a point on no fix between breaks the run",
+    "points": [
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "ReportingPoint"
+      },
+      {
+        "lat": 50.0,
+        "lon": 7.1,
+        "type": "ReportingPoint"
+      },
+      {
+        "lat": 50.0,
+        "lon": 7.0,
+        "type": "ReportingPoint"
+      }
+    ],
+    "fixes": [
+      {
+        "kind": "W",
+        "ident": "TESTA",
+        "lat": 50.0,
+        "lon": 7.0
+      }
+    ],
+    "want": ["TESTA", "", "TESTA"]
+  }
+]

@@ -53,6 +53,7 @@ type fakeConn struct {
 	onRequest       func(n int)
 	onTraffic       func(c *fakeConn, request, objectType, radius uint32)
 	onAirports      func(c *fakeConn, request uint32) error
+	onFixes         func(c *fakeConn, listType, request uint32) error
 	msgs            [][]byte
 	events          []string
 	failRequestFrom int
@@ -86,6 +87,16 @@ func (c *fakeConn) requestAirports(request uint32) error {
 
 	if c.onAirports != nil {
 		return c.onAirports(c, request)
+	}
+
+	return nil
+}
+
+func (c *fakeConn) requestFixes(listType, request uint32) error {
+	c.packets++
+
+	if c.onFixes != nil {
+		return c.onFixes(c, listType, request)
 	}
 
 	return nil

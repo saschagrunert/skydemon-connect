@@ -23,6 +23,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
+	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -437,6 +438,35 @@ func TestRunInputTraffic(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%q: traffic %v, want %v", tc.args, got, tc.want)
 		}
+	}
+}
+
+// The sim's fixes go to the routes, and a session's end tells them that
+// those were its fixes, after the feed was told.
+func TestRunInputFixes(t *testing.T) {
+	t.Parallel()
+
+	var (
+		got   []simfixes.Fix
+		ended bool
+	)
+
+	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	sim := func(_ context.Context, _ *log.Logger, h simconnect.Handlers) {
+		h.Connected(true)
+		h.Fixes(simfixes.VOR, make([]simfixes.Fix, 2))
+		h.Connected(false)
+	}
+	src := input{
+		sim:        sim,
+		fixes:      func(_ simfixes.Kind, fixes []simfixes.Fix) { got = fixes },
+		fixesEnded: func() { ended = !f.Status().Connected },
+	}
+
+	runInput(t.Context(), f, flags(t), src, func() {}, testutil.Log(t))
+
+	if len(got) != 2 || !ended {
+		t.Errorf("%d fixes, ended %v", len(got), ended)
 	}
 }
 
@@ -989,6 +1019,32 @@ func TestLinksOfFlight(t *testing.T) {
 
 	if got, ok := links.flight(); !ok || got.Sample.Lat != 51 || !got.Sample.OnGround {
 		t.Errorf("flight %+v, %v", got, ok)
+	}
+}
+
+// The sim's fixes wait for MSFS while a session with MSFS itself is up,
+// not the demo's, which counts as connected for the GTN.
+func TestLinksOfMSFS(t *testing.T) {
+	t.Parallel()
+
+	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	c := flags(t)
+
+	links, _ := linksOf(f, c, input{}, func() {}, testutil.Log(t))
+	if links.fixes == nil || links.msfs() {
+		t.Fatalf("store %v, MSFS before it connected", links.fixes)
+	}
+
+	f.SetConnected(true)
+
+	if !links.msfs() || !links.connected() {
+		t.Error("MSFS connected not seen")
+	}
+
+	c.demo = true
+
+	if links.msfs() || !links.connected() {
+		t.Errorf("demo: MSFS %v, connected %v", links.msfs(), links.connected())
 	}
 }
 

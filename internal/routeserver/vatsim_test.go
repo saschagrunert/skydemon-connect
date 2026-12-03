@@ -21,6 +21,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
 )
@@ -786,6 +787,102 @@ func TestBeingOpenedStale(t *testing.T) {
 		err = s.OpenVATSIM("the EFB")
 		if !errors.Is(err, routeserver.ErrJustOpened) {
 			t.Errorf("just opened: %v", err)
+		}
+	})
+}
+
+// A point the sim's waypoint or VOR names goes in the form's route by
+// its ident where that is an ICAO code, as an IFR waypoint's five
+// letters: the sim's namer answers at once, also without its lists
+// whole, and the names go with the route.
+func TestVATSIMSimCodes(t *testing.T) {
+	t.Parallel()
+
+	fix := func(kind simfixes.Kind, id string, lat, lon float64) simfixes.Fix {
+		f, ok := simfixes.New(kind, id, "XX", lat+testutil.MetresNorth(10), lon)
+		if !ok {
+			t.Fatalf("no fix %s", id)
+		}
+
+		return f
+	}
+
+	l := log.New(&testutil.Buffer{}, "", 0)
+	store := simfixes.NewStore("", l)
+	// On the reporting points of the route's third and fourth points, and
+	// on its radio aid.
+	store.Set(simfixes.Waypoint, []simfixes.Fix{
+		fix(simfixes.Waypoint, "TESTA", 50+33/60.0+38/3600.0, 7+10/60.0+29/3600.0),
+		fix(simfixes.Waypoint, "TS12A", 50+36/60.0+30/3600.0, 6+45/60.0+9.2/3600.0),
+	})
+	store.Set(simfixes.VOR, []simfixes.Fix{
+		fix(simfixes.VOR, "TSU", 50+49/60.0+21.6/3600.0, 6+38/60.0+11.5/3600.0),
+	})
+
+	n := simfixes.NewNamer(store, nil, l)
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
+
+		browser := &opener{}
+		s := routeserver.New(dir, plugin, l)
+		s.SetForms(func() []position.Airport { return nil }, browser.open)
+
+		startNamer(t, s, &route.Namer{Names: n.Names, Kept: n.Kept, Near: n.Near})
+
+		_ = get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+
+		synctest.Wait()
+
+		r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+		if r.Points[2].Ident != "TESTA" || r.Points[2].NameFrom != route.FromSim ||
+			r.Points[3].Ident != "TS12A" || r.Points[6].Ident != "TSU" {
+			t.Errorf("points %+v", r.Points)
+		}
+
+		form, err := s.VATSIM(time.Now())
+
+		want := "DCT 5046N00710E DCT TESTA DCT 5037N00645E DCT 5041N00636E" +
+			" DCT 5042N00625E DCT TSU"
+		if err != nil || formRoute(t, form) != want {
+			t.Errorf("VATSIM: %v, %s", err, formRoute(t, form))
+		}
+	})
+}
+
+// Without the sim's lists and without MSFS, the sim's namer answers at
+// once without names: the route counts as named, so that the GTN's user
+// waypoints don't wait for it.
+func TestSimNamerAnswersWithoutLists(t *testing.T) {
+	t.Parallel()
+
+	l := log.New(&testutil.Buffer{}, "", 0)
+	n := simfixes.NewNamer(simfixes.NewStore("", l), func() bool { return false }, l)
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
+
+		s := routeserver.New(dir, plugin, l)
+		startNamer(t, s, &route.Namer{Names: n.Names, Kept: n.Kept, Near: n.Near})
+
+		_ = get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+
+		synctest.Wait()
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		var named, called bool
+
+		s.Watch(ctx, time.Second, func() bool { return true }, func(_ *route.Route, all bool) {
+			named, called = all, true
+
+			cancel()
+		})
+
+		if !called || !named {
+			t.Errorf("called %v, named %v", called, named)
 		}
 	})
 }

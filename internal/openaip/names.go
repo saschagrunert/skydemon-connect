@@ -259,6 +259,59 @@ func (n *Namer) Names(
 	return names, retries.After(app, ctx, failed, wait)
 }
 
+// Near tells, for each of points looked up as a reporting point, a radio
+// aid or one of no type, the item of the countries' items kept nearest to
+// it within route.NearM that the point could be, e.g. `nearest openAIP
+// reporting point "ECHO" 640 m away`, or that there is none, see
+// route.Namer.Near; "" for any other, and for all without the sim's
+// airports. It asks openAIP nothing.
+func (n *Namer) Near(points []route.Point) []string {
+	out := make([]string, len(points))
+
+	needs, _, err := n.needsOf(points)
+	if err != nil {
+		return out
+	}
+
+	items := map[Endpoint][]Item{}
+
+	for _, want := range needs {
+		kept, _, _ := n.cache.Get(want.ep, want.country)
+		items[want.ep] = append(items[want.ep], kept...)
+	}
+
+	for i, p := range points {
+		pointKind := kindOf(p.Type)
+
+		what := "reporting point"
+
+		switch pointKind {
+		case kindReporting, kindUnknown:
+		case kindRadioAid:
+			what = "VOR or NDB"
+		case kindAerodrome, kindOwn:
+			continue
+		}
+
+		item, _, dist := nearestWithin(p, pointKind, items, route.NearM)
+		if item == nil {
+			out[i] = fmt.Sprintf("no openAIP %s within %s", what,
+				position.DistanceText(route.NearM))
+
+			continue
+		}
+
+		if pointKind == kindRadioAid {
+			what = "navaid"
+		}
+
+		out[i] = fmt.Sprintf("nearest openAIP %s %q %s away", what, ident.Clean(item.Name),
+			position.DistanceText(dist))
+	}
+
+	return out
+}
+
 // fetchAll is the items of needs, by endpoint, see fetch, asked for with
 // app until ctx or app is done, one stops the requests, see stops, or
 // maxTimeouts in a row timed out, and the requests' errors, see
@@ -556,12 +609,19 @@ func (n *Namer) logNames(points []route.Point, names []route.Name, dists []float
 // nearest is the item nearest to p of those pointKind takes, within its
 // radius, the item's endpoint and its distance in metres; nil without.
 func nearest(p route.Point, pointKind kind, items map[Endpoint][]Item) (*Item, Endpoint, float64) {
+	return nearestWithin(p, pointKind, items, pointKind.radiusM())
+}
+
+// nearestWithin is nearest within maxM metres.
+func nearestWithin(
+	p route.Point, pointKind kind, items map[Endpoint][]Item, maxM float64,
+) (*Item, Endpoint, float64) {
 	var (
 		best   *Item
 		bestEp Endpoint
 	)
 
-	bestM := pointKind.radiusM()
+	bestM := maxM
 
 	for _, endpoint := range pointKind.endpoints() {
 		for i := range items[endpoint] {

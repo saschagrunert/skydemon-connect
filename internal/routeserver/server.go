@@ -174,6 +174,9 @@ type Server struct {
 	namings    []*naming
 	locals     []LocalNamer
 	localState string
+	// missed is the ID of the route whose points left without a name
+	// were logged, see missesLocked.
+	missed string
 }
 
 // shown is a route the plugins get, nil for none, and why there is none,

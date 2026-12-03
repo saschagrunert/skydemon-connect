@@ -121,7 +121,7 @@ func openAIPNamer(
 
 	n := openaip.NewNamer(openaip.New(key, userAgent()), kept, airports, l)
 
-	return &route.Namer{Names: n.Names, Kept: n.Kept}
+	return &route.Namer{Names: n.Names, Kept: n.Kept, Near: n.Near}
 }
 
 // airportsOf are the sim's airports the forms keep, nil without.

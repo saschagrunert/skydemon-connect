@@ -435,3 +435,16 @@ func TestIsWholeWorld(t *testing.T) {
 		t.Error("whole, yet not")
 	}
 }
+
+func TestDistanceText(t *testing.T) {
+	t.Parallel()
+
+	for m, want := range map[float64]string{
+		0: "0 m", 12.4: "12 m", 640: "640 m", 999.4: "999 m", 999.6: "1 km",
+		1234: "1.2 km", 5000: "5 km", 12345: "12.3 km",
+	} {
+		if got := position.DistanceText(m); got != want {
+			t.Errorf("%v: %q, want %q", m, got, want)
+		}
+	}
+}

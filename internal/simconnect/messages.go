@@ -162,8 +162,10 @@ type dispatcher struct {
 	// trafficOff is set once a traffic request failed, until the session
 	// is no longer live: the next flight asks again.
 	trafficOff bool
-	// airports collects the airport list.
+	// airports collects the airport list, fixes the lists of waypoints,
+	// VORs and NDBs.
 	airports airportState
+	fixes    fixLists
 }
 
 // live reports whether the session is live, as last passed to Live: the
@@ -202,7 +204,8 @@ func (d *dispatcher) handle(buf []byte) bool {
 	return false
 }
 
-// answer handles the answers to requests: positions, traffic, airports.
+// answer handles the answers to requests: positions, traffic, airports
+// and fixes.
 func (d *dispatcher) answer(id uint32, buf []byte) {
 	switch id {
 	case recvSimobjectData:
@@ -228,6 +231,20 @@ func (d *dispatcher) answer(id uint32, buf []byte) {
 			d.log.Printf("simconnect: airport list of %d packets gave 0 airports (%s)",
 				d.airports.outOf, size)
 		}
+	default:
+		d.fixesAnswer(id, buf)
+	}
+}
+
+// fixesAnswer handles the packets of the lists of fixes, see fixList.
+func (d *dispatcher) fixesAnswer(id uint32, buf []byte) {
+	switch id {
+	case recvWaypointList:
+		fixList(d, &d.fixes.waypoints, buf)
+	case recvVORList:
+		fixList(d, &d.fixes.vors, buf)
+	case recvNDBList:
+		fixList(d, &d.fixes.ndbs, buf)
 	}
 }
 
@@ -337,9 +354,10 @@ func (d *dispatcher) sim(running bool) {
 	if running {
 		d.log.Printf("simconnect: flight running")
 
-		// Asked for in the main menu, the airports may have come short or
-		// not at all: once a flight runs, MSFS has them.
+		// Asked for in the main menu, the airports and fixes may have come
+		// short or not at all: once a flight runs, MSFS has them.
 		d.airports.again(time.Now())
+		d.fixes.again(time.Now())
 		d.goLive()
 
 		return

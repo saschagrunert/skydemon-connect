@@ -1,15 +1,22 @@
 # Names of the route's points
 
 SkyDemon saves a route's points as positions, without names.
-SkyDemonConnect names the points it doesn't match to the sim's
-facilities, see
+SkyDemonConnect names them, see
 [How points are matched and named](routes.md#how-points-are-matched-and-named),
-from three sources:
+from four sources, each point by the first that has a name for it, in
+this order:
 
+- [your user waypoints](#names-of-your-user-waypoints) in SkyDemon, for
+  the points SkyDemon has as yours;
 - [openAIP](#names-from-openaip): airports, navaids and reporting points,
   with an API key of your own;
-- [GeoNames](#town-names-from-geonames): towns, without a key;
-- [your user waypoints](#names-of-your-user-waypoints) in SkyDemon.
+- [the sim's navigation data](#names-from-the-sims-navigation-data): its
+  waypoints, e.g. IFR ones, VORs and NDBs, as the G1000 loads them;
+- [GeoNames](#town-names-from-geonames): towns, without a key.
+
+A point none of them names gets a name of its kind, e.g. `VRP01` or
+`WPT01`, and the log says what was nearest, see
+[Points without a name](#points-without-a-name).
 
 See also [SkyDemon routes](routes.md), the [README](../README.md) and the
 [reference](reference.md).
@@ -151,6 +158,86 @@ The names are openAIP's data, © openAIP,
 non-commercial use, with attribution. SkyDemonConnect ships none of it:
 each user fetches it with their own key. SkyDemonConnect is not
 affiliated with openAIP.
+
+## Names from the sim's navigation data
+
+openAIP has VFR reporting points, but not the IFR waypoints of the
+AIP's ENR 4.4, e.g. `UMVEG`, which SkyDemon may still show as a
+reporting point, nor any name without a key. MSFS has them: SkyDemonConnect
+asks it once a session, as it connects, for all of its waypoints, VORs
+and NDBs of the whole world, as it does for its airports, and names a
+point that is one of them by its ident, e.g. `UMVEG`. It never sends
+anything anywhere for this.
+
+A point is the sim's waypoint, VOR or NDB by the same rules as the
+G1000's route plugin loads it as one, see
+[How points are matched and named](routes.md#how-points-are-matched-and-named),
+so that the GTN, the EFB app, MSFS's flight plans and the forms name a
+point as the G1000 shows it:
+
+- a radio aid is the sim's nearest VOR or NDB within 0.25 NM, 463 m;
+- any other point, e.g. a reporting point or one SkyDemon knows no type
+  of, is the sim's nearest waypoint, VOR or NDB within 0.1 NM, 185 m,
+  as SkyDemon places it on one;
+- within 10 m of each other, a waypoint goes before a VOR, and a VOR
+  before an NDB;
+- an aerodrome, a town and one of your own user waypoints are never
+  looked for, and a point on the same one as the point before gets no
+  name of it, as the G1000 makes it a user waypoint;
+- a waypoint at a VOR or NDB of its ident, within 10 m, is left out, as
+  the G1000's search leaves out the waypoint the sim has at each VOR and
+  NDB: the VOR or NDB is the point, or the nearest other waypoint.
+  MSFS's list doesn't say which waypoint is such a twin, so it is told
+  by its ident, and the log says so for each one.
+
+openAIP's name goes first where both name a point, with openAIP's own
+radii, see [Names from openAIP](#names-from-openaip), e.g. a VFR
+reporting point the sim has as a waypoint too: the G1000 then loads the
+sim's waypoint, while the GTN, the EFB app's pilot log, MSFS's flight
+plans and the forms have openAIP's name.
+
+The point's name and ident are the sim's ident, e.g. `UMVEG`, which the
+G1000 and the EFB app take as they take openAIP's, see above, as do the
+[GTN's user waypoints](routes.md#tds-gtnxi), which the GTN takes also
+where its own data has the ident, and
+[MSFS's flight plans](routes.md#flight-plans-for-msfs), as a user
+waypoint of that name. A waypoint's ident of five letters, an ICAO
+name-code, and a VOR's or NDB's of two or three go in
+[VATSIM's form](routes.md#filing-on-vatsim) and
+[SimBrief's dispatch page](routes.md#planning-in-simbrief) in place of
+the position; one with digits, e.g. a terminal waypoint's, doesn't.
+MSFS's list doesn't tell an IFR en-route waypoint from a terminal or a
+VFR one: one of those with five letters goes in as its ident too, which
+ATC may not know; check the route on the form. The EFB app's pilot log
+shows the ident below the point, without a credit.
+
+MSFS gives the lists some seconds after SkyDemonConnect connected, also
+in its main menu, where they may be only part of the world's: those are
+asked for again as a flight starts. SkyDemonConnect keeps the whole
+lists in `%LOCALAPPDATA%\SkyDemonConnect\fixes`, a file for each kind,
+a few MB for the waypoints, so that a route read at the desk, or before
+MSFS gave them, is named by them from its first answer on; each new
+session's lists replace them. The names of the lists kept go only until
+MSFS's own whole lists of the session came, which may differ, e.g. after
+an update of its data, and then name the route anew, a minute later at
+most, also where MSFS started after the route was named, and so do the
+next session's. While MSFS is connected without lists kept, the names
+wait for its lists up to a minute, as the GTN's user waypoints do.
+Without MSFS and without lists kept, e.g. the first time, the route has
+no such names until MSFS gave them. The names never hold the route
+back. That MSFS 2024 gives the whole world's waypoints this way, as its
+SDK documents, is still to be checked in the sim; the log tells how
+many came.
+
+The log says at the start `route: names from the sim's waypoints, VORs
+and NDBs on`, as MSFS gives them `simconnect: 1000 VORs` and the like,
+for each point named e.g.
+`route: point 8 (ReportingPoint) is the sim's waypoint "UMVEG" (LO), 12 m away`,
+with its ICAO region and how far it was,
+`route: point 3 (ReportingPoint): the sim's waypoint "SBG" is the twin
+of its VOR or NDB, left out` for a waypoint left out as above, and
+`route: names from the sim's waypoints, VORs and NDBs: MSFS hasn't given
+them yet` while there are none.
 
 ## Town names from GeoNames
 
@@ -325,3 +412,13 @@ openAIP's names. The log says at the start
 read of which file, or `off` and why, e.g. no folder, and for each route
 which point is which of your user waypoints and how far it was, or how
 far the nearest was.
+
+## Points without a name
+
+Once every source answered for a route, the log tells, once a route, of
+each point left without a name that openAIP or the sim's waypoints,
+VORs and NDBs would look up, the nearest one of each within 5 km, or
+that there is none, to tell how far off the point was, e.g.
+`route: point 6 (Unknown) has no name: nearest openAIP reporting point
+"X" 640 m away, nearest sim waypoint "Y" 1.2 km away`. openAIP's part
+is of the data kept only, and left out without a key.

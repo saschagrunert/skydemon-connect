@@ -79,5 +79,5 @@ func townNamer(path, dir, base string, l *log.Logger) *townNames {
 
 	n := geonames.NewNamer(p, geonames.New(base, userAgent()), kept, l)
 
-	return &townNames{local: n.Local, namer: &route.Namer{Names: n.Names, Kept: n.Kept}}
+	return &townNames{local: n.Local, namer: &route.Namer{Names: n.Names, Kept: n.Kept, Near: nil}}
 }

@@ -32,18 +32,20 @@ type Point struct {
 	// not at a Town or a UserWaypoint, and name a user waypoint by it.
 	Type string `json:"type"`
 	// Name is the point's name from openAIP in full, e.g. "ECHO (EDQD)",
-	// a town's from GeoNames, or a user waypoint's as the pilot named it
-	// in SkyDemon, and Ident a short one for the avionics, e.g. "E": see
+	// a town's from GeoNames, a user waypoint's as the pilot named it in
+	// SkyDemon, or the ident of the sim's waypoint, VOR or NDB it is, e.g.
+	// "UMVEG", and Ident a short one for the avionics, e.g. "E": see
 	// Namer. Both are left out until the names came, and for a point
 	// without.
 	Name  string `json:"name,omitempty"`
 	Ident string `json:"ident,omitempty"`
-	// NameFrom is whose the name is, FromOpenAIP, FromGeoNames or
-	// FromSkyDemon, for the EFB app to credit the first two.
+	// NameFrom is whose the name is, FromOpenAIP, FromGeoNames,
+	// FromSkyDemon or FromSim, for the EFB app to credit the first two.
 	NameFrom string `json:"nameFrom,omitempty"`
 	// Code is the Ident where it is the point's official code, an
-	// airport's ICAO code or a navaid's identifier, for VATSIM's form
-	// and SimBrief's page only: "" for an Ident made up from the name.
+	// airport's ICAO code, a navaid's identifier or an IFR waypoint's
+	// five letters, for VATSIM's form and SimBrief's page only: "" for an
+	// Ident made up from the name.
 	Code string `json:"-"`
 }
 
@@ -60,7 +62,13 @@ const (
 	// FromSkyDemon is the pilot's own name of a user waypoint, in
 	// SkyDemon's Waypoints folder: no one's data to credit.
 	FromSkyDemon = "skydemon"
+	// FromSim is the ident of the sim's waypoint, VOR or NDB a point is,
+	// of its navigation data: no one's data to credit either.
+	FromSim = "sim"
 )
+
+// NearM is how far a Namer's Near looks for the nearest item.
+const NearM = 5000
 
 // Namer names a route's points, one Name for each, empty for a point it
 // has no name for.
@@ -75,6 +83,12 @@ type Namer struct {
 	// Kept names them from what it holds only, at once, e.g. from a
 	// cache on disk: a new route is served with these, if any.
 	Kept func(points []Point) []Name
+	// Near tells, for each of points, the nearest item it holds of those
+	// it could name the point by, within NearM, e.g. `nearest
+	// openAIP reporting point "ECHO" 640 m away`, or that there is none:
+	// for the log of the points left without a name, to tune the radii
+	// by. "" for a point it doesn't look up; nil for no such log.
+	Near func(points []Point) []string
 }
 
 // Aircraft is the aircraft a route is planned for, as named in SkyDemon.

@@ -69,7 +69,16 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/simbrief`: imports the latest SimBrief plan as a SkyDemon
   route.
 - `internal/simconnect`: reads the aircraft and traffic from
-  `SimConnect.dll`, without cgo.
+  `SimConnect.dll`, without cgo, and the sim's airports, waypoints, VORs
+  and NDBs.
+- `internal/simfixes`: keeps the sim's waypoints, VORs and NDBs and
+  names the route's points by them, as the route plugin's facilitiesOf
+  does, which `fix-matches.json` in `internal/plugin/jstest/testdata`
+  checks for both. Not yet confirmed in the sim: that
+  SimConnect_RequestAllFacilities gives the whole world's waypoints, and
+  that their list has the waypoint MSFS keeps at each VOR and NDB, of
+  its ident, with no type to tell it by, which the namer leaves out by
+  its ident, as the plugin's search leaves it out by its type.
 - `internal/targets`: turns `-udp` into UDP destinations.
 - `internal/testutil`: helpers the tests share.
 - `internal/throttle`: spaces the requests to openAIP and GeoNames.

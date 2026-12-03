@@ -2,7 +2,9 @@ package routeserver_test
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -59,11 +61,11 @@ type namesFunc = func(
 	points []route.Point,
 ) ([]route.Name, time.Duration)
 
-// startNamer runs s.NameRoutes with namer until the test ends.
-func startNamer(t *testing.T, s *routeserver.Server, namer *route.Namer) {
+// startNamer runs s.NameRoutes with namers until the test ends.
+func startNamer(t *testing.T, s *routeserver.Server, namers ...*route.Namer) {
 	t.Helper()
 
-	s.SetNamer(namer)
+	s.SetNamer(namers...)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -803,4 +805,124 @@ func TestLocalNames(t *testing.T) {
 			t.Errorf("named %+v", both.Points)
 		}
 	})
+}
+
+// nearOf is a Near that tells "<who> <i>" of each point but the first.
+func nearOf(who string) func([]route.Point) []string {
+	return func(points []route.Point) []string {
+		out := make([]string, len(points))
+		for i := 1; i < len(out); i++ {
+			out[i] = who + " " + strconv.Itoa(i)
+		}
+
+		return out
+	}
+}
+
+// Once every namer answered for a route, its points without a name are
+// logged with what the namers' Near tell, once a route: not while one
+// still names it, nor for a point named or one they tell nothing of.
+func TestNamesMissed(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		now := time.Now()
+		path := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
+
+		l, out := testutil.Logger()
+		s := routeserver.New(dir, plugin, l)
+		release := make(chan struct{})
+
+		var calls atomic.Int32
+
+		first := &route.Namer{
+			Names: func(_, _ context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
+			) {
+				return echo(len(points)), 0
+			},
+			Near: nearOf("openAIP"),
+		}
+		second := &route.Namer{
+			Names: func(_, _ context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
+			) {
+				if calls.Add(1) == 1 {
+					<-release
+				}
+
+				// Asked again in a minute.
+				return make([]route.Name, len(points)), time.Minute
+			},
+			Near: nearOf("sim"),
+		}
+		withoutNear := &route.Namer{
+			Names: func(_, _ context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
+			) {
+				return make([]route.Name, len(points)), 0
+			},
+		}
+
+		startNamer(t, s, first, second, withoutNear)
+
+		target := "/route?plugin=" + plugin
+		r := decode(t, get(t, s, routeserver.Addr, target, coui))
+
+		synctest.Wait()
+
+		if strings.Contains(out.String(), "has no name") {
+			t.Fatalf("logged before all answered:\n%s", out.String())
+		}
+
+		close(release)
+		synctest.Wait()
+
+		var want strings.Builder
+
+		for i, p := range r.Points {
+			if i == 0 || i == 2 {
+				continue
+			}
+
+			fmt.Fprintf(&want, "route: point %d (%s) has no name: openAIP %d, sim %d\n",
+				i+1, p.Type, i, i)
+		}
+
+		got := missLines(out.String())
+		if got != want.String() {
+			t.Errorf("log\n%s\nwant\n%s", got, want.String())
+		}
+
+		// Asked again, and read again: not logged again.
+		time.Sleep(3 * time.Minute)
+		synctest.Wait()
+
+		if calls.Load() < 3 {
+			t.Errorf("asked %d times", calls.Load())
+		}
+
+		touch(t, path, now.Add(time.Second))
+		_ = get(t, s, routeserver.Addr, target, coui)
+
+		synctest.Wait()
+
+		if again := missLines(out.String()); again != want.String() {
+			t.Errorf("logged again:\n%s", again)
+		}
+	})
+}
+
+// missLines are the lines of log that tell a point without a name.
+func missLines(log string) string {
+	var b strings.Builder
+
+	for line := range strings.Lines(log) {
+		if strings.Contains(line, "has no name") {
+			b.WriteString(line)
+		}
+	}
+
+	return b.String()
 }

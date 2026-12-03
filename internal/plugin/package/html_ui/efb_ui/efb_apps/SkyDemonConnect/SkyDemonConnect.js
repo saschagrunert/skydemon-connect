@@ -5172,18 +5172,21 @@
     );
   }
 
+  // Whose names need no credit: a user waypoint's from SkyDemon, the
+  // pilot's own, and the ident of the sim's waypoint, VOR or NDB a point
+  // is, of the sim's navigation data.
+  const UNCREDITED = new Set(["geonames", "skydemon", "sim"]);
+
   /**
    * The credits of the names of points shown, as HTML, as openAIP's and
    * GeoNames' data ask where it is shown: GeoNames' for a town's name from
-   * it, none for a user waypoint's from SkyDemon, the pilot's own,
+   * it, none for a user waypoint's from SkyDemon nor the sim's fix's,
    * openAIP's for any other name; "" without names.
    */
   function creditsHtml(points) {
     const named = points.filter((p) => p.name);
     const geoNames = named.some((p) => p.nameFrom === "geonames");
-    const openAIP = named.some(
-      (p) => p.nameFrom !== "geonames" && p.nameFrom !== "skydemon",
-    );
+    const openAIP = named.some((p) => !UNCREDITED.has(p.nameFrom));
     return (
       (openAIP
         ? '<div class="sdc-dim">Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>'
