@@ -76,15 +76,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: make verify-format
-        env:
-          CONTAINER_RUNTIME: docker
-      # The plugin's JavaScript and its tests, with the pinned ESLint.
-      - run: make lint-js
-        env:
-          CONTAINER_RUNTIME: docker
-      # The plugin's scripts against the MSFS SDK's typings, with tsc.
-      - run: make typecheck-js
+      # Prettier, the pinned ESLint on the plugin's JavaScript and its
+      # tests, and tsc on its scripts against the MSFS SDK's typings: make
+      # verify-format, lint-js and typecheck-js, in one container, which
+      # installs tools/js once.
+      - run: make verify-js
         env:
           CONTAINER_RUNTIME: docker
 
@@ -372,7 +368,11 @@ jobs:
           done
 
   # The Makefile's Windows-host path (.exe tools, the zipped golangci-lint,
-  # unzip), in Git Bash as a contributor on Windows would run it.
+  # unzip), in Git Bash as a contributor on Windows would run it. Not make
+  # lint, which would only repeat the lint job's GOOS=windows run, the
+  # slowest step here: make golangci-lint downloads, checks and unpacks
+  # it, and runs its formatters' check, which fails on CRLF, as
+  # .gitattributes keeps it out of this checkout.
   make-windows:
     if: github.event_name != 'schedule'
     runs-on: windows-latest
@@ -386,7 +386,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       # The image's make, and Git Bash's unzip.
-      - run: make lint build
+      - run: make golangci-lint build
       # The exe just built, started as run-exe.yml starts a release's: it
       # flies the demo in a console and sends XGPS, see TestRealExe. From
       # the checkout, as the exe refuses to run from a temporary folder.

@@ -94,10 +94,12 @@ gives the same exe everywhere; CI installs that one, which
 | `make test-go`       | runs the Go tests with the race detector and coverage             | a C compiler for the race detector (`make test-go RACE=` without)                |
 | `make test-js`       | checks the plugin's JavaScript with node and runs its tests       | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
 | `make lint`          | runs the pinned golangci-lint, for the host and Windows           | curl and tar (unzip on Windows)                                                  |
+| `make golangci-lint` | checks the pinned golangci-lint, and the Go code's formatting     | curl and tar (unzip on Windows)                                                  |
 | `make lint-js`       | checks the plugin's JavaScript and its tests with ESLint          | podman                                                                           |
 | `make typecheck-js`  | checks the plugin's scripts against the MSFS SDK's typings, tsc   | podman                                                                           |
 | `make actionlint`    | checks the GitHub workflows with actionlint and shellcheck        | Go, curl and tar (unzip on Windows)                                              |
 | `make verify-format` | checks the Markdown, YAML, JSON and JavaScript with Prettier      | podman                                                                           |
+| `make verify-js`     | runs `verify-format`, `lint-js` and `typecheck-js` at once        | podman                                                                           |
 | `make format`        | formats them                                                      | podman                                                                           |
 | `make demo`          | flies the demo circle in a console, without MSFS                  | Go                                                                               |
 | `make bundle`        | builds the release zip, with `SimConnect.dll` and `places.bin.gz` | curl, unzip and `msiextract` from msitools                                       |
@@ -115,10 +117,14 @@ one for a route's towns.
 
 The exe has no Go build ID, which may differ between builds of the same
 Go release, so a release after v0.5.0 can be rebuilt byte for byte with
-any unpatched build of the Go release in go.mod's `toolchain` line: the
-Makefile downloads the official one unless the local `go` is exactly that
-version. A patched Go, e.g. a distribution's FIPS build, may still give
-another exe. For an unsigned release, on the tag,
+any unpatched build of the Go release in go.mod's `toolchain` line
+without a default `GOEXPERIMENT`: the Makefile downloads the official one
+unless the local `go` is exactly that version. A patched Go, e.g. a
+distribution's FIPS build, may still give another exe. After v0.7.0, the
+build sets `GOAMD64=v1`, `GOFIPS140=off` and `GOWORK=off`, and refuses a
+`GOFLAGS` or `GOEXPERIMENT`, also one of `go env -w` or a Go's default;
+for v0.7.0 and before, unset `GOAMD64`, `GOFIPS140`, `GOWORK`, `GOFLAGS`
+and `GOEXPERIMENT`, also with `go env -u`. On the tag,
 `make build VERSION=<tag>` gives the exe of the release zip, for
 `sha256sum` to compare, and with the `places.bin.gz` of the release zip
 copied to `build/`, `make bundle VERSION=<tag> -o build/places.bin.gz`
@@ -416,10 +422,10 @@ repository's `main` in which every job passed or was skipped, and only
 while `main` is still at that commit, so that each run publishes
 `main`'s newest commit. Before it signs, it checks the zip and
 `SHA256SUMS` that `ci`'s `bundle` job uploaded, as any job of that run
-could have replaced them: it makes the zip anew of the commit, which must
-give the zip itself byte for byte, with `places.bin.gz` the only file
-taken unverified, and starts its exe on Windows, as the release workflow
-does. How, and why, is in the comments of
+could have replaced them: it makes the zip anew of the commit, with
+`places.bin.gz` of GeoNames' data downloaded anew, which must give the
+zip itself byte for byte, and starts its exe on Windows, as the release
+workflow does. How, and why, is in the comments of
 `.github/workflows/unstable.yml`.
 
 When `main`'s newest commit fails `ci`, nothing is published for it, and
@@ -427,7 +433,10 @@ the unstable build stays the last one published; a commit that passed
 after `main` moved on is never published. A run that fails publishes
 nothing new and shows red. To publish once more, e.g. after a flaky
 failure, re-run `ci`'s failed jobs, or the failed `unstable` run, of
-`main`'s newest commit.
+`main`'s newest commit. When GeoNames made its data anew between `ci`'s
+`bundle` job and the `unstable` run, re-run `ci`'s `bundle` job; while
+GeoNames can't be reached, nothing is published, as the `unstable` run
+downloads its data too.
 
 The "release tags" ruleset covers `v*` tags only, so the workflow's
 token may make and delete the `unstable-*` tags. It is unverified on
@@ -505,12 +514,12 @@ the first of them, and those before the next key trust the stable key
 alone on that channel, and with the unstable key on Unstable. Builds of
 main update themselves on Unstable within a day; on Releases only to a
 release. So rotating the stable key needs one release out first that
-has the next key, signed with the stable key: the next release is it.
-Copies older than that, which never installed it, need to be installed
-anew by hand once the key is rotated.
+has the next key, signed with the stable key: v0.7.0 is it. Copies older
+than v0.7.0, which never installed it, need to be installed anew by hand
+once the key is rotated.
 
-Once that release is out, the stable key is replaced, e.g. as it
-leaked, was lost or is to be retired, without a release in between:
+So the stable key can be replaced now, e.g. as it leaked, was lost or
+is to be retired, without a release in between:
 
 1. Put the next key's seed, kept offline, into the secret
    `UPDATE_SIGNING_KEY` of `update-signing-stable`. From the next
