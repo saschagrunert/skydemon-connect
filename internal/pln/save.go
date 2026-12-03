@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -83,12 +82,20 @@ func save(dir, base string, data []byte, before func(path string)) (string, erro
 		}
 	}
 
+	// Written once, for each name tried.
+	f, err := fileio.NewTemp(filepath.Join(dir, names[0]), data)
+	if err != nil {
+		return "", fmt.Errorf("save %s: %w", names[0], err)
+	}
+
+	defer f.Remove()
+
 	for _, name := range names {
 		path := filepath.Join(dir, name)
 
 		before(path)
 
-		err := fileio.WriteNew(path, data)
+		err := f.PlaceAt(path)
 
 		switch {
 		case errors.Is(err, fs.ErrExist):
@@ -110,14 +117,7 @@ func save(dir, base string, data []byte, before func(path string)) (string, erro
 // holds reports whether the file at path holds data: not for a file that
 // can't be read, which is left alone.
 func holds(path string, data []byte) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, int64(len(data)))
+	b, err := fileio.ReadFileAtMost(path, int64(len(data)))
 
 	return err == nil && bytes.Equal(b, data)
 }

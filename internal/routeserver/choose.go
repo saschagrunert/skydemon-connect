@@ -29,17 +29,6 @@ const NearStartNM = 5
 // is then the one flown.
 const stopFor = 20 * time.Second
 
-// SetFlight lets the server tell which route of a file of several the
-// aircraft flies by where the sim's aircraft is, as flight says, with
-// whether there is a flight: see choose and source.first. Without, the
-// first is served. Call it before serving.
-func (s *Server) SetFlight(flight func() (position.Flight, bool)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.flight = flight
-}
-
 // choose is the index of the route of routes the aircraft flies, in
 // flight f, ok if there is one, current being the one served since
 // since, and whether it is the next one after current, flown, see below.

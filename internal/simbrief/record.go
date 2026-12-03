@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -46,14 +45,7 @@ func readRecord(path string) record {
 		return record{}
 	}
 
-	f, err := os.Open(path)
-	if err != nil {
-		return record{}
-	}
-
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, maxRecordFile)
+	b, err := fileio.ReadFileAtMost(path, maxRecordFile)
 	if err != nil {
 		return record{}
 	}
@@ -97,19 +89,12 @@ func (r record) state(path string) fileState { return r.stateOf(path, path) }
 // stateOf is state of the file at file, as r has the one at path: of a
 // file moved aside, to tell whether it is as written here still.
 func (r record) stateOf(path, file string) fileState {
-	f, err := os.Open(file)
+	b, err := fileio.ReadFileAtMost(file, maxOwnFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return absent
 	case err != nil:
-		return taken
-	}
-
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, maxOwnFile)
-	if err != nil {
 		return taken
 	}
 

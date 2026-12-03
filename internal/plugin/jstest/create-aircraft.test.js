@@ -299,7 +299,7 @@ test("Create SkyDemon aircraft: says plainly why not, and may be tapped again at
     [response(500, ""), "Not created (SkyDemonConnect refused it)"],
     [
       response(200, "not JSON"),
-      "Not created (SkyDemonConnect's answer couldn't be read)",
+      "Not created (SkyDemonConnect's answer can't be read)",
     ],
   ]) {
     answer = resp;
@@ -336,7 +336,7 @@ test("Create SkyDemon aircraft: a failure reading the aircraft asks nothing and 
   assert.equal(asked, 0);
   assert.equal(
     s.createStatus.get(),
-    "Not created (the aircraft couldn't be read)",
+    "Not created (the aircraft can't be read)",
   );
 });
 
@@ -394,8 +394,8 @@ test("createdHtml: where the file is, how it gets into SkyDemon, and what came f
 
   const html = createdHtml(RESULT);
   for (const want of [
-    "<div>Saved as Test Trainer 172 (D-EXXX).aircraft in C:\\Users\\Pilot\\Documents\\SkyDemonConnect\\Aircraft.</div>",
-    "close SkyDemon on the PC, copy the file into SkyDemon&#39;s Aircraft folder, C:\\Users\\Pilot\\Documents\\SkyDemon\\Aircraft, and open SkyDemon",
+    "<div>Saved as Test Trainer 172 (D-EXXX).aircraft in Documents\\SkyDemonConnect\\Aircraft.</div>",
+    "close SkyDemon on the PC, copy the file into SkyDemon&#39;s Aircraft folder, Documents\\SkyDemon\\Aircraft, and open SkyDemon",
     "<div>From the sim: registration D-EXXX; ICAO type C172.</div>",
     "<div>From SimBrief: PBN B2C2D2O2S1.</div>",
     "<div>Defaults: taxi fuel 2 gal, landing fuel 1 gal.</div>",

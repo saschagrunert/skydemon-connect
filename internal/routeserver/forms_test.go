@@ -18,12 +18,12 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
-	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
 )
 
 // opener records the URLs opened, failing with err.
@@ -69,12 +69,26 @@ func vatsimServer(
 
 	var out testutil.Buffer
 
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
+	cfg := routeserver.Config{Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0)}
 	if browser != nil {
-		s.SetForms(airports, browser.open)
+		cfg.Airports, cfg.Open = airports, browser.open
 	}
 
-	return s, &out
+	return routeserver.New(&cfg), &out
+}
+
+// vatsimOpening is vatsimServer with the route, whose forms open by open,
+// proven with token unless "".
+func vatsimOpening(t *testing.T, open func(string) error, token string) *routeserver.Server {
+	t.Helper()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+	return routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0),
+		Airports: airports, Open: open, Token: token,
+	})
 }
 
 // request is a request to /vatsim.
@@ -201,7 +215,7 @@ func TestVATSIMOpens(t *testing.T) {
 		if rec.Code != http.StatusNoContent ||
 			rec.Header().Get("Access-Control-Allow-Origin") != coui ||
 			browser.count() != 1 ||
-			!strings.HasPrefix(browser.opened[0], vatsim.FormURL+"?") ||
+			!strings.HasPrefix(browser.opened[0], forms.FormURL+"?") ||
 			!strings.Contains(browser.opened[0], "&raw=%28FPL-DEXXX-VG") ||
 			!strings.Contains(browser.opened[0], "%0A-EDDP") {
 			t.Fatalf("%d, opened %v", rec.Code, browser.opened)
@@ -254,21 +268,18 @@ func TestVATSIMSlowBrowser(t *testing.T) {
 	t.Parallel()
 
 	for _, proven := range []bool{false, true} {
-		s, _ := vatsimServer(t, true, nil)
-		routeserver.SetWriteTimeout(s, 50*time.Millisecond)
-		s.SetForms(airports, func(string) error {
+		path, proof := "/vatsim", ""
+
+		if proven {
+			path, proof = path+"?nonce="+nonce, token
+		}
+
+		s := vatsimOpening(t, func(string) error {
 			time.Sleep(300 * time.Millisecond)
 
 			return nil
-		})
-
-		path := "/vatsim"
-
-		if proven {
-			s.SetToken(token)
-
-			path += "?nonce=" + nonce
-		}
+		}, proof)
+		routeserver.SetWriteTimeout(s, 50*time.Millisecond)
 
 		addr, _, _ := serve(t, s)
 
@@ -278,14 +289,14 @@ func TestVATSIMSlowBrowser(t *testing.T) {
 	}
 }
 
-// Without a route, or without SetForms, nothing opens; a browser that
+// Without a route, or without forms, nothing opens; a browser that
 // doesn't open is logged, and the next tap tries again.
 func TestVATSIMFails(t *testing.T) {
 	t.Parallel()
 
 	s, _ := vatsimServer(t, true, nil)
 	if rec := request(t, s, http.MethodPost, coui, file()); rec.Code != http.StatusNotFound {
-		t.Errorf("without SetForms: %d", rec.Code)
+		t.Errorf("without forms: %d", rec.Code)
 	}
 
 	browser := &opener{}
@@ -342,7 +353,7 @@ func TestVATSIMUnreadable(t *testing.T) {
 			`<DivelementsFlightPlanner><AircraftReference Registration="D-EXXX" />` +
 				`<PrimaryRoute Start="N450000.00 E0110000.00">` + legs.String() + `</PrimaryRoute></DivelementsFlightPlanner>`,
 			"Long: the route has too many points for VATSIM's form",
-			vatsim.ErrTooLong,
+			forms.ErrTooLong,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -360,8 +371,15 @@ func TestVATSIMUnreadable(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-			s.SetForms(airports, browser.open)
+			s := routeserver.New(
+				&routeserver.Config{
+					Dir:      dir,
+					Plugin:   plugin,
+					Log:      log.New(&testutil.Buffer{}, "", 0),
+					Airports: airports,
+					Open:     browser.open,
+				},
+			)
 
 			rec := request(t, s, http.MethodPost, coui, file())
 			if rec.Code != http.StatusUnprocessableEntity ||
@@ -383,13 +401,21 @@ func TestVATSIMBeingOpened(t *testing.T) {
 	t.Parallel()
 
 	started, release := make(chan struct{}), make(chan struct{})
-	s, _ := vatsimServer(t, true, nil)
-	s.SetForms(airports, func(string) error {
+	browser := &opener{}
+
+	// The first opening fails, the next works.
+	var failed atomic.Bool
+
+	s := vatsimOpening(t, func(u string) error {
+		if failed.Swap(true) {
+			return browser.open(u)
+		}
+
 		close(started)
 		<-release
 
 		return errNoBrowser
-	})
+	}, "")
 
 	done := make(chan error)
 
@@ -409,9 +435,6 @@ func TestVATSIMBeingOpened(t *testing.T) {
 		t.Errorf("first: %v", err)
 	}
 
-	browser := &opener{}
-	s.SetForms(airports, browser.open)
-
 	err = s.OpenVATSIM("the EFB")
 	if err != nil || browser.count() != 1 {
 		t.Errorf("after the failure: %v, opened %d", err, browser.count())
@@ -427,8 +450,15 @@ func TestVATSIMAnotherRoute(t *testing.T) {
 	copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", now.Add(-time.Minute))
 
 	browser := &opener{}
-	s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-	s.SetForms(airports, browser.open)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:      dir,
+			Plugin:   plugin,
+			Log:      log.New(&testutil.Buffer{}, "", 0),
+			Airports: airports,
+			Open:     browser.open,
+		},
+	)
 
 	err := s.OpenVATSIM("the tray")
 	if err != nil {
@@ -458,8 +488,15 @@ func TestVATSIMAnotherAircraft(t *testing.T) {
 	path := copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", now.Add(-time.Minute))
 
 	browser := &opener{}
-	s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-	s.SetForms(airports, browser.open)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:      dir,
+			Plugin:   plugin,
+			Log:      log.New(&testutil.Buffer{}, "", 0),
+			Airports: airports,
+			Open:     browser.open,
+		},
+	)
 
 	err := s.OpenVATSIM("the EFB")
 	if err != nil {
@@ -512,16 +549,16 @@ func bonnNames(n int) []route.Name {
 
 // keptBonnNamer names from what it keeps only, bonnNames with the start's
 // code, EDKA, and fails t when asked to name otherwise.
-func keptBonnNamer(t *testing.T) *route.Namer {
+func keptBonnNamer(t *testing.T) *keptNamer {
 	t.Helper()
 
-	return &route.Namer{
-		Names: func(_, _ context.Context, _ []route.Point) ([]route.Name, time.Duration) {
+	return &keptNamer{
+		names: func(_, _ context.Context, _ []route.Point) ([]route.Name, time.Duration) {
 			t.Error("named, not kept")
 
 			return nil, 0
 		},
-		Kept: func(points []route.Point) []route.Name {
+		kept: func(points []route.Point) []route.Name {
 			names := bonnNames(len(points))
 			names[0].Code = "EDKA"
 
@@ -564,8 +601,15 @@ func TestVATSIMCodes(t *testing.T) {
 	copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
 
 	browser := &opener{}
-	plain := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-	plain.SetForms(bonnAirports, browser.open)
+	plain := routeserver.New(
+		&routeserver.Config{
+			Dir:      dir,
+			Plugin:   plugin,
+			Log:      log.New(&testutil.Buffer{}, "", 0),
+			Airports: bonnAirports,
+			Open:     browser.open,
+		},
+	)
 
 	err := plain.OpenVATSIM("the tray")
 	if err != nil || browser.count() != 1 || formRoute(t, browser.opened[0]) != coords {
@@ -577,23 +621,31 @@ func TestVATSIMCodes(t *testing.T) {
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
 
 		browser := &opener{}
-		s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-		s.SetForms(bonnAirports, browser.open)
 
 		release := make(chan struct{})
 
-		startNaming(t, s, func(
-			_, ctx context.Context,
-			points []route.Point,
-		) ([]route.Name, time.Duration) {
-			select {
-			case <-release:
-			case <-ctx.Done():
-				return nil, 0
-			}
+		s := startNaming(
+			t,
+			&routeserver.Config{
+				Dir:      dir,
+				Plugin:   plugin,
+				Log:      log.New(&testutil.Buffer{}, "", 0),
+				Airports: bonnAirports,
+				Open:     browser.open,
+			},
+			func(
+				_, ctx context.Context,
+				points []route.Point,
+			) ([]route.Name, time.Duration) {
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, 0
+				}
 
-			return bonnNames(len(points)), 0
-		})
+				return bonnNames(len(points)), 0
+			},
+		)
 
 		err := s.OpenVATSIM("the tray")
 		if err != nil || browser.count() != 1 || formRoute(t, browser.opened[0]) != coords {
@@ -652,9 +704,16 @@ func TestVATSIMKeptCodes(t *testing.T) {
 			copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
 
 			browser := &opener{}
-			s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-			s.SetForms(airports, browser.open)
-			s.SetNamer(keptBonnNamer(t))
+			s := routeserver.New(
+				&routeserver.Config{
+					Dir:      dir,
+					Plugin:   plugin,
+					Log:      log.New(&testutil.Buffer{}, "", 0),
+					Airports: airports,
+					Open:     browser.open,
+					Namers:   []route.Namer{keptBonnNamer(t)},
+				},
+			)
 
 			form, err := tc.form(s, browser)
 			if err != nil || formRoute(t, form) != codes || !strings.Contains(form, "%0A-EDKA") {
@@ -670,8 +729,7 @@ func TestVATSIMKeptCodes(t *testing.T) {
 func TestBodyRefused(t *testing.T) {
 	t.Parallel()
 
-	s, _ := vatsimServer(t, true, nil)
-	s.SetForms(airports, func(string) error { return nil })
+	s := vatsimOpening(t, func(string) error { return nil }, "")
 
 	addr, _, _ := serve(t, s)
 	ctx := t.Context()
@@ -709,8 +767,15 @@ func TestVATSIMNoFolder(t *testing.T) {
 	browser := &opener{}
 	l, out := testutil.Logger()
 	missing := filepath.Join(t.TempDir(), "missing")
-	s := routeserver.New(missing, plugin, l)
-	s.SetForms(airports, browser.open)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:      missing,
+			Plugin:   plugin,
+			Log:      l,
+			Airports: airports,
+			Open:     browser.open,
+		},
+	)
 
 	// The log names the folder; the call failing is the OS's to name,
 	// e.g. stat, or GetFileAttributesEx on Windows.
@@ -734,14 +799,13 @@ func TestBeingOpenedStale(t *testing.T) {
 
 		var calls atomic.Int32
 
-		s, _ := vatsimServer(t, true, nil)
-		s.SetForms(airports, func(string) error {
+		s := vatsimOpening(t, func(string) error {
 			if n := calls.Add(1); n <= 2 {
 				<-release[n-1]
 			}
 
 			return nil
-		})
+		}, "")
 
 		first, second := make(chan error), make(chan error)
 
@@ -826,10 +890,18 @@ func TestVATSIMSimCodes(t *testing.T) {
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
 
 		browser := &opener{}
-		s := routeserver.New(dir, plugin, l)
-		s.SetForms(func() []position.Airport { return nil }, browser.open)
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:      dir,
+				Plugin:   plugin,
+				Log:      l,
+				Airports: func() []position.Airport { return nil },
+				Open:     browser.open,
+				Namers:   []route.Namer{n},
+			},
+		)
 
-		startNamer(t, s, &route.Namer{Names: n.Names, Kept: n.Kept, Near: n.Near})
+		startNamer(t, s)
 
 		_ = get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
 
@@ -864,8 +936,10 @@ func TestSimNamerAnswersWithoutLists(t *testing.T) {
 		dir := t.TempDir()
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
 
-		s := routeserver.New(dir, plugin, l)
-		startNamer(t, s, &route.Namer{Names: n.Names, Kept: n.Kept, Near: n.Near})
+		s := routeserver.New(
+			&routeserver.Config{Dir: dir, Plugin: plugin, Log: l, Namers: []route.Namer{n}},
+		)
+		startNamer(t, s)
 
 		_ = get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
 

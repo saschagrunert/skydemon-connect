@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 const (
@@ -24,9 +25,8 @@ const (
 	// although none changed, e.g. one OneDrive has in the cloud only,
 	// offline, or one read while SkyDemon wrote it. Each read that fails
 	// again doubles it, up to maxRetryRead.
-	retryRead      = time.Minute
-	retryReadGrows = 2
-	maxRetryRead   = 30 * time.Minute
+	retryRead    = time.Minute
+	maxRetryRead = 30 * time.Minute
 )
 
 // Namer names the pilot's user waypoints in a route by the files of
@@ -43,9 +43,9 @@ type Namer struct {
 	list  []Waypoint
 	from  []string
 	// retryAt is when the files are read again as one couldn't be, zero
-	// when all were, and retryIn the wait after the next that fails.
+	// when all were, and retry the waits for it.
 	retryAt time.Time
-	retryIn time.Duration
+	retry   throttle.Backoff
 	// logged is what was logged last of a route's points.
 	logged []string
 }
@@ -53,7 +53,7 @@ type Namer struct {
 // NewNamer returns a namer of the user waypoints in the files of dir, the
 // Waypoints folder, see Ext, which it reads, and logs what it read.
 func NewNamer(dir string, l *log.Logger) *Namer {
-	n := &Namer{dir: dir, log: l}
+	n := &Namer{dir: dir, log: l, retry: throttle.Backoff{Min: retryRead, Max: maxRetryRead}}
 
 	n.mu.Lock()
 	n.readIfChanged()
@@ -91,12 +91,12 @@ func stateOf(files []file, err error) string {
 	return b.String()
 }
 
-// Names is a name for each of points, see NameOf: for one SkyDemon has
+// Local is a name for each of points, see NameOf: for one SkyDemon has
 // as a user waypoint, see isUserWaypoint, the nearest of the files' user
 // waypoints within MatchM; empty for any other. The files are read again
 // first if they changed. The points named, and the user waypoints not,
 // are logged, unless the same were logged last.
-func (n *Namer) Names(points []route.Point) []route.Name {
+func (n *Namer) Local(points []route.Point) []route.Name {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
@@ -230,17 +230,12 @@ func (n *Namer) readIfChanged() {
 // held.
 func (n *Namer) retryLater(failed bool) {
 	if !failed {
-		n.retryIn = 0
+		n.retry.Reset()
 
 		return
 	}
 
-	if n.retryIn == 0 {
-		n.retryIn = retryRead
-	}
-
-	n.retryAt = time.Now().Add(n.retryIn)
-	n.retryIn = min(retryReadGrows*n.retryIn, maxRetryRead)
+	n.retryAt = time.Now().Add(n.retry.Next())
 }
 
 // logUnlisted logs why there are no files to read, the folder's listing

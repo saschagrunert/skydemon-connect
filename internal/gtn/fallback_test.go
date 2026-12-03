@@ -1,6 +1,7 @@
 package gtn_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,8 +50,14 @@ func TestWriterFallback(t *testing.T) {
 
 	// The user waypoints have none at the points by the sim's fixes: the
 	// GTN names those USRnnn in the fallback.
-	if b, _ := os.ReadFile(waypointsOf(dir)); strings.Contains(string(b), ",51.5000000,12.2") {
+	b, _ := os.ReadFile(waypointsOf(dir))
+	if strings.Contains(string(b), ",51.5000000,12.2") {
 		t.Errorf("user waypoints %q", b)
+	}
+
+	if got, want := w.Ready(), fmt.Sprintf("GTN: SKYDEMON (or SKYDEMONP) + %d user waypoints ready",
+		strings.Count(string(b), "\r\n")); got != want {
+		t.Errorf("ready %q, want %q", got, want)
 	}
 
 	w.SetRoute(leipzigHolzdorf(t))
@@ -238,7 +245,7 @@ func TestWriterFallbackFails(t *testing.T) {
 			t.Errorf("user waypoints %q", b)
 		}
 
-		if got := w.Warning(); got != "" {
+		if got := warning(w); got != "" {
 			t.Errorf("warning %q", got)
 		}
 

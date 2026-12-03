@@ -1,4 +1,4 @@
-package vatsim_test
+package forms_test
 
 import (
 	"errors"
@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
 )
 
 // now is when the tests file: off blocks at 12:25 UTC.
@@ -58,10 +58,10 @@ func parse(t *testing.T, aircraft, route string) flightplan.Route {
 	return r[0]
 }
 
-func newPlan(t *testing.T, r *flightplan.Route, a []position.Airport, at time.Time) vatsim.Plan {
+func newPlan(t *testing.T, r *flightplan.Route, a []position.Airport, at time.Time) forms.Plan {
 	t.Helper()
 
-	p, err := vatsim.New(r, a, nil, at)
+	p, err := forms.New(r, a, nil, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func newPlan(t *testing.T, r *flightplan.Route, a []position.Airport, at time.Ti
 }
 
 // query is the form's fields as the URL fills them in.
-func query(t *testing.T, p *vatsim.Plan) url.Values {
+func query(t *testing.T, p *forms.Plan) url.Values {
 	t.Helper()
 
 	s, err := p.URL()
@@ -86,7 +86,7 @@ func query(t *testing.T, p *vatsim.Plan) url.Values {
 	raw, rest, _ := strings.Cut(u.RawQuery, "&raw=")
 	_, routeRest, found := strings.Cut(rest, "&route=")
 
-	if u.Scheme+"://"+u.Host+u.Path != vatsim.FormURL || strings.Contains(u.RawQuery, "%20") ||
+	if u.Scheme+"://"+u.Host+u.Path != forms.FormURL || strings.Contains(u.RawQuery, "%20") ||
 		raw == u.RawQuery || !found || strings.Contains(routeRest, "&") {
 		t.Errorf("URL %s: raw and route not last", u)
 	}
@@ -223,12 +223,12 @@ func TestURLLength(t *testing.T) {
 
 	for _, tc := range []struct {
 		name   string
-		url    func(p *vatsim.Plan) (string, error)
+		url    func(p *forms.Plan) (string, error)
 		fits   int
 		tooBig error
 	}{
-		{"VATSIM", (*vatsim.Plan).URL, 90, vatsim.ErrTooLong},
-		{"SimBrief", (*vatsim.Plan).SimBrief, 80, vatsim.ErrTooLongSimBrief},
+		{"VATSIM", (*forms.Plan).URL, 90, forms.ErrTooLong},
+		{"SimBrief", (*forms.Plan).SimBrief, 80, forms.ErrTooLongSimBrief},
 	} {
 		r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
 
@@ -285,7 +285,7 @@ func TestTransponderOnly(t *testing.T) {
 func TestWithoutOther(t *testing.T) {
 	t.Parallel()
 
-	p := vatsim.Plan{
+	p := forms.Plan{
 		Callsign: "DEXXX", VFR: true, Type: "C172", Wake: "L", Departure: "EDDK",
 		Destination: "EDDP", Route: "DCT",
 	}
@@ -318,7 +318,7 @@ func TestRouteRepeats(t *testing.T) {
 	// SimBrief's page, to the second.
 	codes := []string{"", "ABC", "", "", "", "XYZ", ""}
 
-	p, err := vatsim.New(&r, nil, codes, now())
+	p, err := forms.New(&r, nil, codes, now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestRouteRepeats(t *testing.T) {
 	// aerodrome listed twice, is left out.
 	codes = []string{"EDAA", "ABC", "EDAA", "", "EDBB", "XYZ", "EDBB"}
 
-	p, err = vatsim.New(&r, nil, codes, now())
+	p, err = forms.New(&r, nil, codes, now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestCodes(t *testing.T) {
 			"DCT EDDK DCT NVO DCT 5041N00636E DCT 5042N00625E DCT EDDK",
 		},
 	} {
-		p, err := vatsim.New(&r, airports(), tc.codes, now())
+		p, err := forms.New(&r, airports(), tc.codes, now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -411,7 +411,7 @@ func TestCodes(t *testing.T) {
 	// Byte for byte the URL without codes.
 	without := newPlan(t, &r, airports(), now())
 
-	empty, err := vatsim.New(&r, airports(), codes(nil), now())
+	empty, err := forms.New(&r, airports(), codes(nil), now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +460,7 @@ func TestAerodromeCodes(t *testing.T) {
 		codes := make([]string, len(r.Points))
 		codes[0], codes[last] = tc.first, tc.end
 
-		p, err := vatsim.New(tc.r, tc.airports, codes, now())
+		p, err := forms.New(tc.r, tc.airports, codes, now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -481,21 +481,21 @@ func TestRefused(t *testing.T) {
 	short := r
 	short.Points = r.Points[:1]
 
-	_, err := vatsim.New(&short, nil, nil, now())
+	_, err := forms.New(&short, nil, nil, now())
 	if err == nil {
 		t.Error("a plan of one point")
 	}
 
 	r.Aircraft.Registration = " - "
 
-	_, err = vatsim.New(&r, nil, nil, now())
+	_, err = forms.New(&r, nil, nil, now())
 	if err == nil {
 		t.Error("a plan without a callsign")
 	}
 
 	r.Aircraft.Registration = "D-EABCDEF"
 
-	_, err = vatsim.New(&r, nil, nil, now())
+	_, err = forms.New(&r, nil, nil, now())
 	if err == nil || !strings.Contains(err.Error(), "longer than the 7 characters") ||
 		!strings.HasSuffix(err.Error(), ": DEABCDEF") {
 		t.Errorf("a callsign of 8: %v", err)
@@ -503,7 +503,7 @@ func TestRefused(t *testing.T) {
 
 	r.Aircraft.Registration = "D-EABCDE"
 
-	_, err = vatsim.New(&r, nil, nil, now())
+	_, err = forms.New(&r, nil, nil, now())
 	if err != nil {
 		t.Errorf("a callsign of 7: %v", err)
 	}

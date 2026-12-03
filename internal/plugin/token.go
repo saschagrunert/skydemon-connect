@@ -112,14 +112,7 @@ func copiedToken(copied string) string {
 		return ""
 	}
 
-	f, err := os.Open(copied)
-	if err != nil {
-		return ""
-	}
-
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, maxCopy)
+	b, err := fileio.ReadFileAtMost(copied, maxCopy)
 	token := strings.TrimSpace(string(b))
 
 	if err != nil || !tokenRE.MatchString(token) {
@@ -242,7 +235,7 @@ func knownCommunity(dir string) (string, error) {
 func stampedToken(target string) (string, error) {
 	file := filepath.Join(target, stampName)
 
-	b, err := readAtMost(file, maxSmallFile)
+	b, err := fileio.ReadFileAtMost(file, maxSmallFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

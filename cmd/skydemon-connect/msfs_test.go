@@ -32,15 +32,15 @@ func TestSaveMSFSPlan(t *testing.T) {
 		t.Error("planForTray")
 	}
 
-	if got, isErr := v.saveMSFSPlan(dir); got != formsReadyText || isErr {
+	if got, _, isErr := v.saveMSFSPlan(dir); got != formsReadyText || isErr {
 		t.Errorf("not ready: %q", got)
 	}
 
 	routes := t.TempDir()
-	v.setServer(routeserver.New(routes, "", l))
+	serveForms(v, &routeserver.Config{Dir: routes, Log: l})
 
-	if got, isErr := v.saveMSFSPlan(dir); got != "No flight plan for MSFS: no route saved yet." ||
-		!isErr {
+	if got, _, isErr := v.saveMSFSPlan(dir); got != "No flight plan for MSFS: "+
+		"no route saved yet." || !isErr {
 		t.Errorf("no route: %q", got)
 	}
 
@@ -60,7 +60,7 @@ func TestSaveMSFSPlan(t *testing.T) {
 	noAirports := " Its aerodromes are user waypoints until MSFS gives its airports: " +
 		"start a flight in MSFS once, then click Save route for MSFS again."
 
-	if got, isErr := v.saveMSFSPlan(dir); got != want+noAirports || isErr {
+	if got, _, isErr := v.saveMSFSPlan(dir); got != want+noAirports || isErr {
 		t.Errorf("saved without the airports: %q", got)
 	}
 
@@ -72,8 +72,8 @@ func TestSaveMSFSPlan(t *testing.T) {
 
 	v.setAirports(world)
 
-	if got, isErr := v.saveMSFSPlan(dir); got != want || isErr {
-		t.Errorf("saved: %q", got)
+	if got, folder, isErr := v.saveMSFSPlan(dir); got != want || folder != plans || isErr {
+		t.Errorf("saved: %q in %q", got, folder)
 	}
 
 	files, err := os.ReadDir(plans)
@@ -111,14 +111,15 @@ func TestSaveMSFSPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, isErr := v.saveMSFSPlan(dir); got != "Saved "+long[:231]+".pln in "+plans+
+	if got, _, isErr := v.saveMSFSPlan(dir); got != "Saved "+long[:231]+".pln in "+plans+
 		": load it in MSFS's World Map." || isErr {
 		t.Errorf("long name: %q", got)
 	}
 
 	noDocuments := func() (string, error) { return "", errTestDocuments }
-	if got, isErr := v.saveMSFSPlan(noDocuments); got != "Couldn't save the flight plan for MSFS: "+
-		"no Documents folder." || !isErr {
+
+	got, _, isErr := v.saveMSFSPlan(noDocuments)
+	if got != "Couldn't save the flight plan for MSFS: no Documents folder." || !isErr {
 		t.Errorf("no folder: %q", got)
 	}
 
@@ -126,30 +127,45 @@ func TestSaveMSFSPlan(t *testing.T) {
 	none := newForms("", l)
 	none.noServer()
 
-	if got, isErr := none.saveMSFSPlan(dir); got != "No flight plan for MSFS: "+
+	if got, _, isErr := none.saveMSFSPlan(dir); got != "No flight plan for MSFS: "+
 		"SkyDemon's Routes folder not found." || !isErr {
 		t.Errorf("no routes: %q", got)
 	}
 }
 
 // The tray's item saves in the background, hands what to tell to the
-// tray's report, and saves nothing once closed.
+// tray's report, or, once saved, with the folder to saved, and saves
+// nothing once closed.
 func TestMSFSPlanForTray(t *testing.T) {
 	t.Parallel()
 
-	v := newForms("", testutil.Log(t))
+	l := testutil.Log(t)
+	v := newForms("", l)
 	told := make(chan string, 1)
 	report := func(text string, _ bool) { told <- text }
-	save := v.planForTray(msfsPlansDir, false)
+	saved := func(text, folder string) { told <- folder + ": " + text }
+	plans := filepath.Join(t.TempDir(), "Flight plans")
+	save := v.planForTray(func() (string, error) { return plans, nil }, false)
 
-	save(report)
+	save(report, saved)
 
 	if got := <-told; got != formsReadyText {
 		t.Errorf("told %q", got)
 	}
 
+	routes := t.TempDir()
+	testutil.CopyFile(t, "../../internal/flightplan/testdata/Padova - TrevisoS.Angelo.flightplan",
+		filepath.Join(routes, "Padova - TrevisoS.Angelo.flightplan"), time.Now())
+	serveForms(v, &routeserver.Config{Dir: routes, Log: l})
+
+	save(report, saved)
+
+	if got := <-told; !strings.HasPrefix(got, plans+": Saved Padova - TrevisoS.Angelo.pln in ") {
+		t.Errorf("saved %q", got)
+	}
+
 	v.close()
-	save(report)
+	save(report, saved)
 
 	if len(told) != 0 {
 		t.Errorf("saved once closed: %q", <-told)
@@ -181,7 +197,7 @@ func TestSaveMSFSPlanBlocked(t *testing.T) {
 
 	docs, routes := t.TempDir(), t.TempDir()
 	v.docs = func() (string, error) { return docs, nil }
-	v.setServer(routeserver.New(routes, "", l))
+	serveForms(v, &routeserver.Config{Dir: routes, Log: l})
 
 	b, err := os.ReadFile("../../internal/flightplan/testdata/Padova - TrevisoS.Angelo.flightplan")
 	if err == nil {
@@ -196,8 +212,8 @@ func TestSaveMSFSPlanBlocked(t *testing.T) {
 
 	plans := filepath.Join(docs, "SkyDemonConnect", "Flight plans")
 
-	got, isErr := v.saveMSFSPlan(func() (string, error) { return plans, nil })
-	if !isErr || !strings.HasPrefix(got, msfsFailedText) ||
+	got, folder, isErr := v.saveMSFSPlan(func() (string, error) { return plans, nil })
+	if !isErr || folder != "" || !strings.HasPrefix(got, msfsFailedText) ||
 		!strings.HasSuffix(got, "."+blockedHint) {
 		t.Errorf("%q", got)
 	}

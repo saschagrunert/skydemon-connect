@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -63,24 +62,10 @@ func firstLine(text string) string {
 
 // readAppFileAtMost is readAppFile of a file of up to limit bytes.
 func readAppFileAtMost(path string, limit int64) (string, error) {
-	f, err := os.Open(path)
+	// The tray tells of the error, which names the file.
+	b, err := fileio.ReadFileAtMost(path, limit)
 	if err != nil {
 		return "", err
-	}
-
-	defer func() { _ = f.Close() }()
-
-	// The tray tells of the error: one without the path, e.g. too large,
-	// wouldn't say which file.
-	b, err := fileio.ReadAtMost(f, limit)
-
-	_, isPathErr := errors.AsType[*fs.PathError](err)
-
-	switch {
-	case isPathErr:
-		return "", err
-	case err != nil:
-		return "", fmt.Errorf("%s: %w", path, err)
 	}
 
 	return charset.DecodeText(b), nil

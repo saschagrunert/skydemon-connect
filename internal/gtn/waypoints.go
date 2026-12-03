@@ -284,19 +284,21 @@ func (w *Writer) stopWait() {
 }
 
 // placeWaypoints writes data to path, or removes the file at path for
-// "", unless a file there isn't SkyDemonConnect's, see ownFile:
-// errNotOurs then, for a file the pilot may keep their own user
+// "", unless a file there isn't SkyDemonConnect's, one ours takes, see
+// own: errNotOurs then, for a file the pilot may keep their own user
 // waypoints in. Without a whole list of airports, as whole says, a file
 // of ours that keeps data, see keeps, is kept, and returned. Nothing is
 // done in a folder that isn't safe, see checkDir.
 func (w *Writer) placeWaypoints(path, data string, whole bool) (string, error) {
-	err := checkDir(filepath.Dir(path), w.check)
+	release, err := checkDir(filepath.Dir(path), w.check)
 	if err != nil {
 		return "", err
 	}
 
-	b, err := w.ownFile(path)
-	if err != nil {
+	defer release()
+
+	b, err := w.own(path, maxWaypointsFile, ours)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 
@@ -378,22 +380,20 @@ func positionOf(point string) string {
 	return gfpPosition(lat, lon)
 }
 
-// ownFile is the file of user waypoints at path if it is
-// SkyDemonConnect's, nil without one, or why it isn't one to replace or
-// remove: errNotOurs for one that isn't SkyDemonConnect's, a link,
-// another kind of file, one too large, one ours doesn't take, or one
-// another user of the PC made.
-func (w *Writer) ownFile(path string) ([]byte, error) {
-	b, err := readAtMost(path, maxWaypointsFile)
+// own is the file at path, of up to maxSize bytes, if it is
+// SkyDemonConnect's, as match tells by what it holds, or why it isn't one
+// to replace or remove: errNotOurs for a link, another kind of file, one
+// too large, one match doesn't take, or one another user of the PC made;
+// an error fs.ErrNotExist matches for none.
+func (w *Writer) own(path string, maxSize int64, match func([]byte) bool) ([]byte, error) {
+	b, err := fileio.ReadRegularFileAtMost(path, maxSize)
 
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, nil
-	case errors.Is(err, errNotRegular) || errors.Is(err, fileio.ErrTooBig):
+	case errors.Is(err, fileio.ErrNotRegular) || errors.Is(err, fileio.ErrTooBig):
 		return nil, errNotOurs
 	case err != nil:
-		return nil, err
-	case !ours(b):
+		return nil, fmt.Errorf("read: %w", err)
+	case !match(b):
 		return nil, errNotOurs
 	case w.trusted == nil:
 		return b, nil

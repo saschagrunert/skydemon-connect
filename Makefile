@@ -483,10 +483,12 @@ $(BUILD_DIR)/govulncheck$(EXE): tools/go.mod tools/go.sum
 	@mkdir -p $(BUILD_DIR)
 	cd tools && $(HOST_GO) build -o $(abspath $(BUILD_DIR))/govulncheck$(EXE) golang.org/x/vuln/cmd/govulncheck
 
-# The workflows, and their run steps with the pinned shellcheck.
+# The workflows, and their run steps with the pinned shellcheck, and the
+# scripts in tools/ci they run.
 .PHONY: actionlint
-actionlint: $(BUILD_DIR)/actionlint$(EXE) $(filter $(BUILD_DIR)/%,$(SHELLCHECK)) ## Check the GitHub workflows with actionlint and shellcheck
+actionlint: $(BUILD_DIR)/actionlint$(EXE) $(filter $(BUILD_DIR)/%,$(SHELLCHECK)) ## Check the GitHub workflows with actionlint and shellcheck, and tools/ci's scripts with shellcheck
 	$(BUILD_DIR)/actionlint$(EXE) -shellcheck "$(SHELLCHECK)"
+	"$(SHELLCHECK)" tools/ci/*.sh
 
 # The archives name the OS and the architecture as uname does, but
 # Windows', a zip of its amd64 exe alone, which has neither.

@@ -3,9 +3,6 @@ package tray
 import (
 	"errors"
 	"image"
-	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,264 +15,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
-
-// Start with MSFS ticks and unticks: each click flips the entry, which
-// has -auto alone. Adding it saves this copy's options, and those of the
-// entry it replaces, as settings first.
-func TestToggleMSFS(t *testing.T) {
-	t.Parallel()
-
-	installs := exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
-	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
-
-	var (
-		saved   bool
-		entries [][]string
-		moves   []bool
-	)
-
-	clicked := &tray{
-		opts: Options{
-			ExePath:      exe,
-			msfs:         installs,
-			OptionsSaved: func() bool { return saved },
-			OptionsMoved: func(moved bool) { moves = append(moves, moved) },
-			SaveOptions: func(old []string) (SavedOptions, error) {
-				entries = append(entries, old)
-				saved = true
-
-				return SavedOptions{
-					Saved: []string{"name=My Sim"}, Skipped: []string{"udp=192.168.1.9"},
-				}, nil
-			},
-			Log: testutil.Log(t),
-		},
-		// A message box would wait for a click that never comes.
-		ui: &fakeUI{onBox: func(text string, _ bool) { t.Error(text) }},
-	}
-
-	// Without the options saved, even this copy's entry is set up
-	// differently: the click saves them, and keeps the entry.
-	for _, want := range []exexml.State{exexml.Ours, exexml.Absent, exexml.Ours} {
-		clicked.toggleMSFS()
-
-		if got := installs.State(exe, nil); got != want {
-			t.Fatalf("after a click: %v, want %v", got, want)
-		}
-	}
-
-	if len(entries) != 2 || entries[0] != nil || entries[1] != nil {
-		t.Errorf("options saved with the entries %q", entries)
-	}
-
-	if got := clicked.pending; got == nil ||
-		got.text != addedMessage(SavedOptions{
-			Saved: []string{"name=My Sim"}, Skipped: []string{"udp=192.168.1.9"},
-		}) {
-		t.Errorf("balloon %+v", got)
-	}
-
-	saved = false
-
-	if clicked.startState(installs) != exexml.Other {
-		t.Error("an entry of ours, the options not saved: not set up differently")
-	}
-
-	clicked.toggleMSFS()
-
-	if !saved || len(entries) != 3 || installs.State(exe, nil) != exexml.Ours {
-		t.Errorf("not saved: %v, %q", saved, entries)
-	}
-
-	// An older version's entry with options: they go to the settings, and
-	// the entry has -auto alone.
-	_, err := installs.Set(true, exe, []string{"-udp=127.0.0.1,192.168.1.23"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	clicked.toggleMSFS()
-
-	if want := []string{"-auto -udp=127.0.0.1,192.168.1.23"}; !slices.Equal(entries[3], want) ||
-		installs.State(exe, nil) != exexml.Ours {
-		t.Errorf("old entry: options %q, state %v", entries[3], installs.State(exe, nil))
-	}
-
-	// Each of the four clicks that added the entry moved the options; the
-	// one that removed it took that back.
-	if want := []bool{true, false, true, true, true}; !slices.Equal(moves, want) {
-		t.Errorf("options moved %v, want %v", moves, want)
-	}
-}
-
-// When the options can't be saved, exe.xml stays as it is, and a box
-// says why.
-func TestToggleMSFSNotSaved(t *testing.T) {
-	t.Parallel()
-
-	installs := exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
-	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
-
-	var shown []string
-
-	clicked := &tray{
-		opts: Options{
-			ExePath: exe,
-			msfs:    installs,
-			SaveOptions: func([]string) (SavedOptions, error) {
-				return SavedOptions{}, errNoBrowser
-			},
-			Log: testutil.Log(t),
-		},
-		ui: &fakeUI{onBox: func(text string, _ bool) { shown = append(shown, text) }},
-	}
-
-	clicked.toggleMSFS()
-
-	if installs.State(exe, nil) != exexml.Absent || len(shown) != 1 ||
-		!strings.Contains(shown[0], errNoBrowser.Error()) {
-		t.Errorf("state %v, shown %q", installs.State(exe, nil), shown)
-	}
-}
-
-// With one install's exe.xml changed and the other's not, a box says
-// which install changed, whose exe.xml couldn't be, and why, and what
-// became of the options: those of old entries left out or dropped only
-// if the file left as it is holds none, else the log names them. The log
-// names both files; no balloon says it starts with MSFS. Ticked then,
-// as the menu leaves out a file it can't change, e.g. one without
-// </SimBase.Document> or a read-only one, the options count as moved;
-// set up differently, e.g. as a copy before the change couldn't be written,
-// they don't.
-func TestToggleMSFSPartly(t *testing.T) {
-	t.Parallel()
-
-	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
-	saved := SavedOptions{Saved: []string{"name=My Sim"}, Dropped: []string{"-nope"}}
-
-	for _, tc := range []struct {
-		name  string
-		store func(t *testing.T, path string)
-		moved bool
-		tail  string
-		// windows: only Windows can't replace the file so made.
-		windows bool
-	}{
-		{
-			"no document end",
-			func(t *testing.T, path string) {
-				t.Helper()
-
-				err := os.WriteFile(path, []byte("<SimBase.Document>\r\n"), 0o600)
-				if err != nil {
-					t.Fatal(err)
-				}
-			},
-			true, "Saved as settings: name=My Sim. " + addedDropped + "-nope.", false,
-		},
-		{
-			"read-only, old entry",
-			func(t *testing.T, path string) {
-				t.Helper()
-
-				oldEntry(t, path, exe)
-
-				err := os.Chmod(path, 0o400)
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
-			},
-			true, "Saved as settings: name=My Sim. " + partlyLog, true,
-		},
-		{
-			"no copy before, old entry",
-			func(t *testing.T, path string) {
-				t.Helper()
-
-				oldEntry(t, path, exe)
-
-				// The copy before the latest change can't be written.
-				prev := path + ".prev-skydemonconnect"
-
-				err := os.Remove(prev)
-				if err == nil {
-					err = os.Mkdir(prev, 0o750)
-				}
-
-				if err != nil {
-					t.Fatal(err)
-				}
-			},
-			false, "Saved as settings: name=My Sim. " + partlyLog, false,
-		},
-	} {
-		if tc.windows && runtime.GOOS != "windows" {
-			continue
-		}
-
-		steam := filepath.Join(t.TempDir(), "Microsoft Flight Simulator 2024", "exe.xml")
-		store := filepath.Join(t.TempDir(), "Packages", "Microsoft.Limitless_8wekyb3d8bbwe",
-			"LocalCache", "exe.xml")
-
-		for _, path := range []string{steam, store} {
-			err := os.MkdirAll(filepath.Dir(path), 0o750)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		tc.store(t, store)
-
-		installs := exexml.Installs{store, steam}
-		l, logs := testutil.Logger()
-
-		var (
-			shown []string
-			moved []bool
-		)
-
-		clicked := &tray{
-			opts: Options{
-				ExePath: exe, msfs: installs, Log: l,
-				SaveOptions:  func([]string) (SavedOptions, error) { return saved, nil },
-				OptionsMoved: func(m bool) { moved = append(moved, m) },
-			},
-			ui: &fakeUI{onBox: func(text string, _ bool) { shown = append(shown, text) }},
-		}
-
-		clicked.toggleMSFS()
-
-		want := "SkyDemonConnect starts with Steam's MSFS now, but the exe.xml of the " +
-			"Microsoft Store's MSFS couldn't be changed:\n\n"
-		if len(shown) != 1 || !strings.HasPrefix(shown[0], want) ||
-			!strings.HasSuffix(shown[0], "\n\n"+tc.tail) || clicked.pending != nil {
-			t.Errorf("%s: shown %q, want %q…%q; balloon %+v", tc.name, shown, want, tc.tail,
-				clicked.pending)
-		}
-
-		if !slices.Equal(moved, []bool{tc.moved}) {
-			t.Errorf("%s: moved %v, want %v", tc.name, moved, tc.moved)
-		}
-
-		if got := logs.String(); !strings.Contains(got, "tray: start with MSFS: true for "+
-			steam+" ("+exe+" -auto); not for "+store+": ") {
-			t.Errorf("%s: log %q", tc.name, got)
-		}
-	}
-}
-
-// oldEntry writes an older version's entry for exe, with an option, to
-// the exe.xml at path.
-func oldEntry(t *testing.T, path, exe string) {
-	t.Helper()
-
-	_, err := exexml.Installs{path}.Set(true, exe, []string{"-udp=192.168.1.9"})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
 
 // A setting's item asks for its text, unless cancelled, changes it, and
 // tells what it did in a balloon, or why it couldn't in a box; one
@@ -393,7 +132,7 @@ func TestCommandVATSIM(t *testing.T) {
 
 				report("saved", false)
 			},
-			MSFSPlan: func(func(string, bool)) { saved++ },
+			MSFSPlan: func(func(string, bool), func(string, string)) { saved++ },
 		},
 		notes: make(chan note, 1),
 		ui: &fakeUI{
@@ -458,6 +197,7 @@ type fakeUI struct {
 	shell     *fakeShell
 	onNotify  func(operation uint32, icon *notifyIcon) bool
 	onBox     func(text string, isErr bool)
+	onConfirm func(text string) bool
 	onInput   func(a *Ask) (string, bool, error)
 	onTrack   func() int
 	onDraw    func(img *image.NRGBA) (uintptr, error)
@@ -528,6 +268,16 @@ func (f *fakeUI) box(text string, isErr bool) {
 		f.during = nil
 		during()
 	}
+}
+
+func (f *fakeUI) confirm(text string) bool {
+	if f.onConfirm != nil {
+		return f.onConfirm(text)
+	}
+
+	f.infos = append(f.infos, text)
+
+	return false
 }
 
 func (f *fakeUI) input(a *Ask) (string, bool, error) {
@@ -669,6 +419,129 @@ func TestReportNote(t *testing.T) {
 
 	if got := out.String(); strings.Contains(got, "open again") {
 		t.Errorf("log %q: a note after the window came back was dropped", got)
+	}
+}
+
+// A file saved, e.g. Save route for MSFS's flight plan, is told in a box
+// that offers to open its folder: Yes opens it, a folder that doesn't
+// open is told, No opens nothing.
+func TestReportSaved(t *testing.T) {
+	t.Parallel()
+
+	reported, screen, _ := fakeTray(t)
+
+	var (
+		asked, opened []string
+		yes           = true
+		openErr       error
+	)
+
+	screen.onConfirm = func(text string) bool {
+		asked = append(asked, text)
+
+		return yes
+	}
+	screen.onOpen = func(path string) error {
+		opened = append(opened, path)
+
+		return openErr
+	}
+
+	reported.reportSaved("Saved a.pln in C:\\Plans.", `C:\Plans`)
+	reported.showNote()
+
+	yes = false
+
+	reported.reportSaved("Saved b.pln in C:\\Plans.", `C:\Plans`)
+	reported.showNote()
+
+	yes, openErr = true, errNoBrowser
+
+	reported.reportSaved("Saved c.pln in D:\\Plans.", `D:\Plans`)
+	reported.showNote()
+
+	want := []string{
+		"Saved a.pln in C:\\Plans.\n\n" + openFolderText,
+		"Saved b.pln in C:\\Plans.\n\n" + openFolderText,
+		"Saved c.pln in D:\\Plans.\n\n" + openFolderText,
+	}
+	if !slices.Equal(asked, want) || !slices.Equal(opened, []string{`C:\Plans`, `D:\Plans`}) ||
+		!slices.Equal(screen.errs, []string{`Could not open the folder D:\Plans.`}) ||
+		reported.modal {
+		t.Errorf("asked %q, opened %q, errors %q, modal %v", asked, opened, screen.errs,
+			reported.modal)
+	}
+}
+
+// A file saved, e.g. by Create SkyDemon aircraft, is told in a balloon,
+// once, whose click shows it, once; one that can't be shown is told in a
+// box. Another balloon's click does nothing.
+func TestSavedBalloon(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+
+	var (
+		shown int
+		saved atomic.Pointer[Saved]
+	)
+
+	trayIcon.opts.Saved = func() *Saved { return saved.Swap(nil) }
+
+	trayIcon.refresh()
+	shell.take()
+
+	// savedWith is the file saved, whose click calls show.
+	savedWith := func(show func() error) *Saved {
+		return &Saved{
+			Title: "SkyDemon aircraft created",
+			Text:  "Saved D-EXXX.aircraft.",
+			Show:  show,
+		}
+	}
+
+	saved.Store(savedWith(func() error {
+		shown++
+
+		return nil
+	}))
+
+	if !trayIcon.saySaved() || trayIcon.saySaved() || shell.take() != "modify balloon" ||
+		trayIcon.nid.infoTitle != "SkyDemon aircraft created" {
+		t.Fatalf("balloon %q", trayIcon.nid.infoTitle)
+	}
+
+	trayIcon.trayClick(ninBalloonUserClick)
+	trayIcon.trayClick(ninBalloonUserClick)
+
+	if shown != 1 {
+		t.Errorf("shown %d times", shown)
+	}
+
+	// Its click fails: told in a box.
+	saved.Store(savedWith(func() error { return errNoBrowser }))
+	trayIcon.saySaved()
+
+	screen := fakeOf(trayIcon)
+	trayIcon.trayClick(ninBalloonUserClick)
+
+	if !slices.Equal(screen.errs, []string{"No browser."}) {
+		t.Errorf("errors %q", screen.errs)
+	}
+
+	// Another balloon takes the click's place.
+	saved.Store(savedWith(func() error {
+		shown++
+
+		return nil
+	}))
+	trayIcon.saySaved()
+	trayIcon.balloon(warningTitle, "Something else.", niifWarning)
+	trayIcon.trayClick(ninBalloonUserClick)
+
+	if shown != 1 {
+		t.Errorf("another balloon's click shown it: %d", shown)
 	}
 }
 
@@ -1548,37 +1421,68 @@ func TestWelcomeWithRestart(t *testing.T) {
 	}
 }
 
-// With Start with MSFS ticked, the welcome doesn't say to tick it; with
-// the entry set up differently, it does.
+// With Start with MSFS ticked, the welcome doesn't say to tick it;
+// unticked, set up differently, or without the exe's path, it does.
 func TestWelcomeStartsWithMSFS(t *testing.T) {
 	t.Parallel()
 
-	installs := exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
-	// Absolute here, as on Windows.
-	exe := filepath.Join(t.TempDir(), "SkyDemonConnect.exe")
-	saved := true
+	state := exexml.Absent
 	trayIcon := &tray{ui: &fakeUI{}, opts: Options{
-		ExePath: exe, msfs: installs, OptionsSaved: func() bool { return saved },
+		MSFSStart: func() MSFSStart { return MSFSStart{Found: true, State: state} },
 	}}
 
-	if got := trayIcon.welcome(); got != welcomeText {
-		t.Errorf("no entry: %q", got)
+	for _, tc := range []struct {
+		state exexml.State
+		want  string
+	}{
+		{exexml.Absent, welcomeText},
+		{exexml.Ours, welcomeStartsText},
+		{exexml.Other, welcomeText},
+	} {
+		state = tc.state
+
+		if got := trayIcon.welcome(); got != tc.want {
+			t.Errorf("%v: %q", tc.state, got)
+		}
 	}
 
-	_, err := installs.Set(true, exe, nil)
-	if err != nil {
-		t.Fatal(err)
+	if got := (&tray{ui: &fakeUI{}}).welcome(); got != welcomeText {
+		t.Errorf("without the exe's path: %q", got)
+	}
+}
+
+// Start with MSFS tells what ToggleMSFS did in a balloon, or why it
+// couldn't in a box.
+func TestToggleMSFS(t *testing.T) {
+	t.Parallel()
+
+	var shown []string
+
+	told := Toggled{Title: "Starts with MSFS", Text: "From the next MSFS start"}
+	clicked := &tray{
+		opts: Options{ToggleMSFS: func() Toggled { return told }},
+		ui:   &fakeUI{onBox: func(text string, _ bool) { shown = append(shown, text) }},
 	}
 
-	if got := trayIcon.welcome(); got != welcomeStartsText {
-		t.Errorf("ticked: %q", got)
+	clicked.command(idMSFS)
+
+	if got := clicked.pending; got == nil || got.title != told.Title || got.text != told.Text ||
+		len(shown) != 0 {
+		t.Errorf("balloon %+v, shown %q", got, shown)
 	}
 
-	saved = false
+	clicked.pending = nil
+	told = Toggled{Text: "Couldn't change the list of programs MSFS starts"}
 
-	if got := trayIcon.welcome(); got != welcomeText {
-		t.Errorf("options not saved: %q", got)
+	clicked.command(idMSFS)
+
+	if !slices.Equal(shown, []string{told.Text}) || clicked.pending != nil {
+		t.Errorf("shown %q, balloon %+v", shown, clicked.pending)
 	}
+
+	// Without the exe's path, the item is greyed out: a click does
+	// nothing.
+	(&tray{}).command(idMSFS)
 }
 
 // A box closed as the tray quits, e.g. with MSFS, changes nothing and

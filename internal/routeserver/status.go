@@ -1,0 +1,85 @@
+package routeserver
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+)
+
+// NoRouteYet is Status while no route was saved on this PC yet.
+const NoRouteYet = "No SkyDemon route on this PC yet"
+
+// Status is the tray's line of the route the plugins get, by its name as
+// the MFD gives it, see routeLabel, e.g. "Route: EDDP-EDAC (route 2 of
+// 3)", NoRouteYet, or why there is none, e.g. "No route: SkyDemon's
+// Routes folder not found"; "" before the folder was first looked at,
+// and while SkyDemon routes are off. It never waits: the tray asks as its
+// menu opens, which mustn't wait on a slow folder. It tells what was
+// looked up last, and has the folder looked at again in the background
+// if that was more than cacheFor ago, for the next time.
+func (s *Server) Status() string {
+	if s.off {
+		return ""
+	}
+
+	s.mu.Lock()
+	due := s.src.lookedAt.IsZero() || time.Since(s.src.lookedAt) >= s.cache
+	s.mu.Unlock()
+
+	if due && s.statusLook.CompareAndSwap(false, true) {
+		go func() {
+			defer s.statusLook.Store(false)
+
+			s.look()
+		}()
+	}
+
+	s.looks.mu.Lock()
+	looked := s.looks.looked
+	s.looks.mu.Unlock()
+
+	s.mu.Lock()
+	got := s.src.shown()
+	s.mu.Unlock()
+
+	switch {
+	case got.route != nil:
+		return "Route: " + routeLabel(got.route, s.airportsNow())
+	case !looked:
+		return ""
+	case got.reason != "":
+		return "No route: " + got.reason
+	}
+
+	return NoRouteYet
+}
+
+// routeLabel is r's name as the MFD and the EFB app give it, DEP-DEST
+// by the sim's airports at its first and last point where both are
+// aerodromes the sim has, among airports, found as the plugin finds
+// them, by a code of letters and digits only, see position.IsIdent, so
+// that a heliport's DE-0123 next to an airport leaves the airport its
+// match, else its file's name, and
+// which of its file's routes it is, where that holds several, e.g.
+// "EDDP-EDAC (route 2 of 3)".
+func routeLabel(r *loaded, airports []position.Airport) string {
+	name := r.Name
+
+	if last := len(r.Points) - 1; last > 0 && r.Points[0].Aerodrome && r.Points[last].Aerodrome {
+		dep, okDep := position.NearestAirport(airports, r.Points[0].Lat, r.Points[0].Lon,
+			position.IsIdent)
+		dest, okDest := position.NearestAirport(airports, r.Points[last].Lat,
+			r.Points[last].Lon, position.IsIdent)
+
+		if okDep && okDest {
+			name = dep.Ident + "-" + dest.Ident
+		}
+	}
+
+	if r.RouteCount > 1 {
+		return fmt.Sprintf("%s (route %d of %d)", name, r.RouteNumber, r.RouteCount)
+	}
+
+	return name
+}

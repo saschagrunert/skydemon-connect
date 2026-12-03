@@ -75,8 +75,8 @@ var (
 		"while MSFS is closed to go back to this version")
 	errUnsafeLink = errors.New("is a link, e.g. a junction, which SkyDemonConnect run as " +
 		"administrator doesn't follow")
-	errUntrusted = errors.New("isn't owned by Administrators, SYSTEM or this user, " +
-		"which SkyDemonConnect run as administrator doesn't write into")
+	errUntrusted = errors.New("may be replaced by others than Administrators, SYSTEM and " +
+		"this user, so SkyDemonConnect run as administrator doesn't write into it")
 	errNotBelow = errors.New("is not in the Community folder")
 
 	// packagesPathRE finds InstalledPackagesPath "D:\MSFS 2024\Packages".
@@ -101,14 +101,21 @@ type Result struct {
 	// is a link, or another copy's of a newer version, and was left alone:
 	// what MSFS runs isn't this copy's package.
 	Foreign bool
+	// Refused is why a copy run as administrator didn't install or
+	// update the package, or, left Outdated, wouldn't once MSFS is
+	// closed, nil if it did or would: a folder on the way is a link, or
+	// others may replace it, see Owners. Trying again doesn't change it;
+	// a copy run without administrator rights installs it.
+	Refused error
 }
 
-// Owners tells of a path whether it is a link, e.g. a junction, and
-// whether its owner is trusted, e.g. the administrators, SYSTEM or this
-// user, as win.IsReparsePoint and win.TrustedOwner do.
+// Owners tells of a path whether it is a link, e.g. a junction, and who
+// else but the administrators, SYSTEM or this user may replace it, or
+// what is in it, by its owner or its access list, none for none, as
+// win.IsReparsePoint and win.OthersWhoCanReplace do.
 type Owners struct {
-	Linked  func(path string) (bool, error)
-	Trusted func(path string) (bool, error)
+	Linked func(path string) (bool, error)
+	Others func(path string) ([]string, error)
 }
 
 // Install brings the package up to date in the Community folder named by
@@ -122,7 +129,9 @@ type Owners struct {
 // change a Community folder they share, e.g. one directly under D:\,
 // and a junction swapped in there would lead the install anywhere. No
 // folder below the Community folder on the way to what is changed may
-// then be a link, nor belong to an owner not trusted.
+// then be a link, nor one that others may replace, or what is in it, by
+// its owner or its access list, e.g. one that inherits "Authenticated
+// Users: Modify".
 //
 // A missing package is always installed. An older one is only replaced
 // with replace: MSFS indexes the packages when it starts, and files changed
@@ -273,7 +282,7 @@ func installInto(
 	}
 
 	if !info.IsDir() {
-		r.Err = fmt.Errorf("community folder %s: %w", community, errNotDir)
+		r.Err = fmt.Errorf("community folder %s: %w", community, fileio.ErrNotDir)
 
 		return r
 	}
@@ -290,16 +299,26 @@ func installInto(
 		r.Foreign = foreign(err)
 	case state == current:
 	case state == older && !update:
-		r.Outdated = true
+		// Told now, while MSFS runs, which the update waits for.
+		r.Outdated, r.Refused = true, refused(installing{community, owners}.check(target))
 	default:
 		r.Changed, r.Err = true, replace(installing{community, owners},
 			target, stamped(content, version, token), version, os.Rename)
+		r.Refused = refused(r.Err)
 	}
 
 	return r
 }
 
-var errNotDir = errors.New("is not a folder")
+// refused is err, of a change, if it is a refusal of a copy run as
+// administrator, see Result.Refused; nil else.
+func refused(err error) error {
+	if errors.Is(err, errUnsafeLink) || errors.Is(err, errUntrusted) {
+		return err
+	}
+
+	return nil
+}
 
 // foreign reports whether err of installed is for a package left alone
 // that isn't this copy's: see Result.Foreign.
@@ -465,7 +484,10 @@ func holds(dir string, content map[string][]byte) bool {
 	}
 
 	for name, want := range content {
-		got, err := readAtMost(filepath.Join(dir, filepath.FromSlash(name)), int64(len(want)))
+		got, err := fileio.ReadFileAtMost(
+			filepath.Join(dir, filepath.FromSlash(name)),
+			int64(len(want)),
+		)
 		if err != nil || !bytes.Equal(got, want) {
 			return false
 		}
@@ -511,7 +533,7 @@ func (inst installing) check(dir string) error {
 }
 
 // checkOne returns why the folder p, below the Community folder, isn't
-// safe to change on the way: it is a link, or another's.
+// safe to change on the way: it is a link, or others may replace it.
 func (inst installing) checkOne(p string) error {
 	link, err := inst.owners.Linked(p)
 
@@ -522,13 +544,13 @@ func (inst installing) checkOne(p string) error {
 		return fmt.Errorf("%s %w", p, errUnsafeLink)
 	}
 
-	ok, err := inst.owners.Trusted(p)
+	others, err := inst.owners.Others(p)
 
 	switch {
 	case err != nil:
-		return fmt.Errorf("owner of %s: %w", p, err)
-	case !ok:
-		return fmt.Errorf("%s %w", p, errUntrusted)
+		return fmt.Errorf("who may replace %s: %w", p, err)
+	case len(others) > 0:
+		return fmt.Errorf("%s %w: %s", p, errUntrusted, strings.Join(others, ", "))
 	}
 
 	return nil
@@ -658,7 +680,7 @@ func setAside(old string) ([]byte, error) {
 
 	file := filepath.Join(old, manifestName)
 
-	man, err := readAtMost(file, maxSmallFile)
+	man, err := fileio.ReadFileAtMost(file, maxSmallFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -706,28 +728,10 @@ func hasPlugins(dir string) bool {
 // Community folder they share.
 const maxSmallFile = 64 << 10
 
-// readAtMost reads the file at p, at most n bytes of it: with more, it
-// returns fileio.ErrTooBig. An error opening it is a *fs.PathError.
-func readAtMost(p string, n int64) ([]byte, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, fmt.Errorf("read: %w", err)
-	}
-
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, n)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", p, err)
-	}
-
-	return b, nil
-}
-
 func readManifest(dir string) (manifest, error) {
 	var man manifest
 
-	b, err := readAtMost(filepath.Join(dir, manifestName), maxSmallFile)
+	b, err := fileio.ReadFileAtMost(filepath.Join(dir, manifestName), maxSmallFile)
 	if err != nil {
 		return man, fmt.Errorf("manifest: %w", err)
 	}

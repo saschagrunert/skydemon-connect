@@ -225,7 +225,7 @@ func backup(path string, orig []byte) error {
 
 	switch {
 	case err == nil && !info.Mode().IsRegular():
-		return fmt.Errorf("%s %w", filepath.Base(bak), errNotFile)
+		return fmt.Errorf("%s %w", filepath.Base(bak), fileio.ErrNotRegular)
 	case errors.Is(err, fs.ErrNotExist):
 		err = fileio.Write(bak, orig)
 		if err != nil {
@@ -239,7 +239,7 @@ func backup(path string, orig []byte) error {
 
 	info, err = os.Stat(prev)
 	if err == nil && !info.Mode().IsRegular() {
-		return fmt.Errorf("%s %w", filepath.Base(prev), errNotFile)
+		return fmt.Errorf("%s %w", filepath.Base(prev), fileio.ErrNotRegular)
 	}
 
 	return fileio.Write(prev, orig)

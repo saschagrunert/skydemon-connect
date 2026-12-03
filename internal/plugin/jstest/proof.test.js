@@ -5,6 +5,7 @@
 
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
+const { createHash } = require("node:crypto");
 const { test } = require("node:test");
 const { load, quietConsole, TOKEN, provenBy } = require("./load.js");
 
@@ -74,6 +75,23 @@ test("sha256: as FIPS 180-2's examples, also over two blocks", () => {
     ]) {
       assert.equal(s.hex(s.sha256(bytes(text))), want, name + ": " + text);
     }
+  }
+});
+
+test("sha256: as node's, at each length about a block's end, also of typed arrays", () => {
+  for (const [name, s] of Object.entries(scripts())) {
+    for (const n of [0, 1, 55, 56, 57, 63, 64, 65, 119, 120, 128, 1000]) {
+      const data = Buffer.alloc(n);
+      for (let i = 0; i < n; i++) {
+        data[i] = (i * 151 + 7) & 0xff;
+      }
+      const want = createHash("sha256").update(data).digest("hex");
+      assert.equal(s.hex(s.sha256([...data])), want, name + ": " + n);
+      assert.equal(s.hex(s.sha256(new Uint8Array(data))), want, name);
+    }
+    // An array of plain numbers, not a typed one.
+    assert.ok(Array.isArray(s.sha256([1, 2, 3])), name);
+    assert.equal(s.hex(new Uint8Array([0, 15, 16, 255])), "000f10ff", name);
   }
 });
 

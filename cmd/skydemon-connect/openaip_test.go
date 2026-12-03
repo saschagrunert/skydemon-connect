@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -173,8 +175,8 @@ func TestNamerOf(t *testing.T) {
 		t.Error("a namer without one")
 	}
 
-	want := &route.Namer{Names: nil, Kept: nil}
-	env.namer = func(*log.Logger) *route.Namer { return want }
+	want := keptNamer("X")
+	env.namer = func(*log.Logger) route.Namer { return want }
 
 	if namerOf(env, testutil.Log(t)) != want {
 		t.Error("not env's namer")
@@ -194,5 +196,54 @@ func TestAirportsOf(t *testing.T) {
 
 	if a := airportsOf(v)(); len(a) != 1 || a[0].Ident != "EDDP" {
 		t.Errorf("airports %+v", a)
+	}
+}
+
+// The routes' namer reads the openAIP key anew once the Settings changed
+// it, without a restart: without a key it names nothing, and the route
+// again after keyRecheck; with one, openAIP's namer names.
+func TestLiveOpenAIP(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	l := testutil.Log(t)
+	made := 0
+	points := []route.Point{{Lat: 50, Lon: 8, Type: "ReportingPoint"}}
+
+	var changes atomic.Uint64
+
+	n := newLiveOpenAIP(func() *openaip.Namer {
+		made++
+
+		return openAIPNamer(dir, env(""), nil, l)
+	}, &changes)
+
+	names, wait := n.Names(t.Context(), t.Context(), points)
+	if names != nil || wait != keyRecheck || n.Kept(points) != nil || n.Near(points) != nil ||
+		made != 1 {
+		t.Errorf("without a key: %v, %v, made %d", names, wait, made)
+	}
+
+	err := os.WriteFile(filepath.Join(dir, openAIPKeyFile), []byte(testOpenAIPKey+"\r\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Saved, but not yet told: as it was.
+	if n.Kept(points) != nil || made != 1 {
+		t.Errorf("not told: made %d", made)
+	}
+
+	changes.Add(1)
+
+	if kept := n.Kept(points); len(kept) != 1 || made != 2 {
+		t.Errorf("with a key: kept %v, made %d", kept, made)
+	}
+
+	// Asked again: not made again.
+	n.Near(points)
+
+	if made != 2 {
+		t.Errorf("made %d times", made)
 	}
 }

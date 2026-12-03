@@ -3,9 +3,6 @@ package tray
 import (
 	"image"
 	"log"
-	"path/filepath"
-	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -31,10 +28,13 @@ const (
 	wmDpiChanged    = 0x02E0
 	wmLButtonUp     = 0x0202
 	wmRButtonUp     = 0x0205
-	wmApp           = 0x8000
-	wmTray          = wmApp + 1
-	wmNote          = wmApp + 2
-	loWordMask      = 0xFFFF
+	// ninBalloonUserClick (NIN_BALLOONUSERCLICK) comes, as the icon's
+	// callback, once a balloon was clicked.
+	ninBalloonUserClick = 0x0405
+	wmApp               = 0x8000
+	wmTray              = wmApp + 1
+	wmNote              = wmApp + 2
+	loWordMask          = 0xFFFF
 )
 
 // Shell_NotifyIcon's operations, the parts of notifyIcon that count for
@@ -102,8 +102,10 @@ type popups interface {
 	menu(items, settings, updates []menuItem) int
 	endMenu()
 	// box shows text in a box the tray window owns, an error with isErr,
-	// until it is closed.
+	// until it is closed; confirm asks text in one, with Yes and No, and
+	// reports whether Yes was clicked.
 	box(text string, isErr bool)
+	confirm(text string) bool
 	// input asks for a text in a box the tray window owns, and returns it
 	// and whether OK took it.
 	input(a *Ask) (string, bool, error)
@@ -121,25 +123,13 @@ type Options struct {
 	Version string
 	// LogPath is opened by "Open log".
 	LogPath string
-	// ExePath is written to exe.xml by "Start with MSFS".
-	ExePath string
-	// OptionsSaved reports whether the settings hold the options this
-	// copy was started with, which Start with MSFS saves, see SaveOptions:
-	// until they do, an entry of ours counts as set up differently. Nil:
-	// they do.
-	OptionsSaved func() bool
-	// SaveOptions, called as Start with MSFS adds its entry, with -auto
-	// alone, saves the options this copy was started with, and those of
-	// the entries it replaces, given as their command lines, as settings,
-	// so that every start uses them. It returns what it did, for the
-	// balloon; on an error, exe.xml is left as it is. Nil saves none.
-	SaveOptions func(entries []string) (SavedOptions, error)
-	// OptionsMoved, if set, is called with true once Start with MSFS,
-	// after SaveOptions, added its entry to every exe.xml the menu counts,
-	// see exexml.Installs.State: the options of the entries it replaced
-	// are the settings' from MSFS's next start on; with false once it
-	// removed its entry from any.
-	OptionsMoved func(moved bool)
+	// MSFSStart, if set, is what "Start with MSFS" shows, asked each
+	// time the menu opens, and for the welcome. Nil, without the exe's own
+	// path to write to exe.xml, greys it out.
+	MSFSStart func() MSFSStart
+	// ToggleMSFS, called by "Start with MSFS", adds this copy's entry to
+	// the exe.xml files, or removes it, and returns what to tell.
+	ToggleMSFS func() Toggled
 	// Settings, if set, are the items of the Settings submenu, asked for
 	// each time the menu opens.
 	Settings func() []Setting
@@ -147,6 +137,10 @@ type Options struct {
 	// each, e.g. "UDP: 127.0.0.1, 192.168.1.255" (the default port left
 	// out) or "NMEA: COM11 at 115200 baud".
 	Destinations func() []string
+	// RouteStatus, if set, returns the menu lines below Destinations of
+	// the route handed out and the GTN's files, e.g. "Route: EDDP-EDAC",
+	// asked each time the menu opens: each at most MaxMenuLine bytes.
+	RouteStatus func() []string
 	// VATSIM, called by "File on VATSIM…", opens VATSIM's flight plan form
 	// filled in with the newest route in the background, and hands what to
 	// tell instead to report, from any goroutine: it must not block, as the
@@ -164,9 +158,10 @@ type Options struct {
 	Import func(report func(text string, isErr bool))
 	// MSFSPlan, called by "Save route for MSFS", saves the newest route as
 	// a flight plan for MSFS's World Map in the background, and hands what
-	// to tell, also on success, to report as VATSIM does. Nil, with
-	// -no-route, greys the item out.
-	MSFSPlan func(report func(text string, isErr bool))
+	// to tell to report as VATSIM does, or, once saved, to saved, with the
+	// folder: the box then offers to open it. Nil, with -no-route, greys
+	// the item out.
+	MSFSPlan func(report func(text string, isErr bool), saved func(text, folder string))
 	// SessionEnd, if set, is called when Windows ends the session (logoff,
 	// shutdown): the process may be ended as soon as the tray handled
 	// that, so stop the work there; Run returns too, if there is time.
@@ -197,16 +192,24 @@ type Options struct {
 	// for nothing, e.g. the GTN's flight plan made by another user of the
 	// PC, which a warning balloon then shows, as Notice does.
 	Warning func() string
+	// Saved, if set, is asked once a second for a file the app saved, nil
+	// for none, e.g. the EFB app's Create SkyDemon aircraft's, which a
+	// balloon then tells, as Notice does: a click on it shows the file.
+	Saved func() *Saved
 	// UpdateDue, if set, is asked once a second while no box or menu is
 	// open: true quits the tray, as Quit does, to install an update.
 	UpdateDue func() bool
 	// Started, if set, is called once the tray's window is made, before
 	// the welcome: the app runs.
 	Started func()
-	// msfs are the exe.xml files "Start with MSFS" edits, set by tests;
-	// nil finds them each time, so that an MSFS installed meanwhile is
-	// seen.
-	msfs exexml.Installs
+}
+
+// Saved is a file the app saved, see Options.Saved: a balloon tells it,
+// by Title and Text, and a click on it calls Show, e.g. to show the file
+// in Explorer, whose error a box tells.
+type Saved struct {
+	Title, Text string
+	Show        func() error
 }
 
 // tray is the tray's state, kept on the tray's thread but for what report
@@ -251,6 +254,9 @@ type tray struct {
 	// problemShown is the problem whose balloon was shown last, "" when
 	// the last was another's; it is taken back once the problem is over.
 	problemShown string
+	// clicked is what a click on the balloon shown last does, nil for
+	// nothing: see Saved.
+	clicked func() error
 	// shownAt is when the last balloon was shown. restartDue: the plugin
 	// was installed while MSFS ran, and the balloon saying to restart
 	// MSFS waits for the others, see sayRestart.
@@ -275,15 +281,6 @@ type tray struct {
 // newTray is the tray of opts, whose Win32 calls u makes.
 func newTray(opts *Options, u ui) *tray {
 	return &tray{opts: *opts, ui: u, icons: map[feed.Kind]uintptr{}, notes: make(chan note, 1)}
-}
-
-// installs returns the exe.xml files to edit.
-func (t *tray) installs() exexml.Installs {
-	if t.opts.msfs != nil {
-		return t.opts.msfs
-	}
-
-	return exexml.Find()
 }
 
 // greet shows what the updates tell, e.g. of the update just installed,
@@ -366,17 +363,28 @@ func (t *tray) owned(text string, isErr bool) {
 // the next out; one while another waits is dropped, and one the window
 // couldn't be told of is taken back. All are only logged.
 func (t *tray) report(text string, isErr bool) {
+	t.reportNote(note{text: text, isErr: isErr, folder: ""})
+}
+
+// reportSaved reports text, which tells of a file saved in folder, as
+// report does: the box offers to open folder.
+func (t *tray) reportSaved(text, folder string) {
+	t.reportNote(note{text: text, isErr: false, folder: folder})
+}
+
+// reportNote is report of n.
+func (t *tray) reportNote(n note) {
 	hwnd := t.window.Load()
 	if hwnd == 0 {
-		t.opts.Log.Printf("tray: not shown, the tray is closed: %s", text)
+		t.opts.Log.Printf("tray: not shown, the tray is closed: %s", n.text)
 
 		return
 	}
 
 	select {
-	case t.notes <- note{text: text, isErr: isErr}:
+	case t.notes <- n:
 	default:
-		t.opts.Log.Printf("tray: not shown, another note waits: %s", text)
+		t.opts.Log.Printf("tray: not shown, another note waits: %s", n.text)
 
 		return
 	}
@@ -416,8 +424,31 @@ func (t *tray) showNote() {
 	}
 }
 
-// show shows n in a box.
-func (t *tray) show(n note) { t.owned(n.text, n.isErr) }
+// show shows n in a box, one that offers to open its folder, if it has
+// one.
+func (t *tray) show(n note) {
+	if n.folder == "" {
+		t.owned(n.text, n.isErr)
+
+		return
+	}
+
+	t.modal = true
+	yes := t.ui.confirm(n.text + "\n\n" + openFolderText)
+	t.modal = false
+
+	if yes && !t.quitting {
+		err := t.ui.open(n.folder)
+		if err != nil {
+			t.opts.Log.Printf("tray: open folder %s: %v", n.folder, err)
+			t.owned("Could not open the folder "+n.folder+".", true)
+
+			return
+		}
+	}
+
+	t.showHeld()
+}
 
 // showHeld shows the note held while a box or the menu was open, if
 // any, once none is; quitting, it only logs it.
@@ -589,6 +620,7 @@ type balloonText struct {
 // that fails with the icon there is kept too, for refresh to try again.
 func (t *tray) balloon(title, text string, flags uint32) {
 	t.nid.infoFlags, t.nid.infoTitle, t.nid.info = flags, title, text
+	t.clicked = nil
 
 	b := balloonText{title: title, text: text, flags: flags}
 
@@ -663,12 +695,16 @@ func (t *tray) showMenu() {
 	state := &menuState{
 		version:  t.opts.Version,
 		status:   t.opts.Feed.Status().String(),
-		canStart: filepath.IsAbs(t.opts.ExePath),
+		canStart: t.opts.MSFSStart != nil,
 		hasLog:   t.opts.LogPath != "",
 	}
 
 	if t.opts.Destinations != nil {
 		state.destinations = t.opts.Destinations()
+	}
+
+	if t.opts.RouteStatus != nil {
+		state.routeStatus = t.opts.RouteStatus()
 	}
 
 	if t.opts.VATSIM == nil {
@@ -686,9 +722,8 @@ func (t *tray) showMenu() {
 	}
 
 	if state.canStart {
-		installs := t.installs()
-		state.msfsFound = len(installs) > 0
-		state.msfs = t.startState(installs)
+		start := t.opts.MSFSStart()
+		state.msfsFound, state.msfs = start.Found, start.State
 	}
 
 	t.settings, t.updates = nil, nil
@@ -748,13 +783,6 @@ func (t *tray) subMenuCommand(cmd int) {
 	} else if s := itemOf(t.updates, cmd, idUpdates); s != nil {
 		t.changeSetting(s, updatesTitle)
 	}
-}
-
-// startState is what Start with MSFS shows for installs, see startState.
-func (t *tray) startState(installs exexml.Installs) exexml.State {
-	saved := t.opts.OptionsSaved == nil || t.opts.OptionsSaved()
-
-	return startState(installs.State(t.opts.ExePath, nil), saved)
 }
 
 // changeSetting changes s, asking for its text first if it asks, and
@@ -850,119 +878,25 @@ func (t *tray) importFromSimBrief() {
 // Map, in the background.
 func (t *tray) saveForMSFS() {
 	if t.opts.MSFSPlan != nil {
-		t.opts.MSFSPlan(t.report)
+		t.opts.MSFSPlan(t.report, t.reportSaved)
 	}
 }
 
+// toggleMSFS is a click on Start with MSFS: it tells what ToggleMSFS
+// did, in a balloon, or why it couldn't in a box.
 func (t *tray) toggleMSFS() {
-	// A click removes this copy's own entry, and replaces any other, e.g.
-	// for a moved exe, other options or one disabled by hand, with this
-	// copy's, with -auto alone: the options, this copy's and the old
-	// entry's, go into the settings first.
-	installs := t.installs()
-	enable := t.startState(installs) != exexml.Ours
-
-	var saved SavedOptions
-
-	if enable && t.opts.SaveOptions != nil {
-		var err error
-
-		saved, err = t.opts.SaveOptions(installs.Options())
-		if err != nil {
-			t.opts.Log.Printf("tray: start with MSFS: %v", err)
-			t.owned("Couldn't save the options as settings, so MSFS's list of programs "+
-				"is left as it is:\n\n"+err.Error(), true)
-
-			return
-		}
+	if t.opts.ToggleMSFS == nil {
+		return
 	}
 
-	done, err := installs.Set(enable, t.opts.ExePath, nil)
-
-	switch {
-	case err != nil && len(done) == 0:
-		t.opts.Log.Printf("tray: exe.xml: %v", err)
-		t.owned("Couldn't change the list of programs MSFS starts (its exe.xml):\n\n"+
-			err.Error(), true)
-
-		return
-	case err != nil:
-		t.setPartly(enable, installs, done, saved, err)
+	told := t.opts.ToggleMSFS()
+	if told.Title == "" {
+		t.owned(told.Text, true)
 
 		return
 	}
 
-	t.opts.Log.Printf("tray: start with MSFS: %v (%s -auto)", enable, t.opts.ExePath)
-	t.optionsMoved(enable)
-
-	if enable {
-		t.balloon(addedTitle, addedMessage(saved), niifInfo)
-	} else {
-		t.balloon(removedTitle, removedText, niifInfo)
-	}
-}
-
-// optionsMoved tells OptionsMoved, if set, whether the entry is replaced,
-// moved, or removed.
-func (t *tray) optionsMoved(moved bool) {
-	if t.opts.OptionsMoved != nil {
-		t.opts.OptionsMoved(moved)
-	}
-}
-
-// setPartly tells that Start with MSFS, with enable, changed the exe.xml
-// files done of installs, but not the others, with err, in a box, and
-// logs it. Some files changed, which the next menu shows: the box says
-// which, and, as no balloon does, what became of the options. Added to
-// all the files the menu counts, it ticks Start with MSFS, and the
-// options count as moved.
-func (t *tray) setPartly(
-	enable bool,
-	installs exexml.Installs,
-	done []string,
-	saved SavedOptions,
-	err error,
-) {
-	failed := slices.DeleteFunc(slices.Clone(installs), func(p string) bool {
-		return slices.Contains(done, p)
-	})
-
-	t.opts.Log.Printf("tray: start with MSFS: %v for %s (%s -auto); not for %s: %v",
-		enable, strings.Join(done, ", "), t.opts.ExePath, strings.Join(failed, ", "), err)
-
-	t.optionsMoved(enable && t.startState(installs) == exexml.Ours)
-
-	text := partlyText(enable, done, failed) + ":\n\n" + err.Error()
-
-	// The files left as they are still hold their old entries.
-	if s := partlySaved(saved, len(failed.Options()) == 0); s != "" {
-		text += "\n\n" + s
-	}
-
-	t.owned(text, true)
-}
-
-// partlyText says that Start with MSFS added, with enable, or removed its
-// entry in the exe.xml files done, but couldn't change those failed:
-// whether those start the app is unknown, e.g. one that never had the
-// entry, or one with an older version's.
-func partlyText(enable bool, done, failed []string) string {
-	names := func(paths []string) string {
-		out := make([]string, len(paths))
-		for i, p := range paths {
-			out[i] = exexml.Name(p)
-		}
-
-		return strings.Join(out, " and ")
-	}
-
-	couldnt := "the exe.xml of " + names(failed) + " couldn't be changed"
-
-	if enable {
-		return "SkyDemonConnect starts with " + names(done) + " now, but " + couldnt
-	}
-
-	return "SkyDemonConnect no longer starts with " + names(done) + ", but " + couldnt
+	t.balloon(told.Title, told.Text, niifInfo)
 }
 
 // explorerRestarted adds the icon again, drawn anew: Explorer restarted,
@@ -1005,6 +939,25 @@ func (t *tray) trayClick(lparam uintptr) {
 	switch lparam & loWordMask {
 	case wmLButtonUp, wmRButtonUp:
 		t.showMenu()
+	case ninBalloonUserClick:
+		t.balloonClicked()
+	}
+}
+
+// balloonClicked does what a click on the balloon shown last does, if
+// anything, see Saved, once; a failure is told in a box.
+func (t *tray) balloonClicked() {
+	clicked := t.clicked
+	if clicked == nil {
+		return
+	}
+
+	t.clicked = nil
+
+	err := clicked()
+	if err != nil {
+		t.opts.Log.Printf("tray: balloon click: %v", err)
+		t.owned(win.Sentence(err), true)
 	}
 }
 
@@ -1022,7 +975,8 @@ func (t *tray) tick() {
 		t.refresh()
 
 		if t.shownAt.Equal(before) && time.Since(t.shownAt) >= balloonGap {
-			_ = t.sayRestart() || t.sayWarning() || t.sayNotice() || t.sayRoutesProblem()
+			_ = t.sayRestart() || t.sayWarning() || t.saySaved() || t.sayNotice() ||
+				t.sayRoutesProblem()
 		}
 
 		t.installDue()
@@ -1096,6 +1050,25 @@ func (t *tray) sayWarning() bool {
 	return true
 }
 
+// saySaved tells of a file the app saved, if Saved has one, in a balloon
+// whose click shows it, while none waits for the icon; it waits
+// meanwhile. It reports whether it showed one.
+func (t *tray) saySaved() bool {
+	if t.pending != nil || t.opts.Saved == nil {
+		return false
+	}
+
+	saved := t.opts.Saved()
+	if saved == nil {
+		return false
+	}
+
+	t.balloon(saved.Title, saved.Text, niifInfo)
+	t.clicked = saved.Show
+
+	return true
+}
+
 // installDue quits the tray to install an update, once it is due, while
 // no box or menu is open: what one shows, or is typed in it, would go.
 func (t *tray) installDue() {
@@ -1113,7 +1086,7 @@ func (t *tray) installDue() {
 // right after would replace.
 func (t *tray) welcome() string {
 	text := welcomeText
-	if filepath.IsAbs(t.opts.ExePath) && t.startState(t.installs()) == exexml.Ours {
+	if t.opts.MSFSStart != nil && t.opts.MSFSStart().State == exexml.Ours {
 		text = welcomeStartsText
 	}
 

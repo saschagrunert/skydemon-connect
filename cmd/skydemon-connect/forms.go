@@ -84,14 +84,26 @@ func newForms(cache string, l *log.Logger) *forms {
 	}
 }
 
-// setServer hands over the route server, before it serves.
-func (f *forms) setServer(s *routeserver.Server) {
-	s.SetForms(f.currentAirports, f.open)
+// configure has the route server of cfg open the forms through f, see
+// setServer.
+func (f *forms) configure(cfg *routeserver.Config) {
+	cfg.Airports, cfg.Open = f.currentAirports, f.open
+}
 
+// setServer hands over the route server, configured, before it serves.
+func (f *forms) setServer(s *routeserver.Server) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.srv = s
+}
+
+// current is the route server, nil before it runs.
+func (f *forms) current() *routeserver.Server {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.srv
 }
 
 // noServer notes that the route server won't run.

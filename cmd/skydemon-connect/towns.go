@@ -10,6 +10,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/geonames"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
 
 const (
@@ -34,8 +35,8 @@ func placesPath() string {
 // townNames name the routes' towns from GeoNames: local as each route is
 // read, namer once the places of the towns' countries came.
 type townNames struct {
-	local func([]route.Point) []route.Name
-	namer *route.Namer
+	local routeserver.LocalNamer
+	namer route.Namer
 }
 
 // townNamer names the routes' towns from the places at path, and from
@@ -79,5 +80,5 @@ func townNamer(path, dir, base string, l *log.Logger) *townNames {
 
 	n := geonames.NewNamer(p, geonames.New(base, userAgent()), kept, l)
 
-	return &townNames{local: n.Local, namer: &route.Namer{Names: n.Names, Kept: n.Kept, Near: nil}}
+	return &townNames{local: n, namer: n}
 }

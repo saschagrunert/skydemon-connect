@@ -82,28 +82,35 @@ const (
 	FromSim = "sim"
 )
 
-// NearM is how far a Namer's Near looks for the nearest item.
+// NearM is how far a Nearer looks for the nearest item.
 const NearM = 5000
 
 // Namer names a route's points, one Name for each, empty for a point it
-// has no name for.
-type Namer struct {
+// has no name for. One that is a Keeper or a Nearer too names them at
+// once from what it holds, or tells of those left without.
+type Namer interface {
 	// Names names them, and says how long to wait before naming them
 	// again: 0 once it named all it can, more when it couldn't ask for
 	// all, e.g. offline. It may take long, e.g. asking a server: it
 	// should give up once app, the server's, is done, and start nothing
 	// new once ctx, the route's, is, which a newer route ends; what it
 	// started, e.g. a fetch the newer one likely needs too, may end.
-	Names func(app, ctx context.Context, points []Point) ([]Name, time.Duration)
-	// Kept names them from what it holds only, at once, e.g. from a
-	// cache on disk: a new route is served with these, if any.
-	Kept func(points []Point) []Name
-	// Near tells, for each of points, the nearest item it holds of those
-	// it could name the point by, within NearM, e.g. `nearest
-	// openAIP reporting point "ECHO" 640 m away`, or that there is none:
-	// for the log of the points left without a name, to tune the radii
-	// by. "" for a point it doesn't look up; nil for no such log.
-	Near func(points []Point) []string
+	Names(app, ctx context.Context, points []Point) ([]Name, time.Duration)
+}
+
+// Keeper is a Namer that names them from what it holds only, at once,
+// e.g. from a cache on disk: a new route is served with these, if any.
+type Keeper interface {
+	Kept(points []Point) []Name
+}
+
+// Nearer is a Namer that tells, for each of points, the nearest item it
+// holds of those it could name the point by, within NearM, e.g. `nearest
+// openAIP reporting point "ECHO" 640 m away`, or that there is none: for
+// the log of the points left without a name, to tune the radii by. ""
+// for a point it doesn't look up.
+type Nearer interface {
+	Near(points []Point) []string
 }
 
 // Aircraft is the aircraft a route is planned for, as named in SkyDemon.

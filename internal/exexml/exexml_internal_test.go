@@ -14,6 +14,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -1027,7 +1028,7 @@ func TestBackupPrevNotAFile(t *testing.T) {
 	}
 
 	err = backup(path, []byte(sample))
-	if !errors.Is(err, errNotFile) {
+	if !errors.Is(err, fileio.ErrNotRegular) {
 		t.Errorf("backup over a directory: %v", err)
 	}
 }
@@ -1124,7 +1125,7 @@ func TestSetRetryAfterPartialFailure(t *testing.T) {
 	}
 
 	done, err := installs.Set(true, exe, nil)
-	if !errors.Is(err, errNotFile) || !strings.Contains(err.Error(), steam) ||
+	if !errors.Is(err, fileio.ErrNotRegular) || !strings.Contains(err.Error(), steam) ||
 		!slices.Equal(done, []string{store}) {
 		t.Fatalf("Set with Steam's backup a folder: done %q, %v", done, err)
 	}

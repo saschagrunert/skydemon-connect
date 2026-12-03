@@ -263,7 +263,7 @@ func (n *Namer) Names(
 // aid or one of no type, the item of the countries' items kept nearest to
 // it within route.NearM that the point could be, e.g. `nearest openAIP
 // reporting point "ECHO" 640 m away`, or that there is none, see
-// route.Namer.Near; "" for any other, and for all without the sim's
+// route.Nearer; "" for any other, and for all without the sim's
 // airports. It asks openAIP nothing.
 func (n *Namer) Near(points []route.Point) []string {
 	out := make([]string, len(points))

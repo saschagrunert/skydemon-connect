@@ -40,7 +40,10 @@ release, so please check with the latest one.
   username or pilot ID to SimBrief, as the import does, to fetch your
   latest plan for its aircraft's equipment; the aircraft itself goes
   nowhere. Any MSFS package can ask as the EFB app does: one aircraft is
-  made at a time, one every 2 seconds and 30 an hour at most. See
+  made at a time, one every 2 seconds and 30 an hour at most. Its answer
+  names the folders relative to Documents, e.g.
+  `Documents\SkyDemonConnect\Aircraft`, also in an error, not by a full
+  path, which holds your user name. See
   [Create SkyDemon aircraft](docs/routes.md#create-skydemon-aircraft).
 - It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
   with `-auto` alone, and installs its package in MSFS 2024's Community
@@ -63,10 +66,15 @@ release, so please check with the latest one.
   can read. When it runs as administrator, e.g. started by MSFS run as
   administrator, or can't tell whether it does, it writes there only if,
   checked before each write, no folder on the way is a link, such as a
-  junction, and the folders below `%PROGRAMDATA%` belong to
-  Administrators, SYSTEM or you, so that another user can't lead the file
-  elsewhere. A folder whose permissions let other users change it could
-  still be swapped between that check and the write. Another user may
+  junction, and no other user may replace or delete the folders below
+  `%PROGRAMDATA%`, or what is in them, by their owner or their
+  permissions, e.g. one an administrator made that lets Users modify it,
+  so that another user can't swap one for a link that leads the file
+  elsewhere. Adding files and folders, which every user may in the
+  folders made in `%PROGRAMDATA%`, isn't counted, but it is enough to
+  make an empty folder a link: so it also holds the folder open while it
+  writes there, which refuses one that is a link and keeps it from being
+  swapped meanwhile. Another user may
   also put a `SKYDEMON.gfp` or `SKYDEMONP.gfp` of their own there first,
   which a copy not run as administrator can't replace, and which it
   doesn't delete, so that the GTN loads their route: the tray then warns
@@ -79,18 +87,26 @@ release, so please check with the latest one.
 - Run as administrator, or when it can't tell whether it does, it
   installs or replaces its package in a Community folder only if,
   checked before each change, no folder below the Community folder on
-  the way is a link, such as a junction, and each belongs to
-  Administrators, SYSTEM or you. Other users of the PC may change a
-  Community folder they share, e.g. one directly under `D:\`, and could
-  otherwise lead the install elsewhere. The Community folder itself may
-  be a link, e.g. to another drive. Each file is written as a new one,
-  never through a file or link already there, and it reads at most
-  64 KiB of a package's manifest or stamp. A folder whose permissions let
-  other users change it could still be swapped between that check and
-  the change.
+  the way is a link, such as a junction, and no other user may replace
+  or delete any of them, or what is in them, by their owner or their
+  permissions. Other users of the PC may modify a Community folder they
+  share, e.g. one directly under `D:\`, which the folders made in it
+  inherit, and could otherwise lead the install elsewhere: a copy run as
+  administrator then leaves the package as it is, and says so in the
+  tray: a copy you start yourself updates it. The Community folder
+  itself may be a link, e.g. to another drive. Each file is written as a
+  new one, never through a file or link already there, and it reads at
+  most 64 KiB of a package's manifest or stamp. A user who may only add
+  files or folders to one of them could still put a link there of a name
+  it is about to make, between that check and the change.
 - Run as administrator, it loads `SimConnect.dll` only if no other user
   of the PC may change it or its folder, e.g. by an access inherited from
-  `C:\`.
+  `C:\`. Should other users be able to change the exe or its folder, e.g.
+  to put an exe of their own there for MSFS run as administrator to
+  start, a copy run as administrator also turns its updates off for that
+  run, writes its log only to `%LOCALAPPDATA%\SkyDemonConnect`, not
+  through a link they could put next to the exe, and says so; **Start
+  with MSFS** warns when ticked in such a folder.
 - Unless **Updates** is off, it downloads and installs its own updates
   from GitHub, see [Updates](#updates).
 
@@ -104,12 +120,14 @@ browser when asked. The plan is in the page's link: opening it sends the
 plan, e.g. the route, the callsign, the aerodromes and the off-block
 time, to the site opened, VATSIM or SimBrief (Navigraph's). Nothing is
 filed or planned until you do it there, logged in to VATSIM or signed in
-to your own SimBrief account. The EFB app's POST to `/aircraft`, the only
-request with a body, of at most 32 KiB, which must come within 5
-seconds, makes an aircraft of the sim's values it sends: each number is
-checked to be finite and within bounds, the counts of tanks and seats
-too, and the names are cleaned for the file and its name, and cut where
-too long.
+to your own SimBrief account. With SkyDemon routes off, it still listens
+there, with the same checks, but answers each request of the plugin and
+the EFB app only that the routes are off, and serves nothing else. The
+EFB app's POST to `/aircraft`, the only request with a body, of at most
+32 KiB, which must come within 5 seconds, makes an aircraft of the sim's
+values it sends: each number is checked to be finite and within bounds,
+the counts of tanks and seats too, and the names are cleaned for the
+file and its name, and cut where too long.
 
 The route plugin of your G1000, G3000 and G3X Touch and the EFB app take
 routes, fuel and payload only from SkyDemonConnect: it installs its
@@ -188,7 +206,7 @@ the newest build of main, without a token, sending only
 It installs the zip only if all of this holds:
 
 - `SHA256SUMS.sig` is an Ed25519 signature of the exact bytes of
-  `SHA256SUMS`, checked before anything in it is trusted, against the
+  `SHA256SUMS`, checked before anything in it is read, against the
   public keys built into the app: on the Releases channel the stable key
   and its next, which is to replace it, on the Unstable channel those or
   the unstable key. A release without the signature isn't installed until
@@ -207,7 +225,14 @@ anything else the check finds removes it. The update replaces only the
 files the zip holds, in the exe's folder, and removes only files of the
 version before that the update before noted in its journal and the new
 zip lacks; it keeps the old ones until the new version runs, and puts
-them back if it doesn't.
+them back if it doesn't. Right before the swap, each file extracted is
+read again and must still have the SHA-256 it was extracted with, of the
+zip checked; otherwise nothing is swapped. The staging folder next to
+the exe is held open while files are extracted into it, moved out of it
+or deleted in it, so that it can't be swapped for a link, such as a
+junction, meanwhile; one that is a link is removed, the link only. No
+file of the update, nor one its journal names, is moved or deleted
+through a folder in the exe's that is a link.
 
 - **The network**: everything goes over HTTPS, following redirects only
   to GitHub's own download hosts, and only of the size GitHub gives and a

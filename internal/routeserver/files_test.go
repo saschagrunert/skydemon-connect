@@ -30,7 +30,9 @@ func TestRouteReplaced(t *testing.T) {
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", mod)
 		path := copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", mod.Add(time.Minute))
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
+		s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
+		routeserver.SetNow(s, pastFiles)
+
 		ask := func() *httptest.ResponseRecorder {
 			return get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
 		}
@@ -104,7 +106,9 @@ func TestRouteGone(t *testing.T) {
 		mod := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
 		leipzig := copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", mod)
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
+		s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
+		routeserver.SetNow(s, pastFiles)
+
 		ask := func() *httptest.ResponseRecorder {
 			return get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
 		}
@@ -167,18 +171,15 @@ func newHanger() *hanger {
 }
 
 func (h *hanger) namer() routeserver.LocalNamer {
-	return routeserver.LocalNamer{
-		Names: func(points []route.Point) []route.Name {
-			if h.armed.Load() {
-				h.hung <- struct{}{}
+	return funcLocal(func(points []route.Point) []route.Name {
+		if h.armed.Load() {
+			h.hung <- struct{}{}
 
-				<-h.release
-			}
+			<-h.release
+		}
 
-			return make([]route.Name, len(points))
-		},
-		State: nil,
-	}
+		return make([]route.Name, len(points))
+	})
 }
 
 // let disarms h and lets the names that hang go.
@@ -248,10 +249,11 @@ func TestReadHangs(t *testing.T) {
 
 		h := newHanger()
 		l, out := testutil.Logger()
-		s := routeserver.New(dir, plugin, l)
+		s := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: l, Locals: []routeserver.LocalNamer{h.namer()},
+		})
 		ms := time.Millisecond
 		routeserver.SetLookTimes(s, 100*ms, 100*ms, 200*ms)
-		s.SetLocalNamer(h.namer())
 
 		before := answered(t, "before", askAsync(t, s))
 
@@ -303,9 +305,15 @@ func TestLookWaitsForRunning(t *testing.T) {
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
 
 		h := newHanger()
-		s := routeserver.New(dir, plugin, testutil.Log(t))
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    testutil.Log(t),
+				Locals: []routeserver.LocalNamer{h.namer()},
+			},
+		)
 		routeserver.SetLookTimes(s, 5*time.Second, 5*time.Second, time.Minute)
-		s.SetLocalNamer(h.namer())
 
 		answered(t, "before", askAsync(t, s))
 
@@ -348,9 +356,15 @@ func TestFirstLook(t *testing.T) {
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
 
 		h := newHanger()
-		s := routeserver.New(dir, plugin, testutil.Log(t))
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    testutil.Log(t),
+				Locals: []routeserver.LocalNamer{h.namer()},
+			},
+		)
 		routeserver.SetLookTimes(s, 50*time.Millisecond, time.Second, time.Minute)
-		s.SetLocalNamer(h.namer())
 		h.armed.Store(true)
 
 		start := time.Now()

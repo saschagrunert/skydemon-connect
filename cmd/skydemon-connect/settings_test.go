@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
@@ -736,8 +737,12 @@ func TestSettingsFolderUnchecked(t *testing.T) {
 		t.Errorf("long, unchecked: %q", msg)
 	}
 
-	unchecked, err := checkFolder(offline, func(string) error { return errNotFolder }, time.Hour)
-	if unchecked || !errors.Is(err, errNotFolder) {
+	unchecked, err := checkFolder(
+		offline,
+		func(string) error { return fileio.ErrNotDir },
+		time.Hour,
+	)
+	if unchecked || !errors.Is(err, fileio.ErrNotDir) {
 		t.Errorf("answered: unchecked %v, %v", unchecked, err)
 	}
 }
@@ -773,8 +778,18 @@ func TestSettingsFiles(t *testing.T) {
 	}
 
 	msg := change(t, s.liveSettings, "openAIP key", key)
-	if strings.Contains(msg, key[:keyHidden]) || !strings.Contains(msg, "ending in 4f2a") {
+	if strings.Contains(msg, key[:keyHidden]) || !strings.Contains(msg, "ending in 4f2a") ||
+		!strings.Contains(msg, restartText) {
 		t.Errorf("key told as %q", msg)
+	}
+
+	// With the routes, it applies at once: they read it anew.
+	changes := 0
+	s.keyChanged = func() { changes++ }
+
+	msg = change(t, s.liveSettings, "openAIP key", key)
+	if changes != 1 || strings.Contains(msg, restartText) {
+		t.Errorf("live: %d changes, told %q", changes, msg)
 	}
 
 	box := item(t, s.liveSettings, "openAIP key").Ask
@@ -787,7 +802,11 @@ func TestSettingsFiles(t *testing.T) {
 		t.Errorf("key %q from %s: %v", got, from, err)
 	}
 
-	change(t, s.liveSettings, "openAIP key", "")
+	if msg := change(t, s.liveSettings, "openAIP key", ""); changes != 2 ||
+		msg != "openAIP key removed." {
+		t.Errorf("removed: %d changes, told %q", changes, msg)
+	}
+
 	change(t, s.liveSettings, "SimBrief user", "")
 
 	if s.file(t, openAIPKeyFile) != "" || s.file(t, simbriefUserFile) != "" {

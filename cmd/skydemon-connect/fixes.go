@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 )
 
@@ -28,7 +27,7 @@ func fixesFolder() string {
 // fixesNamer names the routes' points by the sim's waypoints, VORs and
 // NDBs in store, waiting for them while msfs says MSFS is connected; nil
 // without store.
-func fixesNamer(store *simfixes.Store, msfs func() bool, l *log.Logger) *route.Namer {
+func fixesNamer(store *simfixes.Store, msfs func() bool, l *log.Logger) *simfixes.Namer {
 	if store == nil {
 		return nil
 	}
@@ -36,15 +35,22 @@ func fixesNamer(store *simfixes.Store, msfs func() bool, l *log.Logger) *route.N
 	l.Printf("route: names from the sim's waypoints, VORs and NDBs on, as MSFS gives them " +
 		"once a session")
 
-	n := simfixes.NewNamer(store, msfs, l)
+	return simfixes.NewNamer(store, msfs, l)
+}
 
-	return &route.Namer{Names: n.Names, Kept: n.Kept, Near: n.Near}
+// sessionFixes are the sim's list of fixes of a kind, and the session
+// they came in, see simfixes.Store.Session.
+type sessionFixes struct {
+	session int
+	fixes   []simfixes.Fix
 }
 
 // sendFixes returns what hands the sim's lists of fixes to store, each
 // kind's on its own, see newest: SimConnect's handlers must not block,
 // and Set sorts a whole world's waypoints; and what tells it that their
-// session ended, see simfixes.Store.Ended. Nil and nil without store.
+// session ended, see simfixes.Store.Ended. Each list goes with the
+// session it came in, so that one handed over after its session ended
+// doesn't count as the next one's. Nil and nil without store.
 func sendFixes(
 	ctx context.Context, work *sync.WaitGroup, store *simfixes.Store,
 ) (func(simfixes.Kind, []simfixes.Fix), func()) {
@@ -52,15 +58,17 @@ func sendFixes(
 		return nil, nil
 	}
 
-	var sends [simfixes.Kinds]func([]simfixes.Fix)
+	var sends [simfixes.Kinds]func(sessionFixes)
 
 	for kind := range simfixes.Kinds {
-		sends[kind] = newest(ctx, work, func(fixes []simfixes.Fix) { store.Set(kind, fixes) })
+		sends[kind] = newest(ctx, work, func(got sessionFixes) {
+			store.SetFor(got.session, kind, got.fixes)
+		})
 	}
 
 	return func(kind simfixes.Kind, fixes []simfixes.Fix) {
 		if kind < simfixes.Kinds {
-			sends[kind](fixes)
+			sends[kind](sessionFixes{session: store.Session(), fixes: fixes})
 		}
 	}, store.Ended
 }

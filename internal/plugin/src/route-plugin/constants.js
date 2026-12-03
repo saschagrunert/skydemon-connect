@@ -22,20 +22,22 @@
   // which may go on after LOAD_MS, this long at most: should it never be,
   // the loads don't stop for good.
   const LOADER_MS = 180000;
-  // Failed connections are costly for the sim's browser engine: ask less
-  // often while SkyDemonConnect isn't running, from DOWN_POLLS failed
-  // requests in a row on, when the MFD says so too.
-  const RETRY_MS = 30000;
-  const DOWN_POLLS = 3;
-  // What the MFD says once SkyDemonConnect answers again after that.
+  // What the MFD says once SkyDemonConnect answers again after it was
+  // down, see DOWN_POLLS.
   const BACK_TEXT = "SkyDemonConnect is back: SkyDemon routes load again";
   // How long the flight's start is waited for at most: should the game
   // state not say by then, e.g. in an older sim, the routes are asked for
   // anyway, and the flight starts anew when it does say: see watchFlights.
   const START_MS = 120000;
+  // How long the MFD shows a text, and holds it at least before the next
+  // text, see message.
   const MESSAGE_MS = 12000;
-  // Should a G1000's dialog have no onClose (both have one), it is taken
-  // as closed after this.
+  const MESSAGE_HOLD_MS = 6000;
+  const MAX_WAITING_MESSAGES = 3;
+  // The key of the G1000's message dialog in its view service, both
+  // versions'. Should it have no onClose (both have one), it is taken as
+  // closed after DIALOG_MS.
+  const G1000_DIALOG = "MessageDialog";
   const DIALOG_MS = 120000;
   // A route asked about is named by its airports, if their lookups answer
   // within this, as they may wait behind a load's for a minute or more,

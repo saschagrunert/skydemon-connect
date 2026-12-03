@@ -35,7 +35,7 @@
       this.decided(route, "offered");
       this.waiting = { first, start: true };
       this.say(
-        "New route, not sent yet: tap Send to avionics to replace the flight plan",
+        "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
       );
       // By its name once its airports are known, unless withdrawn by then.
       this.offering = route.id;
@@ -93,18 +93,6 @@
             : awayText(route),
         );
       }
-    }
-
-    /** Logs what was decided for route, with where the aircraft is. */
-    decided(route, what) {
-      console.log(
-        "[SkyDemonConnect] " +
-          this.nameOf(route) +
-          ": " +
-          what +
-          ", the aircraft " +
-          whereText(),
-      );
     }
 
     /** Sends the newest route, as the page's Send button does. */

@@ -57,12 +57,6 @@ const (
 	logInvalidEvery = time.Minute
 )
 
-// SetAircraft lets the EFB app's POST to AircraftPath make profiles by
-// maker. Call it before serving.
-func (s *Server) SetAircraft(maker AircraftMaker) {
-	s.aircraft = maker
-}
-
 // postsAircraft reports whether r posts to AircraftPath: the only
 // request with a body.
 func postsAircraft(r *http.Request) bool {

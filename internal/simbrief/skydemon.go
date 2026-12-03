@@ -97,10 +97,21 @@ func save(
 	base := fileBase(p)
 	rec := readRecord(recordPath)
 
+	// Written once, for each name tried, before any file is moved aside,
+	// see replaceOwn.
+	f, err := fileio.NewTemp(filepath.Join(dir, base+ext), data)
+	if err != nil {
+		return "", fmt.Errorf("save %s: %w", base+ext, err)
+	}
+
+	defer f.Remove()
+
 	for name := range fileio.Copies(base, ext) {
 		path := filepath.Join(dir, name)
 
-		written, err := writeAs(rec, path, data, before)
+		var written bool
+
+		written, err = writeAs(rec, f, path, before)
 		if err != nil {
 			return "", fmt.Errorf("save %s: %w", name, err)
 		}
@@ -124,41 +135,28 @@ func save(
 	return "", fmt.Errorf("%w for %s in %s", fileio.ErrNoFreeName, base, dir)
 }
 
-// writeAs writes data to path, as rec tells what it holds, and reports
-// whether it did: not over a file taken, nor over one made or changed
-// just before, see replaceOwn. before is called before each step that
-// changes path.
-func writeAs(rec record, path string, data []byte, before func(string)) (bool, error) {
+// writeAs puts f, the file written, at path, as rec tells what it holds,
+// and reports whether it did: not over a file taken, nor over one made or
+// changed just before, see replaceOwn. before is called before each step
+// that changes path.
+func writeAs(rec record, f *fileio.Temp, path string, before func(string)) (bool, error) {
 	switch rec.state(path) {
 	case taken:
 		return false, nil
 	case replaceable:
-		return replaceOwn(rec, path, data, before)
+		return replaceOwn(rec, f, path, before)
 	case absent:
 	}
-
-	return writeFree(path, data, before)
-}
-
-// writeFree writes data to path, which held no file, and reports whether
-// it did: not if a file was made there meanwhile.
-func writeFree(path string, data []byte, before func(string)) (bool, error) {
-	f, err := fileio.NewTemp(path, data)
-	if err != nil {
-		return false, err
-	}
-
-	defer f.Remove()
 
 	return placeFree(f, path, before)
 }
 
-// placeFree puts f, written for path, which held no file, at path, and
+// placeFree puts f, the file written, at path, which held no file, and
 // reports whether it did: not if a file was made there meanwhile.
 func placeFree(f *fileio.Temp, path string, before func(string)) (bool, error) {
 	before(path)
 
-	err := f.Place()
+	err := f.PlaceAt(path)
 	if errors.Is(err, fs.ErrExist) {
 		return false, nil
 	}
@@ -167,7 +165,7 @@ func placeFree(f *fileio.Temp, path string, before func(string)) (bool, error) {
 }
 
 // replaceOwn replaces the file at path, which rec has as written here,
-// with data, and reports whether it did. A route SkyDemon saves at path
+// with f, the file written, and reports whether it did. A route SkyDemon saves at path
 // in the meantime is never replaced: the file is moved aside first, as
 // path.<random>.old, without replacing a file there, and checked again
 // against rec. One that changed since it was looked at goes back, and
@@ -183,23 +181,16 @@ func placeFree(f *fileio.Temp, path string, before func(string)) (bool, error) {
 // with an error. A file left aside, e.g. by a crash, is no route: it
 // ends in .old.
 //
-// data is written and synced to a new file before the file at path is
-// moved aside, so that path holds no route only for the check and two
-// renames: meanwhile the newest route in the folder is the one saved
-// before, which the route server would hand out.
-func replaceOwn(rec record, path string, data []byte, before func(string)) (bool, error) {
-	f, err := fileio.NewTemp(path, data)
-	if err != nil {
-		return false, err
-	}
-
-	defer f.Remove()
-
+// f is written and synced before the file at path is moved aside, so
+// that path holds no route only for the check and two renames: meanwhile
+// the newest route in the folder is the one saved before, which the
+// route server would hand out.
+func replaceOwn(rec record, f *fileio.Temp, path string, before func(string)) (bool, error) {
 	aside := path + "." + strings.ToLower(rand.Text()[:asideLen]) + ".old"
 
 	before(path)
 
-	err = fileio.MoveNew(path, aside)
+	err := fileio.MoveNew(path, aside)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -220,7 +211,7 @@ func replaceOwn(rec record, path string, data []byte, before func(string)) (bool
 
 	before(path)
 
-	err = f.Place()
+	err = f.PlaceAt(path)
 
 	switch {
 	case errors.Is(err, fs.ErrExist):

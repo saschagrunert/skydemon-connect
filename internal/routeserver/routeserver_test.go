@@ -40,6 +40,10 @@ func copyRoute(t *testing.T, dir, name string, mod time.Time) string {
 	return path
 }
 
+// pastFiles is a clock past every file's date, for a test in a synctest
+// bubble, whose clock starts in 2000: see routeserver.SetNow.
+func pastFiles() time.Time { return time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC) }
+
 func get(t *testing.T, s http.Handler, host, path, origin string) *httptest.ResponseRecorder {
 	t.Helper()
 
@@ -83,7 +87,7 @@ func TestRouteLevels(t *testing.T) {
 
 	l := testutil.Log(t)
 
-	s := routeserver.New(dir, plugin, l)
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 	r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
 
 	// The aircraft only referred to: its fuel's unit is a guess.
@@ -103,7 +107,7 @@ func TestRouteTypes(t *testing.T) {
 	now := time.Now()
 	path := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
 	r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
 
 	if len(r.Points) != 8 || r.Points[2].Type != "ReportingPoint" ||
@@ -173,7 +177,7 @@ func TestRouteLoads(t *testing.T) {
 
 	l := testutil.Log(t)
 
-	s := routeserver.New(dir, plugin, l)
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 	r := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
 
 	da40 := route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
@@ -252,7 +256,7 @@ func TestRouteAircraftFile(t *testing.T) {
 	copyRoute(t, routes, "Bonn-Hangelar round.flightplan", now)
 
 	l, out := testutil.Logger()
-	s := routeserver.New(routes, plugin, l)
+	s := routeserver.New(&routeserver.Config{Dir: routes, Plugin: plugin, Log: l})
 	fetch := func() route.Route {
 		t.Helper()
 
@@ -345,7 +349,7 @@ func TestRouteRetriedAfterLoadError(t *testing.T) {
 		write(half)
 
 		l, out := testutil.Logger()
-		s := routeserver.New(dir, plugin, l)
+		s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 		status := func() int {
 			return get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui).Code
 		}
@@ -395,7 +399,9 @@ func TestRouteBeingWritten(t *testing.T) {
 		mod := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", mod)
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
+		s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
+		routeserver.SetNow(s, pastFiles)
+
 		ask := func() *httptest.ResponseRecorder {
 			return get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
 		}
@@ -453,7 +459,7 @@ func TestNewestRoute(t *testing.T) {
 
 	l, out := testutil.Logger()
 
-	s := routeserver.New(dir, plugin, l)
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 
 	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
 	r := decode(t, rec)
@@ -513,6 +519,94 @@ func TestNewestRoute(t *testing.T) {
 	}
 }
 
+// A route dated ahead of the PC's clock, e.g. saved on a PC whose clock
+// is ahead and synced by OneDrive, counts as saved when it was first
+// seen, as the log says once: a route saved after that is the newest,
+// although dated before it. One found by the first look of a start,
+// without a record, counts as older than any other, as it may have come
+// long ago: it never beats a route saved before. The first sights are
+// kept for the next start; a file of them that can't be read is logged
+// and left out.
+func TestRouteDatedAhead(t *testing.T) {
+	t.Parallel()
+
+	dir, app := t.TempDir(), t.TempDir()
+	kept := filepath.Join(app, "ahead.json")
+	now := time.Now()
+
+	copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
+	copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", now.Add(24*time.Hour))
+
+	l, out := testutil.Logger()
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l, AheadFile: kept})
+
+	r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if r.Name != "LeipzigHalle - Holzdorf" {
+		t.Fatalf("an unknown route dated ahead beat one saved before: %q", r.Name)
+	}
+
+	// Alone, it is the route, saved at a time not known.
+	single := t.TempDir()
+	stale := copyRoute(t, single, "Padova - TrevisoS.Angelo.flightplan", now.Add(24*time.Hour))
+	lone, loneOut := testutil.Logger()
+	one := routeserver.New(&routeserver.Config{Dir: single, Plugin: plugin, Log: lone})
+
+	alone := decode(t, get(t, one, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if alone.Name != "Padova - TrevisoS.Angelo" || alone.SavedAt != 0 ||
+		!strings.Contains(loneOut.String(), stale+" is dated") ||
+		!strings.Contains(loneOut.String(), "wasn't seen before") {
+		t.Fatalf("alone %q saved at %d, log:\n%s", alone.Name, alone.SavedAt, loneOut.String())
+	}
+
+	// One that comes while it runs counts as saved then.
+	time.Sleep(10 * time.Millisecond)
+
+	ahead := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now().Add(24*time.Hour))
+
+	got := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if got.Name != "Bonn-Hangelar round" || got.SavedAt > time.Now().UnixMilli() ||
+		got.SavedAt == 0 {
+		t.Fatalf("route %q saved at %d", got.Name, got.SavedAt)
+	}
+
+	again := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if again.ID != got.ID || again.SavedAt != got.SavedAt ||
+		strings.Count(out.String(), ahead+" is dated") != 1 {
+		t.Errorf("again %q saved at %d, log:\n%s", again.Name, again.SavedAt, out.String())
+	}
+
+	// The next start knows when each came: the same route, saved at the
+	// same time.
+	next := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l, AheadFile: kept})
+
+	r = decode(t, get(t, next, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if r.ID != got.ID || r.SavedAt != got.SavedAt {
+		t.Errorf("next start: %q saved at %d", r.Name, r.SavedAt)
+	}
+
+	// Saved after it was first seen, though dated before its date.
+	time.Sleep(10 * time.Millisecond)
+	copyRoute(t, dir, "Kamenz - Rothenburg.flightplan", time.Now().Add(-time.Millisecond))
+
+	if got := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)); got.Name !=
+		"Kamenz - Rothenburg" {
+		t.Errorf("saved after it: %q", got.Name)
+	}
+
+	// A record that can't be read: logged, and each counts as not known.
+	err := os.WriteFile(kept, []byte("{"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	broken, logged := testutil.Logger()
+	routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: broken, AheadFile: kept})
+
+	if !strings.Contains(logged.String(), "route: the routes dated ahead of this PC's clock: ") {
+		t.Errorf("log:\n%s", logged.String())
+	}
+}
+
 // A G1000 that runs another plugin than the one installed, as after an
 // update until MSFS restarts, is logged once; the plugin learns of it from
 // the header, also without a route.
@@ -521,7 +615,7 @@ func TestOtherPlugin(t *testing.T) {
 
 	l, out := testutil.Logger()
 
-	s := routeserver.New(t.TempDir(), plugin, l)
+	s := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Plugin: plugin, Log: l})
 
 	for _, path := range []string{"/route?plugin=" + plugin, "/route?plugin=old", "/route?plugin=old"} {
 		rec := get(t, s, routeserver.Addr, path, coui)
@@ -538,18 +632,20 @@ func TestOtherPlugin(t *testing.T) {
 
 // While an update of the plugin waits for MSFS to close, the header says
 // so rather than give the new plugin's ID, and the log that MSFS runs the
-// older one; once updated, the ID.
+// older one; while one is refused, it says that, also while one waits;
+// once updated, the ID.
 func TestPluginUpdating(t *testing.T) {
 	t.Parallel()
 
 	l, out := testutil.Logger()
 
-	var updating atomic.Bool
+	var updating, refused atomic.Bool
 
 	updating.Store(true)
 
-	s := routeserver.New(t.TempDir(), plugin, l)
-	s.SetUpdating(updating.Load)
+	s := routeserver.New(&routeserver.Config{
+		Dir: t.TempDir(), Plugin: plugin, Log: l, Updating: updating.Load, Refused: refused.Load,
+	})
 
 	header := func(id string) string {
 		return get(t, s, routeserver.Addr, "/route?plugin="+id, coui).Header().
@@ -570,10 +666,35 @@ func TestPluginUpdating(t *testing.T) {
 		t.Errorf("log:\n%s", out.String())
 	}
 
+	refused.Store(true)
+
+	if got := header("old"); got != routeserver.PluginRefused {
+		t.Errorf("refused: header %q", got)
+	}
+
+	if got := header(plugin); got != plugin {
+		t.Errorf("refused, the plugin installed: header %q", got)
+	}
+
+	refused.Store(false)
 	updating.Store(false)
 
 	if got := header("old"); got != plugin {
 		t.Errorf("updated: header %q", got)
+	}
+
+	// Refused from the start: the log says so.
+	l, out = testutil.Logger()
+
+	refused.Store(true)
+
+	s = routeserver.New(&routeserver.Config{
+		Dir: t.TempDir(), Plugin: plugin, Log: l, Updating: updating.Load, Refused: refused.Load,
+	})
+
+	if got := header("old"); got != routeserver.PluginRefused ||
+		!strings.Contains(out.String(), "doesn't update: see the tray") {
+		t.Errorf("refused at first: header %q; log:\n%s", got, out.String())
 	}
 }
 
@@ -589,7 +710,7 @@ func TestG1000ForEFB(t *testing.T) {
 		dir := t.TempDir()
 		copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
 
-		s := routeserver.New(dir, plugin, l)
+		s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 		efb := "/route?client=efb&plugin=" + plugin
 
 		g1000 := func() string {
@@ -657,7 +778,7 @@ func TestAvionicsForEFB(t *testing.T) {
 			dir := t.TempDir()
 			copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
 
-			s := routeserver.New(dir, plugin, l)
+			s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 
 			rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin+tc.query, coui)
 			if rec.Code != http.StatusOK || rec.Header().Get(routeserver.G1000Header) != "" {
@@ -701,7 +822,7 @@ func TestFailedForEFB(t *testing.T) {
 			dir := t.TempDir()
 			copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
 
-			s := routeserver.New(dir, plugin, l)
+			s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 			avionics := "/route?plugin=" + plugin + tc.client
 
 			efb := func() string {
@@ -754,7 +875,7 @@ func TestFailedWithoutRoute(t *testing.T) {
 
 	l, _ := testutil.Logger()
 
-	s := routeserver.New(t.TempDir(), plugin, l)
+	s := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Plugin: plugin, Log: l})
 
 	get(t, s, routeserver.Addr,
 		"/route?plugin="+plugin+"&"+routeserver.FailedParam+"=gone", coui)
@@ -772,7 +893,7 @@ func TestNoPluginID(t *testing.T) {
 
 	l, out := testutil.Logger()
 
-	s := routeserver.New(t.TempDir(), "", l)
+	s := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Log: l})
 
 	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
 	if _, ok := rec.Header()[routeserver.PluginHeader]; ok ||
@@ -788,7 +909,7 @@ func TestNotFromPlugin(t *testing.T) {
 
 	l, out := testutil.Logger()
 
-	s := routeserver.New(t.TempDir(), plugin, l)
+	s := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Plugin: plugin, Log: l})
 	get(t, s, routeserver.Addr, "/route", "")
 	// A web page's image, say, sends no origin.
 	get(t, s, routeserver.Addr, "/route?plugin=old", "")
@@ -819,7 +940,7 @@ func TestRouteInFolder(t *testing.T) {
 
 	copyRoute(t, deep, "Padova - TrevisoS.Angelo.flightplan", now)
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
 
 	r := decode(t, get(t, s, routeserver.Addr, "/route", coui))
 	if r.Name != "LeipzigHalle - Holzdorf" {
@@ -865,7 +986,7 @@ func TestRoutesFolderLink(t *testing.T) {
 		t.Skip("links can't be made:", err)
 	}
 
-	s := routeserver.New(link, plugin, testutil.Log(t))
+	s := routeserver.New(&routeserver.Config{Dir: link, Plugin: plugin, Log: testutil.Log(t)})
 
 	r := decode(t, get(t, s, routeserver.Addr, "/route", coui))
 	if r.Name != "LeipzigHalle - Holzdorf" {
@@ -880,7 +1001,7 @@ func TestRoutesFolderFile(t *testing.T) {
 	t.Parallel()
 
 	path := copyRoute(t, t.TempDir(), "LeipzigHalle - Holzdorf.flightplan", time.Now())
-	s := routeserver.New(path, plugin, testutil.Log(t))
+	s := routeserver.New(&routeserver.Config{Dir: path, Plugin: plugin, Log: testutil.Log(t)})
 
 	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
 	if rec.Code != http.StatusNotFound ||
@@ -916,7 +1037,7 @@ func TestUnreadableSubfolder(t *testing.T) {
 
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // a folder, as it was
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
 
 	r := decode(t, get(t, s, routeserver.Addr, "/route", coui))
 	if r.Name != "LeipzigHalle - Holzdorf" {
@@ -931,7 +1052,7 @@ func TestNoRoute(t *testing.T) {
 
 	l, out := testutil.Logger()
 
-	s := routeserver.New(dir, plugin, l)
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 
 	for range 2 {
 		rec := get(t, s, routeserver.Addr, "/route", coui)
@@ -977,7 +1098,9 @@ func TestNoRoute(t *testing.T) {
 	}
 
 	folder := filepath.Join(dir, "missing")
-	missing := routeserver.New(folder, plugin, testutil.Log(t))
+	missing := routeserver.New(
+		&routeserver.Config{Dir: folder, Plugin: plugin, Log: testutil.Log(t)},
+	)
 
 	rec = get(t, missing, routeserver.Addr, "/route?plugin="+plugin, coui)
 	if rec.Code != http.StatusNotFound ||
@@ -995,8 +1118,9 @@ func TestNoRoute(t *testing.T) {
 	// only: no route was saved on this PC yet, no problem for the
 	// plugins, while the log and the forms still name the folder.
 	ownLog, out := testutil.Logger()
-	own := routeserver.New(folder, plugin, ownLog)
-	own.SetDefaultFolder()
+	own := routeserver.New(
+		&routeserver.Config{Dir: folder, Plugin: plugin, Log: ownLog, DefaultFolder: true},
+	)
 
 	rec = get(t, own, routeserver.Addr, "/route?plugin="+plugin, coui)
 	if rec.Code != http.StatusNotFound || reason(t, rec) != "" ||
@@ -1018,8 +1142,15 @@ func TestUnreadableFolder(t *testing.T) {
 	dir := unreadable(t)
 	browser := &opener{}
 	l, out := testutil.Logger()
-	s := routeserver.New(dir, plugin, l)
-	s.SetForms(airports, browser.open)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:      dir,
+			Plugin:   plugin,
+			Log:      l,
+			Airports: airports,
+			Open:     browser.open,
+		},
+	)
 
 	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
 	if rec.Code != http.StatusNotFound ||
@@ -1097,7 +1228,7 @@ func TestTooBig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
 	if rec := get(t, s, routeserver.Addr, "/route", coui); rec.Code != http.StatusNotFound {
 		t.Errorf("status %d", rec.Code)
 	}
@@ -1118,7 +1249,7 @@ func TestRefusedPage(t *testing.T) {
 
 	l, out := testutil.Logger()
 
-	s := routeserver.New(dir, plugin, l)
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 
 	for i := range 20 {
 		get(t, s, routeserver.Addr, fmt.Sprintf("/route?plugin=%d", i%2),
@@ -1146,7 +1277,7 @@ func TestRefused(t *testing.T) {
 
 	l, out := testutil.Logger()
 
-	s := routeserver.New(dir, plugin, l)
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 
 	for _, host := range []string{"localhost:49080", "attacker.example:49080", "127.0.0.1"} {
 		if rec := get(t, s, host, "/route", coui); rec.Code != http.StatusForbidden {
@@ -1204,7 +1335,7 @@ func TestRouteFlightLevel(t *testing.T) {
 	saved := time.Date(2026, 5, 1, 10, 30, 0, 250e6, time.UTC)
 	path := copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", saved)
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
 	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
 
 	r := decode(t, rec)
@@ -1263,7 +1394,7 @@ func TestNotFromPluginCached(t *testing.T) {
 
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
+		s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
 		page := func() string { return decode(t, get(t, s, routeserver.Addr, "/route", "")).Name }
 
 		if name := page(); name != "LeipzigHalle - Holzdorf" {
@@ -1366,9 +1497,16 @@ func TestServe(t *testing.T) {
 	dir := t.TempDir()
 	copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
 	browser := &opener{}
-	s.SetForms(airports, browser.open)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:      dir,
+			Plugin:   plugin,
+			Log:      testutil.Log(t),
+			Airports: airports,
+			Open:     browser.open,
+		},
+	)
 
 	addr, cancel, done := serve(t, s)
 
@@ -1433,7 +1571,9 @@ func TestRunOn(t *testing.T) {
 
 	defer func() { _ = taken.Close() }()
 
-	s := routeserver.New(t.TempDir(), plugin, testutil.Log(t))
+	s := routeserver.New(
+		&routeserver.Config{Dir: t.TempDir(), Plugin: plugin, Log: testutil.Log(t)},
+	)
 
 	err = s.RunOn(t.Context(), taken.Addr().String())
 	if err == nil || !strings.Contains(err.Error(), "listen on "+taken.Addr().String()) {
@@ -1446,19 +1586,17 @@ func TestRunOn(t *testing.T) {
 func TestServeWaitsForAnswers(t *testing.T) {
 	t.Parallel()
 
-	s, _ := vatsimServer(t, true, nil)
-
 	started := make(chan struct{})
 
 	var opened atomic.Bool
 
-	s.SetForms(airports, func(string) error {
+	s := vatsimOpening(t, func(string) error {
 		close(started)
 		time.Sleep(200 * time.Millisecond)
 		opened.Store(true)
 
 		return nil
-	})
+	}, "")
 
 	addr, cancel, done := serve(t, s)
 
@@ -1512,8 +1650,15 @@ func TestServeFails(t *testing.T) {
 
 		_ = l.Close()
 
-		s := routeserver.New(t.TempDir(), plugin, testutil.Log(t))
-		s.SetForms(airports, func(string) error { return nil })
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:      t.TempDir(),
+				Plugin:   plugin,
+				Log:      testutil.Log(t),
+				Airports: airports,
+				Open:     func(string) error { return nil },
+			},
+		)
 
 		err = s.Serve(t.Context(), l)
 		if err == nil {
@@ -1538,7 +1683,7 @@ func TestWatch(t *testing.T) {
 		dir := t.TempDir()
 		now := time.Now()
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
+		s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
 
 		var (
 			got    []string
@@ -1600,35 +1745,42 @@ func TestWatchNames(t *testing.T) {
 		dir := t.TempDir()
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", time.Now())
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
-
 		var name, id atomic.Pointer[string]
 
 		name.Store(new(""))
 		id.Store(new(""))
-		s.SetLocalNamer(routeserver.LocalNamer{
-			Names: func(points []route.Point) []route.Name {
-				names := make([]route.Name, len(points))
-				names[1] = route.Name{Name: *name.Load(), Ident: *id.Load()}
-
-				return names
-			},
-			State: func() string { return *name.Load() + "\x00" + *id.Load() },
-		})
 
 		answer := make(chan time.Duration)
 
-		startNamer(t, s, &route.Namer{
-			Names: func(_, ctx context.Context, points []route.Point) ([]route.Name, time.Duration) {
-				select {
-				case wait := <-answer:
-					return make([]route.Name, len(points)), wait
-				case <-ctx.Done():
-					return nil, 0
-				}
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    testutil.Log(t),
+				Locals: []routeserver.LocalNamer{
+					&stateLocal{funcLocal: func(points []route.Point) []route.Name {
+						names := make([]route.Name, len(points))
+						names[1] = route.Name{Name: *name.Load(), Ident: *id.Load()}
+
+						return names
+					}, state: func() string { return *name.Load() + "\x00" + *id.Load() }},
+				},
+				Namers: []route.Namer{
+					&keptNamer{
+						names: func(_, ctx context.Context, points []route.Point) ([]route.Name, time.Duration) {
+							select {
+							case wait := <-answer:
+								return make([]route.Name, len(points)), wait
+							case <-ctx.Done():
+								return nil, 0
+							}
+						},
+						kept: func(points []route.Point) []route.Name { return make([]route.Name, len(points)) },
+					},
+				},
 			},
-			Kept: func(points []route.Point) []route.Name { return make([]route.Name, len(points)) },
-		})
+		)
+		startNamer(t, s)
 
 		var (
 			got []string
@@ -1709,5 +1861,34 @@ func TestCruiseMissing(t *testing.T) {
 		if got := routeserver.CruiseMissing(plan); got != tc.want {
 			t.Errorf("%q", got)
 		}
+	}
+}
+
+// A route deleted while the newest left is one dated ahead that counts
+// as saved before it, as not known when it came, is still served a
+// moment, as for any route saved before it: by when each counts as
+// saved, not by their dates.
+func TestRouteGoneBeforeAhead(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	served := copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", time.Now().Add(-time.Hour))
+	copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now().Add(24*time.Hour))
+
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
+
+	if r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)); r.Name !=
+		"LeipzigHalle - Holzdorf" {
+		t.Fatalf("first %q", r.Name)
+	}
+
+	err := os.Remove(served)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)); r.Name !=
+		"LeipzigHalle - Holzdorf" {
+		t.Errorf("gone at once: %q", r.Name)
 	}
 }

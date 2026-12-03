@@ -28,7 +28,7 @@ const (
 	rothenburgLat, rothenburgLon = 51 + 21.0/60 + 48.0/3600, 14 + 57.0/60
 )
 
-// fakeFlight is the sim's aircraft as SetFlight takes it.
+// fakeFlight is the sim's aircraft as Config.Flight tells it.
 type fakeFlight struct {
 	mu     sync.Mutex
 	flight position.Flight
@@ -154,9 +154,16 @@ func TestSeveralRoutes(t *testing.T) {
 		flight fakeFlight
 	)
 
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
-	s.SetFlight(flight.get)
-	s.SetForms(airports, (&opener{}).open)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:      dir,
+			Plugin:   plugin,
+			Log:      log.New(&out, "", 0),
+			Flight:   flight.get,
+			Airports: airports,
+			Open:     (&opener{}).open,
+		},
+	)
 
 	first := served(t, s)
 	if first.Name != "Kamenz - Rothenburg" || first.RouteNumber != 1 || first.RouteCount != 3 ||
@@ -189,6 +196,12 @@ func TestSeveralRoutes(t *testing.T) {
 		}
 	}
 
+	// The tray names the route served, by its file's name, without the
+	// sim's airports at its aerodromes.
+	if got := s.Status(); got != "Route: Kamenz - Rothenburg (route 2 of 3)" {
+		t.Errorf("status %q", got)
+	}
+
 	form, err := s.VATSIM(time.Now())
 	if err != nil || !strings.Contains(form, "&altitude=5500&") {
 		t.Errorf("VATSIM's form %s, %v", form, err)
@@ -214,12 +227,17 @@ func TestSeveralRoutes(t *testing.T) {
 		t.Errorf("landed elsewhere: route %d", got.RouteNumber)
 	}
 
-	// Read again, as by another server, each route keeps its ID.
-	again := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-
 	var there fakeFlight
 
-	again.SetFlight(there.get)
+	// Read again, as by another server, each route keeps its ID.
+	again := routeserver.New(
+		&routeserver.Config{
+			Dir:    dir,
+			Plugin: plugin,
+			Log:    log.New(&testutil.Buffer{}, "", 0),
+			Flight: there.get,
+		},
+	)
 
 	if got := served(t, again); got.ID != first.ID {
 		t.Errorf("first again: %+v", got)
@@ -246,9 +264,16 @@ func TestSeveralRoutesTouchAndGo(t *testing.T) {
 
 	var flight fakeFlight
 
-	s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-	s.SetFlight(flight.get)
-	s.SetForms(airports, (&opener{}).open)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:      dir,
+			Plugin:   plugin,
+			Log:      log.New(&testutil.Buffer{}, "", 0),
+			Flight:   flight.get,
+			Airports: airports,
+			Open:     (&opener{}).open,
+		},
+	)
 
 	first := served(t, s)
 	if first.Follows != "" {
@@ -325,12 +350,17 @@ func TestSeveralRoutesTouchAndGo(t *testing.T) {
 		t.Errorf("saved anew: route %d, following %q", got.RouteNumber, got.Follows)
 	}
 
-	// A flight started at route 2's start: it follows none.
-	other := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-
 	var there fakeFlight
 
-	other.SetFlight(there.get)
+	// A flight started at route 2's start: it follows none.
+	other := routeserver.New(
+		&routeserver.Config{
+			Dir:    dir,
+			Plugin: plugin,
+			Log:    log.New(&testutil.Buffer{}, "", 0),
+			Flight: there.get,
+		},
+	)
 	there.moved(bautzenLat, bautzenLon)
 
 	if got := served(t, other); got.ID != second.ID || got.Follows != "" {
@@ -370,8 +400,14 @@ func TestSeveralRoutesIDs(t *testing.T) {
 
 		var flight fakeFlight
 
-		s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-		s.SetFlight(flight.get)
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    log.New(&testutil.Buffer{}, "", 0),
+				Flight: flight.get,
+			},
+		)
 
 		out := make([]string, 0, len(starts))
 
@@ -428,8 +464,9 @@ func TestSeveralRoutesWatch(t *testing.T) {
 
 	var flight fakeFlight
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+	)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -479,8 +516,9 @@ func TestSeveralRoutesSavedAgain(t *testing.T) {
 
 	var flight fakeFlight
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+	)
 
 	flight.landed(bautzenLat, bautzenLon)
 
@@ -628,8 +666,9 @@ func TestSeveralRoutesAircraftChangedFollows(t *testing.T) {
 
 	var flight fakeFlight
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+	)
 
 	flight.moved(kamenzLat, kamenzLon)
 
@@ -675,8 +714,14 @@ func TestSeveralRoutesAircraftChanged(t *testing.T) {
 		flight fakeFlight
 	)
 
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:    dir,
+			Plugin: plugin,
+			Log:    log.New(&out, "", 0),
+			Flight: flight.get,
+		},
+	)
 
 	flight.landed(bautzenLat, bautzenLon)
 
@@ -723,8 +768,14 @@ func TestSeveralRoutesOneLeftOut(t *testing.T) {
 		flight fakeFlight
 	)
 
-	s := routeserver.New(dir, plugin, log.New(&out, "", 0))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:    dir,
+			Plugin: plugin,
+			Log:    log.New(&out, "", 0),
+			Flight: flight.get,
+		},
+	)
 
 	flight.landed(rothenburgLat, rothenburgLon)
 
@@ -776,8 +827,9 @@ func TestSeveralRoutesSavedAgainSame(t *testing.T) {
 
 	var flight fakeFlight
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+	)
 
 	flight.landed(kamenzLat, kamenzLon)
 
@@ -817,8 +869,9 @@ func TestSeveralRoutesOtherFileInFlight(t *testing.T) {
 
 	var flight fakeFlight
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+	)
 
 	flight.landed(bautzenLat, bautzenLon)
 
@@ -864,8 +917,9 @@ func TestSeveralRoutesFewerUnseen(t *testing.T) {
 
 	var flight fakeFlight
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+	)
 
 	flight.landed(rothenburgLat, rothenburgLon)
 
@@ -1005,8 +1059,9 @@ func TestSeveralRoutesSavedAtTheEndFollows(t *testing.T) {
 
 		var flight fakeFlight
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
-		s.SetFlight(flight.get)
+		s := routeserver.New(
+			&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+		)
 
 		flight.moved(kamenzLat, kamenzLon)
 
@@ -1080,8 +1135,9 @@ func TestSeveralRoutesSavedAtTheNextStartFollows(t *testing.T) {
 
 		var flight fakeFlight
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
-		s.SetFlight(flight.get)
+		s := routeserver.New(
+			&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+		)
 
 		flight.moved(kamenzLat, kamenzLon)
 
@@ -1121,8 +1177,9 @@ func TestSeveralRoutesChangedThenStartedOver(t *testing.T) {
 
 	var flight fakeFlight
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+	)
 
 	flight.moved(kamenzLat, kamenzLon)
 	served(t, s)
@@ -1161,8 +1218,9 @@ func TestSeveralRoutesCircuits(t *testing.T) {
 
 	var flight fakeFlight
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+	)
 
 	flight.landed(kamenzLat, kamenzLon)
 
@@ -1201,8 +1259,9 @@ func TestSeveralRoutesSavedAgainAtTheEnd(t *testing.T) {
 
 		var flight fakeFlight
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
-		s.SetFlight(flight.get)
+		s := routeserver.New(
+			&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+		)
 
 		flight.landed(bautzenLat, bautzenLon)
 
@@ -1270,8 +1329,9 @@ func TestSeveralRoutesCircuitSavedAgain(t *testing.T) {
 
 	var flight fakeFlight
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	s.SetFlight(flight.get)
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
+	)
 
 	flight.landed(kamenzLat, kamenzLon)
 

@@ -47,12 +47,18 @@ func echo(n int) []route.Name {
 	return names
 }
 
-// startNaming runs s.NameRoutes with names, and nothing kept, until the
-// test ends.
-func startNaming(t *testing.T, s *routeserver.Server, names namesFunc) {
+// startNaming runs the NameRoutes of a server of cfg, with names, and
+// nothing kept, after cfg's namers, until the test ends, and returns the
+// server.
+func startNaming(t *testing.T, cfg *routeserver.Config, names namesFunc) *routeserver.Server {
 	t.Helper()
 
-	startNamer(t, s, &route.Namer{Names: names, Kept: nil})
+	cfg.Namers = append(cfg.Namers, &funcNamer{names: names})
+	s := routeserver.New(cfg)
+	routeserver.SetNow(s, pastFiles)
+	startNamer(t, s)
+
+	return s
 }
 
 // namesFunc is a Namer's Names.
@@ -61,11 +67,52 @@ type namesFunc = func(
 	points []route.Point,
 ) ([]route.Name, time.Duration)
 
-// startNamer runs s.NameRoutes with namers until the test ends.
-func startNamer(t *testing.T, s *routeserver.Server, namers ...*route.Namer) {
-	t.Helper()
+// funcNamer is a route.Namer of names.
+type funcNamer struct {
+	names namesFunc
+}
 
-	s.SetNamer(namers...)
+func (n *funcNamer) Names(app, ctx context.Context, points []route.Point) (
+	[]route.Name, time.Duration,
+) {
+	return n.names(app, ctx, points)
+}
+
+// keptNamer is a funcNamer that is a route.Keeper by kept.
+type keptNamer struct {
+	funcNamer
+
+	kept func(points []route.Point) []route.Name
+}
+
+func (n *keptNamer) Kept(points []route.Point) []route.Name { return n.kept(points) }
+
+// nearNamer is a funcNamer that is a route.Nearer by near.
+type nearNamer struct {
+	funcNamer
+
+	near func(points []route.Point) []string
+}
+
+func (n *nearNamer) Near(points []route.Point) []string { return n.near(points) }
+
+// funcLocal is a routeserver.LocalNamer of a func, of no state.
+type funcLocal func(points []route.Point) []route.Name
+
+func (f funcLocal) Local(points []route.Point) []route.Name { return f(points) }
+
+// stateLocal is a funcLocal with a state, state's.
+type stateLocal struct {
+	funcLocal
+
+	state func() string
+}
+
+func (l *stateLocal) State() string { return l.state() }
+
+// startNamer runs s.NameRoutes until the test ends.
+func startNamer(t *testing.T, s *routeserver.Server) {
+	t.Helper()
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -91,9 +138,18 @@ func TestNames(t *testing.T) {
 		now := time.Now()
 		path := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
 		namer := &slowNamer{release: make(chan struct{}), calls: atomic.Int32{}}
-		s.SetNamer(&route.Namer{Names: namer.names, Kept: nil})
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    testutil.Log(t),
+				Namers: []route.Namer{&funcNamer{
+					names: namer.names,
+				}},
+			},
+		)
+		routeserver.SetNow(s, pastFiles)
 
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -177,24 +233,26 @@ func TestNamesAgain(t *testing.T) {
 		dir := t.TempDir()
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
-
 		var calls atomic.Int32
 
-		startNaming(t, s, func(_, _ context.Context, points []route.Point) (
-			[]route.Name, time.Duration,
-		) {
-			names := echo(len(points))
-			if calls.Add(1) < 3 {
-				names[3] = route.Name{Name: "", Ident: ""}
+		s := startNaming(
+			t,
+			&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)},
+			func(_, _ context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
+			) {
+				names := echo(len(points))
+				if calls.Add(1) < 3 {
+					names[3] = route.Name{Name: "", Ident: ""}
 
-				return names[:3], time.Minute
-			}
+					return names[:3], time.Minute
+				}
 
-			names[3] = route.Name{Name: "NOVEMBER 1", Ident: "N1"}
+				names[3] = route.Name{Name: "NOVEMBER 1", Ident: "N1"}
 
-			return names, 0
-		})
+				return names, 0
+			},
+		)
 
 		target := "/route?plugin=" + plugin
 		_ = get(t, s, routeserver.Addr, target, coui)
@@ -235,32 +293,35 @@ func TestNamesNewer(t *testing.T) {
 		now := time.Now()
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
 		release := make(chan struct{})
 
 		var stopped, calls atomic.Int32
 
-		startNaming(t, s, func(app, ctx context.Context, points []route.Point) (
-			[]route.Name, time.Duration,
-		) {
-			// The first route's naming takes until released, with its
-			// fetch in flight: the newer route stops it from starting
-			// others, but lets that one end.
-			if calls.Add(1) == 1 {
-				<-release
+		s := startNaming(
+			t,
+			&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)},
+			func(app, ctx context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
+			) {
+				// The first route's naming takes until released, with its
+				// fetch in flight: the newer route stops it from starting
+				// others, but lets that one end.
+				if calls.Add(1) == 1 {
+					<-release
 
-				if ctx.Err() != nil && app.Err() == nil {
-					stopped.Add(1)
+					if ctx.Err() != nil && app.Err() == nil {
+						stopped.Add(1)
+					}
+
+					names := echo(len(points))
+					names[2] = route.Name{Name: "OLD", Ident: "OLD"}
+
+					return names, 0
 				}
 
-				names := echo(len(points))
-				names[2] = route.Name{Name: "OLD", Ident: "OLD"}
-
-				return names, 0
-			}
-
-			return echo(len(points)), 0
-		})
+				return echo(len(points)), 0
+			},
+		)
 
 		target := "/route?plugin=" + plugin
 		first := decode(t, get(t, s, routeserver.Addr, target, coui))
@@ -296,39 +357,49 @@ func TestNamesKept(t *testing.T) {
 		dir := t.TempDir()
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
 		release := make(chan struct{})
 
 		// The VATSIM form reads the names kept too: only the first Kept
 		// asks for it.
 		var inKept atomic.Bool
 
-		startNamer(t, s, &route.Namer{
-			Names: func(_, ctx context.Context, points []route.Point) (
-				[]route.Name, time.Duration,
-			) {
-				select {
-				case <-release:
-				case <-ctx.Done():
-				}
+		// Kept asks s.
+		var s *routeserver.Server
 
-				names := echo(len(points))
-				names[3] = route.Name{Name: "NOVEMBER 1", Ident: "N1"}
+		s = routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    testutil.Log(t),
+				Namers: []route.Namer{&keptNamer{
+					names: func(_, ctx context.Context, points []route.Point) (
+						[]route.Name, time.Duration,
+					) {
+						select {
+						case <-release:
+						case <-ctx.Done():
+						}
 
-				return names, 0
+						names := echo(len(points))
+						names[3] = route.Name{Name: "NOVEMBER 1", Ident: "N1"}
+
+						return names, 0
+					},
+					// Without the server's lock held: a request meanwhile, here the
+					// VATSIM form's, isn't held up.
+					kept: func(points []route.Point) []route.Name {
+						if !inKept.Swap(true) {
+							_, _ = s.VATSIM(time.Now())
+
+							inKept.Store(false)
+						}
+
+						return keptEcho(points)
+					},
+				}},
 			},
-			// Without the server's lock held: a request meanwhile, here the
-			// VATSIM form's, isn't held up.
-			Kept: func(points []route.Point) []route.Name {
-				if !inKept.Swap(true) {
-					_, _ = s.VATSIM(time.Now())
-
-					inKept.Store(false)
-				}
-
-				return keptEcho(points)
-			},
-		})
+		)
+		startNamer(t, s)
 
 		// Set before serving, the namer's kept names go with the first
 		// answer, also before NameRoutes runs.
@@ -360,23 +431,21 @@ func TestNamersApart(t *testing.T) {
 		now := time.Now()
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
 		release := make(chan struct{})
 
 		var slowCalls atomic.Int32
 
-		quick := &route.Namer{
-			Names: func(_, _ context.Context, points []route.Point) (
+		quick := &funcNamer{
+			names: func(_, _ context.Context, points []route.Point) (
 				[]route.Name, time.Duration,
 			) {
 				return echo(len(points)), 0
 			},
-			Kept: nil,
 		}
 		// As GeoNames' with a download in flight: blocked until released,
 		// also once a newer route stops it.
-		slow := &route.Namer{
-			Names: func(_, _ context.Context, points []route.Point) (
+		slow := &funcNamer{
+			names: func(_, _ context.Context, points []route.Point) (
 				[]route.Name, time.Duration,
 			) {
 				slowCalls.Add(1)
@@ -388,10 +457,17 @@ func TestNamersApart(t *testing.T) {
 
 				return names, 0
 			},
-			Kept: nil,
 		}
 
-		s.SetNamer(quick, nil, slow)
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    testutil.Log(t),
+				Namers: []route.Namer{quick, nil, slow},
+			},
+		)
+		routeserver.SetNow(s, pastFiles)
 
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -447,19 +523,17 @@ func TestNamersStale(t *testing.T) {
 		now := time.Now()
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
 		release := make(chan struct{}, 1)
-		quick := &route.Namer{
-			Names: func(_, _ context.Context, points []route.Point) (
+		quick := &funcNamer{
+			names: func(_, _ context.Context, points []route.Point) (
 				[]route.Name, time.Duration,
 			) {
 				return echo(len(points)), 0
 			},
-			Kept: nil,
 		}
 		// Names the first route at once, the newer one once released.
-		slow := &route.Namer{
-			Names: func(_, _ context.Context, points []route.Point) (
+		slow := &funcNamer{
+			names: func(_, _ context.Context, points []route.Point) (
 				[]route.Name, time.Duration,
 			) {
 				<-release
@@ -469,12 +543,19 @@ func TestNamersStale(t *testing.T) {
 
 				return names, 0
 			},
-			Kept: nil,
 		}
 
 		release <- struct{}{}
 
-		s.SetNamer(quick, slow)
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    testutil.Log(t),
+				Namers: []route.Namer{quick, slow},
+			},
+		)
+		routeserver.SetNow(s, pastFiles)
 
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -521,24 +602,27 @@ func TestNamesBack(t *testing.T) {
 		now := time.Now()
 		path := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
 		release := make(chan struct{})
 
 		var calls atomic.Int32
 
-		startNaming(t, s, func(_, _ context.Context, points []route.Point) (
-			[]route.Name, time.Duration,
-		) {
-			names := echo(len(points))
+		s := startNaming(
+			t,
+			&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)},
+			func(_, _ context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
+			) {
+				names := echo(len(points))
 
-			if calls.Add(1) == 2 {
-				<-release
+				if calls.Add(1) == 2 {
+					<-release
 
-				names[2] = route.Name{Name: "OLD", Ident: "OLD"}
-			}
+					names[2] = route.Name{Name: "OLD", Ident: "OLD"}
+				}
 
-			return names, 0
-		})
+				return names, 0
+			},
+		)
 
 		target := "/route?plugin=" + plugin
 		_ = get(t, s, routeserver.Addr, target, coui)
@@ -574,34 +658,41 @@ func TestNamesKeptLate(t *testing.T) {
 		dir := t.TempDir()
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
 		inKept, release := make(chan struct{}), make(chan struct{})
 
 		var once sync.Once
 
-		startNamer(t, s, &route.Namer{
-			Names: func(_, ctx context.Context, points []route.Point) (
-				[]route.Name, time.Duration,
-			) {
-				select {
-				case <-inKept:
-				case <-ctx.Done():
-					return nil, 0
-				}
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    testutil.Log(t),
+				Namers: []route.Namer{&keptNamer{
+					names: func(_, ctx context.Context, points []route.Point) (
+						[]route.Name, time.Duration,
+					) {
+						select {
+						case <-inKept:
+						case <-ctx.Done():
+							return nil, 0
+						}
 
-				names := echo(len(points))
-				names[3] = route.Name{Name: "NOVEMBER 1", Ident: "N1"}
+						names := echo(len(points))
+						names[3] = route.Name{Name: "NOVEMBER 1", Ident: "N1"}
 
-				return names, 0
+						return names, 0
+					},
+					// Reads until released, while the names come.
+					kept: func(points []route.Point) []route.Name {
+						once.Do(func() { close(inKept) })
+						<-release
+
+						return keptEcho(points)
+					},
+				}},
 			},
-			// Reads until released, while the names come.
-			Kept: func(points []route.Point) []route.Name {
-				once.Do(func() { close(inKept) })
-				<-release
-
-				return keptEcho(points)
-			},
-		})
+		)
+		startNamer(t, s)
 
 		target := "/route?plugin=" + plugin
 		got := make(chan *httptest.ResponseRecorder)
@@ -630,34 +721,42 @@ func TestNamesNewerKept(t *testing.T) {
 		now := time.Now()
 		copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
 		release := make(chan struct{})
 
 		var calls, kept atomic.Int32
 
-		startNamer(t, s, &route.Namer{
-			Names: func(_, ctx context.Context, points []route.Point) (
-				[]route.Name, time.Duration,
-			) {
-				// The first route's fetch ends once released, the newer
-				// one's never.
-				if calls.Add(1) == 1 {
-					<-release
-				} else {
-					<-ctx.Done()
-				}
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    testutil.Log(t),
+				Namers: []route.Namer{&keptNamer{
+					// The first route's fetch ends once released, the newer
+					// one's never.
+					names: func(_, ctx context.Context, points []route.Point) (
+						[]route.Name, time.Duration,
+					) {
+						if calls.Add(1) == 1 {
+							<-release
+						} else {
+							<-ctx.Done()
+						}
 
-				names := echo(len(points))
-				names[2] = route.Name{Name: "OLD", Ident: "OLD"}
+						names := echo(len(points))
+						names[2] = route.Name{Name: "OLD", Ident: "OLD"}
 
-				return names, 0
+						return names, 0
+					},
+					kept: func(points []route.Point) []route.Name {
+						kept.Add(1)
+
+						return keptEcho(points)
+					},
+				}},
 			},
-			Kept: func(points []route.Point) []route.Name {
-				kept.Add(1)
-
-				return keptEcho(points)
-			},
-		})
+		)
+		routeserver.SetNow(s, pastFiles)
+		startNamer(t, s)
 
 		target := "/route?plugin=" + plugin
 		_ = get(t, s, routeserver.Addr, target, coui)
@@ -690,8 +789,9 @@ func TestNameRoutesWithout(t *testing.T) {
 	copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
 
 	l, out := testutil.Logger()
-	s := routeserver.New(dir, plugin, l)
-	s.SetNamer(nil)
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: l, Namers: []route.Namer{nil}},
+	)
 
 	done := make(chan struct{})
 
@@ -746,13 +846,30 @@ func TestLocalNames(t *testing.T) {
 		copyRoute(t, dir, "Plauen - Zwickau.flightplan", time.Now())
 
 		target := "/route?plugin=" + plugin
-		plain := decode(t, get(t, routeserver.New(dir, plugin, testutil.Log(t)), routeserver.Addr,
-			target, coui))
+		plain := decode(
+			t,
+			get(
+				t,
+				routeserver.New(
+					&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)},
+				),
+				routeserver.Addr,
+				target,
+				coui,
+			),
+		)
 
-		s := routeserver.New(dir, plugin, testutil.Log(t))
 		towns := &townNames{calls: atomic.Int32{}}
-		s.SetLocalNamer(routeserver.LocalNamer{Names: towns.names})
-		s.SetForms(nil, (&opener{}).open)
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:      dir,
+				Plugin:   plugin,
+				Log:      testutil.Log(t),
+				Locals:   []routeserver.LocalNamer{funcLocal(towns.names)},
+				Airports: nil,
+				Open:     (&opener{}).open,
+			},
+		)
 
 		rec := get(t, s, routeserver.Addr, target, coui)
 		first := decode(t, rec)
@@ -782,17 +899,24 @@ func TestLocalNames(t *testing.T) {
 
 		// With openAIP's names too: its reporting point's, and one for a
 		// town, which goes first.
-		s = routeserver.New(dir, plugin, testutil.Log(t))
-		s.SetLocalNamer(routeserver.LocalNamer{Names: towns.names})
-		startNaming(t, s, func(_, _ context.Context, points []route.Point) (
-			[]route.Name, time.Duration,
-		) {
-			names := make([]route.Name, len(points))
-			names[2] = route.Name{Name: "ECHO", Ident: "E", From: route.FromOpenAIP}
-			names[3] = route.Name{Name: "NORD", Ident: "N", From: route.FromOpenAIP}
+		s = startNaming(
+			t,
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    testutil.Log(t),
+				Locals: []routeserver.LocalNamer{funcLocal(towns.names)},
+			},
+			func(_, _ context.Context, points []route.Point) (
+				[]route.Name, time.Duration,
+			) {
+				names := make([]route.Name, len(points))
+				names[2] = route.Name{Name: "ECHO", Ident: "E", From: route.FromOpenAIP}
+				names[3] = route.Name{Name: "NORD", Ident: "N", From: route.FromOpenAIP}
 
-			return names, 0
-		})
+				return names, 0
+			},
+		)
 
 		_ = get(t, s, routeserver.Addr, target, coui)
 
@@ -831,41 +955,48 @@ func TestNamesMissed(t *testing.T) {
 		path := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", now)
 
 		l, out := testutil.Logger()
-		s := routeserver.New(dir, plugin, l)
 		release := make(chan struct{})
 
 		var calls atomic.Int32
 
-		first := &route.Namer{
-			Names: func(_, _ context.Context, points []route.Point) (
+		first := &nearNamer{
+			names: func(_, _ context.Context, points []route.Point) (
 				[]route.Name, time.Duration,
 			) {
 				return echo(len(points)), 0
 			},
-			Near: nearOf("openAIP"),
+			near: nearOf("openAIP"),
 		}
-		second := &route.Namer{
-			Names: func(_, _ context.Context, points []route.Point) (
+		second := &nearNamer{
+			// Asked again in a minute.
+			names: func(_, _ context.Context, points []route.Point) (
 				[]route.Name, time.Duration,
 			) {
 				if calls.Add(1) == 1 {
 					<-release
 				}
 
-				// Asked again in a minute.
 				return make([]route.Name, len(points)), time.Minute
 			},
-			Near: nearOf("sim"),
+			near: nearOf("sim"),
 		}
-		withoutNear := &route.Namer{
-			Names: func(_, _ context.Context, points []route.Point) (
+		withoutNear := &funcNamer{
+			names: func(_, _ context.Context, points []route.Point) (
 				[]route.Name, time.Duration,
 			) {
 				return make([]route.Name, len(points)), 0
 			},
 		}
 
-		startNamer(t, s, first, second, withoutNear)
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    l,
+				Namers: []route.Namer{first, second, withoutNear},
+			},
+		)
+		startNamer(t, s)
 
 		target := "/route?plugin=" + plugin
 		r := decode(t, get(t, s, routeserver.Addr, target, coui))

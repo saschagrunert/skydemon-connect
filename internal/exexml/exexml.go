@@ -78,7 +78,6 @@ var (
 	errNoDocClose   = errors.New("exe.xml has no " + docClose + ", not touching it" + byHand)
 	errUTF16        = errors.New("exe.xml is UTF-16 or binary, not touching it" + byHand)
 	errNotEncodable = errors.New("character can't be written in exe.xml's encoding")
-	errNotFile      = errors.New("is not a file")
 	errReadOnly     = errors.New("is read-only; clear Read-only in its Properties to change it")
 	errBrokenLink   = errors.New("is a link to a file that isn't there, not touching it" + byHand)
 	// errNoShortName is an exe's path a file can't hold, without a short

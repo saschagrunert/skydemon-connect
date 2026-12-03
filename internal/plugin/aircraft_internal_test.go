@@ -157,8 +157,8 @@ func TestAircraftGolden(t *testing.T) {
 
 	result := aircraft.Result{
 		File:           "Test Trainer 172 (D-EXXX).aircraft",
-		Folder:         `C:\Users\Pilot\Documents\SkyDemonConnect\Aircraft`,
-		SkyDemonFolder: `C:\Users\Pilot\Documents\SkyDemon\Aircraft`,
+		Folder:         `Documents\SkyDemonConnect\Aircraft`,
+		SkyDemonFolder: `Documents\SkyDemon\Aircraft`,
 		FromSim:        []string{"registration D-EXXX", "ICAO type C172"},
 		FromSimBrief:   []string{"PBN B2C2D2O2S1"},
 		Defaults:       []string{"taxi fuel 2 gal, landing fuel 1 gal"},

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -33,8 +34,28 @@ const (
 	MaxTempSuffix = len(".4294967295") + len(tempExt)
 )
 
-// ErrTooBig is a file larger than ReadAtMost reads.
-var ErrTooBig = errors.New("file too large")
+// Errors of a file not of the kind wanted, for the callers of this and
+// other packages to wrap with the file's name.
+var (
+	// ErrTooBig is a file larger than ReadAtMost reads.
+	ErrTooBig = errors.New("file too large")
+	// ErrNotRegular is a file that isn't a regular one, e.g. a folder, or
+	// a link where none is followed.
+	ErrNotRegular = errors.New("is not a regular file")
+	// ErrNotDir is a folder that isn't one, e.g. a file, or a link where
+	// none is followed.
+	ErrNotDir = errors.New("is not a folder")
+)
+
+// noSync is SkipSyncs': the new files aren't synced.
+var noSync atomic.Bool //nolint:gochecknoglobals // a test's switch, see SkipSyncs
+
+// SkipSyncs stops syncing the new files of Write and the others to the
+// disk, for tests only, from a TestMain: syncs guard against a power cut,
+// which a test doesn't have, and make up most of the time of the tests
+// that write many files, e.g. at each step of an update. The tests of
+// this package keep syncing.
+func SkipSyncs() { noSync.Store(true) }
 
 // Write writes data to path through a new file in the same folder, synced
 // and then renamed over path, so that no program ever reads half of it. On
@@ -87,7 +108,7 @@ func temp(path string, data []byte) (string, error) {
 	tmp := f.Name()
 
 	_, err = f.Write(data)
-	if err == nil {
+	if err == nil && !noSync.Load() {
 		err = f.Sync()
 	}
 
@@ -125,7 +146,12 @@ func writeNew(path string, data []byte, place func(tmp, path string) error) erro
 
 	defer f.Remove()
 
-	return f.place(place)
+	err = place(f.tmp, f.path)
+	if err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+
+	return nil
 }
 
 // Temp is a new file of WriteNew's, written and synced beside the file it
@@ -153,7 +179,20 @@ func NewTemp(path string, data []byte) (*Temp, error) {
 // Place puts the new file at its path, as WriteNew does: only if there
 // is no file at path, also one made meanwhile by another program, else
 // it returns an error that is fs.ErrExist.
-func (f *Temp) Place() error { return f.place(placeNew) }
+func (f *Temp) Place() error { return f.PlaceAt(f.path) }
+
+// PlaceAt is Place at path, another name in the folder of the path the
+// file was written for: a file is written once for the names a caller
+// tries in turn, e.g. Copies', until one is free. Once placed, the file
+// is at path only.
+func (f *Temp) PlaceAt(path string) error {
+	err := placeNew(f.tmp, path)
+	if err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+
+	return nil
+}
 
 // Remove removes the new file if it is still there, e.g. not put at its
 // path, or linked there, see placeNew: a virus scanner's hold on it is
@@ -162,16 +201,6 @@ func (f *Temp) Remove() {
 	if f.tmp != "" {
 		removeTemp(f.tmp, replaceTries, os.Remove, busy, time.Sleep)
 	}
-}
-
-// place is Place, with place putting the new file at path, or a test's.
-func (f *Temp) place(place func(tmp, path string) error) error {
-	err := place(f.tmp, f.path)
-	if err != nil {
-		return fmt.Errorf("write: %w", err)
-	}
-
-	return nil
 }
 
 // MoveNew moves the file at src to dst, unless there is a file at dst,
@@ -274,6 +303,80 @@ func ReadAtMost(r io.Reader, n int64) ([]byte, error) {
 
 	if int64(len(b)) > n {
 		return nil, ErrTooBig
+	}
+
+	return b, nil
+}
+
+// ReadFileAtMost reads the file at path, at most n bytes of it. Each
+// error names path: os's *fs.PathError, or, with more than n bytes,
+// ErrTooBig, which is none, as the file could be read.
+func ReadFileAtMost(path string, n int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	return readOpened(f, path, n)
+}
+
+// ReadRegularFileAtMost is ReadFileAtMost of a regular file only, not
+// one through a link, for a folder another program, or user, may put a
+// link in: a link or another kind of file, also one swapped for a link
+// as it is opened, is ErrNotRegular, naming path too.
+func ReadRegularFileAtMost(path string, n int64) ([]byte, error) {
+	return readRegular(path, n, func() {})
+}
+
+// readRegular is ReadRegularFileAtMost, calling between after the file
+// was looked at and before it is opened, e.g. a test's swap.
+func readRegular(path string, n int64, between func()) ([]byte, error) {
+	link, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+
+	// On Windows, Lstat leaves the file's ID to SameFile, which reads it
+	// then by path, of whatever is there by then: read now, as SameFile
+	// keeps it, of the file looked at. One whose ID can't be read can't
+	// be told from another.
+	if !link.Mode().IsRegular() || !os.SameFile(link, link) {
+		return nil, fmt.Errorf("%s %w", path, ErrNotRegular)
+	}
+
+	between()
+
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+
+	if !os.SameFile(link, opened) {
+		return nil, fmt.Errorf("%s %w", path, ErrNotRegular)
+	}
+
+	return readOpened(f, path, n)
+}
+
+// readOpened reads f, opened at path, at most n bytes of it, see
+// ReadFileAtMost.
+func readOpened(f *os.File, path string, n int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(f, n+1))
+	if err != nil {
+		return nil, err //nolint:wrapcheck // f's *fs.PathError, which names the file
+	}
+
+	if int64(len(b)) > n {
+		return nil, fmt.Errorf("%s: %w", path, ErrTooBig)
 	}
 
 	return b, nil

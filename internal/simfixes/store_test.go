@@ -242,3 +242,38 @@ func TestStoreShortAsLong(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// A list of a session that ended since it came, handed over late, e.g.
+// once sorted, counts as kept, not as the next session's, nor does it
+// replace that session's own.
+func TestStoreSetLate(t *testing.T) {
+	t.Parallel()
+
+	s := simfixes.NewStore("", testutil.Log(t))
+	ended := s.Session()
+
+	s.Ended()
+
+	s.SetFor(ended, simfixes.VOR, vors(t, 1000))
+	s.SetFor(ended, simfixes.NDB, ndbs(t, 1000))
+	s.SetFor(ended, simfixes.Waypoint, wholeWaypoints(t))
+
+	lists, whole, sims := s.Lists()
+	if lists[simfixes.VOR].Len() != 1000 || !whole || sims {
+		t.Fatalf("late: %d VORs, whole %v, sims %v", lists[simfixes.VOR].Len(), whole, sims)
+	}
+
+	now := s.Session()
+	s.SetFor(now, simfixes.VOR, vors(t, 1001))
+	s.SetFor(now, simfixes.NDB, ndbs(t, 1000))
+	s.SetFor(now, simfixes.Waypoint, wholeWaypoints(t))
+
+	// Later still.
+	s.SetFor(ended, simfixes.VOR, vors(t, 1002))
+
+	lists, whole, sims = s.Lists()
+	if lists[simfixes.VOR].Len() != 1001 || !whole || !sims {
+		t.Errorf("this session's: %d VORs, whole %v, sims %v", lists[simfixes.VOR].Len(), whole,
+			sims)
+	}
+}

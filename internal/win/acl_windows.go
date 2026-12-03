@@ -35,6 +35,15 @@ const (
 	// (ADD_SUBDIRECTORY), FILE_DELETE_CHILD, DELETE, WRITE_DAC,
 	// WRITE_OWNER, GENERIC_WRITE and GENERIC_ALL. Of an object ACE, all.
 	changeRights = 0x2 | 0x4 | 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
+	// replaceRights are those of changeRights that let one replace a
+	// folder, or what is in it, e.g. by a junction: FILE_DELETE_CHILD,
+	// DELETE, WRITE_DAC, WRITE_OWNER and GENERIC_ALL; not adding files
+	// or folders, which %PROGRAMDATA% lets every user do in the folders
+	// made in it, nor writing to a file. On a folder, adding files is
+	// FILE_WRITE_DATA, which, with its attributes, is enough to make an
+	// empty folder a junction: the callers hold a folder open while they
+	// write in it, which refuses one that is a link, see fileio.HoldDir.
+	replaceRights = 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x10000000
 
 	aclHeaderSize = 8
 	aceHeaderSize = 4
@@ -66,13 +75,15 @@ var (
 // FILE_SHARE_DELETE nor FILE_SHARE_WRITE keeps as it is, where it is,
 // until h is closed.
 func OthersWhoCanChangeOpen(h syscall.Handle) ([]string, error) {
-	others, err := othersWho(func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
+	get := func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
 		r, _, _ := procGetSecurityInfo.Call(uintptr(h), seFileObject,
 			ownerSecurityInformation|daclSecurityInformation, uintptr(unsafe.Pointer(owner)), 0,
 			uintptr(unsafe.Pointer(dacl)), 0, uintptr(unsafe.Pointer(descriptor)))
 
 		return r
-	})
+	}
+
+	others, err := othersWho(changeRights, get)
 	if err != nil {
 		return nil, fmt.Errorf("access list: %w", err)
 	}
@@ -80,14 +91,55 @@ func OthersWhoCanChangeOpen(h syscall.Handle) ([]string, error) {
 	return others, nil
 }
 
-// othersWho is OthersWhoCanChangeOpen of what get gets the owner and the
-// access list of, as GetNamedSecurityInfoW or GetSecurityInfo do, into a
-// security descriptor, which is freed once they are read; get returns
-// their result.
-func othersWho(get func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr) (
-	[]string,
-	error,
-) {
+// OthersWhoCanChange is OthersWhoCanChangeOpen of the file or folder at
+// path, which needs no handle to it: for a check of where a path leads
+// now, e.g. the exe's folder, not of what is then opened by it. A link
+// on the way is followed.
+func OthersWhoCanChange(path string) ([]string, error) {
+	return othersWhoCan(changeRights, path)
+}
+
+// OthersWhoCanReplace is OthersWhoCanChange of the rights to replace the
+// folder at path, or what is in it, see replaceRights, e.g. by a
+// junction, besides its owner: not of those who may only add files or
+// folders to it, as every user may to a folder made in %PROGRAMDATA%,
+// which can't replace one there. For a folder on the way to a file to
+// write, whose own name is checked as it is written.
+func OthersWhoCanReplace(path string) ([]string, error) {
+	return othersWhoCan(replaceRights, path)
+}
+
+// othersWhoCan is OthersWhoCanChange of the rights of mask.
+func othersWhoCan(mask uint32, path string) ([]string, error) {
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, fmt.Errorf("access list of %s: %w", path, err)
+	}
+
+	get := func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
+		r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(p)), seFileObject,
+			ownerSecurityInformation|daclSecurityInformation, uintptr(unsafe.Pointer(owner)), 0,
+			uintptr(unsafe.Pointer(dacl)), 0, uintptr(unsafe.Pointer(descriptor)))
+
+		return r
+	}
+
+	others, err := othersWho(mask, get)
+	if err != nil {
+		return nil, fmt.Errorf("access list of %s: %w", path, err)
+	}
+
+	return others, nil
+}
+
+// othersWho is OthersWhoCanChangeOpen, of the rights of mask, of what
+// get gets the owner and the access list of, as GetNamedSecurityInfoW or
+// GetSecurityInfo do, into a security descriptor, which is freed once
+// they are read; get returns their result.
+func othersWho(
+	mask uint32,
+	get func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr,
+) ([]string, error) {
 	user, err := userSID()
 	if err != nil {
 		return nil, err
@@ -119,7 +171,7 @@ func othersWho(get func(owner **syscall.SID, dacl **byte, descriptor *uintptr) u
 	// The ACL's header holds its size, which bounds the rest.
 	size := binary.LittleEndian.Uint16(unsafe.Slice(dacl, aclHeaderSize)[2:])
 
-	sids, err := aclChangers(unsafe.Slice(dacl, max(size, aclHeaderSize)))
+	sids, err := aclChangers(unsafe.Slice(dacl, max(size, aclHeaderSize)), mask)
 	if err != nil {
 		return nil, err
 	}
@@ -178,9 +230,9 @@ func sidName(sid string) string {
 }
 
 // aclChangers are the SIDs that acl, an ACL as Windows lays it out, allows
-// to change what it guards, see changeRights. Its denials are left out:
+// a right of mask to, e.g. changeRights. Its denials are left out:
 // taking them as none, it tells more SIDs, never fewer.
-func aclChangers(acl []byte) ([]string, error) {
+func aclChangers(acl []byte, mask uint32) ([]string, error) {
 	if len(acl) < aclHeaderSize {
 		return nil, errBadDACL
 	}
@@ -200,7 +252,7 @@ func aclChangers(acl []byte) ([]string, error) {
 			return nil, errBadDACL
 		}
 
-		sid, changes, err := aceChanger(aces[:size])
+		sid, changes, err := aceChanger(aces[:size], mask)
 		if err != nil {
 			return nil, err
 		}
@@ -216,8 +268,8 @@ func aclChangers(acl []byte) ([]string, error) {
 }
 
 // aceChanger is the SID ace, an ACE of an ACL, allows to change what it
-// guards, see changeRights, and whether it does.
-func aceChanger(ace []byte) (string, bool, error) {
+// guards, with a right of mask, e.g. changeRights, and whether it does.
+func aceChanger(ace []byte, mask uint32) (string, bool, error) {
 	typ, flags := ace[0], ace[1]
 
 	switch {
@@ -230,7 +282,7 @@ func aceChanger(ace []byte) (string, bool, error) {
 	case len(ace) < aceSIDOffset+sidHeaderSize,
 		len(ace) < aceSIDOffset+sidHeaderSize+int(ace[aceSIDOffset+1])*subAuthoritySize:
 		return "", false, errBadDACL
-	case binary.LittleEndian.Uint32(ace[aceHeaderSize:])&changeRights == 0:
+	case binary.LittleEndian.Uint32(ace[aceHeaderSize:])&mask == 0:
 		return "", false, nil
 	}
 

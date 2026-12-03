@@ -1,4 +1,4 @@
-package vatsim_test
+package forms_test
 
 import (
 	"errors"
@@ -7,16 +7,16 @@ import (
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
-	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 )
 
 // pageQuery is the query of a page's URL s, which is at most
-// vatsim.MaxURL long and on the page base.
+// forms.MaxURL long and on the page base.
 func pageQuery(t *testing.T, s, base string) url.Values {
 	t.Helper()
 
 	u, err := url.Parse(s)
-	if err != nil || len(s) > vatsim.MaxURL || u.Scheme+"://"+u.Host+u.Path != base {
+	if err != nil || len(s) > forms.MaxURL || u.Scheme+"://"+u.Host+u.Path != base {
 		t.Fatalf("URL %q: %v", s, err)
 	}
 
@@ -30,7 +30,7 @@ func pageQuery(t *testing.T, s, base string) url.Values {
 
 // Whatever SkyDemon's aircraft and openAIP's codes say, and however many
 // points a route has, the pages' URLs are URLs on the pages, of at most
-// vatsim.MaxURL characters, else ErrTooLong, and give the plan's route
+// forms.MaxURL characters, else ErrTooLong, and give the plan's route
 // and remarks as they are.
 func FuzzURL(f *testing.F) {
 	f.Add("D-EXXX", "DA40", "SDGLOVY", "S", "B2", "RNVINS", "VHF", "3C6DD4", "NVO", uint8(3))
@@ -81,18 +81,18 @@ func FuzzURL(f *testing.F) {
 		r.Points = append(r.Points, flightplan.Point{Lat: 51.4239, Lon: 12.2364, Aerodrome: true})
 		codes = append(codes, code)
 
-		p, err := vatsim.Draft(&r, airports(), codes, now())
+		p, err := forms.Draft(&r, airports(), codes, now())
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		s, err := p.URL()
 		if err == nil {
-			q := pageQuery(t, s, vatsim.FormURL)
+			q := pageQuery(t, s, forms.FormURL)
 			if q.Get("route") != p.Route || q.Get("rmk") != p.Remarks {
 				t.Errorf("URL %q of plan %+v", s, p)
 			}
-		} else if !errors.Is(err, vatsim.ErrTooLong) {
+		} else if !errors.Is(err, forms.ErrTooLong) {
 			t.Errorf("URL: %v", err)
 		}
 
@@ -103,10 +103,10 @@ func FuzzURL(f *testing.F) {
 				want = "DCT"
 			}
 
-			if q := pageQuery(t, s, vatsim.SimBriefURL); q.Get("route") != want {
+			if q := pageQuery(t, s, forms.SimBriefURL); q.Get("route") != want {
 				t.Errorf("SimBrief %q of plan %+v", s, p)
 			}
-		} else if !errors.Is(err, vatsim.ErrTooLongSimBrief) {
+		} else if !errors.Is(err, forms.ErrTooLongSimBrief) {
 			t.Errorf("SimBrief: %v", err)
 		}
 	})

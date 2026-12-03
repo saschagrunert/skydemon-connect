@@ -97,9 +97,10 @@
   }
 
   // What the MFD and the EFB app say while SkyDemonConnect doesn't answer,
-  // as when it doesn't run, runs with -no-route or can't listen, or answers
-  // with an error. Most pilots need to start it, and Start with MSFS then
-  // starts it from the next time on.
+  // as when it doesn't run or can't listen, or answers with an error. Most
+  // pilots need to start it, and Start with MSFS then starts it from the
+  // next time on. With SkyDemon routes off, it answers why it has no route
+  // instead.
   const NO_ANSWER_TEXT =
     "SkyDemonConnect isn't answering: start it, and tick Start with MSFS";
   const ERROR_ANSWER_TEXT =
@@ -133,18 +134,21 @@
    * started, what of them, e.g. "plugin", to be updated: "" for none, also
    * without an ID, e.g. for a linked package. While an update waits for
    * MSFS to close, a restart may come too soon for it: quitting doesn't.
+   * Neither does where SkyDemonConnect, run as administrator, refuses it:
+   * its tray tells what to do.
    */
   function updatedText(resp, what) {
     const installed = resp.headers.get(PLUGIN_HEADER);
     if (!installed || installed === PLUGIN_ID) {
       return "";
     }
-    return (
-      "SkyDemonConnect was updated: " +
-      (installed === PLUGIN_UPDATING ? "quit" : "restart") +
-      " MSFS to update its " +
-      what
-    );
+    let todo = "restart MSFS";
+    if (installed === PLUGIN_UPDATING) {
+      todo = "quit MSFS";
+    } else if (installed === PLUGIN_REFUSED) {
+      todo = "see its tray";
+    }
+    return "SkyDemonConnect was updated: " + todo + " to update its " + what;
   }
 
   // SkyDemonConnect writes its token here when it installs the package,
@@ -193,25 +197,28 @@
   }
 
   /**
-   * The SHA-256 of bytes, an array of numbers from 0 to 255, as 32 of
-   * them: the sim's browser engine may have no crypto.subtle.
+   * The SHA-256 of bytes, an array or a typed array of numbers from 0 to
+   * 255, as an array of 32 of them: the sim's browser engine may have no
+   * crypto.subtle. In typed arrays and plain variables, as each answer is
+   * hashed, also in an engine without a JIT.
    */
   function sha256(bytes) {
-    const h = [
+    const h = new Int32Array([
       0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
       0x1f83d9ab, 0x5be0cd19,
-    ];
+    ]);
     // Padded to whole blocks of 64 bytes, its length in bits at the end,
     // in 8 bytes, of which the upper 4 are 0 for any text here.
-    const m = bytes.slice();
-    m.push(0x80);
-    while (m.length % 64 !== 56) {
-      m.push(0);
-    }
-    const bits = bytes.length * 8;
-    m.push(0, 0, 0, 0, bits >>> 24, (bits >>> 16) & 0xff, (bits >>> 8) & 0xff);
-    m.push(bits & 0xff);
-    const w = new Array(64);
+    const n = bytes.length;
+    const m = new Uint8Array(Math.ceil((n + 9) / 64) * 64);
+    m.set(bytes);
+    m[n] = 0x80;
+    const bits = n * 8;
+    m[m.length - 4] = bits >>> 24;
+    m[m.length - 3] = (bits >>> 16) & 0xff;
+    m[m.length - 2] = (bits >>> 8) & 0xff;
+    m[m.length - 1] = bits & 0xff;
+    const w = new Int32Array(64);
     for (let at = 0; at < m.length; at += 64) {
       for (let i = 0; i < 16; i++) {
         const j = at + i * 4;
@@ -222,25 +229,41 @@
         const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
         w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
       }
-      const v = h.slice();
+      let a = h[0];
+      let b = h[1];
+      let c = h[2];
+      let d = h[3];
+      let e = h[4];
+      let f = h[5];
+      let g = h[6];
+      let k = h[7];
       for (let i = 0; i < 64; i++) {
-        const e = v[4];
-        const a = v[0];
         const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-        const ch = (e & v[5]) ^ (~e & v[6]);
-        const t1 = (v[7] + s1 + ch + SHA256_K[i] + w[i]) | 0;
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (k + s1 + ch + SHA256_K[i] + w[i]) | 0;
         const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-        const maj = (a & v[1]) ^ (a & v[2]) ^ (v[1] & v[2]);
-        v.pop();
-        v.unshift((t1 + s0 + maj) | 0);
-        v[4] = (v[4] + t1) | 0;
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        k = g;
+        g = f;
+        f = e;
+        e = (d + t1) | 0;
+        d = c;
+        c = b;
+        b = a;
+        a = (t1 + s0 + maj) | 0;
       }
-      for (let i = 0; i < 8; i++) {
-        h[i] = (h[i] + v[i]) | 0;
-      }
+      h[0] += a;
+      h[1] += b;
+      h[2] += c;
+      h[3] += d;
+      h[4] += e;
+      h[5] += f;
+      h[6] += g;
+      h[7] += k;
     }
     const out = [];
-    for (const x of h) {
+    for (let i = 0; i < 8; i++) {
+      const x = h[i];
       out.push(x >>> 24, (x >>> 16) & 0xff, (x >>> 8) & 0xff, x & 0xff);
     }
     return out;
@@ -324,9 +347,13 @@
     return text;
   }
 
-  /** bytes in lowercase hex. */
+  /** bytes, an array or a typed array, in lowercase hex. */
   function hex(bytes) {
-    return bytes.map((b) => (b < 16 ? "0" : "") + b.toString(16)).join("");
+    let out = "";
+    for (let i = 0; i < bytes.length; i++) {
+      out += (bytes[i] < 16 ? "0" : "") + bytes[i].toString(16);
+    }
+    return out;
   }
 
   /** The HMAC-SHA256 of the text msg, keyed with key, in hex. */
@@ -378,7 +405,7 @@
    * The proof of an answer, keyed with key, as routeserver.Proof makes it:
    * the HMAC-SHA256 of the request's method and target, the answer's
    * status, its headers PLUGIN_HEADER and G1000_HEADER, "" without, and
-   * the SHA-256 of its body, bytes, an array, in hex, a line each.
+   * the SHA-256 of its body, bytes, see bodyUpTo, in hex, a line each.
    */
   function proofOf(key, method, target, resp, bytes) {
     const lines = [method, target, String(resp.status)];
@@ -391,10 +418,11 @@
 
   /**
    * The body of resp, a fetch's answer, as { text, bytes }, the bytes an
-   * array, or null once it is longer than max bytes. Where the sim's
-   * browser engine streams the body, it stops reading there; else it reads
-   * it whole, as text, which only an answer that told a length of at most
-   * max may be read with, see mayBeProven, and encodes it again.
+   * array or a typed array, or null once it is longer than max bytes.
+   * Where the sim's browser engine streams the body, it stops reading
+   * there; else it reads it whole, as text, which only an answer that told
+   * a length of at most max may be read with, see mayBeProven, and encodes
+   * it again.
    */
   async function bodyUpTo(resp, max) {
     const reader =
@@ -406,19 +434,26 @@
       const bytes = utf8Bytes(text);
       return bytes.length > max ? null : { text, bytes };
     }
-    const bytes = [];
+    // The chunks, put together once all are read.
+    const chunks = [];
+    let length = 0;
     for (;;) {
       const chunk = await reader.read();
       if (chunk.done) {
+        const bytes = new Uint8Array(length);
+        let at = 0;
+        for (const c of chunks) {
+          bytes.set(c, at);
+          at += c.length;
+        }
         return { text: utf8Text(bytes), bytes };
       }
-      if (bytes.length + chunk.value.length > max) {
+      if (length + chunk.value.length > max) {
         Promise.resolve(reader.cancel()).catch(() => {});
         return null;
       }
-      for (let i = 0; i < chunk.value.length; i++) {
-        bytes.push(chunk.value[i]);
-      }
+      chunks.push(chunk.value);
+      length += chunk.value.length;
     }
   }
 

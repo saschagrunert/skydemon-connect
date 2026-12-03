@@ -5,6 +5,7 @@
 package logfile
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -33,9 +34,11 @@ const (
 	// Mode is the logs' permission.
 	Mode = 0o640
 	// ByeLine ends the log of a run that ended as it should; maxCrash
-	// bounds the log read for it.
-	ByeLine  = "bye"
-	maxCrash = 64 << 20
+	// bounds the log read for it, and of a longer one, the end read,
+	// crashTail, holds it, as a panic's stack.
+	ByeLine   = "bye"
+	maxCrash  = 64 << 20
+	crashTail = 4 << 20
 	// SessionEndLine is logged as Windows ends the session, which may end
 	// the process before ByeLine: a log with it ended as it should too.
 	SessionEndLine = "session: Windows ends the session"
@@ -263,12 +266,17 @@ func CloseFile(f *os.File) {
 
 // KeepCrash keeps a copy of the log before in dir, Previous, as
 // Crash, if its run stopped unexpectedly: it has a panic's or a fatal
-// error's stack, or doesn't end with ByeLine. It returns what to tell
-// then, "" else.
+// error's stack, or doesn't end with ByeLine. Of a log larger than
+// maxCrash, e.g. of a run that logged the same error for days, its end
+// is told so, and kept. It returns what to tell then, "" else.
 func KeepCrash(dir string) string {
 	prev := filepath.Join(dir, Previous)
 
-	b, err := read(prev)
+	b, err := fileio.ReadFileAtMost(prev, maxCrash)
+	if errors.Is(err, fileio.ErrTooBig) {
+		b, err = readTail(prev, crashTail)
+	}
+
 	if err != nil || !Crashed(b) {
 		return ""
 	}
@@ -283,8 +291,10 @@ func KeepCrash(dir string) string {
 		", next to " + Name + "."
 }
 
-// read reads the log at path, maxCrash at most.
-func read(path string) ([]byte, error) {
+// readTail reads the last n bytes of the file at path, from the start
+// of the first whole line in them, after a line telling that the start
+// of the log is left out.
+func readTail(path string, n int64) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -292,7 +302,30 @@ func read(path string) ([]byte, error) {
 
 	defer func() { _ = f.Close() }()
 
-	return fileio.ReadAtMost(f, maxCrash)
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+
+	start := max(info.Size()-n, 0)
+
+	b, err := fileio.ReadAtMost(io.NewSectionReader(f, start, n), n)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+
+	if start > 0 {
+		// Without a newline, all of it is the tail of one long line, kept
+		// as it is.
+		if _, rest, found := bytes.Cut(b, []byte("\n")); found {
+			b = rest
+		}
+
+		b = append(fmt.Appendf(nil, "[the log's first %d bytes left out]\n",
+			info.Size()-int64(len(b))), b...)
+	}
+
+	return b, nil
 }
 
 // Crashed reports whether b, a log, is of a run that stopped

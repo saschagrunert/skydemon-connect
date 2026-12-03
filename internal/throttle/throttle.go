@@ -3,7 +3,8 @@
 // that spaces requests and holds them back after the server asked to
 // wait, the error that says so, a Retry-After's wait, when to try a
 // naming again, and the loop that fetches a route's countries' lists and
-// tells of its errors.
+// tells of its errors; and the waits, doubling, before trying again what
+// failed, which others use too.
 package throttle
 
 import (

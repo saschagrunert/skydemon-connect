@@ -71,11 +71,12 @@ const (
 // replaced by hand since, is forgotten, its journal removed, so that it
 // doesn't keep later updates waiting, and none of the files there are
 // touched. Of a finished one, the files restore moved aside are deleted,
-// as far as they can be. It returns the journal, what it did, and why
-// that went wrong, if it did; without a journal, an error that is
+// as far as they can be. Nothing is moved or deleted through a folder
+// that is a link, see guard. It returns the journal, what it did, and
+// why that went wrong, if it did; without a journal, an error that is
 // fs.ErrNotExist.
 func Recover(dir, self string, alive func(Owner) bool) (*Journal, Outcome, error) {
-	return recoverWith(dir, self, alive, osOps())
+	return recoverWith(dir, self, alive, guard(dir, osOps()))
 }
 
 func recoverWith(dir, self string, alive func(Owner) bool, fops ops) (*Journal, Outcome, error) {
@@ -328,7 +329,7 @@ func Started(dir, self string) (*Journal, Outcome, error) {
 // until ctx is done, as an update is installed, and then notes that the
 // update is done, see finish. It returns why files are left.
 func Tidy(ctx context.Context, dir string, j *Journal) error {
-	return tidy(ctx, dir, j, osOps())
+	return tidy(ctx, dir, j, guard(dir, osOps()))
 }
 
 func tidy(ctx context.Context, dir string, j *Journal, fops ops) error {

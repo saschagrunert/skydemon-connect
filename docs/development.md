@@ -44,6 +44,8 @@ wiring of the packages below into the tray's run and the console's.
   files, and knows SkyDemon's Aircraft and Waypoints folders beside
   Routes.
 - `internal/foreflight`: the ForeFlight simulator messages SkyDemon reads.
+- `internal/forms`: fills in VATSIM's flight plan form and SimBrief's
+  dispatch page.
 - `internal/geonames`: names SkyDemon's towns from GeoNames.
 - `internal/gtn`: writes the route as a flight plan for the TDS GTNXi, and
   its points' names as the GTN's user waypoints.
@@ -88,8 +90,6 @@ wiring of the packages below into the tray's run and the console's.
   in, and waits for the new version to confirm that it runs.
 - `internal/userwaypoints`: names the pilot's user waypoints from
   SkyDemon's GPX files.
-- `internal/vatsim`: fills in VATSIM's flight plan form and SimBrief's
-  dispatch page.
 - `internal/win`: the Windows helpers: boxes, the hidden windows, the
   single instance, the console, MSFS's process, opening files and URLs.
 - `internal/zipfiles`: the command that writes the release zip the same
@@ -103,25 +103,25 @@ of go.mod's `toolchain` line (downloading it if needed), so that a build
 gives the same exe everywhere; CI installs that one, which
 `make verify-tidy` checks. `make help` lists all targets; the main ones:
 
-| Command              | What it does                                                      | Needs                                                                            |
-| -------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `make build`         | builds `build/SkyDemonConnect.exe`, cross-compiled                | Go                                                                               |
-| `make test`          | runs `make test-js`, then `make test-go`                          | what those need                                                                  |
-| `make test-go`       | runs the Go tests with the race detector and coverage             | a C compiler for the race detector (`make test-go RACE=` without)                |
-| `make test-js`       | checks the plugin's JavaScript with node and runs its tests       | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
-| `make lint`          | runs the pinned golangci-lint, for the host and Windows           | curl and tar (unzip on Windows)                                                  |
-| `make golangci-lint` | checks the pinned golangci-lint, and the Go code's formatting     | curl and tar (unzip on Windows)                                                  |
-| `make lint-js`       | checks the plugin's JavaScript and its tests with ESLint          | podman                                                                           |
-| `make typecheck-js`  | checks the plugin's scripts against the MSFS SDK's typings, tsc   | podman                                                                           |
-| `make actionlint`    | checks the GitHub workflows with actionlint and shellcheck        | Go, curl and tar (unzip on Windows)                                              |
-| `make verify-format` | checks the Markdown, YAML, JSON and JavaScript with Prettier      | podman                                                                           |
-| `make verify-js`     | runs `verify-format`, `lint-js` and `typecheck-js` at once        | podman                                                                           |
-| `make format`        | formats them                                                      | podman                                                                           |
-| `make verify-tidy`   | checks go.mod and tools/go.mod are tidy and pin the same Go       | Go                                                                               |
-| `make govulncheck`   | checks the release build and its tools for known vulnerabilities  | Go                                                                               |
-| `make demo`          | flies the demo circle in a console, without MSFS                  | Go                                                                               |
-| `make bundle`        | builds the release zip, with `SimConnect.dll` and `places.bin.gz` | curl, unzip and `msiextract` from msitools                                       |
-| `make places`        | builds only `places.bin.gz`, the towns, of GeoNames' cities500    | curl                                                                             |
+| Command              | What it does                                                                                       | Needs                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `make build`         | builds `build/SkyDemonConnect.exe`, cross-compiled                                                 | Go                                                                               |
+| `make test`          | runs `make test-js`, then `make test-go`                                                           | what those need                                                                  |
+| `make test-go`       | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
+| `make test-js`       | checks the plugin's JavaScript with node and runs its tests                                        | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
+| `make lint`          | runs the pinned golangci-lint, for the host and Windows                                            | curl and tar (unzip on Windows)                                                  |
+| `make golangci-lint` | checks the pinned golangci-lint, and the Go code's formatting                                      | curl and tar (unzip on Windows)                                                  |
+| `make lint-js`       | checks the plugin's JavaScript and its tests with ESLint                                           | podman                                                                           |
+| `make typecheck-js`  | checks the plugin's scripts against the MSFS SDK's typings, tsc                                    | podman                                                                           |
+| `make actionlint`    | checks the GitHub workflows with actionlint and shellcheck, and tools/ci's scripts with shellcheck | Go, curl and tar (unzip on Windows)                                              |
+| `make verify-format` | checks the Markdown, YAML, JSON and JavaScript with Prettier                                       | podman                                                                           |
+| `make verify-js`     | runs `verify-format`, `lint-js` and `typecheck-js` at once                                         | podman                                                                           |
+| `make format`        | formats them                                                                                       | podman                                                                           |
+| `make verify-tidy`   | checks go.mod and tools/go.mod are tidy and pin the same Go                                        | Go                                                                               |
+| `make govulncheck`   | checks the release build and its tools for known vulnerabilities                                   | Go                                                                               |
+| `make demo`          | flies the demo circle in a console, without MSFS                                                   | Go                                                                               |
+| `make bundle`        | builds the release zip, with `SimConnect.dll` and `places.bin.gz`                                  | curl, unzip and `msiextract` from msitools                                       |
+| `make places`        | builds only `places.bin.gz`, the towns, of GeoNames' cities500                                     | curl                                                                             |
 
 Where podman is needed, `CONTAINER_RUNTIME=docker` uses docker instead.
 ESLint follows `eslint.config.mjs`. `make bundle` downloads the 650 MB

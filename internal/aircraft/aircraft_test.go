@@ -794,7 +794,7 @@ func TestSaveNotIntoLink(t *testing.T) {
 		}
 
 		_, err = aircraft.Save(root, rel, "Plane (D-EXXX)", []byte("x"))
-		if err == nil || !strings.Contains(err.Error(), "is a link or no folder") {
+		if !errors.Is(err, fileio.ErrNotDir) || !strings.Contains(err.Error(), "a link") {
 			t.Errorf("%s a link: %v", linked, err)
 		}
 

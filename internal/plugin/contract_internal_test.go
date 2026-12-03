@@ -16,11 +16,11 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
-	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
 )
 
 // script is the embedded script at path, as text.
@@ -48,6 +48,7 @@ func TestScriptsMatchServer(t *testing.T) {
 	both := []string{
 		header("PLUGIN_HEADER", routeserver.PluginHeader),
 		header("PLUGIN_UPDATING", routeserver.PluginUpdating),
+		header("PLUGIN_REFUSED", routeserver.PluginRefused),
 		header("PROOF_HEADER", routeserver.ProofHeader),
 		header("NONCE_PARAM", routeserver.NonceParam),
 		// The proof is of it too, see proofOf.
@@ -176,23 +177,6 @@ func TestEFBWaitsForG1000(t *testing.T) {
 	if efb <= g1000 {
 		t.Errorf("the EFB asks %d ms after a flight's start, not after the G1000's %d ms",
 			efb, g1000)
-	}
-}
-
-// After SkyDemonConnect was back, the EFB sends no route by itself until
-// the route plugin asked again: by its own RETRY_MS and FETCH_MS, which
-// are to be at least the plugin's, the plugin's last request failing
-// after FETCH_MS at most and the next coming RETRY_MS after it.
-func TestEFBSettlesForG1000(t *testing.T) {
-	t.Parallel()
-
-	for _, name := range []string{"RETRY_MS", "FETCH_MS"} {
-		g1000 := number(t, routeScript, name)
-		efb := number(t, efbScript, name)
-
-		if efb < g1000 {
-			t.Errorf("%s: the EFB's %d ms, less than the G1000's %d ms", name, efb, g1000)
-		}
 	}
 }
 
@@ -536,7 +520,7 @@ func TestCruiseAsVATSIM(t *testing.T) {
 	cases := make([]cruiseCase, 0, len(routes))
 
 	for _, r := range routes {
-		plan, err := vatsim.Draft(&r, nil, nil, time.Now())
+		plan, err := forms.Draft(&r, nil, nil, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -38,14 +38,20 @@ type Ask struct {
 	Secret bool
 }
 
-// SavedOptions are what Options.SaveOptions did, each option as the
-// settings have it, e.g. "udp=127.0.0.1,192.168.1.23": Saved are the
-// options it saved as settings, Skipped those of the entries it left
-// out, as the settings have others, and Dropped those of the entries
-// that can't be read, as they are, e.g. "-nope", which go with the
-// entry.
-type SavedOptions struct {
-	Saved, Skipped, Dropped []string
+// MSFSStart is what Start with MSFS shows, see Options.MSFSStart.
+type MSFSStart struct {
+	// Found: an MSFS 2024 install, with its exe.xml folder, exists.
+	Found bool
+	// State is this copy's entry's in the exe.xml files: Other also for
+	// one that is set up differently.
+	State exexml.State
+}
+
+// Toggled is what Start with MSFS tells once clicked, see
+// Options.ToggleMSFS: a balloon of Title and Text, or, without a Title,
+// an error box of Text.
+type Toggled struct {
+	Title, Text string
 }
 
 // Settings texts.
@@ -56,17 +62,6 @@ const (
 	// balloons, and of what the updates tell.
 	updatesText  = "Updates"
 	updatesTitle = "SkyDemonConnect updates"
-	// addedSaved comes before the options Start with MSFS saved as
-	// settings, if it saved any, and addedSkipped before those of the old
-	// entry it left out, as the settings have others, and addedDropped
-	// before those it dropped, as they can't be read; the counts stand in
-	// for them where they are too long for the balloon.
-	addedSaved        = "Saved as settings: "
-	addedSkipped      = "Left out, as the settings have others: "
-	addedDropped      = "Dropped, as they can't be read: "
-	addedSavedCount   = "Options saved as settings: %d. "
-	addedSkippedCount = "Options left out, as the settings have others: %d (see the log). "
-	addedDroppedCount = "Options dropped, as they can't be read: %d (see the log). "
 	// MaxBalloon is the size of NOTIFYICONDATAW's szInfo, with its NUL: a
 	// balloon's text is shorter, counted in bytes to be safe.
 	MaxBalloon = 256
@@ -159,16 +154,4 @@ func radioGroup(items []menuItem) (int, int, int, bool) {
 	}
 
 	return first, last, checked, checked != 0
-}
-
-// startState is what Start with MSFS shows, of the exe.xml entry's state
-// for -auto alone: an entry of ours counts as set up differently while
-// the settings lack the options this copy was started with, saved, which
-// a click saves.
-func startState(entry exexml.State, saved bool) exexml.State {
-	if entry == exexml.Ours && !saved {
-		return exexml.Other
-	}
-
-	return entry
 }

@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"slices"
 	"unicode/utf8"
 
@@ -145,16 +144,9 @@ func (p *Places) Len() int { return len(p.lat) }
 // Load reads the places at path and builds their grid: a file that isn't
 // one, too large or broken, is an error.
 func Load(path string) (*Places, error) {
-	f, err := os.Open(path)
+	b, err := fileio.ReadFileAtMost(path, maxGzip)
 	if err != nil {
 		return nil, err
-	}
-
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, maxGzip)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 
 	p, err := decode(b)

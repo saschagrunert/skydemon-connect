@@ -1,4 +1,4 @@
-package vatsim
+package forms
 
 import (
 	"errors"

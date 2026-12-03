@@ -355,7 +355,9 @@ func TestCountrySlow(t *testing.T) {
 		clk.Add(want)
 	}
 
-	c.slow = 16 * time.Hour
+	// 8 and 16 hours since: the next, 32, is bounded.
+	c.slow.Next()
+	c.slow.Next()
 
 	_, _ = c.Country(t.Context(), "AT", dir)
 	if c.Backoff() != maxSlowBackoff {
@@ -366,8 +368,8 @@ func TestCountrySlow(t *testing.T) {
 	mode.Store(1)
 
 	_, err := c.Country(t.Context(), "AT", dir)
-	if err != nil || c.slow != 0 {
-		t.Fatalf("came: %v, slow %s", err, c.slow)
+	if err != nil || c.slow != (throttle.Backoff{Min: slowBackoff, Max: maxSlowBackoff}) {
+		t.Fatalf("came: %v, slow %+v", err, c.slow)
 	}
 
 	mode.Store(2)

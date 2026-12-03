@@ -18,6 +18,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 const (
@@ -29,18 +30,21 @@ const (
 	// read while SkyDemon was still writing it, and already had them.
 	// Each read that fails again doubles it, up to maxRetryLoad, until the
 	// file changes: one that stays broken isn't read every few seconds.
-	retryLoad      = 3 * time.Second
-	retryLoadGrows = 2
-	maxRetryLoad   = time.Minute
+	retryLoad    = 3 * time.Second
+	maxRetryLoad = time.Minute
 )
 
 var errTooBig = errors.New("larger than 1 MiB, not a SkyDemon route")
 
-// file is what the newest route was read from, to read it only once.
+// file is what the newest route was read from, to read it only once:
+// mod is its modification time, and saved when it counts as saved, see
+// ahead: mod, but for a file dated ahead of the PC's clock, the zero
+// time for one of those not known when it came.
 type file struct {
-	mod  time.Time
-	path string
-	size int64
+	mod   time.Time
+	saved time.Time
+	path  string
+	size  int64
 }
 
 func (f file) same(o file) bool {
@@ -117,6 +121,11 @@ func watched(r *route.Route, named bool) string {
 func (s *Server) newestNamed() (*loaded, bool) {
 	s.look()
 
+	return s.namedNow()
+}
+
+// namedNow is newestNamed of the route looked up last, without a look.
+func (s *Server) namedNow() (*loaded, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -313,7 +322,11 @@ const goneFor = retryLoad
 func (s *Server) see(was *source, local string) sight {
 	s.looks.read("SkyDemon's Routes folder " + s.dir)
 
-	f, err := newest(s.dir)
+	before := s.ahead
+	f, err := newest(s.dir, &s.ahead, s.now())
+	s.logAhead(f, before)
+	s.keepAhead(before)
+
 	if holds(was, f, err) {
 		return sight{f: f, err: err, hold: true}
 	}
@@ -358,7 +371,7 @@ func replaced(was *source, f file, err error) bool {
 		if !errors.Is(err, errNoRoutes) {
 			return false
 		}
-	case f.path == was.read.path || f.mod.After(was.read.mod):
+	case f.path == was.read.path || f.saved.After(was.read.saved):
 		return false
 	}
 
@@ -390,10 +403,11 @@ func (s *Server) saw(got *sight) {
 
 		return
 	case got.changed:
-		src.retryIn, s.localState = retryLoad, got.local
+		src.retries = throttle.Backoff{Min: retryLoad, Max: maxRetryLoad}
+		src.retryIn, s.localState = src.retries.Next(), got.local
 		s.loadLocked(got.f, true, &got.read)
 	case got.retry:
-		src.retryIn = min(retryLoadGrows*src.retryIn, maxRetryLoad)
+		src.retryIn = src.retries.Next()
 
 		s.loadLocked(got.f, false, &got.read)
 	}
@@ -470,7 +484,7 @@ func (s *Server) readRoutes(f file) readRoutes {
 	s.looks.read("the files of the local names of " + f.path)
 
 	for i, r := range got.routes {
-		r.SavedAt = f.mod.UnixMilli()
+		r.SavedAt = savedAtMilli(f.saved)
 
 		if len(s.locals) > 0 {
 			r.local = s.localNames(r.Points)
@@ -520,7 +534,7 @@ func reasonFor(path string, err error) string {
 }
 
 // folderReason is reasonFor the routes folder's err, for the plugins: ""
-// for SkyDemon's own folder that isn't there, see SetDefaultFolder.
+// for SkyDemon's own folder that isn't there, see Config.DefaultFolder.
 func (s *Server) folderReason(err error) string {
 	if s.defaultDir && errors.Is(err, fs.ErrNotExist) {
 		return ""
@@ -537,22 +551,31 @@ const maxDepth = 3
 // be read, as its error says, not a route.
 var errRoutesFolder = errors.New("SkyDemon's Routes folder")
 
-// newest is the .flightplan saved last in dir or the folders below it.
-// dir that can't be listed, also a file, is errRoutesFolder, as one that
+// newest is the .flightplan saved last in dir or the folders below it,
+// by when each counts as saved at now, see ahead, which it updates. dir
+// that can't be listed, also a file, is errRoutesFolder, as one that
 // isn't there.
-func newest(dir string) (file, error) {
+func newest(dir string, dated *ahead, now time.Time) (file, error) {
 	_, err := os.Stat(dir)
 	if err != nil {
 		return file{}, fmt.Errorf("%w: %w", errRoutesFolder, err)
 	}
 
-	var best file
+	var (
+		best    file
+		skipped []string
+	)
 
+	seen := map[string]seenAhead{}
 	root := walkRoot(dir)
 
 	// Links to folders below root aren't followed: WalkDir doesn't.
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			if path != root {
+				skipped = append(skipped, path)
+			}
+
 			return walkError(root, path, err)
 		}
 
@@ -561,21 +584,36 @@ func newest(dir string) (file, error) {
 		}
 
 		f, ok := routeFile(path, entry)
-		if ok && (best.path == "" || f.mod.After(best.mod)) {
+		if !ok {
+			return nil
+		}
+
+		f.saved = dated.savedAt(f, now, seen)
+		if best.path == "" || newer(f, best) {
 			best = f
 		}
 
 		return nil
 	})
 	if err != nil {
+		// What was seen before stays: the files may all still be there.
 		return file{}, fmt.Errorf("%w: %w", errRoutesFolder, err)
 	}
+
+	dated.keep(seen, skipped)
 
 	if best.path == "" {
 		return file{}, fmt.Errorf("%w in %s", errNoRoutes, dir)
 	}
 
 	return best, nil
+}
+
+// newer reports whether f counts as saved after o, see newest: also as
+// saved at the same time, e.g. now as both are a little ahead of the
+// clock, see aheadTolerance, but dated after it.
+func newer(f, o file) bool {
+	return f.saved.After(o.saved) || f.saved.Equal(o.saved) && f.mod.After(o.mod)
 }
 
 // walkRoot is dir as newest walks it, ending in a separator: WalkDir
@@ -625,7 +663,7 @@ func routeFile(path string, entry fs.DirEntry) (file, bool) {
 		return file{}, false // gone since the listing, or a link to a folder
 	}
 
-	return file{mod: info.ModTime(), path: path, size: info.Size()}, true
+	return file{mod: info.ModTime(), saved: info.ModTime(), path: path, size: info.Size()}, true
 }
 
 // aircraftState is what a route's aircraft is read from: the folder's and
@@ -732,14 +770,7 @@ func cruiseMissing(plan *flightplan.Route) string {
 // aircraft from aircraftDir if they only refer to it, and why those left
 // out were, see flightplan.ParseRoutes.
 func load(path, aircraftDir string) ([]*loaded, []error, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, nil, fmt.Errorf("open: %w", err)
-	}
-
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, maxFile)
+	b, err := fileio.ReadFileAtMost(path, maxFile)
 	if errors.Is(err, fileio.ErrTooBig) {
 		return nil, nil, errTooBig
 	}

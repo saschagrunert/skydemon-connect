@@ -10,3 +10,6 @@ vor = "vor"
 [default.extend-identifiers]
 # NDBs, non-directional beacons, which split by case would read as ND.
 NDBs = "NDBs"
+# Shell_NotifyIcon's NIN_BALLOONUSERCLICK, of a click on a balloon.
+NIN_BALLOONUSERCLICK = "NIN_BALLOONUSERCLICK"
+ninBalloonUserClick = "ninBalloonUserClick"

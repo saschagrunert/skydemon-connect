@@ -403,10 +403,13 @@ func TestWriterFolderGone(t *testing.T) {
 
 	l, out := testutil.Logger()
 
-	gtn.New(filepath.Join(t.TempDir(), "gone"), l).SetRoute(leipzigHolzdorf(t))
+	w := gtn.New(filepath.Join(t.TempDir(), "gone"), l)
+	defer w.Close()
 
-	if !strings.Contains(out.String(), "route: GTN flight plan: GTN folder") {
-		t.Errorf("log:\n%s", out.String())
+	w.SetRoute(leipzigHolzdorf(t))
+
+	if !strings.Contains(out.String(), "route: GTN flight plan: GTN folder") || w.Ready() != "" {
+		t.Errorf("ready %q; log:\n%s", w.Ready(), out.String())
 	}
 }
 
@@ -418,11 +421,16 @@ func TestWriterChecked(t *testing.T) {
 	dir := fplDir(t)
 	l, out := testutil.Logger()
 	checks := 0
+	refuse := true
 
 	w := gtn.NewChecked(dir, func(d string) error {
 		checks++
 
-		return fmt.Errorf("%s %w", d, gtn.ErrLinked)
+		if refuse {
+			return fmt.Errorf("%s %w", d, gtn.ErrLinked)
+		}
+
+		return nil
 	}, l)
 	defer w.Close()
 
@@ -432,6 +440,32 @@ func TestWriterChecked(t *testing.T) {
 	if err == nil || checks != 1 ||
 		!strings.Contains(out.String(), "not written as administrator: "+dir+" is a link") {
 		t.Errorf("written: %v, checked %d times; log:\n%s", err == nil, checks, out.String())
+	}
+
+	// Told once in the tray, with what to do.
+	if got := w.Warning(); got != gtn.RefusedText || w.Warning() != "" {
+		t.Errorf("warning %q", got)
+	}
+
+	r := leipzigHolzdorf(t)
+	r.Name = "Again"
+	w.SetRoute(r)
+
+	if got := w.Warning(); got != "" {
+		t.Errorf("told again: %q", got)
+	}
+
+	// Again once a write worked.
+	refuse = false
+
+	w.SetRoute(named())
+
+	refuse = true
+
+	w.SetRoute(leipzigHolzdorf(t))
+
+	if got := w.Warning(); got != gtn.RefusedText {
+		t.Errorf("not told again after a write: %q", got)
 	}
 }
 
@@ -457,7 +491,7 @@ func TestWriterForeignFile(t *testing.T) {
 
 	w.SetRoute(leipzigHolzdorf(t))
 
-	if got := w.Warning(); got != "" {
+	if got := warning(w); got != "" {
 		t.Errorf("without an owner check: %q", got)
 	}
 
@@ -473,15 +507,15 @@ func TestWriterForeignFile(t *testing.T) {
 	r.Name = "Again"
 	w.SetRoute(r)
 
-	got := w.Warning()
-	if !strings.Contains(got, path+" belongs to another user") || w.Warning() != "" {
+	got := warning(w)
+	if !strings.Contains(got, path+" belongs to another user") || warning(w) != "" {
 		t.Errorf("warning %q", got)
 	}
 
 	r.Name = "Once more"
 	w.SetRoute(r)
 
-	if got := w.Warning(); got != "" {
+	if got := warning(w); got != "" {
 		t.Errorf("told twice: %q", got)
 	}
 
@@ -499,7 +533,7 @@ func TestWriterForeignFile(t *testing.T) {
 
 	other()
 
-	if got := w.Warning(); got == "" {
+	if got := warning(w); got == "" {
 		t.Error("not told again after a write")
 	}
 
@@ -511,7 +545,7 @@ func TestWriterForeignFile(t *testing.T) {
 
 	other()
 
-	if got := w.Warning(); got != "" {
+	if got := warning(w); got != "" {
 		t.Errorf("the user's own: %q", got)
 	}
 
@@ -521,6 +555,17 @@ func TestWriterForeignFile(t *testing.T) {
 }
 
 var errDenied = errors.New("access denied")
+
+// warning is w's next warning but those of writes refused as
+// administrator, as a check that fails, e.g. with errDenied, tells, see
+// gtn.RefusedText.
+func warning(w *gtn.Writer) string {
+	for {
+		if got := w.Warning(); got != gtn.RefusedText {
+			return got
+		}
+	}
+}
 
 func TestFolder(t *testing.T) {
 	t.Parallel()
@@ -548,8 +593,9 @@ func TestFolder(t *testing.T) {
 }
 
 // For a copy run as administrator, the GTN's folder is safe only without
-// a link on its whole path, and with each folder below %PROGRAMDATA%
-// trusted; %PROGRAMDATA% and the folders above it needn't be.
+// a link on its whole path, and with no folder below %PROGRAMDATA% that
+// others may replace, which the error names; %PROGRAMDATA% and the
+// folders above it may be.
 func TestCheckFolder(t *testing.T) {
 	t.Parallel()
 
@@ -560,31 +606,44 @@ func TestCheckFolder(t *testing.T) {
 	among := func(paths ...string) func(string) (bool, error) {
 		return func(p string) (bool, error) { return slices.Contains(paths, p), nil }
 	}
-	outside := func(paths ...string) func(string) (bool, error) {
-		return func(p string) (bool, error) { return !slices.Contains(paths, p), nil }
+	// changedBy are folders others may replace, by Authenticated Users.
+	changedBy := func(paths ...string) func(string) ([]string, error) {
+		return func(p string) ([]string, error) {
+			if slices.Contains(paths, p) {
+				return []string{"S-1-5-11 (NT AUTHORITY\\Authenticated Users)"}, nil
+			}
+
+			return nil, nil
+		}
 	}
 	failing := func(string) (bool, error) { return false, errFailed }
 
 	for _, tc := range []struct {
-		name            string
-		linked, trusted func(string) (bool, error)
-		want            error
+		name   string
+		linked func(string) (bool, error)
+		others func(string) ([]string, error)
+		want   error
 	}{
-		{"safe", among(), outside(programData, filepath.Dir(programData)), nil},
-		{"FPL linked", among(fpl), among(fpl, filepath.Dir(fpl), tds), gtn.ErrLinked},
-		{"above linked", among(filepath.Dir(programData)), outside(), gtn.ErrLinked},
-		{"TDS untrusted", among(), outside(tds), gtn.ErrNotTrusted},
-		{"FPL untrusted", among(), outside(fpl), gtn.ErrNotTrusted},
-		{"links unknown", failing, outside(), errFailed},
-		{"owner unknown", among(), failing, errFailed},
+		{"safe", among(), changedBy(programData, filepath.Dir(programData)), nil},
+		{"FPL linked", among(fpl), changedBy(), gtn.ErrLinked},
+		{"above linked", among(filepath.Dir(programData)), changedBy(), gtn.ErrLinked},
+		{"TDS changed by others", among(), changedBy(tds), gtn.ErrNotTrusted},
+		{"FPL changed by others", among(), changedBy(fpl), gtn.ErrNotTrusted},
+		{"links unknown", failing, changedBy(), errFailed},
+		{
+			"others unknown", among(),
+			func(string) ([]string, error) { return nil, errFailed }, errFailed,
+		},
 	} {
-		err := gtn.CheckFolder(programData, fpl, tc.linked, tc.trusted)
+		err := gtn.CheckFolder(programData, fpl, tc.linked, tc.others)
 
 		switch {
 		case tc.want == nil && err != nil:
 			t.Errorf("%s: %v", tc.name, err)
 		case tc.want != nil && !errors.Is(err, tc.want):
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
+		case errors.Is(err, gtn.ErrNotTrusted) && !strings.Contains(err.Error(), "Authenticated"):
+			t.Errorf("%s: who isn't named: %v", tc.name, err)
 		}
 	}
 }
@@ -912,5 +971,43 @@ func TestWriterIgnoresLinkedPlan(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(dir, gtn.Name+".gfp"))
 	if strings.Contains(string(b), "EDDP") {
 		t.Errorf("codes taken from a link: %s", b)
+	}
+}
+
+// A checked Writer holds the folder as it writes: one that is a link,
+// e.g. made so since the check looked, is refused, whatever the check
+// says, and nothing is written where it leads.
+func TestWriterCheckedHoldsFolder(t *testing.T) {
+	t.Parallel()
+
+	target := fplDir(t)
+	link := filepath.Join(t.TempDir(), "FPL")
+
+	err := os.Symlink(target, link)
+	if err != nil {
+		t.Skip("no links:", err)
+	}
+
+	l, out := testutil.Logger()
+
+	w := gtn.NewChecked(link, func(string) error { return nil }, l)
+	defer w.Close()
+
+	w.SetRoute(leipzigHolzdorf(t))
+
+	_, err = os.Stat(filepath.Join(target, gtn.Name+".gfp"))
+	if err == nil || !strings.Contains(out.String(), "not written as administrator: ") {
+		t.Errorf("written through the link: %v; log:\n%s", err == nil, out.String())
+	}
+
+	// Unchecked, as a copy not run as administrator, it writes there.
+	plain := gtn.New(link, l)
+	defer plain.Close()
+
+	plain.SetRoute(leipzigHolzdorf(t))
+
+	_, err = os.Stat(filepath.Join(target, gtn.Name+".gfp"))
+	if err != nil {
+		t.Errorf("not written unchecked: %v", err)
 	}
 }

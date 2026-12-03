@@ -21,24 +21,33 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
+// keptNames is a route.Namer and a route.Keeper whose names, the same
+// kept, name the points of indexes by name.
+type keptNames struct {
+	name    string
+	indexes []int
+}
+
 // keptNamer is a namer whose kept names name the points of indexes by
 // name.
-func keptNamer(name string, indexes ...int) *route.Namer {
-	names := func(points []route.Point) []route.Name {
-		out := make([]route.Name, len(points))
-		for _, i := range indexes {
-			out[i] = route.Name{Name: name, Ident: name}
-		}
+func keptNamer(name string, indexes ...int) *keptNames {
+	return &keptNames{name: name, indexes: indexes}
+}
 
-		return out
+func (n *keptNames) Names(
+	_, _ context.Context,
+	points []route.Point,
+) ([]route.Name, time.Duration) {
+	return n.Kept(points), 0
+}
+
+func (n *keptNames) Kept(points []route.Point) []route.Name {
+	out := make([]route.Name, len(points))
+	for _, i := range n.indexes {
+		out[i] = route.Name{Name: n.name, Ident: n.name}
 	}
 
-	return &route.Namer{
-		Names: func(_, _ context.Context, points []route.Point) ([]route.Name, time.Duration) {
-			return names(points), 0
-		},
-		Kept: names,
-	}
+	return out
 }
 
 // openAIP's names go before the sim's fixes', which go where openAIP has
@@ -56,10 +65,12 @@ func TestNamersOrder(t *testing.T) {
 	copyRoute(t, "Bonn-Hangelar round.flightplan", routes, time.Now())
 
 	l := testutil.Log(t)
-	srv := routeserver.New(routes, "", l)
-	setNamers(srv, routes, routeEnv{
-		namer: func(*log.Logger) *route.Namer { return keptNamer("OPENAIP", 2) },
+	cfg := routeserver.Config{Dir: routes, Log: l}
+	setNamers(&cfg, routeEnv{
+		namer: func(*log.Logger) route.Namer { return keptNamer("OPENAIP", 2) },
 	}, keptNamer("SIM", 2, 3), l)
+
+	srv := routeserver.New(&cfg)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
 		"http://"+routeserver.Addr+routeserver.RoutePath+"?"+routeserver.PluginParam+"=x", nil)
@@ -87,15 +98,45 @@ func TestFixesNamer(t *testing.T) {
 		t.Error("namer without a store")
 	}
 
-	n := fixesNamer(simfixes.NewStore("", l), nil, l)
-	if n == nil || n.Names == nil || n.Kept == nil || n.Near == nil ||
+	fixes := fixesNamer(simfixes.NewStore("", l), nil, l)
+
+	var n route.Namer = fixes
+
+	_, keeps := n.(route.Keeper)
+	_, nears := n.(route.Nearer)
+
+	if fixes == nil || !keeps || !nears ||
 		!strings.Contains(out.String(), "route: names from the sim's waypoints, VORs and NDBs on") {
 		t.Errorf("namer %+v, log %q", n, out.String())
 	}
 }
 
+// wholeLists are a whole list of each kind.
+func wholeLists(t *testing.T) [simfixes.Kinds][]simfixes.Fix {
+	t.Helper()
+
+	var lists [simfixes.Kinds][]simfixes.Fix
+
+	for kind, n := range [simfixes.Kinds]int{20000, 1000, 1000} {
+		lists[kind] = make([]simfixes.Fix, n)
+
+		for i := range lists[kind] {
+			f, ok := simfixes.New(simfixes.Kind(kind), "TST", "XX", 50, 7+0.0001*float64(i))
+			if !ok {
+				t.Fatal("no fix")
+			}
+
+			lists[kind][i] = f
+		}
+	}
+
+	return lists
+}
+
 // Each kind's list reaches the store, also when they come at once, and
-// the session's end makes them a session's before.
+// the session's end makes them a session's before; so too of lists that
+// came before it, but reach the store after it. A later session's are
+// its own.
 func TestSendFixes(t *testing.T) {
 	t.Parallel()
 
@@ -111,18 +152,9 @@ func TestSendFixes(t *testing.T) {
 	store := simfixes.NewStore("", testutil.Log(t))
 	send, ended := sendFixes(ctx, &work, store)
 
-	for kind, n := range [simfixes.Kinds]int{20000, 1000, 1000} {
-		fixes := make([]simfixes.Fix, n)
+	lists := wholeLists(t)
 
-		for i := range fixes {
-			f, ok := simfixes.New(simfixes.Kind(kind), "TST", "XX", 50, 7+0.0001*float64(i))
-			if !ok {
-				t.Fatal("no fix")
-			}
-
-			fixes[i] = f
-		}
-
+	for kind, fixes := range lists {
 		send(simfixes.Kind(kind), fixes)
 	}
 
@@ -140,6 +172,45 @@ func TestSendFixes(t *testing.T) {
 
 	if _, whole, sims := store.Lists(); !whole || sims {
 		t.Errorf("ended: whole %v, sims %v", whole, sims)
+	}
+
+	late := simfixes.NewStore("", testutil.Log(t))
+	send, ended = sendFixes(ctx, &work, late)
+
+	for kind, fixes := range wholeLists(t) {
+		send(simfixes.Kind(kind), fixes)
+	}
+
+	ended()
+
+	if !testutil.WaitFor(5*time.Second, func() bool {
+		_, whole, _ := late.Lists()
+
+		return whole
+	}) {
+		t.Error("late: not all came")
+	}
+
+	if _, _, sims := late.Lists(); sims {
+		t.Error("lists of a session ended count as the next one's")
+	}
+
+	// In a later session, they are its own.
+	later := simfixes.NewStore("", testutil.Log(t))
+	later.Ended()
+
+	send, _ = sendFixes(ctx, &work, later)
+
+	for kind, fixes := range wholeLists(t) {
+		send(simfixes.Kind(kind), fixes)
+	}
+
+	if !testutil.WaitFor(5*time.Second, func() bool {
+		_, _, sims := later.Lists()
+
+		return sims
+	}) {
+		t.Error("a later session's lists aren't its own")
 	}
 
 	cancel()

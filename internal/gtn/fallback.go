@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -139,54 +138,27 @@ func (w *Writer) dropStale(path string) {
 const staleText = "The GTN's fallback plan %s holds an earlier route, as SkyDemonConnect " +
 	"couldn't replace or delete it: don't import " + FallbackName + "."
 
-// removeOurs removes the plan at path if it is ours, see ownPlan, else
-// returns why not: an error fs.ErrNotExist matches for none, errNotOurs
-// for one not SkyDemonConnect's. The folder is checked, see checkDir,
-// only before a file is removed: it is read without following a link.
+// removeOurs removes the plan at path if it is ours, a plan as GFP
+// writes it, see own, else returns why not: an error fs.ErrNotExist
+// matches for none, errNotOurs for one not SkyDemonConnect's. The folder
+// is checked, see checkDir, only before a file is removed: it is read
+// without following a link.
 func (w *Writer) removeOurs(path string) error {
-	err := w.ownPlan(path)
+	_, err := w.own(path, maxPlan, ourPlan.Match)
 	if err != nil {
 		return err
 	}
 
-	err = checkDir(filepath.Dir(path), w.check)
+	release, err := checkDir(filepath.Dir(path), w.check)
 	if err != nil {
 		return err
 	}
+
+	defer release()
 
 	err = os.Remove(path)
 	if err != nil {
 		return fmt.Errorf("remove: %w", err)
-	}
-
-	return nil
-}
-
-// ownPlan returns nil if the plan at path is SkyDemonConnect's, or why it
-// isn't one to remove: an error fs.ErrNotExist matches for none,
-// errNotOurs for a link, another kind of file, one too large, one that
-// isn't a plan as GFP writes it, or one another user of the PC made.
-func (w *Writer) ownPlan(path string) error {
-	b, err := readAtMost(path, maxPlan)
-
-	switch {
-	case errors.Is(err, errNotRegular) || errors.Is(err, fileio.ErrTooBig):
-		return errNotOurs
-	case err != nil:
-		return err
-	case !ourPlan.Match(b):
-		return errNotOurs
-	case w.trusted == nil:
-		return nil
-	}
-
-	ok, err := w.trusted(path)
-
-	switch {
-	case err != nil:
-		return fmt.Errorf("owner of %s: %w", path, err)
-	case !ok:
-		return errNotOurs
 	}
 
 	return nil

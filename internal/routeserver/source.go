@@ -1,6 +1,10 @@
 package routeserver
 
-import "time"
+import (
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
+)
 
 // source is the newest route file read and the route of it served, see
 // look and choose: the server's, with its mu held.
@@ -8,7 +12,7 @@ type source struct {
 	// read is the file route, or err, is from, and aircraft the state
 	// of its aircraft's file then. lookedAt is when the folder was last
 	// looked at for it, loadedAt when read was, and retryIn when read is
-	// read again after an error.
+	// read again after an error, of retries, the waits since it changed.
 	read     file
 	aircraft aircraftState
 	// routes are those of the file read, in its order, nil without; route
@@ -29,6 +33,7 @@ type source struct {
 	lookedAt time.Time
 	loadedAt time.Time
 	retryIn  time.Duration
+	retries  throttle.Backoff
 
 	// good is the file last read without an error, and goodRoutes its
 	// routes, of which chosen is served, or was before an error: a file

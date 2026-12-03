@@ -10,9 +10,11 @@
       this.refs = {
         dot: sdk.FSComponent.createRef(),
         send: sdk.FSComponent.createRef(),
+        sendButtons: sdk.FSComponent.createRef(),
         route: sdk.FSComponent.createRef(),
         loads: sdk.FSComponent.createRef(),
         load: sdk.FSComponent.createRef(),
+        loadButtons: sdk.FSComponent.createRef(),
         loadCard: sdk.FSComponent.createRef(),
         mass: sdk.FSComponent.createRef(),
         file: sdk.FSComponent.createRef(),
@@ -35,7 +37,10 @@
       this.liveShown = null;
       // hidden: the EFB paused or closed the app, until it resumes or
       // opens it: the route's part and the live card, made anew each
-      // second in flight, wait for that meanwhile. See showLive.
+      // second in flight, wait for that meanwhile. See showLive. Not
+      // before the first pause or close, though the EFB makes the page as
+      // it starts, see BootMode: should it never open it, it would stay
+      // hidden.
       this.hidden = false;
     }
 
@@ -51,29 +56,41 @@
         F.buildComponent("div", { ref: this.refs.times }),
         F.buildComponent(
           "div",
-          { class: "sdc-card" },
-          F.buildComponent("div", { ref: this.refs.dot, class: "sdc-dot" }),
-          F.buildComponent("div", { class: "sdc-grow" }, sender.status),
+          { class: "sdc-card sdc-stack" },
           F.buildComponent(
             "div",
-            { ref: this.refs.send, class: "sdc-button" },
-            "Send to avionics",
+            { class: "sdc-row" },
+            F.buildComponent("div", { ref: this.refs.dot, class: "sdc-dot" }),
+            F.buildComponent("div", { class: "sdc-grow" }, sender.status),
+          ),
+          F.buildComponent(
+            "div",
+            { ref: this.refs.sendButtons, class: "sdc-buttons" },
+            F.buildComponent(
+              "div",
+              { ref: this.refs.send, class: "sdc-button" },
+              "Send to avionics",
+            ),
           ),
         ),
         F.buildComponent("div", { ref: this.refs.loads }),
         F.buildComponent(
           "div",
-          { ref: this.refs.loadCard, class: "sdc-card" },
+          { ref: this.refs.loadCard, class: "sdc-card sdc-stack" },
           F.buildComponent(
             "div",
-            { class: "sdc-grow" },
+            null,
             F.buildComponent("div", null, sender.loadStatus),
             F.buildComponent("div", { ref: this.refs.mass, class: "sdc-mass" }),
           ),
           F.buildComponent(
             "div",
-            { ref: this.refs.load, class: "sdc-button" },
-            "Load fuel and payload",
+            { ref: this.refs.loadButtons, class: "sdc-buttons" },
+            F.buildComponent(
+              "div",
+              { ref: this.refs.load, class: "sdc-button" },
+              "Load fuel and payload",
+            ),
           ),
         ),
         F.buildComponent(
@@ -154,14 +171,14 @@
         el.style.display = yes ? "" : "none";
       };
       this.subs.push(
-        sender.canSend.sub((can) => shown(r.send.instance, can), true),
+        sender.canSend.sub((can) => shown(r.sendButtons.instance, can), true),
         sender.sent.sub((sent) => {
           r.dot.instance.classList.toggle("sent", sent);
           r.send.instance.textContent = sent
             ? "Send again"
             : "Send to avionics";
         }, true),
-        sender.canLoad.sub((can) => shown(r.load.instance, can), true),
+        sender.canLoad.sub((can) => shown(r.loadButtons.instance, can), true),
         sender.canFile.sub(() => this.showFileCard(), true),
         sender.fileStatus.sub(() => this.showFileCard(), true),
         sender.loadStatus.sub(() => this.showLoadCard(), true),

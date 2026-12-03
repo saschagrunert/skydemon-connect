@@ -49,14 +49,23 @@
   const PLUGIN_ID = "@SKYDEMON_CONNECT_PLUGIN_ID@";
   const PLUGIN_HEADER = "Skydemonconnect-Plugin";
   // The header says this in place of an ID while an update of these files
-  // waits for MSFS to close: a restart may come too soon for it.
+  // waits for MSFS to close: a restart may come too soon for it. And this
+  // while SkyDemonConnect, run as administrator, refuses the update, which
+  // quitting MSFS doesn't change: its tray tells what does.
   const PLUGIN_UPDATING = "updating";
+  const PLUGIN_REFUSED = "refused";
   // Set in answers to the EFB app while the route plugin asks for routes:
   // in this aircraft then, as only one sim runs. It names the avionics the
   // plugin runs in, "1" for the G1000, see the EFB's avionicsLoading, and
   // the proof of an answer is of it, as of PLUGIN_HEADER: see proofOf.
   const G1000_HEADER = "Skydemonconnect-G1000";
   const POLL_MS = 3000;
+  // Failed connections are costly for the sim's browser engine: ask less
+  // often while SkyDemonConnect isn't running, from DOWN_POLLS failed
+  // requests in a row on, when the MFD and the EFB app say so too. One or
+  // two, e.g. as the instrument stalled, change nothing: see pollFailed.
+  const RETRY_MS = 30000;
+  const DOWN_POLLS = 3;
   // A request SkyDemonConnect doesn't answer fails after this.
   const FETCH_MS = 10000;
   const METERS_PER_NM = 1852;
@@ -136,9 +145,8 @@
   // started: the EFB waits longer, as contract_internal_test.go checks, so
   // as not to send a route the avionics are about to load.
   const AFTER_START_MS = 15000;
-  // Failed connections are costly for the sim's browser engine: ask less
-  // often while SkyDemonConnect isn't running.
-  const RETRY_MS = 30000;
+  // What the page says meanwhile.
+  const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see
@@ -433,9 +441,10 @@
   }
 
   // What the MFD and the EFB app say while SkyDemonConnect doesn't answer,
-  // as when it doesn't run, runs with -no-route or can't listen, or answers
-  // with an error. Most pilots need to start it, and Start with MSFS then
-  // starts it from the next time on.
+  // as when it doesn't run or can't listen, or answers with an error. Most
+  // pilots need to start it, and Start with MSFS then starts it from the
+  // next time on. With SkyDemon routes off, it answers why it has no route
+  // instead.
   const NO_ANSWER_TEXT =
     "SkyDemonConnect isn't answering: start it, and tick Start with MSFS";
   const ERROR_ANSWER_TEXT =
@@ -469,18 +478,21 @@
    * started, what of them, e.g. "plugin", to be updated: "" for none, also
    * without an ID, e.g. for a linked package. While an update waits for
    * MSFS to close, a restart may come too soon for it: quitting doesn't.
+   * Neither does where SkyDemonConnect, run as administrator, refuses it:
+   * its tray tells what to do.
    */
   function updatedText(resp, what) {
     const installed = resp.headers.get(PLUGIN_HEADER);
     if (!installed || installed === PLUGIN_ID) {
       return "";
     }
-    return (
-      "SkyDemonConnect was updated: " +
-      (installed === PLUGIN_UPDATING ? "quit" : "restart") +
-      " MSFS to update its " +
-      what
-    );
+    let todo = "restart MSFS";
+    if (installed === PLUGIN_UPDATING) {
+      todo = "quit MSFS";
+    } else if (installed === PLUGIN_REFUSED) {
+      todo = "see its tray";
+    }
+    return "SkyDemonConnect was updated: " + todo + " to update its " + what;
   }
 
   // SkyDemonConnect writes its token here when it installs the package,
@@ -529,25 +541,28 @@
   }
 
   /**
-   * The SHA-256 of bytes, an array of numbers from 0 to 255, as 32 of
-   * them: the sim's browser engine may have no crypto.subtle.
+   * The SHA-256 of bytes, an array or a typed array of numbers from 0 to
+   * 255, as an array of 32 of them: the sim's browser engine may have no
+   * crypto.subtle. In typed arrays and plain variables, as each answer is
+   * hashed, also in an engine without a JIT.
    */
   function sha256(bytes) {
-    const h = [
+    const h = new Int32Array([
       0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
       0x1f83d9ab, 0x5be0cd19,
-    ];
+    ]);
     // Padded to whole blocks of 64 bytes, its length in bits at the end,
     // in 8 bytes, of which the upper 4 are 0 for any text here.
-    const m = bytes.slice();
-    m.push(0x80);
-    while (m.length % 64 !== 56) {
-      m.push(0);
-    }
-    const bits = bytes.length * 8;
-    m.push(0, 0, 0, 0, bits >>> 24, (bits >>> 16) & 0xff, (bits >>> 8) & 0xff);
-    m.push(bits & 0xff);
-    const w = new Array(64);
+    const n = bytes.length;
+    const m = new Uint8Array(Math.ceil((n + 9) / 64) * 64);
+    m.set(bytes);
+    m[n] = 0x80;
+    const bits = n * 8;
+    m[m.length - 4] = bits >>> 24;
+    m[m.length - 3] = (bits >>> 16) & 0xff;
+    m[m.length - 2] = (bits >>> 8) & 0xff;
+    m[m.length - 1] = bits & 0xff;
+    const w = new Int32Array(64);
     for (let at = 0; at < m.length; at += 64) {
       for (let i = 0; i < 16; i++) {
         const j = at + i * 4;
@@ -558,25 +573,41 @@
         const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
         w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
       }
-      const v = h.slice();
+      let a = h[0];
+      let b = h[1];
+      let c = h[2];
+      let d = h[3];
+      let e = h[4];
+      let f = h[5];
+      let g = h[6];
+      let k = h[7];
       for (let i = 0; i < 64; i++) {
-        const e = v[4];
-        const a = v[0];
         const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-        const ch = (e & v[5]) ^ (~e & v[6]);
-        const t1 = (v[7] + s1 + ch + SHA256_K[i] + w[i]) | 0;
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (k + s1 + ch + SHA256_K[i] + w[i]) | 0;
         const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-        const maj = (a & v[1]) ^ (a & v[2]) ^ (v[1] & v[2]);
-        v.pop();
-        v.unshift((t1 + s0 + maj) | 0);
-        v[4] = (v[4] + t1) | 0;
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        k = g;
+        g = f;
+        f = e;
+        e = (d + t1) | 0;
+        d = c;
+        c = b;
+        b = a;
+        a = (t1 + s0 + maj) | 0;
       }
-      for (let i = 0; i < 8; i++) {
-        h[i] = (h[i] + v[i]) | 0;
-      }
+      h[0] += a;
+      h[1] += b;
+      h[2] += c;
+      h[3] += d;
+      h[4] += e;
+      h[5] += f;
+      h[6] += g;
+      h[7] += k;
     }
     const out = [];
-    for (const x of h) {
+    for (let i = 0; i < 8; i++) {
+      const x = h[i];
       out.push(x >>> 24, (x >>> 16) & 0xff, (x >>> 8) & 0xff, x & 0xff);
     }
     return out;
@@ -660,9 +691,13 @@
     return text;
   }
 
-  /** bytes in lowercase hex. */
+  /** bytes, an array or a typed array, in lowercase hex. */
   function hex(bytes) {
-    return bytes.map((b) => (b < 16 ? "0" : "") + b.toString(16)).join("");
+    let out = "";
+    for (let i = 0; i < bytes.length; i++) {
+      out += (bytes[i] < 16 ? "0" : "") + bytes[i].toString(16);
+    }
+    return out;
   }
 
   /** The HMAC-SHA256 of the text msg, keyed with key, in hex. */
@@ -714,7 +749,7 @@
    * The proof of an answer, keyed with key, as routeserver.Proof makes it:
    * the HMAC-SHA256 of the request's method and target, the answer's
    * status, its headers PLUGIN_HEADER and G1000_HEADER, "" without, and
-   * the SHA-256 of its body, bytes, an array, in hex, a line each.
+   * the SHA-256 of its body, bytes, see bodyUpTo, in hex, a line each.
    */
   function proofOf(key, method, target, resp, bytes) {
     const lines = [method, target, String(resp.status)];
@@ -727,10 +762,11 @@
 
   /**
    * The body of resp, a fetch's answer, as { text, bytes }, the bytes an
-   * array, or null once it is longer than max bytes. Where the sim's
-   * browser engine streams the body, it stops reading there; else it reads
-   * it whole, as text, which only an answer that told a length of at most
-   * max may be read with, see mayBeProven, and encodes it again.
+   * array or a typed array, or null once it is longer than max bytes.
+   * Where the sim's browser engine streams the body, it stops reading
+   * there; else it reads it whole, as text, which only an answer that told
+   * a length of at most max may be read with, see mayBeProven, and encodes
+   * it again.
    */
   async function bodyUpTo(resp, max) {
     const reader =
@@ -742,19 +778,26 @@
       const bytes = utf8Bytes(text);
       return bytes.length > max ? null : { text, bytes };
     }
-    const bytes = [];
+    // The chunks, put together once all are read.
+    const chunks = [];
+    let length = 0;
     for (;;) {
       const chunk = await reader.read();
       if (chunk.done) {
+        const bytes = new Uint8Array(length);
+        let at = 0;
+        for (const c of chunks) {
+          bytes.set(c, at);
+          at += c.length;
+        }
         return { text: utf8Text(bytes), bytes };
       }
-      if (bytes.length + chunk.value.length > max) {
+      if (length + chunk.value.length > max) {
         Promise.resolve(reader.cancel()).catch(() => {});
         return null;
       }
-      for (let i = 0; i < chunk.value.length; i++) {
-        bytes.push(chunk.value[i]);
-      }
+      chunks.push(chunk.value);
+      length += chunk.value.length;
     }
   }
 
@@ -2873,14 +2916,17 @@
   /**
    * loadPlan, or nothing to load where the aircraft can't tell, as the page
    * shows it: with differences, where SkyDemon's aircraft and the sim's
-   * differ, see aircraftCheck, [] where it can't tell.
+   * differ, see aircraftCheck, [] where it can't tell. quiet: failures
+   * aren't logged.
    */
-  function safeLoadPlan(route) {
+  function safeLoadPlan(route, quiet) {
     let plan;
     try {
       plan = loadPlan(route);
     } catch (e) {
-      console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
+      if (!quiet) {
+        console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
+      }
       plan = {
         fuel: null,
         noTanks: false,
@@ -2892,7 +2938,9 @@
     try {
       plan.differences = aircraftCheck(route);
     } catch (e) {
-      console.error("[SkyDemonConnect] aircraft check: " + errorText(e));
+      if (!quiet) {
+        console.error("[SkyDemonConnect] aircraft check: " + errorText(e));
+      }
       plan.differences = [];
     }
     return plan;
@@ -3507,7 +3555,7 @@
 
   // What pilots are told when reading the aircraft's tanks, stations or
   // weights failed: MSFS's SimVars, or the app's code working on them.
-  const READ_ERROR_TEXT = "the aircraft couldn't be read";
+  const READ_ERROR_TEXT = "the aircraft can't be read";
 
   /** What fn returns, a failure of it marked as one reading the aircraft. */
   function reading(fn) {
@@ -3841,7 +3889,7 @@
           made = JSON.parse(asked.body);
         } catch (e) {
           console.error("[SkyDemonConnect] aircraft: " + errorText(e));
-          throw pilotError("SkyDemonConnect's answer couldn't be read");
+          throw pilotError("SkyDemonConnect's answer can't be read");
         }
         this.result.set(made);
         this.madeAt = Date.now();
@@ -4098,15 +4146,26 @@
       // avionics is the name of the avionics whose route plugin loads the
       // routes, e.g. the G1000, false without.
       this.avionics = false;
-      // failing is what the page says while SkyDemonConnect doesn't
-      // answer, or answers with an error, null while it answers.
+      // failures counts the requests in a row SkyDemonConnect didn't
+      // answer, or answered with an error, see pollFailed; failing is
+      // what the page says once it is down, null while it answers.
+      this.failures = 0;
       this.failing = null;
-      // settleUntil: after SkyDemonConnect was back, a route plugin asks
-      // again only RETRY_MS after its last request failed, which may
-      // have taken FETCH_MS, and POLL_MS more to be sure; until then no
-      // route goes out by itself, so as not to send one the avionics are
-      // about to load. contract_internal_test.go checks the plugin's.
+      // settleUntil: after SkyDemonConnect was back, a route plugin that
+      // was down too asks again only RETRY_MS after its last request
+      // failed, which may have taken FETCH_MS, and POLL_MS more to be
+      // sure; until then no route goes out by itself, so as not to send
+      // one the avionics are about to load. The plugin has the same
+      // RETRY_MS and FETCH_MS. Only after DOWN_POLLS - 1 failed in a row:
+      // the plugin asks as often as the app, so it may have failed one
+      // more, and asks less often from DOWN_POLLS on only. But after any
+      // when they began with the flight's first request, failedFirst: the
+      // plugin asks from its own AFTER_START_MS on, before the app, and
+      // may have failed DOWN_POLLS times before the app's first request.
+      // firstAsk: the next request is the flight's first.
       this.settleUntil = 0;
+      this.failedFirst = false;
+      this.firstAsk = true;
       this.warned = false;
       // offered is the permanent notification of a route to send, offering
       // the ID of the route it is about while it is being made.
@@ -4195,6 +4254,50 @@
       }
       setTimeout(() => this.poll(), next);
     }
+
+    /**
+     * Counts a request to url that SkyDemonConnect didn't answer, or
+     * answered with an error, e, in this.failures, logged at the first in
+     * a row, and returns whether SkyDemonConnect is down: from DOWN_POLLS
+     * in a row on, from when on the poll asks every RETRY_MS, and says so.
+     * Fewer change nothing: one, e.g. as the instrument stalled, mustn't
+     * take the route away, nor make the plugin ask less often, which the
+     * EFB app would take for the plugin gone, see routeserver.G1000Fresh.
+     */
+    pollFailed(e, url) {
+      this.failures++;
+      if (this.failures === 1) {
+        console.log(
+          "[SkyDemonConnect] no route from " + url + ": " + errorText(e),
+        );
+      }
+      return this.failures >= DOWN_POLLS;
+    }
+
+    /**
+     * Notes that SkyDemonConnect answered, logged after failed requests,
+     * and returns how many failed in a row before.
+     */
+    pollAnswered() {
+      const failures = this.failures;
+      if (failures > 0) {
+        console.log("[SkyDemonConnect] connected");
+      }
+      this.failures = 0;
+      return failures;
+    }
+
+    /** Logs what was decided for route, with where the aircraft is. */
+    decided(route, what) {
+      console.log(
+        "[SkyDemonConnect] " +
+          this.nameOf(route) +
+          ": " +
+          what +
+          ", the aircraft " +
+          whereText(),
+      );
+    }
     // ---- end shared: poll ----
 
     /** Asks for the route once, in a flight, and returns when to ask again. */
@@ -4220,19 +4323,21 @@
       this.seen = flightSeen(this.seen);
 
       const asked = await askServer(ROUTE_URL);
+      const firstAsk = this.firstAsk;
+      this.firstAsk = false;
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight) {
         return POLL_MS;
       }
       if (!asked.resp) {
-        return this.down(asked.e, asked.text);
+        return this.down(asked.e, asked.text, firstAsk);
       }
       const resp = asked.resp;
 
-      if (this.failing) {
-        this.failing = null;
+      this.failing = null;
+      const failures = this.pollAnswered();
+      if (failures >= DOWN_POLLS - 1 || (failures > 0 && this.failedFirst)) {
         this.settleUntil = Date.now() + FETCH_MS + RETRY_MS + POLL_MS;
-        console.log("[SkyDemonConnect] connected");
       }
 
       const updated = updatedText(resp, "EFB app as well");
@@ -4289,20 +4394,29 @@
       this.canLoad.set(false);
       this.canFile.set(false);
       this.status.set("Waiting for the flight to start");
-      // In the next flight, should SkyDemonConnect still not answer, the
-      // page says so again: down says a text only as it changes.
+      // The next flight counts its failed requests anew, see startFlight,
+      // and says so again should SkyDemonConnect still not answer: down
+      // says a text only as it changes.
       this.failing = null;
     }
 
     /**
      * Starts a new flight, see pollOnce: a route saved before it is only
-     * sent at its start.
+     * sent at its start. Its first request comes AFTER_START_MS later,
+     * which the page says.
      */
     startFlight() {
+      this.status.set(STARTED_TEXT);
       this.away = false;
       this.flight++;
       this.startedAt = Date.now();
       this.first = true;
+      this.firstAsk = true;
+      // Failed requests of the flight before count for nothing: the route
+      // plugin asks anew from its own AFTER_START_MS on too, not every
+      // RETRY_MS, as it asks for nothing between flights.
+      this.failures = 0;
+      this.failedFirst = false;
       this.lastId = null;
       this.seen = notFlown();
       this.sentId = null;
@@ -4322,11 +4436,19 @@
     }
 
     /**
-     * Says that SkyDemonConnect didn't answer, or answered with an error,
-     * e, as text, once until it answers again or says another, and returns
-     * when to ask again.
+     * Notes a request SkyDemonConnect didn't answer, or answered with an
+     * error, e, see pollFailed, and returns when to ask again. Once it is
+     * down, the route goes, and the page says so as text, once until it
+     * answers again or says another; until then the route stays.
+     * firstAsk: it was the flight's first request, see failedFirst.
      */
-    down(e, text) {
+    down(e, text, firstAsk) {
+      if (this.failures === 0) {
+        this.failedFirst = !!firstAsk;
+      }
+      if (!this.pollFailed(e, ROUTE_URL)) {
+        return POLL_MS;
+      }
       if (this.failing !== text) {
         this.failing = text;
         this.route = null;
@@ -4334,9 +4456,6 @@
         this.canLoad.set(false);
         this.canFile.set(false);
         this.status.set(text);
-        console.log(
-          "[SkyDemonConnect] no route from " + ROUTE_URL + ": " + errorText(e),
-        );
       }
       return RETRY_MS;
     }
@@ -4434,11 +4553,17 @@
       );
     }
 
-    /** Shows a route on the page when it changed, also its loads. */
+    /**
+     * Shows a route on the page when it changed, also its loads; the same
+     * one's fuel and payload anew on the ground, see refreshPlan.
+     */
     show(route) {
       const key = route ? JSON.stringify(route) : "";
       const again = this.showAgainAt > 0 && Date.now() >= this.showAgainAt;
       if (key === this.shown && !again) {
+        if (route && onGround()) {
+          this.refreshPlan(true);
+        }
         return;
       }
       this.shown = key;
@@ -4458,13 +4583,7 @@
       // The fuel and payload shown go into the aircraft of now at once, as
       // Load's do, e.g. another one in a new flight: the details shown
       // may wait a minute or more for the facilities of the route.
-      const d = this.details.get();
-      if (d) {
-        const plan = safeLoadPlan(d.route);
-        if (JSON.stringify(plan) !== JSON.stringify(d.plan)) {
-          this.details.set(Object.assign({}, d, { plan }));
-        }
-      }
+      this.refreshPlan();
 
       this.facilitiesFor(route)
         .then(({ facs, idents, failed }) => {
@@ -4488,6 +4607,24 @@
           }
           console.error("[SkyDemonConnect] route not shown: " + errorText(e));
         });
+    }
+
+    /**
+     * Works out the fuel and payload shown anew, as they go into the
+     * aircraft of now, as Load's do: with each answer on the ground, as
+     * the aircraft's tanks and stations may change, e.g. in its Mass &
+     * balance. quiet: a failure isn't logged again, as it was when the
+     * route was first shown.
+     */
+    refreshPlan(quiet) {
+      const d = this.details.get();
+      if (!d) {
+        return;
+      }
+      const plan = safeLoadPlan(d.route, quiet);
+      if (JSON.stringify(plan) !== JSON.stringify(d.plan)) {
+        this.details.set(Object.assign({}, d, { plan }));
+      }
     }
 
     /**
@@ -4635,7 +4772,7 @@
       this.decided(route, "offered");
       this.waiting = { first, start: true };
       this.say(
-        "New route, not sent yet: tap Send to avionics to replace the flight plan",
+        "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
       );
       // By its name once its airports are known, unless withdrawn by then.
       this.offering = route.id;
@@ -4693,18 +4830,6 @@
             : awayText(route),
         );
       }
-    }
-
-    /** Logs what was decided for route, with where the aircraft is. */
-    decided(route, what) {
-      console.log(
-        "[SkyDemonConnect] " +
-          this.nameOf(route) +
-          ": " +
-          what +
-          ", the aircraft " +
-          whereText(),
-      );
     }
 
     /** Sends the newest route, as the page's Send button does. */
@@ -5435,27 +5560,38 @@
     ["engineStop", "Engine stop"],
   ];
 
-  /** The block times, as HTML: "" before any. */
+  // The block times go in rows of this many, each below its name: all
+  // eight in one row don't fit the EFB's window, see STYLE.
+  const TIMES_PER_ROW = 4;
+
+  /** The block times, and the flight and block time, as HTML: "" before any. */
   function timesHtml(t) {
     if (!TIME_NAMES.some(([k]) => t[k] !== null)) {
       return "";
     }
-    const cell = (v) => "<td>" + (v === null ? "-" : zuluText(v)) + "</td>";
     const span = (from, to) =>
-      "<td>" +
-      (from !== null && to !== null
-        ? duration(secondsBetween(from, to))
-        : "-") +
-      "</td>";
-    return (
-      '<table class="sdc-times"><tr class="sdc-dim">' +
-      TIME_NAMES.map(([, name]) => "<td>" + name + "</td>").join("") +
-      "<td>Flight</td><td>Block</td></tr><tr>" +
-      TIME_NAMES.map(([k]) => cell(t[k])).join("") +
-      span(t.takeoff, t.landing) +
-      span(t.offBlocks, t.onBlocks) +
-      "</tr></table>"
-    );
+      from !== null && to !== null ? duration(secondsBetween(from, to)) : "-";
+    const times = TIME_NAMES.map(([k, name]) => [
+      name,
+      t[k] === null ? "-" : zuluText(t[k]),
+    ]).concat([
+      ["Flight", span(t.takeoff, t.landing)],
+      ["Block", span(t.offBlocks, t.onBlocks)],
+    ]);
+    const cells = (row, i) => row.map((c) => "<td>" + c[i] + "</td>").join("");
+    let html = '<table class="sdc-times">';
+    for (let i = 0; i < times.length; i += TIMES_PER_ROW) {
+      const row = times.slice(i, i + TIMES_PER_ROW);
+      html +=
+        '<tr class="sdc-dim' +
+        (i > 0 ? " sdc-next" : "") +
+        '">' +
+        cells(row, 0) +
+        "</tr><tr>" +
+        cells(row, 1) +
+        "</tr>";
+    }
+    return html + "</table>";
   }
 
   /**
@@ -5693,18 +5829,20 @@
     ".skydemon-connect .sdc-card { display: flex; align-items: center;" +
     " padding: 16px 20px; border-radius: 10px;" +
     " background: rgba(255, 255, 255, 0.08); }" +
-    ".skydemon-connect .sdc-card > * + * { margin-left: 24px; }" +
+    // The send card's dot beside its text.
+    ".skydemon-connect .sdc-row { display: flex; align-items: center; }" +
+    ".skydemon-connect .sdc-row > * + * { margin-left: 24px; }" +
     ".skydemon-connect .sdc-dot { width: 18px; height: 18px; flex: none;" +
     " border-radius: 50%; background: #808898; }" +
     ".skydemon-connect .sdc-dot.sent { background: #30c060; }" +
     ".skydemon-connect .sdc-grow { flex: 1; }" +
-    // Text above, buttons below: two don't fit beside the text in the
-    // EFB's window of about 530 px. Narrower, they fit side by side
-    // there, and wrap in a narrower one.
+    // Text above, buttons below: in the EFB's window of about 530 px, two
+    // don't fit beside the text, and one, e.g. Load fuel and payload, would
+    // leave the text a narrow column of 100 to 130 px. Narrower, two fit
+    // side by side there, and wrap in a narrower one.
     ".skydemon-connect .sdc-card.sdc-stack { flex-direction: column;" +
     " align-items: stretch; }" +
-    ".skydemon-connect .sdc-card.sdc-stack > * + * { margin-left: 0;" +
-    " margin-top: 12px; }" +
+    ".skydemon-connect .sdc-card.sdc-stack > * + * { margin-top: 12px; }" +
     // Spaced below and to the right, also when they wrap, the row as much
     // wider and the card's padding less as much below.
     ".skydemon-connect .sdc-buttons { display: flex; flex-wrap: wrap;" +
@@ -5750,7 +5888,13 @@
     // Below the table of the fuel and payload, in the page's flow.
     ".skydemon-connect .sdc-check { margin-top: 12px; }" +
     ".skydemon-connect .sdc-warn { color: #ffc040; }" +
-    ".skydemon-connect .sdc-times td { padding-right: 20px; }";
+    // The block times in rows of four, as wide as the page, fixed, at the
+    // legs' size: eight in one row, or the page's size, don't fit the
+    // EFB's window of about 530 px. A name too long wraps.
+    ".skydemon-connect .sdc-times { font-size: 18px; width: 100%;" +
+    " table-layout: fixed; }" +
+    ".skydemon-connect .sdc-times td { width: 25%; padding-right: 6px; }" +
+    ".skydemon-connect .sdc-times .sdc-next td { padding-top: 12px; }";
 
   /**
    * The app's page: the route, its state in the avionics, its loads.
@@ -5764,9 +5908,11 @@
       this.refs = {
         dot: sdk.FSComponent.createRef(),
         send: sdk.FSComponent.createRef(),
+        sendButtons: sdk.FSComponent.createRef(),
         route: sdk.FSComponent.createRef(),
         loads: sdk.FSComponent.createRef(),
         load: sdk.FSComponent.createRef(),
+        loadButtons: sdk.FSComponent.createRef(),
         loadCard: sdk.FSComponent.createRef(),
         mass: sdk.FSComponent.createRef(),
         file: sdk.FSComponent.createRef(),
@@ -5789,7 +5935,10 @@
       this.liveShown = null;
       // hidden: the EFB paused or closed the app, until it resumes or
       // opens it: the route's part and the live card, made anew each
-      // second in flight, wait for that meanwhile. See showLive.
+      // second in flight, wait for that meanwhile. See showLive. Not
+      // before the first pause or close, though the EFB makes the page as
+      // it starts, see BootMode: should it never open it, it would stay
+      // hidden.
       this.hidden = false;
     }
 
@@ -5805,29 +5954,41 @@
         F.buildComponent("div", { ref: this.refs.times }),
         F.buildComponent(
           "div",
-          { class: "sdc-card" },
-          F.buildComponent("div", { ref: this.refs.dot, class: "sdc-dot" }),
-          F.buildComponent("div", { class: "sdc-grow" }, sender.status),
+          { class: "sdc-card sdc-stack" },
           F.buildComponent(
             "div",
-            { ref: this.refs.send, class: "sdc-button" },
-            "Send to avionics",
+            { class: "sdc-row" },
+            F.buildComponent("div", { ref: this.refs.dot, class: "sdc-dot" }),
+            F.buildComponent("div", { class: "sdc-grow" }, sender.status),
+          ),
+          F.buildComponent(
+            "div",
+            { ref: this.refs.sendButtons, class: "sdc-buttons" },
+            F.buildComponent(
+              "div",
+              { ref: this.refs.send, class: "sdc-button" },
+              "Send to avionics",
+            ),
           ),
         ),
         F.buildComponent("div", { ref: this.refs.loads }),
         F.buildComponent(
           "div",
-          { ref: this.refs.loadCard, class: "sdc-card" },
+          { ref: this.refs.loadCard, class: "sdc-card sdc-stack" },
           F.buildComponent(
             "div",
-            { class: "sdc-grow" },
+            null,
             F.buildComponent("div", null, sender.loadStatus),
             F.buildComponent("div", { ref: this.refs.mass, class: "sdc-mass" }),
           ),
           F.buildComponent(
             "div",
-            { ref: this.refs.load, class: "sdc-button" },
-            "Load fuel and payload",
+            { ref: this.refs.loadButtons, class: "sdc-buttons" },
+            F.buildComponent(
+              "div",
+              { ref: this.refs.load, class: "sdc-button" },
+              "Load fuel and payload",
+            ),
           ),
         ),
         F.buildComponent(
@@ -5908,14 +6069,14 @@
         el.style.display = yes ? "" : "none";
       };
       this.subs.push(
-        sender.canSend.sub((can) => shown(r.send.instance, can), true),
+        sender.canSend.sub((can) => shown(r.sendButtons.instance, can), true),
         sender.sent.sub((sent) => {
           r.dot.instance.classList.toggle("sent", sent);
           r.send.instance.textContent = sent
             ? "Send again"
             : "Send to avionics";
         }, true),
-        sender.canLoad.sub((can) => shown(r.load.instance, can), true),
+        sender.canLoad.sub((can) => shown(r.loadButtons.instance, can), true),
         sender.canFile.sub(() => this.showFileCard(), true),
         sender.fileStatus.sub(() => this.showFileCard(), true),
         sender.loadStatus.sub(() => this.showLoadCard(), true),

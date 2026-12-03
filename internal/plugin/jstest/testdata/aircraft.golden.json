@@ -83,8 +83,8 @@
   ],
   "result": {
     "file": "Test Trainer 172 (D-EXXX).aircraft",
-    "folder": "C:\\Users\\Pilot\\Documents\\SkyDemonConnect\\Aircraft",
-    "skydemonFolder": "C:\\Users\\Pilot\\Documents\\SkyDemon\\Aircraft",
+    "folder": "Documents\\SkyDemonConnect\\Aircraft",
+    "skydemonFolder": "Documents\\SkyDemon\\Aircraft",
     "fromSim": ["registration D-EXXX", "ICAO type C172"],
     "fromSimBrief": ["PBN B2C2D2O2S1"],
     "defaults": ["taxi fuel 2 gal, landing fuel 1 gal"],

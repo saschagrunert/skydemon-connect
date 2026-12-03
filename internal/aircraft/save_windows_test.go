@@ -3,13 +3,14 @@
 package aircraft_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
 // A folder below the root that is a junction, which needs no rights to
@@ -38,7 +39,7 @@ func TestSaveNotIntoJunction(t *testing.T) {
 		}
 
 		_, err = aircraft.Save(root, rel, "Plane (D-EXXX)", []byte("x"))
-		if err == nil || !strings.Contains(err.Error(), "is a link or no folder") {
+		if !errors.Is(err, fileio.ErrNotDir) {
 			t.Errorf("%s a junction: %v", linked, err)
 		}
 
