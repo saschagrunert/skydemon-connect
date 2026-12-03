@@ -39,7 +39,8 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/fileio`: writes files whole or not at all, and reads them up
   to a size.
 - `internal/flightplan`: reads and writes SkyDemon's `.flightplan`
-  files.
+  files, and knows SkyDemon's Aircraft and Waypoints folders beside
+  Routes.
 - `internal/foreflight`: the ForeFlight simulator messages SkyDemon reads.
 - `internal/geonames`: names SkyDemon's towns from GeoNames.
 - `internal/gtn`: writes the route as a flight plan for the TDS GTNXi, and
@@ -72,8 +73,8 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/throttle`: spaces the requests to openAIP and GeoNames.
 - `internal/tray`: the tray icon and menu; its logic is portable, its
   Win32 calls behind an interface.
-- `internal/update`: checks, downloads and stages updates, and swaps
-  them in.
+- `internal/update`: checks, downloads and stages updates, swaps them
+  in, and waits for the new version to confirm that it runs.
 - `internal/userwaypoints`: names the pilot's user waypoints from
   SkyDemon's GPX files.
 - `internal/vatsim`: fills in VATSIM's flight plan form and SimBrief's

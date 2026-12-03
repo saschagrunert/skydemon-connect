@@ -276,9 +276,9 @@ func (t *text) UnmarshalJSON(b []byte) error {
 // decodes reports whether err leaves the JSON read: a value of another
 // type, e.g. "" where an object was expected, only leaves that out.
 func decodes(err error) bool {
-	var typeErr *json.UnmarshalTypeError
+	_, typeErr := errors.AsType[*json.UnmarshalTypeError](err)
 
-	return err == nil || errors.As(err, &typeErr)
+	return err == nil || typeErr
 }
 
 // Errors of an OFP that can't be made a route.

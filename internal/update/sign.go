@@ -69,9 +69,9 @@ func (k Keys) Signers(channel Channel) []ed25519.PublicKey {
 	return slices.DeleteFunc(keys, func(key ed25519.PublicKey) bool { return key == nil })
 }
 
-// ParseKey parses a public key as AppKeys has them: the base64 of its
+// parseKey parses a public key as AppKeys has them: the base64 of its
 // 32 bytes.
-func ParseKey(s string) (ed25519.PublicKey, error) {
+func parseKey(s string) (ed25519.PublicKey, error) {
 	b, err := base64.StdEncoding.DecodeString(s)
 	if err != nil || len(b) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("%w: %q", errKey, s)
@@ -80,9 +80,9 @@ func ParseKey(s string) (ed25519.PublicKey, error) {
 	return ed25519.PublicKey(b), nil
 }
 
-// mustKey is ParseKey of one of the keys above.
+// mustKey is parseKey of one of the keys above.
 func mustKey(s string) ed25519.PublicKey {
-	k, err := ParseKey(s)
+	k, err := parseKey(s)
 	if err != nil {
 		panic(err)
 	}

@@ -82,8 +82,8 @@ func TestWarnInsideAuto(t *testing.T) {
 	}
 
 	r.Known()
-	r.Resolve(t.Context())
-	r.Resolve(t.Context())
+	r.resolveAll(t.Context(), true)
+	r.resolveAll(t.Context(), true)
 
 	got := logs.String()
 	for _, want := range []string{"192.168.1.23:49002 also", "192.168.1.9:49002 also"} {
@@ -208,7 +208,7 @@ func TestHostNameFollowed(t *testing.T) {
 	} {
 		answer = step.answer
 
-		if got := s.Resolve(t.Context()).String(); got != step.want {
+		if got := s.resolveAll(t.Context(), true).String(); got != step.want {
 			t.Errorf("answer %v: resolve %s, want %s", step.answer, got, step.want)
 		}
 
@@ -261,14 +261,14 @@ func TestResolveKeepsAddress(t *testing.T) {
 	} {
 		answer = step.answer
 
-		if got := r.Resolve(t.Context()).String(); got != step.want {
+		if got := r.resolveAll(t.Context(), true).String(); got != step.want {
 			t.Errorf("answer %v: %s, want %s", step.answer, got, step.want)
 		}
 	}
 }
 
 // A Resolver that carries the addresses of the one before knows them for
-// the host names both have, in Resolve's order, until its own lookup.
+// the host names both have, in resolveAll's order, until its own lookup.
 func TestCarry(t *testing.T) {
 	t.Parallel()
 
@@ -295,7 +295,7 @@ func TestCarry(t *testing.T) {
 		t.Errorf("before a lookup: %s", got)
 	}
 
-	want := old.Resolve(t.Context()).String()
+	want := old.resolveAll(t.Context(), true).String()
 
 	again := parse("tablet.local,phone.local")
 	again.Carry(old)
@@ -338,7 +338,7 @@ func TestNamed(t *testing.T) {
 		return []netip.Addr{netip.MustParseAddr("192.168.1.23")}, nil
 	}
 
-	all := r.Resolve(t.Context())
+	all := r.resolveAll(t.Context(), true)
 	if want := "127.0.0.1:49002, 192.168.1.9:49002, 192.168.1.23:49002, " +
 		"192.168.1.255:49002"; all.String() != want {
 		t.Fatalf("resolved %s, want %s", all, want)
@@ -354,7 +354,7 @@ func TestNamed(t *testing.T) {
 	tabletDown = true
 
 	for range keepFailed {
-		if got := r.Named(r.Resolve(t.Context())).String(); got != want {
+		if got := r.Named(r.resolveAll(t.Context(), true)).String(); got != want {
 			t.Errorf("lookup failed: named %s, want %s", got, want)
 		}
 	}
@@ -387,7 +387,7 @@ func TestResolveCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if got := s.Resolve(ctx); len(got) != 0 || logs.String() != "" {
+	if got := s.resolveAll(ctx, true); len(got) != 0 || logs.String() != "" {
 		t.Errorf("resolve %v, log %q", got, logs.String())
 	}
 }
@@ -415,7 +415,7 @@ func TestResolveParallel(t *testing.T) {
 		}
 
 		start := time.Now()
-		got := r.Resolve(t.Context())
+		got := r.resolveAll(t.Context(), true)
 
 		if d := time.Since(start); d != lookupTimeout {
 			t.Errorf("two lookups took %v, want %v", d, lookupTimeout)
@@ -595,7 +595,7 @@ func TestAutoNetworksKept(t *testing.T) {
 	const both, local = "127.0.0.1:49002, 192.168.1.255:49002", "127.0.0.1:49002"
 
 	for i, want := range []string{both, both, both, both, local, both} {
-		if got := r.Resolve(t.Context()).String(); got != want {
+		if got := r.resolveAll(t.Context(), true).String(); got != want {
 			t.Errorf("resolve %d: %s, want %s", i, got, want)
 		}
 	}

@@ -551,17 +551,17 @@ func TestLoopUnreachable(t *testing.T) {
 		{
 			"answers at last", append(refused(5), answers),
 			func(int) bool { return true },
-			"failed: " + ErrAdmin.Error() + ",fixed,live,dead,ended",
+			"failed: " + errAdmin.Error() + ",fixed,live,dead,ended",
 		},
 		{"not running", refused(5), func(int) bool { return false }, ""},
 		{
 			"closes", refused(5), func(n int) bool { return n <= 3 },
-			"failed: " + ErrAdmin.Error() + ",fixed",
+			"failed: " + errAdmin.Error() + ",fixed",
 		},
 		// Told once while it lasts, and again once it comes back.
 		{
 			"between", refused(5), func(n int) bool { return n != 3 },
-			"failed: " + ErrAdmin.Error() + ",fixed,failed: " + ErrAdmin.Error(),
+			"failed: " + errAdmin.Error() + ",fixed,failed: " + errAdmin.Error(),
 		},
 	} {
 		var r recorder

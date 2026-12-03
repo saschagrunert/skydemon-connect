@@ -57,15 +57,15 @@ type Handlers struct {
 	Failed func(err error)
 	// Unreachable reports whether MSFS runs where this process can't
 	// reach it: as administrator, this process not. Asked as a session
-	// ends that didn't connect, it makes Failed tell ErrAdmin, until a
+	// ends that didn't connect, it makes Failed tell errAdmin, until a
 	// session connects or it no longer tells so. Nil: never.
 	Unreachable func() bool
 }
 
-// ErrAdmin is what Failed tells while MSFS runs as administrator, as
+// errAdmin is what Failed tells while MSFS runs as administrator, as
 // Handlers.Unreachable tells, which a copy started by hand doesn't, but
 // the copy MSFS starts does.
-var ErrAdmin = errors.New("MSFS runs as administrator: tick Start with MSFS and restart MSFS")
+var errAdmin = errors.New("MSFS runs as administrator: tick Start with MSFS and restart MSFS")
 
 // What the user is told about a SimConnect.dll that can't be used. The
 // details, such as the path and the Windows error, go to the log. Each

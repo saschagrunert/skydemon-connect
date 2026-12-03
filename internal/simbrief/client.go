@@ -173,7 +173,9 @@ const (
 )
 
 // oneLine is s on one line of printable ASCII, at most n characters:
-// SimBrief's own words, as shown in a box and the log.
+// SimBrief's own words, as shown in a box and the log. Unlike
+// ident.OneLine it keeps ASCII only, as SimBrief's messages are English
+// and anything else in them is taken for noise.
 func oneLine(s string, n int) string {
 	out := strings.Map(func(r rune) rune {
 		if r < ' ' || r > '~' {

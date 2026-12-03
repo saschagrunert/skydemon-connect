@@ -85,7 +85,7 @@ func endsWith(t *testing.T, dir, name, tail string) bool {
 }
 
 // On Windows, the running exe and the DLL it loaded can be renamed, not
-// replaced nor deleted: Swap moves them aside; Restore, with the new exe
+// replaced nor deleted: Swap moves them aside; restore, with the new exe
 // running, moves that aside to put the old one back; removeDiscarded
 // deletes it once it ended.
 func TestSwapHeldWindows(t *testing.T) {
@@ -127,7 +127,7 @@ func TestSwapHeldWindows(t *testing.T) {
 	// The new version runs, and didn't confirm: undone.
 	stopNew := startHelper(t, filepath.Join(dir, ExeName))
 
-	err = Restore(dir, j)
+	err = restore(dir, j, osOps())
 	if err != nil || j.State != Failed || !endsWith(t, dir, ExeName, "old") ||
 		!endsWith(t, dir, DLLName, "old") || !endsWith(t, dir, ExeName+DiscardExt, "new") {
 		t.Fatalf("restore: %v %+v", err, j)

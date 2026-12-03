@@ -117,7 +117,10 @@ func ErrBody(body io.Reader) []byte {
 // TimedOut reports whether err is of a request that timed out: the
 // client's timeout, a context's deadline or the network's.
 func TimedOut(err error) bool {
-	var timeout interface{ Timeout() bool }
+	timeout, ok := errors.AsType[interface {
+		error
+		Timeout() bool
+	}](err)
 
-	return errors.As(err, &timeout) && timeout.Timeout()
+	return ok && timeout.Timeout()
 }

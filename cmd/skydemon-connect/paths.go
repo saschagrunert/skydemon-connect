@@ -14,9 +14,6 @@ import (
 )
 
 const (
-	// dirMode is the permission of the folders the app makes: its own in
-	// %LOCALAPPDATA%, and those below it, as fileio.WriteMkdir's.
-	dirMode = fileio.DirMode
 	// maxAppFile bounds what is read of a file the pilot puts in appDir,
 	// far more than a key or a username; maxSettingsFile of the settings,
 	// far more than every option with a comment.
@@ -77,10 +74,10 @@ func readAppFileAtMost(path string, limit int64) (string, error) {
 	// wouldn't say which file.
 	b, err := fileio.ReadAtMost(f, limit)
 
-	var pathErr *fs.PathError
+	_, isPathErr := errors.AsType[*fs.PathError](err)
 
 	switch {
-	case errors.As(err, &pathErr):
+	case isPathErr:
 		return "", err
 	case err != nil:
 		return "", fmt.Errorf("%s: %w", path, err)

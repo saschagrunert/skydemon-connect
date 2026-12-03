@@ -189,11 +189,11 @@ func Ownf(dirs []string, format string, args ...any) bool {
 	return true
 }
 
-// Append opens Name in the first of dirs it can, to append to, and
+// appendFirst opens Name in the first of dirs it can, to append to, and
 // returns a logger to it and how to close it, see AppendFile: for
 // -finish-update, which adds to the log of the copy that started it.
 // Without any, its logger discards.
-func Append(dirs ...string) (*log.Logger, func()) {
+func appendFirst(dirs ...string) (*log.Logger, func()) {
 	for _, d := range dirs {
 		f, err := os.OpenFile(filepath.Join(d, Name), os.O_APPEND|os.O_CREATE|os.O_WRONLY,
 			Mode)
@@ -207,7 +207,7 @@ func Append(dirs ...string) (*log.Logger, func()) {
 
 // AppendIn opens the log at path to append to, if it is one of the
 // logs of dirs, the main one or a process's own, as the journal names
-// the one of the copy that installed an update, or else as Append.
+// the one of the copy that installed an update, or else as appendFirst.
 func AppendIn(path string, dirs ...string) (*log.Logger, func()) {
 	name := filepath.Base(path)
 	if path != "" && slices.Contains(dirs, filepath.Dir(path)) &&
@@ -218,7 +218,7 @@ func AppendIn(path string, dirs ...string) (*log.Logger, func()) {
 		}
 	}
 
-	return Append(dirs...)
+	return appendFirst(dirs...)
 }
 
 // AppendFile opens the log at path, to append to, and returns a

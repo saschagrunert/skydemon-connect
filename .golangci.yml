@@ -146,6 +146,10 @@ linters:
           allow:
             - $gostd
             - github.com/saschagrunert/skydemon-connect
+    # Every //nolint names its linter and says why.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
     # The module has no dependencies, and no replace pointing at a local
     # path.
     gomodguard_v2:

@@ -95,8 +95,8 @@ func (h hostPort) String() string {
 // Spec is a parsed -udp option. It doesn't change after Parse.
 type Spec struct {
 	// fixed are literal addresses. hosts are names, looked up on each
-	// Resolve, so that a tablet that is off at startup, or whose DHCP
-	// address changes, is followed.
+	// refresh, see Resolver.Refresh, so that a tablet that is off at
+	// startup, or whose DHCP address changes, is followed.
 	fixed List
 	hosts []hostPort
 	port  uint16
@@ -139,8 +139,8 @@ func lookupIPv4(ctx context.Context, host string) ([]netip.Addr, error) {
 // Empty reports whether the spec sends nowhere.
 func (s *Spec) Empty() bool { return !s.auto && len(s.fixed) == 0 && len(s.hosts) == 0 }
 
-// Dynamic reports whether Resolve depends on the network configuration
-// or on name resolution.
+// Dynamic reports whether the destinations depend on the network
+// configuration or on name resolution.
 func (s *Spec) Dynamic() bool { return s.auto || len(s.hosts) > 0 }
 
 // Resolver turns a Spec into destinations, again and again as the network
@@ -189,7 +189,7 @@ func (s *Spec) Resolver(l *log.Logger) *Resolver {
 
 // Known returns the destinations that need no name lookup: the literal
 // addresses, the host names' addresses already looked up, see Carry, and
-// auto's. With them the feed starts at once; Resolve adds the other host
+// auto's. With them the feed starts at once; Refresh adds the other host
 // names later.
 func (r *Resolver) Known() List {
 	out := slices.Clone(r.spec.fixed)
@@ -248,16 +248,8 @@ func (r *Resolver) Carry(from *Resolver) {
 	}
 }
 
-// Resolve returns the destinations for the current network configuration.
-// Host names are looked up in parallel, each within lookupTimeout; one that
-// doesn't resolve keeps its last address for keepFailed lookups, and is
-// then left out until it resolves again. A lookup cut short by ctx is not
-// logged: that is a shutdown, not a failure.
-func (r *Resolver) Resolve(ctx context.Context) List {
-	return r.resolveAll(ctx, true)
-}
-
-// Refresh calls set with the result of Resolve at once, for the host names
+// Refresh calls set with the destinations for the current network
+// configuration at once, see resolveAll, for the host names
 // that Known leaves out, and then each time it changes from current,
 // checking every interval, until ctx is done. After a change that dropped
 // a target it checks every fastRefresh for fastFor, see there.
@@ -316,8 +308,13 @@ func (r *Resolver) Refresh(
 	}
 }
 
-// resolveAll is Resolve, with the host names looked up, or, without
-// lookup, at the addresses they had last, which a failed lookup doesn't
+// resolveAll returns the destinations for the current network
+// configuration, with the host names looked up in parallel, each within
+// lookupTimeout; one that doesn't resolve keeps its last address for
+// keepFailed lookups, and is then left out until it resolves again. A
+// lookup cut short by ctx is not logged: that is a shutdown, not a
+// failure. Without lookup, the host names are at the addresses they had
+// last, which a failed lookup doesn't
 // count against: see Refresh's fast checks, which are for auto's
 // networks, and would otherwise use up keepFailed in seconds.
 func (r *Resolver) resolveAll(ctx context.Context, lookup bool) List {

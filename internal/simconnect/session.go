@@ -141,12 +141,12 @@ func (lp *looper) clearTraffic() {
 
 // openConn opens a connection. A setup problem is solved once one opens:
 // say so then, not only when the session ends, which may be a whole
-// flight later. ErrAdmin is solved only once MSFS answers, see
+// flight later. errAdmin is solved only once MSFS answers, see
 // setConnected: one that refuses this process may let it open, and never
 // answer.
 func (lp *looper) openConn(name string) (conn, error) {
 	c, err := lp.open(name)
-	if err == nil && lp.setup != ErrAdmin.Error() {
+	if err == nil && lp.setup != errAdmin.Error() {
 		lp.setSetup(nil)
 	}
 
@@ -161,11 +161,11 @@ func (lp *looper) ended(connected bool, err error) {
 	case isSetup:
 		lp.setSetup(bad.user)
 	case !connected && lp.h.Unreachable != nil && lp.h.Unreachable():
-		if lp.setup != ErrAdmin.Error() {
-			lp.log.Printf("simconnect: this copy doesn't run as administrator: %v", ErrAdmin)
+		if lp.setup != errAdmin.Error() {
+			lp.log.Printf("simconnect: this copy doesn't run as administrator: %v", errAdmin)
 		}
 
-		lp.setSetup(ErrAdmin)
+		lp.setSetup(errAdmin)
 	default:
 		lp.setSetup(nil)
 	}
@@ -191,7 +191,7 @@ func (lp *looper) setLive(live bool) {
 }
 
 func (lp *looper) setConnected(connected bool) {
-	if connected && lp.setup == ErrAdmin.Error() {
+	if connected && lp.setup == errAdmin.Error() {
 		lp.setSetup(nil)
 	}
 

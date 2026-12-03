@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/pln"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
@@ -67,7 +68,7 @@ func (f *forms) saveMSFSPlan(dir func() (string, error)) (string, bool) {
 
 	folder, err := dir()
 	if err == nil {
-		err = os.MkdirAll(folder, dirMode)
+		err = os.MkdirAll(folder, fileio.DirMode)
 	}
 
 	name := ""

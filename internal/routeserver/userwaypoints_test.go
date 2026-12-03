@@ -7,42 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/userwaypoints"
 )
-
-// SkyDemon's folders of aircraft and user waypoints are beside its Routes
-// folder, also for a folder below it, else beside the folder given.
-func TestBesideRoutes(t *testing.T) {
-	t.Parallel()
-
-	skyDemon := filepath.Join(string(filepath.Separator)+"docs", "SkyDemon")
-
-	for _, tc := range []struct{ dir, aircraft, waypoints string }{
-		{
-			filepath.Join(skyDemon, "Routes"),
-			filepath.Join(skyDemon, "Aircraft"), filepath.Join(skyDemon, "Waypoints"),
-		},
-		{
-			filepath.Join(skyDemon, "routes", "Trips") + string(filepath.Separator),
-			filepath.Join(skyDemon, "Aircraft"), filepath.Join(skyDemon, "Waypoints"),
-		},
-		{
-			filepath.Join(skyDemon, "Plans"),
-			filepath.Join(skyDemon, "Aircraft"), filepath.Join(skyDemon, "Waypoints"),
-		},
-	} {
-		if got := routeserver.AircraftFolder(tc.dir); got != tc.aircraft {
-			t.Errorf("aircraft of %s: %s, want %s", tc.dir, got, tc.aircraft)
-		}
-
-		if got := routeserver.WaypointsFolder(tc.dir); got != tc.waypoints {
-			t.Errorf("waypoints of %s: %s, want %s", tc.dir, got, tc.waypoints)
-		}
-	}
-}
 
 // writeWaypoints writes SkyDemon's file of user waypoints in dir, of the
 // given <wpt> elements, modified at mod.
@@ -98,7 +68,7 @@ func TestUserWaypointNames(t *testing.T) {
 		target, coui))
 
 	s := routeserver.New(dir, plugin, testutil.Log(t))
-	n := userwaypoints.NewNamer(routeserver.WaypointsFolder(dir), testutil.Log(t))
+	n := userwaypoints.NewNamer(flightplan.WaypointsFolder(dir), testutil.Log(t))
 	s.SetLocalNamer(routeserver.LocalNamer{Names: n.Names, State: n.State})
 	s.SetForms(nil, (&opener{}).open)
 

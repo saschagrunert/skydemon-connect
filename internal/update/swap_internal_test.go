@@ -134,7 +134,7 @@ func TestSwap(t *testing.T) {
 	}
 }
 
-// Restore puts the old files back and removes those added, also when
+// restore puts the old files back and removes those added, also when
 // run again, or for a swap that only got halfway.
 func TestRestore(t *testing.T) {
 	t.Parallel()
@@ -151,7 +151,7 @@ func TestRestore(t *testing.T) {
 	}
 
 	for range 2 {
-		err = Restore(dir, j)
+		err = restore(dir, j, osOps())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -255,7 +255,7 @@ func TestSwapFails(t *testing.T) {
 
 // A swap whose undo fails too leaves the journal Restoring, with the old
 // files kept; another swap then doesn't start, nor delete them, until
-// Restore put them back.
+// restore put them back.
 func TestSwapUndoFails(t *testing.T) {
 	t.Parallel()
 
@@ -292,7 +292,7 @@ func TestSwapUndoFails(t *testing.T) {
 		t.Errorf("swapped over an unfinished one: %v", err)
 	}
 
-	err = Restore(dir, saved)
+	err = restore(dir, saved, osOps())
 	if err != nil || testutil.ReadFile(t, dir, ExeName) != "old exe" ||
 		testutil.ReadFile(t, dir, DLLName) != "old dll" ||
 		testutil.ReadFile(t, dir, "README.md") != "old readme" {

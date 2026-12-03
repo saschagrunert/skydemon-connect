@@ -338,7 +338,7 @@ type trayEnv struct {
 	// when that failed, see retakeInstance.
 	givesWay func(exe string) (*update.Journal, bool)
 	recover  func(exe string, l *log.Logger) (string, atStart)
-	start    func(exe string, args []string) (child, error)
+	start    func(exe string, args []string) (update.Child, error)
 	release  func()
 	retake   func() bool
 	// sim and routes run the feed's input, tray the tray until it quits.
@@ -353,7 +353,7 @@ type trayEnv struct {
 func systemTray(exe string) trayEnv {
 	return trayEnv{
 		logDirs: logDirs(exe), elevated: win.SelfElevated, givesWay: givesWay,
-		recover: recoverAtStart, start: startChild, release: releaseInstance,
+		recover: recoverAtStart, start: update.StartChild, release: releaseInstance,
 		retake: retakeInstance, sim: simconnect.Run, routes: runRoutes, tray: tray.Run,
 	}
 }

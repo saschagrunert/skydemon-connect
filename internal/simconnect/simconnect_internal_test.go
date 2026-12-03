@@ -440,7 +440,7 @@ func TestUserErrorsFitTheTooltip(t *testing.T) {
 
 	for _, err := range []error{
 		errNotFound, errVCRuntime, errNot64Bit, errBlocked, errCantLoad, errOldDLL, errUnsafeDLL,
-		ErrAdmin,
+		errAdmin,
 	} {
 		if n := len(err.Error()); n > feed.MaxErrLen {
 			t.Errorf("%q: %d characters, room for %d", err, n, feed.MaxErrLen)

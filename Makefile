@@ -330,7 +330,7 @@ test: test-js test-go ## Run test-js, then test-go
 # job runs test-js, with the pinned node.
 test-go: ## Run the Go tests with the race detector and coverage
 	@mkdir -p $(BUILD_DIR)
-	$(GO) test $(RACE) -count=1 -coverprofile=$(BUILD_DIR)/coverage.out -covermode=atomic ./...
+	$(GO) test $(RACE) -count=1 -shuffle=on -coverprofile=$(BUILD_DIR)/coverage.out -covermode=atomic ./...
 
 # The plugin's JavaScript runs in the sim only. node checks the syntax of
 # every script of the package and runs the unit tests in
