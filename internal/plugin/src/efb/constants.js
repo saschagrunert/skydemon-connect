@@ -7,9 +7,17 @@
   const VATSIM_URL = "http://127.0.0.1:49080/vatsim";
   const SIMBRIEF_URL = "http://127.0.0.1:49080/simbrief";
   const FILE_HEADER = "Skydemonconnect-File";
+  // A POST there, with the header and the sim's aircraft as JSON, makes a
+  // SkyDemon aircraft of it on the PC.
+  const AIRCRAFT_URL = "http://127.0.0.1:49080/aircraft";
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, rather than that it was opened a moment ago.
   const BEING_OPENED = "being opened";
+  // What the 429 of an aircraft being made says, routeserver's
+  // ErrBeingCreated's text, and of one made a moment ago, ErrJustCreated's;
+  // any other 429 says why itself, e.g. that one was asked a moment ago.
+  const BEING_CREATED = "being created";
+  const JUST_CREATED = "just created";
   const BASE_URL = "coui://html_ui/efb_ui/efb_apps/SkyDemonConnect";
   // A tank's name, as SkyDemonConnect tells fuel by without the aircraft's
   // tanks, of flightplan.FuelWords, as contract_internal_test.go checks:
@@ -28,6 +36,13 @@
   // long on a busy PC, and takes a form as being opened for as long, see
   // routeserver.OpeningFor, as contract_internal_test.go checks.
   const OPEN_MS = 120000;
+  // How long making a SkyDemon aircraft may take: SkyDemonConnect asks
+  // SimBrief, within routeserver.AircraftWait, which this is longer than,
+  // as contract_internal_test.go checks. A tap within CREATE_AGAIN_MS of
+  // one that made it does nothing, as SkyDemonConnect makes the same
+  // aircraft once in as long.
+  const AIRCRAFT_MS = 60000;
+  const CREATE_AGAIN_MS = 5000;
   // A route whose facilities the sim didn't all find, as a search failed,
   // is looked up again after this, not with every answer, and after twice
   // as long with each failure again, up to LOOKUP_RETRY_MAX_MS.
@@ -112,5 +127,31 @@
     ["EXTERNAL1", "EXTERNAL2"],
   ];
   const MAX_FUELSYSTEM_TANKS = 20;
+  // The most engines whose fuel flow is summed, and payload stations
+  // SkyDemonConnect takes for an aircraft it makes, as aircraft.Parse
+  // does.
+  const MAX_ENGINES = 16;
+  const MAX_STATIONS = 50;
+  // A SkyDemon aircraft's loading point's name as SkyDemonConnect makes
+  // it, see loadingPointName: at most this many characters, without those of
+  // these spans of codes, aircraft.Invisible's, as
+  // contract_internal_test.go checks.
+  const MAX_POINT_NAME = 40;
+  const INVISIBLE_SPANS = [
+    [0x0000, 0x001f],
+    [0x007f, 0x009f],
+    [0x00ad, 0x00ad],
+    [0x061c, 0x061c],
+    [0x180e, 0x180e],
+    [0x200b, 0x200f],
+    [0x202a, 0x202e],
+    [0x2060, 0x206f],
+    [0xfeff, 0xfeff],
+    [0xfff9, 0xffff],
+    [0xe0000, 0xe007f],
+  ];
+  // How much of the strings an aircraft made of the sim's sends, in
+  // characters: SkyDemonConnect cuts them shorter.
+  const MAX_SENT_TEXT = 200;
   // The version of the EFB API this app follows: 1.0.3's App.
   const EFB_API_VERSION = "1.0.3";

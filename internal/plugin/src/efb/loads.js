@@ -81,6 +81,73 @@
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
+  /**
+   * A tank's name of the simvar of its quantity, as simTanks has it:
+   * "Left main tank" of the legacy fuel system's FUEL TANK LEFT MAIN
+   * QUANTITY, "Tank 3" of the modular one's FUELSYSTEM TANK QUANTITY:3,
+   * which says nothing of its kind.
+   */
+  function tankName(simvar) {
+    const n = /:(\d+)$/.exec(simvar);
+    if (n) {
+      return "Tank " + n[1];
+    }
+    const words = simvar
+      .replace(/^FUEL TANK /, "")
+      .replace(/ QUANTITY$/, "")
+      .toLowerCase();
+    return words.charAt(0).toUpperCase() + words.slice(1) + " tank";
+  }
+
+  /**
+   * A loading point's name of name, as aircraft.PointNames makes it: what
+   * INVISIBLE_SPANS has, and a lone surrogate, which SkyDemonConnect gets
+   * as U+FFFD, as a space, the spaces single, none at either end, at most
+   * MAX_POINT_NAME characters.
+   */
+  function loadingPointName(name) {
+    const chars = Array.from(name, (c) => {
+      const code = c.codePointAt(0);
+      const lone = c.length === 1 && code >= 0xd800 && code <= 0xdfff;
+      return lone || INVISIBLE_SPANS.some((s) => code >= s[0] && code <= s[1])
+        ? " "
+        : c;
+    });
+    return cutName(chars.join("").replace(/\s+/g, " ").trim(), MAX_POINT_NAME);
+  }
+
+  /** name of at most n characters, without a space at its end. */
+  function cutName(name, n) {
+    const chars = Array.from(name);
+    return chars.length > n ? chars.slice(0, n).join("").trim() : name;
+  }
+
+  /**
+   * The names of the loading points of tanks and stations, by their
+   * names, as aircraft.PointNames makes them, as SkyDemonConnect names a
+   * SkyDemon aircraft's of the sim's: { tanks, stations }, each as
+   * loadingPointName makes it, "Tank 1" or "Station 2" for one without, by its
+   * number, each once, the tanks first: one named as one before gets " 2",
+   * " 3" and so on, its name cut to fit MAX_POINT_NAME with it.
+   */
+  function loadingPointNames(tanks, stations) {
+    const taken = new Set();
+    const named = (raw, kind, i) => {
+      const n = loadingPointName(raw) || kind + " " + (i + 1);
+      let out = n;
+      for (let k = 2; taken.has(out); k++) {
+        const suffix = " " + k;
+        out = cutName(n, MAX_POINT_NAME - suffix.length) + suffix;
+      }
+      taken.add(out);
+      return out;
+    };
+    return {
+      tanks: tanks.map((t, i) => named(t, "Tank", i)),
+      stations: stations.map((s, i) => named(s, "Station", i)),
+    };
+  }
+
   // The first row of seats, e.g. "Row 1" or "1st row", in a name as
   // kindOf and rowOf have it.
   const FIRST_ROW = /\b(row ?1|1st row|first row)\b/;
@@ -600,6 +667,31 @@
       s.seat = seats.length > 0 ? seats[0] : null;
     }
     const loadsBehind = frontApart(payloads.map((l) => l.name));
+    // Each station's name as a SkyDemon aircraft made of the sim's names
+    // its loading point, see loadingPointNames, after the tanks'. Where every
+    // load is named so and every station has a load of its name, the
+    // aircraft was made of this one: each goes onto the station of its name
+    // first, as kinds and rows may tell them otherwise, e.g. "Row 3" as the
+    // rear row of "Row 2". An aircraft of SkyDemon's own whose loads only
+    // happen to be named as some stations, e.g. "Rear seats" of two, goes
+    // by kind and row as before.
+    const tanks = [];
+    for (const group of simTanks()) {
+      for (const t of group) {
+        tanks.push(tankName(t.simvar));
+      }
+    }
+    const points = loadingPointNames(
+      tanks,
+      sim.map((s) => s.name),
+    ).stations;
+    sim.forEach((s, i) => {
+      s.point = points[i];
+    });
+    const loadNames = new Set(payloads.map((l) => l.name));
+    const ownNames =
+      payloads.every((l) => sim.some((s) => s.point === l.name)) &&
+      sim.every((s) => loadNames.has(s.point));
 
     const unplaced = [];
     // The rows planned as one, as { row, name, placed }: see rowPartners.
@@ -607,6 +699,14 @@
     for (const load of payloads) {
       // A number, also should the route have none.
       const amount = Number(load.amount) || 0;
+      const own = ownNames
+        ? sim.find((s) => s.from.length === 0 && s.point === load.name)
+        : null;
+      if (own) {
+        own.kg += amount;
+        own.from.push(load.name);
+        continue;
+      }
       // A row of seats, split evenly over the row's stations.
       const row = rowOf(load.name, loadsBehind);
       const seats = row ? rowStations(sim, row, load.name) : [];
@@ -636,6 +736,12 @@
             break;
           }
         }
+      }
+      // Else the free station of its very name, as a SkyDemon aircraft
+      // made of the sim's has them, also one of no kind, e.g. "Station 3".
+      if (!station) {
+        station =
+          sim.find((s) => s.from.length === 0 && s.point === load.name) || null;
       }
       if (!station) {
         if (amount > 0) {

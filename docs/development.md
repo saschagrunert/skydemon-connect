@@ -27,6 +27,8 @@ which is built into the exe.
 `cmd/skydemon-connect` is the app: its options and settings, and the
 wiring of the packages below into the tray's run and the console's.
 
+- `internal/aircraft`: makes a starter SkyDemon aircraft of the sim's
+  aircraft, for the EFB app.
 - `internal/charset`: reads Windows-1252, ISO-8859-1, the ANSI code page
   and text a user wrote in Notepad, whichever its encoding.
 - `internal/demo`: a fake flight, a circle, to test an EFB without MSFS.

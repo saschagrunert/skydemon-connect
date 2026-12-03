@@ -33,6 +33,15 @@ release, so please check with the latest one.
   changed since, which it tells by its own record in
   `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. See
   [Importing from SimBrief](docs/routes.md#importing-from-simbrief).
+- When you tap **Create SkyDemon aircraft** in the EFB app, it
+  writes a new file into `SkyDemonConnect\Aircraft` in Documents, never
+  over one, nor when either folder is a link, such as a junction, checked
+  before the write. With a SimBrief user set up, it sends your SimBrief
+  username or pilot ID to SimBrief, as the import does, to fetch your
+  latest plan for its aircraft's equipment; the aircraft itself goes
+  nowhere. Any MSFS package can ask as the EFB app does: one aircraft is
+  made at a time, one every 2 seconds and 30 an hour at most. See
+  [Create SkyDemon aircraft](docs/routes.md#create-skydemon-aircraft).
 - It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
   with `-auto` alone, and installs its package in MSFS 2024's Community
   folder. Its settings, the SimBrief user and the openAIP key are in
@@ -93,7 +102,12 @@ browser when asked. The plan is in the page's link: opening it sends the
 plan, e.g. the route, the callsign, the aerodromes and the off-block
 time, to the site opened, VATSIM or SimBrief (Navigraph's). Nothing is
 filed or planned until you do it there, logged in to VATSIM or signed in
-to your own SimBrief account.
+to your own SimBrief account. The EFB app's POST to `/aircraft`, the only
+request with a body, of at most 32 KiB, which must come within 5
+seconds, makes an aircraft of the sim's values it sends: each number is
+checked to be finite and within bounds, the counts of tanks and seats
+too, and the names are cleaned for the file and its name, and cut where
+too long.
 
 The route plugin of your G1000, G3000 and G3X Touch and the EFB app take
 routes, fuel and payload only from SkyDemonConnect: it installs its
@@ -113,9 +127,9 @@ headers the plugins read and its body. See
   to another host name.
 - **Another program on this PC**, and any MSFS package, can read the
   route and ask SkyDemonConnect to open VATSIM's form or SimBrief's
-  dispatch page. Programs running as you can also read the token, in the
-  package and in the copy, and the proof holds only while it stays
-  secret.
+  dispatch page, or to make an aircraft in `SkyDemonConnect\Aircraft`.
+  Programs running as you can also read the token, in the package and in
+  the copy, and the proof holds only while it stays secret.
   - One that listens on `127.0.0.1:49080` in SkyDemonConnect's place,
     e.g. while it doesn't run or before it starts, can't hand the
     plugins routes of its own: the MFD and the EFB app say that another

@@ -14,6 +14,10 @@ var ErrTooBig = errTooBig
 // pass it quickly.
 func SetWriteTimeout(s *Server, d time.Duration) { s.writeTimeout = d }
 
+// SetReadBody sets how long the aircraft's body may take, for a test of
+// one never sent to pass quickly.
+func SetReadBody(s *Server, d time.Duration) { s.readBody = d }
+
 // SetLookTimes sets how long a request waits for a look for the newest
 // route, and before one ended, and when one is logged as slow, for a test
 // of one that hangs to pass quickly.

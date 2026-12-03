@@ -1,0 +1,396 @@
+package aircraft
+
+import (
+	"bytes"
+	"encoding/xml"
+	"fmt"
+	"math"
+	"strconv"
+)
+
+// Profile is a SkyDemon aircraft profile of the sim's aircraft, in
+// SkyDemon's units: masses in kg, fuel in litres, also with US gallons
+// shown, as SkyDemon stores volumes, speeds in kt, levels in ft. What the
+// sim doesn't know is a placeholder or a default, see the constants
+// below; the lever arms are all 0 and the envelope empty, so that weight
+// and balance shows nothing a pilot could take for the aircraft's.
+type Profile struct {
+	Name, Registration, Type string
+	// FuelType is SkyDemon's, AvGas100LL or JetA, and fuelWhy why.
+	FuelType string
+	fuelWhy  string
+	EmptyKg  float64
+	MaxKg    float64
+	// Tanks are the fuel's loading points, Seats the others: seats and
+	// holds, with their weights now.
+	Tanks []Tank
+	Seats []Seat
+	// ClimbKt and CruiseKt are 0 without the sim's; CruiseBurnL is in
+	// litres per hour, 0 without the sim's fuel flow.
+	ClimbKt, CruiseKt, CruiseBurnL float64
+	// CruiseLevelFt is the cruise profile's level, CeilingFt the service
+	// ceiling, see New.
+	CruiseLevelFt, CeilingFt int
+	// cruiseAltKnown: the level is the sim's design cruise altitude.
+	cruiseAltKnown bool
+	// Equipment is SimBrief's, nil without.
+	Equipment *Equipment
+}
+
+// Tank is a fuel loading point: its capacity and unusable part in litres.
+type Tank struct {
+	Name                 string
+	CapacityL, UnusableL float64
+}
+
+// Seat is a loading point of payload, a seat or a hold, with its weight
+// in kg.
+type Seat struct {
+	Name string
+	Kg   float64
+}
+
+// Conversions and SkyDemon's fuels.
+const (
+	lbsPerKg     = 2.20462262
+	litresPerGal = 3.785411784
+	fuelAvgas    = "AvGas100LL"
+	fuelJetA     = "JetA"
+	// heavyLbsPerGal: a fuel at least this heavy is diesel or jet fuel,
+	// some 6.7 lb per gallon, a lighter one avgas, some 6.0 lb.
+	heavyLbsPerGal = 6.4
+	avgasLbsPerGal = 6.0
+	jetLbsPerGal   = 6.7
+	// minLbsPerGal and mostLbsPerGal bound a fuel's weight the sim may
+	// tell: outside, it is taken as unknown, as the burn divides by it.
+	minLbsPerGal  = 5
+	mostLbsPerGal = 8
+)
+
+// The sim's ENGINE TYPE: 0 piston, 1 jet, 2 none, 3 helicopter turbine,
+// 4 unsupported, 5 turboprop, 6 electric in MSFS 2024.
+const (
+	enginePiston            = 0
+	engineJet               = 1
+	engineHelicopterTurbine = 3
+	engineTurboprop         = 5
+	engineElectric          = 6
+)
+
+// electricWhy and unknownFuelWhy are fuelType's why of an electric
+// engine and of an aircraft whose fuel nothing tells, each a placeholder.
+const (
+	electricWhy    = "electric engine, which SkyDemon has no fuel for: a placeholder"
+	unknownFuelWhy = "no engine type or fuel weight known"
+)
+
+// What the profile has where the sim says nothing: SkyDemon's own
+// defaults, or small and conservative values, each in the report.
+const (
+	// taxiGal and landingGal are the taxi and landing fuel.
+	taxiGal    = 2
+	landingGal = 1
+	// holdingMinutes and contingency are SkyDemon's reserve: 45 minutes
+	// holding and 5 % of the trip fuel.
+	holdingMinutes = 45
+	contingency    = 0.05
+	// climbFpm and climbFpmCeiling are the climb's rates at sea level and
+	// at the ceiling, descentFpm the descent's: slow, so that the climb
+	// takes long rather than short.
+	climbFpm        = 500
+	climbFpmCeiling = 100
+	descentFpm      = 500
+	// climbBurnFactor makes the climb's burn the cruise's and more, as a
+	// climb at full power burns more.
+	climbBurnFactor = 1.25
+	// defaultLevelFt is SkyDemon's default level, and the cruise
+	// profile's without the sim's design cruise altitude.
+	defaultLevelFt = 2000
+	// minCeilingFt is the lowest service ceiling written: the design
+	// cruise altitude is often below the ceiling.
+	minCeilingFt = 10000
+	// cruiseName names the one cruise profile.
+	cruiseName = "MSFS estimate"
+	// levelStepFt is what the cruise profile's level is rounded to.
+	levelStepFt = 100
+	// minCruiseFt: a design cruise altitude below is taken as none.
+	minCruiseFt = 1000
+	// noArm is every lever arm: the sim's datum isn't SkyDemon's.
+	noArm = "0.00"
+	// noHexCode is SkyDemon's HexCode without a Mode S address.
+	noHexCode = "000000"
+	// centsPerUnit: two decimals, as the tanks are written.
+	centsPerUnit = 100
+)
+
+// New is the profile of the sim's aircraft s, checked by Parse, with
+// SimBrief's equipment, nil for none.
+func New(s *Sim, equipment *Equipment) *Profile {
+	p := &Profile{
+		Name:          s.Title,
+		Registration:  s.ATCID,
+		Type:          icaoType(s.ATCModel),
+		EmptyKg:       s.EmptyLbs / lbsPerKg,
+		MaxKg:         s.MaxGrossLbs / lbsPerKg,
+		ClimbKt:       s.ClimbKt,
+		CruiseKt:      s.CruiseKt,
+		CruiseLevelFt: defaultLevelFt,
+		Equipment:     equipment,
+	}
+
+	if p.Name == "" {
+		p.Name = "MSFS " + p.Type
+		if p.Type == "" {
+			p.Name = "MSFS aircraft"
+		}
+	}
+
+	var lbsPerGal float64
+
+	p.FuelType, p.fuelWhy, lbsPerGal = fuelOf(s)
+	p.CruiseBurnL = s.FuelFlowPph / lbsPerGal * litresPerGal
+
+	if level := int(math.Round(s.CruiseAltFt/levelStepFt)) * levelStepFt; level >= minCruiseFt {
+		p.CruiseLevelFt, p.cruiseAltKnown = level, true
+	}
+
+	p.CeilingFt = max(minCeilingFt, p.CruiseLevelFt)
+
+	capacity := 0.0
+	for _, t := range s.Tanks {
+		capacity += t.Gal
+	}
+
+	for _, t := range s.Tanks {
+		p.Tanks = append(p.Tanks, Tank{
+			Name:      t.Name,
+			CapacityL: t.Gal * litresPerGal,
+			UnusableL: s.UnusableGal * t.Gal / capacity * litresPerGal,
+		})
+	}
+
+	for _, st := range s.Stations {
+		p.Seats = append(p.Seats, Seat{Name: st.Name, Kg: st.Lbs / lbsPerKg})
+	}
+
+	return p
+}
+
+// fuelOf is SkyDemon's fuel of s, why, and its weight per gallon: the
+// sim's, unless outside minLbsPerGal to mostLbsPerGal, which is taken as
+// unknown, as the burn divides by it, else the usual one of the fuel.
+func fuelOf(s *Sim) (string, string, float64) {
+	lbsPerGal := s.FuelLbsPerGal
+	if lbsPerGal < minLbsPerGal || lbsPerGal > mostLbsPerGal {
+		lbsPerGal = 0
+	}
+
+	fuel, why := fuelType(s.EngineType, lbsPerGal)
+
+	switch {
+	case lbsPerGal > 0:
+	case fuel == fuelJetA:
+		lbsPerGal = jetLbsPerGal
+	default:
+		lbsPerGal = avgasLbsPerGal
+	}
+
+	return fuel, why, lbsPerGal
+}
+
+// fuelType is SkyDemon's fuel of an aircraft of the sim's ENGINE TYPE and
+// FUEL WEIGHT PER GALLON, lbsPerGal, 0 without, and why: a piston engine
+// takes avgas, but at heavyLbsPerGal or more it is a diesel, which takes
+// jet fuel, as turbines do; an electric one gets avgas as a placeholder;
+// of another type, e.g. none, the fuel's weight tells, else avgas.
+func fuelType(engine int, lbsPerGal float64) (string, string) {
+	heavy := lbsPerGal >= heavyLbsPerGal
+	weight := fmt.Sprintf("%.1f lb/gal", lbsPerGal)
+
+	switch {
+	case engine == engineJet || engine == engineHelicopterTurbine || engine == engineTurboprop:
+		return fuelJetA, "turbine engine"
+	case engine == enginePiston && heavy:
+		return fuelJetA, "piston engine at " + weight + ", a diesel"
+	case engine == enginePiston:
+		return fuelAvgas, "piston engine"
+	case engine == engineElectric:
+		return fuelAvgas, electricWhy
+	case heavy:
+		return fuelJetA, "by its weight, " + weight
+	case lbsPerGal > 0:
+		return fuelAvgas, "by its weight, " + weight
+	}
+
+	return fuelAvgas, unknownFuelWhy
+}
+
+// declaration starts SkyDemon's files, after a byte order mark.
+const declaration = "\uFEFF" + `<?xml version="1.0" encoding="utf-8"?>` + crlf
+
+// crlf ends SkyDemon's lines: it is a Windows program.
+const crlf = "\r\n"
+
+// XML is p as SkyDemon's .aircraft: UTF-8 with a byte order mark, the
+// attributes in SkyDemon's order, as in its own files, fuel in litres
+// with FuelMeasurementVolumeType="USGallons", as SkyDemon stores fuel in
+// litres whichever unit it shows. Lever arms are 0, the envelope empty.
+func (p *Profile) XML() []byte {
+	var b bytes.Buffer
+
+	b.WriteString(declaration + "<Aircraft")
+
+	for _, a := range p.attrs() {
+		attr(&b, a[0], a[1])
+	}
+
+	b.WriteString(">" + crlf)
+
+	p.writeProfiles(&b)
+	p.writeLoadingPoints(&b)
+
+	b.WriteString("</Aircraft>" + crlf)
+
+	return b.Bytes()
+}
+
+// attrs are the Aircraft element's attributes, in SkyDemon's order.
+func (p *Profile) attrs() [][2]string {
+	equipment := p.Equipment
+	if equipment == nil {
+		equipment = &Equipment{}
+	}
+
+	// SkyDemon saves 000000 without a Mode S address.
+	hexCode := equipment.HexCode
+	if hexCode == "" {
+		hexCode = noHexCode
+	}
+
+	return [][2]string{
+		{"AirframeType", "Aeroplane"},
+		{"MinimumRunwayLengthMetres", "0"},
+		{"Name", p.Name},
+		{"Registration", p.Registration},
+		{"HexCode", hexCode},
+		{"BRS", "False"},
+		{"FuelType", p.FuelType},
+		{"AlternateFuelType", "None"},
+		{"FuelMeasurementType", "Volume"},
+		{"FuelMeasurementVolumeType", "USGallons"},
+		{"FuelMeasurementMassType", "Kilograms"},
+		{"TaxiFuel", six(taxiGal * litresPerGal)},
+		{"LandingFuel", six(landingGal * litresPerGal)},
+		{"FinalReserveMinutes", "0"},
+		{"MaxFuel", six(p.fuelCapacity())},
+		{"WeightBalanceType", "Standard"},
+		{"EmptyWeight", six(p.EmptyKg)},
+		{"MaximumWeight", six(p.MaxKg)},
+		{"EmptyArmLon", noArm},
+		{"EmptyArmLat", noArm},
+		{"MinimumArmLat", noArm},
+		{"MaximumArmLat", noArm},
+		{"Type", p.Type},
+		{"ColourMarkings", ""},
+		{"ServiceCeiling", strconv.Itoa(p.CeilingFt)},
+		{"Equipment1", equipment.COMNAV},
+		{"Equipment2", equipment.Surveillance},
+		{"OtherCommsEquipment", ""},
+		{"OtherNavEquipment", ""},
+		{"PbnEquipment", equipment.PBN},
+		{"FuelContingency", strconv.FormatFloat(contingency, 'f', -1, 64)},
+		{"HoldingMinutes", strconv.Itoa(holdingMinutes)},
+		{"HourlyCost", "0"},
+		{"HourlyCostIncludesFuel", "True"},
+		{"GlideAirspeed", two(0)},
+		{"GlideRatio", two(0)},
+		{"DefaultLevel", strconv.Itoa(defaultLevelFt)},
+		{"EnvelopeType", "DatumDistance"},
+		{"Envelope", ""},
+	}
+}
+
+// writeProfiles writes the climb, descent and cruise profiles: see the
+// constants.
+func (p *Profile) writeProfiles(b *bytes.Buffer) {
+	climbBurn := six(p.CruiseBurnL * climbBurnFactor)
+
+	b.WriteString("  <ClimbProfile")
+	attr(b, "FpmSL", six(climbFpm))
+	attr(b, "FpmSC", six(climbFpmCeiling))
+	attr(b, "IndicatedAirspeed", six(p.ClimbKt))
+	attr(b, "FuelBurnSL", climbBurn)
+	attr(b, "FuelBurnSC", climbBurn)
+	b.WriteString(" />" + crlf + "  <DescentProfile")
+	attr(b, "Fpm", six(-descentFpm))
+	attr(b, "IndicatedAirspeed", six(p.CruiseKt))
+	attr(b, "FuelBurn", six(p.CruiseBurnL))
+	b.WriteString(" />" + crlf + "  <CruiseProfiles>" + crlf + "    <CruiseProfile")
+	attr(b, "Name", cruiseName)
+	attr(b, "AirspeedType", "True")
+	attr(b, "FuelBurn", six(p.CruiseBurnL))
+	attr(b, "IndicatedAirspeed", six(p.CruiseKt))
+	attr(b, "Airspeed", six(p.CruiseKt))
+	b.WriteString(">" + crlf + "      <Entry")
+	attr(b, "Level", strconv.Itoa(p.CruiseLevelFt))
+	attr(b, "Airspeed", six(p.CruiseKt))
+	attr(b, "FuelBurn", six(p.CruiseBurnL))
+	b.WriteString(" />" + crlf + "    </CruiseProfile>" + crlf + "  </CruiseProfiles>" + crlf)
+}
+
+// writeLoadingPoints writes the tanks, full of usable fuel, and the
+// seats and holds, at their weights now, every lever arm 0.
+func (p *Profile) writeLoadingPoints(b *bytes.Buffer) {
+	b.WriteString("  <LoadingPoints>" + crlf)
+
+	for _, t := range p.Tanks {
+		b.WriteString("    <FuelLoadingPoint")
+		attr(b, "Name", t.Name)
+		attr(b, "LeverArm", noArm)
+		attr(b, "LeverArmLat", noArm)
+		// Of the values as written, so that the default isn't 0.01 L
+		// above the usable fuel SkyDemon works out of them.
+		capacity, unusable := cents(t.CapacityL), cents(t.UnusableL)
+		attr(b, "DefaultValue", two(capacity-unusable))
+		attr(b, "Capacity", two(capacity))
+		attr(b, "Unusable", two(unusable))
+		b.WriteString(" />" + crlf)
+	}
+
+	for _, s := range p.Seats {
+		b.WriteString("    <LoadingPoint")
+		attr(b, "Name", s.Name)
+		attr(b, "LeverArm", noArm)
+		attr(b, "LeverArmLat", noArm)
+		attr(b, "DefaultValue", two(s.Kg))
+		b.WriteString(" />" + crlf)
+	}
+
+	b.WriteString("  </LoadingPoints>" + crlf)
+}
+
+// fuelCapacity is what all tanks hold, in litres.
+func (p *Profile) fuelCapacity() float64 {
+	total := 0.0
+	for _, t := range p.Tanks {
+		total += t.CapacityL
+	}
+
+	return total
+}
+
+// attr writes ` name="value"`, value escaped.
+func attr(b *bytes.Buffer, name, value string) {
+	b.WriteString(" " + name + `="`)
+	_ = xml.EscapeText(b, []byte(value)) // a bytes.Buffer doesn't fail
+	b.WriteString(`"`)
+}
+
+// six is v with six decimals, as SkyDemon writes masses, fuel and speeds;
+// two with two, as it writes loading points.
+func six(v float64) string { return strconv.FormatFloat(v, 'f', 6, 64) }
+
+func two(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) }
+
+// cents is v rounded to two decimals, as two writes it.
+func cents(v float64) float64 { return math.Round(v*centsPerUnit) / centsPerUnit }

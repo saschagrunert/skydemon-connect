@@ -1,0 +1,94 @@
+{
+  "names": [
+    {
+      "tanks": ["Left main tank", "Right main tank", ""],
+      "stations": [
+        "Pilot",
+        "Pilot",
+        "",
+        "Left main tank",
+        "  Rear \t seats \n",
+        " Station 3",
+        "Bench\u200b seat",
+        "\u202eEvil\u202c",
+        "\u00adSoft\ufeff",
+        "Seat \u0085 9",
+        "Emoji \ud83d\udee9 seat",
+        "Pilot 2",
+        "x\u0000y",
+        "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yz",
+        "\u00a0Wide\u3000space\u2028",
+        "Tag\udb40\udc41ged"
+      ],
+      "wantTanks": ["Left main tank", "Right main tank", "Tank 3"],
+      "wantStations": [
+        "Pilot",
+        "Pilot 2",
+        "Station 3",
+        "Left main tank 2",
+        "Rear seats",
+        "Station 3 2",
+        "Bench seat",
+        "Evil",
+        "Soft",
+        "Seat 9",
+        "Emoji \ud83d\udee9 seat",
+        "Pilot 2 2",
+        "x y",
+        "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "Wide space",
+        "Tag ged"
+      ]
+    },
+    {
+      "tanks": null,
+      "stations": ["Station 2", "", ""],
+      "wantTanks": [],
+      "wantStations": ["Station 2", "Station 2 2", "Station 3"]
+    },
+    {
+      "tanks": null,
+      "stations": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "wantTanks": [],
+      "wantStations": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 2",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 3",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 4",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 5",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 6",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 7",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 8",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 9",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 10",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 11",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 12"
+      ]
+    }
+  ],
+  "result": {
+    "file": "Test Trainer 172 (D-EXXX).aircraft",
+    "folder": "C:\\Users\\Pilot\\Documents\\SkyDemonConnect\\Aircraft",
+    "skydemonFolder": "C:\\Users\\Pilot\\Documents\\SkyDemon\\Aircraft",
+    "fromSim": ["registration D-EXXX", "ICAO type C172"],
+    "fromSimBrief": ["PBN B2C2D2O2S1"],
+    "defaults": ["taxi fuel 2 gal, landing fuel 1 gal"],
+    "handbook": ["every lever arm"],
+    "simBrief": "no SimBrief user set up"
+  }
+}

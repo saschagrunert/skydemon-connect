@@ -1,0 +1,76 @@
+{
+  "simvars": {
+    "TITLE": "Test Trainer 172",
+    "ATC ID": "D-EXXX",
+    "ATC MODEL": "TT:ATCCOM.AC_MODEL C172.0.text",
+    "EMPTY WEIGHT": 1680,
+    "MAX GROSS WEIGHT": 2550,
+    "ENGINE TYPE": 0,
+    "NUMBER OF ENGINES": 2,
+    "ESTIMATED FUEL FLOW:1": 25,
+    "ESTIMATED FUEL FLOW:2": 26,
+    "ESTIMATED FUEL FLOW:3": 99,
+    "FUEL WEIGHT PER GALLON": 6,
+    "UNUSABLE FUEL TOTAL QUANTITY": 3,
+    "FUEL TANK LEFT MAIN CAPACITY": 28,
+    "FUEL TANK RIGHT MAIN CAPACITY": 28,
+    "FUEL TANK LEFT TIP CAPACITY": 5,
+    "PAYLOAD STATION COUNT": 4,
+    "PAYLOAD STATION NAME:1": "TT:MENU.PAYLOAD.PILOT",
+    "PAYLOAD STATION WEIGHT:1": 170,
+    "PAYLOAD STATION NAME:2": "Baggage area",
+    "PAYLOAD STATION WEIGHT:2": -4,
+    "PAYLOAD STATION NAME:3": "",
+    "PAYLOAD STATION NAME:4": "Baggage area",
+    "PAYLOAD STATION WEIGHT:4": 10,
+    "DESIGN SPEED CLIMB": -1,
+    "DESIGN SPEED VC": 120,
+    "DESIGN CRUISE ALT": 6000
+  },
+  "sent": {
+    "title": "Test Trainer 172",
+    "atcId": "D-EXXX",
+    "atcModel": "TT:ATCCOM.AC_MODEL C172.0.text",
+    "emptyLbs": 1680,
+    "maxGrossLbs": 2550,
+    "engineType": 0,
+    "fuelLbsPerGal": 6,
+    "unusableGal": 3,
+    "tanks": [
+      {
+        "name": "Left main tank",
+        "gal": 28
+      },
+      {
+        "name": "Right main tank",
+        "gal": 28
+      },
+      {
+        "name": "Left tip tank",
+        "gal": 5
+      }
+    ],
+    "stations": [
+      {
+        "name": "Pilot",
+        "lbs": 170
+      },
+      {
+        "name": "Baggage area",
+        "lbs": 0
+      },
+      {
+        "name": "Station 3",
+        "lbs": 0
+      },
+      {
+        "name": "Baggage area 2",
+        "lbs": 10
+      }
+    ],
+    "climbKt": 0,
+    "cruiseKt": 120,
+    "cruiseAltFt": 6000,
+    "fuelFlowPph": 51
+  }
+}

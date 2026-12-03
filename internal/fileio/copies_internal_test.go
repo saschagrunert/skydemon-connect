@@ -33,6 +33,22 @@ func TestCopies(t *testing.T) {
 	}
 }
 
+// Numbered numbers the copies after a space, its suffix within
+// MaxCopySuffix.
+func TestNumbered(t *testing.T) {
+	t.Parallel()
+
+	names := slices.Collect(Numbered("Plane (D-EXXX)", ".aircraft"))
+	if len(names) != maxCopies || names[0] != "Plane (D-EXXX).aircraft" ||
+		names[1] != "Plane (D-EXXX) 2.aircraft" || names[maxCopies-1] != "Plane (D-EXXX) 99.aircraft" {
+		t.Errorf("%q", names)
+	}
+
+	if n := len(fmt.Sprintf(numberSuffix, maxCopies)); n > MaxCopySuffix {
+		t.Errorf("the longest suffix is %d bytes, more than %d", n, MaxCopySuffix)
+	}
+}
+
 // MaxTempSuffix has room for the largest random number os.CreateTemp
 // puts in a name.
 func TestMaxTempSuffix(t *testing.T) {

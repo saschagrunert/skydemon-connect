@@ -281,6 +281,56 @@ func decodes(err error) bool {
 	return err == nil || typeErr
 }
 
+// apiAirframe is the part of an OFP that tells its aircraft. CONFIRMED:
+// aircraft's icao_code, reg, equip, e.g. "L-SBDFGRY/S", the wake
+// category, item 10a and item 10b, equip_navigation, item 10a alone, and
+// equip_transponder, 10b alone. UNCONFIRMED, of an airframe of the
+// pilot's own only: api_params.acdata_parsed, a string of JSON with icao,
+// reg, hexcode and pbn, e.g. "PBN/B2C2D2O2S1".
+type apiAirframe struct {
+	apiStatus
+
+	Aircraft struct {
+		ICAO         text `json:"icao_code"`
+		Registration text `json:"reg"`
+		Equip        text `json:"equip"`
+		Navigation   text `json:"equip_navigation"`
+		Transponder  text `json:"equip_transponder"`
+	} `json:"aircraft"`
+	Params struct {
+		Data acdata `json:"acdata_parsed"`
+	} `json:"api_params"`
+}
+
+// acdata is SimBrief's airframe's own data: a string of JSON, or, should
+// SimBrief send it so, the object itself. Anything else is none.
+type acdata struct {
+	ICAO         text `json:"icao"`
+	Registration text `json:"reg"`
+	HexCode      text `json:"hexcode"`
+	PBN          text `json:"pbn"`
+}
+
+// UnmarshalJSON reads the data of a string of JSON, or of an object.
+func (a *acdata) UnmarshalJSON(b []byte) error {
+	*a = acdata{}
+
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		b = []byte(s)
+	}
+
+	type plain acdata
+
+	var p plain
+
+	if json.Unmarshal(b, &p) == nil {
+		*a = acdata(p)
+	}
+
+	return nil
+}
+
 // Errors of an OFP that can't be made a route.
 var (
 	errAnswer   = errors.New("SimBrief's answer isn't a flight plan")

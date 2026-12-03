@@ -30,6 +30,11 @@
       this.files = new FileOpener();
       this.canFile = this.files.canFile;
       this.fileStatus = this.files.status;
+      // creator makes a SkyDemon aircraft of the sim's on the PC: what
+      // happened in createStatus, what it made in created.
+      this.creator = new AircraftCreator();
+      this.createStatus = this.creator.status;
+      this.created = this.creator.result;
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),

@@ -1,0 +1,29 @@
+{
+  "fetch": {
+    "userid": "",
+    "static_id": {},
+    "status": "Success",
+    "time": "0.01"
+  },
+  "params": {
+    "request_id": "100001"
+  },
+  "aircraft": {
+    "icaocode": "C172",
+    "icao_code": "C172",
+    "name": "CESSNA 172",
+    "reg": "D-EXXX",
+    "fin": {},
+    "equip": "L-SBDFGRY/S",
+    "equip_category": "L",
+    "equip_navigation": "SBDFGRY",
+    "equip_transponder": "S",
+    "internal_id": "100001_1",
+    "is_custom": "1"
+  },
+  "api_params": {
+    "type": "100001_1",
+    "reg": "D-EXXX",
+    "acdata_parsed": "{\"icao\": \"C172\", \"reg\": \"D-EXXX\", \"hexcode\": \"3c0001\", \"pbn\": \"PBN/B2C2D2O2S1\", \"extrarmk\": \"NAV/SBAS\", \"oew\": 1.68, \"mzfw\": 2.55, \"mtow\": 2.55, \"mlw\": 2.55, \"maxfuel\": 336, \"ceiling\": 14000}"
+  }
+}

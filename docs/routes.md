@@ -14,7 +14,8 @@ SkyDemon route. How its points get names is in
   [the G3X Touch](#the-g3x-touch),
   [how points are matched and named](#how-points-are-matched-and-named),
   [altitudes](#altitudes), [the TDS GTNXi](#tds-gtnxi)
-- [The EFB app](#the-efb-app) and its [fuel and payload](#fuel-and-payload)
+- [The EFB app](#the-efb-app), its [fuel and payload](#fuel-and-payload)
+  and [Create SkyDemon aircraft](#create-skydemon-aircraft)
 - [Other avionics](#other-avionics), through the EFB app
 - [Flight plans for MSFS](#flight-plans-for-msfs),
   [filing on VATSIM](#filing-on-vatsim),
@@ -641,8 +642,13 @@ balance into the aircraft, also one with a G1000:
   "Row 1 Left" the pilot's and "Row 1 Right" the copilot's, unless the
   names have the pilot's or a front seat apart, as SkyDemon's DA40 has
   "Pilot", "Front Passenger" and "Row 1 Left": then it is the row behind
-  them. The page shows which goes where, and which has no station in the
-  aircraft.
+  them. A route whose payloads are all named as the aircraft's stations
+  are, one for each station, as one made with
+  [Create SkyDemon aircraft](#create-skydemon-aircraft) has them, puts
+  each onto the station of its name first, e.g. "Row 2" onto Row 2 alone,
+  not split over the rear seats; elsewhere a load of no kind goes onto the
+  station of its very name, e.g. "Station 3". The page shows which goes
+  where, and which has no station in the aircraft.
 - A station the plan puts nothing on keeps the aircraft's own payload,
   e.g. a default copilot of 170 lb: the page lists each with its weight,
   and so does the message after loading. A seat beside a row planned as
@@ -688,6 +694,82 @@ of lever arms and masses isn't. Lever arms and the centre of gravity
 aren't compared: SkyDemon's and the sim's are from different datums. The
 fuel and payload above already show which loading point goes onto which
 station.
+
+### Create SkyDemon aircraft
+
+**Create SkyDemon aircraft**, below the fuel and payload, makes a starter
+SkyDemon aircraft of the aircraft loaded in MSFS, for one you have no
+SkyDemon aircraft of yet: it fills in what MSFS knows, so that you type
+less, and says what still needs the aircraft's handbook. It needs no
+route.
+
+It goes into SkyDemonConnect's own folder, `SkyDemonConnect\Aircraft` in
+your Documents folder, made if needed, never into SkyDemon's: as SkyDemon
+names its aircraft's files, `<name> (<registration>).aircraft`, e.g.
+`Test Trainer 172 (D-EXXX).aircraft`, and never over a file, but as
+`… (D-EXXX) 2.aircraft`, `3` and so on. The page says which file, and
+lists what came from where. To use it, close SkyDemon on the PC, copy
+the file into SkyDemon's `Aircraft` folder, `SkyDemon\Aircraft` in
+Documents beside its Routes folder, as the page names it, and open
+SkyDemon; then check and complete it in SkyDemon's aircraft setup before
+you plan with it. A second tap within 5 seconds makes no second file,
+and another aircraft is made only 2 seconds after the last, 30 an hour
+at most.
+Where none is made, the page says why, e.g. that MSFS gives no
+registration, or that the folder can't be written: SkyDemonConnect
+writes into neither folder while it is a link, such as a junction.
+
+From the sim, as the EFB app's fuel and payload read it:
+
+- the name, MSFS's title of the aircraft, the registration, its ATC ID,
+  and the ICAO type, where the ATC model names one, e.g. C172;
+- the empty weight and the maximum mass, MSFS's maximum gross weight;
+- the tanks of the fuel system in use, as Load fills them, with their
+  capacity, full of usable fuel, the unusable fuel MSFS gives spread over
+  them by their capacity;
+- the fuel: AvGas 100LL for a piston engine, Jet A for a turbine, and
+  for a piston engine whose fuel weighs 6.4 lb per gallon or more, a
+  diesel; for another engine type by the fuel's weight. A fuel weight
+  outside 5 to 8 lb per gallon is taken as unknown. For an electric
+  aircraft, or one whose engine type and fuel weight are both unknown,
+  AvGas 100LL is a placeholder, listed to fill in from the handbook;
+- each payload station as a loading point, at its weight now, named as
+  the page shows it, on one line, without invisible characters, at most
+  40 characters, "Station 3" for one without, and " 2" after one of a
+  name before, as Load finds it again, so that Load puts SkyDemon's loads
+  back onto it;
+- one cruise profile, **MSFS estimate**, at MSFS's design cruise speed,
+  taken as true, with the fuel flow MSFS estimates for its engines at
+  cruise, at its design cruise altitude, unless below 1000 ft, and the
+  climb at its design climb speed.
+
+Masses are in kg, fuel in litres with US gallons as the unit shown, as
+SkyDemon keeps it, and speeds in knots. Where the sim says nothing, the
+file has defaults, which the page lists: 2 gallons of taxi fuel and 1 of
+landing fuel, 45 minutes holding and 5 % contingency, a climb at 500 fpm,
+100 fpm at the ceiling, burning 1.25 times the cruise burn, a descent at
+500 fpm at the cruise speed and burn, the design cruise altitude as the
+ceiling, at least 10,000 ft, and 2000 ft as the default level.
+
+MSFS doesn't know the rest, and the file shows it rather than guess:
+every lever arm is 0 and the envelope empty, so that SkyDemon's weight
+and balance means nothing until the handbook's arms and envelope are in;
+the climb, descent and cruise performance are placeholders, and the glide
+speed and ratio 0, as are the minimum runway length and the colour and
+markings.
+
+The equipment comes from SimBrief, if at all. With a SimBrief user set
+up, see [Importing from SimBrief](#importing-from-simbrief), each tap
+asks SimBrief for your latest plan as the import does: the username or
+pilot ID goes to SimBrief, nothing else, and the log never names it.
+Only if the plan's aircraft is the one in the sim, the same ICAO type
+and the same registration whatever its dashes and case, e.g. DEXXX for
+D-EXXX, its equipment goes in: item 10a, with S as L, O and V as SkyDemon
+has it, e.g. `BDFGLORVY` of SimBrief's `SBDFGRY`, item 10b, the PBN codes
+and the Mode S address. An airframe of the same registration for another
+type, e.g. one of yours for each aircraft MSFS has, is another aircraft.
+Without a SimBrief user, without SimBrief's answer, or for another
+aircraft, the equipment stays empty, and the page says why.
 
 ## Other avionics
 
@@ -929,7 +1011,9 @@ needed: SimBrief's fetcher is public and takes no key.
 
 Each click asks SimBrief, at `www.simbrief.com`, for your latest plan:
 the username or pilot ID goes to SimBrief, the plan comes back. Nothing
-else is sent, and nothing is sent without a click. The log says that it
+else is sent, and nothing is sent without a click, here or on the EFB
+app's [Create SkyDemon aircraft](#create-skydemon-aircraft), which takes
+the plan's equipment. The log says that it
 asked for your SimBrief user's plan, not the username.
 
 The plan goes into SkyDemon's Routes folder, `SkyDemon\Routes` in your

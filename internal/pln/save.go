@@ -53,7 +53,7 @@ func FileBase(name string) string {
 	switch {
 	case base == "":
 		return defaultName
-	case reserved(strings.TrimRight(device, " ")):
+	case fileio.Reserved(strings.TrimRight(device, " ")):
 		return "_" + base
 	}
 
@@ -120,22 +120,4 @@ func holds(path string, data []byte) bool {
 	b, err := fileio.ReadAtMost(f, int64(len(data)))
 
 	return err == nil && bytes.Equal(b, data)
-}
-
-// reserved reports whether name is one Windows keeps for a device, also
-// with an extension, e.g. CON.txt: CON, PRN, AUX, NUL, COM1 to COM9 and
-// LPT1 to LPT9, in any case. No file can have it.
-func reserved(name string) bool {
-	name = strings.ToUpper(name)
-
-	switch name {
-	case "CON", "PRN", "AUX", "NUL":
-		return true
-	}
-
-	const portLen = len("COM1")
-
-	port := strings.HasPrefix(name, "COM") || strings.HasPrefix(name, "LPT")
-
-	return port && len(name) == portLen && name[portLen-1] >= '1' && name[portLen-1] <= '9'
 }

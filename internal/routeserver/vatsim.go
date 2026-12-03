@@ -249,10 +249,10 @@ func (s *Server) readNewest() (*loaded, error) {
 // serveForm opens VATSIM's form, for /vatsim, or SimBrief's page, for
 // /simbrief, in the PC's browser for a POST of the sim's, with FileHeader,
 // and answers the preflight before it. Only ever the form of the newest
-// route opens, and each at most once per openEvery. Any other path is not
-// found.
+// route opens, and each at most once per openEvery. /aircraft makes an
+// aircraft profile alike, see makeAircraft. Any other path is not found.
 func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
-	f, ok := formAt(r.URL.Path)
+	post, ok := s.postFor(r.URL.Path)
 	if !ok {
 		http.NotFound(w, r)
 
@@ -269,7 +269,7 @@ func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	switch {
-	case s.open == nil:
+	case post == nil:
 		http.NotFound(w, r)
 	case !sim && origin != "":
 		s.logRefused(origin)
@@ -283,8 +283,27 @@ func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	default:
-		s.fileForm(w, r, f)
+		post(w, r)
 	}
+}
+
+// postFor is what answers a POST to path, nil while the server can't,
+// e.g. without SetForms; ok is false for a path of none.
+func (s *Server) postFor(path string) (func(http.ResponseWriter, *http.Request), bool) {
+	if path == AircraftPath {
+		if s.aircraft == nil {
+			return nil, true
+		}
+
+		return s.makeAircraft, true
+	}
+
+	f, ok := formAt(path)
+	if !ok || s.open == nil {
+		return nil, ok
+	}
+
+	return func(w http.ResponseWriter, r *http.Request) { s.fileForm(w, r, f) }, true
 }
 
 // fileForm opens f for a POST with FileHeader, and says why not in the

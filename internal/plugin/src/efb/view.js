@@ -19,6 +19,8 @@
         plan: sdk.FSComponent.createRef(),
         buttons: sdk.FSComponent.createRef(),
         fileCard: sdk.FSComponent.createRef(),
+        create: sdk.FSComponent.createRef(),
+        created: sdk.FSComponent.createRef(),
         live: sdk.FSComponent.createRef(),
         times: sdk.FSComponent.createRef(),
       };
@@ -76,6 +78,32 @@
         ),
         F.buildComponent(
           "div",
+          { class: "sdc-card sdc-stack" },
+          F.buildComponent(
+            "div",
+            null,
+            F.buildComponent(
+              "div",
+              null,
+              "Makes a SkyDemon aircraft of the aircraft in the sim, on the" +
+                " PC: its weights, tanks, fuel and seats. Its lever arms," +
+                " envelope and performance need the handbook.",
+            ),
+            F.buildComponent("div", { class: "sdc-dim" }, sender.createStatus),
+            F.buildComponent("div", { ref: this.refs.created }),
+          ),
+          F.buildComponent(
+            "div",
+            { class: "sdc-buttons" },
+            F.buildComponent(
+              "div",
+              { ref: this.refs.create, class: "sdc-button" },
+              "Create SkyDemon aircraft",
+            ),
+          ),
+        ),
+        F.buildComponent(
+          "div",
           { ref: this.refs.fileCard, class: "sdc-card sdc-stack" },
           F.buildComponent(
             "div",
@@ -118,6 +146,9 @@
       r.load.instance.addEventListener("click", () => sender.loadNewest());
       r.file.instance.addEventListener("click", () => sender.fileOnVatsim());
       r.plan.instance.addEventListener("click", () => sender.planInSimBrief());
+      r.create.instance.addEventListener("click", () =>
+        sender.createAircraft(),
+      );
 
       const shown = (el, yes) => {
         el.style.display = yes ? "" : "none";
@@ -151,6 +182,9 @@
           }
         }, true),
         sender.live.sub(() => this.showLive(), true),
+        sender.created.sub((c) => {
+          r.created.instance.innerHTML = createdHtml(c);
+        }, true),
         sender.times.sub((t) => {
           r.times.instance.innerHTML = timesHtml(t);
         }, true),

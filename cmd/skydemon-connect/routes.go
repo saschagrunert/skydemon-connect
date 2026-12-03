@@ -412,6 +412,7 @@ func newRouteServer(
 	srv := routeserver.New(dir, id, l)
 	srv.SetUpdating(updating)
 	srv.SetToken(env.token)
+	srv.SetAircraft(newAircraftMaker(dir, l).make)
 
 	if links.flight != nil {
 		srv.SetFlight(links.flight)
