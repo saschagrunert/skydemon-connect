@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 const sample = "<?xml version=\"1.0\" encoding=\"Windows-1252\"?>\r\n" +
@@ -186,17 +188,6 @@ func asUTF8(s string) string {
 	return string(r)
 }
 
-func readFile(t *testing.T, p string) string {
-	t.Helper()
-
-	b, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return string(b)
-}
-
 func TestSet(t *testing.T) {
 	t.Parallel()
 
@@ -222,15 +213,15 @@ func TestSet(t *testing.T) {
 		t.Fatal("not enabled")
 	}
 
-	if got := readFile(t, store+".bak-skydemonconnect"); got != sample {
+	if got := testutil.ReadFile(t, store+".bak-skydemonconnect"); got != sample {
 		t.Error("backup differs from the original")
 	}
 
-	if got := readFile(t, store); !strings.Contains(got, "J\xfcrgen") {
+	if got := testutil.ReadFile(t, store); !strings.Contains(got, "J\xfcrgen") {
 		t.Error("ü not written as Windows-1252")
 	}
 
-	if got := readFile(t, steam); !strings.Contains(got, "<Name>SkyDemonConnect</Name>") {
+	if got := testutil.ReadFile(t, steam); !strings.Contains(got, "<Name>SkyDemonConnect</Name>") {
 		t.Error("Steam exe.xml not created")
 	}
 
@@ -247,11 +238,11 @@ func TestSet(t *testing.T) {
 	}
 
 	if !enabled(installs, moved) || enabled(installs, exe) ||
-		strings.Count(readFile(t, store), "<Name>"+entryName+"</Name>") != 1 {
-		t.Errorf("entry not replaced:\n%s", readFile(t, store))
+		strings.Count(testutil.ReadFile(t, store), "<Name>"+entryName+"</Name>") != 1 {
+		t.Errorf("entry not replaced:\n%s", testutil.ReadFile(t, store))
 	}
 
-	if got := readFile(t, store+".bak-skydemonconnect"); got != sample {
+	if got := testutil.ReadFile(t, store+".bak-skydemonconnect"); got != sample {
 		t.Error("backup was overwritten")
 	}
 
@@ -260,7 +251,7 @@ func TestSet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if enabled(installs, moved) || readFile(t, store) != sample {
+	if enabled(installs, moved) || testutil.ReadFile(t, store) != sample {
 		t.Error("disable did not restore the original")
 	}
 }
@@ -455,7 +446,7 @@ func TestSetWrites(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			got := readFile(t, store)
+			got := testutil.ReadFile(t, store)
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Errorf("no %q in:\n%s", w, got)
@@ -512,7 +503,7 @@ func TestSetNoShortName(t *testing.T) {
 		t.Errorf("set: %v, want %v", err, errNoShortName)
 	}
 
-	if got := readFile(t, store); got != sample {
+	if got := testutil.ReadFile(t, store); got != sample {
 		t.Errorf("changed:\n%s", got)
 	}
 
@@ -535,7 +526,7 @@ func TestSetNoShortName(t *testing.T) {
 	}
 
 	_, err = installs.set(false, target, nil)
-	if err != nil || readFile(t, store) != sample {
+	if err != nil || testutil.ReadFile(t, store) != sample {
 		t.Errorf("remove: %v", err)
 	}
 }
@@ -628,7 +619,7 @@ func TestSetRefusesUTF16(t *testing.T) {
 		t.Errorf("UTF-16 exe.xml accepted: %v", err)
 	}
 
-	if !bytes.Equal([]byte(readFile(t, store)), doc) {
+	if !bytes.Equal([]byte(testutil.ReadFile(t, store)), doc) {
 		t.Error("a refused file must be left alone")
 	}
 }
@@ -656,7 +647,7 @@ func TestSetReadError(t *testing.T) {
 		t.Errorf("read error not reported once, with its path: %v", err)
 	}
 
-	if got := readFile(t, steam); !strings.Contains(got, entryName) {
+	if got := testutil.ReadFile(t, steam); !strings.Contains(got, entryName) {
 		t.Error("one broken exe.xml must not stop the others")
 	}
 }
@@ -712,7 +703,7 @@ func TestSetBackupFailureAborts(t *testing.T) {
 		t.Errorf("failed backup not reported: %v", err)
 	}
 
-	if readFile(t, store) != sample {
+	if testutil.ReadFile(t, store) != sample {
 		t.Error("the file was changed without a backup")
 	}
 }
@@ -841,7 +832,7 @@ func TestState(t *testing.T) {
 	}
 
 	// Disable our entry by hand, as MSFS's own switch does.
-	doc := readFile(t, store)
+	doc := testutil.ReadFile(t, store)
 	i := strings.Index(doc, "<Name>"+entryName+"</Name>")
 	disabled := doc[:i] + strings.Replace(doc[i:], "<Disabled>False", "<Disabled>True", 1)
 
@@ -899,7 +890,7 @@ func TestSetSymlink(t *testing.T) {
 		t.Fatalf("the symlink was replaced: %v", err)
 	}
 
-	if !strings.Contains(readFile(t, target), "<Name>"+entryName+"</Name>") {
+	if !strings.Contains(testutil.ReadFile(t, target), "<Name>"+entryName+"</Name>") {
 		t.Error("the file the symlink points to wasn't edited")
 	}
 }
@@ -918,8 +909,8 @@ func TestSaveIfUnchanged(t *testing.T) {
 	}
 
 	err = save(path, []byte("before"), true, []byte("before"), []byte("ours"))
-	if !errors.Is(err, errChanged) || readFile(t, path) != "theirs" {
-		t.Errorf("err %v, file %q", err, readFile(t, path))
+	if !errors.Is(err, errChanged) || testutil.ReadFile(t, path) != "theirs" {
+		t.Errorf("err %v, file %q", err, testutil.ReadFile(t, path))
 	}
 
 	if left, _ := filepath.Glob(filepath.Join(dir, "exe.xml.*")); len(left) != 0 {
@@ -927,8 +918,8 @@ func TestSaveIfUnchanged(t *testing.T) {
 	}
 
 	err = save(path, []byte("theirs"), true, []byte("theirs"), []byte("ours"))
-	if err != nil || readFile(t, path) != "ours" {
-		t.Errorf("err %v, file %q", err, readFile(t, path))
+	if err != nil || testutil.ReadFile(t, path) != "ours" {
+		t.Errorf("err %v, file %q", err, testutil.ReadFile(t, path))
 	}
 
 	// A file made blank where there was none is a change, and one gone
@@ -941,8 +932,10 @@ func TestSaveIfUnchanged(t *testing.T) {
 	}
 
 	err = save(blank, nil, false, []byte(skeleton), []byte("ours"))
-	if !errors.Is(err, errChanged) || readFile(t, blank) != "" {
-		t.Errorf("made blank: err %v, file %q", err, readFile(t, blank))
+
+	b, readErr := os.ReadFile(blank)
+	if !errors.Is(err, errChanged) || readErr != nil || len(b) != 0 {
+		t.Errorf("made blank: err %v, file %q, %v", err, b, readErr)
 	}
 
 	gone := filepath.Join(dir, "gone.xml")
@@ -977,7 +970,7 @@ func TestBackupFirstAndPrevious(t *testing.T) {
 	}
 
 	// Another installer adds its entry meanwhile.
-	withOther := strings.Replace(readFile(t, store), docClose,
+	withOther := strings.Replace(testutil.ReadFile(t, store), docClose,
 		"<Launch.Addon><Name>Other</Name></Launch.Addon>\r\n"+docClose, 1)
 
 	err = os.WriteFile(store, []byte(withOther), 0o600)
@@ -990,11 +983,11 @@ func TestBackupFirstAndPrevious(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := readFile(t, store+backupExt); got != sample {
+	if got := testutil.ReadFile(t, store+backupExt); got != sample {
 		t.Errorf("first backup changed:\n%s", got)
 	}
 
-	if got := readFile(t, store+prevExt); got != withOther {
+	if got := testutil.ReadFile(t, store+prevExt); got != withOther {
 		t.Errorf("latest backup is not the file before the latest change:\n%s", got)
 	}
 }
@@ -1017,7 +1010,7 @@ func TestBackupUsesBytesRead(t *testing.T) {
 	}
 
 	for _, ext := range []string{backupExt, prevExt} {
-		if got := readFile(t, path+ext); got != sample {
+		if got := testutil.ReadFile(t, path+ext); got != sample {
 			t.Errorf("%s: %q", ext, got)
 		}
 	}
@@ -1151,7 +1144,7 @@ func TestSetRetryAfterPartialFailure(t *testing.T) {
 		t.Fatalf("done %q, %v", done, err)
 	}
 
-	if got := readFile(t, store); got != storeDoc {
+	if got := testutil.ReadFile(t, store); got != storeDoc {
 		t.Errorf("Store's file, already ours, was written again:\n%s", got)
 	}
 
@@ -1207,12 +1200,12 @@ func TestBackupOfNewFile(t *testing.T) {
 		}
 	}
 
-	if got := readFile(t, store+backupExt); got != skeleton {
+	if got := testutil.ReadFile(t, store+backupExt); got != skeleton {
 		t.Errorf("first backup:\n%s", got)
 	}
 
 	// The latest backup is from before the disable, with the entry.
-	if got := readFile(t, store+prevExt); !strings.Contains(got, entryName) {
+	if got := testutil.ReadFile(t, store+prevExt); !strings.Contains(got, entryName) {
 		t.Errorf("latest backup:\n%s", got)
 	}
 }
@@ -1236,7 +1229,7 @@ func TestSetNoChange(t *testing.T) {
 	}
 
 	left, _ := filepath.Glob(store + ".*")
-	if len(left) != 0 || readFile(t, store) != sample {
+	if len(left) != 0 || testutil.ReadFile(t, store) != sample {
 		t.Errorf("removing nothing wrote %q", left)
 	}
 }
@@ -1283,7 +1276,7 @@ func TestOldEntryWithReference(t *testing.T) {
 		if tc.short != "" {
 			_, err = installs.set(true, target, nil)
 
-			got := readFile(t, store)
+			got := testutil.ReadFile(t, store)
 			if err != nil || strings.Count(got, "<Name>"+entryName+"</Name>") != 1 ||
 				!strings.Contains(got, "<Path>"+tc.short+"</Path>") ||
 				installs.state(target, nil) != Ours {
@@ -1294,8 +1287,9 @@ func TestOldEntryWithReference(t *testing.T) {
 		}
 
 		_, err = installs.set(false, target, nil)
-		if err != nil || readFile(t, store) != sample || installs.state(target, nil) != Absent {
-			t.Errorf("%s: remove %v:\n%s", tc.name, err, readFile(t, store))
+		if err != nil || testutil.ReadFile(t, store) != sample ||
+			installs.state(target, nil) != Absent {
+			t.Errorf("%s: remove %v:\n%s", tc.name, err, testutil.ReadFile(t, store))
 		}
 	}
 }
@@ -1362,7 +1356,7 @@ func TestDuplicateEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := readFile(t, store); got != ours {
+	if got := testutil.ReadFile(t, store); got != ours {
 		t.Errorf("after Set:\n%s", got)
 	}
 }
@@ -1399,7 +1393,7 @@ func TestOptions(t *testing.T) {
 	}
 
 	// An entry disabled by hand still has its options.
-	doc := readFile(t, store)
+	doc := testutil.ReadFile(t, store)
 	i := strings.Index(doc, "<Name>"+entryName+"</Name>")
 	disabled := doc[:i] + strings.Replace(doc[i:], "<Disabled>False", "<Disabled>True", 1)
 

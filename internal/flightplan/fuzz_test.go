@@ -5,14 +5,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"testing/fstest"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
-// Parse never panics, and what it reads is in range: positions on the
+// ParseRoutes never panics, and what it reads is in range: positions on the
 // globe, levels and the aircraft's numbers neither negative nor beyond
 // any aircraft's, of each route of a file of several. The input is also
 // the aircraft a route refers to.
@@ -39,6 +38,10 @@ func FuzzParse(f *testing.F) {
 			t.Error("no primary route")
 		}
 
+		if err != nil && len(routes) > 0 {
+			t.Errorf("routes %+v with %v", routes, err)
+		}
+
 		for i := range routes {
 			checkRoute(t, &routes[i])
 
@@ -46,12 +49,6 @@ func FuzzParse(f *testing.F) {
 			if r.FileRoutes != len(routes)+len(skipped) || i > 0 && r.Number <= routes[i-1].Number {
 				t.Errorf("route %d of %d after %d", r.Number, r.FileRoutes, i)
 			}
-		}
-
-		// The primary route alone, as ParseRoutes reads it first.
-		r, err := flightplan.ParseWithAircraft(bytes.NewReader(b), dir)
-		if (err == nil) != (len(routes) > 0) || err == nil && !reflect.DeepEqual(r, routes[0]) {
-			t.Errorf("ParseWithAircraft %+v, %v; ParseRoutes %+v", r, err, routes)
 		}
 	})
 }

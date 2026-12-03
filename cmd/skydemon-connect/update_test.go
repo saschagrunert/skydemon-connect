@@ -59,18 +59,6 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// readFile is the content of name in dir, "" if it isn't there.
-func readFile(t *testing.T, dir, name string) string {
-	t.Helper()
-
-	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
-
-	return string(b)
-}
-
 // oldApp is an app's folder of version v1.0.0, with the new version's
 // files staged, and the staged update.
 func oldApp(t *testing.T) (string, *update.Staged) {
@@ -229,7 +217,7 @@ func TestInstallRestart(t *testing.T) {
 		"SkyDemonConnect.exe": "new exe", "SkyDemonConnect.exe.old": "old exe",
 		"SimConnect.dll.old": "old dll", "docs/new.md": "new", "notes.txt": "mine",
 	} {
-		if got := readFile(t, dir, name); got != want {
+		if got := testutil.ReadFile(t, dir, name); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
 		}
 	}
@@ -253,7 +241,7 @@ func TestInstallRestart(t *testing.T) {
 		}
 
 		j, err = update.ReadJournal(dir)
-		if readFile(t, dir, "SkyDemonConnect.exe.old") != "" || err != nil ||
+		if testutil.ReadFile(t, dir, "SkyDemonConnect.exe.old") != "" || err != nil ||
 			j.State != update.Done {
 			t.Errorf("left: %+v %v\n%s", j, err, logs)
 		}
@@ -281,7 +269,7 @@ func TestInstallFails(t *testing.T) {
 				"SkyDemonConnect.exe": "old exe", "SimConnect.dll": "old dll", "docs/new.md": "",
 				"SkyDemonConnect.exe.old": "", "notes.txt": "mine",
 			} {
-				if got := readFile(t, dir, file); got != want {
+				if got := testutil.ReadFile(t, dir, file); got != want {
 					t.Errorf("%s: %s: %q, want %q", name, file, got, want)
 				}
 			}
@@ -327,7 +315,7 @@ func TestInstallFinish(t *testing.T) {
 	a.install(staged, false, logs(a, nil))
 
 	if len(s.args) != 1 || !slices.Equal(s.args[0], []string{"-finish-update", "-no-route"}) ||
-		readFile(t, dir, "SkyDemonConnect.exe") != "new exe" {
+		testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "new exe" {
 		t.Errorf("started %q", s.args)
 	}
 
@@ -356,8 +344,8 @@ func TestInstallSwapFails(t *testing.T) {
 
 		a.install(staged, true, logs(a, nil))
 
-		if readFile(t, dir, "SkyDemonConnect.exe") != "old exe" ||
-			readFile(t, dir, "SimConnect.dll") != "old dll" || len(s.args) != 1 ||
+		if testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "old exe" ||
+			testutil.ReadFile(t, dir, "SimConnect.dll") != "old dll" || len(s.args) != 1 ||
 			skipped(a) != "v1.1.0" ||
 			!strings.Contains(out.String(), "couldn't swap in v1.1.0, so v1.0.0 stays") {
 			t.Errorf("started %q, failed %q\n%s", s.args, skipped(a), out)
@@ -435,7 +423,7 @@ func TestInstallUndoRetried(t *testing.T) {
 
 		j, err := update.ReadJournal(dir)
 		if err != nil || j.State != update.Failed ||
-			readFile(t, dir, "SimConnect.dll") != "old dll" {
+			testutil.ReadFile(t, dir, "SimConnect.dll") != "old dll" {
 			t.Fatalf("journal %+v %v\n%s", j, err, out)
 		}
 	})
@@ -452,7 +440,7 @@ func TestInstallUndoHeld(t *testing.T) {
 
 		a.install(staged, false, logs(a, nil))
 
-		if !update.Unfinished(dir) || readFile(t, dir, "SimConnect.dll.old") != "old dll" {
+		if !update.Unfinished(dir) || testutil.ReadFile(t, dir, "SimConnect.dll.old") != "old dll" {
 			t.Fatalf("old file gone\n%s", out)
 		}
 
@@ -473,7 +461,7 @@ func TestInstallUndoHeld(t *testing.T) {
 
 		_, note = settle(dir, "v1.0.0", a.l)
 		if !strings.HasPrefix(note, "The update to v1.1.0 didn't work") || update.Unfinished(dir) ||
-			readFile(t, dir, "SimConnect.dll") != "old dll" {
+			testutil.ReadFile(t, dir, "SimConnect.dll") != "old dll" {
 			t.Errorf("not put back: %q", note)
 		}
 	})
@@ -548,7 +536,7 @@ func TestInstallSwapUndoHeld(t *testing.T) {
 
 		j, err := update.ReadJournal(dir)
 		if err != nil || j.State != update.Failed ||
-			readFile(t, dir, "SimConnect.dll") != "old dll" {
+			testutil.ReadFile(t, dir, "SimConnect.dll") != "old dll" {
 			t.Errorf("journal %+v %v\n%s", j, err, out)
 		}
 	})
@@ -579,7 +567,7 @@ func TestSettleJournalRestoring(t *testing.T) {
 	if j == nil || j.State != update.Failed ||
 		note != "The update to v1.1.0 didn't work, so v1.0.0 stays; "+
 			"SkyDemonConnect.previous.log says why." ||
-		readFile(t, dir, "SimConnect.dll") != "old dll" {
+		testutil.ReadFile(t, dir, "SimConnect.dll") != "old dll" {
 		t.Errorf("%+v %q", j, note)
 	}
 }
@@ -686,7 +674,8 @@ func TestSettleJournalUndoes(t *testing.T) {
 	j, note := settle(dir, "v1.0.0", testutil.Log(t))
 	if j == nil || j.State != update.Failed || !j.Retry ||
 		note != fmt.Sprintf(cutText, "v1.1.0", "v1.0.0") || skipped(&appUpdate{dir: dir}) == "" ||
-		readFile(t, dir, "SimConnect.dll") != "old dll" || readFile(t, dir, "docs/new.md") != "" {
+		testutil.ReadFile(t, dir, "SimConnect.dll") != "old dll" ||
+		testutil.ReadFile(t, dir, "docs/new.md") != "" {
 		t.Errorf("%+v %q", j, note)
 	}
 }
@@ -792,7 +781,7 @@ func TestFinishUpdate(t *testing.T) {
 				plugins)
 		}
 
-		text := readFile(t, logs, logfile.Name)
+		text := testutil.ReadFile(t, logs, logfile.Name)
 		if !strings.HasPrefix(text, "the old copy's log\n") ||
 			!strings.Contains(text, "MSFS starts it next time") {
 			t.Errorf("log %q", text)
@@ -866,7 +855,7 @@ func newAppSource(t *testing.T) *appSource {
 	}
 }
 
-func (s *appSource) Latest(_ context.Context, channel update.Channel) ([]*update.Release, error) {
+func (*appSource) Latest(_ context.Context, channel update.Channel) ([]*update.Release, error) {
 	if channel != update.Releases {
 		return nil, update.ErrNoRelease
 	}
@@ -1055,7 +1044,7 @@ func TestFinish(t *testing.T) {
 			got := a.finish(func() { closed = true }, reopenTo(a))
 
 			if got != tc.want || closed != tc.want || (len(s.args) == 1) != tc.want ||
-				(readFile(t, dir, "SkyDemonConnect.exe") == "MZ new") != tc.want {
+				(testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new") != tc.want {
 				t.Errorf("%+v: finished %v, started %q\n%s", tc, got, s.args, out)
 			}
 		})
@@ -1261,7 +1250,7 @@ func TestFinishNoneAfterAll(t *testing.T) {
 
 			if !got || !closed || len(s.args) != 1 ||
 				!slices.Equal(s.args[0], []string{"-name", "again"}) ||
-				readFile(t, dir, "SkyDemonConnect.exe") != "old exe" {
+				testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "old exe" {
 				t.Errorf("msfs %v: %v, started %q\n%s", msfs, got, s.args, out)
 			}
 		})
@@ -1415,7 +1404,8 @@ func TestRecoverHandsOver(t *testing.T) {
 	l, out := testutil.Logger()
 
 	note, next := recoverJournal(dir, "v1.1.0", nil, l)
-	if note != "" || next != handBack || readFile(t, dir, "SkyDemonConnect.exe") != "old exe" {
+	if note != "" || next != handBack ||
+		testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "old exe" {
 		t.Fatalf("%q %v\n%s", note, next, out)
 	}
 
@@ -1485,7 +1475,7 @@ func TestStartedCleansConfirmedOnly(t *testing.T) {
 
 			synctest.Wait()
 
-			if (readFile(t, dir, "SkyDemonConnect.exe.old") == "") != cleaned {
+			if (testutil.ReadFile(t, dir, "SkyDemonConnect.exe.old") == "") != cleaned {
 				t.Errorf("%s: cleaned %v", state, !cleaned)
 			}
 
@@ -1522,7 +1512,7 @@ func TestInstallConfirmedLate(t *testing.T) {
 
 		j, err := update.ReadJournal(dir)
 		if err != nil || j.State != update.Provisional || len(s.args) != 2 ||
-			readFile(t, dir, "SkyDemonConnect.exe") != "new exe" ||
+			testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "new exe" ||
 			!strings.Contains(out.String(), "confirmed as it was ended") {
 			t.Errorf("journal %+v %v, started %q\n%s", j, err, s.args, out)
 		}
@@ -1564,7 +1554,7 @@ func TestInstallNoRetake(t *testing.T) {
 
 		j, err := update.ReadJournal(dir)
 		if err != nil || j.State != update.Pending || len(s.args) != 1 ||
-			readFile(t, dir, "SkyDemonConnect.exe") != "new exe" ||
+			testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "new exe" ||
 			!strings.Contains(out.String(), "another copy started meanwhile") {
 			t.Errorf("journal %+v %v, started %q\n%s", j, err, s.args, out)
 		}
@@ -1662,7 +1652,7 @@ func TestInstallGiveWay(t *testing.T) {
 
 	j, err := update.ReadJournal(dir)
 	if next != giveWay || err != nil || j.State != update.Confirmed ||
-		readFile(t, dir, "SkyDemonConnect.exe") != "new exe" ||
+		testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "new exe" ||
 		!strings.Contains(out.String(), "process 4242 installs v1.1.0 right now") {
 		t.Errorf("next %v, journal %+v %v\n%s\n%s", next, j, err, installed, out)
 	}
@@ -1702,9 +1692,11 @@ func TestFinishUpdateLog(t *testing.T) {
 		code := finishUpdate(flags(t, "-finish-update", "-no-route"),
 			filepath.Join(dir, "SkyDemonConnect.exe"), func(*log.Logger) {}, logs)
 
-		if got := readFile(t, logs, tc.want); code != 0 ||
-			!strings.Contains(got, "MSFS starts it next time") ||
-			!strings.HasSuffix(got, " bye\n") || readFile(t, logs, "notes.txt") != "mine\n" {
+		got := testutil.ReadFile(t, logs, tc.want)
+		notes := testutil.ReadFile(t, logs, "notes.txt")
+
+		if code != 0 || !strings.Contains(got, "MSFS starts it next time") ||
+			!strings.HasSuffix(got, " bye\n") || notes != "mine\n" {
 			t.Errorf("%s: code %d, %s: %q", tc.name, code, tc.want, got)
 		}
 	}

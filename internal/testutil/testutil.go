@@ -8,6 +8,9 @@ import (
 	"net/netip"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 // Buffer is a bytes.Buffer that is safe for concurrent use, e.g. as the log
@@ -64,3 +67,24 @@ func ListenUDP(tb testing.TB) *net.UDPConn {
 
 	return conn
 }
+
+// waitEvery is how often WaitFor asks.
+const waitEvery = 5 * time.Millisecond
+
+// WaitFor reports whether cond holds within timeout, asking it every
+// waitEvery.
+func WaitFor(timeout time.Duration, cond func() bool) bool {
+	for deadline := time.Now().Add(timeout); !cond(); {
+		if time.Now().After(deadline) {
+			return false
+		}
+
+		time.Sleep(waitEvery)
+	}
+
+	return true
+}
+
+// MetresNorth is m metres along a meridian, in degrees of latitude, on
+// position's earth.
+func MetresNorth(m float64) float64 { return m / position.DistanceM(0, 0, 1, 0) }

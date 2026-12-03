@@ -198,13 +198,17 @@ func TestSimBriefImport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r, err := flightplan.ParseWithAircraft(f, os.DirFS(aircraft))
+	plans, _, err := flightplan.ParseRoutes(f, os.DirFS(aircraft))
 	// Closed before the import again: Windows can't replace an open file.
 	_ = f.Close()
 
-	if err != nil || len(r.Points) != 3 || r.VFR || r.Aircraft.Type != "DA40" ||
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if r := plans[0]; len(r.Points) != 3 || r.VFR || r.Aircraft.Type != "DA40" ||
 		r.AircraftFile == "" {
-		t.Errorf("route %+v, %v", r, err)
+		t.Errorf("route %+v", r)
 	}
 
 	if strings.Contains(out.String(), testSimBriefName) ||

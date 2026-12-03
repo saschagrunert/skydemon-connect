@@ -26,16 +26,13 @@ const (
 	attitudeDecimals = 1
 )
 
-// XGPS returns a position message:
-// XGPS<name>,lon,lat,alt_m,track_true,groundspeed_mps.
+// AppendXGPS appends a position message to dst and returns the result:
+// XGPS<name>,lon,lat,alt_m,track_true,groundspeed_mps. Sent 30 times a
+// second, to each target, it needs no allocation of its own once dst has
+// room.
 //
 // The specification suggests 2-3 decimals for 1 Hz updates; at 30 Hz the
 // aircraft moves only a few metres between messages, so more are sent.
-func XGPS(name string, s position.Sample) string { return string(AppendXGPS(nil, name, s)) }
-
-// AppendXGPS appends the message of XGPS to dst and returns the result:
-// sent 30 times a second, to each target, it needs no allocation of its
-// own once dst has room.
 func AppendXGPS(dst []byte, name string, s position.Sample) []byte {
 	dst = append(dst, "XGPS"...)
 	dst = append(dst, name...)
@@ -48,12 +45,9 @@ func AppendXGPS(dst []byte, name string, s position.Sample) []byte {
 		position.Round(s.GSKnots*position.KnotsToMetersPerSecond, speedDecimals), speedDecimals)
 }
 
-// XATT returns an attitude message: XATT<name>,heading_true,pitch,roll with
-// pitch up and roll right positive.
-func XATT(name string, s position.Sample) string { return string(AppendXATT(nil, name, s)) }
-
-// AppendXATT appends the message of XATT to dst and returns the result, as
-// AppendXGPS.
+// AppendXATT appends an attitude message to dst and returns the result,
+// as AppendXGPS: XATT<name>,heading_true,pitch,roll with pitch up and roll
+// right positive.
 func AppendXATT(dst []byte, name string, s position.Sample) []byte {
 	const d = attitudeDecimals
 

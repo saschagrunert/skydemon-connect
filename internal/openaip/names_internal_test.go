@@ -363,12 +363,12 @@ func TestNamesIncompleteKeepsKept(t *testing.T) {
 
 	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
 	cache := NewCache(t.TempDir())
-	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
-	cache.now = clock.now
+	clock := testutil.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
+	cache.now = clock.Now
 	n := testNamer(lister, cache, testutil.Log(t))
 
 	check(t)(n.Names(t.Context(), t.Context(), testPoints()))
-	clock.add(FreshFor)
+	clock.Add(FreshFor)
 
 	lister.err = fmt.Errorf("openAIP airports of DE: %w: 3 items, of 4 counted", errIncomplete)
 
@@ -392,12 +392,12 @@ func TestNamesStale(t *testing.T) {
 	l, out := testutil.Logger()
 	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
 	cache := NewCache(t.TempDir())
-	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
-	cache.now = clock.now
+	clock := testutil.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
+	cache.now = clock.Now
 	n := testNamer(lister, cache, l)
 
 	check(t)(n.Names(t.Context(), t.Context(), testPoints()))
-	clock.add(FreshFor)
+	clock.Add(FreshFor)
 
 	// Stale names until the back-off ends.
 	lister.err, lister.backoff = &throttle.WaitError{
@@ -483,8 +483,8 @@ func TestCache(t *testing.T) {
 
 	dir := t.TempDir()
 	c := NewCache(filepath.Join(dir, "openaip"))
-	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
-	c.now = clock.now
+	clock := testutil.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
+	c.now = clock.Now
 
 	const south = "AU"
 	if _, _, ok := c.Get(Airports, south); ok {
@@ -516,13 +516,13 @@ func TestCache(t *testing.T) {
 	}
 
 	// Fetched ahead of now, by a clock that was wrong: not fresh.
-	clock.add(-time.Hour)
+	clock.Add(-time.Hour)
 
 	if _, fresh, ok := c.Get(Airports, south); fresh || !ok {
 		t.Errorf("fetched ahead: fresh %v, kept %v", fresh, ok)
 	}
 
-	clock.add(time.Hour)
+	clock.Add(time.Hour)
 
 	for _, tc := range []struct {
 		after        time.Duration
@@ -533,7 +533,7 @@ func TestCache(t *testing.T) {
 		{time.Second, false, true},
 		{365 * 24 * time.Hour, false, true},
 	} {
-		clock.add(tc.after)
+		clock.Add(tc.after)
 
 		items, fresh, ok := c.Get(Airports, south)
 		if fresh != tc.fresh || ok != tc.found || len(items) != 1 || items[0].Name != "A" {
@@ -570,7 +570,7 @@ func TestCache(t *testing.T) {
 		}
 	}
 
-	old := clock.now().Add(-KeepFor - time.Hour)
+	old := clock.Now().Add(-KeepFor - time.Hour)
 	touch := func(path string, at time.Time) {
 		t.Helper()
 
@@ -582,9 +582,9 @@ func TestCache(t *testing.T) {
 
 	touch(c.path(Airports, south), old)
 	touch(other, old)
-	touch(c.path(Navaids, south), clock.now().Add(-KeepFor+time.Hour))
-	touch(leftOver, clock.now().Add(-diskcache.PartsFor-time.Hour))
-	touch(written, clock.now().Add(-time.Minute))
+	touch(c.path(Navaids, south), clock.Now().Add(-KeepFor+time.Hour))
+	touch(leftOver, clock.Now().Add(-diskcache.PartsFor-time.Hour))
+	touch(written, clock.Now().Add(-time.Minute))
 
 	if n := c.Prune(); n != 3 {
 		t.Errorf("pruned %d", n)
@@ -815,8 +815,8 @@ func TestCacheUnwritten(t *testing.T) {
 	}
 
 	c := NewCache(blocked)
-	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
-	c.now = clock.now
+	clock := testutil.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
+	c.now = clock.Now
 
 	err = c.Put(Airports, testCountry, []Item{{ID: "1", Name: "A", Lat: 50.1, Lon: 8.6}})
 	if err == nil {
@@ -827,7 +827,7 @@ func TestCacheUnwritten(t *testing.T) {
 		t.Errorf("unwritten: %+v, fresh %v, kept %v", items, fresh, ok)
 	}
 
-	clock.add(FreshFor)
+	clock.Add(FreshFor)
 
 	if _, fresh, ok := c.Get(Airports, testCountry); !ok || fresh {
 		t.Errorf("unwritten, later: fresh %v, kept %v", fresh, ok)
@@ -961,8 +961,8 @@ func TestNamesTooLarge(t *testing.T) {
 			failFor: map[string]error{testCountry: held.err}, onList: nil, asked: nil,
 		}
 		cache := NewCache(t.TempDir())
-		clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
-		cache.now = clock.now
+		clock := testutil.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
+		cache.now = clock.Now
 		n := testNamer(lister, cache, l)
 
 		for _, tc := range []struct {
@@ -973,7 +973,7 @@ func TestNamesTooLarge(t *testing.T) {
 			{held.wait - time.Second, time.Second, 3},
 			{time.Second, held.wait, 6},
 		} {
-			clock.add(tc.after)
+			clock.Add(tc.after)
 
 			names, retry := n.Names(t.Context(), t.Context(), testPoints())
 			if retry != tc.retry || names[0] != (route.Name{}) || lister.calls != tc.calls {

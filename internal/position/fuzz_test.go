@@ -2,31 +2,11 @@ package position_test
 
 import (
 	"bytes"
-	"compress/gzip"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
-
-// gzipped is text, gzipped.
-func gzipped(f *testing.F, text string) []byte {
-	f.Helper()
-
-	var b bytes.Buffer
-
-	w := gzip.NewWriter(&b)
-
-	_, err := w.Write([]byte(text))
-	if err == nil {
-		err = w.Close()
-	}
-
-	if err != nil {
-		f.Fatal(err)
-	}
-
-	return b.Bytes()
-}
 
 // ReadAirports never panics, also of a file another program wrote, or a
 // damaged one, and every airport it reads has a code as the sim gives
@@ -44,8 +24,8 @@ func FuzzReadAirports(f *testing.F) {
 	}
 
 	f.Add(written.Bytes())
-	f.Add(gzipped(f, "EDDP 51.42390 12.23640\nde-01 1 2\nEDDK 91 0\nEDDL NaN 6\n"))
-	f.Add(gzipped(f, ""))
+	f.Add(testutil.Gzip(f, []byte("EDDP 51.42390 12.23640\nde-01 1 2\nEDDK 91 0\nEDDL NaN 6\n")))
+	f.Add(testutil.Gzip(f, []byte("")))
 	f.Add([]byte("EDDP 51.42390 12.23640\n"))
 
 	f.Fuzz(func(t *testing.T, b []byte) {

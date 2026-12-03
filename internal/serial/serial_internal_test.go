@@ -279,48 +279,34 @@ func TestReopeningKeepsPortOnShortWrite(t *testing.T) {
 
 // After a write that timed out partway, the next starts on a new line:
 // the sentence cut off doesn't run into it. Its count is of its own bytes.
+// One that timed out without a byte counted, as Windows reports one that
+// failed with ERROR_SEM_TIMEOUT, may have got out partway all the same:
+// the next starts on a new line too.
 func TestReopeningNewLineAfterCut(t *testing.T) {
 	t.Parallel()
 
-	p := &cuttingPort{cut: true}
-	r := newReopening(func() (io.WriteCloser, error) { return p, nil })
+	for _, uncounted := range []bool{false, true} {
+		p := &cuttingPort{cut: true, uncounted: uncounted}
+		r := newReopening(func() (io.WriteCloser, error) { return p, nil })
 
-	for i, want := range []struct {
-		n   int
-		err error
-	}{{4, io.ErrShortWrite}, {8, nil}, {8, nil}} {
-		n, err := r.Write([]byte("$GPRMC\r\n"))
-		if n != want.n || !errors.Is(err, want.err) {
-			t.Errorf("write %d: %d, %v", i, n, err)
+		first := 4
+		if uncounted {
+			first = 0
 		}
-	}
 
-	if got := string(p.wire); got != "$GPR\r\n$GPRMC\r\n$GPRMC\r\n" {
-		t.Errorf("on the wire %q", got)
-	}
-}
-
-// A write that timed out without a byte counted, as Windows reports one
-// that failed with ERROR_SEM_TIMEOUT, may have got out partway all the
-// same: the next starts on a new line too.
-func TestReopeningNewLineAfterUncountedCut(t *testing.T) {
-	t.Parallel()
-
-	p := &cuttingPort{cut: true, uncounted: true}
-	r := newReopening(func() (io.WriteCloser, error) { return p, nil })
-
-	for i, want := range []struct {
-		n   int
-		err error
-	}{{0, io.ErrShortWrite}, {8, nil}, {8, nil}} {
-		n, err := r.Write([]byte("$GPRMC\r\n"))
-		if n != want.n || !errors.Is(err, want.err) {
-			t.Errorf("write %d: %d, %v", i, n, err)
+		for i, want := range []struct {
+			n   int
+			err error
+		}{{first, io.ErrShortWrite}, {8, nil}, {8, nil}} {
+			n, err := r.Write([]byte("$GPRMC\r\n"))
+			if n != want.n || !errors.Is(err, want.err) {
+				t.Errorf("uncounted %v: write %d: %d, %v", uncounted, i, n, err)
+			}
 		}
-	}
 
-	if got := string(p.wire); got != "$GPR\r\n$GPRMC\r\n$GPRMC\r\n" {
-		t.Errorf("on the wire %q", got)
+		if got := string(p.wire); got != "$GPR\r\n$GPRMC\r\n$GPRMC\r\n" {
+			t.Errorf("uncounted %v: on the wire %q", uncounted, got)
+		}
 	}
 }
 
@@ -479,7 +465,7 @@ type slowPort struct {
 	closed bool
 }
 
-func (p *slowPort) Write(b []byte) (int, error) {
+func (*slowPort) Write(b []byte) (int, error) {
 	time.Sleep(cancelRetry)
 
 	return len(b), nil

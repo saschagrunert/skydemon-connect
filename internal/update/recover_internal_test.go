@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // errCrash stands for the process ending, e.g. at a power cut.
@@ -111,7 +113,7 @@ func crashes(fn func()) bool {
 func startAfter(t *testing.T, dir string) string {
 	t.Helper()
 
-	self := map[string]string{"old exe": "v1.0.0", "new exe": "v1.1.0"}[readFile(t, dir, ExeName)]
+	self := map[string]string{"old exe": "v1.0.0", "new exe": "v1.1.0"}[testutil.ReadFile(t, dir, ExeName)]
 	if self == "" {
 		return ""
 	}
@@ -128,7 +130,7 @@ func startAfter(t *testing.T, dir string) string {
 
 	// The version in the folder now: a new one that started may have put
 	// the old one back.
-	return map[string]string{"old exe": "v1.0.0", "new exe": "v1.1.0"}[readFile(t, dir, ExeName)]
+	return map[string]string{"old exe": "v1.0.0", "new exe": "v1.1.0"}[testutil.ReadFile(t, dir, ExeName)]
 }
 
 // consistent checks that dir holds one version whole, of self, with a
@@ -140,17 +142,18 @@ func consistent(t *testing.T, dir, self, where string, removed bool) {
 	which := map[string]string{"v1.0.0": "old", "v1.1.0": "new"}[self]
 
 	for f, kind := range map[string]string{ExeName: "exe", DLLName: "dll", "README.md": "readme"} {
-		if got := readFile(t, dir, f); got != which+" "+kind {
+		if got := testutil.ReadFile(t, dir, f); got != which+" "+kind {
 			t.Errorf("%s: %s: %q, of %s", where, f, got, self)
 		}
 	}
 
-	added := readFile(t, dir, "docs/reference.md")
+	added := testutil.ReadFile(t, dir, "docs/reference.md")
 	if (added != "") != (self == "v1.1.0") {
 		t.Errorf("%s: docs/reference.md %q, of %s", where, added, self)
 	}
 
-	if got := readFile(t, dir, "removed.txt"); (got != "") != (removed && self == "v1.0.0") {
+	got := testutil.ReadFile(t, dir, "removed.txt")
+	if (got != "") != (removed && self == "v1.0.0") {
 		t.Errorf("%s: removed.txt %q, of %s", where, got, self)
 	}
 
@@ -184,7 +187,7 @@ func startsWhole(removed bool) func(t *testing.T, dir, where string, crashed boo
 			consistent(t, dir, self, where, removed)
 		case !crashed:
 			t.Errorf("%s: no exe", where)
-		case readFile(t, dir, ExeName+OldExt) != "old exe":
+		case testutil.ReadFile(t, dir, ExeName+OldExt) != "old exe":
 			t.Errorf("%s: no exe, nor its old one", where)
 		}
 	}
@@ -549,7 +552,7 @@ func TestRestoreCrashPoints(t *testing.T) {
 			crashed := crashes(func() { _ = restore(dir, j, c.ops(heldOps(inUse))) })
 			where := fmt.Sprintf("held %q, crash %d", held, crash)
 
-			if crashed && crash > exeSteps && readFile(t, dir, ExeName) != "old exe" {
+			if crashed && crash > exeSteps && testutil.ReadFile(t, dir, ExeName) != "old exe" {
 				t.Errorf("%s: the exe isn't back first", where)
 			}
 
@@ -631,15 +634,15 @@ func TestRestoreScannerHolds(t *testing.T) {
 
 		err = restore(dir, j, fops)
 		if (err == nil) != (tc.state == Failed) || j.State != tc.state ||
-			readFile(t, dir, ExeName) != tc.want {
-			t.Errorf("%s: %v %+v, exe %q", tc.name, err, j, readFile(t, dir, ExeName))
+			testutil.ReadFile(t, dir, ExeName) != tc.want {
+			t.Errorf("%s: %v %+v, exe %q", tc.name, err, j, testutil.ReadFile(t, dir, ExeName))
 		}
 	}
 }
 
 // Restore puts back, the exe first, also files in use, e.g. the new exe
 // running and its DLL loaded, moving those aside, and notes Restoring
-// first, Failed once all is back; RemoveDiscarded deletes what was moved
+// first, Failed once all is back; removeDiscarded deletes what was moved
 // aside once it is no longer in use.
 func TestRestoreInUse(t *testing.T) {
 	t.Parallel()
@@ -681,7 +684,7 @@ func TestRestoreInUse(t *testing.T) {
 		ExeName + DiscardExt: "new exe", DLLName + DiscardExt: "new dll",
 		"docs/reference.md": "",
 	} {
-		if got := readFile(t, dir, f); got != want {
+		if got := testutil.ReadFile(t, dir, f); got != want {
 			t.Errorf("%s: %q, want %q", f, got, want)
 		}
 	}
@@ -692,10 +695,10 @@ func TestRestoreInUse(t *testing.T) {
 		map[string]string{DLLName + ".1" + DiscardExt: "older", "SimConnect.dll.x.discard": "mine"},
 	)
 
-	err = RemoveDiscarded(dir, j)
-	if err != nil || readFile(t, dir, ExeName+DiscardExt) != "" ||
-		readFile(t, dir, DLLName+".1"+DiscardExt) != "" ||
-		readFile(t, dir, "SimConnect.dll.x.discard") != "mine" {
+	err = removeDiscarded(dir, j, osOps())
+	if err != nil || testutil.ReadFile(t, dir, ExeName+DiscardExt) != "" ||
+		testutil.ReadFile(t, dir, DLLName+".1"+DiscardExt) != "" ||
+		testutil.ReadFile(t, dir, "SimConnect.dll.x.discard") != "mine" {
 		t.Errorf("discarded: %v", err)
 	}
 
@@ -731,13 +734,14 @@ func TestRestoreHeld(t *testing.T) {
 
 	err = restore(dir, j, fops)
 	if !errors.Is(err, fs.ErrPermission) || j.State != Restoring ||
-		readFile(t, dir, DLLName) != "new dll" || readFile(t, dir, ExeName) != "old exe" {
+		testutil.ReadFile(t, dir, DLLName) != "new dll" ||
+		testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Errorf("%v %+v", err, j)
 	}
 
 	saved, did, err := Recover(dir, "v1.0.0", nil)
 	if err != nil || did != Restored || saved.State != Failed ||
-		readFile(t, dir, DLLName) != "old dll" {
+		testutil.ReadFile(t, dir, DLLName) != "old dll" {
 		t.Errorf("recovered %+v %v", saved, err)
 	}
 }
@@ -788,7 +792,7 @@ func TestRecover(t *testing.T) {
 	write(t, dir, map[string]string{ExeName + DiscardExt: "x"})
 
 	_, _, err = Recover(dir, "v1.0.0", nil)
-	if err != nil || readFile(t, dir, ExeName+DiscardExt) != "" {
+	if err != nil || testutil.ReadFile(t, dir, ExeName+DiscardExt) != "" {
 		t.Errorf("discarded: %v", err)
 	}
 
@@ -828,9 +832,10 @@ func TestRestoreAside(t *testing.T) {
 
 	err = restore(dir, j, fops)
 	if !errors.Is(err, fs.ErrPermission) || j.State != Restoring ||
-		readFile(t, dir, ExeName) != "new exe" || readFile(t, dir, ExeName+DiscardExt) != "" ||
-		readFile(t, dir, "docs/reference.md"+DiscardExt) != "new reference" ||
-		readFile(t, dir, "docs/reference.md") != "" {
+		testutil.ReadFile(t, dir, ExeName) != "new exe" ||
+		testutil.ReadFile(t, dir, ExeName+DiscardExt) != "" ||
+		testutil.ReadFile(t, dir, "docs/reference.md"+DiscardExt) != "new reference" ||
+		testutil.ReadFile(t, dir, "docs/reference.md") != "" {
 		t.Errorf("%v %+v", err, j)
 	}
 }
@@ -854,7 +859,7 @@ func TestRestoreConfirmed(t *testing.T) {
 	}
 
 	err = Restore(dir, j)
-	if !errors.Is(err, ErrConfirmed) || readFile(t, dir, ExeName) != "new exe" {
+	if !errors.Is(err, ErrConfirmed) || testutil.ReadFile(t, dir, ExeName) != "new exe" {
 		t.Errorf("%v", err)
 	}
 
@@ -864,7 +869,7 @@ func TestRestoreConfirmed(t *testing.T) {
 		err = Restore(dir, j)
 	}
 
-	if err != nil || readFile(t, dir, ExeName) != "old exe" {
+	if err != nil || testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Errorf("another's: %v", err)
 	}
 }
@@ -893,7 +898,8 @@ func TestSetAside(t *testing.T) {
 			break
 		}
 
-		if err != nil || got != want || readFile(t, dir, filepath.Base(want)) != "running" {
+		if err != nil || got != want ||
+			testutil.ReadFile(t, dir, filepath.Base(want)) != "running" {
 			t.Fatalf("%q %v, want %q", got, err, want)
 		}
 	}

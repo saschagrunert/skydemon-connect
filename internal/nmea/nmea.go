@@ -25,24 +25,18 @@ const (
 	altDecimals          = 1
 )
 
-// gsa is the GSA sentence, the same for every fix, see Sentences.
+// gsa is the GSA sentence, the same for every fix, see AppendSentences.
 const gsa = "$GPGSA,A,3,01,02,03,04,05,06,07,08,09,10,,,1.2,0.8,0.9*30\r\n"
 
-// Sentences returns RMC, GGA and GSA sentences for one fix at time t, each
-// terminated by CRLF.
+// AppendSentences appends RMC, GGA and GSA sentences for one fix at time
+// t to dst, each terminated by CRLF, and returns the result: written 30
+// times a second, they need no allocation of their own once dst has room.
 //
 // A sim has no satellites, but some receivers and EFBs ignore fixes without
 // them, so GGA and GSA describe a plausible good 3D fix: GGA fix quality 1
 // (GPS), 10 satellites, HDOP 0.8 and a geoid separation of 0 (the altitude
 // is MSL already); GSA automatic 3D mode with satellites 01-10 and PDOP 1.2,
 // HDOP 0.8, VDOP 0.9.
-func Sentences(s position.Sample, t time.Time) string {
-	return string(AppendSentences(nil, s, t))
-}
-
-// AppendSentences appends the sentences of Sentences to dst and returns
-// the result: written 30 times a second, they need no allocation of their
-// own once dst has room.
 func AppendSentences(dst []byte, s position.Sample, t time.Time) []byte {
 	t = t.UTC()
 

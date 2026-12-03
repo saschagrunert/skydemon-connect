@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
@@ -61,42 +61,11 @@ func (s *server) count() int {
 	return len(s.requests)
 }
 
-// clock is a test's time, which sleeping moves on.
-type clock struct {
-	mu    sync.Mutex
-	t     time.Time
-	slept []time.Duration
-}
-
-func (c *clock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	return c.t
-}
-
-func (c *clock) sleep(_ context.Context, d time.Duration) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.slept = append(c.slept, d)
-	c.t = c.t.Add(d)
-
-	return nil
-}
-
-func (c *clock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.t = c.t.Add(d)
-}
-
 // testClient is a client of s, on a clock of its own.
-func testClient(s *server) (*Client, *clock) {
+func testClient(s *server) (*Client, *testutil.Clock) {
 	c := New(s.URL+"/", "SkyDemonConnect/test")
-	clk := &clock{mu: sync.Mutex{}, t: time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC), slept: nil}
-	c.now, c.gate = clk.now, throttle.NewGate(requestGap, clk.now, clk.sleep)
+	clk := testutil.NewClock(time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC))
+	c.now, c.gate = clk.Now, throttle.NewGate(requestGap, clk.Now, clk.Sleep)
 
 	return c, clk
 }
@@ -131,7 +100,7 @@ func TestCountry(t *testing.T) {
 		t.Fatalf("%+v: %v", dump, err)
 	}
 
-	clk.add(300 * time.Millisecond)
+	clk.Add(300 * time.Millisecond)
 
 	_, err = c.Country(t.Context(), "AT", dir)
 	if err != nil {
@@ -139,8 +108,8 @@ func TestCountry(t *testing.T) {
 	}
 
 	if s.requests[0] != "/AT.zip" || s.agents[0] != "SkyDemonConnect/test" || s.count() != 2 ||
-		len(clk.slept) != 1 || clk.slept[0] != 700*time.Millisecond {
-		t.Errorf("requests %v, agents %v, slept %v", s.requests, s.agents, clk.slept)
+		len(clk.Slept()) != 1 || clk.Slept()[0] != 700*time.Millisecond {
+		t.Errorf("requests %v, agents %v, slept %v", s.requests, s.agents, clk.Slept())
 	}
 
 	if !empty(t, dir) {
@@ -318,7 +287,7 @@ func TestCountryBacksOff(t *testing.T) {
 				t.Errorf("meanwhile %v, %d requests", again, s.count())
 			}
 
-			clk.add(tc.wait)
+			clk.Add(tc.wait)
 
 			_, _ = c.Country(t.Context(), "AT", t.TempDir())
 			if s.count() != 2 {
@@ -383,7 +352,7 @@ func TestCountrySlow(t *testing.T) {
 			t.Fatalf("%v, back-off %s, not %s", err, c.Backoff(), want)
 		}
 
-		clk.add(want)
+		clk.Add(want)
 	}
 
 	c.slow = 16 * time.Hour
@@ -393,7 +362,7 @@ func TestCountrySlow(t *testing.T) {
 		t.Errorf("back-off %s", c.Backoff())
 	}
 
-	clk.add(maxSlowBackoff)
+	clk.Add(maxSlowBackoff)
 	mode.Store(1)
 
 	_, err := c.Country(t.Context(), "AT", dir)
@@ -481,7 +450,7 @@ func TestCountryUnwritten(t *testing.T) {
 			t.Errorf("during the back-off: %v, %d requests", err, s.count())
 		}
 
-		clk.add(unwrittenBackoff)
+		clk.Add(unwrittenBackoff)
 	}
 }
 

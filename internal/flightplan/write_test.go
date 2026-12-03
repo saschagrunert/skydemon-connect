@@ -64,7 +64,7 @@ func testAircraftDir() fstest.MapFS {
 
 // A route written reads back as its points, types and levels, IFR or
 // VFR, with the aircraft it refers to found in SkyDemon's folder, as
-// ParseWithAircraft finds a route's aircraft.
+// ParseRoutes finds a route's aircraft.
 func TestFormatRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -85,7 +85,7 @@ func TestFormatRoundTrip(t *testing.T) {
 
 		b := flightplan.Format(&want)
 
-		r, err := flightplan.ParseWithAircraft(bytes.NewReader(b), testAircraftDir())
+		r, err := parsePlanWith(bytes.NewReader(b), testAircraftDir())
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", tc.name, err, b)
 		}
@@ -127,7 +127,7 @@ func TestFormatEscapes(t *testing.T) {
 
 	b := flightplan.Format(&in)
 
-	r, err := flightplan.Parse(bytes.NewReader(b))
+	r, err := parsePlan(bytes.NewReader(b))
 	if err != nil || r.Aircraft.Name != `A "B" & <C>` || r.Aircraft.Registration != "D-E" ||
 		r.Points[1].Type != `<x y="1">` {
 		t.Errorf("%+v, %v\n%s", r.Aircraft, err, b)
@@ -145,7 +145,7 @@ func TestFormatEmpty(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 
-	_, err := flightplan.Parse(bytes.NewReader(b))
+	_, err := parsePlan(bytes.NewReader(b))
 	if err == nil {
 		t.Error("parsed")
 	}
@@ -185,7 +185,7 @@ func TestFormatLevels(t *testing.T) {
 		}
 	}
 
-	r, err := flightplan.Parse(strings.NewReader(b))
+	r, err := parsePlan(strings.NewReader(b))
 	if err != nil || r.LevelFt != 5500 || !r.FlightLevel {
 		t.Fatalf("%+v, %v", r, err)
 	}

@@ -15,6 +15,14 @@ import (
 	"unsafe"
 )
 
+// alreadyRunning is AlreadyRunning of the mutex named mutex, which it
+// keeps open, if it made it, until the process ends.
+func alreadyRunning(mutex string) bool {
+	_, running := createInstance(mutex)
+
+	return running
+}
+
 // This process's elevation reads the same by its own handle and by its
 // PID, as another's is read; a PID of none is an error.
 func TestElevated(t *testing.T) {

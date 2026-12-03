@@ -47,14 +47,6 @@ func ReleaseInstance() {
 	}
 }
 
-// alreadyRunning is AlreadyRunning of the mutex named mutex, which it
-// keeps open, if it made it, until the process ends.
-func alreadyRunning(mutex string) bool {
-	_, running := createInstance(mutex)
-
-	return running
-}
-
 // createInstance creates the mutex named mutex and returns its handle and
 // whether another instance holds it, which leaves no handle.
 func createInstance(mutex string) (uintptr, bool) {

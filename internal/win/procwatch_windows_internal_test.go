@@ -192,12 +192,8 @@ func TestWatchGivesUp(t *testing.T) {
 		t.Fatal("not watched")
 	}
 
-	for deadline := time.Now().Add(10 * time.Second); !p.GaveUp(); {
-		if time.Now().After(deadline) {
-			t.Fatal("still watching a process it can't check")
-		}
-
-		time.Sleep(10 * time.Millisecond)
+	if !testutil.WaitFor(10*time.Second, p.GaveUp) {
+		t.Fatal("still watching a process it can't check")
 	}
 
 	if ctx.Err() != nil {

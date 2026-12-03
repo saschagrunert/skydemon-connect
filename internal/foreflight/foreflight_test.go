@@ -9,6 +9,16 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
+// xgps is the message of AppendXGPS.
+func xgps(name string, s position.Sample) string {
+	return string(foreflight.AppendXGPS(nil, name, s))
+}
+
+// xatt is the message of AppendXATT.
+func xatt(name string, s position.Sample) string {
+	return string(foreflight.AppendXATT(nil, name, s))
+}
+
 func TestMessages(t *testing.T) {
 	t.Parallel()
 
@@ -17,14 +27,14 @@ func TestMessages(t *testing.T) {
 		HeadingTrue: 10, Pitch: 2.5, Roll: -15,
 	}
 
-	if got, want := foreflight.XGPS(
+	if got, want := xgps(
 		"MSFS",
 		s,
 	), "XGPSMSFS,-0.250000,51.500000,1000.0,359.50,51.44"; got != want {
 		t.Errorf("XGPS = %q, want %q", got, want)
 	}
 
-	if got, want := foreflight.XATT("MSFS", s), "XATTMSFS,10.0,2.5,-15.0"; got != want {
+	if got, want := xatt("MSFS", s), "XATTMSFS,10.0,2.5,-15.0"; got != want {
 		t.Errorf("XATT = %q, want %q", got, want)
 	}
 }
@@ -38,11 +48,11 @@ func TestAnglesWrapAndHaveNoNegativeZero(t *testing.T) {
 	}
 
 	want := "XGPST,12.000000,51.500000,0.0,0.00,0.00"
-	if got := foreflight.XGPS("T", s); got != want {
+	if got := xgps("T", s); got != want {
 		t.Errorf("XGPS = %q, want %q", got, want)
 	}
 
-	if got, want := foreflight.XATT("T", s), "XATTT,0.0,0.0,0.0"; got != want {
+	if got, want := xatt("T", s), "XATTT,0.0,0.0,0.0"; got != want {
 		t.Errorf("XATT = %q, want %q", got, want)
 	}
 }
@@ -53,7 +63,7 @@ func TestXGPSNoNegativeZero(t *testing.T) {
 
 	s := position.Sample{Lat: -0.0000001, Lon: 12, AltM: -0.01, GSKnots: -0.001}
 
-	if got, want := foreflight.XGPS("T", s), "XGPST,12.000000,0.000000,0.0,0.00,0.00"; got != want {
+	if got, want := xgps("T", s), "XGPST,12.000000,0.000000,0.0,0.00,0.00"; got != want {
 		t.Errorf("XGPS = %q, want %q", got, want)
 	}
 }

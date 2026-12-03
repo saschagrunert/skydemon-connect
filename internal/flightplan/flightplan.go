@@ -119,7 +119,7 @@ var (
 type doc struct {
 	// Aircraft is the aircraft planned with, the routes' aircraft:
 	// written into the file, or read from its own file for routes that
-	// only refer to it by name, see ParseWithAircraft.
+	// only refer to it by name, see ParseRoutes.
 	Aircraft    *aircraftDoc `xml:"Aircraft"`
 	AircraftRef *struct {
 		Name         string `xml:"Name,attr"`
@@ -222,30 +222,16 @@ type cruiseDoc struct {
 	} `xml:"Entry"`
 }
 
-// Parse reads the primary route of a .flightplan, with the aircraft it
-// holds.
-func Parse(r io.Reader) (Route, error) { return ParseWithAircraft(r, nil) }
-
-// ParseWithAircraft is Parse, with the aircraft of a route that only
-// refers to it read from aircraftDir, SkyDemon's folder of .aircraft files.
-// One not there leaves the route as Parse reads it.
-func ParseWithAircraft(r io.Reader, aircraftDir fs.FS) (Route, error) {
-	routes, _, err := ParseRoutes(r, aircraftDir)
-	if err != nil {
-		return Route{}, err
-	}
-
-	return routes[0], nil
-}
-
-// ParseRoutes reads every route of a .flightplan, as ParseWithAircraft
-// reads the primary one, in the file's order: the primary route first,
-// then, for a plan with several landings, the route of each flight after
-// it. They share the aircraft. A route after the primary one that can't
-// be read, e.g. one without points yet, as SkyDemon may save a plan
-// still being made, is left out, the others still flown: skipped says
-// why, naming it, e.g. "route 3: a route needs at least two points". A
-// primary route that can't be read fails them all.
+// ParseRoutes reads every route of a .flightplan, with the aircraft it
+// holds, or, for routes that only refer to it, read from aircraftDir,
+// SkyDemon's folder of .aircraft files, if there, in the file's order:
+// the primary route first, then, for a plan with several landings, the
+// route of each flight after it. They share the aircraft. A route after
+// the primary one that can't be read, e.g. one without points yet, as
+// SkyDemon may save a plan still being made, is left out, the others
+// still flown: skipped says why, naming it, e.g. "route 3: a route needs
+// at least two points". A primary route that can't be read fails them
+// all.
 func ParseRoutes(r io.Reader, aircraftDir fs.FS) ([]Route, []error, error) {
 	b, err := io.ReadAll(r)
 	if err != nil {

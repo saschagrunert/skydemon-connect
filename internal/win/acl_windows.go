@@ -54,39 +54,17 @@ var (
 	errBadDACL = errors.New("access list cut short")
 )
 
-// OthersWhoCanChange are the other users of the PC, or groups with one in
-// them, e.g. Authenticated Users, that may change the file or folder at
-// path, also by an access inherited from a folder above it, e.g. C:\'s
-// "Authenticated Users: Modify": its owner, or those an access allows to,
-// that aren't the Administrators group, SYSTEM, TrustedInstaller or this
-// process's user, each as its SID and name, e.g. "S-1-5-11 (NT
-// AUTHORITY\Authenticated Users)"; none if there are none. TrustedOwner,
-// of the owner only, misses an access. Another file may be at path a
-// moment later: see OthersWhoCanChangeOpen.
-func OthersWhoCanChange(path string) ([]string, error) {
-	p, err := syscall.UTF16PtrFromString(path)
-	if err != nil {
-		return nil, fmt.Errorf("access list of %s: %w", path, err)
-	}
-
-	others, err := othersWho(func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
-		r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(p)), seFileObject,
-			ownerSecurityInformation|daclSecurityInformation, uintptr(unsafe.Pointer(owner)), 0,
-			uintptr(unsafe.Pointer(dacl)), 0, uintptr(unsafe.Pointer(descriptor)))
-
-		return r
-	})
-	if err != nil {
-		return nil, fmt.Errorf("access list of %s: %w", path, err)
-	}
-
-	return others, nil
-}
-
-// OthersWhoCanChangeOpen is OthersWhoCanChange of the file or folder open
-// as h, with READ_CONTROL: unlike a path, h stays the file checked, which
-// one opened without FILE_SHARE_DELETE nor FILE_SHARE_WRITE keeps as it
-// is, where it is, until h is closed.
+// OthersWhoCanChangeOpen are the other users of the PC, or groups with
+// one in them, e.g. Authenticated Users, that may change the file or
+// folder open as h, with READ_CONTROL, also by an access inherited from a
+// folder above it, e.g. C:\'s "Authenticated Users: Modify": its owner,
+// or those an access allows to, that aren't the Administrators group,
+// SYSTEM, TrustedInstaller or this process's user, each as its SID and
+// name, e.g. "S-1-5-11 (NT AUTHORITY\Authenticated Users)"; none if there
+// are none. TrustedOwner, of the owner only, misses an access. Unlike a
+// path, h stays the file checked, which one opened without
+// FILE_SHARE_DELETE nor FILE_SHARE_WRITE keeps as it is, where it is,
+// until h is closed.
 func OthersWhoCanChangeOpen(h syscall.Handle) ([]string, error) {
 	others, err := othersWho(func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
 		r, _, _ := procGetSecurityInfo.Call(uintptr(h), seFileObject,
@@ -102,7 +80,7 @@ func OthersWhoCanChangeOpen(h syscall.Handle) ([]string, error) {
 	return others, nil
 }
 
-// othersWho is OthersWhoCanChange of what get gets the owner and the
+// othersWho is OthersWhoCanChangeOpen of what get gets the owner and the
 // access list of, as GetNamedSecurityInfoW or GetSecurityInfo do, into a
 // security descriptor, which is freed once they are read; get returns
 // their result.
@@ -150,7 +128,7 @@ func othersWho(get func(owner **syscall.SID, dacl **byte, descriptor *uintptr) u
 }
 
 // otherThan are owner, and sids, an access list's changers, but those
-// trusted besides user, see OthersWhoCanChange, by their names.
+// trusted besides user, see OthersWhoCanChangeOpen, by their names.
 func otherThan(user, owner string, sids []string) []string {
 	var others []string
 

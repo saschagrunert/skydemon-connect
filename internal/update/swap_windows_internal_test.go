@@ -86,7 +86,7 @@ func endsWith(t *testing.T, dir, name, tail string) bool {
 
 // On Windows, the running exe and the DLL it loaded can be renamed, not
 // replaced nor deleted: Swap moves them aside; Restore, with the new exe
-// running, moves that aside to put the old one back; RemoveDiscarded
+// running, moves that aside to put the old one back; removeDiscarded
 // deletes it once it ended.
 func TestSwapHeldWindows(t *testing.T) {
 	if os.Getenv(helperEnv) == "1" {
@@ -133,7 +133,7 @@ func TestSwapHeldWindows(t *testing.T) {
 		t.Fatalf("restore: %v %+v", err, j)
 	}
 
-	err = RemoveDiscarded(dir, j)
+	err = removeDiscarded(dir, j, osOps())
 	if err == nil {
 		t.Error("deleted a running exe")
 	}
@@ -142,7 +142,7 @@ func TestSwapHeldWindows(t *testing.T) {
 
 	// Windows may hold the exe a moment after the process ended.
 	for range 50 {
-		err = RemoveDiscarded(dir, j)
+		err = removeDiscarded(dir, j, osOps())
 		if err == nil {
 			break
 		}

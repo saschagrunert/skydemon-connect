@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // A read-only exe.xml is reported as such at once, not retried as busy,
@@ -41,7 +43,7 @@ func TestSetReadOnly(t *testing.T) {
 				t.Errorf("after %v: %v", time.Since(start), err)
 			}
 
-			if got := readFile(t, store); got != content {
+			if got := testutil.ReadFile(t, store); got != content {
 				t.Error("the read-only file was changed")
 			}
 

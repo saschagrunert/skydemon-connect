@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // write writes files, name to content, into dir.
@@ -119,7 +121,7 @@ func TestSwap(t *testing.T) {
 		t.Errorf("journal %+v %v", saved, err)
 	}
 
-	err = Cleanup(dir, saved)
+	err = cleanup(dir, saved, osOps())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,8 +211,9 @@ func TestSwapRetries(t *testing.T) {
 	// The new exe's move in, as SkyDemonConnect.exe.new, the old one's
 	// aside, and the new one's into place.
 	err := swap(dir, staging, files, &Journal{}, fops)
-	if err != nil || readFile(t, dir, ExeName) != "new exe" ||
-		readFile(t, dir, ExeName+OldExt) != "old exe" || slept != 3*(renameTries-1)*renameWait {
+	if err != nil || testutil.ReadFile(t, dir, ExeName) != "new exe" ||
+		testutil.ReadFile(t, dir, ExeName+OldExt) != "old exe" ||
+		slept != 3*(renameTries-1)*renameWait {
 		t.Errorf("%v, slept %v", err, slept)
 	}
 
@@ -277,20 +280,22 @@ func TestSwapUndoFails(t *testing.T) {
 	}
 
 	saved, err := ReadJournal(dir)
-	if err != nil || saved.State != Restoring || readFile(t, dir, ExeName+OldExt) != "old exe" {
+	if err != nil || saved.State != Restoring ||
+		testutil.ReadFile(t, dir, ExeName+OldExt) != "old exe" {
 		t.Fatalf("journal %+v %v", saved, err)
 	}
 
 	write(t, staging, map[string]string{ExeName: "newer exe"})
 
 	err = Swap(dir, staging, []string{ExeName}, &Journal{From: "v1.0.0", To: "v1.2.0"})
-	if !errors.Is(err, ErrUnfinished) || readFile(t, dir, ExeName+OldExt) != "old exe" {
+	if !errors.Is(err, ErrUnfinished) || testutil.ReadFile(t, dir, ExeName+OldExt) != "old exe" {
 		t.Errorf("swapped over an unfinished one: %v", err)
 	}
 
 	err = Restore(dir, saved)
-	if err != nil || readFile(t, dir, ExeName) != "old exe" ||
-		readFile(t, dir, DLLName) != "old dll" || readFile(t, dir, "README.md") != "old readme" {
+	if err != nil || testutil.ReadFile(t, dir, ExeName) != "old exe" ||
+		testutil.ReadFile(t, dir, DLLName) != "old dll" ||
+		testutil.ReadFile(t, dir, "README.md") != "old readme" {
 		t.Errorf("restored: %v", err)
 	}
 }
@@ -318,8 +323,8 @@ func TestSwapRefuses(t *testing.T) {
 
 		err := Swap(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
 		if !errors.Is(err, tc.want) ||
-			(tc.want != nil) != (readFile(t, dir, ExeName) == "old exe") {
-			t.Errorf("%s: %v, exe %q", tc.journal, err, readFile(t, dir, ExeName))
+			(tc.want != nil) != (testutil.ReadFile(t, dir, ExeName) == "old exe") {
+			t.Errorf("%s: %v, exe %q", tc.journal, err, testutil.ReadFile(t, dir, ExeName))
 		}
 	}
 }
@@ -343,7 +348,7 @@ func TestFinish(t *testing.T) {
 	} {
 		err := WriteJournal(dir, now)
 		if err == nil {
-			err = Finish(dir, confirmed)
+			err = finish(dir, confirmed, osOps())
 		}
 
 		read, readErr := ReadJournal(dir)
@@ -354,7 +359,7 @@ func TestFinish(t *testing.T) {
 
 	err := WriteJournal(dir, confirmed)
 	if err == nil {
-		err = Finish(dir, confirmed)
+		err = finish(dir, confirmed, osOps())
 	}
 
 	read, readErr := ReadJournal(dir)
@@ -365,24 +370,12 @@ func TestFinish(t *testing.T) {
 
 	err = os.Remove(filepath.Join(dir, JournalName))
 	if err == nil {
-		err = Finish(dir, confirmed)
+		err = finish(dir, confirmed, osOps())
 	}
 
 	if err != nil {
 		t.Errorf("none: %v", err)
 	}
-}
-
-// readFile is the content of name in dir, "" if it isn't there.
-func readFile(t *testing.T, dir, name string) string {
-	t.Helper()
-
-	b, err := os.ReadFile(zipPath(dir, name))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
-
-	return string(b)
 }
 
 // The exe goes last: a new exe means all files are new.
@@ -417,7 +410,7 @@ func TestSwapFolder(t *testing.T) {
 	}
 
 	j, err := ReadJournal(dir)
-	if err != nil || j.State != Failed || readFile(t, dir, ExeName) != "old exe" {
+	if err != nil || j.State != Failed || testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Errorf("journal %+v %v", j, err)
 	}
 }
@@ -480,7 +473,8 @@ func TestSwapMissingNotRetried(t *testing.T) {
 	fops.sleep = func(d time.Duration) { slept += d }
 
 	err = swap(dir, staging, files, &Journal{}, fops)
-	if !errors.Is(err, fs.ErrNotExist) || slept != 0 || readFile(t, dir, ExeName) != "old exe" {
+	if !errors.Is(err, fs.ErrNotExist) || slept != 0 ||
+		testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Errorf("%v, slept %v", err, slept)
 	}
 }
@@ -507,8 +501,8 @@ func TestRestoreOldHeld(t *testing.T) {
 
 	err := restore(dir, &Journal{From: "v1", To: "v2", State: Pending, Replaced: []string{ExeName}},
 		fops)
-	if err == nil || readFile(t, dir, ExeName) != "new exe" ||
-		readFile(t, dir, ExeName+OldExt) != "old exe" {
+	if err == nil || testutil.ReadFile(t, dir, ExeName) != "new exe" ||
+		testutil.ReadFile(t, dir, ExeName+OldExt) != "old exe" {
 		t.Errorf("%v", err)
 	}
 }

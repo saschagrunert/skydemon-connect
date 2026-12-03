@@ -29,7 +29,7 @@ func FuzzXGPS(f *testing.F) {
 			return
 		}
 
-		msg := foreflight.XGPS("MSFS", position.Sample{
+		msg := xgps("MSFS", position.Sample{
 			Lat: lat, Lon: lon, AltM: altM, GSKnots: speedKt, TrackTrue: track,
 		})
 

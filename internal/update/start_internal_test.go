@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // installer is the owner of a pending journal in the tests.
@@ -45,7 +47,7 @@ func TestRecoverInstalling(t *testing.T) {
 	for _, self := range []string{"v1.0.0", "v0.9.0"} {
 		j, did, err := Recover(dir, self, alive)
 		if err != nil || did != Installing || j.State != Pending ||
-			readFile(t, dir, ExeName) != "new exe" {
+			testutil.ReadFile(t, dir, ExeName) != "new exe" {
 			t.Errorf("%s: %+v %v %v", self, j, did, err)
 		}
 	}
@@ -58,7 +60,7 @@ func TestRecoverInstalling(t *testing.T) {
 	// Ended, it was cut short: tried again later, not skipped for good.
 	j, did, err = Recover(dir, "v1.0.0", func(Owner) bool { return false })
 	if err != nil || did != Restored || j.State != Failed || !j.Retry || !j.Cut ||
-		readFile(t, dir, ExeName) != "old exe" {
+		testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Errorf("ended: %+v %v %v", j, did, err)
 	}
 }
@@ -98,7 +100,7 @@ func TestRecoverProvisional(t *testing.T) {
 
 	j, did, err := Recover(dir, "v1.1.0", alive)
 	if err != nil || did != HandOver || j.State != Failed ||
-		readFile(t, dir, ExeName) != "old exe" {
+		testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Errorf("crashed starts: %+v %v %v", j, did, err)
 	}
 
@@ -293,13 +295,13 @@ func TestSwapDropped(t *testing.T) {
 
 	err = Swap(dir, staging, files, j)
 	if err != nil || !slices.Equal(j.Removed, []string{"old/gone.md"}) ||
-		!slices.Equal(j.Dirs, []string{"docs"}) || readFile(t, dir, "old/gone.md") != "" ||
-		readFile(t, dir, "old/gone.md"+OldExt) != "dropped" || len(j.Was) != 5 {
+		!slices.Equal(j.Dirs, []string{"docs"}) || testutil.ReadFile(t, dir, "old/gone.md") != "" ||
+		testutil.ReadFile(t, dir, "old/gone.md"+OldExt) != "dropped" || len(j.Was) != 5 {
 		t.Fatalf("%v %+v", err, j)
 	}
 
 	err = Restore(dir, j)
-	if err != nil || readFile(t, dir, "old/gone.md") != "dropped" || isDir(dir, "docs") {
+	if err != nil || testutil.ReadFile(t, dir, "old/gone.md") != "dropped" || isDir(dir, "docs") {
 		t.Errorf("restored: %v", err)
 	}
 
@@ -313,8 +315,8 @@ func TestSwapDropped(t *testing.T) {
 		t.Fatalf("again: %v %+v", err, j)
 	}
 
-	err = Cleanup(dir, j)
-	if err != nil || isDir(dir, "old") || readFile(t, dir, "kept.md") != "not the app's" ||
+	err = cleanup(dir, j, osOps())
+	if err != nil || isDir(dir, "old") || testutil.ReadFile(t, dir, "kept.md") != "not the app's" ||
 		!isDir(dir, "docs") {
 		t.Errorf("cleaned: %v", err)
 	}
@@ -358,8 +360,8 @@ func TestSwapOrphans(t *testing.T) {
 		err = Swap(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
 	}
 
-	if err != nil || readFile(t, dir, "gone.txt.old") != "" ||
-		readFile(t, dir, "notes.txt.old") != "mine" {
+	if err != nil || testutil.ReadFile(t, dir, "gone.txt.old") != "" ||
+		testutil.ReadFile(t, dir, "notes.txt.old") != "mine" {
 		t.Errorf("%v", err)
 	}
 }
@@ -496,7 +498,7 @@ func TestRecoverProvisionalOthers(t *testing.T) {
 
 	j, did, err = Recover(dir, "v1.0.0", alive)
 	if err != nil || did != Restored || j.State != Failed || !j.Retry || Unfinished(dir) ||
-		readFile(t, dir, ExeName) != "old exe" {
+		testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Errorf("the old one's: %+v %v %v", j, did, err)
 	}
 
@@ -598,7 +600,7 @@ func TestGivesWayToParent(t *testing.T) {
 
 	saved, readErr := ReadJournal(dir)
 	if !errors.Is(err, fs.ErrPermission) || readErr != nil || saved.State != Pending ||
-		readFile(t, dir, ExeName) != "old exe" {
+		testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Fatalf("undone: %v %+v %v", err, saved, readErr)
 	}
 
@@ -632,7 +634,7 @@ func TestGivesWayToParent(t *testing.T) {
 	// The installer ended: the start that didn't give way notes it.
 	j, did, err := Recover(dir, "v1.0.0", func(Owner) bool { return false })
 	if err != nil || did != Restored || j.State != Failed ||
-		readFile(t, dir, ExeName) != "old exe" {
+		testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Errorf("recovered: %+v %v %v", j, did, err)
 	}
 }
@@ -647,7 +649,7 @@ func TestRecoverCutShort(t *testing.T) {
 
 	j, did, err := Recover(dir, "v1.0.0", nil)
 	if err != nil || did != Restored || j.State != Failed || !j.Retry || !j.Cut ||
-		readFile(t, dir, ExeName) != "old exe" {
+		testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Fatalf("%+v %v %v", j, did, err)
 	}
 
@@ -724,7 +726,7 @@ func TestCleanEndsRollBack(t *testing.T) {
 
 	j, err := ReadJournal(dir)
 	if err != nil || did != HandOver || j.State != Failed || j.CleanEnds != maxCleanEnds ||
-		Unfinished(dir) || readFile(t, dir, ExeName) != "old exe" {
+		Unfinished(dir) || testutil.ReadFile(t, dir, ExeName) != "old exe" {
 		t.Errorf("%v %+v %v", did, j, err)
 	}
 }

@@ -33,10 +33,12 @@ func leipzigHolzdorf(t *testing.T) *route.Route {
 
 	defer func() { _ = f.Close() }()
 
-	plan, err := flightplan.Parse(f)
+	plans, _, err := flightplan.ParseRoutes(f, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	plan := plans[0]
 
 	r := &route.Route{
 		ID:      "1",

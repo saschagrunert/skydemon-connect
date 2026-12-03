@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // msfs makes an MSFS user folder whose UserCfg.opt names a packages folder
@@ -975,15 +977,14 @@ func TestToken(t *testing.T) {
 
 	for name, edit := range map[string]func(){
 		"not a token": func() {
-			writeFile(t, filepath.Join(target, stampName), `{"version":"v1.1.0","token":"x"}`)
+			testutil.WriteFile(t, filepath.Join(target, stampName), `{"version":"v1.1.0","token":"x"}`)
 		},
 		"an older SkyDemonConnect's": func() {
-			writeFile(t, filepath.Join(target, stampName), `{"version":"v1.0.0"}`)
+			testutil.WriteFile(t, filepath.Join(target, stampName), `{"version":"v1.0.0"}`)
 		},
 		"another's": func() {
-			writeFile(t, filepath.Join(target, stampName),
-				`{"version":"v1.1.0","token":"`+testToken+`"}`)
-			writeFile(t, filepath.Join(target, manifestName), `{"creator":"Someone"}`)
+			testutil.WriteFile(t, filepath.Join(target, stampName), `{"version":"v1.1.0","token":"`+testToken+`"}`)
+			testutil.WriteFile(t, filepath.Join(target, manifestName), `{"creator":"Someone"}`)
 		},
 	} {
 		edit()
@@ -1007,7 +1008,7 @@ func TestTokenUnreadable(t *testing.T) {
 		t.Fatal(r[0].Err)
 	}
 
-	writeFile(t, filepath.Join(target, stampName), `{"version":`)
+	testutil.WriteFile(t, filepath.Join(target, stampName), `{"version":`)
 
 	got, from, err := tokenOf([]string{user}, "", 2, 0)
 	if err == nil || !strings.Contains(err.Error(), stampName) || got == testToken ||
@@ -1030,7 +1031,8 @@ func TestTokenUnreadable(t *testing.T) {
 		return // no file that can't be read
 	}
 
-	writeFile(t, filepath.Join(target, stampName), `{"version":"v1.0.0","token":"`+testToken+`"}`)
+	stamp := `{"version":"v1.0.0","token":"` + testToken + `"}`
+	testutil.WriteFile(t, filepath.Join(target, stampName), stamp)
 
 	err = os.Chmod(filepath.Join(target, stampName), 0)
 	if err != nil {
@@ -1069,7 +1071,7 @@ func TestTokenCopy(t *testing.T) {
 	}
 
 	// The package's stamp can't be read: the copy's token, with why.
-	writeFile(t, filepath.Join(target, stampName), `{"version":`)
+	testutil.WriteFile(t, filepath.Join(target, stampName), `{"version":`)
 
 	got, from, err = tokenOf([]string{user}, copied, 2, 0)
 	if err == nil || !strings.Contains(err.Error(), stampName) || got != testToken ||
@@ -1078,7 +1080,7 @@ func TestTokenCopy(t *testing.T) {
 	}
 
 	// A copy that holds no token: a new one, which it keeps from then on.
-	writeFile(t, copied, "not a token\n")
+	testutil.WriteFile(t, copied, "not a token\n")
 
 	got, from, err = tokenOf([]string{user}, copied, 2, 0)
 	if err == nil || got == testToken || !tokenRE.MatchString(got) || from != "" ||
@@ -1098,15 +1100,5 @@ func TestTokenCopy(t *testing.T) {
 	if err != nil || got == kept || from != "" || copiedToken(copied) != got {
 		t.Errorf("without a package: %q from %q, copy %q, %v", got, from, copiedToken(copied),
 			err)
-	}
-}
-
-// writeFile writes text to path.
-func writeFile(t *testing.T, path, text string) {
-	t.Helper()
-
-	err := os.WriteFile(path, []byte(text), 0o600)
-	if err != nil {
-		t.Fatal(err)
 	}
 }

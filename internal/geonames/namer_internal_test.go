@@ -31,7 +31,7 @@ var errOffline = errors.New("offline")
 func TestNamesOfTowns(t *testing.T) {
 	t.Parallel()
 
-	got := Names([]Town{
+	got := namesOf([]foundTown{
 		{Name: " Mühlwiese  an der Probe ", M: 12, From: "GeoNames AT"},
 		{},
 		{Name: "\x00", M: 3, From: "GeoNames cities500"},
@@ -46,9 +46,6 @@ func TestNamesOfTowns(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
-
-// metresNorth is m metres north in degrees.
-func metresNorth(m float64) float64 { return m / (6371008.8 * math.Pi / 180) }
 
 // fakeLister lists dumps by country, else fails with err, counting the
 // requests.
@@ -89,7 +86,7 @@ func (f *fakeLister) requests() []string {
 
 // testNamer is a namer of bundled, its clock and its lister, which has
 // Austria's dump.
-func testNamer(t *testing.T, bundled []places.Place) (*Namer, *clock, *fakeLister) {
+func testNamer(t *testing.T, bundled []places.Place) (*Namer, *testutil.Clock, *fakeLister) {
 	t.Helper()
 
 	p, err := places.Of(places.Origin{Source: "GeoNames cities500", Date: "d", SHA256: "s"},
@@ -98,16 +95,16 @@ func testNamer(t *testing.T, bundled []places.Place) (*Namer, *clock, *fakeListe
 		t.Fatal(err)
 	}
 
-	clk := &clock{mu: sync.Mutex{}, t: time.Now(), slept: nil}
+	clk := testutil.NewClock(time.Now())
 	f := &fakeLister{
 		mu: sync.Mutex{}, dumps: map[string]Dump{"AT": townDump()}, err: nil, backoff: 0,
 		asked: nil,
 	}
 	cache := NewCache(t.TempDir())
-	cache.now = clk.now
+	cache.now = clk.Now
 
 	n := NewNamer(p, nil, cache, testutil.Log(t))
-	n.client, n.now = f, clk.now
+	n.client, n.now = f, clk.Now
 
 	return n, clk, f
 }
@@ -123,7 +120,7 @@ const (
 // seat is the municipality's seat Großgemeinde, of Austria.
 func seat() places.Place {
 	return places.Place{
-		Name: "Großgemeinde", Lat: townLat + metresNorth(102), Lon: townLon, Country: "AT",
+		Name: "Großgemeinde", Lat: townLat + testutil.MetresNorth(102), Lon: townLon, Country: "AT",
 		Kind: places.KindLocalSeat,
 	}
 }
@@ -136,7 +133,7 @@ func townDump() Dump {
 			seat(),
 			{
 				Name:    "Talheim im Tale",
-				Lat:     townLat - metresNorth(40),
+				Lat:     townLat - testutil.MetresNorth(40),
 				Lon:     townLon,
 				Country: "AT",
 				Kind:    places.KindPlace,
@@ -154,13 +151,15 @@ func talheim() route.Point { return route.Point{Lat: townLat, Lon: townLon, Type
 func TestCountriesAt(t *testing.T) {
 	t.Parallel()
 
+	north := testutil.MetresNorth
+
 	n, _, _ := testNamer(t, []places.Place{
-		{Name: "Grenzau", Lat: 48.41234 + metresNorth(300), Lon: 13.21234, Country: "AT"},
-		{Name: "Grenzbach", Lat: 48.41234 - metresNorth(1200), Lon: 13.21234, Country: "DE"},
-		{Name: "Bergau", Lat: 47.41234 + metresNorth(6600), Lon: 12.91234, Country: "AT"},
-		{Name: "Weit", Lat: 47.41234 - metresNorth(9700), Lon: 12.91234, Country: "IT"},
-		{Name: "Nordheim", Lat: 46.51234 + metresNorth(1000), Lon: 14.11234, Country: "AT"},
-		{Name: "Südheim", Lat: 46.51234 - metresNorth(3990), Lon: 14.11234, Country: "SI"},
+		{Name: "Grenzau", Lat: 48.41234 + north(300), Lon: 13.21234, Country: "AT"},
+		{Name: "Grenzbach", Lat: 48.41234 - north(1200), Lon: 13.21234, Country: "DE"},
+		{Name: "Bergau", Lat: 47.41234 + north(6600), Lon: 12.91234, Country: "AT"},
+		{Name: "Weit", Lat: 47.41234 - north(9700), Lon: 12.91234, Country: "IT"},
+		{Name: "Nordheim", Lat: 46.51234 + north(1000), Lon: 14.11234, Country: "AT"},
+		{Name: "Südheim", Lat: 46.51234 - north(3990), Lon: 14.11234, Country: "SI"},
 		{Name: "Niemandsland", Lat: 10, Lon: 10, Country: ""},
 		{Name: "Niemand", Lat: 20, Lon: 20, Country: ""},
 		{Name: "Fernland", Lat: 20.01, Lon: 20, Country: "IT"},
@@ -215,42 +214,42 @@ func TestNames(t *testing.T) {
 	n, clk, f := testNamer(t, []places.Place{seat()})
 	points := []route.Point{{Lat: 47.3, Lon: 13.7, Type: "Aerodrome"}, talheim()}
 
-	if got := n.Local(points); got[0].Name != "" || got[1].Name != "Großgemeinde" ||
+	if got := n.local(points); got[0].Name != "" || got[1].Name != "Großgemeinde" ||
 		got[1].From != "GeoNames cities500" || math.Abs(got[1].M-102) > 1 {
 		t.Errorf("local %+v", got)
 	}
 
-	if towns, wait := n.Names(t.Context(), t.Context(), points[:1]); towns[0].Name != "" ||
+	if towns, wait := n.towns(t.Context(), t.Context(), points[:1]); towns[0].Name != "" ||
 		wait != 0 || len(f.requests()) != 0 {
 		t.Errorf("without towns %+v, %s, asked %v", towns, wait, f.requests())
 	}
 
-	towns, wait := n.Names(t.Context(), t.Context(), points)
+	towns, wait := n.towns(t.Context(), t.Context(), points)
 	if towns[1].Name != "Talheim im Tale" || towns[1].From != "GeoNames AT" || wait != 0 {
 		t.Errorf("fetched %+v, %s", towns, wait)
 	}
 
-	_, _ = n.Names(t.Context(), t.Context(), points)
+	_, _ = n.towns(t.Context(), t.Context(), points)
 
-	if got := n.Local(points); got[1].Name != "Talheim im Tale" ||
+	if got := n.local(points); got[1].Name != "Talheim im Tale" ||
 		!slices.Equal(f.requests(), []string{"AT"}) {
 		t.Errorf("local %+v, asked %v", got, f.requests())
 	}
 
 	// Stale: fetched again; failing, the stale ones stay, and it tries
 	// again later.
-	clk.add(FreshFor)
+	clk.Add(FreshFor)
 
 	f.err = errOffline
 
-	towns, wait = n.Names(t.Context(), t.Context(), points)
+	towns, wait = n.towns(t.Context(), t.Context(), points)
 	if towns[1].Name != "Talheim im Tale" || wait != throttle.RetryLater || len(f.requests()) != 2 {
 		t.Errorf("stale %+v, %s, asked %v", towns, wait, f.requests())
 	}
 
 	f.err = nil
 
-	if _, wait := n.Names(t.Context(), t.Context(), points); wait != 0 || len(f.requests()) != 3 {
+	if _, wait := n.towns(t.Context(), t.Context(), points); wait != 0 || len(f.requests()) != 3 {
 		t.Errorf("again %s, asked %v", wait, f.requests())
 	}
 }
@@ -266,11 +265,11 @@ func TestKept(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := n.Local([]route.Point{talheim()}); got[0].Name != "Großgemeinde" {
+	if got := n.local([]route.Point{talheim()}); got[0].Name != "Großgemeinde" {
 		t.Errorf("local before %+v", got)
 	}
 
-	if got := n.Kept([]route.Point{talheim()}); got[0].Name != "Talheim im Tale" ||
+	if got := n.kept([]route.Point{talheim()}); got[0].Name != "Talheim im Tale" ||
 		len(f.requests()) != 0 {
 		t.Errorf("kept %+v, asked %v", got, f.requests())
 	}
@@ -303,7 +302,7 @@ func TestKeptAtOnce(t *testing.T) {
 
 		for range 4 {
 			wg.Go(func() {
-				if got := n.Kept([]route.Point{talheim()}); got[0].Name != "Talheim im Tale" {
+				if got := n.kept([]route.Point{talheim()}); got[0].Name != "Talheim im Tale" {
 					t.Errorf("kept %+v", got)
 				}
 			})
@@ -333,7 +332,7 @@ func TestNamesRetain(t *testing.T) {
 		return slices.Sorted(maps.Keys(n.lists))
 	}
 
-	if towns, _ := n.Names(t.Context(), t.Context(), []route.Point{talheim()}); towns[0].Name !=
+	if towns, _ := n.towns(t.Context(), t.Context(), []route.Point{talheim()}); towns[0].Name !=
 		"Talheim im Tale" || !slices.Equal(read(), []string{"AT"}) {
 		t.Fatalf("%+v, read %v", towns, read())
 	}
@@ -343,22 +342,22 @@ func TestNamesRetain(t *testing.T) {
 	cancel()
 
 	other := []route.Point{{Lat: 50, Lon: 8, Type: "Town"}}
-	_, _ = n.Names(t.Context(), done, other)
+	_, _ = n.towns(t.Context(), done, other)
 
 	if got := read(); !slices.Equal(got, []string{"AT"}) {
 		t.Errorf("with the route's context done, read %v", got)
 	}
 
-	_, _ = n.Names(t.Context(), t.Context(), other)
+	_, _ = n.towns(t.Context(), t.Context(), other)
 
 	if got := read(); len(got) != 0 {
 		t.Errorf("not needed, still read %v", got)
 	}
 
 	// The file's time, by the PC's clock, is not ahead of the namer's.
-	clk.add(time.Minute)
+	clk.Add(time.Minute)
 
-	towns, _ := n.Names(t.Context(), t.Context(), []route.Point{talheim()})
+	towns, _ := n.towns(t.Context(), t.Context(), []route.Point{talheim()})
 	if towns[0].Name != "Talheim im Tale" || !slices.Equal(read(), []string{"AT"}) ||
 		!slices.Equal(f.requests(), []string{"AT", "DE"}) {
 		t.Errorf("again %+v, read %v, asked %v", towns, read(), f.requests())
@@ -385,7 +384,7 @@ func TestNamesUnwritten(t *testing.T) {
 	n.cache.files, n.log = diskcache.New(blocked, cacheExt, KeepFor), l
 
 	for range 2 {
-		towns, wait := n.Names(t.Context(), t.Context(), []route.Point{talheim()})
+		towns, wait := n.towns(t.Context(), t.Context(), []route.Point{talheim()})
 		if towns[0].Name != "Talheim im Tale" || wait != 0 ||
 			!slices.Equal(f.requests(), []string{"AT"}) {
 			t.Errorf("%+v, %s, asked %v", towns, wait, f.requests())
@@ -399,9 +398,9 @@ func TestNamesUnwritten(t *testing.T) {
 
 	// Held while a route needs them only: a later route that needs them
 	// again fetches them again.
-	_, _ = n.Names(t.Context(), t.Context(), []route.Point{{Lat: 50, Lon: 8, Type: "Town"}})
+	_, _ = n.towns(t.Context(), t.Context(), []route.Point{{Lat: 50, Lon: 8, Type: "Town"}})
 
-	towns, _ := n.Names(t.Context(), t.Context(), []route.Point{talheim()})
+	towns, _ := n.towns(t.Context(), t.Context(), []route.Point{talheim()})
 	if towns[0].Name != "Talheim im Tale" ||
 		!slices.Equal(f.requests(), []string{"AT", "DE", "AT"}) {
 		t.Errorf("later %+v, asked %v", towns, f.requests())
@@ -420,14 +419,14 @@ func TestNamesFetchedAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ahead := clk.now().Add(365 * 24 * time.Hour)
+	ahead := clk.Now().Add(365 * 24 * time.Hour)
 
 	err = os.Chtimes(n.cache.path("AT"), ahead, ahead)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	towns, wait := n.Names(t.Context(), t.Context(), []route.Point{talheim()})
+	towns, wait := n.towns(t.Context(), t.Context(), []route.Point{talheim()})
 	if towns[0].Name != "Talheim im Tale" || wait != 0 ||
 		!slices.Equal(f.requests(), []string{"AT"}) {
 		t.Errorf("%+v, %s, asked %v", towns, wait, f.requests())
@@ -450,11 +449,11 @@ func TestNamesNoListKept(t *testing.T) {
 	}
 
 	// Kept a little after the clock's start.
-	clk.add(FreshFor + time.Minute)
+	clk.Add(FreshFor + time.Minute)
 
 	f.err = fmt.Errorf("GeoNames AT: %w", ErrNoCountry)
 
-	towns, wait := n.Names(t.Context(), t.Context(), []route.Point{talheim()})
+	towns, wait := n.towns(t.Context(), t.Context(), []route.Point{talheim()})
 	if towns[0].Name != "Talheim im Tale" || wait != noListFor || len(f.requests()) != 1 ||
 		!strings.Contains(out.String(), "the towns of AT are named from the places kept,") {
 		t.Errorf("kept %+v, %s, asked %v; log:\n%s", towns, wait, f.requests(), out)
@@ -465,7 +464,7 @@ func TestNamesNoListKept(t *testing.T) {
 	n.log = l
 	f.err = fmt.Errorf("GeoNames AT: %w: too large", ErrUnusable)
 
-	towns, _ = n.Names(t.Context(), t.Context(), []route.Point{talheim()})
+	towns, _ = n.towns(t.Context(), t.Context(), []route.Point{talheim()})
 	if towns[0].Name != "Großgemeinde" ||
 		!strings.Contains(out.String(), "the towns of AT are named from the places bundled,") {
 		t.Errorf("bundled %+v; log:\n%s", towns, out)
@@ -478,9 +477,11 @@ func TestNamesNoListKept(t *testing.T) {
 func TestNamesLog(t *testing.T) {
 	t.Parallel()
 
+	north := testutil.MetresNorth
+
 	n, clk, f := testNamer(t, []places.Place{
-		{Name: "Grenzau", Lat: 48.41234 + metresNorth(300), Lon: 13.21234, Country: "AT"},
-		{Name: "Grenzbach", Lat: 48.41234 - metresNorth(1200), Lon: 13.21234, Country: "DE"},
+		{Name: "Grenzau", Lat: 48.41234 + north(300), Lon: 13.21234, Country: "AT"},
+		{Name: "Grenzbach", Lat: 48.41234 - north(1200), Lon: 13.21234, Country: "DE"},
 	})
 	l, out := testutil.Logger()
 	n.log = l
@@ -488,7 +489,7 @@ func TestNamesLog(t *testing.T) {
 	points := []route.Point{{Lat: 48.41234, Lon: 13.21234, Type: "Town"}}
 
 	for range 2 {
-		_, _ = n.Names(t.Context(), t.Context(), points)
+		_, _ = n.towns(t.Context(), t.Context(), points)
 	}
 
 	want := "route: town names from GeoNames: offline; using the places bundled " +
@@ -504,9 +505,9 @@ func TestNamesLog(t *testing.T) {
 	}
 	f.mu.Unlock()
 
-	_, _ = n.Names(t.Context(), t.Context(), points)
+	_, _ = n.towns(t.Context(), t.Context(), points)
 
-	clk.add(FreshFor + time.Minute)
+	clk.Add(FreshFor + time.Minute)
 
 	f.mu.Lock()
 
@@ -515,7 +516,7 @@ func TestNamesLog(t *testing.T) {
 
 	before := out.String()
 
-	_, _ = n.Names(t.Context(), t.Context(), points)
+	_, _ = n.towns(t.Context(), t.Context(), points)
 
 	if got := strings.TrimPrefix(out.String(), before); got != "route: town names from "+
 		"GeoNames: offline; using the places kept, trying again in 5m0s\n" {
@@ -531,16 +532,18 @@ func TestNamesLog(t *testing.T) {
 func TestNamesFails(t *testing.T) {
 	t.Parallel()
 
+	north := testutil.MetresNorth
+
 	bundled := []places.Place{
-		{Name: "Grenzau", Lat: 48.41234 + metresNorth(300), Lon: 13.21234, Country: "AT"},
-		{Name: "Grenzbach", Lat: 48.41234 - metresNorth(1200), Lon: 13.21234, Country: "DE"},
+		{Name: "Grenzau", Lat: 48.41234 + north(300), Lon: 13.21234, Country: "AT"},
+		{Name: "Grenzbach", Lat: 48.41234 - north(1200), Lon: 13.21234, Country: "DE"},
 	}
 	points := []route.Point{{Lat: 48.41234, Lon: 13.21234, Type: "Town"}}
 
 	n, _, f := testNamer(t, bundled)
 	f.err, f.backoff = waitError("status 429", time.Hour), time.Hour
 
-	towns, wait := n.Names(t.Context(), t.Context(), points)
+	towns, wait := n.towns(t.Context(), t.Context(), points)
 	if towns[0].Name != "Grenzau" || wait != time.Hour ||
 		!slices.Equal(f.requests(), []string{"AT"}) {
 		t.Errorf("back-off %+v, %s, asked %v", towns, wait, f.requests())
@@ -549,7 +552,7 @@ func TestNamesFails(t *testing.T) {
 	// A back-off of a second waits a minute.
 	f.backoff = time.Second
 
-	if _, wait := n.Names(t.Context(), t.Context(), points); wait != throttle.MinRetry {
+	if _, wait := n.towns(t.Context(), t.Context(), points); wait != throttle.MinRetry {
 		t.Errorf("short back-off %s", wait)
 	}
 
@@ -559,10 +562,10 @@ func TestNamesFails(t *testing.T) {
 	f.err, f.backoff = waitError("status 429", time.Hour), time.Hour
 
 	n.mu.Lock()
-	n.noList["DE"] = clk.now().Add(time.Minute)
+	n.noList["DE"] = clk.Now().Add(time.Minute)
 	n.mu.Unlock()
 
-	if _, wait := n.Names(t.Context(), t.Context(), points); wait != time.Minute {
+	if _, wait := n.towns(t.Context(), t.Context(), points); wait != time.Minute {
 		t.Errorf("no list due before the back-off ends: %s", wait)
 	}
 
@@ -570,21 +573,21 @@ func TestNamesFails(t *testing.T) {
 	// they have no Grenzau.
 	n, clk, f = testNamer(t, bundled)
 
-	towns, wait = n.Names(t.Context(), t.Context(), points)
+	towns, wait = n.towns(t.Context(), t.Context(), points)
 	if towns[0].Name != "" || wait != noListFor ||
 		!slices.Equal(f.requests(), []string{"AT", "DE"}) {
 		t.Errorf("no list of DE %+v, %s, asked %v", towns, wait, f.requests())
 	}
 
-	clk.add(time.Hour)
+	clk.Add(time.Hour)
 
-	if _, wait := n.Names(t.Context(), t.Context(), points); wait != noListFor-time.Hour {
+	if _, wait := n.towns(t.Context(), t.Context(), points); wait != noListFor-time.Hour {
 		t.Errorf("no list of DE an hour later: %s", wait)
 	}
 
-	clk.add(noListFor - time.Hour)
+	clk.Add(noListFor - time.Hour)
 
-	_, _ = n.Names(t.Context(), t.Context(), points)
+	_, _ = n.towns(t.Context(), t.Context(), points)
 
 	if !slices.Equal(f.requests(), []string{"AT", "DE", "DE"}) {
 		t.Errorf("asked %v", f.requests())
@@ -595,7 +598,7 @@ func TestNamesFails(t *testing.T) {
 	f.err = fmt.Errorf("GeoNames AT: %w: too large", ErrUnusable)
 
 	for range 2 {
-		if _, wait := n.Names(t.Context(), t.Context(), points); wait != noListFor {
+		if _, wait := n.towns(t.Context(), t.Context(), points); wait != noListFor {
 			t.Errorf("unusable: %s", wait)
 		}
 	}
@@ -608,7 +611,7 @@ func TestNamesFails(t *testing.T) {
 	done, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if _, wait := n.Names(t.Context(), done, points); wait != 0 || len(f.requests()) != 0 {
+	if _, wait := n.towns(t.Context(), done, points); wait != 0 || len(f.requests()) != 0 {
 		t.Errorf("done: %s, asked %v", wait, f.requests())
 	}
 }
