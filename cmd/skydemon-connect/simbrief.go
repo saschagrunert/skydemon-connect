@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
@@ -253,7 +254,8 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 
 	aircraft := "no aircraft of its registration in " + aircraftDir
 	if found {
-		ref, aircraft = &a, fmt.Sprintf("aircraft %q (%s)", a.Name, a.Registration)
+		ref, aircraft = &a, fmt.Sprintf("aircraft %q (%s)", a.Name,
+			ident.OneLine(a.Registration, len(a.Registration)))
 	}
 
 	record := ""

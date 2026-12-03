@@ -54,7 +54,8 @@ wiring of the packages below into the tray's run and the console's.
   folders, and holds its sources.
 - `internal/position`: the aircraft state from the sim to the outputs.
 - `internal/report`: logs errors that repeat once.
-- `internal/route`: the route as the plugins take it.
+- `internal/route`: the route as the plugins take it, and the cap on
+  the countries the namers fetch for one.
 - `internal/routeserver`: serves the newest route to the plugins and
   the EFB app, on this PC only.
 - `internal/serial`: opens a COM port for NMEA.

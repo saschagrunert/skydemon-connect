@@ -961,7 +961,7 @@ func TestUpdatesItems(t *testing.T) {
 }
 
 // The items say why they can't be used: a development build, no exe
-// path, -updates given.
+// path, a renamed exe, -updates given.
 func TestUpdatesItemsOff(t *testing.T) {
 	t.Parallel()
 
@@ -994,6 +994,27 @@ func TestUpdatesItemsOff(t *testing.T) {
 
 	if off := a.items()[0].Off; off != noExeText || a.due() || a.finish(nil, nil) {
 		t.Errorf("no exe: %q", off)
+	}
+
+	// A renamed exe would start itself again after the swap: the zip
+	// installs SkyDemonConnect.exe. In any case, the name is the same.
+	renamed := filepath.Join(t.TempDir(), "SDC.exe")
+	a = newAppUpdate(c, renamed, newLiveSettings(c, "", l), nil, l)
+	a.unusable = updaterOff(renamed, "v1.0.0")
+	a.u = nil
+
+	if off := a.items()[3].Off; off != renamedText || a.due() || a.finish(nil, nil) {
+		t.Errorf("renamed: %q", off)
+	}
+
+	if off := updaterOff(filepath.Join(t.TempDir(), "skydemonconnect.EXE"), "v1.0.0"); off != "" {
+		t.Errorf("other case: off: %q", off)
+	}
+
+	// A development build says so, renamed or not.
+	a = newAppUpdate(c, renamed, newLiveSettings(c, "", l), nil, l)
+	if off := a.items()[3].Off; off != devBuildText {
+		t.Errorf("renamed development build: %q", off)
 	}
 }
 

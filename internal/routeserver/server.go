@@ -116,8 +116,9 @@ func avionicsName(client string) string {
 }
 
 // G1000Fresh is how long after its last request the route plugin counts
-// as asking: longer than it waits between requests, which a test checks.
-const G1000Fresh = 15 * time.Second
+// as asking: longer than it takes between two requests, the answer's
+// wait included, which a test checks.
+const G1000Fresh = 20 * time.Second
 
 // Server serves the newest route of a folder.
 type Server struct {

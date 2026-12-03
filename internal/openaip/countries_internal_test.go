@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -283,6 +284,69 @@ func TestNamesNoCountry(t *testing.T) {
 	}
 
 	if strings.Count(out.String(), "1 of 11 points have no country") != 1 {
+		t.Errorf("log:\n%s", out)
+	}
+}
+
+// A route of points in more than route.MaxCountries countries asks for
+// those of the most points only, and logs the rest once.
+func TestNeedsManyCountries(t *testing.T) {
+	t.Parallel()
+
+	prefixes := []string{"EB", "ED", "EE", "EF", "EH", "EI", "EK", "EL", "EN", "EP", "ES", "EV"}
+	codes := []string{"BE", "DE", "EE", "FI", "NL", "IE", "DK", "LU", "NO", "PL", "SE", "LV"}
+
+	airports := make([]position.Airport, 0, route.MaxCountries+2)
+	points := make([]route.Point, 0, route.MaxCountries+3)
+
+	for i, prefix := range prefixes[:route.MaxCountries+2] {
+		lat := float64(i*10 - 60)
+		airports = append(airports, position.Airport{Ident: prefix + "ZZ", Lat: lat, Lon: 0})
+		points = append(points, route.Point{Lat: lat, Lon: 0.01, Type: "ReportingPoint"})
+	}
+
+	// The last country has two points: it is kept, the two before it not.
+	points = append(points, points[len(points)-1])
+
+	l, out := testutil.Logger()
+	n := testNamer(&fakeLister{mu: sync.Mutex{}}, NewCache(""), l)
+	n.airports = func() []position.Airport { return airports }
+
+	for range 2 {
+		needs, _, err := n.needsOf(points)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var asked []string
+
+		for _, want := range needs {
+			if !slices.Contains(asked, want.country) {
+				asked = append(asked, want.country)
+			}
+		}
+
+		want := append(slices.Clone(codes[:route.MaxCountries-1]), codes[route.MaxCountries+1])
+		if !slices.Equal(asked, want) {
+			t.Errorf("asked %v", asked)
+		}
+	}
+
+	left := codes[route.MaxCountries-1] + ", " + codes[route.MaxCountries]
+	if strings.Count(out.String(), "those only in "+left+" have no name from openAIP") != 1 {
+		t.Errorf("log:\n%s", out)
+	}
+
+	// Others left out, as the sim's airports changed: logged again.
+	airports = airports[:len(airports)-1]
+
+	_, _, err := n.needsOf(points)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	left = codes[route.MaxCountries]
+	if strings.Count(out.String(), "those only in "+left+" have no name from openAIP") != 1 {
 		t.Errorf("log:\n%s", out)
 	}
 }

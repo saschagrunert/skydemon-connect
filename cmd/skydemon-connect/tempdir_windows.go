@@ -12,9 +12,20 @@ import (
 func tempDirs() []string {
 	temp := os.TempDir()
 
-	p, err := syscall.UTF16PtrFromString(temp)
-	if err != nil {
+	long, ok := longName(temp)
+	if !ok {
 		return []string{temp}
+	}
+
+	return []string{temp, long}
+}
+
+// longName is path with long names, e.g. C:\Users\Administrator\... of
+// C:\Users\ADMINI~1\..., and whether Windows told it: path must be there.
+func longName(path string) (string, bool) {
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return path, false
 	}
 
 	const size = syscall.MAX_PATH
@@ -23,8 +34,8 @@ func tempDirs() []string {
 
 	n, err := syscall.GetLongPathName(p, &buf[0], size)
 	if err != nil || n == 0 || n >= size {
-		return []string{temp}
+		return path, false
 	}
 
-	return []string{temp, syscall.UTF16ToString(buf[:n])}
+	return syscall.UTF16ToString(buf[:n]), true
 }

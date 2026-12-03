@@ -53,6 +53,7 @@ const (
 	devBuildText    = "development build"
 	notWritableText = "its folder can't be written to"
 	noExeText       = "can't find its own program file"
+	renamedText     = "its program file isn't named " + update.ExeName
 	checkNowText    = "Check now"
 	checkingText    = "Checking for updates…"
 	updatesOffOff   = "updates are off"
@@ -125,8 +126,10 @@ func startChild(exe string, args []string) (child, error) {
 
 // appUpdate is the updates of a tray's copy.
 type appUpdate struct {
-	// u is the updater, nil without the exe's path.
+	// u is the updater, nil without the exe's path or with an exe of
+	// another name, and unusable why, see updaterOff.
 	u        *update.Updater
+	unusable string
 	c        *config
 	settings *liveSettings
 	l        *log.Logger
@@ -173,17 +176,58 @@ func newAppUpdate(
 	connected func() bool,
 	l *log.Logger,
 ) *appUpdate {
+	exe = longExe(exe)
 	a := &appUpdate{
 		c: c, settings: s, l: l, self: version, exe: exe, dir: filepath.Dir(exe),
 		running: msfsRunning, connected: connected, start: startChild, release: releaseInstance,
 		retake: retakeInstance, owner: selfOwner, swap: update.Swap,
 	}
 
-	if _, ok := exeDir(exe); ok {
+	a.unusable = updaterOff(exe, a.self)
+	if a.unusable == "" {
 		a.u = a.updater(update.NewClient(userAgent()))
 	}
 
 	return a
+}
+
+// longExe is exe by its long name, as os.Executable may give the short
+// one, e.g. SKYDEM~1.EXE: the new exe the swap puts there may not get
+// the old one's short name, and is started by exe. Only the updates take
+// it; exe.xml keeps the path the copy was started by.
+func longExe(exe string) string {
+	if _, ok := exeDir(exe); !ok {
+		return exe
+	}
+
+	long, _ := longName(exe)
+
+	return long
+}
+
+// updaterOff is why the copy of exe, by its long name, see longExe, of
+// version self, can't update, "" when it can: its path is unknown, or it
+// was renamed. The zip installs update.ExeName, and the old copy starts
+// the new one by its own path to confirm it: a renamed exe would start
+// itself again, the old version, so each update would be put back as
+// one that didn't start. A development build, which never updates, says
+// so instead, see checkOff.
+func updaterOff(exe, self string) string {
+	if _, ok := exeDir(exe); !ok {
+		return noExeText
+	}
+
+	_, err := update.ParseVersion(self)
+	if err != nil {
+		return ""
+	}
+
+	// Windows' names are alike in any case.
+	if !strings.EqualFold(filepath.Base(exe), update.ExeName) {
+		return renamedText
+	}
+
+	return ""
 }
 
 // updater is the updater of a, asking source.
@@ -197,7 +241,7 @@ func (a *appUpdate) updater(source update.Source) *update.Updater {
 // run starts the checks, until stopChecks.
 func (a *appUpdate) run() {
 	if a.u == nil {
-		a.l.Printf("update: off: the exe's own path is unknown")
+		a.l.Printf("update: off: %s", a.unusable)
 
 		return
 	}
@@ -258,7 +302,7 @@ func (a *appUpdate) skip() (string, string) {
 func (a *appUpdate) checkOff() string {
 	switch {
 	case a.u == nil:
-		return noExeText
+		return a.unusable
 	case errors.Is(a.u.Off(), update.ErrNotWritable):
 		return notWritableText
 	case a.u.Off() != nil:

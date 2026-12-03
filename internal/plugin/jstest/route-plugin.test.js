@@ -478,10 +478,11 @@ test("the MFD says once that SkyDemonConnect isn't answering, and when it is bac
   const net = {};
   const { scope, p } = await installed(AIRBORNE, 0, net);
   net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
-  assert.equal(await p.pollOnce(), 30000);
-  await p.pollOnce();
+  // Less often only from the third in a row on, as it says so.
+  assert.equal(await p.pollOnce(), 3000);
+  assert.equal(await p.pollOnce(), 3000);
   assert.equal(scope.screen.textContent, "");
-  await p.pollOnce();
+  assert.equal(await p.pollOnce(), 30000);
   assert.equal(
     scope.screen.textContent,
     "SkyDemonConnect isn't answering: start it, and tick Start with MSFS",
@@ -509,8 +510,8 @@ test("the MFD says once that SkyDemonConnect isn't answering, and when it is bac
       headers: { get: () => null },
       text: () => Promise.resolve(""),
     });
-  for (let i = 0; i < 3; i++) {
-    assert.equal(await p.pollOnce(), 30000);
+  for (const wait of [3000, 3000, 30000]) {
+    assert.equal(await p.pollOnce(), wait);
   }
   assert.equal(
     scope.screen.textContent,
@@ -566,9 +567,9 @@ test("installed, the plugin takes routes only of the copy that installed it", as
   };
   // Another program's answers, with no proof or another's, are none.
   net.fetch = () => Promise.resolve(answer(route));
-  assert.equal(await p.pollOnce(), 30000);
+  assert.equal(await p.pollOnce(), 3000);
   net.fetch = provenBy("another copy's token!!!", answer(route));
-  assert.equal(await p.pollOnce(), 30000);
+  assert.equal(await p.pollOnce(), 3000);
   assert.equal(scope.screen.textContent, "");
   assert.equal(await p.pollOnce(), 30000);
   assert.equal(
@@ -634,7 +635,7 @@ test("the MFD says once why SkyDemonConnect has no route", async () => {
   assert.equal(scope.screen.textContent, "");
 });
 
-test("poll: again after 3 s, after 30 s while SkyDemonConnect doesn't answer", async () => {
+test("poll: again after 3 s, after 30 s from the third request in a row SkyDemonConnect doesn't answer", async () => {
   const waits = [];
   const net = {};
   const scope = plugin(AIRBORNE, net, {}, null, {
@@ -645,16 +646,18 @@ test("poll: again after 3 s, after 30 s while SkyDemonConnect doesn't answer", a
   await new Promise((resolve) => setImmediate(resolve));
   waits.length = 0;
   net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
-  await p.poll();
+  for (let i = 0; i < 3; i++) {
+    await p.poll();
+  }
   net.fetch = () => Promise.resolve(answer(null));
   await p.poll();
   // A poll that throws asks again as usual.
   p.pollOnce = () => Promise.reject(new Error("bug"));
   await p.poll();
-  // fetchWithin's own timers are 10 s.
+  // fetchWithin's own timers are 10 s, the MFD's message's 12 s.
   assert.deepEqual(
-    waits.filter((ms) => ms !== 10000),
-    [30000, 3000, 3000],
+    waits.filter((ms) => ms !== 10000 && ms !== 12000),
+    [3000, 3000, 30000, 3000, 3000],
   );
 });
 
@@ -702,6 +705,44 @@ test("an updated SkyDemonConnect is said once, an unreadable route logged", asyn
   assert.equal(
     waiting.scope.screen.textContent,
     "SkyDemonConnect was updated: quit MSFS to update its plugin",
+  );
+});
+
+test("an unreadable route is said once, until one can be read", async () => {
+  const net = {};
+  const { scope, p } = await installed(AIRBORNE, 0, net);
+  const unreadable = () =>
+    Promise.resolve({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      text: () => Promise.resolve("<html>"),
+    });
+  net.fetch = unreadable;
+  assert.equal(await p.pollOnce(), 3000);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect's route can't be read",
+  );
+  scope.screen.textContent = "";
+  await p.pollOnce();
+  assert.equal(scope.screen.textContent, "");
+  net.fetch = () => Promise.resolve(answer(null));
+  await p.pollOnce();
+  net.fetch = unreadable;
+  await p.pollOnce();
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect's route can't be read",
+  );
+
+  // Said again in the next flight.
+  scope.screen.textContent = "";
+  p.newFlight();
+  await p.pollOnce();
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect's route can't be read",
   );
 });
 

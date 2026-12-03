@@ -13,7 +13,10 @@
       const asked = await askServer(this.pollUrl());
       if (!asked.resp) {
         this.down(asked.e, asked.text);
-        return RETRY_MS;
+        // One failed request, e.g. as the instrument stalled, doesn't
+        // ask less often: the EFB app would take the plugin as gone, see
+        // routeserver.G1000Fresh.
+        return this.failures >= DOWN_POLLS ? RETRY_MS : POLL_MS;
       }
       const resp = asked.resp;
       this.up();
@@ -24,14 +27,22 @@
         message(updated, true, true);
       }
 
-      // 404: no route saved yet, or why there is none.
+      // 404: no route saved yet, or why there is none. One that can't be
+      // read is said once, as the EFB app says it, until one can; not
+      // while SkyDemonConnect says it was updated, which tells why: that
+      // is said once, and this not at all then.
       let answer;
       try {
         answer = routeOf(resp, asked.body);
       } catch (e) {
         console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
+        if (!this.unreadable && !updated) {
+          message("SkyDemonConnect's route can't be read", true, true);
+        }
+        this.unreadable = true;
         return POLL_MS;
       }
+      this.unreadable = false;
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
       }
@@ -51,22 +62,25 @@
             await this.recheck(route);
           }
         } catch (e) {
-          // Not SkyDemonConnect's fault: say so, and ask again.
           this.pending = null;
-          this.failed(
-            route,
-            this.nameOf(route) +
-              " not offered (" +
-              pilotText(
-                e,
-                this.avionics.name + " error",
-                "MSFS didn't answer",
-              ) +
-              ")",
-          );
+          this.notOffered(route, e);
         }
       }
       return POLL_MS;
+    }
+
+    /**
+     * Says that route wasn't offered, as the avionics or MSFS failed with
+     * e, not SkyDemonConnect, and asks for it again: see failed.
+     */
+    notOffered(route, e) {
+      this.failed(
+        route,
+        this.nameOf(route) +
+          " not offered (" +
+          pilotText(e, this.avionics.name + " error", "MSFS didn't answer") +
+          ")",
+      );
     }
 
     /**
@@ -343,7 +357,9 @@
      * ask for the G3000 and the G3X Touch, as the dialog seq: their
      * dialog's request ends with an answer, also when it is closed, and
      * a newer question in it ends the one before, see dialogAsker. One
-     * that fails to open throws, as the G1000's does.
+     * that fails to open throws, as the G1000's does; one whose request
+     * fails later fails the route as pollOnce does, unless asked again
+     * since: saved again, even unchanged, it is offered anew.
      */
     askIn(route, seq) {
       const answer = this.avionics.ask(
@@ -366,8 +382,11 @@
           }
         },
         (e) => {
-          done();
+          const latest = done();
           console.error("[SkyDemonConnect] no answer: " + errorText(e));
+          if (latest) {
+            this.notOffered(latest, e);
+          }
         },
       );
     }

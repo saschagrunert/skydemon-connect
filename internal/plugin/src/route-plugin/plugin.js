@@ -82,6 +82,9 @@
       this.failures = 0;
       this.toldDown = "";
       this.warned = false;
+      // unreadable: the MFD said that SkyDemonConnect's answer can't be
+      // read, once until one can.
+      this.unreadable = false;
       // retried is the save of a route, see saveOf, asked for again after
       // a failed load; failedSave the save of one not loaded, as it failed
       // again or wasn't offered, offered again when saved anew.
@@ -325,6 +328,7 @@
       this.failedSave = null;
       this.confirmed = null;
       this.reason = "";
+      this.unreadable = false;
       // The G1000 loads its own route again: not a change of the pilot's.
       this.loadedPlan = null;
       this.ownPlan = null;

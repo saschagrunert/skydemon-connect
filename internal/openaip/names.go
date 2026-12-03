@@ -159,8 +159,9 @@ type Namer struct {
 	mu sync.Mutex
 	// lastNames are the names logged last.
 	lastNames []route.Name
-	// lastPoints are the points noCountry looked at last.
-	lastPoints string
+	// lastPoints are the points logCountries looked at last, and
+	// lastLeft those with the countries left out then.
+	lastPoints, lastLeft string
 	// heldBack is until when a country's items of an endpoint aren't
 	// asked for, see fetch.
 	heldBack map[need]time.Time
@@ -326,36 +327,52 @@ func (n *Namer) needsOf(points []route.Point) ([]need, bool, error) {
 		return nil, false, errNoAirports
 	}
 
+	each, none := lookedUpCountries(airports, points)
+	kept, left := route.Busiest(each)
+
 	var needs []need
 
-	none := 0
-
-	for i, countries := range countriesOf(countryTable(), airports, points) {
-		endpoints := kindOf(points[i].Type).endpoints()
-
-		// A point of the pilot's own is looked up in nothing: it needs no
-		// country.
-		if len(countries) == 0 && len(endpoints) > 0 {
-			none++
-		}
-
-		for _, ep := range endpoints {
+	for i, countries := range each {
+		for _, ep := range kindOf(points[i].Type).endpoints() {
 			for _, country := range countries {
-				if want := (need{ep: ep, country: country}); !slices.Contains(needs, want) {
+				want := need{ep: ep, country: country}
+				if slices.Contains(kept, country) && !slices.Contains(needs, want) {
 					needs = append(needs, want)
 				}
 			}
 		}
 	}
 
-	n.noCountry(points, none)
+	n.logCountries(points, none, left)
 
 	return needs, len(airports) < position.WholeWorld, nil
 }
 
-// noCountry logs how many of points have no country, none, once for the
-// points' places: not again for names or levels added since.
-func (n *Namer) noCountry(points []route.Point, none int) {
+// lookedUpCountries are the countries of each of points by airports, see
+// countriesOf, nil for a point looked up in nothing, and how many of the
+// others have none.
+func lookedUpCountries(airports []position.Airport, points []route.Point) ([][]string, int) {
+	each := countriesOf(countryTable(), airports, points)
+	none := 0
+
+	for i := range each {
+		// A point of the pilot's own is looked up in nothing: it needs no
+		// country.
+		if len(kindOf(points[i].Type).endpoints()) == 0 {
+			each[i] = nil
+		} else if len(each[i]) == 0 {
+			none++
+		}
+	}
+
+	return each, none
+}
+
+// logCountries logs how many of points have no country, none, once for
+// the points' places: not again for names or levels added since; and the
+// countries left out, see route.Busiest, once for those places and
+// countries, which may change as the sim's airports come.
+func (n *Namer) logCountries(points []route.Point, none int, left []string) {
 	var b strings.Builder
 
 	for _, p := range points {
@@ -363,15 +380,22 @@ func (n *Namer) noCountry(points []route.Point, none int) {
 	}
 
 	key := b.String()
+	leftKey := key + strings.Join(left, ",")
 
 	n.mu.Lock()
-	logged := n.lastPoints == key
-	n.lastPoints = key
+	logged, loggedLeft := n.lastPoints == key, n.lastLeft == leftKey
+	n.lastPoints, n.lastLeft = key, leftKey
 	n.mu.Unlock()
 
 	if none > 0 && !logged {
 		n.log.Printf("route: names from openAIP: %d of %d points have no country, "+
 			"no airport of the sim being within %d km", none, len(points), farKm)
+	}
+
+	if len(left) > 0 && !loggedLeft {
+		n.log.Printf("route: names from openAIP: the route's points are in more than %d "+
+			"countries; those only in %s have no name from openAIP", route.MaxCountries,
+			strings.Join(left, ", "))
 	}
 }
 
