@@ -200,10 +200,14 @@ func twinOf(w *Fix, lists [Kinds]*Index) bool {
 // not one with digits, e.g. a terminal waypoint's, which is the sim's
 // only. SimConnect's list has no type to tell an en-route waypoint from a
 // terminal or a VFR one of five letters, which goes as a code too. It is
-// route.FromSim's.
+// route.FromSim's, with f as the point's fix, by which the GTN's plan
+// names the point, also where another namer's name goes first.
 func nameOf(f *Fix) route.Name {
 	id := f.Ident()
-	name := route.Name{Name: id, Ident: id, From: route.FromSim}
+	name := route.Name{
+		Name: id, Ident: id, From: route.FromSim,
+		Fix: route.Fix{Ident: id, Lat: f.Lat(), Lon: f.Lon()},
+	}
 
 	letters := !strings.ContainsFunc(id, func(r rune) bool { return r < 'A' || r > 'Z' })
 

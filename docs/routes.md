@@ -429,23 +429,61 @@ write into a folder another user could have redirected, see
 and the log says so (`route: GTN flight plan: not written as
 administrator`).
 
-The plan's format has positions only, so the GTN names each point that
-isn't an airport after a user waypoint at its position, and makes one of
-its own where there is none, `USR000`, `USR001` and so on (`USRnnn`). So
-SkyDemonConnect writes a user waypoint at each such point, named as
+The plan names a point by the GTN's own data where it can: an airport by
+its code, see below, and a point that is
+[the sim's waypoint, VOR or NDB](names.md#names-from-the-sims-navigation-data),
+e.g. a reporting point on the IFR waypoint `UMVEG`, by its ident, with
+the position the sim has it at, which tells apart waypoints of the same
+ident, as Garmin's guideline for these files has it. A point is the
+sim's fix by the same rules as the G1000 loads it as one, see
+[How points are matched and named](#how-points-are-matched-and-named),
+whoever's name it shows elsewhere: a VFR reporting point the sim has as
+a waypoint, e.g. `VP047` near Innsbruck, which openAIP names `MIKE 3`,
+goes as `VP047`, and the GTN's map labels it `MIKE 3 (VP047)`, while the
+EFB app and the forms keep openAIP's name. The GTN shows such a point as
+its own waypoint, VOR or NDB, and it needs no user waypoint. Only these
+idents go in: one the GTN's data lacks fails the import of the whole
+plan, so a name from openAIP, GeoNames or your user waypoints, one of
+its kind numbered, e.g. `VRP01`, and an ident of more than 5 capitals
+and digits never do. The GTN has its own navigation data, which may be
+of another date than MSFS's: that it has each of the sim's idents is
+assumed, not checked. Where it lacks one, the import may fail, or, as
+idents such as `VP047` come again at many aerodromes, the GTN may take
+its own point of that ident far away without a word. So for a plan with
+such points SkyDemonConnect also writes `SKYDEMONP.gfp` next to it, the
+same plan with those points by their positions only and the airports by
+their codes, as plans were before: import it instead should SKYDEMON
+fail, or show a point far off, see below. These points have no user
+waypoints, so the GTN shows them there by names of its own, `USRnnn`.
+It is written, kept and checked as `SKYDEMON.gfp`, as the log says
+(`route: … for the GTN also as SKYDEMONP`), and deleted for a plan
+without such points, but only if it is SkyDemonConnect's: a plan just as
+it writes them, not a link, and not another user's. Should it fail to
+write it, it deletes the one of the route before, so that you don't
+import another route; where it can't, the tray warns of it. The log
+line of the plan says which points went by ident, e.g. `route: "…" for
+the GTN as SKYDEMON, with the airports LOWI, LOWZ; 2 points by ident
+(UMVEG, VP047); 3 by position`; those by position get user waypoints,
+see below.
+
+Every other point goes by its position, so the GTN names it after a user
+waypoint at its position, and makes one of its own where there is none,
+`USR000`, `USR001` and so on (`USRnnn`). So SkyDemonConnect writes a user
+waypoint at each such point, named as
 [MSFS's flight plans](#flight-plans-for-msfs) name it, as the G1000 does
 where the sim has no facility: by the ident of its name, e.g. `E` for
-`ECHO (EDXY)`, `TEST1` for your user waypoint `Test 1`, `MUHLW` for the
-town `Mühlwiese` or `UMVEG` for a point on the sim's IFR waypoint of
-that ident, else by its kind, e.g. `VRP01` or `WPT01`, see
+`ECHO (EDXY)`, `TEST1` for your user waypoint `Test 1` or `MUHLW` for
+the town `Mühlwiese`, else by its kind, e.g. `VRP01` or `WPT01`, see
 [How points are matched and named](#how-points-are-matched-and-named).
-Its comment is `SDC` and the point's name in capitals, cut to 16
+Its comment is `SDC` and the point's name in capitals, cut to 25
 characters, e.g. `SDC ECHO EDXY`, else its name on the GTN, e.g.
 `SDC VRP01`, and its position the plan's, to a tenth of a minute. The
 GTN reports `User waypoint import failed` for a line it doesn't take,
 and may lose the lines after it: SkyDemonConnect writes only names of up
-to 6 capitals and digits and comments of up to 16 capitals, digits and
-spaces, as the GTN was seen to take them.
+to 6 capitals and digits and comments of up to 25 capitals, digits,
+spaces and `/`, as Garmin's guideline has them and the GTN was seen to
+take them. Its list of user waypoints shows about 20 of the comment's
+characters.
 
 SkyDemonConnect writes `user.wpt` once the points' names from openAIP,
 the sim's waypoints, VORs and NDBs and GeoNames came, or after a minute
@@ -468,7 +506,12 @@ In this order:
    there while the file is.
 4. Then open the flight plan catalog and choose **Menu → Import →
    SKYDEMON**. If it isn't listed, restart the GTN: some versions read the
-   folder only when they start.
+   folder only when they start. If importing SKYDEMON fails, import
+   SKYDEMONP instead, see above: its points by the GTN's own data then
+   show as `USRnnn` names.
+5. Check the plan's points on the GTN's map: should one by the GTN's own
+   data be far from where SkyDemon has it, the GTN took another point of
+   its ident, so import SKYDEMONP instead.
 
 A route saved during the flight gets its plan, but the GTN still imports
 the names it read when it started: restart MSFS for the new ones, as
@@ -510,15 +553,15 @@ Each of SkyDemon's aerodromes becomes the sim's airport within 1 NM, as
 for the G1000: the nearest one whose code is only letters and digits, so
 that a heliport with a code such as `DE-0123` next to an airport leaves
 the airport its match, but one at a hospital's pad more than 500 m from
-the airport stays a position. The other points stay positions: the GTN
-gets no navaids or waypoints, which would need MSFS's list of all of
-them.
+the airport stays a position. Of the other points, those that are the
+sim's waypoints, VORs and NDBs go by their idents, see above, and the
+rest by their positions.
 
 The airport codes come from MSFS. SkyDemonConnect asks it for every
 airport of the world once it connects, also without the GTN, for
 [VATSIM](#filing-on-vatsim). If the answer in MSFS's main menu came short,
-it asks again when a flight starts. Until MSFS has answered, the plan holds
-positions only, and it is written again with the codes then; the user
+it asks again when a flight starts. Until MSFS has answered, the plan has
+no airport codes, and it is written again with the codes then; the user
 waypoints leave out the aerodromes until the whole list came. A plan of
 the same route with more codes is kept until MSFS's whole list came, and
 the user waypoints with it. The log says which (`route: … for the GTN`,

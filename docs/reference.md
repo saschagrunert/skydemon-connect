@@ -382,8 +382,9 @@ These can go too, if you don't want them any more:
 - The `SimBrief … .flightplan` routes
   [Import latest SimBrief plan](routes.md#importing-from-simbrief) saved
   in SkyDemon's Routes folder.
-- With the [TDS GTNXi](routes.md#tds-gtnxi): `SKYDEMON.gfp` in
-  `%PROGRAMDATA%\TDS\GTNXi\FPL`, and `%PROGRAMDATA%\TDS\GTNXi\user.wpt`
+- With the [TDS GTNXi](routes.md#tds-gtnxi): `SKYDEMON.gfp` and
+  `SKYDEMONP.gfp` in `%PROGRAMDATA%\TDS\GTNXi\FPL`, and
+  `%PROGRAMDATA%\TDS\GTNXi\user.wpt`
   if its comments start with `SDC`, as it is then SkyDemonConnect's. The
   user waypoints you imported from it stay on the GTN, each with a
   comment starting with `SDC`: delete them there.

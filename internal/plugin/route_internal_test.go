@@ -45,6 +45,7 @@ func fullRoute() route.Route {
 				Ident:       "LIPU",
 				NameFrom:    "openaip",
 				Code:        "LIPU",
+				Fix:         &route.Fix{Ident: "LIPU", Lat: 45.3951, Lon: 11.8491},
 			},
 		},
 		SavedAt:     1764500000000,

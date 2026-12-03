@@ -193,15 +193,17 @@ point as the G1000 shows it:
 openAIP's name goes first where both name a point, with openAIP's own
 radii, see [Names from openAIP](#names-from-openaip), e.g. a VFR
 reporting point the sim has as a waypoint too: the G1000 then loads the
-sim's waypoint, while the GTN, the EFB app's pilot log, MSFS's flight
-plans and the forms have openAIP's name.
+sim's waypoint, and the GTN's plan has it by its ident, e.g. `VP047`,
+which the GTN's map labels with its own data's name, e.g.
+`MIKE 3 (VP047)`, while the EFB app's pilot log, MSFS's flight plans and
+the forms have openAIP's name, e.g. `MIKE 3`.
 
 The point's name and ident are the sim's ident, e.g. `UMVEG`, which the
-G1000 and the EFB app take as they take openAIP's, see above, as do the
-[GTN's user waypoints](routes.md#tds-gtnxi), which the GTN takes also
-where its own data has the ident, and
+G1000 and the EFB app take as they take openAIP's, see above, as do
 [MSFS's flight plans](routes.md#flight-plans-for-msfs), as a user
-waypoint of that name. A waypoint's ident of five letters, an ICAO
+waypoint of that name. [The GTN's plan](routes.md#tds-gtnxi) has the
+point by that ident, as the GTN's own waypoint, VOR or NDB, and no user
+waypoint of it. A waypoint's ident of five letters, an ICAO
 name-code, and a VOR's or NDB's of two or three go in
 [VATSIM's form](routes.md#filing-on-vatsim) and
 [SimBrief's dispatch page](routes.md#planning-in-simbrief) in place of

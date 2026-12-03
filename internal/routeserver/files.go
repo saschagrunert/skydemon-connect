@@ -86,14 +86,22 @@ func (s *Server) Watch(
 }
 
 // watched is what Watch hands on a route anew for: its ID, its points'
-// names, and whether they are all in, named.
+// names and the sim's fixes they are, which the GTN's plan names them by,
+// and whether they are all in, named.
 func watched(r *route.Route, named bool) string {
 	var b strings.Builder
 
 	b.WriteString(r.ID + "\x00" + strconv.FormatBool(named))
 
-	for _, p := range r.Points {
+	for i := range r.Points {
+		p := &r.Points[i]
 		b.WriteString("\x00" + p.Ident + "\x00" + p.Name)
+
+		if p.Fix != nil {
+			b.WriteString("\x00" + p.Fix.Ident + "\x00" +
+				strconv.FormatFloat(p.Fix.Lat, 'g', -1, 64) + "," +
+				strconv.FormatFloat(p.Fix.Lon, 'g', -1, 64))
+		}
 	}
 
 	return b.String()

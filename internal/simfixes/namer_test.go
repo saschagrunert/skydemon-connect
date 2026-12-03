@@ -43,6 +43,14 @@ func namerOf(t *testing.T, fixes ...simfixes.Fix) (*simfixes.Namer, *testutil.Bu
 	return simfixes.NewNamer(s, nil, l), out
 }
 
+// nameOf is the name the sim's fix f gives a point, of code.
+func nameOf(f simfixes.Fix, code string) route.Name {
+	return route.Name{
+		Name: f.Ident(), Ident: f.Ident(), Code: code, From: route.FromSim,
+		Fix: route.Fix{Ident: f.Ident(), Lat: f.Lat(), Lon: f.Lon()},
+	}
+}
+
 // idents are the idents of names, "" for none.
 func idents(names []route.Name) []string {
 	out := make([]string, len(names))
@@ -165,7 +173,8 @@ func TestNamesRankAndRuns(t *testing.T) {
 
 // A name is the fix's ident, in full and short, its code where it is
 // one VATSIM takes as an ICAO code: an IFR waypoint's five letters, a
-// VOR's or an NDB's two or three.
+// VOR's or an NDB's two or three, and where the sim has the fix, for the
+// GTN's plan.
 func TestNamesCodes(t *testing.T) {
 	t.Parallel()
 
@@ -181,6 +190,7 @@ func TestNamesCodes(t *testing.T) {
 		{fix(t, simfixes.NDB, "TS", 47, 11), "TS"},
 		{fix(t, simfixes.NDB, "T", 47, 11), ""},
 		{fix(t, simfixes.NDB, "TSTA", 47, 11), ""},
+		{fix(t, simfixes.Waypoint, "TESTB", north(47, 150), 11), "TESTB"},
 	} {
 		n, _ := namerOf(t, tc.fix)
 
@@ -188,7 +198,7 @@ func TestNamesCodes(t *testing.T) {
 
 		want := route.Name{
 			Name: tc.fix.Ident(), Ident: tc.fix.Ident(), Code: tc.code,
-			From: route.FromSim,
+			From: route.FromSim, Fix: route.Fix{Ident: tc.fix.Ident(), Lat: tc.fix.Lat(), Lon: 11},
 		}
 		if got != want {
 			t.Errorf("%s: %+v, want %+v", tc.fix.Ident(), got, want)
@@ -363,13 +373,16 @@ func setWhole(t *testing.T, s *simfixes.Store, vors []simfixes.Fix) {
 func TestNamesTwins(t *testing.T) {
 	t.Parallel()
 
+	tsv, tc, testa := fix(t, simfixes.VOR, "TSV", 47, 11), fix(t, simfixes.NDB, "TC", 48, 11),
+		fix(t, simfixes.Waypoint, "TESTA", north(49, 3), 11)
+
 	n, out := namerOf(t,
 		fix(t, simfixes.Waypoint, "TSV", north(47, 3), 11),
-		fix(t, simfixes.VOR, "TSV", 47, 11),
+		tsv,
 		fix(t, simfixes.Waypoint, "TC", north(48, 2), 11),
-		fix(t, simfixes.NDB, "TC", 48, 11),
+		tc,
 		// Another ident on a VOR is no twin.
-		fix(t, simfixes.Waypoint, "TESTA", north(49, 3), 11),
+		testa,
 		fix(t, simfixes.VOR, "TSW", 49, 11),
 	)
 
@@ -382,15 +395,13 @@ func TestNamesTwins(t *testing.T) {
 		{Lat: north(49, 3), Lon: 11, Type: "ReportingPoint"},
 	})
 
-	tsv := route.Name{Name: "TSV", Ident: "TSV", Code: "TSV", From: route.FromSim}
-
 	want := []route.Name{
-		tsv,
+		nameOf(tsv, "TSV"),
 		{},
-		tsv,
+		nameOf(tsv, "TSV"),
 		{},
-		{Name: "TC", Ident: "TC", Code: "TC", From: route.FromSim},
-		{Name: "TESTA", Ident: "TESTA", Code: "TESTA", From: route.FromSim},
+		nameOf(tc, "TC"),
+		nameOf(testa, "TESTA"),
 	}
 	if !slices.Equal(names, want) {
 		t.Errorf("%+v\nwant %+v", names, want)
@@ -555,12 +566,15 @@ func TestNamesAsPlugin(t *testing.T) {
 func TestNamesTwinsLeaveOthers(t *testing.T) {
 	t.Parallel()
 
+	testa, tsx := fix(t, simfixes.Waypoint, "TESTA", north(47, 8), 11),
+		fix(t, simfixes.Waypoint, "TSX", north(48, 50), 11)
+
 	n, out := namerOf(t,
 		fix(t, simfixes.VOR, "TSV", 47, 11),
 		fix(t, simfixes.Waypoint, "TSV", north(47, 2), 11),
-		fix(t, simfixes.Waypoint, "TESTA", north(47, 8), 11),
+		testa,
 		fix(t, simfixes.VOR, "TSX", 48, 11),
-		fix(t, simfixes.Waypoint, "TSX", north(48, 50), 11),
+		tsx,
 	)
 
 	names := n.Kept([]route.Point{
@@ -568,10 +582,7 @@ func TestNamesTwinsLeaveOthers(t *testing.T) {
 		{Lat: north(48, 50), Lon: 11, Type: "ReportingPoint"},
 	})
 
-	want := []route.Name{
-		{Name: "TESTA", Ident: "TESTA", Code: "TESTA", From: route.FromSim},
-		{Name: "TSX", Ident: "TSX", From: route.FromSim},
-	}
+	want := []route.Name{nameOf(testa, "TESTA"), nameOf(tsx, "")}
 	if !slices.Equal(names, want) {
 		t.Errorf("%+v\nwant %+v", names, want)
 	}

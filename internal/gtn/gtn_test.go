@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -120,6 +122,199 @@ func TestGFP(t *testing.T) {
 
 	if plan, _ := gtn.GFP(south, nil); plan != "FPN/RI:F:S33468W070147:F:N00000E180000" {
 		t.Errorf("south and west %q", plan)
+	}
+}
+
+// simNamed is a route of points the sim's fixes name, and of others
+// with names from elsewhere, or idents the plan can't take.
+func simNamed() *route.Route {
+	named := func(lat, lon float64, typ, id, from string) route.Point {
+		return route.Point{Lat: lat, Lon: lon, Type: typ, Name: id, Ident: id, NameFrom: from}
+	}
+	sim := func(lat, lon float64, typ, id string) route.Point {
+		p := named(lat, lon, typ, id, route.FromSim)
+		p.Fix = &route.Fix{Ident: id, Lat: lat, Lon: lon}
+
+		return p
+	}
+
+	waypoint := sim(51.5, 12.2, "ReportingPoint", "TESTA")
+	// The sim's waypoint is 130 m north and 20 m east of SkyDemon's point.
+	waypoint.Fix.Lat, waypoint.Fix.Lon = 51.5012, 12.2003
+
+	noFix := sim(51.8, 12.5, "Unknown", "TESTB")
+	noFix.Fix.Lat, noFix.Fix.Lon = 0, 0
+
+	aerodrome := sim(51.7678, 13.1675, "Aerodrome", "TESTD")
+	aerodrome.Aerodrome = true
+
+	unknown := sim(52.6, 13.3, "Aerodrome", "TESTE")
+	unknown.Aerodrome = true
+
+	// openAIP's name goes first, the sim's fix with it.
+	mike := named(52.25, 12.95, "ReportingPoint", "M3", route.FromOpenAIP)
+	mike.Name, mike.Fix = "MIKE 3 (TEST)", &route.Fix{Ident: "VP047", Lat: 52.25, Lon: 12.95}
+
+	return &route.Route{ID: "sim", Name: "Sim", Points: []route.Point{
+		{Lat: 51.4239, Lon: 12.2364, Aerodrome: true, Type: "Aerodrome"},
+		waypoint,
+		sim(51.6, 12.3, "RadioAid", "TST"),
+		sim(51.7, 12.4, "RadioAid", "TS"),
+		noFix,
+		sim(51.9, 12.6, "Unknown", "TESTAB"),
+		sim(52.0, 12.7, "Unknown", "TS-1"),
+		sim(52.1, 12.8, "Unknown", "testa"),
+		named(52.2, 12.9, "ReportingPoint", "TESTC", route.FromOpenAIP),
+		mike,
+		named(52.3, 13.0, "Town", "TOWNA", route.FromGeoNames),
+		named(52.4, 13.1, "UserWaypoint", "USRWP", route.FromSkyDemon),
+		named(52.5, 13.2, "ReportingPoint", "TESTF", ""),
+		unknown,
+		aerodrome,
+	}}
+}
+
+// simNamedPlan is simNamed's plan with simAirports.
+const simNamedPlan = "FPN/RI:F:EDDP,N51254E012142:F:TESTA,N51301E012120:" +
+	"F:TST,N51360E012180:F:TS,N51420E012240:F:TESTB,N51480E012300:F:N51540E012360:" +
+	"F:N52000E012420:F:N52060E012480:F:N52120E012540:F:VP047,N52150E012570:" +
+	"F:N52180E013000:F:N52240E013060:" +
+	"F:N52300E013120:F:N52360E013180:F:ETSH,N51461E013100"
+
+// A point that is the sim's waypoint, VOR or NDB goes by its ident and
+// the fix's position, SkyDemon's without one, whoever names it; one of an
+// ident the plan can't take, or named by anyone else without a fix, by
+// its position, and an aerodrome as an airport. The plan holds only what
+// Garmin's guideline allows.
+func TestGFPSimFixes(t *testing.T) {
+	t.Parallel()
+
+	plan, idents := gtn.GFP(simNamed(), simAirports())
+	if plan != simNamedPlan {
+		t.Errorf("got\n%s\nwant\n%s", plan, simNamedPlan)
+	}
+
+	if !slices.Equal(idents, []string{"EDDP", "ETSH"}) {
+		t.Errorf("airports %q", idents)
+	}
+
+	allowed := regexp.MustCompile(`^FPN/RI(?::F:[A-Z0-9]+(?:,[NS]\d{5}[EW]\d{6})?)+$`)
+	if !allowed.MatchString(plan) {
+		t.Errorf("not as the guideline allows: %s", plan)
+	}
+
+	// Without the airports, the sim's fixes all the same.
+	plan, _ = gtn.GFP(simNamed(), nil)
+	if !strings.Contains(plan, ":F:TESTA,N51301E012120:F:TST,") ||
+		!strings.HasSuffix(plan, ":F:N51461E013100") || strings.Contains(plan, "TESTD") {
+		t.Errorf("without airports %s", plan)
+	}
+}
+
+// A fix's position as the sim has it, kept to the centimetre, is the one
+// published, to a tenth of a minute, in the plan: everywhere on the
+// globe, and SkyDemon's point off it makes no difference.
+func TestGFPFixPositions(t *testing.T) {
+	t.Parallel()
+
+	const tenths = 600
+
+	gfp := func(v int, degWidth int, pos, neg string) string {
+		hemi := pos
+		if v < 0 {
+			hemi, v = neg, -v
+		}
+
+		return fmt.Sprintf("%s%0*d%03d", hemi, degWidth, v/tenths, v%tenths)
+	}
+
+	for latTenths := -90 * tenths; latTenths <= 90*tenths; latTenths += 7 {
+		// Longitudes within ±180°, none 0 with a latitude 0.
+		lonTenths := 2*latTenths - 1
+		if latTenths <= 0 {
+			lonTenths = 2*latTenths + 1
+		}
+
+		lat, lon := float64(latTenths)/tenths, float64(lonTenths)/tenths
+
+		f, ok := simfixes.New(simfixes.Waypoint, "TESTA", "", lat, lon)
+		if !ok {
+			t.Fatalf("%v, %v: no fix", lat, lon)
+		}
+
+		r := &route.Route{Points: []route.Point{{
+			Lat: lat + 0.0015, Lon: lon - 0.0015, Type: "ReportingPoint", Ident: "TESTA",
+			NameFrom: route.FromSim, Fix: &route.Fix{Ident: "TESTA", Lat: f.Lat(), Lon: f.Lon()},
+		}}}
+
+		want := "FPN/RI:F:TESTA," + gfp(latTenths, 2, "N", "S") + gfp(lonTenths, 3, "E", "W")
+		if plan, _ := gtn.GFP(r, nil); plan != want {
+			t.Fatalf("%v, %v: %s, want %s", lat, lon, plan, want)
+		}
+	}
+}
+
+// A plan with the sim's fixes, as a whole list of airports wrote it, is
+// kept at a restart with a short one; another fix's, or a point without
+// its fix's name, is written anew.
+func TestWriterKeepsSimFixes(t *testing.T) {
+	t.Parallel()
+
+	dir := fplDir(t)
+	path := filepath.Join(dir, gtn.Name+".gfp")
+	l, out := testutil.Logger()
+
+	w := gtn.New(dir, l)
+	w.SetAirports(simAirports())
+	w.SetRoute(simNamed())
+	w.Close()
+
+	if b, _ := os.ReadFile(path); string(b) != simNamedPlan ||
+		!strings.Contains(out.String(), `route: "Sim" for the GTN as SKYDEMON, with the `+
+			"airports EDDP, ETSH; 5 points by ident (TESTA, TST, TS, TESTB, VP047); "+
+			"8 by position\n") {
+		t.Fatalf("plan %s\n%s", b, out.String())
+	}
+
+	again := gtn.New(dir, testutil.Log(t))
+	defer again.Close()
+
+	again.SetAirports(simAirports()[:1])
+	again.SetRoute(simNamed())
+
+	if b, _ := os.ReadFile(path); string(b) != simNamedPlan {
+		t.Errorf("not kept %s", b)
+	}
+
+	other := simNamed()
+	other.ID = "other"
+	other.Points[1].Fix.Ident = "TESTG"
+	again.SetRoute(other)
+
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), ":F:TESTG,N51301E012120:") ||
+		strings.Contains(string(b), "ETSH") {
+		t.Errorf("another fix %s", b)
+	}
+
+	// Its user waypoints have none of the sim's fixes.
+	if b, _ := os.ReadFile(waypointsOf(dir)); strings.Contains(string(b), "TESTG") ||
+		strings.Contains(string(b), "SDC TST") || strings.Contains(string(b), "SDC TS,") ||
+		strings.Contains(string(b), "TESTB") || strings.Contains(string(b), "MIKE") ||
+		!strings.Contains(string(b), "TESTC") {
+		t.Errorf("user waypoints %q", b)
+	}
+
+	unnamed := simNamed()
+	unnamed.Points[1].Fix = nil
+	again.SetRoute(unnamed)
+
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), ":F:N51300E012120:") ||
+		strings.Contains(string(b), "ETSH") {
+		t.Errorf("without its name %s", b)
+	}
+
+	if b, _ := os.ReadFile(waypointsOf(dir)); !strings.HasPrefix(string(b), "TESTA,SDC TESTA,") {
+		t.Errorf("user waypoints without its name %q", b)
 	}
 }
 

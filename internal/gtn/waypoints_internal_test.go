@@ -64,7 +64,8 @@ func TestDegreesAsGFP(t *testing.T) {
 	}
 }
 
-// Only a file of lines UserWaypoints writes, each ending in CRLF, is ours.
+// Only a file of lines UserWaypoints writes, each ending in CRLF, is ours,
+// also of the comments of at most 16 characters without / of before.
 func TestOurs(t *testing.T) {
 	t.Parallel()
 
@@ -77,6 +78,13 @@ func TestOurs(t *testing.T) {
 		{line + "\r\n", true},
 		{line + "\r\n" + "AD01,SDC,-1.0000000,-120.5000000\r\n", true},
 		{"ABCDEF,SDC 0123456789AB,90.0000000,180.0000000\r\n", true},
+		{"ABCDEF,SDC 0123456789ABCDEFGHIJK,90.0000000,180.0000000\r\n", true},
+		{"ABCDEF,SDC 0123456789ABCDEFGHIJKL,90.0000000,180.0000000\r\n", false},
+		{"E,SDC MIKE 1 LOWI/ARR RWY26,47.2000000,11.3000000\r\n", true},
+		{"E,SDC A/B /C/ /,47.2000000,11.3000000\r\n", true},
+		{"E,SDC A\\B,47.2000000,11.3000000\r\n", false},
+		{"E,SDC A-B,47.2000000,11.3000000\r\n", false},
+		{"E,SDC/A,47.2000000,11.3000000\r\n", false},
 		{"", false},
 		{"\r\n", false},
 		{line, false},
@@ -86,7 +94,6 @@ func TestOurs(t *testing.T) {
 		{"e,SDC ECHO,51.5000000,12.2000000\r\n", false},
 		{"ABCDEFG,SDC ECHO,51.5000000,12.2000000\r\n", false},
 		{",SDC ECHO,51.5000000,12.2000000\r\n", false},
-		{"E,SDC 0123456789ABC,51.5000000,12.2000000\r\n", false},
 		{"E,SDCECHO,51.5000000,12.2000000\r\n", false},
 		{"E,ECHO,51.5000000,12.2000000\r\n", false},
 		{"E,SDC echo,51.5000000,12.2000000\r\n", false},

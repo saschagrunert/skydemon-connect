@@ -1,11 +1,13 @@
 package gtn
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
 
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -144,4 +146,133 @@ func TestStaleNamesWait(t *testing.T) {
 			t.Errorf("wait %v, after Close %v", pending, w.namesWait)
 		}
 	})
+}
+
+// A plan is kept for its codes only where it is the route's plan with
+// codes of letters and digits at the route's aerodromes, more than n, and
+// the points the sim's fixes name as GFP names them, by their idents and
+// the fixes' positions.
+func TestMoreCodes(t *testing.T) {
+	t.Parallel()
+
+	r := &route.Route{ID: "1", Name: "Test", Points: []route.Point{
+		{Lat: 51.4239, Lon: 12.2364, Aerodrome: true, Type: "Aerodrome"},
+		{
+			Lat: 51.5, Lon: 12.2, Type: "ReportingPoint", Name: "TESTA", Ident: "TESTA",
+			NameFrom: route.FromSim, Fix: &route.Fix{Ident: "TESTA", Lat: 51.5012, Lon: 12.2003},
+		},
+		{Lat: 51.6, Lon: 12.3, Type: "ReportingPoint"},
+		{Lat: 51.7678, Lon: 13.1675, Aerodrome: true, Type: "Aerodrome"},
+	}}
+
+	const (
+		first = "FPN/RI:F:EDDP,N51254E012142"
+		fix   = ":F:TESTA,N51301E012120"
+		point = ":F:N51360E012180"
+		last  = ":F:ETSH,N51461E013100"
+		whole = first + fix + point + last
+	)
+
+	for _, tc := range []struct {
+		name, plan string
+		n          int
+		want       bool
+	}{
+		{"both codes", whole, 1, true},
+		{"one code", first + fix + point + ":F:N51461E013100", 0, true},
+		{"no more codes", whole, 2, false},
+		{"positions", "FPN/RI:F:N51254E012142" + fix + point + ":F:N51461E013100", 0, false},
+		{"code at a point", first + fix + ":F:XX,N51360E012180" + last, 1, false},
+		{"code elsewhere", first + fix + point + ":F:ETSH,N51462E013100", 1, false},
+		{"code not taken", first + fix + point + ":F:DE-0123,N51461E013100", 1, false},
+		{"code in lower case", first + fix + point + ":F:etsh,N51461E013100", 1, false},
+		{"empty code", first + fix + point + ":F:,N51461E013100", 0, false},
+		{"fix by position", first + ":F:N51301E012120" + point + last, 1, false},
+		{"fix at the point", first + ":F:TESTA,N51300E012120" + point + last, 1, false},
+		{"another fix", first + ":F:TESTB,N51301E012120" + point + last, 1, false},
+		{"a point less", first + fix + last, 1, false},
+		{"a point more", whole + point, 1, false},
+		{"line break", whole + "\r\n", 1, false},
+		{"no plan", "F:EDDP,N51254E012142" + fix + point + last, 1, false},
+		{"empty", "", 0, false},
+	} {
+		path := filepath.Join(t.TempDir(), Name+".gfp")
+
+		err := os.WriteFile(path, []byte(tc.plan), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if held, got := moreCodes(path, r, tc.n); got != tc.want || got && held != tc.plan {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	if plan, _ := GFP(r, []position.Airport{
+		{Ident: "EDDP", Lat: 51.4239, Lon: 12.2364}, {Ident: "ETSH", Lat: 51.7678, Lon: 13.1675},
+	}); plan != whole {
+		t.Errorf("plan %s", plan)
+	}
+}
+
+// The log tells on one line how the plan names its points, listing at
+// most maxLoggedIdents of the sim's fixes.
+func TestVia(t *testing.T) {
+	t.Parallel()
+
+	r := &route.Route{}
+
+	for i := range 25 {
+		id := fmt.Sprintf("T%02d", i)
+		fix := &route.Fix{Ident: id}
+		r.Points = append(r.Points, route.Point{Lat: 50, Lon: float64(i), Fix: fix})
+	}
+
+	r.Points = append(r.Points, route.Point{Lat: 51, Lon: 1}, route.Point{Lat: 51, Lon: 2})
+
+	want := "with no airports; 25 points by ident (T00, T01, T02, T03, T04, T05, T06, T07, " +
+		"T08, T09, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, …); 2 by position"
+	if got := via(nil, r); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
+	r.Points = r.Points[24:26]
+
+	one := "with the airports EDDP; 1 point by ident (T24)"
+	if got := via([]string{"EDDP"}, r); got != one {
+		t.Errorf("one of each: %s", got)
+	}
+
+	if got := via(nil, &route.Route{Points: r.Points[1:]}); got != "by positions only" {
+		t.Errorf("positions only: %s", got)
+	}
+}
+
+// A fallback plan is made only of a plan of the route's points with a
+// point by the sim's fix.
+func TestFallbackOf(t *testing.T) {
+	t.Parallel()
+
+	r := &route.Route{Points: []route.Point{
+		{Lat: 51.5, Lon: 12.2, Fix: &route.Fix{Ident: "TESTA", Lat: 51.5012, Lon: 12.2}},
+		{Lat: 51.6, Lon: 12.3},
+	}}
+
+	plan, _ := GFP(r, nil)
+
+	for _, tc := range []struct{ plan, want string }{
+		{plan, "FPN/RI:F:N51300E012120:F:N51360E012180"},
+		{"", ""},
+		{"FPN/RI:F:TESTA,N51301E012120", ""},
+		{plan + ":F:N51360E012180", ""},
+	} {
+		if got := fallbackOf(tc.plan, r); got != tc.want {
+			t.Errorf("%q: %q, want %q", tc.plan, got, tc.want)
+		}
+	}
+
+	r.Points[0].Fix = nil
+	if got := fallbackOf(plan, r); got != "" {
+		t.Errorf("without a fix %q", got)
+	}
 }
