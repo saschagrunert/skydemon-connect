@@ -1,7 +1,6 @@
 package userwaypoints_test
 
 import (
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -36,9 +35,6 @@ func wpt(lat, lon, name, identifier string) string {
 	return `  <wpt lat="` + lat + `" lon="` + lon + `"><name>` + name +
 		`</name><sym>YellowDot</sym><extensions>` + id + `<category /></extensions></wpt>`
 }
-
-// metresNorth is m metres along a meridian, in degrees.
-func metresNorth(m float64) float64 { return m / (6371008.8 * math.Pi / 180) }
 
 // The waypoints are read with their names unescaped, an identifier where
 // one is set, a declared Windows-1252 too; one without a valid position
@@ -159,16 +155,7 @@ func TestNameOf(t *testing.T) {
 func writeFile(t *testing.T, dir, name, text string, mod time.Time) {
 	t.Helper()
 
-	path := filepath.Join(dir, name)
-
-	err := os.WriteFile(path, []byte(text), 0o600)
-	if err == nil {
-		err = os.Chtimes(path, mod, mod)
-	}
-
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFileAt(t, filepath.Join(dir, name), text, mod)
 }
 
 // Of all the folder's files of user waypoints, a broken one left out, the
@@ -177,6 +164,8 @@ func writeFile(t *testing.T, dir, name, text string, mod time.Time) {
 // logged, once.
 func TestNamer(t *testing.T) {
 	t.Parallel()
+
+	north := testutil.MetresNorth
 
 	dir := t.TempDir()
 	now := time.Now()
@@ -188,7 +177,7 @@ func TestNamer(t *testing.T) {
 		wpt("51.60000000", "12.10000000", "Weit", "WEIT"),
 	), now)
 	writeFile(t, dir, "Synced.USERWAYPOINTS.GPX", gpxOf(
-		wpt(fmtDeg(lat+metresNorth(400)), "12.10000000", "Nordfeld", "nf"),
+		wpt(fmtDeg(lat+north(400)), "12.10000000", "Nordfeld", "nf"),
 	), now)
 	writeFile(t, dir, "Broken.userwaypoints.gpx", "<gpx><wpt", now)
 	writeFile(t, dir, "Track.gpx", gpxOf(wpt("51.70000000", "12.1", "Track", "")), now)
@@ -206,11 +195,11 @@ func TestNamer(t *testing.T) {
 
 	points := []route.Point{
 		{Lat: lat, Lon: lon, Type: "Aerodrome", Aerodrome: true},
-		{Lat: lat + metresNorth(userwaypoints.MatchM-1), Lon: lon, Type: "UserWaypoint"},
+		{Lat: lat + north(userwaypoints.MatchM-1), Lon: lon, Type: "UserWaypoint"},
 		{Lat: lat, Lon: lon, Type: "Town"},
 		{Lat: lat, Lon: lon, Type: "Unknown"},
-		{Lat: lat + metresNorth(400+userwaypoints.MatchM+1), Lon: lon, Type: "UserWaypoint"},
-		{Lat: lat + metresNorth(400-3), Lon: lon, Type: "userwaypoint"},
+		{Lat: lat + north(400+userwaypoints.MatchM+1), Lon: lon, Type: "UserWaypoint"},
+		{Lat: lat + north(400-3), Lon: lon, Type: "userwaypoint"},
 		{Lat: 51.6, Lon: 12.1, Type: "UserWaypoint"},
 	}
 
@@ -264,7 +253,7 @@ func TestNamer(t *testing.T) {
 
 	// A file saved again is read again, with its new names.
 	writeFile(t, dir, "Synced.USERWAYPOINTS.GPX", gpxOf(
-		wpt(fmtDeg(lat+metresNorth(400)), "12.10000000", "Nordwiese", ""),
+		wpt(fmtDeg(lat+north(400)), "12.10000000", "Nordwiese", ""),
 	), now.Add(time.Second))
 
 	if n.State() == state {

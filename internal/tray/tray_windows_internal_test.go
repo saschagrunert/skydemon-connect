@@ -227,23 +227,21 @@ func TestRun(t *testing.T) {
 
 	var hwnd uintptr
 
-	for deadline := time.Now().Add(10 * time.Second); hwnd == 0; {
+	if !testutil.WaitFor(10*time.Second, func() bool {
 		select {
 		case err := <-done:
 			t.Fatalf("Run returned early: %v", err)
 		default:
 		}
 
-		if time.Now().After(deadline) {
-			t.Fatal("no tray window")
-		}
-
-		time.Sleep(10 * time.Millisecond)
-
 		hwnd, _, _ = findWindow.Call(uintptr(unsafe.Pointer(class)), 0)
 		if hwnd != 0 && !ours(hwnd) {
 			t.Fatal("another tray window appeared")
 		}
+
+		return hwnd != 0
+	}) {
+		t.Fatal("no tray window")
 	}
 
 	send := func(message, wparam uintptr) uintptr {

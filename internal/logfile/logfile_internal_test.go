@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // writeLog writes text to the log Open opens in dir and returns its
@@ -380,19 +382,20 @@ func TestKeepCrashLog(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	writeFile(t, dir, Previous, "2026/12/02 10:00:00 start\npanic: boom\n")
+	testutil.WriteFile(t, filepath.Join(dir, Previous), "2026/12/02 10:00:00 start\npanic: boom\n")
 
 	if note := KeepCrash(dir); !strings.Contains(note, Crash) {
 		t.Errorf("note %q", note)
 	}
 
-	if got := readFile(t, dir, Crash); got != "2026/12/02 10:00:00 start\npanic: boom\n" {
+	if got := testutil.ReadFile(t, dir, Crash); got != "2026/12/02 10:00:00 start\npanic: boom\n" {
 		t.Errorf("crash log %q", got)
 	}
 
-	writeFile(t, dir, Previous, "2026/12/02 10:00:00 start\n2026/12/02 10:00:01 bye\n")
+	prev := filepath.Join(dir, Previous)
+	testutil.WriteFile(t, prev, "2026/12/02 10:00:00 start\n2026/12/02 10:00:01 bye\n")
 
-	if note := KeepCrash(dir); note != "" || readFile(t, dir, Crash) == "" {
+	if note := KeepCrash(dir); note != "" || testutil.ReadFile(t, dir, Crash) == "" {
 		t.Errorf("note %q", note)
 	}
 
@@ -401,40 +404,18 @@ func TestKeepCrashLog(t *testing.T) {
 	}
 }
 
-// writeFile writes text to the file name in dir.
-func writeFile(t *testing.T, dir, name, text string) {
-	t.Helper()
-
-	err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// readFile is the content of the file name in dir, "" if it isn't there.
-func readFile(t *testing.T, dir, name string) string {
-	t.Helper()
-
-	b, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
-
-	return string(b)
-}
-
 // Append adds to the log, made if needed, in the first folder it can.
 func TestAppendLog(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	writeFile(t, dir, Name, "before\n")
+	testutil.WriteFile(t, filepath.Join(dir, Name), "before\n")
 
 	l, closeLog := Append(filepath.Join(dir, "missing"), dir)
 	l.Print("after")
 	closeLog()
 
-	if got := readFile(t, dir, Name); !strings.HasPrefix(got, "before\n") ||
+	if got := testutil.ReadFile(t, dir, Name); !strings.HasPrefix(got, "before\n") ||
 		!strings.Contains(got, " after\n") || !strings.HasSuffix(got, " bye\n") {
 		t.Errorf("log %q", got)
 	}
@@ -450,16 +431,16 @@ func TestAppendLogFile(t *testing.T) {
 
 	dir := t.TempDir()
 	own := filepath.Join(dir, "SkyDemonConnect.123.log")
-	writeFile(t, dir, "SkyDemonConnect.123.log", "own\n")
-	writeFile(t, dir, Name, "main\n")
+	testutil.WriteFile(t, filepath.Join(dir, "SkyDemonConnect.123.log"), "own\n")
+	testutil.WriteFile(t, filepath.Join(dir, Name), "main\n")
 
 	l, closeLog := AppendFile(own)
 	l.Print("again")
 	closeLog()
 
-	got := readFile(t, dir, "SkyDemonConnect.123.log")
+	got := testutil.ReadFile(t, dir, "SkyDemonConnect.123.log")
 	if !strings.HasPrefix(got, "own\n") || !strings.Contains(got, " again\n") ||
-		!strings.HasSuffix(got, " bye\n") || readFile(t, dir, Name) != "main\n" {
+		!strings.HasSuffix(got, " bye\n") || testutil.ReadFile(t, dir, Name) != "main\n" {
 		t.Error("appended elsewhere")
 	}
 
@@ -469,7 +450,7 @@ func TestAppendLogFile(t *testing.T) {
 		closeLog()
 	}
 
-	if readFile(t, dir, "gone.log") != "" {
+	if testutil.ReadFile(t, dir, "gone.log") != "" {
 		t.Error("made a log")
 	}
 }

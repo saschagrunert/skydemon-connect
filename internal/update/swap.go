@@ -29,7 +29,7 @@ const (
 	// maxJournal bounds the journal read.
 	maxJournal = 64 << 10
 	// DiscardExt ends the name a file in use that Restore moved aside
-	// keeps until RemoveDiscarded deletes it, e.g.
+	// keeps until removeDiscarded deletes it, e.g.
 	// SkyDemonConnect.exe.discard.
 	DiscardExt = ".discard"
 	// NewExt ends the name a new file has in the exe's folder for the
@@ -190,12 +190,10 @@ func writeJournal(dir string, j *Journal, fops ops) error {
 	return fops.write(filepath.Join(dir, JournalName), append(b, '\n'))
 }
 
-// Finish notes in dir that j's update is done, once its old files are
+// finish notes in dir that j's update is done, once its old files are
 // deleted: the journal keeps only the files of the version installed,
 // for the next update. A journal of another update, e.g. one after it,
 // stays as it is.
-func Finish(dir string, j *Journal) error { return finish(dir, j, osOps()) }
-
 func finish(dir string, j *Journal, fops ops) error {
 	now, err := ReadJournal(dir)
 
@@ -323,7 +321,7 @@ func (j *Journal) failure() Outcome {
 	return NotRun
 }
 
-// ops are the file operations of Swap, Restore, Recover, Cleanup and
+// ops are the file operations of Swap, Restore, Recover, cleanup and
 // the journal's writes: os's, or a test's that fail.
 type ops struct {
 	rename   func(from, to string) error
@@ -622,7 +620,7 @@ func swapFile(dir, staging, f string, replaced bool, fops ops) error {
 // swap failed, see Retry; until then a start puts back what is left. A
 // file not swapped yet is left as it is. A file in use, e.g. the exe
 // running or a DLL loaded, which can be renamed but not replaced, nor
-// removed, is moved aside first, with DiscardExt, for RemoveDiscarded to
+// removed, is moved aside first, with DiscardExt, for removeDiscarded to
 // delete. An update its new version confirmed meanwhile stays:
 // ErrConfirmed.
 func Restore(dir string, j *Journal) error { return restore(dir, j, osOps()) }
@@ -815,11 +813,9 @@ func setAside(dst string, fops ops) (string, error) {
 	return "", fmt.Errorf("%w: no name left to move %s aside", fs.ErrExist, dst)
 }
 
-// RemoveDiscarded deletes the files that Restore moved aside, of the
+// removeDiscarded deletes the files that Restore moved aside, of the
 // files of j in dir, as far as they aren't in use any more, and reports
 // why any is left.
-func RemoveDiscarded(dir string, j *Journal) error { return removeDiscarded(dir, j, osOps()) }
-
 func removeDiscarded(dir string, j *Journal, fops ops) error {
 	var errs []error
 
@@ -866,12 +862,10 @@ func discardOf(name, base string) bool {
 	return ok && n != "" && strings.Trim(n, "0123456789") == ""
 }
 
-// Cleanup deletes the old files that j's update kept, once the new
+// cleanup deletes the old files that j's update kept, once the new
 // version runs, and the folders the files it removed leave empty, and
 // reports why any is left, e.g. the old exe, which still runs for a
 // moment.
-func Cleanup(dir string, j *Journal) error { return cleanup(dir, j, osOps()) }
-
 func cleanup(dir string, j *Journal, fops ops) error {
 	var errs []error
 

@@ -646,13 +646,11 @@ func TestRunRoutesUpdatesLater(t *testing.T) {
 		<-done
 	})
 
-	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.String(),
-		"go to the route plugin (G1000, G3000, G3X Touch) and the EFB"); {
-		if time.Now().After(deadline) {
-			t.Fatalf("not serving:\n%s", out.String())
-		}
-
-		time.Sleep(time.Millisecond)
+	if !testutil.WaitFor(5*time.Second, func() bool {
+		return strings.Contains(out.String(),
+			"go to the route plugin (G1000, G3000, G3X Touch) and the EFB")
+	}) {
+		t.Fatalf("not serving:\n%s", out.String())
 	}
 
 	if !isOld(t, script) {
@@ -666,12 +664,8 @@ func TestRunRoutesUpdatesLater(t *testing.T) {
 
 	running.Store(false)
 
-	for deadline := time.Now().Add(5 * time.Second); !updated(script); {
-		if time.Now().After(deadline) {
-			t.Fatalf("not updated once MSFS closed:\n%s", out.String())
-		}
-
-		time.Sleep(time.Millisecond)
+	if !testutil.WaitFor(5*time.Second, func() bool { return updated(script) }) {
+		t.Fatalf("not updated once MSFS closed:\n%s", out.String())
 	}
 }
 
@@ -864,12 +858,8 @@ func TestRunRoutesTokenLater(t *testing.T) {
 
 	running.Store(false)
 
-	for deadline := time.Now().Add(5 * time.Second); !updated(script); {
-		if time.Now().After(deadline) {
-			t.Fatalf("not updated once MSFS closed:\n%s", out.String())
-		}
-
-		time.Sleep(time.Millisecond)
+	if !testutil.WaitFor(5*time.Second, func() bool { return updated(script) }) {
+		t.Fatalf("not updated once MSFS closed:\n%s", out.String())
 	}
 
 	if !strings.Contains(out.String(), "route: MSFS plugin gets a new token") ||
@@ -1107,14 +1097,13 @@ func TestRunRoutesPortTaken(t *testing.T) {
 	}()
 
 	told := ""
-	for deadline := time.Now().Add(5 * time.Second); told == ""; {
-		if time.Now().After(deadline) {
-			t.Fatalf("not told:\n%s", out.String())
-		}
 
-		time.Sleep(time.Millisecond)
-
+	if !testutil.WaitFor(5*time.Second, func() bool {
 		told = links.problem.take()
+
+		return told != ""
+	}) {
+		t.Fatalf("not told:\n%s", out.String())
 	}
 
 	cancel()
@@ -1452,21 +1441,8 @@ func TestRunRoutesGTN(t *testing.T) {
 func copyRoute(t *testing.T, name, routes string, mod time.Time) {
 	t.Helper()
 
-	b, err := os.ReadFile(filepath.Join("..", "..", "internal", "flightplan", "testdata", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	p := filepath.Join(routes, name)
-
-	err = os.WriteFile(p, b, 0o600)
-	if err == nil {
-		err = os.Chtimes(p, mod, mod)
-	}
-
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.CopyFile(t, filepath.Join("..", "..", "internal", "flightplan", "testdata", name),
+		filepath.Join(routes, name), mod)
 }
 
 // foreignInstall makes an MSFS installation whose Community folder holds

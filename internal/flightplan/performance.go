@@ -5,7 +5,7 @@ import "github.com/saschagrunert/skydemon-connect/internal/route"
 // CruiseAt is the cruise profile's airspeed and burn at a level, between
 // its entries, as the EFB app's pilot log works it out: the lowest entry's
 // below it, the highest one's above. ok is false without entries, which
-// must be by level, as Parse gives them.
+// must be by level, as ParseRoutes gives them.
 func (p *Performance) CruiseAt(levelFt int) (route.CruiseEntry, bool) {
 	if p == nil || len(p.Entries) == 0 {
 		return route.CruiseEntry{}, false

@@ -3,6 +3,7 @@ package flightplan_test
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -16,6 +17,19 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
+// parsePlan is the primary route of a .flightplan, see parsePlanWith.
+func parsePlan(r io.Reader) (flightplan.Route, error) { return parsePlanWith(r, nil) }
+
+// parsePlanWith is the primary route of what ParseRoutes reads from r.
+func parsePlanWith(r io.Reader, aircraftDir fs.FS) (flightplan.Route, error) {
+	routes, _, err := flightplan.ParseRoutes(r, aircraftDir)
+	if err != nil {
+		return flightplan.Route{}, err
+	}
+
+	return routes[0], nil
+}
+
 func parseFile(t *testing.T, name string) flightplan.Route {
 	t.Helper()
 
@@ -26,7 +40,7 @@ func parseFile(t *testing.T, name string) flightplan.Route {
 
 	defer func() { _ = f.Close() }()
 
-	r, err := flightplan.Parse(f)
+	r, err := parsePlan(f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +51,7 @@ func parseFile(t *testing.T, name string) flightplan.Route {
 // A route that only refers to its aircraft gets it from SkyDemon's folder
 // of them, by the name and registration each file holds: a name may end
 // in a space, which the file's name doesn't show.
-func TestParseWithAircraft(t *testing.T) {
+func TestParseAircraft(t *testing.T) {
 	t.Parallel()
 
 	held := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
@@ -60,7 +74,7 @@ func TestParseWithAircraft(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r, err := flightplan.ParseWithAircraft(strings.NewReader(string(plan)), dir)
+	r, err := parsePlanWith(strings.NewReader(string(plan)), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +100,7 @@ func TestParseWithAircraft(t *testing.T) {
 
 	// Not there, or no folder: the route only refers to it.
 	for _, d := range []fs.FS{fstest.MapFS{}, nil} {
-		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(plan)), d)
+		r, err := parsePlanWith(strings.NewReader(string(plan)), d)
 		if err != nil || !r.AircraftReferred || r.AircraftFile != "" || r.Performance != nil ||
 			r.Aircraft.Type != "" {
 			t.Errorf("%v: %+v, %v", d, r, err)
@@ -101,7 +115,7 @@ func TestParseWithAircraft(t *testing.T) {
 
 	defer func() { _ = f.Close() }()
 
-	r, err = flightplan.ParseWithAircraft(f,
+	r, err = parsePlanWith(f,
 		fstest.MapFS{"Diamond DA40D (D-EXXX).aircraft": {Data: []byte(other)}})
 	if err != nil || r.AircraftReferred || r.AircraftFile != "" || r.Aircraft != held.Aircraft {
 		t.Errorf("held: %+v, %v", r, err)
@@ -129,7 +143,7 @@ func (o *opens) Open(name string) (fs.File, error) {
 // The file SkyDemon names after the aircraft is read first, alone; one
 // that holds another, or none, makes it look through the others, and a
 // file it couldn't read is the error of one not found.
-func TestParseWithAircraftFile(t *testing.T) {
+func TestParseAircraftFile(t *testing.T) {
 	t.Parallel()
 
 	aircraft, err := os.ReadFile("testdata/Diamond DA40D (D-EXXX).aircraft")
@@ -147,7 +161,7 @@ func TestParseWithAircraftFile(t *testing.T) {
 	parse := func(dir fs.FS) flightplan.Route {
 		t.Helper()
 
-		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(plan)), dir)
+		r, err := parsePlanWith(strings.NewReader(string(plan)), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -217,7 +231,7 @@ func TestParseWithAircraftFile(t *testing.T) {
 // name, which SkyDemon then can't have saved it under, isn't looked for
 // under that name: found elsewhere, it is read from there, else it is
 // only missing.
-func TestParseWithAircraftNameWindowsRefuses(t *testing.T) {
+func TestParseAircraftNameWindowsRefuses(t *testing.T) {
 	t.Parallel()
 
 	aircraft, err := os.ReadFile("testdata/Diamond DA40D (D-EXXX).aircraft")
@@ -248,7 +262,7 @@ func TestParseWithAircraftNameWindowsRefuses(t *testing.T) {
 	} {
 		dir := &opens{FS: tc.files, n: 0}
 
-		r, err := flightplan.ParseWithAircraft(strings.NewReader(string(starred(plan))), dir)
+		r, err := parsePlanWith(strings.NewReader(string(starred(plan))), dir)
 		if err != nil || r.Aircraft.Name != "Diamond DA40D*" || r.AircraftFile != tc.want ||
 			r.AircraftErr != nil || dir.n != tc.opens {
 			t.Errorf("%s: aircraft %q in %q, %v, %d files opened, %v",
@@ -279,7 +293,7 @@ func TestParseSingleByteEncodings(t *testing.T) {
 	cp1252 := strings.Replace(string(plan), `encoding="utf-8"`, `encoding="windows-1252"`, 1)
 	cp1252 = strings.ReplaceAll(cp1252, `Name="Diamond DA40D"`, "Name=\"M\xFCller DA40D\"")
 
-	r, err := flightplan.ParseWithAircraft(strings.NewReader(cp1252), fstest.MapFS{
+	r, err := parsePlanWith(strings.NewReader(cp1252), fstest.MapFS{
 		"Müller DA40D (D-EXXX).aircraft": {Data: []byte(latin1)},
 	})
 	if err != nil || r.Aircraft.Name != "Müller DA40D" || r.AircraftErr != nil ||
@@ -295,7 +309,7 @@ func TestParseSingleByteEncodings(t *testing.T) {
 		`Name="Diamond DA40D"`, "Name=\"M\xFCller DA40D\"")
 	raw = strings.Replace(raw, `<?xml version="1.0" encoding="utf-8"?>`, "", 1)
 
-	r, err = flightplan.ParseWithAircraft(strings.NewReader(undeclared), fstest.MapFS{
+	r, err = parsePlanWith(strings.NewReader(undeclared), fstest.MapFS{
 		"Müller DA40D (D-EXXX).aircraft": {Data: []byte(raw)},
 	})
 	if err != nil || r.Aircraft.Name != "Müller DA40D" || r.AircraftErr != nil ||
@@ -336,7 +350,7 @@ func (f folding) Open(name string) (fs.File, error) {
 
 // An aircraft's file may be newer than the route: a tank renamed since
 // is told by its name, as for an aircraft not found.
-func TestParseWithAircraftRenamedTank(t *testing.T) {
+func TestParseAircraftRenamedTank(t *testing.T) {
 	t.Parallel()
 
 	aircraft, err := os.ReadFile("testdata/Diamond DA40D (D-EXXX).aircraft")
@@ -354,7 +368,7 @@ func TestParseWithAircraftRenamedTank(t *testing.T) {
 		t.Fatal("no main tank in the route")
 	}
 
-	r, err := flightplan.ParseWithAircraft(strings.NewReader(renamed),
+	r, err := parsePlanWith(strings.NewReader(renamed),
 		fstest.MapFS{"Diamond DA40D (D-EXXX).aircraft": {Data: aircraft}})
 	if err != nil || r.AircraftFile == "" {
 		t.Fatal(r.AircraftFile, err)
@@ -571,7 +585,7 @@ func TestParseProfile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+			r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` +
 				tc.aircraft +
 				`<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome">` +
 				`<RhumbLineRoute To="N451000.00 E0110000.00" ToType="Aerodrome" />` +
@@ -617,7 +631,7 @@ func TestParsePerformance(t *testing.T) {
 	for _, huge := range []string{
 		"1e300", "1e999", "-1e999", "-5", "99901", "Inf", "NaN", "", "high", "2000 ft",
 	} {
-		r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+		r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` +
 			`<Aircraft Name="X" ServiceCeiling="` + huge + `"><CruiseProfiles>` +
 			`<CruiseProfile Name="Eco"><Entry Level="` + huge + `" Airspeed="100" />` +
 			`<Entry Level="2000" Airspeed="108" FuelBurn="13.8" /></CruiseProfile>` +
@@ -654,7 +668,7 @@ func TestParsePerformance(t *testing.T) {
 		{"Gone", "", "", nil, true},
 		{"", eco, "Eco", []route.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}}, true},
 	} {
-		r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+		r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` +
 			`<Aircraft Name="X"><CruiseProfiles>` + tc.profiles +
 			`</CruiseProfiles></Aircraft>` +
 			`<PrimaryRoute Start="N450000.00 E0110000.00" CruiseProfile="` + tc.profile + `">` +
@@ -676,7 +690,7 @@ func TestParsePerformance(t *testing.T) {
 func TestParsePerformanceByLevel(t *testing.T) {
 	t.Parallel()
 
-	r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+	r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` +
 		`<Aircraft Name="X"><CruiseProfiles><CruiseProfile Name="Eco">` +
 		`<Entry Level="4000" Airspeed="120" FuelBurn="30" />` +
 		`<Entry Level="2000" Airspeed="100" FuelBurn="20" /></CruiseProfile>` +
@@ -750,7 +764,7 @@ func TestParseLoadsWithoutAircraft(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+			r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` +
 				tc.aircraft +
 				`<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome">` +
 				`<RhumbLineRoute To="N451000.00 E0110000.00" ToType="Aerodrome" />` +
@@ -832,7 +846,7 @@ func TestParseDirect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r, err := flightplan.Parse(strings.NewReader(strings.ReplaceAll(string(b), "\n", "\r\n")))
+	r, err := parsePlan(strings.NewReader(strings.ReplaceAll(string(b), "\n", "\r\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -871,7 +885,7 @@ func TestParseSouthWestAndLevels(t *testing.T) {
 			` Level="` + tc.level + `" Rules="Ifr"><GreatCircleRoute To="S334600.00 W0701400.00" ToType="Waypoint" />` +
 			`</PrimaryRoute></DivelementsFlightPlanner>`
 
-		r, err := flightplan.Parse(strings.NewReader(in))
+		r, err := parsePlan(strings.NewReader(in))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -922,7 +936,7 @@ func TestParseErrors(t *testing.T) {
 		"two dots":        plan(good, "N512526.3.5 E0121411.00"),
 		"short seconds":   plan(good, "N5125.55 E0121411.00"),
 	} {
-		_, err := flightplan.Parse(strings.NewReader(doc))
+		_, err := parsePlan(strings.NewReader(doc))
 		if err == nil {
 			t.Errorf("%s: parsed", name)
 		}
@@ -933,7 +947,7 @@ func TestParseErrors(t *testing.T) {
 	doc := `<DivelementsFlightPlanner><PrimaryRoute Start="` + good + `"><WeightBalance/>` +
 		`<RhumbLineRoute To="X1" /></PrimaryRoute></DivelementsFlightPlanner>`
 
-	_, err := flightplan.Parse(strings.NewReader(doc))
+	_, err := parsePlan(strings.NewReader(doc))
 	if err == nil || !strings.HasPrefix(err.Error(), "point 1:") {
 		t.Errorf("error %v", err)
 	}
@@ -1057,32 +1071,15 @@ func TestParseRoutes(t *testing.T) {
 		p[2].LevelFt != 5500 || !p[2].FlightLevel {
 		t.Errorf("route 2's points %+v", p)
 	}
-
-	// Parse reads the primary route alone, as ever.
-	if r := parseFile(t, "Kamenz - Rothenburg.flightplan"); !reflect.DeepEqual(r.Points,
-		routes[0].Points) || r.LevelFt != routes[0].LevelFt {
-		t.Errorf("Parse: %+v", r)
-	}
 }
 
-// A file of one route is one route, as Parse reads it.
+// A file of one route is one route, of one.
 func TestParseRoutesOne(t *testing.T) {
 	t.Parallel()
 
 	routes := parseRoutesFile(t, "Bonn-Hangelar round.flightplan")
-
-	r, err := os.ReadFile("testdata/Bonn-Hangelar round.flightplan")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	one, err := flightplan.ParseWithAircraft(strings.NewReader(string(r)), os.DirFS("testdata"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(routes) != 1 || !reflect.DeepEqual(routes[0], one) {
-		t.Errorf("routes %+v, want %+v", routes, one)
+	if len(routes) != 1 || routes[0].FileRoutes != 1 {
+		t.Errorf("routes %+v", routes)
 	}
 }
 

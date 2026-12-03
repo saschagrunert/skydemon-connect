@@ -64,7 +64,12 @@ func TestAppendSentencesAllocatesNothing(t *testing.T) {
 	}
 }
 
-// sprintfSentences is Sentences as it was written with fmt, before it was
+// sentences is the sentences of AppendSentences.
+func sentences(s position.Sample, t time.Time) string {
+	return string(AppendSentences(nil, s, t))
+}
+
+// sprintfSentences is sentences as it was written with fmt, before it was
 // appended to a buffer.
 func sprintfSentences(s position.Sample, t time.Time) string {
 	coordinate := func(v float64, degWidth int, pos, neg string) string {
@@ -123,7 +128,7 @@ func TestSentences(t *testing.T) {
 	ts := time.Date(2026, 11, 26, 14, 5, 9, 730_000_000, time.UTC)
 	s := position.Sample{Lat: 51.4239, Lon: 12.2364, AltM: 762, GSKnots: 100, TrackTrue: 90}
 
-	lines := strings.Split(strings.TrimSuffix(Sentences(s, ts), "\r\n"), "\r\n")
+	lines := strings.Split(strings.TrimSuffix(sentences(s, ts), "\r\n"), "\r\n")
 	if len(lines) != 3 {
 		t.Fatalf("want 3 sentences, got %d: %q", len(lines), lines)
 	}
@@ -152,7 +157,7 @@ func TestSentencesTrackWraps(t *testing.T) {
 	t.Parallel()
 
 	ts := time.Date(2026, 11, 26, 14, 5, 9, 0, time.UTC)
-	out := Sentences(position.Sample{Lat: 51, Lon: 12, GSKnots: 100, TrackTrue: 359.96}, ts)
+	out := sentences(position.Sample{Lat: 51, Lon: 12, GSKnots: 100, TrackTrue: 359.96}, ts)
 
 	if !strings.Contains(out, ",100.0,0.0,261126,") {
 		t.Errorf("track 359.96 should print as 0.0: %q", out)
@@ -163,7 +168,7 @@ func TestSentencesUseUTC(t *testing.T) {
 	t.Parallel()
 
 	local := time.Date(2026, 11, 27, 0, 30, 0, 0, time.FixedZone("CET", 3600))
-	out := Sentences(position.Sample{Lat: 1, Lon: 1}, local)
+	out := sentences(position.Sample{Lat: 1, Lon: 1}, local)
 
 	if !strings.HasPrefix(out, "$GPRMC,233000.00,") || !strings.Contains(out, ",261126,") {
 		t.Errorf("time not converted to UTC: %q", out)
@@ -175,7 +180,7 @@ func TestSentencesNoNegatives(t *testing.T) {
 	t.Parallel()
 
 	ts := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
-	out := Sentences(position.Sample{Lat: 51, Lon: 12, AltM: -0.01, GSKnots: -0.04}, ts)
+	out := sentences(position.Sample{Lat: 51, Lon: 12, AltM: -0.01, GSKnots: -0.04}, ts)
 
 	if strings.Contains(out, "-") {
 		t.Errorf("a minus sign in %q", out)

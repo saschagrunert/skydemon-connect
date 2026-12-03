@@ -2,7 +2,6 @@ package places
 
 import (
 	"bytes"
-	"compress/gzip"
 	"encoding/binary"
 	"errors"
 	"io/fs"
@@ -13,16 +12,17 @@ import (
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // northOf and eastOf are a place of name dist metres north or east of
 // lat, lon.
 func northOf(name string, lat, lon, dist float64) Place {
-	return place(name, lat+dist/(6371008.8*math.Pi/180), lon)
+	return place(name, lat+testutil.MetresNorth(dist), lon)
 }
 
 func eastOf(name string, lat, lon, dist float64) Place {
-	return place(name, lat, lon+dist/(6371008.8*math.Pi/180*math.Cos(lat*math.Pi/180)))
+	return place(name, lat, lon+testutil.MetresNorth(dist)/math.Cos(lat*math.Pi/180))
 }
 
 // northM is dist metres north in degrees.
@@ -173,25 +173,6 @@ func fileOf(
 	return b
 }
 
-func gzipped(t *testing.T, b []byte) []byte {
-	t.Helper()
-
-	var out bytes.Buffer
-
-	z := gzip.NewWriter(&out)
-
-	_, err := z.Write(b)
-	if err == nil {
-		err = z.Close()
-	}
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return out.Bytes()
-}
-
 // A broken file, or one that isn't of places, is an error, never a
 // panic, also cut short anywhere.
 func TestDecodeBad(t *testing.T) {
@@ -199,7 +180,7 @@ func TestDecodeBad(t *testing.T) {
 
 	good := file(magic, version, 2, 5_000_000, 800_000, "Ort")
 
-	_, err := decode(gzipped(t, good))
+	_, err := decode(testutil.Gzip(t, good))
 	if err != nil {
 		t.Fatalf("good: %v", err)
 	}
@@ -222,21 +203,21 @@ func TestDecodeBad(t *testing.T) {
 		"too many": file(magic, version, MaxPlaces+1, 0, 0, "O"),
 		"empty":    nil,
 	} {
-		_, err := decode(gzipped(t, b))
+		_, err := decode(testutil.Gzip(t, b))
 		if !errors.Is(err, errBad) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 
 	for n := range good {
-		_, err := decode(gzipped(t, good[:n]))
+		_, err := decode(testutil.Gzip(t, good[:n]))
 		if !errors.Is(err, errBad) {
 			t.Errorf("cut to %d bytes: %v", n, err)
 		}
 	}
 
 	// Not gzip at all, or broken gzip.
-	z := gzipped(t, good)
+	z := testutil.Gzip(t, good)
 	for name, b := range map[string][]byte{"plain": good, "cut": z[:len(z)-4]} {
 		_, err := decode(b)
 		if !errors.Is(err, errBad) {

@@ -130,6 +130,16 @@ linters:
         - '.+/internal/(simconnect\.Handlers|tray\.Options|feed\.Outputs|position\.Sample)'
       allow-empty: true
       allow-empty-returns: true
+    # Copies of 60 tokens or more, rather than the default's 150: smaller
+    # ones are let through, but a pasted function isn't.
+    dupl:
+      threshold: 60
+    # revive's default rules, and unused-receiver: a method that doesn't
+    # use its receiver may as well be a function.
+    revive:
+      enable-default-rules: true
+      rules:
+        - name: unused-receiver
     depguard:
       rules:
         main:

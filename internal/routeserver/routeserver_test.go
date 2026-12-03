@@ -29,25 +29,13 @@ const (
 	plugin = "0123456789abcdef"
 )
 
+// copyRoute copies the flightplan name of the testdata into dir, saved
+// at mod, and returns its path.
 func copyRoute(t *testing.T, dir, name string, mod time.Time) string {
 	t.Helper()
 
-	b, err := os.ReadFile(filepath.Join("..", "flightplan", "testdata", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	path := filepath.Join(dir, name)
-
-	err = os.WriteFile(path, b, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	err = os.Chtimes(path, mod, mod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.CopyFile(t, filepath.Join("..", "flightplan", "testdata", name), path, mod)
 
 	return path
 }

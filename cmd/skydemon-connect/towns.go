@@ -1,15 +1,11 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
-	"sync"
-	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/geonames"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
@@ -81,75 +77,7 @@ func townNamer(path, dir, base string, l *log.Logger) *townNames {
 		"downloaded with SHA-256 %s, from %s; the places of the towns' countries are "+
 		"fetched from GeoNames as needed, by their codes", p.Len(), p.Source, p.Date, p.SHA256, path)
 
-	t := &towns{
-		namer: geonames.NewNamer(p, geonames.New(base, userAgent()), kept, l),
-		log:   l,
-	}
+	n := geonames.NewNamer(p, geonames.New(base, userAgent()), kept, l)
 
-	return &townNames{
-		local: func(points []route.Point) []route.Name {
-			return t.names(t.namer.Local(points))
-		},
-		namer: &route.Namer{
-			Names: func(app, ctx context.Context, points []route.Point) (
-				[]route.Name, time.Duration,
-			) {
-				found, wait := t.namer.Names(app, ctx, points)
-
-				return t.names(found), wait
-			},
-			Kept: func(points []route.Point) []route.Name {
-				return t.names(t.namer.Kept(points))
-			},
-		},
-	}
-}
-
-// towns names a route's towns by GeoNames' places, see geonames.Namer.
-type towns struct {
-	namer *geonames.Namer
-	log   *log.Logger
-
-	mu sync.Mutex
-	// last are the names logged last.
-	last []route.Name
-}
-
-// names are the names of found, see geonames.Names. The points named are
-// logged, unless they are those logged last.
-func (t *towns) names(found []geonames.Town) []route.Name {
-	names := geonames.Names(found)
-
-	t.mu.Lock()
-	same := slices.Equal(names, t.last)
-	t.last = names
-	t.mu.Unlock()
-
-	if !same {
-		t.logNames(names, found)
-	}
-
-	return names
-}
-
-// logNames logs the towns named, how far GeoNames' place was and of
-// which list, and how many.
-func (t *towns) logNames(names []route.Name, found []geonames.Town) {
-	named := 0
-
-	for i, name := range names {
-		if name.Name == "" {
-			continue
-		}
-
-		named++
-
-		t.log.Printf("route: point %d (Town) is GeoNames' %q, %.0f m away, of %s",
-			i+1, name.Name, found[i].M, found[i].From)
-	}
-
-	if named > 0 {
-		t.log.Printf("route: names of %d of %d points from GeoNames (geonames.org)",
-			named, len(names))
-	}
+	return &townNames{local: n.Local, namer: &route.Namer{Names: n.Names, Kept: n.Kept}}
 }

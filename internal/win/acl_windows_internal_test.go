@@ -5,6 +5,7 @@ package win
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +13,30 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"unsafe"
 )
+
+// othersWhoCanChange is OthersWhoCanChangeOpen of the file or folder at
+// path, which needs no handle to it.
+func othersWhoCanChange(path string) ([]string, error) {
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, fmt.Errorf("access list of %s: %w", path, err)
+	}
+
+	others, err := othersWho(func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
+		r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(p)), seFileObject,
+			ownerSecurityInformation|daclSecurityInformation, uintptr(unsafe.Pointer(owner)), 0,
+			uintptr(unsafe.Pointer(dacl)), 0, uintptr(unsafe.Pointer(descriptor)))
+
+		return r
+	})
+	if err != nil {
+		return nil, fmt.Errorf("access list of %s: %w", path, err)
+	}
+
+	return others, nil
+}
 
 // ace is an ACCESS_ALLOWED_ACE of the type, flags and mask, for the SID
 // S-1-authority-sub.
@@ -101,7 +125,7 @@ func TestOthersWhoCanChange(t *testing.T) {
 	defer func() { _ = f.Close() }()
 
 	who := map[string]func() ([]string, error){
-		"path": func() ([]string, error) { return OthersWhoCanChange(path) },
+		"path": func() ([]string, error) { return othersWhoCanChange(path) },
 		"open": func() ([]string, error) { return OthersWhoCanChangeOpen(syscall.Handle(f.Fd())) },
 	}
 
@@ -126,7 +150,7 @@ func TestOthersWhoCanChange(t *testing.T) {
 		}
 	}
 
-	_, err = OthersWhoCanChange(filepath.Join(path, "missing"))
+	_, err = othersWhoCanChange(filepath.Join(path, "missing"))
 	if err == nil {
 		t.Error("no error for a file that isn't there")
 	}
@@ -222,7 +246,7 @@ func TestDocsICACLS(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			others, err := OthersWhoCanChange(file)
+			others, err := othersWhoCanChange(file)
 			if err != nil || !slices.ContainsFunc(others, func(s string) bool {
 				return strings.HasPrefix(s, "S-1-5-11 ")
 			}) {
@@ -234,7 +258,7 @@ func TestDocsICACLS(t *testing.T) {
 			}
 
 			for _, p := range []string{dir, file} {
-				others, err = OthersWhoCanChange(p)
+				others, err = othersWhoCanChange(p)
 				if err != nil || len(others) != 0 {
 					t.Errorf("%s: %q, %v", p, others, err)
 				}

@@ -70,7 +70,7 @@ type statusError struct{ code int }
 
 func (e *statusError) Error() string { return fmt.Sprintf("%v %d", errStatus, e.code) }
 
-func (e *statusError) Is(target error) bool { return target == errStatus }
+func (*statusError) Is(target error) bool { return target == errStatus }
 
 // missing reports whether err is GitHub's answer that a file isn't
 // there, e.g. an asset of a build of main not uploaded yet, or deleted.

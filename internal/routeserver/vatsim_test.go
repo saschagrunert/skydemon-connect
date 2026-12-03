@@ -509,6 +509,26 @@ func bonnNames(n int) []route.Name {
 	return names
 }
 
+// keptBonnNamer names from what it keeps only, bonnNames with the start's
+// code, EDKA, and fails t when asked to name otherwise.
+func keptBonnNamer(t *testing.T) *route.Namer {
+	t.Helper()
+
+	return &route.Namer{
+		Names: func(_, _ context.Context, _ []route.Point) ([]route.Name, time.Duration) {
+			t.Error("named, not kept")
+
+			return nil, 0
+		},
+		Kept: func(points []route.Point) []route.Name {
+			names := bonnNames(len(points))
+			names[0].Code = "EDKA"
+
+			return names
+		},
+	}
+}
+
 // formRoute is the route field of a form's URL, the last, of letters,
 // digits and spaces as +.
 func formRoute(t *testing.T, form string) string {
@@ -633,22 +653,7 @@ func TestVATSIMKeptCodes(t *testing.T) {
 			browser := &opener{}
 			s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
 			s.SetForms(airports, browser.open)
-			s.SetNamer(&route.Namer{
-				Names: func(
-					_, _ context.Context,
-					_ []route.Point,
-				) ([]route.Name, time.Duration) {
-					t.Error("named, not kept")
-
-					return nil, 0
-				},
-				Kept: func(points []route.Point) []route.Name {
-					names := bonnNames(len(points))
-					names[0].Code = "EDKA"
-
-					return names
-				},
-			})
+			s.SetNamer(keptBonnNamer(t))
 
 			form, err := tc.form(s, browser)
 			if err != nil || formRoute(t, form) != codes || !strings.Contains(form, "%0A-EDKA") {

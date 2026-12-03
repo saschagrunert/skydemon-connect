@@ -33,19 +33,19 @@ const (
 	noListFor = 24 * time.Hour
 )
 
-// Town is a town's name from GeoNames, "" for none, how far GeoNames'
-// place is from it, and which list it is of, e.g. "GeoNames AT" or
-// "GeoNames cities500".
-type Town struct {
+// foundTown is a town's name from GeoNames, "" for none, how far
+// GeoNames' place is from it, and which list it is of, e.g. "GeoNames AT"
+// or "GeoNames cities500".
+type foundTown struct {
 	Name string
 	M    float64
 	From string
 }
 
-// Names are the names of towns: GeoNames' name, cleaned by ident.Clean,
+// namesOf are the names of towns: GeoNames' name, cleaned by ident.Clean,
 // and an ident made of it by ident.Of, without a code, as it isn't one;
 // empty for a point without.
-func Names(towns []Town) []route.Name {
+func namesOf(towns []foundTown) []route.Name {
 	names := make([]route.Name, len(towns))
 
 	for i, town := range towns {
@@ -84,6 +84,8 @@ type Namer struct {
 	mu sync.Mutex
 	// lists are the countries' places read, by their codes.
 	lists map[string]list
+	// lastNames are the names logged last.
+	lastNames []route.Name
 	// noList is until when a country GeoNames has no list of isn't asked
 	// for.
 	noList map[string]time.Time
@@ -112,15 +114,65 @@ func NewNamer(bundled *places.Places, c *Client, cache *Cache, l *log.Logger) *N
 	return n
 }
 
-// Local is a Town for each of points, from the countries' places read
-// and the bundled ones only: quick, as a route is read. All but towns
-// have none.
-func (n *Namer) Local(points []route.Point) []Town {
+// Local are the names of points, see local: quick, as a route is read.
+func (n *Namer) Local(points []route.Point) []route.Name { return n.logged(n.local(points)) }
+
+// Kept are the names of points, see kept: for a route about to be served.
+func (n *Namer) Kept(points []route.Point) []route.Name { return n.logged(n.kept(points)) }
+
+// Names are the names of points, see towns, and how long to wait before
+// naming them again.
+func (n *Namer) Names(app, ctx context.Context, points []route.Point) (
+	[]route.Name, time.Duration,
+) {
+	found, wait := n.towns(app, ctx, points)
+
+	return n.logged(found), wait
+}
+
+// logged are the names of found, see namesOf. The points named are
+// logged, unless they are those logged last.
+func (n *Namer) logged(found []foundTown) []route.Name {
+	names := namesOf(found)
+
+	n.mu.Lock()
+	same := slices.Equal(names, n.lastNames)
+	n.lastNames = names
+	n.mu.Unlock()
+
+	if same {
+		return names
+	}
+
+	named := 0
+
+	for i, name := range names {
+		if name.Name == "" {
+			continue
+		}
+
+		named++
+
+		n.log.Printf("route: point %d (Town) is GeoNames' %q, %.0f m away, of %s",
+			i+1, name.Name, found[i].M, found[i].From)
+	}
+
+	if named > 0 {
+		n.log.Printf("route: names of %d of %d points from GeoNames (geonames.org)",
+			named, len(names))
+	}
+
+	return names
+}
+
+// local is a foundTown for each of points, from the countries' places
+// read and the bundled ones only. All but towns have none.
+func (n *Namer) local(points []route.Point) []foundTown {
 	n.mu.Lock()
 	lists := maps.Clone(n.lists)
 	n.mu.Unlock()
 
-	towns := make([]Town, len(points))
+	towns := make([]foundTown, len(points))
 
 	for i, pt := range points {
 		if isTown(pt) {
@@ -131,17 +183,17 @@ func (n *Namer) Local(points []route.Point) []Town {
 	return towns
 }
 
-// Kept is Local after reading the places kept of the towns' countries,
-// fresh or not, without fetching any: for a route about to be served.
-func (n *Namer) Kept(points []route.Point) []Town {
+// kept is local after reading the places kept of the towns' countries,
+// fresh or not, without fetching any.
+func (n *Namer) kept(points []route.Point) []foundTown {
 	for _, country := range n.countriesOf(points) {
 		n.read(country)
 	}
 
-	return n.Local(points)
+	return n.local(points)
 }
 
-// Names is Kept after fetching the places of the towns' countries that
+// towns is kept after fetching the places of the towns' countries that
 // aren't kept or not fresh, one after the other, and how long to wait
 // before naming them again, 0 once all are. Fetches run until app is
 // done, countries are fetched until ctx is, e.g. for a newer route. A
@@ -150,16 +202,16 @@ func (n *Namer) Kept(points []route.Point) []Town {
 // throttle.Retry's of the client's back-off; with ctx done it is 0. A
 // country GeoNames has no list of, see fetch, is fetched again once its
 // wait is over, without another route.
-func (n *Namer) Names(app, ctx context.Context, points []route.Point) ([]Town, time.Duration) {
+func (n *Namer) towns(app, ctx context.Context, points []route.Point) ([]foundTown, time.Duration) {
 	countries := n.countriesOf(points)
 	failed := n.updateAll(app, ctx, countries)
 
-	// With ctx done, a newer route's places, which Kept read, stay.
+	// With ctx done, a newer route's places, which kept read, stay.
 	if ctx.Err() == nil {
 		n.retain(countries)
 	}
 
-	towns := n.Local(points)
+	towns := n.local(points)
 
 	retries := throttle.Retries{
 		// Called only after a fetch failed: without a client, none is
@@ -339,9 +391,9 @@ func (n *Namer) read(country string) {
 	}
 }
 
-// town is the Town at lat, lon, see places.Best, of the places within
+// town is the foundTown at lat, lon, see places.Best, of the places within
 // TownM: of a country's places where they are read, else the bundled.
-func (n *Namer) town(lists map[string]list, lat, lon float64) Town {
+func (n *Namer) town(lists map[string]list, lat, lon float64) foundTown {
 	near := n.bundled.Within(lat, lon, TownM, func(country string) bool {
 		_, read := lists[country]
 
@@ -359,10 +411,10 @@ func (n *Namer) town(lists map[string]list, lat, lon float64) Town {
 
 	i := places.Best(near)
 	if i < 0 {
-		return Town{}
+		return foundTown{}
 	}
 
-	return Town{Name: near[i].Name, M: near[i].M, From: from[i]}
+	return foundTown{Name: near[i].Name, M: near[i].M, From: from[i]}
 }
 
 // countriesOf are the countries of points' towns, see countriesAt, in

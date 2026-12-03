@@ -1,7 +1,6 @@
 package openaip
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
@@ -83,50 +83,19 @@ func (s *stub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b) //nolint:gosec // testdata's JSON
 }
 
-// fakeClock is a clock that sleeps by moving on.
-type fakeClock struct {
-	mu    sync.Mutex
-	at    time.Time
-	slept []time.Duration
-}
-
-func (c *fakeClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	return c.at
-}
-
-func (c *fakeClock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.at = c.at.Add(d)
-}
-
-func (c *fakeClock) sleep(_ context.Context, d time.Duration) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.slept = append(c.slept, d)
-	c.at = c.at.Add(d)
-
-	return nil
-}
-
 // testClient is a client of s on a fake clock.
-func testClient(t *testing.T, s *stub) (*Client, *fakeClock) {
+func testClient(t *testing.T, s *stub) (*Client, *testutil.Clock) {
 	t.Helper()
 
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 
-	clock := &fakeClock{mu: sync.Mutex{}, at: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
+	clock := testutil.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
 
 	c := New(testKey, "SkyDemonConnect/test")
 	c.base = srv.URL + "/api"
 	c.http.Timeout = time.Second
-	c.now, c.gate = clock.now, throttle.NewGate(requestGap, clock.now, clock.sleep)
+	c.now, c.gate = clock.Now, throttle.NewGate(requestGap, clock.Now, clock.Sleep)
 
 	return c, clock
 }
@@ -166,8 +135,8 @@ func TestListPages(t *testing.T) {
 		t.Errorf("requests %d: %q", s.requests.Load(), s.queries)
 	}
 
-	if len(clock.slept) != 1 || clock.slept[0] != requestGap {
-		t.Errorf("slept %v", clock.slept)
+	if len(clock.Slept()) != 1 || clock.Slept()[0] != requestGap {
+		t.Errorf("slept %v", clock.Slept())
 	}
 
 	rp, err := c.List(t.Context(), ReportingPoints, testCountry)
@@ -326,14 +295,14 @@ func answer(
 
 // checkBackoff checks that, after one request, c asks nothing more for
 // wait, and again after it.
-func checkBackoff(t *testing.T, c *Client, clock *fakeClock, s *stub, wait time.Duration) {
+func checkBackoff(t *testing.T, c *Client, clock *testutil.Clock, s *stub, wait time.Duration) {
 	t.Helper()
 
 	if c.Backoff() != wait {
 		t.Errorf("backing off %s, want %s", c.Backoff(), wait)
 	}
 
-	clock.add(wait - time.Second)
+	clock.Add(wait - time.Second)
 
 	_, err := c.List(t.Context(), Navaids, testCountry)
 
@@ -346,7 +315,7 @@ func checkBackoff(t *testing.T, c *Client, clock *fakeClock, s *stub, wait time.
 		t.Errorf("requests %d while backing off, error %v", s.requests.Load(), err)
 	}
 
-	clock.add(time.Second)
+	clock.Add(time.Second)
 
 	_, _ = c.List(t.Context(), Navaids, testCountry)
 	if s.requests.Load() != want+1 {
@@ -519,7 +488,7 @@ func TestListResume(t *testing.T) {
 		{"too late", 0, resumeFor, "1,2,2,1,2,1,2"},
 	} {
 		fail.Store(tc.fails)
-		clock.add(tc.after)
+		clock.Add(tc.after)
 
 		items, err := c.List(t.Context(), Airports, testCountry)
 		if (err != nil) != (tc.fails > 0) || pagesAsked() != tc.pages ||
@@ -533,7 +502,7 @@ func TestListResume(t *testing.T) {
 
 	_, _ = c.List(t.Context(), Airports, testCountry)
 
-	clock.add(resumeFor)
+	clock.Add(resumeFor)
 
 	_, _ = c.List(t.Context(), Navaids, testCountry)
 

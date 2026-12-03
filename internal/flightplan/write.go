@@ -41,7 +41,7 @@ const (
 //
 // Levels are in feet, or flight levels with FlightLevel, reached by each
 // leg's start; a leg at r's level, or at none, is at the route's, "MSL".
-// LevelAtEnd isn't written, nor anything else of r. Parse reads it back.
+// LevelAtEnd isn't written, nor anything else of r. ParseRoutes reads it back.
 func Format(r *Route) []byte {
 	var b bytes.Buffer
 

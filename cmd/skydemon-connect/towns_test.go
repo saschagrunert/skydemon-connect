@@ -30,11 +30,10 @@ import (
 // listens there.
 const noGeoNames = "http://127.0.0.1:1"
 
-// metresNorth is m metres north in degrees.
-func metresNorth(m float64) float64 { return m / (6371008.8 * math.Pi / 180) }
-
 // metresEast is m metres east at lat in degrees.
-func metresEast(lat, m float64) float64 { return metresNorth(m) / math.Cos(lat*math.Pi/180) }
+func metresEast(lat, m float64) float64 {
+	return testutil.MetresNorth(m) / math.Cos(lat*math.Pi/180)
+}
 
 // writePlaces writes a places file of list in a folder of its own and
 // returns its path.
@@ -185,10 +184,12 @@ func TestTownNamerOff(t *testing.T) {
 func TestTownNamer(t *testing.T) {
 	t.Parallel()
 
+	north := testutil.MetresNorth
+
 	path := writePlaces(t, []places.Place{
-		{Name: "Mühlwiese an der Probe", Lat: 50.5 + metresNorth(190), Lon: 12.7, Country: "DE"},
-		{Name: "Niederprobe", Lat: 50.5 - metresNorth(2000), Lon: 12.7, Country: "DE"},
-		{Name: "Fernwalde", Lat: 50.8 + metresNorth(3600), Lon: 12.8, Country: "DE"},
+		{Name: "Mühlwiese an der Probe", Lat: 50.5 + north(190), Lon: 12.7, Country: "DE"},
+		{Name: "Niederprobe", Lat: 50.5 - north(2000), Lon: 12.7, Country: "DE"},
+		{Name: "Fernwalde", Lat: 50.8 + north(3600), Lon: 12.8, Country: "DE"},
 	})
 
 	l, out := testutil.Logger()
@@ -252,15 +253,17 @@ func talheim() route.Point {
 
 // bundledAustria is the bundled places about Almdorf and Talheim.
 func bundledAustria() []places.Place {
+	north := testutil.MetresNorth
+
 	return []places.Place{
 		{
 			Name:    "Bergau",
-			Lat:     almdorf().Lat + metresNorth(6600),
+			Lat:     almdorf().Lat + north(6600),
 			Lon:     almdorf().Lon,
 			Country: "AT",
 		},
 		{
-			Name: "Großgemeinde", Lat: talheim().Lat + metresNorth(102), Lon: talheim().Lon,
+			Name: "Großgemeinde", Lat: talheim().Lat + north(102), Lon: talheim().Lon,
 			Country: "AT", Kind: places.KindLocalSeat,
 		},
 	}
@@ -271,23 +274,19 @@ func bundledAustria() []places.Place {
 func austriaZip(t *testing.T) []byte {
 	t.Helper()
 
+	north := testutil.MetresNorth
+	almdorf, talheim := almdorf(), talheim()
+
 	return countryZip(
 		t,
 		"AT",
-		geoNamesLine("Bergau", "P", "PPL", "AT", almdorf().Lat+metresNorth(6600), almdorf().Lon),
-		geoNamesLine("Almdorf", "P", "PPL", "AT", almdorf().Lat-metresNorth(496), almdorf().Lon),
-		geoNamesLine(
-			"Großgemeinde",
-			"P",
-			"PPLA3",
-			"AT",
-			talheim().Lat+metresNorth(102),
-			talheim().Lon,
-		),
+		geoNamesLine("Bergau", "P", "PPL", "AT", almdorf.Lat+north(6600), almdorf.Lon),
+		geoNamesLine("Almdorf", "P", "PPL", "AT", almdorf.Lat-north(496), almdorf.Lon),
+		geoNamesLine("Großgemeinde", "P", "PPLA3", "AT", talheim.Lat+north(102), talheim.Lon),
 		geoNamesLine("Talheim im Tale", "P", "PPL", "AT",
-			talheim().Lat, talheim().Lon-metresEast(talheim().Lat, 60)),
-		geoNamesLine("Hoher Testkogel", "T", "PK", "AT", talheim().Lat, talheim().Lon),
-		geoNamesLine("Alttalheim", "P", "PPLH", "AT", talheim().Lat+metresNorth(10), talheim().Lon),
+			talheim.Lat, talheim.Lon-metresEast(talheim.Lat, 60)),
+		geoNamesLine("Hoher Testkogel", "T", "PK", "AT", talheim.Lat, talheim.Lon),
+		geoNamesLine("Alttalheim", "P", "PPLH", "AT", talheim.Lat+north(10), talheim.Lon),
 	)
 }
 
@@ -369,12 +368,14 @@ func TestTownNamesLater(t *testing.T) {
 func TestTownNamesRoute(t *testing.T) {
 	t.Parallel()
 
+	north := testutil.MetresNorth
+
 	// The Plauen - Zwickau route's first town is at 50.621667, 12.303333.
 	lat, lon := 50.621667, 12.303333
 	path := writePlaces(t, []places.Place{
 		{
 			Name:    "Großstadt",
-			Lat:     lat + metresNorth(100),
+			Lat:     lat + north(100),
 			Lon:     lon,
 			Country: "DE",
 			Kind:    places.KindLocalSeat,
@@ -383,8 +384,8 @@ func TestTownNamesRoute(t *testing.T) {
 	srv, _ := geoNamesServer(t, map[string][]byte{"/DE.zip": countryZip(
 		t,
 		"DE",
-		geoNamesLine("Großstadt", "P", "PPLA4", "DE", lat+metresNorth(100), lon),
-		geoNamesLine("Kleindorf", "P", "PPL", "DE", lat-metresNorth(40), lon),
+		geoNamesLine("Großstadt", "P", "PPLA4", "DE", lat+north(100), lon),
+		geoNamesLine("Kleindorf", "P", "PPL", "DE", lat-north(40), lon),
 	)})
 
 	routes, cache := t.TempDir(), t.TempDir()

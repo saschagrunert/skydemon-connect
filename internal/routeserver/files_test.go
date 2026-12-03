@@ -228,12 +228,9 @@ func answered(t *testing.T, what string, answer <-chan *httptest.ResponseRecorde
 func waitLog(t *testing.T, out *testutil.Buffer, want string) {
 	t.Helper()
 
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(out.String(), want); {
-		if time.Now().After(deadline) {
-			t.Fatalf("log without %q:\n%s", want, out)
-		}
-
-		time.Sleep(10 * time.Millisecond)
+	logged := func() bool { return strings.Contains(out.String(), want) }
+	if !testutil.WaitFor(10*time.Second, logged) {
+		t.Fatalf("log without %q:\n%s", want, out)
 	}
 }
 
@@ -244,55 +241,54 @@ func waitLog(t *testing.T, out *testutil.Buffer, want string) {
 func TestReadHangs(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	now := time.Now()
-	copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		now := time.Now()
+		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
 
-	h := newHanger()
-	l, out := testutil.Logger()
-	s := routeserver.New(dir, plugin, l)
-	routeserver.SetLookTimes(s, 100*time.Millisecond, 100*time.Millisecond, 200*time.Millisecond)
-	s.SetLocalNamer(h.namer())
+		h := newHanger()
+		l, out := testutil.Logger()
+		s := routeserver.New(dir, plugin, l)
+		ms := time.Millisecond
+		routeserver.SetLookTimes(s, 100*ms, 100*ms, 200*ms)
+		s.SetLocalNamer(h.namer())
 
-	before := answered(t, "before", askAsync(t, s))
+		before := answered(t, "before", askAsync(t, s))
 
-	h.armed.Store(true)
+		h.armed.Store(true)
 
-	padova := copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", now)
-	first := askAsync(t, s)
+		padova := copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", now)
+		first := askAsync(t, s)
 
-	<-h.hung
+		<-h.hung
 
-	if got := answered(t, "the request reading", first); got.ID != before.ID {
-		t.Errorf("the request reading: %+v", got)
-	}
-
-	if got := answered(t, "another request", askAsync(t, s)); got.ID != before.ID {
-		t.Errorf("another request: %+v", got)
-	}
-
-	waitLog(t, out, "route: still reading the files of the local names of "+padova+" after ")
-
-	h.let()
-
-	for deadline := time.Now().Add(10 * time.Second); ; {
-		got := answered(t, "after the read", askAsync(t, s))
-		if got.Name == "Padova - TrevisoS.Angelo" {
-			break
+		if got := answered(t, "the request reading", first); got.ID != before.ID {
+			t.Errorf("the request reading: %+v", got)
 		}
 
-		if time.Now().After(deadline) {
+		if got := answered(t, "another request", askAsync(t, s)); got.ID != before.ID {
+			t.Errorf("another request: %+v", got)
+		}
+
+		waitLog(t, out, "route: still reading the files of the local names of "+padova+" after ")
+
+		h.let()
+
+		var got route.Route
+		if !testutil.WaitFor(10*time.Second, func() bool {
+			got = answered(t, "after the read", askAsync(t, s))
+
+			return got.Name == "Padova - TrevisoS.Angelo"
+		}) {
 			t.Fatalf("after the read: %+v", got)
 		}
 
-		time.Sleep(10 * time.Millisecond)
-	}
+		waitLog(t, out, "route: reading the files of the local names of "+padova+" ended after ")
 
-	waitLog(t, out, "route: reading the files of the local names of "+padova+" ended after ")
-
-	if n := strings.Count(out.String(), "still reading"); n != 1 {
-		t.Errorf("logged %d times:\n%s", n, out)
-	}
+		if n := strings.Count(out.String(), "still reading"); n != 1 {
+			t.Errorf("logged %d times:\n%s", n, out)
+		}
+	})
 }
 
 // A request that comes while a look runs waits for it, and then looks
@@ -301,42 +297,44 @@ func TestReadHangs(t *testing.T) {
 func TestLookWaitsForRunning(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	now := time.Now()
-	copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		now := time.Now()
+		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
 
-	h := newHanger()
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	routeserver.SetLookTimes(s, 5*time.Second, 5*time.Second, time.Minute)
-	s.SetLocalNamer(h.namer())
+		h := newHanger()
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+		routeserver.SetLookTimes(s, 5*time.Second, 5*time.Second, time.Minute)
+		s.SetLocalNamer(h.namer())
 
-	answered(t, "before", askAsync(t, s))
+		answered(t, "before", askAsync(t, s))
 
-	h.armed.Store(true)
-	copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", now.Add(-30*time.Minute))
+		h.armed.Store(true)
+		copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", now.Add(-30*time.Minute))
 
-	first := askAsync(t, s)
+		first := askAsync(t, s)
 
-	<-h.hung
+		<-h.hung
 
-	copyRoute(t, dir, "Kamenz - Rothenburg.flightplan", now)
+		copyRoute(t, dir, "Kamenz - Rothenburg.flightplan", now)
 
-	second := askAsync(t, s)
+		second := askAsync(t, s)
 
-	// For the second request to wait for the look running.
-	time.Sleep(200 * time.Millisecond)
-	h.let()
+		// The second request waits for the look running.
+		synctest.Wait()
+		h.let()
 
-	// The first may itself have waited for a look started before it, and
-	// then gets the route saved meanwhile: never one older than Padova.
-	if got := answered(t, "the first", first); got.Name != "Padova - TrevisoS.Angelo" &&
-		got.Name != "Kamenz - Rothenburg" {
-		t.Errorf("the first: %+v", got)
-	}
+		// The first may itself have waited for a look started before it, and
+		// then gets the route saved meanwhile: never one older than Padova.
+		if got := answered(t, "the first", first); got.Name != "Padova - TrevisoS.Angelo" &&
+			got.Name != "Kamenz - Rothenburg" {
+			t.Errorf("the first: %+v", got)
+		}
 
-	if got := answered(t, "the second", second); got.Name != "Kamenz - Rothenburg" {
-		t.Errorf("the second: %+v", got)
-	}
+		if got := answered(t, "the second", second); got.Name != "Kamenz - Rothenburg" {
+			t.Errorf("the second: %+v", got)
+		}
+	})
 }
 
 // Until a look ended, requests wait for one longer, firstLookFor, as
@@ -344,64 +342,56 @@ func TestLookWaitsForRunning(t *testing.T) {
 func TestFirstLook(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	now := time.Now()
-	copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		now := time.Now()
+		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(-time.Hour))
 
-	h := newHanger()
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	routeserver.SetLookTimes(s, 50*time.Millisecond, time.Second, time.Minute)
-	s.SetLocalNamer(h.namer())
-	h.armed.Store(true)
+		h := newHanger()
+		s := routeserver.New(dir, plugin, testutil.Log(t))
+		routeserver.SetLookTimes(s, 50*time.Millisecond, time.Second, time.Minute)
+		s.SetLocalNamer(h.namer())
+		h.armed.Store(true)
 
-	start := time.Now()
-	rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
-
-	if took := time.Since(start); took < time.Second || rec.Code != http.StatusNotFound ||
-		reason(t, rec) != "" {
-		t.Errorf("first: after %s, status %d: %s", took, rec.Code, rec.Body)
-	}
-
-	<-h.hung
-	h.let()
-
-	for deadline := time.Now().Add(10 * time.Second); ; {
+		start := time.Now()
 		rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
-		if rec.Code == http.StatusOK {
-			break
+
+		if took := time.Since(start); took < time.Second || rec.Code != http.StatusNotFound ||
+			reason(t, rec) != "" {
+			t.Errorf("first: after %s, status %d: %s", took, rec.Code, rec.Body)
 		}
 
-		if time.Now().After(deadline) {
+		<-h.hung
+		h.let()
+
+		if !testutil.WaitFor(10*time.Second, func() bool {
+			rec = get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+
+			return rec.Code == http.StatusOK
+		}) {
 			t.Fatalf("after the first look: status %d: %s", rec.Code, rec.Body)
 		}
 
-		time.Sleep(10 * time.Millisecond)
-	}
+		h.armed.Store(true)
+		copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", now)
 
-	h.armed.Store(true)
-	copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", now)
-
-	start = time.Now()
-	got := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
-
-	if took := time.Since(start); took >= time.Second || got.Name != "LeipzigHalle - Holzdorf" {
-		t.Errorf("later: after %s, %+v", took, got)
-	}
-
-	<-h.hung
-	h.let()
-
-	// The look ended, before the test does.
-	for deadline := time.Now().Add(10 * time.Second); ; {
+		start = time.Now()
 		got := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
-		if got.Name == "Padova - TrevisoS.Angelo" {
-			break
+
+		if took := time.Since(start); took >= time.Second || got.Name != "LeipzigHalle - Holzdorf" {
+			t.Errorf("later: after %s, %+v", took, got)
 		}
 
-		if time.Now().After(deadline) {
+		<-h.hung
+		h.let()
+
+		// The look ended, before the test does.
+		if !testutil.WaitFor(10*time.Second, func() bool {
+			got = decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
+
+			return got.Name == "Padova - TrevisoS.Angelo"
+		}) {
 			t.Fatalf("after the later look: %+v", got)
 		}
-
-		time.Sleep(10 * time.Millisecond)
-	}
+	})
 }

@@ -420,9 +420,9 @@ func TestRunTrayWith(t *testing.T) {
 		return nil
 	}))
 
-	got := readFile(t, dir, logfile.Name)
+	got := testutil.ReadFile(t, dir, logfile.Name)
 	if code != 0 || !strings.Contains(notice, logfile.Crash) ||
-		!strings.Contains(readFile(t, dir, logfile.Crash), "panic: boom") ||
+		!strings.Contains(testutil.ReadFile(t, dir, logfile.Crash), "panic: boom") ||
 		!strings.Contains(got, "startup: this copy runs as administrator") ||
 		!strings.HasSuffix(got, " "+logfile.ByeLine+"\n") {
 		t.Errorf("code %d, notice %q, log:\n%s", code, notice, got)
@@ -482,7 +482,7 @@ func TestRunTrayHandsOver(t *testing.T) {
 
 		if code != 0 || len(started) != want || released != (want == 1) ||
 			(want == 1 && !slices.Equal(started[0], []string{"-auto", "-no-route"})) ||
-			!strings.HasSuffix(readFile(t, dir, logFile), " "+logfile.ByeLine+"\n") {
+			!strings.HasSuffix(testutil.ReadFile(t, dir, logFile), " "+logfile.ByeLine+"\n") {
 			t.Errorf("%v: code %d, started %q, released %v", next, code, started, released)
 		}
 	}
@@ -539,7 +539,7 @@ func TestRunTrayHandBackFails(t *testing.T) {
 		}
 
 		if retaken {
-			got := readFile(t, dir, logfile.Name)
+			got := testutil.ReadFile(t, dir, logfile.Name)
 			if !strings.Contains(got, "the old version didn't start, so this copy goes on: "+
 				errSim.Error()) || !strings.HasSuffix(got, " "+logfile.ByeLine+"\n") {
 				t.Errorf("log:\n%s", got)
@@ -577,8 +577,8 @@ func TestRunTrayGivesWay(t *testing.T) {
 
 	code := runTrayWith(flags(t, "-auto"), exe, env)
 
-	if code != 0 || readFile(t, dir, logfile.Name) != "the installer's\n" ||
-		readFile(t, dir, logfile.Previous) != "" ||
+	if code != 0 || testutil.ReadFile(t, dir, logfile.Name) != "the installer's\n" ||
+		testutil.ReadFile(t, dir, logfile.Previous) != "" ||
 		!strings.Contains(readOwnLog(t, dir), "process 42 installs v1.1.0 right now") {
 		t.Errorf("code %d", code)
 	}
@@ -616,8 +616,8 @@ func TestRunTrayClosesLog(t *testing.T) {
 	code := runTrayWith(c, exe, env)
 
 	if code != 0 || moved != nil ||
-		!strings.Contains(readFile(t, dir, logfile.Previous), "none to install now") {
-		t.Errorf("code %d, moved: %v\n%s", code, moved, readFile(t, dir, logfile.Previous))
+		!strings.Contains(testutil.ReadFile(t, dir, logfile.Previous), "none to install now") {
+		t.Errorf("code %d, moved: %v\n%s", code, moved, testutil.ReadFile(t, dir, logfile.Previous))
 	}
 }
 
@@ -659,12 +659,14 @@ func TestRunTraySessionEnd(t *testing.T) {
 	code := runTrayWith(c, exe, testTray(t, dir, func(o *tray.Options) error {
 		o.SessionEnd()
 
-		noted = strings.Contains(readFile(t, dir, logfile.Name), " "+logfile.SessionEndLine+"\n")
+		logged := testutil.ReadFile(t, dir, logfile.Name)
+		noted = strings.Contains(logged, " "+logfile.SessionEndLine+"\n")
 
 		return nil
 	}))
 
-	if code != 0 || !noted || logfile.Crashed([]byte(readFile(t, dir, logfile.Name))) {
-		t.Errorf("code %d, noted %v\n%s", code, noted, readFile(t, dir, logfile.Name))
+	logged := testutil.ReadFile(t, dir, logfile.Name)
+	if code != 0 || !noted || logfile.Crashed([]byte(logged)) {
+		t.Errorf("code %d, noted %v\n%s", code, noted, logged)
 	}
 }

@@ -4,48 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
-
-// clock is a test's time, which sleeping moves on.
-type clock struct {
-	mu     sync.Mutex
-	t      time.Time
-	slept  []time.Duration
-	failed error
-}
-
-func (c *clock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	return c.t
-}
-
-func (c *clock) sleep(_ context.Context, d time.Duration) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.failed != nil {
-		return c.failed
-	}
-
-	c.slept = append(c.slept, d)
-	c.t = c.t.Add(d)
-
-	return nil
-}
-
-func (c *clock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.t = c.t.Add(d)
-}
 
 var errTest = errors.New("status 429")
 
@@ -54,8 +18,8 @@ var errTest = errors.New("status 429")
 func TestGate(t *testing.T) {
 	t.Parallel()
 
-	clk := &clock{t: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
-	gate := throttle.NewGate(time.Second, clk.now, clk.sleep)
+	clk := testutil.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
+	gate := throttle.NewGate(time.Second, clk.Now, clk.Sleep)
 
 	for range 2 {
 		err := gate.Wait(t.Context())
@@ -64,20 +28,20 @@ func TestGate(t *testing.T) {
 		}
 	}
 
-	clk.add(300 * time.Millisecond)
+	clk.Add(300 * time.Millisecond)
 
 	err := gate.Wait(t.Context())
-	if err != nil || len(clk.slept) != 2 || clk.slept[0] != time.Second ||
-		clk.slept[1] != 700*time.Millisecond {
-		t.Errorf("slept %v, %v", clk.slept, err)
+	if err != nil || len(clk.Slept()) != 2 || clk.Slept()[0] != time.Second ||
+		clk.Slept()[1] != 700*time.Millisecond {
+		t.Errorf("slept %v, %v", clk.Slept(), err)
 	}
 
 	// Long after the last, at once.
-	clk.add(time.Hour)
+	clk.Add(time.Hour)
 
 	err = gate.Wait(t.Context())
-	if err != nil || len(clk.slept) != 2 {
-		t.Errorf("slept %v, %v", clk.slept, err)
+	if err != nil || len(clk.Slept()) != 2 {
+		t.Errorf("slept %v, %v", clk.Slept(), err)
 	}
 
 	if gate.Err() != nil || gate.Remaining() != 0 {
@@ -85,13 +49,13 @@ func TestGate(t *testing.T) {
 	}
 
 	gate.BackOff(time.Hour, errTest)
-	clk.add(time.Minute)
+	clk.Add(time.Minute)
 
 	if !errors.Is(gate.Err(), errTest) || gate.Remaining() != 59*time.Minute {
 		t.Errorf("not backing off: %v, %s", gate.Err(), gate.Remaining())
 	}
 
-	clk.add(time.Hour)
+	clk.Add(time.Hour)
 
 	if gate.Err() != nil || gate.Remaining() != 0 {
 		t.Errorf("still backing off: %v, %s", gate.Err(), gate.Remaining())
@@ -103,7 +67,7 @@ func TestGate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	clk.failed = context.Canceled
+	clk.Fail(context.Canceled)
 
 	err = gate.Wait(t.Context())
 	if !errors.Is(err, context.Canceled) {

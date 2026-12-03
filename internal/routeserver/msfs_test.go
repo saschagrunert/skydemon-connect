@@ -2,7 +2,6 @@ package routeserver_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"log"
 	"os"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -39,19 +37,7 @@ func TestMSFSPlan(t *testing.T) {
 	}
 
 	copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
-	s.SetNamer(&route.Namer{
-		Names: func(_, _ context.Context, _ []route.Point) ([]route.Name, time.Duration) {
-			t.Error("named, not kept")
-
-			return nil, 0
-		},
-		Kept: func(points []route.Point) []route.Name {
-			names := bonnNames(len(points))
-			names[0].Code = "EDKA"
-
-			return names
-		},
-	})
+	s.SetNamer(keptBonnNamer(t))
 
 	plan, err := s.MSFSPlan()
 	if err != nil {

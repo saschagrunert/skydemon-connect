@@ -37,24 +37,25 @@ func parseFile(t *testing.T, name string) flightplan.Route {
 
 	defer func() { _ = f.Close() }()
 
-	r, err := flightplan.Parse(f)
+	r, _, err := flightplan.ParseRoutes(f, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return r
+	return r[0]
 }
 
 func parse(t *testing.T, aircraft, route string) flightplan.Route {
 	t.Helper()
 
-	r, err := flightplan.Parse(strings.NewReader(
-		`<DivelementsFlightPlanner>` + aircraft + route + `</DivelementsFlightPlanner>`))
+	doc := `<DivelementsFlightPlanner>` + aircraft + route + `</DivelementsFlightPlanner>`
+
+	r, _, err := flightplan.ParseRoutes(strings.NewReader(doc), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return r
+	return r[0]
 }
 
 func newPlan(t *testing.T, r *flightplan.Route, a []position.Airport, at time.Time) vatsim.Plan {

@@ -23,10 +23,12 @@ func TestLoadedAsRead(t *testing.T) {
 
 	defer func() { _ = f.Close() }()
 
-	plan, err := flightplan.Parse(f)
+	plans, _, err := flightplan.ParseRoutes(f, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	plan := plans[0]
 
 	if plan.Performance == nil || len(plan.Performance.Entries) == 0 {
 		t.Fatalf("no performance: %+v", plan)

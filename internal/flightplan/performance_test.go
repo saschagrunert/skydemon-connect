@@ -33,7 +33,7 @@ func TestParseEquipment(t *testing.T) {
 		level string
 		fl    bool
 	}{{"FL55", true}, {"fl75", true}, {"FL", false}, {"5500", false}, {"MSL", false}} {
-		r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+		r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` +
 			`<PrimaryRoute Start="N450000.00 E0110000.00" Level="` + tc.level + `">` +
 			`<RhumbLineRoute To="N451000.00 E0110000.00" /></PrimaryRoute></DivelementsFlightPlanner>`))
 		if err != nil {
@@ -92,7 +92,7 @@ func TestPlannedLevelAndFuel(t *testing.T) {
 
 	// At MSL, with flight levels for the legs: the highest leg's, a flight
 	// level as it was given.
-	r, err := flightplan.Parse(strings.NewReader(`<DivelementsFlightPlanner>` +
+	r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` +
 		`<PrimaryRoute Start="N450000.00 E0110000.00" Level="MSL" Rules="Ifr">` +
 		`<RhumbLineRoute To="N451000.00 E0110000.00" Level="4500" />` +
 		`<RhumbLineRoute To="N452000.00 E0110000.00" Level="FL65" />` +

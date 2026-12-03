@@ -323,10 +323,10 @@ func Started(dir, self string) (*Journal, Outcome, error) {
 	return j, out, err
 }
 
-// Tidy deletes the old files of j, confirmed, in dir, see Cleanup, trying
+// Tidy deletes the old files of j, confirmed, in dir, see cleanup, trying
 // again every CleanupEvery, as the old copy runs for a moment still,
 // until ctx is done, as an update is installed, and then notes that the
-// update is done, see Finish. It returns why files are left.
+// update is done, see finish. It returns why files are left.
 func Tidy(ctx context.Context, dir string, j *Journal) error {
 	return tidy(ctx, dir, j, osOps())
 }
