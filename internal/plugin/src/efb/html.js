@@ -545,10 +545,16 @@
         '</td><td class="sdc-dim">' +
         (plan.fuel
           ? "into " +
-            plan.fuel.tanks.filter((t) => t.gallons > 0).length +
+            plan.fuel.tanks.filter((t) => t.gallons >= TINY_GAL).length +
             " of " +
             plan.fuel.tanks.length +
-            (plan.fuel.tanks.length === 1 ? " tank" : " tanks")
+            (plan.fuel.tanks.length === 1 ? " tank" : " tanks") +
+            (plan.fuel.unmatched.length === 0
+              ? ""
+              : plan.fuel.unnamed
+                ? " by total: the sim doesn't name its tanks"
+                : " by total: no sim tanks for " +
+                  plan.fuel.unmatched.map(escapeHtml).join(", "))
           : "no tanks found") +
         "</td></tr>";
       // At the cruise burn, without what taxiing takes.
@@ -567,6 +573,9 @@
               " taxi fuel"
             : "") +
           "</td></tr>";
+      }
+      for (const l of (plan.fuel && plan.fuel.byName) || []) {
+        rows += fuelLoadRow(l, plan.fuel);
       }
     }
     for (const l of loads.filter((x) => !x.fuel)) {
@@ -597,6 +606,55 @@
       '<div class="sdc-head">Fuel and payload</div>' +
       (rows !== "" ? '<table class="sdc-loads">' + rows + "</table>" : "") +
       differencesHtml(differences)
+    );
+  }
+
+  /**
+   * A row of loadsHtml of a fuel load that went by name, l of fuel's
+   * byName, see fuelByName: its amount, the tanks it went into, and what
+   * they didn't hold, see overText, in the route's unit.
+   */
+  function fuelLoadRow(l, fuel) {
+    return (
+      "<tr><td>" +
+      escapeHtml(l.name) +
+      "</td><td>" +
+      withFuelUnit(amountText(l.amount), fuel.unit, []) +
+      '</td><td class="sdc-dim">' +
+      (l.tanks.length > 0
+        ? "→ " + l.tanks.map((t) => escapeHtml(tankName(t))).join(", ")
+        : "no such tank") +
+      overText(l, fuel) +
+      "</td></tr>"
+    );
+  }
+
+  /**
+   * What of a fuel load l of fuel's byName its tanks didn't hold, see
+   * fuelByName, as fuelLoadRow says it: "" without; where it went into
+   * the other tanks, and what none had room for, which isn't loaded.
+   */
+  function overText(l, fuel) {
+    if (!(l.over > FUEL_TOLERANCE_GAL)) {
+      return "";
+    }
+    const amount = (gallons) =>
+      fuelText(gallons, fuel.unit, fuel.lbsPerGallon, false);
+    const lost = l.over - l.spilled;
+    const head = "; " + amount(l.over) + " more than they hold";
+    if (!(lost > FUEL_TOLERANCE_GAL)) {
+      return head + " into the other tanks";
+    }
+    if (!(l.spilled > FUEL_TOLERANCE_GAL)) {
+      return head + ", not loaded: no other tank has room";
+    }
+    return (
+      head +
+      ", " +
+      amount(l.spilled) +
+      " into the other tanks, " +
+      amount(lost) +
+      " not loaded: no tank has room"
     );
   }
 

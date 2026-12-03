@@ -505,6 +505,40 @@ func TestParseLoads(t *testing.T) {
 	}
 }
 
+// Each tank's fuel is its loading point's own, in the profile's order
+// among the seats: the route's PlannedFuel, the first tank's only, isn't
+// the fuel planned.
+func TestParseLoadsEachTank(t *testing.T) {
+	t.Parallel()
+
+	r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` +
+		`<Aircraft Name="X"><LoadingPoints>` +
+		`<FuelLoadingPoint Name="Main Tanks" Capacity="302.83" Unusable="22.71" />` +
+		`<LoadingPoint Name="Pilot" /><LoadingPoint Name="Copilot" />` +
+		`<FuelLoadingPoint Name="Tip Tanks" Capacity="113.56" />` +
+		`<LoadingPoint Name="Baggage" /></LoadingPoints></Aircraft>` +
+		`<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome" PlannedFuel="264.980000">` +
+		`<RhumbLineRoute To="N451000.00 E0110000.00" ToType="Aerodrome" />` +
+		`<WeightBalance><LoadingPoint Name="Main Tanks" Weight="264.98" />` +
+		`<LoadingPoint Name="Pilot" Weight="80" /><LoadingPoint Name="Copilot" Weight="70" />` +
+		`<LoadingPoint Name="Tip Tanks" Weight="68.14" /><LoadingPoint Name="Baggage" Weight="10" />` +
+		`</WeightBalance></PrimaryRoute></DivelementsFlightPlanner>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []route.Load{
+		{Name: "Main Tanks", Fuel: true, Amount: 264.98},
+		{Name: "Pilot", Fuel: false, Amount: 80},
+		{Name: "Copilot", Fuel: false, Amount: 70},
+		{Name: "Tip Tanks", Fuel: true, Amount: 68.14},
+		{Name: "Baggage", Fuel: false, Amount: 10},
+	}
+	if !slices.Equal(r.Loads, want) || !near(r.Fuel(), 333.12) {
+		t.Errorf("loads %+v, fuel %v", r.Loads, r.Fuel())
+	}
+}
+
 // The aircraft's masses and fuel capacity come with it, for the EFB app's
 // check against the sim's: the envelope's highest mass only of an envelope
 // known to hold its masses so, the unusable fuel no more than a tank holds,

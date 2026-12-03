@@ -587,6 +587,51 @@ test("loadPlan: an aircraft made of the sim's loads back onto the stations it wa
   );
 });
 
+test("loadPlan: an aircraft made of the sim's loads back into the tanks it was made of", () => {
+  const GAL = 3.785411784;
+  /** loadPlan's tanks, to a tenth, of gallons in the made one's tanks. */
+  const loaded = (values, gallons) => {
+    const { simAircraft, loadPlan } = app(Object.assign({}, values));
+    const made = simAircraft();
+    const plan = plain(
+      loadPlan({
+        fuelUnit: "L",
+        loads: made.tanks
+          .map((t, i) => ({
+            name: t.name,
+            fuel: true,
+            amount: gallons[i] * GAL,
+          }))
+          .concat(
+            made.stations.map((s) => ({
+              name: s.name,
+              fuel: false,
+              amount: 70,
+            })),
+          ),
+      }),
+    );
+    assert.deepEqual(plan.fuel.unmatched, []);
+    assert.equal(plan.stations.length, made.stations.length);
+    return plan.fuel.tanks.map((t) => Math.round(t.gallons * 10) / 10);
+  };
+  // Each tank its own, not the mains' fuel spread over both.
+  assert.deepEqual(loaded(TRAINER, [20, 10, 5]), [20, 10, 5]);
+  // "Center tank" is the center only, not its kind's, Center2 too.
+  assert.deepEqual(
+    loaded(
+      {
+        "FUEL TANK LEFT MAIN CAPACITY": 20,
+        "FUEL TANK RIGHT MAIN CAPACITY": 20,
+        "FUEL TANK CENTER CAPACITY": 10,
+        "FUEL TANK CENTER2 CAPACITY": 10,
+      },
+      [5, 5, 8, 2],
+    ),
+    [5, 5, 8, 2],
+  );
+});
+
 test("loadPlan: SkyDemon's own aircraft load as before, by kind and row", () => {
   const da40 = [
     ["Pilot", 80],
