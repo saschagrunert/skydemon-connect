@@ -15,9 +15,12 @@ sentences. The track is the ground track, including wind drift; all
 directions are true. Once a second it asks MSFS for the aircraft and
 helicopters within 30 NM and sends up to 50 of them as `XTRAFFIC`,
 ranked as in the [reference](reference.md#traffic), leaving out your own
-and those labelled `AS-GEN`. The plugin is plain JavaScript using the
-avionics' own flight planning code, in a folder per avionics; it lives
-in `internal/plugin/package` and is built into the exe.
+and those labelled `AS-GEN`. The route plugin is one plain JavaScript
+file, `html_ui/SkyDemonConnect/route-plugin.js`, using the avionics' own
+flight planning code; `html_ui/Plugins/skydemon-connect.xml` registers
+it for each avionics it supports. `go generate` makes it and the EFB app
+of the fragments in `internal/plugin/src`, into `internal/plugin/package`,
+which is built into the exe.
 
 ## Packages
 
@@ -102,8 +105,11 @@ gives the same exe everywhere; CI installs that one, which
 | `make verify-format` | checks the Markdown, YAML, JSON and JavaScript with Prettier      | podman                                                                           |
 | `make verify-js`     | runs `verify-format`, `lint-js` and `typecheck-js` at once        | podman                                                                           |
 | `make format`        | formats them                                                      | podman                                                                           |
+| `make verify-tidy`   | checks go.mod and tools/go.mod are tidy and pin the same Go       | Go                                                                               |
+| `make govulncheck`   | checks the release build and its tools for known vulnerabilities  | Go                                                                               |
 | `make demo`          | flies the demo circle in a console, without MSFS                  | Go                                                                               |
 | `make bundle`        | builds the release zip, with `SimConnect.dll` and `places.bin.gz` | curl, unzip and `msiextract` from msitools                                       |
+| `make places`        | builds only `places.bin.gz`, the towns, of GeoNames' cities500    | curl                                                                             |
 
 Where podman is needed, `CONTAINER_RUNTIME=docker` uses docker instead.
 ESLint follows `eslint.config.mjs`. `make bundle` downloads the 650 MB

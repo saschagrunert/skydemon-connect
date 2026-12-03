@@ -50,8 +50,9 @@ Windows-only code.
 - Keep a change to one topic, with tests for what it changes.
 - Match the code around it: short comments that say why, doc comments on
   identifiers, table tests.
-- The route plugin and the EFB app in `internal/plugin/package` are plain
-  browser JavaScript, without a build step or npm packages.
+- The route plugin and the EFB app are plain browser JavaScript, without
+  npm packages; edit their fragments in `internal/plugin/src`, not the
+  scripts in `internal/plugin/package`.
 - Update [README.md](README.md) and the pages in [docs](docs) where the
   change makes them wrong.
 - Commits follow the existing style, see `git log`: a short subject in the

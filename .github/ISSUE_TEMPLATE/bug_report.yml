@@ -12,10 +12,22 @@ body:
     attributes:
       label: SkyDemonConnect version
       description: >
-        The first line of the tray menu, e.g. v0.3.2, or the zip's name if
+        The first line of the tray menu, e.g. v0.7.0, or the zip's name if
         it doesn't start.
     validations:
       required: true
+  - type: dropdown
+    id: updates
+    attributes:
+      label: Updates
+      description: What Updates in the tray menu is set to.
+      options:
+        - Releases
+        - "Unstable: each build of main"
+        - "Off"
+        - Don't know
+    validations:
+      required: false
   - type: textarea
     id: what
     attributes:
@@ -74,6 +86,13 @@ body:
         - SkyDemon on the same PC
         - iPad or iPhone
         - Android tablet or phone
+  - type: input
+    id: skydemon
+    attributes:
+      label: SkyDemon version
+      description: >
+        The version of the SkyDemon app on each device involved, e.g. on
+        the PC and an iPad, if you know it.
   - type: textarea
     id: options
     attributes:

@@ -121,15 +121,22 @@ log at all; a copy you start yourself shows a box.
 **Start with MSFS** adds the exe to MSFS's `exe.xml` (Microsoft Store and
 Steam), so that MSFS starts it and it quits with MSFS. The entry has
 `-auto` alone: MSFS's copy reads the [settings](#settings) like any
-other. The options this copy was started with that differ from the
-defaults and that the settings can hold, e.g. `-udp`, are saved as
-settings first, and so are those of an entry an older version wrote,
-e.g. `-auto -udp=…`, but for those the settings have already; the
-balloon names them. Options of such an entry that can't be read, e.g.
-`-udp` without its value, with which MSFS couldn't start it anyway, are
-dropped, and the balloon and the log name them. `-auto`, `-console`,
-`-demo`, `-demo-lat`, `-demo-lon`, `-test-traffic`, `-quiet`, `-version`
-and `-finish-update` only make sense for one start, and are neither.
+other. Your options are kept as settings instead, and the balloon names
+the ones it saved, left out or dropped:
+
+- Options this copy was started with, e.g. `-udp`, are saved as
+  settings first, where they differ from the defaults and the settings
+  can hold them.
+- So are the options of an entry an older version wrote, e.g.
+  `-auto -udp=…`. Where the settings have another value for one, that
+  option is left out, and the balloon names it.
+- Options of such an entry that can't be read, e.g. `-udp` without its
+  value, are dropped: MSFS couldn't start it with them anyway. The
+  balloon and the log name them.
+
+`-auto`, `-console`, `-demo`, `-demo-lat`, `-demo-lon`, `-test-traffic`,
+`-quiet`, `-version` and `-finish-update` only make sense for one start,
+and are neither saved nor named as dropped.
 
 The original `exe.xml` is backed up once to
 `exe.xml.bak-skydemonconnect`, and the file as it was before the latest
@@ -177,11 +184,12 @@ That keeps you, the Administrators group and SYSTEM, and removes the
 rest. A copy you start yourself, not as administrator, loads it from any
 folder.
 
-What a copy run as administrator opens, the browser for **File on
-VATSIM…** and **Plan in SimBrief…**, the log and the settings file, it
-hands to Explorer, so that they open without administrator rights; not
-when it runs as another account than the one signed in, see below,
-whose files that one may not read: they open as that other account.
+A copy run as administrator hands what it opens to Explorer, so that it
+opens without administrator rights: the browser for **File on VATSIM…**
+and **Plan in SimBrief…**, the log and the settings file. One exception:
+when it runs as another account than the one signed in (see below),
+these open as that other account, as the account signed in may not be
+allowed to read its files.
 
 If MSFS runs as administrator with another account's password, as on a
 PC where your own account isn't an administrator, that account is the
@@ -281,12 +289,13 @@ flight:
   puts the old version back; a start that ends on an error it shows, e.g.
   a port in use, doesn't count, unless five did.
 
-One not installed as SkyDemonConnect quits, e.g. as MSFS still runs or
-Windows shuts down, stays downloaded: if the check after the next start
-finds that same version, with the same `SHA256SUMS`, it is checked
-anew and installed as above, without downloading it again. If the check
-finds another version, or none newer, e.g. as the release was
-withdrawn, the download kept goes and is never installed.
+If SkyDemonConnect quits before it could install an update, e.g. as MSFS
+still runs or Windows shuts down, the download is kept. If the check
+after the next start finds that same version, with the same
+`SHA256SUMS`, the download is checked again and installed as above,
+without downloading it again. If the check finds another version, or
+none newer, e.g. as the release was withdrawn, the kept download is
+deleted and never installed.
 
 The new version updates the
 [plugin](routes.md#plugin-updates-and-turning-routes-off) in MSFS's
@@ -323,21 +332,21 @@ in a balloon, which names the log with the details (its `update:`
 lines), usually `SkyDemonConnect.previous.log`. **Check now** tries a
 version held back after a failure again at once.
 
-| What you see                                                                          | What happened                                                                                                                                               | What to do                                                                                                                                                                |
-| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Check now** says "Couldn't check for updates", e.g. offline                         | the check failed; checks on their own don't say so                                                                                                          | nothing: it checks again after 15 minutes, then 30, doubling up to six hours; at GitHub's rate limit, once it lifts                                                       |
-| **Check now** says the release "has no SHA256SUMS.sig yet"                            | the release isn't complete yet                                                                                                                              | nothing: it is installed once it has its signature                                                                                                                        |
-| "SkyDemonConnect doesn't install the update, as its signature is wrong"               | the release's `SHA256SUMS.sig` doesn't match SkyDemonConnect's key; it may not be SkyDemonConnect's                                                         | nothing: that release is never installed; please report it, see [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md)                    |
-| "The update to … couldn't be put in place"                                            | a file couldn't be replaced, also when tried again for a second, e.g. as a virus scanner held it                                                            | nothing: it is tried again at the first check at least an hour later, after a second failure two hours later, after a third four; after a fourth, only a newer version is |
-| "Installing … was cut short"                                                          | the install stopped halfway, e.g. as Windows shut down                                                                                                      | as above                                                                                                                                                                  |
-| "The update to … didn't work"                                                         | the new version didn't start within a minute, e.g. as Windows blocked it, or, started by MSFS, it crashed three starts in a row before its tray icon showed | see the log the balloon names. That version isn't tried again, a newer one is                                                                                             |
-| "… some of its files are in use, e.g. by a virus scanner"                             | a file of the new version couldn't even be moved aside                                                                                                      | nothing: the next start puts the old file back, before SkyDemonConnect loads its files; no update is installed until then. If it stays, restart Windows                   |
-| "Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe can't be read" | the file that keeps track of updates is damaged                                                                                                             | if no update is running, delete it                                                                                                                                        |
-| "Updates can't be installed"                                                          | the exe's folder can't be written to, e.g. below `C:\Program Files`; it stops checking until it starts again                                                | move it to a folder of your own, see [Where to put it](../README.md#where-to-put-it)                                                                                      |
-| the **Updates** items say "development build"                                         | a copy built by hand, of a version that isn't a release's or a build of main's                                                                              | none: it never updates. Use a release                                                                                                                                     |
-| the **Updates** items say "its program file isn't named SkyDemonConnect.exe"          | the exe was renamed; an update installs `SkyDemonConnect.exe`                                                                                               | rename it back to `SkyDemonConnect.exe`; click **Start with MSFS** if it then says "set up differently"                                                                   |
-| a copy you start, e.g. by a double-click, ends at once                                | another copy is installing an update just then                                                                                                              | nothing: the new version starts                                                                                                                                           |
-| `SkyDemonConnect.exe` is missing from its folder after an update                      | a virus scanner held its files through every try as the old version was put back                                                                            | rename `SkyDemonConnect.exe.old`, or else the newest `SkyDemonConnect.exe.discard` (or `.1.discard` and on), to `SkyDemonConnect.exe`                                     |
+| What you see                                                                          | What happened                                                                                                                                               | What to do                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Check now** says "Couldn't check for updates", e.g. offline                         | the check failed; checks on their own don't say so                                                                                                          | nothing: it checks again after 15 minutes, then 30, doubling up to six hours; at GitHub's rate limit, once it lifts                                                                                |
+| **Check now** says the release "has no SHA256SUMS.sig yet"                            | the release isn't complete yet                                                                                                                              | nothing: it is installed once it has its signature                                                                                                                                                 |
+| "SkyDemonConnect doesn't install the update, as its signature is wrong"               | the release's `SHA256SUMS.sig` doesn't match SkyDemonConnect's key; it may not be SkyDemonConnect's                                                         | nothing: that release is never installed; please report it, see [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md)                                             |
+| "The update to … couldn't be put in place"                                            | a file couldn't be replaced, also when tried again for a second, e.g. as a virus scanner held it                                                            | nothing: it is tried again at the first check at least an hour later, after a second failure two hours later, after a third four; after a fourth, that version isn't tried again, only a newer one |
+| "Installing … was cut short"                                                          | the install stopped halfway, e.g. as Windows shut down                                                                                                      | as above                                                                                                                                                                                           |
+| "The update to … didn't work"                                                         | the new version didn't start within a minute, e.g. as Windows blocked it, or, started by MSFS, it crashed three starts in a row before its tray icon showed | see the log the balloon names. That version isn't tried again, a newer one is                                                                                                                      |
+| "… some of its files are in use, e.g. by a virus scanner"                             | a file of the new version couldn't even be moved aside                                                                                                      | nothing: the next start puts the old file back, before SkyDemonConnect loads its files; no update is installed until then. If it stays, restart Windows                                            |
+| "Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe can't be read" | the file that keeps track of updates is damaged                                                                                                             | if no update is running, delete it                                                                                                                                                                 |
+| "Updates can't be installed"                                                          | the exe's folder can't be written to, e.g. below `C:\Program Files`; it stops checking until it starts again                                                | move it to a folder of your own, see [Where to put it](../README.md#where-to-put-it)                                                                                                               |
+| the **Updates** items say "development build"                                         | a copy built by hand, of a version that isn't a release's or a build of main's                                                                              | none: it never updates. Use a release                                                                                                                                                              |
+| the **Updates** items say "its program file isn't named SkyDemonConnect.exe"          | the exe was renamed; an update installs `SkyDemonConnect.exe`                                                                                               | rename it back to `SkyDemonConnect.exe`; click **Start with MSFS** if it then says "set up differently"                                                                                            |
+| a copy you start, e.g. by a double-click, ends at once                                | another copy is installing an update just then                                                                                                              | nothing: the new version starts                                                                                                                                                                    |
+| `SkyDemonConnect.exe` is missing from its folder after an update                      | a virus scanner held its files through every try as the old version was put back                                                                            | rename `SkyDemonConnect.exe.old`, or else the newest `SkyDemonConnect.exe.discard` (or `.1.discard` and on), to `SkyDemonConnect.exe`                                                              |
 
 ## Update and uninstall
 
@@ -348,13 +357,34 @@ copy updates the plugin in MSFS's Community folder when MSFS is closed,
 or as soon as it closes, see
 [Plugin updates and turning routes off](routes.md#plugin-updates-and-turning-routes-off).
 
-To uninstall, untick **Start with MSFS** (if it reads "set up differently",
-click it twice: the first click puts this copy's entry in its place),
-choose **Quit** and delete the folder and, from MSFS's Community folder,
-`skydemon-connect-plugin`. The backups
-`exe.xml.bak-skydemonconnect` and `exe.xml.prev-skydemonconnect` next to
-MSFS's `exe.xml`, and `%LOCALAPPDATA%\SkyDemonConnect` if it exists, can go
-too.
+To uninstall:
+
+1. Untick **Start with MSFS**. If it reads "set up differently", click it
+   twice: the first click puts this copy's entry in its place.
+2. Choose **Quit**.
+3. Delete SkyDemonConnect's folder.
+4. Delete `skydemon-connect-plugin` from MSFS's Community folder, from
+   each one if you have MSFS from both the Microsoft Store and Steam (see
+   below).
+5. If you excluded its folder from your antivirus, remove that
+   exclusion, see [Windows warnings](../README.md#windows-warnings).
+
+These can go too, if you don't want them any more:
+
+- `%LOCALAPPDATA%\SkyDemonConnect`, if it exists: the settings and the
+  caches.
+- The backups `exe.xml.bak-skydemonconnect` and
+  `exe.xml.prev-skydemonconnect` next to MSFS's `exe.xml`.
+- `SkyDemonConnect\Flight plans` in your Documents folder: the plans
+  [Save route for MSFS](routes.md#flight-plans-for-msfs) saved.
+- The `SimBrief … .flightplan` routes
+  [Import latest SimBrief plan](routes.md#importing-from-simbrief) saved
+  in SkyDemon's Routes folder.
+- With the [TDS GTNXi](routes.md#tds-gtnxi): `SKYDEMON.gfp` in
+  `%PROGRAMDATA%\TDS\GTNXi\FPL`, and `%PROGRAMDATA%\TDS\GTNXi\user.wpt`
+  if its comments start with `SDC`, as it is then SkyDemonConnect's. The
+  user waypoints you imported from it stay on the GTN, each with a
+  comment starting with `SDC`: delete them there.
 
 Each MSFS 2024 install, the Microsoft Store's and Steam's, has its own
 Community folder. To find it, open its `UserCfg.opt` in Notepad:
