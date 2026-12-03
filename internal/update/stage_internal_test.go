@@ -147,7 +147,7 @@ func TestExtract(t *testing.T) {
 	files := appFiles()
 	files = append(files, zipFile{name: "docs/", mode: fs.ModeDir | 0o755})
 
-	names, err := extract(makeZip(t, files...), dir)
+	names, _, err := extract(makeZip(t, files...), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestExtractRefused(t *testing.T) {
 	} {
 		dir := t.TempDir()
 
-		_, err := extract(makeZip(t, files...), dir)
+		_, _, err := extract(makeZip(t, files...), dir)
 		if !errors.Is(err, ErrBadZip) {
 			t.Errorf("%s: %v, want %v", name, err, ErrBadZip)
 		}
@@ -213,7 +213,7 @@ func TestExtractRefused(t *testing.T) {
 		}
 	}
 
-	_, err := extract([]byte("not a zip"), t.TempDir())
+	_, _, err := extract([]byte("not a zip"), t.TempDir())
 	if !errors.Is(err, ErrBadZip) {
 		t.Errorf("not a zip: %v", err)
 	}
@@ -277,14 +277,14 @@ func TestExtractTooLarge(t *testing.T) {
 		"too large together": raw(total, maxFile, "x"),
 		"larger than said":   raw([]string{"liar"}, 1, "more than one byte"),
 	} {
-		_, err := extract(data, t.TempDir())
+		_, _, err := extract(data, t.TempDir())
 		if !errors.Is(err, ErrBadZip) {
 			t.Errorf("%s: %v, want %v", name, err, ErrBadZip)
 		}
 	}
 
 	// Within both, as large as said: taken.
-	_, err := extract(raw([]string{"fine"}, 1, "x"), t.TempDir())
+	_, _, err := extract(raw([]string{"fine"}, 1, "x"), t.TempDir())
 	if err != nil {
 		t.Errorf("within the bounds: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestStage(t *testing.T) {
 		t.Errorf("left from before: %v", err)
 	}
 
-	files, err := stage(makeZip(t, appFiles()...), staging)
+	files, _, err := stage(makeZip(t, appFiles()...), staging)
 	if err != nil || len(files) != len(appFiles()) {
 		t.Fatalf("%q %v", files, err)
 	}
@@ -359,7 +359,7 @@ func TestStage(t *testing.T) {
 
 	_, err = makeStaging(dir, false)
 	if err == nil {
-		_, err = stage(makeZip(t, appFiles()[1:]...), staging)
+		_, _, err = stage(makeZip(t, appFiles()[1:]...), staging)
 	}
 
 	if !errors.Is(err, ErrBadZip) {

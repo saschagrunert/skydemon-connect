@@ -491,27 +491,38 @@
     ["engineStop", "Engine stop"],
   ];
 
-  /** The block times, as HTML: "" before any. */
+  // The block times go in rows of this many, each below its name: all
+  // eight in one row don't fit the EFB's window, see STYLE.
+  const TIMES_PER_ROW = 4;
+
+  /** The block times, and the flight and block time, as HTML: "" before any. */
   function timesHtml(t) {
     if (!TIME_NAMES.some(([k]) => t[k] !== null)) {
       return "";
     }
-    const cell = (v) => "<td>" + (v === null ? "-" : zuluText(v)) + "</td>";
     const span = (from, to) =>
-      "<td>" +
-      (from !== null && to !== null
-        ? duration(secondsBetween(from, to))
-        : "-") +
-      "</td>";
-    return (
-      '<table class="sdc-times"><tr class="sdc-dim">' +
-      TIME_NAMES.map(([, name]) => "<td>" + name + "</td>").join("") +
-      "<td>Flight</td><td>Block</td></tr><tr>" +
-      TIME_NAMES.map(([k]) => cell(t[k])).join("") +
-      span(t.takeoff, t.landing) +
-      span(t.offBlocks, t.onBlocks) +
-      "</tr></table>"
-    );
+      from !== null && to !== null ? duration(secondsBetween(from, to)) : "-";
+    const times = TIME_NAMES.map(([k, name]) => [
+      name,
+      t[k] === null ? "-" : zuluText(t[k]),
+    ]).concat([
+      ["Flight", span(t.takeoff, t.landing)],
+      ["Block", span(t.offBlocks, t.onBlocks)],
+    ]);
+    const cells = (row, i) => row.map((c) => "<td>" + c[i] + "</td>").join("");
+    let html = '<table class="sdc-times">';
+    for (let i = 0; i < times.length; i += TIMES_PER_ROW) {
+      const row = times.slice(i, i + TIMES_PER_ROW);
+      html +=
+        '<tr class="sdc-dim' +
+        (i > 0 ? " sdc-next" : "") +
+        '">' +
+        cells(row, 0) +
+        "</tr><tr>" +
+        cells(row, 1) +
+        "</tr>";
+    }
+    return html + "</table>";
   }
 
   /**
@@ -749,18 +760,20 @@
     ".skydemon-connect .sdc-card { display: flex; align-items: center;" +
     " padding: 16px 20px; border-radius: 10px;" +
     " background: rgba(255, 255, 255, 0.08); }" +
-    ".skydemon-connect .sdc-card > * + * { margin-left: 24px; }" +
+    // The send card's dot beside its text.
+    ".skydemon-connect .sdc-row { display: flex; align-items: center; }" +
+    ".skydemon-connect .sdc-row > * + * { margin-left: 24px; }" +
     ".skydemon-connect .sdc-dot { width: 18px; height: 18px; flex: none;" +
     " border-radius: 50%; background: #808898; }" +
     ".skydemon-connect .sdc-dot.sent { background: #30c060; }" +
     ".skydemon-connect .sdc-grow { flex: 1; }" +
-    // Text above, buttons below: two don't fit beside the text in the
-    // EFB's window of about 530 px. Narrower, they fit side by side
-    // there, and wrap in a narrower one.
+    // Text above, buttons below: in the EFB's window of about 530 px, two
+    // don't fit beside the text, and one, e.g. Load fuel and payload, would
+    // leave the text a narrow column of 100 to 130 px. Narrower, two fit
+    // side by side there, and wrap in a narrower one.
     ".skydemon-connect .sdc-card.sdc-stack { flex-direction: column;" +
     " align-items: stretch; }" +
-    ".skydemon-connect .sdc-card.sdc-stack > * + * { margin-left: 0;" +
-    " margin-top: 12px; }" +
+    ".skydemon-connect .sdc-card.sdc-stack > * + * { margin-top: 12px; }" +
     // Spaced below and to the right, also when they wrap, the row as much
     // wider and the card's padding less as much below.
     ".skydemon-connect .sdc-buttons { display: flex; flex-wrap: wrap;" +
@@ -806,4 +819,10 @@
     // Below the table of the fuel and payload, in the page's flow.
     ".skydemon-connect .sdc-check { margin-top: 12px; }" +
     ".skydemon-connect .sdc-warn { color: #ffc040; }" +
-    ".skydemon-connect .sdc-times td { padding-right: 20px; }";
+    // The block times in rows of four, as wide as the page, fixed, at the
+    // legs' size: eight in one row, or the page's size, don't fit the
+    // EFB's window of about 530 px. A name too long wraps.
+    ".skydemon-connect .sdc-times { font-size: 18px; width: 100%;" +
+    " table-layout: fixed; }" +
+    ".skydemon-connect .sdc-times td { width: 25%; padding-right: 6px; }" +
+    ".skydemon-connect .sdc-times .sdc-next td { padding-top: 12px; }";

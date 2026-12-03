@@ -11,7 +11,9 @@ import (
 type Result struct {
 	// File is the file's name, Folder SkyDemonConnect's folder it is
 	// in, and SkyDemonFolder SkyDemon's Aircraft folder, which it goes
-	// into, "" when not known.
+	// into, "" when not known: each relative to the Documents folder,
+	// e.g. Documents\SkyDemonConnect\Aircraft, not a full path, which
+	// holds the user's name.
 	File           string `json:"file"`
 	Folder         string `json:"folder"`
 	SkyDemonFolder string `json:"skydemonFolder"`

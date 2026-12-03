@@ -73,14 +73,27 @@ func (m *maker) count() int {
 func aircraftServer(t *testing.T, fake *maker) (*routeserver.Server, *testutil.Buffer) {
 	t.Helper()
 
-	var out testutil.Buffer
-
-	s := routeserver.New(t.TempDir(), plugin, log.New(&out, "", 0))
+	var made routeserver.AircraftMaker
 	if fake != nil {
-		s.SetAircraft(fake.make)
+		made = fake.make
 	}
 
-	return s, &out
+	return aircraftServerOf(t, &routeserver.Config{Aircraft: made})
+}
+
+// aircraftServerOf is aircraftServer of cfg, in a folder of its own, for
+// the plugin, logging to the buffer returned.
+func aircraftServerOf(
+	t *testing.T,
+	cfg *routeserver.Config,
+) (*routeserver.Server, *testutil.Buffer) {
+	t.Helper()
+
+	var out testutil.Buffer
+
+	cfg.Dir, cfg.Plugin, cfg.Log = t.TempDir(), plugin, log.New(&out, "", 0)
+
+	return routeserver.New(cfg), &out
 }
 
 // postAircraft is a request of method to AircraftPath with body, from
@@ -396,18 +409,18 @@ func TestAircraftMakerPanics(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		s, _ := aircraftServer(t, nil)
-
 		panicked := false
 
-		s.SetAircraft(func(context.Context, *aircraft.Sim) (*aircraft.Result, error) {
-			if !panicked {
-				panicked = true
+		s, _ := aircraftServerOf(t, &routeserver.Config{
+			Aircraft: func(context.Context, *aircraft.Sim) (*aircraft.Result, error) {
+				if !panicked {
+					panicked = true
 
-				panic("maker")
-			}
+					panic("maker")
+				}
 
-			return &aircraft.Result{File: "made.aircraft"}, nil
+				return &aircraft.Result{File: "made.aircraft"}, nil
+			},
 		})
 
 		func() {
@@ -430,8 +443,7 @@ func TestAircraftMakerPanics(t *testing.T) {
 func TestAircraftProvenAndServed(t *testing.T) {
 	t.Parallel()
 
-	s, _ := aircraftServer(t, &maker{})
-	s.SetToken(token)
+	s, _ := aircraftServerOf(t, &routeserver.Config{Aircraft: (&maker{}).make, Token: token})
 
 	target := routeserver.AircraftPath + "?nonce=" + nonce
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
@@ -594,21 +606,24 @@ func TestAircraftSlowMaker(t *testing.T) {
 	t.Parallel()
 
 	for _, proven := range []bool{false, true} {
-		s, _ := aircraftServer(t, nil)
-		routeserver.SetWriteTimeout(s, 50*time.Millisecond)
-		s.SetAircraft(func(context.Context, *aircraft.Sim) (*aircraft.Result, error) {
-			time.Sleep(300 * time.Millisecond)
+		cfg := routeserver.Config{
+			Aircraft: func(context.Context, *aircraft.Sim) (*aircraft.Result, error) {
+				time.Sleep(300 * time.Millisecond)
 
-			return &aircraft.Result{File: "slow.aircraft"}, nil
-		})
+				return &aircraft.Result{File: "slow.aircraft"}, nil
+			},
+		}
 
 		path := routeserver.AircraftPath
 
 		if proven {
-			s.SetToken(token)
+			cfg.Token = token
 
 			path += "?nonce=" + nonce
 		}
+
+		s, _ := aircraftServerOf(t, &cfg)
+		routeserver.SetWriteTimeout(s, 50*time.Millisecond)
 
 		addr, _, _ := serve(t, s)
 

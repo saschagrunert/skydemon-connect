@@ -203,7 +203,7 @@ func TestNamer(t *testing.T) {
 		{Lat: 51.6, Lon: 12.1, Type: "UserWaypoint"},
 	}
 
-	got := n.Names(points)
+	got := n.Local(points)
 	want := []route.Name{
 		{},
 		{Name: "Test & 1", Ident: "TEST1", From: route.FromSkyDemon},
@@ -245,7 +245,7 @@ func TestNamer(t *testing.T) {
 
 	// The same names again aren't logged again, nor the files read again.
 	state := n.State()
-	_ = n.Names(points)
+	_ = n.Local(points)
 
 	if out.String() != logged || n.State() != state {
 		t.Errorf("logged again:\n%s", out.String()[len(logged):])
@@ -260,7 +260,7 @@ func TestNamer(t *testing.T) {
 		t.Fatal("state unchanged")
 	}
 
-	got = n.Names(points)
+	got = n.Local(points)
 	if got[5].Name != "Nordwiese" || got[5].Ident != "NORDW" ||
 		!strings.Contains(out.String()[len(logged):], "1 in Synced.USERWAYPOINTS.GPX") {
 		t.Errorf("read again: %+v, log:\n%s", got[5], out)
@@ -282,7 +282,7 @@ func TestNamerWithout(t *testing.T) {
 	l, out := testutil.Logger()
 	n := userwaypoints.NewNamer(dir, l)
 
-	if got := n.Names(point); got[0] != (route.Name{}) ||
+	if got := n.Local(point); got[0] != (route.Name{}) ||
 		strings.Count(out.String(), "names of your user waypoints in SkyDemon off: no folder "+
 			dir) != 1 {
 		t.Errorf("%+v, log:\n%s", got, out)
@@ -293,8 +293,8 @@ func TestNamerWithout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_ = n.Names(point)
-	_ = n.Names(point)
+	_ = n.Local(point)
+	_ = n.Local(point)
 
 	if strings.Count(out.String(), "off: no *.userwaypoints.gpx in "+dir) != 1 {
 		t.Errorf("log:\n%s", out)
@@ -302,7 +302,7 @@ func TestNamerWithout(t *testing.T) {
 
 	writeFile(t, dir, "A.userwaypoints.gpx", gpxOf(wpt("50", "12", "Da", "")), time.Now())
 
-	if got := n.Names(point); got[0].Name != "Da" {
+	if got := n.Local(point); got[0].Name != "Da" {
 		t.Errorf("%+v, log:\n%s", got, out)
 	}
 
@@ -321,7 +321,7 @@ func TestNamerWithout(t *testing.T) {
 
 // namesOf is n's names of points, all of them, as the log has them.
 func namesOf(n *userwaypoints.Namer, points ...route.Point) []string {
-	names := n.Names(points)
+	names := n.Local(points)
 	out := make([]string, 0, len(names))
 
 	for _, name := range names {

@@ -21,7 +21,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 // The settings file holds options as the command line takes them, one a
@@ -288,9 +287,10 @@ func removeAppFile(dir, name string) error {
 }
 
 // liveSettings are the settings while the app runs, which the tray's
-// Settings submenu changes. A change there to where positions go or to
-// the traffic applies at once; the rest, and a change of the file by
-// hand, apply from the next start.
+// Settings submenu changes. A change there to where positions go, to the
+// traffic or to the openAIP key applies at once, as the SimBrief user,
+// read at each use, does; the rest, and a change of the file by hand,
+// apply from the next start.
 type liveSettings struct {
 	l *log.Logger
 	// started is the config the app started with.
@@ -299,6 +299,9 @@ type liveSettings struct {
 	// turns the traffic on or off, nil when it can't.
 	useUDP     func(spec *targets.Spec)
 	useTraffic func(on bool)
+	// keyChanged has the routes read the openAIP key anew, nil without
+	// routes, see liveOpenAIP.
+	keyChanged func()
 	// open opens a file, e.g. the settings file in Notepad.
 	open   func(string) error
 	getenv func(string) string
@@ -430,8 +433,8 @@ func (s *liveSettings) optionsSaved() bool {
 // dropped, logged: MSFS's start of that entry fails, and so the entry
 // can still be replaced, and then removed. It returns the options saved,
 // left out and dropped, e.g. "udp=192.168.1.23".
-func (s *liveSettings) saveOptions(entries []string) (tray.SavedOptions, error) {
-	var none tray.SavedOptions
+func (s *liveSettings) saveOptions(entries []string) (savedOptions, error) {
+	var none savedOptions
 
 	values, _, err := readSettings(s.dir)
 	if err != nil {
@@ -447,7 +450,7 @@ func (s *liveSettings) saveOptions(entries []string) (tray.SavedOptions, error) 
 		}
 	}
 
-	var out tray.SavedOptions
+	var out savedOptions
 
 	for _, line := range entries {
 		var skipped, dropped []string

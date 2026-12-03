@@ -7,14 +7,23 @@
   const PLUGIN_ID = "@SKYDEMON_CONNECT_PLUGIN_ID@";
   const PLUGIN_HEADER = "Skydemonconnect-Plugin";
   // The header says this in place of an ID while an update of these files
-  // waits for MSFS to close: a restart may come too soon for it.
+  // waits for MSFS to close: a restart may come too soon for it. And this
+  // while SkyDemonConnect, run as administrator, refuses the update, which
+  // quitting MSFS doesn't change: its tray tells what does.
   const PLUGIN_UPDATING = "updating";
+  const PLUGIN_REFUSED = "refused";
   // Set in answers to the EFB app while the route plugin asks for routes:
   // in this aircraft then, as only one sim runs. It names the avionics the
   // plugin runs in, "1" for the G1000, see the EFB's avionicsLoading, and
   // the proof of an answer is of it, as of PLUGIN_HEADER: see proofOf.
   const G1000_HEADER = "Skydemonconnect-G1000";
   const POLL_MS = 3000;
+  // Failed connections are costly for the sim's browser engine: ask less
+  // often while SkyDemonConnect isn't running, from DOWN_POLLS failed
+  // requests in a row on, when the MFD and the EFB app say so too. One or
+  // two, e.g. as the instrument stalled, change nothing: see pollFailed.
+  const RETRY_MS = 30000;
+  const DOWN_POLLS = 3;
   // A request SkyDemonConnect doesn't answer fails after this.
   const FETCH_MS = 10000;
   const METERS_PER_NM = 1852;

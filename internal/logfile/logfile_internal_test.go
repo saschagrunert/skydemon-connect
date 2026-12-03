@@ -404,6 +404,62 @@ func TestKeepCrashLog(t *testing.T) {
 	}
 }
 
+// A log larger than maxCrash is told by its end: kept from its first
+// whole line there, as it says, with a panic's stack; not without one,
+// ending as it should.
+func TestKeepCrashLong(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, end string
+		kept      bool
+	}{
+		{"panic", "2026/12/02 10:00:00 still\npanic: boom\n", true},
+		{"bye", "2026/12/02 10:00:00 still\n2026/12/02 10:00:01 bye\n", false},
+	} {
+		dir := t.TempDir()
+		prev := filepath.Join(dir, Previous)
+
+		// Sparse where it can be: maxCrash bytes of a line, then the end.
+		f, err := os.Create(prev)
+		if err == nil {
+			_, err = f.WriteString("2026/12/02 09:00:00 start\n")
+		}
+
+		if err == nil {
+			err = f.Truncate(maxCrash)
+		}
+
+		if err == nil {
+			_, err = f.WriteAt([]byte("\n"+tc.end), maxCrash)
+		}
+
+		if err == nil {
+			err = f.Close()
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		note := KeepCrash(dir)
+		if (note != "") != tc.kept {
+			t.Errorf("%s: note %q", tc.name, note)
+		}
+
+		if !tc.kept {
+			continue
+		}
+
+		want := fmt.Sprintf("[the log's first %d bytes left out]\n%s", maxCrash+1, tc.end)
+
+		if got := testutil.ReadFile(t, dir, Crash); got != want {
+			t.Errorf("%s: crash log of %d bytes, %q, want %q", tc.name, len(got),
+				got[:min(len(got), 80)], want)
+		}
+	}
+}
+
 // appendFirst adds to the log, made if needed, in the first folder it can.
 func TestAppendLog(t *testing.T) {
 	t.Parallel()
@@ -452,5 +508,28 @@ func TestAppendLogFile(t *testing.T) {
 
 	if testutil.ReadFile(t, dir, "gone.log") != "" {
 		t.Error("made a log")
+	}
+}
+
+// The end of a log is read from its first whole line; one without a
+// newline in it is a long line's end, read as it is.
+func TestReadTail(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for _, tc := range []struct{ text, want string }{
+		{"0123456789", "[the log's first 6 bytes left out]\n6789"},
+		{"01234\n6789", "[the log's first 6 bytes left out]\n6789"},
+		{"0123456\n89", "[the log's first 8 bytes left out]\n89"},
+		{"012", "012"},
+	} {
+		path := filepath.Join(dir, "log")
+		testutil.WriteFile(t, path, tc.text)
+
+		got, err := readTail(path, 4)
+		if err != nil || string(got) != tc.want {
+			t.Errorf("%q: %q, %v, want %q", tc.text, got, err, tc.want)
+		}
 	}
 }

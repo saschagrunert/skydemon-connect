@@ -38,7 +38,6 @@ const (
 	// maxSlowBackoff: a large country's, tens of MB, isn't fetched again
 	// and again for nothing.
 	slowBackoff    = time.Hour
-	slowGrows      = 2
 	maxSlowBackoff = 24 * time.Hour
 	// unwrittenBackoff follows a download that couldn't be written, e.g.
 	// to a full disk, which would come again up to the free space each
@@ -83,9 +82,9 @@ type Client struct {
 
 	// mu makes the downloads one at a time.
 	mu sync.Mutex
-	// slow is the last back-off after a download that broke off or took
-	// too long, 0 after one that didn't.
-	slow time.Duration
+	// slow is the back-offs after a download that broke off or took too
+	// long, reset by one that didn't.
+	slow throttle.Backoff
 }
 
 // New returns a client of the dumps at base, e.g. BaseURL, that sends
@@ -99,6 +98,7 @@ func New(base, userAgent string) *Client {
 		maxZip: maxZip,
 		now:    time.Now,
 		gate:   throttle.NewGate(requestGap, time.Now, throttle.Sleep),
+		slow:   throttle.Backoff{Min: slowBackoff, Max: maxSlowBackoff},
 	}
 }
 
@@ -142,7 +142,7 @@ func (c *Client) Country(ctx context.Context, country, dir string) (Dump, error)
 		return Dump{}, c.holdBack(fmt.Errorf("GeoNames %s: %w", country, c.zipErr(err)))
 	}
 
-	c.slow = 0
+	c.slow.Reset()
 
 	return dump, nil
 }
@@ -156,14 +156,12 @@ func (c *Client) Backoff() time.Duration { return c.gate.Remaining() }
 // large, a zip without it or one that can't be read here, can't be used.
 func (c *Client) zipErr(err error) error {
 	if !errors.Is(err, zip.ErrFormat) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		c.slow = 0
+		c.slow.Reset()
 
 		return fmt.Errorf("%w: %w", ErrUnusable, err)
 	}
 
-	c.slow = min(max(slowGrows*c.slow, slowBackoff), maxSlowBackoff)
-
-	return waitError("no whole zip: "+err.Error(), c.slow)
+	return waitError("no whole zip: "+err.Error(), c.slow.Next())
 }
 
 // downloaded is err of a download, as Country returns it: one too large
@@ -177,8 +175,7 @@ func (c *Client) downloaded(ctx context.Context, err error) error {
 	case ctx.Err() == nil && errors.Is(err, errUnwritten):
 		err = waitError(err.Error(), unwrittenBackoff)
 	case ctx.Err() == nil && slow(err):
-		c.slow = min(max(slowGrows*c.slow, slowBackoff), maxSlowBackoff)
-		err = waitError(err.Error(), c.slow)
+		err = waitError(err.Error(), c.slow.Next())
 	}
 
 	return err

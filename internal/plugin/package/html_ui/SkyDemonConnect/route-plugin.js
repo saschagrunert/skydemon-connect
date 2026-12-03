@@ -35,14 +35,23 @@
   const PLUGIN_ID = "@SKYDEMON_CONNECT_PLUGIN_ID@";
   const PLUGIN_HEADER = "Skydemonconnect-Plugin";
   // The header says this in place of an ID while an update of these files
-  // waits for MSFS to close: a restart may come too soon for it.
+  // waits for MSFS to close: a restart may come too soon for it. And this
+  // while SkyDemonConnect, run as administrator, refuses the update, which
+  // quitting MSFS doesn't change: its tray tells what does.
   const PLUGIN_UPDATING = "updating";
+  const PLUGIN_REFUSED = "refused";
   // Set in answers to the EFB app while the route plugin asks for routes:
   // in this aircraft then, as only one sim runs. It names the avionics the
   // plugin runs in, "1" for the G1000, see the EFB's avionicsLoading, and
   // the proof of an answer is of it, as of PLUGIN_HEADER: see proofOf.
   const G1000_HEADER = "Skydemonconnect-G1000";
   const POLL_MS = 3000;
+  // Failed connections are costly for the sim's browser engine: ask less
+  // often while SkyDemonConnect isn't running, from DOWN_POLLS failed
+  // requests in a row on, when the MFD and the EFB app say so too. One or
+  // two, e.g. as the instrument stalled, change nothing: see pollFailed.
+  const RETRY_MS = 30000;
+  const DOWN_POLLS = 3;
   // A request SkyDemonConnect doesn't answer fails after this.
   const FETCH_MS = 10000;
   const METERS_PER_NM = 1852;
@@ -116,20 +125,22 @@
   // which may go on after LOAD_MS, this long at most: should it never be,
   // the loads don't stop for good.
   const LOADER_MS = 180000;
-  // Failed connections are costly for the sim's browser engine: ask less
-  // often while SkyDemonConnect isn't running, from DOWN_POLLS failed
-  // requests in a row on, when the MFD says so too.
-  const RETRY_MS = 30000;
-  const DOWN_POLLS = 3;
-  // What the MFD says once SkyDemonConnect answers again after that.
+  // What the MFD says once SkyDemonConnect answers again after it was
+  // down, see DOWN_POLLS.
   const BACK_TEXT = "SkyDemonConnect is back: SkyDemon routes load again";
   // How long the flight's start is waited for at most: should the game
   // state not say by then, e.g. in an older sim, the routes are asked for
   // anyway, and the flight starts anew when it does say: see watchFlights.
   const START_MS = 120000;
+  // How long the MFD shows a text, and holds it at least before the next
+  // text, see message.
   const MESSAGE_MS = 12000;
-  // Should a G1000's dialog have no onClose (both have one), it is taken
-  // as closed after this.
+  const MESSAGE_HOLD_MS = 6000;
+  const MAX_WAITING_MESSAGES = 3;
+  // The key of the G1000's message dialog in its view service, both
+  // versions'. Should it have no onClose (both have one), it is taken as
+  // closed after DIALOG_MS.
+  const G1000_DIALOG = "MessageDialog";
   const DIALOG_MS = 120000;
   // A route asked about is named by its airports, if their lookups answer
   // within this, as they may wait behind a load's for a minute or more,
@@ -431,16 +442,52 @@
     return busy;
   }
 
+  // The MFD shows one text at a time, hidden MESSAGE_MS after the last
+  // one shown. Each stays at least MESSAGE_HOLD_MS, e.g. that
+  // SkyDemonConnect is back before that it was updated, in the same
+  // answer: those that come meanwhile wait in waitingMessages, each once,
+  // as it came last, MAX_WAITING_MESSAGES at most, of which a newer one
+  // drops the oldest that isn't a warning, else the oldest. shownMessage
+  // is the text shown, which comes again only after others waiting.
   let messageTimer;
+  let holdingMessage = false;
+  let shownMessage = "";
+  const waitingMessages = [];
 
   /**
    * Shows text on the MFD for a few seconds, and logs it: after
    * "SkyDemonConnect: ", unless whole, for a text that names
-   * SkyDemonConnect itself.
+   * SkyDemonConnect itself. It waits while the text shown is held, see
+   * showMessage.
    */
   function message(text, isError, whole) {
     console[isError ? "error" : "log"]("[SkyDemonConnect] " + text);
+    const m = {
+      text: whole ? text : "SkyDemonConnect: " + text,
+      isError: !!isError,
+    };
+    if (!holdingMessage) {
+      showMessage(m);
+      return;
+    }
+    const again = waitingMessages.findIndex((w) => w.text === m.text);
+    if (again >= 0) {
+      waitingMessages.splice(again, 1);
+    } else if (m.text === shownMessage && waitingMessages.length === 0) {
+      return;
+    }
+    waitingMessages.push(m);
+    if (waitingMessages.length > MAX_WAITING_MESSAGES) {
+      const info = waitingMessages.findIndex((w) => !w.isError);
+      waitingMessages.splice(info >= 0 ? info : 0, 1);
+    }
+  }
 
+  /**
+   * Shows m, a text of message's, at once, and holds it for
+   * MESSAGE_HOLD_MS: then the next waiting is shown.
+   */
+  function showMessage(m) {
     let el = document.getElementById("skydemon-connect-message");
     if (!el) {
       el = document.createElement("div");
@@ -463,13 +510,30 @@
       document.body.appendChild(el);
     }
 
-    el.style.borderColor = el.style.color = isError ? "#ffff00" : "#00ffff";
-    el.textContent = whole ? text : "SkyDemonConnect: " + text;
+    el.style.borderColor = el.style.color = m.isError ? "#ffff00" : "#00ffff";
+    el.textContent = m.text;
     el.style.display = "block";
+    shownMessage = m.text;
     clearTimeout(messageTimer);
     messageTimer = setTimeout(() => {
       el.style.display = "none";
     }, MESSAGE_MS);
+    holdingMessage = true;
+    setTimeout(() => {
+      holdingMessage = false;
+      const next = waitingMessages.shift();
+      if (next) {
+        showMessage(next);
+      }
+    }, MESSAGE_HOLD_MS);
+  }
+
+  /**
+   * Drops the texts waiting, see message, as a flight is left: they are
+   * of that flight. The one shown hides as usual.
+   */
+  function dropMessages() {
+    waitingMessages.length = 0;
   }
 
   // ---- shared: requests ----
@@ -571,9 +635,10 @@
   }
 
   // What the MFD and the EFB app say while SkyDemonConnect doesn't answer,
-  // as when it doesn't run, runs with -no-route or can't listen, or answers
-  // with an error. Most pilots need to start it, and Start with MSFS then
-  // starts it from the next time on.
+  // as when it doesn't run or can't listen, or answers with an error. Most
+  // pilots need to start it, and Start with MSFS then starts it from the
+  // next time on. With SkyDemon routes off, it answers why it has no route
+  // instead.
   const NO_ANSWER_TEXT =
     "SkyDemonConnect isn't answering: start it, and tick Start with MSFS";
   const ERROR_ANSWER_TEXT =
@@ -607,18 +672,21 @@
    * started, what of them, e.g. "plugin", to be updated: "" for none, also
    * without an ID, e.g. for a linked package. While an update waits for
    * MSFS to close, a restart may come too soon for it: quitting doesn't.
+   * Neither does where SkyDemonConnect, run as administrator, refuses it:
+   * its tray tells what to do.
    */
   function updatedText(resp, what) {
     const installed = resp.headers.get(PLUGIN_HEADER);
     if (!installed || installed === PLUGIN_ID) {
       return "";
     }
-    return (
-      "SkyDemonConnect was updated: " +
-      (installed === PLUGIN_UPDATING ? "quit" : "restart") +
-      " MSFS to update its " +
-      what
-    );
+    let todo = "restart MSFS";
+    if (installed === PLUGIN_UPDATING) {
+      todo = "quit MSFS";
+    } else if (installed === PLUGIN_REFUSED) {
+      todo = "see its tray";
+    }
+    return "SkyDemonConnect was updated: " + todo + " to update its " + what;
   }
 
   // SkyDemonConnect writes its token here when it installs the package,
@@ -667,25 +735,28 @@
   }
 
   /**
-   * The SHA-256 of bytes, an array of numbers from 0 to 255, as 32 of
-   * them: the sim's browser engine may have no crypto.subtle.
+   * The SHA-256 of bytes, an array or a typed array of numbers from 0 to
+   * 255, as an array of 32 of them: the sim's browser engine may have no
+   * crypto.subtle. In typed arrays and plain variables, as each answer is
+   * hashed, also in an engine without a JIT.
    */
   function sha256(bytes) {
-    const h = [
+    const h = new Int32Array([
       0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
       0x1f83d9ab, 0x5be0cd19,
-    ];
+    ]);
     // Padded to whole blocks of 64 bytes, its length in bits at the end,
     // in 8 bytes, of which the upper 4 are 0 for any text here.
-    const m = bytes.slice();
-    m.push(0x80);
-    while (m.length % 64 !== 56) {
-      m.push(0);
-    }
-    const bits = bytes.length * 8;
-    m.push(0, 0, 0, 0, bits >>> 24, (bits >>> 16) & 0xff, (bits >>> 8) & 0xff);
-    m.push(bits & 0xff);
-    const w = new Array(64);
+    const n = bytes.length;
+    const m = new Uint8Array(Math.ceil((n + 9) / 64) * 64);
+    m.set(bytes);
+    m[n] = 0x80;
+    const bits = n * 8;
+    m[m.length - 4] = bits >>> 24;
+    m[m.length - 3] = (bits >>> 16) & 0xff;
+    m[m.length - 2] = (bits >>> 8) & 0xff;
+    m[m.length - 1] = bits & 0xff;
+    const w = new Int32Array(64);
     for (let at = 0; at < m.length; at += 64) {
       for (let i = 0; i < 16; i++) {
         const j = at + i * 4;
@@ -696,25 +767,41 @@
         const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
         w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
       }
-      const v = h.slice();
+      let a = h[0];
+      let b = h[1];
+      let c = h[2];
+      let d = h[3];
+      let e = h[4];
+      let f = h[5];
+      let g = h[6];
+      let k = h[7];
       for (let i = 0; i < 64; i++) {
-        const e = v[4];
-        const a = v[0];
         const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-        const ch = (e & v[5]) ^ (~e & v[6]);
-        const t1 = (v[7] + s1 + ch + SHA256_K[i] + w[i]) | 0;
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (k + s1 + ch + SHA256_K[i] + w[i]) | 0;
         const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-        const maj = (a & v[1]) ^ (a & v[2]) ^ (v[1] & v[2]);
-        v.pop();
-        v.unshift((t1 + s0 + maj) | 0);
-        v[4] = (v[4] + t1) | 0;
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        k = g;
+        g = f;
+        f = e;
+        e = (d + t1) | 0;
+        d = c;
+        c = b;
+        b = a;
+        a = (t1 + s0 + maj) | 0;
       }
-      for (let i = 0; i < 8; i++) {
-        h[i] = (h[i] + v[i]) | 0;
-      }
+      h[0] += a;
+      h[1] += b;
+      h[2] += c;
+      h[3] += d;
+      h[4] += e;
+      h[5] += f;
+      h[6] += g;
+      h[7] += k;
     }
     const out = [];
-    for (const x of h) {
+    for (let i = 0; i < 8; i++) {
+      const x = h[i];
       out.push(x >>> 24, (x >>> 16) & 0xff, (x >>> 8) & 0xff, x & 0xff);
     }
     return out;
@@ -798,9 +885,13 @@
     return text;
   }
 
-  /** bytes in lowercase hex. */
+  /** bytes, an array or a typed array, in lowercase hex. */
   function hex(bytes) {
-    return bytes.map((b) => (b < 16 ? "0" : "") + b.toString(16)).join("");
+    let out = "";
+    for (let i = 0; i < bytes.length; i++) {
+      out += (bytes[i] < 16 ? "0" : "") + bytes[i].toString(16);
+    }
+    return out;
   }
 
   /** The HMAC-SHA256 of the text msg, keyed with key, in hex. */
@@ -852,7 +943,7 @@
    * The proof of an answer, keyed with key, as routeserver.Proof makes it:
    * the HMAC-SHA256 of the request's method and target, the answer's
    * status, its headers PLUGIN_HEADER and G1000_HEADER, "" without, and
-   * the SHA-256 of its body, bytes, an array, in hex, a line each.
+   * the SHA-256 of its body, bytes, see bodyUpTo, in hex, a line each.
    */
   function proofOf(key, method, target, resp, bytes) {
     const lines = [method, target, String(resp.status)];
@@ -865,10 +956,11 @@
 
   /**
    * The body of resp, a fetch's answer, as { text, bytes }, the bytes an
-   * array, or null once it is longer than max bytes. Where the sim's
-   * browser engine streams the body, it stops reading there; else it reads
-   * it whole, as text, which only an answer that told a length of at most
-   * max may be read with, see mayBeProven, and encodes it again.
+   * array or a typed array, or null once it is longer than max bytes.
+   * Where the sim's browser engine streams the body, it stops reading
+   * there; else it reads it whole, as text, which only an answer that told
+   * a length of at most max may be read with, see mayBeProven, and encodes
+   * it again.
    */
   async function bodyUpTo(resp, max) {
     const reader =
@@ -880,19 +972,26 @@
       const bytes = utf8Bytes(text);
       return bytes.length > max ? null : { text, bytes };
     }
-    const bytes = [];
+    // The chunks, put together once all are read.
+    const chunks = [];
+    let length = 0;
     for (;;) {
       const chunk = await reader.read();
       if (chunk.done) {
+        const bytes = new Uint8Array(length);
+        let at = 0;
+        for (const c of chunks) {
+          bytes.set(c, at);
+          at += c.length;
+        }
         return { text: utf8Text(bytes), bytes };
       }
-      if (bytes.length + chunk.value.length > max) {
+      if (length + chunk.value.length > max) {
         Promise.resolve(reader.cancel()).catch(() => {});
         return null;
       }
-      for (let i = 0; i < chunk.value.length; i++) {
-        bytes.push(chunk.value[i]);
-      }
+      chunks.push(chunk.value);
+      length += chunk.value.length;
     }
   }
 
@@ -2444,10 +2543,16 @@
         : () => false;
       // lastId is the route last loaded or asked about, pending the one a
       // dialog asks about. asked counts the dialogs opened, so that only
-      // the latest one's answer loads pending.
+      // the latest one's answer loads pending. deferred is the route not
+      // asked about yet as the G1000 asks a question of its own, and
+      // dialog and dialogInput the G1000's dialog and the input of our
+      // last question in it: see dialogBusy and askAgain.
       this.lastId = null;
       this.pending = null;
       this.asked = 0;
+      this.deferred = null;
+      this.dialog = null;
+      this.dialogInput = null;
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only offered near its start. startedAt
       // is when the flight started; first, that no answer came yet, tells
@@ -2684,12 +2789,14 @@
     /**
      * Ends the flight before, as it is left, see watchFlights, and again
      * as the next one starts, see newFlight: its loads end at their next
-     * step, a dialog still open loads nothing, and the polls ask for no
-     * route in between, see pollOnce.
+     * step, a dialog still open loads nothing, the MFD's texts waiting
+     * aren't shown, and the polls ask for no route in between, see
+     * pollOnce.
      */
     leaveFlight() {
       this.pending = null;
       this.asked++;
+      dropMessages();
       // The next flight's loads wait only for the G1000 to be done with
       // the last one's, should it still be: the others end at their next
       // step, see loadNow.
@@ -2707,6 +2814,7 @@
       this.startedAt = Date.now();
       this.first = true;
       this.lastId = null;
+      this.deferred = null;
       this.seen = notFlown();
       this.retried = null;
       this.failedSave = null;
@@ -2804,6 +2912,50 @@
       }
       setTimeout(() => this.poll(), next);
     }
+
+    /**
+     * Counts a request to url that SkyDemonConnect didn't answer, or
+     * answered with an error, e, in this.failures, logged at the first in
+     * a row, and returns whether SkyDemonConnect is down: from DOWN_POLLS
+     * in a row on, from when on the poll asks every RETRY_MS, and says so.
+     * Fewer change nothing: one, e.g. as the instrument stalled, mustn't
+     * take the route away, nor make the plugin ask less often, which the
+     * EFB app would take for the plugin gone, see routeserver.G1000Fresh.
+     */
+    pollFailed(e, url) {
+      this.failures++;
+      if (this.failures === 1) {
+        console.log(
+          "[SkyDemonConnect] no route from " + url + ": " + errorText(e),
+        );
+      }
+      return this.failures >= DOWN_POLLS;
+    }
+
+    /**
+     * Notes that SkyDemonConnect answered, logged after failed requests,
+     * and returns how many failed in a row before.
+     */
+    pollAnswered() {
+      const failures = this.failures;
+      if (failures > 0) {
+        console.log("[SkyDemonConnect] connected");
+      }
+      this.failures = 0;
+      return failures;
+    }
+
+    /** Logs what was decided for route, with where the aircraft is. */
+    decided(route, what) {
+      console.log(
+        "[SkyDemonConnect] " +
+          this.nameOf(route) +
+          ": " +
+          what +
+          ", the aircraft " +
+          whereText(),
+      );
+    }
     // ---- end shared: poll ----
 
     /**
@@ -2820,11 +2972,7 @@
       this.seen = flightSeen(this.seen);
       const asked = await askServer(this.pollUrl());
       if (!asked.resp) {
-        this.down(asked.e, asked.text);
-        // One failed request, e.g. as the instrument stalled, doesn't
-        // ask less often: the EFB app would take the plugin as gone, see
-        // routeserver.G1000Fresh.
-        return this.failures >= DOWN_POLLS ? RETRY_MS : POLL_MS;
+        return this.down(asked.e, asked.text) ? RETRY_MS : POLL_MS;
       }
       const resp = asked.resp;
       this.up();
@@ -2866,7 +3014,7 @@
           if (this.isNew(route)) {
             this.lastId = route.id;
             await this.offer(route, first);
-          } else {
+          } else if (!this.askAgain(route)) {
             await this.recheck(route);
           }
         } catch (e) {
@@ -2918,32 +3066,25 @@
 
     /**
      * Notes a request SkyDemonConnect didn't answer, or answered with an
-     * error, e: logged at the first, on the MFD as text from DOWN_POLLS in
-     * a row on, once until it answers again or the text is another, e.g.
-     * another program answering where none did.
+     * error, e, see pollFailed, and returns whether it is down: then on
+     * the MFD as text, once until it answers again or the text is
+     * another, e.g. another program answering where none did.
      */
     down(e, text) {
-      this.failures++;
-      if (this.failures === 1) {
-        console.log(
-          "[SkyDemonConnect] no route from " + this.url + ": " + errorText(e),
-        );
-      }
-      if (this.failures >= DOWN_POLLS && text !== this.toldDown) {
+      const isDown = this.pollFailed(e, this.url);
+      if (isDown && text !== this.toldDown) {
         this.toldDown = text;
         message(text, true, true);
       }
+      return isDown;
     }
 
     /** Notes that SkyDemonConnect answered, and says so if it was down. */
     up() {
-      if (this.failures > 0) {
-        console.log("[SkyDemonConnect] connected");
-      }
+      this.pollAnswered();
       if (this.toldDown) {
         message(BACK_TEXT, false, true);
       }
-      this.failures = 0;
       this.toldDown = "";
     }
 
@@ -3017,10 +3158,7 @@
         // A retry of a load at the start, the aircraft gone from it since:
         // said, as the MFD said it tries again, after "not loaded".
         if (this.retried === saveOf(route).key) {
-          message(
-            name + ": you left its start, save it again in SkyDemon",
-            true,
-          );
+          message(name + ": you left its start, save it again", true);
           return;
         }
         // Saved before this flight: likely one for another day.
@@ -3028,15 +3166,86 @@
         this.waiting = { first, forStart: true };
         message(
           name +
-            " starts " +
+            " saved before flight, " +
             Math.round(distanceFromStart(route) / METERS_PER_NM) +
-            " NM away: save it again in SkyDemon",
+            " NM away: save it again",
         );
         return;
       }
 
+      // The G1000's own question open: asked again with the next answer,
+      // as a route not asked about yet, see isNew.
+      if (this.dialogBusy()) {
+        if (this.deferred !== route.id) {
+          this.deferred = route.id;
+          this.decided(route, "not asked yet, the G1000 asks a question");
+        }
+        this.lastId = null;
+        return;
+      }
+      this.deferred = null;
       this.decided(route, "asked about");
       this.ask(route);
+    }
+
+    /**
+     * Whether the G1000's MessageDialog is open with a question of its
+     * own, which ours would replace, as it has one dialog for all its
+     * questions: see ask. Told by the dialog's input, which is ours,
+     * dialogInput, while it asks our question: the G1000 drops our
+     * handlers as it asks its own, and a load at the start leaves ours
+     * open, so neither pending nor our handlers tell. Not one of ours
+     * still open, which asks anew; nor a view service that doesn't tell,
+     * as of an older G1000. Only the G1000 binds one: the G3000 and the
+     * G3X Touch ask in a dialog of their own, see dialogAsker.
+     */
+    dialogBusy() {
+      const views = this.binder.viewService;
+      const key = views && views.activeViewKey;
+      const active = views && views.activeView;
+      if (
+        !key ||
+        typeof key.get !== "function" ||
+        key.get() !== G1000_DIALOG ||
+        !active ||
+        typeof active.get !== "function"
+      ) {
+        return false;
+      }
+      const dialog = active.get();
+      const input = dialog && dialog.inputData;
+      return (
+        !!input &&
+        typeof input.get === "function" &&
+        input.get() !== this.dialogInput
+      );
+    }
+
+    /**
+     * Asks about route again, and returns whether it did, where the G1000
+     * took its dialog for a question of its own: that drops our handlers,
+     * so that neither the answer nor the dialog's closing came, and
+     * pending still has route, see ask. Not while the G1000's question is
+     * open, see dialogBusy, nor once a newer route came or ours was
+     * answered or closed, which ends pending. The dialog tells by its
+     * input, which is ours while it asks our question; one that doesn't
+     * tell, as of an older G1000, asks nothing again.
+     */
+    askAgain(route) {
+      const input = this.dialog && this.dialog.inputData;
+      if (
+        !this.pending ||
+        this.pending.id !== route.id ||
+        !input ||
+        typeof input.get !== "function" ||
+        input.get() === this.dialogInput ||
+        this.dialogBusy()
+      ) {
+        return false;
+      }
+      this.decided(route, "asked again, as the G1000 asked a question");
+      this.ask(route);
+      return true;
     }
 
     /** Loads route by itself, the aircraft at its start. */
@@ -3080,18 +3289,6 @@
       }
     }
 
-    /** Logs what was decided for route, with where the aircraft is. */
-    decided(route, what) {
-      console.log(
-        "[SkyDemonConnect] " +
-          this.nameOf(route) +
-          ": " +
-          what +
-          ", the aircraft " +
-          whereText(),
-      );
-    }
-
     /** Asks whether to load route, which replaces the active flight plan. */
     ask(route) {
       // Each route asks anew, also with a dialog open: it then names the
@@ -3112,7 +3309,8 @@
         return;
       }
 
-      const dialog = views.open("MessageDialog", true).setInput({
+      // Kept, to tell our question from the G1000's: see dialogBusy.
+      this.dialogInput = {
         inputString:
           "Load the SkyDemon route " +
           escapeHtml(this.nameOf(route)) +
@@ -3120,7 +3318,9 @@
         hasRejectButton: true,
         confirmButtonText: "LOAD",
         rejectButtonText: "KEEP",
-      });
+      };
+      const dialog = views.open(G1000_DIALOG, true).setInput(this.dialogInput);
+      this.dialog = dialog;
       // The G1000 has one MessageDialog for all its questions: the handlers
       // go with the first answer, or when it is closed with CLR, which
       // answers nothing, so that they never answer another question. Its

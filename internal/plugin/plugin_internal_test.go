@@ -1139,7 +1139,7 @@ func TestInstallingCheck(t *testing.T) {
 
 				return p == tc.linked, nil
 			},
-			Trusted: func(p string) (bool, error) { return p != tc.untrusted, nil },
+			Others: func(p string) ([]string, error) { return othersIf(p == tc.untrusted), nil },
 		}}
 
 		err := inst.check(tc.dir)
@@ -1163,6 +1163,56 @@ func TestInstallingCheck(t *testing.T) {
 	}
 }
 
+// An update a copy run as administrator refuses is told as refused, not
+// as left for later: while MSFS runs, before it would be tried, and once
+// tried. Summarize keeps the first; an update not refused has none.
+func TestInstallRefusedAsAdmin(t *testing.T) {
+	t.Parallel()
+
+	refusing := &Owners{
+		Linked: func(string) (bool, error) { return false, nil },
+		Others: func(string) ([]string, error) { return othersIf(true), nil },
+	}
+
+	for _, update := range []bool{false, true} {
+		user, _ := msfs(t)
+
+		if r := installOnce(t, user, "v1.0.0"); r.Err != nil {
+			t.Fatal(r.Err)
+		}
+
+		r := Install([]string{user}, "v1.1.0", testToken, update, refusing)
+		st := Summarize(r)
+
+		if len(r) != 1 || !errors.Is(r[0].Refused, errUntrusted) || r[0].Pending() ||
+			r[0].Outdated == update || !errors.Is(st.Refused, errUntrusted) || st.Later ||
+			readStamp(filepath.Join(r[0].Community, Name)).Version != "v1.0.0" {
+			t.Errorf("update %v: %+v, %+v", update, r, st)
+		}
+	}
+
+	user, _ := msfs(t)
+
+	if r := installOnce(t, user, "v1.0.0"); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+
+	r := Install([]string{user}, "v1.1.0", testToken, false, nil)
+	if st := Summarize(r); st.Refused != nil || !st.Later {
+		t.Errorf("not as administrator: %+v", st)
+	}
+}
+
+// othersIf are others who may change a folder, if is: Authenticated
+// Users; none else.
+func othersIf(is bool) []string {
+	if is {
+		return []string{"S-1-5-11 (NT AUTHORITY\\Authenticated Users)"}
+	}
+
+	return nil
+}
+
 // Install, as administrator, refuses a link swapped in below the
 // Community folder: nothing is written where it leads, and the package
 // isn't installed.
@@ -1175,7 +1225,7 @@ func TestInstallRefusesLink(t *testing.T) {
 		Linked: func(p string) (bool, error) {
 			return filepath.Base(p) == "html_ui", nil
 		},
-		Trusted: func(string) (bool, error) { return true, nil },
+		Others: func(string) ([]string, error) { return nil, nil },
 	}
 
 	r := Install([]string{user}, "v1.0.0", testToken, true, owners)
@@ -1253,7 +1303,7 @@ func TestMkdirAllStopsAtLink(t *testing.T) {
 
 			return err == nil && info.Mode()&fs.ModeSymlink != 0, err
 		},
-		Trusted: func(string) (bool, error) { return true, nil },
+		Others: func(string) ([]string, error) { return nil, nil },
 	}}
 
 	err = inst.mkdirAll(filepath.Join(community, "html_ui", "Plugins"))
@@ -1325,7 +1375,9 @@ func TestInstallReplaceRefusesAsAdmin(t *testing.T) {
 
 				return tc.linked(p, target, asked), nil
 			},
-			Trusted: func(p string) (bool, error) { return !tc.untrusted(p, target, asked), nil },
+			Others: func(p string) ([]string, error) {
+				return othersIf(tc.untrusted(p, target, asked)), nil
+			},
 		}
 
 		r := Install([]string{user}, "v1.1.0", testToken, true, owners)

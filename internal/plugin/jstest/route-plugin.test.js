@@ -54,11 +54,26 @@ class AvionicsPlugin {
  * The plugin's scope, with the MFD's element and the SimVars given; fetch
  * is net.fetch, set by a test, the avionics framework has sdk's too,
  * Date.now is clock.now's, if given, and the other globals those given;
- * installed with token, if given, see load.
+ * installed with token, if given, see load. Unless globals.holdMessages,
+ * a text the MFD holds, see message, is let go at once, so that a test
+ * sees each text as it comes.
  */
 function plugin(values, net, sdk, clock, globals, token) {
   const screen = mfd();
   const quiet = quietConsole();
+  const given = Object.assign({ setTimeout: () => 0 }, globals);
+  const setTimer = given.setTimeout;
+  let holdMs = NaN;
+  if (!given.holdMessages) {
+    given.setTimeout = (fn, ms, ...a) => {
+      if (ms === holdMs) {
+        fn();
+        return 0;
+      }
+      return setTimer(fn, ms, ...a);
+    };
+  }
+  delete given.holdMessages;
   const names = [
     "crossings",
     "levelConstraints",
@@ -71,6 +86,7 @@ function plugin(values, net, sdk, clock, globals, token) {
     "pilotText",
     "within",
     "message",
+    "dropMessages",
     "setLevels",
     "nearestFacility",
     "nearestFix",
@@ -81,6 +97,7 @@ function plugin(values, net, sdk, clock, globals, token) {
     "routeSignature",
     "sameRoute",
     "SkyDemonConnectRoutePlugin",
+    "MESSAGE_HOLD_MS",
   ];
   const out = load(
     "SkyDemonConnect/route-plugin.js",
@@ -96,11 +113,12 @@ function plugin(values, net, sdk, clock, globals, token) {
           sdk,
         ),
       },
-      globals,
+      given,
     ),
     names,
     token,
   );
+  holdMs = out.MESSAGE_HOLD_MS;
   out.screen = screen.el;
   out.logged = quiet.logged;
   return out;
@@ -273,7 +291,7 @@ test("a route saved during the flight is asked about, though SkyDemonConnect was
   assert.deepEqual(asked, ["A"]);
   assert.equal(
     old.scope.screen.textContent,
-    "SkyDemonConnect: B starts 200 NM away: save it again in SkyDemon",
+    "SkyDemonConnect: B saved before flight, 200 NM away: save it again",
   );
 });
 
@@ -292,7 +310,7 @@ test("a route saved before the flight is offered once saved again, unchanged", a
   await p.pollOnce();
   assert.match(
     scope.screen.textContent,
-    /^SkyDemonConnect: A starts \d+ NM away/,
+    /^SkyDemonConnect: A saved before flight, \d+ NM away: save it again$/,
   );
   // Again, the same save: said once.
   scope.screen.textContent = "";
@@ -487,8 +505,9 @@ test("the MFD says once that SkyDemonConnect isn't answering, and when it is bac
     scope.screen.textContent,
     "SkyDemonConnect isn't answering: start it, and tick Start with MSFS",
   );
-  // The details in the log only.
-  assert.match(scope.logged.log.join("\n"), /Failed to fetch/);
+  // The details in the log only, once in a row.
+  const details = scope.logged.log.filter((l) => /Failed to fetch/.test(l));
+  assert.equal(details.length, 1);
   scope.screen.textContent = "";
   await p.pollOnce();
   assert.equal(scope.screen.textContent, "");
@@ -690,22 +709,27 @@ test("an updated SkyDemonConnect is said once, an unreadable route logged", asyn
   assert.deepEqual(asked, []);
 
   // An update that waits for MSFS to close: quit it, a restart may be
-  // too quick.
-  const waiting = await installed(AIRBORNE, 0, net);
-  net.fetch = () =>
-    Promise.resolve({
-      ok: false,
-      status: 404,
-      headers: {
-        get: (name) => (name === "Skydemonconnect-Plugin" ? "updating" : null),
-      },
-      text: () => Promise.resolve(JSON.stringify({ reason: "" })),
-    });
-  await waiting.p.pollOnce();
-  assert.equal(
-    waiting.scope.screen.textContent,
-    "SkyDemonConnect was updated: quit MSFS to update its plugin",
-  );
+  // too quick; one refused, run as administrator: the tray tells.
+  for (const [header, want] of [
+    ["updating", "quit MSFS"],
+    ["refused", "see its tray"],
+  ]) {
+    const waiting = await installed(AIRBORNE, 0, net);
+    net.fetch = () =>
+      Promise.resolve({
+        ok: false,
+        status: 404,
+        headers: {
+          get: (name) => (name === "Skydemonconnect-Plugin" ? header : null),
+        },
+        text: () => Promise.resolve(JSON.stringify({ reason: "" })),
+      });
+    await waiting.p.pollOnce();
+    assert.equal(
+      waiting.scope.screen.textContent,
+      "SkyDemonConnect was updated: " + want + " to update its plugin",
+    );
+  }
 });
 
 test("an unreadable route is said once, until one can be read", async () => {
@@ -814,6 +838,194 @@ test("message: hidden 12 s after the last one", () => {
   assert.equal(clock.pending.size, 0);
 });
 
+test("message: each text stays 6 s, the texts after it wait their turn", () => {
+  const clock = timers();
+  const { message, screen } = plugin(
+    {},
+    {},
+    {},
+    null,
+    Object.assign({ holdMessages: true }, clock),
+  );
+  message("SkyDemonConnect was updated: restart MSFS", true, true);
+  // The same text waits once.
+  message("A starts 42 NM away");
+  message("A starts 42 NM away");
+  clock.tick(5999);
+  assert.equal(screen.textContent, "SkyDemonConnect was updated: restart MSFS");
+  assert.equal(screen.style.borderColor, "#ffff00");
+  clock.tick(1);
+  assert.equal(screen.textContent, "SkyDemonConnect: A starts 42 NM away");
+  assert.equal(screen.style.borderColor, "#00ffff");
+  // Not a warning, held all the same.
+  message("B loaded");
+  assert.equal(screen.textContent, "SkyDemonConnect: A starts 42 NM away");
+  clock.tick(6000);
+  assert.equal(screen.textContent, "SkyDemonConnect: B loaded");
+  clock.tick(12000);
+  assert.equal(screen.style.display, "none");
+  assert.equal(clock.pending.size, 0);
+
+  // Of those waiting three are kept: a newer one drops the oldest that
+  // isn't a warning, else the oldest.
+  message("C not loaded", true);
+  message("X not loaded", true);
+  message("D loaded");
+  message("E loaded");
+  message("F loaded");
+  const seen = () => {
+    const out = [];
+    for (let i = 0; i < 3; i++) {
+      clock.tick(6000);
+      out.push(screen.textContent.replace("SkyDemonConnect: ", ""));
+    }
+    return out;
+  };
+  assert.deepEqual(seen(), ["X not loaded", "E loaded", "F loaded"]);
+  clock.tick(12000);
+  message("C not loaded", true);
+  for (const name of ["W", "X", "Y", "Z"]) {
+    message(name + " not loaded", true);
+  }
+  assert.deepEqual(seen(), ["X not loaded", "Y not loaded", "Z not loaded"]);
+  clock.tick(12000);
+  assert.equal(screen.style.display, "none");
+  assert.equal(clock.pending.size, 0);
+});
+
+test("message: a text again waits as it came last; a flight left drops those waiting", async () => {
+  const clock = timers();
+  const { message, dropMessages, screen } = plugin(
+    {},
+    {},
+    {},
+    null,
+    Object.assign({ holdMessages: true }, clock),
+  );
+  const seen = (n) => {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      clock.tick(6000);
+      out.push(screen.textContent.replace("SkyDemonConnect: ", ""));
+    }
+    return out;
+  };
+  message("S shown");
+  message("A");
+  message("B");
+  message("A");
+  // The text shown, again after others: it comes after them.
+  message("S shown");
+  assert.deepEqual(seen(3), ["B", "A", "S shown"]);
+  // Again with none waiting: it stays as it is, hidden as at first.
+  message("S shown");
+  assert.deepEqual(seen(1), ["S shown"]);
+  clock.tick(6000);
+  assert.equal(screen.style.display, "none");
+  clock.tick(6000);
+
+  message("C");
+  message("D");
+  dropMessages();
+  clock.tick(6000);
+  assert.equal(screen.textContent, "SkyDemonConnect: C");
+  clock.tick(12000);
+  assert.equal(screen.style.display, "none");
+  assert.equal(clock.pending.size, 0);
+
+  // The plugin drops them as the flight is left.
+  const later = timers();
+  const scope = plugin(
+    AIRBORNE,
+    {},
+    {},
+    null,
+    Object.assign({ holdMessages: true }, later),
+  );
+  const p = new scope.SkyDemonConnectRoutePlugin();
+  p.onInstalled();
+  await new Promise((resolve) => setImmediate(resolve));
+  scope.message("E", true);
+  scope.message("F");
+  p.leaveFlight();
+  later.tick(6000);
+  assert.equal(scope.screen.textContent, "SkyDemonConnect: E");
+});
+
+test("SkyDemonConnect back isn't replaced by the update's warning in the same answer", async () => {
+  const clock = timers();
+  const net = {};
+  const scope = plugin(
+    AIRBORNE,
+    net,
+    {},
+    null,
+    Object.assign({ holdMessages: true }, clock),
+  );
+  const p = new scope.SkyDemonConnectRoutePlugin();
+  p.onInstalled();
+  await new Promise((resolve) => setImmediate(resolve));
+  net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  for (let i = 0; i < 3; i++) {
+    await p.pollOnce();
+  }
+  clock.tick(6000);
+  net.fetch = () =>
+    Promise.resolve({
+      ok: false,
+      status: 404,
+      headers: {
+        get: (name) => (name === "Skydemonconnect-Plugin" ? "newer" : null),
+      },
+      text: () => Promise.resolve(JSON.stringify({ reason: "" })),
+    });
+  await p.pollOnce();
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect is back: SkyDemon routes load again",
+  );
+  clock.tick(6000);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect was updated: restart MSFS to update its plugin",
+  );
+});
+
+test("the update's warning isn't replaced by the reason in the same answer", async () => {
+  const clock = timers();
+  const net = {};
+  const scope = plugin(
+    AIRBORNE,
+    net,
+    {},
+    null,
+    Object.assign({ holdMessages: true }, clock),
+  );
+  const p = new scope.SkyDemonConnectRoutePlugin();
+  p.onInstalled();
+  await new Promise((resolve) => setImmediate(resolve));
+  net.fetch = () =>
+    Promise.resolve({
+      ok: false,
+      status: 404,
+      headers: {
+        get: (name) => (name === "Skydemonconnect-Plugin" ? "newer" : null),
+      },
+      text: () =>
+        Promise.resolve(JSON.stringify({ reason: "no route saved today" })),
+    });
+  await p.pollOnce();
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect was updated: restart MSFS to update its plugin",
+  );
+  clock.tick(6000);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect: no route saved today",
+  );
+});
+
 test("within: no answer in time fails as late, after calling late", async () => {
   const clock = timers();
   const { within, pilotText } = plugin({}, {}, {}, null, clock);
@@ -901,7 +1113,7 @@ test("a retry at the start, the start left since, says so", async () => {
   await p.pollOnce();
   assert.equal(
     scope.screen.textContent,
-    "SkyDemonConnect: A: you left its start, save it again in SkyDemon",
+    "SkyDemonConnect: A: you left its start, save it again",
   );
   // Saved again: offered anew.
   assert.equal(p.isNew(Object.assign({}, route, { savedAt: 6000 })), true);
@@ -1290,6 +1502,154 @@ test("ask: closed before its answer, the answer counts; closed alone, none", asy
   assert.equal(p.pending, null);
   dialog.accepts[1](null, true);
   assert.deepEqual(loaded, ["a"]);
+});
+
+test("ask: not while the G1000 asks a question of its own, asked once it is closed", async () => {
+  const net = {};
+  const { dialog, views } = messageDialog();
+  // The G1000's view service: the dialog active, by its key, with the
+  // input set last, the G1000's own question's at first.
+  let active = "MessageDialog";
+  const theirs = { inputString: "Activate the flight plan?" };
+  dialog.input = theirs;
+  views.activeViewKey = { get: () => active };
+  views.activeView = {
+    get: () => ({ inputData: { get: () => dialog.input } }),
+  };
+  const { p, scope } = await g1000(AIRBORNE, { net, views });
+  const route = Object.assign({}, LOAD_ROUTE, { savedAt: Date.now() + 1000 });
+  net.fetch = () => Promise.resolve(answer(route));
+  await p.pollOnce();
+  await p.pollOnce();
+  assert.equal(dialog.input, theirs);
+  const deferred = scope.logged.log.filter((l) =>
+    l.includes("not asked yet, the G1000 asks a question"),
+  );
+  assert.equal(deferred.length, 1);
+
+  // Closed: asked.
+  active = "MapPage";
+  await p.pollOnce();
+  assert.match(
+    dialog.input.inputString,
+    /^Load the SkyDemon route EDAA-EDBB\?/,
+  );
+
+  // Ours still open asks anew in it, for a newer route, also once a load
+  // at the start let go of it.
+  active = "MessageDialog";
+  p.pending = null;
+  const newer = Object.assign({}, route, { id: "newer", name: "Newer" });
+  net.fetch = () => Promise.resolve(answer(newer));
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 2);
+  assert.equal(dialog.input, p.dialogInput);
+
+  // The G1000 took the dialog for its own question, dropping our
+  // handlers: the next route waits, though ours was never answered.
+  dialog.input = theirs;
+  const third = Object.assign({}, route, { id: "third", name: "Third" });
+  net.fetch = () => Promise.resolve(answer(third));
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 2);
+  assert.equal(dialog.input, theirs);
+
+  // Without the view service's word, as before.
+  for (const [key, view] of [
+    [undefined, views.activeView],
+    ["MessageDialog", views.activeView],
+    [views.activeViewKey, undefined],
+    [views.activeViewKey, { get: () => ({}) }],
+    [views.activeViewKey, { get: () => null }],
+    [views.activeViewKey, { get: () => ({ inputData: {} }) }],
+    [views.activeViewKey, "not a subscribable"],
+  ]) {
+    const asked = dialog.accepts.length;
+    views.activeViewKey = key;
+    views.activeView = view;
+    dialog.input = theirs;
+    const id = "other " + asked;
+    net.fetch = () => Promise.resolve(answer(Object.assign({}, route, { id })));
+    await p.pollOnce();
+    assert.equal(dialog.accepts.length, asked + 1, id);
+  }
+});
+
+test("ask: a question the G1000 replaced with its own is asked again once that is closed", async () => {
+  const net = {};
+  const { dialog, views } = messageDialog();
+  dialog.inputData = { get: () => dialog.input };
+  let active = "MapPage";
+  views.activeViewKey = { get: () => active };
+  views.activeView = { get: () => dialog };
+  const { p, scope } = await g1000(AIRBORNE, { net, views });
+  const loaded = [];
+  p.load = (route) => loaded.push(route.id);
+  const route = Object.assign({}, LOAD_ROUTE, { savedAt: Date.now() + 1000 });
+  net.fetch = () => Promise.resolve(answer(route));
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 1);
+  active = "MessageDialog";
+  // Ours open, the same route: not asked again.
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 1);
+
+  // The G1000 asks its own, dropping our handlers: not while it is open.
+  const theirs = { inputString: "Activate the flight plan?" };
+  dialog.input = theirs;
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 1);
+  // Closed: ours again, whose answer counts.
+  dialog.input = undefined;
+  active = "MapPage";
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 2);
+  assert.equal(dialog.input, p.dialogInput);
+  assert.match(
+    scope.logged.log.join("\n"),
+    /asked again, as the G1000 asked a question/,
+  );
+  dialog.accepts[1](null, true);
+  assert.deepEqual(loaded, [route.id]);
+
+  // Answered, or closed by the pilot: not asked again.
+  dialog.input = undefined;
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 2);
+
+  // Nor once a newer route came, which is asked about itself.
+  const older = Object.assign({}, route, { id: "older" });
+  net.fetch = () => Promise.resolve(answer(older));
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 3);
+  dialog.input = theirs;
+  const newer = Object.assign({}, route, { id: "newer2" });
+  net.fetch = () => Promise.resolve(answer(newer));
+  active = "MessageDialog";
+  await p.pollOnce();
+  dialog.input = undefined;
+  active = "MapPage";
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 4);
+  assert.equal(p.pending.id, "newer2");
+
+  // Nor for a route not asked about, e.g. saved before the flight.
+  dialog.input = theirs;
+  active = "MessageDialog";
+  const old = Object.assign({}, route, { id: "old", savedAt: 1 });
+  net.fetch = () => Promise.resolve(answer(old));
+  await p.pollOnce();
+  dialog.input = undefined;
+  active = "MapPage";
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 4);
+
+  // A dialog that doesn't tell its input asks nothing again.
+  delete dialog.inputData;
+  p.pending = old;
+  await p.pollOnce();
+  assert.equal(dialog.accepts.length, 4);
+  assert.doesNotMatch(scope.logged.error.join("\n"), /not offered/);
 });
 
 test("nearestFacility: a search without an answer fails, the next starts anew", async () => {
@@ -2051,7 +2411,7 @@ test("the next route away from its start isn't loaded by itself", async () => {
   await g.p.loads;
   assert.equal(g.inserted.length, 1);
   assert.deepEqual(g.dialog.accepts, []);
-  assert.match(g.scope.screen.textContent, /starts 6 NM away/);
+  assert.match(g.scope.screen.textContent, /before flight, 6 NM away/);
 });
 
 test("a route saved before the flight loads by itself once the aircraft is at its start", async () => {
@@ -2071,7 +2431,7 @@ test("a route saved before the flight loads by itself once the aircraft is at it
   await g.p.pollOnce();
   await g.p.loads;
   assert.deepEqual(g.inserted, []);
-  assert.match(g.scope.screen.textContent, /starts \d+ NM away/);
+  assert.match(g.scope.screen.textContent, /before flight, \d+ NM away/);
   // Said once, logged once, with where the sim had the aircraft.
   g.scope.screen.textContent = "";
   await g.p.pollOnce();
@@ -2190,7 +2550,7 @@ test("a state from before the flight, in the air, frozen, isn't taken for flown 
   Object.assign(g.sim, { "PLANE LATITUDE": 34, "PLANE LONGITUDE": -118 });
   await g.p.pollOnce();
   await g.p.pollOnce();
-  assert.match(g.scope.screen.textContent, /starts \d+ NM away/);
+  assert.match(g.scope.screen.textContent, /before flight, \d+ NM away/);
   Object.assign(g.sim, {
     "SIM ON GROUND": 1,
     "GROUND VELOCITY": 0,
@@ -2314,7 +2674,7 @@ test("a route waits for the aircraft's position, none at 0°/0°", async () => {
   old.sim["PLANE LONGITUDE"] = 6;
   await old.p.pollOnce();
   assert.deepEqual(asked, ["r"]);
-  assert.match(old.scope.screen.textContent, /starts 39 NM away/);
+  assert.match(old.scope.screen.textContent, /before flight, 39 NM away/);
   const later = Object.assign({}, unsaved, { id: "later" });
   net.fetch = () => Promise.resolve(answer(later));
   old.sim["PLANE LATITUDE"] = 0;

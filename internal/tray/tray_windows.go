@@ -277,6 +277,8 @@ func (w *winUI) box(text string, isErr bool) {
 	}
 }
 
+func (w *winUI) confirm(text string) bool { return win.AskFor(w.hwnd, text) }
+
 func (w *winUI) input(a *Ask) (string, bool, error) {
 	if w.dialogs == nil {
 		w.dialogs = win.NewDialogs()

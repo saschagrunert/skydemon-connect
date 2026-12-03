@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -79,6 +80,9 @@ type simbriefImport struct {
 	// docs is the Documents folder, for blockedText: documentsDir, or a
 	// test's.
 	docs func() (string, error)
+	// served: SkyDemon routes are on, which hand the plan saved, the
+	// newest route, to the avionics and the EFB app.
+	served bool
 	// work runs the import.
 	work background
 
@@ -98,6 +102,7 @@ func newSimBriefImport(c *config, l *log.Logger) *simbriefImport {
 		routes: func() (string, error) { return routesFolder(c) },
 		latest: simbrief.New(userAgent()).Latest,
 		docs:   documentsDir,
+		served: !c.noRoute,
 	}
 }
 
@@ -105,6 +110,8 @@ func newSimBriefImport(c *config, l *log.Logger) *simbriefImport {
 const (
 	importingText = "Your latest SimBrief plan is being imported."
 	savedText     = "Saved %s to SkyDemon's Routes folder: open it in SkyDemon."
+	// servedText follows savedText while SkyDemon routes are on.
+	servedText = " It is now the route the avionics and the EFB app get."
 )
 
 // start imports in the background, unless an import runs already or the
@@ -215,13 +222,11 @@ func isFolder(dir string) error {
 	case err != nil:
 		return err
 	case !info.IsDir():
-		return fmt.Errorf("%s: %w", dir, errNotFolder)
+		return fmt.Errorf("%s %w", dir, fileio.ErrNotDir)
 	}
 
 	return nil
 }
-
-var errNotFolder = errors.New("not a folder")
 
 // unreachableText is what the box says without an answer from SimBrief;
 // the log has the error.
@@ -284,5 +289,10 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 		plan.ID, plan.Origin, plan.Destination, len(plan.Points), plan.LevelFt, aircraft,
 		filepath.Join(dir, name))
 
-	return fmt.Sprintf(savedText, name), false
+	text := fmt.Sprintf(savedText, name)
+	if s.served {
+		text += servedText
+	}
+
+	return text, false
 }

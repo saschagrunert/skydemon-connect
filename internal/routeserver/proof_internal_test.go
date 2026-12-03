@@ -17,8 +17,9 @@ import (
 func TestSendDecodable(t *testing.T) {
 	t.Parallel()
 
-	s := New(t.TempDir(), "", testutil.Log(t))
-	s.SetToken("0123456789abcdef0123456789abcdef")
+	s := New(
+		&Config{Dir: t.TempDir(), Log: testutil.Log(t), Token: "0123456789abcdef0123456789abcdef"},
+	)
 
 	rec := httptest.NewRecorder()
 	p := &prover{ResponseWriter: rec}
@@ -51,8 +52,7 @@ func TestSendTooLong(t *testing.T) {
 	t.Parallel()
 
 	l, out := testutil.Logger()
-	s := New(t.TempDir(), "", l)
-	s.SetToken("0123456789abcdef0123456789abcdef")
+	s := New(&Config{Dir: t.TempDir(), Log: l, Token: "0123456789abcdef0123456789abcdef"})
 
 	rec := httptest.NewRecorder()
 	p := &prover{ResponseWriter: rec}

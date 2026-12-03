@@ -239,6 +239,143 @@ func TestTemp(t *testing.T) {
 	}
 }
 
+// A Temp written once is put at the first of the names tried that is
+// free, beside the taken ones, which keep what they hold, and is there
+// only, once removed.
+func TestTempPlaceAt(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for _, name := range []string{"route.pln", "route (2).pln"} {
+		err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f, err := NewTemp(filepath.Join(dir, "route.pln"), []byte("new"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	placed := ""
+
+	for name := range Copies("route", ".pln") {
+		err = f.PlaceAt(filepath.Join(dir, name))
+		if !errors.Is(err, fs.ErrExist) {
+			placed = name
+
+			break
+		}
+	}
+
+	f.Remove()
+
+	if err != nil || placed != "route (3).pln" {
+		t.Fatalf("placed at %q, %v", placed, err)
+	}
+
+	for name, want := range map[string]string{
+		"route.pln": "route.pln", "route (2).pln": "route (2).pln", placed: "new",
+	} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(b) != want {
+			t.Errorf("%s: %q, %v, want %q", name, b, err, want)
+		}
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 3 {
+		t.Errorf("files %v, %v", entries, err)
+	}
+}
+
+// ReadFileAtMost reads a file of up to n bytes; its errors name the file,
+// one too large ErrTooBig. ReadRegularFileAtMost reads none through a
+// link, nor a folder.
+func TestReadFileAtMost(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	small, large := filepath.Join(dir, "small"), filepath.Join(dir, "large")
+
+	for path, text := range map[string]string{small: "abcd", large: "abcde"} {
+		err := os.WriteFile(path, []byte(text), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	link := filepath.Join(dir, "link")
+	linked := os.Symlink(small, link) == nil
+
+	for _, tc := range []struct {
+		name, path string
+		regular    bool
+		want       string
+		err        error
+	}{
+		{name: "small", path: small, want: "abcd"},
+		{name: "small, regular", path: small, regular: true, want: "abcd"},
+		{name: "large", path: large, err: ErrTooBig},
+		{name: "large, regular", path: large, regular: true, err: ErrTooBig},
+		{name: "missing", path: filepath.Join(dir, "x"), err: fs.ErrNotExist},
+		{name: "missing, regular", path: filepath.Join(dir, "x"), regular: true, err: fs.ErrNotExist},
+		{name: "folder, regular", path: dir, regular: true, err: ErrNotRegular},
+		{name: "link", path: link, want: "abcd"},
+		{name: "link, regular", path: link, regular: true, err: ErrNotRegular},
+	} {
+		if tc.path == link && !linked {
+			continue
+		}
+
+		read := ReadFileAtMost
+		if tc.regular {
+			read = ReadRegularFileAtMost
+		}
+
+		b, err := read(tc.path, 4)
+		if !errors.Is(err, tc.err) || string(b) != tc.want {
+			t.Errorf("%s: %q, %v, want %q, %v", tc.name, b, err, tc.want, tc.err)
+		}
+
+		if err != nil && !strings.Contains(err.Error(), tc.path) {
+			t.Errorf("%s: %v doesn't name the file", tc.name, err)
+		}
+	}
+}
+
+// A regular file swapped for another between its look and its open,
+// e.g. for a link to another file, is read from none: ErrNotRegular.
+func TestReadRegularSwapped(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path, other := filepath.Join(dir, "file"), filepath.Join(dir, "other")
+
+	for p, text := range map[string]string{path: "mine", other: "theirs"} {
+		err := os.WriteFile(p, []byte(text), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	b, err := readRegular(path, 16, func() {
+		err := os.Remove(path)
+		if err == nil {
+			err = os.Rename(other, path)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !errors.Is(err, ErrNotRegular) || len(b) != 0 {
+		t.Errorf("%q, %v", b, err)
+	}
+}
+
 // A failed write's new file, still open after the tries of the write, is
 // tried the rest of Write's in the background: WriteOnce doesn't wait,
 // nor leaves a file for each of its caller's retries.

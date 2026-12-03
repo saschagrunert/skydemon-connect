@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
 // stampName is the file in the package that says which SkyDemonConnect
@@ -40,7 +42,7 @@ func stamped(content map[string][]byte, version, token string) map[string][]byte
 func readStamp(dir string) stamp {
 	var s stamp
 
-	b, err := readAtMost(filepath.Join(dir, stampName), maxSmallFile)
+	b, err := fileio.ReadFileAtMost(filepath.Join(dir, stampName), maxSmallFile)
 	if err == nil && json.Unmarshal(b, &s) != nil {
 		s = stamp{}
 	}

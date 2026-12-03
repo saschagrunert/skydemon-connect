@@ -5,7 +5,6 @@ package win
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,30 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"unsafe"
 )
-
-// othersWhoCanChange is OthersWhoCanChangeOpen of the file or folder at
-// path, which needs no handle to it.
-func othersWhoCanChange(path string) ([]string, error) {
-	p, err := syscall.UTF16PtrFromString(path)
-	if err != nil {
-		return nil, fmt.Errorf("access list of %s: %w", path, err)
-	}
-
-	others, err := othersWho(func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
-		r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(p)), seFileObject,
-			ownerSecurityInformation|daclSecurityInformation, uintptr(unsafe.Pointer(owner)), 0,
-			uintptr(unsafe.Pointer(dacl)), 0, uintptr(unsafe.Pointer(descriptor)))
-
-		return r
-	})
-	if err != nil {
-		return nil, fmt.Errorf("access list of %s: %w", path, err)
-	}
-
-	return others, nil
-}
 
 // ace is an ACCESS_ALLOWED_ACE of the type, flags and mask, for the SID
 // S-1-authority-sub.
@@ -73,7 +49,7 @@ func TestACLChangers(t *testing.T) {
 		appends = 0x4
 	)
 
-	got, err := aclChangers(acl(
+	list := acl(
 		ace(aceAllowed, 0, read, 5, 11),               // Authenticated Users: read
 		ace(aceAllowed, inheritOnlyACE, modify, 1, 0), // for what is made in it
 		ace(1, 0, modify, 1, 0),                       // a denial
@@ -81,11 +57,21 @@ func TestACLChangers(t *testing.T) {
 		ace(aceAllowedCallback, 0, modify, 5, 18),     // SYSTEM
 		ace(aceAllowedObject, 0, read, 5, 11),         // anything
 		ace(aceAllowedCallbackObject, 0, read, 5, 11), // so too
-	))
+	)
+
+	got, err := aclChangers(list, changeRights)
 
 	want := []string{"S-1-5-11", "S-1-5-18", "object ACE", "object ACE"}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("%q, %v, want %q", got, err, want)
+	}
+
+	// Who may only add to it can't replace it.
+	got, err = aclChangers(list, replaceRights)
+
+	want = []string{"S-1-5-18", "object ACE", "object ACE"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("replace: %q, %v, want %q", got, err, want)
 	}
 
 	for name, bad := range map[string][]byte{
@@ -97,7 +83,7 @@ func TestACLChangers(t *testing.T) {
 			binary.LittleEndian.PutUint16(bad[4:], 1)
 		}
 
-		_, err := aclChangers(bad)
+		_, err := aclChangers(bad, changeRights)
 		if !errors.Is(err, errBadDACL) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -125,7 +111,7 @@ func TestOthersWhoCanChange(t *testing.T) {
 	defer func() { _ = f.Close() }()
 
 	who := map[string]func() ([]string, error){
-		"path": func() ([]string, error) { return othersWhoCanChange(path) },
+		"path": func() ([]string, error) { return OthersWhoCanChange(path) },
 		"open": func() ([]string, error) { return OthersWhoCanChangeOpen(syscall.Handle(f.Fd())) },
 	}
 
@@ -150,9 +136,42 @@ func TestOthersWhoCanChange(t *testing.T) {
 		}
 	}
 
-	_, err = othersWhoCanChange(filepath.Join(path, "missing"))
+	_, err = OthersWhoCanChange(filepath.Join(path, "missing"))
 	if err == nil {
 		t.Error("no error for a file that isn't there")
+	}
+}
+
+// A folder others may only add to, as every user may to one made in
+// %PROGRAMDATA%, is one they may change, not replace; once they may
+// modify it, they may replace it too.
+func TestOthersWhoCanReplace(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	others, err := OthersWhoCanReplace(dir)
+	if err != nil || len(others) != 0 {
+		t.Errorf("own folder: %q, %v", others, err)
+	}
+
+	icacls(t, dir, "/grant", "*S-1-5-32-545:(CI)(WD,AD)")
+
+	changers, err := OthersWhoCanChange(dir)
+	if err != nil || len(changers) != 1 || !strings.HasPrefix(changers[0], "S-1-5-32-545 (") {
+		t.Errorf("Users may add: changed by %q, %v", changers, err)
+	}
+
+	others, err = OthersWhoCanReplace(dir)
+	if err != nil || len(others) != 0 {
+		t.Errorf("Users may add: replaced by %q, %v", others, err)
+	}
+
+	mustICACLS(t, dir, "/grant", "*S-1-1-0:(M)")
+
+	others, err = OthersWhoCanReplace(dir)
+	if err != nil || len(others) != 1 || !strings.HasPrefix(others[0], "S-1-1-0 (") {
+		t.Errorf("Everyone may modify it: %q, %v", others, err)
 	}
 }
 
@@ -246,7 +265,7 @@ func TestDocsICACLS(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			others, err := othersWhoCanChange(file)
+			others, err := OthersWhoCanChange(file)
 			if err != nil || !slices.ContainsFunc(others, func(s string) bool {
 				return strings.HasPrefix(s, "S-1-5-11 ")
 			}) {
@@ -258,7 +277,7 @@ func TestDocsICACLS(t *testing.T) {
 			}
 
 			for _, p := range []string{dir, file} {
-				others, err = othersWhoCanChange(p)
+				others, err = OthersWhoCanChange(p)
 				if err != nil || len(others) != 0 {
 					t.Errorf("%s: %q, %v", p, others, err)
 				}

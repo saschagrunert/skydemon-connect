@@ -81,13 +81,13 @@ type appUpdate struct {
 	// start starts a copy of the exe, release lets go of the
 	// single-instance mutex for it, retake takes it again, reporting
 	// whether it could, as no other copy holds it, owner is this process,
-	// for the journal, and swap is update.Swap: the real ones, or a
-	// test's.
+	// for the journal, and swap is update.SwapStaged: the real ones, or
+	// a test's.
 	start   func(exe string, args []string) (update.Child, error)
 	release func()
 	retake  func() bool
 	owner   func() update.Owner
-	swap    func(dir, staging string, files []string, j *update.Journal) error
+	swap    func(dir string, s *update.Staged, j *update.Journal) error
 	// keys are a test's, nil for the app's own, see update.Config.
 	keys *update.Keys
 	// installing: the tray quit to install the update; ended: Windows
@@ -128,7 +128,7 @@ func newAppUpdate(
 		release:   releaseInstance,
 		retake:    retakeInstance,
 		owner:     selfOwner,
-		swap:      update.Swap,
+		swap:      update.SwapStaged,
 	}
 
 	a.unusable = updaterOff(exe, a.self)
@@ -748,7 +748,7 @@ func (a *appUpdate) install(s *update.Staged, restart bool, h *handOff) {
 		Log: a.logPath,
 	}
 
-	err := a.swap(a.dir, s.Dir, s.Files, j)
+	err := a.swap(a.dir, s, j)
 	if err != nil {
 		a.swapFailed(s, j, err)
 
@@ -832,8 +832,11 @@ func (a *appUpdate) swapFailed(s *update.Staged, j *update.Journal, err error) {
 		err = errors.Join(err, update.RestoreRetrying(a.dir, j))
 	}
 
-	switch j.State {
-	case update.Failed:
+	switch {
+	case errors.Is(err, update.ErrChanged):
+		a.l.Printf("update: %s not installed, as its files changed since they were checked; "+
+			"the next start extracts it anew: %v", s.Version, err)
+	case j.State == update.Failed:
 		next, why := j.Skip(time.Now())
 		if next == "" {
 			why = "is tried again"
@@ -841,10 +844,10 @@ func (a *appUpdate) swapFailed(s *update.Staged, j *update.Journal, err error) {
 
 		a.l.Printf("update: couldn't swap in %s, so %s stays, and %s %s: %v", s.Version,
 			a.self, s.Version, why, err)
-	case update.Restoring:
+	case j.State == update.Restoring:
 		a.l.Printf("update: couldn't swap in %s, and the files of %s aren't all back yet; "+
 			"the next start puts back the rest: %v", s.Version, a.self, err)
-	case update.Pending, update.Provisional, update.Confirmed, update.Done, "":
+	default:
 		a.l.Printf("update: %s waits: %v", s.Version, err)
 	}
 }

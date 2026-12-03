@@ -1,4 +1,4 @@
-// Package vatsim fills in VATSIM's flight plan form from a SkyDemon route,
+// Package forms fills in VATSIM's flight plan form from a SkyDemon route,
 // and SimBrief's dispatch page with the same plan: see SimBrief.
 //
 // VATSIM has no API to file with: its prefile page takes the plan in its
@@ -17,7 +17,7 @@
 // the sim's airports at their positions. What a route doesn't say, e.g.
 // an aircraft only referred to and not found, is left out, for the pilot
 // to fill in.
-package vatsim
+package forms
 
 import (
 	"errors"

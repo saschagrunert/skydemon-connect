@@ -12,7 +12,7 @@ func TestErrorLog(t *testing.T) {
 	t.Parallel()
 
 	l, out := testutil.Logger()
-	s := New(t.TempDir(), "", l)
+	s := New(&Config{Dir: t.TempDir(), Log: l})
 
 	srv := s.httpServer()
 	if srv.ErrorLog == nil || srv.Handler != s {

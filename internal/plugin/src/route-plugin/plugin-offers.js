@@ -12,11 +12,7 @@
       this.seen = flightSeen(this.seen);
       const asked = await askServer(this.pollUrl());
       if (!asked.resp) {
-        this.down(asked.e, asked.text);
-        // One failed request, e.g. as the instrument stalled, doesn't
-        // ask less often: the EFB app would take the plugin as gone, see
-        // routeserver.G1000Fresh.
-        return this.failures >= DOWN_POLLS ? RETRY_MS : POLL_MS;
+        return this.down(asked.e, asked.text) ? RETRY_MS : POLL_MS;
       }
       const resp = asked.resp;
       this.up();
@@ -58,7 +54,7 @@
           if (this.isNew(route)) {
             this.lastId = route.id;
             await this.offer(route, first);
-          } else {
+          } else if (!this.askAgain(route)) {
             await this.recheck(route);
           }
         } catch (e) {
@@ -110,32 +106,25 @@
 
     /**
      * Notes a request SkyDemonConnect didn't answer, or answered with an
-     * error, e: logged at the first, on the MFD as text from DOWN_POLLS in
-     * a row on, once until it answers again or the text is another, e.g.
-     * another program answering where none did.
+     * error, e, see pollFailed, and returns whether it is down: then on
+     * the MFD as text, once until it answers again or the text is
+     * another, e.g. another program answering where none did.
      */
     down(e, text) {
-      this.failures++;
-      if (this.failures === 1) {
-        console.log(
-          "[SkyDemonConnect] no route from " + this.url + ": " + errorText(e),
-        );
-      }
-      if (this.failures >= DOWN_POLLS && text !== this.toldDown) {
+      const isDown = this.pollFailed(e, this.url);
+      if (isDown && text !== this.toldDown) {
         this.toldDown = text;
         message(text, true, true);
       }
+      return isDown;
     }
 
     /** Notes that SkyDemonConnect answered, and says so if it was down. */
     up() {
-      if (this.failures > 0) {
-        console.log("[SkyDemonConnect] connected");
-      }
+      this.pollAnswered();
       if (this.toldDown) {
         message(BACK_TEXT, false, true);
       }
-      this.failures = 0;
       this.toldDown = "";
     }
 
@@ -209,10 +198,7 @@
         // A retry of a load at the start, the aircraft gone from it since:
         // said, as the MFD said it tries again, after "not loaded".
         if (this.retried === saveOf(route).key) {
-          message(
-            name + ": you left its start, save it again in SkyDemon",
-            true,
-          );
+          message(name + ": you left its start, save it again", true);
           return;
         }
         // Saved before this flight: likely one for another day.
@@ -220,15 +206,86 @@
         this.waiting = { first, forStart: true };
         message(
           name +
-            " starts " +
+            " saved before flight, " +
             Math.round(distanceFromStart(route) / METERS_PER_NM) +
-            " NM away: save it again in SkyDemon",
+            " NM away: save it again",
         );
         return;
       }
 
+      // The G1000's own question open: asked again with the next answer,
+      // as a route not asked about yet, see isNew.
+      if (this.dialogBusy()) {
+        if (this.deferred !== route.id) {
+          this.deferred = route.id;
+          this.decided(route, "not asked yet, the G1000 asks a question");
+        }
+        this.lastId = null;
+        return;
+      }
+      this.deferred = null;
       this.decided(route, "asked about");
       this.ask(route);
+    }
+
+    /**
+     * Whether the G1000's MessageDialog is open with a question of its
+     * own, which ours would replace, as it has one dialog for all its
+     * questions: see ask. Told by the dialog's input, which is ours,
+     * dialogInput, while it asks our question: the G1000 drops our
+     * handlers as it asks its own, and a load at the start leaves ours
+     * open, so neither pending nor our handlers tell. Not one of ours
+     * still open, which asks anew; nor a view service that doesn't tell,
+     * as of an older G1000. Only the G1000 binds one: the G3000 and the
+     * G3X Touch ask in a dialog of their own, see dialogAsker.
+     */
+    dialogBusy() {
+      const views = this.binder.viewService;
+      const key = views && views.activeViewKey;
+      const active = views && views.activeView;
+      if (
+        !key ||
+        typeof key.get !== "function" ||
+        key.get() !== G1000_DIALOG ||
+        !active ||
+        typeof active.get !== "function"
+      ) {
+        return false;
+      }
+      const dialog = active.get();
+      const input = dialog && dialog.inputData;
+      return (
+        !!input &&
+        typeof input.get === "function" &&
+        input.get() !== this.dialogInput
+      );
+    }
+
+    /**
+     * Asks about route again, and returns whether it did, where the G1000
+     * took its dialog for a question of its own: that drops our handlers,
+     * so that neither the answer nor the dialog's closing came, and
+     * pending still has route, see ask. Not while the G1000's question is
+     * open, see dialogBusy, nor once a newer route came or ours was
+     * answered or closed, which ends pending. The dialog tells by its
+     * input, which is ours while it asks our question; one that doesn't
+     * tell, as of an older G1000, asks nothing again.
+     */
+    askAgain(route) {
+      const input = this.dialog && this.dialog.inputData;
+      if (
+        !this.pending ||
+        this.pending.id !== route.id ||
+        !input ||
+        typeof input.get !== "function" ||
+        input.get() === this.dialogInput ||
+        this.dialogBusy()
+      ) {
+        return false;
+      }
+      this.decided(route, "asked again, as the G1000 asked a question");
+      this.ask(route);
+      return true;
     }
 
     /** Loads route by itself, the aircraft at its start. */
@@ -272,18 +329,6 @@
       }
     }
 
-    /** Logs what was decided for route, with where the aircraft is. */
-    decided(route, what) {
-      console.log(
-        "[SkyDemonConnect] " +
-          this.nameOf(route) +
-          ": " +
-          what +
-          ", the aircraft " +
-          whereText(),
-      );
-    }
-
     /** Asks whether to load route, which replaces the active flight plan. */
     ask(route) {
       // Each route asks anew, also with a dialog open: it then names the
@@ -304,7 +349,8 @@
         return;
       }
 
-      const dialog = views.open("MessageDialog", true).setInput({
+      // Kept, to tell our question from the G1000's: see dialogBusy.
+      this.dialogInput = {
         inputString:
           "Load the SkyDemon route " +
           escapeHtml(this.nameOf(route)) +
@@ -312,7 +358,9 @@
         hasRejectButton: true,
         confirmButtonText: "LOAD",
         rejectButtonText: "KEEP",
-      });
+      };
+      const dialog = views.open(G1000_DIALOG, true).setInput(this.dialogInput);
+      this.dialog = dialog;
       // The G1000 has one MessageDialog for all its questions: the handlers
       // go with the first answer, or when it is closed with CLR, which
       // answers nothing, so that they never answer another question. Its

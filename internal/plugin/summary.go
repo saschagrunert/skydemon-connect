@@ -20,6 +20,10 @@ type Summary struct {
 	// Installed: a package was installed or replaced, in at least one
 	// installation.
 	Later, Foreign, Ours, Unsure, Installed bool
+	// Refused is the first Result.Refused, nil for none: the package
+	// isn't, or wouldn't be, installed or updated by a copy run as
+	// administrator, which doesn't try again.
+	Refused error
 }
 
 // Summarize is the Summary of results, Install's.
@@ -40,6 +44,10 @@ func Summarize(results []Result) Summary {
 
 		s.Later = s.Later || r.Pending()
 		s.Installed = s.Installed || (r.Changed && r.Err == nil)
+
+		if s.Refused == nil {
+			s.Refused = r.Refused
+		}
 	}
 
 	s.Foreign = found > 0 && foreign == found
@@ -53,9 +61,13 @@ func Summarize(results []Result) Summary {
 
 // Pending reports whether r leaves more to do: an update left for later,
 // a write that failed, or a package that couldn't be looked at, not a
-// package refused.
+// package refused, nor a change a copy run as administrator refused,
+// which trying again won't make.
 func (r Result) Pending() bool {
-	if r.Err != nil {
+	switch {
+	case r.Refused != nil:
+		return false
+	case r.Err != nil:
 		return r.Changed || r.unknownPackage()
 	}
 

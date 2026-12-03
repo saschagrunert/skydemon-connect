@@ -252,8 +252,11 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 		}
 
 		// The next build of main, being published: its SHA256SUMS isn't
-		// there yet, so the one before, still listed, is the newest; with
-		// that one's gone too, none is complete. Then it is.
+		// there yet, so the one before, still listed, this one, is the
+		// newest, which needs no SHA256SUMS, as it isn't installed. With
+		// that one deleted, as each build of main deletes the one before,
+		// and the next one's signature not there yet, none is complete.
+		// Then it is.
 		src.publish(t, Unstable, "v0.6.0-13-gabcdef0", appFiles()...)
 
 		newest, before := src.releases[Unstable][0], src.releases[Unstable][1]
@@ -272,11 +275,23 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 		u.CheckNow()
 		synctest.Wait()
 
+		if n := u.Notice(); !strings.Contains(n, "is up to date") {
+			t.Errorf("this one's SHA256SUMS gone: notice %q", n)
+		}
+
+		src.assets[newest.Sums.URL] = sums
+		sig := src.assets[newest.Sig.URL]
+		delete(src.assets, newest.Sig.URL)
+		src.releases[Unstable] = src.releases[Unstable][:1]
+
+		u.CheckNow()
+		synctest.Wait()
+
 		if n := u.Notice(); !strings.Contains(n, "being published") {
 			t.Errorf("notice %q", n)
 		}
 
-		src.assets[newest.Sums.URL], src.assets[before.Sums.URL] = sums, beforeSums
+		src.assets[newest.Sig.URL], src.assets[before.Sums.URL] = sig, beforeSums
 
 		u.CheckNow()
 		synctest.Wait()
@@ -671,8 +686,9 @@ func TestUpdaterStagedOnce(t *testing.T) {
 	u.check(t.Context(), false, &failures)
 	u.check(t.Context(), true, &failures)
 
-	// SHA256SUMS twice, its signature and the zip once.
-	if fetched != 4 || u.Staged() == nil || !strings.Contains(u.Notice(), "is downloaded") {
+	// SHA256SUMS and its signature twice, checked before anything in it
+	// is read, the zip once.
+	if fetched != 5 || u.Staged() == nil || !strings.Contains(u.Notice(), "is downloaded") {
 		t.Errorf("fetched %d", fetched)
 	}
 }
@@ -832,7 +848,6 @@ func TestUpdaterKeptNotOffered(t *testing.T) {
 				t.Helper()
 				src.publish(t, Releases, "v1.0.0", appFiles()...)
 			},
-			fetched: 1,
 		},
 		{
 			// GitHub's latest is never a pre-release, see parseLatest.
@@ -985,7 +1000,7 @@ func TestUpdaterUnstableFallsBack(t *testing.T) {
 }
 
 // A release whose SHA256SUMS is signed, but not by a key its channel
-// takes, isn't downloaded: that is logged and told once, not at each
+// takes, or isn't what was signed, isn't downloaded: that is logged and told once, not at each
 // check, which goes on as usual, and told again when asked.
 func TestUpdaterSignature(t *testing.T) {
 	t.Parallel()
@@ -996,6 +1011,11 @@ func TestUpdaterSignature(t *testing.T) {
 			f.sign(rel, testUnstable())
 		},
 		"garbled": func(f *fakeSource, rel *Release) { f.assets[rel.Sig.URL] = []byte("x") },
+		// Checked before SHA256SUMS is read: not taken for one that
+		// lists no zip.
+		"sums changed": func(f *fakeSource, rel *Release) {
+			f.assets[rel.Sums.URL] = []byte("not a line of a zip\n")
+		},
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			src := &fakeSource{}

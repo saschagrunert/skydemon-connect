@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -274,5 +275,29 @@ func TestFallbackOf(t *testing.T) {
 	r.Points[0].Fix = nil
 	if got := fallbackOf(plan, r); got != "" {
 		t.Errorf("without a fix %q", got)
+	}
+}
+
+// Ready never waits for a write going on, which holds mu: the tray asks
+// it as its menu opens.
+func TestReadyDoesntWait(t *testing.T) {
+	t.Parallel()
+
+	w := NewChecked(t.TempDir(), nil, testutil.Log(t))
+	w.mu.Lock()
+
+	defer w.mu.Unlock()
+
+	told := make(chan string, 1)
+
+	go func() { told <- w.Ready() }()
+
+	select {
+	case got := <-told:
+		if got != "" {
+			t.Errorf("ready %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waited for mu")
 	}
 }

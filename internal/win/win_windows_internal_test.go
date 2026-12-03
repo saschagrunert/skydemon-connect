@@ -166,9 +166,19 @@ func TestExplorer(t *testing.T) {
 		t.Errorf("command line %s", got)
 	}
 
+	if got := selectArgs(`C:\Users\Smith, John\x.aircraft`); got !=
+		`explorer.exe /select,"C:\Users\Smith, John\x.aircraft"` {
+		t.Errorf("command line to show a file %s", got)
+	}
+
 	err = viaExplorer(`C:\x".log`)
 	if !errors.Is(err, errQuote) {
 		t.Errorf("with a quote: %v", err)
+	}
+
+	err = ShowInExplorer(`C:\x".aircraft`)
+	if !errors.Is(err, errQuote) {
+		t.Errorf("shown with a quote: %v", err)
 	}
 }
 

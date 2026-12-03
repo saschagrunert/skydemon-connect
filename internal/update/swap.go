@@ -145,15 +145,12 @@ type Journal struct {
 // ReadJournal reads the journal in dir: an error that is fs.ErrNotExist
 // without one. A journal naming a file outside dir is an error.
 func ReadJournal(dir string) (*Journal, error) {
-	f, err := os.Open(filepath.Join(dir, JournalName))
-	if err != nil {
+	b, err := fileio.ReadFileAtMost(filepath.Join(dir, JournalName), maxJournal)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		return nil, err
-	}
-
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, maxJournal)
-	if err != nil {
+	case err != nil:
 		return nil, fmt.Errorf("%w: %w", errJournal, err)
 	}
 
@@ -341,6 +338,81 @@ func osOps() ops {
 	}
 }
 
+// errLinkedFolder is a folder below the exe's that is a link, e.g. a
+// junction, on the way to a file of an update: a rename or delete
+// through it would act where it leads, with the rights of a copy that
+// may run as administrator.
+var errLinkedFolder = errors.New("is a link, e.g. a junction, which the update doesn't follow")
+
+// guard is fops, whose renames, removes and folders made fail with
+// errLinkedFolder for a path through a folder below dir that is a link,
+// see plainFolders: the journal names files of dir, e.g. docs/x.md,
+// whose folders may have been swapped for one since.
+func guard(dir string, fops ops) ops {
+	guarded := fops
+	guarded.rename = func(from, dst string) error {
+		err := plainFolders(dir, filepath.Dir(from), fops.lstat)
+		if err == nil {
+			err = plainFolders(dir, filepath.Dir(dst), fops.lstat)
+		}
+
+		if err != nil {
+			return err
+		}
+
+		return fops.rename(from, dst)
+	}
+	guarded.remove = func(name string) error {
+		err := plainFolders(dir, filepath.Dir(name), fops.lstat)
+		if err != nil {
+			return err
+		}
+
+		return fops.remove(name)
+	}
+	guarded.mkdirAll = func(name string, mode fs.FileMode) error {
+		err := plainFolders(dir, name, fops.lstat)
+		if err != nil {
+			return err
+		}
+
+		return fops.mkdirAll(name, mode)
+	}
+
+	return guarded
+}
+
+// plainFolders returns errLinkedFolder for folder, or one between dir
+// and it, that is no folder itself, as lstat tells, e.g. a link to one,
+// or a junction, which Go doesn't take for a folder; nil if each is one,
+// or isn't there, or folder isn't below dir. OneDrive's folders, reparse
+// points of another kind, are folders.
+func plainFolders(dir, folder string, lstat func(string) (fs.FileInfo, error)) error {
+	rel, err := filepath.Rel(dir, folder)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return nil
+	}
+
+	p := dir
+
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		p = filepath.Join(p, part)
+
+		info, err := lstat(p)
+
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		case !info.IsDir():
+			return fmt.Errorf("%s %w", p, errLinkedFolder)
+		}
+	}
+
+	return nil
+}
+
 const (
 	// renameTries and renameWait bound the tries of a rename of the swap,
 	// which a virus scanner checking the file just extracted may refuse
@@ -350,7 +422,8 @@ const (
 )
 
 // renameRetried renames from to dst with fops, trying again a while,
-// but for a from that isn't there.
+// but for a from that isn't there, or a folder on the way that is a
+// link, see guard.
 func renameRetried(from, dst string, fops ops) error {
 	var err error
 
@@ -360,7 +433,7 @@ func renameRetried(from, dst string, fops ops) error {
 		}
 
 		err = fops.rename(from, dst)
-		if err == nil || errors.Is(err, fs.ErrNotExist) {
+		if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, errLinkedFolder) {
 			return err
 		}
 	}
@@ -377,9 +450,45 @@ func renameRetried(from, dst string, fops ops) error {
 // files are new. On an error, the files moved are put back, and the
 // journal says Failed, to Retry later, or Restoring, if some couldn't be
 // put back. While the journal of an update before says Pending,
-// Provisional or Restoring, it swaps nothing: ErrUnfinished.
+// Provisional or Restoring, it swaps nothing: ErrUnfinished. staging is
+// held meanwhile, see fileio.HoldDir, and nothing is moved, nor deleted,
+// through a folder below dir that is a link, see guard. Once swapped,
+// staging is removed.
 func Swap(dir, staging string, files []string, j *Journal) error {
-	return swap(dir, staging, files, j, osOps())
+	return swapHeld(dir, staging, files, j, nil)
+}
+
+// SwapStaged is Swap of s, whose files are read again first, with
+// s.Dir held, and must still have the SHA-256 they were extracted with,
+// see Staged.Sums: else it swaps nothing, ErrChanged.
+func SwapStaged(dir string, s *Staged, j *Journal) error {
+	return swapHeld(dir, s.Dir, s.Files, j, s.check)
+}
+
+// swapHeld is Swap, with check, unless nil, run first, staging held.
+func swapHeld(dir, staging string, files []string, j *Journal, check func() error) error {
+	release, err := fileio.HoldDir(staging)
+	if err != nil {
+		return fmt.Errorf("staging folder: %w", err)
+	}
+
+	if check != nil {
+		err = check()
+	}
+
+	if err == nil {
+		err = swap(dir, staging, files, j, guard(dir, osOps()))
+	}
+
+	release()
+
+	if err != nil {
+		return err
+	}
+
+	_ = os.RemoveAll(staging)
+
+	return nil
 }
 
 func swap(dir, staging string, files []string, j *Journal, fops ops) error {
@@ -411,8 +520,6 @@ func swap(dir, staging string, files []string, j *Journal, fops ops) error {
 
 		return errors.Join(err, restore(dir, j, fops))
 	}
-
-	_ = os.RemoveAll(staging)
 
 	return nil
 }
@@ -820,6 +927,11 @@ func removeDiscarded(dir string, j *Journal, fops ops) error {
 	for _, f := range slices.Concat(j.Replaced, j.Added, j.Removed) {
 		dst := zipPath(dir, f)
 		base := filepath.Base(dst)
+
+		// Not listed through a link, which leads elsewhere.
+		if plainFolders(dir, filepath.Dir(dst), fops.lstat) != nil {
+			continue
+		}
 
 		entries, err := os.ReadDir(filepath.Dir(dst))
 		if err != nil {

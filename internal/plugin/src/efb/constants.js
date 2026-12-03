@@ -28,9 +28,8 @@
   // started: the EFB waits longer, as contract_internal_test.go checks, so
   // as not to send a route the avionics are about to load.
   const AFTER_START_MS = 15000;
-  // Failed connections are costly for the sim's browser engine: ask less
-  // often while SkyDemonConnect isn't running.
-  const RETRY_MS = 30000;
+  // What the page says meanwhile.
+  const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see

@@ -85,8 +85,6 @@ func TestBalloonTexts(t *testing.T) {
 
 	for _, b := range [][2]string{
 		{welcomeTitle, welcomeText},
-		{addedTitle, addedText},
-		{removedTitle, removedText},
 		{restartTitle, restartText},
 		{routesProblemTitle, ""},
 		{welcomeTitle, welcomeRestartText},
@@ -111,6 +109,7 @@ func TestMenu(t *testing.T) {
 		version:      "v1.2.3",
 		status:       "Waiting for MSFS",
 		destinations: []string{"UDP: 127.0.0.1", "NMEA: COM11 at 115200"},
+		routeStatus:  []string{"Route: EDDP-EDAC (route 2 of 3)", "GTN: SKYDEMON ready"},
 		msfs:         exexml.Ours,
 		canStart:     true,
 		msfsFound:    true,
@@ -140,7 +139,8 @@ func TestMenu(t *testing.T) {
 
 	want := []string{
 		"SkyDemonConnect v1.2.3", "Waiting for MSFS", "UDP: 127.0.0.1", "NMEA: COM11 at 115200",
-		"", vatsimText, simbriefText, importText, msfsPlanText, startText, "Open log", "",
+		"Route: EDDP-EDAC (route 2 of 3)", "GTN: SKYDEMON ready", "", vatsimText, simbriefText,
+		importText, msfsPlanText, startText, "Open log", "",
 		"Quit",
 	}
 	if !slices.Equal(texts, want) {
@@ -341,97 +341,6 @@ func TestTooltipBudget(t *testing.T) {
 	if n := len(tooltip(st.String())); n != feed.TooltipRoom {
 		t.Errorf("a %d-character error makes a %d-character tooltip, room for %d",
 			feed.MaxErrLen, n, feed.TooltipRoom)
-	}
-}
-
-func TestAddedMessage(t *testing.T) {
-	t.Parallel()
-
-	saved := []string{"udp=127.0.0.1,192.168.1.23", "com=COM11"}
-	skipped := []string{"udp=192.168.1.9"}
-	many := make([]string, 12)
-
-	for i := range many {
-		many[i] = "routes=D:\\SkyDemon\\Routes" + strings.Repeat("x", i)
-	}
-
-	for _, tc := range []struct {
-		name    string
-		options SavedOptions
-		want    string
-	}{
-		// A new entry, or options saved already, needs no settings line.
-		{"none saved", SavedOptions{}, addedText},
-		{
-			"some saved",
-			SavedOptions{Saved: saved},
-			"Saved as settings: udp=127.0.0.1,192.168.1.23 com=COM11. " + addedText,
-		},
-		{
-			"some left out",
-			SavedOptions{Saved: saved, Skipped: skipped},
-			"Saved as settings: udp=127.0.0.1,192.168.1.23 com=COM11. " +
-				"Left out, as the settings have others: udp=192.168.1.9. " + addedText,
-		},
-		{
-			"some dropped",
-			SavedOptions{Dropped: []string{"-nope", "-udp"}},
-			"Dropped, as they can't be read: -nope -udp. " + addedText,
-		},
-		{
-			"too many",
-			SavedOptions{Saved: many, Skipped: many},
-			"Options saved as settings: 12. " +
-				"Options left out, as the settings have others: 12 (see the log). " + addedText,
-		},
-		// Counted, all three leave no room for the general text.
-		{
-			"too many of each",
-			SavedOptions{Saved: many, Skipped: many, Dropped: many},
-			"Options saved as settings: 12. " +
-				"Options left out, as the settings have others: 12 (see the log). " +
-				"Options dropped, as they can't be read: 12 (see the log). ",
-		},
-	} {
-		got := addedMessage(tc.options)
-		if got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
-		}
-
-		if len(got) >= MaxBalloon {
-			t.Errorf("%s: too long for a balloon: %q", tc.name, got)
-		}
-	}
-}
-
-// After a Start with MSFS that changed some files only, the box names the
-// options saved, and those left out or dropped only if every old entry
-// was replaced: else the log does.
-func TestPartlySaved(t *testing.T) {
-	t.Parallel()
-
-	all := SavedOptions{
-		Saved: []string{"name=My Sim"}, Skipped: []string{"udp=192.168.1.9"},
-		Dropped: []string{"-nope"},
-	}
-
-	for _, tc := range []struct {
-		name  string
-		saved SavedOptions
-		done  bool
-		want  string
-	}{
-		{"none", SavedOptions{}, false, ""},
-		{
-			"all replaced", all, true, "Saved as settings: name=My Sim. Left out, as the " +
-				"settings have others: udp=192.168.1.9. Dropped, as they can't be read: -nope.",
-		},
-		{"one left", all, false, "Saved as settings: name=My Sim. " + partlyLog},
-		{"one left, saved only", SavedOptions{Saved: all.Saved}, false, "Saved as settings: name=My Sim."},
-	} {
-		if got := partlySaved(tc.saved, tc.done); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
-		}
 	}
 }
 

@@ -29,6 +29,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 func TestInstallPlugin(t *testing.T) {
@@ -199,7 +200,8 @@ func TestUpdatePluginLater(t *testing.T) {
 			var updated atomic.Bool
 
 			go func() {
-				updatePluginLater(ctx, l, env, notRunning, func() { updated.Store(true) })
+				updatePluginLater(ctx, l, env, routeLinks{msfsClosed: notRunning},
+					func(refused bool) { updated.Store(!refused) })
 				close(done)
 			}()
 
@@ -250,7 +252,8 @@ func TestUpdatePluginQuickRestart(t *testing.T) {
 		done := make(chan struct{})
 
 		go func() {
-			updatePluginLater(ctx, testutil.Log(t), env, notRunning, func() {})
+			updatePluginLater(ctx, testutil.Log(t), env, routeLinks{msfsClosed: notRunning},
+				func(bool) {})
 			close(done)
 		}()
 
@@ -287,7 +290,7 @@ func TestUpdatePluginRetriesAfterMSFS(t *testing.T) {
 		done := make(chan struct{})
 
 		go func() {
-			updatePluginLater(ctx, l, env, notRunning, func() {})
+			updatePluginLater(ctx, l, env, routeLinks{msfsClosed: notRunning}, func(bool) {})
 			close(done)
 		}()
 
@@ -337,7 +340,7 @@ func TestUpdatePluginQuickRetry(t *testing.T) {
 		done := make(chan struct{})
 
 		go func() {
-			updatePluginLater(ctx, l, env, notRunning, func() {})
+			updatePluginLater(ctx, l, env, routeLinks{msfsClosed: notRunning}, func(bool) {})
 			close(done)
 		}()
 
@@ -427,7 +430,7 @@ func TestUpdatePluginRetries(t *testing.T) {
 		done := make(chan struct{})
 
 		go func() {
-			updatePluginLater(ctx, l, env, notRunning, func() {})
+			updatePluginLater(ctx, l, env, routeLinks{msfsClosed: notRunning}, func(bool) {})
 			close(done)
 		}()
 
@@ -459,7 +462,8 @@ func TestUpdatePluginGivesUp(t *testing.T) {
 		var over atomic.Bool
 
 		go func() {
-			updatePluginLater(t.Context(), l, env, notRunning, func() { over.Store(true) })
+			updatePluginLater(t.Context(), l, env, routeLinks{msfsClosed: notRunning},
+				func(bool) { over.Store(true) })
 			close(done)
 		}()
 
@@ -505,8 +509,10 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan struct{})
 
+			links := routeLinks{msfsClosed: func() bool { return closed }}
+
 			go func() {
-				updatePluginLater(ctx, l, env, func() bool { return closed }, func() {})
+				updatePluginLater(ctx, l, env, links, func(bool) {})
 				close(done)
 			}()
 
@@ -556,8 +562,10 @@ func TestUpdatePluginAtSessionEnd(t *testing.T) {
 			ctx, cancel := context.WithCancel(ctx)
 			done := make(chan struct{})
 
+			links := routeLinks{msfsClosed: func() bool { return true }}
+
 			go func() {
-				updatePluginLater(ctx, l, env, func() bool { return true }, func() {})
+				updatePluginLater(ctx, l, env, links, func(bool) {})
 				close(done)
 			}()
 
@@ -831,6 +839,62 @@ func TestRunRoutesKeepsToken(t *testing.T) {
 	}
 }
 
+// With SkyDemon routes off, the plugin, left as it is, is told so, with
+// the proof of the token it was installed with, rather than that
+// SkyDemonConnect doesn't run.
+func TestRunRoutesOff(t *testing.T) {
+	t.Parallel()
+
+	const nonce = "00112233445566778899aabbccddeeff"
+
+	installs, script := oldPlugin(t)
+	l, out := testutil.Logger()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	addrs := make(chan string, 1)
+	done := make(chan struct{})
+
+	env := testEnv(installs, notRunning)
+	env.listening.listen = func(ctx context.Context, addr string) (net.Listener, error) {
+		listener, err := routeserver.Listen(ctx, addr)
+		if err == nil {
+			addrs <- listener.Addr().String()
+		}
+
+		return listener, err
+	}
+
+	go func() {
+		runRoutesOffWith(ctx, l, env)
+		close(done)
+	}()
+
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	var addr string
+
+	select {
+	case addr = <-addrs:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("not serving:\n%s", out.String())
+	}
+
+	proof, answer := proofFrom(t, addr, nonce)
+
+	if answer.Status != http.StatusNotFound ||
+		!strings.Contains(string(answer.Body), routeserver.RoutesOffReason) ||
+		proof != routeserver.Proof(stampToken(t, communityOf(t, script)), answer) {
+		t.Errorf("%d %s, proof %q", answer.Status, answer.Body, proof)
+	}
+
+	if updated(script) || !strings.Contains(out.String(), "route: SkyDemon routes off") {
+		t.Errorf("updated %v; log:\n%s", updated(script), out.String())
+	}
+}
+
 // A plugin of an older SkyDemonConnect, without a token, found while MSFS
 // runs gets the token the route server proves with meanwhile, once MSFS
 // closed.
@@ -1029,6 +1093,88 @@ func TestInstallPluginDenied(t *testing.T) {
 	}
 }
 
+// refusingOwners refuse every folder below the Community folder, as for
+// a copy run as administrator with a Community folder others may
+// replace, e.g. D:\Community.
+func refusingOwners() *plugin.Owners {
+	return &plugin.Owners{
+		Linked: func(string) (bool, error) { return false, nil },
+		Others: func(string) ([]string, error) {
+			return []string{"S-1-5-11 (NT AUTHORITY\\Authenticated Users)"}, nil
+		},
+	}
+}
+
+// An update a copy run as administrator refuses is told once in the tray,
+// with what to do, also while MSFS runs, before the update would come;
+// it isn't tried again, and the plugin MSFS runs is told to quit MSFS
+// meanwhile, not to restart it, which wouldn't update it.
+func TestInstallPluginRefused(t *testing.T) {
+	t.Parallel()
+
+	for _, running := range []bool{true, false} {
+		installs, script := oldPlugin(t)
+		env := testEnv(installs, func() bool { return running })
+		links := testLinks(t, nil)
+		links.owners = refusingOwners()
+		l, out := testutil.Logger()
+
+		st := installAtStart(env, links, l)
+
+		if st.Refused == nil || st.Later || !isOld(t, script) ||
+			links.problem.take() != pluginRefusedText || links.problem.take() != "" ||
+			!strings.Contains(out.String(), "not installed or updated by this copy, run as "+
+				"administrator") {
+			t.Errorf("running %v: %+v; log:\n%s", running, st, out.String())
+		}
+	}
+
+	// Refused once MSFS closed: not tried again.
+	synctest.Test(t, func(t *testing.T) {
+		installs, script := oldPlugin(t)
+		env := testEnv(installs, notRunning)
+		links := testLinks(t, nil)
+		links.owners = refusingOwners()
+
+		var updated, refused atomic.Bool
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		done := make(chan struct{})
+
+		go func() {
+			updatePluginLater(ctx, testutil.Log(t), env, links, func(isRefused bool) {
+				refused.Store(isRefused)
+				updated.Store(!isRefused)
+			})
+			close(done)
+		}()
+
+		time.Sleep(env.check)
+		synctest.Wait()
+
+		select {
+		case <-done:
+		default:
+			t.Error("tried again")
+		}
+
+		if updated.Load() || !refused.Load() || !isOld(t, script) ||
+			links.problem.take() != pluginRefusedText {
+			t.Errorf("updated %v, refused %v", updated.Load(), refused.Load())
+		}
+	})
+
+	if len(gtn.RefusedText) >= tray.MaxBalloon {
+		t.Errorf("the GTN's too long for a balloon: %d", len(gtn.RefusedText))
+	}
+
+	if len(pluginRefusedText) >= tray.MaxBalloon {
+		t.Errorf("too long for a balloon: %d", len(pluginRefusedText))
+	}
+}
+
 // A route port another program listens on may be another copy's, as the
 // log says, and the tray once, after a while of listening again.
 func TestRunRoutesPortTaken(t *testing.T) {
@@ -1177,7 +1323,7 @@ func TestServeRoutesRetries(t *testing.T) {
 				}
 
 				problem := new(routeProblem)
-				srv := routeserver.New(t.TempDir(), "", l)
+				srv := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Log: l})
 				ctx, cancel := context.WithCancel(t.Context())
 				done := make(chan struct{})
 
@@ -1468,22 +1614,64 @@ func TestInstallPluginForeign(t *testing.T) {
 	}
 }
 
+// What an older plugin is told of its update: to quit MSFS while it
+// waits, to see the tray once refused, at the start or later, and
+// nothing once done.
+func TestPluginUpdate(t *testing.T) {
+	t.Parallel()
+
+	var p pluginUpdate
+
+	state := func() [2]bool { return [2]bool{p.updating.Load(), p.refused.Load()} }
+
+	p.start(plugin.Summary{Later: true})
+
+	if got := state(); got != [2]bool{true, false} {
+		t.Errorf("waiting: %v", got)
+	}
+
+	p.settle(true)
+
+	if got := state(); got != [2]bool{false, true} {
+		t.Errorf("refused later: %v", got)
+	}
+
+	p.settle(false)
+
+	if got := state(); got != [2]bool{false, false} {
+		t.Errorf("done: %v", got)
+	}
+
+	p.start(plugin.Summary{Refused: os.ErrPermission})
+
+	if got := state(); got != [2]bool{false, true} {
+		t.Errorf("refused at the start: %v", got)
+	}
+}
+
 // The plugin's ID goes with the routes only where MSFS may run
 // SkyDemonConnect's own package: with others' packages alone, the one
-// MSFS runs mustn't be asked to restart for ours. The log says where the
-// routes go.
+// MSFS runs mustn't be asked to restart for ours; where a copy run as
+// administrator refused to update ours, it is asked to see the tray,
+// which says how to update it. The log says where the routes go.
 func TestRunRoutesForeign(t *testing.T) {
 	t.Parallel()
 
 	ours, _ := oldPlugin(t)
+	refused, _ := oldPlugin(t)
 
 	for _, tc := range []struct {
 		name     string
 		installs exexml.Installs
+		owners   *plugin.Owners
 		id, log  string
 	}{
-		{"ours", ours, plugin.ID(), " go to the route plugin (G1000, G3000, G3X Touch) and the EFB\n"},
-		{"others'", exexml.Installs{foreignInstall(t)}, "", " may not reach the route plugin and the EFB: see above"},
+		{"ours", ours, nil, plugin.ID(), " go to the route plugin (G1000, G3000, G3X Touch) and the EFB\n"},
+		{"others'", exexml.Installs{foreignInstall(t)}, nil, "", " may not reach the route plugin and the EFB: see above"},
+		{
+			"refused", refused, refusingOwners(), routeserver.PluginRefused,
+			" may not reach the route plugin and the EFB: see above",
+		},
 	} {
 		// A port of its own, known before: the server answers only a
 		// request to the address it listens on.
@@ -1500,6 +1688,7 @@ func TestRunRoutesForeign(t *testing.T) {
 		l, out := testutil.Logger()
 		c := flags(t, "-routes", t.TempDir())
 		links := testLinks(t, nil)
+		links.owners = tc.owners
 
 		runRoutesWith(ctx, c, links, l, env)
 		cancel()
@@ -1554,7 +1743,7 @@ func TestSetNamers(t *testing.T) {
 	write("Startfeld", now)
 
 	towns := &townNames{
-		local: func(points []route.Point) []route.Name {
+		local: localFunc(func(points []route.Point) []route.Name {
 			names := make([]route.Name, len(points))
 			for i, p := range points {
 				if p.Type == "Town" {
@@ -1565,13 +1754,15 @@ func TestSetNamers(t *testing.T) {
 			}
 
 			return names
-		},
+		}),
 		namer: nil,
 	}
 
 	l, out := testutil.Logger()
-	srv := routeserver.New(routes, "", l)
-	setNamers(srv, routes, routeEnv{towns: func(*log.Logger) *townNames { return towns }}, nil, l)
+	cfg := routeserver.Config{Dir: routes, Log: l}
+	setNamers(&cfg, routeEnv{towns: func(*log.Logger) *townNames { return towns }}, nil, l)
+
+	srv := routeserver.New(&cfg)
 
 	get := func() string {
 		t.Helper()
@@ -1600,5 +1791,24 @@ func TestSetNamers(t *testing.T) {
 
 	if body := get(); !strings.Contains(body, `"name":"Zielfeld","ident":"ZIELF"`) {
 		t.Errorf("renamed: %s\nlog:\n%s", body, out)
+	}
+}
+
+// localFunc is a routeserver.LocalNamer of a func.
+type localFunc func(points []route.Point) []route.Name
+
+func (f localFunc) Local(points []route.Point) []route.Name { return f(points) }
+
+// The routes dated ahead are kept in SkyDemonConnect's own folder, and
+// nowhere without one.
+func TestAheadFile(t *testing.T) {
+	t.Parallel()
+
+	if got := aheadFile(""); got != "" {
+		t.Errorf("without a folder: %q", got)
+	}
+
+	if got := aheadFile("app"); got != filepath.Join("app", aheadRoutesFile) {
+		t.Errorf("%q", got)
 	}
 }

@@ -64,13 +64,28 @@ func TestUserWaypointNames(t *testing.T) {
 			`<extensions><identifier>tch</identifier><category>Ponds</category></extensions></wpt>`)
 
 	target := "/route?plugin=" + plugin
-	plain := decode(t, get(t, routeserver.New(dir, plugin, testutil.Log(t)), routeserver.Addr,
-		target, coui))
+	plain := decode(
+		t,
+		get(
+			t,
+			routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)}),
+			routeserver.Addr,
+			target,
+			coui,
+		),
+	)
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
 	n := userwaypoints.NewNamer(flightplan.WaypointsFolder(dir), testutil.Log(t))
-	s.SetLocalNamer(routeserver.LocalNamer{Names: n.Names, State: n.State})
-	s.SetForms(nil, (&opener{}).open)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:      dir,
+			Plugin:   plugin,
+			Log:      testutil.Log(t),
+			Locals:   []routeserver.LocalNamer{n},
+			Airports: nil,
+			Open:     (&opener{}).open,
+		},
+	)
 
 	rec := get(t, s, routeserver.Addr, target, coui)
 
@@ -121,12 +136,18 @@ func TestLocalNamers(t *testing.T) {
 		}
 	}
 
-	s := routeserver.New(dir, plugin, testutil.Log(t))
-	s.SetLocalNamer(
-		routeserver.LocalNamer{Names: named(1, "one")},
-		routeserver.LocalNamer{},
-		routeserver.LocalNamer{Names: named(1, "two")},
-		routeserver.LocalNamer{Names: named(2, "three")},
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:    dir,
+			Plugin: plugin,
+			Log:    testutil.Log(t),
+			Locals: []routeserver.LocalNamer{
+				funcLocal(named(1, "one")),
+				nil,
+				funcLocal(named(1, "two")),
+				funcLocal(named(2, "three")),
+			},
+		},
 	)
 
 	got := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))

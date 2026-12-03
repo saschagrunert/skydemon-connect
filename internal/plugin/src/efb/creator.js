@@ -163,7 +163,7 @@
           made = JSON.parse(asked.body);
         } catch (e) {
           console.error("[SkyDemonConnect] aircraft: " + errorText(e));
-          throw pilotError("SkyDemonConnect's answer couldn't be read");
+          throw pilotError("SkyDemonConnect's answer can't be read");
         }
         this.result.set(made);
         this.madeAt = Date.now();

@@ -62,9 +62,11 @@ type Store struct {
 	indexes [Kinds]*Index
 	// whole is whether a kind's list is a whole world's, from the sim or
 	// a file, and sims whether it is this MSFS session's, whole, see
-	// Ended; read whether the files were read.
+	// Ended; read whether the files were read; session counts the
+	// sessions ended, see Session.
 	whole, sims [Kinds]bool
 	read        bool
+	session     int
 	// changed is closed as a list comes, and made anew.
 	changed chan struct{}
 }
@@ -75,14 +77,28 @@ func NewStore(dir string, l *log.Logger) *Store {
 	return &Store{log: l, dir: dir, limit: MaxFixes, changed: make(chan struct{})}
 }
 
-// Set hands over the sim's list of kind, as it comes once a session, and
-// keeps a whole one. A short one, as MSFS gives in its main menu,
-// replaces only a shorter one, e.g. not a kept one; a whole one replaces
-// any. Fixes
-// of another kind, and those past MaxFixes, are left out. It sorts the
-// list in place, and may take a second for a whole world's waypoints:
-// not on SimConnect's goroutine.
-func (s *Store) Set(kind Kind, fixes []Fix) {
+// Set is SetFor of a list of the MSFS session now.
+func (s *Store) Set(kind Kind, fixes []Fix) { s.SetFor(s.Session(), kind, fixes) }
+
+// Session is the MSFS session now, as a count of those ended, see Ended:
+// taken as a list comes, for SetFor, which may run after the session
+// ended.
+func (s *Store) Session() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.session
+}
+
+// SetFor hands over the sim's list of kind, as it comes once a session,
+// in session, see Session, and keeps a whole one. A short one, as MSFS
+// gives in its main menu, replaces only a shorter one, e.g. not a kept
+// one; a whole one replaces any, but this session's own. One of a
+// session that ended since counts as kept, not as this session's, see
+// Lists. Fixes of another kind, and those past MaxFixes, are left out.
+// It sorts the list in place, and may take a second for a whole world's
+// waypoints: not on SimConnect's goroutine.
+func (s *Store) SetFor(session int, kind Kind, fixes []Fix) {
 	if kind >= Kinds {
 		return
 	}
@@ -93,9 +109,14 @@ func (s *Store) Set(kind Kind, fixes []Fix) {
 	index := NewIndex(fixes)
 
 	s.mu.Lock()
-	if whole || index.Len() > s.indexes[kind].Len() {
+	ended := session != s.session
+
+	switch {
+	case ended && s.sims[kind]:
+		// This session's came first.
+	case whole || index.Len() > s.indexes[kind].Len():
 		s.indexes[kind] = index
-		s.whole[kind], s.sims[kind] = whole, whole
+		s.whole[kind], s.sims[kind] = whole, whole && !ended
 	}
 
 	close(s.changed)
@@ -125,6 +146,7 @@ func (s *Store) Ended() {
 	defer s.mu.Unlock()
 
 	s.sims = [Kinds]bool{}
+	s.session++
 }
 
 // Lists are the fixes of each kind, the sim's, else those kept, whether

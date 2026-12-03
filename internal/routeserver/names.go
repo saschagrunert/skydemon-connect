@@ -13,12 +13,21 @@ import (
 // naming is the naming of the routes by one namer: toName holds the
 // newest route read for it to name, named the names that came last, for
 // the route of its ID, and naming the ID of the route being named, ""
-// for none.
+// for none. handed counts the routes handed to toName, the last of which
+// naming is: a naming that ends clears naming only if it was that one,
+// not one before it of the same route, handed again since.
 type naming struct {
-	namer  *route.Namer
-	toName chan *loaded
+	namer  route.Namer
+	toName chan toName
 	named  namedRoute
 	naming string
+	handed int
+}
+
+// toName is a route handed to a naming, the nth, see naming.handed.
+type toName struct {
+	route *loaded
+	nth   int
 }
 
 // namedRoute is the names of a route's points, by the route's ID,
@@ -32,47 +41,19 @@ type namedRoute struct {
 	answered bool
 }
 
-// SetNamer lets the server name routes' points with namers, each on its
-// own, see NameRoutes: where two name a point, the first's name goes. A
-// nil namer is left out. Call it before serving: a new route is served
-// with the names the namers have kept from its first answer on.
-func (s *Server) SetNamer(namers ...*route.Namer) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.namings = nil
-
-	for _, namer := range namers {
-		if namer != nil {
-			s.namings = append(s.namings, &naming{namer: namer, toName: make(chan *loaded, 1)})
-		}
-	}
-}
-
 // LocalNamer names routes' points from what is on this PC only, see
-// SetLocalNamer.
-type LocalNamer struct {
-	// Names is a name for each of points, empty for one it has none for,
-	// at once, e.g. towns from a file.
-	Names func(points []route.Point) []route.Name
-	// State is what Names names by, e.g. its files' sizes and times, nil
-	// for nothing that changes apart from the route: a change reads the
-	// route again, as a change to its aircraft does.
-	State func() string
+// Config.Locals: Local is a name for each of points, empty for one it has
+// none for, at once, e.g. towns from a file. One whose names change apart
+// from the route, e.g. with its files, is a stater too: a change of its
+// State reads the route again, as a change to its aircraft does.
+type LocalNamer interface {
+	Local(points []route.Point) []route.Name
 }
 
-// SetLocalNamer lets the server name routes' points with locals as each
-// is read: at once, as part of the read, which the requests wait for up
-// to lookFor, see look; they may be called from any goroutine, one at a
-// time. Where two name a point, the first's name goes, and SetNamer's
-// namers' before theirs. Call it before serving.
-func (s *Server) SetLocalNamer(locals ...LocalNamer) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.locals = slices.DeleteFunc(slices.Clone(locals), func(l LocalNamer) bool {
-		return l.Names == nil
-	})
+// stater is a LocalNamer that tells what it names by, e.g. its files'
+// sizes and times, see LocalNamer.
+type stater interface {
+	State() string
 }
 
 // localNames are the local namers' names of points, each point's of the
@@ -81,7 +62,7 @@ func (s *Server) localNames(points []route.Point) []route.Name {
 	names := make([]route.Name, len(points))
 
 	for _, local := range s.locals {
-		for i, name := range local.Names(points) {
+		for i, name := range local.Local(points) {
 			if i < len(names) && names[i].Name == "" {
 				names[i] = name
 			}
@@ -91,14 +72,14 @@ func (s *Server) localNames(points []route.Point) []route.Name {
 	return names
 }
 
-// localNow is the state of what the local namers name by, see
-// LocalNamer.State, "" for none; without mu held, see lookNow.
+// localNow is the state of what the local namers name by, see stater,
+// "" for none; without mu held, see lookNow.
 func (s *Server) localNow() string {
 	var b strings.Builder
 
 	for _, local := range s.locals {
-		if local.State != nil {
-			b.WriteString(local.State())
+		if st, ok := local.(stater); ok {
+			b.WriteString(st.State())
 		}
 
 		b.WriteByte(0)
@@ -107,7 +88,7 @@ func (s *Server) localNow() string {
 	return b.String()
 }
 
-// NameRoutes names the points of the newest route with SetNamer's namers
+// NameRoutes names the points of the newest route with Config's Namers
 // each time another is read, until ctx is done; without one it returns: a
 // new route is served with the names the namers have kept, if any, and
 // each namer's go with it once they came, apart from the others', so that
@@ -119,14 +100,10 @@ func (s *Server) localNow() string {
 // and drops its names. Names that didn't all come, e.g. offline, are
 // asked for again after the wait the namer says.
 func (s *Server) NameRoutes(ctx context.Context) {
-	s.mu.Lock()
-	namings := s.namings
-	s.mu.Unlock()
-
 	var wg sync.WaitGroup
 	defer wg.Wait()
 
-	for _, n := range namings {
+	for _, n := range s.namings {
 		wg.Go(func() { s.nameRoutes(ctx, n) })
 	}
 }
@@ -144,7 +121,7 @@ func (s *Server) nameRoutes(ctx context.Context, n *naming) {
 			stop()
 
 			return
-		case r := <-n.toName:
+		case next := <-n.toName:
 			stop()
 			wg.Wait()
 
@@ -156,19 +133,21 @@ func (s *Server) nameRoutes(ctx context.Context, n *naming) {
 			one, cancel := context.WithCancel(ctx)
 			stop = cancel
 
-			wg.Go(func() { s.name(ctx, one, n, r) })
+			wg.Go(func() { s.name(ctx, one, n, next) })
 		}
 	}
 }
 
-// name names r's points with n's namer, again after the wait it says,
-// until it named all it can, ctx is done, e.g. for a newer route, or r
-// isn't the route read any more. The namer's requests run until app,
-// NameRoutes', is done: a fetch in flight, e.g. of a large country's
-// items, ends and is kept for the newer route too, rather than thrown
-// away and made again, but no other starts.
-func (s *Server) name(app, ctx context.Context, n *naming, r *loaded) {
-	defer s.doneNaming(n, r.ID)
+// name names the points of next's route with n's namer, again after the
+// wait it says, until it named all it can, ctx is done, e.g. for a newer
+// route, or it isn't the route read any more. The namer's requests run
+// until app, NameRoutes', is done: a fetch in flight, e.g. of a large
+// country's items, ends and is kept for the newer route too, rather
+// than thrown away and made again, but no other starts.
+func (s *Server) name(app, ctx context.Context, n *naming, next toName) {
+	r := next.route
+
+	defer s.doneNaming(n, next.nth)
 
 	for {
 		names, wait := n.namer.Names(app, ctx, r.Points)
@@ -193,28 +172,32 @@ func (s *Server) name(app, ctx context.Context, n *naming, r *loaded) {
 	}
 }
 
-// doneNaming notes that n no longer names the route of ID id.
-func (s *Server) doneNaming(n *naming, id string) {
+// doneNaming notes that n no longer names the route handed to it nth,
+// if no other was handed since.
+func (s *Server) doneNaming(n *naming, nth int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if n.naming == id {
+	if n.handed == nth {
 		n.naming = ""
 	}
 }
 
-// withKept is route with the names the namers have kept for it, of those
-// that have none for it yet, so that its first answer has them: the
+// withKept is route with the names the namers have kept for it, of the
+// Keepers that have none for it yet, so that its first answer has them: the
 // namers read them from the disk without mu held, which the other
 // requests wait for.
 func (s *Server) withKept(r *loaded) *loaded {
 	s.mu.Lock()
 
-	var unnamed []*naming
+	var (
+		unnamed []*naming
+		keepers []route.Keeper
+	)
 
 	for _, n := range s.namings {
-		if n.namer.Kept != nil && n.named.id != r.ID {
-			unnamed = append(unnamed, n)
+		if keeper, ok := n.namer.(route.Keeper); ok && n.named.id != r.ID {
+			unnamed, keepers = append(unnamed, n), append(keepers, keeper)
 		}
 	}
 
@@ -224,9 +207,9 @@ func (s *Server) withKept(r *loaded) *loaded {
 		return r
 	}
 
-	kept := make([][]route.Name, len(unnamed))
-	for i, n := range unnamed {
-		kept[i] = n.namer.Kept(r.Points)
+	kept := make([][]route.Name, len(keepers))
+	for i, keeper := range keepers {
+		kept[i] = keeper.Kept(r.Points)
 	}
 
 	s.mu.Lock()
@@ -308,6 +291,7 @@ func (s *Server) nameLocked() {
 		}
 
 		n.naming = id
+		n.handed++
 
 		select {
 		case <-n.toName:
@@ -315,7 +299,7 @@ func (s *Server) nameLocked() {
 		}
 
 		select {
-		case n.toName <- s.src.route:
+		case n.toName <- toName{route: s.src.route, nth: n.handed}:
 		default:
 		}
 	}
@@ -351,11 +335,11 @@ func (s *Server) setNames(n *naming, id string, names []route.Name, done bool) b
 // once a route, so as not to log the same again as names are asked for
 // again. It does nothing before, or without a namer's Near. With mu held.
 func (s *Server) missesLocked(id string) func() {
-	var nears []func([]route.Point) []string
+	var nears []route.Nearer
 
 	for _, n := range s.namings {
-		if n.namer.Near != nil {
-			nears = append(nears, n.namer.Near)
+		if near, ok := n.namer.(route.Nearer); ok {
+			nears = append(nears, near)
 		}
 	}
 
@@ -372,10 +356,10 @@ func (s *Server) missesLocked(id string) func() {
 
 // logMisses logs each of points without a name with what nears tell of
 // it, unless they tell nothing.
-func (s *Server) logMisses(points []route.Point, nears []func([]route.Point) []string) {
+func (s *Server) logMisses(points []route.Point, nears []route.Nearer) {
 	told := make([][]string, 0, len(nears))
 	for _, near := range nears {
-		told = append(told, near(points))
+		told = append(told, near.Near(points))
 	}
 
 	for i, p := range points {

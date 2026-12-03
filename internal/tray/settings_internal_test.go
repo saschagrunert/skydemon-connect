@@ -3,8 +3,6 @@ package tray
 import (
 	"slices"
 	"testing"
-
-	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 )
 
 // Each setting is an item of its own ID, ticked as it says; one greyed
@@ -67,29 +65,6 @@ func TestMenuSettings(t *testing.T) {
 		case has && (i < 1 || items[i].text != settingsText || items[i+1].id != idLog ||
 			items[i-1].text != noExeText):
 			t.Errorf("with settings: %+v", items)
-		}
-	}
-}
-
-// An entry of ours counts as set up differently until the settings hold
-// this copy's options; the other states stay.
-func TestStartState(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		entry exexml.State
-		saved bool
-		want  exexml.State
-	}{
-		{exexml.Ours, true, exexml.Ours},
-		{exexml.Ours, false, exexml.Other},
-		{exexml.Other, true, exexml.Other},
-		{exexml.Other, false, exexml.Other},
-		{exexml.Absent, true, exexml.Absent},
-		{exexml.Absent, false, exexml.Absent},
-	} {
-		if got := startState(tc.entry, tc.saved); got != tc.want {
-			t.Errorf("startState(%v, saved %v) = %v, want %v", tc.entry, tc.saved, got, tc.want)
 		}
 	}
 }

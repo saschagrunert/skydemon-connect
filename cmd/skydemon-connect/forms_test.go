@@ -8,11 +8,15 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	fill "github.com/saschagrunert/skydemon-connect/internal/forms"
+	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
-	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 var errTestBrowser = errors.New("no browser")
@@ -48,7 +52,7 @@ func TestVATSIMForm(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	v.setServer(routeserver.New(dir, "", log.New(&testutil.Buffer{}, "", 0)))
+	serveForms(v, &routeserver.Config{Dir: dir, Log: log.New(&testutil.Buffer{}, "", 0)})
 
 	if got, isErr := v.fileNow(&f); got != "No flight plan for VATSIM: no route saved yet." ||
 		!isErr {
@@ -118,7 +122,7 @@ func TestSimBriefForm(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	v.setServer(routeserver.New(dir, "", log.New(&testutil.Buffer{}, "", 0)))
+	serveForms(v, &routeserver.Config{Dir: dir, Log: log.New(&testutil.Buffer{}, "", 0)})
 
 	if got, isErr := v.fileNow(&f); got != "No plan for SimBrief: no route saved yet." || !isErr {
 		t.Errorf("no route: %q", got)
@@ -141,7 +145,7 @@ func TestSimBriefForm(t *testing.T) {
 
 	got, isErr := v.fileNow(&f)
 	if got != "Could not open SimBrief's dispatch page in the browser." || !isErr ||
-		len(opened) != 1 || !strings.HasPrefix(opened[0], vatsim.SimBriefURL+"?orig=LIPU&") {
+		len(opened) != 1 || !strings.HasPrefix(opened[0], fill.SimBriefURL+"?orig=LIPU&") {
 		t.Errorf("no browser: %q, opened %q", got, opened)
 	}
 
@@ -296,7 +300,7 @@ func TestFileNowTexts(t *testing.T) {
 
 	l, out := testutil.Logger()
 	v := newForms("", l)
-	v.setServer(routeserver.New(t.TempDir(), "", testutil.Log(t)))
+	serveForms(v, &routeserver.Config{Dir: t.TempDir(), Log: testutil.Log(t)})
 
 	f := vatsimTray()
 
@@ -330,5 +334,65 @@ func TestFileNowTexts(t *testing.T) {
 	if !strings.HasSuffix(out.String(),
 		"route: No flight plan for VATSIM: SkyDemon's Routes folder not found\n") {
 		t.Errorf("logged %q", out.String())
+	}
+}
+
+// serveForms hands v a route server of cfg, which opens the forms
+// through v.
+func serveForms(v *forms, cfg *routeserver.Config) {
+	v.configure(cfg)
+	v.setServer(routeserver.New(cfg))
+}
+
+// The tray's status lines name the route handed out, once the route
+// server runs, cut to fit the menu, and the GTN's files once they hold
+// it.
+func TestRouteStatus(t *testing.T) {
+	t.Parallel()
+
+	l := testutil.Log(t)
+	v := newForms("", l)
+	fpl := filepath.Join(t.TempDir(), "GTNXi", "FPL")
+
+	err := os.MkdirAll(fpl, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := gtn.NewChecked(fpl, nil, l)
+	defer w.Close()
+
+	status := routeStatus(v, w)
+	if got := status(); len(got) != 0 {
+		t.Errorf("before the server: %q", got)
+	}
+
+	routes := t.TempDir()
+	long := strings.Repeat("Long name ", 8)
+	testutil.CopyFile(t, "../../internal/flightplan/testdata/Padova - TrevisoS.Angelo.flightplan",
+		filepath.Join(routes, long+".flightplan"), time.Now().Add(-time.Minute))
+	serveForms(v, &routeserver.Config{Dir: routes, Log: l})
+
+	// The GTN's files don't hold a route yet. The route shows once looked
+	// up, which the menu doesn't wait for.
+	var got []string
+
+	testutil.WaitFor(5*time.Second, func() bool {
+		got = status()
+
+		return len(got) > 0
+	})
+
+	if len(got) != 1 || len(got[0]) > tray.MaxMenuLine ||
+		!strings.HasPrefix(got[0], "Route: Long") || !strings.HasSuffix(got[0], "…") {
+		t.Errorf("saved: %q", got)
+	}
+
+	w.SetNamedRoute(&route.Route{
+		Name: "Test", Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}},
+	}, true)
+
+	if got := status(); len(got) != 2 || got[1] != "GTN: SKYDEMON + 2 user waypoints ready" {
+		t.Errorf("GTN: %q", got)
 	}
 }

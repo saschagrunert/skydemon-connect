@@ -49,7 +49,8 @@ func IsReparsePoint(path string) (bool, error) {
 
 // TrustedOwner reports whether the owner of the file or folder at path is
 // the Administrators group, SYSTEM or this process's user: no other user
-// of the PC can have made it.
+// of the PC can have made it. Others may still change it, by its access
+// list: see OthersWhoCanChange.
 func TrustedOwner(path string) (bool, error) {
 	owner, err := ownerSID(path)
 	if err != nil {

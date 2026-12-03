@@ -21,19 +21,21 @@
       this.seen = flightSeen(this.seen);
 
       const asked = await askServer(ROUTE_URL);
+      const firstAsk = this.firstAsk;
+      this.firstAsk = false;
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight) {
         return POLL_MS;
       }
       if (!asked.resp) {
-        return this.down(asked.e, asked.text);
+        return this.down(asked.e, asked.text, firstAsk);
       }
       const resp = asked.resp;
 
-      if (this.failing) {
-        this.failing = null;
+      this.failing = null;
+      const failures = this.pollAnswered();
+      if (failures >= DOWN_POLLS - 1 || (failures > 0 && this.failedFirst)) {
         this.settleUntil = Date.now() + FETCH_MS + RETRY_MS + POLL_MS;
-        console.log("[SkyDemonConnect] connected");
       }
 
       const updated = updatedText(resp, "EFB app as well");
@@ -90,20 +92,29 @@
       this.canLoad.set(false);
       this.canFile.set(false);
       this.status.set("Waiting for the flight to start");
-      // In the next flight, should SkyDemonConnect still not answer, the
-      // page says so again: down says a text only as it changes.
+      // The next flight counts its failed requests anew, see startFlight,
+      // and says so again should SkyDemonConnect still not answer: down
+      // says a text only as it changes.
       this.failing = null;
     }
 
     /**
      * Starts a new flight, see pollOnce: a route saved before it is only
-     * sent at its start.
+     * sent at its start. Its first request comes AFTER_START_MS later,
+     * which the page says.
      */
     startFlight() {
+      this.status.set(STARTED_TEXT);
       this.away = false;
       this.flight++;
       this.startedAt = Date.now();
       this.first = true;
+      this.firstAsk = true;
+      // Failed requests of the flight before count for nothing: the route
+      // plugin asks anew from its own AFTER_START_MS on too, not every
+      // RETRY_MS, as it asks for nothing between flights.
+      this.failures = 0;
+      this.failedFirst = false;
       this.lastId = null;
       this.seen = notFlown();
       this.sentId = null;
@@ -123,11 +134,19 @@
     }
 
     /**
-     * Says that SkyDemonConnect didn't answer, or answered with an error,
-     * e, as text, once until it answers again or says another, and returns
-     * when to ask again.
+     * Notes a request SkyDemonConnect didn't answer, or answered with an
+     * error, e, see pollFailed, and returns when to ask again. Once it is
+     * down, the route goes, and the page says so as text, once until it
+     * answers again or says another; until then the route stays.
+     * firstAsk: it was the flight's first request, see failedFirst.
      */
-    down(e, text) {
+    down(e, text, firstAsk) {
+      if (this.failures === 0) {
+        this.failedFirst = !!firstAsk;
+      }
+      if (!this.pollFailed(e, ROUTE_URL)) {
+        return POLL_MS;
+      }
       if (this.failing !== text) {
         this.failing = text;
         this.route = null;
@@ -135,9 +154,6 @@
         this.canLoad.set(false);
         this.canFile.set(false);
         this.status.set(text);
-        console.log(
-          "[SkyDemonConnect] no route from " + ROUTE_URL + ": " + errorText(e),
-        );
       }
       return RETRY_MS;
     }
@@ -235,11 +251,17 @@
       );
     }
 
-    /** Shows a route on the page when it changed, also its loads. */
+    /**
+     * Shows a route on the page when it changed, also its loads; the same
+     * one's fuel and payload anew on the ground, see refreshPlan.
+     */
     show(route) {
       const key = route ? JSON.stringify(route) : "";
       const again = this.showAgainAt > 0 && Date.now() >= this.showAgainAt;
       if (key === this.shown && !again) {
+        if (route && onGround()) {
+          this.refreshPlan(true);
+        }
         return;
       }
       this.shown = key;
@@ -259,13 +281,7 @@
       // The fuel and payload shown go into the aircraft of now at once, as
       // Load's do, e.g. another one in a new flight: the details shown
       // may wait a minute or more for the facilities of the route.
-      const d = this.details.get();
-      if (d) {
-        const plan = safeLoadPlan(d.route);
-        if (JSON.stringify(plan) !== JSON.stringify(d.plan)) {
-          this.details.set(Object.assign({}, d, { plan }));
-        }
-      }
+      this.refreshPlan();
 
       this.facilitiesFor(route)
         .then(({ facs, idents, failed }) => {
@@ -289,6 +305,24 @@
           }
           console.error("[SkyDemonConnect] route not shown: " + errorText(e));
         });
+    }
+
+    /**
+     * Works out the fuel and payload shown anew, as they go into the
+     * aircraft of now, as Load's do: with each answer on the ground, as
+     * the aircraft's tanks and stations may change, e.g. in its Mass &
+     * balance. quiet: a failure isn't logged again, as it was when the
+     * route was first shown.
+     */
+    refreshPlan(quiet) {
+      const d = this.details.get();
+      if (!d) {
+        return;
+      }
+      const plan = safeLoadPlan(d.route, quiet);
+      if (JSON.stringify(plan) !== JSON.stringify(d.plan)) {
+        this.details.set(Object.assign({}, d, { plan }));
+      }
     }
 
     /**

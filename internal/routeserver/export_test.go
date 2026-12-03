@@ -28,6 +28,15 @@ func SetLookTimes(s *Server, wait, first, slow time.Duration) {
 	s.looks.wait, s.looks.first, s.looks.slowAfter = wait, first, slow
 }
 
+// SetCacheFor sets how long the route looked up last is told, see
+// cacheFor, for a test of a look again to pass quickly.
+func SetCacheFor(s *Server, d time.Duration) { s.cache = d }
+
+// SetNow sets the clock a file dated ahead of is told by, see ahead: for
+// a test in a synctest bubble, whose clock starts in 2000, of files dated
+// after it.
+func SetNow(s *Server, now func() time.Time) { s.now = now }
+
 // CruiseMissing is cruiseMissing, for its test.
 func CruiseMissing(plan *flightplan.Route) string { return cruiseMissing(plan) }
 
@@ -37,6 +46,7 @@ func Reasons() []string {
 		reasonFor("x.flightplan", errTooBig),
 		reasonFor("", fs.ErrNotExist),
 		reasonFor("", fs.ErrPermission),
+		RoutesOffReason,
 	}
 }
 

@@ -7,10 +7,12 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
@@ -31,20 +33,78 @@ type aircraftMaker struct {
 	// docs is the Documents folder, which the profiles go below, see
 	// aircraftFolder: documentsDir, or a test's.
 	docs func() (string, error)
+	// saved takes the path of each profile saved, for the tray; nil for
+	// none to tell.
+	saved *savedFile
 }
 
 // errNotSaved: the profile couldn't be saved, as the error after it says.
 var errNotSaved = errors.New("couldn't save the aircraft")
 
 // newAircraftMaker makes profiles for SkyDemon's routes in routes, whose
-// Aircraft folder is beside it.
-func newAircraftMaker(routes string, l *log.Logger) *aircraftMaker {
+// Aircraft folder is beside it, and tells saved of each.
+func newAircraftMaker(routes string, saved *savedFile, l *log.Logger) *aircraftMaker {
 	return &aircraftMaker{
 		log:      l,
 		appDir:   appDir(),
 		skydemon: flightplan.AircraftFolder(routes),
 		latest:   simbrief.New(userAgent()).LatestAirframe,
 		docs:     documentsDir,
+		saved:    saved,
+	}
+}
+
+// Texts of the balloon of an aircraft profile saved.
+const (
+	aircraftSavedTitle = "SkyDemon aircraft created"
+	aircraftSavedText  = ". Click to show it in Explorer, then copy it into SkyDemon's " +
+		"Aircraft folder."
+)
+
+// savedFile is the file Create SkyDemon aircraft saved last, until the
+// tray took it to tell, see take.
+type savedFile struct {
+	path atomic.Pointer[string]
+	// show shows a file: showFile, or a test's.
+	show func(path string) error
+}
+
+// set notes path to tell, in place of one not told yet.
+func (f *savedFile) set(path string) {
+	if f != nil {
+		f.path.Store(&path)
+	}
+}
+
+// take is the balloon of the file saved, nil for none, once: its click
+// shows the file in Explorer.
+func (f *savedFile) take() *tray.Saved {
+	if f == nil {
+		return nil
+	}
+
+	path := f.path.Swap(nil)
+	if path == nil {
+		return nil
+	}
+
+	show := f.show
+	if show == nil {
+		show = showFile
+	}
+
+	return &tray.Saved{
+		Title: aircraftSavedTitle,
+		Text: "Saved " + balloonCut(*path, tray.MaxBalloon-1-len("Saved ")-
+			len(aircraftSavedText)) + aircraftSavedText,
+		Show: func() error {
+			err := show(*path)
+			if err != nil {
+				return fmt.Errorf("couldn't show %s in Explorer: %w", *path, err)
+			}
+
+			return nil
+		},
 	}
 }
 
@@ -54,8 +114,45 @@ func newAircraftMaker(routes string, l *log.Logger) *aircraftMaker {
 // the pilot made.
 func aircraftFolder() string { return filepath.Join("SkyDemonConnect", "Aircraft") }
 
+// documentsName stands for the Documents folder in what the EFB app is
+// told, see inDocuments.
+const documentsName = "Documents"
+
+// inDocuments is path, a folder below docs, the Documents folder, as
+// relative to it after documentsName, e.g.
+// Documents\SkyDemonConnect\Aircraft, "" for one that isn't below it: the
+// EFB app shows it, and any program on this PC that asks as it does
+// reads it, without the user's name a full path holds.
+func inDocuments(docs, path string) string {
+	if docs == "" {
+		return ""
+	}
+
+	rel, err := filepath.Rel(docs, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+
+	return filepath.Join(documentsName, rel)
+}
+
+// withoutDocuments is text, an error's, with docs, the Documents
+// folder, also in Windows' \\?\ form of a long path, as documentsName,
+// see inDocuments.
+func withoutDocuments(text, docs string) string {
+	if docs == "" {
+		return text
+	}
+
+	text = strings.ReplaceAll(text, `\\?\`+docs, documentsName)
+
+	return strings.ReplaceAll(text, docs, documentsName)
+}
+
 // make makes and saves the profile of the sim's aircraft s: see
-// routeserver.AircraftMaker.
+// routeserver.AircraftMaker. The folders in the result, and the error,
+// are relative to the Documents folder, see inDocuments; the log has
+// them in full.
 func (m *aircraftMaker) make(ctx context.Context, s *aircraft.Sim) (*aircraft.Result, error) {
 	equipment, why := m.equipment(ctx, s)
 
@@ -78,7 +175,7 @@ func (m *aircraftMaker) make(ctx context.Context, s *aircraft.Sim) (*aircraft.Re
 	if err != nil {
 		m.log.Printf("aircraft: %v", err)
 
-		return nil, fmt.Errorf("%w: %s%s", errNotSaved, win.FullStop(err),
+		return nil, fmt.Errorf("%w: %s%s", errNotSaved, withoutDocuments(win.FullStop(err), docs),
 			blockedText(err, folder, m.docs))
 	}
 
@@ -89,9 +186,11 @@ func (m *aircraftMaker) make(ctx context.Context, s *aircraft.Sim) (*aircraft.Re
 
 	m.log.Printf("aircraft: %q (%s) saved as %s, %s", p.Name, p.Registration,
 		filepath.Join(folder, name), from)
+	m.saved.set(filepath.Join(folder, name))
 
 	r := p.Report(why)
-	r.File, r.Folder, r.SkyDemonFolder = name, folder, m.skydemon
+	r.File, r.Folder, r.SkyDemonFolder = name, inDocuments(docs, folder),
+		inDocuments(docs, m.skydemon)
 
 	return r, nil
 }

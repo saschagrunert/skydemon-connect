@@ -14,10 +14,6 @@ import (
 // Ext is the extension of SkyDemon's aircraft files.
 const Ext = ".aircraft"
 
-// errNotFolder: the folder to save into is a link or a junction, or no
-// folder.
-var errNotFolder = errors.New("is a link or no folder: not saved into it")
-
 // errNotLocal: the folder to save into isn't below the one given.
 var errNotLocal = errors.New("not a folder below")
 
@@ -58,8 +54,16 @@ func Save(root, rel, base string, data []byte) (string, error) {
 		return "", err
 	}
 
+	// Written once, for each name tried.
+	f, err := fileio.NewTemp(filepath.Join(dir, base+Ext), data)
+	if err != nil {
+		return "", fmt.Errorf("save %s: %w", base+Ext, err)
+	}
+
+	defer f.Remove()
+
 	for name := range fileio.Numbered(base, Ext) {
-		err := fileio.WriteNew(filepath.Join(dir, name), data)
+		err := f.PlaceAt(filepath.Join(dir, name))
 
 		switch {
 		case errors.Is(err, fs.ErrExist):
@@ -112,7 +116,7 @@ func isFolder(dir string) error {
 	}
 
 	if !info.IsDir() {
-		return fmt.Errorf("%s %w", dir, errNotFolder)
+		return fmt.Errorf("%s %w itself, e.g. a link: not saved into it", dir, fileio.ErrNotDir)
 	}
 
 	return nil

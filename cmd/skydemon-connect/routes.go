@@ -14,15 +14,19 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/geonames"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/userwaypoints"
 )
 
-// routesFunc hands SkyDemon's routes to the avionics until ctx is done.
+// routesFunc hands SkyDemon's routes to the avionics until ctx is done,
+// or, with -no-route, tells the plugin that they are off.
 type routesFunc func(ctx context.Context, c *config, links routeLinks, l *log.Logger)
 
 // routeLinks are what the routes need of the rest of the app.
@@ -51,6 +55,20 @@ type routeLinks struct {
 	// MSFS itself is up, not the demo's, nil for never.
 	fixes *simfixes.Store
 	msfs  func() bool
+	// owners are pluginOwners, of a copy run as administrator, nil for
+	// another, see plugin.Install, or a test's.
+	owners *plugin.Owners
+	// saved is the aircraft profile the EFB app had made last, for the
+	// tray to tell; nil for none to tell.
+	saved *savedFile
+	// aheadFile keeps the routes dated ahead of the PC's clock, see
+	// routeserver.Config.AheadFile, "" for none: aheadFile's, in the
+	// user's folder, never a test's.
+	aheadFile string
+	// keyChanges counts the changes to the openAIP key in the Settings,
+	// which the routes' namer then reads anew, see liveOpenAIP; nil for
+	// none.
+	keyChanges *atomic.Uint64
 }
 
 // routeProblem is why the routes don't reach the avionics, e.g. as
@@ -77,6 +95,34 @@ func (p *routeProblem) take() string {
 	}
 
 	return ""
+}
+
+// routeStatus is the tray's lines of the route handed out and of the
+// GTN's files, see routeserver.Server.Status and gtn.Writer.Ready, with
+// forms' route server, none before it runs, and w, nil for no GTN; each
+// cut to tray.MaxMenuLine.
+func routeStatus(forms *forms, w *gtn.Writer) func() []string {
+	return func() []string {
+		var lines []string
+
+		if srv := forms.current(); srv != nil {
+			lines = append(lines, srv.Status())
+		}
+
+		if w != nil {
+			lines = append(lines, w.Ready())
+		}
+
+		out := lines[:0]
+
+		for _, line := range lines {
+			if line != "" {
+				out = append(out, balloonCut(line, tray.MaxMenuLine))
+			}
+		}
+
+		return out
+	}
 }
 
 // routeCheck is how often a newly saved route is looked for, for the GTN.
@@ -130,8 +176,8 @@ type routeEnv struct {
 	addr string
 	// check is pluginCheck, retry pluginRetry, exitWait msfsExitWait.
 	check, retry, exitWait time.Duration
-	// namer names the routes' points, nil for none: openAIPNamer's.
-	namer func(*log.Logger) *route.Namer
+	// namer names the routes' points, nil for none: liveOpenAIP's.
+	namer func(*log.Logger) route.Namer
 	// towns names the routes' towns, nil for none: townNamer's.
 	towns func(*log.Logger) *townNames
 	// token is the one installed with the plugin, see plugin.Token, the
@@ -160,10 +206,6 @@ type listening struct {
 	retry, giveUp time.Duration
 }
 
-// listenRetryGrows is how much longer each wait for the port is than the
-// one before, up to listenMaxWait.
-const listenRetryGrows = 2
-
 const (
 	// listenRetry is how long after the routes' port was found in use it
 	// is listened on again, twice as long each time, up to listenMaxWait,
@@ -175,8 +217,16 @@ const (
 )
 
 // runRoutes brings the plugin up to date in each MSFS 2024 installation,
-// serves the route last saved in SkyDemon to it and writes it for the GTN.
+// serves the route last saved in SkyDemon to it and writes it for the GTN;
+// with -no-route, it tells the plugin that they are off, see
+// runRoutesOff.
 func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
+	if c.noRoute {
+		runRoutesOff(ctx, l)
+
+		return
+	}
+
 	runRoutesWith(ctx, c, links, l, routeEnv{
 		installs: exexml.Find(),
 		running:  msfsRunning,
@@ -187,13 +237,46 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 
 		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
 		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
-		namer: func(l *log.Logger) *route.Namer {
-			return openAIPNamer(appDir(), os.Getenv, airportsOf(links.forms), l)
+		namer: func(l *log.Logger) route.Namer {
+			return newLiveOpenAIP(func() *openaip.Namer {
+				return openAIPNamer(appDir(), os.Getenv, airportsOf(links.forms), l)
+			}, links.keyChanges)
 		},
 		towns: func(l *log.Logger) *townNames {
 			return townNamer(placesPath(), appDir(), geonames.BaseURL, l)
 		},
 	})
+}
+
+// runRoutesOff tells the plugin, while SkyDemon routes are off, that they
+// are, until ctx is done, see runRoutesOffWith.
+func runRoutesOff(ctx context.Context, l *log.Logger) {
+	runRoutesOffWith(ctx, l, routeEnv{
+		installs: exexml.Find(),
+		addr:     routeserver.Addr,
+
+		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
+		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
+	})
+}
+
+// runRoutesOffWith serves, on env.addr, why the route plugin and the EFB
+// app get no routes, see routeserver.Config.Off, proven with the plugin's
+// token, until ctx is done: they would say else that SkyDemonConnect
+// doesn't run. The plugin is left as it is, and a port another program
+// uses is only logged.
+func runRoutesOffWith(ctx context.Context, l *log.Logger, env routeEnv) {
+	read := env.tokenRead
+	if read == nil {
+		read = &tokenRead{wait: 0, copied: ""}
+	}
+
+	token := pluginToken(env.installs, read.copied, read.wait, nil, l)
+
+	srv := routeserver.New(&routeserver.Config{Log: l, Token: token, Off: true})
+
+	l.Printf("route: SkyDemon routes off; the route plugin and the EFB app are told so")
+	serveRoutes(ctx, srv, &env, nil, l)
 }
 
 func runRoutesWith(
@@ -210,12 +293,7 @@ func runRoutesWith(
 		defer w.Close() // after wg.Wait, deferred below: Watch writes no more
 	}
 
-	// updating is whether an update of the plugin waits, e.g. for MSFS to
-	// close, until it is done: an older plugin MSFS runs is then told to
-	// quit MSFS, not to restart it, as its package is still the older one.
-	// Given up, it stays so: the update is left to SkyDemonConnect's next
-	// start, which a restart of MSFS alone doesn't bring either.
-	var updating atomic.Bool
+	var plug pluginUpdate
 
 	read := env.tokenRead
 	if read == nil {
@@ -225,10 +303,11 @@ func runRoutesWith(
 	env.token = pluginToken(env.installs, read.copied, read.wait, links.problem, l)
 
 	st := installAtStart(env, links, l)
+	plug.start(st)
+
 	if st.Later {
-		updating.Store(true)
 		wg.Go(func() {
-			updatePluginLater(ctx, l, env, links.msfsClosed, func() { updating.Store(false) })
+			updatePluginLater(ctx, l, env, links, plug.settle)
 		})
 	}
 
@@ -244,7 +323,7 @@ func runRoutesWith(
 
 	l.Printf("route: %s", routesText(dir, pluginOf(len(env.installs) > 0, st), w != nil))
 
-	srv := newRouteServer(dir, c, links, env, st, updating.Load, l)
+	srv := newRouteServer(dir, c, links, env, st, plug.updating.Load, plug.refused.Load, l)
 
 	// No form opens once the app stops, also from the tray, without the
 	// server serving, e.g. after it couldn't listen.
@@ -337,7 +416,9 @@ func (lg *listening) listenFor(
 
 	var inUse portInUse
 
-	for wait := lg.retry; ; wait = nextWait(wait, inUse.told) {
+	waits := throttle.Backoff{Min: lg.retry, Max: listenMaxWait}
+
+	for wait := waits.Next(); ; wait = nextWait(&waits, inUse.told) {
 		listener, err := listen(ctx, addr)
 
 		switch {
@@ -387,25 +468,26 @@ func (p *portInUse) failed(err error, giveUp time.Duration, problem *routeProble
 	}
 }
 
-// nextWait is the wait for the port after wait, once told as taken or not.
-func nextWait(wait time.Duration, told bool) time.Duration {
+// nextWait is the next wait for the port, of waits, once told as taken
+// or not.
+func nextWait(waits *throttle.Backoff, told bool) time.Duration {
 	if told {
 		return listenSlowWait
 	}
 
-	return min(listenRetryGrows*wait, listenMaxWait)
+	return waits.Next()
 }
 
 // newRouteServer is the route server of the routes in dir, for the plugin
-// installed as st says, updating as updating says, see
-// routeserver.Server.SetUpdating.
+// installed as st says, updating and refused as they say, see
+// routeserver.Config.Updating and Refused, with links' forms.
 func newRouteServer(
 	dir string,
 	c *config,
 	links routeLinks,
 	env routeEnv,
 	st plugin.Summary,
-	updating func() bool,
+	updating, refused func() bool,
 	l *log.Logger,
 ) *routeserver.Server {
 	// The ID tells the plugin MSFS runs to ask for a restart: not when
@@ -415,34 +497,95 @@ func newRouteServer(
 		id = ""
 	}
 
-	srv := routeserver.New(dir, id, l)
-	srv.SetUpdating(updating)
-	srv.SetToken(env.token)
-	srv.SetAircraft(newAircraftMaker(dir, l).make)
-
-	if links.flight != nil {
-		srv.SetFlight(links.flight)
+	cfg := routeserver.Config{
+		Dir:      dir,
+		Plugin:   id,
+		Log:      l,
+		Updating: updating,
+		Refused:  refused,
+		Token:    env.token,
+		Aircraft: newAircraftMaker(dir, links.saved, l).make,
+		Flight:   links.flight,
+		// A folder given with -routes that is missing is a mistake to
+		// tell.
+		DefaultFolder: c.routes == "",
+		AheadFile:     links.aheadFile,
 	}
 
-	// A folder given with -routes that is missing is a mistake to tell.
-	if c.routes == "" {
-		srv.SetDefaultFolder()
+	// A nil pointer would be a namer that isn't nil.
+	var fixes route.Namer
+	if n := fixesNamer(links.fixes, links.msfs, l); n != nil {
+		fixes = n
 	}
 
-	setNamers(srv, dir, env, fixesNamer(links.fixes, links.msfs, l), l)
+	links.forms.configure(&cfg)
+	setNamers(&cfg, env, fixes, l)
 
-	return srv
+	return routeserver.New(&cfg)
 }
+
+// aheadRoutesFile, in appDir, keeps the routes dated ahead of the PC's
+// clock, see routeserver.Config.AheadFile.
+const aheadRoutesFile = "routes-dated-ahead.json"
+
+// aheadFile is aheadRoutesFile in dir, "" without dir.
+func aheadFile(dir string) string {
+	if dir == "" {
+		return ""
+	}
+
+	return filepath.Join(dir, aheadRoutesFile)
+}
+
+// pluginUpdate is what an older plugin MSFS runs is told of the update of
+// its package, see routeserver.Config.Updating and Refused. updating is
+// whether an update waits, e.g. for MSFS to close, until it is done: the
+// plugin is then told to quit MSFS, not to restart it, as its package is
+// still the older one. Given up, it stays so: the update is left to
+// SkyDemonConnect's next start, which a restart of MSFS alone doesn't
+// bring either. refused is whether a copy run as administrator refuses
+// it, at the start or later, which quitting MSFS doesn't change: the
+// plugin is told to see the tray, which tells how to get it, see
+// pluginRefusedText.
+type pluginUpdate struct {
+	updating, refused atomic.Bool
+}
+
+// start notes the plugin's state after the install at the start, st.
+func (p *pluginUpdate) start(st plugin.Summary) {
+	p.updating.Store(st.Later)
+	p.refused.Store(st.Refused != nil)
+}
+
+// settle notes that the update that waited is done, or, refused, that a
+// copy run as administrator refused it: see updatePluginLater.
+func (p *pluginUpdate) settle(refused bool) {
+	p.refused.Store(refused)
+	p.updating.Store(false)
+}
+
+// pluginRefusedText is what the tray tells once a copy run as
+// administrator doesn't install or update the plugin, see
+// plugin.Result.Refused.
+const pluginRefusedText = "Run as administrator, SkyDemonConnect doesn't install or " +
+	"update its MSFS plugin: others may replace the Community folder. Close MSFS and " +
+	"start SkyDemonConnect once yourself, or remove other users' Modify and Full control " +
+	"there (Properties → Security)."
 
 // installAtStart installs or updates the plugin, an update only while
 // MSFS is closed, and tells links of a plugin installed while MSFS runs,
-// which MSFS loads only at its next start.
+// which MSFS loads only at its next start, and of one a copy run as
+// administrator doesn't install or update, see pluginRefusedText.
 func installAtStart(env routeEnv, links routeLinks, l *log.Logger) plugin.Summary {
 	running := env.running()
 
-	st := installPluginWith(env.installs, env.token, l, !running)
+	st := installPluginWith(env.installs, env.token, links.owners, l, !running)
 	if running && st.Installed && links.installed != nil {
 		links.installed.Store(true)
+	}
+
+	if st.Refused != nil {
+		links.problem.set(pluginRefusedText)
 	}
 
 	return st
@@ -463,34 +606,30 @@ func routesFolder(c *config) (string, error) {
 	return filepath.Join(docs, "SkyDemon", "Routes"), nil
 }
 
-// setNamers sets the namers of the points of srv's routes, in dir. The
-// names of the pilot's user waypoints in SkyDemon go with a route at
-// once, read again as they change, as do the towns' names of the places
-// bundled; those of the towns' countries' places come later, apart from
-// openAIP's, which go first, and the sim's waypoints', VORs' and NDBs',
-// which go next, by fixes, nil for none. The names kept go with a
-// route's first answer, the others come later, if at all: the routes go
-// out without them meanwhile.
-func setNamers(
-	srv *routeserver.Server, dir string, env routeEnv, fixes *route.Namer, l *log.Logger,
-) {
-	waypoints := userwaypoints.NewNamer(flightplan.WaypointsFolder(dir), l)
-	locals := []routeserver.LocalNamer{{Names: waypoints.Names, State: waypoints.State}}
-	namers := []*route.Namer{namerOf(env, l), fixes}
+// setNamers sets the namers of the points of the routes cfg serves, in
+// its Dir. The names of the pilot's user waypoints in SkyDemon go with a
+// route at once, read again as they change, as do the towns' names of
+// the places bundled; those of the towns' countries' places come later,
+// apart from openAIP's, which go first, and the sim's waypoints', VORs'
+// and NDBs', which go next, by fixes, nil for none. The names kept go
+// with a route's first answer, the others come later, if at all: the
+// routes go out without them meanwhile.
+func setNamers(cfg *routeserver.Config, env routeEnv, fixes route.Namer, l *log.Logger) {
+	cfg.Locals = []routeserver.LocalNamer{
+		userwaypoints.NewNamer(flightplan.WaypointsFolder(cfg.Dir), l),
+	}
+	cfg.Namers = []route.Namer{namerOf(env, l), fixes}
 
 	if env.towns != nil {
 		if towns := env.towns(l); towns != nil {
-			locals = append(locals, routeserver.LocalNamer{Names: towns.local, State: nil})
-			namers = append(namers, towns.namer)
+			cfg.Locals = append(cfg.Locals, towns.local)
+			cfg.Namers = append(cfg.Namers, towns.namer)
 		}
 	}
-
-	srv.SetLocalNamer(locals...)
-	srv.SetNamer(namers...)
 }
 
 // namerOf is env's namer of the routes' points, nil for none.
-func namerOf(env routeEnv, l *log.Logger) *route.Namer {
+func namerOf(env routeEnv, l *log.Logger) route.Namer {
 	if env.namer == nil {
 		return nil
 	}
@@ -601,14 +740,15 @@ func routesText(dir string, p pluginState, toGTN bool) string {
 
 // updatePluginLater updates the plugin once MSFS is closed, and tries
 // again when that fails, e.g. with files MSFS held just after it closed,
-// calling updated once it is up to date. When ctx is done it updates as
-// updateAtEnd does.
+// calling done once it is up to date, or with true once a copy run as
+// administrator refuses it, which links' problem tells. When ctx is done
+// it updates as updateAtEnd does.
 func updatePluginLater(
 	ctx context.Context,
 	l *log.Logger,
 	env routeEnv,
-	msfsClosed func() bool,
-	updated func(),
+	links routeLinks,
+	done func(refused bool),
 ) {
 	tick := time.NewTicker(env.check)
 	defer tick.Stop()
@@ -623,7 +763,7 @@ func updatePluginLater(
 	for tries := 0; tries < pluginTries; {
 		select {
 		case <-ctx.Done():
-			updateAtEnd(ctx, l, env, msfsClosed)
+			updateAtEnd(ctx, l, env, links)
 
 			return
 		case now := <-tick.C:
@@ -642,8 +782,16 @@ func updatePluginLater(
 				continue
 			}
 
-			if !installPluginWith(env.installs, env.token, l, true).Later {
-				updated()
+			st := installPluginWith(env.installs, env.token, links.owners, l, true)
+
+			switch {
+			case st.Refused != nil: // not tried again
+				links.problem.set(pluginRefusedText)
+				done(true)
+
+				return
+			case !st.Later:
+				done(false)
 
 				return
 			}
@@ -669,18 +817,18 @@ func updatePluginLater(
 // closed: a Quit isn't kept waiting. As Windows ends the session it
 // doesn't update at all: Windows may end the process halfway, which
 // would leave MSFS without the plugin.
-func updateAtEnd(ctx context.Context, l *log.Logger, env routeEnv, msfsClosed func() bool) {
+func updateAtEnd(ctx context.Context, l *log.Logger, env routeEnv, links routeLinks) {
 	const later = "MSFS plugin is updated the next time SkyDemonConnect runs and MSFS is " +
 		"closed or closes"
 
 	wait := time.Duration(0)
-	if msfsClosed() {
+	if links.msfsClosed() {
 		wait = env.exitWait
 	}
 
 	// Windows may end the session while MSFS is waited for.
 	if gone(env.running, wait, msfsExitPoll, endingOf(ctx)) && !sessionEnding(ctx) {
-		installPluginWith(env.installs, env.token, l, true)
+		installPluginWith(env.installs, env.token, links.owners, l, true)
 
 		return
 	}
@@ -737,7 +885,7 @@ func installPlugin(
 	update bool,
 ) plugin.Summary {
 	return installPluginWith(installs, pluginToken(installs, tokenCopy, plugin.TokenWait, nil, l),
-		l, update)
+		pluginOwners(), l, update)
 }
 
 // installPluginWith installs or, with update, updates the plugin, with
@@ -746,10 +894,11 @@ func installPlugin(
 func installPluginWith(
 	installs exexml.Installs,
 	token string,
+	owners *plugin.Owners,
 	l *log.Logger,
 	update bool,
 ) plugin.Summary {
-	results := plugin.Install(userDirs(installs), version, token, update, pluginOwners())
+	results := plugin.Install(userDirs(installs), version, token, update, owners)
 	for _, r := range results {
 		logInstall(r, l)
 	}
@@ -760,6 +909,11 @@ func installPluginWith(
 // logInstall logs what Install did in one installation.
 func logInstall(r plugin.Result, l *log.Logger) {
 	switch {
+	case r.Refused != nil:
+		l.Printf("route: MSFS plugin in %s not installed or updated by this copy, run as "+
+			"administrator: %v; start SkyDemonConnect once yourself, not as administrator, "+
+			"while MSFS is closed, or take other users' delete and full-control rights on "+
+			"that folder", r.Community, r.Refused)
 	case r.Err != nil:
 		l.Printf("route: MSFS plugin: %v", r.Err)
 	case r.Outdated:

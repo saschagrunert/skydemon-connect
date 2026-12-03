@@ -297,6 +297,10 @@ func TestWriterWaypoints(t *testing.T) {
 	w := gtn.New(dir, l)
 	defer w.Close()
 
+	if got := w.Ready(); got != "" {
+		t.Errorf("ready without a route: %q", got)
+	}
+
 	w.SetAirports(wholeList())
 
 	unnamed := named()
@@ -316,6 +320,10 @@ func TestWriterWaypoints(t *testing.T) {
 		t.Errorf("named %q", b)
 	}
 
+	if got := w.Ready(); got != "GTN: SKYDEMON + 8 user waypoints ready" {
+		t.Errorf("ready %q", got)
+	}
+
 	// The same again: not written again.
 	w.SetRoute(named())
 
@@ -332,6 +340,10 @@ func TestWriterWaypoints(t *testing.T) {
 	if !os.IsNotExist(err) ||
 		!strings.Contains(out.String(), `GTN user waypoints: none for "Named"`) {
 		t.Errorf("not removed: %v\n%s", err, out.String())
+	}
+
+	if got := w.Ready(); got != "GTN: SKYDEMON ready" {
+		t.Errorf("ready without user waypoints %q", got)
 	}
 
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), ".*")); len(left) > 0 {
@@ -736,7 +748,7 @@ func TestWriterWaypointsCheckFolder(t *testing.T) {
 	w := gtn.NewChecked(dir, func(d string) error {
 		return gtn.CheckFolder(programData, d,
 			func(p string) (bool, error) { return p == gtnxi, nil },
-			func(string) (bool, error) { return true, nil })
+			func(string) ([]string, error) { return nil, nil })
 	}, l)
 	defer w.Close()
 
@@ -1053,9 +1065,9 @@ func TestWriterWarnings(t *testing.T) {
 
 	w.SetRoute(leipzigHolzdorf(t))
 
-	first, second := w.Warning(), w.Warning()
+	first, second := warning(w), warning(w)
 	if !strings.Contains(first, "belongs to another user") ||
-		!strings.Contains(second, "isn't one SkyDemonConnect wrote") || w.Warning() != "" {
+		!strings.Contains(second, "isn't one SkyDemonConnect wrote") || warning(w) != "" {
 		t.Errorf("warnings %q, %q", first, second)
 	}
 }
@@ -1140,6 +1152,11 @@ func TestWriterWaitsForNames(t *testing.T) {
 		if !os.IsNotExist(err) || strings.Count(out.String(), "wait for the points' names, "+
 			"at most 1m0s") != 1 || !strings.Contains(out.String(), "for the GTN as") {
 			t.Errorf("not waiting: %v\n%s", err, out.String())
+		}
+
+		// Not ready to import meanwhile.
+		if got := w.Ready(); got != "" {
+			t.Errorf("ready while waiting: %q", got)
 		}
 
 		w.SetNamedRoute(named(), true)

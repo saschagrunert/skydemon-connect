@@ -620,8 +620,8 @@ func TestStartFeedQuit(t *testing.T) {
 	}
 }
 
-// SkyDemon's routes go to the G1000 unless -no-route, and to the GTN when
-// it is installed below programData.
+// SkyDemon's routes go to the G1000 unless -no-route, which the plugin is
+// told of then, and to the GTN when it is installed below programData.
 func TestStartFeedRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -678,8 +678,14 @@ func TestStartFeedRoutes(t *testing.T) {
 
 			select {
 			case links := <-called:
-				if noRoute || links.gtn == nil {
-					t.Fatalf("-no-route %v: routes handed over, GTN %v", noRoute, links.gtn)
+				// With -no-route, only to tell the plugin that they are
+				// off: without the GTN.
+				if noRoute != (links.gtn == nil) {
+					t.Fatalf("-no-route %v: GTN %v", noRoute, links.gtn)
+				}
+
+				if noRoute {
+					break
 				}
 
 				// The GTN's writer asks the input's check before writing,
@@ -693,9 +699,7 @@ func TestStartFeedRoutes(t *testing.T) {
 					t.Errorf("GTN folder checked %d times, want twice", n)
 				}
 			default:
-				if !noRoute {
-					t.Error("routes not handed over")
-				}
+				t.Error("routes not handed over")
 			}
 		})
 	}

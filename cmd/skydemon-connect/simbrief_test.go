@@ -201,7 +201,8 @@ func TestSimBriefImport(t *testing.T) {
 
 	text, isErr := s.now(t.Context())
 	if isErr ||
-		text != "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it in SkyDemon." {
+		text != "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it in SkyDemon."+
+			servedText {
 		t.Fatalf("%q, %v; log %s", text, isErr, out.String())
 	}
 
@@ -237,7 +238,8 @@ func TestSimBriefImport(t *testing.T) {
 
 	text, isErr = s.now(t.Context())
 	if isErr ||
-		text != "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it in SkyDemon." {
+		text != "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it in SkyDemon."+
+			servedText {
 		t.Errorf("again: %q, %v", text, isErr)
 	}
 }
@@ -264,7 +266,8 @@ func TestSimBriefImportUnrecorded(t *testing.T) {
 
 	for _, want := range []string{"SimBrief EDDK-EDLN.flightplan", "SimBrief EDDK-EDLN (2).flightplan"} {
 		text, isErr := s.now(t.Context())
-		if isErr || text != "Saved "+want+" to SkyDemon's Routes folder: open it in SkyDemon." {
+		if isErr || text != "Saved "+want+" to SkyDemon's Routes folder: open it in SkyDemon."+
+			servedText {
 			t.Errorf("%q, %v, want %s", text, isErr, want)
 		}
 	}
@@ -340,11 +343,19 @@ func TestSimBriefImportStart(t *testing.T) {
 	told := make(chan note, 1)
 	report := func(text string, isErr bool) { told <- note{text: text, isErr: isErr} }
 
-	for _, want := range []string{"SimBrief EDDK-EDLN.flightplan", "SimBrief EDDK-EDLN.flightplan"} {
+	// With SkyDemon routes on, the plan saved is the route served; off,
+	// it is only saved.
+	for _, served := range []bool{true, false} {
+		s.served = served
 		s.start(report)
 
-		if n := <-told; n.isErr || n.text != fmt.Sprintf(savedText, want) {
-			t.Errorf("told %+v, want %s saved", n, want)
+		want := fmt.Sprintf(savedText, "SimBrief EDDK-EDLN.flightplan")
+		if served {
+			want += servedText
+		}
+
+		if n := <-told; n.isErr || n.text != want {
+			t.Errorf("told %+v, want %q", n, want)
 		}
 
 		// The import ended: the next isn't told one is running.

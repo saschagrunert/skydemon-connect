@@ -1442,10 +1442,15 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   );
   assert.doesNotMatch(STYLE, /gap:/);
   assert.match(STYLE, /\.skydemon-connect > \* \+ \* \{ margin-top: 20px; \}/);
-  assert.match(STYLE, /\.sdc-card > \* \+ \* \{ margin-left: 24px; \}/);
+  assert.match(STYLE, /\.sdc-row > \* \+ \* \{ margin-left: 24px; \}/);
   assert.match(
     STYLE,
-    /\.sdc-card\.sdc-stack > \* \+ \* \{ margin-left: 0; margin-top: 12px; \}/,
+    /\.sdc-card\.sdc-stack > \* \+ \* \{ margin-top: 12px; \}/,
+  );
+  // The block times fit the EFB's window of about 530 px.
+  assert.match(
+    STYLE,
+    /\.sdc-times \{ font-size: 18px; width: 100%; table-layout: fixed; \}/,
   );
   assert.match(
     STYLE,
@@ -2079,17 +2084,22 @@ test("timesHtml: the block times, and the flight and block time", () => {
     takeoff: 36600,
     landing: 40200,
   });
-  const html = timesHtml(t);
-  assert.ok(
-    html.includes(
-      "<td>10:00Z</td><td>10:05Z</td><td>10:10Z</td><td>11:10Z</td><td>-</td><td>-</td><td>1:00</td><td>-</td>",
-    ),
-    html,
+  // In two rows of four, each below its names, as the EFB's window is
+  // narrow.
+  assert.equal(
+    timesHtml(t),
+    '<table class="sdc-times">' +
+      '<tr class="sdc-dim"><td>Engine start</td><td>Off blocks</td>' +
+      "<td>Takeoff</td><td>Landing</td></tr>" +
+      "<tr><td>10:00Z</td><td>10:05Z</td><td>10:10Z</td><td>11:10Z</td></tr>" +
+      '<tr class="sdc-dim sdc-next"><td>On blocks</td><td>Engine stop</td>' +
+      "<td>Flight</td><td>Block</td></tr>" +
+      "<tr><td>-</td><td>-</td><td>1:00</td><td>-</td></tr></table>",
   );
   // Over midnight.
   t.onBlocks = 600;
   t.offBlocks = 86000;
-  assert.match(timesHtml(t), /<td>0:17<\/td><\/tr>/);
+  assert.match(timesHtml(t), /<td>0:17<\/td><\/tr><\/table>$/);
 });
 
 test("liveText: speed, fuel, flow, wind and the heading to steer", () => {
@@ -2975,7 +2985,10 @@ test("Sender: no answer, an error and SkyDemonConnect's reason for no route", as
   const net = {};
   const { s } = talking(net);
   net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
-  assert.equal(await s.pollOnce(), 30000);
+  // Less often only from the third in a row on, as it says so.
+  for (const wait of [3000, 3000, 30000]) {
+    assert.equal(await s.pollOnce(), wait);
+  }
   assert.equal(
     s.status.get(),
     "SkyDemonConnect isn't answering: start it, and tick Start with MSFS",
@@ -3015,7 +3028,9 @@ test("Sender: installed, it takes routes only of the copy that installed it", as
   const notOurs =
     "Another program or an older SkyDemonConnect answers: routes not taken";
   net.fetch = () => Promise.resolve(reason);
-  assert.equal(await s.pollOnce(), 30000);
+  for (const wait of [3000, 3000, 30000]) {
+    assert.equal(await s.pollOnce(), wait);
+  }
   assert.equal(s.status.get(), notOurs);
   net.fetch = provenBy("another copy's token!!!", reason);
   assert.equal(await s.pollOnce(), 30000);
@@ -3043,10 +3058,11 @@ test("Sender: installed, it takes routes only of the copy that installed it", as
   assert.match(s.fileStatus.get(), /^SimBrief: opened in the PC's browser/);
 });
 
-test("Sender: an update says once to quit MSFS while it waits, else to restart", async () => {
+test("Sender: an update says once to quit MSFS while it waits, to see the tray while refused, else to restart", async () => {
   for (const [installed, want] of [
-    ["updating", "quit"],
-    ["newer", "restart"],
+    ["updating", "quit MSFS"],
+    ["refused", "see its tray"],
+    ["newer", "restart MSFS"],
   ]) {
     const net = {};
     const { s, notes } = talking(net);
@@ -3062,9 +3078,7 @@ test("Sender: an update says once to quit MSFS while it waits, else to restart",
     await s.pollOnce();
     await s.pollOnce();
     assert.deepEqual(notes, [
-      "SkyDemonConnect was updated: " +
-        want +
-        " MSFS to update its EFB app as well",
+      "SkyDemonConnect was updated: " + want + " to update its EFB app as well",
     ]);
   }
 });
@@ -3215,6 +3229,49 @@ function withText(el, text) {
   const own = el.children.includes(text) ? [el] : [];
   return own.concat(...el.children.map((c) => withText(c, text)));
 }
+
+test("view: Send to avionics and Load fuel and payload below their card's text, shown as they can", () => {
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const scope = app(values, {
+    msfssdk: {
+      DisplayComponent: class {
+        constructor(props) {
+          this.props = props;
+        }
+        onAfterRender() {}
+      },
+      Subject: LiveSubject,
+      FSComponent,
+      FacilityLoader: class {},
+      FacilityRepository: { getRepository: () => ({}) },
+    },
+  });
+  const sender = new scope.Sender({}, null);
+  const view = new scope.SkyDemonConnectView({ sender });
+  const tree = view.render();
+  view.onAfterRender(tree);
+  const r = view.refs;
+  // Stacked, as a button beside the text would leave it a narrow column
+  // in the EFB's window of about 530 px.
+  const [sendCard] = withText(tree, r.sendButtons.instance);
+  assert.equal(sendCard.props.class, "sdc-card sdc-stack");
+  assert.equal(sendCard.children[0].props.class, "sdc-row");
+  assert.deepEqual(sendCard.children[0].children[0], r.dot.instance);
+  assert.equal(sendCard.children[1], r.sendButtons.instance);
+  assert.deepEqual(r.sendButtons.instance.children, [r.send.instance]);
+  assert.equal(r.loadCard.instance.props.class, "sdc-card sdc-stack");
+  assert.equal(r.loadCard.instance.children[1], r.loadButtons.instance);
+  assert.deepEqual(r.loadButtons.instance.children, [r.load.instance]);
+
+  // Their rows only when they can, so that no space is left for them.
+  assert.equal(r.sendButtons.instance.style.display, "none");
+  assert.equal(r.loadButtons.instance.style.display, "none");
+  sender.canSend.set(true);
+  sender.canLoad.set(true);
+  assert.equal(r.sendButtons.instance.style.display, "");
+  assert.equal(r.loadButtons.instance.style.display, "");
+  assert.equal(r.loadCard.instance.style.display, "");
+});
 
 test("view: File on VATSIM and Plan in SimBrief in one row of the card, shown as a route can open them", () => {
   const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
@@ -3880,7 +3937,7 @@ test("Sender: a route away from its start is offered by its name, sent with Send
   assert.deepEqual(box.sent, []);
   assert.equal(
     s.status.get(),
-    "New route, not sent yet: tap Send to avionics to replace the flight plan",
+    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
   );
   assert.deepEqual(notes, [
     "New SkyDemon route EDAA-EDBB: open SkyDemonConnect and tap Send to avionics to load it",
@@ -3911,7 +3968,7 @@ function away(nm) {
 }
 
 const OFFERED =
-  "New route, not sent yet: tap Send to avionics to replace the flight plan";
+  "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
 
 /** The lines logged that say text. */
 function saying(lines, text) {
@@ -4046,7 +4103,9 @@ test("Sender: a route saved before the flight says how far away it starts as the
   values["GROUND VELOCITY"] = 10;
   await poll(s);
   assert.equal(box.sent.length, 1);
+  // As the flight started, until the first answer.
   assert.deepEqual(said, [
+    "Flight started: asking SkyDemonConnect for the route",
     away(39),
     away(19),
     away(4),
@@ -4278,7 +4337,9 @@ test("Sender: a route waiting for its start isn't sent by itself after Send, nor
   u.values["PLANE LONGITUDE"] = 6;
   await poll(u.s);
   b.offline = true;
-  await poll(u.s);
+  for (let i = 0; i < 3; i++) {
+    await poll(u.s);
+  }
   b.offline = false;
   u.values["PLANE LONGITUDE"] = 7;
   await poll(u.s);
@@ -4299,6 +4360,104 @@ test("Sender: a route waiting for its start isn't sent by itself after Send, nor
   await poll(v.s);
   assert.equal(n.sent.length, 1);
   assert.equal(v.s.sentId, "newer");
+});
+
+test("Sender: one or two failed requests keep the route, settling only after two", async () => {
+  // Saved before the flight, away from its start: sent by itself there.
+  const old = Object.assign({}, ROUTE, { savedAt: 1 });
+  const away = () => {
+    const box = { route: old };
+    const r = routeSender(box);
+    r.values["PLANE LONGITUDE"] = 6;
+    return { box, ...r };
+  };
+
+  // One: the route, Send and what the page says stay, the next request
+  // comes as usual, and at its start it goes by itself at once.
+  const one = away();
+  await poll(one.s);
+  const said = one.s.status.get();
+  assert.match(said, /^Not sent: it starts \d+ NM away/);
+  one.box.offline = true;
+  assert.equal(await poll(one.s), 3000);
+  assert.equal(one.s.route.id, old.id);
+  assert.equal(one.s.canSend.get(), true);
+  assert.equal(one.s.status.get(), said);
+  one.box.offline = false;
+  one.values["PLANE LONGITUDE"] = 7;
+  await poll(one.s);
+  assert.equal(one.box.sent.length, 1);
+
+  // Two: a route plugin may have failed three, and asks less often then.
+  const two = away();
+  await poll(two.s);
+  two.box.offline = true;
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await poll(two.s), 3000);
+  }
+  assert.equal(two.s.canSend.get(), true);
+  two.box.offline = false;
+  two.values["PLANE LONGITUDE"] = 7;
+  await poll(two.s);
+  assert.deepEqual(two.box.sent, []);
+  two.clock.now += 45000;
+  await poll(two.s);
+  assert.equal(two.box.sent.length, 1);
+
+  // Three: down, said, the route gone, and asked less often.
+  const three = away();
+  await poll(three.s);
+  three.box.offline = true;
+  for (const wait of [3000, 3000, 30000]) {
+    assert.equal(await poll(three.s), wait);
+  }
+  assert.equal(three.s.route, null);
+  assert.equal(three.s.canSend.get(), false);
+  assert.equal(
+    three.s.status.get(),
+    "SkyDemonConnect isn't answering: start it, and tick Start with MSFS",
+  );
+});
+
+test("Sender: the flight's first request failed, a route plugin may ask less often: settled", async () => {
+  // The plugin asks from 8 s on, and may have failed three times by the
+  // app's first request at 15 s, which fails too.
+  const box = { route: ROUTE, offline: true };
+  const { s, clock } = routeSender(box);
+  assert.equal(await poll(s), 3000);
+  box.offline = false;
+  clock.now += 3000;
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  assert.equal(
+    s.status.get(),
+    "Waiting to see whether the avionics' route plugin loads the route",
+  );
+  clock.now += 43000;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+
+  // A later one fails alone: not settled, sent at once.
+  const later = { route: ROUTE };
+  const t = routeSender(later);
+  t.values["PLANE LONGITUDE"] = 6;
+  await poll(t.s);
+  later.offline = true;
+  await poll(t.s);
+  later.offline = false;
+  t.values["PLANE LONGITUDE"] = 7;
+  await poll(t.s);
+  assert.equal(later.sent.length, 1);
+
+  // The next flight's first request counts as the first again.
+  box.state = 1;
+  await poll(s);
+  box.state = 3;
+  box.offline = true;
+  await poll(s);
+  box.offline = false;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
 });
 
 test("Sender: a route sent with positions for the points not found goes again once they are", async () => {
@@ -4469,7 +4628,7 @@ test("Sender: a send by itself whose lookup took long goes only into its flight,
   values["PLANE LONGITUDE"] = 6;
   await poll(s);
   const offered =
-    "New route, not sent yet: tap Send to avionics to replace the flight plan";
+    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
   assert.equal(s.status.get(), offered);
   release();
   box.held = null;
@@ -4531,7 +4690,7 @@ test("Sender: a send the avionics take only in the next flight is none of it", a
   values["PLANE LONGITUDE"] = 6;
   await poll(s);
   const offered =
-    "New route, not sent yet: tap Send to avionics to replace the flight plan";
+    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
   assert.equal(s.status.get(), offered);
   // Send waits for the avionics to be done with the one before.
   s.sendNewest();
@@ -4603,8 +4762,10 @@ test("Sender: a retry done while SkyDemonConnect doesn't answer is sent once it 
   clock.now += 30000;
   await poll(s);
   box.offline = true;
-  clock.now += 3000;
-  await poll(s);
+  for (let i = 0; i < 3; i++) {
+    clock.now += 3000;
+    await poll(s);
+  }
   assert.equal(s.route, null);
   release();
   box.held = null;
@@ -4645,7 +4806,9 @@ test("Sender: a request that fails once the flight was left says nothing", async
 test("Sender: SkyDemonConnect not answering across a flight change is said in the next flight", async () => {
   const box = { route: ROUTE, offline: true };
   const { s } = routeSender(box);
-  await poll(s);
+  for (let i = 0; i < 3; i++) {
+    await poll(s);
+  }
   const down =
     "SkyDemonConnect isn't answering: start it, and tick Start with MSFS";
   assert.equal(s.status.get(), down);
@@ -4654,9 +4817,27 @@ test("Sender: SkyDemonConnect not answering across a flight change is said in th
   await poll(s);
   assert.equal(s.status.get(), "Waiting for the flight to start");
 
+  // Counted anew, as the route plugin asks anew.
   box.state = 3;
-  await poll(s);
+  for (const wait of [3000, 3000, 30000]) {
+    assert.equal(await poll(s), wait);
+  }
   assert.equal(s.status.get(), down);
+});
+
+test("Sender: SkyDemonConnect down in a flight, the next one's route goes at once, not settled", async () => {
+  const box = { route: ROUTE, offline: true };
+  const { s } = routeSender(box);
+  for (let i = 0; i < 3; i++) {
+    await poll(s);
+  }
+  box.state = 1;
+  await poll(s);
+  box.state = 3;
+  box.offline = false;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
 });
 
 // ROUTE with 20 gallons of fuel, in litres.
@@ -4790,6 +4971,7 @@ test("view: the route's part of the page is written only when it changed", () =>
     });
   }
   view.onAfterRender(tree);
+  // Shown from the start, not waiting for the EFB to open it.
   assert.equal(html, "No route yet");
   const details = () => ({
     route: ROUTE,
@@ -5117,6 +5299,48 @@ test("Sender: a new flight shows the fuel and payload in its aircraft at once", 
   assert.equal(plan.fuel.tanks.length, 1);
 });
 
+test("Sender: the fuel and payload shown follow the aircraft's on the ground", async () => {
+  const box = { route: FUELLED };
+  const { s, values, logged } = routeSender(box);
+  await poll(s);
+  assert.deepEqual(plain(s.details.get().plan.unplaced), []);
+
+  // Changed in its Mass & balance: as Load would load them now.
+  Object.assign(values, {
+    "PAYLOAD STATION COUNT": 1,
+    "PAYLOAD STATION NAME:1": "Baggage",
+  });
+  await poll(s);
+  assert.deepEqual(plain(s.details.get().plan.unplaced), ["Pilot"]);
+
+  // Not in the air, where Load loads nothing.
+  values["SIM ON GROUND"] = 0;
+  values["PAYLOAD STATION COUNT"] = 4;
+  await poll(s);
+  assert.deepEqual(plain(s.details.get().plan.unplaced), ["Pilot"]);
+  values["SIM ON GROUND"] = 1;
+  await poll(s);
+  assert.deepEqual(plain(s.details.get().plan.unplaced), []);
+
+  // An aircraft that can't be read is logged as the route is shown, not
+  // with each answer.
+  Object.defineProperty(values, "PAYLOAD STATION COUNT", {
+    get: () => {
+      throw new Error("no stations");
+    },
+  });
+  const told = () =>
+    logged.error.filter((l) => /fuel and payload: .*no stations/.test(l))
+      .length;
+  box.route = Object.assign({}, FUELLED, { id: "other" });
+  await poll(s);
+  const first = told();
+  assert.ok(first > 0);
+  await poll(s);
+  assert.equal(told(), first);
+  assert.deepEqual(plain(s.details.get().plan.stations), []);
+});
+
 test("Sender: a send by itself waits for an answer, and goes neither after a newer route nor with the G1000", () => {
   const { s, logged } = routeSender({ route: ROUTE });
   const flight = s.flight;
@@ -5349,7 +5573,6 @@ test("view: what the aircraft weighs now below what loading said, in red above i
   // In the load card's text, below what loading said, spaced by a margin
   // as Coherent GT leaves out a flex box's gap.
   const text = view.refs.loadCard.instance.children[0];
-  assert.equal(text.props.class, "sdc-grow");
   assert.deepEqual(text.children[0].children, [sender.loadStatus]);
   assert.equal(text.children[1], mass);
   assert.match(scope.STYLE, /\.sdc-mass \{ margin-top: 8px; \}/);
@@ -5594,13 +5817,10 @@ test("Sender: the app's own errors are said as its own, not MSFS's", async () =>
     },
   });
   await s.loadNewest();
-  assert.equal(
-    s.loadStatus.get(),
-    "Not loaded (the aircraft couldn't be read)",
-  );
+  assert.equal(s.loadStatus.get(), "Not loaded (the aircraft can't be read)");
   assert.equal(
     notes[notes.length - 1],
-    "Fuel and payload not loaded (the aircraft couldn't be read)",
+    "Fuel and payload not loaded (the aircraft can't be read)",
   );
 });
 

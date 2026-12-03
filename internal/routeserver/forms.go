@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
 )
 
 // FileHeader is "1" in the EFB app's POST to /vatsim, which opens VATSIM's
@@ -68,9 +68,9 @@ func (f form) String() string {
 // of is the form filled in with route, with its aerodromes among
 // airports, to go off blocks shortly after now.
 func (f form) of(route *loaded, airports []position.Airport, now time.Time) (string, error) {
-	plan, fill := vatsim.New, (*vatsim.Plan).URL
+	plan, fill := forms.New, (*forms.Plan).URL
 	if f == formSimBrief {
-		plan, fill = vatsim.Draft, (*vatsim.Plan).SimBrief
+		plan, fill = forms.Draft, (*forms.Plan).SimBrief
 	}
 
 	// No form for the route, e.g. one without a registration, or with
@@ -111,14 +111,7 @@ var (
 	ErrStopping = errors.New("SkyDemonConnect is stopping")
 )
 
-// SetForms lets OpenVATSIM and OpenSimBrief open their forms through
-// open, which opens a URL in the PC's browser, for the newest route with
-// its aerodromes among airports. Call it before serving.
-func (s *Server) SetForms(airports func() []position.Airport, open func(string) error) {
-	s.airports, s.open = airports, open
-}
-
-// airportsNow is SetForms' airports, nil without.
+// airportsNow is Config's Airports now, nil without.
 func (s *Server) airportsNow() []position.Airport {
 	if s.airports == nil {
 		return nil
@@ -288,8 +281,13 @@ func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 }
 
 // postFor is what answers a POST to path, nil while the server can't,
-// e.g. without SetForms; ok is false for a path of none.
+// e.g. without Config's Open, refuseOff while SkyDemon routes are off;
+// ok is false for a path of none.
 func (s *Server) postFor(path string) (func(http.ResponseWriter, *http.Request), bool) {
+	if _, form := formAt(path); s.off && (form || path == AircraftPath) {
+		return refuseOff, true
+	}
+
 	if path == AircraftPath {
 		if s.aircraft == nil {
 			return nil, true
@@ -304,6 +302,19 @@ func (s *Server) postFor(path string) (func(http.ResponseWriter, *http.Request),
 	}
 
 	return func(w http.ResponseWriter, r *http.Request) { s.fileForm(w, r, f) }, true
+}
+
+// refuseOff answers a POST of the EFB app's, for a form or an aircraft,
+// while SkyDemon routes are off, see Config.Off: 503, with
+// RoutesOffReason, which the EFB app shows.
+func refuseOff(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get(FileHeader) != "1" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+
+		return
+	}
+
+	http.Error(w, RoutesOffReason, http.StatusServiceUnavailable)
 }
 
 // fileForm opens f for a POST with FileHeader, and says why not in the

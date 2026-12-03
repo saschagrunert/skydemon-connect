@@ -79,9 +79,15 @@ func oldApp(t *testing.T) (string, *update.Staged) {
 		t.Fatal(err)
 	}
 
+	files := []string{"SimConnect.dll", "SkyDemonConnect.exe", "docs/new.md"}
+	sums := map[string][sha256.Size]byte{}
+
+	for _, f := range files {
+		sums[f] = sha256.Sum256([]byte(testutil.ReadFile(t, staging, filepath.FromSlash(f))))
+	}
+
 	return dir, &update.Staged{
-		Version: v, Channel: update.Releases, Dir: staging,
-		Files: []string{"SimConnect.dll", "SkyDemonConnect.exe", "docs/new.md"},
+		Version: v, Channel: update.Releases, Dir: staging, Files: files, Sums: sums,
 	}
 }
 
@@ -333,14 +339,18 @@ func TestInstallSwapFails(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		dir, staged := oldApp(t)
-
-		err := os.Remove(filepath.Join(staged.Dir, "SkyDemonConnect.exe"))
-		if err != nil {
-			t.Fatal(err)
-		}
-
 		s := &starts{dir: dir}
 		a, out := testUpdate(t, dir, s)
+
+		// Taken once checked, as the swap moves it.
+		a.swap = func(dir string, staged *update.Staged, j *update.Journal) error {
+			err := os.Remove(filepath.Join(staged.Dir, "SkyDemonConnect.exe"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			return update.Swap(dir, staged.Dir, staged.Files, j)
+		}
 
 		a.install(staged, true, logs(a, nil))
 
@@ -369,6 +379,28 @@ func TestInstallSwapFails(t *testing.T) {
 
 		again.stopChecks()
 	})
+}
+
+// A staged file changed since it was extracted stops the install before
+// anything is swapped: the version isn't held back, but the next start
+// extracts it anew, and a copy started by hand starts again.
+func TestInstallStagedChanged(t *testing.T) {
+	t.Parallel()
+
+	dir, staged := oldApp(t)
+	writeFiles(t, staged.Dir, map[string]string{"SimConnect.dll": "another dll"})
+
+	s := &starts{dir: dir}
+	a, out := testUpdate(t, dir, s)
+
+	a.install(staged, true, logs(a, nil))
+
+	_, err := update.ReadJournal(dir)
+	if testutil.ReadFile(t, dir, "SimConnect.dll") != "old dll" || len(s.args) != 1 ||
+		!errors.Is(err, fs.ErrNotExist) ||
+		!strings.Contains(out.String(), "v1.1.0 not installed, as its files changed") {
+		t.Errorf("started %q, journal %v\n%s", s.args, err, out)
+	}
 }
 
 // restoreSpan is how long update.RestoreRetrying tries to put the old
@@ -518,7 +550,7 @@ func TestInstallSwapUndoHeld(t *testing.T) {
 		s := &starts{dir: dir}
 		a, out := testUpdate(t, dir, s)
 
-		a.swap = func(dir, _ string, _ []string, j *update.Journal) error {
+		a.swap = func(dir string, _ *update.Staged, j *update.Journal) error {
 			err := os.Rename(filepath.Join(dir, "SimConnect.dll"),
 				filepath.Join(dir, "SimConnect.dll.old"))
 			if err != nil {

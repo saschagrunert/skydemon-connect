@@ -222,7 +222,7 @@ func gtnCheckOf(elevated func() (bool, error), programData string) func(string) 
 	}
 
 	return func(dir string) error {
-		return gtn.CheckFolder(programData, dir, win.IsReparsePoint, win.TrustedOwner)
+		return gtn.CheckFolder(programData, dir, win.IsReparsePoint, win.OthersWhoCanReplace)
 	}
 }
 
@@ -239,7 +239,7 @@ func pluginOwnersOf(elevated func() (bool, error)) *plugin.Owners {
 		return nil
 	}
 
-	return &plugin.Owners{Linked: win.IsReparsePoint, Trusted: win.TrustedOwner}
+	return &plugin.Owners{Linked: win.IsReparsePoint, Others: win.OthersWhoCanReplace}
 }
 
 // openMSFS opens MSFS, the parent process, for watching.
@@ -289,12 +289,29 @@ func runConsoleWindow(c *config, exe string) int {
 // logDirs are where the log goes: next to the exe, as when started via
 // exe.xml the working directory is MSFS's, or in a read-only folder to
 // appDir, in %LOCALAPPDATA%; appDir first, should the exe's folder fail
-// trustedDir, as another user may have made it.
-func logDirs(exe string) []string { return logDirsOf(exe, appDir(), trustedDir) }
+// trustedDir, as another user may have made it; appDir only for a copy
+// run as administrator from a folder others may change, see
+// exeExposure.
+func logDirs(exe string) []string { return logDirsWith(exe, exeExposure) }
 
-// logDirsOf is logDirs with app, the app's own folder, and trusted, which
-// tells whether a folder is the user's own.
-func logDirsOf(exe, app string, trusted func(string) bool) []string {
+// logDirsWith is logDirs with exposure telling who else may change the
+// exe or its folder, see exeExposure.
+func logDirsWith(exe string, exposure func(exe string) string) []string {
+	return logDirsOf(exe, appDir(), exposure(exe) != "", trustedDir)
+}
+
+// logDirsOf is logDirs with app, the app's own folder, exposed, whether
+// a copy run as administrator is in a folder others may change, and
+// trusted, which tells whether a folder is the user's own.
+func logDirsOf(exe, app string, exposed bool, trusted func(string) bool) []string {
+	// Rather none than the exe's, where a link may lead elsewhere.
+	switch {
+	case exposed && app == "":
+		return nil
+	case exposed:
+		return []string{app}
+	}
+
 	var dirs []string
 	if exe != "" {
 		dirs = append(dirs, filepath.Dir(exe))
@@ -311,10 +328,20 @@ func logDirsOf(exe, app string, trusted func(string) bool) []string {
 	return dirs
 }
 
+// exeExposure is elevatedExposure of this process, of exe: who else may
+// change it or its folder, "" for none or a copy not run as
+// administrator.
+func exeExposure(exe string) string {
+	return elevatedExposure(exe, win.SelfElevated, win.OthersWhoCanChange)
+}
+
 // trustedDir reports whether dir, the exe's folder, is no link, and
 // belongs to Administrators, SYSTEM or this user: no other user of the
-// PC made it, and so put a link of the log's name in it that leads
-// elsewhere, which a copy run as administrator would write through.
+// PC made it, with a link of the log's name in it that leads elsewhere.
+// Its owner alone doesn't keep others from changing it, by its access
+// list, e.g. one directly under a drive: for a copy run as
+// administrator, which would write through such a link with its rights,
+// logDirs checks that too, see exeExposure.
 func trustedDir(dir string) bool {
 	link, err := win.IsReparsePoint(dir)
 	if err != nil || link {
@@ -329,8 +356,11 @@ func trustedDir(dir string) bool {
 // trayEnv is what runTray works with: the system's, see systemTray, or a
 // test's.
 type trayEnv struct {
-	// logDirs are where the log goes, see logDirs.
+	// logDirs are where the log goes, see logDirs, and exposed who else
+	// may change the exe or its folder, of a copy run as administrator,
+	// "" for none, see exeExposure: the updates are off then.
 	logDirs []string
+	exposed string
 	// elevated tells whether this copy runs as administrator.
 	elevated func() (bool, error)
 	// givesWay is givesWay, recover recoverAtStart; start and release
@@ -351,8 +381,11 @@ type trayEnv struct {
 
 // systemTray is the system's trayEnv for the copy of exe.
 func systemTray(exe string) trayEnv {
+	exposed := exeExposure(exe)
+
 	return trayEnv{
-		logDirs: logDirs(exe), elevated: win.SelfElevated, givesWay: givesWay,
+		logDirs: logDirsOf(exe, appDir(), exposed != "", trustedDir), exposed: exposed,
+		elevated: win.SelfElevated, givesWay: givesWay,
 		recover: recoverAtStart, start: update.StartChild, release: releaseInstance,
 		retake: retakeInstance, sim: simconnect.Run, routes: runRoutes, tray: tray.Run,
 	}
@@ -383,7 +416,7 @@ func runTrayWith(c *config, exe string, env trayEnv) int {
 	// Before anything loads SimConnect.dll, which an update may put back;
 	// a new version that put the old one back starts that in its place,
 	// and a copy started as another installs an update gives way.
-	note, next := env.recover(exe, l)
+	note, next := env.recoverAt(exe, l)
 	if next == giveWay || (next == handBack && tlog.handBack(exe, c.args, env)) {
 		return 0
 	}
@@ -391,7 +424,7 @@ func runTrayWith(c *config, exe string, env trayEnv) int {
 	r, err := startWatched(context.Background(), c, env.sim, env.routes, l)
 	if err != nil {
 		l.Printf("startup: %v", err)
-		endedCleanly(exe, l)
+		env.endedCleanly(exe, l)
 		showUnlessLogged(err.Error(), logged)
 
 		return exitError
@@ -404,6 +437,7 @@ func runTrayWith(c *config, exe string, env trayEnv) int {
 	updates.logPath = logPath
 	updates.tell(crashNote)
 	updates.tell(note)
+	env.turnOff(updates)
 
 	if env.updates != nil {
 		env.updates(updates)
@@ -426,6 +460,38 @@ func runTrayWith(c *config, exe string, env trayEnv) int {
 	updates.finish(tlog.close, func() (*log.Logger, func()) { return logfile.AppendFile(logPath) })
 
 	return 0
+}
+
+// recoverAt is env.recover of the copy of exe, see recoverAtStart, but
+// where others may change the exe's folder, see trayEnv.exposed: the
+// updates are off then, also what the journal there tells to do, as the
+// log says.
+func (env *trayEnv) recoverAt(exe string, l *log.Logger) (string, atStart) {
+	if env.exposed == "" {
+		return env.recover(exe, l)
+	}
+
+	l.Printf("startup: run as administrator, and others may change %s; the updates are off "+
+		"for this run, and the log is kept out of it", env.exposed)
+
+	return "", goOn
+}
+
+// endedCleanly is endedCleanly of the copy of exe, but where others may
+// change the exe's folder, whose journal it leaves alone, see recoverAt.
+func (env *trayEnv) endedCleanly(exe string, l *log.Logger) {
+	if env.exposed == "" {
+		endedCleanly(exe, l)
+	}
+}
+
+// turnOff turns updates off where others may change the exe's folder,
+// see trayEnv.exposed, and tells so once.
+func (env *trayEnv) turnOff(updates *appUpdate) {
+	if env.exposed != "" {
+		updates.exposedOff()
+		updates.tell(exposedNote)
+	}
 }
 
 // trayLog is the log of a tray's copy, see openTrayLog.
@@ -591,14 +657,34 @@ func trayOptions(
 	exe, logPath string,
 	l *log.Logger,
 ) *tray.Options {
+	var (
+		msfsState  func() tray.MSFSStart
+		toggleMSFS func() tray.Toggled
+	)
+
+	// Without the exe's own path, there is nothing to write to exe.xml.
+	if filepath.IsAbs(exe) {
+		start := &msfsStart{
+			exe:      exe,
+			installs: exexml.Find,
+			saved:    r.settings.optionsSaved,
+			save:     r.settings.saveOptions,
+			moved:    r.settings.optionsMoved,
+			exposed:  func() string { return exposure(exe, win.OthersWhoCanChange) },
+			log:      l,
+		}
+		msfsState, toggleMSFS = start.state, start.toggle
+	}
+
 	return &tray.Options{
 		Feed:         r.feed,
 		Quit:         r.quit,
-		OptionsSaved: r.settings.optionsSaved,
-		SaveOptions:  r.settings.saveOptions,
-		OptionsMoved: r.settings.optionsMoved,
+		MSFSStart:    msfsState,
+		ToggleMSFS:   toggleMSFS,
 		Settings:     r.settings.items,
 		Destinations: r.destinations,
+		RouteStatus:  r.routeStatus,
+		Saved:        r.saved,
 		VATSIM:       r.vatsim,
 		SimBrief:     r.simbrief,
 		MSFSPlan:     r.msfsPlan,
@@ -612,7 +698,6 @@ func trayOptions(
 		},
 		Version: version,
 		LogPath: logPath,
-		ExePath: exe,
 		Log:     l,
 		Auto:    c.auto,
 
@@ -679,3 +764,6 @@ func openBrowser(u string) error { return win.OpenURL(u) }
 
 // openFile opens a file in the program registered for its kind.
 func openFile(path string) error { return win.Open(path) }
+
+// showFile shows a file in a window of Explorer, selected.
+func showFile(path string) error { return win.ShowInExplorer(path) }

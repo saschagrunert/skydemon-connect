@@ -131,9 +131,11 @@ func kill(p Child) error {
 // restoreEvery, 9 seconds, as the new copy may hold the files for a
 // moment as it ends: the journal then says Failed, the version not tried
 // again, or else Restoring, for a later start to finish. An update its
-// new version confirmed meanwhile stays: ErrConfirmed.
+// new version confirmed meanwhile stays: ErrConfirmed. Nothing is put
+// back or removed through a folder that is a link, see guard, nor tried
+// again then.
 func RestoreRetrying(dir string, j *Journal) error {
-	return restoreRetrying(dir, j, osOps())
+	return restoreRetrying(dir, j, guard(dir, osOps()))
 }
 
 func restoreRetrying(dir string, j *Journal, fops ops) error {
@@ -144,8 +146,9 @@ func restoreRetrying(dir string, j *Journal, fops ops) error {
 			fops.sleep(restoreEvery)
 		}
 
+		// A folder that is a link stays one.
 		err = restore(dir, j, fops)
-		if err == nil {
+		if err == nil || errors.Is(err, errLinkedFolder) {
 			break
 		}
 	}

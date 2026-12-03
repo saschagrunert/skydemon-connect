@@ -209,7 +209,7 @@ func TestTownNamer(t *testing.T) {
 		{Lat: 50.5, Lon: 12.7, Type: "UserWaypoint"},
 	}
 
-	got := towns.local(points)
+	got := towns.local.Local(points)
 	want := route.Name{
 		Name: "Mühlwiese an der Probe", Ident: "MUHLW", Code: "", From: route.FromGeoNames,
 	}
@@ -230,7 +230,7 @@ func TestTownNamer(t *testing.T) {
 	}
 
 	// The same names again aren't logged again.
-	_ = towns.local(points)
+	_ = towns.local.Local(points)
 
 	if out.String() != logged {
 		t.Errorf("logged again:\n%s", out)
@@ -312,11 +312,11 @@ func TestTownNamesLater(t *testing.T) {
 	l, out := testutil.Logger()
 	towns := townNamer(path, dir, srv.URL, l)
 
-	if got := idents(towns.local(points)); got != "  GROSS" {
+	if got := idents(towns.local.Local(points)); got != "  GROSS" {
 		t.Errorf("local %q", got)
 	}
 
-	if got := idents(towns.namer.Kept(points)); got != "  GROSS" || requests.Load() != 0 {
+	if got := idents(keptBy(t, towns.namer, points)); got != "  GROSS" || requests.Load() != 0 {
 		t.Errorf("kept %q, %d requests", got, requests.Load())
 	}
 
@@ -353,7 +353,7 @@ func TestTownNamesLater(t *testing.T) {
 
 	// A later start reads them from the cache, fresh: nothing is asked.
 	again := townNamer(path, dir, srv.URL, testutil.Log(t))
-	if got := idents(again.namer.Kept(points)); got != "ALMDO  TALHE" {
+	if got := idents(keptBy(t, again.namer, points)); got != "ALMDO  TALHE" {
 		t.Errorf("kept %q", got)
 	}
 
@@ -395,10 +395,11 @@ func TestTownNamesRoute(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		l := testutil.Log(t)
-		s := routeserver.New(routes, plugin, l)
 		towns := townNamer(path, cache, srv.URL, l)
-		s.SetLocalNamer(routeserver.LocalNamer{Names: towns.local})
-		s.SetNamer(towns.namer)
+		s := routeserver.New(&routeserver.Config{
+			Dir: routes, Plugin: plugin, Log: l,
+			Locals: []routeserver.LocalNamer{towns.local}, Namers: []route.Namer{towns.namer},
+		})
 
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -468,4 +469,16 @@ func TestRunRoutesTowns(t *testing.T) {
 	if !strings.Contains(out.String(), "route: town names from GeoNames on: 1 places") {
 		t.Errorf("log:\n%s", out.String())
 	}
+}
+
+// keptBy is what namer, a route.Keeper, keeps of points.
+func keptBy(t *testing.T, namer route.Namer, points []route.Point) []route.Name {
+	t.Helper()
+
+	keeper, ok := namer.(route.Keeper)
+	if !ok {
+		t.Fatalf("%T keeps nothing", namer)
+	}
+
+	return keeper.Kept(points)
 }

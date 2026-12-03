@@ -68,15 +68,26 @@
       // avionics is the name of the avionics whose route plugin loads the
       // routes, e.g. the G1000, false without.
       this.avionics = false;
-      // failing is what the page says while SkyDemonConnect doesn't
-      // answer, or answers with an error, null while it answers.
+      // failures counts the requests in a row SkyDemonConnect didn't
+      // answer, or answered with an error, see pollFailed; failing is
+      // what the page says once it is down, null while it answers.
+      this.failures = 0;
       this.failing = null;
-      // settleUntil: after SkyDemonConnect was back, a route plugin asks
-      // again only RETRY_MS after its last request failed, which may
-      // have taken FETCH_MS, and POLL_MS more to be sure; until then no
-      // route goes out by itself, so as not to send one the avionics are
-      // about to load. contract_internal_test.go checks the plugin's.
+      // settleUntil: after SkyDemonConnect was back, a route plugin that
+      // was down too asks again only RETRY_MS after its last request
+      // failed, which may have taken FETCH_MS, and POLL_MS more to be
+      // sure; until then no route goes out by itself, so as not to send
+      // one the avionics are about to load. The plugin has the same
+      // RETRY_MS and FETCH_MS. Only after DOWN_POLLS - 1 failed in a row:
+      // the plugin asks as often as the app, so it may have failed one
+      // more, and asks less often from DOWN_POLLS on only. But after any
+      // when they began with the flight's first request, failedFirst: the
+      // plugin asks from its own AFTER_START_MS on, before the app, and
+      // may have failed DOWN_POLLS times before the app's first request.
+      // firstAsk: the next request is the flight's first.
       this.settleUntil = 0;
+      this.failedFirst = false;
+      this.firstAsk = true;
       this.warned = false;
       // offered is the permanent notification of a route to send, offering
       // the ID of the route it is about while it is being made.

@@ -60,10 +60,16 @@
         : () => false;
       // lastId is the route last loaded or asked about, pending the one a
       // dialog asks about. asked counts the dialogs opened, so that only
-      // the latest one's answer loads pending.
+      // the latest one's answer loads pending. deferred is the route not
+      // asked about yet as the G1000 asks a question of its own, and
+      // dialog and dialogInput the G1000's dialog and the input of our
+      // last question in it: see dialogBusy and askAgain.
       this.lastId = null;
       this.pending = null;
       this.asked = 0;
+      this.deferred = null;
+      this.dialog = null;
+      this.dialogInput = null;
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only offered near its start. startedAt
       // is when the flight started; first, that no answer came yet, tells
@@ -300,12 +306,14 @@
     /**
      * Ends the flight before, as it is left, see watchFlights, and again
      * as the next one starts, see newFlight: its loads end at their next
-     * step, a dialog still open loads nothing, and the polls ask for no
-     * route in between, see pollOnce.
+     * step, a dialog still open loads nothing, the MFD's texts waiting
+     * aren't shown, and the polls ask for no route in between, see
+     * pollOnce.
      */
     leaveFlight() {
       this.pending = null;
       this.asked++;
+      dropMessages();
       // The next flight's loads wait only for the G1000 to be done with
       // the last one's, should it still be: the others end at their next
       // step, see loadNow.
@@ -323,6 +331,7 @@
       this.startedAt = Date.now();
       this.first = true;
       this.lastId = null;
+      this.deferred = null;
       this.seen = notFlown();
       this.retried = null;
       this.failedSave = null;

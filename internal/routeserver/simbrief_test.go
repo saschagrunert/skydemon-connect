@@ -11,9 +11,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
-	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
 )
 
 // simbrief is a request to /simbrief.
@@ -95,7 +95,7 @@ func TestSimBriefOpens(t *testing.T) {
 
 		rec := simbrief(t, s, http.MethodPost, coui, file())
 		if rec.Code != http.StatusNoContent || browser.count() != 1 ||
-			!strings.HasPrefix(browser.opened[0], vatsim.SimBriefURL+"?orig=EDDP&") ||
+			!strings.HasPrefix(browser.opened[0], forms.SimBriefURL+"?orig=EDDP&") ||
 			!strings.Contains(browser.opened[0], "&type=DA40&callsign=DEXXX&fl=2000&") {
 			t.Fatalf("%d, opened %v", rec.Code, browser.opened)
 		}
@@ -106,7 +106,7 @@ func TestSimBriefOpens(t *testing.T) {
 		}
 
 		if rec := request(t, s, http.MethodPost, coui, file()); rec.Code != http.StatusNoContent ||
-			browser.count() != 2 || !strings.HasPrefix(browser.opened[1], vatsim.FormURL+"?") {
+			browser.count() != 2 || !strings.HasPrefix(browser.opened[1], forms.FormURL+"?") {
 			t.Errorf("VATSIM's: %d, opened %v", rec.Code, browser.opened)
 		}
 
@@ -148,8 +148,15 @@ func TestSimBriefNoRegistration(t *testing.T) {
 	}
 
 	browser := &opener{}
-	s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-	s.SetForms(airports, browser.open)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:      dir,
+			Plugin:   plugin,
+			Log:      log.New(&testutil.Buffer{}, "", 0),
+			Airports: airports,
+			Open:     browser.open,
+		},
+	)
 
 	if rec := request(t, s, http.MethodPost, coui, file()); rec.Code !=
 		http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "registration") {
@@ -163,19 +170,19 @@ func TestSimBriefNoRegistration(t *testing.T) {
 	}
 }
 
-// Without a route, or without SetForms, nothing opens; a browser that
+// Without a route, or without forms, nothing opens; a browser that
 // doesn't open says so, and the next tap tries again.
 func TestSimBriefFails(t *testing.T) {
 	t.Parallel()
 
 	s, _ := vatsimServer(t, true, nil)
 	if rec := simbrief(t, s, http.MethodPost, coui, file()); rec.Code != http.StatusNotFound {
-		t.Errorf("without SetForms: %d", rec.Code)
+		t.Errorf("without forms: %d", rec.Code)
 	}
 
 	err := s.OpenSimBrief("the tray")
 	if !errors.Is(err, routeserver.ErrNotOpened) {
-		t.Errorf("OpenSimBrief without SetForms: %v", err)
+		t.Errorf("OpenSimBrief without forms: %v", err)
 	}
 
 	browser := &opener{}
@@ -215,19 +222,18 @@ func TestSimBriefBeingOpened(t *testing.T) {
 		slow        string
 		first, next func(*routeserver.Server, string) error
 	}{
-		{"SimBrief's", vatsim.SimBriefURL, simbrief, vatsimOpen},
-		{"VATSIM's", vatsim.FormURL, vatsimOpen, simbrief},
+		{"SimBrief's", forms.SimBriefURL, simbrief, vatsimOpen},
+		{"VATSIM's", forms.FormURL, vatsimOpen, simbrief},
 	} {
 		started, release := make(chan struct{}), make(chan struct{})
-		s, _ := vatsimServer(t, true, nil)
-		s.SetForms(airports, func(u string) error {
+		s := vatsimOpening(t, func(u string) error {
 			if strings.HasPrefix(u, tc.slow) {
 				close(started)
 				<-release
 			}
 
 			return nil
-		})
+		}, "")
 
 		done := make(chan error)
 

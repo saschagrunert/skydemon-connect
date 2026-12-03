@@ -70,13 +70,6 @@ func Proof(token string, a *Answer) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// SetToken sets the token installed with the plugin's package, see
-// ProofHeader: "" for none, as without a package installed, sends no
-// proof. Call it before serving.
-func (s *Server) SetToken(token string) {
-	s.token = token
-}
-
 // proving reports whether to prove the answer to r: with a token, to a
 // request from a page of the sim's, as the plugins' are, with a nonce of
 // up to maxNonce lowercase hex digits. Another request, e.g. without an

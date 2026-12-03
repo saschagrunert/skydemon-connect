@@ -83,9 +83,15 @@ func TestGTNSimFixesUnderOpenAIPNames(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		s := routeserver.New(dir, plugin, l)
-		startNamer(t, s, &route.Namer{Names: openAIP, Kept: nil},
-			&route.Namer{Names: sim.Names, Kept: sim.Kept, Near: sim.Near})
+		s := routeserver.New(
+			&routeserver.Config{
+				Dir:    dir,
+				Plugin: plugin,
+				Log:    l,
+				Namers: []route.Namer{&funcNamer{names: openAIP}, sim},
+			},
+		)
+		startNamer(t, s)
 
 		var (
 			last  *route.Route

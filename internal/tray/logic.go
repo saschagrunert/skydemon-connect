@@ -1,7 +1,7 @@
 package tray
 
 import (
-	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
@@ -96,11 +96,6 @@ const (
 	welcomeStartsText = welcomeConnect + " MSFS starts SkyDemonConnect too: Start with MSFS " +
 		"is ticked."
 	problemTitle = "SkyDemonConnect: problem"
-	addedTitle   = "Starts with MSFS"
-	addedText    = "From the next MSFS start, MSFS launches it and it quits when MSFS closes. " +
-		"Keep the exe in this folder."
-	removedTitle = "No longer starts with MSFS"
-	removedText  = "MSFS no longer launches SkyDemonConnect."
 	// restartTitle and restartText follow the plugin's install while MSFS
 	// runs, which loads it only at its next start.
 	restartTitle = "MSFS plugin installed"
@@ -121,7 +116,17 @@ const welcomeRestartText = welcomeText + " " + restartText
 type note struct {
 	text  string
 	isErr bool
+	// folder is where the file the note tells of was saved, which the box
+	// offers to open, "" for none.
+	folder string
 }
+
+// openFolderText ends a note's box that offers to open its folder.
+const openFolderText = "Open the folder?"
+
+// MaxMenuLine is the longest status line of the menu, see
+// Options.RouteStatus, in bytes: a longer one would make the menu wide.
+const MaxMenuLine = 64
 
 // noteTo is what becomes of a note: shown in a box, held while a box is
 // open, or, once the tray is quitting, only logged.
@@ -229,9 +234,10 @@ const (
 // menuState is what the tray menu shows.
 type menuState struct {
 	version, status string
-	// destinations are where positions go, e.g. "UDP: 127.0.0.1".
-	destinations []string
-	msfs         exexml.State
+	// destinations are where positions go, e.g. "UDP: 127.0.0.1", and
+	// routeStatus the lines of the route handed out and the GTN's files.
+	destinations, routeStatus []string
+	msfs                      exexml.State
 	// canStart: the exe's path is known, so Start with MSFS can work.
 	canStart bool
 	// msfsFound: an MSFS 2024 install, with its exe.xml folder, exists.
@@ -263,7 +269,7 @@ func menu(s *menuState) []menuItem {
 		{text: s.status},
 	}
 
-	for _, d := range s.destinations {
+	for _, d := range append(slices.Clone(s.destinations), s.routeStatus...) {
 		items = append(items, menuItem{text: d})
 	}
 
@@ -317,77 +323,4 @@ func menu(s *menuState) []menuItem {
 		menuItem{separator: true},
 		menuItem{text: "Quit", id: idQuit},
 	)
-}
-
-// addedMessage is the balloon text after Start with MSFS added its entry,
-// with -auto alone, and saved the options this copy was started with, and
-// those of the entry it replaced, as settings, but for those skipped, as
-// the settings have others, and those dropped, as they can't be read. All
-// are shown first, as they are, or counted, with the log to see, where
-// that leaves no room for the general text, which goes then.
-func addedMessage(saved SavedOptions) string {
-	var lists, counts strings.Builder
-
-	for _, part := range []struct {
-		options      []string
-		start, count string
-	}{
-		{saved.Saved, addedSaved, addedSavedCount},
-		{saved.Skipped, addedSkipped, addedSkippedCount},
-		{saved.Dropped, addedDropped, addedDroppedCount},
-	} {
-		if len(part.options) > 0 {
-			lists.WriteString(part.start + strings.Join(part.options, " ") + ". ")
-			_, _ = fmt.Fprintf(&counts, part.count, len(part.options))
-		}
-	}
-
-	for _, text := range []string{
-		lists.String() + addedText, lists.String(), counts.String() + addedText,
-	} {
-		if len(text) < MaxBalloon {
-			return text
-		}
-	}
-
-	return counts.String()
-}
-
-// partlyLog stands in for the options of old entries left out or dropped
-// after a Start with MSFS that changed some exe.xml files only.
-const partlyLog = "The log names the options of the old entries left out or dropped."
-
-// partlySaved is what the box after a Start with MSFS that changed some
-// exe.xml files only says of saved, as addedMessage does, but in full:
-// the options saved, and those of the old entries left out or dropped
-// only if all these entries were replaced, done; else the log names them,
-// as those in a file left as it is still hold them.
-func partlySaved(saved SavedOptions, done bool) string {
-	var lists strings.Builder
-
-	parts := []struct {
-		options []string
-		start   string
-	}{
-		{saved.Saved, addedSaved},
-		{saved.Skipped, addedSkipped},
-		{saved.Dropped, addedDropped},
-	}
-
-	inLog := !done && len(saved.Skipped)+len(saved.Dropped) > 0
-	if inLog {
-		parts = parts[:1]
-	}
-
-	for _, part := range parts {
-		if len(part.options) > 0 {
-			lists.WriteString(part.start + strings.Join(part.options, " ") + ". ")
-		}
-	}
-
-	if inLog {
-		lists.WriteString(partlyLog)
-	}
-
-	return strings.TrimSpace(lists.String())
 }

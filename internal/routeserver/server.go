@@ -20,6 +20,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // Addr is where the plugin asks: the loopback only, never the network.
@@ -47,9 +48,15 @@ const (
 const PluginHeader = "Skydemonconnect-Plugin"
 
 // PluginUpdating is PluginHeader's value while an update of the plugin
-// waits for MSFS to close, see SetUpdating: the package is still the older
-// one, so a restart alone may not load the new one, quitting MSFS does.
+// waits for MSFS to close, see Config.Updating: the package is still the
+// older one, so a restart alone may not load the new one, quitting MSFS
+// does.
 const PluginUpdating = "updating"
+
+// PluginRefused is PluginHeader's value while a copy run as administrator
+// refuses to update the plugin, see Config.Refused: quitting MSFS doesn't
+// update it, and the tray says what does.
+const PluginRefused = "refused"
 
 // G1000Header is set in answers to the EFB app while the route plugin asks
 // for routes from avionics: in the aircraft flown, as only one sim runs,
@@ -121,6 +128,69 @@ func avionicsName(client string) string {
 // wait included, which a test checks.
 const G1000Fresh = 20 * time.Second
 
+// Config is what a Server serves with, taken as New makes it, and fixed
+// from then on. Its funcs may be called from any goroutine; a nil one is
+// for none.
+type Config struct {
+	// Dir is the folder of the routes, Plugin the ID of the plugin
+	// installed, "" for none, and Log where the server logs.
+	Dir    string
+	Plugin string
+	Log    *log.Logger
+	// DefaultFolder: Dir is SkyDemon's own, not one given with -routes:
+	// while it is missing, no route was saved on this PC yet, e.g. by a
+	// pilot who plans on a tablet only, which the plugins then aren't
+	// told as a problem; the log still names the folder, and the forms
+	// still fail with it.
+	DefaultFolder bool
+	// Updating says whether an update of the plugin waits for MSFS to
+	// close: meanwhile the answers to another plugin than the one
+	// installed carry PluginUpdating rather than the plugin's ID, and the
+	// log says so.
+	Updating func() bool
+	// Refused says whether a copy run as administrator refuses to update
+	// the plugin: meanwhile those answers carry PluginRefused, also while
+	// Updating says so, and the log says so.
+	Refused func() bool
+	// Token is the one installed with the plugin's package, see
+	// ProofHeader: "" for none, as without a package installed, sends no
+	// proof.
+	Token string
+	// Aircraft makes the profiles the EFB app's POST to AircraftPath asks
+	// for.
+	Aircraft AircraftMaker
+	// Flight tells which route of a file of several the aircraft flies,
+	// by where the sim's aircraft is, with whether there is a flight: see
+	// choose and source.first. Without, the first is served.
+	Flight func() (position.Flight, bool)
+	// Namers name the routes' points, each on its own, see NameRoutes:
+	// where two name a point, the first's name goes. A nil one is left
+	// out. A new route is served with the names they have kept from its
+	// first answer on.
+	Namers []route.Namer
+	// Locals name the routes' points as each is read: at once, as part
+	// of the read, which the requests wait for up to lookFor, see look;
+	// they are called one at a time. Where two name a point, the first's
+	// name goes, and the Namers' before theirs. A nil one is left out.
+	Locals []LocalNamer
+	// Open opens a URL in the PC's browser, for OpenVATSIM and
+	// OpenSimBrief to open their forms through, of the newest route with
+	// its aerodromes among Airports, the sim's: without Open, none opens.
+	Airports func() []position.Airport
+	Open     func(string) error
+	// AheadFile keeps the route files dated ahead of the PC's clock
+	// across starts, see ahead: "" for none.
+	AheadFile string
+	// Off: SkyDemon routes are off in SkyDemonConnect. Each request of
+	// the plugins, checked as any, gets RoutesOffReason, see serveOff,
+	// and nothing else is served: Dir and the funcs go unused.
+	Off bool
+}
+
+// RoutesOffReason is why the plugins get no route while SkyDemon routes
+// are off, see Config.Off: they say it after "SkyDemonConnect: ".
+const RoutesOffReason = "SkyDemon routes are off: tick them in its Settings"
+
 // Server serves the newest route of a folder.
 type Server struct {
 	log *log.Logger
@@ -131,33 +201,42 @@ type Server struct {
 	// host is the address requests must name: Addr, or where Serve
 	// listens. Set before serving, read only after.
 	host string
-	// plugin is the ID of the plugin installed, updating SetUpdating's,
-	// nil without, and token SetToken's.
-	plugin   string
-	updating func() bool
-	token    string
-	// defaultDir: dir is SkyDemon's own, see SetDefaultFolder.
+	// plugin, updating, refused, token, defaultDir, airports, open, flight,
+	// aircraft and off are Config's, fixed.
+	off        bool
+	plugin     string
+	updating   func() bool
+	refused    func() bool
+	token      string
 	defaultDir bool
+	airports   func() []position.Airport
+	open       func(string) error
+	flight     func() (position.Flight, bool)
+	aircraft   AircraftMaker
 	// writeTimeout is Serve's, see the constant, and readBody how long
 	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
 	readBody     time.Duration
-	// airports and open are SetForms', nil without.
-	airports func() []position.Airport
-	open     func(string) error
-	// flight is SetFlight's, nil without.
-	flight func() (position.Flight, bool)
-	// aircraft is SetAircraft's, nil without, and makes limits it.
-	aircraft AircraftMaker
-	makes    makeLimiter
+	// makes limits the profiles aircraft makes.
+	makes makeLimiter
 	// stopping is set once Serve is told to stop: no form opens after it.
 	stopping atomic.Bool
+	// cache is cacheFor, shorter in tests, and statusLook is set while a
+	// look Status started runs.
+	cache      time.Duration
+	statusLook atomic.Bool
 	// once logs what is logged once, and forms limits how often the forms
 	// open; each has a lock of its own.
 	once  logOnce
 	forms formLimiter
-	// looks runs the looks for the newest route, see look.
-	looks looks
+	// looks runs the looks for the newest route, see look, and ahead are
+	// the files they found dated ahead of the PC's clock, kept in
+	// aheadFile, Config's, by now, time.Now or a test's, which only the
+	// look running uses.
+	looks     looks
+	ahead     ahead
+	aheadFile string
+	now       func() time.Time
 
 	mu sync.Mutex
 	// src is the route file read and the route of it served.
@@ -168,9 +247,10 @@ type Server struct {
 	avionicsAt time.Time
 	avionics   string
 	failed     string
-	// namings are NameRoutes', one for each of SetNamer's namers, in
-	// their order, and locals SetLocalNamer's, with localState the state
-	// of what they named the route read by, see localNow.
+	// namings are NameRoutes', one for each of Config's Namers, in their
+	// order, fixed but for what each holds, and locals Config's Locals,
+	// fixed, with localState the state of what they named the route read
+	// by, see localNow.
 	namings    []*naming
 	locals     []LocalNamer
 	localState string
@@ -187,20 +267,47 @@ type shown struct {
 	follows string
 }
 
-// New returns a Server for the routes in dir, for the plugin of the given
-// ID.
-func New(dir, plugin string, l *log.Logger) *Server {
-	return &Server{
-		log:          l,
-		dir:          dir,
-		aircraftDir:  flightplan.AircraftFolder(dir),
+// New returns a Server of cfg.
+func New(cfg *Config) *Server {
+	s := &Server{
+		log:          cfg.Log,
+		dir:          cfg.Dir,
+		aircraftDir:  flightplan.AircraftFolder(cfg.Dir),
 		host:         Addr,
-		plugin:       plugin,
+		plugin:       cfg.Plugin,
+		updating:     cfg.Updating,
+		refused:      cfg.Refused,
+		token:        cfg.Token,
+		defaultDir:   cfg.DefaultFolder,
+		airports:     cfg.Airports,
+		open:         cfg.Open,
+		flight:       cfg.Flight,
+		aircraft:     cfg.Aircraft,
+		off:          cfg.Off,
 		writeTimeout: writeTimeout,
 		readBody:     readBodyFor,
+		cache:        cacheFor,
 		once:         newLogOnce(),
 		forms:        formLimiter{opened: map[form]openState{}},
+		now:          time.Now,
+		aheadFile:    cfg.AheadFile,
 	}
+
+	s.ahead.files = s.readAhead(cfg.AheadFile)
+
+	for _, namer := range cfg.Namers {
+		if namer != nil {
+			s.namings = append(s.namings, &naming{namer: namer, toName: make(chan toName, 1)})
+		}
+	}
+
+	for _, local := range cfg.Locals {
+		if local != nil {
+			s.locals = append(s.locals, local)
+		}
+	}
+
+	return s
 }
 
 // RunOn serves on addr until ctx is done, see Listen and Serve.
@@ -292,7 +399,8 @@ func shutdown(ctx context.Context, srv *http.Server) {
 // ServeHTTP answers GET /route with the newest route, 404 without one,
 // see notFound, and POST /vatsim, /simbrief and /aircraft, see FileHeader;
 // 403 to a web page: see accept. A request with a body, which none has but
-// the POST to /aircraft, gets 400.
+// the POST to /aircraft, gets 400. While SkyDemon routes are off, each
+// gets RoutesOffReason instead, see Config.Off.
 // Each answer to a request of the sim's with a nonce carries
 // ProofHeader, but a refusal: see proving and send.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -339,23 +447,6 @@ func notFound(w http.ResponseWriter, reason string) {
 	}{reason})
 }
 
-// SetUpdating tells the server whether an update of the plugin waits for
-// MSFS to close, as updating says when asked: meanwhile the answers to
-// another plugin than the one installed carry PluginUpdating rather than
-// the plugin's ID, and the log says so. Call it before serving.
-func (s *Server) SetUpdating(updating func() bool) {
-	s.updating = updating
-}
-
-// SetDefaultFolder tells the server that its folder is SkyDemon's own,
-// not one given with -routes: while it is missing, no route was saved on
-// this PC yet, e.g. by a pilot who plans on a tablet only, which the
-// plugins then aren't told as a problem; the log still names the folder,
-// and the forms still fail with it. Call it before serving.
-func (s *Server) SetDefaultFolder() {
-	s.defaultDir = true
-}
-
 // serve answers r, see ServeHTTP, but one with a body.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if !s.accept(w, r) {
@@ -368,6 +459,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	if s.plugin != "" {
 		w.Header().Set(PluginHeader, s.pluginHeader(query.Get(PluginParam)))
+	}
+
+	if s.off {
+		s.serveOff(w, query)
+
+		return
 	}
 
 	// Only the plugin sends its ID, from the sim's origin: a browser or
@@ -398,6 +495,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Printf("route: send: %v", err)
 	}
+}
+
+// serveOff answers a request for the route, of query, while SkyDemon
+// routes are off, see Config.Off: no route, with RoutesOffReason, which
+// the plugins show. A client's first request is logged.
+func (s *Server) serveOff(w http.ResponseWriter, query url.Values) {
+	if query.Has(PluginParam) {
+		if client := clientOf(query.Get(ClientParam)); s.once.askedFirst(client) {
+			s.log.Printf("route: %s asked for the first time; told that SkyDemon routes "+
+				"are off", client)
+		}
+	}
+
+	notFound(w, RoutesOffReason)
 }
 
 // httpServer is the server RunOn serves with. net/http's own errors,
@@ -503,10 +614,16 @@ func allowSim(w http.ResponseWriter, origin string) bool {
 func simOrigin(origin string) bool { return strings.HasPrefix(origin, "coui://") }
 
 // pluginHeader is PluginHeader's value for a request of the plugin of ID
-// id, "" for none: the plugin's ID, or PluginUpdating while an update
-// waits, to another plugin than the one installed.
+// id, "" for none: the plugin's ID, or, to another plugin than the one
+// installed, PluginRefused while an update is refused, else
+// PluginUpdating while one waits.
 func (s *Server) pluginHeader(id string) string {
-	if id != s.plugin && s.updating != nil && s.updating() {
+	switch {
+	case id == s.plugin:
+		return s.plugin
+	case s.refused != nil && s.refused():
+		return PluginRefused
+	case s.updating != nil && s.updating():
 		return PluginUpdating
 	}
 
@@ -558,16 +675,26 @@ func (s *Server) fromPlugin(client, id, failed, origin string) (string, string) 
 
 	// Without an ID, e.g. with a linked package, there is nothing to tell.
 	if s.plugin != "" && id != s.plugin && s.once.otherPluginFirst() {
-		if s.pluginHeader(id) == PluginUpdating {
-			s.log.Printf("route: MSFS runs an older plugin, which is updated once " +
-				"MSFS has closed; MSFS loads the new one at its next start")
-		} else {
-			s.log.Printf("route: MSFS runs another plugin than the one installed; " +
-				"restart MSFS to load it")
-		}
+		s.logOtherPlugin(id)
 	}
 
 	return avionics, failedID
+}
+
+// logOtherPlugin logs that MSFS runs the plugin of ID id, another than
+// the one installed, and what loads that one: see pluginHeader.
+func (s *Server) logOtherPlugin(id string) {
+	switch s.pluginHeader(id) {
+	case PluginRefused:
+		s.log.Printf("route: MSFS runs an older plugin, which SkyDemonConnect " +
+			"run as administrator doesn't update: see the tray")
+	case PluginUpdating:
+		s.log.Printf("route: MSFS runs an older plugin, which is updated once " +
+			"MSFS has closed; MSFS loads the new one at its next start")
+	default:
+		s.log.Printf("route: MSFS runs another plugin than the one installed; " +
+			"restart MSFS to load it")
+	}
 }
 
 // avionicsAskedLocked notes that the route plugin of client asked at now,
@@ -605,7 +732,7 @@ func (s *Server) current(client string) shown {
 // unless that was more than cacheFor ago: looked up again then.
 func (s *Server) cachedRoute() shown {
 	s.mu.Lock()
-	due := s.src.lookedAt.IsZero() || time.Since(s.src.lookedAt) >= cacheFor
+	due := s.src.lookedAt.IsZero() || time.Since(s.src.lookedAt) >= s.cache
 	s.mu.Unlock()
 
 	if due {

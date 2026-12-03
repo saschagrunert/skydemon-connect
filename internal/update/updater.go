@@ -63,9 +63,12 @@ type Staged struct {
 	Version Version
 	Channel Channel
 	// Dir is the folder it is extracted into, Files its files there, with
-	// forward slashes.
+	// forward slashes, and Sums their SHA-256 as extracted, of the zip
+	// checked against the signed SHA256SUMS, by their names: SwapStaged
+	// checks them again.
 	Dir   string
 	Files []string
+	Sums  map[string][sha256.Size]byte
 }
 
 // Updater checks for updates, at the start and every so often, and
@@ -332,13 +335,6 @@ func (u *Updater) update(ctx context.Context, channel Channel, asked bool) error
 		return nil
 	}
 
-	// Only now, for a version to install: one that isn't, e.g. older, is
-	// no reason to complain of its signature.
-	err = u.signed(ctx, c, sums, channel)
-	if err != nil {
-		return err
-	}
-
 	err = u.download(ctx, c, sums, channel)
 	if err != nil {
 		return err
@@ -389,10 +385,13 @@ func (u *Updater) wanted(c *Candidate, channel Channel, asked bool) bool {
 }
 
 // pick is the newest of rels, of channel, that is complete, with its
-// SHA256SUMS: of Releases, the one; of Unstable, the newest build of
-// main whose SHA256SUMS is there and lists its zip, or else ErrBusy. Any
-// other error, e.g. offline, fails the check: an older build isn't taken
-// for it.
+// SHA256SUMS, signed, see signed, which is checked before anything in
+// it is read: of Releases, the one; of Unstable, the newest build of
+// main whose SHA256SUMS is there, signed, and lists its zip, or else
+// ErrBusy. A release no newer than this copy is picked as it is, without
+// its zip: its signature and SHA256SUMS don't matter, as it isn't
+// installed. Any other error, e.g. offline, or a signature that is
+// wrong, fails the check: an older build isn't taken for it.
 func (u *Updater) pick(
 	ctx context.Context,
 	rels []*Release,
@@ -401,15 +400,16 @@ func (u *Updater) pick(
 	err := fmt.Errorf("%w: none of %s", ErrNoRelease, channel)
 
 	for _, rel := range rels {
+		if rel.Version.Compare(u.current) <= 0 {
+			return &Candidate{Version: rel.Version, Tag: rel.Tag, Sig: rel.Sig}, nil, nil
+		}
+
 		var (
 			sums []byte
 			c    *Candidate
 		)
 
-		sums, err = u.cfg.Source.Fetch(ctx, rel.Sums, maxSums)
-		if err == nil {
-			c, err = candidate(rel, sums, channel)
-		}
+		c, sums, err = u.signedCandidate(ctx, rel, channel)
 
 		switch {
 		case err == nil:
@@ -428,34 +428,56 @@ func (u *Updater) pick(
 	return nil, nil, err
 }
 
-// signed checks that sums, c's SHA256SUMS, is signed with a key of
-// channel, before its checksum is trusted. Without the signature, e.g.
+// signedCandidate is the candidate of rel, see candidate, of its
+// SHA256SUMS, which it returns, once signed checked it.
+func (u *Updater) signedCandidate(
+	ctx context.Context,
+	rel *Release,
+	channel Channel,
+) (*Candidate, []byte, error) {
+	sums, err := u.cfg.Source.Fetch(ctx, rel.Sums, maxSums)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	err = u.signed(ctx, rel, sums, channel)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	c, err := candidate(rel, sums, channel)
+
+	return c, sums, err
+}
+
+// signed checks that sums, rel's SHA256SUMS, is signed with a key of
+// channel, before anything in it is read. Without the signature, e.g.
 // while a release made by hand gets its assets, the release isn't
 // complete yet: ErrNoRelease, or ErrBusy of a build of main, which are
 // tried again later, and told only if asked. A signature that is there
 // but wrong is ErrSignature.
-func (u *Updater) signed(ctx context.Context, c *Candidate, sums []byte, channel Channel) error {
+func (u *Updater) signed(ctx context.Context, rel *Release, sums []byte, channel Channel) error {
 	notReady := ErrNoRelease
 	if channel == Unstable {
 		notReady = ErrBusy
 	}
 
-	if c.Sig.Name == "" {
-		return fmt.Errorf("%w: %s has no %s yet", notReady, c.Tag, SigName)
+	if rel.Sig.Name == "" {
+		return fmt.Errorf("%w: %s has no %s yet", notReady, rel.Tag, SigName)
 	}
 
-	sig, err := u.cfg.Source.Fetch(ctx, c.Sig, maxSig)
+	sig, err := u.cfg.Source.Fetch(ctx, rel.Sig, maxSig)
 
 	switch {
 	case missing(err):
-		return fmt.Errorf("%w: %s: %w", notReady, c.Tag, err)
+		return fmt.Errorf("%w: %s: %w", notReady, rel.Tag, err)
 	case err != nil:
 		return err
 	}
 
 	err = checkSignature(sums, sig, u.keys.of(channel))
 	if err != nil {
-		return fmt.Errorf("%s: %w", c.Tag, err)
+		return fmt.Errorf("%s: %w", rel.Tag, err)
 	}
 
 	return nil
@@ -542,13 +564,15 @@ func (u *Updater) download(ctx context.Context, c *Candidate, sums []byte, chann
 		return err
 	}
 
-	files, err := stage(data, dir)
+	files, fileSums, err := stage(data, dir)
 	if err != nil {
 		return err
 	}
 
 	u.mu.Lock()
-	u.staged = &Staged{Version: c.Version, Channel: channel, Dir: dir, Files: files}
+	u.staged = &Staged{
+		Version: c.Version, Channel: channel, Dir: dir, Files: files, Sums: fileSums,
+	}
 	u.mu.Unlock()
 
 	u.cfg.Log.Printf("update: %s: %s, of %d bytes, has the SHA-256 of its SHA256SUMS, %x, "+
@@ -565,12 +589,12 @@ func (u *Updater) download(ctx context.Context, c *Candidate, sums []byte, chann
 func (u *Updater) kept(c *Candidate, sums []byte) ([]byte, bool) {
 	dir := filepath.Join(u.cfg.Dir, StagingName, keptName)
 
-	keptSums, err := readAtMost(filepath.Join(dir, sumsName), maxSums)
+	keptSums, err := fileio.ReadFileAtMost(filepath.Join(dir, sumsName), maxSums)
 	if err != nil || !bytes.Equal(keptSums, sums) {
 		return nil, false
 	}
 
-	data, err := readAtMost(filepath.Join(dir, c.Zip.Name), maxZip)
+	data, err := fileio.ReadFileAtMost(filepath.Join(dir, c.Zip.Name), maxZip)
 	if err != nil || verify(data, sums, c.Zip.Name, c.Zip.Digest) != nil {
 		return nil, false
 	}
@@ -581,12 +605,23 @@ func (u *Updater) kept(c *Candidate, sums []byte) ([]byte, bool) {
 // tidy removes what is left in the staging folder from an update that
 // never came to its swap, as a run starts: its files, extracted, but not
 // the download kept, see keptName, which a check that offers it again
-// takes, see download, and one that offers anything else removes.
+// takes, see download, and one that offers anything else removes. The
+// staging folder is held meanwhile, see fileio.HoldDir; one that is a
+// link, e.g. a junction, is removed, the link only.
 func (u *Updater) tidy() {
 	staging := filepath.Join(u.cfg.Dir, StagingName)
 
+	release, err := fileio.HoldDir(staging)
+	if err != nil {
+		_ = os.RemoveAll(staging)
+
+		return
+	}
+
 	entries, err := os.ReadDir(staging)
 	if err != nil || !slices.ContainsFunc(entries, isKept) {
+		release()
+
 		_ = os.RemoveAll(staging)
 
 		return
@@ -598,6 +633,8 @@ func (u *Updater) tidy() {
 		}
 	}
 
+	release()
+
 	u.cfg.Log.Printf("update: a download kept from before, taken if a check offers it again")
 }
 
@@ -605,37 +642,28 @@ func (u *Updater) tidy() {
 func isKept(e fs.DirEntry) bool { return e.IsDir() && e.Name() == keptName }
 
 // writeKept writes data, the zip of the name, and sums, its SHA256SUMS,
-// into keptName in staging, for a later start, see kept.
+// into keptName in staging, held meanwhile, see fileio.HoldDir, for a
+// later start, see kept.
 func writeKept(staging, name string, data, sums []byte) error {
+	release, err := fileio.HoldDir(staging)
+	if err != nil {
+		return err
+	}
+
+	defer release()
+
 	dir := filepath.Join(staging, keptName)
 
-	err := os.Mkdir(dir, dirMode)
+	err = os.Mkdir(dir, dirMode)
 	if err == nil {
-		err = writeSynced(filepath.Join(dir, name), data)
+		err = fileio.WriteNew(filepath.Join(dir, name), data)
 	}
 
 	if err == nil {
-		err = writeSynced(filepath.Join(dir, sumsName), sums)
+		err = fileio.WriteNew(filepath.Join(dir, sumsName), sums)
 	}
 
 	return err
-}
-
-// readAtMost reads the file at path, of limit bytes at most.
-func readAtMost(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-
-	defer func() { _ = f.Close() }()
-
-	b, err := fileio.ReadAtMost(f, limit)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-
-	return b, nil
 }
 
 // sentence is err's text as a sentence: capitalised, but for a version

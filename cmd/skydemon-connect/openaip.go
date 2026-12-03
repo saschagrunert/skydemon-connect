@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -87,7 +91,7 @@ func openAIPNamer(
 	getenv func(string) string,
 	airports func() []position.Airport,
 	l *log.Logger,
-) *route.Namer {
+) *openaip.Namer {
 	cache := ""
 	if dir != "" {
 		cache = filepath.Join(dir, openAIPCache)
@@ -119,9 +123,89 @@ func openAIPNamer(
 	l.Printf("route: names from openAIP on, with the API key from %s; "+
 		"the routes' countries are asked of openAIP", from)
 
-	n := openaip.NewNamer(openaip.New(key, userAgent()), kept, airports, l)
+	return openaip.NewNamer(openaip.New(key, userAgent()), kept, airports, l)
+}
 
-	return &route.Namer{Names: n.Names, Kept: n.Kept, Near: n.Near}
+// keyRecheck is how long after naming a route without an openAIP key
+// liveOpenAIP names it again: a key saved meanwhile names it then.
+const keyRecheck = 10 * time.Second
+
+// liveOpenAIP names the routes' points from openAIP with the key saved
+// now: one saved, changed or removed in the Settings, which count
+// changes, applies from the next naming on, without a restart, as the
+// SimBrief user does. Without a key it names nothing, and the route
+// again after keyRecheck.
+type liveOpenAIP struct {
+	// makeNamer makes the namer of the key saved, nil without one, see
+	// openAIPNamer.
+	makeNamer func() *openaip.Namer
+	changes   *atomic.Uint64
+
+	mu sync.Mutex
+	// namer is makeNamer's of the key as changes was seen, nil without
+	// one.
+	namer *openaip.Namer
+	seen  uint64
+}
+
+// newLiveOpenAIP is the namer of the key saved now, made by makeNamer,
+// made anew as changes counts up; nil changes never do.
+func newLiveOpenAIP(makeNamer func() *openaip.Namer, changes *atomic.Uint64) *liveOpenAIP {
+	if changes == nil {
+		changes = new(atomic.Uint64)
+	}
+
+	n := &liveOpenAIP{makeNamer: makeNamer, changes: changes}
+	n.seen = n.changes.Load()
+	n.namer = makeNamer()
+
+	return n
+}
+
+// Names is the openAIP namer's, see openaip.Namer.Names; without a key,
+// none, asked again after keyRecheck.
+func (n *liveOpenAIP) Names(
+	app, ctx context.Context,
+	points []route.Point,
+) ([]route.Name, time.Duration) {
+	namer := n.current()
+	if namer == nil {
+		return nil, keyRecheck
+	}
+
+	return namer.Names(app, ctx, points)
+}
+
+// Kept is the openAIP namer's, none without a key.
+func (n *liveOpenAIP) Kept(points []route.Point) []route.Name {
+	if namer := n.current(); namer != nil {
+		return namer.Kept(points)
+	}
+
+	return nil
+}
+
+// Near is the openAIP namer's, nothing without a key.
+func (n *liveOpenAIP) Near(points []route.Point) []string {
+	if namer := n.current(); namer != nil {
+		return namer.Near(points)
+	}
+
+	return nil
+}
+
+// current is the namer of the key saved now, nil without one.
+func (n *liveOpenAIP) current() *openaip.Namer {
+	seen := n.changes.Load()
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	if seen != n.seen {
+		n.seen, n.namer = seen, n.makeNamer()
+	}
+
+	return n.namer
 }
 
 // airportsOf are the sim's airports the forms keep, nil without.

@@ -11,7 +11,7 @@
 
   // What pilots are told when reading the aircraft's tanks, stations or
   // weights failed: MSFS's SimVars, or the app's code working on them.
-  const READ_ERROR_TEXT = "the aircraft couldn't be read";
+  const READ_ERROR_TEXT = "the aircraft can't be read";
 
   /** What fn returns, a failure of it marked as one reading the aircraft. */
   function reading(fn) {

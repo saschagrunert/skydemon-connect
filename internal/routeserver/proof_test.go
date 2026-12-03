@@ -97,12 +97,18 @@ func proofOf(rec *httptest.ResponseRecorder, method, target string) string {
 func TestProofSent(t *testing.T) {
 	t.Parallel()
 
-	withRoute, _ := vatsimServer(t, true, &opener{})
-	withRoute.SetToken(token)
+	withRoute := vatsimOpening(t, (&opener{}).open, token)
 
-	none := routeserver.New(t.TempDir(), plugin, testutil.Log(t))
-	none.SetToken(token)
-	none.SetForms(airports, (&opener{}).open)
+	none := routeserver.New(
+		&routeserver.Config{
+			Dir:      t.TempDir(),
+			Plugin:   plugin,
+			Log:      testutil.Log(t),
+			Token:    token,
+			Airports: airports,
+			Open:     (&opener{}).open,
+		},
+	)
 
 	noToken, _ := vatsimServer(t, true, &opener{})
 
@@ -190,8 +196,7 @@ func TestProofSent(t *testing.T) {
 func TestProofRefused(t *testing.T) {
 	t.Parallel()
 
-	s, _ := vatsimServer(t, true, &opener{})
-	s.SetToken(token)
+	s := vatsimOpening(t, (&opener{}).open, token)
 
 	route := "/route?plugin=" + plugin + "&nonce=" + nonce
 	vatsim := "/vatsim?nonce=" + nonce
@@ -238,6 +243,99 @@ func TestProofRefused(t *testing.T) {
 
 		if rec.Code != tc.code || rec.Header().Get(routeserver.ProofHeader) != "" {
 			t.Errorf("%s: %d, %v", tc.name, rec.Code, rec.Header())
+		}
+	}
+}
+
+// While SkyDemon routes are off, each request of the plugins gets why,
+// proven: the route's, the forms' and the aircraft's, which read no
+// folder, as there is none. A request that isn't the plugins' is refused
+// as ever, another path not found.
+func TestRoutesOff(t *testing.T) {
+	t.Parallel()
+
+	s := routeserver.New(&routeserver.Config{Log: testutil.Log(t), Token: token, Off: true})
+
+	for _, tc := range []struct {
+		name, target, method, origin, host string
+		header                             map[string]string
+		code                               int
+		proven                             bool
+	}{
+		{
+			"route", "/route?plugin=" + plugin + "&nonce=" + nonce, http.MethodGet, coui, "",
+			nil, http.StatusNotFound, true,
+		},
+		{
+			"EFB", "/route?client=efb&plugin=" + plugin + "&nonce=" + nonce, http.MethodGet, coui,
+			"", nil, http.StatusNotFound, true,
+		},
+		{
+			"VATSIM", "/vatsim?nonce=" + nonce, http.MethodPost, coui, "", file(),
+			http.StatusServiceUnavailable, true,
+		},
+		{
+			"SimBrief", "/simbrief?nonce=" + nonce, http.MethodPost, coui, "", file(),
+			http.StatusServiceUnavailable, true,
+		},
+		{
+			"aircraft", routeserver.AircraftPath + "?nonce=" + nonce, http.MethodPost, coui, "",
+			file(), http.StatusServiceUnavailable, true,
+		},
+		{
+			"preflight", "/vatsim", http.MethodOptions, coui, "",
+			map[string]string{"Access-Control-Request-Method": http.MethodPost},
+			http.StatusNoContent, false,
+		},
+		{
+			"no file header", "/vatsim?nonce=" + nonce, http.MethodPost, coui, "", nil,
+			http.StatusForbidden, false,
+		},
+		{
+			"host", "/route?plugin=" + plugin, http.MethodGet, coui, "localhost:49080", nil,
+			http.StatusForbidden, false,
+		},
+		{
+			"origin", "/route?plugin=" + plugin, http.MethodGet, "https://example.com", "", nil,
+			http.StatusForbidden, false,
+		},
+		{"other", "/other", http.MethodGet, coui, "", nil, http.StatusNotFound, false},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), tc.method,
+			"http://"+routeserver.Addr+tc.target, nil)
+
+		req.Host = routeserver.Addr
+		if tc.host != "" {
+			req.Host = tc.host
+		}
+
+		req.Header.Set("Origin", tc.origin)
+
+		for k, v := range tc.header {
+			req.Header.Set(k, v)
+		}
+
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+
+		want := ""
+		if tc.proven {
+			want = proofOf(rec, tc.method, tc.target)
+		}
+
+		if rec.Code != tc.code || rec.Header().Get(routeserver.ProofHeader) != want {
+			t.Errorf("%s: %d, proof %q, want %q", tc.name, rec.Code,
+				rec.Header().Get(routeserver.ProofHeader), want)
+		}
+
+		switch {
+		case !tc.proven:
+		case tc.method == http.MethodGet:
+			if got := reason(t, rec); got != routeserver.RoutesOffReason {
+				t.Errorf("%s: reason %q", tc.name, got)
+			}
+		case strings.TrimSpace(rec.Body.String()) != routeserver.RoutesOffReason:
+			t.Errorf("%s: %q", tc.name, rec.Body)
 		}
 	}
 }

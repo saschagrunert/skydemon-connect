@@ -1,6 +1,7 @@
 package routeserver
 
 import (
+	"context"
 	"encoding/json"
 	"hash/fnv"
 	"io"
@@ -11,9 +12,19 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
+
+// noNamer names nothing, and keeps nothing.
+type noNamer struct{}
+
+func (noNamer) Names(_, _ context.Context, _ []route.Point) ([]route.Name, time.Duration) {
+	return nil, 0
+}
+
+func (noNamer) Kept([]route.Point) []route.Name { return nil }
 
 // A route's ID leaves the names out, also a sim fix's position, which
 // the points get with the name: one that came late doesn't make it
@@ -131,7 +142,8 @@ func TestWithLocalNames(t *testing.T) {
 }
 
 // A route told named has the names of the answers it was told named by,
-// also as they come while it is taken.
+// also as they come while it is taken: before its look, after, or after
+// it was taken, when it isn't told named yet.
 func TestNewestNamedAtOnce(t *testing.T) {
 	t.Parallel()
 
@@ -148,8 +160,8 @@ func TestNewestNamedAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := New(dir, "", log.New(io.Discard, "", 0))
-	n := &naming{namer: &route.Namer{}, toName: make(chan *loaded, 1)}
+	s := New(&Config{Dir: dir, Log: log.New(io.Discard, "", 0)})
+	n := &naming{namer: noNamer{}, toName: make(chan toName, 1)}
 
 	s.mu.Lock()
 	s.namings = []*naming{n}
@@ -162,32 +174,46 @@ func TestNewestNamedAtOnce(t *testing.T) {
 
 	names := make([]route.Name, len(r.Points))
 	names[1] = route.Name{Name: "ECHO", Ident: "E"}
+	answer := func() { s.setNames(n, r.ID, names, true) }
 
-	// Many times: with two locks, only some tries let an answer in
-	// between.
-	for range 5000 {
+	for _, tc := range []struct {
+		name                string
+		before, after, then func()
+		named               bool
+	}{
+		{name: "before the look", before: answer, named: true},
+		{name: "after the look", after: answer, named: true},
+		{name: "once taken", then: answer},
+	} {
 		s.mu.Lock()
 		n.named = namedRoute{}
 		s.src.route = withNames(s.src.route, make([]route.Name, len(names)))
 		s.mu.Unlock()
 
-		answered := make(chan struct{})
-
-		go func() {
-			s.setNames(n, r.ID, names, true)
-			close(answered)
-		}()
-
-		for named := false; !named; {
-			var got *loaded
-
-			got, named = s.newestNamed()
-			if named && got.Points[1].Ident != "E" {
-				t.Fatalf("named without the names: %+v", got.Points[1])
+		for _, step := range []func(){tc.before, s.look, tc.after} {
+			if step != nil {
+				step()
 			}
 		}
 
-		<-answered
+		got, named := s.namedNow()
+		if named != tc.named || (named && got.Points[1].Ident != "E") {
+			t.Errorf("%s: named %v, %+v", tc.name, named, got.Points[1])
+		}
+
+		if tc.then == nil {
+			continue
+		}
+
+		tc.then()
+
+		if got.Points[1].Ident != "" {
+			t.Errorf("%s: the route taken changed: %+v", tc.name, got.Points[1])
+		}
+
+		if got, named = s.namedNow(); !named || got.Points[1].Ident != "E" {
+			t.Errorf("%s: then named %v, %+v", tc.name, named, got.Points[1])
+		}
 	}
 }
 
@@ -211,10 +237,10 @@ func TestNamesWithFixes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := New(dir, "", log.New(io.Discard, "", 0))
-	openAIP := &naming{namer: &route.Namer{}, toName: make(chan *loaded, 1)}
-	sim := &naming{namer: &route.Namer{}, toName: make(chan *loaded, 1)}
-	geoNames := &naming{namer: &route.Namer{}, toName: make(chan *loaded, 1)}
+	s := New(&Config{Dir: dir, Log: log.New(io.Discard, "", 0)})
+	openAIP := &naming{namer: noNamer{}, toName: make(chan toName, 1)}
+	sim := &naming{namer: noNamer{}, toName: make(chan toName, 1)}
+	geoNames := &naming{namer: noNamer{}, toName: make(chan toName, 1)}
 
 	s.mu.Lock()
 	s.namings = []*naming{openAIP, sim, geoNames}
@@ -301,4 +327,72 @@ func fixOf(p *route.Point) route.Fix {
 	}
 
 	return *p.Fix
+}
+
+// A naming that ends leaves the naming of the same route handed again
+// since, e.g. after another route in between, as it is: else the route
+// would be handed once more, and named twice.
+func TestDoneNamingHandedAgain(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile(filepath.Join("..", "flightplan", "testdata",
+		"LeipzigHalle - Holzdorf.flightplan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+
+	err = os.WriteFile(filepath.Join(dir, "route.flightplan"), b, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(&Config{Dir: dir, Log: log.New(io.Discard, "", 0)})
+	n := &naming{namer: noNamer{}, toName: make(chan toName, 1)}
+
+	s.mu.Lock()
+	s.namings = []*naming{n}
+	s.mu.Unlock()
+
+	r, _ := s.newestNamed()
+	if r == nil {
+		t.Fatal("no route")
+	}
+
+	s.mu.Lock()
+	s.nameLocked()
+	s.mu.Unlock()
+
+	first := <-n.toName
+
+	// Another route handed in between, then this one again.
+	s.mu.Lock()
+	n.naming, n.handed = "other", n.handed+1
+
+	s.nameLocked()
+	s.mu.Unlock()
+
+	s.doneNaming(n, first.nth)
+
+	s.mu.Lock()
+	s.nameLocked()
+
+	naming, handed := n.naming, n.handed
+
+	s.mu.Unlock()
+
+	if naming != r.ID || handed != first.nth+2 || len(n.toName) != 1 {
+		t.Errorf("naming %q, handed %d, waiting %d", naming, handed, len(n.toName))
+	}
+
+	s.doneNaming(n, (<-n.toName).nth)
+
+	s.mu.Lock()
+	naming = n.naming
+	s.mu.Unlock()
+
+	if naming != "" {
+		t.Errorf("still naming %q", naming)
+	}
 }

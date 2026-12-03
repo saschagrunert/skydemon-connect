@@ -38,32 +38,46 @@ func msfsPlansDir() (string, error) {
 }
 
 // planForTray is saveMSFSPlan for the tray, into the folder dir says, nil
-// when off, with -no-route.
-func (f *forms) planForTray(dir func() (string, error), off bool) func(func(string, bool)) {
+// when off, with -no-route: what it tells goes to report, or, once saved,
+// to saved, with the folder, which the tray offers to open.
+func (f *forms) planForTray(
+	dir func() (string, error),
+	off bool,
+) func(func(string, bool), func(string, string)) {
 	if off {
 		return nil
 	}
 
-	return func(report func(string, bool)) {
-		f.work.run(func() (string, bool) { return f.saveMSFSPlan(dir) }, report)
+	return func(report func(string, bool), saved func(string, string)) {
+		f.work.run(func() (string, bool) {
+			text, folder, isErr := f.saveMSFSPlan(dir)
+			if folder != "" {
+				saved(text, folder)
+
+				return "", false
+			}
+
+			return text, isErr
+		}, report)
 	}
 }
 
 // saveMSFSPlan saves the newest route as a flight plan for MSFS into the
 // folder dir says, made if needed, see pln.Save, and returns what to tell,
-// also when saved, with whether it is an error: saved without the sim's
-// airports, that its aerodromes are user waypoints until they came.
-func (f *forms) saveMSFSPlan(dir func() (string, error)) (string, bool) {
+// also when saved, with the folder then, and whether it is an error:
+// saved without the sim's airports, that its aerodromes are user
+// waypoints until they came.
+func (f *forms) saveMSFSPlan(dir func() (string, error)) (string, string, bool) {
 	srv, text, isErr := f.server(noMSFSPlanText)
 	if srv == nil {
-		return text, isErr
+		return text, "", isErr
 	}
 
 	plan, err := srv.MSFSPlan()
 	if err != nil {
 		f.log.Printf("route: flight plan for MSFS: %v", err)
 
-		return noMSFSPlanText + win.FullStop(err), true
+		return noMSFSPlanText + win.FullStop(err), "", true
 	}
 
 	folder, err := dir()
@@ -79,7 +93,7 @@ func (f *forms) saveMSFSPlan(dir func() (string, error)) (string, bool) {
 	if err != nil {
 		f.log.Printf("route: flight plan for MSFS: %v", err)
 
-		return msfsFailedText + win.FullStop(err) + blockedText(err, folder, f.docs), true
+		return msfsFailedText + win.FullStop(err) + blockedText(err, folder, f.docs), "", true
 	}
 
 	f.log.Printf("route: %q for MSFS as %s, %s", plan.Name, filepath.Join(folder, name),
@@ -92,7 +106,7 @@ func (f *forms) saveMSFSPlan(dir func() (string, error)) (string, bool) {
 		text += msfsNoAirportsText
 	}
 
-	return text, false
+	return text, folder, false
 }
 
 // waypointsText says which of wps are the sim's airports and which user

@@ -152,7 +152,15 @@ var (
 // windows in a separate process, and the longest URLs, e.g. VATSIM's of
 // up to 2000 characters, see vatsim's maxURL, on Explorer's command
 // line.
-func viaExplorer(target string) error {
+func viaExplorer(target string) error { return startExplorer(target, explorerArgs) }
+
+// ShowInExplorer opens a window of Explorer at the file path, selected,
+// as the user's own Explorer does, see viaExplorer.
+func ShowInExplorer(path string) error { return startExplorer(path, selectArgs) }
+
+// startExplorer starts Explorer with the command line args makes of
+// target, without waiting for it: see viaExplorer.
+func startExplorer(target string, args func(string) string) error {
 	if strings.ContainsRune(target, '"') {
 		return fmt.Errorf("%s %w", target, errQuote)
 	}
@@ -166,7 +174,7 @@ func viaExplorer(target string) error {
 	// offers.
 	cmd := exec.CommandContext(context.Background(), //nolint:gosec // Windows' own Explorer
 		filepath.Join(dir, "explorer.exe"))
-	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: explorerArgs(target)}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: args(target)}
 
 	err = cmd.Start()
 	if err != nil {
@@ -178,6 +186,10 @@ func viaExplorer(target string) error {
 
 	return nil
 }
+
+// selectArgs is Explorer's command line to show path, selected, quoted
+// whole, as explorerArgs does.
+func selectArgs(path string) string { return `explorer.exe /select,"` + path + `"` }
 
 // explorerArgs is Explorer's command line to open target: quoted whole,
 // as Explorer takes a comma for the end of an argument, e.g. in a folder

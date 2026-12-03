@@ -1,4 +1,4 @@
-package vatsim_test
+package forms_test
 
 import (
 	"fmt"
@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/vatsim"
 )
 
 // bonnCodes are openAIP's codes of the Bonn-Hangelar round's points:
@@ -24,7 +24,7 @@ func bonnCodes(n int) []string {
 	return codes
 }
 
-func simbrief(t *testing.T, p *vatsim.Plan) url.Values {
+func simbrief(t *testing.T, p *forms.Plan) url.Values {
 	t.Helper()
 
 	s, err := p.SimBrief()
@@ -37,7 +37,7 @@ func simbrief(t *testing.T, p *vatsim.Plan) url.Values {
 		t.Fatal(err)
 	}
 
-	if u.Scheme+"://"+u.Host+u.Path != vatsim.SimBriefURL {
+	if u.Scheme+"://"+u.Host+u.Path != forms.SimBriefURL {
 		t.Errorf("URL %s", u)
 	}
 
@@ -54,7 +54,7 @@ func TestSimBrief(t *testing.T) {
 	r := parseFile(t, "Bonn-Hangelar round.flightplan")
 	r.Aircraft.Type, r.Aircraft.Registration, r.LevelFt = "DA40", "D-EHYL", 2300
 
-	p, err := vatsim.New(&r, airports(), bonnCodes(len(r.Points)), now())
+	p, err := forms.New(&r, airports(), bonnCodes(len(r.Points)), now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,19 +112,19 @@ func TestSimBriefMissing(t *testing.T) {
 	} {
 		r.Aircraft.Registration, r.Aircraft.Type = tc.registration, tc.typ
 
-		p, err := vatsim.Draft(&r, tc.airports, nil, now())
+		p, err := forms.Draft(&r, tc.airports, nil, now())
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		got, err := p.SimBrief()
-		if err != nil || got != vatsim.SimBriefURL+"?"+tc.want {
+		if err != nil || got != forms.SimBriefURL+"?"+tc.want {
 			t.Errorf("%s: %s, %v", tc.name, got, err)
 		}
 	}
 
 	// A plan without a departure time, IFR, at a flight level: in feet.
-	p := vatsim.Plan{
+	p := forms.Plan{
 		Departure: "EDDK", Destination: "EDDP", Type: "C172", LevelFt: 6500, FlightLevel: true,
 		PreciseRoute: "DCT NVO",
 	}
@@ -144,14 +144,14 @@ func TestDraft(t *testing.T) {
 
 	p := newPlan(t, &r, airports(), now())
 
-	d, err := vatsim.Draft(&r, airports(), nil, now())
+	d, err := forms.Draft(&r, airports(), nil, now())
 	if err != nil || d.FPL() != p.FPL() {
 		t.Errorf("draft %q, plan %q, %v", d.FPL(), p.FPL(), err)
 	}
 
 	r.Aircraft.Registration = ""
 
-	d, err = vatsim.Draft(&r, airports(), nil, now())
+	d, err = forms.Draft(&r, airports(), nil, now())
 	if err != nil || d.Callsign != "" || slices.ContainsFunc(d.Other, func(s string) bool {
 		return strings.HasPrefix(s, "REG/")
 	}) {
@@ -161,7 +161,7 @@ func TestDraft(t *testing.T) {
 	short := r
 	short.Points = r.Points[:1]
 
-	_, err = vatsim.Draft(&short, nil, nil, now())
+	_, err = forms.Draft(&short, nil, nil, now())
 	if err == nil {
 		t.Error("a draft of one point")
 	}
@@ -172,10 +172,10 @@ func TestDraft(t *testing.T) {
 func TestSimBriefEscapes(t *testing.T) {
 	t.Parallel()
 
-	p := vatsim.Plan{Departure: "ED&K", Type: "A=B", PreciseRoute: "DCT A+B DCT C#D"}
+	p := forms.Plan{Departure: "ED&K", Type: "A=B", PreciseRoute: "DCT A+B DCT C#D"}
 
 	got, err := p.SimBrief()
-	if err != nil || got != vatsim.SimBriefURL+
+	if err != nil || got != forms.SimBriefURL+
 		"?orig=ED%26K&type=A%3DB&flightrules=i&route=A%2BB+DCT+C%23D" {
 		t.Errorf("%s, %v", got, err)
 	}
@@ -224,7 +224,7 @@ type shared struct {
 }
 
 // vatsimShared are the shared values of VATSIM's form's URL.
-func vatsimShared(t *testing.T, p *vatsim.Plan) shared {
+func vatsimShared(t *testing.T, p *forms.Plan) shared {
 	t.Helper()
 
 	form := query(t, p)
@@ -272,7 +272,7 @@ func vatsimShared(t *testing.T, p *vatsim.Plan) shared {
 
 // simbriefShared are the shared values of SimBrief's page's URL, its
 // route's coordinates rounded to the minute.
-func simbriefShared(t *testing.T, p *vatsim.Plan) shared {
+func simbriefShared(t *testing.T, p *forms.Plan) shared {
 	t.Helper()
 
 	form := simbrief(t, p)
@@ -369,7 +369,7 @@ func TestSimBriefAgrees(t *testing.T) {
 			},
 		},
 	} {
-		p, err := vatsim.New(tc.r, tc.airports, tc.codes, tc.at)
+		p, err := forms.New(tc.r, tc.airports, tc.codes, tc.at)
 		if err != nil {
 			t.Fatal(err)
 		}

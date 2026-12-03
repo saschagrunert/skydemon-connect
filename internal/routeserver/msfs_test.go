@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -28,8 +29,16 @@ func TestMSFSPlan(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
-	s.SetForms(bonnAirports, (&opener{}).open)
+	s := routeserver.New(
+		&routeserver.Config{
+			Dir:      dir,
+			Plugin:   plugin,
+			Log:      log.New(&testutil.Buffer{}, "", 0),
+			Airports: bonnAirports,
+			Open:     (&opener{}).open,
+			Namers:   []route.Namer{keptBonnNamer(t)},
+		},
+	)
 
 	_, err := s.MSFSPlan()
 	if !errors.Is(err, routeserver.ErrNoRoute) {
@@ -37,7 +46,6 @@ func TestMSFSPlan(t *testing.T) {
 	}
 
 	copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
-	s.SetNamer(keptBonnNamer(t))
 
 	plan, err := s.MSFSPlan()
 	if err != nil {
@@ -90,7 +98,9 @@ func TestMSFSPlanHighestLeg(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := routeserver.New(dir, plugin, log.New(&testutil.Buffer{}, "", 0))
+	s := routeserver.New(
+		&routeserver.Config{Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0)},
+	)
 
 	plan, err := s.MSFSPlan()
 	if err != nil || !bytes.Contains(plan.Data, []byte("<CruisingAlt>2300</CruisingAlt>")) {

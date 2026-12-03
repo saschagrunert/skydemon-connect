@@ -23,6 +23,8 @@ Clicking the icon opens the menu, e.g.:
 SkyDemonConnect v0.5.0
 30 fps · 2500 ft · 100 kt · trk 090
 UDP: 127.0.0.1, 192.168.1.255
+Route: EDDP-EDAC (route 2 of 3)
+GTN: SKYDEMON + 3 user waypoints ready
 ─────────────────────────────
 File on VATSIM…
 Plan in SimBrief…
@@ -46,6 +48,19 @@ there: a send to it works even with nothing listening. When only
 `auto`'s broadcasts fail, they are marked but the icon stays green, as
 SkyDemon on this PC still gets the positions. A host name that no longer
 resolves is left out of the menu and shows in the log only.
+
+Below them, with the [routes](routes.md) on, the route the avionics and
+the EFB app get, by its departure and destination as the MFD names it,
+else by its file's name, and which of a plan with
+[several landings](routes.md#routes-with-several-landings) it is, e.g.
+`Route: EDDP-EDAC (route 2 of 3)`; or `No SkyDemon route on this PC
+yet`, or why there is none, e.g. `No route: SkyDemon's Routes folder not
+found`. With the [TDS GTNXi](routes.md#tds-gtnxi), once its files hold
+the route: `GTN: SKYDEMON + 3 user waypoints ready`, with `(or
+SKYDEMONP)` where it wrote the fallback plan too. A long line is cut.
+The menu shows what was looked up last, without waiting for SkyDemon's
+folder: a route saved a moment ago shows the next time it opens.
+
 [**File on VATSIM…**](routes.md#filing-on-vatsim),
 [**Plan in SimBrief…**](routes.md#planning-in-simbrief),
 [**Import latest SimBrief plan**](routes.md#importing-from-simbrief) and
@@ -70,7 +85,10 @@ Without a route saved, or with one that can't be read, **File on VATSIM…**,
 **Save route for MSFS** and **Import latest SimBrief plan**, which works
 also with `-no-route`, say once clicked which file they saved, or why
 they couldn't, e.g. without a SimBrief user set up in **Settings →
-SimBrief user…**.
+SimBrief user…**; **Save route for MSFS** offers to open the folder of
+the plan saved. When the EFB app's
+[Create SkyDemon aircraft](routes.md#create-skydemon-aircraft) saved an
+aircraft, a balloon says so: click it to show the file in Explorer.
 
 In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
 During an active pause (the Pause key) the last position keeps being
@@ -85,13 +103,15 @@ active pause, at each change).
 Only one copy runs at a time in a Windows session. Each start writes a
 fresh `SkyDemonConnect.log` next to the exe (or in
 `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, a link, or
-another user's) and keeps the previous one as
-`SkyDemonConnect.previous.log`; `-console` writes none. **Open log**
-opens it. The log says whether the copy runs as administrator. If the
-run before stopped unexpectedly, e.g. it crashed or was ended in Task
-Manager, its log is also kept as `SkyDemonConnect.crash.log`, which the
-next start doesn't replace, and a balloon says so: attach that file to a
-bug report.
+another user's, or, for a copy run as administrator, one other users may
+change, see [Run as administrator](#run-as-administrator)) and keeps the
+previous one as `SkyDemonConnect.previous.log`; `-console` writes none.
+**Open log** opens it. The log says whether the copy runs as
+administrator. If the run before stopped unexpectedly, e.g. it crashed or
+was ended in Task Manager, its log is also kept as
+`SkyDemonConnect.crash.log`, which the next start doesn't replace, and a
+balloon says so: attach that file to a bug report. Of a log larger than
+64 MiB, `SkyDemonConnect.crash.log` keeps its last 4 MiB.
 
 So the log may be in either place. If the exe is in a folder only
 administrators can change, e.g. under `C:\Program Files`, a copy started
@@ -165,16 +185,27 @@ and keeps running if MSFS closes before a session started.
 ### Run as administrator
 
 Started by an MSFS run as administrator, SkyDemonConnect runs as
-administrator too, and loads `SimConnect.dll` only if no other user of
-the PC may change it or its folder: their code would run as
-administrator. A folder directly under a drive, e.g. `C:\SkyDemonConnect`
-or `D:\SkyDemonConnect`, lets every user of the PC change it, as it
-inherits "Authenticated Users: Modify" from the drive. The tray icon
-then turns red with "SimConnect.dll's folder isn't yours alone", and the
-log names who may change it, e.g.
-`S-1-5-11 (NT AUTHORITY\Authenticated Users)`. Move the SkyDemonConnect
-folder into your profile, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect`,
-or make it yours alone, in a command prompt (for your folder):
+administrator too. Whoever may change the exe, `SimConnect.dll` or their
+folder could have their own code run as administrator: by a DLL loaded,
+by an update it installs, or by an exe of their own in its place, which
+MSFS starts next time. A folder directly under a drive, e.g.
+`C:\SkyDemonConnect` or `D:\SkyDemonConnect`, lets every user of the PC
+change it, as it inherits "Authenticated Users: Modify" from the drive.
+From such a folder, a copy run as administrator:
+
+- doesn't load `SimConnect.dll`: the tray icon turns red with
+  "SimConnect.dll's folder isn't yours alone";
+- turns its updates off for that run: the **Updates** items are greyed
+  out with "other users of this PC may change its folder";
+- writes its log to `%LOCALAPPDATA%\SkyDemonConnect` only;
+- says so once in a balloon, and the log names who may change the
+  folder, e.g. `S-1-5-11 (NT AUTHORITY\Authenticated Users)`.
+
+Ticking **Start with MSFS** in such a folder warns of it, in a box that
+names who may change it, also in a copy not run as administrator. Move
+the SkyDemonConnect folder into your profile, e.g.
+`%LOCALAPPDATA%\Programs\SkyDemonConnect`, and tick **Start with MSFS**
+there, or make it yours alone, in a command prompt (for your folder):
 
 ```bat
 icacls D:\SkyDemonConnect /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F
@@ -182,7 +213,18 @@ icacls D:\SkyDemonConnect /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" *S-1-5-
 
 That keeps you, the Administrators group and SYSTEM, and removes the
 rest. A copy you start yourself, not as administrator, loads it from any
-folder.
+folder, and updates itself there.
+
+Run as administrator, SkyDemonConnect also doesn't install or update its
+plugin in a Community folder other users may replace, e.g.
+`D:\Community`, which inherits the same "Authenticated Users: Modify": a
+balloon says so, and the MFD and the EFB app say to see the tray. Close
+MSFS and start SkyDemonConnect once yourself, not as administrator,
+which updates it, or remove other users' Modify and Full control on that
+folder (Properties → Security), e.g. Authenticated Users'. So too for
+the TDS GTNXi's folder below `%PROGRAMDATA%`, whose installer may let
+other users modify it: a balloon says that SkyDemonConnect doesn't write
+the GTN's flight plan, and the tray menu has no GTN line.
 
 A copy run as administrator hands what it opens to Explorer, so that it
 opens without administrator rights: the browser for **File on VATSIM…**
@@ -345,6 +387,7 @@ version held back after a failure again at once.
 | "Updates can't be installed"                                                          | the exe's folder can't be written to, e.g. below `C:\Program Files`; it stops checking until it starts again                                                | move it to a folder of your own, see [Where to put it](../README.md#where-to-put-it)                                                                                                               |
 | the **Updates** items say "development build"                                         | a copy built by hand, of a version that isn't a release's or a build of main's                                                                              | none: it never updates. Use a release                                                                                                                                                              |
 | the **Updates** items say "its program file isn't named SkyDemonConnect.exe"          | the exe was renamed; an update installs `SkyDemonConnect.exe`                                                                                               | rename it back to `SkyDemonConnect.exe`; click **Start with MSFS** if it then says "set up differently"                                                                                            |
+| the **Updates** items say "other users of this PC may change its folder"              | a copy run as administrator, e.g. started by MSFS run as administrator, in a folder others may change                                                       | move it to a folder of your own, or make that yours alone, see [Run as administrator](#run-as-administrator)                                                                                       |
 | a copy you start, e.g. by a double-click, ends at once                                | another copy is installing an update just then                                                                                                              | nothing: the new version starts                                                                                                                                                                    |
 | `SkyDemonConnect.exe` is missing from its folder after an update                      | a virus scanner held its files through every try as the old version was put back                                                                            | rename `SkyDemonConnect.exe.old`, or else the newest `SkyDemonConnect.exe.discard` (or `.1.discard` and on), to `SkyDemonConnect.exe`                                                              |
 
@@ -415,14 +458,18 @@ every start, also MSFS's:
   is taken unchecked, and the balloon says so.
 - **SimBrief user…** sets the user that
   [Import latest SimBrief plan](routes.md#importing-from-simbrief)
-  fetches the plan of, and applies at once.
+  fetches the plan of, and the EFB app's
+  [Create SkyDemon aircraft](routes.md#create-skydemon-aircraft) the
+  aircraft's equipment of, and applies at once.
 - **openAIP key…** sets the API key for
-  [names from openAIP](names.md#names-from-openaip); the box hides it.
+  [names from openAIP](names.md#names-from-openaip), and applies at once
+  with the routes on; the box hides it.
 - **Open settings file** opens the settings in Notepad or your `.txt`
   editor, also for the options without an item, e.g. `com=COM11`.
 
-Changes in the menu to the tablet, while UDP is on, and the traffic
-apply at once, and the SimBrief user at the next import.
+Changes in the menu to the tablet, while UDP is on, the traffic and,
+with the routes on, the openAIP key apply at once, and the SimBrief user
+at its next use.
 [**Updates**](#updates), a menu of its own, keeps its choice in the
 settings too, as `updates=unstable` or `updates=off`, and applies it at
 once. Everything else, and changes to the file by hand, apply once

@@ -102,6 +102,11 @@ func TestSwap(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	_, err = os.Stat(staging)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("staging left: %v", err)
+	}
+
 	want := map[string]string{
 		ExeName: "new exe", DLLName: "new dll", "README.md": "new readme",
 		"docs/reference.md": "new reference", "SkyDemonConnect.log": "the log",
@@ -215,11 +220,6 @@ func TestSwapRetries(t *testing.T) {
 		testutil.ReadFile(t, dir, ExeName+OldExt) != "old exe" ||
 		slept != 3*(renameTries-1)*renameWait {
 		t.Errorf("%v, slept %v", err, slept)
-	}
-
-	_, err = os.Stat(staging)
-	if !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("staging left: %v", err)
 	}
 }
 

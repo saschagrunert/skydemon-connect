@@ -962,14 +962,17 @@
   /**
    * loadPlan, or nothing to load where the aircraft can't tell, as the page
    * shows it: with differences, where SkyDemon's aircraft and the sim's
-   * differ, see aircraftCheck, [] where it can't tell.
+   * differ, see aircraftCheck, [] where it can't tell. quiet: failures
+   * aren't logged.
    */
-  function safeLoadPlan(route) {
+  function safeLoadPlan(route, quiet) {
     let plan;
     try {
       plan = loadPlan(route);
     } catch (e) {
-      console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
+      if (!quiet) {
+        console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
+      }
       plan = {
         fuel: null,
         noTanks: false,
@@ -981,7 +984,9 @@
     try {
       plan.differences = aircraftCheck(route);
     } catch (e) {
-      console.error("[SkyDemonConnect] aircraft check: " + errorText(e));
+      if (!quiet) {
+        console.error("[SkyDemonConnect] aircraft check: " + errorText(e));
+      }
       plan.differences = [];
     }
     return plan;

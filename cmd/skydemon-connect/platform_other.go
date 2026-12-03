@@ -107,5 +107,8 @@ func openBrowser(string) error { return errNoBrowser }
 // openFile opens nothing outside Windows either.
 func openFile(string) error { return errNoBrowser }
 
+// showFile shows nothing outside Windows either.
+func showFile(string) error { return errNoBrowser }
+
 // longName is path: only Windows has short names.
 func longName(path string) (string, bool) { return path, true }

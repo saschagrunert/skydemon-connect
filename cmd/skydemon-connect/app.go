@@ -25,6 +25,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 const (
@@ -246,8 +247,14 @@ type running struct {
 	// dispatch page; nil with -no-route.
 	vatsim, simbrief func(report func(text string, isErr bool))
 	// msfsPlan saves the newest route as a flight plan for MSFS's World
-	// Map, for the tray, which gets what to tell; nil with -no-route.
-	msfsPlan func(report func(text string, isErr bool))
+	// Map, for the tray, which gets what to tell, and the folder once
+	// saved; nil with -no-route.
+	msfsPlan func(report func(text string, isErr bool), saved func(text, folder string))
+	// routeStatus lists the route handed out and the GTN's files, for the
+	// tray's menu, and saved tells once of the aircraft profile the EFB
+	// app had made, nil for none, for the tray's balloon.
+	routeStatus func() []string
+	saved       func() *tray.Saved
 	// importSimBrief imports the pilot's latest SimBrief plan into
 	// SkyDemon's routes, for the tray, also with -no-route: it only needs
 	// the routes folder.
@@ -275,7 +282,8 @@ type simFunc func(ctx context.Context, l *log.Logger, h simconnect.Handlers)
 type input struct {
 	sim simFunc
 	// routes hands SkyDemon's routes to the avionics until its context is
-	// done; nil leaves them alone.
+	// done, or, with -no-route, tells the plugin that they are off; nil
+	// leaves them alone.
 	routes routesFunc
 	// airports, set by startRoutes, receives the sim's airports, and
 	// fixes its waypoints, VORs and NDBs, which fixesEnded tells that
@@ -340,12 +348,16 @@ func linksOf(
 		msfsClosed: func() bool {
 			return ended.Load() || (src.msfsExited != nil && src.msfsExited())
 		},
-		connected: func() bool { return c.demo || f.Status().Connected },
-		flight:    f.Flight,
-		installed: new(atomic.Bool),
-		problem:   new(routeProblem),
-		fixes:     simfixes.NewStore(fixesFolder(), l),
-		msfs:      func() bool { return !c.demo && f.Status().Connected },
+		connected:  func() bool { return c.demo || f.Status().Connected },
+		flight:     f.Flight,
+		installed:  new(atomic.Bool),
+		problem:    new(routeProblem),
+		saved:      new(savedFile),
+		keyChanges: new(atomic.Uint64),
+		aheadFile:  aheadFile(appDir()),
+		fixes:      simfixes.NewStore(fixesFolder(), l),
+		msfs:       func() bool { return !c.demo && f.Status().Connected },
+		owners:     pluginOwners(),
 	}
 
 	return links, func() {
@@ -519,6 +531,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	src.trafficOn = trafficSwitch(c, src.settingsDir)
 
 	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
+	settings.keyChanged = keyChangedOf(links.keyChanges, src.routes != nil && !c.noRoute)
+
 	startRoutes(ctx, &routes, c, &src, &links, l)
 
 	imports := newSimBriefImport(c, l)
@@ -542,6 +556,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		vatsim:       links.forms.forTray(vatsimTray(), c.noRoute),
 		simbrief:     links.forms.forTray(simbriefTray(), c.noRoute),
 		msfsPlan:     links.forms.planForTray(msfsPlansDir, c.noRoute),
+		routeStatus:  routeStatus(links.forms, links.gtn),
+		saved:        links.saved.take,
 
 		importSimBrief:  imports.start,
 		pluginInstalled: func() bool { return links.installed.Swap(false) },
@@ -550,6 +566,17 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		settings:        settings,
 		msfsClosed:      links.msfsClosed,
 	}, nil
+}
+
+// keyChangedOf is what tells the routes, served as served says, that the
+// Settings changed the openAIP key, counting changes: nil while they
+// aren't served.
+func keyChangedOf(changes *atomic.Uint64, served bool) func() {
+	if !served {
+		return nil
+	}
+
+	return func() { changes.Add(1) }
 }
 
 // trafficSwitch is the switch of the sim's traffic that the settings in
@@ -695,8 +722,9 @@ func gtnWarning(w *gtn.Writer) func() string {
 }
 
 // startRoutes hands SkyDemon's routes to the avionics, unless -no-route,
-// and the sim's airports, which the GTN and the forms need, to the GTN's
-// writer, which it sets in links, and the forms.
+// which it tells the plugin of instead, and the sim's airports, which the
+// GTN and the forms need, to the GTN's writer, which it sets in links,
+// and the forms.
 func startRoutes(
 	ctx context.Context,
 	work *sync.WaitGroup,
@@ -705,7 +733,15 @@ func startRoutes(
 	links *routeLinks,
 	l *log.Logger,
 ) {
-	if src.routes == nil || c.noRoute {
+	if src.routes == nil {
+		return
+	}
+
+	// Without the GTN, the airports and the fixes: routes tells the
+	// plugin that they are off.
+	if c.noRoute {
+		work.Go(func() { src.routes(ctx, c, *links, l) })
+
 		return
 	}
 

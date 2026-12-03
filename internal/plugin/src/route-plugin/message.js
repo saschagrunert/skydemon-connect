@@ -1,13 +1,49 @@
+  // The MFD shows one text at a time, hidden MESSAGE_MS after the last
+  // one shown. Each stays at least MESSAGE_HOLD_MS, e.g. that
+  // SkyDemonConnect is back before that it was updated, in the same
+  // answer: those that come meanwhile wait in waitingMessages, each once,
+  // as it came last, MAX_WAITING_MESSAGES at most, of which a newer one
+  // drops the oldest that isn't a warning, else the oldest. shownMessage
+  // is the text shown, which comes again only after others waiting.
   let messageTimer;
+  let holdingMessage = false;
+  let shownMessage = "";
+  const waitingMessages = [];
 
   /**
    * Shows text on the MFD for a few seconds, and logs it: after
    * "SkyDemonConnect: ", unless whole, for a text that names
-   * SkyDemonConnect itself.
+   * SkyDemonConnect itself. It waits while the text shown is held, see
+   * showMessage.
    */
   function message(text, isError, whole) {
     console[isError ? "error" : "log"]("[SkyDemonConnect] " + text);
+    const m = {
+      text: whole ? text : "SkyDemonConnect: " + text,
+      isError: !!isError,
+    };
+    if (!holdingMessage) {
+      showMessage(m);
+      return;
+    }
+    const again = waitingMessages.findIndex((w) => w.text === m.text);
+    if (again >= 0) {
+      waitingMessages.splice(again, 1);
+    } else if (m.text === shownMessage && waitingMessages.length === 0) {
+      return;
+    }
+    waitingMessages.push(m);
+    if (waitingMessages.length > MAX_WAITING_MESSAGES) {
+      const info = waitingMessages.findIndex((w) => !w.isError);
+      waitingMessages.splice(info >= 0 ? info : 0, 1);
+    }
+  }
 
+  /**
+   * Shows m, a text of message's, at once, and holds it for
+   * MESSAGE_HOLD_MS: then the next waiting is shown.
+   */
+  function showMessage(m) {
     let el = document.getElementById("skydemon-connect-message");
     if (!el) {
       el = document.createElement("div");
@@ -30,11 +66,28 @@
       document.body.appendChild(el);
     }
 
-    el.style.borderColor = el.style.color = isError ? "#ffff00" : "#00ffff";
-    el.textContent = whole ? text : "SkyDemonConnect: " + text;
+    el.style.borderColor = el.style.color = m.isError ? "#ffff00" : "#00ffff";
+    el.textContent = m.text;
     el.style.display = "block";
+    shownMessage = m.text;
     clearTimeout(messageTimer);
     messageTimer = setTimeout(() => {
       el.style.display = "none";
     }, MESSAGE_MS);
+    holdingMessage = true;
+    setTimeout(() => {
+      holdingMessage = false;
+      const next = waitingMessages.shift();
+      if (next) {
+        showMessage(next);
+      }
+    }, MESSAGE_HOLD_MS);
+  }
+
+  /**
+   * Drops the texts waiting, see message, as a flight is left: they are
+   * of that flight. The one shown hides as usual.
+   */
+  function dropMessages() {
+    waitingMessages.length = 0;
   }

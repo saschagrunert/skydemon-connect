@@ -53,23 +53,43 @@ func TestAddrInUseWindows(t *testing.T) {
 }
 
 // The log goes next to the exe, or else to the app's own folder in
-// %LOCALAPPDATA%; without the exe's path, only there.
+// %LOCALAPPDATA%; without the exe's path, only there, as for a copy run
+// as administrator from a folder others may change. An exe that isn't
+// there, whose access list can't be read, counts as one they may.
 func TestLogDirs(t *testing.T) {
 	t.Parallel()
 
 	exe := filepath.Join(t.TempDir(), "SkyDemonConnect.exe")
+	none := func(string) string { return "" }
+	exposed := func(string) string { return filepath.Dir(exe) + ": S-1-1-0 (Everyone)" }
 
 	want := []string{filepath.Dir(exe)}
 	if dir := appDir(); dir != "" {
 		want = append(want, dir)
 	}
 
-	if got := logDirs(exe); !slices.Equal(got, want) {
+	if got := logDirsWith(exe, none); !slices.Equal(got, want) {
 		t.Errorf("with the exe: %q, want %q", got, want)
 	}
 
-	if got := logDirs(""); !slices.Equal(got, want[1:]) {
+	if got := logDirsWith("", none); !slices.Equal(got, want[1:]) {
 		t.Errorf("without the exe: %q, want %q", got, want[1:])
+	}
+
+	if got := logDirsWith(exe, exposed); !slices.Equal(got, want[1:]) {
+		t.Errorf("exposed: %q, want %q", got, want[1:])
+	}
+
+	// The exe isn't there: as administrator, as others may change it.
+	is, err := win.SelfElevated()
+	if got := logDirs(exe); (is || err != nil) != !slices.Equal(got, want) {
+		t.Errorf("no exe, as administrator %v: %q", is || err != nil, got)
+	}
+
+	writeFiles(t, filepath.Dir(exe), map[string]string{"SkyDemonConnect.exe": "MZ"})
+
+	if got := logDirs(exe); !slices.Equal(got, want) {
+		t.Errorf("the exe in the user's own folder: %q, want %q", got, want)
 	}
 }
 
@@ -80,6 +100,7 @@ func TestLogAlreadyRunning(t *testing.T) {
 
 	for _, asked := range []bool{false, true} {
 		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{"SkyDemonConnect.exe": "MZ"})
 
 		logAlreadyRunning(filepath.Join(dir, "SkyDemonConnect.exe"), 15*time.Second, asked)
 
@@ -98,6 +119,7 @@ func TestNotStartedLogged(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"SkyDemonConnect.exe": "MZ"})
 
 	notStarted(tempDirText, true, filepath.Join(dir, "SkyDemonConnect.exe"))
 
@@ -139,12 +161,17 @@ func TestTrayOptions(t *testing.T) {
 	opts := trayOptions(c, r, updates, exe, `C:\x.log`, l)
 
 	if opts.Feed != r.feed || opts.Quit != r.quit || opts.Log != l || !opts.Auto ||
-		opts.Version != version || opts.ExePath != `C:\SkyDemonConnect\SkyDemonConnect.exe` ||
-		opts.LogPath != `C:\x.log` || opts.Settings == nil || opts.OptionsSaved == nil ||
-		opts.SaveOptions == nil || opts.OptionsMoved == nil || opts.Destinations == nil ||
+		opts.Version != version || opts.MSFSStart == nil || opts.ToggleMSFS == nil ||
+		opts.LogPath != `C:\x.log` || opts.Settings == nil || opts.Destinations == nil ||
 		opts.PluginInstalled == nil || opts.VATSIM != nil ||
 		opts.Updates == nil || opts.Notice == nil || opts.UpdateDue == nil || opts.Started == nil {
 		t.Errorf("options %+v", opts)
+	}
+
+	// Without the exe's own path, Start with MSFS has nothing to write.
+	if opts := trayOptions(c, r, updates, "", `C:\x.log`, l); opts.MSFSStart != nil ||
+		opts.ToggleMSFS != nil {
+		t.Errorf("without the exe's path: %+v", opts)
 	}
 }
 
@@ -304,7 +331,8 @@ func TestDocumentsDir(t *testing.T) {
 }
 
 // The log goes next to the exe in a folder of the user's own, else to
-// the app's folder in %LOCALAPPDATA% first.
+// the app's folder in %LOCALAPPDATA% first; of a copy run as
+// administrator from a folder others may change, only there.
 func TestLogDirsOf(t *testing.T) {
 	t.Parallel()
 
@@ -315,16 +343,20 @@ func TestLogDirsOf(t *testing.T) {
 
 	for _, tc := range []struct {
 		exe, app string
+		exposed  bool
 		trusted  func(string) bool
 		want     []string
 	}{
-		{exe, app, trusted, []string{`C:\SkyDemonConnect`, app}},
-		{exe, app, untrusted, []string{app, `C:\SkyDemonConnect`}},
-		{"", app, untrusted, []string{app}},
-		{exe, "", untrusted, []string{`C:\SkyDemonConnect`}},
+		{exe, app, false, trusted, []string{`C:\SkyDemonConnect`, app}},
+		{exe, app, false, untrusted, []string{app, `C:\SkyDemonConnect`}},
+		{exe, app, true, trusted, []string{app}},
+		{"", app, false, untrusted, []string{app}},
+		{exe, "", false, untrusted, []string{`C:\SkyDemonConnect`}},
+		{exe, "", true, trusted, nil},
 	} {
-		if got := logDirsOf(tc.exe, tc.app, tc.trusted); !slices.Equal(got, tc.want) {
-			t.Errorf("%q %q: %q, want %q", tc.exe, tc.app, got, tc.want)
+		got := logDirsOf(tc.exe, tc.app, tc.exposed, tc.trusted)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q %q, exposed %v: %q, want %q", tc.exe, tc.app, tc.exposed, got, tc.want)
 		}
 	}
 
@@ -348,8 +380,13 @@ func testStart(t *testing.T, others int, ran *[]string) startEnv {
 		}
 	}
 
+	// There, as an exe that isn't counts as one others may change, see
+	// exposure, whose logs would go to %LOCALAPPDATA% instead.
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"SkyDemonConnect.exe": "MZ"})
+
 	return startEnv{
-		exe: filepath.Join(t.TempDir(), "SkyDemonConnect.exe"),
+		exe: filepath.Join(dir, "SkyDemonConnect.exe"),
 		alreadyRunning: func() bool {
 			others--
 
@@ -704,5 +741,74 @@ func TestRunTraySessionEnd(t *testing.T) {
 	logged := testutil.ReadFile(t, dir, logfile.Name)
 	if code != 0 || !noted || logfile.Crashed([]byte(logged)) {
 		t.Errorf("code %d, noted %v\n%s", code, noted, logged)
+	}
+}
+
+// A copy run as administrator from a folder others may change leaves
+// the journal there alone, at the start and as it ends on an error of
+// its own, turns its updates off and says so once; another copy does
+// neither.
+func TestRunTrayExposed(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	env := testTray(t, dir, nil)
+	env.exposed = "S-1-5-11 (NT AUTHORITY\\Authenticated Users)"
+
+	recovered := false
+	env.recover = func(string, *log.Logger) (string, atStart) {
+		recovered = true
+
+		return "", goOn
+	}
+
+	var updates *appUpdate
+
+	env.updates = func(a *appUpdate) { updates = a }
+
+	var notices []string
+
+	env.tray = func(o *tray.Options) error {
+		for n := o.Notice(); n != ""; n = o.Notice() {
+			notices = append(notices, n)
+		}
+
+		return nil
+	}
+
+	conn := testutil.ListenUDP(t)
+
+	code := runTrayWith(flags(t, "-udp", conn.LocalAddr().String()), exe, env)
+	if code != 0 || recovered || updates == nil || updates.u != nil ||
+		updates.unusable != exposedOffText || !slices.Contains(notices, exposedNote) {
+		t.Errorf("code %d, recovered %v, notices %q", code, recovered, notices)
+	}
+
+	// Its end on an error of its own counts nothing in the journal.
+	j := &update.Journal{From: "v0.0.1", To: version, State: update.Pending, Starts: 1}
+
+	err := update.WriteJournal(dir, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.endedCleanly(exe, testutil.Log(t))
+
+	got, err := update.ReadJournal(dir)
+	if err != nil || got.Starts != 1 {
+		t.Errorf("exposed: journal %+v, %v", got, err)
+	}
+
+	env.exposed = ""
+	env.endedCleanly(exe, testutil.Log(t))
+
+	got, err = update.ReadJournal(dir)
+	if err != nil || got.Starts != 0 {
+		t.Errorf("not exposed: journal %+v, %v", got, err)
+	}
+
+	if _, next := env.recoverAt(exe, testutil.Log(t)); next != goOn || !recovered {
+		t.Errorf("not exposed: recovered %v", recovered)
 	}
 }

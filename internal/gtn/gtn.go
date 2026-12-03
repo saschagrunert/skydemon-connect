@@ -18,12 +18,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 // Name is the flight plan's name in the GTN's import list. One fixed file:
@@ -45,7 +47,6 @@ const (
 	// maxRetryAfter, as one that keeps failing, e.g. a read-only plan,
 	// may never work.
 	retryAfter    = 5 * time.Second
-	retryGrowth   = 2
 	maxRetryAfter = 5 * time.Minute
 	// maxPlan is far more than any plan: SkyDemon's routes are a few KiB.
 	maxPlan = 64 << 10
@@ -59,16 +60,13 @@ const (
 )
 
 var (
-	errNotDir = errors.New("is not a folder")
-	// errNotRegular is a file that is a link, or not a regular file, or
-	// was swapped for another while it was opened: not read.
-	errNotRegular = errors.New("not a regular file")
 	// ErrLinked is why CheckFolder finds a folder unsafe: one on its path
 	// is a link.
 	ErrLinked = errors.New("is a link, e.g. a junction")
-	// ErrNotTrusted is why CheckFolder finds a folder unsafe: one below
-	// %PROGRAMDATA% belongs to an owner not trusted.
-	ErrNotTrusted = errors.New("isn't owned by Administrators, SYSTEM or this user")
+	// ErrNotTrusted is why CheckFolder finds a folder unsafe: other users
+	// of the PC may replace one below %PROGRAMDATA%.
+	ErrNotTrusted = errors.New("may be replaced by others than Administrators, SYSTEM and " +
+		"this user")
 )
 
 // CheckFolder returns why dir, the FPL folder below programData, see
@@ -76,10 +74,19 @@ var (
 // it is. Other users of the PC can make folders in %PROGRAMDATA%: a
 // junction there, followed with the administrators' rights, could lead
 // the plan anywhere. So no folder on dir's path may be a link, a reparse
-// point, as linked tells, and each below programData must belong to an
-// owner that trusted tells is trusted, e.g. the administrators, SYSTEM
-// or this user.
-func CheckFolder(programData, dir string, linked, trusted func(path string) (bool, error)) error {
+// point, as linked tells, and none below programData may be one that
+// others, as others tells, may replace, or what is in it, by its owner
+// or access list, e.g. one an administrator made that grants Users
+// Modify: they could swap a folder in it for a junction. Adding files and
+// folders, which every user may in a folder made in %PROGRAMDATA%, isn't
+// counted, though it lets them make an empty folder a junction: the
+// writes hold the folder open, which refuses a link there, see checkDir.
+// others names them, none for none, as win.OthersWhoCanReplace does.
+func CheckFolder(
+	programData, dir string,
+	linked func(path string) (bool, error),
+	others func(path string) ([]string, error),
+) error {
 	top := filepath.Clean(programData)
 	below := true
 
@@ -98,13 +105,13 @@ func CheckFolder(programData, dir string, linked, trusted func(path string) (boo
 		}
 
 		if below {
-			ok, err := trusted(p)
+			who, err := others(p)
 
 			switch {
 			case err != nil:
-				return fmt.Errorf("owner of %s: %w", p, err)
-			case !ok:
-				return fmt.Errorf("%s %w", p, ErrNotTrusted)
+				return fmt.Errorf("who may replace %s: %w", p, err)
+			case len(who) > 0:
+				return fmt.Errorf("%s %w: %s", p, ErrNotTrusted, strings.Join(who, ", "))
 			}
 		}
 
@@ -180,14 +187,14 @@ type Writer struct {
 	waitedOut bool
 	waits     uint64
 	// retry is the pending retry of a failed write, nil without one, due
-	// at retryAt; the next is due retryIn after a failed one. retries
+	// at retryAt; retryIn is the waits for the retries in a row. retries
 	// counts the retries set, so that one stopped too late is told from
 	// the one pending. failed, failedFallback and failedWaypoints are the
 	// plan, the fallback plan and the file of user waypoints whose failure
 	// was logged, see failedWrite, to log each once.
 	retry           *time.Timer
 	retryAt         time.Time
-	retryIn         time.Duration
+	retryIn         throttle.Backoff
 	retries         uint64
 	failed          string
 	failedFallback  string
@@ -204,6 +211,12 @@ type Writer struct {
 	warnings         []string
 	warned           bool
 	foreignWaypoints bool
+	// refusedTold is set once a write a copy run as administrator
+	// refused was told, see RefusedText, until a write works.
+	refusedTold bool
+
+	// ready is Ready's text as the last write left it, read without mu.
+	ready atomic.Pointer[string]
 }
 
 // NewChecked returns a Writer into dir that asks check, unless nil, before
@@ -212,7 +225,10 @@ type Writer struct {
 // folder found unsafe fails the write, which is logged and tried again,
 // as any.
 func NewChecked(dir string, check func(dir string) error, l *log.Logger) *Writer {
-	return &Writer{log: l, dir: dir, check: check, retryIn: retryAfter}
+	return &Writer{
+		log: l, dir: dir, check: check,
+		retryIn: throttle.Backoff{Min: retryAfter, Max: maxRetryAfter},
+	}
 }
 
 // SetOwnerCheck makes the Writer tell, see Warning, of a file it couldn't
@@ -230,8 +246,9 @@ func (w *Writer) SetOwnerCheck(trusted func(path string) (bool, error)) {
 
 // Warning returns, once, what to tell the pilot of the GTN's files, ""
 // for nothing: a plan another user of the PC made, which can't be
-// replaced, see SetOwnerCheck, or a file of user waypoints not
-// SkyDemonConnect's, which is left alone. Each is returned on its own,
+// replaced, see SetOwnerCheck, a file of user waypoints not
+// SkyDemonConnect's, which is left alone, or writes a copy run as
+// administrator refuses, see RefusedText. Each is returned on its own,
 // the first first.
 func (w *Writer) Warning() string {
 	w.mu.Lock()
@@ -245,6 +262,23 @@ func (w *Writer) Warning() string {
 	w.warnings = w.warnings[1:]
 
 	return text
+}
+
+// Ready is what the tray tells of the GTN's files once they hold the
+// route, "" before, while a write is to be tried again, or while the
+// user waypoints wait for the points' names: e.g. "GTN: SKYDEMON + 3
+// user waypoints ready", or "GTN: SKYDEMON (or SKYDEMONP) ready" with a
+// fallback plan, see FallbackName, and without user waypoints, also
+// while a file of them not SkyDemonConnect's is left alone.
+//
+// It never waits, also not for a write going on: it is what the last
+// write left, see snapshot.
+func (w *Writer) Ready() string {
+	if ready := w.ready.Load(); ready != nil {
+		return *ready
+	}
+
+	return ""
 }
 
 // SetNamedRoute hands over the newest route, with named whether its names
@@ -284,6 +318,46 @@ func (w *Writer) Close() {
 	}
 
 	w.stopWait()
+	w.snapshot()
+}
+
+// snapshot notes what Ready tells now, with mu held.
+func (w *Writer) snapshot() {
+	ready := w.readyLocked()
+	w.ready.Store(&ready)
+}
+
+// readyLocked is Ready's text now, with mu held.
+func (w *Writer) readyLocked() string {
+	if !w.holdsRoute() {
+		return ""
+	}
+
+	plan := Name
+	if w.fallback != "" {
+		plan += " (or " + FallbackName + ")"
+	}
+
+	n := 0
+	if w.waypointsSet {
+		n = strings.Count(w.waypoints, waypointsNewline)
+	}
+
+	switch n {
+	case 0:
+		return "GTN: " + plan + " ready"
+	case 1:
+		return "GTN: " + plan + " + 1 user waypoint ready"
+	}
+
+	return fmt.Sprintf("GTN: %s + %d user waypoints ready", plan, n)
+}
+
+// holdsRoute reports whether the files hold the route, see Ready; with
+// mu held.
+func (w *Writer) holdsRoute() bool {
+	return w.route != nil && !w.closed && w.held != "" && w.retry == nil && w.fallbackSet &&
+		w.namesWait == nil
 }
 
 // write writes the plan, its fallback and then the user waypoints, each
@@ -292,6 +366,8 @@ func (w *Writer) Close() {
 // plan isn't, e.g. its folder is gone; the user waypoints are written
 // also while the fallback isn't.
 func (w *Writer) write() {
+	defer w.snapshot()
+
 	if w.route == nil || w.closed || !w.writePlan() {
 		return
 	}
@@ -423,6 +499,16 @@ func (w *Writer) foreign(path string) {
 	w.log.Printf("route: GTN flight plan: %s belongs to another user of the PC", path)
 }
 
+// errRefused is a write a copy run as administrator refuses, as the
+// folder isn't safe, see checkDir.
+var errRefused = errors.New("not written as administrator")
+
+// RefusedText is what Warning tells, once until a write works, of writes
+// a copy run as administrator refuses, see checkDir.
+const RefusedText = "Run as administrator, SkyDemonConnect doesn't write the GTN's flight " +
+	"plan, as other users may replace its folder. Start SkyDemonConnect once yourself, or " +
+	"remove other users' Modify and Full control on that folder (Properties → Security)."
+
 // foreignText is what Warning tells of a file another user made, of the
 // path.
 const foreignText = "The GTN's flight plan %s belongs to another user of the PC, " +
@@ -434,7 +520,8 @@ const foreignText = "The GTN's flight plan %s belongs to another user of the PC,
 // tried again after retryAfter; a plan another user made is told again.
 func (w *Writer) settled() {
 	w.failed, w.failedFallback, w.failedWaypoints = "", "", ""
-	w.retryIn, w.warned = retryAfter, false
+	w.retryIn.Reset()
+	w.warned, w.refusedTold = false, false
 
 	if w.retry != nil {
 		w.retry.Stop()
@@ -455,7 +542,7 @@ func (w *Writer) unchanged(plan string, whole bool) bool {
 // plan's size is read, not a link: the folder is shared with the PC's
 // other users.
 func moreCodes(path string, r *route.Route, n int) (string, bool) {
-	b, err := readAtMost(path, maxPlan)
+	b, err := fileio.ReadRegularFileAtMost(path, maxPlan)
 	if err != nil {
 		return "", false
 	}
@@ -501,44 +588,6 @@ func planPoints(plan string) []string {
 	return strings.Split(points, pointSep)
 }
 
-// readAtMost reads the regular file at path, not a link, up to n bytes:
-// errNotRegular for a link or another kind of file, also one swapped for
-// a link between the checks, fileio.ErrTooBig for a larger one, and an
-// error that fs.ErrNotExist matches for none.
-func readAtMost(path string, n int64) ([]byte, error) {
-	link, err := os.Lstat(path)
-	if err != nil {
-		return nil, fmt.Errorf("read: %w", err)
-	}
-
-	if !link.Mode().IsRegular() {
-		return nil, errNotRegular
-	}
-
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("read: %w", err)
-	}
-
-	defer func() { _ = f.Close() }()
-
-	opened, err := f.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("read: %w", err)
-	}
-
-	if !os.SameFile(link, opened) {
-		return nil, errNotRegular
-	}
-
-	b, err := fileio.ReadAtMost(f, n)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", filepath.Base(path), err)
-	}
-
-	return b, nil
-}
-
 // failedWrite logs, once per data, that writing it, the file of what,
 // failed, noting it in failed, also data "" that a file's removal did,
 // and tries again later, less often each time it fails again.
@@ -546,8 +595,14 @@ func (w *Writer) failedWrite(failed *string, data, what string, err error) {
 	if w.retry == nil {
 		w.retries++
 		n := w.retries
-		w.retry = time.AfterFunc(w.retryIn, func() { w.again(n) })
-		w.retryAt = time.Now().Add(w.retryIn)
+		in := w.retryIn.Next()
+		w.retry = time.AfterFunc(in, func() { w.again(n) })
+		w.retryAt = time.Now().Add(in)
+	}
+
+	if errors.Is(err, errRefused) && !w.refusedTold {
+		w.refusedTold = true
+		w.warnings = append(w.warnings, RefusedText)
 	}
 
 	if key := what + "\x00" + data; key != *failed {
@@ -571,7 +626,6 @@ func (w *Writer) again(n uint64) {
 	}
 
 	w.retry = nil
-	w.retryIn = min(retryGrowth*w.retryIn, maxRetryAfter)
 	w.write()
 }
 
@@ -680,10 +734,12 @@ func tenthsOf(v float64) (int64, bool) {
 // the GTN never reads a half-written plan. check, unless nil, says first
 // why the folder isn't safe to write to.
 func replaceFile(path string, data []byte, check func(dir string) error) error {
-	err := checkDir(filepath.Dir(path), check)
+	release, err := checkDir(filepath.Dir(path), check)
 	if err != nil {
 		return err
 	}
+
+	defer release()
 
 	return writeFile(path, data)
 }
@@ -700,23 +756,37 @@ func writeFile(path string, data []byte) error {
 }
 
 // checkDir returns why the GTN's folder dir isn't one to write to: it
-// isn't a folder, or check, unless nil, says it isn't safe; nil if it is.
-func checkDir(dir string, check func(dir string) error) error {
+// isn't a folder, or check, unless nil, says it isn't safe; nil if it is,
+// with release, to call once written. With check, for a copy run as
+// administrator, dir is held open first, see fileio.HoldDir, which
+// refuses a link there, also one made since check last looked, e.g. of
+// an empty folder by a user who may add files to it, and keeps it from
+// being moved or swapped until release; check then looks with it held.
+func checkDir(dir string, check func(dir string) error) (func(), error) {
 	fi, err := os.Stat(dir)
 	if err != nil {
-		return fmt.Errorf("GTN folder: %w", err)
+		return nil, fmt.Errorf("GTN folder: %w", err)
 	}
 
 	if !fi.IsDir() {
-		return fmt.Errorf("GTN folder %s %w", dir, errNotDir)
+		return nil, fmt.Errorf("GTN folder %s %w", dir, fileio.ErrNotDir)
 	}
 
-	if check != nil {
-		err = check(dir)
-		if err != nil {
-			return fmt.Errorf("not written as administrator: %w", err)
-		}
+	if check == nil {
+		return func() {}, nil
 	}
 
-	return nil
+	release, err := fileio.HoldDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errRefused, err)
+	}
+
+	err = check(dir)
+	if err != nil {
+		release()
+
+		return nil, fmt.Errorf("%w: %w", errRefused, err)
+	}
+
+	return release, nil
 }

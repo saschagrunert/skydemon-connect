@@ -1,10 +1,8 @@
 # Names of the route's points
 
 SkyDemon saves a route's points as positions, without names.
-SkyDemonConnect names them, see
-[How points are matched and named](routes.md#how-points-are-matched-and-named),
-from four sources, each point by the first that has a name for it, in
-this order:
+SkyDemonConnect names them from four sources, each point by the first
+that has a name for it, in this order:
 
 - [your user waypoints](#names-of-your-user-waypoints) in SkyDemon, for
   the points SkyDemon has as yours;
@@ -16,10 +14,35 @@ this order:
 
 A point none of them names gets a name of its kind, e.g. `VRP01` or
 `WPT01`, and the log says what was nearest, see
-[Points without a name](#points-without-a-name).
+[Points without a name](#points-without-a-name). Where a point is one of
+the sim's own airports, VORs, NDBs or waypoints, the avionics go by
+that instead, see [Which name goes where](#which-name-goes-where).
 
 See also [SkyDemon routes](routes.md), the [README](../README.md) and the
 [reference](reference.md).
+
+## Which name goes where
+
+A point the sim has, found as the G1000 loads it, see
+[How points are matched and named](routes.md#how-points-are-matched-and-named),
+e.g. the VFR reporting point `VP047` near Innsbruck, which openAIP names
+`MIKE 3`, and any other point, e.g. openAIP's `ECHO (EDXY)`, go to each
+output so:
+
+| Output                                                                                         | A point the sim has                                                                                                                                                  | Any other point                                                                                      |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [G1000, G3000, G3X Touch](routes.md#the-g1000)                                                 | the sim's, by its ident: `VP047`                                                                                                                                     | a user waypoint named by the ident of its name: `E`, else by its kind: `VRP01`                       |
+| [EFB app's pilot log](routes.md#the-efb-app)                                                   | top line the sim's ident, `VP047`; below the name: `MIKE 3`                                                                                                          | top line the user waypoint's ident, as in the G1000: `E`; below the name and position: `ECHO (EDXY)` |
+| [EFB app's Send to avionics](routes.md#other-avionics)                                         | the sim's, by its ident: `VP047`                                                                                                                                     | its position, named as the G1000's user waypoint: `E`                                                |
+| [TDS GTNXi](routes.md#tds-gtnxi)                                                               | by its ident: `VP047`, which the GTN's map labels `MIKE 3 (VP047)`; an airport by its code                                                                           | its position, with a user waypoint named as in MSFS's flight plans: `E`                              |
+| [MSFS's flight plans](routes.md#flight-plans-for-msfs)                                         | an airport by its code; a navaid or waypoint as a user waypoint named by the ident of its name: `M3`                                                                 | a user waypoint named by the ident of its name: `E`, else by its kind: `VRP01`                       |
+| [VATSIM's form](routes.md#filing-on-vatsim), [SimBrief's page](routes.md#planning-in-simbrief) | openAIP's code where it has one item 15 takes, e.g. `EDKB` or `NVO`, else the sim's ident of a five-letter waypoint or a VOR or NDB, e.g. `UMVEG`, else its position | openAIP's code where it has one item 15 takes, else its position                                     |
+
+The name is the first source's above: openAIP's `MIKE 3` goes before the
+sim's `VP047`, so MSFS's flight plans name the point `M3`, after
+openAIP's `MIKE 3`, and the pilot log's second line shows `MIKE 3`,
+while the avionics and the GTN load the sim's `VP047`. The forms never
+take a name, only codes.
 
 ## Names from openAIP
 
@@ -41,9 +64,11 @@ To turn it on:
    isn't blank; the environment variable `OPENAIP_API_KEY` goes first.
    There is no option for it, so that the key is never on a command line
    or in the log.
-3. Restart SkyDemonConnect: choose **Quit** and start it, or restart MSFS
-   if MSFS starts it. The log says `route: names from openAIP on`, or
-   `off` and why.
+3. It applies at once, as the balloon says: a route without names from
+   openAIP gets them within about 10 seconds, the next route anyway. The
+   log says `route: names from openAIP on`, or `off` and why. A key
+   changed for another applies from the next route on; with SkyDemon
+   routes off, at the next start with them on.
 
 Each time a route is read, SkyDemonConnect tells the countries of its
 points by the sim's airports near them: the countries of all within 30 km,
@@ -171,9 +196,7 @@ anything anywhere for this.
 
 A point is the sim's waypoint, VOR or NDB by the same rules as the
 G1000's route plugin loads it as one, see
-[How points are matched and named](routes.md#how-points-are-matched-and-named),
-so that the GTN, the EFB app, MSFS's flight plans and the forms name a
-point as the G1000 shows it:
+[How points are matched and named](routes.md#how-points-are-matched-and-named):
 
 - a radio aid is the sim's nearest VOR or NDB within 0.25 NM, 463 m;
 - any other point, e.g. a reporting point or one SkyDemon knows no type
@@ -192,11 +215,8 @@ point as the G1000 shows it:
 
 openAIP's name goes first where both name a point, with openAIP's own
 radii, see [Names from openAIP](#names-from-openaip), e.g. a VFR
-reporting point the sim has as a waypoint too: the G1000 then loads the
-sim's waypoint, and the GTN's plan has it by its ident, e.g. `VP047`,
-which the GTN's map labels with its own data's name, e.g.
-`MIKE 3 (VP047)`, while the EFB app's pilot log, MSFS's flight plans and
-the forms have openAIP's name, e.g. `MIKE 3`.
+reporting point the sim has as a waypoint too; which outputs still go by
+the sim's ident is in [Which name goes where](#which-name-goes-where).
 
 The point's name and ident are the sim's ident, e.g. `UMVEG`, which the
 G1000 and the EFB app take as they take openAIP's, see above, as do

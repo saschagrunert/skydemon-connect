@@ -45,7 +45,7 @@ func TestRoutesFolderJunction(t *testing.T) {
 		}
 	}
 
-	s := routeserver.New(link, plugin, testutil.Log(t))
+	s := routeserver.New(&routeserver.Config{Dir: link, Plugin: plugin, Log: testutil.Log(t)})
 
 	r := decode(t, get(t, s, routeserver.Addr, "/route", coui))
 	if r.Name != "LeipzigHalle - Holzdorf" {

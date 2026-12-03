@@ -40,10 +40,9 @@ const (
 	maxFiles     = 64
 	maxFile      = 128 << 20
 	maxExtracted = 256 << 20
-	// fileMode is the permission of the files extracted, dirMode of their
-	// folders.
-	fileMode = 0o644
-	dirMode  = 0o755
+	// dirMode is the permission of the folders extracted; their files
+	// get fileio.Mode.
+	dirMode = 0o755
 )
 
 var (
@@ -117,30 +116,31 @@ func verify(data, sums []byte, name, digest string) error {
 
 // extract writes the files of data, a zip, into dir, which must be there
 // and hold none of them, and returns their names, with forward slashes,
-// sorted. A
+// sorted, and the SHA-256 of each, by its name. A
 // zip with names Windows refuses or would mix up, links, a file ending
 // in OldExt, NewExt or DiscardExt, more files or bytes than the bounds,
 // or without ExeName and DLLName at its top, is ErrBadZip, found before
 // anything is extracted; an entry that turns out bad as it is read,
 // e.g. an exe that isn't one, leaves what was extracted before it for
 // the caller to remove.
-func extract(data []byte, dir string) ([]string, error) {
+func extract(data []byte, dir string) ([]string, map[string][sha256.Size]byte, error) {
 	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrBadZip, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrBadZip, err)
 	}
 
 	files, err := checkZip(r.File, zipBounds())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	names := make([]string, 0, len(files))
+	sums := make(map[string][sha256.Size]byte, len(files))
 
 	for _, f := range files {
-		err = extractFile(f, dir)
+		sums[f.Name], err = extractFile(f, dir)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		names = append(names, f.Name)
@@ -148,7 +148,7 @@ func extract(data []byte, dir string) ([]string, error) {
 
 	slices.Sort(names)
 
-	return names, nil
+	return names, sums, nil
 }
 
 // bounds are what a zip may hold: entries, and bytes of a file and of
@@ -238,11 +238,15 @@ func updates(name string) bool {
 }
 
 // extractFile writes f, checked, into dir, no larger than the zip says:
-// archive/zip checks its CRC-32 as its end is read.
-func extractFile(f *zip.File, dir string) error {
+// archive/zip checks its CRC-32 as its end is read. It returns the
+// SHA-256 of what it wrote. Folders on the way that are links, e.g.
+// junctions, are refused: what is written goes into dir.
+func extractFile(f *zip.File, dir string) ([sha256.Size]byte, error) {
+	var sum [sha256.Size]byte
+
 	src, err := f.Open()
 	if err != nil {
-		return fmt.Errorf("%w: %s: %w", ErrBadZip, f.Name, err)
+		return sum, fmt.Errorf("%w: %s: %w", ErrBadZip, f.Name, err)
 	}
 
 	defer func() { _ = src.Close() }()
@@ -250,38 +254,27 @@ func extractFile(f *zip.File, dir string) error {
 	//nolint:gosec // its size is bounded by checkZip, and the read below
 	b, err := fileio.ReadAtMost(src, int64(f.UncompressedSize64))
 	if err != nil {
-		return fmt.Errorf("%w: %s: %w", ErrBadZip, f.Name, err)
+		return sum, fmt.Errorf("%w: %s: %w", ErrBadZip, f.Name, err)
 	}
 
 	if f.Name == ExeName && !bytes.HasPrefix(b, []byte("MZ")) {
-		return fmt.Errorf("%w: %s isn't a Windows program", ErrBadZip, f.Name)
+		return sum, fmt.Errorf("%w: %s isn't a Windows program", ErrBadZip, f.Name)
 	}
 
-	p := filepath.Join(dir, filepath.FromSlash(f.Name))
+	p := zipPath(dir, f.Name)
 
-	err = os.MkdirAll(filepath.Dir(p), dirMode)
-	if err != nil {
-		return err
-	}
-
-	return writeSynced(p, b)
-}
-
-// writeSynced writes b to the new file p, synced to the disk: the swap
-// moves it in place of the app's own, which a power cut mustn't leave
-// empty.
-func writeSynced(p string, b []byte) error {
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
-	if err != nil {
-		return err
-	}
-
-	_, err = f.Write(b)
+	err = plainFolders(dir, filepath.Dir(p), os.Lstat)
 	if err == nil {
-		err = f.Sync()
+		err = os.MkdirAll(filepath.Dir(p), dirMode)
 	}
 
-	return errors.Join(err, f.Close())
+	if err != nil {
+		return sum, err
+	}
+
+	// Synced to the disk: the swap moves it in place of the app's own,
+	// which a power cut mustn't leave empty.
+	return sha256.Sum256(b), fileio.WriteNew(p, b)
 }
 
 // makeStaging makes StagingName in dir anew, empty, but with keep for
@@ -290,7 +283,8 @@ func writeSynced(p string, b []byte) error {
 // download, so that a folder that can't take the update isn't downloaded
 // to. A staging folder before that can't be removed, e.g. as a virus
 // scanner holds one of its files, in a folder that takes a new one all
-// the same, is an error of its own, tried again later.
+// the same, is an error of its own, tried again later. One that is a
+// link, e.g. a junction, is removed, the link only, and made anew.
 func makeStaging(dir string, keep bool) (string, error) {
 	staging := filepath.Join(dir, StagingName)
 
@@ -299,7 +293,7 @@ func makeStaging(dir string, keep bool) (string, error) {
 		err = emptyBut(staging, keptName)
 	}
 
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fileio.ErrNotDir) {
 		err = os.RemoveAll(staging)
 		if err == nil {
 			err = os.Mkdir(staging, dirMode)
@@ -316,8 +310,17 @@ func makeStaging(dir string, keep bool) (string, error) {
 	return "", fmt.Errorf("%w %s: %w", ErrNotWritable, dir, err)
 }
 
-// emptyBut removes all in the folder dir but name.
+// emptyBut removes all in the folder dir but name, with dir held, see
+// fileio.HoldDir: a dir that is a link, e.g. a junction, is an error
+// that is fileio.ErrNotDir, as nothing is removed where it leads.
 func emptyBut(dir, name string) error {
+	release, err := fileio.HoldDir(dir)
+	if err != nil {
+		return err
+	}
+
+	defer release()
+
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -348,17 +351,68 @@ func writable(dir string) bool {
 }
 
 // stage extracts data, the zip, checked, into staging, as makeStaging
-// made it, empty but for the download kept, and returns its files. On
-// an error, staging is removed, the download too.
-func stage(data []byte, staging string) ([]string, error) {
-	files, err := extract(data, staging)
+// made it, empty but for the download kept, held meanwhile, see
+// fileio.HoldDir, and returns its files and their SHA-256, see extract.
+// On an error, staging is removed, the download too.
+func stage(data []byte, staging string) ([]string, map[string][sha256.Size]byte, error) {
+	release, err := fileio.HoldDir(staging)
 	if err != nil {
 		_ = os.RemoveAll(staging)
 
-		return nil, err
+		return nil, nil, err
 	}
 
-	return files, nil
+	files, sums, err := extract(data, staging)
+
+	release()
+
+	if err != nil {
+		_ = os.RemoveAll(staging)
+
+		return nil, nil, err
+	}
+
+	return files, sums, nil
+}
+
+// ErrChanged is a file staged whose SHA-256 isn't the one it was
+// extracted with any more, see Staged.Sums.
+var ErrChanged = errors.New("changed since it was extracted")
+
+// check reads the files of s again, from s.Dir, and returns ErrChanged
+// for one that doesn't have the SHA-256 it was extracted with, see
+// Sums, and an error for one that isn't a file there, or that a folder
+// on the way, a link, would lead elsewhere.
+func (s *Staged) check() error {
+	for _, f := range s.Files {
+		p := zipPath(s.Dir, f)
+
+		err := plainFolders(s.Dir, filepath.Dir(p), os.Lstat)
+		if err != nil {
+			return err
+		}
+
+		info, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+
+		if !replaceable(info) {
+			return fmt.Errorf("%s: %w", p, fileio.ErrNotRegular)
+		}
+
+		b, err := fileio.ReadFileAtMost(p, maxFile)
+		if err != nil {
+			return err
+		}
+
+		want, ok := s.Sums[f]
+		if got := sha256.Sum256(b); !ok || got != want {
+			return fmt.Errorf("%s %w: SHA-256 %x, not %x", p, ErrChanged, got, want)
+		}
+	}
+
+	return nil
 }
 
 // zipPath is name, of a zip's entry, as a path in dir.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 // testSim is a made-up aircraft as the EFB app sends it, checked.
@@ -51,7 +53,7 @@ func testMaker(t *testing.T, user string, latest func() (*simbrief.Airframe, err
 	calls := 0
 
 	l, out := testutil.Logger()
-	maker := newAircraftMaker(filepath.Join(docs, "SkyDemon", "Routes"), l)
+	maker := newAircraftMaker(filepath.Join(docs, "SkyDemon", "Routes"), new(savedFile), l)
 	maker.appDir = app
 	maker.latest = func(context.Context, simbrief.User) (*simbrief.Airframe, error) {
 		calls++
@@ -76,15 +78,17 @@ func testAirframe(icao, reg string) func() (*simbrief.Airframe, error) {
 
 // With the pilot's latest SimBrief plan for the sim's aircraft, the
 // profile has its equipment; it goes into SkyDemonConnect's own folder,
-// made, and the result says where, and where it goes in SkyDemon.
+// made, and the result says where, and where it goes in SkyDemon, each
+// below the Documents folder, without its full path; the log has it.
 func TestAircraftMakerWithSimBrief(t *testing.T) {
 	t.Parallel()
 
 	maker, folder, calls, out := testMaker(t, testSimBriefName, testAirframe("C172", "DEXXX"))
 
 	r, err := maker.make(t.Context(), testSim(t))
-	if err != nil || r.File != "Test Trainer (D-EXXX).aircraft" || r.Folder != folder ||
-		!strings.HasSuffix(r.SkyDemonFolder, filepath.Join("SkyDemon", "Aircraft")) ||
+	if err != nil || r.File != "Test Trainer (D-EXXX).aircraft" ||
+		r.Folder != filepath.Join("Documents", "SkyDemonConnect", "Aircraft") ||
+		r.SkyDemonFolder != filepath.Join("Documents", "SkyDemon", "Aircraft") ||
 		r.SimBrief != "" || len(r.FromSimBrief) != 3 || *calls != 1 {
 		t.Fatalf("%+v, %v; log %s", r, err, out.String())
 	}
@@ -103,10 +107,56 @@ func TestAircraftMakerWithSimBrief(t *testing.T) {
 		t.Errorf("log:\n%s", log)
 	}
 
+	// The tray tells of it, once: a click shows it in Explorer.
+	var shown []string
+
+	maker.saved.show = func(path string) error {
+		shown = append(shown, path)
+
+		return errNoBrowserTest
+	}
+
+	saved := maker.saved.take()
+	if saved == nil || saved.Title != aircraftSavedTitle ||
+		saved.Text != "Saved "+filepath.Join(folder, r.File)+aircraftSavedText ||
+		maker.saved.take() != nil {
+		t.Fatalf("saved %+v", saved)
+	}
+
+	err = saved.Show()
+	if !slices.Equal(shown, []string{filepath.Join(folder, r.File)}) ||
+		!errors.Is(err, errNoBrowserTest) {
+		t.Errorf("shown %q, %v", shown, err)
+	}
+
 	// Again: another file, never over the first.
 	r, err = maker.make(t.Context(), testSim(t))
 	if err != nil || r.File != "Test Trainer (D-EXXX) 2.aircraft" {
 		t.Errorf("again: %+v, %v", r, err)
+	}
+}
+
+// errNoBrowserTest is a file that can't be shown.
+var errNoBrowserTest = errors.New("no Explorer")
+
+// A file saved with a long path is told cut short, to fit the balloon;
+// none saved, or no one to tell, tells nothing.
+func TestSavedFileCut(t *testing.T) {
+	t.Parallel()
+
+	var none *savedFile
+	none.set("x")
+
+	if none.take() != nil || new(savedFile).take() != nil {
+		t.Error("told of none")
+	}
+
+	long := new(savedFile)
+	long.set(`C:\` + strings.Repeat("a", 300) + ".aircraft")
+
+	if got := long.take(); got == nil || len(got.Text) >= tray.MaxBalloon ||
+		!strings.HasSuffix(got.Text, "…"+aircraftSavedText) {
+		t.Errorf("long %+v", got)
 	}
 }
 
@@ -187,9 +237,13 @@ func TestAircraftMakerFails(t *testing.T) {
 	}
 
 	_, err = maker.make(t.Context(), testSim(t))
+
+	docsDir := filepath.Dir(filepath.Dir(folder))
 	if !errors.Is(err, errNotSaved) ||
 		!strings.HasPrefix(err.Error(), "couldn't save the aircraft: ") ||
-		!strings.Contains(out.String(), "aircraft: ") {
+		strings.Contains(err.Error(), docsDir) ||
+		!strings.Contains(err.Error(), filepath.Join("Documents", "SkyDemonConnect", "Aircraft")) ||
+		!strings.Contains(out.String(), "aircraft: ") || !strings.Contains(out.String(), docsDir) {
 		t.Errorf("%v; log %s", err, out.String())
 	}
 
@@ -208,6 +262,40 @@ func TestAircraftMakerFails(t *testing.T) {
 }
 
 var errTestNoDocuments = errors.New("no Documents folder")
+
+// A folder below the Documents folder is told relative to it, one that
+// isn't, not at all; an error's text loses the Documents folder's path,
+// also in Windows' form of a long path.
+func TestInDocuments(t *testing.T) {
+	t.Parallel()
+
+	docs := filepath.Join(t.TempDir(), "Documents")
+
+	for _, tc := range []struct{ path, want string }{
+		{filepath.Join(docs, "SkyDemon", "Aircraft"), filepath.Join("Documents", "SkyDemon", "Aircraft")},
+		{docs, "Documents"},
+		{filepath.Join(filepath.Dir(docs), "SkyDemon"), ""},
+	} {
+		if got := inDocuments(docs, tc.path); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.path, got, tc.want)
+		}
+	}
+
+	if got := inDocuments("", docs); got != "" {
+		t.Errorf("without the Documents folder: %q", got)
+	}
+
+	text := "make " + filepath.Join(docs, "x") + ": denied; " + `\\?\` + docs + `\y`
+	want := "make " + filepath.Join("Documents", "x") + `: denied; Documents\y`
+
+	if got := withoutDocuments(text, docs); got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+
+	if got := withoutDocuments(text, ""); got != text {
+		t.Errorf("without the Documents folder: %q", got)
+	}
+}
 
 // The profiles go into SkyDemonConnect\Aircraft in the Documents folder.
 func TestAircraftFolder(t *testing.T) {

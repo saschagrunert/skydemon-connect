@@ -459,7 +459,8 @@ func (s *liveSettings) simbriefItem() tray.Setting {
 		Ask: &tray.Ask{
 			Title: "SimBrief user",
 			Prompt: "Your SimBrief username, or your numeric SimBrief pilot ID, for " +
-				"Import latest SimBrief plan. Leave it empty to remove it.",
+				"Import latest SimBrief plan, and for the equipment of the EFB app's " +
+				"Create SkyDemon aircraft. Leave it empty to remove it.",
 			Text: s.fileLine(simbriefUserFile),
 			Check: func(text string) error {
 				if text == "" {
@@ -481,13 +482,15 @@ func (s *liveSettings) simbriefItem() tray.Setting {
 				return "SimBrief user removed.", nil
 			}
 
-			return "SimBrief user saved: Import latest SimBrief plan uses it.", nil
+			return "SimBrief user saved: Import latest SimBrief plan and Create SkyDemon " +
+				"aircraft use it.", nil
 		},
 	}
 }
 
-// openAIPItem is openAIP key…, in openAIPKeyFile, from the next start. The
-// key is never logged, and a confirmation shows its end only.
+// openAIPItem is openAIP key…, in openAIPKeyFile, at once with routes, see
+// liveOpenAIP, else from the next start. The key is never logged, and a
+// confirmation shows its end only.
 func (s *liveSettings) openAIPItem() tray.Setting {
 	prompt := "Your openAIP API key, from the API Clients page of your profile on " +
 		"openaip.net, for the names of the route's points. Leave it empty to remove it."
@@ -517,11 +520,17 @@ func (s *liveSettings) openAIPItem() tray.Setting {
 				return "", err
 			}
 
-			if text == "" {
-				return whenText("openAIP key removed", false), nil
+			live := s.keyChanged != nil
+			if live {
+				s.keyChanged()
 			}
 
-			return whenText("openAIP key saved, "+maskKey(text), false), nil
+			if text == "" {
+				return whenText("openAIP key removed", live), nil
+			}
+
+			return whenText("openAIP key saved, "+maskKey(text)+
+				": the routes' points get openAIP's names", live), nil
 		},
 	}
 }
