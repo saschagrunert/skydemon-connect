@@ -422,6 +422,42 @@ test("ask: the GTC's dialog asks once, the latest route's answer loads", async (
   assert.equal(p.pending, null);
 });
 
+test("ask: a dialog whose request fails later fails the route, unless asked again", async () => {
+  const { s, p, dialog } = await g3000({});
+  const loaded = [];
+  p.load = (route) => loaded.push(route.id);
+  dialog.entry.ref.request = () =>
+    Promise.reject(new TypeError("x is undefined"));
+  p.lastId = "a";
+  p.ask({ id: "a", name: "A", savedAt: 1 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(
+    s.screen.textContent,
+    "SkyDemonConnect: A not offered (G3000 error), trying again",
+  );
+  assert.equal(p.pending, null);
+  // Asked for again at the next poll, see again.
+  assert.equal(p.lastId, null);
+  assert.deepEqual(loaded, []);
+
+  // A question replaced meanwhile fails nothing.
+  s.screen.textContent = "";
+  dialog.isOpen = false;
+  let reject;
+  dialog.entry.ref.request = () =>
+    new Promise((_, r) => {
+      reject = r;
+    });
+  p.lastId = "b";
+  p.ask({ id: "b", name: "B", savedAt: 1 });
+  const first = reject;
+  p.ask({ id: "c", name: "C", savedAt: 1 });
+  first(new Error("replaced"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(s.screen.textContent, "");
+  assert.equal(p.pending.id, "c");
+});
+
 test("ask: the G3X Touch asks in its MFD's overlay", async () => {
   const { p, dialog } = await g3x({});
   const loaded = [];

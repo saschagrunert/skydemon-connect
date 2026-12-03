@@ -16,6 +16,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -691,19 +692,29 @@ func (s *Server) logAircraft(name string, routes []*loaded) {
 
 	// The routes share it.
 	plan := &routes[0].plan
+	registration := registrationOf(plan)
 
 	switch {
 	case !plan.AircraftReferred:
 	case plan.AircraftFile != "":
-		s.log.Printf("route: %s: aircraft %s from %s", name, plan.Aircraft.Registration,
+		s.log.Printf("route: %s: aircraft %s from %s", name, registration,
 			filepath.Join(s.aircraftDir, plan.AircraftFile))
 	case plan.AircraftErr != nil:
 		s.log.Printf("route: %s: aircraft %q (%s) not found in %s: %v", name, plan.Aircraft.Name,
-			plan.Aircraft.Registration, s.aircraftDir, plan.AircraftErr)
+			registration, s.aircraftDir, plan.AircraftErr)
 	default:
 		s.log.Printf("route: %s: aircraft %q (%s) not found in %s", name, plan.Aircraft.Name,
-			plan.Aircraft.Registration, s.aircraftDir)
+			registration, s.aircraftDir)
 	}
+}
+
+// registrationOf is the registration of plan's aircraft on one line, to
+// log: the route's attribute may hold a line break, e.g. as &#10;, which
+// would start a line of its own in the log, e.g. a crash's.
+func registrationOf(plan *flightplan.Route) string {
+	r := plan.Aircraft.Registration
+
+	return ident.OneLine(r, len(r))
 }
 
 // inFile is the file name for r, of the routes it holds: the name of a
@@ -720,8 +731,8 @@ func inFile(name string, r *route.Route) string {
 // and what is used instead.
 func cruiseMissing(plan *flightplan.Route) string {
 	aircraft := "aircraft"
-	if plan.Aircraft.Registration != "" {
-		aircraft += " " + plan.Aircraft.Registration
+	if r := registrationOf(plan); r != "" {
+		aircraft += " " + r
 	}
 
 	what := fmt.Sprintf("%s has no cruise profile %q", aircraft, plan.CruiseProfile)

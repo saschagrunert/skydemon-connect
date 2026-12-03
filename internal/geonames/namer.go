@@ -75,8 +75,9 @@ type Namer struct {
 	log     *log.Logger
 	// now is time.Now, a test's clock.
 	now func() time.Time
-	// lastErr tells the last naming's error, "" for none.
-	lastErr report.Changes
+	// lastErr tells the last naming's error, "" for none, and lastLeft
+	// the countries left out last, see countriesOf.
+	lastErr, lastLeft report.Changes
 	// reading lets one goroutine at a time read a country's places, see
 	// read.
 	reading diskcache.Loads[string]
@@ -186,7 +187,8 @@ func (n *Namer) local(points []route.Point) []foundTown {
 // kept is local after reading the places kept of the towns' countries,
 // fresh or not, without fetching any.
 func (n *Namer) kept(points []route.Point) []foundTown {
-	for _, country := range n.countriesOf(points) {
+	countries, _ := n.countriesOf(points)
+	for _, country := range countries {
 		n.read(country)
 	}
 
@@ -203,7 +205,12 @@ func (n *Namer) kept(points []route.Point) []foundTown {
 // country GeoNames has no list of, see fetch, is fetched again once its
 // wait is over, without another route.
 func (n *Namer) towns(app, ctx context.Context, points []route.Point) ([]foundTown, time.Duration) {
-	countries := n.countriesOf(points)
+	countries, left := n.countriesOf(points)
+	if text := strings.Join(left, ", "); n.lastLeft.Changed(text) && text != "" {
+		n.log.Printf("route: town names from GeoNames: the route's towns are in more than %d "+
+			"countries; those of %s are named from the places bundled", route.MaxCountries, text)
+	}
+
 	failed := n.updateAll(app, ctx, countries)
 
 	// With ctx done, a newer route's places, which kept read, stay.
@@ -418,23 +425,19 @@ func (n *Namer) town(lists map[string]list, lat, lon float64) foundTown {
 }
 
 // countriesOf are the countries of points' towns, see countriesAt, in
-// the route's order, each once.
-func (n *Namer) countriesOf(points []route.Point) []string {
-	var out []string
+// the route's order, each once, those of the most towns of at most
+// route.MaxCountries, see route.Busiest, and those left out: their towns
+// are named from the bundled places, as their lists aren't read.
+func (n *Namer) countriesOf(points []route.Point) ([]string, []string) {
+	var each [][]string
 
 	for _, pt := range points {
-		if !isTown(pt) {
-			continue
-		}
-
-		for _, country := range n.countriesAt(pt.Lat, pt.Lon) {
-			if !slices.Contains(out, country) {
-				out = append(out, country)
-			}
+		if isTown(pt) {
+			each = append(each, n.countriesAt(pt.Lat, pt.Lon))
 		}
 	}
 
-	return out
+	return route.Busiest(each)
 }
 
 // countriesAt are the countries of a town at lat, lon: that of the

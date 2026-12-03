@@ -200,8 +200,48 @@ func TestCountriesAt(t *testing.T) {
 		{Lat: 47.41234, Lon: 12.91234, Type: "Aerodrome"},
 		{Lat: 47.41234, Lon: 12.91234, Type: "town"},
 	}
-	if got := n.countriesOf(points); !slices.Equal(got, []string{"AT", "DE"}) {
-		t.Errorf("of the route %v", got)
+	if got, left := n.countriesOf(points); !slices.Equal(got, []string{"AT", "DE"}) || left != nil {
+		t.Errorf("of the route %v, left %v", got, left)
+	}
+}
+
+// A route of towns in more than route.MaxCountries countries fetches the
+// lists of those of the most towns only, and logs the rest once.
+func TestNamesManyCountries(t *testing.T) {
+	t.Parallel()
+
+	bundled := make([]places.Place, 0, route.MaxCountries+2)
+	points := make([]route.Point, 0, route.MaxCountries+3)
+	country := func(i int) string { return "X" + string(rune('A'+i)) }
+
+	for i := range route.MaxCountries + 2 {
+		lat := float64(i)
+		bundled = append(bundled, places.Place{
+			Name: fmt.Sprintf("Town %d", i), Lat: lat, Lon: 0, Country: country(i),
+			Kind: places.KindLocalSeat,
+		})
+		points = append(points, route.Point{Lat: lat, Lon: 0, Type: "Town"})
+	}
+
+	// The last country has two towns: it is kept, the two before it not.
+	points = append(points, points[len(points)-1])
+
+	n, _, f := testNamer(t, bundled)
+	l, out := testutil.Logger()
+	n.log = l
+
+	towns, _ := n.towns(t.Context(), t.Context(), points)
+	_, _ = n.towns(t.Context(), t.Context(), points)
+
+	if asked := f.requests(); len(asked) != route.MaxCountries ||
+		asked[len(asked)-1] != country(route.MaxCountries+1) {
+		t.Errorf("asked %v", asked)
+	}
+
+	left := country(route.MaxCountries-1) + ", " + country(route.MaxCountries)
+	if strings.Count(out.String(), "those of "+left+" are named from the places bundled") != 1 ||
+		towns[route.MaxCountries].Name != fmt.Sprintf("Town %d", route.MaxCountries) {
+		t.Errorf("towns %+v, log:\n%s", towns, out.String())
 	}
 }
 

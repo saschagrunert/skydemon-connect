@@ -235,12 +235,17 @@ function answer(status, values, body, chunk) {
           },
         };
       },
+      // A body not read is discarded so.
+      cancel: () => {
+        a.cancels++;
+        return Promise.resolve();
+      },
     };
   }
   return a;
 }
 
-test("fetchProven: no body is read without a proof, or the length of one", async () => {
+test("fetchProven: no body is read without a proof, or the length of one, but discarded", async () => {
   const net = {};
   const proof = "0".repeat(64);
   for (const [name, s] of Object.entries(
@@ -248,30 +253,66 @@ test("fetchProven: no body is read without a proof, or the length of one", async
   )) {
     const big = "x".repeat(50 * MAX);
     for (const [what, a] of [
-      ["no proof", answer(200, { "Content-Length": "2" }, "{}")],
+      ["no proof", answer(200, { "Content-Length": "2" }, "{}", 1)],
       [
         "not a proof",
-        answer(200, { [PROOF]: "x".repeat(64), "Content-Length": "2" }, "{}"),
+        answer(
+          200,
+          { [PROOF]: "x".repeat(64), "Content-Length": "2" },
+          "{}",
+          1,
+        ),
       ],
-      ["no length", answer(200, { [PROOF]: proof }, big)],
-      ["no length, a 404", answer(404, { [PROOF]: proof }, big)],
+      ["no length", answer(200, { [PROOF]: proof }, big, MAX)],
+      ["no length, a 404", answer(404, { [PROOF]: proof }, big, MAX)],
       [
         "a length not a number",
-        answer(200, { [PROOF]: proof, "Content-Length": "1e3" }, "{}"),
+        answer(200, { [PROOF]: proof, "Content-Length": "1e3" }, "{}", 1),
       ],
       [
         "too long, as told",
-        answer(200, { [PROOF]: proof, "Content-Length": String(MAX + 1) }, big),
+        answer(
+          200,
+          { [PROOF]: proof, "Content-Length": String(MAX + 1) },
+          big,
+          MAX,
+        ),
       ],
     ]) {
       net.fetch = () => Promise.resolve(a);
       const got = await s.fetchProven(URL_ASKED);
       assert.deepEqual(
-        [got.proven, got.body, a.reads],
-        [false, "", 0],
+        [got.proven, got.body, a.reads, a.chunks, a.cancels],
+        [false, "", 0, 0, 1],
         name + ": " + what,
       );
     }
+  }
+});
+
+test("fetchProven: a body not read that can't be cancelled aborts the request", async () => {
+  const aborted = [];
+  class AbortController {
+    constructor() {
+      this.signal = {};
+    }
+    abort() {
+      aborted.push(true);
+    }
+  }
+  for (const [name, s] of Object.entries(
+    scripts(
+      {
+        AbortController,
+        fetch: () =>
+          Promise.resolve(answer(200, { "Content-Length": "2" }, "{}")),
+      },
+      TOKEN,
+    ),
+  )) {
+    aborted.length = 0;
+    const got = await s.fetchProven(URL_ASKED);
+    assert.deepEqual([got.proven, aborted.length], [false, 1], name);
   }
 });
 

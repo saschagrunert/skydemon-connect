@@ -53,12 +53,13 @@
   }
 
   /**
-   * fetch with options, not cached, as { ok, status, headers, text, upTo }:
-   * the answer fails after ms, FETCH_MS unless given, and so does reading
-   * its body with text, or upTo, see bodyUpTo, after as long again. Either
-   * aborts the request then
-   * where the sim's browser engine can, so that one that hangs doesn't
-   * stop the polls or keep its connection open.
+   * fetch with options, not cached, as { ok, status, headers, text, upTo,
+   * discard }: the answer fails after ms, FETCH_MS unless given, and so does
+   * reading its body with text, or upTo, see bodyUpTo, after as long
+   * again. Either aborts the request then where the sim's browser engine
+   * can, so that one that hangs doesn't stop the polls or keep its
+   * connection open. discard lets go of a body that isn't read, for the
+   * same reason.
    */
   function fetchWithin(url, options, ms = FETCH_MS) {
     const abort =
@@ -74,6 +75,13 @@
       headers: resp.headers,
       text: () => within(resp.text(), ms, stop),
       upTo: (max) => within(bodyUpTo(resp, max), ms, stop),
+      discard: () => {
+        if (resp.body && typeof resp.body.cancel === "function") {
+          Promise.resolve(resp.body.cancel()).catch(() => {});
+        } else {
+          stop();
+        }
+      },
     }));
   }
 
@@ -453,8 +461,8 @@
    * fetchWithin of url with a nonce, with options and ms, its body read as
    * text: { resp, body, proven }, proven whether it is SkyDemonConnect's
    * answer, as it sent it, see proven: always without a token installed.
-   * Of one that can't be, see mayBeProven, no body is read, and of one
-   * longer than MAX_PROVEN no more than that: its body is "". It fails as
+   * Of one that can't be, see mayBeProven, no body is read, but discarded,
+   * and of one longer than MAX_PROVEN no more than that: its body is "". It fails as
    * fetchWithin does, also as the body is read.
    */
   async function fetchProven(url, options, ms) {
@@ -463,7 +471,11 @@
     if (tokenless()) {
       return { resp, body: await resp.text(), proven: true };
     }
-    const read = mayBeProven(resp) ? await resp.upTo(MAX_PROVEN) : null;
+    if (!mayBeProven(resp)) {
+      resp.discard();
+      return { resp, body: "", proven: false };
+    }
+    const read = await resp.upTo(MAX_PROVEN);
     if (!read) {
       return { resp, body: "", proven: false };
     }

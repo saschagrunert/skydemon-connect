@@ -45,12 +45,14 @@ country, e.g. `ED` and `ET` Germany. For a territory, e.g. Jersey, it also
 takes the country it belongs to, e.g. the United Kingdom, and for Kosovo
 and Western Sahara the country whose ICAO codes their airports had, as
 openAIP may list their data under either. The log says how many points
-have no country. SkyDemonConnect takes the sim's airports from the list it
-keeps for [VATSIM](routes.md#filing-on-vatsim), so until MSFS gave them
-once, there are no names; the log says so. While it has only part of
-them, as MSFS gives in its main menu, points far from those have no
-country yet, and the names are asked for again each minute until the
-whole list came.
+have no country. Of a route in more than 10 countries, only those of the
+most points are asked for, and the log names the rest: a point only in
+those has no name from openAIP. SkyDemonConnect takes the sim's airports
+from the list it keeps for [VATSIM](routes.md#filing-on-vatsim), so
+until MSFS gave them once, there are no names; the log says so. While it
+has only part of them, as MSFS gives in its main menu, points far from
+those have no country yet, and the names are asked for again each minute
+until the whole list came.
 
 It then looks for each point among openAIP's airports, navaids and
 reporting points of its countries: for an aerodrome the airport within
@@ -216,12 +218,14 @@ within 50 km, which SkyDemonConnect tells on this PC, without the sim's
 airports; a town farther from any, e.g. far out at sea, has none, and
 nothing is fetched for it. Near a border, where a place of another
 country is less than 3 km farther than the nearest, the town is taken to
-be in both. For each such country SkyDemonConnect fetches GeoNames' list
-of it, e.g. `AT.zip` from
+be in both. For each such country, of at most 10, those of the most
+towns, SkyDemonConnect fetches GeoNames' list of it, e.g. `AT.zip` from
 `https://download.geonames.org/export/dump/`, 1.5 MB for Austria, a few
 tens of MB for the largest countries, and keeps its populated places,
 reduced as the bundled ones and without those that are no more
-(historical, abandoned or destroyed), about 200 kB for Austria.
+(historical, abandoned or destroyed), about 200 kB for Austria. The
+towns of the other countries, as the log names them, keep the bundled
+list's names.
 
 This never holds the route back: it goes to the avionics and the EFB app
 at once, with the names of the lists kept, and the names of a list

@@ -92,8 +92,13 @@ var numberRE = regexp.MustCompile(`(?m)^\s*const ([A-Z_]+) = (\d+);$`)
 
 // The EFB app learns that the route plugin asks for routes for as long as
 // it asked within routeserver.G1000Fresh: longer than the plugin takes
-// between two requests, waiting POLL_MS after each and, when it offers a
-// route, NAME_MS at most for its name.
+// between two requests, waiting FETCH_MS at most for an answer, which
+// may fail, then POLL_MS, also after a failed request but from
+// DOWN_POLLS in a row on, and, when it offers a route, NAME_MS at most
+// for its name. fetchWithin's second FETCH_MS, for reading the body, is
+// left out: the server writes each answer whole, of the length it tells,
+// on this PC, so its body comes with its headers; one that takes that
+// long means the instrument stalled, which no window covers.
 func TestG1000AsksWhileFresh(t *testing.T) {
 	t.Parallel()
 
@@ -108,17 +113,24 @@ func TestG1000AsksWhileFresh(t *testing.T) {
 		consts[match[1]] = n
 	}
 
-	poll, okPoll := consts["POLL_MS"]
-	name, okName := consts["NAME_MS"]
+	var between time.Duration
 
-	if !okPoll || !okName {
-		t.Fatalf("POLL_MS or NAME_MS not found: %v", consts)
+	for _, name := range []string{"FETCH_MS", "POLL_MS", "NAME_MS"} {
+		n, ok := consts[name]
+		if !ok {
+			t.Fatalf("%s not found: %v", name, consts)
+		}
+
+		between += time.Duration(n) * time.Millisecond
 	}
 
-	between := time.Duration(poll+name) * time.Millisecond
 	if between >= routeserver.G1000Fresh {
 		t.Errorf("the G1000 asks every %v at most, but counts as asking for %v only",
 			between, routeserver.G1000Fresh)
+	}
+
+	if consts["DOWN_POLLS"] < 2 {
+		t.Errorf("the G1000 asks less often after %d failed requests", consts["DOWN_POLLS"])
 	}
 }
 

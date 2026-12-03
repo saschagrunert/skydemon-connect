@@ -208,15 +208,18 @@ which tries anew, even unchanged; until then the EFB app offers
 [Send to avionics](#other-avionics) for it, which sends it as MSFS's own
 EFB does. While SkyDemonConnect doesn't answer, e.g. as it isn't
 running, runs with `-no-route` or can't listen, or answers with an
-error, the MFD says so once, after about a minute (it isn't answering:
+error, the MFD says so once, after three requests in a row failed: a few
+seconds, or about 40 seconds when they time out (it isn't answering:
 start it, and tick **Start with MSFS**), and again when it is back. When
 it runs without a route to hand out, as SkyDemon's Routes folder isn't
 found or can't be read, or the route saved last can't be read, the MFD
-says why, once, and the log names the folder or file. Without
-SkyDemon's own Routes folder on this PC, e.g. when you plan on a tablet
-only, the MFD says nothing and the EFB app says that there is no
-SkyDemon route on this PC yet; the log names the folder. A
-folder given with `-routes` that is missing is said as above. A route
+says why, once, and the log names the folder or file. An answer the
+plugin can't read, which takes a fault of SkyDemonConnect's, is said
+once too ("SkyDemonConnect's route can't be read"), until one can be.
+Without SkyDemon's own Routes folder on this PC, e.g. when you plan on a
+tablet only, the MFD says nothing and the EFB app says that there is no
+SkyDemon route on this PC yet; the log names the folder. A folder given
+with `-routes` that is missing is said as above. A route
 that can't be read just as it is saved, e.g. as SkyDemon is still
 writing it, is read again 3 seconds later; only should that fail too is
 it said, the route before staying meanwhile. File on VATSIM and Plan in

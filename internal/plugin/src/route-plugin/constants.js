@@ -23,8 +23,8 @@
   // the loads don't stop for good.
   const LOADER_MS = 180000;
   // Failed connections are costly for the sim's browser engine: ask less
-  // often while SkyDemonConnect isn't running. After DOWN_POLLS failed
-  // requests in a row, the MFD says so.
+  // often while SkyDemonConnect isn't running, from DOWN_POLLS failed
+  // requests in a row on, when the MFD says so too.
   const RETRY_MS = 30000;
   const DOWN_POLLS = 3;
   // What the MFD says once SkyDemonConnect answers again after that.
@@ -39,8 +39,9 @@
   const DIALOG_MS = 120000;
   // A route asked about is named by its airports, if their lookups answer
   // within this, as they may wait behind a load's for a minute or more,
-  // and the polls wait for it: SkyDemonConnect takes the G1000 as gone 15 s
-  // after its last request, and the EFB app would offer to send the route.
+  // and the polls wait for it: SkyDemonConnect takes the G1000 as gone
+  // routeserver.G1000Fresh after its last request, and the EFB app would
+  // offer to send the route.
   const NAME_MS = 5000;
   // The destination is reached at circuit altitude: this much above its
   // elevation, rounded up to ROUND_FT.

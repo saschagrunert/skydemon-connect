@@ -578,8 +578,8 @@ func TestPluginUpdating(t *testing.T) {
 }
 
 // The EFB app learns from a header whether the G1000 plugin asks for
-// routes, and so loads them, in the aircraft flown: until 15 s after its
-// last request.
+// routes, and so loads them, in the aircraft flown: until G1000Fresh
+// after its last request.
 func TestG1000ForEFB(t *testing.T) {
 	t.Parallel()
 
@@ -611,7 +611,7 @@ func TestG1000ForEFB(t *testing.T) {
 			t.Errorf("G1000: status %d, headers %v", rec.Code, rec.Header())
 		}
 
-		time.Sleep(14 * time.Second)
+		time.Sleep(routeserver.G1000Fresh - time.Second)
 
 		if h := g1000(); h != "1" {
 			t.Errorf("G1000 asking: header %q", h)
@@ -1696,6 +1696,9 @@ func TestCruiseMissing(t *testing.T) {
 		{"D-EXXX", "55 %", "Eco", `aircraft D-EXXX has no cruise profile "55 %", using "Eco" instead`},
 		{"", "55 %", "", `aircraft has no cruise profile "55 %", which has none`},
 		{"D-EXXX", "", "Eco", `the route names no cruise profile of aircraft D-EXXX, using "Eco" instead`},
+		// A line break in the route's attribute stays on the log's line.
+		{"D-EXXX\n2026/12/03 10:00:00 panic: x", "", "", "the route names no cruise profile of " +
+			"aircraft D-EXXX 2026/12/03 10:00:00 panic: x, which has none"},
 	} {
 		plan := &flightplan.Route{
 			Aircraft:      route.Aircraft{Registration: tc.reg},
