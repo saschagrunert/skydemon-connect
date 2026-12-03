@@ -50,6 +50,7 @@ const rules = {
   "no-shadow-restricted-names": "error",
   "no-sparse-arrays": "error",
   "no-this-before-super": "error",
+  "no-unassigned-vars": "error",
   "no-undef": "error",
   "no-unexpected-multiline": "error",
   "no-unreachable": "error",
@@ -59,6 +60,7 @@ const rules = {
   "no-unused-labels": "error",
   "no-unused-private-class-members": "error",
   "no-unused-vars": "error",
+  "no-useless-assignment": "error",
   "no-useless-backreference": "error",
   "no-useless-catch": "error",
   "no-useless-escape": "error",
@@ -66,6 +68,8 @@ const rules = {
   "require-yield": "error",
   "use-isnan": "error",
   "valid-typeof": "error",
+  // Not preserve-caught-error, of eslint:recommended too: it wants an
+  // Error's cause, which is ES2022, and the sim's engine is ES2017.
   // More
   eqeqeq: "error",
   "no-var": "error",

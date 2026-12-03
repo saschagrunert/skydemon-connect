@@ -206,12 +206,15 @@ jobs:
   # bundle builds the exe again, with the Go of go.mod, which gives the
   # same exe, and zips it as ci's bundle job did, with the SimConnect.dll
   # and EULA of ci's zip, which it checks against the Makefile's pins,
-  # and the docs of the checkout: so the zip must be the same, byte for
-  # byte. Only places.bin.gz, of the day's GeoNames data, is taken as it
-  # is, unverified: the towns' names. Its exe must hold the version, see
-  # the Makefile's verify-bundle-version: an exe that says dev would never
-  # confirm an update to it. It also finds where GitHub's notes start,
-  # see the Makefile's last-release.
+  # and the docs of the checkout, and places.bin.gz of GeoNames' data
+  # downloaded anew: so the zip must be the same, byte for byte. GeoNames
+  # makes its data anew each day, so a run whose download is newer than
+  # ci's fails, and re-running ci's bundle job publishes the commit. Not
+  # ci's places.bin.gz as it is: any job of ci's run could choose the
+  # towns' names every copy on Unstable installs. Its exe must hold the
+  # version, see the Makefile's verify-bundle-version: an exe that says
+  # dev would never confirm an update to it. It also finds where GitHub's
+  # notes start, see the Makefile's last-release.
   verify:
     needs: prepare
     if: needs.prepare.outputs.publish == 'true'
@@ -236,8 +239,8 @@ jobs:
           name: unstable-release
           path: download
       # make -o takes those files as they are, rather than download the
-      # SDK and GeoNames' data; it checks the SDK's against the pins. The
-      # entries' times are the commit's, as in ci.
+      # SDK; it checks them against the pins. The entries' times are the
+      # commit's, as in ci.
       - env:
           VERSION: ${{ needs.prepare.outputs.version }}
           ZIP_SHA256: ${{ needs.prepare.outputs.zip-sha256 }}
@@ -253,10 +256,13 @@ jobs:
           mkdir -p "$sdk"
           unzip -p "$zip" SimConnect.dll > "$sdk/SimConnect.dll"
           unzip -p "$zip" 'MSFS SDK EULA.pdf' > "$sdk/MSFS SDK EULA.pdf"
-          unzip -p "$zip" places.bin.gz > build/places.bin.gz
-          make bundle VERSION="$VERSION" -o build/places.bin.gz -o "$sdk/SimConnect.dll"
+          make bundle VERSION="$VERSION" -o "$sdk/SimConnect.dll"
+          if ! unzip -p "$zip" places.bin.gz | cmp -s - build/places.bin.gz; then
+            echo "::error::ci's places.bin.gz isn't the one made of GeoNames' data now: if GeoNames made it anew since, re-run ci's bundle job"
+            exit 1
+          fi
           if ! cmp "build/SkyDemonConnect-$VERSION.zip" "$zip"; then
-            echo "::error::ci's zip isn't the one made of $VERSION's commit with its places.bin.gz"
+            echo "::error::ci's zip isn't the one made of $VERSION's commit"
             exit 1
           fi
           make verify-bundle-version VERSION="$VERSION"

@@ -1792,7 +1792,7 @@ test("follow: out and back, turned back short of the far point", () => {
     });
     let { live } = along(tick, route, [0, 10 - short], [0, 5], {});
     assert.equal(live.legIndex, 2, short + " NM short");
-    ({ live } = along(tick, route, [0, 5], [0, 0], {}));
+    along(tick, route, [0, 5], [0, 0], {});
     ({ live } = tick({ ground: true, agl: 0, gs: 50 }, route));
     assert.ok(
       live.passed.every((t) => t !== null),
@@ -2242,14 +2242,12 @@ test("follow: without an engine, e.g. a glider, the takeoff is the start's ATD",
     lon: 8,
   };
   const { tick } = tracker(state);
-  let { live, times } = tick({}, ROUND_TRIP);
-  assert.equal(live, null);
-  ({ live } = tick({ gs: 20, lon: 8.001 }, ROUND_TRIP)); // on tow
-  assert.equal(live, null);
-  ({ live, times } = tick(
+  assert.equal(tick({}, ROUND_TRIP).live, null);
+  assert.equal(tick({ gs: 20, lon: 8.001 }, ROUND_TRIP).live, null); // on tow
+  const { live, times } = tick(
     { gs: 45, ground: false, agl: 10, lon: 8.003 },
     ROUND_TRIP,
-  ));
+  );
   assert.equal(times.takeoff, 1003);
   assert.equal(live.legIndex, 1);
   assert.deepEqual(plain(live.passed), [1003, null, null, null]);
@@ -2706,12 +2704,14 @@ test("follow: after a direct-to, on along the leg joined", () => {
     const { tick } = tracker(state);
     along(tick, route, [0, 0], [0, 0.3], { gs: 50, track: 0 });
     let from = [0, 0.3];
-    let live = null;
     for (const [x, y, track] of path) {
-      ({ live } = along(tick, route, from, [x, y], { ...flying, track }));
+      along(tick, route, from, [x, y], { ...flying, track });
       from = [x, y];
     }
-    ({ live } = along(tick, route, from, [20, 0], { ...flying, track: 90 }));
+    const { live } = along(tick, route, from, [20, 0], {
+      ...flying,
+      track: 90,
+    });
     assert.equal(live.legIndex, 4, name);
     for (let i = 1; i <= 3; i++) {
       assert.equal(live.passed[i] === null, skipped.includes(i), name + i);
@@ -2764,7 +2764,7 @@ test("follow: an orbit short of an out-and-back's far point stays outbound", () 
   along(tick, route, [0, 0.5], [0, 8.5], { track: 0 });
   // A 360 of 0.7 NM radius, east of the leg, 1.5 NM short of B.
   const k = Math.cos((50 * Math.PI) / 180);
-  let live = null;
+  let live;
   for (let a = 0; a <= 360; a += 5) {
     const r = (a * Math.PI) / 180;
     const x = 0.7 - 0.7 * Math.cos(r);

@@ -480,7 +480,7 @@
         return named[i];
       }
       let n = counts.get(prefix) || 0;
-      let id = null;
+      let id;
       do {
         n++;
         const number = userNumber(n);

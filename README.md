@@ -47,7 +47,7 @@ Which simulators, SkyDemon devices and aircraft work: see
 3. Extract it (right-click → Extract All) to a folder of its own in your
    profile, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into
    Downloads. See [Where to put it](#where-to-put-it).
-4. Start `SkyDemonConnect.exe`. It isn't signed yet, so Windows warns
+4. Start `SkyDemonConnect.exe`. It isn't signed, so Windows warns
    you first: see [Windows warnings](#windows-warnings).
 5. If MSFS was already running, restart it once: MSFS loads
    SkyDemonConnect's route plugin and EFB app only when it starts.
@@ -69,9 +69,9 @@ untested, for trying what's coming, not for flying.
 
 ### Windows warnings
 
-- **Not signed yet**: `SkyDemonConnect.exe` has no code signature, so its
-  Properties (right-click it) show no Digital Signatures tab. Signed
-  releases are planned.
+- **Not signed**: `SkyDemonConnect.exe` has no code signature, so its
+  Properties (right-click it) show no Digital Signatures tab. Releases
+  will be signed only if a new application for signing succeeds.
 - **SmartScreen** asks first: choose More info → Run anyway. Unblocking
   the zip once it checks out, see
   [Checking the download](#checking-the-download), avoids that.
@@ -329,18 +329,19 @@ to report a security problem,
 
 ## Code signing policy
 
-Releases are not signed yet: Windows may warn about them, see
-[Windows warnings](#windows-warnings).
+Releases are not signed: Windows may warn about them, see
+[Windows warnings](#windows-warnings). They will be only if a new
+application for signing succeeds.
 
 - Committers and reviewers: [saschagrunert](https://github.com/saschagrunert)
 - Approvers: [saschagrunert](https://github.com/saschagrunert)
 
-Once signing is set up, only `SkyDemonConnect.exe` will be signed,
+Should signing be set up, only `SkyDemonConnect.exe` will be signed,
 built by the repository's
 [release workflow](https://github.com/saschagrunert/skydemon-connect/blob/main/.github/workflows/release.yml)
-from the version's tag and signed only after an approver approves the
-release. `SimConnect.dll` in the zip is Microsoft's, unmodified, see
-[NOTICE.md](NOTICE.md).
+from the version's tag, and signed only once an approver approved the
+signing request in the signing service. `SimConnect.dll` in the zip is
+Microsoft's, unmodified, see [NOTICE.md](NOTICE.md).
 
 ## Privacy policy
 

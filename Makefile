@@ -5,6 +5,8 @@ GO ?= go
 # GOTOOLCHAIN to override.
 GOTOOLCHAIN ?= $(shell sed -n 's/^toolchain //p' go.mod)
 export GOTOOLCHAIN := $(GOTOOLCHAIN)
+# A go.work above the checkout would change the build, e.g. its GODEBUG.
+export GOWORK := off
 
 # golangci-lint ships as a binary, not as a Go tool dependency (its authors
 # advise against building it from source), so bump the version and the
@@ -91,18 +93,30 @@ GEONAMES_URL = https://download.geonames.org/export/dump/cities500.zip
 GEONAMES_ZIP := $(BUILD_DIR)/cities500.zip
 PLACES := $(BUILD_DIR)/places.bin.gz
 PLACES_SOURCES = $(patsubst $(shell sed -n 's/^module //p' go.mod)/%,%,$(shell \
-	GOTOOLCHAIN=$(GOTOOLCHAIN) $(HOST_GO) list -deps \
+	GOTOOLCHAIN=$(GOTOOLCHAIN) GOWORK=off $(HOST_GO) list -deps \
 	-f '{{if not .Standard}}{{range .GoFiles}}{{$$.ImportPath}}/{{.}} {{end}}{{end}}' \
 	./internal/places/genplaces))
 
 # No build ID: it hashes the compiler's identity too, which for a release
 # is its version string, but which a distribution's build of that release
-# may change, e.g. with a GOEXPERIMENT default. Without it, the same
-# commit and VERSION give the same exe with any unpatched build of the
-# same Go release; GOTOOLCHAIN above downloads the official one unless the
-# local go is exactly that version. A patched Go, e.g. a FIPS build, may
-# still give another exe.
+# may change. Without it, the same commit and VERSION give the same exe
+# with any unpatched build of the same Go release; GOTOOLCHAIN above
+# downloads the official one unless the local go is exactly that version.
+# A patched Go, e.g. a FIPS build, may still give another exe, and one
+# built with a default GOEXPERIMENT is refused, see check_go_env.
 LDFLAGS := -s -w -H windowsgui -buildid= -X main.version=$(VERSION)
+
+# The release exe runs on every x86-64 CPU, without the FIPS module,
+# whatever the environment or go env -w set; GOWORK is off above.
+# GOFLAGS, e.g. -tags, and GOEXPERIMENT would change it too, but an empty
+# one given here doesn't override go env -w, so a build refuses either,
+# before it builds anything: see check_go_env.
+WINDOWS_GO := GOOS=windows GOARCH=amd64 GOAMD64=v1 GOFIPS140=off CGO_ENABLED=0 $(GO)
+# check_go_env fails unless go $(1) sees neither GOFLAGS nor GOEXPERIMENT.
+# A toolchain built with a default GOEXPERIMENT shows it always.
+check_go_env = set="$$($(1) env GOFLAGS GOEXPERIMENT)" && \
+	{ [ -z "$$set" ] || { echo "ERROR: unset GOFLAGS and GOEXPERIMENT (also go env -u) to build the release exe," \
+	"or use a Go built without a default GOEXPERIMENT:" $$set >&2; exit 1; }; }
 
 # The exe's icon and version resource, which Explorer, SmartScreen, the
 # firewall prompt and Task Manager show. Windows wants a numeric file
@@ -189,6 +203,7 @@ build: $(BINARY) ## Build build/SkyDemonConnect.exe (Windows, GUI subsystem)
 # version.
 $(BINARY): $(BUILD_DIR)/go-winres$(EXE)
 	@mkdir -p $(BUILD_DIR)
+	@$(call check_go_env,$(WINDOWS_GO))
 	trap 'rm -f $(SYSO)' EXIT; trap 'exit 1' HUP INT TERM; \
 	$(HOST_GO) run ./internal/icon/genpng $(BUILD_DIR)/icon.png && \
 	$(BUILD_DIR)/go-winres$(EXE) simply --arch amd64 --manifest gui --icon $(BUILD_DIR)/icon.png \
@@ -196,10 +211,11 @@ $(BINARY): $(BUILD_DIR)/go-winres$(EXE)
 		--original-filename SkyDemonConnect.exe --copyright "The SkyDemonConnect Authors" \
 		--product-version "$(VERSION)" --file-version $(FILE_VERSION) \
 		--out cmd/skydemon-connect/rsrc && \
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false \
+	$(WINDOWS_GO) build -trimpath -buildvcs=false \
 		-ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/skydemon-connect
 
 $(BUILD_DIR)/go-winres$(EXE): tools/go.mod tools/go.sum
+	@$(call check_go_env,$(HOST_GO))
 	@mkdir -p $(BUILD_DIR)
 	cd tools && $(HOST_GO) build -o $(abspath $(BUILD_DIR))/go-winres$(EXE) github.com/tc-hib/go-winres
 
@@ -271,6 +287,7 @@ $(PLACES): $$(PLACES_SOURCES)
 # On Windows -version shows a message box, so this runs elsewhere only.
 verify-version: ## Verify that the exe's -ldflags still set the version (not on Windows)
 	@[ "$(HOST_OS)" != windows ] || { echo "ERROR: verify-version needs a non-Windows host" >&2; exit 1; }
+	@$(call check_go_env,$(HOST_GO))
 	$(HOST_GO) run -trimpath -buildvcs=false -ldflags "$(filter-out -H windowsgui,$(LDFLAGS))" \
 		./cmd/skydemon-connect -version | grep -qxF 'SkyDemonConnect $(VERSION)' || \
 		{ echo "ERROR: LDFLAGS don't make -version say $(VERSION)" >&2; exit 1; }
@@ -358,13 +375,23 @@ lint: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Run golangci-lint for the hos
 		GOOS=$$goos $(GOLANGCI_LINT) run ./...; \
 	done
 
+# The golangci-lint make lint runs, downloaded, checked and unpacked
+# unless given from outside, and its formatters' check of the checkout,
+# e.g. for CI's Windows job: they reject CRLF, which .gitattributes keeps
+# out of a Windows checkout. make lint there would only repeat what
+# GOOS=windows make lint checks elsewhere.
+.PHONY: golangci-lint
+golangci-lint: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Check the pinned golangci-lint, and the Go code's formatting with it
+	$(GOLANGCI_LINT) version
+	$(GOLANGCI_LINT) fmt --diff ./...
+
 # Windows releases are zips: unzip unpacks them, as Git Bash's or MSYS2's
 # tar (GNU) can't.
 $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE):
 	@mkdir -p $(BUILD_DIR)
 	curl -sSfL --retry 3 -o $(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE) \
 		https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(HOST_OS)-$(HOST_ARCH).$(GOLANGCI_LINT_ARCHIVE)
-	$(call verify_checksum,$(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE),GOLANGCI_LINT,make lint GOLANGCI_LINT=golangci-lint)
+	$(call verify_checksum,$(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE),GOLANGCI_LINT,make lint or make golangci-lint with GOLANGCI_LINT=golangci-lint)
 	$(call unpack,$(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE),golangci-lint-$(GOLANGCI_LINT_VERSION)-$(HOST_OS)-$(HOST_ARCH)/golangci-lint$(EXE))
 	mv $(BUILD_DIR)/golangci-lint$(EXE) $@
 	rm $(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE)
@@ -376,11 +403,13 @@ $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE):
 CONTAINER_USER = $$(o=$$($(CONTAINER_RUNTIME) info -f '{{json .SecurityOptions}}' 2>/dev/null) && \
 	! printf '%s' "$$o" | grep -q rootless && printf -- '--user %s:%s -e HOME=/tmp' "$$(id -u)" "$$(id -g)")
 
-# JS_TOOL runs tool $(1) of tools/js in the node image, with the checkout
-# mounted at /w, read-only unless $(2) is rw: npm ci installs the packages
-# of tools/js/package-lock.json in the container, outside the checkout,
-# without their install scripts. Dependabot keeps the lock current; to
-# make it by hand, in tools/js (GNU date):
+# JS_TOOL runs tool $(1) of tools/js, or sh, in the node image, with the
+# checkout mounted at /w, read-only unless $(2) is rw, and run's flags
+# $(3), e.g. -i for stdin: npm ci installs the packages of
+# tools/js/package-lock.json in the container, outside the checkout,
+# without their install scripts, and puts their tools first on the PATH.
+# Dependabot keeps the lock current; to make it by hand, in tools/js (GNU
+# date):
 #   podman run --rm -v "$PWD":/w:z -w /w --entrypoint npm \
 #     "$(awk '$1 == "FROM" { print $2; exit }' ../node/Containerfile)" \
 #     install --package-lock-only --ignore-scripts \
@@ -388,11 +417,11 @@ CONTAINER_USER = $$(o=$$($(CONTAINER_RUNTIME) info -f '{{json .SecurityOptions}}
 # --before leaves out what is newer than a week, also of the dependencies.
 # Rootful podman or docker would leave the lock owned by root: add
 # --user "$(id -u):$(id -g)" -e HOME=/tmp there.
-JS_TOOL = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:$(or $(2),ro),z -w /w $(CONTAINER_USER) \
+JS_TOOL = $(CONTAINER_RUNTIME) run --rm $(3) -v "$(CURDIR)":/w:$(or $(2),ro),z -w /w $(CONTAINER_USER) \
 	-e NPM_CONFIG_UPDATE_NOTIFIER=false --entrypoint sh $(NODE_IMAGE_CHECKED) -c \
 	'mkdir /tmp/js && cp tools/js/package.json tools/js/package-lock.json /tmp/js && \
 	npm ci --prefix /tmp/js --ignore-scripts --no-audit --no-fund --loglevel=error && \
-	exec "/tmp/js/node_modules/.bin/$$0" "$$@"' $(1)
+	PATH="/tmp/js/node_modules/.bin:$$PATH" exec "$$0" "$$@"' $(1)
 
 # Only the files git tracks, less any deleted since: Prettier reads no
 # global gitignore, so it would also check what local tools leave in the
@@ -401,7 +430,10 @@ JS_TOOL = $(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:$(or $(2),ro),z -w /w 
 # the scripts made of them are checked instead.
 # Usage: $(call prettier_files,ro|rw) --check|--write
 prettier_files = git rev-parse --git-dir >/dev/null && git ls-files -z | \
-	xargs -0 $(call JS_TOOL,prettier,$(1)) --ignore-unknown --no-error-on-unmatched-pattern
+	xargs -0 $(call JS_TOOL,prettier,$(1)) $(PRETTIER_FLAGS)
+PRETTIER_FLAGS = --ignore-unknown --no-error-on-unmatched-pattern
+ESLINT_ARGS = --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest
+TSC_ARGS = -p internal/plugin/typecheck/tsconfig.json
 
 .PHONY: verify-format
 verify-format: ## Verify the Markdown, YAML, JSON and JavaScript are formatted (needs podman or CONTAINER_RUNTIME=docker)
@@ -414,7 +446,7 @@ format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs p
 # ESLint follows eslint.config.mjs, which imports nothing.
 .PHONY: lint-js
 lint-js: ## Check the plugin's JavaScript and its tests with ESLint (needs podman or CONTAINER_RUNTIME=docker)
-	$(call JS_TOOL,eslint) --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest
+	$(call JS_TOOL,eslint) $(ESLINT_ARGS)
 
 # tsc checks the plugin's scripts against the typings of the MSFS SDK's
 # packages that tools/js pins, see internal/plugin/typecheck: their calls
@@ -423,7 +455,17 @@ lint-js: ## Check the plugin's JavaScript and its tests with ESLint (needs podma
 # installs them, /tmp/js.
 .PHONY: typecheck-js
 typecheck-js: ## Check the plugin's scripts against the MSFS SDK's typings with tsc (needs podman or CONTAINER_RUNTIME=docker)
-	$(call JS_TOOL,tsc) -p internal/plugin/typecheck/tsconfig.json
+	$(call JS_TOOL,tsc) $(TSC_ARGS)
+
+# verify-format, lint-js and typecheck-js in one container, which installs
+# tools/js once, as CI's format job runs them: each runs, also after one
+# that failed, and any failure fails it. Prettier takes the files git
+# tracks on its stdin, as the image has no git.
+.PHONY: verify-js
+verify-js: ## Run verify-format, lint-js and typecheck-js in one container (needs podman or CONTAINER_RUNTIME=docker)
+	git rev-parse --git-dir >/dev/null && git ls-files -z | $(call JS_TOOL,sh,ro,-i) -c \
+		'xargs -0 prettier $(PRETTIER_FLAGS) --check; p=$$?; eslint $(ESLINT_ARGS); e=$$?; \
+		tsc $(TSC_ARGS); t=$$?; [ "$$p$$e$$t" = 000 ]'
 
 # govulncheck loads the packages with the go on the PATH, which may be
 # older than go.mod's toolchain: the toolchain's own comes first. Git

@@ -26,7 +26,10 @@ To report a security problem, don't describe it in an issue: see
 ## Building and testing
 
 The exe builds from any OS: `make build`, `make test`, `make lint` and
-`make verify-format` cover most changes.
+`make verify-format` cover most changes. A change to the plugin's
+JavaScript also needs `make lint-js typecheck-js` (or `make verify-js`
+for those and `verify-format` at once), and one to go.mod or
+tools/go.mod `make verify-tidy`.
 [Build, test and release](docs/development.md#build-test-and-release)
 lists the targets and what each needs; `make help` lists all of them.
 The plugin's two scripts are made of the fragments in
