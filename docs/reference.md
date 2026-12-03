@@ -375,8 +375,10 @@ These can go too, if you don't want them any more:
   caches.
 - The backups `exe.xml.bak-skydemonconnect` and
   `exe.xml.prev-skydemonconnect` next to MSFS's `exe.xml`.
-- `SkyDemonConnect\Flight plans` in your Documents folder: the plans
-  [Save route for MSFS](routes.md#flight-plans-for-msfs) saved.
+- `SkyDemonConnect` in your Documents folder: in `Flight plans`, the
+  plans [Save route for MSFS](routes.md#flight-plans-for-msfs) saved, and
+  in `Aircraft`, the aircraft
+  [Create SkyDemon aircraft](routes.md#create-skydemon-aircraft) made.
 - The `SimBrief … .flightplan` routes
   [Import latest SimBrief plan](routes.md#importing-from-simbrief) saved
   in SkyDemon's Routes folder.

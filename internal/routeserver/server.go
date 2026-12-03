@@ -138,13 +138,18 @@ type Server struct {
 	token    string
 	// defaultDir: dir is SkyDemon's own, see SetDefaultFolder.
 	defaultDir bool
-	// writeTimeout is Serve's, see the constant; shorter in tests.
+	// writeTimeout is Serve's, see the constant, and readBody how long
+	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
+	readBody     time.Duration
 	// airports and open are SetForms', nil without.
 	airports func() []position.Airport
 	open     func(string) error
 	// flight is SetFlight's, nil without.
 	flight func() (position.Flight, bool)
+	// aircraft is SetAircraft's, nil without, and makes limits it.
+	aircraft AircraftMaker
+	makes    makeLimiter
 	// stopping is set once Serve is told to stop: no form opens after it.
 	stopping atomic.Bool
 	// once logs what is logged once, and forms limits how often the forms
@@ -189,6 +194,7 @@ func New(dir, plugin string, l *log.Logger) *Server {
 		host:         Addr,
 		plugin:       plugin,
 		writeTimeout: writeTimeout,
+		readBody:     readBodyFor,
 		once:         newLogOnce(),
 		forms:        formLimiter{opened: map[form]openState{}},
 	}
@@ -281,8 +287,9 @@ func shutdown(ctx context.Context, srv *http.Server) {
 }
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
-// see notFound, and POST /vatsim and /simbrief, see FileHeader; 403 to a
-// web page: see accept. A request with a body, which none has, gets 400.
+// see notFound, and POST /vatsim, /simbrief and /aircraft, see FileHeader;
+// 403 to a web page: see accept. A request with a body, which none has but
+// the POST to /aircraft, gets 400.
 // Each answer to a request of the sim's with a nonce carries
 // ProofHeader, but a refusal: see proving and send.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -291,7 +298,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// until shutdown, as the server reads what is left of a body after the
 	// answer. The read deadline passed ends that read at once, and the
 	// connection is closed. A ResponseRecorder has no deadline to set.
-	if r.ContentLength != 0 {
+	switch {
+	case postsAircraft(r):
+		// The only request with a body: readBodyFor to send it, also
+		// when refused unread.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(s.readBody))
+	case r.ContentLength != 0:
 		_ = http.NewResponseController(w).SetReadDeadline(time.Now())
 
 		w.Header().Set("Connection", "close")

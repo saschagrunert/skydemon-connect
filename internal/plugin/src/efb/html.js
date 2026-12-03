@@ -615,6 +615,56 @@
     );
   }
 
+  /**
+   * What SkyDemonConnect made of the sim's aircraft, r, aircraft.Result's
+   * JSON, as HTML: where the file is, how it gets into SkyDemon, and what
+   * came from where, the handbook's part in the colour of a warning; ""
+   * for none.
+   */
+  function createdHtml(r) {
+    if (!r) {
+      return "";
+    }
+    const line = (text, cls) =>
+      "<div" +
+      (cls ? ' class="' + cls + '"' : "") +
+      ">" +
+      escapeHtml(text) +
+      "</div>";
+    const list = (head, items) =>
+      Array.isArray(items) && items.length > 0
+        ? line(head + ": " + items.join("; ") + ".")
+        : "";
+    const skydemon = r.skydemonFolder
+      ? "SkyDemon's Aircraft folder, " + r.skydemonFolder
+      : "SkyDemon's Aircraft folder";
+    return (
+      '<div class="sdc-check">' +
+      line("Saved as " + r.file + " in " + r.folder + ".") +
+      line(
+        "To use it, close SkyDemon on the PC, copy the file into " +
+          skydemon +
+          ", and open SkyDemon: check and complete it in its aircraft setup" +
+          " before you plan with it.",
+        "sdc-dim",
+      ) +
+      list("From the sim", r.fromSim) +
+      (r.simBrief
+        ? line("Nothing from SimBrief: " + r.simBrief + ".", "sdc-dim")
+        : list("From SimBrief", r.fromSimBrief)) +
+      list("Defaults", r.defaults) +
+      (Array.isArray(r.handbook) && r.handbook.length > 0
+        ? line(
+            "Fill in from the handbook before you plan with it: " +
+              r.handbook.join("; ") +
+              ".",
+            "sdc-warn",
+          )
+        : "") +
+      "</div>"
+    );
+  }
+
   const STYLE =
     // Clear of the EFB's bar of the clock above, which lies over the app,
     // with the margin of the page's first part after its style.

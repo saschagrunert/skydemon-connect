@@ -102,6 +102,18 @@ func newClient(base, userAgent string, allowed func(*url.URL) bool, limit int64)
 // Latest is the latest OFP of u. Its errors never name u: SimBrief's
 // refusal is ErrUnknownUser, ErrNoPlan, or ErrRefused with what it says.
 func (c *Client) Latest(ctx context.Context, u User) (*Plan, error) {
+	b, err := c.latestBody(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+
+	return decodeOFP(b)
+}
+
+// latestBody is SimBrief's answer of the latest OFP of u, as Latest
+// fetches it: SimBrief's refusal with another status than 200 is an
+// error, one with 200 is left to the decoding.
+func (c *Client) latestBody(ctx context.Context, u User) ([]byte, error) {
 	resp, err := fetch.Get(ctx, c.http, fetchURL(c.base, u), c.userAgent,
 		map[string]string{"Accept": "application/json"})
 	if err != nil {
@@ -124,7 +136,7 @@ func (c *Client) Latest(ctx context.Context, u User) (*Plan, error) {
 		return nil, fmt.Errorf("SimBrief's answer: %w", reached(unnamed(err)))
 	}
 
-	return decodeOFP(b)
+	return b, nil
 }
 
 // reached is err, an error of asking SimBrief, as ErrUnreachable where it

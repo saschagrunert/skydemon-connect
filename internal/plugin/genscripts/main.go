@@ -70,6 +70,7 @@ func scripts() []script {
 				"efb/tracker.js",
 				"efb/errors.js",
 				"efb/opener.js",
+				"efb/creator.js",
 				"efb/loader.js",
 				"efb/sender.js",
 				"shared/poll.js",

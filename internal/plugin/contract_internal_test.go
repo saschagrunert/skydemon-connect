@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -75,6 +76,11 @@ func TestScriptsMatchServer(t *testing.T) {
 			// The 429's text that tells a page being opened from one
 			// opened a moment ago.
 			header("BEING_OPENED", routeserver.ErrBeingOpened.Error()),
+			base + routeserver.AircraftPath + `"`,
+			// The 429's text that tells an aircraft being made from one
+			// made a moment ago.
+			header("BEING_CREATED", routeserver.ErrBeingCreated.Error()),
+			header("JUST_CREATED", routeserver.ErrJustCreated.Error()),
 		}, both...),
 	} {
 		text := script(t, path)
@@ -211,6 +217,26 @@ func TestEFBWaitsForOpening(t *testing.T) {
 	if want := int(routeserver.OpeningFor.Milliseconds()); efb < want {
 		t.Errorf("the EFB waits %d ms for a page to open, not the route server's %d ms",
 			efb, want)
+	}
+}
+
+// The EFB waits for an answer to make a SkyDemon aircraft longer than the
+// route server takes, and sends no more tanks and stations than it takes.
+func TestEFBWaitsForAircraft(t *testing.T) {
+	t.Parallel()
+
+	if efb, want := number(t, efbScript, "AIRCRAFT_MS"),
+		int(routeserver.AircraftWait.Milliseconds()); efb <= want {
+		t.Errorf("the EFB waits %d ms for an aircraft, not more than the route server's %d ms",
+			efb, want)
+	}
+
+	if n := number(t, efbScript, "MAX_STATIONS"); n != aircraft.MaxStations {
+		t.Errorf("the EFB sends %d stations, the route server takes %d", n, aircraft.MaxStations)
+	}
+
+	if n := number(t, efbScript, "MAX_FUELSYSTEM_TANKS"); n > aircraft.MaxTanks {
+		t.Errorf("the EFB sends %d tanks, the route server takes %d", n, aircraft.MaxTanks)
 	}
 }
 

@@ -21,6 +21,10 @@
  * filled in with the route, in the browser on the PC, and Plan in SimBrief
  * SimBrief's dispatch page, for the pilot's own SimBrief account.
  *
+ * Create SkyDemon aircraft asks SkyDemonConnect to make a starter SkyDemon
+ * aircraft of the aircraft in the sim, of its SimVars, in SkyDemonConnect's
+ * own folder on the PC.
+ *
  * Plain JavaScript like the route plugin: it uses the avionics framework
  * and the app registry the EFB already loaded (window.msfssdk,
  * window.EFB_API), so it needs no build. The EFB loads it as

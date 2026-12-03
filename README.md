@@ -20,7 +20,9 @@ brings:
   [which aircraft get the route](#which-aircraft-get-the-route).
 - [**A pilot log in the EFB:**](docs/routes.md#the-efb-app) the route
   with live times and block times in flight. It also loads the route's
-  [fuel and payload](docs/routes.md#fuel-and-payload).
+  [fuel and payload](docs/routes.md#fuel-and-payload), and
+  [makes a SkyDemon aircraft](docs/routes.md#create-skydemon-aircraft)
+  of the aircraft in MSFS, to complete from its handbook.
 - **VATSIM:** it opens VATSIM's flight plan form
   [filled in with the route](docs/routes.md#filing-on-vatsim).
 - **SimBrief:** it opens SimBrief's dispatch page
@@ -88,8 +90,9 @@ untested, for trying what's coming, not for flying.
   the folder, not the file: updates unpack next to the exe.
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
   only sends, and listens only for its route plugin and EFB app on this PC.
-- **Controlled folder access** may block **Save route for MSFS** and
-  **Import latest SimBrief plan**, which write into Documents: in Windows
+- **Controlled folder access** may block **Save route for MSFS**,
+  **Import latest SimBrief plan** and the EFB app's **Create SkyDemon
+  aircraft**, which write into Documents: in Windows
   Security, open Virus & threat protection → Manage ransomware
   protection → Allow an app through Controlled folder access, and add
   `SkyDemonConnect.exe`.
@@ -403,8 +406,9 @@ accounts. It sends only this, for the features you use:
 - For a route with towns, the towns' country codes, to
   [GeoNames](https://www.geonames.org), to download its lists of those
   countries.
-- With **Import latest SimBrief plan**, your SimBrief username or pilot
-  ID, to [SimBrief](https://www.simbrief.com).
+- With **Import latest SimBrief plan**, and with the EFB app's **Create
+  SkyDemon aircraft** once a SimBrief user is set up, your SimBrief
+  username or pilot ID, to [SimBrief](https://www.simbrief.com).
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
   SimBrief's dispatch page in your browser with the route, once clicked.
 - Unless **Updates** is off, a minute after it starts and every six

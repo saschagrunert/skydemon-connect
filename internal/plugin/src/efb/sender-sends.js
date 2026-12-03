@@ -257,6 +257,14 @@
     }
 
     /**
+     * Makes a SkyDemon aircraft of the sim's on the PC: see
+     * AircraftCreator.
+     */
+    createAircraft() {
+      return this.creator.create();
+    }
+
+    /**
      * Loads the fuel and payload the page shows, of the newest route, as
      * Load does: see showCanLoad and Loader.
      */

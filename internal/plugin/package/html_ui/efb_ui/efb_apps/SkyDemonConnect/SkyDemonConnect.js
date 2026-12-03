@@ -21,6 +21,10 @@
  * filled in with the route, in the browser on the PC, and Plan in SimBrief
  * SimBrief's dispatch page, for the pilot's own SimBrief account.
  *
+ * Create SkyDemon aircraft asks SkyDemonConnect to make a starter SkyDemon
+ * aircraft of the aircraft in the sim, of its SimVars, in SkyDemonConnect's
+ * own folder on the PC.
+ *
  * Plain JavaScript like the route plugin: it uses the avionics framework
  * and the app registry the EFB already loaded (window.msfssdk,
  * window.EFB_API), so it needs no build. The EFB loads it as
@@ -111,9 +115,17 @@
   const VATSIM_URL = "http://127.0.0.1:49080/vatsim";
   const SIMBRIEF_URL = "http://127.0.0.1:49080/simbrief";
   const FILE_HEADER = "Skydemonconnect-File";
+  // A POST there, with the header and the sim's aircraft as JSON, makes a
+  // SkyDemon aircraft of it on the PC.
+  const AIRCRAFT_URL = "http://127.0.0.1:49080/aircraft";
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, rather than that it was opened a moment ago.
   const BEING_OPENED = "being opened";
+  // What the 429 of an aircraft being made says, routeserver's
+  // ErrBeingCreated's text, and of one made a moment ago, ErrJustCreated's;
+  // any other 429 says why itself, e.g. that one was asked a moment ago.
+  const BEING_CREATED = "being created";
+  const JUST_CREATED = "just created";
   const BASE_URL = "coui://html_ui/efb_ui/efb_apps/SkyDemonConnect";
   // A tank's name, as SkyDemonConnect tells fuel by without the aircraft's
   // tanks, of flightplan.FuelWords, as contract_internal_test.go checks:
@@ -132,6 +144,13 @@
   // long on a busy PC, and takes a form as being opened for as long, see
   // routeserver.OpeningFor, as contract_internal_test.go checks.
   const OPEN_MS = 120000;
+  // How long making a SkyDemon aircraft may take: SkyDemonConnect asks
+  // SimBrief, within routeserver.AircraftWait, which this is longer than,
+  // as contract_internal_test.go checks. A tap within CREATE_AGAIN_MS of
+  // one that made it does nothing, as SkyDemonConnect makes the same
+  // aircraft once in as long.
+  const AIRCRAFT_MS = 60000;
+  const CREATE_AGAIN_MS = 5000;
   // A route whose facilities the sim didn't all find, as a search failed,
   // is looked up again after this, not with every answer, and after twice
   // as long with each failure again, up to LOOKUP_RETRY_MAX_MS.
@@ -216,6 +235,32 @@
     ["EXTERNAL1", "EXTERNAL2"],
   ];
   const MAX_FUELSYSTEM_TANKS = 20;
+  // The most engines whose fuel flow is summed, and payload stations
+  // SkyDemonConnect takes for an aircraft it makes, as aircraft.Parse
+  // does.
+  const MAX_ENGINES = 16;
+  const MAX_STATIONS = 50;
+  // A SkyDemon aircraft's loading point's name as SkyDemonConnect makes
+  // it, see loadingPointName: at most this many characters, without those of
+  // these spans of codes, aircraft.Invisible's, as
+  // contract_internal_test.go checks.
+  const MAX_POINT_NAME = 40;
+  const INVISIBLE_SPANS = [
+    [0x0000, 0x001f],
+    [0x007f, 0x009f],
+    [0x00ad, 0x00ad],
+    [0x061c, 0x061c],
+    [0x180e, 0x180e],
+    [0x200b, 0x200f],
+    [0x202a, 0x202e],
+    [0x2060, 0x206f],
+    [0xfeff, 0xfeff],
+    [0xfff9, 0xffff],
+    [0xe0000, 0xe007f],
+  ];
+  // How much of the strings an aircraft made of the sim's sends, in
+  // characters: SkyDemonConnect cuts them shorter.
+  const MAX_SENT_TEXT = 200;
   // The version of the EFB API this app follows: 1.0.3's App.
   const EFB_API_VERSION = "1.0.3";
 
@@ -1930,6 +1975,73 @@
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
+  /**
+   * A tank's name of the simvar of its quantity, as simTanks has it:
+   * "Left main tank" of the legacy fuel system's FUEL TANK LEFT MAIN
+   * QUANTITY, "Tank 3" of the modular one's FUELSYSTEM TANK QUANTITY:3,
+   * which says nothing of its kind.
+   */
+  function tankName(simvar) {
+    const n = /:(\d+)$/.exec(simvar);
+    if (n) {
+      return "Tank " + n[1];
+    }
+    const words = simvar
+      .replace(/^FUEL TANK /, "")
+      .replace(/ QUANTITY$/, "")
+      .toLowerCase();
+    return words.charAt(0).toUpperCase() + words.slice(1) + " tank";
+  }
+
+  /**
+   * A loading point's name of name, as aircraft.PointNames makes it: what
+   * INVISIBLE_SPANS has, and a lone surrogate, which SkyDemonConnect gets
+   * as U+FFFD, as a space, the spaces single, none at either end, at most
+   * MAX_POINT_NAME characters.
+   */
+  function loadingPointName(name) {
+    const chars = Array.from(name, (c) => {
+      const code = c.codePointAt(0);
+      const lone = c.length === 1 && code >= 0xd800 && code <= 0xdfff;
+      return lone || INVISIBLE_SPANS.some((s) => code >= s[0] && code <= s[1])
+        ? " "
+        : c;
+    });
+    return cutName(chars.join("").replace(/\s+/g, " ").trim(), MAX_POINT_NAME);
+  }
+
+  /** name of at most n characters, without a space at its end. */
+  function cutName(name, n) {
+    const chars = Array.from(name);
+    return chars.length > n ? chars.slice(0, n).join("").trim() : name;
+  }
+
+  /**
+   * The names of the loading points of tanks and stations, by their
+   * names, as aircraft.PointNames makes them, as SkyDemonConnect names a
+   * SkyDemon aircraft's of the sim's: { tanks, stations }, each as
+   * loadingPointName makes it, "Tank 1" or "Station 2" for one without, by its
+   * number, each once, the tanks first: one named as one before gets " 2",
+   * " 3" and so on, its name cut to fit MAX_POINT_NAME with it.
+   */
+  function loadingPointNames(tanks, stations) {
+    const taken = new Set();
+    const named = (raw, kind, i) => {
+      const n = loadingPointName(raw) || kind + " " + (i + 1);
+      let out = n;
+      for (let k = 2; taken.has(out); k++) {
+        const suffix = " " + k;
+        out = cutName(n, MAX_POINT_NAME - suffix.length) + suffix;
+      }
+      taken.add(out);
+      return out;
+    };
+    return {
+      tanks: tanks.map((t, i) => named(t, "Tank", i)),
+      stations: stations.map((s, i) => named(s, "Station", i)),
+    };
+  }
+
   // The first row of seats, e.g. "Row 1" or "1st row", in a name as
   // kindOf and rowOf have it.
   const FIRST_ROW = /\b(row ?1|1st row|first row)\b/;
@@ -2449,6 +2561,31 @@
       s.seat = seats.length > 0 ? seats[0] : null;
     }
     const loadsBehind = frontApart(payloads.map((l) => l.name));
+    // Each station's name as a SkyDemon aircraft made of the sim's names
+    // its loading point, see loadingPointNames, after the tanks'. Where every
+    // load is named so and every station has a load of its name, the
+    // aircraft was made of this one: each goes onto the station of its name
+    // first, as kinds and rows may tell them otherwise, e.g. "Row 3" as the
+    // rear row of "Row 2". An aircraft of SkyDemon's own whose loads only
+    // happen to be named as some stations, e.g. "Rear seats" of two, goes
+    // by kind and row as before.
+    const tanks = [];
+    for (const group of simTanks()) {
+      for (const t of group) {
+        tanks.push(tankName(t.simvar));
+      }
+    }
+    const points = loadingPointNames(
+      tanks,
+      sim.map((s) => s.name),
+    ).stations;
+    sim.forEach((s, i) => {
+      s.point = points[i];
+    });
+    const loadNames = new Set(payloads.map((l) => l.name));
+    const ownNames =
+      payloads.every((l) => sim.some((s) => s.point === l.name)) &&
+      sim.every((s) => loadNames.has(s.point));
 
     const unplaced = [];
     // The rows planned as one, as { row, name, placed }: see rowPartners.
@@ -2456,6 +2593,14 @@
     for (const load of payloads) {
       // A number, also should the route have none.
       const amount = Number(load.amount) || 0;
+      const own = ownNames
+        ? sim.find((s) => s.from.length === 0 && s.point === load.name)
+        : null;
+      if (own) {
+        own.kg += amount;
+        own.from.push(load.name);
+        continue;
+      }
       // A row of seats, split evenly over the row's stations.
       const row = rowOf(load.name, loadsBehind);
       const seats = row ? rowStations(sim, row, load.name) : [];
@@ -2485,6 +2630,12 @@
             break;
           }
         }
+      }
+      // Else the free station of its very name, as a SkyDemon aircraft
+      // made of the sim's has them, also one of no kind, e.g. "Station 3".
+      if (!station) {
+        station =
+          sim.find((s) => s.from.length === 0 && s.point === load.name) || null;
       }
       if (!station) {
         if (amount > 0) {
@@ -3344,6 +3495,192 @@
     }
   }
 
+  // ---- Create SkyDemon aircraft ------------------------------------------
+
+  /** A SimVar's number, 0 for none, below 0 or not finite. */
+  function simNumber(name, unit) {
+    const v = Number(SimVar.GetSimVarValue(name, unit));
+    return isFinite(v) && v > 0 ? v : 0;
+  }
+
+  /**
+   * The aircraft loaded in the sim, as SkyDemonConnect makes a SkyDemon
+   * aircraft of it, aircraft.Sim's JSON: its title, registration (ATC
+   * ID) and ATC model, masses, engine type, fuel, the tanks of the fuel
+   * system in use with their capacity, the payload stations with their
+   * weights now, the tanks and stations by their loading points' names,
+   * see loadingPointNames, and its design speeds, cruise altitude and fuel flow
+   * at cruise, of all engines. The sim's units: pounds, gallons, knots
+   * and feet; a number it doesn't give is 0.
+   */
+  function simAircraft() {
+    const engines = Math.min(
+      Math.round(simNumber("NUMBER OF ENGINES", "number")),
+      MAX_ENGINES,
+    );
+    let flow = 0;
+    for (let i = 1; i <= engines; i++) {
+      flow += simNumber("ESTIMATED FUEL FLOW:" + i, "pounds per hour");
+    }
+    const tanks = [];
+    for (const group of simTanks()) {
+      for (const t of group) {
+        tanks.push({ name: tankName(t.simvar), gal: t.capacity });
+      }
+    }
+    const capacity = tanks.reduce((sum, t) => sum + t.gal, 0);
+    const stations = [];
+    const count = Math.min(
+      Math.round(simNumber("PAYLOAD STATION COUNT", "number")),
+      MAX_STATIONS,
+    );
+    for (let i = 1; i <= count; i++) {
+      stations.push({
+        name: stationName(simString("PAYLOAD STATION NAME:" + i)),
+        lbs: simNumber("PAYLOAD STATION WEIGHT:" + i, "pounds"),
+      });
+    }
+    const names = loadingPointNames(
+      tanks.map((t) => t.name),
+      stations.map((s) => s.name),
+    );
+    tanks.forEach((t, i) => {
+      t.name = names.tanks[i];
+    });
+    stations.forEach((s, i) => {
+      s.name = names.stations[i];
+    });
+    const text = (name) =>
+      Array.from(simString(name)).slice(0, MAX_SENT_TEXT).join("");
+    // 0 piston, 1 jet, 2 none, 3 helicopter turbine, 4 unsupported, 5
+    // turboprop, 6 electric in MSFS 2024: any other is taken as
+    // unsupported.
+    const type = Number(SimVar.GetSimVarValue("ENGINE TYPE", "enum"));
+    return {
+      title: text("TITLE"),
+      atcId: text("ATC ID"),
+      atcModel: text("ATC MODEL"),
+      emptyLbs: simNumber("EMPTY WEIGHT", "pounds"),
+      maxGrossLbs: simNumber("MAX GROSS WEIGHT", "pounds"),
+      engineType: Number.isInteger(type) && type >= 0 && type <= 6 ? type : 4,
+      fuelLbsPerGal: simNumber("FUEL WEIGHT PER GALLON", "pounds"),
+      // No more than the tanks taken hold.
+      unusableGal: Math.min(
+        simNumber("UNUSABLE FUEL TOTAL QUANTITY", "gallons"),
+        capacity,
+      ),
+      tanks,
+      stations,
+      climbKt: simNumber("DESIGN SPEED CLIMB", "knots"),
+      cruiseKt: simNumber("DESIGN SPEED VC", "knots"),
+      cruiseAltFt: simNumber("DESIGN CRUISE ALT", "feet"),
+      fuelFlowPph: flow,
+    };
+  }
+
+  /**
+   * Asks SkyDemonConnect to make a SkyDemon aircraft of the aircraft in
+   * the sim, and says how it went: status what happened, result what it
+   * made, as SkyDemonConnect tells it, aircraft.Result's JSON, null
+   * without.
+   */
+  class AircraftCreator {
+    constructor() {
+      this.status = sdk.Subject.create("");
+      this.result = sdk.Subject.create(null);
+      // running is the request running, null without; madeAt when one
+      // last made an aircraft, in milliseconds since 1970.
+      this.running = null;
+      this.madeAt = 0;
+    }
+
+    /**
+     * Asks SkyDemonConnect to make the aircraft, unless a tap before is
+     * asking, or made it within CREATE_AGAIN_MS: a second tap does
+     * nothing.
+     */
+    create() {
+      if (this.running) {
+        return this.running;
+      }
+      if (Date.now() - this.madeAt < CREATE_AGAIN_MS) {
+        return Promise.resolve();
+      }
+      const done = () => {
+        this.running = null;
+      };
+      this.running = this.ask().then(done, done);
+      return this.running;
+    }
+
+    /** create's request, also when it gets no answer: see fetchWithin. */
+    async ask() {
+      this.result.set(null);
+      this.status.set("Creating the SkyDemon aircraft on the PC…");
+      try {
+        // Read before asking: a failure is the aircraft's, not the PC's.
+        const body = reading(() => JSON.stringify(simAircraft()));
+        const asked = await fetchProven(
+          AIRCRAFT_URL,
+          {
+            method: "POST",
+            headers: { [FILE_HEADER]: "1" },
+            body,
+          },
+          AIRCRAFT_MS,
+        );
+        const resp = asked.resp;
+        if (!asked.proven) {
+          console.error(
+            "[SkyDemonConnect] aircraft: HTTP " +
+              resp.status +
+              " without SkyDemonConnect's proof",
+          );
+          throw pilotError(
+            "another program or an older SkyDemonConnect answers",
+          );
+        }
+        const said = asked.body.trim();
+        if (resp.status === 429 && said === BEING_CREATED) {
+          this.status.set("Being created on the PC");
+          return;
+        }
+        if (resp.status === 429 && said === JUST_CREATED) {
+          this.status.set("Created a moment ago: see the file on the PC");
+          return;
+        }
+        if (!resp.ok) {
+          // SkyDemonConnect says why, e.g. that the sim gives no
+          // registration.
+          console.error("[SkyDemonConnect] aircraft: HTTP " + resp.status);
+          throw pilotError(asked.body.trim() || "SkyDemonConnect refused it");
+        }
+        let made;
+        try {
+          made = JSON.parse(asked.body);
+        } catch (e) {
+          console.error("[SkyDemonConnect] aircraft: " + errorText(e));
+          throw pilotError("SkyDemonConnect's answer couldn't be read");
+        }
+        this.result.set(made);
+        this.madeAt = Date.now();
+        this.status.set("Created on the PC at " + zuluNow());
+      } catch (e) {
+        this.status.set(
+          "Not created (" +
+            pilotText(
+              e,
+              e && e.reading
+                ? READ_ERROR_TEXT
+                : "SkyDemonConnect didn't answer",
+              "no answer in " + AIRCRAFT_MS / 1000 + " s",
+            ) +
+            ")",
+        );
+      }
+    }
+  }
+
   /**
    * Loads a route's fuel and payload into the aircraft, reads back what it
    * holds and says so, with what the aircraft weighs since, for the app's
@@ -3542,6 +3879,11 @@
       this.files = new FileOpener();
       this.canFile = this.files.canFile;
       this.fileStatus = this.files.status;
+      // creator makes a SkyDemon aircraft of the sim's on the PC: what
+      // happened in createStatus, what it made in created.
+      this.creator = new AircraftCreator();
+      this.createStatus = this.creator.status;
+      this.created = this.creator.result;
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -4334,6 +4676,14 @@
     }
 
     /**
+     * Makes a SkyDemon aircraft of the sim's on the PC: see
+     * AircraftCreator.
+     */
+    createAircraft() {
+      return this.creator.create();
+    }
+
+    /**
      * Loads the fuel and payload the page shows, of the newest route, as
      * Load does: see showCanLoad and Loader.
      */
@@ -5028,6 +5378,56 @@
     );
   }
 
+  /**
+   * What SkyDemonConnect made of the sim's aircraft, r, aircraft.Result's
+   * JSON, as HTML: where the file is, how it gets into SkyDemon, and what
+   * came from where, the handbook's part in the colour of a warning; ""
+   * for none.
+   */
+  function createdHtml(r) {
+    if (!r) {
+      return "";
+    }
+    const line = (text, cls) =>
+      "<div" +
+      (cls ? ' class="' + cls + '"' : "") +
+      ">" +
+      escapeHtml(text) +
+      "</div>";
+    const list = (head, items) =>
+      Array.isArray(items) && items.length > 0
+        ? line(head + ": " + items.join("; ") + ".")
+        : "";
+    const skydemon = r.skydemonFolder
+      ? "SkyDemon's Aircraft folder, " + r.skydemonFolder
+      : "SkyDemon's Aircraft folder";
+    return (
+      '<div class="sdc-check">' +
+      line("Saved as " + r.file + " in " + r.folder + ".") +
+      line(
+        "To use it, close SkyDemon on the PC, copy the file into " +
+          skydemon +
+          ", and open SkyDemon: check and complete it in its aircraft setup" +
+          " before you plan with it.",
+        "sdc-dim",
+      ) +
+      list("From the sim", r.fromSim) +
+      (r.simBrief
+        ? line("Nothing from SimBrief: " + r.simBrief + ".", "sdc-dim")
+        : list("From SimBrief", r.fromSimBrief)) +
+      list("Defaults", r.defaults) +
+      (Array.isArray(r.handbook) && r.handbook.length > 0
+        ? line(
+            "Fill in from the handbook before you plan with it: " +
+              r.handbook.join("; ") +
+              ".",
+            "sdc-warn",
+          )
+        : "") +
+      "</div>"
+    );
+  }
+
   const STYLE =
     // Clear of the EFB's bar of the clock above, which lies over the app,
     // with the margin of the page's first part after its style.
@@ -5131,6 +5531,8 @@
         plan: sdk.FSComponent.createRef(),
         buttons: sdk.FSComponent.createRef(),
         fileCard: sdk.FSComponent.createRef(),
+        create: sdk.FSComponent.createRef(),
+        created: sdk.FSComponent.createRef(),
         live: sdk.FSComponent.createRef(),
         times: sdk.FSComponent.createRef(),
       };
@@ -5188,6 +5590,32 @@
         ),
         F.buildComponent(
           "div",
+          { class: "sdc-card sdc-stack" },
+          F.buildComponent(
+            "div",
+            null,
+            F.buildComponent(
+              "div",
+              null,
+              "Makes a SkyDemon aircraft of the aircraft in the sim, on the" +
+                " PC: its weights, tanks, fuel and seats. Its lever arms," +
+                " envelope and performance need the handbook.",
+            ),
+            F.buildComponent("div", { class: "sdc-dim" }, sender.createStatus),
+            F.buildComponent("div", { ref: this.refs.created }),
+          ),
+          F.buildComponent(
+            "div",
+            { class: "sdc-buttons" },
+            F.buildComponent(
+              "div",
+              { ref: this.refs.create, class: "sdc-button" },
+              "Create SkyDemon aircraft",
+            ),
+          ),
+        ),
+        F.buildComponent(
+          "div",
           { ref: this.refs.fileCard, class: "sdc-card sdc-stack" },
           F.buildComponent(
             "div",
@@ -5230,6 +5658,9 @@
       r.load.instance.addEventListener("click", () => sender.loadNewest());
       r.file.instance.addEventListener("click", () => sender.fileOnVatsim());
       r.plan.instance.addEventListener("click", () => sender.planInSimBrief());
+      r.create.instance.addEventListener("click", () =>
+        sender.createAircraft(),
+      );
 
       const shown = (el, yes) => {
         el.style.display = yes ? "" : "none";
@@ -5263,6 +5694,9 @@
           }
         }, true),
         sender.live.sub(() => this.showLive(), true),
+        sender.created.sub((c) => {
+          r.created.instance.innerHTML = createdHtml(c);
+        }, true),
         sender.times.sub((t) => {
           r.times.instance.innerHTML = timesHtml(t);
         }, true),
