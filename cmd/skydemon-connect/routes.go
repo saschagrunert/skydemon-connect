@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -47,9 +48,11 @@ type routeLinks struct {
 	// which loads it only at its next start, for the tray to say so; nil
 	// for none to tell.
 	installed *atomic.Bool
-	// problem is why the routes don't reach the avionics, for the tray to
-	// tell once; nil for none to tell.
-	problem *routeProblem
+	// problems are why the routes don't reach the avionics, for the tray
+	// to tell, and notices other balloons for it, e.g. that openAIP
+	// refused the key; nil for none to tell.
+	problems *routeProblems
+	notices  *balloonSlot
 	// fixes holds the sim's waypoints, VORs and NDBs, which name the
 	// routes' points, nil for none; msfs reports whether a session with
 	// MSFS itself is up, not the demo's, nil for never.
@@ -71,37 +74,162 @@ type routeLinks struct {
 	keyChanges *atomic.Uint64
 }
 
-// routeProblem is why the routes don't reach the avionics, e.g. as
-// another program took their port, until the tray took it to tell.
-type routeProblem struct {
-	text atomic.Pointer[string]
-}
+// routeProblem is a reason the routes don't reach the avionics, see
+// routeProblems.
+type routeProblem int
 
-// set notes text to tell, in place of one not told yet.
-func (p *routeProblem) set(text string) {
-	if p != nil {
-		p.text.Store(&text)
-	}
-}
+const (
+	// problemToken: the plugin's token couldn't be read, see
+	// tokenFailedText.
+	problemToken routeProblem = iota
+	// problemRefused: a copy run as administrator doesn't install or
+	// update the plugin, see pluginRefusedText.
+	problemRefused
+	// problemPort: another program listens on the routes' port, see
+	// portTakenText.
+	problemPort
+)
 
-// take is the problem to tell, "" for none, once.
-func (p *routeProblem) take() string {
-	if p == nil {
-		return ""
-	}
-
-	if text := p.text.Swap(nil); text != nil {
-		return *text
+// text is what a balloon tells of p as it starts.
+func (p routeProblem) text() string {
+	switch p {
+	case problemToken:
+		return tokenFailedText
+	case problemRefused:
+		return pluginRefusedText
+	case problemPort:
+		return portTakenText
 	}
 
 	return ""
 }
 
+// line is the tray menu's line of p while it lasts, "" for none: the
+// token's lasts until MSFS restarts, which this copy doesn't follow, so
+// only its balloon tells it. Each is at most tray.MaxMenuLine long.
+func (p routeProblem) line() string {
+	switch p {
+	case problemToken:
+		return ""
+	case problemRefused:
+		return "MSFS plugin not updated: others may change Community"
+	case problemPort:
+		return "Routes not served: " + routeserver.Addr + " in use"
+	}
+
+	return ""
+}
+
+// routeProblems are why the routes don't reach the avionics, for the
+// tray: each is told in a balloon as it starts, one after the other in
+// the order they came, and listed in the menu while it lasts: the MFD and
+// the EFB app point to the refused plugin's line.
+type routeProblems struct {
+	mu sync.Mutex
+	// now are the problems that last, and untold those of them whose
+	// balloon wasn't shown yet, the oldest first.
+	now, untold []routeProblem
+}
+
+// set notes that p started, unless it lasts already.
+func (r *routeProblems) set(p routeProblem) {
+	if r == nil {
+		return
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !slices.Contains(r.now, p) {
+		r.now = append(r.now, p)
+		r.untold = append(r.untold, p)
+	}
+}
+
+// portFree notes that the routes' port is free again, so that its
+// problem, the only one that ends while the app runs, is neither listed
+// nor told, if it wasn't yet.
+func (r *routeProblems) portFree() {
+	if r == nil {
+		return
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	is := func(p routeProblem) bool { return p == problemPort }
+	r.now = slices.DeleteFunc(r.now, is)
+	r.untold = slices.DeleteFunc(r.untold, is)
+}
+
+// take is the balloon of the oldest problem not told yet, nil for none,
+// once.
+func (r *routeProblems) take() *tray.Balloon {
+	if r == nil {
+		return nil
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if len(r.untold) == 0 {
+		return nil
+	}
+
+	p := r.untold[0]
+	r.untold = r.untold[1:]
+
+	return &tray.Balloon{Title: tray.RoutesProblemTitle, Text: p.text(), Warning: true, Show: nil}
+}
+
+// lines are the menu's lines of the problems that last, see line.
+func (r *routeProblems) lines() []string {
+	if r == nil {
+		return nil
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var lines []string
+
+	for _, p := range r.now {
+		if line := p.line(); line != "" {
+			lines = append(lines, line)
+		}
+	}
+
+	return lines
+}
+
+// balloonSlot holds a balloon for the tray to show, the latest given, see
+// tray.Options.Balloons: one is enough for its one producer, the openAIP
+// namer, which tells once.
+type balloonSlot struct {
+	b atomic.Pointer[tray.Balloon]
+}
+
+// add holds b, unless nil, in place of one not shown yet.
+func (q *balloonSlot) add(b *tray.Balloon) {
+	if q != nil && b != nil {
+		q.b.Store(b)
+	}
+}
+
+// take is the balloon held, nil for none, once.
+func (q *balloonSlot) take() *tray.Balloon {
+	if q == nil {
+		return nil
+	}
+
+	return q.b.Swap(nil)
+}
+
 // routeStatus is the tray's lines of the route handed out and of the
 // GTN's files, see routeserver.Server.Status and gtn.Writer.Ready, with
-// forms' route server, none before it runs, and w, nil for no GTN; each
-// cut to tray.MaxMenuLine.
-func routeStatus(forms *forms, w *gtn.Writer) func() []string {
+// forms' route server, none before it runs, and w, nil for no GTN, then
+// those of the problems that last; each cut to tray.MaxMenuLine.
+func routeStatus(forms *forms, w *gtn.Writer, problems *routeProblems) func() []string {
 	return func() []string {
 		var lines []string
 
@@ -112,6 +240,8 @@ func routeStatus(forms *forms, w *gtn.Writer) func() []string {
 		if w != nil {
 			lines = append(lines, w.Ready())
 		}
+
+		lines = append(lines, problems.lines()...)
 
 		out := lines[:0]
 
@@ -239,7 +369,7 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
 		namer: func(l *log.Logger) route.Namer {
 			return newLiveOpenAIP(func() *openaip.Namer {
-				return openAIPNamer(appDir(), os.Getenv, airportsOf(links.forms), l)
+				return openAIPNamer(appDir(), os.Getenv, airportsOf(links.forms), links.notices, l)
 			}, links.keyChanges)
 		},
 		towns: func(l *log.Logger) *townNames {
@@ -300,7 +430,7 @@ func runRoutesWith(
 		read = &tokenRead{wait: 0, copied: ""}
 	}
 
-	env.token = pluginToken(env.installs, read.copied, read.wait, links.problem, l)
+	env.token = pluginToken(env.installs, read.copied, read.wait, links.problems, l)
 
 	st := installAtStart(env, links, l)
 	plug.start(st)
@@ -337,7 +467,7 @@ func runRoutesWith(
 		wg.Go(func() { srv.Watch(ctx, routeCheck, links.connected, w.SetNamedRoute) })
 	}
 
-	serveRoutes(ctx, srv, &env, links.problem, l)
+	serveRoutes(ctx, srv, &env, links.problems, l)
 
 	// Done by the end, which AfterFunc's call may not be yet.
 	if ctx.Err() != nil {
@@ -360,7 +490,7 @@ func pluginToken(
 	installs exexml.Installs,
 	tokenCopy string,
 	wait time.Duration,
-	problem *routeProblem,
+	problems *routeProblems,
 	l *log.Logger,
 ) string {
 	token, from, err := plugin.Token(userDirs(installs), tokenCopy, wait)
@@ -371,7 +501,7 @@ func pluginToken(
 	case err != nil:
 		l.Printf("route: %v; a new token is used, which the plugin MSFS runs now, if any, "+
 			"refuses until MSFS restarts with the plugin updated", err)
-		problem.set(tokenFailedText)
+		problems.set(problemToken)
 	case from != "":
 		l.Printf("route: MSFS plugin's token kept from %s", from)
 	case len(installs) > 0:
@@ -387,10 +517,10 @@ func serveRoutes(
 	ctx context.Context,
 	srv *routeserver.Server,
 	env *routeEnv,
-	problem *routeProblem,
+	problems *routeProblems,
 	l *log.Logger,
 ) {
-	listener := env.listening.listenFor(ctx, env.addr, problem, l)
+	listener := env.listening.listenFor(ctx, env.addr, problems, l)
 	if listener != nil {
 		logServed(srv.Serve(ctx, listener), l)
 	}
@@ -406,7 +536,7 @@ func serveRoutes(
 func (lg *listening) listenFor(
 	ctx context.Context,
 	addr string,
-	problem *routeProblem,
+	problems *routeProblems,
 	l *log.Logger,
 ) net.Listener {
 	listen := lg.listen
@@ -425,6 +555,7 @@ func (lg *listening) listenFor(
 		case err == nil:
 			if !inUse.since.IsZero() {
 				l.Printf("route: listening on %s now", addr)
+				problems.portFree()
 			}
 
 			return listener
@@ -434,7 +565,7 @@ func (lg *listening) listenFor(
 			return nil
 		}
 
-		inUse.failed(err, lg.giveUp, problem, l)
+		inUse.failed(err, lg.giveUp, problems, l)
 
 		select {
 		case <-ctx.Done():
@@ -453,7 +584,12 @@ type portInUse struct {
 
 // failed notes a listen that found the port in use, as err says: the
 // first is logged, and after giveUp it is told as taken, once.
-func (p *portInUse) failed(err error, giveUp time.Duration, problem *routeProblem, l *log.Logger) {
+func (p *portInUse) failed(
+	err error,
+	giveUp time.Duration,
+	problems *routeProblems,
+	l *log.Logger,
+) {
 	if p.since.IsZero() {
 		p.since = time.Now()
 
@@ -464,7 +600,7 @@ func (p *portInUse) failed(err error, giveUp time.Duration, problem *routeProble
 	if !p.told && time.Since(p.since) >= giveUp {
 		p.told = true
 
-		portTaken(err, problem, l)
+		portTaken(err, problems, l)
 	}
 }
 
@@ -585,7 +721,7 @@ func installAtStart(env routeEnv, links routeLinks, l *log.Logger) plugin.Summar
 	}
 
 	if st.Refused != nil {
-		links.problem.set(pluginRefusedText)
+		links.problems.set(problemRefused)
 	}
 
 	return st
@@ -646,14 +782,14 @@ const portTakenText = "Another program uses the routes' port, " + routeserver.Ad
 
 // portTaken logs that another program listens on the routes' port, as
 // err says, and notes it as a problem for the tray.
-func portTaken(err error, problem *routeProblem, l *log.Logger) {
+func portTaken(err error, problems *routeProblems, l *log.Logger) {
 	// One copy runs per Windows session: another copy is another user's,
 	// if it is one.
 	l.Printf("route: %v; another program listens there, e.g. another copy of "+
 		"SkyDemonConnect of another Windows user, or Windows keeps the port, e.g. "+
 		"for Hyper-V: the avionics get no routes from this copy, only that "+
 		"program's, if any; listening again every %v", err, listenSlowWait)
-	problem.set(portTakenText)
+	problems.set(problemPort)
 }
 
 // logServed logs why the route server couldn't serve, if it couldn't.
@@ -741,7 +877,7 @@ func routesText(dir string, p pluginState, toGTN bool) string {
 // updatePluginLater updates the plugin once MSFS is closed, and tries
 // again when that fails, e.g. with files MSFS held just after it closed,
 // calling done once it is up to date, or with true once a copy run as
-// administrator refuses it, which links' problem tells. When ctx is done
+// administrator refuses it, which links' problems tell. When ctx is done
 // it updates as updateAtEnd does.
 func updatePluginLater(
 	ctx context.Context,
@@ -786,7 +922,7 @@ func updatePluginLater(
 
 			switch {
 			case st.Refused != nil: // not tried again
-				links.problem.set(pluginRefusedText)
+				links.problems.set(problemRefused)
 				done(true)
 
 				return

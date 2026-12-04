@@ -352,6 +352,16 @@ func (a *appUpdate) notice() string {
 	return n
 }
 
+// balloon is the balloon of notice, nil for nothing.
+func (a *appUpdate) balloon() *tray.Balloon {
+	n := a.notice()
+	if n == "" {
+		return nil
+	}
+
+	return &tray.Balloon{Title: tray.UpdatesTitle, Text: n, Warning: false, Show: nil}
+}
+
 // due reports whether the update is to be installed now, for the tray,
 // which then quits: one is ready, of the channel now, MSFS isn't running
 // and no flight may be live, MSFS didn't start this copy, which ends with

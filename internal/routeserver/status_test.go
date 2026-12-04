@@ -10,10 +10,12 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
-// status is s's Status once it tells something: it doesn't wait for the
-// look it starts.
+// status is s's Status, as it serves, once it tells something: it
+// doesn't wait for the look it starts.
 func status(t *testing.T, s *routeserver.Server) string {
 	t.Helper()
+
+	routeserver.SetServing(s, true)
 
 	got := ""
 
@@ -82,6 +84,29 @@ func TestStatus(t *testing.T) {
 
 	if got := status(t, gone); got != "No route: SkyDemon's Routes folder not found" {
 		t.Errorf("no folder: %q", got)
+	}
+
+	// Not serving, e.g. as another program has the port.
+	routeserver.SetServing(unnamed, false)
+
+	if got := unnamed.Status(); got != "Route not served: LeipzigHalle - Karlovy Vary" {
+		t.Errorf("not served: %q", got)
+	}
+
+	// The airports known now name it, those that would wait don't.
+	known := routeserver.New(&routeserver.Config{
+		Dir: dir, Log: testutil.Log(t),
+		Airports: func() []position.Airport {
+			t.Error("Status waited for the airports")
+
+			return nil
+		},
+		KnownAirports: func() []position.Airport {
+			return append(airports(), position.Airport{Ident: "LKKV", Lat: last.Lat, Lon: last.Lon})
+		},
+	})
+	if got := status(t, known); got != "Route: EDDP-LKKV" {
+		t.Errorf("with the airports known: %q", got)
 	}
 
 	off := routeserver.New(&routeserver.Config{Dir: dir, Log: testutil.Log(t), Off: true})

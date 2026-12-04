@@ -205,13 +205,18 @@ func TestProcsExist(t *testing.T) {
 	}
 }
 
-// The Documents folder is found, as an absolute path.
-func TestDocuments(t *testing.T) {
+// The Documents, Downloads and Desktop folders are found, as absolute
+// paths.
+func TestKnownFolders(t *testing.T) {
 	t.Parallel()
 
-	dir, err := Documents()
-	if err != nil || !filepath.IsAbs(dir) {
-		t.Errorf("Documents: %q, %v", dir, err)
+	for name, folder := range map[string]func() (string, error){
+		"Documents": Documents, "Downloads": Downloads, "Desktop": Desktop,
+	} {
+		dir, err := folder()
+		if err != nil || !filepath.IsAbs(dir) {
+			t.Errorf("%s: %q, %v", name, dir, err)
+		}
 	}
 }
 

@@ -67,6 +67,16 @@ body:
       description: MSFS 2024, and its update if you know it.
     validations:
       required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: >
+        What winver shows (Windows key + R, type winver), e.g. Windows 11
+        24H2, OS build 26100.4061: Smart App Control, hidden tray icons and
+        Do not disturb differ between them.
+    validations:
+      required: false
   - type: dropdown
     id: store
     attributes:

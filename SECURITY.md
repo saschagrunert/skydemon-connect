@@ -92,10 +92,11 @@ release, so please check with the latest one.
   permissions. Other users of the PC may modify a Community folder they
   share, e.g. one directly under `D:\`, which the folders made in it
   inherit, and could otherwise lead the install elsewhere: a copy run as
-  administrator then leaves the package as it is, and says so in the
-  tray: a copy you start yourself updates it. The Community folder
-  itself may be a link, e.g. to another drive. Each file is written as a
-  new one, never through a file or link already there, and it reads at
+  administrator then leaves the package as it is, and says so in a
+  balloon and in its tray menu: a copy you start yourself updates it.
+  The Community folder itself may be a link, e.g. to another drive.
+  Each file is written as a new one, never through a file or link
+  already there, and it reads at
   most 64 KiB of a package's manifest or stamp. A user who may only add
   files or folders to one of them could still put a link there of a name
   it is about to make, between that check and the change.
@@ -171,8 +172,8 @@ headers the plugins read and its body. See
   - While SkyDemonConnect runs, Windows keeps other programs from
     listening there too. One that listens there first, or a port Windows
     keeps, keeps SkyDemonConnect from serving the routes, which its log
-    and a balloon at the tray icon say after 45 seconds of trying again;
-    it takes the port once free.
+    and a balloon at the tray icon say after 45 seconds of trying again,
+    and its tray menu while it lasts; it takes the port once free.
 - **Another Windows user**, or their copy of SkyDemonConnect, listening
   on `127.0.0.1:49080` is another program as above. They can read the
   token too where MSFS keeps its packages outside your user folder, e.g.

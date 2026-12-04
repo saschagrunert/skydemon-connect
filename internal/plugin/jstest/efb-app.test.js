@@ -3061,7 +3061,7 @@ test("Sender: installed, it takes routes only of the copy that installed it", as
 test("Sender: an update says once to quit MSFS while it waits, to see the tray while refused, else to restart", async () => {
   for (const [installed, want] of [
     ["updating", "quit MSFS"],
-    ["refused", "see its tray"],
+    ["refused", "see its tray menu"],
     ["newer", "restart MSFS"],
   ]) {
     const net = {};
@@ -3271,6 +3271,73 @@ test("view: Send to avionics and Load fuel and payload below their card's text, 
   assert.equal(r.sendButtons.instance.style.display, "");
   assert.equal(r.loadButtons.instance.style.display, "");
   assert.equal(r.loadCard.instance.style.display, "");
+});
+
+test("App: installed once, it starts its Sender and renders the view of it", async () => {
+  let App = null;
+  const triggered = [];
+  const scope = app(
+    {},
+    {
+      msfssdk: {
+        DisplayComponent: class {
+          constructor(props) {
+            this.props = props;
+          }
+          onAfterRender() {}
+        },
+        Subject: LiveSubject,
+        FSComponent,
+        FacilityLoader: class {},
+        FacilityRepository: { getRepository: () => ({}) },
+      },
+      EFB_API: {
+        use: (cls) => {
+          App = cls;
+        },
+      },
+      Coherent: { trigger: (...a) => triggered.push(a) },
+    },
+  );
+  const started = [];
+  scope.Sender.prototype.start = function () {
+    started.push(this);
+  };
+  const a = new App();
+  assert.equal(a.isReady, false);
+  assert.equal(a.favoriteIndex, -1);
+  const notifications = {};
+  await a._install({
+    bus: {},
+    notificationManager: notifications,
+    favoriteIndex: 2,
+    options: { isSearchable: false },
+  });
+  assert.equal(a.isReady, true);
+  assert.deepEqual(started, [a.sender]);
+  assert.equal(a.sender.notifications, notifications);
+  assert.equal(a.notificationManager, notifications);
+  assert.equal(a.favoriteIndex, 2);
+  a.favoriteIndex = 3;
+  assert.equal(a.favoriteIndex, 3);
+  assert.equal(a.getIsSearchable(), false);
+  assert.equal(a.getIsFavoritable(), true);
+  assert.equal(a.name, "SkyDemonConnect");
+  assert.equal(a.internalName, "SkyDemonConnect");
+  assert.match(a.icon, /SkyDemonConnect\/icon\.svg$/);
+  assert.equal(a.compatibleAircraftModels, undefined);
+  assert.equal(triggered.length, 1);
+  assert.deepEqual(triggered[0].slice(0, 3), [
+    "EFB_APP_INSTALLED",
+    "SkyDemonConnect",
+    "SkyDemonConnect",
+  ]);
+  assert.equal(triggered[0][4], a.getVersion());
+  // Once only: the EFB installs each app once.
+  await assert.rejects(a._install({ bus: {} }), /already installed/);
+  assert.equal(started.length, 1);
+  // The view of its Sender.
+  assert.equal(a.render().props.sender, a.sender);
 });
 
 test("view: File on VATSIM and Plan in SimBrief in one row of the card, shown as a route can open them", () => {
@@ -3847,9 +3914,9 @@ test("Sender: a route at its start goes to the avionics by itself, once, as the 
     plain(r.enroute.map((leg) => [leg.hasLatLon, leg.name, leg.lon])),
     [[true, "VRP01", 7.5]],
   );
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
   assert.equal(s.sent.get(), true);
-  assert.deepEqual(notes, ["EDAA-EDBB sent to the avionics"]);
+  assert.deepEqual(notes, ["EDAA-EDBB handed to the avionics"]);
   // The page shows it, with its loads.
   const d = s.details.get();
   assert.equal(d.route.id, "r");
@@ -3862,6 +3929,130 @@ test("Sender: a route at its start goes to the avionics by itself, once, as the 
   // Asked again: not sent again.
   await poll(s);
   assert.equal(box.sent.length, 1);
+});
+
+test("Sender: a send by itself says so, and Send meanwhile sends nothing more", async () => {
+  let release;
+  const box = {
+    route: ROUTE,
+    sendHeld: new Promise((resolve) => {
+      release = resolve;
+    }),
+  };
+  const { s, notes, logged } = routeSender(box);
+  await poll(s);
+  assert.equal(s.status.get(), "Sending to the avionics…");
+  // Asked again meanwhile: still sending.
+  await poll(s);
+  assert.equal(s.status.get(), "Sending to the avionics…");
+  s.sendNewest();
+  await settle();
+  release();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
+  assert.deepEqual(notes, ["EDAA-EDBB handed to the avionics"]);
+  assert.match(
+    logged.log.join("\n"),
+    /Aa - Bb is being sent already, now as the pilot's/,
+  );
+  // Done: Send sends it again.
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 2);
+});
+
+test("Sender: Send during a send by itself makes it the pilot's, sent also away from the start", async () => {
+  let found;
+  const box = {
+    route: ROUTE,
+    held: new Promise((resolve) => {
+      found = resolve;
+    }),
+  };
+  const { s, notes, values } = routeSender(box);
+  await poll(s);
+  assert.equal(s.status.get(), "Sending to the avionics…");
+  s.sendNewest();
+  // The aircraft leaves its start before the lookup is done: by itself
+  // it wouldn't go, as the pilot's it does.
+  values["PLANE LONGITUDE"] = 6;
+  found();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
+  assert.deepEqual(notes, ["EDAA-EDBB handed to the avionics"]);
+});
+
+test("Sender: a send queued during another's keeps what the page said before both", async () => {
+  let found;
+  const box = {
+    route: ROUTE,
+    held: new Promise((resolve) => {
+      found = resolve;
+    }),
+  };
+  const { s } = routeSender(box);
+  await poll(s);
+  assert.equal(s.status.get(), "Sending to the avionics…");
+  // A newer route, at its start, goes by itself after it.
+  box.route = Object.assign({}, ROUTE, { id: "r2" });
+  await poll(s);
+  assert.equal(s.pending.said, "");
+  // The G1000 loads the routes before either lookup is done: neither
+  // goes, and nothing says it still sends once it is gone again.
+  box.g1000 = true;
+  await poll(s);
+  found();
+  await settle();
+  assert.deepEqual(box.sent, []);
+  box.g1000 = false;
+  await poll(s);
+  assert.equal(s.status.get(), "Not sent to the avionics yet");
+});
+
+test("Sender: a send that doesn't go leaves what the page said since", async () => {
+  let found;
+  const box = {
+    route: ROUTE,
+    held: new Promise((resolve) => {
+      found = resolve;
+    }),
+  };
+  const { s, notes } = routeSender(box);
+  await poll(s);
+  assert.equal(s.status.get(), "Sending to the avionics…");
+  // The G1000 loads the routes before the lookup is done.
+  box.g1000 = true;
+  await poll(s);
+  found();
+  await settle();
+  assert.deepEqual(box.sent, []);
+  assert.deepEqual(notes, []);
+  assert.equal(
+    s.status.get(),
+    "The G1000 loads SkyDemon's routes in this aircraft",
+  );
+  // Gone again: the page says it wasn't sent, not that it is sending.
+  box.g1000 = false;
+  await poll(s);
+  assert.equal(s.status.get(), "Not sent to the avionics yet");
+});
+
+test("Sender: the page's route goes once SkyDemonConnect serves none", async () => {
+  const box = { route: ROUTE };
+  const { s } = routeSender(box);
+  await poll(s);
+  assert.equal(s.details.get().route.id, "r");
+  // E.g. routes turned off, or the file deleted.
+  box.route = null;
+  await poll(s);
+  assert.equal(s.details.get(), null);
+  assert.equal(s.canSend.get(), false);
+  assert.equal(
+    s.status.get(),
+    "No SkyDemon route on this PC yet: save one in SkyDemon on the PC",
+  );
 });
 
 test("Sender: in an aircraft whose G1000 loads the routes, nothing is sent", async () => {
@@ -3904,7 +4095,7 @@ test("Sender: a route the G1000 failed to load for good is the app's to send, wi
   s.sendNewest();
   await settle();
   assert.equal(box.sent.length, 1);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
   // Saved again, the G1000 loads it again.
   box.g1000 = true;
   await poll(s);
@@ -3945,7 +4136,7 @@ test("Sender: a route away from its start is offered by its name, sent with Send
   s.sendNewest();
   await settle();
   assert.equal(box.sent.length, 1);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
 
   // One saved before the flight says how far away it starts.
   const old = routeSender({ route: Object.assign({}, ROUTE, { savedAt: 1 }) });
@@ -4001,8 +4192,8 @@ test("Sender: a route saved before the flight goes by itself once the aircraft i
   values["SIM ON GROUND"] = 1;
   await poll(s);
   assert.equal(box.sent.length, 1);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
-  assert.deepEqual(notes, ["EDAA-EDBB sent to the avionics"]);
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
+  assert.deepEqual(notes, ["EDAA-EDBB handed to the avionics"]);
   assert.equal(
     saying(logged.log, "sent by itself, at its start now").length,
     1,
@@ -4110,7 +4301,8 @@ test("Sender: a route saved before the flight says how far away it starts as the
     away(19),
     away(4),
     away(2),
-    "Sent to the avionics at 01:00Z",
+    "Sending to the avionics…",
+    "Handed to the avionics at 01:00Z",
   ]);
 });
 
@@ -4277,7 +4469,7 @@ test("Sender: a route saved during the flight, offered on a position from before
   values["PLANE LONGITUDE"] = 7;
   await poll(s);
   assert.equal(box.sent.length, 1);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
   // Its notification taken back.
   assert.equal(s.offered, null);
   await poll(s);
@@ -4468,7 +4660,7 @@ test("Sender: a route sent with positions for the points not found goes again on
   assert.equal(box.sent.length, 1);
   assert.equal(
     s.status.get(),
-    "Sent to the avionics at 01:00Z; 1 point not found yet, as positions",
+    "Handed to the avionics at 01:00Z; 1 point not found yet, as positions",
   );
   // Looked up again 30 s later, at the next answer after.
   box.hang = false;
@@ -4480,7 +4672,7 @@ test("Sender: a route sent with positions for the points not found goes again on
   await poll(s);
   assert.equal(box.sent.length, 2);
   assert.deepEqual(plain(box.sent[1].enroute[0].fixIcao), { id: "VRPXX" });
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
 });
 
 test("Sender: a route whose airports weren't found at its start goes by itself once they are", async () => {
@@ -4505,7 +4697,7 @@ test("Sender: a route whose airports weren't found at its start goes by itself o
   clock.now += 30000;
   await poll(s);
   assert.equal(box.sent.length, 1);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
   assert.equal(s.details.get().route.id, "r");
 });
 
@@ -4538,7 +4730,7 @@ test("Sender: sent by itself after a retry, with the lookup that retry made", as
   assert.equal(box.sent.length, 1);
   assert.equal(
     s.status.get(),
-    "Sent to the avionics at 01:00Z; 1 point not found yet, as positions",
+    "Handed to the avionics at 01:00Z; 1 point not found yet, as positions",
   );
   assert.equal(s.facs.waitMs, 60000);
 });
@@ -4607,7 +4799,7 @@ test("Sender: Send after a failed lookup looks it up again at once", async () =>
   s.sendNewest();
   await settle();
   assert.equal(box.sent.length, 1);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
 });
 
 test("Sender: a send by itself whose lookup took long goes only into its flight, at its start", async () => {
@@ -4671,7 +4863,7 @@ test("Sender: a send the avionics don't take fails after 60 s, the next one goes
   s.sendNewest();
   await settle();
   assert.equal(box.sent.length, 1);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
 });
 
 test("Sender: a send the avionics take only in the next flight is none of it", async () => {
@@ -4699,10 +4891,10 @@ test("Sender: a send the avionics take only in the next flight is none of it", a
   release();
   await settle();
   assert.equal(box.sent.length, 2);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
   assert.deepEqual(
-    notes.filter((n) => n.endsWith("sent to the avionics")),
-    ["EDAA-EDBB sent to the avionics"],
+    notes.filter((n) => n.endsWith("handed to the avionics")),
+    ["EDAA-EDBB handed to the avionics"],
   );
 
   // Without the tap, the flight before's is none of this one's.
@@ -4734,7 +4926,7 @@ test("Sender: a resend once the start was left leaves what the page says of the 
   const { s, values, logged } = routeSender(box);
   await poll(s);
   const said =
-    "Sent to the avionics at 01:00Z; 1 point not found yet, as positions";
+    "Handed to the avionics at 01:00Z; 1 point not found yet, as positions";
   assert.equal(s.status.get(), said);
   values["PLANE LONGITUDE"] = 6;
   await s.send(ROUTE, true);
@@ -4784,7 +4976,7 @@ test("Sender: a retry done while SkyDemonConnect doesn't answer is sent once it 
   clock.now += 4000;
   await poll(s);
   assert.equal(box.sent.length, 1);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
 });
 
 test("Sender: a request that fails once the flight was left says nothing", async () => {
@@ -4837,7 +5029,7 @@ test("Sender: SkyDemonConnect down in a flight, the next one's route goes at onc
   box.offline = false;
   await poll(s);
   assert.equal(box.sent.length, 1);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
 });
 
 // ROUTE with 20 gallons of fuel, in litres.
@@ -5730,6 +5922,16 @@ test("Sender: an unreadable route leaves the page as it is, a page's fault is lo
   assert.equal(s.status.get(), "SkyDemonConnect's route can't be read");
   assert.match(quiet.logged.error.join("\n"), /unreadable route: .*JSON/);
 
+  // JSON that isn't a route of two points or more: as unreadable, not a
+  // fault of the page at each answer.
+  for (const body of [{ id: "r" }, { id: "r", points: [{ lat: 51 }] }, null]) {
+    s.status.set("");
+    net.fetch = () => Promise.resolve(response(200, body));
+    assert.equal(await s.pollOnce(), 3000);
+    assert.equal(s.status.get(), "SkyDemonConnect's route can't be read");
+  }
+  assert.doesNotMatch(quiet.logged.error.join("\n"), /route not shown/);
+
   net.fetch = () => Promise.resolve(response(404, { reason: "" }));
   s.update = () => {
     throw new Error("bad page");
@@ -5753,7 +5955,7 @@ test("Sender: a flight restarted between two polls is a new one, its route sent 
   assert.equal(s.status.get(), "Waiting for the flight to start");
   await poll(s);
   assert.equal(box.sent.length, 2);
-  assert.equal(s.status.get(), "Sent to the avionics at 01:00Z");
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
 });
 
 test("Sender: a flight left while it waits after its start asks for nothing", async () => {

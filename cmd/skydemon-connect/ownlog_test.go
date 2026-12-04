@@ -16,7 +16,7 @@ func TestLogUsage(t *testing.T) {
 
 	dir := t.TempDir()
 
-	if !logUsage("-baud needs a whole number\n\n"+optionsHint, dir) {
+	if !logUsage("-baud needs a whole number\n\n"+optionsHint(), dir) {
 		t.Fatal("not logged")
 	}
 

@@ -110,11 +110,22 @@
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason }, route null for a
    * 404, reason then why, "" for none saved yet, also from an older
-   * SkyDemonConnect, which says none. A route that can't be read throws.
+   * SkyDemonConnect, which says none. A route that can't be read throws,
+   * also JSON that isn't one, of two points or more, which the scripts
+   * would otherwise fail on at each answer, unsaid.
    */
   function routeOf(resp, body) {
     if (resp.ok) {
-      return { route: JSON.parse(body), reason: "" };
+      const route = JSON.parse(body);
+      if (
+        !route ||
+        typeof route !== "object" ||
+        !Array.isArray(route.points) ||
+        route.points.length < 2
+      ) {
+        throw new Error("not a route of two points or more");
+      }
+      return { route, reason: "" };
     }
     let reason = "";
     try {
@@ -135,7 +146,7 @@
    * without an ID, e.g. for a linked package. While an update waits for
    * MSFS to close, a restart may come too soon for it: quitting doesn't.
    * Neither does where SkyDemonConnect, run as administrator, refuses it:
-   * its tray tells what to do.
+   * its tray menu tells why, and its balloon what to do.
    */
   function updatedText(resp, what) {
     const installed = resp.headers.get(PLUGIN_HEADER);
@@ -146,7 +157,7 @@
     if (installed === PLUGIN_UPDATING) {
       todo = "quit MSFS";
     } else if (installed === PLUGIN_REFUSED) {
-      todo = "see its tray";
+      todo = "see its tray menu";
     }
     return "SkyDemonConnect was updated: " + todo + " to update its " + what;
   }

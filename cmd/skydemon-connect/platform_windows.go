@@ -671,6 +671,7 @@ func trayOptions(
 			save:     r.settings.saveOptions,
 			moved:    r.settings.optionsMoved,
 			exposed:  func() string { return exposure(exe, win.OthersWhoCanChange) },
+			tidied:   func() string { return tidiedFolder(exe, tidiedDirs()) },
 			log:      l,
 		}
 		msfsState, toggleMSFS = start.state, start.toggle
@@ -684,7 +685,6 @@ func trayOptions(
 		Settings:     r.settings.items,
 		Destinations: r.destinations,
 		RouteStatus:  r.routeStatus,
-		Saved:        r.saved,
 		VATSIM:       r.vatsim,
 		SimBrief:     r.simbrief,
 		MSFSPlan:     r.msfsPlan,
@@ -702,12 +702,15 @@ func trayOptions(
 		Auto:    c.auto,
 
 		PluginInstalled: r.pluginInstalled,
-		RoutesProblem:   r.routesProblem,
-		Warning:         r.warning,
 		Updates:         updates.items,
-		Notice:          updates.notice,
-		UpdateDue:       updates.due,
-		Started:         updates.started,
+		Greeting:        updates.balloon,
+		// In their order: warnings before a file saved, which the pilot
+		// asked for, before what the updates and the routes tell.
+		Balloons: []func() *tray.Balloon{
+			r.warning, r.notices, r.saved, updates.balloon, r.routesProblem,
+		},
+		UpdateDue: updates.due,
+		Started:   updates.started,
 	}
 }
 
@@ -729,6 +732,26 @@ func notify(text string, isErr bool) {
 	} else {
 		win.ShowInfo(text)
 	}
+}
+
+// tidiedDirs are the user's folders that are no place to keep the exe,
+// see tidiedFolder: those Windows can't find are left out.
+func tidiedDirs() []namedDir {
+	var dirs []namedDir
+
+	for _, known := range []struct {
+		name   string
+		folder func() (string, error)
+	}{
+		{"Downloads", win.Downloads}, {"the Desktop", win.Desktop},
+	} {
+		dir, err := known.folder()
+		if err == nil {
+			dirs = append(dirs, namedDir{name: known.name, dir: dir})
+		}
+	}
+
+	return dirs
 }
 
 // documentsDir is the user's Documents folder, wherever it is.

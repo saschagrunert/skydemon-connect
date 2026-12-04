@@ -2,8 +2,9 @@
 
 What the [README](../README.md) leaves out: the tray menu, the log,
 starting with MSFS, the demo, traffic, updating, the settings and all
-options, and sending to a tablet. SkyDemon routes in the avionics, on
-VATSIM, in SimBrief and in MSFS's World Map are in
+options, sending to a tablet, and the rarer problems, see
+[More troubleshooting](#more-troubleshooting). SkyDemon routes in the
+avionics, on VATSIM, in SimBrief and in MSFS's World Map are in
 [SkyDemon routes](routes.md), the names of
 their points in [Names of the route's points](names.md), how it works and
 how to build it in
@@ -61,6 +62,17 @@ SKYDEMONP)` where it wrote the fallback plan too. A long line is cut.
 The menu shows what was looked up last, without waiting for SkyDemon's
 folder: a route saved a moment ago shows the next time it opens.
 
+While the routes don't reach the avionics, a line below says why, for
+as long as it lasts, and a balloon tells it once as it starts: `Routes
+not served: 127.0.0.1:49080 in use` while another program has the
+routes' port, see
+[The routes' port is in use](#the-routes-port-is-in-use), with the route
+then as `Route not served: EDDP-EDAC`; or `MSFS plugin not updated:
+others may change Community` while a copy run as administrator refuses
+to update the plugin, see [Run as administrator](#run-as-administrator).
+The MFD and the EFB app point to the plugin's line, saying to see the
+tray menu to update the plugin.
+
 [**File on VATSIM…**](routes.md#filing-on-vatsim),
 [**Plan in SimBrief…**](routes.md#planning-in-simbrief),
 [**Import latest SimBrief plan**](routes.md#importing-from-simbrief) and
@@ -89,6 +101,11 @@ SimBrief user…**; **Save route for MSFS** offers to open the folder of
 the plan saved. When the EFB app's
 [Create SkyDemon aircraft](routes.md#create-skydemon-aircraft) saved an
 aircraft, a balloon says so: click it to show the file in Explorer.
+
+Windows holds balloons back while a game runs full screen or Do not
+disturb is on, which Windows 11 may turn on by itself while MSFS runs:
+they are in the notification centre then (Windows key + N), and **Open
+log** has what they told.
 
 In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
 During an active pause (the Pause key) the last position keeps being
@@ -218,13 +235,15 @@ folder, and updates itself there.
 Run as administrator, SkyDemonConnect also doesn't install or update its
 plugin in a Community folder other users may replace, e.g.
 `D:\Community`, which inherits the same "Authenticated Users: Modify": a
-balloon says so, and the MFD and the EFB app say to see the tray. Close
-MSFS and start SkyDemonConnect once yourself, not as administrator,
-which updates it, or remove other users' Modify and Full control on that
-folder (Properties → Security), e.g. Authenticated Users'. So too for
-the TDS GTNXi's folder below `%PROGRAMDATA%`, whose installer may let
-other users modify it: a balloon says that SkyDemonConnect doesn't write
-the GTN's flight plan, and the tray menu has no GTN line.
+balloon says so, the tray menu says `MSFS plugin not updated: others may
+change Community`, and the MFD and the EFB app say to see the tray menu.
+Close MSFS and start SkyDemonConnect once yourself, not as
+administrator, which updates it, or remove other users' Modify and Full
+control on that folder (Properties → Security), e.g. Authenticated
+Users'. So too for the TDS GTNXi's folder below `%PROGRAMDATA%`, whose
+installer may let other users modify it: a balloon says that
+SkyDemonConnect doesn't write the GTN's flight plan, and the tray menu
+has no GTN line.
 
 A copy run as administrator hands what it opens to Explorer, so that it
 opens without administrator rights: the browser for **File on VATSIM…**
@@ -304,9 +323,9 @@ SkyDemonConnect updates itself, by default to each new release, while
 MSFS isn't running. **Updates** in the tray menu picks what it updates
 to:
 
-- **Releases**, the default: each new release, as on the
-  [releases page](https://github.com/saschagrunert/skydemon-connect/releases),
-  never a pre-release.
+- **Releases**, the default: each new release, the one marked
+  [Latest](https://github.com/saschagrunert/skydemon-connect/releases/latest)
+  on the releases page, never a pre-release.
 - **Unstable: each build of main**: the latest build of the code on
   GitHub, a pre-release named `unstable-` and its version, e.g.
   `unstable-v0.6.0-12-g95cce61`, made anew with each change. It has the
@@ -570,3 +589,84 @@ position twice, and as access points hold broadcasts back for devices
 that save power, the broadcast copy can come up to 300 ms late. The
 messages carry no time, so the aircraft jumps back. Host names such as
 `ipad.local:49002` work too and are looked up again every 10 seconds.
+
+## More troubleshooting
+
+The rarer problems; the common ones are in the README's
+[Troubleshooting](../README.md#troubleshooting).
+
+### SimConnect.dll
+
+The tray icon turns red and names the problem:
+
+- **`SimConnect.dll` not found:** keep it next to the exe, as in the zip,
+  and don't run the exe from inside the zip. Without one there, the SDK
+  folder named by the `MSFS2024_SDK` or `MSFS_SDK` environment variable,
+  which the SDK installer sets, is tried; a DLL next to the exe is always
+  the one used.
+- **`SimConnect.dll` can't be loaded:** install the
+  [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **`SimConnect.dll` is not the 64-bit one from the MSFS 2024 SDK, or
+  lacks functions:** replace it with the one from the zip; it may be a
+  32-bit copy from FSX or an older one.
+- **`SimConnect.dll` blocked by Windows:** Smart App Control or a policy
+  stopped it, see the README's
+  [Windows warnings](../README.md#windows-warnings).
+- **`SimConnect.dll`'s folder isn't yours alone:** a copy run as
+  administrator, e.g. one started by an MSFS run as administrator,
+  doesn't load a `SimConnect.dll` that other users of the PC could have
+  swapped, e.g. in a folder directly under `C:\` or `D:\`; the log names
+  who may change it. Move the SkyDemonConnect folder to one of your own,
+  e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect`, or see
+  [Run as administrator](#run-as-administrator).
+
+### The icon is red for UDP or a COM port
+
+- **`Error: UDP: sending to 192.168.1.23 fails, see the log`:** the
+  address is the tablet's, or the one its host name resolved to. The
+  tablet may be off or no longer on this network, or this PC blocks what
+  goes to it, e.g. a firewall in security software or a VPN that blocks
+  the local network: allow `SkyDemonConnect.exe` there, or turn the VPN
+  off. The tray menu marks such an address `(failing)`, also the
+  broadcasts of `auto`, which don't turn the icon red.
+- **`Error: UDP: no target host name resolves, see the log`:** every
+  address SkyDemonConnect sends to is a host name given by `-udp` or
+  `settings.txt`, e.g. `-udp=ipad.local`, and none of them can be looked
+  up: the tablet is off, not on this network, or the network doesn't
+  answer for such names. (**Send to a tablet…** adds `127.0.0.1` to a
+  single address, so that doesn't lead here.) Type the tablet's IP
+  address in **Settings → Send to a tablet…** instead, see
+  [Sending to a tablet](#sending-to-a-tablet).
+- **`Error: COM11: not working (is it plugged in, and an app reading the
+other end?), see the log`:** with `-com`, the COM port can't be written
+  to. Check that the port exists, e.g. the USB adapter is plugged in or
+  com0com's pair is set up, and that the app reading the other end of the
+  pair is running, see [Options](#options).
+
+### The routes' port is in use
+
+A balloon says `SkyDemon routes not served`, and the tray menu `Routes
+not served: 127.0.0.1:49080 in use`: SkyDemonConnect hands routes to the
+avionics and the EFB app on `127.0.0.1:49080`, and something else holds
+it. It takes the port by itself once it is free. Usually it is one of:
+
+- Another copy of SkyDemonConnect, of another Windows user still signed
+  in on this PC: quit it there, or sign that user out.
+- Windows itself, which reserves ranges of ports e.g. for Hyper-V, WSL or
+  Docker. To see them, run
+  `netsh int ipv4 show excludedportrange protocol=tcp` in a command
+  prompt; if a range holds 49080, run `net stop winnat` and then
+  `net start winnat` in a command prompt run as administrator, or restart
+  Windows. This briefly interrupts the networking of WSL, Docker and
+  Hyper-V. Windows then reserves new ranges, which may still hold 49080;
+  if it keeps doing so, please report it.
+
+### MSFS starts it, but it doesn't run
+
+If MSFS starts SkyDemonConnect and it can't run, it writes why to
+`SkyDemonConnect.<number>.log` next to the exe instead, or in
+`%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
+[Log](#log). This happens e.g. with a wrong option in `exe.xml`, with the
+exe still in the zip, or when another copy is still running after 15
+seconds, or 30 seconds if it was asked to quit, as MSFS runs as
+administrator.

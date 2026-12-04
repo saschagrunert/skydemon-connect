@@ -111,7 +111,7 @@ func testLinks(t *testing.T, w *gtn.Writer) routeLinks {
 		msfsClosed: notRunning,
 		connected:  func() bool { return true },
 		installed:  new(atomic.Bool),
-		problem:    new(routeProblem),
+		problems:   new(routeProblems),
 	}
 }
 
@@ -945,11 +945,11 @@ func TestPluginTokenUnreadable(t *testing.T) {
 	}
 
 	l, out := testutil.Logger()
-	problem := new(routeProblem)
+	problem := new(routeProblems)
 	tokenCopy := filepath.Join(t.TempDir(), plugin.TokenCopyName)
 
 	token := pluginToken(installs, tokenCopy, 0, problem, l)
-	if len(token) != 32 || problem.take() != tokenFailedText ||
+	if len(token) != 32 || told(problem) != tokenFailedText ||
 		!strings.Contains(out.String(), "; a new token is used") {
 		t.Errorf("token %q; log:\n%s", token, out.String())
 	}
@@ -958,7 +958,7 @@ func TestPluginTokenUnreadable(t *testing.T) {
 	l, out = testutil.Logger()
 
 	if got := pluginToken(installs, tokenCopy, 0, problem, l); got != token ||
-		problem.take() != "" || !strings.Contains(out.String(), "; the token kept in "+tokenCopy) {
+		told(problem) != "" || !strings.Contains(out.String(), "; the token kept in "+tokenCopy) {
 		t.Errorf("token %q, kept %q; log:\n%s", got, token, out.String())
 	}
 
@@ -1122,7 +1122,7 @@ func TestInstallPluginRefused(t *testing.T) {
 		st := installAtStart(env, links, l)
 
 		if st.Refused == nil || st.Later || !isOld(t, script) ||
-			links.problem.take() != pluginRefusedText || links.problem.take() != "" ||
+			told(links.problems) != pluginRefusedText || told(links.problems) != "" ||
 			!strings.Contains(out.String(), "not installed or updated by this copy, run as "+
 				"administrator") {
 			t.Errorf("running %v: %+v; log:\n%s", running, st, out.String())
@@ -1161,7 +1161,7 @@ func TestInstallPluginRefused(t *testing.T) {
 		}
 
 		if updated.Load() || !refused.Load() || !isOld(t, script) ||
-			links.problem.take() != pluginRefusedText {
+			told(links.problems) != pluginRefusedText {
 			t.Errorf("updated %v, refused %v", updated.Load(), refused.Load())
 		}
 	})
@@ -1206,12 +1206,12 @@ func TestRunRoutesPortTaken(t *testing.T) {
 		close(done)
 	}()
 
-	told := ""
+	first := ""
 
 	if !testutil.WaitFor(5*time.Second, func() bool {
-		told = links.problem.take()
+		first = told(links.problems)
 
-		return told != ""
+		return first != ""
 	}) {
 		t.Fatalf("not told:\n%s", out.String())
 	}
@@ -1233,8 +1233,8 @@ func TestRunRoutesPortTaken(t *testing.T) {
 		t.Errorf("log:\n%s", out.String())
 	}
 
-	if again := links.problem.take(); told != portTakenText || again != "" {
-		t.Errorf("told %q, then %q", told, again)
+	if again := told(links.problems); first != portTakenText || again != "" {
+		t.Errorf("told %q, then %q", first, again)
 	}
 
 	// A balloon's text, which NOTIFYICONDATAW's Info holds.
@@ -1322,7 +1322,7 @@ func TestServeRoutesRetries(t *testing.T) {
 					return &fakeListener{closed: make(chan struct{})}, nil
 				}
 
-				problem := new(routeProblem)
+				problem := new(routeProblems)
 				srv := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Log: l})
 				ctx, cancel := context.WithCancel(t.Context())
 				done := make(chan struct{})
@@ -1336,14 +1336,14 @@ func TestServeRoutesRetries(t *testing.T) {
 				synctest.Wait()
 
 				// At 0, 1, 3, 7, 15, 25 and 35 s.
-				if got := problem.take(); got != "" || tries.Load() != 7 {
+				if got := told(problem); got != "" || tries.Load() != 7 {
 					t.Errorf("told %q after %d tries:\n%s", got, tries.Load(), out.String())
 				}
 
 				time.Sleep(2 * time.Second)
 				synctest.Wait()
 
-				if got := problem.take(); got != portTakenText {
+				if got := told(problem); got != portTakenText {
 					t.Errorf("told %q:\n%s", got, out.String())
 				}
 
@@ -1354,6 +1354,11 @@ func TestServeRoutesRetries(t *testing.T) {
 				if !strings.Contains(out.String(), "route: listening on 127.0.0.1:0 now") ||
 					strings.Count(out.String(), "trying again") != 1 {
 					t.Errorf("log:\n%s", out.String())
+				}
+
+				// Over: no longer in the menu.
+				if lines := problem.lines(); len(lines) != 0 {
+					t.Errorf("still listed: %q", lines)
 				}
 
 				cancel()
@@ -1810,5 +1815,92 @@ func TestAheadFile(t *testing.T) {
 
 	if got := aheadFile("app"); got != filepath.Join("app", aheadRoutesFile) {
 		t.Errorf("%q", got)
+	}
+}
+
+// told is the text of the balloon of p's oldest problem not told yet, ""
+// for none, see routeProblems.take.
+func told(p *routeProblems) string {
+	if b := p.take(); b != nil {
+		return b.Text
+	}
+
+	return ""
+}
+
+// Route problems are each told once, the oldest first, as they start,
+// and listed while they last; one over before it was told isn't told.
+func TestRouteProblems(t *testing.T) {
+	t.Parallel()
+
+	var none *routeProblems
+
+	none.set(problemPort)
+	none.portFree()
+
+	if none.take() != nil || none.lines() != nil {
+		t.Error("nil problems told")
+	}
+
+	p := new(routeProblems)
+	p.set(problemRefused)
+	p.set(problemPort)
+	p.set(problemRefused)
+
+	if got := p.lines(); len(got) != 2 || got[0] != problemRefused.line() ||
+		got[1] != problemPort.line() {
+		t.Errorf("lines %q", got)
+	}
+
+	b := p.take()
+	if b == nil || b.Title != tray.RoutesProblemTitle || !b.Warning || b.Text != pluginRefusedText {
+		t.Fatalf("first %+v", b)
+	}
+
+	// Over before it was told: neither told nor listed.
+	p.portFree()
+
+	if got := told(p); got != "" || len(p.lines()) != 1 {
+		t.Errorf("told %q, lines %q", got, p.lines())
+	}
+
+	// The token's is told, but not listed: it lasts until MSFS restarts.
+	p.set(problemToken)
+
+	if got := told(p); got != tokenFailedText || len(p.lines()) != 1 {
+		t.Errorf("token: told %q, lines %q", got, p.lines())
+	}
+
+	for _, problem := range []routeProblem{problemToken, problemRefused, problemPort} {
+		if problem.text() == "" || len(problem.line()) > tray.MaxMenuLine ||
+			len(problem.text()) >= tray.MaxBalloon {
+			t.Errorf("problem %d: %q, %q", problem, problem.text(), problem.line())
+		}
+	}
+}
+
+// A balloonSlot hands out the latest balloon given, once.
+func TestBalloonSlot(t *testing.T) {
+	t.Parallel()
+
+	var none *balloonSlot
+
+	none.add(warningBalloon("x"))
+
+	if none.take() != nil {
+		t.Error("nil slot took a balloon")
+	}
+
+	slot := new(balloonSlot)
+	slot.add(nil)
+	slot.add(warningBalloon("1"))
+	slot.add(warningBalloon("2"))
+
+	if b := slot.take(); b == nil || b.Text != "2" {
+		t.Errorf("took %+v", b)
+	}
+
+	if slot.take() != nil {
+		t.Error("took it twice")
 	}
 }

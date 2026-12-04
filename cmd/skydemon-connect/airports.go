@@ -89,6 +89,21 @@ func (s *airportStore) current() []position.Airport {
 	return s.airports
 }
 
+// known are the airports current gives, as far as known now: it never
+// waits for the ones kept to be read, which it has read in the
+// background instead, for the next time.
+func (s *airportStore) known() []position.Airport {
+	s.mu.Lock()
+	a, read := s.airports, s.read || s.cache == ""
+	s.mu.Unlock()
+
+	if !read {
+		go s.readCache()
+	}
+
+	return a
+}
+
 // readCache reads the airports kept, once, unless the sim's whole list
 // came first, also while the file is read: that one counts.
 func (s *airportStore) readCache() {

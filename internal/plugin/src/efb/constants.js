@@ -30,6 +30,9 @@
   const AFTER_START_MS = 15000;
   // What the page says meanwhile.
   const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
+  // What the page says while the newest route is being sent, from its
+  // lookup, which may take a minute or more, until the avionics took it.
+  const SENDING_TEXT = "Sending to the avionics…";
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see

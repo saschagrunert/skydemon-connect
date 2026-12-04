@@ -71,7 +71,7 @@ func TestVATSIMForm(t *testing.T) {
 
 	v.setAirports([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
 
-	failed := "Could not open VATSIM's flight plan form in the browser."
+	failed := "Couldn't open VATSIM's flight plan form in the browser."
 	if got, isErr := v.fileNow(&f); got != failed || !isErr || len(opened) != 1 ||
 		!strings.Contains(opened[0], "%0A-LIPU") {
 		t.Errorf("no browser: %q, opened %q", got, opened)
@@ -144,7 +144,7 @@ func TestSimBriefForm(t *testing.T) {
 	v.setAirports([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
 
 	got, isErr := v.fileNow(&f)
-	if got != "Could not open SimBrief's dispatch page in the browser." || !isErr ||
+	if got != "Couldn't open SimBrief's dispatch page in the browser." || !isErr ||
 		len(opened) != 1 || !strings.HasPrefix(opened[0], fill.SimBriefURL+"?orig=LIPU&") {
 		t.Errorf("no browser: %q, opened %q", got, opened)
 	}
@@ -195,6 +195,19 @@ func TestVATSIMAirportsKept(t *testing.T) {
 	}
 
 	v.setAirports(whole)
+
+	// The airports known now don't wait for the kept ones, which are read
+	// in the background, for the next time.
+	known := newForms(cache, log.New(&out, "", 0))
+	if a := known.airports.known(); a != nil {
+		t.Errorf("known before the read: %d airports", len(a))
+	}
+
+	if !testutil.WaitFor(5*time.Second, func() bool {
+		return len(known.airports.known()) == position.WholeWorld
+	}) {
+		t.Errorf("kept airports not read in the background, log:\n%s", out.String())
+	}
 
 	next := newForms(cache, log.New(&out, "", 0))
 	if a := next.currentAirports(); len(a) != position.WholeWorld || a[0] != whole[0] {
@@ -362,7 +375,9 @@ func TestRouteStatus(t *testing.T) {
 	w := gtn.NewChecked(fpl, nil, l)
 	defer w.Close()
 
-	status := routeStatus(v, w)
+	problems := new(routeProblems)
+
+	status := routeStatus(v, w, problems)
 	if got := status(); len(got) != 0 {
 		t.Errorf("before the server: %q", got)
 	}
@@ -383,8 +398,9 @@ func TestRouteStatus(t *testing.T) {
 		return len(got) > 0
 	})
 
+	// Not served yet, as before Serve listens.
 	if len(got) != 1 || len(got[0]) > tray.MaxMenuLine ||
-		!strings.HasPrefix(got[0], "Route: Long") || !strings.HasSuffix(got[0], "…") {
+		!strings.HasPrefix(got[0], "Route not served: Long") || !strings.HasSuffix(got[0], "…") {
 		t.Errorf("saved: %q", got)
 	}
 
@@ -394,5 +410,20 @@ func TestRouteStatus(t *testing.T) {
 
 	if got := status(); len(got) != 2 || got[1] != "GTN: SKYDEMON + 2 user waypoints ready" {
 		t.Errorf("GTN: %q", got)
+	}
+
+	// The problems that last come last, as long as they last.
+	problems.set(problemPort)
+	problems.set(problemToken)
+
+	want := "Routes not served: " + routeserver.Addr + " in use"
+	if got := status(); len(got) != 3 || got[2] != want {
+		t.Errorf("port taken: %q", got)
+	}
+
+	problems.portFree()
+
+	if got := status(); len(got) != 2 {
+		t.Errorf("port free again: %q", got)
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
@@ -535,8 +536,12 @@ func TestRecoverAtStart(t *testing.T) {
 	a.tell(note)
 	a.started()
 
-	if got := a.notice(); got != note {
-		t.Errorf("told %q", got)
+	if got := a.balloon(); got == nil || got.Text != note || got.Title != tray.UpdatesTitle {
+		t.Errorf("told %+v", got)
+	}
+
+	if got := a.balloon(); got != nil {
+		t.Errorf("told twice: %+v", got)
 	}
 }
 

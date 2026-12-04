@@ -43,8 +43,9 @@ Which simulators, SkyDemon devices and aircraft work: see
 
 1. Close any other simulator bridge, so that SkyDemon gets one feed only.
 2. Download `SkyDemonConnect-<version>.zip` from the
-   [releases](https://github.com/saschagrunert/skydemon-connect/releases).
-   You can [check the download](#checking-the-download) before you extract
+   [latest release](https://github.com/saschagrunert/skydemon-connect/releases/latest),
+   under Assets: the release marked Latest, not an `unstable-` one. You
+   can [check the download](#checking-the-download) before you extract
    it.
 3. Extract it (right-click → Extract All) to a folder of its own in your
    profile, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into
@@ -67,9 +68,11 @@ Which simulators, SkyDemon devices and aircraft work: see
    menu.
 
 The newest commit on `main` is also published once it passed CI, as an
-`unstable-…` pre-release under
-[releases](https://github.com/saschagrunert/skydemon-connect/releases):
-untested, for trying what's coming, not for flying.
+`unstable-…` pre-release, which the
+[releases page](https://github.com/saschagrunert/skydemon-connect/releases)
+often lists first: untested, for trying what's coming, not for flying.
+Updates don't replace it with a release until the next one, as a build
+of `main` counts as newer than the release before it.
 
 ### Windows warnings
 
@@ -115,8 +118,15 @@ from the version's tag, run this, with the version, e.g. `v1.2.0`, for
 gh attestation verify SkyDemonConnect-<version>.zip -R saschagrunert/skydemon-connect --signer-workflow saschagrunert/skydemon-connect/.github/workflows/release.yml --source-ref refs/tags/<version>
 ```
 
-`SHA256SUMS` from the same release only shows that the download isn't
-broken: compare it with `Get-FileHash` in PowerShell. `SHA256SUMS.sig`
+Without the GitHub CLI, `SHA256SUMS` from the same release at least shows
+that the download isn't broken: in PowerShell, in the folder of the zip,
+run this and compare the hash with the zip's line in `SHA256SUMS`:
+
+```powershell
+Get-FileHash .\SkyDemonConnect-<version>.zip
+```
+
+`SHA256SUMS.sig`
 is for SkyDemonConnect's own [updates](docs/reference.md#updates), which
 check it before they install anything; to check a download yourself, use
 the command above.
@@ -172,80 +182,37 @@ and what to avoid: see
 **Open log** shows where positions go and what happened with MSFS. When
 you [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
 attach the log it opens, usually `SkyDemonConnect.log`, and
-`SkyDemonConnect.crash.log` if a balloon named it.
+`SkyDemonConnect.crash.log` if a balloon named it. Rarer problems, e.g.
+with `SimConnect.dll`, a COM port, a tablet's host name, the routes'
+port, or a copy MSFS starts that doesn't run, are in
+[More troubleshooting](docs/reference.md#more-troubleshooting).
 
-If MSFS starts SkyDemonConnect and it can't run, it writes why to
-`SkyDemonConnect.<number>.log` next to the exe instead, or in
-`%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
-[Log](docs/reference.md#log). This happens e.g. with a wrong option in
-`exe.xml`, with the exe still in the zip, or when another copy is still
-running after 15 seconds, or 30 seconds if it was asked to quit, as MSFS
-runs as administrator.
+The most common first:
 
 - **I don't see the tray icon:** Windows 11 hides new icons at first.
   Click ^ at the right of the taskbar; to keep it in view, drag it from
   there onto the taskbar.
-- **`SimConnect.dll` not found:** keep it next to the exe, as in the zip,
-  and don't run the exe from inside the zip. Without one there, the SDK
-  folder named by the `MSFS2024_SDK` or `MSFS_SDK` environment variable,
-  which the SDK installer sets, is tried; a DLL next to the exe is always
-  the one used.
-- **`SimConnect.dll` can't be loaded:** install the
-  [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **`SimConnect.dll` is not the 64-bit one from the MSFS 2024 SDK, or
-  lacks functions:** replace it with the one from the zip; it may be a
-  32-bit copy from FSX or an older one.
-- **`SimConnect.dll` blocked by Windows:** Smart App Control or a policy
-  stopped it, see [Windows warnings](#windows-warnings).
-- **`SimConnect.dll`'s folder isn't yours alone:** a copy run as
-  administrator, e.g. one started by an MSFS run as administrator,
-  doesn't load a `SimConnect.dll` that other users of the PC could have
-  swapped, e.g. in a folder directly under `C:\` or `D:\`; the log names
-  who may change it. Move the SkyDemonConnect folder to one of your own, e.g.
-  `%LOCALAPPDATA%\Programs\SkyDemonConnect`, or see
-  [Run as administrator](docs/reference.md#run-as-administrator).
-- **The tablet gets nothing:** it must be on the same network as the PC, not
-  a guest Wi-Fi, and without a VPN in the way. Some routers don't pass
-  broadcasts to Wi-Fi: send to the tablet directly, see
-  [Tablets and phones](#tablets-and-phones).
-- **The icon is red: `Error: UDP: sending to 192.168.1.23 fails, see the log`:**
-  the address is the tablet's, or the one its host name resolved to. The
-  tablet may be off or no longer on this network, or this PC blocks what
-  goes to it, e.g. a firewall in security software or a VPN that blocks
-  the local network: allow `SkyDemonConnect.exe` there, or turn the VPN
-  off. The tray menu marks such an address `(failing)`, also the
-  broadcasts of `auto`, which don't turn the icon red.
-- **The icon is red: `Error: UDP: no target host name resolves, see the log`:**
-  every address SkyDemonConnect sends to is a host name given by `-udp`
-  or `settings.txt`, e.g. `-udp=ipad.local`, and none of them can be
-  looked up: the tablet is off, not on this network, or the network
-  doesn't answer for such names. (**Send to a tablet…** adds `127.0.0.1`
-  to a single address, so that doesn't lead here.) Type the tablet's IP
-  address in **Settings → Send to a tablet…** instead, see
-  [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
-- **The icon is red:
-  `Error: COM11: not working (is it plugged in, and an app reading the other end?), see the log`:**
-  with `-com`, the COM port can't be written to. Check that the port
-  exists, e.g. the USB adapter is plugged in or com0com's pair is set up,
-  and that the app reading the other end of the pair is running, see
-  [Options](docs/reference.md#options).
-- **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
-  administrator, a copy you start yourself can't reach it, and the icon
-  turns red and says so. Tick **Start with MSFS** and restart MSFS: the
-  copy MSFS starts replaces yours.
-- **The icon is red, with a cross:** hover over it for the problem, or see
-  **Open log**.
+- **Windows warns of the exe, or it disappeared:** it isn't signed, so
+  SmartScreen asks first, and an antivirus may quarantine it, see
+  [Windows warnings](#windows-warnings).
 - **The icon is green, but SkyDemon shows no position:** in SkyDemon,
   choose **Go Flying → Connect to X-Plane**, on each device. Close any
   other simulator bridge, so that SkyDemon gets one feed only. A firewall
   in other security software, e.g. an antivirus suite, may block what
   SkyDemonConnect sends: allow `SkyDemonConnect.exe` there.
+- **The tablet gets nothing:** it must be on the same network as the PC,
+  not a guest Wi-Fi, and without a VPN in the way. On an iPad or iPhone,
+  SkyDemon needs the local network: in Settings → Privacy & Security →
+  Local Network, turn SkyDemon on. Some routers don't pass broadcasts to
+  Wi-Fi: send to the tablet directly, see
+  [Tablets and phones](#tablets-and-phones).
 - **The G1000, G3000 or G3X Touch doesn't get the route:** if MSFS hasn't
   restarted since SkyDemonConnect first started, restart it once. The
   aircraft needs one of the avionics in
   [Which aircraft get the route?](#which-aircraft-get-the-route), and the
   route must be saved in SkyDemon on this PC: the tray menu names the
-  route handed out. It loads by itself only
+  route handed out, or says why the routes don't reach the avionics. It
+  loads by itself only
   [at the route's start](docs/routes.md#at-the-routes-start), and the
   avionics ask first over a flight plan typed in or from another tool.
   Elsewhere, only a route saved during the flight is offered, after
@@ -257,20 +224,32 @@ runs as administrator.
   [the G3000](docs/routes.md#the-g3000) and
   [the G3X Touch](docs/routes.md#the-g3x-touch), which with a GNS or GTN
   as its navigator gets the route from the EFB app instead.
-- **A balloon says `SkyDemon routes not served`, as another program
-  uses the routes' port:** SkyDemonConnect hands routes to the avionics
-  and the EFB app on `127.0.0.1:49080`, and something else holds it.
-  It takes the port by itself once it is free. Usually it is one of:
-  - Another copy of SkyDemonConnect, of another Windows user still
-    signed in on this PC: quit it there, or sign that user out.
-  - Windows itself, which reserves ranges of ports e.g. for Hyper-V,
-    WSL or Docker. To see them, run
-    `netsh int ipv4 show excludedportrange protocol=tcp` in a command
-    prompt; if a range holds 49080, run `net stop winnat` and then
-    `net start winnat` in a command prompt run as administrator, or
-    restart Windows. This briefly interrupts the networking of WSL,
-    Docker and Hyper-V. Windows then reserves new ranges, which may
-    still hold 49080; if it keeps doing so, please report it.
+- **I missed a balloon:** Windows holds balloons back while a game runs
+  full screen or Do not disturb is on, which Windows 11 may turn on by
+  itself while MSFS runs. They are in the notification centre then
+  (Windows key + N), and **Open log** has what they told. Most reasons why
+  the routes don't reach the avionics also stay in the tray menu while
+  they last.
+- **I missed the MFD's message:** each shows for up to 12 seconds, at
+  least 6 before the next, and messages of the same moment show one
+  after the other. **Open log** has SkyDemonConnect's side;
+  [What the MFD and the EFB app say](docs/routes.md#what-the-mfd-and-the-efb-app-say)
+  says what the main ones mean.
+- **The route's points are `VRP01`, `WPT01` and the like:** they get
+  names with an [openAIP key](docs/names.md#names-from-openaip) of your
+  own, in **Settings → openAIP key…**, which applies at once. Without
+  one, only the sim's waypoints, VORs and NDBs, towns and your own user
+  waypoints have names. With a key, a balloon says if openAIP refuses
+  it: check it in **Settings → openAIP key…**, and see **Open log**.
+- **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
+  administrator, a copy you start yourself can't reach it, and the icon
+  turns red and says so. Tick **Start with MSFS** and restart MSFS: the
+  copy MSFS starts replaces yours.
+- **The icon is red, with a cross:** hover over it for the problem, or see
+  **Open log** and [More troubleshooting](docs/reference.md#more-troubleshooting).
+
+Then, by feature:
+
 - **The EFB app isn't there:** if MSFS hasn't restarted since
   SkyDemonConnect first started, restart it once: MSFS loads the app only
   when it starts. On the EFB it is the app **SkyDemonConnect**, in every
@@ -285,10 +264,6 @@ runs as administrator.
   in SkyDemon on the ground away from the route handed out, or start a
   new flight in MSFS. See
   [Routes with several landings](docs/routes.md#routes-with-several-landings).
-- **I missed the MFD's message:** each shows for up to 12 seconds, at
-  least 6 before the next, and messages of the same moment show one
-  after the other. **Open log** has SkyDemonConnect's side; the table
-  below says what the main ones mean.
 - **The GTN doesn't list SKYDEMON, or importing it fails:** restart the
   GTN, as some versions read the folder only when they start. If the
   import still fails, or a point shows far off, import **SKYDEMONP**
@@ -298,11 +273,6 @@ runs as administrator.
   old `SDC` user waypoints, then import the waypoints before the plan.
   See
   [TDS GTNXi](docs/routes.md#tds-gtnxi).
-- **The route's points are `VRP01`, `WPT01` and the like:** they get
-  names with an [openAIP key](docs/names.md#names-from-openaip) of your
-  own, in **Settings → openAIP key…**, which applies at once. Without
-  one, only the sim's waypoints, VORs and NDBs, towns and your own user
-  waypoints have names.
 - **Load fuel and payload did nothing, or loaded "by total":** some
   aircraft, e.g. with their own tablet for fuel and payload, keep theirs
   and take none: load it there. Aircraft with MSFS 2024's modular fuel
@@ -317,43 +287,6 @@ runs as administrator.
 - **The map still jumps:** another simulator bridge is still running, or the
   tablet gets the positions twice, see
   [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
-
-### What the MFD and the EFB app say
-
-The MFD (on the G3000 the GTC, on the G3X Touch its display) shows most
-texts after `SkyDemonConnect: `, with the route's name, e.g. `EDDP-EDAC`;
-the EFB app shows its own on its page.
-
-| Text                                                                                                                                                   | What to do                                                                                                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EDDP-EDAC loaded`                                                                                                                                     | nothing: the flight plan is the route                                                                                                                                      |
-| `EDDP-EDAC loaded; 2 points not found yet, retrying`                                                                                                   | nothing: MSFS still loads its data; at the route's start it loads the route once more when they are found                                                                  |
-| `EDDP-EDAC loaded without 3 altitudes`                                                                                                                 | check the flight plan: those points or altitudes are missing, e.g. a descent before the last climb, which VNAV doesn't fly, see [Altitudes](docs/routes.md#altitudes)      |
-| `EDDP-EDAC saved before flight, 42 NM away: save it again`                                                                                             | save the route again in SkyDemon, even unchanged: it is then offered, see [Saved before the flight](docs/routes.md#saved-before-the-flight)                                |
-| `EDDP-EDAC: you left its start, save it again`                                                                                                         | save the route again in SkyDemon                                                                                                                                           |
-| `EDDP-EDAC not loaded (G1000 refused it), trying again`                                                                                                | nothing: it tries once more by itself                                                                                                                                      |
-| `EDDP-EDAC not loaded (…): save it again`                                                                                                              | save the route again in SkyDemon, or tap **Send to avionics** in the EFB app                                                                                               |
-| `EDDP-EDAC not offered (…)`                                                                                                                            | nothing: the avionics or MSFS failed; it is offered again a few seconds later                                                                                              |
-| `SkyDemonConnect is back: SkyDemon routes load again`                                                                                                  | nothing                                                                                                                                                                    |
-| `EDDP-EDAC has too many points for the G1000`                                                                                                          | make the route shorter in SkyDemon, e.g. split it                                                                                                                          |
-| `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`                                                                                  | start SkyDemonConnect, and tick **Start with MSFS** in its tray menu, so that MSFS starts it from then on                                                                  |
-| `SkyDemonConnect answers with an error: see SkyDemonConnect.log`                                                                                       | see **Open log**                                                                                                                                                           |
-| `Another program or an older SkyDemonConnect answers: routes not taken`                                                                                | update or quit that copy, e.g. another Windows user's, or restart MSFS after an update, see [Plugin updates](docs/routes.md#plugin-updates-and-turning-routes-off)         |
-| `SkyDemon routes are off: tick them in its Settings`                                                                                                   | tick **Settings → SkyDemon routes** in the tray menu, then restart SkyDemonConnect                                                                                         |
-| `SkyDemon's Routes folder not found`                                                                                                                   | the folder set in **Settings → SkyDemon's Routes folder…** (or `-routes`) isn't there: correct it, or leave it empty for SkyDemon's own                                    |
-| `SkyDemon's Routes folder can't be read: see the log`                                                                                                  | see **Open log**                                                                                                                                                           |
-| `the route saved last can't be read: see the log`                                                                                                      | see **Open log**, and save the route again in SkyDemon                                                                                                                     |
-| `SkyDemonConnect's route can't be read`                                                                                                                | see **Open log**, and please report it with the log                                                                                                                        |
-| `SkyDemonConnect was updated: restart MSFS to update its plugin` (EFB: `… its EFB app as well`)                                                        | restart MSFS                                                                                                                                                               |
-| `SkyDemonConnect was updated: quit MSFS to update its plugin` (EFB: `… its EFB app as well`)                                                           | quit MSFS: the plugin is updated as it closes, and runs from its next start on                                                                                             |
-| `SkyDemonConnect was updated: see its tray to update its plugin` (EFB: `… its EFB app as well`)                                                        | do what the tray says: start SkyDemonConnect once yourself, not as administrator, with MSFS closed, or remove other users' Modify and Full control on the Community folder |
-| `No SkyDemon route on this PC yet: save one in SkyDemon on the PC` (EFB)                                                                               | save a route in SkyDemon on this PC                                                                                                                                        |
-| `Flight started: asking SkyDemonConnect for the route` (EFB)                                                                                           | nothing: it answers within about 15 seconds                                                                                                                                |
-| `Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan` (EFB)                                                | tap **Send to avionics**, or keep the flight plan                                                                                                                          |
-| `Not sent: it starts 42 NM away. Tap Send to avionics to send it anyway` (EFB)                                                                         | tap **Send to avionics**, or save the route again in SkyDemon                                                                                                              |
-| `Not sent: you left its start. Tap Send to avionics to send it anyway`, `Not sent: you have flown since. Tap Send to avionics to send it anyway` (EFB) | tap **Send to avionics**                                                                                                                                                   |
-| `Not sent (…)` (EFB)                                                                                                                                   | the reason in brackets says why; tap **Send again** once it is fixed                                                                                                       |
-| `Not created (…)`, `Not loaded (…)` (EFB)                                                                                                              | the reason in brackets says why, e.g. `the aircraft can't be read`; SkyDemonConnect's side is in **Open log**                                                              |
 
 ## Questions
 

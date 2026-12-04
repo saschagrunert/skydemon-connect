@@ -89,6 +89,8 @@ jobs:
   # The plugin's JavaScript, which runs in the sim only: its syntax and
   # unit tests, with node of the image tools/node/Containerfile pins for
   # Prettier, and, but weekly, their coverage of the package's scripts.
+  # Go of go.mod checks first that the scripts are what their fragments
+  # make, see the Makefile's test-js.
   js:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -96,6 +98,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - run: |
           # shellcheck disable=SC2016 # $(NODE_IN_IMAGE) is make's to expand
           make test-js NODE='$(NODE_IN_IMAGE)' JS_COVERAGE=1
@@ -260,7 +266,10 @@ jobs:
       # No cache, as in release: the zip is for people to run, and restoring
       # unpacks a tar that any job with the runtime token could have saved,
       # anywhere, e.g. a build/go-winres that make bundle would run.
-      - run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends msitools
+      # A mirror's hiccup is tried again rather than failing the bundle.
+      - run: |
+          sudo apt-get -o Acquire::Retries=3 update -q
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends msitools
       # Named by git describe --long of the highest v* tag, see the
       # Makefile's VERSION, e.g. SkyDemonConnect-v1.2.0-3-g1a2b3c4.zip,
       # also on a tagged commit (v1.2.0-0-g...), so that it never takes the
@@ -348,8 +357,9 @@ jobs:
       # The image's make, and Git Bash's unzip.
       - run: make golangci-lint build
       # The exe just built, started as run-exe.yml starts a release's: it
-      # flies the demo in a console and sends XGPS, see TestRealExe. From
-      # the checkout, as the exe refuses to run from a temporary folder.
+      # flies the demo in a console, then in the tray, and sends XGPS, see
+      # TestRealExe. From the checkout, as the exe refuses to run from a
+      # temporary folder.
       # go test passes when no test matches -run: a renamed test would
       # test nothing.
       - run: |
@@ -390,7 +400,8 @@ jobs:
           cache: false
       - run: make verify-tidy
 
-  # Neither this nor zizmor for a release, see workflow_call.
+  # Neither this nor zizmor for a release, see workflow_call. make typos,
+  # as locally, of the Makefile's pinned typos: Go names the platform.
   typos:
     if: github.event_name != 'schedule' && !inputs.release
     runs-on: ubuntu-latest
@@ -399,7 +410,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: crate-ci/typos@276087d9a4f06398b3e04825487805e2d7375888 # v1.52.2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make typos
 
   # The workflows and Dependabot's config, audited by zizmor for template
   # injection, credentials left in checkouts, unpinned actions, excessive
@@ -423,16 +438,16 @@ jobs:
           annotations: true
           # Pinned too: a new release's audits mustn't fail unrelated
           # changes. Bump it by hand with the action: Dependabot bumps
-          # the action only.
+          # the action only. make zizmor runs this version too.
           version: 1.33.1
 
   # The versions pinned by hand, which Dependabot doesn't bump: the
-  # Makefile's golangci-lint, shellcheck and MSFS SDK, zizmor's above and
-  # the Go toolchain of go.mod and tools/go.mod. One behind upstream's
-  # latest fails the weekly run, which GitHub tells of, unlike a warning
-  # of a green run; on demand it is a warning. A version that couldn't be
-  # read, e.g. offline, is a warning only. Not in release's dry run, which
-  # runs on demand too.
+  # Makefile's golangci-lint, shellcheck, typos and MSFS SDK, zizmor's
+  # above and the Go toolchain of go.mod and tools/go.mod. One behind
+  # upstream's latest fails the weekly run, which GitHub tells of, unlike
+  # a warning of a green run; on demand it is a warning. A version that
+  # couldn't be read, e.g. offline, is a warning only. Not in release's dry
+  # run, which runs on demand too.
   pins:
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.release
     runs-on: ubuntu-latest
@@ -469,6 +484,8 @@ jobs:
             "$(release golangci/golangci-lint)"
           check shellcheck "$(sed -n 's/^SHELLCHECK_VERSION = //p' Makefile)" \
             "$(release koalaman/shellcheck)"
+          check typos "$(sed -n 's/^TYPOS_VERSION = //p' Makefile)" \
+            "$(release crate-ci/typos)"
           check zizmor \
             "$(sed -nE '/zizmor-action@/,/version:/ s/^ +version: ([0-9.]+)$/\1/p' .github/workflows/ci.yml)" \
             "$(release zizmorcore/zizmor)"

@@ -529,8 +529,16 @@ func (s *liveSettings) openAIPItem() tray.Setting {
 				return whenText("openAIP key removed", live), nil
 			}
 
-			return whenText("openAIP key saved, "+maskKey(text)+
-				": the routes' points get openAIP's names", live), nil
+			saved := "openAIP key saved, " + maskKey(text) + ": the routes' points get " +
+				"openAIP's names"
+			// Only the routes served now name the next route: else the
+			// restart, which whenText adds, comes first.
+			if live {
+				saved += " from the next route on, unless openAIP refuses the key, which " +
+					"a balloon then tells"
+			}
+
+			return whenText(saved, live), nil
 		},
 	}
 }

@@ -12,12 +12,14 @@ const NoRouteYet = "No SkyDemon route on this PC yet"
 
 // Status is the tray's line of the route the plugins get, by its name as
 // the MFD gives it, see routeLabel, e.g. "Route: EDDP-EDAC (route 2 of
-// 3)", NoRouteYet, or why there is none, e.g. "No route: SkyDemon's
-// Routes folder not found"; "" before the folder was first looked at,
-// and while SkyDemon routes are off. It never waits: the tray asks as its
-// menu opens, which mustn't wait on a slow folder. It tells what was
-// looked up last, and has the folder looked at again in the background
-// if that was more than cacheFor ago, for the next time.
+// 3)", or "Route not served: EDDP-EDAC" while Serve doesn't serve, e.g.
+// as another program has its port; NoRouteYet, or why there is none,
+// e.g. "No route: SkyDemon's Routes folder not found"; "" before the
+// folder was first looked at, and while SkyDemon routes are off. It
+// never waits, also not for the airports, see Config.KnownAirports: the
+// tray asks as its menu opens, which mustn't wait on a slow folder. It
+// tells what was looked up last, and has the folder looked at again in
+// the background if that was more than cacheFor ago, for the next time.
 func (s *Server) Status() string {
 	if s.off {
 		return ""
@@ -44,8 +46,10 @@ func (s *Server) Status() string {
 	s.mu.Unlock()
 
 	switch {
+	case got.route != nil && !s.serving.Load():
+		return "Route not served: " + routeLabel(got.route, s.knownAirports())
 	case got.route != nil:
-		return "Route: " + routeLabel(got.route, s.airportsNow())
+		return "Route: " + routeLabel(got.route, s.knownAirports())
 	case !looked:
 		return ""
 	case got.reason != "":
@@ -53,6 +57,15 @@ func (s *Server) Status() string {
 	}
 
 	return NoRouteYet
+}
+
+// knownAirports are Config's KnownAirports now, else its Airports.
+func (s *Server) knownAirports() []position.Airport {
+	if s.known != nil {
+		return s.known()
+	}
+
+	return s.airportsNow()
 }
 
 // routeLabel is r's name as the MFD and the EFB app give it, DEP-DEST

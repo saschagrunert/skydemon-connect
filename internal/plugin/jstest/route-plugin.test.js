@@ -231,6 +231,14 @@ test("errorText: the message only", () => {
 });
 
 /**
+ * Has p ask at once in the flight it just started, see newFlight, rather
+ * than AFTER_START_MS after its start.
+ */
+function askNow(p) {
+  p.askFrom = 0;
+}
+
+/**
  * A plugin as installed, its flight started at startedAt, the requests
  * never made by themselves, with token, if given: see plugin.
  */
@@ -273,7 +281,10 @@ test("a route saved during the flight is asked about, though SkyDemonConnect was
   const { p } = await installed(AIRBORNE, 5000, net);
   const asked = [];
   p.ask = (route) => asked.push(route.name);
-  const points = [{ lat: 51, lon: 12 }];
+  const points = [
+    { lat: 51, lon: 12 },
+    { lat: 52, lon: 13 },
+  ];
 
   const route = { id: "a", name: "A", savedAt: 6000, points };
   net.fetch = () => Promise.reject(new Error("down"));
@@ -304,7 +315,10 @@ test("a route saved before the flight is offered once saved again, unchanged", a
     id: "a",
     name: "A",
     savedAt: 4000,
-    points: [{ lat: 51, lon: 12 }],
+    points: [
+      { lat: 51, lon: 12 },
+      { lat: 52, lon: 13 },
+    ],
   };
   net.fetch = () => Promise.resolve(answer(route));
   await p.pollOnce();
@@ -346,7 +360,10 @@ test("a route is saved before the flight by the time the flight started", async 
 
   const asked = [];
   p.ask = (route) => asked.push(route.name);
-  const points = [{ lat: 51, lon: 12 }];
+  const points = [
+    { lat: 51, lon: 12 },
+    { lat: 52, lon: 13 },
+  ];
   for (const [name, savedAt] of [
     ["before", 3000],
     ["during", 6000],
@@ -442,7 +459,10 @@ test("a route failed for good is told SkyDemonConnect until saved again, for the
     id: "a/1",
     name: "A",
     savedAt: 1000,
-    points: [{ lat: 51, lon: 12 }],
+    points: [
+      { lat: 51, lon: 12 },
+      { lat: 52, lon: 13 },
+    ],
   };
   let served = route;
   const failed = [];
@@ -561,7 +581,14 @@ test("the MFD says another program answering after none did, at once", async () 
   );
   net.fetch = () =>
     Promise.resolve(
-      answer({ id: "a", name: "A", points: [{ lat: 51, lon: 12 }] }),
+      answer({
+        id: "a",
+        name: "A",
+        points: [
+          { lat: 51, lon: 12 },
+          { lat: 52, lon: 13 },
+        ],
+      }),
     );
   assert.equal(await p.pollOnce(), 30000);
   assert.equal(
@@ -582,7 +609,10 @@ test("installed, the plugin takes routes only of the copy that installed it", as
     id: "a",
     name: "A",
     savedAt: 1000,
-    points: [{ lat: 51, lon: 12 }],
+    points: [
+      { lat: 51, lon: 12 },
+      { lat: 52, lon: 13 },
+    ],
   };
   // Another program's answers, with no proof or another's, are none.
   net.fetch = () => Promise.resolve(answer(route));
@@ -712,7 +742,7 @@ test("an updated SkyDemonConnect is said once, an unreadable route logged", asyn
   // too quick; one refused, run as administrator: the tray tells.
   for (const [header, want] of [
     ["updating", "quit MSFS"],
-    ["refused", "see its tray"],
+    ["refused", "see its tray menu"],
   ]) {
     const waiting = await installed(AIRBORNE, 0, net);
     net.fetch = () =>
@@ -760,9 +790,29 @@ test("an unreadable route is said once, until one can be read", async () => {
     "SkyDemonConnect's route can't be read",
   );
 
+  // JSON that isn't a route of two points or more is one too, said as
+  // such, not a fault of the poll's.
+  net.fetch = () => Promise.resolve(answer(null));
+  await p.pollOnce();
+  scope.screen.textContent = "";
+  net.fetch = () =>
+    Promise.resolve({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      text: () => Promise.resolve(JSON.stringify({ id: "x", name: "X" })),
+    });
+  assert.equal(await p.pollOnce(), 3000);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect's route can't be read",
+  );
+  assert.doesNotMatch(scope.logged.error.join("\n"), /poll:/);
+
   // Said again in the next flight.
   scope.screen.textContent = "";
   p.newFlight();
+  askNow(p);
   await p.pollOnce();
   assert.equal(
     scope.screen.textContent,
@@ -1078,7 +1128,10 @@ test("a load the pilot chose LOAD for is tried again without asking", async () =
     id: "a",
     name: "A",
     savedAt: 5,
-    points: [{ lat: 51, lon: 12 }],
+    points: [
+      { lat: 51, lon: 12 },
+      { lat: 52, lon: 13 },
+    ],
   };
   net.fetch = () => Promise.resolve(answer(route));
 
@@ -1104,7 +1157,10 @@ test("a retry at the start, the start left since, says so", async () => {
     id: "a",
     name: "A",
     savedAt: 4000,
-    points: [{ lat: 51, lon: 12 }],
+    points: [
+      { lat: 51, lon: 12 },
+      { lat: 52, lon: 13 },
+    ],
   };
   net.fetch = () => Promise.resolve(answer(route));
   p.lastId = "a";
@@ -1504,6 +1560,20 @@ test("ask: closed before its answer, the answer counts; closed alone, none", asy
   assert.deepEqual(loaded, ["a"]);
 });
 
+test("ask: a dialog without onClose ends after DIALOG_MS, its answer then none", async () => {
+  const { dialog, views } = messageDialog();
+  delete dialog.onClose;
+  const { p } = await g1000(AIRBORNE, { views, timers: [120000] });
+  const loaded = [];
+  p.load = (route) => loaded.push(route.id);
+  p.ask({ id: "a", name: "A" });
+  assert.equal(p.pending.id, "a");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.pending, null);
+  dialog.accepts[0](null, true);
+  assert.deepEqual(loaded, []);
+});
+
 test("ask: not while the G1000 asks a question of its own, asked once it is closed", async () => {
   const net = {};
   const { dialog, views } = messageDialog();
@@ -1683,6 +1753,33 @@ test("nearestFacility: a search without an answer fails, the next starts anew", 
   assert.equal(near.fac.icao, "VED    ABC  ");
   await nearestFacility(loader, p, S.Vor, T.VOR, 100, 10000);
   assert.equal(loader.starts, 3);
+});
+
+test("nearestFacility: the session's diffs add and remove what it found", async () => {
+  const near = fac("V", "ABC", 50, 7);
+  const far = fac("V", "DEF", 50, 7.001);
+  const loader = facLoader([near, far]);
+  // The sim's session tells what changed since its last search: both
+  // first, then the nearer one gone, then back.
+  const diffs = [
+    { added: [near.icao, far.icao], removed: [] },
+    { added: [], removed: [near.icao] },
+    { added: [near.icao] },
+  ];
+  loader.startNearestSearchSession = () => {
+    loader.starts++;
+    return Promise.resolve({
+      searchNearest: () => Promise.resolve(diffs.shift()),
+    });
+  };
+  const { nearestFacility } = plugin({}, {}, FRAMEWORK, null, someTimers([]));
+  const p = { lat: 50, lon: 7 };
+  const found = async () =>
+    (await nearestFacility(loader, p, S.Vor, T.VOR, 1000, 10000)).fac.icao;
+  assert.equal(await found(), near.icao);
+  assert.equal(await found(), far.icao);
+  assert.equal(await found(), near.icao);
+  assert.equal(loader.starts, 1);
 });
 
 test("nearestAirport: of letters and digits only, as the GTN's and the .pln's", async () => {
@@ -1883,6 +1980,7 @@ test("at the start, an empty plan, the G1000's own or ours is replaced without a
   assert.equal(inserted.length, 2);
   // The one the G1000 loaded by itself, e.g. the EFB's, after a restart.
   p.newFlight();
+  askNow(p);
   fms.legs.length = 0;
   fms.legs.push({ leg: { type: 1, fixIcao: "AED    EDDP " } });
   ownLoad(scope, p);
@@ -2502,6 +2600,7 @@ test("a route saved before the flight isn't loaded by itself once the aircraft h
   // A new flight, at its start, though the sim had the aircraft
   // elsewhere at first: loaded.
   g.p.newFlight();
+  askNow(g.p);
   g.p.ownLoaded = Promise.resolve();
   g.sim["PLANE LONGITUDE"] = 6;
   await g.p.pollOnce();
@@ -2807,7 +2906,15 @@ test("the flight's start by the sim's global GameState, which the framework lack
 test("a failed offer says so in plain words, once more, then to save it", async () => {
   const net = {};
   const { scope, p } = await installed(AIRBORNE, 0, net);
-  const route = { id: "o", name: "EDDP-EDDF", savedAt: 5, points: [] };
+  const route = {
+    id: "o",
+    name: "EDDP-EDDF",
+    savedAt: 5,
+    points: [
+      { lat: 51, lon: 12 },
+      { lat: 50, lon: 8 },
+    ],
+  };
   p.offer = () => {
     const e = new Error("no answer in 60 s");
     e.timedOut = true;
@@ -3479,6 +3586,53 @@ test("offer: asked by the airports of the route's name", async () => {
   assert.equal(p.lookups.size, 0);
 });
 
+test("offer: the flight left during the name's lookup asks nothing", async () => {
+  const { p } = await g1000(AIRBORNE, {});
+  const asked = [];
+  p.ask = (route) => asked.push(route.id);
+  const route = Object.assign({}, LOAD_ROUTE, { savedAt: Date.now() + 1000 });
+  for (const left of [true, false]) {
+    let found;
+    p.lookUpName = () => new Promise((resolve) => (found = resolve));
+    const offering = p.offer(route, false);
+    await new Promise((resolve) => setImmediate(resolve));
+    if (left) {
+      p.leaveFlight();
+    }
+    found(null);
+    await offering;
+    assert.deepEqual(asked, left ? [] : ["r"]);
+  }
+});
+
+test("lookUpName: one lookup per route at a time, its name kept", async () => {
+  const { p } = await g1000(AIRBORNE, {});
+  const first = p.lookUpName(LOAD_ROUTE);
+  assert.equal(p.lookUpName(LOAD_ROUTE), first);
+  assert.equal(p.lookups.size, 1);
+  assert.equal(await first, null);
+  assert.equal(p.lookups.size, 0);
+  assert.equal(p.nameOf(LOAD_ROUTE), "EDAA-EDBB");
+  // Named already: none again.
+  assert.equal(await p.lookUpName(LOAD_ROUTE), null);
+  assert.equal(p.lookups.size, 0);
+});
+
+test("named: the newest MAX_NAMES routes' names are kept", async () => {
+  const { p } = await g1000(AIRBORNE, {});
+  for (let i = 0; i < 21; i++) {
+    p.named({ id: "r" + i }, "N" + i);
+    // Named again, the first is kept as the newest.
+    if (i === 10) {
+      p.named({ id: "r0" }, "N0");
+    }
+  }
+  assert.equal(p.names.size, 20);
+  assert.equal(p.nameOf({ id: "r0", name: "file" }), "N0");
+  assert.equal(p.nameOf({ id: "r1", name: "file" }), "file");
+  assert.equal(p.nameOf({ id: "r20", name: "file" }), "N20");
+});
+
 test("between flights no route is asked for, nor loaded or asked about", async () => {
   const box = { state: 3, notify: null };
   const sdk = Object.assign({}, FRAMEWORK, {
@@ -3499,13 +3653,20 @@ test("between flights no route is asked for, nor loaded or asked about", async (
     net.asked++;
     return net.answer();
   };
-  const scope = plugin(AT_START, net, sdk);
+  const clock = { now: 1000 };
+  const scope = plugin(AT_START, net, sdk, clock);
   const p = new scope.SkyDemonConnectRoutePlugin();
   p.onInstalled();
   await settle();
   const state = (s) => {
     box.state = s;
     box.notify(s);
+  };
+  // A flight that starts asks first AFTER_START_MS after its start, as
+  // the instrument's first does.
+  const started = (s) => {
+    state(s);
+    clock.now += 8000;
   };
   state(3);
   const loaded = [];
@@ -3527,8 +3688,16 @@ test("between flights no route is asked for, nor loaded or asked about", async (
   assert.equal(await p.pollOnce(), 3000);
   assert.equal(net.asked, 0);
 
-  // An answer that comes once the flight was left again is none.
+  // A new flight asks first 8 s after its start.
   state(3);
+  assert.equal(await p.pollOnce(), 8000);
+  clock.now += 7000;
+  assert.equal(await p.pollOnce(), 1000);
+  assert.equal(net.asked, 0);
+  state(1);
+
+  // An answer that comes once the flight was left again is none.
+  started(3);
   let reply;
   net.answer = () =>
     new Promise((resolve) => {
@@ -3543,7 +3712,7 @@ test("between flights no route is asked for, nor loaded or asked about", async (
   assert.equal(p.lastId, null);
 
   // In the flight, it loads at its start.
-  state(3);
+  started(3);
   net.answer = () => Promise.resolve(answer(LOAD_ROUTE));
   await p.pollOnce();
   assert.deepEqual(loaded, ["r"]);

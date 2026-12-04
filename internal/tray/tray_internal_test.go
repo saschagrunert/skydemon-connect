@@ -162,7 +162,7 @@ func TestCommandVATSIM(t *testing.T) {
 
 	if filed != 1 || planned != 2 || imported != 1 || saved != 1 ||
 		!slices.Equal(opened, []string{`C:\x.log`}) ||
-		!slices.Equal(shown, []string{`Could not open the log C:\x.log.`}) {
+		!slices.Equal(shown, []string{`Couldn't open the log C:\x.log.`}) {
 		t.Errorf("filed %d, planned %d, imported %d, saved %d, opened %q, shown %q",
 			filed, planned, imported, saved, opened, shown)
 	}
@@ -466,7 +466,7 @@ func TestReportSaved(t *testing.T) {
 		"Saved c.pln in D:\\Plans.\n\n" + openFolderText,
 	}
 	if !slices.Equal(asked, want) || !slices.Equal(opened, []string{`C:\Plans`, `D:\Plans`}) ||
-		!slices.Equal(screen.errs, []string{`Could not open the folder D:\Plans.`}) ||
+		!slices.Equal(screen.errs, []string{`Couldn't open the folder D:\Plans.`}) ||
 		reported.modal {
 		t.Errorf("asked %q, opened %q, errors %q, modal %v", asked, opened, screen.errs,
 			reported.modal)
@@ -484,17 +484,17 @@ func TestSavedBalloon(t *testing.T) {
 
 	var (
 		shown int
-		saved atomic.Pointer[Saved]
+		saved atomic.Pointer[Balloon]
 	)
 
-	trayIcon.opts.Saved = func() *Saved { return saved.Swap(nil) }
+	trayIcon.opts.Balloons = []func() *Balloon{func() *Balloon { return saved.Swap(nil) }}
 
 	trayIcon.refresh()
 	shell.take()
 
 	// savedWith is the file saved, whose click calls show.
-	savedWith := func(show func() error) *Saved {
-		return &Saved{
+	savedWith := func(show func() error) *Balloon {
+		return &Balloon{
 			Title: "SkyDemon aircraft created",
 			Text:  "Saved D-EXXX.aircraft.",
 			Show:  show,
@@ -507,7 +507,7 @@ func TestSavedBalloon(t *testing.T) {
 		return nil
 	}))
 
-	if !trayIcon.saySaved() || trayIcon.saySaved() || shell.take() != "modify balloon" ||
+	if !trayIcon.sayNext() || trayIcon.sayNext() || shell.take() != "modify balloon" ||
 		trayIcon.nid.infoTitle != "SkyDemon aircraft created" {
 		t.Fatalf("balloon %q", trayIcon.nid.infoTitle)
 	}
@@ -521,7 +521,7 @@ func TestSavedBalloon(t *testing.T) {
 
 	// Its click fails: told in a box.
 	saved.Store(savedWith(func() error { return errNoBrowser }))
-	trayIcon.saySaved()
+	trayIcon.sayNext()
 
 	screen := fakeOf(trayIcon)
 	trayIcon.trayClick(ninBalloonUserClick)
@@ -536,8 +536,8 @@ func TestSavedBalloon(t *testing.T) {
 
 		return nil
 	}))
-	trayIcon.saySaved()
-	trayIcon.balloon(warningTitle, "Something else.", niifWarning)
+	trayIcon.sayNext()
+	trayIcon.balloon(WarningTitle, "Something else.", niifWarning)
 	trayIcon.trayClick(ninBalloonUserClick)
 
 	if shown != 1 {
@@ -1228,48 +1228,48 @@ func TestPluginInstalledBalloon(t *testing.T) {
 	}
 }
 
-// Why the routes aren't served shows once, but not while a balloon waits
-// for the icon.
-func TestRoutesProblemBalloon(t *testing.T) {
+// A balloon of Balloons waits while another waits for the icon, and
+// shows once, with a warning's icon and in the log when it warns.
+func TestBalloonsWait(t *testing.T) {
 	t.Parallel()
 
 	shell := &fakeShell{}
-	trayIcon, _ := shellTray(t, shell)
+	trayIcon, logs := shellTray(t, shell)
 
-	var problem atomic.Pointer[string]
+	var problem atomic.Pointer[Balloon]
 
-	text := "Another program uses port 49080."
-	problem.Store(&text)
+	problem.Store(&Balloon{
+		Title: RoutesProblemTitle, Text: "Another program uses port 49080.",
+		Warning: true, Show: nil,
+	})
 
-	trayIcon.opts.RoutesProblem = func() string {
-		if p := problem.Swap(nil); p != nil {
-			return *p
-		}
-
-		return ""
-	}
+	trayIcon.opts.Balloons = []func() *Balloon{func() *Balloon { return problem.Swap(nil) }}
 
 	trayIcon.refresh()
 	shell.take()
 
 	waiting := balloonText{title: problemTitle, text: "SimConnect.dll not found", flags: niifError}
 	trayIcon.pending = &waiting
-	trayIcon.sayRoutesProblem()
+	trayIcon.sayNext()
 
 	if got := shell.take(); got != "" || problem.Load() == nil {
 		t.Fatalf("a balloon waiting replaced: calls %q", got)
 	}
 
 	trayIcon.pending = nil
-	trayIcon.sayRoutesProblem()
+	trayIcon.sayNext()
 
 	title := trayIcon.nid.infoTitle
-	if got := shell.take(); got != "modify balloon" || title != routesProblemTitle ||
+	if got := shell.take(); got != "modify balloon" || title != RoutesProblemTitle ||
 		trayIcon.nid.infoFlags != niifWarning {
 		t.Fatalf("calls %q, balloon %q", got, title)
 	}
 
-	trayIcon.sayRoutesProblem()
+	if !strings.Contains(logs.String(), "tray: warning: Another program uses port 49080.") {
+		t.Errorf("warning not logged: %q", logs.String())
+	}
+
+	trayIcon.sayNext()
 
 	if got := shell.take(); got != "" {
 		t.Errorf("said twice: %q", got)
@@ -1286,26 +1286,26 @@ func TestTickOneBalloon(t *testing.T) {
 	shell := &fakeShell{}
 	trayIcon, _ := shellTray(t, shell)
 
-	// once returns text the first time it is asked, "" after.
-	once := func(text string) func() string {
+	// once returns a balloon of title the first time it is asked, nil
+	// after.
+	once := func(title string) func() *Balloon {
 		var told atomic.Bool
 
-		return func() string {
+		return func() *Balloon {
 			if told.Swap(true) {
-				return ""
+				return nil
 			}
 
-			return text
+			return &Balloon{Title: title, Text: "Something to tell.", Warning: true, Show: nil}
 		}
 	}
 
-	trayIcon.opts.Warning = once("The GTN's flight plan was made by another user.")
-	trayIcon.opts.RoutesProblem = once("Another program uses port 49080.")
+	trayIcon.opts.Balloons = []func() *Balloon{once(WarningTitle), once(RoutesProblemTitle)}
 
 	trayIcon.refresh()
 	shell.take()
 
-	for _, want := range []string{warningTitle, routesProblemTitle, ""} {
+	for _, want := range []string{WarningTitle, RoutesProblemTitle, ""} {
 		trayIcon.tick()
 
 		got, title := shell.take(), trayIcon.nid.infoTitle
@@ -1337,13 +1337,19 @@ func TestGreet(t *testing.T) {
 		auto, failed       bool
 	}{
 		{"welcome", "", welcomeTitle, false, false},
-		{"notice", "Updated to v1.1.0 (Releases).", updatesTitle, false, false},
+		{"notice", "Updated to v1.1.0 (Releases).", UpdatesTitle, false, false},
 		{"started by MSFS", "", "", true, false},
 		{"problem", "", "", false, true},
 	} {
 		greeted, _ := shellTray(t, &fakeShell{})
 		greeted.opts.Auto = tc.auto
-		greeted.opts.Notice = func() string { return tc.notice }
+		greeted.opts.Greeting = func() *Balloon {
+			if tc.notice == "" {
+				return nil
+			}
+
+			return &Balloon{Title: UpdatesTitle, Text: tc.notice, Warning: false, Show: nil}
+		}
 
 		greeted.refresh()
 
@@ -1529,33 +1535,37 @@ func TestUpdatesNotice(t *testing.T) {
 	trayIcon, _ := shellTray(t, shell)
 
 	notices := []string{"Updated to v1.1.0 (Releases).", ""}
-	trayIcon.opts.Notice = func() string {
+	trayIcon.opts.Balloons = []func() *Balloon{func() *Balloon {
 		n := notices[0]
 		notices = notices[1:]
 
-		return n
-	}
+		if n == "" {
+			return nil
+		}
+
+		return &Balloon{Title: UpdatesTitle, Text: n, Warning: false, Show: nil}
+	}}
 
 	trayIcon.refresh()
 	shell.take()
 
 	waiting := balloonText{title: problemTitle, text: "SimConnect.dll not found", flags: niifError}
 	trayIcon.pending = &waiting
-	trayIcon.sayNotice()
+	trayIcon.sayNext()
 
 	if len(notices) != 2 || *trayIcon.pending != waiting {
 		t.Fatalf("asked while a balloon waits: %q", notices)
 	}
 
 	trayIcon.pending = nil
-	trayIcon.sayNotice()
+	trayIcon.sayNext()
 
 	title := trayIcon.nid.infoTitle
-	if got := shell.take(); got != "modify balloon" || title != updatesTitle {
+	if got := shell.take(); got != "modify balloon" || title != UpdatesTitle {
 		t.Errorf("calls %q, balloon %q", got, title)
 	}
 
-	trayIcon.sayNotice()
+	trayIcon.sayNext()
 
 	if got := shell.take(); got != "" {
 		t.Errorf("said again: %q", got)
@@ -1574,7 +1584,7 @@ func TestUpdatesNotice(t *testing.T) {
 	trayIcon.command(idUpdates)
 
 	if got := trayIcon.pending; !slices.Equal(changed, []string{"releases"}) ||
-		(got != nil && got.title != updatesTitle) {
+		(got != nil && got.title != UpdatesTitle) {
 		t.Errorf("changed %q, pending %+v", changed, got)
 	}
 }
