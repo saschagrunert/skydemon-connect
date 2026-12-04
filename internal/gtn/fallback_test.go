@@ -1,37 +1,67 @@
 package gtn_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
-// simNamedFallback is simNamedPlan with the points by the sim's fixes
-// by their own positions, as the plan had them before.
-const simNamedFallback = "FPN/RI:F:EDDP,N51254E012142:F:N51300E012120:F:N51360E012180:" +
-	"F:N51420E012240:F:N51480E012300:F:N51540E012360:F:N52000E012420:F:N52060E012480:" +
-	"F:N52120E012540:F:N52150E012570:F:N52180E013000:F:N52240E013060:F:N52300E013120:" +
-	"F:N52360E013180:F:ETSH,N51461E013100"
+// ourFallback is a fallback plan as versions before wrote it.
+const ourFallback = "FPN/RI:F:EDDP,N51254E012142:F:N51300E012120"
 
-// fallbackOf is the path of the fallback plan of the Writer into dir.
-func fallbackOf(dir string) string { return filepath.Join(dir, gtn.FallbackName+".gfp") }
+const (
+	// removedLog is how the log tells of a fallback plan of ours removed.
+	removedLog = "of a version before removed, as it is no longer written"
+	// failedLog is how the log tells of one that couldn't be removed.
+	failedLog = "of a version before couldn't be removed, tried again with the next write"
+)
 
-// A plan with points by the sim's fixes gets a fallback with those by
-// their positions, the airports by their codes, written once while it
-// stays the same; one without such points removes it.
-func TestWriterFallback(t *testing.T) {
+// errNoOwner is an owner check that fails.
+var errNoOwner = errors.New("no owner")
+
+// oldFallbackOf is the path of the fallback plan versions before wrote
+// into dir.
+func oldFallbackOf(dir string) string { return filepath.Join(dir, gtn.Name+"P.gfp") }
+
+// writeOldFallback writes data as the fallback plan into dir, and returns
+// its path.
+func writeOldFallback(t *testing.T, dir, data string) string {
+	t.Helper()
+
+	path := oldFallbackOf(dir)
+
+	err := os.WriteFile(path, []byte(data), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+// warnings are all of w's warnings.
+func warnings(w *gtn.Writer) []string {
+	var all []string
+	for got := w.Warning(); got != ""; got = w.Warning() {
+		all = append(all, got)
+	}
+
+	return all
+}
+
+// A plan with points by the sim's fixes gets no fallback plan, nor the
+// tray's line one, and none there isn't logged.
+func TestWriterNoFallback(t *testing.T) {
 	t.Parallel()
 
 	dir := fplDir(t)
-	path := fallbackOf(dir)
 	l, out := testutil.Logger()
 
 	w := gtn.New(dir, l)
@@ -39,135 +69,226 @@ func TestWriterFallback(t *testing.T) {
 
 	w.SetAirports(simAirports())
 	w.SetRoute(simNamed())
-	w.SetRoute(simNamed())
 
-	written := `route: "Sim" for the GTN also as SKYDEMONP, with the sim's fixes by their ` +
-		"positions, should the GTN fail to import SKYDEMON"
-	if b, _ := os.ReadFile(path); string(b) != simNamedFallback ||
-		strings.Count(out.String(), written) != 1 {
-		t.Errorf("fallback %s\n%s", b, out.String())
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != gtn.Name+".gfp" ||
+		strings.Contains(out.String(), "P.gfp") {
+		t.Errorf("files %v: %v\n%s", entries, err, out.String())
 	}
 
-	// The user waypoints have none at the points by the sim's fixes: the
-	// GTN names those USRnnn in the fallback.
 	b, _ := os.ReadFile(waypointsOf(dir))
-	if strings.Contains(string(b), ",51.5000000,12.2") {
-		t.Errorf("user waypoints %q", b)
-	}
-
-	if got, want := w.Ready(), fmt.Sprintf("GTN: SKYDEMON (or SKYDEMONP) + %d user waypoints ready",
+	if got, want := w.Ready(), fmt.Sprintf("GTN: SKYDEMON + %d user waypoints ready",
 		strings.Count(string(b), "\r\n")); got != want {
 		t.Errorf("ready %q, want %q", got, want)
 	}
+}
 
-	w.SetRoute(leipzigHolzdorf(t))
+// Once the plan is written, a fallback plan of ours a version before
+// wrote is removed: not a file that isn't a plan as GFP writes it, nor a
+// link, nor one another user of the PC made, which is only logged, not
+// told. Each is done and logged once, over several writes.
+func TestWriterOldFallback(t *testing.T) {
+	t.Parallel()
 
-	_, err := os.Stat(path)
-	if !os.IsNotExist(err) || !strings.Contains(out.String(), "route: GTN fallback plan "+
-		path+` removed: "LeipzigHalle - Holzdorf" goes by no sim's fix`) {
-		t.Errorf("not removed: %v\n%s", err, out.String())
-	}
+	large := ourFallback + strings.Repeat(":F:N51300E012120", 64<<10/16)
 
-	if b, _ := os.ReadFile(filepath.Join(dir, gtn.Name+".gfp")); string(b) != exported {
-		t.Errorf("plan %s", b)
+	for _, tc := range []struct {
+		name    string
+		file    string
+		link    bool
+		folder  bool
+		trusted bool
+		removed bool
+	}{
+		{"ours", ourFallback, false, false, true, true},
+		{"not a plan", "FPN/RI:F:MY HOME", false, false, true, false},
+		{"a plan and more", ourFallback + "\r\n", false, false, true, false},
+		{"too large", large, false, false, true, false},
+		{"another user's", ourFallback, false, false, false, false},
+		{"link", ourFallback, true, false, true, false},
+		{"folder", "", false, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := fplDir(t)
+			path := oldFallbackOf(dir)
+
+			switch {
+			case tc.link:
+				target := filepath.Join(t.TempDir(), "plan.gfp")
+
+				err := os.WriteFile(target, []byte(tc.file), 0o600)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				err = os.Symlink(target, path)
+				if err != nil {
+					t.Skipf("no symlinks here: %v", err)
+				}
+			case tc.folder:
+				err := os.Mkdir(path, 0o700)
+				if err != nil {
+					t.Fatal(err)
+				}
+			default:
+				writeOldFallback(t, dir, tc.file)
+			}
+
+			l, out := testutil.Logger()
+
+			w := gtn.New(dir, l)
+			w.SetOwnerCheck(func(p string) (bool, error) { return tc.trusted || p != path, nil })
+			w.SetRoute(leipzigHolzdorf(t))
+			w.SetAirports(simAirports())
+			w.SetRoute(simNamed())
+			w.Close()
+
+			removed := strings.Count(out.String(), path+" "+removedLog)
+			left := strings.Count(out.String(), path+" isn't SkyDemonConnect's, left alone")
+
+			_, err := os.Lstat(path)
+			if os.IsNotExist(err) != tc.removed || removed != boolCount(tc.removed) ||
+				left != boolCount(!tc.removed) {
+				t.Errorf("removed %v\n%s", os.IsNotExist(err), out.String())
+			}
+
+			if b, err := os.ReadFile(path); !tc.removed && !tc.folder && string(b) != tc.file {
+				t.Errorf("changed %q: %v", b, err)
+			}
+
+			if got := warnings(w); len(got) != 0 {
+				t.Errorf("warnings %q", got)
+			}
+		})
 	}
 }
 
-// A plan kept for its codes at a restart with a short list of airports
-// gets the fallback of the plan kept, with the codes.
-func TestWriterFallbackKept(t *testing.T) {
+// A fallback plan of ours is removed also where the plan is kept for its
+// codes, at a restart with a short list of airports.
+func TestWriterOldFallbackKept(t *testing.T) {
 	t.Parallel()
 
 	dir := fplDir(t)
-	path := fallbackOf(dir)
 
 	w := gtn.New(dir, testutil.Log(t))
 	w.SetAirports(simAirports())
 	w.SetRoute(simNamed())
 	w.Close()
 
-	err := os.Remove(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	path := writeOldFallback(t, dir, ourFallback)
+	l, out := testutil.Logger()
 
-	again := gtn.New(dir, testutil.Log(t))
+	again := gtn.New(dir, l)
 	defer again.Close()
 
 	again.SetAirports(simAirports()[:1])
 	again.SetRoute(simNamed())
 
-	if b, _ := os.ReadFile(path); string(b) != simNamedFallback {
-		t.Errorf("fallback %s", b)
-	}
-
-	if b, _ := os.ReadFile(filepath.Join(dir, gtn.Name+".gfp")); string(b) != simNamedPlan {
-		t.Errorf("plan not kept %s", b)
+	_, err := os.Stat(path)
+	if !os.IsNotExist(err) || !strings.Contains(out.String(), "kept as SKYDEMON") ||
+		!strings.Contains(out.String(), path+" "+removedLog) {
+		t.Errorf("not removed with the plan kept: %v\n%s", err, out.String())
 	}
 }
 
-// Only a fallback plan of ours is removed: not a file that isn't a plan
-// as GFP writes it, nor a link, nor one another user of the PC made,
-// which is told; one of ours of another route is. Each is done once.
-func TestWriterFallbackOwner(t *testing.T) {
+// boolCount is 1 for true, 0 for false.
+func boolCount(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}
+
+// A fallback plan of ours stays while the plan can't be written, and is
+// removed once it is.
+func TestWriterOldFallbackAfterPlan(t *testing.T) {
 	t.Parallel()
 
-	ours := []byte("FPN/RI:F:EDDP,N51254E012142:F:N51300E012120")
+	dir := fplDir(t)
+	path := writeOldFallback(t, dir, ourFallback)
+	folder := &queue{}
+	l, out := testutil.Logger()
 
-	for _, tc := range []struct {
-		name    string
-		file    []byte
-		link    bool
-		trusted bool
-		removed bool
-	}{
-		{"ours", ours, false, true, true},
-		{"not a plan", []byte("FPN/RI:F:MY HOME"), false, true, false},
-		{"a plan and more", append(append([]byte{}, ours...), "\r\n"...), false, true, false},
-		{"another user's", ours, false, false, false},
-		{"link", ours, true, true, false},
-	} {
-		dir := fplDir(t)
-		path := fallbackOf(dir)
+	w := gtn.NewChecked(dir, folder.check, l)
+	defer w.Close()
 
-		if tc.link {
-			target := filepath.Join(t.TempDir(), "plan.gfp")
+	folder.set(errDenied)
+	w.SetRoute(leipzigHolzdorf(t))
 
-			err := os.WriteFile(target, tc.file, 0o600)
-			if err != nil {
-				t.Fatal(err)
-			}
+	_, err := os.Stat(path)
+	if err != nil || strings.Contains(out.String(), path) {
+		t.Errorf("removed without the plan: %v\n%s", err, out.String())
+	}
 
-			err = os.Symlink(target, path)
-			if err != nil {
-				t.Skipf("no symlinks here: %v", err)
-			}
-		} else {
-			err := os.WriteFile(path, tc.file, 0o600)
-			if err != nil {
-				t.Fatal(err)
-			}
+	w.SetAirports(simAirports())
+
+	_, err = os.Stat(path)
+	if !os.IsNotExist(err) || !strings.Contains(out.String(), removedLog) {
+		t.Errorf("not removed with the plan: %v\n%s", err, out.String())
+	}
+}
+
+// A fallback plan of ours is removed only in a folder found safe, and
+// with its owner known: otherwise it stays, logged once, without a
+// warning, and leaves the plan and the user waypoints ready; the next
+// write tries again.
+func TestWriterOldFallbackFails(t *testing.T) {
+	t.Parallel()
+
+	dir := fplDir(t)
+	path := writeOldFallback(t, dir, ourFallback)
+	folder := &queue{}
+	l, out := testutil.Logger()
+
+	var unknown atomic.Bool
+
+	unknown.Store(true)
+
+	w := gtn.NewChecked(dir, folder.check, l)
+	defer w.Close()
+
+	w.SetOwnerCheck(func(p string) (bool, error) {
+		if p == path && unknown.Load() {
+			return false, errNoOwner
 		}
 
-		l, out := testutil.Logger()
+		return true, nil
+	})
 
-		w := gtn.New(dir, l)
-		w.SetOwnerCheck(func(p string) (bool, error) { return tc.trusted || p != path, nil })
-		w.SetRoute(leipzigHolzdorf(t))
-		w.SetAirports(simAirports())
-		w.Close()
+	// Its owner isn't known.
+	w.SetRoute(leipzigHolzdorf(t))
+	unknown.Store(false)
 
-		left := strings.Count(out.String(), "isn't SkyDemonConnect's, left alone")
+	// The plan's check passes, the removal's fails, twice.
+	folder.set(nil, errDenied)
+	w.SetAirports(simAirports())
+	folder.set(nil, errDenied)
+	w.SetRoute(simNamed())
 
-		_, err := os.Lstat(path)
-		if os.IsNotExist(err) != tc.removed || (left == 1) == tc.removed || left > 1 {
-			t.Errorf("%s: removed %v\n%s", tc.name, os.IsNotExist(err), out.String())
-		}
+	_, err := os.Stat(path)
+	if err != nil || strings.Count(out.String(), path+" "+failedLog+": owner of") != 1 ||
+		strings.Count(out.String(), failedLog) != 1 {
+		t.Errorf("removed, or not logged once: %v\n%s", err, out.String())
+	}
 
-		if got := w.Warning(); strings.Contains(got, path+" belongs to another user") ==
-			tc.trusted {
-			t.Errorf("%s: warning %q", tc.name, got)
-		}
+	if got := w.Ready(); !strings.HasPrefix(got, "GTN: SKYDEMON + ") {
+		t.Errorf("ready %q", got)
+	}
+
+	if got := warnings(w); len(got) != 0 {
+		t.Errorf("warnings %q", got)
+	}
+
+	r := simNamed()
+	r.ID = "other"
+	w.SetRoute(r)
+
+	_, err = os.Stat(path)
+	if !os.IsNotExist(err) || strings.Count(out.String(), removedLog) != 1 {
+		t.Errorf("not tried again: %v\n%s", err, out.String())
 	}
 }
 
@@ -199,143 +320,4 @@ func (q *queue) set(errs ...error) {
 	defer q.mu.Unlock()
 
 	q.errs = errs
-}
-
-// A fallback plan that can't be written is logged and tried again, and
-// the route before's is removed, so that the pilot imports no other
-// route; the user waypoints are written all the same, and the fallback
-// of the route before again.
-func TestWriterFallbackFails(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		dir := fplDir(t)
-		path := fallbackOf(dir)
-		folder := &queue{}
-		l, out := testutil.Logger()
-
-		w := gtn.NewChecked(dir, folder.check, l)
-		defer w.Close()
-
-		w.SetAirports(simAirports())
-		w.SetRoute(simNamed())
-
-		if b, _ := os.ReadFile(path); string(b) != simNamedFallback {
-			t.Fatalf("fallback %s", b)
-		}
-
-		// The plan's check passes, the fallback's fails, the removal's
-		// passes.
-		folder.set(nil, errDenied)
-
-		other := simNamed()
-		other.ID = "other"
-		other.Points[1].Lat, other.Points[1].Fix = 51.51, nil
-		w.SetRoute(other)
-
-		_, err := os.Stat(path)
-		if !os.IsNotExist(err) || !strings.Contains(out.String(), "route: GTN fallback plan "+
-			path+` of the route before removed, as "Sim"'s couldn't be written`) ||
-			!strings.Contains(out.String(), "trying again") {
-			t.Errorf("the route before's kept: %v\n%s", err, out.String())
-		}
-
-		if b, _ := os.ReadFile(waypointsOf(dir)); !strings.HasPrefix(string(b),
-			"TESTA,SDC TESTA,51.51") {
-			t.Errorf("user waypoints %q", b)
-		}
-
-		if got := warning(w); got != "" {
-			t.Errorf("warning %q", got)
-		}
-
-		// The route before again: its fallback is written anew.
-		w.SetRoute(simNamed())
-
-		if b, _ := os.ReadFile(path); string(b) != simNamedFallback {
-			t.Errorf("the route before again: %s", b)
-		}
-
-		folder.set(nil, errDenied)
-		w.SetRoute(other)
-		time.Sleep(6 * time.Second)
-		synctest.Wait()
-
-		if b, _ := os.ReadFile(path); !strings.Contains(string(b), ":F:N51306E012120:") {
-			t.Errorf("not tried again: %s", b)
-		}
-	})
-}
-
-// A fallback plan that can be neither written nor removed is told, once,
-// as one that holds the route before, and as another user's where that
-// one made it.
-func TestWriterFallbackStale(t *testing.T) {
-	t.Parallel()
-
-	dir := fplDir(t)
-	path := fallbackOf(dir)
-
-	// A folder in its place: renaming the plan over it fails.
-	err := os.Mkdir(path, 0o700)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	l, out := testutil.Logger()
-
-	w := gtn.New(dir, l)
-	defer w.Close()
-
-	w.SetOwnerCheck(func(p string) (bool, error) { return p != path, nil })
-	w.SetAirports(simAirports())
-	w.SetRoute(simNamed())
-
-	other := simNamed()
-	other.ID = "other"
-	other.Points[1].Lat, other.Points[1].Fix = 51.51, nil
-	w.SetRoute(other)
-
-	var warnings []string
-	for got := w.Warning(); got != ""; got = w.Warning() {
-		warnings = append(warnings, got)
-	}
-
-	stale := "The GTN's fallback plan " + path + " holds an earlier route"
-	if len(warnings) != 2 || !strings.Contains(warnings[0], path+" belongs to another user") ||
-		!strings.HasPrefix(warnings[1], stale) ||
-		strings.Count(out.String(), "can't be replaced or removed") != 1 {
-		t.Errorf("warnings %q\n%s", warnings, out.String())
-	}
-
-	b, _ := os.ReadFile(waypointsOf(dir))
-	if !strings.HasPrefix(string(b), "TESTA,SDC TESTA,51.51") {
-		t.Errorf("user waypoints %q", b)
-	}
-}
-
-// A fallback plan of ours is removed only in a folder found safe:
-// otherwise it stays, and the removal is tried again.
-func TestWriterFallbackRemovalChecked(t *testing.T) {
-	t.Parallel()
-
-	dir := fplDir(t)
-	path := fallbackOf(dir)
-	folder := &queue{}
-	l, out := testutil.Logger()
-
-	w := gtn.NewChecked(dir, folder.check, l)
-	defer w.Close()
-
-	w.SetAirports(simAirports())
-	w.SetRoute(simNamed())
-
-	// The plan's check passes, the removal's fails.
-	folder.set(nil, errDenied)
-	w.SetRoute(leipzigHolzdorf(t))
-
-	if b, _ := os.ReadFile(path); string(b) != simNamedFallback ||
-		!strings.Contains(out.String(), "route: GTN fallback plan: not written as administrator") {
-		t.Errorf("removed in a folder not safe: %q\n%s", b, out.String())
-	}
 }

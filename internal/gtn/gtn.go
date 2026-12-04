@@ -157,18 +157,11 @@ type Writer struct {
 	// list of airports writes all the same.
 	written string
 	kept    bool
-	// held is the plan the file holds, written or kept, of which the
-	// fallback plan is made, see writeFallback.
-	held string
-	// fallback is the fallback plan last written, "" for none, and
-	// fallbackSet whether the file is as it says, written, removed or
-	// one not SkyDemonConnect's left alone: not before the first write.
-	fallback    string
-	fallbackSet bool
-	// staleTold is set once a fallback plan of the route before that
-	// can't be replaced nor removed was told, see dropStale, until one is
-	// written or removed.
-	staleTold bool
+	// oldFallbackDone is set once the fallback plan of a version before
+	// is gone or left alone, see removeOldFallback, and oldFallbackFailed
+	// once a failure to remove it was logged.
+	oldFallbackDone   bool
+	oldFallbackFailed bool
 	// waypoints is the file of user waypoints last written, see
 	// UserWaypoints, "" for none, and waypointsSet whether the file is as
 	// it says, written or removed: not before the first write, nor while
@@ -190,15 +183,14 @@ type Writer struct {
 	// retry is the pending retry of a failed write, nil without one, due
 	// at retryAt; retryIn is the waits for the retries in a row. retries
 	// counts the retries set, so that one stopped too late is told from
-	// the one pending. failed, failedFallback and failedWaypoints are the
-	// plan, the fallback plan and the file of user waypoints whose failure
-	// was logged, see failedWrite, to log each once.
+	// the one pending. failed and failedWaypoints are the plan and the
+	// file of user waypoints whose failure was logged, see failedWrite, to
+	// log each once.
 	retry           *time.Timer
 	retryAt         time.Time
 	retryIn         throttle.Backoff
 	retries         uint64
 	failed          string
-	failedFallback  string
 	failedWaypoints string
 	// closed: no more writes, nor retries.
 	closed bool
@@ -268,9 +260,9 @@ func (w *Writer) Warning() string {
 // Ready is what the tray tells of the GTN's files once they hold the
 // route, "" before, while a write is to be tried again, or while the
 // user waypoints wait for the points' names: e.g. "GTN: SKYDEMON + 3
-// user waypoints ready", or "GTN: SKYDEMON (or SKYDEMONP) ready" with a
-// fallback plan, see FallbackName, and without user waypoints, also
-// while a file of them not SkyDemonConnect's is left alone.
+// user waypoints ready", or "GTN: SKYDEMON ready" without user
+// waypoints, also while a file of them not SkyDemonConnect's is left
+// alone.
 //
 // It never waits, also not for a write going on: it is what the last
 // write left, see snapshot.
@@ -334,11 +326,6 @@ func (w *Writer) readyLocked() string {
 		return ""
 	}
 
-	plan := Name
-	if w.fallback != "" {
-		plan += " (or " + FallbackName + ")"
-	}
-
 	n := 0
 	if w.waypointsSet {
 		n = strings.Count(w.waypoints, waypointsNewline)
@@ -346,26 +333,26 @@ func (w *Writer) readyLocked() string {
 
 	switch n {
 	case 0:
-		return "GTN: " + plan + " ready"
+		return "GTN: " + Name + " ready"
 	case 1:
-		return "GTN: " + plan + " + 1 user waypoint ready"
+		return "GTN: " + Name + " + 1 user waypoint ready"
 	}
 
-	return fmt.Sprintf("GTN: %s + %d user waypoints ready", plan, n)
+	return fmt.Sprintf("GTN: %s + %d user waypoints ready", Name, n)
 }
 
 // holdsRoute reports whether the files hold the route, see Ready; with
-// mu held.
+// mu held: each route is written as it comes, and a failure leaves a
+// retry pending.
 func (w *Writer) holdsRoute() bool {
-	return w.route != nil && !w.closed && w.held != "" && w.retry == nil && w.fallbackSet &&
-		w.namesWait == nil
+	return w.route != nil && !w.closed && w.retry == nil && w.namesWait == nil
 }
 
-// write writes the plan, its fallback and then the user waypoints, each
-// if it changed, and settles a failure once all are as they should be.
-// The fallback and the user waypoints are left as they are while the
-// plan isn't, e.g. its folder is gone; the user waypoints are written
-// also while the fallback isn't.
+// write writes the plan and then the user waypoints, each if it changed,
+// and settles a failure once both are as they should be. Once the plan
+// is, a fallback plan of a version before is removed, see
+// removeOldFallback. The user waypoints are left as they are while the
+// plan isn't, e.g. its folder is gone.
 func (w *Writer) write() {
 	defer w.snapshot()
 
@@ -373,9 +360,9 @@ func (w *Writer) write() {
 		return
 	}
 
-	fallback := w.writeFallback()
+	w.removeOldFallback()
 
-	if w.writeWaypoints() && fallback {
+	if w.writeWaypoints() {
 		w.settled()
 	}
 }
@@ -400,10 +387,7 @@ func (w *Writer) writePlan() bool {
 	// gives the same plan as the short one. Only the user's own is kept:
 	// another user of the PC may read the route from the route server
 	// and write it with codes of their choosing, to replace it later.
-	held, keep := "", false
-	if !whole {
-		held, keep = moreCodes(path, w.route, len(idents))
-	}
+	keep := !whole && moreCodes(path, w.route, len(idents))
 
 	if keep && w.trusted != nil {
 		ok, err := w.trusted(path)
@@ -411,7 +395,7 @@ func (w *Writer) writePlan() bool {
 	}
 
 	if keep {
-		w.written, w.kept, w.held = plan, true, held
+		w.written, w.kept = plan, true
 		w.log.Printf("route: %q for the GTN kept as %s, with more airport codes than known yet",
 			w.route.Title(), Name)
 
@@ -426,7 +410,7 @@ func (w *Writer) writePlan() bool {
 		return false
 	}
 
-	w.written, w.kept, w.held = plan, false, plan
+	w.written, w.kept = plan, false
 
 	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Title(), Name, via(idents, w.route))
 
@@ -527,7 +511,7 @@ const foreignText = "The GTN's flight plan %s belongs to another user of the PC,
 // kept. A retry pending is stopped, and the next failure is logged and
 // tried again after retryAfter; a plan another user made is told again.
 func (w *Writer) settled() {
-	w.failed, w.failedFallback, w.failedWaypoints = "", "", ""
+	w.failed, w.failedWaypoints = "", ""
 	w.retryIn.Reset()
 	w.warned, w.refusedTold = false, false
 
@@ -544,22 +528,22 @@ func (w *Writer) unchanged(plan string, whole bool) bool {
 	return plan == w.written && (!w.kept || !whole)
 }
 
-// moreCodes is the plan at path, and whether it is r's with more than n
+// moreCodes reports whether the plan at path is r's with more than n
 // airport codes: GFP's without airports, with a code of letters and
 // digits before the position of some of r's aerodromes. Only a file of a
 // plan's size is read, not a link: the folder is shared with the PC's
 // other users.
-func moreCodes(path string, r *route.Route, n int) (string, bool) {
+func moreCodes(path string, r *route.Route, n int) bool {
 	b, err := fileio.ReadRegularFileAtMost(path, maxPlan)
 	if err != nil {
-		return "", false
+		return false
 	}
 
 	plan, _ := GFP(r, nil)
 	have, want := planPoints(string(b)), planPoints(plan)
 
 	if len(have) != len(want) || len(want) != len(r.Points) {
-		return "", false
+		return false
 	}
 
 	codes := 0
@@ -570,11 +554,11 @@ func moreCodes(path string, r *route.Route, n int) (string, bool) {
 		case r.Points[i].Aerodrome && codeAt(point, want[i]):
 			codes++
 		default:
-			return "", false
+			return false
 		}
 	}
 
-	return string(b), codes > n
+	return codes > n
 }
 
 // codeAt reports whether point, of a plan GFP writes, is the position

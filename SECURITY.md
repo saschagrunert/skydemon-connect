@@ -78,17 +78,17 @@ release, so please check with the latest one.
   writes there, which refuses one that is a link and keeps it from being
   swapped meanwhile, and once its new file is in the folder, which then
   can't become a link, checks that it is still none. Another user may
-  also put a `SKYDEMON.gfp` or `SKYDEMONP.gfp` of their own there first,
-  which a copy not run as administrator can't replace, and which it
-  doesn't delete, so that the GTN loads their route: the tray then warns
-  of it. A `SKYDEMON.gfp` of the same route with more airport codes,
-  which it otherwise keeps until it has the sim's airports, it keeps
-  only if you, an administrator or Windows made it. A `user.wpt` that
-  isn't its own, by its content, or that another user made, it doesn't
-  replace or delete, nor does it delete such a `SKYDEMONP.gfp`, and it
-  reads only a regular file of up to 64 KiB there, not a link. A file
-  swapped for another between that read and the write or delete could
-  still be replaced or deleted.
+  also put a `SKYDEMON.gfp` of their own there first, which a copy not
+  run as administrator can't replace, and which it doesn't delete, so
+  that the GTN loads their route: the tray then warns of it. A
+  `SKYDEMON.gfp` of the same route with more airport codes, which it
+  otherwise keeps until it has the sim's airports, it keeps only if you,
+  an administrator or Windows made it. A `user.wpt` that isn't its own,
+  by its content, or that another user made, it doesn't replace or
+  delete, nor does it delete such a `SKYDEMONP.gfp`, a plan earlier
+  versions wrote, and it reads only a regular file of up to 64 KiB
+  there, not a link. A file swapped for another between that read and
+  the write or delete could still be replaced or deleted.
 - Run as administrator, or when it can't tell whether it does, it
   changes nothing in a Community folder, not even what an install before
   left there, unless the Community folder is no link, such as a
