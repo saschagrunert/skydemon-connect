@@ -8,6 +8,7 @@
    * see facilitiesOf. A failed navaid or waypoint search leaves user
    * waypoints.
    * @param {Fms} fms
+   * @param {ServerRoute} route
    */
   async function resolve(fms, route, names) {
     const { facs, idents, named, failed } = await facilitiesOf(
@@ -29,11 +30,11 @@
       inserted: true,
     }));
 
-    const departure = legs[0].airport ? legs.shift().airport : null;
-    const destination =
-      legs.length > 0 && legs[legs.length - 1].airport
-        ? legs.pop().airport
-        : null;
+    const first = legs[0].airport ? legs.shift() : undefined;
+    const departure = first ? first.airport : null;
+    const last =
+      legs.length > 0 && legs[legs.length - 1].airport ? legs.pop() : undefined;
+    const destination = last ? last.airport : null;
 
     return { departure, destination, legs, failed };
   }
@@ -54,6 +55,49 @@
    */
   function userIcao(scope, user) {
     return "U" + USER_REGION + scope.padEnd(4) + user.padEnd(5);
+  }
+
+  // Whether createFromLatLon takes an IcaoValue: null until tried. SDK
+  // 2.0.5 has ICAO.value, but its createFromLatLon takes a string only.
+  /** @type {boolean | null} */
+  let valueUsers = null;
+
+  /**
+   * The temporary user facility of user in scope at lat, lon: made of
+   * userIcao as an IcaoValue where the framework makes them, see
+   * icaoValueOf, else of its string, which newer frameworks deprecate.
+   * One whose createFromLatLon throws on a value, or makes a facility of
+   * another ICAO of it, takes the string from then on.
+   */
+  function userFacility(scope, user, lat, lon) {
+    const U = sdk.UserFacilityUtils;
+    if (
+      valueUsers !== false &&
+      sdk.ICAO &&
+      typeof sdk.ICAO.value === "function"
+    ) {
+      try {
+        const fac = U.createFromLatLon(
+          sdk.ICAO.value("U", USER_REGION, scope, user),
+          lat,
+          lon,
+          true,
+        );
+        const made = icaoValueOf(fac);
+        if (made && made.ident === user && made.airport === scope) {
+          valueUsers = true;
+          return fac;
+        }
+        valueUsers = false;
+      } catch (e) {
+        valueUsers = false;
+        console.log(
+          "[SkyDemonConnect] user waypoints by their ICAO strings: " +
+            errorText(e),
+        );
+      }
+    }
+    return U.createFromLatLon(userIcao(scope, user), lat, lon, true);
   }
 
   /**
@@ -136,12 +180,7 @@
             : free(p.user.slice(0, -2));
           taken.add(p.user);
         }
-        p.userFac = sdk.UserFacilityUtils.createFromLatLon(
-          userIcao(scope, p.user),
-          p.lat,
-          p.lon,
-          true,
-        );
+        p.userFac = userFacility(scope, p.user, p.lat, p.lon);
         return p.userFac;
       });
   }
@@ -158,7 +197,7 @@
   function keepUsers(fms, users, scope) {
     const keep = directToIcaos(fms);
     for (const fac of users) {
-      keep.add(fac.icao);
+      keep.add(icaoOf(fac));
     }
     const ours = new Map(loadedUsers);
     const repo =
@@ -168,8 +207,9 @@
     if (repo && typeof repo.forEach === "function") {
       repo.forEach(
         (fac) => {
-          if (fac.icao.substring(1, 7) === USER_REGION + scope.padEnd(4)) {
-            ours.set(fac.icao, fac);
+          const icao = icaoOf(fac);
+          if (icao.substring(1, 7) === USER_REGION + scope.padEnd(4)) {
+            ours.set(icao, fac);
           }
         },
         [sdk.FacilityType.USR],
@@ -182,7 +222,7 @@
     }
     loadedUsers.clear();
     for (const fac of users) {
-      loadedUsers.set(fac.icao, fac);
+      loadedUsers.set(icaoOf(fac), fac);
     }
     // One kept only for the Direct-To is still ours to remove with a
     // later load, also where the repository can't be gone through.
@@ -212,7 +252,7 @@
   /** Notes users for the next load to remove, unless it reuses them. */
   function noteUsers(users) {
     for (const fac of users) {
-      loadedUsers.set(fac.icao, fac);
+      loadedUsers.set(icaoOf(fac), fac);
     }
   }
 

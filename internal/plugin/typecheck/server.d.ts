@@ -1,0 +1,134 @@
+// The JSON SkyDemonConnect's route server sends the plugin's scripts, and
+// takes from the EFB app, as its Go types make it: see internal/route,
+// internal/aircraft and internal/routeserver. TestServerTypes checks
+// each interface's keys against the json tags of its Go type, a key
+// optional where it is omitempty. A Go slice without omitempty may be
+// nil, which is null in JSON; a pointer too.
+
+// route.Route: the route last saved in SkyDemon, see routeOf.
+interface ServerRoute {
+  id: string;
+  name: string;
+  routeNumber: number;
+  routeCount: number;
+  follows: string;
+  // Never null: the server serves no route without points.
+  points: ServerPoint[];
+  savedAt: number;
+  levelFt: number;
+  flightLevel: boolean;
+  vfr: boolean;
+  aircraft: ServerAircraft;
+  cruiseProfile: string;
+  loads: ServerLoad[] | null;
+  fuelUnit: string;
+  fuelUnitAssumed: boolean;
+  performance: ServerPerformance | null;
+  profile: ServerProfile | null;
+}
+
+// route.Point: a point of the route.
+interface ServerPoint {
+  lat: number;
+  lon: number;
+  levelFt: number;
+  flightLevel: boolean;
+  levelAtEnd: boolean;
+  aerodrome: boolean;
+  type: string;
+  name?: string;
+  ident?: string;
+  nameFrom?: string;
+}
+
+// route.Aircraft: the aircraft the route is planned for.
+interface ServerAircraft {
+  name: string;
+  registration: string;
+  type: string;
+}
+
+// route.Load: what a loading point of the route holds.
+interface ServerLoad {
+  name: string;
+  fuel: boolean;
+  amount: number;
+}
+
+// route.CruiseEntry: one level of a cruise profile.
+interface ServerCruiseEntry {
+  levelFt: number;
+  kt: number;
+  burn: number;
+}
+
+// route.Performance: the aircraft's performance the route is planned
+// with.
+interface ServerPerformance {
+  cruise: string;
+  trueAirspeed: boolean;
+  entries: ServerCruiseEntry[] | null;
+  climbFpm: number;
+  climbFpmCeiling: number;
+  climbKias: number;
+  climbBurn: number;
+  climbBurnCeiling: number;
+  descentFpm: number;
+  descentKias: number;
+  descentBurn: number;
+  ceilingFt: number;
+  taxiFuel: number;
+}
+
+// route.Profile: the aircraft's masses and fuel, to check the sim's
+// aircraft against.
+interface ServerProfile {
+  emptyKg: number;
+  maxKg: number;
+  envelopeMaxKg: number;
+  fuelCapacity: number;
+  fuelUnusable: number;
+  fuelKgPerL: number;
+}
+
+// aircraft.Sim: the sim's aircraft as the EFB app sends it to /aircraft.
+interface SimAircraft {
+  title: string;
+  atcId: string;
+  atcModel: string;
+  emptyLbs: number;
+  maxGrossLbs: number;
+  engineType: number;
+  fuelLbsPerGal: number;
+  unusableGal: number;
+  tanks: SimTank[];
+  stations: SimStation[];
+  climbKt: number;
+  cruiseKt: number;
+  cruiseAltFt: number;
+  fuelFlowPph: number;
+}
+
+// aircraft.SimTank: a fuel tank, with its capacity in US gallons.
+interface SimTank {
+  name: string;
+  gal: number;
+}
+
+// aircraft.SimStation: a payload station, with its weight now.
+interface SimStation {
+  name: string;
+  lbs: number;
+}
+
+// aircraft.Result: /aircraft's answer, the SkyDemon aircraft made.
+interface AircraftResult {
+  file: string;
+  folder: string;
+  skydemonFolder: string;
+  fromSim: string[] | null;
+  fromSimBrief: string[] | null;
+  defaults: string[] | null;
+  handbook: string[] | null;
+  simBrief: string;
+}

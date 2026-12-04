@@ -33,17 +33,19 @@ release, so please check with the latest one.
   changed since, which it tells by its own record in
   `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. See
   [Importing from SimBrief](docs/routes.md#importing-from-simbrief).
-- When you tap **Create SkyDemon aircraft** in the EFB app, it
-  writes a new file into `SkyDemonConnect\Aircraft` in Documents, never
-  over one, nor when either folder is a link, such as a junction, checked
-  before the write. With a SimBrief user set up, it sends your SimBrief
+- When you tap **Create SkyDemon aircraft** in the EFB app, it writes a
+  new file into `SkyDemonConnect\Aircraft` in Documents, never over one,
+  nor when either folder is a link, such as a junction, checked before
+  the write, and held open while it writes, so that neither is swapped
+  for one meanwhile. With a SimBrief user set up, it sends your SimBrief
   username or pilot ID to SimBrief, as the import does, to fetch your
   latest plan for its aircraft's equipment; the aircraft itself goes
   nowhere. Any MSFS package can ask as the EFB app does: one aircraft is
   made at a time, one every 2 seconds and 30 an hour at most. Its answer
   names the folders relative to Documents, e.g.
-  `Documents\SkyDemonConnect\Aircraft`, also in an error, not by a full
-  path, which holds your user name. See
+  `Documents\SkyDemonConnect\Aircraft`, also in an error, and
+  `simbrief-user.txt` by its name, not by a full path, which holds your
+  user name. See
   [Create SkyDemon aircraft](docs/routes.md#create-skydemon-aircraft).
 - It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
   with `-auto` alone, and installs its package in MSFS 2024's Community
@@ -74,36 +76,50 @@ release, so please check with the latest one.
   folders made in `%PROGRAMDATA%`, isn't counted, but it is enough to
   make an empty folder a link: so it also holds the folder open while it
   writes there, which refuses one that is a link and keeps it from being
-  swapped meanwhile. Another user may
+  swapped meanwhile, and once its new file is in the folder, which then
+  can't become a link, checks that it is still none. Another user may
   also put a `SKYDEMON.gfp` or `SKYDEMONP.gfp` of their own there first,
   which a copy not run as administrator can't replace, and which it
   doesn't delete, so that the GTN loads their route: the tray then warns
-  of it. A `user.wpt` that isn't its own, by its content, or that another
-  user made, it doesn't replace or delete, nor does it delete such a
-  `SKYDEMONP.gfp`, and it reads only a regular file of up to 128 KiB
-  there, not a link. A
-  file swapped for another between that read and the write or delete
-  could still be replaced or deleted.
+  of it. A `SKYDEMON.gfp` of the same route with more airport codes,
+  which it otherwise keeps until it has the sim's airports, it keeps
+  only if you, an administrator or Windows made it. A `user.wpt` that
+  isn't its own, by its content, or that another user made, it doesn't
+  replace or delete, nor does it delete such a `SKYDEMONP.gfp`, and it
+  reads only a regular file of up to 128 KiB there, not a link. A file
+  swapped for another between that read and the write or delete could
+  still be replaced or deleted.
 - Run as administrator, or when it can't tell whether it does, it
-  installs or replaces its package in a Community folder only if,
-  checked before each change, no folder below the Community folder on
-  the way is a link, such as a junction, and no other user may replace
-  or delete any of them, or what is in them, by their owner or their
-  permissions. Other users of the PC may modify a Community folder they
+  changes nothing in a Community folder, not even what an install before
+  left there, unless the Community folder is no link, such as a
+  junction, no other user may replace or delete it, or what is in it, by
+  its owner or its permissions, and no folder above it is a link or one
+  others may move, or move what is in it, as `D:\Games` inheriting
+  "Authenticated Users: Modify" lets them. It holds the Community folder
+  open meanwhile. It installs or replaces its package only if, checked
+  before each change, no folder below the Community folder on the way is
+  a link, and no other user may replace or delete any of them, or what
+  is in them. Other users of the PC may modify a Community folder they
   share, e.g. one directly under `D:\`, which the folders made in it
   inherit, and could otherwise lead the install elsewhere: a copy run as
   administrator then leaves the package as it is, and says so in a
-  balloon and in its tray menu: a copy you start yourself updates it.
-  The Community folder itself may be a link, e.g. to another drive.
-  Each file is written as a new one, never through a file or link
-  already there, and it reads at
-  most 64 KiB of a package's manifest or stamp. A user who may only add
-  files or folders to one of them could still put a link there of a name
-  it is about to make, between that check and the change.
+  balloon and in its tray menu: a copy you start yourself updates it,
+  also in a Community folder that is a link, e.g. to another drive. Each
+  file is written as a new one, never through a file or link already
+  there, in a folder held open and checked again once the file is in it,
+  as is each folder it makes, and the Community folder, once something
+  is in it, which then can't become a link; it removes a package's
+  manifest with its folder held, and removes and reads files through the
+  Community folder only, never through a link out of it, e.g. to a named
+  pipe or a share, and reads at most 64 KiB of a package's manifest or
+  stamp. A user who may only add files or folders to one of them could
+  still put a link there of a name it is about to make, between that
+  check and the change.
 - Run as administrator, it loads `SimConnect.dll` only if no other user
-  of the PC may change it or its folder, e.g. by an access inherited from
-  `C:\`. Should other users be able to change the exe or its folder, e.g.
-  to put an exe of their own there for MSFS run as administrator to
+  of the PC may change it or its folder, e.g. by an access inherited
+  from `C:\`. Should other users be able to change the exe or its
+  folder, or move a folder above it, or should one on the way be a link,
+  e.g. to put an exe of their own there for MSFS run as administrator to
   start, a copy run as administrator also turns its updates off for that
   run, writes its log only to `%LOCALAPPDATA%\SkyDemonConnect`, not
   through a link they could put next to the exe, and says so; **Start
@@ -248,7 +264,11 @@ through a folder in the exe's that is a link.
   push, or from `main`. The next stable key's private half isn't in
   GitHub: the maintainer keeps it offline, to sign with should the
   stable key leak or be lost. A build of main signed with the unstable
-  key is never installed on the Releases channel.
+  key is never installed on the Releases channel. Such access can keep
+  users on an older signed release, though, by marking it the latest or
+  deleting the newer ones: the Releases channel takes the release GitHub
+  calls the latest, and installs it only if it is newer, so that nobody
+  is moved back to an older version.
 - **What it doesn't check**: the exe itself has no Authenticode
   signature, so the update doesn't check one with Windows'
   `WinVerifyTrust`. The build provenance that

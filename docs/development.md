@@ -191,15 +191,25 @@ own, are left out (`.prettierignore`, `eslint.config.mjs`). Should
 `make typecheck-js` runs tsc, with `checkJs`, on the two scripts, against
 the typings Working Title publishes on npm of the avionics framework the
 sim ships (`@microsoft/msfs-sdk`, `-garminsdk`, `-wtg3x` for the G3X
-Touch and `-efb-api`), which `tools/js` pins:
+Touch, `-wtg3000-gtc` and `-wtg3000-common` for the G3000's GTC, and
+`-efb-api`), which `tools/js` pins:
 `internal/plugin/typecheck/msfs.d.ts` declares the globals the scripts
 read as those packages' and the few types their JSDoc names, e.g. the
-`FacilityLoader` and `Fms` that functions take. It catches a member of the
-framework renamed or gone, a call with too few arguments or one of the
-wrong kind, e.g. a flight phase where `setUserConstraintAdvanced` wants an
-altitude restriction, but not two numbers swapped, nor anything of a
-value the scripts take untyped, e.g. the plugin's binder. `strict` is off:
-the scripts' own values stay as loosely typed as JavaScript has them. The
+`FacilityLoader` and `Fms` that functions take, and the G3000's and the
+G3X Touch's plugin binders, which `avionicsOf` types its reads by.
+`internal/plugin/typecheck/server.d.ts` types the JSON of the route
+server, e.g. `ServerRoute`, which the functions that take a route name in
+their JSDoc; `TestServerTypes` checks its keys against the Go types' json
+tags. It catches a member of the framework renamed or gone, a call with
+too few arguments or one of the wrong kind, e.g. a flight phase where
+`setUserConstraintAdvanced` wants an altitude restriction, a key of the
+server's JSON misspelled, and a value that may be null used as if it
+weren't (`strictNullChecks`), but not two numbers swapped, nor anything
+of the G1000's binder, which has no typings. The rest of `strict` is off,
+`noImplicitAny` too: it would need a type for each of the scripts' some
+700 parameters, so values the JSDoc doesn't name stay as loosely typed as
+JavaScript has them. Type a function that other fragments call, and a
+field set outside a constructor, as `this.x = null` is typed null. The
 packages may lag the sim by a release; a Dependabot bump that fails it
 tells of a change in the framework the scripts call.
 

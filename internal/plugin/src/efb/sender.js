@@ -1,4 +1,11 @@
   /**
+   * The newest route as the page shows it: its legs, see legsOf, and its
+   * fuel and payload as they would go into the aircraft, see
+   * safeLoadPlan.
+   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan> }} RouteDetails
+   */
+
+  /**
    * Asks SkyDemonConnect for routes, sends them to the avionics and loads
    * their fuel and payload. What it knows is for the app's page.
    */
@@ -14,6 +21,7 @@
       // sent: whether the newest route went to the avionics.
       this.sent = sdk.Subject.create(false);
       // details: the newest route as the page shows it, null without.
+      /** @type {Subject<RouteDetails | null>} */
       this.details = sdk.Subject.create(null);
       this.canLoad = sdk.Subject.create(false);
       // loader loads the fuel and payload, and says how it went in
@@ -39,11 +47,13 @@
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
       );
+      /** @type {Subject<Live | null>} */
       this.live = sdk.Subject.create(null);
       this.times = sdk.Subject.create(this.tracker.times);
       this.tracking = false;
       this.timesShown = "";
       // route is the newest route, lastId the one last sent or offered.
+      /** @type {ServerRoute | null} */
       this.route = null;
       this.lastId = null;
       // sentId is the route last sent to the avionics, and pending the
@@ -108,6 +118,7 @@
       // shown is the answer the details are of, shownLoads its loads.
       // showAgainAt, if not 0, is when the same answer is shown again, as
       // its lookup failed.
+      /** @type {string | null} */
       this.shown = "";
       this.showAgainAt = 0;
       this.shownLoads = "[]";

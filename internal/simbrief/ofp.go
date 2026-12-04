@@ -336,7 +336,12 @@ var (
 	errAnswer   = errors.New("SimBrief's answer isn't a flight plan")
 	errPosition = errors.New("no valid position")
 	errLevel    = errors.New("no cruise altitude")
+	errTooLong  = fmt.Errorf("a navlog of more than %d fixes", maxFixes)
 )
+
+// maxFixes bounds an OFP's navlog: more than a long-haul flight's, and a
+// route of far more points than SkyDemon, or the route server, takes.
+const maxFixes = 1000
 
 // decodeOFP is the plan of an OFP's JSON, body: an error for a refusal,
 // as SimBrief words it, for an answer that isn't an OFP, and for one
@@ -413,8 +418,12 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 
 // fixesOf are the points of the navlog's fixes but the pseudo ones and
 // the origin and the destination, and the highest altitude of them, 0
-// for none.
+// for none: of at most maxFixes fixes.
 func fixesOf(navlog []apiFix, origin, destination string) ([]Point, int, error) {
+	if len(navlog) > maxFixes {
+		return nil, 0, fmt.Errorf("%w: %w", errAnswer, errTooLong)
+	}
+
 	var (
 		out     []Point
 		highest int

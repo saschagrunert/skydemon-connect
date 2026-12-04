@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -47,23 +48,32 @@ func (p *Profile) FileBase() string {
 // never over a file, also one made meanwhile, but as "base 2", "base 3"
 // and so on, the first free one. A folder below root that is a link, or
 // on Windows a junction, isn't saved into, nor made a folder in: a
-// program could point it anywhere.
+// program could point it anywhere. Each is held meanwhile, see
+// fileio.Hold, so that none is swapped for one.
 func Save(root, rel, base string, data []byte) (string, error) {
-	dir, err := makeFolders(root, rel)
+	dir, release, err := holdFolders(root, rel)
 	if err != nil {
 		return "", err
 	}
 
+	defer release()
+
 	// Written once, for each name tried.
-	f, err := fileio.NewTemp(filepath.Join(dir, base+Ext), data)
+	f, err := fileio.NewTemp(filepath.Join(dir.Path(), base+Ext), data)
 	if err != nil {
 		return "", fmt.Errorf("save %s: %w", base+Ext, err)
 	}
 
 	defer f.Remove()
 
+	// With the new file in it, the folder can't be made a link any more.
+	err = dir.Still()
+	if err != nil {
+		return "", fmt.Errorf("save %s: %w", base+Ext, err)
+	}
+
 	for name := range fileio.Numbered(base, Ext) {
-		err := f.PlaceAt(filepath.Join(dir, name))
+		err := f.PlaceAt(filepath.Join(dir.Path(), name))
 
 		switch {
 		case errors.Is(err, fs.ErrExist):
@@ -75,16 +85,31 @@ func Save(root, rel, base string, data []byte) (string, error) {
 		return name, nil
 	}
 
-	return "", fmt.Errorf("%w for %s: delete old ones in %s", fileio.ErrNoFreeName, base, dir)
+	return "", fmt.Errorf(
+		"%w for %s: delete old ones in %s",
+		fileio.ErrNoFreeName,
+		base,
+		dir.Path(),
+	)
 }
 
-// makeFolders makes the folders of rel, a local path, below root, the
-// first in root, each in the one before, and returns the last: an error
-// for one that is no folder itself, see isFolder, which nothing is made
-// in.
-func makeFolders(root, rel string) (string, error) {
+// holdFolders makes the folders of rel, a local path, below root, the
+// first in root, each in the one before, and holds each, see
+// fileio.Hold, until release is called; it returns the last: an error
+// for one that is no folder itself, e.g. a link, or on Windows a
+// junction, which nothing is made in. Each is checked again once the next
+// is in it, see fileio.Held.Still.
+func holdFolders(root, rel string) (*fileio.Held, func(), error) {
 	if !filepath.IsLocal(rel) {
-		return "", fmt.Errorf("%s: %w", rel, errNotLocal)
+		return nil, nil, fmt.Errorf("%s: %w", rel, errNotLocal)
+	}
+
+	var held []*fileio.Held
+
+	release := func() {
+		for _, h := range slices.Backward(held) {
+			h.Release()
+		}
 	}
 
 	dir := filepath.Clean(root)
@@ -94,30 +119,38 @@ func makeFolders(root, rel string) (string, error) {
 
 		err := os.Mkdir(dir, fileio.DirMode)
 		if err != nil && !errors.Is(err, fs.ErrExist) {
-			return "", fmt.Errorf("make %s: %w", dir, err)
+			release()
+
+			return nil, nil, fmt.Errorf("make %s: %w", dir, err)
 		}
 
-		err = isFolder(dir)
+		h, err := fileio.Hold(dir)
 		if err != nil {
-			return "", err
+			release()
+
+			if errors.Is(err, fileio.ErrNotDir) {
+				return nil, nil, fmt.Errorf("%s %w itself, e.g. a link: not saved into it", dir,
+					fileio.ErrNotDir)
+			}
+
+			return nil, nil, fmt.Errorf("%s: %w", dir, err)
 		}
+
+		// The folder before, held empty, may have been made a junction
+		// before this one was in it, which leads this one elsewhere; with
+		// it in it, it can't be one any more.
+		if len(held) > 0 {
+			err = held[len(held)-1].Still()
+			if err != nil {
+				h.Release()
+				release()
+
+				return nil, nil, fmt.Errorf("%w itself, e.g. a link: not saved into it", err)
+			}
+		}
+
+		held = append(held, h)
 	}
 
-	return dir, nil
-}
-
-// isFolder is an error unless dir is a folder itself: a link, which
-// Lstat doesn't follow, or a junction, which Go has as irregular on
-// Windows, is none.
-func isFolder(dir string) error {
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return fmt.Errorf("%s: %w", dir, err)
-	}
-
-	if !info.IsDir() {
-		return fmt.Errorf("%s %w itself, e.g. a link: not saved into it", dir, fileio.ErrNotDir)
-	}
-
-	return nil
+	return held[len(held)-1], release, nil
 }

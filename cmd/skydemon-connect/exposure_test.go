@@ -27,37 +27,72 @@ func othersOf(users map[string][]string, failing ...string) func(string) ([]stri
 	}
 }
 
-// Who else may change the exe, or its folder, is named by each; one that
-// can't be told counts too; without the exe's path, none.
+// accessOf is the access of others, of the exe and its folder, above,
+// of the folders above, and the links in links, see othersOf.
+func accessOf(others, above func(string) ([]string, error), links ...string) access {
+	return access{
+		change: others, move: above,
+		linked: func(p string) (bool, error) { return slices.Contains(links, p), nil },
+	}
+}
+
+// Who else may change the exe, or its folder, or move a folder above, is
+// named by each, and a link on the way; one that can't be told counts
+// too; without the exe's path, none.
 func TestExposure(t *testing.T) {
 	t.Parallel()
 
 	dir := filepath.Join(t.TempDir(), "SkyDemonConnect")
 	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	parent := filepath.Dir(dir)
+	root := filepath.VolumeName(dir) + string(filepath.Separator)
 	users := "S-1-5-11 (NT AUTHORITY\\Authenticated Users)"
+	none := othersOf(nil)
 
 	for _, tc := range []struct {
-		name   string
-		exe    string
-		others func(string) ([]string, error)
-		want   string
+		name string
+		exe  string
+		a    access
+		want string
 	}{
-		{"none", exe, othersOf(nil), ""},
-		{"the folder", exe, othersOf(map[string][]string{dir: {users}}), dir + ": " + users},
+		{"none", exe, accessOf(none, none), ""},
+		{"the folder", exe, accessOf(othersOf(map[string][]string{dir: {users}}), none), dir + ": " + users},
 		{
 			"both", exe,
-			othersOf(map[string][]string{dir: {users}, exe: {"owner S-1-5-21-1-2-3-1001", users}}),
+			accessOf(othersOf(map[string][]string{dir: {users}, exe: {"owner S-1-5-21-1-2-3-1001", users}}), none),
 			dir + ": " + users + "; " + exe + ": owner S-1-5-21-1-2-3-1001, " + users,
 		},
-		{"unknown", exe, othersOf(nil, exe), exe + ": can't tell (" + errACL.Error() + ")"},
-		{"no path", "SkyDemonConnect.exe", othersOf(nil, "SkyDemonConnect.exe", "."), ""},
+		{"unknown", exe, accessOf(othersOf(nil, exe), none), exe + ": can't tell (" + errACL.Error() + ")"},
+		{"a folder above", exe, accessOf(none, othersOf(map[string][]string{parent: {users}})), parent + ": " + users},
+		{"the root", exe, accessOf(none, othersOf(map[string][]string{root: {users}})), root + ": " + users},
+		{"above unknown", exe, accessOf(none, othersOf(nil, parent)), parent + ": can't tell (" + errACL.Error() + ")"},
+		{"a link on the way", exe, accessOf(none, none, parent), parent + ": a link"},
+		{"the folder a link", exe, accessOf(none, none, dir), dir + ": a link"},
+		{"no path", "SkyDemonConnect.exe", accessOf(othersOf(nil, "SkyDemonConnect.exe", "."), none), ""},
 	} {
-		if got := exposure(tc.exe, tc.others); got != tc.want {
+		if got := exposure(tc.exe, tc.a); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
 
-	exposed := othersOf(map[string][]string{dir: {users}})
+	linkFails := access{
+		change: none, move: none,
+		linked: func(p string) (bool, error) {
+			if p == parent {
+				return false, errACL
+			}
+
+			return false, nil
+		},
+	}
+	if got, want := exposure(
+		exe,
+		linkFails,
+	), parent+": can't tell ("+errACL.Error()+")"; got != want {
+		t.Errorf("link unknown: %q, want %q", got, want)
+	}
+
+	exposed := accessOf(othersOf(map[string][]string{dir: {users}}), none)
 
 	for _, tc := range []struct {
 		name     string

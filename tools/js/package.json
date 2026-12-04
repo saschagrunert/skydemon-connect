@@ -7,6 +7,8 @@
     "@microsoft/msfs-garminsdk": "2.3.4",
     "@microsoft/msfs-sdk": "2.3.3",
     "@microsoft/msfs-types": "1.14.6",
+    "@microsoft/msfs-wtg3000-common": "2.2.8",
+    "@microsoft/msfs-wtg3000-gtc": "2.2.8",
     "@microsoft/msfs-wtg3x": "2.2.8",
     "eslint": "10.15.0",
     "prettier": "3.10.1",

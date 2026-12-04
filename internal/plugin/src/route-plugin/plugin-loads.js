@@ -2,6 +2,8 @@
      * Loads route once the loads before it are done, failed or not, and
      * the G1000 with them. unasked: without having asked, as the aircraft
      * is at its start.
+     * @param {ServerRoute} route
+     * @param {boolean} [unasked]
      */
     load(route, unasked) {
       const flight = this.flight;
@@ -15,6 +17,7 @@
      * Asks for route again at the next poll, once for each time it was
      * saved, e.g. as the FMS wasn't ready, and returns whether it will.
      * Not after a newer route.
+     * @param {ServerRoute} route
      */
     again(route) {
       const key = saveOf(route).key;
@@ -32,6 +35,9 @@
      * LOAD; after that, saving it in SkyDemon again, even unchanged,
      * tries anew. A route replaced meanwhile by a newer one is only said
      * to have failed.
+     * @param {ServerRoute} route
+     * @param {string} text
+     * @param {boolean} [confirmed]
      */
     failed(route, text, confirmed) {
       if (this.lastId !== null && this.lastId !== route.id) {
@@ -53,6 +59,8 @@
      * started since ends it at its next step, quietly. It prepares the
      * load, see prepareLoad, hands it to the G1000, see handOff, and
      * finishes it, see finishLoad.
+     * @param {ServerRoute} route
+     * @param {boolean} [unasked]
      */
     async loadNow(route, unasked, flight = this.flight) {
       // name is the route's as known by now; left is what a load handed
@@ -199,6 +207,7 @@
       // no longer counts, and fails, and v2's route loader, run.loader,
       // is cancelled where it can be, see cancelLoad, so that it doesn't
       // replace the flight plan minutes later.
+      /** @type {LoadRun} */
       const run = { late: false, taken: false, loader: null };
       if (this.run) {
         this.run.taken = true;
@@ -282,6 +291,7 @@
     /**
      * Says that route loaded, by name, as resolve made plan, and what it
      * was loaded without, see loadNow; unasked: without having asked.
+     * @param {ServerRoute} route
      */
     sayLoaded(route, name, plan, without, unasked) {
       // A navaid search the sim didn't answer, e.g. still loading its

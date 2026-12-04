@@ -1140,6 +1140,7 @@ func TestInstallingCheck(t *testing.T) {
 				return p == tc.linked, nil
 			},
 			Others: func(p string) ([]string, error) { return othersIf(p == tc.untrusted), nil },
+			Above:  noOthers,
 		}}
 
 		err := inst.check(tc.dir)
@@ -1172,6 +1173,7 @@ func TestInstallRefusedAsAdmin(t *testing.T) {
 	refusing := &Owners{
 		Linked: func(string) (bool, error) { return false, nil },
 		Others: func(string) ([]string, error) { return othersIf(true), nil },
+		Above:  noOthers,
 	}
 
 	for _, update := range []bool{false, true} {
@@ -1203,6 +1205,9 @@ func TestInstallRefusedAsAdmin(t *testing.T) {
 	}
 }
 
+// noOthers tells of no others who may change, or move, a folder.
+func noOthers(string) ([]string, error) { return nil, nil }
+
 // othersIf are others who may change a folder, if is: Authenticated
 // Users; none else.
 func othersIf(is bool) []string {
@@ -1225,7 +1230,8 @@ func TestInstallRefusesLink(t *testing.T) {
 		Linked: func(p string) (bool, error) {
 			return filepath.Base(p) == "html_ui", nil
 		},
-		Others: func(string) ([]string, error) { return nil, nil },
+		Others: noOthers,
+		Above:  noOthers,
 	}
 
 	r := Install([]string{user}, "v1.0.0", testToken, true, owners)
@@ -1303,7 +1309,8 @@ func TestMkdirAllStopsAtLink(t *testing.T) {
 
 			return err == nil && info.Mode()&fs.ModeSymlink != 0, err
 		},
-		Others: func(string) ([]string, error) { return nil, nil },
+		Others: noOthers,
+		Above:  noOthers,
 	}}
 
 	err = inst.mkdirAll(filepath.Join(community, "html_ui", "Plugins"))
@@ -1378,6 +1385,7 @@ func TestInstallReplaceRefusesAsAdmin(t *testing.T) {
 			Others: func(p string) ([]string, error) {
 				return othersIf(tc.untrusted(p, target, asked)), nil
 			},
+			Above: noOthers,
 		}
 
 		r := Install([]string{user}, "v1.1.0", testToken, true, owners)
@@ -1419,5 +1427,278 @@ func TestRemovePackageLink(t *testing.T) {
 	_, err = os.Lstat(link)
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("link left: %v", err)
+	}
+}
+
+// Install, as administrator, changes nothing in a Community folder that
+// is a link, that others may replace, or below a folder others may move
+// or that is a link: not even what an install before left. A package
+// there that is current stays current, not refused.
+func TestInstallChecksCommunityAsAdmin(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		// linked, untrusted and moved tell of the Community folder, c,
+		// and the folders above it.
+		linked, untrusted, moved func(p, c string) bool
+		want                     error
+	}{
+		{
+			"the Community folder a link",
+			func(p, c string) bool { return p == c },
+			func(string, string) bool { return false },
+			func(string, string) bool { return false },
+			errUnsafeLink,
+		},
+		{
+			"others may replace its entries",
+			func(string, string) bool { return false },
+			func(p, c string) bool { return p == c },
+			func(string, string) bool { return false },
+			errUntrusted,
+		},
+		{
+			"a folder above may be moved",
+			func(string, string) bool { return false },
+			func(string, string) bool { return false },
+			func(p, c string) bool { return p == filepath.Dir(c) },
+			errUntrusted,
+		},
+		{
+			"a folder above a link",
+			func(p, c string) bool { return p == filepath.Dir(filepath.Dir(c)) },
+			func(string, string) bool { return false },
+			func(string, string) bool { return false },
+			errUnsafeLink,
+		},
+	} {
+		user, community := msfs(t)
+		leftover := filepath.Join(community, leftoverPrefix+"123")
+
+		err := os.Mkdir(leftover, 0o700)
+		if err == nil {
+			old := time.Now().Add(-leftoverAge - time.Minute)
+			err = os.Chtimes(leftover, old, old)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var above []string
+
+		owners := &Owners{
+			Linked: func(p string) (bool, error) { return tc.linked(p, community), nil },
+			Others: func(p string) ([]string, error) { return othersIf(tc.untrusted(p, community)), nil },
+			Above: func(p string) ([]string, error) {
+				above = append(above, p)
+
+				return othersIf(tc.moved(p, community)), nil
+			},
+		}
+
+		r := Install([]string{user}, "v1.0.0", testToken, true, owners)
+		if len(r) != 1 || !errors.Is(r[0].Err, tc.want) || !errors.Is(r[0].Refused, tc.want) {
+			t.Errorf("%s: %+v", tc.name, r)
+		}
+
+		entries, err := os.ReadDir(community)
+		if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(leftover) {
+			t.Errorf("%s: the Community folder holds %v, %v", tc.name, entries, err)
+		}
+
+		for _, p := range above {
+			rel, err := filepath.Rel(p, community)
+			if err != nil || !filepath.IsLocal(rel) {
+				t.Errorf("%s: asked who may move %s, not above the Community folder", tc.name, p)
+			}
+		}
+	}
+
+	// Installed before, it is current, which needs no change.
+	user, community := msfs(t)
+
+	if r := installOnce(t, user, "v1.0.0"); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+
+	owners := &Owners{
+		Linked: func(string) (bool, error) { return false, nil },
+		Others: func(p string) ([]string, error) { return othersIf(p == community), nil },
+		Above:  noOthers,
+	}
+
+	r := Install([]string{user}, "v1.0.0", testToken, true, owners)
+	if len(r) != 1 || r[0].Err != nil || r[0].Refused != nil || r[0].Changed {
+		t.Errorf("current: %+v", r)
+	}
+}
+
+// A link in a package that leads out of the Community folder isn't
+// followed to read it: e.g. a manifest another user linked to a named
+// pipe of theirs.
+func TestReadsStayInCommunity(t *testing.T) {
+	t.Parallel()
+
+	_, community := msfs(t)
+	target := filepath.Join(community, Name)
+	elsewhere := filepath.Join(t.TempDir(), manifestName)
+	testutil.WriteFile(t, elsewhere, `{"creator":"SkyDemonConnect"}`)
+
+	err := os.Mkdir(target, 0o700)
+	if err == nil {
+		err = os.Symlink(elsewhere, filepath.Join(target, manifestName))
+	}
+
+	if err != nil {
+		t.Skip("no symlinks:", err)
+	}
+
+	err = os.Symlink(elsewhere, filepath.Join(target, stampName))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	man, err := readManifest(target)
+	if err == nil {
+		t.Errorf("manifest read through a link out of the Community folder: %+v", man)
+	}
+
+	_, err = stampedToken(target)
+	if err == nil {
+		t.Error("stamp read through a link out of the Community folder")
+	}
+
+	if ours, _ := isOurs(target); ours {
+		t.Error("taken for ours by a manifest out of the Community folder")
+	}
+}
+
+// Install, as administrator, refuses a Community folder that is a link,
+// by holding it, whatever Linked says: nothing goes where it leads.
+func TestInstallRefusesLinkedCommunity(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	elsewhere := filepath.Join(t.TempDir(), "Community")
+
+	err := os.Remove(community)
+	if err == nil {
+		err = os.Mkdir(elsewhere, 0o700)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Symlink(elsewhere, community)
+	if err != nil {
+		t.Skip("no symlinks:", err)
+	}
+
+	owners := &Owners{
+		Linked: func(string) (bool, error) { return false, nil },
+		Others: noOthers,
+		Above:  noOthers,
+	}
+
+	r := Install([]string{user}, "v1.0.0", testToken, true, owners)
+	if len(r) != 1 || !errors.Is(r[0].Err, errUnsafeLink) ||
+		!errors.Is(r[0].Refused, errUnsafeLink) {
+		t.Errorf("results %+v", r)
+	}
+
+	entries, err := os.ReadDir(elsewhere)
+	if err != nil || len(entries) != 0 {
+		t.Errorf("where the link leads: %v, %v", entries, err)
+	}
+
+	// Not as administrator, the link is followed, as MSFS does.
+	r = Install([]string{user}, "v1.0.0", testToken, true, nil)
+	if len(r) != 1 || r[0].Err != nil || !r[0].Changed {
+		t.Errorf("not as administrator: %+v", r)
+	}
+}
+
+// A folder on the way made a link while still empty, after its check, is
+// found once the next folder is in it: mkdirAll stops there.
+func TestMkdirAllChecksAboveAgain(t *testing.T) {
+	t.Parallel()
+
+	community := t.TempDir()
+	a := filepath.Join(community, "a")
+
+	inst := installing{community: community, held: nil, owners: &Owners{
+		// a turns out a link once b is in it, as a junction made of it
+		// between its check and b's making would.
+		Linked: func(p string) (bool, error) {
+			_, err := os.Lstat(filepath.Join(a, "b"))
+
+			return p == a && err == nil, nil
+		},
+		Others: noOthers,
+		Above:  noOthers,
+	}}
+
+	err := inst.mkdirAll(filepath.Join(a, "b", "c"))
+	if !errors.Is(err, errUnsafeLink) {
+		t.Errorf("made through a folder become a link: %v", err)
+	}
+
+	_, err = os.Lstat(filepath.Join(a, "b", "c"))
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("went on below it: %v", err)
+	}
+}
+
+// A Community folder swapped for a link after it was held, while empty,
+// gets no package: its temporary folder, gone where the link leads, is
+// found and removed.
+func TestReplaceChecksCommunityAgain(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	community := filepath.Join(dir, "Community")
+	elsewhere := filepath.Join(dir, "elsewhere")
+
+	for _, d := range []string{community, elsewhere} {
+		err := os.Mkdir(d, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	held, err := fileio.Hold(community)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer held.Release()
+
+	err = os.Rename(community, filepath.Join(dir, "moved"))
+	if err == nil {
+		err = os.Symlink(elsewhere, community)
+	}
+
+	if err != nil {
+		t.Skip("no swap:", err)
+	}
+
+	inst := installing{community: community, held: held, owners: &Owners{
+		Linked: func(string) (bool, error) { return false, nil },
+		Others: noOthers,
+		Above:  noOthers,
+	}}
+	content, _, _ := files()
+
+	err = replace(inst, filepath.Join(community, Name), content, "v1.0.0", os.Rename)
+	if !errors.Is(err, errUnsafeLink) {
+		t.Errorf("into a swapped Community folder: %v", err)
+	}
+
+	entries, err := os.ReadDir(elsewhere)
+	if err != nil || len(entries) != 0 {
+		t.Errorf("where the link leads: %v, %v", entries, err)
 	}
 }

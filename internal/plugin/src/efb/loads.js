@@ -447,7 +447,10 @@
     );
   }
 
-  /** The fuel a route plans, all tanks together, in its unit: null without. */
+  /**
+   * The fuel a route plans, all tanks together, in its unit: null without.
+   * @param {ServerRoute} route
+   */
   function plannedFuel(route) {
     const fuel = (route.loads || []).filter((l) => l.fuel);
     return fuel.length > 0
@@ -455,7 +458,10 @@
       : null;
   }
 
-  /** The fuel a route plans for taxiing, in its unit: 0 without. */
+  /**
+   * The fuel a route plans for taxiing, in its unit: 0 without.
+   * @param {ServerRoute} route
+   */
   function taxiFuel(route) {
     return (route.performance && Number(route.performance.taxiFuel)) || 0;
   }
@@ -465,6 +471,7 @@
    * burn of the planned level, in seconds: null without a burn or more
    * fuel than taxiing takes. As VATSIM's form has it, see vatsim.go's
    * endurance, which contract.test.js checks.
+   * @param {ServerRoute} route
    */
   function enduranceOf(route) {
     const amount = plannedFuel(route);
@@ -489,6 +496,7 @@
    * - others: [{ index, name, kg }], the stations none of the plan goes
    *   onto with a payload of the aircraft's own, e.g. a copilot of 170 lb
    *   by default, kept as it is.
+   * @param {ServerRoute} route
    */
   function loadPlan(route) {
     const payloads = (route.loads || []).filter((l) => !l.fuel);
@@ -515,9 +523,11 @@
    * one. The loading points and stations aren't, as the page's fuel and
    * payload show which go where; nor are lever arms: SkyDemon's and the
    * sim's datums differ.
+   * @param {ServerRoute} route
    */
   function aircraftCheck(route) {
     const out = [];
+    /** @type {Partial<ServerProfile>} */
     const p = route.profile || {};
     const kg = (name) => SimVar.GetSimVarValue(name, "pounds") / POUNDS_PER_KG;
 
@@ -574,6 +584,7 @@
    * may count the unusable fuel or not: it agrees anywhere from SkyDemon's
    * usable fuel to all its tanks hold. Fuel in assumed litres, see
    * assumedLitres, isn't compared: it may be kg.
+   * @param {ServerRoute} route
    */
   function fuelCapacityText(route, p) {
     const capacity = Number(p.fuelCapacity);
@@ -761,7 +772,10 @@
     };
   }
 
-  /** The fuel and noTanks of a route's loadPlan. */
+  /**
+   * The fuel and noTanks of a route's loadPlan.
+   * @param {ServerRoute} route
+   */
   function fuelPlan(route) {
     const amount = plannedFuel(route);
     if (amount === null) {
@@ -782,7 +796,8 @@
       return { fuel: null, noTanks: true };
     }
     // Each load in its own amount, as SkyDemon saves each tank's.
-    const loads = route.loads
+    // Some, as plannedFuel found fuel in them.
+    const loads = (route.loads || [])
       .filter((l) => l.fuel)
       .map((l) => {
         const amount = Number(l.amount) || 0;
@@ -886,6 +901,7 @@
       const kind = kindOf(load.name, loadsBehind);
       const order = kind ? KIND_FALLBACK[kind] : [];
       // A station of its own first, else one shared.
+      /** @type {(typeof sim)[number] | null | undefined} */
       let station = null;
       for (const k of order) {
         station = sim.find((s) => s.kind === k && s.from.length === 0);
@@ -950,6 +966,7 @@
   /**
    * Whether the fuel is taken as litres for want of the aircraft, which the
    * route only refers to: it may be kg.
+   * @param {ServerRoute} route
    */
   function assumedLitres(route) {
     return !!route.fuelUnitAssumed && route.fuelUnit !== "kg";
@@ -964,6 +981,8 @@
    * shows it: with differences, where SkyDemon's aircraft and the sim's
    * differ, see aircraftCheck, [] where it can't tell. quiet: failures
    * aren't logged.
+   * @param {ServerRoute} route
+   * @param {boolean} [quiet]
    */
   function safeLoadPlan(route, quiet) {
     let plan;

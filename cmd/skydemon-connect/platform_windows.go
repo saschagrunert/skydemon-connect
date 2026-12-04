@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
@@ -222,7 +223,7 @@ func gtnCheckOf(elevated func() (bool, error), programData string) func(string) 
 	}
 
 	return func(dir string) error {
-		return gtn.CheckFolder(programData, dir, win.IsReparsePoint, win.OthersWhoCanReplace)
+		return gtn.CheckFolder(programData, dir, fileio.IsLink, win.OthersWhoCanReplace)
 	}
 }
 
@@ -239,7 +240,9 @@ func pluginOwnersOf(elevated func() (bool, error)) *plugin.Owners {
 		return nil
 	}
 
-	return &plugin.Owners{Linked: win.IsReparsePoint, Others: win.OthersWhoCanReplace}
+	return &plugin.Owners{
+		Linked: fileio.IsLink, Others: win.OthersWhoCanReplace, Above: win.OthersWhoCanMove,
+	}
 }
 
 // openMSFS opens MSFS, the parent process, for watching.
@@ -332,7 +335,12 @@ func logDirsOf(exe, app string, exposed bool, trusted func(string) bool) []strin
 // change it or its folder, "" for none or a copy not run as
 // administrator.
 func exeExposure(exe string) string {
-	return elevatedExposure(exe, win.SelfElevated, win.OthersWhoCanChange)
+	return elevatedExposure(exe, win.SelfElevated, systemAccess())
+}
+
+// systemAccess is what Windows tells exposure of a path.
+func systemAccess() access {
+	return access{change: win.OthersWhoCanChange, move: win.OthersWhoCanMove, linked: fileio.IsLink}
 }
 
 // trustedDir reports whether dir, the exe's folder, is no link, and
@@ -343,7 +351,7 @@ func exeExposure(exe string) string {
 // administrator, which would write through such a link with its rights,
 // logDirs checks that too, see exeExposure.
 func trustedDir(dir string) bool {
-	link, err := win.IsReparsePoint(dir)
+	link, err := fileio.IsLink(dir)
 	if err != nil || link {
 		return false
 	}
@@ -670,7 +678,7 @@ func trayOptions(
 			saved:    r.settings.optionsSaved,
 			save:     r.settings.saveOptions,
 			moved:    r.settings.optionsMoved,
-			exposed:  func() string { return exposure(exe, win.OthersWhoCanChange) },
+			exposed:  func() string { return exposure(exe, systemAccess()) },
 			tidied:   func() string { return tidiedFolder(exe, tidiedDirs()) },
 			log:      l,
 		}

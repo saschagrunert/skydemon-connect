@@ -17,6 +17,7 @@
     /**
      * Takes in the newest route, null without: what VATSIM's form or
      * SimBrief did is of the route it opened with.
+     * @param {ServerRoute | null} route
      */
     takeIn(route) {
       this.canFile.set(!!route);

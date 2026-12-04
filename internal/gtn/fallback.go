@@ -149,12 +149,12 @@ func (w *Writer) removeOurs(path string) error {
 		return err
 	}
 
-	release, err := checkDir(filepath.Dir(path), w.check)
+	held, err := checkDir(filepath.Dir(path), w.check)
 	if err != nil {
 		return err
 	}
 
-	defer release()
+	defer held.release()
 
 	err = os.Remove(path)
 	if err != nil {

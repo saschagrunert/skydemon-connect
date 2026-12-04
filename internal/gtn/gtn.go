@@ -73,8 +73,8 @@ var (
 // Folder, isn't safe for a copy run as administrator to write to, nil if
 // it is. Other users of the PC can make folders in %PROGRAMDATA%: a
 // junction there, followed with the administrators' rights, could lead
-// the plan anywhere. So no folder on dir's path may be a link, a reparse
-// point, as linked tells, and none below programData may be one that
+// the plan anywhere. So no folder on dir's path may be a link, e.g. a
+// junction, as linked tells, as fileio.IsLink does, and none below programData may be one that
 // others, as others tells, may replace, or what is in it, by its owner
 // or access list, e.g. one an administrator made that grants Users
 // Modify: they could swap a folder in it for a junction. Adding files and
@@ -396,10 +396,17 @@ func (w *Writer) writePlan() bool {
 	// The plan the file holds may be this route's with more codes, e.g.
 	// at the start before the airports came, or from a whole list while
 	// these are a short one: kept, until a whole list came, also one that
-	// gives the same plan as the short one.
+	// gives the same plan as the short one. Only the user's own is kept:
+	// another user of the PC may read the route from the route server
+	// and write it with codes of their choosing, to replace it later.
 	held, keep := "", false
 	if !whole {
 		held, keep = moreCodes(path, w.route, len(idents))
+	}
+
+	if keep && w.trusted != nil {
+		ok, err := w.trusted(path)
+		keep = err == nil && ok
 	}
 
 	if keep {
@@ -734,20 +741,39 @@ func tenthsOf(v float64) (int64, bool) {
 // the GTN never reads a half-written plan. check, unless nil, says first
 // why the folder isn't safe to write to.
 func replaceFile(path string, data []byte, check func(dir string) error) error {
-	release, err := checkDir(filepath.Dir(path), check)
+	held, err := checkDir(filepath.Dir(path), check)
 	if err != nil {
 		return err
 	}
 
-	defer release()
+	defer held.release()
 
-	return writeFile(path, data)
+	return held.writeFile(path, data)
 }
 
-// writeFile writes data to path with fileio.WriteOnce, see replaceFile,
-// in a folder checked already.
-func writeFile(path string, data []byte) error {
-	err := fileio.WriteOnce(path, data)
+// checked is the GTN's folder, checked, see checkDir: held, unless nil.
+type checked struct {
+	held *fileio.Held
+}
+
+// release lets the folder go, once written.
+func (c checked) release() {
+	if c.held != nil {
+		c.held.Release()
+	}
+}
+
+// writeFile writes data to path, in the folder checked, with
+// fileio.WriteOnce, see replaceFile; held, through the folder held, see
+// fileio.Hold.
+func (c checked) writeFile(path string, data []byte) error {
+	var err error
+	if c.held != nil {
+		err = c.held.WriteOnce(filepath.Base(path), data)
+	} else {
+		err = fileio.WriteOnce(path, data)
+	}
+
 	if err != nil {
 		return fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
@@ -757,36 +783,37 @@ func writeFile(path string, data []byte) error {
 
 // checkDir returns why the GTN's folder dir isn't one to write to: it
 // isn't a folder, or check, unless nil, says it isn't safe; nil if it is,
-// with release, to call once written. With check, for a copy run as
-// administrator, dir is held open first, see fileio.HoldDir, which
-// refuses a link there, also one made since check last looked, e.g. of
-// an empty folder by a user who may add files to it, and keeps it from
-// being moved or swapped until release; check then looks with it held.
-func checkDir(dir string, check func(dir string) error) (func(), error) {
+// with the folder checked, to release once written. With check, for a
+// copy run as administrator, dir is held open first, see fileio.Hold,
+// which refuses a link there, also one made since check last looked,
+// e.g. of an empty folder by a user who may add files to it, and keeps
+// it from being moved or swapped until release; check then looks with
+// it held.
+func checkDir(dir string, check func(dir string) error) (checked, error) {
 	fi, err := os.Stat(dir)
 	if err != nil {
-		return nil, fmt.Errorf("GTN folder: %w", err)
+		return checked{}, fmt.Errorf("GTN folder: %w", err)
 	}
 
 	if !fi.IsDir() {
-		return nil, fmt.Errorf("GTN folder %s %w", dir, fileio.ErrNotDir)
+		return checked{}, fmt.Errorf("GTN folder %s %w", dir, fileio.ErrNotDir)
 	}
 
 	if check == nil {
-		return func() {}, nil
+		return checked{}, nil
 	}
 
-	release, err := fileio.HoldDir(dir)
+	held, err := fileio.Hold(dir)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errRefused, err)
+		return checked{}, fmt.Errorf("%w: %w", errRefused, err)
 	}
 
 	err = check(dir)
 	if err != nil {
-		release()
+		held.Release()
 
-		return nil, fmt.Errorf("%w: %w", errRefused, err)
+		return checked{}, fmt.Errorf("%w: %w", errRefused, err)
 	}
 
-	return release, nil
+	return checked{held: held}, nil
 }

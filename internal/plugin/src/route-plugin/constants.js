@@ -74,7 +74,13 @@
   // the G3X Touch, UiViewKeys's, and the G3X Touch's layer of popups,
   // UiViewStackLayer.Overlay.
   const DIALOG_KEY = "MessageDialog1";
-  const OVERLAY_LAYER = "Overlay";
+  const OVERLAY_LAYER = (
+    (g3x && g3x.UiViewStackLayer) ||
+    /** @type {typeof g3x.UiViewStackLayer} */ ({
+      Main: "Main",
+      Overlay: "Overlay",
+    })
+  ).Overlay;
   // The flight plan the routes go to, Fms.PRIMARY_PLAN_INDEX.
   const PRIMARY_PLAN = 0;
   // A batch of changes another instrument opened is taken as closed after

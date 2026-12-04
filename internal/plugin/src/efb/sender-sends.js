@@ -277,7 +277,7 @@
       } else if (auto && !this.route) {
         this.resendId = route.id;
         return false;
-      } else if (auto && this.route.id !== route.id) {
+      } else if (auto && this.route && this.route.id !== route.id) {
         why = "a newer route came";
       } else if (auto && this.avionics) {
         why = "the " + this.avionics + " loads the routes";

@@ -120,6 +120,7 @@
    * point, the indices of its segment and leg. Points the G1000 refused
    * have none, nor does any on the way if the plan doesn't match the route.
    * @param {FlightPlan} fpl
+   * @param {ServerRoute} route
    */
   function fixes(fpl, route, plan) {
     const out = new Map();
@@ -170,6 +171,7 @@
    * Returns how many are missing, with no fix in the plan for them, and
    * how many were dropped.
    * @param {Fms} fms
+   * @param {ServerRoute} route
    */
   function setLevels(fms, route, plan) {
     const levels = route.points.map((p) => p.levelFt || 0);

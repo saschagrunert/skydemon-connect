@@ -27,21 +27,38 @@ const (
 		"reference.\n\nWho may change it: "
 )
 
+// access tells exposure of a path who else but this user, the
+// Administrators group and SYSTEM may change it, or move it, and whether
+// it is a link.
+type access struct {
+	// change names who may change the exe, or its folder, as
+	// win.OthersWhoCanChange does.
+	change func(path string) ([]string, error)
+	// move names who may move a folder above the exe's, or what is in it,
+	// and put another in its place, as win.OthersWhoCanMove does.
+	move func(path string) ([]string, error)
+	// linked tells whether a folder is a link, e.g. a junction, as
+	// fileio.IsLink does.
+	linked func(path string) (bool, error)
+}
+
 // exposure is who else but this user, the Administrators group and
-// SYSTEM may change exe, or its folder, as others tells of each, e.g.
+// SYSTEM may change exe, or its folder, or swap either for their own, as
+// a tells of each, e.g.
 // `D:\SkyDemonConnect: S-1-5-11 (NT AUTHORITY\Authenticated Users)`; ""
-// for none, or without exe's path. One others can't tell of counts as
-// one they may change, with why.
-func exposure(exe string, others func(path string) ([]string, error)) string {
+// for none, or without exe's path. A folder above may be moved, or the
+// one on the way in it, e.g. D:\Games, which inherits "Authenticated
+// Users: Modify" from D:\, and another put in its place: so each folder
+// up to the drive's root is asked too, and none on the way may be a
+// link. One a can't tell of counts as one they may change, with why.
+func exposure(exe string, a access) string {
 	if !filepath.IsAbs(exe) {
 		return ""
 	}
 
 	var parts []string
 
-	for _, p := range []string{filepath.Dir(exe), exe} {
-		who, err := others(p)
-
+	tell := func(p string, who []string, err error) {
 		switch {
 		case err != nil:
 			parts = append(parts, p+": can't tell ("+err.Error()+")")
@@ -50,23 +67,41 @@ func exposure(exe string, others func(path string) ([]string, error)) string {
 		}
 	}
 
+	dir := filepath.Dir(exe)
+	for _, p := range []string{dir, exe} {
+		who, err := a.change(p)
+		tell(p, who, err)
+	}
+
+	for p := dir; ; p = filepath.Dir(p) {
+		link, err := a.linked(p)
+		if link {
+			parts = append(parts, p+": a link")
+		}
+
+		tell(p, nil, err)
+
+		if filepath.Dir(p) == p {
+			break
+		}
+
+		who, err := a.move(filepath.Dir(p))
+		tell(filepath.Dir(p), who, err)
+	}
+
 	return strings.Join(parts, "; ")
 }
 
 // elevatedExposure is exposure of the copy of exe run as administrator,
 // as elevated tells, or that can't tell whether it is; "" for any other,
 // which runs with its user's rights only.
-func elevatedExposure(
-	exe string,
-	elevated func() (bool, error),
-	others func(path string) ([]string, error),
-) string {
+func elevatedExposure(exe string, elevated func() (bool, error), a access) string {
 	is, err := elevated()
 	if !is && err == nil {
 		return ""
 	}
 
-	return exposure(exe, others)
+	return exposure(exe, a)
 }
 
 // exposedOff turns the updates of a off for this run, as others may

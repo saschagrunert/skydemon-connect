@@ -74,6 +74,16 @@ func TestACLChangers(t *testing.T) {
 		t.Errorf("replace: %q, %v, want %q", got, err, want)
 	}
 
+	// Of a drive's root, DELETE alone, of the root itself, counts not.
+	const deleteOnly, deleteChild = 0x10000, 0x40
+
+	moves := acl(ace(aceAllowed, 0, deleteOnly, 5, 11), ace(aceAllowed, 0, deleteChild, 5, 18))
+
+	got, err = aclChangers(moves, entriesRights)
+	if want = []string{"S-1-5-18"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("entries: %q, %v, want %q", got, err, want)
+	}
+
 	for name, bad := range map[string][]byte{
 		"no header":  {2, 0},
 		"one short":  acl(ace(aceAllowed, 0, modify, 1, 0))[:20],
@@ -86,6 +96,83 @@ func TestACLChangers(t *testing.T) {
 		_, err := aclChangers(bad, changeRights)
 		if !errors.Is(err, errBadDACL) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TrustedInstaller counts as an owner of a folder above only: of the
+// user's own, it is another's. App containers never count.
+func TestOtherThan(t *testing.T) {
+	t.Parallel()
+
+	const user = "S-1-5-21-1-2-3-1001"
+
+	if got := otherThan(user, sidTrustedInstaller, nil, false); len(got) != 1 ||
+		!strings.HasPrefix(got[0], "owner "+sidTrustedInstaller) {
+		t.Errorf("owner of the user's own: %q", got)
+	}
+
+	if got := otherThan(user, sidTrustedInstaller, nil, true); len(got) != 0 {
+		t.Errorf("owner of a folder above: %q", got)
+	}
+
+	// A Store app's package and a capability give no other user access,
+	// as of MSFS's Community folder of the Store; another user does.
+	store := []string{
+		"S-1-15-2-1-2-3-4-5-6-7", "S-1-15-3-1024-1-2-3", "S-1-5-21-1-2-3-1002",
+	}
+	if got := otherThan(user, user, store, false); len(got) != 1 ||
+		!strings.HasPrefix(got[0], "S-1-5-21-1-2-3-1002") {
+		t.Errorf("app containers: %q", got)
+	}
+}
+
+// A folder the user, the Administrators group and SYSTEM alone may
+// change is moved by none but those trusted; once Everyone may modify it,
+// they may. In CI, where the profile's folders are as Windows makes them,
+// so too the folders above its temporary folder, up to C:\.
+func TestOthersWhoCanMove(t *testing.T) {
+	t.Parallel()
+
+	user, err := userSID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(t.TempDir(), "above")
+
+	err = os.Mkdir(dir, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mustICACLS(t, dir, "/inheritance:r", "/grant:r", "*"+user+":(OI)(CI)F",
+		"*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F")
+
+	others, err := OthersWhoCanMove(dir)
+	if err != nil || len(others) != 0 {
+		t.Errorf("own folder: moved by %q, %v", others, err)
+	}
+
+	mustICACLS(t, dir, "/grant", "*S-1-1-0:(M)")
+
+	others, err = OthersWhoCanMove(dir)
+	if err != nil || len(others) != 1 || !strings.HasPrefix(others[0], "S-1-1-0 (") {
+		t.Errorf("Everyone may modify it: %q, %v", others, err)
+	}
+
+	if os.Getenv("CI") == "" {
+		return
+	}
+
+	for p := filepath.Dir(dir); ; p = filepath.Dir(p) {
+		others, err := OthersWhoCanMove(p)
+		if err != nil || len(others) != 0 {
+			t.Errorf("%s: moved by %q, %v", p, others, err)
+		}
+
+		if filepath.Dir(p) == p {
+			break
 		}
 	}
 }

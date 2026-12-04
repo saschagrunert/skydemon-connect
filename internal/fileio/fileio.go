@@ -16,10 +16,14 @@ import (
 )
 
 const (
-	// Mode is the permission of the files Write writes.
+	// Mode is the permission of the files Write writes, elsewhere.
+	// Windows ignores it but for its write bit: a new file takes the
+	// permissions its folder passes on, e.g. those of %LOCALAPPDATA%, the
+	// user's own, or of a folder directly under D:\, which every user
+	// may change.
 	Mode = 0o644
-	// DirMode is the permission of the folders WriteMkdir makes: the
-	// user's own.
+	// DirMode is the permission of the folders WriteMkdir makes, the
+	// user's own, elsewhere. Windows ignores it as Mode's: see there.
 	DirMode = 0o700
 	// replaceTries and replaceWait bound the retries of replacing a file
 	// that another program, e.g. a virus scanner or MSFS, has open.
@@ -61,7 +65,7 @@ func SkipSyncs() { noSync.Store(true) }
 // and then renamed over path, so that no program ever reads half of it. On
 // an error the new file is removed and path is left as it was. A path
 // another program has open is tried again for about a second.
-func Write(path string, data []byte) error { return write(path, data, replaceTries) }
+func Write(path string, data []byte) error { return write(path, data, replaceTries, nil) }
 
 // WriteMkdir is Write, making path's folder, and those above it, first
 // if needed, see DirMode.
@@ -77,10 +81,17 @@ func WriteMkdir(path string, data []byte) error {
 // WriteOnce is Write without waiting for a path another program has open,
 // for a caller that tries again later by itself. A new file left open by
 // another program is removed in the background.
-func WriteOnce(path string, data []byte) error { return write(path, data, 1) }
+func WriteOnce(path string, data []byte) error { return write(path, data, 1, nil) }
 
-func write(path string, data []byte, tries int) error {
+// write is Write, tried tries times, with still, unless nil, asked once
+// the new file is there, before it is renamed over path, whether path's
+// folder is still the one written to, see Held.
+func write(path string, data []byte, tries int, still func() error) error {
 	tmp, err := temp(path, data)
+	if err == nil && still != nil {
+		err = still()
+	}
+
 	if err == nil {
 		err = replace(tmp, path, tries, os.Rename, busy, time.Sleep)
 	}
@@ -134,17 +145,29 @@ func IsTemp(name, ext string) bool {
 // file at path, also one made meanwhile by another program: then it
 // returns an error that is fs.ErrExist. How the new file is put at path
 // without replacing one is placeNew's, of each system.
-func WriteNew(path string, data []byte) error { return writeNew(path, data, placeNew) }
+func WriteNew(path string, data []byte) error { return writeNew(path, data, placeNew, nil) }
 
 // writeNew is WriteNew, with place putting the new file at path, or a
-// test's.
-func writeNew(path string, data []byte, place func(tmp, path string) error) error {
+// test's, and still, unless nil, asked first, as write does.
+func writeNew(
+	path string,
+	data []byte,
+	place func(tmp, path string) error,
+	still func() error,
+) error {
 	f, err := NewTemp(path, data)
 	if err != nil {
 		return err
 	}
 
 	defer f.Remove()
+
+	if still != nil {
+		err = still()
+		if err != nil {
+			return fmt.Errorf("write: %w", err)
+		}
+	}
 
 	err = place(f.tmp, f.path)
 	if err != nil {

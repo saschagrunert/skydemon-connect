@@ -61,6 +61,7 @@
    * display pane. The GTC keys them by the pane it wants to control,
    * its private desiredDisplayPane, see getCurrentMainViewStackKey, which
    * selectedDisplayPane is too, but while no pane is selected, -1.
+   * @param {G3000GtcPluginBinder["gtcService"]} gtc
    */
   function gtcStack(gtc) {
     const get = (sub) =>
@@ -72,7 +73,8 @@
     const selected = get(gtc.selectedDisplayPane);
     const pane =
       selected === "" || selected === -1
-        ? get(gtc.desiredDisplayPane)
+        ? // Private to the GTC: by its name, which the typings allow.
+          get(gtc["desiredDisplayPane"])
         : selected;
     return mode + pane;
   }
@@ -108,7 +110,11 @@
       garmin && garmin.GarminPrimaryFlightPlanRouteLoader
     );
     if (b.gtcService) {
-      const gtc = b.gtcService;
+      // Typed as the G3000's binder, so that typecheck-js checks what is
+      // read of it against the G3000's typings.
+      /** @type {G3000GtcPluginBinder} */
+      const g3000 = b;
+      const gtc = g3000.gtcService;
       return {
         name: "G3000",
         client: "g3000",
@@ -120,7 +126,7 @@
         here: !!gtc.hasMfdMode && gtc.displayPaneControlIndex === 1,
         why: "",
         loads: hasGarminLoader,
-        fms: (bb) => bb.fms,
+        fms: (bb) => /** @type {G3000GtcPluginBinder} */ (bb).fms,
         scope: "G3K",
         loader: garminLoader,
         altitudes: true,
@@ -132,10 +138,13 @@
       };
     }
     if (b.uiService && b.fms && b.fms.internalFms) {
-      const ui = b.uiService;
+      // Typed as the G3X Touch's binder, as the G3000's above.
+      /** @type {G3XTouchPluginBinder} */
+      const touch = b;
+      const ui = touch.uiService;
       // The count of external navigators, 0 without: one the config
       // doesn't tell, as of another version, counts as one.
-      const fmsConfig = b.config && b.config.fms;
+      const fmsConfig = touch.config && touch.config.fms;
       const count = fmsConfig ? fmsConfig.externalFplSourceCount : undefined;
       const known = typeof count === "number";
       const external = !known || count > 0;
@@ -149,7 +158,7 @@
         // Not one with an external navigator, e.g. a GNS 430 or a GTN,
         // whose flight plan it may fly: the EFB app sends that one the
         // routes, while the route plugin asking would stop it.
-        here: !!b.fms.internalFms.isPrimary && !external,
+        here: !!touch.fms.internalFms.isPrimary && !external,
         why: !known
           ? "its config doesn't tell whether its flight plans may come " +
             "from another navigator; the EFB app sends the routes"
@@ -158,9 +167,10 @@
               "EFB app sends the routes"
             : "",
         loads: !!(g3x && g3x.G3XInternalPrimaryFlightPlanRouteLoader),
-        fms: (bb) => bb.fms.internalFms,
+        fms: (bb) => /** @type {G3XTouchPluginBinder} */ (bb).fms.internalFms,
         scope: "G3X",
-        loader: () => new g3x.G3XInternalPrimaryFlightPlanRouteLoader(b.fms),
+        loader: () =>
+          new g3x.G3XInternalPrimaryFlightPlanRouteLoader(touch.fms),
         altitudes: false,
         ask: dialogAsker(() => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY)),
         elsewhere: false,
@@ -214,7 +224,7 @@
    * missed, e.g. as that instrument reloaded, would hold up every load:
    * the plan deleted, a batch open for SYNCED_BATCH_MS, and clear(), for
    * a new flight, end them.
-   * @param {Fms} fms
+   * @param {Fms | null} fms
    * @returns {{ (): boolean, clear: () => void }}
    */
   function syncedBatches(fms) {

@@ -43,7 +43,13 @@
     const users = userFacilities(fms, plan, avionics.scope);
     const old = [];
     for (const fac of users) {
-      old.push(await facility(fms.facLoader, sdk.FacilityType.USR, fac.icao));
+      old.push(
+        await facility(
+          fms.facLoader,
+          sdk.FacilityType.USR,
+          icaoValueOf(fac) || fac.icao,
+        ),
+      );
     }
     if (!current()) {
       return false;

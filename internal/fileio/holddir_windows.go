@@ -30,14 +30,18 @@ type attributeTagInfo struct {
 	reparseTag uint32
 }
 
-// HoldDir opens the folder at path, itself, not where a link there
-// leads, and keeps it open, shared to read and write, not to delete,
-// until release is called: meanwhile it can't be moved, renamed or
-// deleted, so that path stays that folder, not one swapped in for it,
+// heldDir is the folder at path that holdDir opened, itself, not where
+// a link there leads, and keeps open, shared to read and write, not to
+// delete, until release is called: meanwhile it can't be moved, renamed
+// or deleted, so that path stays that folder, not one swapped in for it,
 // e.g. a junction, while files are made, moved or deleted in it. A link
 // at path, e.g. a junction, or what isn't a folder, is an error that is
 // ErrNotDir.
-func HoldDir(path string) (func(), error) {
+type heldDir struct {
+	h syscall.Handle
+}
+
+func holdDir(path string) (*heldDir, error) {
 	p, err := syscall.UTF16PtrFromString(longPath(path))
 	if err != nil {
 		return nil, fmt.Errorf("hold %s: %w", path, err)
@@ -50,23 +54,86 @@ func HoldDir(path string) (func(), error) {
 		return nil, fmt.Errorf("hold %s: %w", path, err)
 	}
 
+	d := &heldDir{h: h}
+
+	err = d.still()
+	if err != nil {
+		d.release()
+
+		return nil, fmt.Errorf("hold %s: %w", path, err)
+	}
+
+	return d, nil
+}
+
+func (d *heldDir) release() { _ = syscall.CloseHandle(d.h) }
+
+// still returns ErrNotDir if the folder held isn't one, or became a
+// link, e.g. a junction made of it while empty by one who may add files
+// to it: its attributes may change while it is held.
+func (d *heldDir) still() error {
+	info, err := attributesOf(d.h)
+
+	switch {
+	case err != nil:
+		return err
+	case info.attributes&syscall.FILE_ATTRIBUTE_DIRECTORY == 0, info.link():
+		return ErrNotDir
+	}
+
+	return nil
+}
+
+// fileReadAttributes is FILE_READ_ATTRIBUTES.
+const fileReadAttributes = 0x80
+
+// IsLink reports whether the file or folder at path, itself, is a link
+// to another, e.g. a junction or a symbolic link: a reparse point that
+// is a name surrogate, unlike OneDrive's own, which aren't.
+func IsLink(path string) (bool, error) {
+	p, err := syscall.UTF16PtrFromString(longPath(path))
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
+
+	h, err := syscall.CreateFile(
+		p,
+		fileReadAttributes,
+		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
+		nil,
+		syscall.OPEN_EXISTING,
+		syscall.FILE_FLAG_BACKUP_SEMANTICS|syscall.FILE_FLAG_OPEN_REPARSE_POINT,
+		0,
+	)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
+
+	defer func() { _ = syscall.CloseHandle(h) }()
+
+	info, err := attributesOf(h)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
+
+	return info.link(), nil
+}
+
+// attributesOf is the attributes and reparse tag of the file open as h.
+func attributesOf(h syscall.Handle) (attributeTagInfo, error) {
 	var info attributeTagInfo
 
 	r, _, err := procGetFileInformationByHandleEx.Call(uintptr(h), fileAttributeTagInfo,
 		uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info))
-
-	switch {
-	case r == 0:
-		_ = syscall.CloseHandle(h)
-
-		return nil, fmt.Errorf("hold %s: %w", path, err)
-	case info.attributes&syscall.FILE_ATTRIBUTE_DIRECTORY == 0,
-		info.attributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 &&
-			info.reparseTag&reparseTagNameSurrogate != 0:
-		_ = syscall.CloseHandle(h)
-
-		return nil, fmt.Errorf("%s %w", path, ErrNotDir)
+	if r == 0 {
+		return info, fmt.Errorf("attributes: %w", err)
 	}
 
-	return func() { _ = syscall.CloseHandle(h) }, nil
+	return info, nil
+}
+
+// link reports whether the file is a link to another, see IsLink.
+func (info attributeTagInfo) link() bool {
+	return info.attributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 &&
+		info.reparseTag&reparseTagNameSurrogate != 0
 }

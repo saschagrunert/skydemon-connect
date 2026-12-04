@@ -93,6 +93,9 @@ function plugin(values, net, sdk, clock, globals, token) {
     "nearestAirport",
     "resolve",
     "facility",
+    "icaoOf",
+    "ident",
+    "userFacility",
     "planSignature",
     "routeSignature",
     "sameRoute",
@@ -3572,6 +3575,195 @@ test("facility: of an older loader, a navaid it lacks is none, an airport fails"
   };
   assert.equal(await newer.facility(tries, T.Airport, "AED    EDXX "), null);
   assert.deepEqual(plain(asked), [[T.Airport, "AED    EDXX "]]);
+});
+
+/** An IcaoValue, as newer frameworks give a facility's ICAO. */
+function icaoValue(type, id) {
+  return { __Type: "JS_ICAO", type, region: "ED", airport: "", ident: id };
+}
+
+// The framework's ICAO, as far as the scripts use it.
+const ICAO = {
+  value: (type, region, airport, ident) => ({
+    __Type: "JS_ICAO",
+    type,
+    region,
+    airport,
+    ident,
+  }),
+  valueToStringV1: (v) =>
+    v.type + v.region.padEnd(2) + v.airport.padEnd(4) + v.ident.padEnd(5),
+  stringV1ToValue: () => {
+    throw new Error("a string where a value is at hand");
+  },
+};
+
+test("facility: of a newer loader by an ICAO value as it is; of an older one by its string", async () => {
+  const { facility } = plugin({}, {}, Object.assign({ ICAO }, FRAMEWORK));
+  const value = icaoValue("V", "ABC");
+  const asked = [];
+  const newer = {
+    tryGetFacility: (type, v) => {
+      asked.push(v);
+      return Promise.resolve(null);
+    },
+  };
+  assert.equal(await facility(newer, T.VOR, value), null);
+  assert.equal(asked[0], value);
+  const older = facLoader([fac("V", "ABC", 50, 7)]);
+  assert.equal((await facility(older, T.VOR, value)).icao, "VED    ABC  ");
+
+  // Without the framework's ICAO, a value is none, an airport fails.
+  const bare = plugin({}, {}, FRAMEWORK);
+  assert.equal(await bare.facility(older, T.VOR, value), null);
+  await assert.rejects(
+    bare.facility(older, T.Airport, icaoValue("A", "EDDP")),
+    /no ICAO string/,
+  );
+});
+
+test("icaoOf, ident: by a facility's IcaoValue where it has one, else its string", () => {
+  const { icaoOf, ident } = plugin({}, {}, Object.assign({ ICAO }, FRAMEWORK));
+  const newer = { icaoStruct: icaoValue("V", "ABC") };
+  assert.equal(icaoOf(newer), "VED    ABC  ");
+  assert.equal(ident(newer), "ABC");
+  // A value without a V1 string, e.g. of an airport ident of more than 4
+  // characters, by its icao.
+  const strict = plugin(
+    {},
+    {},
+    Object.assign({}, FRAMEWORK, {
+      ICAO: Object.assign({}, ICAO, {
+        valueToStringV1: () => {
+          throw new Error("airport ident too long");
+        },
+      }),
+    }),
+  );
+  const long = {
+    icao: "USDG3K VRP01",
+    icaoStruct: {
+      __Type: "JS_ICAO",
+      type: "U",
+      region: "SD",
+      airport: "TOOLONG",
+      ident: "VRP01",
+    },
+  };
+  assert.equal(strict.icaoOf(long), long.icao);
+  assert.equal(strict.icaoOf(long), long.icao);
+  assert.equal(
+    strict.logged.log.filter((l) => /ICAO by its string/.test(l)).length,
+    1,
+  );
+
+  // An older one's, and a test's stand-in without the value's type.
+  const older = { icao: "NEB    XY   ", icaoStruct: { ident: "other" } };
+  assert.equal(icaoOf(older), older.icao);
+  assert.equal(ident(older), "XY");
+});
+
+test("userFacility: of a value where the framework takes them, else of the string", () => {
+  const made = [];
+  // A newer framework's: of a value, or of a string.
+  const newer = plugin(
+    {},
+    {},
+    Object.assign({}, FRAMEWORK, {
+      ICAO,
+      UserFacilityUtils: {
+        createFromLatLon: (icao, lat, lon) => {
+          made.push(icao);
+          return typeof icao === "string"
+            ? { icao, lat, lon }
+            : { icaoStruct: icao, lat, lon };
+        },
+      },
+    }),
+  );
+  assert.deepEqual(
+    plain(newer.userFacility("G3K", "VRP01", 50, 7).icaoStruct),
+    ICAO.value("U", "SD", "G3K", "VRP01"),
+  );
+  assert.deepEqual(plain(made), [ICAO.value("U", "SD", "G3K", "VRP01")]);
+
+  // SDK 2.0.5's: ICAO.value, but createFromLatLon takes a string only,
+  // which it then takes for good.
+  made.length = 0;
+  const older = plugin(
+    {},
+    {},
+    Object.assign({}, FRAMEWORK, {
+      ICAO,
+      UserFacilityUtils: {
+        createFromLatLon: (icao, lat, lon) => {
+          made.push(icao);
+          return { icao: icao.substring(0), lat, lon };
+        },
+      },
+    }),
+  );
+  assert.equal(older.userFacility("G3K", "VRP01", 50, 7).icao, "USDG3K VRP01");
+  assert.equal(older.userFacility("G3K", "VRP02", 50, 7).icao, "USDG3K VRP02");
+  assert.equal(made.filter((icao) => typeof icao !== "string").length, 1);
+  assert.match(older.logged.log.join("\n"), /by their ICAO strings/);
+
+  // One that makes a facility of another ICAO of a value takes the string.
+  const other = plugin(
+    {},
+    {},
+    Object.assign({}, FRAMEWORK, {
+      ICAO,
+      UserFacilityUtils: {
+        createFromLatLon: (icao, lat, lon) =>
+          typeof icao === "string"
+            ? { icao, lat, lon }
+            : { icaoStruct: ICAO.value("U", "", "", ""), lat, lon },
+      },
+    }),
+  );
+  assert.equal(other.userFacility("G3K", "VRP01", 50, 7).icao, "USDG3K VRP01");
+
+  // Without ICAO.value, the string.
+  const oldest = plugin({}, {}, FRAMEWORK);
+  assert.equal(oldest.userFacility("G3K", "VRP01", 50, 7).icao, "USDG3K VRP01");
+});
+
+test("nearestFacility: of a newer loader, by ICAO values, also those a search removes", async () => {
+  const facs = [
+    { icaoStruct: icaoValue("V", "ABC"), lat: 50, lon: 7 },
+    { icaoStruct: icaoValue("V", "XYZ"), lat: 50.001, lon: 7 },
+  ];
+  let searches = 0;
+  const loader = {
+    startNearestSearchSession: () => {
+      throw new Error("the deprecated session");
+    },
+    startNearestSearchSessionWithIcaoStructs: () =>
+      Promise.resolve({
+        // Each answer's values are objects of their own, as the sim's.
+        searchNearest: () =>
+          Promise.resolve(
+            ++searches === 1
+              ? { added: facs.map((f) => ({ ...f.icaoStruct })), removed: [] }
+              : { added: [], removed: [{ ...facs[1].icaoStruct }] },
+          ),
+      }),
+    tryGetFacility: (type, v) =>
+      Promise.resolve(facs.find((f) => f.icaoStruct.ident === v.ident) || null),
+  };
+  const { nearestFacility } = plugin(
+    {},
+    {},
+    Object.assign({ ICAO }, FRAMEWORK),
+    null,
+    someTimers([]),
+  );
+  const p = { lat: 50.001, lon: 7 };
+  let near = await nearestFacility(loader, p, S.Vor, T.VOR, 1000, 10000);
+  assert.equal(near.fac, facs[1]);
+  near = await nearestFacility(loader, p, S.Vor, T.VOR, 1000, 10000);
+  assert.equal(near.fac, facs[0]);
 });
 
 test("offer: asked by the airports of the route's name", async () => {

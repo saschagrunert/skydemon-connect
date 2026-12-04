@@ -10,7 +10,28 @@
     return zuluText(SimVar.GetSimVarValue("E:ZULU TIME", "seconds"));
   }
 
-  /** No block times yet: the sim's UTC in seconds of the day, null until then. */
+  /**
+   * The block times of a flight, the sim's UTC in seconds of the day,
+   * each null until then.
+   * @typedef {{ engineStart: number | null, offBlocks: number | null, takeoff: number | null, landing: number | null, onBlocks: number | null, engineStop: number | null }} BlockTimes
+   */
+
+  /**
+   * The times and fuel at a point ahead, see Tracker.ahead: in seconds,
+   * eta the sim's UTC, fuel in gallons, each null where not known.
+   * @typedef {{ ete: number | null, eta: number | null, fuel: number | null }} Ahead
+   */
+
+  /**
+   * What the page shows of the flight as it goes, see Tracker.tick.
+   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[] }} Live
+   */
+
+  /**
+   * No block times yet: the sim's UTC in seconds of the day, null until
+   * then.
+   * @returns {BlockTimes}
+   */
   function noTimes() {
     return {
       engineStart: null,
@@ -56,12 +77,14 @@
       // passed holds the sim's UTC when the aircraft passed each point of
       // the route followed, null where it didn't, or wasn't seen to: the
       // start's is the takeoff.
+      /** @type {(number | null)[]} */
       this.passed = [];
       // closest holds, by index, the nearest the aircraft came to each
       // point from the end of the leg flown on, since it is flown,
       // { nm, at, zulu }, at where and when: see pastLeg. joining is the
       // later leg the aircraft tracks along, { k, at }, k the point it
       // goes to, at where it began to: see laterLeg.
+      /** @type {{ nm: number, at: { lat: number, lon: number }, zulu: number }[]} */
       this.closest = [];
       this.joining = null;
       // untracked: the leg was picked up in the air without a track.
@@ -88,6 +111,7 @@
       // landedOn is the route followed as the aircraft last landed, whose
       // destination's ATA that landing is: see tick.
       this.landedOn = null;
+      /** @type {BlockTimes} */
       this.times = noTimes();
     }
 
@@ -101,6 +125,8 @@
      * route followed, null without, at the times and fuel at each point
      * from the leg flown on, { ete, eta, fuel }, null where not known, and
      * passed see restart. Times are in seconds.
+     * @param {ServerRoute | null} route
+     * @returns {{ live: Live | null, times: BlockTimes }}
      */
     tick(route) {
       const read = this.read;
@@ -139,6 +165,7 @@
       }
 
       const fob = read("FUEL TOTAL QUANTITY", "gallons");
+      /** @type {Live} */
       const live = {
         gs,
         fob,
@@ -340,6 +367,7 @@
      * aircraft came nearest to it, if within NEAR_NM, else not, as not
      * flown: one left out by a direct-to, or the start but for a takeoff
      * near it.
+     * @param {ServerRoute} route
      */
     follow(route, zulu, onGround) {
       if (this.routeId !== route.id) {
@@ -433,8 +461,12 @@
       return Number.isFinite(sim) ? sim : this.motion.track;
     }
 
-    /** The times and fuel at each point from the leg flown on. */
+    /**
+     * The times and fuel at each point from the leg flown on.
+     * @param {ServerRoute} route
+     */
     ahead(route, zulu, gs, fob) {
+      /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
       const ac = {
         lat: this.read("PLANE LATITUDE", "degrees"),
@@ -473,6 +505,7 @@
    * whose track is nearest to the aircraft's true track, if within
    * LEG_TRACK_DEG, e.g. the last leg of a round trip on final, else the
    * first.
+   * @param {ServerRoute} route
    */
   function nearestLeg(route, p, track) {
     const pts = route.points;
@@ -499,6 +532,7 @@
    * The first leg after leg i of a route within SAME_LEG_NM of p whose
    * track is within LEG_TRACK_DEG of the aircraft's, by the point it goes
    * to, null without: one joined, e.g. after a direct-to.
+   * @param {ServerRoute} route
    */
   function laterLeg(route, p, i, track) {
     const pts = route.points;
@@ -519,6 +553,7 @@
    * near the nearest it came to it, { nm, at }: beyond it along the leg,
    * within PASS_NM of it, or, after an early turn, gone on along the next
    * leg from near it, or clearly nearer to the next leg: see PASS_NM.
+   * @param {ServerRoute} route
    */
   function pastLeg(p, route, i, near) {
     const pts = route.points;

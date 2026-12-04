@@ -42,7 +42,10 @@
       return failures;
     }
 
-    /** Logs what was decided for route, with where the aircraft is. */
+    /**
+     * Logs what was decided for route, with where the aircraft is.
+     * @param {ServerRoute} route
+     */
     decided(route, what) {
       console.log(
         "[SkyDemonConnect] " +

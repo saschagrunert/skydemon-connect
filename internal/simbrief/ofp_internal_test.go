@@ -261,6 +261,27 @@ func TestDecodeRefusals(t *testing.T) {
 	}
 }
 
+// A navlog of more fixes than a flight has isn't one: no route of
+// thousands of points is saved.
+func TestDecodeOFPTooLong(t *testing.T) {
+	t.Parallel()
+
+	fix := `{"ident":"X1","type":"wpt","pos_lat":"50.9","pos_long":"6.9"},`
+	fixes := "[" + strings.TrimSuffix(strings.Repeat(fix, maxFixes+1), ",") + "]"
+
+	_, err := decodeOFP(ofpWith(fixes, testDestination, testGeneral, testATC))
+	if !errors.Is(err, errTooLong) || !errors.Is(err, errAnswer) {
+		t.Errorf("%d fixes: %v", maxFixes+1, err)
+	}
+
+	fixes = "[" + strings.TrimSuffix(strings.Repeat(fix, maxFixes), ",") + "]"
+
+	_, err = decodeOFP(ofpWith(fixes, testDestination, testGeneral, testATC))
+	if err != nil {
+		t.Errorf("%d fixes: %v", maxFixes, err)
+	}
+}
+
 func TestToType(t *testing.T) {
 	t.Parallel()
 

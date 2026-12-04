@@ -112,10 +112,13 @@ type Result struct {
 // Owners tells of a path whether it is a link, e.g. a junction, and who
 // else but the administrators, SYSTEM or this user may replace it, or
 // what is in it, by its owner or its access list, none for none, as
-// win.IsReparsePoint and win.OthersWhoCanReplace do.
+// fileio.IsLink and win.OthersWhoCanReplace do; Above, of a folder
+// above the Community folder, who may move it, or what is in it, as
+// win.OthersWhoCanMove does.
 type Owners struct {
 	Linked func(path string) (bool, error)
 	Others func(path string) ([]string, error)
+	Above  func(path string) ([]string, error)
 }
 
 // Install brings the package up to date in the Community folder named by
@@ -131,7 +134,10 @@ type Owners struct {
 // folder below the Community folder on the way to what is changed may
 // then be a link, nor one that others may replace, or what is in it, by
 // its owner or its access list, e.g. one that inherits "Authenticated
-// Users: Modify".
+// Users: Modify". Nor may the Community folder itself, which is held
+// open meanwhile, see fileio.HoldDir, nor may a folder above it be a
+// link, or one others may move, see Owners.Above: nothing is changed in
+// it then, not even what an install before left.
 //
 // A missing package is always installed. An older one is only replaced
 // with replace: MSFS indexes the packages when it starts, and files changed
@@ -259,6 +265,15 @@ func files() (map[string][]byte, string, error) {
 	return out, id, nil
 }
 
+// installing is the Community folder an install changes, and whom to ask
+// before each change, see Install; held, unless nil, the Community folder
+// held open, see hold.
+type installing struct {
+	community string
+	owners    *Owners
+	held      *fileio.Held
+}
+
 // installInto installs the package into community, unless the same files
 // are there, a newer version of them, or, without update, any package of
 // ours. A changed package is written next to the old one and then swapped
@@ -287,9 +302,36 @@ func installInto(
 		return r
 	}
 
-	removeLeftovers(community)
+	inst := installing{community: community, owners: owners, held: nil}
 
-	target := filepath.Join(community, Name)
+	var unsafe error
+
+	if owners != nil {
+		inst.held, unsafe = inst.hold()
+		if inst.held != nil {
+			defer inst.held.Release()
+		}
+	}
+
+	if unsafe == nil {
+		removeLeftovers(community)
+	}
+
+	return inst.bringUp(content, version, token, update, unsafe)
+}
+
+// bringUp is installInto's in inst's Community folder, held, with why
+// it isn't safe to change, unsafe, nil if it is: what it holds of the
+// package is changed only if it is.
+func (inst installing) bringUp(
+	content map[string][]byte,
+	version, token string,
+	update bool,
+	unsafe error,
+) Result {
+	var r Result
+
+	target := filepath.Join(inst.community, Name)
 
 	state, err := installed(target, content, version)
 
@@ -300,10 +342,17 @@ func installInto(
 	case state == current:
 	case state == older && !update:
 		// Told now, while MSFS runs, which the update waits for.
-		r.Outdated, r.Refused = true, refused(installing{community, owners}.check(target))
+		if unsafe == nil {
+			unsafe = inst.check(target)
+		}
+
+		r.Outdated, r.Refused = true, refused(unsafe)
 	default:
-		r.Changed, r.Err = true, replace(installing{community, owners},
-			target, stamped(content, version, token), version, os.Rename)
+		r.Changed, r.Err = true, unsafe
+		if unsafe == nil {
+			r.Err = replace(inst, target, stamped(content, version, token), version, os.Rename)
+		}
+
 		r.Refused = refused(r.Err)
 	}
 
@@ -341,43 +390,66 @@ const leftoverPrefix = "." + Name + "-new-"
 // listed rather than globbed: its path may hold pattern characters, as
 // "D:\MSFS [2024]\Community" does.
 func removeLeftovers(community string) {
+	root, err := os.OpenRoot(community)
+	if err != nil {
+		return
+	}
+
+	defer func() { _ = root.Close() }()
+
 	entries, _ := os.ReadDir(community)
 	for _, entry := range entries {
 		if !strings.HasPrefix(entry.Name(), leftoverPrefix) {
 			continue
 		}
 
-		p := filepath.Join(community, entry.Name())
-		info, err := os.Lstat(p)
-
-		switch {
-		case err != nil || time.Since(info.ModTime()) < leftoverAge:
-		case info.Mode().Type() == fs.ModeDir:
-			removePackage(p)
-		default:
-			// Not ours, e.g. a link planted under the name: only it goes,
-			// what it points to stays.
-			_ = os.Remove(p)
+		info, err := root.Lstat(entry.Name())
+		if err != nil || time.Since(info.ModTime()) < leftoverAge {
+			continue
 		}
+
+		// A link planted under the name, not ours, goes itself, what it
+		// points to stays: see removeIn.
+		removeIn(root, entry.Name())
 	}
 }
 
-// removePackage removes the package in dir, its manifest first: should the
-// rest fail, e.g. with MSFS holding a file, what is left is no package
-// MSFS loads next to the installed one. A dir that isn't a folder, e.g. a
-// junction another user swapped in, is removed itself, not what it leads
-// to.
+// removePackage removes the package in dir, a folder in the Community
+// folder, see removeIn.
 func removePackage(dir string) {
-	info, err := os.Lstat(dir)
+	root, err := os.OpenRoot(filepath.Dir(dir))
 	if err != nil {
 		return
 	}
 
-	if info.Mode().Type() == fs.ModeDir {
-		_ = os.Remove(filepath.Join(dir, manifestName))
+	defer func() { _ = root.Close() }()
+
+	removeIn(root, filepath.Base(dir))
+}
+
+// removeIn removes the package of name in root, the Community folder,
+// its manifest first: should the rest fail, e.g. with MSFS holding a
+// file, what is left is no package MSFS loads next to the installed one.
+// The folder is held while its manifest goes, see fileio.HoldDir, so that
+// it isn't swapped for a link meanwhile, e.g. to another package. What
+// isn't a folder, e.g. a junction another user put there, is removed
+// itself, not what it leads to; through root, nothing outside the
+// Community folder is.
+func removeIn(root *os.Root, name string) {
+	release, err := fileio.HoldDir(filepath.Join(root.Name(), name))
+
+	switch {
+	case errors.Is(err, fileio.ErrNotDir):
+		_ = root.Remove(name)
+
+		return
+	case err == nil:
+		_ = root.Remove(filepath.Join(name, manifestName))
+
+		release()
 	}
 
-	_ = os.RemoveAll(dir)
+	_ = root.RemoveAll(name)
 }
 
 // packageState is what a Community folder holds of the package.
@@ -478,16 +550,20 @@ func saidVersion(have stamp, manVersion string) string {
 // holds reports whether the package in dir holds content, and its
 // layout.json, without which MSFS loads none of its files.
 func holds(dir string, content map[string][]byte) bool {
-	_, err := os.Stat(filepath.Join(dir, "layout.json"))
+	root, err := os.OpenRoot(filepath.Dir(dir))
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = root.Close() }()
+
+	_, err = root.Stat(filepath.Join(filepath.Base(dir), "layout.json"))
 	if err != nil {
 		return false
 	}
 
 	for name, want := range content {
-		got, err := fileio.ReadFileAtMost(
-			filepath.Join(dir, filepath.FromSlash(name)),
-			int64(len(want)),
-		)
+		got, err := readFrom(root, dir, filepath.FromSlash(name), int64(len(want)))
 		if err != nil || !bytes.Equal(got, want) {
 			return false
 		}
@@ -496,11 +572,40 @@ func holds(dir string, content map[string][]byte) bool {
 	return true
 }
 
-// installing is the Community folder an install changes, and whom to ask
-// before each change, see Install.
-type installing struct {
-	community string
-	owners    *Owners
+// readIn reads the file of name in dir, a package's folder in the
+// Community folder, at most n bytes of it, see readFrom.
+func readIn(dir, name string, n int64) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Dir(dir))
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = root.Close() }()
+
+	return readFrom(root, dir, name, n)
+}
+
+// readFrom reads the file of name in dir, a package's folder in root,
+// its Community folder, at most n bytes of it. Through root, no link,
+// e.g. a junction another user of the PC put in a Community folder they
+// share, leads the read out of it: e.g. to a named pipe of theirs,
+// which would hold the read up, or a share, which would send them the
+// user's sign-in. Each error names the file: os's *fs.PathError, or
+// fileio.ErrTooBig.
+func readFrom(root *os.Root, dir, name string, n int64) ([]byte, error) {
+	f, err := root.Open(filepath.Join(filepath.Base(dir), name))
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	b, err := fileio.ReadAtMost(f, n)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, name), err)
+	}
+
+	return b, nil
 }
 
 // check returns why dir, the Community folder or one below it, isn't safe
@@ -532,9 +637,83 @@ func (inst installing) check(dir string) error {
 	return nil
 }
 
+// hold holds the Community folder open, for a copy run as administrator,
+// see fileio.Hold, to Release once done, nil where it can't, and returns
+// why it isn't safe to change: it, or a folder above it, is a link,
+// others may replace it, or what is in it, or move a folder above it,
+// see Install; nil if it is safe.
+func (inst installing) hold() (*fileio.Held, error) {
+	held, err := fileio.Hold(inst.community)
+
+	switch {
+	case errors.Is(err, fileio.ErrNotDir):
+		return nil, fmt.Errorf("%s %w", inst.community, errUnsafeLink)
+	case err != nil:
+		return nil, fmt.Errorf("community folder: %w", err)
+	}
+
+	err = inst.checkOne(inst.community)
+
+	for p := inst.community; err == nil && filepath.Dir(p) != p; {
+		p = filepath.Dir(p)
+		err = inst.checkAbove(p)
+	}
+
+	return held, err
+}
+
+// stillAbove returns why the folder above p, a folder just made in it, or
+// found there, of a copy run as administrator, may not have been the one
+// checked when p was made: it became a link meanwhile, as an empty folder
+// can be made a junction by one who may add to it; with p in it, it
+// can't be any more. The Community folder is asked by its hold, see
+// fileio.Held.Still, the others as Owners.Linked tells.
+func (inst installing) stillAbove(p string) error {
+	if inst.owners == nil {
+		return nil
+	}
+
+	above := filepath.Dir(p)
+	if above == inst.community && inst.held != nil {
+		err := inst.held.Still()
+		if err != nil {
+			return fmt.Errorf("%s %w: %w", above, errUnsafeLink, err)
+		}
+
+		return nil
+	}
+
+	link, err := inst.owners.Linked(above)
+
+	switch {
+	case err != nil:
+		return fmt.Errorf("link: %w", err)
+	case link:
+		return fmt.Errorf("%s %w", above, errUnsafeLink)
+	}
+
+	return nil
+}
+
+// checkAbove returns why the folder p, above the Community folder, isn't
+// safe on the way: it is a link, or others may move it, or what is in it.
+func (inst installing) checkAbove(p string) error {
+	return inst.checkWith(p, inst.owners.Above, "move")
+}
+
 // checkOne returns why the folder p, below the Community folder, isn't
 // safe to change on the way: it is a link, or others may replace it.
 func (inst installing) checkOne(p string) error {
+	return inst.checkWith(p, inst.owners.Others, "replace")
+}
+
+// checkWith returns why the folder p isn't safe: it is a link, or others
+// tells of others who may change it as what says, e.g. "replace".
+func (inst installing) checkWith(
+	p string,
+	others func(string) ([]string, error),
+	what string,
+) error {
 	link, err := inst.owners.Linked(p)
 
 	switch {
@@ -544,13 +723,13 @@ func (inst installing) checkOne(p string) error {
 		return fmt.Errorf("%s %w", p, errUnsafeLink)
 	}
 
-	others, err := inst.owners.Others(p)
+	who, err := others(p)
 
 	switch {
 	case err != nil:
-		return fmt.Errorf("who may replace %s: %w", p, err)
-	case len(others) > 0:
-		return fmt.Errorf("%s %w: %s", p, errUntrusted, strings.Join(others, ", "))
+		return fmt.Errorf("who may %s %s: %w", what, p, err)
+	case len(who) > 0:
+		return fmt.Errorf("%s %w: %s", p, errUntrusted, strings.Join(who, ", "))
 	}
 
 	return nil
@@ -572,6 +751,11 @@ func replace(
 	}
 
 	defer removePackage(tmp)
+
+	err = inst.stillAbove(tmp)
+	if err != nil {
+		return err
+	}
 
 	// Only the package under its name ever has a manifest, which makes it
 	// one MSFS loads: what an install cut off at any point leaves beside
@@ -617,7 +801,7 @@ func writeManifest(inst installing, target string, man []byte) error {
 		return err
 	}
 
-	err = fileio.WriteNew(filepath.Join(target, manifestName), man)
+	err = inst.writeIn(filepath.Join(target, manifestName), man)
 	if err != nil {
 		return fmt.Errorf("manifest: %w", err)
 	}
@@ -674,19 +858,33 @@ func moveAside(inst installing, target, old string) (string, []byte, error) {
 // setAside makes the package moved to old no package MSFS loads, and
 // returns its manifest, to put it back. Renamed, it keeps its time:
 // another copy would take it for a leftover while it may still go back.
+// The folder is held meanwhile, see removeIn: one that is a link isn't
+// set aside.
 func setAside(old string) ([]byte, error) {
+	release, err := fileio.HoldDir(old)
+	if err != nil {
+		return nil, fmt.Errorf("set aside: %w", err)
+	}
+
+	defer release()
+
 	now := time.Now()
 	_ = os.Chtimes(old, now, now)
 
-	file := filepath.Join(old, manifestName)
+	root, err := os.OpenRoot(filepath.Dir(old))
+	if err != nil {
+		return nil, fmt.Errorf("set aside: %w", err)
+	}
 
-	man, err := fileio.ReadFileAtMost(file, maxSmallFile)
+	defer func() { _ = root.Close() }()
+
+	man, err := readFrom(root, old, manifestName, maxSmallFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 
 	if err == nil {
-		err = os.Remove(file)
+		err = root.Remove(filepath.Join(filepath.Base(old), manifestName))
 	}
 
 	if err != nil {
@@ -718,7 +916,14 @@ const (
 // hasPlugins reports whether dir holds SkyDemonConnect's plugin list, as
 // only its package does.
 func hasPlugins(dir string) bool {
-	info, err := os.Lstat(filepath.Join(dir, "html_ui", "Plugins", pluginsXML))
+	root, err := os.OpenRoot(filepath.Dir(dir))
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = root.Close() }()
+
+	info, err := root.Lstat(filepath.Join(filepath.Base(dir), "html_ui", "Plugins", pluginsXML))
 
 	return err == nil && info.Mode().IsRegular()
 }
@@ -731,7 +936,7 @@ const maxSmallFile = 64 << 10
 func readManifest(dir string) (manifest, error) {
 	var man manifest
 
-	b, err := fileio.ReadFileAtMost(filepath.Join(dir, manifestName), maxSmallFile)
+	b, err := readIn(dir, manifestName, maxSmallFile)
 	if err != nil {
 		return man, fmt.Errorf("manifest: %w", err)
 	}
@@ -769,7 +974,7 @@ func fileTime(t time.Time) int64 {
 func (inst installing) writeNew(p string, b []byte) error {
 	err := inst.mkdirAll(filepath.Dir(p))
 	if err == nil {
-		err = fileio.WriteNew(p, b)
+		err = inst.writeIn(p, b)
 	}
 
 	if err != nil {
@@ -779,9 +984,38 @@ func (inst installing) writeNew(p string, b []byte) error {
 	return nil
 }
 
+// writeIn writes b to the new file p with fileio.WriteNew, in a folder
+// checked: for a copy run as administrator, held meanwhile, see
+// fileio.Hold, as another user who may add files to it could make it a
+// junction while it is empty.
+func (inst installing) writeIn(p string, b []byte) error {
+	if inst.owners == nil {
+		return fileio.WriteNew(p, b)
+	}
+
+	held, err := fileio.Hold(filepath.Dir(p))
+	if errors.Is(err, fileio.ErrNotDir) {
+		return fmt.Errorf("%s %w", filepath.Dir(p), errUnsafeLink)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	defer held.Release()
+
+	err = held.WriteNew(filepath.Base(p), b)
+	if errors.Is(err, fileio.ErrNotDir) {
+		return fmt.Errorf("%s %w: %w", filepath.Dir(p), errUnsafeLink, err)
+	}
+
+	return err
+}
+
 // mkdirAll makes dir, below the Community folder, and the folders on the
 // way, a level at a time, each checked, see checkOne, before going into
-// it: a junction planted on the way leads no folder elsewhere.
+// it, and the one above it again once it is there, see stillAbove: a
+// junction planted on the way leads no folder elsewhere.
 func (inst installing) mkdirAll(dir string) error {
 	rel, err := filepath.Rel(inst.community, dir)
 
@@ -801,15 +1035,29 @@ func (inst installing) mkdirAll(dir string) error {
 			return fmt.Errorf("make folder: %w", err)
 		}
 
-		if inst.owners != nil {
-			err = inst.checkOne(p)
-			if err != nil {
-				return err
-			}
+		err = inst.checkMade(p)
+		if err != nil {
+			return err
 		}
 	}
 
 	return nil
+}
+
+// checkMade returns why the folder p, just made or found by mkdirAll,
+// isn't safe to go into, see checkOne, or the one above it is no longer
+// the one checked, see stillAbove; nil without one to ask.
+func (inst installing) checkMade(p string) error {
+	if inst.owners == nil {
+		return nil
+	}
+
+	err := inst.checkOne(p)
+	if err != nil {
+		return err
+	}
+
+	return inst.stillAbove(p)
 }
 
 // write writes the package with content into dir, a new folder of inst's,

@@ -995,7 +995,10 @@
     );
   }
 
-  /** How far the aircraft is from the start of a route, in meters. */
+  /**
+   * How far the aircraft is from the start of a route, in meters.
+   * @param {ServerRoute} route
+   */
   function distanceFromStart(route) {
     const start = route.points[0];
     const at = planePosition();
@@ -1014,7 +1017,16 @@
     return !onGround() && groundSpeedKt() >= TAXI_KT;
   }
 
-  /** Nothing seen of a flight yet: see flightSeen. */
+  /**
+   * What flightSeen tells of a flight: whether the aircraft flew, and
+   * where it flies, null where it doesn't.
+   * @typedef {{ flew: boolean, at: { lat: number, lon: number } | null }} FlightSeen
+   */
+
+  /**
+   * Nothing seen of a flight yet: see flightSeen.
+   * @returns {FlightSeen}
+   */
   function notFlown() {
     return { flew: false, at: null };
   }
@@ -1025,6 +1037,8 @@
    * doesn't or without its position. It flew once it flies at two looks
    * in a row, moved between them: the sim may still have a state from
    * before the flight as it starts, in the air, but that doesn't move.
+   * @param {FlightSeen} seen
+   * @returns {FlightSeen}
    */
   function flightSeen(seen) {
     const at = flying() && positionKnown() ? planePosition() : null;
@@ -1045,7 +1059,10 @@
     };
   }
 
-  /** Whether the aircraft is within NEAR_START_M of a route's start. */
+  /**
+   * Whether the aircraft is within NEAR_START_M of a route's start.
+   * @param {ServerRoute} route
+   */
   function nearStart(route) {
     return distanceFromStart(route) <= NEAR_START_M;
   }
@@ -1054,6 +1071,7 @@
    * Whether the aircraft is on the ground near the start of a route,
    * slower than TAXI_KT: not on a takeoff or landing run, nor touching
    * and going.
+   * @param {ServerRoute} route
    */
   function atStart(route) {
     return onGround() && groundSpeedKt() < TAXI_KT && nearStart(route);
@@ -1081,8 +1099,10 @@
    * The highest level of the route's legs: its cruise altitude, as
    * { feet, flightLevel }. The route's own only without any, as a leg
    * without its own already has it.
+   * @param {ServerRoute} route
    */
   function highest(route) {
+    /** @type {ServerPoint | null} */
     let top = null;
     for (const p of route.points) {
       if ((p.levelFt || 0) > (top ? top.levelFt : 0)) {
@@ -1148,15 +1168,90 @@
     return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
   }
 
-  /** The ident of a facility's ICAO string: type, region (2), airport (4), ident. */
-  function ident(fac) {
-    return fac.icao.substring(7).trim();
+  // Newer frameworks give a facility's ICAO as an IcaoValue, its
+  // icaoStruct, and deprecate its V1 string, icao: type, region (2),
+  // airport (4), ident (5). The scripts take the value where there is one,
+  // and the string of older frameworks else.
+
+  /**
+   * fac's IcaoValue, null without one, as of an older framework: a value
+   * is the sim's, of its type JS_ICAO.
+   * @returns {import("@microsoft/msfs-sdk").IcaoValue | null}
+   */
+  function icaoValueOf(fac) {
+    const v = fac && fac.icaoStruct;
+    return v && v.__Type === "JS_ICAO" ? v : null;
   }
+
+  // Whether icaoOf logged a value without a V1 string: once is enough.
+  let icaoFailed = false;
+
+  /**
+   * fac's V1 ICAO string, which keys it, also in the avionics' own lists:
+   * of its IcaoValue where it has one and the framework can tell it, else
+   * its icao, also where the value has none, e.g. of an airport ident of
+   * more than 4 characters, for which valueToStringV1 throws.
+   */
+  function icaoOf(fac) {
+    const v = icaoValueOf(fac);
+    if (v && sdk.ICAO && typeof sdk.ICAO.valueToStringV1 === "function") {
+      try {
+        return sdk.ICAO.valueToStringV1(v);
+      } catch (e) {
+        if (!icaoFailed) {
+          icaoFailed = true;
+          console.log(
+            "[SkyDemonConnect] an ICAO by its string: " + errorText(e),
+          );
+        }
+        return fac.icao;
+      }
+    }
+    return fac.icao;
+  }
+
+  /** The ident of a facility: see icaoValueOf. */
+  function ident(fac) {
+    const v = icaoValueOf(fac);
+    return v ? v.ident.trim() : fac.icao.substring(7).trim();
+  }
+
+  /** What keys icao, an ICAO string or an IcaoValue, in a search's found. */
+  function icaoKey(icao) {
+    return typeof icao === "string"
+      ? icao
+      : [icao.type, icao.region, icao.airport, icao.ident].join("|");
+  }
+
+  /**
+   * Whether loader's searches give IcaoValues, as newer frameworks have
+   * them in place of the V1 strings they deprecate, with tryGetFacility
+   * to look them up: see facility.
+   * @param {FacilityLoader} loader
+   */
+  function searchesValues(loader) {
+    return (
+      typeof loader.startNearestSearchSessionWithIcaoStructs === "function" &&
+      typeof loader.tryGetFacility === "function"
+    );
+  }
+
+  /**
+   * What facilitiesOf found of a route's points.
+   * @typedef {{ facs: any[], idents: (string | null)[], named: boolean[], failed: number }} FacilitiesFound
+   */
+
+  /**
+   * A facility of the sim's found near a position, and how far it is, in
+   * metres.
+   * @typedef {{ fac: any, m: number }} Near
+   */
 
   // The sim's nearest-facility searches, one for each kind, made once and
   // kept: each search reports only what changed since its last one, so
-  // what it found is kept too: { session, found: Set of ICAO strings }.
-  /** @type {Map<unknown, { loader: FacilityLoader, session: NearestSearchSession, found: Set<unknown> }>} */
+  // what it found is kept too: { session, found }, found the ICAOs, ICAO
+  // strings or IcaoValues, see searchesValues, by icaoKey.
+  /** @type {Map<unknown, { loader: FacilityLoader, session: NearestSearchSession, found: Map<string, unknown> }>} */
   const searches = new Map();
   // searching runs them one after the other, a search's found being its
   // last one's. generation counts the failed ones: a lookup still running
@@ -1170,6 +1265,8 @@
    * fails after limitMs, with timedOut set, so that the ones after it run:
    * see within.
    * @param {FacilityLoader} loader
+   * @param {{ lat: number, lon: number }} p
+   * @returns {Promise<Near | null>}
    */
   function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
     const next = searching.then(() =>
@@ -1240,6 +1337,8 @@
    * The search of nearestFacility, in the sim's session for searchType,
    * which is kept for the searches after it.
    * @param {FacilityLoader} loader
+   * @param {{ lat: number, lon: number }} p
+   * @returns {Promise<Near | null>}
    */
   async function searchNearest(loader, p, searchType, facilityType, m) {
     const started = generation;
@@ -1247,8 +1346,10 @@
     if (!search || search.loader !== loader) {
       search = {
         loader,
-        session: await loader.startNearestSearchSession(searchType),
-        found: new Set(),
+        session: await (searchesValues(loader)
+          ? loader.startNearestSearchSessionWithIcaoStructs(searchType)
+          : loader.startNearestSearchSession(searchType)),
+        found: new Map(),
       };
       if (searchType === sdk.FacilitySearchType.Intersection) {
         allIntersections(search.session);
@@ -1259,15 +1360,17 @@
     }
     const diff = await search.session.searchNearest(p.lat, p.lon, m, 5);
     for (const icao of diff.removed || []) {
-      search.found.delete(icao);
+      search.found.delete(icaoKey(icao));
     }
     for (const icao of diff.added || []) {
-      search.found.add(icao);
+      search.found.set(icaoKey(icao), icao);
     }
 
+    /** @type {Near | null} */
     let nearest = null;
+    /** @type {Near | null} */
     let best = null;
-    for (const icao of search.found) {
+    for (const icao of search.found.values()) {
       const fac = await facility(loader, facilityType, icao);
       const d = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
       if (d > m) {
@@ -1306,10 +1409,13 @@
    * farther than HELIPAD_M from it: a helipad on an airfield is the
    * airfield, a hospital's pad near it isn't, as position.NearestAirport
    * has it. Each as { fac, m }, or null.
+   * @param {Near | null} nearest
+   * @param {Near | null} best
    */
   function onAirfield(nearest, best) {
     if (
       !best ||
+      !nearest ||
       nearest === best ||
       distanceM(nearest.fac.lat, nearest.fac.lon, best.fac.lat, best.fac.lon) <=
         HELIPAD_M
@@ -1320,22 +1426,38 @@
   }
 
   /**
-   * The sim's facility of an ICAO string, null where it has none. Newer
-   * loaders say so with tryGetFacility, which throws for other failures
-   * only. getFacility, of older ones, throws for both alike: null then
+   * The sim's facility of an ICAO, an ICAO string or an IcaoValue, null
+   * where it has none. Newer loaders say so with tryGetFacility, which
+   * throws for other failures only, and takes an IcaoValue. getFacility,
+   * of older ones, takes a string and throws for both alike: null then
    * for navaids and waypoints, which can do without, but not for an
    * airport, whose lookup fails then.
    * @param {FacilityLoader} loader
    */
   function facility(loader, type, icao) {
-    if (
-      typeof loader.tryGetFacility === "function" &&
-      sdk.ICAO &&
-      typeof sdk.ICAO.stringV1ToValue === "function"
-    ) {
-      return loader.tryGetFacility(type, sdk.ICAO.stringV1ToValue(icao));
+    const ICAO = sdk.ICAO;
+    if (typeof loader.tryGetFacility === "function") {
+      if (typeof icao !== "string") {
+        return loader.tryGetFacility(type, icao);
+      }
+      if (ICAO && typeof ICAO.stringV1ToValue === "function") {
+        return loader.tryGetFacility(type, ICAO.stringV1ToValue(icao));
+      }
     }
-    return loader.getFacility(type, icao).catch((e) => {
+    // A value, of a loader without tryGetFacility, by its string, which
+    // a framework without ICAO can't tell: none then, as one not found.
+    let text = icao;
+    if (typeof icao !== "string") {
+      text =
+        ICAO && typeof ICAO.valueToStringV1 === "function"
+          ? ICAO.valueToStringV1(icao)
+          : null;
+    }
+    const found =
+      text === null
+        ? Promise.reject(new Error("no ICAO string of " + icaoKey(icao)))
+        : loader.getFacility(type, text);
+    return found.catch((e) => {
       if (type === sdk.FacilityType.Airport) {
         throw e;
       }
@@ -1347,6 +1469,7 @@
    * The sim's airport nearest to p within AERODROME_MATCH_M whose code is
    * of AIRPORT_IDENT, or null.
    * @param {FacilityLoader} loader
+   * @param {{ lat: number, lon: number }} p
    */
   async function nearestAirport(loader, p) {
     const near = await nearestFacility(
@@ -1402,6 +1525,7 @@
    * once. It logs which it found, or the nearest one too far off, to tune
    * the radii.
    * @param {FacilityLoader} loader
+   * @param {ServerPoint} p
    */
   async function nearestFix(loader, p, index, look) {
     const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
@@ -1413,6 +1537,7 @@
     }
     const S = sdk.FacilitySearchType;
     const T = sdk.FacilityType;
+    /** @type {[unknown, unknown, number, string][]} */
     const kinds =
       String(p.type || "").toLowerCase() === "radioaid"
         ? [
@@ -1475,7 +1600,7 @@
       return null;
     }
     look.before = fix.fac;
-    if (before && before.icao === fix.fac.icao) {
+    if (before && icaoOf(before) === icaoOf(fix.fac)) {
       look.same = true;
       console.log(what + text(fix) + ", as the point before: user waypoint");
       return null;
@@ -1633,6 +1758,9 @@
    * see namedIdents; and how many points have none as a navaid or
    * waypoint search failed: { facs, idents, named, failed }.
    * @param {FacilityLoader} loader
+   * @param {ServerRoute} route
+   * @param {(string | undefined)[] | null} [names]
+   * @returns {Promise<FacilitiesFound>}
    */
   async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
@@ -1658,13 +1786,17 @@
    * namedIdent. Names may come after the route's first answer without
    * making it another route: its user waypoints keep the idents of the
    * names it first came with.
+   * @param {ServerRoute} route
    */
   function pointNames(route) {
     return route.points.map((p) => p.ident);
   }
   // ---- end shared: facilities ----
 
-  /** The highest level of the route's legs, in feet: see highest. */
+  /**
+   * The highest level of the route's legs, in feet: see highest.
+   * @param {ServerRoute} route
+   */
   function highestLevel(route) {
     return highest(route).feet;
   }
@@ -1683,6 +1815,7 @@
    * every other airport, navaid or waypoint found that one, every other
    * point a position, named by its ident in idents as the G1000's user
    * waypoint is, for avionics that name theirs by it: see facilitiesOf.
+   * @param {ServerRoute} route
    */
   function avionicsRoute(route, facs, idents) {
     const R = sdk.FlightPlanRouteUtils;
@@ -1749,12 +1882,18 @@
     return e[e.length - 1];
   }
 
-  /** The route's planned level: its own, else its highest. */
+  /**
+   * The route's planned level: its own, else its highest.
+   * @param {ServerRoute} route
+   */
   function plannedLevel(route) {
     return route.levelFt || highestLevel(route);
   }
 
-  /** Whether the route's planned level is a flight level. */
+  /**
+   * Whether the route's planned level is a flight level.
+   * @param {ServerRoute} route
+   */
   function plannedFlightLevel(route) {
     return route.levelFt > 0 ? !!route.flightLevel : highest(route).flightLevel;
   }
@@ -1822,7 +1961,8 @@
    * its elevation, "" for any other.
    */
   function facilityInfo(fac) {
-    const kind = fac.icao.charAt(0);
+    const value = icaoValueOf(fac);
+    const kind = value ? value.type : fac.icao.charAt(0);
     if (kind === "V" && fac.freqMHz > 0) {
       return mhzText(fac.freqMHz);
     }
@@ -1851,6 +1991,7 @@
    * A route's name in the app's messages, see routeName, by facs, the
    * sim's facilities at its points, see facilitiesOf: DEP-DEST where its
    * first and last point are aerodromes the sim has.
+   * @param {ServerRoute} route
    */
   function routeNameOf(route, facs) {
     const last = route.points.length - 1;
@@ -1865,6 +2006,7 @@
   /**
    * What the page says of a route saved before the flight, away from its
    * start.
+   * @param {ServerRoute} route
    */
   function awayText(route) {
     return (
@@ -1879,6 +2021,7 @@
    * A route's name on the MFD and in the EFB app's messages: DEP-DEST by
    * the sim's airports at its first and last point where both are, else
    * the name of its file.
+   * @param {ServerRoute} route
    */
   function routeName(route, departure, destination) {
     return departure && destination
@@ -1913,6 +2056,9 @@
    * for its ID as the G1000 keeps its own, also when names come later.
    * fromName and toName are openAIP's, GeoNames' or SkyDemon's name of
    * the point in full, "" without, as the route has them now.
+   * @param {ServerRoute} route
+   * @param {any[]} facs
+   * @param {(string | null)[] | null} [idents]
    */
   function legsOf(route, facs, idents) {
     const user = (i) => (!facs[i] && idents && idents[i]) || null;
@@ -1923,7 +2069,9 @@
     const full = (i) => String(route.points[i].name || "");
     const legs = [];
     let nm = 0;
+    /** @type {number | null} */
     let sec = 0;
+    /** @type {number | null} */
     let fuel = 0;
     for (let i = 1; i < route.points.length; i++) {
       const from = route.points[i - 1];
@@ -2415,7 +2563,10 @@
     );
   }
 
-  /** The fuel a route plans, all tanks together, in its unit: null without. */
+  /**
+   * The fuel a route plans, all tanks together, in its unit: null without.
+   * @param {ServerRoute} route
+   */
   function plannedFuel(route) {
     const fuel = (route.loads || []).filter((l) => l.fuel);
     return fuel.length > 0
@@ -2423,7 +2574,10 @@
       : null;
   }
 
-  /** The fuel a route plans for taxiing, in its unit: 0 without. */
+  /**
+   * The fuel a route plans for taxiing, in its unit: 0 without.
+   * @param {ServerRoute} route
+   */
   function taxiFuel(route) {
     return (route.performance && Number(route.performance.taxiFuel)) || 0;
   }
@@ -2433,6 +2587,7 @@
    * burn of the planned level, in seconds: null without a burn or more
    * fuel than taxiing takes. As VATSIM's form has it, see vatsim.go's
    * endurance, which contract.test.js checks.
+   * @param {ServerRoute} route
    */
   function enduranceOf(route) {
     const amount = plannedFuel(route);
@@ -2457,6 +2612,7 @@
    * - others: [{ index, name, kg }], the stations none of the plan goes
    *   onto with a payload of the aircraft's own, e.g. a copilot of 170 lb
    *   by default, kept as it is.
+   * @param {ServerRoute} route
    */
   function loadPlan(route) {
     const payloads = (route.loads || []).filter((l) => !l.fuel);
@@ -2483,9 +2639,11 @@
    * one. The loading points and stations aren't, as the page's fuel and
    * payload show which go where; nor are lever arms: SkyDemon's and the
    * sim's datums differ.
+   * @param {ServerRoute} route
    */
   function aircraftCheck(route) {
     const out = [];
+    /** @type {Partial<ServerProfile>} */
     const p = route.profile || {};
     const kg = (name) => SimVar.GetSimVarValue(name, "pounds") / POUNDS_PER_KG;
 
@@ -2542,6 +2700,7 @@
    * may count the unusable fuel or not: it agrees anywhere from SkyDemon's
    * usable fuel to all its tanks hold. Fuel in assumed litres, see
    * assumedLitres, isn't compared: it may be kg.
+   * @param {ServerRoute} route
    */
   function fuelCapacityText(route, p) {
     const capacity = Number(p.fuelCapacity);
@@ -2729,7 +2888,10 @@
     };
   }
 
-  /** The fuel and noTanks of a route's loadPlan. */
+  /**
+   * The fuel and noTanks of a route's loadPlan.
+   * @param {ServerRoute} route
+   */
   function fuelPlan(route) {
     const amount = plannedFuel(route);
     if (amount === null) {
@@ -2750,7 +2912,8 @@
       return { fuel: null, noTanks: true };
     }
     // Each load in its own amount, as SkyDemon saves each tank's.
-    const loads = route.loads
+    // Some, as plannedFuel found fuel in them.
+    const loads = (route.loads || [])
       .filter((l) => l.fuel)
       .map((l) => {
         const amount = Number(l.amount) || 0;
@@ -2854,6 +3017,7 @@
       const kind = kindOf(load.name, loadsBehind);
       const order = kind ? KIND_FALLBACK[kind] : [];
       // A station of its own first, else one shared.
+      /** @type {(typeof sim)[number] | null | undefined} */
       let station = null;
       for (const k of order) {
         station = sim.find((s) => s.kind === k && s.from.length === 0);
@@ -2918,6 +3082,7 @@
   /**
    * Whether the fuel is taken as litres for want of the aircraft, which the
    * route only refers to: it may be kg.
+   * @param {ServerRoute} route
    */
   function assumedLitres(route) {
     return !!route.fuelUnitAssumed && route.fuelUnit !== "kg";
@@ -2932,6 +3097,8 @@
    * shows it: with differences, where SkyDemon's aircraft and the sim's
    * differ, see aircraftCheck, [] where it can't tell. quiet: failures
    * aren't logged.
+   * @param {ServerRoute} route
+   * @param {boolean} [quiet]
    */
   function safeLoadPlan(route, quiet) {
     let plan;
@@ -2972,7 +3139,28 @@
     return zuluText(SimVar.GetSimVarValue("E:ZULU TIME", "seconds"));
   }
 
-  /** No block times yet: the sim's UTC in seconds of the day, null until then. */
+  /**
+   * The block times of a flight, the sim's UTC in seconds of the day,
+   * each null until then.
+   * @typedef {{ engineStart: number | null, offBlocks: number | null, takeoff: number | null, landing: number | null, onBlocks: number | null, engineStop: number | null }} BlockTimes
+   */
+
+  /**
+   * The times and fuel at a point ahead, see Tracker.ahead: in seconds,
+   * eta the sim's UTC, fuel in gallons, each null where not known.
+   * @typedef {{ ete: number | null, eta: number | null, fuel: number | null }} Ahead
+   */
+
+  /**
+   * What the page shows of the flight as it goes, see Tracker.tick.
+   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[] }} Live
+   */
+
+  /**
+   * No block times yet: the sim's UTC in seconds of the day, null until
+   * then.
+   * @returns {BlockTimes}
+   */
   function noTimes() {
     return {
       engineStart: null,
@@ -3018,12 +3206,14 @@
       // passed holds the sim's UTC when the aircraft passed each point of
       // the route followed, null where it didn't, or wasn't seen to: the
       // start's is the takeoff.
+      /** @type {(number | null)[]} */
       this.passed = [];
       // closest holds, by index, the nearest the aircraft came to each
       // point from the end of the leg flown on, since it is flown,
       // { nm, at, zulu }, at where and when: see pastLeg. joining is the
       // later leg the aircraft tracks along, { k, at }, k the point it
       // goes to, at where it began to: see laterLeg.
+      /** @type {{ nm: number, at: { lat: number, lon: number }, zulu: number }[]} */
       this.closest = [];
       this.joining = null;
       // untracked: the leg was picked up in the air without a track.
@@ -3050,6 +3240,7 @@
       // landedOn is the route followed as the aircraft last landed, whose
       // destination's ATA that landing is: see tick.
       this.landedOn = null;
+      /** @type {BlockTimes} */
       this.times = noTimes();
     }
 
@@ -3063,6 +3254,8 @@
      * route followed, null without, at the times and fuel at each point
      * from the leg flown on, { ete, eta, fuel }, null where not known, and
      * passed see restart. Times are in seconds.
+     * @param {ServerRoute | null} route
+     * @returns {{ live: Live | null, times: BlockTimes }}
      */
     tick(route) {
       const read = this.read;
@@ -3101,6 +3294,7 @@
       }
 
       const fob = read("FUEL TOTAL QUANTITY", "gallons");
+      /** @type {Live} */
       const live = {
         gs,
         fob,
@@ -3302,6 +3496,7 @@
      * aircraft came nearest to it, if within NEAR_NM, else not, as not
      * flown: one left out by a direct-to, or the start but for a takeoff
      * near it.
+     * @param {ServerRoute} route
      */
     follow(route, zulu, onGround) {
       if (this.routeId !== route.id) {
@@ -3395,8 +3590,12 @@
       return Number.isFinite(sim) ? sim : this.motion.track;
     }
 
-    /** The times and fuel at each point from the leg flown on. */
+    /**
+     * The times and fuel at each point from the leg flown on.
+     * @param {ServerRoute} route
+     */
     ahead(route, zulu, gs, fob) {
+      /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
       const ac = {
         lat: this.read("PLANE LATITUDE", "degrees"),
@@ -3435,6 +3634,7 @@
    * whose track is nearest to the aircraft's true track, if within
    * LEG_TRACK_DEG, e.g. the last leg of a round trip on final, else the
    * first.
+   * @param {ServerRoute} route
    */
   function nearestLeg(route, p, track) {
     const pts = route.points;
@@ -3461,6 +3661,7 @@
    * The first leg after leg i of a route within SAME_LEG_NM of p whose
    * track is within LEG_TRACK_DEG of the aircraft's, by the point it goes
    * to, null without: one joined, e.g. after a direct-to.
+   * @param {ServerRoute} route
    */
   function laterLeg(route, p, i, track) {
     const pts = route.points;
@@ -3481,6 +3682,7 @@
    * near the nearest it came to it, { nm, at }: beyond it along the leg,
    * within PASS_NM of it, or, after an early turn, gone on along the next
    * leg from near it, or clearly nearer to the next leg: see PASS_NM.
+   * @param {ServerRoute} route
    */
   function pastLeg(p, route, i, near) {
     const pts = route.points;
@@ -3587,6 +3789,12 @@
    * points, by its ID, by the names of its points it first came with,
    * see pointNames, looked up again from retryAt on if not 0, waitMs
    * after the failure before; result is found's once there.
+   * @typedef {{ id: string | null, names: (string | undefined)[] | null, found: Promise<FacilitiesFound> | null, retryAt: number, waitMs: number, result: FacilitiesFound | null }} RouteFacilities
+   */
+
+  /**
+   * No facilities looked up yet: see RouteFacilities.
+   * @returns {RouteFacilities}
    */
   function noFacilities() {
     return {
@@ -3618,6 +3826,7 @@
     /**
      * Takes in the newest route, null without: what VATSIM's form or
      * SimBrief did is of the route it opened with.
+     * @param {ServerRoute | null} route
      */
     takeIn(route) {
       this.canFile.set(!!route);
@@ -3755,6 +3964,7 @@
    * see loadingPointNames, and its design speeds, cruise altitude and fuel flow
    * at cruise, of all engines. The sim's units: pounds, gallons, knots
    * and feet; a number it doesn't give is 0.
+   * @returns {SimAircraft}
    */
   function simAircraft() {
     const engines = Math.min(
@@ -3830,6 +4040,7 @@
   class AircraftCreator {
     constructor() {
       this.status = sdk.Subject.create("");
+      /** @type {Subject<AircraftResult | null>} */
       this.result = sdk.Subject.create(null);
       // running is the request running, null without; madeAt when one
       // last made an aircraft, in milliseconds since 1970.
@@ -3939,6 +4150,7 @@
       // mass: what the aircraft weighs now, see totalMass, read each
       // second while weighing: from a load read back until what loading
       // said goes, or the flight; null else.
+      /** @type {Subject<{ kg: number, maxKg: number } | null>} */
       this.mass = sdk.Subject.create(null);
       this.weighing = false;
       // weighFailed: a read of the mass failed while weighing, logged once.
@@ -3951,6 +4163,7 @@
      * Loads route's fuel and payload into flight, as Load does, unless a
      * load still runs: a tap while it loads loads nothing more. route is
      * null without one the page shows.
+     * @param {ServerRoute | null} route
      */
     loadNewest(route, flight) {
       if (!route || this.loading) {
@@ -3965,7 +4178,10 @@
       return loading;
     }
 
-    /** Loads route's fuel and payload into flight, the one it is for. */
+    /**
+     * Loads route's fuel and payload into flight, the one it is for.
+     * @param {ServerRoute} route
+     */
     async loadNow(route, flight) {
       if (!onGround()) {
         this.say("Fuel and payload can only be loaded on the ground");
@@ -4059,6 +4275,7 @@
      * way.
      */
     weigh() {
+      /** @type {{ kg: number, maxKg: number } | null} */
       let mass = null;
       try {
         mass = this.weighing && inFlight() ? totalMass() : null;
@@ -4091,6 +4308,13 @@
   }
 
   /**
+   * The newest route as the page shows it: its legs, see legsOf, and its
+   * fuel and payload as they would go into the aircraft, see
+   * safeLoadPlan.
+   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan> }} RouteDetails
+   */
+
+  /**
    * Asks SkyDemonConnect for routes, sends them to the avionics and loads
    * their fuel and payload. What it knows is for the app's page.
    */
@@ -4106,6 +4330,7 @@
       // sent: whether the newest route went to the avionics.
       this.sent = sdk.Subject.create(false);
       // details: the newest route as the page shows it, null without.
+      /** @type {Subject<RouteDetails | null>} */
       this.details = sdk.Subject.create(null);
       this.canLoad = sdk.Subject.create(false);
       // loader loads the fuel and payload, and says how it went in
@@ -4131,11 +4356,13 @@
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
       );
+      /** @type {Subject<Live | null>} */
       this.live = sdk.Subject.create(null);
       this.times = sdk.Subject.create(this.tracker.times);
       this.tracking = false;
       this.timesShown = "";
       // route is the newest route, lastId the one last sent or offered.
+      /** @type {ServerRoute | null} */
       this.route = null;
       this.lastId = null;
       // sentId is the route last sent to the avionics, and pending the
@@ -4200,6 +4427,7 @@
       // shown is the answer the details are of, shownLoads its loads.
       // showAgainAt, if not 0, is when the same answer is shown again, as
       // its lookup failed.
+      /** @type {string | null} */
       this.shown = "";
       this.showAgainAt = 0;
       this.shownLoads = "[]";
@@ -4306,7 +4534,10 @@
       return failures;
     }
 
-    /** Logs what was decided for route, with where the aircraft is. */
+    /**
+     * Logs what was decided for route, with where the aircraft is.
+     * @param {ServerRoute} route
+     */
     decided(route, what) {
       console.log(
         "[SkyDemonConnect] " +
@@ -4484,6 +4715,7 @@
      * Takes in the answer to a poll: route null without one, reason then
      * why, if SkyDemonConnect says. While settling a new route is shown,
      * not yet offered.
+     * @param {ServerRoute | null} route
      */
     update(route, avionics, first, settling, reason) {
       this.route = route;
@@ -4576,6 +4808,7 @@
     /**
      * Shows a route on the page when it changed, also its loads; the same
      * one's fuel and payload anew on the ground, see refreshPlan.
+     * @param {ServerRoute | null} route
      */
     show(route) {
       const key = route ? JSON.stringify(route) : "";
@@ -4650,6 +4883,9 @@
     /**
      * The sim's facilities of a route, looked up once per route: see
      * facilitiesOf.
+     * @param {ServerRoute} route
+     * @param {boolean} [fresh]
+     * @returns {Promise<FacilitiesFound>}
      */
     facilitiesFor(route, fresh) {
       const facs = this.facs;
@@ -4663,10 +4899,12 @@
         // waypoints there meanwhile. Its user waypoints keep the idents
         // of the first.
         const names = same ? facs.names : pointNames(route);
+        const found = facilitiesOf(this.facLoader, route, names);
+        /** @type {RouteFacilities} */
         const tried = {
           id: route.id,
           names,
-          found: facilitiesOf(this.facLoader, route, names),
+          found,
           retryAt: 0,
           waitMs: same ? facs.waitMs : 0,
           result: null,
@@ -4679,7 +4917,7 @@
               : LOOKUP_RETRY_MS;
           tried.retryAt = Date.now() + tried.waitMs;
         };
-        tried.found
+        found
           .then((r) => {
             tried.result = r;
             if (r.failed) {
@@ -4691,12 +4929,14 @@
             console.error("[SkyDemonConnect] not sent again: " + errorText(e));
           });
       }
-      return this.facs.found;
+      // Set with its route's ID, above or before.
+      return /** @type {Promise<FacilitiesFound>} */ (this.facs.found);
     }
 
     /**
      * A route's name, see routeNameOf, by its facilities once they are
      * known, else its file's.
+     * @param {ServerRoute} route
      */
     nameOf(route) {
       const facs = this.facs;
@@ -4706,7 +4946,10 @@
       );
     }
 
-    /** A route's name once its facilities are looked up: see nameOf. */
+    /**
+     * A route's name once its facilities are looked up: see nameOf.
+     * @param {ServerRoute} route
+     */
     named(route) {
       return this.facilitiesFor(route).then(
         () => this.nameOf(route),
@@ -4722,6 +4965,7 @@
      * done, and with each answer after, as SkyDemonConnect may not have
      * answered then: without its answer, there is no newest route to
      * tell by, and the resend waits for it.
+     * @param {ServerRoute} route
      */
     resend(route) {
       const facs = this.facs;
@@ -5034,7 +5278,7 @@
       } else if (auto && !this.route) {
         this.resendId = route.id;
         return false;
-      } else if (auto && this.route.id !== route.id) {
+      } else if (auto && this.route && this.route.id !== route.id) {
         why = "a newer route came";
       } else if (auto && this.avionics) {
         why = "the " + this.avionics + " loads the routes";
@@ -5320,7 +5564,10 @@
           " gal/h)";
   }
 
-  /** The aircraft's performance planned with, as lines of HTML: "" without. */
+  /**
+   * The aircraft's performance planned with, as lines of HTML: "" without.
+   * @param {ServerRoute} route
+   */
   function profileHtml(route) {
     const p = route.performance;
     if (!p) {
@@ -5408,6 +5655,7 @@
    * file holds several, one for each flight of a plan with several
    * landings: "" for one alone, also from an older SkyDemonConnect, which
    * says neither.
+   * @param {ServerRoute} route
    */
   function routeOfText(route) {
     const n = route.routeNumber;
@@ -5420,6 +5668,9 @@
   /**
    * Whether live is a live log of route along its legs: one of the route
    * shown before stays for a tick.
+   * @param {Live | null} live
+   * @param {ServerRoute} route
+   * @returns {live is Live & { legIndex: number }}
    */
   function logsLive(live, route) {
     return !!(live && live.legIndex !== null && live.routeId === route.id);
@@ -5432,6 +5683,8 @@
    * flight the time to each point ahead, the time there, the time each
    * point behind was passed, the takeoff at the start, and the fuel left
    * there, in the route's unit. The units are in the headings.
+   * @param {RouteDetails} d
+   * @param {Live | null} live
    */
   function routeHtml(d, live) {
     const r = d.route;
@@ -5483,7 +5736,7 @@
       const ata = flying ? live.passed[i] : null;
       left = left !== null && leg.fuel !== null ? left - leg.fuel : null;
       const fob =
-        at && at.fuel !== null
+        flying && at && at.fuel !== null
           ? fuelIn(at.fuel, unit, live.lbsPerGallon)
           : null;
       // Each cell a planned value, and below it the next column's of a
@@ -5590,6 +5843,8 @@
    * What the aircraft does now, as text, the fuel in unit, the route's,
    * and gallons, the sim's wind and the heading to steer on the leg flown
    * with it: "" before its engines run.
+   * @param {Live | null} live
+   * @param {string} unit
    */
   function liveText(live, unit) {
     if (!live) {
@@ -5647,7 +5902,11 @@
   // eight in one row don't fit the EFB's window, see STYLE.
   const TIMES_PER_ROW = 4;
 
-  /** The block times, and the flight and block time, as HTML: "" before any. */
+  /**
+   * The block times, and the flight and block time, as HTML: "" before
+   * any.
+   * @param {BlockTimes} t
+   */
   function timesHtml(t) {
     if (!TIME_NAMES.some(([k]) => t[k] !== null)) {
       return "";
@@ -5680,6 +5939,7 @@
   /**
    * The fuel and payload part of the page, as HTML, with where SkyDemon's
    * aircraft and the sim's differ below: "" without any.
+   * @param {RouteDetails} d
    */
   function loadsHtml(d) {
     const r = d.route;
@@ -5844,6 +6104,7 @@
    * JSON, as HTML: where the file is, how it gets into SkyDemon, and what
    * came from where, the handbook's part in the colour of a warning; ""
    * for none.
+   * @param {AircraftResult | null} r
    */
   function createdHtml(r) {
     if (!r) {
@@ -6306,6 +6567,7 @@
       // SLEEP: kept when left.
       this.SuspendMode = 0;
       this.options = {};
+      /** @type {Sender | null} */
       this.sender = null;
     }
 
@@ -6400,8 +6662,9 @@
     }
 
     render() {
+      // Made by _install, which the EFB calls first.
       /** @type {ComponentProps & { sender: Sender }} */
-      const props = { sender: this.sender };
+      const props = { sender: /** @type {Sender} */ (this.sender) };
       return sdk.FSComponent.buildComponent(SkyDemonConnectView, props);
     }
   }

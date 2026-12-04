@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -196,6 +198,23 @@ func (m *aircraftMaker) make(ctx context.Context, s *aircraft.Sim) (*aircraft.Re
 	return r, nil
 }
 
+// userFileError is err of simbriefUser, for the EFB app: the file named
+// by its name only, not its path, which holds the Windows user name, as
+// the answer goes to the plugins of any package; the log has it whole.
+func userFileError(err error) string {
+	var pathErr *fs.PathError
+
+	switch {
+	case errors.As(err, &pathErr):
+		return simbriefUserFile + ": " + pathErr.Err.Error()
+	case errors.Is(err, fileio.ErrTooBig):
+		return simbriefUserFile + ": " + fileio.ErrTooBig.Error()
+	}
+
+	// ParseUser's, by the file's name, or errNoAppDir.
+	return err.Error()
+}
+
 // equipment is SimBrief's equipment of the sim's aircraft s, of the
 // airframe of the pilot's latest SimBrief plan, and "", or nil and why
 // not: no SimBrief user set up, SimBrief's answer, or another aircraft.
@@ -212,7 +231,7 @@ func (m *aircraftMaker) equipment(
 	case err != nil:
 		m.log.Printf("aircraft: SimBrief user: %v", err)
 
-		return nil, "couldn't read your SimBrief user: " + err.Error()
+		return nil, "couldn't read your SimBrief user: " + userFileError(err)
 	}
 
 	m.log.Printf("aircraft: fetching the aircraft of the latest SimBrief plan of %v", u)

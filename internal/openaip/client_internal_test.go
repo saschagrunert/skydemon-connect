@@ -429,25 +429,49 @@ func TestListTimeout(t *testing.T) {
 }
 
 // A country of more than maxPages pages is an error, not part of it.
+// pagesOfOne answers pages of one item each, of n pages, counting n
+// times a page's limit.
+func pagesOfOne(n int) func(w http.ResponseWriter, r *http.Request) bool {
+	return func(w http.ResponseWriter, r *http.Request) bool {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"limit":1000,"totalCount":%d,"totalPages":%d,"page":%d,`+
+			`"items":[{"name":"A","geometry":{"coordinates":[1,2]}}]}`, n*pageLimit, n, page)
+
+		return true
+	}
+}
+
 func TestListTooManyPages(t *testing.T) {
 	t.Parallel()
 
 	s := &stub{t: t}
-	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"limit":1000,"totalCount":100000,"totalPages":100,"page":%d,`+
-			`"items":[{"name":"A","geometry":{"coordinates":[1,2]}}]}`, page)
-
-		return true
-	}
+	s.answer = pagesOfOne(100)
 
 	c, _ := testClient(t, s)
 
 	items, err := c.List(t.Context(), Airports, testCountry)
 	if !errors.Is(err, errTooManyPages) || items != nil || s.requests.Load() != maxPages ||
 		c.Backoff() != 0 {
+		t.Errorf("%d items, %d requests, error %v", len(items), s.requests.Load(), err)
+	}
+}
+
+// Items of more than a cache file holds end the list, at the page that
+// passes it: kept, the file would be refused at the next start.
+func TestListTooLarge(t *testing.T) {
+	t.Parallel()
+
+	s := &stub{t: t}
+	s.answer = pagesOfOne(10)
+
+	c, _ := testClient(t, s)
+	c.maxSize = 3 * (itemOverhead + len("A"))
+
+	items, err := c.List(t.Context(), Airports, testCountry)
+	if !errors.Is(err, errTooLarge) || items != nil || s.requests.Load() != 4 ||
+		heldBackAfter(err) != heldBackFor {
 		t.Errorf("%d items, %d requests, error %v", len(items), s.requests.Load(), err)
 	}
 }
@@ -660,6 +684,11 @@ func TestDecodePage(t *testing.T) {
 			`{"name":"C","geometry":{"coordinates":[1,95]}}]}`, 1, 0, 0},
 		{`{"page":1,"items":[{"name":"A","airports":[{"_id":"x"},"y",3],` +
 			`"geometry":{"coordinates":[1,2]}}]}`, 1, 0, 1},
+		// Nor with an ID, or airports, larger than openAIP's.
+		{`{"page":1,"items":[{"_id":"` + strings.Repeat("x", maxID+1) + `","name":"A",` +
+			`"geometry":{"coordinates":[1,2]}},{"name":"B","airports":[` +
+			strings.TrimSuffix(strings.Repeat(`"a",`, maxAirports+1), ",") +
+			`],"geometry":{"coordinates":[1,2]}}]}`, 1, 0, 0},
 	} {
 		p, err := decodePage([]byte(tc.body), tc.page)
 		if err != nil || p.next != tc.next || len(p.items) != tc.n {
@@ -670,6 +699,17 @@ func TestDecodePage(t *testing.T) {
 			strings.Join(p.items[0].Airports, ",") != "x,y" {
 			t.Errorf("airports %q", p.items[0].Airports)
 		}
+	}
+
+	// Names are Clean, codes on one line, an airport's ID larger than
+	// openAIP's left out.
+	p, err := decodePage([]byte(`{"items":[{"name":"Mike\n1\u0007 `+strings.Repeat("x", 60)+
+		`","icaoCode":"ED\nDP","identifier":"`+strings.Repeat("L", 40)+`","airports":["`+
+		strings.Repeat("y", maxID+1)+`","z"],"geometry":{"coordinates":[1,2]}}]}`), 1)
+	if err != nil || len(p.items) != 1 || p.items[0].Name != ("Mike 1 "+strings.Repeat("x", 33)) ||
+		p.items[0].ICAO != "ED DP" || len(p.items[0].Identifier) != maxCode ||
+		strings.Join(p.items[0].Airports, ",") != "z" || p.size != p.items[0].size() {
+		t.Errorf("cleaned %+v, %v", p.items, err)
 	}
 
 	// What a page had, also the items left out, and what the answer

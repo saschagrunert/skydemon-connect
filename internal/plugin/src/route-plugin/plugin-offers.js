@@ -75,6 +75,7 @@
     /**
      * Says that route wasn't offered, as the avionics or MSFS failed with
      * e, not SkyDemonConnect, and asks for it again: see failed.
+     * @param {ServerRoute} route
      */
     notOffered(route, e) {
       this.failed(
@@ -138,6 +139,7 @@
     /**
      * Whether route is one to offer: another than the one last loaded or
      * asked about, or one that failed again, saved anew since.
+     * @param {ServerRoute} route
      */
     isNew(route) {
       const failed = this.failedSave;
@@ -164,6 +166,7 @@
      * flown, one saved before the flight waits for it at its start, as
      * the position the sim had at first may be one from before the
      * flight: see recheck.
+     * @param {ServerRoute} route
      */
     async offer(route, first) {
       const flight = this.flight;
@@ -277,6 +280,7 @@
      * answered or closed, which ends pending. The dialog tells by its
      * input, which is ours while it asks our question; one that doesn't
      * tell, as of an older G1000, asks nothing again.
+     * @param {ServerRoute} route
      */
     askAgain(route) {
       const input = this.dialog && this.dialog.inputData;
@@ -295,7 +299,10 @@
       return true;
     }
 
-    /** Loads route by itself, the aircraft at its start. */
+    /**
+     * Loads route by itself, the aircraft at its start.
+     * @param {ServerRoute} route
+     */
     loadAtStart(route) {
       // A dialog still open for an older route then loads nothing. Not
       // waited for: the G1000 keeps asking meanwhile, which tells the EFB
@@ -311,6 +318,7 @@
      * the MFD said once, loaded by itself once the aircraft is on the
      * ground at its start, unless it has flown since, which ends the
      * wait.
+     * @param {ServerRoute} route
      */
     async recheck(route) {
       const w = this.waiting;
@@ -336,7 +344,10 @@
       }
     }
 
-    /** Asks whether to load route, which replaces the active flight plan. */
+    /**
+     * Asks whether to load route, which replaces the active flight plan.
+     * @param {ServerRoute} route
+     */
     ask(route) {
       // Each route asks anew, also with a dialog open: it then names the
       // newest, and the G1000 may have taken the dialog for a question
@@ -377,7 +388,9 @@
       const closed = () => setTimeout(done, 0);
       let answered = false;
       // The subscriptions end the handlers: v2's SubEvent has no off.
+      /** @type {{ destroy?: () => void } | null} */
       let acceptSub = null;
+      /** @type {{ destroy?: () => void } | null} */
       let closeSub = null;
       const done = () => {
         if (answered) {
@@ -415,9 +428,14 @@
      * that fails to open throws, as the G1000's does; one whose request
      * fails later fails the route as pollOnce does, unless asked again
      * since: saved again, even unchanged, it is offered anew.
+     * @param {ServerRoute} route
      */
     askIn(route, seq) {
-      const answer = this.avionics.ask(
+      // Asked only of avionics that ask so: see offer.
+      const ask = /** @type {(text: string) => Promise<boolean>} */ (
+        this.avionics.ask
+      );
+      const answer = ask(
         "Load the SkyDemon route " +
           this.nameOf(route) +
           "?\nIt replaces the active flight plan.",

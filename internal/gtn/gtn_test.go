@@ -1011,3 +1011,25 @@ func TestWriterCheckedHoldsFolder(t *testing.T) {
 		t.Errorf("not written unchecked: %v", err)
 	}
 }
+
+// A plan with codes another user of the PC made isn't kept: it is
+// written anew, as the user's own.
+func TestWriterKeepsOwnCodesOnly(t *testing.T) {
+	t.Parallel()
+
+	dir := fplDir(t)
+	path := filepath.Join(dir, gtn.Name+".gfp")
+
+	err := os.WriteFile(path, []byte(exported), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := gtn.New(dir, testutil.Log(t))
+	w.SetOwnerCheck(func(p string) (bool, error) { return p != path, nil })
+	w.SetRoute(leipzigHolzdorf(t))
+
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "EDDP") {
+		t.Errorf("another user's codes kept: %s", b)
+	}
+}

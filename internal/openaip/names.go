@@ -31,9 +31,9 @@ const (
 	// unknownM is for a point SkyDemon knows no type of: only one right
 	// on a reporting point gets its name.
 	unknownM = 100
-	// heldBackFor is how long a country of more than maxPages pages, or
-	// one whose items are all left out, isn't asked for again: it would
-	// be the same again soon.
+	// heldBackFor is how long a country of more than maxPages pages, of
+	// items too large to keep, or one whose items are all left out, isn't
+	// asked for again: it would be the same again soon.
 	heldBackFor = 24 * time.Hour
 	// incompleteFor is how long a country whose answer wasn't all of the
 	// list isn't asked for again: as long as the pages of a failed request
@@ -458,7 +458,8 @@ func (n *Namer) logCountries(points []route.Point, none int, left []string) {
 // all of the list.
 func heldBackAfter(err error) time.Duration {
 	switch {
-	case errors.Is(err, errTooManyPages), errors.Is(err, errNoneUsable):
+	case errors.Is(err, errTooManyPages), errors.Is(err, errTooLarge),
+		errors.Is(err, errNoneUsable):
 		return heldBackFor
 	case errors.Is(err, errIncomplete):
 		return incompleteFor

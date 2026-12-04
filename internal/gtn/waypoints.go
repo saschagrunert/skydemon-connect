@@ -290,12 +290,12 @@ func (w *Writer) stopWait() {
 // of ours that keeps data, see keeps, is kept, and returned. Nothing is
 // done in a folder that isn't safe, see checkDir.
 func (w *Writer) placeWaypoints(path, data string, whole bool) (string, error) {
-	release, err := checkDir(filepath.Dir(path), w.check)
+	held, err := checkDir(filepath.Dir(path), w.check)
 	if err != nil {
 		return "", err
 	}
 
-	defer release()
+	defer held.release()
 
 	b, err := w.own(path, maxWaypointsFile, ours)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -308,7 +308,7 @@ func (w *Writer) placeWaypoints(path, data string, whole bool) (string, error) {
 	}
 
 	if data != "" {
-		return "", writeFile(path, []byte(data))
+		return "", held.writeFile(path, []byte(data))
 	}
 
 	// None there is none to remove.

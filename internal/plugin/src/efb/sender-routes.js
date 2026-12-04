@@ -163,6 +163,7 @@
      * Takes in the answer to a poll: route null without one, reason then
      * why, if SkyDemonConnect says. While settling a new route is shown,
      * not yet offered.
+     * @param {ServerRoute | null} route
      */
     update(route, avionics, first, settling, reason) {
       this.route = route;
@@ -255,6 +256,7 @@
     /**
      * Shows a route on the page when it changed, also its loads; the same
      * one's fuel and payload anew on the ground, see refreshPlan.
+     * @param {ServerRoute | null} route
      */
     show(route) {
       const key = route ? JSON.stringify(route) : "";
@@ -329,6 +331,9 @@
     /**
      * The sim's facilities of a route, looked up once per route: see
      * facilitiesOf.
+     * @param {ServerRoute} route
+     * @param {boolean} [fresh]
+     * @returns {Promise<FacilitiesFound>}
      */
     facilitiesFor(route, fresh) {
       const facs = this.facs;
@@ -342,10 +347,12 @@
         // waypoints there meanwhile. Its user waypoints keep the idents
         // of the first.
         const names = same ? facs.names : pointNames(route);
+        const found = facilitiesOf(this.facLoader, route, names);
+        /** @type {RouteFacilities} */
         const tried = {
           id: route.id,
           names,
-          found: facilitiesOf(this.facLoader, route, names),
+          found,
           retryAt: 0,
           waitMs: same ? facs.waitMs : 0,
           result: null,
@@ -358,7 +365,7 @@
               : LOOKUP_RETRY_MS;
           tried.retryAt = Date.now() + tried.waitMs;
         };
-        tried.found
+        found
           .then((r) => {
             tried.result = r;
             if (r.failed) {
@@ -370,12 +377,14 @@
             console.error("[SkyDemonConnect] not sent again: " + errorText(e));
           });
       }
-      return this.facs.found;
+      // Set with its route's ID, above or before.
+      return /** @type {Promise<FacilitiesFound>} */ (this.facs.found);
     }
 
     /**
      * A route's name, see routeNameOf, by its facilities once they are
      * known, else its file's.
+     * @param {ServerRoute} route
      */
     nameOf(route) {
       const facs = this.facs;
@@ -385,7 +394,10 @@
       );
     }
 
-    /** A route's name once its facilities are looked up: see nameOf. */
+    /**
+     * A route's name once its facilities are looked up: see nameOf.
+     * @param {ServerRoute} route
+     */
     named(route) {
       return this.facilitiesFor(route).then(
         () => this.nameOf(route),
@@ -401,6 +413,7 @@
      * done, and with each answer after, as SkyDemonConnect may not have
      * answered then: without its answer, there is no newest route to
      * tell by, and the resend waits for it.
+     * @param {ServerRoute} route
      */
     resend(route) {
       const facs = this.facs;
