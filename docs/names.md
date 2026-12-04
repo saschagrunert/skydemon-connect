@@ -159,23 +159,24 @@ asked for again after 28 days, an AIRAC cycle; until there is an answer,
 and offline, the names kept are used. An answer that isn't all of the
 list, as one without items or whose pages hold fewer or more than it
 counts, is an error, and replaces nothing kept; a country whose count
-doesn't add up, or changed between its pages, as while openAIP's data
-is edited, is asked for again an hour later. Those fetched more than
-90 days ago are deleted when SkyDemonConnect starts, as are files left
-over for a day from a write that broke off. An answer that can't be
-written, e.g. to a full disk, is kept in memory while the route needs it,
-and not asked for again meanwhile. A kind of a country of more than 50
-pages of openAIP's, 50000 items, or whose items all lack a name or a
-position, is used as kept and asked for again a day later, also for the
-same route, noted while SkyDemonConnect runs only. SkyDemonConnect asks
-at most once a second. When a request for a page fails, the next try
-within an hour goes on from that page, keeping the pages before it in
-memory. After openAIP refused the key it asks nothing for an hour, as it
-does after openAIP's site blocked the request: the log then says so, with
-the title of the page that Cloudflare, which guards the site, answered
-with. After openAIP said too many requests came, it asks nothing for as
-long as openAIP says, else 15 minutes. Without an answer and nothing
-kept, the route has no names.
+doesn't add up, or changed between its pages, as while openAIP's data is
+edited, is asked for again an hour later. Those fetched more than 90
+days ago are deleted when SkyDemonConnect starts, as are files left over
+for a day from a write that broke off. An answer that can't be written,
+e.g. to a full disk, is kept in memory while the route needs it, and not
+asked for again meanwhile. A kind of a country of more than 50 pages of
+openAIP's, 50000 items, or whose items all lack a name or a position, is
+used as kept and asked for again a day later, also for the same route,
+noted while SkyDemonConnect runs only. SkyDemonConnect asks at most once
+a second. When a request for a page fails, the next try within an hour
+goes on from that page, keeping the pages before it in memory. After
+openAIP refused the key it asks nothing for an hour, and a balloon says
+so, once until the key is saved again or SkyDemonConnect starts again.
+After openAIP's site blocked the request it asks nothing for an hour
+too, without a balloon: the log says so, with the title of the page that
+Cloudflare, which guards the site, answered with. After openAIP said too
+many requests came, it asks nothing for as long as openAIP says, else 15
+minutes. Without an answer and nothing kept, the route has no names.
 
 The names are openAIP's data, © openAIP,
 [www.openaip.net](https://www.openaip.net), under its licence, which is

@@ -198,6 +198,8 @@ func TestSeveralRoutes(t *testing.T) {
 
 	// The tray names the route served, by its file's name, without the
 	// sim's airports at its aerodromes.
+	routeserver.SetServing(s, true)
+
 	if got := s.Status(); got != "Route: Kamenz - Rothenburg (route 2 of 3)" {
 		t.Errorf("status %q", got)
 	}

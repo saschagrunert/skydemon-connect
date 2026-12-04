@@ -78,7 +78,7 @@ func (f *savedFile) set(path string) {
 
 // take is the balloon of the file saved, nil for none, once: its click
 // shows the file in Explorer.
-func (f *savedFile) take() *tray.Saved {
+func (f *savedFile) take() *tray.Balloon {
 	if f == nil {
 		return nil
 	}
@@ -93,8 +93,9 @@ func (f *savedFile) take() *tray.Saved {
 		show = showFile
 	}
 
-	return &tray.Saved{
-		Title: aircraftSavedTitle,
+	return &tray.Balloon{
+		Title:   aircraftSavedTitle,
+		Warning: false,
 		Text: "Saved " + balloonCut(*path, tray.MaxBalloon-1-len("Saved ")-
 			len(aircraftSavedText)) + aircraftSavedText,
 		Show: func() error {

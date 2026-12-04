@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -399,6 +400,64 @@ func TestStartBalloonTexts(t *testing.T) {
 
 		if strings.Contains(b[0]+b[1], "sim ") {
 			t.Errorf("says sim, not MSFS: %q", b)
+		}
+	}
+}
+
+// Start with MSFS added for an exe in Downloads or on the Desktop warns in
+// a box, which gets tidied up, with the options saved; else a balloon.
+func TestToggleMSFSTidied(t *testing.T) {
+	t.Parallel()
+
+	installs := exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
+	exe := `C:\Users\Pilot\Downloads\SkyDemonConnect-v1.2.0\SkyDemonConnect.exe`
+
+	start := &msfsStart{
+		exe:      exe,
+		installs: func() exexml.Installs { return installs },
+		save: func([]string) (savedOptions, error) {
+			return savedOptions{Saved: []string{"name=My Sim"}}, nil
+		},
+		tidied: func() string { return "Downloads" },
+		log:    testutil.Log(t),
+	}
+
+	told := start.toggle()
+	if told.Title != "" || !strings.HasPrefix(told.Text, fmt.Sprintf(tidiedText, "Downloads")) ||
+		!strings.Contains(told.Text, `e.g. %LOCALAPPDATA%\Programs\SkyDemonConnect,`) ||
+		!strings.HasSuffix(told.Text, "Saved as settings: name=My Sim.") ||
+		installs.State(exe, nil) != exexml.Ours {
+		t.Errorf("tidied: %+v", told)
+	}
+
+	_ = start.toggle()
+	start.tidied = func() string { return "" }
+
+	if told = start.toggle(); told.Title != addedTitle {
+		t.Errorf("kept: %+v", told)
+	}
+}
+
+// The exe is in a folder that gets tidied up when it is in one, also
+// below it, as Windows compares paths; not in one named alike.
+func TestTidiedFolder(t *testing.T) {
+	t.Parallel()
+
+	dirs := []namedDir{
+		{name: "Downloads", dir: `C:\Users\Pilot\Downloads`},
+		{name: "the Desktop", dir: `C:\Users\Pilot\OneDrive\Desktop`},
+		{name: "none", dir: ""},
+	}
+
+	for _, tc := range []struct{ exe, want string }{
+		{`C:\Users\Pilot\Downloads\SkyDemonConnect.exe`, "Downloads"},
+		{`c:\users\pilot\downloads\SkyDemonConnect-v1.2.0\SkyDemonConnect.exe`, "Downloads"},
+		{`C:\Users\Pilot\OneDrive\Desktop\SDC\SkyDemonConnect.exe`, "the Desktop"},
+		{`C:\Users\Pilot\Downloads2\SkyDemonConnect.exe`, ""},
+		{`C:\Users\Pilot\AppData\Local\Programs\SkyDemonConnect\SkyDemonConnect.exe`, ""},
+	} {
+		if got := tidiedFolder(tc.exe, dirs); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.exe, got, tc.want)
 		}
 	}
 }

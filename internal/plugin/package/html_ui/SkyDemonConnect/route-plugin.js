@@ -648,11 +648,22 @@
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason }, route null for a
    * 404, reason then why, "" for none saved yet, also from an older
-   * SkyDemonConnect, which says none. A route that can't be read throws.
+   * SkyDemonConnect, which says none. A route that can't be read throws,
+   * also JSON that isn't one, of two points or more, which the scripts
+   * would otherwise fail on at each answer, unsaid.
    */
   function routeOf(resp, body) {
     if (resp.ok) {
-      return { route: JSON.parse(body), reason: "" };
+      const route = JSON.parse(body);
+      if (
+        !route ||
+        typeof route !== "object" ||
+        !Array.isArray(route.points) ||
+        route.points.length < 2
+      ) {
+        throw new Error("not a route of two points or more");
+      }
+      return { route, reason: "" };
     }
     let reason = "";
     try {
@@ -673,7 +684,7 @@
    * without an ID, e.g. for a linked package. While an update waits for
    * MSFS to close, a restart may come too soon for it: quitting doesn't.
    * Neither does where SkyDemonConnect, run as administrator, refuses it:
-   * its tray tells what to do.
+   * its tray menu tells why, and its balloon what to do.
    */
   function updatedText(resp, what) {
     const installed = resp.headers.get(PLUGIN_HEADER);
@@ -684,7 +695,7 @@
     if (installed === PLUGIN_UPDATING) {
       todo = "quit MSFS";
     } else if (installed === PLUGIN_REFUSED) {
-      todo = "see its tray";
+      todo = "see its tray menu";
     }
     return "SkyDemonConnect was updated: " + todo + " to update its " + what;
   }
@@ -2556,8 +2567,10 @@
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only offered near its start. startedAt
       // is when the flight started; first, that no answer came yet, tells
-      // without savedAt.
+      // without savedAt. askFrom is when a flight after the first asks
+      // first, see newFlight: the first waits in the constructor.
       this.startedAt = Date.now();
+      this.askFrom = 0;
       this.first = true;
       // waiting: the route last offered waits for the aircraft's position,
       // or, forStart, for the aircraft at its start, { first, forStart },
@@ -2812,6 +2825,9 @@
       console.log("[SkyDemonConnect] a new flight");
       this.leaveFlight();
       this.startedAt = Date.now();
+      // Its first request comes AFTER_START_MS later, as the first
+      // flight's does after the constructor's wait.
+      this.askFrom = this.startedAt + AFTER_START_MS;
       this.first = true;
       this.lastId = null;
       this.deferred = null;
@@ -2965,6 +2981,13 @@
     async pollOnce() {
       if (!inFlight()) {
         return POLL_MS;
+      }
+      // A flight after the instrument's first asks AFTER_START_MS after
+      // it started too, as the first does, see newFlight: the EFB app
+      // counts on it.
+      const wait = this.askFrom - Date.now();
+      if (wait > 0) {
+        return wait;
       }
       const flight = this.flight;
       // Also while SkyDemonConnect doesn't answer: a route waiting for its

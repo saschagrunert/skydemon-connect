@@ -73,8 +73,10 @@
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only offered near its start. startedAt
       // is when the flight started; first, that no answer came yet, tells
-      // without savedAt.
+      // without savedAt. askFrom is when a flight after the first asks
+      // first, see newFlight: the first waits in the constructor.
       this.startedAt = Date.now();
+      this.askFrom = 0;
       this.first = true;
       // waiting: the route last offered waits for the aircraft's position,
       // or, forStart, for the aircraft at its start, { first, forStart },
@@ -329,6 +331,9 @@
       console.log("[SkyDemonConnect] a new flight");
       this.leaveFlight();
       this.startedAt = Date.now();
+      // Its first request comes AFTER_START_MS later, as the first
+      // flight's does after the constructor's wait.
+      this.askFrom = this.startedAt + AFTER_START_MS;
       this.first = true;
       this.lastId = null;
       this.deferred = null;

@@ -36,11 +36,12 @@ const (
 	// maxByte is the highest character one byte holds, as a bytewise
 	// file is read.
 	maxByte = 0xFF
-	// manual is where the entry to add by hand is: the page, as Explorer
-	// shows it in the release zip, its section, and the repository, as
-	// released exes carry the text and a URL of the page may change.
-	manual = `docs\reference.md (section Start with MSFS), in the zip and at ` +
-		"github.com/saschagrunert/skydemon-connect"
+	// manual is where the entry to add by hand is: main's page on GitHub,
+	// which shows it formatted and stays current, as the entry outlives
+	// updates, as the settings file's header does, and the page in the
+	// release zip, as Explorer shows it, for when offline.
+	manual = "https://github.com/saschagrunert/skydemon-connect/blob/main/docs/reference.md" +
+		`#add-it-by-hand, or docs\reference.md (section Add it by hand) in the zip`
 	// byHand is what to do about a file this package won't change.
 	byHand = "; add the entry by hand, see " + manual
 )

@@ -14,12 +14,15 @@ const (
 	Name = "settings.txt"
 	// TrueValue turns an option on.
 	TrueValue = "true"
-	// Header starts a settings file the app makes.
-	Header = "# SkyDemonConnect's settings. Settings in the tray menu changes them;\r\n" +
+	// Header starts a settings file the app makes. It points to main's
+	// page on GitHub, which shows it formatted: the file outlives the
+	// updates, which a release's page wouldn't follow.
+	Header = "# SkyDemonConnect's settings. The tray menu's Settings change them;\r\n" +
 		"# you may edit them here too, which applies at the next start. One\r\n" +
 		"# option a line, as on the command line but without the dash, e.g.\r\n" +
-		"# udp=127.0.0.1,192.168.1.23 or no-traffic=true. See\r\n" +
-		"# docs\\reference.md (section Settings), in the zip and on GitHub.\r\n"
+		"# udp=127.0.0.1,192.168.1.23 or no-traffic=true. See Settings at\r\n" +
+		"# https://github.com/saschagrunert/skydemon-connect/blob/main/docs/reference.md#settings\r\n" +
+		"# or in docs\\reference.md in the zip.\r\n"
 )
 
 // Setting is an option of the settings file, without its dash; Remove

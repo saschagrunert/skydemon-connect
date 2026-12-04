@@ -779,7 +779,7 @@ func TestSettingsFiles(t *testing.T) {
 
 	msg := change(t, s.liveSettings, "openAIP key", key)
 	if strings.Contains(msg, key[:keyHidden]) || !strings.Contains(msg, "ending in 4f2a") ||
-		!strings.Contains(msg, restartText) {
+		!strings.Contains(msg, restartText) || strings.Contains(msg, "…") {
 		t.Errorf("key told as %q", msg)
 	}
 
@@ -788,7 +788,8 @@ func TestSettingsFiles(t *testing.T) {
 	s.keyChanged = func() { changes++ }
 
 	msg = change(t, s.liveSettings, "openAIP key", key)
-	if changes != 1 || strings.Contains(msg, restartText) {
+	if changes != 1 || strings.Contains(msg, restartText) || strings.Contains(msg, "…") ||
+		!strings.Contains(msg, "from the next route on") {
 		t.Errorf("live: %d changes, told %q", changes, msg)
 	}
 

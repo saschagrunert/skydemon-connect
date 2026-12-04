@@ -38,12 +38,12 @@ see [the layout](docs/development.md#build-test-and-release).
 
 The Makefile uses the Go of go.mod's `toolchain` line. The root module has
 no dependencies; please keep it that way. CI also checks spelling with
-[typos](https://github.com/crate-ci/typos) (`_typos.toml` holds the
-exceptions), checks the workflows with
+[typos](https://github.com/crate-ci/typos) (`make typos`; `_typos.toml`
+holds the exceptions), checks the workflows with
 [actionlint](https://github.com/rhysd/actionlint) (`make actionlint`),
-audits them with [zizmor](https://github.com/zizmorcore/zizmor) and runs
-the tests on Windows, which only a Windows machine or CI can do for the
-Windows-only code.
+audits them with [zizmor](https://github.com/zizmorcore/zizmor)
+(`make zizmor`) and runs the tests on Windows, which only a Windows
+machine or CI can do for the Windows-only code.
 
 ## Pull requests
 

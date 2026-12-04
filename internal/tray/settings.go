@@ -58,10 +58,10 @@ type Toggled struct {
 const (
 	settingsText  = "Settings"
 	settingsTitle = "SkyDemonConnect settings"
-	// updatesText is the Updates submenu, updatesTitle the title of its
+	// updatesText is the Updates submenu, UpdatesTitle the title of its
 	// balloons, and of what the updates tell.
 	updatesText  = "Updates"
-	updatesTitle = "SkyDemonConnect updates"
+	UpdatesTitle = "SkyDemonConnect updates"
 	// MaxBalloon is the size of NOTIFYICONDATAW's szInfo, with its NUL: a
 	// balloon's text is shorter, counted in bytes to be safe.
 	MaxBalloon = 256

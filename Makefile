@@ -12,10 +12,12 @@ export GOWORK := off
 # advise against building it from source), so bump the version and the
 # checksums below by hand. shellcheck, which actionlint runs on the
 # workflows' scripts, ships binaries only too: bump it and its checksums by
-# hand. govulncheck, go-winres and actionlint are pinned in tools/go.mod,
-# which Dependabot keeps current.
+# hand. typos, the spell checker CI runs as make typos, ships binaries
+# only too: bump it and its checksums by hand. govulncheck, go-winres and
+# actionlint are pinned in tools/go.mod, which Dependabot keeps current.
 GOLANGCI_LINT_VERSION = 2.15.0
 SHELLCHECK_VERSION = 0.11.0
+TYPOS_VERSION = 1.52.2
 
 # Prettier and ESLint, of the Markdown, YAML, JSON and the plugin's
 # JavaScript, and tsc, of the plugin's scripts, run in the node image,
@@ -55,6 +57,16 @@ SHELLCHECK_SHA256_darwin_amd64 = c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817
 SHELLCHECK_SHA256_darwin_arm64 = 339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f
 SHELLCHECK_SHA256_windows_amd64 = 8a4e35ab0b331c85d73567b12f2a444df187f483e5079ceffa6bda1faa2e740e
 SHELLCHECK_SHA256_windows_arm64 = $(SHELLCHECK_SHA256_windows_amd64)
+# typos' releases have no checksums file either: these are the digests
+# GitHub shows for its assets, see
+#   gh api repos/crate-ci/typos/releases/tags/v<version> \
+#     --jq '.assets[] | "\(.name) \(.digest)"'
+TYPOS_SHA256_linux_amd64 = 3b13d1291281d39d01822e54035636487a7a0f228e70097899b1e33aeb0e7e93
+TYPOS_SHA256_linux_arm64 = f2f54b567f5f4688f000f1bf85c585ee22cce3b55befc9418bcdd4c5adc16595
+TYPOS_SHA256_darwin_amd64 = 2c1e5cd3be644005d27543d7d83a32dbba36eb285bc12678818709938a63a988
+TYPOS_SHA256_darwin_arm64 = b8e7b8b81f28cc808fd763b6d935536e15ba1ef72613bbb6d628b58a891da7ef
+TYPOS_SHA256_windows_amd64 = ab79036832cea0f2a21aa947731d39512250cc0f7a6a2f6add26262738a8cc11
+TYPOS_SHA256_windows_arm64 = 02e5999a19d090eeb48b6b4b74cba939e38de1e56507c48d4ce9b61ab976bc9f
 
 BUILD_DIR := build
 BINARY := $(BUILD_DIR)/SkyDemonConnect.exe
@@ -139,6 +151,7 @@ HOST_GO := GOOS=$(HOST_OS) GOARCH=$(HOST_ARCH) $(GO)
 EXE := $(if $(filter windows,$(HOST_OS)),.exe)
 GOLANGCI_LINT_ARCHIVE := $(if $(filter windows,$(HOST_OS)),zip,tar.gz)
 SHELLCHECK_ARCHIVE := $(if $(filter windows,$(HOST_OS)),zip,tar.gz)
+TYPOS_ARCHIVE := $(if $(filter windows,$(HOST_OS)),zip,tar.gz)
 # unpack extracts file $(2) from archive $(1) into $(BUILD_DIR).
 unpack = $(if $(filter windows,$(HOST_OS)),unzip -q -o -j $(1) $(2) -d $(BUILD_DIR),tar -xzf $(1) -C $(BUILD_DIR) --strip-components=1 $(2))
 
@@ -146,11 +159,12 @@ unpack = $(if $(filter windows,$(HOST_OS)),unzip -q -o -j $(1) $(2) -d $(BUILD_D
 # it is linted for both: the host run never loads *_windows.go files.
 LINT_OSES = $(sort $(HOST_OS) windows)
 
-# A GOLANGCI_LINT or SHELLCHECK given from outside, e.g.
+# A GOLANGCI_LINT, SHELLCHECK or TYPOS given from outside, e.g.
 # GOLANGCI_LINT=golangci-lint for one on the PATH, is used as it is; the
 # default is downloaded.
 GOLANGCI_LINT ?= $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE)
 SHELLCHECK ?= $(BUILD_DIR)/shellcheck-$(SHELLCHECK_VERSION)$(EXE)
+TYPOS ?= $(BUILD_DIR)/typos-$(TYPOS_VERSION)$(EXE)
 
 COLOR := \033[36m
 NOCOLOR := \033[0m
@@ -355,11 +369,20 @@ JS_COVERAGE_FLAGS = --experimental-test-coverage \
 NO_NODE = $(firstword $(NODE)) not found: install Node.js, or run \
 	make test-js NODE='\$$(NODE_IN_IMAGE)' with podman (or CONTAINER_RUNTIME=docker)
 
+# The tests load the scripts of the package, which go generate makes of
+# internal/plugin/src: test-js first checks that they are up to date, so
+# that a fragment edited without go generate fails here, not after the
+# tests passed on the scripts before it, also in CI's js job, which sets
+# up go.mod's Go for it. Without go, it says so, and test-go's run of the
+# same test checks it.
 .PHONY: test-js
 test-js: ## Check the plugin's JavaScript and run its unit tests (needs node)
 	@command -v $(firstword $(NODE)) >/dev/null || { echo "ERROR: $(NO_NODE)" >&2; exit 1; }
 	$(if $(JS_FILES),,$(error no plugin JavaScript found, e.g. with Windows' find first on the PATH))
 	$(if $(JS_TESTS),,$(error no JavaScript tests found in internal/plugin/jstest))
+	@if command -v $(firstword $(GO)) >/dev/null; then \
+		$(HOST_GO) test -count=1 -run '^TestScriptsUpToDate$$' ./internal/plugin/genscripts; \
+	else echo "$(firstword $(GO)) not found: the scripts aren't checked against internal/plugin/src"; fi
 	@set -e; for f in $(JS_FILES); do echo "node --check $$f"; $(NODE) --check "$$f"; done
 	@$(if $(JS_COVERAGE),mkdir -p $(BUILD_DIR))
 	$(NODE) --test $(if $(JS_COVERAGE),$(JS_COVERAGE_FLAGS)) $(JS_TESTS)
@@ -501,6 +524,32 @@ $(BUILD_DIR)/shellcheck-$(SHELLCHECK_VERSION)$(EXE):
 	$(call unpack,$(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE),$(if $(filter windows,$(HOST_OS)),shellcheck.exe,shellcheck-v$(SHELLCHECK_VERSION)/shellcheck))
 	mv $(BUILD_DIR)/shellcheck$(EXE) $@
 	rm $(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE)
+
+.PHONY: typos
+typos: $(filter $(BUILD_DIR)/%,$(TYPOS)) ## Check the spelling with typos, as _typos.toml sets it up
+	"$(TYPOS)"
+
+# The archives name the platform as Rust does.
+TYPOS_PLATFORM := $(if $(filter arm64,$(HOST_ARCH)),aarch64,x86_64)-$(if $(filter windows,$(HOST_OS)),pc-windows-msvc,$(if $(filter darwin,$(HOST_OS)),apple-darwin,unknown-linux-musl))
+$(BUILD_DIR)/typos-$(TYPOS_VERSION)$(EXE):
+	@mkdir -p $(BUILD_DIR)
+	curl -sSfL --retry 3 -o $(BUILD_DIR)/typos.$(TYPOS_ARCHIVE) \
+		https://github.com/crate-ci/typos/releases/download/v$(TYPOS_VERSION)/typos-v$(TYPOS_VERSION)-$(TYPOS_PLATFORM).$(TYPOS_ARCHIVE)
+	$(call verify_checksum,$(BUILD_DIR)/typos.$(TYPOS_ARCHIVE),TYPOS,make typos TYPOS=typos)
+	$(call unpack,$(BUILD_DIR)/typos.$(TYPOS_ARCHIVE),$(if $(filter windows,$(HOST_OS)),typos.exe,./typos))
+	mv $(BUILD_DIR)/typos$(EXE) $@
+	rm $(BUILD_DIR)/typos.$(TYPOS_ARCHIVE)
+
+# zizmor of the version ci.yml's zizmor job pins, in its image, so that
+# the two can't differ. Offline, unless GH_TOKEN is set, as its online
+# audits, e.g. of actions with known vulnerabilities, ask GitHub.
+ZIZMOR_VERSION = $(shell sed -nE '/zizmor-action@/,/version:/ s/^ +version: ([0-9.]+)$$/\1/p' .github/workflows/ci.yml)
+.PHONY: zizmor
+zizmor: ## Audit the GitHub workflows and Dependabot's config with zizmor (needs podman or CONTAINER_RUNTIME=docker)
+	$(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:z,ro -w /w \
+		$(if $(GH_TOKEN),-e GH_TOKEN,--network none) \
+		ghcr.io/zizmorcore/zizmor:$(or $(ZIZMOR_VERSION),$(error no zizmor version in .github/workflows/ci.yml)) \
+		$(if $(GH_TOKEN),,--offline) .
 
 $(BUILD_DIR)/actionlint$(EXE): tools/go.mod tools/go.sum
 	@mkdir -p $(BUILD_DIR)

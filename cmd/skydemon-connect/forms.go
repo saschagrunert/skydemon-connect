@@ -44,7 +44,7 @@ func simbriefTray() trayForm {
 }
 
 // failedText says that no browser opened the form.
-func (f *trayForm) failedText() string { return "Could not open " + f.name + " in the browser." }
+func (f *trayForm) failedText() string { return "Couldn't open " + f.name + " in the browser." }
 
 // justText says that the form opened a moment ago.
 func (f *trayForm) justText() string {
@@ -87,7 +87,7 @@ func newForms(cache string, l *log.Logger) *forms {
 // configure has the route server of cfg open the forms through f, see
 // setServer.
 func (f *forms) configure(cfg *routeserver.Config) {
-	cfg.Airports, cfg.Open = f.currentAirports, f.open
+	cfg.Airports, cfg.KnownAirports, cfg.Open = f.currentAirports, f.airports.known, f.open
 }
 
 // setServer hands over the route server, configured, before it serves.

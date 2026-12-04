@@ -28,6 +28,10 @@ func SetLookTimes(s *Server, wait, first, slow time.Duration) {
 	s.looks.wait, s.looks.first, s.looks.slowAfter = wait, first, slow
 }
 
+// SetServing sets whether s counts as serving, see Status, for a test of
+// its line without a listener.
+func SetServing(s *Server, serving bool) { s.serving.Store(serving) }
+
 // SetCacheFor sets how long the route looked up last is told, see
 // cacheFor, for a test of a look again to pass quickly.
 func SetCacheFor(s *Server, d time.Duration) { s.cache = d }

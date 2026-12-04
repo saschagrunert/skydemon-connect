@@ -250,11 +250,12 @@ type running struct {
 	// Map, for the tray, which gets what to tell, and the folder once
 	// saved; nil with -no-route.
 	msfsPlan func(report func(text string, isErr bool), saved func(text, folder string))
-	// routeStatus lists the route handed out and the GTN's files, for the
-	// tray's menu, and saved tells once of the aircraft profile the EFB
-	// app had made, nil for none, for the tray's balloon.
+	// routeStatus lists the route handed out, the GTN's files and why the
+	// routes don't reach the avionics, for the tray's menu, and saved
+	// tells once of the aircraft profile the EFB app had made, nil for
+	// none, for the tray's balloon.
 	routeStatus func() []string
-	saved       func() *tray.Saved
+	saved       func() *tray.Balloon
 	// importSimBrief imports the pilot's latest SimBrief plan into
 	// SkyDemon's routes, for the tray, also with -no-route: it only needs
 	// the routes folder.
@@ -262,12 +263,13 @@ type running struct {
 	// pluginInstalled reports once that the plugin was installed while
 	// MSFS ran, for the tray to say to restart MSFS.
 	pluginInstalled func() bool
-	// routesProblem tells once why the routes don't reach the avionics,
-	// "" for nothing, for the tray.
-	routesProblem func() string
-	// warning is, once, what the tray is to warn of, "" for nothing: a
-	// GTN flight plan another user of the PC made.
-	warning func() string
+	// routesProblem tells, one by one, why the routes don't reach the
+	// avionics, nil for nothing, for the tray.
+	routesProblem func() *tray.Balloon
+	// warning is, once, what the tray is to warn of, nil for nothing: a
+	// GTN flight plan another user of the PC made; notices are the other
+	// balloons, one by one, e.g. that openAIP refused the key.
+	warning, notices func() *tray.Balloon
 	// settings are the settings while the feed runs, for the tray.
 	settings *liveSettings
 	// msfsClosed reports whether the app stops because MSFS closed.
@@ -351,7 +353,8 @@ func linksOf(
 		connected:  func() bool { return c.demo || f.Status().Connected },
 		flight:     f.Flight,
 		installed:  new(atomic.Bool),
-		problem:    new(routeProblem),
+		problems:   new(routeProblems),
+		notices:    new(balloonSlot),
 		saved:      new(savedFile),
 		keyChanges: new(atomic.Uint64),
 		aheadFile:  aheadFile(appDir()),
@@ -556,13 +559,14 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		vatsim:       links.forms.forTray(vatsimTray(), c.noRoute),
 		simbrief:     links.forms.forTray(simbriefTray(), c.noRoute),
 		msfsPlan:     links.forms.planForTray(msfsPlansDir, c.noRoute),
-		routeStatus:  routeStatus(links.forms, links.gtn),
+		routeStatus:  routeStatus(links.forms, links.gtn, links.problems),
 		saved:        links.saved.take,
 
 		importSimBrief:  imports.start,
 		pluginInstalled: func() bool { return links.installed.Swap(false) },
-		routesProblem:   links.problem.take,
+		routesProblem:   links.problems.take,
 		warning:         gtnWarning(links.gtn),
+		notices:         links.notices.take,
 		settings:        settings,
 		msfsClosed:      links.msfsClosed,
 	}, nil
@@ -710,15 +714,24 @@ func udpText(to, failing []netip.AddrPort) string {
 }
 
 // gtnWarning is what the tray is to warn of the GTN's writer w, once,
-// see gtn.Writer.Warning; "" without w.
-func gtnWarning(w *gtn.Writer) func() string {
-	return func() string {
+// see gtn.Writer.Warning; nil for nothing, also without w.
+func gtnWarning(w *gtn.Writer) func() *tray.Balloon {
+	return func() *tray.Balloon {
 		if w == nil {
-			return ""
+			return nil
 		}
 
-		return w.Warning()
+		return warningBalloon(w.Warning())
 	}
+}
+
+// warningBalloon is the balloon that warns of text, nil for "".
+func warningBalloon(text string) *tray.Balloon {
+	if text == "" {
+		return nil
+	}
+
+	return &tray.Balloon{Title: tray.WarningTitle, Text: text, Warning: true, Show: nil}
 }
 
 // startRoutes hands SkyDemon's routes to the avionics, unless -no-route,

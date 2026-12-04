@@ -14,6 +14,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 const testOpenAIPKey = "0123456789abcdef0123456789abcdef"
@@ -93,7 +94,7 @@ func TestOpenAIPNamer(t *testing.T) {
 	} {
 		l, out := testutil.Logger()
 
-		namer := openAIPNamer(dir, env(tc.env), nil, l)
+		namer := openAIPNamer(dir, env(tc.env), nil, nil, l)
 		if (namer != nil) != tc.on || !strings.Contains(out.String(), tc.want) ||
 			strings.Contains(
 				out.String(),
@@ -128,7 +129,7 @@ func TestNamersPruneOff(t *testing.T) {
 		off        func(dir string, l *log.Logger) bool
 	}{
 		{"openAIP", filepath.Join(openAIPCache, "airports_DE.json.gz"), func(dir string, l *log.Logger) bool {
-			return openAIPNamer(dir, env(""), nil, l) == nil
+			return openAIPNamer(dir, env(""), nil, nil, l) == nil
 		}},
 		{"GeoNames", filepath.Join(geoNamesCache, "AT.bin.gz"), func(dir string, l *log.Logger) bool {
 			return townNamer("", dir, noGeoNames, l) == nil
@@ -215,7 +216,7 @@ func TestLiveOpenAIP(t *testing.T) {
 	n := newLiveOpenAIP(func() *openaip.Namer {
 		made++
 
-		return openAIPNamer(dir, env(""), nil, l)
+		return openAIPNamer(dir, env(""), nil, nil, l)
 	}, &changes)
 
 	names, wait := n.Names(t.Context(), t.Context(), points)
@@ -245,5 +246,36 @@ func TestLiveOpenAIP(t *testing.T) {
 
 	if made != 2 {
 		t.Errorf("made %d times", made)
+	}
+}
+
+// A key openAIP refuses is told in a warning balloon, by its end only,
+// short enough for one.
+func TestOpenAIPRefused(t *testing.T) {
+	t.Parallel()
+
+	b := openAIPRefused("0123456789abcdef0123456789ab4f2a")
+	if b == nil || !b.Warning || b.Title != tray.WarningTitle || len(b.Text) >= tray.MaxBalloon ||
+		!strings.Contains(b.Text, "ending in 4f2a") || strings.Contains(b.Text, "0123") {
+		t.Errorf("balloon %+v", b)
+	}
+}
+
+// A namer's refused key is told once, however often openAIP refuses it.
+func TestRefusedOnce(t *testing.T) {
+	t.Parallel()
+
+	notices := new(balloonSlot)
+	refused := refusedOnce(testOpenAIPKey, notices)
+
+	refused()
+	refused()
+
+	if b := notices.take(); b == nil || !strings.Contains(b.Text, "openAIP refused") {
+		t.Errorf("first: %+v", b)
+	}
+
+	if b := notices.take(); b != nil {
+		t.Errorf("told twice: %+v", b)
 	}
 }

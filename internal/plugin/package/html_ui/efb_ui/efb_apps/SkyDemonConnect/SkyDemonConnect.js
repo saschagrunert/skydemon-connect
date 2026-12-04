@@ -147,6 +147,9 @@
   const AFTER_START_MS = 15000;
   // What the page says meanwhile.
   const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
+  // What the page says while the newest route is being sent, from its
+  // lookup, which may take a minute or more, until the avionics took it.
+  const SENDING_TEXT = "Sending to the avionics…";
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see
@@ -454,11 +457,22 @@
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason }, route null for a
    * 404, reason then why, "" for none saved yet, also from an older
-   * SkyDemonConnect, which says none. A route that can't be read throws.
+   * SkyDemonConnect, which says none. A route that can't be read throws,
+   * also JSON that isn't one, of two points or more, which the scripts
+   * would otherwise fail on at each answer, unsaid.
    */
   function routeOf(resp, body) {
     if (resp.ok) {
-      return { route: JSON.parse(body), reason: "" };
+      const route = JSON.parse(body);
+      if (
+        !route ||
+        typeof route !== "object" ||
+        !Array.isArray(route.points) ||
+        route.points.length < 2
+      ) {
+        throw new Error("not a route of two points or more");
+      }
+      return { route, reason: "" };
     }
     let reason = "";
     try {
@@ -479,7 +493,7 @@
    * without an ID, e.g. for a linked package. While an update waits for
    * MSFS to close, a restart may come too soon for it: quitting doesn't.
    * Neither does where SkyDemonConnect, run as administrator, refuses it:
-   * its tray tells what to do.
+   * its tray menu tells why, and its balloon what to do.
    */
   function updatedText(resp, what) {
     const installed = resp.headers.get(PLUGIN_HEADER);
@@ -490,7 +504,7 @@
     if (installed === PLUGIN_UPDATING) {
       todo = "quit MSFS";
     } else if (installed === PLUGIN_REFUSED) {
-      todo = "see its tray";
+      todo = "see its tray menu";
     }
     return "SkyDemonConnect was updated: " + todo + " to update its " + what;
   }
@@ -4124,8 +4138,13 @@
       // route is the newest route, lastId the one last sent or offered.
       this.route = null;
       this.lastId = null;
-      // sentId is the route last sent to the avionics.
+      // sentId is the route last sent to the avionics, and pending the
+      // send queued last, { id, auto, said, status }, until it is done,
+      // null without: auto while it goes by itself, until a tap on Send
+      // makes it the pilot's, see sendNewest; said and status what the
+      // page said before it.
       this.sentId = null;
+      this.pending = null;
       // resendId is the route sent by itself with positions for navaids
       // and waypoints not found, sent once more when they are.
       this.resendId = null;
@@ -4420,6 +4439,7 @@
       this.lastId = null;
       this.seen = notFlown();
       this.sentId = null;
+      this.pending = null;
       this.resendId = null;
       this.said = "";
       // Its aircraft may be another, with other tanks and stations, and
@@ -4832,26 +4852,88 @@
       }
     }
 
-    /** Sends the newest route, as the page's Send button does. */
+    /**
+     * Sends the newest route, as the page's Send button does. While a
+     * send of it is queued, that one becomes the pilot's, see stillGoes,
+     * rather than a second send, which would replace the flight plan
+     * again, and what the pilot changed in it meanwhile.
+     */
     sendNewest() {
-      if (this.route && !this.avionics) {
-        this.withdraw();
-        // A send of the pilot's needs none by itself after it.
-        this.resendId = null;
-        this.waiting = null;
-        this.send(this.route);
+      if (!this.route || this.avionics) {
+        return;
       }
+      this.withdraw();
+      // A send of the pilot's needs none by itself after it.
+      this.resendId = null;
+      this.waiting = null;
+      if (this.pending && this.pending.id === this.route.id) {
+        this.pending.auto = false;
+        console.log(
+          "[SkyDemonConnect] " +
+            this.route.name +
+            " is being sent already, now as the pilot's",
+        );
+        return;
+      }
+      this.send(this.route);
     }
 
-    /** Sends a route; auto: by itself, at its start. */
+    /**
+     * Sends a route; auto: by itself, at its start. The page says so
+     * while it is the newest, until the send says how it went; one that
+     * ends without, e.g. as a newer route came, leaves the page as it
+     * was.
+     */
     send(route, auto) {
       const flight = this.flight;
-      this.queue = this.queue.then(() => this.sendNow(route, !!auto, flight));
+      // What the page said before: of a send still queued, that one's,
+      // not its "Sending…", which would stay with nothing queued.
+      const before =
+        this.pending && this.said === SENDING_TEXT
+          ? this.pending
+          : { said: this.said, status: this.status.get() };
+      const pending = {
+        id: route.id,
+        auto: !!auto,
+        said: before.said,
+        status: before.status,
+      };
+      this.pending = pending;
+      if (this.route && this.route.id === route.id) {
+        this.say(SENDING_TEXT);
+      }
+      // Done either way: sendNow catches its errors.
+      const done = () => {
+        if (this.pending !== pending) {
+          return;
+        }
+        this.pending = null;
+        // Of the flight left, the page says what the next one says;
+        // what the page said since, e.g. that the G1000 loads the
+        // routes, stays.
+        if (this.flight !== flight) {
+          return;
+        }
+        if (this.said === SENDING_TEXT) {
+          this.said = pending.said;
+        }
+        if (this.status.get() === SENDING_TEXT) {
+          this.status.set(pending.status);
+        }
+      };
+      this.queue = this.queue
+        .then(() => this.sendNow(route, pending, flight))
+        .then(done, done);
       return this.queue;
     }
 
-    /** Sends route into flight, the flight it was sent in: see stillGoes. */
-    async sendNow(route, auto, flight) {
+    /**
+     * Sends route into flight, the flight it was sent in: see stillGoes.
+     * pending is its send, by itself while pending.auto, which a tap on
+     * Send meanwhile clears: see sendNewest.
+     */
+    async sendNow(route, pending, flight) {
+      const auto = pending.auto;
       try {
         if (!sdk.FlightPlanRouteManager) {
           throw pilotError("this sim's EFB can't send routes");
@@ -4865,12 +4947,12 @@
         ).catch((e) => {
           // E.g. no airport found while the sim still loads: sent by
           // itself once the lookup tried again is done, see resend.
-          if (auto && this.flight === flight) {
+          if (pending.auto && this.flight === flight) {
             this.resendId = route.id;
           }
           throw e;
         });
-        if (!this.stillGoes(route, auto, flight)) {
+        if (!this.stillGoes(route, pending.auto, flight)) {
           return;
         }
         let sent;
@@ -4895,20 +4977,21 @@
           return;
         }
         this.sentId = route.id;
-        this.resendId = auto && failed ? route.id : null;
+        this.resendId = pending.auto && failed ? route.id : null;
         const newest = this.route && this.route.id === route.id;
         if (newest) {
           this.sent.set(true);
           // Positions for the navaids and waypoints not found: Send
           // again looks them up again.
+          // Handed over: whether the avionics load it is theirs to say.
           this.say(
-            "Sent to the avionics at " +
+            "Handed to the avionics at " +
               zuluNow() +
               (failed ? "; " + notFoundText(failed) + ", as positions" : ""),
           );
         }
         this.notify(
-          routeNameOf(route, facs) + " sent to the avionics",
+          routeNameOf(route, facs) + " handed to the avionics",
           "success",
         );
       } catch (e) {

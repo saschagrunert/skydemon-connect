@@ -95,6 +95,9 @@ type Client struct {
 	// now is time.Now, a test's clock, as gate's.
 	now  func() time.Time
 	gate *throttle.Gate
+	// refused, if set, is called each time openAIP refuses the key, see
+	// SetRefused.
+	refused func()
 
 	// mu makes the requests one at a time, and guards partial.
 	mu sync.Mutex
@@ -222,6 +225,11 @@ func (p *pages) whole() error {
 // ErrBlocked or openAIP's rate limit, 0 when it asks.
 func (c *Client) Backoff() time.Duration { return c.gate.Remaining() }
 
+// SetRefused has f called each time openAIP refuses the key, ErrAuth,
+// e.g. for the tray to tell the pilot, who would see only that no point
+// got openAIP's name. f must not block. Set it before the first request.
+func (c *Client) SetRefused(f func()) { c.refused = f }
+
 // resume is key's pages got before, taken, if they are younger than
 // resumeFor, else none, to start at the first page; older ones of other
 // countries go. c.mu is held.
@@ -278,6 +286,10 @@ func (c *Client) holdBack(err error) error {
 		c.gate.BackOff(wait.Wait, err)
 	case errors.Is(err, ErrAuth), errors.Is(err, ErrBlocked):
 		c.gate.BackOff(authBackoff, err)
+	}
+
+	if c.refused != nil && errors.Is(err, ErrAuth) {
+		c.refused()
 	}
 
 	return err

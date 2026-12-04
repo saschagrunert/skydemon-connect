@@ -32,7 +32,7 @@ func TestParseFlags(t *testing.T) {
 	_, usage, err := parseFlags([]string{"-hz", "10"}) // removed: always 30 Hz
 	if err == nil || !errors.Is(err, errUnknown) ||
 		!strings.HasPrefix(usage, "unknown option -hz\n") ||
-		!strings.HasSuffix(usage, "\n\n"+optionsHint) {
+		!strings.HasSuffix(usage, "\n\n"+optionsHint()) {
 		t.Errorf("unknown flag: %v, usage %q", err, usage)
 	}
 
@@ -66,8 +66,8 @@ func TestParseFlags(t *testing.T) {
 	// and -version.
 	_, usage, err = parseFlags([]string{"-help"})
 	if !errors.Is(err, flag.ErrHelp) || strings.Contains(usage, "\t") ||
-		!strings.HasPrefix(usage, helpIntro) ||
-		!strings.Contains(usage, `docs\reference.md (section Options)`) ||
+		!strings.HasPrefix(usage, helpIntro()) ||
+		!strings.Contains(usage, "/docs/reference.md#options") ||
 		!strings.Contains(usage, "\n-baud (default 115200):\n    COM port baud rate") ||
 		!strings.Contains(usage, "\n-udp (default auto):\n") ||
 		!strings.Contains(usage, "\n-udp (default auto):\n    comma-separated UDP targets "+
@@ -110,8 +110,6 @@ func TestInstanceWaitTold(t *testing.T) {
 			"waits up to " + secs + " seconds for one still ending",
 			"Any other start waits up to " + other + " seconds",
 			"then waits up to " + takeOver + " seconds for it",
-		},
-		"README.md": {
 			"still running after " + secs + " seconds, or " + takeOver +
 				" seconds if it was asked to quit",
 		},
@@ -159,7 +157,7 @@ func TestParseFlagsValidates(t *testing.T) {
 		_, usage, err := parseFlags(tc.args)
 		if !errors.Is(err, tc.want) ||
 			!strings.Contains(strings.SplitN(usage, "\n", 2)[0], tc.want.Error()) ||
-			!strings.HasSuffix(usage, optionsHint) {
+			!strings.HasSuffix(usage, optionsHint()) {
 			t.Errorf("%v: %v, usage %q", tc.args, err, usage)
 		}
 	}
@@ -351,6 +349,23 @@ func TestAutoGiven(t *testing.T) {
 	} {
 		if got := autoGiven(tc.args); got != tc.want {
 			t.Errorf("%q: %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
+
+// The docs' address is a release's at its tag, any other build's at main.
+func TestDocsURL(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ version, ref string }{
+		{"v1.2.0", "v1.2.0"},
+		{"v1.3.0-rc.1", "main"},
+		{"v1.2.0-12-g95cce61", "main"},
+		{"dev", "main"},
+	} {
+		want := docsRepo + "/blob/" + tc.ref + "/docs/reference.md#options"
+		if got := docsURLOf(tc.version, "docs/reference.md", "options"); got != want {
+			t.Errorf("%s: %s", tc.version, got)
 		}
 	}
 }

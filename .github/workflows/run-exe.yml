@@ -1,10 +1,10 @@
 name: run-exe
 # The SkyDemonConnect.exe of a zip, started on Windows, for release (the
 # zip it ships) and unstable (the zip it publishes), as ci's make-windows
-# job starts the exe it builds: flying the demo in a console, it sends
-# XGPS to the UDP port it is given, see TestRealExe. So an exe that
-# doesn't start, e.g. as its manifest or resources are broken, ships to
-# no one.
+# job starts the exe it builds: flying the demo in a console, then in the
+# tray, it sends XGPS to the UDP port it is given, see TestRealExe. So an
+# exe that doesn't start, e.g. as its manifest or resources are broken,
+# ships to no one.
 on:
   workflow_call:
     inputs:

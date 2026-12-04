@@ -175,27 +175,20 @@ type Options struct {
 	// next start: a balloon then says to restart MSFS. Asked once a
 	// second, after the welcome.
 	PluginInstalled func() bool
-	// RoutesProblem, if set, is asked once a second for why the routes
-	// don't reach the avionics, e.g. as another program took their port,
-	// "" for nothing, which a balloon then shows, once, while none waits
-	// for the icon.
-	RoutesProblem func() string
 	// Updates, if set, are the items of the Updates submenu, asked for
 	// each time the menu opens, as Settings.
 	Updates func() []Setting
-	// Notice, if set, is asked once a second for what the updates tell,
-	// "" for nothing, which a balloon then shows, while none waits for
-	// the icon; the first, if there is one at the start, in place of the
-	// welcome.
-	Notice func() string
-	// Warning, if set, is asked once a second for what to warn of, ""
-	// for nothing, e.g. the GTN's flight plan made by another user of the
-	// PC, which a warning balloon then shows, as Notice does.
-	Warning func() string
-	// Saved, if set, is asked once a second for a file the app saved, nil
-	// for none, e.g. the EFB app's Create SkyDemon aircraft's, which a
-	// balloon then tells, as Notice does: a click on it shows the file.
-	Saved func() *Saved
+	// Greeting, if set, is asked once at the start for a balloon to show
+	// in place of the welcome, nil for none, e.g. of the update just
+	// installed.
+	Greeting func() *Balloon
+	// Balloons, if set, are asked once a second, after the welcome, in
+	// their order, for a balloon to show, nil for none, while none waits
+	// for the icon: the first that has one shows it, and the ones after
+	// it aren't asked until a later tick, so that nothing told once is
+	// lost. A nil one is left out. E.g. a warning, a file saved, what
+	// the updates tell, or why the routes don't reach the avionics.
+	Balloons []func() *Balloon
 	// UpdateDue, if set, is asked once a second while no box or menu is
 	// open: true quits the tray, as Quit does, to install an update.
 	UpdateDue func() bool
@@ -204,11 +197,13 @@ type Options struct {
 	Started func()
 }
 
-// Saved is a file the app saved, see Options.Saved: a balloon tells it,
-// by Title and Text, and a click on it calls Show, e.g. to show the file
-// in Explorer, whose error a box tells.
-type Saved struct {
+// Balloon is a balloon to show, see Options.Balloons: Title and Text,
+// with a warning's icon with Warning, which is logged too. A click on it
+// calls Show, if set, e.g. to show a file saved in Explorer, whose error
+// a box tells.
+type Balloon struct {
 	Title, Text string
+	Warning     bool
 	Show        func() error
 }
 
@@ -255,7 +250,7 @@ type tray struct {
 	// the last was another's; it is taken back once the problem is over.
 	problemShown string
 	// clicked is what a click on the balloon shown last does, nil for
-	// nothing: see Saved.
+	// nothing: see Balloon.
 	clicked func() error
 	// shownAt is when the last balloon was shown. restartDue: the plugin
 	// was installed while MSFS ran, and the balloon saying to restart
@@ -291,11 +286,15 @@ func (t *tray) greet() {
 		return
 	}
 
-	if n := t.notice(); n != "" {
-		t.balloon(updatesTitle, n, niifInfo)
-	} else {
-		t.balloon(welcomeTitle, t.welcome(), niifInfo)
+	if t.opts.Greeting != nil {
+		if b := t.opts.Greeting(); b != nil {
+			t.say(b)
+
+			return
+		}
 	}
+
+	t.balloon(welcomeTitle, t.welcome(), niifInfo)
 }
 
 // makeIcons draws the icons for the current scaling, replacing old ones.
@@ -441,7 +440,7 @@ func (t *tray) show(n note) {
 		err := t.ui.open(n.folder)
 		if err != nil {
 			t.opts.Log.Printf("tray: open folder %s: %v", n.folder, err)
-			t.owned("Could not open the folder "+n.folder+".", true)
+			t.owned("Couldn't open the folder "+n.folder+".", true)
 
 			return
 		}
@@ -781,7 +780,7 @@ func (t *tray) subMenuCommand(cmd int) {
 	if s := settingOf(t.settings, cmd); s != nil {
 		t.changeSetting(s, settingsTitle)
 	} else if s := itemOf(t.updates, cmd, idUpdates); s != nil {
-		t.changeSetting(s, updatesTitle)
+		t.changeSetting(s, UpdatesTitle)
 	}
 }
 
@@ -846,7 +845,7 @@ func (t *tray) openLog() {
 	err := t.ui.open(t.opts.LogPath)
 	if err != nil {
 		t.opts.Log.Printf("tray: open log %s: %v", t.opts.LogPath, err)
-		t.owned("Could not open the log "+t.opts.LogPath+".", true)
+		t.owned("Couldn't open the log "+t.opts.LogPath+".", true)
 	}
 }
 
@@ -945,7 +944,7 @@ func (t *tray) trayClick(lparam uintptr) {
 }
 
 // balloonClicked does what a click on the balloon shown last does, if
-// anything, see Saved, once; a failure is told in a box.
+// anything, see Balloon, once; a failure is told in a box.
 func (t *tray) balloonClicked() {
 	clicked := t.clicked
 	if clicked == nil {
@@ -975,98 +974,46 @@ func (t *tray) tick() {
 		t.refresh()
 
 		if t.shownAt.Equal(before) && time.Since(t.shownAt) >= balloonGap {
-			_ = t.sayRestart() || t.sayWarning() || t.saySaved() || t.sayNotice() ||
-				t.sayRoutesProblem()
+			_ = t.sayRestart() || t.sayNext()
 		}
 
 		t.installDue()
 	}
 }
 
-// notice is what the updates tell, "" for nothing.
-func (t *tray) notice() string {
-	if t.opts.Notice == nil {
-		return ""
-	}
-
-	return t.opts.Notice()
-}
-
-// sayNotice shows what the updates tell, if anything, in a balloon,
-// while none waits for the icon; it waits meanwhile. It reports whether
-// it showed one.
-func (t *tray) sayNotice() bool {
+// sayNext shows the first balloon Balloons has, if any, while none waits
+// for the icon; they wait meanwhile. It reports whether it showed one.
+func (t *tray) sayNext() bool {
 	if t.pending != nil {
 		return false
 	}
 
-	n := t.notice()
-	if n == "" {
-		return false
+	for _, next := range t.opts.Balloons {
+		if next == nil {
+			continue
+		}
+
+		if b := next(); b != nil {
+			t.say(b)
+
+			return true
+		}
 	}
 
-	t.balloon(updatesTitle, n, niifInfo)
-
-	return true
+	return false
 }
 
-// sayRoutesProblem shows why the routes don't reach the avionics, if
-// RoutesProblem tells, in a balloon, while none waits for the icon; it
-// waits meanwhile. It reports whether it showed one.
-func (t *tray) sayRoutesProblem() bool {
-	if t.pending != nil || t.opts.RoutesProblem == nil {
-		return false
+// say shows b, see Balloon.
+func (t *tray) say(b *Balloon) {
+	flags := uint32(niifInfo)
+	if b.Warning {
+		flags = niifWarning
+
+		t.opts.Log.Printf("tray: warning: %s", b.Text)
 	}
 
-	p := t.opts.RoutesProblem()
-	if p == "" {
-		return false
-	}
-
-	t.balloon(routesProblemTitle, p, niifWarning)
-
-	return true
-}
-
-// warningTitle is the title of a warning's balloon, see Options.Warning.
-const warningTitle = "SkyDemonConnect warning"
-
-// sayWarning shows what to warn of, if anything, in a warning balloon,
-// while none waits for the icon; it waits meanwhile. It reports whether
-// it showed one.
-func (t *tray) sayWarning() bool {
-	if t.pending != nil || t.opts.Warning == nil {
-		return false
-	}
-
-	w := t.opts.Warning()
-	if w == "" {
-		return false
-	}
-
-	t.opts.Log.Printf("tray: warning: %s", w)
-	t.balloon(warningTitle, w, niifWarning)
-
-	return true
-}
-
-// saySaved tells of a file the app saved, if Saved has one, in a balloon
-// whose click shows it, while none waits for the icon; it waits
-// meanwhile. It reports whether it showed one.
-func (t *tray) saySaved() bool {
-	if t.pending != nil || t.opts.Saved == nil {
-		return false
-	}
-
-	saved := t.opts.Saved()
-	if saved == nil {
-		return false
-	}
-
-	t.balloon(saved.Title, saved.Text, niifInfo)
-	t.clicked = saved.Show
-
-	return true
+	t.balloon(b.Title, b.Text, flags)
+	t.clicked = b.Show
 }
 
 // installDue quits the tray to install an update, once it is due, while

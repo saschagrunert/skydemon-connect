@@ -46,8 +46,13 @@
       // route is the newest route, lastId the one last sent or offered.
       this.route = null;
       this.lastId = null;
-      // sentId is the route last sent to the avionics.
+      // sentId is the route last sent to the avionics, and pending the
+      // send queued last, { id, auto, said, status }, until it is done,
+      // null without: auto while it goes by itself, until a tap on Send
+      // makes it the pilot's, see sendNewest; said and status what the
+      // page said before it.
       this.sentId = null;
+      this.pending = null;
       // resendId is the route sent by itself with positions for navaids
       // and waypoints not found, sent once more when they are.
       this.resendId = null;

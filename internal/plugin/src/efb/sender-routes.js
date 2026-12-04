@@ -118,6 +118,7 @@
       this.lastId = null;
       this.seen = notFlown();
       this.sentId = null;
+      this.pending = null;
       this.resendId = null;
       this.said = "";
       // Its aircraft may be another, with other tanks and stations, and

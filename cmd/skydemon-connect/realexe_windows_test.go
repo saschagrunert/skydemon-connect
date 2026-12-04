@@ -7,9 +7,12 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 )
 
 const (
@@ -20,11 +23,13 @@ const (
 )
 
 // The exe CI ships, which it extracts from the zip to a folder that isn't
-// a temporary one and names in SKYDEMONCONNECT_EXE: started with the demo
-// in a console of its own, it sends XGPS to the UDP port it is given. An
-// exe that doesn't start, e.g. as its manifest or resources are broken,
-// fails, and so does one that shows a box instead, which waits until it
-// is ended. Skipped without the variable.
+// a temporary one and names in SKYDEMONCONNECT_EXE: started with the demo,
+// in a console of its own and then as pilots run it, in the tray, it
+// sends XGPS to the UDP port it is given. An exe that doesn't start, e.g.
+// as its manifest or resources are broken, fails, and so does one that
+// shows a box instead, which waits until it is ended, and one in the tray
+// that crashes or logs a panic. One after the other, as only one copy
+// runs. Skipped without the variable.
 func TestRealExe(t *testing.T) {
 	t.Parallel()
 
@@ -32,6 +37,58 @@ func TestRealExe(t *testing.T) {
 	if exe == "" {
 		t.Skip("SKYDEMONCONNECT_EXE not set")
 	}
+
+	runRealExe(t, exe, "-console", "-demo", "-quiet")
+
+	// The logs of a run before in the exe's folder, which CI made, go,
+	// so that the test runs again there; elsewhere, e.g. in
+	// %LOCALAPPDATA%, only those this run writes count.
+	dir := filepath.Dir(exe)
+	for _, name := range []string{logfile.Name, logfile.Previous, logfile.Crash} {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
+
+	started := time.Now().Add(-time.Second)
+
+	runRealExe(t, exe, "-demo")
+
+	// The tray's log is in the first folder logDirs takes, e.g. not next
+	// to the exe where others may change it, as on CI's runners, which
+	// run elevated: without a panic, and no crash of it kept.
+	logged := ""
+
+	for _, d := range logDirs(exe) {
+		path := filepath.Join(d, logfile.Name)
+
+		st, err := os.Stat(path)
+		if err == nil && st.ModTime().After(started) {
+			logged = path
+
+			break
+		}
+	}
+
+	if logged == "" {
+		t.Fatalf("no log written in %q", logDirs(exe))
+	}
+
+	t.Logf("tray log: %s", logged)
+
+	b, err := os.ReadFile(logged)
+	if err != nil || strings.Contains(string(b), "panic:") {
+		t.Errorf("log: %v\n%s", err, b)
+	}
+
+	st, err := os.Stat(filepath.Join(filepath.Dir(logged), logfile.Crash))
+	if err == nil && st.ModTime().After(started) {
+		t.Errorf("%s kept", logfile.Crash)
+	}
+}
+
+// runRealExe starts exe with args, sending to a UDP port of its own, and
+// waits for its first XGPS, within realExeWait; then it ends it.
+func runRealExe(t *testing.T, exe string, args ...string) {
+	t.Helper()
 
 	conn, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
 	if err != nil {
@@ -44,7 +101,7 @@ func TestRealExe(t *testing.T) {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, exe, //nolint:gosec // the exe under test
-		"-console", "-demo", "-quiet", "-udp", conn.LocalAddr().String())
+		append(args, "-udp", conn.LocalAddr().String())...)
 
 	err = cmd.Start()
 	if err != nil {
@@ -88,15 +145,15 @@ func TestRealExe(t *testing.T) {
 
 	select {
 	case s := <-xgps:
-		t.Logf("%s sent %q", exe, s)
+		t.Logf("%s %v sent %q", exe, args, s)
 	case <-exited:
 		// The context kills the exe as it ends, which may be seen first.
 		if ctx.Err() != nil {
-			t.Fatalf("%s sent no XGPS within %v", exe, realExeWait)
+			t.Fatalf("%s %v sent no XGPS within %v", exe, args, realExeWait)
 		}
 
-		t.Fatalf("%s ended before it sent XGPS: %v", exe, waitErr)
+		t.Fatalf("%s %v ended before it sent XGPS: %v", exe, args, waitErr)
 	case <-ctx.Done():
-		t.Fatalf("%s sent no XGPS within %v", exe, realExeWait)
+		t.Fatalf("%s %v sent no XGPS within %v", exe, args, realExeWait)
 	}
 }

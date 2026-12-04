@@ -86,7 +86,7 @@ func TestBalloonTexts(t *testing.T) {
 	for _, b := range [][2]string{
 		{welcomeTitle, welcomeText},
 		{restartTitle, restartText},
-		{routesProblemTitle, ""},
+		{RoutesProblemTitle, ""},
 		{welcomeTitle, welcomeRestartText},
 		{welcomeTitle, welcomeStartsText + " " + restartText},
 		{problemTitle, ""},

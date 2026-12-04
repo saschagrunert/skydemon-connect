@@ -31,7 +31,8 @@ wiring of the packages below into the tray's run and the console's.
   aircraft, for the EFB app.
 - `internal/charset`: reads Windows-1252, ISO-8859-1, the ANSI code page
   and text a user wrote in Notepad, whichever its encoding.
-- `internal/demo`: a fake flight, a circle, to test an EFB without MSFS.
+- `internal/demo`: a fake flight, a circle, to test SkyDemon without
+  MSFS.
 - `internal/diskcache`: the namers' cache of openAIP's items and
   GeoNames' places, a file per key.
 - `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
@@ -108,7 +109,7 @@ gives the same exe everywhere; CI installs that one, which
 | `make build`         | builds `build/SkyDemonConnect.exe`, cross-compiled                                                 | Go                                                                               |
 | `make test`          | runs `make test-js`, then `make test-go`                                                           | what those need                                                                  |
 | `make test-go`       | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
-| `make test-js`       | checks the plugin's JavaScript with node and runs its tests                                        | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
+| `make test-js`       | checks the plugin's scripts are up to date (with Go), checks them with node and runs their tests   | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
 | `make lint`          | runs the pinned golangci-lint, for the host and Windows                                            | curl and tar (unzip on Windows)                                                  |
 | `make golangci-lint` | checks the pinned golangci-lint, and the Go code's formatting                                      | curl and tar (unzip on Windows)                                                  |
 | `make lint-js`       | checks the plugin's JavaScript and its tests with ESLint                                           | podman                                                                           |
@@ -118,6 +119,8 @@ gives the same exe everywhere; CI installs that one, which
 | `make verify-js`     | runs `verify-format`, `lint-js` and `typecheck-js` at once                                         | podman                                                                           |
 | `make format`        | formats them                                                                                       | podman                                                                           |
 | `make verify-tidy`   | checks go.mod and tools/go.mod are tidy and pin the same Go                                        | Go                                                                               |
+| `make typos`         | checks the spelling with the pinned typos, as CI does                                              | curl and tar (unzip on Windows)                                                  |
+| `make zizmor`        | audits the GitHub workflows with zizmor of `ci.yml`'s version, offline unless `GH_TOKEN` is set    | podman                                                                           |
 | `make govulncheck`   | checks the release build and its tools for known vulnerabilities                                   | Go                                                                               |
 | `make demo`          | flies the demo circle in a console, without MSFS                                                   | Go                                                                               |
 | `make bundle`        | builds the release zip, with `SimConnect.dll` and `places.bin.gz`                                  | curl, unzip and `msiextract` from msitools                                       |
@@ -327,9 +330,11 @@ run can upload or replace the run's artifacts. Each job of the release
 gives the SHA-256 of what it made as an output, which no other job can
 set, and the jobs after it check the artifacts against it, up to the
 files published. The `run-exe` job extracts the zip on Windows and starts
-its exe with `-console -demo -quiet -udp 127.0.0.1:<port>`, which must
-send `XGPS` to that port (`TestRealExe`), as `ci`'s `make-windows` job
-does with the exe it builds; `make verify-version` checks that the exe's
+its exe with `-console -demo -quiet -udp 127.0.0.1:<port>`, then in the
+tray with `-demo -udp 127.0.0.1:<port>`, which must each send `XGPS` to
+that port, the tray's without a panic in its log nor a crash log kept
+(`TestRealExe`), as `ci`'s `make-windows` job does with the exe it
+builds; `make verify-version` checks that the exe's
 `LDFLAGS` set the version, and the zip's exe must hold it.
 
 The dry run builds the commit, named as `ci`'s bundle names it, and runs

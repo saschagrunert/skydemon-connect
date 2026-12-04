@@ -24,6 +24,7 @@ SkyDemon route. How its points get names is in
   [planning in SimBrief](#planning-in-simbrief),
   [importing from SimBrief](#importing-from-simbrief)
 - [Plugin updates and turning routes off](#plugin-updates-and-turning-routes-off)
+- [What the MFD and the EFB app say](#what-the-mfd-and-the-efb-app-say)
 
 ## How the route gets there
 
@@ -274,8 +275,8 @@ does; asking, it waits 5 seconds at most for the airports. It shows each
 text for up to 12 seconds, and at least 6 seconds before the next one, e.g.
 that SkyDemonConnect is back before that it was updated: the texts that
 come meanwhile wait their turn, three at most, warnings kept before the
-others. What each text means, and what
-to do, is in [Troubleshooting](../README.md#what-the-mfd-and-the-efb-app-say).
+others. What each text means, and what to do, is in
+[What the MFD and the EFB app say](#what-the-mfd-and-the-efb-app-say).
 
 Within a flight, a flight plan changed since the route's load, e.g. by
 you, is only replaced with the route after asking, but for the next route
@@ -292,7 +293,7 @@ When something goes wrong, the MFD says so once:
 | the G1000 fails to load the route, e.g. as its flight plan isn't ready yet, or doesn't load it within a minute              | says so, and tries once more by itself once the G1000 is done with it: at once where the G1000 lets the load still running be cancelled, else after 3 minutes at most                       |
 | that fails too                                                                                                              | says to save the route in SkyDemon again, which tries anew, even unchanged; until then the EFB app offers [Send to avionics](#other-avionics) for it, which sends it as MSFS's own EFB does |
 | SkyDemonConnect doesn't answer, e.g. as it isn't running or can't listen, or answers with an error, three requests in a row | says so after a few seconds, or about 40 when they time out (it isn't answering: start it, and tick **Start with MSFS**), and again when it is back                                         |
-| SkyDemon routes are off in SkyDemonConnect's Settings                                                                       | says so (SkyDemon routes are off: tick them in its Settings)                                                                                                                                |
+| SkyDemon routes are off in SkyDemonConnect's Settings                                                                       | says so (SkyDemon routes are off: tick them in its tray's Settings)                                                                                                                         |
 | SkyDemon's Routes folder isn't found or can't be read, or the route saved last can't be read                                | says why; the log names the folder or file. File on VATSIM and Plan in SimBrief say meanwhile that the route can't be read                                                                  |
 | an answer the plugin can't read, which takes a fault of SkyDemonConnect's                                                   | says "SkyDemonConnect's route can't be read", until one can be                                                                                                                              |
 | SkyDemon's own Routes folder isn't on this PC, e.g. when you plan on a tablet only                                          | says nothing; the EFB app says that there is no SkyDemon route on this PC yet, and the log names the folder. A folder given with `-routes` that is missing is said as above                 |
@@ -728,7 +729,7 @@ SkyDemon routes are off. Just after a flight has started, until
 SkyDemonConnect's first answer about 15 seconds later, it says "Flight
 started: asking SkyDemonConnect for the route". What each text means,
 and what to do, is in
-[Troubleshooting](../README.md#what-the-mfd-and-the-efb-app-say).
+[What the MFD and the EFB app say](#what-the-mfd-and-the-efb-app-say).
 
 ### Fuel and payload
 
@@ -942,8 +943,12 @@ from the EFB:
 - Until MSFS has the aircraft's position the app waits for it, and the
   page says so.
 
-The page says whether and when the route was sent, with a green dot; **Send
-again** sends it once more, e.g. after the flight plan was changed in the
+The page says "Sending to the avionics…" while the route is being
+looked up and sent, during which **Send to avionics** doesn't send it a
+second time, and
+then when it was handed to them, with a green dot: MSFS took it for the
+avionics, which load it if they take routes from the EFB. **Send again**
+sends it once more, e.g. after the flight plan was changed in the
 avionics. In an aircraft whose G1000, G3000 or G3X Touch loads the routes,
 the app sends nothing, and says which loads them: the plugin does, the
 G1000's and the G3000's with their altitudes. A route the plugin gave up
@@ -1237,17 +1242,23 @@ packages when it starts. It is updated as MSFS closes, also for a
 restart right away, because SkyDemonConnect looks every second, so the
 new plugin runs from the next start on. Until then, where its files
 changed, the MFD and the EFB app say to quit MSFS, or, where a copy run
-as administrator refused the update, to see the tray, which says what to
-do; a plugin of a version
-that didn't say so yet, as at the first update from one, says to restart
-MSFS instead. If MSFS still runs an older plugin once the new one is
-installed, they say to restart MSFS. A plugin from before the proof was
-of the whole answer, e.g. of a build of main, says instead that another
-program or an older SkyDemonConnect answers, and takes no routes, until
-MSFS restarts with the new one; the log says to restart MSFS. If you quit
-SkyDemonConnect while MSFS runs, or the update fails 10 times (the log
-says so), the update waits until SkyDemonConnect next runs and MSFS is
-closed or closes.
+as administrator refused the update, to see the tray menu, which says
+why, as its balloon said what to do; a plugin of a version that didn't
+say so yet, as at the first update from one, says to restart MSFS
+instead. If MSFS still runs an older plugin once the new one is
+installed, they say to restart MSFS. If you quit SkyDemonConnect while
+MSFS runs, or the update fails 10 times (the log says so), the update
+waits until SkyDemonConnect next runs and MSFS is closed or closes.
+
+<details>
+<summary>A plugin from before the proof of the whole answer</summary>
+
+A plugin from before SkyDemonConnect proved the whole answer, e.g. of a
+build of main, says instead that another program or an older
+SkyDemonConnect answers, and takes no routes, until MSFS restarts with
+the new one; the log says to restart MSFS.
+
+</details>
 
 A plugin of a newer SkyDemonConnect, e.g. of another copy sharing the
 packages folder, is left alone: a pre-release, e.g. `v1.3.0-rc.1`, is
@@ -1264,11 +1275,50 @@ SkyDemonConnect stops handing out the route, so the avionics, the GTN,
 the EFB app, VATSIM, Plan in SimBrief and Save route for MSFS get none,
 and it no longer installs or updates the plugin. A plugin already
 installed stays: the MFD and the EFB app then say "SkyDemon routes are
-off: tick them in its Settings", rather than that SkyDemonConnect isn't
-answering, and the EFB app's Create SkyDemon aircraft, File on VATSIM
-and Plan in SimBrief say that the routes are off. The
-[import from SimBrief](#importing-from-simbrief) still works, into
-SkyDemon's Routes folder. To remove the plugin, turn the routes off,
-quit SkyDemonConnect, and delete the `skydemon-connect-plugin` folder
-from the Community folder while MSFS is closed; with the routes on, it
-installs the plugin again.
+off: tick them in its tray's Settings", rather than that
+SkyDemonConnect isn't answering, and the EFB app's Create SkyDemon
+aircraft, File on VATSIM and Plan in SimBrief say that the routes are
+off. The [import from SimBrief](#importing-from-simbrief) still works,
+into SkyDemon's Routes folder. To remove the plugin, turn the routes
+off, quit SkyDemonConnect, and delete the `skydemon-connect-plugin`
+folder from the Community folder while MSFS is closed; with the routes
+on, it installs the plugin again.
+
+## What the MFD and the EFB app say
+
+The MFD (on the G3000 the GTC, on the G3X Touch its display) shows most
+texts after `SkyDemonConnect: `, with the route's name, e.g. `EDDP-EDAC`;
+the EFB app shows its own on its page.
+
+| Text                                                                                                                                                   | What to do                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EDDP-EDAC loaded`                                                                                                                                     | nothing: the flight plan is the route                                                                                                                                                                                                                      |
+| `EDDP-EDAC loaded; 2 points not found yet, retrying`                                                                                                   | nothing: MSFS still loads its data; at the route's start it loads the route once more when they are found                                                                                                                                                  |
+| `EDDP-EDAC loaded without 3 altitudes`                                                                                                                 | check the flight plan: those points or altitudes are missing, e.g. a descent before the last climb, which VNAV doesn't fly, see [Altitudes](#altitudes)                                                                                                    |
+| `EDDP-EDAC saved before flight, 42 NM away: save it again`                                                                                             | save the route again in SkyDemon, even unchanged: it is then offered, see [Saved before the flight](#saved-before-the-flight)                                                                                                                              |
+| `EDDP-EDAC: you left its start, save it again`                                                                                                         | save the route again in SkyDemon                                                                                                                                                                                                                           |
+| `EDDP-EDAC not loaded (G1000 refused it), trying again`                                                                                                | nothing: it tries once more by itself                                                                                                                                                                                                                      |
+| `EDDP-EDAC not loaded (…): save it again`                                                                                                              | save the route again in SkyDemon, or tap **Send to avionics** in the EFB app                                                                                                                                                                               |
+| `EDDP-EDAC not offered (…)`                                                                                                                            | nothing: the avionics or MSFS failed; it is offered again a few seconds later                                                                                                                                                                              |
+| `SkyDemonConnect is back: SkyDemon routes load again`                                                                                                  | nothing                                                                                                                                                                                                                                                    |
+| `EDDP-EDAC has too many points for the G1000`                                                                                                          | make the route shorter in SkyDemon, e.g. split it                                                                                                                                                                                                          |
+| `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`                                                                                  | start SkyDemonConnect, and tick **Start with MSFS** in its tray menu, so that MSFS starts it from then on                                                                                                                                                  |
+| `SkyDemonConnect answers with an error: see SkyDemonConnect.log`                                                                                       | see **Open log**                                                                                                                                                                                                                                           |
+| `Another program or an older SkyDemonConnect answers: routes not taken`                                                                                | update or quit that copy, e.g. another Windows user's, or restart MSFS after an update, see [Plugin updates](#plugin-updates-and-turning-routes-off)                                                                                                       |
+| `SkyDemon routes are off: tick them in its tray's Settings`                                                                                            | tick **Settings → SkyDemon routes** in the tray menu, then restart SkyDemonConnect                                                                                                                                                                         |
+| `SkyDemon's Routes folder not found`                                                                                                                   | the folder set in **Settings → SkyDemon's Routes folder…** (or `-routes`) isn't there: correct it, or leave it empty for SkyDemon's own                                                                                                                    |
+| `SkyDemon's Routes folder can't be read: see the log`                                                                                                  | see **Open log**                                                                                                                                                                                                                                           |
+| `the route saved last can't be read: see the log`                                                                                                      | see **Open log**, and save the route again in SkyDemon                                                                                                                                                                                                     |
+| `SkyDemonConnect's route can't be read`                                                                                                                | see **Open log**, and please report it with the log                                                                                                                                                                                                        |
+| `SkyDemonConnect was updated: restart MSFS to update its plugin` (EFB: `… its EFB app as well`)                                                        | restart MSFS                                                                                                                                                                                                                                               |
+| `SkyDemonConnect was updated: quit MSFS to update its plugin` (EFB: `… its EFB app as well`)                                                           | quit MSFS: the plugin is updated as it closes, and runs from its next start on                                                                                                                                                                             |
+| `SkyDemonConnect was updated: see its tray menu to update its plugin` (EFB: `… its EFB app as well`)                                                   | the tray menu says `MSFS plugin not updated: others may change Community`, and its balloon what to do: start SkyDemonConnect once yourself, not as administrator, with MSFS closed, or remove other users' Modify and Full control on the Community folder |
+| `No SkyDemon route on this PC yet: save one in SkyDemon on the PC` (EFB)                                                                               | save a route in SkyDemon on this PC                                                                                                                                                                                                                        |
+| `Flight started: asking SkyDemonConnect for the route` (EFB)                                                                                           | nothing: it answers within about 15 seconds                                                                                                                                                                                                                |
+| `Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan` (EFB)                                                | tap **Send to avionics**, or keep the flight plan                                                                                                                                                                                                          |
+| `Not sent: it starts 42 NM away. Tap Send to avionics to send it anyway` (EFB)                                                                         | tap **Send to avionics**, or save the route again in SkyDemon                                                                                                                                                                                              |
+| `Not sent: you left its start. Tap Send to avionics to send it anyway`, `Not sent: you have flown since. Tap Send to avionics to send it anyway` (EFB) | tap **Send to avionics**                                                                                                                                                                                                                                   |
+| `Sending to the avionics…` (EFB)                                                                                                                       | nothing: the route is being looked up in the sim and sent, which may take a minute; **Send to avionics** does nothing meanwhile                                                                                                                            |
+| `Handed to the avionics at 14:05Z` (EFB)                                                                                                               | check the flight plan: MSFS took the route for the avionics, which load it if they take routes from the EFB                                                                                                                                                |
+| `Not sent (…)` (EFB)                                                                                                                                   | the reason in brackets says why; tap **Send again** once it is fixed                                                                                                                                                                                       |
+| `Not created (…)`, `Not loaded (…)` (EFB)                                                                                                              | the reason in brackets says why, e.g. `the aircraft can't be read`; SkyDemonConnect's side is in **Open log**                                                                                                                                              |

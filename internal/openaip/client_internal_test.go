@@ -214,8 +214,8 @@ func TestListBlocked(t *testing.T) {
 	}
 }
 
-// Errors are told apart, and a refused key or a rate limit stop the
-// requests for a while.
+// Errors are told apart, a refused key is told to SetRefused's func, and
+// a refused key or a rate limit stop the requests for a while.
 func TestListErrors(t *testing.T) {
 	t.Parallel()
 
@@ -249,7 +249,15 @@ func TestListErrors(t *testing.T) {
 
 			c, clock := testClient(t, s)
 
+			refused := 0
+
+			c.SetRefused(func() { refused++ })
+
 			_, err := c.List(t.Context(), Airports, testCountry)
+
+			if (refused == 1) != tc.auth || refused > 1 {
+				t.Errorf("told refused %d times", refused)
+			}
 
 			rate, isRate := errors.AsType[*throttle.WaitError](err)
 			if errors.Is(err, ErrAuth) != tc.auth || isRate != (tc.status == 429) ||

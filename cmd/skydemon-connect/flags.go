@@ -172,7 +172,7 @@ func parseFlags(args []string) (config, string, error) {
 	}
 
 	if err != nil {
-		return c, err.Error() + "\n\n" + optionsHint, fmt.Errorf(
+		return c, err.Error() + "\n\n" + optionsHint(), fmt.Errorf(
 			"parse flags: %w",
 			err,
 		)
@@ -322,16 +322,41 @@ func isInt(fs *flag.FlagSet, name string) bool {
 }
 
 // optionsHint follows a wrong option: a shortcut's Target is no place for
-// -help, whose box the pilot would have to find first. The path is as
-// Explorer shows it in the zip.
-const optionsHint = `The options are explained in docs\reference.md (section Options), ` +
-	"in the zip and at github.com/saschagrunert/skydemon-connect."
+// -help, whose box the pilot would have to find first. It points to the
+// page on GitHub, which shows it formatted, and to the copy in the zip,
+// as Explorer shows its path, for when offline.
+func optionsHint() string {
+	return "The options are explained at " + docsURL("docs/reference.md", "options") +
+		`, and in docs\reference.md in the zip.`
+}
 
 // helpIntro starts -help: where options go, and where they are explained.
-const helpIntro = "SkyDemonConnect options. Add them after the exe in a shortcut's " +
-	`Target, or in PowerShell, e.g. .\SkyDemonConnect.exe -demo. More in ` +
-	`docs\reference.md (section Options), in the zip and at ` +
-	"github.com/saschagrunert/skydemon-connect.\n"
+func helpIntro() string {
+	return "SkyDemonConnect options. Add them after the exe in a shortcut's Target, or " +
+		`in PowerShell, e.g. .\SkyDemonConnect.exe -demo. More at ` +
+		docsURL("docs/reference.md", "options") + `, and in docs\reference.md in the zip.` +
+		"\n"
+}
+
+// docsRepo is the repository the docs are in, on GitHub.
+const docsRepo = "https://github.com/saschagrunert/skydemon-connect"
+
+// docsURL is the address of page, e.g. docs/reference.md, at its heading
+// anchor, on GitHub, as of this build, see docsURLOf.
+func docsURL(page, anchor string) string { return docsURLOf(version, page, anchor) }
+
+// docsURLOf is docsURL of the build of version: a release's at its tag,
+// any other build's, e.g. of main, at main.
+func docsURLOf(version, page, anchor string) string {
+	ref := "main"
+
+	v, err := update.ParseVersion(version)
+	if err == nil && v.Release() {
+		ref = v.String()
+	}
+
+	return docsRepo + "/blob/" + ref + "/" + page + "#" + anchor
+}
 
 // helpLast are the options -help lists last: -auto is MSFS's,
 // -finish-update the update's, -version tells only the version.
@@ -345,7 +370,7 @@ func help(fs *flag.FlagSet) string {
 		last []*flag.Flag
 	)
 
-	b.WriteString(helpIntro)
+	b.WriteString(helpIntro())
 
 	write := func(f *flag.Flag) {
 		b.WriteString("\n-" + f.Name)

@@ -14,6 +14,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 const (
@@ -85,11 +86,13 @@ func validKey(key string) bool {
 // openAIPNamer names the routes' points from openAIP with the user's key,
 // by their countries, told by the sim's airports, and keeps what it got
 // in dir; nil without a key, so that nothing is asked. It prunes what is
-// kept either way, and logs once which, never the key.
+// kept either way, and logs once which, never the key. A key openAIP
+// refuses is told to notices, once for the namer, nil for none to tell.
 func openAIPNamer(
 	dir string,
 	getenv func(string) string,
 	airports func() []position.Airport,
+	notices *balloonSlot,
 	l *log.Logger,
 ) *openaip.Namer {
 	cache := ""
@@ -123,7 +126,30 @@ func openAIPNamer(
 	l.Printf("route: names from openAIP on, with the API key from %s; "+
 		"the routes' countries are asked of openAIP", from)
 
-	return openaip.NewNamer(openaip.New(key, userAgent()), kept, airports, l)
+	client := openaip.New(key, userAgent())
+	client.SetRefused(refusedOnce(key, notices))
+
+	return openaip.NewNamer(client, kept, airports, l)
+}
+
+// refusedOnce tells notices that openAIP refused key, the first time it is
+// called only: a namer's client is refused at most once an hour, and its
+// balloon would say nothing new. A namer made anew, as the key is saved
+// again, tells it again.
+func refusedOnce(key string, notices *balloonSlot) func() {
+	var once sync.Once
+
+	return func() {
+		once.Do(func() { notices.add(openAIPRefused(key)) })
+	}
+}
+
+// openAIPRefused is the balloon that tells that openAIP refused key:
+// otherwise only the log would, and the points would keep their names.
+func openAIPRefused(key string) *tray.Balloon {
+	return warningBalloon("openAIP refused the API key, " + maskKey(key) + ": the routes' " +
+		"points don't get openAIP's names. Check the key in Settings → openAIP key… in " +
+		"the tray menu.")
 }
 
 // keyRecheck is how long after naming a route without an openAIP key

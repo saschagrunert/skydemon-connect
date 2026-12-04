@@ -70,7 +70,42 @@ type msfsStart struct {
 	// would run what they put there as administrator, which the pilot is
 	// told of.
 	exposed func() string
-	log     *log.Logger
+	// tidied, unless nil, is the name of a folder exe is in that is no
+	// place to keep it, e.g. Downloads, "" for none, see tidiedFolder,
+	// asked as the entry is added: MSFS would stop starting it, unsaid,
+	// once that is tidied up.
+	tidied func() string
+	log    *log.Logger
+}
+
+// tidiedText warns, after Start with MSFS added the entry, that the exe
+// is in the folder it names, which gets tidied up.
+const tidiedText = "MSFS starts SkyDemonConnect from the next start on, from %s. If " +
+	"that folder is tidied up, MSFS stops starting it, without a word. Better: move the " +
+	`SkyDemonConnect folder to one of its own, e.g. %%LOCALAPPDATA%%\Programs\SkyDemonConnect, ` +
+	"start it from there, and tick Start with MSFS again."
+
+// namedDir is a folder, by its name for the pilot, e.g. Downloads.
+type namedDir struct{ name, dir string }
+
+// tidiedFolder is the name of the first of dirs that exe is in, also
+// below it, "" for none, as Windows compares paths: e.g. Downloads, where
+// Extract All suggests to put the zip's folder, or the Desktop.
+func tidiedFolder(exe string, dirs []namedDir) string {
+	// Its folder's: the exe's name goes.
+	parts := pathParts(exe)
+	if len(parts) > 0 {
+		parts = parts[:len(parts)-1]
+	}
+
+	for _, d := range dirs {
+		in := pathParts(d.dir)
+		if d.dir != "" && len(parts) >= len(in) && slices.Equal(parts[:len(in)], in) {
+			return d.name
+		}
+	}
+
+	return ""
 }
 
 // state is what Start with MSFS shows, see tray.Options.MSFSStart.
@@ -148,22 +183,41 @@ func (m *msfsStart) toggle() tray.Toggled {
 
 // added is what to tell once Start with MSFS added its entry, and saved
 // the options as saved tells: in a box, should others may change the exe
-// or its folder, see exposure, else in a balloon.
+// or its folder, see exposure, or the exe be in a folder that gets tidied
+// up, see tidiedFolder, else in a balloon.
 func (m *msfsStart) added(saved savedOptions) tray.Toggled {
-	if m.exposed != nil {
-		if who := m.exposed(); who != "" {
-			m.log.Printf("tray: start with MSFS: others may change %s", who)
+	if who := ask(m.exposed); who != "" {
+		m.log.Printf("tray: start with MSFS: others may change %s", who)
 
-			text := exposedStartText + who
-			if s := partlySaved(saved, true); s != "" {
-				text += "\n\n" + s
-			}
+		return warnedBox(exposedStartText+who, saved)
+	}
 
-			return tray.Toggled{Text: text}
-		}
+	if name := ask(m.tidied); name != "" {
+		m.log.Printf("tray: start with MSFS: the exe is in %s", name)
+
+		return warnedBox(fmt.Sprintf(tidiedText, name), saved)
 	}
 
 	return tray.Toggled{Title: addedTitle, Text: addedMessage(saved)}
+}
+
+// ask is what f tells, "" for nil.
+func ask(f func() string) string {
+	if f == nil {
+		return ""
+	}
+
+	return f()
+}
+
+// warnedBox is the box of text, a warning after Start with MSFS added
+// its entry, with the options saved as saved tells.
+func warnedBox(text string, saved savedOptions) tray.Toggled {
+	if s := partlySaved(saved, true); s != "" {
+		text += "\n\n" + s
+	}
+
+	return tray.Toggled{Text: text}
 }
 
 // optionsMoved tells moved, if set, whether the entry is replaced, moved,

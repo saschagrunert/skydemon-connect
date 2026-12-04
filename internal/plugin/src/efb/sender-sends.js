@@ -95,26 +95,88 @@
       }
     }
 
-    /** Sends the newest route, as the page's Send button does. */
+    /**
+     * Sends the newest route, as the page's Send button does. While a
+     * send of it is queued, that one becomes the pilot's, see stillGoes,
+     * rather than a second send, which would replace the flight plan
+     * again, and what the pilot changed in it meanwhile.
+     */
     sendNewest() {
-      if (this.route && !this.avionics) {
-        this.withdraw();
-        // A send of the pilot's needs none by itself after it.
-        this.resendId = null;
-        this.waiting = null;
-        this.send(this.route);
+      if (!this.route || this.avionics) {
+        return;
       }
+      this.withdraw();
+      // A send of the pilot's needs none by itself after it.
+      this.resendId = null;
+      this.waiting = null;
+      if (this.pending && this.pending.id === this.route.id) {
+        this.pending.auto = false;
+        console.log(
+          "[SkyDemonConnect] " +
+            this.route.name +
+            " is being sent already, now as the pilot's",
+        );
+        return;
+      }
+      this.send(this.route);
     }
 
-    /** Sends a route; auto: by itself, at its start. */
+    /**
+     * Sends a route; auto: by itself, at its start. The page says so
+     * while it is the newest, until the send says how it went; one that
+     * ends without, e.g. as a newer route came, leaves the page as it
+     * was.
+     */
     send(route, auto) {
       const flight = this.flight;
-      this.queue = this.queue.then(() => this.sendNow(route, !!auto, flight));
+      // What the page said before: of a send still queued, that one's,
+      // not its "Sending…", which would stay with nothing queued.
+      const before =
+        this.pending && this.said === SENDING_TEXT
+          ? this.pending
+          : { said: this.said, status: this.status.get() };
+      const pending = {
+        id: route.id,
+        auto: !!auto,
+        said: before.said,
+        status: before.status,
+      };
+      this.pending = pending;
+      if (this.route && this.route.id === route.id) {
+        this.say(SENDING_TEXT);
+      }
+      // Done either way: sendNow catches its errors.
+      const done = () => {
+        if (this.pending !== pending) {
+          return;
+        }
+        this.pending = null;
+        // Of the flight left, the page says what the next one says;
+        // what the page said since, e.g. that the G1000 loads the
+        // routes, stays.
+        if (this.flight !== flight) {
+          return;
+        }
+        if (this.said === SENDING_TEXT) {
+          this.said = pending.said;
+        }
+        if (this.status.get() === SENDING_TEXT) {
+          this.status.set(pending.status);
+        }
+      };
+      this.queue = this.queue
+        .then(() => this.sendNow(route, pending, flight))
+        .then(done, done);
       return this.queue;
     }
 
-    /** Sends route into flight, the flight it was sent in: see stillGoes. */
-    async sendNow(route, auto, flight) {
+    /**
+     * Sends route into flight, the flight it was sent in: see stillGoes.
+     * pending is its send, by itself while pending.auto, which a tap on
+     * Send meanwhile clears: see sendNewest.
+     */
+    async sendNow(route, pending, flight) {
+      const auto = pending.auto;
       try {
         if (!sdk.FlightPlanRouteManager) {
           throw pilotError("this sim's EFB can't send routes");
@@ -128,12 +190,12 @@
         ).catch((e) => {
           // E.g. no airport found while the sim still loads: sent by
           // itself once the lookup tried again is done, see resend.
-          if (auto && this.flight === flight) {
+          if (pending.auto && this.flight === flight) {
             this.resendId = route.id;
           }
           throw e;
         });
-        if (!this.stillGoes(route, auto, flight)) {
+        if (!this.stillGoes(route, pending.auto, flight)) {
           return;
         }
         let sent;
@@ -158,20 +220,21 @@
           return;
         }
         this.sentId = route.id;
-        this.resendId = auto && failed ? route.id : null;
+        this.resendId = pending.auto && failed ? route.id : null;
         const newest = this.route && this.route.id === route.id;
         if (newest) {
           this.sent.set(true);
           // Positions for the navaids and waypoints not found: Send
           // again looks them up again.
+          // Handed over: whether the avionics load it is theirs to say.
           this.say(
-            "Sent to the avionics at " +
+            "Handed to the avionics at " +
               zuluNow() +
               (failed ? "; " + notFoundText(failed) + ", as positions" : ""),
           );
         }
         this.notify(
-          routeNameOf(route, facs) + " sent to the avionics",
+          routeNameOf(route, facs) + " handed to the avionics",
           "success",
         );
       } catch (e) {

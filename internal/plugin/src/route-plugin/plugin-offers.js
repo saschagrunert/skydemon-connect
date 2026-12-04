@@ -6,6 +6,13 @@
       if (!inFlight()) {
         return POLL_MS;
       }
+      // A flight after the instrument's first asks AFTER_START_MS after
+      // it started too, as the first does, see newFlight: the EFB app
+      // counts on it.
+      const wait = this.askFrom - Date.now();
+      if (wait > 0) {
+        return wait;
+      }
       const flight = this.flight;
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't loaded once it answers again after a landing there.

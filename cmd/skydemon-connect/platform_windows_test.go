@@ -164,7 +164,8 @@ func TestTrayOptions(t *testing.T) {
 		opts.Version != version || opts.MSFSStart == nil || opts.ToggleMSFS == nil ||
 		opts.LogPath != `C:\x.log` || opts.Settings == nil || opts.Destinations == nil ||
 		opts.PluginInstalled == nil || opts.VATSIM != nil ||
-		opts.Updates == nil || opts.Notice == nil || opts.UpdateDue == nil || opts.Started == nil {
+		opts.Updates == nil || opts.Greeting == nil || len(opts.Balloons) != 5 ||
+		opts.UpdateDue == nil || opts.Started == nil {
 		t.Errorf("options %+v", opts)
 	}
 
@@ -488,7 +489,9 @@ func TestRunTrayWith(t *testing.T) {
 	c := flags(t, "-udp", conn.LocalAddr().String())
 
 	code := runTrayWith(c, exe, testTray(t, dir, func(o *tray.Options) error {
-		notice = o.Notice()
+		if b := o.Greeting(); b != nil {
+			notice = b.Text
+		}
 
 		return nil
 	}))
@@ -770,8 +773,8 @@ func TestRunTrayExposed(t *testing.T) {
 	var notices []string
 
 	env.tray = func(o *tray.Options) error {
-		for n := o.Notice(); n != ""; n = o.Notice() {
-			notices = append(notices, n)
+		for b := o.Greeting(); b != nil; b = o.Greeting() {
+			notices = append(notices, b.Text)
 		}
 
 		return nil

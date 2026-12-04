@@ -178,6 +178,10 @@ type Config struct {
 	// its aerodromes among Airports, the sim's: without Open, none opens.
 	Airports func() []position.Airport
 	Open     func(string) error
+	// KnownAirports are Airports as far as known now, without waiting,
+	// e.g. for a file of them to be read, for Status, which never waits;
+	// nil for Airports, which then mustn't wait.
+	KnownAirports func() []position.Airport
 	// AheadFile keeps the route files dated ahead of the PC's clock
 	// across starts, see ahead: "" for none.
 	AheadFile string
@@ -189,7 +193,7 @@ type Config struct {
 
 // RoutesOffReason is why the plugins get no route while SkyDemon routes
 // are off, see Config.Off: they say it after "SkyDemonConnect: ".
-const RoutesOffReason = "SkyDemon routes are off: tick them in its Settings"
+const RoutesOffReason = "SkyDemon routes are off: tick them in its tray's Settings"
 
 // Server serves the newest route of a folder.
 type Server struct {
@@ -219,8 +223,11 @@ type Server struct {
 	readBody     time.Duration
 	// makes limits the profiles aircraft makes.
 	makes makeLimiter
+	// known is Config's KnownAirports, fixed.
+	known func() []position.Airport
 	// stopping is set once Serve is told to stop: no form opens after it.
-	stopping atomic.Bool
+	// serving is set while Serve serves, see Status.
+	stopping, serving atomic.Bool
 	// cache is cacheFor, shorter in tests, and statusLook is set while a
 	// look Status started runs.
 	cache      time.Duration
@@ -280,6 +287,7 @@ func New(cfg *Config) *Server {
 		token:        cfg.Token,
 		defaultDir:   cfg.DefaultFolder,
 		airports:     cfg.Airports,
+		known:        cfg.KnownAirports,
 		open:         cfg.Open,
 		flight:       cfg.Flight,
 		aircraft:     cfg.Aircraft,
@@ -361,7 +369,11 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		shutdown(context.WithoutCancel(ctx), srv)
 	})
 
+	s.serving.Store(true)
+
 	err := srv.Serve(listener)
+
+	s.serving.Store(false)
 
 	// Serve returns at once as Shutdown starts, which waits for the
 	// answers.
