@@ -543,6 +543,31 @@ func TestSavedBalloon(t *testing.T) {
 	if shown != 1 {
 		t.Errorf("another balloon's click shown it: %d", shown)
 	}
+
+	// One that fails, e.g. while Explorer is slow, and is shown at a
+	// retry, still shows the file once clicked.
+	shell.fail = map[uint32]bool{nimModify: true}
+
+	saved.Store(savedWith(func() error {
+		shown++
+
+		return nil
+	}))
+	trayIcon.sayNext()
+	trayIcon.trayClick(ninBalloonUserClick)
+
+	if shown != 1 {
+		t.Errorf("a click before the balloon was shown: shown %d", shown)
+	}
+
+	shell.fail = nil
+
+	trayIcon.showPending()
+	trayIcon.trayClick(ninBalloonUserClick)
+
+	if shown != 2 || trayIcon.pending != nil {
+		t.Errorf("retried balloon's click: shown %d, pending %+v", shown, trayIcon.pending)
+	}
 }
 
 // While the menu is open, its loop still dispatches posted messages: a

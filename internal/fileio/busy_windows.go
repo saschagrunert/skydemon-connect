@@ -22,3 +22,10 @@ func busy(err error) bool {
 	return errors.Is(err, errSharingViolation) || errors.Is(err, errLockViolation) ||
 		errors.Is(err, errAccessDenied)
 }
+
+// InUse reports whether err is a file or folder another program has open
+// in a way that keeps it from being opened now, which passes, unlike a
+// refused access.
+func InUse(err error) bool {
+	return errors.Is(err, errSharingViolation) || errors.Is(err, errLockViolation)
+}

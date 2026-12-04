@@ -523,9 +523,12 @@ func logRecovered(
 		l.Printf("update: the journal of an update from %s to %s forgotten: this is %s, "+
 			"put in since", j.From, j.To, self)
 	case did == update.Restored:
-		l.Printf("update: the files of %s put back, as the update to %s was cut short", j.From,
-			j.To)
-	case j != nil && j.To == self && j.Starts > 0:
+		l.Printf("update: the files of %s put back, as the update to %s was cut short or "+
+			"failed", j.From, j.To)
+	case j != nil && j.To == self && j.Starts > 0 &&
+		(j.State == update.Pending || j.State == update.Provisional):
+		// Counted until its tray confirms it; once confirmed, Starts
+		// stays as it was.
 		l.Printf("update: start %d of %s since the update from %s, which its tray confirms",
 			j.Starts, self, j.From)
 	}
@@ -643,10 +646,12 @@ func cleanupOld(ctx context.Context, dir string, j *update.Journal, l *log.Logge
 // copy was started; or as a copy MSFS started ends, MSFS closed, through
 // the new version's -finish-update, so that MSFS starts it next time.
 // Nothing is installed as Windows ends the session; an update not
-// installed stays for the next start. closeLog closes the
-// log, which the new version opens, and reopen appends to it again,
-// should the update fail, and returns how to close it again. It reports
-// whether it closed the log.
+// installed stays for the next start. closeLog closes the log, which
+// the new version opens, and reopen appends to it again, should the
+// update fail, and returns how to close it again. It reports whether it
+// went on to install or to start again, which closes the log, but for
+// the install of a copy MSFS started whose swap failed, which leaves the
+// log open.
 func (a *appUpdate) finish(closeLog func(), reopen func() (*log.Logger, func())) bool {
 	if a.u == nil {
 		return false

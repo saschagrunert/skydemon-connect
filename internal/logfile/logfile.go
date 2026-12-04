@@ -91,9 +91,12 @@ func Open(dirs ...string) Opened {
 // whose PID was reused; no running one shares ours, so it is replaced.
 func create(dir string) (Opened, error) { return createWith(dir, os.Rename) }
 
-// createWith is create with rename, replaced in tests.
+// createWith is create with rename, replaced in tests. The log is
+// appended to, also by this process: another copy may append to it too,
+// e.g. the old one while an update hands over, see File.Reopen, whose
+// lines this one's next don't overwrite then.
 func createWith(dir string, rename func(from, to string) error) (Opened, error) {
-	const create = os.O_CREATE | os.O_WRONLY | os.O_EXCL
+	const create = os.O_CREATE | os.O_WRONLY | os.O_EXCL | os.O_APPEND
 
 	path := filepath.Join(dir, Name)
 
@@ -272,7 +275,7 @@ func (lf *File) Close() {
 	}
 
 	lf.l.Print(ByeLine)
-	CloseFile(lf.f)
+	closeFile(lf.f)
 
 	lf.f = nil
 }
@@ -306,11 +309,11 @@ func CrashTo(f *os.File) {
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 }
 
-// CloseFile closes f, the log, and the handle of it the runtime keeps
+// closeFile closes f, the log, and the handle of it the runtime keeps
 // for a panic's stack, if any: without, Windows wouldn't let the next
 // start move the log aside while this process still runs, e.g. as the
 // old copy waits for the new one.
-func CloseFile(f *os.File) {
+func closeFile(f *os.File) {
 	CrashTo(nil)
 
 	_ = f.Close()

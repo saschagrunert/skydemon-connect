@@ -246,6 +246,9 @@ type tray struct {
 	// e.g. after it failed with the icon there.
 	pending *balloonText
 	retried int
+	// pendingClick is what a click on the balloon pending does once it is
+	// shown, see clicked.
+	pendingClick func() error
 	// problemShown is the problem whose balloon was shown last, "" when
 	// the last was another's; it is taken back once the problem is over.
 	problemShown string
@@ -526,14 +529,13 @@ func (t *tray) showPending() {
 
 	if t.retried >= maxBalloonRetries {
 		t.opts.Log.Printf("tray: balloon %q not shown, giving up", t.pending.title)
-		t.shown(*t.pending)
+		t.shown(*t.pending, t.pendingClick)
 
 		return
 	}
 
 	t.retried++
-	b := *t.pending
-	t.balloon(b.title, b.text, b.flags)
+	t.balloonWith(*t.pending, t.pendingClick)
 }
 
 // removeIcon takes the icon out of the notification area, also when an
@@ -580,7 +582,7 @@ func (t *tray) refresh() {
 // full-screen game or do not disturb, and show it once over.
 func (t *tray) dropStaleProblem(st feed.Status) {
 	if p := t.pending; p != nil && p.flags == niifError && stale(st, p.text) {
-		t.pending = nil
+		t.pending, t.pendingClick = nil, nil
 	}
 
 	if t.problemShown != "" && stale(st, t.problemShown) {
@@ -618,13 +620,17 @@ type balloonText struct {
 // to show it at: the latest one is kept until showIcon added the icon. One
 // that fails with the icon there is kept too, for refresh to try again.
 func (t *tray) balloon(title, text string, flags uint32) {
-	t.nid.infoFlags, t.nid.infoTitle, t.nid.info = flags, title, text
+	t.balloonWith(balloonText{title: title, text: text, flags: flags}, nil)
+}
+
+// balloonWith is balloon of b, which a click on then does click, nil for
+// nothing, also once shown later: see clicked.
+func (t *tray) balloonWith(b balloonText, click func() error) {
+	t.nid.infoFlags, t.nid.infoTitle, t.nid.info = b.flags, b.title, b.text
 	t.clicked = nil
 
-	b := balloonText{title: title, text: text, flags: flags}
-
 	if t.added && t.shell(nimModify, nifInfo) {
-		t.shown(b)
+		t.shown(b, click)
 
 		return
 	}
@@ -633,13 +639,15 @@ func (t *tray) balloon(title, text string, flags uint32) {
 		t.retried = 0
 	}
 
-	t.pending = &b
+	t.pending, t.pendingClick = &b, click
 }
 
-// shown notes b as shown, or maybe shown: nothing is pending, and a
-// problem's balloon is the one to take back once it is over.
-func (t *tray) shown(b balloonText) {
-	t.pending, t.shownAt = nil, time.Now()
+// shown notes b as shown, or maybe shown, which a click on does click:
+// nothing is pending, and a problem's balloon is the one to take back
+// once it is over.
+func (t *tray) shown(b balloonText, click func() error) {
+	t.pending, t.pendingClick, t.shownAt = nil, nil, time.Now()
+	t.clicked = click
 
 	t.problemShown = ""
 	if b.flags == niifError {
@@ -1012,8 +1020,7 @@ func (t *tray) say(b *Balloon) {
 		t.opts.Log.Printf("tray: warning: %s", b.Text)
 	}
 
-	t.balloon(b.Title, b.Text, flags)
-	t.clicked = b.Show
+	t.balloonWith(balloonText{title: b.Title, text: b.Text, flags: flags}, b.Show)
 }
 
 // installDue quits the tray to install an update, once it is due, while

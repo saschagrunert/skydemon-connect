@@ -36,8 +36,18 @@ var tokenRE = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // a package held for longer, e.g. by a virus scanner, doesn't make a new
 // token, which a plugin MSFS runs now, with the old one, would refuse;
 // without a copy, with a new token.
-func Token(userDirs []string, copied string, wait time.Duration) (string, string, error) {
-	return tokenOf(userDirs, copied, tokenTries, wait)
+//
+// owners, unless nil, of a copy run as administrator, keep it from
+// looking in a Community folder behind a link others may have put
+// there, see Install: that one counts as one that can't be read, at
+// once, whose token copied keeps.
+func Token(
+	userDirs []string,
+	copied string,
+	wait time.Duration,
+	owners *Owners,
+) (string, string, error) {
+	return tokenOf(userDirs, copied, tokenTries, wait, owners)
 }
 
 // TokenCopyName is the name of the file in SkyDemonConnect's own folder
@@ -59,8 +69,9 @@ func tokenOf(
 	copied string,
 	tries int,
 	wait time.Duration,
+	owners *Owners,
 ) (string, string, error) {
-	token, from, err := packagesToken(userDirs, tries, wait)
+	token, from, err := packagesToken(userDirs, tries, wait, owners)
 
 	switch {
 	case err == nil && token == "":
@@ -82,8 +93,14 @@ func tokenOf(
 }
 
 // packagesToken is keptToken, read tries times at most, wait apart, while
-// packages that may hold a token can't be read.
-func packagesToken(userDirs []string, tries int, wait time.Duration) (string, string, error) {
+// packages that may hold a token can't be read; not again for one behind
+// a link it doesn't look through, which stays so.
+func packagesToken(
+	userDirs []string,
+	tries int,
+	wait time.Duration,
+	owners *Owners,
+) (string, string, error) {
 	var err error
 
 	for try := range tries {
@@ -93,9 +110,13 @@ func packagesToken(userDirs []string, tries int, wait time.Duration) (string, st
 
 		var token, from string
 
-		token, from, err = keptToken(userDirs)
-		if token != "" || err == nil {
+		token, from, err = keptToken(userDirs, owners)
+
+		switch {
+		case token != "" || err == nil:
 			return token, from, nil
+		case errors.Is(err, ErrExposedLink):
+			return "", "", err
 		}
 	}
 
@@ -135,11 +156,11 @@ func keepCopy(copied, token string) {
 // keptToken is the token of the first package of ours of userDirs that
 // holds one, and that package's folder, "" for none, and should none hold
 // one, why packages that may hold one couldn't be read.
-func keptToken(userDirs []string) (string, string, error) {
+func keptToken(userDirs []string, owners *Owners) (string, string, error) {
 	var errs []error
 
 	for _, dir := range userDirs {
-		token, target, err := tokenIn(dir)
+		token, target, err := tokenIn(dir, owners)
 
 		switch {
 		case token != "":
@@ -156,8 +177,8 @@ func keptToken(userDirs []string) (string, string, error) {
 // folder that the UserCfg.opt in dir names, "" for none, with the
 // package's folder, or why it couldn't be read: see ourPackage and
 // stampedToken.
-func tokenIn(dir string) (string, string, error) {
-	target, err := ourPackage(dir)
+func tokenIn(dir string, owners *Owners) (string, string, error) {
+	target, err := ourPackage(dir, owners)
 	if target == "" || err != nil {
 		return "", "", err
 	}
@@ -172,11 +193,17 @@ func tokenIn(dir string) (string, string, error) {
 
 // ourPackage is the folder of SkyDemonConnect's package in the Community
 // folder that the UserCfg.opt in dir names, "" for none: not there, a
-// link or another's; or why it couldn't be told.
-func ourPackage(dir string) (string, error) {
+// link or another's; or why it couldn't be told, also ErrExposedLink for
+// a Community folder that owners, unless nil, keep it from looking in,
+// see installing.blind.
+func ourPackage(dir string, owners *Owners) (string, error) {
 	community, err := knownCommunity(dir)
 	if community == "" || err != nil {
 		return "", err
+	}
+
+	if owners != nil && (installing{community: community, owners: owners, held: nil}).blind() {
+		return "", fmt.Errorf("community folder %s %w", community, ErrExposedLink)
 	}
 
 	target := filepath.Join(community, Name)

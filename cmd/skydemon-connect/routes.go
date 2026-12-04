@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net"
 	"os"
@@ -89,6 +90,10 @@ const (
 	// problemPort: another program listens on the routes' port, see
 	// portTakenText.
 	problemPort
+	// problemBehindLink: a copy run as administrator doesn't look in the
+	// Community folder, behind a link others may have put there, see
+	// pluginBehindLinkText.
+	problemBehindLink
 )
 
 // text is what a balloon tells of p as it starts.
@@ -100,6 +105,8 @@ func (p routeProblem) text() string {
 		return pluginRefusedText
 	case problemPort:
 		return portTakenText
+	case problemBehindLink:
+		return pluginBehindLinkText
 	}
 
 	return ""
@@ -116,6 +123,8 @@ func (p routeProblem) line() string {
 		return "MSFS plugin not updated: others may change Community"
 	case problemPort:
 		return "Routes not served: " + routeserver.Addr + " in use"
+	case problemBehindLink:
+		return "MSFS plugin not checked: others may move a folder above it"
 	}
 
 	return ""
@@ -389,7 +398,7 @@ func runRoutesOffWith(ctx context.Context, l *log.Logger, env routeEnv) {
 		read = &tokenRead{wait: 0, copied: ""}
 	}
 
-	token, _ := plugin.ReadToken(userDirs(env.installs), read.copied, read.wait, l)
+	token, _ := plugin.ReadToken(userDirs(env.installs), read.copied, read.wait, pluginOwners(), l)
 
 	srv := routeserver.New(&routeserver.Config{Log: l, Token: token, Off: true})
 
@@ -634,6 +643,14 @@ const pluginRefusedText = "Run as administrator, SkyDemonConnect doesn't install
 	"start SkyDemonConnect once yourself, or remove other users' Modify and Full control " +
 	"there (Properties → Security)."
 
+// pluginBehindLinkText is what the tray tells once a copy run as
+// administrator doesn't even look in the Community folder, see
+// plugin.ErrExposedLink: starting a copy without administrator rights
+// doesn't change that, but what the log names does.
+const pluginBehindLinkText = "Run as administrator, SkyDemonConnect doesn't look in the " +
+	"Community folder: others may move a folder above it, past a link. Remove other " +
+	"users' Modify and Full control on the folder the log names (Properties → Security)."
+
 // newUpkeep keeps the plugin current in env's installations, as a copy
 // run as links' owners, with the token installed already, read as env
 // says, see plugin.ReadToken, telling links' problems that it couldn't
@@ -647,7 +664,7 @@ func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
 
 	dirs := userDirs(env.installs)
 
-	token, failed := plugin.ReadToken(dirs, read.copied, read.wait, l)
+	token, failed := plugin.ReadToken(dirs, read.copied, read.wait, links.owners, l)
 	if failed {
 		links.problems.set(problemToken)
 	}
@@ -658,10 +675,20 @@ func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
 		Token:     token,
 		Owners:    links.owners,
 		Running:   env.running,
-		OnRefused: func() { links.problems.set(problemRefused) },
+		OnRefused: func(why error) { links.problems.set(refusalOf(why)) },
 		Pace:      env.pace,
 		Log:       l,
 	}
+}
+
+// refusalOf is the problem of why a copy run as administrator refused
+// the plugin, see plugin.Upkeep.OnRefused.
+func refusalOf(why error) routeProblem {
+	if errors.Is(why, plugin.ErrExposedLink) {
+		return problemBehindLink
+	}
+
+	return problemRefused
 }
 
 // routesFolder is the folder SkyDemon saves its routes to: -routes, else
@@ -890,9 +917,10 @@ func installPlugin(
 	update bool,
 ) {
 	dirs := userDirs(installs)
-	token, _ := plugin.ReadToken(dirs, tokenCopy, plugin.TokenWait, l)
+	owners := pluginOwners()
+	token, _ := plugin.ReadToken(dirs, tokenCopy, plugin.TokenWait, owners, l)
 	upkeep := plugin.Upkeep{
-		Dirs: dirs, Version: version, Token: token, Owners: pluginOwners(), Log: l,
+		Dirs: dirs, Version: version, Token: token, Owners: owners, Log: l,
 	}
 
 	upkeep.Install(update)

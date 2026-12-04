@@ -200,6 +200,8 @@
       keep.add(icaoOf(fac));
     }
     const ours = new Map(loadedUsers);
+    // The G3X's FMS has its bus too, which its typings declare private:
+    // without one, the user waypoints loaded before are all there is.
     const repo =
       sdk.FacilityRepository && fms.bus
         ? sdk.FacilityRepository.getRepository(fms.bus)

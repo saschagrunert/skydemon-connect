@@ -37,7 +37,8 @@
   // The header says this in place of an ID while an update of these files
   // waits for MSFS to close: a restart may come too soon for it. And this
   // while SkyDemonConnect, run as administrator, refuses the update, which
-  // quitting MSFS doesn't change: its tray tells what does.
+  // quitting MSFS doesn't change: its tray menu tells why, and its balloon
+  // what to do.
   const PLUGIN_UPDATING = "updating";
   const PLUGIN_REFUSED = "refused";
   // Set in answers to the EFB app while the route plugin asks for routes:
@@ -2191,6 +2192,8 @@
       keep.add(icaoOf(fac));
     }
     const ours = new Map(loadedUsers);
+    // The G3X's FMS has its bus too, which its typings declare private:
+    // without one, the user waypoints loaded before are all there is.
     const repo =
       sdk.FacilityRepository && fms.bus
         ? sdk.FacilityRepository.getRepository(fms.bus)

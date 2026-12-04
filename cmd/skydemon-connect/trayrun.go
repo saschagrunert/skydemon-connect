@@ -65,14 +65,27 @@ type trayEnv struct {
 	updates func(*appUpdate)
 }
 
+// gaveWay reports whether the copy of exe ends at once for an update's
+// installer that runs right now, see givesWay, and logs why in a log of
+// its own. It asks before the log is opened, which would move the
+// installer's aside, and the new version's start then once more, out of
+// reach. Not where others may change the exe's folder, whose journal is
+// left alone, see recoverAt: one they put there could end each start.
+func (env *trayEnv) gaveWay(exe string) bool {
+	j, ok := env.givesWay(exe)
+	if !ok || env.exposed != "" {
+		return false
+	}
+
+	logfile.Ownf(env.logDirs, "SkyDemonConnect %s: process %d installs %s right now; "+
+		"this copy ends for it", version, j.Installer.PID, j.To)
+
+	return true
+}
+
 // runTrayWith is runTray in env.
 func runTrayWith(c *config, exe string, env trayEnv) int {
-	// Before the log is opened, which would move the installer's aside,
-	// and the new version's start then once more, out of reach.
-	if j, ok := env.givesWay(exe); ok {
-		logfile.Ownf(env.logDirs, "SkyDemonConnect %s: process %d installs %s right now; "+
-			"this copy ends for it", version, j.Installer.PID, j.To)
-
+	if env.gaveWay(exe) {
 		return 0
 	}
 

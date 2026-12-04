@@ -17,10 +17,10 @@ const (
 	confirmWait = time.Minute
 	confirmPoll = 250 * time.Millisecond
 	killWait    = 5 * time.Second
-	// restoreEvery is how often  tries to put the old
-	// files back once the new version failed, which may hold them for a
-	// moment as it ends, and restoreTries how often; what is left goes at
-	// the next start.
+	// restoreEvery is how often restoreGuarded tries to put the old files
+	// back once the new version failed, which may hold them for a moment
+	// as it ends, and restoreTries how often; what is left goes at the
+	// next start.
 	restoreEvery = time.Second
 	restoreTries = 10
 )

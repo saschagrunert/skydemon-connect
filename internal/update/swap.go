@@ -28,7 +28,7 @@ const JournalName = "SkyDemonConnect-update.json"
 const (
 	// maxJournal bounds the journal read.
 	maxJournal = 64 << 10
-	// DiscardExt ends the name a file in use that  moved
+	// DiscardExt ends the name a file in use that restoreGuarded moved
 	// aside keeps until removeDiscarded deletes it, e.g.
 	// SkyDemonConnect.exe.discard.
 	DiscardExt = ".discard"
@@ -83,7 +83,7 @@ var (
 	// Provisional and Restoring, which another update mustn't cut short.
 	ErrUnfinished = errors.New("an update before isn't finished")
 	// ErrConfirmed is an update its new version confirmed, which
-	//  doesn't undo.
+	// restoreGuarded doesn't undo.
 	ErrConfirmed = errors.New("the update is confirmed")
 )
 
@@ -108,7 +108,7 @@ type Journal struct {
 	// replaced, each kept with OldExt added until the new version runs,
 	// and Added those it added, which weren't there. Removed are files of
 	// From that To lacks, kept so too, and Dirs the folders made for
-	// Added, which  removes again.
+	// Added, which restoreGuarded removes again.
 	Replaced []string `json:"replaced"`
 	Added    []string `json:"added"`
 	Removed  []string `json:"removed,omitempty"`
@@ -733,7 +733,7 @@ func swapFile(dir, staging, f string, replaced bool, fops ops) error {
 // running or a DLL loaded, which can be renamed but not replaced, nor
 // removed, is moved aside first, with DiscardExt, for removeDiscarded to
 // delete, all with fops. An update its new version confirmed meanwhile
-// stays: ErrConfirmed. See .
+// stays: ErrConfirmed. See restoreGuarded.
 func restore(dir string, j *Journal, fops ops) error {
 	err := confirmedMeanwhile(dir, j)
 	if err != nil {

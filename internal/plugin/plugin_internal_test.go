@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -943,7 +944,7 @@ func TestToken(t *testing.T) {
 	token := func(dirs ...string) (string, string) {
 		t.Helper()
 
-		got, from, err := Token(dirs, "", 0)
+		got, from, err := Token(dirs, "", 0, nil)
 		if err != nil || !tokenRE.MatchString(got) {
 			t.Fatalf("token %q, %v", got, err)
 		}
@@ -1016,7 +1017,7 @@ func TestTokenUnreadable(t *testing.T) {
 
 	testutil.WriteFile(t, filepath.Join(target, stampName), `{"version":`)
 
-	got, from, err := tokenOf([]string{user}, "", 2, 0)
+	got, from, err := tokenOf([]string{user}, "", 2, 0, nil)
 	if err == nil || !strings.Contains(err.Error(), stampName) || got == testToken ||
 		!tokenRE.MatchString(got) || from != "" {
 		t.Errorf("token %q from %q, %v", got, from, err)
@@ -1028,7 +1029,7 @@ func TestTokenUnreadable(t *testing.T) {
 		t.Fatal(r[0].Err)
 	}
 
-	got, _, err = tokenOf([]string{user, other}, "", 2, 0)
+	got, _, err = tokenOf([]string{user, other}, "", 2, 0, nil)
 	if err != nil || got != testToken {
 		t.Errorf("with another package: %q, %v", got, err)
 	}
@@ -1045,7 +1046,7 @@ func TestTokenUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err = tokenOf([]string{user}, "", 2, 0)
+	_, _, err = tokenOf([]string{user}, "", 2, 0, nil)
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("denied: %v", err)
 	}
@@ -1061,7 +1062,7 @@ func TestTokenCopy(t *testing.T) {
 	target := filepath.Join(community, Name)
 	copied := filepath.Join(t.TempDir(), "SkyDemonConnect", TokenCopyName)
 
-	first, from, err := Token([]string{user}, copied, 0)
+	first, from, err := Token([]string{user}, copied, 0, nil)
 	if err != nil || from != "" || copiedToken(copied) != first {
 		t.Fatalf("without a package: %q from %q, copy %q, %v", first, from, copiedToken(copied),
 			err)
@@ -1071,7 +1072,7 @@ func TestTokenCopy(t *testing.T) {
 		t.Fatal(r[0].Err)
 	}
 
-	got, from, err := Token([]string{user}, copied, 0)
+	got, from, err := Token([]string{user}, copied, 0, nil)
 	if err != nil || got != testToken || from != target || copiedToken(copied) != testToken {
 		t.Errorf("installed: %q from %q, copy %q, %v", got, from, copiedToken(copied), err)
 	}
@@ -1079,7 +1080,7 @@ func TestTokenCopy(t *testing.T) {
 	// The package's stamp can't be read: the copy's token, with why.
 	testutil.WriteFile(t, filepath.Join(target, stampName), `{"version":`)
 
-	got, from, err = tokenOf([]string{user}, copied, 2, 0)
+	got, from, err = tokenOf([]string{user}, copied, 2, 0, nil)
 	if err == nil || !strings.Contains(err.Error(), stampName) || got != testToken ||
 		from != copied {
 		t.Errorf("unreadable: %q from %q, %v", got, from, err)
@@ -1088,7 +1089,7 @@ func TestTokenCopy(t *testing.T) {
 	// A copy that holds no token: a new one, which it keeps from then on.
 	testutil.WriteFile(t, copied, "not a token\n")
 
-	got, from, err = tokenOf([]string{user}, copied, 2, 0)
+	got, from, err = tokenOf([]string{user}, copied, 2, 0, nil)
 	if err == nil || got == testToken || !tokenRE.MatchString(got) || from != "" ||
 		copiedToken(copied) != got {
 		t.Errorf("without a copy: %q from %q, copy %q, %v", got, from, copiedToken(copied), err)
@@ -1102,10 +1103,48 @@ func TestTokenCopy(t *testing.T) {
 
 	kept := copiedToken(copied)
 
-	got, from, err = Token([]string{user}, copied, 0)
+	got, from, err = Token([]string{user}, copied, 0, nil)
 	if err != nil || got == kept || from != "" || copiedToken(copied) != got {
 		t.Errorf("without a package: %q from %q, copy %q, %v", got, from, copiedToken(copied),
 			err)
+	}
+}
+
+// A copy run as administrator reads no token behind a link that others
+// may have put there: it takes the copy's, at once, without reading the
+// package, and asks again on the way only what is above the link.
+func TestTokenBehindExposedLink(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	if r := installOnce(t, user, "v1.0.0"); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+
+	copied := filepath.Join(t.TempDir(), TokenCopyName)
+	testutil.WriteFile(t, copied, "0123456789abcdef0123456789abcdef\n")
+
+	var asked []string
+
+	owners := exposedLink(community, &asked)
+
+	got, from, err := tokenOf([]string{user}, copied, 3, time.Hour, owners)
+	if !errors.Is(err, ErrExposedLink) || got != "0123456789abcdef0123456789abcdef" ||
+		from != copied {
+		t.Errorf("behind the link: %q from %q, %v", got, from, err)
+	}
+
+	if slices.Contains(asked, community) {
+		t.Errorf("asked of the Community folder through the link: %q", asked)
+	}
+
+	// Without one that others may move above it, the link is the user's:
+	// the package's token.
+	owners.Above = noOthers
+
+	got, _, err = tokenOf([]string{user}, copied, 1, 0, owners)
+	if err != nil || got != testToken {
+		t.Errorf("a link of the user's: %q, %v", got, err)
 	}
 }
 
@@ -1618,6 +1657,246 @@ func TestInstallRefusesLinkedCommunity(t *testing.T) {
 	r = Install([]string{user}, "v1.0.0", testToken, true, nil)
 	if len(r) != 1 || r[0].Err != nil || !r[0].Changed {
 		t.Errorf("not as administrator: %+v", r)
+	}
+}
+
+// A folder that can't be checked, e.g. on a drive without access lists,
+// is refused as one others may change, not tried again and again.
+func TestInstallRefusesUnchecked(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		owners func(community string) *Owners
+	}{
+		{"who may replace the Community folder", func(c string) *Owners {
+			return &Owners{
+				Linked: func(string) (bool, error) { return false, nil },
+				Others: func(p string) ([]string, error) {
+					if p == c {
+						return nil, errNoACL
+					}
+
+					return nil, nil
+				},
+				Above: noOthers,
+			}
+		}},
+		{"who may move a folder above", func(c string) *Owners {
+			return &Owners{
+				Linked: func(string) (bool, error) { return false, nil },
+				Others: noOthers,
+				Above: func(p string) ([]string, error) {
+					if p == filepath.Dir(c) {
+						return nil, errNoACL
+					}
+
+					return nil, nil
+				},
+			}
+		}},
+		{"whether it is a link", func(c string) *Owners {
+			return &Owners{
+				Linked: func(p string) (bool, error) { return false, errIf(p == c, errNoACL) },
+				Others: noOthers,
+				Above:  noOthers,
+			}
+		}},
+	} {
+		user, community := msfs(t)
+
+		r := Install([]string{user}, "v1.0.0", testToken, true, tc.owners(community))
+		if len(r) != 1 || !errors.Is(r[0].Refused, errUntrusted) || !errors.Is(r[0].Err, errNoACL) {
+			t.Errorf("%s: %+v", tc.name, r)
+		}
+
+		if s := Summarize(r); s.Later || s.Refused == nil {
+			t.Errorf("%s: %+v", tc.name, s)
+		}
+	}
+}
+
+// A link of the user's own on the way, e.g. Packages to another drive,
+// whose target others may move what is in: a link they put below it is
+// one not to look through, also the Community folder itself, and the
+// refusal names the folder others may move.
+func TestExposedWhereALinkLeads(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	if r := installOnce(t, user, "v1.0.0"); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+
+	packages := filepath.Dir(community)
+	drive := filepath.Dir(packages)
+	owners := func(linked ...string) *Owners {
+		return &Owners{
+			Linked: func(p string) (bool, error) { return slices.Contains(linked, p), nil },
+			Others: noOthers,
+			Above:  func(p string) ([]string, error) { return othersIf(p == drive), nil },
+		}
+	}
+
+	// The Community folder a link below where the user's link leads.
+	_, _, err := tokenOf([]string{user}, "", 1, 0, owners(drive, community))
+	if !errors.Is(err, ErrExposedLink) {
+		t.Errorf("Community a link below: %v", err)
+	}
+
+	// Without a link below, the package's token.
+	got, _, err := tokenOf([]string{user}, "", 1, 0, owners(drive))
+	if err != nil || got != testToken {
+		t.Errorf("no link below: %q, %v", got, err)
+	}
+
+	// A link below, on the way: refused, naming where the user's leads.
+	r := Install([]string{user}, "v1.0.0", testToken, true, owners(drive, packages))
+	if len(r) != 1 || !errors.Is(r[0].Refused, ErrExposedLink) ||
+		!strings.Contains(r[0].Refused.Error(), "where "+drive+" leads") {
+		t.Errorf("a link below: %+v", r)
+	}
+}
+
+// A Community folder that isn't there, e.g. on a drive unplugged, is no
+// refusal: the token is a new one, quietly, and the install fails as it
+// did, to be tried again.
+func TestCommunityMissingAsAdmin(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+
+	err := os.RemoveAll(filepath.Dir(community))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	owners := &Owners{
+		Linked: func(p string) (bool, error) {
+			_, err := os.Lstat(p)
+
+			return false, err
+		},
+		Others: noOthers,
+		Above: func(p string) ([]string, error) {
+			_, err := os.Stat(p)
+
+			return nil, err
+		},
+	}
+
+	got, from, err := tokenOf([]string{user}, "", 1, 0, owners)
+	if err != nil || from != "" || !tokenRE.MatchString(got) {
+		t.Errorf("token: %q from %q, %v", got, from, err)
+	}
+
+	r := Install([]string{user}, "v1.0.0", testToken, true, owners)
+	if len(r) != 1 || r[0].Err == nil || r[0].Refused != nil {
+		t.Errorf("install: %+v", r)
+	}
+}
+
+// exposedLink are Owners of a copy run as administrator for which the
+// folder above community is a link, below one others may move, noting in
+// asked what they are asked whether it is a link.
+func exposedLink(community string, asked *[]string) *Owners {
+	return &Owners{
+		Linked: func(p string) (bool, error) {
+			*asked = append(*asked, p)
+
+			return p == filepath.Dir(community), nil
+		},
+		Others: noOthers,
+		Above: func(p string) ([]string, error) {
+			return othersIf(p == filepath.Dir(filepath.Dir(community))), nil
+		},
+	}
+}
+
+// errNoACL is a folder's on a drive without access lists.
+var errNoACL = errors.New("no access list: everyone may change it")
+
+// errIf is err if is, nil else.
+func errIf(is bool, err error) error {
+	if is {
+		return err
+	}
+
+	return nil
+}
+
+// A copy run as administrator doesn't look through a link on the way to
+// the Community folder that others may have put there, as they may move
+// a folder above it: not even at a package there, which it would read as
+// the administrator. One that only it and the administrators may change
+// it looks through, as MSFS does, and leaves a current package alone.
+func TestInstallBlindToExposedLinks(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+
+	if r := installOnce(t, user, "v1.0.0"); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+
+	elsewhere := filepath.Join(t.TempDir(), "Community")
+
+	err := os.Rename(community, elsewhere)
+	if err == nil {
+		err = os.Symlink(elsewhere, community)
+	}
+
+	if err != nil {
+		t.Skip("no symlinks:", err)
+	}
+
+	var asked []string
+
+	owners := func(moved bool) *Owners {
+		return &Owners{
+			Linked: func(p string) (bool, error) {
+				asked = append(asked, p)
+
+				return false, nil
+			},
+			Others: func(p string) ([]string, error) {
+				asked = append(asked, p)
+
+				return nil, nil
+			},
+			Above: func(p string) ([]string, error) {
+				return othersIf(moved && p == filepath.Dir(filepath.Dir(community))), nil
+			},
+		}
+	}
+
+	r := Install([]string{user}, "v1.0.0", testToken, true, owners(false))
+	if len(r) != 1 || r[0].Changed || r[0].Refused != nil {
+		t.Errorf("a link of its own: %+v", r)
+	}
+
+	asked = nil
+
+	r = Install([]string{user}, "v1.0.0", testToken, true, owners(true))
+	if len(r) != 1 || !errors.Is(r[0].Refused, errUntrusted) || !r[0].Changed {
+		t.Errorf("a link others may have put there: %+v", r)
+	}
+
+	if slices.Contains(asked, community) {
+		t.Errorf("asked of the Community folder through the link: %q", asked)
+	}
+
+	// A folder above that is a link, below one others may move: the
+	// Community folder isn't asked of, nor are the folders below it.
+	var linkAsked []string
+
+	r = Install([]string{user}, "v1.0.0", testToken, true, exposedLink(community, &linkAsked))
+	if len(r) != 1 || !errors.Is(r[0].Refused, errUntrusted) || !r[0].Changed {
+		t.Errorf("a link above: %+v", r)
+	}
+
+	if slices.Contains(linkAsked, community) {
+		t.Errorf("asked of the Community folder below the link: %q", linkAsked)
 	}
 }
 

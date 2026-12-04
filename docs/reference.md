@@ -247,7 +247,9 @@ change Community`, and the MFD and the EFB app say to see the tray menu.
 Close MSFS and start SkyDemonConnect once yourself, not as
 administrator, which updates it, or remove other users' Modify and Full
 control on that folder (Properties → Security), e.g. Authenticated
-Users'. The folders above the Community folder count too, as for
+Users'. A drive without permissions, e.g. exFAT or FAT32, can't be
+checked, so a copy run as administrator leaves the plugin there as it
+is. The folders above the Community folder count too, as for
 SkyDemonConnect's own: one others may move, e.g. `D:\MSFS` inheriting
 "Authenticated Users: Modify" above a `D:\MSFS\Community` you made yours
 alone, is refused as well, and the log names it. Make that folder yours
@@ -255,10 +257,23 @@ alone the same way, or start SkyDemonConnect once yourself. A Community
 folder that is a link, e.g. a junction to another drive, is refused too,
 as is one with a link above it: close MSFS and start SkyDemonConnect
 once yourself, not as administrator, which installs or updates the
-plugin through the link. So too for the TDS GTNXi's folder below
-`%PROGRAMDATA%`, whose installer may let other users modify it: a
-balloon says that SkyDemonConnect doesn't write the GTN's flight plan,
-and the tray menu has no GTN line.
+plugin through the link.
+
+Below a folder others may move, a link on the way could be theirs, e.g.
+a junction `D:\MSFS\Packages` under a `D:\MSFS` inheriting
+"Authenticated Users: Modify", or one below where a junction of yours
+leads to such a folder. A copy run as administrator then doesn't look
+through it at all, on every start: a balloon says so, and the tray menu
+says `MSFS plugin not checked: others may move a folder above it`.
+Starting SkyDemonConnect yourself installs the plugin through the link,
+and keeps its token in `plugin-token.txt`, but the copy run as
+administrator still refuses it: remove other users' Modify and Full
+control on the folder the log names.
+
+So too for the TDS GTNXi's folder below `%PROGRAMDATA%`, whose
+installer may let other users modify it: a balloon says that
+SkyDemonConnect doesn't write the GTN's flight plan, and the tray menu
+has no GTN line.
 
 A copy run as administrator hands what it opens to Explorer, so that it
 opens without administrator rights: the browser for **File on VATSIM…**

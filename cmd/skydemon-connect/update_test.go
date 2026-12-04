@@ -1887,3 +1887,34 @@ func TestLogOfCrashed(t *testing.T) {
 		t.Errorf("not undone after starts: %q", got)
 	}
 }
+
+// The starts of a new version are told while they are counted, until its
+// tray confirms it, not at each start after that.
+func TestRecoverJournalTellsStarts(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		state update.State
+		told  bool
+	}{
+		{update.Provisional, true},
+		{update.Confirmed, false},
+		{update.Done, false},
+	} {
+		dir := t.TempDir()
+
+		err := update.WriteJournal(dir, &update.Journal{
+			From: "v1.0.0", To: "v1.1.0", State: tc.state, Starts: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		l, buf := testutil.Logger()
+		recoverJournal(dir, "v1.1.0", nil, l)
+
+		if told := strings.Contains(buf.String(), "since the update from v1.0.0"); told != tc.told {
+			t.Errorf("%s: told %v: %q", tc.state, told, buf.String())
+		}
+	}
+}

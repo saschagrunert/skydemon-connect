@@ -188,6 +188,11 @@
           route,
           !auto,
         ).catch((e) => {
+          // Made the pilot's meanwhile, see sendNewest: looked up again
+          // at once, as the pilot's own send would have.
+          if (auto && !pending.auto && this.flight === flight) {
+            return this.facilitiesFor(route, true);
+          }
           // E.g. no airport found while the sim still loads: sent by
           // itself once the lookup tried again is done, see resend.
           if (pending.auto && this.flight === flight) {

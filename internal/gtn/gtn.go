@@ -74,14 +74,15 @@ var (
 // it is. Other users of the PC can make folders in %PROGRAMDATA%: a
 // junction there, followed with the administrators' rights, could lead
 // the plan anywhere. So no folder on dir's path may be a link, e.g. a
-// junction, as linked tells, as fileio.IsLink does, and none below programData may be one that
-// others, as others tells, may replace, or what is in it, by its owner
-// or access list, e.g. one an administrator made that grants Users
-// Modify: they could swap a folder in it for a junction. Adding files and
-// folders, which every user may in a folder made in %PROGRAMDATA%, isn't
-// counted, though it lets them make an empty folder a junction: the
-// writes hold the folder open, which refuses a link there, see checkDir.
-// others names them, none for none, as win.OthersWhoCanReplace does.
+// junction, as linked tells, as fileio.IsLink does, and none below
+// programData may be one that others, as others tells, may replace, or
+// what is in it, by its owner or access list, e.g. one an administrator
+// made that grants Users Modify: they could swap a folder in it for a
+// junction. Adding files and folders, which every user may in a folder
+// made in %PROGRAMDATA%, isn't counted, though it lets them make an empty
+// folder a junction: the writes hold the folder open, which refuses a
+// link there, see checkDir. others names them, none for none, as
+// win.OthersWhoCanReplace does.
 func CheckFolder(
 	programData, dir string,
 	linked func(path string) (bool, error),
@@ -805,15 +806,28 @@ func checkDir(dir string, check func(dir string) error) (checked, error) {
 
 	held, err := fileio.Hold(dir)
 	if err != nil {
-		return checked{}, fmt.Errorf("%w: %w", errRefused, err)
+		return checked{}, refusal(err)
 	}
 
 	err = check(dir)
 	if err != nil {
 		held.Release()
 
-		return checked{}, fmt.Errorf("%w: %w", errRefused, err)
+		return checked{}, refusal(err)
 	}
 
 	return checked{held: held}, nil
+}
+
+// refusal is err, of holding or checking the GTN's folder, as a write a
+// copy run as administrator refuses, see errRefused: a folder that can't
+// be told safe isn't, as for the plugin's Community folder. One open in
+// another program for a moment, see fileio.InUse, isn't: the next write
+// asks again.
+func refusal(err error) error {
+	if fileio.InUse(err) {
+		return fmt.Errorf("GTN folder: %w", err)
+	}
+
+	return fmt.Errorf("%w: %w", errRefused, err)
 }

@@ -78,7 +78,10 @@ declare module "@microsoft/msfs-sdk" {
 }
 
 // The members of Fms the route plugin calls for the G3X Touch, see
-// avionicsOf: all but the altitudes', which it sets for the others only.
+// avionicsOf: all but the altitudes', which it sets for the others only,
+// and bus, which G3XFms declares private, so it can't be picked here:
+// keepUsers reads it only where it is there, else it does without the
+// facility repository.
 type G3XCalls = Pick<
   Fms,
   | "addUserFacility"

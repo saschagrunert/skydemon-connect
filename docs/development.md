@@ -252,14 +252,15 @@ go test -run='^$' -fuzz='^FuzzParseVersion$' -fuzztime=5m ./internal/update
 An input that fails is written to the package's `testdata/fuzz/`, where
 every `go test` runs it as a seed from then on: commit it with the fix.
 
-To bump the MSFS SDK, golangci-lint, shellcheck, node's major version
-(to the next LTS), Go or zizmor, see the comments at the top of the
-Makefile and in `.github/workflows/ci.yml`; the weekly `ci` run fails,
-which GitHub emails about, while any but node's is behind its latest
-release. Dependabot covers the actions, the node image's minor and patch
-versions in `tools/node/Containerfile`, Prettier, ESLint, tsc, the MSFS
-SDK's typings and their dependencies in `tools/js/package-lock.json`, and go-winres, govulncheck
-and actionlint in `tools/go.mod`, with the dependencies they require. A
+To bump the MSFS SDK, golangci-lint, shellcheck, typos, node's major
+version (to the next LTS), Go or zizmor, see the comments at the top of
+the Makefile and in `.github/workflows/ci.yml`; the weekly `ci` run
+fails, which GitHub emails about, while any but node's is behind its
+latest release. Dependabot covers the actions, the node image's minor
+and patch versions in `tools/node/Containerfile`, Prettier, ESLint, tsc,
+the MSFS SDK's typings and their dependencies in
+`tools/js/package-lock.json`, and go-winres, govulncheck and actionlint
+in `tools/go.mod`, with the dependencies they require. A
 Prettier bump may format some files anew: run `make format` and push
 that to Dependabot's pull request. GitHub turns off scheduled workflows
 after 60 days without activity in the repository; re-enable the weekly

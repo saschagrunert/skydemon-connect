@@ -423,6 +423,12 @@ func TestRunTrayExposed(t *testing.T) {
 		return "", goOn
 	}
 
+	// A journal that names an installer running right now, which others
+	// may have put there, ends nothing.
+	env.givesWay = func(string) (*update.Journal, bool) {
+		return &update.Journal{To: "v1.1.0", Installer: update.Owner{PID: 42, Started: 1}}, true
+	}
+
 	var updates *appUpdate
 
 	env.updates = func(a *appUpdate) { updates = a }

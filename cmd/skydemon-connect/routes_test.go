@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -778,6 +779,37 @@ func TestInstallPluginRefused(t *testing.T) {
 	}
 }
 
+// A Community folder a copy run as administrator doesn't look in, behind
+// a link others may change, is told with what clears that: not a start
+// without administrator rights.
+func TestInstallPluginBehindLink(t *testing.T) {
+	t.Parallel()
+
+	installs, script := oldPlugin(t)
+	packages := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(script)))))
+	links := testLinks(t, nil)
+	links.owners = &plugin.Owners{
+		Linked: func(p string) (bool, error) { return p == packages, nil },
+		Others: func(string) ([]string, error) { return nil, nil },
+		Above: func(p string) ([]string, error) {
+			if p != filepath.Dir(packages) {
+				return nil, nil
+			}
+
+			return []string{"S-1-5-11 (NT AUTHORITY\\Authenticated Users)"}, nil
+		},
+	}
+	l, out := testutil.Logger()
+
+	// Nor is the token read there: without a copy of it, a new one, which
+	// the refusal covers.
+	st, _ := newUpkeep(testEnv(installs, notRunning), links, l).Start()
+	if !errors.Is(st.Refused, plugin.ErrExposedLink) ||
+		told(links.problems) != pluginBehindLinkText || told(links.problems) != "" {
+		t.Errorf("%+v; log:\n%s", st, out.String())
+	}
+}
+
 // A route port another program listens on may be another copy's, as the
 // log says, and the tray once, after a while of listening again.
 func TestRunRoutesPortTaken(t *testing.T) {
@@ -1439,7 +1471,9 @@ func TestRouteProblems(t *testing.T) {
 		t.Errorf("token: told %q, lines %q", got, p.lines())
 	}
 
-	for _, problem := range []routeProblem{problemToken, problemRefused, problemPort} {
+	for _, problem := range []routeProblem{
+		problemToken, problemRefused, problemPort, problemBehindLink,
+	} {
 		if problem.text() == "" || len(problem.line()) > tray.MaxMenuLine ||
 			len(problem.text()) >= tray.MaxBalloon {
 			t.Errorf("problem %d: %q, %q", problem, problem.text(), problem.line())
