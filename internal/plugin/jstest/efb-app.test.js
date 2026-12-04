@@ -3987,6 +3987,28 @@ test("Sender: Send during a send by itself makes it the pilot's, sent also away 
   assert.deepEqual(notes, ["EDAA-EDBB handed to the avionics"]);
 });
 
+test("Sender: Send during a lookup by itself that then fails looks up again at once", async () => {
+  let fail;
+  const box = {
+    route: ROUTE,
+    held: new Promise((resolve, reject) => {
+      fail = reject;
+    }),
+  };
+  const { s, notes } = routeSender(box);
+  await poll(s);
+  assert.equal(s.status.get(), "Sending to the avionics…");
+  s.sendNewest();
+  // The lookup by itself fails, e.g. while the sim still loads, once the
+  // send became the pilot's: looked up again, as the pilot's, and sent.
+  delete box.held;
+  fail(new Error("no answer in 60 s"));
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
+  assert.deepEqual(notes, ["EDAA-EDBB handed to the avionics"]);
+});
+
 test("Sender: a send queued during another's keeps what the page said before both", async () => {
   let found;
   const box = {

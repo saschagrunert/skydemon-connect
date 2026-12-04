@@ -79,6 +79,13 @@ var (
 		"this user, so SkyDemonConnect run as administrator doesn't write into it")
 	errNotBelow = errors.New("is not in the Community folder")
 
+	// ErrExposedLink is a Community folder a copy run as administrator
+	// doesn't even look in, see Result.Refused: on the way to it is a
+	// link that others may have put there, as they may move a folder
+	// above it, or what is in it.
+	ErrExposedLink = errors.New("is behind a link that others may have put there, which " +
+		"SkyDemonConnect run as administrator doesn't look through")
+
 	// packagesPathRE finds InstalledPackagesPath "D:\MSFS 2024\Packages".
 	packagesPathRE = regexp.MustCompile(`^\s*InstalledPackagesPath\s+"([^"]+)"`)
 	// versionRE finds the numbers of a version such as v0.2.0 or
@@ -104,8 +111,9 @@ type Result struct {
 	// Refused is why a copy run as administrator didn't install or
 	// update the package, or, left Outdated, wouldn't once MSFS is
 	// closed, nil if it did or would: a folder on the way is a link, or
-	// others may replace it, see Owners. Trying again doesn't change it;
-	// a copy run without administrator rights installs it.
+	// others may replace it, or it can't be told, see Owners. Trying
+	// again doesn't change it; a copy run without administrator rights
+	// installs it.
 	Refused error
 }
 
@@ -289,6 +297,30 @@ func installInto(
 ) Result {
 	var r Result
 
+	inst := installing{community: community, owners: owners, held: nil}
+
+	var (
+		unsafe error
+		blind  bool
+	)
+
+	// Asked first, as a copy run as administrator looks at nothing through
+	// a link others may have put there, not even whether it is a folder,
+	// nor whether the package is current: that is refused each time.
+	if owners != nil {
+		inst.held, blind, unsafe = inst.hold()
+		if inst.held != nil {
+			defer inst.held.Release()
+		}
+	}
+
+	if blind {
+		err := fmt.Errorf("community folder %s %w: %w", community, ErrExposedLink, unsafe)
+		r.Changed, r.Err, r.Refused = true, err, err
+
+		return r
+	}
+
 	info, err := os.Stat(community)
 	if err != nil {
 		r.Err = fmt.Errorf("community folder: %w", err)
@@ -300,17 +332,6 @@ func installInto(
 		r.Err = fmt.Errorf("community folder %s: %w", community, fileio.ErrNotDir)
 
 		return r
-	}
-
-	inst := installing{community: community, owners: owners, held: nil}
-
-	var unsafe error
-
-	if owners != nil {
-		inst.held, unsafe = inst.hold()
-		if inst.held != nil {
-			defer inst.held.Release()
-		}
 	}
 
 	if unsafe == nil {
@@ -360,7 +381,9 @@ func (inst installing) bringUp(
 }
 
 // refused is err, of a change, if it is a refusal of a copy run as
-// administrator, see Result.Refused; nil else.
+// administrator, see Result.Refused, also one of a folder it can't
+// check, see checkWith, and ErrExposedLink, which is one of a link;
+// nil else.
 func refused(err error) error {
 	if errors.Is(err, errUnsafeLink) || errors.Is(err, errUntrusted) {
 		return err
@@ -640,26 +663,140 @@ func (inst installing) check(dir string) error {
 // hold holds the Community folder open, for a copy run as administrator,
 // see fileio.Hold, to Release once done, nil where it can't, and returns
 // why it isn't safe to change: it, or a folder above it, is a link,
-// others may replace it, or what is in it, or move a folder above it,
-// see Install; nil if it is safe.
-func (inst installing) hold() (*fileio.Held, error) {
+// others may replace it, or what is in it, or move a folder above it, or
+// it can't be told, see Install; nil if it is safe. blind reports that
+// it isn't even safe to look in it: a link on the way that others may
+// have put there, which could lead a read, as the administrator, e.g. to
+// a share of theirs. The folders are asked from the drive's root down,
+// so that none is opened through such a link: only the path as written
+// is asked, not where a link of the user's own leads, which writes
+// through it then refuse, see errUnsafeLink.
+func (inst installing) hold() (*fileio.Held, bool, error) {
+	above := inst.checkAboveAll()
+	if above.behind != nil {
+		return nil, true, above.behind
+	}
+
 	held, err := fileio.Hold(inst.community)
+	link := errors.Is(err, fileio.ErrNotDir)
 
 	switch {
-	case errors.Is(err, fileio.ErrNotDir):
-		return nil, fmt.Errorf("%s %w", inst.community, errUnsafeLink)
+	case link && above.exposure != nil:
+		return nil, true, fmt.Errorf("%s %w, below %w", inst.community, errUnsafeLink,
+			above.exposure)
+	case link:
+		err = fmt.Errorf("%s %w", inst.community, errUnsafeLink)
+	case errors.Is(err, fs.ErrNotExist):
+		err = fmt.Errorf("community folder: %w", err)
 	case err != nil:
-		return nil, fmt.Errorf("community folder: %w", err)
+		err = unchecked(inst.community, "whether it is a folder", err)
+	default:
+		err = inst.checkOne(inst.community)
 	}
 
-	err = inst.checkOne(inst.community)
+	if above.unsafe != nil {
+		err = above.unsafe
+	}
 
-	for p := inst.community; err == nil && filepath.Dir(p) != p; {
+	return held, false, err
+}
+
+// blind reports whether a copy run as administrator isn't to look in
+// inst's Community folder at all, as hold tells, but without holding it:
+// e.g. to read the token there, see Token. A Community folder that isn't
+// there, e.g. on a drive unplugged, is none.
+func (inst installing) blind() bool {
+	above := inst.checkAboveAll()
+
+	switch {
+	case above.behind != nil:
+		return true
+	case above.exposure == nil:
+		return false
+	}
+
+	link, err := inst.owners.Linked(inst.community)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+
+	return link || err != nil
+}
+
+// aboveChecked is what checkAboveAll tells of the folders above the
+// Community folder: the first reason one isn't safe, unsafe, nil for
+// none; why the first that others may move, or what is in it, or that
+// couldn't be told, is, exposure, nil for none, also of where a link of
+// the user's own leads; and, once a link came below that one, why it is
+// a link there, behind.
+type aboveChecked struct {
+	unsafe, exposure, behind error
+}
+
+// checkAboveAll asks the folders above the Community folder, from the
+// drive's root down, see checkAbove, and stops at a link below one
+// exposed, not to open anything through that link: see aboveChecked.
+// Only the path as written is asked, and, of a link on it, who may move
+// where it leads, as others could put a link of theirs there. A folder
+// that isn't there, e.g. on a drive unplugged, exposes nothing.
+func (inst installing) checkAboveAll() aboveChecked {
+	var (
+		above []string
+		got   aboveChecked
+	)
+
+	for p := inst.community; filepath.Dir(p) != p; {
 		p = filepath.Dir(p)
-		err = inst.checkAbove(p)
+		above = append(above, p)
 	}
 
-	return held, err
+	for _, p := range slices.Backward(above) {
+		err := inst.checkAbove(p)
+
+		switch {
+		case err == nil:
+			continue
+		case errors.Is(err, errUnsafeLink) && got.exposure != nil:
+			got.behind = fmt.Errorf("%w, below %w", err, got.exposure)
+
+			return got
+		case errors.Is(err, errUnsafeLink):
+			got.exposure = inst.whereLeads(p)
+		case !errors.Is(err, fs.ErrNotExist):
+			got.exposure = cmpOr(got.exposure, err)
+		}
+
+		got.unsafe = cmpOr(got.unsafe, err)
+	}
+
+	return got
+}
+
+// whereLeads returns why where the link p, of the user's own, leads
+// exposes what is below it: others may move it, or what is in it, or it
+// can't be told; nil if not, or if it leads nowhere.
+func (inst installing) whereLeads(p string) error {
+	who, err := inst.owners.Above(p)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return unchecked(p, "who may move where it leads", err)
+	case len(who) > 0:
+		return fmt.Errorf("where %s leads %w: %s", p, errUntrusted, strings.Join(who, ", "))
+	}
+
+	return nil
+}
+
+// cmpOr is first, unless nil, else then.
+func cmpOr(first, then error) error {
+	if first != nil {
+		return first
+	}
+
+	return then
 }
 
 // stillAbove returns why the folder above p, a folder just made in it, or
@@ -687,7 +824,7 @@ func (inst installing) stillAbove(p string) error {
 
 	switch {
 	case err != nil:
-		return fmt.Errorf("link: %w", err)
+		return unchecked(above, "whether it is a link", err)
 	case link:
 		return fmt.Errorf("%s %w", above, errUnsafeLink)
 	}
@@ -718,7 +855,7 @@ func (inst installing) checkWith(
 
 	switch {
 	case err != nil:
-		return fmt.Errorf("link: %w", err)
+		return unchecked(p, "whether it is a link", err)
 	case link:
 		return fmt.Errorf("%s %w", p, errUnsafeLink)
 	}
@@ -727,12 +864,26 @@ func (inst installing) checkWith(
 
 	switch {
 	case err != nil:
-		return fmt.Errorf("who may %s %s: %w", what, p, err)
+		return unchecked(p, "who may "+what+" it", err)
 	case len(who) > 0:
 		return fmt.Errorf("%s %w: %s", p, errUntrusted, strings.Join(who, ", "))
 	}
 
 	return nil
+}
+
+// unchecked is err, of asking of the folder p what says, e.g. "whether
+// it is a link", as a refusal, see refused: a folder that can't be told
+// safe isn't, e.g. one on a drive without access lists, such as FAT32,
+// which everyone may change. One open in another program for a moment,
+// see fileio.InUse, isn't, so that it is asked again, nor one that isn't
+// there, e.g. on a drive unplugged.
+func unchecked(p, what string, err error) error {
+	if fileio.InUse(err) || errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s, %s: %w", p, what, err)
+	}
+
+	return fmt.Errorf("%s %w, as it can't tell %s: %w", p, errUntrusted, what, err)
 }
 
 // replace swaps the package at target for one with content, putting the
@@ -1015,7 +1166,9 @@ func (inst installing) writeIn(p string, b []byte) error {
 // mkdirAll makes dir, below the Community folder, and the folders on the
 // way, a level at a time, each checked, see checkOne, before going into
 // it, and the one above it again once it is there, see stillAbove: a
-// junction planted on the way leads no folder elsewhere.
+// junction planted on the way stops it before anything is written there.
+// The empty folder it made where such a junction leads, between the
+// check and os.Mkdir, is left.
 func (inst installing) mkdirAll(dir string) error {
 	rel, err := filepath.Rel(inst.community, dir)
 

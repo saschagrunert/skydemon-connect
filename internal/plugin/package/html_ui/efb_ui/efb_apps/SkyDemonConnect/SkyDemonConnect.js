@@ -51,7 +51,8 @@
   // The header says this in place of an ID while an update of these files
   // waits for MSFS to close: a restart may come too soon for it. And this
   // while SkyDemonConnect, run as administrator, refuses the update, which
-  // quitting MSFS doesn't change: its tray tells what does.
+  // quitting MSFS doesn't change: its tray menu tells why, and its balloon
+  // what to do.
   const PLUGIN_UPDATING = "updating";
   const PLUGIN_REFUSED = "refused";
   // Set in answers to the EFB app while the route plugin asks for routes:
@@ -5189,6 +5190,11 @@
           route,
           !auto,
         ).catch((e) => {
+          // Made the pilot's meanwhile, see sendNewest: looked up again
+          // at once, as the pilot's own send would have.
+          if (auto && !pending.auto && this.flight === flight) {
+            return this.facilitiesFor(route, true);
+          }
           // E.g. no airport found while the sim still loads: sent by
           // itself once the lookup tried again is done, see resend.
           if (pending.auto && this.flight === flight) {

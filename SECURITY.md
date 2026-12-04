@@ -86,7 +86,7 @@ release, so please check with the latest one.
   only if you, an administrator or Windows made it. A `user.wpt` that
   isn't its own, by its content, or that another user made, it doesn't
   replace or delete, nor does it delete such a `SKYDEMONP.gfp`, and it
-  reads only a regular file of up to 128 KiB there, not a link. A file
+  reads only a regular file of up to 64 KiB there, not a link. A file
   swapped for another between that read and the write or delete could
   still be replaced or deleted.
 - Run as administrator, or when it can't tell whether it does, it
@@ -95,8 +95,15 @@ release, so please check with the latest one.
   junction, no other user may replace or delete it, or what is in it, by
   its owner or its permissions, and no folder above it is a link or one
   others may move, or move what is in it, as `D:\Games` inheriting
-  "Authenticated Users: Modify" lets them. It holds the Community folder
-  open meanwhile. It installs or replaces its package only if, checked
+  "Authenticated Users: Modify" lets them. A folder it can't check, e.g.
+  on a drive without permissions such as FAT32, counts as one others
+  may change. It holds the Community folder open meanwhile, and asks the
+  folders above it from the drive's root down, on the path as written:
+  it follows a link you made, whose writes through it are still checked
+  and refused, and asks who may move where it leads, or what is in it.
+  Below a folder others may move, or where such a link leads, it doesn't
+  look through a link at all, which could be theirs, also not to read
+  its token. It installs or replaces its package only if, checked
   before each change, no folder below the Community folder on the way is
   a link, and no other user may replace or delete any of them, or what
   is in them. Other users of the PC may modify a Community folder they
@@ -122,8 +129,10 @@ release, so please check with the latest one.
   e.g. to put an exe of their own there for MSFS run as administrator to
   start, a copy run as administrator also turns its updates off for that
   run, writes its log only to `%LOCALAPPDATA%\SkyDemonConnect`, not
-  through a link they could put next to the exe, and says so; **Start
-  with MSFS** warns when ticked in such a folder.
+  through a link they could put next to the exe, leaves the update
+  journal there alone, also one that would end it for an install said to
+  run, and says so; **Start with MSFS** warns when ticked in such a
+  folder.
 - Unless **Updates** is off, it downloads and installs its own updates
   from GitHub, see [Updates](#updates).
 

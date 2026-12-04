@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync/atomic"
 	"time"
@@ -46,9 +47,11 @@ type Upkeep struct {
 	// Running reports whether MSFS runs.
 	Running func() bool
 	// OnRefused, unless nil, is called once a copy run as administrator
-	// refused to install or update the plugin, at the start or later, see
-	// Result.Refused, for the tray to say what to do.
-	OnRefused func()
+	// refused to install or update the plugin, at the start or later, with
+	// why, see Result.Refused, for the tray to say what to do: e.g. of
+	// ErrExposedLink, which a start without administrator rights doesn't
+	// clear.
+	OnRefused func(why error)
 	// Pace paces Later.
 	Pace Pace
 	Log  *log.Logger
@@ -84,7 +87,7 @@ func (u *Upkeep) Start() (Summary, bool) {
 	u.refused.Store(st.Refused != nil)
 
 	if st.Refused != nil {
-		u.told()
+		u.told(st.Refused)
 	}
 
 	return st, running && st.Installed
@@ -138,7 +141,7 @@ func (u *Upkeep) Later(ctx context.Context, atEnd func()) {
 
 			switch {
 			case st.Refused != nil: // not tried again
-				u.told()
+				u.told(st.Refused)
 				u.settle(true)
 
 				return
@@ -164,10 +167,10 @@ func (u *Upkeep) Later(ctx context.Context, atEnd func()) {
 		"SkyDemonConnect starts and MSFS is closed or closes", u.Pace.Tries)
 }
 
-// told tells OnRefused, if any.
-func (u *Upkeep) told() {
+// told tells OnRefused, if any, why.
+func (u *Upkeep) told(why error) {
 	if u.OnRefused != nil {
-		u.OnRefused()
+		u.OnRefused(why)
 	}
 }
 
@@ -180,14 +183,26 @@ func (u *Upkeep) settle(refused bool) {
 
 // ReadToken is Token of dirs, MSFS's user folders, read again wait apart,
 // else taken from, and copied to, the file copied, and logs whether it
-// was kept. failed reports that it could be neither read nor taken from
-// the copy: the plugin MSFS runs now may refuse the new one.
-func ReadToken(dirs []string, copied string, wait time.Duration, l *log.Logger) (string, bool) {
-	token, from, err := Token(dirs, copied, wait)
+// was kept, with owners as Token takes them. failed reports that it
+// could be neither read nor taken from the copy: the plugin MSFS runs
+// now may refuse the new one; not for a Community folder behind a link
+// it doesn't look through, see ErrExposedLink, which the install's
+// refusal tells of.
+func ReadToken(
+	dirs []string,
+	copied string,
+	wait time.Duration,
+	owners *Owners,
+	l *log.Logger,
+) (string, bool) {
+	token, from, err := Token(dirs, copied, wait, owners)
 
 	switch {
 	case err != nil && from != "":
 		l.Printf("route: %v; the token kept in %s is used", err, from)
+	case errors.Is(err, ErrExposedLink):
+		// The install's refusal tells of it, see logResult.
+		l.Printf("route: %v; a new token is used", err)
 	case err != nil:
 		l.Printf("route: %v; a new token is used, which the plugin MSFS runs now, if any, "+
 			"refuses until MSFS restarts with the plugin updated", err)
@@ -205,11 +220,15 @@ func ReadToken(dirs []string, copied string, wait time.Duration, l *log.Logger) 
 // logResult logs what Install did in one installation.
 func logResult(r Result, l *log.Logger) {
 	switch {
+	case errors.Is(r.Refused, ErrExposedLink):
+		l.Printf("route: MSFS plugin in %s not looked at by this copy, run as administrator: "+
+			"%v; remove other users' Modify and Full control on the folder others may move",
+			r.Community, r.Refused)
 	case r.Refused != nil:
 		l.Printf("route: MSFS plugin in %s not installed or updated by this copy, run as "+
 			"administrator: %v; start SkyDemonConnect once yourself, not as administrator, "+
-			"while MSFS is closed, or take other users' delete and full-control rights on "+
-			"that folder", r.Community, r.Refused)
+			"while MSFS is closed, or remove other users' Modify and Full control on that "+
+			"folder", r.Community, r.Refused)
 	case r.Err != nil:
 		l.Printf("route: MSFS plugin: %v", r.Err)
 	case r.Outdated:

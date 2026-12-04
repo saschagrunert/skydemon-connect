@@ -29,6 +29,24 @@ func TestBusy(t *testing.T) {
 	}
 }
 
+func TestInUse(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{syscall.Errno(5), false}, // access denied
+		{syscall.Errno(32), true}, // sharing violation
+		{syscall.Errno(33), true}, // lock violation
+		{&os.PathError{Op: "open", Path: "a", Err: syscall.Errno(32)}, true},
+	} {
+		if got := InUse(tc.err); got != tc.want {
+			t.Errorf("InUse(%v) = %v", tc.err, got)
+		}
+	}
+}
+
 // A file another program holds open without sharing, as a virus scanner
 // may for a moment, is replaced once it lets go. The other program lets go
 // during the first wait, so the test doesn't depend on how long the

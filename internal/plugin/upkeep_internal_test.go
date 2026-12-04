@@ -345,7 +345,7 @@ func TestUpkeepRefused(t *testing.T) {
 
 		var told atomic.Int32
 
-		u.OnRefused = func() { told.Add(1) }
+		u.OnRefused = func(error) { told.Add(1) }
 		l, out := testutil.Logger()
 		u.Log = l
 
@@ -372,7 +372,7 @@ func TestUpkeepRefused(t *testing.T) {
 
 		var told atomic.Int32
 
-		u.OnRefused = func() { told.Add(1) }
+		u.OnRefused = func(error) { told.Add(1) }
 
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -439,7 +439,7 @@ func TestReadToken(t *testing.T) {
 	copied := filepath.Join(t.TempDir(), TokenCopyName)
 	l, out := testutil.Logger()
 
-	token, failed := ReadToken([]string{user}, copied, 0, l)
+	token, failed := ReadToken([]string{user}, copied, 0, nil, l)
 	if !tokenRE.MatchString(token) || !failed ||
 		!strings.Contains(out.String(), "; a new token is used") {
 		t.Errorf("token %q, failed %v; log:\n%s", token, failed, out.String())
@@ -447,14 +447,14 @@ func TestReadToken(t *testing.T) {
 
 	l, out = testutil.Logger()
 
-	got, failed := ReadToken([]string{user}, copied, 0, l)
+	got, failed := ReadToken([]string{user}, copied, 0, nil, l)
 	if got != token || failed || !strings.Contains(out.String(), "; the token kept in "+copied) {
 		t.Errorf("token %q, kept %q, failed %v; log:\n%s", got, token, failed, out.String())
 	}
 
 	l, out = testutil.Logger()
 
-	if _, failed := ReadToken([]string{t.TempDir()}, "", 0, l); failed ||
+	if _, failed := ReadToken([]string{t.TempDir()}, "", 0, nil, l); failed ||
 		!strings.Contains(out.String(), "gets a new token") {
 		t.Errorf("without a package: failed %v; log:\n%s", failed, out.String())
 	}

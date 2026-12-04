@@ -31,6 +31,47 @@ func writeLog(t *testing.T, dir, text string) string {
 	return f.Name()
 }
 
+// What another process appends to the log, e.g. the old copy while an
+// update hands over, isn't overwritten by this one's next lines.
+func TestOpenLogAppends(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	opened := Open(dir)
+	if opened.File == nil {
+		t.Fatal("no log")
+	}
+
+	defer func() { _ = opened.File.Close() }()
+
+	path := filepath.Join(dir, Name)
+	write := func(f *os.File, line string) {
+		t.Helper()
+
+		_, err := f.WriteString(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(opened.File, "new copy\n")
+
+	other, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, Mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	write(other, "old copy\n")
+	_ = other.Close()
+
+	write(opened.File, "new copy again\n")
+
+	if got := testutil.ReadFile(t, dir, Name); got != "new copy\nold copy\nnew copy again\n" {
+		t.Errorf("log %q", got)
+	}
+}
+
 func TestOpenLog(t *testing.T) {
 	t.Parallel()
 
@@ -562,7 +603,7 @@ func TestReadTail(t *testing.T) {
 	}
 }
 
-// CloseFile lets go of the log, also of the runtime's handle for a
+// closeFile lets go of the log, also of the runtime's handle for a
 // panic's stack: the next start can move it aside.
 func TestCloseFile(t *testing.T) {
 	t.Parallel()
@@ -575,7 +616,7 @@ func TestCloseFile(t *testing.T) {
 	}
 
 	CrashTo(f)
-	CloseFile(f)
+	closeFile(f)
 
 	err := os.Rename(filepath.Join(dir, Name), filepath.Join(dir, Previous))
 	if err != nil {
