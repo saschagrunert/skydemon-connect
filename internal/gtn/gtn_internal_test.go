@@ -204,7 +204,7 @@ func TestMoreCodes(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if held, got := moreCodes(path, r, tc.n); got != tc.want || got && held != tc.plan {
+		if got := moreCodes(path, r, tc.n); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -246,35 +246,6 @@ func TestVia(t *testing.T) {
 
 	if got := via(nil, &route.Route{Points: r.Points[1:]}); got != "by positions only" {
 		t.Errorf("positions only: %s", got)
-	}
-}
-
-// A fallback plan is made only of a plan of the route's points with a
-// point by the sim's fix.
-func TestFallbackOf(t *testing.T) {
-	t.Parallel()
-
-	r := &route.Route{Points: []route.Point{
-		{Lat: 51.5, Lon: 12.2, Fix: &route.Fix{Ident: "TESTA", Lat: 51.5012, Lon: 12.2}},
-		{Lat: 51.6, Lon: 12.3},
-	}}
-
-	plan, _ := GFP(r, nil)
-
-	for _, tc := range []struct{ plan, want string }{
-		{plan, "FPN/RI:F:N51300E012120:F:N51360E012180"},
-		{"", ""},
-		{"FPN/RI:F:TESTA,N51301E012120", ""},
-		{plan + ":F:N51360E012180", ""},
-	} {
-		if got := fallbackOf(tc.plan, r); got != tc.want {
-			t.Errorf("%q: %q, want %q", tc.plan, got, tc.want)
-		}
-	}
-
-	r.Points[0].Fix = nil
-	if got := fallbackOf(plan, r); got != "" {
-		t.Errorf("without a fix %q", got)
 	}
 }
 

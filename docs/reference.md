@@ -57,8 +57,7 @@ else by its file's name, and which of a plan with
 `Route: EDDP-EDAC (route 2 of 3)`; or `No SkyDemon route on this PC
 yet`, or why there is none, e.g. `No route: SkyDemon's Routes folder not
 found`. With the [TDS GTNXi](routes.md#tds-gtnxi), once its files hold
-the route: `GTN: SKYDEMON + 3 user waypoints ready`, with `(or
-SKYDEMONP)` where it wrote the fallback plan too. A long line is cut.
+the route: `GTN: SKYDEMON + 3 user waypoints ready`. A long line is cut.
 The menu shows what was looked up last, without waiting for SkyDemon's
 folder: a route saved a moment ago shows the next time it opens.
 
@@ -474,8 +473,9 @@ These can go too, if you don't want them any more:
 - The `SimBrief … .flightplan` routes
   [Import latest SimBrief plan](routes.md#importing-from-simbrief) saved
   in SkyDemon's Routes folder.
-- With the [TDS GTNXi](routes.md#tds-gtnxi): `SKYDEMON.gfp` and
-  `SKYDEMONP.gfp` in `%PROGRAMDATA%\TDS\GTNXi\FPL`, and
+- With the [TDS GTNXi](routes.md#tds-gtnxi): `SKYDEMON.gfp`, and
+  `SKYDEMONP.gfp` earlier versions wrote, in
+  `%PROGRAMDATA%\TDS\GTNXi\FPL`, and
   `%PROGRAMDATA%\TDS\GTNXi\user.wpt`
   if its comments start with `SDC`, as it is then SkyDemonConnect's. The
   user waypoints you imported from it stay on the GTN, each with a

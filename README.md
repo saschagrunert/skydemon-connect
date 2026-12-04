@@ -266,12 +266,11 @@ Then, by feature:
   [Routes with several landings](docs/routes.md#routes-with-several-landings).
 - **The GTN doesn't list SKYDEMON, or importing it fails:** restart the
   GTN, as some versions read the folder only when they start. If the
-  import still fails, or a point shows far off, import **SKYDEMONP**
-  instead, where the tray menu names it, the same plan with the sim's
-  fixes by their positions. Points shown as `USRnnn` in SKYDEMON (in
-  SKYDEMONP the sim's fixes always do): delete the GTN's `USRnnn` and the
-  old `SDC` user waypoints, then import the waypoints before the plan.
-  See
+  import still fails, or a point shows far off, the GTN's own data may
+  lack one of the sim's idents: **Open log** says which points went by
+  ident; please report it with the log. Points shown as `USRnnn`: delete
+  the GTN's `USRnnn` and the old `SDC` user waypoints, then import the
+  waypoints before the plan. See
   [TDS GTNXi](docs/routes.md#tds-gtnxi).
 - **Load fuel and payload did nothing, or loaded "by total":** some
   aircraft, e.g. with their own tablet for fuel and payload, keep theirs
