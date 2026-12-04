@@ -1,7 +1,7 @@
-// Package fetch holds what the clients of SimBrief, openAIP and GeoNames
-// share in asking a server: the HTTP client, the redirects it follows, a
-// GET with the app's User-Agent, an error answer's body, read up to a
-// bound, and telling a timeout.
+// Package fetch holds what the clients of SimBrief, openAIP, GeoNames and
+// GitHub's releases share in asking a server: the HTTP client, the
+// redirects it follows, a GET with the app's User-Agent, an error
+// answer's body, read up to a bound, and telling a timeout.
 package fetch
 
 import (

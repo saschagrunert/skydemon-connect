@@ -1,0 +1,333 @@
+package main
+
+import (
+	"context"
+	"log"
+	"path/filepath"
+
+	"github.com/saschagrunert/skydemon-connect/internal/exexml"
+	"github.com/saschagrunert/skydemon-connect/internal/logfile"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
+	"github.com/saschagrunert/skydemon-connect/internal/update"
+)
+
+// logDirsOf is logDirs with app, the app's own folder, exposed, whether
+// a copy run as administrator is in a folder others may change, and
+// trusted, which tells whether a folder is the user's own.
+func logDirsOf(exe, app string, exposed bool, trusted func(string) bool) []string {
+	// Rather none than the exe's, where a link may lead elsewhere.
+	switch {
+	case exposed && app == "":
+		return nil
+	case exposed:
+		return []string{app}
+	}
+
+	var dirs []string
+	if exe != "" {
+		dirs = append(dirs, filepath.Dir(exe))
+	}
+
+	switch {
+	case app == "":
+	case len(dirs) > 0 && !trusted(dirs[0]):
+		dirs = append([]string{app}, dirs...)
+	default:
+		dirs = append(dirs, app)
+	}
+
+	return dirs
+}
+
+// trayEnv is what runTray works with: the system's, see systemTray, or a
+// test's.
+type trayEnv struct {
+	// logDirs are where the log goes, see logDirs, and exposed who else
+	// may change the exe or its folder, of a copy run as administrator,
+	// "" for none, see exeExposure: the updates are off then.
+	logDirs []string
+	exposed string
+	// elevated tells whether this copy runs as administrator.
+	elevated func() (bool, error)
+	// givesWay is givesWay, recover recoverAtStart; start and release
+	// are handOver's, and retake takes the single-instance mutex again
+	// when that failed, see retakeInstance.
+	givesWay func(exe string) (*update.Journal, bool)
+	recover  func(exe string, l *log.Logger) (string, atStart)
+	start    func(exe string, args []string) (update.Child, error)
+	release  func()
+	retake   func() bool
+	// sim and routes run the feed's input, tray the tray until it quits.
+	sim    simFunc
+	routes routesFunc
+	tray   func(*tray.Options) error
+	// updates, unless nil, sees the updates before they run.
+	updates func(*appUpdate)
+}
+
+// runTrayWith is runTray in env.
+func runTrayWith(c *config, exe string, env trayEnv) int {
+	// Before the log is opened, which would move the installer's aside,
+	// and the new version's start then once more, out of reach.
+	if j, ok := env.givesWay(exe); ok {
+		logfile.Ownf(env.logDirs, "SkyDemonConnect %s: process %d installs %s right now; "+
+			"this copy ends for it", version, j.Installer.PID, j.To)
+
+		return 0
+	}
+
+	tlog := openTrayLog(env.logDirs)
+	l, logPath, logged := tlog.l, tlog.path, c.auto && tlog.File != nil
+
+	defer tlog.file.Close()
+
+	logStart(l, c, tlog.Busy, logPath, env.elevated)
+
+	crashNote := tlog.crashNote()
+
+	// Before anything loads SimConnect.dll, which an update may put back;
+	// a new version that put the old one back starts that in its place,
+	// and a copy started as another installs an update gives way.
+	note, next := env.recoverAt(exe, l)
+	if next == giveWay || (next == handBack && tlog.handBack(exe, c.args, env)) {
+		return 0
+	}
+
+	r, err := startWatched(context.Background(), c, env.sim, env.routes, l)
+	if err != nil {
+		l.Printf("startup: %v", err)
+		env.endedCleanly(exe, l)
+		showUnlessLogged(err.Error(), logged)
+
+		return exitError
+	}
+	defer r.stop()
+
+	updates := newAppUpdate(c, exe, r.settings,
+		func() bool { return c.demo || r.feed.Status().Connected }, l)
+	updates.msfsClosed = r.msfsClosed
+	updates.logPath = logPath
+	updates.tell(crashNote)
+	updates.tell(note)
+	env.turnOff(updates)
+
+	if env.updates != nil {
+		env.updates(updates)
+	}
+
+	updates.run()
+
+	err = env.tray(trayOptions(c, r, updates, exe, logPath, l))
+	if err != nil {
+		l.Printf("tray: %v", err)
+		r.stop() // nothing is sent while the error shows
+		showUnlessLogged(trayFailedText(err, logPath), logged)
+
+		return exitError
+	}
+
+	r.stop() // before logfile.ByeLine: the log then ends with the shutdown
+
+	// The update's own lines end the log instead, and close it.
+	updates.finish(tlog.file.Close, tlog.again)
+
+	return 0
+}
+
+// recoverAt is env.recover of the copy of exe, see recoverAtStart, but
+// where others may change the exe's folder, see trayEnv.exposed: the
+// updates are off then, also what the journal there tells to do, as the
+// log says.
+func (env *trayEnv) recoverAt(exe string, l *log.Logger) (string, atStart) {
+	if env.exposed == "" {
+		return env.recover(exe, l)
+	}
+
+	l.Printf("startup: run as administrator, and others may change %s; the updates are off "+
+		"for this run, and the log is kept out of it", env.exposed)
+
+	return "", goOn
+}
+
+// endedCleanly is endedCleanly of the copy of exe, but where others may
+// change the exe's folder, whose journal it leaves alone, see recoverAt.
+func (env *trayEnv) endedCleanly(exe string, l *log.Logger) {
+	if env.exposed == "" {
+		endedCleanly(exe, l)
+	}
+}
+
+// turnOff turns updates off where others may change the exe's folder,
+// see trayEnv.exposed, and tells so once.
+func (env *trayEnv) turnOff(updates *appUpdate) {
+	if env.exposed != "" {
+		updates.exposedOff()
+		updates.tell(exposedNote)
+	}
+}
+
+// trayLog is the log of a tray's copy, see openTrayLog.
+type trayLog struct {
+	logfile.Opened
+
+	file *logfile.File
+	l    *log.Logger
+	path string
+}
+
+// openTrayLog starts the log of a tray's copy in the first of dirs it
+// can, see logfile.Open, which a panic's stack goes to as well: the GUI
+// subsystem has no standard error to print it to.
+func openTrayLog(dirs []string) *trayLog {
+	opened := logfile.Open(dirs...)
+	lf := logfile.Attach(opened.File)
+
+	return &trayLog{Opened: opened, file: lf, l: lf.Logger(), path: lf.Path()}
+}
+
+// again opens the log closed again, to append to, for the same logger,
+// and returns it and how to close it once more.
+func (tlog *trayLog) again() (*log.Logger, func()) {
+	tlog.file.Reopen()
+
+	return tlog.l, tlog.file.Close
+}
+
+// handBack starts the old version of exe, whose files this copy put
+// back, with args, in its place, see handOver, with the log closed, so
+// that the old version moves it aside as usual; and reports whether this
+// copy is to end. If the old version didn't start, this copy takes the
+// single-instance mutex again, and goes on, its log opened again saying
+// why; unless another copy started meanwhile, which then runs instead:
+// a log of this process's own says so, as the log is that copy's now.
+func (tlog *trayLog) handBack(exe string, args []string, env trayEnv) bool {
+	err := handOver(exe, args, env.start, func() {
+		tlog.file.Close()
+		env.release()
+	}, tlog.l)
+	if err == nil {
+		return true
+	}
+
+	if !env.retake() {
+		logfile.Ownf(env.logDirs, "SkyDemonConnect %s: the old version didn't start (%v), and "+
+			"another copy started meanwhile; this copy ends for it", version, err)
+
+		return true
+	}
+
+	tlog.file.Reopen()
+	tlog.l.Printf("update: the old version didn't start, so this copy goes on: %v", err)
+
+	return false
+}
+
+// crashNote is what to tell of the run before, if it stopped
+// unexpectedly, see logfile.KeepCrash; "" else.
+func (tlog *trayLog) crashNote() string {
+	if !tlog.Rotated {
+		return ""
+	}
+
+	note := logfile.KeepCrash(filepath.Dir(tlog.path))
+	if note != "" {
+		tlog.l.Printf("startup: the run before stopped unexpectedly; its log is kept as %s",
+			logfile.Crash)
+	}
+
+	return note
+}
+
+// logStart logs the start of c, to the log at logPath, which is this
+// process's own as busy, unless nil, tells: it says why, and the start
+// line where it is, as the main log tells nothing of this start. It
+// also logs whether this copy runs as administrator, as elevated tells.
+func logStart(
+	l *log.Logger,
+	c *config,
+	busy error,
+	logPath string,
+	elevated func() (bool, error),
+) {
+	if busy == nil {
+		l.Printf("SkyDemonConnect %s starting (%s)", version, optionsText(c))
+	} else {
+		l.Printf("SkyDemonConnect %s starting (%s), logging to %s", version, optionsText(c),
+			logPath)
+		l.Print(logfile.BusyText(busy))
+	}
+
+	switch is, err := elevated(); {
+	case err != nil:
+		l.Printf("startup: can't tell whether this copy runs as administrator: %v", err)
+	case is:
+		l.Print("startup: this copy runs as administrator")
+	default:
+		l.Print("startup: this copy runs without administrator rights")
+	}
+}
+
+// trayOptions are the tray's for the running feed r, with updates.
+func trayOptions(
+	c *config,
+	r *running,
+	updates *appUpdate,
+	exe, logPath string,
+	l *log.Logger,
+) *tray.Options {
+	var (
+		msfsState  func() tray.MSFSStart
+		toggleMSFS func() tray.Toggled
+	)
+
+	// Without the exe's own path, there is nothing to write to exe.xml.
+	if filepath.IsAbs(exe) {
+		start := &msfsStart{
+			exe:      exe,
+			installs: exexml.Find,
+			saved:    r.settings.optionsSaved,
+			save:     r.settings.saveOptions,
+			moved:    r.settings.optionsMoved,
+			exposed:  func() string { return exposure(exe, systemAccess()) },
+			tidied:   func() string { return tidiedFolder(exe, tidiedDirs()) },
+			log:      l,
+		}
+		msfsState, toggleMSFS = start.state, start.toggle
+	}
+
+	return &tray.Options{
+		Feed:         r.feed,
+		Quit:         r.quit,
+		MSFSStart:    msfsState,
+		ToggleMSFS:   toggleMSFS,
+		Settings:     r.settings.items,
+		Destinations: r.destinations,
+		RouteStatus:  r.routeStatus,
+		VATSIM:       r.vatsim,
+		SimBrief:     r.simbrief,
+		MSFSPlan:     r.msfsPlan,
+		Import:       r.importSimBrief,
+		SessionEnd: func() {
+			// Before the window procedure returns, after which Windows
+			// may end the process before logfile.ByeLine.
+			l.Print(logfile.SessionEndLine)
+			updates.ended.Store(true)
+			r.endSession()
+		},
+		Version: version,
+		LogPath: logPath,
+		Log:     l,
+		Auto:    c.auto,
+
+		PluginInstalled: r.pluginInstalled,
+		Updates:         updates.items,
+		Greeting:        updates.balloon,
+		// In their order: warnings before a file saved, which the pilot
+		// asked for, before what the updates and the routes tell.
+		Balloons: []func() *tray.Balloon{
+			r.warning, r.notices, r.saved, updates.balloon, r.routesProblem,
+		},
+		UpdateDue: updates.due,
+		Started:   updates.started,
+	}
+}

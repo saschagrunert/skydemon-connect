@@ -481,33 +481,61 @@ func TestAppendLog(t *testing.T) {
 	closeLog()
 }
 
-// A copy adds to the log it closed again, whichever it was.
-func TestAppendLogFile(t *testing.T) {
+// A File ends its log with ByeLine once as it closes it, adds to the log
+// it closed again, whichever it was, and lets go of it each time.
+func TestFile(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	own := filepath.Join(dir, "SkyDemonConnect.123.log")
-	testutil.WriteFile(t, filepath.Join(dir, "SkyDemonConnect.123.log"), "own\n")
+	testutil.WriteFile(t, own, "own\n")
 	testutil.WriteFile(t, filepath.Join(dir, Name), "main\n")
 
-	l, closeLog := AppendFile(own)
-	l.Print("again")
-	closeLog()
+	f, err := os.OpenFile(own, os.O_APPEND|os.O_WRONLY, Mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	logFile := Attach(f)
+	logFile.Logger().Print("first")
+	logFile.Close()
+	logFile.Close()
+	logFile.Reopen()
+	logFile.Logger().Print("again")
+	logFile.Close()
 
 	got := testutil.ReadFile(t, dir, "SkyDemonConnect.123.log")
-	if !strings.HasPrefix(got, "own\n") || !strings.Contains(got, " again\n") ||
-		!strings.HasSuffix(got, " bye\n") || testutil.ReadFile(t, dir, Name) != "main\n" {
-		t.Error("appended elsewhere")
+	if logFile.Path() != own || !strings.HasPrefix(got, "own\n") ||
+		strings.Count(got, " bye\n") != 2 || !strings.HasSuffix(got, " bye\n") ||
+		!strings.Contains(got, " first\n") ||
+		strings.Index(got, " first\n") > strings.Index(got, " again\n") ||
+		testutil.ReadFile(t, dir, Name) != "main\n" {
+		t.Errorf("log:\n%s", got)
 	}
 
-	for _, path := range []string{"", filepath.Join(dir, "gone.log")} {
-		l, closeLog = AppendFile(path)
-		l.Print("nowhere")
-		closeLog()
+	// Let go of: it can be moved aside.
+	err = os.Rename(own, filepath.Join(dir, Previous))
+	if err != nil {
+		t.Error(err)
 	}
 
-	if testutil.ReadFile(t, dir, "gone.log") != "" {
-		t.Error("made a log")
+	// Closed and gone, it isn't made again.
+	logFile.Close()
+	logFile.Reopen()
+
+	_, err = os.Stat(own)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("made again: %v", err)
+	}
+
+	// Without a log, nothing is written, nor opened again.
+	none := Attach(nil)
+	none.Logger().Print("nowhere")
+	none.Close()
+	none.Reopen()
+
+	if none.Path() != "" {
+		t.Errorf("path %q", none.Path())
 	}
 }
 
@@ -531,5 +559,26 @@ func TestReadTail(t *testing.T) {
 		if err != nil || string(got) != tc.want {
 			t.Errorf("%q: %q, %v, want %q", tc.text, got, err, tc.want)
 		}
+	}
+}
+
+// CloseFile lets go of the log, also of the runtime's handle for a
+// panic's stack: the next start can move it aside.
+func TestCloseFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	f := Open(dir).File
+	if f == nil {
+		t.Fatal("no log")
+	}
+
+	CrashTo(f)
+	CloseFile(f)
+
+	err := os.Rename(filepath.Join(dir, Name), filepath.Join(dir, Previous))
+	if err != nil {
+		t.Error(err)
 	}
 }

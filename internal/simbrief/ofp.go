@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 const (
@@ -459,7 +460,8 @@ func airport(a *apiAirport, what string) (Point, error) {
 	}
 
 	return Point{
-		Ident: code(string(a.ICAOCode), maxCode), Lat: a.Lat.v, Lon: a.Lon.v, Type: typeAerodrome,
+		Ident: code(string(a.ICAOCode), maxCode), Lat: a.Lat.v, Lon: a.Lon.v,
+		Type: route.TypeAerodrome,
 	}, nil
 }
 
@@ -531,14 +533,6 @@ func endpoint(f *apiFix, ident, origin, destination string) bool {
 		(ident == origin || ident == destination)
 }
 
-// SkyDemon's types of a point, its ToType, all CONFIRMED to open in
-// SkyDemon, also Unknown.
-const (
-	typeAerodrome = "Aerodrome"
-	typeRadioAid  = "RadioAid"
-	typeUnknown   = "Unknown"
-)
-
 // toType is SkyDemon's type of a fix of SimBrief's type: apt an
 // Aerodrome, a VOR, NDB, DME or TACAN, also e.g. vor-dme, a RadioAid,
 // the rest, waypoints and positions, Unknown. CONFIRMED: apt, vor, wpt
@@ -548,13 +542,13 @@ func toType(t string) string {
 
 	switch {
 	case t == "apt":
-		return typeAerodrome
+		return route.TypeAerodrome
 	case strings.Contains(t, "vor"), strings.Contains(t, "ndb"), strings.Contains(t, "dme"),
 		strings.Contains(t, "tacan"):
-		return typeRadioAid
+		return route.TypeRadioAid
 	}
 
-	return typeUnknown
+	return route.TypeUnknown
 }
 
 // vfr reports whether the OFP is for VFR: flight rules V, CONFIRMED, or

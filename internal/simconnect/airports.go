@@ -259,7 +259,7 @@ func (as *listState[T, K]) add(buf []byte, now time.Time) []T {
 
 // elementSize is the size of one of a packet's n elements in its dataLen
 // bytes: the list's, once a longer packet told it, for a packet of one
-// or one it fits with padding after it, else as packetElementSize has it.
+// or one it fits with padding after it, else as packetSize has it.
 func (as *listState[T, K]) elementSize(dataLen int, n uint32) int {
 	if as.listSize > 0 && (n < 2 || fits(as.listSize, dataLen, int(n))) {
 		return as.listSize
@@ -273,12 +273,6 @@ func (as *listState[T, K]) elementSize(dataLen int, n uint32) int {
 	}
 
 	return size
-}
-
-// airportsOf reads n SIMCONNECT_DATA_FACILITY_AIRPORT of size bytes each
-// from data, skipping those without an ident or a position.
-func airportsOf(data []byte, n uint32, size int) []position.Airport {
-	return listOf[position.Airport, airportKind](data, n, size)
 }
 
 // listOf reads n elements of kind K of size bytes each from data,
@@ -301,10 +295,6 @@ func listOf[T any, K listKind[T]](data []byte, n uint32, size int) []T {
 
 	return out
 }
-
-// packetElementSize is the size of one of n airports in a packet's
-// dataLen bytes, see packetSize.
-func packetElementSize(dataLen, n int) int { return packetSize(airportSize, dataLen, n) }
 
 // packetSize is the size of one of n elements in a packet's dataLen
 // bytes, from the packet alone: MSFS 2024's packed one, want, unless the

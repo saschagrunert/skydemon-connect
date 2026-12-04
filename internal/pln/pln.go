@@ -155,14 +155,14 @@ func prefixOf(p route.Point) string {
 		return "AD"
 	}
 
-	switch strings.ToLower(p.Type) {
-	case "reportingpoint":
+	switch {
+	case p.Is(route.TypeReporting):
 		return "VRP"
-	case "radioaid":
+	case p.Is(route.TypeRadioAid):
 		return "NAV"
-	case "town":
+	case p.Is(route.TypeTown):
 		return "TWN"
-	case "userwaypoint":
+	case p.Is(route.TypeUserWaypoint):
 		return "USR"
 	}
 

@@ -29,7 +29,7 @@ func TestVATSIMForm(t *testing.T) {
 
 	var opened []string
 
-	v := newForms("", log.New(&testutil.Buffer{}, "", 0))
+	v := testLink(testutil.Log(t))
 
 	// The first open fails, the others work.
 	v.open = func(u string) error {
@@ -69,7 +69,7 @@ func TestVATSIMForm(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	v.setAirports([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
+	v.airports.set([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
 
 	failed := "Couldn't open VATSIM's flight plan form in the browser."
 	if got, isErr := v.fileNow(&f); got != failed || !isErr || len(opened) != 1 ||
@@ -88,7 +88,7 @@ func TestVATSIMForm(t *testing.T) {
 	}
 
 	// Without SkyDemon's folder, the routes never come.
-	none := newForms("", log.New(&testutil.Buffer{}, "", 0))
+	none := testLink(testutil.Log(t))
 	none.noServer()
 
 	got, isErr := none.fileNow(&f)
@@ -105,7 +105,7 @@ func TestSimBriefForm(t *testing.T) {
 
 	var opened []string
 
-	v := newForms("", log.New(&testutil.Buffer{}, "", 0))
+	v := testLink(testutil.Log(t))
 	v.open = func(u string) error {
 		opened = append(opened, u)
 		if len(opened) == 1 {
@@ -141,7 +141,7 @@ func TestSimBriefForm(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	v.setAirports([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
+	v.airports.set([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
 
 	got, isErr := v.fileNow(&f)
 	if got != "Couldn't open SimBrief's dispatch page in the browser." || !isErr ||
@@ -163,7 +163,7 @@ func TestSimBriefForm(t *testing.T) {
 		t.Errorf("VATSIM without a registration: %q", got)
 	}
 
-	none := newForms("", log.New(&testutil.Buffer{}, "", 0))
+	none := testLink(testutil.Log(t))
 	none.noServer()
 
 	got, isErr = none.fileNow(&f)
@@ -186,19 +186,19 @@ func TestVATSIMAirportsKept(t *testing.T) {
 
 	var out testutil.Buffer
 
-	v := newForms(cache, log.New(&out, "", 0))
-	v.setAirports(whole[:10])
+	v := keepingLink(cache, log.New(&out, "", 0))
+	v.airports.set(whole[:10])
 
 	_, err := os.Stat(cache)
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("short list kept: %v", err)
 	}
 
-	v.setAirports(whole)
+	v.airports.set(whole)
 
 	// The airports known now don't wait for the kept ones, which are read
 	// in the background, for the next time.
-	known := newForms(cache, log.New(&out, "", 0))
+	known := keepingLink(cache, log.New(&out, "", 0))
 	if a := known.airports.known(); a != nil {
 		t.Errorf("known before the read: %d airports", len(a))
 	}
@@ -209,23 +209,23 @@ func TestVATSIMAirportsKept(t *testing.T) {
 		t.Errorf("kept airports not read in the background, log:\n%s", out.String())
 	}
 
-	next := newForms(cache, log.New(&out, "", 0))
-	if a := next.currentAirports(); len(a) != position.WholeWorld || a[0] != whole[0] {
+	next := keepingLink(cache, log.New(&out, "", 0))
+	if a := next.airports.current(); len(a) != position.WholeWorld || a[0] != whole[0] {
 		t.Errorf("read %d airports, log:\n%s", len(a), out.String())
 	}
 
 	// A short list of the sim's, as in its main menu, doesn't replace the
 	// kept one, neither before nor after it was read; a whole one does.
-	next.setAirports(whole[:1])
+	next.airports.set(whole[:1])
 
-	if a := next.currentAirports(); len(a) != position.WholeWorld {
+	if a := next.airports.current(); len(a) != position.WholeWorld {
 		t.Errorf("%d airports after a short list", len(a))
 	}
 
-	menu := newForms(cache, log.New(&out, "", 0))
-	menu.setAirports(whole[:1])
+	menu := keepingLink(cache, log.New(&out, "", 0))
+	menu.airports.set(whole[:1])
 
-	if a := menu.currentAirports(); len(a) != position.WholeWorld {
+	if a := menu.airports.current(); len(a) != position.WholeWorld {
 		t.Errorf("%d airports, the short list first", len(a))
 	}
 
@@ -234,9 +234,9 @@ func TestVATSIMAirportsKept(t *testing.T) {
 		other[i] = position.Airport{Ident: "LKKV", Lat: 50.2030, Lon: 12.9150}
 	}
 
-	next.setAirports(other)
+	next.airports.set(other)
 
-	if a := next.currentAirports(); len(a) != position.WholeWorld || a[0] != other[0] {
+	if a := next.airports.current(); len(a) != position.WholeWorld || a[0] != other[0] {
 		t.Errorf("the sim's whole list didn't win: %v", a[0])
 	}
 
@@ -245,15 +245,15 @@ func TestVATSIMAirportsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	broken := newForms(cache, log.New(&out, "", 0))
-	if a := broken.currentAirports(); a != nil ||
+	broken := keepingLink(cache, log.New(&out, "", 0))
+	if a := broken.airports.current(); a != nil ||
 		!strings.Contains(out.String(), "airports for the forms") {
 		t.Errorf("read %v, log:\n%s", a, out.String())
 	}
 
 	// Without a file, nothing, quietly.
-	gone := newForms(filepath.Join(t.TempDir(), airportsName), log.New(&out, "", 0))
-	if a := gone.currentAirports(); a != nil {
+	gone := keepingLink(filepath.Join(t.TempDir(), airportsName), log.New(&out, "", 0))
+	if a := gone.airports.current(); a != nil {
 		t.Errorf("read %v", a)
 	}
 }
@@ -264,7 +264,7 @@ func TestVATSIMFormClose(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		v := newForms("", testutil.Log(t))
+		v := testLink(testutil.Log(t))
 		told := make(chan string, 2)
 		report := func(text string, _ bool) { told <- text }
 
@@ -291,7 +291,7 @@ func TestVATSIMFormClose(t *testing.T) {
 func TestFormForTray(t *testing.T) {
 	t.Parallel()
 
-	v := newForms("", testutil.Log(t))
+	v := testLink(testutil.Log(t))
 	told := make(chan string, 1)
 
 	v.forTray(simbriefTray(), false)(func(text string, _ bool) { told <- text })
@@ -312,7 +312,7 @@ func TestFileNowTexts(t *testing.T) {
 	t.Parallel()
 
 	l, out := testutil.Logger()
-	v := newForms("", l)
+	v := testLink(l)
 	serveForms(v, &routeserver.Config{Dir: t.TempDir(), Log: testutil.Log(t)})
 
 	f := vatsimTray()
@@ -340,7 +340,7 @@ func TestFileNowTexts(t *testing.T) {
 	}
 
 	// Without SkyDemon's folder, the routes never come.
-	none := newForms("", l)
+	none := testLink(l)
 	none.noServer()
 	_, _ = none.fileNow(&f)
 
@@ -352,7 +352,7 @@ func TestFileNowTexts(t *testing.T) {
 
 // serveForms hands v a route server of cfg, which opens the forms
 // through v.
-func serveForms(v *forms, cfg *routeserver.Config) {
+func serveForms(v *serverLink, cfg *routeserver.Config) {
 	v.configure(cfg)
 	v.setServer(routeserver.New(cfg))
 }
@@ -364,7 +364,7 @@ func TestRouteStatus(t *testing.T) {
 	t.Parallel()
 
 	l := testutil.Log(t)
-	v := newForms("", l)
+	v := testLink(l)
 	fpl := filepath.Join(t.TempDir(), "GTNXi", "FPL")
 
 	err := os.MkdirAll(fpl, 0o700)
@@ -426,4 +426,13 @@ func TestRouteStatus(t *testing.T) {
 	if got := status(); len(got) != 2 {
 		t.Errorf("port free again: %q", got)
 	}
+}
+
+// testLink is a link to the route server that logs to l, whose airports
+// aren't kept.
+func testLink(l *log.Logger) *serverLink { return keepingLink("", l) }
+
+// keepingLink is testLink with the airports kept in cache.
+func keepingLink(cache string, l *log.Logger) *serverLink {
+	return newServerLink(newAirportStore(cache, l), l)
 }

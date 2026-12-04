@@ -1,0 +1,224 @@
+package plugin
+
+import (
+	"context"
+	"log"
+	"sync/atomic"
+	"time"
+)
+
+// Pace is how an update of the plugin that waits for MSFS to close looks
+// for it, see Upkeep.Later: every Check, often, so that it lands while
+// MSFS restarts, which may take a few seconds only; a look at the
+// processes is cheap. Just after MSFS closed it may still hold files: a
+// failed update is then tried again Quick times at Check, which don't
+// count as tries. After that, Retry is how long after a failed update it
+// is tried again, or as soon as MSFS closes again, at most Tries times
+// once MSFS is closed.
+type Pace struct {
+	Check, Retry time.Duration
+	Quick, Tries int
+}
+
+const (
+	defaultCheck = time.Second
+	defaultRetry = 30 * time.Second
+	defaultQuick = 4
+	defaultTries = 10
+)
+
+// DefaultPace is the app's Pace.
+func DefaultPace() Pace {
+	return Pace{Check: defaultCheck, Retry: defaultRetry, Quick: defaultQuick, Tries: defaultTries}
+}
+
+// Upkeep keeps the plugin current in MSFS's user folders over a run: it
+// installs it at the start, an update only while MSFS is closed, see
+// Start, and an update left for later once MSFS closes, see Later.
+type Upkeep struct {
+	// Dirs are MSFS's user folders, those of its exe.xml files.
+	Dirs []string
+	// Version is the app's, Token the one the plugin is installed with,
+	// see Token.
+	Version, Token string
+	// Owners are as for Install, nil for a copy not run as administrator.
+	Owners *Owners
+	// Running reports whether MSFS runs.
+	Running func() bool
+	// OnRefused, unless nil, is called once a copy run as administrator
+	// refused to install or update the plugin, at the start or later, see
+	// Result.Refused, for the tray to say what to do.
+	OnRefused func()
+	// Pace paces Later.
+	Pace Pace
+	Log  *log.Logger
+
+	// updating is whether an update waits for MSFS to close, while the
+	// plugin MSFS runs is still the older one; given up, it stays so: the
+	// update is left to the app's next start, which a restart of MSFS
+	// alone doesn't bring either. refused is whether a copy run as
+	// administrator refuses it, which quitting MSFS doesn't change.
+	updating, refused atomic.Bool
+}
+
+// Install installs or, with update, updates the plugin in each of u.Dirs,
+// i.e. for each MSFS 2024 installation, and logs what it did there.
+func (u *Upkeep) Install(update bool) Summary {
+	results := Install(u.Dirs, u.Version, u.Token, update, u.Owners)
+	for _, r := range results {
+		logResult(r, u.Log)
+	}
+
+	return Summarize(results)
+}
+
+// Start installs or updates the plugin, an update only while MSFS is
+// closed, and reports whether it was installed while MSFS runs, which
+// loads it only at its next start. An update it leaves for later is for
+// Later.
+func (u *Upkeep) Start() (Summary, bool) {
+	running := u.Running()
+
+	st := u.Install(!running)
+	u.updating.Store(st.Later)
+	u.refused.Store(st.Refused != nil)
+
+	if st.Refused != nil {
+		u.told()
+	}
+
+	return st, running && st.Installed
+}
+
+// Updating reports whether an update waits for MSFS to close.
+func (u *Upkeep) Updating() bool { return u.updating.Load() }
+
+// Refused reports whether a copy run as administrator refused the update.
+func (u *Upkeep) Refused() bool { return u.refused.Load() }
+
+// Later updates the plugin once MSFS is closed, and tries again when that
+// fails, e.g. with files MSFS held just after it closed, as u.Pace says,
+// until it is up to date, or a copy run as administrator refuses it. When
+// ctx is done it calls atEnd instead, which may update it as the app
+// stops.
+func (u *Upkeep) Later(ctx context.Context, atEnd func()) {
+	tick := time.NewTicker(u.Pace.Check)
+	defer tick.Stop()
+
+	// next is when a failed update is tried again, unless MSFS ran in
+	// between: zero for at once. quick are the quick retries left since
+	// MSFS closed.
+	var next time.Time
+
+	quick := u.Pace.Quick
+
+	for tries := 0; tries < u.Pace.Tries; {
+		select {
+		case <-ctx.Done():
+			atEnd()
+
+			return
+		case now := <-tick.C:
+			// A tick that comes with the end goes to it.
+			if ctx.Err() != nil {
+				continue
+			}
+
+			if u.Running() {
+				next, quick = time.Time{}, u.Pace.Quick
+
+				continue
+			}
+
+			if now.Before(next) {
+				continue
+			}
+
+			st := u.Install(true)
+
+			switch {
+			case st.Refused != nil: // not tried again
+				u.told()
+				u.settle(true)
+
+				return
+			case !st.Later:
+				u.settle(false)
+
+				return
+			}
+
+			// At the next tick.
+			if quick > 0 {
+				quick--
+
+				continue
+			}
+
+			tries++
+			next = now.Add(u.Pace.Retry)
+		}
+	}
+
+	u.Log.Printf("route: MSFS plugin not updated after %d tries; it is updated the next time "+
+		"SkyDemonConnect starts and MSFS is closed or closes", u.Pace.Tries)
+}
+
+// told tells OnRefused, if any.
+func (u *Upkeep) told() {
+	if u.OnRefused != nil {
+		u.OnRefused()
+	}
+}
+
+// settle notes that the update that waited is done, or, refused, that a
+// copy run as administrator refused it.
+func (u *Upkeep) settle(refused bool) {
+	u.refused.Store(refused)
+	u.updating.Store(false)
+}
+
+// ReadToken is Token of dirs, MSFS's user folders, read again wait apart,
+// else taken from, and copied to, the file copied, and logs whether it
+// was kept. failed reports that it could be neither read nor taken from
+// the copy: the plugin MSFS runs now may refuse the new one.
+func ReadToken(dirs []string, copied string, wait time.Duration, l *log.Logger) (string, bool) {
+	token, from, err := Token(dirs, copied, wait)
+
+	switch {
+	case err != nil && from != "":
+		l.Printf("route: %v; the token kept in %s is used", err, from)
+	case err != nil:
+		l.Printf("route: %v; a new token is used, which the plugin MSFS runs now, if any, "+
+			"refuses until MSFS restarts with the plugin updated", err)
+
+		return token, true
+	case from != "":
+		l.Printf("route: MSFS plugin's token kept from %s", from)
+	case len(dirs) > 0:
+		l.Printf("route: MSFS plugin gets a new token")
+	}
+
+	return token, false
+}
+
+// logResult logs what Install did in one installation.
+func logResult(r Result, l *log.Logger) {
+	switch {
+	case r.Refused != nil:
+		l.Printf("route: MSFS plugin in %s not installed or updated by this copy, run as "+
+			"administrator: %v; start SkyDemonConnect once yourself, not as administrator, "+
+			"while MSFS is closed, or take other users' delete and full-control rights on "+
+			"that folder", r.Community, r.Refused)
+	case r.Err != nil:
+		l.Printf("route: MSFS plugin: %v", r.Err)
+	case r.Outdated:
+		l.Printf("route: MSFS plugin in %s is updated once MSFS is closed; "+
+			"MSFS loads the new one at its next start", r.Community)
+	case r.Changed:
+		l.Printf("route: MSFS plugin installed in %s; MSFS loads it at its next start",
+			r.Community)
+	default:
+		l.Printf("route: MSFS plugin up to date in %s", r.Community)
+	}
+}

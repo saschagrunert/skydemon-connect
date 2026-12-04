@@ -7,7 +7,19 @@ package route
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
+)
+
+// SkyDemon's types of a point, Point.Type, which it may write in another
+// case.
+const (
+	TypeAerodrome    = "Aerodrome"
+	TypeRadioAid     = "RadioAid"
+	TypeReporting    = "ReportingPoint"
+	TypeTown         = "Town"
+	TypeUserWaypoint = "UserWaypoint"
+	TypeUnknown      = "Unknown"
 )
 
 // Point is a point of a route as the plugin takes it, and as
@@ -53,6 +65,21 @@ type Point struct {
 	// it as a waypoint of its own data. nil for a point that is none.
 	Fix *Fix `json:"-"`
 }
+
+// IsType reports whether typ is SkyDemon's type want, see TypeAerodrome,
+// whatever its case.
+func IsType(typ, want string) bool { return strings.EqualFold(typ, want) }
+
+// Is reports whether p is of SkyDemon's type want, see IsType.
+func (p *Point) Is(want string) bool { return IsType(p.Type, want) }
+
+// IsOwnType reports whether typ is of a point that stays the pilot's, a
+// point picked on a town or one of the pilot's user waypoints: no namer
+// looks it up, not even as a reporting point near it.
+func IsOwnType(typ string) bool { return IsType(typ, TypeTown) || IsType(typ, TypeUserWaypoint) }
+
+// IsOwn reports whether p stays the pilot's, see IsOwnType.
+func (p *Point) IsOwn() bool { return IsOwnType(p.Type) }
 
 // Fix is the sim's waypoint, VOR or NDB a point is: its ident, e.g.
 // UMVEG, and where the sim has it.

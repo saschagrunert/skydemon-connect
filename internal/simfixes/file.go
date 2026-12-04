@@ -60,12 +60,9 @@ func write(w io.Writer, fixes []Fix, limit int) error {
 	return nil
 }
 
-// Read reads what Write wrote, of kind, MaxFixes at most. A record that
-// isn't a fix, as the file may be damaged, is skipped; a file without any
-// is an error, as is one cut short.
-func Read(r io.Reader, kind Kind) ([]Fix, error) { return read(r, kind, MaxFixes) }
-
-// read is Read of limit fixes at most.
+// read reads what Write wrote, of kind, limit fixes at most. A record
+// that isn't a fix, as the file may be damaged, is skipped; a file
+// without any is an error, as is one cut short.
 func read(r io.Reader, kind Kind, limit int) ([]Fix, error) {
 	unzipped, err := gzip.NewReader(r)
 	if err != nil {

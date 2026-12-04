@@ -146,7 +146,7 @@ func NameOf(w *Waypoint) route.Name {
 // isUserWaypoint reports whether SkyDemon has p as one of the pilot's
 // user waypoints: only those are named so. A point of no type, Unknown,
 // may be anything, e.g. a position typed in, and keeps its WPT name.
-func isUserWaypoint(p *route.Point) bool { return strings.EqualFold(p.Type, "UserWaypoint") }
+func isUserWaypoint(p *route.Point) bool { return p.Is(route.TypeUserWaypoint) }
 
 // nearest is the waypoint of list nearest to lat, lon, and how far it is,
 // -1 without any. Of those as near, the first goes.

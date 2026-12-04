@@ -40,7 +40,7 @@ func msfsPlansDir() (string, error) {
 // planForTray is saveMSFSPlan for the tray, into the folder dir says, nil
 // when off, with -no-route: what it tells goes to report, or, once saved,
 // to saved, with the folder, which the tray offers to open.
-func (f *forms) planForTray(
+func (link *serverLink) planForTray(
 	dir func() (string, error),
 	off bool,
 ) func(func(string, bool), func(string, string)) {
@@ -49,8 +49,8 @@ func (f *forms) planForTray(
 	}
 
 	return func(report func(string, bool), saved func(string, string)) {
-		f.work.run(func() (string, bool) {
-			text, folder, isErr := f.saveMSFSPlan(dir)
+		link.work.run(func() (string, bool) {
+			text, folder, isErr := link.saveMSFSPlan(dir)
 			if folder != "" {
 				saved(text, folder)
 
@@ -67,15 +67,15 @@ func (f *forms) planForTray(
 // also when saved, with the folder then, and whether it is an error:
 // saved without the sim's airports, that its aerodromes are user
 // waypoints until they came.
-func (f *forms) saveMSFSPlan(dir func() (string, error)) (string, string, bool) {
-	srv, text, isErr := f.server(noMSFSPlanText)
+func (link *serverLink) saveMSFSPlan(dir func() (string, error)) (string, string, bool) {
+	srv, text, isErr := link.ready(noMSFSPlanText)
 	if srv == nil {
 		return text, "", isErr
 	}
 
 	plan, err := srv.MSFSPlan()
 	if err != nil {
-		f.log.Printf("route: flight plan for MSFS: %v", err)
+		link.log.Printf("route: flight plan for MSFS: %v", err)
 
 		return noMSFSPlanText + win.FullStop(err), "", true
 	}
@@ -91,12 +91,12 @@ func (f *forms) saveMSFSPlan(dir func() (string, error)) (string, string, bool) 
 	}
 
 	if err != nil {
-		f.log.Printf("route: flight plan for MSFS: %v", err)
+		link.log.Printf("route: flight plan for MSFS: %v", err)
 
-		return msfsFailedText + win.FullStop(err) + blockedText(err, folder, f.docs), "", true
+		return msfsFailedText + win.FullStop(err) + blockedText(err, folder, link.docs), "", true
 	}
 
-	f.log.Printf("route: %q for MSFS as %s, %s", plan.Name, filepath.Join(folder, name),
+	link.log.Printf("route: %q for MSFS as %s, %s", plan.Name, filepath.Join(folder, name),
 		waypointsText(plan.Waypoints))
 
 	text = fmt.Sprintf(msfsSavedText, name, folder)

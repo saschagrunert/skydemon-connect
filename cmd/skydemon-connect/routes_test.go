@@ -78,6 +78,17 @@ func TestInstallPlugin(t *testing.T) {
 	}
 }
 
+// testToken is the token testInstall installs.
+const testToken = "00112233445566778899aabbccddeeff"
+
+// testInstall is installPlugin with testToken, not read: no wait for one
+// that can't be read.
+func testInstall(installs exexml.Installs, l *log.Logger, update bool) plugin.Summary {
+	upkeep := plugin.Upkeep{Dirs: userDirs(installs), Version: version, Token: testToken, Log: l}
+
+	return upkeep.Install(update)
+}
+
 // testEnv is a routeEnv with installs, MSFS running as running says, and
 // the route server on a port of its own.
 func testEnv(installs exexml.Installs, running func() bool) routeEnv {
@@ -85,8 +96,10 @@ func testEnv(installs exexml.Installs, running func() bool) routeEnv {
 		installs: installs,
 		running:  running,
 		addr:     "127.0.0.1:0",
-		check:    10 * time.Millisecond,
-		retry:    10 * time.Millisecond,
+		pace: plugin.Pace{
+			Check: 10 * time.Millisecond, Retry: 10 * time.Millisecond,
+			Quick: plugin.DefaultPace().Quick, Tries: plugin.DefaultPace().Tries,
+		},
 		exitWait: 0,
 		namer:    nil,
 		towns:    nil,
@@ -107,7 +120,7 @@ func testLinks(t *testing.T, w *gtn.Writer) routeLinks {
 
 	return routeLinks{
 		gtn:        w,
-		forms:      newForms("", testutil.Log(t)),
+		server:     testLink(testutil.Log(t)),
 		msfsClosed: notRunning,
 		connected:  func() bool { return true },
 		installed:  new(atomic.Bool),
@@ -121,7 +134,7 @@ func oldPlugin(t *testing.T) (exexml.Installs, string) {
 	t.Helper()
 
 	installs, community := withoutPlugin(t)
-	installPlugin(installs, "", testutil.Log(t), true)
+	testInstall(installs, testutil.Log(t), true)
 
 	script := filepath.Join(community, plugin.Name, "html_ui", "SkyDemonConnect",
 		"route-plugin.js")
@@ -172,202 +185,6 @@ func communityOf(t *testing.T, script string) string {
 	return ""
 }
 
-// An update found while MSFS runs waits until MSFS is closed, or until the
-// app stops with MSFS closed.
-func TestUpdatePluginLater(t *testing.T) {
-	t.Parallel()
-
-	for _, closed := range []string{"while running", "at the end"} {
-		installs, script := oldPlugin(t)
-
-		synctest.Test(t, func(t *testing.T) {
-			var running atomic.Bool
-
-			running.Store(true)
-
-			env := testEnv(installs, running.Load)
-			l := testutil.Log(t)
-
-			if !installPlugin(installs, "", l, !env.running()).Later {
-				t.Fatalf("%s: no update left for later", closed)
-			}
-
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-
-			done := make(chan struct{})
-
-			var updated atomic.Bool
-
-			go func() {
-				updatePluginLater(ctx, l, env, routeLinks{msfsClosed: notRunning},
-					func(refused bool) { updated.Store(!refused) })
-				close(done)
-			}()
-
-			time.Sleep(env.retry)
-			synctest.Wait()
-
-			if !isOld(t, script) || updated.Load() {
-				t.Fatalf("%s: updated while MSFS runs", closed)
-			}
-
-			running.Store(false)
-
-			if closed == "while running" {
-				time.Sleep(env.retry)
-				synctest.Wait()
-
-				if isOld(t, script) || !updated.Load() {
-					t.Fatalf("%s: not updated once MSFS was closed", closed)
-				}
-			}
-
-			cancel()
-			<-done
-
-			if isOld(t, script) {
-				t.Errorf("%s: not updated once MSFS was closed", closed)
-			}
-		})
-	}
-}
-
-// A copy started by hand updates the plugin while MSFS restarts, closed for
-// a few seconds only, not 30 s later, when MSFS runs again.
-func TestUpdatePluginQuickRestart(t *testing.T) {
-	t.Parallel()
-
-	installs, script := oldPlugin(t)
-
-	synctest.Test(t, func(t *testing.T) {
-		var running atomic.Bool
-
-		running.Store(true)
-
-		env := testEnv(installs, running.Load)
-		env.check, env.retry = pluginCheck, pluginRetry
-
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan struct{})
-
-		go func() {
-			updatePluginLater(ctx, testutil.Log(t), env, routeLinks{msfsClosed: notRunning},
-				func(bool) {})
-			close(done)
-		}()
-
-		time.Sleep(10 * time.Second)
-		running.Store(false)
-		time.Sleep(2 * time.Second)
-		running.Store(true)
-		synctest.Wait()
-
-		cancel()
-		<-done
-
-		if isOld(t, script) {
-			t.Error("not updated while MSFS restarted")
-		}
-	})
-}
-
-// An update that failed is tried again at once when MSFS closes again, not
-// only after pluginRetry.
-func TestUpdatePluginRetriesAfterMSFS(t *testing.T) {
-	t.Parallel()
-
-	installs, script, unlock := lockedCommunity(t)
-
-	synctest.Test(t, func(t *testing.T) {
-		var running atomic.Bool
-
-		l, out := testutil.Logger()
-		env := testEnv(installs, running.Load)
-		env.retry = time.Hour
-
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan struct{})
-
-		go func() {
-			updatePluginLater(ctx, l, env, routeLinks{msfsClosed: notRunning}, func(bool) {})
-			close(done)
-		}()
-
-		// Tried once, and pluginQuick times right after.
-		time.Sleep((pluginQuick + 3) * env.check)
-		synctest.Wait()
-
-		if n := strings.Count(out.String(), "MSFS plugin: install"); n != 1+pluginQuick {
-			t.Fatalf("tried %d times:\n%s", n, out.String())
-		}
-
-		running.Store(true)
-		time.Sleep(5 * env.check)
-		unlock()
-		running.Store(false)
-		time.Sleep(5 * env.check)
-		synctest.Wait()
-
-		if isOld(t, script) {
-			t.Errorf("not tried again once MSFS closed again:\n%s", out.String())
-		}
-
-		running.Store(true)
-		cancel()
-		<-done
-	})
-}
-
-// An update that fails just after MSFS closed, e.g. with files MSFS still
-// held, is tried again each second for a few seconds, and lands before
-// MSFS, restarted, runs again.
-func TestUpdatePluginQuickRetry(t *testing.T) {
-	t.Parallel()
-
-	installs, script, unlock := lockedCommunity(t)
-
-	synctest.Test(t, func(t *testing.T) {
-		var running atomic.Bool
-
-		running.Store(true)
-
-		l, out := testutil.Logger()
-		env := testEnv(installs, running.Load)
-		env.check, env.retry = pluginCheck, pluginRetry
-
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan struct{})
-
-		go func() {
-			updatePluginLater(ctx, l, env, routeLinks{msfsClosed: notRunning}, func(bool) {})
-			close(done)
-		}()
-
-		time.Sleep(10*time.Second + pluginCheck/2)
-		running.Store(false)
-		time.Sleep(pluginCheck)
-		synctest.Wait()
-
-		if n := strings.Count(out.String(), "MSFS plugin: install"); n != 1 {
-			t.Fatalf("tried %d times:\n%s", n, out.String())
-		}
-
-		// MSFS lets go of its files, and starts again 3 s after closing.
-		unlock()
-		time.Sleep(2 * pluginCheck)
-		running.Store(true)
-		synctest.Wait()
-
-		if isOld(t, script) {
-			t.Errorf("not updated before MSFS ran again:\n%s", out.String())
-		}
-
-		cancel()
-		<-done
-	})
-}
-
 // isOld reports whether script is still the one oldPlugin wrote.
 func isOld(t *testing.T, script string) bool {
 	t.Helper()
@@ -378,111 +195,6 @@ func isOld(t *testing.T, script string) bool {
 	}
 
 	return string(b) == "old"
-}
-
-// lockedCommunity is oldPlugin's installation with a Community folder
-// nothing can be created in, so that an update fails, and a func that
-// unlocks it.
-func lockedCommunity(t *testing.T) (exexml.Installs, string, func()) {
-	t.Helper()
-
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs a folder that can't be written to")
-	}
-
-	installs, script := oldPlugin(t)
-	community := communityOf(t, script)
-
-	err := os.Chmod(community, 0o500) //nolint:gosec // a folder: read and list only
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	unlock := func() {
-		err := os.Chmod(community, 0o700) //nolint:gosec // a folder, as it was
-		if err != nil {
-			t.Error(err)
-		}
-	}
-
-	t.Cleanup(unlock)
-
-	return installs, script, unlock
-}
-
-// An update that fails, e.g. with files MSFS still held, is tried again.
-func TestUpdatePluginRetries(t *testing.T) {
-	t.Parallel()
-
-	installs, script, unlock := lockedCommunity(t)
-
-	synctest.Test(t, func(t *testing.T) {
-		l, out := testutil.Logger()
-		env := testEnv(installs, notRunning)
-
-		if !installPlugin(installs, "", l, true).Later {
-			t.Fatalf("update not left for later:\n%s", out.String())
-		}
-
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-
-		done := make(chan struct{})
-
-		go func() {
-			updatePluginLater(ctx, l, env, routeLinks{msfsClosed: notRunning}, func(bool) {})
-			close(done)
-		}()
-
-		unlock()
-		time.Sleep(env.retry)
-		synctest.Wait()
-
-		if isOld(t, script) || !strings.Contains(out.String(), "MSFS plugin: install") {
-			t.Errorf("not updated after a failure:\n%s", out.String())
-		}
-
-		<-done
-	})
-}
-
-// An update that keeps failing is given up after pluginTries and the
-// quick retries, until the next start: the plugin MSFS runs is still told
-// that it waits.
-func TestUpdatePluginGivesUp(t *testing.T) {
-	t.Parallel()
-
-	installs, script, _ := lockedCommunity(t)
-
-	synctest.Test(t, func(t *testing.T) {
-		l, out := testutil.Logger()
-		env := testEnv(installs, notRunning)
-		done := make(chan struct{})
-
-		var over atomic.Bool
-
-		go func() {
-			updatePluginLater(t.Context(), l, env, routeLinks{msfsClosed: notRunning},
-				func(bool) { over.Store(true) })
-			close(done)
-		}()
-
-		time.Sleep((pluginTries + pluginQuick) * env.retry)
-		synctest.Wait()
-
-		select {
-		case <-done:
-		default:
-			t.Fatalf("still trying after %d tries:\n%s", pluginTries, out.String())
-		}
-
-		want := "route: MSFS plugin not updated after 10 tries; it is updated the next time " +
-			"SkyDemonConnect starts and MSFS is closed or closes"
-		if !isOld(t, script) || over.Load() || !strings.Contains(out.String(), want) ||
-			strings.Count(out.String(), "MSFS plugin: install") != pluginTries+pluginQuick {
-			t.Errorf("log:\n%s", out.String())
-		}
-	})
 }
 
 // At the end, an update pending waits for MSFS to be gone only when the
@@ -496,7 +208,7 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 
 		synctest.Test(t, func(t *testing.T) {
 			env := testEnv(installs, nil)
-			env.check, env.retry, env.exitWait = time.Hour, time.Hour, time.Second
+			env.pace.Check, env.exitWait = time.Hour, time.Second
 
 			// MSFS takes 100 ms to close once the app stops.
 			var stoppedAt time.Time
@@ -512,7 +224,8 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 			links := routeLinks{msfsClosed: func() bool { return closed }}
 
 			go func() {
-				updatePluginLater(ctx, l, env, links, func(bool) {})
+				upkeep := newUpkeep(env, links, l)
+				upkeep.Later(ctx, func() { updateAtEnd(ctx, l, env, links, upkeep) })
 				close(done)
 			}()
 
@@ -555,7 +268,7 @@ func TestUpdatePluginAtSessionEnd(t *testing.T) {
 			running.Store(true)
 
 			env := testEnv(installs, running.Load)
-			env.check, env.retry, env.exitWait = time.Hour, time.Hour, msfsExitWait
+			env.pace.Check, env.exitWait = time.Hour, msfsExitWait
 
 			l, out := testutil.Logger()
 			ctx, ending := withEnding(t.Context())
@@ -565,7 +278,8 @@ func TestUpdatePluginAtSessionEnd(t *testing.T) {
 			links := routeLinks{msfsClosed: func() bool { return true }}
 
 			go func() {
-				updatePluginLater(ctx, l, env, links, func(bool) {})
+				upkeep := newUpkeep(env, links, l)
+				upkeep.Later(ctx, func() { updateAtEnd(ctx, l, env, links, upkeep) })
 				close(done)
 			}()
 
@@ -615,11 +329,11 @@ func TestRunRoutes(t *testing.T) {
 		t.Errorf("log:\n%s", out.String())
 	}
 
-	links.forms.mu.Lock()
-	defer links.forms.mu.Unlock()
+	links.server.mu.Lock()
+	defer links.server.mu.Unlock()
 
-	if links.forms.srv == nil || links.forms.failed {
-		t.Errorf("the forms have no server: failed %v", links.forms.failed)
+	if links.server.srv == nil || links.server.failed {
+		t.Errorf("the forms have no server: failed %v", links.server.failed)
 	}
 }
 
@@ -931,42 +645,6 @@ func TestRunRoutesTokenLater(t *testing.T) {
 	}
 }
 
-// A token that couldn't be read is logged and told: the plugin MSFS runs
-// may refuse the new one. Once copied, the copy's is used instead.
-func TestPluginTokenUnreadable(t *testing.T) {
-	t.Parallel()
-
-	installs, script := oldPlugin(t)
-
-	err := os.WriteFile(filepath.Join(communityOf(t, script), plugin.Name,
-		"skydemon-connect.json"), []byte(`{"version":`), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	l, out := testutil.Logger()
-	problem := new(routeProblems)
-	tokenCopy := filepath.Join(t.TempDir(), plugin.TokenCopyName)
-
-	token := pluginToken(installs, tokenCopy, 0, problem, l)
-	if len(token) != 32 || told(problem) != tokenFailedText ||
-		!strings.Contains(out.String(), "; a new token is used") {
-		t.Errorf("token %q; log:\n%s", token, out.String())
-	}
-
-	// The next time, the copy kept of it, without a problem.
-	l, out = testutil.Logger()
-
-	if got := pluginToken(installs, tokenCopy, 0, problem, l); got != token ||
-		told(problem) != "" || !strings.Contains(out.String(), "; the token kept in "+tokenCopy) {
-		t.Errorf("token %q, kept %q; log:\n%s", got, token, out.String())
-	}
-
-	if len(tokenFailedText) >= 256 {
-		t.Errorf("too long for a balloon: %d", len(tokenFailedText))
-	}
-}
-
 // updated reports whether script was replaced by the update. While the
 // update swaps the package's folders, the file is briefly missing, or on
 // Windows open: that is not updated yet.
@@ -1055,41 +733,10 @@ func TestPluginOf(t *testing.T) {
 		{"no Community folder", exexml.Installs{filepath.Join(user, "exe.xml")}, pluginMissing},
 		{"no settings", exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}, pluginMissing},
 	} {
-		st := installPlugin(tc.installs, "", l, false)
+		st := testInstall(tc.installs, l, false)
 		if got := pluginOf(true, st); got != tc.want {
 			t.Errorf("%s: %v, want %v (%+v)", tc.name, got, tc.want, st)
 		}
-	}
-}
-
-// A package that can't be looked at, e.g. denied, may be the plugin, and
-// is tried again, as the log says.
-func TestInstallPluginDenied(t *testing.T) {
-	t.Parallel()
-
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs a folder that can't be searched")
-	}
-
-	installs, script := oldPlugin(t)
-	community := communityOf(t, script)
-
-	err := os.Chmod(community, 0o200) // a folder: neither listed nor searched
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = os.Chmod(community, 0o700) }) //nolint:gosec // a folder, as it was
-
-	l, out := testutil.Logger()
-
-	st := installPlugin(installs, "", l, true)
-	if got := pluginOf(true, st); got != pluginUnsure || !st.Later || st.Foreign {
-		t.Errorf("%v, %+v; log:\n%s", got, st, out.String())
-	}
-
-	if !strings.Contains(out.String(), "permission denied") {
-		t.Errorf("log:\n%s", out.String())
 	}
 }
 
@@ -1107,65 +754,20 @@ func refusingOwners() *plugin.Owners {
 }
 
 // An update a copy run as administrator refuses is told once in the tray,
-// with what to do, also while MSFS runs, before the update would come;
-// it isn't tried again, and the plugin MSFS runs is told to quit MSFS
-// meanwhile, not to restart it, which wouldn't update it.
+// with what to do: see plugin.TestUpkeepRefused for the update itself.
 func TestInstallPluginRefused(t *testing.T) {
 	t.Parallel()
 
-	for _, running := range []bool{true, false} {
-		installs, script := oldPlugin(t)
-		env := testEnv(installs, func() bool { return running })
-		links := testLinks(t, nil)
-		links.owners = refusingOwners()
-		l, out := testutil.Logger()
+	installs, script := oldPlugin(t)
+	links := testLinks(t, nil)
+	links.owners = refusingOwners()
+	l, out := testutil.Logger()
 
-		st := installAtStart(env, links, l)
-
-		if st.Refused == nil || st.Later || !isOld(t, script) ||
-			told(links.problems) != pluginRefusedText || told(links.problems) != "" ||
-			!strings.Contains(out.String(), "not installed or updated by this copy, run as "+
-				"administrator") {
-			t.Errorf("running %v: %+v; log:\n%s", running, st, out.String())
-		}
+	st, _ := newUpkeep(testEnv(installs, notRunning), links, l).Start()
+	if st.Refused == nil || !isOld(t, script) || told(links.problems) != pluginRefusedText ||
+		told(links.problems) != "" {
+		t.Errorf("%+v; log:\n%s", st, out.String())
 	}
-
-	// Refused once MSFS closed: not tried again.
-	synctest.Test(t, func(t *testing.T) {
-		installs, script := oldPlugin(t)
-		env := testEnv(installs, notRunning)
-		links := testLinks(t, nil)
-		links.owners = refusingOwners()
-
-		var updated, refused atomic.Bool
-
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-
-		done := make(chan struct{})
-
-		go func() {
-			updatePluginLater(ctx, testutil.Log(t), env, links, func(isRefused bool) {
-				refused.Store(isRefused)
-				updated.Store(!isRefused)
-			})
-			close(done)
-		}()
-
-		time.Sleep(env.check)
-		synctest.Wait()
-
-		select {
-		case <-done:
-		default:
-			t.Error("tried again")
-		}
-
-		if updated.Load() || !refused.Load() || !isOld(t, script) ||
-			told(links.problems) != pluginRefusedText {
-			t.Errorf("updated %v, refused %v", updated.Load(), refused.Load())
-		}
-	})
 
 	if len(gtn.RefusedText) >= tray.MaxBalloon {
 		t.Errorf("the GTN's too long for a balloon: %d", len(gtn.RefusedText))
@@ -1193,7 +795,7 @@ func TestRunRoutesPortTaken(t *testing.T) {
 	env.addr = taken.Addr().String()
 
 	links := testLinks(t, nil)
-	links.forms.open = func(u string) error {
+	links.server.open = func(u string) error {
 		t.Errorf("opened %s", u)
 
 		return nil
@@ -1222,7 +824,7 @@ func TestRunRoutesPortTaken(t *testing.T) {
 
 	// Stopped without ever serving: no form opens from the tray.
 	form := vatsimTray()
-	if text, _ := links.forms.fileNow(&form); !strings.HasSuffix(text,
+	if text, _ := links.server.fileNow(&form); !strings.HasSuffix(text,
 		"SkyDemonConnect is stopping.") {
 		t.Errorf("after the end: %q", text)
 	}
@@ -1595,13 +1197,13 @@ func TestInstallPluginForeign(t *testing.T) {
 	ours, _ := oldPlugin(t)
 	l := testutil.Log(t)
 
-	st := installPlugin(exexml.Installs{foreignInstall(t), ours[0]}, "", l, false)
+	st := testInstall(exexml.Installs{foreignInstall(t), ours[0]}, l, false)
 	if st.Foreign || !st.Ours {
 		t.Error("foreign with one installation of ours")
 	}
 
 	others := exexml.Installs{foreignInstall(t), foreignInstall(t)}
-	if st := installPlugin(others, "", l, false); !st.Foreign || st.Ours {
+	if st := testInstall(others, l, false); !st.Foreign || st.Ours {
 		t.Error("not foreign with others' packages only")
 	}
 
@@ -1615,43 +1217,8 @@ func TestInstallPluginForeign(t *testing.T) {
 	}
 
 	withGone := exexml.Installs{foreignInstall(t), filepath.Join(gone, "exe.xml")}
-	if st := installPlugin(withGone, "", l, false); !st.Foreign || st.Ours {
+	if st := testInstall(withGone, l, false); !st.Foreign || st.Ours {
 		t.Error("an installation without a Community folder counted")
-	}
-}
-
-// What an older plugin is told of its update: to quit MSFS while it
-// waits, to see the tray once refused, at the start or later, and
-// nothing once done.
-func TestPluginUpdate(t *testing.T) {
-	t.Parallel()
-
-	var p pluginUpdate
-
-	state := func() [2]bool { return [2]bool{p.updating.Load(), p.refused.Load()} }
-
-	p.start(plugin.Summary{Later: true})
-
-	if got := state(); got != [2]bool{true, false} {
-		t.Errorf("waiting: %v", got)
-	}
-
-	p.settle(true)
-
-	if got := state(); got != [2]bool{false, true} {
-		t.Errorf("refused later: %v", got)
-	}
-
-	p.settle(false)
-
-	if got := state(); got != [2]bool{false, false} {
-		t.Errorf("done: %v", got)
-	}
-
-	p.start(plugin.Summary{Refused: os.ErrPermission})
-
-	if got := state(); got != [2]bool{false, true} {
-		t.Errorf("refused at the start: %v", got)
 	}
 }
 
@@ -1700,7 +1267,7 @@ func TestRunRoutesForeign(t *testing.T) {
 		cancel()
 
 		rec := httptest.NewRecorder()
-		links.forms.srv.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(),
+		links.server.srv.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(),
 			http.MethodGet, "http://"+env.addr+"/route", nil))
 
 		if got := rec.Header().Get(routeserver.PluginHeader); got != tc.id ||
@@ -1903,5 +1470,31 @@ func TestBalloonSlot(t *testing.T) {
 
 	if slot.take() != nil {
 		t.Error("took it twice")
+	}
+}
+
+// A token that can't be read is told in the tray: the plugin MSFS runs
+// may refuse the new one until MSFS restarts.
+func TestTokenUnreadableTold(t *testing.T) {
+	t.Parallel()
+
+	installs, script := oldPlugin(t)
+
+	err := os.WriteFile(filepath.Join(communityOf(t, script), plugin.Name,
+		"skydemon-connect.json"), []byte(`{"version":`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	links := testLinks(t, nil)
+
+	newUpkeep(testEnv(installs, notRunning), links, testutil.Log(t))
+
+	if got := told(links.problems); got != tokenFailedText {
+		t.Errorf("told %q", got)
+	}
+
+	if len(tokenFailedText) >= tray.MaxBalloon {
+		t.Errorf("too long for a balloon: %d", len(tokenFailedText))
 	}
 }

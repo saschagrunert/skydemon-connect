@@ -3,9 +3,7 @@
 package win
 
 import (
-	"errors"
 	"fmt"
-	"os"
 	"syscall"
 	"unsafe"
 )
@@ -27,25 +25,6 @@ const (
 	sidAdministrators = "S-1-5-32-544"
 	sidSystem         = "S-1-5-18"
 )
-
-var errNoAttributes = errors.New("no file attributes")
-
-// IsReparsePoint reports whether the file or folder at path, itself, not
-// what it may point to, is a reparse point: a symbolic link, a junction
-// or a mount point, among others.
-func IsReparsePoint(path string) (bool, error) {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return false, err
-	}
-
-	data, ok := fi.Sys().(*syscall.Win32FileAttributeData)
-	if !ok {
-		return false, fmt.Errorf("%s: %w", path, errNoAttributes)
-	}
-
-	return data.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0, nil
-}
 
 // TrustedOwner reports whether the owner of the file or folder at path is
 // the Administrators group, SYSTEM or this process's user: no other user

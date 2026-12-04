@@ -21,25 +21,12 @@ var errNotLocal = errors.New("not a folder below")
 // FileBase is the name of p's file without its extension, as SkyDemon
 // names its aircraft's files, "<name> (<registration>)", e.g. "Cessna
 // 172S (D-EXXX)", with one space before the parenthesis: a name SkyDemon
-// keeps with a space at its end, as typed, makes two. What a Windows
-// file's name can't hold is "_"; it ends in the parenthesis, not in a dot
-// or space, which Windows would drop. A name Windows keeps for a device
-// before its first dot, e.g. CON.x, gets a "_" before it. The name and the
-// registration are clean and bounded already, see Parse.
+// keeps with a space at its end, as typed, makes two. It is as a Windows
+// file's name can hold it, see fileio.SafeName, and ends in the
+// parenthesis, which Windows keeps. The name and the registration are
+// clean and bounded already, see Parse.
 func (p *Profile) FileBase() string {
-	base := strings.Map(func(r rune) rune {
-		if r < ' ' || strings.ContainsRune(`<>:"/\|?*`, r) {
-			return '_'
-		}
-
-		return r
-	}, p.Name+" ("+p.Registration+")")
-
-	if device, _, _ := strings.Cut(base, "."); fileio.Reserved(strings.TrimRight(device, " ")) {
-		return "_" + base
-	}
-
-	return base
+	return fileio.SafeName(p.Name + " (" + p.Registration + ")")
 }
 
 // Save writes data into the folder rel below root, e.g.
@@ -72,25 +59,17 @@ func Save(root, rel, base string, data []byte) (string, error) {
 		return "", fmt.Errorf("save %s: %w", base+Ext, err)
 	}
 
-	for name := range fileio.Numbered(base, Ext) {
-		err := f.PlaceAt(filepath.Join(dir.Path(), name))
+	name, err := fileio.FirstFree(dir.Path(), fileio.Numbered(base, Ext),
+		func(path string) (bool, error) { return f.TryAt(path, nil) })
 
-		switch {
-		case errors.Is(err, fs.ErrExist):
-			continue
-		case err != nil:
-			return "", fmt.Errorf("save %s: %w", name, err)
-		}
-
-		return name, nil
+	switch {
+	case errors.Is(err, fileio.ErrNoFreeName):
+		return "", fmt.Errorf("%w for %s: delete old ones in %s", err, base, dir.Path())
+	case err != nil:
+		return "", fmt.Errorf("save %w", err)
 	}
 
-	return "", fmt.Errorf(
-		"%w for %s: delete old ones in %s",
-		fileio.ErrNoFreeName,
-		base,
-		dir.Path(),
-	)
+	return name, nil
 }
 
 // holdFolders makes the folders of rel, a local path, below root, the

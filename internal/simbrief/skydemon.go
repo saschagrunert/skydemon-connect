@@ -106,33 +106,25 @@ func save(
 
 	defer f.Remove()
 
-	for name := range fileio.Copies(base, ext) {
-		path := filepath.Join(dir, name)
+	name, err := fileio.FirstFree(dir, fileio.Copies(base, ext), func(path string) (bool, error) {
+		return writeAs(rec, f, path, before)
+	})
 
-		var written bool
-
-		written, err = writeAs(rec, f, path, before)
-		if err != nil {
-			return "", fmt.Errorf("save %s: %w", name, err)
-		}
-
-		if !written {
-			continue
-		}
-
-		if recordPath == "" {
-			return name, nil
-		}
-
-		err = rec.add(path, data).write(recordPath)
-		if err != nil {
-			return name, fmt.Errorf("%w: %w", ErrNotRecorded, err)
-		}
-
+	switch {
+	case errors.Is(err, fileio.ErrNoFreeName):
+		return "", fmt.Errorf("%w for %s in %s", err, base, dir)
+	case err != nil:
+		return "", fmt.Errorf("save %w", err)
+	case recordPath == "":
 		return name, nil
 	}
 
-	return "", fmt.Errorf("%w for %s in %s", fileio.ErrNoFreeName, base, dir)
+	err = rec.add(filepath.Join(dir, name), data).write(recordPath)
+	if err != nil {
+		return name, fmt.Errorf("%w: %w", ErrNotRecorded, err)
+	}
+
+	return name, nil
 }
 
 // writeAs puts f, the file written, at path, as rec tells what it holds,

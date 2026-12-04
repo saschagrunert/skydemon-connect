@@ -19,12 +19,12 @@ const (
 	cleanupTries = 60
 )
 
-// Outcome is what Recover or Started found and did, for the app to tell.
-type Outcome int
+// RecoverOutcome is what Recover found and did, for the app to tell.
+type RecoverOutcome int
 
 const (
 	// Nothing was to do, or to tell.
-	Nothing Outcome = iota
+	Nothing RecoverOutcome = iota
 	// Forgotten is a journal of other versions, whose files were put in
 	// by hand since: removed.
 	Forgotten
@@ -45,6 +45,15 @@ const (
 	Held
 	// StillHeld is Held, told before.
 	StillHeld
+)
+
+// StartOutcome is what Started found of an update, for the app to tell
+// once.
+type StartOutcome int
+
+const (
+	// NothingToTell is an update told before, or none.
+	NothingToTell StartOutcome = iota
 	// Updated is an update to this version that ran, not told yet.
 	Updated
 	// NotRun is an update whose new version didn't run, not told yet:
@@ -75,11 +84,15 @@ const (
 // that is a link, see guard. It returns the journal, what it did, and
 // why that went wrong, if it did; without a journal, an error that is
 // fs.ErrNotExist.
-func Recover(dir, self string, alive func(Owner) bool) (*Journal, Outcome, error) {
+func Recover(dir, self string, alive func(Owner) bool) (*Journal, RecoverOutcome, error) {
 	return recoverWith(dir, self, alive, guard(dir, osOps()))
 }
 
-func recoverWith(dir, self string, alive func(Owner) bool, fops ops) (*Journal, Outcome, error) {
+func recoverWith(
+	dir, self string,
+	alive func(Owner) bool,
+	fops ops,
+) (*Journal, RecoverOutcome, error) {
 	j, err := ReadJournal(dir)
 
 	switch {
@@ -150,7 +163,7 @@ func givesWay(
 // installingFor is what a start of version self does while j's update
 // is installed: Nothing for its new version, which confirms it, and
 // Installing for any other, which ends.
-func installingFor(j *Journal, self string) Outcome {
+func installingFor(j *Journal, self string) RecoverOutcome {
 	if self == j.To {
 		return Nothing
 	}
@@ -162,7 +175,7 @@ func installingFor(j *Journal, self string) Outcome {
 // of version self, see Recover. Of self, the old version, the install
 // was cut short, by a crash, or a copy of it still in memory found it:
 // it is tried again later.
-func unfinishedFor(dir, self string, j *Journal, fops ops) (*Journal, Outcome, error) {
+func unfinishedFor(dir, self string, j *Journal, fops ops) (*Journal, RecoverOutcome, error) {
 	switch self {
 	case j.From:
 		j.Retry, j.Cut = true, true
@@ -180,7 +193,7 @@ func unfinishedFor(dir, self string, j *Journal, fops ops) (*Journal, Outcome, e
 // put in by hand since, whose files stay: the journal is forgotten, and
 // only the old, new and discarded files of j's update, which aren't the
 // version's, are removed.
-func restoringFor(dir, self string, j *Journal, fops ops) (*Journal, Outcome, error) {
+func restoringFor(dir, self string, j *Journal, fops ops) (*Journal, RecoverOutcome, error) {
 	if self == j.From || self == j.To {
 		return restored(dir, self, j, fops)
 	}
@@ -201,7 +214,7 @@ func restoringFor(dir, self string, j *Journal, fops ops) (*Journal, Outcome, er
 // counted counts the start of version self, the new one of j's update,
 // pending or provisional, in dir, and restores it after maxStarts, or
 // once maxCleanEnds ended on an error of their own.
-func counted(dir, self string, j *Journal, fops ops) (*Journal, Outcome, error) {
+func counted(dir, self string, j *Journal, fops ops) (*Journal, RecoverOutcome, error) {
 	j.Starts++
 	if j.Starts > maxStarts || j.CleanEnds >= maxCleanEnds {
 		return restored(dir, self, j, fops)
@@ -237,7 +250,7 @@ func EndedCleanly(dir, self string) (bool, error) {
 }
 
 // forgotten removes j, of an update of other versions, from dir.
-func forgotten(dir string, j *Journal, fops ops) (*Journal, Outcome, error) {
+func forgotten(dir string, j *Journal, fops ops) (*Journal, RecoverOutcome, error) {
 	err := fops.remove(filepath.Join(dir, JournalName))
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
@@ -250,7 +263,7 @@ func forgotten(dir string, j *Journal, fops ops) (*Journal, Outcome, error) {
 // tells what came of it: the old files back, but for some held, which
 // is told once; a copy of another version that put the old exe back
 // hands over to it.
-func restored(dir, self string, j *Journal, fops ops) (*Journal, Outcome, error) {
+func restored(dir, self string, j *Journal, fops ops) (*Journal, RecoverOutcome, error) {
 	err := restore(dir, j, fops)
 
 	switch {
@@ -308,15 +321,15 @@ func ConfirmFinish(dir, self string) (*Journal, error) {
 // Started confirms the update to self, as the app of version self got
 // as far as its tray, and returns the journal and what to tell of it,
 // once, which the journal then notes: Updated, NotRun or NotSwapped, as
-// of self or of the version it came from, or Nothing.
-func Started(dir, self string) (*Journal, Outcome, error) {
+// of self or of the version it came from, or NothingToTell.
+func Started(dir, self string) (*Journal, StartOutcome, error) {
 	j, _, err := confirm(dir, self)
 	if err != nil {
-		return nil, Nothing, err
+		return nil, NothingToTell, err
 	}
 
 	out := j.outcome(self)
-	if out != Nothing {
+	if out != NothingToTell {
 		j.Told = true
 		err = WriteJournal(dir, j)
 	}

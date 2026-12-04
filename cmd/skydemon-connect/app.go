@@ -346,7 +346,7 @@ func linksOf(
 	var ended atomic.Bool
 
 	links := routeLinks{
-		forms: newForms(airportsFile(), l),
+		server: newServerLink(newAirportStore(airportsFile(), l), l),
 		msfsClosed: func() bool {
 			return ended.Load() || (src.msfsExited != nil && src.msfsExited())
 		},
@@ -548,7 +548,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	liveOutputs(settings, outs, udp, src.trafficOn, f)
 
 	stop, endSession := endOf(cancel, requestQuit, ending, &routes, &wg, outs, l,
-		links.forms.close, imports.close)
+		links.server.close, imports.close)
 
 	return &running{
 		feed:         f,
@@ -556,10 +556,10 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		stop:         stop,
 		endSession:   endSession,
 		destinations: destinationsOf(outs, f, c),
-		vatsim:       links.forms.forTray(vatsimTray(), c.noRoute),
-		simbrief:     links.forms.forTray(simbriefTray(), c.noRoute),
-		msfsPlan:     links.forms.planForTray(msfsPlansDir, c.noRoute),
-		routeStatus:  routeStatus(links.forms, links.gtn, links.problems),
+		vatsim:       links.server.forTray(vatsimTray(), c.noRoute),
+		simbrief:     links.server.forTray(simbriefTray(), c.noRoute),
+		msfsPlan:     links.server.planForTray(msfsPlansDir, c.noRoute),
+		routeStatus:  routeStatus(links.server, links.gtn, links.problems),
 		saved:        links.saved.take,
 
 		importSimBrief:  imports.start,
@@ -773,7 +773,7 @@ func startRoutes(
 			w.SetAirports(a)
 		}
 
-		links.forms.setAirports(a)
+		links.server.airports.set(a)
 	})
 	src.fixes, src.fixesEnded = sendFixes(ctx, work, links.fixes)
 

@@ -1,6 +1,7 @@
 package fileio
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -85,5 +86,84 @@ func TestWriteMkdir(t *testing.T) {
 	err = WriteMkdir(filepath.Join(path, "g.txt"), []byte("x"))
 	if err == nil {
 		t.Error("under a file: no error")
+	}
+}
+
+// errTry is a try's of FirstFree that fails.
+var errTry = errors.New("broken")
+
+// FirstFree takes the first name try takes, and says why none was, or
+// which name try failed at.
+func TestFirstFree(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	names := slices.Values([]string{"a", "b", "c"})
+
+	var tried []string
+
+	name, err := FirstFree(dir, names, func(path string) (bool, error) {
+		tried = append(tried, path)
+
+		return filepath.Base(path) == "b", nil
+	})
+	if err != nil || name != "b" ||
+		!slices.Equal(tried, []string{filepath.Join(dir, "a"), filepath.Join(dir, "b")}) {
+		t.Errorf("%q, %v, tried %q", name, err, tried)
+	}
+
+	_, err = FirstFree(dir, names, func(string) (bool, error) { return false, nil })
+	if !errors.Is(err, ErrNoFreeName) {
+		t.Errorf("none free: %v", err)
+	}
+
+	_, err = FirstFree(dir, names, func(string) (bool, error) { return false, errTry })
+	if !errors.Is(err, errTry) || err.Error() != "a: broken" {
+		t.Errorf("failed: %v", err)
+	}
+}
+
+// TryAt puts the file at a free name, and over a taken one only reports
+// what same says of it, leaving it as it is.
+func TestTryAt(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	taken := filepath.Join(dir, "taken")
+
+	err := os.WriteFile(taken, []byte("other"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f, err := NewTemp(filepath.Join(dir, "free"), []byte("data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer f.Remove()
+
+	for _, same := range []func(string) bool{nil, func(string) bool { return false }} {
+		took, err := f.TryAt(taken, same)
+		if took || err != nil {
+			t.Errorf("taken: %v, %v", took, err)
+		}
+	}
+
+	took, err := f.TryAt(taken, func(string) bool { return true })
+	if !took || err != nil {
+		t.Errorf("the same: %v, %v", took, err)
+	}
+
+	took, err = f.TryAt(filepath.Join(dir, "free"), nil)
+	if !took || err != nil {
+		t.Errorf("free: %v, %v", took, err)
+	}
+
+	b, _ := os.ReadFile(taken)
+	c, _ := os.ReadFile(filepath.Join(dir, "free"))
+
+	if string(b) != "other" || string(c) != "data" {
+		t.Errorf("taken %q, free %q", b, c)
 	}
 }

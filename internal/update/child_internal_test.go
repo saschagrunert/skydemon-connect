@@ -58,7 +58,7 @@ func (c *watchedChild) Kill() error {
 	return nil
 }
 
-// AwaitConfirm returns once the new version confirmed the update, or ended
+// awaitConfirm returns once the new version confirmed the update, or ended
 // without, and ends one that doesn't confirm within confirmWait, unless
 // it confirmed just then.
 func TestAwaitConfirm(t *testing.T) {
@@ -111,7 +111,7 @@ func TestAwaitConfirm(t *testing.T) {
 
 			synctest.Wait()
 
-			err = AwaitConfirm(dir, c, "v1.1.0")
+			err = awaitConfirm(dir, c, "v1.1.0")
 			if !errors.Is(err, tc.want) || c.killed != tc.killed {
 				t.Errorf("%s: %v, killed %v", tc.name, err, c.killed)
 			}
@@ -119,7 +119,7 @@ func TestAwaitConfirm(t *testing.T) {
 	}
 }
 
-// RestoreRetrying tries again while a file is held, e.g. by the new
+// restoreRetrying tries again while a file is held, e.g. by the new
 // version as it ends, and gives up after restoreTries, leaving the
 // journal Restoring for the next start.
 func TestRestoreRetrying(t *testing.T) {

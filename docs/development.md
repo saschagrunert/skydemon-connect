@@ -38,9 +38,10 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
 - `internal/feed`: sends the newest position to the outputs, and tells
   its status.
-- `internal/fetch`: the HTTP client and GET the web clients share.
-- `internal/fileio`: writes files whole or not at all, and reads them up
-  to a size.
+- `internal/fetch`: the HTTP client and GET the web clients share,
+  GitHub's too.
+- `internal/fileio`: writes files whole or not at all, under the first
+  free name and one Windows can hold, and reads them up to a size.
 - `internal/flightplan`: reads and writes SkyDemon's `.flightplan`
   files, and knows SkyDemon's Aircraft and Waypoints folders beside
   Routes.
@@ -53,18 +54,20 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/icon`: draws the tray icon.
 - `internal/ident`: makes the names and idents of points alike.
 - `internal/logfile`: the log files, kept aside, of a process's own, or
-  of a crash.
+  of a crash, closed and opened again around an update, and where a
+  panic's stack goes.
 - `internal/nmea`: NMEA 0183 sentences, for `-com`.
 - `internal/openaip`: names the route's points from openAIP.
 - `internal/places`: the places near a position, from the file built
   from GeoNames.
 - `internal/pln`: writes the route as an MSFS `.pln` flight plan.
 - `internal/plugin`: installs the MSFS plugin into the Community
-  folders, and holds its sources.
+  folders, keeps it current over a run, an update waiting for MSFS to
+  close, and holds its sources.
 - `internal/position`: the aircraft state from the sim to the outputs.
 - `internal/report`: logs errors that repeat once.
-- `internal/route`: the route as the plugins take it, and the cap on
-  the countries the namers fetch for one.
+- `internal/route`: the route as the plugins take it, SkyDemon's types
+  of its points, and the cap on the countries the namers fetch for one.
 - `internal/routeserver`: serves the newest route to the plugins and
   the EFB app, on this PC only.
 - `internal/serial`: opens a COM port for NMEA.
@@ -88,7 +91,8 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/tray`: the tray icon and menu; its logic is portable, its
   Win32 calls behind an interface.
 - `internal/update`: checks, downloads and stages updates, swaps them
-  in, and waits for the new version to confirm that it runs.
+  in over the copy that runs, starts the new version and waits for it to
+  confirm that it runs, putting the old files back otherwise.
 - `internal/userwaypoints`: names the pilot's user waypoints from
   SkyDemon's GPX files.
 - `internal/win`: the Windows helpers: boxes, the hidden windows, the

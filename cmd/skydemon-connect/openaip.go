@@ -234,11 +234,11 @@ func (n *liveOpenAIP) current() *openaip.Namer {
 	return n.namer
 }
 
-// airportsOf are the sim's airports the forms keep, nil without.
-func airportsOf(v *forms) func() []position.Airport {
-	if v == nil {
+// airportsOf are the sim's airports s keeps, nil without.
+func airportsOf(s *airportStore) func() []position.Airport {
+	if s == nil {
 		return nil
 	}
 
-	return v.currentAirports
+	return s.current
 }

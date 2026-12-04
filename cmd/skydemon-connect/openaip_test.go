@@ -192,10 +192,10 @@ func TestAirportsOf(t *testing.T) {
 		t.Error("airports without a form")
 	}
 
-	v := newForms("", testutil.Log(t))
-	v.setAirports([]position.Airport{{Ident: "EDDP", Lat: 51.4, Lon: 12.2}})
+	v := testLink(testutil.Log(t))
+	v.airports.set([]position.Airport{{Ident: "EDDP", Lat: 51.4, Lon: 12.2}})
 
-	if a := airportsOf(v)(); len(a) != 1 || a[0].Ident != "EDDP" {
+	if a := airportsOf(v.airports)(); len(a) != 1 || a[0].Ident != "EDDP" {
 		t.Errorf("airports %+v", a)
 	}
 }

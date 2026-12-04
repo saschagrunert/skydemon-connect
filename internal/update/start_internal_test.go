@@ -116,9 +116,9 @@ func TestRecoverProvisional(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	j, did, err = Started(dir, "v1.1.0")
-	if err != nil || did != Updated || j.State != Confirmed || !j.Told {
-		t.Errorf("started: %+v %v %v", j, did, err)
+	j, told, err := Started(dir, "v1.1.0")
+	if err != nil || told != Updated || j.State != Confirmed || !j.Told {
+		t.Errorf("started: %+v %v %v", j, told, err)
 	}
 }
 
@@ -130,7 +130,7 @@ func TestStarted(t *testing.T) {
 	for _, tc := range []struct {
 		journal Journal
 		self    string
-		want    Outcome
+		want    StartOutcome
 	}{
 		{Journal{From: "v1.0.0", To: "v1.1.0", State: Pending}, "v1.1.0", Updated},
 		{Journal{From: "v1.0.0", To: "v1.1.0", State: Confirmed}, "v1.1.0", Updated},
@@ -138,9 +138,9 @@ func TestStarted(t *testing.T) {
 		{Journal{From: "v1.0.0", To: "v1.1.0", State: Failed}, "v1.0.0", NotRun},
 		{Journal{From: "v1.0.0", To: "v1.1.0", State: Failed}, "v1.1.0", NotRun},
 		{Journal{From: "v1.0.0", To: "v1.1.0", State: Failed, Retry: true}, "v1.0.0", NotSwapped},
-		{Journal{From: "v1.0.0", To: "v1.1.0", State: Failed}, "v0.9.0", Nothing},
-		{Journal{From: "v1.0.0", To: "v1.1.0", State: Pending}, "v1.0.0", Nothing},
-		{Journal{From: "v1.0.0", To: "v1.1.0", State: Confirmed, Told: true}, "v1.1.0", Nothing},
+		{Journal{From: "v1.0.0", To: "v1.1.0", State: Failed}, "v0.9.0", NothingToTell},
+		{Journal{From: "v1.0.0", To: "v1.1.0", State: Pending}, "v1.0.0", NothingToTell},
+		{Journal{From: "v1.0.0", To: "v1.1.0", State: Confirmed, Told: true}, "v1.1.0", NothingToTell},
 	} {
 		dir := t.TempDir()
 
@@ -155,13 +155,13 @@ func TestStarted(t *testing.T) {
 		}
 
 		_, again, err := Started(dir, tc.self)
-		if err != nil || again != Nothing {
+		if err != nil || again != NothingToTell {
 			t.Errorf("%+v of %s: told twice: %v %v", tc.journal, tc.self, again, err)
 		}
 	}
 
 	_, did, err := Started(t.TempDir(), "v1.0.0")
-	if !errors.Is(err, fs.ErrNotExist) || did != Nothing {
+	if !errors.Is(err, fs.ErrNotExist) || did != NothingToTell {
 		t.Errorf("none: %v %v", did, err)
 	}
 }
@@ -657,9 +657,9 @@ func TestRecoverCutShort(t *testing.T) {
 		t.Errorf("skipped after an hour: %s", v)
 	}
 
-	_, did, err = Started(dir, "v1.0.0")
-	if err != nil || did != CutShort {
-		t.Errorf("told %v %v", did, err)
+	_, told, err := Started(dir, "v1.0.0")
+	if err != nil || told != CutShort {
+		t.Errorf("told %v %v", told, err)
 	}
 }
 
@@ -708,7 +708,7 @@ func TestCleanEndsRollBack(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var did Outcome
+	var did RecoverOutcome
 
 	for start := 1; start <= 10 && Unfinished(dir); start++ {
 		_, did, err = Recover(dir, "v1.1.0", nil)

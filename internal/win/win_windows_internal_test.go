@@ -220,10 +220,10 @@ func TestKnownFolders(t *testing.T) {
 	}
 }
 
-// A junction is a reparse point, its folder and the folder of this user's
-// it points to aren't; both are this user's, or the administrators' when
-// the test runs elevated, as on CI.
-func TestReparsePointAndOwner(t *testing.T) {
+// A junction, its folder and the folder of this user's it points to are
+// this user's, or the administrators' when the test runs elevated, as on
+// CI.
+func TestOwner(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -242,26 +242,14 @@ func TestReparsePointAndOwner(t *testing.T) {
 		t.Skipf("junctions can't be made: %v: %s", err, out)
 	}
 
-	for path, want := range map[string]bool{dir: false, target: false, link: true} {
-		got, err := IsReparsePoint(path)
-		if err != nil || got != want {
-			t.Errorf("%s: reparse point %v, %v; want %v", path, got, err, want)
-		}
-
+	for _, path := range []string{dir, target, link} {
 		trusted, err := TrustedOwner(path)
 		if err != nil || !trusted {
 			t.Errorf("%s: trusted %v, %v", path, trusted, err)
 		}
 	}
 
-	missing := filepath.Join(dir, "Missing")
-
-	_, err = IsReparsePoint(missing)
-	if err == nil {
-		t.Error("a reparse point missing: no error")
-	}
-
-	_, err = TrustedOwner(missing)
+	_, err = TrustedOwner(filepath.Join(dir, "Missing"))
 	if err == nil {
 		t.Error("the owner of none: no error")
 	}
@@ -291,11 +279,6 @@ func TestOwnerOfNoPath(t *testing.T) {
 	trusted, err := TrustedOwner(bad)
 	if err == nil || trusted {
 		t.Errorf("trusted %v, %v", trusted, err)
-	}
-
-	link, err := IsReparsePoint(bad)
-	if err == nil || link {
-		t.Errorf("reparse point %v, %v", link, err)
 	}
 }
 

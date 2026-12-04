@@ -24,7 +24,7 @@ func TestSaveMSFSPlan(t *testing.T) {
 	t.Parallel()
 
 	l, logs := testutil.Logger()
-	v := newForms("", l)
+	v := testLink(l)
 	plans := filepath.Join(t.TempDir(), "SkyDemonConnect", "Flight plans")
 	dir := func() (string, error) { return plans, nil }
 
@@ -54,7 +54,7 @@ func TestSaveMSFSPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	v.setAirports([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
+	v.airports.set([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
 
 	want := "Saved Padova - TrevisoS.Angelo.pln in " + plans + ": load it in MSFS's World Map."
 	noAirports := " Its aerodromes are user waypoints until MSFS gives its airports: " +
@@ -70,7 +70,7 @@ func TestSaveMSFSPlan(t *testing.T) {
 		world = append(world, position.Airport{Ident: "FAR", Lat: -80, Lon: 0})
 	}
 
-	v.setAirports(world)
+	v.airports.set(world)
 
 	if got, folder, isErr := v.saveMSFSPlan(dir); got != want || folder != plans || isErr {
 		t.Errorf("saved: %q in %q", got, folder)
@@ -124,7 +124,7 @@ func TestSaveMSFSPlan(t *testing.T) {
 	}
 
 	// Without SkyDemon's folder, the routes never come.
-	none := newForms("", l)
+	none := testLink(l)
 	none.noServer()
 
 	if got, _, isErr := none.saveMSFSPlan(dir); got != "No flight plan for MSFS: "+
@@ -140,7 +140,7 @@ func TestMSFSPlanForTray(t *testing.T) {
 	t.Parallel()
 
 	l := testutil.Log(t)
-	v := newForms("", l)
+	v := testLink(l)
 	told := make(chan string, 1)
 	report := func(text string, _ bool) { told <- text }
 	saved := func(text, folder string) { told <- folder + ": " + text }
@@ -189,7 +189,7 @@ func TestSaveMSFSPlanBlocked(t *testing.T) {
 	t.Parallel()
 
 	l := testutil.Log(t)
-	v := newForms("", l)
+	v := testLink(l)
 
 	if v.docs == nil {
 		t.Fatal("no Documents folder to tell")

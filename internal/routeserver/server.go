@@ -318,16 +318,6 @@ func New(cfg *Config) *Server {
 	return s
 }
 
-// RunOn serves on addr until ctx is done, see Listen and Serve.
-func (s *Server) RunOn(ctx context.Context, addr string) error {
-	listener, err := Listen(ctx, addr)
-	if err != nil {
-		return err
-	}
-
-	return s.Serve(ctx, listener)
-}
-
 // Listen listens on addr for Serve. On Windows, a listener on 127.0.0.1
 // keeps other users' programs from listening there too, also with
 // SO_REUSEADDR; SO_EXCLUSIVEADDRUSE, which would keep the port from this
@@ -523,7 +513,7 @@ func (s *Server) serveOff(w http.ResponseWriter, query url.Values) {
 	notFound(w, RoutesOffReason)
 }
 
-// httpServer is the server RunOn serves with. net/http's own errors,
+// httpServer is the server Serve serves with. net/http's own errors,
 // e.g. a handler's panic or a failed accept, whose lines start with
 // "http: ", go to the log: the GUI build has no stderr, where they would
 // go else.

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // isCode reports whether s is of capitals and digits only, at most n.
@@ -52,7 +53,8 @@ func FuzzDecodeOFP(f *testing.F) {
 		}
 
 		for i, pt := range p.Points {
-			known := pt.Type == typeAerodrome || pt.Type == typeRadioAid || pt.Type == typeUnknown
+			known := pt.Type == route.TypeAerodrome || pt.Type == route.TypeRadioAid ||
+				pt.Type == route.TypeUnknown
 			if math.Abs(pt.Lat) > maxLat || math.Abs(pt.Lon) > maxLon ||
 				!isCode(pt.Ident, maxCode) || !known {
 				t.Errorf("point %d: %+v", i, pt)

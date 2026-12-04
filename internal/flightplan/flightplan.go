@@ -840,7 +840,7 @@ func point(pos, typ string) (Point, error) {
 
 	return Point{
 		Lat: lat, Lon: lon, LevelFt: 0, FlightLevel: false, LevelAtEnd: false,
-		Aerodrome: strings.EqualFold(typ, "Aerodrome"),
+		Aerodrome: route.IsType(typ, route.TypeAerodrome),
 		Type:      typ,
 	}, nil
 }

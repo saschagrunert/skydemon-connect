@@ -21,3 +21,32 @@ func Reserved(name string) bool {
 	return ok && ((len(n) == 1 && n[0] >= '1' && n[0] <= '9') ||
 		n == "¹" || n == "²" || n == "³")
 }
+
+// badRunes can't be in a Windows file's name, nor can a control
+// character.
+const badRunes = `<>:"/\|?*`
+
+// SafeName is name as a Windows file's name can hold it: a control
+// character, DEL, which is one too and shows as nothing, or one of
+// badRunes, as "_"; without the spaces at its start, nor the dots and
+// spaces Windows drops at its end; with a "_" before a name Windows keeps
+// for a device before its first dot, e.g. CON.x, see Reserved. It may be
+// "", for a caller to name.
+func SafeName(name string) string {
+	safe := strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f || strings.ContainsRune(badRunes, r) {
+			return '_'
+		}
+
+		return r
+	}, name)
+
+	safe = strings.TrimRight(strings.TrimSpace(safe), ". ")
+
+	device, _, _ := strings.Cut(safe, ".")
+	if safe != "" && Reserved(strings.TrimRight(device, " ")) {
+		return "_" + safe
+	}
+
+	return safe
+}
