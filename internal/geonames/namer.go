@@ -468,4 +468,4 @@ func (n *Namer) countriesAt(lat, lon float64) []string {
 }
 
 // isTown reports whether SkyDemon has pt on a town.
-func isTown(pt route.Point) bool { return strings.EqualFold(pt.Type, "Town") }
+func isTown(pt route.Point) bool { return pt.Is(route.TypeTown) }

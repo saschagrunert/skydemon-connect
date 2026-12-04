@@ -2,9 +2,9 @@
 // GitHub for the latest release, or the latest build of main, downloads
 // its zip, checks it against the release's SHA256SUMS, signed with the
 // app's key, and extracts it next to the exe, for the app to swap in
-// while MSFS isn't running. See Updater and Swap; StartChild starts the
-// new version, AwaitConfirm waits for it to confirm that it runs, and
-// RestoreRetrying puts the old files back if it doesn't.
+// while MSFS isn't running. See Updater, and Installer, which swaps it in,
+// starts the new version, see StartChild, waits for it to confirm that it
+// runs, and puts the old files back if it doesn't.
 package update
 
 import (

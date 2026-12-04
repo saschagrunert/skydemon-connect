@@ -5,7 +5,6 @@ import (
 	"log"
 	"sync"
 
-	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
@@ -55,10 +54,11 @@ func (f *trayForm) justText() string {
 // beingText says that the form is being opened.
 func (f *trayForm) beingText() string { return f.name + " is being opened in the browser." }
 
-// forms are VATSIM's flight plan form and SimBrief's dispatch page for the
-// newest route, for the tray and the EFB app: the route server's once it
-// runs, with the sim's airports, kept in a file, see airportStore.
-type forms struct {
+// serverLink is the link to the route server, which comes later, if at
+// all, for the tray's VATSIM flight plan form and SimBrief dispatch page
+// for the newest route, its plan for MSFS and its status, and the server's
+// airports: the sim's, kept in a file, see airportStore.
+type serverLink struct {
 	log *log.Logger
 	// open opens a URL in the browser: openBrowser, or a test's.
 	open func(string) error
@@ -77,74 +77,67 @@ type forms struct {
 	failed bool
 }
 
-// newForms returns the forms, with the airports kept in cache.
-func newForms(cache string, l *log.Logger) *forms {
-	return &forms{
-		log: l, open: openBrowser, docs: documentsDir, airports: newAirportStore(cache, l),
-	}
+// newServerLink returns the link to the route server, which gets
+// airports.
+func newServerLink(airports *airportStore, l *log.Logger) *serverLink {
+	return &serverLink{log: l, open: openBrowser, docs: documentsDir, airports: airports}
 }
 
 // configure has the route server of cfg open the forms through f, see
 // setServer.
-func (f *forms) configure(cfg *routeserver.Config) {
-	cfg.Airports, cfg.KnownAirports, cfg.Open = f.currentAirports, f.airports.known, f.open
+func (link *serverLink) configure(cfg *routeserver.Config) {
+	cfg.Airports, cfg.KnownAirports, cfg.Open = link.airports.current, link.airports.known, link.open
 }
 
 // setServer hands over the route server, configured, before it serves.
-func (f *forms) setServer(s *routeserver.Server) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+func (link *serverLink) setServer(s *routeserver.Server) {
+	link.mu.Lock()
+	defer link.mu.Unlock()
 
-	f.srv = s
+	link.srv = s
 }
 
 // current is the route server, nil before it runs.
-func (f *forms) current() *routeserver.Server {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+func (link *serverLink) current() *routeserver.Server {
+	link.mu.Lock()
+	defer link.mu.Unlock()
 
-	return f.srv
+	return link.srv
 }
 
 // noServer notes that the route server won't run.
-func (f *forms) noServer() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+func (link *serverLink) noServer() {
+	link.mu.Lock()
+	defer link.mu.Unlock()
 
-	f.failed = true
+	link.failed = true
 }
 
-// setAirports hands over the sim's airports, see airportStore.set.
-func (f *forms) setAirports(a []position.Airport) { f.airports.set(a) }
-
-// currentAirports are the sim's, else, at the desk, the ones kept.
-func (f *forms) currentAirports() []position.Airport { return f.airports.current() }
-
 // forTray is file of form for the tray, nil when off, with -no-route.
-func (f *forms) forTray(form trayForm, off bool) func(func(string, bool)) {
+func (link *serverLink) forTray(form trayForm, off bool) func(func(string, bool)) {
 	if off {
 		return nil
 	}
 
 	return func(report func(string, bool)) {
-		f.work.run(func() (string, bool) { return f.fileNow(&form) }, report)
+		link.work.run(func() (string, bool) { return link.fileNow(&form) }, report)
 	}
 }
 
 // close lets no more forms be opened, nor plans saved, and returns once
 // those being opened or saved are.
-func (f *forms) close() { f.work.close() }
+func (link *serverLink) close() { link.work.close() }
 
-// server is the route server, nil before it runs, and else what to tell,
+// ready is the route server, nil before it runs, and else what to tell,
 // a reason after noPlan, with whether it is an error.
-func (f *forms) server(noPlan string) (*routeserver.Server, string, bool) {
-	f.mu.Lock()
-	srv, failed := f.srv, f.failed
-	f.mu.Unlock()
+func (link *serverLink) ready(noPlan string) (*routeserver.Server, string, bool) {
+	link.mu.Lock()
+	srv, failed := link.srv, link.failed
+	link.mu.Unlock()
 
 	switch {
 	case srv == nil && failed:
-		f.log.Printf("route: %s%v", noPlan, errFormsNoRoutes)
+		link.log.Printf("route: %s%v", noPlan, errFormsNoRoutes)
 
 		return nil, noPlan + win.FullStop(errFormsNoRoutes), true
 	case srv == nil:
@@ -157,8 +150,8 @@ func (f *forms) server(noPlan string) (*routeserver.Server, string, bool) {
 
 // fileNow opens form, and returns what to tell when it didn't open, and
 // whether that is an error, rather than its being opened already.
-func (f *forms) fileNow(form *trayForm) (string, bool) {
-	srv, text, isErr := f.server(form.noPlan)
+func (link *serverLink) fileNow(form *trayForm) (string, bool) {
+	srv, text, isErr := link.ready(form.noPlan)
 	if srv == nil {
 		return text, isErr
 	}
@@ -176,7 +169,7 @@ func (f *forms) fileNow(form *trayForm) (string, bool) {
 		// The route server logged why.
 		return form.failedText(), true
 	default:
-		f.log.Printf("route: %s%v", form.noPlan, err)
+		link.log.Printf("route: %s%v", form.noPlan, err)
 
 		return form.noPlan + win.FullStop(err), true
 	}

@@ -66,13 +66,13 @@ const (
 // Unknown.
 func kindOf(typ string) kind {
 	switch {
-	case strings.EqualFold(typ, "Aerodrome"):
+	case route.IsType(typ, route.TypeAerodrome):
 		return kindAerodrome
-	case strings.EqualFold(typ, "RadioAid"):
+	case route.IsType(typ, route.TypeRadioAid):
 		return kindRadioAid
-	case strings.EqualFold(typ, "ReportingPoint"):
+	case route.IsType(typ, route.TypeReporting):
 		return kindReporting
-	case strings.EqualFold(typ, "Town"), strings.EqualFold(typ, "UserWaypoint"):
+	case route.IsOwnType(typ):
 		return kindOwn
 	default:
 		return kindUnknown

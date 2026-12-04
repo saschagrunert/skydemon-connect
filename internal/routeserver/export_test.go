@@ -1,6 +1,7 @@
 package routeserver
 
 import (
+	"context"
 	"io/fs"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 // ErrTooBig is a file too large for a route.
 var ErrTooBig = errTooBig
 
-// SetWriteTimeout sets the write timeout RunOn serves with, for a test to
+// SetWriteTimeout sets the write timeout Serve serves with, for a test to
 // pass it quickly.
 func SetWriteTimeout(s *Server, d time.Duration) { s.writeTimeout = d }
 
@@ -63,4 +64,14 @@ func (s *Server) VATSIM(now time.Time) (string, error) {
 	}
 
 	return formVATSIM.of(route, s.airportsNow(), now)
+}
+
+// RunOn serves on addr until ctx is done, see Listen and Serve.
+func (s *Server) RunOn(ctx context.Context, addr string) error {
+	listener, err := Listen(ctx, addr)
+	if err != nil {
+		return err
+	}
+
+	return s.Serve(ctx, listener)
 }

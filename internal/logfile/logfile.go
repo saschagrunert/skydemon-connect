@@ -196,7 +196,7 @@ func Ownf(dirs []string, format string, args ...any) bool {
 }
 
 // appendFirst opens Name in the first of dirs it can, to append to, and
-// returns a logger to it and how to close it, see AppendFile: for
+// returns a logger to it and how to close it, see File: for
 // -finish-update, which adds to the log of the copy that started it.
 // Without any, its logger discards.
 func appendFirst(dirs ...string) (*log.Logger, func()) {
@@ -227,35 +227,83 @@ func AppendIn(path string, dirs ...string) (*log.Logger, func()) {
 	return appendFirst(dirs...)
 }
 
-// AppendFile opens the log at path, to append to, and returns a
-// logger to it and how to close it: for a copy that closed its log, and
-// adds to it again, whichever it was, e.g. its own as the main one was
-// busy. Without it, or path "", its logger discards.
-func AppendFile(path string) (*log.Logger, func()) {
-	if path == "" {
-		return New(nil), func() {}
-	}
+// appended is a logger to f, opened to append to, and how to close it,
+// see File.
+func appended(f *os.File) (*log.Logger, func()) {
+	file := Attach(f)
 
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, Mode)
-	if err != nil {
-		return New(nil), func() {}
-	}
-
-	return appended(f)
+	return file.Logger(), file.Close
 }
 
-// appended is a logger to f, opened to append to, which a panic's stack
-// goes to as well, and how to close it, which ends it with ByeLine and
-// lets go of every handle of it, so that the next start can move it
-// aside.
-func appended(f *os.File) (*log.Logger, func()) {
-	l := New(f)
-	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+// File is a log a panic's stack goes to as well: the GUI subsystem has no
+// standard error to print it to. Close ends it with ByeLine and lets go
+// of every handle of it, so that the next start, or an update's new
+// version, can move it aside; Reopen opens it again to append to, for
+// the same logger.
+type File struct {
+	l    *log.Logger
+	f    *os.File
+	path string
+}
 
-	return l, func() {
-		l.Print(ByeLine)
-		CloseFile(f)
+// Attach is the File of f, opened to write to; nil for none, whose logger
+// discards.
+func Attach(f *os.File) *File {
+	file := &File{l: New(f), f: f, path: ""}
+	if f != nil {
+		file.path = f.Name()
+		CrashTo(f)
 	}
+
+	return file
+}
+
+// Logger is the logger to the log.
+func (lf *File) Logger() *log.Logger { return lf.l }
+
+// Path is the log's, "" for none.
+func (lf *File) Path() string { return lf.path }
+
+// Close ends the log with ByeLine, which tells the next start that this
+// one ended as it should, and lets go of it, once until Reopen.
+func (lf *File) Close() {
+	if lf.f == nil {
+		return
+	}
+
+	lf.l.Print(ByeLine)
+	CloseFile(lf.f)
+
+	lf.f = nil
+}
+
+// Reopen opens the log Close closed again, to append to, for the same
+// logger. Should that fail, the logger's lines are lost.
+func (lf *File) Reopen() {
+	if lf.f != nil || lf.path == "" {
+		return
+	}
+
+	f, err := os.OpenFile(lf.path, os.O_APPEND|os.O_WRONLY, Mode)
+	if err != nil {
+		return
+	}
+
+	lf.f = f
+	lf.l.SetOutput(f)
+	CrashTo(f)
+}
+
+// CrashTo sends a panic's stack, or a fatal error's, to f, nil for none,
+// see debug.SetCrashOutput: the one place the app sets it.
+func CrashTo(f *os.File) {
+	if f == nil {
+		_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
+
+		return
+	}
+
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 }
 
 // CloseFile closes f, the log, and the handle of it the runtime keeps
@@ -263,7 +311,8 @@ func appended(f *os.File) (*log.Logger, func()) {
 // start move the log aside while this process still runs, e.g. as the
 // old copy waits for the new one.
 func CloseFile(f *os.File) {
-	_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
+	CrashTo(nil)
+
 	_ = f.Close()
 }
 

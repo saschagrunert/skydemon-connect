@@ -342,7 +342,9 @@ func TestUpdaterBackoff(t *testing.T) {
 				2 * time.Hour, 4 * time.Hour, Every,
 			},
 		},
-		"rate limit": {&RateLimitError{Wait: 50 * time.Minute}, []time.Duration{50 * time.Minute}},
+		"rate limit": {
+			&RateLimitError{Wait: 50 * time.Minute}, []time.Duration{50 * time.Minute},
+		},
 		"short limit": {
 			&RateLimitError{Wait: time.Minute}, []time.Duration{minBackoff},
 		},

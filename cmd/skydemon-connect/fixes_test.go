@@ -253,7 +253,9 @@ func TestStartRoutesFixes(t *testing.T) {
 	var work sync.WaitGroup
 
 	src := &input{routes: func(context.Context, *config, routeLinks, *log.Logger) {}}
-	links := &routeLinks{forms: newForms("", l), fixes: simfixes.NewStore("", l)}
+	links := &routeLinks{
+		server: testLink(l), fixes: simfixes.NewStore("", l),
+	}
 
 	startRoutes(ctx, &work, flags(t), src, links, l)
 

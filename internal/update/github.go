@@ -394,18 +394,18 @@ func (c *Client) Fetch(ctx context.Context, a Asset, limit int64) ([]byte, error
 
 // get is the body of u, of limit bytes at most, asked for as accept.
 func (c *Client) get(ctx context.Context, u string, limit int64, accept string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, http.NoBody)
+	resp, err := fetch.Get(ctx, c.http, u, c.userAgent, map[string]string{
+		"Accept": accept, "X-Github-Api-Version": "2022-11-28",
+	})
 	if err != nil {
-		return nil, fmt.Errorf("request: %w", err)
-	}
+		// As net/http says it, e.g. Get "<URL>": ..., without fetch's
+		// prefix; a URL that can't be parsed stays fetch's request error.
+		urlErr, ok := errors.AsType[*url.Error](err)
+		if ok && urlErr.Op != "parse" {
+			return nil, fmt.Errorf("GitHub: %w", urlErr)
+		}
 
-	req.Header.Set("Accept", accept)
-	req.Header.Set("User-Agent", c.userAgent)
-	req.Header.Set("X-Github-Api-Version", "2022-11-28")
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("GitHub: %w", err)
+		return nil, err
 	}
 
 	defer func() { _ = resp.Body.Close() }()

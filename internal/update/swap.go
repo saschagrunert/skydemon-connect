@@ -28,7 +28,7 @@ const JournalName = "SkyDemonConnect-update.json"
 const (
 	// maxJournal bounds the journal read.
 	maxJournal = 64 << 10
-	// DiscardExt ends the name a file in use that RestoreRetrying moved
+	// DiscardExt ends the name a file in use that  moved
 	// aside keeps until removeDiscarded deletes it, e.g.
 	// SkyDemonConnect.exe.discard.
 	DiscardExt = ".discard"
@@ -83,7 +83,7 @@ var (
 	// Provisional and Restoring, which another update mustn't cut short.
 	ErrUnfinished = errors.New("an update before isn't finished")
 	// ErrConfirmed is an update its new version confirmed, which
-	// RestoreRetrying doesn't undo.
+	//  doesn't undo.
 	ErrConfirmed = errors.New("the update is confirmed")
 )
 
@@ -108,7 +108,7 @@ type Journal struct {
 	// replaced, each kept with OldExt added until the new version runs,
 	// and Added those it added, which weren't there. Removed are files of
 	// From that To lacks, kept so too, and Dirs the folders made for
-	// Added, which RestoreRetrying removes again.
+	// Added, which  removes again.
 	Replaced []string `json:"replaced"`
 	Added    []string `json:"added"`
 	Removed  []string `json:"removed,omitempty"`
@@ -291,7 +291,7 @@ func (j *Journal) installing(alive func(Owner) bool) bool {
 func (j *Journal) confirmed() bool { return j.State == Confirmed || j.State == Done }
 
 // outcome is what to tell of j, for version self, see Started.
-func (j *Journal) outcome(self string) Outcome {
+func (j *Journal) outcome(self string) StartOutcome {
 	failed := j.State == Failed && (j.From == self || j.To == self)
 
 	switch {
@@ -302,12 +302,12 @@ func (j *Journal) outcome(self string) Outcome {
 		return j.failure()
 	}
 
-	return Nothing
+	return NothingToTell
 }
 
 // failure is how j's update, failed, failed: cut short, not swapped in,
 // or not run.
-func (j *Journal) failure() Outcome {
+func (j *Journal) failure() StartOutcome {
 	switch {
 	case j.Cut:
 		return CutShort
@@ -441,31 +441,23 @@ func renameRetried(from, dst string, fops ops) error {
 	return err
 }
 
-// Swap moves files, extracted into staging, into dir, where each one
-// there already is kept with OldExt added, and writes j, of the update,
-// first, as Pending: a running exe, and a DLL it loaded, can be renamed
-// on Windows, not replaced. The files of the version before that files
-// lacks, as the journal before tells them, are kept so too, and go with
-// the old ones. The exe goes last, so that a new exe in dir means all
-// files are new. On an error, the files moved are put back, and the
-// journal says Failed, to Retry later, or Restoring, if some couldn't be
-// put back. While the journal of an update before says Pending,
-// Provisional or Restoring, it swaps nothing: ErrUnfinished. staging is
-// held meanwhile, see fileio.HoldDir, and nothing is moved, nor deleted,
-// through a folder below dir that is a link, see guard. Once swapped,
-// staging is removed.
+// Swap swaps in files of staging into dir, see swap, without SwapStaged's
+// check: for a test of a file taken after the check, as by a virus
+// scanner during the swap.
 func Swap(dir, staging string, files []string, j *Journal) error {
 	return swapHeld(dir, staging, files, j, nil)
 }
 
-// SwapStaged is Swap of s, whose files are read again first, with
-// s.Dir held, and must still have the SHA-256 they were extracted with,
-// see Staged.Sums: else it swaps nothing, ErrChanged.
+// SwapStaged swaps in the files of s, see swap, which are read again
+// first, with s.Dir held, and must still have the SHA-256 they were
+// extracted with, see Staged.Sums: else it swaps nothing, ErrChanged.
 func SwapStaged(dir string, s *Staged, j *Journal) error {
 	return swapHeld(dir, s.Dir, s.Files, j, s.check)
 }
 
-// swapHeld is Swap, with check, unless nil, run first, staging held.
+// swapHeld swaps in files of staging, see swap, with check, unless nil,
+// run first: staging is held meanwhile, see fileio.HoldDir, and removed
+// once swapped.
 func swapHeld(dir, staging string, files []string, j *Journal, check func() error) error {
 	release, err := fileio.HoldDir(staging)
 	if err != nil {
@@ -491,6 +483,18 @@ func swapHeld(dir, staging string, files []string, j *Journal, check func() erro
 	return nil
 }
 
+// swap moves files, extracted into staging, into dir, where each one
+// there already is kept with OldExt added, and writes j, of the update,
+// first, as Pending: a running exe, and a DLL it loaded, can be renamed
+// on Windows, not replaced. The files of the version before that files
+// lacks, as the journal before tells them, are kept so too, and go with
+// the old ones. The exe goes last, so that a new exe in dir means all
+// files are new. On an error, the files moved are put back, and the
+// journal says Failed, to Retry later, or Restoring, if some couldn't be
+// put back. While the journal of an update before says Pending,
+// Provisional or Restoring, it swaps nothing: ErrUnfinished. Nothing is
+// moved, nor deleted, through a folder below dir that is a link, see
+// guard; staging is removed by swapHeld once swapped.
 func swap(dir, staging string, files []string, j *Journal, fops ops) error {
 	before, err := previous(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -729,7 +733,7 @@ func swapFile(dir, staging, f string, replaced bool, fops ops) error {
 // running or a DLL loaded, which can be renamed but not replaced, nor
 // removed, is moved aside first, with DiscardExt, for removeDiscarded to
 // delete, all with fops. An update its new version confirmed meanwhile
-// stays: ErrConfirmed. See RestoreRetrying.
+// stays: ErrConfirmed. See .
 func restore(dir string, j *Journal, fops ops) error {
 	err := confirmedMeanwhile(dir, j)
 	if err != nil {

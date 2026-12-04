@@ -10,14 +10,14 @@ import (
 )
 
 const (
-	// confirmWait is how long AwaitConfirm waits for the new version to confirm
+	// confirmWait is how long awaitConfirm waits for the new version to confirm
 	// that it runs: its tray's start, or the plugin's update of
 	// -finish-update. confirmPoll is how often it looks, and killWait how
 	// long it waits for a new copy it ended to be gone.
 	confirmWait = time.Minute
 	confirmPoll = 250 * time.Millisecond
 	killWait    = 5 * time.Second
-	// restoreEvery is how often RestoreRetrying tries to put the old
+	// restoreEvery is how often  tries to put the old
 	// files back once the new version failed, which may hold them for a
 	// moment as it ends, and restoreTries how often; what is left goes at
 	// the next start.
@@ -29,7 +29,7 @@ var (
 	errEnded  = errors.New("ended before it ran")
 	errNotRun = errors.New("didn't run within a minute")
 	// ErrConfirmedLate is a new version that confirmed the update just
-	// as AwaitConfirm ended it for not confirming within a minute.
+	// as awaitConfirm ended it for not confirming within a minute.
 	ErrConfirmedLate = errors.New("confirmed as it was ended")
 )
 
@@ -70,10 +70,10 @@ func StartChild(exe string, args []string) (Child, error) {
 	return c, nil
 }
 
-// AwaitConfirm waits until p, the new version started in dir, confirmed the
+// awaitConfirm waits until p, the new version started in dir, confirmed the
 // update to version want, see Ran, or ended, or confirmWait passed, when
 // it is ended: ErrConfirmedLate if it confirmed just then.
-func AwaitConfirm(dir string, p Child, want string) error {
+func awaitConfirm(dir string, p Child, want string) error {
 	deadline := time.NewTimer(confirmWait)
 	defer deadline.Stop()
 
@@ -125,7 +125,7 @@ func kill(p Child) error {
 	return nil
 }
 
-// RestoreRetrying puts back the files that j's update replaced or
+// restoreGuarded puts back the files that j's update replaced or
 // removed, and removes those it added, see restore, trying again every
 // restoreEvery, restoreTries times in all, so for (restoreTries-1) ×
 // restoreEvery, 9 seconds, as the new copy may hold the files for a
@@ -134,10 +134,11 @@ func kill(p Child) error {
 // new version confirmed meanwhile stays: ErrConfirmed. Nothing is put
 // back or removed through a folder that is a link, see guard, nor tried
 // again then.
-func RestoreRetrying(dir string, j *Journal) error {
+func restoreGuarded(dir string, j *Journal) error {
 	return restoreRetrying(dir, j, guard(dir, osOps()))
 }
 
+// restoreRetrying is restoreGuarded with fops.
 func restoreRetrying(dir string, j *Journal, fops ops) error {
 	var err error
 

@@ -500,8 +500,7 @@ func recoverJournal(
 		if did == update.Held {
 			return fmt.Sprintf(heldText, j.To), goOn
 		}
-	case update.Nothing, update.Forgotten, update.Restored, update.Updated, update.NotRun,
-		update.NotSwapped, update.CutShort:
+	case update.Nothing, update.Forgotten, update.Restored:
 		logRecovered(j, did, self, err, l)
 	}
 
@@ -510,7 +509,13 @@ func recoverJournal(
 
 // logRecovered logs the outcome of update.Recover, did, and its error,
 // at the start of version self, but for one recoverJournal tells of.
-func logRecovered(j *update.Journal, did update.Outcome, self string, err error, l *log.Logger) {
+func logRecovered(
+	j *update.Journal,
+	did update.RecoverOutcome,
+	self string,
+	err error,
+	l *log.Logger,
+) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return
@@ -580,8 +585,7 @@ func confirmJournal(dir, self, logPath string, l *log.Logger) (*update.Journal, 
 		return j, fmt.Sprintf(retryText, j.To, j.From, logOf(j, logPath))
 	case update.CutShort:
 		return j, fmt.Sprintf(cutText, j.To, j.From)
-	case update.Nothing, update.Forgotten, update.Unreadable, update.Installing,
-		update.Restored, update.HandOver, update.Held, update.StillHeld:
+	case update.NothingToTell:
 	}
 
 	return j, ""
@@ -634,35 +638,6 @@ func cleanupOld(ctx context.Context, dir string, j *update.Journal, l *log.Logge
 	}
 }
 
-// handOff is the log of a copy that installs an update: closed before
-// the new version starts, which opens it anew, and opened again to add
-// to, should the update fail, and closed once more before this version
-// starts again, or as the copy ends.
-type handOff struct {
-	shut   func()
-	reopen func() (*log.Logger, func())
-	l      *log.Logger
-	done   func()
-}
-
-// again is a logger to the log, opened again once.
-func (h *handOff) again() *log.Logger {
-	if h.l == nil {
-		h.l, h.done = h.reopen()
-	}
-
-	return h.l
-}
-
-// close closes the log opened again, if it is.
-func (h *handOff) close() {
-	if h.done != nil {
-		h.done()
-	}
-
-	h.l, h.done = nil, nil
-}
-
 // finish installs the update ready, once the tray ended and the feed
 // stopped: when the tray quit for it, starting the new version as this
 // copy was started; or as a copy MSFS started ends, MSFS closed, through
@@ -686,9 +661,9 @@ func (a *appUpdate) finish(closeLog func(), reopen func() (*log.Logger, func()))
 	}
 
 	s := a.u.Staged()
-	h := &handOff{shut: closeLog, reopen: reopen}
+	h := &update.HandOff{Shut: closeLog, Reopen: reopen}
 
-	defer h.close()
+	defer h.Close()
 
 	switch {
 	case restart:
@@ -713,7 +688,7 @@ func (a *appUpdate) finish(closeLog func(), reopen func() (*log.Logger, func()))
 // and starts the new version; or, if there is none to install any more,
 // e.g. as the channel changed in the settings file, or MSFS started
 // meanwhile, starts this one again: it waits for the next time.
-func (a *appUpdate) restart(s *update.Staged, h *handOff) {
+func (a *appUpdate) restart(s *update.Staged, h *update.HandOff) {
 	running := a.running()
 	if s != nil && !running {
 		a.install(s, true, h)
@@ -722,7 +697,7 @@ func (a *appUpdate) restart(s *update.Staged, h *handOff) {
 	}
 
 	a.l.Printf("update: none to install now, MSFS running %v; starting again", running)
-	h.shut()
+	h.Shut()
 	a.release()
 	a.startAgain(h)
 }
@@ -738,128 +713,26 @@ func (a *appUpdate) exitWait() time.Duration {
 	return 0
 }
 
-// startAgain starts this copy's exe again, as it was started, with the
-// log closed, which the copy started opens.
-func (a *appUpdate) startAgain(h *handOff) {
-	h.close()
-
-	_, err := a.start(a.exe, a.c.args)
-	if err != nil {
-		h.again().Printf("update: start again: %v", err)
+// installer installs an update over this copy, see update.Installer.
+func (a *appUpdate) installer() *update.Installer {
+	return &update.Installer{
+		Dir: a.dir, Exe: a.exe, Self: a.self, LogPath: a.logPath,
+		Args: a.c.args, Finish: finishArgs(a.c),
+		Start: a.start, Release: a.release, Retake: a.retake, Owner: a.owner, Swap: a.swap,
+		Log: a.l,
 	}
 }
 
 // install swaps in s, starts it, and waits for it to confirm that it
-// runs; otherwise it puts the old files back, and, with restart, starts
-// this version again.
-func (a *appUpdate) install(s *update.Staged, restart bool, h *handOff) {
-	j := &update.Journal{
-		From: a.self, To: s.Version.String(), Channel: s.Channel.String(), Installer: a.owner(),
-		Log: a.logPath,
-	}
-
-	err := a.swap(a.dir, s, j)
-	if err != nil {
-		a.swapFailed(s, j, err)
-
-		if restart {
-			h.shut()
-			a.release()
-			a.startAgain(h)
-		}
-
-		return
-	}
-
-	args := a.c.args
-	if !restart {
-		args = finishArgs(a.c)
-	}
-
-	a.l.Printf("update: swapped in %s: replaced %s, added %s, removed %s, the old files kept "+
-		"with %s until it runs; starting %s %s", s.Version, listText(j.Replaced),
-		listText(j.Added), listText(j.Removed), update.OldExt, a.exe, strings.Join(args, " "))
-	h.shut()
-	a.release()
-
-	err = a.watch(args, j.To)
-	if err != nil {
-		a.watchFailed(s, j, err, restart, h)
-	}
+// runs, see update.Installer.Install.
+func (a *appUpdate) install(s *update.Staged, restart bool, h *update.HandOff) {
+	a.installer().Install(s, restart, h)
 }
 
-// watchFailed undoes the update of s, of j, whose new version didn't
-// confirm it, with err, and starts this version again, with restart:
-// unless the new version confirmed it after all, or another copy started
-// meanwhile, which settles it itself.
-func (a *appUpdate) watchFailed(
-	s *update.Staged,
-	j *update.Journal,
-	err error,
-	restart bool,
-	h *handOff,
-) {
-	switch {
-	case errors.Is(err, update.ErrConfirmedLate):
-		// It stays, but doesn't run: started anew, as it was.
-		h.again().Printf("update: %s %v", s.Version, err)
-
-		if restart {
-			a.startAgain(h)
-		}
-
-		return
-	case !a.retake():
-		// A copy started meanwhile holds the mutex: the new version, as
-		// the files are, which confirms the update or, after its starts
-		// failed, undoes it; or another copy of this one, which gives way
-		// while this process runs, and puts the old files back at the
-		// next start once it ended.
-		h.again().Printf("update: %s %v; another copy started meanwhile and settles it",
-			s.Version, err)
-
-		return
-	}
-
-	err = errors.Join(err, update.RestoreRetrying(a.dir, j))
-
-	if j.State == update.Restoring {
-		h.again().Printf("update: %s not all back yet, as %s %v; the next start puts back the "+
-			"rest", a.self, s.Version, err)
-	} else {
-		h.again().Printf("update: %s back, as %s %v", a.self, s.Version, err)
-	}
-
-	if restart {
-		a.release()
-		a.startAgain(h)
-	}
-}
-
-// swapFailed logs, and undoes, a swap of s, of j, that failed with err.
-func (a *appUpdate) swapFailed(s *update.Staged, j *update.Journal, err error) {
-	if j.State == update.Restoring {
-		err = errors.Join(err, update.RestoreRetrying(a.dir, j))
-	}
-
-	switch {
-	case errors.Is(err, update.ErrChanged):
-		a.l.Printf("update: %s not installed, as its files changed since they were checked; "+
-			"the next start extracts it anew: %v", s.Version, err)
-	case j.State == update.Failed:
-		next, why := j.Skip(time.Now())
-		if next == "" {
-			why = "is tried again"
-		}
-
-		a.l.Printf("update: couldn't swap in %s, so %s stays, and %s %s: %v", s.Version,
-			a.self, s.Version, why, err)
-	case j.State == update.Restoring:
-		a.l.Printf("update: couldn't swap in %s, and the files of %s aren't all back yet; "+
-			"the next start puts back the rest: %v", s.Version, a.self, err)
-	default:
-		a.l.Printf("update: %s waits: %v", s.Version, err)
-	}
+// startAgain starts this copy's exe again, as it was started, see
+// update.Installer.StartAgain.
+func (a *appUpdate) startAgain(h *update.HandOff) {
+	a.installer().StartAgain(h)
 }
 
 // finishArgs are the options of the new version's -finish-update, of
@@ -871,17 +744,6 @@ func finishArgs(c *config) []string {
 	}
 
 	return args
-}
-
-// watch starts the new version with args and waits until it confirmed
-// the update to version want, see update.AwaitConfirm.
-func (a *appUpdate) watch(args []string, want string) error {
-	p, err := a.start(a.exe, args)
-	if err != nil {
-		return err
-	}
-
-	return update.AwaitConfirm(a.dir, p, want)
 }
 
 // finishUpdate is -finish-update: the new version, started by the old as

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,8 +15,6 @@ import (
 const (
 	// defaultName names the file of a route without a name.
 	defaultName = "SkyDemon route"
-	// badRunes can't be in a Windows file's name.
-	badRunes = `<>:"/\|?*`
 	// maxName is the longest name of a file, in UTF-16 units on Windows,
 	// in bytes elsewhere. maxBase leaves room in it for fileio's copy's
 	// suffix, " (99)", Ext and the suffix of fileio's new file: in bytes,
@@ -27,33 +24,21 @@ const (
 )
 
 // FileBase is the name of a route's plan without its extension: the
-// route's, as SkyDemon names it after its file, with what a Windows file's
-// name can't hold, e.g. a slash, as "_", cut to maxBase bytes at a
-// character, and without the dots and spaces Windows drops at its end;
-// one of the reserved names gets a "_" before it; defaultName for none.
+// route's, as SkyDemon names it after its file, as a Windows file's name
+// can hold it, see fileio.SafeName, cut to maxBase bytes at a character,
+// and without the dots and spaces Windows drops at its end; defaultName
+// for none. It is cleaned first: a byte that isn't UTF-8 becomes U+FFFD,
+// of three.
 func FileBase(name string) string {
-	base := strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f || strings.ContainsRune(badRunes, r) {
-			return '_'
-		}
-
-		return r
-	}, name)
-
+	base := fileio.SafeName(name)
 	for len(base) > maxBase {
 		_, size := utf8.DecodeLastRuneInString(base)
 		base = base[:len(base)-size]
 	}
 
-	base = strings.TrimRight(strings.TrimSpace(base), ". ")
-
-	device, _, _ := strings.Cut(base, ".")
-
-	switch {
-	case base == "":
+	base = strings.TrimRight(base, ". ")
+	if base == "" {
 		return defaultName
-	case fileio.Reserved(strings.TrimRight(device, " ")):
-		return "_" + base
 	}
 
 	return base
@@ -90,28 +75,20 @@ func save(dir, base string, data []byte, before func(path string)) (string, erro
 
 	defer f.Remove()
 
-	for _, name := range names {
-		path := filepath.Join(dir, name)
-
+	name, err := fileio.FirstFree(dir, slices.Values(names), func(path string) (bool, error) {
 		before(path)
 
-		err := f.PlaceAt(path)
+		return f.TryAt(path, func(path string) bool { return holds(path, data) })
+	})
 
-		switch {
-		case errors.Is(err, fs.ErrExist):
-			if holds(path, data) {
-				return name, nil
-			}
-
-			continue
-		case err != nil:
-			return "", fmt.Errorf("save %s: %w", name, err)
-		}
-
-		return name, nil
+	switch {
+	case errors.Is(err, fileio.ErrNoFreeName):
+		return "", fmt.Errorf("%w for %s: delete old plans in %s", err, base, dir)
+	case err != nil:
+		return "", fmt.Errorf("save %w", err)
 	}
 
-	return "", fmt.Errorf("%w for %s: delete old plans in %s", fileio.ErrNoFreeName, base, dir)
+	return name, nil
 }
 
 // holds reports whether the file at path holds data: not for a file that

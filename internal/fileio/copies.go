@@ -3,7 +3,9 @@ package fileio
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"iter"
+	"path/filepath"
 )
 
 const (
@@ -45,4 +47,44 @@ func copies(base, ext, suffix string) iter.Seq[string] {
 			}
 		}
 	}
+}
+
+// FirstFree tries names, e.g. Copies', in dir in turn with try, which
+// reports whether it took path, e.g. as TryAt does, and returns the
+// first name it took. An error of try ends it, with the name; none taken
+// is ErrNoFreeName.
+func FirstFree(
+	dir string,
+	names iter.Seq[string],
+	try func(path string) (bool, error),
+) (string, error) {
+	for name := range names {
+		took, err := try(filepath.Join(dir, name))
+
+		switch {
+		case err != nil:
+			return "", fmt.Errorf("%s: %w", name, err)
+		case took:
+			return name, nil
+		}
+	}
+
+	return "", ErrNoFreeName
+}
+
+// TryAt is PlaceAt for FirstFree: it reports whether f is at path now,
+// or same, unless nil, tells that the file there holds the same already,
+// e.g. of a save just before: false for any other file there, which
+// PlaceAt never replaces.
+func (f *Temp) TryAt(path string, same func(path string) bool) (bool, error) {
+	err := f.PlaceAt(path)
+
+	switch {
+	case errors.Is(err, fs.ErrExist):
+		return same != nil && same(path), nil
+	case err != nil:
+		return false, err
+	}
+
+	return true, nil
 }

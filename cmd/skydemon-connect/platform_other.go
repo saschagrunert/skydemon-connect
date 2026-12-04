@@ -112,3 +112,24 @@ func showFile(string) error { return errNoBrowser }
 
 // longName is path: only Windows has short names.
 func longName(path string) (string, bool) { return path, true }
+
+// showUnlessLogged prints the error text, unless logged: outside Windows
+// there is no box.
+func showUnlessLogged(text string, logged bool) {
+	if !logged {
+		notify(text, true)
+	}
+}
+
+// systemAccess tells exposure of no one outside Windows, where nothing
+// runs as administrator.
+func systemAccess() access {
+	return access{
+		change: func(string) ([]string, error) { return nil, nil },
+		move:   func(string) ([]string, error) { return nil, nil },
+		linked: func(string) (bool, error) { return false, nil },
+	}
+}
+
+// tidiedDirs are none outside Windows, see tidiedFolder.
+func tidiedDirs() []namedDir { return nil }

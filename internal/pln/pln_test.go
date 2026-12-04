@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/pln"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -260,6 +261,12 @@ func TestFileBase(t *testing.T) {
 		if got := pln.FileBase(tc.name); got != tc.want {
 			t.Errorf("%q: %q, want %q", tc.name, got, tc.want)
 		}
+	}
+
+	// Bytes that aren't UTF-8 are cut once cleaned, as U+FFFD.
+	if got := pln.FileBase(strings.Repeat("\xff", 300)); len(got) > 231 ||
+		!utf8.ValidString(got) {
+		t.Errorf("not UTF-8: %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 
 	// A long name is cut at a character, so that the file's name, a

@@ -206,7 +206,7 @@ func TestTemp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = f.Place()
+	err = f.PlaceAt(f.path)
 	if !errors.Is(err, fs.ErrExist) {
 		t.Errorf("over another: %v", err)
 	}
@@ -216,7 +216,7 @@ func TestTemp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = f.Place()
+	err = f.PlaceAt(f.path)
 	if err != nil {
 		t.Fatal(err)
 	}

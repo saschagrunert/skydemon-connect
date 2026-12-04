@@ -478,3 +478,13 @@ func TestAirportsShortLimit(t *testing.T) {
 		t.Errorf("asked %d times", asks)
 	}
 }
+
+// airportsOf reads n SIMCONNECT_DATA_FACILITY_AIRPORT of size bytes each
+// from data, skipping those without an ident or a position.
+func airportsOf(data []byte, n uint32, size int) []position.Airport {
+	return listOf[position.Airport, airportKind](data, n, size)
+}
+
+// packetElementSize is the size of one of n airports in a packet's
+// dataLen bytes, see packetSize.
+func packetElementSize(dataLen, n int) int { return packetSize(airportSize, dataLen, n) }

@@ -152,14 +152,14 @@ func confirmAndEnd(dir string, args []string, c *fakeChild) {
 
 // logs is the log of a, as finish hands it to install: closing it notes
 // closed, unless nil, and it is opened again as a's logger.
-func logs(a *appUpdate, closed *bool) *handOff {
-	return &handOff{
-		shut: func() {
+func logs(a *appUpdate, closed *bool) *update.HandOff {
+	return &update.HandOff{
+		Shut: func() {
 			if closed != nil {
 				*closed = true
 			}
 		},
-		reopen: reopenTo(a),
+		Reopen: reopenTo(a),
 	}
 }
 
@@ -404,7 +404,7 @@ func TestInstallStagedChanged(t *testing.T) {
 	}
 }
 
-// restoreSpan is how long update.RestoreRetrying tries to put the old
+// restoreSpan is how long update.Installer, putting the old files back, tries to put the old
 // files back: (restoreTries-1) × restoreEvery there, 9 × 1s, its first
 // try at once. Freed halfway, a file is back at a later try.
 const restoreSpan = 9 * time.Second
@@ -412,7 +412,7 @@ const restoreSpan = 9 * time.Second
 // heldFile makes the file name in dir one that can't be replaced, as a
 // file held on Windows, e.g. by a virus scanner: a folder with a file in
 // it, which no file can be renamed onto, and which can't be moved aside
-// either, as every name update.RestoreRetrying would move it to is taken, by
+// either, as every name update.Installer, putting the old files back, would move it to is taken, by
 // such folders too, which can't be removed. Removing the folder frees
 // it.
 func heldFile(t *testing.T, dir, name string) {
@@ -703,7 +703,7 @@ func TestSettleJournalUndoes(t *testing.T) {
 
 	dir, staged := oldApp(t)
 
-	err := update.Swap(dir, staged.Dir, staged.Files, &update.Journal{From: "v1.0.0", To: "v1.1.0"})
+	err := update.SwapStaged(dir, staged, &update.Journal{From: "v1.0.0", To: "v1.1.0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1456,7 +1456,7 @@ func TestRecoverHandsOver(t *testing.T) {
 
 	j := &update.Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err := update.Swap(dir, staged.Dir, staged.Files, j)
+	err := update.SwapStaged(dir, staged, j)
 	if err == nil {
 		j.State = update.Restoring
 		err = update.WriteJournal(dir, j)
@@ -1499,7 +1499,7 @@ func TestRecoverHandsOver(t *testing.T) {
 	dir, staged = oldApp(t)
 	j = &update.Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err = update.Swap(dir, staged.Dir, staged.Files, j)
+	err = update.SwapStaged(dir, staged, j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1668,7 +1668,7 @@ func TestRecoverExeHeld(t *testing.T) {
 
 	j := &update.Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err := update.Swap(dir, staged.Dir, staged.Files, j)
+	err := update.SwapStaged(dir, staged, j)
 	if err == nil {
 		j.State = update.Restoring
 		err = update.WriteJournal(dir, j)
@@ -1794,13 +1794,13 @@ func TestStartAgainFails(t *testing.T) {
 
 	l, out := testutil.Logger()
 	closed := 0
-	h := &handOff{
-		shut:   func() {},
-		reopen: func() (*log.Logger, func()) { return l, func() { closed++ } },
+	h := &update.HandOff{
+		Shut:   func() {},
+		Reopen: func() (*log.Logger, func()) { return l, func() { closed++ } },
 	}
 
 	a.startAgain(h)
-	h.close()
+	h.Close()
 
 	if !strings.Contains(out.String(), "update: start again: start ") || closed != 1 {
 		t.Errorf("closed %d\n%s", closed, out)
@@ -1814,9 +1814,9 @@ func TestHandOffClosesLog(t *testing.T) {
 
 	var order []string
 
-	h := &handOff{
-		shut: func() { order = append(order, "shut") },
-		reopen: func() (*log.Logger, func()) {
+	h := &update.HandOff{
+		Shut: func() { order = append(order, "shut") },
+		Reopen: func() (*log.Logger, func()) {
 			order = append(order, "reopen")
 
 			return testutil.Log(t), func() { order = append(order, "close") }
@@ -1827,9 +1827,9 @@ func TestHandOffClosesLog(t *testing.T) {
 		order = append(order, "start")
 	}})
 
-	h.again().Print("the update failed")
+	h.Again().Print("the update failed")
 	a.startAgain(h)
-	h.close()
+	h.Close()
 
 	if want := []string{"reopen", "close", "start"}; !slices.Equal(order, want) {
 		t.Errorf("order %q, want %q", order, want)

@@ -133,7 +133,7 @@ func TestRecoverRefusesLinkedFolder(t *testing.T) {
 
 	linkFolder(t, other, filepath.Join(dir, "docs"))
 
-	err = RestoreRetrying(dir, j)
+	err = restoreGuarded(dir, j)
 	if !errors.Is(err, errLinkedFolder) {
 		t.Errorf("restore: %v", err)
 	}

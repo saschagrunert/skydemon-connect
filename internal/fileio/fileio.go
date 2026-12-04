@@ -184,8 +184,9 @@ type Temp struct {
 }
 
 // NewTemp writes data to a new file in path's folder, synced, as WriteNew
-// does, for Place to put at path later: path then changes only by the
-// rename, not for as long as the write takes. Call Remove once done.
+// does, for PlaceAt to put at path, or a name beside it, later: path then
+// changes only by the rename, not for as long as the write takes. Call
+// Remove once done.
 func NewTemp(path string, data []byte) (*Temp, error) {
 	tmp, err := temp(path, data)
 	f := &Temp{tmp: tmp, path: path}
@@ -199,15 +200,12 @@ func NewTemp(path string, data []byte) (*Temp, error) {
 	return f, nil
 }
 
-// Place puts the new file at its path, as WriteNew does: only if there
-// is no file at path, also one made meanwhile by another program, else
-// it returns an error that is fs.ErrExist.
-func (f *Temp) Place() error { return f.PlaceAt(f.path) }
-
-// PlaceAt is Place at path, another name in the folder of the path the
-// file was written for: a file is written once for the names a caller
-// tries in turn, e.g. Copies', until one is free. Once placed, the file
-// is at path only.
+// PlaceAt puts the new file at path, the one it was written for or
+// another name in its folder, as WriteNew does: only if there is no file
+// at path, also one made meanwhile by another program, else it returns
+// an error that is fs.ErrExist. A file is written once for the names a
+// caller tries in turn, e.g. Copies', until one is free, see FirstFree.
+// Once placed, the file is at path only.
 func (f *Temp) PlaceAt(path string) error {
 	err := placeNew(f.tmp, path)
 	if err != nil {

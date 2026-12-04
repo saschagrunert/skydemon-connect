@@ -52,14 +52,10 @@ type lookup struct {
 // an NDB, any other point, e.g. a reporting point or one SkyDemon knows no
 // type of, as a waypoint, a VOR or an NDB.
 func lookupOf(p *route.Point) (lookup, bool) {
-	if p.Aerodrome {
+	switch {
+	case p.Aerodrome, p.IsOwn():
 		return lookup{}, false
-	}
-
-	switch strings.ToLower(p.Type) {
-	case "town", "userwaypoint":
-		return lookup{}, false
-	case "radioaid":
+	case p.Is(route.TypeRadioAid):
 		return lookup{kinds: []Kind{VOR, NDB}, radiusM: NavaidMatchM}, true
 	}
 

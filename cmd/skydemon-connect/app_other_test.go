@@ -58,9 +58,9 @@ func TestRunRoutesNoDocuments(t *testing.T) {
 
 	runRoutesWith(t.Context(), flags(t), links, l, testEnv(nil, notRunning))
 
-	links.forms.mu.Lock()
-	failed, srv := links.forms.failed, links.forms.srv
-	links.forms.mu.Unlock()
+	links.server.mu.Lock()
+	failed, srv := links.server.failed, links.server.srv
+	links.server.mu.Unlock()
 
 	if !failed || srv != nil ||
 		!strings.Contains(out.String(), "set -routes to SkyDemon's Routes folder") {

@@ -27,3 +27,31 @@ func TestTitle(t *testing.T) {
 		}
 	}
 }
+
+// SkyDemon's types match whatever their case; only a town and a user
+// waypoint stay the pilot's.
+func TestTypes(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		typ       string
+		aerodrome bool
+		own       bool
+	}{
+		{"Aerodrome", true, false},
+		{"aerodrome", true, false},
+		{"RadioAid", false, false},
+		{"ReportingPoint", false, false},
+		{"Town", false, true},
+		{"USERWAYPOINT", false, true},
+		{"Unknown", false, false},
+		{"", false, false},
+	} {
+		p := route.Point{Type: tc.typ}
+		if p.Is(route.TypeAerodrome) != tc.aerodrome ||
+			route.IsType(tc.typ, route.TypeAerodrome) != tc.aerodrome ||
+			p.IsOwn() != tc.own || route.IsOwnType(tc.typ) != tc.own {
+			t.Errorf("%q: aerodrome %v, own %v", tc.typ, p.Is(route.TypeAerodrome), p.IsOwn())
+		}
+	}
+}
