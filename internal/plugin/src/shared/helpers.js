@@ -72,7 +72,10 @@
     );
   }
 
-  /** How far the aircraft is from the start of a route, in meters. */
+  /**
+   * How far the aircraft is from the start of a route, in meters.
+   * @param {ServerRoute} route
+   */
   function distanceFromStart(route) {
     const start = route.points[0];
     const at = planePosition();
@@ -91,7 +94,16 @@
     return !onGround() && groundSpeedKt() >= TAXI_KT;
   }
 
-  /** Nothing seen of a flight yet: see flightSeen. */
+  /**
+   * What flightSeen tells of a flight: whether the aircraft flew, and
+   * where it flies, null where it doesn't.
+   * @typedef {{ flew: boolean, at: { lat: number, lon: number } | null }} FlightSeen
+   */
+
+  /**
+   * Nothing seen of a flight yet: see flightSeen.
+   * @returns {FlightSeen}
+   */
   function notFlown() {
     return { flew: false, at: null };
   }
@@ -102,6 +114,8 @@
    * doesn't or without its position. It flew once it flies at two looks
    * in a row, moved between them: the sim may still have a state from
    * before the flight as it starts, in the air, but that doesn't move.
+   * @param {FlightSeen} seen
+   * @returns {FlightSeen}
    */
   function flightSeen(seen) {
     const at = flying() && positionKnown() ? planePosition() : null;
@@ -122,7 +136,10 @@
     };
   }
 
-  /** Whether the aircraft is within NEAR_START_M of a route's start. */
+  /**
+   * Whether the aircraft is within NEAR_START_M of a route's start.
+   * @param {ServerRoute} route
+   */
   function nearStart(route) {
     return distanceFromStart(route) <= NEAR_START_M;
   }
@@ -131,6 +148,7 @@
    * Whether the aircraft is on the ground near the start of a route,
    * slower than TAXI_KT: not on a takeoff or landing run, nor touching
    * and going.
+   * @param {ServerRoute} route
    */
   function atStart(route) {
     return onGround() && groundSpeedKt() < TAXI_KT && nearStart(route);
@@ -158,8 +176,10 @@
    * The highest level of the route's legs: its cruise altitude, as
    * { feet, flightLevel }. The route's own only without any, as a leg
    * without its own already has it.
+   * @param {ServerRoute} route
    */
   function highest(route) {
+    /** @type {ServerPoint | null} */
     let top = null;
     for (const p of route.points) {
       if ((p.levelFt || 0) > (top ? top.levelFt : 0)) {

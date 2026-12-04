@@ -768,6 +768,33 @@ func TestLateReportForgotten(t *testing.T) {
 	}
 }
 
+// What is kept of the targets no longer sent to goes at the next send,
+// not before: over a long session of changing networks, it doesn't pile
+// up.
+func TestForgottenPruned(t *testing.T) {
+	t.Parallel()
+
+	f, _ := newFeed(Outputs{UDP: discardUDP{}, Name: "T"})
+
+	for i := range 100 {
+		f.SetTargets([]netip.AddrPort{target(byte(i % 50))}, nil)
+	}
+
+	f.mu.Lock()
+	before := len(f.forgotten)
+	f.mu.Unlock()
+
+	f.sendUDP(flying())
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if before < 49 || len(f.forgotten) > len(f.keys)+2 {
+		t.Errorf("%d kept before the send, %d after, of %d targets", before, len(f.forgotten),
+			len(f.keys))
+	}
+}
+
 // stallingLog is a log whose writes, once stalled, signal stalled and
 // wait until resume is closed, as a log on a stalled disk would.
 type stallingLog struct {

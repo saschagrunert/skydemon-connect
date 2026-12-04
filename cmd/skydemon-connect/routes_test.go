@@ -1102,6 +1102,7 @@ func refusingOwners() *plugin.Owners {
 		Others: func(string) ([]string, error) {
 			return []string{"S-1-5-11 (NT AUTHORITY\\Authenticated Users)"}, nil
 		},
+		Above: func(string) ([]string, error) { return nil, nil },
 	}
 }
 

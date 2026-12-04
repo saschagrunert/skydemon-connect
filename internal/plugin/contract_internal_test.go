@@ -568,3 +568,82 @@ func TestCruiseAsVATSIM(t *testing.T) {
 		t.Errorf("VATSIM's cruise changed, see go test ./internal/plugin -update:\n%s", got)
 	}
 }
+
+// The scripts' typings of the server's JSON, typecheck/server.d.ts, name
+// the keys of the Go types as their json tags do: each and no other, a
+// key optional where it is omitempty.
+func TestServerTypes(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile("typecheck/server.d.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	types := map[string]reflect.Type{
+		"ServerRoute":       reflect.TypeFor[route.Route](),
+		"ServerPoint":       reflect.TypeFor[route.Point](),
+		"ServerAircraft":    reflect.TypeFor[route.Aircraft](),
+		"ServerLoad":        reflect.TypeFor[route.Load](),
+		"ServerCruiseEntry": reflect.TypeFor[route.CruiseEntry](),
+		"ServerPerformance": reflect.TypeFor[route.Performance](),
+		"ServerProfile":     reflect.TypeFor[route.Profile](),
+		"SimAircraft":       reflect.TypeFor[aircraft.Sim](),
+		"SimTank":           reflect.TypeFor[aircraft.SimTank](),
+		"SimStation":        reflect.TypeFor[aircraft.SimStation](),
+		"AircraftResult":    reflect.TypeFor[aircraft.Result](),
+	}
+
+	interfaceRE := regexp.MustCompile(`(?s)\ninterface (\w+) \{\n(.*?)\n\}`)
+	keyRE := regexp.MustCompile(`(?m)^ {2}(\w+)(\??):`)
+	seen := map[string]bool{}
+
+	for _, iface := range interfaceRE.FindAllStringSubmatch(string(b), -1) {
+		name, body := iface[1], iface[2]
+
+		typ, ok := types[name]
+		if !ok {
+			t.Errorf("%s: no Go type", name)
+
+			continue
+		}
+
+		seen[name] = true
+		got := map[string]bool{}
+
+		for _, k := range keyRE.FindAllStringSubmatch(body, -1) {
+			got[k[1]] = k[2] == "?"
+		}
+
+		if want := jsonKeys(typ); !maps.Equal(got, want) {
+			t.Errorf("%s: keys %v, %s's %v", name, got, typ, want)
+		}
+	}
+
+	for name := range types {
+		if !seen[name] {
+			t.Errorf("%s: not in server.d.ts", name)
+		}
+	}
+}
+
+// jsonKeys are the JSON keys of the struct typ, as its json tags name
+// them, each whether it is omitempty.
+func jsonKeys(typ reflect.Type) map[string]bool {
+	keys := map[string]bool{}
+
+	for f := range typ.Fields() {
+		name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "-" || !f.IsExported() {
+			continue
+		}
+
+		if name == "" {
+			name = f.Name
+		}
+
+		keys[name] = opts == "omitempty"
+	}
+
+	return keys
+}

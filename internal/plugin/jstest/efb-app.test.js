@@ -2237,6 +2237,9 @@ test("routeHtml: frequencies and elevations below the idents", () => {
   assert.equal(facilityInfo(vor), "115.95");
   assert.equal(facilityInfo(ndb), "345 kHz");
   assert.equal(facilityInfo({ icao: "WED    ERUKI" }), "");
+  // Of a newer framework, by the kind its IcaoValue tells, without icao.
+  const value = { __Type: "JS_ICAO", type: "V", region: "ED", ident: "LEG" };
+  assert.equal(facilityInfo({ icaoStruct: value, freqMHz: 115.95 }), "115.95");
 
   const route = {
     id: "r",

@@ -3,11 +3,14 @@
 // avionics framework against these. The packages are those of the
 // framework the sim ships, as Working Title publishes them on npm, pinned
 // in tools/js/package.json: the avionics framework (msfssdk), Garmin's
-// part of it (garminsdk), the G3X Touch's (g3xtouch) and the EFB's app
-// registry (EFB_API, which its package declares itself).
+// part of it (garminsdk), the G3X Touch's (g3xtouch), the G3000 GTC's,
+// of its plugins' binder, and the EFB's app registry (EFB_API, which its
+// package declares itself). The G1000 NXi has no such package: what the
+// plugin reads of its binder isn't checked.
 import type * as MsfsSdk from "@microsoft/msfs-sdk";
 import type * as GarminSdk from "@microsoft/msfs-garminsdk";
 import type * as G3XTouch from "@microsoft/msfs-wtg3x";
+import type * as G3000Gtc from "@microsoft/msfs-wtg3000-gtc";
 import type {} from "@microsoft/msfs-efb-api";
 
 declare global {
@@ -33,16 +36,22 @@ declare global {
   type DisplayComponent<P> = MsfsSdk.DisplayComponent<P>;
   type FacilityLoader = MsfsSdk.FacilityLoader;
   type FlightPlan = MsfsSdk.FlightPlan;
-  type NearestSearchSession = Awaited<
-    ReturnType<FacilityLoader["startNearestSearchSession"]>
-  >;
+  type NearestSearchSession =
+    | Awaited<ReturnType<FacilityLoader["startNearestSearchSession"]>>
+    | Awaited<
+        ReturnType<FacilityLoader["startNearestSearchSessionWithIcaoStructs"]>
+      >;
   type FlightPlanRouteAltitude = MsfsSdk.FlightPlanRouteAltitude;
   type FlightPlanRouteLoader = GarminSdk.GarminFlightPlanRouteLoader;
   type NodeReference<T> = MsfsSdk.NodeReference<T>;
+  type Subject<T> = MsfsSdk.Subject<T>;
   // The FMS of the flight plan the route plugin loads routes into: the
   // G1000's and the G3000's. The G3X Touch's, a G3XFms, has the members
   // the plugin calls of it as well, which the check below makes sure of.
   type Fms = GarminSdk.Fms;
+  // The binders of the G3000's GTC and the G3X Touch, see avionicsOf.
+  type G3000GtcPluginBinder = G3000Gtc.G3000GtcPluginBinder;
+  type G3XTouchPluginBinder = G3XTouch.G3XTouchPluginBinder;
 
   // The avionics a route plugin runs in, see avionicsOf.
   interface Avionics {

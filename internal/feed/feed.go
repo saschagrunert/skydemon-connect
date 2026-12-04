@@ -217,7 +217,8 @@ type Feed struct {
 	// forgotten, gen counting up with each SetLive or SetTargets that
 	// forgets: an outcome of a send begun before, reported once its key
 	// was forgotten, is forgotten again, so that it doesn't bring the key
-	// back as it was.
+	// back as it was. Those of targets no longer sent to go, see
+	// pruneLocked.
 	forgotten map[string]uint64
 	gen       uint64
 	// traffic are the other aircraft, sent at trafficHz, as the sim told
@@ -508,6 +509,23 @@ func (f *Feed) forgetLocked(keys []string) {
 	}
 }
 
+// pruneLocked drops what forgotten holds of the targets no longer sent
+// to, which would otherwise pile up over a long session of changing
+// networks: only sendUDP reports them, one call at a time, so that once
+// it begins again, no outcome of a send before is still to come.
+func (f *Feed) pruneLocked() {
+	// Besides the targets', keyUDP and keySerial.
+	if len(f.forgotten) <= len(f.keys)+2 {
+		return
+	}
+
+	for k := range f.forgotten {
+		if k != keyUDP && k != keySerial && !slices.Contains(f.keys, k) {
+			delete(f.forgotten, k)
+		}
+	}
+}
+
 // report reports err for key, of a send begun at gen. A key forgotten
 // since is forgotten again: the outcome is of before. Nothing was, while
 // gen is still the feed's, which saves looking up the key on every send.
@@ -695,6 +713,7 @@ func (f *Feed) sendUDP(s position.Sample) {
 
 	f.mu.Lock()
 	dests, keys, gen := f.targets, f.keys, f.gen
+	f.pruneLocked()
 	f.mu.Unlock()
 
 	for i, t := range dests {

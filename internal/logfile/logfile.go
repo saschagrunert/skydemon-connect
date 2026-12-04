@@ -31,7 +31,10 @@ const (
 	// Crash keeps a copy of the log of a run that stopped
 	// unexpectedly, which the next start's Previous would replace.
 	Crash = "SkyDemonConnect.crash.log"
-	// Mode is the logs' permission.
+	// Mode is the logs' permission elsewhere. Windows ignores it but for
+	// its write bit: a new log takes the permissions its folder passes
+	// on, e.g. one next to an exe directly under D:\ is readable by
+	// every user of the PC.
 	Mode = 0o640
 	// ByeLine ends the log of a run that ended as it should; maxCrash
 	// bounds the log read for it, and of a longer one, the end read,

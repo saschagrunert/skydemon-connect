@@ -177,7 +177,13 @@
   // the G3X Touch, UiViewKeys's, and the G3X Touch's layer of popups,
   // UiViewStackLayer.Overlay.
   const DIALOG_KEY = "MessageDialog1";
-  const OVERLAY_LAYER = "Overlay";
+  const OVERLAY_LAYER = (
+    (g3x && g3x.UiViewStackLayer) ||
+    /** @type {typeof g3x.UiViewStackLayer} */ ({
+      Main: "Main",
+      Overlay: "Overlay",
+    })
+  ).Overlay;
   // The flight plan the routes go to, Fms.PRIMARY_PLAN_INDEX.
   const PRIMARY_PLAN = 0;
   // A batch of changes another instrument opened is taken as closed after
@@ -248,6 +254,7 @@
    * display pane. The GTC keys them by the pane it wants to control,
    * its private desiredDisplayPane, see getCurrentMainViewStackKey, which
    * selectedDisplayPane is too, but while no pane is selected, -1.
+   * @param {G3000GtcPluginBinder["gtcService"]} gtc
    */
   function gtcStack(gtc) {
     const get = (sub) =>
@@ -259,7 +266,8 @@
     const selected = get(gtc.selectedDisplayPane);
     const pane =
       selected === "" || selected === -1
-        ? get(gtc.desiredDisplayPane)
+        ? // Private to the GTC: by its name, which the typings allow.
+          get(gtc["desiredDisplayPane"])
         : selected;
     return mode + pane;
   }
@@ -295,7 +303,11 @@
       garmin && garmin.GarminPrimaryFlightPlanRouteLoader
     );
     if (b.gtcService) {
-      const gtc = b.gtcService;
+      // Typed as the G3000's binder, so that typecheck-js checks what is
+      // read of it against the G3000's typings.
+      /** @type {G3000GtcPluginBinder} */
+      const g3000 = b;
+      const gtc = g3000.gtcService;
       return {
         name: "G3000",
         client: "g3000",
@@ -307,7 +319,7 @@
         here: !!gtc.hasMfdMode && gtc.displayPaneControlIndex === 1,
         why: "",
         loads: hasGarminLoader,
-        fms: (bb) => bb.fms,
+        fms: (bb) => /** @type {G3000GtcPluginBinder} */ (bb).fms,
         scope: "G3K",
         loader: garminLoader,
         altitudes: true,
@@ -319,10 +331,13 @@
       };
     }
     if (b.uiService && b.fms && b.fms.internalFms) {
-      const ui = b.uiService;
+      // Typed as the G3X Touch's binder, as the G3000's above.
+      /** @type {G3XTouchPluginBinder} */
+      const touch = b;
+      const ui = touch.uiService;
       // The count of external navigators, 0 without: one the config
       // doesn't tell, as of another version, counts as one.
-      const fmsConfig = b.config && b.config.fms;
+      const fmsConfig = touch.config && touch.config.fms;
       const count = fmsConfig ? fmsConfig.externalFplSourceCount : undefined;
       const known = typeof count === "number";
       const external = !known || count > 0;
@@ -336,7 +351,7 @@
         // Not one with an external navigator, e.g. a GNS 430 or a GTN,
         // whose flight plan it may fly: the EFB app sends that one the
         // routes, while the route plugin asking would stop it.
-        here: !!b.fms.internalFms.isPrimary && !external,
+        here: !!touch.fms.internalFms.isPrimary && !external,
         why: !known
           ? "its config doesn't tell whether its flight plans may come " +
             "from another navigator; the EFB app sends the routes"
@@ -345,9 +360,10 @@
               "EFB app sends the routes"
             : "",
         loads: !!(g3x && g3x.G3XInternalPrimaryFlightPlanRouteLoader),
-        fms: (bb) => bb.fms.internalFms,
+        fms: (bb) => /** @type {G3XTouchPluginBinder} */ (bb).fms.internalFms,
         scope: "G3X",
-        loader: () => new g3x.G3XInternalPrimaryFlightPlanRouteLoader(b.fms),
+        loader: () =>
+          new g3x.G3XInternalPrimaryFlightPlanRouteLoader(touch.fms),
         altitudes: false,
         ask: dialogAsker(() => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY)),
         elsewhere: false,
@@ -401,7 +417,7 @@
    * missed, e.g. as that instrument reloaded, would hold up every load:
    * the plan deleted, a batch open for SYNCED_BATCH_MS, and clear(), for
    * a new flight, end them.
-   * @param {Fms} fms
+   * @param {Fms | null} fms
    * @returns {{ (): boolean, clear: () => void }}
    */
   function syncedBatches(fms) {
@@ -1175,7 +1191,10 @@
     );
   }
 
-  /** How far the aircraft is from the start of a route, in meters. */
+  /**
+   * How far the aircraft is from the start of a route, in meters.
+   * @param {ServerRoute} route
+   */
   function distanceFromStart(route) {
     const start = route.points[0];
     const at = planePosition();
@@ -1194,7 +1213,16 @@
     return !onGround() && groundSpeedKt() >= TAXI_KT;
   }
 
-  /** Nothing seen of a flight yet: see flightSeen. */
+  /**
+   * What flightSeen tells of a flight: whether the aircraft flew, and
+   * where it flies, null where it doesn't.
+   * @typedef {{ flew: boolean, at: { lat: number, lon: number } | null }} FlightSeen
+   */
+
+  /**
+   * Nothing seen of a flight yet: see flightSeen.
+   * @returns {FlightSeen}
+   */
   function notFlown() {
     return { flew: false, at: null };
   }
@@ -1205,6 +1233,8 @@
    * doesn't or without its position. It flew once it flies at two looks
    * in a row, moved between them: the sim may still have a state from
    * before the flight as it starts, in the air, but that doesn't move.
+   * @param {FlightSeen} seen
+   * @returns {FlightSeen}
    */
   function flightSeen(seen) {
     const at = flying() && positionKnown() ? planePosition() : null;
@@ -1225,7 +1255,10 @@
     };
   }
 
-  /** Whether the aircraft is within NEAR_START_M of a route's start. */
+  /**
+   * Whether the aircraft is within NEAR_START_M of a route's start.
+   * @param {ServerRoute} route
+   */
   function nearStart(route) {
     return distanceFromStart(route) <= NEAR_START_M;
   }
@@ -1234,6 +1267,7 @@
    * Whether the aircraft is on the ground near the start of a route,
    * slower than TAXI_KT: not on a takeoff or landing run, nor touching
    * and going.
+   * @param {ServerRoute} route
    */
   function atStart(route) {
     return onGround() && groundSpeedKt() < TAXI_KT && nearStart(route);
@@ -1261,8 +1295,10 @@
    * The highest level of the route's legs: its cruise altitude, as
    * { feet, flightLevel }. The route's own only without any, as a leg
    * without its own already has it.
+   * @param {ServerRoute} route
    */
   function highest(route) {
+    /** @type {ServerPoint | null} */
     let top = null;
     for (const p of route.points) {
       if ((p.levelFt || 0) > (top ? top.levelFt : 0)) {
@@ -1328,15 +1364,90 @@
     return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
   }
 
-  /** The ident of a facility's ICAO string: type, region (2), airport (4), ident. */
-  function ident(fac) {
-    return fac.icao.substring(7).trim();
+  // Newer frameworks give a facility's ICAO as an IcaoValue, its
+  // icaoStruct, and deprecate its V1 string, icao: type, region (2),
+  // airport (4), ident (5). The scripts take the value where there is one,
+  // and the string of older frameworks else.
+
+  /**
+   * fac's IcaoValue, null without one, as of an older framework: a value
+   * is the sim's, of its type JS_ICAO.
+   * @returns {import("@microsoft/msfs-sdk").IcaoValue | null}
+   */
+  function icaoValueOf(fac) {
+    const v = fac && fac.icaoStruct;
+    return v && v.__Type === "JS_ICAO" ? v : null;
   }
+
+  // Whether icaoOf logged a value without a V1 string: once is enough.
+  let icaoFailed = false;
+
+  /**
+   * fac's V1 ICAO string, which keys it, also in the avionics' own lists:
+   * of its IcaoValue where it has one and the framework can tell it, else
+   * its icao, also where the value has none, e.g. of an airport ident of
+   * more than 4 characters, for which valueToStringV1 throws.
+   */
+  function icaoOf(fac) {
+    const v = icaoValueOf(fac);
+    if (v && sdk.ICAO && typeof sdk.ICAO.valueToStringV1 === "function") {
+      try {
+        return sdk.ICAO.valueToStringV1(v);
+      } catch (e) {
+        if (!icaoFailed) {
+          icaoFailed = true;
+          console.log(
+            "[SkyDemonConnect] an ICAO by its string: " + errorText(e),
+          );
+        }
+        return fac.icao;
+      }
+    }
+    return fac.icao;
+  }
+
+  /** The ident of a facility: see icaoValueOf. */
+  function ident(fac) {
+    const v = icaoValueOf(fac);
+    return v ? v.ident.trim() : fac.icao.substring(7).trim();
+  }
+
+  /** What keys icao, an ICAO string or an IcaoValue, in a search's found. */
+  function icaoKey(icao) {
+    return typeof icao === "string"
+      ? icao
+      : [icao.type, icao.region, icao.airport, icao.ident].join("|");
+  }
+
+  /**
+   * Whether loader's searches give IcaoValues, as newer frameworks have
+   * them in place of the V1 strings they deprecate, with tryGetFacility
+   * to look them up: see facility.
+   * @param {FacilityLoader} loader
+   */
+  function searchesValues(loader) {
+    return (
+      typeof loader.startNearestSearchSessionWithIcaoStructs === "function" &&
+      typeof loader.tryGetFacility === "function"
+    );
+  }
+
+  /**
+   * What facilitiesOf found of a route's points.
+   * @typedef {{ facs: any[], idents: (string | null)[], named: boolean[], failed: number }} FacilitiesFound
+   */
+
+  /**
+   * A facility of the sim's found near a position, and how far it is, in
+   * metres.
+   * @typedef {{ fac: any, m: number }} Near
+   */
 
   // The sim's nearest-facility searches, one for each kind, made once and
   // kept: each search reports only what changed since its last one, so
-  // what it found is kept too: { session, found: Set of ICAO strings }.
-  /** @type {Map<unknown, { loader: FacilityLoader, session: NearestSearchSession, found: Set<unknown> }>} */
+  // what it found is kept too: { session, found }, found the ICAOs, ICAO
+  // strings or IcaoValues, see searchesValues, by icaoKey.
+  /** @type {Map<unknown, { loader: FacilityLoader, session: NearestSearchSession, found: Map<string, unknown> }>} */
   const searches = new Map();
   // searching runs them one after the other, a search's found being its
   // last one's. generation counts the failed ones: a lookup still running
@@ -1350,6 +1461,8 @@
    * fails after limitMs, with timedOut set, so that the ones after it run:
    * see within.
    * @param {FacilityLoader} loader
+   * @param {{ lat: number, lon: number }} p
+   * @returns {Promise<Near | null>}
    */
   function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
     const next = searching.then(() =>
@@ -1420,6 +1533,8 @@
    * The search of nearestFacility, in the sim's session for searchType,
    * which is kept for the searches after it.
    * @param {FacilityLoader} loader
+   * @param {{ lat: number, lon: number }} p
+   * @returns {Promise<Near | null>}
    */
   async function searchNearest(loader, p, searchType, facilityType, m) {
     const started = generation;
@@ -1427,8 +1542,10 @@
     if (!search || search.loader !== loader) {
       search = {
         loader,
-        session: await loader.startNearestSearchSession(searchType),
-        found: new Set(),
+        session: await (searchesValues(loader)
+          ? loader.startNearestSearchSessionWithIcaoStructs(searchType)
+          : loader.startNearestSearchSession(searchType)),
+        found: new Map(),
       };
       if (searchType === sdk.FacilitySearchType.Intersection) {
         allIntersections(search.session);
@@ -1439,15 +1556,17 @@
     }
     const diff = await search.session.searchNearest(p.lat, p.lon, m, 5);
     for (const icao of diff.removed || []) {
-      search.found.delete(icao);
+      search.found.delete(icaoKey(icao));
     }
     for (const icao of diff.added || []) {
-      search.found.add(icao);
+      search.found.set(icaoKey(icao), icao);
     }
 
+    /** @type {Near | null} */
     let nearest = null;
+    /** @type {Near | null} */
     let best = null;
-    for (const icao of search.found) {
+    for (const icao of search.found.values()) {
       const fac = await facility(loader, facilityType, icao);
       const d = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
       if (d > m) {
@@ -1486,10 +1605,13 @@
    * farther than HELIPAD_M from it: a helipad on an airfield is the
    * airfield, a hospital's pad near it isn't, as position.NearestAirport
    * has it. Each as { fac, m }, or null.
+   * @param {Near | null} nearest
+   * @param {Near | null} best
    */
   function onAirfield(nearest, best) {
     if (
       !best ||
+      !nearest ||
       nearest === best ||
       distanceM(nearest.fac.lat, nearest.fac.lon, best.fac.lat, best.fac.lon) <=
         HELIPAD_M
@@ -1500,22 +1622,38 @@
   }
 
   /**
-   * The sim's facility of an ICAO string, null where it has none. Newer
-   * loaders say so with tryGetFacility, which throws for other failures
-   * only. getFacility, of older ones, throws for both alike: null then
+   * The sim's facility of an ICAO, an ICAO string or an IcaoValue, null
+   * where it has none. Newer loaders say so with tryGetFacility, which
+   * throws for other failures only, and takes an IcaoValue. getFacility,
+   * of older ones, takes a string and throws for both alike: null then
    * for navaids and waypoints, which can do without, but not for an
    * airport, whose lookup fails then.
    * @param {FacilityLoader} loader
    */
   function facility(loader, type, icao) {
-    if (
-      typeof loader.tryGetFacility === "function" &&
-      sdk.ICAO &&
-      typeof sdk.ICAO.stringV1ToValue === "function"
-    ) {
-      return loader.tryGetFacility(type, sdk.ICAO.stringV1ToValue(icao));
+    const ICAO = sdk.ICAO;
+    if (typeof loader.tryGetFacility === "function") {
+      if (typeof icao !== "string") {
+        return loader.tryGetFacility(type, icao);
+      }
+      if (ICAO && typeof ICAO.stringV1ToValue === "function") {
+        return loader.tryGetFacility(type, ICAO.stringV1ToValue(icao));
+      }
     }
-    return loader.getFacility(type, icao).catch((e) => {
+    // A value, of a loader without tryGetFacility, by its string, which
+    // a framework without ICAO can't tell: none then, as one not found.
+    let text = icao;
+    if (typeof icao !== "string") {
+      text =
+        ICAO && typeof ICAO.valueToStringV1 === "function"
+          ? ICAO.valueToStringV1(icao)
+          : null;
+    }
+    const found =
+      text === null
+        ? Promise.reject(new Error("no ICAO string of " + icaoKey(icao)))
+        : loader.getFacility(type, text);
+    return found.catch((e) => {
       if (type === sdk.FacilityType.Airport) {
         throw e;
       }
@@ -1527,6 +1665,7 @@
    * The sim's airport nearest to p within AERODROME_MATCH_M whose code is
    * of AIRPORT_IDENT, or null.
    * @param {FacilityLoader} loader
+   * @param {{ lat: number, lon: number }} p
    */
   async function nearestAirport(loader, p) {
     const near = await nearestFacility(
@@ -1582,6 +1721,7 @@
    * once. It logs which it found, or the nearest one too far off, to tune
    * the radii.
    * @param {FacilityLoader} loader
+   * @param {ServerPoint} p
    */
   async function nearestFix(loader, p, index, look) {
     const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
@@ -1593,6 +1733,7 @@
     }
     const S = sdk.FacilitySearchType;
     const T = sdk.FacilityType;
+    /** @type {[unknown, unknown, number, string][]} */
     const kinds =
       String(p.type || "").toLowerCase() === "radioaid"
         ? [
@@ -1655,7 +1796,7 @@
       return null;
     }
     look.before = fix.fac;
-    if (before && before.icao === fix.fac.icao) {
+    if (before && icaoOf(before) === icaoOf(fix.fac)) {
       look.same = true;
       console.log(what + text(fix) + ", as the point before: user waypoint");
       return null;
@@ -1813,6 +1954,9 @@
    * see namedIdents; and how many points have none as a navaid or
    * waypoint search failed: { facs, idents, named, failed }.
    * @param {FacilityLoader} loader
+   * @param {ServerRoute} route
+   * @param {(string | undefined)[] | null} [names]
+   * @returns {Promise<FacilitiesFound>}
    */
   async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
@@ -1838,6 +1982,7 @@
    * namedIdent. Names may come after the route's first answer without
    * making it another route: its user waypoints keep the idents of the
    * names it first came with.
+   * @param {ServerRoute} route
    */
   function pointNames(route) {
     return route.points.map((p) => p.ident);
@@ -1854,6 +1999,7 @@
    * see facilitiesOf. A failed navaid or waypoint search leaves user
    * waypoints.
    * @param {Fms} fms
+   * @param {ServerRoute} route
    */
   async function resolve(fms, route, names) {
     const { facs, idents, named, failed } = await facilitiesOf(
@@ -1875,11 +2021,11 @@
       inserted: true,
     }));
 
-    const departure = legs[0].airport ? legs.shift().airport : null;
-    const destination =
-      legs.length > 0 && legs[legs.length - 1].airport
-        ? legs.pop().airport
-        : null;
+    const first = legs[0].airport ? legs.shift() : undefined;
+    const departure = first ? first.airport : null;
+    const last =
+      legs.length > 0 && legs[legs.length - 1].airport ? legs.pop() : undefined;
+    const destination = last ? last.airport : null;
 
     return { departure, destination, legs, failed };
   }
@@ -1900,6 +2046,49 @@
    */
   function userIcao(scope, user) {
     return "U" + USER_REGION + scope.padEnd(4) + user.padEnd(5);
+  }
+
+  // Whether createFromLatLon takes an IcaoValue: null until tried. SDK
+  // 2.0.5 has ICAO.value, but its createFromLatLon takes a string only.
+  /** @type {boolean | null} */
+  let valueUsers = null;
+
+  /**
+   * The temporary user facility of user in scope at lat, lon: made of
+   * userIcao as an IcaoValue where the framework makes them, see
+   * icaoValueOf, else of its string, which newer frameworks deprecate.
+   * One whose createFromLatLon throws on a value, or makes a facility of
+   * another ICAO of it, takes the string from then on.
+   */
+  function userFacility(scope, user, lat, lon) {
+    const U = sdk.UserFacilityUtils;
+    if (
+      valueUsers !== false &&
+      sdk.ICAO &&
+      typeof sdk.ICAO.value === "function"
+    ) {
+      try {
+        const fac = U.createFromLatLon(
+          sdk.ICAO.value("U", USER_REGION, scope, user),
+          lat,
+          lon,
+          true,
+        );
+        const made = icaoValueOf(fac);
+        if (made && made.ident === user && made.airport === scope) {
+          valueUsers = true;
+          return fac;
+        }
+        valueUsers = false;
+      } catch (e) {
+        valueUsers = false;
+        console.log(
+          "[SkyDemonConnect] user waypoints by their ICAO strings: " +
+            errorText(e),
+        );
+      }
+    }
+    return U.createFromLatLon(userIcao(scope, user), lat, lon, true);
   }
 
   /**
@@ -1982,12 +2171,7 @@
             : free(p.user.slice(0, -2));
           taken.add(p.user);
         }
-        p.userFac = sdk.UserFacilityUtils.createFromLatLon(
-          userIcao(scope, p.user),
-          p.lat,
-          p.lon,
-          true,
-        );
+        p.userFac = userFacility(scope, p.user, p.lat, p.lon);
         return p.userFac;
       });
   }
@@ -2004,7 +2188,7 @@
   function keepUsers(fms, users, scope) {
     const keep = directToIcaos(fms);
     for (const fac of users) {
-      keep.add(fac.icao);
+      keep.add(icaoOf(fac));
     }
     const ours = new Map(loadedUsers);
     const repo =
@@ -2014,8 +2198,9 @@
     if (repo && typeof repo.forEach === "function") {
       repo.forEach(
         (fac) => {
-          if (fac.icao.substring(1, 7) === USER_REGION + scope.padEnd(4)) {
-            ours.set(fac.icao, fac);
+          const icao = icaoOf(fac);
+          if (icao.substring(1, 7) === USER_REGION + scope.padEnd(4)) {
+            ours.set(icao, fac);
           }
         },
         [sdk.FacilityType.USR],
@@ -2028,7 +2213,7 @@
     }
     loadedUsers.clear();
     for (const fac of users) {
-      loadedUsers.set(fac.icao, fac);
+      loadedUsers.set(icaoOf(fac), fac);
     }
     // One kept only for the Direct-To is still ours to remove with a
     // later load, also where the repository can't be gone through.
@@ -2058,7 +2243,7 @@
   /** Notes users for the next load to remove, unless it reuses them. */
   function noteUsers(users) {
     for (const fac of users) {
-      loadedUsers.set(fac.icao, fac);
+      loadedUsers.set(icaoOf(fac), fac);
     }
   }
 
@@ -2128,7 +2313,13 @@
     const users = userFacilities(fms, plan, avionics.scope);
     const old = [];
     for (const fac of users) {
-      old.push(await facility(fms.facLoader, sdk.FacilityType.USR, fac.icao));
+      old.push(
+        await facility(
+          fms.facLoader,
+          sdk.FacilityType.USR,
+          icaoValueOf(fac) || fac.icao,
+        ),
+      );
     }
     if (!current()) {
       return false;
@@ -2363,6 +2554,7 @@
    * point, the indices of its segment and leg. Points the G1000 refused
    * have none, nor does any on the way if the plan doesn't match the route.
    * @param {FlightPlan} fpl
+   * @param {ServerRoute} route
    */
   function fixes(fpl, route, plan) {
     const out = new Map();
@@ -2413,6 +2605,7 @@
    * Returns how many are missing, with no fix in the plan for them, and
    * how many were dropped.
    * @param {Fms} fms
+   * @param {ServerRoute} route
    */
   function setLevels(fms, route, plan) {
     const levels = route.points.map((p) => p.levelFt || 0);
@@ -2470,6 +2663,7 @@
    * A route's name on the MFD and in the EFB app's messages: DEP-DEST by
    * the sim's airports at its first and last point where both are, else
    * the name of its file.
+   * @param {ServerRoute} route
    */
   function routeName(route, departure, destination) {
     return departure && destination
@@ -2507,9 +2701,18 @@
     }
   }
 
+  /**
+   * A load handed to the avionics: late once it took too long, taken
+   * once a newer load or flight took over, loader v2's route loader of
+   * it, to cancel: see loadV2.
+   * @typedef {{ late: boolean, taken: boolean, loader: FlightPlanRouteLoader | null }} LoadRun
+   */
+
   class SkyDemonConnectRoutePlugin extends sdk.AvionicsPlugin {
     onInstalled() {
-      this.avionics = avionicsOf(this.binder);
+      // null only for avionics not known, of which nothing else runs.
+      /** @type {Avionics} */
+      this.avionics = /** @type {Avionics} */ (avionicsOf(this.binder));
       if (!this.avionics) {
         console.error(
           "[SkyDemonConnect] avionics not known, plugin not run: the EFB app" +
@@ -2560,6 +2763,7 @@
       // last question in it: see dialogBusy and askAgain.
       this.lastId = null;
       this.pending = null;
+      /** @type {number} */
       this.asked = 0;
       this.deferred = null;
       this.dialog = null;
@@ -2570,6 +2774,7 @@
       // without savedAt. askFrom is when a flight after the first asks
       // first, see newFlight: the first waits in the constructor.
       this.startedAt = Date.now();
+      /** @type {number} */
       this.askFrom = 0;
       this.first = true;
       // waiting: the route last offered waits for the aircraft's position,
@@ -2578,9 +2783,11 @@
       // whether the aircraft has flown in this flight, see flightSeen,
       // which ends such a wait for its start.
       this.waiting = null;
+      /** @type {FlightSeen} */
       this.seen = notFlown();
       // failures counts the requests in a row SkyDemonConnect didn't
       // answer, toldDown is what the MFD said of it, "" for nothing.
+      /** @type {number} */
       this.failures = 0;
       this.toldDown = "";
       this.warned = false;
@@ -2600,12 +2807,15 @@
       this.reason = "";
       // names are the routes' names by their ID, once their airports are
       // known: see routeName.
+      /** @type {Map<string, string>} */
       this.names = new Map();
       // lookups are those of the names running, by the routes' ID: see
       // lookUpName.
+      /** @type {Map<string, Promise<Error | null>>} */
       this.lookups = new Map();
       // kept are the names of the routes' points as they first came, by
       // their ID: see keptNames.
+      /** @type {Map<string, (string | undefined)[]>} */
       this.kept = new Map();
       // loads runs one load after the other: v1's is many steps. flight
       // counts the flights, see newFlight: a load goes only into the one
@@ -2613,9 +2823,13 @@
       // last load handed to it, at most after LOADER_MS; run is that
       // load's, run.late once it took too long, run.taken once a newer
       // load or flight took over: see loadV2.
+      /** @type {number} */
       this.flight = 0;
+      /** @type {Promise<unknown>} */
       this.inLoader = Promise.resolve();
+      /** @type {LoadRun | null} */
       this.run = null;
+      /** @type {Promise<unknown>} */
       this.loads = Promise.resolve();
       // ownLoaded is done once the G1000 has loaded its own route, ownPlan
       // then that flight plan, as planSignature has it, null until then:
@@ -2738,6 +2952,7 @@
      * replaced without asking. An empty one, or one the FMS can't tell,
      * is none, as is, for route, the route before it of its file, flown,
      * see flownBefore.
+     * @param {ServerRoute | null} route
      */
     foreignPlan(fms, route) {
       const plan = planSignature(fms);
@@ -2761,6 +2976,7 @@
      * them, as routeSignature and sameRoute tell: any other change, e.g.
      * a waypoint added, or a plan for the next flight entered, is the
      * pilot's.
+     * @param {ServerRoute | null} route
      */
     flownBefore(fms, route) {
       const before = this.loadedPlan;
@@ -2778,6 +2994,7 @@
      * another's, see foreignPlan. Not once a newer load or flight took
      * over, nor when LOADER_MS is up without the load ending: a plan
      * changed meanwhile may be the pilot's, and the retry asks.
+     * @param {ServerRoute} route
      */
     leftBy(route, left) {
       const note = () => {
@@ -2853,6 +3070,7 @@
      * again after more names came; the latest few routes' are kept. The
      * EFB app keeps those of its own first answer, which may differ where
      * names came in between.
+     * @param {ServerRoute} route
      */
     keptNames(route) {
       if (!this.kept.has(route.id)) {
@@ -2861,12 +3079,18 @@
       return this.kept.get(route.id);
     }
 
-    /** A route's name: see routeName, the file's until its airports are known. */
+    /**
+     * A route's name: see routeName, the file's until its airports are known.
+     * @param {ServerRoute} route
+     */
     nameOf(route) {
       return this.names.get(route.id) || route.name;
     }
 
-    /** Notes a route's name, the latest few routes'. */
+    /**
+     * Notes a route's name, the latest few routes'.
+     * @param {ServerRoute} route
+     */
     named(route, name) {
       remember(this.names, route.id, name);
     }
@@ -2876,6 +3100,7 @@
      * routeName. Without, it keeps its file's. One lookup per route at a
      * time, which a load waits for rather than search again: see
      * loadNow. Never fails: the error, else null.
+     * @param {ServerRoute} route
      */
     lookUpName(route) {
       const running = this.lookups.get(route.id);
@@ -2961,7 +3186,10 @@
       return failures;
     }
 
-    /** Logs what was decided for route, with where the aircraft is. */
+    /**
+     * Logs what was decided for route, with where the aircraft is.
+     * @param {ServerRoute} route
+     */
     decided(route, what) {
       console.log(
         "[SkyDemonConnect] " +
@@ -3051,6 +3279,7 @@
     /**
      * Says that route wasn't offered, as the avionics or MSFS failed with
      * e, not SkyDemonConnect, and asks for it again: see failed.
+     * @param {ServerRoute} route
      */
     notOffered(route, e) {
       this.failed(
@@ -3114,6 +3343,7 @@
     /**
      * Whether route is one to offer: another than the one last loaded or
      * asked about, or one that failed again, saved anew since.
+     * @param {ServerRoute} route
      */
     isNew(route) {
       const failed = this.failedSave;
@@ -3140,6 +3370,7 @@
      * flown, one saved before the flight waits for it at its start, as
      * the position the sim had at first may be one from before the
      * flight: see recheck.
+     * @param {ServerRoute} route
      */
     async offer(route, first) {
       const flight = this.flight;
@@ -3253,6 +3484,7 @@
      * answered or closed, which ends pending. The dialog tells by its
      * input, which is ours while it asks our question; one that doesn't
      * tell, as of an older G1000, asks nothing again.
+     * @param {ServerRoute} route
      */
     askAgain(route) {
       const input = this.dialog && this.dialog.inputData;
@@ -3271,7 +3503,10 @@
       return true;
     }
 
-    /** Loads route by itself, the aircraft at its start. */
+    /**
+     * Loads route by itself, the aircraft at its start.
+     * @param {ServerRoute} route
+     */
     loadAtStart(route) {
       // A dialog still open for an older route then loads nothing. Not
       // waited for: the G1000 keeps asking meanwhile, which tells the EFB
@@ -3287,6 +3522,7 @@
      * the MFD said once, loaded by itself once the aircraft is on the
      * ground at its start, unless it has flown since, which ends the
      * wait.
+     * @param {ServerRoute} route
      */
     async recheck(route) {
       const w = this.waiting;
@@ -3312,7 +3548,10 @@
       }
     }
 
-    /** Asks whether to load route, which replaces the active flight plan. */
+    /**
+     * Asks whether to load route, which replaces the active flight plan.
+     * @param {ServerRoute} route
+     */
     ask(route) {
       // Each route asks anew, also with a dialog open: it then names the
       // newest, and the G1000 may have taken the dialog for a question
@@ -3353,7 +3592,9 @@
       const closed = () => setTimeout(done, 0);
       let answered = false;
       // The subscriptions end the handlers: v2's SubEvent has no off.
+      /** @type {{ destroy?: () => void } | null} */
       let acceptSub = null;
+      /** @type {{ destroy?: () => void } | null} */
       let closeSub = null;
       const done = () => {
         if (answered) {
@@ -3391,9 +3632,14 @@
      * that fails to open throws, as the G1000's does; one whose request
      * fails later fails the route as pollOnce does, unless asked again
      * since: saved again, even unchanged, it is offered anew.
+     * @param {ServerRoute} route
      */
     askIn(route, seq) {
-      const answer = this.avionics.ask(
+      // Asked only of avionics that ask so: see offer.
+      const ask = /** @type {(text: string) => Promise<boolean>} */ (
+        this.avionics.ask
+      );
+      const answer = ask(
         "Load the SkyDemon route " +
           this.nameOf(route) +
           "?\nIt replaces the active flight plan.",
@@ -3426,6 +3672,8 @@
      * Loads route once the loads before it are done, failed or not, and
      * the G1000 with them. unasked: without having asked, as the aircraft
      * is at its start.
+     * @param {ServerRoute} route
+     * @param {boolean} [unasked]
      */
     load(route, unasked) {
       const flight = this.flight;
@@ -3439,6 +3687,7 @@
      * Asks for route again at the next poll, once for each time it was
      * saved, e.g. as the FMS wasn't ready, and returns whether it will.
      * Not after a newer route.
+     * @param {ServerRoute} route
      */
     again(route) {
       const key = saveOf(route).key;
@@ -3456,6 +3705,9 @@
      * LOAD; after that, saving it in SkyDemon again, even unchanged,
      * tries anew. A route replaced meanwhile by a newer one is only said
      * to have failed.
+     * @param {ServerRoute} route
+     * @param {string} text
+     * @param {boolean} [confirmed]
      */
     failed(route, text, confirmed) {
       if (this.lastId !== null && this.lastId !== route.id) {
@@ -3477,6 +3729,8 @@
      * started since ends it at its next step, quietly. It prepares the
      * load, see prepareLoad, hands it to the G1000, see handOff, and
      * finishes it, see finishLoad.
+     * @param {ServerRoute} route
+     * @param {boolean} [unasked]
      */
     async loadNow(route, unasked, flight = this.flight) {
       // name is the route's as known by now; left is what a load handed
@@ -3623,6 +3877,7 @@
       // no longer counts, and fails, and v2's route loader, run.loader,
       // is cancelled where it can be, see cancelLoad, so that it doesn't
       // replace the flight plan minutes later.
+      /** @type {LoadRun} */
       const run = { late: false, taken: false, loader: null };
       if (this.run) {
         this.run.taken = true;
@@ -3706,6 +3961,7 @@
     /**
      * Says that route loaded, by name, as resolve made plan, and what it
      * was loaded without, see loadNow; unasked: without having asked.
+     * @param {ServerRoute} route
      */
     sayLoaded(route, name, plan, without, unasked) {
       // A navaid search the sim didn't answer, e.g. still loading its
@@ -3744,6 +4000,7 @@
   /**
    * A save of a route: its ID and when it was saved, which tell it from the
    * same route saved again, as key.
+   * @param {ServerRoute} route
    */
   function saveOf(route) {
     const savedAt = route.savedAt || 0;

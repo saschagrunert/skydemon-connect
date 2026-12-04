@@ -325,6 +325,7 @@
       // SLEEP: kept when left.
       this.SuspendMode = 0;
       this.options = {};
+      /** @type {Sender | null} */
       this.sender = null;
     }
 
@@ -419,8 +420,9 @@
     }
 
     render() {
+      // Made by _install, which the EFB calls first.
       /** @type {ComponentProps & { sender: Sender }} */
-      const props = { sender: this.sender };
+      const props = { sender: /** @type {Sender} */ (this.sender) };
       return sdk.FSComponent.buildComponent(SkyDemonConnectView, props);
     }
   }

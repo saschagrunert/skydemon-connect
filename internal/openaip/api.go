@@ -33,6 +33,15 @@ const (
 	pageLimit = 1000
 	// maxBody bounds a page: 1000 items take a few hundred KiB.
 	maxBody = 16 << 20
+	// maxID bounds an item's ID, and an airport's of a reporting point:
+	// openAIP's are 24 hex digits. maxCode bounds an ICAO code or a
+	// navaid's identifier, which have up to 5 characters, and
+	// maxAirports a reporting point's airports. An item past them isn't
+	// one openAIP sends: a server that does could fill the memory, and a
+	// cache file the next start refuses as too large, see maxCached.
+	maxID       = 64
+	maxCode     = 16
+	maxAirports = 16
 )
 
 // Endpoints of the Core API, the spec's paths without their slash.
@@ -125,13 +134,15 @@ var (
 )
 
 // listPage is a page decoded: its items kept, the next page's number, 0
-// for none, how many items it had, also those left out, and the
-// answer's totalCount, -1 without one.
+// for none, how many items it had, also those left out, the answer's
+// totalCount, -1 without one, and about how many bytes its items take
+// in a cache file, see Item.size.
 type listPage struct {
 	items []Item
 	next  int
 	raw   int
 	total int
+	size  int
 }
 
 // decodePage is page n: its next page always more than n, whatever the
@@ -165,6 +176,7 @@ func decodePage(b []byte, n int) (listPage, error) {
 		it, ok := raw[i].item()
 		if ok {
 			got.items = append(got.items, it)
+			got.size += it.size()
 		}
 	}
 
@@ -191,16 +203,31 @@ func (p *apiPage) next(n int) int {
 	return next
 }
 
-// item is a as kept, and whether it has a name and a position.
+// onGlobe reports whether c, GeoJSON's coordinates, longitude first, are
+// a position.
+func onGlobe(c []float64) bool {
+	return len(c) >= 2 && c[1] >= -90 && c[1] <= 90 && c[0] >= -180 && c[0] <= 180
+}
+
+// sized reports whether a's ID and airports are of the sizes openAIP's
+// have, see maxID.
+func (a *apiItem) sized() bool { return len(a.ID) <= maxID && len(a.Airports) <= maxAirports }
+
+// item is a as kept, and whether it has a name and a position, and
+// fields of the sizes openAIP's have, see maxID: its name Clean, its
+// codes on one line.
 func (a *apiItem) item() (Item, bool) {
 	c := a.Geometry.Coordinates
-	if a.Name == "" || len(c) < 2 || c[1] < -90 || c[1] > 90 || c[0] < -180 || c[0] > 180 {
+	name := ident.Clean(a.Name)
+
+	if name == "" || !a.sized() || !onGlobe(c) {
 		return Item{}, false
 	}
 
 	item := Item{
-		ID: a.ID, Name: a.Name, Lat: c[1], Lon: c[0],
-		ICAO: a.ICAOCode, Identifier: a.Identifier, Type: a.Type,
+		ID: a.ID, Name: name, Lat: c[1], Lon: c[0],
+		ICAO: ident.OneLine(a.ICAOCode, maxCode), Identifier: ident.OneLine(a.Identifier, maxCode),
+		Type: a.Type,
 	}
 
 	for _, raw := range a.Airports {
@@ -214,7 +241,7 @@ func (a *apiItem) item() (Item, bool) {
 			id = obj.ID
 		}
 
-		if id != "" {
+		if id != "" && len(id) <= maxID {
 			item.Airports = append(item.Airports, id)
 		}
 	}

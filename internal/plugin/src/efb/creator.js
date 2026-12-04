@@ -15,6 +15,7 @@
    * see loadingPointNames, and its design speeds, cruise altitude and fuel flow
    * at cruise, of all engines. The sim's units: pounds, gallons, knots
    * and feet; a number it doesn't give is 0.
+   * @returns {SimAircraft}
    */
   function simAircraft() {
     const engines = Math.min(
@@ -90,6 +91,7 @@
   class AircraftCreator {
     constructor() {
       this.status = sdk.Subject.create("");
+      /** @type {Subject<AircraftResult | null>} */
       this.result = sdk.Subject.create(null);
       // running is the request running, null without; madeAt when one
       // last made an aircraft, in milliseconds since 1970.

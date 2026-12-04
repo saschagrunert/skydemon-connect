@@ -3,6 +3,7 @@
    * A route's name on the MFD and in the EFB app's messages: DEP-DEST by
    * the sim's airports at its first and last point where both are, else
    * the name of its file.
+   * @param {ServerRoute} route
    */
   function routeName(route, departure, destination) {
     return departure && destination

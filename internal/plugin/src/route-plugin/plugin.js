@@ -13,9 +13,18 @@
     }
   }
 
+  /**
+   * A load handed to the avionics: late once it took too long, taken
+   * once a newer load or flight took over, loader v2's route loader of
+   * it, to cancel: see loadV2.
+   * @typedef {{ late: boolean, taken: boolean, loader: FlightPlanRouteLoader | null }} LoadRun
+   */
+
   class SkyDemonConnectRoutePlugin extends sdk.AvionicsPlugin {
     onInstalled() {
-      this.avionics = avionicsOf(this.binder);
+      // null only for avionics not known, of which nothing else runs.
+      /** @type {Avionics} */
+      this.avionics = /** @type {Avionics} */ (avionicsOf(this.binder));
       if (!this.avionics) {
         console.error(
           "[SkyDemonConnect] avionics not known, plugin not run: the EFB app" +
@@ -66,6 +75,7 @@
       // last question in it: see dialogBusy and askAgain.
       this.lastId = null;
       this.pending = null;
+      /** @type {number} */
       this.asked = 0;
       this.deferred = null;
       this.dialog = null;
@@ -76,6 +86,7 @@
       // without savedAt. askFrom is when a flight after the first asks
       // first, see newFlight: the first waits in the constructor.
       this.startedAt = Date.now();
+      /** @type {number} */
       this.askFrom = 0;
       this.first = true;
       // waiting: the route last offered waits for the aircraft's position,
@@ -84,9 +95,11 @@
       // whether the aircraft has flown in this flight, see flightSeen,
       // which ends such a wait for its start.
       this.waiting = null;
+      /** @type {FlightSeen} */
       this.seen = notFlown();
       // failures counts the requests in a row SkyDemonConnect didn't
       // answer, toldDown is what the MFD said of it, "" for nothing.
+      /** @type {number} */
       this.failures = 0;
       this.toldDown = "";
       this.warned = false;
@@ -106,12 +119,15 @@
       this.reason = "";
       // names are the routes' names by their ID, once their airports are
       // known: see routeName.
+      /** @type {Map<string, string>} */
       this.names = new Map();
       // lookups are those of the names running, by the routes' ID: see
       // lookUpName.
+      /** @type {Map<string, Promise<Error | null>>} */
       this.lookups = new Map();
       // kept are the names of the routes' points as they first came, by
       // their ID: see keptNames.
+      /** @type {Map<string, (string | undefined)[]>} */
       this.kept = new Map();
       // loads runs one load after the other: v1's is many steps. flight
       // counts the flights, see newFlight: a load goes only into the one
@@ -119,9 +135,13 @@
       // last load handed to it, at most after LOADER_MS; run is that
       // load's, run.late once it took too long, run.taken once a newer
       // load or flight took over: see loadV2.
+      /** @type {number} */
       this.flight = 0;
+      /** @type {Promise<unknown>} */
       this.inLoader = Promise.resolve();
+      /** @type {LoadRun | null} */
       this.run = null;
+      /** @type {Promise<unknown>} */
       this.loads = Promise.resolve();
       // ownLoaded is done once the G1000 has loaded its own route, ownPlan
       // then that flight plan, as planSignature has it, null until then:
@@ -244,6 +264,7 @@
      * replaced without asking. An empty one, or one the FMS can't tell,
      * is none, as is, for route, the route before it of its file, flown,
      * see flownBefore.
+     * @param {ServerRoute | null} route
      */
     foreignPlan(fms, route) {
       const plan = planSignature(fms);
@@ -267,6 +288,7 @@
      * them, as routeSignature and sameRoute tell: any other change, e.g.
      * a waypoint added, or a plan for the next flight entered, is the
      * pilot's.
+     * @param {ServerRoute | null} route
      */
     flownBefore(fms, route) {
       const before = this.loadedPlan;
@@ -284,6 +306,7 @@
      * another's, see foreignPlan. Not once a newer load or flight took
      * over, nor when LOADER_MS is up without the load ending: a plan
      * changed meanwhile may be the pilot's, and the retry asks.
+     * @param {ServerRoute} route
      */
     leftBy(route, left) {
       const note = () => {
@@ -359,6 +382,7 @@
      * again after more names came; the latest few routes' are kept. The
      * EFB app keeps those of its own first answer, which may differ where
      * names came in between.
+     * @param {ServerRoute} route
      */
     keptNames(route) {
       if (!this.kept.has(route.id)) {
@@ -367,12 +391,18 @@
       return this.kept.get(route.id);
     }
 
-    /** A route's name: see routeName, the file's until its airports are known. */
+    /**
+     * A route's name: see routeName, the file's until its airports are known.
+     * @param {ServerRoute} route
+     */
     nameOf(route) {
       return this.names.get(route.id) || route.name;
     }
 
-    /** Notes a route's name, the latest few routes'. */
+    /**
+     * Notes a route's name, the latest few routes'.
+     * @param {ServerRoute} route
+     */
     named(route, name) {
       remember(this.names, route.id, name);
     }
@@ -382,6 +412,7 @@
      * routeName. Without, it keeps its file's. One lookup per route at a
      * time, which a load waits for rather than search again: see
      * loadNow. Never fails: the error, else null.
+     * @param {ServerRoute} route
      */
     lookUpName(route) {
       const running = this.lookups.get(route.id);

@@ -43,6 +43,9 @@ const (
 var (
 	// errTooManyPages: a country has more than maxPages pages.
 	errTooManyPages = fmt.Errorf("more than %d pages", maxPages)
+	// errTooLarge: a country's items would take more than a cache file
+	// holds, see maxCached.
+	errTooLarge = errors.New("items of more than a cache file holds")
 	// ErrNoKey: the client has no API key, so asks nothing.
 	ErrNoKey = errors.New("no openAIP API key")
 	// ErrAuth: openAIP refused the key.
@@ -76,6 +79,20 @@ type Item struct {
 	Airports []string `json:"airports,omitempty"`
 }
 
+// itemOverhead is about what an Item takes in a cache file besides its
+// strings: the JSON's names, its position and type.
+const itemOverhead = 96
+
+// size is about how many bytes it takes in a cache file.
+func (it *Item) size() int {
+	n := itemOverhead + len(it.ID) + len(it.Name) + len(it.ICAO) + len(it.Identifier)
+	for _, a := range it.Airports {
+		n += len(a) + len(`"",`)
+	}
+
+	return n
+}
+
 // secret is a string that prints as "[redacted]", with any verb. The
 // client holds it by a pointer, which fmt prints as an address: the key
 // never ends up in a log by a %v of the client either.
@@ -98,6 +115,9 @@ type Client struct {
 	// refused, if set, is called each time openAIP refuses the key, see
 	// SetRefused.
 	refused func()
+	// maxSize bounds a country's items, see Item.size: maxCached, a
+	// test's less.
+	maxSize int
 
 	// mu makes the requests one at a time, and guards partial.
 	mu sync.Mutex
@@ -117,6 +137,7 @@ type pages struct {
 	since    time.Time
 	raw      int
 	total    int
+	size     int
 	recount  bool
 }
 
@@ -136,12 +157,14 @@ func New(key, userAgent string) *Client {
 		http:    fetch.NewClient(timeout, 0, fetch.NoRedirects),
 		now:     time.Now,
 		gate:    throttle.NewGate(requestGap, time.Now, throttle.Sleep),
+		maxSize: maxCached,
 		partial: map[need]pages{},
 	}
 }
 
 // List is endpoint's items in a country, by its ISO 3166-1 alpha-2 code,
-// of up to maxPages pages, an error with more. An answer that isn't all
+// of up to maxPages pages, an error with more, or with more than a cache
+// file holds, see maxCached. An answer that isn't all
 // of the list, as the pages had more or fewer items than it counts, or
 // counted them otherwise, or one that has items but none with a name and
 // a position, is an error too: kept, it would stand for the whole country
@@ -180,14 +203,10 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 			got.since = c.now()
 		}
 
-		// A count that changed between pages, e.g. as openAIP's data was
-		// edited meanwhile, or since pages kept before, tells of items
-		// shifted between pages: some may be missed.
-		got.recount = got.recount || got.requests > 0 && p.total != got.total
-		got.items = append(got.items, p.items...)
-		got.raw += p.raw
-		got.total = p.total
-		got.requests++
+		err = got.add(&p, c.maxSize)
+		if err != nil {
+			return nil, fmt.Errorf("openAIP %s of %s: %w", endpoint, country, err)
+		}
 
 		got.next = p.next
 		if p.next == 0 {
@@ -201,6 +220,27 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 	}
 
 	return got.items, nil
+}
+
+// add adds the page p to the pages got: errTooLarge once their items take
+// more than maxSize, see Item.size, which kept would make a cache file
+// the next start refuses, to ask for all of them again.
+func (p *pages) add(page *listPage, maxSize int) error {
+	// A count that changed between pages, e.g. as openAIP's data was
+	// edited meanwhile, or since pages kept before, tells of items
+	// shifted between pages: some may be missed.
+	p.recount = p.recount || p.requests > 0 && page.total != p.total
+	p.items = append(p.items, page.items...)
+	p.raw += page.raw
+	p.size += page.size
+	p.total = page.total
+	p.requests++
+
+	if p.size > maxSize {
+		return errTooLarge
+	}
+
+	return nil
 }
 
 // whole is the error of pages that aren't all of a list, nil for those

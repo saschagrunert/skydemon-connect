@@ -10,6 +10,9 @@
    * for its ID as the G1000 keeps its own, also when names come later.
    * fromName and toName are openAIP's, GeoNames' or SkyDemon's name of
    * the point in full, "" without, as the route has them now.
+   * @param {ServerRoute} route
+   * @param {any[]} facs
+   * @param {(string | null)[] | null} [idents]
    */
   function legsOf(route, facs, idents) {
     const user = (i) => (!facs[i] && idents && idents[i]) || null;
@@ -20,7 +23,9 @@
     const full = (i) => String(route.points[i].name || "");
     const legs = [];
     let nm = 0;
+    /** @type {number | null} */
     let sec = 0;
+    /** @type {number | null} */
     let fuel = 0;
     for (let i = 1; i < route.points.length; i++) {
       const from = route.points[i - 1];

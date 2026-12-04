@@ -13,6 +13,7 @@
       // mass: what the aircraft weighs now, see totalMass, read each
       // second while weighing: from a load read back until what loading
       // said goes, or the flight; null else.
+      /** @type {Subject<{ kg: number, maxKg: number } | null>} */
       this.mass = sdk.Subject.create(null);
       this.weighing = false;
       // weighFailed: a read of the mass failed while weighing, logged once.
@@ -25,6 +26,7 @@
      * Loads route's fuel and payload into flight, as Load does, unless a
      * load still runs: a tap while it loads loads nothing more. route is
      * null without one the page shows.
+     * @param {ServerRoute | null} route
      */
     loadNewest(route, flight) {
       if (!route || this.loading) {
@@ -39,7 +41,10 @@
       return loading;
     }
 
-    /** Loads route's fuel and payload into flight, the one it is for. */
+    /**
+     * Loads route's fuel and payload into flight, the one it is for.
+     * @param {ServerRoute} route
+     */
     async loadNow(route, flight) {
       if (!onGround()) {
         this.say("Fuel and payload can only be loaded on the ground");
@@ -133,6 +138,7 @@
      * way.
      */
     weigh() {
+      /** @type {{ kg: number, maxKg: number } | null} */
       let mass = null;
       try {
         mass = this.weighing && inFlight() ? totalMass() : null;

@@ -15,15 +15,90 @@
     return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
   }
 
-  /** The ident of a facility's ICAO string: type, region (2), airport (4), ident. */
-  function ident(fac) {
-    return fac.icao.substring(7).trim();
+  // Newer frameworks give a facility's ICAO as an IcaoValue, its
+  // icaoStruct, and deprecate its V1 string, icao: type, region (2),
+  // airport (4), ident (5). The scripts take the value where there is one,
+  // and the string of older frameworks else.
+
+  /**
+   * fac's IcaoValue, null without one, as of an older framework: a value
+   * is the sim's, of its type JS_ICAO.
+   * @returns {import("@microsoft/msfs-sdk").IcaoValue | null}
+   */
+  function icaoValueOf(fac) {
+    const v = fac && fac.icaoStruct;
+    return v && v.__Type === "JS_ICAO" ? v : null;
   }
+
+  // Whether icaoOf logged a value without a V1 string: once is enough.
+  let icaoFailed = false;
+
+  /**
+   * fac's V1 ICAO string, which keys it, also in the avionics' own lists:
+   * of its IcaoValue where it has one and the framework can tell it, else
+   * its icao, also where the value has none, e.g. of an airport ident of
+   * more than 4 characters, for which valueToStringV1 throws.
+   */
+  function icaoOf(fac) {
+    const v = icaoValueOf(fac);
+    if (v && sdk.ICAO && typeof sdk.ICAO.valueToStringV1 === "function") {
+      try {
+        return sdk.ICAO.valueToStringV1(v);
+      } catch (e) {
+        if (!icaoFailed) {
+          icaoFailed = true;
+          console.log(
+            "[SkyDemonConnect] an ICAO by its string: " + errorText(e),
+          );
+        }
+        return fac.icao;
+      }
+    }
+    return fac.icao;
+  }
+
+  /** The ident of a facility: see icaoValueOf. */
+  function ident(fac) {
+    const v = icaoValueOf(fac);
+    return v ? v.ident.trim() : fac.icao.substring(7).trim();
+  }
+
+  /** What keys icao, an ICAO string or an IcaoValue, in a search's found. */
+  function icaoKey(icao) {
+    return typeof icao === "string"
+      ? icao
+      : [icao.type, icao.region, icao.airport, icao.ident].join("|");
+  }
+
+  /**
+   * Whether loader's searches give IcaoValues, as newer frameworks have
+   * them in place of the V1 strings they deprecate, with tryGetFacility
+   * to look them up: see facility.
+   * @param {FacilityLoader} loader
+   */
+  function searchesValues(loader) {
+    return (
+      typeof loader.startNearestSearchSessionWithIcaoStructs === "function" &&
+      typeof loader.tryGetFacility === "function"
+    );
+  }
+
+  /**
+   * What facilitiesOf found of a route's points.
+   * @typedef {{ facs: any[], idents: (string | null)[], named: boolean[], failed: number }} FacilitiesFound
+   */
+
+  /**
+   * A facility of the sim's found near a position, and how far it is, in
+   * metres.
+   * @typedef {{ fac: any, m: number }} Near
+   */
 
   // The sim's nearest-facility searches, one for each kind, made once and
   // kept: each search reports only what changed since its last one, so
-  // what it found is kept too: { session, found: Set of ICAO strings }.
-  /** @type {Map<unknown, { loader: FacilityLoader, session: NearestSearchSession, found: Set<unknown> }>} */
+  // what it found is kept too: { session, found }, found the ICAOs, ICAO
+  // strings or IcaoValues, see searchesValues, by icaoKey.
+  /** @type {Map<unknown, { loader: FacilityLoader, session: NearestSearchSession, found: Map<string, unknown> }>} */
   const searches = new Map();
   // searching runs them one after the other, a search's found being its
   // last one's. generation counts the failed ones: a lookup still running
@@ -37,6 +112,8 @@
    * fails after limitMs, with timedOut set, so that the ones after it run:
    * see within.
    * @param {FacilityLoader} loader
+   * @param {{ lat: number, lon: number }} p
+   * @returns {Promise<Near | null>}
    */
   function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
     const next = searching.then(() =>
@@ -107,6 +184,8 @@
    * The search of nearestFacility, in the sim's session for searchType,
    * which is kept for the searches after it.
    * @param {FacilityLoader} loader
+   * @param {{ lat: number, lon: number }} p
+   * @returns {Promise<Near | null>}
    */
   async function searchNearest(loader, p, searchType, facilityType, m) {
     const started = generation;
@@ -114,8 +193,10 @@
     if (!search || search.loader !== loader) {
       search = {
         loader,
-        session: await loader.startNearestSearchSession(searchType),
-        found: new Set(),
+        session: await (searchesValues(loader)
+          ? loader.startNearestSearchSessionWithIcaoStructs(searchType)
+          : loader.startNearestSearchSession(searchType)),
+        found: new Map(),
       };
       if (searchType === sdk.FacilitySearchType.Intersection) {
         allIntersections(search.session);
@@ -126,15 +207,17 @@
     }
     const diff = await search.session.searchNearest(p.lat, p.lon, m, 5);
     for (const icao of diff.removed || []) {
-      search.found.delete(icao);
+      search.found.delete(icaoKey(icao));
     }
     for (const icao of diff.added || []) {
-      search.found.add(icao);
+      search.found.set(icaoKey(icao), icao);
     }
 
+    /** @type {Near | null} */
     let nearest = null;
+    /** @type {Near | null} */
     let best = null;
-    for (const icao of search.found) {
+    for (const icao of search.found.values()) {
       const fac = await facility(loader, facilityType, icao);
       const d = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
       if (d > m) {
@@ -173,10 +256,13 @@
    * farther than HELIPAD_M from it: a helipad on an airfield is the
    * airfield, a hospital's pad near it isn't, as position.NearestAirport
    * has it. Each as { fac, m }, or null.
+   * @param {Near | null} nearest
+   * @param {Near | null} best
    */
   function onAirfield(nearest, best) {
     if (
       !best ||
+      !nearest ||
       nearest === best ||
       distanceM(nearest.fac.lat, nearest.fac.lon, best.fac.lat, best.fac.lon) <=
         HELIPAD_M
@@ -187,22 +273,38 @@
   }
 
   /**
-   * The sim's facility of an ICAO string, null where it has none. Newer
-   * loaders say so with tryGetFacility, which throws for other failures
-   * only. getFacility, of older ones, throws for both alike: null then
+   * The sim's facility of an ICAO, an ICAO string or an IcaoValue, null
+   * where it has none. Newer loaders say so with tryGetFacility, which
+   * throws for other failures only, and takes an IcaoValue. getFacility,
+   * of older ones, takes a string and throws for both alike: null then
    * for navaids and waypoints, which can do without, but not for an
    * airport, whose lookup fails then.
    * @param {FacilityLoader} loader
    */
   function facility(loader, type, icao) {
-    if (
-      typeof loader.tryGetFacility === "function" &&
-      sdk.ICAO &&
-      typeof sdk.ICAO.stringV1ToValue === "function"
-    ) {
-      return loader.tryGetFacility(type, sdk.ICAO.stringV1ToValue(icao));
+    const ICAO = sdk.ICAO;
+    if (typeof loader.tryGetFacility === "function") {
+      if (typeof icao !== "string") {
+        return loader.tryGetFacility(type, icao);
+      }
+      if (ICAO && typeof ICAO.stringV1ToValue === "function") {
+        return loader.tryGetFacility(type, ICAO.stringV1ToValue(icao));
+      }
     }
-    return loader.getFacility(type, icao).catch((e) => {
+    // A value, of a loader without tryGetFacility, by its string, which
+    // a framework without ICAO can't tell: none then, as one not found.
+    let text = icao;
+    if (typeof icao !== "string") {
+      text =
+        ICAO && typeof ICAO.valueToStringV1 === "function"
+          ? ICAO.valueToStringV1(icao)
+          : null;
+    }
+    const found =
+      text === null
+        ? Promise.reject(new Error("no ICAO string of " + icaoKey(icao)))
+        : loader.getFacility(type, text);
+    return found.catch((e) => {
       if (type === sdk.FacilityType.Airport) {
         throw e;
       }
@@ -214,6 +316,7 @@
    * The sim's airport nearest to p within AERODROME_MATCH_M whose code is
    * of AIRPORT_IDENT, or null.
    * @param {FacilityLoader} loader
+   * @param {{ lat: number, lon: number }} p
    */
   async function nearestAirport(loader, p) {
     const near = await nearestFacility(
@@ -269,6 +372,7 @@
    * once. It logs which it found, or the nearest one too far off, to tune
    * the radii.
    * @param {FacilityLoader} loader
+   * @param {ServerPoint} p
    */
   async function nearestFix(loader, p, index, look) {
     const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
@@ -280,6 +384,7 @@
     }
     const S = sdk.FacilitySearchType;
     const T = sdk.FacilityType;
+    /** @type {[unknown, unknown, number, string][]} */
     const kinds =
       String(p.type || "").toLowerCase() === "radioaid"
         ? [
@@ -342,7 +447,7 @@
       return null;
     }
     look.before = fix.fac;
-    if (before && before.icao === fix.fac.icao) {
+    if (before && icaoOf(before) === icaoOf(fix.fac)) {
       look.same = true;
       console.log(what + text(fix) + ", as the point before: user waypoint");
       return null;
@@ -500,6 +605,9 @@
    * see namedIdents; and how many points have none as a navaid or
    * waypoint search failed: { facs, idents, named, failed }.
    * @param {FacilityLoader} loader
+   * @param {ServerRoute} route
+   * @param {(string | undefined)[] | null} [names]
+   * @returns {Promise<FacilitiesFound>}
    */
   async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
@@ -525,6 +633,7 @@
    * namedIdent. Names may come after the route's first answer without
    * making it another route: its user waypoints keep the idents of the
    * names it first came with.
+   * @param {ServerRoute} route
    */
   function pointNames(route) {
     return route.points.map((p) => p.ident);

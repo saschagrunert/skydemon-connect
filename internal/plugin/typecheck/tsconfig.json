@@ -10,6 +10,7 @@
     "types": [],
     "skipLibCheck": true,
     "strict": false,
+    "strictNullChecks": true,
     "noImplicitThis": true,
     "strictBindCallApply": true,
     "paths": {
@@ -18,6 +19,7 @@
   },
   "files": [
     "msfs.d.ts",
+    "server.d.ts",
     "../package/html_ui/SkyDemonConnect/route-plugin.js",
     "../package/html_ui/efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js"
   ]

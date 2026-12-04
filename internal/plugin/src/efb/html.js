@@ -168,7 +168,10 @@
           " gal/h)";
   }
 
-  /** The aircraft's performance planned with, as lines of HTML: "" without. */
+  /**
+   * The aircraft's performance planned with, as lines of HTML: "" without.
+   * @param {ServerRoute} route
+   */
   function profileHtml(route) {
     const p = route.performance;
     if (!p) {
@@ -256,6 +259,7 @@
    * file holds several, one for each flight of a plan with several
    * landings: "" for one alone, also from an older SkyDemonConnect, which
    * says neither.
+   * @param {ServerRoute} route
    */
   function routeOfText(route) {
     const n = route.routeNumber;
@@ -268,6 +272,9 @@
   /**
    * Whether live is a live log of route along its legs: one of the route
    * shown before stays for a tick.
+   * @param {Live | null} live
+   * @param {ServerRoute} route
+   * @returns {live is Live & { legIndex: number }}
    */
   function logsLive(live, route) {
     return !!(live && live.legIndex !== null && live.routeId === route.id);
@@ -280,6 +287,8 @@
    * flight the time to each point ahead, the time there, the time each
    * point behind was passed, the takeoff at the start, and the fuel left
    * there, in the route's unit. The units are in the headings.
+   * @param {RouteDetails} d
+   * @param {Live | null} live
    */
   function routeHtml(d, live) {
     const r = d.route;
@@ -331,7 +340,7 @@
       const ata = flying ? live.passed[i] : null;
       left = left !== null && leg.fuel !== null ? left - leg.fuel : null;
       const fob =
-        at && at.fuel !== null
+        flying && at && at.fuel !== null
           ? fuelIn(at.fuel, unit, live.lbsPerGallon)
           : null;
       // Each cell a planned value, and below it the next column's of a
@@ -438,6 +447,8 @@
    * What the aircraft does now, as text, the fuel in unit, the route's,
    * and gallons, the sim's wind and the heading to steer on the leg flown
    * with it: "" before its engines run.
+   * @param {Live | null} live
+   * @param {string} unit
    */
   function liveText(live, unit) {
     if (!live) {
@@ -495,7 +506,11 @@
   // eight in one row don't fit the EFB's window, see STYLE.
   const TIMES_PER_ROW = 4;
 
-  /** The block times, and the flight and block time, as HTML: "" before any. */
+  /**
+   * The block times, and the flight and block time, as HTML: "" before
+   * any.
+   * @param {BlockTimes} t
+   */
   function timesHtml(t) {
     if (!TIME_NAMES.some(([k]) => t[k] !== null)) {
       return "";
@@ -528,6 +543,7 @@
   /**
    * The fuel and payload part of the page, as HTML, with where SkyDemon's
    * aircraft and the sim's differ below: "" without any.
+   * @param {RouteDetails} d
    */
   function loadsHtml(d) {
     const r = d.route;
@@ -692,6 +708,7 @@
    * JSON, as HTML: where the file is, how it gets into SkyDemon, and what
    * came from where, the handbook's part in the colour of a warning; ""
    * for none.
+   * @param {AircraftResult | null} r
    */
   function createdHtml(r) {
     if (!r) {

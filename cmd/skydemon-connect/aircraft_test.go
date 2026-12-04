@@ -176,6 +176,10 @@ func TestAircraftMakerWithoutSimBrief(t *testing.T) {
 		{"no user", "", testAirframe("C172", "D-EXXX"), 0, "no SimBrief user set up (Settings →"},
 		{"bad user", "a b", testAirframe("C172", "D-EXXX"), 0, "couldn't read your SimBrief user: "},
 		{
+			"huge user file", strings.Repeat("x", maxAppFile+1), testAirframe("C172", "D-EXXX"), 0,
+			"couldn't read your SimBrief user: " + simbriefUserFile + ": file too large",
+		},
+		{
 			"unknown user", testSimBriefName,
 			func() (*simbrief.Airframe, error) { return nil, simbrief.ErrUnknownUser },
 			1, "SimBrief doesn't know your SimBrief user: check the username or pilot ID in ",
@@ -214,6 +218,7 @@ func TestAircraftMakerWithoutSimBrief(t *testing.T) {
 		// The EFB app puts the full stop after it.
 		if strings.HasSuffix(r.SimBrief, ".") ||
 			strings.Contains(r.SimBrief+out.String(), testSimBriefName) ||
+			strings.Contains(r.SimBrief, maker.appDir) ||
 			!strings.Contains(out.String(), "without SimBrief's equipment") {
 			t.Errorf("%s: %q, log %q", tc.name, r.SimBrief, out.String())
 		}

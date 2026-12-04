@@ -1,4 +1,7 @@
-  /** The highest level of the route's legs, in feet: see highest. */
+  /**
+   * The highest level of the route's legs, in feet: see highest.
+   * @param {ServerRoute} route
+   */
   function highestLevel(route) {
     return highest(route).feet;
   }
@@ -17,6 +20,7 @@
    * every other airport, navaid or waypoint found that one, every other
    * point a position, named by its ident in idents as the G1000's user
    * waypoint is, for avionics that name theirs by it: see facilitiesOf.
+   * @param {ServerRoute} route
    */
   function avionicsRoute(route, facs, idents) {
     const R = sdk.FlightPlanRouteUtils;
@@ -83,12 +87,18 @@
     return e[e.length - 1];
   }
 
-  /** The route's planned level: its own, else its highest. */
+  /**
+   * The route's planned level: its own, else its highest.
+   * @param {ServerRoute} route
+   */
   function plannedLevel(route) {
     return route.levelFt || highestLevel(route);
   }
 
-  /** Whether the route's planned level is a flight level. */
+  /**
+   * Whether the route's planned level is a flight level.
+   * @param {ServerRoute} route
+   */
   function plannedFlightLevel(route) {
     return route.levelFt > 0 ? !!route.flightLevel : highest(route).flightLevel;
   }
@@ -156,7 +166,8 @@
    * its elevation, "" for any other.
    */
   function facilityInfo(fac) {
-    const kind = fac.icao.charAt(0);
+    const value = icaoValueOf(fac);
+    const kind = value ? value.type : fac.icao.charAt(0);
     if (kind === "V" && fac.freqMHz > 0) {
       return mhzText(fac.freqMHz);
     }
@@ -185,6 +196,7 @@
    * A route's name in the app's messages, see routeName, by facs, the
    * sim's facilities at its points, see facilitiesOf: DEP-DEST where its
    * first and last point are aerodromes the sim has.
+   * @param {ServerRoute} route
    */
   function routeNameOf(route, facs) {
     const last = route.points.length - 1;
@@ -199,6 +211,7 @@
   /**
    * What the page says of a route saved before the flight, away from its
    * start.
+   * @param {ServerRoute} route
    */
   function awayText(route) {
     return (

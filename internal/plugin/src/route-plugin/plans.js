@@ -1,6 +1,7 @@
   /**
    * A save of a route: its ID and when it was saved, which tell it from the
    * same route saved again, as key.
+   * @param {ServerRoute} route
    */
   function saveOf(route) {
     const savedAt = route.savedAt || 0;

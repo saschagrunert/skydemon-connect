@@ -29,6 +29,12 @@
    * points, by its ID, by the names of its points it first came with,
    * see pointNames, looked up again from retryAt on if not 0, waitMs
    * after the failure before; result is found's once there.
+   * @typedef {{ id: string | null, names: (string | undefined)[] | null, found: Promise<FacilitiesFound> | null, retryAt: number, waitMs: number, result: FacilitiesFound | null }} RouteFacilities
+   */
+
+  /**
+   * No facilities looked up yet: see RouteFacilities.
+   * @returns {RouteFacilities}
    */
   function noFacilities() {
     return {
