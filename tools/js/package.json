@@ -10,7 +10,7 @@
     "@microsoft/msfs-wtg3000-common": "2.2.8",
     "@microsoft/msfs-wtg3000-gtc": "2.2.8",
     "@microsoft/msfs-wtg3x": "2.2.8",
-    "eslint": "10.15.0",
+    "eslint": "10.16.0",
     "prettier": "3.10.1",
     "typescript": "7.0.2"
   }
