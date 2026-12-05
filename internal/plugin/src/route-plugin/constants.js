@@ -87,3 +87,9 @@
   // this, should its close be missed: as long as one of the plugin's own
   // loads may take, LOAD_MS.
   const SYNCED_BATCH_MS = 60000;
+  // What the route plugin's set-up did goes to SkyDemonConnect, for the EFB
+  // app's page, in at most this many characters, UTF-16 code units, see
+  // setupText: each of 3 bytes at most in UTF-8, within what
+  // SkyDemonConnect takes, routeserver's MaxSetupDone, as
+  // contract_internal_test.go checks.
+  const SETUP_DONE_MAX = 1000;

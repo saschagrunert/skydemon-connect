@@ -65,5 +65,7 @@
     "fuelCapacity": 154,
     "fuelUnusable": 6,
     "fuelKgPerL": 0.84
-  }
+  },
+  "cockpitSetup": true,
+  "cockpitSetupDone": "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg"
 }

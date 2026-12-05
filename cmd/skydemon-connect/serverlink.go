@@ -71,6 +71,9 @@ type serverLink struct {
 	// tray's Import latest SimBrief plan does, one at a time of both; nil
 	// for none. Set before the route server is made.
 	importer routeserver.Importer
+	// setup keeps the cockpit set-up's switch, nil for the one in appDir,
+	// see cockpitSetupOf, or a test's.
+	setup routeserver.Setup
 	// work is the forms being opened, and the plans being saved, for the
 	// tray.
 	work background
@@ -88,10 +91,12 @@ func newServerLink(airports *airportStore, l *log.Logger) *serverLink {
 }
 
 // configure has the route server of cfg open the forms through f, see
-// setServer, and import through its importer.
+// setServer, import through its importer, and keep the cockpit set-up's
+// switch in its setup.
 func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Airports, cfg.KnownAirports, cfg.Open = link.airports.current, link.airports.known, link.open
 	cfg.Importer = link.importer
+	cfg.Setup = cockpitSetupOf(link.setup, link.log)
 }
 
 // setServer hands over the route server, configured, before it serves.

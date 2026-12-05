@@ -25,6 +25,8 @@ interface ServerRoute {
   fuelUnitAssumed: boolean;
   performance: ServerPerformance | null;
   profile: ServerProfile | null;
+  cockpitSetup: boolean;
+  cockpitSetupDone?: string;
 }
 
 // route.Point: a point of the route.
@@ -137,4 +139,10 @@ interface AircraftResult {
 // EFB app did.
 interface ImportResult {
   text: string;
+}
+
+// routeserver.SetupState: whether the cockpit set-up is on, as /cockpit-setup
+// answers.
+interface SetupResult {
+  cockpitSetup: boolean;
 }

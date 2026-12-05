@@ -17,10 +17,13 @@ brings:
 - **Your route in the avionics:** the route you save in SkyDemon loads into
   the G1000, the G3000, the G3X Touch, the TDS GTNXi, or other avionics
   through the EFB, e.g. the GNS 430. See
-  [which aircraft get the route](#which-aircraft-get-the-route). At a
-  VFR route's start it also sets
-  [the autopilot's altitude](docs/routes.md#the-autopilots-altitude) to
-  the first leg's, once a flight.
+  [which aircraft get the route](#which-aircraft-get-the-route). At the
+  route's start it also
+  [sets up the cockpit](docs/routes.md#cockpit-set-up-at-the-routes-start),
+  once a flight: the fuel and payload, the radios to the departure's
+  ATIS and Delivery and the route's VORs and NDB, the heading bug and
+  course to the first leg's, and the autopilot's altitude, with one
+  switch in the EFB app.
 - [**A pilot log in the EFB:**](docs/routes.md#the-efb-app) the route
   with live times and block times in flight. It also loads the route's
   [fuel and payload](docs/routes.md#fuel-and-payload), and
@@ -162,9 +165,9 @@ the MSFS 2024 SDK; see [NOTICE.md](NOTICE.md).
 3. About 10 seconds later the MFD shows a message for up to 12 seconds, such
    as `SkyDemonConnect: EDDP-EDAC loaded`, with the route's departure and
    destination, or its name. The G1000's flight plan is now the route,
-   and the tray menu says `Route: EDDP-EDAC`. For a VFR route and with
-   an autopilot, it says next that it set the autopilot's altitude to the
-   route's first leg's.
+   and the tray menu says `Route: EDDP-EDAC`. With the avionics on, it
+   says next what it set up in the cockpit, e.g.
+   `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL`.
 4. Open the EFB app **SkyDemonConnect**: it shows the route as a pilot
    log.
 

@@ -68,19 +68,36 @@
       this.sentId = null;
       this.pending = null;
       // resendId is the route sent by itself with positions for navaids
-      // and waypoints not found, sent once more when they are.
+      // and waypoints not found, sent once more when they are, and
+      // setupHeld its cockpit set-up held back until then, see sendNow:
+      // { id, result }, the lookup's result it was sent with, null
+      // without.
       this.resendId = null;
-      // altitude sets the autopilot's altitude to the first leg's, of
-      // altitudeFor, the route of the last send, if by itself at its
-      // start, also should a tap on Send make it the pilot's, see
-      // setAltitude; altitudeStatus says how it went, of the route
-      // altitudeShownFor, while that is the newest.
-      this.altitude = new AutopilotAltitude();
+      /** @type {{ id: string, result: FacilitiesFound | null } | null} */
+      this.setupHeld = null;
+      // setup sets up the cockpit for setupFor, the route of the last
+      // send, if by itself at its start, also should a tap on Send make
+      // it the pilot's, see setUp. setupStatus says how it went, its
+      // summary, and setupLines all it did, of the route setupShownFor
+      // while that is the newest, or, setupByPlugin, what the route
+      // plugin's did, see takeSetup. setupSwitch is the page's switch,
+      // which SkyDemonConnect keeps, see CockpitSwitch.
+      this.setup = new CockpitSetup();
       /** @type {string | null} */
-      this.altitudeFor = null;
-      this.altitudeStatus = sdk.Subject.create("");
+      this.setupFor = null;
+      this.setupStatus = sdk.Subject.create("");
+      /** @type {Subject<string[]>} */
+      this.setupLines = sdk.Subject.create(/** @type {string[]} */ ([]));
       /** @type {string | null} */
-      this.altitudeShownFor = null;
+      this.setupShownFor = null;
+      this.setupByPlugin = false;
+      this.setupSwitch = new CockpitSwitch((on) => {
+        this.setup.on = on;
+      });
+      // taxiChecked: the fuel and payload were checked before take-off in
+      // this flight, and taxiStatus says what differed, see checkTaxi.
+      this.taxiChecked = false;
+      this.taxiStatus = sdk.Subject.create("");
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only sent near its start. startedAt is
       // when the flight started; first, that no route was seen yet,
@@ -192,6 +209,7 @@
             this.timesShown = times;
             this.times.set(Object.assign({}, t.times));
           }
+          this.checkTaxi();
         }
       } catch (e) {
         console.error("[SkyDemonConnect] live log: " + errorText(e));

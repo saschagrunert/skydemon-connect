@@ -244,9 +244,10 @@ func (s *Server) readNewest() (*loaded, error) {
 // /simbrief, in the PC's browser for a POST of the sim's, with FileHeader,
 // and answers the preflight before it. Only ever the form of the newest
 // route opens, and each at most once per openEvery. /aircraft makes an
-// aircraft profile alike, see makeAircraft, and /simbrief-import imports
-// the pilot's latest SimBrief plan, see importPlan. Any other path is not
-// found.
+// aircraft profile alike, see makeAircraft, /simbrief-import imports
+// the pilot's latest SimBrief plan, see importPlan, and /cockpit-setup
+// turns the cockpit set-up on or off, see setSetup. Any other path is
+// not found.
 func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 	post, ok := s.postFor(r.URL.Path)
 	if !ok {
@@ -304,8 +305,9 @@ func (s *Server) postFor(path string) (func(http.ResponseWriter, *http.Request),
 	return func(w http.ResponseWriter, r *http.Request) { s.fileForm(w, r, f) }, true
 }
 
-// ownPost is what answers a POST to AircraftPath or ImportPath, nil
-// without Config's Aircraft or Importer; ok is false for another path.
+// ownPost is what answers a POST to AircraftPath, ImportPath or
+// SetupPath, nil without Config's Aircraft, Importer or Setup; ok is
+// false for another path.
 func (s *Server) ownPost(path string) (func(http.ResponseWriter, *http.Request), bool) {
 	switch path {
 	case AircraftPath:
@@ -320,14 +322,20 @@ func (s *Server) ownPost(path string) (func(http.ResponseWriter, *http.Request),
 		}
 
 		return s.importPlan, true
+	case SetupPath:
+		if s.setup == nil {
+			return nil, true
+		}
+
+		return s.setSetup, true
 	}
 
 	return nil, false
 }
 
-// refuseOff answers a POST of the EFB app's, for a form, an aircraft or
-// an import, while SkyDemon routes are off, see Config.Off: 503, with
-// RoutesOffReason, which the EFB app shows.
+// refuseOff answers a POST of the EFB app's, for a form, an aircraft, an
+// import or the cockpit set-up, while SkyDemon routes are off, see
+// Config.Off: 503, with RoutesOffReason, which the EFB app shows.
 func refuseOff(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get(FileHeader) != "1" {
 		http.Error(w, "forbidden", http.StatusForbidden)

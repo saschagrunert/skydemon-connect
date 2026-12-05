@@ -1,0 +1,990 @@
+  // ---- shared: cockpit ----
+  /**
+   * The level of a route's first leg, { feet, flightLevel }, else the
+   * route's own, null without either. SkyDemonConnect already gives a
+   * leg without a level of its own the route's: this is for one without
+   * any.
+   * @param {ServerRoute} route
+   */
+  function firstLegLevel(route) {
+    const leg = route.points[1];
+    if (leg && leg.levelFt > 0) {
+      return { feet: leg.levelFt, flightLevel: !!leg.flightLevel };
+    }
+    return route.levelFt > 0
+      ? { feet: route.levelFt, flightLevel: !!route.flightLevel }
+      : null;
+  }
+
+  /**
+   * Whether the avionics, and with them the autopilot and the radios,
+   * have power: by their bus's voltage, or the avionics circuit,
+   * whichever the aircraft's electrical system has. Without, they may
+   * drop the key events.
+   */
+  function avionicsPowered() {
+    return (
+      SimVar.GetSimVarValue("ELECTRICAL AVIONICS BUS VOLTAGE", "volts") >=
+        AP_POWER_V || !!SimVar.GetSimVarValue("CIRCUIT AVIONICS ON", "bool")
+    );
+  }
+
+  /** deg as a heading from 0 up to 360. */
+  function heading360(deg) {
+    return ((deg % 360) + 360) % 360;
+  }
+
+  /**
+   * The course of a route's first leg, as the heading bug and the course
+   * selectors take it: { magnetic, course, variation }, magnetic in whole
+   * degrees, 1 to 360, course the leg's true one, the initial one of its
+   * great circle, and variation the sim's magnetic variation where the
+   * aircraft is, at the route's start, east positive, as the framework's
+   * MagVar has it, from -180 to 180. null for a leg of no length.
+   * @param {ServerRoute} route
+   */
+  function firstLegCourse(route) {
+    const a = route.points[0];
+    const b = route.points[1];
+    if (!a || !b || distanceM(a.lat, a.lon, b.lat, b.lon) < 1) {
+      return null;
+    }
+    const rad = Math.PI / 180;
+    const dLon = (b.lon - a.lon) * rad;
+    const course = heading360(
+      Math.atan2(
+        Math.sin(dLon) * Math.cos(b.lat * rad),
+        Math.cos(a.lat * rad) * Math.sin(b.lat * rad) -
+          Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos(dLon),
+      ) / rad,
+    );
+    // The sim may give a west variation as one of up to 360, e.g. 357.
+    const variation =
+      heading360(
+        (Number(SimVar.GetSimVarValue("MAGVAR", "degrees")) || 0) + 180,
+      ) - 180;
+    const magnetic = Math.round(heading360(course - variation)) || 360;
+    return { magnetic, course, variation };
+  }
+
+  /** A heading in whole degrees as the avionics show it: 075. */
+  function degreesText(deg) {
+    return String(Math.round(deg)).padStart(3, "0");
+  }
+
+  /** A magnetic variation, east positive, as text: 3° E, 2° W, 0°. */
+  function variationText(deg) {
+    const n = Math.round(Math.abs(deg));
+    return n === 0 ? "0°" : n + "° " + (deg > 0 ? "E" : "W");
+  }
+
+  /**
+   * The ICAO type of a facility, by its IcaoValue, else by its ICAO
+   * string's first character: "V" for a VOR, "N" for an NDB, "A" for an
+   * airport.
+   */
+  function icaoType(fac) {
+    const v = icaoValueOf(fac);
+    return v ? String(v.type) : String((fac && fac.icao) || "").charAt(0);
+  }
+
+  // The VorTypes without a VOR to tune: a DME alone, a TACAN and an ILS.
+  const NO_VOR_TYPES = [3, 4, 6];
+
+  /**
+   * Whether fac, the facility of a route's point, is a VOR the NAV radios
+   * tune, on a frequency of theirs.
+   */
+  function tunableVor(fac) {
+    const f = fac ? Number(fac.freqMHz) : NaN;
+    return (
+      icaoType(fac) === "V" &&
+      f >= NAV_MIN_MHZ &&
+      f < NAV_MAX_MHZ &&
+      !NO_VOR_TYPES.includes(fac.type)
+    );
+  }
+
+  /**
+   * Whether fac, the facility of a route's point, is an NDB the ADF
+   * tunes: an NDB's freqMHz is in kHz.
+   */
+  function tunableNdb(fac) {
+    const f = fac ? Number(fac.freqMHz) : NaN;
+    return icaoType(fac) === "N" && f >= ADF_MIN_KHZ && f <= ADF_MAX_KHZ;
+  }
+
+  /**
+   * The VORs and NDBs of fixes, the facilities of a route's points after
+   * the first, null for none, in their order, each once: { vors, ndbs }.
+   */
+  function routeNavaids(fixes) {
+    const vors = [];
+    const ndbs = [];
+    const seen = new Set();
+    for (const fac of fixes) {
+      const kind = tunableVor(fac) ? vors : tunableNdb(fac) ? ndbs : null;
+      if (kind && !seen.has(icaoOf(fac))) {
+        seen.add(icaoOf(fac));
+        kind.push(fac);
+      }
+    }
+    return { vors, ndbs };
+  }
+
+  // The kinds of an airport's frequencies, FacilityFrequencyType's,
+  // should an older framework not export them.
+  const FREQUENCY =
+    sdk.FacilityFrequencyType ||
+    /** @type {typeof sdk.FacilityFrequencyType} */ ({
+      ATIS: 1,
+      Ground: 5,
+      Clearance: 7,
+    });
+
+  /**
+   * The first frequency of airport, a facility of the sim's, of a kind,
+   * see FREQUENCY, that the COM radios tune, in MHz: NaN without one,
+   * also without the airport's frequencies.
+   */
+  function airportFrequency(airport, type) {
+    for (const f of (airport && airport.frequencies) || []) {
+      const mhz = Number(f && f.freqMHz);
+      if (f && f.type === type && mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ) {
+        return mhz;
+      }
+    }
+    return NaN;
+  }
+
+  /** A COM frequency as the radios show it: 121.855. */
+  function comText(mhz) {
+    return mhz.toFixed(3);
+  }
+
+  /** A NAV frequency as the radios show it: 115.00. */
+  function navText(mhz) {
+    return mhz.toFixed(2);
+  }
+
+  /** An ADF frequency in kHz as the radios show it: 340, or 340.5. */
+  function adfText(khz) {
+    return Number.isInteger(khz) ? String(khz) : khz.toFixed(1);
+  }
+
+  /** n, whole, as BCD32, its decimal digits as hex digits. */
+  function bcd32(n) {
+    return parseInt(String(Math.round(n)), 16);
+  }
+
+  /** How many of a thing of the sim's count, at most max. */
+  function simCount(name, max) {
+    const n = Math.round(Number(SimVar.GetSimVarValue(name, "number")));
+    return n > 0 ? Math.min(n, max) : 0;
+  }
+
+  /**
+   * Whether the aircraft's engines all stand still, at least the first
+   * looked at, as the live log does.
+   */
+  function enginesOff() {
+    const n = Math.max(1, simCount("NUMBER OF ENGINES", MAX_ENGINES));
+    for (let i = 1; i <= n; i++) {
+      if (SimVar.GetSimVarValue("ENG COMBUSTION:" + i, "bool")) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * The fuel and payload the aircraft holds, all tanks and stations
+   * together: { gallons, lbs }.
+   */
+  function loadsHeld() {
+    const n = simCount("PAYLOAD STATION COUNT", MAX_STATIONS);
+    let lbs = 0;
+    for (let i = 1; i <= n; i++) {
+      lbs +=
+        Number(
+          SimVar.GetSimVarValue("PAYLOAD STATION WEIGHT:" + i, "pounds"),
+        ) || 0;
+    }
+    const gallons = Number(
+      SimVar.GetSimVarValue("FUEL TOTAL QUANTITY", "gallons"),
+    );
+    return { gallons: gallons || 0, lbs };
+  }
+
+  // The values the cockpit set-up sets, as the sim has them, by their key:
+  // the pilot's own since the flight's first poll with power is kept.
+  // Read back within tolerance of what was set, a value was taken.
+  const SETUP_VARS = {
+    alt: { name: AP_ALTITUDE, unit: "feet", tolerance: AP_STEP_FT / 2 },
+    hdg: {
+      name: "AUTOPILOT HEADING LOCK DIR:1",
+      unit: "degrees",
+      tolerance: 0.5,
+    },
+    crs1: { name: "NAV OBS:1", unit: "degrees", tolerance: 0.5 },
+    crs2: { name: "NAV OBS:2", unit: "degrees", tolerance: 0.5 },
+    com1: {
+      name: "COM ACTIVE FREQUENCY:1",
+      unit: "MHz",
+      tolerance: FREQ_TOLERANCE_MHZ,
+    },
+    com1s: {
+      name: "COM STANDBY FREQUENCY:1",
+      unit: "MHz",
+      tolerance: FREQ_TOLERANCE_MHZ,
+    },
+    com2: {
+      name: "COM ACTIVE FREQUENCY:2",
+      unit: "MHz",
+      tolerance: FREQ_TOLERANCE_MHZ,
+    },
+    nav1s: {
+      name: "NAV STANDBY FREQUENCY:1",
+      unit: "MHz",
+      tolerance: FREQ_TOLERANCE_MHZ,
+    },
+    nav2s: {
+      name: "NAV STANDBY FREQUENCY:2",
+      unit: "MHz",
+      tolerance: FREQ_TOLERANCE_MHZ,
+    },
+    adfs: {
+      name: "ADF STANDBY FREQUENCY:1",
+      unit: "KHz",
+      tolerance: ADF_TOLERANCE_KHZ,
+    },
+  };
+
+  /** The value of SETUP_VARS' key in the sim now. */
+  function setupVar(key) {
+    const v = SETUP_VARS[key];
+    return Number(SimVar.GetSimVarValue(v.name, v.unit));
+  }
+
+  /**
+   * Whether a and b, values of SETUP_VARS' key, are the same, closer than
+   * its tolerance: an angle also across 360.
+   */
+  function sameSetupVar(key, a, b) {
+    const v = SETUP_VARS[key];
+    const d = Math.abs(a - b);
+    return (v.unit === "degrees" ? Math.min(d, 360 - d) : d) < v.tolerance;
+  }
+
+  /**
+   * What the cockpit set-up tells the pilot of route: summary, one line
+   * of what it set and of what the aircraft didn't take, for the MFD, ""
+   * where it set nothing and nothing failed; lines, all it did, set or
+   * not, with where each value came from, and why one wasn't set, for the
+   * EFB app's page and the log; ok while the aircraft took all it set.
+   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute }} SetupTold
+   */
+
+  /**
+   * A route for the cockpit set-up, with the sim's facilities of its
+   * points: departure, the airport at its first point, null without, and
+   * fixes, those of the points after it, null for none.
+   * @typedef {{ route: ServerRoute, departure: any, fixes: any[] }} SetupFor
+   */
+
+  /**
+   * A value the cockpit set-up sets: key, of SETUP_VARS; want, as read
+   * back; event, unit and value, the key event that sets it; group, the
+   * part of the summary it is in, part what it adds there; label, its
+   * name as not taken there; line, what the page says once it was taken,
+   * notTaken once it wasn't. result: "set", "not" or "" for the pilot's
+   * meanwhile, once read back.
+   * @typedef {{ key: string, want: number, event: string, unit: string, value: number, group: string, part: string, label: string, line: string, notTaken: string, result?: string }} SetupStep
+   */
+
+  /**
+   * Sets up the cockpit for a route at its start, as the route plugin
+   * loads it by itself there, or the EFB app sends it so: the fuel and
+   * payload, the COM radios to the departure's ATIS and Delivery or
+   * Ground, the NAV and ADF radios' standby to the route's first VORs and
+   * NDB, the heading bug and the course selectors to the first leg's
+   * course, and the autopilot's altitude to its level. Once a flight, so
+   * that what the pilot sets after it stays, e.g. a clearance, also with
+   * a route saved anew; only on the ground at the start, before the
+   * aircraft has flown, and while on: the switch on the EFB app's page,
+   * which SkyDemonConnect keeps and tells with each answer. A value the
+   * pilot set since the flight's first poll with power is left as it is,
+   * and so is one whose radio or data is missing, each said in its line.
+   * Without power for the avionics yet, as cold and dark, the route
+   * waits for it to last, see tick and watchPower.
+   */
+  class CockpitSetup {
+    constructor() {
+      // on: the switch, as SkyDemonConnect's last answer had it. The
+      // rest is the flight's, see reset.
+      this.on = true;
+      this.polls = 0;
+      /** @type {ReturnType<typeof setTimeout> | null} */
+      this.stableTimer = null;
+      /** @type {SetupFor | null} */
+      this.waiting = null;
+      this.reset();
+    }
+
+    /**
+     * Forgets the route waiting for the avionics' power, if it is
+     * route's, or any with none.
+     * @param {ServerRoute} [route]
+     */
+    forget(route) {
+      if (this.waiting && (!route || this.waiting.route.id === route.id)) {
+        this.waiting = null;
+      }
+    }
+
+    /** Starts over, for a new flight. */
+    reset() {
+      // over: done, tried or given up in this flight. before: the values
+      // the pilot's are told by, see values, once the avionics' power
+      // was stable, see watchPower, null until then and while they have
+      // none; loads: the fuel and payload at its first poll, with power
+      // or not, see loadsHeld, null until then. polls counts the
+      // flight's polls; stableTimer is the timer that takes before once
+      // the avionics' power lasted, null without. waiting: the route to
+      // set up for once the avionics have power, null without; told: a
+      // wait for power was logged in this flight.
+      this.over = false;
+      /** @type {Record<string, number> | null} */
+      this.before = null;
+      /** @type {{ gallons: number, lbs: number } | null} */
+      this.loads = null;
+      this.polls = 0;
+      this.unpowered();
+      /** @type {SetupFor | null} */
+      this.waiting = null;
+      this.told = false;
+    }
+
+    /**
+     * Sets up for route, just loaded or sent, with the sim's facilities
+     * of its points, see SetupFor, and returns what to tell the pilot,
+     * see attempt.
+     * @param {ServerRoute} route
+     * @param {any} departure
+     * @param {any[]} fixes
+     * @param {() => boolean} current
+     * @param {boolean} flew
+     * @returns {Promise<SetupTold | null>}
+     */
+    set(route, departure, fixes, current, flew) {
+      this.waiting = { route, departure, fixes };
+      return this.attempt(current, flew);
+    }
+
+    /**
+     * With each poll of a flight: notes the fuel and payload at the first,
+     * watches the avionics' power, see watchPower, and sets up for the
+     * route waiting for it, if it has come, see attempt.
+     * @param {() => boolean} current
+     * @param {boolean} flew
+     * @returns {Promise<SetupTold | null>}
+     */
+    tick(current, flew) {
+      this.polls++;
+      if (this.loads === null) {
+        this.loads = loadsHeld();
+      }
+      this.watchPower(this.polls === 1);
+      return this.attempt(current, flew);
+    }
+
+    /**
+     * Whether the avionics' power is stable, see before: from the
+     * flight's first poll, first, on, or once it lasted SETUP_POWER_MS,
+     * by a timer, which takes before then. Cold and dark, as they boot,
+     * the radios may restore frequencies of their own, which would be
+     * taken for the pilot's, or replace what was set. Power lost starts
+     * over.
+     * @param {boolean} [first]
+     */
+    watchPower(first) {
+      if (!avionicsPowered()) {
+        this.unpowered();
+        this.before = null;
+        return false;
+      }
+      if (this.before !== null) {
+        return true;
+      }
+      if (first) {
+        this.before = this.values();
+        return true;
+      }
+      if (this.stableTimer === null) {
+        this.stableTimer = setTimeout(() => {
+          this.stableTimer = null;
+          if (avionicsPowered()) {
+            this.before = this.values();
+          }
+        }, SETUP_POWER_MS);
+      }
+      return false;
+    }
+
+    /** Forgets the avionics' power: see watchPower. */
+    unpowered() {
+      if (this.stableTimer !== null) {
+        clearTimeout(this.stableTimer);
+        this.stableTimer = null;
+      }
+    }
+
+    /** The values the pilot's are told by: those of SETUP_VARS by key. */
+    values() {
+      /** @type {Record<string, number>} */
+      const out = {};
+      for (const key of Object.keys(SETUP_VARS)) {
+        out[key] = setupVar(key);
+      }
+      return out;
+    }
+
+    /**
+     * Sets up for the route waiting and returns what to tell the pilot,
+     * null for nothing: each value by its key event, as MSFS's standard
+     * input sets it, the fuel and payload as the EFB app's Load puts
+     * them, all read back AP_VERIFY_MS later. One read back neither as
+     * set nor unchanged the pilot set meanwhile: nothing is said of it.
+     * Not while the aircraft taxies, faster than TAXI_OUT_KT. flew tells
+     * whether the aircraft has flown in this flight, current whether the
+     * flight it was for still runs.
+     * @param {() => boolean} current
+     * @param {boolean} flew
+     * @returns {Promise<SetupTold | null>}
+     */
+    async attempt(current, flew) {
+      const w = this.waiting;
+      if (!w || this.over) {
+        return null;
+      }
+      let why = "";
+      if (!this.on) {
+        why = "it is off";
+      } else if (flew || !atStart(w.route)) {
+        why = "not at the start before a flight";
+      } else if (groundSpeedKt() > TAXI_OUT_KT) {
+        why = "taxiing";
+      }
+      if (why) {
+        console.log("[SkyDemonConnect] cockpit not set up: " + why);
+        this.waiting = null;
+        return null;
+      }
+      if (!this.watchPower()) {
+        if (!this.told) {
+          this.told = true;
+          console.log(
+            "[SkyDemonConnect] cockpit set-up waits for the avionics' power",
+          );
+        }
+        return null;
+      }
+      this.over = true;
+      this.waiting = null;
+      const now = this.values();
+      const before = this.before || now;
+      const loads = loadsHeld();
+
+      /** @type {string[]} */
+      const skipped = [];
+      /** @type {SetupStep[]} */
+      const steps = [];
+      // A step goes, unless the pilot set another value since: whether it
+      // does.
+      /** @type {(s: SetupStep, what: string) => boolean} */
+      const step = (s, what) => {
+        if (!sameSetupVar(s.key, now[s.key], before[s.key])) {
+          skipped.push(what + " not set: yours kept");
+          return false;
+        }
+        steps.push(s);
+        return true;
+      };
+      altitudeSteps(w, step, skipped);
+      courseSteps(w, step, skipped);
+      comSteps(w, step, skipped);
+      navaidSteps(w, step, skipped);
+      const plan = loadsPlan(w, loads, this.loads || loads, skipped);
+
+      const sends = steps.map((s) => sendKey(s.event, s.unit, s.value));
+      if (plan) {
+        sends.push(putLoads(plan));
+      }
+      await Promise.all(sends);
+      await sleep(AP_VERIFY_MS);
+      if (!current()) {
+        return null;
+      }
+
+      /** @type {string[]} */
+      const lines = [];
+      /** @type {string[]} */
+      const failed = [];
+      // The lines of what the aircraft didn't take, logged as errors.
+      const bad = new Set();
+      for (const s of steps) {
+        const got = setupVar(s.key);
+        if (sameSetupVar(s.key, got, s.want)) {
+          s.result = "set";
+          lines.push(s.line);
+        } else if (sameSetupVar(s.key, got, now[s.key])) {
+          s.result = "not";
+          failed.push(s.label);
+          lines.push(s.notTaken);
+          bad.add(s.notTaken);
+        } else {
+          s.result = "";
+          console.log(
+            "[SkyDemonConnect] " +
+              s.label +
+              " set to " +
+              got +
+              " meanwhile, not " +
+              s.want,
+          );
+        }
+      }
+      let loaded = false;
+      if (plan) {
+        const read = loadedParts(plan);
+        loaded = read.ok;
+        const line =
+          (read.ok
+            ? "Fuel and payload, SkyDemon's: "
+            : "Fuel and payload only partly loaded: ") + read.parts.join("; ");
+        lines.push(line);
+        if (!read.ok) {
+          failed.push("LOAD");
+          bad.add(line);
+        }
+      }
+      const all = lines.concat(skipped);
+      for (const line of all) {
+        console[bad.has(line) ? "error" : "log"](
+          "[SkyDemonConnect] cockpit set-up: " + line,
+        );
+      }
+      return {
+        summary: setupSummary(summaryParts(steps, loaded), failed),
+        lines: all,
+        ok: failed.length === 0,
+        route: w.route,
+      };
+    }
+  }
+
+  /**
+   * The autopilot's altitude preselector to the level of a VFR route's
+   * first leg, to whole AP_STEP_FT, a flight level as its feet: by the
+   * preselector's key event, of index 1 without one, which the Garmin
+   * autopilots take as a set, not as a step. Not for an IFR route, nor
+   * while an altitude hold is engaged, nor without an autopilot. See
+   * CockpitSetup.attempt for step and skipped.
+   * @param {SetupFor} w
+   * @param {(s: SetupStep, what: string) => boolean} step
+   * @param {string[]} skipped
+   */
+  function altitudeSteps(w, step, skipped) {
+    const level = firstLegLevel(w.route);
+    let why = "";
+    if (!w.route.vfr) {
+      // An IFR route's altitudes are ATC's to give, also SkyDemon's
+      // IFR+VFR, Mixed, which SkyDemonConnect serves as IFR.
+      why = "not a VFR route";
+    } else if (!level) {
+      why = "no altitude in the route";
+    } else if (!SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
+      why = "no autopilot";
+    } else if (SimVar.GetSimVarValue("AUTOPILOT ALTITUDE LOCK", "bool")) {
+      why = "altitude hold on";
+    }
+    if (why || !level) {
+      skipped.push("Autopilot altitude not set: " + why);
+      return;
+    }
+    const feet = Math.round(level.feet / AP_STEP_FT) * AP_STEP_FT;
+    const text = levelText(feet, level.flightLevel);
+    step(
+      {
+        key: "alt",
+        want: feet,
+        event: "K:AP_ALT_VAR_SET_ENGLISH",
+        unit: "number",
+        value: feet,
+        group: "ALT",
+        part: level.flightLevel ? "FL" + Math.round(feet / 100) : String(feet),
+        label: "ALT",
+        line: "Autopilot altitude " + text + ": the route's first leg",
+        notTaken: "Autopilot altitude " + text + " not taken by this aircraft",
+      },
+      "Autopilot altitude",
+    );
+  }
+
+  /**
+   * The heading bug, with an autopilot, and the course selector of each
+   * NAV radio the aircraft has to the first leg's magnetic course. See
+   * CockpitSetup.attempt for step and skipped.
+   * @param {SetupFor} w
+   * @param {(s: SetupStep, what: string) => boolean} step
+   * @param {string[]} skipped
+   */
+  function courseSteps(w, step, skipped) {
+    const c = firstLegCourse(w.route);
+    if (!c) {
+      skipped.push("Heading and course not set: a first leg of no length");
+      return;
+    }
+    const deg = degreesText(c.magnetic) + "°";
+    const from =
+      "the first leg's magnetic course, " +
+      degreesText(c.course) +
+      "° true, variation " +
+      variationText(c.variation);
+    /** @type {(key: string, event: string, label: string, what: string, part: string) => void} */
+    const add = (key, event, label, what, part) => {
+      step(
+        {
+          key,
+          want: c.magnetic,
+          event,
+          unit: "number",
+          value: c.magnetic,
+          group: "HDG",
+          part,
+          label,
+          line: what + " " + deg + ": " + from,
+          notTaken: what + " " + deg + " not taken by this aircraft",
+        },
+        what,
+      );
+    };
+    if (SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
+      add("hdg", "K:HEADING_BUG_SET", "HDG", "Heading bug", "HDG");
+    } else {
+      skipped.push("Heading bug not set: no autopilot");
+    }
+    const navs = [1, 2].filter(
+      (n) => !!SimVar.GetSimVarValue("NAV AVAILABLE:" + n, "bool"),
+    );
+    for (const n of navs) {
+      add(
+        "crs" + n,
+        "K:VOR" + n + "_SET",
+        "CRS" + n,
+        "NAV" + n + " course",
+        "CRS",
+      );
+    }
+    if (navs.length === 0) {
+      skipped.push("Course not set: no NAV radio");
+    } else if (navs[0] === 2) {
+      skipped.push("NAV1 course not set: no NAV1");
+    }
+  }
+
+  /**
+   * COM2's active frequency to the departure's ATIS, COM1's to its
+   * Delivery, else its Ground, and COM1's standby to Ground where
+   * Delivery goes active: of the sim's airport data, of the airport at
+   * the route's first point, an aerodrome. A radio the aircraft lacks is
+   * left out. See CockpitSetup.attempt for step and skipped.
+   * @param {SetupFor} w
+   * @param {(s: SetupStep, what: string) => boolean} step
+   * @param {string[]} skipped
+   */
+  function comSteps(w, step, skipped) {
+    const airport = w.departure;
+    if (!airport) {
+      skipped.push("COM not set: no airport at the route's start in the sim");
+      return;
+    }
+    const of = ident(airport) + "'s, of the sim's airport data";
+    /** @type {(key: string, event: string, mhz: number, label: string, what: string, part: string) => boolean} */
+    const com = (key, event, mhz, label, what, part) =>
+      step(
+        {
+          key,
+          want: mhz,
+          event,
+          unit: "Hz",
+          value: Math.round(mhz * 1000) * 1000,
+          group: "COM",
+          part,
+          label,
+          line: what + " " + comText(mhz) + ": " + of,
+          notTaken: what + " " + comText(mhz) + " not taken by this aircraft",
+        },
+        what,
+      );
+    const has = (n) => !!SimVar.GetSimVarValue("COM AVAILABLE:" + n, "bool");
+
+    const atis = airportFrequency(airport, FREQUENCY.ATIS);
+    if (!has(2)) {
+      skipped.push("COM2 not set: no COM2");
+    } else if (!(atis > 0)) {
+      skipped.push("COM2 not set: no ATIS in the sim's airport data");
+    } else {
+      com("com2", "K:COM2_RADIO_SET_HZ", atis, "COM2", "COM2 ATIS", "ATIS");
+    }
+
+    const delivery = airportFrequency(airport, FREQUENCY.Clearance);
+    const ground = airportFrequency(airport, FREQUENCY.Ground);
+    if (!has(1)) {
+      skipped.push("COM1 not set: no COM1");
+    } else if (delivery > 0) {
+      const active = com(
+        "com1",
+        "K:COM_RADIO_SET_HZ",
+        delivery,
+        "COM1",
+        "COM1 Delivery",
+        "DEL",
+      );
+      // Ground on standby, for once cleared.
+      if (active && ground > 0) {
+        com(
+          "com1s",
+          "K:COM_STBY_RADIO_SET_HZ",
+          ground,
+          "COM1 STBY",
+          "COM1 standby Ground",
+          "",
+        );
+      }
+    } else if (ground > 0) {
+      com("com1", "K:COM_RADIO_SET_HZ", ground, "COM1", "COM1 Ground", "GND");
+    } else {
+      skipped.push(
+        "COM1 not set: no Delivery or Ground in the sim's airport data",
+      );
+    }
+  }
+
+  /**
+   * NAV1's standby frequency to the route's first VOR, NAV2's to its
+   * second, and the ADF's to its first NDB, of each radio the aircraft
+   * has. See CockpitSetup.attempt for step and skipped.
+   * @param {SetupFor} w
+   * @param {(s: SetupStep, what: string) => boolean} step
+   * @param {string[]} skipped
+   */
+  function navaidSteps(w, step, skipped) {
+    const { vors, ndbs } = routeNavaids(w.fixes);
+    if (vors.length === 0) {
+      skipped.push("NAV not set: no VOR on the route");
+    }
+    vors.slice(0, 2).forEach((fac, i) => {
+      const n = i + 1;
+      if (!SimVar.GetSimVarValue("NAV AVAILABLE:" + n, "bool")) {
+        skipped.push("NAV" + n + " not set: no NAV" + n);
+        return;
+      }
+      const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
+      const what = "NAV" + n + " standby " + navText(mhz) + " " + ident(fac);
+      step(
+        {
+          key: "nav" + n + "s",
+          want: mhz,
+          event: "K:NAV" + n + "_STBY_SET_HZ",
+          unit: "Hz",
+          value: Math.round(mhz * 100) * 10000,
+          group: "NAV",
+          part: ident(fac),
+          label: "NAV" + n,
+          line:
+            what + ": the route's " + (n === 1 ? "first" : "second") + " VOR",
+          notTaken: what + " not taken by this aircraft",
+        },
+        "NAV" + n + " standby",
+      );
+    });
+
+    const ndb = ndbs[0];
+    if (!ndb) {
+      skipped.push("ADF not set: no NDB on the route");
+      return;
+    }
+    if (!SimVar.GetSimVarValue("ADF AVAILABLE:1", "bool")) {
+      skipped.push("ADF not set: no ADF");
+      return;
+    }
+    const khz = Math.round(Number(ndb.freqMHz) * 10) / 10;
+    const what = "ADF standby " + adfText(khz) + " " + ident(ndb);
+    step(
+      {
+        key: "adfs",
+        want: khz,
+        event: "K:ADF_STBY_SET",
+        unit: "number",
+        value: bcd32(khz * 1000),
+        group: "ADF",
+        part: ident(ndb),
+        label: "ADF",
+        line: what + ": the route's first NDB",
+        notTaken: what + " not taken by this aircraft",
+      },
+      "ADF standby",
+    );
+  }
+
+  /**
+   * The route's fuel and payload as the EFB app's Load puts them, see
+   * loadPlan, null where they aren't loaded, which skipped says: only
+   * with the engines off and the parking brake set, in an aircraft with
+   * tanks or seats for them, the fuel only of a known unit, and not where the pilot changed what it
+   * holds, now, since the flight's first poll, before, both as
+   * loadsHeld has them.
+   * @param {SetupFor} w
+   * @param {{ gallons: number, lbs: number }} now
+   * @param {{ gallons: number, lbs: number }} before
+   * @param {string[]} skipped
+   */
+  function loadsPlan(w, now, before, skipped) {
+    let why = "";
+    /** @type {ReturnType<typeof loadPlan> | null} */
+    let plan = null;
+    if ((w.route.loads || []).length === 0) {
+      why = "none in the route";
+    } else if (!enginesOff()) {
+      why = "the engines run";
+    } else if (!SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")) {
+      why = "the parking brake is off";
+    } else if (
+      Math.abs(now.gallons - before.gallons) > FUEL_TOLERANCE_GAL ||
+      Math.abs(now.lbs - before.lbs) > PAYLOAD_TOLERANCE_LBS
+    ) {
+      why = "yours kept";
+    } else {
+      try {
+        const all = loadPlan(w.route);
+        // Fuel in assumed litres may be kg: the payload goes alone.
+        const assumed = !!all.fuel && all.fuel.assumed;
+        if (assumed) {
+          skipped.push("Fuel not loaded: its unit unknown, " + ASSUMED_TEXT);
+        }
+        plan = assumed
+          ? Object.assign({}, all, { fuel: null, noTanks: false })
+          : all;
+        if (!plan.fuel && plan.stations.length === 0) {
+          why = assumed ? "" : "no tanks or seats for SkyDemon's";
+          plan = null;
+        }
+      } catch (e) {
+        console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
+        why = "the aircraft can't be read";
+      }
+    }
+    if (why) {
+      skipped.push("Fuel and payload not loaded: " + why);
+      return null;
+    }
+    return plan;
+  }
+
+  /**
+   * Sends a key event, at most AP_SET_MS: the sim's SetSimVarValue
+   * answers with a promise, also when it refuses or takes long, which is
+   * logged. Never fails: what it did is read back.
+   */
+  function sendKey(event, unit, value) {
+    return within(
+      Promise.resolve().then(() => SimVar.SetSimVarValue(event, unit, value)),
+      AP_SET_MS,
+    ).catch((e) => {
+      console.error("[SkyDemonConnect] " + event + ": " + errorText(e));
+    });
+  }
+
+  /**
+   * The summary's parts of the steps set, by their group in the order of
+   * the steps, and of the fuel and payload, if loaded: [name, value],
+   * e.g. ["ALT", "5500"], ["HDG/CRS", "075"], ["COM", "ATIS/DEL"].
+   * @param {SetupStep[]} steps
+   * @param {boolean} loaded
+   * @returns {[string, string][]}
+   */
+  function summaryParts(steps, loaded) {
+    /** @type {[string, string][]} */
+    const out = [];
+    const set = steps.filter((s) => s.result === "set");
+    const alt = set.find((s) => s.group === "ALT");
+    if (alt) {
+      out.push(["ALT", alt.part]);
+    }
+    const course = set.filter((s) => s.group === "HDG");
+    if (course.length > 0) {
+      const names = course
+        .map((s) => s.part)
+        .filter((p, i, all) => all.indexOf(p) === i);
+      out.push([names.join("/"), degreesText(course[0].want)]);
+    }
+    for (const group of ["COM", "NAV", "ADF"]) {
+      const parts = set
+        .filter((s) => s.group === group && s.part)
+        .map((s) => s.part);
+      if (parts.length > 0) {
+        out.push([group, parts.join("/")]);
+      }
+    }
+    if (loaded) {
+      out.push(["FUEL/PAYLOAD", ""]);
+    }
+    return out;
+  }
+
+  /**
+   * The MFD's line of what the cockpit set-up set, its parts as
+   * summaryParts has them, and of what the aircraft didn't take, failed,
+   * by label: at most SETUP_SUMMARY_MAX characters, the parts shortened
+   * one by one as needed, from the last, the radios' and the loads'
+   * first, then the heading's and the autopilot's, cut as a last resort;
+   * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN". ""
+   * for nothing.
+   * @param {[string, string][]} parts
+   * @param {string[]} failed
+   */
+  function setupSummary(parts, failed) {
+    if (parts.length === 0 && failed.length === 0) {
+      return "";
+    }
+    const notTaken = failed.length > 0 ? "not taken: " + failed.join(", ") : "";
+    /** @param {Set<number>} short the parts shown without their value */
+    const text = (short) => {
+      const shown = parts.map(([name, value], i) => {
+        if (name === "FUEL/PAYLOAD") {
+          return short.has(i) ? "LOAD" : name;
+        }
+        return value && !short.has(i) ? name + " " + value : name;
+      });
+      if (shown.length === 0) {
+        return "Cockpit set-up " + notTaken;
+      }
+      return (
+        "Cockpit set: " + shown.join(", ") + (notTaken ? "; " + notTaken : "")
+      );
+    };
+    // From the last part: the autopilot's and the heading's come first,
+    // and what they set matters most.
+    const order = parts.map((p, i) => parts.length - 1 - i);
+    const short = new Set();
+    for (const i of order.concat([-1])) {
+      const line = text(short);
+      if (line.length <= SETUP_SUMMARY_MAX) {
+        return line;
+      }
+      short.add(i);
+    }
+    return text(short).slice(0, SETUP_SUMMARY_MAX - 1) + "…";
+  }
+  // ---- end shared: cockpit ----

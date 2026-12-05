@@ -71,7 +71,8 @@
         "ceilingFt": 0,
         "taxiFuel": 5
       },
-      "profile": null
+      "profile": null,
+      "cockpitSetup": false
     },
     "speedKt": 123,
     "enduranceMin": 212
@@ -148,7 +149,8 @@
         "ceilingFt": 0,
         "taxiFuel": 0
       },
-      "profile": null
+      "profile": null,
+      "cockpitSetup": false
     },
     "speedKt": 121,
     "enduranceMin": 97
@@ -225,7 +227,8 @@
         "ceilingFt": 0,
         "taxiFuel": 3
       },
-      "profile": null
+      "profile": null,
+      "cockpitSetup": false
     },
     "speedKt": 102,
     "enduranceMin": 231
@@ -297,7 +300,8 @@
         "ceilingFt": 0,
         "taxiFuel": 5
       },
-      "profile": null
+      "profile": null,
+      "cockpitSetup": false
     },
     "speedKt": 106,
     "enduranceMin": 0
@@ -369,7 +373,8 @@
         "ceilingFt": 0,
         "taxiFuel": 2
       },
-      "profile": null
+      "profile": null,
+      "cockpitSetup": false
     },
     "speedKt": 90,
     "enduranceMin": 0

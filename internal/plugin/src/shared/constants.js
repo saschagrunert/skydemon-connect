@@ -72,16 +72,107 @@
   // one off the ground flies, rather than being set down as a flight
   // starts: position.TaxiKnots, as contract_internal_test.go checks.
   const TAXI_KT = 30;
-  // The autopilot's altitude preselector is set to whole AP_STEP_FT, see
-  // AutopilotAltitude, and read back AP_VERIFY_MS later: taken if within
-  // half a step, as an autopilot of its own steps may round it. The set
-  // fails after AP_SET_MS, should the sim not answer it.
+  // The cockpit set-up sets the autopilot's altitude preselector to whole
+  // AP_STEP_FT, see CockpitSetup, and reads back what it set AP_VERIFY_MS
+  // later: the altitude taken if within half a step, as an autopilot of
+  // its own steps may round it. A key event fails after AP_SET_MS, should
+  // the sim not answer it.
   const AP_STEP_FT = 100;
   const AP_VERIFY_MS = 2000;
   const AP_SET_MS = 10000;
   // The preselector of index 1, which the key event sets without one.
   const AP_ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
-  // The avionics have power, and with them the autopilot, from this
-  // voltage of their bus on, as a 12 V system's battery has it.
+  // The avionics have power, and with them the autopilot and the radios,
+  // from this voltage of their bus on, as a 12 V system's battery has it.
   const AP_POWER_V = 10;
+  // Cold and dark, once the avionics' power lasted this long, the cockpit
+  // set-up notes their values, and sets them from then on, see
+  // watchPower.
+  const SETUP_POWER_MS = 5000;
+  // Faster than this on the ground at the route's start, the aircraft
+  // taxies out: the cockpit set-up sets nothing then, and the EFB app
+  // checks the fuel and payload, see checkTaxi.
+  const TAXI_OUT_KT = 5;
+  // The frequencies the radios tune, in MHz, the ADF's in kHz: the
+  // cockpit set-up tunes no other. One read back this close to what was
+  // set was taken: the sim may keep a frequency of 8.33 kHz spacing as
+  // its channel's.
+  const COM_MIN_MHZ = 118;
+  const COM_MAX_MHZ = 137;
+  const NAV_MIN_MHZ = 108;
+  const NAV_MAX_MHZ = 118;
+  const ADF_MIN_KHZ = 190;
+  const ADF_MAX_KHZ = 1750;
+  const FREQ_TOLERANCE_MHZ = 0.004;
+  const ADF_TOLERANCE_KHZ = 0.25;
+  // The MFD shows the cockpit set-up's summary in a line of 75 characters
+  // at most, after "SkyDemonConnect: ".
+  const SETUP_SUMMARY_MAX = 58;
+  // The fuel and payload go into the aircraft as loadPlan has them, for
+  // the EFB app's Load and the cockpit set-up. A tank's name, as
+  // SkyDemonConnect tells fuel by without the aircraft's tanks, of
+  // flightplan.FuelWords, as contract_internal_test.go checks: never a
+  // seat.
+  const TANK_NAME =
+    /fuel|tank|avgas|mogas|kraftstoff|treibstoff|carburant|combustible|brandstof/;
+  // How long the sim may take to set the fuel or payload of a tank or a
+  // station, taken as not set after it.
+  const SET_MS = 10000;
+  const LITRES_PER_GALLON = 3.785411784;
+  const POUNDS_PER_KG = 2.20462262;
+  // Fuel by mass, without the aircraft's fuel weight: Jet A's.
+  const DEFAULT_LBS_PER_GALLON = 6.7;
+  // What the aircraft holds may differ from what was set by this little.
+  const FUEL_TOLERANCE_GAL = 0.2;
+  // Fuel of less than this is none: what a tank's capacity rounded to
+  // cents of a litre, as a SkyDemon aircraft keeps it, or a division
+  // leaves, e.g. 0.0009 gal of 40 gal as 151.42 L. A tank with no more
+  // is empty, and a load's tanks not holding that much more spill none.
+  const TINY_GAL = 0.01;
+  const PAYLOAD_TOLERANCE_LBS = 1;
+  // The tanks of the legacy fuel system in the groups they are filled in,
+  // the mains and centers first, each group by capacity, and how many of
+  // the modular one's are looked at, which says nothing of their kind.
+  const LEGACY_TANKS = [
+    ["LEFT MAIN", "RIGHT MAIN", "CENTER", "CENTER2", "CENTER3"],
+    ["LEFT AUX", "RIGHT AUX"],
+    ["LEFT TIP", "RIGHT TIP"],
+    ["EXTERNAL1", "EXTERNAL2"],
+  ];
+  const MAX_FUELSYSTEM_TANKS = 20;
+  // The kinds of tank, by the words of a name: a SkyDemon fuel load's,
+  // e.g. "Main Tanks", and a legacy tank's, e.g. "Left main tank", see
+  // tankKinds. "Main" is the mains only, not the centers; the modular
+  // fuel system's "Tank 3" is of none, as MSFS has no simvar of its
+  // tanks' names.
+  const TANK_KINDS = {
+    main: /\bmains?\b/,
+    center: /\b(cent(er|re)s?|ctr)\b/,
+    aux: /\baux\w*\b/,
+    tip: /\b(wing ?)?tips?\b/,
+    external: /\b(ext|externals?|drop)\b/,
+  };
+  // A SkyDemon aircraft's loading point's name as SkyDemonConnect makes
+  // it, see loadingPointName: at most this many characters, without those of
+  // these spans of codes, aircraft.Invisible's, as
+  // contract_internal_test.go checks.
+  const MAX_POINT_NAME = 40;
+  const INVISIBLE_SPANS = [
+    [0x0000, 0x001f],
+    [0x007f, 0x009f],
+    [0x00ad, 0x00ad],
+    [0x061c, 0x061c],
+    [0x180e, 0x180e],
+    [0x200b, 0x200f],
+    [0x202a, 0x202e],
+    [0x2060, 0x206f],
+    [0xfeff, 0xfeff],
+    [0xfff9, 0xffff],
+    [0xe0000, 0xe007f],
+  ];
+  // The most engines whose fuel flow is summed, and payload stations
+  // SkyDemonConnect takes for an aircraft it makes, as aircraft.Parse
+  // does, and the cockpit set-up looks at.
+  const MAX_ENGINES = 16;
+  const MAX_STATIONS = 50;
   // ---- end shared: constants ----

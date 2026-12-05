@@ -88,6 +88,50 @@ function simVar(values) {
   };
 }
 
+// The key events of the cockpit set-up, each with the SimVar it sets, as
+// the sim reads it back, of the value sent: frequencies sent in Hz are
+// read back in MHz, the ADF's, sent as BCD32 Hz, in kHz.
+const COCKPIT_KEYS = {
+  "K:AP_ALT_VAR_SET_ENGLISH": ["AUTOPILOT ALTITUDE LOCK VAR:1", (v) => v],
+  "K:HEADING_BUG_SET": ["AUTOPILOT HEADING LOCK DIR:1", (v) => v],
+  "K:VOR1_SET": ["NAV OBS:1", (v) => v],
+  "K:VOR2_SET": ["NAV OBS:2", (v) => v],
+  "K:COM_RADIO_SET_HZ": ["COM ACTIVE FREQUENCY:1", (v) => v / 1e6],
+  "K:COM_STBY_RADIO_SET_HZ": ["COM STANDBY FREQUENCY:1", (v) => v / 1e6],
+  "K:COM2_RADIO_SET_HZ": ["COM ACTIVE FREQUENCY:2", (v) => v / 1e6],
+  "K:NAV1_STBY_SET_HZ": ["NAV STANDBY FREQUENCY:1", (v) => v / 1e6],
+  "K:NAV2_STBY_SET_HZ": ["NAV STANDBY FREQUENCY:2", (v) => v / 1e6],
+  "K:ADF_STBY_SET": [
+    "ADF STANDBY FREQUENCY:1",
+    (v) => Number(v.toString(16)) / 1000,
+  ],
+};
+
+/**
+ * Has values, a simVar's, take the cockpit set-up's key events as the sim
+ * does, but those in ignores, and returns what they got, [event, value],
+ * in order, and the values the altitude preselector's got: { all, keys }.
+ */
+function cockpitKeys(values, ignores) {
+  const all = [];
+  const keys = [];
+  for (const [event, [name, read]] of Object.entries(COCKPIT_KEYS)) {
+    Object.defineProperty(values, event, {
+      configurable: true,
+      set: (v) => {
+        all.push([event, v]);
+        if (event === "K:AP_ALT_VAR_SET_ENGLISH") {
+          keys.push(v);
+        }
+        if (!(ignores || []).includes(event)) {
+          values[name] = read(v);
+        }
+      },
+    });
+  }
+  return { all, keys };
+}
+
 // A token as SkyDemonConnect installs it, as long as the placeholder.
 const TOKEN = "0123456789abcdef01234567";
 
@@ -139,4 +183,12 @@ function plain(v) {
   return JSON.parse(JSON.stringify(v));
 }
 
-module.exports = { load, simVar, plain, quietConsole, TOKEN, provenBy };
+module.exports = {
+  load,
+  simVar,
+  plain,
+  quietConsole,
+  TOKEN,
+  provenBy,
+  cockpitKeys,
+};

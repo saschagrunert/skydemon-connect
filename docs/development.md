@@ -179,7 +179,7 @@ script's fragments, in the order it lists them, a blank line apart:
 - `src/shared` holds what both scripts have, each fragment between its
   "shared" lines: the constants the shared code reads, the requests and
   the proof of their answers, the helpers, the facility lookups, the
-  route's names, the autopilot's altitude and the poll.
+  route's names, the fuel and payload, the cockpit set-up and the poll.
 - `src/route-plugin` and `src/efb` hold what only one has, by concern,
   e.g. the avionics, the loads, the levels, the tracker, the sender, the
   HTML and the view.

@@ -26,6 +26,8 @@
         created: sdk.FSComponent.createRef(),
         live: sdk.FSComponent.createRef(),
         times: sdk.FSComponent.createRef(),
+        setupLines: sdk.FSComponent.createRef(),
+        setupSwitch: sdk.FSComponent.createRef(),
       };
       this.subs = [];
       // routeShown is the route's part of the page as last shown, of
@@ -62,16 +64,7 @@
             "div",
             { class: "sdc-row" },
             F.buildComponent("div", { ref: this.refs.dot, class: "sdc-dot" }),
-            F.buildComponent(
-              "div",
-              { class: "sdc-grow" },
-              F.buildComponent("div", null, sender.status),
-              F.buildComponent(
-                "div",
-                { class: "sdc-dim" },
-                sender.altitudeStatus,
-              ),
-            ),
+            F.buildComponent("div", { class: "sdc-grow" }, sender.status),
           ),
           F.buildComponent(
             "div",
@@ -80,6 +73,38 @@
               "div",
               { ref: this.refs.send, class: "sdc-button" },
               "Send to avionics",
+            ),
+          ),
+        ),
+        F.buildComponent(
+          "div",
+          { class: "sdc-card sdc-stack" },
+          F.buildComponent(
+            "div",
+            null,
+            F.buildComponent(
+              "div",
+              null,
+              "Cockpit set-up: at the route's start, once a flight, sets the" +
+                " fuel and payload, the radios, the heading bug, the course" +
+                " and the autopilot's altitude, except what you set.",
+            ),
+            F.buildComponent("div", null, sender.setupStatus),
+            F.buildComponent("div", { ref: this.refs.setupLines }),
+            F.buildComponent("div", { class: "sdc-low" }, sender.taxiStatus),
+            F.buildComponent(
+              "div",
+              { class: "sdc-dim" },
+              sender.setupSwitch.status,
+            ),
+          ),
+          F.buildComponent(
+            "div",
+            { class: "sdc-buttons" },
+            F.buildComponent(
+              "div",
+              { ref: this.refs.setupSwitch, class: "sdc-button" },
+              "Cockpit set-up: on",
             ),
           ),
         ),
@@ -204,6 +229,9 @@
       r.import.instance.addEventListener("click", () =>
         sender.importSimBrief(),
       );
+      r.setupSwitch.instance.addEventListener("click", () =>
+        sender.toggleSetup(),
+      );
 
       const shown = (el, yes) => {
         el.style.display = yes ? "" : "none";
@@ -242,6 +270,13 @@
         }, true),
         sender.times.sub((t) => {
           r.times.instance.innerHTML = timesHtml(t);
+        }, true),
+        sender.setupLines.sub((lines) => {
+          r.setupLines.instance.innerHTML = setupHtml(lines);
+        }, true),
+        sender.setupSwitch.on.sub((on) => {
+          r.setupSwitch.instance.textContent =
+            "Cockpit set-up: " + (on ? "on" : "off");
         }, true),
       );
     }

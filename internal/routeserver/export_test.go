@@ -42,6 +42,9 @@ func SetCacheFor(s *Server, d time.Duration) { s.cache = d }
 // after it.
 func SetNow(s *Server, now func() time.Time) { s.now = now }
 
+// SetupDone is setupDone, for its test.
+func SetupDone(text string) string { return setupDone(text) }
+
 // CruiseMissing is cruiseMissing, for its test.
 func CruiseMissing(plan *flightplan.Route) string { return cruiseMissing(plan) }
 

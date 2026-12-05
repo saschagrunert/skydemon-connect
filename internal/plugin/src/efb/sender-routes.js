@@ -19,22 +19,25 @@
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't sent once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
-      // The autopilot's altitude, of a route waiting for the avionics'
-      // power, while it is the newest and no route plugin loads them.
-      const waiting = this.altitude.waiting;
+      // The cockpit set-up, of a route waiting for the avionics' power,
+      // while it is the newest and no route plugin loads them.
+      const waiting = this.setup.waiting;
       if (
         waiting &&
-        (this.avionics || !this.route || this.route.id !== waiting.id)
+        (this.avionics || !this.route || this.route.id !== waiting.route.id)
       ) {
-        this.altitude.waiting = null;
+        this.setup.waiting = null;
       }
-      this.sayAltitude(
-        this.altitude.tick(
+      this.saySetup(
+        this.setup.tick(
           () => this.flight === flight && inFlight(),
           this.seen.flew,
         ),
       );
 
+      // An answer to a request asked before a tap on the switch was done
+      // doesn't take it back: see takeSetup.
+      const switched = this.setupSwitch.version;
       const asked = await askServer(ROUTE_URL);
       const firstAsk = this.firstAsk;
       this.firstAsk = false;
@@ -80,6 +83,7 @@
       if (!settling) {
         this.first = false;
       }
+      this.takeSetup(answer, avionics, switched);
       // Not SkyDemonConnect's: a fault of the page's.
       try {
         this.update(route, avionics, first, settling, answer.reason);
@@ -106,7 +110,8 @@
       this.canSend.set(false);
       this.canLoad.set(false);
       this.canFile.set(false);
-      this.altitudeStatus.set("");
+      this.showSetup("", [], null);
+      this.taxiStatus.set("");
       this.status.set("Waiting for the flight to start");
       // The next flight counts its failed requests anew, see startFlight,
       // and says so again should SkyDemonConnect still not answer: down
@@ -136,7 +141,10 @@
       this.sentId = null;
       this.pending = null;
       this.resendId = null;
-      this.altitude.reset();
+      this.setupHeld = null;
+      this.setup.reset();
+      this.taxiChecked = false;
+      this.taxiStatus.set("");
       this.said = "";
       // Its aircraft may be another, with other tanks and stations, and
       // the sim's facilities are looked up anew, as by the names of now,
@@ -184,9 +192,9 @@
      */
     update(route, avionics, first, settling, reason) {
       this.route = route;
-      // What was said of the autopilot's altitude is of its route.
-      if (!route || route.id !== this.altitudeShownFor) {
-        this.altitudeStatus.set("");
+      // What the app's own cockpit set-up said is of its route.
+      if (!this.setupByPlugin && (!route || route.id !== this.setupShownFor)) {
+        this.showSetup("", [], null);
       }
       this.show(route);
       this.showCanLoad();
@@ -255,6 +263,45 @@
       }
       this.lastId = route.id;
       this.offer(route, first);
+    }
+
+    /**
+     * Takes what an answer, of routeOf, says of the cockpit set-up: the
+     * switch, unless the request was asked before a tap on it was done,
+     * at switched, see CockpitSwitch.takeIn, and, while avionics, a route
+     * plugin's name, load the routes, what its set-up did, its summary
+     * and its lines, see setupText, shown until a flight without one.
+     */
+    takeSetup(answer, avionics, switched) {
+      this.setupSwitch.takeIn(answer.setup, switched);
+      this.setup.on = this.setupSwitch.on.get();
+      if (avionics && answer.setupDone) {
+        const lines = answer.setupDone.split("\n");
+        this.showSetup(
+          "The " + avionics + ": " + lines[0],
+          lines.slice(1),
+          null,
+        );
+        this.setupByPlugin = true;
+      } else if (this.setupByPlugin && !answer.setupDone) {
+        this.showSetup("", [], null);
+      }
+    }
+
+    /**
+     * Shows what a cockpit set-up did: its summary and its lines, of the
+     * app's own for the route of ID shownFor, null for none.
+     * @param {string} summary
+     * @param {string[]} lines
+     * @param {string | null} shownFor
+     */
+    showSetup(summary, lines, shownFor) {
+      this.setupShownFor = shownFor;
+      this.setupByPlugin = false;
+      this.setupStatus.set(summary);
+      if (JSON.stringify(lines) !== JSON.stringify(this.setupLines.get())) {
+        this.setupLines.set(lines);
+      }
     }
 
     /**
@@ -438,6 +485,21 @@
      */
     resend(route) {
       const facs = this.facs;
+      const held = this.setupHeld;
+      // The cockpit set-up held back for the points not found, see
+      // sendNow, once a lookup after it is done, by what it found.
+      if (
+        held &&
+        held.id === route.id &&
+        facs.id === route.id &&
+        facs.result &&
+        facs.result !== held.result
+      ) {
+        this.setupHeld = null;
+        if (this.route && this.route.id === route.id && !this.avionics) {
+          this.setUp(route, facs.result.facs, this.flight);
+        }
+      }
       // A route not sent yet, as its lookup failed, goes with positions
       // for the points still not found; one sent with them only once
       // they are.

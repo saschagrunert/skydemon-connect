@@ -39,9 +39,10 @@ var (
 	// openEvery ago; ErrBeingCreated: another request makes one now.
 	ErrJustCreated  = errors.New("just created")
 	ErrBeingCreated = errors.New("being created")
-	// ErrTooSoon: one was asked for less than makeEvery ago, or an
-	// import less than importEvery; ErrTooMany: makesPerHour were asked
-	// for in the last hour.
+	// ErrTooSoon: one was asked for less than makeEvery ago, an import
+	// less than importEvery, or a turn of the cockpit set-up's switch
+	// less than setupEvery; ErrTooMany: makesPerHour were asked for in
+	// the last hour.
 	ErrTooSoon = errors.New("asked a moment ago: try again in a few seconds")
 	ErrTooMany = errors.New("too many aircraft asked for in the last hour: try again later")
 )

@@ -60,37 +60,9 @@
           return;
         }
 
-        // The sim's SetSimVarValue answers with a promise, also when it
-        // refuses or takes long: each is logged, and what the aircraft
-        // holds read back all the same, as some may be set.
-        const sets = [];
-        const set = (name, unit, value) => {
-          sets.push(
-            within(
-              Promise.resolve().then(() =>
-                SimVar.SetSimVarValue(name, unit, value),
-              ),
-              SET_MS,
-            ).catch((e) => {
-              console.error(
-                "[SkyDemonConnect] " + name + " not set: " + errorText(e),
-              );
-            }),
-          );
-        };
-        if (plan.fuel) {
-          for (const t of plan.fuel.tanks) {
-            set(t.simvar, "gallons", t.gallons);
-          }
-        }
-        for (const s of plan.stations) {
-          set(
-            "PAYLOAD STATION WEIGHT:" + s.index,
-            "pounds",
-            s.kg * POUNDS_PER_KG,
-          );
-        }
-        await Promise.all(sets);
+        // MSFS's refusals are logged, and what the aircraft holds read
+        // back all the same: see putLoads.
+        await putLoads(plan);
 
         await sleep(VERIFY_MS);
         if (this.flight() !== flight) {

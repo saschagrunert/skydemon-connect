@@ -16,7 +16,7 @@ SkyDemon route. How its points get names is in
   [the G3X Touch](#the-g3x-touch),
   [how points are matched and named](#how-points-are-matched-and-named),
   [altitudes](#altitudes),
-  [the autopilot's altitude](#the-autopilots-altitude),
+  [the cockpit set-up](#cockpit-set-up-at-the-routes-start),
   [the TDS GTNXi](#tds-gtnxi)
 - [The EFB app](#the-efb-app), its [fuel and payload](#fuel-and-payload),
   [Create SkyDemon aircraft](#create-skydemon-aircraft) and
@@ -124,9 +124,9 @@ in SkyDemon on the PC.
 At the route's start means: on the ground, taxiing or stopped below
 30 kt, within 5 NM of the route's first point. There the G1000, the G3000
 and the G3X Touch load a route by themselves, the EFB app sends it to
-other avionics, the one that loads or sends it sets
-[the autopilot's altitude](#the-autopilots-altitude) to a VFR route's
-first leg's, once a flight, and of a plan with
+other avionics, the one that loads or sends it
+[sets up the cockpit](#cockpit-set-up-at-the-routes-start) for it, once
+a flight, and of a plan with
 [several landings](#routes-with-several-landings) the route starting
 there is the one handed out. Until MSFS has the aircraft's position,
 which it gives as 0°/0° while it still places the aircraft, a new route
@@ -266,9 +266,8 @@ C182T:
   loaded from the EFB or one SkyDemonConnect loaded. Any other, e.g. one
   typed in or loaded by another tool such as Navigraph's plugin, makes
   the MFD ask first, as below. A plan loaded as the flight starts, before
-  the G1000's own load has settled, counts as the G1000's own. For a VFR
-  route it also sets [the autopilot's altitude](#the-autopilots-altitude)
-  to the first leg's.
+  the G1000's own load has settled, counts as the G1000's own. It also
+  [sets up the cockpit](#cockpit-set-up-at-the-routes-start) for it.
 - **Elsewhere and in flight**, a route saved during the flight makes the MFD
   ask first: **LOAD** replaces the active flight plan, **KEEP** leaves it, and
   either way the route isn't offered again until it is saved with changes to
@@ -478,45 +477,102 @@ In detail:
   destination's circuit altitude close behind it. The waypoint before it
   is then checked the same way.
 
-## The autopilot's altitude
+## Cockpit set-up at the route's start
 
-For a VFR route, [at its start](#at-the-routes-start), as the G1000,
-the G3000 or the G3X Touch loads it, by itself or with **LOAD** over
-another flight plan there, or the EFB app sends it by itself to
-[other avionics](#other-avionics), the autopilot's altitude preselector
-is set to the altitude of the route's first leg, to 100 ft: a flight
-level as its feet, e.g. FL65 as 6500 ft, the route's altitude where that
-leg has none of its own. The MFD says so, e.g.
-`SkyDemonConnect: Autopilot altitude set to 5,500 ft (route's first leg)`,
-or, where the EFB app sent the route, its page, below what sending says,
-until another route comes. There is no setting for it: set the altitude
-you want after it.
+[At its start](#at-the-routes-start), as the G1000, the G3000 or the G3X
+Touch loads the route, by itself or with **LOAD** over another flight
+plan there, or the EFB app sends it by itself to
+[other avionics](#other-avionics), the one that does sets up the cockpit
+for it, once a flight:
 
-- Once a flight: after it, nothing sets it again until the next flight,
-  so that what you set since stays, e.g. a clearance, also when the
-  route is loaded or sent again, or saved again with changes. One you
-  set before it, after the flight's first request for the route with
-  the avionics on, e.g. at the ramp or while the MFD asks **LOAD** or
-  **KEEP**, stays too, and counts as that once.
-- Only before the aircraft has flown in this flight, on the ground at
+1. **Fuel and payload:** the route's, as
+   [Load fuel and payload](#fuel-and-payload) puts them into the
+   aircraft, only with the engines off and the parking brake set.
+2. **COM radios:** COM2's active frequency to the departure's ATIS,
+   COM1's to its Delivery, else its Ground, and COM1's standby to Ground
+   where Delivery goes active: from MSFS's data of the airport at the
+   route's first point.
+3. **NAV and ADF:** NAV1's standby frequency to the route's first VOR,
+   NAV2's to its second, and the ADF's standby to its first NDB.
+4. **Heading and course:** the heading bug, with an autopilot, and the
+   course (CRS or OBS) of NAV1, and of NAV2 where there is one, to the
+   first leg's magnetic course: its true course less MSFS's magnetic
+   variation there.
+5. **The autopilot's altitude:** for a VFR route, the altitude
+   preselector to the altitude of the first leg, to 100 ft: a flight
+   level as its feet, e.g. FL65 as 6500 ft, the route's altitude where
+   that leg has none of its own.
+
+The MFD says what it set in one line, its parts shortened to fit, e.g.
+`SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN`,
+and what the aircraft didn't take after `not taken:`, as a warning. The
+EFB app's card **Cockpit set-up** lists it all: each value and where it
+came from, e.g. "COM1 Delivery 121.855: EDDP's, of the sim's airport
+data", and what wasn't set and why, e.g. "ADF not set: no NDB on the
+route". What the EFB app set up itself stays there until another route
+comes or the flight ends; what the route plugin set up comes after the
+avionics' name, e.g. "The G1000: Cockpit set: …", as SkyDemonConnect
+hands it on, and stays until the flight ends.
+
+- **One switch:** the card's button **Cockpit set-up: on** turns all of
+  it off, and on again. SkyDemonConnect keeps it, also across its
+  starts, in `%LOCALAPPDATA%\SkyDemonConnect\cockpit-setup.txt`, and
+  tells it to the route plugin and the EFB app alike. It is on by
+  default.
+- **Once a flight:** after it, nothing is set again until the next
+  flight, so that what you set since stays, e.g. a clearance, also when
+  the route is loaded or sent again, or saved again with changes.
+- **Each value on its own:** one you set before it, after the flight's
+  first request for the route with the avionics on, e.g. at the ramp or
+  while the MFD asks **LOAD** or **KEEP**, stays, and so does fuel or
+  payload you loaded after the flight's first request, also before the
+  avionics were on, e.g. with MSFS's own Mass and balance. A radio the
+  aircraft lacks is left out, and so is a frequency MSFS's airport data
+  doesn't have, Ground on COM1's standby without Delivery active, the
+  fuel and payload with the engines running or the parking brake off,
+  and fuel in assumed litres, which may be kg, see
+  [Fuel and payload](#fuel-and-payload): the payload goes all the same.
+- **Only before the aircraft has flown** in this flight, on the ground at
   the start: never in the air or elsewhere, so not for a route saved
   during the flight away from its start, also when loaded with **LOAD**
   or **Send to avionics**, and not after a landing, e.g. for the next
   route of a plan with [several landings](#routes-with-several-landings).
-- Not for an IFR route, nor SkyDemon's IFR+VFR, whose altitudes are
-  ATC's; not while an altitude hold is engaged, which counts as the
-  once, nor in an aircraft without an autopilot.
+- The autopilot's altitude isn't set for an IFR route, nor SkyDemon's
+  IFR+VFR, whose altitudes are ATC's, nor while an altitude hold is
+  engaged; neither it nor the heading bug in an aircraft without an
+  autopilot.
 - Cold and dark, it waits for the avionics' power: once their bus has
-  10 V or more, or the avionics circuit is on, it is set, if the
-  aircraft is still on the ground at the start.
-- Only the one that loads the route sets it: where the plugin loads the
-  routes, the EFB app doesn't, also for a route the plugin failed to
+  10 V or more, or the avionics circuit is on, for 5 seconds, as the
+  radios may restore frequencies of their own as they boot, it takes
+  what they are set to, and sets up the cockpit, if the aircraft is
+  still on the ground at the start, and stopped or slower than 5 kt:
+  while taxiing it sets nothing.
+- A route loaded or sent while MSFS hasn't found all its points yet,
+  e.g. as it still loads its data, is loaded or sent again once it has:
+  that sets up the cockpit, by the VORs and NDB among them; still not
+  found then, it sets up without them.
+- Only the one that loads the route sets it up: where the plugin loads
+  the routes, the EFB app doesn't, also for a route the plugin failed to
   load and you send with **Send to avionics**.
-- It is set with MSFS's standard event for it (`AP_ALT_VAR_SET_ENGLISH`)
-  and read back 2 seconds later. Unchanged then, as in an aircraft
-  whose autopilot doesn't take it, it says
-  `Autopilot altitude 5,500 ft not taken by this aircraft`: set it
-  yourself. One you set meanwhile is left as it is, without a word.
+- Each value is set with MSFS's standard event for it, e.g.
+  `AP_ALT_VAR_SET_ENGLISH`, `HEADING_BUG_SET`, `VOR1_SET`,
+  `COM_RADIO_SET_HZ`, `NAV1_STBY_SET_HZ` or `ADF_STBY_SET`, and read back
+  2 seconds later. Unchanged then, as in an aircraft that doesn't take
+  that event, it is not taken: set it yourself. One you set meanwhile is
+  left as it is, without a word. An aircraft that keeps its own fuel and
+  payload, e.g. with its own tablet for them, takes none.
+
+### Before take-off
+
+As the aircraft taxies out from the route's start, faster than 5 kt and
+before it has flown, the EFB app checks once a flight whether the fuel
+and payload it holds are SkyDemon's, as the page shows them, also with
+the cockpit set-up off. Where they differ by more than 2 %, as
+[the aircraft check](#fuel-and-payload) counts it, the fuel less up to
+the taxi fuel planned, which may be burnt by then, a notification warns,
+and the card says, e.g.
+`Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
+Fuel in assumed litres isn't compared.
 
 ## TDS GTNXi
 
@@ -775,9 +831,11 @@ SkyDemon routes are off. Just after a flight has started, until
 SkyDemonConnect's first answer about 15 seconds later, it says "Flight
 started: asking SkyDemonConnect for the route".
 
-Below what it says of sending, the page says when it set
-[the autopilot's altitude](#the-autopilots-altitude) at the route's
-start, or that the aircraft didn't take it.
+Its card **Cockpit set-up** says what
+[the cockpit set-up](#cockpit-set-up-at-the-routes-start) at the route's
+start set, and what not, also the route plugin's, has its switch, and
+warns [before take-off](#before-take-off) where the fuel or payload
+differ from SkyDemon's.
 
 Its last card, **Import latest SimBrief plan**, imports your latest
 SimBrief plan as the tray menu's item does, see
@@ -792,7 +850,9 @@ and what to do, is in
 ### Fuel and payload
 
 On the ground, **Load fuel and payload** puts the route's weight and
-balance into the aircraft, also one with a G1000:
+balance into the aircraft, also one with a G1000, as the
+[cockpit set-up](#cockpit-set-up-at-the-routes-start) does by itself at
+the route's start, with the engines off and the parking brake set:
 
 - The fuel planned, all tanks together, goes into the aircraft's main and
   centre tanks first, then into its auxiliary, tip and external ones, each
@@ -984,9 +1044,8 @@ from the EFB:
 
 - **[At the route's start](#at-the-routes-start)** it sends it right
   away, 15 seconds after the flight has started, or as soon as you save
-  it, and for a VFR route sets
-  [the autopilot's altitude](#the-autopilots-altitude) to the first
-  leg's. Should SkyDemonConnect start only during the flight,
+  it, and [sets up the cockpit](#cockpit-set-up-at-the-routes-start)
+  for it. Should SkyDemonConnect start only during the flight,
   or not answer for a few seconds (two requests in a row or more), the
   app waits about half a minute once it answers, until a route plugin
   would have asked as well. Should the sim not find the route's airports
@@ -1504,8 +1563,8 @@ the EFB app shows its own on its page.
 | `EDDP-EDAC loaded`                                                                                                                                     | nothing: the flight plan is the route                                                                                                                                                                                                                                                                                                                    |
 | `EDDP-EDAC loaded; 2 points not found yet, retrying`                                                                                                   | nothing: MSFS still loads its data; at the route's start it loads the route once more when they are found                                                                                                                                                                                                                                                |
 | `EDDP-EDAC loaded without 3 altitudes`                                                                                                                 | check the flight plan: those points or altitudes are missing, e.g. a descent before the last climb, which VNAV doesn't fly, see [Altitudes](#altitudes)                                                                                                                                                                                                  |
-| `Autopilot altitude set to 5,500 ft (route's first leg)` (also EFB)                                                                                    | nothing: set another if you want, see [The autopilot's altitude](#the-autopilots-altitude)                                                                                                                                                                                                                                                               |
-| `Autopilot altitude 5,500 ft not taken by this aircraft` (also EFB)                                                                                    | set it yourself: it was unchanged 2 seconds later, as this aircraft's autopilot doesn't take MSFS's standard event for it                                                                                                                                                                                                                                |
+| `Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN` (also EFB)                                                                                 | nothing: change what you want, see [Cockpit set-up at the route's start](#cockpit-set-up-at-the-routes-start); the EFB app's card lists all it set and what not, and why                                                                                                                                                                                 |
+| `Cockpit set: ALT 5500, HDG 075; not taken: COM1, ADF` (also EFB), `Cockpit set-up not taken: …`                                                       | set those yourself: they were unchanged 2 seconds later, as this aircraft doesn't take MSFS's standard event for them; `LOAD` is the fuel and payload, which an aircraft with its own tablet for them may keep                                                                                                                                           |
 | `EDDP-EDAC saved before flight, 42 NM away: save it again`                                                                                             | save the route again in SkyDemon, even unchanged: it is then offered, see [Saved before the flight](#saved-before-the-flight)                                                                                                                                                                                                                            |
 | `EDDP-EDAC: you left its start, save it again`                                                                                                         | save the route again in SkyDemon                                                                                                                                                                                                                                                                                                                         |
 | `EDDP-EDAC not loaded (G1000 refused it), trying again`                                                                                                | nothing: it tries once more by itself                                                                                                                                                                                                                                                                                                                    |
@@ -1536,3 +1595,5 @@ the EFB app shows its own on its page.
 | `Importing your latest SimBrief plan on the PC…` (EFB)                                                                                                 | nothing: SimBrief is asked and the route saved, within a minute; the card then says what the tray's box would, see [Importing from SimBrief](#importing-from-simbrief)                                                                                                                                                                                   |
 | `Check it is the plan you want: …`, before `Saved SimBrief's plan …` (EFB and the tray's box)                                                          | the plan is saved, but check it is the one you mean to fly: it is over 12 hours old, or departs elsewhere than where the aircraft stands, see [Checking it is the right plan](#checking-it-is-the-right-plan)                                                                                                                                            |
 | `Not imported (…)` (EFB)                                                                                                                               | the reason in brackets says why, e.g. `SkyDemonConnect didn't answer`; SkyDemonConnect's own reasons, e.g. that no SimBrief user is set up, are the tray's, without brackets                                                                                                                                                                             |
+| `Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`, `… payload 160 kg, SkyDemon plans 240 kg` (EFB)                          | check the fuel and payload before take-off: tap **Load fuel and payload**, or change the route's in SkyDemon; see [Before take-off](#before-take-off)                                                                                                                                                                                                    |
+| `Not changed (…)` (EFB, the cockpit set-up's switch)                                                                                                   | the reason in brackets says why, e.g. that `%LOCALAPPDATA%\SkyDemonConnect` can't be written; the switch stays as it was                                                                                                                                                                                                                                 |
