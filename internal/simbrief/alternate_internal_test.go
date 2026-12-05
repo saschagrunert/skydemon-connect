@@ -18,8 +18,8 @@ import (
 
 // The IFR fixture's alternate is a route from the destination by the
 // alternate's navlog to the alternate, at its own cruise altitude, its
-// STAR's fixes left out but the first, as the plan's; the fuel left on
-// landing is noted; the plan was made at time_generated.
+// STAR's fixes left out, as the plan's; the fuel left on landing is
+// noted; the plan was made at time_generated.
 func TestDecodeOFPAlternate(t *testing.T) {
 	t.Parallel()
 
@@ -35,7 +35,7 @@ func TestDecodeOFPAlternate(t *testing.T) {
 		t.Fatalf("alternate %+v, %v", a, p.AlternateErr)
 	}
 
-	want := "KBBB:Aerodrome > GOLFF:Unknown > HOTEL:Unknown > KCCC:Aerodrome"
+	want := "KBBB:Aerodrome > GOLFF:Unknown > KCCC:Aerodrome"
 	if got := identsOf(a.Points); got != want || a.Ident != "KCCC" || a.LevelFt != 9000 ||
 		a.FlightLevel || a.Points[0] != p.Points[len(p.Points)-1] {
 		t.Errorf("alternate %s, want %s; %+v", got, want, a)
@@ -509,7 +509,7 @@ func TestSaveRecordsFirst(t *testing.T) {
 				if calls == 2 {
 					inRecord = slices.ContainsFunc(readRecord(recordPath).Files,
 						func(e recorded) bool {
-							return e.Path == path && e.SHA256 == sum(data) && len(e.Alternate) == 4
+							return e.Path == path && e.SHA256 == sum(data) && len(e.Alternate) == 3
 						})
 				}
 

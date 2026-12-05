@@ -1367,11 +1367,17 @@ The route holds:
   the top of climb and of descent, as SkyDemon's aerodromes, radio aids,
   e.g. VORs, and other points, by their positions. Of an IFR plan, the
   SID's points are left out but its last, where the route goes on, and
-  the STAR's but its first, as SkyDemon plans no procedures: the box says
-  which they were, e.g. `SID LAVAA5 (runway 10R), STAR HELNS5 via SEA`,
-  the runway SimBrief planned and the point the STAR is joined at, as far
-  as the plan tells them, also of a SID straight into a STAR. A VFR plan
-  keeps every point;
+  all the STAR's, as SkyDemon plans no procedures and the avionics add
+  them when you load them: the point before the STAR's, where it starts,
+  stays. SimBrief's navlog tells them by its flags and by the SID's or
+  STAR's name it reaches a point by, also where it flags neither the
+  SID's last point nor the STAR's start. A SID or STAR the navlog
+  doesn't name, reached direct, keeps its points, as the avionics can't
+  load it by its name. The box says which they were, e.g.
+  `SID LAVAA5 (runway 10R), STAR HELNS5 via SEA`, the runway SimBrief
+  planned and the point the STAR starts at, as far as the plan tells
+  them, also of a SID straight into a STAR, which starts at the SID's
+  last point. A VFR plan keeps every point;
 - SimBrief's cruise altitude for every leg, as the route's level: a
   flight level at or above the departure's transition altitude, as
   SimBrief gives it, or without one from 18,000 ft, else in feet;
