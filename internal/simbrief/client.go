@@ -63,6 +63,55 @@ type Plan struct {
 	VFR bool
 	// Registration is the aircraft's, as SimBrief has it, "" without.
 	Registration string
+	// Procedures are the SID and the STAR of an IFR plan, which Points
+	// leave out but for the SID's last fix and the STAR's first.
+	Procedures Procedures
+	// FuelKg is the block fuel planned, in kg, with FuelKnown; Passengers
+	// are the passengers planned, the crew not among them, PassengerKg
+	// each one's weight, and CargoKg the bags and freight, in kg, with
+	// PayloadKnown; PayloadOff is whether the OFP's payload isn't their
+	// sum, which they then aren't taken for. See Loads.
+	FuelKg       float64
+	FuelKnown    bool
+	Passengers   int
+	PassengerKg  float64
+	CargoKg      float64
+	PayloadKnown bool
+	PayloadOff   bool
+}
+
+// Procedures are an IFR plan's SID, with the Runway it starts from, and
+// STAR, with the fix it is joined at, Via: "" for those the plan doesn't
+// tell. A Runway or Via without its procedure is told of none.
+type Procedures struct {
+	SID, Runway string
+	STAR, Via   string
+}
+
+// String is the procedures as the tray tells them, e.g. "SID LAVAA5
+// (runway 10R), STAR HELNS5 via SEA": "" for none.
+func (p Procedures) String() string {
+	var parts []string
+
+	if p.SID != "" {
+		sid := "SID " + p.SID
+		if p.Runway != "" {
+			sid += " (runway " + p.Runway + ")"
+		}
+
+		parts = append(parts, sid)
+	}
+
+	if p.STAR != "" {
+		star := "STAR " + p.STAR
+		if p.Via != "" {
+			star += " via " + p.Via
+		}
+
+		parts = append(parts, star)
+	}
+
+	return strings.Join(parts, ", ")
 }
 
 // Point is a point of a plan.

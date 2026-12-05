@@ -987,26 +987,73 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+// plainAircraft are the aircraft of all, without how each is loaded.
+func plainAircraft(all []flightplan.Aircraft) []route.Aircraft {
+	out := make([]route.Aircraft, 0, len(all))
+	for _, a := range all {
+		out = append(out, a.Aircraft)
+	}
+
+	return out
+}
+
 // The aircraft of SkyDemon's folder are listed by their files, other
-// files left out, with the files that couldn't be read.
+// files left out, with the files that couldn't be read, each with its
+// loading points in its order, tanks and seats as they come, and its
+// fuel's unit and density.
 func TestAircraftIn(t *testing.T) {
 	t.Parallel()
 
-	got, err := flightplan.AircraftIn(os.DirFS("testdata"))
-	if err != nil || !slices.Equal(got, []route.Aircraft{
+	all, err := flightplan.AircraftIn(os.DirFS("testdata"))
+	if err != nil || !slices.Equal(plainAircraft(all), []route.Aircraft{
 		{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"},
 	}) {
-		t.Errorf("testdata: %+v, %v", got, err)
+		t.Fatalf("testdata: %+v, %v", all, err)
 	}
 
-	got, err = flightplan.AircraftIn(fstest.MapFS{
+	tank := flightplan.LoadingPoint{
+		Name: "Main Fuel Tank", Fuel: true, Capacity: 77, Unusable: 3, Default: 74,
+	}
+	aux := tank
+	aux.Name = "Auxiliary Fuel Tank"
+
+	if a := all[0]; a.FuelMass || a.FuelKgPerL != 0.84 || !slices.Equal(a.Points,
+		[]flightplan.LoadingPoint{
+			tank,
+			{Name: "Pilot", Default: 80},
+			{Name: "Front Passenger"},
+			{Name: "Row 1 Left"},
+			{Name: "Row 1 Right"},
+			{Name: "Baggage", Default: 5},
+			aux,
+		}) {
+		t.Errorf("loading: %+v", a)
+	}
+
+	all, err = flightplan.AircraftIn(fstest.MapFS{
+		"m.aircraft": {Data: []byte(`<Aircraft Name="M" Registration="D-EMMM" ` +
+			`FuelMeasurementType="Mass" FuelType="JetA"><LoadingPoints>` +
+			`<FuelLoadingPoint Name="T" Capacity="100" Unusable="200" />` +
+			`<Other Name="X" /><LoadingPoint Name="P" DefaultValue="-1" />` +
+			`</LoadingPoints></Aircraft>`)},
+	})
+	if err != nil || len(all) != 1 || !all[0].FuelMass || all[0].FuelKgPerL != 0.8 ||
+		!slices.Equal(all[0].Points, []flightplan.LoadingPoint{
+			// No more unusable than it holds, no other element, nothing below 0.
+			{Name: "T", Fuel: true, Capacity: 100, Unusable: 100},
+			{Name: "P"},
+		}) {
+		t.Errorf("by mass: %+v, %v", all, err)
+	}
+
+	got, err := flightplan.AircraftIn(fstest.MapFS{
 		"b.AIRCRAFT":   {Data: []byte(`<Aircraft Name="B" Registration="D-EBBB" />`)},
 		"a.aircraft":   {Data: []byte(`<Aircraft Name="A" Registration="D-EAAA" />`)},
 		"c.aircraft":   {Data: []byte(`<Aircraft`)},
 		"d.aircraft/x": {Data: []byte(`<Aircraft Name="D" />`)},
 		"e.flightplan": {Data: []byte(`<Aircraft Name="E" />`)},
 	})
-	if err == nil || !slices.Equal(got, []route.Aircraft{
+	if err == nil || !slices.Equal(plainAircraft(got), []route.Aircraft{
 		{
 			Name:         "A",
 			Registration: "D-EAAA",

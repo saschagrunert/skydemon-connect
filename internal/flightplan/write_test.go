@@ -3,6 +3,11 @@ package flightplan_test
 import (
 	"bytes"
 	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -172,7 +177,7 @@ func TestFormatLevels(t *testing.T) {
 
 	b := string(flightplan.Format(&plan))
 	for _, want := range []string{
-		`StartType="Aerodrome" Level="FL55" Rules="Ifr"`,
+		`StartType="Aerodrome" Level="FL55" Rules="Mixed">`,
 		`To="N510600.00 E0140000.00" ToType="Unknown" Level="MSL"`,
 		`To="N511200.00 E0140000.00" ToType="Unknown" Level="5500"`,
 		`To="N511800.00 E0140000.00" ToType="Unknown" Level="FL65"`,
@@ -198,5 +203,158 @@ func TestFormatLevels(t *testing.T) {
 			t.Errorf("point %d: %d ft, flight level %v, want %+v",
 				i, pt.LevelFt, pt.FlightLevel, want)
 		}
+	}
+}
+
+// IFR is written as SkyDemon's IFR+VFR, Mixed, which keeps its VFR
+// charts, and read back as IFR, as SkyDemon's own Mixed and Ifr are;
+// only Vfr is VFR.
+func TestFormatRules(t *testing.T) {
+	t.Parallel()
+
+	plan := testRoute()
+	if b := string(flightplan.Format(&plan)); !strings.Contains(b, `Rules="Mixed">`) {
+		t.Errorf("IFR:\n%s", b)
+	}
+
+	plan.VFR = true
+	if b := string(flightplan.Format(&plan)); !strings.Contains(b, `Rules="Vfr">`) {
+		t.Errorf("VFR:\n%s", b)
+	}
+
+	for rules, vfr := range map[string]bool{"Mixed": false, "Ifr": false, "Vfr": true, "vfr": true} {
+		r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner><PrimaryRoute ` +
+			`Start="N510000.00 E0140000.00" Level="2000" Rules="` + rules + `">` +
+			`<RhumbLineRoute To="N511000.00 E0140000.00" Level="MSL" /></PrimaryRoute>` +
+			`</DivelementsFlightPlanner>`))
+		if err != nil || r.VFR != vfr {
+			t.Errorf("%s: VFR %v, %v", rules, r.VFR, err)
+		}
+	}
+}
+
+// The route's loads are its weight and balance, plan their order, after
+// the legs, as SkyDemon writes it, with the first tank's fuel as its
+// planned fuel, and read back with the aircraft's tanks; a route without
+// loads has neither.
+func TestFormatLoads(t *testing.T) {
+	t.Parallel()
+
+	plan := testRoute()
+	plan.Aircraft = route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX"}
+	plan.AircraftReferred = true
+	plan.Loads = []route.Load{
+		{Name: "Pilot", Amount: 80},
+		{Name: "Main Fuel Tank", Fuel: true, Amount: 74.256},
+		{Name: `Bag "1"`, Amount: 0},
+		{Name: "Auxiliary Fuel Tank", Fuel: true, Amount: 10},
+	}
+
+	b := string(flightplan.Format(&plan))
+	for _, want := range []string{
+		`Rules="Mixed" PlannedFuel="74.256000">`,
+		`ToType="Aerodrome" Level="4500" LevelChange="B" />` + "\n    <WeightBalance>\n" +
+			`      <LoadingPoint Name="Pilot" Weight="80.00" />` + "\n" +
+			`      <LoadingPoint Name="Main Fuel Tank" Weight="74.26" />` + "\n" +
+			`      <LoadingPoint Name="Bag &#34;1&#34;" Weight="0.00" />` + "\n" +
+			`      <LoadingPoint Name="Auxiliary Fuel Tank" Weight="10.00" />` + "\n" +
+			"    </WeightBalance>\n    <ReferencedAirfields />",
+	} {
+		if !strings.Contains(b, want) {
+			t.Errorf("no %s in\n%s", want, b)
+		}
+	}
+
+	r, err := parsePlanWith(strings.NewReader(b), testAircraftDir())
+	if err != nil || !slices.Equal(r.Loads, []route.Load{
+		{Name: "Pilot", Amount: 80},
+		{Name: "Main Fuel Tank", Fuel: true, Amount: 74.26},
+		{Name: `Bag "1"`, Amount: 0},
+		{Name: "Auxiliary Fuel Tank", Fuel: true, Amount: 10},
+	}) {
+		t.Errorf("read back: %+v, %v", r.Loads, err)
+	}
+
+	// Without a tank, the planned fuel is 0.
+	plan.Loads = []route.Load{{Name: "Pilot", Amount: 80}}
+	if b := string(flightplan.Format(&plan)); !strings.Contains(b, `PlannedFuel="0.000000">`) {
+		t.Errorf("no tank:\n%s", b)
+	}
+
+	plan.Loads = nil
+	if b := string(flightplan.Format(&plan)); strings.Contains(b, "PlannedFuel") ||
+		strings.Contains(b, "WeightBalance") {
+		t.Errorf("no loads:\n%s", b)
+	}
+}
+
+// SkyDemon's routes of the testdata hold as their planned fuel the first
+// tank's of their weight and balance alone, as Format writes it: also
+// where the tanks hold different amounts, a main and a tip tank's.
+func TestPlannedFuelIsFirstTanks(t *testing.T) {
+	t.Parallel()
+
+	files, err := filepath.Glob("testdata/*.flightplan")
+	if err != nil || len(files) == 0 {
+		t.Fatal(err, files)
+	}
+
+	plannedRE := regexp.MustCompile(`PlannedFuel="([0-9.]+)"`)
+	differ := false
+
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		routes, _, err := flightplan.ParseRoutes(bytes.NewReader(b), os.DirFS("testdata"))
+		if err != nil {
+			t.Fatal(file, err)
+		}
+
+		planned := plannedRE.FindAllSubmatch(b, -1)
+		if len(planned) != len(routes) {
+			t.Fatalf("%s: %d planned fuels, %d routes", file, len(planned), len(routes))
+		}
+
+		for i, r := range routes {
+			var tanks []float64
+
+			for _, l := range r.Loads {
+				if l.Fuel {
+					tanks = append(tanks, l.Amount)
+				}
+			}
+
+			want, err := strconv.ParseFloat(string(planned[i][1]), 64)
+			if err != nil || len(tanks) == 0 || tanks[0] != want {
+				t.Errorf("%s, route %d: planned %s, tanks %v", file, i+1, planned[i][1], tanks)
+			}
+
+			differ = differ ||
+				slices.ContainsFunc(tanks, func(v float64) bool { return v != tanks[0] })
+		}
+	}
+
+	if !differ {
+		t.Error("no route of tanks holding different amounts")
+	}
+}
+
+// A route of SkyDemon's IFR+VFR rules, Mixed, is IFR, with its aircraft's
+// tanks in its weight and balance.
+func TestParseMixedRules(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Test Airfield - Test Field.flightplan")
+	if r.VFR || r.LevelFt != 8000 || !r.FlightLevel || !slices.Equal(r.Loads, []route.Load{
+		{Name: "Main Tanks", Fuel: true, Amount: 231.75},
+		{Name: "Pilot", Amount: 85},
+		{Name: "Front Passenger", Amount: 70},
+		{Name: "Baggage", Amount: 12},
+		{Name: "Tip Tanks", Fuel: true, Amount: 52.4},
+	}) {
+		t.Errorf("%+v", r)
 	}
 }

@@ -1532,3 +1532,74 @@ func TestTokenUnreadableTold(t *testing.T) {
 		t.Errorf("too long for a balloon: %d", len(tokenFailedText))
 	}
 }
+
+// The route server imports for the EFB app with the import it is given,
+// the app's, as the tray does.
+func TestRunRoutesImports(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	links := testLinks(t, nil)
+	links.server.importer = func(context.Context) (string, error) { return "imported", nil }
+
+	addrs := make(chan string, 1)
+	env := testEnv(nil, notRunning)
+	env.listening.listen = func(ctx context.Context, addr string) (net.Listener, error) {
+		listener, err := routeserver.Listen(ctx, addr)
+		if err == nil {
+			addrs <- listener.Addr().String()
+		}
+
+		return listener, err
+	}
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		runRoutesWith(ctx, flags(t, "-routes", t.TempDir()), links, testutil.Log(t), env)
+	}()
+
+	addr := <-addrs
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
+		"http://"+addr+routeserver.ImportPath, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Origin", "coui://html_ui")
+	req.Header.Set(routeserver.FileHeader, "1")
+
+	var (
+		resp *http.Response
+		got  routeserver.Imported
+	)
+
+	// Until it serves, which follows its listening at once.
+	for range 100 {
+		resp, err = http.DefaultClient.Do(req)
+		if err == nil {
+			break
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = json.NewDecoder(resp.Body).Decode(&got)
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK || err != nil || got.Text != "imported" {
+		t.Errorf("%d %+v, %v", resp.StatusCode, got, err)
+	}
+
+	cancel()
+	<-done
+}

@@ -1,0 +1,806 @@
+[
+  {
+    "name": "Pilot",
+    "behind": false,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "Pilot",
+    "behind": true,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.PILOT",
+    "behind": false,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.PILOT",
+    "behind": true,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "Co-Pilot",
+    "behind": false,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "Co-Pilot",
+    "behind": true,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.COPILOT",
+    "behind": false,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.COPILOT",
+    "behind": true,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "Front Passenger",
+    "behind": false,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "Front Passenger",
+    "behind": true,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.FRONT_PASSENGER",
+    "behind": false,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.FRONT_PASSENGER",
+    "behind": true,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "Front row",
+    "behind": false,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Front row",
+    "behind": true,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Front seat left",
+    "behind": false,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "Front seat left",
+    "behind": true,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "Row 1",
+    "behind": false,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Row 1",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Row 1 seats",
+    "behind": false,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Row 1 seats",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "1st row",
+    "behind": false,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "1st row",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Row 1 Left",
+    "behind": false,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "Row 1 Left",
+    "behind": true,
+    "kind": "rear-left",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.ROW_1_LEFT",
+    "behind": false,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.ROW_1_LEFT",
+    "behind": true,
+    "kind": "rear-left",
+    "row": ""
+  },
+  {
+    "name": "Row 1 Right",
+    "behind": false,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "Row 1 Right",
+    "behind": true,
+    "kind": "rear-right",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.ROW_1_RIGHT",
+    "behind": false,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.ROW_1_RIGHT",
+    "behind": true,
+    "kind": "rear-right",
+    "row": ""
+  },
+  {
+    "name": "Row 10",
+    "behind": false,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Row 10",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Rear seat right",
+    "behind": false,
+    "kind": "rear-right",
+    "row": ""
+  },
+  {
+    "name": "Rear seat right",
+    "behind": true,
+    "kind": "rear-right",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.REAR_PASSENGER_LEFT",
+    "behind": false,
+    "kind": "rear-left",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.REAR_PASSENGER_LEFT",
+    "behind": true,
+    "kind": "rear-left",
+    "row": ""
+  },
+  {
+    "name": "Rear Passengers",
+    "behind": false,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Rear Passengers",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Back Seat",
+    "behind": false,
+    "kind": "rear",
+    "row": ""
+  },
+  {
+    "name": "Back Seat",
+    "behind": true,
+    "kind": "rear",
+    "row": ""
+  },
+  {
+    "name": "Row 2",
+    "behind": false,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Row 2",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Passenger 3",
+    "behind": false,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Passenger 3",
+    "behind": true,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Seat 1",
+    "behind": false,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Seat 1",
+    "behind": true,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Baggage",
+    "behind": false,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Baggage",
+    "behind": true,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.BAGGAGE_1",
+    "behind": false,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "TT:MENU.PAYLOAD.BAGGAGE_1",
+    "behind": true,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Main Fuel Tank",
+    "behind": false,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Main Fuel Tank",
+    "behind": true,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Avionics",
+    "behind": false,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Avionics",
+    "behind": true,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Autopilot computer",
+    "behind": false,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Autopilot computer",
+    "behind": true,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Aircraft documents",
+    "behind": false,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Aircraft documents",
+    "behind": true,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Throw cushion",
+    "behind": false,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Throw cushion",
+    "behind": true,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Cargo hook",
+    "behind": false,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Cargo hook",
+    "behind": true,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Rescue hoist",
+    "behind": false,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Rescue hoist",
+    "behind": true,
+    "kind": "",
+    "row": ""
+  },
+  {
+    "name": "Pilot (Right Front)",
+    "behind": false,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "Pilot (Right Front)",
+    "behind": true,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "Pilots",
+    "behind": false,
+    "kind": "pilot",
+    "row": "front"
+  },
+  {
+    "name": "Pilots",
+    "behind": true,
+    "kind": "pilot",
+    "row": "front"
+  },
+  {
+    "name": "Bags",
+    "behind": false,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Bags",
+    "behind": true,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Seat1",
+    "behind": false,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Seat1",
+    "behind": true,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Pax2",
+    "behind": false,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Pax2",
+    "behind": true,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Baggage1",
+    "behind": false,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Baggage1",
+    "behind": true,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Row2 Left",
+    "behind": false,
+    "kind": "rear-left",
+    "row": ""
+  },
+  {
+    "name": "Row2 Left",
+    "behind": true,
+    "kind": "rear-left",
+    "row": ""
+  },
+  {
+    "name": "Jumpseat",
+    "behind": false,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Jumpseat",
+    "behind": true,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Pilot & passenger",
+    "behind": false,
+    "kind": "pilot",
+    "row": "front"
+  },
+  {
+    "name": "Pilot & passenger",
+    "behind": true,
+    "kind": "pilot",
+    "row": "front"
+  },
+  {
+    "name": "Pilot and co-pilot",
+    "behind": false,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Pilot and co-pilot",
+    "behind": true,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Front seats",
+    "behind": false,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Front seats",
+    "behind": true,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Rear seats",
+    "behind": false,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Rear seats",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Row 2 seats",
+    "behind": false,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Row 2 seats",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "2nd row",
+    "behind": false,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "2nd row",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Bench",
+    "behind": false,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Bench",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Front seat",
+    "behind": false,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Front seat",
+    "behind": true,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Front occupants",
+    "behind": false,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Front occupants",
+    "behind": true,
+    "kind": "front",
+    "row": "front"
+  },
+  {
+    "name": "Crew",
+    "behind": false,
+    "kind": "",
+    "row": "front"
+  },
+  {
+    "name": "Crew",
+    "behind": true,
+    "kind": "",
+    "row": "front"
+  },
+  {
+    "name": "Pilot & Instructor",
+    "behind": false,
+    "kind": "pilot",
+    "row": "front"
+  },
+  {
+    "name": "Pilot & Instructor",
+    "behind": true,
+    "kind": "pilot",
+    "row": "front"
+  },
+  {
+    "name": "Seats 1 & 2",
+    "behind": false,
+    "kind": "passenger",
+    "row": "front"
+  },
+  {
+    "name": "Seats 1 & 2",
+    "behind": true,
+    "kind": "passenger",
+    "row": "front"
+  },
+  {
+    "name": "Seats 3 and 4",
+    "behind": false,
+    "kind": "passenger",
+    "row": "rear"
+  },
+  {
+    "name": "Seats 3 and 4",
+    "behind": true,
+    "kind": "passenger",
+    "row": "rear"
+  },
+  {
+    "name": "Row 2 passengers",
+    "behind": false,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Row 2 passengers",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Seat 3",
+    "behind": false,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Seat 3",
+    "behind": true,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Left Seat",
+    "behind": false,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Left Seat",
+    "behind": true,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Right Seat",
+    "behind": false,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Right Seat",
+    "behind": true,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Captain",
+    "behind": false,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "Captain",
+    "behind": true,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "First Officer",
+    "behind": false,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "First Officer",
+    "behind": true,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "Nose cone",
+    "behind": false,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Nose cone",
+    "behind": true,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Storage",
+    "behind": false,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Storage",
+    "behind": true,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Middle bench",
+    "behind": false,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Middle bench",
+    "behind": true,
+    "kind": "rear",
+    "row": "rear"
+  },
+  {
+    "name": "Aft cargo",
+    "behind": false,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Aft cargo",
+    "behind": true,
+    "kind": "baggage",
+    "row": ""
+  },
+  {
+    "name": "Occupant 4",
+    "behind": false,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Occupant 4",
+    "behind": true,
+    "kind": "passenger",
+    "row": ""
+  },
+  {
+    "name": "Seats 1, 2 and 3",
+    "behind": false,
+    "kind": "passenger",
+    "row": "front"
+  },
+  {
+    "name": "Seats 1, 2 and 3",
+    "behind": true,
+    "kind": "passenger",
+    "row": "front"
+  },
+  {
+    "name": "Pilot seat",
+    "behind": false,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "Pilot seat",
+    "behind": true,
+    "kind": "pilot",
+    "row": ""
+  },
+  {
+    "name": "Copilot",
+    "behind": false,
+    "kind": "front",
+    "row": ""
+  },
+  {
+    "name": "Copilot",
+    "behind": true,
+    "kind": "front",
+    "row": ""
+  }
+]

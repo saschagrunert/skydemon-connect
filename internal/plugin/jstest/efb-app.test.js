@@ -3368,10 +3368,10 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the card, shown as
   const tree = view.render();
   view.onAfterRender(tree);
   // The page's style first, its parts a margin below it, and its end a
-  // space clear of the EFB's buttons, after the card.
+  // space clear of the EFB's buttons, after the card and the import's.
   assert.equal(tree.children[0].tag, "style");
   assert.equal(tree.children.at(-1).props.class, "sdc-end");
-  assert.equal(tree.children.at(-2), view.refs.fileCard.instance);
+  assert.equal(tree.children.at(-3), view.refs.fileCard.instance);
 
   const [file] = withText(tree, "File on VATSIM");
   const [plan] = withText(tree, "Plan in SimBrief");

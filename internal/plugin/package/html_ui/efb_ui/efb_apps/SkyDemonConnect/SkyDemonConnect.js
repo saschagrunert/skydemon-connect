@@ -25,6 +25,10 @@
  * aircraft of the aircraft in the sim, of its SimVars, in SkyDemonConnect's
  * own folder on the PC.
  *
+ * Import latest SimBrief plan asks SkyDemonConnect to save the pilot's
+ * latest SimBrief plan as a SkyDemon route on the PC, as its tray does,
+ * which then comes here as the newest route.
+ *
  * Plain JavaScript like the route plugin: it uses the avionics framework
  * and the app registry the EFB already loaded (window.msfssdk,
  * window.EFB_API), so it needs no build. The EFB loads it as
@@ -128,6 +132,10 @@
   // A POST there, with the header and the sim's aircraft as JSON, makes a
   // SkyDemon aircraft of it on the PC.
   const AIRCRAFT_URL = "http://127.0.0.1:49080/aircraft";
+  // A POST there, with the header and without a body, imports the
+  // pilot's latest SimBrief plan into SkyDemon's routes on the PC, as the
+  // tray's Import latest SimBrief plan does.
+  const IMPORT_URL = "http://127.0.0.1:49080/simbrief-import";
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, rather than that it was opened a moment ago.
   const BEING_OPENED = "being opened";
@@ -163,6 +171,10 @@
   // aircraft once in as long.
   const AIRCRAFT_MS = 60000;
   const CREATE_AGAIN_MS = 5000;
+  // How long importing the latest SimBrief plan may take: SkyDemonConnect
+  // asks SimBrief and saves the route, within routeserver.ImportWait,
+  // which this is longer than, as contract_internal_test.go checks.
+  const IMPORT_MS = 90000;
   // A route whose facilities the sim didn't all find, as a search failed,
   // is looked up again after this, not with every answer, and after twice
   // as long with each failure again, up to LOOKUP_RETRY_MAX_MS.
@@ -4136,6 +4148,105 @@
     }
   }
 
+  // ---- Import latest SimBrief plan ---------------------------------------
+
+  /**
+   * text as a sentence of its own: its first letter capital, a full stop
+   * at its end, e.g. SkyDemonConnect's "asked a moment ago: try again in
+   * a few seconds".
+   */
+  function sentence(text) {
+    const s = text.trim().replace(/\.$/, "");
+    return s.charAt(0).toUpperCase() + s.slice(1) + ".";
+  }
+
+  /**
+   * Asks SkyDemonConnect to import the pilot's latest SimBrief plan into
+   * SkyDemon's routes on the PC, as its tray's Import latest SimBrief plan
+   * does, and says how it went in status: what SkyDemonConnect says, the
+   * tray's texts, e.g. which file it saved, or that no SimBrief user is
+   * set up in its Settings. A plan saved is the newest route: imported
+   * is called then, to ask for it at once.
+   */
+  class SimBriefImporter {
+    /** @param {() => void} imported */
+    constructor(imported) {
+      this.status = sdk.Subject.create("");
+      this.imported = imported;
+      // running is the request running, null without.
+      this.running = null;
+    }
+
+    /** Asks SkyDemonConnect to import, unless a tap before is asking. */
+    import() {
+      if (this.running) {
+        return this.running;
+      }
+      const done = () => {
+        this.running = null;
+      };
+      this.running = this.ask().then(done, done);
+      return this.running;
+    }
+
+    /** import's request, also when it gets no answer: see fetchWithin. */
+    async ask() {
+      this.status.set("Importing your latest SimBrief plan on the PC…");
+      try {
+        const asked = await fetchProven(
+          IMPORT_URL,
+          { method: "POST", headers: { [FILE_HEADER]: "1" } },
+          IMPORT_MS,
+        );
+        const resp = asked.resp;
+        if (!asked.proven) {
+          console.error(
+            "[SkyDemonConnect] import: HTTP " +
+              resp.status +
+              " without SkyDemonConnect's proof",
+          );
+          throw pilotError(
+            "another program or an older SkyDemonConnect answers",
+          );
+        }
+        if (!resp.ok) {
+          // SkyDemonConnect says why, e.g. that no SimBrief user is set
+          // up, that one is being imported, or that the routes are off.
+          const why = asked.body.trim();
+          console.error("[SkyDemonConnect] import: HTTP " + resp.status);
+          if (!why) {
+            throw pilotError("SkyDemonConnect refused it");
+          }
+          this.status.set(sentence(why));
+          return;
+        }
+        /** @type {ImportResult} */
+        let done;
+        try {
+          done = JSON.parse(asked.body);
+        } catch (e) {
+          console.error("[SkyDemonConnect] import: " + errorText(e));
+          throw pilotError("SkyDemonConnect's answer can't be read");
+        }
+        if (!done || typeof done.text !== "string" || !done.text) {
+          throw pilotError("SkyDemonConnect's answer can't be read");
+        }
+        this.status.set(done.text);
+        this.imported();
+      } catch (e) {
+        this.status.set(
+          "Not imported (" +
+            pilotText(
+              e,
+              "SkyDemonConnect didn't answer",
+              "no answer in " + IMPORT_MS / 1000 + " s",
+            ) +
+            ")",
+        );
+      }
+    }
+  }
+
   /**
    * Loads a route's fuel and payload into the aircraft, reads back what it
    * holds and says so, with what the aircraft weighs since, for the app's
@@ -4353,6 +4464,10 @@
       this.creator = new AircraftCreator();
       this.createStatus = this.creator.status;
       this.created = this.creator.result;
+      // importer imports the latest SimBrief plan on the PC, and says how
+      // it went in importStatus; the route saved is asked for at once.
+      this.importer = new SimBriefImporter(() => this.pollNow());
+      this.importStatus = this.importer.status;
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -4398,6 +4513,12 @@
       // what the page says once it is down, null while it answers.
       this.failures = 0;
       this.failing = null;
+      // pollTimer is the next poll's timer, null without; polling while a
+      // poll asks, and pollAgain when pollNow asked meanwhile.
+      /** @type {ReturnType<typeof setTimeout> | null} */
+      this.pollTimer = null;
+      this.polling = false;
+      this.pollAgain = false;
       // settleUntil: after SkyDemonConnect was back, a route plugin that
       // was down too asks again only RETRY_MS after its last request
       // failed, which may have taken FETCH_MS, and POLL_MS more to be
@@ -4492,15 +4613,40 @@
     }
 
     // ---- shared: poll ----
-    /** Asks for the route, again and again, whatever happens. */
+    /**
+     * Asks for the route, again and again, whatever happens: at once
+     * again where pollNow asked meanwhile.
+     */
     async poll() {
+      this.pollTimer = null;
+      this.polling = true;
       let next = POLL_MS;
       try {
         next = await this.pollOnce();
       } catch (e) {
         console.error("[SkyDemonConnect] poll: " + errorText(e));
       }
-      setTimeout(() => this.poll(), next);
+      this.polling = false;
+      if (this.pollAgain) {
+        this.pollAgain = false;
+        next = 0;
+      }
+      this.pollTimer = setTimeout(() => this.poll(), next);
+    }
+
+    /**
+     * Asks for the route now, e.g. once the EFB app's import saved one,
+     * rather than at the next poll: right after the request running, if
+     * one runs, as its answer may be from before. Nothing before poll
+     * started.
+     */
+    pollNow() {
+      if (this.polling) {
+        this.pollAgain = true;
+      } else if (this.pollTimer !== null) {
+        clearTimeout(this.pollTimer);
+        this.poll();
+      }
     }
 
     /**
@@ -5320,6 +5466,14 @@
      */
     createAircraft() {
       return this.creator.create();
+    }
+
+    /**
+     * Imports the latest SimBrief plan into SkyDemon's routes on the PC:
+     * see SimBriefImporter.
+     */
+    importSimBrief() {
+      return this.importer.import();
     }
 
     /**
@@ -6270,6 +6424,7 @@
         buttons: sdk.FSComponent.createRef(),
         fileCard: sdk.FSComponent.createRef(),
         create: sdk.FSComponent.createRef(),
+        import: sdk.FSComponent.createRef(),
         created: sdk.FSComponent.createRef(),
         live: sdk.FSComponent.createRef(),
         times: sdk.FSComponent.createRef(),
@@ -6398,6 +6553,31 @@
             ),
           ),
         ),
+        F.buildComponent(
+          "div",
+          { class: "sdc-card sdc-stack" },
+          F.buildComponent(
+            "div",
+            null,
+            F.buildComponent(
+              "div",
+              null,
+              "Saves your latest SimBrief plan as a SkyDemon route on the PC," +
+                " which then comes here. Your SimBrief user is set in" +
+                " SkyDemonConnect's tray menu, under Settings.",
+            ),
+            F.buildComponent("div", { class: "sdc-dim" }, sender.importStatus),
+          ),
+          F.buildComponent(
+            "div",
+            { class: "sdc-buttons" },
+            F.buildComponent(
+              "div",
+              { ref: this.refs.import, class: "sdc-button" },
+              "Import latest SimBrief plan",
+            ),
+          ),
+        ),
         F.buildComponent("div", { class: "sdc-end" }),
       );
     }
@@ -6413,6 +6593,9 @@
       r.plan.instance.addEventListener("click", () => sender.planInSimBrief());
       r.create.instance.addEventListener("click", () =>
         sender.createAircraft(),
+      );
+      r.import.instance.addEventListener("click", () =>
+        sender.importSimBrief(),
       );
 
       const shown = (el, yes) => {

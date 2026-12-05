@@ -25,6 +25,10 @@
  * aircraft of the aircraft in the sim, of its SimVars, in SkyDemonConnect's
  * own folder on the PC.
  *
+ * Import latest SimBrief plan asks SkyDemonConnect to save the pilot's
+ * latest SimBrief plan as a SkyDemon route on the PC, as its tray does,
+ * which then comes here as the newest route.
+ *
  * Plain JavaScript like the route plugin: it uses the avionics framework
  * and the app registry the EFB already loaded (window.msfssdk,
  * window.EFB_API), so it needs no build. The EFB loads it as

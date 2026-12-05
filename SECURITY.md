@@ -26,12 +26,16 @@ release, so please check with the latest one.
   on this PC only, for its route plugin and EFB app, and opens VATSIM's
   flight plan form or SimBrief's dispatch page when asked, see
   [The route server](#the-route-server).
-- Only when you click **Import latest SimBrief plan**, it sends your
-  SimBrief username or pilot ID, from `simbrief-user.txt`, to SimBrief
-  (`www.simbrief.com`), gets your latest plan back and saves it in
-  SkyDemon's Routes folder, never over a file it didn't write or that
-  changed since, which it tells by its own record in
-  `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. See
+- Only when you click **Import latest SimBrief plan**, or tap it in the
+  EFB app, it sends your SimBrief username or pilot ID, from
+  `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), gets your latest
+  plan back and saves it in SkyDemon's Routes folder, never over a file
+  it didn't write or that changed since, which it tells by its own record
+  in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. Any MSFS
+  package can ask as the EFB app does: one import runs at a time, the
+  tray's or the EFB app's, one is asked for every 5 seconds and 20 an
+  hour at most, and its answer, the tray's text, names no folder by a
+  path that holds your user name. See
   [Importing from SimBrief](docs/routes.md#importing-from-simbrief).
 - When you tap **Create SkyDemon aircraft** in the EFB app, it writes a
   new file into `SkyDemonConnect\Aircraft` in Documents, never over one,
@@ -153,7 +157,11 @@ EFB app's POST to `/aircraft`, the only request with a body, of at most
 32 KiB, which must come within 5 seconds, makes an aircraft of the sim's
 values it sends: each number is checked to be finite and within bounds,
 the counts of tanks and seats too, and the names are cleaned for the
-file and its name, and cut where too long.
+file and its name, and cut where too long. Its POST to
+`/simbrief-import`, without a body, imports your latest SimBrief plan,
+as the tray's **Import latest SimBrief plan** does, and can do nothing
+else: it takes nothing from the request, and is refused with the routes
+off.
 
 The route plugin of your G1000, G3000 and G3X Touch and the EFB app take
 routes, fuel and payload only from SkyDemonConnect: it installs its
@@ -165,15 +173,17 @@ random number it carries, and of the answer itself: its status, the
 headers the plugins read and its body. See
 [How the route gets there](docs/routes.md#how-the-route-gets-there).
 
-- **A web page** in a browser can't read the route or open the forms: a
-  page can make the browser ask for the route, but the browser keeps the
-  answer from it, and a page's request to open a form is refused. Only
+- **A web page** in a browser can't read the route, open the forms or
+  import a plan: a page can make the browser ask for the route, but the
+  browser keeps the answer from it, and a page's request to open a form
+  or to import is refused. Only
   requests as the sim's pages send them get a proof: not one without
   their origin, nor one SkyDemonConnect refuses, e.g. a web page's or one
   to another host name.
 - **Another program on this PC**, and any MSFS package, can read the
   route and ask SkyDemonConnect to open VATSIM's form or SimBrief's
-  dispatch page, or to make an aircraft in `SkyDemonConnect\Aircraft`.
+  dispatch page, to make an aircraft in `SkyDemonConnect\Aircraft`, or
+  to import your latest SimBrief plan into SkyDemon's Routes folder.
   Programs running as you can also read the token, in the package and in
   the copy, and the proof holds only while it stays secret.
   - One that listens on `127.0.0.1:49080` in SkyDemonConnect's place,

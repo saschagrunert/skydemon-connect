@@ -157,8 +157,10 @@ type Config struct {
 	// proof.
 	Token string
 	// Aircraft makes the profiles the EFB app's POST to AircraftPath asks
-	// for.
+	// for, and Importer imports the SimBrief plans its POST to ImportPath
+	// asks for.
 	Aircraft AircraftMaker
+	Importer Importer
 	// Flight tells which route of a file of several the aircraft flies,
 	// by where the sim's aircraft is, with whether there is a flight: see
 	// choose and source.first. Without, the first is served.
@@ -206,7 +208,7 @@ type Server struct {
 	// listens. Set before serving, read only after.
 	host string
 	// plugin, updating, refused, token, defaultDir, airports, open, flight,
-	// aircraft and off are Config's, fixed.
+	// aircraft, importer and off are Config's, fixed.
 	off        bool
 	plugin     string
 	updating   func() bool
@@ -217,12 +219,15 @@ type Server struct {
 	open       func(string) error
 	flight     func() (position.Flight, bool)
 	aircraft   AircraftMaker
+	importer   Importer
 	// writeTimeout is Serve's, see the constant, and readBody how long
 	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
 	readBody     time.Duration
-	// makes limits the profiles aircraft makes.
-	makes makeLimiter
+	// makes limits the profiles aircraft makes, and imports the imports
+	// importer runs.
+	makes   makeLimiter
+	imports importLimiter
 	// known is Config's KnownAirports, fixed.
 	known func() []position.Airport
 	// stopping is set once Serve is told to stop: no form opens after it.
@@ -291,6 +296,7 @@ func New(cfg *Config) *Server {
 		open:         cfg.Open,
 		flight:       cfg.Flight,
 		aircraft:     cfg.Aircraft,
+		importer:     cfg.Importer,
 		off:          cfg.Off,
 		writeTimeout: writeTimeout,
 		readBody:     readBodyFor,
@@ -399,7 +405,8 @@ func shutdown(ctx context.Context, srv *http.Server) {
 }
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
-// see notFound, and POST /vatsim, /simbrief and /aircraft, see FileHeader;
+// see notFound, and POST /vatsim, /simbrief, /aircraft and
+// /simbrief-import, see FileHeader;
 // 403 to a web page: see accept. A request with a body, which none has but
 // the POST to /aircraft, gets 400. While SkyDemon routes are off, each
 // gets RoutesOffReason instead, see Config.Off.

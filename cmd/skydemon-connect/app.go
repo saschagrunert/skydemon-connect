@@ -536,9 +536,10 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
 	settings.keyChanged = keyChangedOf(links.keyChanges, src.routes != nil && !c.noRoute)
 
-	startRoutes(ctx, &routes, c, &src, &links, l)
-
 	imports := newSimBriefImport(c, l)
+	links.server.importer = imports.forEFB
+
+	startRoutes(ctx, &routes, c, &src, &links, l)
 
 	wg.Go(func() { f.Run(ctx) })
 	wg.Go(func() { runInput(ctx, f, c, src, quitWithMSFS, l) })

@@ -1140,3 +1140,27 @@ func TestTrayFailedText(t *testing.T) {
 		t.Errorf("without a log: %q", got)
 	}
 }
+
+// The routes get the app's SimBrief import for the EFB app, the tray's.
+func TestStartFeedImportsForEFB(t *testing.T) {
+	t.Parallel()
+
+	conn := testutil.ListenUDP(t)
+	got := make(chan bool, 1)
+
+	routes := func(_ context.Context, _ *config, links routeLinks, _ *log.Logger) {
+		got <- links.server.importer != nil
+	}
+
+	r, err := startFeed(t.Context(), flags(t, "-udp", conn.LocalAddr().String(), "-routes",
+		t.TempDir()), input{sim: idleSim, routes: routes}, testutil.Log(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer r.stop()
+
+	if !<-got {
+		t.Error("no import for the EFB app")
+	}
+}

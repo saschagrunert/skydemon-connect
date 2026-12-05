@@ -83,6 +83,7 @@ func TestScriptsMatchServer(t *testing.T) {
 			// made a moment ago.
 			header("BEING_CREATED", routeserver.ErrBeingCreated.Error()),
 			header("JUST_CREATED", routeserver.ErrJustCreated.Error()),
+			base + routeserver.ImportPath + `"`,
 		}, both...),
 	} {
 		text := script(t, path)
@@ -222,6 +223,18 @@ func TestEFBWaitsForAircraft(t *testing.T) {
 
 	if n := number(t, efbScript, "MAX_FUELSYSTEM_TANKS"); n > aircraft.MaxTanks {
 		t.Errorf("the EFB sends %d tanks, the route server takes %d", n, aircraft.MaxTanks)
+	}
+}
+
+// The EFB waits for an answer to import the latest SimBrief plan longer
+// than the route server takes.
+func TestEFBWaitsForImport(t *testing.T) {
+	t.Parallel()
+
+	if efb, want := number(t, efbScript, "IMPORT_MS"),
+		int(routeserver.ImportWait.Milliseconds()); efb <= want {
+		t.Errorf("the EFB waits %d ms for an import, not more than the route server's %d ms",
+			efb, want)
 	}
 }
 
@@ -592,6 +605,7 @@ func TestServerTypes(t *testing.T) {
 		"SimTank":           reflect.TypeFor[aircraft.SimTank](),
 		"SimStation":        reflect.TypeFor[aircraft.SimStation](),
 		"AircraftResult":    reflect.TypeFor[aircraft.Result](),
+		"ImportResult":      reflect.TypeFor[routeserver.Imported](),
 	}
 
 	interfaceRE := regexp.MustCompile(`(?s)\ninterface (\w+) \{\n(.*?)\n\}`)
