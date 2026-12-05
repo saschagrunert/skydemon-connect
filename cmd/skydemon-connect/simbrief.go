@@ -5,14 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
@@ -67,6 +71,31 @@ func simbriefUser(dir string) (simbrief.User, string, error) {
 	return u, path, nil
 }
 
+// simbriefWithheld is the route server's Config.Withheld of the import's
+// record in dir, nil without dir: the alternates of the routes the import
+// wrote, their points unchanged since, which the route server never
+// hands out by itself.
+func simbriefWithheld(dir string) func(path string, routes []flightplan.Route) []int {
+	if dir == "" {
+		return nil
+	}
+
+	record := recordFile(dir)
+
+	return func(path string, routes []flightplan.Route) []int {
+		return simbrief.Withheld(record, path, routes)
+	}
+}
+
+// recordFile is the import's record in dir, "" without dir: none.
+func recordFile(dir string) string {
+	if dir == "" {
+		return ""
+	}
+
+	return filepath.Join(dir, simbriefRecordFile)
+}
+
 // simbriefImport imports the pilot's latest SimBrief plan into SkyDemon's
 // routes, for the tray, in the background, and for the EFB app, through
 // the route server: one at a time of either.
@@ -87,6 +116,12 @@ type simbriefImport struct {
 	// served: SkyDemon routes are on, which hand the plan saved, the
 	// newest route, to the avionics and the EFB app.
 	served bool
+	// flight is the sim's aircraft in its flight, as the route server has
+	// it, nil for none; clock is the time: time.Now, or a test's. By
+	// them the import warns of a plan that may not be the one flown, see
+	// check.
+	flight func() (position.Flight, bool)
+	clock  func() time.Time
 	// work runs the import, the tray's in the background, the EFB app's
 	// in its request's.
 	work background
@@ -100,8 +135,12 @@ type simbriefImport struct {
 }
 
 // newSimBriefImport imports into c's routes folder, with the user's file
-// in appDir.
-func newSimBriefImport(c *config, l *log.Logger) *simbriefImport {
+// in appDir, the sim's aircraft where flight, nil for none, says.
+func newSimBriefImport(
+	c *config,
+	flight func() (position.Flight, bool),
+	l *log.Logger,
+) *simbriefImport {
 	return &simbriefImport{
 		log:    l,
 		appDir: appDir(),
@@ -110,17 +149,29 @@ func newSimBriefImport(c *config, l *log.Logger) *simbriefImport {
 		docs:   documentsDir,
 		home:   os.UserHomeDir,
 		served: !c.noRoute,
+		flight: flight,
+		clock:  time.Now,
 	}
 }
 
 // Texts of Import latest SimBrief plan.
 const (
 	importingText = "Your latest SimBrief plan is being imported."
-	savedText     = "Saved %s to SkyDemon's Routes folder: open it in SkyDemon."
+	// savedText is of the plan, see planText, and the file's name.
+	savedText = "Saved SimBrief's plan %s as %s in SkyDemon's Routes folder: open it in SkyDemon."
+	// checkText starts the warning of a plan that may not be the one
+	// flown, see check.
+	checkText = "Check it is the plan you want: "
 	// noAircraftText follows savedText for a plan whose registration
 	// none of SkyDemon's aircraft has, and so no fuel and payload.
 	noAircraftText = " No aircraft of its registration in SkyDemon, so no fuel and payload: " +
 		"pick the aircraft in SkyDemon."
+	// unrecordedText follows the alternate's text where the record of
+	// the file couldn't be written, so that the route server doesn't
+	// know the alternate's route, see simbrief.Withheld.
+	unrecordedText = " SkyDemonConnect couldn't note the file as its own, so the " +
+		"alternate's route is handed out as any route of several, after landing at the " +
+		"destination."
 	// servedText follows savedText while SkyDemon routes are on.
 	servedText = " It is now the route the avionics and the EFB app get."
 )
@@ -341,6 +392,9 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 		return fetchFailedText(err), true
 	}
 
+	// Once for each import, to compare with SimBrief's plan.
+	s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
+
 	return s.save(dir, plan)
 }
 
@@ -380,8 +434,9 @@ func fetchFailedText(err error) string {
 }
 
 // save writes plan into SkyDemon's routes folder dir, for its aircraft in
-// SkyDemon, with its fuel and payload, and returns what to tell: the
-// file, the SID and STAR left out, and how the fuel and payload went in.
+// SkyDemon, with its fuel and payload, and its alternate, and returns
+// what to tell: the plan and the file, the SID and STAR left out, how the
+// fuel and payload went in, and the alternate.
 func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 	aircraftDir := flightplan.AircraftFolder(dir)
 
@@ -391,8 +446,8 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 	}
 
 	var (
-		ref   *route.Aircraft
-		loads []route.Load
+		ref             *route.Aircraft
+		loads, altLoads []route.Load
 	)
 
 	// Without the aircraft, no fuel and payload: its loading points name
@@ -405,25 +460,32 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 
 		loads, told = simbrief.Loads(plan, &a)
 		ref, notes = &a.Aircraft, " "+strings.Join(told, " ")
+
+		if plan.Alternate != nil {
+			altLoads = simbrief.AlternateLoads(plan, &a)
+		}
+
 		aircraft = fmt.Sprintf("aircraft %q (%s)", a.Name,
 			ident.OneLine(a.Registration, len(a.Registration)))
 	}
+
+	notes += alternateText(plan, found)
 
 	if proc := plan.Procedures.String(); proc != "" {
 		notes = " " + proc + "." + notes
 	}
 
-	record := ""
-	if s.appDir != "" {
-		record = filepath.Join(s.appDir, simbriefRecordFile)
-	}
-
-	name, err := simbrief.Save(dir, plan, ref, loads, record)
+	name, err := simbrief.Save(dir, plan, ref, loads, altLoads, recordFile(s.appDir))
 
 	switch {
 	case errors.Is(err, simbrief.ErrNotRecorded):
-		// Saved all the same; only never replaced by a later import.
+		// Saved all the same; only never replaced by a later import, and
+		// its alternate not withheld.
 		s.log.Printf("simbrief: %s: %v", name, err)
+
+		if plan.Alternate != nil {
+			notes += unrecordedText
+		}
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 
@@ -435,10 +497,171 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 		plan.ID, plan.Origin, plan.Destination, len(plan.Points), plan.LevelFt, aircraft,
 		filepath.Join(dir, name), notes)
 
-	text := fmt.Sprintf(savedText, name) + notes
+	return s.savedText(plan, name, notes), false
+}
+
+// savedText is what to tell of plan saved as the file name, with notes:
+// a warning first, see check, which the log has too, then savedText,
+// the notes and, while served, servedText.
+func (s *simbriefImport) savedText(plan *simbrief.Plan, name, notes string) string {
+	text := fmt.Sprintf(savedText, s.planText(plan), name) + notes
 	if s.served {
 		text += servedText
 	}
 
-	return text, false
+	if check := s.check(plan); check != "" {
+		s.log.Printf("simbrief: %s", check)
+
+		text = check + " " + text
+	}
+
+	return text
+}
+
+// orDash is s, "-" for "".
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+
+	return s
+}
+
+// planText is plan as savedText names it: its departure and
+// destination, and how long ago SimBrief made it, if it says, e.g.
+// "EDDK–EDLN, made 3 days ago,".
+func (s *simbriefImport) planText(plan *simbrief.Plan) string {
+	if plan.Generated.IsZero() {
+		return plan.Name()
+	}
+
+	return plan.Name() + ", made " + ageText(s.clock().Sub(plan.Generated)) + ","
+}
+
+// ageText is how long ago an age of d was, e.g. "3 days ago": "just now"
+// under a minute, also ahead of the PC's clock.
+func ageText(d time.Duration) string {
+	const day = 24 * time.Hour
+
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return countText(int(d/time.Minute), "minute") + " ago"
+	case d < 2*day:
+		return countText(int(d/time.Hour), "hour") + " ago"
+	}
+
+	return countText(int(d/day), "day") + " ago"
+}
+
+// countText is n of what, e.g. "1 hour" or "3 days".
+func countText(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+
+	return strconv.Itoa(n) + " " + what + "s"
+}
+
+// staleAfter is how old a plan is warned of, see check: older than a
+// flight planned for the same day.
+const staleAfter = 12 * time.Hour
+
+// check warns of a plan that may not be the one the pilot means to fly,
+// though it is saved all the same: one SimBrief made more than staleAfter
+// ago, or one whose departure is more than routeserver.NearStartNM from
+// the sim's aircraft on the ground, as the route server has it, as for a
+// route's start; "" for none.
+func (s *simbriefImport) check(plan *simbrief.Plan) string {
+	var why []string
+
+	if !plan.Generated.IsZero() && s.clock().Sub(plan.Generated) > staleAfter {
+		why = append(why, "it is more than 12 hours old")
+	}
+
+	if nm, ok := s.awayNM(plan); ok {
+		why = append(why, "the aircraft is on the ground "+nmText(nm)+" from "+
+			orZZZZ(plan.Origin)+", its departure")
+	}
+
+	if len(why) == 0 {
+		return ""
+	}
+
+	return checkText + strings.Join(why, ", and ") + "."
+}
+
+// tenthsNM are what nmText rounds up to.
+const tenthsNM = 10
+
+// nmText is a distance of nm, more than routeserver.NearStartNM, rounded
+// up to a tenth, e.g. "5.1 NM": never the 5 NM it is more than.
+func nmText(nm float64) string {
+	return strconv.FormatFloat(math.Ceil(nm*tenthsNM)/tenthsNM, 'f', 1, 64) + " NM"
+}
+
+// awayNM is how far, in NM, the sim's aircraft on the ground is from
+// plan's departure, ok if more than routeserver.NearStartNM: not without
+// a flight or its position, nor in the air.
+func (s *simbriefImport) awayNM(plan *simbrief.Plan) (float64, bool) {
+	if s.flight == nil || len(plan.Points) == 0 {
+		return 0, false
+	}
+
+	f, ok := s.flight()
+
+	sample := f.Sample
+	if !ok || !sample.OnGround || !position.ValidLatLon(sample.Lat, sample.Lon) ||
+		sample.IsNullIsland() {
+		return 0, false
+	}
+
+	start := plan.Points[0]
+	m := position.DistanceM(sample.Lat, sample.Lon, start.Lat, start.Lon)
+
+	return m / position.MetersPerNM, m > routeserver.NearStartNM*position.MetersPerNM
+}
+
+// orZZZZ is an ICAO code, ZZZZ for "".
+func orZZZZ(code string) string {
+	if code == "" {
+		return "ZZZZ"
+	}
+
+	return code
+}
+
+// alternateText is what to tell of plan's alternate, its second route,
+// with its fuel, of SkyDemon's aircraft found or not: "" without one.
+func alternateText(plan *simbrief.Plan, found bool) string {
+	alt := plan.Alternate
+	if alt == nil {
+		if altErr, ok := errors.AsType[*simbrief.AlternateError](plan.AlternateErr); ok {
+			return " The alternate " + orZZZZ(altErr.Ident) + " is left out: " +
+				win.FullStop(altErr.Err)
+		}
+
+		return ""
+	}
+
+	text := " The alternate " + orZZZZ(alt.Ident) + " is its second route, from " +
+		orZZZZ(plan.Destination)
+	if proc := alt.Procedures.String(); proc != "" {
+		text += ", " + proc
+	}
+
+	text += "."
+
+	switch {
+	case !found:
+	case plan.LandingFuelKnown:
+		text += " The alternate's fuel: SimBrief's " + simbrief.AmountText(plan.LandingFuelKg) +
+			" kg left on landing."
+	default:
+		text += " The alternate's tanks are as SkyDemon fills them: SimBrief's plan gives no " +
+			"landing fuel."
+	}
+
+	return text
 }

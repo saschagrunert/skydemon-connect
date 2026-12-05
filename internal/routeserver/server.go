@@ -187,6 +187,11 @@ type Config struct {
 	// AheadFile keeps the route files dated ahead of the PC's clock
 	// across starts, see ahead: "" for none.
 	AheadFile string
+	// Withheld are the numbers of the routes of the file at path, of
+	// those read, see flightplan.Route.Number, that are never chosen by
+	// the aircraft's position, see choose: SimBrief's alternate, as the
+	// import wrote it, its points unchanged since. Nil for none.
+	Withheld func(path string, routes []flightplan.Route) []int
 	// Off: SkyDemon routes are off in SkyDemonConnect. Each request of
 	// the plugins, checked as any, gets RoutesOffReason, see serveOff,
 	// and nothing else is served: Dir and the funcs go unused.
@@ -208,7 +213,7 @@ type Server struct {
 	// listens. Set before serving, read only after.
 	host string
 	// plugin, updating, refused, token, defaultDir, airports, open, flight,
-	// aircraft, importer and off are Config's, fixed.
+	// aircraft, importer, withheld and off are Config's, fixed.
 	off        bool
 	plugin     string
 	updating   func() bool
@@ -220,6 +225,7 @@ type Server struct {
 	flight     func() (position.Flight, bool)
 	aircraft   AircraftMaker
 	importer   Importer
+	withheld   func(path string, routes []flightplan.Route) []int
 	// writeTimeout is Serve's, see the constant, and readBody how long
 	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
@@ -297,6 +303,7 @@ func New(cfg *Config) *Server {
 		flight:       cfg.Flight,
 		aircraft:     cfg.Aircraft,
 		importer:     cfg.Importer,
+		withheld:     cfg.Withheld,
 		off:          cfg.Off,
 		writeTimeout: writeTimeout,
 		readBody:     readBodyFor,

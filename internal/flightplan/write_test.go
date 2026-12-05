@@ -120,6 +120,68 @@ func TestFormatRoundTrip(t *testing.T) {
 	}
 }
 
+// Several routes are written as SkyDemon saves a plan of several
+// flights: the first as the PrimaryRoute, with the aircraft's reference,
+// each after it as a Route, with its own level, rules and weight and
+// balance; a route without points is left out. ParseRoutes reads them
+// back in their order.
+func TestFormatRoutes(t *testing.T) {
+	t.Parallel()
+
+	first := testRoute()
+	first.Aircraft, first.AircraftReferred = route.Aircraft{
+		Name:         "Diamond DA40D",
+		Registration: "D-EXXX",
+	}, true
+	first.Loads = []route.Load{{Name: "Main", Fuel: true, Amount: 120}, {Name: "Pilot", Amount: 80}}
+
+	second := flightplan.Route{
+		Points: []flightplan.Point{
+			{Lat: 51.230361, Lon: 6.5045, Type: "Aerodrome"},
+			{Lat: 51.289453, Lon: 6.766775, LevelFt: 5500, FlightLevel: true, Type: "Aerodrome"},
+		},
+		LevelFt: 5500, FlightLevel: true, VFR: true,
+		Loads: []route.Load{{Name: "Main", Fuel: true, Amount: 60}, {Name: "Pilot", Amount: 80}},
+		// Only the first's reference is written.
+		Aircraft: route.Aircraft{Name: "Other"}, AircraftReferred: true,
+	}
+
+	b := flightplan.FormatRoutes(&first, &flightplan.Route{}, &second)
+	text := string(b)
+
+	if strings.Count(text, "<AircraftReference ") != 1 ||
+		!strings.Contains(text, "  </PrimaryRoute>\n  <Route CourseType=") ||
+		!strings.HasSuffix(text, "  </Route>\n</DivelementsFlightPlanner>\n") {
+		t.Errorf("file\n%s", b)
+	}
+
+	routes, skipped, err := flightplan.ParseRoutes(bytes.NewReader(b), testAircraftDir())
+	if err != nil || len(skipped) != 0 || len(routes) != 2 {
+		t.Fatalf("%+v, %v, %v\n%s", routes, skipped, err, b)
+	}
+
+	if r := routes[0]; r.LevelFt != 3500 || r.VFR || len(r.Points) != 4 ||
+		r.Loads[0].Amount != 120 || r.Aircraft.Type != "DA40" {
+		t.Errorf("first %+v", r)
+	}
+
+	if r := routes[1]; r.Number != 2 || r.LevelFt != 5500 || !r.FlightLevel || !r.VFR ||
+		len(r.Points) != 2 || r.Loads[0].Amount != 60 || r.Aircraft.Registration != "D-EXXX" ||
+		!strings.Contains(text, `Level="FL55" Rules="Vfr" PlannedFuel="60.000000">`) {
+		t.Errorf("second %+v", r)
+	}
+
+	// One route is Format's file.
+	if !bytes.Equal(flightplan.FormatRoutes(&first), flightplan.Format(&first)) {
+		t.Error("one route differs from Format's")
+	}
+
+	if got := string(flightplan.FormatRoutes()); !strings.HasSuffix(got,
+		"<DivelementsFlightPlanner>\n</DivelementsFlightPlanner>\n") {
+		t.Errorf("none: %s", got)
+	}
+}
+
 // The aircraft's name and registration, and the points' types, are
 // escaped.
 func TestFormatEscapes(t *testing.T) {

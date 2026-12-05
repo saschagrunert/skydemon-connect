@@ -32,7 +32,55 @@
     "plan_rwy": "21"
   },
   "alternate": {
-    "icao_code": "KCCC"
+    "icao_code": "KCCC",
+    "name": "TEST ALTERNATE",
+    "pos_lat": "44.500000",
+    "pos_long": "-117.000000",
+    "plan_rwy": "34",
+    "cruise_altitude": "9000"
+  },
+  "alternate_navlog": {
+    "fix": [
+      {
+        "ident": "GOLFF",
+        "name": "GOLFF",
+        "type": "wpt",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "44.800000",
+        "pos_long": "-117.600000",
+        "stage": "CRZ",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "9000"
+      },
+      {
+        "ident": "HOTEL",
+        "name": "HOTEL",
+        "type": "wpt",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "44.600000",
+        "pos_long": "-117.200000",
+        "stage": "CRZ",
+        "via_airway": "HOTEL1",
+        "is_sid_star": "1",
+        "altitude_feet": "5000"
+      },
+      {
+        "ident": "KCCC",
+        "name": "KCCC",
+        "type": "apt",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "44.500000",
+        "pos_long": "-117.000000",
+        "stage": "CRZ",
+        "via_airway": "HOTEL1",
+        "is_sid_star": "0",
+        "altitude_feet": "2000"
+      }
+    ]
   },
   "navlog": {
     "fix": [

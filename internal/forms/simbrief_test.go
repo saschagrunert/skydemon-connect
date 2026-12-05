@@ -13,6 +13,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // bonnCodes are openAIP's codes of the Bonn-Hangelar round's points:
@@ -60,7 +61,7 @@ func TestSimBrief(t *testing.T) {
 	}
 
 	want := "https://dispatch.simbrief.com/options/custom?orig=EDDK&dest=EDDK&type=DA40" +
-		"&callsign=DEHYL&fl=2300&flightrules=v&date=28NOV26&deph=12&depm=25" +
+		"&reg=D-EHYL&callsign=DEHYL&pax=0&fl=2300&flightrules=v&date=28NOV26&deph=12&depm=25" +
 		"&route=EDKB+DCT+503338N0071029E+DCT+503630N0064509E+DCT+504050N0063547E" +
 		"+DCT+504137N0062505E+DCT+NVO"
 
@@ -95,7 +96,7 @@ func TestSimBriefMissing(t *testing.T) {
 	}{
 		{
 			name: "nothing known", registration: " - ", typ: "",
-			want: "fl=2000&flightrules=v&date=28NOV26&deph=12&depm=25&route=DCT",
+			want: "pax=0&fl=2000&flightrules=v&date=28NOV26&deph=12&depm=25&route=DCT",
 		},
 		{
 			name: "no ICAO type", registration: "D-EABCDEF", typ: "DA 40",
@@ -103,11 +104,11 @@ func TestSimBriefMissing(t *testing.T) {
 				{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478},
 				{Ident: "LIPH", Lat: 45.6484, Lon: 12.1944},
 			},
-			want: "orig=LIPU&dest=LIPH&fl=2000&flightrules=v&date=28NOV26&deph=12&depm=25&route=DCT",
+			want: "orig=LIPU&dest=LIPH&pax=0&fl=2000&flightrules=v&date=28NOV26&deph=12&depm=25&route=DCT",
 		},
 		{
 			name: "type and callsign", registration: "I-ABCD", typ: "c172",
-			want: "type=C172&callsign=IABCD&fl=2000&flightrules=v&date=28NOV26&deph=12&depm=25&route=DCT",
+			want: "type=C172&reg=I-ABCD&callsign=IABCD&pax=0&fl=2000&flightrules=v&date=28NOV26&deph=12&depm=25&route=DCT",
 		},
 	} {
 		r.Aircraft.Registration, r.Aircraft.Type = tc.registration, tc.typ
@@ -282,16 +283,16 @@ func simbriefShared(t *testing.T, p *forms.Plan) shared {
 		t.Fatal(err)
 	}
 
-	route := strings.Fields(form.Get("route"))
-	for i, w := range route {
-		route[i] = toMinutes(t, w)
+	points := strings.Fields(form.Get("route"))
+	for i, w := range points {
+		points[i] = toMinutes(t, w)
 	}
 
 	return shared{
 		dep: form.Get("orig"), dest: form.Get("dest"), typ: form.Get("type"),
 		callsign: form.Get("callsign"), rules: strings.ToUpper(form.Get("flightrules")),
 		date: form.Get("date"), off: form.Get("deph") + form.Get("depm"), altitudeFt: alt,
-		route: route,
+		route: points,
 	}
 }
 
@@ -429,6 +430,59 @@ func TestMixedRulesAreIFR(t *testing.T) {
 
 		if q := simbrief(t, &p); q.Get("flightrules") != want || p.VFR != (want == "v") {
 			t.Errorf("%s: SimBrief's %q, VATSIM's VFR %v", rules, q.Get("flightrules"), p.VFR)
+		}
+	}
+}
+
+// SimBrief gets SkyDemon's registration, as it has it, in capitals, if it
+// is one: letters and digits, of a flight plan's 7 at most, with at most
+// two dashes between them; and the passengers the route's weight and balance
+// seats besides the pilot, also none, but not without seats.
+func TestSimBriefRegistrationPassengers(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Bonn-Hangelar round.flightplan")
+	r.Aircraft.Type = "DA40"
+
+	for _, tc := range []struct {
+		name, registration string
+		loads              []route.Load
+		reg, pax           string
+	}{
+		{"solo", "D-EHYL", r.Loads, "D-EHYL", "0"},
+		{"lower case, spaces", " n123ab ", nil, "N123AB", ""},
+		{"no seats", "D-EHYL", []route.Load{{Name: "Main", Fuel: true, Amount: 70}}, "D-EHYL", ""},
+		{"two passengers", "G-ABCD", []route.Load{
+			{Name: "Main Fuel Tank", Fuel: true, Amount: 74},
+			{Name: "Pilot", Amount: 80},
+			{Name: "Front Passenger", Amount: 70},
+			{Name: "Rear seats", Amount: 75},
+			{Name: "Baggage", Amount: 20},
+		}, "G-ABCD", "2"},
+		{"seven letters and digits", "D-EABCDE", nil, "D-EABCDE", ""},
+		{"eight", "D-EABCDEF", nil, "", ""},
+		{"a dash first", "-DEXXX", nil, "", ""},
+		{"a dash last", "DEXXX-", nil, "", ""},
+		{"two dashes", "AB-CD-EF", nil, "AB-CD-EF", ""},
+		{"three dashes", "AB-CD-EF-G", nil, "", ""},
+		{"dashes in a row", "A-------B", nil, "", ""},
+		{"two in a row", "D--EXXX", nil, "", ""},
+		{"other letters", "D-ÄBC", nil, "", ""},
+		{"a space within", "D EXXX", nil, "", ""},
+		{"a query", "D-E&X=Y", nil, "", ""},
+		{"none", "", nil, "", ""},
+	} {
+		r.Aircraft.Registration, r.Loads = tc.registration, tc.loads
+
+		p, err := forms.Draft(&r, airports(), bonnCodes(len(r.Points)), now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		q := simbrief(t, &p)
+		if q.Get("reg") != tc.reg || q.Has("reg") != (tc.reg != "") ||
+			q.Get("pax") != tc.pax || q.Has("pax") != (tc.pax != "") {
+			t.Errorf("%s: %v", tc.name, q)
 		}
 	}
 }

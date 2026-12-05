@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
 const (
@@ -32,10 +34,13 @@ type record struct {
 	Files []recorded `json:"files"`
 }
 
-// recorded is a route written, by its full path.
+// recorded is a route written, by its full path, with the points of its
+// plan's alternate's route, as SkyDemon saves positions, see
+// flightplan.Position, none without.
 type recorded struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
+	Path      string   `json:"path"`
+	SHA256    string   `json:"sha256"`
+	Alternate []string `json:"alternate,omitempty"`
 }
 
 // readRecord is the record at path; empty without one, also for one that
@@ -108,9 +113,10 @@ func (r record) stateOf(path, file string) fileState {
 	return taken
 }
 
-// add is r with path, holding data, as its newest file, of maxRecorded
-// files at most.
-func (r record) add(path string, data []byte) record {
+// add is r with path, holding data, whose route alternate is the plan's
+// alternate, nil for none, see recorded, as its newest file, of
+// maxRecorded files at most.
+func (r record) add(path string, data []byte, alternate []string) record {
 	files := make([]recorded, 0, len(r.Files)+1)
 
 	for _, e := range r.Files {
@@ -119,9 +125,58 @@ func (r record) add(path string, data []byte) record {
 		}
 	}
 
-	files = append(files, recorded{Path: path, SHA256: sum(data)})
+	files = append(files, recorded{Path: path, SHA256: sum(data), Alternate: alternate})
 
 	return record{Files: files[max(len(files)-maxRecorded, 0):]}
+}
+
+// also is r with path, holding data, of the plan's alternate's points,
+// as its newest file, as add has it, but keeping the entry of the file at
+// path before: the record of a file about to be placed, while the one
+// there before may still stay, see save.
+func (r record) also(path string, data []byte, alternate []string) record {
+	files := append(slices.Clone(r.Files),
+		recorded{Path: path, SHA256: sum(data), Alternate: alternate})
+
+	return record{Files: files[max(len(files)-maxRecorded, 0):]}
+}
+
+// Withheld are the numbers of routes, those of the file at path, that are
+// its plan's alternate, as the record at recordPath has it, see Save: a
+// route after the first whose points are still the alternate's, by their
+// positions as SkyDemon saves them, whatever else of the file changed,
+// e.g. saved in SkyDemon with its aircraft picked; none whose points
+// changed, of another file, or without a record. The route server never
+// hands it out by itself.
+func Withheld(recordPath, path string, routes []flightplan.Route) []int {
+	var out []int
+
+	for _, file := range readRecord(recordPath).Files {
+		if len(file.Alternate) == 0 || !samePath(file.Path, path) {
+			continue
+		}
+
+		for i := range routes {
+			r := &routes[i]
+			if r.Number > 1 && slices.Equal(positions(r.Points), file.Alternate) &&
+				!slices.Contains(out, r.Number) {
+				out = append(out, r.Number)
+			}
+		}
+	}
+
+	return out
+}
+
+// positions are points' positions, as SkyDemon saves them, see
+// flightplan.Position: a route's, as the record keeps the alternate's.
+func positions(points []flightplan.Point) []string {
+	out := make([]string, 0, len(points))
+	for _, pt := range points {
+		out = append(out, flightplan.Position(pt.Lat, pt.Lon))
+	}
+
+	return out
 }
 
 // write writes r to path, whole or not at all, making its folder.

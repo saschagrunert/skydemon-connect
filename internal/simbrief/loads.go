@@ -18,7 +18,7 @@ const kgPerLb = 0.45359237
 
 // Bounds of what an OFP's fuel and payload are taken for: more passengers
 // than an airliner seats, or more kg than any aircraft lifts, is none.
-// Fuel left over of less than unfitted, which amountText rounds to 0,
+// Fuel left over of less than unfitted, which AmountText rounds to 0,
 // fits.
 const (
 	maxPassengers = 1000
@@ -49,6 +49,7 @@ func loadsOf(p *Plan, ofp *apiOFP) {
 	}
 
 	p.FuelKg, p.FuelKnown = inKg(ofp.Fuel.PlanRamp, perUnit)
+	p.LandingFuelKg, p.LandingFuelKnown = inKg(ofp.Fuel.PlanLanding, perUnit)
 
 	w := ofp.Weights
 	each, eachOK := inKg(w.PaxWeight, perUnit)
@@ -170,6 +171,77 @@ func Loads(p *Plan, a *flightplan.Aircraft) ([]route.Load, []string) {
 	return out, told
 }
 
+// AlternateLoads are the weight and balance of p's alternate's route, for
+// SkyDemon's aircraft a, as Loads makes the route's, but of the fuel left
+// on landing at the destination: the tanks as SkyDemon fills them
+// without it. The payload is the route's.
+func AlternateLoads(p *Plan, a *flightplan.Aircraft) []route.Load {
+	landed := *p
+	landed.FuelKg, landed.FuelKnown = p.LandingFuelKg, p.LandingFuelKnown
+
+	loads, _ := Loads(&landed, a)
+
+	return loads
+}
+
+// passengerKg is SimBrief's own weight of a passenger, 79 kg, as its user
+// guide has it: by it Passengers tells how many sit in a row of seats,
+// which a route loads as one.
+const passengerKg = 79
+
+// Passengers is how many passengers a route's weight and balance, loads,
+// seats, besides the pilot, and whether it tells: not without seats, a
+// tank and a loading point of no kind being none, see SeatKind. The
+// seats are told apart as Loads tells them, the pilot's as it has it,
+// each other seat holding emptySeatKg or more one passenger. A row of
+// seats, see SeatRow, holds as many as its weight is of passengerKg each,
+// one at least, but not more than it seats; the front row the pilot sits
+// in the others besides the pilot, the second over 138 kg, see
+// pilotRowSlack.
+func Passengers(loads []route.Load) (int, bool) {
+	points := make([]flightplan.LoadingPoint, 0, len(loads))
+	for _, l := range loads {
+		lp := flightplan.LoadingPoint{Name: l.Name, Fuel: l.Fuel, Default: l.Amount}
+		points = append(points, lp)
+	}
+
+	seats, _, pilot, _ := payloadPoints(points)
+	if len(seats) == 0 && pilot < 0 {
+		return 0, false
+	}
+
+	n := 0
+
+	for _, st := range seats {
+		n += seated(st, points[st.index].Default)
+	}
+
+	return n, true
+}
+
+// pilotRowSlack is how much more than a whole passenger's weight the
+// front row the pilot sits in counts as one more: a second one only from
+// 1.75 passengers' weight, over 138 kg, as a heavy pilot alone, e.g. of
+// 120 kg, isn't two.
+const pilotRowSlack = 0.25
+
+// seated is how many passengers st, holding weight kg, seats, see
+// Passengers.
+func seated(st seatSlot, weight float64) int {
+	if weight < emptySeatKg {
+		return 0
+	}
+
+	if st.add {
+		// The pilot's row: the pilot is one of them.
+		people := int(math.Floor(weight/passengerKg+pilotRowSlack)) - 1
+
+		return min(max(people, 0), st.room)
+	}
+
+	return min(max(int(math.Round(weight/passengerKg)), 1), st.room)
+}
+
 // fillTanks puts p's fuel into a's tanks of out, and says how much, and
 // what didn't fit, or why none went in.
 func fillTanks(p *Plan, a *flightplan.Aircraft, out []route.Load) string {
@@ -179,7 +251,7 @@ func fillTanks(p *Plan, a *flightplan.Aircraft, out []route.Load) string {
 
 	unit, amount := "kg", p.FuelKg
 	// SimBrief's fuel, and in litres at which density.
-	said := amountText(p.FuelKg) + " kg"
+	said := AmountText(p.FuelKg) + " kg"
 
 	if !a.FuelMass {
 		if a.FuelKgPerL <= 0 {
@@ -188,7 +260,7 @@ func fillTanks(p *Plan, a *flightplan.Aircraft, out []route.Load) string {
 		}
 
 		unit, amount = "L", p.FuelKg/a.FuelKgPerL
-		said += " as " + amountText(amount) + " L at " +
+		said += " as " + AmountText(amount) + " L at " +
 			strconv.FormatFloat(a.FuelKgPerL, 'f', -1, 64) + " kg/L"
 	}
 
@@ -199,7 +271,7 @@ func fillTanks(p *Plan, a *flightplan.Aircraft, out []route.Load) string {
 	left := pour(a.Points, amount, out)
 	if left >= unfitted {
 		return fmt.Sprintf("Fuel: SimBrief's %s, of which %s %s don't fit in the tanks.",
-			said, amountText(left), unit)
+			said, AmountText(left), unit)
 	}
 
 	return "Fuel: SimBrief's " + said + "."
@@ -281,7 +353,7 @@ func placePayload(p *Plan, a *flightplan.Aircraft, out []route.Load) []string {
 	}
 
 	told = append([]string{fmt.Sprintf("Payload: SimBrief's %s, %s kg of cargo.",
-		passengersText(p.Passengers, p.PassengerKg), amountText(p.CargoKg))}, told...)
+		passengersText(p.Passengers, p.PassengerKg), AmountText(p.CargoKg))}, told...)
 
 	if left > 0 {
 		told = append(told, passengersText(left, 0)+
@@ -307,7 +379,7 @@ func emptyPilot(points []flightplan.LoadingPoint, pilot int) []string {
 	}
 
 	return []string{"The pilot's seat, " + points[pilot].Name + ", holds " +
-		amountText(points[pilot].Default) + " kg: set your weight in SkyDemon."}
+		AmountText(points[pilot].Default) + " kg: set your weight in SkyDemon."}
 }
 
 // seatSlot is a loading point passengers go onto: room for as many, and
@@ -417,16 +489,17 @@ func passengersText(n int, each float64) string {
 	}
 
 	if each > 0 && n > 0 {
-		text += " of " + amountText(each) + " kg"
+		text += " of " + AmountText(each) + " kg"
 	}
 
 	return text
 }
 
-// tenths are what amountText rounds to.
+// tenths are what AmountText rounds to.
 const tenths = 10
 
-// amountText is v to a tenth, without a trailing .0, e.g. 120 or 84.5.
-func amountText(v float64) string {
+// AmountText is v to a tenth, without a trailing .0, e.g. 120 or 84.5:
+// an amount of fuel or a weight, as the import tells them.
+func AmountText(v float64) string {
 	return strconv.FormatFloat(math.Round(v*tenths)/tenths, 'f', -1, 64)
 }

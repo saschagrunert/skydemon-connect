@@ -27,8 +27,11 @@ func TestImportGolden(t *testing.T) {
 		Dir: t.TempDir(),
 		Log: log.New(&strings.Builder{}, "", 0),
 		Importer: func(context.Context) (string, error) {
-			return "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it " +
-				"in SkyDemon. It is now the route the avionics and the EFB app get.", nil
+			return "Check it is the plan you want: it is more than 12 hours old. Saved " +
+				"SimBrief's plan EDDK–EDLN, made 3 days ago, as SimBrief EDDK-EDLN.flightplan " +
+				"in SkyDemon's Routes folder: open it in SkyDemon. The alternate EDDL is its " +
+				"second route, from EDLN. It is now the route the avionics and the EFB app " +
+				"get.", nil
 		},
 	})
 

@@ -56,46 +56,75 @@ const (
 // leg's start; a leg at r's level, or at none, is at the route's, "MSL".
 // LevelAtEnd isn't written, nor anything else of r. ParseRoutes reads it
 // back, as IFR for IFR+VFR.
-func Format(r *Route) []byte {
+func Format(r *Route) []byte { return FormatRoutes(r) }
+
+// FormatRoutes is routes as one .flightplan, as Format writes each: the
+// first as the PrimaryRoute, with the reference to its aircraft, each
+// after it as a Route, as SkyDemon saves a plan of several flights, see
+// the package's doc, each with its own level, rules and weight and
+// balance. CONFIRMED as SkyDemon writes them, see testdata; not yet
+// tried in SkyDemon as written here. A route without points is left
+// out; ParseRoutes reads them back in their order.
+func FormatRoutes(routes ...*Route) []byte {
 	var b bytes.Buffer
 
 	b.WriteString(declaration + "<DivelementsFlightPlanner>\n")
 
-	if r.AircraftReferred {
-		b.WriteString(`  <AircraftReference Name="` + attr(r.Aircraft.Name) + `" Registration="` +
-			attr(r.Aircraft.Registration) + `" />` + "\n")
+	if len(routes) > 0 && routes[0].AircraftReferred {
+		a := routes[0].Aircraft
+		b.WriteString(`  <AircraftReference Name="` + attr(a.Name) + `" Registration="` +
+			attr(a.Registration) + `" />` + "\n")
 	}
 
-	rules := rulesMixed
-	if r.VFR {
-		rules = rulesVFR
-	}
+	element := primaryElement
 
-	if len(r.Points) > 0 {
-		start := r.Points[0]
-		b.WriteString(`  <PrimaryRoute CourseType="` + courseType + `" Start="` +
-			Position(start.Lat, start.Lon) + `" StartType="` + attr(start.Type) + `" Level="` +
-			levelAttr(r.LevelFt, r.FlightLevel) + `" Rules="` + rules + `"` +
-			plannedFuel(r.Loads) + ">\n")
-
-		for _, pt := range r.Points[1:] {
-			level := levelRoute
-			if pt.LevelFt != 0 && (pt.LevelFt != r.LevelFt || pt.FlightLevel != r.FlightLevel) {
-				level = levelAttr(pt.LevelFt, pt.FlightLevel)
-			}
-
-			b.WriteString(`    <RhumbLineRoute To="` + Position(pt.Lat, pt.Lon) + `" ToType="` +
-				attr(pt.Type) + `" Level="` + level + `" LevelChange="` + levelChange + `" />` +
-				"\n")
+	for _, r := range routes {
+		if len(r.Points) == 0 {
+			continue
 		}
 
-		writeLoads(&b, r.Loads)
-		b.WriteString("    <ReferencedAirfields />\n  </PrimaryRoute>\n")
+		writeRoute(&b, element, r)
+		element = routeElement
 	}
 
 	b.WriteString("</DivelementsFlightPlanner>\n")
 
 	return b.Bytes()
+}
+
+// The elements of a file's routes: its first, then each after it.
+const (
+	primaryElement = "PrimaryRoute"
+	routeElement   = "Route"
+)
+
+// writeRoute writes r, of at least one point, as the route element, see
+// Format.
+func writeRoute(b *bytes.Buffer, element string, r *Route) {
+	rules := rulesMixed
+	if r.VFR {
+		rules = rulesVFR
+	}
+
+	start := r.Points[0]
+	b.WriteString(`  <` + element + ` CourseType="` + courseType + `" Start="` +
+		Position(start.Lat, start.Lon) + `" StartType="` + attr(start.Type) + `" Level="` +
+		levelAttr(r.LevelFt, r.FlightLevel) + `" Rules="` + rules + `"` +
+		plannedFuel(r.Loads) + ">\n")
+
+	for _, pt := range r.Points[1:] {
+		level := levelRoute
+		if pt.LevelFt != 0 && (pt.LevelFt != r.LevelFt || pt.FlightLevel != r.FlightLevel) {
+			level = levelAttr(pt.LevelFt, pt.FlightLevel)
+		}
+
+		b.WriteString(`    <RhumbLineRoute To="` + Position(pt.Lat, pt.Lon) + `" ToType="` +
+			attr(pt.Type) + `" Level="` + level + `" LevelChange="` + levelChange + `" />` +
+			"\n")
+	}
+
+	writeLoads(b, r.Loads)
+	b.WriteString("    <ReferencedAirfields />\n  </" + element + ">\n")
 }
 
 // plannedFuel is the PlannedFuel attribute of a route of loads, with its

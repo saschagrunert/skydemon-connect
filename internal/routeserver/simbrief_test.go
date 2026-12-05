@@ -16,8 +16,8 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
-// simbrief is a request to /simbrief.
-func simbrief(
+// simbriefRequest is a request to /simbrief.
+func simbriefRequest(
 	t *testing.T,
 	s http.Handler,
 	method, origin string,
@@ -42,7 +42,7 @@ func TestSimBriefRefused(t *testing.T) {
 		"Access-Control-Request-Headers": routeserver.FileHeader,
 	}
 
-	rec := simbrief(t, s, http.MethodOptions, coui, preflight)
+	rec := simbriefRequest(t, s, http.MethodOptions, coui, preflight)
 	if rec.Code != http.StatusNoContent ||
 		rec.Header().Get("Access-Control-Allow-Origin") != coui ||
 		rec.Header().Get("Access-Control-Allow-Headers") != routeserver.FileHeader {
@@ -60,7 +60,7 @@ func TestSimBriefRefused(t *testing.T) {
 		{"without the header", http.MethodPost, coui, nil, http.StatusForbidden},
 		{"GET", http.MethodGet, coui, file(), http.StatusMethodNotAllowed},
 	} {
-		rec := simbrief(t, s, tc.method, tc.origin, tc.header)
+		rec := simbriefRequest(t, s, tc.method, tc.origin, tc.header)
 		if rec.Code != tc.code {
 			t.Errorf("%s: %d %v", tc.name, rec.Code, rec.Header())
 		}
@@ -93,14 +93,15 @@ func TestSimBriefOpens(t *testing.T) {
 		browser := &opener{}
 		s, out := vatsimServer(t, true, browser)
 
-		rec := simbrief(t, s, http.MethodPost, coui, file())
+		rec := simbriefRequest(t, s, http.MethodPost, coui, file())
 		if rec.Code != http.StatusNoContent || browser.count() != 1 ||
 			!strings.HasPrefix(browser.opened[0], forms.SimBriefURL+"?orig=EDDP&") ||
-			!strings.Contains(browser.opened[0], "&type=DA40&callsign=DEXXX&fl=2000&") {
+			!strings.Contains(browser.opened[0],
+				"&type=DA40&reg=D-EXXX&callsign=DEXXX&pax=0&fl=2000&") {
 			t.Fatalf("%d, opened %v", rec.Code, browser.opened)
 		}
 
-		if rec := simbrief(t, s, http.MethodPost, coui, file()); rec.Code !=
+		if rec := simbriefRequest(t, s, http.MethodPost, coui, file()); rec.Code !=
 			http.StatusTooManyRequests || rec.Body.String() != "just opened\n" {
 			t.Errorf("again: %d %q", rec.Code, rec.Body.String())
 		}
@@ -163,7 +164,7 @@ func TestSimBriefNoRegistration(t *testing.T) {
 		t.Errorf("VATSIM: %d %q", rec.Code, rec.Body.String())
 	}
 
-	rec := simbrief(t, s, http.MethodPost, coui, file())
+	rec := simbriefRequest(t, s, http.MethodPost, coui, file())
 	if rec.Code != http.StatusNoContent || browser.count() != 1 ||
 		strings.Contains(browser.opened[0], "callsign=") {
 		t.Errorf("SimBrief: %d, opened %v", rec.Code, browser.opened)
@@ -176,7 +177,13 @@ func TestSimBriefFails(t *testing.T) {
 	t.Parallel()
 
 	s, _ := vatsimServer(t, true, nil)
-	if rec := simbrief(t, s, http.MethodPost, coui, file()); rec.Code != http.StatusNotFound {
+	if rec := simbriefRequest(
+		t,
+		s,
+		http.MethodPost,
+		coui,
+		file(),
+	); rec.Code != http.StatusNotFound {
 		t.Errorf("without forms: %d", rec.Code)
 	}
 
@@ -188,8 +195,15 @@ func TestSimBriefFails(t *testing.T) {
 	browser := &opener{}
 
 	s, _ = vatsimServer(t, false, browser)
-	if rec := simbrief(t, s, http.MethodPost, coui, file()); rec.Code != http.StatusNotFound ||
-		rec.Body.String() != "no route saved yet\n" || browser.count() != 0 {
+	if rec := simbriefRequest(
+		t,
+		s,
+		http.MethodPost,
+		coui,
+		file(),
+	); rec.Code != http.StatusNotFound ||
+		rec.Body.String() != "no route saved yet\n" ||
+		browser.count() != 0 {
 		t.Errorf("without a route: %d %q", rec.Code, rec.Body.String())
 	}
 
@@ -197,7 +211,7 @@ func TestSimBriefFails(t *testing.T) {
 	s, out := vatsimServer(t, true, browser)
 
 	for range 2 {
-		if rec := simbrief(t, s, http.MethodPost, coui, file()); rec.Code !=
+		if rec := simbriefRequest(t, s, http.MethodPost, coui, file()); rec.Code !=
 			http.StatusInternalServerError || rec.Body.String() != "no browser opened\n" {
 			t.Errorf("failed open: %d %q", rec.Code, rec.Body.String())
 		}

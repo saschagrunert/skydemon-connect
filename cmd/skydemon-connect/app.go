@@ -536,7 +536,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
 	settings.keyChanged = keyChangedOf(links.keyChanges, src.routes != nil && !c.noRoute)
 
-	imports := newSimBriefImport(c, l)
+	imports := newSimBriefImport(c, links.flight, l)
 	links.server.importer = imports.forEFB
 
 	startRoutes(ctx, &routes, c, &src, &links, l)

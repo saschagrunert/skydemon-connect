@@ -3,11 +3,13 @@ package forms_test
 import (
 	"errors"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // pageQuery is the query of a page's URL s, which is at most
@@ -28,10 +30,11 @@ func pageQuery(t *testing.T, s, base string) url.Values {
 	return q
 }
 
-// Whatever SkyDemon's aircraft and openAIP's codes say, and however many
-// points a route has, the pages' URLs are URLs on the pages, of at most
-// forms.MaxURL characters, else ErrTooLong, and give the plan's route
-// and remarks as they are.
+// Whatever SkyDemon's aircraft, its seats and openAIP's codes say, and
+// however many points a route has, the pages' URLs are URLs on the pages,
+// of at most forms.MaxURL characters, else ErrTooLong, and give the
+// plan's route and remarks as they are, and SimBrief's the registration
+// and the passengers.
 func FuzzURL(f *testing.F) {
 	f.Add("D-EXXX", "DA40", "SDGLOVY", "S", "B2", "RNVINS", "VHF", "3C6DD4", "NVO", uint8(3))
 	f.Add("", "", "", "", "", "", "", "", "", uint8(0))
@@ -61,6 +64,9 @@ func FuzzURL(f *testing.F) {
 			},
 		}
 		r.Aircraft.Registration, r.Aircraft.Type = reg, typ
+		// A seat of the name, holding n kg: 3 passengers at most, of
+		// SimBrief's 79 kg.
+		r.Loads = []route.Load{{Name: "Pilot", Amount: 80}, {Name: pbn, Amount: float64(n)}}
 
 		r.Points = append(r.Points, flightplan.Point{Lat: 50.8659, Lon: 7.1427, Aerodrome: true})
 		codes := []string{code}
@@ -103,7 +109,10 @@ func FuzzURL(f *testing.F) {
 				want = "DCT"
 			}
 
-			if q := pageQuery(t, s, forms.SimBriefURL); q.Get("route") != want {
+			q := pageQuery(t, s, forms.SimBriefURL)
+			if q.Get("route") != want || q.Get("reg") != p.Registration ||
+				p.PassengersKnown && q.Get("pax") != strconv.Itoa(p.Passengers) ||
+				!p.PassengersKnown && q.Has("pax") || p.Passengers < 0 || p.Passengers > 3 {
 				t.Errorf("SimBrief %q of plan %+v", s, p)
 			}
 		} else if !errors.Is(err, forms.ErrTooLongSimBrief) {

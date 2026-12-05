@@ -91,7 +91,7 @@ func TestFormKeyCodes(t *testing.T) {
 
 	path := filepath.Join("..", "flightplan", "testdata", "Bonn-Hangelar round.flightplan")
 
-	routes, _, err := load(path, "")
+	routes, _, err := load(path, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
