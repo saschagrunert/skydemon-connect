@@ -17,6 +17,14 @@
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't loaded once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
+      // The autopilot's altitude, of a route waiting for the avionics'
+      // power.
+      this.sayAltitude(
+        this.altitude.tick(
+          () => this.flight === flight && inFlight(),
+          this.seen.flew,
+        ),
+      );
       const asked = await askServer(this.pollUrl());
       if (!asked.resp) {
         return this.down(asked.e, asked.text) ? RETRY_MS : POLL_MS;
@@ -181,6 +189,10 @@
         return;
       }
 
+      // Only one loaded by itself at its start sets the autopilot's
+      // altitude: see loadAtStart.
+      this.altitudeFor = null;
+
       if (!positionKnown()) {
         // E.g. as the flight is still being placed.
         this.decided(route, "not offered yet, no position");
@@ -308,6 +320,7 @@
       // waited for: the G1000 keeps asking meanwhile, which tells the EFB
       // app that it loads the routes.
       this.pending = null;
+      this.altitudeFor = route.id;
       this.load(route, true);
     }
 

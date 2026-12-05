@@ -40,6 +40,11 @@
      * @param {boolean} [confirmed]
      */
     failed(route, text, confirmed) {
+      // Loaded again, it sets the autopilot's altitude only as loaded by
+      // itself at its start once more.
+      if (this.altitudeFor === route.id) {
+        this.altitudeFor = null;
+      }
       if (this.lastId !== null && this.lastId !== route.id) {
         message(text, true);
         return;
@@ -189,6 +194,11 @@
         return null;
       }
       if (load.unasked && (!atStart(route) || this.foreignPlan(fms, route))) {
+        // Over another's plan at the start, LOAD still sets the
+        // autopilot's altitude; away from it, it doesn't.
+        if (!atStart(route)) {
+          this.altitudeFor = null;
+        }
         this.ask(route);
         return null;
       }
@@ -286,6 +296,44 @@
         route: routeSignature(fms),
       };
       this.sayLoaded(route, load.name, plan, without, load.unasked);
+      if (this.altitudeFor === route.id) {
+        this.setAltitude(route, load.flight);
+      }
+    }
+
+    /**
+     * Sets the autopilot's altitude for route, loaded at its start into
+     * flight, see AutopilotAltitude, and says so after what the load
+     * said. Not waited for: it reads back a moment later.
+     * @param {ServerRoute} route
+     */
+    setAltitude(route, flight) {
+      return this.sayAltitude(
+        this.altitude.set(
+          route,
+          () => this.flight === flight && inFlight(),
+          this.seen.flew,
+        ),
+      );
+    }
+
+    /**
+     * Says what setting the autopilot's altitude, trying, came to, if
+     * anything: see AutopilotAltitude.
+     * @param {Promise<AltitudeTold | null>} trying
+     */
+    sayAltitude(trying) {
+      return trying
+        .then((told) => {
+          if (told) {
+            message(told.text, !told.ok);
+          }
+        })
+        .catch((e) => {
+          console.error(
+            "[SkyDemonConnect] autopilot altitude not set: " + errorText(e),
+          );
+        });
     }
 
     /**

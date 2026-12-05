@@ -15,7 +15,9 @@ SkyDemon route. How its points get names is in
 - Avionics: [the G1000](#the-g1000), [the G3000](#the-g3000),
   [the G3X Touch](#the-g3x-touch),
   [how points are matched and named](#how-points-are-matched-and-named),
-  [altitudes](#altitudes), [the TDS GTNXi](#tds-gtnxi)
+  [altitudes](#altitudes),
+  [the autopilot's altitude](#the-autopilots-altitude),
+  [the TDS GTNXi](#tds-gtnxi)
 - [The EFB app](#the-efb-app), its [fuel and payload](#fuel-and-payload),
   [Create SkyDemon aircraft](#create-skydemon-aircraft) and
   [Import latest SimBrief plan](#importing-from-simbrief)
@@ -122,7 +124,9 @@ in SkyDemon on the PC.
 At the route's start means: on the ground, taxiing or stopped below
 30 kt, within 5 NM of the route's first point. There the G1000, the G3000
 and the G3X Touch load a route by themselves, the EFB app sends it to
-other avionics, and of a plan with
+other avionics, the one that loads or sends it sets
+[the autopilot's altitude](#the-autopilots-altitude) to a VFR route's
+first leg's, once a flight, and of a plan with
 [several landings](#routes-with-several-landings) the route starting
 there is the one handed out. Until MSFS has the aircraft's position,
 which it gives as 0°/0° while it still places the aircraft, a new route
@@ -258,7 +262,9 @@ C182T:
   loaded from the EFB or one SkyDemonConnect loaded. Any other, e.g. one
   typed in or loaded by another tool such as Navigraph's plugin, makes
   the MFD ask first, as below. A plan loaded as the flight starts, before
-  the G1000's own load has settled, counts as the G1000's own.
+  the G1000's own load has settled, counts as the G1000's own. For a VFR
+  route it also sets [the autopilot's altitude](#the-autopilots-altitude)
+  to the first leg's.
 - **Elsewhere and in flight**, a route saved during the flight makes the MFD
   ask first: **LOAD** replaces the active flight plan, **KEEP** leaves it, and
   either way the route isn't offered again until it is saved with changes to
@@ -467,6 +473,46 @@ In detail:
   before it. An example is the last waypoint reached climbing, with the
   destination's circuit altitude close behind it. The waypoint before it
   is then checked the same way.
+
+## The autopilot's altitude
+
+For a VFR route, [at its start](#at-the-routes-start), as the G1000,
+the G3000 or the G3X Touch loads it, by itself or with **LOAD** over
+another flight plan there, or the EFB app sends it by itself to
+[other avionics](#other-avionics), the autopilot's altitude preselector
+is set to the altitude of the route's first leg, to 100 ft: a flight
+level as its feet, e.g. FL65 as 6500 ft, the route's altitude where that
+leg has none of its own. The MFD says so, e.g.
+`SkyDemonConnect: Autopilot altitude set to 5,500 ft (route's first leg)`,
+or, where the EFB app sent the route, its page, below what sending says,
+until another route comes. There is no setting for it: set the altitude
+you want after it.
+
+- Once a flight: after it, nothing sets it again until the next flight,
+  so that what you set since stays, e.g. a clearance, also when the
+  route is loaded or sent again, or saved again with changes. One you
+  set before it, after the flight's first request for the route with
+  the avionics on, e.g. at the ramp or while the MFD asks **LOAD** or
+  **KEEP**, stays too, and counts as that once.
+- Only before the aircraft has flown in this flight, on the ground at
+  the start: never in the air or elsewhere, so not for a route saved
+  during the flight away from its start, also when loaded with **LOAD**
+  or **Send to avionics**, and not after a landing, e.g. for the next
+  route of a plan with [several landings](#routes-with-several-landings).
+- Not for an IFR route, nor SkyDemon's IFR+VFR, whose altitudes are
+  ATC's; not while an altitude hold is engaged, which counts as the
+  once, nor in an aircraft without an autopilot.
+- Cold and dark, it waits for the avionics' power: once their bus has
+  10 V or more, or the avionics circuit is on, it is set, if the
+  aircraft is still on the ground at the start.
+- Only the one that loads the route sets it: where the plugin loads the
+  routes, the EFB app doesn't, also for a route the plugin failed to
+  load and you send with **Send to avionics**.
+- It is set with MSFS's standard event for it (`AP_ALT_VAR_SET_ENGLISH`)
+  and read back 2 seconds later. Unchanged then, as in an aircraft
+  whose autopilot doesn't take it, it says
+  `Autopilot altitude 5,500 ft not taken by this aircraft`: set it
+  yourself. One you set meanwhile is left as it is, without a word.
 
 ## TDS GTNXi
 
@@ -725,6 +771,10 @@ SkyDemon routes are off. Just after a flight has started, until
 SkyDemonConnect's first answer about 15 seconds later, it says "Flight
 started: asking SkyDemonConnect for the route".
 
+Below what it says of sending, the page says when it set
+[the autopilot's altitude](#the-autopilots-altitude) at the route's
+start, or that the aircraft didn't take it.
+
 Its last card, **Import latest SimBrief plan**, imports your latest
 SimBrief plan as the tray menu's item does, see
 [Importing from SimBrief](#importing-from-simbrief), and shows the route
@@ -927,14 +977,16 @@ from the EFB:
 
 - **[At the route's start](#at-the-routes-start)** it sends it right
   away, 15 seconds after the flight has started, or as soon as you save
-  it. Should SkyDemonConnect start only during the flight, or not answer
-  for a few seconds (two requests in a row or more), the app waits about
-  half a minute once it answers, until a route plugin would have asked as
-  well. Should the sim not find the route's airports yet, e.g.
-  as it still loads, the app sends it once they are found, looking again after
-  30 seconds, then twice as long each time, up to 5 minutes. A route found
-  only once the aircraft has left its start, or a new flight has started,
-  isn't sent by itself.
+  it, and for a VFR route sets
+  [the autopilot's altitude](#the-autopilots-altitude) to the first
+  leg's. Should SkyDemonConnect start only during the flight,
+  or not answer for a few seconds (two requests in a row or more), the
+  app waits about half a minute once it answers, until a route plugin
+  would have asked as well. Should the sim not find the route's airports
+  yet, e.g. as it still loads, the app sends it once they are found,
+  looking again after 30 seconds, then twice as long each time, up to 5
+  minutes. A route found only once the aircraft has left its start, or a
+  new flight has started, isn't sent by itself.
 - **Elsewhere and in flight**, a route saved during the flight brings a
   notification; open the app and tap **Send to avionics**. It also sends a
   route [saved before the flight](#saved-before-the-flight), which is
@@ -1357,6 +1409,8 @@ the EFB app shows its own on its page.
 | `EDDP-EDAC loaded`                                                                                                                                     | nothing: the flight plan is the route                                                                                                                                                                                                                                                                                                                    |
 | `EDDP-EDAC loaded; 2 points not found yet, retrying`                                                                                                   | nothing: MSFS still loads its data; at the route's start it loads the route once more when they are found                                                                                                                                                                                                                                                |
 | `EDDP-EDAC loaded without 3 altitudes`                                                                                                                 | check the flight plan: those points or altitudes are missing, e.g. a descent before the last climb, which VNAV doesn't fly, see [Altitudes](#altitudes)                                                                                                                                                                                                  |
+| `Autopilot altitude set to 5,500 ft (route's first leg)` (also EFB)                                                                                    | nothing: set another if you want, see [The autopilot's altitude](#the-autopilots-altitude)                                                                                                                                                                                                                                                               |
+| `Autopilot altitude 5,500 ft not taken by this aircraft` (also EFB)                                                                                    | set it yourself: it was unchanged 2 seconds later, as this aircraft's autopilot doesn't take MSFS's standard event for it                                                                                                                                                                                                                                |
 | `EDDP-EDAC saved before flight, 42 NM away: save it again`                                                                                             | save the route again in SkyDemon, even unchanged: it is then offered, see [Saved before the flight](#saved-before-the-flight)                                                                                                                                                                                                                            |
 | `EDDP-EDAC: you left its start, save it again`                                                                                                         | save the route again in SkyDemon                                                                                                                                                                                                                                                                                                                         |
 | `EDDP-EDAC not loaded (G1000 refused it), trying again`                                                                                                | nothing: it tries once more by itself                                                                                                                                                                                                                                                                                                                    |

@@ -77,6 +77,7 @@ function plugin(values, net, sdk, clock, globals, token) {
   const names = [
     "crossings",
     "levelConstraints",
+    "firstLegLevel",
     "pickFix",
     "elevationFt",
     "altitude",
@@ -3920,6 +3921,521 @@ test("between flights no route is asked for, nor loaded or asked about", async (
   own();
   await loading;
   assert.match(scope.logged.log.join("\n"), /Aa - Bb not loaded: a new flight/);
+});
+
+// LOAD_ROUTE planned for VFR.
+const VFR_ROUTE = Object.assign({}, LOAD_ROUTE, { vfr: true });
+
+/**
+ * A G1000 of g1000 in an aircraft with an autopilot, its avionics on,
+ * on the ground at the route's start unless values say otherwise,
+ * SkyDemonConnect serving net's route, whose altitude preselector takes
+ * the key event, unless o.ignores, its read back done at once, unless
+ * o.clock has the timers:
+ * { scope, p, sim, inserted, keys, net, dialog }, keys the altitudes
+ * the key event got.
+ */
+async function withAutopilot(values, opts) {
+  const o = opts || {};
+  const net = {};
+  const { dialog, views } = messageDialog();
+  const g = await g1000(
+    Object.assign(
+      { "AUTOPILOT AVAILABLE": 1, "ELECTRICAL AVIONICS BUS VOLTAGE": 28 },
+      AT_START,
+      values,
+    ),
+    Object.assign({ net, views, timers: [2000] }, o),
+  );
+  const keys = [];
+  Object.defineProperty(g.sim, "K:AP_ALT_VAR_SET_ENGLISH", {
+    set: (v) => {
+      keys.push(v);
+      if (!o.ignores) {
+        g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = v;
+      }
+    },
+  });
+  return Object.assign(g, { keys, net, dialog });
+}
+
+/** Has p ask for route, and lets its load and what follows run. */
+async function pollFor(g, route) {
+  g.net.fetch = () => Promise.resolve(answer(route));
+  await g.p.pollOnce();
+  await g.p.loads;
+  await settle();
+}
+
+test("firstLegLevel: the first leg's, else the route's, else none", () => {
+  const { firstLegLevel } = plugin();
+  const route = (leg, own) =>
+    Object.assign(
+      { points: [{ lat: 50, lon: 7 }, Object.assign({ lat: 51 }, leg)] },
+      own,
+    );
+  assert.deepEqual(plain(firstLegLevel(route({ levelFt: 2500 }))), {
+    feet: 2500,
+    flightLevel: false,
+  });
+  assert.deepEqual(
+    plain(
+      firstLegLevel(
+        route(
+          { levelFt: 6500, flightLevel: true },
+          { levelFt: 3000, flightLevel: false },
+        ),
+      ),
+    ),
+    { feet: 6500, flightLevel: true },
+  );
+  assert.deepEqual(
+    plain(
+      firstLegLevel(
+        route({ levelFt: 0 }, { levelFt: 7500, flightLevel: true }),
+      ),
+    ),
+    { feet: 7500, flightLevel: true },
+  );
+  assert.equal(firstLegLevel(route({}, {})), null);
+  assert.equal(firstLegLevel({ points: [{}], levelFt: 0 }), null);
+});
+
+test("autopilot altitude: set at the route's start to its first leg's, once a flight, after the load", async () => {
+  const g = await withAutopilot();
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  assert.deepEqual(g.keys, [3000]);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Autopilot altitude set to 3,000 ft (route's first leg)",
+  );
+  // Said as news, not as a warning.
+  assert.match(g.scope.logged.log.join("\n"), /Autopilot altitude set/);
+  assert.doesNotMatch(g.scope.logged.error.join("\n"), /Autopilot altitude/);
+  // Loaded again, e.g. after a search MSFS didn't answer: not set again,
+  // so that what the pilot set since stays.
+  g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 5000;
+  g.p.lastId = null;
+  await pollFor(g, VFR_ROUTE);
+  assert.equal(g.inserted.length, 2);
+  assert.deepEqual(g.keys, [3000]);
+  assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+
+  // Nor for a new route at its start, e.g. saved again with changes,
+  // which might replace a clearance the pilot set.
+  const next = Object.assign({}, VFR_ROUTE, {
+    id: "r2",
+    points: VFR_ROUTE.points.map((pt, i) =>
+      i === 1 ? Object.assign({}, pt, { levelFt: 4500 }) : pt,
+    ),
+  });
+  await pollFor(g, next);
+  assert.equal(g.inserted.length, 3);
+  assert.deepEqual(g.keys, [3000]);
+
+  // A new flight sets it again, as loaded by itself at its start there,
+  // not as of the flight before.
+  g.p.newFlight();
+  askNow(g.p);
+  ownLoad(g.scope, g.p);
+  await g.p.loadNow(next);
+  await settle();
+  assert.deepEqual(g.keys, [3000]);
+  await pollFor(g, next);
+  assert.deepEqual(g.keys, [3000, 4500]);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Autopilot altitude set to 4,500 ft (route's first leg)",
+  );
+});
+
+test("autopilot altitude: LOAD over another's flight plan at the start sets it", async () => {
+  const g = await withAutopilot();
+  ownLoad(g.scope, g.p);
+  // Loaded by another tool after the G1000's own.
+  g.fms.legs.push(
+    { leg: { type: 1, fixIcao: "AED    EDAA " } },
+    { leg: { type: 1, fixIcao: "AED    EDBB " } },
+  );
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.inserted, []);
+  assert.deepEqual(g.keys, []);
+  g.dialog.accepts[0](null, true);
+  await g.p.loads;
+  await settle();
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  assert.deepEqual(g.keys, [3000]);
+});
+
+test("autopilot altitude: not once the aircraft has flown, also back at the start", async () => {
+  // Started in the air near the start: the route is asked about.
+  const g = await withAutopilot(AIRBORNE);
+  g.p.startedAt = 0;
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.inserted, []);
+  // Flies, lands, and taxies back to the start.
+  Object.assign(g.sim, { "GROUND VELOCITY": 90 });
+  await pollFor(g, VFR_ROUTE);
+  g.sim["PLANE LATITUDE"] = 50.1;
+  await pollFor(g, VFR_ROUTE);
+  Object.assign(g.sim, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 0,
+    "PLANE LATITUDE": 50,
+  });
+  // A route saved there loads by itself, without the autopilot's
+  // altitude, as do the next of a plan's.
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  assert.deepEqual(g.keys, []);
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /not at the start before a flight/,
+  );
+});
+
+test("autopilot altitude: a route asked about away from the start, or whose load failed, loses it", async () => {
+  const g = await withAutopilot();
+  ownLoad(g.scope, g.p);
+  g.p.lastId = "r";
+  // Loaded by itself at its start, the start left meanwhile: asked.
+  g.p.altitudeFor = "r";
+  g.sim["PLANE LONGITUDE"] = 6;
+  await g.p.loadNow(VFR_ROUTE, true);
+  assert.equal(g.p.altitudeFor, null);
+  // Failed, it is only loaded at its start by itself again.
+  g.p.altitudeFor = "r";
+  g.p.failed(VFR_ROUTE, "EDAA-EDBB not loaded (G1000 refused it)");
+  assert.equal(g.p.altitudeFor, null);
+  // Offered away from it.
+  g.p.altitudeFor = "r";
+  g.p.lastId = null;
+  await pollFor(g, VFR_ROUTE);
+  assert.equal(g.p.altitudeFor, null);
+});
+
+test("autopilot altitude: a flight level as its feet, to whole 100 ft, said as the level", async () => {
+  const g = await withAutopilot();
+  const route = Object.assign({}, VFR_ROUTE, {
+    points: VFR_ROUTE.points.map((pt, i) =>
+      i === 1
+        ? Object.assign({}, pt, { levelFt: 6540, flightLevel: true })
+        : pt,
+    ),
+  });
+  await pollFor(g, route);
+  assert.deepEqual(g.keys, [6500]);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Autopilot altitude set to FL65 (route's first leg)",
+  );
+});
+
+test("autopilot altitude: without the first leg's level the route's, without either none", async () => {
+  const leg = (route, levels) =>
+    Object.assign({}, route, levels, {
+      points: route.points.map((pt, i) =>
+        i === 1 ? Object.assign({}, pt, { levelFt: 0 }) : pt,
+      ),
+    });
+  const g = await withAutopilot();
+  await pollFor(g, leg(VFR_ROUTE, { levelFt: 2500, flightLevel: false }));
+  assert.deepEqual(g.keys, [2500]);
+
+  const none = await withAutopilot();
+  await pollFor(none, leg(VFR_ROUTE, {}));
+  assert.equal(none.inserted.length, 1);
+  assert.deepEqual(none.keys, []);
+  assert.deepEqual(none.scope.logged.error, []);
+  assert.match(none.scope.logged.log.join("\n"), /not set: no altitude/);
+  assert.equal(
+    none.scope.screen.textContent,
+    "SkyDemonConnect: EDAA-EDBB loaded",
+  );
+});
+
+test("autopilot altitude: not in the air, nor away from the start, also when loaded with LOAD", async () => {
+  for (const where of [
+    AIRBORNE,
+    // On the ground 39 NM from the start.
+    { "PLANE LONGITUDE": 6 },
+  ]) {
+    const g = await withAutopilot(where);
+    // Saved during the flight.
+    g.p.startedAt = 0;
+    await pollFor(g, VFR_ROUTE);
+    assert.deepEqual(g.inserted, []);
+    g.dialog.accepts[0](null, true);
+    await g.p.loads;
+    await settle();
+    assert.deepEqual(g.inserted, ["USD    VRP01"]);
+    assert.deepEqual(g.keys, []);
+    assert.equal(
+      g.scope.screen.textContent,
+      "SkyDemonConnect: EDAA-EDBB loaded",
+    );
+  }
+});
+
+test("autopilot altitude: a route loaded at its start once the aircraft left it isn't set", async () => {
+  const g = await withAutopilot();
+  g.p.lastId = "r";
+  g.p.altitudeFor = "r";
+  // Asked after all, LOAD chosen once the aircraft taxied away.
+  g.sim["PLANE LONGITUDE"] = 6;
+  await g.p.loadNow(VFR_ROUTE);
+  await settle();
+  assert.equal(g.inserted.length, 1);
+  assert.deepEqual(g.keys, []);
+  // Nor once back there for its next load, as none of its own.
+  g.sim["PLANE LONGITUDE"] = 7;
+  g.p.altitudeFor = null;
+  await g.p.loadNow(VFR_ROUTE);
+  await settle();
+  assert.deepEqual(g.keys, []);
+});
+
+test("autopilot altitude: not while an altitude hold is engaged, nor without an autopilot", async () => {
+  const g = await withAutopilot({ "AUTOPILOT ALTITUDE LOCK": 1 });
+  await pollFor(g, VFR_ROUTE);
+  assert.equal(g.inserted.length, 1);
+  assert.deepEqual(g.keys, []);
+  assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.match(g.scope.logged.log.join("\n"), /altitude hold on/);
+  // Nor later in that flight, once the hold is off, also for a newer
+  // route.
+  g.sim["AUTOPILOT ALTITUDE LOCK"] = 0;
+  g.p.lastId = null;
+  await pollFor(g, VFR_ROUTE);
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
+  assert.equal(g.inserted.length, 3);
+  assert.deepEqual(g.keys, []);
+  // In a new flight, it does.
+  g.p.newFlight();
+  askNow(g.p);
+  ownLoad(g.scope, g.p);
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, [3000]);
+
+  const none = await withAutopilot({ "AUTOPILOT AVAILABLE": 0 });
+  await pollFor(none, VFR_ROUTE);
+  assert.equal(none.inserted.length, 1);
+  assert.deepEqual(none.keys, []);
+  assert.equal(
+    none.scope.screen.textContent,
+    "SkyDemonConnect: EDAA-EDBB loaded",
+  );
+  // Given up on for the flight.
+  none.sim["AUTOPILOT AVAILABLE"] = 1;
+  await pollFor(none, Object.assign({}, VFR_ROUTE, { id: "r2" }));
+  assert.deepEqual(none.keys, []);
+});
+
+test("autopilot altitude: one the pilot set since the flight's first poll stays", async () => {
+  // Set at the ramp, the route saved there after.
+  const g = await withAutopilot();
+  await pollFor(g, null);
+  g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  assert.deepEqual(g.keys, []);
+  assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.match(g.scope.logged.log.join("\n"), /not set: the pilot's, 3500 ft/);
+  // Nor later in that flight.
+  g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 0;
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
+  assert.deepEqual(g.keys, []);
+
+  // Set while LOAD over another's plan was asked.
+  const d = await withAutopilot();
+  ownLoad(d.scope, d.p);
+  d.fms.legs.push({ leg: { type: 1, fixIcao: "AED    EDAA " } });
+  await pollFor(d, VFR_ROUTE);
+  d.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2500;
+  d.dialog.accepts[0](null, true);
+  await d.p.loads;
+  await settle();
+  assert.deepEqual(d.inserted, ["USD    VRP01"]);
+  assert.deepEqual(d.keys, []);
+});
+
+test("autopilot altitude: cold and dark, set once the avionics have power, at the start", async () => {
+  const g = await withAutopilot({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  assert.deepEqual(g.keys, []);
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, []);
+  assert.equal(
+    g.scope.logged.log.filter((l) => l.includes("waits for the avionics"))
+      .length,
+    1,
+  );
+  // Below 10 V, none; a 12 V system's battery is enough.
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 9;
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, []);
+  // The preselector as the autopilot shows it once powered, which isn't
+  // the pilot's.
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 12;
+  g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 1200;
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, [3000]);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Autopilot altitude set to 3,000 ft (route's first leg)",
+  );
+
+  // The avionics circuit on counts as power, where the bus says none.
+  const c = await withAutopilot({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
+  await pollFor(c, VFR_ROUTE);
+  c.sim["CIRCUIT AVIONICS ON"] = 1;
+  await pollFor(c, VFR_ROUTE);
+  assert.deepEqual(c.keys, [3000]);
+
+  // Power only as the route loads, after the poll: set.
+  const late = await withAutopilot({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
+  await pollFor(late, null);
+  Object.assign(late.sim, {
+    "ELECTRICAL AVIONICS BUS VOLTAGE": 28,
+    "AUTOPILOT ALTITUDE LOCK VAR:1": 1200,
+  });
+  late.p.lastId = "r";
+  late.p.altitudeFor = "r";
+  await late.p.loadNow(VFR_ROUTE, true);
+  await settle();
+  assert.deepEqual(late.keys, [3000]);
+
+  // A new flight forgets the route waiting.
+  const left = await withAutopilot({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
+  await pollFor(left, VFR_ROUTE);
+  left.p.newFlight();
+  askNow(left.p);
+  left.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(left, null);
+  assert.deepEqual(left.keys, []);
+
+  // Power only once the aircraft left the start: not set.
+  const away = await withAutopilot({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
+  await pollFor(away, VFR_ROUTE);
+  Object.assign(away.sim, {
+    "PLANE LONGITUDE": 6,
+    "ELECTRICAL AVIONICS BUS VOLTAGE": 28,
+  });
+  await pollFor(away, VFR_ROUTE);
+  away.sim["PLANE LONGITUDE"] = 7;
+  await pollFor(away, VFR_ROUTE);
+  assert.deepEqual(away.keys, []);
+});
+
+test("autopilot altitude: not taken by the aircraft is said once a flight", async () => {
+  const g = await withAutopilot({}, { ignores: true });
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, [3000]);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Autopilot altitude 3,000 ft not taken by this aircraft",
+  );
+  // Said as a warning.
+  assert.match(
+    g.scope.logged.error.join("\n"),
+    /Autopilot altitude 3,000 ft not taken/,
+  );
+  // A newer route in the same flight tries nothing.
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
+  assert.deepEqual(g.keys, [3000]);
+  assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  // A new flight tries again.
+  g.p.newFlight();
+  askNow(g.p);
+  ownLoad(g.scope, g.p);
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, [3000, 3000]);
+
+  // Read back within half a step it is taken, e.g. by an autopilot of
+  // 20 ft steps.
+  const near = await withAutopilot({}, { ignores: true });
+  near.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3040;
+  await pollFor(near, VFR_ROUTE);
+  assert.equal(
+    near.scope.screen.textContent,
+    "SkyDemonConnect: Autopilot altitude set to 3,000 ft (route's first leg)",
+  );
+  const off = await withAutopilot({}, { ignores: true });
+  off.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2950;
+  await pollFor(off, VFR_ROUTE);
+  assert.match(off.scope.screen.textContent, /not taken by this aircraft$/);
+});
+
+test("autopilot altitude: one the pilot set before the read back is neither taken nor not", async () => {
+  let readBack = () => {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        readBack = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  const g = await withAutopilot({}, { clock });
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, [3000]);
+  g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 5500;
+  readBack();
+  await settle();
+  assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.doesNotMatch(g.scope.logged.error.join("\n"), /not taken/);
+  assert.match(g.scope.logged.log.join("\n"), /set to 5500 ft meanwhile/);
+  // Not again in that flight, but in the next.
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
+  assert.deepEqual(g.keys, [3000]);
+  g.p.newFlight();
+  askNow(g.p);
+  ownLoad(g.scope, g.p);
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, [3000, 3000]);
+});
+
+test("autopilot altitude: not for an IFR route, also SkyDemon's IFR+VFR", async () => {
+  // SkyDemonConnect serves Rules="Mixed" as not VFR, as IFR, and an
+  // older one no vfr at all.
+  for (const rules of [{ vfr: false }, { vfr: undefined }]) {
+    const g = await withAutopilot();
+    await pollFor(g, Object.assign({}, VFR_ROUTE, rules));
+    assert.equal(g.inserted.length, 1);
+    assert.deepEqual(g.keys, []);
+    assert.equal(
+      g.scope.screen.textContent,
+      "SkyDemonConnect: EDAA-EDBB loaded",
+    );
+    assert.match(g.scope.logged.log.join("\n"), /not set: not a VFR route/);
+  }
+});
+
+test("autopilot altitude: a flight left before the read back says nothing", async () => {
+  let readBack = () => {};
+  const g = await withAutopilot(
+    {},
+    {
+      clock: {
+        setTimeout: (fn, ms) => {
+          if (ms === 2000) {
+            readBack = fn;
+          }
+          return null;
+        },
+        clearTimeout: () => {},
+      },
+    },
+  );
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, [3000]);
+  g.p.newFlight();
+  readBack();
+  await settle();
+  assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
 });
 
 test("every MFD text fits a line, with four-letter idents", () => {

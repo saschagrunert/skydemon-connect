@@ -118,6 +118,18 @@
   // one off the ground flies, rather than being set down as a flight
   // starts: position.TaxiKnots, as contract_internal_test.go checks.
   const TAXI_KT = 30;
+  // The autopilot's altitude preselector is set to whole AP_STEP_FT, see
+  // AutopilotAltitude, and read back AP_VERIFY_MS later: taken if within
+  // half a step, as an autopilot of its own steps may round it. The set
+  // fails after AP_SET_MS, should the sim not answer it.
+  const AP_STEP_FT = 100;
+  const AP_VERIFY_MS = 2000;
+  const AP_SET_MS = 10000;
+  // The preselector of index 1, which the key event sets without one.
+  const AP_ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
+  // The avionics have power, and with them the autopilot, from this
+  // voltage of their bus on, as a 12 V system's battery has it.
+  const AP_POWER_V = 10;
   // ---- end shared: constants ----
 
   const ROUTE_URL =
@@ -1162,6 +1174,22 @@
       ? Math.round(Math.max(...meters) / METERS_PER_FT)
       : NaN;
   }
+
+  /**
+   * 4300 as 4,300, whole: the sim's browser engine may know no locales.
+   * Anything but a number, as from another program than SkyDemonConnect,
+   * is NaN, never HTML.
+   */
+  function thousands(v) {
+    return String(Math.round(Number(v))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+
+  /** A level as SkyDemon shows it: 4,500 ft, or FL55. */
+  function levelText(feet, flightLevel) {
+    return flightLevel
+      ? "FL" + Math.round(feet / 100)
+      : thousands(Math.round(feet)) + " ft";
+  }
   // ---- end shared: helpers ----
 
   // ---- shared: facilities ----
@@ -1814,13 +1842,6 @@
     return highest(route).feet;
   }
 
-  /** A level as SkyDemon shows it: 4,500 ft, or FL55. */
-  function levelText(feet, flightLevel) {
-    return flightLevel
-      ? "FL" + Math.round(feet / 100)
-      : thousands(Math.round(feet)) + " ft";
-  }
-
   /**
    * The route as the EFB sends routes to the avionics, as the G1000
    * plugin's v2 builds it: SkyDemon saves positions only. A first or last
@@ -2056,6 +2077,228 @@
     return (bare ? String(n) : count(n, "point")) + " not found yet";
   }
   // ---- end shared: names ----
+
+  // ---- shared: autopilot ----
+  /**
+   * The level of a route's first leg, { feet, flightLevel }, else the
+   * route's own, null without either. SkyDemonConnect already gives a
+   * leg without a level of its own the route's: this is for one without
+   * any.
+   * @param {ServerRoute} route
+   */
+  function firstLegLevel(route) {
+    const leg = route.points[1];
+    if (leg && leg.levelFt > 0) {
+      return { feet: leg.levelFt, flightLevel: !!leg.flightLevel };
+    }
+    return route.levelFt > 0
+      ? { feet: route.levelFt, flightLevel: !!route.flightLevel }
+      : null;
+  }
+
+  /**
+   * Whether the avionics, and with them the autopilot, have power: by
+   * their bus's voltage, or the avionics circuit, whichever the
+   * aircraft's electrical system has. An autopilot without may drop the
+   * key event.
+   */
+  function avionicsPowered() {
+    return (
+      SimVar.GetSimVarValue("ELECTRICAL AVIONICS BUS VOLTAGE", "volts") >=
+        AP_POWER_V || !!SimVar.GetSimVarValue("CIRCUIT AVIONICS ON", "bool")
+    );
+  }
+
+  /**
+   * What AutopilotAltitude tells the pilot of route: ok once read back
+   * as set, not ok as read back unchanged.
+   * @typedef {{ text: string, ok: boolean, route: ServerRoute }} AltitudeTold
+   */
+
+  /**
+   * Sets the autopilot's altitude preselector to the level of a VFR
+   * route's first leg, as the route plugin loads the route by itself at
+   * its start, or the EFB app sends it so: once a flight, so that what
+   * the pilot sets after it stays, e.g. a clearance, also with a route
+   * saved anew, and only on the ground at the start, before the aircraft
+   * has flown. Not once the pilot set another since the flight's first
+   * poll, nor while an altitude hold is engaged, nor in an aircraft
+   * without an autopilot. Without power for the avionics yet, as cold
+   * and dark, the route waits for it, see tick.
+   */
+  class AutopilotAltitude {
+    constructor() {
+      // over: set, tried or given up in this flight. before: the
+      // preselector at the flight's first poll with power, null until
+      // then. waiting: the route to set it for once the avionics have
+      // power, null without; told: a wait for power was logged in this
+      // flight.
+      this.over = false;
+      /** @type {number | null} */
+      this.before = null;
+      /** @type {ServerRoute | null} */
+      this.waiting = null;
+      this.told = false;
+    }
+
+    /** Starts over, for a new flight. */
+    reset() {
+      this.over = false;
+      this.before = null;
+      this.waiting = null;
+      this.told = false;
+    }
+
+    /**
+     * Sets it for route, just loaded or sent, and returns what to tell
+     * the pilot, see attempt.
+     * @param {ServerRoute} route
+     * @param {() => boolean} current
+     * @param {boolean} flew
+     * @returns {Promise<AltitudeTold | null>}
+     */
+    set(route, current, flew) {
+      this.waiting = route;
+      return this.attempt(current, flew);
+    }
+
+    /**
+     * With each poll of a flight: notes the preselector at the first with
+     * power, and sets it for the route waiting for power, if it has
+     * come, see attempt.
+     * @param {() => boolean} current
+     * @param {boolean} flew
+     * @returns {Promise<AltitudeTold | null>}
+     */
+    tick(current, flew) {
+      if (this.before === null && avionicsPowered()) {
+        this.before = SimVar.GetSimVarValue(AP_ALTITUDE, "feet");
+      }
+      return this.attempt(current, flew);
+    }
+
+    /**
+     * Sets it for the route waiting and returns what to tell the pilot,
+     * null for nothing. Read back neither as set nor unchanged, the pilot
+     * set another meanwhile: nothing. flew tells whether the aircraft has
+     * flown in this flight, current whether the flight it was for still
+     * runs, as the read back comes AP_VERIFY_MS later. It sets it as MSFS's standard input
+     * does, the key event of the preselector, of index 1 without one,
+     * which the Garmin autopilots take as a set, not as a step.
+     * @param {() => boolean} current
+     * @param {boolean} flew
+     * @returns {Promise<AltitudeTold | null>}
+     */
+    async attempt(current, flew) {
+      const route = this.waiting;
+      if (!route || this.over) {
+        return null;
+      }
+      const level = firstLegLevel(route);
+      const why = level ? this.whyNot(route, flew) : "no altitude";
+      if (!level || why) {
+        console.log("[SkyDemonConnect] autopilot altitude not set: " + why);
+        this.waiting = null;
+        return null;
+      }
+      if (!avionicsPowered()) {
+        if (!this.told) {
+          this.told = true;
+          console.log(
+            "[SkyDemonConnect] autopilot altitude waits for the avionics' power",
+          );
+        }
+        return null;
+      }
+      this.over = true;
+      const start = SimVar.GetSimVarValue(AP_ALTITUDE, "feet");
+      if (this.before === null) {
+        this.before = start;
+      }
+      if (start !== this.before) {
+        console.log(
+          "[SkyDemonConnect] autopilot altitude not set: the pilot's, " +
+            start +
+            " ft",
+        );
+        return null;
+      }
+      if (SimVar.GetSimVarValue("AUTOPILOT ALTITUDE LOCK", "bool")) {
+        console.log(
+          "[SkyDemonConnect] autopilot altitude not set: altitude hold on",
+        );
+        return null;
+      }
+
+      const feet = Math.round(level.feet / AP_STEP_FT) * AP_STEP_FT;
+      const text = levelText(feet, level.flightLevel);
+      // The sim's SetSimVarValue answers with a promise, also when it
+      // refuses or takes long: read back all the same.
+      try {
+        await within(
+          Promise.resolve().then(() =>
+            SimVar.SetSimVarValue("K:AP_ALT_VAR_SET_ENGLISH", "number", feet),
+          ),
+          AP_SET_MS,
+        );
+      } catch (e) {
+        console.error("[SkyDemonConnect] autopilot altitude: " + errorText(e));
+      }
+      await sleep(AP_VERIFY_MS);
+      if (!current()) {
+        return null;
+      }
+      const now = SimVar.GetSimVarValue(AP_ALTITUDE, "feet");
+      if (Math.abs(now - feet) < AP_STEP_FT / 2) {
+        return {
+          text: "Autopilot altitude set to " + text + " (route's first leg)",
+          ok: true,
+          route,
+        };
+      }
+      if (now !== start) {
+        console.log(
+          "[SkyDemonConnect] autopilot altitude set to " +
+            now +
+            " ft meanwhile, not " +
+            feet,
+        );
+        return null;
+      }
+      console.error(
+        "[SkyDemonConnect] autopilot altitude not taken: " + now + " ft",
+      );
+      return {
+        text: "Autopilot altitude " + text + " not taken by this aircraft",
+        ok: false,
+        route,
+      };
+    }
+
+    /**
+     * Why it isn't set for route, "" for nothing, once the avionics have
+     * power; flew: the aircraft has flown in this flight. An aircraft
+     * without an autopilot is given up on for the flight.
+     * @param {ServerRoute} route
+     * @param {boolean} flew
+     */
+    whyNot(route, flew) {
+      if (!route.vfr) {
+        // An IFR route's altitudes are ATC's to give, also SkyDemon's
+        // IFR+VFR, Mixed, which SkyDemonConnect serves as IFR.
+        return "not a VFR route";
+      }
+      if (flew || !atStart(route)) {
+        return "not at the start before a flight";
+      }
+      if (!SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
+        this.over = true;
+        return "none";
+      }
+      return "";
+    }
+  }
+  // ---- end shared: autopilot ----
 
   /**
    * The legs as the page lists them, with the time and fuel each takes in
@@ -4491,6 +4734,17 @@
       // resendId is the route sent by itself with positions for navaids
       // and waypoints not found, sent once more when they are.
       this.resendId = null;
+      // altitude sets the autopilot's altitude to the first leg's, of
+      // altitudeFor, the route of the last send, if by itself at its
+      // start, also should a tap on Send make it the pilot's, see
+      // setAltitude; altitudeStatus says how it went, of the route
+      // altitudeShownFor, while that is the newest.
+      this.altitude = new AutopilotAltitude();
+      /** @type {string | null} */
+      this.altitudeFor = null;
+      this.altitudeStatus = sdk.Subject.create("");
+      /** @type {string | null} */
+      this.altitudeShownFor = null;
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only sent near its start. startedAt is
       // when the flight started; first, that no route was seen yet,
@@ -4718,6 +4972,21 @@
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't sent once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
+      // The autopilot's altitude, of a route waiting for the avionics'
+      // power, while it is the newest and no route plugin loads them.
+      const waiting = this.altitude.waiting;
+      if (
+        waiting &&
+        (this.avionics || !this.route || this.route.id !== waiting.id)
+      ) {
+        this.altitude.waiting = null;
+      }
+      this.sayAltitude(
+        this.altitude.tick(
+          () => this.flight === flight && inFlight(),
+          this.seen.flew,
+        ),
+      );
 
       const asked = await askServer(ROUTE_URL);
       const firstAsk = this.firstAsk;
@@ -4790,6 +5059,7 @@
       this.canSend.set(false);
       this.canLoad.set(false);
       this.canFile.set(false);
+      this.altitudeStatus.set("");
       this.status.set("Waiting for the flight to start");
       // The next flight counts its failed requests anew, see startFlight,
       // and says so again should SkyDemonConnect still not answer: down
@@ -4819,6 +5089,7 @@
       this.sentId = null;
       this.pending = null;
       this.resendId = null;
+      this.altitude.reset();
       this.said = "";
       // Its aircraft may be another, with other tanks and stations, and
       // the sim's facilities are looked up anew, as by the names of now,
@@ -4866,6 +5137,10 @@
      */
     update(route, avionics, first, settling, reason) {
       this.route = route;
+      // What was said of the autopilot's altitude is of its route.
+      if (!route || route.id !== this.altitudeShownFor) {
+        this.altitudeStatus.set("");
+      }
       this.show(route);
       this.showCanLoad();
       this.files.takeIn(route);
@@ -5290,6 +5565,7 @@
         status: before.status,
       };
       this.pending = pending;
+      this.altitudeFor = auto ? route.id : null;
       if (this.route && this.route.id === route.id) {
         this.say(SENDING_TEXT);
       }
@@ -5390,6 +5666,10 @@
           routeNameOf(route, facs) + " handed to the avionics",
           "success",
         );
+        // Not once a route plugin loads the routes: it sets it then.
+        if (this.altitudeFor === route.id && !this.avionics) {
+          this.setAltitude(route, flight);
+        }
       } catch (e) {
         const why = pilotText(
           e,
@@ -5448,6 +5728,47 @@
         return false;
       }
       return true;
+    }
+
+    /**
+     * Sets the autopilot's altitude for route, sent at its start into
+     * flight, see AutopilotAltitude, and says so below what sending said.
+     * Not waited for: it reads back a moment later.
+     * @param {ServerRoute} route
+     */
+    setAltitude(route, flight) {
+      return this.sayAltitude(
+        this.altitude.set(
+          route,
+          () => this.flight === flight && inFlight(),
+          this.seen.flew,
+        ),
+      );
+    }
+
+    /**
+     * Says what setting the autopilot's altitude, trying, came to, if
+     * anything, below what sending said while its route is the newest,
+     * else only in the log: see AutopilotAltitude and update.
+     * @param {Promise<AltitudeTold | null>} trying
+     */
+    sayAltitude(trying) {
+      return trying
+        .then((told) => {
+          if (!told) {
+            return;
+          }
+          console[told.ok ? "log" : "error"]("[SkyDemonConnect] " + told.text);
+          if (this.route && this.route.id === told.route.id) {
+            this.altitudeShownFor = told.route.id;
+            this.altitudeStatus.set(told.text);
+          }
+        })
+        .catch((e) => {
+          console.error(
+            "[SkyDemonConnect] autopilot altitude not set: " + errorText(e),
+          );
+        });
     }
 
     /** Opens VATSIM's flight plan form for the newest route: see FileOpener. */
@@ -5677,15 +5998,6 @@
     return others
       .map((s) => s.name + " " + Math.round(s.kg) + " kg")
       .join(", ");
-  }
-
-  /**
-   * 4300 as 4,300, whole: the sim's browser engine may know no locales.
-   * Anything but a number, as from another program than SkyDemonConnect,
-   * is NaN, never HTML.
-   */
-  function thousands(v) {
-    return String(Math.round(Number(v))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   }
 
   /**
@@ -6464,7 +6776,16 @@
             "div",
             { class: "sdc-row" },
             F.buildComponent("div", { ref: this.refs.dot, class: "sdc-dot" }),
-            F.buildComponent("div", { class: "sdc-grow" }, sender.status),
+            F.buildComponent(
+              "div",
+              { class: "sdc-grow" },
+              F.buildComponent("div", null, sender.status),
+              F.buildComponent(
+                "div",
+                { class: "sdc-dim" },
+                sender.altitudeStatus,
+              ),
+            ),
           ),
           F.buildComponent(
             "div",

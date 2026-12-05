@@ -120,6 +120,15 @@
       // confirmed is the save of a route the pilot chose LOAD for whose
       // load failed: tried again without asking again.
       this.confirmed = null;
+      // altitude sets the autopilot's altitude to the first leg's, of
+      // altitudeFor, the route last loaded by itself at its start, also
+      // should it be asked about after all over another's flight plan
+      // there, until it is offered away from it or its load fails: see
+      // setAltitude.
+      /** @type {AutopilotAltitude} */
+      this.altitude = new AutopilotAltitude();
+      /** @type {string | null} */
+      this.altitudeFor = null;
       // reason is why SkyDemonConnect last said it has no route, "" for
       // none: see because.
       this.reason = "";
@@ -370,6 +379,8 @@
       this.retried = null;
       this.failedSave = null;
       this.confirmed = null;
+      this.altitude.reset();
+      this.altitudeFor = null;
       this.reason = "";
       this.unreadable = false;
       // The G1000 loads its own route again: not a change of the pilot's.

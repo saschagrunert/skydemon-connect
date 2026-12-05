@@ -72,4 +72,16 @@
   // one off the ground flies, rather than being set down as a flight
   // starts: position.TaxiKnots, as contract_internal_test.go checks.
   const TAXI_KT = 30;
+  // The autopilot's altitude preselector is set to whole AP_STEP_FT, see
+  // AutopilotAltitude, and read back AP_VERIFY_MS later: taken if within
+  // half a step, as an autopilot of its own steps may round it. The set
+  // fails after AP_SET_MS, should the sim not answer it.
+  const AP_STEP_FT = 100;
+  const AP_VERIFY_MS = 2000;
+  const AP_SET_MS = 10000;
+  // The preselector of index 1, which the key event sets without one.
+  const AP_ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
+  // The avionics have power, and with them the autopilot, from this
+  // voltage of their bus on, as a 12 V system's battery has it.
+  const AP_POWER_V = 10;
   // ---- end shared: constants ----
