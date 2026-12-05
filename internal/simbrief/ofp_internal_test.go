@@ -1,6 +1,7 @@
 package simbrief
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -73,28 +74,96 @@ const (
 
 // A fix of a SID or STAR is one marked "1", also with spaces: one not
 // marked, as in an OFP without is_sid_star, or marked otherwise, is en
-// route.
+// route. The navlog starts with a SID only with a fix of its first run,
+// of one name, marked.
 func TestDecodeOFPSIDStarMarks(t *testing.T) {
 	t.Parallel()
 
-	fix := func(ident, lat, mark string) string {
+	fix := func(ident, lat, via, mark string) string {
 		return `{"ident":"` + ident + `","type":"wpt","pos_lat":"` + lat +
-			`","pos_long":"7.0","via_airway":"PROC1"` + mark + `}`
+			`","pos_long":"7.0","via_airway":"` + via + `"` + mark + `}`
 	}
 
-	p, err := decodeOFP(ofpWith(`[`+fix("AAAAA", "50.9", "")+`,`+
-		fix("BBBBB", "51.0", `,"is_sid_star":"0"`)+`,`+fix("CCCCC", "51.1", `,"is_sid_star":{}`)+
-		`,`+fix("DDDDD", "51.15", `,"is_sid_star":" 1 "`)+`,`+
-		fix("EEEEE", "51.2", `,"is_sid_star":"1"`)+`]`, testDestination, testGeneral, testATC))
+	for _, tc := range []struct {
+		mark string
+		sid  bool
+	}{
+		{"", false},
+		{`,"is_sid_star":"0"`, false},
+		{`,"is_sid_star":{}`, false},
+		{`,"is_sid_star":" 1 "`, true},
+		{`,"is_sid_star":"1"`, true},
+	} {
+		p, err := decodeOFP(ofpWith(`[`+fix("AAAAA", "50.9", "PROC1", tc.mark)+`,`+
+			fix("BBBBB", "51.0", "PROC1", "")+`,`+fix("CCCCC", "51.1", "J1", "")+`]`,
+			testDestination, testGeneral, testATC))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want, proc := "EDKB:Aerodrome > AAAAA:Unknown > BBBBB:Unknown > CCCCC:Unknown > "+
+			"EDLN:Aerodrome", Procedures{}
+		if tc.sid {
+			want, proc = "EDKB:Aerodrome > BBBBB:Unknown > CCCCC:Unknown > EDLN:Aerodrome",
+				Procedures{SID: "PROC1"}
+		}
+
+		if got := identsOf(p.Points); got != want || p.Procedures != proc {
+			t.Errorf("%s: %s, %+v", tc.mark, got, p.Procedures)
+		}
+	}
+}
+
+// As a plan from SimBrief has them: the SID's last fix, reached via its
+// name, and the fix the STAR starts at, reached by the airway, not
+// flagged, the destination last, reached via the STAR's name; the route
+// keeps those two of the procedures' fixes and names them.
+func TestDecodeOFPProceduresAsPlanned(t *testing.T) {
+	t.Parallel()
+
+	fix := func(ident, typ, lat, via, mark string) string {
+		return `{"ident":"` + ident + `","type":"` + typ + `","pos_lat":"` + lat +
+			`","pos_long":"7.0","via_airway":"` + via + `","is_sid_star":"` + mark + `"}`
+	}
+
+	navlog := `[` + strings.Join([]string{
+		fix("SIDAA", "wpt", "50.9", "SIDAA1X", "1"),
+		fix("SIDBB", "wpt", "50.95", "SIDAA1X", "0"),
+		fix("TOC", "ltlg", "50.97", "Y123", "0"),
+		fix("ENRAA", "wpt", "51.0", "Y123", "0"),
+		fix("ENRBB", "vor", "51.05", "Y123", "0"),
+		fix("ENTRY", "wpt", "51.1", "Z45", "0"),
+		fix("TOD", "ltlg", "51.12", "STRBB2Y", "0"),
+		fix("STRAA", "wpt", "51.15", "STRBB2Y", "1"),
+		fix("EDLN", "apt", "51.2304", "STRBB2Y", "0"),
+	}, ",") + `]`
+
+	body := bytes.Replace(ofpWith(navlog, testDestination, testGeneral, testATC),
+		[]byte(`"pos_long":7.1427}`), []byte(`"pos_long":7.1427,"plan_rwy":"24L"}`), 1)
+
+	p, err := decodeOFP(body)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := "EDKB:Aerodrome > AAAAA:Unknown > BBBBB:Unknown > CCCCC:Unknown > " +
-		"DDDDD:Unknown > EDLN:Aerodrome"
+	want := "EDKB:Aerodrome > SIDBB:Unknown > ENRAA:Unknown > ENRBB:RadioAid > " +
+		"ENTRY:Unknown > EDLN:Aerodrome"
 	if got := identsOf(p.Points); got != want ||
-		p.Procedures != (Procedures{STAR: "PROC1", Via: "CCCCC"}) {
-		t.Errorf("%s, %+v", got, p.Procedures)
+		p.Procedures.String() != "SID SIDAA1X (runway 24L), STAR STRBB2Y via ENTRY" {
+		t.Errorf("%s, want %s; %s", got, want, p.Procedures)
+	}
+
+	// A STAR's fix reached direct, unnamed, stays.
+	p, err = decodeOFP(ofpWith(`[`+fix("ENRAA", "wpt", "51.0", "J1", "0")+`,`+
+		fix("STRAA", "wpt", "51.15", "DCT", "1")+`,`+fix("EDLN", "apt", "51.2304", "DCT", "0")+
+		`]`, testDestination, testGeneral, testATC))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want = "EDKB:Aerodrome > ENRAA:Unknown > STRAA:Unknown > EDLN:Aerodrome"
+	if got := identsOf(p.Points); got != want || p.Procedures != (Procedures{}) {
+		t.Errorf("unnamed: %s, want %s; %+v", got, want, p.Procedures)
 	}
 }
 

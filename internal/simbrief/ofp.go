@@ -124,8 +124,9 @@ func refusedError(message string) error {
 // makes its JSON from its XML, so numbers come as strings, and an empty
 // value as {}: see number and text. Unused, e.g.: general.route and
 // atc.route, aircraft's icaocode and name, and the fixes' stage. A SID's
-// or STAR's fix, CONFIRMED a wpt with is_sid_star "1", is left out of an
-// IFR route, see procedures.
+// or STAR's fixes, CONFIRMED wpts, flagged with is_sid_star "1" or
+// reached via its name, are left out of an IFR route but the SID's last,
+// see procedures, which tells them.
 type apiOFP struct {
 	apiStatus
 
@@ -275,9 +276,13 @@ type apiFix struct {
 	Lat          number `json:"pos_lat"`
 	Lon          number `json:"pos_long"`
 	AltitudeFeet number `json:"altitude_feet"`
-	// SIDStar is "1" for a fix of a SID or a STAR, CONFIRMED, and Via
-	// the airway it is reached by, e.g. DCT or UL984, of such a fix the
-	// procedure's name, e.g. LAVAA5, UNCONFIRMED.
+	// SIDStar is "1" for a fix of a SID or a STAR, and Via the airway
+	// it is reached by, e.g. DCT or UL984, of a procedure's fix its
+	// name, e.g. LAVAA5. CONFIRMED by a plan: the SID's fixes are
+	// reached via its name, flagged but its last, where the route goes
+	// on; the STAR's are flagged, reached via its name, after the fix it
+	// starts at, reached by the airway, not flagged. UNCONFIRMED whether
+	// SimBrief flags those two in other plans: procedures takes either.
 	SIDStar text `json:"is_sid_star"`
 	Via     text `json:"via_airway"`
 }
@@ -743,52 +748,84 @@ func fixesOf(navlog []apiFix, origin, destination string) ([]navFix, int, error)
 	return out, highest, nil
 }
 
-// procedures are fixes without those of the SID, the run of SID or STAR
-// fixes they start with, reached by one airway, its name, but its last,
-// where the route goes on, and without those of the STAR, the run they
-// end with, reached by another, but its first, where it starts; with the
-// SID's and the STAR's names and the fix the STAR is joined at, the one
-// before it en route, if any. One run alone, of one name, is a SID.
+// procedures are fixes without those of the SID and the STAR, with
+// their names and the fix the STAR starts at, Via, if any: the one
+// before its fixes, en route or the SID's last. CONFIRMED, see apiFix:
+// the SID's fixes are the run the navlog starts with, reached via its
+// name, flagged or not, of which only the last stays, where the route
+// goes on. The STAR's are the run it ends with, reached via its name,
+// none of which stays: the fix before, reached by the airway, flagged
+// or not, is where it starts. Either is one only with a fix flagged
+// among them, as an airway's aren't, and only of a name: one reached by
+// DCT, which the avionics can't load by name, keeps its fixes. One run
+// alone, of one name, is a SID.
 func procedures(fixes []navFix) ([]navFix, Procedures) {
 	var proc Procedures
 
-	start := 0
-	for start < len(fixes) && fixes[start].sidStar && fixes[start].via == fixes[0].via {
-		start++
-	}
-
-	end := len(fixes)
-	for end > start && fixes[end-1].sidStar && fixes[end-1].via == fixes[len(fixes)-1].via {
-		end--
-	}
-
-	first, last := 0, len(fixes)
+	start := sidEnd(fixes)
+	end := starStart(fixes, start)
+	first := 0
 
 	if start > 0 {
-		proc.SID = procedureName(fixes[0].via)
+		proc.SID = fixes[0].via
 		first = start - 1
 	}
 
 	if end < len(fixes) {
-		proc.STAR = procedureName(fixes[end].via)
-		last = end + 1
+		proc.STAR = fixes[end].via
 
-		if end > start {
+		if end > 0 {
 			proc.Via = fixes[end-1].Ident
 		}
 	}
 
-	return fixes[first:last], proc
+	return fixes[first:end], proc
 }
 
-// procedureName is the SID's or STAR's name of the airway its first fix
-// is reached by, "" for none, e.g. DCT, as the fix doesn't tell it then.
-func procedureName(via string) string {
-	if strings.EqualFold(via, "DCT") {
-		return ""
+// sidEnd is the index of the first fix after the SID's, 0 without one.
+func sidEnd(fixes []navFix) int {
+	if len(fixes) == 0 || !named(fixes[0].via) {
+		return 0
 	}
 
-	return via
+	end, flagged := 0, false
+	for end < len(fixes) && fixes[end].via == fixes[0].via {
+		flagged = flagged || fixes[end].sidStar
+		end++
+	}
+
+	if !flagged {
+		return 0
+	}
+
+	return end
+}
+
+// starStart is the index of the STAR's first fix, of those from start on,
+// len(fixes) without one.
+func starStart(fixes []navFix, start int) int {
+	n := len(fixes)
+	if n == start || !named(fixes[n-1].via) {
+		return n
+	}
+
+	begin, flagged := n, false
+	for begin > start && fixes[begin-1].via == fixes[n-1].via {
+		begin--
+		flagged = flagged || fixes[begin].sidStar
+	}
+
+	if !flagged {
+		return n
+	}
+
+	return begin
+}
+
+// named reports whether via, what a fix is reached by, may be a SID's or
+// STAR's name: neither none nor DCT, which doesn't tell it.
+func named(via string) bool {
+	return via != "" && !strings.EqualFold(via, "DCT")
 }
 
 // airport is the origin or the destination, what, as a point.

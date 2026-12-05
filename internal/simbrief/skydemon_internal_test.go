@@ -133,7 +133,7 @@ func TestFlightPlanAlternate(t *testing.T) {
 		t.Errorf("main %+v", main)
 	}
 
-	if len(alt.Points) != 4 || alt.LevelFt != 9000 || alt.FlightLevel || alt.VFR ||
+	if len(alt.Points) != 3 || alt.LevelFt != 9000 || alt.FlightLevel || alt.VFR ||
 		alt.Points[0].Lat != main.Points[len(main.Points)-1].Lat || alt.Loads[0].Amount != 90 ||
 		alt.Points[1].LevelFt != 9000 || alt.Aircraft.Registration != "N123AB" {
 		t.Errorf("alternate %+v", alt)

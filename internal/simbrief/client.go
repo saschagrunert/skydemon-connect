@@ -64,7 +64,8 @@ type Plan struct {
 	// Registration is the aircraft's, as SimBrief has it, "" without.
 	Registration string
 	// Procedures are the SID and the STAR of an IFR plan, which Points
-	// leave out but for the SID's last fix and the STAR's first.
+	// leave out but for the SID's last fix, where it ends; the STAR
+	// starts at the point before its fixes, Via.
 	Procedures Procedures
 	// FuelKg is the block fuel planned, in kg, with FuelKnown; Passengers
 	// are the passengers planned, the crew not among them, PassengerKg
