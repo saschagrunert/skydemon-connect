@@ -260,6 +260,13 @@ type Route struct {
 	// Profile is null without the route's aircraft, in it or in its own
 	// file.
 	Profile *Profile `json:"profile"`
+	// CockpitSetup is whether the route plugin and the EFB app set up the
+	// cockpit at the route's start, a setting of SkyDemonConnect's, and
+	// CockpitSetupDone, for the EFB app, what the route plugin's set-up
+	// did, as its page shows it, "" for nothing: the route server sets
+	// both with each answer, as Follows.
+	CockpitSetup     bool   `json:"cockpitSetup"`
+	CockpitSetupDone string `json:"cockpitSetupDone,omitempty"`
 }
 
 // Title is the route's name, with which of its file's routes it is where

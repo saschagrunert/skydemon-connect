@@ -66,6 +66,7 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.RoutePath + "?" + routeserver.PluginParam + `=" + encodeURIComponent(PLUGIN_ID)`,
 			`"&` + routeserver.ClientParam + `="`,
 			`"&` + routeserver.FailedParam + `="`,
+			`"&` + routeserver.SetupDoneParam + `="`,
 			`client: "` + routeserver.ClientG3000 + `",`,
 			`client: "` + routeserver.ClientG3X + `",`,
 		}, both...),
@@ -84,6 +85,8 @@ func TestScriptsMatchServer(t *testing.T) {
 			header("BEING_CREATED", routeserver.ErrBeingCreated.Error()),
 			header("JUST_CREATED", routeserver.ErrJustCreated.Error()),
 			base + routeserver.ImportPath + `"`,
+			base + routeserver.SetupPath + `"`,
+			header("SETUP_PARAM", routeserver.SetupParam),
 		}, both...),
 	} {
 		text := script(t, path)
@@ -223,6 +226,19 @@ func TestEFBWaitsForAircraft(t *testing.T) {
 
 	if n := number(t, efbScript, "MAX_FUELSYSTEM_TANKS"); n > aircraft.MaxTanks {
 		t.Errorf("the EFB sends %d tanks, the route server takes %d", n, aircraft.MaxTanks)
+	}
+}
+
+// What the route plugin's cockpit set-up did, of SETUP_DONE_MAX of
+// JavaScript's characters at most, UTF-16 code units, each of 3 bytes at
+// most in UTF-8, e.g. "…", and a pair of them of 4, of whatever script
+// the points are named in, fits in what the route server takes.
+func TestSetupDoneFits(t *testing.T) {
+	t.Parallel()
+
+	if n := number(t, routeScript, "SETUP_DONE_MAX"); 3*n > routeserver.MaxSetupDone {
+		t.Errorf("the plugin sends %d characters, the route server takes %d bytes",
+			n, routeserver.MaxSetupDone)
 	}
 }
 
@@ -606,6 +622,7 @@ func TestServerTypes(t *testing.T) {
 		"SimStation":        reflect.TypeFor[aircraft.SimStation](),
 		"AircraftResult":    reflect.TypeFor[aircraft.Result](),
 		"ImportResult":      reflect.TypeFor[routeserver.Imported](),
+		"SetupResult":       reflect.TypeFor[routeserver.SetupState](),
 	}
 
 	interfaceRE := regexp.MustCompile(`(?s)\ninterface (\w+) \{\n(.*?)\n\}`)

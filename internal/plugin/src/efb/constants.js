@@ -14,6 +14,11 @@
   // pilot's latest SimBrief plan into SkyDemon's routes on the PC, as the
   // tray's Import latest SimBrief plan does.
   const IMPORT_URL = "http://127.0.0.1:49080/simbrief-import";
+  // A POST there, with the header and without a body, turns the cockpit
+  // set-up on, with SETUP_PARAM 1, or off, with 0, see CockpitSwitch:
+  // SkyDemonConnect keeps it, and tells it with each answer.
+  const SETUP_URL = "http://127.0.0.1:49080/cockpit-setup";
+  const SETUP_PARAM = "on";
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, rather than that it was opened a moment ago.
   const BEING_OPENED = "being opened";
@@ -23,11 +28,6 @@
   const BEING_CREATED = "being created";
   const JUST_CREATED = "just created";
   const BASE_URL = "coui://html_ui/efb_ui/efb_apps/SkyDemonConnect";
-  // A tank's name, as SkyDemonConnect tells fuel by without the aircraft's
-  // tanks, of flightplan.FuelWords, as contract_internal_test.go checks:
-  // never a seat.
-  const TANK_NAME =
-    /fuel|tank|avgas|mogas|kraftstoff|treibstoff|carburant|combustible|brandstof/;
   // The route plugin asks for the first time 8 s after the flight has
   // started: the EFB waits longer, as contract_internal_test.go checks, so
   // as not to send a route the avionics are about to load.
@@ -59,10 +59,8 @@
   const LOOKUP_RETRY_MS = 30000;
   const LOOKUP_RETRY_MAX_MS = 300000;
   const NOTIFY_MS = 8000;
-  // How long after loading the fuel and payload they are read back, and
-  // how long the sim may take to set each, taken as not set after it.
+  // How long after loading the fuel and payload they are read back.
   const VERIFY_MS = 1000;
-  const SET_MS = 10000;
   // A send the avionics don't take in this fails, so that the sends
   // after it run.
   const SEND_MS = 60000;
@@ -109,22 +107,10 @@
   const LEG_TRACK_DEG = 60;
   // Without the sim's track, the one moved along over this distance.
   const MOTION_NM = 0.1;
-  const LITRES_PER_GALLON = 3.785411784;
-  const POUNDS_PER_KG = 2.20462262;
   // An indicated airspeed is made true by this much per foot of altitude,
   // the usual 2 % per 1000 ft, as for VATSIM's form, which
   // contract.test.js checks.
   const TAS_PER_FOOT = 0.02 / 1000;
-  // Fuel by mass, without the aircraft's fuel weight: Jet A's.
-  const DEFAULT_LBS_PER_GALLON = 6.7;
-  // What the aircraft holds may differ from what was set by this little.
-  const FUEL_TOLERANCE_GAL = 0.2;
-  // Fuel of less than this is none: what a tank's capacity rounded to
-  // cents of a litre, as a SkyDemon aircraft keeps it, or a division
-  // leaves, e.g. 0.0009 gal of 40 gal as 151.42 L. A tank with no more
-  // is empty, and a load's tanks not holding that much more spill none.
-  const TINY_GAL = 0.01;
-  const PAYLOAD_TOLERANCE_LBS = 1;
   // SkyDemon's aircraft and the sim's differ by more than this part of the
   // larger mass or fuel capacity to be told apart: by less, e.g. an empty
   // weight with or without the oil and the unusable fuel, a few kg of 800,
@@ -132,51 +118,6 @@
   // variant differs by more, e.g. a maximum mass of 1280 kg for 1200 kg,
   // 6 %.
   const CHECK_TOLERANCE = 0.02;
-  // The tanks of the legacy fuel system in the groups they are filled in,
-  // the mains and centers first, each group by capacity, and how many of
-  // the modular one's are looked at, which says nothing of their kind.
-  const LEGACY_TANKS = [
-    ["LEFT MAIN", "RIGHT MAIN", "CENTER", "CENTER2", "CENTER3"],
-    ["LEFT AUX", "RIGHT AUX"],
-    ["LEFT TIP", "RIGHT TIP"],
-    ["EXTERNAL1", "EXTERNAL2"],
-  ];
-  const MAX_FUELSYSTEM_TANKS = 20;
-  // The kinds of tank, by the words of a name: a SkyDemon fuel load's,
-  // e.g. "Main Tanks", and a legacy tank's, e.g. "Left main tank", see
-  // tankKinds. "Main" is the mains only, not the centers; the modular
-  // fuel system's "Tank 3" is of none, as MSFS has no simvar of its
-  // tanks' names.
-  const TANK_KINDS = {
-    main: /\bmains?\b/,
-    center: /\b(cent(er|re)s?|ctr)\b/,
-    aux: /\baux\w*\b/,
-    tip: /\b(wing ?)?tips?\b/,
-    external: /\b(ext|externals?|drop)\b/,
-  };
-  // The most engines whose fuel flow is summed, and payload stations
-  // SkyDemonConnect takes for an aircraft it makes, as aircraft.Parse
-  // does.
-  const MAX_ENGINES = 16;
-  const MAX_STATIONS = 50;
-  // A SkyDemon aircraft's loading point's name as SkyDemonConnect makes
-  // it, see loadingPointName: at most this many characters, without those of
-  // these spans of codes, aircraft.Invisible's, as
-  // contract_internal_test.go checks.
-  const MAX_POINT_NAME = 40;
-  const INVISIBLE_SPANS = [
-    [0x0000, 0x001f],
-    [0x007f, 0x009f],
-    [0x00ad, 0x00ad],
-    [0x061c, 0x061c],
-    [0x180e, 0x180e],
-    [0x200b, 0x200f],
-    [0x202a, 0x202e],
-    [0x2060, 0x206f],
-    [0xfeff, 0xfeff],
-    [0xfff9, 0xffff],
-    [0xe0000, 0xe007f],
-  ];
   // How much of the strings an aircraft made of the sim's sends, in
   // characters: SkyDemonConnect cuts them shorter.
   const MAX_SENT_TEXT = 200;

@@ -1,0 +1,416 @@
+package routeserver_test
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+)
+
+// setupSwitch is a Setup that keeps the switch in memory, counting its
+// saves, of a change only, which fail with err, if not nil.
+type setupSwitch struct {
+	mu    sync.Mutex
+	on    bool
+	saves int
+	err   error
+}
+
+func (s *setupSwitch) On() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.on
+}
+
+func (s *setupSwitch) SetOn(turnOn bool) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.err != nil {
+		return false, s.err
+	}
+
+	if s.on == turnOn {
+		return false, nil
+	}
+
+	s.saves++
+	s.on = turnOn
+
+	return true, nil
+}
+
+// errTestSave is a save that failed, made up.
+var errTestSave = errors.New("couldn't save it")
+
+// setupServer serves the test route with sw, unless nil, and logs to the
+// buffer it returns.
+func setupServer(t *testing.T, sw *setupSwitch, off bool) (*routeserver.Server, *testutil.Buffer) {
+	t.Helper()
+
+	cfg := routeserver.Config{Off: off}
+	if sw != nil {
+		cfg.Setup = sw
+	}
+
+	s, out := aircraftServerOf(t, &cfg)
+	copyRoute(t, cfg.Dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+	return s, out
+}
+
+// postSetup is the sim's POST to SetupPath with the query on, and header.
+func postSetup(t *testing.T, s http.Handler, on string, header map[string]string) *httpResult {
+	t.Helper()
+
+	rec := requestTo(t, s, routeserver.SetupPath+"?"+routeserver.SetupParam+"="+on,
+		http.MethodPost, coui, header)
+
+	return &httpResult{code: rec.Code, body: rec.Body.String(), header: rec.Header()}
+}
+
+// httpResult is what a request was answered.
+type httpResult struct {
+	code   int
+	body   string
+	header http.Header
+}
+
+// The answers to the plugins tell whether the cockpit set-up is on, also
+// without a route, and while the routes are off, as the app's server
+// then has the Setup too; without a Setup it is on.
+func TestSetupTold(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		sw   *setupSwitch
+		want bool
+	}{
+		{"none", nil, true},
+		{"on", &setupSwitch{on: true}, true},
+		{"off", &setupSwitch{on: false}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			s, _ := setupServer(t, tc.sw, false)
+
+			for _, path := range []string{
+				"/route?plugin=" + plugin,
+				"/route?client=efb&plugin=" + plugin,
+			} {
+				if got := decode(
+					t,
+					get(t, s, routeserver.Addr, path, coui),
+				); got.CockpitSetup != tc.want ||
+					got.CockpitSetupDone != "" {
+					t.Errorf("%s: %v %q", path, got.CockpitSetup, got.CockpitSetupDone)
+				}
+			}
+
+			for _, off := range []bool{false, true} {
+				cfg := routeserver.Config{Off: off}
+				if tc.sw != nil {
+					cfg.Setup = tc.sw
+				}
+
+				none, _ := aircraftServerOf(t, &cfg)
+
+				rec := get(t, none, routeserver.Addr, "/route?plugin="+plugin, coui)
+
+				var why struct {
+					Reason       string `json:"reason"`
+					CockpitSetup *bool  `json:"cockpitSetup"`
+				}
+
+				err := json.Unmarshal(rec.Body.Bytes(), &why)
+				if rec.Code != http.StatusNotFound || err != nil || why.CockpitSetup == nil ||
+					*why.CockpitSetup != tc.want {
+					t.Errorf("no route, off %v: %d %s", off, rec.Code, rec.Body)
+				}
+			}
+		})
+	}
+}
+
+// The EFB app's POST turns the cockpit set-up on and off, saved only as it
+// changes and logged then, and answers how it is now, which the answers
+// to the plugins tell from then on.
+func TestSetupSwitched(t *testing.T) {
+	t.Parallel()
+
+	switched := &setupSwitch{on: true}
+	s, out := setupServer(t, switched, false)
+
+	synctest.Test(t, func(t *testing.T) { switchSteps(t, s, switched) })
+
+	for _, logged := range []string{"turned the cockpit set-up off", "turned the cockpit set-up on"} {
+		if n := strings.Count(out.String(), logged); n != 1 {
+			t.Errorf("logged %q %d times:\n%s", logged, n, out)
+		}
+	}
+}
+
+// switchSteps turns switched, s's Setup, off, off again and on, a second
+// apart, and checks each answer.
+func switchSteps(t *testing.T, s http.Handler, switched *setupSwitch) {
+	t.Helper()
+
+	for _, step := range []struct {
+		on    string
+		want  bool
+		saves int
+	}{
+		{"0", false, 1},
+		{"0", false, 1},
+		{"1", true, 2},
+	} {
+		got := postSetup(t, s, step.on, file())
+
+		var state routeserver.SetupState
+
+		err := json.Unmarshal([]byte(got.body), &state)
+		if got.code != http.StatusOK || err != nil || state.On != step.want ||
+			got.header.Get("Content-Type") != "application/json" ||
+			got.header.Get("Access-Control-Allow-Origin") != coui {
+			t.Fatalf("%s: %d %v %s", step.on, got.code, got.header, got.body)
+		}
+
+		if switched.saves != step.saves {
+			t.Errorf("%s: %d saves, want %d", step.on, switched.saves, step.saves)
+		}
+
+		if told := decode(
+			t,
+			get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui),
+		); told.CockpitSetup != step.want {
+			t.Errorf("%s: told %v", step.on, told.CockpitSetup)
+		}
+
+		time.Sleep(time.Second)
+	}
+}
+
+// However many requests come, e.g. of another MSFS package, the switch is
+// turned once a second, and 60 times an hour, at most: the others get
+// 429, saving nothing.
+func TestSetupLimits(t *testing.T) {
+	t.Parallel()
+
+	switched := &setupSwitch{on: true}
+	s, _ := setupServer(t, switched, false)
+
+	synctest.Test(t, func(t *testing.T) {
+		if got := postSetup(t, s, "0", file()); got.code != http.StatusOK {
+			t.Fatalf("first: %d %s", got.code, got.body)
+		}
+
+		if got := postSetup(t, s, "1", file()); got.code != http.StatusTooManyRequests ||
+			strings.TrimSpace(got.body) != routeserver.ErrTooSoon.Error() || switched.On() {
+			t.Errorf("at once: %d %s", got.code, got.body)
+		}
+
+		done := 1
+
+		for i := range 80 {
+			time.Sleep(time.Second)
+
+			got := postSetup(t, s, []string{"1", "0"}[i%2], file())
+			if got.code == http.StatusOK {
+				done++
+			} else if strings.TrimSpace(got.body) != routeserver.ErrTooManySetups.Error() {
+				t.Errorf("%d: %d %s", i, got.code, got.body)
+			}
+		}
+
+		if done != 60 || switched.saves != 60 {
+			t.Errorf("in an hour: %d switched, %d saved", done, switched.saves)
+		}
+
+		// An hour on, it is turned again.
+		time.Sleep(time.Hour)
+
+		if got := postSetup(t, s, "1", file()); got.code != http.StatusOK {
+			t.Errorf("an hour later: %d %s", got.code, got.body)
+		}
+	})
+}
+
+// Only the sim's pages, with the header and without a body, may turn the
+// set-up on or off, by 1 or 0; a save that fails is the answer, logged,
+// and leaves it as it was; without a Setup there is nothing to turn,
+// and with the routes off the POST is refused as the others are.
+func TestSetupRefused(t *testing.T) {
+	t.Parallel()
+
+	switched := &setupSwitch{on: true}
+	s, _ := setupServer(t, switched, false)
+
+	preflight := map[string]string{
+		"Access-Control-Request-Method":  http.MethodPost,
+		"Access-Control-Request-Headers": routeserver.FileHeader,
+	}
+
+	rec := requestTo(t, s, routeserver.SetupPath, http.MethodOptions, coui, preflight)
+	if rec.Code != http.StatusNoContent ||
+		rec.Header().Get("Access-Control-Allow-Headers") != routeserver.FileHeader {
+		t.Errorf("sim's preflight: %d %v", rec.Code, rec.Header())
+	}
+
+	for _, tc := range []struct {
+		name, method, origin, on string
+		header                   map[string]string
+		code                     int
+	}{
+		{"web page's preflight", http.MethodOptions, "https://example.com", "0", preflight, http.StatusForbidden},
+		{"web page's POST", http.MethodPost, "https://example.com", "0", file(), http.StatusForbidden},
+		{"without the header", http.MethodPost, coui, "0", nil, http.StatusForbidden},
+		{"GET", http.MethodGet, coui, "0", file(), http.StatusMethodNotAllowed},
+		{"neither 1 nor 0", http.MethodPost, coui, "off", file(), http.StatusBadRequest},
+		{"none", http.MethodPost, coui, "", file(), http.StatusBadRequest},
+	} {
+		rec := requestTo(t, s, routeserver.SetupPath+"?"+routeserver.SetupParam+"="+tc.on,
+			tc.method, tc.origin, tc.header)
+		if rec.Code != tc.code {
+			t.Errorf("%s: %d %s", tc.name, rec.Code, rec.Body)
+		}
+	}
+
+	if !switched.On() || switched.saves != 0 {
+		t.Errorf("switched: %v, %d saves", switched.On(), switched.saves)
+	}
+
+	failing := &setupSwitch{on: true, err: errTestSave}
+	fs, out := setupServer(t, failing, false)
+
+	if got := postSetup(t, fs, "0", file()); got.code != http.StatusInternalServerError ||
+		!strings.Contains(got.body, "couldn't save it") || !failing.On() ||
+		!strings.Contains(out.String(), "cockpit set-up not turned off: couldn't save it") {
+		t.Errorf("failing save: %d %s, %v\n%s", got.code, got.body, failing.On(), out)
+	}
+
+	none, _ := setupServer(t, nil, false)
+	if got := postSetup(t, none, "0", file()); got.code != http.StatusNotFound {
+		t.Errorf("without a Setup: %d", got.code)
+	}
+
+	off, _ := setupServer(t, &setupSwitch{on: true}, true)
+	if got := postSetup(t, off, "0", file()); got.code != http.StatusServiceUnavailable ||
+		!strings.Contains(got.body, routeserver.RoutesOffReason) {
+		t.Errorf("routes off: %d %s", got.code, got.body)
+	}
+}
+
+// What the route plugin's cockpit set-up did, by its query parameter, goes
+// to the EFB app with the route while the plugin asks, cleaned of control
+// characters but line breaks, logged as it comes; not to the plugin, nor
+// once it no longer says it, e.g. in a new flight.
+func TestSetupDoneForEFB(t *testing.T) {
+	t.Parallel()
+
+	s, out := setupServer(t, &setupSwitch{on: true}, false)
+	avionics := "/route?plugin=" + plugin + "&client=" + routeserver.ClientG3000
+	efb := "/route?client=efb&plugin=" + plugin
+	done := "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg"
+	query := "&" + routeserver.SetupDoneParam + "=" + url.QueryEscape(done+"\x07\r")
+
+	for range 2 {
+		if got := decode(
+			t,
+			get(t, s, routeserver.Addr, avionics+query, coui),
+		); got.CockpitSetupDone != "" {
+			t.Errorf("to the plugin: %q", got.CockpitSetupDone)
+		}
+
+		if got := decode(t, get(t, s, routeserver.Addr, efb, coui)); got.CockpitSetupDone != done {
+			t.Errorf("to the EFB: %q", got.CockpitSetupDone)
+		}
+	}
+
+	if n := strings.Count(out.String(), "the G3000 set up the cockpit"); n != 1 {
+		t.Errorf("logged %d times:\n%s", n, out)
+	}
+
+	get(t, s, routeserver.Addr, avionics, coui)
+
+	if got := decode(t, get(t, s, routeserver.Addr, efb, coui)); got.CockpitSetupDone != "" {
+		t.Errorf("once no longer said: %q", got.CockpitSetupDone)
+	}
+
+	// Without a route too, as the EFB app keeps it for the flight.
+	none, _ := aircraftServerOf(t, &routeserver.Config{Setup: &setupSwitch{on: true}})
+	get(t, none, routeserver.Addr, avionics+query, coui)
+
+	rec := get(t, none, routeserver.Addr, efb, coui)
+
+	var why struct {
+		CockpitSetupDone string `json:"cockpitSetupDone"`
+	}
+
+	err := json.Unmarshal(rec.Body.Bytes(), &why)
+	if rec.Code != http.StatusNotFound || err != nil || why.CockpitSetupDone != done {
+		t.Errorf("no route: %d %s", rec.Code, rec.Body)
+	}
+
+	rec = get(t, none, routeserver.Addr, avionics, coui)
+	if strings.Contains(rec.Body.String(), "cockpitSetupDone") {
+		t.Errorf("no route, to the plugin: %s", rec.Body)
+	}
+}
+
+// While the route plugin says it failed to load the route for good, which
+// the EFB app may then send, the EFB app gets neither the plugin's header
+// nor what its set-up did, as it may set up itself.
+func TestSetupDoneWithheld(t *testing.T) {
+	t.Parallel()
+
+	s, _ := setupServer(t, &setupSwitch{on: true}, false)
+	avionics := "/route?plugin=" + plugin
+	efb := "/route?client=efb&plugin=" + plugin
+	id := decode(t, get(t, s, routeserver.Addr, avionics, coui)).ID
+
+	get(t, s, routeserver.Addr, avionics+"&"+routeserver.FailedParam+"="+id+
+		"&"+routeserver.SetupDoneParam+"=Cockpit+set%3A+HDG+090", coui)
+
+	rec := get(t, s, routeserver.Addr, efb, coui)
+	if got := decode(t, rec); got.CockpitSetupDone != "" ||
+		rec.Header().Get(routeserver.G1000Header) != "" {
+		t.Errorf("failed: %q, header %q", got.CockpitSetupDone,
+			rec.Header().Get(routeserver.G1000Header))
+	}
+}
+
+// What the set-up did is taken up to MaxSetupDone bytes, cut at a line's
+// end, else within a character, valid UTF-8 as it is.
+func TestSetupDoneCut(t *testing.T) {
+	t.Parallel()
+
+	line := strings.Repeat("°", 100) // 200 bytes
+	long := strings.Repeat(line+"\n", 20)
+	oneLine := "a" + strings.Repeat("°", routeserver.MaxSetupDone)
+
+	for _, tc := range []struct {
+		name, in, want string
+	}{
+		{"short", "Cockpit set: HDG 090\nok", "Cockpit set: HDG 090\nok"},
+		{"by lines", long, strings.TrimSuffix(strings.Repeat(line+"\n", routeserver.MaxSetupDone/201), "\n")},
+		{"one line", oneLine, "a" + strings.Repeat("°", routeserver.MaxSetupDone/2-1)},
+		{"invalid", "a\xffb\tc", "abc"},
+		// Format characters, e.g. a right-to-left override.
+		{"format", "ALT \u202e0055\u200b TLA", "ALT 0055 TLA"},
+	} {
+		if got := routeserver.SetupDone(tc.in); got != tc.want {
+			t.Errorf("%s: %d bytes %q, want %d bytes", tc.name, len(got), got, len(tc.want))
+		}
+	}
+}

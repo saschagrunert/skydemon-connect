@@ -1,0 +1,189 @@
+package routeserver
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// SetupPath is where the EFB app's POST, with FileHeader and without a
+// body, turns the cockpit set-up on, with SetupParam "1", or off, with
+// "0": the route plugin and the EFB app set up the cockpit at the
+// route's start while it is on, which every answer to them tells, see
+// route.Route.CockpitSetup. The answer is SetupState's JSON, or why not
+// as text.
+const (
+	SetupPath  = "/cockpit-setup"
+	SetupParam = "on"
+)
+
+// SetupDoneParam is what the route plugin's cockpit set-up did, as text,
+// in its requests for the route, see route.Route.CockpitSetupDone: at
+// most MaxSetupDone bytes are taken.
+const (
+	SetupDoneParam = "setup"
+	MaxSetupDone   = 3072
+)
+
+const (
+	// setupEvery is how often the switch may be turned at most, and
+	// setupsPerHour how often in an hour: any MSFS package can send the
+	// request, which writes a file and the log; a pilot taps far less.
+	setupEvery    = time.Second
+	setupsPerHour = 60
+)
+
+// ErrTooManySetups is why the switch wasn't turned once it was
+// setupsPerHour times in the last hour; within setupEvery of the last,
+// ErrTooSoon is.
+var ErrTooManySetups = errors.New(
+	"the cockpit set-up was switched too often in the last hour: try again later")
+
+// Setup keeps whether the cockpit set-up is on, across starts: On is
+// asked with every answer to the plugins, so it mustn't wait; SetOn
+// turns it on or off, saving it only where that changes it, as one step
+// with the others, and reports whether it did, or fails where it can't,
+// e.g. without a folder for it, with an error for the EFB app's page,
+// which goes to the plugins of any package: it names no folder by a full
+// path, which holds the Windows user name.
+type Setup interface {
+	On() bool
+	SetOn(on bool) (bool, error)
+}
+
+// SetupState is the answer to a POST to SetupPath: whether the cockpit
+// set-up is on now.
+type SetupState struct {
+	On bool `json:"cockpitSetup"`
+}
+
+// setupOn is whether the cockpit set-up is on: on without Config's
+// Setup, as it is by default.
+func (s *Server) setupOn() bool { return s.setup == nil || s.setup.On() }
+
+// setSetup turns the cockpit set-up on or off for a POST with FileHeader,
+// as its SetupParam says, "1" or "0", and answers SetupState's JSON, or
+// why not as text: another SetupParam, 400; within setupEvery of the
+// last, or beyond setupsPerHour, 429; Setup's error, 500.
+func (s *Server) setSetup(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get(FileHeader) != "1" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+
+		return
+	}
+
+	var turnOn bool
+
+	switch r.URL.Query().Get(SetupParam) {
+	case "1":
+		turnOn = true
+	case "0":
+	default:
+		http.Error(w, SetupParam+" must be 1 or 0", http.StatusBadRequest)
+
+		return
+	}
+
+	err := s.setups.start(setupEvery, setupsPerHour, ErrTooManySetups)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusTooManyRequests)
+
+		return
+	}
+
+	changed, err := s.setup.SetOn(turnOn)
+	if err != nil {
+		s.log.Printf("route: cockpit set-up not turned %s: %v", onOff(turnOn), err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
+
+	if changed {
+		s.log.Printf("route: the EFB turned the cockpit set-up %s", onOff(turnOn))
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	err = json.NewEncoder(w).Encode(SetupState{On: s.setup.On()})
+	if err != nil {
+		s.log.Printf("route: cockpit set-up: send: %v", err)
+	}
+}
+
+// onOff is "on" or "off".
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+
+	return "off"
+}
+
+// limiter lets something be asked for once per every and perHour times
+// an hour at most: an import, or a turn of the cockpit set-up's switch.
+type limiter struct {
+	mu sync.Mutex
+	// asked is when the last perHour were asked for.
+	asked []time.Time
+}
+
+// start notes that it is asked for: ErrTooSoon within every of the last,
+// tooMany after perHour in the last hour.
+func (l *limiter) start(every time.Duration, perHour int, tooMany error) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	now := time.Now()
+
+	for len(l.asked) > 0 && now.Sub(l.asked[0]) >= time.Hour {
+		l.asked = l.asked[1:]
+	}
+
+	switch {
+	case len(l.asked) > 0 && now.Sub(l.asked[len(l.asked)-1]) < every:
+		return ErrTooSoon
+	case len(l.asked) >= perHour:
+		return tooMany
+	}
+
+	l.asked = append(l.asked, now)
+
+	return nil
+}
+
+// setupDone is what the route plugin's set-up did, of its SetupDoneParam
+// text, as the EFB app's page shows it: valid UTF-8, without control
+// characters but line breaks, nor format characters, e.g. U+202E, which
+// would turn the text around, at most MaxSetupDone bytes, cut at a
+// line's end where longer.
+func setupDone(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
+			return -1
+		}
+
+		return r
+	}, strings.ToValidUTF8(text, ""))
+
+	if len(text) <= MaxSetupDone {
+		return text
+	}
+
+	cut := text[:MaxSetupDone]
+	if i := strings.LastIndexByte(cut, '\n'); i > 0 {
+		return cut[:i]
+	}
+
+	for !utf8.ValidString(cut) {
+		cut = cut[:len(cut)-1]
+	}
+
+	return cut
+}

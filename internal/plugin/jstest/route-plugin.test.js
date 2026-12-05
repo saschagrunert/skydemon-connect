@@ -11,6 +11,7 @@ const {
   quietConsole,
   TOKEN,
   provenBy,
+  cockpitKeys,
 } = require("./load.js");
 
 // Every text the MFD showed in these tests: see the last one.
@@ -78,6 +79,11 @@ function plugin(values, net, sdk, clock, globals, token) {
     "crossings",
     "levelConstraints",
     "firstLegLevel",
+    "firstLegCourse",
+    "routeNavaids",
+    "setupSummary",
+    "sameSetupVar",
+    "setupText",
     "pickFix",
     "elevationFt",
     "altitude",
@@ -3923,17 +3929,18 @@ test("between flights no route is asked for, nor loaded or asked about", async (
   assert.match(scope.logged.log.join("\n"), /Aa - Bb not loaded: a new flight/);
 });
 
-// LOAD_ROUTE planned for VFR.
+// LOAD_ROUTE planned for VFR, its first leg due east: a course of 090.
 const VFR_ROUTE = Object.assign({}, LOAD_ROUTE, { vfr: true });
 
 /**
  * A G1000 of g1000 in an aircraft with an autopilot, its avionics on,
  * on the ground at the route's start unless values say otherwise,
- * SkyDemonConnect serving net's route, whose altitude preselector takes
- * the key event, unless o.ignores, its read back done at once, unless
- * o.clock has the timers:
- * { scope, p, sim, inserted, keys, net, dialog }, keys the altitudes
- * the key event got.
+ * SkyDemonConnect serving net's route, which takes the cockpit set-up's
+ * key events, but those of o.ignores, or, with o.ignores true, the
+ * altitude preselector's, its read back done at once, unless o.clock
+ * has the timers: { scope, p, sim, inserted, keys, all, net, dialog },
+ * keys the altitudes the preselector's key event got, all every key
+ * event's [event, value].
  */
 async function withAutopilot(values, opts) {
   const o = opts || {};
@@ -3947,17 +3954,15 @@ async function withAutopilot(values, opts) {
     ),
     Object.assign({ net, views, timers: [2000] }, o),
   );
-  const keys = [];
-  Object.defineProperty(g.sim, "K:AP_ALT_VAR_SET_ENGLISH", {
-    set: (v) => {
-      keys.push(v);
-      if (!o.ignores) {
-        g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = v;
-      }
-    },
-  });
-  return Object.assign(g, { keys, net, dialog });
+  return Object.assign(
+    g,
+    { net, dialog },
+    cockpitKeys(g.sim, o.ignores === true ? [ALT_KEY] : o.ignores || []),
+  );
 }
+
+// The altitude preselector's key event.
+const ALT_KEY = "K:AP_ALT_VAR_SET_ENGLISH";
 
 /** Has p ask for route, and lets its load and what follows run. */
 async function pollFor(g, route) {
@@ -4001,17 +4006,20 @@ test("firstLegLevel: the first leg's, else the route's, else none", () => {
   assert.equal(firstLegLevel({ points: [{}], levelFt: 0 }), null);
 });
 
-test("autopilot altitude: set at the route's start to its first leg's, once a flight, after the load", async () => {
+test("cockpit set-up, autopilot altitude: set at the route's start to its first leg's, once a flight, after the load", async () => {
   const g = await withAutopilot();
   await pollFor(g, VFR_ROUTE);
   assert.deepEqual(g.inserted, ["USD    VRP01"]);
   assert.deepEqual(g.keys, [3000]);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Autopilot altitude set to 3,000 ft (route's first leg)",
+    "SkyDemonConnect: Cockpit set: ALT 3000, HDG 090",
   );
   // Said as news, not as a warning.
-  assert.match(g.scope.logged.log.join("\n"), /Autopilot altitude set/);
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /Autopilot altitude 3,000 ft: the route's first leg/,
+  );
   assert.doesNotMatch(g.scope.logged.error.join("\n"), /Autopilot altitude/);
   // Loaded again, e.g. after a search MSFS didn't answer: not set again,
   // so that what the pilot set since stays.
@@ -4046,11 +4054,11 @@ test("autopilot altitude: set at the route's start to its first leg's, once a fl
   assert.deepEqual(g.keys, [3000, 4500]);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Autopilot altitude set to 4,500 ft (route's first leg)",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 090",
   );
 });
 
-test("autopilot altitude: LOAD over another's flight plan at the start sets it", async () => {
+test("cockpit set-up, autopilot altitude: LOAD over another's flight plan at the start sets it", async () => {
   const g = await withAutopilot();
   ownLoad(g.scope, g.p);
   // Loaded by another tool after the G1000's own.
@@ -4068,7 +4076,7 @@ test("autopilot altitude: LOAD over another's flight plan at the start sets it",
   assert.deepEqual(g.keys, [3000]);
 });
 
-test("autopilot altitude: not once the aircraft has flown, also back at the start", async () => {
+test("cockpit set-up, autopilot altitude: not once the aircraft has flown, also back at the start", async () => {
   // Started in the air near the start: the route is asked about.
   const g = await withAutopilot(AIRBORNE);
   g.p.startedAt = 0;
@@ -4095,27 +4103,94 @@ test("autopilot altitude: not once the aircraft has flown, also back at the star
   );
 });
 
-test("autopilot altitude: a route asked about away from the start, or whose load failed, loses it", async () => {
+test("cockpit set-up, autopilot altitude: a route asked about away from the start, or whose load failed, loses it", async () => {
   const g = await withAutopilot();
   ownLoad(g.scope, g.p);
   g.p.lastId = "r";
   // Loaded by itself at its start, the start left meanwhile: asked.
-  g.p.altitudeFor = "r";
+  // Also where it waits for the avionics' power.
+  const waits = () => {
+    g.p.setupFor = "r";
+    g.p.setup.waiting = { route: VFR_ROUTE, departure: null, fixes: [] };
+  };
+  waits();
   g.sim["PLANE LONGITUDE"] = 6;
   await g.p.loadNow(VFR_ROUTE, true);
-  assert.equal(g.p.altitudeFor, null);
-  // Failed, it is only loaded at its start by itself again.
-  g.p.altitudeFor = "r";
+  assert.equal(g.p.setupFor, null);
+  assert.equal(g.p.setup.waiting, null);
+  // Failed, it is only loaded at its start by itself again; another's
+  // failure leaves it.
+  waits();
+  g.p.failed(
+    Object.assign({}, VFR_ROUTE, { id: "x" }),
+    "EDAA-EDBB not loaded (G1000 refused it)",
+  );
+  assert.notEqual(g.p.setup.waiting, null);
   g.p.failed(VFR_ROUTE, "EDAA-EDBB not loaded (G1000 refused it)");
-  assert.equal(g.p.altitudeFor, null);
+  assert.equal(g.p.setupFor, null);
+  assert.equal(g.p.setup.waiting, null);
   // Offered away from it.
-  g.p.altitudeFor = "r";
+  waits();
   g.p.lastId = null;
   await pollFor(g, VFR_ROUTE);
-  assert.equal(g.p.altitudeFor, null);
+  assert.equal(g.p.setupFor, null);
+  assert.equal(g.p.setup.waiting, null);
 });
 
-test("autopilot altitude: a flight level as its feet, to whole 100 ft, said as the level", async () => {
+test("cockpit set-up: cold and dark, a route waiting for power is forgotten once a newer one comes, whose load sets up", async () => {
+  const { g, k } = await coldAutopilot();
+  await pollFor(g, VFR_ROUTE);
+  assert.notEqual(g.p.setup.waiting, null);
+  // Saved again at its start, its load still running.
+  const loading = [];
+  const load = g.p.load;
+  g.p.load = (route) => loading.push(route.id);
+  const next = Object.assign({}, VFR_ROUTE, {
+    id: "r2",
+    points: VFR_ROUTE.points.map((pt, i) =>
+      i === 1 ? Object.assign({}, pt, { levelFt: 4500 }) : pt,
+    ),
+  });
+  await pollFor(g, next);
+  assert.deepEqual(loading, ["r2"]);
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(g, next);
+  k.stable();
+  await pollFor(g, next);
+  assert.deepEqual(g.keys, []);
+  // Its load done, it sets it up.
+  g.p.load = load;
+  await g.p.loadNow(next, true);
+  await settle();
+  assert.deepEqual(g.keys, [4500]);
+});
+
+test("cockpit set-up: held back while a load is retried for points not found yet, set up by the load that finds them", async () => {
+  const hang = new Set(["sV"]);
+  const g = await withCockpit({}, { hang, timers: [2000, 10000] });
+  await pollFor(g, NAV_ROUTE);
+  assert.match(g.scope.logged.error.join("\n"), /not found yet, retrying/);
+  assert.deepEqual(g.all, []);
+  assert.equal(g.p.setupDone, "");
+  // MSFS has its navaids now.
+  hang.clear();
+  await pollFor(g, NAV_ROUTE);
+  assert.ok(g.all.some(([event]) => event === "K:NAV1_STBY_SET_HZ"));
+  assert.match(g.scope.screen.textContent, /, NAV, /);
+
+  // Still not found once retried: set up all the same, without them.
+  const none = await withCockpit(
+    {},
+    { hang: new Set(["sV"]), timers: [2000, 10000] },
+  );
+  await pollFor(none, NAV_ROUTE);
+  assert.deepEqual(none.all, []);
+  await pollFor(none, NAV_ROUTE);
+  assert.ok(none.all.some(([event]) => event === "K:AP_ALT_VAR_SET_ENGLISH"));
+  assert.ok(!none.all.some(([event]) => event === "K:NAV1_STBY_SET_HZ"));
+});
+
+test("cockpit set-up, autopilot altitude: a flight level as its feet, to whole 100 ft, said as the level", async () => {
   const g = await withAutopilot();
   const route = Object.assign({}, VFR_ROUTE, {
     points: VFR_ROUTE.points.map((pt, i) =>
@@ -4128,11 +4203,11 @@ test("autopilot altitude: a flight level as its feet, to whole 100 ft, said as t
   assert.deepEqual(g.keys, [6500]);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Autopilot altitude set to FL65 (route's first leg)",
+    "SkyDemonConnect: Cockpit set: ALT FL65, HDG 090",
   );
 });
 
-test("autopilot altitude: without the first leg's level the route's, without either none", async () => {
+test("cockpit set-up, autopilot altitude: without the first leg's level the route's, without either none", async () => {
   const leg = (route, levels) =>
     Object.assign({}, route, levels, {
       points: route.points.map((pt, i) =>
@@ -4151,11 +4226,11 @@ test("autopilot altitude: without the first leg's level the route's, without eit
   assert.match(none.scope.logged.log.join("\n"), /not set: no altitude/);
   assert.equal(
     none.scope.screen.textContent,
-    "SkyDemonConnect: EDAA-EDBB loaded",
+    "SkyDemonConnect: Cockpit set: HDG 090",
   );
 });
 
-test("autopilot altitude: not in the air, nor away from the start, also when loaded with LOAD", async () => {
+test("cockpit set-up, autopilot altitude: not in the air, nor away from the start, also when loaded with LOAD", async () => {
   for (const where of [
     AIRBORNE,
     // On the ground 39 NM from the start.
@@ -4178,10 +4253,10 @@ test("autopilot altitude: not in the air, nor away from the start, also when loa
   }
 });
 
-test("autopilot altitude: a route loaded at its start once the aircraft left it isn't set", async () => {
+test("cockpit set-up, autopilot altitude: a route loaded at its start once the aircraft left it isn't set", async () => {
   const g = await withAutopilot();
   g.p.lastId = "r";
-  g.p.altitudeFor = "r";
+  g.p.setupFor = "r";
   // Asked after all, LOAD chosen once the aircraft taxied away.
   g.sim["PLANE LONGITUDE"] = 6;
   await g.p.loadNow(VFR_ROUTE);
@@ -4190,18 +4265,21 @@ test("autopilot altitude: a route loaded at its start once the aircraft left it 
   assert.deepEqual(g.keys, []);
   // Nor once back there for its next load, as none of its own.
   g.sim["PLANE LONGITUDE"] = 7;
-  g.p.altitudeFor = null;
+  g.p.setupFor = null;
   await g.p.loadNow(VFR_ROUTE);
   await settle();
   assert.deepEqual(g.keys, []);
 });
 
-test("autopilot altitude: not while an altitude hold is engaged, nor without an autopilot", async () => {
+test("cockpit set-up, autopilot altitude: not while an altitude hold is engaged, nor without an autopilot", async () => {
   const g = await withAutopilot({ "AUTOPILOT ALTITUDE LOCK": 1 });
   await pollFor(g, VFR_ROUTE);
   assert.equal(g.inserted.length, 1);
   assert.deepEqual(g.keys, []);
-  assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: HDG 090",
+  );
   assert.match(g.scope.logged.log.join("\n"), /altitude hold on/);
   // Nor later in that flight, once the hold is off, also for a newer
   // route.
@@ -4232,7 +4310,7 @@ test("autopilot altitude: not while an altitude hold is engaged, nor without an 
   assert.deepEqual(none.keys, []);
 });
 
-test("autopilot altitude: one the pilot set since the flight's first poll stays", async () => {
+test("cockpit set-up, autopilot altitude: one the pilot set since the flight's first poll stays", async () => {
   // Set at the ramp, the route saved there after.
   const g = await withAutopilot();
   await pollFor(g, null);
@@ -4240,8 +4318,14 @@ test("autopilot altitude: one the pilot set since the flight's first poll stays"
   await pollFor(g, VFR_ROUTE);
   assert.deepEqual(g.inserted, ["USD    VRP01"]);
   assert.deepEqual(g.keys, []);
-  assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
-  assert.match(g.scope.logged.log.join("\n"), /not set: the pilot's, 3500 ft/);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: HDG 090",
+  );
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /Autopilot altitude not set: yours kept/,
+  );
   // Nor later in that flight.
   g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 0;
   await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
@@ -4260,8 +4344,59 @@ test("autopilot altitude: one the pilot set since the flight's first poll stays"
   assert.deepEqual(d.keys, []);
 });
 
-test("autopilot altitude: cold and dark, set once the avionics have power, at the start", async () => {
-  const g = await withAutopilot({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
+/**
+ * Timers that fire the read back's at once, and keep those of the
+ * avionics' power lasting SETUP_POWER_MS, pending, until stable fires
+ * the oldest: { setTimeout, clearTimeout, stable, pending, started },
+ * started counting them.
+ */
+function powerClock() {
+  const pending = [];
+  const k = {
+    pending,
+    started: 0,
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 5000) {
+        const t = { fn };
+        k.started++;
+        pending.push(t);
+        return t;
+      }
+      return null;
+    },
+    clearTimeout: (t) => {
+      const i = pending.indexOf(t);
+      if (i >= 0) {
+        pending.splice(i, 1);
+      } else if (t && !t.fn) {
+        clearImmediate(t);
+      }
+    },
+    stable: () => {
+      const t = pending.shift();
+      if (t) {
+        t.fn();
+      }
+    },
+  };
+  return k;
+}
+
+/** withAutopilot's, cold and dark, with powerClock's timers: { g, k }. */
+async function coldAutopilot(values) {
+  const k = powerClock();
+  const g = await withAutopilot(
+    Object.assign({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 }, values),
+    { clock: k },
+  );
+  return { g, k };
+}
+
+test("cockpit set-up, autopilot altitude: cold and dark, set once the avionics' power lasted, at the start", async () => {
+  const { g, k } = await coldAutopilot();
   await pollFor(g, VFR_ROUTE);
   assert.deepEqual(g.inserted, ["USD    VRP01"]);
   assert.deepEqual(g.keys, []);
@@ -4275,37 +4410,88 @@ test("autopilot altitude: cold and dark, set once the avionics have power, at th
   // Below 10 V, none; a 12 V system's battery is enough.
   g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 9;
   await pollFor(g, VFR_ROUTE);
+  k.stable();
   assert.deepEqual(g.keys, []);
-  // The preselector as the autopilot shows it once powered, which isn't
-  // the pilot's.
+  // The preselector as the autopilot shows it as it boots, which isn't
+  // the pilot's: set once the power has lasted 5 s.
   g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 12;
+  await pollFor(g, VFR_ROUTE);
   g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 1200;
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, []);
+  k.stable();
   await pollFor(g, VFR_ROUTE);
   assert.deepEqual(g.keys, [3000]);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Autopilot altitude set to 3,000 ft (route's first leg)",
+    "SkyDemonConnect: Cockpit set: ALT 3000, HDG 090",
   );
 
   // The avionics circuit on counts as power, where the bus says none.
-  const c = await withAutopilot({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
-  await pollFor(c, VFR_ROUTE);
-  c.sim["CIRCUIT AVIONICS ON"] = 1;
-  await pollFor(c, VFR_ROUTE);
-  assert.deepEqual(c.keys, [3000]);
+  const c = await coldAutopilot();
+  await pollFor(c.g, VFR_ROUTE);
+  c.g.sim["CIRCUIT AVIONICS ON"] = 1;
+  await pollFor(c.g, VFR_ROUTE);
+  c.k.stable();
+  await pollFor(c.g, VFR_ROUTE);
+  assert.deepEqual(c.g.keys, [3000]);
 
-  // Power only as the route loads, after the poll: set.
-  const late = await withAutopilot({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
-  await pollFor(late, null);
-  Object.assign(late.sim, {
-    "ELECTRICAL AVIONICS BUS VOLTAGE": 28,
-    "AUTOPILOT ALTITUDE LOCK VAR:1": 1200,
-  });
-  late.p.lastId = "r";
-  late.p.altitudeFor = "r";
-  await late.p.loadNow(VFR_ROUTE, true);
+  // Power only as the route loads, after the poll: set once it lasted.
+  const late = await coldAutopilot();
+  await pollFor(late.g, null);
+  late.g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  late.g.p.lastId = "r";
+  late.g.p.setupFor = "r";
+  await late.g.p.loadNow(VFR_ROUTE, true);
   await settle();
-  assert.deepEqual(late.keys, [3000]);
+  assert.deepEqual(late.g.keys, []);
+  late.k.stable();
+  await pollFor(late.g, VFR_ROUTE);
+  assert.deepEqual(late.g.keys, [3000]);
+
+  // Power lost in between starts the wait anew, one timer at a time.
+  const lost = await coldAutopilot();
+  await pollFor(lost.g, VFR_ROUTE);
+  lost.g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(lost.g, VFR_ROUTE);
+  await pollFor(lost.g, VFR_ROUTE);
+  assert.equal(lost.k.started, 1);
+  lost.g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await pollFor(lost.g, VFR_ROUTE);
+  assert.equal(lost.k.pending.length, 0);
+  lost.g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(lost.g, VFR_ROUTE);
+  assert.deepEqual(lost.g.keys, []);
+  lost.k.stable();
+  await pollFor(lost.g, VFR_ROUTE);
+  assert.deepEqual(lost.g.keys, [3000]);
+
+  // Lost between two polls as it would have lasted: none taken then.
+  const blink = await coldAutopilot();
+  await pollFor(blink.g, VFR_ROUTE);
+  blink.g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(blink.g, VFR_ROUTE);
+  blink.g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  blink.k.stable();
+  blink.g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(blink.g, VFR_ROUTE);
+  assert.deepEqual(blink.g.keys, []);
+  blink.k.stable();
+  await pollFor(blink.g, VFR_ROUTE);
+  assert.deepEqual(blink.g.keys, [3000]);
+
+  // Also with power from the flight's start, lost before the route came.
+  const wk = powerClock();
+  const warm = await withAutopilot({}, { clock: wk });
+  await pollFor(warm, null);
+  warm.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await pollFor(warm, null);
+  warm.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(warm, VFR_ROUTE);
+  assert.deepEqual(warm.keys, []);
+  wk.stable();
+  await pollFor(warm, VFR_ROUTE);
+  assert.deepEqual(warm.keys, [3000]);
 
   // A new flight forgets the route waiting.
   const left = await withAutopilot({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
@@ -4329,13 +4515,13 @@ test("autopilot altitude: cold and dark, set once the avionics have power, at th
   assert.deepEqual(away.keys, []);
 });
 
-test("autopilot altitude: not taken by the aircraft is said once a flight", async () => {
+test("cockpit set-up, autopilot altitude: not taken by the aircraft is said once a flight", async () => {
   const g = await withAutopilot({}, { ignores: true });
   await pollFor(g, VFR_ROUTE);
   assert.deepEqual(g.keys, [3000]);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Autopilot altitude 3,000 ft not taken by this aircraft",
+    "SkyDemonConnect: Cockpit set: HDG 090; not taken: ALT",
   );
   // Said as a warning.
   assert.match(
@@ -4360,15 +4546,15 @@ test("autopilot altitude: not taken by the aircraft is said once a flight", asyn
   await pollFor(near, VFR_ROUTE);
   assert.equal(
     near.scope.screen.textContent,
-    "SkyDemonConnect: Autopilot altitude set to 3,000 ft (route's first leg)",
+    "SkyDemonConnect: Cockpit set: ALT 3000, HDG 090",
   );
   const off = await withAutopilot({}, { ignores: true });
   off.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2950;
   await pollFor(off, VFR_ROUTE);
-  assert.match(off.scope.screen.textContent, /not taken by this aircraft$/);
+  assert.match(off.scope.screen.textContent, /not taken: ALT$/);
 });
 
-test("autopilot altitude: one the pilot set before the read back is neither taken nor not", async () => {
+test("cockpit set-up, autopilot altitude: one the pilot set before the read back is neither taken nor not", async () => {
   let readBack = () => {};
   const clock = {
     setTimeout: (fn, ms) => {
@@ -4385,9 +4571,12 @@ test("autopilot altitude: one the pilot set before the read back is neither take
   g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 5500;
   readBack();
   await settle();
-  assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: HDG 090",
+  );
   assert.doesNotMatch(g.scope.logged.error.join("\n"), /not taken/);
-  assert.match(g.scope.logged.log.join("\n"), /set to 5500 ft meanwhile/);
+  assert.match(g.scope.logged.log.join("\n"), /ALT set to 5500 meanwhile/);
   // Not again in that flight, but in the next.
   await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
   assert.deepEqual(g.keys, [3000]);
@@ -4398,7 +4587,7 @@ test("autopilot altitude: one the pilot set before the read back is neither take
   assert.deepEqual(g.keys, [3000, 3000]);
 });
 
-test("autopilot altitude: not for an IFR route, also SkyDemon's IFR+VFR", async () => {
+test("cockpit set-up, autopilot altitude: not for an IFR route, also SkyDemon's IFR+VFR", async () => {
   // SkyDemonConnect serves Rules="Mixed" as not VFR, as IFR, and an
   // older one no vfr at all.
   for (const rules of [{ vfr: false }, { vfr: undefined }]) {
@@ -4408,13 +4597,13 @@ test("autopilot altitude: not for an IFR route, also SkyDemon's IFR+VFR", async 
     assert.deepEqual(g.keys, []);
     assert.equal(
       g.scope.screen.textContent,
-      "SkyDemonConnect: EDAA-EDBB loaded",
+      "SkyDemonConnect: Cockpit set: HDG 090",
     );
     assert.match(g.scope.logged.log.join("\n"), /not set: not a VFR route/);
   }
 });
 
-test("autopilot altitude: a flight left before the read back says nothing", async () => {
+test("cockpit set-up, autopilot altitude: a flight left before the read back says nothing", async () => {
   let readBack = () => {};
   const g = await withAutopilot(
     {},
@@ -4436,6 +4625,686 @@ test("autopilot altitude: a flight left before the read back says nothing", asyn
   readBack();
   await settle();
   assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+});
+
+// The sim's airport at EDAA with its ATIS, Delivery and Ground, and the
+// VORs and the NDB of NAV_ROUTE, which goes by them.
+const EDAA = Object.assign(fac("A", "EDAA", 50, 7), {
+  frequencies: [
+    { type: 1, freqMHz: 123.13, name: "ATIS" },
+    { type: 7, freqMHz: 121.855, name: "DELIVERY" },
+    { type: 5, freqMHz: 121.9, name: "GROUND" },
+  ],
+});
+const INN = Object.assign(fac("V", "INN", 50, 7.3), { freqMHz: 115, type: 2 });
+const DR = Object.assign(fac("N", "DR", 50, 7.5), { freqMHz: 340.5 });
+const LEG = Object.assign(fac("V", "LEG", 50, 7.7), { freqMHz: 112.3 });
+const NAV_FACILITIES = [EDAA, fac("A", "EDBB", 50, 8), INN, DR, LEG];
+
+// A VFR route from EDAA by INN, DR and LEG to EDBB, its first leg at
+// 4500 ft, with fuel and a row of two seats planned.
+const NAV_ROUTE = {
+  id: "n",
+  name: "Aa - Bb",
+  savedAt: 1,
+  vfr: true,
+  fuelUnit: "L",
+  loads: [
+    { name: "Fuel", fuel: true, amount: 20 * 3.785411784 },
+    { name: "Pilot & passenger", fuel: false, amount: 160 },
+  ],
+  points: [
+    { lat: 50, lon: 7, aerodrome: true, type: "Aerodrome" },
+    { lat: 50, lon: 7.3, type: "RadioAid", levelFt: 4500 },
+    { lat: 50, lon: 7.5, type: "RadioAid", levelFt: 4500 },
+    { lat: 50, lon: 7.7, type: "RadioAid", levelFt: 4500 },
+    { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+  ],
+};
+
+// An aircraft of two COM and two NAV radios and an ADF, its engine off
+// and its parking brake set, with a Cessna's tanks and seats, in 3° west
+// of magnetic variation: the first leg's course of 090 true is 093.
+const FULL_COCKPIT = {
+  "COM AVAILABLE:1": 1,
+  "COM AVAILABLE:2": 1,
+  "NAV AVAILABLE:1": 1,
+  "NAV AVAILABLE:2": 1,
+  "ADF AVAILABLE:1": 1,
+  "NUMBER OF ENGINES": 1,
+  "BRAKE PARKING POSITION": 1,
+  MAGVAR: -3,
+  "FUEL TANK LEFT MAIN CAPACITY": 20,
+  "FUEL TANK RIGHT MAIN CAPACITY": 20,
+  "FUEL WEIGHT PER GALLON": 6,
+  "PAYLOAD STATION COUNT": 4,
+  "PAYLOAD STATION NAME:1": "Pilot",
+  "PAYLOAD STATION NAME:2": "Front Passenger",
+  "PAYLOAD STATION NAME:3": "Rear Passengers",
+  "PAYLOAD STATION NAME:4": "Baggage",
+};
+
+/**
+ * withAutopilot's G1000 in FULL_COCKPIT, values besides, with the sim's
+ * facilities of NAV_ROUTE, unless o.facilities, and o's other options.
+ */
+function withCockpit(values, opts) {
+  return withAutopilot(
+    Object.assign({}, FULL_COCKPIT, values),
+    Object.assign({ facilities: NAV_FACILITIES }, opts),
+  );
+}
+
+/** What the plugin's set-up did, its lines, as it hands them on. */
+function setupLines(g) {
+  return g.p.setupDone.split("\n").slice(1);
+}
+
+test("cockpit set-up: at the route's start, all at once, with one line on the MFD", async () => {
+  const g = await withCockpit();
+  await pollFor(g, NAV_ROUTE);
+  assert.deepEqual(g.all, [
+    ["K:AP_ALT_VAR_SET_ENGLISH", 4500],
+    ["K:HEADING_BUG_SET", 93],
+    ["K:VOR1_SET", 93],
+    ["K:VOR2_SET", 93],
+    ["K:COM2_RADIO_SET_HZ", 123130000],
+    ["K:COM_RADIO_SET_HZ", 121855000],
+    ["K:COM_STBY_RADIO_SET_HZ", 121900000],
+    ["K:NAV1_STBY_SET_HZ", 115000000],
+    ["K:NAV2_STBY_SET_HZ", 112300000],
+    // 340.5 kHz as BCD32 Hz.
+    ["K:ADF_STBY_SET", 0x340500],
+  ]);
+  // The fuel and payload as Load puts them.
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.equal(g.sim["FUEL TANK RIGHT MAIN QUANTITY"], 10);
+  assert.ok(
+    Math.abs(g.sim["PAYLOAD STATION WEIGHT:1"] - 80 * 2.20462262) < 1e-9,
+  );
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM, NAV, ADF, LOAD",
+  );
+  assert.deepEqual(setupLines(g), [
+    "Autopilot altitude 4,500 ft: the route's first leg",
+    "Heading bug 093°: the first leg's magnetic course, 090° true, variation 3° W",
+    "NAV1 course 093°: the first leg's magnetic course, 090° true, variation 3° W",
+    "NAV2 course 093°: the first leg's magnetic course, 090° true, variation 3° W",
+    "COM2 ATIS 123.130: EDAA's, of the sim's airport data",
+    "COM1 Delivery 121.855: EDAA's, of the sim's airport data",
+    "COM1 standby Ground 121.900: EDAA's, of the sim's airport data",
+    "NAV1 standby 115.00 INN: the route's first VOR",
+    "NAV2 standby 112.30 LEG: the route's second VOR",
+    "ADF standby 340.5 DR: the route's first NDB",
+    "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
+  ]);
+  assert.match(g.p.setupDone, /^Cockpit set: ALT 4500, HDG\/CRS 093/);
+  assert.deepEqual(g.scope.logged.error, []);
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /cockpit set-up: COM2 ATIS 123\.130: EDAA's/,
+  );
+
+  // Its next request tells SkyDemonConnect what it did, for the EFB
+  // app's page, until a new flight.
+  const urls = [];
+  g.net.fetch = (url) => {
+    urls.push(url);
+    return Promise.resolve(answer(NAV_ROUTE));
+  };
+  await g.p.pollOnce();
+  assert.match(
+    urls[0],
+    new RegExp("&setup=" + escapeRe(encodeURIComponent(g.p.setupDone))),
+  );
+  g.p.newFlight();
+  askNow(g.p);
+  await g.p.pollOnce();
+  assert.doesNotMatch(urls[1], /&setup=/);
+});
+
+/** s as a regular expression of itself. */
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+test("cockpit set-up: the MFD's line fits, shortened from the last part", () => {
+  const { setupSummary } = plugin(
+    {},
+    {},
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  );
+  assert.equal(setupSummary([], []), "");
+  assert.equal(
+    setupSummary(
+      [
+        ["ALT", "5500"],
+        ["HDG/CRS", "075"],
+        ["COM", "ATIS/DEL"],
+        ["NAV", "INN"],
+      ],
+      [],
+    ),
+    "Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN",
+  );
+  // The radios' values go from the last, the loads' name too.
+  const radios = [
+    ["ALT", "5500"],
+    ["HDG/CRS", "075"],
+    ["COM", "ATIS/DEL"],
+    ["NAV", "INN/LEG"],
+  ];
+  assert.equal(
+    setupSummary(radios, []),
+    "Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV",
+  );
+  assert.equal(
+    setupSummary(radios.concat([["FUEL/PAYLOAD", ""]]), []),
+    "Cockpit set: ALT 5500, HDG/CRS 075, COM, NAV, LOAD",
+  );
+  // What wasn't taken, also alone.
+  assert.equal(
+    setupSummary([["HDG", "093"]], ["ALT", "COM1"]),
+    "Cockpit set: HDG 093; not taken: ALT, COM1",
+  );
+  assert.equal(
+    setupSummary([], ["ALT", "HDG"]),
+    "Cockpit set-up not taken: ALT, HDG",
+  );
+  // Then the heading's and the autopilot's values, and at last it is
+  // cut.
+  const parts = [
+    ["ALT", "FL125"],
+    ["HDG/CRS", "075"],
+    ["COM", "ATIS/DEL"],
+  ];
+  assert.equal(
+    setupSummary(parts, ["NAV1"]),
+    "Cockpit set: ALT FL125, HDG/CRS 075, COM; not taken: NAV1",
+  );
+  assert.equal(
+    setupSummary(parts, ["NAV1", "ADF"]),
+    "Cockpit set: ALT FL125, HDG/CRS, COM; not taken: NAV1, ADF",
+  );
+  const cut = setupSummary(
+    [["ALT", "5500"]],
+    ["HDG", "CRS1", "CRS2", "COM1", "COM1 STBY", "COM2", "NAV1", "NAV2", "ADF"],
+  );
+  assert.equal(cut.length, 58);
+  assert.match(cut, /^Cockpit set: ALT; not taken: HDG, .*…$/);
+});
+
+test("cockpit set-up: COM1 to Ground without Delivery, each radio only where there is one and the airport has it", async () => {
+  const airport = (frequencies) =>
+    [Object.assign(fac("A", "EDAA", 50, 7), { frequencies })].concat(
+      NAV_FACILITIES.slice(1),
+    );
+  const coms = (g) => g.all.filter(([event]) => /COM/.test(event));
+
+  // Ground alone goes active, nothing on standby; no ATIS, no COM2.
+  const ground = await withCockpit(
+    {},
+    { facilities: airport([{ type: 5, freqMHz: 121.9, name: "GROUND" }]) },
+  );
+  await pollFor(ground, NAV_ROUTE);
+  assert.deepEqual(coms(ground), [["K:COM_RADIO_SET_HZ", 121900000]]);
+  assert.match(ground.scope.screen.textContent, /, COM, /);
+  assert.ok(
+    setupLines(ground).includes(
+      "COM1 Ground 121.900: EDAA's, of the sim's airport data",
+    ),
+  );
+  assert.ok(
+    setupLines(ground).includes(
+      "COM2 not set: no ATIS in the sim's airport data",
+    ),
+  );
+
+  // Neither Delivery nor Ground, nor ATIS: none, also of frequencies the
+  // radios don't tune.
+  const none = await withCockpit(
+    {},
+    {
+      facilities: airport([
+        { type: 4, freqMHz: 122.8, name: "CTAF" },
+        { type: 1, freqMHz: 0, name: "ATIS" },
+        { type: 7, freqMHz: 140, name: "DELIVERY" },
+      ]),
+    },
+  );
+  await pollFor(none, NAV_ROUTE);
+  assert.deepEqual(coms(none), []);
+  assert.ok(
+    setupLines(none).includes(
+      "COM1 not set: no Delivery or Ground in the sim's airport data",
+    ),
+  );
+
+  // Without the radios, none: an aircraft of one COM keeps it for the
+  // tower.
+  const one = await withCockpit({ "COM AVAILABLE:2": 0 });
+  await pollFor(one, NAV_ROUTE);
+  assert.deepEqual(coms(one), [
+    ["K:COM_RADIO_SET_HZ", 121855000],
+    ["K:COM_STBY_RADIO_SET_HZ", 121900000],
+  ]);
+  assert.ok(setupLines(one).includes("COM2 not set: no COM2"));
+  const no = await withCockpit({ "COM AVAILABLE:1": 0, "COM AVAILABLE:2": 0 });
+  await pollFor(no, NAV_ROUTE);
+  assert.deepEqual(coms(no), []);
+  assert.ok(setupLines(no).includes("COM1 not set: no COM1"));
+
+  // A route not starting at an airport the sim has: none.
+  const away = await withCockpit();
+  await pollFor(
+    away,
+    Object.assign({}, NAV_ROUTE, {
+      points: [
+        Object.assign({}, NAV_ROUTE.points[0], {
+          aerodrome: false,
+          type: "ReportingPoint",
+        }),
+      ].concat(NAV_ROUTE.points.slice(1)),
+    }),
+  );
+  assert.deepEqual(coms(away), []);
+  assert.ok(
+    setupLines(away).includes(
+      "COM not set: no airport at the route's start in the sim",
+    ),
+  );
+});
+
+test("cockpit set-up: a value the pilot set since the flight's first poll with power stays, each on its own", async () => {
+  const g = await withCockpit();
+  await pollFor(g, null);
+  Object.assign(g.sim, {
+    "COM ACTIVE FREQUENCY:1": 118.1,
+    "NAV OBS:2": 270,
+    "ADF STANDBY FREQUENCY:1": 400,
+    "FUEL TOTAL QUANTITY": 30,
+  });
+  await pollFor(g, NAV_ROUTE);
+  const events = g.all.map(([event]) => event);
+  // COM1 stays, and so its standby: Ground goes there only with Delivery
+  // active.
+  for (const kept of [
+    "K:COM_RADIO_SET_HZ",
+    "K:COM_STBY_RADIO_SET_HZ",
+    "K:VOR2_SET",
+    "K:ADF_STBY_SET",
+  ]) {
+    assert.ok(!events.includes(kept), kept);
+  }
+  for (const set of [
+    "K:COM2_RADIO_SET_HZ",
+    "K:VOR1_SET",
+    "K:NAV2_STBY_SET_HZ",
+  ]) {
+    assert.ok(events.includes(set), set);
+  }
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], undefined);
+  for (const line of [
+    "COM1 Delivery not set: yours kept",
+    "NAV2 course not set: yours kept",
+    "ADF standby not set: yours kept",
+    "Fuel and payload not loaded: yours kept",
+  ]) {
+    assert.ok(setupLines(g).includes(line), line);
+  }
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM ATIS, NAV INN/LEG",
+  );
+});
+
+test("cockpit set-up: the fuel and payload only with the engines off, the parking brake set, and where they go", async () => {
+  const loaded = (g) => g.sim["FUEL TANK LEFT MAIN QUANTITY"] === 10;
+  for (const [values, route, why] of [
+    [{ "ENG COMBUSTION:1": 1 }, NAV_ROUTE, "the engines run"],
+    [{ "BRAKE PARKING POSITION": 0 }, NAV_ROUTE, "the parking brake is off"],
+    [{}, Object.assign({}, NAV_ROUTE, { loads: [] }), "none in the route"],
+    [
+      {
+        "FUEL TANK LEFT MAIN CAPACITY": 0,
+        "FUEL TANK RIGHT MAIN CAPACITY": 0,
+        "PAYLOAD STATION COUNT": 0,
+      },
+      NAV_ROUTE,
+      "no tanks or seats for SkyDemon's",
+    ],
+  ]) {
+    const g = await withCockpit(values);
+    await pollFor(g, route);
+    assert.ok(!loaded(g), why);
+    assert.ok(
+      setupLines(g).includes("Fuel and payload not loaded: " + why),
+      why,
+    );
+    assert.doesNotMatch(g.scope.screen.textContent, /LOAD/, why);
+    // The rest is set all the same.
+    assert.match(
+      g.scope.screen.textContent,
+      /^SkyDemonConnect: Cockpit set: ALT 4500/,
+      why,
+    );
+  }
+  // The second engine running counts too.
+  const twin = await withCockpit({
+    "NUMBER OF ENGINES": 2,
+    "ENG COMBUSTION:2": 1,
+  });
+  await pollFor(twin, NAV_ROUTE);
+  assert.ok(!loaded(twin));
+
+  // An aircraft that keeps its own fuel: said, as not taken.
+  const own = await withCockpit();
+  Object.defineProperty(own.sim, "FUEL TANK LEFT MAIN QUANTITY", {
+    get: () => 0,
+    set: () => {},
+  });
+  await pollFor(own, NAV_ROUTE);
+  assert.match(own.scope.screen.textContent, /; not taken: LOAD$/);
+  assert.match(
+    setupLines(own).join("\n"),
+    /Fuel and payload only partly loaded: the aircraft holds 37\.9 L/,
+  );
+  assert.match(own.scope.logged.error.join("\n"), /only partly loaded/);
+});
+
+test("cockpit set-up: what the aircraft doesn't take is said as a warning, what the pilot set meanwhile not at all", async () => {
+  let readBack = () => {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        readBack = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  const g = await withCockpit(
+    { "NAV AVAILABLE:2": 0 },
+    { ignores: ["K:COM_RADIO_SET_HZ", "K:ADF_STBY_SET"], clock },
+  );
+  await pollFor(g, NAV_ROUTE);
+  // Tuned meanwhile by the pilot: neither taken nor not.
+  g.sim["COM ACTIVE FREQUENCY:2"] = 118.5;
+  readBack();
+  await settle();
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT, HDG/CRS, NAV, LOAD; not taken: COM1, ADF",
+  );
+  assert.ok(
+    setupLines(g).includes("COM1 Delivery 121.855 not taken by this aircraft"),
+  );
+  assert.ok(!setupLines(g).some((l) => l.startsWith("COM2")));
+  assert.match(g.scope.logged.log.join("\n"), /COM2 set to 118\.5 meanwhile/);
+  assert.match(
+    g.scope.logged.error.join("\n"),
+    /ADF standby 340\.5 DR not taken/,
+  );
+  // Without NAV2, its course and standby aren't set.
+  assert.ok(setupLines(g).includes("NAV2 not set: no NAV2"));
+  assert.ok(!g.all.some(([event]) => event === "K:VOR2_SET"));
+});
+
+test("cockpit set-up: off by SkyDemonConnect's switch, nothing is set", async () => {
+  const g = await withCockpit();
+  const off = Object.assign({}, NAV_ROUTE, { cockpitSetup: false });
+  await pollFor(g, off);
+  assert.deepEqual(g.all, []);
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], undefined);
+  assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+  assert.match(g.scope.logged.log.join("\n"), /cockpit not set up: it is off/);
+  assert.equal(g.p.setupDone, "");
+  // On again, a route loaded by itself at its start sets it up, as the
+  // flight has none yet.
+  await pollFor(g, Object.assign({}, NAV_ROUTE, { id: "n2" }));
+  assert.equal(g.all.length, 10);
+
+  // Turned off while a route waits for the avionics' power: none.
+  const cold = await withCockpit({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
+  await pollFor(cold, NAV_ROUTE);
+  await pollFor(cold, off);
+  cold.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(cold, off);
+  assert.deepEqual(cold.all, []);
+});
+
+test("cockpit set-up: a value is the same within its tolerance, a heading also across north", () => {
+  const { sameSetupVar } = plugin();
+  assert.ok(sameSetupVar("hdg", 360, 0));
+  assert.ok(sameSetupVar("crs1", 359.8, 0.2));
+  assert.ok(!sameSetupVar("crs2", 359, 0.6));
+  assert.ok(sameSetupVar("com1", 121.855, 121.858));
+  assert.ok(!sameSetupVar("com1", 121.855, 121.86));
+  assert.ok(sameSetupVar("adfs", 340.5, 340.7));
+  assert.ok(!sameSetupVar("adfs", 340.5, 340.75));
+  // Frequencies aren't angles.
+  assert.ok(!sameSetupVar("nav1s", 359.99, 0));
+  assert.ok(sameSetupVar("alt", 3000, 3049));
+  assert.ok(!sameSetupVar("alt", 3000, 3050));
+});
+
+test("cockpit set-up: without NAV radios no course, without an ADF no NDB, and payload the pilot changed stays", async () => {
+  const g = await withCockpit({
+    "NAV AVAILABLE:1": 0,
+    "NAV AVAILABLE:2": 0,
+    "ADF AVAILABLE:1": 0,
+  });
+  await pollFor(g, null);
+  g.sim["PAYLOAD STATION WEIGHT:4"] = 20;
+  await pollFor(g, NAV_ROUTE);
+  const events = g.all.map(([event]) => event);
+  for (const none of [
+    "K:VOR1_SET",
+    "K:VOR2_SET",
+    "K:NAV1_STBY_SET_HZ",
+    "K:ADF_STBY_SET",
+  ]) {
+    assert.ok(!events.includes(none), none);
+  }
+  for (const line of [
+    "Course not set: no NAV radio",
+    "NAV1 not set: no NAV1",
+    "NAV2 not set: no NAV2",
+    "ADF not set: no ADF",
+    "Fuel and payload not loaded: yours kept",
+  ]) {
+    assert.ok(setupLines(g).includes(line), line);
+  }
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL",
+  );
+  // With NAV1 alone, its course is set, and nothing said of NAV2's.
+  const one = await withCockpit({ "NAV AVAILABLE:2": 0 });
+  await pollFor(one, NAV_ROUTE);
+  assert.ok(one.all.some(([event]) => event === "K:VOR1_SET"));
+  assert.ok(
+    !setupLines(one).some((l) => /^(NAV\d )?[Cc]ourse not set/.test(l)),
+  );
+  // With NAV2 alone, its course is set, and NAV1's said to lack.
+  const two = await withCockpit({ "NAV AVAILABLE:1": 0 });
+  await pollFor(two, NAV_ROUTE);
+  assert.ok(two.all.some(([event]) => event === "K:VOR2_SET"));
+  assert.ok(!two.all.some(([event]) => event === "K:VOR1_SET"));
+  assert.ok(setupLines(two).includes("NAV1 course not set: no NAV1"));
+  assert.ok(!setupLines(two).includes("Course not set: no NAV radio"));
+});
+
+test("cockpit set-up: cold and dark, what the radios restore as they boot isn't the pilot's, what the pilot set after is, and the fuel set before is too", async () => {
+  const k = powerClock();
+  const g = await withCockpit(
+    { "ELECTRICAL AVIONICS BUS VOLTAGE": 0 },
+    { clock: k },
+  );
+  await pollFor(g, NAV_ROUTE);
+  // Fuel set in MSFS's own EFB before the avionics are on.
+  g.sim["FUEL TOTAL QUANTITY"] = 30;
+  // As the avionics boot, COM1 restores its frequency.
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(g, NAV_ROUTE);
+  assert.deepEqual(g.all, []);
+  g.sim["COM ACTIVE FREQUENCY:1"] = 118.1;
+  // Their values once the power lasted, also between two polls, e.g.
+  // 30 s apart while SkyDemonConnect doesn't answer: COM2 the pilot's
+  // after.
+  k.stable();
+  g.sim["COM ACTIVE FREQUENCY:2"] = 124.5;
+  await pollFor(g, NAV_ROUTE);
+  assert.ok(
+    g.all.some(
+      ([event, v]) => event === "K:COM_RADIO_SET_HZ" && v === 121855000,
+    ),
+  );
+  assert.ok(!g.all.some(([event]) => event === "K:COM2_RADIO_SET_HZ"));
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], undefined);
+  assert.ok(setupLines(g).includes("Fuel and payload not loaded: yours kept"));
+  assert.ok(setupLines(g).includes("COM2 ATIS not set: yours kept"));
+  assert.ok(!setupLines(g).includes("COM1 Delivery not set: yours kept"));
+});
+
+test("cockpit set-up: nothing while the aircraft taxies, faster than 5 kt", async () => {
+  const k = powerClock();
+  const g = await withCockpit(
+    { "ELECTRICAL AVIONICS BUS VOLTAGE": 0 },
+    { clock: k },
+  );
+  await pollFor(g, NAV_ROUTE);
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(g, NAV_ROUTE);
+  k.stable();
+  g.sim["GROUND VELOCITY"] = 8;
+  await pollFor(g, NAV_ROUTE);
+  assert.deepEqual(g.all, []);
+  assert.match(g.scope.logged.log.join("\n"), /cockpit not set up: taxiing/);
+  // Stopped again, a route loaded by itself at its start sets it up.
+  g.sim["GROUND VELOCITY"] = 5;
+  await pollFor(g, Object.assign({}, NAV_ROUTE, { id: "n2" }));
+  assert.equal(g.all.length, 10);
+});
+
+test("cockpit set-up: the route's first point, no airport, is no navaid of the set-up, as for the EFB app", async () => {
+  const start = Object.assign(fac("V", "STA", 50, 7.05), {
+    freqMHz: 113.5,
+    type: 1,
+  });
+  const g = await withCockpit(
+    {},
+    { facilities: NAV_FACILITIES.concat([start]) },
+  );
+  await pollFor(
+    g,
+    Object.assign({}, NAV_ROUTE, {
+      points: [{ lat: 50, lon: 7.05, type: "RadioAid" }].concat(
+        NAV_ROUTE.points.slice(1),
+      ),
+    }),
+  );
+  assert.ok(
+    g.all.some(
+      ([event, v]) => event === "K:NAV1_STBY_SET_HZ" && v === 115000000,
+    ),
+  );
+  assert.ok(
+    g.all.some(
+      ([event, v]) => event === "K:NAV2_STBY_SET_HZ" && v === 112300000,
+    ),
+  );
+  assert.ok(
+    setupLines(g).includes(
+      "COM not set: no airport at the route's start in the sim",
+    ),
+  );
+});
+
+test("cockpit set-up: the first leg's course, magnetic by the sim's variation", () => {
+  const { firstLegCourse } = plugin({ MAGVAR: 2 });
+  const leg = (lat, lon) => ({
+    points: [
+      { lat: 50, lon: 7 },
+      { lat, lon },
+    ],
+  });
+  // East variation is less magnetic: 090 true is 088.
+  assert.equal(firstLegCourse(leg(50, 7.3)).magnetic, 88);
+  assert.equal(firstLegCourse(leg(49, 7)).magnetic, 178);
+  // North is 360, not 0.
+  const north = plugin({ MAGVAR: 0 }).firstLegCourse(leg(51, 7));
+  assert.equal(north.magnetic, 360);
+  assert.equal(north.course, 0);
+  assert.equal(plugin({ MAGVAR: -10 }).firstLegCourse(leg(51, 7)).magnetic, 10);
+  // A west variation as the sim may give it, of up to 360.
+  const west = plugin({ MAGVAR: 357 }).firstLegCourse(leg(50, 7.3));
+  assert.equal(west.magnetic, 93);
+  assert.equal(west.variation, -3);
+  assert.equal(firstLegCourse(leg(50, 7)), null);
+});
+
+test("cockpit set-up: the route's VORs and NDBs, each once, only those the radios tune", () => {
+  const { routeNavaids } = plugin();
+  const vor = (id, freq, type) =>
+    Object.assign(fac("V", id, 50, 7), { freqMHz: freq, type });
+  const ndb = (id, khz) => Object.assign(fac("N", id, 50, 7), { freqMHz: khz });
+  const found = routeNavaids([
+    null,
+    fac("W", "ABCDE", 50, 7),
+    vor("DME", 113, 3),
+    vor("TAC", 113, 4),
+    vor("ILS", 110.3, 6),
+    vor("LOW", 107.9, 1),
+    vor("INN", 115, 2),
+    ndb("FAR", 1800),
+    ndb("DR", 340.5),
+    vor("INN", 115, 2),
+    vor("HI", 118, 1),
+    vor("LEG", 117.95, 5),
+    // Told by its IcaoValue, where it has one.
+    Object.assign(fac("W", "XYZ", 50, 7), {
+      icaoStruct: { __Type: "JS_ICAO", type: "V", ident: "XYZ" },
+      freqMHz: 113.1,
+      type: 1,
+    }),
+  ]);
+  assert.deepEqual(plain(found.vors.map((f) => f.icao.trim().slice(-3))), [
+    "INN",
+    "LEG",
+    "XYZ",
+  ]);
+  assert.equal(found.vors[2].icao[0], "W");
+  assert.deepEqual(plain(found.ndbs.map((f) => f.icao.trim().slice(-2))), [
+    "DR",
+  ]);
+});
+
+test("cockpit set-up: what it did goes to SkyDemonConnect in whole lines, within its length", () => {
+  const { setupText } = plugin();
+  const route = { id: "r" };
+  assert.equal(
+    setupText({ summary: "", lines: ["a", "b"], ok: true, route }),
+    "Cockpit set-up\na\nb",
+  );
+  const long = setupText({
+    summary: "Cockpit set: HDG 090",
+    lines: Array.from({ length: 30 }, () => "x".repeat(60)),
+    ok: true,
+    route,
+  });
+  assert.ok(long.length <= 1000, String(long.length));
+  assert.ok(long.length > 900, String(long.length));
+  assert.ok(
+    long
+      .split("\n")
+      .slice(1)
+      .every((l) => l.length === 60),
+  );
 });
 
 test("every MFD text fits a line, with four-letter idents", () => {

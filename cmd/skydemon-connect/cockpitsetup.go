@@ -1,0 +1,120 @@
+package main
+
+import (
+	"errors"
+	"io/fs"
+	"log"
+	"path/filepath"
+	"sync"
+)
+
+// cockpitSetupFile, in appDir, holds "off" on its first line while the
+// cockpit set-up is off, which the EFB app's switch turns on and off, see
+// routeserver.Setup: without the file, or with anything else in it, it
+// is on, as by default.
+const cockpitSetupFile = "cockpit-setup.txt"
+
+// cockpitSetup keeps whether the cockpit set-up is on in cockpitSetupFile,
+// for the route server: read once it could be, as the answers ask with
+// each request, and written as it changes.
+type cockpitSetup struct {
+	log *log.Logger
+	// dir holds the file, "" for none: the switch can't be changed then.
+	dir string
+	// write writes a file of dir, writeAppFile but in tests.
+	write func(dir, name, text string) error
+
+	// saving keeps one write at a time, outside mu, so that On doesn't
+	// wait for a write, which may retry for a while.
+	saving sync.Mutex
+
+	mu sync.Mutex
+	// read: on is the file's, read once it could be, or saved; failed:
+	// a read that failed was logged.
+	read   bool
+	on     bool
+	failed bool
+}
+
+// newCockpitSetup keeps the cockpit set-up in dir's cockpitSetupFile.
+func newCockpitSetup(dir string, l *log.Logger) *cockpitSetup {
+	return &cockpitSetup{log: l, dir: dir, write: writeAppFile}
+}
+
+// On reports whether the cockpit set-up is on: the file's, read until it
+// could be, which a missing file counts as, on meanwhile, logged once.
+func (c *cockpitSetup) On() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if !c.read {
+		c.on, c.read = c.readOn()
+	}
+
+	return c.on
+}
+
+// errSetupNotSaved: the file couldn't be written, logged with why. The
+// route server's answer says it, to the plugins of any package: it names
+// the folder without the full path, which holds the Windows user name.
+var errSetupNotSaved = errors.New(`couldn't save it in %LOCALAPPDATA%\SkyDemonConnect`)
+
+// SetOn turns the cockpit set-up on or off and saves it in the file,
+// where that changes it, compared and saved as one step, one at a time:
+// whether it changed it; errNoAppDir without a folder for it, else
+// errSetupNotSaved where it couldn't be written, which leaves it as it
+// was.
+func (c *cockpitSetup) SetOn(turnOn bool) (bool, error) {
+	if c.dir == "" {
+		return false, errNoAppDir
+	}
+
+	c.saving.Lock()
+	defer c.saving.Unlock()
+
+	if c.On() == turnOn {
+		return false, nil
+	}
+
+	err := c.write(c.dir, cockpitSetupFile, onOff(turnOn)+"\n")
+	if err != nil {
+		c.log.Printf("settings: the cockpit set-up not saved %s: %v", onOff(turnOn), err)
+
+		return false, errSetupNotSaved
+	}
+
+	c.mu.Lock()
+	c.read = true
+	c.on = turnOn
+	c.mu.Unlock()
+
+	c.log.Printf("settings: saved the cockpit set-up %s", onOff(turnOn))
+
+	return true, nil
+}
+
+// readOn is whether the file says the set-up is on, and whether that is
+// the file's: not after a read that failed, which is logged once, and
+// tried again with the next call.
+func (c *cockpitSetup) readOn() (bool, bool) {
+	if c.dir == "" {
+		return true, true
+	}
+
+	text, err := readAppFile(filepath.Join(c.dir, cockpitSetupFile))
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return true, true
+	case err != nil:
+		if !c.failed {
+			c.failed = true
+			c.log.Printf("settings: %s: %v; the cockpit set-up is on until it can be read",
+				cockpitSetupFile, err)
+		}
+
+		return true, false
+	}
+
+	return firstLine(text) != "off", true
+}

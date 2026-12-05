@@ -1,0 +1,199 @@
+// Unit tests of the EFB app's switch of the cockpit set-up: see load.js.
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const {
+  load,
+  simVar,
+  plain,
+  quietConsole,
+  TOKEN,
+  provenBy,
+} = require("./load.js");
+
+/** A Subject of the avionics framework, enough for the app. */
+const Subject = {
+  create: (v) => ({
+    get: () => v,
+    set: (x) => {
+      v = x;
+    },
+    sub: () => ({ destroy: () => {} }),
+  }),
+};
+
+/**
+ * A Sender of the app's scope, fetch net's, installed with token, if
+ * given: see load.
+ */
+function sender(net, token) {
+  const scope = load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quietConsole().console,
+      SimVar: simVar({}),
+      fetch: (...a) => net.fetch(...a),
+      msfssdk: {
+        DisplayComponent: class {},
+        Subject,
+        FacilityLoader: class {},
+        FacilityRepository: { getRepository: () => ({}) },
+      },
+      EFB_API: { use: () => {} },
+    },
+    ["Sender"],
+    token,
+  );
+  return new scope.Sender({}, null);
+}
+
+/** A response of SkyDemonConnect's: status and its body, as text. */
+function response(status, text) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => null },
+    text: () => Promise.resolve(text || ""),
+  };
+}
+
+// What the route server answers for the set-up turned off, as a Go test
+// writes it: see setup_internal_test.go.
+const OFF = fs.readFileSync(
+  path.join(__dirname, "testdata", "setup.golden.json"),
+  "utf8",
+);
+
+test("cockpit set-up's switch: on by default, a tap turns it off as SkyDemonConnect answers, for the set-up too", async () => {
+  const net = {};
+  const s = sender(net);
+  assert.equal(s.setupSwitch.on.get(), true);
+  assert.equal(s.setup.on, true);
+  const asked = [];
+  let answer;
+  net.fetch = (url, init) => {
+    asked.push([url.replace(/nonce=[0-9a-f]{32}$/, "nonce=N"), init]);
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  };
+  const turning = s.toggleSetup();
+  // A second tap while it asks asks nothing more, and an answer of the
+  // routes meanwhile, which may be from before, changes nothing, nor
+  // does one asked meanwhile once it is done.
+  assert.equal(s.toggleSetup(), turning);
+  const meanwhile = s.setupSwitch.version;
+  s.setupSwitch.takeIn(true, meanwhile);
+  answer(response(200, OFF));
+  await turning;
+  assert.equal(asked.length, 1);
+  const [url, init] = asked[0];
+  assert.equal(url, "http://127.0.0.1:49080/cockpit-setup?on=0&nonce=N");
+  assert.equal(init.method, "POST");
+  assert.deepEqual(plain(init.headers), { "Skydemonconnect-File": "1" });
+  assert.equal(init.body, undefined);
+  assert.equal(s.setupSwitch.on.get(), false);
+  assert.equal(s.setup.on, false);
+  assert.equal(s.setupSwitch.status.get(), "");
+  s.setupSwitch.takeIn(true, meanwhile);
+  assert.equal(s.setupSwitch.on.get(), false);
+
+  // On again.
+  const again = s.toggleSetup();
+  answer(response(200, '{"cockpitSetup":true}\n'));
+  await again;
+  assert.equal(
+    asked[1][0],
+    "http://127.0.0.1:49080/cockpit-setup?on=1&nonce=N",
+  );
+  assert.equal(s.setupSwitch.on.get(), true);
+  assert.equal(s.setup.on, true);
+
+  // The routes' answers tell it from then on, but those asked before the
+  // tap was done.
+  s.setupSwitch.takeIn(false, s.setupSwitch.version - 1);
+  assert.equal(s.setupSwitch.on.get(), true);
+  s.setupSwitch.takeIn(false, s.setupSwitch.version);
+  assert.equal(s.setupSwitch.on.get(), false);
+});
+
+test("cockpit set-up's switch: what failed is said, and it stays as it was", async () => {
+  const net = {};
+  const s = sender(net);
+  // Also where an answer of the routes from before the tap came
+  // meanwhile.
+  let answer;
+  net.fetch = () =>
+    new Promise((resolve) => {
+      answer = resolve;
+    });
+  const turning = s.toggleSetup();
+  s.setupSwitch.takeIn(false, s.setupSwitch.version);
+  assert.equal(s.setupSwitch.on.get(), true);
+  answer(response(500, "couldn't save it\n"));
+  await turning;
+  assert.equal(s.setupSwitch.on.get(), true);
+  for (const [answer, want] of [
+    [
+      Promise.resolve(
+        response(500, "couldn't save it in %LOCALAPPDATA%\\SkyDemonConnect\n"),
+      ),
+      "Not changed (couldn't save it in %LOCALAPPDATA%\\SkyDemonConnect)",
+    ],
+    [
+      Promise.resolve(
+        response(
+          503,
+          "SkyDemon routes are off: tick them in its tray's Settings\n",
+        ),
+      ),
+      "Not changed (SkyDemon routes are off: tick them in its tray's Settings)",
+    ],
+    [
+      Promise.resolve(response(404, "")),
+      "Not changed (SkyDemonConnect refused it)",
+    ],
+    [
+      Promise.resolve(response(200, "{}")),
+      "Not changed (SkyDemonConnect's answer can't be read)",
+    ],
+    [
+      Promise.resolve(response(200, "<html>")),
+      "Not changed (SkyDemonConnect's answer can't be read)",
+    ],
+    [
+      Promise.reject(new Error("connection refused")),
+      "Not changed (SkyDemonConnect didn't answer)",
+    ],
+  ]) {
+    net.fetch = () => answer;
+    await s.toggleSetup();
+    assert.equal(s.setupSwitch.status.get(), want);
+    assert.equal(s.setupSwitch.on.get(), true);
+    assert.equal(s.setup.on, true);
+  }
+  // What failed goes with the next tap.
+  net.fetch = () => Promise.resolve(response(200, OFF));
+  await s.toggleSetup();
+  assert.equal(s.setupSwitch.status.get(), "");
+});
+
+test("cockpit set-up's switch: installed, it takes only the answer of the copy that installed it", async () => {
+  const net = {};
+  const s = sender(net, TOKEN);
+  const off = response(200, OFF);
+  net.fetch = () => Promise.resolve(off);
+  await s.toggleSetup();
+  assert.equal(
+    s.setupSwitch.status.get(),
+    "Not changed (another program or an older SkyDemonConnect answers)",
+  );
+  assert.equal(s.setupSwitch.on.get(), true);
+
+  net.fetch = provenBy(TOKEN, off);
+  await s.toggleSetup();
+  assert.equal(s.setupSwitch.on.get(), false);
+});

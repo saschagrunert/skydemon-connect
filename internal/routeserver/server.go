@@ -70,8 +70,9 @@ const G1000Header = "Skydemonconnect-G1000"
 // the route plugin's in the G3000 and the G3X Touch with ClientG3000 and
 // ClientG3X, and the EFB app's POST to VATSIMPath and SimBriefPath. The
 // route plugin's carry FailedParam, the ID of a route it failed to load
-// for good, which the EFB app may then send: see fromPlugin. The scripts
-// have them as text: a test checks that they match.
+// for good, which the EFB app may then send, and SetupDoneParam: see
+// fromPlugin. The scripts have them as text: a test checks that they
+// match.
 const (
 	RoutePath    = "/route"
 	VATSIMPath   = "/vatsim"
@@ -192,9 +193,14 @@ type Config struct {
 	// the aircraft's position, see choose: SimBrief's alternate, as the
 	// import wrote it, its points unchanged since. Nil for none.
 	Withheld func(path string, routes []flightplan.Route) []int
+	// Setup keeps whether the cockpit set-up is on, which the answers to
+	// the plugins tell and the EFB app's POST to SetupPath changes:
+	// without, it is on, and the POST is refused.
+	Setup Setup
 	// Off: SkyDemon routes are off in SkyDemonConnect. Each request of
 	// the plugins, checked as any, gets RoutesOffReason, see serveOff,
-	// and nothing else is served: Dir and the funcs go unused.
+	// with whether the cockpit set-up is on, and nothing else is served:
+	// Dir and the funcs go unused, and Setup is only told.
 	Off bool
 }
 
@@ -213,7 +219,7 @@ type Server struct {
 	// listens. Set before serving, read only after.
 	host string
 	// plugin, updating, refused, token, defaultDir, airports, open, flight,
-	// aircraft, importer, withheld and off are Config's, fixed.
+	// aircraft, importer, withheld, setup and off are Config's, fixed.
 	off        bool
 	plugin     string
 	updating   func() bool
@@ -226,14 +232,17 @@ type Server struct {
 	aircraft   AircraftMaker
 	importer   Importer
 	withheld   func(path string, routes []flightplan.Route) []int
+	setup      Setup
 	// writeTimeout is Serve's, see the constant, and readBody how long
 	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
 	readBody     time.Duration
-	// makes limits the profiles aircraft makes, and imports the imports
-	// importer runs.
+	// makes limits the profiles aircraft makes, imports the imports
+	// importer runs, and setups how often the switch of the cockpit
+	// set-up is turned.
 	makes   makeLimiter
-	imports importLimiter
+	imports limiter
+	setups  limiter
 	// known is Config's KnownAirports, fixed.
 	known func() []position.Airport
 	// stopping is set once Serve is told to stop: no form opens after it.
@@ -261,10 +270,12 @@ type Server struct {
 	src source
 	// avionicsAt is when the route plugin asked last, and avionics from
 	// which avionics, as G1000Header names them; failed is the route it
-	// said then it failed to load for good, "" for none.
+	// said then it failed to load for good, "" for none, and done what
+	// its cockpit set-up did, see setupDone, "" for nothing yet.
 	avionicsAt time.Time
 	avionics   string
 	failed     string
+	done       string
 	// namings are NameRoutes', one for each of Config's Namers, in their
 	// order, fixed but for what each holds, and locals Config's Locals,
 	// fixed, with localState the state of what they named the route read
@@ -278,11 +289,14 @@ type Server struct {
 }
 
 // shown is a route the plugins get, nil for none, and why there is none,
-// with the ID of the route it follows, see route.Route.Follows.
+// with the ID of the route it follows, see route.Route.Follows, and, for
+// the EFB, what the route plugin's cockpit set-up did, see
+// route.Route.CockpitSetupDone.
 type shown struct {
-	route   *loaded
-	reason  string
-	follows string
+	route     *loaded
+	reason    string
+	follows   string
+	setupDone string
 }
 
 // New returns a Server of cfg.
@@ -304,6 +318,7 @@ func New(cfg *Config) *Server {
 		aircraft:     cfg.Aircraft,
 		importer:     cfg.Importer,
 		withheld:     cfg.Withheld,
+		setup:        cfg.Setup,
 		off:          cfg.Off,
 		writeTimeout: writeTimeout,
 		readBody:     readBodyFor,
@@ -412,8 +427,8 @@ func shutdown(ctx context.Context, srv *http.Server) {
 }
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
-// see notFound, and POST /vatsim, /simbrief, /aircraft and
-// /simbrief-import, see FileHeader;
+// see notFound, and POST /vatsim, /simbrief, /aircraft, /simbrief-import
+// and /cockpit-setup, see FileHeader;
 // 403 to a web page: see accept. A request with a body, which none has but
 // the POST to /aircraft, gets 400. While SkyDemon routes are off, each
 // gets RoutesOffReason instead, see Config.Off.
@@ -452,15 +467,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // notFound answers that there is no route, with why as JSON, e.g.
 // {"reason":"can't read the route saved last, …"}: "" for none saved yet.
-// The plugins say it once, after "SkyDemonConnect: ".
-func notFound(w http.ResponseWriter, reason string) {
+// The plugins say it once, after "SkyDemonConnect: ". It tells whether
+// the cockpit set-up is on, setup, as each answer does, and, for the
+// EFB, what the route plugin's set-up did, done, as one with a route
+// does, see route.Route.
+func notFound(w http.ResponseWriter, reason string, setup bool, done string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusNotFound)
 
-	_ = json.NewEncoder(w).Encode(struct { //nolint:errchkjson // a string
-		Reason string `json:"reason"`
-	}{reason})
+	_ = json.NewEncoder(w).Encode(struct { //nolint:errchkjson // strings and a bool
+		Reason           string `json:"reason"`
+		CockpitSetup     bool   `json:"cockpitSetup"`
+		CockpitSetupDone string `json:"cockpitSetupDone,omitempty"`
+	}{reason, setup, done})
 }
 
 // serve answers r, see ServeHTTP, but one with a body.
@@ -496,7 +516,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if got.route == nil {
-		notFound(w, got.reason)
+		notFound(w, got.reason, s.setupOn(), got.setupDone)
 
 		return
 	}
@@ -506,6 +526,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	out := s.withKept(got.route).Route
 	out.Follows = got.follows
+	out.CockpitSetup = s.setupOn()
+	out.CockpitSetupDone = got.setupDone
 
 	err := json.NewEncoder(w).Encode(&out)
 	if err != nil {
@@ -524,7 +546,7 @@ func (s *Server) serveOff(w http.ResponseWriter, query url.Values) {
 		}
 	}
 
-	notFound(w, RoutesOffReason)
+	notFound(w, RoutesOffReason, s.setupOn(), "")
 }
 
 // httpServer is the server Serve serves with. net/http's own errors,
@@ -649,17 +671,19 @@ func (s *Server) pluginHeader(id string) string {
 // forPlugin is the route for a plugin's request of query, from origin,
 // see fromPlugin, and sets G1000Header for the EFB while the avionics
 // load the routes, but for a route they failed to load, which the EFB
-// app may send.
+// app may send, with what their cockpit set-up did meanwhile.
 func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin string) shown {
 	client := clientOf(query.Get(ClientParam))
 
-	avionics, failed := s.fromPlugin(client, query.Get(PluginParam),
-		query.Get(FailedParam), origin)
+	avionics, failed, done := s.fromPlugin(client, query.Get(PluginParam),
+		query.Get(FailedParam), query.Get(SetupDoneParam), origin)
 
 	got := s.current(client)
 
 	if avionics != "" && (got.route == nil || got.route.ID != failed) {
 		w.Header().Set(G1000Header, avionics)
+
+		got.setupDone = done
 	}
 
 	return got
@@ -668,10 +692,11 @@ func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin strin
 // fromPlugin logs a client's first request, with its origin, which tells
 // what the sim sends, and, once, that MSFS runs another plugin than the
 // one installed. It notes when the route plugin asks, in which avionics,
-// and the route it failed to load for good, failed, logged as it
-// changes. For the EFB, it returns G1000Header's value for the avionics
-// that ask for routes, "" for none, and the route they failed to load.
-func (s *Server) fromPlugin(client, id, failed, origin string) (string, string) {
+// the route it failed to load for good, failed, logged as it changes,
+// and what its cockpit set-up did, done. For the EFB, it returns
+// G1000Header's value for the avionics that ask for routes, "" for none,
+// the route they failed to load and what their set-up did.
+func (s *Server) fromPlugin(client, id, failed, done, origin string) (string, string, string) {
 	if s.once.askedFirst(client) {
 		s.log.Printf("route: %s asked for the first time, from origin %q", client, origin)
 	}
@@ -680,13 +705,14 @@ func (s *Server) fromPlugin(client, id, failed, origin string) (string, string) 
 	defer s.mu.Unlock()
 
 	now := time.Now()
-	avionics, failedID := "", ""
+	avionics, failedID, doneText := "", "", ""
 
 	if name := avionicsName(client); name != "" {
-		s.avionicsAskedLocked(client, name, failed, now)
+		s.avionicsAskedLocked(client, name, failed, setupDone(done), now)
 	} else if !s.avionicsAt.IsZero() && now.Sub(s.avionicsAt) < G1000Fresh {
 		avionics = s.avionics
 		failedID = s.failed
+		doneText = s.done
 	}
 
 	// Without an ID, e.g. with a linked package, there is nothing to tell.
@@ -694,7 +720,7 @@ func (s *Server) fromPlugin(client, id, failed, origin string) (string, string) 
 		s.logOtherPlugin(id)
 	}
 
-	return avionics, failedID
+	return avionics, failedID, doneText
 }
 
 // logOtherPlugin logs that MSFS runs the plugin of ID id, another than
@@ -715,16 +741,22 @@ func (s *Server) logOtherPlugin(id string) {
 
 // avionicsAskedLocked notes that the route plugin of client asked at now,
 // in the avionics G1000Header names name, saying that it failed to load
-// the route of ID failed for good, "" for none, logged as it changes.
-// Call it with s.mu held.
-func (s *Server) avionicsAskedLocked(client, name, failed string, now time.Time) {
+// the route of ID failed for good, "" for none, logged as it changes, and
+// what its cockpit set-up did, done, "" for nothing yet, logged as it
+// comes. Call it with s.mu held.
+func (s *Server) avionicsAskedLocked(client, name, failed, done string, now time.Time) {
 	if failed != "" && failed != s.failed {
 		s.log.Printf("route: %s failed to load the route; the EFB app may send it", client)
+	}
+
+	if done != "" && done != s.done {
+		s.log.Printf("route: %s set up the cockpit; the EFB app shows what it did", client)
 	}
 
 	s.avionicsAt = now
 	s.avionics = name
 	s.failed = failed
+	s.done = done
 }
 
 // current is the newest route for a client, nil without one, and why

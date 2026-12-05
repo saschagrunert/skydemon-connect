@@ -40,11 +40,13 @@
      * @param {boolean} [confirmed]
      */
     failed(route, text, confirmed) {
-      // Loaded again, it sets the autopilot's altitude only as loaded by
-      // itself at its start once more.
-      if (this.altitudeFor === route.id) {
-        this.altitudeFor = null;
+      // Loaded again, it sets up the cockpit only as loaded by itself at
+      // its start once more, also where it waits for the avionics'
+      // power.
+      if (this.setupFor === route.id) {
+        this.setupFor = null;
       }
+      this.setup.forget(route);
       if (this.lastId !== null && this.lastId !== route.id) {
         message(text, true);
         return;
@@ -194,10 +196,11 @@
         return null;
       }
       if (load.unasked && (!atStart(route) || this.foreignPlan(fms, route))) {
-        // Over another's plan at the start, LOAD still sets the
-        // autopilot's altitude; away from it, it doesn't.
+        // Over another's plan at the start, LOAD still sets up the
+        // cockpit; away from it, it doesn't.
         if (!atStart(route)) {
-          this.altitudeFor = null;
+          this.setupFor = null;
+          this.setup.forget(route);
         }
         this.ask(route);
         return null;
@@ -295,22 +298,35 @@
         plan: planSignature(fms),
         route: routeSignature(fms),
       };
-      this.sayLoaded(route, load.name, plan, without, load.unasked);
-      if (this.altitudeFor === route.id) {
-        this.setAltitude(route, load.flight);
+      const retry = this.sayLoaded(
+        route,
+        load.name,
+        plan,
+        without,
+        load.unasked,
+      );
+      // Loaded again once MSFS found the points it didn't, the load then
+      // sets up the cockpit, by the navaids among them.
+      if (this.setupFor === route.id && !retry) {
+        this.setUp(route, plan, load.flight);
       }
     }
 
     /**
-     * Sets the autopilot's altitude for route, loaded at its start into
-     * flight, see AutopilotAltitude, and says so after what the load
-     * said. Not waited for: it reads back a moment later.
+     * Sets up the cockpit for route, loaded at its start into flight as
+     * resolve made plan, with the sim's facilities of its points, see
+     * CockpitSetup, and says so after what the load said. Not waited
+     * for: it reads back a moment later.
      * @param {ServerRoute} route
      */
-    setAltitude(route, flight) {
-      return this.sayAltitude(
-        this.altitude.set(
+    setUp(route, plan, flight) {
+      return this.saySetup(
+        this.setup.set(
           route,
+          plan.departure,
+          // The points after the first, as the EFB app has them: one
+          // that is no airport is the departure of none.
+          plan.legs.filter((leg) => leg.index > 0).map((leg) => leg.fix),
           () => this.flight === flight && inFlight(),
           this.seen.flew,
         ),
@@ -318,27 +334,34 @@
     }
 
     /**
-     * Says what setting the autopilot's altitude, trying, came to, if
-     * anything: see AutopilotAltitude.
-     * @param {Promise<AltitudeTold | null>} trying
+     * Says what the cockpit set-up, trying, came to, if anything: its
+     * summary on the MFD, a warning where the aircraft didn't take all,
+     * and all it did to SkyDemonConnect for the EFB app's page, see
+     * pollUrl.
+     * @param {Promise<SetupTold | null>} trying
      */
-    sayAltitude(trying) {
+    saySetup(trying) {
       return trying
         .then((told) => {
-          if (told) {
-            message(told.text, !told.ok);
+          if (!told) {
+            return;
+          }
+          this.setupDone = setupText(told);
+          if (told.summary) {
+            message(told.summary, !told.ok);
           }
         })
         .catch((e) => {
           console.error(
-            "[SkyDemonConnect] autopilot altitude not set: " + errorText(e),
+            "[SkyDemonConnect] cockpit not set up: " + errorText(e),
           );
         });
     }
 
     /**
      * Says that route loaded, by name, as resolve made plan, and what it
-     * was loaded without, see loadNow; unasked: without having asked.
+     * was loaded without, see loadNow, and returns whether it is loaded
+     * again, for the points not found; unasked: without having asked.
      * @param {ServerRoute} route
      */
     sayLoaded(route, name, plan, without, unasked) {
@@ -372,5 +395,6 @@
       } else {
         message(name + " loaded");
       }
+      return retry;
     }
   }

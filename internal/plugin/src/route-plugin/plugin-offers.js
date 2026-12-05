@@ -17,10 +17,9 @@
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't loaded once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
-      // The autopilot's altitude, of a route waiting for the avionics'
-      // power.
-      this.sayAltitude(
-        this.altitude.tick(
+      // The cockpit set-up, of a route waiting for the avionics' power.
+      this.saySetup(
+        this.setup.tick(
           () => this.flight === flight && inFlight(),
           this.seen.flew,
         ),
@@ -57,6 +56,7 @@
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
       }
+      this.setup.on = answer.setup;
       this.because(answer.reason);
       const route = answer.route;
       if (route) {
@@ -100,13 +100,19 @@
      * good, see failed, until it is saved anew or a newer one comes, so
      * that SkyDemonConnect lets the EFB app send that one meanwhile. Not
      * one only not offered, e.g. saved before the flight, nor one with
-     * too many points.
+     * too many points. With what the cockpit set-up did in this flight,
+     * which SkyDemonConnect hands on to the EFB app's page while the
+     * plugin asks.
      */
     pollUrl() {
       const failed = this.failedSave;
-      return failed && failed.loadFailed
-        ? this.url + "&failed=" + encodeURIComponent(failed.id)
-        : this.url;
+      return (
+        this.url +
+        (failed && failed.loadFailed
+          ? "&failed=" + encodeURIComponent(failed.id)
+          : "") +
+        (this.setupDone ? "&setup=" + encodeURIComponent(this.setupDone) : "")
+      );
     }
 
     /**
@@ -189,9 +195,11 @@
         return;
       }
 
-      // Only one loaded by itself at its start sets the autopilot's
-      // altitude: see loadAtStart.
-      this.altitudeFor = null;
+      // Only one loaded by itself at its start sets up the cockpit: see
+      // loadAtStart. A route before it waiting for the avionics' power
+      // doesn't any more.
+      this.setupFor = null;
+      this.setup.forget();
 
       if (!positionKnown()) {
         // E.g. as the flight is still being placed.
@@ -320,7 +328,7 @@
       // waited for: the G1000 keeps asking meanwhile, which tells the EFB
       // app that it loads the routes.
       this.pending = null;
-      this.altitudeFor = route.id;
+      this.setupFor = route.id;
       this.load(route, true);
     }
 

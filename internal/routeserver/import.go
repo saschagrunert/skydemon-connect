@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"sync"
 	"time"
 )
 
@@ -74,7 +73,7 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := s.imports.start()
+	err := s.imports.start(importEvery, importsPerHour, ErrTooManyImports)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 
@@ -108,37 +107,4 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Printf("route: import: send: %v", err)
 	}
-}
-
-// importLimiter lets an import be asked for once per importEvery and
-// importsPerHour per hour at most; the importer runs one at a time
-// itself, also with the tray's.
-type importLimiter struct {
-	mu sync.Mutex
-	// asked is when the last importsPerHour were asked for.
-	asked []time.Time
-}
-
-// start notes that an import is asked for: ErrTooSoon within importEvery
-// of the last, ErrTooManyImports after importsPerHour in the last hour.
-func (l *importLimiter) start() error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	now := time.Now()
-
-	for len(l.asked) > 0 && now.Sub(l.asked[0]) >= time.Hour {
-		l.asked = l.asked[1:]
-	}
-
-	switch {
-	case len(l.asked) > 0 && now.Sub(l.asked[len(l.asked)-1]) < importEvery:
-		return ErrTooSoon
-	case len(l.asked) >= importsPerHour:
-		return ErrTooManyImports
-	}
-
-	l.asked = append(l.asked, now)
-
-	return nil
 }

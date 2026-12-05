@@ -1,82 +1,24 @@
   /**
-   * What loading did, read back from the aircraft: { text, ok }. Some
-   * aircraft keep their own fuel or payload and take none.
+   * What loading did, read back from the aircraft, see loadedParts:
+   * { text, ok }.
    */
   function loadedText(plan) {
-    const out = [];
-    let ok = true;
-
-    if (plan.fuel) {
-      let held = 0;
-      let set = 0;
-      for (const t of plan.fuel.tanks) {
-        held += SimVar.GetSimVarValue(t.simvar, "gallons");
-        set += t.gallons;
-      }
-      // In the route's unit, as planned.
-      const fuel = (gallons) =>
-        fuelText(gallons, plan.fuel.unit, plan.fuel.lbsPerGallon, true);
-      if (Math.abs(held - set) > FUEL_TOLERANCE_GAL) {
-        ok = false;
-        out.push(
-          "the aircraft holds " +
-            fuel(held) +
-            " of fuel, not the " +
-            fuel(set) +
-            " set: it may manage its fuel itself",
-        );
-      } else if (plan.fuel.gallons > plan.fuel.capacity + FUEL_TOLERANCE_GAL) {
-        ok = false;
-        out.push(
-          "fuel " +
-            fuel(set) +
-            ", all its tanks hold, not the " +
-            fuel(plan.fuel.gallons) +
-            " planned",
-        );
-      } else {
-        out.push("fuel " + fuel(set));
-      }
-      if (plan.fuel.assumed) {
-        out.push("fuel " + ASSUMED_TEXT);
-      }
-    } else if (plan.noTanks) {
-      ok = false;
-      out.push("fuel not loaded: no tanks found");
-    }
-
-    const missed = plan.stations.filter(
-      (s) =>
-        Math.abs(
-          SimVar.GetSimVarValue("PAYLOAD STATION WEIGHT:" + s.index, "pounds") -
-            s.kg * POUNDS_PER_KG,
-        ) > PAYLOAD_TOLERANCE_LBS,
-    );
-    if (missed.length > 0 || plan.unplaced.length > 0) {
-      ok = false;
-    }
-    if (plan.stations.length > 0) {
-      const n = plan.stations.length;
-      out.push(
-        missed.length === 0
-          ? "payload on " + n + (n === 1 ? " station" : " stations")
-          : "payload not taken by " + missed.map((s) => s.name).join(", "),
-      );
-    }
-    if (plan.unplaced.length > 0) {
-      out.push("no seat for " + plan.unplaced.join(", "));
-    }
-    if (plan.others.length > 0) {
-      out.push(
-        "the aircraft's own payload kept, not in the plan: " +
-          othersText(plan.others),
-      );
-    }
-
+    const loaded = loadedParts(plan);
     return {
-      text: "Loaded at " + zuluNow() + ": " + out.join("; "),
-      ok,
+      text: "Loaded at " + zuluNow() + ": " + loaded.parts.join("; "),
+      ok: loaded.ok,
     };
+  }
+
+  /**
+   * The lines of what a cockpit set-up did, see SetupTold, as HTML, each
+   * escaped: from the route plugin, by way of SkyDemonConnect.
+   * @param {string[]} lines
+   */
+  function setupHtml(lines) {
+    return lines
+      .map((l) => '<div class="sdc-dim">' + escapeHtml(l) + "</div>")
+      .join("");
   }
 
   /**
@@ -114,13 +56,6 @@
     return mass.maxKg > 0 && mass.kg > mass.maxKg
       ? '<span class="sdc-low">' + text + "</span>"
       : text;
-  }
-
-  /** The stations of a plan's others, as text: Copilot 77 kg, … */
-  function othersText(others) {
-    return others
-      .map((s) => s.name + " " + Math.round(s.kg) + " kg")
-      .join(", ");
   }
 
   /**

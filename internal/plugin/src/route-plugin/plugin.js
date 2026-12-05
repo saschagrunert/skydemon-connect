@@ -14,6 +14,23 @@
   }
 
   /**
+   * What the cockpit set-up told, as one text for SkyDemonConnect to hand
+   * on to the EFB app: its summary, if any, and its lines, a line each,
+   * whole lines up to SETUP_DONE_MAX characters.
+   * @param {SetupTold} told
+   */
+  function setupText(told) {
+    let text = told.summary || "Cockpit set-up";
+    for (const line of told.lines) {
+      if (text.length + 1 + line.length > SETUP_DONE_MAX) {
+        break;
+      }
+      text += "\n" + line;
+    }
+    return text;
+  }
+
+  /**
    * A load handed to the avionics: late once it took too long, taken
    * once a newer load or flight took over, loader v2's route loader of
    * it, to cancel: see loadV2.
@@ -120,15 +137,17 @@
       // confirmed is the save of a route the pilot chose LOAD for whose
       // load failed: tried again without asking again.
       this.confirmed = null;
-      // altitude sets the autopilot's altitude to the first leg's, of
-      // altitudeFor, the route last loaded by itself at its start, also
-      // should it be asked about after all over another's flight plan
-      // there, until it is offered away from it or its load fails: see
-      // setAltitude.
-      /** @type {AutopilotAltitude} */
-      this.altitude = new AutopilotAltitude();
+      // setup sets up the cockpit for setupFor, the route last loaded by
+      // itself at its start, also should it be asked about after all over
+      // another's flight plan there, until it is offered away from it or
+      // its load fails: see setUp. setupDone is what it did, for the EFB
+      // app's page, which SkyDemonConnect hands on, "" for nothing yet in
+      // this flight: see pollUrl.
+      /** @type {CockpitSetup} */
+      this.setup = new CockpitSetup();
       /** @type {string | null} */
-      this.altitudeFor = null;
+      this.setupFor = null;
+      this.setupDone = "";
       // reason is why SkyDemonConnect last said it has no route, "" for
       // none: see because.
       this.reason = "";
@@ -379,8 +398,9 @@
       this.retried = null;
       this.failedSave = null;
       this.confirmed = null;
-      this.altitude.reset();
-      this.altitudeFor = null;
+      this.setup.reset();
+      this.setupFor = null;
+      this.setupDone = "";
       this.reason = "";
       this.unreadable = false;
       // The G1000 loads its own route again: not a change of the pilot's.

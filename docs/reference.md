@@ -536,9 +536,13 @@ option that **Start with MSFS** saves: `-udp`, `-com`, `-baud`,
 e.g. `baud=9600` without `com`, is left out, and the log says why
 (`settings:`). The SimBrief user and the openAIP key keep their own
 files, `simbrief-user.txt` and `openaip-key.txt`, in the same folder,
-each on its first line that isn't blank. Notepad may save them in any of
-its encodings, UTF-16 and ANSI too, which is read in Windows' code page,
-e.g. Windows-1250 on a Polish Windows. To go back to the defaults,
+each on its first line that isn't blank, and so does the EFB app's
+switch of the cockpit set-up, `cockpit-setup.txt`, `off` while it is
+off, see
+[Cockpit set-up at the route's start](routes.md#cockpit-set-up-at-the-routes-start).
+Notepad may save them in any of its encodings, UTF-16 and ANSI too,
+which is read in Windows' code page, e.g. Windows-1250 on a Polish
+Windows. To go back to the defaults,
 delete `settings.txt`; **Open settings file** shows where it is.
 
 An item is greyed out when this copy was started with its option, e.g.

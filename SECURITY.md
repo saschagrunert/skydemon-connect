@@ -56,7 +56,7 @@ release, so please check with the latest one.
   folder. Its settings, the SimBrief user and the openAIP key are in
   `%LOCALAPPDATA%\SkyDemonConnect`, in plain text, which programs
   running as you can read; the key is never in the settings file or the
-  log.
+  log. The cockpit set-up's switch is there too, in `cockpit-setup.txt`.
 - Only with an openAIP API key set up, it asks openAIP for the data of
   the countries the route's points are in, by their codes, with the key,
   see [Names from openAIP](docs/names.md#names-from-openaip).
@@ -154,7 +154,8 @@ passengers the route's weight and balance seats. Nothing is
 filed or planned until you do it there, logged in to VATSIM or signed in
 to your own SimBrief account. With SkyDemon routes off, it still listens
 there, with the same checks, but answers each request of the plugin and
-the EFB app only that the routes are off, and serves nothing else. The
+the EFB app only that the routes are off, with whether the cockpit
+set-up is on, and serves nothing else. The
 EFB app's POST to `/aircraft`, the only request with a body, of at most
 32 KiB, which must come within 5 seconds, makes an aircraft of the sim's
 values it sends: each number is checked to be finite and within bounds,
@@ -163,7 +164,17 @@ file and its name, and cut where too long. Its POST to
 `/simbrief-import`, without a body, imports your latest SimBrief plan,
 as the tray's **Import latest SimBrief plan** does, and can do nothing
 else: it takes nothing from the request, and is refused with the routes
-off.
+off. Its POST to `/cockpit-setup`, without a body, turns the
+[cockpit set-up](docs/routes.md#cockpit-set-up-at-the-routes-start) on
+or off, by `on=1` or `on=0`, and nothing else: it writes only
+`cockpit-setup.txt`, as it changes, once a second and 60 times an hour
+at most, and is refused with the routes off; its answers name no folder
+by a full path. The route plugin's request for the route carries what
+its cockpit set-up did, as text, which the server cleans of control and
+format characters, e.g. one that turns the text around, takes up to
+3 KiB of, and hands on only to the EFB app, for its page, which shows it
+as text, never as markup: any MSFS package could send such a text in
+the plugin's place.
 
 The route plugin of your G1000, G3000 and G3X Touch and the EFB app take
 routes, fuel and payload only from SkyDemonConnect: it installs its
@@ -175,17 +186,19 @@ random number it carries, and of the answer itself: its status, the
 headers the plugins read and its body. See
 [How the route gets there](docs/routes.md#how-the-route-gets-there).
 
-- **A web page** in a browser can't read the route, open the forms or
-  import a plan: a page can make the browser ask for the route, but the
-  browser keeps the answer from it, and a page's request to open a form
-  or to import is refused. Only
+- **A web page** in a browser can't read the route, open the forms,
+  import a plan or turn the cockpit set-up on or off: a page can make the
+  browser ask for the route, but the browser keeps the answer from it,
+  and a page's request to open a form, to import or to switch is
+  refused. Only
   requests as the sim's pages send them get a proof: not one without
   their origin, nor one SkyDemonConnect refuses, e.g. a web page's or one
   to another host name.
 - **Another program on this PC**, and any MSFS package, can read the
   route and ask SkyDemonConnect to open VATSIM's form or SimBrief's
-  dispatch page, to make an aircraft in `SkyDemonConnect\Aircraft`, or
-  to import your latest SimBrief plan into SkyDemon's Routes folder.
+  dispatch page, to make an aircraft in `SkyDemonConnect\Aircraft`, to
+  import your latest SimBrief plan into SkyDemon's Routes folder, or to
+  turn the cockpit set-up on or off.
   Programs running as you can also read the token, in the package and in
   the copy, and the proof holds only while it stays secret.
   - One that listens on `127.0.0.1:49080` in SkyDemonConnect's place,

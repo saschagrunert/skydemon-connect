@@ -90,6 +90,14 @@ func testInstall(installs exexml.Installs, l *log.Logger, update bool) plugin.Su
 	return upkeep.Install(update)
 }
 
+// offSetup is the cockpit set-up turned off, as the pilot may have it:
+// the route server tells it, not the default.
+type offSetup struct{}
+
+func (offSetup) On() bool { return false }
+
+func (offSetup) SetOn(bool) (bool, error) { return false, nil }
+
 // testEnv is a routeEnv with installs, MSFS running as running says, and
 // the route server on a port of its own.
 func testEnv(installs exexml.Installs, running func() bool) routeEnv {
@@ -119,9 +127,12 @@ func notRunning() bool { return false }
 func testLinks(t *testing.T, w *gtn.Writer) routeLinks {
 	t.Helper()
 
+	server := testLink(testutil.Log(t))
+	server.setup = offSetup{}
+
 	return routeLinks{
 		gtn:        w,
-		server:     testLink(testutil.Log(t)),
+		server:     server,
 		msfsClosed: notRunning,
 		connected:  func() bool { return true },
 		installed:  new(atomic.Bool),
@@ -551,6 +562,11 @@ func TestRunRoutesKeepsToken(t *testing.T) {
 		if p != routeserver.Proof(tokens[0], answers[i]) {
 			t.Errorf("start %d: proof %q", i+1, p)
 		}
+
+		// The cockpit set-up's switch as the app keeps it.
+		if !strings.Contains(string(answers[i].Body), `"cockpitSetup":false`) {
+			t.Errorf("start %d: %s", i+1, answers[i].Body)
+		}
 	}
 }
 
@@ -580,7 +596,7 @@ func TestRunRoutesOff(t *testing.T) {
 	}
 
 	go func() {
-		runRoutesOffWith(ctx, l, env)
+		runRoutesOffWith(ctx, l, env, offSetup{})
 		close(done)
 	}()
 
@@ -599,8 +615,10 @@ func TestRunRoutesOff(t *testing.T) {
 
 	proof, answer := proofFrom(t, addr, nonce)
 
+	// It tells the cockpit set-up's switch all the same.
 	if answer.Status != http.StatusNotFound ||
 		!strings.Contains(string(answer.Body), routeserver.RoutesOffReason) ||
+		!strings.Contains(string(answer.Body), `"cockpitSetup":false`) ||
 		proof != routeserver.Proof(stampToken(t, communityOf(t, script)), answer) {
 		t.Errorf("%d %s, proof %q", answer.Status, answer.Body, proof)
 	}

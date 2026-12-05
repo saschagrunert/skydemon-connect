@@ -142,7 +142,7 @@
         status: before.status,
       };
       this.pending = pending;
-      this.altitudeFor = auto ? route.id : null;
+      this.setupFor = auto ? route.id : null;
       if (this.route && this.route.id === route.id) {
         this.say(SENDING_TEXT);
       }
@@ -243,9 +243,18 @@
           routeNameOf(route, facs) + " handed to the avionics",
           "success",
         );
-        // Not once a route plugin loads the routes: it sets it then.
-        if (this.altitudeFor === route.id && !this.avionics) {
-          this.setAltitude(route, flight);
+        // Not once a route plugin loads the routes: it sets up then. One
+        // sent with positions for the points not found yet is sent again
+        // once they are, see resend: that send sets up the cockpit, by
+        // the navaids among them, or, should the next lookup not find
+        // them either, that lookup does.
+        if (this.setupFor === route.id && !this.avionics) {
+          if (this.resendId === route.id) {
+            this.setupHeld = { id: route.id, result: this.facs.result };
+          } else {
+            this.setupHeld = null;
+            this.setUp(route, facs, flight);
+          }
         }
       } catch (e) {
         const why = pilotText(
@@ -308,15 +317,18 @@
     }
 
     /**
-     * Sets the autopilot's altitude for route, sent at its start into
-     * flight, see AutopilotAltitude, and says so below what sending said.
-     * Not waited for: it reads back a moment later.
+     * Sets up the cockpit for route, sent at its start into flight, with
+     * facs, the sim's facilities of its points, see CockpitSetup, and
+     * says so on the page. Not waited for: it reads back a moment later.
      * @param {ServerRoute} route
+     * @param {any[]} facs
      */
-    setAltitude(route, flight) {
-      return this.sayAltitude(
-        this.altitude.set(
+    setUp(route, facs, flight) {
+      return this.saySetup(
+        this.setup.set(
           route,
+          route.points[0].aerodrome ? facs[0] : null,
+          facs.slice(1),
           () => this.flight === flight && inFlight(),
           this.seen.flew,
         ),
@@ -324,28 +336,77 @@
     }
 
     /**
-     * Says what setting the autopilot's altitude, trying, came to, if
-     * anything, below what sending said while its route is the newest,
-     * else only in the log: see AutopilotAltitude and update.
-     * @param {Promise<AltitudeTold | null>} trying
+     * Shows what the cockpit set-up, trying, came to, if anything, while
+     * its route is the newest, else only in the log: see CockpitSetup and
+     * update.
+     * @param {Promise<SetupTold | null>} trying
      */
-    sayAltitude(trying) {
+    saySetup(trying) {
       return trying
         .then((told) => {
-          if (!told) {
-            return;
-          }
-          console[told.ok ? "log" : "error"]("[SkyDemonConnect] " + told.text);
-          if (this.route && this.route.id === told.route.id) {
-            this.altitudeShownFor = told.route.id;
-            this.altitudeStatus.set(told.text);
+          if (told && this.route && this.route.id === told.route.id) {
+            this.showSetup(
+              told.summary || "Cockpit set-up: nothing set",
+              told.lines,
+              told.route.id,
+            );
           }
         })
         .catch((e) => {
           console.error(
-            "[SkyDemonConnect] autopilot altitude not set: " + errorText(e),
+            "[SkyDemonConnect] cockpit not set up: " + errorText(e),
           );
         });
+    }
+
+    /**
+     * Turns the cockpit set-up on or off, as the page's switch does: see
+     * CockpitSwitch.
+     */
+    toggleSetup() {
+      return this.setupSwitch.toggle();
+    }
+
+    /**
+     * Checks the fuel and payload the aircraft holds against the newest
+     * route's, as the page shows them, once a flight, as the aircraft
+     * taxies out from its start, faster than TAXI_OUT_KT, before it has
+     * flown: where they clearly differ, see taxiCheck, the page says so
+     * and a notification warns. Whether or not the cockpit set-up is on.
+     */
+    checkTaxi() {
+      const d = this.details.get();
+      if (
+        this.taxiChecked ||
+        this.away ||
+        !d ||
+        !this.route ||
+        d.route.id !== this.route.id ||
+        this.seen.flew ||
+        !(groundSpeedKt() > TAXI_OUT_KT) ||
+        !atStart(d.route)
+      ) {
+        return;
+      }
+      this.taxiChecked = true;
+      let found;
+      try {
+        found = taxiCheck(d.route, d.plan);
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] fuel and payload not checked: " + errorText(e),
+        );
+        return;
+      }
+      if (found.length === 0) {
+        console.log(
+          "[SkyDemonConnect] taxiing out: fuel and payload as planned",
+        );
+        return;
+      }
+      const text = "Before take-off: " + found.join("; ");
+      this.taxiStatus.set(text);
+      this.notify(text, "warning");
     }
 
     /** Opens VATSIM's flight plan form for the newest route: see FileOpener. */

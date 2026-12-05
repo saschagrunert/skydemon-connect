@@ -384,15 +384,26 @@ func runRoutesOff(ctx context.Context, l *log.Logger) {
 
 		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
 		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
-	})
+	}, nil)
+}
+
+// cockpitSetupOf is setup, the cockpit set-up's switch a test gives,
+// else the one in appDir, see cockpitSetup.
+func cockpitSetupOf(setup routeserver.Setup, l *log.Logger) routeserver.Setup {
+	if setup != nil {
+		return setup
+	}
+
+	return newCockpitSetup(appDir(), l)
 }
 
 // runRoutesOffWith serves, on env.addr, why the route plugin and the EFB
 // app get no routes, see routeserver.Config.Off, proven with the plugin's
 // token, until ctx is done: they would say else that SkyDemonConnect
-// doesn't run. The plugin is left as it is, and a port another program
+// doesn't run, with setup's switch of the cockpit set-up, see
+// cockpitSetupOf. The plugin is left as it is, and a port another program
 // uses is only logged.
-func runRoutesOffWith(ctx context.Context, l *log.Logger, env routeEnv) {
+func runRoutesOffWith(ctx context.Context, l *log.Logger, env routeEnv, setup routeserver.Setup) {
 	read := env.tokenRead
 	if read == nil {
 		read = &tokenRead{wait: 0, copied: ""}
@@ -400,7 +411,11 @@ func runRoutesOffWith(ctx context.Context, l *log.Logger, env routeEnv) {
 
 	token, _ := plugin.ReadToken(userDirs(env.installs), read.copied, read.wait, pluginOwners(), l)
 
-	srv := routeserver.New(&routeserver.Config{Log: l, Token: token, Off: true})
+	// The cockpit set-up's switch is told all the same, as the EFB app
+	// shows it.
+	srv := routeserver.New(&routeserver.Config{
+		Log: l, Token: token, Off: true, Setup: cockpitSetupOf(setup, l),
+	})
 
 	l.Printf("route: SkyDemon routes off; the route plugin and the EFB app are told so")
 	serveRoutes(ctx, srv, &env, nil, l)
