@@ -3767,7 +3767,8 @@ function simLoader(box) {
  * the SimVars named in box.refused refused, the route to send failing
  * to be made while box.badRoute,
  * those in box.slow never set nor answered. Date.now is clock.now; the
- * timers of box.timers' delays fire on their own, the others never:
+ * timers of box.timers' delays fire on their own, the others never, but
+ * are kept in box.caught by their delay, if given:
  * { s, notes, values, logged, clock }.
  */
 function routeSender(box) {
@@ -3818,8 +3819,15 @@ function routeSender(box) {
         },
       },
       Date: SimDate,
-      setTimeout: (fn, ms) =>
-        box.timers.includes(ms) ? setImmediate(fn) : null,
+      setTimeout: (fn, ms) => {
+        if (box.timers.includes(ms)) {
+          return setImmediate(fn);
+        }
+        if (box.caught) {
+          box.caught[ms] = fn;
+        }
+        return null;
+      },
       clearTimeout: (t) => t && clearImmediate(t),
       GameState: { mainmenu: 0, loading: 1, briefing: 2, ingame: 3 },
       fetch: () =>
@@ -6063,4 +6071,391 @@ test("Sender: a load whose flight was left while read back says nothing", async 
   assert.equal(s.loadStatus.get(), "");
   assert.equal(s.mass.get(), null);
   assert.deepEqual(notes, []);
+});
+
+// ROUTE with a level for its first leg.
+const LEVEL_ROUTE = Object.assign({}, ROUTE, {
+  vfr: true,
+  levelFt: 4500,
+  points: ROUTE.points.map((p, i) =>
+    i === 1 ? Object.assign({}, p, { levelFt: 3500 }) : p,
+  ),
+});
+
+/**
+ * A Sender of routeSender in an aircraft with an autopilot, its avionics
+ * on, whose altitude preselector takes the key event, unless ignores,
+ * read back at once: { s, values, logged, keys }, keys the altitudes the
+ * key event got.
+ */
+function autopilotSender(box, ignores) {
+  box.timers = box.caught ? [15000, 1000] : [15000, 1000, 2000];
+  const t = routeSender(box);
+  t.values["AUTOPILOT AVAILABLE"] = 1;
+  t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  const keys = [];
+  Object.defineProperty(t.values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    set: (v) => {
+      keys.push(v);
+      if (!ignores) {
+        t.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = v;
+      }
+    },
+  });
+  return Object.assign(t, { keys });
+}
+
+const AP_SET = "Autopilot altitude set to 3,500 ft (route's first leg)";
+
+test("Sender: a route sent by itself at its start sets the autopilot's altitude, once a flight", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, keys, values } = autopilotSender(box);
+  assert.equal(s.altitudeStatus.get(), "");
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(keys, [3500]);
+  assert.equal(s.altitudeStatus.get(), AP_SET);
+  // Sent again, by itself or with Send: not set again, so that what the
+  // pilot set since stays.
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 6000;
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 2);
+  assert.deepEqual(keys, [3500]);
+  assert.equal(s.altitudeStatus.get(), AP_SET);
+
+  // Nor for a new route at its start, e.g. saved again with changes;
+  // what was said of the one before goes with it.
+  const next = Object.assign({}, LEVEL_ROUTE, {
+    id: "r2",
+    points: LEVEL_ROUTE.points.map((p, i) =>
+      i === 1 ? Object.assign({}, p, { levelFt: 6500, flightLevel: true }) : p,
+    ),
+  });
+  box.route = next;
+  await poll(s);
+  assert.equal(box.sent.length, 3);
+  assert.deepEqual(keys, [3500]);
+  assert.equal(s.altitudeStatus.get(), "");
+
+  // A new flight starts over: what it said goes, and it sets it again,
+  // a flight level as one.
+  box.route = LEVEL_ROUTE;
+  await poll(s);
+  values["AUTOPILOT AVAILABLE"] = 0;
+  box.route = next;
+  box.state = 1;
+  await poll(s);
+  box.state = 3;
+  await poll(s);
+  assert.equal(box.sent.length, 5);
+  values["AUTOPILOT AVAILABLE"] = 1;
+  box.state = 1;
+  await poll(s);
+  assert.equal(s.altitudeStatus.get(), "");
+  box.state = 3;
+  await poll(s);
+  assert.deepEqual(keys, [3500, 6500]);
+  assert.equal(
+    s.altitudeStatus.get(),
+    "Autopilot altitude set to FL65 (route's first leg)",
+  );
+});
+
+test("Sender: what was said of the autopilot's altitude goes with the flight", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, values } = autopilotSender(box);
+  await poll(s);
+  assert.equal(s.altitudeStatus.get(), AP_SET);
+  values["AUTOPILOT AVAILABLE"] = 0;
+  box.state = 1;
+  await poll(s);
+  box.state = 3;
+  await poll(s);
+  assert.equal(box.sent.length, 2);
+  assert.equal(s.altitudeStatus.get(), "");
+});
+
+test("Sender: what was said of the autopilot's altitude goes as the flight is left, or with its route", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s } = autopilotSender(box);
+  await poll(s);
+  assert.equal(s.altitudeStatus.get(), AP_SET);
+  box.state = 1;
+  await poll(s);
+  assert.equal(s.altitudeStatus.get(), "");
+
+  // A read back that comes once a newer route is shown says nothing.
+  const held = { route: LEVEL_ROUTE, caught: {} };
+  const t = autopilotSender(held);
+  await poll(t.s);
+  held.route = Object.assign({}, LEVEL_ROUTE, { id: "r2" });
+  held.sendHangs = true;
+  await poll(t.s);
+  held.caught[2000]();
+  await settle();
+  assert.deepEqual(t.keys, [3500]);
+  assert.equal(t.s.altitudeStatus.get(), "");
+  assert.match(t.logged.log.join("\n"), /Autopilot altitude set to 3,500 ft/);
+});
+
+test("Sender: the autopilot's altitude the pilot set since the flight's first poll stays", async () => {
+  const box = { route: null };
+  const { s, keys, values, logged } = autopilotSender(box);
+  await poll(s);
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2500;
+  box.route = LEVEL_ROUTE;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(keys, []);
+  assert.equal(s.altitudeStatus.get(), "");
+  assert.match(logged.log.join("\n"), /not set: the pilot's, 2500 ft/);
+});
+
+test("Sender: cold and dark, the autopilot's altitude is set once the avionics have power", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, keys, values } = autopilotSender(box);
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(keys, []);
+  await poll(s);
+  assert.deepEqual(keys, []);
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  assert.equal(s.altitudeStatus.get(), AP_SET);
+
+  // Not for a route no longer the newest by then.
+  const old = { route: LEVEL_ROUTE };
+  const t = autopilotSender(old);
+  t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(t.s);
+  old.route = Object.assign({}, LEVEL_ROUTE, { id: "r2" });
+  old.sendHangs = true;
+  await poll(t.s);
+  t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(t.s);
+  assert.deepEqual(t.keys, []);
+
+  // Nor once a route plugin loads the routes.
+  const g = { route: LEVEL_ROUTE };
+  const u = autopilotSender(g);
+  u.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(u.s);
+  g.g1000 = true;
+  await poll(u.s);
+  u.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(u.s);
+  assert.deepEqual(u.keys, []);
+});
+
+test("Sender: the autopilot's altitude isn't set by Send once the aircraft has flown", async () => {
+  // The send by itself at the start fails; a circuit, and back there.
+  const box = { route: LEVEL_ROUTE, sendFails: true };
+  const { s, keys, values } = autopilotSender(box);
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  box.sendFails = false;
+  Object.assign(values, { "SIM ON GROUND": 0, "GROUND VELOCITY": 90 });
+  await poll(s);
+  values["PLANE LATITUDE"] = 50.1;
+  await poll(s);
+  Object.assign(values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 0,
+    "PLANE LATITUDE": 50,
+  });
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(keys, []);
+  // Nor by a route saved there, sent by itself.
+  box.route = Object.assign({}, LEVEL_ROUTE, { id: "r2" });
+  await poll(s);
+  assert.equal(box.sent.length, 2);
+  assert.deepEqual(keys, []);
+});
+
+test("Sender: the autopilot's altitude is the route's without a level of the first leg", async () => {
+  const box = {
+    route: Object.assign({}, ROUTE, { vfr: true, levelFt: 4500 }),
+  };
+  const { s, keys } = autopilotSender(box);
+  await poll(s);
+  assert.deepEqual(keys, [4500]);
+  assert.equal(
+    s.altitudeStatus.get(),
+    "Autopilot altitude set to 4,500 ft (route's first leg)",
+  );
+  // Without either: nothing.
+  const none = { route: Object.assign({}, ROUTE, { vfr: true }) };
+  const t = autopilotSender(none);
+  await poll(t.s);
+  assert.equal(none.sent.length, 1);
+  assert.deepEqual(t.keys, []);
+  assert.equal(t.s.altitudeStatus.get(), "");
+});
+
+test("Sender: the autopilot's altitude isn't set by Send away from the start, nor in the air", async () => {
+  for (const where of [{ "SIM ON GROUND": 0 }, { "PLANE LONGITUDE": 6 }]) {
+    const box = { route: LEVEL_ROUTE };
+    const { s, keys, values } = autopilotSender(box);
+    Object.assign(values, where);
+    await poll(s);
+    assert.equal(s.status.get(), OFFERED);
+    s.sendNewest();
+    await settle();
+    assert.equal(box.sent.length, 1);
+    assert.deepEqual(keys, []);
+    assert.equal(s.altitudeStatus.get(), "");
+  }
+});
+
+test("Sender: the autopilot's altitude isn't set once the aircraft left the start during the send", async () => {
+  let release;
+  const box = {
+    route: LEVEL_ROUTE,
+    sendHeld: new Promise((resolve) => {
+      release = resolve;
+    }),
+  };
+  const { s, keys, values } = autopilotSender(box);
+  await poll(s);
+  // Made the pilot's, so that it goes all the same, and taxied away.
+  s.sendNewest();
+  values["GROUND VELOCITY"] = 40;
+  release();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(keys, []);
+});
+
+test("Sender: the autopilot's altitude isn't set with an altitude hold engaged, nor without an autopilot", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, keys, values, logged } = autopilotSender(box);
+  values["AUTOPILOT ALTITUDE LOCK"] = 1;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(keys, []);
+  assert.equal(s.altitudeStatus.get(), "");
+  assert.match(logged.log.join("\n"), /altitude hold on/);
+
+  const none = { route: LEVEL_ROUTE };
+  const t = autopilotSender(none);
+  t.values["AUTOPILOT AVAILABLE"] = 0;
+  await poll(t.s);
+  assert.equal(none.sent.length, 1);
+  assert.deepEqual(t.keys, []);
+});
+
+test("Sender: the autopilot's altitude not taken is said once a flight", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, keys, logged } = autopilotSender(box, true);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  const text = "Autopilot altitude 3,500 ft not taken by this aircraft";
+  assert.equal(s.altitudeStatus.get(), text);
+  assert.match(logged.error.join("\n"), /3,500 ft not taken by this aircraft/);
+  box.route = Object.assign({}, LEVEL_ROUTE, { id: "r2" });
+  await poll(s);
+  assert.equal(box.sent.length, 2);
+  assert.deepEqual(keys, [3500]);
+});
+
+test("Sender: the autopilot's altitude is the route plugin's to set where it loads the routes", async () => {
+  // It loads the routes: the app sends nothing, and sets nothing.
+  const box = { route: LEVEL_ROUTE, g1000: true };
+  const { s, keys } = autopilotSender(box);
+  await poll(s);
+  assert.deepEqual(box.sent, []);
+  assert.deepEqual(keys, []);
+
+  // It takes over while a send by itself, made the pilot's, still
+  // goes: that send sets nothing either.
+  let release;
+  const held = {
+    route: LEVEL_ROUTE,
+    sendHeld: new Promise((resolve) => {
+      release = resolve;
+    }),
+  };
+  const t = autopilotSender(held);
+  await poll(t.s);
+  t.s.sendNewest();
+  held.g1000 = true;
+  await poll(t.s);
+  release();
+  await settle();
+  assert.equal(held.sent.length, 1);
+  assert.deepEqual(t.keys, []);
+  assert.equal(t.s.altitudeStatus.get(), "");
+});
+
+test("Sender: the autopilot's altitude isn't set for an IFR route, also SkyDemon's IFR+VFR", async () => {
+  // SkyDemonConnect serves Rules="Mixed" as not VFR, as IFR.
+  const box = { route: Object.assign({}, LEVEL_ROUTE, { vfr: false }) };
+  const { s, keys, logged } = autopilotSender(box);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(keys, []);
+  assert.equal(s.altitudeStatus.get(), "");
+  assert.match(logged.log.join("\n"), /not set: not a VFR route/);
+});
+
+test("Sender: a flight left before the autopilot's altitude is read back says nothing", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {} };
+  const { s, keys } = autopilotSender(box);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  box.state = 1;
+  await poll(s);
+  box.caught[2000]();
+  await settle();
+  assert.equal(s.altitudeStatus.get(), "");
+});
+
+test("Sender: a route the plugin failed to load for good sets nothing, sent with Send at its start", async () => {
+  const box = { route: LEVEL_ROUTE, g1000: true };
+  const { s, keys } = autopilotSender(box);
+  await poll(s);
+  box.g1000 = false;
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(keys, []);
+});
+
+test("Sender: the autopilot's altitude below what sending says", () => {
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const scope = app(values, {
+    msfssdk: {
+      DisplayComponent: class {
+        constructor(props) {
+          this.props = props;
+        }
+        onAfterRender() {}
+      },
+      Subject: LiveSubject,
+      FSComponent,
+      FacilityLoader: class {},
+      FacilityRepository: { getRepository: () => ({}) },
+    },
+  });
+  const sender = new scope.Sender({}, null);
+  const view = new scope.SkyDemonConnectView({ sender });
+  const tree = view.render();
+  const [text] = withText(tree, sender.status);
+  const [row] = withText(tree, text);
+  assert.equal(row.props.class, "sdc-grow");
+  assert.deepEqual(
+    row.children.map((c) => [c.props.class, c.children[0]]),
+    [
+      [undefined, sender.status],
+      ["sdc-dim", sender.altitudeStatus],
+    ],
+  );
 });

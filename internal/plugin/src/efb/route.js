@@ -6,13 +6,6 @@
     return highest(route).feet;
   }
 
-  /** A level as SkyDemon shows it: 4,500 ft, or FL55. */
-  function levelText(feet, flightLevel) {
-    return flightLevel
-      ? "FL" + Math.round(feet / 100)
-      : thousands(Math.round(feet)) + " ft";
-  }
-
   /**
    * The route as the EFB sends routes to the avionics, as the G1000
    * plugin's v2 builds it: SkyDemon saves positions only. A first or last

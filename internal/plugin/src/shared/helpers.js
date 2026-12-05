@@ -226,4 +226,20 @@
       ? Math.round(Math.max(...meters) / METERS_PER_FT)
       : NaN;
   }
+
+  /**
+   * 4300 as 4,300, whole: the sim's browser engine may know no locales.
+   * Anything but a number, as from another program than SkyDemonConnect,
+   * is NaN, never HTML.
+   */
+  function thousands(v) {
+    return String(Math.round(Number(v))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+
+  /** A level as SkyDemon shows it: 4,500 ft, or FL55. */
+  function levelText(feet, flightLevel) {
+    return flightLevel
+      ? "FL" + Math.round(feet / 100)
+      : thousands(Math.round(feet)) + " ft";
+  }
   // ---- end shared: helpers ----

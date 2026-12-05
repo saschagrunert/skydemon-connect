@@ -62,7 +62,16 @@
             "div",
             { class: "sdc-row" },
             F.buildComponent("div", { ref: this.refs.dot, class: "sdc-dot" }),
-            F.buildComponent("div", { class: "sdc-grow" }, sender.status),
+            F.buildComponent(
+              "div",
+              { class: "sdc-grow" },
+              F.buildComponent("div", null, sender.status),
+              F.buildComponent(
+                "div",
+                { class: "sdc-dim" },
+                sender.altitudeStatus,
+              ),
+            ),
           ),
           F.buildComponent(
             "div",

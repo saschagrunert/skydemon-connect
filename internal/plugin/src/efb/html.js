@@ -124,15 +124,6 @@
   }
 
   /**
-   * 4300 as 4,300, whole: the sim's browser engine may know no locales.
-   * Anything but a number, as from another program than SkyDemonConnect,
-   * is NaN, never HTML.
-   */
-  function thousands(v) {
-    return String(Math.round(Number(v))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  }
-
-  /**
    * A weight or volume as SkyDemon shows it: whole, else to a tenth; NaN
    * for anything but a number.
    */

@@ -70,6 +70,17 @@
       // resendId is the route sent by itself with positions for navaids
       // and waypoints not found, sent once more when they are.
       this.resendId = null;
+      // altitude sets the autopilot's altitude to the first leg's, of
+      // altitudeFor, the route of the last send, if by itself at its
+      // start, also should a tap on Send make it the pilot's, see
+      // setAltitude; altitudeStatus says how it went, of the route
+      // altitudeShownFor, while that is the newest.
+      this.altitude = new AutopilotAltitude();
+      /** @type {string | null} */
+      this.altitudeFor = null;
+      this.altitudeStatus = sdk.Subject.create("");
+      /** @type {string | null} */
+      this.altitudeShownFor = null;
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only sent near its start. startedAt is
       // when the flight started; first, that no route was seen yet,

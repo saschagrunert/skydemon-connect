@@ -142,6 +142,7 @@
         status: before.status,
       };
       this.pending = pending;
+      this.altitudeFor = auto ? route.id : null;
       if (this.route && this.route.id === route.id) {
         this.say(SENDING_TEXT);
       }
@@ -242,6 +243,10 @@
           routeNameOf(route, facs) + " handed to the avionics",
           "success",
         );
+        // Not once a route plugin loads the routes: it sets it then.
+        if (this.altitudeFor === route.id && !this.avionics) {
+          this.setAltitude(route, flight);
+        }
       } catch (e) {
         const why = pilotText(
           e,
@@ -300,6 +305,47 @@
         return false;
       }
       return true;
+    }
+
+    /**
+     * Sets the autopilot's altitude for route, sent at its start into
+     * flight, see AutopilotAltitude, and says so below what sending said.
+     * Not waited for: it reads back a moment later.
+     * @param {ServerRoute} route
+     */
+    setAltitude(route, flight) {
+      return this.sayAltitude(
+        this.altitude.set(
+          route,
+          () => this.flight === flight && inFlight(),
+          this.seen.flew,
+        ),
+      );
+    }
+
+    /**
+     * Says what setting the autopilot's altitude, trying, came to, if
+     * anything, below what sending said while its route is the newest,
+     * else only in the log: see AutopilotAltitude and update.
+     * @param {Promise<AltitudeTold | null>} trying
+     */
+    sayAltitude(trying) {
+      return trying
+        .then((told) => {
+          if (!told) {
+            return;
+          }
+          console[told.ok ? "log" : "error"]("[SkyDemonConnect] " + told.text);
+          if (this.route && this.route.id === told.route.id) {
+            this.altitudeShownFor = told.route.id;
+            this.altitudeStatus.set(told.text);
+          }
+        })
+        .catch((e) => {
+          console.error(
+            "[SkyDemonConnect] autopilot altitude not set: " + errorText(e),
+          );
+        });
     }
 
     /** Opens VATSIM's flight plan form for the newest route: see FileOpener. */

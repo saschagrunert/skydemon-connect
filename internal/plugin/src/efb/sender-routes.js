@@ -19,6 +19,21 @@
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't sent once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
+      // The autopilot's altitude, of a route waiting for the avionics'
+      // power, while it is the newest and no route plugin loads them.
+      const waiting = this.altitude.waiting;
+      if (
+        waiting &&
+        (this.avionics || !this.route || this.route.id !== waiting.id)
+      ) {
+        this.altitude.waiting = null;
+      }
+      this.sayAltitude(
+        this.altitude.tick(
+          () => this.flight === flight && inFlight(),
+          this.seen.flew,
+        ),
+      );
 
       const asked = await askServer(ROUTE_URL);
       const firstAsk = this.firstAsk;
@@ -91,6 +106,7 @@
       this.canSend.set(false);
       this.canLoad.set(false);
       this.canFile.set(false);
+      this.altitudeStatus.set("");
       this.status.set("Waiting for the flight to start");
       // The next flight counts its failed requests anew, see startFlight,
       // and says so again should SkyDemonConnect still not answer: down
@@ -120,6 +136,7 @@
       this.sentId = null;
       this.pending = null;
       this.resendId = null;
+      this.altitude.reset();
       this.said = "";
       // Its aircraft may be another, with other tanks and stations, and
       // the sim's facilities are looked up anew, as by the names of now,
@@ -167,6 +184,10 @@
      */
     update(route, avionics, first, settling, reason) {
       this.route = route;
+      // What was said of the autopilot's altitude is of its route.
+      if (!route || route.id !== this.altitudeShownFor) {
+        this.altitudeStatus.set("");
+      }
       this.show(route);
       this.showCanLoad();
       this.files.takeIn(route);
