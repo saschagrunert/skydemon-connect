@@ -509,11 +509,11 @@ func TestRefused(t *testing.T) {
 	}
 }
 
-const route = `<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome" Level="%s"` +
+const ifrRoute = `<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome" Level="%s"` +
 	` Rules="Ifr" CruiseProfile="Cruise"><RhumbLineRoute To="N460000.00 E0110000.00" ToType="Aerodrome" />` +
 	`<WeightBalance><LoadingPoint Name="Fuel" Weight="300" /></WeightBalance></PrimaryRoute>`
 
-func ifr(level string) string { return strings.Replace(route, "%s", level, 1) }
+func ifr(level string) string { return strings.Replace(ifrRoute, "%s", level, 1) }
 
 // What the aircraft written into the route says, item by item.
 func TestAircraft(t *testing.T) {

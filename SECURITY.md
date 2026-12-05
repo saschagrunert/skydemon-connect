@@ -148,7 +148,9 @@ of your user waypoints on it from SkyDemon's `Waypoints` folder, on
 form or SimBrief's dispatch page, the only pages it ever opens, in the
 browser when asked. The plan is in the page's link: opening it sends the
 plan, e.g. the route, the callsign, the aerodromes and the off-block
-time, to the site opened, VATSIM or SimBrief (Navigraph's). Nothing is
+time, to the site opened, VATSIM or SimBrief (Navigraph's); SimBrief's
+also gets the registration of SkyDemon's aircraft and how many
+passengers the route's weight and balance seats. Nothing is
 filed or planned until you do it there, logged in to VATSIM or signed in
 to your own SimBrief account. With SkyDemon routes off, it still listens
 there, with the same checks, but answers each request of the plugin and

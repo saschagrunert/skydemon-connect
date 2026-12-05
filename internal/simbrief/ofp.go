@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -119,13 +120,12 @@ func refusedError(message string) error {
 }
 
 // apiOFP is the part of an OFP that is used, of the many sections, e.g.
-// also alternate, weather and NOTAMs, which are left alone. CONFIRMED:
-// SimBrief makes its JSON from its XML, so numbers come as strings, and
-// an empty value as {}: see number and text. Unused, e.g.: params'
-// time_generated, general.route and atc.route, aircraft's icaocode and
-// name, alternate_navlog and the fixes' stage. A SID's or STAR's fix,
-// CONFIRMED a wpt with is_sid_star "1", is left out of an IFR route, see
-// procedures.
+// also weather and NOTAMs, which are left alone. CONFIRMED: SimBrief
+// makes its JSON from its XML, so numbers come as strings, and an empty
+// value as {}: see number and text. Unused, e.g.: general.route and
+// atc.route, aircraft's icaocode and name, and the fixes' stage. A SID's
+// or STAR's fix, CONFIRMED a wpt with is_sid_star "1", is left out of an
+// IFR route, see procedures.
 type apiOFP struct {
 	apiStatus
 
@@ -133,10 +133,15 @@ type apiOFP struct {
 		RequestID text `json:"request_id"`
 		// Units are the weights', "kgs" or "lbs", CONFIRMED kgs.
 		Units text `json:"units"`
+		// TimeGenerated is when SimBrief made the OFP, in seconds since
+		// 1970 (Unix time), UNCONFIRMED: as SimBrief's examples have it.
+		TimeGenerated number `json:"time_generated"`
 	} `json:"params"`
-	// Fuel's plan_ramp is the block fuel planned, in Units, UNCONFIRMED.
+	// Fuel's plan_ramp is the block fuel planned, and plan_landing the
+	// fuel left on landing at the destination, in Units, UNCONFIRMED.
 	Fuel struct {
-		PlanRamp number `json:"plan_ramp"`
+		PlanRamp    number `json:"plan_ramp"`
+		PlanLanding number `json:"plan_landing"`
 	} `json:"fuel"`
 	// Weights are the payload planned, in Units, UNCONFIRMED: pax_count
 	// passengers, the crew not among them, as SimBrief counts the crew in
@@ -150,7 +155,16 @@ type apiOFP struct {
 	} `json:"weights"`
 	Origin      apiAirport `json:"origin"`
 	Destination apiAirport `json:"destination"`
-	General     struct {
+	// Alternate is the destination's alternate, UNCONFIRMED: an airport
+	// as the destination is, with cruise_altitude, the cruise altitude
+	// to it, in feet; of several, as SimBrief plans up to four, the
+	// first. AlternateNavlog is the way to it, the first of several,
+	// fixes as the navlog's, the alternate the last, UNCONFIRMED.
+	Alternate       firstOf[apiAlternate] `json:"alternate"`
+	AlternateNavlog firstOf[struct {
+		Fixes fixes `json:"fix"`
+	}] `json:"alternate_navlog"`
+	General struct {
 		// InitialAltitude is the cruise altitude, in feet, CONFIRMED.
 		InitialAltitude number `json:"initial_altitude"`
 	} `json:"general"`
@@ -183,6 +197,68 @@ type apiAirport struct {
 	Lon      number `json:"pos_long"`
 	TransAlt number `json:"trans_alt"`
 	Runway   text   `json:"plan_rwy"`
+}
+
+// apiAlternate is the alternate: an airport, and the cruise altitude to
+// it, in feet.
+type apiAlternate struct {
+	apiAirport
+
+	CruiseAltitude number `json:"cruise_altitude"`
+}
+
+// firstOf is a value given as itself, or as an array of them, as
+// SimBrief's conversion from XML makes of an element given several
+// times, of which it is the first, ok without: none for anything else,
+// e.g. {} or [].
+type firstOf[T any] struct {
+	v  T
+	ok bool
+}
+
+// UnmarshalJSON reads a value, or the first of an array; anything else,
+// e.g. {} for an empty value, or one that can't be read, is none, never
+// an error: what it holds, e.g. the alternate, is no part of the route.
+func (f *firstOf[T]) UnmarshalJSON(b []byte) error {
+	*f = firstOf[T]{}
+
+	b, ok := firstElement(bytes.TrimSpace(b))
+	if !ok || !hasKeys(b) {
+		return nil
+	}
+
+	var v T
+
+	if decodes(json.Unmarshal(b, &v)) {
+		*f = firstOf[T]{v: v, ok: true}
+	}
+
+	return nil
+}
+
+// firstElement is the first element of b, an array, or b itself, which
+// isn't one: ok is false for an empty array, or one that isn't JSON.
+func firstElement(b []byte) ([]byte, bool) {
+	if !bytes.HasPrefix(b, []byte("[")) {
+		return b, true
+	}
+
+	var all []json.RawMessage
+
+	ok := json.Unmarshal(b, &all) == nil && len(all) > 0
+	if !ok {
+		return nil, false
+	}
+
+	return bytes.TrimSpace(all[0]), true
+}
+
+// hasKeys reports whether b is an object of at least one key: not {},
+// SimBrief's empty value.
+func hasKeys(b []byte) bool {
+	var keys map[string]json.RawMessage
+
+	return json.Unmarshal(b, &keys) == nil && len(keys) > 0
 }
 
 // apiFix is a fix of the navlog, in the order flown. CONFIRMED: ident,
@@ -447,8 +523,176 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	}
 
 	p.FlightLevel = flightLevel(p.LevelFt, ofp.Origin.TransAlt)
+	p.Generated = generated(ofp.Params.TimeGenerated)
+	alternateOf(p, ofp, destination)
+	p.Read = asRead(ofp, p)
 
 	return p, nil
+}
+
+// latestGenerated bounds when an OFP was made, in Unix time: the year
+// 5138, far beyond any OFP, and a value in milliseconds.
+const latestGenerated = 1e11
+
+// generated is when the OFP was made, of time_generated, t, in Unix time:
+// the zero time for none, or one before 1970 or after latestGenerated.
+func generated(t number) time.Time {
+	if !t.ok || t.v <= 0 || t.v >= latestGenerated {
+		return time.Time{}
+	}
+
+	return time.Unix(int64(t.v), 0).UTC()
+}
+
+// errSameAirport is an alternate at the destination itself.
+var errSameAirport = errors.New("it is the destination")
+
+// AlternateError is why SimBrief's alternate of the Ident, "" without, is
+// no route.
+type AlternateError struct {
+	Ident string
+	Err   error
+}
+
+func (e *AlternateError) Error() string { return "alternate " + e.Ident + ": " + e.Err.Error() }
+
+func (e *AlternateError) Unwrap() error { return e.Err }
+
+// alternateOf notes the OFP's alternate in p, as a route from its
+// destination, as planOf makes the plan's: none without one, and why for
+// one that can't be a route, e.g. without a position.
+func alternateOf(p *Plan, ofp *apiOFP, destination Point) {
+	if ofp.Alternate.ok {
+		p.Alternate, p.AlternateErr = alternateRoute(ofp, destination, p.VFR)
+	}
+}
+
+// alternateRoute is the OFP's alternate as a route from destination, of a
+// plan that is VFR or not, or why it can't be one, naming it.
+func alternateRoute(ofp *apiOFP, destination Point, vfr bool) (*Alternate, error) {
+	alt := &ofp.Alternate.v
+	ident := code(string(alt.ICAOCode), maxCode)
+
+	end, err := airport(&alt.apiAirport, "position")
+	if err != nil {
+		return nil, &AlternateError{Ident: ident, Err: errPosition}
+	}
+
+	if samePosition(end, destination) {
+		return nil, &AlternateError{Ident: ident, Err: errSameAirport}
+	}
+
+	legs, highest, err := fixesOf(ofp.AlternateNavlog.v.Fixes, destination.Ident, end.Ident)
+	if err != nil {
+		return nil, &AlternateError{Ident: ident, Err: err}
+	}
+
+	a := &Alternate{Ident: end.Ident, Points: []Point{destination}}
+
+	if !vfr {
+		legs, a.Procedures = procedures(legs)
+		// The alternate's SID leaves from the destination's runway.
+		a.Procedures.Runway = code(string(ofp.Destination.Runway), maxCode)
+	}
+
+	for _, f := range legs {
+		a.Points = appendPoint(a.Points, f.Point)
+	}
+
+	if n := len(a.Points); n > 1 && samePosition(a.Points[n-1], end) {
+		a.Points[n-1] = end
+	} else {
+		a.Points = append(a.Points, end)
+	}
+
+	a.LevelFt, err = cruise(alt.CruiseAltitude, highest)
+	if err != nil {
+		return nil, &AlternateError{Ident: ident, Err: err}
+	}
+
+	a.FlightLevel = flightLevel(a.LevelFt, ofp.Destination.TransAlt)
+
+	return a, nil
+}
+
+// maxRead bounds asRead's line.
+const maxRead = 600
+
+// asRead is what the fuel, payload, procedures, cruise, age and
+// alternate of p were made of, the OFP's fields as read, by their
+// names, "-" for one not given, for the log, so that the pilot can
+// compare them with SimBrief's plan: on one line, at most maxRead
+// characters, without the SimBrief user, which the OFP's fields used
+// don't hold.
+func asRead(ofp *apiOFP, p *Plan) string {
+	w := ofp.Weights
+	proc := p.Procedures
+
+	parts := []string{
+		"units " + orNone(oneLine(string(ofp.Params.Units), maxCode)),
+		"fuel plan_ramp " + numText(ofp.Fuel.PlanRamp) + ", plan_landing " +
+			numText(ofp.Fuel.PlanLanding) + " (in units)",
+		"weights pax_count " + numText(w.PaxCount) + ", pax_weight " + numText(w.PaxWeight) +
+			", cargo " + numText(w.Cargo) + ", payload " + numText(w.Payload) + " (in units)",
+		"initial_altitude " + numText(ofp.General.InitialAltitude) + " ft, trans_alt " +
+			numText(ofp.Origin.TransAlt) + " ft",
+		"time_generated " + numText(ofp.Params.TimeGenerated) + generatedText(p.Generated),
+		"SID " + orNone(proc.SID) + " runway " + orNone(proc.Runway) + ", STAR " +
+			orNone(proc.STAR) + " via " + orNone(proc.Via),
+		alternateRead(ofp, p),
+	}
+
+	return oneLine(strings.Join(parts, "; "), maxRead)
+}
+
+// alternateRead is asRead's part of the alternate.
+func alternateRead(ofp *apiOFP, p *Plan) string {
+	if !ofp.Alternate.ok {
+		return "alternate -"
+	}
+
+	out := "alternate " + orNone(code(string(ofp.Alternate.v.ICAOCode), maxCode)) +
+		", cruise_altitude " + numText(ofp.Alternate.v.CruiseAltitude) + " ft, " +
+		strconv.Itoa(len(ofp.AlternateNavlog.v.Fixes)) + " fixes"
+
+	switch a := p.Alternate; {
+	case a != nil:
+		if proc := a.Procedures.String(); proc != "" {
+			out += ", " + proc
+		}
+	case p.AlternateErr != nil:
+		out += ", left out: " + p.AlternateErr.Error()
+	}
+
+	return out
+}
+
+// numText is n as read, "-" for none.
+func numText(n number) string {
+	if !n.ok {
+		return "-"
+	}
+
+	return strconv.FormatFloat(n.v, 'f', -1, 64)
+}
+
+// generatedText is t, when the OFP was made, as asRead tells it, e.g. "
+// (2026-11-18 11:06Z)": "" for none.
+func generatedText(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+
+	return " (" + t.Format("2006-01-02 15:04Z") + ")"
+}
+
+// orNone is s, "-" for "".
+func orNone(s string) string {
+	if s == "" {
+		return "-"
+	}
+
+	return s
 }
 
 // navFix is a point of the navlog, with whether it is a SID's or a

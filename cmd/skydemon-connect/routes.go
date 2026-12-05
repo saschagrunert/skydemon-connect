@@ -608,6 +608,7 @@ func newRouteServer(
 		// tell.
 		DefaultFolder: c.routes == "",
 		AheadFile:     links.aheadFile,
+		Withheld:      simbriefWithheld(appDir()),
 	}
 
 	// A nil pointer would be a namer that isn't nil.

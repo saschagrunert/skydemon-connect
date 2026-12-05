@@ -3,6 +3,7 @@ package forms
 import (
 	"errors"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -20,14 +21,19 @@ const SimBriefURL = "https://dispatch.simbrief.com/options/custom"
 var ErrTooLongSimBrief = errors.New("the route has too many points for SimBrief's dispatch page")
 
 // SimBrief is SimBrief's dispatch page filled in with the plan: the
-// departure and destination, the type, the callsign, the cruising
-// altitude in feet, also of a flight level, the rules, the off-block date
-// and time in UTC, and the route with its coordinates to the second.
-// What the plan doesn't know, or SimBrief wouldn't take, e.g. ZZZZ, is
-// left out, for the pilot to fill in there. ErrTooLongSimBrief when the
-// URL would be longer than maxURL.
+// departure and destination, the type, the registration, the callsign,
+// the passengers, the cruising altitude in feet, also of a flight level,
+// the rules, the off-block date and time in UTC, and the route with its
+// coordinates to the second. What the plan doesn't know, or SimBrief
+// wouldn't take, e.g. ZZZZ, is left out, for the pilot to fill in there.
+// ErrTooLongSimBrief when the URL would be longer than maxURL.
 //
-// The registration isn't given: SimBrief has it in the pilot's airframes.
+// reg and pax are as SimBrief's API documentation names them, "Aircraft
+// Registration" and "Passengers", e.g. N123XX and 100, UNCONFIRMED on the
+// page itself; pax=0, which SimBrief's forum has to plan a random load
+// for some, isn't verified either. The cargo isn't given: the
+// documentation's example, 5.0, may be thousands of the plan's units, but
+// which isn't verified, and a wrong unit is a thousand times off.
 func (p *Plan) SimBrief() (string, error) {
 	rules := "i"
 	if p.VFR {
@@ -38,7 +44,9 @@ func (p *Plan) SimBrief() (string, error) {
 		{"orig", known(p.Departure)},
 		{"dest", known(p.Destination)},
 		{"type", known(p.Type)},
+		{"reg", p.Registration},
 		{"callsign", flightCallsign(p.Callsign)},
+		{"pax", count(p.Passengers, p.PassengersKnown)},
 		{"fl", positive(p.LevelFt)},
 		// UNCONFIRMED: no public SimBrief documentation, neither its
 		// Dispatch Redirect Guide nor developers.navigraph.com, lists
@@ -68,6 +76,15 @@ func (p *Plan) SimBrief() (string, error) {
 	}
 
 	return u, nil
+}
+
+// count is n if known, "" otherwise.
+func count(n int, known bool) string {
+	if !known {
+		return ""
+	}
+
+	return strconv.Itoa(n)
 }
 
 // known is a code of the plan, "" for ZZZZ.

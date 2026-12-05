@@ -20,6 +20,13 @@ func routesVia(points ...route.Point) []*loaded {
 	return out
 }
 
+// withheld is r, withheld: see Config.Withheld.
+func withheld(r *loaded) *loaded {
+	r.withheld = true
+
+	return r
+}
+
 // north is p moved nm north.
 func north(p route.Point, nm float64) route.Point {
 	p.Lat += nm / 60
@@ -39,6 +46,11 @@ func TestChoose(t *testing.T) {
 	airportC, airportD := route.Point{Lat: 52, Lon: 12}, route.Point{Lat: 52.5, Lon: 12}
 	since := time.Unix(1000, 0)
 	roundTrip := routesVia(airportA, airportB, airportA)
+	// SimBrief's plan from A to B, its alternate C withheld, then a route
+	// from D back to A.
+	alternate := routesVia(airportA, airportB, airportC)
+	alternate[1].withheld = true
+	alternate = append(alternate, routesVia(airportD, airportA)...)
 
 	for _, tc := range []struct {
 		name    string
@@ -100,6 +112,9 @@ func TestChoose(t *testing.T) {
 		},
 		{name: "within 5 NM", routes: roundTrip, at: north(airportB, 4.9), flown: true, want: 1, next: true},
 		{name: "beyond 5 NM", routes: roundTrip, at: north(airportB, 5.1), flown: true, want: 0},
+		{name: "landed, withheld", routes: alternate, at: airportB, flown: true, want: 0},
+		{name: "started at a withheld", routes: alternate, at: airportB, want: 0},
+		{name: "past a withheld", routes: alternate, at: airportD, want: 2},
 	} {
 		f := position.Flight{
 			Sample: position.Sample{
@@ -174,6 +189,7 @@ func TestLike(t *testing.T) {
 		{"identical, nearer", []*loaded{routeOf(a, a), routeOf(a, a), routeOf(a, b)}, routeOf(a, a), 1, 1, true},
 		{"identical, as near", []*loaded{routeOf(a, a), routeOf(a, b), routeOf(a, a)}, routeOf(a, a), 1, 0, true},
 		{"another start", []*loaded{routeOf(c, a), routeOf(a, b)}, routeOf(b, a), 1, 0, false},
+		{"withheld", []*loaded{routeOf(a, b), withheld(routeOf(b, c))}, routeOf(b, c), 1, 0, false},
 	} {
 		got, ok := like(tc.routes, tc.flown, tc.index)
 		if got != tc.want || ok != tc.ok {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
@@ -81,7 +82,7 @@ func testImport(t *testing.T, user string, latest func() (*simbrief.Plan, error)
 	}
 
 	l, out := testutil.Logger()
-	s := newSimBriefImport(&config{routes: routes}, l)
+	s := newSimBriefImport(&config{routes: routes}, nil, l)
 	s.appDir = app
 	s.latest = func(context.Context, simbrief.User) (*simbrief.Plan, error) { return latest() }
 	s.docs = func() (string, error) { return docs, nil }
@@ -104,7 +105,10 @@ func testSimBriefPlan() *simbrief.Plan {
 	}
 }
 
-var errTestOffline = errors.New("dial tcp: no route to host")
+var (
+	errTestOffline  = errors.New("dial tcp: no route to host")
+	errTestPosition = errors.New("no valid position")
+)
 
 // testNoAircraftText follows the saved text of testSimBriefPlan without
 // SkyDemon's aircraft of its registration: its SID, and no fuel and
@@ -217,8 +221,8 @@ func TestSimBriefImport(t *testing.T) {
 	}
 
 	// Its SID named, its fuel and payload loaded, what doesn't fit told.
-	want := "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it in " +
-		"SkyDemon. SID NVO1A (runway 14L). Fuel: SimBrief's 100 kg as 119 L at 0.84 kg/L, of " +
+	want := "Saved SimBrief's plan EDDK–EDLN as SimBrief EDDK-EDLN.flightplan in SkyDemon's " +
+		"Routes folder: open it in SkyDemon. SID NVO1A (runway 14L). Fuel: SimBrief's 100 kg as 119 L at 0.84 kg/L, of " +
 		"which 42 L don't fit in the tanks. Payload: SimBrief's 1 passenger of 80 kg, 10 kg of cargo." + servedText
 
 	text, isErr := s.now(t.Context())
@@ -289,10 +293,30 @@ func TestSimBriefImportUnrecorded(t *testing.T) {
 
 	for _, want := range []string{"SimBrief EDDK-EDLN.flightplan", "SimBrief EDDK-EDLN (2).flightplan"} {
 		text, isErr := s.now(t.Context())
-		if isErr || text != "Saved "+want+" to SkyDemon's Routes folder: open it in SkyDemon."+
+		if isErr || text != fmt.Sprintf(savedText, "EDDK–EDLN", want)+
 			testNoAircraftText+servedText {
 			t.Errorf("%q, %v, want %s", text, isErr, want)
 		}
+	}
+
+	// An alternate is then handed out as any route: the text says so.
+	s.latest = func(context.Context, simbrief.User) (*simbrief.Plan, error) {
+		p := testSimBriefPlan()
+		p.Alternate = &simbrief.Alternate{
+			Ident: "EDDL", LevelFt: 3000,
+			Points: []simbrief.Point{
+				p.Points[len(p.Points)-1],
+				{Ident: "EDDL", Lat: 51.289453, Lon: 6.766775, Type: "Aerodrome"},
+			},
+		}
+
+		return p, nil
+	}
+
+	text, isErr := s.now(t.Context())
+	if want := " The alternate EDDL is its second route, from EDLN." + unrecordedText +
+		servedText; isErr || !strings.HasSuffix(text, want) {
+		t.Errorf("alternate: %q, want …%q", text, want)
 	}
 }
 
@@ -372,7 +396,11 @@ func TestSimBriefImportStart(t *testing.T) {
 		s.served = served
 		s.start(report)
 
-		want := fmt.Sprintf(savedText, "SimBrief EDDK-EDLN.flightplan") + testNoAircraftText
+		want := fmt.Sprintf(
+			savedText,
+			"EDDK–EDLN",
+			"SimBrief EDDK-EDLN.flightplan",
+		) + testNoAircraftText
 		if served {
 			want += servedText
 		}
@@ -416,7 +444,7 @@ func TestRoutesFolder(t *testing.T) {
 func TestSimBriefImportBlocked(t *testing.T) {
 	t.Parallel()
 
-	if newSimBriefImport(&config{}, testutil.Log(t)).docs == nil {
+	if newSimBriefImport(&config{}, nil, testutil.Log(t)).docs == nil {
 		t.Fatal("no Documents folder to tell")
 	}
 
@@ -463,7 +491,7 @@ func TestSimBriefImportForEFB(t *testing.T) {
 	}
 
 	text, err = s.forEFB(t.Context())
-	if err != nil || text != fmt.Sprintf(savedText, "SimBrief EDDK-EDLN.flightplan")+
+	if err != nil || text != fmt.Sprintf(savedText, "EDDK–EDLN", "SimBrief EDDK-EDLN.flightplan")+
 		testNoAircraftText+servedText {
 		t.Errorf("saved: %q, %v", text, err)
 	}
@@ -672,5 +700,309 @@ func TestBackgroundRunNow(t *testing.T) {
 
 	if b.runNow(func() { t.Error("run once closed") }) {
 		t.Error("ran once closed")
+	}
+}
+
+// testNow is the time of the tests of the plan's age.
+func testNow() time.Time { return time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC) }
+
+// How long ago a plan was made, in whole minutes, hours up to two days,
+// then days: ahead of the clock it is just now.
+func TestAgeText(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		d    time.Duration
+		want string
+	}{
+		{-time.Hour, "just now"},
+		{0, "just now"},
+		{59 * time.Second, "just now"},
+		{time.Minute, "1 minute ago"},
+		{59*time.Minute + 59*time.Second, "59 minutes ago"},
+		{time.Hour, "1 hour ago"},
+		{2*time.Hour + 59*time.Minute, "2 hours ago"},
+		{47*time.Hour + 59*time.Minute, "47 hours ago"},
+		{48 * time.Hour, "2 days ago"},
+		{24*time.Hour*3 + 23*time.Hour, "3 days ago"},
+	} {
+		if got := ageText(tc.d); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.d, got, tc.want)
+		}
+	}
+}
+
+// testFlight is the sim's aircraft at lat, lon, on the ground or not, ok
+// if there is a flight.
+func testFlight(lat, lon float64, onGround, ok bool) func() (position.Flight, bool) {
+	return func() (position.Flight, bool) {
+		return position.Flight{
+			Sample: position.Sample{Lat: lat, Lon: lon, OnGround: onGround},
+			Live:   true,
+		}, ok
+	}
+}
+
+// The text names the plan and its age; a plan older than 12 hours, or
+// one whose departure is more than 5 NM from the aircraft on the ground,
+// is warned of, first, and saved all the same.
+func TestSimBriefImportCheck(t *testing.T) {
+	t.Parallel()
+
+	const (
+		saved = "SimBrief's plan EDDK–EDLN, made %s, as SimBrief EDDK-EDLN.flightplan"
+		old   = "Check it is the plan you want: it is more than 12 hours old"
+		away  = "the aircraft is on the ground 15.1 NM from EDDK, its departure"
+	)
+
+	// Bonn-Hangelar, 6 NM from Cologne, the departure: 0.08° north of it
+	// are 4.8 NM, 0.25° just over 15 NM.
+	bonnLat, bonnLon := 50.7689, 7.1633
+
+	for _, tc := range []struct {
+		name   string
+		age    time.Duration
+		flight func() (position.Flight, bool)
+		want   string
+		check  string
+	}{
+		{"new, no flight", 3 * time.Hour, nil, "3 hours ago", ""},
+		{"12 hours", 12 * time.Hour, nil, "12 hours ago", ""},
+		{"old", 12*time.Hour + time.Second, nil, "12 hours ago", old + "."},
+		{"days old", 72 * time.Hour, nil, "3 days ago", old + "."},
+		{
+			"at the departure", time.Hour,
+			testFlight(50.8659+0.08, 7.1427, true, true), "1 hour ago", "",
+		},
+		{
+			"away", time.Hour, testFlight(50.8659+0.25, 7.1427, true, true), "1 hour ago",
+			"Check it is the plan you want: " + away + ".",
+		},
+		{
+			"old and away", 13 * time.Hour, testFlight(50.8659+0.25, 7.1427, true, true),
+			"13 hours ago", old + ", and " + away + ".",
+		},
+		{"in the air", time.Hour, testFlight(bonnLat, bonnLon, false, true), "1 hour ago", ""},
+		{"no flight", time.Hour, testFlight(bonnLat, bonnLon, true, false), "1 hour ago", ""},
+		{"no position", time.Hour, testFlight(0, 0, true, true), "1 hour ago", ""},
+		{"bad position", time.Hour, testFlight(95, 0, true, true), "1 hour ago", ""},
+	} {
+		s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+			p := testSimBriefPlan()
+			p.Generated = testNow().Add(-tc.age)
+
+			return p, nil
+		})
+		s.clock = testNow
+		s.flight = tc.flight
+
+		err := os.MkdirAll(routes, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		text, isErr := s.now(t.Context())
+
+		want := "Saved " + fmt.Sprintf(saved, tc.want)
+		if tc.check != "" {
+			want = tc.check + " " + want
+		}
+
+		if isErr || !strings.HasPrefix(text, want) || strings.Count(text, "Check it") > 1 {
+			t.Errorf("%s: %q, want %q", tc.name, text, want)
+		}
+
+		if tc.check != "" && !strings.Contains(out.String(), "simbrief: "+tc.check) {
+			t.Errorf("%s: log %s", tc.name, out.String())
+		}
+
+		_, err = os.Stat(filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan"))
+		if err != nil {
+			t.Errorf("%s: not saved: %v", tc.name, err)
+		}
+	}
+}
+
+// The alternate is told: its route from the destination, its procedures,
+// and with SkyDemon's aircraft its fuel, left on landing; one left out
+// says why.
+func TestAlternateText(t *testing.T) {
+	t.Parallel()
+
+	alt := &simbrief.Alternate{
+		Ident: "EDDL", LevelFt: 3000,
+		Procedures: simbrief.Procedures{STAR: "DOM1A", Via: "DOM"},
+	}
+
+	for _, tc := range []struct {
+		name  string
+		plan  simbrief.Plan
+		found bool
+		want  string
+	}{
+		{"none", simbrief.Plan{}, true, ""},
+		{"other error", simbrief.Plan{AlternateErr: errTestOffline}, true, ""},
+		{
+			"left out", simbrief.Plan{AlternateErr: &simbrief.AlternateError{
+				Ident: "EDDL", Err: errTestPosition,
+			}}, true, " The alternate EDDL is left out: no valid position.",
+		},
+		{
+			"no aircraft",
+			simbrief.Plan{Destination: "EDLN", Alternate: alt},
+			false,
+			" The alternate EDDL is its second route, from EDLN, STAR DOM1A via DOM.",
+		},
+		{
+			"landing fuel",
+			simbrief.Plan{
+				Destination: "EDLN", Alternate: &simbrief.Alternate{Ident: "EDDL"},
+				LandingFuelKg: 61.26, LandingFuelKnown: true,
+			},
+			true,
+			" The alternate EDDL is its second route, from EDLN. The alternate's fuel: " +
+				"SimBrief's 61.3 kg left on landing.",
+		},
+		{
+			"no landing fuel",
+			simbrief.Plan{
+				Destination: "EDLN", Alternate: &simbrief.Alternate{Ident: "EDDL"},
+			},
+			true,
+			" The alternate EDDL is its second route, from EDLN. The alternate's tanks are as " +
+				"SkyDemon fills them: SimBrief's plan gives no landing fuel.",
+		},
+	} {
+		if got := alternateText(&tc.plan, tc.found); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A plan with an alternate is saved with it as its second route, which
+// the text names, and the log has the OFP's fields as read once.
+func TestSimBriefImportAlternate(t *testing.T) {
+	t.Parallel()
+
+	s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		p := testSimBriefPlan()
+		p.Alternate = &simbrief.Alternate{
+			Ident: "EDDL", LevelFt: 3000,
+			Points: []simbrief.Point{
+				p.Points[len(p.Points)-1],
+				{Ident: "EDDL", Lat: 51.289453, Lon: 6.766775, Type: "Aerodrome"},
+			},
+		}
+		p.Read = "units kgs; alternate EDDL"
+
+		return p, nil
+	})
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text, isErr := s.now(t.Context())
+	if want := " SID NVO1A (runway 14L)." + noAircraftText +
+		" The alternate EDDL is its second route, from EDLN."; isErr ||
+		!strings.Contains(text, want) {
+		t.Errorf("%q, want %q", text, want)
+	}
+
+	if strings.Count(out.String(), "simbrief: plan 1 as read: units kgs; alternate EDDL\n") != 1 {
+		t.Errorf("log %s", out.String())
+	}
+
+	f, err := os.Open(filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plans, _, err := flightplan.ParseRoutes(f, nil)
+	_ = f.Close()
+
+	if err != nil || len(plans) != 2 || plans[1].LevelFt != 3000 || len(plans[1].Points) != 2 {
+		t.Errorf("routes %+v, %v", plans, err)
+	}
+
+	// With SkyDemon's aircraft, the alternate's tanks hold the fuel left on
+	// landing, in litres: 42 kg of diesel are 50 L.
+	aircraft := filepath.Join(filepath.Dir(routes), "Aircraft")
+
+	err = os.MkdirAll(aircraft, 0o700)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(aircraft, "DA40.aircraft"),
+			[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" FuelType="MoDiesel" `+
+				`FuelMeasurementType="Volume"><LoadingPoints>`+
+				`<FuelLoadingPoint Name="Main Fuel Tank" Capacity="150" DefaultValue="74" />`+
+				`<LoadingPoint Name="Pilot" DefaultValue="80" /></LoadingPoints></Aircraft>`), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	latest := s.latest
+	s.latest = func(ctx context.Context, u simbrief.User) (*simbrief.Plan, error) {
+		p, err := latest(ctx, u)
+		if p != nil {
+			p.LandingFuelKg, p.LandingFuelKnown = 42, true
+		}
+
+		return p, err
+	}
+
+	text, isErr = s.now(t.Context())
+	if isErr || !strings.HasSuffix(text, " The alternate's fuel: SimBrief's 42 kg left on landing."+
+		servedText) {
+		t.Fatalf("with the aircraft: %q", text)
+	}
+
+	f, err = os.Open(filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plans, _, err = flightplan.ParseRoutes(f, os.DirFS(aircraft))
+	_ = f.Close()
+
+	if err != nil || len(plans) != 2 || plans[0].Loads[0].Amount != 119.05 ||
+		plans[1].Loads[0].Amount != 50 {
+		t.Errorf("with the aircraft: %+v, %v", plans, err)
+	}
+
+	// The route server never hands out the alternate by itself while its
+	// points are as written, but another file's route of them.
+	path := filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan")
+
+	withheld := simbriefWithheld(s.appDir)
+	if got := withheld(path, plans); !slices.Equal(got, []int{2}) ||
+		simbriefWithheld("") != nil {
+		t.Errorf("withheld %v", got)
+	}
+
+	if got := withheld(path+".old", plans); got != nil {
+		t.Errorf("another file: withheld %v", got)
+	}
+}
+
+// A distance is rounded up to a tenth, so that one more than 5 NM never
+// reads 5 NM.
+func TestNMText(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		nm   float64
+		want string
+	}{
+		{5.01, "5.1 NM"},
+		{5.3, "5.3 NM"},
+		{5.34, "5.4 NM"},
+		{42, "42.0 NM"},
+	} {
+		if got := nmText(tc.nm); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.nm, got, tc.want)
+		}
 	}
 }

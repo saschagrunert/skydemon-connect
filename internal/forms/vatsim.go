@@ -31,6 +31,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
 // FormURL is VATSIM's prefile page.
@@ -104,6 +105,15 @@ type Plan struct {
 	// Remarks are what the form has no field for, which it would drop from
 	// item 18: DEP/, DEST/ and TYP/, e.g. "DEP 5052N00709E".
 	Remarks string
+	// Registration is SkyDemon's aircraft's, as it has it, e.g. D-EXXX,
+	// "" without one or for one that isn't letters, digits and dashes,
+	// for SimBrief.
+	Registration string
+	// Passengers are those the route's weight and balance seats, besides
+	// the pilot, with PassengersKnown, for SimBrief: see
+	// simbrief.Passengers.
+	Passengers      int
+	PassengersKnown bool
 }
 
 var (
@@ -177,7 +187,10 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		Endurance:    endurance(r, level),
 		Other:        nil,
 		Remarks:      "",
+		Registration: registration(r.Aircraft.Registration),
 	}
+
+	p.Passengers, p.PassengersKnown = simbrief.Passengers(r.Loads)
 
 	p.Equipment, p.Transponder = equipment(r.Equipment)
 
@@ -374,6 +387,22 @@ func (p *Plan) level() string {
 
 // callsign is a registration as a callsign: D-EXXX is DEXXX.
 func callsign(registration string) string { return word(registration) }
+
+// regRE matches a registration as SimBrief takes it: letters and digits,
+// with at most two dashes between them, e.g. D-EXXX or N123AB; how many
+// letters and digits, see registration.
+var regRE = regexp.MustCompile(`^[A-Z0-9]+(?:-[A-Z0-9]+){0,2}$`)
+
+// registration is SkyDemon's registration in capitals, "" for one regRE
+// doesn't match or of more than maxCallsign letters and digits.
+func registration(r string) string {
+	r = strings.ToUpper(strings.TrimSpace(r))
+	if !regRE.MatchString(r) || len(strings.ReplaceAll(r, "-", "")) > maxCallsign {
+		return ""
+	}
+
+	return r
+}
 
 // typeRE matches an ICAO type designator.
 var typeRE = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,3}$`)

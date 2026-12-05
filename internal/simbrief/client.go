@@ -78,6 +78,52 @@ type Plan struct {
 	CargoKg      float64
 	PayloadKnown bool
 	PayloadOff   bool
+	// LandingFuelKg is the fuel left on landing at the destination, in
+	// kg, with LandingFuelKnown: the alternate's route's, see
+	// AlternateLoads.
+	LandingFuelKg    float64
+	LandingFuelKnown bool
+	// Generated is when SimBrief made the plan, UTC, the zero time for
+	// none.
+	Generated time.Time
+	// Alternate is the destination's alternate, as a route from it, nil
+	// without; AlternateErr is why SimBrief's alternate is none, nil for
+	// no alternate or one.
+	Alternate    *Alternate
+	AlternateErr error
+	// Read is what of the OFP its fuel, payload, procedures, cruise, age
+	// and alternate were made of, by the OFP's names, on one line for the
+	// log: never the SimBrief user.
+	Read string
+}
+
+// Alternate is a plan's alternate, as a route from its destination, at
+// its own cruise altitude, as the plan's route is, see Plan, and VFR or
+// not as it is.
+type Alternate struct {
+	// Ident is the alternate's ICAO code, letters and digits only, ""
+	// without.
+	Ident string
+	// Points are the destination, the fixes and the alternate.
+	Points      []Point
+	LevelFt     int
+	FlightLevel bool
+	Procedures  Procedures
+}
+
+// Name is the plan's name as the tray tells it, its departure and
+// destination, e.g. "EDDK–EDLN", a code that is empty ZZZZ.
+func (p *Plan) Name() string {
+	return orZZZZ(code(p.Origin, maxCode)) + "–" + orZZZZ(code(p.Destination, maxCode))
+}
+
+// orZZZZ is an ICAO code, ZZZZ for "".
+func orZZZZ(c string) string {
+	if c == "" {
+		return "ZZZZ"
+	}
+
+	return c
 }
 
 // Procedures are an IFR plan's SID, with the Runway it starts from, and

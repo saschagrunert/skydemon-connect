@@ -34,8 +34,8 @@ brings:
   Nothing is planned until you press Generate there. It also
   [imports your latest SimBrief plan](docs/routes.md#importing-from-simbrief)
   as a SkyDemon route, from the tray menu or the EFB app, with its fuel
-  and payload for your SkyDemon aircraft, to fly a plan made in SimBrief
-  with SkyDemon.
+  and payload for your SkyDemon aircraft and its alternate as a second
+  route, to fly a plan made in SimBrief with SkyDemon.
 - **MSFS's World Map:** it saves the route
   [as a flight plan for MSFS](docs/routes.md#flight-plans-for-msfs), to
   load in the World Map, for aircraft whose avionics take the sim's
@@ -430,7 +430,8 @@ accounts. It sends only this, for the features you use:
   user is set up, your SimBrief username or pilot ID, to
   [SimBrief](https://www.simbrief.com).
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
-  SimBrief's dispatch page in your browser with the route, once clicked.
+  SimBrief's dispatch page in your browser with the route, once clicked;
+  SimBrief's also with the aircraft's registration and passenger count.
 - Unless **Updates** is off, a minute after it starts and every six
   hours, its own version, as the user agent, to
   [GitHub](https://github.com), to ask for a newer one, which it

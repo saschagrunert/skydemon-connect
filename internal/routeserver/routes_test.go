@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -1356,5 +1358,140 @@ func TestSeveralRoutesCircuitSavedAgain(t *testing.T) {
 	if got := served(t, s); got.RouteNumber != 2 || got.Follows != first.ID {
 		t.Errorf("circuit flown, saved again: route %d following %q, want 2 following %q",
 			got.RouteNumber, got.Follows, first.ID)
+	}
+}
+
+// A SimBrief plan imported with its alternate is two routes, the plan's
+// first, the alternate never served by itself while its points are as
+// the import wrote them: at the departure the plan's is served, and
+// still after landing and stopping at the destination, also for a flight
+// started there, and once saved in SkyDemon with its aircraft picked.
+// With a point of it moved, it is a route of several as any.
+func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
+	t.Parallel()
+
+	dir, app := t.TempDir(), t.TempDir()
+	record := filepath.Join(app, "simbrief-written.json")
+	plan := &simbrief.Plan{
+		Origin: "EDXK", Destination: "EDXB", LevelFt: 2500, VFR: true,
+		Points: []simbrief.Point{
+			{Ident: "EDXK", Lat: kamenzLat, Lon: kamenzLon, Type: route.TypeAerodrome},
+			{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon, Type: route.TypeAerodrome},
+		},
+		Alternate: &simbrief.Alternate{
+			Ident: "EDXR", LevelFt: 3000,
+			Points: []simbrief.Point{
+				{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon, Type: route.TypeAerodrome},
+				{Ident: "EDXR", Lat: rothenburgLat, Lon: rothenburgLon, Type: route.TypeAerodrome},
+			},
+		},
+	}
+
+	name, err := simbrief.Save(dir, plan, nil, nil, nil, record)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(dir, name)
+	withheld := func(path string, routes []flightplan.Route) []int {
+		return simbrief.Withheld(record, path, routes)
+	}
+
+	var (
+		out    testutil.Buffer
+		flight fakeFlight
+	)
+
+	s := routeserver.New(&routeserver.Config{
+		Dir:      dir,
+		Plugin:   plugin,
+		Log:      log.New(&out, "", 0),
+		Flight:   flight.get,
+		Withheld: withheld,
+	})
+
+	flight.moved(kamenzLat, kamenzLon)
+
+	first := served(t, s)
+	if first.RouteNumber != 1 || first.RouteCount != 2 || first.LevelFt != 2500 {
+		t.Fatalf("at the departure %+v", first)
+	}
+
+	flight.fly()
+	flight.landed(bautzenLat, bautzenLon)
+
+	if got := served(t, s); got.ID != first.ID {
+		t.Errorf("at the destination: route %d", got.RouteNumber)
+	}
+
+	if !strings.Contains(out.String(), "route: "+name+": route 2 is SimBrief's alternate, as "+
+		"imported: never served by itself") {
+		t.Errorf("log %s", out.String())
+	}
+
+	// A flight started at the destination: the plan's, not the
+	// alternate's.
+	var there fakeFlight
+
+	there.moved(bautzenLat, bautzenLon)
+
+	again := routeserver.New(&routeserver.Config{
+		Dir:      dir,
+		Plugin:   plugin,
+		Log:      log.New(&testutil.Buffer{}, "", 0),
+		Flight:   there.get,
+		Withheld: withheld,
+	})
+
+	if got := served(t, again); got.ID != first.ID {
+		t.Errorf("started at the destination: route %d", got.RouteNumber)
+	}
+
+	// Saved in SkyDemon, as it saves a file once the aircraft is picked,
+	// the plan's level changed: still withheld.
+	rewrite(t, path, time.Minute, func(text string) string {
+		text = strings.ReplaceAll(text, ` Rules="Vfr">`, ` CruiseProfile="65 %" Rules="Vfr">`)
+		text = strings.Replace(text, `Level="2500"`, `Level="2600"`, 1)
+
+		return strings.Replace(text, "<DivelementsFlightPlanner>\n", "<DivelementsFlightPlanner>\n"+
+			`  <AircraftReference Name="Diamond DA40D" Registration="D-EXXX" />`+"\n", 1)
+	})
+
+	if got := served(t, s); got.RouteNumber != 1 || got.LevelFt != 2600 {
+		t.Errorf("saved in SkyDemon %+v", got)
+	}
+
+	// The alternate's point moved in SkyDemon: an ordinary route, which
+	// follows after landing at its start.
+	rewrite(t, path, 2*time.Minute, func(text string) string {
+		return strings.Replace(text, `To="`+flightplan.Position(rothenburgLat, rothenburgLon)+`"`,
+			`To="`+flightplan.Position(rothenburgLat+0.01, rothenburgLon)+`"`, 1)
+	})
+
+	if got := served(t, s); got.RouteNumber != 2 || got.LevelFt != 3000 {
+		t.Errorf("its point moved %+v", got)
+	}
+}
+
+// rewrite changes the file at path as change does, dated by ahead after
+// now.
+func rewrite(t *testing.T, path string, ahead time.Duration, change func(string) string) {
+	t.Helper()
+
+	b, err := os.ReadFile(path)
+	if err == nil && change(string(b)) == string(b) {
+		t.Fatal("unchanged")
+	}
+
+	if err == nil {
+		err = os.WriteFile(path, []byte(change(string(b))), 0o600)
+	}
+
+	if err == nil {
+		err = os.Chtimes(path, time.Now().Add(ahead), time.Now().Add(ahead))
+	}
+
+	if err != nil {
+		t.Fatal(err)
 	}
 }

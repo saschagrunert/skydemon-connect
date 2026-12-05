@@ -56,6 +56,10 @@ const stopFor = 20 * time.Second
 //     go back to the first route while taxiing in.
 //  4. Else the first route whose start is there: one before current,
 //     for a flight started at its start, or the aircraft moved there.
+//
+// A route withheld, SimBrief's alternate as imported, is never chosen: so
+// the avionics never load it by themselves, nor does anything done at a
+// route's start happen at the destination.
 func choose(
 	routes []*loaded, current int, since time.Time, f position.Flight, ok bool,
 ) (int, bool) {
@@ -99,11 +103,11 @@ func laterRoute(i, current int, flown bool, stopped time.Duration) (int, bool) {
 }
 
 // firstAtStart is the index of the first of routes from to before to
-// whose start the aircraft of s is at, see atStart, and whether there is
-// one.
+// whose start the aircraft of s is at, see atStart, but those withheld,
+// and whether there is one.
 func firstAtStart(routes []*loaded, from, to int, s position.Sample) (int, bool) {
 	for i := from; i < to; i++ {
-		if atStart(routes[i], s) {
+		if !routes[i].withheld && atStart(routes[i], s) {
 			return i, true
 		}
 	}
@@ -275,11 +279,15 @@ const (
 // the one at index of the file's routes before, and whether one is like
 // it at all: it starts where flown does; more so with the same end, most
 // with the same points. Of two as like it, the one nearer index, e.g. of
-// identical circuits.
+// identical circuits. One withheld is like none.
 func like(routes []*loaded, flown *loaded, index int) (int, bool) {
 	best, most := 0, unlike
 
 	for i, r := range routes {
+		if r.withheld {
+			continue
+		}
+
 		how := likeness(r.Points, flown.Points)
 		if how > most || how == most && how > unlike && abs(i-index) < abs(best-index) {
 			best, most = i, how

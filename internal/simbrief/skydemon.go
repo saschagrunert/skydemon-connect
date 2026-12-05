@@ -26,18 +26,42 @@ const (
 	asideLen = 8
 )
 
-// FlightPlan is p as SkyDemon's .flightplan, for
-// aircraft a, nil for none, with loads as its weight and balance, see
-// Loads, nil for none, from p's first point at its cruise altitude,
-// a flight level or not, each leg at it too, an IFR plan as SkyDemon's
-// IFR+VFR. See flightplan.Format for what of it is CONFIRMED to open in
-// SkyDemon.
-func FlightPlan(p *Plan, a *route.Aircraft, loads []route.Load) []byte {
+// FlightPlan is p as SkyDemon's .flightplan, for aircraft a, nil for
+// none, with loads as its weight and balance, see Loads, nil for none,
+// from p's first point at its cruise altitude, a flight level or not,
+// each leg at it too, an IFR plan as SkyDemon's IFR+VFR. p's alternate,
+// if any, is a second route after it, from the destination, as SkyDemon
+// saves a plan of several flights, at its own cruise altitude, with
+// altLoads, see AlternateLoads, nil for none; the route server hands out
+// the first at the departure. See flightplan.FormatRoutes for what of it
+// is CONFIRMED to open in SkyDemon.
+func FlightPlan(p *Plan, a *route.Aircraft, loads, altLoads []route.Load) []byte {
+	main := routeOf(p.Points, p.LevelFt, p.FlightLevel, p.VFR, a, loads)
+	if p.Alternate == nil {
+		return flightplan.FormatRoutes(&main)
+	}
+
+	alt := p.Alternate
+	second := routeOf(alt.Points, alt.LevelFt, alt.FlightLevel, p.VFR, a, altLoads)
+
+	return flightplan.FormatRoutes(&main, &second)
+}
+
+// routeOf is a route of points, from the first at levelFt, a flight
+// level or not, each leg at it too, VFR or not, for aircraft a, nil for
+// none, with loads.
+func routeOf(
+	points []Point,
+	levelFt int,
+	atFlightLevel, vfr bool,
+	a *route.Aircraft,
+	loads []route.Load,
+) flightplan.Route {
 	r := flightplan.Route{
-		Points:           make([]flightplan.Point, 0, len(p.Points)),
-		LevelFt:          p.LevelFt,
-		FlightLevel:      p.FlightLevel,
-		VFR:              p.VFR,
+		Points:           make([]flightplan.Point, 0, len(points)),
+		LevelFt:          levelFt,
+		FlightLevel:      atFlightLevel,
+		VFR:              vfr,
 		Loads:            loads,
 		AircraftReferred: a != nil,
 	}
@@ -46,65 +70,101 @@ func FlightPlan(p *Plan, a *route.Aircraft, loads []route.Load) []byte {
 		r.Aircraft = *a
 	}
 
-	for i, pt := range p.Points {
-		level := p.LevelFt
+	for i, pt := range points {
+		level := levelFt
 		if i == 0 {
 			level = 0
 		}
 
 		r.Points = append(r.Points, flightplan.Point{
-			Lat: pt.Lat, Lon: pt.Lon, LevelFt: level, FlightLevel: i > 0 && p.FlightLevel,
+			Lat: pt.Lat, Lon: pt.Lon, LevelFt: level, FlightLevel: i > 0 && atFlightLevel,
 			Type: pt.Type,
 		})
 	}
 
-	return flightplan.Format(&r)
+	return r
 }
 
 // fileBase is the name of p's file without its extension, e.g. "SimBrief
 // EDDK-EDDM". A code that is empty once cleaned is ZZZZ.
 func fileBase(p *Plan) string {
-	origin, destination := code(p.Origin, maxCode), code(p.Destination, maxCode)
-	if origin == "" {
-		origin = "ZZZZ"
-	}
-
-	if destination == "" {
-		destination = "ZZZZ"
-	}
-
-	return namePrefix + origin + "-" + destination
+	return namePrefix + orZZZZ(code(p.Origin, maxCode)) + "-" +
+		orZZZZ(code(p.Destination, maxCode))
 }
 
-// Save writes p, for aircraft a, nil for none, with loads, nil for none,
-// as a .flightplan into
-// SkyDemon's routes folder dir, and returns the file's name: fileBase's,
-// else, while that holds a file the record at recordPath doesn't have as
-// written here, as it is now, with " (2)", " (3)" and so on. Without a
-// record, "", nothing is replaced. The file written goes into the
-// record; that failing is ErrNotRecorded, with the file's name: the file
-// is saved. A file made meanwhile by another program is left alone too.
+// Save writes p, for aircraft a, nil for none, with loads, and its
+// alternate with altLoads, nil for none, see FlightPlan, as a .flightplan
+// into SkyDemon's routes folder dir, and returns the file's name:
+// fileBase's, else, while that holds a file the record at recordPath
+// doesn't have as written here, as it is now, with " (2)", " (3)" and so
+// on. Without a record, "", nothing is replaced. The file written goes
+// into the record, with its alternate's route, see Withheld; that
+// failing is ErrNotRecorded, with the file's name: the file is saved. A
+// file made meanwhile by another program is left alone too.
 func Save(
 	dir string,
 	p *Plan,
 	a *route.Aircraft,
-	loads []route.Load,
+	loads, altLoads []route.Load,
 	recordPath string,
 ) (string, error) {
-	return save(dir, FlightPlan(p, a, loads), fileBase(p), recordPath, func(string) {})
+	var alternate []string
+	if p.Alternate != nil {
+		alternate = alternatePositions(p.Alternate)
+	}
+
+	return save(dir, FlightPlan(p, a, loads, altLoads), fileBase(p), alternate, recordPath,
+		saveHooks{before: func(string) error { return nil }, write: record.write})
 }
 
-// save is Save of the file's data, named base and so on, calling before
-// as path is about to be changed, after it was looked at, see writeAs: a
-// test's, to make or change it meanwhile.
+// saveHooks are what save calls: before as a path is about to be changed,
+// after it was looked at, see writeAs, whose error ends the save there,
+// and write to write the record: a test's, to make or change a file
+// meanwhile, or fail the save or a write.
+type saveHooks struct {
+	before func(path string) error
+	write  func(r record, path string) error
+}
+
+// alternatePositions are the positions of a's points, as FlightPlan
+// writes them, for the record, see Withheld.
+func alternatePositions(a *Alternate) []string {
+	out := make([]string, 0, len(a.Points))
+	for _, pt := range a.Points {
+		out = append(out, flightplan.Position(pt.Lat, pt.Lon))
+	}
+
+	return out
+}
+
+// save is Save of the file's data, named base, of the plan's alternate's
+// positions, nil for none, and so on, with hooks, see saveHooks.
+//
+// The record has the file before it is at path: the route server, which
+// may read it at once, then finds its alternate, see Withheld. The entry
+// of the file there before stays until the file is placed, see
+// record.also: should the save fail, e.g. on a file held busy, that file
+// is still replaceable, and its alternate withheld. A file that isn't
+// placed there, e.g. one made meanwhile, has another checksum, so the
+// new entry is of no file. Should only the record written once saved
+// fail, the one written before, of the same file, does: it is recorded.
 func save(
 	dir string,
 	data []byte,
 	base string,
+	alternate []string,
 	recordPath string,
-	before func(path string),
+	hooks saveHooks,
 ) (string, error) {
 	rec := readRecord(recordPath)
+	early := &earlyRecord{
+		rec: rec, data: data, alternate: alternate, recordPath: recordPath, hooks: hooks,
+	}
+
+	hook := hooks.before
+	if recordPath != "" {
+		hook = early.before
+	}
 
 	// Written once, for each name tried, before any file is moved aside,
 	// see replaceOwn.
@@ -116,7 +176,7 @@ func save(
 	defer f.Remove()
 
 	name, err := fileio.FirstFree(dir, fileio.Copies(base, ext), func(path string) (bool, error) {
-		return writeAs(rec, f, path, before)
+		return writeAs(rec, f, path, hook)
 	})
 
 	switch {
@@ -128,19 +188,52 @@ func save(
 		return name, nil
 	}
 
-	err = rec.add(filepath.Join(dir, name), data).write(recordPath)
-	if err != nil {
+	path := filepath.Join(dir, name)
+
+	err = hooks.write(rec.add(path, data, alternate), recordPath)
+	if err != nil && early.recorded != path {
 		return name, fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}
 
 	return name, nil
 }
 
+// earlyRecord writes save's record before the file is placed, see save.
+type earlyRecord struct {
+	rec        record
+	data       []byte
+	alternate  []string
+	recordPath string
+	hooks      saveHooks
+	// hooked is the path the record was last written for, once, at the
+	// first step of its: not again, e.g. while the file there is moved
+	// aside, see replaceOwn. recorded is it once written, "" for none or
+	// after a failure.
+	hooked, recorded string
+}
+
+// before is save's before of path: the hooks', then, at the first step
+// of path, the record written with the file, keeping the one there
+// before, see record.also.
+func (e *earlyRecord) before(path string) error {
+	err := e.hooks.before(path)
+	if err != nil || path == e.hooked {
+		return err
+	}
+
+	e.hooked, e.recorded = path, ""
+	if e.hooks.write(e.rec.also(path, e.data, e.alternate), e.recordPath) == nil {
+		e.recorded = path
+	}
+
+	return nil
+}
+
 // writeAs puts f, the file written, at path, as rec tells what it holds,
 // and reports whether it did: not over a file taken, nor over one made or
 // changed just before, see replaceOwn. before is called before each step
-// that changes path.
-func writeAs(rec record, f *fileio.Temp, path string, before func(string)) (bool, error) {
+// that changes path; its error ends it there.
+func writeAs(rec record, f *fileio.Temp, path string, before func(string) error) (bool, error) {
 	switch rec.state(path) {
 	case taken:
 		return false, nil
@@ -154,10 +247,13 @@ func writeAs(rec record, f *fileio.Temp, path string, before func(string)) (bool
 
 // placeFree puts f, the file written, at path, which held no file, and
 // reports whether it did: not if a file was made there meanwhile.
-func placeFree(f *fileio.Temp, path string, before func(string)) (bool, error) {
-	before(path)
+func placeFree(f *fileio.Temp, path string, before func(string) error) (bool, error) {
+	err := before(path)
+	if err != nil {
+		return false, err
+	}
 
-	err := f.PlaceAt(path)
+	err = f.PlaceAt(path)
 	if errors.Is(err, fs.ErrExist) {
 		return false, nil
 	}
@@ -182,16 +278,24 @@ func placeFree(f *fileio.Temp, path string, before func(string)) (bool, error) {
 // with an error. A file left aside, e.g. by a crash, is no route: it
 // ends in .old.
 //
-// f is written and synced before the file at path is moved aside, so
-// that path holds no route only for the check and two renames: meanwhile
-// the newest route in the folder is the one saved before, which the
-// route server would hand out.
-func replaceOwn(rec record, f *fileio.Temp, path string, before func(string)) (bool, error) {
+// f is written and synced before the file at path is moved aside, and
+// save's record at the first call of before, so that path holds no route
+// only for the check and two renames: meanwhile the newest route in the
+// folder is the one saved before, which the route server would hand out.
+func replaceOwn(
+	rec record,
+	f *fileio.Temp,
+	path string,
+	before func(string) error,
+) (bool, error) {
 	aside := path + "." + strings.ToLower(rand.Text()[:asideLen]) + ".old"
 
-	before(path)
+	err := before(path)
+	if err != nil {
+		return false, err
+	}
 
-	err := fileio.MoveNew(path, aside)
+	err = fileio.MoveNew(path, aside)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -210,7 +314,10 @@ func replaceOwn(rec record, f *fileio.Temp, path string, before func(string)) (b
 		return false, putBack(aside, path)
 	}
 
-	before(path)
+	err = before(path)
+	if err != nil {
+		return false, errors.Join(err, putBack(aside, path))
+	}
 
 	err = f.PlaceAt(path)
 
