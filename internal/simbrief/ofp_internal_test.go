@@ -71,6 +71,33 @@ const (
 	testATC         = `{"flight_rules":"I"}`
 )
 
+// A fix of a SID or STAR is one marked "1", also with spaces: one not
+// marked, as in an OFP without is_sid_star, or marked otherwise, is en
+// route.
+func TestDecodeOFPSIDStarMarks(t *testing.T) {
+	t.Parallel()
+
+	fix := func(ident, lat, mark string) string {
+		return `{"ident":"` + ident + `","type":"wpt","pos_lat":"` + lat +
+			`","pos_long":"7.0","via_airway":"PROC1"` + mark + `}`
+	}
+
+	p, err := decodeOFP(ofpWith(`[`+fix("AAAAA", "50.9", "")+`,`+
+		fix("BBBBB", "51.0", `,"is_sid_star":"0"`)+`,`+fix("CCCCC", "51.1", `,"is_sid_star":{}`)+
+		`,`+fix("DDDDD", "51.15", `,"is_sid_star":" 1 "`)+`,`+
+		fix("EEEEE", "51.2", `,"is_sid_star":"1"`)+`]`, testDestination, testGeneral, testATC))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "EDKB:Aerodrome > AAAAA:Unknown > BBBBB:Unknown > CCCCC:Unknown > " +
+		"DDDDD:Unknown > EDLN:Aerodrome"
+	if got := identsOf(p.Points); got != want ||
+		p.Procedures != (Procedures{STAR: "PROC1", Via: "CCCCC"}) {
+		t.Errorf("%s, %+v", got, p.Procedures)
+	}
+}
+
 func TestDecodeOFPCases(t *testing.T) {
 	t.Parallel()
 

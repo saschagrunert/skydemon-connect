@@ -143,13 +143,7 @@ func inDocuments(docs, path string) string {
 // folder, also in Windows' \\?\ form of a long path, as documentsName,
 // see inDocuments.
 func withoutDocuments(text, docs string) string {
-	if docs == "" {
-		return text
-	}
-
-	text = strings.ReplaceAll(text, `\\?\`+docs, documentsName)
-
-	return strings.ReplaceAll(text, docs, documentsName)
+	return withoutFolder(text, docs, documentsName)
 }
 
 // make makes and saves the profile of the sim's aircraft s: see

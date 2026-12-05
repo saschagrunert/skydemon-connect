@@ -6,11 +6,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -88,7 +93,9 @@ func testImport(t *testing.T, user string, latest func() (*simbrief.Plan, error)
 func testSimBriefPlan() *simbrief.Plan {
 	return &simbrief.Plan{
 		ID: "1", Origin: "EDDK", Destination: "EDLN", LevelFt: 3500, VFR: false,
-		Registration: "DEXXX",
+		Registration: "DEXXX", Procedures: simbrief.Procedures{SID: "NVO1A", Runway: "14L"},
+		FuelKg: 100, FuelKnown: true, Passengers: 1, PassengerKg: 80, CargoKg: 10,
+		PayloadKnown: true,
 		Points: []simbrief.Point{
 			{Ident: "EDDK", Lat: 50.865917, Lon: 7.142744, Type: "Aerodrome"},
 			{Ident: "NVO", Lat: 50.822667, Lon: 6.636528, Type: "RadioAid"},
@@ -98,6 +105,11 @@ func testSimBriefPlan() *simbrief.Plan {
 }
 
 var errTestOffline = errors.New("dial tcp: no route to host")
+
+// testNoAircraftText follows the saved text of testSimBriefPlan without
+// SkyDemon's aircraft of its registration: its SID, and no fuel and
+// payload.
+const testNoAircraftText = " SID NVO1A (runway 14L)." + noAircraftText
 
 // What the tray tells, in plain words: where the user's file goes,
 // SkyDemon's routes folder missing, SimBrief's refusals and a network
@@ -192,17 +204,25 @@ func TestSimBriefImport(t *testing.T) {
 
 	if err == nil {
 		err = os.WriteFile(filepath.Join(aircraft, "Diamond DA40D (D-EXXX).aircraft"),
-			[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" Type="DA40" />`), 0o600)
+			[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" Type="DA40" `+
+				`FuelType="MoDiesel" FuelMeasurementType="Volume"><LoadingPoints>`+
+				`<FuelLoadingPoint Name="Main Fuel Tank" Capacity="77" DefaultValue="74" />`+
+				`<LoadingPoint Name="Pilot" DefaultValue="80" />`+
+				`<LoadingPoint Name="Front Passenger" />`+
+				`<LoadingPoint Name="Baggage" DefaultValue="5" /></LoadingPoints></Aircraft>`), 0o600)
 	}
 
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	// Its SID named, its fuel and payload loaded, what doesn't fit told.
+	want := "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it in " +
+		"SkyDemon. SID NVO1A (runway 14L). Fuel: SimBrief's 100 kg as 119 L at 0.84 kg/L, of " +
+		"which 42 L don't fit in the tanks. Payload: SimBrief's 1 passenger of 80 kg, 10 kg of cargo." + servedText
+
 	text, isErr := s.now(t.Context())
-	if isErr ||
-		text != "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it in SkyDemon."+
-			servedText {
+	if isErr || text != want {
 		t.Fatalf("%q, %v; log %s", text, isErr, out.String())
 	}
 
@@ -220,7 +240,12 @@ func TestSimBriefImport(t *testing.T) {
 	}
 
 	if r := plans[0]; len(r.Points) != 3 || r.VFR || r.Aircraft.Type != "DA40" ||
-		r.AircraftFile == "" {
+		r.AircraftFile == "" || !slices.Equal(r.Loads, []route.Load{
+		{Name: "Main Fuel Tank", Fuel: true, Amount: 77},
+		{Name: "Pilot", Amount: 80},
+		{Name: "Front Passenger", Amount: 80},
+		{Name: "Baggage", Amount: 10},
+	}) {
 		t.Errorf("route %+v", r)
 	}
 
@@ -237,9 +262,7 @@ func TestSimBriefImport(t *testing.T) {
 	}
 
 	text, isErr = s.now(t.Context())
-	if isErr ||
-		text != "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder: open it in SkyDemon."+
-			servedText {
+	if isErr || text != want {
 		t.Errorf("again: %q, %v", text, isErr)
 	}
 }
@@ -267,7 +290,7 @@ func TestSimBriefImportUnrecorded(t *testing.T) {
 	for _, want := range []string{"SimBrief EDDK-EDLN.flightplan", "SimBrief EDDK-EDLN (2).flightplan"} {
 		text, isErr := s.now(t.Context())
 		if isErr || text != "Saved "+want+" to SkyDemon's Routes folder: open it in SkyDemon."+
-			servedText {
+			testNoAircraftText+servedText {
 			t.Errorf("%q, %v, want %s", text, isErr, want)
 		}
 	}
@@ -349,7 +372,7 @@ func TestSimBriefImportStart(t *testing.T) {
 		s.served = served
 		s.start(report)
 
-		want := fmt.Sprintf(savedText, "SimBrief EDDK-EDLN.flightplan")
+		want := fmt.Sprintf(savedText, "SimBrief EDDK-EDLN.flightplan") + testNoAircraftText
 		if served {
 			want += servedText
 		}
@@ -412,5 +435,242 @@ func TestSimBriefImportBlocked(t *testing.T) {
 	if !isErr || !strings.HasPrefix(text, "Couldn't save the plan to SkyDemon's Routes folder: ") ||
 		!strings.HasSuffix(text, "."+blockedHint) {
 		t.Errorf("%q", text)
+	}
+}
+
+// The EFB app's import saves as the tray's does, and says the same, as
+// its answer; why not is the error, as the tray says it.
+func TestSimBriefImportForEFB(t *testing.T) {
+	t.Parallel()
+
+	s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		return testSimBriefPlan(), nil
+	})
+
+	docs, _ := s.docs()
+
+	text, err := s.forEFB(t.Context())
+	if err == nil || text != "" ||
+		!strings.HasPrefix(err.Error(), "SkyDemon's Routes folder isn't there: ") ||
+		!strings.Contains(err.Error(), filepath.Join(documentsName, "SkyDemon", "Routes")) ||
+		strings.Contains(err.Error(), docs) {
+		t.Errorf("no folder: %q, %v", text, err)
+	}
+
+	err = os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text, err = s.forEFB(t.Context())
+	if err != nil || text != fmt.Sprintf(savedText, "SimBrief EDDK-EDLN.flightplan")+
+		testNoAircraftText+servedText {
+		t.Errorf("saved: %q, %v", text, err)
+	}
+
+	if strings.Count(out.String(), "simbrief: the EFB app asked for the latest plan") != 2 ||
+		strings.Contains(out.String(), testSimBriefName) {
+		t.Errorf("log %s", out.String())
+	}
+
+	// Without a user, the tray's text, which sends the pilot to its
+	// Settings.
+	err = os.Remove(filepath.Join(s.appDir, simbriefUserFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = s.forEFB(t.Context())
+	if err == nil || err.Error() !=
+		"No SimBrief user set up: choose Settings → SimBrief user… in the tray menu." {
+		t.Errorf("no user: %v", err)
+	}
+}
+
+// The EFB app is told no path that holds the Windows user name: the
+// Documents folder, SkyDemonConnect's own and the profile, also as long
+// paths, are named as Windows' variables name them.
+func TestSimBriefImportEFBText(t *testing.T) {
+	t.Parallel()
+
+	s, _, _ := testImport(t, testSimBriefName, nil)
+	home := filepath.Dir(s.appDir)
+	docs, _ := s.docs()
+	s.home = func() (string, error) { return home, nil }
+
+	for _, tc := range []struct{ in, want string }{
+		{"open " + filepath.Join(docs, "SkyDemon", "Routes", "x"), "open " +
+			filepath.Join(documentsName, "SkyDemon", "Routes", "x")},
+		{`\\?\` + docs + ": denied", documentsName + ": denied"},
+		{"read " + filepath.Join(s.appDir, simbriefUserFile), "read " +
+			filepath.Join(localAppName, simbriefUserFile)},
+		{`\\?\` + s.appDir, localAppName},
+		// Typed in another case, as Windows takes it.
+		{"open " + strings.ToUpper(docs) + "x", "open " + documentsName + "x"},
+		{"stat " + filepath.Join(home, "Desktop"), "stat " + filepath.Join(profileName, "Desktop")},
+		{`\\?\` + home, profileName},
+		{"no path", "no path"},
+	} {
+		if got := s.efbText(tc.in); got != tc.want {
+			t.Errorf("%q: %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	// Without the folders known, the text as it is.
+	s.appDir = ""
+	s.docs = func() (string, error) { return "", errNoAppDir }
+	s.home = s.docs
+
+	if got := s.efbText("open " + docs); got != "open "+docs {
+		t.Errorf("unknown folders: %q", got)
+	}
+}
+
+// One import runs at a time, the tray's or the EFB app's: either asked
+// for meanwhile is told so. Once closed, the EFB app's imports nothing,
+// and close waits for the one running, which it ends.
+func TestSimBriefImportEFBOnce(t *testing.T) {
+	t.Parallel()
+
+	started := make(chan struct{}, 1)
+
+	var returned atomic.Bool
+
+	s, _, _ := testImport(t, testSimBriefName, nil)
+	s.routes = func() (string, error) { return s.appDir, nil }
+	s.latest = func(ctx context.Context, _ simbrief.User) (*simbrief.Plan, error) {
+		returned.Store(false)
+
+		started <- struct{}{}
+
+		<-ctx.Done()
+		// Ending takes a moment: close waits for it.
+		time.Sleep(50 * time.Millisecond)
+		returned.Store(true)
+
+		return nil, ctx.Err()
+	}
+
+	told := make(chan string, 2)
+	report := func(text string, _ bool) { told <- text }
+
+	// The tray's runs: the EFB app's is refused.
+	s.start(report)
+	<-started
+
+	_, err := s.forEFB(t.Context())
+	if !errors.Is(err, routeserver.ErrImporting) {
+		t.Errorf("during the tray's: %v", err)
+	}
+
+	s.mu.Lock()
+	s.cancel()
+	s.mu.Unlock()
+
+	if text := <-told; !strings.Contains(text, "context canceled") {
+		t.Errorf("tray: %q", text)
+	}
+
+	s.work.work.Wait()
+
+	// The EFB app's runs: the tray is told one runs, and close ends it,
+	// returning once it returned.
+	ended := make(chan error, 1)
+
+	go func() {
+		_, err := s.forEFB(t.Context())
+		ended <- err
+	}()
+
+	<-started
+	s.start(report)
+
+	if text := <-told; text != importingText {
+		t.Errorf("tray during the EFB app's: %q", text)
+	}
+
+	s.close()
+
+	if !returned.Load() {
+		t.Error("close returned before the EFB app's import")
+	}
+
+	err = <-ended
+	if err == nil || !strings.Contains(err.Error(), "context canceled") {
+		t.Errorf("ended: %v", err)
+	}
+
+	_, err = s.forEFB(t.Context())
+	if !errors.Is(err, routeserver.ErrStopping) {
+		t.Errorf("closed: %v", err)
+	}
+
+	// Closing, before close waits for the work: none starts, as close
+	// wouldn't end it.
+	s, _, _ = testImport(t, testSimBriefName, nil)
+	s.latest = func(context.Context, simbrief.User) (*simbrief.Plan, error) {
+		t.Error("imported while closing")
+
+		return nil, errTestOffline
+	}
+	s.closed = true
+
+	_, err = s.forEFB(t.Context())
+	if !errors.Is(err, routeserver.ErrStopping) {
+		t.Errorf("closing: %v", err)
+	}
+}
+
+// An import that panics, which net/http recovers from, doesn't keep the
+// next one from running, nor close from returning.
+func TestSimBriefImportEFBPanics(t *testing.T) {
+	t.Parallel()
+
+	panicked := false
+
+	s, routes, _ := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		if !panicked {
+			panicked = true
+
+			panic("latest")
+		}
+
+		return testSimBriefPlan(), nil
+	})
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	func() {
+		defer func() { _ = recover() }()
+
+		_, _ = s.forEFB(t.Context())
+	}()
+
+	_, err = s.forEFB(t.Context())
+	if !panicked || err != nil {
+		t.Errorf("after a panic: %v", err)
+	}
+
+	s.close()
+}
+
+// Once closed, runNow runs nothing; before, close waits for what it runs.
+func TestBackgroundRunNow(t *testing.T) {
+	t.Parallel()
+
+	var b background
+
+	ran := false
+	if !b.runNow(func() { ran = true }) || !ran {
+		t.Error("not run")
+	}
+
+	b.close()
+
+	if b.runNow(func() { t.Error("run once closed") }) {
+		t.Error("ran once closed")
 	}
 }

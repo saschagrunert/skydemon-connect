@@ -27,15 +27,18 @@ const (
 )
 
 // FlightPlan is p as SkyDemon's .flightplan, for
-// aircraft a, nil for none, from p's first point at its cruise altitude,
-// a flight level or not, each leg at it too. See flightplan.Format for
-// what of it is CONFIRMED to open in SkyDemon.
-func FlightPlan(p *Plan, a *route.Aircraft) []byte {
+// aircraft a, nil for none, with loads as its weight and balance, see
+// Loads, nil for none, from p's first point at its cruise altitude,
+// a flight level or not, each leg at it too, an IFR plan as SkyDemon's
+// IFR+VFR. See flightplan.Format for what of it is CONFIRMED to open in
+// SkyDemon.
+func FlightPlan(p *Plan, a *route.Aircraft, loads []route.Load) []byte {
 	r := flightplan.Route{
 		Points:           make([]flightplan.Point, 0, len(p.Points)),
 		LevelFt:          p.LevelFt,
 		FlightLevel:      p.FlightLevel,
 		VFR:              p.VFR,
+		Loads:            loads,
 		AircraftReferred: a != nil,
 	}
 
@@ -73,28 +76,34 @@ func fileBase(p *Plan) string {
 	return namePrefix + origin + "-" + destination
 }
 
-// Save writes p, for aircraft a, nil for none, as a .flightplan into
+// Save writes p, for aircraft a, nil for none, with loads, nil for none,
+// as a .flightplan into
 // SkyDemon's routes folder dir, and returns the file's name: fileBase's,
 // else, while that holds a file the record at recordPath doesn't have as
 // written here, as it is now, with " (2)", " (3)" and so on. Without a
 // record, "", nothing is replaced. The file written goes into the
 // record; that failing is ErrNotRecorded, with the file's name: the file
 // is saved. A file made meanwhile by another program is left alone too.
-func Save(dir string, p *Plan, a *route.Aircraft, recordPath string) (string, error) {
-	return save(dir, p, a, recordPath, func(string) {})
-}
-
-// save is Save, calling before as path is about to be changed, after it
-// was looked at, see writeAs: a test's, to make or change it meanwhile.
-func save(
+func Save(
 	dir string,
 	p *Plan,
 	a *route.Aircraft,
+	loads []route.Load,
+	recordPath string,
+) (string, error) {
+	return save(dir, FlightPlan(p, a, loads), fileBase(p), recordPath, func(string) {})
+}
+
+// save is Save of the file's data, named base and so on, calling before
+// as path is about to be changed, after it was looked at, see writeAs: a
+// test's, to make or change it meanwhile.
+func save(
+	dir string,
+	data []byte,
+	base string,
 	recordPath string,
 	before func(path string),
 ) (string, error) {
-	data := FlightPlan(p, a)
-	base := fileBase(p)
 	rec := readRecord(recordPath)
 
 	// Written once, for each name tried, before any file is moved aside,
@@ -231,19 +240,19 @@ func putBack(aside, path string) error {
 }
 
 // Match is the aircraft in SkyDemon's folder of aircraft dir of the
-// registration, whatever its dashes and case, e.g. DEXXX for D-EXXX: the
-// first by its file's name. ok is false without, also for no
-// registration or without the folder; the error tells of the files that
-// couldn't be read.
-func Match(dir fs.FS, registration string) (route.Aircraft, bool, error) {
+// registration, whatever its dashes and case, e.g. DEXXX for D-EXXX, with
+// how it is loaded: the first by its file's name. ok is false without,
+// also for no registration or without the folder; the error tells of the
+// files that couldn't be read.
+func Match(dir fs.FS, registration string) (flightplan.Aircraft, bool, error) {
 	want := plainRegistration(registration)
 	if want == "" {
-		return route.Aircraft{}, false, nil
+		return flightplan.Aircraft{}, false, nil
 	}
 
 	all, err := flightplan.AircraftIn(dir)
 	if len(all) == 0 && errors.Is(err, fs.ErrNotExist) {
-		return route.Aircraft{}, false, nil
+		return flightplan.Aircraft{}, false, nil
 	}
 
 	for _, a := range all {
@@ -252,7 +261,7 @@ func Match(dir fs.FS, registration string) (route.Aircraft, bool, error) {
 		}
 	}
 
-	return route.Aircraft{}, false, err
+	return flightplan.Aircraft{}, false, err
 }
 
 // plainRegistration is r without dashes and spaces, in capitals.

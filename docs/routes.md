@@ -16,8 +16,9 @@ SkyDemon route. How its points get names is in
   [the G3X Touch](#the-g3x-touch),
   [how points are matched and named](#how-points-are-matched-and-named),
   [altitudes](#altitudes), [the TDS GTNXi](#tds-gtnxi)
-- [The EFB app](#the-efb-app), its [fuel and payload](#fuel-and-payload)
-  and [Create SkyDemon aircraft](#create-skydemon-aircraft)
+- [The EFB app](#the-efb-app), its [fuel and payload](#fuel-and-payload),
+  [Create SkyDemon aircraft](#create-skydemon-aircraft) and
+  [Import latest SimBrief plan](#importing-from-simbrief)
 - [Other avionics](#other-avionics), through the EFB app
 - [Flight plans for MSFS](#flight-plans-for-msfs),
   [filing on VATSIM](#filing-on-vatsim),
@@ -722,7 +723,12 @@ answers again; one or two, e.g. as the sim stalled, change nothing. It
 also says why it has no route, if SkyDemonConnect says, e.g. that
 SkyDemon routes are off. Just after a flight has started, until
 SkyDemonConnect's first answer about 15 seconds later, it says "Flight
-started: asking SkyDemonConnect for the route". What each text means,
+started: asking SkyDemonConnect for the route".
+
+Its last card, **Import latest SimBrief plan**, imports your latest
+SimBrief plan as the tray menu's item does, see
+[Importing from SimBrief](#importing-from-simbrief), and shows the route
+saved right away. What each text means,
 and what to do, is in
 [What the MFD and the EFB app say](#what-the-mfd-and-the-efb-app-say).
 
@@ -1163,19 +1169,28 @@ seconds doesn't open the same page again, as for VATSIM's form.
 
 ## Importing from SimBrief
 
-**Import latest SimBrief plan** in the tray menu is the other way round:
-it fetches the flight plan you last generated in SimBrief and saves it as
-a SkyDemon route, for a flight planned in SimBrief, e.g. IFR, to fly with
-SkyDemon.
+**Import latest SimBrief plan** in the tray menu, or in the EFB app, is
+the other way round: it fetches the flight plan you last generated in
+SimBrief and saves it as a SkyDemon route, for a flight planned in
+SimBrief, e.g. IFR, to fly with SkyDemon.
 
 1. Once: choose **Settings → SimBrief user…** in the tray menu and type
    your SimBrief username, or your numeric SimBrief pilot ID. The EFB
    app's [Create SkyDemon aircraft](#create-skydemon-aircraft) uses it
    too, for the aircraft's equipment.
-2. Click **Import latest SimBrief plan**. A box says which file it
-   saved, and, with SkyDemon routes on, that it is now the route the
-   avionics and the EFB app get.
+2. Click **Import latest SimBrief plan** in the tray menu, or tap it in
+   the EFB app's last card. A box, or the card, says which file it saved,
+   the SID and STAR it left out, how the fuel and payload went in, and,
+   with SkyDemon routes on, that it is now the route the avionics and the
+   EFB app get; the EFB app shows it at once.
 3. Open it in SkyDemon, from its Routes folder.
+
+The EFB app's import is the tray's: one runs at a time, either asked
+for meanwhile says that your latest plan is being imported, and the card
+says the same texts as the box. It needs SkyDemon routes on: with them
+off, the card says so, and the tray's still works. Any MSFS package can
+ask as the EFB app does, so SkyDemonConnect takes one request every 5
+seconds and 20 an hour at most.
 
 The user applies at once. SkyDemonConnect saves it alone in
 `%LOCALAPPDATA%\SkyDemonConnect\simbrief-user.txt`, which you may also
@@ -1183,12 +1198,15 @@ write yourself, e.g. with Notepad, the user on its first line that isn't
 blank. There is no option for it, as for the openAIP key. Nothing else is
 needed: SimBrief's fetcher is public and takes no key.
 
-Each click asks SimBrief, at `www.simbrief.com`, for your latest plan:
-the username or pilot ID goes to SimBrief, the plan comes back. Nothing
-else is sent, and nothing is sent without a click, here or on the EFB
-app's [Create SkyDemon aircraft](#create-skydemon-aircraft), which takes
-the plan's equipment. The log says that it
-asked for your SimBrief user's plan, not the username.
+Each click or tap asks SimBrief, at `www.simbrief.com`, for your latest
+plan: the username or pilot ID goes to SimBrief, the plan comes back.
+Nothing else is sent, and nothing is sent without a click or a tap, here
+or on the EFB app's [Create SkyDemon aircraft](#create-skydemon-aircraft),
+which takes the plan's equipment. The log says that it asked for your
+SimBrief user's plan, not the username. The EFB app is told no folder by
+a path that holds your Windows user name: Documents is `Documents`, and
+SkyDemonConnect's own folder and your profile are named as
+`%LOCALAPPDATA%\SkyDemonConnect` and `%USERPROFILE%`.
 
 The plan goes into SkyDemon's Routes folder, `SkyDemon\Routes` in your
 Documents folder or the one `-routes` names, also with `-no-route`, as
@@ -1199,25 +1217,73 @@ notes the last 20 files it wrote, with a checksum of each, in
 `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`, and replaces
 only one of those, unchanged since. Any other file of that name, e.g.
 one saved in SkyDemon since, is never replaced: the plan then goes into
-`SimBrief EDDK-EDLN (2).flightplan`, and so on. A box says which file it
-was, or why there is none: no SimBrief user set up in **Settings →
-SimBrief user…**, SimBrief not knowing the user (check it there) or
-having no plan for it, no connection to SimBrief, or no Routes folder
-(save a route in SkyDemon once).
+`SimBrief EDDK-EDLN (2).flightplan`, and so on. A box, or the EFB app's
+card, says which file it was, or why there is none: no SimBrief user set
+up in **Settings → SimBrief user…**, SimBrief not knowing the user
+(check it there) or having no plan for it, no connection to SimBrief, or
+no Routes folder (save a route in SkyDemon once).
 
 The route holds:
 
 - the departure, SimBrief's navlog's points and the destination, without
   the top of climb and of descent, as SkyDemon's aerodromes, radio aids,
-  e.g. VORs, and other points, by their positions;
+  e.g. VORs, and other points, by their positions. Of an IFR plan, the
+  SID's points are left out but its last, where the route goes on, and
+  the STAR's but its first, as SkyDemon plans no procedures: the box says
+  which they were, e.g. `SID LAVAA5 (runway 10R), STAR HELNS5 via SEA`,
+  the runway SimBrief planned and the point the STAR is joined at, as far
+  as the plan tells them, also of a SID straight into a STAR. A VFR plan
+  keeps every point;
 - SimBrief's cruise altitude for every leg, as the route's level: a
   flight level at or above the departure's transition altitude, as
   SimBrief gives it, or without one from 18,000 ft, else in feet;
-- the rules, IFR unless SimBrief's plan is VFR;
+- the rules: an IFR plan as SkyDemon's IFR+VFR, so that SkyDemon keeps
+  its VFR charts, and VFR as VFR. SkyDemonConnect itself takes IFR+VFR as
+  IFR, for VATSIM's form, SimBrief's page and MSFS's flight plan, as
+  SkyDemon's own routes of those rules;
 - the aircraft of SkyDemon's `Aircraft` folder with the registration of
   SimBrief's airframe, whatever its dashes, else none: SimBrief's
   default airframes have registrations of their own, e.g. N040SB, so pick
-  your aircraft in SkyDemon then.
+  your aircraft in SkyDemon then;
+- with that aircraft, SimBrief's fuel and payload as the route's weight
+  and balance, which the EFB app's Load then puts into the aircraft, see
+  [Fuel and payload](#fuel-and-payload).
+
+The fuel and payload go in as follows, each loading point of the
+aircraft in its order, and the box says what went in and what didn't:
+
+- SimBrief's block fuel goes into the tanks, by the words of their names
+  as Load tells them apart, e.g. `Main Tanks`, `L_Main` or `Main1` as
+  mains: the mains first, then the centre, the auxiliary, the tip and the
+  external tanks, then the others, the tanks of a kind by their usable
+  fuel, each filled up to it, its capacity less its unusable fuel, as
+  SkyDemon loads it. It is in litres at the usual density of the
+  aircraft's fuel, e.g. 0.84 kg per litre for a diesel, which the box
+  names, e.g. `SimBrief's 100 kg as 119 L at 0.84 kg/L`, or in kg for an
+  aircraft whose fuel is by mass, and the first tank's fuel is the
+  route's planned fuel, as SkyDemon saves it. What doesn't fit is told,
+  not loaded; for a fuel of no known density none is.
+- Each of SimBrief's passengers, at SimBrief's weight, takes a seat, a
+  front one or the co-pilot's first, then in the aircraft's order, never
+  the pilot's: SimBrief counts the crew in the empty weight, so the
+  pilot's seat keeps SkyDemon's default, as do loading points of no kind,
+  e.g. an avionics bay. The seats are told apart by their names as the
+  EFB app's Load tells them: the pilot's is one named so, e.g. `Pilot` or
+  `Pilot (Right Front)`, else a front row the pilot sits in, e.g. `Front
+seats` or `Pilot and co-pilot`, which passengers then add to, else the
+  first row's left seat, e.g. `Row 1 Left`. Without one, the first front
+  seat, else the first seat, e.g. `Left Seat`, keeps its weight as the
+  pilot's, and the box says so. A pilot's seat that holds nothing, e.g.
+  of an aircraft made by Create SkyDemon aircraft of an empty sim, is
+  told too: set your weight in SkyDemon. Seats left are empty; passengers without
+  a seat are told.
+- SimBrief's cargo, its bags and freight, goes into the first baggage
+  point, other baggage points empty; without one, it is told.
+
+Without SimBrief's fuel, or its payload, those keep SkyDemon's defaults,
+and the box says so: nothing is made up. So they do where SimBrief's
+payload isn't its passengers and cargo, as a check that they were read
+right.
 
 The route saved is then the newest one, so SkyDemonConnect hands it to the
 route plugin, the EFB app and the GTN like any route saved in SkyDemon. If
@@ -1272,9 +1338,10 @@ and it no longer installs or updates the plugin. A plugin already
 installed stays: the MFD and the EFB app then say "SkyDemon routes are
 off: tick them in its tray's Settings", rather than that
 SkyDemonConnect isn't answering, and the EFB app's Create SkyDemon
-aircraft, File on VATSIM and Plan in SimBrief say that the routes are
-off. The [import from SimBrief](#importing-from-simbrief) still works,
-into SkyDemon's Routes folder. To remove the plugin, turn the routes
+aircraft, File on VATSIM, Plan in SimBrief and Import latest SimBrief
+plan say that the routes are off. The tray's
+[import from SimBrief](#importing-from-simbrief) still works, into
+SkyDemon's Routes folder. To remove the plugin, turn the routes
 off, quit SkyDemonConnect, and delete the `skydemon-connect-plugin`
 folder from the Community folder while MSFS is closed; with the routes
 on, it installs the plugin again.
@@ -1317,3 +1384,5 @@ the EFB app shows its own on its page.
 | `Handed to the avionics at 14:05Z` (EFB)                                                                                                               | check the flight plan: MSFS took the route for the avionics, which load it if they take routes from the EFB                                                                                                                                                                                                                                              |
 | `Not sent (…)` (EFB)                                                                                                                                   | the reason in brackets says why; tap **Send again** once it is fixed                                                                                                                                                                                                                                                                                     |
 | `Not created (…)`, `Not loaded (…)` (EFB)                                                                                                              | the reason in brackets says why, e.g. `the aircraft can't be read`; SkyDemonConnect's side is in **Open log**                                                                                                                                                                                                                                            |
+| `Importing your latest SimBrief plan on the PC…` (EFB)                                                                                                 | nothing: SimBrief is asked and the route saved, within a minute; the card then says what the tray's box would, see [Importing from SimBrief](#importing-from-simbrief)                                                                                                                                                                                   |
+| `Not imported (…)` (EFB)                                                                                                                               | the reason in brackets says why, e.g. `SkyDemonConnect didn't answer`; SkyDemonConnect's own reasons, e.g. that no SimBrief user is set up, are the tray's, without brackets                                                                                                                                                                             |

@@ -1,0 +1,182 @@
+{
+  "fetch": {
+    "userid": "123456",
+    "static_id": {},
+    "status": "Success",
+    "time": "0.001"
+  },
+  "params": {
+    "request_id": "100002",
+    "time_generated": "1795000000",
+    "airac": "2612",
+    "units": "lbs"
+  },
+  "general": {
+    "initial_altitude": "33000",
+    "route": "ALPHA2 BRAVO J1 DELTA DELTA3",
+    "flight_number": "2"
+  },
+  "origin": {
+    "icao_code": "KAAA",
+    "name": "TEST ORIGIN",
+    "pos_lat": "47.000000",
+    "pos_long": "-122.000000",
+    "plan_rwy": "16R",
+    "trans_alt": "18000"
+  },
+  "destination": {
+    "icao_code": "KBBB",
+    "name": "TEST DESTINATION",
+    "pos_lat": "45.000000",
+    "pos_long": "-118.000000",
+    "plan_rwy": "21"
+  },
+  "alternate": {
+    "icao_code": "KCCC"
+  },
+  "navlog": {
+    "fix": [
+      {
+        "ident": "ALPHA",
+        "name": "ALPHA",
+        "type": "wpt",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "46.900000",
+        "pos_long": "-121.800000",
+        "stage": "CRZ",
+        "via_airway": "ALPHA2",
+        "is_sid_star": "1",
+        "altitude_feet": "8000"
+      },
+      {
+        "ident": "BRAVO",
+        "name": "BRAVO",
+        "type": "wpt",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "46.800000",
+        "pos_long": "-121.500000",
+        "stage": "CRZ",
+        "via_airway": "ALPHA2",
+        "is_sid_star": "1",
+        "altitude_feet": "15000"
+      },
+      {
+        "ident": "TOC",
+        "name": "TOP OF CLIMB",
+        "type": "ltlg",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "46.700000",
+        "pos_long": "-121.200000",
+        "stage": "CRZ",
+        "via_airway": "J1",
+        "is_sid_star": "0",
+        "altitude_feet": "33000"
+      },
+      {
+        "ident": "CHRLY",
+        "name": "CHRLY",
+        "type": "vor",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "46.400000",
+        "pos_long": "-120.600000",
+        "stage": "CRZ",
+        "via_airway": "J1",
+        "is_sid_star": "0",
+        "altitude_feet": "33000"
+      },
+      {
+        "ident": "DELTA",
+        "name": "DELTA",
+        "type": "wpt",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "45.900000",
+        "pos_long": "-119.600000",
+        "stage": "CRZ",
+        "via_airway": "J1",
+        "is_sid_star": "0",
+        "altitude_feet": "33000"
+      },
+      {
+        "ident": "TOD",
+        "name": "TOP OF DESCENT",
+        "type": "ltlg",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "45.700000",
+        "pos_long": "-119.200000",
+        "stage": "CRZ",
+        "via_airway": "DELTA3",
+        "is_sid_star": "0",
+        "altitude_feet": "33000"
+      },
+      {
+        "ident": "ECHOO",
+        "name": "ECHOO",
+        "type": "wpt",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "45.500000",
+        "pos_long": "-118.900000",
+        "stage": "CRZ",
+        "via_airway": "DELTA3",
+        "is_sid_star": "1",
+        "altitude_feet": "12000"
+      },
+      {
+        "ident": "FOXXY",
+        "name": "FOXXY",
+        "type": "wpt",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "45.200000",
+        "pos_long": "-118.400000",
+        "stage": "CRZ",
+        "via_airway": "DELTA3",
+        "is_sid_star": "1",
+        "altitude_feet": "6000"
+      },
+      {
+        "ident": "KBBB",
+        "name": "KBBB",
+        "type": "apt",
+        "icao_region": {},
+        "frequency": {},
+        "pos_lat": "45.000000",
+        "pos_long": "-118.000000",
+        "stage": "CRZ",
+        "via_airway": "DELTA3",
+        "is_sid_star": "0",
+        "altitude_feet": "1500"
+      }
+    ]
+  },
+  "atc": {
+    "flight_rules": "I",
+    "callsign": "N123AB"
+  },
+  "aircraft": {
+    "icao_code": "BE36",
+    "reg": "N123AB",
+    "name": "TEST BONANZA"
+  },
+  "fuel": {
+    "taxi": "20",
+    "plan_takeoff": "480",
+    "plan_ramp": "500",
+    "plan_landing": "220"
+  },
+  "weights": {
+    "oew": "2400",
+    "pax_count": "3",
+    "pax_weight": "190",
+    "bag_count": "3",
+    "bag_weight": "20",
+    "cargo": "60",
+    "payload": "630"
+  }
+}

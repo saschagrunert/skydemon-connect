@@ -10,6 +10,10 @@
   // A POST there, with the header and the sim's aircraft as JSON, makes a
   // SkyDemon aircraft of it on the PC.
   const AIRCRAFT_URL = "http://127.0.0.1:49080/aircraft";
+  // A POST there, with the header and without a body, imports the
+  // pilot's latest SimBrief plan into SkyDemon's routes on the PC, as the
+  // tray's Import latest SimBrief plan does.
+  const IMPORT_URL = "http://127.0.0.1:49080/simbrief-import";
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, rather than that it was opened a moment ago.
   const BEING_OPENED = "being opened";
@@ -45,6 +49,10 @@
   // aircraft once in as long.
   const AIRCRAFT_MS = 60000;
   const CREATE_AGAIN_MS = 5000;
+  // How long importing the latest SimBrief plan may take: SkyDemonConnect
+  // asks SimBrief and saves the route, within routeserver.ImportWait,
+  // which this is longer than, as contract_internal_test.go checks.
+  const IMPORT_MS = 90000;
   // A route whose facilities the sim didn't all find, as a search failed,
   // is looked up again after this, not with every answer, and after twice
   // as long with each failure again, up to LOOKUP_RETRY_MAX_MS.

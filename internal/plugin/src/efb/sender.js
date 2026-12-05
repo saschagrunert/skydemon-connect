@@ -43,6 +43,10 @@
       this.creator = new AircraftCreator();
       this.createStatus = this.creator.status;
       this.created = this.creator.result;
+      // importer imports the latest SimBrief plan on the PC, and says how
+      // it went in importStatus; the route saved is asked for at once.
+      this.importer = new SimBriefImporter(() => this.pollNow());
+      this.importStatus = this.importer.status;
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -88,6 +92,12 @@
       // what the page says once it is down, null while it answers.
       this.failures = 0;
       this.failing = null;
+      // pollTimer is the next poll's timer, null without; polling while a
+      // poll asks, and pollAgain when pollNow asked meanwhile.
+      /** @type {ReturnType<typeof setTimeout> | null} */
+      this.pollTimer = null;
+      this.polling = false;
+      this.pollAgain = false;
       // settleUntil: after SkyDemonConnect was back, a route plugin that
       // was down too asks again only RETRY_MS after its last request
       // failed, which may have taken FETCH_MS, and POLL_MS more to be

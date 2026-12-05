@@ -415,3 +415,20 @@ func TestSimBriefDate(t *testing.T) {
 		}
 	}
 }
+
+// A route of SkyDemon's IFR+VFR rules, Mixed, as the SimBrief import
+// saves an IFR plan, is IFR for both forms, as Ifr is; Vfr is VFR.
+func TestMixedRulesAreIFR(t *testing.T) {
+	t.Parallel()
+
+	for rules, want := range map[string]string{"Mixed": "i", "Ifr": "i", "Vfr": "v"} {
+		r := parse(t, `<AircraftReference Registration="D-EXXX" />`,
+			`<PrimaryRoute Start="N450000.00 E0110000.00" Level="5000" Rules="`+rules+`">`+
+				`<RhumbLineRoute To="N460000.00 E0110000.00" /></PrimaryRoute>`)
+		p := newPlan(t, &r, nil, now())
+
+		if q := simbrief(t, &p); q.Get("flightrules") != want || p.VFR != (want == "v") {
+			t.Errorf("%s: SimBrief's %q, VATSIM's VFR %v", rules, q.Get("flightrules"), p.VFR)
+		}
+	}
+}

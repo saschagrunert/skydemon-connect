@@ -5,6 +5,8 @@ import (
 	"encoding/xml"
 	"strconv"
 	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // declaration starts SkyDemon's files.
@@ -15,6 +17,16 @@ const declaration = `<?xml version="1.0" encoding="utf-8"?>` + "\n"
 // great-circle route from an aerodrome, its legs RhumbLineRoute with
 // LevelChange="B", ReferencedAirfields at its end, Rules="Ifr", the level
 // in feet, no AircraftReference and no CruiseProfile. CONFIRMED as
+// SkyDemon writes it, of a pilot's route of its IFR+VFR rules, which
+// keeps its VFR charts: Rules="Mixed" on the PrimaryRoute, which
+// ParseRoutes reads as IFR, as any but Vfr; testdata has a made-up one.
+// CONFIRMED as SkyDemon writes them, see testdata: the weight and
+// balance, a LoadingPoint of each of the aircraft's, in its order, after
+// the legs, the Weight in kg, of a tank in litres, or kg by mass, to two
+// decimals, and PlannedFuel on the route, to six, the fuel of the first
+// FuelLoadingPoint alone, not of all tanks, as in a pilot's route of
+// main tanks and tip tanks, each of a different amount; not yet tried in
+// SkyDemon as written here. CONFIRMED as
 // SkyDemon writes it: an aircraft's AircraftReference, Name then
 // Registration, the first element of DivelementsFlightPlanner, before
 // PrimaryRoute; not yet tried in SkyDemon with an aircraft found there.
@@ -26,22 +38,24 @@ const (
 	courseType  = "GreatCircle"
 	levelChange = "B"
 	levelRoute  = "MSL"
-	rulesIFR    = "Ifr"
+	rulesMixed  = "Mixed"
 	rulesVFR    = "Vfr"
 )
 
 // Format is r as SkyDemon's .flightplan, as SkyDemon writes one: from
-// r's first point at r's level, each leg at its point's level, IFR or
-// VFR, with a reference to r's aircraft if r only refers to it,
-// AircraftReferred:
+// r's first point at r's level, each leg at its point's level, IFR+VFR
+// or VFR, with a reference to r's aircraft if r only refers to it,
+// AircraftReferred, and r's Loads as its weight and balance, if any:
 //
-//	<PrimaryRoute CourseType="GreatCircle" Start="N505157.30 E0070833.90" StartType="Aerodrome" Level="FL75" Rules="Ifr">
+//	<PrimaryRoute CourseType="GreatCircle" Start="N505157.30 E0070833.90" StartType="Aerodrome"
+//	    Level="FL75" Rules="Mixed">
 //	  <RhumbLineRoute To="N504921.60 E0063811.50" ToType="RadioAid" Level="MSL" LevelChange="B" />
 //	  <RhumbLineRoute To="N503338.00 E0071029.00" ToType="Unknown" Level="4500" LevelChange="B" />
 //
 // Levels are in feet, or flight levels with FlightLevel, reached by each
 // leg's start; a leg at r's level, or at none, is at the route's, "MSL".
-// LevelAtEnd isn't written, nor anything else of r. ParseRoutes reads it back.
+// LevelAtEnd isn't written, nor anything else of r. ParseRoutes reads it
+// back, as IFR for IFR+VFR.
 func Format(r *Route) []byte {
 	var b bytes.Buffer
 
@@ -52,7 +66,7 @@ func Format(r *Route) []byte {
 			attr(r.Aircraft.Registration) + `" />` + "\n")
 	}
 
-	rules := rulesIFR
+	rules := rulesMixed
 	if r.VFR {
 		rules = rulesVFR
 	}
@@ -61,7 +75,8 @@ func Format(r *Route) []byte {
 		start := r.Points[0]
 		b.WriteString(`  <PrimaryRoute CourseType="` + courseType + `" Start="` +
 			Position(start.Lat, start.Lon) + `" StartType="` + attr(start.Type) + `" Level="` +
-			levelAttr(r.LevelFt, r.FlightLevel) + `" Rules="` + rules + `">` + "\n")
+			levelAttr(r.LevelFt, r.FlightLevel) + `" Rules="` + rules + `"` +
+			plannedFuel(r.Loads) + ">\n")
 
 		for _, pt := range r.Points[1:] {
 			level := levelRoute
@@ -74,12 +89,51 @@ func Format(r *Route) []byte {
 				"\n")
 		}
 
+		writeLoads(&b, r.Loads)
 		b.WriteString("    <ReferencedAirfields />\n  </PrimaryRoute>\n")
 	}
 
 	b.WriteString("</DivelementsFlightPlanner>\n")
 
 	return b.Bytes()
+}
+
+// plannedFuel is the PlannedFuel attribute of a route of loads, with its
+// space before, the first tank's fuel, as SkyDemon writes it, of none
+// 0: "" without loads.
+func plannedFuel(loads []route.Load) string {
+	if len(loads) == 0 {
+		return ""
+	}
+
+	fuel := 0.0
+
+	for _, l := range loads {
+		if l.Fuel {
+			fuel = l.Amount
+
+			break
+		}
+	}
+
+	return ` PlannedFuel="` + strconv.FormatFloat(fuel, 'f', 6, 64) + `"`
+}
+
+// writeLoads writes loads, in their order, as a route's WeightBalance:
+// nothing without.
+func writeLoads(b *bytes.Buffer, loads []route.Load) {
+	if len(loads) == 0 {
+		return
+	}
+
+	b.WriteString("    <WeightBalance>\n")
+
+	for _, l := range loads {
+		b.WriteString(`      <LoadingPoint Name="` + attr(l.Name) + `" Weight="` +
+			strconv.FormatFloat(l.Amount, 'f', 2, 64) + `" />` + "\n")
+	}
+
+	b.WriteString("    </WeightBalance>\n")
 }
 
 // levelAttr is a level of ft feet as SkyDemon writes it: in feet, e.g.

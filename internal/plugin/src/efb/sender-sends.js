@@ -321,6 +321,14 @@
     }
 
     /**
+     * Imports the latest SimBrief plan into SkyDemon's routes on the PC:
+     * see SimBriefImporter.
+     */
+    importSimBrief() {
+      return this.importer.import();
+    }
+
+    /**
      * Loads the fuel and payload the page shows, of the newest route, as
      * Load does: see showCanLoad and Loader.
      */

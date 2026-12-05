@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DivelementsFlightPlanner>
+  <Aircraft AirframeType="Aeroplane" Name="Test Single" Registration="D-EZZZ" Type="BE36" FuelType="Avgas" FuelMeasurementType="Volume" FuelMeasurementVolumeType="USGallons" MaximumWeight="1650.00" EmptyWeight="1050.00" TaxiFuel="5.000000">
+    <CruiseProfiles>
+      <CruiseProfile Name="Cruise" AirspeedType="True" FuelBurn="55.000000" Airspeed="160.000000" />
+    </CruiseProfiles>
+    <LoadingPoints>
+      <FuelLoadingPoint Name="Main Tanks" LeverArm="1900.00" LeverArmLat="0.00" DefaultValue="200.00" Capacity="280.00" Unusable="10.00" />
+      <LoadingPoint Name="Pilot" LeverArm="2200.00" LeverArmLat="0.00" DefaultValue="85.00" />
+      <LoadingPoint Name="Front Passenger" LeverArm="2200.00" LeverArmLat="0.00" DefaultValue="0.00" />
+      <LoadingPoint Name="Baggage" LeverArm="3600.00" LeverArmLat="0.00" DefaultValue="0.00" />
+      <FuelLoadingPoint Name="Tip Tanks" LeverArm="1950.00" LeverArmLat="0.00" DefaultValue="0.00" Capacity="75.00" Unusable="0.00" />
+    </LoadingPoints>
+  </Aircraft>
+  <PrimaryRoute CourseType="GreatCircle" Start="N500000.00 E0080000.00" StartType="Aerodrome" Level="FL80" CruiseProfile="Cruise" Rules="Mixed" PlannedFuel="231.750000">
+    <RhumbLineRoute To="N501500.00 E0083000.00" ToType="Unknown" Level="MSL" LevelChange="B" />
+    <RhumbLineRoute To="N503000.00 E0090000.00" ToType="Aerodrome" Level="MSL" LevelChange="B" />
+    <WeightBalance>
+      <LoadingPoint Name="Main Tanks" Weight="231.75" />
+      <LoadingPoint Name="Pilot" Weight="85.00" />
+      <LoadingPoint Name="Front Passenger" Weight="70.00" />
+      <LoadingPoint Name="Baggage" Weight="12.00" />
+      <LoadingPoint Name="Tip Tanks" Weight="52.40" />
+    </WeightBalance>
+    <ReferencedAirfields />
+  </PrimaryRoute>
+</DivelementsFlightPlanner>

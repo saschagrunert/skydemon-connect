@@ -123,15 +123,31 @@ func refusedError(message string) error {
 // SimBrief makes its JSON from its XML, so numbers come as strings, and
 // an empty value as {}: see number and text. Unused, e.g.: params'
 // time_generated, general.route and atc.route, aircraft's icaocode and
-// name, alternate_navlog, the fixes' stage, via_airway and is_sid_star:
-// a SID's or STAR's fix, CONFIRMED a wpt with is_sid_star "1", is a
-// point like any other.
+// name, alternate_navlog and the fixes' stage. A SID's or STAR's fix,
+// CONFIRMED a wpt with is_sid_star "1", is left out of an IFR route, see
+// procedures.
 type apiOFP struct {
 	apiStatus
 
 	Params struct {
 		RequestID text `json:"request_id"`
+		// Units are the weights', "kgs" or "lbs", CONFIRMED kgs.
+		Units text `json:"units"`
 	} `json:"params"`
+	// Fuel's plan_ramp is the block fuel planned, in Units, UNCONFIRMED.
+	Fuel struct {
+		PlanRamp number `json:"plan_ramp"`
+	} `json:"fuel"`
+	// Weights are the payload planned, in Units, UNCONFIRMED: pax_count
+	// passengers, the crew not among them, as SimBrief counts the crew in
+	// its empty weight, pax_weight each, and cargo, the bags and freight
+	// together, which payload, if given, is the sum of.
+	Weights struct {
+		PaxCount  number `json:"pax_count"`
+		PaxWeight number `json:"pax_weight"`
+		Cargo     number `json:"cargo"`
+		Payload   number `json:"payload"`
+	} `json:"weights"`
 	Origin      apiAirport `json:"origin"`
 	Destination apiAirport `json:"destination"`
 	General     struct {
@@ -157,14 +173,16 @@ type apiOFP struct {
 }
 
 // apiAirport is the origin or the destination. CONFIRMED: their
-// positions in decimal degrees, as strings. UNCONFIRMED: trans_alt, the
-// transition altitude in feet, which SimBrief's OFP is known to have, but
-// none of the OFPs tried here.
+// positions in decimal degrees, as strings, and plan_rwy, the runway
+// planned, e.g. "14L". UNCONFIRMED: trans_alt, the transition altitude in
+// feet, which SimBrief's OFP is known to have, but none of the OFPs tried
+// here.
 type apiAirport struct {
 	ICAOCode text   `json:"icao_code"`
 	Lat      number `json:"pos_lat"`
 	Lon      number `json:"pos_long"`
 	TransAlt number `json:"trans_alt"`
+	Runway   text   `json:"plan_rwy"`
 }
 
 // apiFix is a fix of the navlog, in the order flown. CONFIRMED: ident,
@@ -181,6 +199,11 @@ type apiFix struct {
 	Lat          number `json:"pos_lat"`
 	Lon          number `json:"pos_long"`
 	AltitudeFeet number `json:"altitude_feet"`
+	// SIDStar is "1" for a fix of a SID or a STAR, CONFIRMED, and Via
+	// the airway it is reached by, e.g. DCT or UL984, of such a fix the
+	// procedure's name, e.g. LAVAA5, UNCONFIRMED.
+	SIDStar text `json:"is_sid_star"`
+	Via     text `json:"via_airway"`
 }
 
 // fixes are the navlog's fixes: an array, or the one fix itself, as
@@ -390,13 +413,24 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 		Registration: strings.TrimSpace(string(ofp.Aircraft.Registration)),
 	}
 
+	loadsOf(p, ofp)
+
 	legs, highest, err := fixesOf(ofp.Navlog.Fixes, origin.Ident, destination.Ident)
 	if err != nil {
 		return nil, err
 	}
 
-	for _, pt := range legs {
-		p.Points = appendPoint(p.Points, pt)
+	// A VFR plan has none: its fixes stay as they are.
+	if !p.VFR {
+		var proc Procedures
+
+		legs, proc = procedures(legs)
+		proc.Runway = code(string(ofp.Origin.Runway), maxCode)
+		p.Procedures = proc
+	}
+
+	for _, f := range legs {
+		p.Points = appendPoint(p.Points, f.Point)
 	}
 
 	// The route ends at the destination, also one back at the origin: a
@@ -417,16 +451,25 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	return p, nil
 }
 
+// navFix is a point of the navlog, with whether it is a SID's or a
+// STAR's, and the airway, or procedure, it is reached by.
+type navFix struct {
+	Point
+
+	sidStar bool
+	via     string
+}
+
 // fixesOf are the points of the navlog's fixes but the pseudo ones and
 // the origin and the destination, and the highest altitude of them, 0
 // for none: of at most maxFixes fixes.
-func fixesOf(navlog []apiFix, origin, destination string) ([]Point, int, error) {
+func fixesOf(navlog []apiFix, origin, destination string) ([]navFix, int, error) {
 	if len(navlog) > maxFixes {
 		return nil, 0, fmt.Errorf("%w: %w", errAnswer, errTooLong)
 	}
 
 	var (
-		out     []Point
+		out     []navFix
 		highest int
 	)
 
@@ -447,10 +490,61 @@ func fixesOf(navlog []apiFix, origin, destination string) ([]Point, int, error) 
 			highest = max(highest, int(alt.v))
 		}
 
-		out = append(out, pt)
+		out = append(out, navFix{
+			Point: pt, sidStar: strings.TrimSpace(string(f.SIDStar)) == "1",
+			via: code(string(f.Via), maxCode),
+		})
 	}
 
 	return out, highest, nil
+}
+
+// procedures are fixes without those of the SID, the run of SID or STAR
+// fixes they start with, reached by one airway, its name, but its last,
+// where the route goes on, and without those of the STAR, the run they
+// end with, reached by another, but its first, where it starts; with the
+// SID's and the STAR's names and the fix the STAR is joined at, the one
+// before it en route, if any. One run alone, of one name, is a SID.
+func procedures(fixes []navFix) ([]navFix, Procedures) {
+	var proc Procedures
+
+	start := 0
+	for start < len(fixes) && fixes[start].sidStar && fixes[start].via == fixes[0].via {
+		start++
+	}
+
+	end := len(fixes)
+	for end > start && fixes[end-1].sidStar && fixes[end-1].via == fixes[len(fixes)-1].via {
+		end--
+	}
+
+	first, last := 0, len(fixes)
+
+	if start > 0 {
+		proc.SID = procedureName(fixes[0].via)
+		first = start - 1
+	}
+
+	if end < len(fixes) {
+		proc.STAR = procedureName(fixes[end].via)
+		last = end + 1
+
+		if end > start {
+			proc.Via = fixes[end-1].Ident
+		}
+	}
+
+	return fixes[first:last], proc
+}
+
+// procedureName is the SID's or STAR's name of the airway its first fix
+// is reached by, "" for none, e.g. DCT, as the fix doesn't tell it then.
+func procedureName(via string) string {
+	if strings.EqualFold(via, "DCT") {
+		return ""
+	}
+
+	return via
 }
 
 // airport is the origin or the destination, what, as a point.

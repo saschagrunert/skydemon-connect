@@ -248,9 +248,9 @@ func TestProofRefused(t *testing.T) {
 }
 
 // While SkyDemon routes are off, each request of the plugins gets why,
-// proven: the route's, the forms' and the aircraft's, which read no
-// folder, as there is none. A request that isn't the plugins' is refused
-// as ever, another path not found.
+// proven: the route's, the forms', the aircraft's and the import's, which
+// read no folder, as there is none. A request that isn't the plugins' is
+// refused as ever, another path not found.
 func TestRoutesOff(t *testing.T) {
 	t.Parallel()
 
@@ -280,6 +280,10 @@ func TestRoutesOff(t *testing.T) {
 		},
 		{
 			"aircraft", routeserver.AircraftPath + "?nonce=" + nonce, http.MethodPost, coui, "",
+			file(), http.StatusServiceUnavailable, true,
+		},
+		{
+			"import", routeserver.ImportPath + "?nonce=" + nonce, http.MethodPost, coui, "",
 			file(), http.StatusServiceUnavailable, true,
 		},
 		{

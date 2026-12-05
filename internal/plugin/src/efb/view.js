@@ -22,6 +22,7 @@
         buttons: sdk.FSComponent.createRef(),
         fileCard: sdk.FSComponent.createRef(),
         create: sdk.FSComponent.createRef(),
+        import: sdk.FSComponent.createRef(),
         created: sdk.FSComponent.createRef(),
         live: sdk.FSComponent.createRef(),
         times: sdk.FSComponent.createRef(),
@@ -150,6 +151,31 @@
             ),
           ),
         ),
+        F.buildComponent(
+          "div",
+          { class: "sdc-card sdc-stack" },
+          F.buildComponent(
+            "div",
+            null,
+            F.buildComponent(
+              "div",
+              null,
+              "Saves your latest SimBrief plan as a SkyDemon route on the PC," +
+                " which then comes here. Your SimBrief user is set in" +
+                " SkyDemonConnect's tray menu, under Settings.",
+            ),
+            F.buildComponent("div", { class: "sdc-dim" }, sender.importStatus),
+          ),
+          F.buildComponent(
+            "div",
+            { class: "sdc-buttons" },
+            F.buildComponent(
+              "div",
+              { ref: this.refs.import, class: "sdc-button" },
+              "Import latest SimBrief plan",
+            ),
+          ),
+        ),
         F.buildComponent("div", { class: "sdc-end" }),
       );
     }
@@ -165,6 +191,9 @@
       r.plan.instance.addEventListener("click", () => sender.planInSimBrief());
       r.create.instance.addEventListener("click", () =>
         sender.createAircraft(),
+      );
+      r.import.instance.addEventListener("click", () =>
+        sender.importSimBrief(),
       );
 
       const shown = (el, yes) => {

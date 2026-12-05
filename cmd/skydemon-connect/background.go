@@ -37,3 +37,24 @@ func (b *background) close() {
 
 	b.work.Wait()
 }
+
+// runNow runs work now, in the caller's goroutine, as work running that
+// close waits for, and reports whether it ran: once closed, it doesn't.
+func (b *background) runNow(work func()) bool {
+	b.mu.Lock()
+
+	if b.closed {
+		b.mu.Unlock()
+
+		return false
+	}
+
+	b.work.Add(1)
+	b.mu.Unlock()
+
+	defer b.work.Done()
+
+	work()
+
+	return true
+}

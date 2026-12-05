@@ -132,3 +132,9 @@ interface AircraftResult {
   handbook: string[] | null;
   simBrief: string;
 }
+
+// routeserver.Imported: what an import of the latest SimBrief plan for the
+// EFB app did.
+interface ImportResult {
+  text: string;
+}

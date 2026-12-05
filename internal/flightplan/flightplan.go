@@ -19,6 +19,7 @@ package flightplan
 
 import (
 	"cmp"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -185,10 +186,13 @@ type aircraftDoc struct {
 	// for pairs of a lever arm in mm and a mass in kg.
 	EnvelopeType string `xml:"EnvelopeType,attr"`
 	Envelope     string `xml:"Envelope,attr"`
-	// Tanks are its loading points for fuel.
-	Tanks          []tankDoc `xml:"LoadingPoints>FuelLoadingPoint"`
-	TaxiFuel       string    `xml:"TaxiFuel,attr"`
-	ServiceCeiling string    `xml:"ServiceCeiling,attr"`
+	// LoadingPoints are its loading points, in its order: a
+	// FuelLoadingPoint for a tank, see tanks, else a LoadingPoint.
+	LoadingPoints struct {
+		All []loadingPointDoc `xml:",any"`
+	} `xml:"LoadingPoints"`
+	TaxiFuel       string `xml:"TaxiFuel,attr"`
+	ServiceCeiling string `xml:"ServiceCeiling,attr"`
 	Climb          struct {
 		FpmSL             string `xml:"FpmSL,attr"`
 		FpmSC             string `xml:"FpmSC,attr"`
@@ -204,12 +208,32 @@ type aircraftDoc struct {
 	Cruise []cruiseDoc `xml:"CruiseProfiles>CruiseProfile"`
 }
 
-// tankDoc is one of an aircraft's tanks, with what it holds and the part
-// of it that can't be used, in the fuel's unit.
-type tankDoc struct {
-	Name     string `xml:"Name,attr"`
-	Capacity string `xml:"Capacity,attr"`
-	Unusable string `xml:"Unusable,attr"`
+// loadingPointDoc is one of an aircraft's loading points: a tank, a
+// FuelLoadingPoint, with what it holds and the part of it that can't be
+// used, in the fuel's unit, or a place for payload, in kg; DefaultValue
+// is what a new route puts there.
+type loadingPointDoc struct {
+	XMLName      xml.Name
+	Name         string `xml:"Name,attr"`
+	Capacity     string `xml:"Capacity,attr"`
+	Unusable     string `xml:"Unusable,attr"`
+	DefaultValue string `xml:"DefaultValue,attr"`
+}
+
+// fuelPoint is the element of a tank among an aircraft's loading points.
+const fuelPoint = "FuelLoadingPoint"
+
+// tanks are a's loading points for fuel, in its order.
+func (a *aircraftDoc) tanks() []loadingPointDoc {
+	var out []loadingPointDoc
+
+	for _, p := range a.LoadingPoints.All {
+		if p.XMLName.Local == fuelPoint {
+			out = append(out, p)
+		}
+	}
+
+	return out
 }
 
 // cruiseDoc is one of an aircraft's cruise profiles.
@@ -488,17 +512,42 @@ func scanAircraft(
 	return nil, "", errors.Join(errs...)
 }
 
+// Aircraft is an aircraft of SkyDemon's folder, with how it is loaded,
+// for a route's weight and balance.
+type Aircraft struct {
+	route.Aircraft
+
+	// Points are its loading points, in its order, as a route's weight
+	// and balance lists them.
+	Points []LoadingPoint
+	// FuelMass is whether its fuel is measured by mass, in kg, else by
+	// volume, in litres, as SkyDemon keeps them; FuelKgPerL is its
+	// fuel's density, 0 for one of no known density, see fuelDensity.
+	FuelMass   bool
+	FuelKgPerL float64
+}
+
+// LoadingPoint is one of an aircraft's loading points: a tank, Fuel,
+// with its Capacity and Unusable fuel in the fuel's unit, or a place for
+// payload, in kg. Default is what SkyDemon puts there for a new route.
+type LoadingPoint struct {
+	Name               string
+	Fuel               bool
+	Capacity, Unusable float64
+	Default            float64
+}
+
 // AircraftIn are the aircraft in dir, SkyDemon's folder of .aircraft
 // files, in the order of their files' names, with the files that
 // couldn't be read.
-func AircraftIn(dir fs.FS) ([]route.Aircraft, error) {
+func AircraftIn(dir fs.FS) ([]Aircraft, error) {
 	entries, err := fs.ReadDir(dir, ".")
 	if err != nil {
 		return nil, fmt.Errorf("aircraft folder: %w", err)
 	}
 
 	var (
-		out  []route.Aircraft
+		out  []Aircraft
 		errs []error
 	)
 
@@ -514,10 +563,37 @@ func AircraftIn(dir fs.FS) ([]route.Aircraft, error) {
 			continue
 		}
 
-		out = append(out, route.Aircraft{Name: a.Name, Registration: a.Registration, Type: a.Type})
+		out = append(out, a.withLoading())
 	}
 
 	return out, errors.Join(errs...)
+}
+
+// withLoading is a as an Aircraft.
+func (a *aircraftDoc) withLoading() Aircraft {
+	out := Aircraft{
+		Name:         a.Name,
+		Registration: a.Registration,
+		Type:         a.Type,
+		Points:       make([]LoadingPoint, 0, len(a.LoadingPoints.All)),
+		FuelMass:     strings.EqualFold(a.FuelMeasurementType, "Mass"),
+		FuelKgPerL:   fuelDensity(a.FuelType),
+	}
+
+	for _, p := range a.LoadingPoints.All {
+		fuel := p.XMLName.Local == fuelPoint
+		if !fuel && p.XMLName.Local != "LoadingPoint" {
+			continue
+		}
+
+		capacity := number(p.Capacity)
+		out.Points = append(out.Points, LoadingPoint{
+			Name: p.Name, Fuel: fuel, Capacity: capacity,
+			Unusable: min(number(p.Unusable), capacity), Default: number(p.DefaultValue),
+		})
+	}
+
+	return out
 }
 
 // aircraftExt is the extension of SkyDemon's aircraft files.
@@ -678,7 +754,7 @@ func profile(d *doc) *route.Profile {
 		FuelKgPerL:    fuelDensity(a.FuelType),
 	}
 
-	for _, t := range a.Tanks {
+	for _, t := range a.tanks() {
 		capacity := number(t.Capacity)
 		out.FuelCapacity += capacity
 		out.FuelUnusable += min(number(t.Unusable), capacity)
@@ -788,7 +864,7 @@ func loads(d *doc, rdoc *routeDoc) []route.Load {
 	tanks := map[string]bool{}
 
 	if d.Aircraft != nil {
-		for _, t := range d.Aircraft.Tanks {
+		for _, t := range d.Aircraft.tanks() {
 			tanks[t.Name] = true
 		}
 	}
