@@ -1,0 +1,429 @@
+# The EFB app and the cockpit set-up
+
+SkyDemonConnect's EFB app shows the route you last saved in SkyDemon on
+this PC as a pilot log in every aircraft, loads its fuel and payload,
+and makes a SkyDemon aircraft of the one in MSFS. At the route's start
+the avionics' plugin or the EFB app also sets up the cockpit for it.
+How the route gets there is in
+[SkyDemon routes](routes.md#how-the-route-gets-there); the EFB app sends
+it to [other avionics](avionics.md#other-avionics) and
+[imports from SimBrief](simbrief.md#importing-from-simbrief). See also
+the [README](../README.md) and the [reference](reference.md).
+
+- [The EFB app](#the-efb-app): its pilot log,
+  [fuel and payload](#fuel-and-payload) and
+  [Create SkyDemon aircraft](#create-skydemon-aircraft)
+- [The cockpit set-up at the route's start](#cockpit-set-up-at-the-routes-start)
+  and the check [before take-off](#before-take-off)
+
+## The EFB app
+
+SkyDemonConnect's package also brings the EFB app **SkyDemonConnect**, in
+every aircraft. Its page shows the route last saved as a pilot log of six
+columns. Each cell has a second, smaller line, and the fuel's a third in
+flight, so that it fits the EFB's window, which doesn't scroll sideways:
+
+| Column  | Top line                      | Below                                                                    |
+| ------- | ----------------------------- | ------------------------------------------------------------------------ |
+| (point) | the point's ident             | its full name, if any, and its position or its frequencies and elevation |
+| Leg alt | the leg's altitude (ft or FL) | the true airspeed (kt)                                                   |
+| Trk     | the track                     | the distance (NM)                                                        |
+| Time    | the leg's time                | in flight, the time to go                                                |
+| ETA     | in flight, the ETA            | the ATA of a point passed                                                |
+| Fuel    | the leg's fuel                | the fuel planned to remain (rem), and in flight the fuel left            |
+
+In detail:
+
+- which route of its file it is, e.g. `Route 2 of 3`, for a plan with
+  [several landings](routes.md#routes-with-several-landings);
+- the aircraft, the rules, and the cruise profile planned with: its
+  airspeed, true or indicated as the profile has it, and fuel burn at the
+  route's altitude, the climb and the descent;
+- each leg with its altitude (**Leg alt**, that of the leg to the point,
+  not the altitude the G1000 crosses the point at, see
+  [Altitudes](routes.md#altitudes), so the two
+  may differ, e.g. 2000 ft and 2300 ft), magnetic track, distance, to a
+  tenth below 0.5 NM, and the profile's true airspeed at that altitude, an
+  indicated one made true by 2 % per 1000 ft, to the airport, navaid or
+  waypoint found as for the G1000, else to the user waypoint named as
+  there, e.g. `VRP01`, with its position below (still `VRP01` where a
+  Direct-To made it `VRP03` in the G1000, see
+  [How points are matched and named](names.md#how-points-are-matched-and-named)),
+  and the time and fuel it takes in still air at that airspeed, with
+  their totals; the units are in the headings;
+- below the ident of a VOR or NDB its frequency, and of an airport its
+  tower's frequency, else its AFIS or other one, its ATIS's and its
+  elevation, as MSFS has them;
+- the fuel planned to be left at each point, after the taxi fuel, below
+  the leg's fuel, in red below 0;
+- the fuel and payload planned, and the endurance at the cruise burn
+  after the taxi fuel, and below them where SkyDemon's aircraft and the
+  sim's differ, see [Fuel and payload](#fuel-and-payload).
+
+SkyDemon saves no winds with a route, so there is no heading or ground
+speed planned. In flight the page fills them in from the aircraft
+instead: the ground speed, the fuel on board and the fuel flow, MSFS's
+wind there and the heading to steer with it on the leg flown, and for
+each waypoint ahead the time to it, the time there in UTC and the fuel
+left there, in red below 0, as the aircraft flies now, the fuel in the
+route's unit; the legs behind it turn grey, with the time each waypoint
+was passed, and the takeoff as ATD at the start.
+
+<details>
+<summary>How the pilot log follows the flight, and the block times</summary>
+
+On the ground the pilot log stays on the first leg until the takeoff, also
+on a round trip taxiing near its last. Then it goes on one leg after the
+other: past a point once beyond it along the leg or within 0.5 NM of it,
+or, after a turn within 2 NM of it, once 3 NM on along the next leg, more
+than an orbit short of it covers, or clearly nearer to that leg, at the
+time it came nearest; so a route that comes back near an earlier leg, e.g.
+a figure of eight or an out-and-back, goes on along the route. More than
+2 NM off the leg, e.g. after a Direct-To, it goes on with a later leg once
+the aircraft has tracked along it within 1 NM for 3 NM, which an orbit
+never does. A point the aircraft never came within 2 NM of, e.g. one a
+Direct-To left out, has no time, nor has the start for a takeoff
+elsewhere. A route new to the page in the air starts at its nearest leg,
+of those about as near the one the aircraft tracks along, e.g. the last on
+final of a round trip, else the first.
+
+Below, it notes the block times as they happen: engine start, off blocks,
+takeoff, landing, on blocks and engine stop, in the sim's UTC, and the
+flight and block time. A flight started in the air has no takeoff or
+times before it, also after a bounce or a touch and go, and one started
+on the runway with the engine running no engine start or off blocks; at
+parking with it running, off blocks still counts. Lifting off, as a
+helicopter may without taxiing, counts as moving off once the aircraft
+stayed up for 5 seconds or flew, at the lift-off, not as the sim's
+ground flag drops for a moment, e.g. as the aircraft settles. An
+aircraft without an engine, e.g. a glider, has no engine start or stop
+and no off blocks; its takeoff, landing and on blocks count as any
+aircraft's, and its takeoff is the ATD at the route's start. An engine
+start after an engine stop or on blocks starts the times anew, for the
+next flight, as does a takeoff after two minutes or more on blocks with
+the engine running, off blocks then when the aircraft last moved off or
+lifted off; until that takeoff, e.g. after a long hold while taxiing in,
+the times stay those of the flight before. As both need an engine, two
+flights of a glider in one session share one set of times, from the
+first takeoff to the last landing.
+
+Known limits of the pilot log:
+
+- A round trip picked up in the air near its airport, on a final more
+  than 60° off its last leg, stays on its first leg.
+- A landing not on the last leg, e.g. on an out-and-back turned back
+  short of its far point, gets no ATA.
+- Where the sim says no game state, a flight restarted in the air isn't
+  noticed: its pilot log goes on.
+
+</details>
+
+The page says when SkyDemonConnect isn't answering, answers with an
+error, or another program or an older SkyDemonConnect answers in its
+place, whose routes it doesn't take, as the MFD does: after three
+requests in a row failed, when the route and its buttons go until it
+answers again; one or two, e.g. as the sim stalled, change nothing. It
+also says why it has no route, if SkyDemonConnect says, e.g. that
+SkyDemon routes are off. Just after a flight has started, until
+SkyDemonConnect's first answer about 15 seconds later, it says "Flight
+started: asking SkyDemonConnect for the route".
+
+Its card **Cockpit set-up** says what
+[the cockpit set-up](#cockpit-set-up-at-the-routes-start) at the route's
+start set, and what not, also the route plugin's, has its switch, and
+warns [before take-off](#before-take-off) where the fuel or payload
+differ from SkyDemon's.
+
+Its last card, **Import latest SimBrief plan**, imports your latest
+SimBrief plan as the tray menu's item does, see
+[Importing from SimBrief](simbrief.md#importing-from-simbrief), and shows the route
+saved right away. It says the tray box's text: which plan it was and how
+old, its alternate, and first a warning,
+`Check it is the plan you want: …`, for a plan over 12 hours old or one
+that departs elsewhere than where the aircraft stands. What each text means,
+and what to do, is in
+[What the MFD and the EFB app say](troubleshooting.md#what-the-mfd-and-the-efb-app-say).
+
+### Fuel and payload
+
+On the ground, **Load fuel and payload** puts the route's weight and
+balance into the aircraft, also one with a G1000, as the
+[cockpit set-up](#cockpit-set-up-at-the-routes-start) does by itself at
+the route's start, with the engines off and the parking brake set:
+
+- The fuel planned, all tanks together, goes into the aircraft's main and
+  centre tanks first, then into its auxiliary, tip and external ones, each
+  group spread by the tanks' capacity, up to what they hold. Aircraft with
+  MSFS 2024's modular fuel system don't say which tank is which: there it
+  is spread over all of them. SkyDemon saves fuel in litres, or in kg for
+  an aircraft that measures it by mass; a route whose aircraft isn't in it
+  nor in SkyDemon's `Aircraft` folder doesn't say which, and the page shows
+  the fuel as assumed litres.
+- A SkyDemon aircraft with more than one tank instead puts each tank's fuel
+  into the sim's tanks of its name, e.g. "Main Tanks" into the left and
+  right main tanks and "Tip Tanks" into the tips, in the groups' order as
+  above. Names are told by whole words: main, centre or center, aux or
+  auxiliary, tip, and external, ext or drop, with left or right for that
+  side's only, e.g. "Left Main"; a name of a side alone, e.g. "Left Tank",
+  is all that side's tanks, its main first. Fuel more than its own tanks
+  hold goes into the others as above, and what none has room for isn't
+  loaded; the page says both. One made with
+  [Create SkyDemon aircraft](#create-skydemon-aircraft) puts each into the
+  tank it was made of, also with the modular fuel system. Where a tank with
+  fuel planned has no such tanks in the sim, e.g. "Auxiliary Fuel Tank" in
+  an aircraft without, or of no such name, e.g. "Ferry Tank", all fuel goes
+  together as above, and the page says "by total" with the tanks it had
+  none for, or that the sim doesn't name its tanks, as with the modular
+  fuel system. The page lists each tank with the sim's tanks it went into.
+- Each payload goes onto the aircraft's station of its kind, found by their
+  names: pilot, front seat, rear seats left and right, baggage. A row
+  planned as one, e.g. "Front seats", "Pilots", "Crew", "Seats 1 & 2",
+  "Rear seats" or "Row 2", is split evenly over the row's two stations,
+  those of the row it numbers where the aircraft numbers them too; a
+  "Front seat" beside a pilot planned apart goes onto the seat beside
+  only. Names are told by whole words, e.g. "Autopilot" isn't the pilot,
+  and a number right after a word counts, e.g. "Seat1". A first row,
+  e.g. "Row 1", is the front seats,
+  "Row 1 Left" the pilot's and "Row 1 Right" the copilot's, unless the
+  names have the pilot's or a front seat apart, as SkyDemon's DA40 has
+  "Pilot", "Front Passenger" and "Row 1 Left": then it is the row behind
+  them. A route whose payloads are all named as the aircraft's stations
+  are, one for each station, as one made with
+  [Create SkyDemon aircraft](#create-skydemon-aircraft) has them, puts
+  each onto the station of its name first, e.g. "Row 2" onto Row 2 alone,
+  not split over the rear seats; elsewhere a load of no kind goes onto the
+  station of its very name, e.g. "Station 3". The page shows which goes
+  where, and which has no station in the aircraft. On the ground the fuel
+  and payload shown follow the aircraft as it is now, e.g. after you
+  changed its tanks or stations in its own Mass and balance page, as
+  **Load fuel and payload** loads them.
+- A station the plan puts nothing on keeps the aircraft's own payload,
+  e.g. a default copilot of 170 lb: the page lists each with its weight,
+  and so does the message after loading. A seat beside a row planned as
+  one is emptied instead, e.g. a bench's third seat for "Row 2", as the
+  row's load stands for all of it.
+
+The app then reads back what the aircraft holds and says so: some aircraft,
+e.g. with their own tablet for fuel and payload, keep theirs and take none.
+Fuel planned for an aircraft without tanks the app can find isn't loaded,
+which it says too. Below, while that message shows in the flight, until
+the next Load, other loads planned or the flight's end, it shows what the
+aircraft weighs now and its maximum, e.g. "The aircraft now weighs 1121 of
+1200 kg", in red above the maximum.
+
+MSFS 2024's own EFB app **Mass and balance** plans with its own seat
+occupants, e.g. 170 lb on each front seat, and still shows them after a
+Load, which doesn't set them; its total mass and its fuel follow what the
+aircraft holds, as does the line of what it weighs above. Its **LOAD
+AIRCRAFT** puts its own plan into the aircraft, in place of SkyDemon's.
+
+Below the fuel and payload the page lists where the SkyDemon aircraft the
+route is planned with and the aircraft in the sim differ, so that a
+profile made for another variant, e.g. a DA40 NG's envelope up to 1280 kg
+for a DA40 XLT, stands out; nothing where they agree:
+
+- its empty weight, its maximum mass and the highest mass of its weight
+  and balance envelope, against the sim's empty weight and maximum gross
+  weight;
+- its tanks' capacity against what the sim's tanks hold, which agrees
+  anywhere from SkyDemon's usable fuel to all its tanks hold, as the sim
+  may count the unusable fuel or not. Fuel by mass is compared as a
+  volume, by the usual density of the aircraft's fuel in SkyDemon, e.g.
+  0.84 kg/L for diesel, as the sim's fuel weight may be another fuel's;
+  a batch's may differ by a few percent. A fuel of no known density, or
+  fuel in assumed litres, isn't compared.
+
+Masses and capacities within 2 % count as the same, as an empty weight
+with or without the oil and the unusable fuel, or the sim's pounds and
+gallons rounded, differ by that little. Each is compared only where both
+have one, so a route whose aircraft isn't in it nor in SkyDemon's
+`Aircraft` folder gets nothing compared, and an envelope other than one
+of lever arms and masses isn't. Lever arms and the centre of gravity
+aren't compared: SkyDemon's and the sim's are from different datums. The
+fuel and payload above already show which loading point goes onto which
+station.
+
+### Create SkyDemon aircraft
+
+**Create SkyDemon aircraft**, below the fuel and payload, makes a starter
+SkyDemon aircraft of the aircraft loaded in MSFS, for one you have no
+SkyDemon aircraft of yet: it fills in what MSFS knows, so that you type
+less, and says what still needs the aircraft's handbook. It needs no
+route, but needs SkyDemon routes on.
+
+1. Tap **Create SkyDemon aircraft**. The page says which file it made,
+   and lists what came from where. On the PC a balloon says so too:
+   click it to show the file in Explorer.
+2. Close SkyDemon on the PC, and copy the file into SkyDemon's
+   `Aircraft` folder, `SkyDemon\Aircraft` in Documents beside its Routes
+   folder, as the page names it where it is in Documents.
+3. Open SkyDemon, and check and complete the aircraft in its aircraft
+   setup, from the handbook, before you plan with it.
+
+It goes into SkyDemonConnect's own folder, `SkyDemonConnect\Aircraft` in
+your Documents folder, made if needed, never into SkyDemon's: as
+SkyDemon names its aircraft's files, `<name> (<registration>).aircraft`,
+e.g. `Test Trainer 172 (D-EXXX).aircraft`, and never over a file, but as
+`… (D-EXXX) 2.aircraft`, `3` and so on. A second tap within 5 seconds
+makes no second file, and another aircraft is made only 2 seconds after
+the last, 30 an hour at most. Where none is made, the page says why,
+e.g. that MSFS gives no registration, or that the folder can't be
+written: SkyDemonConnect writes into neither folder while it is a link,
+such as a junction.
+
+<details>
+<summary>What it fills in, and what it leaves to you</summary>
+
+From the sim, as the EFB app's fuel and payload read it:
+
+- the name, MSFS's title of the aircraft, the registration, its ATC ID,
+  and the ICAO type, where the ATC model names one, e.g. C172;
+- the empty weight and the maximum mass, MSFS's maximum gross weight;
+- the tanks of the fuel system in use, as Load fills them, with their
+  capacity, full of usable fuel, the unusable fuel MSFS gives spread over
+  them by their capacity, each named after its place, e.g. "Left main
+  tank", or its number, e.g. "Tank 3", so that Load puts each tank's fuel
+  back into it;
+- the fuel: AvGas 100LL for a piston engine, Jet A for a turbine, and
+  for a piston engine whose fuel weighs 6.4 lb per gallon or more, a
+  diesel; for another engine type by the fuel's weight. A fuel weight
+  outside 5 to 8 lb per gallon is taken as unknown. For an electric
+  aircraft, or one whose engine type and fuel weight are both unknown,
+  AvGas 100LL is a placeholder, listed to fill in from the handbook;
+- each payload station as a loading point, at its weight now, named as
+  the page shows it, on one line, without invisible characters, at most
+  40 characters, "Station 3" for one without, and " 2" after one of a
+  name before, as Load finds it again, so that Load puts SkyDemon's loads
+  back onto it;
+- one cruise profile, **MSFS estimate**, at MSFS's design cruise speed,
+  taken as true, with the fuel flow MSFS estimates for its engines at
+  cruise, at its design cruise altitude, unless below 1000 ft, and the
+  climb at its design climb speed.
+
+Masses are in kg, fuel in litres with US gallons as the unit shown, as
+SkyDemon keeps it, and speeds in knots. Where the sim says nothing, the
+file has defaults, which the page lists: 2 gallons of taxi fuel and 1 of
+landing fuel, 45 minutes holding and 5 % contingency, a climb at 500 fpm,
+100 fpm at the ceiling, burning 1.25 times the cruise burn, a descent at
+500 fpm at the cruise speed and burn, the design cruise altitude as the
+ceiling, at least 10,000 ft, and 2000 ft as the default level.
+
+MSFS doesn't know the rest, and the file shows it rather than guess:
+every lever arm is 0 and the envelope empty, so that SkyDemon's weight
+and balance means nothing until the handbook's arms and envelope are in;
+the climb, descent and cruise performance are placeholders, and the glide
+speed and ratio 0, as are the minimum runway length and the colour and
+markings.
+
+</details>
+
+The equipment comes from SimBrief, if at all. With a SimBrief user set
+up in **Settings → SimBrief user…**, see
+[Importing from SimBrief](simbrief.md#importing-from-simbrief), each tap
+asks SimBrief for your latest plan as the import does: the username or
+pilot ID goes to SimBrief, nothing else, and the log never names it.
+Only if the plan's aircraft is the one in the sim, the same ICAO type
+and the same registration whatever its dashes and case, e.g. DEXXX for
+D-EXXX, its equipment goes in: item 10a, with S as L, O and V as SkyDemon
+has it, e.g. `BDFGLORVY` of SimBrief's `SBDFGRY`, item 10b, the PBN codes
+and the Mode S address. An airframe of the same registration for another
+type, e.g. one of yours for each aircraft MSFS has, is another aircraft.
+Without a SimBrief user, without SimBrief's answer, or for another
+aircraft, the equipment stays empty, and the page says why.
+
+## Cockpit set-up at the route's start
+
+[At its start](routes.md#at-the-routes-start), as the G1000, the G3000 or the G3X
+Touch loads the route, by itself or with **LOAD** over another flight
+plan there, or the EFB app sends it by itself to
+[other avionics](avionics.md#other-avionics), the one that does sets up the cockpit
+for it, once a flight:
+
+1. **Fuel and payload:** the route's, as
+   [Load fuel and payload](#fuel-and-payload) puts them into the
+   aircraft, only with the engines off and the parking brake set.
+2. **COM radios:** COM2's active frequency to the departure's ATIS,
+   COM1's to its Delivery, else its Ground, and COM1's standby to Ground
+   where Delivery goes active: from MSFS's data of the airport at the
+   route's first point.
+3. **NAV and ADF:** NAV1's standby frequency to the route's first VOR,
+   NAV2's to its second, and the ADF's standby to its first NDB.
+4. **Heading and course:** the heading bug, with an autopilot, and the
+   course (CRS or OBS) of NAV1, and of NAV2 where there is one, to the
+   first leg's magnetic course: its true course less MSFS's magnetic
+   variation there.
+5. **The autopilot's altitude:** for a VFR route, the altitude
+   preselector to the altitude of the first leg, to 100 ft: a flight
+   level as its feet, e.g. FL65 as 6500 ft, the route's altitude where
+   that leg has none of its own.
+
+The MFD says what it set in one line, its parts shortened to fit, e.g.
+`SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN`,
+and what the aircraft didn't take after `not taken:`, as a warning. The
+EFB app's card **Cockpit set-up** lists it all: each value and where it
+came from, e.g. "COM1 Delivery 121.855: EDDP's, of the sim's airport
+data", and what wasn't set and why, e.g. "ADF not set: no NDB on the
+route". What the EFB app set up itself stays there until another route
+comes or the flight ends; what the route plugin set up comes after the
+avionics' name, e.g. "The G1000: Cockpit set: …", as SkyDemonConnect
+hands it on, and stays until the flight ends.
+
+- **One switch:** the card's button **Cockpit set-up: on** turns all of
+  it off, and on again. SkyDemonConnect keeps it, also across its
+  starts, in `%LOCALAPPDATA%\SkyDemonConnect\cockpit-setup.txt`, and
+  tells it to the route plugin and the EFB app alike. It is on by
+  default.
+- **Once a flight:** after it, nothing is set again until the next
+  flight, so that what you set since stays, e.g. a clearance, also when
+  the route is loaded or sent again, or saved again with changes.
+- **Each value on its own:** one you set before it, after the flight's
+  first request for the route with the avionics on, e.g. at the ramp or
+  while the MFD asks **LOAD** or **KEEP**, stays, and so does fuel or
+  payload you loaded after the flight's first request, also before the
+  avionics were on, e.g. with MSFS's own Mass and balance. A radio the
+  aircraft lacks is left out, and so is a frequency MSFS's airport data
+  doesn't have, Ground on COM1's standby without Delivery active, the
+  fuel and payload with the engines running or the parking brake off,
+  and fuel in assumed litres, which may be kg, see
+  [Fuel and payload](#fuel-and-payload): the payload goes all the same.
+- **Only before the aircraft has flown** in this flight, on the ground at
+  the start: never in the air or elsewhere, so not for a route saved
+  during the flight away from its start, also when loaded with **LOAD**
+  or **Send to avionics**, and not after a landing, e.g. for the next
+  route of a plan with [several landings](routes.md#routes-with-several-landings).
+- The autopilot's altitude isn't set for an IFR route, nor SkyDemon's
+  IFR+VFR, whose altitudes are ATC's, nor while an altitude hold is
+  engaged; neither it nor the heading bug in an aircraft without an
+  autopilot.
+- Cold and dark, it waits for the avionics' power: once their bus has
+  10 V or more, or the avionics circuit is on, for 5 seconds, as the
+  radios may restore frequencies of their own as they boot, it takes
+  what they are set to, and sets up the cockpit, if the aircraft is
+  still on the ground at the start, and stopped or slower than 5 kt:
+  while taxiing it sets nothing.
+- A route loaded or sent while MSFS hasn't found all its points yet,
+  e.g. as it still loads its data, is loaded or sent again once it has:
+  that sets up the cockpit, by the VORs and NDB among them; still not
+  found then, it sets up without them.
+- Only the one that loads the route sets it up: where the plugin loads
+  the routes, the EFB app doesn't, also for a route the plugin failed to
+  load and you send with **Send to avionics**.
+- Each value is set with MSFS's standard event for it, e.g.
+  `AP_ALT_VAR_SET_ENGLISH`, `HEADING_BUG_SET`, `VOR1_SET`,
+  `COM_RADIO_SET_HZ`, `NAV1_STBY_SET_HZ` or `ADF_STBY_SET`, and read back
+  2 seconds later. Unchanged then, as in an aircraft that doesn't take
+  that event, it is not taken: set it yourself. One you set meanwhile is
+  left as it is, without a word. An aircraft that keeps its own fuel and
+  payload, e.g. with its own tablet for them, takes none.
+
+### Before take-off
+
+As the aircraft taxies out from the route's start, faster than 5 kt and
+before it has flown, the EFB app checks once a flight whether the fuel
+and payload it holds are SkyDemon's, as the page shows them, also with
+the cockpit set-up off. Where they differ by more than 2 %, as
+[the aircraft check](#fuel-and-payload) counts it, the fuel less up to
+the taxi fuel planned, which may be burnt by then, a notification warns,
+and the card says, e.g.
+`Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
+Fuel in assumed litres isn't compared.

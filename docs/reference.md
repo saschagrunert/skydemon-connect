@@ -3,12 +3,32 @@
 What the [README](../README.md) leaves out: the tray menu, the log,
 starting with MSFS, the demo, traffic, updating, the settings and all
 options, sending to a tablet, and the rarer problems, see
-[More troubleshooting](#more-troubleshooting). SkyDemon routes in the
-avionics, on VATSIM, in SimBrief and in MSFS's World Map are in
-[SkyDemon routes](routes.md), the names of
+[More troubleshooting](#more-troubleshooting). SkyDemon routes are in
+[SkyDemon routes](routes.md), [the avionics](avionics.md),
+[the EFB app](efb.md), [SimBrief](simbrief.md),
+[Flight plans for VATSIM and MSFS](flight-plans.md) and
+[Troubleshooting routes](troubleshooting.md), the names of
 their points in [Names of the route's points](names.md), how it works and
 how to build it in
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
+
+- [Tray icon](#tray-icon)
+- [Log](#log)
+- [Start with MSFS](#start-with-msfs):
+  [run as administrator](#run-as-administrator) and
+  [add it by hand](#add-it-by-hand)
+- [Demo](#demo)
+- [Traffic](#traffic)
+- [Updates](#updates):
+  [when an update doesn't work](#when-an-update-doesnt-work)
+- [Update and uninstall](#update-and-uninstall)
+- [Settings](#settings)
+- [Options](#options): [sending to a tablet](#sending-to-a-tablet)
+- [More troubleshooting](#more-troubleshooting):
+  [`SimConnect.dll`](#simconnectdll),
+  [the icon is red for UDP or a COM port](#the-icon-is-red-for-udp-or-a-com-port),
+  [the routes' port is in use](#the-routes-port-is-in-use) and
+  [MSFS starts it, but it doesn't run](#msfs-starts-it-but-it-doesnt-run)
 
 ## Tray icon
 
@@ -56,7 +76,7 @@ else by its file's name, and which of a plan with
 [several landings](routes.md#routes-with-several-landings) it is, e.g.
 `Route: EDDP-EDAC (route 2 of 3)`; or `No SkyDemon route on this PC
 yet`, or why there is none, e.g. `No route: SkyDemon's Routes folder not
-found`. With the [TDS GTNXi](routes.md#tds-gtnxi), once its files hold
+found`. With the [TDS GTNXi](avionics.md#tds-gtnxi), once its files hold
 the route: `GTN: SKYDEMON + 3 user waypoints ready`. A long line is cut.
 The menu shows what was looked up last, without waiting for SkyDemon's
 folder: a route saved a moment ago shows the next time it opens.
@@ -72,10 +92,10 @@ to update the plugin, see [Run as administrator](#run-as-administrator).
 The MFD and the EFB app point to the plugin's line, saying to see the
 tray menu to update the plugin.
 
-[**File on VATSIM…**](routes.md#filing-on-vatsim),
-[**Plan in SimBrief…**](routes.md#planning-in-simbrief),
-[**Import latest SimBrief plan**](routes.md#importing-from-simbrief) and
-[**Save route for MSFS**](routes.md#flight-plans-for-msfs) are about
+[**File on VATSIM…**](flight-plans.md#filing-on-vatsim),
+[**Plan in SimBrief…**](simbrief.md#planning-in-simbrief),
+[**Import latest SimBrief plan**](simbrief.md#importing-from-simbrief) and
+[**Save route for MSFS**](flight-plans.md#flight-plans-for-msfs) are about
 routes; [**Start with MSFS**](#start-with-msfs) is ticked when MSFS
 starts this copy; [**Settings**](#settings) holds the settings and
 [**Updates**](#updates) how SkyDemonConnect updates itself. An item is
@@ -98,7 +118,7 @@ also with `-no-route`, say once clicked which file they saved, or why
 they couldn't, e.g. without a SimBrief user set up in **Settings →
 SimBrief user…**; **Save route for MSFS** offers to open the folder of
 the plan saved. When the EFB app's
-[Create SkyDemon aircraft](routes.md#create-skydemon-aircraft) saved an
+[Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) saved an
 aircraft, a balloon says so: click it to show the file in Explorer.
 
 Windows holds balloons back while a game runs full screen or Do not
@@ -467,13 +487,13 @@ These can go too, if you don't want them any more:
 - The backups `exe.xml.bak-skydemonconnect` and
   `exe.xml.prev-skydemonconnect` next to MSFS's `exe.xml`.
 - `SkyDemonConnect` in your Documents folder: in `Flight plans`, the
-  plans [Save route for MSFS](routes.md#flight-plans-for-msfs) saved, and
+  plans [Save route for MSFS](flight-plans.md#flight-plans-for-msfs) saved, and
   in `Aircraft`, the aircraft
-  [Create SkyDemon aircraft](routes.md#create-skydemon-aircraft) made.
+  [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) made.
 - The `SimBrief … .flightplan` routes
-  [Import latest SimBrief plan](routes.md#importing-from-simbrief) saved
+  [Import latest SimBrief plan](simbrief.md#importing-from-simbrief) saved
   in SkyDemon's Routes folder.
-- With the [TDS GTNXi](routes.md#tds-gtnxi): `SKYDEMON.gfp`, and
+- With the [TDS GTNXi](avionics.md#tds-gtnxi): `SKYDEMON.gfp`, and
   `SKYDEMONP.gfp` earlier versions wrote, in
   `%PROGRAMDATA%\TDS\GTNXi\FPL`, and
   `%PROGRAMDATA%\TDS\GTNXi\user.wpt`
@@ -506,9 +526,9 @@ every start, also MSFS's:
   that doesn't answer within 2 seconds, e.g. on a server switched off,
   is taken unchecked, and the balloon says so.
 - **SimBrief user…** sets the user that
-  [Import latest SimBrief plan](routes.md#importing-from-simbrief)
+  [Import latest SimBrief plan](simbrief.md#importing-from-simbrief)
   fetches the plan of, and the EFB app's
-  [Create SkyDemon aircraft](routes.md#create-skydemon-aircraft) the
+  [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) the
   aircraft's equipment of, and applies at once.
 - **openAIP key…** sets the API key for
   [names from openAIP](names.md#names-from-openaip), and applies at once
@@ -539,7 +559,7 @@ files, `simbrief-user.txt` and `openaip-key.txt`, in the same folder,
 each on its first line that isn't blank, and so does the EFB app's
 switch of the cockpit set-up, `cockpit-setup.txt`, `off` while it is
 off, see
-[Cockpit set-up at the route's start](routes.md#cockpit-set-up-at-the-routes-start).
+[Cockpit set-up at the route's start](efb.md#cockpit-set-up-at-the-routes-start).
 Notepad may save them in any of its encodings, UTF-16 and ANSI too,
 which is read in Windows' code page, e.g. Windows-1250 on a Polish
 Windows. To go back to the defaults,

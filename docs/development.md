@@ -2,7 +2,20 @@
 
 How SkyDemonConnect works, and how to build, test and release it. See
 also the [README](../README.md), the [reference](reference.md),
-[SkyDemon routes](routes.md) and [Names of the route's points](names.md).
+[SkyDemon routes](routes.md), [the avionics](avionics.md),
+[the EFB app](efb.md), [SimBrief](simbrief.md),
+[Flight plans for VATSIM and MSFS](flight-plans.md),
+[Troubleshooting routes](troubleshooting.md) and
+[Names of the route's points](names.md).
+
+- [How it works](#how-it-works)
+- [Packages](#packages)
+- [Build, test and release](#build-test-and-release):
+  [trying an update](#trying-an-update) and [releasing](#releasing)
+- [Unstable builds](#unstable-builds)
+- [Update signing](#update-signing): [making a key](#making-a-key) and
+  [rotating a key](#rotating-a-key)
+- [Code signing](#code-signing)
 
 ## How it works
 
@@ -373,7 +386,8 @@ tag runs:
 The release notes:
 
 - **Without a release made by hand**, the notes link the README, the
-  reference, the routes and names pages, the code signing and privacy
+  reference, the pages on routes, the avionics, the EFB app, SimBrief,
+  flight plans, troubleshooting and names, the code signing and privacy
   policies on GitHub, give the SHA-256 of the GeoNames `cities500.zip`
   that `places.bin.gz` was made of, and list what GitHub generates from
   the pull requests merged since the last release, the newest tag like
