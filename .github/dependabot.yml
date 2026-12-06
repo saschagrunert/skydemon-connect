@@ -56,13 +56,19 @@ updates:
   # lock pins. A Prettier bump may format some files anew, which fails make
   # verify-format: run make format and push that to the pull request. A
   # typings bump that fails make typecheck-js tells of a change in the
-  # framework the plugin's scripts call.
+  # framework the plugin's scripts call. Not Playwright, of make
+  # screenshots, which is bumped by hand with its image, see the
+  # Makefile's PLAYWRIGHT_IMAGE: alone, it would fail without its
+  # Chromium.
   - package-ecosystem: npm
     directory: /tools/js
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: playwright
+      - dependency-name: playwright-core
     groups:
       js-tools:
         patterns: ["*"]

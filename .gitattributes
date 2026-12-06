@@ -3,5 +3,6 @@
 * text=auto eol=lf
 *.pdf binary
 *.png binary
+*.woff2 binary
 *.ico binary
 *.syso binary

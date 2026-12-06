@@ -36,6 +36,14 @@ every aircraft. Its page puts first what you need now:
   [cockpit set-up's](#cockpit-set-up-at-the-routes-start) switch and
   [Create SkyDemon aircraft](#create-skydemon-aircraft).
 
+<p>
+<img src="images/efb/before-530.png" width="320" alt="The EFB app before the flight: the card Plan with Import latest SimBrief plan, File on VATSIM and Plan in SimBrief; the status line Not sent: it starts 6 NM away, with Send to avionics; the route EDKB-EDFE with its pilot log; the fuel and payload with Load fuel and payload; and Tools">
+<img src="images/efb/flight-530.png" width="320" alt="The EFB app in flight: the status line with green dots, Handed to the avionics at 14:32Z and Cockpit set 14:32Z; the ground speed, fuel, wind and heading; the block times; the pilot log with the legs flown in grey, their times passed, and the ETAs and fuel left ahead; the fuel and payload; the card Plan; and Tools">
+</p>
+
+Before the flight, then in flight after the cockpit set-up at the
+route's start, in a window 530 px wide.
+
 The page fills the EFB's window, whose size varies. In a window 980 px
 wide or more, e.g. the tablet's, it has two columns: the cards on the
 left, and on the right the route, what the aircraft does now and the
@@ -53,6 +61,10 @@ didn't take something, grey else, e.g.
 **Send to avionics** is below it only while the route wasn't sent, e.g.
 one saved during the flight or away from its start, or one the route
 plugin gave up on; tapped, the line also shows **Send again**.
+
+<img src="images/efb/flight-1024.png" width="640" alt="The EFB app in flight in a window 1024 px wide: on the left the status line, the fuel and payload, the card Plan and Tools; on the right what the aircraft does now, the block times and the pilot log">
+
+In flight in a window 1024 px wide, e.g. the tablet's: two columns.
 
 The route is one line, its name, its first and last point, its level
 and the fuel planned, e.g. `EDDK-EDLN · EDDK → EDLN · FL55 · fuel 120 L`,
@@ -172,6 +184,10 @@ SkyDemon routes are off. Just after a flight has started, until
 SkyDemonConnect's first answer about 15 seconds later, it says "Flight
 started: asking SkyDemonConnect for the route".
 
+<img src="images/efb/routes-off-530.png" width="320" alt="The EFB app with SkyDemon routes off: the status line SkyDemonConnect: SkyDemon routes are off: tick them in its tray's Settings, and No route yet">
+
+With SkyDemon routes off in SkyDemonConnect's settings.
+
 Its status line says what
 [the cockpit set-up](#cockpit-set-up-at-the-routes-start) at the route's
 start set, and, tapped, what not, also the route plugin's; the line of
@@ -251,6 +267,11 @@ or `The G1000 loads them at the route's start`, and where they differ
   and so does the message after loading. A seat beside a row planned as
   one is emptied instead, e.g. a bench's third seat for "Row 2", as the
   row's load stands for all of it.
+
+<img src="images/efb/before-expanded-530.png" width="320" alt="The EFB app before the flight with three lines tapped: below the route's line the aircraft, the rules and the cruise profile; below the fuel and payload each load with the station it goes onto, the endurance, and Load fuel and payload, as the cockpit set-up is off; and the Tools, with the switch Cockpit set-up: off and Create SkyDemon aircraft">
+
+The route's line, the fuel and payload, and **Tools** tapped, with the
+cockpit set-up off.
 
 The app then reads back what the aircraft holds and says so: some aircraft,
 e.g. with their own tablet for fuel and payload, keep theirs and take none.
@@ -421,6 +442,10 @@ name, e.g. "The G1000: Cockpit set 14:32Z: …", as SkyDemonConnect hands
 it on, at the time the app first had it, and stays until the flight
 ends.
 
+<img src="images/efb/flight-status-530.png" width="320" alt="The EFB app's status line tapped: below it, each value the cockpit set-up set and where it came from, e.g. Autopilot altitude 2,500 ft: the route's first leg, and what it didn't set and why, e.g. ADF not set: no NDB on the route, then Send again">
+
+The status line tapped, in flight.
+
 - **One switch:** the button **Cockpit set-up: on** in the EFB app's
   **Tools**, at the page's end, turns all of it off, and on again; their
   line tells it also while they are closed, e.g.
@@ -483,3 +508,8 @@ and the line of the fuel and payload says so instead, in amber, with
 **Load fuel and payload** below it, e.g.
 `Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
 Fuel in assumed litres isn't compared.
+
+<img src="images/efb/taxi-530.png" width="320" alt="The EFB app taxiing out: the status line with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
+
+Taxiing out with 80 L of the 140 L planned, the parking brake having
+been off at the start.

@@ -222,6 +222,46 @@ export default [
     rules,
   },
   {
+    // The screenshots' stand-ins for the EFB and their states, which
+    // Chromium runs, see internal/plugin/screenshots.
+    files: [
+      "internal/plugin/screenshots/harness.js",
+      "internal/plugin/screenshots/states.js",
+    ],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "script",
+      globals: readonly("Node", "document", "window"),
+    },
+    rules,
+  },
+  {
+    // What renders them, which node runs, and the functions it runs in
+    // Chromium's pages, with their globals.
+    files: ["internal/plugin/screenshots/render.js"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "commonjs",
+      globals: readonly(
+        "Blob",
+        "Buffer",
+        "OffscreenCanvas",
+        "__dirname",
+        "__get",
+        "atob",
+        "btoa",
+        "console",
+        "createImageBitmap",
+        "document",
+        "process",
+        "screenshotStates",
+        "show",
+        "window",
+      ),
+    },
+    rules,
+  },
+  {
     files: ["eslint.config.mjs"],
     languageOptions: { ecmaVersion: "latest", sourceType: "module" },
     rules,

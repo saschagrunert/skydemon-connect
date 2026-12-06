@@ -211,13 +211,15 @@ jobs:
   # imports. tools/go.mod isn't one: of its tools, only go-winres goes into
   # the exe, which every run builds anyway, and the DLL's test doesn't use.
   # Not for a release, which tests the DLL of its bundle itself, and for
-  # which bundle doesn't run.
+  # which bundle doesn't run. Whether the screenshots of the EFB app are
+  # to be checked, too: see screenshots.
   changes:
     if: ${{ !inputs.release }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       test-dll: ${{ steps.changed.outputs.test-dll }}
+      screenshots: ${{ steps.changed.outputs.screenshots }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -336,6 +338,42 @@ jobs:
             esac
           done
 
+  # The screenshots of the EFB app's page in docs/images/efb, rendered
+  # anew in Playwright's image, which tools/playwright/Containerfile pins
+  # by digest, as make screenshots renders them locally, so that both get
+  # the same Chromium, libraries and fonts: they must be the committed
+  # ones, pixel for pixel, see internal/plugin/screenshots/render.js.
+  # The image, rather than npx playwright install --with-deps on the
+  # runner, as the runner's system, which an image update changes, would
+  # differ from a contributor's. When changes says an input of them
+  # changed, in a push or a pull request, and in every other run but a
+  # release's, which ships no images of its own, e.g. weekly, so that a
+  # pinned image gone from its registry shows; also should changes fail.
+  # On a failure, the images rendered and those of the differences are
+  # kept, to download from the run's page; make screenshots renders them
+  # locally to commit.
+  screenshots:
+    needs: changes
+    if: >-
+      !cancelled() && !inputs.release &&
+      (needs.changes.result != 'success' || needs.changes.outputs.screenshots == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make screenshots-check
+        env:
+          CONTAINER_RUNTIME: docker
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: build/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The Makefile's Windows-host path (.exe tools, the zipped golangci-lint,
   # unzip), in Git Bash as a contributor on Windows would run it. Not make
   # lint, which would only repeat the lint job's GOOS=windows run, the
@@ -443,7 +481,8 @@ jobs:
 
   # The versions pinned by hand, which Dependabot doesn't bump: the
   # Makefile's golangci-lint, shellcheck, typos and MSFS SDK, zizmor's
-  # above and the Go toolchain of go.mod and tools/go.mod. One behind
+  # above, the Go toolchain of go.mod and tools/go.mod, and Playwright's
+  # image, whose version tools/js pins too. One behind
   # upstream's latest fails the weekly run, which GitHub tells of, unlike
   # a warning of a green run; on demand it is a warning. A version that
   # couldn't be read, e.g. offline, is a warning only. Not in release's dry
@@ -480,6 +519,17 @@ jobs:
             tag=$(gh api "repos/$1/releases/latest" --jq .tag_name) || return 0
             echo "${tag#v}"
           }
+          # aged is the highest version of repository $1's releases a week
+          # old or more, as tools/js's lock and Dependabot's cooldown take
+          # them: a newer release isn't behind yet.
+          aged() {
+            local cutoff tags
+            cutoff=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+            tags=$(gh api "repos/$1/releases?per_page=50" --jq \
+              ".[] | select(.draft or .prerelease | not) | select(.published_at <= \"$cutoff\") | .tag_name | ltrimstr(\"v\")") ||
+              return 0
+            sort -V <<<"$tags" | tail -n 1
+          }
           check golangci-lint "$(sed -n 's/^GOLANGCI_LINT_VERSION = //p' Makefile)" \
             "$(release golangci/golangci-lint)"
           check shellcheck "$(sed -n 's/^SHELLCHECK_VERSION = //p' Makefile)" \
@@ -489,6 +539,13 @@ jobs:
           check zizmor \
             "$(sed -nE '/zizmor-action@/,/version:/ s/^ +version: ([0-9.]+)$/\1/p' .github/workflows/ci.yml)" \
             "$(release zizmorcore/zizmor)"
+          # Of the image's tag on its FROM line, e.g. v1.65.1-noble; make
+          # screenshots fails unless tools/js pins the same. Against its
+          # release a week old, see aged.
+          check Playwright \
+            "$(awk '$1 == "FROM" { for (i = 2; i <= NF; i++) if ($i !~ /^--/) { print $i; break }; exit }' \
+              tools/playwright/Containerfile | sed -nE 's/^[^:]+:v([0-9.]+)-.*/\1/p')" \
+            "$(aged microsoft/playwright)"
           go=$(curl -fsSL --retry 3 'https://go.dev/dl/?mode=json' |
             jq -r '[.[] | select(.stable)][0].version') || go=
           for mod in go.mod tools/go.mod; do

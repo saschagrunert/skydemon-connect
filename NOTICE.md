@@ -73,5 +73,13 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+The source contains the font [Inter](https://rsms.me/inter/), version
+4.1, unmodified, in `internal/plugin/screenshots/fonts`, with which the
+screenshots of the EFB app in `docs/images/efb` are made. It is © The
+Inter Project Authors, under the
+[SIL Open Font License 1.1](https://openfontlicense.org), in `OFL.txt`
+there, and is not covered by SkyDemonConnect's Apache License 2.0. The
+release zip contains neither the font nor the screenshots.
+
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, openAIP or GeoNames.

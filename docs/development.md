@@ -121,27 +121,29 @@ of go.mod's `toolchain` line (downloading it if needed), so that a build
 gives the same exe everywhere; CI installs that one, which
 `make verify-tidy` checks. `make help` lists all targets; the main ones:
 
-| Command              | What it does                                                                                       | Needs                                                                            |
-| -------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `make build`         | builds `build/SkyDemonConnect.exe`, cross-compiled                                                 | Go                                                                               |
-| `make test`          | runs `make test-js`, then `make test-go`                                                           | what those need                                                                  |
-| `make test-go`       | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
-| `make test-js`       | checks the plugin's scripts are up to date (with Go), checks them with node and runs their tests   | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
-| `make lint`          | runs the pinned golangci-lint, for the host and Windows                                            | curl and tar (unzip on Windows)                                                  |
-| `make golangci-lint` | checks the pinned golangci-lint, and the Go code's formatting                                      | curl and tar (unzip on Windows)                                                  |
-| `make lint-js`       | checks the plugin's JavaScript and its tests with ESLint                                           | podman                                                                           |
-| `make typecheck-js`  | checks the plugin's scripts against the MSFS SDK's typings, tsc                                    | podman                                                                           |
-| `make actionlint`    | checks the GitHub workflows with actionlint and shellcheck, and tools/ci's scripts with shellcheck | Go, curl and tar (unzip on Windows)                                              |
-| `make verify-format` | checks the Markdown, YAML, JSON and JavaScript with Prettier                                       | podman                                                                           |
-| `make verify-js`     | runs `verify-format`, `lint-js` and `typecheck-js` at once                                         | podman                                                                           |
-| `make format`        | formats them                                                                                       | podman                                                                           |
-| `make verify-tidy`   | checks go.mod and tools/go.mod are tidy and pin the same Go                                        | Go                                                                               |
-| `make typos`         | checks the spelling with the pinned typos, as CI does                                              | curl and tar (unzip on Windows)                                                  |
-| `make zizmor`        | audits the GitHub workflows with zizmor of `ci.yml`'s version, offline unless `GH_TOKEN` is set    | podman                                                                           |
-| `make govulncheck`   | checks the release build and its tools for known vulnerabilities                                   | Go                                                                               |
-| `make demo`          | flies the demo circle in a console, without MSFS                                                   | Go                                                                               |
-| `make bundle`        | builds the release zip, with `SimConnect.dll` and `places.bin.gz`                                  | curl, unzip and `msiextract` from msitools                                       |
-| `make places`        | builds only `places.bin.gz`, the towns, of GeoNames' cities500                                     | curl                                                                             |
+| Command                  | What it does                                                                                       | Needs                                                                            |
+| ------------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `make build`             | builds `build/SkyDemonConnect.exe`, cross-compiled                                                 | Go                                                                               |
+| `make test`              | runs `make test-js`, then `make test-go`                                                           | what those need                                                                  |
+| `make test-go`           | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
+| `make test-js`           | checks the plugin's scripts are up to date (with Go), checks them with node and runs their tests   | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
+| `make lint`              | runs the pinned golangci-lint, for the host and Windows                                            | curl and tar (unzip on Windows)                                                  |
+| `make golangci-lint`     | checks the pinned golangci-lint, and the Go code's formatting                                      | curl and tar (unzip on Windows)                                                  |
+| `make lint-js`           | checks the plugin's JavaScript, its tests and the screenshots' scripts with ESLint                 | podman                                                                           |
+| `make typecheck-js`      | checks the plugin's scripts against the MSFS SDK's typings, tsc                                    | podman                                                                           |
+| `make actionlint`        | checks the GitHub workflows with actionlint and shellcheck, and tools/ci's scripts with shellcheck | Go, curl and tar (unzip on Windows)                                              |
+| `make verify-format`     | checks the Markdown, YAML, JSON and JavaScript with Prettier                                       | podman                                                                           |
+| `make verify-js`         | runs `verify-format`, `lint-js` and `typecheck-js` at once                                         | podman                                                                           |
+| `make format`            | formats them                                                                                       | podman                                                                           |
+| `make verify-tidy`       | checks go.mod and tools/go.mod are tidy and pin the same Go                                        | Go                                                                               |
+| `make typos`             | checks the spelling with the pinned typos, as CI does                                              | curl and tar (unzip on Windows)                                                  |
+| `make zizmor`            | audits the GitHub workflows with zizmor of `ci.yml`'s version, offline unless `GH_TOKEN` is set    | podman                                                                           |
+| `make screenshots`       | renders the EFB app's screenshots into `docs/images/efb`                                           | podman                                                                           |
+| `make screenshots-check` | checks them against a new rendering, with images of the differences in `build/screenshots`         | podman                                                                           |
+| `make govulncheck`       | checks the release build and its tools for known vulnerabilities                                   | Go                                                                               |
+| `make demo`              | flies the demo circle in a console, without MSFS                                                   | Go                                                                               |
+| `make bundle`            | builds the release zip, with `SimConnect.dll` and `places.bin.gz`                                  | curl, unzip and `msiextract` from msitools                                       |
+| `make places`            | builds only `places.bin.gz`, the towns, of GeoNames' cities500                                     | curl                                                                             |
 
 Where podman is needed, `CONTAINER_RUNTIME=docker` uses docker instead.
 ESLint follows `eslint.config.mjs`. `make bundle` downloads the 650 MB
@@ -181,6 +183,40 @@ the EFB app's pilot log is checked against. The rules both Go and
 the scripts have, e.g. which airport codes are taken, how far off an
 aerodrome may be or which names are tanks', are checked by
 `internal/plugin/contract_internal_test.go`.
+
+The screenshots of the EFB app's page in `docs/images/efb`, which
+`docs/efb.md` and the README show, are made by
+`internal/plugin/screenshots/render.js`: it loads the app's script of
+`internal/plugin/package` into Chromium, unchanged, with stand-ins for
+the EFB's globals (`harness.js`), sets up each state of `states.js`,
+e.g. `before` or `taxi`, of a made-up aircraft and route, and saves the
+page at 530 and 1024 px wide, at twice the pixels, as
+`<state>-<width>.png`. A state runs what the app does where it can: the
+cockpit set-up by its key events, the tracker tick by tick as the
+aircraft moves, the check before take-off. It runs in the linux/amd64
+build of Playwright's image, which `tools/playwright/Containerfile` pins
+by digest, with the Playwright of `tools/js`, and every text is in the
+Inter of `fonts/`, so that no system font matters; the clock and the
+sim's time are fixed, and no animation runs. So each render, on any
+machine, is of the same Chromium and gives the same pixels; on an arm64
+machine podman or docker runs it emulated, slower: on a Mac as it is, on
+Linux with `qemu-user-static` (binfmt) installed. After a change to the
+page, its styles or the states, run `make screenshots` and commit the
+images it changed: it writes only those whose pixels changed, or are
+new, optimised losslessly by the oxipng of `tools/js`, a few seconds
+each, so that the others stay as committed. A state dropped leaves its
+images, to delete. Show a new image in the docs by its relative path,
+with an `alt` text that says what it shows and a `width` of half its
+pixels or less. The release zip ships no images: its pages show the
+`alt` texts, GitHub the images. `make screenshots-check` renders them
+and fails, listing them, unless each is the committed one, pixel for
+pixel, a channel's 2 of 255 aside, and writes each that differs,
+optimised, into `build/screenshots`, with `<name>-diff.png`, the
+differences in pink over the committed image. CI's `screenshots` job
+runs it when the app's script, the renderer, its states or font, the
+images, Playwright's pins, the workflow or the Makefile's lines of them
+change, and keeps `build/screenshots` as the artifact `screenshots` when
+it fails: if in doubt, commit that artifact's images.
 
 The plugin's two scripts, the route plugin's `route-plugin.js` and the EFB
 app's `SkyDemonConnect.js` in `internal/plugin/package`, are each one
@@ -266,16 +302,17 @@ An input that fails is written to the package's `testdata/fuzz/`, where
 every `go test` runs it as a seed from then on: commit it with the fix.
 
 To bump the MSFS SDK, golangci-lint, shellcheck, typos, node's major
-version (to the next LTS), Go or zizmor, see the comments at the top of
-the Makefile and in `.github/workflows/ci.yml`; the weekly `ci` run
-fails, which GitHub emails about, while any but node's is behind its
-latest release. Dependabot covers the actions, the node image's minor
-and patch versions in `tools/node/Containerfile`, Prettier, ESLint, tsc,
-the MSFS SDK's typings and their dependencies in
-`tools/js/package-lock.json`, and go-winres, govulncheck and actionlint
-in `tools/go.mod`, with the dependencies they require. A
-Prettier bump may format some files anew: run `make format` and push
-that to Dependabot's pull request. GitHub turns off scheduled workflows
+version (to the next LTS), Playwright (its image and `tools/js`
+together), Go or zizmor, see the comments at the top of the Makefile and
+in `.github/workflows/ci.yml`; the weekly `ci` run fails, which GitHub
+emails about, while any but node's is behind its latest release.
+Dependabot covers the actions, the node image's minor and patch versions
+in `tools/node/Containerfile`, Prettier, ESLint, tsc, the MSFS SDK's
+typings, oxipng and their dependencies in `tools/js/package-lock.json`,
+but for Playwright, and go-winres, govulncheck and actionlint in
+`tools/go.mod`, with the dependencies they require. A Prettier bump may
+format some files anew: run `make format` and push that to Dependabot's
+pull request. GitHub turns off scheduled workflows
 after 60 days without activity in the repository; re-enable the weekly
 `ci` run in the Actions tab if it was.
 
