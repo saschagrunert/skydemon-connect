@@ -1,4 +1,13 @@
   /**
+   * A route's fuel and payload, as one text to tell them by: see
+   * Loader.putIn.
+   * @param {ServerRoute} route
+   */
+  function loadsKey(route) {
+    return JSON.stringify([route.loads || [], route.fuelUnit || ""]);
+  }
+
+  /**
    * Loads a route's fuel and payload into the aircraft, reads back what it
    * holds and says so, with what the aircraft weighs since, for the app's
    * page. nameOf names a route, notify shows a notification, see
@@ -18,8 +27,14 @@
       this.weighing = false;
       // weighFailed: a read of the mass failed while weighing, logged once.
       this.weighFailed = false;
-      // loading is the load running, null without.
+      // loading is the load running, null without. putIn is what the
+      // app last put into the aircraft in this flight, by Load, a load
+      // again or the cockpit set-up, { key, held }, key the route's fuel
+      // and payload, see loadsKey, held what the aircraft held after it,
+      // see loadsHeld: null for nothing, see Sender.resync.
       this.loading = null;
+      /** @type {{ key: string, held: { gallons: number, lbs: number } } | null} */
+      this.putIn = null;
     }
 
     /**
@@ -72,6 +87,9 @@
         const loaded = reading(() => loadedText(plan));
         const name = this.nameOf(route);
         this.say(loaded.text, true);
+        if (loaded.ok) {
+          this.putIn = { key: loadsKey(route), held: loadsHeld() };
+        }
         this.notify(
           loaded.ok
             ? "Fuel and payload of " + name + " loaded"
@@ -90,6 +108,62 @@
         this.say("Not loaded (" + why + ")");
         this.notify("Fuel and payload not loaded (" + why + ")", "error");
       }
+    }
+
+    /**
+     * Loads plan, of route, into flight again, by itself, as route came
+     * with other fuel and payload, see Sender.resync, unless a load runs:
+     * says so, as Load does, and returns what it did, "" for nothing.
+     * Never fails.
+     * @param {ServerRoute} route
+     * @param {ReturnType<typeof loadPlan>} plan
+     * @param {number} flight
+     * @returns {Promise<string>}
+     */
+    loadAgain(route, plan, flight) {
+      if (this.loading) {
+        return Promise.resolve("");
+      }
+      const run = (async () => {
+        await putLoads(plan);
+        await sleep(VERIFY_MS);
+        if (this.flight() !== flight) {
+          return "";
+        }
+        const loaded = loadedParts(plan);
+        const text =
+          (loaded.ok
+            ? "Fuel and payload loaded again at "
+            : "Fuel and payload only partly loaded again at ") +
+          zuluNow() +
+          ", changed in SkyDemon: " +
+          loaded.parts.join("; ");
+        this.say(text, true);
+        if (loaded.ok) {
+          this.putIn = { key: loadsKey(route), held: loadsHeld() };
+        }
+        console[loaded.ok ? "log" : "error"]("[SkyDemonConnect] " + text);
+        this.notify(
+          (loaded.ok
+            ? "Fuel and payload of "
+            : "Fuel and payload only partly loaded of ") +
+            this.nameOf(route) +
+            " loaded again, changed in SkyDemon",
+          loaded.ok ? "success" : "warning",
+        );
+        return text;
+      })().catch((e) => {
+        console.error(
+          "[SkyDemonConnect] fuel and payload not loaded again: " +
+            errorText(e),
+        );
+        return "";
+      });
+      const done = () => {
+        this.loading = null;
+      };
+      this.loading = run.then(done, done);
+      return run;
     }
 
     /**

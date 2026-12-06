@@ -93,6 +93,17 @@
   // taxies out: the cockpit set-up sets nothing then, and the EFB app
   // checks the fuel and payload, see checkTaxi.
   const TAXI_OUT_KT = 5;
+  // What a cockpit set-up did goes to SkyDemonConnect, the route plugin's
+  // for the EFB app's page, the EFB app's own for the log, in at most
+  // this many characters, UTF-16 code units, see setupDoneText: each of
+  // 3 bytes at most in UTF-8, within what SkyDemonConnect takes,
+  // routeserver's MaxSetupDone, as contract_internal_test.go checks.
+  const SETUP_DONE_MAX = 1000;
+  // Waiting for the avionics' power this long, the cockpit set-up logs
+  // what the aircraft's power signals say, see powerSignals: an aircraft
+  // of its own electrical system may not tell its avionics' power by
+  // MSFS's.
+  const SETUP_SIGNALS_MS = 30000;
   // The frequencies the radios tune, in MHz, the ADF's in kHz: the
   // cockpit set-up tunes no other. One read back this close to what was
   // set was taken: the sim may keep a frequency of 8.33 kHz spacing as
@@ -105,6 +116,10 @@
   const ADF_MAX_KHZ = 1750;
   const FREQ_TOLERANCE_MHZ = 0.004;
   const ADF_TOLERANCE_KHZ = 0.25;
+  // An altimeter read back this close to the sim's sea-level pressure, in
+  // hPa, took QNH: see qnhSteps.
+  const QNH_TOLERANCE_HPA = 0.5;
+  const INHG_PER_HPA = 0.02953;
   // The MFD shows the cockpit set-up's summary in a line of 75 characters
   // at most, after "SkyDemonConnect: ".
   const SETUP_SUMMARY_MAX = 58;

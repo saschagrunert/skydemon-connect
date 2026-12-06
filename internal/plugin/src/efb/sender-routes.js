@@ -26,7 +26,7 @@
         waiting &&
         (this.avionics || !this.route || this.route.id !== waiting.route.id)
       ) {
-        this.setup.waiting = null;
+        this.setup.forget();
       }
       this.saySetup(
         this.setup.tick(
@@ -38,7 +38,7 @@
       // An answer to a request asked before a tap on the switch was done
       // doesn't take it back: see takeSetup.
       const switched = this.setupSwitch.version;
-      const asked = await askServer(ROUTE_URL);
+      const asked = await askServer(this.routeUrl());
       const firstAsk = this.firstAsk;
       this.firstAsk = false;
       // The flight was left meanwhile: the next poll says so.
@@ -116,6 +116,9 @@
       this.canLoad.set(false);
       this.canFile.set(false);
       this.showSetup("", [], null);
+      this.pluginState = "";
+      // Nothing is set up between flights, see the switch in Sender.
+      this.setup.forget();
       this.taxiStatus.set("");
       this.sent.set(false);
       this.status.set("Waiting for the flight to start");
@@ -151,7 +154,12 @@
       this.setupHeld = null;
       this.setup.reset();
       this.setupDone = "";
+      this.pluginState = "";
       this.setupsRunning = 0;
+      this.resyncFor = null;
+      this.resyncWhy = "";
+      this.loadReport = "";
+      this.loader.putIn = null;
       // The block times start over, should no tick of this flight have
       // yet, see tick: the flight before's would tell the page it has
       // moved off blocks. Not once one has: it may have seen the engine
@@ -220,6 +228,9 @@
       this.show(route);
       this.showCanLoad();
       this.files.takeIn(route);
+      if (route && !avionics) {
+        this.resync(route);
+      }
 
       if (avionics) {
         // The G1000, or other avionics, load this route, and the ones
@@ -292,11 +303,13 @@
      * at switched, see CockpitSwitch.takeIn, and, while avionics, a route
      * plugin's name, load the routes, what its set-up did, its summary,
      * see pluginSetupText, at the time it was first seen, and its lines,
-     * see setupText, shown until a flight without one.
+     * see setupText, shown until a flight without one, else what it does,
+     * see showSetupState.
      */
     takeSetup(answer, avionics, switched) {
       this.setupSwitch.takeIn(answer.setup, switched);
       this.setup.on = this.setupSwitch.on.get();
+      this.pluginState = avionics ? answer.setupState || "" : "";
       if (avionics && answer.setupDone) {
         if (answer.setupDone !== this.setupDone) {
           this.setupDone = answer.setupDone;

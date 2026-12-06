@@ -30,6 +30,18 @@ const (
 	MaxSetupDone   = 3072
 )
 
+// SetupStateParam is what the route plugin's cockpit set-up does while it
+// hasn't done it, as text, in its requests for the route, e.g. that it
+// waits for the avionics' power or why it didn't set up, see
+// route.Route.CockpitSetupState, taken as SetupDoneParam is. The EFB
+// app's own goes as SetupDoneParam, for the log only: see logEFB.
+const SetupStateParam = "setupState"
+
+// maxSetupStates is how often what a cockpit set-up does is logged at
+// most, the route plugin's and the EFB app's each, as it changes: any
+// MSFS package could send other texts with each request.
+const maxSetupStates = 100
+
 const (
 	// setupEvery is how often the switch may be turned at most, and
 	// setupsPerHour how often in an hour: any MSFS package can send the
@@ -158,14 +170,20 @@ func (l *limiter) start(every time.Duration, perHour int, tooMany error) error {
 	return nil
 }
 
+// oneLine is text, of setupDone, on one line for the log: its lines one
+// after the other, after " | ".
+func oneLine(text string) string { return strings.ReplaceAll(text, "\n", " | ") }
+
 // setupDone is what the route plugin's set-up did, of its SetupDoneParam
 // text, as the EFB app's page shows it: valid UTF-8, without control
 // characters but line breaks, nor format characters, e.g. U+202E, which
-// would turn the text around, at most MaxSetupDone bytes, cut at a
-// line's end where longer.
+// would turn the text around, nor the line and paragraph separators,
+// U+2028 and U+2029, which would start a line of the log, at most
+// MaxSetupDone bytes, cut at a line's end where longer.
 func setupDone(text string) string {
 	text = strings.Map(func(r rune) rune {
-		if r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
+		if r != '\n' &&
+			(unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)) {
 			return -1
 		}
 

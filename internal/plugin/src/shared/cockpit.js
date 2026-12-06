@@ -16,17 +16,54 @@
       : null;
   }
 
+  // The SimVars that tell the avionics' power, see avionicsPowered, with
+  // their units, and the general panel's circuit, which only powerSignals
+  // tells: it has power with the battery, before the avionics do.
+  const POWER_SIGNALS = [
+    ["ELECTRICAL AVIONICS BUS VOLTAGE", "volts"],
+    ["CIRCUIT AVIONICS ON", "bool"],
+    ["ELECTRICAL MAIN BUS VOLTAGE", "volts"],
+    ["AVIONICS MASTER SWITCH:1", "bool"],
+    ["CIRCUIT GENERAL PANEL ON", "bool"],
+  ];
+
+  // What counts as the avionics' power, see avionicsPowered, for the log.
+  const POWER_RULE =
+    "powered from the avionics bus at " +
+    AP_POWER_V +
+    " V, the avionics circuit on, or the main bus at " +
+    AP_POWER_V +
+    " V with the avionics master switch on";
+
   /**
    * Whether the avionics, and with them the autopilot and the radios,
    * have power: by their bus's voltage, or the avionics circuit,
-   * whichever the aircraft's electrical system has. Without, they may
-   * drop the key events.
+   * whichever the aircraft's electrical system has, else by the main
+   * bus's voltage with the avionics master switch on, for an aircraft
+   * whose own electrical system fills neither. Without, they may drop
+   * the key events.
    */
   function avionicsPowered() {
+    const get = (name, unit) => SimVar.GetSimVarValue(name, unit);
     return (
-      SimVar.GetSimVarValue("ELECTRICAL AVIONICS BUS VOLTAGE", "volts") >=
-        AP_POWER_V || !!SimVar.GetSimVarValue("CIRCUIT AVIONICS ON", "bool")
+      get("ELECTRICAL AVIONICS BUS VOLTAGE", "volts") >= AP_POWER_V ||
+      !!get("CIRCUIT AVIONICS ON", "bool") ||
+      (get("ELECTRICAL MAIN BUS VOLTAGE", "volts") >= AP_POWER_V &&
+        !!get("AVIONICS MASTER SWITCH:1", "bool"))
     );
+  }
+
+  /**
+   * What the SimVars of POWER_SIGNALS say, as text for the log, e.g.
+   * "ELECTRICAL AVIONICS BUS VOLTAGE 0 V, CIRCUIT AVIONICS ON 0, …":
+   * what an aircraft whose avionics never count as powered fills.
+   */
+  function powerSignals() {
+    return POWER_SIGNALS.map(([name, unit]) => {
+      const v = Number(SimVar.GetSimVarValue(name, unit));
+      const shown = Number.isFinite(v) ? String(Math.round(v * 10) / 10) : "?";
+      return name + " " + shown + (unit === "volts" ? " V" : "");
+    }).join(", ");
   }
 
   /** deg as a heading from 0 up to 360. */
@@ -258,6 +295,11 @@
       unit: "KHz",
       tolerance: ADF_TOLERANCE_KHZ,
     },
+    qnh: {
+      name: "KOHLSMAN SETTING MB:1",
+      unit: "millibars",
+      tolerance: QNH_TOLERANCE_HPA,
+    },
   };
 
   /** The value of SETUP_VARS' key in the sim now. */
@@ -305,12 +347,31 @@
    */
 
   /**
+   * What the cockpit set-up told, as one text for SkyDemonConnect: the
+   * route plugin's, to hand on to the EFB app, the EFB app's own, for the
+   * log: its summary, if any, and its lines, a line each, whole lines up
+   * to SETUP_DONE_MAX characters.
+   * @param {SetupTold} told
+   */
+  function setupDoneText(told) {
+    let text = told.summary || "Cockpit set-up";
+    for (const line of told.lines) {
+      if (text.length + 1 + line.length > SETUP_DONE_MAX) {
+        break;
+      }
+      text += "\n" + line;
+    }
+    return text;
+  }
+
+  /**
    * Sets up the cockpit for a route at its start, as the route plugin
    * loads it by itself there, or the EFB app sends it so: the fuel and
    * payload, the COM radios to the departure's ATIS and Delivery or
    * Ground, the NAV and ADF radios' standby to the route's first VORs and
    * NDB, the heading bug and the course selectors to the first leg's
-   * course, and the autopilot's altitude to its level. Once a flight, so
+   * course, the altimeter to QNH, and the autopilot's altitude to its
+   * level. Once a flight, so
    * that what the pilot sets after it stays, e.g. a clearance, also with
    * a route saved anew; only on the ground at the start, before the
    * aircraft has flown, and while on: the switch on the EFB app's page,
@@ -323,9 +384,14 @@
   class CockpitSetup {
     constructor() {
       // on: the switch, as SkyDemonConnect's last answer had it. The
-      // rest is the flight's, see reset.
+      // rest is the flight's, see reset, set here too for their types.
       this.on = true;
       this.polls = 0;
+      this.waitedAt = 0;
+      this.signals = "";
+      this.state = "";
+      this.done = false;
+      this.why = "";
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.stableTimer = null;
       /** @type {SetupFor | null} */
@@ -334,13 +400,18 @@
     }
 
     /**
-     * Forgets the route waiting for the avionics' power, if it is
-     * route's, or any with none.
+     * Forgets the route waiting, for the avionics' power or another
+     * reason, if it is route's, or any with none, and what it waited for,
+     * see state and why, but what was set up.
      * @param {ServerRoute} [route]
      */
     forget(route) {
       if (this.waiting && (!route || this.waiting.route.id === route.id)) {
         this.waiting = null;
+        this.why = "";
+        if (!this.done) {
+          this.state = "";
+        }
       }
     }
 
@@ -354,7 +425,15 @@
       // flight's polls; stableTimer is the timer that takes before once
       // the avionics' power lasted, null without. waiting: the route to
       // set up for once the avionics have power, null without; told: a
-      // wait for power was logged in this flight.
+      // wait for power was logged in this flight, since waitedAt, by
+      // Date.now, and signals: its power signals, see powerSignals, as
+      // logged after SETUP_SIGNALS_MS, "" before.
+      // state: what it does or did, as text, its first line a summary,
+      // for the page and SkyDemonConnect's log, "" before it waits or
+      // tells anything, see attempt; done: that state is what it set up,
+      // see setupDoneText, not why it waits or didn't; why: why the route
+      // waiting isn't set up now, e.g. "taxiing", "" while it waits for
+      // the avionics' power or none waits.
       this.over = false;
       /** @type {Record<string, number> | null} */
       this.before = null;
@@ -365,6 +444,11 @@
       /** @type {SetupFor | null} */
       this.waiting = null;
       this.told = false;
+      this.waitedAt = 0;
+      this.signals = "";
+      this.state = "";
+      this.done = false;
+      this.why = "";
     }
 
     /**
@@ -457,9 +541,11 @@
      * input sets it, the fuel and payload as the EFB app's Load puts
      * them, all read back AP_VERIFY_MS later. One read back neither as
      * set nor unchanged the pilot set meanwhile: nothing is said of it.
-     * Not while the aircraft taxies, faster than TAXI_OUT_KT. flew tells
-     * whether the aircraft has flown in this flight, current whether the
-     * flight it was for still runs.
+     * Not while the aircraft taxies, faster than TAXI_OUT_KT, nor away
+     * from the route's start, nor while it is off: the route waits then,
+     * tried again with each poll, see tick, the reason in state; given up
+     * once flown. flew tells whether the aircraft has flown in this
+     * flight, current whether the flight it was for still runs.
      * @param {() => boolean} current
      * @param {boolean} flew
      * @returns {Promise<SetupTold | null>}
@@ -470,25 +556,32 @@
         return null;
       }
       let why = "";
-      if (!this.on) {
+      if (flew) {
+        why = "the aircraft has flown";
+      } else if (!this.on) {
         why = "it is off";
-      } else if (flew || !atStart(w.route)) {
-        why = "not at the start before a flight";
+      } else if (!atStart(w.route)) {
+        why = "not at the route's start";
       } else if (groundSpeedKt() > TAXI_OUT_KT) {
         why = "taxiing";
       }
-      if (why) {
+      if (why !== this.why && why) {
         console.log("[SkyDemonConnect] cockpit not set up: " + why);
-        this.waiting = null;
+      }
+      this.why = why;
+      if (why) {
+        this.state = "Cockpit not set up: " + why;
+        this.done = false;
+        // Tried again with each poll, see tick, should the reason go,
+        // e.g. the switch turned on, the aircraft settled at the start
+        // as the flight starts or stopped taxiing: not once flown.
+        if (flew) {
+          this.waiting = null;
+        }
         return null;
       }
       if (!this.watchPower()) {
-        if (!this.told) {
-          this.told = true;
-          console.log(
-            "[SkyDemonConnect] cockpit set-up waits for the avionics' power",
-          );
-        }
+        this.waitForPower();
         return null;
       }
       this.over = true;
@@ -514,6 +607,7 @@
       };
       altitudeSteps(w, step, skipped);
       courseSteps(w, step, skipped);
+      qnhSteps(step, skipped);
       comSteps(w, step, skipped);
       navaidSteps(w, step, skipped);
       const plan = loadsPlan(w, loads, this.loads || loads, skipped);
@@ -577,7 +671,8 @@
         );
       }
       const parts = summaryParts(steps, loaded);
-      return {
+      /** @type {SetupTold} */
+      const told = {
         summary: setupSummary(parts, failed),
         lines: all,
         ok: failed.length === 0,
@@ -585,7 +680,78 @@
         parts,
         failed,
       };
+      this.state = setupDoneText(told);
+      this.done = true;
+      return told;
     }
+
+    /**
+     * Notes that it waits for the avionics' power, see attempt: logged
+     * once a flight, and once more with the power signals, see
+     * powerSignals, after SETUP_SIGNALS_MS.
+     */
+    waitForPower() {
+      const waits = "Cockpit set-up waits for the avionics' power";
+      if (!this.told) {
+        this.told = true;
+        this.waitedAt = Date.now();
+        console.log("[SkyDemonConnect] " + waits);
+      } else if (
+        this.signals === "" &&
+        Date.now() - this.waitedAt >= SETUP_SIGNALS_MS
+      ) {
+        this.signals =
+          "Power after " +
+          SETUP_SIGNALS_MS / 1000 +
+          " s: " +
+          powerSignals() +
+          "; " +
+          POWER_RULE;
+        console.log("[SkyDemonConnect] " + waits + ": " + this.signals);
+      }
+      this.state = this.signals ? waits + "\n" + this.signals : waits;
+      this.done = false;
+    }
+  }
+
+  /**
+   * The altimeter to QNH, the sim's sea-level pressure there, by
+   * BAROMETRIC, as MSFS's B key sets it, read back from the first
+   * altimeter's setting: not without one, nor without the pressure. See
+   * CockpitSetup.attempt for step and skipped.
+   * @param {(s: SetupStep, what: string) => boolean} step
+   * @param {string[]} skipped
+   */
+  function qnhSteps(step, skipped) {
+    const hpa = Number(
+      SimVar.GetSimVarValue("SEA LEVEL PRESSURE", "millibars"),
+    );
+    if (!Number.isFinite(setupVar("qnh")) || !(setupVar("qnh") > 0)) {
+      skipped.push("QNH not set: no altimeter in the sim");
+      return;
+    }
+    if (!(hpa > 0)) {
+      skipped.push("QNH not set: no sea-level pressure from the sim");
+      return;
+    }
+    const shown = String(Math.round(hpa));
+    const what =
+      "QNH " + shown + " hPa (" + (hpa * INHG_PER_HPA).toFixed(2) + " inHg)";
+    step(
+      {
+        key: "qnh",
+        want: hpa,
+        event: "K:BAROMETRIC",
+        unit: "number",
+        value: 0,
+        group: "QNH",
+        part: shown,
+        label: "QNH",
+        line: "Altimeter set to " + what + ": the sim's sea-level pressure",
+        notTaken: "Altimeter " + what + " not taken by this aircraft",
+      },
+      "QNH",
+    );
   }
 
   /**
@@ -933,6 +1099,10 @@
         .map((s) => s.part)
         .filter((p, i, all) => all.indexOf(p) === i);
       out.push([names.join("/"), degreesText(course[0].want)]);
+    }
+    const qnh = set.find((s) => s.group === "QNH");
+    if (qnh) {
+      out.push(["QNH", qnh.part]);
     }
     for (const group of ["COM", "NAV", "ADF"]) {
       const parts = set

@@ -408,6 +408,9 @@ func TestSetupDoneCut(t *testing.T) {
 		{"invalid", "a\xffb\tc", "abc"},
 		// Format characters, e.g. a right-to-left override.
 		{"format", "ALT \u202e0055\u200b TLA", "ALT 0055 TLA"},
+		// Line and paragraph separators, which would start a line of the
+		// log.
+		{"separators", "ALT 5500\u2028route: forged\u2029", "ALT 5500route: forged"},
 	} {
 		if got := routeserver.SetupDone(tc.in); got != tc.want {
 			t.Errorf("%s: %d bytes %q, want %d bytes", tc.name, len(got), got, len(tc.want))

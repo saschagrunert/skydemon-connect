@@ -14,23 +14,6 @@
   }
 
   /**
-   * What the cockpit set-up told, as one text for SkyDemonConnect to hand
-   * on to the EFB app: its summary, if any, and its lines, a line each,
-   * whole lines up to SETUP_DONE_MAX characters.
-   * @param {SetupTold} told
-   */
-  function setupText(told) {
-    let text = told.summary || "Cockpit set-up";
-    for (const line of told.lines) {
-      if (text.length + 1 + line.length > SETUP_DONE_MAX) {
-        break;
-      }
-      text += "\n" + line;
-    }
-    return text;
-  }
-
-  /**
    * A load handed to the avionics: late once it took too long, taken
    * once a newer load or flight took over, loader v2's route loader of
    * it, to cancel: see loadV2.

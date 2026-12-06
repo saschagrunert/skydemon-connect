@@ -305,6 +305,13 @@ from the EFB:
   aircraft has flown.
 - Until MSFS has the aircraft's position the app waits for it, and the
   page says so.
+- The [cockpit set-up](efb.md#cockpit-set-up-at-the-routes-start) sets
+  the radios and the altimeter with MSFS's standard events, which an
+  aircraft of its own systems may not take, and waits for the avionics'
+  power as MSFS tells it, which one of its own electrical system may not
+  tell: the status line then says what it waits for, and, after 30
+  seconds, the log what MSFS's power signals said, e.g.
+  `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | Power after 30 s: …`.
 
 The page says "Sending to the avionics…" while the route is being
 looked up and sent, during which **Send to avionics** doesn't send it a

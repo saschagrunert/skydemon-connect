@@ -82,8 +82,9 @@ func fullRoute() route.Route {
 			FuelUnusable:  6,
 			FuelKgPerL:    0.84,
 		},
-		CockpitSetup:     true,
-		CockpitSetupDone: "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
+		CockpitSetup:      true,
+		CockpitSetupDone:  "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
+		CockpitSetupState: "Cockpit set-up waits for the avionics' power",
 	}
 }
 

@@ -190,7 +190,8 @@ The screenshots of the EFB app's page in `docs/images/efb`, which
 `internal/plugin/package` into Chromium, unchanged, with stand-ins for
 the EFB's globals (`harness.js`), sets up each state of `states.js`,
 e.g. `before` or `taxi`, of a made-up aircraft and route, and saves the
-page at 530 and 1024 px wide, at twice the pixels, as
+page at 530, 940 (the tablet's, in portrait) and 1280 px wide, at
+twice the pixels, as
 `<state>-<width>.png`. A state runs what the app does where it can: the
 cockpit set-up by its key events, the tracker tick by tick as the
 aircraft moves, the check before take-off. It runs in the linux/amd64

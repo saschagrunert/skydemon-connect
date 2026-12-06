@@ -124,13 +124,15 @@
    * nothing, each after a dot, green where it went, sent, or the set-up
    * set all it set, amber where the aircraft didn't take some of it, as
    * setup or its lines say, as a route plugin's setup may be cut short,
-   * and grey else.
+   * and grey else, also where setup is what it does, waiting, e.g. that
+   * it waits for the avionics' power.
    * @param {string} status
    * @param {boolean} sent
    * @param {string} setup
    * @param {string[]} lines
+   * @param {boolean} [waiting]
    */
-  function statusHtml(status, sent, setup, lines) {
+  function statusHtml(status, sent, setup, lines, waiting) {
     const part = (mark, text) =>
       '<span class="sdc-mark' +
       (mark ? " " + mark : "") +
@@ -143,16 +145,18 @@
     if (setup) {
       parts.push(
         part(
-          setup.includes("not taken:") ||
-            lines.some(
-              (l) =>
-                l.endsWith(" not taken by this aircraft") ||
-                l.startsWith("Fuel and payload only partly loaded"),
-            )
-            ? "warn"
-            : setup.endsWith("nothing set")
-              ? ""
-              : "ok",
+          waiting
+            ? ""
+            : setup.includes("not taken:") ||
+                lines.some(
+                  (l) =>
+                    l.endsWith(" not taken by this aircraft") ||
+                    l.startsWith("Fuel and payload only partly loaded"),
+                )
+              ? "warn"
+              : setup.endsWith("nothing set")
+                ? ""
+                : "ok",
           setup,
         ),
       );
@@ -961,7 +965,9 @@
     // Clear of the EFB's bar of the clock above, which lies over the app,
     // with the margin of the page's first part after its style.
     // Its spaces are margins: Coherent GT, the EFB's, leaves out a flex
-    // box's gap.
+    // box's gap. Its text FONT_PX, larger in a wider window, which
+    // SkyDemonConnectView.measure sets, see fontFor: the rest in em of
+    // it, also the columns' least widths.
     ".skydemon-connect { display: flex; flex-direction: column;" +
     " padding: 52px 24px 0; color: white; font-size: 24px;" +
     " overflow-y: auto; height: 100%; box-sizing: border-box; }" +
@@ -973,9 +979,9 @@
     // Its parts in one column, see SkyDemonConnectView.arrange, or, from
     // WIDE_PX on, two: the cards on the left, the pilot log, the live
     // card and the block times on the right, the wider. The EFB's app
-    // area is of no fixed size: as narrow as about 530 px, or as wide as
-    // a tablet. No wider than 1400 px, centred, as longer lines read
-    // badly.
+    // area is of no fixed size: on its tablet about 935 px wide and 1370
+    // px high, in portrait, in a window as narrow as about 530 px, or
+    // wider. No wider than 1400 px, centred, as longer lines read badly.
     ".skydemon-connect .sdc-main { width: 100%; max-width: 1400px;" +
     " margin-left: auto; margin-right: auto; }" +
     ".skydemon-connect .sdc-col > * + * { margin-top: 20px; }" +
@@ -983,17 +989,18 @@
     " align-items: flex-start; }" +
     // The left column at least as wide as its widest button, the right
     // one as the page's one column at about 530 px, see WIDE_PX.
-    ".skydemon-connect .sdc-wide > .sdc-col { flex: 2; min-width: 420px; }" +
-    ".skydemon-connect .sdc-wide > .sdc-side { flex: 3; min-width: 482px;" +
+    ".skydemon-connect .sdc-wide > .sdc-col { flex: 2; min-width: 17.5em; }" +
+    ".skydemon-connect .sdc-wide > .sdc-side { flex: 3; min-width: 20em;" +
     " margin-left: 24px; }" +
     // The page's end clear of the EFB's buttons, which lie over the app:
     // an element, as an engine may leave a scrolling box's padding out at
     // its end.
     ".skydemon-connect .sdc-end { height: 92px; }" +
-    ".skydemon-connect .sdc-head { font-size: 28px; }" +
+    // 28 px of 24, as the hint's 20, the legs' 18 and the positions' 16.
+    ".skydemon-connect .sdc-head { font-size: 1.1667em; }" +
     ".skydemon-connect .sdc-dim { color: #a0a8b8; }" +
     // A short hint where a part says nothing else, smaller.
-    ".skydemon-connect .sdc-hint { color: #a0a8b8; font-size: 20px; }" +
+    ".skydemon-connect .sdc-hint { color: #a0a8b8; font-size: 0.8333em; }" +
     ".skydemon-connect .sdc-name { font-weight: bold; }" +
     ".skydemon-connect .sdc-card { display: flex; align-items: center;" +
     " padding: 16px 20px; border-radius: 10px;" +
@@ -1047,7 +1054,7 @@
     // the EFB's window may be, which can't scroll sideways. Lines below
     // the first may wrap, and the points', also within a word, e.g. a
     // long name, but for a position.
-    ".skydemon-connect .sdc-legs { font-size: 18px; width: 100%;" +
+    ".skydemon-connect .sdc-legs { font-size: 0.75em; width: 100%;" +
     " table-layout: fixed; }" +
     ".skydemon-connect .sdc-legs td { padding-right: 6px; white-space: nowrap;" +
     " vertical-align: top; }" +
@@ -1072,23 +1079,24 @@
     // is narrower than the position.
     ".skydemon-connect .sdc-roomy .sdc-nowrap { white-space: nowrap; }" +
     ".skydemon-connect .sdc-to { font-weight: bold; }" +
-    ".skydemon-connect .sdc-pos { font-weight: normal; font-size: 16px; }" +
+    // In a cell of the pilot log: 16 px of its 18.
+    ".skydemon-connect .sdc-pos { font-weight: normal; font-size: 0.8889em; }" +
     ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #6a7282; }" +
     ".skydemon-connect .sdc-low { color: #ff6060; }" +
     // Below what loading said, in the fuel and payload's card.
     ".skydemon-connect .sdc-mass { margin-top: 8px; }" +
-    // The fuel and payload's table in the left column of two, about 380
-    // px inside its card, smaller: its amounts and units don't break.
+    // The fuel and payload's table in the left column of two, about 16
+    // em inside its card, smaller: its amounts and units don't break.
     ".skydemon-connect .sdc-loads td { padding-right: 12px; }" +
-    ".skydemon-connect .sdc-wide .sdc-loads { font-size: 20px; }" +
+    ".skydemon-connect .sdc-wide .sdc-loads { font-size: 0.8333em; }" +
     // Below the table of the fuel and payload, in the page's flow.
     ".skydemon-connect .sdc-check { margin-top: 12px; }" +
     ".skydemon-connect .sdc-warn { color: #ffc040; }" +
     // The block times in rows of four, as wide as the page, fixed, at the
     // legs' size: eight in one row, or the page's size, don't fit a
     // column of about 530 px. A name too long wraps.
-    ".skydemon-connect .sdc-times { font-size: 18px; width: 100%;" +
+    ".skydemon-connect .sdc-times { font-size: 0.75em; width: 100%;" +
     " table-layout: fixed; }" +
     ".skydemon-connect .sdc-times td { width: 25%; padding-right: 6px; }" +
     ".skydemon-connect .sdc-times .sdc-next td { padding-top: 12px; }";

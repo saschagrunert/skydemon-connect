@@ -67,6 +67,7 @@ func TestScriptsMatchServer(t *testing.T) {
 			`"&` + routeserver.ClientParam + `="`,
 			`"&` + routeserver.FailedParam + `="`,
 			`"&` + routeserver.SetupDoneParam + `="`,
+			`"&` + routeserver.SetupStateParam + `="`,
 			`client: "` + routeserver.ClientG3000 + `",`,
 			`client: "` + routeserver.ClientG3X + `",`,
 		}, both...),
@@ -87,6 +88,13 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.ImportPath + `"`,
 			base + routeserver.SetupPath + `"`,
 			header("SETUP_PARAM", routeserver.SetupParam),
+			// What its own set-up does, and its page's width, by what,
+			// for the log.
+			`"&` + routeserver.SetupDoneParam + `="`,
+			`"&` + routeserver.WidthParam + `="`,
+			`"&` + routeserver.WidthByParam + `="`,
+			`const WIDTH_SOURCES = ["` +
+				strings.Join(routeserver.WidthSources, `", "`) + `"];`,
 		}, both...),
 	} {
 		text := script(t, path)
@@ -229,16 +237,18 @@ func TestEFBWaitsForAircraft(t *testing.T) {
 	}
 }
 
-// What the route plugin's cockpit set-up did, of SETUP_DONE_MAX of
-// JavaScript's characters at most, UTF-16 code units, each of 3 bytes at
-// most in UTF-8, e.g. "…", and a pair of them of 4, of whatever script
-// the points are named in, fits in what the route server takes.
+// What a cockpit set-up did, of SETUP_DONE_MAX of JavaScript's
+// characters at most, UTF-16 code units, each of 3 bytes at most in
+// UTF-8, e.g. "…", and a pair of them of 4, of whatever script the
+// points are named in, fits in what the route server takes.
 func TestSetupDoneFits(t *testing.T) {
 	t.Parallel()
 
-	if n := number(t, routeScript, "SETUP_DONE_MAX"); 3*n > routeserver.MaxSetupDone {
-		t.Errorf("the plugin sends %d characters, the route server takes %d bytes",
-			n, routeserver.MaxSetupDone)
+	for _, path := range []string{routeScript, efbScript} {
+		if n := number(t, path, "SETUP_DONE_MAX"); 3*n > routeserver.MaxSetupDone {
+			t.Errorf("%s sends %d characters, the route server takes %d bytes",
+				path, n, routeserver.MaxSetupDone)
+		}
 	}
 }
 

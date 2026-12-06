@@ -103,11 +103,15 @@
       // that it stayed up long enough to have moved off, see blockTimes;
       // flown, whether it flew since, as fast or high as for a takeoff.
       // airStart: the flight started in the air, flown without a lift-off
-      // seen, so that none after it is its takeoff.
+      // seen, so that none after it is its takeoff. lastLook is where the
+      // aircraft was at the last tick, and whether off the ground as fast
+      // or high as for a takeoff, { at, up }, null before: see flies.
       this.airborneSince = null;
       this.lifted = false;
       this.flown = false;
       this.airStart = false;
+      /** @type {{ at: { lat: number, lon: number }, up: boolean } | null} */
+      this.lastLook = null;
       // landedOn is the route followed as the aircraft last landed, whose
       // destination's ATA that landing is: see tick.
       this.landedOn = null;
@@ -204,9 +208,35 @@
       return { live, times: t };
     }
 
+    /**
+     * Whether the aircraft flies, off the ground as fast or high as for a
+     * takeoff, moved since the tick before, and as fast as for a takeoff
+     * or off the ground so at that tick too, as a helicopter lifting off
+     * straight up: as a flight starts, the sim may have it in the air for
+     * a moment, high above terrain not loaded yet, but standing, which
+     * would be a takeoff and a landing at the start, as flightSeen tells
+     * a flight. A flight started in the air flies from its second tick.
+     */
+    flies(gs, agl, onGround) {
+      const up = !onGround && (gs >= TAKEOFF_KT || agl >= TAKEOFF_AGL_FT);
+      const at = {
+        lat: this.read("PLANE LATITUDE", "degrees"),
+        lon: this.read("PLANE LONGITUDE", "degrees"),
+      };
+      const before = this.lastLook;
+      this.lastLook = { at, up };
+      return (
+        up &&
+        !!before &&
+        (gs >= TAKEOFF_KT || before.up) &&
+        (at.lat !== before.at.lat || at.lon !== before.at.lon)
+      );
+    }
+
     /** Notes the block times as the aircraft changes. */
     blockTimes(zulu, gs, agl, onGround, running) {
       const prev = this.prev;
+      const flies = this.flies(gs, agl, onGround);
 
       if (prev && !prev.running && running) {
         // After an engine stop or on blocks, as for another flight in the
@@ -228,18 +258,17 @@
         this.lifted = false;
       }
       // Lifting off is moving off, at airborneSince, as a helicopter may
-      // without taxiing, once the aircraft flies or stayed up for STAND_S:
-      // not as the sim's ground flag drops for a moment, e.g. as it
-      // settles. The stand before then ends, also as one on blocks for a
-      // turnaround, see below, and the next starts as it stands again.
+      // without taxiing, once the aircraft flies, see flies, or stayed up
+      // for STAND_S: not as the sim's ground flag drops for a moment, e.g.
+      // as it settles or as the flight starts. The stand before then
+      // ends, also as one on blocks for a turnaround, see below, and the
+      // next starts as it stands again.
       const since = this.airborneSince;
       if (
         !onGround &&
         since !== null &&
         !this.lifted &&
-        (gs >= TAKEOFF_KT ||
-          agl >= TAKEOFF_AGL_FT ||
-          secondsBetween(since, zulu) >= STAND_S)
+        (flies || secondsBetween(since, zulu) >= STAND_S)
       ) {
         this.lifted = true;
         this.movedOff(since, running);
@@ -250,7 +279,7 @@
       }
       if (onGround) {
         this.airborneSince = null;
-      } else if (gs >= TAKEOFF_KT || agl >= TAKEOFF_AGL_FT) {
+      } else if (flies) {
         this.flown = true;
         if (this.airborneSince === null && t.takeoff === null) {
           this.airStart = true;
