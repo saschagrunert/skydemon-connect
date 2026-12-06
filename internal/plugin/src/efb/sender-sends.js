@@ -89,7 +89,7 @@
       if (w.savedBefore) {
         this.say(
           !w.start && nearStart(route)
-            ? "Not sent: you have flown since. Tap Send to avionics to send it anyway"
+            ? "Not sent: you have flown since"
             : awayText(route),
         );
       }
@@ -145,6 +145,7 @@
       this.setupFor = auto ? route.id : null;
       if (this.route && this.route.id === route.id) {
         this.say(SENDING_TEXT);
+        this.sent.set(false);
       }
       // Done either way: sendNow catches its errors.
       const done = () => {
@@ -161,13 +162,18 @@
         if (this.said === SENDING_TEXT) {
           this.said = pending.said;
         }
+        // Its dot too, as before, where it said nothing of its own.
         if (this.status.get() === SENDING_TEXT) {
           this.status.set(pending.status);
+          this.sent.set(!!this.route && this.route.id === this.sentId);
         }
+        this.refreshPage();
       };
       this.queue = this.queue
         .then(() => this.sendNow(route, pending, flight))
         .then(done, done);
+      // Send to avionics no longer needed meanwhile.
+      this.refreshPage();
       return this.queue;
     }
 
@@ -304,9 +310,7 @@
         why = "the aircraft left its start";
         // A resend of one sent with positions: the page still says so.
         if (this.sentId !== route.id) {
-          this.say(
-            "Not sent: you left its start. Tap Send to avionics to send it anyway",
-          );
+          this.say("Not sent: you left its start");
         }
       }
       if (why) {
@@ -338,15 +342,24 @@
     /**
      * Shows what the cockpit set-up, trying, came to, if anything, while
      * its route is the newest, else only in the log: see CockpitSetup and
-     * update.
+     * update. Until then, it counts as running, see setupsRunning.
      * @param {Promise<SetupTold | null>} trying
      */
     saySetup(trying) {
+      // Counted for its flight only, as a new one counts anew.
+      const flight = this.flight;
+      this.setupsRunning++;
+      const done = () => {
+        if (this.flight === flight) {
+          this.setupsRunning--;
+        }
+        this.refreshPage();
+      };
       return trying
         .then((told) => {
           if (told && this.route && this.route.id === told.route.id) {
             this.showSetup(
-              told.summary || "Cockpit set-up: nothing set",
+              setupText(told.parts, told.failed, zuluNow()),
               told.lines,
               told.route.id,
             );
@@ -356,7 +369,8 @@
           console.error(
             "[SkyDemonConnect] cockpit not set up: " + errorText(e),
           );
-        });
+        })
+        .then(done);
     }
 
     /**

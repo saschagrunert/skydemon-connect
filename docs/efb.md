@@ -19,9 +19,46 @@ the [README](../README.md) and the [reference](reference.md).
 ## The EFB app
 
 SkyDemonConnect's package also brings the EFB app **SkyDemonConnect**, in
-every aircraft. Its page shows the route last saved as a pilot log of six
-columns. Each cell has a second, smaller line, and the fuel's a third in
-flight, so that it fits the EFB's window, which doesn't scroll sideways:
+every aircraft. Its page puts first what you need now:
+
+- **Before the flight**, on the ground before a route was sent in this
+  flight, by itself or with a tap, or the cockpit set up: the card
+  **Plan**, with **Import latest SimBrief plan**, **File
+  on VATSIM** and **Plan in SimBrief**, each with one line of what it
+  did, or a hint; then the status line, and the route.
+- **From the route's start on**, once the app sent a route in this
+  flight, by itself or with a tap, the cockpit was set up, by the app or
+  the route plugin, or the aircraft moved off blocks or has flown, and
+  until the flight ends: the status
+  line first, then what the aircraft does now, the block times and the
+  route, and the card **Plan** further down, to file again.
+- **Tools**, at the page's end, closed: the
+  [cockpit set-up's](#cockpit-set-up-at-the-routes-start) switch and
+  [Create SkyDemon aircraft](#create-skydemon-aircraft).
+
+The page fills the EFB's window, whose size varies. In a window 980 px
+wide or more, e.g. the tablet's, it has two columns: the cards on the
+left, and on the right the route, what the aircraft does now and the
+block times, before the flight in that order, from the route's start on
+what the aircraft does now and the block times first; in a narrower
+window, one. The parts change places for the phase once a flight at
+most, and between one and two columns as the window's width changes,
+never during a tap. A line with a triangle at its end shows more below
+it when tapped, and hides it when tapped again; each stays so until the
+flight ends. The status line says what happened by itself: what was
+sent to the avionics and when, and what the cockpit set-up set and
+when, each after a dot, green where it went, amber where the aircraft
+didn't take something, grey else, e.g.
+`Handed to the avionics at 14:32Z · Cockpit set 14:32Z: ALT 2700, HDG/CRS 075, COM ATIS/DEL, fuel and payload`.
+**Send to avionics** is below it only while the route wasn't sent, e.g.
+one saved during the flight or away from its start, or one the route
+plugin gave up on; tapped, the line also shows **Send again**.
+
+The route is one line, its name, its first and last point, its level
+and the fuel planned, e.g. `EDDK-EDLN · EDDK → EDLN · FL55 · fuel 120 L`,
+and below it a pilot log of six columns. Each cell has a second, smaller
+line, and the fuel's a third in flight, so that it fits the EFB's
+window, which doesn't scroll sideways:
 
 | Column  | Top line                      | Below                                                                    |
 | ------- | ----------------------------- | ------------------------------------------------------------------------ |
@@ -34,9 +71,10 @@ flight, so that it fits the EFB's window, which doesn't scroll sideways:
 
 In detail:
 
-- which route of its file it is, e.g. `Route 2 of 3`, for a plan with
-  [several landings](routes.md#routes-with-several-landings);
-- the aircraft, the rules, and the cruise profile planned with: its
+- below the route's line, tapped: which route of its file it is, e.g.
+  `Route 2 of 3`, for a plan with
+  [several landings](routes.md#routes-with-several-landings), the
+  aircraft, the rules, and the cruise profile planned with: its
   airspeed, true or indicated as the profile has it, and fuel burn at the
   route's altitude, the climb and the descent;
 - each leg with its altitude (**Leg alt**, that of the leg to the point,
@@ -56,9 +94,15 @@ In detail:
   elevation, as MSFS has them;
 - the fuel planned to be left at each point, after the taxi fuel, below
   the leg's fuel, in red below 0;
-- the fuel and payload planned, and the endurance at the cruise burn
-  after the taxi fuel, and below them where SkyDemon's aircraft and the
-  sim's differ, see [Fuel and payload](#fuel-and-payload).
+- the fuel and payload planned in one line, with the take-off mass,
+  SkyDemon's aircraft's empty weight, the payload and the fuel less the
+  taxi fuel, and its maximum, in red above it, e.g.
+  `Fuel 301 L · Payload 418 kg · TOW 1,720 / 1,828 kg`, and
+  `the aircraft differs` where SkyDemon's aircraft and the sim's do;
+  tapped, each load, the endurance at the cruise burn after the taxi
+  fuel, and below them where the aircraft differ, see
+  [Fuel and payload](#fuel-and-payload). Fuel of no known mass, e.g. in
+  assumed litres, leaves the take-off mass out.
 
 SkyDemon saves no winds with a route, so there is no heading or ground
 speed planned. In flight the page fills them in from the aircraft
@@ -128,13 +172,13 @@ SkyDemon routes are off. Just after a flight has started, until
 SkyDemonConnect's first answer about 15 seconds later, it says "Flight
 started: asking SkyDemonConnect for the route".
 
-Its card **Cockpit set-up** says what
+Its status line says what
 [the cockpit set-up](#cockpit-set-up-at-the-routes-start) at the route's
-start set, and what not, also the route plugin's, has its switch, and
-warns [before take-off](#before-take-off) where the fuel or payload
-differ from SkyDemon's.
+start set, and, tapped, what not, also the route plugin's; the line of
+the fuel and payload warns [before take-off](#before-take-off) where
+they differ from SkyDemon's.
 
-Its last card, **Import latest SimBrief plan**, imports your latest
+Its card **Plan**'s **Import latest SimBrief plan** imports your latest
 SimBrief plan as the tray menu's item does, see
 [Importing from SimBrief](simbrief.md#importing-from-simbrief), and shows the route
 saved right away. It says the tray box's text: which plan it was and how
@@ -149,7 +193,12 @@ and what to do, is in
 On the ground, **Load fuel and payload** puts the route's weight and
 balance into the aircraft, also one with a G1000, as the
 [cockpit set-up](#cockpit-set-up-at-the-routes-start) does by itself at
-the route's start, with the engines off and the parking brake set:
+the route's start, with the engines off and the parking brake set. It is
+below the line of the fuel and payload, with why, until the aircraft
+has flown, where the set-up is off, didn't load them, e.g. `Fuel and payload not loaded: the parking brake is off`,
+or hasn't yet, e.g. `The cockpit set-up loads them at the route's start (6 NM away)`
+or `The G1000 loads them at the route's start`, and where they differ
+[before take-off](#before-take-off); else tap the line to show it:
 
 - The fuel planned, all tanks together, goes into the aircraft's main and
   centre tanks first, then into its auxiliary, tip and external ones, each
@@ -217,8 +266,8 @@ Load, which doesn't set them; its total mass and its fuel follow what the
 aircraft holds, as does the line of what it weighs above. Its **LOAD
 AIRCRAFT** puts its own plan into the aircraft, in place of SkyDemon's.
 
-Below the fuel and payload the page lists where the SkyDemon aircraft the
-route is planned with and the aircraft in the sim differ, so that a
+Below the fuel and payload, tapped, the page lists where the SkyDemon
+aircraft the route is planned with and the aircraft in the sim differ, so that a
 profile made for another variant, e.g. a DA40 NG's envelope up to 1280 kg
 for a DA40 XLT, stands out; nothing where they agree:
 
@@ -245,15 +294,15 @@ station.
 
 ### Create SkyDemon aircraft
 
-**Create SkyDemon aircraft**, below the fuel and payload, makes a starter
+**Create SkyDemon aircraft**, in the EFB app's **Tools**, makes a starter
 SkyDemon aircraft of the aircraft loaded in MSFS, for one you have no
 SkyDemon aircraft of yet: it fills in what MSFS knows, so that you type
 less, and says what still needs the aircraft's handbook. It needs no
 route, but needs SkyDemon routes on.
 
-1. Tap **Create SkyDemon aircraft**. The page says which file it made,
-   and lists what came from where. On the PC a balloon says so too:
-   click it to show the file in Explorer.
+1. Tap **Tools**, then **Create SkyDemon aircraft**. The page says which
+   file it made, and lists what came from where. On the PC a balloon says
+   so too: click it to show the file in Explorer.
 2. Close SkyDemon on the PC, and copy the file into SkyDemon's
    `Aircraft` folder, `SkyDemon\Aircraft` in Documents beside its Routes
    folder, as the page names it where it is in Documents.
@@ -360,16 +409,22 @@ for it, once a flight:
 The MFD says what it set in one line, its parts shortened to fit, e.g.
 `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN`,
 and what the aircraft didn't take after `not taken:`, as a warning. The
-EFB app's card **Cockpit set-up** lists it all: each value and where it
-came from, e.g. "COM1 Delivery 121.855: EDDP's, of the sim's airport
-data", and what wasn't set and why, e.g. "ADF not set: no NDB on the
-route". What the EFB app set up itself stays there until another route
-comes or the flight ends; what the route plugin set up comes after the
-avionics' name, e.g. "The G1000: Cockpit set: …", as SkyDemonConnect
-hands it on, and stays until the flight ends.
+EFB app's status line says it in full, with the time, e.g.
+`Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN, fuel and payload`,
+after a green dot, amber where something wasn't taken. Tapped, it lists
+it all: each value and where it came from, e.g. "COM1 Delivery 121.855:
+EDDP's, of the sim's airport data", and what wasn't set and why, e.g.
+"ADF not set: no NDB on the route" or "NAV2 course not set: yours kept".
+What the EFB app set up itself stays there until another route comes or
+the flight ends; what the route plugin set up comes after the avionics'
+name, e.g. "The G1000: Cockpit set 14:32Z: …", as SkyDemonConnect hands
+it on, at the time the app first had it, and stays until the flight
+ends.
 
-- **One switch:** the card's button **Cockpit set-up: on** turns all of
-  it off, and on again. SkyDemonConnect keeps it, also across its
+- **One switch:** the button **Cockpit set-up: on** in the EFB app's
+  **Tools**, at the page's end, turns all of it off, and on again; their
+  line tells it also while they are closed, e.g.
+  `Tools · Cockpit set-up: on`. SkyDemonConnect keeps it, also across its
   starts, in `%LOCALAPPDATA%\SkyDemonConnect\cockpit-setup.txt`, and
   tells it to the route plugin and the EFB app alike. It is on by
   default.
@@ -424,6 +479,7 @@ and payload it holds are SkyDemon's, as the page shows them, also with
 the cockpit set-up off. Where they differ by more than 2 %, as
 [the aircraft check](#fuel-and-payload) counts it, the fuel less up to
 the taxi fuel planned, which may be burnt by then, a notification warns,
-and the card says, e.g.
+and the line of the fuel and payload says so instead, in amber, with
+**Load fuel and payload** below it, e.g.
 `Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
 Fuel in assumed litres isn't compared.

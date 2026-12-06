@@ -370,7 +370,14 @@ async function efbReads(route) {
       },
       someTimers([15000, 1000]),
     ),
-    ["Sender", "routeHtml", "loadsHtml"],
+    [
+      "Sender",
+      "routeHtml",
+      "loadsHtml",
+      "routeSummaryHtml",
+      "routeMoreHtml",
+      "fuelSummaryHtml",
+    ],
   );
   const s = new scope.Sender({}, null);
   s.startedAt = 0;
@@ -381,6 +388,9 @@ async function efbReads(route) {
   const d = s.details.get();
   assert.ok(d, "the EFB app shows no route");
   scope.loadsHtml(d);
+  scope.fuelSummaryHtml(d, "");
+  scope.routeSummaryHtml(d);
+  scope.routeMoreHtml(d);
   scope.routeHtml(d, null);
   values["SIM ON GROUND"] = 0;
   values["GROUND VELOCITY"] = 100;

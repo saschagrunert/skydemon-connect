@@ -6,6 +6,15 @@
    */
 
   /**
+   * What the page shows by the flight, see Sender.refreshPage: phase,
+   * "before" or "flight", see Sender.phaseNow; send, whether it offers
+   * Send to avionics, see Sender.sendNeeded; load, why it offers Load
+   * fuel and payload, null while it doesn't, see Sender.loadNeeded;
+   * flight, the flight it is of, see Sender.flight.
+   * @typedef {{ phase: string, send: boolean, load: string | null, flight: number }} PageState
+   */
+
+  /**
    * Asks SkyDemonConnect for routes, sends them to the avionics and loads
    * their fuel and payload. What it knows is for the app's page.
    */
@@ -77,11 +86,11 @@
       this.setupHeld = null;
       // setup sets up the cockpit for setupFor, the route of the last
       // send, if by itself at its start, also should a tap on Send make
-      // it the pilot's, see setUp. setupStatus says how it went, its
-      // summary, and setupLines all it did, of the route setupShownFor
-      // while that is the newest, or, setupByPlugin, what the route
-      // plugin's did, see takeSetup. setupSwitch is the page's switch,
-      // which SkyDemonConnect keeps, see CockpitSwitch.
+      // it the pilot's, see setUp. setupStatus says how it went and
+      // when, see setupText, and setupLines all it did, of the route
+      // setupShownFor while that is the newest, or, setupByPlugin, what
+      // the route plugin's did, see takeSetup. setupSwitch is the page's
+      // switch, which SkyDemonConnect keeps, see CockpitSwitch.
       this.setup = new CockpitSetup();
       /** @type {string | null} */
       this.setupFor = null;
@@ -91,8 +100,17 @@
       /** @type {string | null} */
       this.setupShownFor = null;
       this.setupByPlugin = false;
+      // setupDone is what the route plugin's set-up did, as last seen in
+      // an answer, and setupDoneAt when it was first, see takeSetup.
+      this.setupDone = "";
+      this.setupDoneAt = "";
+      // setupsRunning counts the app's own set-ups tried that haven't
+      // said yet how they went, see saySetup: one may have put its values
+      // and loads in, not yet read back.
+      this.setupsRunning = 0;
       this.setupSwitch = new CockpitSwitch((on) => {
         this.setup.on = on;
+        this.refreshPage();
       });
       // taxiChecked: the fuel and payload were checked before take-off in
       // this flight, and taxiStatus says what differed, see checkTaxi.
@@ -170,6 +188,16 @@
       // flight counts the flights started and left, so that a send or
       // load goes only into the flight it was for.
       this.flight = 0;
+      // page: what the page shows by the flight, see refreshPage.
+      /** @type {Subject<PageState>} */
+      this.page = sdk.Subject.create(
+        /** @type {PageState} */ ({
+          phase: "before",
+          send: false,
+          load: null,
+          flight: 0,
+        }),
+      );
     }
 
     start() {
@@ -217,5 +245,163 @@
       // After a load, what the aircraft weighs as it changes, e.g. as fuel
       // burns: it never throws.
       this.weigh();
+      this.refreshPage();
       setTimeout(() => this.tick(), TICK_MS);
+    }
+
+    /**
+     * Works out anew what the page shows by the flight, see PageState, and
+     * sets it where it changed: each second, see tick, and as a route, a
+     * send, the cockpit set-up or its switch change.
+     */
+    refreshPage() {
+      const was = this.page.get();
+      /** @type {PageState} */
+      const now = {
+        phase: this.phaseNow(was),
+        send: this.sendNeeded(),
+        load: this.loadNeeded(),
+        flight: this.flight,
+      };
+      if (
+        now.phase !== was.phase ||
+        now.send !== was.send ||
+        now.load !== was.load ||
+        now.flight !== was.flight
+      ) {
+        this.page.set(now);
+      }
+    }
+
+    /**
+     * The page's phase, was the one before: "flight" from the route's
+     * start on, once a route was sent in this flight, by itself or with
+     * a tap, or the cockpit set up, also by a route plugin, or once the
+     * aircraft moved off blocks or has flown, as flightSeen tells, not
+     * by a state the sim may still have from before the flight; then
+     * until the flight ends, so that the page's parts change places once
+     * a flight at most. "before" until then, and between flights.
+     * @param {PageState} was
+     */
+    phaseNow(was) {
+      if (this.away) {
+        return "before";
+      }
+      if (was.phase === "flight" && was.flight === this.flight) {
+        return "flight";
+      }
+      return this.sentId !== null ||
+        this.setupStatus.get() !== "" ||
+        this.seen.flew ||
+        this.times.get().offBlocks !== null
+        ? "flight"
+        : "before";
+    }
+
+    /**
+     * Whether the page offers Send to avionics without a tap on the
+     * status line: for the newest route while it can send it, see
+     * canSend, unless it was sent in this flight or is being sent. E.g.
+     * one saved during the flight, or away from its start, or one a
+     * route plugin gave up on, or whose send failed.
+     */
+    sendNeeded() {
+      const route = this.route;
+      return (
+        !!route &&
+        this.canSend.get() &&
+        route.id !== this.sentId &&
+        !(this.pending && this.pending.id === route.id)
+      );
+    }
+
+    /**
+     * Why the page offers Load fuel and payload without a tap on their
+     * line, null where it doesn't: where it can load, see showCanLoad,
+     * and the aircraft holds other fuel or payload as it taxies out, see
+     * checkTaxi, "" as their line says so, or the cockpit set-up is off,
+     * or didn't load them, as its lines say, the app's own or a route
+     * plugin's, or hasn't yet, see setupLater. Not while the app's own is
+     * about to or runs, see setupPending, nor once one loaded them, nor
+     * once the aircraft has flown.
+     */
+    loadNeeded() {
+      const route = this.route;
+      // Once flown, nothing loads them by itself: not offered, though
+      // below their line, see SkyDemonConnectView.showParts.
+      if (!route || !this.canLoad.get() || this.seen.flew) {
+        return null;
+      }
+      if (this.taxiStatus.get() !== "") {
+        return "";
+      }
+      if (!this.setupSwitch.on.get()) {
+        return "Cockpit set-up is off";
+      }
+      if (this.setupStatus.get() !== "") {
+        const lines = this.setupLines.get();
+        const not = lines.find((l) =>
+          /^Fuel (?:and payload )?(?:not|only partly) loaded/.test(l),
+        );
+        if (not) {
+          return not;
+        }
+        if (lines.some((l) => l.startsWith("Fuel and payload, SkyDemon's"))) {
+          return null;
+        }
+      } else if (this.setupPending(route)) {
+        return null;
+      } else {
+        const later = this.setupLater(route);
+        if (later) {
+          return later;
+        }
+      }
+      return "Not loaded by the cockpit set-up";
+    }
+
+    /**
+     * What sets up the cockpit for route at its start, the aircraft not
+     * flown yet, the set-up on, as loadNeeded says it, "" for
+     * nothing: the route plugin, e.g. "The G1000 loads them at the
+     * route's start", where it loads the routes, else the app's own, for
+     * a route it sends by itself once the aircraft is there, see
+     * recheck, with how far away that is.
+     * @param {ServerRoute} route
+     */
+    setupLater(route) {
+      if (this.avionics) {
+        return "The " + this.avionics + " loads them at the route's start";
+      }
+      const w = this.waiting;
+      if (w && w.start && route.id === this.lastId && positionKnown()) {
+        return (
+          "The cockpit set-up loads them at the route's start (" +
+          Math.round(distanceFromStart(route) / METERS_PER_NM) +
+          " NM away)"
+        );
+      }
+      return "";
+    }
+
+    /**
+     * Whether the app's own cockpit set-up is about to set up for route,
+     * as it was sent by itself at its start, or runs: while its send
+     * runs, while it waits to be sent again, see setupHeld, while the
+     * set-up waits for the avionics' power, and until it has read back
+     * what it put in, see setupsRunning.
+     * @param {ServerRoute} route
+     */
+    setupPending(route) {
+      const s = this.setup;
+      const p = this.pending;
+      return (
+        !this.avionics &&
+        s.on &&
+        (this.setupsRunning > 0 ||
+          (!s.over &&
+            ((!!p && p.id === route.id && this.setupFor === route.id) ||
+              (!!this.setupHeld && this.setupHeld.id === route.id) ||
+              (!!s.waiting && s.waiting.route.id === route.id))))
+      );
     }

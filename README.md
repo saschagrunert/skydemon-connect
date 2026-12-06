@@ -25,8 +25,11 @@ brings:
   course to the first leg's, and the autopilot's altitude, with one
   switch in the EFB app.
 - [**A pilot log in the EFB:**](docs/efb.md#the-efb-app) the route
-  with live times and block times in flight. It also loads the route's
-  [fuel and payload](docs/efb.md#fuel-and-payload), and
+  with live times and block times in flight, one status line of what was
+  sent and set up by itself, and planning first before the flight. It
+  also loads the route's
+  [fuel and payload](docs/efb.md#fuel-and-payload) where the set-up
+  didn't, and
   [makes a SkyDemon aircraft](docs/efb.md#create-skydemon-aircraft)
   of the aircraft in MSFS, to complete from its handbook.
 - **VATSIM:** it opens VATSIM's flight plan form
@@ -185,8 +188,8 @@ the MSFS 2024 SDK; see [NOTICE.md](NOTICE.md).
    and the tray menu says `Route: EDDP-EDAC`. With the avionics on, it
    says next what it set up in the cockpit, e.g.
    `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL`.
-4. Open the EFB app **SkyDemonConnect**: it shows the route as a pilot
-   log.
+4. Open the EFB app **SkyDemonConnect**: its status line says what was
+   set up, and it shows the route as a pilot log.
 
 Elsewhere and in flight it works differently, see
 [The G1000](docs/avionics.md#the-g1000). Next, read

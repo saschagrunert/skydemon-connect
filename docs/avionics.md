@@ -310,10 +310,11 @@ The page says "Sending to the avionics…" while the route is being
 looked up and sent, during which **Send to avionics** doesn't send it a
 second time, and
 then when it was handed to them, with a green dot: MSFS took it for the
-avionics, which load it if they take routes from the EFB. **Send again**
-sends it once more, e.g. after the flight plan was changed in the
-avionics. In an aircraft whose G1000, G3000 or G3X Touch loads the routes,
-the app sends nothing, and says which loads them: the plugin does, the
+avionics, which load it if they take routes from the EFB. **Send again**,
+below the status line once tapped, sends it once more, e.g. after the
+flight plan was changed in the avionics. In an aircraft whose G1000,
+G3000 or G3X Touch loads the routes, the app sends nothing, and says
+which loads them: the plugin does, the
 G1000's and the G3000's with their altitudes. A route the plugin gave up
 on after its retry, see [the G1000](#the-g1000), the app sends with
 **Send to avionics**, not by itself, until it is saved again.

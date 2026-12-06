@@ -70,6 +70,7 @@
       } catch (e) {
         console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
         this.status.set("SkyDemonConnect's route can't be read");
+        this.sent.set(false);
         return POLL_MS;
       }
       // The flight was left meanwhile: the next poll says so.
@@ -93,6 +94,7 @@
           console.error(e.stack);
         }
       }
+      this.refreshPage();
       return POLL_MS;
     }
 
@@ -106,17 +108,22 @@
       // What loading said stays, but not the mass: the next flight's
       // aircraft may be another.
       this.loader.stopWeighing();
+      // The next tick in a flight is the next flight's, see tick, also
+      // should this one not have seen the flight left.
+      this.tracking = false;
       this.withdraw();
       this.canSend.set(false);
       this.canLoad.set(false);
       this.canFile.set(false);
       this.showSetup("", [], null);
       this.taxiStatus.set("");
+      this.sent.set(false);
       this.status.set("Waiting for the flight to start");
       // The next flight counts its failed requests anew, see startFlight,
       // and says so again should SkyDemonConnect still not answer: down
       // says a text only as it changes.
       this.failing = null;
+      this.refreshPage();
     }
 
     /**
@@ -143,6 +150,17 @@
       this.resendId = null;
       this.setupHeld = null;
       this.setup.reset();
+      this.setupDone = "";
+      this.setupsRunning = 0;
+      // The block times start over, should no tick of this flight have
+      // yet, see tick: the flight before's would tell the page it has
+      // moved off blocks. Not once one has: it may have seen the engine
+      // start.
+      if (!this.tracking) {
+        this.tracker.reset();
+        this.timesShown = JSON.stringify(this.tracker.times);
+        this.times.set(Object.assign({}, this.tracker.times));
+      }
       this.taxiChecked = false;
       this.taxiStatus.set("");
       this.said = "";
@@ -157,6 +175,7 @@
       // last one's, should they still be: the others end at their next
       // step, see stillGoes.
       this.queue = this.sending;
+      this.refreshPage();
     }
 
     /**
@@ -179,7 +198,9 @@
         this.canSend.set(false);
         this.canLoad.set(false);
         this.canFile.set(false);
+        this.sent.set(false);
         this.status.set(text);
+        this.refreshPage();
       }
       return RETRY_MS;
     }
@@ -269,16 +290,24 @@
      * Takes what an answer, of routeOf, says of the cockpit set-up: the
      * switch, unless the request was asked before a tap on it was done,
      * at switched, see CockpitSwitch.takeIn, and, while avionics, a route
-     * plugin's name, load the routes, what its set-up did, its summary
-     * and its lines, see setupText, shown until a flight without one.
+     * plugin's name, load the routes, what its set-up did, its summary,
+     * see pluginSetupText, at the time it was first seen, and its lines,
+     * see setupText, shown until a flight without one.
      */
     takeSetup(answer, avionics, switched) {
       this.setupSwitch.takeIn(answer.setup, switched);
       this.setup.on = this.setupSwitch.on.get();
       if (avionics && answer.setupDone) {
+        if (answer.setupDone !== this.setupDone) {
+          this.setupDone = answer.setupDone;
+          this.setupDoneAt = zuluNow();
+        }
         const lines = answer.setupDone.split("\n");
         this.showSetup(
-          "The " + avionics + ": " + lines[0],
+          "The " +
+            avionics +
+            ": " +
+            pluginSetupText(lines[0], this.setupDoneAt),
           lines.slice(1),
           null,
         );
@@ -302,6 +331,7 @@
       if (JSON.stringify(lines) !== JSON.stringify(this.setupLines.get())) {
         this.setupLines.set(lines);
       }
+      this.refreshPage();
     }
 
     /**
@@ -364,6 +394,7 @@
               plan: safeLoadPlan(route),
             });
             this.showCanLoad();
+            this.refreshPage();
             if (failed) {
               this.showAgainAt = this.retryAt();
             }

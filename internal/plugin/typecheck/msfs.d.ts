@@ -44,6 +44,7 @@ declare global {
   type FlightPlanRouteAltitude = MsfsSdk.FlightPlanRouteAltitude;
   type FlightPlanRouteLoader = GarminSdk.GarminFlightPlanRouteLoader;
   type NodeReference<T> = MsfsSdk.NodeReference<T>;
+  type VNode = MsfsSdk.VNode;
   type Subject<T> = MsfsSdk.Subject<T>;
   // The FMS of the flight plan the route plugin loads routes into: the
   // G1000's and the G3000's. The G3X Touch's, a G3XFms, has the members
