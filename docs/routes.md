@@ -117,9 +117,11 @@ in SkyDemon on the PC.
   the first request that finds it gone, so that a route replaced in that
   time, as by the [import from SimBrief](simbrief.md#importing-from-simbrief), is
   served next, never the one saved before. A route that can't be read
-  just as it is saved, e.g. as SkyDemon is still writing it, is read
-  again 3 seconds later; only should that fail too is it said, the route
-  before staying meanwhile. A read that hangs, e.g. of a file OneDrive
+  just as it is saved, e.g. as SkyDemon is still writing it, or another
+  program holds it, is read again 3 seconds later, and less often after;
+  the route before stays for 30 seconds meanwhile, only then is it said.
+  So does the route as the Routes folder can't be read for a moment. A
+  read that hangs, e.g. of a file OneDrive
   is still downloading, holds up no answer for more than 2 seconds, the
   first after SkyDemonConnect starts for 8: the route read before is
   handed out until it ends. After 10 seconds the log says what it is

@@ -507,23 +507,39 @@ The status line tapped, in flight.
   avionics master switch on, for 5 seconds, as the radios may restore
   frequencies of their own as they boot, it takes what they are set to,
   and sets up the cockpit, if the aircraft is still on the ground at
-  the start, and stopped or slower than 5 kt. Still waiting after 30
-  seconds, it tells what MSFS's power signals say, also those it
-  doesn't count, e.g. `CIRCUIT GENERAL PANEL ON`, which has power with
-  the battery alone.
+  the start, and stopped or slower than 5 kt. While it waits, it tells
+  what MSFS's power signals say, also those it doesn't count, e.g.
+  `Power: avionics bus 0 V, avionics circuit off, main bus 24 V, avionics master off, general panel on`:
+  the general panel has power with the battery alone. A voltage is
+  told anew only as it reaches 1 V or 10 V, or falls below. Still
+  waiting after 30 seconds, it adds them as MSFS has them, e.g.
+  `Power after 30 s: ELECTRICAL AVIONICS BUS VOLTAGE 0 V, …`.
 - While the switch is off, the aircraft isn't at the start yet, e.g. as
   MSFS still places it there as the flight starts, or it taxies, the
   route waits, and is set up as that ends, e.g. at once as you turn the
   switch on: never once the aircraft has flown.
+- A route waiting is forgotten while it isn't the newest, e.g. as
+  another is saved, or while SkyDemonConnect answers without a route or
+  doesn't answer, and waits again once it is the newest again, in the
+  same flight. Once a route plugin loads the routes, it is forgotten for
+  good. As the flight is left, e.g. as MSFS reloads it, it is forgotten
+  too: the next flight sends the newest route again at its start, which
+  sets up then. Once a flight, and never over what you set.
+- A set-up whose flight is left before it read back what it set says
+  so; one that set nothing tries again in that flight.
 - Until it has set up, the status line says what it does, in grey, e.g.
   `Cockpit set-up waits for the avionics' power` or
-  `Cockpit not set up: taxiing`, tapped with the power signals below it;
-  the line of the fuel and payload says why they weren't loaded, e.g.
+  `Cockpit not set up: taxiing`; tapped, it shows below it the route it
+  is for and why, e.g. `For EDSB-EDDS: sent by itself at its start`,
+  and, while it waits for the avionics' power, the power signals. The
+  line of the fuel and payload says why they weren't loaded, e.g.
   `Not loaded by the cockpit set-up: it sets up only a route sent by itself at its start`.
   What it does and did also goes to SkyDemonConnect's log, as it
-  changes, e.g. `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power`,
+  changes, its lines on one, between bars, e.g.
+  `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: avionics bus 0 V, …`,
   and so does what a route plugin's does, e.g.
-  `route: the G1000's cockpit set-up: …`.
+  `route: the G1000's cockpit set-up: …`. See
+  [the set-up in the log](troubleshooting.md#the-cockpit-set-up-in-the-log).
 - A route loaded or sent while MSFS hasn't found all its points yet,
   e.g. as it still loads its data, is loaded or sent again once it has:
   that sets up the cockpit, by the VORs and NDB among them; still not

@@ -3822,14 +3822,15 @@
   }
 
   // The SimVars that tell the avionics' power, see avionicsPowered, with
-  // their units, and the general panel's circuit, which only powerSignals
-  // tells: it has power with the battery, before the avionics do.
+  // their units and their names in powerSummary, and the general panel's
+  // circuit, which only powerSignals and powerSummary tell: it has power
+  // with the battery, before the avionics do.
   const POWER_SIGNALS = [
-    ["ELECTRICAL AVIONICS BUS VOLTAGE", "volts"],
-    ["CIRCUIT AVIONICS ON", "bool"],
-    ["ELECTRICAL MAIN BUS VOLTAGE", "volts"],
-    ["AVIONICS MASTER SWITCH:1", "bool"],
-    ["CIRCUIT GENERAL PANEL ON", "bool"],
+    ["ELECTRICAL AVIONICS BUS VOLTAGE", "volts", "avionics bus"],
+    ["CIRCUIT AVIONICS ON", "bool", "avionics circuit"],
+    ["ELECTRICAL MAIN BUS VOLTAGE", "volts", "main bus"],
+    ["AVIONICS MASTER SWITCH:1", "bool", "avionics master"],
+    ["CIRCUIT GENERAL PANEL ON", "bool", "general panel"],
   ];
 
   // What counts as the avionics' power, see avionicsPowered, for the log.
@@ -3869,6 +3870,34 @@
       const shown = Number.isFinite(v) ? String(Math.round(v * 10) / 10) : "?";
       return name + " " + shown + (unit === "volts" ? " V" : "");
     }).join(", ");
+  }
+
+  /**
+   * What the SimVars of POWER_SIGNALS say, short, for the page and the
+   * log while the cockpit set-up waits for the avionics' power: a
+   * voltage in whole volts, a switch or circuit on or off, e.g.
+   * "avionics bus 0 V, avionics circuit off, main bus 24 V, …"; and key,
+   * which changes only as a voltage reaches 1 V or AP_POWER_V, or falls
+   * below, or a switch or circuit turns, so that a voltage wavering by a
+   * little says nothing new: { text, key }.
+   */
+  function powerSummary() {
+    const text = [];
+    let key = "";
+    for (const [name, unit, label] of POWER_SIGNALS) {
+      const v = Number(SimVar.GetSimVarValue(name, unit));
+      if (!Number.isFinite(v)) {
+        text.push(label + " ?");
+        key += "?";
+      } else if (unit === "volts") {
+        text.push(label + " " + Math.round(v) + " V");
+        key += v >= AP_POWER_V ? "2" : v >= 1 ? "1" : "0";
+      } else {
+        text.push(label + (v ? " on" : " off"));
+        key += v ? "1" : "0";
+      }
+    }
+    return { text: text.join(", "), key };
   }
 
   /** deg as a heading from 0 up to 360. */
@@ -4184,19 +4213,28 @@
    * pilot set since the flight's first poll with power is left as it is,
    * and so is one whose radio or data is missing, each said in its line.
    * Without power for the avionics yet, as cold and dark, the route
-   * waits for it to last, see tick and watchPower.
+   * waits for it to last, see tick and watchPower. Each step it takes is
+   * in state, which SkyDemonConnect logs as it changes: never one that
+   * no longer holds.
    */
   class CockpitSetup {
     constructor() {
       // on: the switch, as SkyDemonConnect's last answer had it. The
       // rest is the flight's, see reset, set here too for their types.
       this.on = true;
+      /** @type {{ for: SetupFor, why: string } | null} */
+      this.parked = null;
+      this.generation = 0;
       this.polls = 0;
       this.waitedAt = 0;
       this.signals = "";
       this.state = "";
       this.done = false;
       this.why = "";
+      this.armed = "";
+      /** @type {boolean | null} */
+      this.powered = null;
+      this.power = { text: "", key: "" };
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.stableTimer = null;
       /** @type {SetupFor | null} */
@@ -4207,17 +4245,71 @@
     /**
      * Forgets the route waiting, for the avionics' power or another
      * reason, if it is route's, or any with none, and what it waited for,
-     * see state and why, but what was set up.
-     * @param {ServerRoute} [route]
+     * see why, but what was set up. With why, why it is forgotten, e.g.
+     * "the flight was left", state says so and the log too, else state
+     * goes; park keeps it to be set up again once that ends, see rearm.
+     * @param {ServerRoute | null} [route]
+     * @param {string} [why]
+     * @param {boolean} [park]
      */
-    forget(route) {
-      if (this.waiting && (!route || this.waiting.route.id === route.id)) {
-        this.waiting = null;
-        this.why = "";
-        if (!this.done) {
-          this.state = "";
-        }
+    forget(route, why, park) {
+      const w = this.waiting;
+      if (!w || (route && w.route.id !== route.id)) {
+        return;
       }
+      this.waiting = null;
+      this.why = "";
+      this.parked = park && why ? { for: w, why } : null;
+      if (why) {
+        console.log(
+          "[SkyDemonConnect] cockpit set-up for " +
+            w.route.name +
+            " forgotten: " +
+            why +
+            (park ? "; armed again once it is the route again" : ""),
+        );
+      }
+      if (!this.done) {
+        this.state = why
+          ? "Cockpit set-up forgot " + w.route.name + ": " + why
+          : "";
+      }
+    }
+
+    /**
+     * Sets up again for the route parked, see forget, once route, the
+     * newest, is it again, nothing set up in this flight and none waits:
+     * whether it does, said in the log and state, see armedLine.
+     * @param {ServerRoute | null} route
+     */
+    rearm(route) {
+      const p = this.parked;
+      if (!p || this.waiting || this.over || !route) {
+        return false;
+      }
+      if (route.id !== p.for.route.id) {
+        return false;
+      }
+      this.parked = null;
+      this.waiting = Object.assign({}, p.for, { route });
+      this.armed = "armed again after " + p.why;
+      console.log(
+        "[SkyDemonConnect] cockpit set-up for " +
+          route.name +
+          ": " +
+          this.armed,
+      );
+      return true;
+    }
+
+    /**
+     * The line of state that tells the route waiting and why it is set
+     * up, e.g. "For SimBrief EDSB-EDDS: sent by itself at its start", ""
+     * without.
+     * @param {SetupFor | null} w
+     */
+    armedLine(w) {
+      return w && this.armed ? "\nFor " + w.route.name + ": " + this.armed : "";
     }
 
     /** Starts over, for a new flight. */
@@ -4239,6 +4331,19 @@
       // see setupDoneText, not why it waits or didn't; why: why the route
       // waiting isn't set up now, e.g. "taxiing", "" while it waits for
       // the avionics' power or none waits.
+      // generation counts the flights, so that a set-up of the flight
+      // before says nothing in this one; parked: a route forgotten for a
+      // reason that may end, { for, why }, see forget and rearm, null
+      // without, as a new flight sends its route anew; armed is why the
+      // route waiting
+      // is set up, see armedLine; powered whether the avionics had power
+      // at the last look, null before, and power what their power
+      // signals said as their key last changed, see powerSummary.
+      this.generation++;
+      this.parked = null;
+      this.armed = "";
+      this.powered = null;
+      this.power = { text: "", key: "" };
       this.over = false;
       /** @type {Record<string, number> | null} */
       this.before = null;
@@ -4263,12 +4368,26 @@
      * @param {ServerRoute} route
      * @param {any} departure
      * @param {any[]} fixes
+     * why tells why it is set up, e.g. "sent by itself at its start",
+     * which the log and state say, see armedLine.
      * @param {() => boolean} current
      * @param {boolean} flew
+     * @param {string} [why]
      * @returns {Promise<SetupTold | null>}
      */
-    set(route, departure, fixes, current, flew) {
+    set(route, departure, fixes, current, flew, why) {
+      // Once a flight: what the pilot set since stays.
+      if (this.over) {
+        return Promise.resolve(null);
+      }
       this.waiting = { route, departure, fixes };
+      this.parked = null;
+      this.armed = why || "";
+      if (why) {
+        console.log(
+          "[SkyDemonConnect] cockpit set-up for " + route.name + ": " + why,
+        );
+      }
       return this.attempt(current, flew);
     }
 
@@ -4295,11 +4414,11 @@
      * by a timer, which takes before then. Cold and dark, as they boot,
      * the radios may restore frequencies of their own, which would be
      * taken for the pilot's, or replace what was set. Power lost starts
-     * over.
+     * over. Each change of the power is logged, see notePower.
      * @param {boolean} [first]
      */
     watchPower(first) {
-      if (!avionicsPowered()) {
+      if (!this.notePower()) {
         this.unpowered();
         this.before = null;
         return false;
@@ -4316,10 +4435,39 @@
           this.stableTimer = null;
           if (avionicsPowered()) {
             this.before = this.values();
+            console.log(
+              "[SkyDemonConnect] the avionics' power lasted " +
+                SETUP_POWER_MS / 1000 +
+                " s: the cockpit's values now are those the pilot's are told by",
+            );
           }
         }, SETUP_POWER_MS);
       }
       return false;
+    }
+
+    /**
+     * Notes whether the avionics have power now, see avionicsPowered, and
+     * returns it: logged, with the power signals, see powerSummary, as it
+     * changes, and as first seen in a flight; power, kept, as the signals'
+     * key changes.
+     */
+    notePower() {
+      const powered = avionicsPowered();
+      const now = powerSummary();
+      if (now.key !== this.power.key) {
+        this.power = now;
+      }
+      if (powered !== this.powered) {
+        this.powered = powered;
+        console.log(
+          "[SkyDemonConnect] the avionics' power is " +
+            (powered ? "on" : "off") +
+            ": " +
+            this.power.text,
+        );
+      }
+      return powered;
     }
 
     /** Forgets the avionics' power: see watchPower. */
@@ -4360,6 +4508,7 @@
       if (!w || this.over) {
         return null;
       }
+      const generation = this.generation;
       let why = "";
       if (flew) {
         why = "the aircraft has flown";
@@ -4375,7 +4524,7 @@
       }
       this.why = why;
       if (why) {
-        this.state = "Cockpit not set up: " + why;
+        this.state = "Cockpit not set up: " + why + this.armedLine(w);
         this.done = false;
         // Tried again with each poll, see tick, should the reason go,
         // e.g. the switch turned on, the aircraft settled at the start
@@ -4391,6 +4540,11 @@
       }
       this.over = true;
       this.waiting = null;
+      const started =
+        "Cockpit set-up started: the avionics' power lasted, setting up";
+      console.log("[SkyDemonConnect] " + started);
+      this.state = started + this.armedLine(w);
+      this.done = false;
       const now = this.values();
       const before = this.before || now;
       const loads = loadsHeld();
@@ -4424,6 +4578,7 @@
       await Promise.all(sends);
       await sleep(AP_VERIFY_MS);
       if (!current()) {
+        this.aborted(w, generation, sends.length === 0);
         return null;
       }
 
@@ -4491,9 +4646,38 @@
     }
 
     /**
-     * Notes that it waits for the avionics' power, see attempt: logged
-     * once a flight, and once more with the power signals, see
-     * powerSignals, after SETUP_SIGNALS_MS.
+     * Notes that a set-up for w was left before its read back, as its
+     * flight was, see attempt, the flight's generation: logged, and in
+     * state while that flight runs. Where it set nothing, none, it waits
+     * again in that flight, tried with the next poll, see tick; else not,
+     * so that nothing is set twice. A new flight sets up anew.
+     * @param {SetupFor} w
+     * @param {number} generation
+     * @param {boolean} none
+     */
+    aborted(w, generation, none) {
+      const same = generation === this.generation;
+      const again = same && none && !this.waiting;
+      const text =
+        "Cockpit set-up aborted: the flight was left before it read back" +
+        (again ? "; it set nothing, so it tries again" : "");
+      console.log("[SkyDemonConnect] " + text);
+      if (!same) {
+        return;
+      }
+      this.state = text + this.armedLine(w);
+      this.done = false;
+      if (again) {
+        this.over = false;
+        this.waiting = w;
+      }
+    }
+
+    /**
+     * Notes that it waits for the avionics' power, see attempt, or, with
+     * power, for it to last, in state with the power signals, see
+     * powerSummary: logged once a flight, and once more with the power
+     * signals, see powerSignals, after SETUP_SIGNALS_MS.
      */
     waitForPower() {
       const waits = "Cockpit set-up waits for the avionics' power";
@@ -4514,7 +4698,12 @@
           POWER_RULE;
         console.log("[SkyDemonConnect] " + waits + ": " + this.signals);
       }
-      this.state = this.signals ? waits + "\n" + this.signals : waits;
+      this.state =
+        (this.powered ? waits + " to last" : waits) +
+        this.armedLine(this.waiting) +
+        "\nPower: " +
+        this.power.text +
+        (this.signals ? "\n" + this.signals : "");
       this.done = false;
     }
   }

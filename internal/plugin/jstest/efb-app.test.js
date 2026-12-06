@@ -6331,6 +6331,18 @@ function coldSender(box) {
   return t;
 }
 
+// What the state of the app's own cockpit set-up says of LEVEL_ROUTE,
+// sent by itself at its start, see CockpitSetup.armedLine.
+const ARMED = "\nFor Aa - Bb: sent by itself at its start";
+
+// What it does, cold and dark: it waits for the avionics' power, which
+// the power signals tell.
+const COLD_WAITS =
+  "Cockpit set-up waits for the avionics' power" +
+  ARMED +
+  "\nPower: avionics bus 0 V, avionics circuit off, main bus 0 V," +
+  " avionics master off, general panel off";
+
 /** Fires the timer of the avionics' power lasting, if any, see coldSender. */
 function stable(box) {
   const fire = box.caught[5000];
@@ -8274,24 +8286,39 @@ test("blockTimes: in the air for a moment as the flight starts, standing, is no 
   assert.equal(a.tick({ ground: true, agl: 0, gs: 50 }).times.landing, 1003);
 });
 
-test("Sender: the cockpit set-up's state on the page and to SkyDemonConnect, its power signals after 30 s", async () => {
+test("Sender: the cockpit set-up's state on the page and to SkyDemonConnect, its power signals at once and after 30 s", async () => {
   const box = { route: LEVEL_ROUTE, urls: [] };
   const { s, values, clock, logged } = coldSender(box);
   await poll(s);
   const waits = "Cockpit set-up waits for the avionics' power";
-  assert.equal(s.setupState.get(), waits);
+  assert.equal(s.setupState.get(), COLD_WAITS);
   assert.equal(s.setupStatus.get(), "");
-  // Told SkyDemonConnect with the next request.
+  // Told SkyDemonConnect with the next request, with the flight.
   await poll(s);
   assert.match(
     box.urls[box.urls.length - 1],
-    new RegExp("&setup=" + escapeRe(encodeURIComponent(waits)) + "&nonce="),
+    new RegExp(
+      "&setup=" + escapeRe(encodeURIComponent(COLD_WAITS)) + "&flight=1&nonce=",
+    ),
   );
-  // After 30 s, what the aircraft's power signals said, once.
+  // The power signals as they change, a voltage only as it reaches 1 V
+  // or 10 V: the battery on.
   Object.assign(values, {
-    "ELECTRICAL MAIN BUS VOLTAGE": 27.94,
+    "ELECTRICAL MAIN BUS VOLTAGE": 24.2,
     "CIRCUIT GENERAL PANEL ON": 1,
   });
+  await poll(s);
+  const battery =
+    waits +
+    "\nFor Aa - Bb: sent by itself at its start" +
+    "\nPower: avionics bus 0 V, avionics circuit off, main bus 24 V," +
+    " avionics master off, general panel on";
+  assert.equal(s.setupState.get(), battery);
+  values["ELECTRICAL MAIN BUS VOLTAGE"] = 23.4;
+  await poll(s);
+  assert.equal(s.setupState.get(), battery);
+  // After 30 s, what the aircraft's power signals said, once.
+  values["ELECTRICAL MAIN BUS VOLTAGE"] = 27.94;
   clock.now += 30000;
   await poll(s);
   const signals =
@@ -8300,27 +8327,47 @@ test("Sender: the cockpit set-up's state on the page and to SkyDemonConnect, its
     " CIRCUIT GENERAL PANEL ON 1; powered from the avionics bus at 10 V," +
     " the avionics circuit on, or the main bus at 10 V with the avionics" +
     " master switch on";
-  assert.equal(s.setupState.get(), waits + "\n" + signals);
+  assert.equal(s.setupState.get(), battery + "\n" + signals);
   clock.now += 30000;
   await poll(s);
   assert.equal(
     logged.log.filter((l) => l.includes("Power after 30 s")).length,
     1,
   );
-  // The main bus with the avionics master switch on counts as power.
+  // The main bus with the avionics master switch on counts as power:
+  // it waits for it to last, logged as it turns on.
   values["AVIONICS MASTER SWITCH:1"] = 1;
   await poll(s);
+  assert.equal(
+    s.setupState.get().split("\n").slice(0, 3).join("\n"),
+    waits +
+      " to last\nFor Aa - Bb: sent by itself at its start" +
+      "\nPower: avionics bus 0 V, avionics circuit off, main bus 28 V," +
+      " avionics master on, general panel on",
+  );
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] the avionics' power is on: avionics bus 0 V," +
+        " avionics circuit off, main bus 28 V, avionics master on," +
+        " general panel on",
+    ),
+  );
   stable(box);
   await poll(s);
   assert.equal(s.setupStatus.get(), AP_SET);
   assert.equal(s.setupState.get(), "");
+  // That it started went to SkyDemonConnect, before what it did.
+  assert.match(
+    decodeURIComponent(box.urls[box.urls.length - 1]),
+    /&setup=Cockpit set-up started: the avionics' power lasted, setting up\nFor Aa - Bb: sent by itself at its start&/,
+  );
   // What it did goes to SkyDemonConnect too, the page's width once the
   // view measured it.
   s.measured(935, "area");
   await poll(s);
   const url = box.urls[box.urls.length - 1];
   assert.match(url, /&setup=Cockpit%20set%3A%20ALT%203500%2C%20HDG%20090/);
-  assert.match(url, /&width=935&by=area&nonce=/);
+  assert.match(url, /&width=935&by=area&flight=1&nonce=/);
 });
 
 test("Sender: the cockpit set-up waits while off, away from the start or taxiing, not once flown", async () => {
@@ -8333,7 +8380,7 @@ test("Sender: the cockpit set-up waits while off, away from the start or taxiing
   await poll(t.s);
   await poll(t.s);
   assert.deepEqual(t.keys, []);
-  assert.equal(t.s.setupState.get(), "Cockpit not set up: it is off");
+  assert.equal(t.s.setupState.get(), "Cockpit not set up: it is off" + ARMED);
   t.s.setupSwitch.on.set(true);
   t.s.setupSwitch.changed(true);
   await settle();
@@ -8357,7 +8404,7 @@ test("Sender: the cockpit set-up waits while off, away from the start or taxiing
   await poll(v.s);
   assert.equal(taxi.sent.length, 1);
   assert.deepEqual(v.keys, []);
-  assert.equal(v.s.setupState.get(), "Cockpit not set up: taxiing");
+  assert.equal(v.s.setupState.get(), "Cockpit not set up: taxiing" + ARMED);
   // Why on the line of the fuel and payload, not waiting for it.
   assert.equal(v.s.setupPending(LEVEL_ROUTE), false);
   v.values["GROUND VELOCITY"] = 0;
@@ -8375,7 +8422,7 @@ test("Sender: the cockpit set-up waits while off, away from the start or taxiing
   assert.equal(w.s.setup.why, "not at the route's start");
   assert.equal(
     w.s.setupState.get(),
-    "Cockpit not set up: not at the route's start",
+    "Cockpit not set up: not at the route's start" + ARMED,
   );
   w.values["PLANE LATITUDE"] = 50;
   await poll(w.s);
@@ -8392,7 +8439,7 @@ test("Sender: the cockpit set-up waits while off, away from the start or taxiing
   assert.equal(flown.s.setup.waiting, null);
   assert.equal(
     flown.s.setupState.get(),
-    "Cockpit not set up: the aircraft has flown",
+    "Cockpit not set up: the aircraft has flown" + ARMED,
   );
   stable(gone);
   await poll(flown.s);
@@ -8603,24 +8650,249 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-test("Sender: what the cockpit set-up waited for goes with the route it waited for", async () => {
+test("Sender: what the cockpit set-up waited for goes with the route it waited for, said, and comes back with it", async () => {
   // Waiting for the avionics' power, a newer route comes, whose send
-  // hangs: the page and SkyDemonConnect no longer hear of the wait.
+  // hangs: the page and SkyDemonConnect hear why the wait went.
   const box = { route: LEVEL_ROUTE, urls: [] };
-  const { s } = coldSender(box);
+  const { s, logged } = coldSender(box);
   await poll(s);
-  assert.equal(
-    s.setupState.get(),
-    "Cockpit set-up waits for the avionics' power",
-  );
+  assert.equal(s.setupState.get(), COLD_WAITS);
   box.route = Object.assign({}, LEVEL_ROUTE, { id: "r2" });
   box.sendHangs = true;
   await poll(s);
   await poll(s);
   assert.equal(s.setup.waiting, null);
-  assert.equal(s.setupState.get(), "");
-  assert.doesNotMatch(box.urls[box.urls.length - 1], /&setup=/);
-  assert.equal(s.notLoadedText(box.route), "Not loaded by the cockpit set-up");
+  const forgot = "Cockpit set-up forgot Aa - Bb: another route came";
+  assert.equal(s.setupState.get(), forgot);
+  assert.match(
+    box.urls[box.urls.length - 1],
+    new RegExp("&setup=" + escapeRe(encodeURIComponent(forgot)) + "&"),
+  );
+  assert.equal(
+    s.notLoadedText(box.route),
+    "Not loaded by the cockpit set-up: it forgot Aa - Bb: another route came",
+  );
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up for Aa - Bb forgotten: another" +
+        " route came; armed again once it is the route again",
+    ),
+  );
+  // The route back, e.g. saved again as it was: it waits again.
+  box.route = LEVEL_ROUTE;
+  await poll(s);
+  await poll(s);
+  assert.equal(
+    s.setupState.get(),
+    COLD_WAITS.replace(
+      "sent by itself at its start",
+      "armed again after another route came",
+    ),
+  );
+});
+
+test("Sender: the cockpit set-up goes on as SkyDemonConnect answers for a moment without the route, or not at all", async () => {
+  // As in a pilot's log: the route sent at its start, cold and dark, an
+  // answer without a route, the next with it again. The wait was gone,
+  // the page and the log silent, and the route, the same, not sent again
+  // to set it up.
+  for (const gap of ["none", "down"]) {
+    const box = { route: LEVEL_ROUTE, urls: [] };
+    const { s, values, clock } = coldSender(box);
+    s.canLoad.set(true);
+    await poll(s);
+    assert.equal(s.setupState.get(), COLD_WAITS, gap);
+    let why = "SkyDemonConnect answered without a route";
+    if (gap === "none") {
+      box.route = null;
+      await poll(s);
+    } else {
+      why = "SkyDemonConnect isn't answering";
+      box.offline = true;
+      for (let i = 0; i < 3; i++) {
+        await poll(s);
+      }
+      box.offline = false;
+    }
+    await poll(s);
+    assert.equal(
+      s.setupState.get(),
+      "Cockpit set-up forgot Aa - Bb: " + why,
+      gap,
+    );
+    box.route = LEVEL_ROUTE;
+    await poll(s);
+    await poll(s);
+    assert.equal(box.sent.length, 1, gap);
+    const again = COLD_WAITS.replace(
+      "sent by itself at its start",
+      "armed again after " + why,
+    );
+    assert.equal(s.setupState.get(), again, gap);
+    s.refreshPage();
+    assert.equal(s.page.get().load, null, gap);
+    // Its power signals after 30 s, and set up once the power lasted.
+    clock.now += 30000;
+    await poll(s);
+    assert.match(s.setupState.get(), /\nPower after 30 s: /, gap);
+    values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+    await poll(s);
+    stable(box);
+    await poll(s);
+    assert.equal(s.setupStatus.get(), AP_SET, gap);
+  }
+});
+
+test("Sender: the cockpit set-up of a flight left goes with it, said; the next sets up its own route anew", async () => {
+  const box = { route: LEVEL_ROUTE, urls: [] };
+  const { s, keys, values, logged } = coldSender(box);
+  await poll(s);
+  assert.equal(s.setupState.get(), COLD_WAITS);
+  // Left, e.g. as the sim reloads: forgotten, not kept for the next.
+  box.state = 1;
+  await poll(s);
+  assert.equal(s.setup.waiting, null);
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up for Aa - Bb forgotten: the flight was left",
+    ),
+  );
+  // Meanwhile another route from the same start is saved, and the next
+  // flight starts powered: that one is sent and set up, not the one of
+  // the flight before.
+  const r2 = Object.assign({}, LEVEL_ROUTE, {
+    id: "r2",
+    points: LEVEL_ROUTE.points.map((p, i) =>
+      i === 1 ? Object.assign({}, p, { levelFt: 5500 }) : p,
+    ),
+  });
+  box.route = r2;
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  box.state = 3;
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(keys, [5500]);
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT 5500, HDG 090");
+  // SkyDemonConnect hears of the second flight.
+  assert.match(box.urls[box.urls.length - 1], /&flight=2&nonce=/);
+
+  // The same route in the next flight, cold and dark: it waits again, as
+  // sent anew at its start.
+  const same = { route: LEVEL_ROUTE, urls: [] };
+  const t = coldSender(same);
+  await poll(t.s);
+  same.state = 1;
+  await poll(t.s);
+  same.state = 3;
+  await poll(t.s);
+  await poll(t.s);
+  assert.equal(same.sent.length, 2);
+  assert.equal(t.s.setupState.get(), COLD_WAITS);
+});
+
+test("Sender: a route plugin loading the routes forgets the app's set-up for good, said", async () => {
+  const box = { route: LEVEL_ROUTE, urls: [] };
+  const { s, keys, values } = coldSender(box);
+  await poll(s);
+  box.g1000 = true;
+  box.avionics = "G1000";
+  await poll(s);
+  await poll(s);
+  const forgot = "Cockpit set-up forgot Aa - Bb: the G1000 loads the routes";
+  assert.equal(s.setup.state, forgot);
+  // Also once it failed to load the route, which the app may send then.
+  box.g1000 = false;
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(s);
+  stable(box);
+  await poll(s);
+  assert.equal(s.setup.waiting, null);
+  assert.deepEqual(keys, []);
+  assert.equal(s.setupState.get(), forgot);
+
+  // Also one forgotten before, as SkyDemonConnect answered without it.
+  const parked = { route: LEVEL_ROUTE, urls: [] };
+  const t = coldSender(parked);
+  await poll(t.s);
+  parked.route = null;
+  await poll(t.s);
+  await poll(t.s);
+  assert.ok(t.s.setup.parked);
+  parked.route = LEVEL_ROUTE;
+  parked.g1000 = true;
+  parked.avionics = "G1000";
+  await poll(t.s);
+  await poll(t.s);
+  assert.equal(t.s.setup.parked, null);
+  parked.g1000 = false;
+  t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(t.s);
+  await poll(t.s);
+  stable(parked);
+  await poll(t.s);
+  assert.deepEqual(t.keys, []);
+});
+
+test("Sender: a route sent at its start once the set-up ran in the flight waits for nothing, says nothing", async () => {
+  const box = { route: LEVEL_ROUTE, urls: [] };
+  const { s, keys, logged } = autopilotSender(box);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  box.route = Object.assign({}, LEVEL_ROUTE, { id: "r2", name: "Cc" });
+  await poll(s);
+  await poll(s);
+  assert.equal(box.sent.length, 2);
+  assert.equal(s.setup.waiting, null);
+  box.state = 1;
+  await poll(s);
+  assert.deepEqual(
+    logged.log.filter((l) => l.includes("cockpit set-up for Cc")),
+    [],
+  );
+});
+
+test("cockpit set-up: one left before its read back says so, and tries again where it set nothing", async () => {
+  // Left as it reads back what it set: aborted, said while the flight
+  // left lasts, not tried again, so that nothing is set twice.
+  const box = { route: LEVEL_ROUTE, urls: [], caught: {} };
+  const { s, keys, logged } = autopilotSender(box);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  assert.match(s.setup.state, /^Cockpit set-up started: /);
+  box.state = 1;
+  await poll(s);
+  box.caught[2000]();
+  await settle();
+  const aborted =
+    "Cockpit set-up aborted: the flight was left before it read back";
+  assert.equal(s.setup.state, aborted + ARMED);
+  assert.ok(logged.log.includes("[SkyDemonConnect] " + aborted));
+  assert.equal(s.setup.over, true);
+  assert.equal(s.setup.waiting, null);
+
+  // Without an autopilot, nothing to set: the sim out of the flight for
+  // a moment as it reads back, it tries again with the next poll.
+  const none = { route: LEVEL_ROUTE, urls: [], caught: {} };
+  const t = autopilotSender(none);
+  t.values["AUTOPILOT AVAILABLE"] = 0;
+  t.values["PAYLOAD STATION COUNT"] = 0;
+  await poll(t.s);
+  assert.deepEqual(t.all, []);
+  none.state = 1;
+  none.caught[2000]();
+  await settle();
+  none.state = 3;
+  assert.equal(
+    t.s.setup.state,
+    aborted + "; it set nothing, so it tries again" + ARMED,
+  );
+  assert.equal(t.s.setup.over, false);
+  assert.ok(t.s.setup.waiting);
+  delete none.caught[2000];
+  await poll(t.s);
+  none.caught[2000]();
+  await settle();
+  assert.equal(t.s.setupStatus.get(), "Cockpit set-up 01:00Z: nothing set");
 });
 
 test("Sender: the switch turned on between flights sets nothing up", async () => {

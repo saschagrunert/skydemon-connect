@@ -556,14 +556,15 @@ func TestSeveralRoutesSavedAgain(t *testing.T) {
 		}
 	}
 
-	// folderGone takes the routes folder away for a request.
+	// folderGone takes the routes folder away for a request, which gets
+	// the route before, held.
 	folderGone := func() {
 		err := os.Rename(dir, dir+"-gone")
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui); rec.Code != 404 {
+		if rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui); rec.Code != 200 {
 			t.Errorf("without the folder: %d", rec.Code)
 		}
 

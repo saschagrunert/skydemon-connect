@@ -94,6 +94,8 @@
       this.setup = new CockpitSetup();
       /** @type {string | null} */
       this.setupFor = null;
+      // setupWhy: why setupFor is set up, for the log, see send.
+      this.setupWhy = "";
       this.setupStatus = sdk.Subject.create("");
       /** @type {Subject<string[]>} */
       this.setupLines = sdk.Subject.create(/** @type {string[]} */ ([]));
@@ -221,8 +223,10 @@
       // at most after SEND_MS.
       this.sending = Promise.resolve();
       // flight counts the flights started and left, so that a send or
-      // load goes only into the flight it was for.
+      // load goes only into the flight it was for; flights those
+      // started, which SkyDemonConnect logs, see routeUrl.
       this.flight = 0;
+      this.flights = 0;
       // page: what the page shows by the flight, see refreshPage.
       /** @type {Subject<PageState>} */
       this.page = sdk.Subject.create(
@@ -470,9 +474,9 @@
     /**
      * What a poll asks: ROUTE_URL, with what the app's own cockpit set-up
      * does or did, see CockpitSetup.state, and what loading again did,
-     * see resync, at most SETUP_DONE_MAX characters, and the page's
-     * width, which SkyDemonConnect logs as they change, see
-     * routeserver.logEFB.
+     * see resync, at most SETUP_DONE_MAX characters, the page's
+     * width and the flights started, see flights, which SkyDemonConnect
+     * logs as they change, see routeserver.logEFB.
      */
     routeUrl() {
       // Whole lines, up to SETUP_DONE_MAX characters, what loading again
@@ -497,7 +501,8 @@
       return (
         ROUTE_URL +
         (report ? "&setup=" + encodeURIComponent(report) : "") +
-        (w ? "&width=" + w.px + "&by=" + w.by : "")
+        (w ? "&width=" + w.px + "&by=" + w.by : "") +
+        (this.flights > 0 ? "&flight=" + this.flights : "")
       );
     }
 

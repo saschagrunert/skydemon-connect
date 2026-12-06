@@ -1,6 +1,7 @@
 package routeserver
 
 import (
+	"errors"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
@@ -46,9 +47,12 @@ type source struct {
 	// none saved yet: see reasonFor.
 	reason string
 	// held is what the plugins got before the newest file changed and
-	// couldn't be loaded, nil otherwise: they get it until the file's
-	// first retry fails too, as SkyDemon may still have been writing it.
-	held *shown
+	// couldn't be loaded, or the folder couldn't be read, nil otherwise:
+	// they get it for heldFor since heldAt, as SkyDemon may still have
+	// been writing the file, or another program, e.g. OneDrive or a virus
+	// scanner, may have held it or the folder for a moment.
+	held   *shown
+	heldAt time.Time
 	// goneAt is when read, of the route served, was found gone, while the
 	// newest file was saved before it, zero otherwise: see replaced.
 	goneAt time.Time
@@ -65,8 +69,41 @@ func (src *source) shown() shown {
 }
 
 // clear forgets the file read, as the folder failed with err, for the
-// plugins as reason says.
+// plugins as reason says: they get the route they got before for heldFor
+// more, see hold, unless the folder has no routes.
 func (src *source) clear(err error, reason string) {
+	got, held := src.shown(), src.held
+
 	src.err, src.routes, src.route, src.read, src.aircraft = err, nil, nil, file{}, aircraftState{}
 	src.reason, src.held = reason, nil
+
+	if !errors.Is(err, errNoRoutes) && got.route != nil {
+		src.hold(got, held)
+	}
 }
+
+// hold keeps got, what the plugins got before a load or the folder
+// failed, for them, see held: from now on, or, as held was already, for
+// what is left of heldFor.
+func (src *source) hold(got shown, held *shown) {
+	switch {
+	case held != nil && time.Since(src.heldAt) < heldFor:
+		src.held = held
+	case held == nil:
+		src.held, src.heldAt = &got, time.Now()
+	}
+}
+
+// expireHeld lets go of what the plugins got before an error once they
+// got it for heldFor, see held.
+func (src *source) expireHeld() {
+	if src.held != nil && time.Since(src.heldAt) >= heldFor {
+		src.held = nil
+	}
+}
+
+// heldFor is how long the plugins get the route they got before a load
+// or the folder failed, see source.held: a few of the plugins' retries,
+// so that a route waiting at its start, e.g. for the cockpit set-up,
+// isn't dropped for a moment's error.
+const heldFor = 30 * time.Second

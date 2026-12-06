@@ -20,14 +20,9 @@
       // start isn't sent once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
       // The cockpit set-up, of a route waiting for the avionics' power,
-      // while it is the newest and no route plugin loads them.
-      const waiting = this.setup.waiting;
-      if (
-        waiting &&
-        (this.avionics || !this.route || this.route.id !== waiting.route.id)
-      ) {
-        this.setup.forget();
-      }
+      // while it is the newest and no route plugin loads them: forgotten
+      // else, and set up again once it is again, see CockpitSetup.rearm.
+      this.keepSetup();
       this.saySetup(
         this.setup.tick(
           () => this.flight === flight && inFlight(),
@@ -99,6 +94,39 @@
     }
 
     /**
+     * Keeps the app's own cockpit set-up for its route while that is the
+     * newest and no route plugin loads the routes, see pollOnce: forgotten
+     * else, with why, and set up again as it is the newest again, e.g.
+     * once SkyDemonConnect answers again, see CockpitSetup.forget and
+     * rearm, in the same flight; not once a route plugin loaded the
+     * routes, which sets up itself, also should it then fail to load the
+     * route.
+     */
+    keepSetup() {
+      if (this.avionics) {
+        this.setup.parked = null;
+        this.setup.forget(null, "the " + this.avionics + " loads the routes");
+        return;
+      }
+      const waiting = this.setup.waiting;
+      if (!waiting) {
+        this.setup.rearm(this.route);
+        return;
+      }
+      let why = "";
+      if (!this.route) {
+        why = this.failing
+          ? "SkyDemonConnect isn't answering"
+          : "SkyDemonConnect answered without a route";
+      } else if (this.route.id !== waiting.route.id) {
+        why = "another route came";
+      }
+      if (why) {
+        this.setup.forget(null, why, true);
+      }
+    }
+
+    /**
      * Ends the flight left, see tick and pollOnce: its sends and loads end at their
      * next step, and the page offers none until the next one starts.
      */
@@ -117,8 +145,9 @@
       this.canFile.set(false);
       this.showSetup("", [], null);
       this.pluginState = "";
-      // Nothing is set up between flights, see the switch in Sender.
-      this.setup.forget();
+      // Nothing is set up between flights, see the switch in Sender: the
+      // next sends its route anew, which sets up then, see offer.
+      this.setup.forget(null, "the flight was left");
       this.taxiStatus.set("");
       this.sent.set(false);
       this.status.set("Waiting for the flight to start");
@@ -139,6 +168,7 @@
       this.away = false;
       this.flight++;
       this.startedAt = Date.now();
+      this.flights++;
       this.first = true;
       this.firstAsk = true;
       // Failed requests of the flight before count for nothing: the route
@@ -565,7 +595,13 @@
               ? " sent again with its navaids"
               : " sent, looked up again"),
         );
-        this.send(route, true);
+        this.send(
+          route,
+          true,
+          this.sentId === route.id
+            ? "sent by itself again with its navaids"
+            : "sent by itself at its start, looked up again",
+        );
       }
     }
 
