@@ -999,8 +999,8 @@ func plainAircraft(all []flightplan.Aircraft) []route.Aircraft {
 
 // The aircraft of SkyDemon's folder are listed by their files, other
 // files left out, with the files that couldn't be read, each with its
-// loading points in its order, tanks and seats as they come, and its
-// fuel's unit and density.
+// loading points in its order, tanks and seats as they come, its fuel's
+// unit and density, and its cruise profiles in its order, by level.
 func TestAircraftIn(t *testing.T) {
 	t.Parallel()
 
@@ -1030,12 +1030,22 @@ func TestAircraftIn(t *testing.T) {
 		t.Errorf("loading: %+v", a)
 	}
 
+	if c := all[0].Cruise; len(c) != 3 || c[0].Name != "55 %" || c[2].Name != "75 %" ||
+		!c[1].TrueAirspeed || len(c[1].Entries) != 17 ||
+		c[1].Entries[0] != (route.CruiseEntry{LevelFt: 1000, Kt: 111, Burn: 16.7}) {
+		t.Errorf("cruise: %+v", c)
+	}
+
 	all, err = flightplan.AircraftIn(fstest.MapFS{
 		"m.aircraft": {Data: []byte(`<Aircraft Name="M" Registration="D-EMMM" ` +
 			`FuelMeasurementType="Mass" FuelType="JetA"><LoadingPoints>` +
 			`<FuelLoadingPoint Name="T" Capacity="100" Unusable="200" />` +
 			`<Other Name="X" /><LoadingPoint Name="P" DefaultValue="-1" />` +
-			`</LoadingPoints></Aircraft>`)},
+			`</LoadingPoints><CruiseProfiles>` +
+			`<CruiseProfile Name="Fast" AirspeedType="Indicated" Airspeed="150" FuelBurn="90" />` +
+			`<CruiseProfile Name="Slow" AirspeedType="True" Airspeed="100">` +
+			`<Entry Level="6000" Airspeed="110" /><Entry Level="2000" Airspeed="100" />` +
+			`</CruiseProfile></CruiseProfiles></Aircraft>`)},
 	})
 	if err != nil || len(all) != 1 || !all[0].FuelMass || all[0].FuelKgPerL != 0.8 ||
 		!slices.Equal(all[0].Points, []flightplan.LoadingPoint{
@@ -1044,6 +1054,15 @@ func TestAircraftIn(t *testing.T) {
 			{Name: "P"},
 		}) {
 		t.Errorf("by mass: %+v, %v", all, err)
+	}
+
+	// Indicated, of one airspeed, at 0 ft; the entries by level.
+	if c := all[0].Cruise; len(c) != 2 || c[0].TrueAirspeed || !slices.Equal(c[0].Entries,
+		[]route.CruiseEntry{{LevelFt: 0, Kt: 150, Burn: 90}}) || !c[1].TrueAirspeed ||
+		!slices.Equal(c[1].Entries, []route.CruiseEntry{
+			{LevelFt: 2000, Kt: 100}, {LevelFt: 6000, Kt: 110},
+		}) {
+		t.Errorf("cruise: %+v", c)
 	}
 
 	got, err := flightplan.AircraftIn(fstest.MapFS{

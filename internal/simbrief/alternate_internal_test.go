@@ -211,7 +211,7 @@ func TestAsRead(t *testing.T) {
 		"units lbs; ",
 		"fuel plan_ramp 500, plan_landing 220 (in units); ",
 		"weights pax_count 3, pax_weight 190, cargo 60, payload 630 (in units); ",
-		"initial_altitude 33000 ft, trans_alt 18000 ft; ",
+		"initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; ",
 		"time_generated 1795000000 (2026-11-18 11:06Z); ",
 		"SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; ",
 		"alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF",
@@ -225,8 +225,8 @@ func TestAsRead(t *testing.T) {
 		t.Errorf("read %q", p.Read)
 	}
 
-	// The VFR fixture has no fuel or weights, no procedures, and an
-	// alternate without a position.
+	// The VFR fixture has no fuel or weights, no cruise airspeed, no
+	// procedures, and an alternate without a position.
 	p, err = decodeOFP(readFixture(t, "ofp.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -235,6 +235,7 @@ func TestAsRead(t *testing.T) {
 	for _, want := range []string{
 		"fuel plan_ramp -, plan_landing - (in units)",
 		"weights pax_count -, pax_weight -, cargo -, payload - (in units)",
+		"cruise_tas - kt",
 		"SID - runway -, STAR - via -",
 		"alternate EDDL, cruise_altitude - ft, 0 fixes, left out: alternate EDDL: no valid position",
 	} {

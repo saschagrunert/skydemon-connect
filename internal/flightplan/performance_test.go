@@ -76,6 +76,50 @@ func TestCruiseAt(t *testing.T) {
 	}
 }
 
+// A profile's true airspeed, also a route's, is its own between its
+// entries, or an indicated one made true by 2 % per 1000 ft; one of no
+// airspeed, or no entries, is none, as is a route's without its aircraft.
+func TestTrueAirspeedAt(t *testing.T) {
+	t.Parallel()
+
+	entries := []route.CruiseEntry{{LevelFt: 2000, Kt: 100}, {LevelFt: 6000, Kt: 120}}
+
+	for _, tc := range []struct {
+		name  string
+		c     flightplan.CruiseProfile
+		level int
+		kt    float64
+		ok    bool
+	}{
+		{"true, between", flightplan.CruiseProfile{TrueAirspeed: true, Entries: entries}, 3000, 105, true},
+		{"true, below", flightplan.CruiseProfile{TrueAirspeed: true, Entries: entries}, 1000, 100, true},
+		{"true, above", flightplan.CruiseProfile{TrueAirspeed: true, Entries: entries}, 9000, 120, true},
+		{"indicated", flightplan.CruiseProfile{Entries: entries}, 5000, 115 * 1.1, true},
+		{"indicated, below 0 ft", flightplan.CruiseProfile{Entries: entries}, -500, 100, true},
+		{"no airspeed", flightplan.CruiseProfile{Entries: []route.CruiseEntry{{}}}, 2000, 0, false},
+		{"no entries", flightplan.CruiseProfile{TrueAirspeed: true}, 2000, 0, false},
+	} {
+		tas, ok := tc.c.TrueAirspeedAt(tc.level)
+		if ok != tc.ok || !near(tas, tc.kt) {
+			t.Errorf("%s: %v, %v", tc.name, tas, ok)
+		}
+
+		// A route's profile alike.
+		perf := &flightplan.Performance{}
+		perf.TrueAirspeed, perf.Entries = tc.c.TrueAirspeed, tc.c.Entries
+
+		tas, ok = perf.TrueAirspeedAt(tc.level)
+		if ok != tc.ok || !near(tas, tc.kt) {
+			t.Errorf("%s, a route's: %v, %v", tc.name, tas, ok)
+		}
+	}
+
+	var none *flightplan.Performance
+	if kt, ok := none.TrueAirspeedAt(2000); ok || kt != 0 {
+		t.Errorf("without the aircraft: %v, %v", kt, ok)
+	}
+}
+
 // The route's level, else its highest leg's; the fuel of all its tanks.
 func TestPlannedLevelAndFuel(t *testing.T) {
 	t.Parallel()

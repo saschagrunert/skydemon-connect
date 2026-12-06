@@ -168,6 +168,10 @@ type apiOFP struct {
 	General struct {
 		// InitialAltitude is the cruise altitude, in feet, CONFIRMED.
 		InitialAltitude number `json:"initial_altitude"`
+		// CruiseTAS is the cruise's true airspeed planned, in knots,
+		// UNCONFIRMED: as third-party clients read it, not in the OFPs
+		// tried here.
+		CruiseTAS number `json:"cruise_tas"`
 	} `json:"general"`
 	ATC struct {
 		// FlightRules is ICAO's item 8: I or V, CONFIRMED, Y or Z
@@ -528,11 +532,26 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	}
 
 	p.FlightLevel = flightLevel(p.LevelFt, ofp.Origin.TransAlt)
+	p.CruiseKt = cruiseKt(ofp.General.CruiseTAS)
 	p.Generated = generated(ofp.Params.TimeGenerated)
 	alternateOf(p, ofp, destination)
 	p.Read = asRead(ofp, p)
 
 	return p, nil
+}
+
+// maxCruiseKt is far above any aircraft's cruise: a speed above it is no
+// real one.
+const maxCruiseKt = 2000
+
+// cruiseKt is the cruise's true airspeed of cruise_tas, n, in knots: 0
+// for none, or one not above 0 or above maxCruiseKt.
+func cruiseKt(n number) float64 {
+	if !n.ok || n.v <= 0 || n.v > maxCruiseKt {
+		return 0
+	}
+
+	return n.v
 }
 
 // latestGenerated bounds when an OFP was made, in Unix time: the year
@@ -640,7 +659,8 @@ func asRead(ofp *apiOFP, p *Plan) string {
 		"weights pax_count " + numText(w.PaxCount) + ", pax_weight " + numText(w.PaxWeight) +
 			", cargo " + numText(w.Cargo) + ", payload " + numText(w.Payload) + " (in units)",
 		"initial_altitude " + numText(ofp.General.InitialAltitude) + " ft, trans_alt " +
-			numText(ofp.Origin.TransAlt) + " ft",
+			numText(ofp.Origin.TransAlt) + " ft, cruise_tas " +
+			numText(ofp.General.CruiseTAS) + " kt",
 		"time_generated " + numText(ofp.Params.TimeGenerated) + generatedText(p.Generated),
 		"SID " + orNone(proc.SID) + " runway " + orNone(proc.Runway) + ", STAR " +
 			orNone(proc.STAR) + " via " + orNone(proc.Via),

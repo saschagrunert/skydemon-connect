@@ -525,6 +525,20 @@ type Aircraft struct {
 	// fuel's density, 0 for one of no known density, see fuelDensity.
 	FuelMass   bool
 	FuelKgPerL float64
+	// Cruise are its cruise profiles, in its order.
+	Cruise []CruiseProfile
+}
+
+// CruiseProfile is one of an aircraft's cruise profiles: its airspeeds,
+// true or indicated, and burns by level, at least one entry, as SkyDemon
+// plans with them.
+type CruiseProfile struct {
+	// Name is as a route names it, e.g. "75 % (25/2500)".
+	Name         string
+	TrueAirspeed bool
+	// Entries are by level; a profile without, of one airspeed, has one
+	// at 0 ft.
+	Entries []route.CruiseEntry
 }
 
 // LoadingPoint is one of an aircraft's loading points: a tank, Fuel,
@@ -578,6 +592,11 @@ func (a *aircraftDoc) withLoading() Aircraft {
 		Points:       make([]LoadingPoint, 0, len(a.LoadingPoints.All)),
 		FuelMass:     strings.EqualFold(a.FuelMeasurementType, "Mass"),
 		FuelKgPerL:   fuelDensity(a.FuelType),
+		Cruise:       make([]CruiseProfile, 0, len(a.Cruise)),
+	}
+
+	for i := range a.Cruise {
+		out.Cruise = append(out.Cruise, a.Cruise[i].profile())
 	}
 
 	for _, p := range a.LoadingPoints.All {
@@ -706,33 +725,45 @@ func performance(d *doc, rdoc *routeDoc) *Performance {
 	}
 
 	if i >= 0 {
-		p := a.Cruise[i]
-		out.TrueAirspeed = strings.EqualFold(p.AirspeedType, "True")
+		c := a.Cruise[i].profile()
+		out.TrueAirspeed, out.Entries = c.TrueAirspeed, c.Entries
+	}
 
-		for _, entry := range p.Entries {
-			// One beyond any aircraft's levels, or of no level, is no
-			// entry, rather than one at 0 ft below the real ones.
-			levelFt, ok := feet(entry.Level)
-			if !ok {
-				continue
-			}
+	return out
+}
 
-			out.Entries = append(out.Entries, route.CruiseEntry{
-				LevelFt: levelFt, Kt: number(entry.Airspeed), Burn: number(entry.FuelBurn),
-			})
+// profile is c as a CruiseProfile, its entries by level, as CruiseAt
+// takes them.
+func (c *cruiseDoc) profile() CruiseProfile {
+	out := CruiseProfile{
+		Name:         c.Name,
+		TrueAirspeed: strings.EqualFold(c.AirspeedType, "True"),
+		Entries:      nil,
+	}
+
+	for _, entry := range c.Entries {
+		// One beyond any aircraft's levels, or of no level, is no
+		// entry, rather than one at 0 ft below the real ones.
+		levelFt, ok := feet(entry.Level)
+		if !ok {
+			continue
 		}
 
-		if len(out.Entries) == 0 {
-			out.Entries = []route.CruiseEntry{
-				{LevelFt: 0, Kt: number(p.Airspeed), Burn: number(p.FuelBurn)},
-			}
-		}
-
-		// Once here, for CruiseAt.
-		slices.SortStableFunc(out.Entries, func(a, b route.CruiseEntry) int {
-			return cmp.Compare(a.LevelFt, b.LevelFt)
+		out.Entries = append(out.Entries, route.CruiseEntry{
+			LevelFt: levelFt, Kt: number(entry.Airspeed), Burn: number(entry.FuelBurn),
 		})
 	}
+
+	if len(out.Entries) == 0 {
+		out.Entries = []route.CruiseEntry{
+			{LevelFt: 0, Kt: number(c.Airspeed), Burn: number(c.FuelBurn)},
+		}
+	}
+
+	// Once here, for CruiseAt.
+	slices.SortStableFunc(out.Entries, func(a, b route.CruiseEntry) int {
+		return cmp.Compare(a.LevelFt, b.LevelFt)
+	})
 
 	return out
 }
