@@ -1,0 +1,388 @@
+/**
+ * The states of the EFB app's page that the screenshots show, with the
+ * made-up aircraft and route they show: see render.js, which renders
+ * each state, by its name here, at each width, into
+ * docs/images/efb/<name>-<width>.png.
+ *
+ * Each state has the SimVars it starts with, see harness.js, the key
+ * events its aircraft ignores and the errors the app logs by design, if
+ * any, e.g. a warning's notification, and a set-up that puts into the
+ * app's Sender what its polls would have, and runs the rest as the app
+ * does: the legs and the fuel and payload of the route, the cockpit
+ * set-up at the start, by its key events, the tracker's block times and
+ * live log tick by tick as the aircraft moves, and the check before
+ * take-off.
+ */
+"use strict";
+
+(function () {
+  const LBS_PER_KG = 2.20462262;
+  const LITRES_PER_GALLON = 3.785411784;
+  /** Seconds of the day, as the sim's Zulu time has them. */
+  const zulu = (h, m) => h * 3600 + m * 60;
+
+  // At Bonn-Hangelar, EDKB, the route's start.
+  const START = { lat: 50.7684, lon: 7.1631 };
+
+  // A Cessna 172 of the legacy fuel system, as SkyDemon's aircraft of the
+  // route has it, with an autopilot, two COM and two NAV radios and no
+  // ADF, powered, its engine off and its parking brake set, at the start
+  // at 14:32Z, with a little fuel and its default pilot.
+  const AIRCRAFT = {
+    "FUEL TANK LEFT MAIN CAPACITY": 26,
+    "FUEL TANK RIGHT MAIN CAPACITY": 26,
+    "FUEL TANK LEFT MAIN QUANTITY": 5,
+    "FUEL TANK RIGHT MAIN QUANTITY": 5,
+    "FUEL TOTAL QUANTITY": 10,
+    "FUEL WEIGHT PER GALLON": 6,
+    "PAYLOAD STATION COUNT": 4,
+    "PAYLOAD STATION NAME:1": "Pilot",
+    "PAYLOAD STATION NAME:2": "Front Passenger",
+    "PAYLOAD STATION NAME:3": "Rear Passengers",
+    "PAYLOAD STATION NAME:4": "Baggage",
+    "PAYLOAD STATION WEIGHT:1": 170,
+    "EMPTY WEIGHT": 767 * LBS_PER_KG,
+    "MAX GROSS WEIGHT": 1111 * LBS_PER_KG,
+    "NUMBER OF ENGINES": 1,
+    "ELECTRICAL AVIONICS BUS VOLTAGE": 28,
+    "AUTOPILOT AVAILABLE": 1,
+    "COM AVAILABLE:1": 1,
+    "COM AVAILABLE:2": 1,
+    "NAV AVAILABLE:1": 1,
+    "NAV AVAILABLE:2": 1,
+    "COM ACTIVE FREQUENCY:1": 121.5,
+    "NAV STANDBY FREQUENCY:1": 110.5,
+    "BRAKE PARKING POSITION": 1,
+    // 3° east, as the framework's MagVar has it, see harness.js.
+    MAGVAR: 3,
+    "AMBIENT WIND DIRECTION": 250,
+    "AMBIENT WIND VELOCITY": 14,
+    "E:ZULU TIME": zulu(14, 32),
+    "SIM ON GROUND": 1,
+    "PLANE LATITUDE": START.lat,
+    "PLANE LONGITUDE": START.lon,
+  };
+
+  // 6 NM north of the start, before the flight.
+  const AWAY = { "PLANE LATITUDE": 50.86, "PLANE LONGITUDE": 7.14 };
+
+  const ROUTE = {
+    id: "r",
+    name: "EDKB-EDFE",
+    savedAt: 1,
+    fuelUnit: "L",
+    levelFt: 4500,
+    flightLevel: false,
+    vfr: true,
+    aircraft: { name: "Test Trainer 172", registration: "D-EXXX" },
+    points: [
+      Object.assign({ aerodrome: true, type: "Aerodrome" }, START, {
+        name: "BONN-HANGELAR",
+      }),
+      {
+        lat: 50.7,
+        lon: 7.3,
+        levelFt: 2500,
+        type: "ReportingPoint",
+        name: "ECHO",
+      },
+      {
+        lat: 50.45,
+        lon: 7.8,
+        levelFt: 4500,
+        type: "RadioAid",
+        name: "SIEGBURG",
+      },
+      {
+        lat: 50.05,
+        lon: 8.55,
+        levelFt: 3500,
+        type: "ReportingPoint",
+        name: "NOVEMBER",
+      },
+      {
+        lat: 49.9608,
+        lon: 8.6436,
+        aerodrome: true,
+        type: "Aerodrome",
+        name: "FRANKFURT-EGELSBACH",
+      },
+    ],
+    loads: [
+      { name: "Fuel", fuel: true, amount: 140 },
+      { name: "Pilot", fuel: false, amount: 85 },
+      { name: "Front Passenger", fuel: false, amount: 72 },
+      { name: "Baggage", fuel: false, amount: 15 },
+    ],
+    performance: {
+      cruise: "Normal",
+      trueAirspeed: true,
+      taxiFuel: 3,
+      entries: [
+        { levelFt: 0, kt: 110, burn: 32 },
+        { levelFt: 8000, kt: 118, burn: 30 },
+      ],
+      climbFpm: 700,
+      climbKias: 75,
+      descentFpm: 500,
+    },
+    profile: {
+      emptyKg: 767,
+      maxKg: 1111,
+      envelopeMaxKg: 1111,
+      fuelCapacity: 200,
+      fuelUnusable: 11,
+      fuelKgPerL: 0.72,
+    },
+  };
+
+  // The sim's facilities at the route's points, with made-up frequencies:
+  // the airports and the VOR; the reporting points are user waypoints,
+  // named as the G1000 names them.
+  const FACILITIES = [
+    {
+      icao: "A      EDKB ",
+      lat: START.lat,
+      lon: START.lon,
+      altitude: 60.96,
+      runways: [{ elevation: 60.96 }],
+      frequencies: [{ type: 4, freqMHz: 122.605, name: "Hangelar Info" }],
+    },
+    null,
+    { icao: "VED    SGB  ", freqMHz: 117.2, lat: 50.45, lon: 7.8 },
+    null,
+    {
+      icao: "A      EDFE ",
+      lat: 49.9608,
+      lon: 8.6436,
+      altitude: 117.04,
+      runways: [{ elevation: 117.04 }],
+      frequencies: [
+        { type: 4, freqMHz: 129.105, name: "Egelsbach Info" },
+        { type: 1, freqMHz: 126.105, name: "ATIS" },
+      ],
+    },
+  ];
+  const IDENTS = [null, "ECHO", null, "NOVEM", null];
+
+  /** The route as the newest, shown on the page with its legs. */
+  function withRoute({ sender, get }) {
+    sender.away = false;
+    sender.flight = 1;
+    sender.route = ROUTE;
+    sender.details.set({
+      route: ROUTE,
+      legs: get("legsOf")(ROUTE, FACILITIES, IDENTS),
+      plan: get("safeLoadPlan")(ROUTE),
+    });
+    sender.files.takeIn(ROUTE);
+    sender.canSend.set(true);
+  }
+
+  /**
+   * The route sent at its start, now, and the cockpit set up for it, as
+   * the app does, after its first poll with power; pilot, if given, sets
+   * something of the pilot's own between the two.
+   */
+  async function sentAtStart(app, pilot) {
+    const { sender, get, values } = app;
+    withRoute(app);
+    sender.lastId = ROUTE.id;
+    sender.sentId = ROUTE.id;
+    sender.sent.set(true);
+    sender.say("Handed to the avionics at " + get("zuluNow")());
+    sender.setup.tick(() => true, false);
+    if (pilot) {
+      pilot(values);
+    }
+    await sender.setUp(ROUTE, FACILITIES, sender.flight);
+  }
+
+  /**
+   * Takes the SimVars of each step, a tick of a second or more apart, and
+   * ticks the app's tracker with them, then shows its live log and block
+   * times, as the Sender's tick does.
+   */
+  function track(app, steps) {
+    const { sender, values } = app;
+    let t = null;
+    for (const step of steps) {
+      Object.assign(values, step);
+      t = sender.tracker.tick(ROUTE);
+    }
+    sender.tracking = true;
+    sender.live.set(t.live);
+    sender.times.set(Object.assign({}, t.times));
+  }
+
+  // The engine started at 14:35Z, the aircraft off blocks at 14:37Z, and
+  // a tick each second of the minute it taxied since.
+  const TAXI_OUT = [
+    { "E:ZULU TIME": zulu(14, 34) },
+    {
+      "E:ZULU TIME": zulu(14, 35),
+      "ENG COMBUSTION:1": 1,
+      "ENG FUEL FLOW GPH:1": 2.5,
+    },
+  ].concat(
+    Array.from({ length: 61 }, (_, s) => ({
+      "E:ZULU TIME": zulu(14, 37) + s,
+      "GROUND VELOCITY": 8,
+    })),
+  );
+
+  /**
+   * The flight's ticks from the takeoff at the start at 14:45Z at 112 kt
+   * on: at each point, a second after it, and each second of the minute
+   * up to two thirds of the third leg, with the fuel burnt at 8.4 gal/h,
+   * the track the leg's, as true as the sim has it.
+   */
+  function flightSteps(get) {
+    const pts = ROUTE.points;
+    const takeoff = zulu(14, 45);
+    const kt = 112;
+    /** Where between a and b, at f of the way. */
+    const between = (a, b, f) => ({
+      lat: a.lat + (b.lat - a.lat) * f,
+      lon: a.lon + (b.lon - a.lon) * f,
+    });
+    /** The tick at p, s seconds after the takeoff, on leg i. */
+    const at = (p, s, i) => ({
+      "E:ZULU TIME": Math.round(takeoff + s),
+      "PLANE LATITUDE": p.lat,
+      "PLANE LONGITUDE": p.lon,
+      "GPS GROUND TRUE TRACK": get("rhumbLine")(pts[i - 1], pts[i]).track,
+      "SIM ON GROUND": 0,
+      "GROUND VELOCITY": kt,
+      "AIRSPEED TRUE": 115,
+      "PLANE ALT ABOVE GROUND": 3000,
+      "ENG FUEL FLOW GPH:1": 8.4,
+      "FUEL TOTAL QUANTITY": 36.2 - (8.4 * s) / 3600,
+    });
+    const nm = (i) => get("rhumbLine")(pts[i - 1], pts[i]).nm;
+    const steps = [
+      Object.assign(at(pts[0], 0, 1), {
+        "PLANE ALT ABOVE GROUND": 60,
+        "GROUND VELOCITY": 65,
+      }),
+    ];
+    let s = 0;
+    for (let i = 1; i <= 2; i++) {
+      s += (nm(i) / kt) * 3600;
+      steps.push(at(pts[i], s, i));
+      steps.push(at(between(pts[i], pts[i + 1], 0.01), s + 1, i + 1));
+    }
+    const leg = (nm(3) / kt) * 3600;
+    for (let t = 60; t >= 0; t--) {
+      const f = 2 / 3 - t / leg;
+      steps.push(at(between(pts[2], pts[3], f), s + (2 / 3) * leg - t, 3));
+    }
+    return steps;
+  }
+
+  /**
+   * In the air on the third leg, the route sent and the cockpit set up at
+   * its start, the fuel and payload loaded, the pilot's own NAV2 course
+   * kept.
+   */
+  async function flying(app) {
+    const { sender, get, values } = app;
+    await sentAtStart(app, (v) => {
+      v["NAV OBS:2"] = 90;
+    });
+    values["BRAKE PARKING POSITION"] = 0;
+    track(app, TAXI_OUT.concat(flightSteps(get)));
+    sender.seen = { flew: true, at: null };
+    sender.showCanLoad();
+    sender.refreshPage();
+  }
+
+  window.screenshotStates = {
+    // Before the flight: saved before it, away from its start, so not
+    // sent yet; the cockpit set-up waits for the start.
+    before: {
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      setup(app) {
+        const { sender, get } = app;
+        withRoute(app);
+        sender.lastId = ROUTE.id;
+        sender.say(get("awayText")(ROUTE));
+        sender.waiting = { first: true, start: true, savedBefore: true };
+        sender.showCanLoad();
+        sender.refreshPage();
+      },
+    },
+    // Before the flight with the route's details, the fuel and payload
+    // and the tools open, the cockpit set-up off.
+    "before-expanded": {
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      setup(app) {
+        const { sender, get, view } = app;
+        withRoute(app);
+        sender.lastId = ROUTE.id;
+        sender.say(get("awayText")(ROUTE));
+        sender.showCanLoad();
+        sender.setupSwitch.on.set(false);
+        sender.refreshPage();
+        view.toggle("route");
+        view.toggle("fuel");
+        view.toggle("tools");
+      },
+    },
+    // In the air on the third leg, after the route was sent and the
+    // cockpit set up at its start.
+    flight: { simVars: AIRCRAFT, setup: flying },
+    // The same, with the status line tapped: all the set-up did.
+    "flight-status": {
+      simVars: AIRCRAFT,
+      async setup(app) {
+        await flying(app);
+        app.view.toggle("status");
+      },
+    },
+    // Taxiing out at the start with 80 L of fuel, as the set-up loaded
+    // none, the parking brake being off, nor set NAV1's standby, which
+    // this aircraft ignores: the check before take-off of the fuel and
+    // payload it holds.
+    taxi: {
+      simVars: Object.assign({}, AIRCRAFT, {
+        "BRAKE PARKING POSITION": 0,
+        "FUEL TANK LEFT MAIN QUANTITY": 40 / LITRES_PER_GALLON,
+        "FUEL TANK RIGHT MAIN QUANTITY": 40 / LITRES_PER_GALLON,
+        "FUEL TOTAL QUANTITY": 80 / LITRES_PER_GALLON,
+        "PAYLOAD STATION WEIGHT:1": 85 * LBS_PER_KG,
+        "PAYLOAD STATION WEIGHT:2": 72 * LBS_PER_KG,
+        "PAYLOAD STATION WEIGHT:4": 15 * LBS_PER_KG,
+      }),
+      ignoredKeys: ["K:NAV1_STBY_SET_HZ"],
+      errors: [
+        "[SkyDemonConnect] cockpit set-up: NAV1 standby 117.20 SGB not taken by this aircraft",
+        "[SkyDemonConnect] Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L",
+      ],
+      async setup(app) {
+        const { sender } = app;
+        await sentAtStart(app);
+        track(app, TAXI_OUT);
+        sender.showCanLoad();
+        sender.checkTaxi();
+        sender.refreshPage();
+      },
+    },
+    // SkyDemon routes off in SkyDemonConnect's tray: its answer says so.
+    "routes-off": {
+      simVars: AIRCRAFT,
+      setup({ sender }) {
+        sender.away = false;
+        sender.flight = 1;
+        sender.update(
+          null,
+          false,
+          true,
+          false,
+          "SkyDemon routes are off: tick them in its tray's Settings",
+        );
+        sender.refreshPage();
+      },
+    },
+  };
+})();

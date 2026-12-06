@@ -47,6 +47,10 @@ brings:
   load in the World Map, for aircraft whose avionics take the sim's
   flight plan but none of the above.
 
+<img src="docs/images/efb/flight-530.png" width="320" alt="SkyDemonConnect's EFB app in flight: the status line of what was sent and set up, what the aircraft does now, the block times, the route's pilot log with live times, the fuel and payload, the card Plan and Tools">
+
+The EFB app in flight, see [The EFB app](docs/efb.md#the-efb-app).
+
 Which simulators, SkyDemon devices and aircraft work: see
 [Questions](#questions).
 

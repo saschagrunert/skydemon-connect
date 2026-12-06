@@ -27,14 +27,29 @@ TYPOS_VERSION = 1.52.2
 # tools/node/Containerfile, of which this takes the image of the first FROM
 # line. Dependabot keeps both current, but for node's major versions: bump
 # those by hand, to the next LTS.
-# The image is the first word after FROM that isn't a flag, such as
-# --platform=....
-NODE_IMAGE := $(if $(wildcard tools/node/Containerfile),$(shell \
+# from_line is the image of the first FROM line of Containerfile $(1):
+# the first word after FROM that isn't a flag, such as --platform=....
+from_line = $(if $(wildcard $(1)),$(shell \
 	awk '{ sub(/\r$$/, "") } $$1 == "FROM" { for (i = 2; i <= NF; i++) if ($$i !~ /^--/) \
-	{ print $$i; break }; exit }' tools/node/Containerfile))
+	{ print $$i; break }; exit }' $(1)))
+NODE_IMAGE := $(call from_line,tools/node/Containerfile)
 # Expanded in the recipes that run the image only, so that make build
 # works without it.
 NODE_IMAGE_CHECKED = $(or $(NODE_IMAGE),$(error no FROM line in tools/node/Containerfile))
+
+# Playwright's image, which make screenshots renders the EFB app's page
+# in, with its Chromium and node, and its system's libraries: pinned by
+# the digest of its index in tools/playwright/Containerfile, of the
+# version of Playwright that tools/js/package-lock.json pins, which needs
+# that image's Chromium. Bump both together, by hand: Dependabot leaves
+# both alone, as it would bump each in a pull request of its own, and
+# the weekly pins job of ci.yml warns of a newer release. The image's tag
+# and digest are those of docker buildx imagetools inspect
+# mcr.microsoft.com/playwright:v<version>-noble; the lock's, see
+# JS_TOOL, with playwright@<version> --save-exact added to npm install.
+# make screenshots fails while the two differ.
+PLAYWRIGHT_IMAGE := $(call from_line,tools/playwright/Containerfile)
+PLAYWRIGHT_IMAGE_CHECKED = $(or $(PLAYWRIGHT_IMAGE),$(error no FROM line in tools/playwright/Containerfile))
 CONTAINER_RUNTIME ?= podman
 
 # SHA-256 checksums for downloaded tools, named <TOOL>_SHA256_<os>_<arch>.
@@ -206,7 +221,7 @@ all: build ## Build the Windows binary
 .PHONY: help
 help: ## Display this help
 	@awk 'BEGIN { FS = ":.*##"; printf "\nUsage:\n  make $(COLOR)<target>$(NOCOLOR)\n\n" } \
-		/^[a-zA-Z0-9_-]+:.*?##/ { printf "  $(COLOR)%-15s$(NOCOLOR) %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+		/^[a-zA-Z0-9_-]+:.*?##/ { printf "  $(COLOR)%-17s$(NOCOLOR) %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 .PHONY: build $(BINARY)
 build: $(BINARY) ## Build build/SkyDemonConnect.exe (Windows, GUI subsystem)
@@ -239,7 +254,10 @@ bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK and the p
 # The files of the checkout that the zip ships, which ci.yml's changes job
 # takes from make bundle-files. Those in docs keep their folder, so that
 # the README's links to them work. docs/development.md is for developers
-# and stays out: the shipped pages link it on GitHub.
+# and stays out: the shipped pages link it on GitHub. So do the
+# screenshots, see make screenshots, which would make each update's
+# download larger by a tenth: the shipped pages show their alt texts,
+# GitHub the images.
 BUNDLE_FILES = README.md docs/reference.md docs/routes.md docs/avionics.md \
 	docs/efb.md docs/simbrief.md docs/flight-plans.md docs/names.md \
 	docs/troubleshooting.md LICENSE NOTICE.md
@@ -428,13 +446,13 @@ $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE):
 CONTAINER_USER = $$(o=$$($(CONTAINER_RUNTIME) info -f '{{json .SecurityOptions}}' 2>/dev/null) && \
 	! printf '%s' "$$o" | grep -q rootless && printf -- '--user %s:%s -e HOME=/tmp' "$$(id -u)" "$$(id -g)")
 
-# JS_TOOL runs tool $(1) of tools/js, or sh, in the node image, with the
-# checkout mounted at /w, read-only unless $(2) is rw, and run's flags
-# $(3), e.g. -i for stdin: npm ci installs the packages of
+# JS_TOOL runs tool $(1) of tools/js, or sh, in the node image, or image
+# $(4), with the checkout mounted at /w, read-only unless $(2) is rw, and
+# run's flags $(3), e.g. -i for stdin: npm ci installs the packages of
 # tools/js/package-lock.json in the container, outside the checkout,
 # without their install scripts, and puts their tools first on the PATH.
-# Dependabot keeps the lock current; to make it by hand, in tools/js (GNU
-# date):
+# Dependabot keeps the lock current, but for Playwright, see
+# PLAYWRIGHT_IMAGE; to make it by hand, in tools/js (GNU date):
 #   podman run --rm -v "$PWD":/w:z -w /w --entrypoint npm \
 #     "$(awk '$1 == "FROM" { print $2; exit }' ../node/Containerfile)" \
 #     install --package-lock-only --ignore-scripts \
@@ -443,7 +461,7 @@ CONTAINER_USER = $$(o=$$($(CONTAINER_RUNTIME) info -f '{{json .SecurityOptions}}
 # Rootful podman or docker would leave the lock owned by root: add
 # --user "$(id -u):$(id -g)" -e HOME=/tmp there.
 JS_TOOL = $(CONTAINER_RUNTIME) run --rm $(3) -v "$(CURDIR)":/w:$(or $(2),ro),z -w /w $(CONTAINER_USER) \
-	-e NPM_CONFIG_UPDATE_NOTIFIER=false --entrypoint sh $(NODE_IMAGE_CHECKED) -c \
+	-e NPM_CONFIG_UPDATE_NOTIFIER=false --entrypoint sh $(or $(strip $(4)),$(NODE_IMAGE_CHECKED)) -c \
 	'mkdir /tmp/js && cp tools/js/package.json tools/js/package-lock.json /tmp/js && \
 	npm ci --prefix /tmp/js --ignore-scripts --no-audit --no-fund --loglevel=error && \
 	PATH="/tmp/js/node_modules/.bin:$$PATH" exec "$$0" "$$@"' $(1)
@@ -457,7 +475,8 @@ JS_TOOL = $(CONTAINER_RUNTIME) run --rm $(3) -v "$(CURDIR)":/w:$(or $(2),ro),z -
 prettier_files = git rev-parse --git-dir >/dev/null && git ls-files -z | \
 	xargs -0 $(call JS_TOOL,prettier,$(1)) $(PRETTIER_FLAGS)
 PRETTIER_FLAGS = --ignore-unknown --no-error-on-unmatched-pattern
-ESLINT_ARGS = --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest
+ESLINT_ARGS = --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest \
+	internal/plugin/screenshots
 TSC_ARGS = -p internal/plugin/typecheck/tsconfig.json
 
 .PHONY: verify-format
@@ -470,7 +489,7 @@ format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs p
 
 # ESLint follows eslint.config.mjs, which imports nothing.
 .PHONY: lint-js
-lint-js: ## Check the plugin's JavaScript and its tests with ESLint (needs podman or CONTAINER_RUNTIME=docker)
+lint-js: ## Check the plugin's JavaScript, its tests and the screenshots' scripts with ESLint (needs podman or CONTAINER_RUNTIME=docker)
 	$(call JS_TOOL,eslint) $(ESLINT_ARGS)
 
 # tsc checks the plugin's scripts against the typings of the MSFS SDK's
@@ -491,6 +510,34 @@ verify-js: ## Run verify-format, lint-js and typecheck-js in one container (need
 	git rev-parse --git-dir >/dev/null && git ls-files -z | $(call JS_TOOL,sh,ro,-i) -c \
 		'xargs -0 prettier $(PRETTIER_FLAGS) --check; p=$$?; eslint $(ESLINT_ARGS); e=$$?; \
 		tsc $(TSC_ARGS); t=$$?; [ "$$p$$e$$t" = 000 ]'
+
+# The screenshots of the EFB app's page in docs/images/efb, which the
+# docs show: internal/plugin/screenshots/render.js renders each state of
+# its states.js at each width, of the app's script of the package, with
+# made-up data, in the Chromium of Playwright's image, with Inter of its
+# fonts/ for all text. The image's linux/amd64 build, also on another
+# CPU, e.g. emulated on an arm64 Mac, so that each render is of the same
+# Chromium, which gives the same pixels on every machine. node finds
+# Playwright and oxipng, of tools/js, by NODE_PATH. make screenshots
+# writes only the images whose pixels changed, optimised by oxipng; make
+# screenshots-check fails unless each is the committed one, pixel for
+# pixel, with each that differs, and an image of where, in
+# build/screenshots, as CI's screenshots job does.
+SCREENSHOTS_DIR = docs/images/efb
+SCREENSHOTS_PLATFORM = linux/amd64
+SCREENSHOTS = $(call JS_TOOL,node,rw,--platform $(SCREENSHOTS_PLATFORM) \
+	-e NODE_PATH=/tmp/js/node_modules -e PLAYWRIGHT_IMAGE=$(PLAYWRIGHT_IMAGE_CHECKED), \
+	$(PLAYWRIGHT_IMAGE_CHECKED)) internal/plugin/screenshots/render.js
+
+.PHONY: screenshots
+screenshots: ## Render the EFB app's screenshots anew into docs/images/efb (needs podman or CONTAINER_RUNTIME=docker)
+	$(SCREENSHOTS) $(SCREENSHOTS_DIR)
+
+.PHONY: screenshots-check
+screenshots-check: ## Check docs/images/efb against a new rendering, differences in build/screenshots (needs podman or CONTAINER_RUNTIME=docker)
+	rm -rf $(BUILD_DIR)/screenshots
+	@mkdir -p $(BUILD_DIR)/screenshots
+	$(SCREENSHOTS) --check $(SCREENSHOTS_DIR) $(BUILD_DIR)/screenshots
 
 # govulncheck loads the packages with the go on the PATH, which may be
 # older than go.mod's toolchain: the toolchain's own comes first. Git
