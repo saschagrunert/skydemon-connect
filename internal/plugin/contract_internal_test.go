@@ -88,11 +88,12 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.ImportPath + `"`,
 			base + routeserver.SetupPath + `"`,
 			header("SETUP_PARAM", routeserver.SetupParam),
-			// What its own set-up does, and its page's width, by what,
-			// for the log.
+			// What its own set-up does, its page's width, by what, and
+			// its flight, for the log.
 			`"&` + routeserver.SetupDoneParam + `="`,
 			`"&` + routeserver.WidthParam + `="`,
 			`"&` + routeserver.WidthByParam + `="`,
+			`"&` + routeserver.FlightParam + `="`,
 			`const WIDTH_SOURCES = ["` +
 				strings.Join(routeserver.WidthSources, `", "`) + `"];`,
 		}, both...),

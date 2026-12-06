@@ -5,6 +5,7 @@
 package routeserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -391,6 +392,24 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		shutdown(context.WithoutCancel(ctx), srv)
 	})
 
+	// Whether the EFB app stopped asking, see checkEFB, until Serve
+	// stops.
+	wg.Go(func() {
+		tick := time.NewTicker(efbCheckEvery)
+		defer tick.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-served:
+				return
+			case now := <-tick.C:
+				s.checkEFB(now)
+			}
+		}
+	})
+
 	s.serving.Store(true)
 
 	err := srv.Serve(listener)
@@ -700,6 +719,7 @@ func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin strin
 	}
 
 	got := s.current(client)
+	s.logAnswer(client, got)
 
 	if avionics != "" && (got.route == nil || got.route.ID != failed) {
 		w.Header().Set(G1000Header, avionics)
@@ -709,6 +729,47 @@ func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin strin
 	}
 
 	return got
+}
+
+// maxAnswerChanges is how often a plugin's answer is logged at most as it
+// changes from a route to none or back, see logAnswer.
+const maxAnswerChanges = 40
+
+// logAnswer logs that client gets got, a route or none, as that changes
+// from the one to the other, with why there is none, see
+// logOnce.answerChanged: a route waiting at its start, e.g. for the
+// cockpit set-up, goes as there is none.
+func (s *Server) logAnswer(client string, got shown) {
+	none := ""
+	if got.route == nil {
+		none = cmp.Or(got.reason, s.noRouteYet())
+	}
+
+	if !s.once.answerChanged(client, none, maxAnswerChanges) {
+		return
+	}
+
+	if none != "" {
+		s.log.Printf("route: no route for %s: %s", client, none)
+
+		return
+	}
+
+	s.log.Printf("route: %q for %s again", got.route.Title(), client)
+}
+
+// noRouteYet is why there is no route without a reason for the plugins:
+// the first look for one hasn't ended yet, see firstLookFor, or none was
+// saved yet.
+func (s *Server) noRouteYet() string {
+	s.looks.mu.Lock()
+	defer s.looks.mu.Unlock()
+
+	if !s.looks.looked {
+		return "the first look at SkyDemon's routes hasn't ended yet"
+	}
+
+	return "none saved yet"
 }
 
 // told is what a route plugin's cockpit set-up did, done, or does, state,

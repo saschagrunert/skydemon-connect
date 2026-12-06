@@ -390,6 +390,8 @@ func (s *Server) saw(got *sight) {
 		src.goneAt = time.Time{}
 	}
 
+	src.expireHeld()
+
 	switch {
 	case got.hold:
 		if src.goneAt.IsZero() {
@@ -421,12 +423,13 @@ func (s *Server) saw(got *sight) {
 // loadLocked sets the routes read of f, with mu held. An error is logged
 // when f, its aircraft or what the local namers name by changed, else,
 // retried, only if it is another. A changed f that fails leaves the
-// plugins what they got before until its retry fails too: see held.
+// plugins what they got before for heldFor, also through its retries
+// meanwhile: see held.
 func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 	src := &s.src
 	before := src.err
 
-	got := src.shown()
+	got, held := src.shown(), src.held
 
 	src.held = nil
 
@@ -442,8 +445,8 @@ func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 		s.log.Printf("route: %s: %v", filepath.Base(f.path), src.err)
 	}
 
-	if src.err != nil && changed {
-		src.held = &got
+	if src.err != nil && (changed || held != nil) {
+		src.hold(got, held)
 	}
 }
 

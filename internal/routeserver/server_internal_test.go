@@ -25,3 +25,21 @@ func TestErrorLog(t *testing.T) {
 		t.Errorf("logged %q, want %q", out, want)
 	}
 }
+
+// Before the first look ended, there is no route as it hasn't.
+func TestNoRouteYet(t *testing.T) {
+	t.Parallel()
+
+	l, _ := testutil.Logger()
+
+	s := New(&Config{Dir: t.TempDir(), Log: l})
+	if got := s.noRouteYet(); got != "the first look at SkyDemon's routes hasn't ended yet" {
+		t.Errorf("before: %q", got)
+	}
+
+	s.look()
+
+	if got := s.noRouteYet(); got != "none saved yet" {
+		t.Errorf("after: %q", got)
+	}
+}

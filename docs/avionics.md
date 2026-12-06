@@ -309,9 +309,9 @@ from the EFB:
   the radios and the altimeter with MSFS's standard events, which an
   aircraft of its own systems may not take, and waits for the avionics'
   power as MSFS tells it, which one of its own electrical system may not
-  tell: the status line then says what it waits for, and, after 30
-  seconds, the log what MSFS's power signals said, e.g.
-  `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | Power after 30 s: …`.
+  tell: the status line then says what it waits for, and the log too,
+  with what MSFS's power signals say, e.g.
+  `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: avionics bus 0 V, …`.
 
 The page says "Sending to the avionics…" while the route is being
 looked up and sent, during which **Send to avionics** doesn't send it a

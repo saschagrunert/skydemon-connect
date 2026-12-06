@@ -388,9 +388,9 @@ func TestRouteRetriedAfterLoadError(t *testing.T) {
 	})
 }
 
-// A route that can't be read as it is saved, e.g. still being written,
-// leaves the plugins the route before, without a reason, until its first
-// retry fails too.
+// A route that can't be read as it is saved, e.g. still being written or
+// held by another program, leaves the plugins the route before, without a
+// reason, for 30 s, also through its retries meanwhile; then why not.
 func TestRouteBeingWritten(t *testing.T) {
 	t.Parallel()
 
@@ -421,12 +421,22 @@ func TestRouteBeingWritten(t *testing.T) {
 			t.Errorf("being written: %+v", got)
 		}
 
-		time.Sleep(3 * time.Second)
+		for _, wait := range []time.Duration{
+			3 * time.Second, 6 * time.Second, 12 * time.Second, 8 * time.Second,
+		} {
+			time.Sleep(wait)
+
+			if got := decode(t, ask()); got.ID != before.ID {
+				t.Errorf("%s later: %+v", wait, got)
+			}
+		}
+
+		time.Sleep(time.Second)
 
 		rec := ask()
 		if rec.Code != http.StatusNotFound ||
 			reason(t, rec) != "the route saved last can't be read: see the log" {
-			t.Errorf("after its retry: status %d: %s", rec.Code, rec.Body)
+			t.Errorf("after 30 s: status %d: %s", rec.Code, rec.Body)
 		}
 
 		// Written, it is the route.
@@ -436,6 +446,102 @@ func TestRouteBeingWritten(t *testing.T) {
 			t.Errorf("written: %+v", got)
 		}
 	})
+}
+
+// The Routes folder failing, e.g. as another program holds it, leaves
+// the plugins the route before for 30 s, then why not; each change from
+// a route to none and back is logged, with why, once.
+func TestRouteHeldThroughFolderError(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "Routes")
+
+		err := os.Mkdir(dir, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan",
+			time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC))
+
+		l, out := testutil.Logger()
+		s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
+		routeserver.SetNow(s, pastFiles)
+
+		ask := func() *httptest.ResponseRecorder {
+			return get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+		}
+
+		before := decode(t, ask())
+
+		err = os.Rename(dir, dir+"-held")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, wait := range []time.Duration{0, 10 * time.Second, 19 * time.Second} {
+			time.Sleep(wait)
+
+			if got := decode(t, ask()); got.ID != before.ID {
+				t.Errorf("%s later: %+v", wait, got)
+			}
+		}
+
+		time.Sleep(time.Second)
+
+		for range 2 {
+			rec := ask()
+			if rec.Code != http.StatusNotFound ||
+				reason(t, rec) != "SkyDemon's Routes folder not found" {
+				t.Errorf("after 30 s: status %d: %s", rec.Code, rec.Body)
+			}
+		}
+
+		err = os.Rename(dir+"-held", dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for range 2 {
+			if got := decode(t, ask()); got.ID != before.ID {
+				t.Errorf("back: %+v", got)
+			}
+		}
+
+		log := out.String()
+		for text, n := range map[string]int{
+			"route: no route for the EFB: SkyDemon's Routes folder not found\n": 1,
+			"route: \"LeipzigHalle - Holzdorf\" for the EFB again\n":            1,
+			"no route for":      1,
+			"for the EFB again": 1,
+			"Routes folder":     2,
+		} {
+			if got := strings.Count(log, text); got != n {
+				t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)
+			}
+		}
+	})
+}
+
+// Without a route saved yet, the plugins' answer says no reason; the log
+// says why once.
+func TestNoRouteYetLogged(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	s := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Plugin: plugin, Log: l})
+
+	for range 2 {
+		rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+		if rec.Code != http.StatusNotFound || reason(t, rec) != "" {
+			t.Errorf("status %d: %s", rec.Code, rec.Body)
+		}
+	}
+
+	if n := strings.Count(out.String(), "route: no route for the EFB: none saved yet\n"); n != 1 {
+		t.Errorf("logged %d times:\n%s", n, out)
+	}
 }
 
 // touch sets the modification time of path.

@@ -1,10 +1,15 @@
 package routeserver_test
 
 import (
+	"context"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
@@ -17,8 +22,9 @@ func efbAsks(query string) string {
 
 // What the EFB app's own cockpit set-up does, by its query parameter, is
 // logged as it changes, its lines on one, cleaned as the route plugin's;
-// again after a request without it, e.g. in the next flight; not from a
-// request outside the sim, nor the route plugin's as the EFB's.
+// again after a request without it, or in another flight, which is
+// logged too; not from a request outside the sim, nor the route plugin's
+// as the EFB's.
 func TestEFBSetupLogged(t *testing.T) {
 	t.Parallel()
 
@@ -36,6 +42,11 @@ func TestEFBSetupLogged(t *testing.T) {
 		efbAsks(query(done)),
 		efbAsks(""),
 		efbAsks(query(done)),
+		// The same in the next flight, as SkyDemonConnect may not have
+		// heard of the one in between, and again in it.
+		efbAsks(query(waits) + "&" + routeserver.FlightParam + "=1"),
+		efbAsks(query(waits) + "&" + routeserver.FlightParam + "=2"),
+		efbAsks(query(waits) + "&" + routeserver.FlightParam + "=2"),
 	} {
 		get(t, s, routeserver.Addr, path, coui)
 	}
@@ -45,7 +56,9 @@ func TestEFBSetupLogged(t *testing.T) {
 
 	log := out.String()
 	for text, n := range map[string]int{
-		"route: the EFB's cockpit set-up: " + waits + "\n": 1,
+		"route: the EFB's cockpit set-up: " + waits + "\n":                       3,
+		"route: the EFB is in its flight 1, counted since the EFB app started\n": 1,
+		"route: the EFB is in its flight 2,":                                     1,
 		"route: the EFB's cockpit set-up: Cockpit set: COM ATIS/DEL | " +
 			"COM1 standby not set: no COM1\n": 2,
 		"from a browser":                        0,
@@ -245,4 +258,167 @@ func TestSetupStateForEFB(t *testing.T) {
 	) {
 		t.Errorf("no route: %s", rec.Body)
 	}
+}
+
+// The EFB app's flight is a number of 1 to MaxFlight as it writes it,
+// logged as it changes, else not.
+func TestEFBFlightLogged(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		flight string
+		logged bool
+	}{
+		{"1", true},
+		{strconv.Itoa(routeserver.MaxFlight), true},
+		{"0", false},
+		{strconv.Itoa(routeserver.MaxFlight + 1), false},
+		{"-1", false},
+		{"+1", false},
+		{"01", false},
+		{"1.5", false},
+		{"x", false},
+		{"", false},
+	} {
+		s, out := setupServer(t, nil, false)
+		get(t, s, routeserver.Addr, efbAsks("&"+routeserver.FlightParam+"="+
+			url.QueryEscape(tc.flight)), coui)
+
+		want := 0
+		if tc.logged {
+			want = 1
+		}
+
+		if n := strings.Count(out.String(), "route: the EFB is in its flight "+tc.flight+
+			","); n != want {
+			t.Errorf("%q logged %d times:\n%s", tc.flight, n, out)
+		}
+	}
+}
+
+// That the EFB app hasn't asked for the route for EFBQuietFor is logged
+// once, as Serve looks, and that it asks again after so long, also
+// where no look saw it, up to MaxEFBPauses times, but always after a line
+// that it hasn't; a shorter pause not. After two minutes without, its
+// flight and set-up are logged again, as after a restart of MSFS.
+func TestEFBQuietLogged(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, out := setupServer(t, nil, false)
+		query := "&" + routeserver.FlightParam + "=1&" + routeserver.SetupDoneParam + "=waits"
+		ask := func() { get(t, s, routeserver.Addr, efbAsks(query), coui) }
+
+		routeserver.CheckEFB(s, time.Now().Add(time.Hour))
+
+		if strings.Contains(out.String(), "hasn't asked") {
+			t.Fatalf("before it asked:\n%s", out)
+		}
+
+		ask()
+		time.Sleep(routeserver.EFBQuietFor - time.Second)
+		routeserver.CheckEFB(s, time.Now())
+		ask()
+		time.Sleep(routeserver.EFBQuietFor + 6*time.Second)
+		routeserver.CheckEFB(s, time.Now())
+		routeserver.CheckEFB(s, time.Now().Add(time.Minute))
+		time.Sleep(time.Minute)
+		ask()
+		time.Sleep(routeserver.EFBQuietFor)
+		ask()
+		time.Sleep(2 * time.Minute)
+		ask()
+
+		log := out.String()
+		for text, n := range map[string]int{
+			"route: the EFB hasn't asked for the route for 36s\n": 1,
+			"hasn't asked": 1,
+			"route: the EFB asks again, after 1m36s without\n": 1,
+			"route: the EFB asks again, after 30s without\n":   1,
+			"route: the EFB asks again, after 2m0s without\n":  1,
+			"asks again":                               3,
+			"route: the EFB is in its flight 1,":       2,
+			"route: the EFB's cockpit set-up: waits\n": 2,
+		} {
+			if got := strings.Count(log, text); got != n {
+				t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)
+			}
+		}
+
+		for range routeserver.MaxEFBPauses {
+			time.Sleep(routeserver.EFBQuietFor)
+			routeserver.CheckEFB(s, time.Now())
+			ask()
+		}
+
+		log = out.String()
+
+		quiet, again := strings.Count(log, "hasn't asked"), strings.Count(log, "asks again")
+
+		// Each line that it hasn't counts, and each that it asks again
+		// without one before it, here two; each that it hasn't is
+		// followed by one that it asks again.
+		if quiet+2 != routeserver.MaxEFBPauses || again != quiet+2 ||
+			strings.LastIndex(log, "hasn't asked") > strings.LastIndex(log, "asks again") {
+			t.Errorf("%d lines that it hasn't asked, %d that it asks again:\n%s",
+				quiet, again, log)
+		}
+	})
+}
+
+// Serve looks every few seconds whether the EFB app stopped asking, until
+// it stops.
+func TestServeChecksEFB(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, out := setupServer(t, nil, false)
+		get(t, s, routeserver.Addr, efbAsks(""), coui)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		listener := newIdleListener()
+		done := make(chan error, 1)
+
+		go func() { done <- s.Serve(ctx, listener) }()
+
+		time.Sleep(routeserver.EFBQuietFor + 10*time.Second)
+		synctest.Wait()
+		cancel()
+
+		err := <-done
+		if err != nil {
+			t.Errorf("serve: %v", err)
+		}
+
+		if n := strings.Count(
+			out.String(),
+			"route: the EFB hasn't asked for the route for ",
+		); n != 1 {
+			t.Errorf("logged %d times:\n%s", n, out)
+		}
+	})
+}
+
+// idleListener is a net.Listener no connection comes to, until closed.
+type idleListener struct {
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newIdleListener() *idleListener { return &idleListener{closed: make(chan struct{})} }
+
+func (l *idleListener) Accept() (net.Conn, error) {
+	<-l.closed
+
+	return nil, net.ErrClosed
+}
+
+func (l *idleListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+
+	return nil
+}
+
+func (*idleListener) Addr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 49080}
 }

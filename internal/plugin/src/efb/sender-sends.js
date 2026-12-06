@@ -7,6 +7,7 @@
      * the flight: see recheck.
      */
     offer(route, first) {
+      const was = this.waiting;
       this.withdraw();
       this.waiting = null;
 
@@ -20,7 +21,13 @@
 
       if (atStart(route)) {
         this.decided(route, "sent by itself, at its start");
-        this.send(route, true);
+        let why = "sent by itself at its start";
+        if (was && was.position) {
+          why += ", once the sim had the aircraft's position";
+        } else if (was && was.savedBefore) {
+          why += ", saved again during the flight";
+        }
+        this.send(route, true, why);
         return;
       }
 
@@ -83,7 +90,12 @@
         this.waiting = null;
         this.decided(route, "sent by itself, at its start now");
         this.withdraw();
-        this.send(route, true);
+        this.send(
+          route,
+          true,
+          "sent by itself as the aircraft got to its start" +
+            (w.savedBefore ? ", saved before the flight" : ""),
+        );
         return;
       }
       if (w.savedBefore) {
@@ -122,12 +134,12 @@
     }
 
     /**
-     * Sends a route; auto: by itself, at its start. The page says so
-     * while it is the newest, until the send says how it went; one that
-     * ends without, e.g. as a newer route came, leaves the page as it
-     * was.
+     * Sends a route; auto: by itself, at its start, why saying why for
+     * the cockpit set-up, see setUp. The page says so while it is the
+     * newest, until the send says how it went; one that ends without,
+     * e.g. as a newer route came, leaves the page as it was.
      */
-    send(route, auto) {
+    send(route, auto, why) {
       const flight = this.flight;
       // What the page said before: of a send still queued, that one's,
       // not its "Sending…", which would stay with nothing queued.
@@ -143,6 +155,7 @@
       };
       this.pending = pending;
       this.setupFor = auto ? route.id : null;
+      this.setupWhy = auto ? why || "sent by itself at its start" : "";
       if (this.route && this.route.id === route.id) {
         this.say(SENDING_TEXT);
         this.sent.set(false);
@@ -335,6 +348,7 @@
           facs.slice(1),
           () => this.flight === flight && inFlight(),
           this.seen.flew,
+          this.setupWhy || "sent by itself at its start",
         ),
       );
     }

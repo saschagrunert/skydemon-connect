@@ -4398,10 +4398,18 @@ async function coldAutopilot(values) {
   return { g, k };
 }
 
+// What the cockpit set-up does, cold and dark: it waits for the
+// avionics' power, which the power signals tell.
+const COLD_WAITS =
+  "Cockpit set-up waits for the avionics' power\n" +
+  "Power: avionics bus 0 V, avionics circuit off, main bus 0 V," +
+  " avionics master off, general panel off";
+
 test("cockpit set-up: what it does while it waits goes to SkyDemonConnect, for its log and the EFB app", async () => {
   const { g } = await coldAutopilot();
   await pollFor(g, VFR_ROUTE);
-  assert.equal(g.p.setup.state, "Cockpit set-up waits for the avionics' power");
+  // With what the power signals say, at once.
+  assert.equal(g.p.setup.state, COLD_WAITS);
   assert.match(
     g.p.pollUrl(),
     new RegExp(
@@ -5136,7 +5144,7 @@ test("cockpit set-up: a route waits while off or taxiing, set up as that ends", 
 test("cockpit set-up: what it waited for goes with the route it waited for", async () => {
   const { g } = await coldAutopilot();
   await pollFor(g, VFR_ROUTE);
-  assert.equal(g.p.setup.state, "Cockpit set-up waits for the avionics' power");
+  assert.equal(g.p.setup.state, COLD_WAITS);
   // A newer route offered away from the start: no longer.
   g.sim["PLANE LATITUDE"] = 51;
   await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
