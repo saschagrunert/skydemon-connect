@@ -19,33 +19,50 @@ brings:
   through the EFB, e.g. the GNS 430. See
   [which aircraft get the route](#which-aircraft-get-the-route). At the
   route's start it also
-  [sets up the cockpit](docs/routes.md#cockpit-set-up-at-the-routes-start),
+  [sets up the cockpit](docs/efb.md#cockpit-set-up-at-the-routes-start),
   once a flight: the fuel and payload, the radios to the departure's
   ATIS and Delivery and the route's VORs and NDB, the heading bug and
   course to the first leg's, and the autopilot's altitude, with one
   switch in the EFB app.
-- [**A pilot log in the EFB:**](docs/routes.md#the-efb-app) the route
+- [**A pilot log in the EFB:**](docs/efb.md#the-efb-app) the route
   with live times and block times in flight. It also loads the route's
-  [fuel and payload](docs/routes.md#fuel-and-payload), and
-  [makes a SkyDemon aircraft](docs/routes.md#create-skydemon-aircraft)
+  [fuel and payload](docs/efb.md#fuel-and-payload), and
+  [makes a SkyDemon aircraft](docs/efb.md#create-skydemon-aircraft)
   of the aircraft in MSFS, to complete from its handbook.
 - **VATSIM:** it opens VATSIM's flight plan form
-  [filled in with the route](docs/routes.md#filing-on-vatsim).
+  [filled in with the route](docs/flight-plans.md#filing-on-vatsim).
 - **SimBrief:** it opens SimBrief's dispatch page
-  [filled in with the route](docs/routes.md#planning-in-simbrief), for
+  [filled in with the route](docs/simbrief.md#planning-in-simbrief), for
   your own SimBrief account; Navigraph Charts imports the plan from there.
   Nothing is planned until you press Generate there. It also
-  [imports your latest SimBrief plan](docs/routes.md#importing-from-simbrief)
+  [imports your latest SimBrief plan](docs/simbrief.md#importing-from-simbrief)
   as a SkyDemon route, from the tray menu or the EFB app, with its fuel
   and payload for your SkyDemon aircraft and its alternate as a second
   route, to fly a plan made in SimBrief with SkyDemon.
 - **MSFS's World Map:** it saves the route
-  [as a flight plan for MSFS](docs/routes.md#flight-plans-for-msfs), to
+  [as a flight plan for MSFS](docs/flight-plans.md#flight-plans-for-msfs), to
   load in the World Map, for aircraft whose avionics take the sim's
   flight plan but none of the above.
 
 Which simulators, SkyDemon devices and aircraft work: see
 [Questions](#questions).
+
+- [Install](#install): [Windows warnings](#windows-warnings),
+  [checking the download](#checking-the-download) and
+  [where to put it](#where-to-put-it)
+- [Your first route](#your-first-route)
+- [Tablets and phones](#tablets-and-phones)
+- [Troubleshooting](#troubleshooting)
+- [Questions](#questions):
+  [Connect to X-Plane](#why-does-skydemon-say-connect-to-x-plane),
+  [MSFS 2020](#does-it-work-with-msfs-2020),
+  [Microsoft Store or Steam](#microsoft-store-or-steam),
+  [SkyDemon devices](#which-skydemon-devices-work),
+  [aircraft](#which-aircraft-get-the-route) and
+  [names of the route's points](#can-the-routes-points-have-names)
+- [More](#more)
+- [Code signing policy](#code-signing-policy),
+  [privacy policy](#privacy-policy) and [license](#license)
 
 ## Install
 
@@ -172,7 +189,9 @@ the MSFS 2024 SDK; see [NOTICE.md](NOTICE.md).
    log.
 
 Elsewhere and in flight it works differently, see
-[The G1000](docs/routes.md#the-g1000).
+[The G1000](docs/avionics.md#the-g1000). Next, read
+[How the route gets there](docs/routes.md#how-the-route-gets-there), and
+for other aircraft [The route in the avionics](docs/avionics.md).
 
 ## Tablets and phones
 
@@ -230,9 +249,9 @@ The most common first:
   needs saving again. **Open log**'s `route:` lines say where routes go
   and what happened to the plugin; **Settings → SkyDemon routes** turns
   routes off. See
-  [The G1000](docs/routes.md#the-g1000),
-  [the G3000](docs/routes.md#the-g3000) and
-  [the G3X Touch](docs/routes.md#the-g3x-touch), which with a GNS or GTN
+  [The G1000](docs/avionics.md#the-g1000),
+  [the G3000](docs/avionics.md#the-g3000) and
+  [the G3X Touch](docs/avionics.md#the-g3x-touch), which with a GNS or GTN
   as its navigator gets the route from the EFB app instead.
 - **I missed a balloon:** Windows holds balloons back while a game runs
   full screen or Do not disturb is on, which Windows 11 may turn on by
@@ -243,7 +262,7 @@ The most common first:
 - **I missed the MFD's message:** each shows for up to 12 seconds, at
   least 6 before the next, and messages of the same moment show one
   after the other. **Open log** has SkyDemonConnect's side;
-  [What the MFD and the EFB app say](docs/routes.md#what-the-mfd-and-the-efb-app-say)
+  [What the MFD and the EFB app say](docs/troubleshooting.md#what-the-mfd-and-the-efb-app-say)
   says what the main ones mean.
 - **The route's points are `VRP01`, `WPT01` and the like:** they get
   names with an [openAIP key](docs/names.md#names-from-openaip) of your
@@ -266,7 +285,7 @@ Then, by feature:
   aircraft; you can add it to the EFB's favourites. **Open log**'s
   `route:` lines say what happened to it. With SkyDemon routes off
   SkyDemonConnect doesn't install it. See
-  [The EFB app](docs/routes.md#the-efb-app).
+  [The EFB app](docs/efb.md#the-efb-app).
 - **The wrong route of a plan with several landings:** SkyDemonConnect
   hands out the route whose start the aircraft is on the ground at, the
   first at first; the tray menu says which, e.g.
@@ -281,15 +300,15 @@ Then, by feature:
   ident; please report it with the log. Points shown as `USRnnn`: delete
   the GTN's `USRnnn` and the old `SDC` user waypoints, then import the
   waypoints before the plan. See
-  [TDS GTNXi](docs/routes.md#tds-gtnxi).
+  [TDS GTNXi](docs/avionics.md#tds-gtnxi).
 - **Load fuel and payload did nothing, or loaded "by total":** some
   aircraft, e.g. with their own tablet for fuel and payload, keep theirs
   and take none: load it there. Aircraft with MSFS 2024's modular fuel
   system don't name their tanks, so the fuel goes in by total, spread
   over all of them; a SkyDemon aircraft made with
-  [Create SkyDemon aircraft](docs/routes.md#create-skydemon-aircraft)
+  [Create SkyDemon aircraft](docs/efb.md#create-skydemon-aircraft)
   puts each tank's fuel back into its own. See
-  [Fuel and payload](docs/routes.md#fuel-and-payload).
+  [Fuel and payload](docs/efb.md#fuel-and-payload).
 - **An update doesn't install, or a balloon says it didn't work:** see
   [When an update doesn't work](docs/reference.md#when-an-update-doesnt-work).
   Updates install only while MSFS isn't running.
@@ -332,14 +351,14 @@ and save it in SkyDemon on the PC.
 
 ### Which aircraft get the route?
 
-| Avionics                                                   | How the route gets there                                                | Altitudes    |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------- | ------------ |
-| [G1000 NXi](docs/routes.md#the-g1000)                      | by itself near the start; elsewhere the MFD asks if saved in the flight | yes          |
-| [G3000](docs/routes.md#the-g3000), e.g. TBM 930            | as the G1000; the GTC asks                                              | yes          |
-| [G3X Touch](docs/routes.md#the-g3x-touch)                  | as the G1000; the display asks                                          | no           |
-| [TDS GTNXi](docs/routes.md#tds-gtnxi)                      | you import it on the GTN                                                | no           |
-| [Other avionics](docs/routes.md#other-avionics)            | the EFB app sends it                                                    | cruise only  |
-| [MSFS's flight plan](docs/routes.md#flight-plans-for-msfs) | **Save route for MSFS**, load in the World Map                          | each point's |
+| Avionics                                                         | How the route gets there                                                | Altitudes    |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------ |
+| [G1000 NXi](docs/avionics.md#the-g1000)                          | by itself near the start; elsewhere the MFD asks if saved in the flight | yes          |
+| [G3000](docs/avionics.md#the-g3000), e.g. TBM 930                | as the G1000; the GTC asks                                              | yes          |
+| [G3X Touch](docs/avionics.md#the-g3x-touch)                      | as the G1000; the display asks                                          | no           |
+| [TDS GTNXi](docs/avionics.md#tds-gtnxi)                          | you import it on the GTN                                                | no           |
+| [Other avionics](docs/avionics.md#other-avionics)                | the EFB app sends it                                                    | cruise only  |
+| [MSFS's flight plan](docs/flight-plans.md#flight-plans-for-msfs) | **Save route for MSFS**, load in the World Map                          | each point's |
 
 - The G1000 NXi is Working Title's, both MSFS 2024's and the copy of
   MSFS 2020's that MSFS 2024 carries over, e.g. in the DA40. The G3000
@@ -347,7 +366,7 @@ and save it in SkyDemon on the PC.
 - Away from the start and in flight, a route saved during the flight
   makes the avionics ask **LOAD** or **KEEP**; one
   [saved before the flight](docs/routes.md#saved-before-the-flight)
-  needs saving again. See [The G1000](docs/routes.md#the-g1000).
+  needs saving again. See [The G1000](docs/avionics.md#the-g1000).
 - The G3X Touch's own flight plan has no VNAV. With a GNS 430 or a GTN as
   its navigator, the EFB app sends the route to that instead.
 - Other avionics are those that take routes from the EFB, e.g. the GNS
@@ -360,7 +379,7 @@ and save it in SkyDemon on the PC.
   start, see
   [Routes with several landings](docs/routes.md#routes-with-several-landings).
 
-The [EFB app's pilot log](docs/routes.md#the-efb-app) works in every
+The [EFB app's pilot log](docs/efb.md#the-efb-app) works in every
 aircraft.
 
 ### Can the route's points have names?
@@ -388,9 +407,14 @@ waypoint such as `UMVEG`, gets its ident, as the G1000 shows it; see
 [docs/reference.md](docs/reference.md) describes the tray menu, the log,
 starting with MSFS (and adding it to MSFS's `exe.xml` by hand), the demo,
 traffic, all options, sending to a tablet, updates and uninstalling.
-[docs/routes.md](docs/routes.md) describes SkyDemon routes in the avionics,
-on VATSIM, in SimBrief and in MSFS's World Map, and
-[docs/names.md](docs/names.md) how the route's points get names. To
+[docs/routes.md](docs/routes.md) describes how SkyDemon routes reach the
+avionics, [docs/avionics.md](docs/avionics.md) each kind of avionics,
+[docs/efb.md](docs/efb.md) the EFB app and the cockpit set-up,
+[docs/simbrief.md](docs/simbrief.md) SimBrief,
+[docs/flight-plans.md](docs/flight-plans.md) VATSIM and MSFS's World
+Map, [docs/troubleshooting.md](docs/troubleshooting.md) what the MFD and
+the EFB app say, and [docs/names.md](docs/names.md) how the route's
+points get names. To
 build it yourself, see
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md) and
 [CONTRIBUTING.md](https://github.com/saschagrunert/skydemon-connect/blob/main/CONTRIBUTING.md);

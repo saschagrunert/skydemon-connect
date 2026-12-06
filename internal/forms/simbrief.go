@@ -51,7 +51,7 @@ func (p *Plan) SimBrief() (string, error) {
 		// UNCONFIRMED: no public SimBrief documentation, neither its
 		// Dispatch Redirect Guide nor developers.navigraph.com, lists
 		// flightrules. Sent all the same, should SimBrief take it;
-		// docs/routes.md asks the pilot to check the rules there.
+		// docs/simbrief.md asks the pilot to check the rules there.
 		{"flightrules", rules},
 		// The date as 30NOV26.
 		{"date", strings.ToUpper(clock(p, "02Jan06"))},

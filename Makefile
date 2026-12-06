@@ -240,7 +240,9 @@ bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK and the p
 # takes from make bundle-files. Those in docs keep their folder, so that
 # the README's links to them work. docs/development.md is for developers
 # and stays out: the shipped pages link it on GitHub.
-BUNDLE_FILES = README.md docs/reference.md docs/routes.md docs/names.md LICENSE NOTICE.md
+BUNDLE_FILES = README.md docs/reference.md docs/routes.md docs/avionics.md \
+	docs/efb.md docs/simbrief.md docs/flight-plans.md docs/names.md \
+	docs/troubleshooting.md LICENSE NOTICE.md
 
 # The entries get SOURCE_DATE_EPOCH, or else the commit's time, so the same
 # commit gives the same zip on the same day: places.bin.gz is of the day's

@@ -1,5 +1,10 @@
 # Security
 
+- [Reporting a vulnerability](#reporting-a-vulnerability)
+- [What SkyDemonConnect exposes](#what-skydemonconnect-exposes)
+- [The route server](#the-route-server)
+- [Updates](#updates)
+
 ## Reporting a vulnerability
 
 Please report security problems privately, not in a public issue:
@@ -36,7 +41,7 @@ release, so please check with the latest one.
   tray's or the EFB app's, one is asked for every 5 seconds and 20 an
   hour at most, and its answer, the tray's text, names no folder by a
   path that holds your user name. See
-  [Importing from SimBrief](docs/routes.md#importing-from-simbrief).
+  [Importing from SimBrief](docs/simbrief.md#importing-from-simbrief).
 - When you tap **Create SkyDemon aircraft** in the EFB app, it writes a
   new file into `SkyDemonConnect\Aircraft` in Documents, never over one,
   nor when either folder is a link, such as a junction, checked before
@@ -50,7 +55,7 @@ release, so please check with the latest one.
   `Documents\SkyDemonConnect\Aircraft`, also in an error, and
   `simbrief-user.txt` by its name, not by a full path, which holds your
   user name. See
-  [Create SkyDemon aircraft](docs/routes.md#create-skydemon-aircraft).
+  [Create SkyDemon aircraft](docs/efb.md#create-skydemon-aircraft).
 - It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
   with `-auto` alone, and installs its package in MSFS 2024's Community
   folder. Its settings, the SimBrief user and the openAIP key are in
@@ -165,7 +170,7 @@ file and its name, and cut where too long. Its POST to
 as the tray's **Import latest SimBrief plan** does, and can do nothing
 else: it takes nothing from the request, and is refused with the routes
 off. Its POST to `/cockpit-setup`, without a body, turns the
-[cockpit set-up](docs/routes.md#cockpit-set-up-at-the-routes-start) on
+[cockpit set-up](docs/efb.md#cockpit-set-up-at-the-routes-start) on
 or off, by `on=1` or `on=0`, and nothing else: it writes only
 `cockpit-setup.txt`, as it changes, once a second and 60 times an hour
 at most, and is refused with the routes off; its answers name no folder
