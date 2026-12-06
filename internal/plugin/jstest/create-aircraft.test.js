@@ -53,7 +53,20 @@ const FSComponent = {
       addEventListener(type, h) {
         this.listeners[type] = h;
       },
+      // Moved to its end, from where it was, as the DOM's.
+      appendChild(child) {
+        const from = child.parent.children;
+        from.splice(from.indexOf(child), 1);
+        this.children.push(child);
+        child.parent = this;
+        return child;
+      },
     };
+    for (const child of children) {
+      if (child && typeof child === "object") {
+        child.parent = el;
+      }
+    }
     if (props && props.ref) {
       props.ref.instance = el;
     }
@@ -451,7 +464,7 @@ test("createdHtml: where the file is, how it gets into SkyDemon, and what came f
   assert.doesNotMatch(other, /From the sim|Defaults|handbook|<b>/);
 });
 
-test("view: Create SkyDemon aircraft in a card of its own, above File on VATSIM, showing what was made", () => {
+test("view: Create SkyDemon aircraft in the tools, after a hint, showing what was made", () => {
   const scope = app(Object.assign({ "E:ZULU TIME": 3600 }, TRAINER));
   const sender = new scope.Sender({}, null);
   let tapped = 0;
@@ -463,25 +476,37 @@ test("view: Create SkyDemon aircraft in a card of its own, above File on VATSIM,
   const button = view.refs.create.instance;
   assert.equal(button.children[0], "Create SkyDemon aircraft");
   assert.equal(button.props.class, "sdc-button");
-  // In the card right before VATSIM's and SimBrief's, in a row of
-  // buttons.
-  const at = tree.children.indexOf(view.refs.fileCard.instance);
-  const own = tree.children[at - 1];
-  assert.equal(own.props.class, "sdc-card sdc-stack");
-  assert.equal(own.children[1].props.class, "sdc-buttons");
-  assert.deepEqual(own.children[1].children, [button]);
+  // Below the tools' line, the page's last part, in a row of buttons,
+  // after a short hint.
+  assert.equal(
+    view.refs.colA.instance.children.at(-1),
+    view.refs.toolsCard.instance,
+  );
+  const tools = view.refs.toolsMore.instance.children;
+  const row = tools.findIndex((c) => c.children.includes(button));
+  assert.equal(tools[row].props.class, "sdc-buttons");
+  assert.deepEqual(tools[row - 1].children, [
+    "Makes a SkyDemon aircraft of this one, on the PC",
+  ]);
+  assert.equal(tools[row - 1].props.class, "sdc-hint");
 
   button.listeners.click();
   assert.equal(tapped, 1);
 
-  assert.equal(view.refs.created.instance.innerHTML, "");
+  // What it said and made, only once it did, so that no room is left.
+  const said = view.refs.createLine.instance;
+  assert.equal(said.style.display, "none");
+  sender.createStatus.set("Created on the PC at <01:00Z>");
+  assert.equal(said.innerHTML, "Created on the PC at &lt;01:00Z&gt;");
+  assert.equal(said.style.display, "");
+  const made = view.refs.created.instance;
+  assert.equal(made.innerHTML, "");
+  assert.equal(made.style.display, "none");
   sender.created.set(RESULT);
-  assert.match(
-    view.refs.created.instance.innerHTML,
-    /^<div class="sdc-check"><div>Saved as /,
-  );
+  assert.match(made.innerHTML, /^<div class="sdc-check"><div>Saved as /);
+  assert.equal(made.style.display, "");
   sender.created.set(null);
-  assert.equal(view.refs.created.instance.innerHTML, "");
+  assert.equal(made.innerHTML, "");
 });
 
 test("loadPlan: a load of no kind onto the free station of its very name, as a SkyDemon aircraft made of the sim's has them", () => {

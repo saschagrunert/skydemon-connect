@@ -66,6 +66,22 @@
   const SEND_MS = 60000;
   // How often the live log and the block times look at the aircraft.
   const TICK_MS = 1000;
+  // A tap is done within this, also should the EFB not tell when it ends:
+  // the page's parts change places only after it, see
+  // SkyDemonConnectView.arrange.
+  const PRESS_MS = 1000;
+  // From this width of the app's area on, in px, the page has two
+  // columns, see SkyDemonConnectView.arrange: the left one 420 px at
+  // least, for its widest button, the right one 482 px, as the one
+  // column of a window of about 530 px, with the margins between and
+  // around them, see STYLE. It is looked at again at most every
+  // MEASURE_MS while shown, as the EFB's window may be resized.
+  const WIDE_PX = 980;
+  // From this width of the pilot log on, in px, a point's position stays
+  // on one line: its column is 28 % of the log, see STYLE, with some room
+  // for a wider font than the one it was measured with.
+  const LOG_ROOM_PX = 560;
+  const MEASURE_MS = 1000;
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
   // Taxiing starts above this ground speed, the aircraft stands below it,

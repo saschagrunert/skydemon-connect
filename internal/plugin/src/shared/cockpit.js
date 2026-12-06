@@ -281,8 +281,10 @@
    * of what it set and of what the aircraft didn't take, for the MFD, ""
    * where it set nothing and nothing failed; lines, all it did, set or
    * not, with where each value came from, and why one wasn't set, for the
-   * EFB app's page and the log; ok while the aircraft took all it set.
-   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute }} SetupTold
+   * EFB app's page and the log; ok while the aircraft took all it set;
+   * parts and failed, the summary's, see setupSummary, for the EFB app's
+   * page, which has room for all of it.
+   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[] }} SetupTold
    */
 
   /**
@@ -574,11 +576,14 @@
           "[SkyDemonConnect] cockpit set-up: " + line,
         );
       }
+      const parts = summaryParts(steps, loaded);
       return {
-        summary: setupSummary(summaryParts(steps, loaded), failed),
+        summary: setupSummary(parts, failed),
         lines: all,
         ok: failed.length === 0,
         route: w.route,
+        parts,
+        failed,
       };
     }
   }

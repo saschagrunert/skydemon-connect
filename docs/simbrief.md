@@ -23,7 +23,7 @@ with SkyDemon.
    app's [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) uses it
    too, for the aircraft's equipment.
 2. Click **Import latest SimBrief plan** in the tray menu, or tap it in
-   the EFB app's last card. A box, or the card, says which plan it saved
+   the EFB app's card **Plan**. A box, or the card, says which plan it saved
    and how long ago SimBrief made it, e.g.
    `Saved SimBrief's plan EDDK–EDLN, made 3 hours ago, as SimBrief EDDK-EDLN.flightplan`,
    the SID and STAR it left out, its alternate, how the fuel and payload

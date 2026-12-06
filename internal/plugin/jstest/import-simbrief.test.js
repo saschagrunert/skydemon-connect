@@ -53,7 +53,20 @@ const FSComponent = {
       addEventListener(type, h) {
         this.listeners[type] = h;
       },
+      // Moved to its end, from where it was, as the DOM's.
+      appendChild(child) {
+        const from = child.parent.children;
+        from.splice(from.indexOf(child), 1);
+        this.children.push(child);
+        child.parent = this;
+        return child;
+      },
     };
+    for (const child of children) {
+      if (child && typeof child === "object") {
+        child.parent = el;
+      }
+    }
     if (props && props.ref) {
       props.ref.instance = el;
     }
@@ -336,7 +349,7 @@ test("pollNow: polls at once between polls, right after the one running during o
   answer(3000);
 });
 
-test("view: Import latest SimBrief plan in a card of its own, last, saying what happened", () => {
+test("view: Import latest SimBrief plan first in the planning card, saying what happened, else a hint", () => {
   const scope = app({});
   const sender = new scope.Sender({}, null);
   let tapped = 0;
@@ -348,16 +361,25 @@ test("view: Import latest SimBrief plan in a card of its own, last, saying what 
   const button = view.refs.import.instance;
   assert.equal(button.children[0], "Import latest SimBrief plan");
   assert.equal(button.props.class, "sdc-button");
-  // Right after VATSIM's and SimBrief's card, before the page's end, in a
-  // row of buttons below its text, as the EFB's window is narrow.
-  const card = tree.children.at(-2);
-  assert.equal(tree.children.at(-3), view.refs.fileCard.instance);
+  // The page's first part before the flight, below its heading, in a row
+  // of buttons, as the EFB's window is narrow; shown with no route too.
+  const card = view.refs.planCard.instance;
+  assert.equal(view.refs.colA.instance.children[0], card);
   assert.equal(card.props.class, "sdc-card sdc-stack");
+  assert.deepEqual(card.children[0].children, ["Plan"]);
   assert.equal(card.children[1].props.class, "sdc-buttons");
   assert.deepEqual(card.children[1].children, [button]);
-  // Its status, the Subject, below its text; shown with no route too.
-  assert.equal(card.children[0].children[1].children[0], sender.importStatus);
   assert.equal(card.style.display, undefined);
+  // Below it, a hint, until it says what happened, escaped.
+  const line = view.refs.importLine.instance;
+  assert.equal(card.children[2], line);
+  assert.equal(
+    line.innerHTML,
+    '<span class="sdc-hint">Your SimBrief user is set in the tray&#39;s' +
+      " Settings</span>",
+  );
+  sender.importStatus.set("Saved <EDDK-EDLN>");
+  assert.equal(line.innerHTML, "Saved &lt;EDDK-EDLN&gt;");
 
   button.listeners.click();
   assert.equal(tapped, 1);

@@ -210,6 +210,6 @@
     return (
       "Not sent: it starts " +
       Math.round(distanceFromStart(route) / METERS_PER_NM) +
-      " NM away. Tap Send to avionics to send it anyway"
+      " NM away"
     );
   }

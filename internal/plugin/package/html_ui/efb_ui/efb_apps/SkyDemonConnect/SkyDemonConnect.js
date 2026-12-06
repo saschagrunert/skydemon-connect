@@ -291,6 +291,22 @@
   const SEND_MS = 60000;
   // How often the live log and the block times look at the aircraft.
   const TICK_MS = 1000;
+  // A tap is done within this, also should the EFB not tell when it ends:
+  // the page's parts change places only after it, see
+  // SkyDemonConnectView.arrange.
+  const PRESS_MS = 1000;
+  // From this width of the app's area on, in px, the page has two
+  // columns, see SkyDemonConnectView.arrange: the left one 420 px at
+  // least, for its widest button, the right one 482 px, as the one
+  // column of a window of about 530 px, with the margins between and
+  // around them, see STYLE. It is looked at again at most every
+  // MEASURE_MS while shown, as the EFB's window may be resized.
+  const WIDE_PX = 980;
+  // From this width of the pilot log on, in px, a point's position stays
+  // on one line: its column is 28 % of the log, see STYLE, with some room
+  // for a wider font than the one it was measured with.
+  const LOG_ROOM_PX = 560;
+  const MEASURE_MS = 1000;
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
   // Taxiing starts above this ground speed, the aircraft stands below it,
@@ -2097,7 +2113,7 @@
     return (
       "Not sent: it starts " +
       Math.round(distanceFromStart(route) / METERS_PER_NM) +
-      " NM away. Tap Send to avionics to send it anyway"
+      " NM away"
     );
   }
 
@@ -2412,8 +2428,10 @@
    * of what it set and of what the aircraft didn't take, for the MFD, ""
    * where it set nothing and nothing failed; lines, all it did, set or
    * not, with where each value came from, and why one wasn't set, for the
-   * EFB app's page and the log; ok while the aircraft took all it set.
-   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute }} SetupTold
+   * EFB app's page and the log; ok while the aircraft took all it set;
+   * parts and failed, the summary's, see setupSummary, for the EFB app's
+   * page, which has room for all of it.
+   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[] }} SetupTold
    */
 
   /**
@@ -2705,11 +2723,14 @@
           "[SkyDemonConnect] cockpit set-up: " + line,
         );
       }
+      const parts = summaryParts(steps, loaded);
       return {
-        summary: setupSummary(summaryParts(steps, loaded), failed),
+        summary: setupSummary(parts, failed),
         lines: all,
         ok: failed.length === 0,
         route: w.route,
+        parts,
+        failed,
       };
     }
   }
@@ -5754,6 +5775,15 @@
    */
 
   /**
+   * What the page shows by the flight, see Sender.refreshPage: phase,
+   * "before" or "flight", see Sender.phaseNow; send, whether it offers
+   * Send to avionics, see Sender.sendNeeded; load, why it offers Load
+   * fuel and payload, null while it doesn't, see Sender.loadNeeded;
+   * flight, the flight it is of, see Sender.flight.
+   * @typedef {{ phase: string, send: boolean, load: string | null, flight: number }} PageState
+   */
+
+  /**
    * Asks SkyDemonConnect for routes, sends them to the avionics and loads
    * their fuel and payload. What it knows is for the app's page.
    */
@@ -5825,11 +5855,11 @@
       this.setupHeld = null;
       // setup sets up the cockpit for setupFor, the route of the last
       // send, if by itself at its start, also should a tap on Send make
-      // it the pilot's, see setUp. setupStatus says how it went, its
-      // summary, and setupLines all it did, of the route setupShownFor
-      // while that is the newest, or, setupByPlugin, what the route
-      // plugin's did, see takeSetup. setupSwitch is the page's switch,
-      // which SkyDemonConnect keeps, see CockpitSwitch.
+      // it the pilot's, see setUp. setupStatus says how it went and
+      // when, see setupText, and setupLines all it did, of the route
+      // setupShownFor while that is the newest, or, setupByPlugin, what
+      // the route plugin's did, see takeSetup. setupSwitch is the page's
+      // switch, which SkyDemonConnect keeps, see CockpitSwitch.
       this.setup = new CockpitSetup();
       /** @type {string | null} */
       this.setupFor = null;
@@ -5839,8 +5869,17 @@
       /** @type {string | null} */
       this.setupShownFor = null;
       this.setupByPlugin = false;
+      // setupDone is what the route plugin's set-up did, as last seen in
+      // an answer, and setupDoneAt when it was first, see takeSetup.
+      this.setupDone = "";
+      this.setupDoneAt = "";
+      // setupsRunning counts the app's own set-ups tried that haven't
+      // said yet how they went, see saySetup: one may have put its values
+      // and loads in, not yet read back.
+      this.setupsRunning = 0;
       this.setupSwitch = new CockpitSwitch((on) => {
         this.setup.on = on;
+        this.refreshPage();
       });
       // taxiChecked: the fuel and payload were checked before take-off in
       // this flight, and taxiStatus says what differed, see checkTaxi.
@@ -5918,6 +5957,16 @@
       // flight counts the flights started and left, so that a send or
       // load goes only into the flight it was for.
       this.flight = 0;
+      // page: what the page shows by the flight, see refreshPage.
+      /** @type {Subject<PageState>} */
+      this.page = sdk.Subject.create(
+        /** @type {PageState} */ ({
+          phase: "before",
+          send: false,
+          load: null,
+          flight: 0,
+        }),
+      );
     }
 
     start() {
@@ -5965,7 +6014,165 @@
       // After a load, what the aircraft weighs as it changes, e.g. as fuel
       // burns: it never throws.
       this.weigh();
+      this.refreshPage();
       setTimeout(() => this.tick(), TICK_MS);
+    }
+
+    /**
+     * Works out anew what the page shows by the flight, see PageState, and
+     * sets it where it changed: each second, see tick, and as a route, a
+     * send, the cockpit set-up or its switch change.
+     */
+    refreshPage() {
+      const was = this.page.get();
+      /** @type {PageState} */
+      const now = {
+        phase: this.phaseNow(was),
+        send: this.sendNeeded(),
+        load: this.loadNeeded(),
+        flight: this.flight,
+      };
+      if (
+        now.phase !== was.phase ||
+        now.send !== was.send ||
+        now.load !== was.load ||
+        now.flight !== was.flight
+      ) {
+        this.page.set(now);
+      }
+    }
+
+    /**
+     * The page's phase, was the one before: "flight" from the route's
+     * start on, once a route was sent in this flight, by itself or with
+     * a tap, or the cockpit set up, also by a route plugin, or once the
+     * aircraft moved off blocks or has flown, as flightSeen tells, not
+     * by a state the sim may still have from before the flight; then
+     * until the flight ends, so that the page's parts change places once
+     * a flight at most. "before" until then, and between flights.
+     * @param {PageState} was
+     */
+    phaseNow(was) {
+      if (this.away) {
+        return "before";
+      }
+      if (was.phase === "flight" && was.flight === this.flight) {
+        return "flight";
+      }
+      return this.sentId !== null ||
+        this.setupStatus.get() !== "" ||
+        this.seen.flew ||
+        this.times.get().offBlocks !== null
+        ? "flight"
+        : "before";
+    }
+
+    /**
+     * Whether the page offers Send to avionics without a tap on the
+     * status line: for the newest route while it can send it, see
+     * canSend, unless it was sent in this flight or is being sent. E.g.
+     * one saved during the flight, or away from its start, or one a
+     * route plugin gave up on, or whose send failed.
+     */
+    sendNeeded() {
+      const route = this.route;
+      return (
+        !!route &&
+        this.canSend.get() &&
+        route.id !== this.sentId &&
+        !(this.pending && this.pending.id === route.id)
+      );
+    }
+
+    /**
+     * Why the page offers Load fuel and payload without a tap on their
+     * line, null where it doesn't: where it can load, see showCanLoad,
+     * and the aircraft holds other fuel or payload as it taxies out, see
+     * checkTaxi, "" as their line says so, or the cockpit set-up is off,
+     * or didn't load them, as its lines say, the app's own or a route
+     * plugin's, or hasn't yet, see setupLater. Not while the app's own is
+     * about to or runs, see setupPending, nor once one loaded them, nor
+     * once the aircraft has flown.
+     */
+    loadNeeded() {
+      const route = this.route;
+      // Once flown, nothing loads them by itself: not offered, though
+      // below their line, see SkyDemonConnectView.showParts.
+      if (!route || !this.canLoad.get() || this.seen.flew) {
+        return null;
+      }
+      if (this.taxiStatus.get() !== "") {
+        return "";
+      }
+      if (!this.setupSwitch.on.get()) {
+        return "Cockpit set-up is off";
+      }
+      if (this.setupStatus.get() !== "") {
+        const lines = this.setupLines.get();
+        const not = lines.find((l) =>
+          /^Fuel (?:and payload )?(?:not|only partly) loaded/.test(l),
+        );
+        if (not) {
+          return not;
+        }
+        if (lines.some((l) => l.startsWith("Fuel and payload, SkyDemon's"))) {
+          return null;
+        }
+      } else if (this.setupPending(route)) {
+        return null;
+      } else {
+        const later = this.setupLater(route);
+        if (later) {
+          return later;
+        }
+      }
+      return "Not loaded by the cockpit set-up";
+    }
+
+    /**
+     * What sets up the cockpit for route at its start, the aircraft not
+     * flown yet, the set-up on, as loadNeeded says it, "" for
+     * nothing: the route plugin, e.g. "The G1000 loads them at the
+     * route's start", where it loads the routes, else the app's own, for
+     * a route it sends by itself once the aircraft is there, see
+     * recheck, with how far away that is.
+     * @param {ServerRoute} route
+     */
+    setupLater(route) {
+      if (this.avionics) {
+        return "The " + this.avionics + " loads them at the route's start";
+      }
+      const w = this.waiting;
+      if (w && w.start && route.id === this.lastId && positionKnown()) {
+        return (
+          "The cockpit set-up loads them at the route's start (" +
+          Math.round(distanceFromStart(route) / METERS_PER_NM) +
+          " NM away)"
+        );
+      }
+      return "";
+    }
+
+    /**
+     * Whether the app's own cockpit set-up is about to set up for route,
+     * as it was sent by itself at its start, or runs: while its send
+     * runs, while it waits to be sent again, see setupHeld, while the
+     * set-up waits for the avionics' power, and until it has read back
+     * what it put in, see setupsRunning.
+     * @param {ServerRoute} route
+     */
+    setupPending(route) {
+      const s = this.setup;
+      const p = this.pending;
+      return (
+        !this.avionics &&
+        s.on &&
+        (this.setupsRunning > 0 ||
+          (!s.over &&
+            ((!!p && p.id === route.id && this.setupFor === route.id) ||
+              (!!this.setupHeld && this.setupHeld.id === route.id) ||
+              (!!s.waiting && s.waiting.route.id === route.id))))
+      );
     }
 
     // ---- shared: poll ----
@@ -6125,6 +6332,7 @@
       } catch (e) {
         console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
         this.status.set("SkyDemonConnect's route can't be read");
+        this.sent.set(false);
         return POLL_MS;
       }
       // The flight was left meanwhile: the next poll says so.
@@ -6148,6 +6356,7 @@
           console.error(e.stack);
         }
       }
+      this.refreshPage();
       return POLL_MS;
     }
 
@@ -6161,17 +6370,22 @@
       // What loading said stays, but not the mass: the next flight's
       // aircraft may be another.
       this.loader.stopWeighing();
+      // The next tick in a flight is the next flight's, see tick, also
+      // should this one not have seen the flight left.
+      this.tracking = false;
       this.withdraw();
       this.canSend.set(false);
       this.canLoad.set(false);
       this.canFile.set(false);
       this.showSetup("", [], null);
       this.taxiStatus.set("");
+      this.sent.set(false);
       this.status.set("Waiting for the flight to start");
       // The next flight counts its failed requests anew, see startFlight,
       // and says so again should SkyDemonConnect still not answer: down
       // says a text only as it changes.
       this.failing = null;
+      this.refreshPage();
     }
 
     /**
@@ -6198,6 +6412,17 @@
       this.resendId = null;
       this.setupHeld = null;
       this.setup.reset();
+      this.setupDone = "";
+      this.setupsRunning = 0;
+      // The block times start over, should no tick of this flight have
+      // yet, see tick: the flight before's would tell the page it has
+      // moved off blocks. Not once one has: it may have seen the engine
+      // start.
+      if (!this.tracking) {
+        this.tracker.reset();
+        this.timesShown = JSON.stringify(this.tracker.times);
+        this.times.set(Object.assign({}, this.tracker.times));
+      }
       this.taxiChecked = false;
       this.taxiStatus.set("");
       this.said = "";
@@ -6212,6 +6437,7 @@
       // last one's, should they still be: the others end at their next
       // step, see stillGoes.
       this.queue = this.sending;
+      this.refreshPage();
     }
 
     /**
@@ -6234,7 +6460,9 @@
         this.canSend.set(false);
         this.canLoad.set(false);
         this.canFile.set(false);
+        this.sent.set(false);
         this.status.set(text);
+        this.refreshPage();
       }
       return RETRY_MS;
     }
@@ -6324,16 +6552,24 @@
      * Takes what an answer, of routeOf, says of the cockpit set-up: the
      * switch, unless the request was asked before a tap on it was done,
      * at switched, see CockpitSwitch.takeIn, and, while avionics, a route
-     * plugin's name, load the routes, what its set-up did, its summary
-     * and its lines, see setupText, shown until a flight without one.
+     * plugin's name, load the routes, what its set-up did, its summary,
+     * see pluginSetupText, at the time it was first seen, and its lines,
+     * see setupText, shown until a flight without one.
      */
     takeSetup(answer, avionics, switched) {
       this.setupSwitch.takeIn(answer.setup, switched);
       this.setup.on = this.setupSwitch.on.get();
       if (avionics && answer.setupDone) {
+        if (answer.setupDone !== this.setupDone) {
+          this.setupDone = answer.setupDone;
+          this.setupDoneAt = zuluNow();
+        }
         const lines = answer.setupDone.split("\n");
         this.showSetup(
-          "The " + avionics + ": " + lines[0],
+          "The " +
+            avionics +
+            ": " +
+            pluginSetupText(lines[0], this.setupDoneAt),
           lines.slice(1),
           null,
         );
@@ -6357,6 +6593,7 @@
       if (JSON.stringify(lines) !== JSON.stringify(this.setupLines.get())) {
         this.setupLines.set(lines);
       }
+      this.refreshPage();
     }
 
     /**
@@ -6419,6 +6656,7 @@
               plan: safeLoadPlan(route),
             });
             this.showCanLoad();
+            this.refreshPage();
             if (failed) {
               this.showAgainAt = this.retryAt();
             }
@@ -6676,7 +6914,7 @@
       if (w.savedBefore) {
         this.say(
           !w.start && nearStart(route)
-            ? "Not sent: you have flown since. Tap Send to avionics to send it anyway"
+            ? "Not sent: you have flown since"
             : awayText(route),
         );
       }
@@ -6732,6 +6970,7 @@
       this.setupFor = auto ? route.id : null;
       if (this.route && this.route.id === route.id) {
         this.say(SENDING_TEXT);
+        this.sent.set(false);
       }
       // Done either way: sendNow catches its errors.
       const done = () => {
@@ -6748,13 +6987,18 @@
         if (this.said === SENDING_TEXT) {
           this.said = pending.said;
         }
+        // Its dot too, as before, where it said nothing of its own.
         if (this.status.get() === SENDING_TEXT) {
           this.status.set(pending.status);
+          this.sent.set(!!this.route && this.route.id === this.sentId);
         }
+        this.refreshPage();
       };
       this.queue = this.queue
         .then(() => this.sendNow(route, pending, flight))
         .then(done, done);
+      // Send to avionics no longer needed meanwhile.
+      this.refreshPage();
       return this.queue;
     }
 
@@ -6891,9 +7135,7 @@
         why = "the aircraft left its start";
         // A resend of one sent with positions: the page still says so.
         if (this.sentId !== route.id) {
-          this.say(
-            "Not sent: you left its start. Tap Send to avionics to send it anyway",
-          );
+          this.say("Not sent: you left its start");
         }
       }
       if (why) {
@@ -6925,15 +7167,24 @@
     /**
      * Shows what the cockpit set-up, trying, came to, if anything, while
      * its route is the newest, else only in the log: see CockpitSetup and
-     * update.
+     * update. Until then, it counts as running, see setupsRunning.
      * @param {Promise<SetupTold | null>} trying
      */
     saySetup(trying) {
+      // Counted for its flight only, as a new one counts anew.
+      const flight = this.flight;
+      this.setupsRunning++;
+      const done = () => {
+        if (this.flight === flight) {
+          this.setupsRunning--;
+        }
+        this.refreshPage();
+      };
       return trying
         .then((told) => {
           if (told && this.route && this.route.id === told.route.id) {
             this.showSetup(
-              told.summary || "Cockpit set-up: nothing set",
+              setupText(told.parts, told.failed, zuluNow()),
               told.lines,
               told.route.id,
             );
@@ -6943,7 +7194,8 @@
           console.error(
             "[SkyDemonConnect] cockpit not set up: " + errorText(e),
           );
-        });
+        })
+        .then(done);
     }
 
     /**
@@ -7112,6 +7364,46 @@
     };
   }
 
+  // A non-breaking space, which the page's lines never break at.
+  const NBSP = "\u00a0";
+
+  // A word longer than this keeps no " · " after it on its line, see
+  // keepTogether: in a narrow cell of the pilot log, the two would break
+  // inside the word.
+  const LONG_WORD = 10;
+
+  // The units a number keeps on its line, see keepTogether.
+  const UNITS =
+    "L|kg|lb|gal|h|min|NM|ft|kt|fpm|KIAS|TAS|true|rem|left|stations?|tanks?";
+
+  /**
+   * html, the page's, with no break in its text between a number and its
+   * unit, e.g. "140 L", "(6 NM" or "130° true", nor between a short
+   * name in capitals and its number, e.g. "HDG 128°M" or "TOW 1,038",
+   * nor before a " · ", so that no line starts with one, but after a
+   * word longer than LONG_WORD, as of a hyphenated name its last part,
+   * e.g. "INTERNATIONAL", where a line had better start with it than
+   * break inside the word; its tags as they are. For the page only: the
+   * same texts go plain to the MFD and the log.
+   * @param {string} html
+   */
+  function keepTogether(html) {
+    const unit = new RegExp("(\\d[°%]?) (?=(?:" + UNITS + ")\\b)", "g");
+    return html
+      .split(/(<[^>]*>)/)
+      .map((part, i) =>
+        i % 2 === 1
+          ? part
+          : part
+              .replace(/([^\s·-]*) · /g, (all, word) =>
+                word.length <= LONG_WORD ? word + NBSP + "· " : all,
+              )
+              .replace(unit, "$1" + NBSP)
+              .replace(/\b([A-Z][A-Za-z]{1,3}) (?=\d)/g, "$1" + NBSP),
+      )
+      .join("");
+  }
+
   /**
    * The lines of what a cockpit set-up did, see SetupTold, as HTML, each
    * escaped: from the route plugin, by way of SkyDemonConnect.
@@ -7121,6 +7413,244 @@
     return lines
       .map((l) => '<div class="sdc-dim">' + escapeHtml(l) + "</div>")
       .join("");
+  }
+
+  /**
+   * What the app's own cockpit set-up did, at, e.g. 14:32Z, for the
+   * status line, its parts and what the aircraft didn't take, failed,
+   * as SetupTold has them, all of them, not shortened as for the MFD:
+   * e.g. "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM ATIS/DEL, fuel
+   * and payload".
+   * @param {[string, string][]} parts
+   * @param {string[]} failed
+   */
+  function setupText(parts, failed, at) {
+    const load = (name) =>
+      name === "FUEL/PAYLOAD" || name === "LOAD" ? "fuel and payload" : name;
+    const shown = parts.map(([name, value]) =>
+      value ? name + " " + value : load(name),
+    );
+    const notTaken = failed.map(load).join(", ");
+    if (shown.length === 0) {
+      return (
+        "Cockpit set-up " +
+        at +
+        ": " +
+        (notTaken ? "not taken: " + notTaken : "nothing set")
+      );
+    }
+    return (
+      "Cockpit set " +
+      at +
+      ": " +
+      shown.join(", ") +
+      (notTaken ? "; not taken: " + notTaken : "")
+    );
+  }
+
+  /**
+   * What a route plugin's cockpit set-up did, its MFD's line, summary,
+   * see setupSummary, as the status line says it, seen at, e.g. 14:32Z:
+   * as setupText, but of the parts the MFD's line kept.
+   */
+  function pluginSetupText(summary, at) {
+    const load = (text) =>
+      text.replace(/\b(?:FUEL\/PAYLOAD|LOAD)\b/g, "fuel and payload");
+    const set = "Cockpit set: ";
+    const notTaken = "Cockpit set-up not taken: ";
+    if (summary.startsWith(set)) {
+      return "Cockpit set " + at + ": " + load(summary.slice(set.length));
+    }
+    if (summary.startsWith(notTaken)) {
+      return (
+        "Cockpit set-up " +
+        at +
+        ": not taken: " +
+        load(summary.slice(notTaken.length))
+      );
+    }
+    return "Cockpit set-up " + at + ": nothing set";
+  }
+
+  /**
+   * The status line, as HTML: what happened to the route in the
+   * avionics, status, and what the cockpit set-up did, setup, "" for
+   * nothing, each after a dot, green where it went, sent, or the set-up
+   * set all it set, amber where the aircraft didn't take some of it, as
+   * setup or its lines say, as a route plugin's setup may be cut short,
+   * and grey else.
+   * @param {string} status
+   * @param {boolean} sent
+   * @param {string} setup
+   * @param {string[]} lines
+   */
+  function statusHtml(status, sent, setup, lines) {
+    const part = (mark, text) =>
+      '<span class="sdc-mark' +
+      (mark ? " " + mark : "") +
+      '"></span>' +
+      escapeHtml(text);
+    const parts = [];
+    if (status) {
+      parts.push(part(sent ? "ok" : "", status));
+    }
+    if (setup) {
+      parts.push(
+        part(
+          setup.includes("not taken:") ||
+            lines.some(
+              (l) =>
+                l.endsWith(" not taken by this aircraft") ||
+                l.startsWith("Fuel and payload only partly loaded"),
+            )
+            ? "warn"
+            : setup.endsWith("nothing set")
+              ? ""
+              : "ok",
+          setup,
+        ),
+      );
+    }
+    return parts.join(" · ");
+  }
+
+  /**
+   * The route in one line, as HTML: its name, its first and last point,
+   * its level and the fuel planned, those it has.
+   * @param {RouteDetails} d
+   */
+  function routeSummaryHtml(d) {
+    const r = d.route;
+    const legs = d.legs.legs;
+    const parts = [
+      escapeHtml(d.legs.from) +
+        " → " +
+        escapeHtml(legs.length > 0 ? legs[legs.length - 1].to : d.legs.from),
+    ];
+    const level = plannedLevel(r);
+    if (level > 0) {
+      parts.push(levelText(level, plannedFlightLevel(r)));
+    }
+    const fuel = plannedFuel(r);
+    if (fuel !== null) {
+      parts.push("fuel " + withFuelUnit(amountText(fuel), r.fuelUnit, []));
+    }
+    return (
+      '<span class="sdc-name">' +
+      escapeHtml(r.name) +
+      "</span> · " +
+      parts.join(" · ")
+    );
+  }
+
+  /**
+   * What the route's line leaves out, as HTML: which route of its file
+   * it is, the aircraft, the rules, and the performance planned with,
+   * see profileHtml.
+   * @param {RouteDetails} d
+   */
+  function routeMoreHtml(d) {
+    const r = d.route;
+    const a = r.aircraft || {};
+    const about = [
+      routeOfText(r),
+      [a.name, a.registration].filter(Boolean).join(" "),
+      r.vfr ? "VFR" : "IFR",
+    ].filter(Boolean);
+    return (
+      '<div class="sdc-dim">' +
+      escapeHtml(about.join(" · ")) +
+      "</div>" +
+      profileHtml(r)
+    );
+  }
+
+  /**
+   * The mass a route plans to take off with, of SkyDemon's aircraft: its
+   * empty weight, the payload and the fuel less the taxi fuel, in kg, and
+   * its maximum mass, 0 without: { kg, maxKg }, null where the route has
+   * no empty weight, or fuel of no known mass, as in assumed litres or
+   * without a density.
+   * @param {ServerRoute} route
+   */
+  function takeoffMass(route) {
+    /** @type {Partial<ServerProfile>} */
+    const p = route.profile || {};
+    const empty = Number(p.emptyKg);
+    if (!(empty > 0)) {
+      return null;
+    }
+    const loads = route.loads || [];
+    let kg = empty;
+    for (const l of loads.filter((x) => !x.fuel)) {
+      kg += Number(l.amount) || 0;
+    }
+    const fuel = plannedFuel(route);
+    if (fuel !== null) {
+      const perUnit =
+        fuelUnitText(route.fuelUnit) === "kg" ? 1 : Number(p.fuelKgPerL);
+      if (assumedLitres(route) || !(perUnit > 0)) {
+        return null;
+      }
+      kg += Math.max(fuel - taxiFuel(route), 0) * perUnit;
+    }
+    const max = Number(p.maxKg);
+    return { kg, maxKg: max > 0 ? max : 0 };
+  }
+
+  /**
+   * The fuel and payload in one line, as HTML: the fuel planned, the
+   * payload and the take-off mass, see takeoffMass, in red above its
+   * maximum, and where SkyDemon's aircraft and the sim's differ, that
+   * they do, as a warning; "" without any. Before take-off, taxi, what
+   * differs from SkyDemon's fuel and payload, see Sender.checkTaxi, in
+   * its place, as a warning.
+   * @param {RouteDetails | null} d
+   */
+  function fuelSummaryHtml(d, taxi) {
+    if (taxi) {
+      return '<span class="sdc-warn">' + escapeHtml(taxi) + "</span>";
+    }
+    if (!d) {
+      return "";
+    }
+    const r = d.route;
+    const loads = r.loads || [];
+    const differences = d.plan.differences || [];
+    if (loads.length === 0 && differences.length === 0) {
+      return "";
+    }
+    const parts = [];
+    const fuel = plannedFuel(r);
+    if (fuel !== null) {
+      parts.push("Fuel " + withFuelUnit(amountText(fuel), r.fuelUnit, []));
+    }
+    const payload = loads.filter((l) => !l.fuel);
+    if (payload.length > 0) {
+      const kg = payload.reduce((sum, l) => sum + (Number(l.amount) || 0), 0);
+      parts.push("Payload " + thousands(kg) + " kg");
+    }
+    // Of loads only: without, it is the empty weight alone.
+    const mass = loads.length > 0 ? takeoffMass(r) : null;
+    if (mass) {
+      const text =
+        "TOW " +
+        thousands(mass.kg) +
+        (mass.maxKg > 0 ? " / " + thousands(mass.maxKg) : "") +
+        " kg";
+      parts.push(
+        mass.maxKg > 0 && Math.round(mass.kg) > Math.round(mass.maxKg)
+          ? '<span class="sdc-low">' + text + "</span>"
+          : text,
+      );
+    }
+    if (parts.length === 0) {
+      parts.push("Fuel and payload");
+    }
+    if (differences.length > 0) {
+      parts.push('<span class="sdc-warn">the aircraft differs</span>');
+    }
+    return parts.join(" · ");
   }
 
   /**
@@ -7257,11 +7787,22 @@
   /**
    * A point of the log, as HTML: its name, and below it full, openAIP's,
    * GeoNames' or SkyDemon's name of it in full, and pos or info if given,
-   * its position or what facilityInfo shows.
+   * its position or what facilityInfo shows. The position stays on one
+   * line, after the name where the column has room, else below it.
    */
   function pointHtml(name, pos, info, full) {
-    const line = [full, pos || info].filter(Boolean).join(" · ");
-    return escapeHtml(name) + (line ? below(escapeHtml(line)) : "");
+    const parts = [];
+    if (full) {
+      parts.push(escapeHtml(full));
+    }
+    if (pos) {
+      parts.push('<span class="sdc-nowrap">' + escapeHtml(pos) + "</span>");
+    } else if (info) {
+      parts.push(escapeHtml(info));
+    }
+    return (
+      escapeHtml(name) + (parts.length > 0 ? below(parts.join(" · ")) : "")
+    );
   }
 
   /** A cell's second line, as HTML, of html, the smaller one. */
@@ -7309,23 +7850,18 @@
   }
 
   /**
-   * The route's part of the page, as HTML, with the live log in flight: as
-   * a paper pilot log, each leg with its time and fuel in still air, the
-   * fuel planned to be left at each point, after the taxi fuel, and in
-   * flight the time to each point ahead, the time there, the time each
-   * point behind was passed, the takeoff at the start, and the fuel left
-   * there, in the route's unit. The units are in the headings.
+   * The route's pilot log, as HTML, below its line, see routeSummaryHtml,
+   * with the live log in flight: as a paper pilot log, each leg with its
+   * time and fuel in still air, the fuel planned to be left at each
+   * point, after the taxi fuel, and in flight the time to each point
+   * ahead, the time there, the time each point behind was passed, the
+   * takeoff at the start, and the fuel left there, in the route's unit.
+   * The units are in the headings.
    * @param {RouteDetails} d
    * @param {Live | null} live
    */
   function routeHtml(d, live) {
     const r = d.route;
-    const a = r.aircraft || {};
-    const about = [
-      routeOfText(r),
-      [a.name, a.registration].filter(Boolean).join(" "),
-      r.vfr ? "VFR" : "IFR",
-    ].filter(Boolean);
     const flying = logsLive(live, r);
     const empty = "<td></td>";
     const unit = fuelUnitText(r.fuelUnit);
@@ -7418,13 +7954,6 @@
       "</td>";
 
     return (
-      '<div class="sdc-title">' +
-      escapeHtml(r.name) +
-      "</div>" +
-      '<div class="sdc-dim">' +
-      escapeHtml(about.join(" · ")) +
-      "</div>" +
-      profileHtml(r) +
       '<table class="sdc-legs"><tr class="sdc-dim">' +
       head("point", "", "") +
       // The leg's altitude, to the point, not the one the G1000 crosses
@@ -7463,10 +7992,10 @@
     const openAIP = named.some((p) => !UNCREDITED.has(p.nameFrom));
     return (
       (openAIP
-        ? '<div class="sdc-dim">Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>'
+        ? '<div class="sdc-hint">Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>'
         : "") +
       (geoNames
-        ? '<div class="sdc-dim">Town names: &copy; GeoNames (geonames.org), CC BY 4.0</div>'
+        ? '<div class="sdc-hint">Town names: &copy; GeoNames (geonames.org), CC BY 4.0</div>'
         : "")
     );
   }
@@ -7569,8 +8098,9 @@
   }
 
   /**
-   * The fuel and payload part of the page, as HTML, with where SkyDemon's
-   * aircraft and the sim's differ below: "" without any.
+   * The fuel and payload in full, below their line, see fuelSummaryHtml,
+   * as HTML, with where SkyDemon's aircraft and the sim's differ below:
+   * "" without any.
    * @param {RouteDetails} d
    */
   function loadsHtml(d) {
@@ -7658,7 +8188,6 @@
     }
 
     return (
-      '<div class="sdc-head">Fuel and payload</div>' +
       (rows !== "" ? '<table class="sdc-loads">' + rows + "</table>" : "") +
       differencesHtml(differences)
     );
@@ -7795,24 +8324,59 @@
     // next.
     ".skydemon-connect > * { flex-shrink: 0; }" +
     ".skydemon-connect > * + * { margin-top: 20px; }" +
+    // Its parts in one column, see SkyDemonConnectView.arrange, or, from
+    // WIDE_PX on, two: the cards on the left, the pilot log, the live
+    // card and the block times on the right, the wider. The EFB's app
+    // area is of no fixed size: as narrow as about 530 px, or as wide as
+    // a tablet. No wider than 1400 px, centred, as longer lines read
+    // badly.
+    ".skydemon-connect .sdc-main { width: 100%; max-width: 1400px;" +
+    " margin-left: auto; margin-right: auto; }" +
+    ".skydemon-connect .sdc-col > * + * { margin-top: 20px; }" +
+    ".skydemon-connect .sdc-main.sdc-wide { display: flex;" +
+    " align-items: flex-start; }" +
+    // The left column at least as wide as its widest button, the right
+    // one as the page's one column at about 530 px, see WIDE_PX.
+    ".skydemon-connect .sdc-wide > .sdc-col { flex: 2; min-width: 420px; }" +
+    ".skydemon-connect .sdc-wide > .sdc-side { flex: 3; min-width: 482px;" +
+    " margin-left: 24px; }" +
     // The page's end clear of the EFB's buttons, which lie over the app:
     // an element, as an engine may leave a scrolling box's padding out at
     // its end.
     ".skydemon-connect .sdc-end { height: 92px; }" +
-    ".skydemon-connect .sdc-title { font-size: 34px; }" +
-    ".skydemon-connect .sdc-head { font-size: 28px; margin-top: 8px; }" +
+    ".skydemon-connect .sdc-head { font-size: 28px; }" +
     ".skydemon-connect .sdc-dim { color: #a0a8b8; }" +
+    // A short hint where a part says nothing else, smaller.
+    ".skydemon-connect .sdc-hint { color: #a0a8b8; font-size: 20px; }" +
+    ".skydemon-connect .sdc-name { font-weight: bold; }" +
     ".skydemon-connect .sdc-card { display: flex; align-items: center;" +
     " padding: 16px 20px; border-radius: 10px;" +
     " background: rgba(255, 255, 255, 0.08); }" +
-    // The send card's dot beside its text.
-    ".skydemon-connect .sdc-row { display: flex; align-items: center; }" +
-    ".skydemon-connect .sdc-row > * + * { margin-left: 24px; }" +
-    ".skydemon-connect .sdc-dot { width: 18px; height: 18px; flex: none;" +
-    " border-radius: 50%; background: #808898; }" +
-    ".skydemon-connect .sdc-dot.sent { background: #30c060; }" +
+    // A line to tap, its triangle at its end, which points down while
+    // what the line holds shows below it: drawn by borders, as the EFB's
+    // font may lack one. Taps, not hovers: the EFB is also touched in VR.
+    ".skydemon-connect .sdc-fold { display: flex; align-items: center; }" +
+    ".skydemon-connect .sdc-fold > * + * { margin-left: 16px; }" +
+    ".skydemon-connect .sdc-chevron { flex: none; width: 0; height: 0;" +
+    " border-top: 9px solid transparent; border-bottom: 9px solid transparent;" +
+    " border-left: 12px solid #a0a8b8; }" +
+    ".skydemon-connect .sdc-fold.open .sdc-chevron {" +
+    " border-left: 9px solid transparent; border-right: 9px solid transparent;" +
+    " border-top: 12px solid #a0a8b8; border-bottom: 0; }" +
     ".skydemon-connect .sdc-grow { flex: 1; }" +
-    // Text above, buttons below: in the EFB's window of about 530 px, two
+    // The status line's dots, each before its part, in its text: drawn,
+    // as the EFB's font may lack a check mark.
+    ".skydemon-connect .sdc-mark { display: inline-block; width: 14px;" +
+    " height: 14px; margin-right: 10px; border-radius: 50%;" +
+    " background: #808898; }" +
+    ".skydemon-connect .sdc-mark.ok { background: #30c060; }" +
+    ".skydemon-connect .sdc-mark.warn { background: #ffc040; }" +
+    // The route's line, what it leaves out and its pilot log, one part
+    // of the page.
+    ".skydemon-connect .sdc-box > * + * { margin-top: 12px; }" +
+    // What a line shows below it, see sdc-fold.
+    ".skydemon-connect .sdc-list > * + * { margin-top: 8px; }" +
+    // Text above, buttons below: in a column of about 530 px, two
     // don't fit beside the text, and one, e.g. Load fuel and payload, would
     // leave the text a narrow column of 100 to 130 px. Narrower, two fit
     // side by side there, and wrap in a narrower one.
@@ -7823,17 +8387,20 @@
     // wider and the card's padding less as much below.
     ".skydemon-connect .sdc-buttons { display: flex; flex-wrap: wrap;" +
     " margin: 0 -12px -12px 0; }" +
+    // A button too wide for its row wraps its text, never sticking out.
     ".skydemon-connect .sdc-buttons .sdc-button { padding: 10px 20px;" +
-    " margin: 0 12px 12px 0; }" +
+    " margin: 0 12px 12px 0; flex: none; max-width: 100%;" +
+    " box-sizing: border-box; }" +
     ".skydemon-connect .sdc-button { padding: 10px 28px; border-radius: 8px;" +
-    " background: #0078c0; color: white; white-space: nowrap; }" +
+    " background: #0078c0; color: white; }" +
     ".skydemon-connect table { border-collapse: collapse; }" +
     ".skydemon-connect td { padding: 4px 24px 4px 0; }" +
     ".skydemon-connect .sdc-legs td:not(:first-child) { text-align: right; }" +
     // 6 columns, as wide as the page, fixed, their cells of two lines, the
-    // fuel's of three in flight: they fit the EFB's window of about 530
-    // px, which can't scroll sideways. Lines below the first may wrap, and
-    // the points', also within a word, e.g. a long name or a position.
+    // fuel's of three in flight: they fit a column of about 530 px, as
+    // the EFB's window may be, which can't scroll sideways. Lines below
+    // the first may wrap, and the points', also within a word, e.g. a
+    // long name, but for a position.
     ".skydemon-connect .sdc-legs { font-size: 18px; width: 100%;" +
     " table-layout: fixed; }" +
     ".skydemon-connect .sdc-legs td { padding-right: 6px; white-space: nowrap;" +
@@ -7854,26 +8421,77 @@
     ".skydemon-connect .sdc-time { width: 12%; }" +
     ".skydemon-connect .sdc-eta { width: 15%; }" +
     ".skydemon-connect .sdc-fuel { width: 18%; }" +
+    // A position on one line, e.g. N5046.1 E00709.8, where the pilot
+    // log has room for it, see LOG_ROOM_PX: in a narrower one, its column
+    // is narrower than the position.
+    ".skydemon-connect .sdc-roomy .sdc-nowrap { white-space: nowrap; }" +
     ".skydemon-connect .sdc-to { font-weight: bold; }" +
     ".skydemon-connect .sdc-pos { font-weight: normal; font-size: 16px; }" +
     ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #6a7282; }" +
     ".skydemon-connect .sdc-low { color: #ff6060; }" +
-    // Below what loading said, in the load card.
+    // Below what loading said, in the fuel and payload's card.
     ".skydemon-connect .sdc-mass { margin-top: 8px; }" +
+    // The fuel and payload's table in the left column of two, about 380
+    // px inside its card, smaller: its amounts and units don't break.
+    ".skydemon-connect .sdc-loads td { padding-right: 12px; }" +
+    ".skydemon-connect .sdc-wide .sdc-loads { font-size: 20px; }" +
     // Below the table of the fuel and payload, in the page's flow.
     ".skydemon-connect .sdc-check { margin-top: 12px; }" +
     ".skydemon-connect .sdc-warn { color: #ffc040; }" +
     // The block times in rows of four, as wide as the page, fixed, at the
-    // legs' size: eight in one row, or the page's size, don't fit the
-    // EFB's window of about 530 px. A name too long wraps.
+    // legs' size: eight in one row, or the page's size, don't fit a
+    // column of about 530 px. A name too long wraps.
     ".skydemon-connect .sdc-times { font-size: 18px; width: 100%;" +
     " table-layout: fixed; }" +
     ".skydemon-connect .sdc-times td { width: 25%; padding-right: 6px; }" +
     ".skydemon-connect .sdc-times .sdc-next td { padding-top: 12px; }";
 
   /**
-   * The app's page: the route, its state in the avionics, its loads.
+   * The page's parts, by their ref, in the order of each phase, see
+   * PageState: before the flight, planning first, then the route; from
+   * the route's start on, what happened by itself and the flight, and
+   * planning further down, to file again. The tools always last.
+   * @type {Record<string, string[]>}
+   */
+  const PAGE_ORDER = {
+    before: [
+      "planCard",
+      "statusCard",
+      "routeBox",
+      "fuelCard",
+      "live",
+      "times",
+      "toolsCard",
+    ],
+    flight: [
+      "statusCard",
+      "live",
+      "times",
+      "routeBox",
+      "fuelCard",
+      "planCard",
+      "toolsCard",
+    ],
+  };
+
+  // The parts on the right where the page has two columns, see arrange:
+  // the flight's, the cards on the left.
+  const SIDE_PARTS = ["live", "times", "routeBox"];
+
+  // The lines a part shows while it has nothing else to say.
+  const IMPORT_HINT = "Your SimBrief user is set in the tray's Settings";
+  const FILE_HINT = "Opens in the PC's browser";
+  const SETUP_HINT =
+    "At the route's start: fuel and payload, radios, heading, course and" +
+    " altitude, except what you set";
+  const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
+
+  /**
+   * The app's page: what happened by itself, the route, its fuel and
+   * payload, planning and the tools, in the order of the flight's phase,
+   * see PAGE_ORDER. Lines with a triangle at their end show more below
+   * them when tapped, each part's of a flight until it ends.
    * @extends {DisplayComponent<{ sender: Sender }>}
    */
   class SkyDemonConnectView extends sdk.DisplayComponent {
@@ -7881,211 +8499,202 @@
     constructor(props) {
       super(props);
       /** @type {Record<string, NodeReference<HTMLElement>>} */
-      this.refs = {
-        dot: sdk.FSComponent.createRef(),
-        send: sdk.FSComponent.createRef(),
-        sendButtons: sdk.FSComponent.createRef(),
-        route: sdk.FSComponent.createRef(),
-        loads: sdk.FSComponent.createRef(),
-        load: sdk.FSComponent.createRef(),
-        loadButtons: sdk.FSComponent.createRef(),
-        loadCard: sdk.FSComponent.createRef(),
-        mass: sdk.FSComponent.createRef(),
-        file: sdk.FSComponent.createRef(),
-        plan: sdk.FSComponent.createRef(),
-        buttons: sdk.FSComponent.createRef(),
-        fileCard: sdk.FSComponent.createRef(),
-        create: sdk.FSComponent.createRef(),
-        import: sdk.FSComponent.createRef(),
-        created: sdk.FSComponent.createRef(),
-        live: sdk.FSComponent.createRef(),
-        times: sdk.FSComponent.createRef(),
-        setupLines: sdk.FSComponent.createRef(),
-        setupSwitch: sdk.FSComponent.createRef(),
-      };
+      this.refs = {};
+      for (const name of [
+        "root",
+        "main",
+        "colA",
+        "colB",
+        "planCard",
+        "import",
+        "importLine",
+        "buttons",
+        "file",
+        "plan",
+        "fileLine",
+        "statusCard",
+        "sendButtons",
+        "send",
+        "routeBox",
+        "route",
+        "fuelCard",
+        "loadWhy",
+        "loadButtons",
+        "load",
+        "loadStatus",
+        "mass",
+        "live",
+        "times",
+        "toolsCard",
+        "setupSwitch",
+        "switchLine",
+        "create",
+        "createLine",
+        "created",
+        "end",
+      ]) {
+        this.refs[name] = sdk.FSComponent.createRef();
+      }
+      // The parts that show more when their line is tapped, see fold:
+      // open, whether each does, of the flight openFor, see PageState,
+      // each closed as a flight starts or ends; can, whether each has
+      // more to show.
+      /** @type {Record<string, boolean>} */
+      this.open = { status: false, route: false, fuel: false, tools: false };
+      /** @type {Record<string, boolean>} */
+      this.can = {};
+      for (const name of Object.keys(this.open)) {
+        for (const part of ["Fold", "Line", "Chevron", "More"]) {
+          this.refs[name + part] = sdk.FSComponent.createRef();
+        }
+      }
+      this.openFor = 0;
+      // shownPhase is the phase whose order the parts are in, "" until
+      // first arranged, wantedPhase the page's; pressedAt when a tap
+      // began, 0 while none is, and arrangeTimer arranges them once it
+      // is done, null without: see arrange.
+      this.shownPhase = "";
+      this.wantedPhase = "before";
+      // wide: whether the app's area is WIDE_PX wide or more, as last
+      // measured at measuredAt, see onUpdate, and shownWide whether the
+      // parts are in two columns: see arrange.
+      this.wide = false;
+      this.shownWide = false;
+      this.measuredAt = -Infinity;
+      this.pressedAt = 0;
+      /** @type {ReturnType<typeof setTimeout> | null} */
+      this.arrangeTimer = null;
+      // written: the HTML each part was last given, by its ref, see html.
+      /** @type {Record<string, string>} */
+      this.written = {};
       this.subs = [];
-      // routeShown is the route's part of the page as last shown, of
-      // detailsShown, with the live log if loggedShown; loadsShown and
-      // liveShown are the loads' and the live card's.
-      this.routeShown = null;
+      // detailsShown is the details the pilot log was last made of, with
+      // the live log if loggedShown; liveShown is the live card's text.
       this.detailsShown = undefined;
       this.loggedShown = false;
-      this.loadsShown = null;
       this.liveShown = null;
       // hidden: the EFB paused or closed the app, until it resumes or
-      // opens it: the route's part and the live card, made anew each
-      // second in flight, wait for that meanwhile. See showLive. Not
-      // before the first pause or close, though the EFB makes the page as
-      // it starts, see BootMode: should it never open it, it would stay
-      // hidden.
+      // opens it: the pilot log and the live card, made anew each second
+      // in flight, wait for that meanwhile. See showLive. Not before the
+      // first pause or close, though the EFB makes the page as it starts,
+      // see BootMode: should it never open it, it would stay hidden.
       this.hidden = false;
     }
 
+    /**
+     * A div of the class cls, with the ref of that name, each if given,
+     * and children.
+     * @returns {VNode | null}
+     */
+    div(ref, cls, ...children) {
+      /** @type {Record<string, any>} */
+      const props = {};
+      if (ref) {
+        props.ref = this.refs[ref];
+      }
+      if (cls) {
+        props.class = cls;
+      }
+      return sdk.FSComponent.buildComponent("div", props, ...children);
+    }
+
     render() {
-      const F = sdk.FSComponent;
-      const sender = this.props.sender;
-      return F.buildComponent(
+      const div = this.div.bind(this);
+      // Its parts in the first column, see arrange.
+      return sdk.FSComponent.buildComponent(
         "div",
-        { class: "skydemon-connect" },
-        F.buildComponent("style", null, STYLE),
-        F.buildComponent("div", { ref: this.refs.route }, "No route yet"),
-        F.buildComponent("div", { ref: this.refs.live, class: "sdc-card" }),
-        F.buildComponent("div", { ref: this.refs.times }),
-        F.buildComponent(
-          "div",
-          { class: "sdc-card sdc-stack" },
-          F.buildComponent(
-            "div",
-            { class: "sdc-row" },
-            F.buildComponent("div", { ref: this.refs.dot, class: "sdc-dot" }),
-            F.buildComponent("div", { class: "sdc-grow" }, sender.status),
-          ),
-          F.buildComponent(
-            "div",
-            { ref: this.refs.sendButtons, class: "sdc-buttons" },
-            F.buildComponent(
-              "div",
-              { ref: this.refs.send, class: "sdc-button" },
-              "Send to avionics",
-            ),
-          ),
+        { ref: this.refs.root, class: "skydemon-connect" },
+        sdk.FSComponent.buildComponent("style", null, STYLE),
+        div(
+          "main",
+          "sdc-main",
+          div("colA", "sdc-col", ...this.parts()),
+          div("colB", "sdc-col sdc-side"),
         ),
-        F.buildComponent(
-          "div",
-          { class: "sdc-card sdc-stack" },
-          F.buildComponent(
-            "div",
-            null,
-            F.buildComponent(
-              "div",
-              null,
-              "Cockpit set-up: at the route's start, once a flight, sets the" +
-                " fuel and payload, the radios, the heading bug, the course" +
-                " and the autopilot's altitude, except what you set.",
-            ),
-            F.buildComponent("div", null, sender.setupStatus),
-            F.buildComponent("div", { ref: this.refs.setupLines }),
-            F.buildComponent("div", { class: "sdc-low" }, sender.taxiStatus),
-            F.buildComponent(
-              "div",
-              { class: "sdc-dim" },
-              sender.setupSwitch.status,
-            ),
-          ),
-          F.buildComponent(
-            "div",
-            { class: "sdc-buttons" },
-            F.buildComponent(
-              "div",
-              { ref: this.refs.setupSwitch, class: "sdc-button" },
-              "Cockpit set-up: on",
-            ),
-          ),
-        ),
-        F.buildComponent("div", { ref: this.refs.loads }),
-        F.buildComponent(
-          "div",
-          { ref: this.refs.loadCard, class: "sdc-card sdc-stack" },
-          F.buildComponent(
-            "div",
-            null,
-            F.buildComponent("div", null, sender.loadStatus),
-            F.buildComponent("div", { ref: this.refs.mass, class: "sdc-mass" }),
-          ),
-          F.buildComponent(
-            "div",
-            { ref: this.refs.loadButtons, class: "sdc-buttons" },
-            F.buildComponent(
-              "div",
-              { ref: this.refs.load, class: "sdc-button" },
-              "Load fuel and payload",
-            ),
-          ),
-        ),
-        F.buildComponent(
-          "div",
-          { class: "sdc-card sdc-stack" },
-          F.buildComponent(
-            "div",
-            null,
-            F.buildComponent(
-              "div",
-              null,
-              "Makes a SkyDemon aircraft of the aircraft in the sim, on the" +
-                " PC: its weights, tanks, fuel and seats. Its lever arms," +
-                " envelope and performance need the handbook.",
-            ),
-            F.buildComponent("div", { class: "sdc-dim" }, sender.createStatus),
-            F.buildComponent("div", { ref: this.refs.created }),
-          ),
-          F.buildComponent(
-            "div",
-            { class: "sdc-buttons" },
-            F.buildComponent(
-              "div",
-              { ref: this.refs.create, class: "sdc-button" },
-              "Create SkyDemon aircraft",
-            ),
-          ),
-        ),
-        F.buildComponent(
-          "div",
-          { ref: this.refs.fileCard, class: "sdc-card sdc-stack" },
-          F.buildComponent(
-            "div",
-            null,
-            F.buildComponent(
-              "div",
-              null,
-              "Opens VATSIM's flight plan form or SimBrief's dispatch page," +
-                " filled in with the route, in the PC's browser, not here:" +
-                " in VR, take the headset off to go on there. SimBrief" +
-                " needs your own account.",
-            ),
-            F.buildComponent("div", { class: "sdc-dim" }, sender.fileStatus),
-          ),
-          F.buildComponent(
-            "div",
-            { ref: this.refs.buttons, class: "sdc-buttons" },
-            F.buildComponent(
-              "div",
-              { ref: this.refs.file, class: "sdc-button" },
-              "File on VATSIM",
-            ),
-            F.buildComponent(
-              "div",
-              { ref: this.refs.plan, class: "sdc-button" },
-              "Plan in SimBrief",
-            ),
-          ),
-        ),
-        F.buildComponent(
-          "div",
-          { class: "sdc-card sdc-stack" },
-          F.buildComponent(
-            "div",
-            null,
-            F.buildComponent(
-              "div",
-              null,
-              "Saves your latest SimBrief plan as a SkyDemon route on the PC," +
-                " which then comes here. Your SimBrief user is set in" +
-                " SkyDemonConnect's tray menu, under Settings.",
-            ),
-            F.buildComponent("div", { class: "sdc-dim" }, sender.importStatus),
-          ),
-          F.buildComponent(
-            "div",
-            { class: "sdc-buttons" },
-            F.buildComponent(
-              "div",
-              { ref: this.refs.import, class: "sdc-button" },
-              "Import latest SimBrief plan",
-            ),
-          ),
-        ),
-        F.buildComponent("div", { class: "sdc-end" }),
+        div("end", "sdc-end"),
       );
+    }
+
+    /**
+     * The page's parts, in the order before the flight: see PAGE_ORDER.
+     * @returns {(VNode | null)[]}
+     */
+    parts() {
+      const div = this.div.bind(this);
+      /** @type {(ref: string, text: string) => VNode | null} */
+      const button = (ref, text) => div(ref, "sdc-button", text);
+      // A part's line to tap, see fold, and what it shows below it, more,
+      // else what it is given as HTML.
+      /** @type {(name: string, ...more: (VNode | null)[]) => (VNode | null)[]} */
+      const fold = (name, ...more) => [
+        div(
+          name + "Fold",
+          "sdc-fold",
+          div(name + "Line", "sdc-grow"),
+          div(name + "Chevron", "sdc-chevron"),
+        ),
+        div(name + "More", "sdc-list", ...more),
+      ];
+      return [
+        div(
+          "planCard",
+          "sdc-card sdc-stack",
+          div("", "sdc-head", "Plan"),
+          div(
+            "",
+            "sdc-buttons",
+            button("import", "Import latest SimBrief plan"),
+          ),
+          div("importLine", "sdc-dim"),
+          div(
+            "buttons",
+            "sdc-buttons",
+            button("file", "File on VATSIM"),
+            button("plan", "Plan in SimBrief"),
+          ),
+          div("fileLine", "sdc-dim"),
+        ),
+        div(
+          "statusCard",
+          "sdc-card sdc-stack",
+          ...fold("status"),
+          div("sendButtons", "sdc-buttons", button("send", "Send to avionics")),
+        ),
+        div("routeBox", "sdc-box", ...fold("route"), div("route", "")),
+        div(
+          "fuelCard",
+          "sdc-card sdc-stack",
+          ...fold("fuel"),
+          div("loadWhy", "sdc-dim"),
+          div(
+            "loadButtons",
+            "sdc-buttons",
+            button("load", "Load fuel and payload"),
+          ),
+          div("loadStatus", ""),
+          div("mass", "sdc-mass"),
+        ),
+        div("live", "sdc-card"),
+        div("times", ""),
+        div(
+          "toolsCard",
+          "sdc-card sdc-stack",
+          ...fold(
+            "tools",
+            div("", "sdc-hint", SETUP_HINT),
+            div("", "sdc-buttons", button("setupSwitch", "Cockpit set-up: on")),
+            div("switchLine", "sdc-dim"),
+            div("", "sdc-hint", CREATE_HINT),
+            div(
+              "",
+              "sdc-buttons",
+              button("create", "Create SkyDemon aircraft"),
+            ),
+            div("createLine", "sdc-dim"),
+            div("created", ""),
+          ),
+        ),
+      ];
     }
 
     onAfterRender(node) {
@@ -8093,86 +8702,325 @@
 
       const sender = this.props.sender;
       const r = this.refs;
-      r.send.instance.addEventListener("click", () => sender.sendNewest());
-      r.load.instance.addEventListener("click", () => sender.loadNewest());
-      r.file.instance.addEventListener("click", () => sender.fileOnVatsim());
-      r.plan.instance.addEventListener("click", () => sender.planInSimBrief());
-      r.create.instance.addEventListener("click", () =>
-        sender.createAircraft(),
-      );
-      r.import.instance.addEventListener("click", () =>
-        sender.importSimBrief(),
-      );
-      r.setupSwitch.instance.addEventListener("click", () =>
-        sender.toggleSetup(),
-      );
+      /** @type {(ref: string, then: () => void) => void} */
+      const tap = (ref, then) => {
+        r[ref].instance.addEventListener("click", then);
+      };
+      tap("send", () => sender.sendNewest());
+      tap("load", () => sender.loadNewest());
+      tap("file", () => sender.fileOnVatsim());
+      tap("plan", () => sender.planInSimBrief());
+      tap("create", () => sender.createAircraft());
+      tap("import", () => sender.importSimBrief());
+      tap("setupSwitch", () => sender.toggleSetup());
+      for (const name of Object.keys(this.open)) {
+        tap(name + "Fold", () => this.toggle(name));
+      }
+      // A tap holds back the parts' new order, see arrange.
+      const root = r.root.instance;
+      root.addEventListener("mousedown", () => {
+        this.pressedAt = Date.now();
+      });
+      root.addEventListener("mouseup", () => {
+        this.pressedAt = 0;
+        if (this.arrangeTimer !== null) {
+          clearTimeout(this.arrangeTimer);
+          this.arrangeTimer = null;
+        }
+        this.arrange();
+      });
 
-      const shown = (el, yes) => {
-        el.style.display = yes ? "" : "none";
+      const status = () => this.showStatus();
+      const route = () => this.showRoute();
+      const fuel = () => this.showFuel();
+      const plan = () => this.showPlan();
+      const tool = () => this.showTools();
+      const times = () => {
+        this.html("times", timesHtml(sender.times.get()));
       };
       this.subs.push(
-        sender.canSend.sub((can) => shown(r.sendButtons.instance, can), true),
-        sender.sent.sub((sent) => {
-          r.dot.instance.classList.toggle("sent", sent);
-          r.send.instance.textContent = sent
-            ? "Send again"
-            : "Send to avionics";
-        }, true),
-        sender.canLoad.sub((can) => shown(r.loadButtons.instance, can), true),
-        sender.canFile.sub(() => this.showFileCard(), true),
-        sender.fileStatus.sub(() => this.showFileCard(), true),
-        sender.loadStatus.sub(() => this.showLoadCard(), true),
-        sender.canLoad.sub(() => this.showLoadCard(), true),
-        sender.mass.sub((mass) => {
-          const html = massHtml(mass);
-          r.mass.instance.innerHTML = html;
-          shown(r.mass.instance, html !== "");
-        }, true),
-        sender.details.sub((d) => {
-          if (!this.hidden) {
-            this.showDetails(d, sender.live.get());
-          }
-          const loads = d ? loadsHtml(d) : "";
-          if (loads !== this.loadsShown) {
-            this.loadsShown = loads;
-            r.loads.instance.innerHTML = loads;
-          }
-        }, true),
-        sender.live.sub(() => this.showLive(), true),
-        sender.created.sub((c) => {
-          r.created.instance.innerHTML = createdHtml(c);
-        }, true),
-        sender.times.sub((t) => {
-          r.times.instance.innerHTML = timesHtml(t);
-        }, true),
-        sender.setupLines.sub((lines) => {
-          r.setupLines.instance.innerHTML = setupHtml(lines);
-        }, true),
-        sender.setupSwitch.on.sub((on) => {
-          r.setupSwitch.instance.textContent =
-            "Cockpit set-up: " + (on ? "on" : "off");
-        }, true),
+        sender.page.sub(() => this.showPage()),
+        sender.status.sub(status),
+        sender.sent.sub(status),
+        sender.setupStatus.sub(status),
+        sender.setupLines.sub(status),
+        sender.canSend.sub(status),
+        sender.details.sub(route),
+        sender.taxiStatus.sub(fuel),
+        sender.canLoad.sub(fuel),
+        sender.loadStatus.sub(fuel),
+        sender.mass.sub(fuel),
+        sender.live.sub(() => this.showLive()),
+        sender.times.sub(times),
+        sender.canFile.sub(plan),
+        sender.fileStatus.sub(plan),
+        sender.importStatus.sub(plan),
+        sender.setupSwitch.on.sub(tool),
+        sender.setupSwitch.status.sub(tool),
+        sender.createStatus.sub(tool),
+        sender.created.sub(tool),
       );
+      // Shown from the start, not waiting for the EFB to open it.
+      status();
+      route();
+      this.showLive();
+      times();
+      plan();
+      tool();
+      this.showPage();
     }
 
     /**
-     * The VATSIM and SimBrief card only when it can open them or says
-     * something, its buttons only when they can: without, no row is left
-     * for them.
+     * Sets the HTML of the part of ref name to html, its text kept
+     * together, see keepTogether, where it changed.
      */
-    showFileCard() {
-      const sender = this.props.sender;
-      const can = sender.canFile.get();
-      const yes = can || sender.fileStatus.get() !== "";
-      this.refs.fileCard.instance.style.display = yes ? "" : "none";
-      this.refs.buttons.instance.style.display = can ? "" : "none";
+    html(name, html) {
+      if (this.written[name] !== html) {
+        this.written[name] = html;
+        this.refs[name].instance.innerHTML = keepTogether(html);
+      }
+    }
+
+    /** Shows the part of ref name, if yes, else leaves no room for it. */
+    shown(name, yes) {
+      this.refs[name].instance.style.display = yes ? "" : "none";
     }
 
     /**
-     * Shows the route's part of the page for the details d, null without,
-     * and live, the live log: made anew only for other details, or while
-     * the live log of d's route is or was in it, as without that the
-     * part is d's alone.
+     * Shows what the page shows by the flight, see PageState: its parts in
+     * the phase's order, see arrange, closed as a flight starts or ends,
+     * and the buttons it needs, see showParts.
+     */
+    showPage() {
+      const page = this.props.sender.page.get();
+      if (page.flight !== this.openFor) {
+        this.openFor = page.flight;
+        for (const name of Object.keys(this.open)) {
+          this.open[name] = false;
+        }
+      }
+      this.wantedPhase = page.phase;
+      this.arrange();
+      this.showParts();
+    }
+
+    /**
+     * Puts the page's parts in the order of the phase wanted, see
+     * PAGE_ORDER, in one column, or, wide, in two, SIDE_PARTS on the
+     * right, once a tap is done, not during one, so that nothing moves
+     * under a finger: once it ends, or PRESS_MS after it began at most,
+     * should the EFB not tell its end.
+     */
+    arrange() {
+      const phase = this.wantedPhase;
+      const wide = this.wide;
+      if (phase === this.shownPhase && wide === this.shownWide) {
+        return;
+      }
+      const since = Date.now() - this.pressedAt;
+      if (this.pressedAt > 0 && since < PRESS_MS) {
+        if (this.arrangeTimer === null) {
+          this.arrangeTimer = setTimeout(() => {
+            this.arrangeTimer = null;
+            this.pressedAt = 0;
+            this.arrange();
+          }, PRESS_MS - since);
+        }
+        return;
+      }
+      this.shownPhase = phase;
+      this.shownWide = wide;
+      const r = this.refs;
+      for (const name of PAGE_ORDER[phase]) {
+        const col = wide && SIDE_PARTS.includes(name) ? r.colB : r.colA;
+        col.instance.appendChild(r[name].instance);
+      }
+      r.main.instance.classList.toggle("sdc-wide", wide);
+      this.shown("colB", wide);
+    }
+
+    /**
+     * Measures the app's area, and puts the parts in two columns from
+     * WIDE_PX on, else in one, see arrange; then the pilot log, whose
+     * positions stay on one line from LOG_ROOM_PX on. Nothing while it
+     * isn't shown, and so has no width, e.g. as the EFB makes the page.
+     */
+    measure() {
+      const r = this.refs;
+      /** @type {(name: string) => number} */
+      const width = (name) =>
+        r[name].instance ? Number(r[name].instance.clientWidth) || 0 : 0;
+      if (width("root") > 0) {
+        this.wide = width("root") >= WIDE_PX;
+        this.arrange();
+        r.main.instance.classList.toggle(
+          "sdc-roomy",
+          width("routeBox") >= LOG_ROOM_PX,
+        );
+      }
+    }
+
+    /** Shows or hides what the part name shows below its line: see fold. */
+    toggle(name) {
+      if (this.can[name]) {
+        this.open[name] = !this.open[name];
+        this.showParts();
+      }
+    }
+
+    /**
+     * Shows the part name's line with its triangle where it can show more,
+     * can, and, if open, what it shows below, if more.
+     */
+    fold(name, can, more) {
+      this.can[name] = can;
+      const open = can && this.open[name];
+      this.shown(name + "Chevron", can);
+      this.refs[name + "Fold"].instance.classList.toggle("open", open);
+      this.shown(name + "More", open && more);
+    }
+
+    /**
+     * Shows the parts and buttons as the page and the parts' lines have
+     * them: Send to avionics and Load fuel and payload where the page
+     * needs them, see PageState, with why for Load, else only below their
+     * part's line, opened, where they can; each part's triangle where it
+     * has more to show; the fuel and payload's card only where it says
+     * something.
+     */
+    showParts() {
+      const s = this.props.sender;
+      const page = s.page.get();
+      const lines = s.setupLines.get().length > 0;
+      const canSend = s.canSend.get();
+      this.fold("status", lines || (canSend && !page.send), lines);
+      this.shown("sendButtons", page.send || (this.open.status && canSend));
+
+      this.fold("route", !!s.details.get(), true);
+
+      const canLoad = s.canLoad.get();
+      // It can load only loads, which the line shows below it.
+      const loads = !!this.written.fuelMore;
+      this.fold("fuel", loads, loads);
+      const needed = page.load !== null;
+      // Why, but where the line says it, before take-off.
+      this.html("loadWhy", page.load ? escapeHtml(page.load) : "");
+      this.shown("loadWhy", !!page.load);
+      this.shown("loadButtons", needed || (this.open.fuel && canLoad));
+      // Load needs loads, which the line tells.
+      this.shown(
+        "fuelCard",
+        !!this.written.fuelLine || s.loadStatus.get() !== "",
+      );
+
+      this.fold("tools", true, true);
+    }
+
+    /**
+     * The status line, see statusHtml, and below it all the cockpit
+     * set-up did, with the Send button's text.
+     */
+    showStatus() {
+      const s = this.props.sender;
+      const sent = s.sent.get();
+      this.html(
+        "statusLine",
+        statusHtml(
+          s.status.get(),
+          sent,
+          s.setupStatus.get(),
+          s.setupLines.get(),
+        ),
+      );
+      this.html("statusMore", setupHtml(s.setupLines.get()));
+      this.refs.send.instance.textContent = sent
+        ? "Send again"
+        : "Send to avionics";
+      this.showParts();
+    }
+
+    /**
+     * The route as the details have it: its line, see routeSummaryHtml,
+     * what it leaves out, below it, and the pilot log, unless hidden, see
+     * showDetails; its fuel and payload, see showFuel.
+     */
+    showRoute() {
+      const sender = this.props.sender;
+      const d = sender.details.get();
+      if (!this.hidden) {
+        this.showDetails(d, sender.live.get());
+      }
+      this.html("routeLine", d ? routeSummaryHtml(d) : "");
+      this.html("routeMore", d ? routeMoreHtml(d) : "");
+      this.shown("routeFold", !!d);
+      this.showFuel();
+    }
+
+    /**
+     * The fuel and payload's line, see fuelSummaryHtml, all of them below
+     * it, what loading said and what the aircraft weighs since.
+     */
+    showFuel() {
+      const s = this.props.sender;
+      const d = s.details.get();
+      this.html("fuelLine", fuelSummaryHtml(d, s.taxiStatus.get()));
+      this.html("fuelMore", d ? loadsHtml(d) : "");
+      const said = s.loadStatus.get();
+      this.html("loadStatus", escapeHtml(said));
+      this.shown("loadStatus", said !== "");
+      const mass = massHtml(s.mass.get());
+      this.html("mass", mass);
+      this.shown("mass", mass !== "");
+      this.showParts();
+    }
+
+    /**
+     * The planning card: Import latest SimBrief plan with what it said,
+     * else a hint; File on VATSIM and Plan in SimBrief only when a route
+     * can open them, with what they said, else a hint, the line also
+     * once the route went, without a row left for the buttons.
+     */
+    showPlan() {
+      const s = this.props.sender;
+      const hint = (text) => '<span class="sdc-hint">' + text + "</span>";
+      const imported = s.importStatus.get();
+      this.html(
+        "importLine",
+        imported ? escapeHtml(imported) : hint(escapeHtml(IMPORT_HINT)),
+      );
+      const can = s.canFile.get();
+      const filed = s.fileStatus.get();
+      this.html("fileLine", filed ? escapeHtml(filed) : hint(FILE_HINT));
+      this.shown("fileLine", can || filed !== "");
+      this.shown("buttons", can);
+    }
+
+    /**
+     * The tools' line, which tells the cockpit set-up's switch also while
+     * they are closed, the switch, and what it and Create SkyDemon
+     * aircraft said.
+     */
+    showTools() {
+      const s = this.props.sender;
+      const on = "Cockpit set-up: " + (s.setupSwitch.on.get() ? "on" : "off");
+      this.html("toolsLine", "Tools · " + on);
+      this.refs.setupSwitch.instance.textContent = on;
+      for (const [ref, text] of [
+        ["switchLine", s.setupSwitch.status.get()],
+        ["createLine", s.createStatus.get()],
+      ]) {
+        this.html(ref, escapeHtml(text));
+        this.shown(ref, text !== "");
+      }
+      const made = createdHtml(s.created.get());
+      this.html("created", made);
+      this.shown("created", made !== "");
+    }
+
+    /**
+     * Shows the pilot log for the details d, null without, and live, the
+     * live log: made anew only for other details, or while the live log
+     * of d's route is or was in it, as without that the log is d's alone.
      */
     showDetails(d, live) {
       const logged = !!d && logsLive(live, d.route);
@@ -8181,24 +9029,15 @@
       }
       this.detailsShown = d;
       this.loggedShown = logged;
-      this.showRoute(d ? routeHtml(d, live) : "No route yet");
+      // Written only when it changed: the live log is new each second,
+      // even where nothing in it changed.
+      this.html("route", d ? routeHtml(d, live) : "No route yet");
     }
 
     /**
-     * Shows the route's part of the page as html when it changed: the live
-     * log is new each second, even where nothing in it changed.
-     */
-    showRoute(html) {
-      if (html !== this.routeShown) {
-        this.routeShown = html;
-        this.refs.route.instance.innerHTML = html;
-      }
-    }
-
-    /**
-     * Shows the live log, in the route's part, see showDetails, and the
-     * live card, unless hidden: the tracker goes on meanwhile. Not
-     * before the page is made.
+     * Shows the live log, in the pilot log, see showDetails, and the live
+     * card, unless hidden: the tracker goes on meanwhile. Not before the
+     * page is made.
      */
     showLive() {
       if (this.hidden || !this.refs.live.instance) {
@@ -8212,16 +9051,9 @@
       if (text !== this.liveShown) {
         this.liveShown = text;
         const el = this.refs.live.instance;
-        el.textContent = text;
+        el.textContent = keepTogether(text);
         el.style.display = text !== "" ? "" : "none";
       }
-    }
-
-    /** The loading card only when it can load or says something. */
-    showLoadCard() {
-      const sender = this.props.sender;
-      const yes = sender.canLoad.get() || sender.loadStatus.get() !== "";
-      this.refs.loadCard.instance.style.display = yes ? "" : "none";
     }
 
     /** Shows the page again, as it is now: see hidden. */
@@ -8232,24 +9064,41 @@
 
     // The EFB calls these on an app's view. Paused or closed, the page
     // isn't shown, see hidden; opened or resumed, it shows what changed
-    // meanwhile.
+    // meanwhile, for the size its area has now, see measure.
     onOpen() {
       this.unhide();
+      this.measure();
     }
     onClose() {
       this.hidden = true;
     }
     onResume() {
       this.unhide();
+      this.measure();
     }
     onPause() {
       this.hidden = true;
     }
-    onUpdate() {}
+    /**
+     * The EFB's update loop, time in ms: the app's area measured again
+     * at most every MEASURE_MS while shown, as the EFB's window may be
+     * resized.
+     * @param {number} time
+     */
+    onUpdate(time) {
+      if (!this.hidden && !(time - this.measuredAt < MEASURE_MS)) {
+        this.measuredAt = time;
+        this.measure();
+      }
+    }
     routeGamepadInteractionEvent() {}
     handlePageKeyAction() {}
 
     destroy() {
+      if (this.arrangeTimer !== null) {
+        clearTimeout(this.arrangeTimer);
+        this.arrangeTimer = null;
+      }
       for (const sub of this.subs) {
         sub.destroy();
       }

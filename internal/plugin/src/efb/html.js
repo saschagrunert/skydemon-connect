@@ -10,6 +10,46 @@
     };
   }
 
+  // A non-breaking space, which the page's lines never break at.
+  const NBSP = "\u00a0";
+
+  // A word longer than this keeps no " · " after it on its line, see
+  // keepTogether: in a narrow cell of the pilot log, the two would break
+  // inside the word.
+  const LONG_WORD = 10;
+
+  // The units a number keeps on its line, see keepTogether.
+  const UNITS =
+    "L|kg|lb|gal|h|min|NM|ft|kt|fpm|KIAS|TAS|true|rem|left|stations?|tanks?";
+
+  /**
+   * html, the page's, with no break in its text between a number and its
+   * unit, e.g. "140 L", "(6 NM" or "130° true", nor between a short
+   * name in capitals and its number, e.g. "HDG 128°M" or "TOW 1,038",
+   * nor before a " · ", so that no line starts with one, but after a
+   * word longer than LONG_WORD, as of a hyphenated name its last part,
+   * e.g. "INTERNATIONAL", where a line had better start with it than
+   * break inside the word; its tags as they are. For the page only: the
+   * same texts go plain to the MFD and the log.
+   * @param {string} html
+   */
+  function keepTogether(html) {
+    const unit = new RegExp("(\\d[°%]?) (?=(?:" + UNITS + ")\\b)", "g");
+    return html
+      .split(/(<[^>]*>)/)
+      .map((part, i) =>
+        i % 2 === 1
+          ? part
+          : part
+              .replace(/([^\s·-]*) · /g, (all, word) =>
+                word.length <= LONG_WORD ? word + NBSP + "· " : all,
+              )
+              .replace(unit, "$1" + NBSP)
+              .replace(/\b([A-Z][A-Za-z]{1,3}) (?=\d)/g, "$1" + NBSP),
+      )
+      .join("");
+  }
+
   /**
    * The lines of what a cockpit set-up did, see SetupTold, as HTML, each
    * escaped: from the route plugin, by way of SkyDemonConnect.
@@ -19,6 +59,244 @@
     return lines
       .map((l) => '<div class="sdc-dim">' + escapeHtml(l) + "</div>")
       .join("");
+  }
+
+  /**
+   * What the app's own cockpit set-up did, at, e.g. 14:32Z, for the
+   * status line, its parts and what the aircraft didn't take, failed,
+   * as SetupTold has them, all of them, not shortened as for the MFD:
+   * e.g. "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM ATIS/DEL, fuel
+   * and payload".
+   * @param {[string, string][]} parts
+   * @param {string[]} failed
+   */
+  function setupText(parts, failed, at) {
+    const load = (name) =>
+      name === "FUEL/PAYLOAD" || name === "LOAD" ? "fuel and payload" : name;
+    const shown = parts.map(([name, value]) =>
+      value ? name + " " + value : load(name),
+    );
+    const notTaken = failed.map(load).join(", ");
+    if (shown.length === 0) {
+      return (
+        "Cockpit set-up " +
+        at +
+        ": " +
+        (notTaken ? "not taken: " + notTaken : "nothing set")
+      );
+    }
+    return (
+      "Cockpit set " +
+      at +
+      ": " +
+      shown.join(", ") +
+      (notTaken ? "; not taken: " + notTaken : "")
+    );
+  }
+
+  /**
+   * What a route plugin's cockpit set-up did, its MFD's line, summary,
+   * see setupSummary, as the status line says it, seen at, e.g. 14:32Z:
+   * as setupText, but of the parts the MFD's line kept.
+   */
+  function pluginSetupText(summary, at) {
+    const load = (text) =>
+      text.replace(/\b(?:FUEL\/PAYLOAD|LOAD)\b/g, "fuel and payload");
+    const set = "Cockpit set: ";
+    const notTaken = "Cockpit set-up not taken: ";
+    if (summary.startsWith(set)) {
+      return "Cockpit set " + at + ": " + load(summary.slice(set.length));
+    }
+    if (summary.startsWith(notTaken)) {
+      return (
+        "Cockpit set-up " +
+        at +
+        ": not taken: " +
+        load(summary.slice(notTaken.length))
+      );
+    }
+    return "Cockpit set-up " + at + ": nothing set";
+  }
+
+  /**
+   * The status line, as HTML: what happened to the route in the
+   * avionics, status, and what the cockpit set-up did, setup, "" for
+   * nothing, each after a dot, green where it went, sent, or the set-up
+   * set all it set, amber where the aircraft didn't take some of it, as
+   * setup or its lines say, as a route plugin's setup may be cut short,
+   * and grey else.
+   * @param {string} status
+   * @param {boolean} sent
+   * @param {string} setup
+   * @param {string[]} lines
+   */
+  function statusHtml(status, sent, setup, lines) {
+    const part = (mark, text) =>
+      '<span class="sdc-mark' +
+      (mark ? " " + mark : "") +
+      '"></span>' +
+      escapeHtml(text);
+    const parts = [];
+    if (status) {
+      parts.push(part(sent ? "ok" : "", status));
+    }
+    if (setup) {
+      parts.push(
+        part(
+          setup.includes("not taken:") ||
+            lines.some(
+              (l) =>
+                l.endsWith(" not taken by this aircraft") ||
+                l.startsWith("Fuel and payload only partly loaded"),
+            )
+            ? "warn"
+            : setup.endsWith("nothing set")
+              ? ""
+              : "ok",
+          setup,
+        ),
+      );
+    }
+    return parts.join(" · ");
+  }
+
+  /**
+   * The route in one line, as HTML: its name, its first and last point,
+   * its level and the fuel planned, those it has.
+   * @param {RouteDetails} d
+   */
+  function routeSummaryHtml(d) {
+    const r = d.route;
+    const legs = d.legs.legs;
+    const parts = [
+      escapeHtml(d.legs.from) +
+        " → " +
+        escapeHtml(legs.length > 0 ? legs[legs.length - 1].to : d.legs.from),
+    ];
+    const level = plannedLevel(r);
+    if (level > 0) {
+      parts.push(levelText(level, plannedFlightLevel(r)));
+    }
+    const fuel = plannedFuel(r);
+    if (fuel !== null) {
+      parts.push("fuel " + withFuelUnit(amountText(fuel), r.fuelUnit, []));
+    }
+    return (
+      '<span class="sdc-name">' +
+      escapeHtml(r.name) +
+      "</span> · " +
+      parts.join(" · ")
+    );
+  }
+
+  /**
+   * What the route's line leaves out, as HTML: which route of its file
+   * it is, the aircraft, the rules, and the performance planned with,
+   * see profileHtml.
+   * @param {RouteDetails} d
+   */
+  function routeMoreHtml(d) {
+    const r = d.route;
+    const a = r.aircraft || {};
+    const about = [
+      routeOfText(r),
+      [a.name, a.registration].filter(Boolean).join(" "),
+      r.vfr ? "VFR" : "IFR",
+    ].filter(Boolean);
+    return (
+      '<div class="sdc-dim">' +
+      escapeHtml(about.join(" · ")) +
+      "</div>" +
+      profileHtml(r)
+    );
+  }
+
+  /**
+   * The mass a route plans to take off with, of SkyDemon's aircraft: its
+   * empty weight, the payload and the fuel less the taxi fuel, in kg, and
+   * its maximum mass, 0 without: { kg, maxKg }, null where the route has
+   * no empty weight, or fuel of no known mass, as in assumed litres or
+   * without a density.
+   * @param {ServerRoute} route
+   */
+  function takeoffMass(route) {
+    /** @type {Partial<ServerProfile>} */
+    const p = route.profile || {};
+    const empty = Number(p.emptyKg);
+    if (!(empty > 0)) {
+      return null;
+    }
+    const loads = route.loads || [];
+    let kg = empty;
+    for (const l of loads.filter((x) => !x.fuel)) {
+      kg += Number(l.amount) || 0;
+    }
+    const fuel = plannedFuel(route);
+    if (fuel !== null) {
+      const perUnit =
+        fuelUnitText(route.fuelUnit) === "kg" ? 1 : Number(p.fuelKgPerL);
+      if (assumedLitres(route) || !(perUnit > 0)) {
+        return null;
+      }
+      kg += Math.max(fuel - taxiFuel(route), 0) * perUnit;
+    }
+    const max = Number(p.maxKg);
+    return { kg, maxKg: max > 0 ? max : 0 };
+  }
+
+  /**
+   * The fuel and payload in one line, as HTML: the fuel planned, the
+   * payload and the take-off mass, see takeoffMass, in red above its
+   * maximum, and where SkyDemon's aircraft and the sim's differ, that
+   * they do, as a warning; "" without any. Before take-off, taxi, what
+   * differs from SkyDemon's fuel and payload, see Sender.checkTaxi, in
+   * its place, as a warning.
+   * @param {RouteDetails | null} d
+   */
+  function fuelSummaryHtml(d, taxi) {
+    if (taxi) {
+      return '<span class="sdc-warn">' + escapeHtml(taxi) + "</span>";
+    }
+    if (!d) {
+      return "";
+    }
+    const r = d.route;
+    const loads = r.loads || [];
+    const differences = d.plan.differences || [];
+    if (loads.length === 0 && differences.length === 0) {
+      return "";
+    }
+    const parts = [];
+    const fuel = plannedFuel(r);
+    if (fuel !== null) {
+      parts.push("Fuel " + withFuelUnit(amountText(fuel), r.fuelUnit, []));
+    }
+    const payload = loads.filter((l) => !l.fuel);
+    if (payload.length > 0) {
+      const kg = payload.reduce((sum, l) => sum + (Number(l.amount) || 0), 0);
+      parts.push("Payload " + thousands(kg) + " kg");
+    }
+    // Of loads only: without, it is the empty weight alone.
+    const mass = loads.length > 0 ? takeoffMass(r) : null;
+    if (mass) {
+      const text =
+        "TOW " +
+        thousands(mass.kg) +
+        (mass.maxKg > 0 ? " / " + thousands(mass.maxKg) : "") +
+        " kg";
+      parts.push(
+        mass.maxKg > 0 && Math.round(mass.kg) > Math.round(mass.maxKg)
+          ? '<span class="sdc-low">' + text + "</span>"
+          : text,
+      );
+    }
+    if (parts.length === 0) {
+      parts.push("Fuel and payload");
+    }
+    if (differences.length > 0) {
+      parts.push('<span class="sdc-warn">the aircraft differs</span>');
+    }
+    return parts.join(" · ");
   }
 
   /**
@@ -155,11 +433,22 @@
   /**
    * A point of the log, as HTML: its name, and below it full, openAIP's,
    * GeoNames' or SkyDemon's name of it in full, and pos or info if given,
-   * its position or what facilityInfo shows.
+   * its position or what facilityInfo shows. The position stays on one
+   * line, after the name where the column has room, else below it.
    */
   function pointHtml(name, pos, info, full) {
-    const line = [full, pos || info].filter(Boolean).join(" · ");
-    return escapeHtml(name) + (line ? below(escapeHtml(line)) : "");
+    const parts = [];
+    if (full) {
+      parts.push(escapeHtml(full));
+    }
+    if (pos) {
+      parts.push('<span class="sdc-nowrap">' + escapeHtml(pos) + "</span>");
+    } else if (info) {
+      parts.push(escapeHtml(info));
+    }
+    return (
+      escapeHtml(name) + (parts.length > 0 ? below(parts.join(" · ")) : "")
+    );
   }
 
   /** A cell's second line, as HTML, of html, the smaller one. */
@@ -207,23 +496,18 @@
   }
 
   /**
-   * The route's part of the page, as HTML, with the live log in flight: as
-   * a paper pilot log, each leg with its time and fuel in still air, the
-   * fuel planned to be left at each point, after the taxi fuel, and in
-   * flight the time to each point ahead, the time there, the time each
-   * point behind was passed, the takeoff at the start, and the fuel left
-   * there, in the route's unit. The units are in the headings.
+   * The route's pilot log, as HTML, below its line, see routeSummaryHtml,
+   * with the live log in flight: as a paper pilot log, each leg with its
+   * time and fuel in still air, the fuel planned to be left at each
+   * point, after the taxi fuel, and in flight the time to each point
+   * ahead, the time there, the time each point behind was passed, the
+   * takeoff at the start, and the fuel left there, in the route's unit.
+   * The units are in the headings.
    * @param {RouteDetails} d
    * @param {Live | null} live
    */
   function routeHtml(d, live) {
     const r = d.route;
-    const a = r.aircraft || {};
-    const about = [
-      routeOfText(r),
-      [a.name, a.registration].filter(Boolean).join(" "),
-      r.vfr ? "VFR" : "IFR",
-    ].filter(Boolean);
     const flying = logsLive(live, r);
     const empty = "<td></td>";
     const unit = fuelUnitText(r.fuelUnit);
@@ -316,13 +600,6 @@
       "</td>";
 
     return (
-      '<div class="sdc-title">' +
-      escapeHtml(r.name) +
-      "</div>" +
-      '<div class="sdc-dim">' +
-      escapeHtml(about.join(" · ")) +
-      "</div>" +
-      profileHtml(r) +
       '<table class="sdc-legs"><tr class="sdc-dim">' +
       head("point", "", "") +
       // The leg's altitude, to the point, not the one the G1000 crosses
@@ -361,10 +638,10 @@
     const openAIP = named.some((p) => !UNCREDITED.has(p.nameFrom));
     return (
       (openAIP
-        ? '<div class="sdc-dim">Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>'
+        ? '<div class="sdc-hint">Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>'
         : "") +
       (geoNames
-        ? '<div class="sdc-dim">Town names: &copy; GeoNames (geonames.org), CC BY 4.0</div>'
+        ? '<div class="sdc-hint">Town names: &copy; GeoNames (geonames.org), CC BY 4.0</div>'
         : "")
     );
   }
@@ -467,8 +744,9 @@
   }
 
   /**
-   * The fuel and payload part of the page, as HTML, with where SkyDemon's
-   * aircraft and the sim's differ below: "" without any.
+   * The fuel and payload in full, below their line, see fuelSummaryHtml,
+   * as HTML, with where SkyDemon's aircraft and the sim's differ below:
+   * "" without any.
    * @param {RouteDetails} d
    */
   function loadsHtml(d) {
@@ -556,7 +834,6 @@
     }
 
     return (
-      '<div class="sdc-head">Fuel and payload</div>' +
       (rows !== "" ? '<table class="sdc-loads">' + rows + "</table>" : "") +
       differencesHtml(differences)
     );
@@ -693,24 +970,59 @@
     // next.
     ".skydemon-connect > * { flex-shrink: 0; }" +
     ".skydemon-connect > * + * { margin-top: 20px; }" +
+    // Its parts in one column, see SkyDemonConnectView.arrange, or, from
+    // WIDE_PX on, two: the cards on the left, the pilot log, the live
+    // card and the block times on the right, the wider. The EFB's app
+    // area is of no fixed size: as narrow as about 530 px, or as wide as
+    // a tablet. No wider than 1400 px, centred, as longer lines read
+    // badly.
+    ".skydemon-connect .sdc-main { width: 100%; max-width: 1400px;" +
+    " margin-left: auto; margin-right: auto; }" +
+    ".skydemon-connect .sdc-col > * + * { margin-top: 20px; }" +
+    ".skydemon-connect .sdc-main.sdc-wide { display: flex;" +
+    " align-items: flex-start; }" +
+    // The left column at least as wide as its widest button, the right
+    // one as the page's one column at about 530 px, see WIDE_PX.
+    ".skydemon-connect .sdc-wide > .sdc-col { flex: 2; min-width: 420px; }" +
+    ".skydemon-connect .sdc-wide > .sdc-side { flex: 3; min-width: 482px;" +
+    " margin-left: 24px; }" +
     // The page's end clear of the EFB's buttons, which lie over the app:
     // an element, as an engine may leave a scrolling box's padding out at
     // its end.
     ".skydemon-connect .sdc-end { height: 92px; }" +
-    ".skydemon-connect .sdc-title { font-size: 34px; }" +
-    ".skydemon-connect .sdc-head { font-size: 28px; margin-top: 8px; }" +
+    ".skydemon-connect .sdc-head { font-size: 28px; }" +
     ".skydemon-connect .sdc-dim { color: #a0a8b8; }" +
+    // A short hint where a part says nothing else, smaller.
+    ".skydemon-connect .sdc-hint { color: #a0a8b8; font-size: 20px; }" +
+    ".skydemon-connect .sdc-name { font-weight: bold; }" +
     ".skydemon-connect .sdc-card { display: flex; align-items: center;" +
     " padding: 16px 20px; border-radius: 10px;" +
     " background: rgba(255, 255, 255, 0.08); }" +
-    // The send card's dot beside its text.
-    ".skydemon-connect .sdc-row { display: flex; align-items: center; }" +
-    ".skydemon-connect .sdc-row > * + * { margin-left: 24px; }" +
-    ".skydemon-connect .sdc-dot { width: 18px; height: 18px; flex: none;" +
-    " border-radius: 50%; background: #808898; }" +
-    ".skydemon-connect .sdc-dot.sent { background: #30c060; }" +
+    // A line to tap, its triangle at its end, which points down while
+    // what the line holds shows below it: drawn by borders, as the EFB's
+    // font may lack one. Taps, not hovers: the EFB is also touched in VR.
+    ".skydemon-connect .sdc-fold { display: flex; align-items: center; }" +
+    ".skydemon-connect .sdc-fold > * + * { margin-left: 16px; }" +
+    ".skydemon-connect .sdc-chevron { flex: none; width: 0; height: 0;" +
+    " border-top: 9px solid transparent; border-bottom: 9px solid transparent;" +
+    " border-left: 12px solid #a0a8b8; }" +
+    ".skydemon-connect .sdc-fold.open .sdc-chevron {" +
+    " border-left: 9px solid transparent; border-right: 9px solid transparent;" +
+    " border-top: 12px solid #a0a8b8; border-bottom: 0; }" +
     ".skydemon-connect .sdc-grow { flex: 1; }" +
-    // Text above, buttons below: in the EFB's window of about 530 px, two
+    // The status line's dots, each before its part, in its text: drawn,
+    // as the EFB's font may lack a check mark.
+    ".skydemon-connect .sdc-mark { display: inline-block; width: 14px;" +
+    " height: 14px; margin-right: 10px; border-radius: 50%;" +
+    " background: #808898; }" +
+    ".skydemon-connect .sdc-mark.ok { background: #30c060; }" +
+    ".skydemon-connect .sdc-mark.warn { background: #ffc040; }" +
+    // The route's line, what it leaves out and its pilot log, one part
+    // of the page.
+    ".skydemon-connect .sdc-box > * + * { margin-top: 12px; }" +
+    // What a line shows below it, see sdc-fold.
+    ".skydemon-connect .sdc-list > * + * { margin-top: 8px; }" +
+    // Text above, buttons below: in a column of about 530 px, two
     // don't fit beside the text, and one, e.g. Load fuel and payload, would
     // leave the text a narrow column of 100 to 130 px. Narrower, two fit
     // side by side there, and wrap in a narrower one.
@@ -721,17 +1033,20 @@
     // wider and the card's padding less as much below.
     ".skydemon-connect .sdc-buttons { display: flex; flex-wrap: wrap;" +
     " margin: 0 -12px -12px 0; }" +
+    // A button too wide for its row wraps its text, never sticking out.
     ".skydemon-connect .sdc-buttons .sdc-button { padding: 10px 20px;" +
-    " margin: 0 12px 12px 0; }" +
+    " margin: 0 12px 12px 0; flex: none; max-width: 100%;" +
+    " box-sizing: border-box; }" +
     ".skydemon-connect .sdc-button { padding: 10px 28px; border-radius: 8px;" +
-    " background: #0078c0; color: white; white-space: nowrap; }" +
+    " background: #0078c0; color: white; }" +
     ".skydemon-connect table { border-collapse: collapse; }" +
     ".skydemon-connect td { padding: 4px 24px 4px 0; }" +
     ".skydemon-connect .sdc-legs td:not(:first-child) { text-align: right; }" +
     // 6 columns, as wide as the page, fixed, their cells of two lines, the
-    // fuel's of three in flight: they fit the EFB's window of about 530
-    // px, which can't scroll sideways. Lines below the first may wrap, and
-    // the points', also within a word, e.g. a long name or a position.
+    // fuel's of three in flight: they fit a column of about 530 px, as
+    // the EFB's window may be, which can't scroll sideways. Lines below
+    // the first may wrap, and the points', also within a word, e.g. a
+    // long name, but for a position.
     ".skydemon-connect .sdc-legs { font-size: 18px; width: 100%;" +
     " table-layout: fixed; }" +
     ".skydemon-connect .sdc-legs td { padding-right: 6px; white-space: nowrap;" +
@@ -752,19 +1067,27 @@
     ".skydemon-connect .sdc-time { width: 12%; }" +
     ".skydemon-connect .sdc-eta { width: 15%; }" +
     ".skydemon-connect .sdc-fuel { width: 18%; }" +
+    // A position on one line, e.g. N5046.1 E00709.8, where the pilot
+    // log has room for it, see LOG_ROOM_PX: in a narrower one, its column
+    // is narrower than the position.
+    ".skydemon-connect .sdc-roomy .sdc-nowrap { white-space: nowrap; }" +
     ".skydemon-connect .sdc-to { font-weight: bold; }" +
     ".skydemon-connect .sdc-pos { font-weight: normal; font-size: 16px; }" +
     ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #6a7282; }" +
     ".skydemon-connect .sdc-low { color: #ff6060; }" +
-    // Below what loading said, in the load card.
+    // Below what loading said, in the fuel and payload's card.
     ".skydemon-connect .sdc-mass { margin-top: 8px; }" +
+    // The fuel and payload's table in the left column of two, about 380
+    // px inside its card, smaller: its amounts and units don't break.
+    ".skydemon-connect .sdc-loads td { padding-right: 12px; }" +
+    ".skydemon-connect .sdc-wide .sdc-loads { font-size: 20px; }" +
     // Below the table of the fuel and payload, in the page's flow.
     ".skydemon-connect .sdc-check { margin-top: 12px; }" +
     ".skydemon-connect .sdc-warn { color: #ffc040; }" +
     // The block times in rows of four, as wide as the page, fixed, at the
-    // legs' size: eight in one row, or the page's size, don't fit the
-    // EFB's window of about 530 px. A name too long wraps.
+    // legs' size: eight in one row, or the page's size, don't fit a
+    // column of about 530 px. A name too long wraps.
     ".skydemon-connect .sdc-times { font-size: 18px; width: 100%;" +
     " table-layout: fixed; }" +
     ".skydemon-connect .sdc-times td { width: 25%; padding-right: 6px; }" +

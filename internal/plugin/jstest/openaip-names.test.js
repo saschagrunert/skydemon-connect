@@ -195,10 +195,16 @@ test("the EFB's log shows openAIP's names in full, credited", async () => {
 
   const html = app.routeHtml({ route: ROUTE, legs }, null);
   assert.ok(
-    html.includes('E<div class="sdc-pos">ECHO (QQTA) · N5000.0 E00706.0</div>'),
+    html.includes(
+      'E<div class="sdc-pos">ECHO (QQTA) · <span class="sdc-nowrap">N5000.0 E00706.0</span></div>',
+    ),
     html,
   );
-  assert.ok(html.includes('VRP02<div class="sdc-pos">N5000.0 E00724.0</div>'));
+  assert.ok(
+    html.includes(
+      'VRP02<div class="sdc-pos"><span class="sdc-nowrap">N5000.0 E00724.0</span></div>',
+    ),
+  );
   assert.ok(
     html.includes("Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0"),
   );
@@ -322,7 +328,9 @@ test("SkyDemon's names of the pilot's user waypoints: their idents, no credit", 
     null,
   );
   assert.ok(
-    html.includes('TEST1<div class="sdc-pos">Test 1 · N5000.0 E00706.0</div>'),
+    html.includes(
+      'TEST1<div class="sdc-pos">Test 1 · <span class="sdc-nowrap">N5000.0 E00706.0</span></div>',
+    ),
     html,
   );
   assert.ok(!html.includes("openAIP") && !html.includes("GeoNames"), html);

@@ -834,15 +834,21 @@ test("the EFB names the points as the G1000, in the log and to the avionics", as
   assert.equal(legs.legs[1].toPos, "");
   const html = app.routeHtml({ route: ROUTE, legs }, null);
   assert.ok(
-    html.includes('VRP01<div class="sdc-pos">N5000.0 E00706.0</div>'),
+    html.includes(
+      'VRP01<div class="sdc-pos"><span class="sdc-nowrap">N5000.0 E00706.0</span></div>',
+    ),
     html,
   );
   assert.ok(
-    html.includes('TWN01<div class="sdc-pos">N5006.0 E00754.0</div>'),
+    html.includes(
+      'TWN01<div class="sdc-pos"><span class="sdc-nowrap">N5006.0 E00754.0</span></div>',
+    ),
     html,
   );
   assert.ok(
-    html.includes('USR01<div class="sdc-pos">N5018.0 E00754.0</div>'),
+    html.includes(
+      'USR01<div class="sdc-pos"><span class="sdc-nowrap">N5018.0 E00754.0</span></div>',
+    ),
     html,
   );
 
