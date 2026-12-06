@@ -328,6 +328,42 @@ func TestDecodeOFPFlightLevel(t *testing.T) {
 	}
 }
 
+// The cruise's true airspeed is general.cruise_tas, as a string or a
+// number; one not above 0, above maxCruiseKt or not a number is none.
+func TestDecodeOFPCruiseTAS(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		tas  string
+		want float64
+	}{
+		{`"118"`, 118},
+		{`448`, 448},
+		{`"2000"`, maxCruiseKt},
+		{`"2001"`, 0},
+		{`"0"`, 0},
+		{`"-120"`, 0},
+		{`"fast"`, 0},
+		{`{}`, 0},
+	} {
+		p, err := decodeOFP(ofpWith(`[]`, testDestination,
+			`{"initial_altitude":"5000","cruise_tas":`+tc.tas+`}`, testATC))
+		if err != nil || p.CruiseKt != tc.want {
+			t.Errorf("%s: %v, %v", tc.tas, p, err)
+		}
+	}
+
+	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	if err != nil || p.CruiseKt != 448 {
+		t.Errorf("fixture: %+v, %v", p, err)
+	}
+
+	p, err = decodeOFP(ofpWith(`[]`, testDestination, testGeneral, testATC))
+	if err != nil || p.CruiseKt != 0 {
+		t.Errorf("none: %+v, %v", p, err)
+	}
+}
+
 // SimBrief's refusals, CONFIRMED as these, are told in plain words; any
 // other in SimBrief's own, on one line. An answer that isn't an OFP is
 // an error too.

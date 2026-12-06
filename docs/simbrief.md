@@ -101,7 +101,17 @@ The route holds:
   stays one the avionics don't get, see below;
 - with that aircraft, SimBrief's fuel and payload as the route's weight
   and balance, which the EFB app's Load then puts into the aircraft, see
-  [Fuel and payload](efb.md#fuel-and-payload).
+  [Fuel and payload](efb.md#fuel-and-payload);
+- with that aircraft, the cruise profile whose true airspeed at the
+  route's level is closest to SimBrief's planned cruise airspeed, of two
+  as close the first. A profile's airspeed is its own between its
+  levels, the lowest's below and the highest's above them, an indicated
+  one made true by 2 % per 1000 ft, as for the EFB app's pilot log. The
+  box, or the EFB app's card, and the log say which, e.g.
+  `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft against SimBrief's 124 kt`.
+  Without SimBrief's airspeed, the route names none: SkyDemonConnect and
+  the EFB app then take the aircraft's first profile, as SkyDemon seems
+  to, and the box says so where the aircraft has more than one.
 
 The fuel and payload go in as follows, each loading point of the
 aircraft in its order, and the box says what went in and what didn't:
@@ -146,9 +156,11 @@ by SimBrief's points to the alternate, the STAR's and SID's left out as
 for the route itself, at SimBrief's cruise altitude to the alternate,
 else the highest of those points, a flight level at or above the
 destination's transition altitude, with the route's rules. With
-SkyDemon's aircraft its weight and balance is the route's payload and
-the fuel SimBrief plans to be left on landing, or without that, the
-tanks as SkyDemon fills them. The box names it, e.g.
+SkyDemon's aircraft its cruise profile is the route's, or, where that
+has no airspeed at the alternate's level, the one closest to SimBrief's
+cruise airspeed there, and its weight and balance is the route's
+payload and the fuel SimBrief plans to be left on landing, or without
+that, the tanks as SkyDemon fills them. The box names it, e.g.
 `The alternate EDDL is its second route, from EDLN.`, or says why it is
 left out, e.g. without a position. Of several alternates, the first is
 taken.
@@ -195,23 +207,24 @@ as made just now.
 
 ### What SkyDemonConnect read of the plan
 
-Some of SimBrief's values, the fuel, the payload, the procedures and the
-alternate, are read as SimBrief's documentation and other tools show
-them, not yet checked against every plan. So that you can compare them
-with SimBrief's own plan, each import writes one line to the log
-(**Open log**), e.g.:
+Some of SimBrief's values, the fuel, the payload, the cruise airspeed,
+the procedures and the alternate, are read as SimBrief's documentation
+and other tools show them, not yet checked against every plan. So that
+you can compare them with SimBrief's own plan, each import writes one
+line to the log (**Open log**), e.g.:
 
 ```text
-simbrief: plan 100002 as read: units lbs; fuel plan_ramp 500, plan_landing 220 (in units); weights pax_count 3, pax_weight 190, cargo 60, payload 630 (in units); initial_altitude 33000 ft, trans_alt 18000 ft; time_generated 1795000000 (2026-11-18 11:06Z); SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF
+simbrief: plan 100002 as read: units lbs; fuel plan_ramp 500, plan_landing 220 (in units); weights pax_count 3, pax_weight 190, cargo 60, payload 630 (in units); initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; time_generated 1795000000 (2026-11-18 11:06Z); SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF
 ```
 
 It names SimBrief's fields as SimBrief's plan has them: the weights'
 units (`kgs` or `lbs`), the block fuel and the fuel on landing, the
-passengers, each one's weight, the cargo and the payload, all in those
-units, the cruise altitude and the departure's transition altitude in
-feet, when SimBrief made the plan, in UTC, the SID with its runway, the
-STAR with the point it is joined at, and the alternate, `-` for what the
-plan doesn't give. It never names your SimBrief user. If a value differs
+passengers, each one's weight, the cargo and the payload, all in
+those units, the cruise altitude and the departure's transition
+altitude in feet, the cruise's true airspeed in knots, when SimBrief
+made the plan, in UTC, the SID with its runway, the STAR with the
+point it is joined at, and the alternate, `-` for what the plan
+doesn't give. It never names your SimBrief user. If a value differs
 from SimBrief's plan, please
 [report it](https://github.com/saschagrunert/skydemon-connect/issues/new/choose)
 with the line.

@@ -29,32 +29,36 @@ const (
 // FlightPlan is p as SkyDemon's .flightplan, for aircraft a, nil for
 // none, with loads as its weight and balance, see Loads, nil for none,
 // from p's first point at its cruise altitude, a flight level or not,
-// each leg at it too, an IFR plan as SkyDemon's IFR+VFR. p's alternate,
-// if any, is a second route after it, from the destination, as SkyDemon
-// saves a plan of several flights, at its own cruise altitude, with
-// altLoads, see AlternateLoads, nil for none; the route server hands out
-// the first at the departure. See flightplan.FormatRoutes for what of it
-// is CONFIRMED to open in SkyDemon.
+// each leg at it too, an IFR plan as SkyDemon's IFR+VFR, with p's cruise
+// profile, if any, see PickCruise. p's alternate, if any, is a second
+// route after it, from the destination, as SkyDemon saves a plan of
+// several flights, at its own cruise altitude, with its own cruise
+// profile and altLoads, see AlternateLoads, nil for none; the route
+// server hands out the first at the departure. See
+// flightplan.FormatRoutes for what of it is CONFIRMED to open in
+// SkyDemon.
 func FlightPlan(p *Plan, a *route.Aircraft, loads, altLoads []route.Load) []byte {
-	main := routeOf(p.Points, p.LevelFt, p.FlightLevel, p.VFR, a, loads)
+	main := routeOf(p.Points, p.LevelFt, p.FlightLevel, p.VFR, a, p.Cruise.Profile, loads)
 	if p.Alternate == nil {
 		return flightplan.FormatRoutes(&main)
 	}
 
 	alt := p.Alternate
-	second := routeOf(alt.Points, alt.LevelFt, alt.FlightLevel, p.VFR, a, altLoads)
+	second := routeOf(alt.Points, alt.LevelFt, alt.FlightLevel, p.VFR, a, alt.Cruise.Profile,
+		altLoads)
 
 	return flightplan.FormatRoutes(&main, &second)
 }
 
 // routeOf is a route of points, from the first at levelFt, a flight
 // level or not, each leg at it too, VFR or not, for aircraft a, nil for
-// none, with loads.
+// none, at its cruise profile, "" for none, with loads.
 func routeOf(
 	points []Point,
 	levelFt int,
 	atFlightLevel, vfr bool,
 	a *route.Aircraft,
+	cruise string,
 	loads []route.Load,
 ) flightplan.Route {
 	r := flightplan.Route{
@@ -62,6 +66,7 @@ func routeOf(
 		LevelFt:          levelFt,
 		FlightLevel:      atFlightLevel,
 		VFR:              vfr,
+		CruiseProfile:    cruise,
 		Loads:            loads,
 		AircraftReferred: a != nil,
 	}

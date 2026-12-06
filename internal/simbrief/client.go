@@ -59,6 +59,11 @@ type Plan struct {
 	// transition altitude.
 	LevelFt     int
 	FlightLevel bool
+	// CruiseKt is the cruise's true airspeed planned, in knots, 0
+	// without; Cruise is the cruise profile of SkyDemon's aircraft
+	// closest to it at LevelFt, see PickCruise, none without.
+	CruiseKt float64
+	Cruise   Cruise
 	// VFR is whether it is planned for VFR, else IFR.
 	VFR bool
 	// Registration is the aircraft's, as SimBrief has it, "" without.
@@ -110,6 +115,9 @@ type Alternate struct {
 	LevelFt     int
 	FlightLevel bool
 	Procedures  Procedures
+	// Cruise is the cruise profile of SkyDemon's aircraft closest to the
+	// plan's CruiseKt at LevelFt, see PickCruise, none without.
+	Cruise Cruise
 }
 
 // Name is the plan's name as the tray tells it, its departure and

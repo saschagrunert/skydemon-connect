@@ -13,6 +13,7 @@
   },
   "general": {
     "initial_altitude": "33000",
+    "cruise_tas": "448",
     "route": "ALPHA2 BRAVO J1 DELTA DELTA3",
     "flight_number": "2"
   },

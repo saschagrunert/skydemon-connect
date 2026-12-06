@@ -93,7 +93,7 @@ func testImport(t *testing.T, user string, latest func() (*simbrief.Plan, error)
 // testSimBriefPlan is a plan from EDDK to EDLN by the Noervenich VOR.
 func testSimBriefPlan() *simbrief.Plan {
 	return &simbrief.Plan{
-		ID: "1", Origin: "EDDK", Destination: "EDLN", LevelFt: 3500, VFR: false,
+		ID: "1", Origin: "EDDK", Destination: "EDLN", LevelFt: 3500, CruiseKt: 115, VFR: false,
 		Registration: "DEXXX", Procedures: simbrief.Procedures{SID: "NVO1A", Runway: "14L"},
 		FuelKg: 100, FuelKnown: true, Passengers: 1, PassengerKg: 80, CargoKg: 10,
 		PayloadKnown: true,
@@ -213,17 +213,22 @@ func TestSimBriefImport(t *testing.T) {
 				`<FuelLoadingPoint Name="Main Fuel Tank" Capacity="77" DefaultValue="74" />`+
 				`<LoadingPoint Name="Pilot" DefaultValue="80" />`+
 				`<LoadingPoint Name="Front Passenger" />`+
-				`<LoadingPoint Name="Baggage" DefaultValue="5" /></LoadingPoints></Aircraft>`), 0o600)
+				`<LoadingPoint Name="Baggage" DefaultValue="5" /></LoadingPoints>`+
+				`<CruiseProfiles><CruiseProfile Name="55 %" AirspeedType="True" Airspeed="108" />`+
+				`<CruiseProfile Name="65 %" AirspeedType="True"><Entry Level="2000" Airspeed="112" />`+
+				`<Entry Level="5000" Airspeed="118" /></CruiseProfile></CruiseProfiles></Aircraft>`), 0o600)
 	}
 
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Its SID named, its fuel and payload loaded, what doesn't fit told.
+	// Its SID named, its fuel and payload loaded, what doesn't fit told,
+	// and the cruise profile closest to SimBrief's airspeed.
 	want := "Saved SimBrief's plan EDDK–EDLN as SimBrief EDDK-EDLN.flightplan in SkyDemon's " +
 		"Routes folder: open it in SkyDemon. SID NVO1A (runway 14L). Fuel: SimBrief's 100 kg as 119 L at 0.84 kg/L, of " +
-		"which 42 L don't fit in the tanks. Payload: SimBrief's 1 passenger of 80 kg, 10 kg of cargo." + servedText
+		"which 42 L don't fit in the tanks. Payload: SimBrief's 1 passenger of 80 kg, 10 kg of cargo. " +
+		"Cruise profile: 65 %, 115 kt at 3,500 ft against SimBrief's 115 kt." + servedText
 
 	text, isErr := s.now(t.Context())
 	if isErr || text != want {
@@ -244,7 +249,7 @@ func TestSimBriefImport(t *testing.T) {
 	}
 
 	if r := plans[0]; len(r.Points) != 3 || r.VFR || r.Aircraft.Type != "DA40" ||
-		r.AircraftFile == "" || !slices.Equal(r.Loads, []route.Load{
+		r.AircraftFile == "" || r.CruiseProfile != "65 %" || !slices.Equal(r.Loads, []route.Load{
 		{Name: "Main Fuel Tank", Fuel: true, Amount: 77},
 		{Name: "Pilot", Amount: 80},
 		{Name: "Front Passenger", Amount: 80},
@@ -254,7 +259,8 @@ func TestSimBriefImport(t *testing.T) {
 	}
 
 	if strings.Contains(out.String(), testSimBriefName) ||
-		!strings.Contains(out.String(), `aircraft "Diamond DA40D" (D-EXXX)`) {
+		!strings.Contains(out.String(), `aircraft "Diamond DA40D" (D-EXXX)`) ||
+		!strings.Contains(out.String(), " Cruise profile: 65 %, 115 kt at 3,500 ft against") {
 		t.Errorf("log %s", out.String())
 	}
 
@@ -268,6 +274,23 @@ func TestSimBriefImport(t *testing.T) {
 	text, isErr = s.now(t.Context())
 	if isErr || text != want {
 		t.Errorf("again: %q, %v", text, isErr)
+	}
+
+	// Of an aircraft without cruise profiles, none is told.
+	err = os.WriteFile(filepath.Join(aircraft, "Diamond DA40D (D-EXXX).aircraft"),
+		[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" FuelType="MoDiesel">`+
+			`<LoadingPoints><FuelLoadingPoint Name="Main Fuel Tank" Capacity="150" />`+
+			`<LoadingPoint Name="Pilot" DefaultValue="80" /><LoadingPoint Name="Front Passenger" />`+
+			`<LoadingPoint Name="Baggage" /></LoadingPoints></Aircraft>`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text, isErr = s.now(t.Context())
+	if want := "SID NVO1A (runway 14L). Fuel: SimBrief's 100 kg as 119 L at 0.84 kg/L. " +
+		"Payload: SimBrief's 1 passenger of 80 kg, 10 kg of cargo."; isErr ||
+		!strings.HasSuffix(text, want+servedText) {
+		t.Errorf("no cruise profiles: %q, want %q", text, want)
 	}
 }
 
@@ -824,8 +847,8 @@ func TestSimBriefImportCheck(t *testing.T) {
 }
 
 // The alternate is told: its route from the destination, its procedures,
-// and with SkyDemon's aircraft its fuel, left on landing; one left out
-// says why.
+// and with SkyDemon's aircraft its cruise profile and fuel, left on
+// landing; one left out says why.
 func TestAlternateText(t *testing.T) {
 	t.Parallel()
 
@@ -862,6 +885,29 @@ func TestAlternateText(t *testing.T) {
 			true,
 			" The alternate EDDL is its second route, from EDLN. The alternate's fuel: " +
 				"SimBrief's 61.3 kg left on landing.",
+		},
+		{
+			"cruise profile",
+			simbrief.Plan{
+				Destination: "EDLN", Alternate: &simbrief.Alternate{
+					Ident:  "EDDL",
+					Cruise: simbrief.Cruise{Profile: "65 %", Kt: 112.4, LevelFt: 2000},
+				},
+			},
+			true,
+			" The alternate EDDL is its second route, from EDLN. The alternate's cruise " +
+				"profile: 65 %, 112 kt at 2,000 ft. The alternate's tanks are as SkyDemon fills " +
+				"them: SimBrief's plan gives no landing fuel.",
+		},
+		{
+			"cruise profile, no aircraft",
+			simbrief.Plan{
+				Destination: "EDLN", Alternate: &simbrief.Alternate{
+					Ident: "EDDL", Cruise: simbrief.Cruise{Profile: "65 %", Kt: 112, LevelFt: 2000},
+				},
+			},
+			false,
+			" The alternate EDDL is its second route, from EDLN.",
 		},
 		{
 			"no landing fuel",
@@ -922,7 +968,10 @@ func TestSimBriefImportAlternate(t *testing.T) {
 	plans, _, err := flightplan.ParseRoutes(f, nil)
 	_ = f.Close()
 
-	if err != nil || len(plans) != 2 || plans[1].LevelFt != 3000 || len(plans[1].Points) != 2 {
+	// Without SkyDemon's aircraft, no cruise profile, as SkyDemon's first.
+	if err != nil || len(plans) != 2 || plans[1].LevelFt != 3000 || len(plans[1].Points) != 2 ||
+		plans[0].CruiseProfile != "" || plans[1].CruiseProfile != "" ||
+		strings.Contains(text, "ruise profile") {
 		t.Errorf("routes %+v, %v", plans, err)
 	}
 
@@ -936,7 +985,9 @@ func TestSimBriefImportAlternate(t *testing.T) {
 			[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" FuelType="MoDiesel" `+
 				`FuelMeasurementType="Volume"><LoadingPoints>`+
 				`<FuelLoadingPoint Name="Main Fuel Tank" Capacity="150" DefaultValue="74" />`+
-				`<LoadingPoint Name="Pilot" DefaultValue="80" /></LoadingPoints></Aircraft>`), 0o600)
+				`<LoadingPoint Name="Pilot" DefaultValue="80" /></LoadingPoints>`+
+				`<CruiseProfiles><CruiseProfile Name="Cruise" AirspeedType="Indicated" `+
+				`Airspeed="110" /></CruiseProfiles></Aircraft>`), 0o600)
 	}
 
 	if err != nil {
@@ -953,9 +1004,11 @@ func TestSimBriefImportAlternate(t *testing.T) {
 		return p, err
 	}
 
+	// Its cruise profile at its own level: 110 KIAS at 3000 ft are 117
+	// KTAS.
 	text, isErr = s.now(t.Context())
-	if isErr || !strings.HasSuffix(text, " The alternate's fuel: SimBrief's 42 kg left on landing."+
-		servedText) {
+	if isErr || !strings.HasSuffix(text, " The alternate's cruise profile: Cruise, 117 kt at "+
+		"3,000 ft. The alternate's fuel: SimBrief's 42 kg left on landing."+servedText) {
 		t.Fatalf("with the aircraft: %q", text)
 	}
 
@@ -968,7 +1021,8 @@ func TestSimBriefImportAlternate(t *testing.T) {
 	_ = f.Close()
 
 	if err != nil || len(plans) != 2 || plans[0].Loads[0].Amount != 119.05 ||
-		plans[1].Loads[0].Amount != 50 {
+		plans[1].Loads[0].Amount != 50 || plans[0].CruiseProfile != "Cruise" ||
+		plans[1].CruiseProfile != "Cruise" {
 		t.Errorf("with the aircraft: %+v, %v", plans, err)
 	}
 

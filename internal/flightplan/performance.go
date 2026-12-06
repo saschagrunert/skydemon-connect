@@ -7,11 +7,59 @@ import "github.com/saschagrunert/skydemon-connect/internal/route"
 // below it, the highest one's above. ok is false without entries, which
 // must be by level, as ParseRoutes gives them.
 func (p *Performance) CruiseAt(levelFt int) (route.CruiseEntry, bool) {
-	if p == nil || len(p.Entries) == 0 {
+	if p == nil {
 		return route.CruiseEntry{}, false
 	}
 
-	entries := p.Entries
+	return cruiseAt(p.Entries, levelFt)
+}
+
+// CruiseAt is the profile's airspeed and burn at a level, as
+// Performance.CruiseAt works it out.
+func (c *CruiseProfile) CruiseAt(levelFt int) (route.CruiseEntry, bool) {
+	return cruiseAt(c.Entries, levelFt)
+}
+
+// TrueAirspeedAt is the cruise profile's true airspeed at a level, in
+// knots, as CruiseProfile.TrueAirspeedAt works it out; ok is false
+// without the route's aircraft or an airspeed.
+func (p *Performance) TrueAirspeedAt(levelFt int) (float64, bool) {
+	if p == nil {
+		return 0, false
+	}
+
+	c := CruiseProfile{Name: p.Cruise, TrueAirspeed: p.TrueAirspeed, Entries: p.Entries}
+
+	return c.TrueAirspeedAt(levelFt)
+}
+
+// tasPerFoot is how much a true airspeed grows over the indicated one per
+// foot of altitude: the usual 2 % per 1000 ft, for VATSIM's form and the
+// SimBrief import, as the EFB app's pilot log has it, see TAS_PER_FOOT.
+const tasPerFoot = 0.02 / 1000
+
+// TrueAirspeedAt is the profile's true airspeed at a level, in knots, see
+// CruiseAt, an indicated one made true by the usual 2 % per 1000 ft; ok
+// is false without one, e.g. of an airspeed of 0.
+func (c *CruiseProfile) TrueAirspeedAt(levelFt int) (float64, bool) {
+	entry, ok := c.CruiseAt(levelFt)
+	if !ok || entry.Kt <= 0 {
+		return 0, false
+	}
+
+	if c.TrueAirspeed {
+		return entry.Kt, true
+	}
+
+	return entry.Kt * (1 + tasPerFoot*float64(max(levelFt, 0))), true
+}
+
+// cruiseAt is the airspeed and burn of entries, by level, at a level, see
+// Performance.CruiseAt.
+func cruiseAt(entries []route.CruiseEntry, levelFt int) (route.CruiseEntry, bool) {
+	if len(entries) == 0 {
+		return route.CruiseEntry{}, false
+	}
 
 	if levelFt <= entries[0].LevelFt {
 		return entries[0], true

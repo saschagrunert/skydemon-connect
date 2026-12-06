@@ -434,9 +434,10 @@ func fetchFailedText(err error) string {
 }
 
 // save writes plan into SkyDemon's routes folder dir, for its aircraft in
-// SkyDemon, with its fuel and payload, and its alternate, and returns
-// what to tell: the plan and the file, the SID and STAR left out, how the
-// fuel and payload went in, and the alternate.
+// SkyDemon, with its fuel and payload and the cruise profile closest to
+// SimBrief's, and its alternate, and returns what to tell: the plan and
+// the file, the SID and STAR left out, how the fuel and payload went in,
+// the cruise profile, and the alternate.
 func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 	aircraftDir := flightplan.AircraftFolder(dir)
 
@@ -459,6 +460,10 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 		var told []string
 
 		loads, told = simbrief.Loads(plan, &a)
+		if cruise := simbrief.PickCruise(plan, &a); cruise != "" {
+			told = append(told, cruise)
+		}
+
 		ref, notes = &a.Aircraft, " "+strings.Join(told, " ")
 
 		if plan.Alternate != nil {
@@ -633,7 +638,8 @@ func orZZZZ(code string) string {
 }
 
 // alternateText is what to tell of plan's alternate, its second route,
-// with its fuel, of SkyDemon's aircraft found or not: "" without one.
+// with its cruise profile and fuel, of SkyDemon's aircraft found or not:
+// "" without one.
 func alternateText(plan *simbrief.Plan, found bool) string {
 	alt := plan.Alternate
 	if alt == nil {
@@ -652,6 +658,10 @@ func alternateText(plan *simbrief.Plan, found bool) string {
 	}
 
 	text += "."
+
+	if c := alt.Cruise.String(); found && c != "" {
+		text += " The alternate's cruise profile: " + c + "."
+	}
 
 	switch {
 	case !found:

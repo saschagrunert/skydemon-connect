@@ -122,9 +122,9 @@ func TestFormatRoundTrip(t *testing.T) {
 
 // Several routes are written as SkyDemon saves a plan of several
 // flights: the first as the PrimaryRoute, with the aircraft's reference,
-// each after it as a Route, with its own level, rules and weight and
-// balance; a route without points is left out. ParseRoutes reads them
-// back in their order.
+// each after it as a Route, with its own level, rules, cruise profile, if
+// any, and weight and balance; a route without points is left out.
+// ParseRoutes reads them back in their order.
 func TestFormatRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -134,6 +134,7 @@ func TestFormatRoutes(t *testing.T) {
 		Registration: "D-EXXX",
 	}, true
 	first.Loads = []route.Load{{Name: "Main", Fuel: true, Amount: 120}, {Name: "Pilot", Amount: 80}}
+	first.CruiseProfile = "75 % (25/2500)"
 
 	second := flightplan.Route{
 		Points: []flightplan.Point{
@@ -161,13 +162,15 @@ func TestFormatRoutes(t *testing.T) {
 	}
 
 	if r := routes[0]; r.LevelFt != 3500 || r.VFR || len(r.Points) != 4 ||
-		r.Loads[0].Amount != 120 || r.Aircraft.Type != "DA40" {
+		r.Loads[0].Amount != 120 || r.Aircraft.Type != "DA40" ||
+		r.CruiseProfile != "75 % (25/2500)" ||
+		!strings.Contains(text, `Level="3500" CruiseProfile="75 % (25/2500)" Rules="Mixed"`) {
 		t.Errorf("first %+v", r)
 	}
 
 	if r := routes[1]; r.Number != 2 || r.LevelFt != 5500 || !r.FlightLevel || !r.VFR ||
 		len(r.Points) != 2 || r.Loads[0].Amount != 60 || r.Aircraft.Registration != "D-EXXX" ||
-		!strings.Contains(text, `Level="FL55" Rules="Vfr" PlannedFuel="60.000000">`) {
+		r.CruiseProfile != "" || !strings.Contains(text, `Level="FL55" Rules="Vfr" PlannedFuel="60.000000">`) {
 		t.Errorf("second %+v", r)
 	}
 
@@ -182,21 +185,22 @@ func TestFormatRoutes(t *testing.T) {
 	}
 }
 
-// The aircraft's name and registration, and the points' types, are
-// escaped.
+// The aircraft's name and registration, the cruise profile and the
+// points' types are escaped.
 func TestFormatEscapes(t *testing.T) {
 	t.Parallel()
 
-	in := testRoute()
-	in.Aircraft = route.Aircraft{Name: `A "B" & <C>`, Registration: "D-E"}
-	in.AircraftReferred = true
-	in.Points[1].Type = `<x y="1">`
+	escaped := testRoute()
+	escaped.Aircraft = route.Aircraft{Name: `A "B" & <C>`, Registration: "D-E"}
+	escaped.AircraftReferred = true
+	escaped.CruiseProfile = `"Eco" & <75 %>`
+	escaped.Points[1].Type = `<x y="1">`
 
-	b := flightplan.Format(&in)
+	b := flightplan.Format(&escaped)
 
 	r, err := parsePlan(bytes.NewReader(b))
 	if err != nil || r.Aircraft.Name != `A "B" & <C>` || r.Aircraft.Registration != "D-E" ||
-		r.Points[1].Type != `<x y="1">` {
+		r.CruiseProfile != `"Eco" & <75 %>` || r.Points[1].Type != `<x y="1">` {
 		t.Errorf("%+v, %v\n%s", r.Aircraft, err, b)
 	}
 }

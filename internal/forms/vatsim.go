@@ -44,11 +44,8 @@ const (
 	roundTo  = 5 * time.Minute
 	// Wake turbulence categories by the maximum take-off mass, as ICAO
 	// sets them: L up to 7000 kg, H from 136000 kg.
-	lightMaxKg = 7000
-	heavyMinKg = 136000
-	// tasPerFoot is how much a true airspeed grows over the indicated one
-	// per foot of altitude: the usual 2 % per 1000 ft.
-	tasPerFoot   = 0.02 / 1000
+	lightMaxKg   = 7000
+	heavyMinKg   = 136000
 	feetPerLevel = 100
 	minutesPerH  = 60
 	// secondsPerDeg are the seconds of arc in a degree.
@@ -601,20 +598,9 @@ func angle(v float64, degWidth, perDeg int, pos, neg string) string {
 // 0 without the profile. An indicated one is made true by the usual 2 %
 // per 1000 ft.
 func tas(perf *flightplan.Performance, levelFt int) int {
-	return int(math.Round(tasAt(perf, levelFt)))
-}
+	kt, _ := perf.TrueAirspeedAt(levelFt)
 
-func tasAt(perf *flightplan.Performance, levelFt int) float64 {
-	c, ok := perf.CruiseAt(levelFt)
-	if !ok || c.Kt <= 0 {
-		return 0
-	}
-
-	if perf.TrueAirspeed {
-		return c.Kt
-	}
-
-	return c.Kt * (1 + tasPerFoot*float64(max(levelFt, 0)))
+	return int(math.Round(kt))
 }
 
 // eet is the time the legs take in still air, each at the profile's true
@@ -633,8 +619,8 @@ func eet(r *flightplan.Route) time.Duration {
 
 		legNM := position.DistanceM(from.Lat, from.Lon, next.Lat, next.Lon) / position.MetersPerNM
 
-		kt := tasAt(r.Performance, level)
-		if kt <= 0 {
+		kt, ok := r.Performance.TrueAirspeedAt(level)
+		if !ok {
 			return 0
 		}
 

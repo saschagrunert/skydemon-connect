@@ -33,7 +33,10 @@ const declaration = `<?xml version="1.0" encoding="utf-8"?>` + "\n"
 // CONFIRMED as SkyDemon writes them, see testdata: a flight level as
 // Level="FL55", and a leg at the route's level as Level="MSL", which
 // moves with the route's in SkyDemon; not yet tried in SkyDemon as
-// written here.
+// written here. CONFIRMED as SkyDemon writes it, see testdata: the
+// cruise profile by its name, CruiseProfile="55 %", after the Level of
+// the PrimaryRoute; UNCONFIRMED of a Route after it, as only a fixture
+// edited by hand has it; neither yet tried in SkyDemon as written here.
 const (
 	courseType  = "GreatCircle"
 	levelChange = "B"
@@ -45,7 +48,8 @@ const (
 // Format is r as SkyDemon's .flightplan, as SkyDemon writes one: from
 // r's first point at r's level, each leg at its point's level, IFR+VFR
 // or VFR, with a reference to r's aircraft if r only refers to it,
-// AircraftReferred, and r's Loads as its weight and balance, if any:
+// AircraftReferred, r's CruiseProfile, if any, and r's Loads as its
+// weight and balance, if any:
 //
 //	<PrimaryRoute CourseType="GreatCircle" Start="N505157.30 E0070833.90" StartType="Aerodrome"
 //	    Level="FL75" Rules="Mixed">
@@ -109,7 +113,8 @@ func writeRoute(b *bytes.Buffer, element string, r *Route) {
 	start := r.Points[0]
 	b.WriteString(`  <` + element + ` CourseType="` + courseType + `" Start="` +
 		Position(start.Lat, start.Lon) + `" StartType="` + attr(start.Type) + `" Level="` +
-		levelAttr(r.LevelFt, r.FlightLevel) + `" Rules="` + rules + `"` +
+		levelAttr(r.LevelFt, r.FlightLevel) + `"` + cruiseProfile(r.CruiseProfile) +
+		` Rules="` + rules + `"` +
 		plannedFuel(r.Loads) + ">\n")
 
 	for _, pt := range r.Points[1:] {
@@ -125,6 +130,17 @@ func writeRoute(b *bytes.Buffer, element string, r *Route) {
 
 	writeLoads(b, r.Loads)
 	b.WriteString("    <ReferencedAirfields />\n  </" + element + ">\n")
+}
+
+// cruiseProfile is the CruiseProfile attribute of a route of the profile,
+// with its space before: "" without, ParseRoutes then taking the
+// aircraft's first, as SkyDemon does too, UNCONFIRMED.
+func cruiseProfile(name string) string {
+	if name == "" {
+		return ""
+	}
+
+	return ` CruiseProfile="` + attr(name) + `"`
 }
 
 // plannedFuel is the PlannedFuel attribute of a route of loads, with its
