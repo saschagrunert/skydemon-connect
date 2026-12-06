@@ -17,6 +17,20 @@ type logOnce struct {
 	asked map[string]bool
 	// otherPlugin is whether another plugin was logged.
 	otherPlugin bool
+	// efbSetup is what the EFB's cockpit set-up does, efbWidth its page's
+	// width, pluginSetup what the route plugin's cockpit set-up does and
+	// pluginDone what it did, as last logged: see changed.
+	efbSetup    toldLog
+	efbWidth    toldLog
+	pluginSetup toldLog
+	pluginDone  toldLog
+}
+
+// toldLog is what a plugin told of itself as last logged, "" after a
+// request without, and how often it was logged.
+type toldLog struct {
+	last  string
+	count int
 }
 
 func newLogOnce() logOnce {
@@ -79,4 +93,28 @@ func (o *logOnce) otherPluginFirst() bool {
 	o.otherPlugin = true
 
 	return first
+}
+
+// changed reports whether a plugin tells value, of what told keeps, for
+// the first time since it told another, of the first maxLogged, and notes
+// it: "" is never logged, but logs the same value again after it, e.g.
+// in the next flight.
+func (o *logOnce) changed(told *toldLog, value string, maxLogged int) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	if value == "" {
+		told.last = ""
+
+		return false
+	}
+
+	if value == told.last || told.count >= maxLogged {
+		return false
+	}
+
+	told.last = value
+	told.count++
+
+	return true
 }

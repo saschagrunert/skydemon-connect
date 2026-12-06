@@ -357,7 +357,19 @@
       };
       return trying
         .then((told) => {
-          if (told && this.route && this.route.id === told.route.id) {
+          if (!told || this.flight !== flight) {
+            return;
+          }
+          // Its route's fuel and payload are those to load again from,
+          // see resync.
+          this.resyncFor = told.route.id;
+          if (told.parts.some(([name]) => name === "FUEL/PAYLOAD")) {
+            this.loader.putIn = {
+              key: loadsKey(told.route),
+              held: loadsHeld(),
+            };
+          }
+          if (this.route && this.route.id === told.route.id) {
             this.showSetup(
               setupText(told.parts, told.failed, zuluNow()),
               told.lines,
@@ -369,8 +381,83 @@
           console.error(
             "[SkyDemonConnect] cockpit not set up: " + errorText(e),
           );
+          if (this.flight === flight) {
+            this.setup.state = "Cockpit not set up: " + errorText(e);
+            this.setup.done = false;
+          }
         })
         .then(done);
+    }
+
+    /**
+     * Loads route's fuel and payload by itself as it comes, the newest,
+     * saved again in SkyDemon with others than those loaded in this
+     * flight, by the cockpit set-up, Load or a load again before, see
+     * Loader.putIn, or after a set-up that didn't load them: only on the
+     * ground at the route's start before the aircraft has flown, the
+     * set-up on, the engines off and the parking brake set, and while the
+     * aircraft holds what was put in, else what it held at the flight's
+     * first poll, see loadsPlan, so that the pilot's own stay. Once a
+     * route; not while the set-up is about to, waits or runs, see
+     * setupPending, nor while a load runs, nor before the set-up has run
+     * in this flight, which loads them itself then, nor once it ran for
+     * this route. Why not, the line of the fuel and payload says, see
+     * notLoadedText, and what it did goes to the log, see loadReport.
+     * @param {ServerRoute} route
+     */
+    resync(route) {
+      const put = this.loader.putIn;
+      const s = this.setup;
+      if (
+        route.id === this.resyncFor ||
+        !(put || s.over) ||
+        this.loader.loading ||
+        this.setupPending(route) ||
+        (route.loads || []).length === 0 ||
+        (put && put.key === loadsKey(route))
+      ) {
+        return;
+      }
+      this.resyncFor = route.id;
+      this.resyncWhy = "";
+      let why = "";
+      /** @type {string[]} */
+      const skipped = [];
+      /** @type {ReturnType<typeof loadPlan> | null} */
+      let plan = null;
+      const before = put ? put.held : s.loads;
+      if (!this.setupSwitch.on.get()) {
+        why = "the cockpit set-up is off";
+      } else if (this.seen.flew || !atStart(route)) {
+        why = "not at the route's start before a flight";
+      } else if (before) {
+        plan = loadsPlan(
+          { route, departure: null, fixes: [] },
+          loadsHeld(),
+          before,
+          skipped,
+        );
+        why = skipped
+          .filter((l) => l.startsWith("Fuel and payload not loaded: "))
+          .map((l) => l.slice("Fuel and payload not loaded: ".length))
+          .join("; ");
+      }
+      if (!plan) {
+        if (why) {
+          this.resyncWhy =
+            "SkyDemon's fuel and payload changed: not loaded again, " + why;
+          this.loadReport = this.resyncWhy;
+          console.log("[SkyDemonConnect] " + this.resyncWhy);
+        }
+        return;
+      }
+      const flight = this.flight;
+      this.loader.loadAgain(route, plan, flight).then((text) => {
+        if (text && this.flight === flight) {
+          this.loadReport = text;
+          this.refreshPage();
+        }
+      });
     }
 
     /**

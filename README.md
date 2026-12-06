@@ -22,8 +22,8 @@ brings:
   [sets up the cockpit](docs/efb.md#cockpit-set-up-at-the-routes-start),
   once a flight: the fuel and payload, the radios to the departure's
   ATIS and Delivery and the route's VORs and NDB, the heading bug and
-  course to the first leg's, and the autopilot's altitude, with one
-  switch in the EFB app.
+  course to the first leg's, the altimeter to QNH, and the autopilot's
+  altitude, with one switch in the EFB app.
 - [**A pilot log in the EFB:**](docs/efb.md#the-efb-app) the route
   with live times and block times in flight, one status line of what was
   sent and set up by itself, and planning first before the flight. It

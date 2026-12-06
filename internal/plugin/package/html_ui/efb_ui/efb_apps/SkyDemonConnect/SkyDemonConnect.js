@@ -139,6 +139,17 @@
   // taxies out: the cockpit set-up sets nothing then, and the EFB app
   // checks the fuel and payload, see checkTaxi.
   const TAXI_OUT_KT = 5;
+  // What a cockpit set-up did goes to SkyDemonConnect, the route plugin's
+  // for the EFB app's page, the EFB app's own for the log, in at most
+  // this many characters, UTF-16 code units, see setupDoneText: each of
+  // 3 bytes at most in UTF-8, within what SkyDemonConnect takes,
+  // routeserver's MaxSetupDone, as contract_internal_test.go checks.
+  const SETUP_DONE_MAX = 1000;
+  // Waiting for the avionics' power this long, the cockpit set-up logs
+  // what the aircraft's power signals say, see powerSignals: an aircraft
+  // of its own electrical system may not tell its avionics' power by
+  // MSFS's.
+  const SETUP_SIGNALS_MS = 30000;
   // The frequencies the radios tune, in MHz, the ADF's in kHz: the
   // cockpit set-up tunes no other. One read back this close to what was
   // set was taken: the sim may keep a frequency of 8.33 kHz spacing as
@@ -151,6 +162,10 @@
   const ADF_MAX_KHZ = 1750;
   const FREQ_TOLERANCE_MHZ = 0.004;
   const ADF_TOLERANCE_KHZ = 0.25;
+  // An altimeter read back this close to the sim's sea-level pressure, in
+  // hPa, took QNH: see qnhSteps.
+  const QNH_TOLERANCE_HPA = 0.5;
+  const INHG_PER_HPA = 0.02953;
   // The MFD shows the cockpit set-up's summary in a line of 75 characters
   // at most, after "SkyDemonConnect: ".
   const SETUP_SUMMARY_MAX = 58;
@@ -295,18 +310,36 @@
   // the page's parts change places only after it, see
   // SkyDemonConnectView.arrange.
   const PRESS_MS = 1000;
+  // The page's text is FONT_PX in a window of about 530 px, as narrow as
+  // the EFB's may be, and larger in a wider one, a px for every
+  // PX_PER_FONT_PX of its width, up to FONT_MAX_PX: as large as the EFB's
+  // own text on its tablet, whose app area is about 935 px wide, in
+  // portrait, see SkyDemonConnectView.measure. The rest of STYLE's text
+  // is in em of it.
+  const FONT_PX = 24;
+  const FONT_MAX_PX = 28;
+  const PX_PER_FONT_PX = 33;
   // From this width of the app's area on, in px, the page has two
-  // columns, see SkyDemonConnectView.arrange: the left one 420 px at
-  // least, for its widest button, the right one 482 px, as the one
-  // column of a window of about 530 px, with the margins between and
-  // around them, see STYLE. It is looked at again at most every
-  // MEASURE_MS while shown, as the EFB's window may be resized.
-  const WIDE_PX = 980;
-  // From this width of the pilot log on, in px, a point's position stays
-  // on one line: its column is 28 % of the log, see STYLE, with some room
-  // for a wider font than the one it was measured with.
+  // columns, see SkyDemonConnectView.arrange: the left one 17.5 em at
+  // least, for its widest button, the right one 20 em, as the one column
+  // of a window of about 530 px, with the margins between and around
+  // them, see STYLE, at FONT_MAX_PX, which the text is from about 910 px
+  // on. The tablet's portrait area has one. It is looked at again at
+  // most every MEASURE_MS while shown, as the EFB's window may be
+  // resized, and as the window or the EFB's panel says it was.
+  const WIDE_PX = 1140;
+  // From this width of the pilot log on, in px, at FONT_PX, and as much
+  // wider as the text is larger, a point's position stays on one line:
+  // its column is 28 % of the log, see STYLE, with some room for a wider
+  // font than the one it was measured with.
   const LOG_ROOM_PX = 560;
   const MEASURE_MS = 1000;
+  // What the width of the app's page is measured by, in this order, the
+  // first that has one, see SkyDemonConnectView.areaWidth: its area, the
+  // box the EFB puts it in, the EFB's panel, as the EFB API's PanelSize
+  // tells it, or the EFB's window; for SkyDemonConnect's log, which
+  // takes these, as contract_internal_test.go checks.
+  const WIDTH_SOURCES = ["area", "container", "panel", "window"];
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
   // Taxiing starts above this ground speed, the aircraft stands below it,
@@ -528,13 +561,15 @@
 
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
-   * gives it, with its body, as text: { route, reason, setup, setupDone },
+   * gives it, with its body, as text: { route, reason, setup, setupDone,
+   * setupState },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
    * from an older one; setupDone, for the EFB app, what the route
    * plugin's set-up did, also with a 404, "" for nothing, see
-   * CockpitSetup. A route that
+   * CockpitSetup, and setupState what it does meanwhile, e.g. that it
+   * waits for the avionics' power, "" for nothing. A route that
    * can't be read throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
@@ -554,28 +589,33 @@
         route,
         reason: "",
         setup: route.cockpitSetup !== false,
-        setupDone:
-          typeof route.cockpitSetupDone === "string"
-            ? route.cockpitSetupDone
-            : "",
+        setupDone: textOf(route.cockpitSetupDone),
+        setupState: textOf(route.cockpitSetupState),
       };
     }
     let reason = "";
     let setup = true;
     let setupDone = "";
+    let setupState = "";
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
         reason = why.reason;
       }
       setup = !why || why.cockpitSetup !== false;
-      if (why && typeof why.cockpitSetupDone === "string") {
-        setupDone = why.cockpitSetupDone;
+      if (why) {
+        setupDone = textOf(why.cockpitSetupDone);
+        setupState = textOf(why.cockpitSetupState);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
     }
-    return { route: null, reason, setup, setupDone };
+    return { route: null, reason, setup, setupDone, setupState };
+  }
+
+  /** v if a string, else "". */
+  function textOf(v) {
+    return typeof v === "string" ? v : "";
   }
 
   /**
@@ -2163,17 +2203,54 @@
       : null;
   }
 
+  // The SimVars that tell the avionics' power, see avionicsPowered, with
+  // their units, and the general panel's circuit, which only powerSignals
+  // tells: it has power with the battery, before the avionics do.
+  const POWER_SIGNALS = [
+    ["ELECTRICAL AVIONICS BUS VOLTAGE", "volts"],
+    ["CIRCUIT AVIONICS ON", "bool"],
+    ["ELECTRICAL MAIN BUS VOLTAGE", "volts"],
+    ["AVIONICS MASTER SWITCH:1", "bool"],
+    ["CIRCUIT GENERAL PANEL ON", "bool"],
+  ];
+
+  // What counts as the avionics' power, see avionicsPowered, for the log.
+  const POWER_RULE =
+    "powered from the avionics bus at " +
+    AP_POWER_V +
+    " V, the avionics circuit on, or the main bus at " +
+    AP_POWER_V +
+    " V with the avionics master switch on";
+
   /**
    * Whether the avionics, and with them the autopilot and the radios,
    * have power: by their bus's voltage, or the avionics circuit,
-   * whichever the aircraft's electrical system has. Without, they may
-   * drop the key events.
+   * whichever the aircraft's electrical system has, else by the main
+   * bus's voltage with the avionics master switch on, for an aircraft
+   * whose own electrical system fills neither. Without, they may drop
+   * the key events.
    */
   function avionicsPowered() {
+    const get = (name, unit) => SimVar.GetSimVarValue(name, unit);
     return (
-      SimVar.GetSimVarValue("ELECTRICAL AVIONICS BUS VOLTAGE", "volts") >=
-        AP_POWER_V || !!SimVar.GetSimVarValue("CIRCUIT AVIONICS ON", "bool")
+      get("ELECTRICAL AVIONICS BUS VOLTAGE", "volts") >= AP_POWER_V ||
+      !!get("CIRCUIT AVIONICS ON", "bool") ||
+      (get("ELECTRICAL MAIN BUS VOLTAGE", "volts") >= AP_POWER_V &&
+        !!get("AVIONICS MASTER SWITCH:1", "bool"))
     );
+  }
+
+  /**
+   * What the SimVars of POWER_SIGNALS say, as text for the log, e.g.
+   * "ELECTRICAL AVIONICS BUS VOLTAGE 0 V, CIRCUIT AVIONICS ON 0, …":
+   * what an aircraft whose avionics never count as powered fills.
+   */
+  function powerSignals() {
+    return POWER_SIGNALS.map(([name, unit]) => {
+      const v = Number(SimVar.GetSimVarValue(name, unit));
+      const shown = Number.isFinite(v) ? String(Math.round(v * 10) / 10) : "?";
+      return name + " " + shown + (unit === "volts" ? " V" : "");
+    }).join(", ");
   }
 
   /** deg as a heading from 0 up to 360. */
@@ -2405,6 +2482,11 @@
       unit: "KHz",
       tolerance: ADF_TOLERANCE_KHZ,
     },
+    qnh: {
+      name: "KOHLSMAN SETTING MB:1",
+      unit: "millibars",
+      tolerance: QNH_TOLERANCE_HPA,
+    },
   };
 
   /** The value of SETUP_VARS' key in the sim now. */
@@ -2452,12 +2534,31 @@
    */
 
   /**
+   * What the cockpit set-up told, as one text for SkyDemonConnect: the
+   * route plugin's, to hand on to the EFB app, the EFB app's own, for the
+   * log: its summary, if any, and its lines, a line each, whole lines up
+   * to SETUP_DONE_MAX characters.
+   * @param {SetupTold} told
+   */
+  function setupDoneText(told) {
+    let text = told.summary || "Cockpit set-up";
+    for (const line of told.lines) {
+      if (text.length + 1 + line.length > SETUP_DONE_MAX) {
+        break;
+      }
+      text += "\n" + line;
+    }
+    return text;
+  }
+
+  /**
    * Sets up the cockpit for a route at its start, as the route plugin
    * loads it by itself there, or the EFB app sends it so: the fuel and
    * payload, the COM radios to the departure's ATIS and Delivery or
    * Ground, the NAV and ADF radios' standby to the route's first VORs and
    * NDB, the heading bug and the course selectors to the first leg's
-   * course, and the autopilot's altitude to its level. Once a flight, so
+   * course, the altimeter to QNH, and the autopilot's altitude to its
+   * level. Once a flight, so
    * that what the pilot sets after it stays, e.g. a clearance, also with
    * a route saved anew; only on the ground at the start, before the
    * aircraft has flown, and while on: the switch on the EFB app's page,
@@ -2470,9 +2571,14 @@
   class CockpitSetup {
     constructor() {
       // on: the switch, as SkyDemonConnect's last answer had it. The
-      // rest is the flight's, see reset.
+      // rest is the flight's, see reset, set here too for their types.
       this.on = true;
       this.polls = 0;
+      this.waitedAt = 0;
+      this.signals = "";
+      this.state = "";
+      this.done = false;
+      this.why = "";
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.stableTimer = null;
       /** @type {SetupFor | null} */
@@ -2481,13 +2587,18 @@
     }
 
     /**
-     * Forgets the route waiting for the avionics' power, if it is
-     * route's, or any with none.
+     * Forgets the route waiting, for the avionics' power or another
+     * reason, if it is route's, or any with none, and what it waited for,
+     * see state and why, but what was set up.
      * @param {ServerRoute} [route]
      */
     forget(route) {
       if (this.waiting && (!route || this.waiting.route.id === route.id)) {
         this.waiting = null;
+        this.why = "";
+        if (!this.done) {
+          this.state = "";
+        }
       }
     }
 
@@ -2501,7 +2612,15 @@
       // flight's polls; stableTimer is the timer that takes before once
       // the avionics' power lasted, null without. waiting: the route to
       // set up for once the avionics have power, null without; told: a
-      // wait for power was logged in this flight.
+      // wait for power was logged in this flight, since waitedAt, by
+      // Date.now, and signals: its power signals, see powerSignals, as
+      // logged after SETUP_SIGNALS_MS, "" before.
+      // state: what it does or did, as text, its first line a summary,
+      // for the page and SkyDemonConnect's log, "" before it waits or
+      // tells anything, see attempt; done: that state is what it set up,
+      // see setupDoneText, not why it waits or didn't; why: why the route
+      // waiting isn't set up now, e.g. "taxiing", "" while it waits for
+      // the avionics' power or none waits.
       this.over = false;
       /** @type {Record<string, number> | null} */
       this.before = null;
@@ -2512,6 +2631,11 @@
       /** @type {SetupFor | null} */
       this.waiting = null;
       this.told = false;
+      this.waitedAt = 0;
+      this.signals = "";
+      this.state = "";
+      this.done = false;
+      this.why = "";
     }
 
     /**
@@ -2604,9 +2728,11 @@
      * input sets it, the fuel and payload as the EFB app's Load puts
      * them, all read back AP_VERIFY_MS later. One read back neither as
      * set nor unchanged the pilot set meanwhile: nothing is said of it.
-     * Not while the aircraft taxies, faster than TAXI_OUT_KT. flew tells
-     * whether the aircraft has flown in this flight, current whether the
-     * flight it was for still runs.
+     * Not while the aircraft taxies, faster than TAXI_OUT_KT, nor away
+     * from the route's start, nor while it is off: the route waits then,
+     * tried again with each poll, see tick, the reason in state; given up
+     * once flown. flew tells whether the aircraft has flown in this
+     * flight, current whether the flight it was for still runs.
      * @param {() => boolean} current
      * @param {boolean} flew
      * @returns {Promise<SetupTold | null>}
@@ -2617,25 +2743,32 @@
         return null;
       }
       let why = "";
-      if (!this.on) {
+      if (flew) {
+        why = "the aircraft has flown";
+      } else if (!this.on) {
         why = "it is off";
-      } else if (flew || !atStart(w.route)) {
-        why = "not at the start before a flight";
+      } else if (!atStart(w.route)) {
+        why = "not at the route's start";
       } else if (groundSpeedKt() > TAXI_OUT_KT) {
         why = "taxiing";
       }
-      if (why) {
+      if (why !== this.why && why) {
         console.log("[SkyDemonConnect] cockpit not set up: " + why);
-        this.waiting = null;
+      }
+      this.why = why;
+      if (why) {
+        this.state = "Cockpit not set up: " + why;
+        this.done = false;
+        // Tried again with each poll, see tick, should the reason go,
+        // e.g. the switch turned on, the aircraft settled at the start
+        // as the flight starts or stopped taxiing: not once flown.
+        if (flew) {
+          this.waiting = null;
+        }
         return null;
       }
       if (!this.watchPower()) {
-        if (!this.told) {
-          this.told = true;
-          console.log(
-            "[SkyDemonConnect] cockpit set-up waits for the avionics' power",
-          );
-        }
+        this.waitForPower();
         return null;
       }
       this.over = true;
@@ -2661,6 +2794,7 @@
       };
       altitudeSteps(w, step, skipped);
       courseSteps(w, step, skipped);
+      qnhSteps(step, skipped);
       comSteps(w, step, skipped);
       navaidSteps(w, step, skipped);
       const plan = loadsPlan(w, loads, this.loads || loads, skipped);
@@ -2724,7 +2858,8 @@
         );
       }
       const parts = summaryParts(steps, loaded);
-      return {
+      /** @type {SetupTold} */
+      const told = {
         summary: setupSummary(parts, failed),
         lines: all,
         ok: failed.length === 0,
@@ -2732,7 +2867,78 @@
         parts,
         failed,
       };
+      this.state = setupDoneText(told);
+      this.done = true;
+      return told;
     }
+
+    /**
+     * Notes that it waits for the avionics' power, see attempt: logged
+     * once a flight, and once more with the power signals, see
+     * powerSignals, after SETUP_SIGNALS_MS.
+     */
+    waitForPower() {
+      const waits = "Cockpit set-up waits for the avionics' power";
+      if (!this.told) {
+        this.told = true;
+        this.waitedAt = Date.now();
+        console.log("[SkyDemonConnect] " + waits);
+      } else if (
+        this.signals === "" &&
+        Date.now() - this.waitedAt >= SETUP_SIGNALS_MS
+      ) {
+        this.signals =
+          "Power after " +
+          SETUP_SIGNALS_MS / 1000 +
+          " s: " +
+          powerSignals() +
+          "; " +
+          POWER_RULE;
+        console.log("[SkyDemonConnect] " + waits + ": " + this.signals);
+      }
+      this.state = this.signals ? waits + "\n" + this.signals : waits;
+      this.done = false;
+    }
+  }
+
+  /**
+   * The altimeter to QNH, the sim's sea-level pressure there, by
+   * BAROMETRIC, as MSFS's B key sets it, read back from the first
+   * altimeter's setting: not without one, nor without the pressure. See
+   * CockpitSetup.attempt for step and skipped.
+   * @param {(s: SetupStep, what: string) => boolean} step
+   * @param {string[]} skipped
+   */
+  function qnhSteps(step, skipped) {
+    const hpa = Number(
+      SimVar.GetSimVarValue("SEA LEVEL PRESSURE", "millibars"),
+    );
+    if (!Number.isFinite(setupVar("qnh")) || !(setupVar("qnh") > 0)) {
+      skipped.push("QNH not set: no altimeter in the sim");
+      return;
+    }
+    if (!(hpa > 0)) {
+      skipped.push("QNH not set: no sea-level pressure from the sim");
+      return;
+    }
+    const shown = String(Math.round(hpa));
+    const what =
+      "QNH " + shown + " hPa (" + (hpa * INHG_PER_HPA).toFixed(2) + " inHg)";
+    step(
+      {
+        key: "qnh",
+        want: hpa,
+        event: "K:BAROMETRIC",
+        unit: "number",
+        value: 0,
+        group: "QNH",
+        part: shown,
+        label: "QNH",
+        line: "Altimeter set to " + what + ": the sim's sea-level pressure",
+        notTaken: "Altimeter " + what + " not taken by this aircraft",
+      },
+      "QNH",
+    );
   }
 
   /**
@@ -3080,6 +3286,10 @@
         .map((s) => s.part)
         .filter((p, i, all) => all.indexOf(p) === i);
       out.push([names.join("/"), degreesText(course[0].want)]);
+    }
+    const qnh = set.find((s) => s.group === "QNH");
+    if (qnh) {
+      out.push(["QNH", qnh.part]);
     }
     for (const group of ["COM", "NAV", "ADF"]) {
       const parts = set
@@ -4514,11 +4724,15 @@
       // that it stayed up long enough to have moved off, see blockTimes;
       // flown, whether it flew since, as fast or high as for a takeoff.
       // airStart: the flight started in the air, flown without a lift-off
-      // seen, so that none after it is its takeoff.
+      // seen, so that none after it is its takeoff. lastLook is where the
+      // aircraft was at the last tick, and whether off the ground as fast
+      // or high as for a takeoff, { at, up }, null before: see flies.
       this.airborneSince = null;
       this.lifted = false;
       this.flown = false;
       this.airStart = false;
+      /** @type {{ at: { lat: number, lon: number }, up: boolean } | null} */
+      this.lastLook = null;
       // landedOn is the route followed as the aircraft last landed, whose
       // destination's ATA that landing is: see tick.
       this.landedOn = null;
@@ -4615,9 +4829,35 @@
       return { live, times: t };
     }
 
+    /**
+     * Whether the aircraft flies, off the ground as fast or high as for a
+     * takeoff, moved since the tick before, and as fast as for a takeoff
+     * or off the ground so at that tick too, as a helicopter lifting off
+     * straight up: as a flight starts, the sim may have it in the air for
+     * a moment, high above terrain not loaded yet, but standing, which
+     * would be a takeoff and a landing at the start, as flightSeen tells
+     * a flight. A flight started in the air flies from its second tick.
+     */
+    flies(gs, agl, onGround) {
+      const up = !onGround && (gs >= TAKEOFF_KT || agl >= TAKEOFF_AGL_FT);
+      const at = {
+        lat: this.read("PLANE LATITUDE", "degrees"),
+        lon: this.read("PLANE LONGITUDE", "degrees"),
+      };
+      const before = this.lastLook;
+      this.lastLook = { at, up };
+      return (
+        up &&
+        !!before &&
+        (gs >= TAKEOFF_KT || before.up) &&
+        (at.lat !== before.at.lat || at.lon !== before.at.lon)
+      );
+    }
+
     /** Notes the block times as the aircraft changes. */
     blockTimes(zulu, gs, agl, onGround, running) {
       const prev = this.prev;
+      const flies = this.flies(gs, agl, onGround);
 
       if (prev && !prev.running && running) {
         // After an engine stop or on blocks, as for another flight in the
@@ -4639,18 +4879,17 @@
         this.lifted = false;
       }
       // Lifting off is moving off, at airborneSince, as a helicopter may
-      // without taxiing, once the aircraft flies or stayed up for STAND_S:
-      // not as the sim's ground flag drops for a moment, e.g. as it
-      // settles. The stand before then ends, also as one on blocks for a
-      // turnaround, see below, and the next starts as it stands again.
+      // without taxiing, once the aircraft flies, see flies, or stayed up
+      // for STAND_S: not as the sim's ground flag drops for a moment, e.g.
+      // as it settles or as the flight starts. The stand before then
+      // ends, also as one on blocks for a turnaround, see below, and the
+      // next starts as it stands again.
       const since = this.airborneSince;
       if (
         !onGround &&
         since !== null &&
         !this.lifted &&
-        (gs >= TAKEOFF_KT ||
-          agl >= TAKEOFF_AGL_FT ||
-          secondsBetween(since, zulu) >= STAND_S)
+        (flies || secondsBetween(since, zulu) >= STAND_S)
       ) {
         this.lifted = true;
         this.movedOff(since, running);
@@ -4661,7 +4900,7 @@
       }
       if (onGround) {
         this.airborneSince = null;
-      } else if (gs >= TAKEOFF_KT || agl >= TAKEOFF_AGL_FT) {
+      } else if (flies) {
         this.flown = true;
         if (this.airborneSince === null && t.takeoff === null) {
           this.airStart = true;
@@ -5624,6 +5863,15 @@
   }
 
   /**
+   * A route's fuel and payload, as one text to tell them by: see
+   * Loader.putIn.
+   * @param {ServerRoute} route
+   */
+  function loadsKey(route) {
+    return JSON.stringify([route.loads || [], route.fuelUnit || ""]);
+  }
+
+  /**
    * Loads a route's fuel and payload into the aircraft, reads back what it
    * holds and says so, with what the aircraft weighs since, for the app's
    * page. nameOf names a route, notify shows a notification, see
@@ -5643,8 +5891,14 @@
       this.weighing = false;
       // weighFailed: a read of the mass failed while weighing, logged once.
       this.weighFailed = false;
-      // loading is the load running, null without.
+      // loading is the load running, null without. putIn is what the
+      // app last put into the aircraft in this flight, by Load, a load
+      // again or the cockpit set-up, { key, held }, key the route's fuel
+      // and payload, see loadsKey, held what the aircraft held after it,
+      // see loadsHeld: null for nothing, see Sender.resync.
       this.loading = null;
+      /** @type {{ key: string, held: { gallons: number, lbs: number } } | null} */
+      this.putIn = null;
     }
 
     /**
@@ -5697,6 +5951,9 @@
         const loaded = reading(() => loadedText(plan));
         const name = this.nameOf(route);
         this.say(loaded.text, true);
+        if (loaded.ok) {
+          this.putIn = { key: loadsKey(route), held: loadsHeld() };
+        }
         this.notify(
           loaded.ok
             ? "Fuel and payload of " + name + " loaded"
@@ -5715,6 +5972,62 @@
         this.say("Not loaded (" + why + ")");
         this.notify("Fuel and payload not loaded (" + why + ")", "error");
       }
+    }
+
+    /**
+     * Loads plan, of route, into flight again, by itself, as route came
+     * with other fuel and payload, see Sender.resync, unless a load runs:
+     * says so, as Load does, and returns what it did, "" for nothing.
+     * Never fails.
+     * @param {ServerRoute} route
+     * @param {ReturnType<typeof loadPlan>} plan
+     * @param {number} flight
+     * @returns {Promise<string>}
+     */
+    loadAgain(route, plan, flight) {
+      if (this.loading) {
+        return Promise.resolve("");
+      }
+      const run = (async () => {
+        await putLoads(plan);
+        await sleep(VERIFY_MS);
+        if (this.flight() !== flight) {
+          return "";
+        }
+        const loaded = loadedParts(plan);
+        const text =
+          (loaded.ok
+            ? "Fuel and payload loaded again at "
+            : "Fuel and payload only partly loaded again at ") +
+          zuluNow() +
+          ", changed in SkyDemon: " +
+          loaded.parts.join("; ");
+        this.say(text, true);
+        if (loaded.ok) {
+          this.putIn = { key: loadsKey(route), held: loadsHeld() };
+        }
+        console[loaded.ok ? "log" : "error"]("[SkyDemonConnect] " + text);
+        this.notify(
+          (loaded.ok
+            ? "Fuel and payload of "
+            : "Fuel and payload only partly loaded of ") +
+            this.nameOf(route) +
+            " loaded again, changed in SkyDemon",
+          loaded.ok ? "success" : "warning",
+        );
+        return text;
+      })().catch((e) => {
+        console.error(
+          "[SkyDemonConnect] fuel and payload not loaded again: " +
+            errorText(e),
+        );
+        return "";
+      });
+      const done = () => {
+        this.loading = null;
+      };
+      this.loading = run.then(done, done);
+      return run;
     }
 
     /**
@@ -5869,6 +6182,24 @@
       /** @type {string | null} */
       this.setupShownFor = null;
       this.setupByPlugin = false;
+      // setupState is what a cockpit set-up does while it hasn't said
+      // what it did, or why it didn't set up, its first line a summary,
+      // "" for nothing: the app's own, see CockpitSetup.state, or the
+      // route plugin's, pluginState, see showSetupState.
+      this.setupState = sdk.Subject.create("");
+      this.pluginState = "";
+      // resyncFor is the route whose fuel and payload were looked at to
+      // load again, see resync, and resyncWhy why they weren't, "" for
+      // nothing to say; loadReport what that did, for the log, see
+      // routeUrl.
+      /** @type {string | null} */
+      this.resyncFor = null;
+      this.resyncWhy = "";
+      this.loadReport = "";
+      // areaWidth is the width of the app's page, as the view measured it
+      // last, { px, by }, null before: see measured.
+      /** @type {{ px: number, by: string } | null} */
+      this.areaWidth = null;
       // setupDone is what the route plugin's set-up did, as last seen in
       // an answer, and setupDoneAt when it was first, see takeSetup.
       this.setupDone = "";
@@ -5877,8 +6208,25 @@
       // said yet how they went, see saySetup: one may have put its values
       // and loads in, not yet read back.
       this.setupsRunning = 0;
+      // Turned on, the set-up of a route waiting for it tries at once,
+      // see CockpitSetup.attempt, in a flight only.
       this.setupSwitch = new CockpitSwitch((on) => {
         this.setup.on = on;
+        if (
+          on &&
+          this.setup.waiting &&
+          !this.avionics &&
+          !this.away &&
+          inFlight()
+        ) {
+          const flight = this.flight;
+          this.saySetup(
+            this.setup.attempt(
+              () => this.flight === flight && inFlight(),
+              this.seen.flew,
+            ),
+          );
+        }
         this.refreshPage();
       });
       // taxiChecked: the fuel and payload were checked before take-off in
@@ -6020,10 +6368,12 @@
 
     /**
      * Works out anew what the page shows by the flight, see PageState, and
-     * sets it where it changed: each second, see tick, and as a route, a
-     * send, the cockpit set-up or its switch change.
+     * sets it where it changed, with what a cockpit set-up does, see
+     * showSetupState: each second, see tick, and as a route, a send, the
+     * cockpit set-up or its switch change.
      */
     refreshPage() {
+      this.showSetupState();
       const was = this.page.get();
       /** @type {PageState} */
       const now = {
@@ -6092,7 +6442,8 @@
      * or didn't load them, as its lines say, the app's own or a route
      * plugin's, or hasn't yet, see setupLater. Not while the app's own is
      * about to or runs, see setupPending, nor once one loaded them, nor
-     * once the aircraft has flown.
+     * once the app loaded the route's since, see Loader.putIn, nor once
+     * the aircraft has flown.
      */
     loadNeeded() {
       const route = this.route;
@@ -6126,7 +6477,110 @@
           return later;
         }
       }
-      return "Not loaded by the cockpit set-up";
+      // Loaded since, by Load or again by itself, see resync.
+      const put = this.loader.putIn;
+      if (put && put.key === loadsKey(route)) {
+        return null;
+      }
+      return this.notLoadedText(route);
+    }
+
+    /**
+     * Why the cockpit set-up didn't load route's fuel and payload, as
+     * loadNeeded says it, where nothing else does: why the app's own
+     * didn't set up, see CockpitSetup.state, or didn't load them again,
+     * see resync; that it set up for an earlier route, or sets up only a
+     * route sent by itself at its start.
+     * @param {ServerRoute} route
+     */
+    notLoadedText(route) {
+      const not = "Not loaded by the cockpit set-up";
+      const s = this.setup;
+      if (this.resyncWhy && this.resyncFor === route.id) {
+        return this.resyncWhy;
+      }
+      if (!this.avionics && s.state && !s.done) {
+        return (
+          not +
+          ": " +
+          s.state
+            .split("\n")[0]
+            .replace(/^Cockpit not set up: /, "")
+            .replace(/^Cockpit set-up /, "it ")
+        );
+      }
+      if (!this.avionics && s.over) {
+        return not + ": it set up for an earlier route in this flight";
+      }
+      if (route.id === this.sentId && this.setupFor !== route.id) {
+        return not + ": it sets up only a route sent by itself at its start";
+      }
+      return not;
+    }
+
+    /**
+     * Shows what a cockpit set-up does, see setupState: the route
+     * plugin's, after its avionics' name, while it loads the routes and
+     * hasn't said what it did, else the app's own while it hasn't, see
+     * CockpitSetup.done.
+     */
+    showSetupState() {
+      let text = "";
+      if (this.avionics) {
+        if (!this.setupByPlugin && this.pluginState) {
+          text = "The " + this.avionics + ": " + this.pluginState;
+        }
+      } else if (this.setupStatus.get() === "" && !this.setup.done) {
+        text = this.setup.state;
+      }
+      if (text !== this.setupState.get()) {
+        this.setupState.set(text);
+      }
+    }
+
+    /**
+     * Notes the width of the app's page, px, as the view measured it, by
+     * what, see SkyDemonConnectView.areaWidth: SkyDemonConnect logs it,
+     * see routeUrl.
+     * @param {number} px
+     * @param {string} by
+     */
+    measured(px, by) {
+      this.areaWidth = { px, by };
+    }
+
+    /**
+     * What a poll asks: ROUTE_URL, with what the app's own cockpit set-up
+     * does or did, see CockpitSetup.state, and what loading again did,
+     * see resync, at most SETUP_DONE_MAX characters, and the page's
+     * width, which SkyDemonConnect logs as they change, see
+     * routeserver.logEFB.
+     */
+    routeUrl() {
+      // Whole lines, up to SETUP_DONE_MAX characters, what loading again
+      // did kept, the set-up's last lines left out first.
+      const tail =
+        this.loadReport.length < SETUP_DONE_MAX ? this.loadReport : "";
+      const room = SETUP_DONE_MAX - (tail ? tail.length + 1 : 0);
+      let report = "";
+      for (const line of this.setup.state.split("\n")) {
+        if (line === "") {
+          continue;
+        }
+        if (report.length + (report ? 1 : 0) + line.length > room) {
+          break;
+        }
+        report += (report ? "\n" : "") + line;
+      }
+      if (tail) {
+        report += (report ? "\n" : "") + tail;
+      }
+      const w = this.areaWidth;
+      return (
+        ROUTE_URL +
+        (report ? "&setup=" + encodeURIComponent(report) : "") +
+        (w ? "&width=" + w.px + "&by=" + w.by : "")
+      );
     }
 
     /**
@@ -6157,7 +6611,8 @@
      * Whether the app's own cockpit set-up is about to set up for route,
      * as it was sent by itself at its start, or runs: while its send
      * runs, while it waits to be sent again, see setupHeld, while the
-     * set-up waits for the avionics' power, and until it has read back
+     * set-up waits for the avionics' power, not while it waits for
+     * another reason, see CockpitSetup.why, and until it has read back
      * what it put in, see setupsRunning.
      * @param {ServerRoute} route
      */
@@ -6171,7 +6626,7 @@
           (!s.over &&
             ((!!p && p.id === route.id && this.setupFor === route.id) ||
               (!!this.setupHeld && this.setupHeld.id === route.id) ||
-              (!!s.waiting && s.waiting.route.id === route.id))))
+              (!!s.waiting && s.waiting.route.id === route.id && !s.why))))
       );
     }
 
@@ -6288,7 +6743,7 @@
         waiting &&
         (this.avionics || !this.route || this.route.id !== waiting.route.id)
       ) {
-        this.setup.waiting = null;
+        this.setup.forget();
       }
       this.saySetup(
         this.setup.tick(
@@ -6300,7 +6755,7 @@
       // An answer to a request asked before a tap on the switch was done
       // doesn't take it back: see takeSetup.
       const switched = this.setupSwitch.version;
-      const asked = await askServer(ROUTE_URL);
+      const asked = await askServer(this.routeUrl());
       const firstAsk = this.firstAsk;
       this.firstAsk = false;
       // The flight was left meanwhile: the next poll says so.
@@ -6378,6 +6833,9 @@
       this.canLoad.set(false);
       this.canFile.set(false);
       this.showSetup("", [], null);
+      this.pluginState = "";
+      // Nothing is set up between flights, see the switch in Sender.
+      this.setup.forget();
       this.taxiStatus.set("");
       this.sent.set(false);
       this.status.set("Waiting for the flight to start");
@@ -6413,7 +6871,12 @@
       this.setupHeld = null;
       this.setup.reset();
       this.setupDone = "";
+      this.pluginState = "";
       this.setupsRunning = 0;
+      this.resyncFor = null;
+      this.resyncWhy = "";
+      this.loadReport = "";
+      this.loader.putIn = null;
       // The block times start over, should no tick of this flight have
       // yet, see tick: the flight before's would tell the page it has
       // moved off blocks. Not once one has: it may have seen the engine
@@ -6482,6 +6945,9 @@
       this.show(route);
       this.showCanLoad();
       this.files.takeIn(route);
+      if (route && !avionics) {
+        this.resync(route);
+      }
 
       if (avionics) {
         // The G1000, or other avionics, load this route, and the ones
@@ -6554,11 +7020,13 @@
      * at switched, see CockpitSwitch.takeIn, and, while avionics, a route
      * plugin's name, load the routes, what its set-up did, its summary,
      * see pluginSetupText, at the time it was first seen, and its lines,
-     * see setupText, shown until a flight without one.
+     * see setupText, shown until a flight without one, else what it does,
+     * see showSetupState.
      */
     takeSetup(answer, avionics, switched) {
       this.setupSwitch.takeIn(answer.setup, switched);
       this.setup.on = this.setupSwitch.on.get();
+      this.pluginState = avionics ? answer.setupState || "" : "";
       if (avionics && answer.setupDone) {
         if (answer.setupDone !== this.setupDone) {
           this.setupDone = answer.setupDone;
@@ -7182,7 +7650,19 @@
       };
       return trying
         .then((told) => {
-          if (told && this.route && this.route.id === told.route.id) {
+          if (!told || this.flight !== flight) {
+            return;
+          }
+          // Its route's fuel and payload are those to load again from,
+          // see resync.
+          this.resyncFor = told.route.id;
+          if (told.parts.some(([name]) => name === "FUEL/PAYLOAD")) {
+            this.loader.putIn = {
+              key: loadsKey(told.route),
+              held: loadsHeld(),
+            };
+          }
+          if (this.route && this.route.id === told.route.id) {
             this.showSetup(
               setupText(told.parts, told.failed, zuluNow()),
               told.lines,
@@ -7194,8 +7674,83 @@
           console.error(
             "[SkyDemonConnect] cockpit not set up: " + errorText(e),
           );
+          if (this.flight === flight) {
+            this.setup.state = "Cockpit not set up: " + errorText(e);
+            this.setup.done = false;
+          }
         })
         .then(done);
+    }
+
+    /**
+     * Loads route's fuel and payload by itself as it comes, the newest,
+     * saved again in SkyDemon with others than those loaded in this
+     * flight, by the cockpit set-up, Load or a load again before, see
+     * Loader.putIn, or after a set-up that didn't load them: only on the
+     * ground at the route's start before the aircraft has flown, the
+     * set-up on, the engines off and the parking brake set, and while the
+     * aircraft holds what was put in, else what it held at the flight's
+     * first poll, see loadsPlan, so that the pilot's own stay. Once a
+     * route; not while the set-up is about to, waits or runs, see
+     * setupPending, nor while a load runs, nor before the set-up has run
+     * in this flight, which loads them itself then, nor once it ran for
+     * this route. Why not, the line of the fuel and payload says, see
+     * notLoadedText, and what it did goes to the log, see loadReport.
+     * @param {ServerRoute} route
+     */
+    resync(route) {
+      const put = this.loader.putIn;
+      const s = this.setup;
+      if (
+        route.id === this.resyncFor ||
+        !(put || s.over) ||
+        this.loader.loading ||
+        this.setupPending(route) ||
+        (route.loads || []).length === 0 ||
+        (put && put.key === loadsKey(route))
+      ) {
+        return;
+      }
+      this.resyncFor = route.id;
+      this.resyncWhy = "";
+      let why = "";
+      /** @type {string[]} */
+      const skipped = [];
+      /** @type {ReturnType<typeof loadPlan> | null} */
+      let plan = null;
+      const before = put ? put.held : s.loads;
+      if (!this.setupSwitch.on.get()) {
+        why = "the cockpit set-up is off";
+      } else if (this.seen.flew || !atStart(route)) {
+        why = "not at the route's start before a flight";
+      } else if (before) {
+        plan = loadsPlan(
+          { route, departure: null, fixes: [] },
+          loadsHeld(),
+          before,
+          skipped,
+        );
+        why = skipped
+          .filter((l) => l.startsWith("Fuel and payload not loaded: "))
+          .map((l) => l.slice("Fuel and payload not loaded: ".length))
+          .join("; ");
+      }
+      if (!plan) {
+        if (why) {
+          this.resyncWhy =
+            "SkyDemon's fuel and payload changed: not loaded again, " + why;
+          this.loadReport = this.resyncWhy;
+          console.log("[SkyDemonConnect] " + this.resyncWhy);
+        }
+        return;
+      }
+      const flight = this.flight;
+      this.loader.loadAgain(route, plan, flight).then((text) => {
+        if (text && this.flight === flight) {
+          this.loadReport = text;
+          this.refreshPage();
+        }
+      });
     }
 
     /**
@@ -7478,13 +8033,15 @@
    * nothing, each after a dot, green where it went, sent, or the set-up
    * set all it set, amber where the aircraft didn't take some of it, as
    * setup or its lines say, as a route plugin's setup may be cut short,
-   * and grey else.
+   * and grey else, also where setup is what it does, waiting, e.g. that
+   * it waits for the avionics' power.
    * @param {string} status
    * @param {boolean} sent
    * @param {string} setup
    * @param {string[]} lines
+   * @param {boolean} [waiting]
    */
-  function statusHtml(status, sent, setup, lines) {
+  function statusHtml(status, sent, setup, lines, waiting) {
     const part = (mark, text) =>
       '<span class="sdc-mark' +
       (mark ? " " + mark : "") +
@@ -7497,16 +8054,18 @@
     if (setup) {
       parts.push(
         part(
-          setup.includes("not taken:") ||
-            lines.some(
-              (l) =>
-                l.endsWith(" not taken by this aircraft") ||
-                l.startsWith("Fuel and payload only partly loaded"),
-            )
-            ? "warn"
-            : setup.endsWith("nothing set")
-              ? ""
-              : "ok",
+          waiting
+            ? ""
+            : setup.includes("not taken:") ||
+                lines.some(
+                  (l) =>
+                    l.endsWith(" not taken by this aircraft") ||
+                    l.startsWith("Fuel and payload only partly loaded"),
+                )
+              ? "warn"
+              : setup.endsWith("nothing set")
+                ? ""
+                : "ok",
           setup,
         ),
       );
@@ -8315,7 +8874,9 @@
     // Clear of the EFB's bar of the clock above, which lies over the app,
     // with the margin of the page's first part after its style.
     // Its spaces are margins: Coherent GT, the EFB's, leaves out a flex
-    // box's gap.
+    // box's gap. Its text FONT_PX, larger in a wider window, which
+    // SkyDemonConnectView.measure sets, see fontFor: the rest in em of
+    // it, also the columns' least widths.
     ".skydemon-connect { display: flex; flex-direction: column;" +
     " padding: 52px 24px 0; color: white; font-size: 24px;" +
     " overflow-y: auto; height: 100%; box-sizing: border-box; }" +
@@ -8327,9 +8888,9 @@
     // Its parts in one column, see SkyDemonConnectView.arrange, or, from
     // WIDE_PX on, two: the cards on the left, the pilot log, the live
     // card and the block times on the right, the wider. The EFB's app
-    // area is of no fixed size: as narrow as about 530 px, or as wide as
-    // a tablet. No wider than 1400 px, centred, as longer lines read
-    // badly.
+    // area is of no fixed size: on its tablet about 935 px wide and 1370
+    // px high, in portrait, in a window as narrow as about 530 px, or
+    // wider. No wider than 1400 px, centred, as longer lines read badly.
     ".skydemon-connect .sdc-main { width: 100%; max-width: 1400px;" +
     " margin-left: auto; margin-right: auto; }" +
     ".skydemon-connect .sdc-col > * + * { margin-top: 20px; }" +
@@ -8337,17 +8898,18 @@
     " align-items: flex-start; }" +
     // The left column at least as wide as its widest button, the right
     // one as the page's one column at about 530 px, see WIDE_PX.
-    ".skydemon-connect .sdc-wide > .sdc-col { flex: 2; min-width: 420px; }" +
-    ".skydemon-connect .sdc-wide > .sdc-side { flex: 3; min-width: 482px;" +
+    ".skydemon-connect .sdc-wide > .sdc-col { flex: 2; min-width: 17.5em; }" +
+    ".skydemon-connect .sdc-wide > .sdc-side { flex: 3; min-width: 20em;" +
     " margin-left: 24px; }" +
     // The page's end clear of the EFB's buttons, which lie over the app:
     // an element, as an engine may leave a scrolling box's padding out at
     // its end.
     ".skydemon-connect .sdc-end { height: 92px; }" +
-    ".skydemon-connect .sdc-head { font-size: 28px; }" +
+    // 28 px of 24, as the hint's 20, the legs' 18 and the positions' 16.
+    ".skydemon-connect .sdc-head { font-size: 1.1667em; }" +
     ".skydemon-connect .sdc-dim { color: #a0a8b8; }" +
     // A short hint where a part says nothing else, smaller.
-    ".skydemon-connect .sdc-hint { color: #a0a8b8; font-size: 20px; }" +
+    ".skydemon-connect .sdc-hint { color: #a0a8b8; font-size: 0.8333em; }" +
     ".skydemon-connect .sdc-name { font-weight: bold; }" +
     ".skydemon-connect .sdc-card { display: flex; align-items: center;" +
     " padding: 16px 20px; border-radius: 10px;" +
@@ -8401,7 +8963,7 @@
     // the EFB's window may be, which can't scroll sideways. Lines below
     // the first may wrap, and the points', also within a word, e.g. a
     // long name, but for a position.
-    ".skydemon-connect .sdc-legs { font-size: 18px; width: 100%;" +
+    ".skydemon-connect .sdc-legs { font-size: 0.75em; width: 100%;" +
     " table-layout: fixed; }" +
     ".skydemon-connect .sdc-legs td { padding-right: 6px; white-space: nowrap;" +
     " vertical-align: top; }" +
@@ -8426,23 +8988,24 @@
     // is narrower than the position.
     ".skydemon-connect .sdc-roomy .sdc-nowrap { white-space: nowrap; }" +
     ".skydemon-connect .sdc-to { font-weight: bold; }" +
-    ".skydemon-connect .sdc-pos { font-weight: normal; font-size: 16px; }" +
+    // In a cell of the pilot log: 16 px of its 18.
+    ".skydemon-connect .sdc-pos { font-weight: normal; font-size: 0.8889em; }" +
     ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #6a7282; }" +
     ".skydemon-connect .sdc-low { color: #ff6060; }" +
     // Below what loading said, in the fuel and payload's card.
     ".skydemon-connect .sdc-mass { margin-top: 8px; }" +
-    // The fuel and payload's table in the left column of two, about 380
-    // px inside its card, smaller: its amounts and units don't break.
+    // The fuel and payload's table in the left column of two, about 16
+    // em inside its card, smaller: its amounts and units don't break.
     ".skydemon-connect .sdc-loads td { padding-right: 12px; }" +
-    ".skydemon-connect .sdc-wide .sdc-loads { font-size: 20px; }" +
+    ".skydemon-connect .sdc-wide .sdc-loads { font-size: 0.8333em; }" +
     // Below the table of the fuel and payload, in the page's flow.
     ".skydemon-connect .sdc-check { margin-top: 12px; }" +
     ".skydemon-connect .sdc-warn { color: #ffc040; }" +
     // The block times in rows of four, as wide as the page, fixed, at the
     // legs' size: eight in one row, or the page's size, don't fit a
     // column of about 530 px. A name too long wraps.
-    ".skydemon-connect .sdc-times { font-size: 18px; width: 100%;" +
+    ".skydemon-connect .sdc-times { font-size: 0.75em; width: 100%;" +
     " table-layout: fixed; }" +
     ".skydemon-connect .sdc-times td { width: 25%; padding-right: 6px; }" +
     ".skydemon-connect .sdc-times .sdc-next td { padding-top: 12px; }";
@@ -8486,6 +9049,31 @@
     "At the route's start: fuel and payload, radios, heading, course and" +
     " altitude, except what you set";
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
+
+  /**
+   * The width of el, in px, as laid out: its box's, else its content's
+   * and padding's, 0 for none, e.g. not shown, or where the engine says
+   * neither.
+   * @param {any} el
+   */
+  function boxWidth(el) {
+    if (!el) {
+      return 0;
+    }
+    const rect =
+      typeof el.getBoundingClientRect === "function"
+        ? Number(el.getBoundingClientRect().width)
+        : 0;
+    return rect > 0 ? rect : Number(el.clientWidth) || 0;
+  }
+
+  /** The page's text size, in px, for its width px: see FONT_PX. */
+  function fontFor(px) {
+    return Math.min(
+      FONT_MAX_PX,
+      Math.max(FONT_PX, Math.round(px / PX_PER_FONT_PX)),
+    );
+  }
 
   /**
    * The app's page: what happened by itself, the route, its fuel and
@@ -8557,10 +9145,21 @@
       this.wantedPhase = "before";
       // wide: whether the app's area is WIDE_PX wide or more, as last
       // measured at measuredAt, see onUpdate, and shownWide whether the
-      // parts are in two columns: see arrange.
+      // parts are in two columns: see arrange. font is the text's size
+      // set, in px, see fontFor; told the width last told the sender,
+      // { px, by }, null before; panelWidth the EFB's panel's, 0 without,
+      // see areaWidth, and onResize the window's resize listener.
       this.wide = false;
       this.shownWide = false;
       this.measuredAt = -Infinity;
+      this.font = FONT_PX;
+      /** @type {{ px: number, by: string } | null} */
+      this.told = null;
+      this.panelWidth = 0;
+      /** @type {(() => void) | null} */
+      this.onResize = null;
+      // widthFailed: a width couldn't be read, logged once.
+      this.widthFailed = false;
       this.pressedAt = 0;
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.arrangeTimer = null;
@@ -8744,6 +9343,7 @@
         sender.sent.sub(status),
         sender.setupStatus.sub(status),
         sender.setupLines.sub(status),
+        sender.setupState.sub(status),
         sender.canSend.sub(status),
         sender.details.sub(route),
         sender.taxiStatus.sub(fuel),
@@ -8760,6 +9360,23 @@
         sender.createStatus.sub(tool),
         sender.created.sub(tool),
       );
+      // Measured again as the EFB's panel or window says it was resized,
+      // where they do: not waiting for the next onUpdate.
+      const w = typeof window !== "undefined" ? window : null;
+      const panel = w && w.PanelSize;
+      if (panel && panel.width && typeof panel.width.sub === "function") {
+        this.panelWidth = Number(panel.width.get()) || 0;
+        this.subs.push(
+          panel.width.sub((px) => {
+            this.panelWidth = Number(px) || 0;
+            this.remeasure();
+          }),
+        );
+      }
+      if (w && typeof w.addEventListener === "function") {
+        this.onResize = () => this.remeasure();
+        w.addEventListener("resize", this.onResize);
+      }
       // Shown from the start, not waiting for the EFB to open it.
       status();
       route();
@@ -8840,23 +9457,90 @@
     }
 
     /**
-     * Measures the app's area, and puts the parts in two columns from
-     * WIDE_PX on, else in one, see arrange; then the pilot log, whose
-     * positions stay on one line from LOG_ROOM_PX on. Nothing while it
-     * isn't shown, and so has no width, e.g. as the EFB makes the page.
+     * The width of the app's page, in px, { px, by }, by what it was
+     * measured, of WIDTH_SOURCES: the first of its area, the box the EFB
+     * puts it in, the EFB's panel and its window that has a width, as
+     * Coherent GT may lay out a box without telling its size; null for
+     * none, e.g. as the EFB makes the page, before it shows it.
+     * @returns {{ px: number, by: string } | null}
+     */
+    areaWidth() {
+      const root = this.refs.root.instance;
+      const w = typeof window !== "undefined" ? window : null;
+      const doc = typeof document !== "undefined" ? document : null;
+      const widths = [
+        () => boxWidth(root),
+        () => boxWidth(root && root.parentElement),
+        () => this.panelWidth,
+        () =>
+          (doc && doc.documentElement && doc.documentElement.clientWidth) ||
+          (w && w.innerWidth),
+      ];
+      for (let i = 0; i < widths.length; i++) {
+        let px = 0;
+        try {
+          px = Math.round(Number(widths[i]()));
+        } catch (e) {
+          // Logged once: measured again each MEASURE_MS.
+          if (!this.widthFailed) {
+            this.widthFailed = true;
+            console.error(
+              "[SkyDemonConnect] width by " +
+                WIDTH_SOURCES[i] +
+                ": " +
+                errorText(e),
+            );
+          }
+        }
+        if (px > 0 && Number.isFinite(px)) {
+          return { px, by: WIDTH_SOURCES[i] };
+        }
+      }
+      return null;
+    }
+
+    /**
+     * Measures the app's page, see areaWidth, sizes its text for it, see
+     * fontFor, and puts the parts in two columns from WIDE_PX on, else in
+     * one, see arrange; then the pilot log, whose positions stay on one
+     * line from LOG_ROOM_PX on, at FONT_PX, as much wider as the text is
+     * larger, its own width, else as the columns have it. Tells the
+     * sender a width it hasn't, see Sender.measured. Nothing without a
+     * width.
      */
     measure() {
+      const got = this.areaWidth();
+      if (!got) {
+        return;
+      }
       const r = this.refs;
-      /** @type {(name: string) => number} */
-      const width = (name) =>
-        r[name].instance ? Number(r[name].instance.clientWidth) || 0 : 0;
-      if (width("root") > 0) {
-        this.wide = width("root") >= WIDE_PX;
-        this.arrange();
-        r.main.instance.classList.toggle(
-          "sdc-roomy",
-          width("routeBox") >= LOG_ROOM_PX,
-        );
+      const font = fontFor(got.px);
+      if (font !== this.font) {
+        this.font = font;
+        r.root.instance.style.fontSize = font + "px";
+      }
+      this.wide = got.px >= WIDE_PX;
+      this.arrange();
+      // Its padding on both sides, and between the columns, see STYLE,
+      // the right one three fifths.
+      const log =
+        boxWidth(r.routeBox.instance) ||
+        (this.shownWide ? ((got.px - 72) * 3) / 5 : got.px - 48);
+      r.main.instance.classList.toggle(
+        "sdc-roomy",
+        log >= (LOG_ROOM_PX * font) / FONT_PX,
+      );
+      const told = this.told;
+      if (!told || told.px !== got.px || told.by !== got.by) {
+        this.told = got;
+        this.props.sender.measured(got.px, got.by);
+      }
+    }
+
+    /** Measures again, see measure, while shown. */
+    remeasure() {
+      if (!this.hidden) {
+        this.measure();
       }
     }
 
@@ -8891,7 +9575,7 @@
     showParts() {
       const s = this.props.sender;
       const page = s.page.get();
-      const lines = s.setupLines.get().length > 0;
+      const lines = this.setupShown().lines.length > 0;
       const canSend = s.canSend.get();
       this.fold("status", lines || (canSend && !page.send), lines);
       this.shown("sendButtons", page.send || (this.open.status && canSend));
@@ -8917,22 +9601,42 @@
     }
 
     /**
+     * What the status line says of the cockpit set-up: what it did, its
+     * summary and lines, else what it does, see Sender.setupState, its
+     * first line the summary, waiting then.
+     * @returns {{ summary: string, lines: string[], waiting: boolean }}
+     */
+    setupShown() {
+      const s = this.props.sender;
+      const summary = s.setupStatus.get();
+      if (summary !== "") {
+        return { summary, lines: s.setupLines.get(), waiting: false };
+      }
+      const state = s.setupState.get();
+      const lines = state !== "" ? state.split("\n") : [""];
+      return { summary: lines[0], lines: lines.slice(1), waiting: true };
+    }
+
+    /**
      * The status line, see statusHtml, and below it all the cockpit
-     * set-up did, with the Send button's text.
+     * set-up did, or what it does, see setupShown, with the Send button's
+     * text.
      */
     showStatus() {
       const s = this.props.sender;
       const sent = s.sent.get();
+      const setup = this.setupShown();
       this.html(
         "statusLine",
         statusHtml(
           s.status.get(),
           sent,
-          s.setupStatus.get(),
-          s.setupLines.get(),
+          setup.summary,
+          setup.lines,
+          setup.waiting,
         ),
       );
-      this.html("statusMore", setupHtml(s.setupLines.get()));
+      this.html("statusMore", setupHtml(setup.lines));
       this.refs.send.instance.textContent = sent
         ? "Send again"
         : "Send to avionics";
@@ -9098,6 +9802,10 @@
       if (this.arrangeTimer !== null) {
         clearTimeout(this.arrangeTimer);
         this.arrangeTimer = null;
+      }
+      if (this.onResize !== null) {
+        window.removeEventListener("resize", this.onResize);
+        this.onResize = null;
       }
       for (const sub of this.subs) {
         sub.destroy();

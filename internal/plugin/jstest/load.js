@@ -89,8 +89,8 @@ function simVar(values) {
 }
 
 // The key events of the cockpit set-up, each with the SimVar it sets, as
-// the sim reads it back, of the value sent: frequencies sent in Hz are
-// read back in MHz, the ADF's, sent as BCD32 Hz, in kHz.
+// the sim reads it back, of the value sent and the others: frequencies
+// sent in Hz are read back in MHz, the ADF's, sent as BCD32 Hz, in kHz.
 const COCKPIT_KEYS = {
   "K:AP_ALT_VAR_SET_ENGLISH": ["AUTOPILOT ALTITUDE LOCK VAR:1", (v) => v],
   "K:HEADING_BUG_SET": ["AUTOPILOT HEADING LOCK DIR:1", (v) => v],
@@ -104,6 +104,11 @@ const COCKPIT_KEYS = {
   "K:ADF_STBY_SET": [
     "ADF STANDBY FREQUENCY:1",
     (v) => Number(v.toString(16)) / 1000,
+  ],
+  // To the sim's sea-level pressure, as the B key.
+  "K:BAROMETRIC": [
+    "KOHLSMAN SETTING MB:1",
+    (v, values) => values["SEA LEVEL PRESSURE"],
   ],
 };
 
@@ -124,7 +129,7 @@ function cockpitKeys(values, ignores) {
           keys.push(v);
         }
         if (!(ignores || []).includes(event)) {
-          values[name] = read(v);
+          values[name] = read(v, values);
         }
       },
     });

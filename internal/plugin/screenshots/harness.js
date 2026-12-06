@@ -91,9 +91,9 @@
   let ignored = [];
 
   // The cockpit set-up's key events, each with the SimVar it sets, as the
-  // sim reads it back, of the value sent, as jstest's load.js has them:
-  // frequencies sent in Hz are read back in MHz, the ADF's, sent as BCD32
-  // Hz, in kHz.
+  // sim reads it back, of the value sent and the others, as jstest's
+  // load.js has them: frequencies sent in Hz are read back in MHz, the
+  // ADF's, sent as BCD32 Hz, in kHz.
   const KEYS = {
     "K:AP_ALT_VAR_SET_ENGLISH": ["AUTOPILOT ALTITUDE LOCK VAR:1", (v) => v],
     "K:HEADING_BUG_SET": ["AUTOPILOT HEADING LOCK DIR:1", (v) => v],
@@ -108,6 +108,11 @@
       "ADF STANDBY FREQUENCY:1",
       (v) => Number(v.toString(16)) / 1000,
     ],
+    // To the sim's sea-level pressure, as the B key.
+    "K:BAROMETRIC": [
+      "KOHLSMAN SETTING MB:1",
+      () => values["SEA LEVEL PRESSURE"],
+    ],
   };
 
   window.SimVar = {
@@ -117,7 +122,7 @@
       if (!key) {
         values[name] = v;
       } else if (!ignored.includes(name)) {
-        values[key[0]] = key[1](v);
+        values[key[0]] = key[1](v, values);
       }
       return Promise.resolve();
     },

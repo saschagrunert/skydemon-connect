@@ -30,10 +30,16 @@ const SCRIPT = path.join(
   ROOT,
   "internal/plugin/package/html_ui/efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
 );
-// The EFB's window: about 530 px at its narrowest, and a tablet's, on
-// which the page has two columns, see WIDE_PX in the app.
-const WIDTHS = [530, 1024];
-const HEIGHT = 800;
+// The EFB's window, { width, height }: about 530 px at its narrowest,
+// the tablet's app area, in portrait, about 935 by 1370 px, as measured
+// in a pilot's screenshot of the sim, which has one column, and a wide
+// window, on which the page has two, see WIDE_PX in the app. Each image
+// is of the whole page, at least as high as the window.
+const SIZES = [
+  { width: 530, height: 800 },
+  { width: 940, height: 1380 },
+  { width: 1280, height: 800 },
+];
 // Sharp on high-density screens, as GitHub shows the docs.
 const SCALE = 2;
 // The browser's clock, which the app's own timestamps read; the sim's
@@ -142,9 +148,9 @@ async function render(browser, take) {
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><style>' +
     style() +
     "</style></head><body></body></html>";
-  for (const width of WIDTHS) {
+  for (const { width, height } of SIZES) {
     const context = await browser.newContext({
-      viewport: { width, height: HEIGHT },
+      viewport: { width, height },
       deviceScaleFactor: SCALE,
       locale: "en-GB",
       timezoneId: "UTC",

@@ -83,7 +83,7 @@ function plugin(values, net, sdk, clock, globals, token) {
     "routeNavaids",
     "setupSummary",
     "sameSetupVar",
-    "setupText",
+    "setupDoneText",
     "pickFix",
     "elevationFt",
     "altitude",
@@ -4099,8 +4099,11 @@ test("cockpit set-up, autopilot altitude: not once the aircraft has flown, also 
   assert.deepEqual(g.keys, []);
   assert.match(
     g.scope.logged.log.join("\n"),
-    /not at the start before a flight/,
+    /cockpit not set up: the aircraft has flown/,
   );
+  // Given up: SkyDemonConnect hears why.
+  assert.equal(g.p.setup.waiting, null);
+  assert.equal(g.p.setup.state, "Cockpit not set up: the aircraft has flown");
 });
 
 test("cockpit set-up, autopilot altitude: a route asked about away from the start, or whose load failed, loses it", async () => {
@@ -4395,6 +4398,21 @@ async function coldAutopilot(values) {
   return { g, k };
 }
 
+test("cockpit set-up: what it does while it waits goes to SkyDemonConnect, for its log and the EFB app", async () => {
+  const { g } = await coldAutopilot();
+  await pollFor(g, VFR_ROUTE);
+  assert.equal(g.p.setup.state, "Cockpit set-up waits for the avionics' power");
+  assert.match(
+    g.p.pollUrl(),
+    new RegExp(
+      "&setupState=" + escapeRe(encodeURIComponent(g.p.setup.state)) + "$",
+    ),
+  );
+  // Once done, what it did instead.
+  g.p.setupDone = "Cockpit set: HDG 090";
+  assert.doesNotMatch(g.p.pollUrl(), /setupState/);
+});
+
 test("cockpit set-up, autopilot altitude: cold and dark, set once the avionics' power lasted, at the start", async () => {
   const { g, k } = await coldAutopilot();
   await pollFor(g, VFR_ROUTE);
@@ -4435,6 +4453,20 @@ test("cockpit set-up, autopilot altitude: cold and dark, set once the avionics' 
   c.k.stable();
   await pollFor(c.g, VFR_ROUTE);
   assert.deepEqual(c.g.keys, [3000]);
+
+  // So does the main bus with the avionics master switch on, for an
+  // aircraft whose own electrical system fills neither; not the main
+  // bus alone.
+  const m = await coldAutopilot({ "ELECTRICAL MAIN BUS VOLTAGE": 28 });
+  await pollFor(m.g, VFR_ROUTE);
+  m.k.stable();
+  await pollFor(m.g, VFR_ROUTE);
+  assert.deepEqual(m.g.keys, []);
+  m.g.sim["AVIONICS MASTER SWITCH:1"] = 1;
+  await pollFor(m.g, VFR_ROUTE);
+  m.k.stable();
+  await pollFor(m.g, VFR_ROUTE);
+  assert.deepEqual(m.g.keys, [3000]);
 
   // Power only as the route loads, after the poll: set once it lasted.
   const late = await coldAutopilot();
@@ -4738,6 +4770,7 @@ test("cockpit set-up: at the route's start, all at once, with one line on the MF
     "NAV2 standby 112.30 LEG: the route's second VOR",
     "ADF standby 340.5 DR: the route's first NDB",
     "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
+    "QNH not set: no altimeter in the sim",
   ]);
   assert.match(g.p.setupDone, /^Cockpit set: ALT 4500, HDG\/CRS 093/);
   assert.deepEqual(g.scope.logged.error, []);
@@ -5077,6 +5110,41 @@ test("cockpit set-up: off by SkyDemonConnect's switch, nothing is set", async ()
   assert.deepEqual(cold.all, []);
 });
 
+test("cockpit set-up: a route waits while off or taxiing, set up as that ends", async () => {
+  // Off as it loads by itself at its start: set up once turned on, with
+  // the poll after the answer that says so.
+  const g = await withCockpit();
+  const off = Object.assign({}, NAV_ROUTE, { cockpitSetup: false });
+  await pollFor(g, off);
+  assert.deepEqual(g.all, []);
+  assert.equal(g.p.setup.state, "Cockpit not set up: it is off");
+  assert.match(g.p.pollUrl(), /&setupState=Cockpit%20not%20set%20up/);
+  await pollFor(g, NAV_ROUTE);
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.all.length, 10);
+
+  // Taxiing as it loads: once stopped.
+  const t = await withCockpit({ "GROUND VELOCITY": 8 });
+  await pollFor(t, NAV_ROUTE);
+  assert.deepEqual(t.all, []);
+  assert.equal(t.p.setup.state, "Cockpit not set up: taxiing");
+  t.sim["GROUND VELOCITY"] = 0;
+  await pollFor(t, NAV_ROUTE);
+  assert.equal(t.all.length, 10);
+});
+
+test("cockpit set-up: what it waited for goes with the route it waited for", async () => {
+  const { g } = await coldAutopilot();
+  await pollFor(g, VFR_ROUTE);
+  assert.equal(g.p.setup.state, "Cockpit set-up waits for the avionics' power");
+  // A newer route offered away from the start: no longer.
+  g.sim["PLANE LATITUDE"] = 51;
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
+  assert.equal(g.p.setup.waiting, null);
+  assert.equal(g.p.setup.state, "");
+  assert.doesNotMatch(g.p.pollUrl(), /setupState/);
+});
+
 test("cockpit set-up: a value is the same within its tolerance, a heading also across north", () => {
   const { sameSetupVar } = plugin();
   assert.ok(sameSetupVar("hdg", 360, 0));
@@ -5285,7 +5353,7 @@ test("cockpit set-up: the route's VORs and NDBs, each once, only those the radio
 });
 
 test("cockpit set-up: what it did goes to SkyDemonConnect in whole lines, within its length", () => {
-  const { setupText } = plugin();
+  const { setupDoneText: setupText } = plugin();
   const route = { id: "r" };
   assert.equal(
     setupText({ summary: "", lines: ["a", "b"], ok: true, route }),

@@ -100,6 +100,24 @@
       /** @type {string | null} */
       this.setupShownFor = null;
       this.setupByPlugin = false;
+      // setupState is what a cockpit set-up does while it hasn't said
+      // what it did, or why it didn't set up, its first line a summary,
+      // "" for nothing: the app's own, see CockpitSetup.state, or the
+      // route plugin's, pluginState, see showSetupState.
+      this.setupState = sdk.Subject.create("");
+      this.pluginState = "";
+      // resyncFor is the route whose fuel and payload were looked at to
+      // load again, see resync, and resyncWhy why they weren't, "" for
+      // nothing to say; loadReport what that did, for the log, see
+      // routeUrl.
+      /** @type {string | null} */
+      this.resyncFor = null;
+      this.resyncWhy = "";
+      this.loadReport = "";
+      // areaWidth is the width of the app's page, as the view measured it
+      // last, { px, by }, null before: see measured.
+      /** @type {{ px: number, by: string } | null} */
+      this.areaWidth = null;
       // setupDone is what the route plugin's set-up did, as last seen in
       // an answer, and setupDoneAt when it was first, see takeSetup.
       this.setupDone = "";
@@ -108,8 +126,25 @@
       // said yet how they went, see saySetup: one may have put its values
       // and loads in, not yet read back.
       this.setupsRunning = 0;
+      // Turned on, the set-up of a route waiting for it tries at once,
+      // see CockpitSetup.attempt, in a flight only.
       this.setupSwitch = new CockpitSwitch((on) => {
         this.setup.on = on;
+        if (
+          on &&
+          this.setup.waiting &&
+          !this.avionics &&
+          !this.away &&
+          inFlight()
+        ) {
+          const flight = this.flight;
+          this.saySetup(
+            this.setup.attempt(
+              () => this.flight === flight && inFlight(),
+              this.seen.flew,
+            ),
+          );
+        }
         this.refreshPage();
       });
       // taxiChecked: the fuel and payload were checked before take-off in
@@ -251,10 +286,12 @@
 
     /**
      * Works out anew what the page shows by the flight, see PageState, and
-     * sets it where it changed: each second, see tick, and as a route, a
-     * send, the cockpit set-up or its switch change.
+     * sets it where it changed, with what a cockpit set-up does, see
+     * showSetupState: each second, see tick, and as a route, a send, the
+     * cockpit set-up or its switch change.
      */
     refreshPage() {
+      this.showSetupState();
       const was = this.page.get();
       /** @type {PageState} */
       const now = {
@@ -323,7 +360,8 @@
      * or didn't load them, as its lines say, the app's own or a route
      * plugin's, or hasn't yet, see setupLater. Not while the app's own is
      * about to or runs, see setupPending, nor once one loaded them, nor
-     * once the aircraft has flown.
+     * once the app loaded the route's since, see Loader.putIn, nor once
+     * the aircraft has flown.
      */
     loadNeeded() {
       const route = this.route;
@@ -357,7 +395,110 @@
           return later;
         }
       }
-      return "Not loaded by the cockpit set-up";
+      // Loaded since, by Load or again by itself, see resync.
+      const put = this.loader.putIn;
+      if (put && put.key === loadsKey(route)) {
+        return null;
+      }
+      return this.notLoadedText(route);
+    }
+
+    /**
+     * Why the cockpit set-up didn't load route's fuel and payload, as
+     * loadNeeded says it, where nothing else does: why the app's own
+     * didn't set up, see CockpitSetup.state, or didn't load them again,
+     * see resync; that it set up for an earlier route, or sets up only a
+     * route sent by itself at its start.
+     * @param {ServerRoute} route
+     */
+    notLoadedText(route) {
+      const not = "Not loaded by the cockpit set-up";
+      const s = this.setup;
+      if (this.resyncWhy && this.resyncFor === route.id) {
+        return this.resyncWhy;
+      }
+      if (!this.avionics && s.state && !s.done) {
+        return (
+          not +
+          ": " +
+          s.state
+            .split("\n")[0]
+            .replace(/^Cockpit not set up: /, "")
+            .replace(/^Cockpit set-up /, "it ")
+        );
+      }
+      if (!this.avionics && s.over) {
+        return not + ": it set up for an earlier route in this flight";
+      }
+      if (route.id === this.sentId && this.setupFor !== route.id) {
+        return not + ": it sets up only a route sent by itself at its start";
+      }
+      return not;
+    }
+
+    /**
+     * Shows what a cockpit set-up does, see setupState: the route
+     * plugin's, after its avionics' name, while it loads the routes and
+     * hasn't said what it did, else the app's own while it hasn't, see
+     * CockpitSetup.done.
+     */
+    showSetupState() {
+      let text = "";
+      if (this.avionics) {
+        if (!this.setupByPlugin && this.pluginState) {
+          text = "The " + this.avionics + ": " + this.pluginState;
+        }
+      } else if (this.setupStatus.get() === "" && !this.setup.done) {
+        text = this.setup.state;
+      }
+      if (text !== this.setupState.get()) {
+        this.setupState.set(text);
+      }
+    }
+
+    /**
+     * Notes the width of the app's page, px, as the view measured it, by
+     * what, see SkyDemonConnectView.areaWidth: SkyDemonConnect logs it,
+     * see routeUrl.
+     * @param {number} px
+     * @param {string} by
+     */
+    measured(px, by) {
+      this.areaWidth = { px, by };
+    }
+
+    /**
+     * What a poll asks: ROUTE_URL, with what the app's own cockpit set-up
+     * does or did, see CockpitSetup.state, and what loading again did,
+     * see resync, at most SETUP_DONE_MAX characters, and the page's
+     * width, which SkyDemonConnect logs as they change, see
+     * routeserver.logEFB.
+     */
+    routeUrl() {
+      // Whole lines, up to SETUP_DONE_MAX characters, what loading again
+      // did kept, the set-up's last lines left out first.
+      const tail =
+        this.loadReport.length < SETUP_DONE_MAX ? this.loadReport : "";
+      const room = SETUP_DONE_MAX - (tail ? tail.length + 1 : 0);
+      let report = "";
+      for (const line of this.setup.state.split("\n")) {
+        if (line === "") {
+          continue;
+        }
+        if (report.length + (report ? 1 : 0) + line.length > room) {
+          break;
+        }
+        report += (report ? "\n" : "") + line;
+      }
+      if (tail) {
+        report += (report ? "\n" : "") + tail;
+      }
+      const w = this.areaWidth;
+      return (
+        ROUTE_URL +
+        (report ? "&setup=" + encodeURIComponent(report) : "") +
+        (w ? "&width=" + w.px + "&by=" + w.by : "")
+      );
     }
 
     /**
@@ -388,7 +529,8 @@
      * Whether the app's own cockpit set-up is about to set up for route,
      * as it was sent by itself at its start, or runs: while its send
      * runs, while it waits to be sent again, see setupHeld, while the
-     * set-up waits for the avionics' power, and until it has read back
+     * set-up waits for the avionics' power, not while it waits for
+     * another reason, see CockpitSetup.why, and until it has read back
      * what it put in, see setupsRunning.
      * @param {ServerRoute} route
      */
@@ -402,6 +544,6 @@
           (!s.over &&
             ((!!p && p.id === route.id && this.setupFor === route.id) ||
               (!!this.setupHeld && this.setupHeld.id === route.id) ||
-              (!!s.waiting && s.waiting.route.id === route.id))))
+              (!!s.waiting && s.waiting.route.id === route.id && !s.why))))
       );
     }

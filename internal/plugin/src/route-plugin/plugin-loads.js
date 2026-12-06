@@ -346,7 +346,7 @@
           if (!told) {
             return;
           }
-          this.setupDone = setupText(told);
+          this.setupDone = setupDoneText(told);
           if (told.summary) {
             message(told.summary, !told.ok);
           }

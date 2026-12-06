@@ -70,18 +70,36 @@
   // the page's parts change places only after it, see
   // SkyDemonConnectView.arrange.
   const PRESS_MS = 1000;
+  // The page's text is FONT_PX in a window of about 530 px, as narrow as
+  // the EFB's may be, and larger in a wider one, a px for every
+  // PX_PER_FONT_PX of its width, up to FONT_MAX_PX: as large as the EFB's
+  // own text on its tablet, whose app area is about 935 px wide, in
+  // portrait, see SkyDemonConnectView.measure. The rest of STYLE's text
+  // is in em of it.
+  const FONT_PX = 24;
+  const FONT_MAX_PX = 28;
+  const PX_PER_FONT_PX = 33;
   // From this width of the app's area on, in px, the page has two
-  // columns, see SkyDemonConnectView.arrange: the left one 420 px at
-  // least, for its widest button, the right one 482 px, as the one
-  // column of a window of about 530 px, with the margins between and
-  // around them, see STYLE. It is looked at again at most every
-  // MEASURE_MS while shown, as the EFB's window may be resized.
-  const WIDE_PX = 980;
-  // From this width of the pilot log on, in px, a point's position stays
-  // on one line: its column is 28 % of the log, see STYLE, with some room
-  // for a wider font than the one it was measured with.
+  // columns, see SkyDemonConnectView.arrange: the left one 17.5 em at
+  // least, for its widest button, the right one 20 em, as the one column
+  // of a window of about 530 px, with the margins between and around
+  // them, see STYLE, at FONT_MAX_PX, which the text is from about 910 px
+  // on. The tablet's portrait area has one. It is looked at again at
+  // most every MEASURE_MS while shown, as the EFB's window may be
+  // resized, and as the window or the EFB's panel says it was.
+  const WIDE_PX = 1140;
+  // From this width of the pilot log on, in px, at FONT_PX, and as much
+  // wider as the text is larger, a point's position stays on one line:
+  // its column is 28 % of the log, see STYLE, with some room for a wider
+  // font than the one it was measured with.
   const LOG_ROOM_PX = 560;
   const MEASURE_MS = 1000;
+  // What the width of the app's page is measured by, in this order, the
+  // first that has one, see SkyDemonConnectView.areaWidth: its area, the
+  // box the EFB puts it in, the EFB's panel, as the EFB API's PanelSize
+  // tells it, or the EFB's window; for SkyDemonConnect's log, which
+  // takes these, as contract_internal_test.go checks.
+  const WIDTH_SOURCES = ["area", "container", "panel", "window"];
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
   // Taxiing starts above this ground speed, the aircraft stands below it,

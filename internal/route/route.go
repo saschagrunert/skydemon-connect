@@ -263,10 +263,12 @@ type Route struct {
 	// CockpitSetup is whether the route plugin and the EFB app set up the
 	// cockpit at the route's start, a setting of SkyDemonConnect's, and
 	// CockpitSetupDone, for the EFB app, what the route plugin's set-up
-	// did, as its page shows it, "" for nothing: the route server sets
-	// both with each answer, as Follows.
-	CockpitSetup     bool   `json:"cockpitSetup"`
-	CockpitSetupDone string `json:"cockpitSetupDone,omitempty"`
+	// did, as its page shows it, "" for nothing, and CockpitSetupState
+	// what it does meanwhile, e.g. that it waits for the avionics' power:
+	// the route server sets them with each answer, as Follows.
+	CockpitSetup      bool   `json:"cockpitSetup"`
+	CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`
+	CockpitSetupState string `json:"cockpitSetupState,omitempty"`
 }
 
 // Title is the route's name, with which of its file's routes it is where

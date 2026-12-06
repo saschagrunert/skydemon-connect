@@ -101,8 +101,9 @@
      * that SkyDemonConnect lets the EFB app send that one meanwhile. Not
      * one only not offered, e.g. saved before the flight, nor one with
      * too many points. With what the cockpit set-up did in this flight,
-     * which SkyDemonConnect hands on to the EFB app's page while the
-     * plugin asks.
+     * else what it does, e.g. that it waits for the avionics' power, or
+     * why it didn't set up, which SkyDemonConnect logs and hands on to
+     * the EFB app's page while the plugin asks.
      */
     pollUrl() {
       const failed = this.failedSave;
@@ -111,7 +112,11 @@
         (failed && failed.loadFailed
           ? "&failed=" + encodeURIComponent(failed.id)
           : "") +
-        (this.setupDone ? "&setup=" + encodeURIComponent(this.setupDone) : "")
+        (this.setupDone
+          ? "&setup=" + encodeURIComponent(this.setupDone)
+          : this.setup.state
+            ? "&setupState=" + encodeURIComponent(this.setup.state)
+            : "")
       );
     }
 

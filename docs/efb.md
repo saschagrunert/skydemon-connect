@@ -44,12 +44,17 @@ every aircraft. Its page puts first what you need now:
 Before the flight, then in flight after the cockpit set-up at the
 route's start, in a window 530 px wide.
 
-The page fills the EFB's window, whose size varies. In a window 980 px
-wide or more, e.g. the tablet's, it has two columns: the cards on the
+The page fills the EFB's window, whose size varies: on the tablet in
+the cockpit it is about 935 px wide and 1370 px high, in portrait, and
+has one column; its text is as large as the EFB's own there, and
+smaller in a narrower window, down to the size of a window 530 px wide.
+In a window 1140 px wide or more it has two columns: the cards on the
 left, and on the right the route, what the aircraft does now and the
 block times, before the flight in that order, from the route's start on
-what the aircraft does now and the block times first; in a narrower
-window, one. The parts change places for the phase once a flight at
+what the aircraft does now and the block times first. The app tells
+SkyDemonConnect the width it measured, which its log says, e.g.
+`route: the EFB app's page is 935 px wide, measured by its area`. The
+parts change places for the phase once a flight at
 most, and between one and two columns as the window's width changes,
 never during a tap. A line with a triangle at its end shows more below
 it when tapped, and hides it when tapped again; each stays so until the
@@ -57,14 +62,18 @@ flight ends. The status line says what happened by itself: what was
 sent to the avionics and when, and what the cockpit set-up set and
 when, each after a dot, green where it went, amber where the aircraft
 didn't take something, grey else, e.g.
-`Handed to the avionics at 14:32Z · Cockpit set 14:32Z: ALT 2700, HDG/CRS 075, COM ATIS/DEL, fuel and payload`.
+`Handed to the avionics at 14:32Z · Cockpit set 14:32Z: ALT 2700, HDG/CRS 075, QNH 1018, COM ATIS/DEL, fuel and payload`.
 **Send to avionics** is below it only while the route wasn't sent, e.g.
 one saved during the flight or away from its start, or one the route
 plugin gave up on; tapped, the line also shows **Send again**.
 
-<img src="images/efb/flight-1024.png" width="640" alt="The EFB app in flight in a window 1024 px wide: on the left the status line, the fuel and payload, the card Plan and Tools; on the right what the aircraft does now, the block times and the pilot log">
+<p>
+<img src="images/efb/flight-940.png" width="320" alt="The EFB app in flight on the tablet, 940 px wide and in portrait: one column in larger text, the status line, what the aircraft does now, the block times, the pilot log with each point's position on one line, the fuel and payload, the card Plan and Tools">
+<img src="images/efb/flight-1280.png" width="480" alt="The EFB app in flight in a window 1280 px wide: on the left the status line, the fuel and payload, the card Plan and Tools; on the right what the aircraft does now, the block times and the pilot log">
+</p>
 
-In flight in a window 1024 px wide, e.g. the tablet's: two columns.
+In flight on the tablet, 940 px wide, in portrait: one column; and in a
+window 1280 px wide: two columns.
 
 The route is one line, its name, its first and last point, its level
 and the fuel planned, e.g. `EDDK-EDLN · EDDK → EDLN · FL55 · fuel 120 L`,
@@ -281,6 +290,19 @@ the next Load, other loads planned or the flight's end, it shows what the
 aircraft weighs now and its maximum, e.g. "The aircraft now weighs 1121 of
 1200 kg", in red above the maximum.
 
+Saved again in SkyDemon with other fuel or payload, e.g. full tanks, a
+route at its start is loaded again by itself, before the aircraft has
+flown, with the cockpit set-up on, the engines off and the parking brake
+set, while the aircraft still holds what the app last put in, by the
+set-up, **Load fuel and payload** or such a load before, or, where the
+set-up couldn't load them, e.g. with the parking brake off then, what it
+held at the flight's first request: e.g. `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
+which the log says too. Fuel or payload you changed since stays: the
+line of the fuel and payload then says why not, e.g.
+`SkyDemon's fuel and payload changed: not loaded again, yours kept`,
+with **Load fuel and payload** below it. Only where the app sets up the
+cockpit, not where a route plugin does.
+
 MSFS 2024's own EFB app **Mass and balance** plans with its own seat
 occupants, e.g. 170 lb on each front seat, and still shows them after a
 Load, which doesn't set them; its total mass and its fuel follow what the
@@ -422,7 +444,11 @@ for it, once a flight:
    course (CRS or OBS) of NAV1, and of NAV2 where there is one, to the
    first leg's magnetic course: its true course less MSFS's magnetic
    variation there.
-5. **The autopilot's altitude:** for a VFR route, the altitude
+5. **Altimeter:** to QNH, MSFS's sea-level pressure there, as its B key
+   sets it (`BAROMETRIC`), read back from the first altimeter, e.g.
+   "Altimeter set to QNH 1018 hPa (30.06 inHg): the sim's sea-level
+   pressure", `QNH 1018` on the MFD.
+6. **The autopilot's altitude:** for a VFR route, the altitude
    preselector to the altitude of the first leg, to 100 ft: a flight
    level as its feet, e.g. FL65 as 6500 ft, the route's altitude where
    that leg has none of its own.
@@ -431,7 +457,7 @@ The MFD says what it set in one line, its parts shortened to fit, e.g.
 `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN`,
 and what the aircraft didn't take after `not taken:`, as a warning. The
 EFB app's status line says it in full, with the time, e.g.
-`Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN, fuel and payload`,
+`Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, QNH 1018, COM ATIS/DEL, NAV INN, fuel and payload`,
 after a green dot, amber where something wasn't taken. Tapped, it lists
 it all: each value and where it came from, e.g. "COM1 Delivery 121.855:
 EDDP's, of the sim's airport data", and what wasn't set and why, e.g.
@@ -476,11 +502,28 @@ The status line tapped, in flight.
   engaged; neither it nor the heading bug in an aircraft without an
   autopilot.
 - Cold and dark, it waits for the avionics' power: once their bus has
-  10 V or more, or the avionics circuit is on, for 5 seconds, as the
-  radios may restore frequencies of their own as they boot, it takes
-  what they are set to, and sets up the cockpit, if the aircraft is
-  still on the ground at the start, and stopped or slower than 5 kt:
-  while taxiing it sets nothing.
+  10 V or more, or the avionics circuit is on, or, for an aircraft whose
+  own electrical system fills neither, the main bus has 10 V with the
+  avionics master switch on, for 5 seconds, as the radios may restore
+  frequencies of their own as they boot, it takes what they are set to,
+  and sets up the cockpit, if the aircraft is still on the ground at
+  the start, and stopped or slower than 5 kt. Still waiting after 30
+  seconds, it tells what MSFS's power signals say, also those it
+  doesn't count, e.g. `CIRCUIT GENERAL PANEL ON`, which has power with
+  the battery alone.
+- While the switch is off, the aircraft isn't at the start yet, e.g. as
+  MSFS still places it there as the flight starts, or it taxies, the
+  route waits, and is set up as that ends, e.g. at once as you turn the
+  switch on: never once the aircraft has flown.
+- Until it has set up, the status line says what it does, in grey, e.g.
+  `Cockpit set-up waits for the avionics' power` or
+  `Cockpit not set up: taxiing`, tapped with the power signals below it;
+  the line of the fuel and payload says why they weren't loaded, e.g.
+  `Not loaded by the cockpit set-up: it sets up only a route sent by itself at its start`.
+  What it does and did also goes to SkyDemonConnect's log, as it
+  changes, e.g. `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power`,
+  and so does what a route plugin's does, e.g.
+  `route: the G1000's cockpit set-up: …`.
 - A route loaded or sent while MSFS hasn't found all its points yet,
   e.g. as it still loads its data, is loaded or sent again once it has:
   that sets up the cockpit, by the VORs and NDB among them; still not
@@ -509,7 +552,7 @@ and the line of the fuel and payload says so instead, in amber, with
 `Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
 Fuel in assumed litres isn't compared.
 
-<img src="images/efb/taxi-530.png" width="320" alt="The EFB app taxiing out: the status line with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
+<img src="images/efb/taxi-530.png" width="320" alt="The EFB app taxiing out: the status line with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.

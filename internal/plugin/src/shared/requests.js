@@ -108,13 +108,15 @@
 
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
-   * gives it, with its body, as text: { route, reason, setup, setupDone },
+   * gives it, with its body, as text: { route, reason, setup, setupDone,
+   * setupState },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
    * from an older one; setupDone, for the EFB app, what the route
    * plugin's set-up did, also with a 404, "" for nothing, see
-   * CockpitSetup. A route that
+   * CockpitSetup, and setupState what it does meanwhile, e.g. that it
+   * waits for the avionics' power, "" for nothing. A route that
    * can't be read throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
@@ -134,28 +136,33 @@
         route,
         reason: "",
         setup: route.cockpitSetup !== false,
-        setupDone:
-          typeof route.cockpitSetupDone === "string"
-            ? route.cockpitSetupDone
-            : "",
+        setupDone: textOf(route.cockpitSetupDone),
+        setupState: textOf(route.cockpitSetupState),
       };
     }
     let reason = "";
     let setup = true;
     let setupDone = "";
+    let setupState = "";
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
         reason = why.reason;
       }
       setup = !why || why.cockpitSetup !== false;
-      if (why && typeof why.cockpitSetupDone === "string") {
-        setupDone = why.cockpitSetupDone;
+      if (why) {
+        setupDone = textOf(why.cockpitSetupDone);
+        setupState = textOf(why.cockpitSetupState);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
     }
-    return { route: null, reason, setup, setupDone };
+    return { route: null, reason, setup, setupDone, setupState };
+  }
+
+  /** v if a string, else "". */
+  function textOf(v) {
+    return typeof v === "string" ? v : "";
   }
 
   /**

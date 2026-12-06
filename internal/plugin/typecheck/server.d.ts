@@ -27,6 +27,7 @@ interface ServerRoute {
   profile: ServerProfile | null;
   cockpitSetup: boolean;
   cockpitSetupDone?: string;
+  cockpitSetupState?: string;
 }
 
 // route.Point: a point of the route.

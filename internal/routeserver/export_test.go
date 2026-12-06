@@ -78,3 +78,10 @@ func (s *Server) RunOn(ctx context.Context, addr string) error {
 
 	return s.Serve(ctx, listener)
 }
+
+// MaxSetupStates and MaxEFBWidths are how often what the plugins tell of
+// themselves is logged at most, for their test.
+const (
+	MaxSetupStates = maxSetupStates
+	MaxEFBWidths   = maxEFBWidths
+)

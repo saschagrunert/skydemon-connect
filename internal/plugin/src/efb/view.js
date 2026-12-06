@@ -39,6 +39,31 @@
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
 
   /**
+   * The width of el, in px, as laid out: its box's, else its content's
+   * and padding's, 0 for none, e.g. not shown, or where the engine says
+   * neither.
+   * @param {any} el
+   */
+  function boxWidth(el) {
+    if (!el) {
+      return 0;
+    }
+    const rect =
+      typeof el.getBoundingClientRect === "function"
+        ? Number(el.getBoundingClientRect().width)
+        : 0;
+    return rect > 0 ? rect : Number(el.clientWidth) || 0;
+  }
+
+  /** The page's text size, in px, for its width px: see FONT_PX. */
+  function fontFor(px) {
+    return Math.min(
+      FONT_MAX_PX,
+      Math.max(FONT_PX, Math.round(px / PX_PER_FONT_PX)),
+    );
+  }
+
+  /**
    * The app's page: what happened by itself, the route, its fuel and
    * payload, planning and the tools, in the order of the flight's phase,
    * see PAGE_ORDER. Lines with a triangle at their end show more below
@@ -108,10 +133,21 @@
       this.wantedPhase = "before";
       // wide: whether the app's area is WIDE_PX wide or more, as last
       // measured at measuredAt, see onUpdate, and shownWide whether the
-      // parts are in two columns: see arrange.
+      // parts are in two columns: see arrange. font is the text's size
+      // set, in px, see fontFor; told the width last told the sender,
+      // { px, by }, null before; panelWidth the EFB's panel's, 0 without,
+      // see areaWidth, and onResize the window's resize listener.
       this.wide = false;
       this.shownWide = false;
       this.measuredAt = -Infinity;
+      this.font = FONT_PX;
+      /** @type {{ px: number, by: string } | null} */
+      this.told = null;
+      this.panelWidth = 0;
+      /** @type {(() => void) | null} */
+      this.onResize = null;
+      // widthFailed: a width couldn't be read, logged once.
+      this.widthFailed = false;
       this.pressedAt = 0;
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.arrangeTimer = null;
@@ -295,6 +331,7 @@
         sender.sent.sub(status),
         sender.setupStatus.sub(status),
         sender.setupLines.sub(status),
+        sender.setupState.sub(status),
         sender.canSend.sub(status),
         sender.details.sub(route),
         sender.taxiStatus.sub(fuel),
@@ -311,6 +348,23 @@
         sender.createStatus.sub(tool),
         sender.created.sub(tool),
       );
+      // Measured again as the EFB's panel or window says it was resized,
+      // where they do: not waiting for the next onUpdate.
+      const w = typeof window !== "undefined" ? window : null;
+      const panel = w && w.PanelSize;
+      if (panel && panel.width && typeof panel.width.sub === "function") {
+        this.panelWidth = Number(panel.width.get()) || 0;
+        this.subs.push(
+          panel.width.sub((px) => {
+            this.panelWidth = Number(px) || 0;
+            this.remeasure();
+          }),
+        );
+      }
+      if (w && typeof w.addEventListener === "function") {
+        this.onResize = () => this.remeasure();
+        w.addEventListener("resize", this.onResize);
+      }
       // Shown from the start, not waiting for the EFB to open it.
       status();
       route();
@@ -391,23 +445,90 @@
     }
 
     /**
-     * Measures the app's area, and puts the parts in two columns from
-     * WIDE_PX on, else in one, see arrange; then the pilot log, whose
-     * positions stay on one line from LOG_ROOM_PX on. Nothing while it
-     * isn't shown, and so has no width, e.g. as the EFB makes the page.
+     * The width of the app's page, in px, { px, by }, by what it was
+     * measured, of WIDTH_SOURCES: the first of its area, the box the EFB
+     * puts it in, the EFB's panel and its window that has a width, as
+     * Coherent GT may lay out a box without telling its size; null for
+     * none, e.g. as the EFB makes the page, before it shows it.
+     * @returns {{ px: number, by: string } | null}
+     */
+    areaWidth() {
+      const root = this.refs.root.instance;
+      const w = typeof window !== "undefined" ? window : null;
+      const doc = typeof document !== "undefined" ? document : null;
+      const widths = [
+        () => boxWidth(root),
+        () => boxWidth(root && root.parentElement),
+        () => this.panelWidth,
+        () =>
+          (doc && doc.documentElement && doc.documentElement.clientWidth) ||
+          (w && w.innerWidth),
+      ];
+      for (let i = 0; i < widths.length; i++) {
+        let px = 0;
+        try {
+          px = Math.round(Number(widths[i]()));
+        } catch (e) {
+          // Logged once: measured again each MEASURE_MS.
+          if (!this.widthFailed) {
+            this.widthFailed = true;
+            console.error(
+              "[SkyDemonConnect] width by " +
+                WIDTH_SOURCES[i] +
+                ": " +
+                errorText(e),
+            );
+          }
+        }
+        if (px > 0 && Number.isFinite(px)) {
+          return { px, by: WIDTH_SOURCES[i] };
+        }
+      }
+      return null;
+    }
+
+    /**
+     * Measures the app's page, see areaWidth, sizes its text for it, see
+     * fontFor, and puts the parts in two columns from WIDE_PX on, else in
+     * one, see arrange; then the pilot log, whose positions stay on one
+     * line from LOG_ROOM_PX on, at FONT_PX, as much wider as the text is
+     * larger, its own width, else as the columns have it. Tells the
+     * sender a width it hasn't, see Sender.measured. Nothing without a
+     * width.
      */
     measure() {
+      const got = this.areaWidth();
+      if (!got) {
+        return;
+      }
       const r = this.refs;
-      /** @type {(name: string) => number} */
-      const width = (name) =>
-        r[name].instance ? Number(r[name].instance.clientWidth) || 0 : 0;
-      if (width("root") > 0) {
-        this.wide = width("root") >= WIDE_PX;
-        this.arrange();
-        r.main.instance.classList.toggle(
-          "sdc-roomy",
-          width("routeBox") >= LOG_ROOM_PX,
-        );
+      const font = fontFor(got.px);
+      if (font !== this.font) {
+        this.font = font;
+        r.root.instance.style.fontSize = font + "px";
+      }
+      this.wide = got.px >= WIDE_PX;
+      this.arrange();
+      // Its padding on both sides, and between the columns, see STYLE,
+      // the right one three fifths.
+      const log =
+        boxWidth(r.routeBox.instance) ||
+        (this.shownWide ? ((got.px - 72) * 3) / 5 : got.px - 48);
+      r.main.instance.classList.toggle(
+        "sdc-roomy",
+        log >= (LOG_ROOM_PX * font) / FONT_PX,
+      );
+      const told = this.told;
+      if (!told || told.px !== got.px || told.by !== got.by) {
+        this.told = got;
+        this.props.sender.measured(got.px, got.by);
+      }
+    }
+
+    /** Measures again, see measure, while shown. */
+    remeasure() {
+      if (!this.hidden) {
+        this.measure();
       }
     }
 
@@ -442,7 +563,7 @@
     showParts() {
       const s = this.props.sender;
       const page = s.page.get();
-      const lines = s.setupLines.get().length > 0;
+      const lines = this.setupShown().lines.length > 0;
       const canSend = s.canSend.get();
       this.fold("status", lines || (canSend && !page.send), lines);
       this.shown("sendButtons", page.send || (this.open.status && canSend));
@@ -468,22 +589,42 @@
     }
 
     /**
+     * What the status line says of the cockpit set-up: what it did, its
+     * summary and lines, else what it does, see Sender.setupState, its
+     * first line the summary, waiting then.
+     * @returns {{ summary: string, lines: string[], waiting: boolean }}
+     */
+    setupShown() {
+      const s = this.props.sender;
+      const summary = s.setupStatus.get();
+      if (summary !== "") {
+        return { summary, lines: s.setupLines.get(), waiting: false };
+      }
+      const state = s.setupState.get();
+      const lines = state !== "" ? state.split("\n") : [""];
+      return { summary: lines[0], lines: lines.slice(1), waiting: true };
+    }
+
+    /**
      * The status line, see statusHtml, and below it all the cockpit
-     * set-up did, with the Send button's text.
+     * set-up did, or what it does, see setupShown, with the Send button's
+     * text.
      */
     showStatus() {
       const s = this.props.sender;
       const sent = s.sent.get();
+      const setup = this.setupShown();
       this.html(
         "statusLine",
         statusHtml(
           s.status.get(),
           sent,
-          s.setupStatus.get(),
-          s.setupLines.get(),
+          setup.summary,
+          setup.lines,
+          setup.waiting,
         ),
       );
-      this.html("statusMore", setupHtml(s.setupLines.get()));
+      this.html("statusMore", setupHtml(setup.lines));
       this.refs.send.instance.textContent = sent
         ? "Send again"
         : "Send to avionics";
@@ -649,6 +790,10 @@
       if (this.arrangeTimer !== null) {
         clearTimeout(this.arrangeTimer);
         this.arrangeTimer = null;
+      }
+      if (this.onResize !== null) {
+        window.removeEventListener("resize", this.onResize);
+        this.onResize = null;
       }
       for (const sub of this.subs) {
         sub.destroy();

@@ -26,8 +26,9 @@
 
   // A Cessna 172 of the legacy fuel system, as SkyDemon's aircraft of the
   // route has it, with an autopilot, two COM and two NAV radios and no
-  // ADF, powered, its engine off and its parking brake set, at the start
-  // at 14:32Z, with a little fuel and its default pilot.
+  // ADF, its altimeter at standard, powered, its engine off and its
+  // parking brake set, at the start at 14:32Z, with a little fuel and its
+  // default pilot, a QNH of 1018 hPa.
   const AIRCRAFT = {
     "FUEL TANK LEFT MAIN CAPACITY": 26,
     "FUEL TANK RIGHT MAIN CAPACITY": 26,
@@ -52,6 +53,8 @@
     "NAV AVAILABLE:2": 1,
     "COM ACTIVE FREQUENCY:1": 121.5,
     "NAV STANDBY FREQUENCY:1": 110.5,
+    "KOHLSMAN SETTING MB:1": 1013.25,
+    "SEA LEVEL PRESSURE": 1018.4,
     "BRAKE PARKING POSITION": 1,
     // 3° east, as the framework's MagVar has it, see harness.js.
     MAGVAR: 3,
