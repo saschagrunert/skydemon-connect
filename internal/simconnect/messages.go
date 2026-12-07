@@ -161,6 +161,9 @@ type dispatcher struct {
 	badData bool
 	// badTraffic is badData for the traffic definition.
 	badTraffic bool
+	// categoryOff holds the floats of the kind of aircraft the sim
+	// rejected, by name, see rejectedCategory.
+	categoryOff map[string]bool
 	// trafficOff is set once a traffic request failed, until the session
 	// is no longer live: the next flight asks again.
 	trafficOff bool
@@ -385,6 +388,7 @@ func (d *dispatcher) exception(buf []byte) {
 	if full {
 		sendID = binary.LittleEndian.Uint32(buf[sendIDOffset:])
 		key.call = d.sends.name(sendID)
+		d.rejectedCategory(key.call)
 
 		if key.call == "" {
 			key.index = binary.LittleEndian.Uint32(buf[indexOffset:])

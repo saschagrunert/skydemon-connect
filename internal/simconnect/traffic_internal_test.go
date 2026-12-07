@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,7 +41,8 @@ func trafficFloats() [numTrafficFloats]float64 {
 
 // trafficBlock is one object's data block; strs are its strings in the
 // order of the s* constants, the ATC ID, the airline and the flight
-// number, those left out empty.
+// number, those left out empty. Its engine type and weight are 0, a
+// piston aircraft of no known weight.
 func trafficBlock(t *testing.T, v [numTrafficFloats]float64, strs ...string) []byte {
 	t.Helper()
 
@@ -59,7 +61,17 @@ func trafficBlock(t *testing.T, v [numTrafficFloats]float64, strs ...string) []b
 		b = append(b, s[i][:]...)
 	}
 
-	return b
+	return append(b, make([]byte, numCategoryFloats*8)...)
+}
+
+// withCategory is block with its engine type and maximum gross weight
+// set.
+func withCategory(block []byte, engine, weightLb float64) []byte {
+	out := slices.Clone(block)
+	binary.LittleEndian.PutUint64(out[trafficCategoryAt+cEngineType*8:], math.Float64bits(engine))
+	binary.LittleEndian.PutUint64(out[trafficCategoryAt+cMaxWeight*8:], math.Float64bits(weightLb))
+
+	return out
 }
 
 // msgTraffic is a SIMCONNECT_RECV_SIMOBJECT_DATA_BYTYPE for entry of
@@ -84,11 +96,11 @@ func msgTraffic(request, object, entry, outOf uint32, data []byte) []byte {
 func TestToTraffic(t *testing.T) {
 	t.Parallel()
 
-	got, ok := toTraffic(trafficBlock(t, trafficFloats(), "D-EABC"))
+	got, ok := toTraffic(trafficBlock(t, trafficFloats(), "D-EABC"), trafficDataLen)
 
 	want := position.Traffic{
 		Callsign: "D-EABC", Lat: 51.5, Lon: 12.25, AltM: 1000, VSFpm: 500,
-		TrackTrue: 90, GSKnots: 120, ICAO: 0, Airborne: true,
+		TrackTrue: 90, GSKnots: 120, ICAO: 0, Category: 1, Airborne: true,
 	}
 	if !ok || got != want {
 		t.Errorf("got %+v, %v; want %+v", got, ok, want)
@@ -97,12 +109,12 @@ func TestToTraffic(t *testing.T) {
 	ground := trafficFloats()
 	ground[tOnGround] = 1
 
-	if got, _ := toTraffic(trafficBlock(t, ground, "X")); got.Airborne {
+	if got, _ := toTraffic(trafficBlock(t, ground, "X"), trafficDataLen); got.Airborne {
 		t.Error("on the ground, but airborne")
 	}
 
 	// Only that label, in any case, is MSFS's generic traffic.
-	got, ok = toTraffic(trafficBlock(t, trafficFloats(), "AS-GENX"))
+	got, ok = toTraffic(trafficBlock(t, trafficFloats(), "AS-GENX"), trafficDataLen)
 	if !ok || got.Callsign != "AS-GENX" {
 		t.Errorf("AS-GENX: got %+v, %v", got, ok)
 	}
@@ -119,10 +131,106 @@ func TestToTraffic(t *testing.T) {
 		{[]string{"", "dlh", "4ab"}, "DLH4AB"},
 		{[]string{"G-EZBA", "EZY", "45AB\x00junk"}, "EZY45AB"},
 	} {
-		got, ok := toTraffic(trafficBlock(t, trafficFloats(), tc.strs...))
+		got, ok := toTraffic(trafficBlock(t, trafficFloats(), tc.strs...), trafficDataLen)
 		if !ok || got.Callsign != tc.want {
 			t.Errorf("%q: got %+v, %v; want %q", tc.strs, got, ok, tc.want)
 		}
+	}
+}
+
+// An aircraft's category comes from its engine type and its maximum gross
+// weight: a glider without an engine and light, a rotorcraft with a
+// helicopter's turbine, else by weight, light where it isn't known.
+func TestTrafficCategory(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name             string
+		engine, weightLb float64
+		want             uint8
+	}{
+		{"piston, no weight", 0, 0, 1},
+		{"piston, light", 0, 2550, 1},
+		{"turboprop, just light", 5, 15499, 1},
+		{"turboprop, small", 5, 15500, 2},
+		{"jet, just small", 1, 74999, 2},
+		{"jet, large", 1, 75000, 3},
+		{"jet, just large", 1, 299999, 3},
+		{"jet, exactly 300,000 lb", 1, 300000, 3},
+		{"jet, heavy", 1, 300001, 5},
+		{"jet, negative weight", 1, -1, 1},
+		{"glider", 2, 1300, 9},
+		{"glider, weight not known", 2, 0, 9},
+		{"small without an engine", 2, 20000, 2},
+		{"heavy without an engine", 2, 900000, 5},
+		{"helicopter turbine", 3, 11000, 7},
+		{"unsupported", 4, 2000, 1},
+	} {
+		if got := category(tc.engine, tc.weightLb); got != tc.want {
+			t.Errorf("%s: category(%g, %g) = %d, want %d", tc.name, tc.engine, tc.weightLb, got,
+				tc.want)
+		}
+
+		got, ok := toTraffic(withCategory(trafficBlock(t, trafficFloats(), "X"), tc.engine,
+			tc.weightLb), trafficDataLen)
+		if !ok || got.Category != tc.want {
+			t.Errorf("%s: block's category %d, %v; want %d", tc.name, got.Category, ok, tc.want)
+		}
+	}
+
+	// A block without the floats of the kind of aircraft, as after the
+	// sim rejected them, or with values that aren't numbers, is read, as
+	// light; one shorter than minLen isn't.
+	full := withCategory(trafficBlock(t, trafficFloats(), "X"), 1, 400000)
+	nan := withCategory(full, math.NaN(), 400000)
+
+	for _, tc := range []struct {
+		name   string
+		block  []byte
+		minLen int
+		ok     bool
+	}{
+		{"without both", full[:trafficCategoryAt], trafficCategoryAt, true},
+		{"without one", full[:trafficCategoryAt+8], trafficCategoryAt + 8, true},
+		{"NaN engine type", nan, trafficDataLen, true},
+		{"one short", full[:trafficDataLen-8], trafficDataLen, false},
+		{"below the strings' end", full[:trafficCategoryAt-8], trafficCategoryAt - 8, false},
+	} {
+		got, ok := toTraffic(tc.block, tc.minLen)
+		if ok != tc.ok || ok && (got.Category != 1 || got.Callsign != "X") {
+			t.Errorf("%s: got %+v, %v; want ok %v, X as light", tc.name, got, ok, tc.ok)
+		}
+	}
+
+	// The definition asks for them last, as floats.
+	vars := trafficVars()
+
+	for i, want := range []string{cEngineType: "ENGINE TYPE", cMaxWeight: "MAX GROSS WEIGHT"} {
+		at := numTrafficFloats + numTrafficStrings + i
+		if v := vars[at]; v.name != want || v.datatype != datatypeFloat64 {
+			t.Errorf("variable %d is %+v, want %s as FLOAT64", at, v, want)
+		}
+	}
+}
+
+// A helicopter, by the object type asked for, is a rotorcraft whatever
+// its block says; an aircraft keeps its own category.
+func TestTrafficHelicopterCategory(t *testing.T) {
+	t.Parallel()
+
+	var state trafficState
+
+	_, _ = state.due(time.Now(), noAsk)
+
+	light := position.Traffic{Callsign: "A", Category: 1}
+	heavy := position.Traffic{Callsign: "H", Category: 5}
+
+	state.add(firstAircraft, 1, 1, 100, light, true)
+	state.add(firstHelicopters, 1, 1, 101, heavy, true)
+
+	got := state.all()
+	if len(got) != 2 || got[0].Category != 1 || got[1].Category != 7 {
+		t.Errorf("all %+v, want A light and H a rotorcraft", got)
 	}
 }
 
@@ -176,13 +284,13 @@ func TestToTrafficSkipped(t *testing.T) {
 		"infinite":    trafficBlock(t, inf, "X"),
 		"past a pole": trafficBlock(t, north, "X"),
 		"past 180°":   trafficBlock(t, west, "X"),
-		"short":       trafficBlock(t, trafficFloats(), "X")[:trafficDataLen-1],
+		"short":       trafficBlock(t, trafficFloats(), "X")[:trafficCategoryAt-1],
 		"AS-GEN":      trafficBlock(t, trafficFloats(), "AS-GEN"),
 		"as-gen":      trafficBlock(t, trafficFloats(), "as-gen"),
 		// Whatever its airline and flight number.
 		"AS-GEN as an airliner": trafficBlock(t, trafficFloats(), "AS-GEN", "DLH", "123"),
 	} {
-		if _, ok := toTraffic(data); ok {
+		if _, ok := toTraffic(data, trafficDataLen); ok {
 			t.Errorf("%s: not skipped", name)
 		}
 	}
@@ -985,6 +1093,68 @@ func TestTrafficDataIgnored(t *testing.T) {
 			len(r.asks) != 2 {
 			t.Errorf("%s: traffic %+v, events %q, log %q, asked %q",
 				tc.name, got, r.String(), out.String(), r.asks)
+		}
+	}
+}
+
+// A block without the floats of the kind of aircraft the sim rejected, as
+// its exceptions name them, is logged once and its targets kept, as light.
+// One as short without those exceptions, as after an earlier float was
+// rejected, would be read shifted: it is dropped, as is one shorter than
+// those rejected leave it.
+func TestTrafficDataWithoutCategory(t *testing.T) {
+	t.Parallel()
+
+	const (
+		engine = "add ENGINE TYPE (traffic)"
+		weight = "add MAX GROSS WEIGHT (traffic)"
+		kept   = "the kinds of aircraft not known"
+		used   = "not used"
+	)
+
+	for _, tc := range []struct {
+		name     string
+		rejected []string
+		n        int
+		log      string
+		targets  int
+	}{
+		{"both rejected", []string{engine, weight}, trafficCategoryAt, kept, 2},
+		{"engine type rejected", []string{engine}, trafficCategoryAt + 8, kept, 2},
+		{"weight rejected", []string{weight}, trafficCategoryAt + 8, kept, 2},
+		{"another rejected", []string{"add VERTICAL SPEED (traffic)"}, trafficCategoryAt + 8, used, 0},
+		{"nothing named", nil, trafficCategoryAt + 8, used, 0},
+		{"one rejected, two missing", []string{engine}, trafficCategoryAt, used, 0},
+	} {
+		var r trafficRecorder
+
+		l, out := testutil.Logger()
+		d := &dispatcher{log: l, h: r.handlers()}
+		d.sends.names = map[uint32]string{}
+
+		for i, call := range tc.rejected {
+			d.sends.names[uint32(50+i)] = call
+			d.handle(exceptionFor(byte(50+i), 1))
+		}
+
+		_, _ = d.traffic.due(time.Now(), noAsk)
+
+		short := withCategory(trafficBlock(t, trafficFloats(), "X"), 1, 400000)[:tc.n]
+		d.handle(msgTraffic(firstAircraft, 8, 1, 2, short))
+		d.handle(msgTraffic(firstAircraft, 9, 2, 2, short))
+
+		want := fmt.Sprintf("simconnect: traffic data block of %d bytes (%d variables), want "+
+			"%d bytes (%d variables), %s", tc.n, numTrafficVars, trafficDataLen, numTrafficVars,
+			tc.log)
+		if n := strings.Count(out.String(), want); n != 1 {
+			t.Errorf("%s: logged %d times, want once: %q", tc.name, n, out.String())
+		}
+
+		got := d.traffic.all()
+
+		light := len(got) == 0 || got[0].Category == 1 && got[0].Callsign == "X"
+		if len(got) != tc.targets || !light {
+			t.Errorf("%s: traffic %+v, want %d light targets X", tc.name, got, tc.targets)
 		}
 	}
 }

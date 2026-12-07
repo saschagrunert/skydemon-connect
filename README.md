@@ -13,7 +13,8 @@ stop with MSFS, and [updates itself](docs/reference.md#updates). It also
 brings:
 
 - [**Traffic:**](docs/reference.md#traffic) the aircraft around you show up
-  in SkyDemon.
+  in SkyDemon, with [GDL90](docs/reference.md#gdl90) each with the symbol
+  of its kind, e.g. a helicopter or a glider.
 - **Your route in the avionics:** the route you save in SkyDemon loads into
   the G1000, the G3000, the G3X Touch, the TDS GTNXi, or other avionics
   through the EFB, e.g. the GNS 430. See

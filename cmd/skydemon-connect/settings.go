@@ -288,17 +288,19 @@ func removeAppFile(dir, name string) error {
 
 // liveSettings are the settings while the app runs, which the tray's
 // Settings submenu changes. A change there to where positions go, to the
-// traffic or to the openAIP key applies at once, as the SimBrief user,
-// read at each use, does; the rest, and a change of the file by hand,
-// apply from the next start.
+// traffic, to GDL90 or to the openAIP key applies at once, as the
+// SimBrief user, read at each use, does; the rest, and a change of the
+// file by hand, apply from the next start.
 type liveSettings struct {
 	l *log.Logger
 	// started is the config the app started with.
 	started *config
 	// useUDP sends to spec from now on, nil when UDP is off. useTraffic
-	// turns the traffic on or off, nil when it can't.
+	// turns the traffic on or off, nil when it can't, and useGDL90 GDL90,
+	// nil when UDP is off.
 	useUDP     func(spec *targets.Spec)
 	useTraffic func(on bool)
+	useGDL90   func(on bool)
 	// keyChanged has the routes read the openAIP key anew, nil without
 	// routes, see liveOpenAIP.
 	keyChanged func()

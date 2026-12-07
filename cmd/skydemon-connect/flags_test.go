@@ -248,11 +248,11 @@ func TestPassOn(t *testing.T) {
 	}
 
 	routes := filepath.Join(t.TempDir(), "My Routes")
-	c = flags(t, "-no-traffic", "-routes", routes)
+	c = flags(t, "-no-traffic", "-no-gdl90", "-routes", routes)
 
-	want = []string{`-no-traffic=true`, `-routes=` + routes}
-	if !slices.Equal(c.passOn, want) {
-		t.Errorf("passOn %q, want %q", c.passOn, want)
+	want = []string{`-no-gdl90=true`, `-no-traffic=true`, `-routes=` + routes}
+	if !slices.Equal(c.passOn, want) || !c.noGDL90 {
+		t.Errorf("passOn %q, want %q; noGDL90 %v", c.passOn, want, c.noGDL90)
 	}
 
 	if c := flags(t, "-udp=auto"); c.passOn != nil {

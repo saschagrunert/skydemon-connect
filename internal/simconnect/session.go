@@ -370,6 +370,10 @@ func airportsTick(c conn, d *dispatcher) {
 	d.airports.ask(time.Now())
 }
 
+// trafficCallSuffix ends the names of the traffic definition's calls, e.g.
+// "add VERTICAL SPEED (traffic)".
+const trafficCallSuffix = " (traffic)"
+
 // defineTraffic sets up the traffic definition, recording the calls in s.
 func defineTraffic(c conn, s *sends) error {
 	for _, v := range trafficVars() {
@@ -378,7 +382,7 @@ func defineTraffic(c conn, s *sends) error {
 			return fmt.Errorf("add %s: %w", v.name, err)
 		}
 
-		s.record(c, "add "+v.name+" (traffic)")
+		s.record(c, "add "+v.name+trafficCallSuffix)
 	}
 
 	return nil

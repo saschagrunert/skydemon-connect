@@ -109,7 +109,7 @@ func (f *Feed) runTraffic(ctx context.Context) {
 			f.mu.Lock()
 			own, send := f.toSendLocked(now)
 			traffic, answered, fn, dests := f.traffic, f.trafficAt, f.trafficFunc, f.targets
-			told := f.told
+			told, gdl := f.told, f.gdl90
 			f.mu.Unlock()
 
 			paused := f.flight.isPaused()
@@ -119,7 +119,7 @@ func (f *Feed) runTraffic(ctx context.Context) {
 			}
 
 			if fn != nil {
-				f.sendTraffic(nearest(own, fn(own, now)), dests)
+				f.sendTraffic(nearest(own, fn(own, now)), dests, gdl)
 
 				continue
 			}
@@ -133,7 +133,7 @@ func (f *Feed) runTraffic(ctx context.Context) {
 				return answered.Sub(told[t.ICAO].at) < stillAfter
 			}
 
-			f.sendTraffic(movedOn(nearest(own, traffic), age, moving), dests)
+			f.sendTraffic(movedOn(nearest(own, traffic), age, moving), dests, gdl)
 		}
 	}
 }
@@ -193,14 +193,19 @@ func movedOn(
 	return out
 }
 
-// sendTraffic sends every target in traffic to dests. Failures show in the
+// sendTraffic sends every target in traffic to dests, and with gdl as
+// GDL90 to their addresses too, see GDL90Targets. Failures show in the
 // position sends, which go to the same destinations.
-func (f *Feed) sendTraffic(traffic []position.Traffic, dests []netip.AddrPort) {
+func (f *Feed) sendTraffic(traffic []position.Traffic, dests []netip.AddrPort, gdl bool) {
 	for _, tr := range traffic {
 		msg := []byte(foreflight.XTRAFFIC(f.out.Name, tr))
 
 		for _, t := range dests {
 			_, _ = f.out.UDP.WriteToUDPAddrPort(msg, t)
 		}
+	}
+
+	if gdl {
+		f.sendGDL90Traffic(traffic, GDL90Targets(dests))
 	}
 }

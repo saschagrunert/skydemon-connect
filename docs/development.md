@@ -28,7 +28,11 @@ sentences. The track is the ground track, including wind drift; all
 directions are true. Once a second it asks MSFS for the aircraft and
 helicopters within 30 NM and sends up to 50 of them as `XTRAFFIC`,
 ranked as in the [reference](reference.md#traffic), leaving out your own
-and those with the ATC ID `AS-GEN`. The route plugin is one plain
+and those with the ATC ID `AS-GEN`. Alongside, it sends GDL90 to port
+4000 of the same addresses: the heartbeat once a second, and in a
+flight the own aircraft five times a second and the traffic, with each
+aircraft's kind, once a second, see
+[GDL90](reference.md#gdl90). The route plugin is one plain
 JavaScript file, `html_ui/SkyDemonConnect/route-plugin.js`, using the
 avionics' own flight planning code; `html_ui/Plugins/skydemon-connect.xml`
 registers it for each avionics it supports. `go generate` makes it and
@@ -61,6 +65,8 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/foreflight`: the ForeFlight simulator messages SkyDemon reads.
 - `internal/forms`: fills in VATSIM's flight plan form and SimBrief's
   dispatch page.
+- `internal/gdl90`: the GDL90 messages of the own aircraft and the
+  traffic.
 - `internal/geonames`: names SkyDemon's towns from GeoNames.
 - `internal/gtn`: writes the route as a flight plan for the TDS GTNXi, and
   its points' names as the GTN's user waypoints.

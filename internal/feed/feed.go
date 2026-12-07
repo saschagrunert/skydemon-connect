@@ -165,12 +165,14 @@ type UDPWriter interface {
 // with SetTargets.
 type Outputs struct {
 	// UDP sends ForeFlight XGPS, XATT and XTRAFFIC messages to the
-	// targets. Leave it nil (not a nil *net.UDPConn) when there is no UDP
-	// output.
+	// targets, and GDL90 to their addresses, see GDL90Targets. Leave it
+	// nil (not a nil *net.UDPConn) when there is no UDP output.
 	UDP UDPWriter
 	// Name is the simulator name in the messages.
 	Name       string
 	NoAttitude bool
+	// NoGDL90 starts the feed without GDL90, which SetGDL90 turns on.
+	NoGDL90 bool
 	// Serial receives NMEA sentences, e.g. a (virtual) COM port, called
 	// SerialName in messages.
 	Serial     io.Writer
@@ -240,6 +242,11 @@ type Feed struct {
 	live bool
 	// connected is true while a session with the sim is up.
 	connected bool
+	// gdl90 is true while GDL90 is sent, see SetGDL90.
+	gdl90 bool
+	// gdl90Said is the log's last line on GDL90, see tellGDL90Locked.
+	gdl90Said string
+	l         *log.Logger
 }
 
 // New returns a feed sending to out, logging output failures to l.
@@ -250,6 +257,8 @@ func New(out Outputs, l *log.Logger) *Feed {
 		errs:      report.NewSettled(l, outputSettle),
 		forgotten: map[string]uint64{},
 		flight:    newFlightTracker(),
+		gdl90:     !out.NoGDL90,
+		l:         l,
 	}
 }
 
@@ -403,7 +412,8 @@ func (f *Feed) FailingTargets() []netip.AddrPort {
 // SetTargets replaces the UDP destinations, e.g. after a network change.
 // named are those of t the user named, e.g. a tablet, rather than auto
 // added, see targets.Resolver.Named: UDP fails while sending to every one
-// of them fails, see udpFailureLocked.
+// of them fails, see udpFailureLocked. The log tells where GDL90 goes
+// from then on, if that changed, see tellGDL90Locked.
 func (f *Feed) SetTargets(t, named []netip.AddrPort) {
 	f.mu.Lock()
 
@@ -421,7 +431,9 @@ func (f *Feed) SetTargets(t, named []netip.AddrPort) {
 		f.keys[i] = udpKey(to)
 	}
 
+	line := f.tellGDL90Locked()
 	f.forgetLocked(gone)
+	f.logGDL90(line)
 }
 
 // Status returns a snapshot for the UI.
@@ -472,6 +484,7 @@ func (f *Feed) Run(ctx context.Context) {
 		// Hundreds of datagrams a second, should writes block, must not
 		// delay the positions either.
 		wg.Go(func() { f.runTraffic(ctx) })
+		wg.Go(func() { f.runGDL90(ctx) })
 	}
 
 	tick := time.NewTicker(time.Second / RateHz)

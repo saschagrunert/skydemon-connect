@@ -389,8 +389,9 @@ func TestLiveOutputsTraffic(t *testing.T) {
 	s := newLiveSettings(flags(t), t.TempDir(), testutil.Log(t))
 	liveOutputs(s, &outputs{}, nil, &sending, f)
 
-	if s.useUDP != nil || s.useTraffic == nil {
-		t.Fatalf("UDP off: useUDP set %v, useTraffic set %v", s.useUDP != nil, s.useTraffic != nil)
+	if s.useUDP != nil || s.useGDL90 != nil || s.useTraffic == nil {
+		t.Fatalf("UDP off: useUDP set %v, useGDL90 set %v, useTraffic set %v", s.useUDP != nil,
+			s.useGDL90 != nil, s.useTraffic != nil)
 	}
 
 	f.SetTraffic([]position.Traffic{{Callsign: "D-EABC", ICAO: 1}})
@@ -422,6 +423,7 @@ type testSettings struct {
 
 	udp     []string
 	traffic []bool
+	gdl90   []bool
 	opened  []string
 }
 
@@ -432,6 +434,7 @@ func newTestSettings(t *testing.T, args ...string) *testSettings {
 	live := &testSettings{liveSettings: newLiveSettings(&c, t.TempDir(), testutil.Log(t))}
 	live.useUDP = func(spec *targets.Spec) { live.udp = append(live.udp, spec.Describe()) }
 	live.useTraffic = func(on bool) { live.traffic = append(live.traffic, on) }
+	live.useGDL90 = func(on bool) { live.gdl90 = append(live.gdl90, on) }
 	live.open = func(path string) error {
 		live.opened = append(live.opened, path)
 
@@ -498,7 +501,8 @@ func (ts *testSettings) file(t *testing.T, name string) string {
 	return string(b)
 }
 
-// Send to a tablet and Send traffic apply at once, and are saved.
+// Send to a tablet, Send traffic and Send GDL90 apply at once, and are
+// saved.
 func TestSettingsLive(t *testing.T) {
 	t.Parallel()
 
@@ -548,6 +552,46 @@ func TestSettingsLive(t *testing.T) {
 	if !slices.Equal(s.traffic, []bool{false, true}) {
 		t.Errorf("traffic %v", s.traffic)
 	}
+
+	if it := item(t, s.liveSettings, "Send GDL90"); !it.Checked {
+		t.Error("GDL90 off at first")
+	}
+
+	if msg := change(t, s.liveSettings, "Send GDL90", ""); msg != "Not sending GDL90." {
+		t.Errorf("GDL90: %q", msg)
+	}
+
+	if it := item(t, s.liveSettings, "Send GDL90"); it.Checked ||
+		!strings.Contains(s.file(t, settingsfile.Name), "no-gdl90=true") {
+		t.Errorf("GDL90 still on, file %q", s.file(t, settingsfile.Name))
+	}
+
+	if msg := change(t, s.liveSettings, "Send GDL90", ""); msg !=
+		"Sending GDL90 on port 4000 too." {
+		t.Errorf("GDL90 on: %q", msg)
+	}
+
+	if !slices.Equal(s.gdl90, []bool{false, true}) ||
+		strings.Contains(s.file(t, settingsfile.Name), "no-gdl90") {
+		t.Errorf("GDL90 %v, file %q", s.gdl90, s.file(t, settingsfile.Name))
+	}
+}
+
+// Without UDP at the start, Send GDL90 is saved for the next start.
+func TestSettingsGDL90NextStart(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+	s.useGDL90 = nil
+
+	if msg := change(t, s.liveSettings, "Send GDL90", ""); msg !=
+		"Not sending GDL90. "+restartText {
+		t.Errorf("GDL90: %q", msg)
+	}
+
+	if !strings.Contains(s.file(t, settingsfile.Name), "no-gdl90=true") {
+		t.Errorf("file %q", s.file(t, settingsfile.Name))
+	}
 }
 
 // A file changed by hand applies from the next start: the menu shows it,
@@ -557,18 +601,19 @@ func TestSettingsByHand(t *testing.T) {
 
 	s := newTestSettings(t)
 
-	err := writeAppFile(s.dir, settingsfile.Name, "no-traffic=true\nudp=192.168.1.9\n")
+	err := writeAppFile(s.dir, settingsfile.Name, "no-traffic=true\nno-gdl90\nudp=192.168.1.9\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if item(t, s.liveSettings, "Send traffic").Checked ||
+		item(t, s.liveSettings, "Send GDL90").Checked ||
 		item(t, s.liveSettings, "Send to a tablet").Ask.Text != "192.168.1.9" {
 		t.Error("the menu doesn't show the file")
 	}
 
-	if len(s.udp) != 0 || len(s.traffic) != 0 {
-		t.Errorf("applied: udp %q, traffic %v", s.udp, s.traffic)
+	if len(s.udp) != 0 || len(s.traffic) != 0 || len(s.gdl90) != 0 {
+		t.Errorf("applied: udp %q, traffic %v, GDL90 %v", s.udp, s.traffic, s.gdl90)
 	}
 }
 
@@ -881,7 +926,8 @@ func TestSettingsFileTooLarge(t *testing.T) {
 }
 
 // An option given at the start greys its item out, as do -test-traffic
-// and UDP off the traffic's; without a folder, all are.
+// and UDP off the traffic's, and UDP off GDL90's; without a folder, all
+// are.
 func TestSettingsOff(t *testing.T) {
 	t.Parallel()
 
@@ -896,6 +942,9 @@ func TestSettingsOff(t *testing.T) {
 		{[]string{"-no-traffic"}, "Send traffic", "-no-traffic given at start"},
 		{[]string{"-test-traffic"}, "Send traffic", "-test-traffic given at start"},
 		{[]string{"-udp=", "-com", "COM1"}, "Send traffic", "UDP is off"},
+		{[]string{"-no-gdl90"}, "Send GDL90", "-no-gdl90 given at start"},
+		{[]string{"-udp=", "-com", "COM1"}, "Send GDL90", "UDP is off"},
+		{[]string{"-test-traffic"}, "Send GDL90", ""},
 		{[]string{"-no-route"}, "SkyDemon routes", "-no-route given at start"},
 		{[]string{"-routes", routes}, "SkyDemon's Routes folder", "-routes given at start"},
 		{nil, "Send to a tablet", ""},
