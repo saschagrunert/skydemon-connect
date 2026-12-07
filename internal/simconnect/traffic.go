@@ -46,8 +46,21 @@ const (
 
 	// maxCallsign is the length of an ADS-B callsign.
 	maxCallsign = 8
+	// airlineLen is the length of an airline's ICAO designator.
+	airlineLen = 3
+	// maxFlightDigits and maxFlightLetters are the most digits and
+	// letters after them of a flight number in an ADS-B flight ID, e.g.
+	// 1234 or 45AB.
+	maxFlightDigits  = 4
+	maxFlightLetters = 2
 	// maxICAO is the highest 24-bit ICAO address.
 	maxICAO = 1<<24 - 1
+
+	// labelLogFor and maxLabelLogs bound the log of how targets are
+	// labelled, see labelLog: enough to tell what MSFS and the injectors
+	// give, without filling the log over a long flight.
+	labelLogFor  = 10 * time.Minute
+	maxLabelLogs = 40
 )
 
 const (
@@ -65,11 +78,21 @@ const (
 	numTrafficFloats
 )
 
-// numTrafficVars counts trafficVars: the floats and the ATC ID.
-const numTrafficVars = numTrafficFloats + 1
+// The strings of the traffic definition, after its floats, in this order.
+const (
+	sATCID = iota
+	sAirline
+	sFlight
+
+	numTrafficStrings
+)
+
+// numTrafficVars counts trafficVars: the floats and the strings.
+const numTrafficVars = numTrafficFloats + numTrafficStrings
 
 // trafficVars returns the traffic definition: the floats indexed by the t*
-// constants, then the ATC ID (the registration or callsign) as a string.
+// constants, then the strings indexed by the s* constants: the ATC ID (the
+// registration or callsign), the airline and the flight number.
 func trafficVars() []simVar {
 	f := float64Var
 
@@ -85,11 +108,28 @@ func trafficVars() []simVar {
 		tOnGround: f("SIM ON GROUND", "bool"),
 		tUser:     f("IS USER SIM", "bool"),
 		{"ATC ID", "", datatypeString32},
+		{"ATC AIRLINE", "", datatypeString32},
+		{"ATC FLIGHT NUMBER", "", datatypeString32},
 	}
 }
 
-// trafficDataLen is the size of one object's data block.
-const trafficDataLen = numTrafficFloats*8 + string32Len
+// trafficStringsAt is where the strings start in one object's data block,
+// trafficDataLen its size.
+const (
+	trafficStringsAt = numTrafficFloats * 8
+	trafficDataLen   = trafficStringsAt + numTrafficStrings*string32Len
+)
+
+// trafficField is string i, one of the s* constants, of an object's data
+// block of trafficDataLen bytes, as the sim gives it.
+func trafficField(data []byte, i int) []byte {
+	at := trafficStringsAt + i*string32Len
+
+	return data[at : at+string32Len]
+}
+
+// trafficString is trafficField up to its first NUL.
+func trafficString(data []byte, i int) string { return cString(trafficField(data, i)) }
 
 // callsign cleans the ATC ID for an EFB: printable ASCII without commas,
 // which separate the fields of XTRAFFIC, at most 8 characters. It is ""
@@ -106,10 +146,73 @@ func callsign(raw []byte) string {
 	return b.String()
 }
 
+// flightID is the ADS-B flight ID of an airliner, e.g. DLH123 or EZY45AB:
+// the airline's 3-letter ICAO designator and the flight number, 1 to 4
+// digits without leading zeros and up to 2 letters, in at most 8
+// characters. ok is false for anything else, such as an airline named
+// rather than coded, e.g. "Lufthansa": names aren't mapped to codes, the
+// ATC ID is used instead; and for the placeholder airlines.
+func flightID(airline, flight string) (string, bool) {
+	flight = strings.TrimLeft(flight, "0")
+
+	if len(airline) != airlineLen || !allLetters(airline) ||
+		len(airline)+len(flight) > maxCallsign || placeholderAirline(airline) {
+		return "", false
+	}
+
+	letters := strings.TrimLeftFunc(flight, isDigit)
+	digits := len(flight) - len(letters)
+
+	if digits < 1 || digits > maxFlightDigits || len(letters) > maxFlightLetters ||
+		!allLetters(letters) {
+		return "", false
+	}
+
+	// Only ASCII is left, which ToUpper keeps the length of.
+	return strings.ToUpper(airline + flight), true
+}
+
+// placeholderAirline reports whether code, of any case, stands for no
+// airline, e.g. in a livery without its own: ZZZ as in ICAO flight plans,
+// and XXX.
+func placeholderAirline(code string) bool {
+	return strings.EqualFold(code, "ZZZ") || strings.EqualFold(code, "XXX")
+}
+
+// allLetters reports whether s is ASCII letters only, of any case.
+func allLetters(s string) bool {
+	return !strings.ContainsFunc(s, func(c rune) bool {
+		return (c < 'A' || c > 'Z') && (c < 'a' || c > 'z')
+	})
+}
+
+// isDigit reports whether c is an ASCII digit.
+func isDigit(c rune) bool { return c >= '0' && c <= '9' }
+
+// trafficLabel is the label of a target, as real ADS-B shows it: the flight
+// ID of an airliner, see flightID, otherwise atcID, the ATC ID cleaned by
+// callsign, mostly the registration. An ATC ID that already is a flight ID
+// is kept: vPilot and injectors put the network's or the real callsign
+// there, while the airline and flight number are the livery's defaults,
+// the same for every aircraft in it.
+func trafficLabel(atcID, airline, flight string) string {
+	n := min(airlineLen, len(atcID))
+	if id, ok := flightID(atcID[:n], atcID[n:]); ok {
+		return id
+	}
+
+	if id, ok := flightID(airline, flight); ok {
+		return id
+	}
+
+	return atcID
+}
+
 // genericCallsign is the ATC ID of MSFS's generic AI aircraft: the
 // placeholder models of the sim's own traffic, which no other pilot or
-// network (VATSIM, IVAO) flies. It is matched against the label as sent,
-// cleaned by callsign, in any case.
+// network (VATSIM, IVAO) flies. It is matched against the ATC ID cleaned
+// by callsign, in any case, whatever the label: its airline and flight
+// number could be any.
 const genericCallsign = "AS-GEN"
 
 // toTraffic converts one object's data block, without its ICAO address;
@@ -128,10 +231,12 @@ func toTraffic(data []byte) (position.Traffic, bool) {
 		return position.Traffic{}, false
 	}
 
-	label := callsign(data[numTrafficFloats*8 : trafficDataLen])
-	if strings.EqualFold(label, genericCallsign) {
+	atcID := callsign(trafficField(data, sATCID))
+	if strings.EqualFold(atcID, genericCallsign) {
 		return position.Traffic{}, false
 	}
+
+	label := trafficLabel(atcID, trafficString(data, sAirline), trafficString(data, sFlight))
 
 	heading := position.Norm360(v[tHeading])
 	speed := math.Abs(v[tGS])
@@ -241,9 +346,7 @@ func (ts *trafficState) add(id, entry, outOf, objectID uint32, t position.Traffi
 		if ok && outOf > 0 {
 			t.ICAO = ts.address(objectID)
 			if t.Callsign == "" {
-				// Something to label the target with, unique like
-				// the address.
-				t.Callsign = fmt.Sprintf("T%06X", t.ICAO)
+				t.Callsign = addressCallsign(t.ICAO)
 			}
 
 			kind.got = append(kind.got, t)
@@ -263,6 +366,10 @@ func (ts *trafficState) add(id, entry, outOf, objectID uint32, t position.Traffi
 
 	return false
 }
+
+// addressCallsign is the label of a target without an ATC ID: something
+// to label it with, unique like its address.
+func addressCallsign(icao uint32) string { return fmt.Sprintf("T%06X", icao) }
 
 // prune forgets the addresses of objects in none of the latest answers,
 // nor in one being collected: over a long session, with injected traffic
@@ -320,6 +427,62 @@ func (ts *trafficState) address(objectID uint32) uint32 {
 	return a
 }
 
+// labelLog tells which targets' labels to log: each object once, within
+// labelLogFor of the first one of the session, at most maxLabelLogs.
+type labelLog struct {
+	// start is when the first was logged, zero before.
+	start time.Time
+	// seen holds the object IDs logged.
+	seen map[uint32]bool
+}
+
+// due reports whether to log the label of objectID at now, and if so
+// counts it as logged.
+func (l *labelLog) due(objectID uint32, now time.Time) bool {
+	if l.start.IsZero() {
+		l.start, l.seen = now, map[uint32]bool{}
+	}
+
+	if now.Sub(l.start) >= labelLogFor || len(l.seen) >= maxLabelLogs || l.seen[objectID] {
+		return false
+	}
+
+	l.seen[objectID] = true
+
+	return true
+}
+
+// logSafe is s for the log: printable ASCII, anything else as "?", so
+// that whatever a model gives can't start a line of its own. Its length
+// is capped already: the sim's strings are STRING32.
+func logSafe(s string) string {
+	return strings.Map(func(c rune) rune {
+		if c < ' ' || c > '~' {
+			return '?'
+		}
+
+		return c
+	}, s)
+}
+
+// logLabel logs the ATC ID, airline and flight number of data, the block
+// of object objectID, and label, the label it got, "" for its address's;
+// only as labelLog says, and only once the object has an address.
+func (d *dispatcher) logLabel(data []byte, objectID uint32, label string) {
+	icao, known := d.traffic.icao[objectID]
+	if !known || !d.labels.due(objectID, time.Now()) {
+		return
+	}
+
+	if label == "" {
+		label = addressCallsign(icao)
+	}
+
+	d.log.Printf("simconnect: traffic %q airline %q flight %q -> %s",
+		logSafe(trafficString(data, sATCID)), logSafe(trafficString(data, sAirline)),
+		logSafe(trafficString(data, sFlight)), label)
+}
+
 // trafficData handles a SIMCONNECT_RECV_SIMOBJECT_DATA_BYTYPE.
 func (d *dispatcher) trafficData(buf []byte) {
 	if d.h.Traffic == nil || len(buf) < dataOffset ||
@@ -340,9 +503,15 @@ func (d *dispatcher) trafficData(buf []byte) {
 			binary.LittleEndian.Uint32(buf[defineCountOffset:]), trafficDataLen, numTrafficVars)
 	}
 
-	if d.traffic.add(binary.LittleEndian.Uint32(buf[requestIDOffset:]),
-		binary.LittleEndian.Uint32(buf[entryOffset:]), outOf,
-		binary.LittleEndian.Uint32(buf[objectIDOffset:]), t, ok) {
+	objectID := binary.LittleEndian.Uint32(buf[objectIDOffset:])
+	done := d.traffic.add(binary.LittleEndian.Uint32(buf[requestIDOffset:]),
+		binary.LittleEndian.Uint32(buf[entryOffset:]), outOf, objectID, t, ok)
+
+	if ok && outOf > 0 {
+		d.logLabel(buf[dataOffset:], objectID, t.Callsign)
+	}
+
+	if done {
 		d.h.Traffic(d.traffic.all())
 	}
 }

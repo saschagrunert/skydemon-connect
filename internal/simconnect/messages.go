@@ -152,8 +152,10 @@ type dispatcher struct {
 	// main menu, loading or the Esc menu. The first Sim event can come
 	// before OPEN.
 	stopped bool
-	// traffic collects the answers to traffic requests.
+	// traffic collects the answers to traffic requests, labels tells
+	// which of their labels to log.
 	traffic trafficState
+	labels  labelLog
 	// badData is set once a data block that doesn't match the definition
 	// was logged: it repeats every frame.
 	badData bool

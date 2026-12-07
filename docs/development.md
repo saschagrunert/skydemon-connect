@@ -28,12 +28,12 @@ sentences. The track is the ground track, including wind drift; all
 directions are true. Once a second it asks MSFS for the aircraft and
 helicopters within 30 NM and sends up to 50 of them as `XTRAFFIC`,
 ranked as in the [reference](reference.md#traffic), leaving out your own
-and those labelled `AS-GEN`. The route plugin is one plain JavaScript
-file, `html_ui/SkyDemonConnect/route-plugin.js`, using the avionics' own
-flight planning code; `html_ui/Plugins/skydemon-connect.xml` registers
-it for each avionics it supports. `go generate` makes it and the EFB app
-of the fragments in `internal/plugin/src`, into `internal/plugin/package`,
-which is built into the exe.
+and those with the ATC ID `AS-GEN`. The route plugin is one plain
+JavaScript file, `html_ui/SkyDemonConnect/route-plugin.js`, using the
+avionics' own flight planning code; `html_ui/Plugins/skydemon-connect.xml`
+registers it for each avionics it supports. `go generate` makes it and
+the EFB app of the fragments in `internal/plugin/src`, into
+`internal/plugin/package`, which is built into the exe.
 
 ## Packages
 

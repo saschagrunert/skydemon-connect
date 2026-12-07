@@ -38,8 +38,10 @@ func trafficFloats() [numTrafficFloats]float64 {
 	return v
 }
 
-// trafficBlock is one object's data block.
-func trafficBlock(t *testing.T, v [numTrafficFloats]float64, atcID string) []byte {
+// trafficBlock is one object's data block; strs are its strings in the
+// order of the s* constants, the ATC ID, the airline and the flight
+// number, those left out empty.
+func trafficBlock(t *testing.T, v [numTrafficFloats]float64, strs ...string) []byte {
 	t.Helper()
 
 	b, err := binary.Append(nil, binary.LittleEndian, v)
@@ -47,11 +49,17 @@ func trafficBlock(t *testing.T, v [numTrafficFloats]float64, atcID string) []byt
 		t.Fatal(err)
 	}
 
-	var s [string32Len]byte
+	var s [numTrafficStrings][string32Len]byte
 
-	copy(s[:], atcID)
+	for i, str := range strs {
+		copy(s[i][:], str)
+	}
 
-	return append(b, s[:]...)
+	for i := range s {
+		b = append(b, s[i][:]...)
+	}
+
+	return b
 }
 
 // msgTraffic is a SIMCONNECT_RECV_SIMOBJECT_DATA_BYTYPE for entry of
@@ -98,6 +106,49 @@ func TestToTraffic(t *testing.T) {
 	if !ok || got.Callsign != "AS-GENX" {
 		t.Errorf("AS-GENX: got %+v, %v", got, ok)
 	}
+
+	// An airliner is labelled with its flight ID, read from the strings
+	// after the ATC ID; its ATC ID is used without one.
+	for _, tc := range []struct {
+		strs []string
+		want string
+	}{
+		{[]string{"D-AIBL", "DLH", "123"}, "DLH123"},
+		{[]string{"D-AIBL", "Lufthansa", "123"}, "D-AIBL"},
+		{[]string{"D-AIBL", "", "123"}, "D-AIBL"},
+		{[]string{"", "dlh", "4ab"}, "DLH4AB"},
+		{[]string{"G-EZBA", "EZY", "45AB\x00junk"}, "EZY45AB"},
+	} {
+		got, ok := toTraffic(trafficBlock(t, trafficFloats(), tc.strs...))
+		if !ok || got.Callsign != tc.want {
+			t.Errorf("%q: got %+v, %v; want %q", tc.strs, got, ok, tc.want)
+		}
+	}
+}
+
+// Each string of a block is read from its own place, up to its NUL, and
+// the block is as long as the definition's variables.
+func TestTrafficString(t *testing.T) {
+	t.Parallel()
+
+	block := trafficBlock(t, trafficFloats(), "D-AIBL", "DLH", "123")
+	if len(block) != trafficDataLen {
+		t.Errorf("block of %d bytes, trafficDataLen %d", len(block), trafficDataLen)
+	}
+
+	for i, want := range []string{sATCID: "D-AIBL", sAirline: "DLH", sFlight: "123"} {
+		if got := trafficString(block, i); got != want {
+			t.Errorf("string %d = %q, want %q", i, got, want)
+		}
+	}
+
+	// The definition asks for them in that order, after the floats.
+	vars := trafficVars()
+	for i, want := range []string{sATCID: "ATC ID", sAirline: "ATC AIRLINE", sFlight: "ATC FLIGHT NUMBER"} {
+		if v := vars[numTrafficFloats+i]; v.name != want || v.datatype != datatypeString32 {
+			t.Errorf("variable %d is %+v, want %s as STRING32", numTrafficFloats+i, v, want)
+		}
+	}
 }
 
 func TestToTrafficSkipped(t *testing.T) {
@@ -128,6 +179,8 @@ func TestToTrafficSkipped(t *testing.T) {
 		"short":       trafficBlock(t, trafficFloats(), "X")[:trafficDataLen-1],
 		"AS-GEN":      trafficBlock(t, trafficFloats(), "AS-GEN"),
 		"as-gen":      trafficBlock(t, trafficFloats(), "as-gen"),
+		// Whatever its airline and flight number.
+		"AS-GEN as an airliner": trafficBlock(t, trafficFloats(), "AS-GEN", "DLH", "123"),
 	} {
 		if _, ok := toTraffic(data); ok {
 			t.Errorf("%s: not skipped", name)
@@ -150,6 +203,169 @@ func TestCallsign(t *testing.T) {
 			t.Errorf("callsign(%q) = %q, want %q", tc.raw, got, tc.want)
 		}
 	}
+}
+
+func TestTrafficLabel(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ airline, flight, want string }{
+		{"DLH", "123", "DLH123"},
+		// Leading zeros are left out, as in real flight IDs.
+		{"DLH", "0123", "DLH123"},
+		{"DLH", "00001234", "DLH1234"},
+		{"DLH", "0", "D-AIBL"},
+		{"DLH", "00AB", "D-AIBL"},
+		// Placeholders, not airlines.
+		{"ZZZ", "123", "D-AIBL"},
+		{"xxx", "123", "D-AIBL"},
+		{"EZY", "45AB", "EZY45AB"},
+		{"BAW", "1", "BAW1"},
+		{"UAE", "1234", "UAE1234"},
+		{"DAL", "1234A", "DAL1234A"},
+		// Lowercase, as some liveries have it.
+		{"dlh", "4ab", "DLH4AB"},
+		{"Dlh", "4Ab", "DLH4AB"},
+		// A name, not a code: no table maps it.
+		{"Lufthansa", "123", "D-AIBL"},
+		// Three letters of any case are taken for a code, also a
+		// name that short.
+		{"Air", "123", "AIR123"},
+		// Empty.
+		{"", "", "D-AIBL"},
+		{"DLH", "", "D-AIBL"},
+		{"", "123", "D-AIBL"},
+		// Too long: more than 8 characters, 4 digits or 2 letters.
+		{"DLH", "1234AB", "D-AIBL"},
+		{"DLH", "12345", "D-AIBL"},
+		{"DLH", "12ABC", "D-AIBL"},
+		{"DLHX", "123", "D-AIBL"},
+		// Not digits then letters.
+		{"DLH", "AB12", "D-AIBL"},
+		{"DLH", "12A3", "D-AIBL"},
+		{"DLH", "ABC", "D-AIBL"},
+		// Odd characters, also non-ASCII ones that ToUpper would make
+		// ASCII, and ones that would cut the XTRAFFIC fields.
+		{"DL1", "123", "D-AIBL"},
+		{"D-H", "123", "D-AIBL"},
+		{"DL ", "123", "D-AIBL"},
+		{"DLı", "123", "D-AIBL"},
+		{"DLH", "12ſ", "D-AIBL"},
+		{"DLH", "12,", "D-AIBL"},
+		{"DLH", "1 2", "D-AIBL"},
+		{"DLH", "１２", "D-AIBL"},
+	} {
+		if got := trafficLabel("D-AIBL", tc.airline, tc.flight); got != tc.want {
+			t.Errorf("trafficLabel(%q, %q) = %q, want %q", tc.airline, tc.flight, got, tc.want)
+		}
+	}
+
+	// An ATC ID that already is a flight ID, as vPilot's, is kept over the
+	// livery's airline and flight number; a registration isn't.
+	for _, tc := range []struct{ atcID, airline, flight, want string }{
+		{"BAW45", "DLH", "123", "BAW45"},
+		{"EZY45AB", "EZY", "1234", "EZY45AB"},
+		{"BAW045", "", "", "BAW45"},
+		{"D-AIBL", "DLH", "123", "DLH123"},
+		{"N123AB", "DLH", "123", "DLH123"},
+		{"G-EZBA", "EZY", "45AB", "EZY45AB"},
+		{"DAIBL", "DLH", "123", "DLH123"},
+		{"ZZZ123", "DLH", "123", "DLH123"},
+		{"DLH", "BAW", "45", "BAW45"},
+		{"", "BAW", "45", "BAW45"},
+		{"", "", "", ""},
+	} {
+		if got := trafficLabel(tc.atcID, tc.airline, tc.flight); got != tc.want {
+			t.Errorf("trafficLabel(%q, %q, %q) = %q, want %q",
+				tc.atcID, tc.airline, tc.flight, got, tc.want)
+		}
+	}
+}
+
+func TestLogSafe(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ s, want string }{
+		{"D-AIBL", "D-AIBL"},
+		{"", ""},
+		{"a\nb\r\tc\x00", "a?b??c?"},
+		{"Lé\u2028x\x7f", "L??x?"},
+		{"\xff\xfe", "??"},
+	} {
+		if got := logSafe(tc.s); got != tc.want {
+			t.Errorf("logSafe(%q) = %q, want %q", tc.s, got, tc.want)
+		}
+	}
+}
+
+// The labels are logged once per object, from the first target on for
+// labelLogFor and at most maxLabelLogs, with the strings made safe.
+func TestTrafficLabelLogged(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var r trafficRecorder
+
+		l, out := testutil.Logger()
+		d := &dispatcher{log: l, h: r.handlers()}
+		_, _ = d.traffic.due(time.Now(), noAsk)
+
+		// An answer of many objects, never complete: each is taken.
+		const outOf = 1000
+
+		entry := uint32(0)
+		send := func(object uint32, strs ...string) {
+			entry++
+			d.trafficData(msgTraffic(firstAircraft, object, entry, outOf,
+				trafficBlock(t, trafficFloats(), strs...)))
+		}
+
+		send(1, "D-AIBL", "DLH", "123")
+		send(1, "D-AIBL", "DLH", "123")
+		send(2, "", "", "")
+		send(3, "X\nsimconnect: fake", "Lufthansa", "1é")
+
+		// The user's aircraft and AS-GEN aren't sent, so not logged.
+		user := trafficFloats()
+		user[tUser] = 1
+		entry++
+		d.trafficData(msgTraffic(firstAircraft, 4, entry, outOf, trafficBlock(t, user, "ME")))
+		send(5, "AS-GEN")
+
+		want := strings.Join([]string{
+			`simconnect: traffic "D-AIBL" airline "DLH" flight "123" -> DLH123`,
+			`simconnect: traffic "" airline "" flight "" -> T000002`,
+			`simconnect: traffic "X?simconnect: fake" airline "Lufthansa" flight "1?" -> Xsimconn`,
+		}, "\n") + "\n"
+		if out.String() != want {
+			t.Errorf("log %q, want %q", out.String(), want)
+		}
+
+		// Until labelLogFor, at most maxLabelLogs.
+		time.Sleep(labelLogFor - time.Second)
+
+		for object := range uint32(maxLabelLogs) {
+			send(100+object, "D-EABC")
+		}
+
+		if n := strings.Count(out.String(), "\n"); n != maxLabelLogs {
+			t.Errorf("%d lines, want %d", n, maxLabelLogs)
+		}
+
+		// None after labelLogFor, even below maxLabelLogs.
+		var later dispatcher
+
+		later.log, later.h = l, r.handlers()
+		_, _ = later.traffic.due(time.Now(), noAsk)
+		later.trafficData(
+			msgTraffic(firstAircraft, 1, 1, outOf, trafficBlock(t, trafficFloats(), "A")))
+		time.Sleep(labelLogFor)
+		later.trafficData(
+			msgTraffic(firstAircraft, 2, 2, outOf, trafficBlock(t, trafficFloats(), "B")))
+
+		if n := strings.Count(out.String(), "\n"); n != maxLabelLogs+1 {
+			t.Errorf("after labelLogFor: %d lines, want %d", n, maxLabelLogs+1)
+		}
+	})
 }
 
 // asks records the requests due sends.
@@ -717,8 +933,9 @@ func TestTrafficDataShortLogged(t *testing.T) {
 	d.handle(msgTraffic(firstAircraft, 8, 1, 2, short))
 	d.handle(msgTraffic(firstAircraft, 9, 2, 2, short))
 
-	want := fmt.Sprintf("simconnect: traffic data block of %d bytes (11 variables), want %d bytes "+
-		"(11 variables), not used", trafficDataLen-string32Len, trafficDataLen)
+	want := fmt.Sprintf("simconnect: traffic data block of %d bytes (%d variables), want %d bytes "+
+		"(%d variables), not used", trafficDataLen-string32Len, numTrafficVars, trafficDataLen,
+		numTrafficVars)
 	if n := strings.Count(out.String(), want); n != 1 {
 		t.Errorf("logged %d times, want once: %q", n, out.String())
 	}
