@@ -70,6 +70,11 @@ func (in *Installer) Install(s *Staged, restart bool, h *HandOff) {
 		Log: in.LogPath,
 	}
 
+	// Left should the swap fail, also before it begins, as with
+	// ErrChanged, which starts this version again: its first check then
+	// waits, see LaterCheck.
+	markTried(s.Dir)
+
 	err := in.Swap(in.Dir, s, j)
 	if err != nil {
 		in.swapFailed(s, j, err)

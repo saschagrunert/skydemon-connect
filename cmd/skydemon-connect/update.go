@@ -183,6 +183,9 @@ func (a *appUpdate) updater(source update.Source) *update.Updater {
 	return update.New(&update.Config{
 		Source: source, Log: a.l, Channel: a.channel, Skip: a.skip,
 		Version: a.self, Dir: a.dir, Keys: a.keys,
+		// A copy MSFS started installs only as MSFS closes: no hurry
+		// while MSFS starts.
+		Later: a.c.auto,
 	})
 }
 

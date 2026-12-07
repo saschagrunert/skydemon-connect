@@ -466,10 +466,10 @@ accounts. It sends only this, for the features you use:
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
   SimBrief's dispatch page in your browser with the route, once clicked;
   SimBrief's also with the aircraft's registration and passenger count.
-- Unless **Updates** is off, a minute after it starts and every six
-  hours, its own version, as the user agent, to
-  [GitHub](https://github.com), to ask for a newer one, which it
-  downloads from there, see [Updates](docs/reference.md#updates).
+- Unless **Updates** is off, as it starts and every six hours, its own
+  version, as the user agent, to [GitHub](https://github.com), to ask
+  for a newer one, which it downloads from there, see
+  [Updates](docs/reference.md#updates).
 
 Those services' own privacy policies apply to what they get.
 

@@ -160,8 +160,8 @@ func newTest(
 	}), out
 }
 
-// A newer release is downloaded, checked and extracted a minute after
-// the start, and checked for again every six hours.
+// A newer release is downloaded, checked and extracted as it starts,
+// and checked for again every six hours.
 func TestUpdaterStages(t *testing.T) {
 	t.Parallel()
 
@@ -176,14 +176,7 @@ func TestUpdaterStages(t *testing.T) {
 
 		go u.Run(ctx)
 
-		time.Sleep(FirstCheck - time.Second)
-		synctest.Wait()
-
-		if src.asked() != 0 || u.Staged() != nil {
-			t.Fatal("checked before FirstCheck")
-		}
-
-		time.Sleep(time.Second)
+		// At once, as it starts.
 		synctest.Wait()
 
 		s := u.Staged()
@@ -333,13 +326,16 @@ func TestUpdaterBackoff(t *testing.T) {
 	}{
 		"offline": {
 			errOffline,
-			[]time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, Every, Every},
+			[]time.Duration{
+				LaterCheck, 15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour,
+				4 * time.Hour, Every, Every,
+			},
 		},
 		"busy": {
 			ErrBusy,
 			[]time.Duration{
-				15 * time.Minute, 15 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour,
-				2 * time.Hour, 4 * time.Hour, Every,
+				LaterCheck, 15 * time.Minute, 15 * time.Minute, 15 * time.Minute, 30 * time.Minute,
+				time.Hour, 2 * time.Hour, 4 * time.Hour, Every,
 			},
 		},
 		"rate limit": {
@@ -358,7 +354,6 @@ func TestUpdaterBackoff(t *testing.T) {
 
 			go u.Run(ctx)
 
-			time.Sleep(FirstCheck)
 			synctest.Wait()
 
 			for i, wait := range tc.waits {
@@ -503,6 +498,103 @@ func TestUpdaterRefuses(t *testing.T) {
 	}
 }
 
+// The first check waits LaterCheck where it may not hurry, as in a copy
+// MSFS started, or a run before tried to install what is left in the
+// staging folder, e.g. as its swap failed before it began, which starts
+// the app again: else it would start and fail again and again. One only
+// kept is checked for at once. A run whose ctx is done asks nothing.
+func TestUpdaterLaterCheck(t *testing.T) {
+	t.Parallel()
+
+	for name, prepare := range map[string]func(t *testing.T, u *Updater){
+		"later": func(_ *testing.T, u *Updater) { u.cfg.Later = true },
+		"tried": func(t *testing.T, u *Updater) {
+			t.Helper()
+
+			staging := filepath.Join(u.cfg.Dir, StagingName)
+
+			err := os.MkdirAll(staging, 0o700)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			markTried(staging)
+		},
+		// As a swap that failed before it began leaves it: the download
+		// kept, the files extracted and the try marked.
+		"tried and kept": func(t *testing.T, u *Updater) {
+			t.Helper()
+
+			src := &fakeSource{}
+			src.publish(t, Releases, "v1.1.0", appFiles()...)
+
+			u.cfg.Dir = keptBefore(t, src, Releases)
+			markTried(filepath.Join(u.cfg.Dir, StagingName))
+		},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			src := &fakeSource{}
+			src.publish(t, Releases, "v1.1.0", appFiles()...)
+
+			u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Releases})
+			prepare(t, u)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			go u.Run(ctx)
+
+			time.Sleep(LaterCheck - time.Second)
+			synctest.Wait()
+
+			if src.asked() != 0 {
+				t.Fatalf("%s: checked before LaterCheck", name)
+			}
+
+			time.Sleep(time.Second)
+			synctest.Wait()
+
+			if u.Staged() == nil {
+				t.Errorf("%s: not staged after LaterCheck\n%s", name, out)
+			}
+		})
+	}
+
+	// A download a run before only kept, e.g. as it was quit in flight,
+	// is checked for at once, so that it may install before MSFS starts.
+	synctest.Test(t, func(t *testing.T) {
+		src := &fakeSource{}
+		src.publish(t, Releases, "v1.1.0", appFiles()...)
+
+		dir := keptBefore(t, src, Releases)
+		u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Releases})
+		u.cfg.Dir = dir
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		go u.Run(ctx)
+
+		synctest.Wait()
+
+		if u.Staged() == nil {
+			t.Errorf("kept: not staged at once\n%s", out)
+		}
+	})
+
+	src := &fakeSource{}
+	u, _ := newTest(t, "v1.0.0", src, &channelOf{ch: Releases})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	u.Run(ctx)
+
+	if src.asked() != 0 {
+		t.Errorf("asked %d times with ctx done", src.asked())
+	}
+}
+
 // A folder the update can't write to is found before the download, told
 // once, unasked, and ends the checks until the next start.
 func TestUpdaterNotWritable(t *testing.T) {
@@ -528,7 +620,6 @@ func TestUpdaterNotWritable(t *testing.T) {
 			close(done)
 		}()
 
-		time.Sleep(FirstCheck)
 		synctest.Wait()
 
 		select {
@@ -1031,7 +1122,7 @@ func TestUpdaterSignature(t *testing.T) {
 
 			go u.Run(ctx)
 
-			time.Sleep(FirstCheck + 2*Every)
+			time.Sleep(2 * Every)
 			synctest.Wait()
 
 			if u.Staged() != nil || src.asked() != 3 {

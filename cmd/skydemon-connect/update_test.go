@@ -363,13 +363,14 @@ func TestInstallSwapFails(t *testing.T) {
 		}
 
 		// The copy started again: v1.1.0 isn't downloaded, nor due, for
-		// an hour, unless asked.
+		// an hour, unless asked. Its first check waits LaterCheck, as the
+		// staging folder was left.
 		again, logs := testUpdate(t, dir, s)
 		again.u = again.updater(newAppSource(t))
 		again.started()
 		again.run()
 
-		time.Sleep(update.FirstCheck)
+		time.Sleep(update.LaterCheck)
 		synctest.Wait()
 
 		if again.u.Staged() != nil || again.due() ||
@@ -1172,7 +1173,6 @@ func TestUpdatesNotWritable(t *testing.T) {
 		a.u = a.updater(newAppSource(t))
 		a.run()
 
-		time.Sleep(update.FirstCheck)
 		synctest.Wait()
 
 		if off := a.items()[0].Off; off != notWritableText ||
