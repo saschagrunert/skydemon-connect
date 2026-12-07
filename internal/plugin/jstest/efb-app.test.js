@@ -7917,7 +7917,7 @@ test("Sender: the page as a route at its start is sent and set up by itself, or 
   assert.deepEqual(plain(u.s.page.get()), pageState({ flight: 2 }));
 });
 
-test("Sender: the route plugin's set-up on the status line at the time it was first seen", () => {
+test("Sender: the route plugin's set-up on the status line at the time it was first seen, also once read again", () => {
   const { s, values } = talking({});
   const take = (done) =>
     s.takeSetup(
@@ -7931,10 +7931,19 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
     "The G1000: Cockpit set 01:00Z: ALT 4500, fuel and payload",
   );
   assert.deepEqual(plain(s.setupLines.get()), ["Autopilot altitude 4,500 ft"]);
-  // The same later: its time stays; another, its own.
+  // The same later: its time stays, and so it does as the set-up read
+  // its values again, a change without an answer without it between.
   values["E:ZULU TIME"] = 3660;
   take("Cockpit set: ALT 4500, LOAD\nAutopilot altitude 4,500 ft");
   assert.match(s.setupStatus.get(), /01:00Z/);
+  take("Cockpit set-up not taken: ALT");
+  assert.equal(
+    s.setupStatus.get(),
+    "The G1000: Cockpit set-up 01:00Z: not taken: ALT",
+  );
+  // Started over, without what it did between: another, its own time.
+  s.takeSetup({ setup: true }, "G1000", s.setupSwitch.version);
+  assert.equal(s.setupStatus.get(), "");
   take("Cockpit set-up not taken: ALT");
   assert.equal(
     s.setupStatus.get(),
@@ -8618,7 +8627,7 @@ test("Sender: the fuel and payload not loaded again where the pilot's would go, 
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
   assert.equal(
     s.page.get().load,
-    "SkyDemon's fuel and payload changed: not loaded again, yours kept",
+    "SkyDemon's fuel and payload changed: not loaded again, yours kept (fuel 25.0 gal, was 0.0 gal)",
   );
 
   // The engine running.
@@ -8947,6 +8956,190 @@ test("cockpit set-up: one left before its read back says so, and tries again whe
   none.caught[2000]();
   await settle();
   assert.equal(t.s.setupStatus.get(), "Cockpit set-up 01:00Z: nothing set");
+});
+
+test("cockpit set-up: a value the aircraft put back after its read back is set again, once, one of the pilot's kept", async () => {
+  const box = { route: NAV_ROUTE, urls: [], caught: {} };
+  box.timers = [15000, 1000, 2000];
+  const { s, values, logged, all } = cockpitSender(box, {
+    "COM ACTIVE FREQUENCY:1": 124.85,
+    "COM ACTIVE FREQUENCY:2": 118,
+  });
+  await poll(s);
+  const told = s.setupStatus.get();
+  assert.match(
+    told,
+    /^Cockpit set 01:00Z: ALT 4500, HDG\/CRS 093, QNH 1018, COM ATIS\/DEL, /,
+  );
+  // As their radios boot, the aircraft puts back its own frequencies;
+  // the pilot turns the heading bug.
+  values["COM ACTIVE FREQUENCY:1"] = 124.85;
+  values["COM ACTIVE FREQUENCY:2"] = 118;
+  values["AUTOPILOT HEADING LOCK DIR:1"] = 120;
+  box.caught[10000]();
+  await settle();
+  // Set again, the heading bug not; nothing said until read once more.
+  const count = (event) => all.filter(([e]) => e === event).length;
+  assert.equal(count("K:COM_RADIO_SET_HZ"), 2);
+  assert.equal(count("K:COM2_RADIO_SET_HZ"), 2);
+  assert.equal(count("K:HEADING_BUG_SET"), 1);
+  assert.equal(s.setupStatus.get(), told);
+  assert.match(
+    logged.log.join("\n"),
+    /COM1 went back to 124\.850 after it was set: set again/,
+  );
+  // COM1 put back again: given up; COM2 kept what was set again.
+  values["COM ACTIVE FREQUENCY:1"] = 124.85;
+  box.caught[10000]();
+  await settle();
+  assert.equal(count("K:COM_RADIO_SET_HZ"), 2);
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set 01:00Z: ALT 4500, CRS 093, QNH 1018, COM ATIS, NAV INN/LEG, ADF DR, fuel and payload; not taken: COM1",
+  );
+  const back =
+    "COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own";
+  const lines = s.setupLines.get();
+  assert.ok(lines.includes(back));
+  assert.ok(
+    lines.includes(
+      "COM2 ATIS 123.130: EDAA's, of the sim's airport data (set again after the aircraft put back 118.000)",
+    ),
+  );
+  assert.ok(lines.includes("HDG set to 120 since: yours kept"));
+  assert.ok(!lines.some((l) => l.startsWith("COM1 Delivery")));
+  assert.ok(!lines.some((l) => l.startsWith("Heading bug")));
+  assert.ok(logged.error.includes("[SkyDemonConnect] cockpit set-up: " + back));
+  // The MFD's line, shortened, as the route plugin's would be.
+  assert.ok(
+    s.setup.state.startsWith(
+      "Cockpit set: ALT, CRS, QNH, COM, NAV, ADF, LOAD; not take…\n",
+    ),
+  );
+  assert.ok(s.setup.state.includes("\n" + back));
+  await poll(s);
+  assert.ok(
+    decodeURIComponent(box.urls[box.urls.length - 1]).includes("\n" + back),
+  );
+
+  // Nothing went back: nothing more said.
+  const same = { route: NAV_ROUTE, caught: {} };
+  same.timers = [15000, 1000, 2000];
+  const t = cockpitSender(same);
+  await poll(t.s);
+  const first = t.s.setupStatus.get();
+  const recheck = same.caught[10000];
+  delete same.caught[10000];
+  recheck();
+  await settle();
+  assert.equal(t.s.setupStatus.get(), first);
+  assert.deepEqual(t.logged.error, []);
+  // Nor read a third time.
+  assert.equal(same.caught[10000], undefined);
+
+  // The flight left meanwhile: not read again.
+  const left = { route: NAV_ROUTE, caught: {} };
+  left.timers = [15000, 1000, 2000];
+  const u = cockpitSender(left);
+  await poll(u.s);
+  const shown = u.s.setupLines.get();
+  u.values["COM ACTIVE FREQUENCY:1"] = 0;
+  left.state = 1;
+  left.caught[10000]();
+  await settle();
+  assert.deepEqual(u.s.setupLines.get(), shown);
+  assert.ok(
+    u.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: not read again, the flight was left",
+    ),
+  );
+});
+
+test("cockpit set-up: a value put back is set again only as the set-up would set at all, and read again only in its flight", async () => {
+  // A sender whose set-up ran, COM1 at 124.850 before it: { box, t }.
+  const ran = async () => {
+    const box = { route: NAV_ROUTE, caught: {} };
+    box.timers = [15000, 1000, 2000];
+    const t = cockpitSender(box, { "COM ACTIVE FREQUENCY:1": 124.85 });
+    await poll(t.s);
+    return { box, t };
+  };
+  const count = (t) => t.all.filter(([e]) => e === "K:COM_RADIO_SET_HZ").length;
+
+  // Taxiing, or the switch turned off, by then: not set again, not taken.
+  for (const [why, change] of [
+    ["taxiing", (t) => (t.values["GROUND VELOCITY"] = 8)],
+    ["the set-up is off", (t) => (t.s.setup.on = false)],
+  ]) {
+    const { box, t } = await ran();
+    t.values["COM ACTIVE FREQUENCY:1"] = 124.85;
+    change(t);
+    const recheck = box.caught[10000];
+    delete box.caught[10000];
+    recheck();
+    await settle();
+    assert.equal(count(t), 1, why);
+    assert.equal(box.caught[10000], undefined, why);
+    const line =
+      "COM1 went back to 124.850 after it was set, not set again: " + why;
+    assert.ok(t.s.setupLines.get().includes(line), why);
+    assert.match(t.s.setupStatus.get(), /; not taken: COM1$/, why);
+    assert.ok(
+      t.logged.error.includes("[SkyDemonConnect] cockpit set-up: " + line),
+      why,
+    );
+  }
+
+  // The flight left between the set again and its read: nothing more.
+  {
+    const { box, t } = await ran();
+    t.values["COM ACTIVE FREQUENCY:1"] = 124.85;
+    box.caught[10000]();
+    await settle();
+    assert.equal(count(t), 2);
+    const shown = t.s.setupLines.get();
+    box.state = 1;
+    box.caught[10000]();
+    await settle();
+    assert.deepEqual(t.s.setupLines.get(), shown);
+    assert.ok(
+      t.logged.log.includes(
+        "[SkyDemonConnect] cockpit set-up: not read again, the flight was left",
+      ),
+    );
+  }
+
+  // Rounded by the aircraft to its own steps by then: still taken.
+  {
+    const { box, t } = await ran();
+    const told = t.s.setupStatus.get();
+    t.values["COM ACTIVE FREQUENCY:1"] = 121.85;
+    box.caught[10000]();
+    await settle();
+    assert.equal(count(t), 1);
+    assert.equal(t.s.setupStatus.get(), told);
+    assert.deepEqual(t.logged.error, []);
+  }
+
+  // A newer route cleared what the page said of it: not shown again.
+  {
+    const { box, t } = await ran();
+    // Kept before the poll's own timers of that delay replace it.
+    const recheck = box.caught[10000];
+    box.route = Object.assign({}, NAV_ROUTE, { id: "n9" });
+    await poll(t.s);
+    assert.equal(t.s.setupStatus.get(), "");
+    t.values["COM ACTIVE FREQUENCY:1"] = 124.85;
+    recheck();
+    await settle();
+    t.values["COM ACTIVE FREQUENCY:1"] = 124.85;
+    box.caught[10000]();
+    await settle();
+    assert.equal(t.s.setupStatus.get(), "");
+    assert.deepEqual(plain(t.s.setupLines.get()), []);
+    // Its state, for the log, says it all the same.
+    assert.match(t.s.setup.state, /\nCOM1 went back to 124\.850/);
+  }
 });
 
 test("Sender: the switch turned on between flights sets nothing up", async () => {

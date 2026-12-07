@@ -840,14 +840,20 @@ func (s *Server) logOtherPlugin(id string) {
 // the route of ID failed for good, "" for none, logged as it changes, and
 // what its cockpit set-up did, set.done, "" for nothing yet, or does,
 // set.state, e.g. that it waits for the avionics' power, each logged as
-// it changes, see logOnce.changed. Call it with s.mu held.
+// it changes, see logOnce.changed: what it did changed without a request
+// without it between, as its set-up read its values again, as checked
+// again. Call it with s.mu held.
 func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now time.Time) {
 	if failed != "" && failed != s.failed {
 		s.log.Printf("route: %s failed to load the route; the EFB app may send it", client)
 	}
 
+	before := s.once.lastOf(&s.once.pluginDone)
+
 	logIt, until := s.once.changed(&s.once.pluginDone, set.done, now)
-	if logIt {
+	if logIt && before != "" {
+		s.log.Printf("route: %s's cockpit set-up, checked again: %s", client, oneLine(set.done))
+	} else if logIt {
 		s.log.Printf("route: %s set up the cockpit; the EFB app shows what it did: %s",
 			client, oneLine(set.done))
 	}

@@ -354,10 +354,13 @@
       this.setup.on = this.setupSwitch.on.get();
       this.pluginState = avionics ? answer.setupState || "" : "";
       if (avionics && answer.setupDone) {
-        if (answer.setupDone !== this.setupDone) {
-          this.setupDone = answer.setupDone;
+        // A change without an answer without it between is the same
+        // set-up, its values read again, see CockpitSetup.recheck: at
+        // the time it was first seen.
+        if (!this.setupDone) {
           this.setupDoneAt = zuluNow();
         }
+        this.setupDone = answer.setupDone;
         const lines = answer.setupDone.split("\n");
         this.showSetup(
           "The " +
@@ -368,10 +371,13 @@
           null,
         );
         this.setupByPlugin = true;
-      } else if (avionics && this.setupByPlugin) {
+      } else if (avionics) {
         // Still loading the routes, but without what it did: it started
         // over, e.g. in a flight of its own, and sets up anew.
-        this.showSetup("", [], null);
+        this.setupDone = "";
+        if (this.setupByPlugin) {
+          this.showSetup("", [], null);
+        }
       }
       // Else what the route plugin's did stays until the flight ends, see
       // leaveFlight, also once it no longer loads the routes, as it gave

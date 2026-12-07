@@ -337,7 +337,9 @@
      * Says what the cockpit set-up, trying, came to, if anything: its
      * summary on the MFD, a warning where the aircraft didn't take all,
      * and all it did to SkyDemonConnect for the EFB app's page, see
-     * pollUrl.
+     * pollUrl; once more where a value changed a while later, see
+     * CockpitSetup.recheck, which comes in its flight only: on the MFD
+     * only where its summary changed.
      * @param {Promise<SetupTold | null>} trying
      */
     saySetup(trying) {
@@ -350,6 +352,15 @@
           if (told.summary) {
             message(told.summary, !told.ok);
           }
+          told.later.then((later) => {
+            if (!later) {
+              return;
+            }
+            this.setupDone = setupDoneText(later);
+            if (later.summary && later.summary !== told.summary) {
+              message(later.summary, !later.ok);
+            }
+          });
         })
         .catch((e) => {
           console.error(

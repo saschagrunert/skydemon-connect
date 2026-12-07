@@ -341,6 +341,30 @@ func TestSetupDoneForEFB(t *testing.T) {
 		t.Errorf("logged %d times:\n%s", n, out)
 	}
 
+	// Changed without a request without it between, as the set-up read
+	// its values again: logged as checked again, not as a second set-up.
+	again := done + " (set again after the aircraft put back 6,000 ft)"
+	againQuery := "&" + routeserver.SetupDoneParam + "=" + url.QueryEscape(again)
+	get(t, s, routeserver.Addr, avionics+againQuery, coui)
+
+	if n := strings.Count(out.String(), "the G3000 set up the cockpit"); n != 1 {
+		t.Errorf("checked again, logged as set up:\n%s", out)
+	}
+
+	checked := "route: the G3000's cockpit set-up, checked again: Cockpit set: ALT 5500 | "
+	if !strings.Contains(out.String(), checked) {
+		t.Errorf("checked again, not logged:\n%s", out)
+	}
+
+	get(t, s, routeserver.Addr, avionics, coui)
+
+	// A new set-up after a request without one is one again.
+	get(t, s, routeserver.Addr, avionics+query, coui)
+
+	if n := strings.Count(out.String(), "the G3000 set up the cockpit"); n != 2 {
+		t.Errorf("a new set-up, logged %d times:\n%s", n, out)
+	}
+
 	get(t, s, routeserver.Addr, avionics, coui)
 
 	if got := decode(t, get(t, s, routeserver.Addr, efb, coui)); got.CockpitSetupDone != "" {

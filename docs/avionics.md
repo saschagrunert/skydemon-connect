@@ -307,10 +307,13 @@ from the EFB:
   page says so.
 - The [cockpit set-up](efb.md#cockpit-set-up-at-the-routes-start) sets
   the radios and the altimeter with MSFS's standard events, which an
-  aircraft of its own systems may not take, and waits for the avionics'
-  power as MSFS tells it, which one of its own electrical system may not
-  tell: the status line then says what it waits for, and the log too,
-  with what MSFS's power signals say, e.g.
+  aircraft of its own systems may not take, or may put back its own
+  over, e.g. a TDS GTN as it boots: it reads each again 10 seconds
+  later, sets one put back again, once, and says what didn't stay as
+  not taken. It waits for the avionics' power as MSFS tells it, which
+  one of its own electrical system may not tell: the status line then
+  says what it waits for, and the log too, with what MSFS's power
+  signals say, e.g.
   `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: avionics bus 0 V, …`.
 
 The page says "Sending to the avionics…" while the route is being

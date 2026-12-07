@@ -5077,7 +5077,7 @@ test("cockpit set-up: a value the pilot set since the flight's first poll with p
     "COM1 Delivery not set: yours kept",
     "NAV2 course not set: yours kept",
     "ADF standby not set: yours kept",
-    "Fuel and payload not loaded: yours kept",
+    "Fuel and payload not loaded: yours kept (fuel 30.0 gal, was 0.0 gal)",
   ]) {
     assert.ok(setupLines(g).includes(line), line);
   }
@@ -5179,6 +5179,140 @@ test("cockpit set-up: what the aircraft doesn't take is said as a warning, what 
   assert.ok(!g.all.some(([event]) => event === "K:VOR2_SET"));
 });
 
+test("cockpit set-up: a value the aircraft puts back twice after its read back is said once more, on the MFD too", async () => {
+  let recheck = () => {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 10000) {
+        recheck = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  // Without NAV radios and an ADF, for the MFD's line in full.
+  const g = await withCockpit(
+    {
+      "COM ACTIVE FREQUENCY:2": 124.85,
+      "NAV AVAILABLE:1": 0,
+      "NAV AVAILABLE:2": 0,
+      "ADF AVAILABLE:1": 0,
+    },
+    { clock },
+  );
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL, FUEL/PAYLOAD",
+  );
+  g.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
+  recheck();
+  await settle();
+  // Set again, and put back again: given up.
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 123.13);
+  g.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
+  recheck();
+  await settle();
+  const back =
+    "COM2 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own";
+  assert.match(g.scope.screen.textContent, /; not taken: COM2$/);
+  assert.match(g.p.setupDone, /; not taken: COM2\n/);
+  assert.ok(setupLines(g).includes(back));
+  assert.ok(!setupLines(g).some((l) => l.startsWith("COM2 ATIS")));
+  assert.ok(
+    g.scope.logged.error.includes("[SkyDemonConnect] cockpit set-up: " + back),
+  );
+
+  // Not taken with the fuel and payload: in the steps' order, as at the
+  // read back, the fuel and payload's last.
+  const own = await withCockpit(
+    {
+      "COM ACTIVE FREQUENCY:2": 124.85,
+      "NAV AVAILABLE:1": 0,
+      "NAV AVAILABLE:2": 0,
+      "ADF AVAILABLE:1": 0,
+    },
+    { clock },
+  );
+  Object.defineProperty(own.sim, "FUEL TANK LEFT MAIN QUANTITY", {
+    get: () => 0,
+    set: () => {},
+  });
+  await pollFor(own, NAV_ROUTE);
+  assert.match(own.scope.screen.textContent, /; not taken: LOAD$/);
+  for (let i = 0; i < 2; i++) {
+    own.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
+    recheck();
+    await settle();
+  }
+  assert.match(own.scope.screen.textContent, /; not taken: COM2, LOAD$/);
+});
+
+test("cockpit set-up: a value set again that stays says so, the MFD's line not shown again", async () => {
+  let recheck = () => {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 10000) {
+        recheck = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  const g = await withCockpit({ "COM ACTIVE FREQUENCY:2": 124.85 }, { clock });
+  await pollFor(g, NAV_ROUTE);
+  const told = g.p.setupDone;
+  g.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
+  recheck();
+  await settle();
+  // Shown again, the MFD would say it anew.
+  g.scope.screen.textContent = "";
+  recheck();
+  await settle();
+  assert.equal(g.scope.screen.textContent, "");
+  assert.equal(g.p.setupDone.split("\n")[0], told.split("\n")[0]);
+  assert.ok(
+    setupLines(g).includes(
+      "COM2 ATIS 123.130: EDAA's, of the sim's airport data (set again after the aircraft put back 124.850)",
+    ),
+  );
+  assert.deepEqual(g.scope.logged.error, []);
+});
+
+test("cockpit set-up: the fuel and payload it compares with stay through a power cycle after it ran", async () => {
+  const k = powerClock();
+  const g = await withCockpit(
+    { "ELECTRICAL AVIONICS BUS VOLTAGE": 0, "FUEL TOTAL QUANTITY": 30 },
+    { clock: k },
+  );
+  await pollFor(g, NAV_ROUTE);
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(g, NAV_ROUTE);
+  k.stable();
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.p.setup.over, true);
+  assert.deepEqual(plain(g.p.setup.loads), { gallons: 30, lbs: 0 });
+  // Power off and on again, the fuel changed meanwhile: what a load
+  // again compares with stays.
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await pollFor(g, NAV_ROUTE);
+  g.sim["FUEL TOTAL QUANTITY"] = 50;
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(g, NAV_ROUTE);
+  k.stable();
+  assert.deepEqual(plain(g.p.setup.loads), { gallons: 30, lbs: 0 });
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /lasted 5 s again: the pilot's values stay as told before$/m,
+  );
+});
+
 test("cockpit set-up: off by SkyDemonConnect's switch, nothing is set", async () => {
   const g = await withCockpit();
   const off = Object.assign({}, NAV_ROUTE, { cockpitSetup: false });
@@ -5275,7 +5409,7 @@ test("cockpit set-up: without NAV radios no course, without an ADF no NDB, and p
     "NAV1 not set: no NAV1",
     "NAV2 not set: no NAV2",
     "ADF not set: no ADF",
-    "Fuel and payload not loaded: yours kept",
+    "Fuel and payload not loaded: yours kept (payload 20 lb, was 0 lb)",
   ]) {
     assert.ok(setupLines(g).includes(line), line);
   }
@@ -5299,14 +5433,15 @@ test("cockpit set-up: without NAV radios no course, without an ADF no NDB, and p
   assert.ok(!setupLines(two).includes("Course not set: no NAV radio"));
 });
 
-test("cockpit set-up: cold and dark, what the radios restore as they boot isn't the pilot's, what the pilot set after is, and the fuel set before is too", async () => {
+test("cockpit set-up: cold and dark, what the radios restore as they boot isn't the pilot's, nor the fuel before, what the pilot set after is", async () => {
   const k = powerClock();
   const g = await withCockpit(
     { "ELECTRICAL AVIONICS BUS VOLTAGE": 0 },
     { clock: k },
   );
   await pollFor(g, NAV_ROUTE);
-  // Fuel set in MSFS's own EFB before the avionics are on.
+  // Fuel the aircraft restores of its own as the flight starts, or that
+  // changes with the power, before the avionics' power lasted.
   g.sim["FUEL TOTAL QUANTITY"] = 30;
   // As the avionics boot, COM1 restores its frequency.
   g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
@@ -5325,10 +5460,65 @@ test("cockpit set-up: cold and dark, what the radios restore as they boot isn't 
     ),
   );
   assert.ok(!g.all.some(([event]) => event === "K:COM2_RADIO_SET_HZ"));
-  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], undefined);
-  assert.ok(setupLines(g).includes("Fuel and payload not loaded: yours kept"));
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.ok(
+    setupLines(g).some((l) => l.startsWith("Fuel and payload, SkyDemon's")),
+  );
   assert.ok(setupLines(g).includes("COM2 ATIS not set: yours kept"));
   assert.ok(!setupLines(g).includes("COM1 Delivery not set: yours kept"));
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /power lasted 5 s: the cockpit's values, fuel and payload now are those the pilot's are told by \(fuel 30\.0 gal, payload 0 lb\)/,
+  );
+});
+
+test("cockpit set-up: cold and dark, fuel and payload the pilot changes after the avionics' power lasted stay, said with both, taken anew as power comes back before it ran", async () => {
+  const k = powerClock();
+  const g = await withCockpit(
+    { "ELECTRICAL AVIONICS BUS VOLTAGE": 0, "FUEL TOTAL QUANTITY": 60 },
+    { clock: k },
+  );
+  await pollFor(g, null);
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(g, null);
+  k.stable();
+  g.sim["FUEL TOTAL QUANTITY"] = 75;
+  g.sim["PAYLOAD STATION WEIGHT:1"] = 192;
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], undefined);
+  assert.ok(
+    setupLines(g).includes(
+      "Fuel and payload not loaded: yours kept (fuel 75.0 gal, was 60.0 gal; payload 192 lb, was 0 lb)",
+    ),
+  );
+
+  // Power lost and back before the set-up ran: what the aircraft holds
+  // as it lasts again counts, the cockpit's values as before.
+  const c = powerClock();
+  const h = await withCockpit(
+    { "ELECTRICAL AVIONICS BUS VOLTAGE": 0, "GROUND VELOCITY": 8 },
+    { clock: c },
+  );
+  await pollFor(h, NAV_ROUTE);
+  h.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(h, NAV_ROUTE);
+  c.stable();
+  h.sim["COM ACTIVE FREQUENCY:2"] = 124.5;
+  h.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await pollFor(h, NAV_ROUTE);
+  h.sim["FUEL TOTAL QUANTITY"] = 30;
+  h.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  h.sim["GROUND VELOCITY"] = 0;
+  await pollFor(h, NAV_ROUTE);
+  assert.deepEqual(h.all, []);
+  c.stable();
+  assert.match(
+    h.scope.logged.log.join("\n"),
+    /lasted 5 s again: the pilot's values stay as told before, the fuel and payload are taken anew \(fuel 30\.0 gal, payload 0 lb\)/,
+  );
+  await pollFor(h, NAV_ROUTE);
+  assert.equal(h.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.ok(setupLines(h).includes("COM2 ATIS not set: yours kept"));
 });
 
 test("cockpit set-up: nothing while the aircraft taxies, faster than 5 kt", async () => {
@@ -5465,6 +5655,29 @@ test("cockpit set-up: what it did goes to SkyDemonConnect in whole lines, within
       .slice(1)
       .every((l) => l.length === 60),
   );
+  // The longest set-up, each radio set again: the fuel and payload's
+  // lines, which the EFB app's Load goes by, stay, in their place, the
+  // others up to the first that doesn't fit.
+  const loads = [
+    "Fuel not loaded: its unit unknown, " + "y".repeat(40),
+    "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
+  ];
+  const most = setupText({
+    summary: "Cockpit set: HDG 090",
+    lines: Array.from(
+      { length: 16 },
+      (_, i) => String(i).padStart(2, "0") + "x".repeat(58),
+    ).concat(loads, ["QNH not set: no altimeter in the sim"]),
+    ok: true,
+    route,
+  });
+  assert.ok(most.length <= 1000, String(most.length));
+  const kept = most.split("\n");
+  assert.deepEqual(kept.slice(-2), loads);
+  assert.equal(kept[1], "00" + "x".repeat(58));
+  const others = kept.slice(1, -2);
+  assert.ok(others.length > 10 && others.length < 16, String(others.length));
+  assert.ok(others.every((l, i) => l.startsWith(String(i).padStart(2, "0"))));
 });
 
 test("every MFD text fits a line, with four-letter idents", () => {
