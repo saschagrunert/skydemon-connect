@@ -142,6 +142,20 @@ func TestDecodeXML(t *testing.T) {
 			false,
 		},
 		{
+			// As read when undeclared: ASCII is read as UTF-8.
+			"ASCII declared, but not",
+			`<?xml version="1.0" encoding="US-ASCII"?><doc><item>M` + "\xfc" + `hl</item></doc>`,
+			[]string{"Mühl"},
+			false,
+		},
+		{
+			"ASCII declared otherwise, but not",
+			`<?xml version="1.0" encoding="ascii"?><doc><item>M` + "\xfc" + `hl</item></doc>`,
+			[]string{"Mühl"},
+			false,
+		},
+		{"ASCII declared", `<?xml version="1.0" encoding="us-ascii"?><doc><item>a</item></doc>`, []string{"a"}, false},
+		{
 			"another encoding declared",
 			`<?xml version="1.0" encoding="koi8-r"?><doc><item>` + "\xfc" + `</item></doc>`,
 			[]string{"old"},

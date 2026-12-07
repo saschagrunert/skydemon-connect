@@ -621,8 +621,8 @@ func TestBestEdges(t *testing.T) {
 	// latFifty is exactly 50 m north of the equator, as DistanceM has it.
 	const latFifty = 0.00044966018186226901
 
-	if m := position.DistanceM(0, 13, latFifty, 13); m != CoincideM {
-		t.Fatalf("%v m, not %v", m, CoincideM)
+	if m := position.DistanceM(0, 13, latFifty, 13); m != coincideM {
+		t.Fatalf("%v m, not %v", m, coincideM)
 	}
 
 	near := func(name string, kind Kind, m, lat float64) Near {

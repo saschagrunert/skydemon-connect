@@ -3602,7 +3602,7 @@
    * route's loads but its fuel.
    */
   function stationPlan(payloads) {
-    const stations = SimVar.GetSimVarValue("PAYLOAD STATION COUNT", "number");
+    const stations = simCount("PAYLOAD STATION COUNT", MAX_STATIONS);
     const sim = [];
     for (let i = 1; i <= stations; i++) {
       const raw = simString("PAYLOAD STATION NAME:" + i);
@@ -3888,9 +3888,10 @@
   }
 
   // The SimVars that tell the avionics' power, see avionicsPowered, with
-  // their units and their names in powerSummary, and the general panel's
-  // circuit, which only powerSignals and powerSummary tell: it has power
-  // with the battery, before the avionics do.
+  // their units and their names in powerSummary, which powerSignal reads
+  // them by, and the general panel's circuit, which only powerSignals and
+  // powerSummary tell: it has power with the battery, before the avionics
+  // do.
   const POWER_SIGNALS = [
     ["ELECTRICAL AVIONICS BUS VOLTAGE", "volts", "avionics bus"],
     ["CIRCUIT AVIONICS ON", "bool", "avionics circuit"],
@@ -3919,13 +3920,12 @@
    * @param {boolean} busSeen
    */
   function avionicsPowered(busSeen) {
-    const get = (name, unit) => SimVar.GetSimVarValue(name, unit);
     return (
-      get("ELECTRICAL AVIONICS BUS VOLTAGE", "volts") >= AP_POWER_V ||
-      !!get("CIRCUIT AVIONICS ON", "bool") ||
+      powerSignal("avionics bus") >= AP_POWER_V ||
+      !!powerSignal("avionics circuit") ||
       (!busSeen &&
-        get("ELECTRICAL MAIN BUS VOLTAGE", "volts") >= AP_POWER_V &&
-        !!get("AVIONICS MASTER SWITCH:1", "bool"))
+        powerSignal("main bus") >= AP_POWER_V &&
+        !!powerSignal("avionics master"))
     );
   }
 
@@ -3934,11 +3934,23 @@
    * or circuit: either has power now, the bus 1 V or more.
    */
   function avionicsBusSeen() {
-    const get = (name, unit) => SimVar.GetSimVarValue(name, unit);
     return (
-      get("ELECTRICAL AVIONICS BUS VOLTAGE", "volts") >= 1 ||
-      !!get("CIRCUIT AVIONICS ON", "bool")
+      powerSignal("avionics bus") >= 1 || !!powerSignal("avionics circuit")
     );
+  }
+
+  /**
+   * The SimVar of POWER_SIGNALS named label there, in its unit, now: a
+   * switch or circuit 1 while on. NaN where the sim gives none.
+   * @param {string} label
+   */
+  function powerSignal(label) {
+    for (const [name, unit, l] of POWER_SIGNALS) {
+      if (l === label) {
+        return Number(SimVar.GetSimVarValue(name, unit));
+      }
+    }
+    return NaN;
   }
 
   /**
@@ -4130,9 +4142,19 @@
     return parseInt(String(Math.round(n)), 16);
   }
 
-  /** How many of a thing of the sim's count, at most max. */
-  function simCount(name, max) {
-    const n = Math.round(Number(SimVar.GetSimVarValue(name, "number")));
+  /**
+   * How many of a thing of the sim's count, at most max, 0 for none or
+   * one the sim can't tell: a loop over them ends however many it says.
+   * read is SimVar.GetSimVarValue, or the Tracker's.
+   * @param {string} name
+   * @param {number} max
+   * @param {(name: string, unit: string) => any} [read]
+   */
+  function simCount(name, max, read) {
+    const v = read
+      ? read(name, "number")
+      : SimVar.GetSimVarValue(name, "number");
+    const n = Math.round(Number(v));
     return n > 0 ? Math.min(n, max) : 0;
   }
 
@@ -4313,42 +4335,6 @@
    * recheck.
    * @typedef {{ key: string, want: number, set: () => Promise<void>, group: string, part: string, label: string, keeper: string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number }} SetupStep
    */
-
-  /**
-   * What the cockpit set-up told, as one text for SkyDemonConnect: the
-   * route plugin's, to hand on to the EFB app, the EFB app's own, for the
-   * log: its summary, if any, and its lines, a line each, in their order,
-   * whole lines up to SETUP_DONE_MAX characters, those of the fuel and
-   * payload first, which the EFB app's Load goes by, then the others up
-   * to the first that doesn't fit.
-   * @param {SetupTold} told
-   */
-  function setupDoneText(told) {
-    const head = told.summary || "Cockpit set-up";
-    let used = head.length;
-    /** @type {boolean[]} */
-    const keep = told.lines.map(() => false);
-    const add = (/** @type {number} */ i) => {
-      const n = 1 + told.lines[i].length;
-      if (used + n > SETUP_DONE_MAX) {
-        return false;
-      }
-      used += n;
-      keep[i] = true;
-      return true;
-    };
-    told.lines.forEach((line, i) => {
-      if (/^Fuel /.test(line)) {
-        add(i);
-      }
-    });
-    for (let i = 0; i < told.lines.length; i++) {
-      if (!/^Fuel /.test(told.lines[i]) && !add(i)) {
-        break;
-      }
-    }
-    return [head].concat(told.lines.filter((l, i) => keep[i])).join("\n");
-  }
 
   /**
    * Sets up the cockpit for a route at its start, as the route plugin
@@ -4712,16 +4698,9 @@
         return null;
       }
       const generation = this.generation;
-      let why = "";
-      if (flew) {
-        why = "the aircraft has flown";
-      } else if (!this.on) {
-        why = "it is off";
-      } else if (!atStart(w.route)) {
-        why = "not at the route's start";
-      } else if (groundSpeedKt() > TAXI_OUT_KT) {
-        why = "taxiing";
-      }
+      const why = flew
+        ? "the aircraft has flown"
+        : this.whyNot(w.route, "it is off");
       if (why !== this.why && why) {
         console.log("[SkyDemonConnect] cockpit not set up: " + why);
       }
@@ -4860,6 +4839,24 @@
     }
 
     /**
+     * Why the cockpit isn't set up for route now, as attempt and recheck
+     * tell it, "" where it is: not while the set-up is off, which off
+     * says, nor away from the route's start, nor while the aircraft
+     * taxies, faster than TAXI_OUT_KT.
+     * @param {ServerRoute} route
+     * @param {string} off
+     */
+    whyNot(route, off) {
+      if (!this.on) {
+        return off;
+      }
+      if (!atStart(route)) {
+        return "not at the route's start";
+      }
+      return groundSpeedKt() > TAXI_OUT_KT ? "taxiing" : "";
+    }
+
+    /**
      * Reads each value of steps that told, see attempt, has as set once
      * more, SETUP_RECHECK_MS after its read back, and returns what to tell
      * instead where one changed, null where none did, nor once its
@@ -4915,13 +4912,7 @@
           /** @type {SetupStep[]} */
           const again = [];
           // Set again only as the set-up would set at all, see attempt.
-          const not = !this.on
-            ? "the set-up is off"
-            : !atStart(told.route)
-              ? "not at the route's start"
-              : groundSpeedKt() > TAXI_OUT_KT
-                ? "taxiing"
-                : "";
+          const not = this.whyNot(told.route, "the set-up is off");
           for (const s of left) {
             const got = setupVar(s.key);
             const text = setupVarText(s.key, got);
@@ -5075,7 +5066,9 @@
       this.done = false;
     }
   }
+  // ---- end shared: cockpit ----
 
+  // ---- shared: setup-steps ----
   /**
    * The altimeter to QNH, the sim's sea-level pressure there, by
    * BAROMETRIC, as MSFS's B key sets it, read back from the first
@@ -5582,7 +5575,43 @@
     }
     return text(short).slice(0, SETUP_SUMMARY_MAX - 1) + "…";
   }
-  // ---- end shared: cockpit ----
+
+  /**
+   * What the cockpit set-up told, as one text for SkyDemonConnect: the
+   * route plugin's, to hand on to the EFB app, the EFB app's own, for the
+   * log: its summary, if any, and its lines, a line each, in their order,
+   * whole lines up to SETUP_DONE_MAX characters, those of the fuel and
+   * payload first, which the EFB app's Load goes by, then the others up
+   * to the first that doesn't fit.
+   * @param {SetupTold} told
+   */
+  function setupDoneText(told) {
+    const head = told.summary || "Cockpit set-up";
+    let used = head.length;
+    /** @type {boolean[]} */
+    const keep = told.lines.map(() => false);
+    const add = (/** @type {number} */ i) => {
+      const n = 1 + told.lines[i].length;
+      if (used + n > SETUP_DONE_MAX) {
+        return false;
+      }
+      used += n;
+      keep[i] = true;
+      return true;
+    };
+    told.lines.forEach((line, i) => {
+      if (/^Fuel /.test(line)) {
+        add(i);
+      }
+    });
+    for (let i = 0; i < told.lines.length; i++) {
+      if (!/^Fuel /.test(told.lines[i]) && !add(i)) {
+        break;
+      }
+    }
+    return [head].concat(told.lines.filter((l, i) => keep[i])).join("\n");
+  }
+  // ---- end shared: setup-steps ----
 
   // How many routes' names are kept: see named and keptNames.
   const MAX_NAMES = 20;
@@ -6993,15 +7022,24 @@
           if (told.summary) {
             message(told.summary, !told.ok);
           }
-          told.later.then((later) => {
-            if (!later) {
-              return;
-            }
-            this.setupDone = setupDoneText(later);
-            if (later.summary && later.summary !== told.summary) {
-              message(later.summary, !later.ok);
-            }
-          });
+          told.later
+            .then((later) => {
+              if (!later) {
+                return;
+              }
+              this.setupDone = setupDoneText(later);
+              if (later.summary && later.summary !== told.summary) {
+                message(later.summary, !later.ok);
+              }
+            })
+            .catch((e) => {
+              // E.g. the MFD's message failing: logged, not left
+              // unhandled.
+              console.error(
+                "[SkyDemonConnect] cockpit set-up read again, not said: " +
+                  errorText(e),
+              );
+            });
         })
         .catch((e) => {
           console.error(

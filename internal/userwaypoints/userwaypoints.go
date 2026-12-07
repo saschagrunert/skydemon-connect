@@ -23,14 +23,14 @@ const (
 	// Ext ends the names of SkyDemon's files of user waypoints, e.g.
 	// "NoSync_SkyDemon Waypoints.userwaypoints.gpx".
 	Ext = ".userwaypoints.gpx"
-	// MatchM is how far a user waypoint of the files may be from the
+	// matchM is how far a user waypoint of the files may be from the
 	// route's point: SkyDemon writes a route's positions to a hundredth
 	// of a second of arc, 0.3 m, and the files' to 8 decimals of a
 	// degree, so the two are within a metre. 25 m still holds a position
 	// rounded to a whole second, at most 22 m off at the equator, should
 	// SkyDemon round one so, and is less than any two user waypoints
 	// usually are apart; the nearest goes.
-	MatchM = 25
+	matchM = 25
 	// maxFile is far more than any pilot's user waypoints: some 150 bytes
 	// each.
 	maxFile = 8 << 20
@@ -116,12 +116,12 @@ func decode(b []byte) (gpx, error) {
 	return doc, nil
 }
 
-// NameOf is w's name for the avionics: the name in full, made one line of
+// nameOf is w's name for the avionics: the name in full, made one line of
 // at most 40 characters, else the identifier, and as the ident the
 // identifier if it is a valid one, e.g. "TST1", else one made short from
 // it, else from the name, as openAIP's are; no code, as it is none.
 // Empty without a name or an identifier.
-func NameOf(w *Waypoint) route.Name {
+func nameOf(w *Waypoint) route.Name {
 	name := ident.Clean(w.Name)
 	if name == "" {
 		name = ident.Clean(w.Identifier)

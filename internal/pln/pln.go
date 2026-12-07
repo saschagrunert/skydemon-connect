@@ -328,7 +328,7 @@ func Write(r *route.Route, cruiseFt int, airports []position.Airport) ([]byte, [
 
 	depLLA := ""
 	if !dep.Airport {
-		depLLA = WorldPosition(dep.Lat, dep.Lon, dep.AltFt)
+		depLLA = worldPosition(dep.Lat, dep.Lon, dep.AltFt)
 	}
 
 	descr := dep.ID + " to " + dest.ID
@@ -350,7 +350,7 @@ func Write(r *route.Route, cruiseFt int, airports []position.Airport) ([]byte, [
 	w.element("DepartureID", dep.ID)
 	w.element("DepartureLLA", depLLA)
 	w.element("DestinationID", dest.ID)
-	w.element("DestinationLLA", WorldPosition(dest.Lat, dest.Lon, dest.AltFt))
+	w.element("DestinationLLA", worldPosition(dest.Lat, dest.Lon, dest.AltFt))
 	w.element("Descr", descr)
 	w.element("DepartureName", nameOf(dep))
 	w.element("DestinationName", nameOf(dest))
@@ -424,18 +424,18 @@ func (w *writer) waypoint(p *Waypoint) {
 
 	w.open("ATCWaypoint", `id="`+escapeAttr(p.ID)+`"`)
 	w.element("ATCWaypointType", typ)
-	w.element("WorldPosition", WorldPosition(p.Lat, p.Lon, p.AltFt))
+	w.element("WorldPosition", worldPosition(p.Lat, p.Lon, p.AltFt))
 	w.open("ICAO", "")
 	w.element("ICAOIdent", p.ID)
 	w.close("ICAO")
 	w.close("ATCWaypoint")
 }
 
-// WorldPosition is a position as a .pln writes it: degrees, minutes and
+// worldPosition is a position as a .pln writes it: degrees, minutes and
 // seconds to a hundredth, rounded so that 59.995" carries into the
 // minute, and on into the degree, then the altitude in feet, e.g.
 // N50° 12' 11.00",E12° 54' 54.00",+001991.00.
-func WorldPosition(lat, lon float64, altFt int) string {
+func worldPosition(lat, lon float64, altFt int) string {
 	sign := "+"
 	if altFt < 0 {
 		sign, altFt = "-", -altFt

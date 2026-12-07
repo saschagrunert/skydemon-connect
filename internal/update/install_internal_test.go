@@ -34,10 +34,10 @@ func testInstaller(
 			return start(args)
 		},
 		Release: func() { *order = append(*order, "release") },
-		Retake: func() bool {
+		Retake: func() error {
 			t.Error("took the mutex again")
 
-			return true
+			return nil
 		},
 		Owner: func() Owner { return Owner{PID: 1, Started: 1} },
 		Swap:  swap,
@@ -92,15 +92,18 @@ func TestInstallerInstalls(t *testing.T) {
 	})
 }
 
-// A swap that fails, for a copy started by hand, logs why, and starts this
-// version again with its own options, its log closed and the mutex let go.
+// A swap that fails, for a copy started by hand, logs why, and when it
+// is tried again, and starts this version again with its own options,
+// its log closed and the mutex let go.
 func TestInstallerSwapFails(t *testing.T) {
 	t.Parallel()
 
 	var order []string
 
 	installer, out := testInstaller(t, t.TempDir(), &order,
-		func(string, *Staged, *Journal) error { return ErrChanged },
+		func(dir string, s *Staged, j *Journal) error {
+			return stopped(dir, s.Files, j, ErrChanged, osOps())
+		},
 		func([]string) (Child, error) { return &watchedChild{done: make(chan struct{})}, nil })
 
 	h := testHandOff(&order, installer.Log)
@@ -114,7 +117,8 @@ func TestInstallerSwapFails(t *testing.T) {
 
 	want := []string{"shut", "release", "start -auto"}
 	if !slices.Equal(order, want) || err != nil ||
-		!strings.Contains(out.String(), "v1.1.0 not installed, as its files changed") {
+		!strings.Contains(out.String(), "v1.1.0 not installed, as its files changed since they "+
+			"were checked, so v1.0.0 stays, and v1.1.0 couldn't be swapped in; tried again from") {
 		t.Errorf("order %q, want %q, marked %v\n%s", order, want, err, out)
 	}
 }

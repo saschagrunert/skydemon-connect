@@ -59,8 +59,9 @@ Documents folder or the one `-routes` names, also with `-no-route`, as
 `SimBrief <departure>-<destination>.flightplan`, e.g.
 `SimBrief EDDK-EDLN.flightplan`. The file has the shape of SkyDemon's
 own routes, with nothing of SkyDemonConnect's in it. SkyDemonConnect
-notes the last 20 files it wrote, with a checksum of each and the points
-of its alternate, in
+notes the last 20 files it wrote (fewer of plans with long alternates,
+as it keeps the note within 64 KiB), with a checksum of each and the
+points of its alternate, in
 `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`, and replaces
 only one of those, unchanged since. Any other file of that name, e.g.
 one saved in SkyDemon since, is never replaced: the plan then goes into

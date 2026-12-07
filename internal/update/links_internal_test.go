@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -290,9 +292,138 @@ func TestSwapStagedChanged(t *testing.T) {
 			continue
 		}
 
-		_, err = ReadJournal(dir)
-		if !errors.Is(err, fs.ErrNotExist) || testutil.ReadFile(t, dir, ExeName) != "old exe" {
-			t.Errorf("%s: swapped: journal %v", tc.name, err)
+		// Noted as a swap whose files couldn't be moved, tried again later.
+		j, err := ReadJournal(dir)
+		if err != nil || j.State != Failed || !j.Retry || j.Tries != 1 || j.At.IsZero() ||
+			len(j.Files) != len(files) || testutil.ReadFile(t, dir, ExeName) != "old exe" {
+			t.Errorf("%s: journal %+v %v", tc.name, j, err)
+		}
+	}
+}
+
+// Two swaps in a row that stop before they begin, e.g. as a virus
+// scanner takes the exe extracted each time, wait as swaps that failed
+// do, see Journal.Skip: no third install within the hour, which a start
+// a minute after the one before would try, see LaterCheck.
+func TestSwapStagedChangedWaits(t *testing.T) {
+	t.Parallel()
+
+	dir, staging, files := installed(t)
+
+	for try := 1; try <= 2; try++ {
+		write(t, staging, map[string]string{ExeName: "new exe"})
+		s := stagedOf(t, staging, files)
+		write(t, staging, map[string]string{ExeName: "quarantined"})
+
+		err := SwapStaged(dir, s, &Journal{From: "v1.0.0", To: "v1.1.0"})
+
+		j, readErr := ReadJournal(dir)
+		if !errors.Is(err, ErrChanged) || readErr != nil || j.State != Failed || !j.Retry ||
+			j.Tries != try {
+			t.Fatalf("try %d: %v, journal %+v %v", try, err, j, readErr)
+		}
+	}
+
+	j, err := ReadJournal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		after time.Duration
+		want  string
+	}{
+		{time.Minute, "v1.1.0"},
+		{time.Hour, "v1.1.0"},
+		{2 * time.Hour, ""},
+	} {
+		if got, _ := j.Skip(j.At.Add(tc.after)); got != tc.want {
+			t.Errorf("after %v: skips %q, want %q", tc.after, got, tc.want)
+		}
+	}
+
+	// The check of the start after it doesn't download it again.
+	src := &fakeSource{}
+	src.publish(t, Releases, "v1.1.0", appFiles()...)
+
+	l, out := testutil.Logger()
+	u := New(&Config{
+		Source: src, Log: l, Channel: func() Channel { return Releases },
+		Skip: func() (string, string) {
+			now, err := ReadJournal(dir)
+			if err != nil {
+				return "", ""
+			}
+
+			return now.Skip(time.Now())
+		},
+		Version: "v1.0.0", Dir: dir, Keys: testKeys(),
+	})
+
+	var failures int
+
+	u.check(t.Context(), false, &failures)
+
+	if u.Staged() != nil || !strings.Contains(out.String(), "waiting for a newer one") {
+		t.Errorf("staged %+v\n%s", u.Staged(), out)
+	}
+}
+
+// A swap that stops before it begins replaces a Confirmed journal, whose
+// old files no start would delete after: it deletes them first, and
+// notes the stop all the same where it can't, so that it waits, see
+// Journal.Skip, as also one that stops on such a file does.
+func TestSwapStagedChangedAfterConfirmed(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name          string
+		held, changed bool
+		want          error
+	}{
+		{"changed", false, true, ErrChanged},
+		{"changed, an old file held", true, true, ErrChanged},
+		{"an old file held", true, false, nil},
+	} {
+		dir, staging, files := installed(t)
+
+		gone := map[string]string{"gone.txt" + OldExt: "gone"}
+		if tc.held {
+			// A folder that isn't empty can't be removed, as a file a
+			// virus scanner holds can't.
+			gone = map[string]string{"gone.txt" + OldExt + "/held": "held"}
+		}
+
+		write(t, dir, gone)
+		write(t, dir, map[string]string{ExeName + OldExt: "older exe"})
+
+		err := WriteJournal(dir, &Journal{
+			From: "v0.9.0", To: "v1.0.0", State: Confirmed,
+			Replaced: []string{ExeName}, Removed: []string{"gone.txt"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		s := stagedOf(t, staging, files)
+		if tc.changed {
+			write(t, staging, map[string]string{ExeName: "quarantined"})
+		}
+
+		err = SwapStaged(dir, s, &Journal{From: "v1.0.0", To: "v1.1.0"})
+		if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+
+		j, err := ReadJournal(dir)
+		if err != nil || j.State != Failed || !j.Retry || j.Tries != 1 ||
+			testutil.ReadFile(t, dir, ExeName) != "old exe" {
+			t.Errorf("%s: journal %+v %v", tc.name, j, err)
+		}
+
+		_, err = os.Stat(zipPath(dir, ExeName+OldExt))
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: the old exe is left: %v", tc.name, err)
 		}
 	}
 }

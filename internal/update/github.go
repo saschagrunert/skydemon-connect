@@ -111,13 +111,10 @@ type Release struct {
 }
 
 // Candidate is the update a channel offers: its version, and the zip of
-// it, which SHA256SUMS lists; the tag of its release, and the signature
-// of SHA256SUMS, SigName, with no Name without one.
+// it, which SHA256SUMS lists.
 type Candidate struct {
 	Version Version
 	Zip     Asset
-	Tag     string
-	Sig     Asset
 }
 
 // releaseJSON is what GitHub's API tells of a release.
@@ -296,7 +293,7 @@ func candidate(rel *Release, sums []byte, channel Channel) (*Candidate, error) {
 		return nil, fmt.Errorf("%w: zip %s of the release %s", notReady, listed[0].Name, rel.Tag)
 	}
 
-	return &Candidate{Version: rel.Version, Zip: listed[0], Tag: rel.Tag, Sig: rel.Sig}, nil
+	return &Candidate{Version: rel.Version, Zip: listed[0]}, nil
 }
 
 // Client asks GitHub for the releases and downloads their assets,

@@ -589,15 +589,25 @@ $(BUILD_DIR)/typos-$(TYPOS_VERSION)$(EXE):
 	mv $(BUILD_DIR)/typos$(EXE) $@
 	rm $(BUILD_DIR)/typos.$(TYPOS_ARCHIVE)
 
-# zizmor of the version ci.yml's zizmor job pins, in its image, so that
-# the two can't differ. Offline, unless GH_TOKEN is set, as its online
-# audits, e.g. of actions with known vulnerabilities, ask GitHub.
+# zizmor of the version ci.yml's zizmor job pins, in its image, pinned
+# by the digest of its index in tools/zizmor/Containerfile, as node's
+# and Playwright's are: a tag can be moved, a digest can't. The action
+# installs that version from a wheel its own lock pins by its hashes.
+# Bump the image with ci.yml's version, by hand: its tag and digest are
+# those of docker buildx imagetools inspect
+# ghcr.io/zizmorcore/zizmor:<version>. make zizmor fails while the two
+# differ. Offline, unless GH_TOKEN is set, as its online audits, e.g. of
+# actions with known vulnerabilities, ask GitHub.
 ZIZMOR_VERSION = $(shell sed -nE '/zizmor-action@/,/version:/ s/^ +version: ([0-9.]+)$$/\1/p' .github/workflows/ci.yml)
+ZIZMOR_IMAGE := $(call from_line,tools/zizmor/Containerfile)
+ZIZMOR_IMAGE_CHECKED = $(or \
+	$(filter ghcr.io/zizmorcore/zizmor:$(or $(ZIZMOR_VERSION),$(error no zizmor version in .github/workflows/ci.yml))@sha256:%,$(ZIZMOR_IMAGE)), \
+	$(error the FROM line of tools/zizmor/Containerfile, $(or $(ZIZMOR_IMAGE),none), isn't ghcr.io/zizmorcore/zizmor:$(ZIZMOR_VERSION)@sha256:<digest>, of ci.yml's version))
 .PHONY: zizmor
 zizmor: ## Audit the GitHub workflows and Dependabot's config with zizmor (needs podman or CONTAINER_RUNTIME=docker)
 	$(CONTAINER_RUNTIME) run --rm -v "$(CURDIR)":/w:z,ro -w /w \
 		$(if $(GH_TOKEN),-e GH_TOKEN,--network none) \
-		ghcr.io/zizmorcore/zizmor:$(or $(ZIZMOR_VERSION),$(error no zizmor version in .github/workflows/ci.yml)) \
+		$(ZIZMOR_IMAGE_CHECKED) \
 		$(if $(GH_TOKEN),,--offline) .
 
 $(BUILD_DIR)/actionlint$(EXE): tools/go.mod tools/go.sum

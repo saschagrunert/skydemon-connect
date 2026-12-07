@@ -146,8 +146,11 @@
       this.showSetup("", [], null);
       this.pluginState = "";
       // Nothing is set up between flights, see the switch in Sender: the
-      // next sends its route anew, which sets up then, see offer.
+      // next sends its route anew, which sets up then, see offer. Nor is
+      // a route sent again, or set up, as a lookup ends now: see resend.
       this.setup.forget(null, "the flight was left");
+      this.resendId = null;
+      this.setupHeld = null;
       this.taxiStatus.set("");
       this.sent.set(false);
       this.status.set("Waiting for the flight to start");
@@ -578,10 +581,14 @@
      * aircraft still at its start: see offer. Called once its lookup is
      * done, and with each answer after, as SkyDemonConnect may not have
      * answered then: without its answer, there is no newest route to
-     * tell by, and the resend waits for it.
+     * tell by, and the resend waits for it. Not between flights, as a
+     * lookup ends after the flight was left: the next sends anew.
      * @param {ServerRoute} route
      */
     resend(route) {
+      if (this.away || !inFlight()) {
+        return;
+      }
       const facs = this.facs;
       const held = this.setupHeld;
       // The cockpit set-up held back for the points not found, see

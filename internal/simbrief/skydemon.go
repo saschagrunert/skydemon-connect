@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,20 +106,22 @@ func fileBase(p *Plan) string {
 // on. Without a record, "", nothing is replaced. The file written goes
 // into the record, with its alternate's route, see Withheld; that
 // failing is ErrNotRecorded, with the file's name: the file is saved. A
-// file made meanwhile by another program is left alone too.
+// file made meanwhile by another program is left alone too. A record
+// there that can't be read is logged to l, see save.
 func Save(
 	dir string,
 	p *Plan,
 	a *route.Aircraft,
 	loads, altLoads []route.Load,
 	recordPath string,
+	l *log.Logger,
 ) (string, error) {
 	var alternate []string
 	if p.Alternate != nil {
 		alternate = alternatePositions(p.Alternate)
 	}
 
-	return save(dir, FlightPlan(p, a, loads, altLoads), fileBase(p), alternate, recordPath,
+	return save(dir, FlightPlan(p, a, loads, altLoads), fileBase(p), alternate, recordPath, l,
 		saveHooks{before: func(string) error { return nil }, write: record.write})
 }
 
@@ -153,15 +156,26 @@ func alternatePositions(a *Alternate) []string {
 // placed there, e.g. one made meanwhile, has another checksum, so the
 // new entry is of no file. Should only the record written once saved
 // fail, the one written before, of the same file, does: it is recorded.
+//
+// A record there that can't be read, e.g. of an older version, larger
+// than maxRecordFile, is logged to l: none of its files is replaced then,
+// the import's taking a new name, but the record written after begins
+// anew, so that only this once.
 func save(
 	dir string,
 	data []byte,
 	base string,
 	alternate []string,
 	recordPath string,
+	l *log.Logger,
 	hooks saveHooks,
 ) (string, error) {
-	rec := readRecord(recordPath)
+	rec, err := loadRecord(recordPath)
+	if err != nil {
+		l.Printf("simbrief: the record of the routes written can't be read, so it begins anew: %v",
+			err)
+	}
+
 	early := &earlyRecord{
 		rec: rec, data: data, alternate: alternate, recordPath: recordPath, hooks: hooks,
 	}

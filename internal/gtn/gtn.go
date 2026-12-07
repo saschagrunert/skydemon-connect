@@ -63,9 +63,9 @@ var (
 	// ErrLinked is why CheckFolder finds a folder unsafe: one on its path
 	// is a link.
 	ErrLinked = errors.New("is a link, e.g. a junction")
-	// ErrNotTrusted is why CheckFolder finds a folder unsafe: other users
+	// errNotTrusted is why CheckFolder finds a folder unsafe: other users
 	// of the PC may replace one below %PROGRAMDATA%.
-	ErrNotTrusted = errors.New("may be replaced by others than Administrators, SYSTEM and " +
+	errNotTrusted = errors.New("may be replaced by others than Administrators, SYSTEM and " +
 		"this user")
 )
 
@@ -112,7 +112,7 @@ func CheckFolder(
 			case err != nil:
 				return fmt.Errorf("who may replace %s: %w", p, err)
 			case len(who) > 0:
-				return fmt.Errorf("%s %w: %s", p, ErrNotTrusted, strings.Join(who, ", "))
+				return fmt.Errorf("%s %w: %s", p, errNotTrusted, strings.Join(who, ", "))
 			}
 		}
 

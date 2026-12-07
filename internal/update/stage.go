@@ -27,9 +27,10 @@ const (
 	// into, until Swap moves its files in.
 	StagingName = "SkyDemonConnect-update"
 	// keptName is the folder in StagingName that keeps the download the
-	// files there were extracted from, the zip, SHA256SUMS and its
-	// signature, for a later start to check anew and take up, see
-	// Updater.resume.
+	// files there were extracted from, the zip and SHA256SUMS, for a
+	// later start to take up once a check offers the same SHA256SUMS,
+	// signed, see Updater.kept: the signature isn't kept, as that check
+	// verifies it anew.
 	keptName = "SkyDemonConnect-download"
 	// triedName is the file in StagingName that Installer.Install writes
 	// before the swap, which removes the folder once done: left, an

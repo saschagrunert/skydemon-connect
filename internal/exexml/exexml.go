@@ -153,22 +153,12 @@ func (in Installs) Options() []string {
 	var out []string
 
 	for _, p := range in {
-		path, err := resolve(p)
+		f, err := readXML(p)
 		if err != nil {
 			continue
 		}
 
-		orig, _, err := readRaw(path)
-		if err != nil {
-			continue
-		}
-
-		doc, _, err := decodeFile(orig)
-		if err != nil {
-			continue
-		}
-
-		for _, line := range entryOptions(doc) {
+		for _, line := range entryOptions(f.doc) {
 			if !slices.Contains(out, line) {
 				out = append(out, line)
 			}

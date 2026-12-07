@@ -480,7 +480,7 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 		notes = " " + proc + "." + notes
 	}
 
-	name, err := simbrief.Save(dir, plan, ref, loads, altLoads, recordFile(s.appDir))
+	name, err := simbrief.Save(dir, plan, ref, loads, altLoads, recordFile(s.appDir), s.log)
 
 	switch {
 	case errors.Is(err, simbrief.ErrNotRecorded):

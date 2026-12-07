@@ -246,6 +246,37 @@ test("loadPlan: fuel by the tanks' capacity, payload by kind", () => {
   assert.deepEqual(plan.unplaced, ["Dog"]);
 });
 
+test("loadPlan: the sim's stations, at most 50, none it can't count", () => {
+  for (const [count, want] of [
+    [4, 4],
+    [2.6, 3],
+    [1000, 50],
+    [-1, 0],
+    [NaN, 0],
+    [null, 0],
+  ]) {
+    let read = 0;
+    const sim = simVar(
+      Object.assign({}, C172, { "PAYLOAD STATION COUNT": count }),
+    );
+    const { loadPlan } = app(
+      {},
+      {
+        SimVar: {
+          GetSimVarValue: (name, unit) => {
+            if (name.startsWith("PAYLOAD STATION NAME:")) {
+              read++;
+            }
+            return sim.GetSimVarValue(name, unit);
+          },
+        },
+      },
+    );
+    loadPlan({ loads: [{ name: "Pilot", fuel: false, amount: 80 }] });
+    assert.equal(read, want, String(count));
+  }
+});
+
 test("loadPlan: a front seat beside a pilot planned apart stays in front", () => {
   const { loadPlan } = app({
     "PAYLOAD STATION COUNT": 4,
@@ -1104,6 +1135,30 @@ function fly(tick) {
   stand(tick, 6); // on blocks at the first
   return tick({ running: false }); // engine stop
 }
+
+test("Tracker: the sim's engines, at least the first, at most 16", () => {
+  const { Tracker } = app();
+  for (const [count, want] of [
+    [2, 2],
+    [1000, 16],
+    [0, 1],
+    [NaN, 1],
+    [null, 1],
+  ]) {
+    let read = 0;
+    const t = new Tracker((name) => {
+      if (name === "NUMBER OF ENGINES") {
+        return count;
+      }
+      if (name.startsWith("ENG COMBUSTION:")) {
+        read++;
+      }
+      return 0;
+    });
+    t.tick(null);
+    assert.equal(read, want, String(count));
+  }
+});
 
 test("blockTimes: a flight from parking to parking", () => {
   const state = { zulu: 1000, gs: 0, ground: true, running: false };
@@ -5259,6 +5314,35 @@ test("Sender: an error after a lookup is logged, not left unhandled", async () =
   );
 });
 
+test("Sender: a cockpit set-up read again that the page fails to show is logged, not left unhandled", async () => {
+  const { s, logged } = routeSender({});
+  const told = {
+    summary: "",
+    lines: ["Heading bug 093°"],
+    ok: true,
+    route: ROUTE,
+    parts: [],
+    failed: [],
+    later: Promise.resolve(null),
+  };
+  told.later = Promise.resolve(Object.assign({}, told, { lines: ["again"] }));
+  const show = s.showSetup.bind(s);
+  s.showSetup = (text, lines, id) => {
+    if (lines[0] === "again") {
+      throw new Error("broken");
+    }
+    show(text, lines, id);
+  };
+  await s.saySetup(Promise.resolve(told));
+  await settle();
+  assert.ok(
+    logged.error.includes(
+      "[SkyDemonConnect] cockpit set-up read again, not shown: broken",
+    ),
+    logged.error.join("\n"),
+  );
+});
+
 test("Sender: the live log stops with the flight", () => {
   // No next tick by itself.
   const box = { timers: [] };
@@ -9323,6 +9407,32 @@ test("Sender: a set-up held back for points not found stays held through an answ
   await poll(s);
   assert.ok(plain(all).some(([e]) => e === "K:AP_ALT_VAR_SET_ENGLISH"));
   assert.ok(!plain(all).some(([e]) => e === "K:NAV1_STBY_SET_HZ"));
+});
+
+test("Sender: a lookup that ends after the flight was left neither sends nor sets up", async () => {
+  const box = { route: NAV_ROUTE, vorDown: true };
+  const { s, all, clock } = cockpitSender(box);
+  await poll(s);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(plain(all), []);
+  // Looked up again, the VORs found now, done only once the pilot left.
+  let release = () => {};
+  box.held = new Promise((r) => {
+    release = r;
+  });
+  box.vorDown = false;
+  clock.now += 31000;
+  await poll(s);
+  box.state = 1;
+  await poll(s);
+  release();
+  box.held = null;
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(plain(all), []);
+  assert.equal(s.resendId, null);
+  assert.equal(s.setupHeld, null);
 });
 
 test("Sender: cockpit set-up, power lost before it set up keeps what the pilot set", async () => {

@@ -295,6 +295,34 @@ func TestWithoutOther(t *testing.T) {
 	}
 }
 
+// A plan made by hand has item 13's time in UTC, as SimBrief's does, and
+// none without an off-block time, rather than 0000.
+func TestMessageTime(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		off  time.Time
+		want string
+	}{
+		{"local", now(), "\n-EDDK1207\n"},
+		{"none", time.Time{}, "\n-EDDK0000\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := forms.Plan{
+				Callsign: "DEXXX", VFR: true, Type: "C172", Wake: "L", Departure: "EDDK",
+				Destination: "EDDP", Route: "DCT", OffBlock: tc.off,
+			}
+
+			if fpl := p.FPL(); !strings.Contains(fpl, tc.want) {
+				t.Errorf("FPL %q, want %q in it", fpl, tc.want)
+			}
+		})
+	}
+}
+
 // A point between that rounds to the one before it, or to the departure or
 // the destination, is left out of the route.
 func TestRouteRepeats(t *testing.T) {

@@ -48,12 +48,13 @@ type Installer struct {
 	// the new version's -finish-update.
 	Args, Finish []string
 	// Start starts a copy of the exe, Release lets go of the
-	// single-instance mutex for it, Retake takes it again, reporting
-	// whether it could, as no other copy holds it, Owner is this process,
-	// for the journal, and Swap is SwapStaged: the real ones, or a test's.
+	// single-instance mutex for it, Retake takes it again, nil if it
+	// could, else why not, e.g. as another copy holds it, or it can't
+	// tell, Owner is this process, for the journal, and Swap is
+	// SwapStaged: the real ones, or a test's.
 	Start   func(exe string, args []string) (Child, error)
 	Release func()
-	Retake  func() bool
+	Retake  func() error
 	Owner   func() Owner
 	Swap    func(dir string, s *Staged, j *Journal) error
 	Log     *log.Logger
@@ -94,8 +95,8 @@ func (in *Installer) Install(s *Staged, restart bool, h *HandOff) {
 	}
 
 	in.Log.Printf("update: swapped in %s: replaced %s, added %s, removed %s, the old files kept "+
-		"with %s until it runs; starting %s %s", s.Version, listText(j.Replaced),
-		listText(j.Added), listText(j.Removed), OldExt, in.Exe, strings.Join(args, " "))
+		"with %s until it runs; starting %s %s", s.Version, ListText(j.Replaced),
+		ListText(j.Added), ListText(j.Removed), OldExt, in.Exe, strings.Join(args, " "))
 	h.Shut()
 	in.Release()
 
@@ -119,10 +120,10 @@ func (in *Installer) StartAgain(h *HandOff) {
 // watchFailed undoes the update of s, of j, whose new version didn't
 // confirm it, with err, and starts this version again, with restart:
 // unless the new version confirmed it after all, or another copy started
-// meanwhile, which settles it itself.
+// meanwhile, which settles it itself, or this copy can't take the
+// single-instance mutex again, which leaves it to the next start.
 func (in *Installer) watchFailed(s *Staged, j *Journal, err error, restart bool, h *HandOff) {
-	switch {
-	case errors.Is(err, ErrConfirmedLate):
+	if errors.Is(err, ErrConfirmedLate) {
 		// It stays, but doesn't run: started anew, as it was.
 		h.Again().Printf("update: %s %v", s.Version, err)
 
@@ -131,14 +132,18 @@ func (in *Installer) watchFailed(s *Staged, j *Journal, err error, restart bool,
 		}
 
 		return
-	case !in.Retake():
-		// A copy started meanwhile holds the mutex: the new version, as
-		// the files are, which confirms the update or, after its starts
-		// failed, undoes it; or another copy of this one, which gives way
-		// while this process runs, and puts the old files back at the
-		// next start once it ended.
-		h.Again().Printf("update: %s %v; another copy started meanwhile and settles it",
-			s.Version, err)
+	}
+
+	// A copy started meanwhile holds the mutex: the new version, as the
+	// files are, which confirms the update or, after its starts failed,
+	// undoes it; or another copy of this one, which gives way while this
+	// process runs, and puts the old files back at the next start once it
+	// ended. Without the mutex, as it can't tell, this copy doesn't touch
+	// the files either: a copy may run that does.
+	held := in.Retake()
+	if held != nil {
+		h.Again().Printf("update: %s %v; not undone here, as %v: the copy running settles it, "+
+			"or the next start", s.Version, err, held)
 
 		return
 	}
@@ -165,23 +170,28 @@ func (in *Installer) swapFailed(s *Staged, j *Journal, err error) {
 	}
 
 	switch {
-	case errors.Is(err, ErrChanged):
-		in.Log.Printf("update: %s not installed, as its files changed since they were checked; "+
-			"the next start extracts it anew: %v", s.Version, err)
-	case j.State == Failed:
-		next, why := j.Skip(time.Now())
-		if next == "" {
-			why = "is tried again"
-		}
-
-		in.Log.Printf("update: couldn't swap in %s, so %s stays, and %s %s: %v", s.Version,
-			in.Self, s.Version, why, err)
 	case j.State == Restoring:
 		in.Log.Printf("update: couldn't swap in %s, and the files of %s aren't all back yet; "+
 			"the next start puts back the rest: %v", s.Version, in.Self, err)
-	default:
+
+		return
+	case j.State != Failed:
 		in.Log.Printf("update: %s waits: %v", s.Version, err)
+
+		return
 	}
+
+	next, why := j.Skip(time.Now())
+	if next == "" {
+		why = "is tried again"
+	}
+
+	what := "couldn't swap in " + s.Version.String()
+	if errors.Is(err, ErrChanged) {
+		what = s.Version.String() + " not installed, as its files changed since they were checked"
+	}
+
+	in.Log.Printf("update: %s, so %s stays, and %s %s: %v", what, in.Self, s.Version, why, err)
 }
 
 // watch starts the new version with args and waits until it confirmed
@@ -195,8 +205,8 @@ func (in *Installer) watch(args []string, want string) error {
 	return awaitConfirm(in.Dir, p, want)
 }
 
-// listText is names joined, "none" for none.
-func listText(names []string) string {
+// ListText is names joined, "none" for none, for a log line.
+func ListText(names []string) string {
 	if len(names) == 0 {
 		return "none"
 	}

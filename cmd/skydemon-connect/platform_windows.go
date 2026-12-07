@@ -46,9 +46,10 @@ type startEnv struct {
 	// win.AlreadyRunning; elevated and quitOther are takeOver's;
 	// trayShown tells whether another copy's tray window is there, see
 	// tray.Shown; show shows a box.
-	alreadyRunning, elevated, quitOther, trayShown func() bool
-	openMSFS                                       func() msfsProcess
-	show                                           func(text string)
+	alreadyRunning                 func() (bool, error)
+	elevated, quitOther, trayShown func() bool
+	openMSFS                       func() msfsProcess
+	show                           func(text string)
 	// finishUpdate, tray and console run the copy: -finish-update, the
 	// tray, or -console.
 	finishUpdate, tray, console func(c *config, exe string) int
@@ -94,7 +95,17 @@ func runWith(c *config, env startEnv) int {
 	// this one, if it can't reach MSFS.
 	quit := takeOver(c.auto, env.elevated, env.quitOther)
 
-	ok, waited, asked := othersGone(env.alreadyRunning, quit, wait)
+	// A mutex it can't tell of, e.g. as an object of another kind has its
+	// name, which would keep this copy from ever starting, isn't taken for
+	// another copy: it runs without, which the log says.
+	var noMutex error
+
+	ok, waited, asked := othersGone(func() bool {
+		running, err := env.alreadyRunning()
+		noMutex = err
+
+		return running
+	}, quit, wait)
 	if !ok {
 		switch {
 		case c.auto:
@@ -111,7 +122,7 @@ func runWith(c *config, env startEnv) int {
 		return 0
 	}
 
-	c.waited, c.askedOther = waited, asked
+	c.waited, c.askedOther, c.noMutex = waited, asked, noMutex
 
 	if closedMeanwhile(c, logDirs(exe)...) {
 		return 0
@@ -433,9 +444,24 @@ func updatePlugin(l *log.Logger) {
 func releaseInstance() { win.ReleaseInstance() }
 
 // retakeInstance takes the single-instance mutex again, once the copy an
-// update started ended, and reports whether it could: no other copy
-// started meanwhile.
-func retakeInstance() bool { return !win.AlreadyRunning() }
+// update started ended: nil if it could, errOtherCopy if another copy
+// started meanwhile, or why it can't tell, which doesn't count as none,
+// unless this copy never held the mutex: it ran without from its start,
+// see runWith, and so it may again.
+func retakeInstance() error {
+	running, err := win.AlreadyRunning()
+
+	switch {
+	case errors.Is(err, win.ErrNoInstance) && !win.HeldInstance():
+		return nil
+	case err != nil:
+		return err
+	case running:
+		return errOtherCopy
+	}
+
+	return nil
+}
 
 // msfsRunning reports whether MSFS runs on this PC.
 func msfsRunning() bool { return win.MSFSRunning() }

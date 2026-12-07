@@ -114,7 +114,7 @@ func testTray(t *testing.T, dir string, run func(*tray.Options) error) trayEnv {
 			return nil, errSim
 		},
 		release: func() {},
-		retake:  func() bool { return true },
+		retake:  func() error { return nil },
 		sim:     idleSim,
 		routes:  func(context.Context, *config, routeLinks, *log.Logger) {},
 		tray:    run,
@@ -241,19 +241,21 @@ func TestRunTrayHandBackFails(t *testing.T) {
 
 			return nil, errSim
 		}
-		env.retake = func() bool {
+		env.retake = func() error {
 			order = append(order, "retake")
 
-			// The other copy moved the log aside as it started.
-			if !retaken {
-				err := os.Rename(filepath.Join(dir, logfile.Name),
-					filepath.Join(dir, logfile.Previous))
-				if err != nil {
-					t.Error(err)
-				}
+			if retaken {
+				return nil
 			}
 
-			return retaken
+			// The other copy moved the log aside as it started.
+			err := os.Rename(filepath.Join(dir, logfile.Name),
+				filepath.Join(dir, logfile.Previous))
+			if err != nil {
+				t.Error(err)
+			}
+
+			return errOtherCopy
 		}
 
 		code := runTrayWith(c, exe, env)
@@ -275,7 +277,7 @@ func TestRunTrayHandBackFails(t *testing.T) {
 
 		_, err := os.Stat(filepath.Join(dir, logfile.Name))
 		if !errors.Is(err, os.ErrNotExist) || !strings.Contains(readOwnLog(t, dir),
-			"another copy started meanwhile; this copy ends for it") {
+			"and another copy started meanwhile; this copy ends") {
 			t.Errorf("not retaken: log %v", err)
 		}
 	}

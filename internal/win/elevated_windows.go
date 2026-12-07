@@ -32,9 +32,7 @@ func SelfElevated() (bool, error) {
 
 // ProcessElevated reports whether process pid runs elevated.
 func ProcessElevated(pid uint32) (bool, error) {
-	const access = 0x1000 // PROCESS_QUERY_LIMITED_INFORMATION
-
-	h, err := syscall.OpenProcess(access, false, pid)
+	h, err := syscall.OpenProcess(queryLimited, false, pid)
 	if err != nil {
 		return false, fmt.Errorf("open process %d: %w", pid, err)
 	}

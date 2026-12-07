@@ -13,6 +13,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // testHooks are save's hooks of before, the record written as Save
@@ -218,7 +219,7 @@ func TestSaveWithoutCodes(t *testing.T) {
 
 	dir := t.TempDir()
 
-	name, err := Save(dir, p, nil, nil, nil, "")
+	name, err := Save(dir, p, nil, nil, nil, "", testutil.Log(t))
 	if err != nil || name != "SimBrief ZZZZ-ZZZZ.flightplan" {
 		t.Fatalf("saved as %q: %v", name, err)
 	}
@@ -240,7 +241,7 @@ func TestSave(t *testing.T) {
 	save := func(want string) {
 		t.Helper()
 
-		name, err := Save(dir, p, nil, nil, nil, recordPath)
+		name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 		if err != nil || name != want {
 			t.Fatalf("saved %q, %v, want %q", name, err, want)
 		}
@@ -317,6 +318,7 @@ func TestSaveRace(t *testing.T) {
 		"SimBrief EDDK-EDLN",
 		nil,
 		recordPath,
+		testutil.Log(t),
 		testHooks(before),
 	)
 	if err != nil || name != "SimBrief EDDK-EDLN (2).flightplan" || made != 2 {
@@ -360,7 +362,7 @@ func TestSaveReplaceRace(t *testing.T) {
 			first := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
 			p := testPlan(t)
 
-			name, err := Save(dir, p, nil, nil, nil, recordPath)
+			name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 			if err != nil || name != filepath.Base(first) {
 				t.Fatalf("saved %q, %v", name, err)
 			}
@@ -381,8 +383,15 @@ func TestSaveReplaceRace(t *testing.T) {
 
 			p.LevelFt = 4500
 
-			name, err = save(dir, FlightPlan(p, nil, nil, nil), fileBase(p), nil, recordPath,
-				testHooks(before))
+			name, err = save(
+				dir,
+				FlightPlan(p, nil, nil, nil),
+				fileBase(p),
+				nil,
+				recordPath,
+				testutil.Log(t),
+				testHooks(before),
+			)
 			if err != nil || name != "SimBrief EDDK-EDLN (2).flightplan" {
 				t.Fatalf("saved %q, %v", name, err)
 			}
@@ -411,7 +420,7 @@ func TestSaveReplaceGone(t *testing.T) {
 	p := testPlan(t)
 
 	for range 2 {
-		name, err := Save(dir, p, nil, nil, nil, recordPath)
+		name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 		if err != nil || name != filepath.Base(first) {
 			t.Fatalf("saved %q, %v", name, err)
 		}
@@ -431,8 +440,15 @@ func TestSaveReplaceGone(t *testing.T) {
 
 	p.LevelFt = 4500
 
-	name, err := save(dir, FlightPlan(p, nil, nil, nil), fileBase(p), nil, recordPath,
-		testHooks(before))
+	name, err := save(
+		dir,
+		FlightPlan(p, nil, nil, nil),
+		fileBase(p),
+		nil,
+		recordPath,
+		testutil.Log(t),
+		testHooks(before),
+	)
 	if err != nil || name != filepath.Base(first) {
 		t.Fatalf("saved %q, %v", name, err)
 	}
@@ -460,7 +476,7 @@ func TestSaveReplaceWrittenFirst(t *testing.T) {
 	first := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
 	p := testPlan(t)
 
-	name, err := Save(dir, p, nil, nil, nil, recordPath)
+	name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 	if err != nil || name != filepath.Base(first) {
 		t.Fatalf("saved %q, %v", name, err)
 	}
@@ -487,8 +503,15 @@ func TestSaveReplaceWrittenFirst(t *testing.T) {
 		ready = err == nil && bytes.Equal(b, want)
 	}
 
-	name, err = save(dir, FlightPlan(p, nil, nil, nil), fileBase(p), nil, recordPath,
-		testHooks(before))
+	name, err = save(
+		dir,
+		FlightPlan(p, nil, nil, nil),
+		fileBase(p),
+		nil,
+		recordPath,
+		testutil.Log(t),
+		testHooks(before),
+	)
 	if err != nil || name != filepath.Base(first) || calls != 2 || !ready {
 		t.Fatalf("saved %q, %v, %d steps, written first %v", name, err, calls, ready)
 	}
@@ -524,7 +547,7 @@ func TestSaveUnreadable(t *testing.T) {
 		want = "SimBrief EDDK-EDLN (3).flightplan"
 	}
 
-	name, err := Save(dir, testPlan(t), nil, nil, nil, "")
+	name, err := Save(dir, testPlan(t), nil, nil, nil, "", testutil.Log(t))
 	if err != nil || name != want {
 		t.Errorf("saved %q, %v, want %q", name, err, want)
 	}
@@ -562,7 +585,7 @@ func TestSaveNoRecord(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		name, err := Save(dir, p, nil, nil, nil, recordPath)
+		name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 		if err != nil || name != "SimBrief EDDK-EDLN (2).flightplan" {
 			t.Errorf("%s: saved %q, %v", tc.name, name, err)
 		}
@@ -601,7 +624,7 @@ func TestSaveNotRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	name, err := Save(dir, testPlan(t), nil, nil, nil, recordPath)
+	name, err := Save(dir, testPlan(t), nil, nil, nil, recordPath, testutil.Log(t))
 	if !errors.Is(err, ErrNotRecorded) || name != "SimBrief EDDK-EDLN.flightplan" {
 		t.Errorf("saved %q, %v", name, err)
 	}
@@ -627,12 +650,12 @@ func TestSaveNoName(t *testing.T) {
 		}
 	}
 
-	_, err := Save(dir, p, nil, nil, nil, "")
+	_, err := Save(dir, p, nil, nil, nil, "", testutil.Log(t))
 	if !errors.Is(err, fileio.ErrNoFreeName) {
 		t.Errorf("all taken: %v", err)
 	}
 
-	_, err = Save(filepath.Join(dir, "gone"), p, nil, nil, nil, "")
+	_, err = Save(filepath.Join(dir, "gone"), p, nil, nil, nil, "", testutil.Log(t))
 	if err == nil {
 		t.Error("no folder: no error")
 	}

@@ -55,7 +55,7 @@ type Store struct {
 	// read serves every caller, and the sim's lists aren't held up.
 	loading sync.Mutex
 
-	// limit is MaxFixes, a test's.
+	// limit is maxFixes, a test's.
 	limit int
 
 	mu      sync.Mutex
@@ -74,11 +74,8 @@ type Store struct {
 // NewStore returns a store that keeps the whole lists in dir, "" for
 // none, and logs to l.
 func NewStore(dir string, l *log.Logger) *Store {
-	return &Store{log: l, dir: dir, limit: MaxFixes, changed: make(chan struct{})}
+	return &Store{log: l, dir: dir, limit: maxFixes, changed: make(chan struct{})}
 }
-
-// Set is SetFor of a list of the MSFS session now.
-func (s *Store) Set(kind Kind, fixes []Fix) { s.SetFor(s.Session(), kind, fixes) }
 
 // Session is the MSFS session now, as a count of those ended, see Ended:
 // taken as a list comes, for SetFor, which may run after the session
@@ -95,7 +92,7 @@ func (s *Store) Session() int {
 // gives in its main menu, replaces only a shorter one, e.g. not a kept
 // one; a whole one replaces any, but this session's own. One of a
 // session that ended since counts as kept, not as this session's, see
-// Lists. Fixes of another kind, and those past MaxFixes, are left out.
+// Lists. Fixes of another kind, and those past maxFixes, are left out.
 // It sorts the list in place, and may take a second for a whole world's
 // waypoints: not on SimConnect's goroutine.
 func (s *Store) SetFor(session int, kind Kind, fixes []Fix) {
@@ -162,7 +159,7 @@ func (s *Store) Lists() ([Kinds]*Index, bool, bool) {
 	return s.indexes, allOf(s.whole), allOf(s.sims)
 }
 
-// Changed is closed at the next Set.
+// Changed is closed at the next SetFor.
 func (s *Store) Changed() <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -220,7 +217,7 @@ func (s *Store) readFiles() {
 func writeFixes(path string, fixes []Fix) error {
 	var b bytes.Buffer
 
-	err := Write(&b, fixes)
+	err := write(&b, fixes, maxFixes)
 	if err == nil {
 		err = fileio.WriteMkdir(path, b.Bytes())
 	}

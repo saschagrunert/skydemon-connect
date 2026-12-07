@@ -79,13 +79,12 @@ type appUpdate struct {
 	// reports whether the app ends as MSFS closed; nil never.
 	running, connected, msfsClosed func() bool
 	// start starts a copy of the exe, release lets go of the
-	// single-instance mutex for it, retake takes it again, reporting
-	// whether it could, as no other copy holds it, owner is this process,
-	// for the journal, and swap is update.SwapStaged: the real ones, or
-	// a test's.
+	// single-instance mutex for it, retake takes it again, nil if it
+	// could, see retakeInstance, owner is this process, for the journal,
+	// and swap is update.SwapStaged: the real ones, or a test's.
 	start   func(exe string, args []string) (update.Child, error)
 	release func()
-	retake  func() bool
+	retake  func() error
 	owner   func() update.Owner
 	swap    func(dir string, s *update.Staged, j *update.Journal) error
 	// keys are a test's, nil for the app's own, see update.Config.

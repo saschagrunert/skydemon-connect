@@ -260,15 +260,21 @@ func (p *Plan) URL() (string, error) {
 		{"route", p.Route},
 	}
 
+	return pageURL(FormURL, params, ErrTooLong)
+}
+
+// pageURL is page with params as its query, name=value in their order,
+// for the browser to open: tooLong when it would be longer than maxURL.
+func pageURL(page string, params [][2]string, tooLong error) (string, error) {
 	parts := make([]string, 0, len(params))
 	for _, kv := range params {
-		// Spaces as +, which the page reads as spaces.
+		// Spaces as +, which the pages read as spaces.
 		parts = append(parts, kv[0]+"="+url.QueryEscape(kv[1]))
 	}
 
-	u := FormURL + "?" + strings.Join(parts, "&")
+	u := page + "?" + strings.Join(parts, "&")
 	if len(u) > maxURL {
-		return "", ErrTooLong
+		return "", tooLong
 	}
 
 	return u, nil
@@ -300,12 +306,12 @@ func (p *Plan) message(route string) string {
 		other = "0"
 	}
 
-	// Without a time, the form leaves its field empty.
+	// Item 13 has a time, also of a plan without one, as ICAO asks.
 	return fmt.Sprintf("(FPL-%s-%sG\n-%s/%s-%s/%s\n-%s%s\n-%s%s %s\n-%s%s\n-%s)",
 		p.Callsign, rules,
 		or(p.Type, typeUnknown), or(p.Wake, wakeUnknown),
 		or(p.Equipment, equipmentUnknown), or(p.Transponder, equipmentUnknown),
-		p.Departure, p.OffBlock.Format("1504"),
+		p.Departure, or(clock(p, "1504"), "0000"),
 		or(p.speed(), speedUnknown), or(p.level(), levelUnknown), route,
 		p.Destination, duration(p.EET), other)
 }

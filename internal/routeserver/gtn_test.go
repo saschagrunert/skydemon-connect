@@ -53,7 +53,7 @@ func TestGTNSimFixesUnderOpenAIPNames(t *testing.T) {
 	}
 
 	lon := 12 + 25/60.0
-	store.Set(simfixes.Waypoint, []simfixes.Fix{
+	store.SetFor(store.Session(), simfixes.Waypoint, []simfixes.Fix{
 		fix("VP047", 50+50/60.0, lon, 150),
 		fix("VP046", 50+52/60.0, lon, 0.2*1852),
 		fix("TESTT", 50+54/60.0, lon, 10),
