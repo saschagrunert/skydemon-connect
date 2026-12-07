@@ -357,14 +357,26 @@ ground, then the parked ones, each nearest first, up to 50. VATSIM
 traffic from vPilot shows up too, as vPilot adds its aircraft to MSFS
 like an injector; MSFS's own multiplayer traffic is not verified yet.
 SkyDemon shows helicopters like aeroplanes: ForeFlight's traffic message
-has no field for the kind of aircraft. The label is the aircraft's ATC
-ID as MSFS shows it, for airliners mostly the registration rather than
-the flight number, or `T` and its made-up ICAO address without one.
-Aircraft labelled `AS-GEN`, MSFS's generic AI models, are left out, as
-they exist only in your sim, not on VATSIM or IVAO. Traffic goes over
-UDP only, as NMEA on `-com` has no traffic sentences, and so does
-`-test-traffic`. **Settings → Send traffic** turns it off and on at
-once, or `-no-traffic` for one start.
+has no field for the kind of aircraft. The label is what real ADS-B
+shows: for an airliner its flight ID, e.g. `DLH123` or `EZY45AB`, when
+MSFS gives its airline as a 3-letter ICAO code and a flight number of 1
+to 4 digits, without leading zeros, and up to 2 letters, together at
+most 8 characters; otherwise the aircraft's ATC ID as MSFS shows it,
+mostly the registration, also for an airline MSFS gives by name, e.g.
+`Lufthansa`, or as `ZZZ` or `XXX`; or `T` and its made-up ICAO address
+without one. An ATC ID that already is a flight ID, e.g. `BAW45`, as
+vPilot and injectors may set it, is kept, as the airline and flight
+number are then those of the livery. Aircraft with the ATC ID
+`AS-GEN`, MSFS's generic AI models, are left out, as they exist only in
+your sim, not on VATSIM or IVAO. For the first 10 minutes of traffic
+after SkyDemonConnect connects to MSFS, the log says once per aircraft,
+for up to 40, what MSFS gives and the label it got, e.g.
+
+`simconnect: traffic "D-AIBL" airline "DLH" flight "123" -> DLH123`
+
+Traffic goes over UDP only, as NMEA on `-com` has no traffic sentences,
+and so does `-test-traffic`. **Settings → Send traffic** turns it off
+and on at once, or `-no-traffic` for one start.
 
 ## Updates
 
