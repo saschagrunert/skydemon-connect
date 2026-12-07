@@ -59,7 +59,7 @@
       this.url =
         ROUTE_URL +
         (this.avionics.client
-          ? "&client=" + encodeURIComponent(this.avionics.client)
+          ? "&client=" + queryValue(this.avionics.client)
           : "");
       // Whether another instrument changes the flight plan as a whole:
       // see idle.

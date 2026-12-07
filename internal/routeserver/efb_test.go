@@ -70,58 +70,30 @@ func TestEFBSetupLogged(t *testing.T) {
 	}
 }
 
-// The EFB app's page's width is logged as it changes, a number of 1 to
-// MaxWidth as the app writes it, measured by what it names, else not.
-func TestEFBWidthLogged(t *testing.T) {
+// The width of its page that an older EFB app sends is ignored: answered
+// as without it, and not logged.
+func TestEFBWidthIgnored(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		width, by, want string
-	}{
-		{"935", "area", "the EFB app's page is 935 px wide, measured by its area"},
-		{"1", "container", "page is 1 px wide, measured by its container"},
-		{strconv.Itoa(routeserver.MaxWidth), "panel", "page is 20000 px wide"},
-		{"1100", "window", "page is 1100 px wide, measured by its window"},
-		{"0", "area", ""},
-		{"20001", "area", ""},
-		{"-5", "area", ""},
-		{"+5", "area", ""},
-		{"0935", "area", ""},
-		{"9.5", "area", ""},
-		{"935", "", ""},
-		{"935", "eye", ""},
-		{"", "area", ""},
-	} {
-		s, out := setupServer(t, nil, false)
-		get(t, s, routeserver.Addr, efbAsks("&"+routeserver.WidthParam+"="+
-			url.QueryEscape(tc.width)+"&"+routeserver.WidthByParam+"="+tc.by), coui)
+	s, out := setupServer(t, nil, false)
+	want := get(t, s, routeserver.Addr, efbAsks(""), coui)
+	rec := get(t, s, routeserver.Addr, efbAsks("&width=936&by=area"), coui)
 
-		log := out.String()
-		if tc.want == "" && strings.Contains(log, "px wide") ||
-			tc.want != "" && strings.Count(log, tc.want) != 1 {
-			t.Errorf("%q by %q: want %q, logged:\n%s", tc.width, tc.by, tc.want, log)
-		}
+	if rec.Code != want.Code || rec.Body.String() != want.Body.String() {
+		t.Errorf("%d %s, want %d %s", rec.Code, rec.Body, want.Code, want.Body)
+	}
+
+	if log := out.String(); strings.Contains(log, "wide") {
+		t.Errorf("logged:\n%s", log)
 	}
 }
 
-// Each is logged once while it stays, again after another, and up to
-// MaxEFBWidths and MaxSetupStates times, as any package could send others
-// with each request.
+// Each is logged up to MaxSetupStates times, as any package could send
+// others with each request.
 func TestEFBLoggedAtMost(t *testing.T) {
 	t.Parallel()
 
 	s, out := setupServer(t, nil, false)
-	width := func(w int) string {
-		return "&" + routeserver.WidthParam + "=" + strconv.Itoa(w) +
-			"&" + routeserver.WidthByParam + "=area"
-	}
-
-	get(t, s, routeserver.Addr, efbAsks(width(500)), coui)
-	get(t, s, routeserver.Addr, efbAsks(width(500)), coui)
-
-	for w := range routeserver.MaxEFBWidths + 5 {
-		get(t, s, routeserver.Addr, efbAsks(width(501+w)), coui)
-	}
 
 	for i := range routeserver.MaxSetupStates + 5 {
 		get(t, s, routeserver.Addr, efbAsks("&"+routeserver.SetupDoneParam+
@@ -129,14 +101,6 @@ func TestEFBLoggedAtMost(t *testing.T) {
 	}
 
 	log := out.String()
-	if n := strings.Count(log, " 500 px wide"); n != 1 {
-		t.Errorf("the same width logged %d times", n)
-	}
-
-	if n := strings.Count(log, "px wide"); n != routeserver.MaxEFBWidths {
-		t.Errorf("%d widths logged", n)
-	}
-
 	if n := strings.Count(log, "the EFB's cockpit set-up"); n != routeserver.MaxSetupStates {
 		t.Errorf("%d set-ups logged", n)
 	}
@@ -167,8 +131,8 @@ func TestEFBLoggedRoutesOff(t *testing.T) {
 	t.Parallel()
 
 	s, out := setupServer(t, nil, true)
-	query := "&" + routeserver.WidthParam + "=935&" + routeserver.WidthByParam + "=area&" +
-		routeserver.SetupDoneParam + "=" + url.QueryEscape("Cockpit not set up: it is off")
+	query := "&" + routeserver.SetupDoneParam + "=" +
+		url.QueryEscape("Cockpit not set up: it is off")
 
 	get(t, s, routeserver.Addr, efbAsks(query+"+x"), "")
 
@@ -179,7 +143,6 @@ func TestEFBLoggedRoutesOff(t *testing.T) {
 
 	log := out.String()
 	for text, n := range map[string]int{
-		"the EFB app's page is 935 px wide, measured by its area":          1,
 		"route: the EFB's cockpit set-up: Cockpit not set up: it is off\n": 1,
 		"it is off x": 0,
 	} {

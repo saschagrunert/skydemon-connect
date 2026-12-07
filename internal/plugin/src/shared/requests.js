@@ -425,6 +425,65 @@
     return hex(bytes);
   }
 
+  /**
+   * s, as a string, with each lone surrogate U+FFFD, as a browser
+   * encodes it in a URL, and encodeURIComponent throws on it; a pair of
+   * them is one character. Of no constant, as queryValue, which calls it,
+   * makes the constants' URLs before this part's constants are.
+   */
+  function wellFormed(s) {
+    return String(s).replace(
+      /[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g,
+      (c) => (c.length === 2 ? c : "\ufffd"),
+    );
+  }
+
+  /**
+   * s as a value of a URL's query: each character but RFC 3986's
+   * unreserved ones percent-encoded, also the ! ' ( ) * that
+   * encodeURIComponent leaves, of which the sim's browser engine encodes
+   * at least ' itself, a lone surrogate as U+FFFD. A request it changed
+   * so would name another target than the one hashed, see sentAs, and
+   * fail its proof.
+   */
+  function queryValue(s) {
+    return encodeURIComponent(wellFormed(s)).replace(
+      /[!'()*]/g,
+      (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
+    );
+  }
+
+  // What the sim's browser engine, Coherent GT, may percent-encode, or
+  // drop, of an http:// URL's path and query, as the WHATWG URL parser
+  // does: control characters, the space, " ' < > and those beyond ASCII,
+  // a pair of surrogates one character, and \ ^ ` { | }, which it may
+  // leave. Encoded, each stays so: none is unreserved, which a parser may
+  // decode again.
+  const ENCODED_BY_ENGINE =
+    /[\ud800-\udbff][\udc00-\udfff]|[^\x21-\x7e]|["'<>\\^`{|}]/g;
+
+  /**
+   * url, an http:// one, as the sim's browser engine sends it, without a
+   * fragment, which isn't sent, and with each character the engine may
+   * encode, see ENCODED_BY_ENGINE, percent-encoded in UTF-8, a lone
+   * surrogate as U+FFFD: what it is asked for is then the target hashed,
+   * see targetOf, also of a text no query value encoded so, see
+   * queryValue.
+   */
+  function sentAs(url) {
+    const at = url.indexOf("#");
+    const whole = wellFormed(at < 0 ? url : url.slice(0, at));
+    const target = targetOf(whole);
+    return (
+      whole.slice(0, whole.length - target.length) +
+      target.replace(ENCODED_BY_ENGINE, (c) =>
+        utf8Bytes(c)
+          .map((b) => "%" + (b < 16 ? "0" : "") + b.toString(16).toUpperCase())
+          .join(""),
+      )
+    );
+  }
+
   /** url with nonce as its query parameter NONCE_PARAM. */
   function withNonce(url, nonce) {
     return url + (url.indexOf("?") < 0 ? "?" : "&") + NONCE_PARAM + "=" + nonce;
@@ -530,15 +589,16 @@
   }
 
   /**
-   * fetchWithin of url with a nonce, with options and ms, its body read as
-   * text: { resp, body, proven }, proven whether it is SkyDemonConnect's
-   * answer, as it sent it, see proven: always without a token installed.
-   * Of one that can't be, see mayBeProven, no body is read, but discarded,
-   * and of one longer than MAX_PROVEN no more than that: its body is "". It fails as
-   * fetchWithin does, also as the body is read.
+   * fetchWithin of url with a nonce, as sentAs has it, with options and
+   * ms, its body read as text: { resp, body, proven }, proven whether it
+   * is SkyDemonConnect's answer, as it sent it, see proven: always
+   * without a token installed. Of one that can't be, see mayBeProven, no
+   * body is read, but discarded, and of one longer than MAX_PROVEN no
+   * more than that: its body is "". It fails as fetchWithin does, also as
+   * the body is read.
    */
   async function fetchProven(url, options, ms) {
-    const target = withNonce(url, newNonce());
+    const target = sentAs(withNonce(url, newNonce()));
     const resp = await fetchWithin(target, options, ms);
     if (tokenless()) {
       return { resp, body: await resp.text(), proven: true };

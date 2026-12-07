@@ -110,12 +110,12 @@
       return (
         this.url +
         (failed && failed.loadFailed
-          ? "&failed=" + encodeURIComponent(failed.id)
+          ? "&failed=" + queryValue(failed.id)
           : "") +
         (this.setupDone
-          ? "&setup=" + encodeURIComponent(this.setupDone)
+          ? "&setup=" + queryValue(this.setupDone)
           : this.setup.state
-            ? "&setupState=" + encodeURIComponent(this.setup.state)
+            ? "&setupState=" + queryValue(this.setup.state)
             : "")
       );
     }

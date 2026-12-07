@@ -183,6 +183,18 @@ function provenBy(key, resp) {
   };
 }
 
+/**
+ * s as the plugins put it in a query, as RFC 3986 has a value: each
+ * character but its unreserved ones percent-encoded, unlike
+ * encodeURIComponent also ! ' ( ) and *.
+ */
+function queryEncoded(s) {
+  return encodeURIComponent(s).replace(
+    /[!'()*]/g,
+    (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
+  );
+}
+
 /** v as plain values of this realm, for assert's deep comparisons. */
 function plain(v) {
   return JSON.parse(JSON.stringify(v));
@@ -195,5 +207,6 @@ module.exports = {
   quietConsole,
   TOKEN,
   provenBy,
+  queryEncoded,
   cockpitKeys,
 };

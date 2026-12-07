@@ -3,6 +3,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { URL } = require("node:url");
 const {
   load,
   simVar,
@@ -10,6 +11,7 @@ const {
   quietConsole,
   TOKEN,
   provenBy,
+  queryEncoded,
   cockpitKeys,
 } = require("./load.js");
 
@@ -1511,6 +1513,15 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   assert.match(STYLE, /\.sdc-chevron \{ flex: none; width: 0; height: 0;/);
   assert.match(STYLE, /\.sdc-fold\.open \.sdc-chevron \{/);
   assert.match(STYLE, /\.sdc-mark \{ display: inline-block;/);
+  // Each part of the status line wraps below its text, not its dot.
+  assert.match(
+    STYLE,
+    /\.sdc-item \{ position: relative; padding-left: 24px; \}/,
+  );
+  assert.match(
+    STYLE,
+    /\.sdc-item > \.sdc-mark \{ position: absolute; left: 0;/,
+  );
   assert.match(
     STYLE,
     /\.sdc-card\.sdc-stack > \* \+ \* \{ margin-top: 12px; \}/,
@@ -3139,6 +3150,37 @@ test("Sender: installed, it takes routes only of the copy that installed it", as
   net.fetch = provenBy(TOKEN, opened);
   await s.planInSimBrief();
   assert.match(s.fileStatus.get(), /^SimBrief: opened in the PC's browser/);
+});
+
+test("Sender: installed, its set-up's text of ' ( ) ! * and beyond ASCII is proven as the sim's browser engine sends it", async () => {
+  const net = {};
+  const { s } = talking(net, TOKEN);
+  const state =
+    "Cockpit set-up waits for the avionics' power (off!) * Zürich ✈ 𝄞";
+  s.setup.state = state;
+  const reason = response(404, {
+    reason: "SkyDemon's Routes folder not found",
+  });
+  // Proven of the target as the engine sends it, see provenBy.
+  const proven = provenBy(TOKEN, reason);
+  const urls = [];
+  net.fetch = (url, init) => {
+    urls.push(url);
+    return proven(url, init);
+  };
+  assert.equal(await s.pollOnce(), 3000);
+  assert.equal(
+    s.status.get(),
+    "SkyDemonConnect: SkyDemon's Routes folder not found",
+  );
+  // Each value as RFC 3986 has it, which the engine leaves as it is.
+  const u = new URL(urls[0]);
+  assert.equal(u.href, urls[0]);
+  assert.equal(u.searchParams.get("setup"), state);
+  assert.match(
+    urls[0],
+    new RegExp("&setup=" + escapeRe(queryEncoded(state)) + "&"),
+  );
 });
 
 test("Sender: an update says once to quit MSFS while it waits, to see the tray while refused, else to restart", async () => {
@@ -7218,15 +7260,15 @@ test("view: the status line, what happened to the route and what the set-up did,
   const line = r.statusLine.instance;
   assert.equal(
     line.innerHTML,
-    '<span class="sdc-mark"></span>Waiting for the flight to start',
+    '<div class="sdc-item"><span class="sdc-mark"></span>Waiting for the flight to start</div>',
   );
   sender.status.set("Handed to the avionics at 01:00Z");
   sender.sent.set(true);
   sender.setupStatus.set("Cockpit set 01:00Z: ALT 4500");
   assert.equal(
     line.innerHTML,
-    '<span class="sdc-mark ok"></span>Handed to the avionics at 01:00Z\u00a0· ' +
-      '<span class="sdc-mark ok"></span>Cockpit set 01:00Z: ALT\u00a04500',
+    '<div class="sdc-item"><span class="sdc-mark ok"></span>Handed to the avionics at 01:00Z</div>' +
+      '<div class="sdc-item"><span class="sdc-mark ok"></span>Cockpit set 01:00Z: ALT\u00a04500</div>',
   );
   // The lines below it, escaped, as they may come from SkyDemonConnect.
   sender.setupLines.set(["COM2 ATIS 123.130: EDAA's", "<b>"]);
@@ -7388,19 +7430,23 @@ test("view: the tools last, closed, their line telling the cockpit set-up's swit
   assert.equal(r.toolsMore.instance.style.display, "");
 });
 
-test("statusHtml: each part after its dot, green where done, amber where not all taken, escaped", () => {
+test("statusHtml: each part on its own line after its dot, green where done, amber where not all taken, escaped", () => {
   const { statusHtml } = app();
-  const mark = (cls) =>
-    '<span class="sdc-mark' + (cls ? " " + cls : "") + '"></span>';
+  const mark = (cls, text) =>
+    '<div class="sdc-item"><span class="sdc-mark' +
+    (cls ? " " + cls : "") +
+    '"></span>' +
+    text +
+    "</div>";
   assert.equal(statusHtml("", false, "", []), "");
   assert.equal(
     statusHtml("Not <sent>", false, "", []),
-    mark("") + "Not &lt;sent&gt;",
+    mark("", "Not &lt;sent&gt;"),
   );
-  assert.equal(statusHtml("Handed", true, "", []), mark("ok") + "Handed");
+  assert.equal(statusHtml("Handed", true, "", []), mark("ok", "Handed"));
   assert.equal(
     statusHtml("", false, "Cockpit set 01:00Z: ALT 4500", []),
-    mark("ok") + "Cockpit set 01:00Z: ALT 4500",
+    mark("ok", "Cockpit set 01:00Z: ALT 4500"),
   );
   assert.equal(
     statusHtml(
@@ -7409,14 +7455,12 @@ test("statusHtml: each part after its dot, green where done, amber where not all
       "Cockpit set 01:00Z: HDG 090; not taken: ALT",
       [],
     ),
-    mark("ok") +
-      "Handed · " +
-      mark("warn") +
-      "Cockpit set 01:00Z: HDG 090; not taken: ALT",
+    mark("ok", "Handed") +
+      mark("warn", "Cockpit set 01:00Z: HDG 090; not taken: ALT"),
   );
   assert.equal(
     statusHtml("", false, "The G1000: Cockpit set-up 01:00Z: nothing set", []),
-    mark("") + "The G1000: Cockpit set-up 01:00Z: nothing set",
+    mark("", "The G1000: Cockpit set-up 01:00Z: nothing set"),
   );
   // A route plugin's line cut short, its lines telling what wasn't
   // taken.
@@ -7426,7 +7470,7 @@ test("statusHtml: each part after its dot, green where done, amber where not all
     [["COM1 Ground 121.900 not taken by this aircraft"], "warn"],
     [["Fuel and payload only partly loaded: fuel 10.0 L"], "warn"],
   ]) {
-    assert.equal(statusHtml("", false, cut, lines), mark(cls) + cut, cls);
+    assert.equal(statusHtml("", false, cut, lines), mark(cls, cut), cls);
   }
 });
 
@@ -7910,7 +7954,7 @@ test("view: from WIDE_PX on, two columns, the cards left, the flight right, in t
   root.clientWidth = 0;
   view.onOpen();
   assert.deepEqual(order(), [one, []]);
-  assert.equal(sender.areaWidth, null);
+  assert.equal(view.areaWidth(), 0);
   // Narrow, as opened: one column, the second hidden.
   root.clientWidth = 530;
   view.onOpen();
@@ -8026,11 +8070,11 @@ test("view: the text sized for the page's width, 24 px narrow, the EFB's 28 px o
   assert.ok(r.main.instance.classes.has("sdc-roomy"));
 });
 
-test("view: the page's width by its box, else the EFB's box, panel or window, told once a change", () => {
+test("view: the page's width by its box, else the EFB's box, panel or window", () => {
   const panel = LiveSubject.create(0);
   const listeners = {};
   const doc = { documentElement: { clientWidth: 0 } };
-  const { view, r, sender } = viewed(
+  const { view, r } = viewed(
     {},
     {
       PanelSize: { width: panel, height: LiveSubject.create(0) },
@@ -8045,23 +8089,25 @@ test("view: the page's width by its box, else the EFB's box, panel or window, to
     },
   );
   const root = r.root.instance;
-  const told = [];
-  const measured = sender.measured.bind(sender);
-  sender.measured = (px, by) => {
-    told.push(px + " " + by);
-    measured(px, by);
+  // The widths measured, see measure.
+  const got = [];
+  const areaWidth = view.areaWidth.bind(view);
+  view.areaWidth = () => {
+    const px = areaWidth();
+    got.push(px);
+    return px;
   };
-  const width = () => sender.areaWidth && sender.areaWidth.px;
-  // Nothing has a width: nothing told, never 0.
+  const width = () => got[got.length - 1];
+  // Nothing has a width.
   view.onOpen();
-  assert.deepEqual(told, []);
+  assert.equal(width(), 0);
   // The window's, as the engine may tell no box's.
   doc.documentElement.clientWidth = 1024;
   view.measure();
-  assert.deepEqual(told, ["1024 window"]);
+  assert.equal(width(), 1024);
   // The EFB's panel's, as it says it changed: measured at once.
   panel.set(990);
-  assert.deepEqual(told, ["1024 window", "990 panel"]);
+  assert.equal(width(), 990);
   // The box the EFB puts the page in, then its own, by its laid-out box
   // over its content's width.
   root.parentElement = { getBoundingClientRect: () => ({ width: 950.4 }) };
@@ -8072,14 +8118,7 @@ test("view: the page's width by its box, else the EFB's box, panel or window, to
   assert.equal(width(), 900);
   root.getBoundingClientRect = () => ({ width: 935.6 });
   view.measure();
-  view.measure();
-  assert.deepEqual(told, [
-    "1024 window",
-    "990 panel",
-    "950 container",
-    "900 area",
-    "936 area",
-  ]);
+  assert.equal(width(), 936);
   // A box whose size can't be read counts for none.
   root.getBoundingClientRect = () => {
     throw new Error("no layout");
@@ -8298,7 +8337,7 @@ test("Sender: the cockpit set-up's state on the page and to SkyDemonConnect, its
   assert.match(
     box.urls[box.urls.length - 1],
     new RegExp(
-      "&setup=" + escapeRe(encodeURIComponent(COLD_WAITS)) + "&flight=1&nonce=",
+      "&setup=" + escapeRe(queryEncoded(COLD_WAITS)) + "&flight=1&nonce=",
     ),
   );
   // The power signals as they change, a voltage only as it reaches 1 V
@@ -8361,13 +8400,11 @@ test("Sender: the cockpit set-up's state on the page and to SkyDemonConnect, its
     decodeURIComponent(box.urls[box.urls.length - 1]),
     /&setup=Cockpit set-up started: the avionics' power lasted, setting up\nFor Aa - Bb: sent by itself at its start&/,
   );
-  // What it did goes to SkyDemonConnect too, the page's width once the
-  // view measured it.
-  s.measured(935, "area");
+  // What it did goes to SkyDemonConnect too, with the flight.
   await poll(s);
   const url = box.urls[box.urls.length - 1];
   assert.match(url, /&setup=Cockpit%20set%3A%20ALT%203500%2C%20HDG%20090/);
-  assert.match(url, /&width=935&by=area&flight=1&nonce=/);
+  assert.match(url, /&flight=1&nonce=/);
 });
 
 test("Sender: the cockpit set-up waits while off, away from the start or taxiing, not once flown", async () => {
@@ -8505,14 +8542,14 @@ test("view: the status line says what the cockpit set-up does, in grey, its line
   const line = r.statusLine.instance.innerHTML;
   assert.match(
     line,
-    /<span class="sdc-mark"><\/span>Cockpit set-up waits for the avionics&#39; power$/,
+    /<span class="sdc-mark"><\/span>Cockpit set-up waits for the avionics&#39; power<\/div>$/,
   );
   assert.match(r.statusMore.instance.innerHTML, /Power after 30 s: …/);
   // What it did, once it did, instead.
   sender.setupStatus.set("Cockpit set 01:00Z: HDG 090");
   assert.match(
     r.statusLine.instance.innerHTML,
-    /<span class="sdc-mark ok"><\/span>Cockpit set 01:00Z: HDG.090$/,
+    /<span class="sdc-mark ok"><\/span>Cockpit set 01:00Z: HDG.090<\/div>$/,
   );
 });
 
@@ -8666,7 +8703,7 @@ test("Sender: what the cockpit set-up waited for goes with the route it waited f
   assert.equal(s.setupState.get(), forgot);
   assert.match(
     box.urls[box.urls.length - 1],
-    new RegExp("&setup=" + escapeRe(encodeURIComponent(forgot)) + "&"),
+    new RegExp("&setup=" + escapeRe(queryEncoded(forgot)) + "&"),
   );
   assert.equal(
     s.notLoadedText(box.route),

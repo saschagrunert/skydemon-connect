@@ -59,21 +59,30 @@ func TestScriptsMatchServer(t *testing.T) {
 		header("TOKEN", tokenPlaceholder),
 		// Told by in two parts, which the install leaves alone.
 		`TOKEN === "` + strings.TrimSuffix(tokenPlaceholder, "TOKEN@") + `" + "TOKEN@"`,
+
+		// Asked for as the sim's browser engine sends it, so that the
+		// target hashed is RequestURI: see sentAs.
+		"const target = sentAs(withNonce(url, newNonce()));",
+		"const resp = await fetchWithin(target, options, ms);",
+		"proven(resp, read.bytes, method, targetOf(target))",
 	}
 
 	for path, want := range map[string][]string{
 		routeScript: append([]string{
-			base + routeserver.RoutePath + "?" + routeserver.PluginParam + `=" + encodeURIComponent(PLUGIN_ID)`,
-			`"&` + routeserver.ClientParam + `="`,
-			`"&` + routeserver.FailedParam + `="`,
-			`"&` + routeserver.SetupDoneParam + `="`,
-			`"&` + routeserver.SetupStateParam + `="`,
+			// Each text in the query encoded as RFC 3986 has it, which
+			// the sim's browser engine leaves as it is, so that the
+			// target proven is the one asked for: see queryValue.
+			base + routeserver.RoutePath + "?" + routeserver.PluginParam + `=" + queryValue(PLUGIN_ID)`,
+			`"&` + routeserver.ClientParam + `=" + queryValue(`,
+			`"&` + routeserver.FailedParam + `=" + queryValue(`,
+			`"&` + routeserver.SetupDoneParam + `=" + queryValue(`,
+			`"&` + routeserver.SetupStateParam + `=" + queryValue(`,
 			`client: "` + routeserver.ClientG3000 + `",`,
 			`client: "` + routeserver.ClientG3X + `",`,
 		}, both...),
 		efbScript: append([]string{
 			base + routeserver.RoutePath + "?" + routeserver.ClientParam + "=" +
-				routeserver.ClientEFB + "&" + routeserver.PluginParam + `=" +`,
+				routeserver.ClientEFB + "&" + routeserver.PluginParam + `=" + queryValue(PLUGIN_ID)`,
 			base + routeserver.VATSIMPath + `"`,
 			base + routeserver.SimBriefPath + `"`,
 			header("FILE_HEADER", routeserver.FileHeader),
@@ -88,14 +97,9 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.ImportPath + `"`,
 			base + routeserver.SetupPath + `"`,
 			header("SETUP_PARAM", routeserver.SetupParam),
-			// What its own set-up does, its page's width, by what, and
-			// its flight, for the log.
-			`"&` + routeserver.SetupDoneParam + `="`,
-			`"&` + routeserver.WidthParam + `="`,
-			`"&` + routeserver.WidthByParam + `="`,
+			// What its own set-up does and its flight, for the log.
+			`"&` + routeserver.SetupDoneParam + `=" + queryValue(`,
 			`"&` + routeserver.FlightParam + `="`,
-			`const WIDTH_SOURCES = ["` +
-				strings.Join(routeserver.WidthSources, `", "`) + `"];`,
 		}, both...),
 	} {
 		text := script(t, path)

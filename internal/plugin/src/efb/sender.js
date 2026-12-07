@@ -116,10 +116,6 @@
       this.resyncFor = null;
       this.resyncWhy = "";
       this.loadReport = "";
-      // areaWidth is the width of the app's page, as the view measured it
-      // last, { px, by }, null before: see measured.
-      /** @type {{ px: number, by: string } | null} */
-      this.areaWidth = null;
       // setupDone is what the route plugin's set-up did, as last seen in
       // an answer, and setupDoneAt when it was first, see takeSetup.
       this.setupDone = "";
@@ -461,22 +457,11 @@
     }
 
     /**
-     * Notes the width of the app's page, px, as the view measured it, by
-     * what, see SkyDemonConnectView.areaWidth: SkyDemonConnect logs it,
-     * see routeUrl.
-     * @param {number} px
-     * @param {string} by
-     */
-    measured(px, by) {
-      this.areaWidth = { px, by };
-    }
-
-    /**
      * What a poll asks: ROUTE_URL, with what the app's own cockpit set-up
      * does or did, see CockpitSetup.state, and what loading again did,
-     * see resync, at most SETUP_DONE_MAX characters, the page's
-     * width and the flights started, see flights, which SkyDemonConnect
-     * logs as they change, see routeserver.logEFB.
+     * see resync, at most SETUP_DONE_MAX characters, and the flights
+     * started, see flights, which SkyDemonConnect logs as they change,
+     * see routeserver.logEFB.
      */
     routeUrl() {
       // Whole lines, up to SETUP_DONE_MAX characters, what loading again
@@ -497,11 +482,9 @@
       if (tail) {
         report += (report ? "\n" : "") + tail;
       }
-      const w = this.areaWidth;
       return (
         ROUTE_URL +
-        (report ? "&setup=" + encodeURIComponent(report) : "") +
-        (w ? "&width=" + w.px + "&by=" + w.by : "") +
+        (report ? "&setup=" + queryValue(report) : "") +
         (this.flights > 0 ? "&flight=" + this.flights : "")
       );
     }

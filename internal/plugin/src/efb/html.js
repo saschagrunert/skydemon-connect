@@ -121,7 +121,8 @@
   /**
    * The status line, as HTML: what happened to the route in the
    * avionics, status, and what the cockpit set-up did, setup, "" for
-   * nothing, each after a dot, green where it went, sent, or the set-up
+   * nothing, each on its own line, after a dot, its text wrapped below
+   * its text, see sdc-item, green where it went, sent, or the set-up
    * set all it set, amber where the aircraft didn't take some of it, as
    * setup or its lines say, as a route plugin's setup may be cut short,
    * and grey else, also where setup is what it does, waiting, e.g. that
@@ -134,10 +135,11 @@
    */
   function statusHtml(status, sent, setup, lines, waiting) {
     const part = (mark, text) =>
-      '<span class="sdc-mark' +
+      '<div class="sdc-item"><span class="sdc-mark' +
       (mark ? " " + mark : "") +
       '"></span>' +
-      escapeHtml(text);
+      escapeHtml(text) +
+      "</div>";
     const parts = [];
     if (status) {
       parts.push(part(sent ? "ok" : "", status));
@@ -161,7 +163,7 @@
         ),
       );
     }
-    return parts.join(" · ");
+    return parts.join("");
   }
 
   /**
@@ -979,7 +981,7 @@
     // Its parts in one column, see SkyDemonConnectView.arrange, or, from
     // WIDE_PX on, two: the cards on the left, the pilot log, the live
     // card and the block times on the right, the wider. The EFB's app
-    // area is of no fixed size: on its tablet about 935 px wide and 1370
+    // area is of no fixed size: on its tablet 936 px wide and about 1370
     // px high, in portrait, in a window as narrow as about 530 px, or
     // wider. No wider than 1400 px, centred, as longer lines read badly.
     ".skydemon-connect .sdc-main { width: 100%; max-width: 1400px;" +
@@ -1008,22 +1010,33 @@
     // A line to tap, its triangle at its end, which points down while
     // what the line holds shows below it: drawn by borders, as the EFB's
     // font may lack one. Taps, not hovers: the EFB is also touched in VR.
-    ".skydemon-connect .sdc-fold { display: flex; align-items: center; }" +
+    // The triangle beside the line's first line, also where it wraps or
+    // has several, as the status line's parts: at the middle of its
+    // capitals, as sdc-item's dot, its 18 px, or 12 px open, centred there.
+    ".skydemon-connect .sdc-fold { display: flex; align-items: flex-start; }" +
     ".skydemon-connect .sdc-fold > * + * { margin-left: 16px; }" +
     ".skydemon-connect .sdc-chevron { flex: none; width: 0; height: 0;" +
+    " position: relative; top: 0.6em; margin-top: -9px;" +
     " border-top: 9px solid transparent; border-bottom: 9px solid transparent;" +
     " border-left: 12px solid #a0a8b8; }" +
-    ".skydemon-connect .sdc-fold.open .sdc-chevron {" +
+    ".skydemon-connect .sdc-fold.open .sdc-chevron { margin-top: -6px;" +
     " border-left: 9px solid transparent; border-right: 9px solid transparent;" +
     " border-top: 12px solid #a0a8b8; border-bottom: 0; }" +
     ".skydemon-connect .sdc-grow { flex: 1; }" +
-    // The status line's dots, each before its part, in its text: drawn,
+    // The status line's dots, each before its part, see sdc-item: drawn,
     // as the EFB's font may lack a check mark.
     ".skydemon-connect .sdc-mark { display: inline-block; width: 14px;" +
     " height: 14px; margin-right: 10px; border-radius: 50%;" +
     " background: #808898; }" +
     ".skydemon-connect .sdc-mark.ok { background: #30c060; }" +
     ".skydemon-connect .sdc-mark.warn { background: #ffc040; }" +
+    // A part of the status line, its text right of its dot, so that its
+    // lines wrap below its text: the dot placed in its padding, at the
+    // middle of its first line's capitals.
+    ".skydemon-connect .sdc-item { position: relative; padding-left: 24px; }" +
+    ".skydemon-connect .sdc-item > .sdc-mark { position: absolute; left: 0;" +
+    " top: 0.6em; margin-top: -7px; }" +
+    ".skydemon-connect .sdc-item + .sdc-item { margin-top: 4px; }" +
     // The route's line, what it leaves out and its pilot log, one part
     // of the page.
     ".skydemon-connect .sdc-box > * + * { margin-top: 12px; }" +
