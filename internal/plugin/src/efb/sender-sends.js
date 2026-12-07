@@ -118,9 +118,12 @@
         return;
       }
       this.withdraw();
-      // A send of the pilot's needs none by itself after it.
+      // A send of the pilot's needs none by itself after it, nor an
+      // offer once the wait for a route plugin ends, see update: tapped
+      // meanwhile, the route would go a second time, by itself.
       this.resendId = null;
       this.waiting = null;
+      this.lastId = this.route.id;
       if (this.pending && this.pending.id === this.route.id) {
         this.pending.auto = false;
         console.log(
@@ -383,7 +386,10 @@
               held: loadsHeld(),
             };
           }
-          if (this.route && this.route.id === told.route.id) {
+          // Also without a route just then, e.g. as SkyDemonConnect
+          // answered without one during the read back: a newer route
+          // clears it, see update.
+          if (!this.route || this.route.id === told.route.id) {
             this.showSetup(
               setupText(told.parts, told.failed, zuluNow()),
               told.lines,

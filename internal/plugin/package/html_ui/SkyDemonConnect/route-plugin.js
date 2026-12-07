@@ -3897,7 +3897,7 @@
   const POWER_RULE =
     "powered from the avionics bus at " +
     AP_POWER_V +
-    " V, the avionics circuit on, or the main bus at " +
+    " V, the avionics circuit on, or, where neither had power yet, the main bus at " +
     AP_POWER_V +
     " V with the avionics master switch on";
 
@@ -3906,16 +3906,32 @@
    * have power: by their bus's voltage, or the avionics circuit,
    * whichever the aircraft's electrical system has, else by the main
    * bus's voltage with the avionics master switch on, for an aircraft
-   * whose own electrical system fills neither. Without, they may drop
-   * the key events.
+   * whose own electrical system fills neither, as far as seen: not once
+   * either had power in this flight, busSeen, see avionicsBusSeen, e.g.
+   * as its avionics bus is off by a switch or breaker of its own.
+   * Without, they may drop the key events.
+   * @param {boolean} busSeen
    */
-  function avionicsPowered() {
+  function avionicsPowered(busSeen) {
     const get = (name, unit) => SimVar.GetSimVarValue(name, unit);
     return (
       get("ELECTRICAL AVIONICS BUS VOLTAGE", "volts") >= AP_POWER_V ||
       !!get("CIRCUIT AVIONICS ON", "bool") ||
-      (get("ELECTRICAL MAIN BUS VOLTAGE", "volts") >= AP_POWER_V &&
+      (!busSeen &&
+        get("ELECTRICAL MAIN BUS VOLTAGE", "volts") >= AP_POWER_V &&
         !!get("AVIONICS MASTER SWITCH:1", "bool"))
+    );
+  }
+
+  /**
+   * Whether the aircraft's own electrical system fills the avionics bus
+   * or circuit: either has power now, the bus 1 V or more.
+   */
+  function avionicsBusSeen() {
+    const get = (name, unit) => SimVar.GetSimVarValue(name, unit);
+    return (
+      get("ELECTRICAL AVIONICS BUS VOLTAGE", "volts") >= 1 ||
+      !!get("CIRCUIT AVIONICS ON", "bool")
     );
   }
 
@@ -4212,6 +4228,52 @@
     return (v.unit === "degrees" ? Math.min(d, 360 - d) : d) < v.tolerance;
   }
 
+  // The coarser steps, by unit, an aircraft may round a frequency to, and
+  // how far that may be off what was set: a radio of 25 kHz channels takes
+  // an 8.33 kHz one's 121.855 as 121.850, an ADF of whole kHz 340.5 as
+  // 340 or 341. The altitude, the heading and the courses are set in its
+  // steps already, and the altimeter within its tolerance.
+  /** @type {Record<string, { step: number, near: number }>} */
+  const SETUP_STEPS = {
+    MHz: { step: 0.025, near: 0.0126 },
+    KHz: { step: 1, near: 1 },
+  };
+
+  /**
+   * Whether got, read back of SETUP_VARS' key, is want rounded by the
+   * aircraft to its coarser steps, see SETUP_STEPS: on one, and the one
+   * nearest want, which itself is off them. A value off those steps,
+   * e.g. one 8.33 kHz channel on, is the pilot's, and one a step away
+   * from want, on them, not taken.
+   * @param {string} key
+   * @param {number} got
+   * @param {number} want
+   */
+  function roundedSetupVar(key, got, want) {
+    const s = SETUP_STEPS[SETUP_VARS[key].unit];
+    if (!s || Math.abs(got - want) >= s.near) {
+      return false;
+    }
+    const onStep = (/** @type {number} */ v) =>
+      Math.abs(v / s.step - Math.round(v / s.step)) < 0.01;
+    return onStep(got) && !onStep(want);
+  }
+
+  /** A value of SETUP_VARS' key as the page says it, e.g. "121.850". */
+  function setupVarText(key, value) {
+    const unit = SETUP_VARS[key].unit;
+    if (unit === "MHz") {
+      return value.toFixed(3);
+    }
+    if (unit === "KHz") {
+      return value.toFixed(1);
+    }
+    if (unit === "degrees") {
+      return String(Math.round(heading360(value)) || 360).padStart(3, "0");
+    }
+    return String(Math.round(value));
+  }
+
   /**
    * What the cockpit set-up tells the pilot of route: summary, one line
    * of what it set and of what the aircraft didn't take, for the MFD, ""
@@ -4294,6 +4356,9 @@
       this.armed = "";
       /** @type {boolean | null} */
       this.powered = null;
+      this.stable = false;
+      this.busSeen = false;
+      this.poweredAtStart = false;
       this.power = { text: "", key: "" };
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.stableTimer = null;
@@ -4376,8 +4441,10 @@
     reset() {
       // over: done, tried or given up in this flight. before: the values
       // the pilot's are told by, see values, once the avionics' power
-      // was stable, see watchPower, null until then and while they have
-      // none; loads: the fuel and payload at its first poll, with power
+      // was first stable, see watchPower, null until then, kept should
+      // they lose it, so that what the pilot set stays; stable: their
+      // power lasted, false while they have none; busSeen: the avionics
+      // bus or circuit had power, see avionicsPowered; loads: the fuel and payload at its first poll, with power
       // or not, see loadsHeld, null until then. polls counts the
       // flight's polls; stableTimer is the timer that takes before once
       // the avionics' power lasted, null without. waiting: the route to
@@ -4407,6 +4474,9 @@
       this.over = false;
       /** @type {Record<string, number> | null} */
       this.before = null;
+      this.stable = false;
+      this.busSeen = false;
+      this.flightStarts();
       /** @type {{ gallons: number, lbs: number } | null} */
       this.loads = null;
       this.polls = 0;
@@ -4419,6 +4489,17 @@
       this.state = "";
       this.done = false;
       this.why = "";
+    }
+
+    /**
+     * Notes whether the avionics have power as the flight starts, see
+     * watchPower: still on at its first poll, they weren't just turned
+     * on. With reset, and again by a route plugin, whose first flight's
+     * reset comes as the instrument loads, before the flight starts.
+     */
+    flightStarts() {
+      this.poweredAtStart =
+        typeof SimVar !== "undefined" && avionicsPowered(false);
     }
 
     /**
@@ -4464,41 +4545,56 @@
       if (this.loads === null) {
         this.loads = loadsHeld();
       }
-      this.watchPower(this.polls === 1);
+      this.watchPower(this.polls === 1 && this.poweredAtStart);
       return this.attempt(current, flew);
     }
 
     /**
-     * Whether the avionics' power is stable, see before: from the
-     * flight's first poll, first, on, or once it lasted SETUP_POWER_MS,
-     * by a timer, which takes before then. Cold and dark, as they boot,
-     * the radios may restore frequencies of their own, which would be
-     * taken for the pilot's, or replace what was set. Power lost starts
-     * over. Each change of the power is logged, see notePower.
+     * Whether the avionics' power is stable: from the flight's first
+     * poll, first, on, as it was on already as the flight started, see
+     * poweredAtStart, else once it lasted SETUP_POWER_MS, by a timer.
+     * Cold and dark, as they boot, the radios may restore frequencies of
+     * their own, which would be taken for the pilot's, or replace what
+     * was set: also where they were turned on just before the first
+     * poll. The first time, it takes before; power lost waits anew, but
+     * keeps before, so that what the pilot set before, e.g. ahead of the
+     * engine start, stays. Each change of the power is logged, see
+     * notePower.
      * @param {boolean} [first]
      */
     watchPower(first) {
       if (!this.notePower()) {
         this.unpowered();
-        this.before = null;
+        this.stable = false;
         return false;
       }
-      if (this.before !== null) {
+      if (this.stable) {
         return true;
       }
       if (first) {
+        this.stable = true;
         this.before = this.values();
         return true;
       }
       if (this.stableTimer === null) {
         this.stableTimer = setTimeout(() => {
           this.stableTimer = null;
-          if (avionicsPowered()) {
+          if (!avionicsPowered(this.busSeen)) {
+            return;
+          }
+          this.stable = true;
+          if (this.before === null) {
             this.before = this.values();
             console.log(
               "[SkyDemonConnect] the avionics' power lasted " +
                 SETUP_POWER_MS / 1000 +
                 " s: the cockpit's values now are those the pilot's are told by",
+            );
+          } else {
+            console.log(
+              "[SkyDemonConnect] the avionics' power lasted " +
+                SETUP_POWER_MS / 1000 +
+                " s again: the pilot's values stay as told before",
             );
           }
         }, SETUP_POWER_MS);
@@ -4513,7 +4609,8 @@
      * key changes.
      */
     notePower() {
-      const powered = avionicsPowered();
+      this.busSeen = this.busSeen || avionicsBusSeen();
+      const powered = avionicsPowered(this.busSeen);
       const now = powerSummary();
       if (now.key !== this.power.key) {
         this.power = now;
@@ -4653,6 +4750,12 @@
         if (sameSetupVar(s.key, got, s.want)) {
           s.result = "set";
           lines.push(s.line);
+        } else if (roundedSetupVar(s.key, got, s.want)) {
+          // Rounded by the aircraft to its own steps, the one nearest to
+          // what was set, also where it had that one already: taken, as
+          // it has it.
+          s.result = "set";
+          lines.push(s.line + " (taken as " + setupVarText(s.key, got) + ")");
         } else if (sameSetupVar(s.key, got, now[s.key])) {
           s.result = "not";
           failed.push(s.label);
@@ -5398,6 +5501,8 @@
       flightStarted()
         .then(() => {
           this.startedAt = Date.now();
+          // Its reset came as the instrument loaded, before the flight.
+          this.setup.flightStarts();
         })
         .catch((e) => {
           this.startLate = true;

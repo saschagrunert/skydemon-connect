@@ -219,8 +219,9 @@
     /**
      * Notes a request SkyDemonConnect didn't answer, or answered with an
      * error, e, see pollFailed, and returns when to ask again. Once it is
-     * down, the route goes, and the page says so as text, once until it
-     * answers again or says another; until then the route stays.
+     * down, the route's buttons go, and the page says so as text, once
+     * until it answers again or says another; the route shown stays, but
+     * for the flight before's. Until then all stays.
      * firstAsk: it was the flight's first request, see failedFirst.
      */
     down(e, text, firstAsk) {
@@ -233,6 +234,11 @@
       if (this.failing !== text) {
         this.failing = text;
         this.route = null;
+        // The route shown stays, e.g. its pilot log in flight, but for
+        // the flight before's, see startFlight: none was shown since.
+        if (this.shown === null) {
+          this.show(null);
+        }
         this.canSend.set(false);
         this.canLoad.set(false);
         this.canFile.set(false);
@@ -251,8 +257,10 @@
      */
     update(route, avionics, first, settling, reason) {
       this.route = route;
-      // What the app's own cockpit set-up said is of its route.
-      if (!this.setupByPlugin && (!route || route.id !== this.setupShownFor)) {
+      // What the app's own cockpit set-up said is of its route: it stays
+      // until another comes, also through an answer without one, as the
+      // set-up runs once a flight; leaveFlight clears it.
+      if (!this.setupByPlugin && route && route.id !== this.setupShownFor) {
         this.showSetup("", [], null);
       }
       this.show(route);
@@ -271,7 +279,12 @@
             "[SkyDemonConnect] the " + avionics + " loads the routes",
           );
         }
-        this.lastId = route ? route.id : this.lastId;
+        // What the page said is of the route before: shown again should
+        // the route plugin give this one up, it would tell of another.
+        if (route && route.id !== this.lastId) {
+          this.lastId = route.id;
+          this.said = "";
+        }
         this.waiting = null;
         this.withdraw();
         this.canSend.set(false);
@@ -333,8 +346,8 @@
      * at switched, see CockpitSwitch.takeIn, and, while avionics, a route
      * plugin's name, load the routes, what its set-up did, its summary,
      * see pluginSetupText, at the time it was first seen, and its lines,
-     * see setupText, shown until a flight without one, else what it does,
-     * see showSetupState.
+     * see setupText, shown until the flight ends or it starts over, else
+     * what it does, see showSetupState.
      */
     takeSetup(answer, avionics, switched) {
       this.setupSwitch.takeIn(answer.setup, switched);
@@ -355,9 +368,14 @@
           null,
         );
         this.setupByPlugin = true;
-      } else if (this.setupByPlugin && !answer.setupDone) {
+      } else if (avionics && this.setupByPlugin) {
+        // Still loading the routes, but without what it did: it started
+        // over, e.g. in a flight of its own, and sets up anew.
         this.showSetup("", [], null);
       }
+      // Else what the route plugin's did stays until the flight ends, see
+      // leaveFlight, also once it no longer loads the routes, as it gave
+      // up a route: the server then no longer says it.
     }
 
     /**
@@ -569,10 +587,16 @@
         facs.result &&
         facs.result !== held.result
       ) {
-        this.setupHeld = null;
-        if (this.route && this.route.id === route.id && !this.avionics) {
+        if (this.avionics) {
+          // The route plugin sets up instead.
+          this.setupHeld = null;
+        } else if (this.route && this.route.id === route.id) {
+          this.setupHeld = null;
           this.setUp(route, facs.result.facs, this.flight);
         }
+        // Else, without a route just then, e.g. as SkyDemonConnect
+        // answered without one, it stays held: the next answer with the
+        // route calls this again, see update.
       }
       // A route not sent yet, as its lookup failed, goes with positions
       // for the points still not found; one sent with them only once

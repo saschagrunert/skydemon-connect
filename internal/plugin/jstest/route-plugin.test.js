@@ -2966,6 +2966,39 @@ test("the flight's start by the sim's global GameState, which the framework lack
   assert.equal(p.lastId, null);
 });
 
+test("the route plugin notes the avionics' power as the flight starts, not as the instrument loads", async () => {
+  let start = () => {};
+  const sim = Object.assign({}, AIRBORNE, {
+    "ELECTRICAL AVIONICS BUS VOLTAGE": 0,
+  });
+  const scope = plugin(
+    sim,
+    {},
+    {
+      GameStateProvider: {
+        get: () => ({ sub: () => ({ destroy: () => {} }) }),
+      },
+      Wait: {
+        awaitSubscribable: () =>
+          new Promise((resolve) => {
+            start = resolve;
+          }),
+      },
+    },
+    null,
+    { GameState: { mainmenu: 0, loading: 1, briefing: 2, ingame: 3 } },
+  );
+  const p = new scope.SkyDemonConnectRoutePlugin();
+  p.onInstalled();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.setup.poweredAtStart, false);
+  // On by the time the flight starts, e.g. a start on the runway.
+  sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  start();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.setup.poweredAtStart, true);
+});
+
 test("a failed offer says so in plain words, once more, then to save it", async () => {
   const net = {};
   const { scope, p } = await installed(AIRBORNE, 0, net);

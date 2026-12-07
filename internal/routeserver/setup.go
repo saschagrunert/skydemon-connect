@@ -38,9 +38,14 @@ const (
 const SetupStateParam = "setupState"
 
 // maxSetupStates is how often what a cockpit set-up does is logged at
-// most, the route plugin's and the EFB app's each, as it changes: any
-// MSFS package could send other texts with each request.
-const maxSetupStates = 100
+// most within setupLogWindow, the route plugin's and the EFB app's
+// each, as it changes: any MSFS package could send other texts with each
+// request. A flight logs a few, so that a copy that runs for many
+// flights logs them all.
+const (
+	maxSetupStates = 100
+	setupLogWindow = time.Hour
+)
 
 const (
 	// setupEvery is how often the switch may be turned at most, and

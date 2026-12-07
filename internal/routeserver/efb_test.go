@@ -88,41 +88,65 @@ func TestEFBWidthIgnored(t *testing.T) {
 	}
 }
 
-// Each is logged up to MaxSetupStates times, as any package could send
-// others with each request.
+// Each is logged up to MaxSetupStates times within an hour, as any
+// package could send others with each request, then once that they are
+// no longer, and again an hour after the first, so that a copy that runs
+// for many flights logs them all.
 func TestEFBLoggedAtMost(t *testing.T) {
 	t.Parallel()
 
-	s, out := setupServer(t, nil, false)
+	synctest.Test(t, func(t *testing.T) {
+		s, out := setupServer(t, nil, false)
 
-	for i := range routeserver.MaxSetupStates + 5 {
-		get(t, s, routeserver.Addr, efbAsks("&"+routeserver.SetupDoneParam+
-			"=waits+"+strconv.Itoa(i)), coui)
-	}
-
-	log := out.String()
-	if n := strings.Count(log, "the EFB's cockpit set-up"); n != routeserver.MaxSetupStates {
-		t.Errorf("%d set-ups logged", n)
-	}
-
-	// The route plugin's, what it does and what it did, each so too.
-	avionics := "/route?plugin=" + plugin + "&client=" + routeserver.ClientG3000
-
-	for i := range routeserver.MaxSetupStates + 5 {
-		n := strconv.Itoa(i)
-		get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupStateParam+"=waits+"+n, coui)
-		get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"=set+"+n, coui)
-	}
-
-	log = out.String()
-	for text, n := range map[string]int{
-		"the G3000's cockpit set-up: waits":     routeserver.MaxSetupStates,
-		"the G3000 set up the cockpit; the EFB": routeserver.MaxSetupStates,
-	} {
-		if got := strings.Count(log, text); got != n {
-			t.Errorf("%q logged %d times, not %d", text, got, n)
+		for i := range routeserver.MaxSetupStates + 5 {
+			get(t, s, routeserver.Addr, efbAsks("&"+routeserver.SetupDoneParam+
+				"=waits+"+strconv.Itoa(i)), coui)
 		}
-	}
+
+		log := out.String()
+		if n := strings.Count(log, "the EFB's cockpit set-up: "); n != routeserver.MaxSetupStates {
+			t.Errorf("%d set-ups logged", n)
+		}
+
+		capped := "the EFB's cockpit set-up changed " + strconv.Itoa(routeserver.MaxSetupStates) +
+			" times within an hour: not logged again until "
+		if n := strings.Count(log, capped); n != 1 {
+			t.Errorf("logged %d times that they stop\n%s", n, log)
+		}
+
+		// The route plugin's, what it does and what it did, each so too.
+		avionics := "/route?plugin=" + plugin + "&client=" + routeserver.ClientG3000
+
+		for i := range routeserver.MaxSetupStates + 5 {
+			n := strconv.Itoa(i)
+			get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupStateParam+"=waits+"+n, coui)
+			get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"=set+"+n, coui)
+		}
+
+		log = out.String()
+		for text, n := range map[string]int{
+			"the G3000's cockpit set-up: waits":     routeserver.MaxSetupStates,
+			"the G3000 set up the cockpit; the EFB": routeserver.MaxSetupStates,
+			"the G3000's cockpit set-up changed ":   1,
+			"what the G3000 set up changed ":        1,
+		} {
+			if got := strings.Count(log, text); got != n {
+				t.Errorf("%q logged %d times, not %d", text, got, n)
+			}
+		}
+
+		// An hour after the first, again.
+		time.Sleep(time.Hour)
+
+		before := len(out.String())
+
+		get(t, s, routeserver.Addr, efbAsks("&"+routeserver.SetupDoneParam+"=waits+again"), coui)
+
+		if log := out.String()[before:]; !strings.Contains(log,
+			"the EFB's cockpit set-up: waits again") {
+			t.Errorf("not logged again an hour later:\n%s", log)
+		}
+	})
 }
 
 // With SkyDemon routes off, what the EFB app tells of itself is logged
