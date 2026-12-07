@@ -41,10 +41,13 @@ type logOnce struct {
 }
 
 // toldLog is what a plugin told of itself as last logged, "" after a
-// request without, and how often it was logged.
+// request without, how often it was logged since since, and whether it
+// was said since that it no longer is: see changed.
 type toldLog struct {
-	last  string
-	count int
+	last   string
+	count  int
+	since  time.Time
+	capped bool
 }
 
 func newLogOnce() logOnce {
@@ -131,27 +134,43 @@ func (o *logOnce) otherPluginFirst() bool {
 }
 
 // changed reports whether a plugin tells value, of what told keeps, for
-// the first time since it told another, of the first maxSetupStates, and
-// notes it: "" is never logged, but logs the same value again after it,
-// e.g. in the next flight.
-func (o *logOnce) changed(told *toldLog, value string) bool {
+// the first time since it told another, at now, of the first
+// maxSetupStates within setupLogWindow, and notes it: "" is never
+// logged, but logs the same value again after it, e.g. in the next
+// flight. The first change past those returns until, when they are
+// logged again, else zero, so that the log says once why they stop.
+func (o *logOnce) changed(told *toldLog, value string, now time.Time) (bool, time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	if value == "" {
 		told.last = ""
 
-		return false
+		return false, time.Time{}
 	}
 
-	if value == told.last || told.count >= maxSetupStates {
-		return false
+	if value == told.last {
+		return false, time.Time{}
+	}
+
+	if told.since.IsZero() || now.Sub(told.since) >= setupLogWindow {
+		told.since, told.count, told.capped = now, 0, false
+	}
+
+	if told.count >= maxSetupStates {
+		if told.capped {
+			return false, time.Time{}
+		}
+
+		told.capped = true
+
+		return false, told.since.Add(setupLogWindow)
 	}
 
 	told.last = value
 	told.count++
 
-	return true
+	return true, time.Time{}
 }
 
 // efbAsked notes that the EFB app asks at now, and returns how long it

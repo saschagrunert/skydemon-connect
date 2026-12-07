@@ -183,8 +183,10 @@ Known limits of the pilot log:
 The page says when SkyDemonConnect isn't answering, answers with an
 error, or another program or an older SkyDemonConnect answers in its
 place, whose routes it doesn't take, as the MFD does: after three
-requests in a row failed, when the route and its buttons go until it
-answers again; one or two, e.g. as the sim stalled, change nothing. It
+requests in a row failed, when the route's buttons go until it answers
+again, while the route stays shown, e.g. its pilot log in flight, but
+for one of the flight before, which goes; one or two, e.g. as the sim
+stalled, change nothing. It
 also says why it has no route, if SkyDemonConnect says, e.g. that
 SkyDemon routes are off. Just after a flight has started, until
 SkyDemonConnect's first answer about 15 seconds later, it says "Flight
@@ -480,7 +482,9 @@ The status line tapped, in flight.
   flight, so that what you set since stays, e.g. a clearance, also when
   the route is loaded or sent again, or saved again with changes.
 - **Each value on its own:** one you set before it, after the flight's
-  first request for the route with the avionics on, e.g. at the ramp or
+  first request for the route with the avionics on, or once their power
+  lasted 5 seconds where they came on after the flight started, also
+  should they lose power again before it sets up, e.g. at the ramp or
   while the MFD asks **LOAD** or **KEEP**, stays, and so does fuel or
   payload you loaded after the flight's first request, also before the
   avionics were on, e.g. with MSFS's own Mass and balance. A radio the
@@ -498,10 +502,12 @@ The status line tapped, in flight.
   IFR+VFR, whose altitudes are ATC's, nor while an altitude hold is
   engaged; neither it nor the heading bug in an aircraft without an
   autopilot.
-- Cold and dark, it waits for the avionics' power: once their bus has
+- Cold and dark, or with the avionics turned on just as the flight
+  started, it waits for the avionics' power: once their bus has
   10 V or more, or the avionics circuit is on, or, for an aircraft whose
-  own electrical system fills neither, the main bus has 10 V with the
-  avionics master switch on, for 5 seconds, as the radios may restore
+  own electrical system fills neither, as neither had power in this
+  flight yet, the main bus has 10 V with the avionics master switch on,
+  for 5 seconds, as the radios may restore
   frequencies of their own as they boot, it takes what they are set to,
   and sets up the cockpit, if the aircraft is still on the ground at
   the start, and stopped or slower than 5 kt. While it waits, it tells
@@ -548,8 +554,11 @@ The status line tapped, in flight.
   `AP_ALT_VAR_SET_ENGLISH`, `HEADING_BUG_SET`, `VOR1_SET`,
   `COM_RADIO_SET_HZ`, `NAV1_STBY_SET_HZ` or `ADF_STBY_SET`, and read back
   2 seconds later. Unchanged then, as in an aircraft that doesn't take
-  that event, it is not taken: set it yourself. One you set meanwhile is
-  left as it is, without a word. An aircraft that keeps its own fuel and
+  that event, it is not taken: set it yourself. One the aircraft rounds
+  to its own steps, e.g. a radio of 25 kHz channels 121.855 to 121.850,
+  is taken as it has it, e.g. "COM1 Delivery 121.855: EDDP's, of the
+  sim's airport data (taken as 121.850)". One you set meanwhile is left
+  as it is, without a word. An aircraft that keeps its own fuel and
   payload, e.g. with its own tablet for them, takes none.
 
 ### Before take-off

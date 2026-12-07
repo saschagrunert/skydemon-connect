@@ -846,14 +846,20 @@ func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now 
 		s.log.Printf("route: %s failed to load the route; the EFB app may send it", client)
 	}
 
-	if s.once.changed(&s.once.pluginDone, set.done) {
+	logIt, until := s.once.changed(&s.once.pluginDone, set.done, now)
+	if logIt {
 		s.log.Printf("route: %s set up the cockpit; the EFB app shows what it did: %s",
 			client, oneLine(set.done))
 	}
 
-	if s.once.changed(&s.once.pluginSetup, set.state) {
+	s.logCapped("what "+client+" set up", until)
+
+	logIt, until = s.once.changed(&s.once.pluginSetup, set.state, now)
+	if logIt {
 		s.log.Printf("route: %s's cockpit set-up: %s", client, oneLine(set.state))
 	}
+
+	s.logCapped(client+"'s cockpit set-up", until)
 
 	s.avionicsAt = now
 	s.avionics = name

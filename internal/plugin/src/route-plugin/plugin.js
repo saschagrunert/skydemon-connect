@@ -178,6 +178,8 @@
       flightStarted()
         .then(() => {
           this.startedAt = Date.now();
+          // Its reset came as the instrument loaded, before the flight.
+          this.setup.flightStarts();
         })
         .catch((e) => {
           this.startLate = true;

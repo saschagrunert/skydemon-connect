@@ -42,21 +42,27 @@ const (
 // its cockpit set-up does, see oneLine, again in another flight; and
 // that it asks again after efbQuietFor or longer, see checkEFB.
 func (s *Server) logEFB(query url.Values) {
-	gap, again := s.once.efbAsked(time.Now(), efbQuietFor, maxEFBPauses)
+	now := time.Now()
+
+	gap, again := s.once.efbAsked(now, efbQuietFor, maxEFBPauses)
 	if again {
 		s.log.Printf("route: the EFB asks again, after %s without", gap.Round(time.Second))
 	}
 
 	if gap >= efbAnewAfter {
-		s.once.changed(&s.once.efbFlight, "")
-		s.once.changed(&s.once.efbSetup, "")
+		s.once.changed(&s.once.efbFlight, "", now)
+		s.once.changed(&s.once.efbSetup, "", now)
 	}
 
 	flight := efbFlight(query.Get(FlightParam))
-	if s.once.changed(&s.once.efbFlight, flight) {
+
+	logIt, until := s.once.changed(&s.once.efbFlight, flight, now)
+	if logIt {
 		s.log.Printf("route: the EFB is in its flight %s, counted since the EFB app started",
 			flight)
 	}
+
+	s.logCapped("the EFB's flight", until)
 
 	setup := setupDone(query.Get(SetupDoneParam))
 
@@ -65,8 +71,20 @@ func (s *Server) logEFB(query url.Values) {
 		key = flight + "\n" + setup
 	}
 
-	if s.once.changed(&s.once.efbSetup, key) {
+	logIt, until = s.once.changed(&s.once.efbSetup, key, now)
+	if logIt {
 		s.log.Printf("route: the EFB's cockpit set-up: %s", oneLine(setup))
+	}
+
+	s.logCapped("the EFB's cockpit set-up", until)
+}
+
+// logCapped logs that what changed, see logOnce.changed, isn't logged
+// again until until, if it isn't zero.
+func (s *Server) logCapped(what string, until time.Time) {
+	if !until.IsZero() {
+		s.log.Printf("route: %s changed %d times within an hour: not logged again until %s",
+			what, maxSetupStates, until.Format("15:04:05"))
 	}
 }
 

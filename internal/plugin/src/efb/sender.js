@@ -277,11 +277,19 @@
       } catch (e) {
         console.error("[SkyDemonConnect] live log: " + errorText(e));
       }
-      // After a load, what the aircraft weighs as it changes, e.g. as fuel
-      // burns: it never throws.
-      this.weigh();
-      this.refreshPage();
-      setTimeout(() => this.tick(), TICK_MS);
+      try {
+        // After a load, what the aircraft weighs as it changes, e.g. as
+        // fuel burns: it never throws.
+        this.weigh();
+        // A subscriber of the page's may throw: the tick goes on all the
+        // same, else the live log, the block times and the taxi check
+        // would stop for good.
+        this.refreshPage();
+      } catch (e) {
+        console.error("[SkyDemonConnect] page: " + errorText(e));
+      } finally {
+        setTimeout(() => this.tick(), TICK_MS);
+      }
     }
 
     /**
@@ -376,7 +384,14 @@
       if (!this.setupSwitch.on.get()) {
         return "Cockpit set-up is off";
       }
-      if (this.setupStatus.get() !== "") {
+      // What a set-up did tells of this route's loads: a route plugin's
+      // while it loads the routes, the app's own for this route. Not a
+      // route plugin's that gave this one up, shown for the flight, of
+      // the route it set up for.
+      const told = this.setupByPlugin
+        ? !!this.avionics
+        : this.setupShownFor === route.id;
+      if (this.setupStatus.get() !== "" && told) {
         const lines = this.setupLines.get();
         const not = lines.find((l) =>
           /^Fuel (?:and payload )?(?:not|only partly) loaded/.test(l),
@@ -501,6 +516,11 @@
     setupLater(route) {
       if (this.avionics) {
         return "The " + this.avionics + " loads them at the route's start";
+      }
+      // Once a flight: set up for an earlier route, it loads none again,
+      // as notLoadedText says.
+      if (this.setup.over) {
+        return "";
       }
       const w = this.waiting;
       if (w && w.start && route.id === this.lastId && positionKnown()) {
