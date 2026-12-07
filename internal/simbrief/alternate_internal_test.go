@@ -14,6 +14,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // The IFR fixture's alternate is a route from the destination by the
@@ -409,7 +410,7 @@ func TestWithheld(t *testing.T) {
 	dir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	name, err := Save(dir, p, nil, nil, nil, recordPath)
+	name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +468,7 @@ func TestWithheld(t *testing.T) {
 	// Without an alternate, the file written has none.
 	p.Alternate = nil
 
-	name, err = Save(dir, p, nil, nil, nil, recordPath)
+	name, err = Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 	if err != nil || name != filepath.Base(path) {
 		t.Fatalf("%q, %v", name, err)
 	}
@@ -491,7 +492,7 @@ func TestSaveRecordsFirst(t *testing.T) {
 	dir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	_, err = Save(dir, p, nil, nil, nil, recordPath)
+	_, err = Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +504,13 @@ func TestSaveRecordsFirst(t *testing.T) {
 	var inRecord bool
 
 	// Before the file is moved aside, then before the new one is placed.
-	name, err := save(dir, data, fileBase(p), alternatePositions(p.Alternate), recordPath,
+	name, err := save(
+		dir,
+		data,
+		fileBase(p),
+		alternatePositions(p.Alternate),
+		recordPath,
+		testutil.Log(t),
 		saveHooks{
 			before: func(path string) error {
 				calls++
@@ -521,7 +528,8 @@ func TestSaveRecordsFirst(t *testing.T) {
 
 				return r.write(path)
 			},
-		})
+		},
+	)
 	if err != nil || calls != 2 || !inRecord || writes != 2 {
 		t.Errorf("%q, %v, %d calls, %d writes, recorded %v", name, err, calls, writes, inRecord)
 	}
@@ -545,7 +553,7 @@ func TestSaveFailedKeepsRecord(t *testing.T) {
 	dir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	name, err := Save(dir, p, nil, nil, nil, recordPath)
+	name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +565,7 @@ func TestSaveFailedKeepsRecord(t *testing.T) {
 	// Before the file is moved aside, then before the new one is placed,
 	// which fails.
 	_, err = save(dir, FlightPlan(p, nil, nil, nil), fileBase(p), alternatePositions(p.Alternate),
-		recordPath, saveHooks{
+		recordPath, testutil.Log(t), saveHooks{
 			before: func(string) error {
 				calls++
 				if calls == 2 {
@@ -583,7 +591,7 @@ func TestSaveFailedKeepsRecord(t *testing.T) {
 	}
 
 	// The next import replaces it.
-	name, err = Save(dir, p, nil, nil, nil, recordPath)
+	name, err = Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 	if err != nil || filepath.Join(dir, name) != path {
 		t.Errorf("again %q, %v", name, err)
 	}
@@ -603,7 +611,7 @@ func TestSaveAbortedFirst(t *testing.T) {
 	dir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	name, err := Save(dir, p, nil, nil, nil, recordPath)
+	name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +624,7 @@ func TestSaveAbortedFirst(t *testing.T) {
 	calls, writes := 0, 0
 
 	// Only the first step fails.
-	_, err = save(dir, []byte("other"), fileBase(p), nil, recordPath, saveHooks{
+	_, err = save(dir, []byte("other"), fileBase(p), nil, recordPath, testutil.Log(t), saveHooks{
 		before: func(string) error {
 			calls++
 			if calls == 1 {
@@ -647,7 +655,7 @@ func TestSaveAbortedFirst(t *testing.T) {
 	// Of a name free, no file is made.
 	free := t.TempDir()
 
-	_, err = save(free, []byte("other"), fileBase(p), nil, "", saveHooks{
+	_, err = save(free, []byte("other"), fileBase(p), nil, "", testutil.Log(t), saveHooks{
 		before: func(string) error { return errAborted },
 		write:  record.write,
 	})
@@ -689,7 +697,13 @@ func TestSaveRecordFails(t *testing.T) {
 		recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 		calls := 0
 
-		name, err := save(dir, data, fileBase(p), alternatePositions(p.Alternate), recordPath,
+		name, err := save(
+			dir,
+			data,
+			fileBase(p),
+			alternatePositions(p.Alternate),
+			recordPath,
+			testutil.Log(t),
 			saveHooks{
 				before: func(string) error { return nil },
 				write: func(r record, path string) error {
@@ -700,7 +714,8 @@ func TestSaveRecordFails(t *testing.T) {
 
 					return r.write(path)
 				},
-			})
+			},
+		)
 		if !errors.Is(err, tc.err) || tc.err == nil && err != nil || name == "" || calls != 2 {
 			t.Errorf("%s: %q, %v, %d writes", tc.name, name, err, calls)
 		}

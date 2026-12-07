@@ -137,7 +137,10 @@
       const zulu = read("E:ZULU TIME", "seconds");
       const gs = read("GROUND VELOCITY", "knots");
       const onGround = read("SIM ON GROUND", "bool") !== 0;
-      const engines = Math.max(1, read("NUMBER OF ENGINES", "number"));
+      const engines = Math.max(
+        1,
+        simCount("NUMBER OF ENGINES", MAX_ENGINES, read),
+      );
       let running = false;
       let flow = 0;
       for (let i = 1; i <= engines; i++) {

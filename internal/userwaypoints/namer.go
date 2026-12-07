@@ -91,9 +91,9 @@ func stateOf(files []file, err error) string {
 	return b.String()
 }
 
-// Local is a name for each of points, see NameOf: for one SkyDemon has
+// Local is a name for each of points, see nameOf: for one SkyDemon has
 // as a user waypoint, see isUserWaypoint, the nearest of the files' user
-// waypoints within MatchM; empty for any other. The files are read again
+// waypoints within matchM; empty for any other. The files are read again
 // first if they changed. The points named, and the user waypoints not,
 // are logged, unless the same were logged last.
 func (n *Namer) Local(points []route.Point) []route.Name {
@@ -152,19 +152,19 @@ func (n *Namer) stateLocked(files []file, err error) string {
 }
 
 // nameOf is the name of the ith point, p, by the nearest user waypoint
-// within MatchM, and what to log of it, "" for nothing; with mu held.
+// within matchM, and what to log of it, "" for nothing; with mu held.
 func (n *Namer) nameOf(i int, p *route.Point) (route.Name, string) {
 	w, metres := nearest(n.list, p.Lat, p.Lon)
 
 	switch {
 	case w < 0:
 		return route.Name{}, ""
-	case metres > MatchM:
+	case metres > matchM:
 		return route.Name{}, fmt.Sprintf("point %d (%s) is none of your user waypoints "+
-			"in SkyDemon within %d m, the nearest is %.0f m away", i+1, p.Type, MatchM, metres)
+			"in SkyDemon within %d m, the nearest is %.0f m away", i+1, p.Type, matchM, metres)
 	}
 
-	name := NameOf(&n.list[w])
+	name := nameOf(&n.list[w])
 	if name.Name == "" {
 		return name, ""
 	}

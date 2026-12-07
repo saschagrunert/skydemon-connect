@@ -81,7 +81,7 @@ func (p *Process) Exited() bool {
 // openProcess opens process pid to be watched, if accept accepts it and
 // its executable's path.
 func openProcess(pid int, accept func(h syscall.Handle, path string) bool) *Process {
-	const access = 0x00100000 | 0x1000 // SYNCHRONIZE, PROCESS_QUERY_LIMITED_INFORMATION
+	const access = synchronize | queryLimited
 
 	h, err := syscall.OpenProcess(access, false, uint32(pid)) //nolint:gosec // a PID
 	if err != nil {
@@ -141,10 +141,7 @@ func watchHandle(
 // pollExit returns once process h exited, true, or ctx is done or the
 // exit code can't be read, false.
 func pollExit(ctx context.Context, h syscall.Handle) bool {
-	const (
-		stillActive = 259 // STILL_ACTIVE
-		every       = 5 * time.Second
-	)
+	const every = 5 * time.Second
 
 	tick := time.NewTicker(every)
 	defer tick.Stop()

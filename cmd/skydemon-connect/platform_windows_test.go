@@ -299,10 +299,10 @@ func testStart(t *testing.T, others int, ran *[]string) startEnv {
 
 	return startEnv{
 		exe: filepath.Join(dir, "SkyDemonConnect.exe"),
-		alreadyRunning: func() bool {
+		alreadyRunning: func() (bool, error) {
 			others--
 
-			return others >= 0
+			return others >= 0, nil
 		},
 		elevated:     func() bool { return false },
 		quitOther:    func() bool { return false },
@@ -358,6 +358,29 @@ func TestRunWith(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A single-instance mutex the start can't tell of isn't taken for another
+// copy, which would keep this one from ever starting: it runs at once,
+// and notes why for the log.
+func TestRunWithNoMutex(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var ran []string
+
+		c := flags(t)
+		start := time.Now()
+
+		env := testStart(t, 0, &ran)
+		env.alreadyRunning = func() (bool, error) { return false, errSim }
+
+		code := runWith(c, env)
+		if code != 0 || !slices.Equal(ran, []string{"tray"}) || time.Since(start) > 0 ||
+			!errors.Is(c.noMutex, errSim) {
+			t.Errorf("code %d, ran %q after %v, %v", code, ran, time.Since(start), c.noMutex)
+		}
+	})
 }
 
 // The test's own folder is the user's.

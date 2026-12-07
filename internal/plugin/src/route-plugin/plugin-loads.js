@@ -352,15 +352,24 @@
           if (told.summary) {
             message(told.summary, !told.ok);
           }
-          told.later.then((later) => {
-            if (!later) {
-              return;
-            }
-            this.setupDone = setupDoneText(later);
-            if (later.summary && later.summary !== told.summary) {
-              message(later.summary, !later.ok);
-            }
-          });
+          told.later
+            .then((later) => {
+              if (!later) {
+                return;
+              }
+              this.setupDone = setupDoneText(later);
+              if (later.summary && later.summary !== told.summary) {
+                message(later.summary, !later.ok);
+              }
+            })
+            .catch((e) => {
+              // E.g. the MFD's message failing: logged, not left
+              // unhandled.
+              console.error(
+                "[SkyDemonConnect] cockpit set-up read again, not said: " +
+                  errorText(e),
+              );
+            });
         })
         .catch((e) => {
           console.error(

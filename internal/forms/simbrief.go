@@ -2,7 +2,7 @@ package forms
 
 import (
 	"errors"
-	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -62,20 +62,10 @@ func (p *Plan) SimBrief() (string, error) {
 		{"route", or(strings.TrimPrefix(p.PreciseRoute, "DCT "), "DCT")},
 	}
 
-	parts := make([]string, 0, len(params))
-	for _, kv := range params {
-		if kv[1] != "" {
-			// Spaces as +, which the page reads as spaces.
-			parts = append(parts, kv[0]+"="+url.QueryEscape(kv[1]))
-		}
-	}
+	// Only those the plan has: the pilot fills in the others there.
+	params = slices.DeleteFunc(params, func(kv [2]string) bool { return kv[1] == "" })
 
-	u := SimBriefURL + "?" + strings.Join(parts, "&")
-	if len(u) > maxURL {
-		return "", ErrTooLongSimBrief
-	}
-
-	return u, nil
+	return pageURL(SimBriefURL, params, ErrTooLongSimBrief)
 }
 
 // count is n if known, "" otherwise.

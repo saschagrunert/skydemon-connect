@@ -41,9 +41,7 @@ func MSFSElevated() bool {
 // executable name, is MSFS 2024, by its path, and runs elevated, see
 // MSFSElevated.
 func msfs2024Elevated(pid uint32, name string) bool {
-	const access = 0x1000 // PROCESS_QUERY_LIMITED_INFORMATION
-
-	h, err := syscall.OpenProcess(access, false, pid)
+	h, err := syscall.OpenProcess(queryLimited, false, pid)
 	if err != nil {
 		return errors.Is(err, syscall.ERROR_ACCESS_DENIED) && isMSFS2024(name)
 	}

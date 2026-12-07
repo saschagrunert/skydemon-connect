@@ -475,6 +475,11 @@ func startWatched(
 		l.Printf("startup: waited %v for another copy to end", c.waited.Round(time.Millisecond))
 	}
 
+	if c.noMutex != nil {
+		l.Printf("startup: running without the single-instance mutex, so another copy may run "+
+			"too: %v", c.noMutex)
+	}
+
 	for _, n := range c.notes {
 		l.Printf("settings: %s", n)
 	}

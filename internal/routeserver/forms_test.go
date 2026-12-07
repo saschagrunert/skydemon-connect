@@ -875,11 +875,11 @@ func TestVATSIMSimCodes(t *testing.T) {
 	store := simfixes.NewStore("", l)
 	// On the reporting points of the route's third and fourth points, and
 	// on its radio aid.
-	store.Set(simfixes.Waypoint, []simfixes.Fix{
+	store.SetFor(store.Session(), simfixes.Waypoint, []simfixes.Fix{
 		fix(simfixes.Waypoint, "TESTA", 50+33/60.0+38/3600.0, 7+10/60.0+29/3600.0),
 		fix(simfixes.Waypoint, "TS12A", 50+36/60.0+30/3600.0, 6+45/60.0+9.2/3600.0),
 	})
-	store.Set(simfixes.VOR, []simfixes.Fix{
+	store.SetFor(store.Session(), simfixes.VOR, []simfixes.Fix{
 		fix(simfixes.VOR, "TSU", 50+49/60.0+21.6/3600.0, 6+38/60.0+11.5/3600.0),
 	})
 

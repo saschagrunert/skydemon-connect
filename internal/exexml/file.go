@@ -24,37 +24,62 @@ func inFile(path string, err error) error {
 	return fmt.Errorf("%s: %w", path, err)
 }
 
-func update(path string, enable bool, target exe, commandLine string) error {
-	// A symlinked exe.xml stays a symlink: the file it points to is
-	// edited.
+// xmlFile is an exe.xml as readXML reads it: path, the file the path
+// given names, its symlinks followed, see resolve; orig, its bytes, and
+// exists, whether it is there, see readRaw; doc and enc, its text and how
+// it is stored, see decodeFile.
+type xmlFile struct {
+	path, doc string
+	orig      []byte
+	exists    bool
+	enc       encoding
+}
+
+// readXML reads and decodes the exe.xml at path, see xmlFile: a symlinked
+// one is read, and so edited, where it points to, and stays a symlink.
+func readXML(path string) (xmlFile, error) {
 	path, err := resolve(path)
 	if err != nil {
-		return err
+		return xmlFile{}, err
 	}
 
 	orig, exists, err := readRaw(path)
 	if err != nil {
+		return xmlFile{}, err
+	}
+
+	doc, enc, err := decodeFile(orig)
+	if err != nil {
+		return xmlFile{}, err
+	}
+
+	return xmlFile{path: path, doc: doc, orig: orig, exists: exists, enc: enc}, nil
+}
+
+func update(path string, enable bool, target exe, commandLine string) error {
+	f, err := readXML(path)
+	if err != nil {
 		return err
 	}
 
-	b, existed, err := change(orig, enable, target, commandLine)
+	b, existed, err := change(f.orig, enable, target, commandLine)
 	if err != nil || b == nil {
 		return err
 	}
 
 	// Also a blank file that is there can't be replaced when read-only.
-	if exists && readOnly(path) {
+	if f.exists && readOnly(f.path) {
 		return errReadOnly
 	}
 
 	// A file that wasn't there, or is blank, is backed up as one without
 	// entries.
-	before := orig
+	before := f.orig
 	if !existed {
 		before = []byte(skeleton)
 	}
 
-	return save(path, orig, exists, before, b)
+	return save(f.path, f.orig, f.exists, before, b)
 }
 
 // settable returns the text of the file at path, as update reads it, the
@@ -65,36 +90,26 @@ func update(path string, enable bool, target exe, commandLine string) error {
 // an older version wrote with character references, which matches the
 // path itself, reads as ours, so that unticking removes it.
 func settable(path string, target exe, commandLine string) (string, string, bool) {
-	path, err := resolve(path)
-	if err != nil {
-		return "", "", false
-	}
-
-	orig, exists, err := readRaw(path)
-	if err != nil {
-		return "", "", false
-	}
-
-	doc, enc, err := decodeFile(orig)
+	f, err := readXML(path)
 	if err != nil {
 		return "", "", false
 	}
 
 	// Without a name the file holds, what counts is whether the entry
 	// could be removed.
-	exePath, err := target.in(enc)
+	exePath, err := target.in(f.enc)
 
 	enable := err == nil
 	if !enable {
 		exePath = target.path
 	}
 
-	b, _, err := change(orig, enable, target, commandLine)
-	if err != nil || b != nil && exists && readOnly(path) {
+	b, _, err := change(f.orig, enable, target, commandLine)
+	if err != nil || b != nil && f.exists && readOnly(f.path) {
 		return "", "", false
 	}
 
-	return doc, exePath, true
+	return f.doc, exePath, true
 }
 
 // change returns the file orig with our entry for target added or

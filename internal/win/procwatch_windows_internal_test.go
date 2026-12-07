@@ -47,9 +47,7 @@ func TestWatchProcess(t *testing.T) {
 	}
 
 	// The child started after us, so it isn't taken for our parent.
-	const queryLimitedInformation = 0x1000 // PROCESS_QUERY_LIMITED_INFORMATION
-
-	h, err := syscall.OpenProcess(queryLimitedInformation, false, uint32(cmd.Process.Pid))
+	h, err := syscall.OpenProcess(queryLimited, false, uint32(cmd.Process.Pid))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +140,7 @@ func TestPollExit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const access = 0x00100000 | 0x1000 // SYNCHRONIZE, PROCESS_QUERY_LIMITED_INFORMATION
+	const access = synchronize | queryLimited
 
 	h, err := syscall.OpenProcess(access, false, uint32(cmd.Process.Pid))
 	if err != nil {

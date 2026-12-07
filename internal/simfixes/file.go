@@ -17,18 +17,15 @@ const (
 	magic = "SDCFIX1\n"
 	// record is a fix's length in the file.
 	record = 4 + 4 + MaxIdent + regionLen
-	// MaxFixes bounds the fixes of a kind read and kept, and so the
+	// maxFixes bounds the fixes of a kind read and kept, and so the
 	// memory they take: far more than the whole world's waypoints.
-	MaxFixes = 4 << 20
+	maxFixes = 4 << 20
 )
 
 var (
 	errNotFixes = errors.New("not a file of the sim's fixes")
 	errNoFixes  = errors.New("no fixes in the file")
 )
-
-// Write writes fixes to w, compressed, MaxFixes at most.
-func Write(w io.Writer, fixes []Fix) error { return write(w, fixes, MaxFixes) }
 
 // write writes fixes to w, compressed, limit at most.
 func write(w io.Writer, fixes []Fix, limit int) error {
@@ -60,7 +57,7 @@ func write(w io.Writer, fixes []Fix, limit int) error {
 	return nil
 }
 
-// read reads what Write wrote, of kind, limit fixes at most. A record
+// read reads what write wrote, of kind, limit fixes at most. A record
 // that isn't a fix, as the file may be damaged, is skipped; a file
 // without any is an error, as is one cut short.
 func read(r io.Reader, kind Kind, limit int) ([]Fix, error) {

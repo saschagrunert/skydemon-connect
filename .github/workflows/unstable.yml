@@ -137,7 +137,9 @@ jobs:
       # One zip, named by git describe --long of the commit, whose SHA-256
       # SHA256SUMS gives on its one line, and which holds the exe. The
       # SHA-256 of both go to the outputs, which the jobs after check the
-      # artifacts against: any job of this run could replace those.
+      # artifacts against: any job of this run could replace those. Its
+      # version is one release.yml and signsums take too, as a test of
+      # internal/update checks: not only once sign fails on it.
       - id: check
         if: steps.run.outputs.publish == 'true'
         env:
@@ -151,14 +153,14 @@ jobs:
             exit 1
           fi
           mapfile -t lines < "${sums[0]}"
-          re='^([0-9a-f]{64})  SkyDemonConnect-(v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?-[0-9]+-g([0-9a-f]{7,40}))\.zip$'
+          re='^([0-9a-f]{64})  SkyDemonConnect-(v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?-[0-9]+-g([0-9a-f]{7,40}))\.zip$'
           if [[ ${#lines[@]} != 1 || ! "${lines[0]}" =~ $re ]]; then
             echo "::error::SHA256SUMS isn't one line for one zip of a build after a v* tag: ${lines[*]}"
             exit 1
           fi
           sum=${BASH_REMATCH[1]}
           version=${BASH_REMATCH[2]}
-          abbrev=${BASH_REMATCH[4]}
+          abbrev=${BASH_REMATCH[5]}
           if [[ "$SHA" != "$abbrev"* ]]; then
             echo "::error::the zip is of $version, not of $SHA"
             exit 1

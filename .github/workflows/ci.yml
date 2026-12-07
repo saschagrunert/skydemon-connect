@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
   # The release workflow runs all of this before publishing, also in its
   # dry run, but for the third-party tools that fetch code as they run
-  # (Codecov's uploader, typos, zizmor's image): any job of a run can
+  # (Codecov's uploader, typos, zizmor's wheel): any job of a run can
   # replace the run's artifacts, and those are what release.yml ships. It
   # builds and bundles the exe itself.
   workflow_call:
@@ -476,7 +476,11 @@ jobs:
           annotations: true
           # Pinned too: a new release's audits mustn't fail unrelated
           # changes. Bump it by hand with the action: Dependabot bumps
-          # the action only. make zizmor runs this version too.
+          # the action only. The action installs it from a wheel that
+          # its lock, of the commit pinned, pins by the wheels' hashes,
+          # so a version is all it takes. make zizmor runs this version
+          # too, in its image pinned by digest in
+          # tools/zizmor/Containerfile: bump that with it.
           version: 1.33.1
 
   # The versions pinned by hand, which Dependabot doesn't bump: the

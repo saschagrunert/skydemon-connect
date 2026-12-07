@@ -399,19 +399,27 @@
               told.route.id,
             );
           }
-          told.later.then((later) => {
-            if (
-              later &&
-              this.flight === flight &&
-              this.setupShownFor === later.route.id
-            ) {
-              this.showSetup(
-                setupText(later.parts, later.failed, at),
-                later.lines,
-                later.route.id,
+          told.later
+            .then((later) => {
+              if (
+                later &&
+                this.flight === flight &&
+                this.setupShownFor === later.route.id
+              ) {
+                this.showSetup(
+                  setupText(later.parts, later.failed, at),
+                  later.lines,
+                  later.route.id,
+                );
+              }
+            })
+            .catch((e) => {
+              // A fault of the page's: logged, not left unhandled.
+              console.error(
+                "[SkyDemonConnect] cockpit set-up read again, not shown: " +
+                  errorText(e),
               );
-            }
-          });
+            });
         })
         .catch((e) => {
           console.error(

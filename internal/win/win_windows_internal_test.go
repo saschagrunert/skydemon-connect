@@ -16,9 +16,15 @@ import (
 )
 
 // alreadyRunning is AlreadyRunning of the mutex named mutex, which it
-// keeps open, if it made it, until the process ends.
-func alreadyRunning(mutex string) bool {
-	_, running := createInstance(mutex)
+// keeps open, if it made it, until the process ends; it fails t if it
+// can't tell.
+func alreadyRunning(t *testing.T, mutex string) bool {
+	t.Helper()
+
+	_, running, err := createInstance(mutex)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	return running
 }
@@ -44,12 +50,34 @@ func TestAlreadyRunning(t *testing.T) {
 
 	name := fmt.Sprintf(`Local\SkyDemonConnectTest%d`, os.Getpid())
 
-	if alreadyRunning(name) {
+	if alreadyRunning(t, name) {
 		t.Fatal("first call: already running")
 	}
 
-	if !alreadyRunning(name) {
+	if !alreadyRunning(t, name) {
 		t.Error("second call: not running")
+	}
+}
+
+// A mutex whose name an object of another kind has can't tell whether
+// another instance runs: not taken for none running, which would let a
+// second copy run without the mutex.
+func TestAlreadyRunningCantTell(t *testing.T) {
+	t.Parallel()
+
+	name := fmt.Sprintf(`Local\SkyDemonConnectTestEvent%d`, os.Getpid())
+
+	event, _, err := kernel32.NewProc("CreateEventW").Call(0, 1, 0,
+		uintptr(unsafe.Pointer(UTF16Ptr(name))))
+	if event == 0 {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = syscall.CloseHandle(syscall.Handle(event)) }()
+
+	h, running, err := createInstance(name)
+	if h != 0 || running || !errors.Is(err, ErrNoInstance) {
+		t.Errorf("handle %d, running %v, %v", h, running, err)
 	}
 }
 
@@ -66,13 +94,13 @@ func TestAlreadyRunningLetsGo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !alreadyRunning(name) {
+	if !alreadyRunning(t, name) {
 		t.Fatal("not running while held")
 	}
 
 	_ = syscall.CloseHandle(syscall.Handle(other))
 
-	if alreadyRunning(name) {
+	if alreadyRunning(t, name) {
 		t.Error("still running once the holder let go")
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"path/filepath"
 
@@ -10,6 +11,10 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
+
+// errOtherCopy is the single-instance mutex, which another copy took
+// meanwhile, see retakeInstance.
+var errOtherCopy = errors.New("another copy started meanwhile")
 
 // logDirsOf is logDirs with app, the app's own folder, exposed, whether
 // a copy run as administrator is in a folder others may change, and
@@ -51,12 +56,12 @@ type trayEnv struct {
 	elevated func() (bool, error)
 	// givesWay is givesWay, recover recoverAtStart; start and release
 	// are handOver's, and retake takes the single-instance mutex again
-	// when that failed, see retakeInstance.
+	// when that failed, nil if it could, see retakeInstance.
 	givesWay func(exe string) (*update.Journal, bool)
 	recover  func(exe string, l *log.Logger) (string, atStart)
 	start    func(exe string, args []string) (update.Child, error)
 	release  func()
-	retake   func() bool
+	retake   func() error
 	// sim and routes run the feed's input, tray the tray until it quits.
 	sim    simFunc
 	routes routesFunc
@@ -211,8 +216,9 @@ func (tlog *trayLog) again() (*log.Logger, func()) {
 // that the old version moves it aside as usual; and reports whether this
 // copy is to end. If the old version didn't start, this copy takes the
 // single-instance mutex again, and goes on, its log opened again saying
-// why; unless another copy started meanwhile, which then runs instead:
-// a log of this process's own says so, as the log is that copy's now.
+// why; unless another copy started meanwhile, which then runs instead,
+// or it can't tell, as a copy may run: a log of this process's own says
+// so, as the log may be that copy's now.
 func (tlog *trayLog) handBack(exe string, args []string, env trayEnv) bool {
 	err := handOver(exe, args, env.start, func() {
 		tlog.file.Close()
@@ -222,9 +228,10 @@ func (tlog *trayLog) handBack(exe string, args []string, env trayEnv) bool {
 		return true
 	}
 
-	if !env.retake() {
+	held := env.retake()
+	if held != nil {
 		logfile.Ownf(env.logDirs, "SkyDemonConnect %s: the old version didn't start (%v), and "+
-			"another copy started meanwhile; this copy ends for it", version, err)
+			"%v; this copy ends", version, err, held)
 
 		return true
 	}

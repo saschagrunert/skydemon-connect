@@ -425,13 +425,13 @@ func (p *Places) each(lat, lon, maxM float64, fn func(i uint32, m float64)) {
 }
 
 const (
-	// SeatSlackM is how much farther than the nearest place a capital or
+	// seatSlackM is how much farther than the nearest place a capital or
 	// the like may be to be the town: see Best.
-	SeatSlackM = 150
-	// CoincideM is how near to a seat a place is taken as at the seat:
+	seatSlackM = 150
+	// coincideM is how near to a seat a place is taken as at the seat:
 	// GeoNames often has a municipality's seat at the very position of
 	// one of its hamlets; others are more than 70 m apart.
-	CoincideM = 50
+	coincideM = 50
 )
 
 // Best is the one of near, places within reach of a town's position,
@@ -439,12 +439,12 @@ const (
 // those as near the first by kind, see nearestOf, except that a place
 // that isn't a seat gives way to the nearest seat
 //
-//   - at the place, less than CoincideM from it, e.g. where GeoNames has
+//   - at the place, less than coincideM from it, e.g. where GeoNames has
 //     a hamlet at a municipality's seat;
-//   - of KindSeat, e.g. a capital, at most SeatSlackM farther, or
+//   - of KindSeat, e.g. a capital, at most seatSlackM farther, or
 //     anywhere in near where the place is a section of one (PPLX), e.g. a
 //     city's old town or district;
-//   - of KindLocalSeat at most SeatSlackM farther where the place is a
+//   - of KindLocalSeat at most seatSlackM farther where the place is a
 //     section: farther, the section may be a village of its own.
 //
 // A seat never gives way: GeoNames may have a municipality's seat apart
@@ -473,9 +473,9 @@ func seatFor(near []Near, nearest Near) int {
 	section := nearest.Kind == KindSection
 
 	return nearestOf(near, func(n Near) bool {
-		slack := n.M <= nearest.M+SeatSlackM
+		slack := n.M <= nearest.M+seatSlackM
 
-		return n.Kind.IsSeat() && (apartM(n, nearest) < CoincideM ||
+		return n.Kind.IsSeat() && (apartM(n, nearest) < coincideM ||
 			n.Kind == KindSeat && (slack || section) || section && slack)
 	})
 }

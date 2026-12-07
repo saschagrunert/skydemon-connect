@@ -190,7 +190,7 @@ func testUpdate(
 	a := newAppUpdate(c, filepath.Join(dir, "SkyDemonConnect.exe"),
 		newLiveSettings(c, t.TempDir(), l), func() bool { return false }, l)
 	a.self = "v1.0.0"
-	a.start, a.release, a.retake = s.start, func() {}, func() bool { return true }
+	a.start, a.release, a.retake = s.start, func() {}, func() error { return nil }
 	a.running = func() bool { return false }
 	pub, _ := testKey().Public().(ed25519.PublicKey)
 	a.keys = &update.Keys{Stable: pub}
@@ -383,9 +383,11 @@ func TestInstallSwapFails(t *testing.T) {
 	})
 }
 
-// A staged file changed since it was extracted stops the install before
-// anything is swapped: the version isn't held back, but the next start
-// extracts it anew, and a copy started by hand starts again.
+// A staged file changed since it was extracted, e.g. as a virus scanner
+// took it, stops the install before anything is swapped: the version is
+// held back as one whose files couldn't be swapped in, rather than
+// extracted and tried again by each start, and a copy started by hand
+// starts again.
 func TestInstallStagedChanged(t *testing.T) {
 	t.Parallel()
 
@@ -397,11 +399,11 @@ func TestInstallStagedChanged(t *testing.T) {
 
 	a.install(staged, true, logs(a, nil))
 
-	_, err := update.ReadJournal(dir)
+	j, err := update.ReadJournal(dir)
 	if testutil.ReadFile(t, dir, "SimConnect.dll") != "old dll" || len(s.args) != 1 ||
-		!errors.Is(err, fs.ErrNotExist) ||
+		err != nil || j.State != update.Failed || !j.Retry || skipped(a) != "v1.1.0" ||
 		!strings.Contains(out.String(), "v1.1.0 not installed, as its files changed") {
-		t.Errorf("started %q, journal %v\n%s", s.args, err, out)
+		t.Errorf("started %q, journal %+v %v\n%s", s.args, j, err, out)
 	}
 }
 
@@ -1604,26 +1606,29 @@ func (c *confirmingKill) Kill() error {
 
 // A copy started while the old one waited for the new holds the
 // single-instance mutex: it settles the update at its start, and the old
-// copy neither undoes it nor starts again.
+// copy neither undoes it nor starts again. Neither does one that can't
+// tell whether another copy runs, which leaves it to the next start.
 func TestInstallNoRetake(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		dir, staged := oldApp(t)
-		s := &starts{dir: dir, act: func(_ string, _ []string, c *fakeChild) { close(c.done) }}
-		a, out := testUpdate(t, dir, s)
+	for _, held := range []error{errOtherCopy, errSim} {
+		synctest.Test(t, func(t *testing.T) {
+			dir, staged := oldApp(t)
+			s := &starts{dir: dir, act: func(_ string, _ []string, c *fakeChild) { close(c.done) }}
+			a, out := testUpdate(t, dir, s)
 
-		a.retake = func() bool { return false }
+			a.retake = func() error { return held }
 
-		a.install(staged, true, logs(a, nil))
+			a.install(staged, true, logs(a, nil))
 
-		j, err := update.ReadJournal(dir)
-		if err != nil || j.State != update.Pending || len(s.args) != 1 ||
-			testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "new exe" ||
-			!strings.Contains(out.String(), "another copy started meanwhile") {
-			t.Errorf("journal %+v %v, started %q\n%s", j, err, s.args, out)
-		}
-	})
+			j, err := update.ReadJournal(dir)
+			if err != nil || j.State != update.Pending || len(s.args) != 1 ||
+				testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "new exe" ||
+				!strings.Contains(out.String(), "not undone here, as "+held.Error()) {
+				t.Errorf("%v: journal %+v %v, started %q\n%s", held, j, err, s.args, out)
+			}
+		})
+	}
 }
 
 // The old copy takes the single-instance mutex again before it undoes
@@ -1644,10 +1649,10 @@ func TestUndoHoldsMutex(t *testing.T) {
 		a, _ := testUpdate(t, dir, s)
 
 		a.release = func() { order = append(order, "release") }
-		a.retake = func() bool {
+		a.retake = func() error {
 			order = append(order, "retake")
 
-			return true
+			return nil
 		}
 
 		a.install(staged, true, logs(a, nil))

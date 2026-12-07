@@ -5285,6 +5285,28 @@ test("cockpit set-up: a value set again that stays says so, the MFD's line not s
   assert.deepEqual(g.scope.logged.error, []);
 });
 
+test("cockpit set-up: one read again that can't be said is logged, not left unhandled", async () => {
+  const g = await withCockpit();
+  const told = {
+    summary: "Cockpit set: HDG 093",
+    lines: [],
+    ok: true,
+    route: NAV_ROUTE,
+    parts: [],
+    failed: [],
+    // Without its lines, setupDoneText fails.
+    later: Promise.resolve({ summary: "Cockpit set: HDG 093" }),
+  };
+  await g.p.saySetup(Promise.resolve(told));
+  await settle();
+  assert.ok(
+    g.scope.logged.error.some((e) =>
+      e.startsWith("[SkyDemonConnect] cockpit set-up read again, not said: "),
+    ),
+    g.scope.logged.error.join("\n"),
+  );
+});
+
 test("cockpit set-up: the fuel and payload it compares with stay through a power cycle after it ran", async () => {
   const k = powerClock();
   const g = await withCockpit(

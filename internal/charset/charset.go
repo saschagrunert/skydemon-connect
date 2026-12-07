@@ -113,10 +113,10 @@ func passThrough(label string) bool {
 // errUnknown is an encoding other than these two.
 var errUnknown = errors.New("only UTF-8, Windows-1252 and ISO-8859-1 are read")
 
-// XMLReader is an encoding/xml Decoder's CharsetReader for these two: it
+// xmlReader is an encoding/xml Decoder's CharsetReader for these two: it
 // reads all of input, which the caller bounds, as UTF-8. Input declared as
 // UTF-8 in another spelling, e.g. "utf8", or as ASCII, is passed through.
-func XMLReader(label string, input io.Reader) (io.Reader, error) {
+func xmlReader(label string, input io.Reader) (io.Reader, error) {
 	var decode func([]byte) string
 
 	switch {
@@ -139,11 +139,11 @@ func XMLReader(label string, input io.Reader) (io.Reader, error) {
 }
 
 // DecodeXML decodes the XML document b into v, also one declared in
-// Windows-1252 or ISO-8859-1, see XMLReader. One that isn't UTF-8 but
-// doesn't say it is in another encoding, saying UTF-8 or nothing, e.g.
-// edited by hand or saved by an older program, is read as Windows-1252,
-// rather than not at all. v is set only once b decoded, to what it holds
-// alone: a try that failed may have filled a T in part.
+// Windows-1252 or ISO-8859-1, see xmlReader. One that isn't UTF-8 but
+// doesn't say it is in another encoding, saying UTF-8, ASCII or nothing,
+// e.g. edited by hand or saved by an older program, is read as
+// Windows-1252, rather than not at all. v is set only once b decoded, to
+// what it holds alone: a try that failed may have filled a T in part.
 func DecodeXML[T any](b []byte, v *T) error {
 	var doc T
 
@@ -163,15 +163,16 @@ func DecodeXML[T any](b []byte, v *T) error {
 }
 
 // decodeXML decodes b into v, as DecodeXML does at first, and reports
-// whether b said it is in another encoding than UTF-8.
+// whether b said it is in another encoding than UTF-8 or ASCII, which are
+// read as UTF-8, see passThrough.
 func decodeXML(b []byte, v any) (bool, error) {
 	converted := false
 
 	dec := xml.NewDecoder(bytes.NewReader(b))
 	dec.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
-		converted = !IsUTF8(label)
+		converted = !passThrough(label)
 
-		return XMLReader(label, input)
+		return xmlReader(label, input)
 	}
 
 	err := dec.Decode(v)

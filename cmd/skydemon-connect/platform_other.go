@@ -49,7 +49,7 @@ func addrInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 func releaseInstance() {}
 
 // retakeInstance has none to take again either: it always can.
-func retakeInstance() bool { return true }
+func retakeInstance() error { return nil }
 
 // selfOwner is this process, for an update's journal: outside Windows,
 // where nothing is installed, without its start.

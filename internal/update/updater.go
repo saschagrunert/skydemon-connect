@@ -441,7 +441,7 @@ func (u *Updater) pick(
 
 	for _, rel := range rels {
 		if rel.Version.Compare(u.current) <= 0 {
-			return &Candidate{Version: rel.Version, Tag: rel.Tag, Sig: rel.Sig}, nil, nil
+			return &Candidate{Version: rel.Version}, nil, nil
 		}
 
 		var (

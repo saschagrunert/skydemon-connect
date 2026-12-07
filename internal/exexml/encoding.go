@@ -115,7 +115,8 @@ func (e encoding) encode(doc string) ([]byte, error) {
 	return []byte(doc), nil
 }
 
-// decodeFile decodes a file's bytes, as read describes.
+// decodeFile decodes a file's bytes, as readRaw returns them, see decode:
+// a missing or blank file is "", to be written in cp1252.
 func decodeFile(b []byte) (string, encoding, error) {
 	doc, enc, err := decode(b)
 	if err != nil {

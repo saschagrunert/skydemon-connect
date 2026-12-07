@@ -53,7 +53,7 @@ func (c *Cache) Get(country string) (*places.Places, time.Time, bool) {
 	}
 
 	p, err := c.load(path)
-	if err != nil || p.Source != SourcePrefix+country {
+	if err != nil || p.Source != sourcePrefix+country {
 		return nil, time.Time{}, false
 	}
 

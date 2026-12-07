@@ -283,7 +283,8 @@ version before that the update before noted in its journal and the new
 zip lacks; it keeps the old ones until the new version runs, and puts
 them back if it doesn't. Right before the swap, each file extracted is
 read again and must still have the SHA-256 it was extracted with, of the
-zip checked; otherwise nothing is swapped. The staging folder next to
+zip checked; otherwise nothing is swapped, and that version waits as one
+whose files couldn't be swapped in. The staging folder next to
 the exe is held open while files are extracted into it, moved out of it
 or deleted in it, so that it can't be swapped for a link, such as a
 junction, meanwhile; one that is a link is removed, the link only. No

@@ -12,7 +12,7 @@ import (
 const (
 	UTF8BOM    = "\xEF\xBB\xBF"
 	UTF16LEBOM = "\xFF\xFE"
-	UTF16BEBOM = "\xFE\xFF"
+	utf16BEBOM = "\xFE\xFF"
 )
 
 // utf16Unit is the bytes of a UTF-16 code unit.
@@ -22,7 +22,7 @@ const utf16Unit = 2
 // or without one but with a NUL, which no text of UTF-8 or Windows-1252
 // holds.
 func IsUTF16(b []byte) bool {
-	return bytes.HasPrefix(b, []byte(UTF16LEBOM)) || bytes.HasPrefix(b, []byte(UTF16BEBOM)) ||
+	return bytes.HasPrefix(b, []byte(UTF16LEBOM)) || bytes.HasPrefix(b, []byte(utf16BEBOM)) ||
 		bytes.IndexByte(b, 0) >= 0
 }
 
@@ -36,8 +36,8 @@ func DecodeText(b []byte) string {
 		b = b[len(UTF8BOM):]
 	case bytes.HasPrefix(b, []byte(UTF16LEBOM)):
 		return utf16Text(b[len(UTF16LEBOM):], binary.LittleEndian)
-	case bytes.HasPrefix(b, []byte(UTF16BEBOM)):
-		return utf16Text(b[len(UTF16BEBOM):], binary.BigEndian)
+	case bytes.HasPrefix(b, []byte(utf16BEBOM)):
+		return utf16Text(b[len(utf16BEBOM):], binary.BigEndian)
 	case IsUTF16(b):
 		return utf16Text(b, utf16Order(b))
 	}

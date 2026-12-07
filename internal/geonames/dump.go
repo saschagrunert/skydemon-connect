@@ -40,8 +40,8 @@ const (
 	maxLon     = 180
 	// populated is the feature class of populated places.
 	populated = "P"
-	// SourcePrefix starts a dump's source, e.g. "GeoNames AT".
-	SourcePrefix = "GeoNames "
+	// sourcePrefix starts a dump's source, e.g. "GeoNames AT".
+	sourcePrefix = "GeoNames "
 	// maxText bounds a dump's text, unzipped: far more than the USA's,
 	// the largest country's, of a few hundred MB.
 	maxText = 2 << 30
@@ -102,7 +102,7 @@ func ReadZip(path, name string) (Dump, error) {
 		}
 
 		return Dump{
-			Source: SourcePrefix + name, Date: f.Modified.UTC().Format(time.DateOnly), SHA256: sum,
+			Source: sourcePrefix + name, Date: f.Modified.UTC().Format(time.DateOnly), SHA256: sum,
 			Places: list, Skipped: skipped,
 		}, nil
 	}

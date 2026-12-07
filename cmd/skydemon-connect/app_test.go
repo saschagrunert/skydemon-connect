@@ -61,7 +61,8 @@ func TestOpenOutputsNamesOnly(t *testing.T) {
 }
 
 // What prepare couldn't do is logged as the feed starts, how long the
-// start waited for another copy, and that it asked that one to quit.
+// start waited for another copy, that it asked that one to quit, and why
+// it runs without the single-instance mutex.
 func TestStartWatchedLogsPrepared(t *testing.T) {
 	t.Parallel()
 
@@ -71,6 +72,7 @@ func TestStartWatchedLogsPrepared(t *testing.T) {
 		c.prepared = errSim
 		c.waited = 3250 * time.Millisecond
 		c.askedOther = true
+		c.noMutex = errSim
 
 		r, err := startWatched(t.Context(), c, idleSim, nil, l)
 		if err != nil {
@@ -81,7 +83,9 @@ func TestStartWatchedLogsPrepared(t *testing.T) {
 
 		if !strings.Contains(out.String(), "startup: no sim\n") ||
 			!strings.Contains(out.String(), "startup: waited 3.25s for another copy to end\n") ||
-			!strings.Contains(out.String(), "startup: asked the copy running to quit: ") {
+			!strings.Contains(out.String(), "startup: asked the copy running to quit: ") ||
+			!strings.Contains(out.String(), "startup: running without the single-instance "+
+				"mutex, so another copy may run too: no sim\n") {
 			t.Errorf("log %q", out.String())
 		}
 	})

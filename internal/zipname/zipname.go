@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
 // Valid reports whether name, of a zip's entry, with forward slashes, is
@@ -36,30 +38,12 @@ func windowsName(name string) bool {
 		}
 
 		base, _, _ := strings.Cut(elem, ".")
-		if reserved(strings.TrimRight(base, " ")) {
+		if fileio.Reserved(strings.TrimRight(base, " ")) {
 			return false
 		}
 	}
 
 	return true
-}
-
-// reserved reports whether base, a name without its extension, is a
-// device's on Windows, in any case: COM and LPT go with 1 to 9, and with
-// the superscript digits 1 to 3, which Windows takes for them too.
-func reserved(base string) bool {
-	switch base = strings.ToUpper(base); base {
-	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
-		return true
-	}
-
-	n, ok := strings.CutPrefix(base, "COM")
-	if !ok {
-		n, ok = strings.CutPrefix(base, "LPT")
-	}
-
-	return ok && ((len(n) == 1 && n[0] >= '1' && n[0] <= '9') ||
-		n == "¹" || n == "²" || n == "³")
 }
 
 // Taken holds the names in a zip, and their folders', in lower case:

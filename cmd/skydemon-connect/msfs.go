@@ -5,10 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/pln"
+	"github.com/saschagrunert/skydemon-connect/internal/update"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
@@ -122,14 +122,5 @@ func waypointsText(wps []pln.Waypoint) string {
 		}
 	}
 
-	return "airports " + listText(airports) + ", user waypoints " + listText(users)
-}
-
-// listText is ids joined, "none" for none.
-func listText(ids []string) string {
-	if len(ids) == 0 {
-		return "none"
-	}
-
-	return strings.Join(ids, " ")
+	return "airports " + update.ListText(airports) + ", user waypoints " + update.ListText(users)
 }

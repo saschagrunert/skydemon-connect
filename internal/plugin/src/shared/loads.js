@@ -685,7 +685,7 @@
    * route's loads but its fuel.
    */
   function stationPlan(payloads) {
-    const stations = SimVar.GetSimVarValue("PAYLOAD STATION COUNT", "number");
+    const stations = simCount("PAYLOAD STATION COUNT", MAX_STATIONS);
     const sim = [];
     for (let i = 1; i <= stations; i++) {
       const raw = simString("PAYLOAD STATION NAME:" + i);

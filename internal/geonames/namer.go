@@ -20,10 +20,10 @@ import (
 )
 
 const (
-	// TownM is how far GeoNames' place may be from SkyDemon's town: a
+	// townM is how far GeoNames' place may be from SkyDemon's town: a
 	// town's centre, which SkyDemon and GeoNames may put a few hundred
 	// metres apart, but less than the next village.
-	TownM = 1000
+	townM = 1000
 	// borderM bounds how much farther than the nearest place one of
 	// another country is, less, for a town to be taken as in both, as near
 	// a border: about as near, not merely the next country over.
@@ -399,9 +399,9 @@ func (n *Namer) read(country string) {
 }
 
 // town is the foundTown at lat, lon, see places.Best, of the places within
-// TownM: of a country's places where they are read, else the bundled.
+// townM: of a country's places where they are read, else the bundled.
 func (n *Namer) town(lists map[string]list, lat, lon float64) foundTown {
-	near := n.bundled.Within(lat, lon, TownM, func(country string) bool {
+	near := n.bundled.Within(lat, lon, townM, func(country string) bool {
 		_, read := lists[country]
 
 		return !read
@@ -411,7 +411,7 @@ func (n *Namer) town(lists map[string]list, lat, lon float64) foundTown {
 
 	for _, country := range slices.Sorted(maps.Keys(lists)) {
 		p := lists[country].places
-		more := p.Within(lat, lon, TownM, nil)
+		more := p.Within(lat, lon, townM, nil)
 		near = append(near, more...)
 		from = append(from, slices.Repeat([]string{p.Source}, len(more))...)
 	}

@@ -15,9 +15,7 @@ var errEnded = errors.New("ended")
 // as GetProcessTimes tells, which tells it from a later one of the same
 // PID; an error once it ended, or if it can't be opened.
 func ProcessStarted(pid int) (int64, error) {
-	const access = 0x1000 // PROCESS_QUERY_LIMITED_INFORMATION
-
-	h, err := syscall.OpenProcess(access, false, uint32(pid)) //nolint:gosec // a PID
+	h, err := syscall.OpenProcess(queryLimited, false, uint32(pid)) //nolint:gosec // a PID
 	if err != nil {
 		return 0, fmt.Errorf("open process %d: %w", pid, err)
 	}
@@ -39,8 +37,6 @@ func SelfStarted() (int64, error) {
 
 // handleStarted is when the process of h, pid, started, while it runs.
 func handleStarted(h syscall.Handle, pid int) (int64, error) {
-	const stillActive = 259 // STILL_ACTIVE
-
 	var code uint32
 
 	err := syscall.GetExitCodeProcess(h, &code)

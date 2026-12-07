@@ -94,9 +94,7 @@ func userSID() (string, error) {
 // processUserSID is the SID of the user process pid runs as, as a
 // string.
 func processUserSID(pid uint32) (string, error) {
-	const access = 0x1000 // PROCESS_QUERY_LIMITED_INFORMATION
-
-	h, err := syscall.OpenProcess(access, false, pid)
+	h, err := syscall.OpenProcess(queryLimited, false, pid)
 	if err != nil {
 		return "", fmt.Errorf("open process %d: %w", pid, err)
 	}

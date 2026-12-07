@@ -108,8 +108,10 @@ type runState struct {
 	prepared error
 	waited   time.Duration
 	// askedOther is whether the start asked another copy to quit, see
-	// takeOver, logged as the feed starts too.
+	// takeOver, and noMutex why it couldn't take the single-instance
+	// mutex, nil if it could: logged as the feed starts too.
 	askedOther bool
+	noMutex    error
 	// msfs is MSFS with -auto, opened before the wait for another copy,
 	// so that MSFS closing meanwhile still ends this one; nil opens it as
 	// the feed starts.
