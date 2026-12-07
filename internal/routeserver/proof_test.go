@@ -16,10 +16,18 @@ const (
 	nonce = "00112233445566778899aabbccddeeff"
 )
 
+// setupQuery is a set-up's text, "Cockpit set-up waits for the avionics'
+// power (off!) * Zürich ✈ 𝄞", as the plugins send it, whose test has the
+// same: each character but RFC 3986's unreserved ones percent-encoded,
+// also the apostrophe, which the sim's browser engine would otherwise
+// encode itself, so that the target the plugins hash is RequestURI.
+const setupQuery = "setup=Cockpit%20set-up%20waits%20for%20the%20avionics%27%20power" +
+	"%20%28off%21%29%20%2A%20Z%C3%BCrich%20%E2%9C%88%20%F0%9D%84%9E"
+
 // The proof is of the whole answer, as the plugins work it out
 // themselves, whose test has the same values: of a route, with text
-// beyond ASCII, and of an empty answer. Another value of any field is
-// another proof.
+// beyond ASCII, also asked with a set-up's text, see setupQuery, and of
+// an empty answer. Another value of any field is another proof.
 func TestProof(t *testing.T) {
 	t.Parallel()
 
@@ -28,6 +36,9 @@ func TestProof(t *testing.T) {
 		Status: http.StatusOK, Plugin: "p1", G1000: "G3000",
 		Body: []byte("{\"name\":\"Zürich ✈ 𝄞\"}\n"),
 	}
+	setup := route
+	setup.Target = "/route?client=efb&plugin=p1&" + setupQuery + "&nonce=" + nonce
+
 	opened := routeserver.Answer{
 		Method: http.MethodPost, Target: "/vatsim?nonce=" + nonce,
 		Status: http.StatusNoContent,
@@ -39,6 +50,7 @@ func TestProof(t *testing.T) {
 	}{
 		{route, "1346093aaeca3bf46257234af673c4332d42fb8b57635cf9b598bd83ce264ca2"},
 		{opened, "7b53b5b34ecc0484fa6f9be1753e95ccbcfb33c8246202515ab0be678da598fb"},
+		{setup, "c57b8b6adeddb7a16693828b22173b720117a2167ec5ca44733954ce8f74cc21"},
 	} {
 		if got := routeserver.Proof(token, &tc.a); got != tc.want {
 			t.Errorf("%+v: %s, want %s", tc.a, got, tc.want)
@@ -129,6 +141,11 @@ func TestProofSent(t *testing.T) {
 		{"route", withRoute, route, http.MethodGet, coui, true, http.StatusOK},
 		{
 			"EFB", withRoute, "/route?client=efb&plugin=" + plugin + "&nonce=" + nonce,
+			http.MethodGet, coui, true, http.StatusOK,
+		},
+		{
+			"EFB set-up", withRoute,
+			"/route?client=efb&plugin=" + plugin + "&" + setupQuery + "&nonce=" + nonce,
 			http.MethodGet, coui, true, http.StatusOK,
 		},
 		{"no route", none, route, http.MethodGet, coui, true, http.StatusNotFound},

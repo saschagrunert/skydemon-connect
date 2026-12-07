@@ -11,6 +11,7 @@ const {
   quietConsole,
   TOKEN,
   provenBy,
+  queryEncoded,
   cockpitKeys,
 } = require("./load.js");
 
@@ -576,6 +577,58 @@ test("the MFD says once that SkyDemonConnect isn't answering, and when it is bac
   net.fetch = () => Promise.resolve(answer(null));
   await p.pollOnce();
   assert.equal(scope.screen.textContent, "");
+});
+
+test("installed, the set-up's texts of ' ( ) ! * and beyond ASCII are proven as the sim's browser engine sends them", async () => {
+  const net = {};
+  const { scope, p } = await installed(AIRBORNE, 0, net, TOKEN);
+  // Taken only as proven: asked about, and SkyDemonConnect never down.
+  const asked = [];
+  p.ask = (r) => asked.push(r.name);
+  const downs = [];
+  const down = p.down.bind(p);
+  p.down = (e, text) => {
+    downs.push(text);
+    return down(e, text);
+  };
+  const route = {
+    id: "a",
+    name: "A",
+    savedAt: 1000,
+    points: [
+      { lat: 51, lon: 12 },
+      { lat: 52, lon: 13 },
+    ],
+  };
+  // Proven of the target as the engine sends it, see provenBy.
+  const proven = provenBy(TOKEN, answer(route));
+  const urls = [];
+  net.fetch = (url, init) => {
+    urls.push(url);
+    return proven(url, init);
+  };
+  const text = "Fuel and payload, SkyDemon's (40 L!) * Zürich ✈ 𝄞";
+  for (const [name, set] of [
+    ["setupState", () => (p.setup.state = text)],
+    ["setup", () => (p.setupDone = text)],
+  ]) {
+    set();
+    askNow(p);
+    p.lastId = null;
+    asked.length = 0;
+    assert.equal(await p.pollOnce(), 3000, name);
+    assert.deepEqual([asked, downs], [["A"], []], name);
+    assert.equal(scope.screen.textContent, "", name);
+    // Each value as RFC 3986 has it, which the engine leaves as it is.
+    const url = urls[urls.length - 1];
+    const u = new URL(url);
+    assert.equal(u.href, url, name);
+    assert.equal(u.searchParams.get(name), text, name);
+    assert.match(
+      url,
+      new RegExp("&" + name + "=" + escapeRe(queryEncoded(text))),
+    );
+  }
 });
 
 test("the MFD says another program answering after none did, at once", async () => {
@@ -4412,9 +4465,7 @@ test("cockpit set-up: what it does while it waits goes to SkyDemonConnect, for i
   assert.equal(g.p.setup.state, COLD_WAITS);
   assert.match(
     g.p.pollUrl(),
-    new RegExp(
-      "&setupState=" + escapeRe(encodeURIComponent(g.p.setup.state)) + "$",
-    ),
+    new RegExp("&setupState=" + escapeRe(queryEncoded(g.p.setup.state)) + "$"),
   );
   // Once done, what it did instead.
   g.p.setupDone = "Cockpit set: HDG 090";
@@ -4797,7 +4848,7 @@ test("cockpit set-up: at the route's start, all at once, with one line on the MF
   await g.p.pollOnce();
   assert.match(
     urls[0],
-    new RegExp("&setup=" + escapeRe(encodeURIComponent(g.p.setupDone))),
+    new RegExp("&setup=" + escapeRe(queryEncoded(g.p.setupDone))),
   );
   g.p.newFlight();
   askNow(g.p);

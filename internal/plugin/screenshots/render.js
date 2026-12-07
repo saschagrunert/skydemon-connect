@@ -30,14 +30,15 @@ const SCRIPT = path.join(
   ROOT,
   "internal/plugin/package/html_ui/efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
 );
-// The EFB's window, { width, height }: about 530 px at its narrowest,
-// the tablet's app area, in portrait, about 935 by 1370 px, as measured
-// in a pilot's screenshot of the sim, which has one column, and a wide
-// window, on which the page has two, see WIDE_PX in the app. Each image
-// is of the whole page, at least as high as the window.
+// The EFB's app area, { width, height }: the tablet's, in portrait, 936
+// by about 1370 px, as the app measures it in the sim, on which the page
+// has one column, and a wide window, on which it has two, see WIDE_PX in
+// the app. Each image is of the whole page, as high as it is, also where
+// that is less than the area, on the EFB's background, with the page's
+// own margins, which keep it clear of the EFB's bar and buttons: nothing
+// of the EFB's own.
 const SIZES = [
-  { width: 530, height: 800 },
-  { width: 940, height: 1380 },
+  { width: 936, height: 1370 },
   { width: 1280, height: 800 },
 ];
 // Sharp on high-density screens, as GitHub shows the docs.
@@ -208,8 +209,16 @@ async function render(browser, take) {
       if (errors.length > 0) {
         throw new Error(name + ": " + errors.join("; "));
       }
+      // The page's height, its margin at its end with it.
+      const high = await page.evaluate(() =>
+        Math.ceil(
+          document.querySelector(".skydemon-connect").getBoundingClientRect()
+            .bottom + window.scrollY,
+        ),
+      );
       const png = await page.screenshot({
         fullPage: true,
+        clip: { x: 0, y: 0, width, height: high },
         animations: "disabled",
         caret: "hide",
       });

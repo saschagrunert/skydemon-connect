@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const { createHash } = require("node:crypto");
 const { test } = require("node:test");
+const { URL } = require("node:url");
 const { load, quietConsole, TOKEN, provenBy } = require("./load.js");
 
 const NAMES = [
@@ -20,6 +21,8 @@ const NAMES = [
   "fetchProven",
   "newNonce",
   "withNonce",
+  "queryValue",
+  "sentAs",
 ];
 
 /**
@@ -172,6 +175,13 @@ test("targetOf: the path and query of a URL", () => {
   }
 });
 
+// The target of a request with a set-up's text, as Go's TestProof has
+// it: RequestURI, the query as it came.
+const SETUP_TARGET =
+  "/route?client=efb&plugin=p1&setup=Cockpit%20set-up%20waits%20for" +
+  "%20the%20avionics%27%20power%20%28off%21%29%20%2A%20Z%C3%BCrich" +
+  "%20%E2%9C%88%20%F0%9D%84%9E&nonce=00112233445566778899aabbccddeeff";
+
 test("proofOf: as Go's routeserver.Proof, of the answer as a whole", () => {
   const token = "0123456789abcdef0123456789abcdef";
   const nonce = "00112233445566778899aabbccddeeff";
@@ -195,6 +205,25 @@ test("proofOf: as Go's routeserver.Proof, of the answer as a whole", () => {
     assert.equal(
       s.proofOf(token, "POST", "/vatsim?nonce=" + nonce, resp(204, {}), []),
       "7b53b5b34ecc0484fa6f9be1753e95ccbcfb33c8246202515ab0be678da598fb",
+      name,
+    );
+    // Of a set-up's text as the EFB app sends it, as Go's test has it,
+    // whose server takes it so, see sentAs.
+    const setup =
+      "Cockpit set-up waits for the avionics' power (off!) * Zürich ✈ 𝄞";
+    const sent = s.targetOf(
+      s.sentAs(
+        s.withNonce(
+          "http://127.0.0.1:49080/route?client=efb&plugin=p1&setup=" +
+            s.queryValue(setup),
+          nonce,
+        ),
+      ),
+    );
+    assert.equal(sent, SETUP_TARGET, name);
+    assert.equal(
+      s.proofOf(token, "GET", sent, route, s.utf8Bytes(body)),
+      "c57b8b6adeddb7a16693828b22173b720117a2167ec5ca44733954ce8f74cc21",
       name,
     );
     // Another request, body, status or plugin ID is another proof.
@@ -405,5 +434,64 @@ test("withNonce: the nonce as the URL's query parameter", () => {
       "http://127.0.0.1:49080/vatsim?nonce=ab",
       name,
     );
+  }
+});
+
+test("queryValue: all but RFC 3986's unreserved characters percent-encoded", () => {
+  for (const [name, s] of Object.entries(scripts())) {
+    assert.equal(s.queryValue("Az09-._~"), "Az09-._~", name);
+    assert.equal(
+      s.queryValue("it's (off!) * a&b=c/d?e#f%g+h i\nZürich 𝄞"),
+      "it%27s%20%28off%21%29%20%2A%20a%26b%3Dc%2Fd%3Fe%23f%25g%2Bh%20i%0A" +
+        "Z%C3%BCrich%20%F0%9D%84%9E",
+      name,
+    );
+    // A lone surrogate, which encodeURIComponent throws on, as U+FFFD,
+    // as a browser has it.
+    assert.equal(
+      s.queryValue("a\ud800b\udc00\udc00\ud800"),
+      "a%EF%BF%BDb" + "%EF%BF%BD".repeat(3),
+      name,
+    );
+    // Not a string, as a string, as encodeURIComponent has it: a poll
+    // with a route's ID amiss still goes out.
+    assert.equal(s.queryValue(42), "42", name);
+    assert.equal(s.queryValue(undefined), "undefined", name);
+  }
+});
+
+test("sentAs: a URL as the sim's browser engine sends it, which it leaves as it is", () => {
+  for (const [name, s] of Object.entries(scripts())) {
+    // Already as sent: unchanged.
+    const plain = "http://127.0.0.1:49080/route?plugin=p&setup=a%27b&nonce=ab";
+    assert.equal(s.sentAs(plain), plain, name);
+    // What a browser encodes, or drops, encoded, in UTF-8, a lone
+    // surrogate as U+FFFD, the fragment dropped, and what it leaves left.
+    assert.equal(
+      s.sentAs(
+        "http://127.0.0.1:49080/a b?x=it's \"<>\\^`{|}\t\nZü✈𝄞\ud800!()*%27#frag",
+      ),
+      "http://127.0.0.1:49080/a%20b?x=it%27s%20%22%3C%3E%5C%5E%60%7B%7C%7D" +
+        "%09%0AZ%C3%BC%E2%9C%88%F0%9D%84%9E%EF%BF%BD!()*%27",
+      name,
+    );
+    // A browser's parse, as node's URL is, changes no target sent so,
+    // and takes its values as given.
+    for (const text of [
+      "Cockpit set-up waits for the avionics' power",
+      "Cockpit set-up forgot EDSB-EDDS: SkyDemonConnect isn't answering",
+      "it's \"<>\\^`{|}\t (x!) *~ Zürich ✈ 𝄞",
+    ]) {
+      for (const value of [s.queryValue(text), text]) {
+        const sent = s.sentAs(
+          "http://127.0.0.1:49080/route?plugin=p&setup=" + value,
+        );
+        const u = new URL(sent);
+        assert.equal(u.pathname + u.search, s.targetOf(sent), name + text);
+        if (value !== text) {
+          assert.equal(u.searchParams.get("setup"), text, name + text);
+        }
+      }
+    }
   }
 });

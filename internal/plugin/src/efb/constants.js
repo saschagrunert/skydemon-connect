@@ -1,6 +1,5 @@
   const ROUTE_URL =
-    "http://127.0.0.1:49080/route?client=efb&plugin=" +
-    encodeURIComponent(PLUGIN_ID);
+    "http://127.0.0.1:49080/route?client=efb&plugin=" + queryValue(PLUGIN_ID);
   // A POST there, with the header, opens VATSIM's flight plan form, or
   // SimBrief's dispatch page, filled in with the route, in the PC's
   // browser. Web pages can't send it.
@@ -73,9 +72,9 @@
   // The page's text is FONT_PX in a window of about 530 px, as narrow as
   // the EFB's may be, and larger in a wider one, a px for every
   // PX_PER_FONT_PX of its width, up to FONT_MAX_PX: as large as the EFB's
-  // own text on its tablet, whose app area is about 935 px wide, in
-  // portrait, see SkyDemonConnectView.measure. The rest of STYLE's text
-  // is in em of it.
+  // own text on its tablet, whose app area is 936 px wide, in portrait,
+  // see SkyDemonConnectView.measure. The rest of STYLE's text is in em of
+  // it.
   const FONT_PX = 24;
   const FONT_MAX_PX = 28;
   const PX_PER_FONT_PX = 33;
@@ -94,12 +93,6 @@
   // font than the one it was measured with.
   const LOG_ROOM_PX = 560;
   const MEASURE_MS = 1000;
-  // What the width of the app's page is measured by, in this order, the
-  // first that has one, see SkyDemonConnectView.areaWidth: its area, the
-  // box the EFB puts it in, the EFB's panel, as the EFB API's PanelSize
-  // tells it, or the EFB's window; for SkyDemonConnect's log, which
-  // takes these, as contract_internal_test.go checks.
-  const WIDTH_SOURCES = ["area", "container", "panel", "window"];
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
   // Taxiing starts above this ground speed, the aircraft stands below it,

@@ -239,8 +239,7 @@
   // ---- end shared: constants ----
 
   const ROUTE_URL =
-    "http://127.0.0.1:49080/route?client=efb&plugin=" +
-    encodeURIComponent(PLUGIN_ID);
+    "http://127.0.0.1:49080/route?client=efb&plugin=" + queryValue(PLUGIN_ID);
   // A POST there, with the header, opens VATSIM's flight plan form, or
   // SimBrief's dispatch page, filled in with the route, in the PC's
   // browser. Web pages can't send it.
@@ -313,9 +312,9 @@
   // The page's text is FONT_PX in a window of about 530 px, as narrow as
   // the EFB's may be, and larger in a wider one, a px for every
   // PX_PER_FONT_PX of its width, up to FONT_MAX_PX: as large as the EFB's
-  // own text on its tablet, whose app area is about 935 px wide, in
-  // portrait, see SkyDemonConnectView.measure. The rest of STYLE's text
-  // is in em of it.
+  // own text on its tablet, whose app area is 936 px wide, in portrait,
+  // see SkyDemonConnectView.measure. The rest of STYLE's text is in em of
+  // it.
   const FONT_PX = 24;
   const FONT_MAX_PX = 28;
   const PX_PER_FONT_PX = 33;
@@ -334,12 +333,6 @@
   // font than the one it was measured with.
   const LOG_ROOM_PX = 560;
   const MEASURE_MS = 1000;
-  // What the width of the app's page is measured by, in this order, the
-  // first that has one, see SkyDemonConnectView.areaWidth: its area, the
-  // box the EFB puts it in, the EFB's panel, as the EFB API's PanelSize
-  // tells it, or the EFB's window; for SkyDemonConnect's log, which
-  // takes these, as contract_internal_test.go checks.
-  const WIDTH_SOURCES = ["area", "container", "panel", "window"];
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
   // Taxiing starts above this ground speed, the aircraft stands below it,
@@ -878,6 +871,65 @@
     return hex(bytes);
   }
 
+  /**
+   * s, as a string, with each lone surrogate U+FFFD, as a browser
+   * encodes it in a URL, and encodeURIComponent throws on it; a pair of
+   * them is one character. Of no constant, as queryValue, which calls it,
+   * makes the constants' URLs before this part's constants are.
+   */
+  function wellFormed(s) {
+    return String(s).replace(
+      /[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g,
+      (c) => (c.length === 2 ? c : "\ufffd"),
+    );
+  }
+
+  /**
+   * s as a value of a URL's query: each character but RFC 3986's
+   * unreserved ones percent-encoded, also the ! ' ( ) * that
+   * encodeURIComponent leaves, of which the sim's browser engine encodes
+   * at least ' itself, a lone surrogate as U+FFFD. A request it changed
+   * so would name another target than the one hashed, see sentAs, and
+   * fail its proof.
+   */
+  function queryValue(s) {
+    return encodeURIComponent(wellFormed(s)).replace(
+      /[!'()*]/g,
+      (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
+    );
+  }
+
+  // What the sim's browser engine, Coherent GT, may percent-encode, or
+  // drop, of an http:// URL's path and query, as the WHATWG URL parser
+  // does: control characters, the space, " ' < > and those beyond ASCII,
+  // a pair of surrogates one character, and \ ^ ` { | }, which it may
+  // leave. Encoded, each stays so: none is unreserved, which a parser may
+  // decode again.
+  const ENCODED_BY_ENGINE =
+    /[\ud800-\udbff][\udc00-\udfff]|[^\x21-\x7e]|["'<>\\^`{|}]/g;
+
+  /**
+   * url, an http:// one, as the sim's browser engine sends it, without a
+   * fragment, which isn't sent, and with each character the engine may
+   * encode, see ENCODED_BY_ENGINE, percent-encoded in UTF-8, a lone
+   * surrogate as U+FFFD: what it is asked for is then the target hashed,
+   * see targetOf, also of a text no query value encoded so, see
+   * queryValue.
+   */
+  function sentAs(url) {
+    const at = url.indexOf("#");
+    const whole = wellFormed(at < 0 ? url : url.slice(0, at));
+    const target = targetOf(whole);
+    return (
+      whole.slice(0, whole.length - target.length) +
+      target.replace(ENCODED_BY_ENGINE, (c) =>
+        utf8Bytes(c)
+          .map((b) => "%" + (b < 16 ? "0" : "") + b.toString(16).toUpperCase())
+          .join(""),
+      )
+    );
+  }
+
   /** url with nonce as its query parameter NONCE_PARAM. */
   function withNonce(url, nonce) {
     return url + (url.indexOf("?") < 0 ? "?" : "&") + NONCE_PARAM + "=" + nonce;
@@ -983,15 +1035,16 @@
   }
 
   /**
-   * fetchWithin of url with a nonce, with options and ms, its body read as
-   * text: { resp, body, proven }, proven whether it is SkyDemonConnect's
-   * answer, as it sent it, see proven: always without a token installed.
-   * Of one that can't be, see mayBeProven, no body is read, but discarded,
-   * and of one longer than MAX_PROVEN no more than that: its body is "". It fails as
-   * fetchWithin does, also as the body is read.
+   * fetchWithin of url with a nonce, as sentAs has it, with options and
+   * ms, its body read as text: { resp, body, proven }, proven whether it
+   * is SkyDemonConnect's answer, as it sent it, see proven: always
+   * without a token installed. Of one that can't be, see mayBeProven, no
+   * body is read, but discarded, and of one longer than MAX_PROVEN no
+   * more than that: its body is "". It fails as fetchWithin does, also as
+   * the body is read.
    */
   async function fetchProven(url, options, ms) {
-    const target = withNonce(url, newNonce());
+    const target = sentAs(withNonce(url, newNonce()));
     const resp = await fetchWithin(target, options, ms);
     if (tokenless()) {
       return { resp, body: await resp.text(), proven: true };
@@ -6387,10 +6440,6 @@
       this.resyncFor = null;
       this.resyncWhy = "";
       this.loadReport = "";
-      // areaWidth is the width of the app's page, as the view measured it
-      // last, { px, by }, null before: see measured.
-      /** @type {{ px: number, by: string } | null} */
-      this.areaWidth = null;
       // setupDone is what the route plugin's set-up did, as last seen in
       // an answer, and setupDoneAt when it was first, see takeSetup.
       this.setupDone = "";
@@ -6732,22 +6781,11 @@
     }
 
     /**
-     * Notes the width of the app's page, px, as the view measured it, by
-     * what, see SkyDemonConnectView.areaWidth: SkyDemonConnect logs it,
-     * see routeUrl.
-     * @param {number} px
-     * @param {string} by
-     */
-    measured(px, by) {
-      this.areaWidth = { px, by };
-    }
-
-    /**
      * What a poll asks: ROUTE_URL, with what the app's own cockpit set-up
      * does or did, see CockpitSetup.state, and what loading again did,
-     * see resync, at most SETUP_DONE_MAX characters, the page's
-     * width and the flights started, see flights, which SkyDemonConnect
-     * logs as they change, see routeserver.logEFB.
+     * see resync, at most SETUP_DONE_MAX characters, and the flights
+     * started, see flights, which SkyDemonConnect logs as they change,
+     * see routeserver.logEFB.
      */
     routeUrl() {
       // Whole lines, up to SETUP_DONE_MAX characters, what loading again
@@ -6768,11 +6806,9 @@
       if (tail) {
         report += (report ? "\n" : "") + tail;
       }
-      const w = this.areaWidth;
       return (
         ROUTE_URL +
-        (report ? "&setup=" + encodeURIComponent(report) : "") +
-        (w ? "&width=" + w.px + "&by=" + w.by : "") +
+        (report ? "&setup=" + queryValue(report) : "") +
         (this.flights > 0 ? "&flight=" + this.flights : "")
       );
     }
@@ -8274,7 +8310,8 @@
   /**
    * The status line, as HTML: what happened to the route in the
    * avionics, status, and what the cockpit set-up did, setup, "" for
-   * nothing, each after a dot, green where it went, sent, or the set-up
+   * nothing, each on its own line, after a dot, its text wrapped below
+   * its text, see sdc-item, green where it went, sent, or the set-up
    * set all it set, amber where the aircraft didn't take some of it, as
    * setup or its lines say, as a route plugin's setup may be cut short,
    * and grey else, also where setup is what it does, waiting, e.g. that
@@ -8287,10 +8324,11 @@
    */
   function statusHtml(status, sent, setup, lines, waiting) {
     const part = (mark, text) =>
-      '<span class="sdc-mark' +
+      '<div class="sdc-item"><span class="sdc-mark' +
       (mark ? " " + mark : "") +
       '"></span>' +
-      escapeHtml(text);
+      escapeHtml(text) +
+      "</div>";
     const parts = [];
     if (status) {
       parts.push(part(sent ? "ok" : "", status));
@@ -8314,7 +8352,7 @@
         ),
       );
     }
-    return parts.join(" · ");
+    return parts.join("");
   }
 
   /**
@@ -9132,7 +9170,7 @@
     // Its parts in one column, see SkyDemonConnectView.arrange, or, from
     // WIDE_PX on, two: the cards on the left, the pilot log, the live
     // card and the block times on the right, the wider. The EFB's app
-    // area is of no fixed size: on its tablet about 935 px wide and 1370
+    // area is of no fixed size: on its tablet 936 px wide and about 1370
     // px high, in portrait, in a window as narrow as about 530 px, or
     // wider. No wider than 1400 px, centred, as longer lines read badly.
     ".skydemon-connect .sdc-main { width: 100%; max-width: 1400px;" +
@@ -9161,22 +9199,33 @@
     // A line to tap, its triangle at its end, which points down while
     // what the line holds shows below it: drawn by borders, as the EFB's
     // font may lack one. Taps, not hovers: the EFB is also touched in VR.
-    ".skydemon-connect .sdc-fold { display: flex; align-items: center; }" +
+    // The triangle beside the line's first line, also where it wraps or
+    // has several, as the status line's parts: at the middle of its
+    // capitals, as sdc-item's dot, its 18 px, or 12 px open, centred there.
+    ".skydemon-connect .sdc-fold { display: flex; align-items: flex-start; }" +
     ".skydemon-connect .sdc-fold > * + * { margin-left: 16px; }" +
     ".skydemon-connect .sdc-chevron { flex: none; width: 0; height: 0;" +
+    " position: relative; top: 0.6em; margin-top: -9px;" +
     " border-top: 9px solid transparent; border-bottom: 9px solid transparent;" +
     " border-left: 12px solid #a0a8b8; }" +
-    ".skydemon-connect .sdc-fold.open .sdc-chevron {" +
+    ".skydemon-connect .sdc-fold.open .sdc-chevron { margin-top: -6px;" +
     " border-left: 9px solid transparent; border-right: 9px solid transparent;" +
     " border-top: 12px solid #a0a8b8; border-bottom: 0; }" +
     ".skydemon-connect .sdc-grow { flex: 1; }" +
-    // The status line's dots, each before its part, in its text: drawn,
+    // The status line's dots, each before its part, see sdc-item: drawn,
     // as the EFB's font may lack a check mark.
     ".skydemon-connect .sdc-mark { display: inline-block; width: 14px;" +
     " height: 14px; margin-right: 10px; border-radius: 50%;" +
     " background: #808898; }" +
     ".skydemon-connect .sdc-mark.ok { background: #30c060; }" +
     ".skydemon-connect .sdc-mark.warn { background: #ffc040; }" +
+    // A part of the status line, its text right of its dot, so that its
+    // lines wrap below its text: the dot placed in its padding, at the
+    // middle of its first line's capitals.
+    ".skydemon-connect .sdc-item { position: relative; padding-left: 24px; }" +
+    ".skydemon-connect .sdc-item > .sdc-mark { position: absolute; left: 0;" +
+    " top: 0.6em; margin-top: -7px; }" +
+    ".skydemon-connect .sdc-item + .sdc-item { margin-top: 4px; }" +
     // The route's line, what it leaves out and its pilot log, one part
     // of the page.
     ".skydemon-connect .sdc-box > * + * { margin-top: 12px; }" +
@@ -9390,15 +9439,13 @@
       // wide: whether the app's area is WIDE_PX wide or more, as last
       // measured at measuredAt, see onUpdate, and shownWide whether the
       // parts are in two columns: see arrange. font is the text's size
-      // set, in px, see fontFor; told the width last told the sender,
-      // { px, by }, null before; panelWidth the EFB's panel's, 0 without,
-      // see areaWidth, and onResize the window's resize listener.
+      // set, in px, see fontFor; panelWidth the EFB's panel's, 0
+      // without, see areaWidth, and onResize the window's resize
+      // listener.
       this.wide = false;
       this.shownWide = false;
       this.measuredAt = -Infinity;
       this.font = FONT_PX;
-      /** @type {{ px: number, by: string } | null} */
-      this.told = null;
       this.panelWidth = 0;
       /** @type {(() => void) | null} */
       this.onResize = null;
@@ -9701,46 +9748,46 @@
     }
 
     /**
-     * The width of the app's page, in px, { px, by }, by what it was
-     * measured, of WIDTH_SOURCES: the first of its area, the box the EFB
-     * puts it in, the EFB's panel and its window that has a width, as
-     * Coherent GT may lay out a box without telling its size; null for
-     * none, e.g. as the EFB makes the page, before it shows it.
-     * @returns {{ px: number, by: string } | null}
+     * The width of the app's page, in px: the first of its area's, the
+     * box's the EFB puts it in, the EFB's panel's, as the EFB API's
+     * PanelSize tells it, and its window's that has one, as Coherent GT
+     * may lay out a box without telling its size; 0 for none, e.g. as
+     * the EFB makes the page, before it shows it.
      */
     areaWidth() {
       const root = this.refs.root.instance;
       const w = typeof window !== "undefined" ? window : null;
       const doc = typeof document !== "undefined" ? document : null;
+      /** @type {[string, () => unknown][]} */
       const widths = [
-        () => boxWidth(root),
-        () => boxWidth(root && root.parentElement),
-        () => this.panelWidth,
-        () =>
-          (doc && doc.documentElement && doc.documentElement.clientWidth) ||
-          (w && w.innerWidth),
+        ["area", () => boxWidth(root)],
+        ["container", () => boxWidth(root && root.parentElement)],
+        ["panel", () => this.panelWidth],
+        [
+          "window",
+          () =>
+            (doc && doc.documentElement && doc.documentElement.clientWidth) ||
+            (w && w.innerWidth),
+        ],
       ];
-      for (let i = 0; i < widths.length; i++) {
+      for (const [by, width] of widths) {
         let px = 0;
         try {
-          px = Math.round(Number(widths[i]()));
+          px = Math.round(Number(width()));
         } catch (e) {
           // Logged once: measured again each MEASURE_MS.
           if (!this.widthFailed) {
             this.widthFailed = true;
             console.error(
-              "[SkyDemonConnect] width by " +
-                WIDTH_SOURCES[i] +
-                ": " +
-                errorText(e),
+              "[SkyDemonConnect] width by " + by + ": " + errorText(e),
             );
           }
         }
         if (px > 0 && Number.isFinite(px)) {
-          return { px, by: WIDTH_SOURCES[i] };
+          return px;
         }
       }
-      return null;
+      return 0;
     }
 
     /**
@@ -9748,37 +9795,31 @@
      * fontFor, and puts the parts in two columns from WIDE_PX on, else in
      * one, see arrange; then the pilot log, whose positions stay on one
      * line from LOG_ROOM_PX on, at FONT_PX, as much wider as the text is
-     * larger, its own width, else as the columns have it. Tells the
-     * sender a width it hasn't, see Sender.measured. Nothing without a
-     * width.
+     * larger, its own width, else as the columns have it. Nothing
+     * without a width.
      */
     measure() {
-      const got = this.areaWidth();
-      if (!got) {
+      const px = this.areaWidth();
+      if (!px) {
         return;
       }
       const r = this.refs;
-      const font = fontFor(got.px);
+      const font = fontFor(px);
       if (font !== this.font) {
         this.font = font;
         r.root.instance.style.fontSize = font + "px";
       }
-      this.wide = got.px >= WIDE_PX;
+      this.wide = px >= WIDE_PX;
       this.arrange();
       // Its padding on both sides, and between the columns, see STYLE,
       // the right one three fifths.
       const log =
         boxWidth(r.routeBox.instance) ||
-        (this.shownWide ? ((got.px - 72) * 3) / 5 : got.px - 48);
+        (this.shownWide ? ((px - 72) * 3) / 5 : px - 48);
       r.main.instance.classList.toggle(
         "sdc-roomy",
         log >= (LOG_ROOM_PX * font) / FONT_PX,
       );
-      const told = this.told;
-      if (!told || told.px !== got.px || told.by !== got.by) {
-        this.told = got;
-        this.props.sender.measured(got.px, got.by);
-      }
     }
 
     /** Measures again, see measure, while shown. */

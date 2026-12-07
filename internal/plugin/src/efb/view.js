@@ -134,15 +134,13 @@
       // wide: whether the app's area is WIDE_PX wide or more, as last
       // measured at measuredAt, see onUpdate, and shownWide whether the
       // parts are in two columns: see arrange. font is the text's size
-      // set, in px, see fontFor; told the width last told the sender,
-      // { px, by }, null before; panelWidth the EFB's panel's, 0 without,
-      // see areaWidth, and onResize the window's resize listener.
+      // set, in px, see fontFor; panelWidth the EFB's panel's, 0
+      // without, see areaWidth, and onResize the window's resize
+      // listener.
       this.wide = false;
       this.shownWide = false;
       this.measuredAt = -Infinity;
       this.font = FONT_PX;
-      /** @type {{ px: number, by: string } | null} */
-      this.told = null;
       this.panelWidth = 0;
       /** @type {(() => void) | null} */
       this.onResize = null;
@@ -445,46 +443,46 @@
     }
 
     /**
-     * The width of the app's page, in px, { px, by }, by what it was
-     * measured, of WIDTH_SOURCES: the first of its area, the box the EFB
-     * puts it in, the EFB's panel and its window that has a width, as
-     * Coherent GT may lay out a box without telling its size; null for
-     * none, e.g. as the EFB makes the page, before it shows it.
-     * @returns {{ px: number, by: string } | null}
+     * The width of the app's page, in px: the first of its area's, the
+     * box's the EFB puts it in, the EFB's panel's, as the EFB API's
+     * PanelSize tells it, and its window's that has one, as Coherent GT
+     * may lay out a box without telling its size; 0 for none, e.g. as
+     * the EFB makes the page, before it shows it.
      */
     areaWidth() {
       const root = this.refs.root.instance;
       const w = typeof window !== "undefined" ? window : null;
       const doc = typeof document !== "undefined" ? document : null;
+      /** @type {[string, () => unknown][]} */
       const widths = [
-        () => boxWidth(root),
-        () => boxWidth(root && root.parentElement),
-        () => this.panelWidth,
-        () =>
-          (doc && doc.documentElement && doc.documentElement.clientWidth) ||
-          (w && w.innerWidth),
+        ["area", () => boxWidth(root)],
+        ["container", () => boxWidth(root && root.parentElement)],
+        ["panel", () => this.panelWidth],
+        [
+          "window",
+          () =>
+            (doc && doc.documentElement && doc.documentElement.clientWidth) ||
+            (w && w.innerWidth),
+        ],
       ];
-      for (let i = 0; i < widths.length; i++) {
+      for (const [by, width] of widths) {
         let px = 0;
         try {
-          px = Math.round(Number(widths[i]()));
+          px = Math.round(Number(width()));
         } catch (e) {
           // Logged once: measured again each MEASURE_MS.
           if (!this.widthFailed) {
             this.widthFailed = true;
             console.error(
-              "[SkyDemonConnect] width by " +
-                WIDTH_SOURCES[i] +
-                ": " +
-                errorText(e),
+              "[SkyDemonConnect] width by " + by + ": " + errorText(e),
             );
           }
         }
         if (px > 0 && Number.isFinite(px)) {
-          return { px, by: WIDTH_SOURCES[i] };
+          return px;
         }
       }
-      return null;
+      return 0;
     }
 
     /**
@@ -492,37 +490,31 @@
      * fontFor, and puts the parts in two columns from WIDE_PX on, else in
      * one, see arrange; then the pilot log, whose positions stay on one
      * line from LOG_ROOM_PX on, at FONT_PX, as much wider as the text is
-     * larger, its own width, else as the columns have it. Tells the
-     * sender a width it hasn't, see Sender.measured. Nothing without a
-     * width.
+     * larger, its own width, else as the columns have it. Nothing
+     * without a width.
      */
     measure() {
-      const got = this.areaWidth();
-      if (!got) {
+      const px = this.areaWidth();
+      if (!px) {
         return;
       }
       const r = this.refs;
-      const font = fontFor(got.px);
+      const font = fontFor(px);
       if (font !== this.font) {
         this.font = font;
         r.root.instance.style.fontSize = font + "px";
       }
-      this.wide = got.px >= WIDE_PX;
+      this.wide = px >= WIDE_PX;
       this.arrange();
       // Its padding on both sides, and between the columns, see STYLE,
       // the right one three fifths.
       const log =
         boxWidth(r.routeBox.instance) ||
-        (this.shownWide ? ((got.px - 72) * 3) / 5 : got.px - 48);
+        (this.shownWide ? ((px - 72) * 3) / 5 : px - 48);
       r.main.instance.classList.toggle(
         "sdc-roomy",
         log >= (LOG_ROOM_PX * font) / FONT_PX,
       );
-      const told = this.told;
-      if (!told || told.px !== got.px || told.by !== got.by) {
-        this.told = got;
-        this.props.sender.measured(got.px, got.by);
-      }
     }
 
     /** Measures again, see measure, while shown. */

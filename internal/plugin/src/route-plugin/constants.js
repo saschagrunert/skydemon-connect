@@ -1,5 +1,5 @@
   const ROUTE_URL =
-    "http://127.0.0.1:49080/route?plugin=" + encodeURIComponent(PLUGIN_ID);
+    "http://127.0.0.1:49080/route?plugin=" + queryValue(PLUGIN_ID);
   // The first request comes this long after the flight has started. The EFB
   // app waits longer for it, to tell that a G1000 loads the routes.
   const AFTER_START_MS = 8000;

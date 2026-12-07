@@ -25,12 +25,11 @@ type logOnce struct {
 	// otherPlugin is whether another plugin was logged.
 	otherPlugin bool
 	// efbSetup is what the EFB's cockpit set-up does, with its flight,
-	// efbFlight that flight, efbWidth its page's width, pluginSetup what
-	// the route plugin's cockpit set-up does and pluginDone what it did,
-	// as last logged: see changed.
+	// efbFlight that flight, pluginSetup what the route plugin's cockpit
+	// set-up does and pluginDone what it did, as last logged: see
+	// changed.
 	efbSetup    toldLog
 	efbFlight   toldLog
-	efbWidth    toldLog
 	pluginSetup toldLog
 	pluginDone  toldLog
 	// efbAt is when the EFB app asked last, zero before; efbSilent is set
@@ -132,10 +131,10 @@ func (o *logOnce) otherPluginFirst() bool {
 }
 
 // changed reports whether a plugin tells value, of what told keeps, for
-// the first time since it told another, of the first maxLogged, and notes
-// it: "" is never logged, but logs the same value again after it, e.g.
-// in the next flight.
-func (o *logOnce) changed(told *toldLog, value string, maxLogged int) bool {
+// the first time since it told another, of the first maxSetupStates, and
+// notes it: "" is never logged, but logs the same value again after it,
+// e.g. in the next flight.
+func (o *logOnce) changed(told *toldLog, value string) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
@@ -145,7 +144,7 @@ func (o *logOnce) changed(told *toldLog, value string, maxLogged int) bool {
 		return false
 	}
 
-	if value == told.last || told.count >= maxLogged {
+	if value == told.last || told.count >= maxSetupStates {
 		return false
 	}
 
