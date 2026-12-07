@@ -295,10 +295,11 @@ flown, with the cockpit set-up on, the engines off and the parking brake
 set, while the aircraft still holds what the app last put in, by the
 set-up, **Load fuel and payload** or such a load before, or, where the
 set-up couldn't load them, e.g. with the parking brake off then, what it
-held at the flight's first request: e.g. `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
+held as the avionics' power lasted, see
+[Cockpit set-up](#cockpit-set-up-at-the-routes-start): e.g. `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
 which the log says too. Fuel or payload you changed since stays: the
 line of the fuel and payload then says why not, e.g.
-`SkyDemon's fuel and payload changed: not loaded again, yours kept`,
+`SkyDemon's fuel and payload changed: not loaded again, yours kept (fuel 25.0 gal, was 20.0 gal)`,
 with **Load fuel and payload** below it. Only where the app sets up the
 cockpit, not where a route plugin does.
 
@@ -464,8 +465,8 @@ EDDP's, of the sim's airport data", and what wasn't set and why, e.g.
 What the EFB app set up itself stays there until another route comes or
 the flight ends; what the route plugin set up comes after the avionics'
 name, e.g. "The G1000: Cockpit set 14:32Z: …", as SkyDemonConnect hands
-it on, at the time the app first had it, and stays until the flight
-ends.
+it on, at the time the app first had it, also once it read its values
+again, and stays until the flight ends.
 
 <img src="images/efb/flight-status-936.png" width="420" alt="The EFB app's status line tapped: below it, each value the cockpit set-up set and where it came from, e.g. Autopilot altitude 2,500 ft: the route's first leg, and what it didn't set and why, e.g. ADF not set: no NDB on the route, then Send again">
 
@@ -486,12 +487,17 @@ The status line tapped, in flight.
   lasted 5 seconds where they came on after the flight started, also
   should they lose power again before it sets up, e.g. at the ramp or
   while the MFD asks **LOAD** or **KEEP**, stays, and so does fuel or
-  payload you loaded after the flight's first request, also before the
-  avionics were on, e.g. with MSFS's own Mass and balance. A radio the
-  aircraft lacks is left out, and so is a frequency MSFS's airport data
-  doesn't have, Ground on COM1's standby without Delivery active, the
-  fuel and payload with the engines running or the parking brake off,
-  and fuel in assumed litres, which may be kg, see
+  payload you loaded since the avionics' power first lasted, or lasted
+  again after it was lost before the set-up: what the aircraft held
+  until then, e.g. as it restores its own as the flight starts, or its
+  fuel reading changes with the power, isn't taken for yours, nor is
+  what you loaded cold and dark, e.g. with MSFS's own Mass and balance.
+  Kept, the line says what changed, e.g.
+  `Fuel and payload not loaded: yours kept (fuel 75.0 gal, was 60.0 gal; payload 192 lb, was 181 lb)`.
+  A radio the aircraft lacks is left out, and so is a frequency MSFS's
+  airport data doesn't have, Ground on COM1's standby without Delivery
+  active, the fuel and payload with the engines running or the parking
+  brake off, and fuel in assumed litres, which may be kg, see
   [Fuel and payload](#fuel-and-payload): the payload goes all the same.
 - **Only before the aircraft has flown** in this flight, on the ground at
   the start: never in the air or elsewhere, so not for a route saved
@@ -558,8 +564,21 @@ The status line tapped, in flight.
   to its own steps, e.g. a radio of 25 kHz channels 121.855 to 121.850,
   is taken as it has it, e.g. "COM1 Delivery 121.855: EDDP's, of the
   sim's airport data (taken as 121.850)". One you set meanwhile is left
-  as it is, without a word. An aircraft that keeps its own fuel and
-  payload, e.g. with its own tablet for them, takes none.
+  as it is, without a word. Each is read once more 10 seconds later: an
+  aircraft whose radios boot slower than the avionics' power lasts, e.g.
+  with a TDS GTN, may put back its own frequency over the one set. One
+  back at what it was before is set again, once, while the switch is on
+  and the aircraft at the start, not taxiing, and read again 10 seconds
+  later, e.g. "COM1 Ground 121.830: EDSB's, of the sim's airport data
+  (set again after the aircraft put back 124.850)"; back again, it is
+  not taken, e.g. "COM1 went back to 124.850 after it was set, also when
+  set again: the aircraft's radio keeps its own", and so is one not set
+  again, e.g. "…, not set again: taxiing". The status line and its list
+  say so anew, at the time of the set-up, and the MFD where its line
+  changed. One at another value is yours and stays, e.g. "HDG set to
+  120 since: yours kept". An
+  aircraft that keeps its own fuel and payload, e.g. with its own
+  tablet for them, takes none.
 
 ### Before take-off
 

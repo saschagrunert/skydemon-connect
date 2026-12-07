@@ -117,7 +117,9 @@
       this.resyncWhy = "";
       this.loadReport = "";
       // setupDone is what the route plugin's set-up did, as last seen in
-      // an answer, and setupDoneAt when it was first, see takeSetup.
+      // an answer, "" once an answer said nothing of it, and setupDoneAt
+      // when that set-up was first seen, also once it read its values
+      // again, see takeSetup.
       this.setupDone = "";
       this.setupDoneAt = "";
       // setupsRunning counts the app's own set-ups tried that haven't

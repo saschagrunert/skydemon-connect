@@ -133,6 +133,15 @@ func (o *logOnce) otherPluginFirst() bool {
 	return first
 }
 
+// lastOf is what told keeps as last logged, "" for nothing, e.g. after a
+// request without, as a plugin starts over: see changed.
+func (o *logOnce) lastOf(told *toldLog) string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return told.last
+}
+
 // changed reports whether a plugin tells value, of what told keeps, for
 // the first time since it told another, at now, of the first
 // maxSetupStates within setupLogWindow, and notes it: "" is never

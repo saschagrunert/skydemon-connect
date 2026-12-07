@@ -359,7 +359,9 @@
     /**
      * Shows what the cockpit set-up, trying, came to, if anything, while
      * its route is the newest, else only in the log: see CockpitSetup and
-     * update. Until then, it counts as running, see setupsRunning.
+     * update. Until then, it counts as running, see setupsRunning. What
+     * changed a while later, see CockpitSetup.recheck, shows in its
+     * place, at the same time, while the page still shows it.
      * @param {Promise<SetupTold | null>} trying
      */
     saySetup(trying) {
@@ -389,13 +391,27 @@
           // Also without a route just then, e.g. as SkyDemonConnect
           // answered without one during the read back: a newer route
           // clears it, see update.
+          const at = zuluNow();
           if (!this.route || this.route.id === told.route.id) {
             this.showSetup(
-              setupText(told.parts, told.failed, zuluNow()),
+              setupText(told.parts, told.failed, at),
               told.lines,
               told.route.id,
             );
           }
+          told.later.then((later) => {
+            if (
+              later &&
+              this.flight === flight &&
+              this.setupShownFor === later.route.id
+            ) {
+              this.showSetup(
+                setupText(later.parts, later.failed, at),
+                later.lines,
+                later.route.id,
+              );
+            }
+          });
         })
         .catch((e) => {
           console.error(
@@ -416,12 +432,12 @@
      * Loader.putIn, or after a set-up that didn't load them: only on the
      * ground at the route's start before the aircraft has flown, the
      * set-up on, the engines off and the parking brake set, and while the
-     * aircraft holds what was put in, else what it held at the flight's
-     * first poll, see loadsPlan, so that the pilot's own stay. Once a
-     * route; not while the set-up is about to, waits or runs, see
-     * setupPending, nor while a load runs, nor before the set-up has run
-     * in this flight, which loads them itself then, nor once it ran for
-     * this route. Why not, the line of the fuel and payload says, see
+     * aircraft holds what was put in, else what it held as the avionics'
+     * power lasted, see CockpitSetup.loads and loadsPlan, so that the
+     * pilot's own stay. Once a route; not while the set-up is about to,
+     * waits or runs, see setupPending, nor while a load runs, nor before
+     * the set-up has run in this flight, which loads them itself then,
+     * nor once it ran for this route. Why not, the line of the fuel and payload says, see
      * notLoadedText, and what it did goes to the log, see loadReport.
      * @param {ServerRoute} route
      */

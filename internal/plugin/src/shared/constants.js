@@ -80,6 +80,12 @@
   const AP_STEP_FT = 100;
   const AP_VERIFY_MS = 2000;
   const AP_SET_MS = 10000;
+  // This long after the read back, the cockpit set-up reads each value it
+  // set once more: an aircraft whose radios boot slower than the
+  // avionics' power lasts, e.g. a TDS GTN, may put back its own a moment
+  // later. One put back is set again, once, and read once more this long
+  // after.
+  const SETUP_RECHECK_MS = 10000;
   // The preselector of index 1, which the key event sets without one.
   const AP_ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
   // The avionics have power, and with them the autopilot and the radios,

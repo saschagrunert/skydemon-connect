@@ -416,8 +416,10 @@
    * not, with where each value came from, and why one wasn't set, for the
    * EFB app's page and the log; ok while the aircraft took all it set;
    * parts and failed, the summary's, see setupSummary, for the EFB app's
-   * page, which has room for all of it.
-   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[] }} SetupTold
+   * page, which has room for all of it; later, what to tell instead once
+   * a value it set changed after its read back, see recheck, null where
+   * none did: never fails.
+   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null> }} SetupTold
    */
 
   /**
@@ -429,30 +431,52 @@
 
   /**
    * A value the cockpit set-up sets: key, of SETUP_VARS; want, as read
-   * back; event, unit and value, the key event that sets it; group, the
-   * part of the summary it is in, part what it adds there; label, its
-   * name as not taken there; line, what the page says once it was taken,
-   * notTaken once it wasn't. result: "set", "not" or "" for the pilot's
-   * meanwhile, once read back.
-   * @typedef {{ key: string, want: number, event: string, unit: string, value: number, group: string, part: string, label: string, line: string, notTaken: string, result?: string }} SetupStep
+   * back; set, how it is set, e.g. by a key event, see keySetter, which
+   * never fails; group, the part of the summary it is in, part what it
+   * adds there; label, its name as not taken there; keeper, what of the
+   * aircraft holds it, e.g. "radio", for a value that went back, see
+   * recheck; line, what the page says once it was taken, notTaken once
+   * it wasn't. result: "set", "not" or "" for the pilot's meanwhile,
+   * once read back; got, what was read back, shown, the line said of it
+   * since, and back, what the aircraft put back, once set again, see
+   * recheck.
+   * @typedef {{ key: string, want: number, set: () => Promise<void>, group: string, part: string, label: string, keeper: string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number }} SetupStep
    */
 
   /**
    * What the cockpit set-up told, as one text for SkyDemonConnect: the
    * route plugin's, to hand on to the EFB app, the EFB app's own, for the
-   * log: its summary, if any, and its lines, a line each, whole lines up
-   * to SETUP_DONE_MAX characters.
+   * log: its summary, if any, and its lines, a line each, in their order,
+   * whole lines up to SETUP_DONE_MAX characters, those of the fuel and
+   * payload first, which the EFB app's Load goes by, then the others up
+   * to the first that doesn't fit.
    * @param {SetupTold} told
    */
   function setupDoneText(told) {
-    let text = told.summary || "Cockpit set-up";
-    for (const line of told.lines) {
-      if (text.length + 1 + line.length > SETUP_DONE_MAX) {
+    const head = told.summary || "Cockpit set-up";
+    let used = head.length;
+    /** @type {boolean[]} */
+    const keep = told.lines.map(() => false);
+    const add = (/** @type {number} */ i) => {
+      const n = 1 + told.lines[i].length;
+      if (used + n > SETUP_DONE_MAX) {
+        return false;
+      }
+      used += n;
+      keep[i] = true;
+      return true;
+    };
+    told.lines.forEach((line, i) => {
+      if (/^Fuel /.test(line)) {
+        add(i);
+      }
+    });
+    for (let i = 0; i < told.lines.length; i++) {
+      if (!/^Fuel /.test(told.lines[i]) && !add(i)) {
         break;
       }
-      text += "\n" + line;
     }
-    return text;
+    return [head].concat(told.lines.filter((l, i) => keep[i])).join("\n");
   }
 
   /**
@@ -468,11 +492,13 @@
    * aircraft has flown, and while on: the switch on the EFB app's page,
    * which SkyDemonConnect keeps and tells with each answer. A value the
    * pilot set since the flight's first poll with power is left as it is,
-   * and so is one whose radio or data is missing, each said in its line.
-   * Without power for the avionics yet, as cold and dark, the route
-   * waits for it to last, see tick and watchPower. Each step it takes is
-   * in state, which SkyDemonConnect logs as it changes: never one that
-   * no longer holds.
+   * and so are the fuel and payload changed since the avionics' power
+   * lasted, and one whose radio or data is missing, each said in its
+   * line. Without power for the avionics yet, as cold and dark, the
+   * route waits for it to last, see tick and watchPower. What it set is
+   * read back, and once more a while later, see recheck. Each step it
+   * takes is in state, which SkyDemonConnect logs as it changes: never
+   * one that no longer holds.
    */
   class CockpitSetup {
     constructor() {
@@ -579,10 +605,13 @@
       // was first stable, see watchPower, null until then, kept should
       // they lose it, so that what the pilot set stays; stable: their
       // power lasted, false while they have none; busSeen: the avionics
-      // bus or circuit had power, see avionicsPowered; loads: the fuel and payload at its first poll, with power
-      // or not, see loadsHeld, null until then. polls counts the
-      // flight's polls; stableTimer is the timer that takes before once
-      // the avionics' power lasted, null without. waiting: the route to
+      // bus or circuit had power, see avionicsPowered; loads: the fuel
+      // and payload as the avionics' power lasted, see loadsHeld and
+      // watchPower, null until then, taken anew as it lasts again before
+      // the set-up ran: an aircraft may restore its own as the flight
+      // starts or change them with the power. polls counts the flight's
+      // polls; stableTimer is the timer that takes before once the
+      // avionics' power lasted, null without. waiting: the route to
       // set up for once the avionics have power, null without; told: a
       // wait for power was logged in this flight, since waitedAt, by
       // Date.now, and signals: its power signals, see powerSignals, as
@@ -668,18 +697,15 @@
     }
 
     /**
-     * With each poll of a flight: notes the fuel and payload at the first,
-     * watches the avionics' power, see watchPower, and sets up for the
-     * route waiting for it, if it has come, see attempt.
+     * With each poll of a flight: watches the avionics' power, see
+     * watchPower, and sets up for the route waiting for it, if it has
+     * come, see attempt.
      * @param {() => boolean} current
      * @param {boolean} flew
      * @returns {Promise<SetupTold | null>}
      */
     tick(current, flew) {
       this.polls++;
-      if (this.loads === null) {
-        this.loads = loadsHeld();
-      }
       this.watchPower(this.polls === 1 && this.poweredAtStart);
       return this.attempt(current, flew);
     }
@@ -691,9 +717,10 @@
      * Cold and dark, as they boot, the radios may restore frequencies of
      * their own, which would be taken for the pilot's, or replace what
      * was set: also where they were turned on just before the first
-     * poll. The first time, it takes before; power lost waits anew, but
-     * keeps before, so that what the pilot set before, e.g. ahead of the
-     * engine start, stays. Each change of the power is logged, see
+     * poll. The first time, it takes before and loads; power lost waits
+     * anew, but keeps before, so that what the pilot set before, e.g.
+     * ahead of the engine start, stays, and takes loads anew while the
+     * set-up hasn't run. Each change of the power is logged, see
      * notePower.
      * @param {boolean} [first]
      */
@@ -709,6 +736,7 @@
       if (first) {
         this.stable = true;
         this.before = this.values();
+        this.loads = loadsHeld();
         return true;
       }
       if (this.stableTimer === null) {
@@ -718,18 +746,30 @@
             return;
           }
           this.stable = true;
+          const lasted =
+            "[SkyDemonConnect] the avionics' power lasted " +
+            SETUP_POWER_MS / 1000 +
+            " s";
           if (this.before === null) {
             this.before = this.values();
+            this.loads = loadsHeld();
             console.log(
-              "[SkyDemonConnect] the avionics' power lasted " +
-                SETUP_POWER_MS / 1000 +
-                " s: the cockpit's values now are those the pilot's are told by",
+              lasted +
+                ": the cockpit's values, fuel and payload now are those the pilot's are told by (" +
+                loadsText(this.loads) +
+                ")",
+            );
+          } else if (!this.over) {
+            this.loads = loadsHeld();
+            console.log(
+              lasted +
+                " again: the pilot's values stay as told before, the fuel and payload are taken anew (" +
+                loadsText(this.loads) +
+                ")",
             );
           } else {
             console.log(
-              "[SkyDemonConnect] the avionics' power lasted " +
-                SETUP_POWER_MS / 1000 +
-                " s again: the pilot's values stay as told before",
+              lasted + " again: the pilot's values stay as told before",
             );
           }
         }, SETUP_POWER_MS);
@@ -863,7 +903,7 @@
       navaidSteps(w, step, skipped);
       const plan = loadsPlan(w, loads, this.loads || loads, skipped);
 
-      const sends = steps.map((s) => sendKey(s.event, s.unit, s.value));
+      const sends = steps.map((s) => s.set());
       if (plan) {
         sends.push(putLoads(plan));
       }
@@ -882,15 +922,18 @@
       const bad = new Set();
       for (const s of steps) {
         const got = setupVar(s.key);
+        s.got = got;
         if (sameSetupVar(s.key, got, s.want)) {
           s.result = "set";
+          s.shown = s.line;
           lines.push(s.line);
         } else if (roundedSetupVar(s.key, got, s.want)) {
           // Rounded by the aircraft to its own steps, the one nearest to
           // what was set, also where it had that one already: taken, as
           // it has it.
           s.result = "set";
-          lines.push(s.line + " (taken as " + setupVarText(s.key, got) + ")");
+          s.shown = s.line + " (taken as " + setupVarText(s.key, got) + ")";
+          lines.push(s.shown);
         } else if (sameSetupVar(s.key, got, now[s.key])) {
           s.result = "not";
           failed.push(s.label);
@@ -937,10 +980,166 @@
         route: w.route,
         parts,
         failed,
+        later: Promise.resolve(null),
       };
       this.state = setupDoneText(told);
       this.done = true;
+      told.later = this.recheck(told, steps, now, loaded, current, generation);
       return told;
+    }
+
+    /**
+     * Reads each value of steps that told, see attempt, has as set once
+     * more, SETUP_RECHECK_MS after its read back, and returns what to tell
+     * instead where one changed, null where none did, nor once its
+     * flight, of generation, was left, as current tells: an aircraft
+     * whose radios boot slower than the avionics' power lasts, e.g. a TDS
+     * GTN, may put back its own frequency a moment after the sim's radio
+     * took what was set. One back at what it was before, now, which the
+     * pilot's are told by too, see attempt's step, is set again, once,
+     * while the set-up is on and the aircraft at the route's start, not
+     * taxiing, and read once more SETUP_RECHECK_MS later: taken then, its
+     * line says so; back again, or not set again, it is not taken, logged
+     * as an error. One at another value is the pilot's, kept: neither set
+     * nor not taken. The summary and state follow. loaded: the fuel and
+     * payload were. Never fails.
+     * @param {SetupTold} told
+     * @param {SetupStep[]} steps
+     * @param {Record<string, number>} now
+     * @param {boolean} loaded
+     * @param {() => boolean} current
+     * @param {number} generation
+     * @returns {Promise<SetupTold | null>}
+     */
+    async recheck(told, steps, now, loaded, current, generation) {
+      let left = steps.filter((s) => s.result === "set");
+      if (left.length === 0) {
+        return null;
+      }
+      try {
+        const lines = told.lines.slice();
+        let changed = false;
+        /** @type {(s: SetupStep, line: string, bad: boolean) => void} */
+        const say = (s, line, bad) => {
+          changed = true;
+          const i = lines.indexOf(/** @type {string} */ (s.shown));
+          if (i >= 0) {
+            lines[i] = line;
+          } else {
+            lines.push(line);
+          }
+          s.shown = line;
+          console[bad ? "error" : "log"](
+            "[SkyDemonConnect] cockpit set-up: " + line,
+          );
+        };
+        for (let round = 1; round <= 2 && left.length > 0; round++) {
+          await sleep(SETUP_RECHECK_MS);
+          if (generation !== this.generation || !current()) {
+            console.log(
+              "[SkyDemonConnect] cockpit set-up: not read again, the flight was left",
+            );
+            return null;
+          }
+          /** @type {SetupStep[]} */
+          const again = [];
+          // Set again only as the set-up would set at all, see attempt.
+          const not = !this.on
+            ? "the set-up is off"
+            : !atStart(told.route)
+              ? "not at the route's start"
+              : groundSpeedKt() > TAXI_OUT_KT
+                ? "taxiing"
+                : "";
+          for (const s of left) {
+            const got = setupVar(s.key);
+            const text = setupVarText(s.key, got);
+            if (
+              sameSetupVar(s.key, got, s.want) ||
+              sameSetupVar(s.key, got, /** @type {number} */ (s.got)) ||
+              roundedSetupVar(s.key, got, s.want)
+            ) {
+              if (s.back !== undefined) {
+                say(
+                  s,
+                  s.shown +
+                    " (set again after the aircraft put back " +
+                    setupVarText(s.key, s.back) +
+                    ")",
+                  false,
+                );
+              }
+            } else if (!sameSetupVar(s.key, got, now[s.key])) {
+              s.result = "";
+              say(s, s.label + " set to " + text + " since: yours kept", false);
+            } else if (s.back === undefined && not) {
+              s.result = "not";
+              say(
+                s,
+                s.label +
+                  " went back to " +
+                  text +
+                  " after it was set, not set again: " +
+                  not,
+                true,
+              );
+            } else if (s.back === undefined) {
+              s.back = got;
+              again.push(s);
+              console.log(
+                "[SkyDemonConnect] cockpit set-up: " +
+                  s.label +
+                  " went back to " +
+                  text +
+                  " after it was set: set again",
+              );
+            } else {
+              s.result = "not";
+              say(
+                s,
+                s.label +
+                  " went back to " +
+                  text +
+                  " after it was set, also when set again: the aircraft's " +
+                  s.keeper +
+                  " keeps its own",
+                true,
+              );
+            }
+          }
+          await Promise.all(again.map((s) => s.set()));
+          left = again;
+        }
+        if (!changed) {
+          return null;
+        }
+        const parts = summaryParts(steps, loaded);
+        // In the steps' order, as attempt has them, the fuel and payload's
+        // last.
+        const failed = steps
+          .filter((s) => s.result === "not")
+          .map((s) => s.label)
+          .concat(told.failed.includes("LOAD") ? ["LOAD"] : []);
+        /** @type {SetupTold} */
+        const later = {
+          summary: setupSummary(parts, failed),
+          lines,
+          ok: failed.length === 0,
+          route: told.route,
+          parts,
+          failed,
+          later: Promise.resolve(null),
+        };
+        if (generation === this.generation && this.done) {
+          this.state = setupDoneText(later);
+        }
+        return later;
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] cockpit set-up: not read again: " + errorText(e),
+        );
+        return null;
+      }
     }
 
     /**
@@ -1033,12 +1232,11 @@
       {
         key: "qnh",
         want: hpa,
-        event: "K:BAROMETRIC",
-        unit: "number",
-        value: 0,
+        set: keySetter("K:BAROMETRIC", "number", 0),
         group: "QNH",
         part: shown,
         label: "QNH",
+        keeper: "altimeter",
         line: "Altimeter set to " + what + ": the sim's sea-level pressure",
         notTaken: "Altimeter " + what + " not taken by this aircraft",
       },
@@ -1081,12 +1279,11 @@
       {
         key: "alt",
         want: feet,
-        event: "K:AP_ALT_VAR_SET_ENGLISH",
-        unit: "number",
-        value: feet,
+        set: keySetter("K:AP_ALT_VAR_SET_ENGLISH", "number", feet),
         group: "ALT",
         part: level.flightLevel ? "FL" + Math.round(feet / 100) : String(feet),
         label: "ALT",
+        keeper: "autopilot",
         line: "Autopilot altitude " + text + ": the route's first leg",
         notTaken: "Autopilot altitude " + text + " not taken by this aircraft",
       },
@@ -1114,18 +1311,17 @@
       degreesText(c.course) +
       "° true, variation " +
       variationText(c.variation);
-    /** @type {(key: string, event: string, label: string, what: string, part: string) => void} */
-    const add = (key, event, label, what, part) => {
+    /** @type {(key: string, event: string, label: string, what: string, part: string, keeper: string) => void} */
+    const add = (key, event, label, what, part, keeper) => {
       step(
         {
           key,
           want: c.magnetic,
-          event,
-          unit: "number",
-          value: c.magnetic,
+          set: keySetter(event, "number", c.magnetic),
           group: "HDG",
           part,
           label,
+          keeper,
           line: what + " " + deg + ": " + from,
           notTaken: what + " " + deg + " not taken by this aircraft",
         },
@@ -1133,7 +1329,7 @@
       );
     };
     if (SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
-      add("hdg", "K:HEADING_BUG_SET", "HDG", "Heading bug", "HDG");
+      add("hdg", "K:HEADING_BUG_SET", "HDG", "Heading bug", "HDG", "autopilot");
     } else {
       skipped.push("Heading bug not set: no autopilot");
     }
@@ -1147,6 +1343,7 @@
         "CRS" + n,
         "NAV" + n + " course",
         "CRS",
+        "NAV radio",
       );
     }
     if (navs.length === 0) {
@@ -1179,12 +1376,11 @@
         {
           key,
           want: mhz,
-          event,
-          unit: "Hz",
-          value: Math.round(mhz * 1000) * 1000,
+          set: keySetter(event, "Hz", Math.round(mhz * 1000) * 1000),
           group: "COM",
           part,
           label,
+          keeper: "radio",
           line: what + " " + comText(mhz) + ": " + of,
           notTaken: what + " " + comText(mhz) + " not taken by this aircraft",
         },
@@ -1259,12 +1455,15 @@
         {
           key: "nav" + n + "s",
           want: mhz,
-          event: "K:NAV" + n + "_STBY_SET_HZ",
-          unit: "Hz",
-          value: Math.round(mhz * 100) * 10000,
+          set: keySetter(
+            "K:NAV" + n + "_STBY_SET_HZ",
+            "Hz",
+            Math.round(mhz * 100) * 10000,
+          ),
           group: "NAV",
           part: ident(fac),
           label: "NAV" + n,
+          keeper: "radio",
           line:
             what + ": the route's " + (n === 1 ? "first" : "second") + " VOR",
           notTaken: what + " not taken by this aircraft",
@@ -1288,12 +1487,11 @@
       {
         key: "adfs",
         want: khz,
-        event: "K:ADF_STBY_SET",
-        unit: "number",
-        value: bcd32(khz * 1000),
+        set: keySetter("K:ADF_STBY_SET", "number", bcd32(khz * 1000)),
         group: "ADF",
         part: ident(ndb),
         label: "ADF",
+        keeper: "radio",
         line: what + ": the route's first NDB",
         notTaken: what + " not taken by this aircraft",
       },
@@ -1305,9 +1503,11 @@
    * The route's fuel and payload as the EFB app's Load puts them, see
    * loadPlan, null where they aren't loaded, which skipped says: only
    * with the engines off and the parking brake set, in an aircraft with
-   * tanks or seats for them, the fuel only of a known unit, and not where the pilot changed what it
-   * holds, now, since the flight's first poll, before, both as
-   * loadsHeld has them.
+   * tanks or seats for them, the fuel only of a known unit, and not where
+   * the pilot changed what it holds, now, since before, both as loadsHeld
+   * has them: since the avionics' power lasted, see
+   * CockpitSetup.watchPower, or since what was last put in. Kept, the
+   * reason says both, see loadsChange.
    * @param {SetupFor} w
    * @param {{ gallons: number, lbs: number }} now
    * @param {{ gallons: number, lbs: number }} before
@@ -1327,7 +1527,7 @@
       Math.abs(now.gallons - before.gallons) > FUEL_TOLERANCE_GAL ||
       Math.abs(now.lbs - before.lbs) > PAYLOAD_TOLERANCE_LBS
     ) {
-      why = "yours kept";
+      why = "yours kept (" + loadsChange(now, before) + ")";
     } else {
       try {
         const all = loadPlan(w.route);
@@ -1367,6 +1567,63 @@
     ).catch((e) => {
       console.error("[SkyDemonConnect] " + event + ": " + errorText(e));
     });
+  }
+
+  /**
+   * How a SetupStep is set by a key event, see sendKey: a function that
+   * sends it, which never fails.
+   * @param {string} event
+   * @param {string} unit
+   * @param {number} value
+   * @returns {() => Promise<void>}
+   */
+  function keySetter(event, unit, value) {
+    return () => sendKey(event, unit, value);
+  }
+
+  /**
+   * The fuel and payload loadsHeld has, as text for the log, e.g. "fuel
+   * 60.0 gal, payload 181 lb".
+   * @param {{ gallons: number, lbs: number }} held
+   */
+  function loadsText(held) {
+    return (
+      "fuel " +
+      held.gallons.toFixed(1) +
+      " gal, payload " +
+      Math.round(held.lbs) +
+      " lb"
+    );
+  }
+
+  /**
+   * What changed of the fuel and payload, before and now, as loadsHeld
+   * has them, beyond what the aircraft may differ by, e.g. "fuel 75.0
+   * gal, was 60.0 gal; payload 192 lb, was 181 lb".
+   * @param {{ gallons: number, lbs: number }} now
+   * @param {{ gallons: number, lbs: number }} before
+   */
+  function loadsChange(now, before) {
+    const out = [];
+    if (Math.abs(now.gallons - before.gallons) > FUEL_TOLERANCE_GAL) {
+      out.push(
+        "fuel " +
+          now.gallons.toFixed(1) +
+          " gal, was " +
+          before.gallons.toFixed(1) +
+          " gal",
+      );
+    }
+    if (Math.abs(now.lbs - before.lbs) > PAYLOAD_TOLERANCE_LBS) {
+      out.push(
+        "payload " +
+          Math.round(now.lbs) +
+          " lb, was " +
+          Math.round(before.lbs) +
+          " lb",
+      );
+    }
+    return out.join("; ");
   }
 
   /**
