@@ -384,11 +384,16 @@ to:
 - **Off**: it stays as it is.
 
 **Check now** checks at once and says what it found; otherwise it checks
-a minute after it starts and every six hours. A newer version is
-downloaded, checked and extracted into the folder
-`SkyDemonConnect-update` next to the exe in the background, also in
-flight. It is installed only while MSFS isn't running, and never during a
-flight:
+as it starts, so that an update found then installs before MSFS runs,
+and every six hours. A copy MSFS started, which installs only as MSFS
+closes, checks a minute after it starts, and so does a start after an
+install that failed or was cut short. An update downloaded but not
+installed yet, e.g. as SkyDemonConnect was quit in flight, is checked
+for and installed at once at the next start. A first check that fails,
+e.g. as the network isn't up yet, is tried again a minute later. A newer version is downloaded, checked and
+extracted into the folder `SkyDemonConnect-update` next to the exe in
+the background, also in flight. It is installed only while MSFS isn't
+running, and never during a flight:
 
 - A copy you started quits once MSFS is closed, e.g. right after MSFS
   closed, and starts the new version with the same options. A balloon

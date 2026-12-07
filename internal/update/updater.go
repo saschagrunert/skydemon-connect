@@ -19,9 +19,15 @@ import (
 )
 
 const (
-	// FirstCheck is how long after the start the first check waits: the
-	// start, e.g. MSFS's, has more to do.
-	FirstCheck = time.Minute
+	// LaterCheck is how long the first check waits where it may not
+	// hurry, see Config.Later, or the start found that a run before
+	// tried to install what is left in the staging folder, see
+	// triedName, e.g. as its swap failed before it began, which starts
+	// the app again: else it would start, extract and fail again and
+	// again. A download a run before only kept, e.g. as it was quit in
+	// flight, is checked for at once. It is also the wait after the first check, should
+	// that fail, e.g. as the network isn't up yet at logon.
+	LaterCheck = time.Minute
 	// Every is how often it checks after that.
 	Every = 6 * time.Hour
 	// minBackoff is the wait after a check that failed, doubled with each
@@ -56,6 +62,9 @@ type Config struct {
 	// Keys are the keys SHA256SUMS must be signed with; nil for the
 	// app's own, AppKeys, which only tests replace.
 	Keys *Keys
+	// Later: the first check waits LaterCheck, e.g. in a copy MSFS
+	// started, which installs only as MSFS closes, while MSFS starts.
+	Later bool
 }
 
 // Staged is an update, checked and extracted, to swap in.
@@ -94,6 +103,9 @@ type Updater struct {
 	refused string
 	// makeStaging is makeStaging, or a test's.
 	makeStaging func(dir string, keep bool) (string, error)
+	// soon: a check that fails is tried again LaterCheck later, for the
+	// first of a run only, see check.
+	soon bool
 }
 
 // New returns an updater of cfg. A copy whose version isn't one, e.g. a
@@ -126,10 +138,11 @@ func (u *Updater) Off() error {
 	return u.off
 }
 
-// Run checks for updates, FirstCheck after it starts, then Every, at
-// once when asked to by CheckNow, and after an error again sooner, until
-// ctx is done. The download of an update a run before didn't install
-// stays for a check that offers it again, see tidy.
+// Run checks for updates as it starts, so that one found may install
+// before MSFS starts, else LaterCheck after, see LaterCheck, then Every,
+// at once when asked to by CheckNow, and after an error again sooner,
+// until ctx is done. The download of an update a run before didn't
+// install stays for a check that offers it again, see tidy.
 func (u *Updater) Run(ctx context.Context) {
 	if u.off != nil {
 		u.cfg.Log.Printf("update: off for this build: %v", u.off)
@@ -138,11 +151,26 @@ func (u *Updater) Run(ctx context.Context) {
 	}
 
 	// Left from an update that never came to its swap.
-	u.tidy()
+	tried := u.tidy()
 
-	wait, failures := FirstCheck, 0
+	var (
+		wait     time.Duration
+		failures int
+	)
+
+	if u.cfg.Later || tried {
+		wait = LaterCheck
+	}
+
+	u.soon = true
 
 	for {
+		// Done ends it before a check also with no wait, the first, where
+		// the select could take either.
+		if ctx.Err() != nil {
+			return
+		}
+
 		timer := time.NewTimer(wait)
 		asked := false
 
@@ -161,6 +189,8 @@ func (u *Updater) Run(ctx context.Context) {
 		var stop bool
 
 		wait, stop = u.check(ctx, asked, &failures)
+		u.soon = false
+
 		if stop {
 			return
 		}
@@ -258,6 +288,16 @@ func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Du
 
 	if asked {
 		u.tell("Couldn't check for updates: " + sentence(err))
+	}
+
+	// The first of a run, e.g. as the network isn't up yet at logon:
+	// again soon, not after minBackoff, so that an update may still come
+	// before MSFS starts, counting for none of the failures after it. Not
+	// as GitHub limits the requests.
+	if _, limited := errors.AsType[*RateLimitError](err); u.soon && !limited {
+		*failures = 0
+
+		return LaterCheck, false
 	}
 
 	return backoff(*failures, err), false
@@ -607,15 +647,19 @@ func (u *Updater) kept(c *Candidate, sums []byte) ([]byte, bool) {
 // the download kept, see keptName, which a check that offers it again
 // takes, see download, and one that offers anything else removes. The
 // staging folder is held meanwhile, see fileio.HoldDir; one that is a
-// link, e.g. a junction, is removed, the link only.
-func (u *Updater) tidy() {
+// link, e.g. a junction, is removed, the link only. It reports whether
+// an install of it was tried, see triedName and LaterCheck.
+func (u *Updater) tidy() bool {
 	staging := filepath.Join(u.cfg.Dir, StagingName)
+
+	_, err := os.Lstat(filepath.Join(staging, triedName))
+	tried := err == nil
 
 	release, err := fileio.HoldDir(staging)
 	if err != nil {
 		_ = os.RemoveAll(staging)
 
-		return
+		return tried
 	}
 
 	entries, err := os.ReadDir(staging)
@@ -624,7 +668,7 @@ func (u *Updater) tidy() {
 
 		_ = os.RemoveAll(staging)
 
-		return
+		return tried
 	}
 
 	for _, e := range entries {
@@ -636,6 +680,8 @@ func (u *Updater) tidy() {
 	release()
 
 	u.cfg.Log.Printf("update: a download kept from before, taken if a check offers it again")
+
+	return tried
 }
 
 // isKept reports whether e is the folder keptName.

@@ -2,6 +2,8 @@ package update
 
 import (
 	"log"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -78,7 +80,8 @@ func TestInstallerInstalls(t *testing.T) {
 			})
 
 		h := testHandOff(&order, installer.Log)
-		installer.Install(&Staged{Version: mustParse(t, "v1.1.0"), Channel: Releases}, false, h)
+		installer.Install(
+			&Staged{Version: mustParse(t, "v1.1.0"), Channel: Releases, Dir: t.TempDir()}, false, h)
 		h.Close()
 
 		want := []string{"shut", "release", "start -finish-update"}
@@ -101,13 +104,18 @@ func TestInstallerSwapFails(t *testing.T) {
 		func([]string) (Child, error) { return &watchedChild{done: make(chan struct{})}, nil })
 
 	h := testHandOff(&order, installer.Log)
-	installer.Install(&Staged{Version: mustParse(t, "v1.1.0"), Channel: Releases}, true, h)
+	staging := t.TempDir()
+	installer.Install(
+		&Staged{Version: mustParse(t, "v1.1.0"), Channel: Releases, Dir: staging}, true, h)
 	h.Close()
 
+	// The try marked, so that the start after it waits, see LaterCheck.
+	_, err := os.Stat(filepath.Join(staging, triedName))
+
 	want := []string{"shut", "release", "start -auto"}
-	if !slices.Equal(order, want) ||
+	if !slices.Equal(order, want) || err != nil ||
 		!strings.Contains(out.String(), "v1.1.0 not installed, as its files changed") {
-		t.Errorf("order %q, want %q\n%s", order, want, out)
+		t.Errorf("order %q, want %q, marked %v\n%s", order, want, err, out)
 	}
 }
 

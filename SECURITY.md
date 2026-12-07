@@ -252,8 +252,8 @@ SkyDemonConnect didn't install, e.g. a linked one, checks nothing.
 ## Updates
 
 Unless **Updates** is off, SkyDemonConnect updates itself, see
-[Updates](docs/reference.md#updates). A minute after it starts and every
-six hours it asks GitHub's API (`api.github.com`) for this repository's
+[Updates](docs/reference.md#updates). As it starts and every six hours
+it asks GitHub's API (`api.github.com`) for this repository's
 latest release, or, on the Unstable channel, for its releases, to find
 the newest build of main, without a token, sending only
 `SkyDemonConnect/<version>` as its user agent. It downloads the zip,

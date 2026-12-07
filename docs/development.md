@@ -350,8 +350,8 @@ To try an update by hand, on Windows:
    Releases channel installs only a release with `SHA256SUMS.sig`, which
    releases up to v0.6.1 lack. Not with `-console`, which never updates,
    or `-demo`, which doesn't install.
-4. A minute later, or at once with **Updates → Check now**, it downloads
-   the newest build of main, quits, and starts that: a balloon says
+4. As it starts, or with **Updates → Check now**, it downloads the
+   newest build of main, quits, and starts that: a balloon says
    `Updated to v… (Unstable).` The log's `update:` lines tell each step.
 
 Don't click **Start with MSFS** in that copy, as it would replace your

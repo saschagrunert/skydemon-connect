@@ -31,6 +31,10 @@ const (
 	// signature, for a later start to check anew and take up, see
 	// Updater.resume.
 	keptName = "SkyDemonConnect-download"
+	// triedName is the file in StagingName that Installer.Install writes
+	// before the swap, which removes the folder once done: left, an
+	// install was tried and failed or was cut short, see LaterCheck.
+	triedName = "SkyDemonConnect-tried"
 	// OldExt ends the name a file the update replaced keeps until the
 	// new version runs, e.g. SkyDemonConnect.exe.old.
 	OldExt = ".old"
@@ -43,6 +47,8 @@ const (
 	// dirMode is the permission of the folders extracted; their files
 	// get fileio.Mode.
 	dirMode = 0o755
+	// triedMode is triedName's, a file of no content.
+	triedMode = 0o600
 )
 
 var (
@@ -308,6 +314,16 @@ func makeStaging(dir string, keep bool) (string, error) {
 	}
 
 	return "", fmt.Errorf("%w %s: %w", ErrNotWritable, dir, err)
+}
+
+// markTried writes triedName into staging, the folder of an update about
+// to be swapped in; a failure only makes the next start check at once.
+func markTried(staging string) {
+	if staging == "" {
+		return
+	}
+
+	_ = os.WriteFile(filepath.Join(staging, triedName), nil, triedMode)
 }
 
 // emptyBut removes all in the folder dir but name, with dir held, see
