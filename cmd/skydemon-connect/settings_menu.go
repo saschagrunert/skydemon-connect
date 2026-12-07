@@ -13,6 +13,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
+	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
@@ -63,6 +64,7 @@ func (s *liveSettings) items() []tray.Setting {
 	return []tray.Setting{
 		s.tabletItem(values),
 		s.trafficItem(&now),
+		s.gdl90Item(&now),
 		s.routesItem(&now),
 		s.folderItem(values),
 		s.simbriefItem(),
@@ -344,6 +346,41 @@ func (s *liveSettings) trafficItem(now *config) tray.Setting {
 			}
 
 			return whenText(text, s.useTraffic != nil), nil
+		},
+	}
+}
+
+// gdl90Item is Send GDL90, on or off at once, while UDP is on.
+func (s *liveSettings) gdl90Item(now *config) tray.Setting {
+	off := s.off("no-gdl90")
+	if off == "" && s.started.spec.Empty() {
+		off = "UDP is off"
+	}
+
+	sending := !now.noGDL90
+
+	return tray.Setting{
+		Text:    "Send GDL90",
+		Off:     off,
+		Checked: sending,
+		Change: func(string) (string, error) {
+			err := s.save(settingsfile.Setting{
+				Name: "no-gdl90", Value: settingsfile.TrueValue, Remove: !sending,
+			})
+			if err != nil {
+				return "", err
+			}
+
+			if s.useGDL90 != nil {
+				s.useGDL90(!sending)
+			}
+
+			text := "Sending GDL90 on port " + strconv.Itoa(gdl90.Port) + " too"
+			if sending {
+				text = "Not sending GDL90"
+			}
+
+			return whenText(text, s.useGDL90 != nil), nil
 		},
 	}
 }

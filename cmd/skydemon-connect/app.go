@@ -194,6 +194,7 @@ func openOutputs(c *config, l *log.Logger) (*outputs, error) {
 		UDP:        nil,
 		Name:       c.name,
 		NoAttitude: c.noAttitude,
+		NoGDL90:    c.noGDL90,
 		Serial:     nil,
 		SerialName: c.com,
 		resolver:   spec.Resolver(l),
@@ -606,8 +607,8 @@ func trafficSwitch(c *config, dir string) *atomic.Bool {
 	return &sending
 }
 
-// liveOutputs lets settings change where positions go, while UDP is on,
-// and the traffic, with trafficOn, and open their file.
+// liveOutputs lets settings change where positions go and GDL90, while
+// UDP is on, and the traffic, with trafficOn, and open their file.
 func liveOutputs(
 	settings *liveSettings,
 	outs *outputs,
@@ -619,6 +620,9 @@ func liveOutputs(
 
 	if outs.UDP != nil {
 		settings.useUDP = udp.change
+		// The feed logs where GDL90 goes, as it does when the targets
+		// change.
+		settings.useGDL90 = f.SetGDL90
 	}
 
 	if trafficOn != nil {

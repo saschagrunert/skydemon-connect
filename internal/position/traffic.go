@@ -13,7 +13,11 @@ type Traffic struct {
 	TrackTrue float64 // degrees true, [0, 360)
 	GSKnots   float64 // ground speed
 	// ICAO is the 24-bit transponder address, unique per target.
-	ICAO     uint32
+	ICAO uint32
+	// Category is the kind of aircraft, as GDL90's emitter category
+	// numbers it, e.g. 1 light, 7 rotorcraft, 9 glider: 0 for no
+	// information.
+	Category uint8
 	Airborne bool
 }
 

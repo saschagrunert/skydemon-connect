@@ -136,6 +136,20 @@ func newFeed(out Outputs) (*Feed, *testutil.Buffer) {
 	return New(out, l), logs
 }
 
+// failureLogs is what logs holds but the lines on where GDL90 goes, see
+// tellGDL90Locked.
+func failureLogs(logs *testutil.Buffer) string {
+	var b strings.Builder
+
+	for line := range strings.Lines(logs.String()) {
+		if !strings.HasPrefix(line, "gdl90: ") {
+			b.WriteString(line)
+		}
+	}
+
+	return b.String()
+}
+
 // sendSettled sends s, and again once outputSettle has passed, so that a
 // failure or a recovery counts. It runs in a synctest bubble.
 func sendSettled(f *Feed, s position.Sample) {
@@ -420,8 +434,8 @@ func TestUDPFlappingSettles(t *testing.T) {
 			time.Sleep(time.Second / RateHz)
 		}
 
-		if logs.String() != "" {
-			t.Errorf("log %q", logs)
+		if got := failureLogs(logs); got != "" {
+			t.Errorf("log %q", got)
 		}
 	})
 }
@@ -760,8 +774,9 @@ func TestLateReportForgotten(t *testing.T) {
 				f.SetTargets([]netip.AddrPort{target(1)}, nil)
 				f.sendUDP(flying())
 
-				if f.errs.Failing(udpKey(target(1))) || logs.String() != "" {
-					t.Errorf("failing %v, log %q", f.errs.Failing(udpKey(target(1))), logs)
+				if f.errs.Failing(udpKey(target(1))) || failureLogs(logs) != "" {
+					t.Errorf("failing %v, log %q", f.errs.Failing(udpKey(target(1))),
+						failureLogs(logs))
 				}
 			})
 		})

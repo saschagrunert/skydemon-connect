@@ -1,8 +1,8 @@
 # SkyDemonConnect in detail
 
 What the [README](../README.md) leaves out: the tray menu, the log,
-starting with MSFS, the demo, traffic, updating, the settings and all
-options, sending to a tablet, and the rarer problems, see
+starting with MSFS, the demo, traffic, GDL90, updating, the settings and
+all options, sending to a tablet, and the rarer problems, see
 [More troubleshooting](#more-troubleshooting). SkyDemon routes are in
 [SkyDemon routes](routes.md), [the avionics](avionics.md),
 [the EFB app](efb.md), [SimBrief](simbrief.md),
@@ -19,6 +19,7 @@ how to build it in
   [add it by hand](#add-it-by-hand)
 - [Demo](#demo)
 - [Traffic](#traffic)
+- [GDL90](#gdl90)
 - [Updates](#updates):
   [when an update doesn't work](#when-an-update-doesnt-work)
 - [Update and uninstall](#update-and-uninstall)
@@ -345,7 +346,9 @@ the file doesn't exist, create it like this; otherwise add only the
 `.\SkyDemonConnect.exe -demo` flies a 100 kt circle without MSFS, to test
 the connection; quit the tray copy first, as only one runs at a time.
 `-demo-lat` and `-demo-lon` move the circle. Add `-test-traffic` for three
-made-up aircraft around yours, to see traffic in SkyDemon.
+made-up aircraft around yours, to see traffic in SkyDemon: a helicopter
+circling, a glider passing and a light aircraft on the ground, which
+[GDL90](#gdl90) shows each with its own symbol.
 
 ## Traffic
 
@@ -356,10 +359,16 @@ more than 50, it sends the airborne ones first, then those moving on the
 ground, then the parked ones, each nearest first, up to 50. VATSIM
 traffic from vPilot shows up too, as vPilot adds its aircraft to MSFS
 like an injector; MSFS's own multiplayer traffic is not verified yet.
-SkyDemon shows helicopters like aeroplanes: ForeFlight's traffic message
-has no field for the kind of aircraft. The label is what real ADS-B
-shows: for an airliner its flight ID, e.g. `DLH123` or `EZY45AB`, when
-MSFS gives its airline as a 3-letter ICAO code and a flight number of 1
+Each aircraft also gets its kind, GDL90's emitter category: a
+helicopter is a rotorcraft, an aircraft below 15,500 lb without an
+engine, as MSFS's `ENGINE TYPE` says, a glider, and the others go by
+their maximum gross weight: light below 15,500 lb, small below 75,000 lb, large up to
+300,000 lb and heavy above, light where MSFS doesn't tell. Only
+[GDL90](#gdl90) carries it: with the X-Plane connection, SkyDemon shows
+every aircraft like an aeroplane, as ForeFlight's traffic message has no
+field for the kind. The label is what real ADS-B shows: for an airliner
+its flight ID, e.g. `DLH123` or `EZY45AB`, when MSFS gives its airline
+as a 3-letter ICAO code and a flight number of 1
 to 4 digits, without leading zeros, and up to 2 letters, together at
 most 8 characters; otherwise the aircraft's ATC ID as MSFS shows it,
 mostly the registration, also for an airline MSFS gives by name, e.g.
@@ -377,6 +386,42 @@ for up to 40, what MSFS gives and the label it got, e.g.
 Traffic goes over UDP only, as NMEA on `-com` has no traffic sentences,
 and so does `-test-traffic`. **Settings → Send traffic** turns it off
 and on at once, or `-no-traffic` for one start.
+
+## GDL90
+
+While UDP is on, SkyDemonConnect also sends GDL90, the format of
+traffic receivers and portable ADS-B boxes, to port 4000 of the same
+addresses as the ForeFlight messages: this PC (`127.0.0.1`) and every
+local network with `auto`, or this PC and the tablet you set. An
+address you give port 4000 yourself, e.g. `-udp 192.168.1.23:4000`, gets
+no GDL90, as the ForeFlight messages go there already. It sends:
+
+- the heartbeat and ForeFlight's ID message, naming it
+  `SkyDemonConnect`, once a second, also without MSFS or a flight, so
+  that the EFB keeps the device, the heartbeat then saying there is no
+  valid position;
+- while there is a position to send, the own aircraft, its Ownship Report and Geometric Altitude, five
+  times a second, with the altitude MSL for both: MSFS's pressure
+  altitude isn't read;
+- the [traffic](#traffic) once a second, the same aircraft as with the
+  X-Plane connection, each with its kind, and its label as ADS-B sends
+  it: upper case, letters and digits only, at most 8, e.g. `D-EABC` as
+  `DEABC`.
+
+SkyDemon takes one device at a time: in **Go Flying**, choose **GDL90
+Compatible** instead of **Connect to X-Plane** to use it. It then shows
+each aircraft with the symbol of its kind, e.g. a helicopter or a glider,
+but moves your own aircraft only about once a second, whatever is sent,
+and shows no attitude. With X-Plane, your aircraft moves 30 times a
+second with its attitude, and every aircraft looks like an aeroplane.
+Both go out all the time, so each device picks its own, e.g. GDL90 on
+the tablet for the traffic, and X-Plane on the PC for a smooth map.
+
+**Settings → Send GDL90** turns it off and on at once, or `-no-gdl90`
+for one start; the log says `gdl90: GDL90 on port 4000 to …` and where,
+again whenever that changes, e.g. once a tablet's name is looked up, or
+`gdl90: GDL90 off`. Like the rest, it only goes out: nothing needs to
+be let in on this PC.
 
 ## Updates
 
@@ -536,6 +581,7 @@ every start, also MSFS's:
   PC and every local network again (`auto`). It applies at once while
   UDP is on, else at the next start, e.g. after `udp=` turned it off.
 - **Send traffic** turns the [traffic](#traffic) off and on, at once.
+- **Send GDL90** turns [GDL90](#gdl90) off and on, at once.
 - **SkyDemon routes** turns the [routes](routes.md) off and on, and
   **SkyDemon's Routes folder…** sets the folder SkyDemon saves them to,
   as `-routes` does; empty, it is SkyDemon's own. A path in quotes, as
@@ -553,9 +599,9 @@ every start, also MSFS's:
 - **Open settings file** opens the settings in Notepad or your `.txt`
   editor, also for the options without an item, e.g. `com=COM11`.
 
-Changes in the menu to the tablet, while UDP is on, the traffic and,
-with the routes on, the openAIP key apply at once, and the SimBrief user
-at its next use.
+Changes in the menu to the tablet and GDL90, while UDP is on, the
+traffic and, with the routes on, the openAIP key apply at once, and the
+SimBrief user at its next use.
 [**Updates**](#updates), a menu of its own, keeps its choice in the
 settings too, as `updates=unstable` or `updates=off`, and applies it at
 once. Everything else, and changes to the file by hand, apply once
@@ -568,9 +614,9 @@ The settings are in `%LOCALAPPDATA%\SkyDemonConnect\settings.txt`, of
 64 KB at most, one option a line as on the command line but without the
 dash, e.g. `udp=127.0.0.1,192.168.1.23` or `no-traffic=true`, for any
 option that **Start with MSFS** saves: `-udp`, `-com`, `-baud`,
-`-no-xatt`, `-no-traffic`, `-no-route`, `-routes`, `-name` and
-`-updates`. Lines starting with `#` are comments. A line that is wrong,
-e.g. `baud=9600` without `com`, is left out, and the log says why
+`-no-xatt`, `-no-traffic`, `-no-gdl90`, `-no-route`, `-routes`, `-name`
+and `-updates`. Lines starting with `#` are comments. A line that is
+wrong, e.g. `baud=9600` without `com`, is left out, and the log says why
 (`settings:`). The SimBrief user and the openAIP key keep their own
 files, `simbrief-user.txt` and `openaip-key.txt`, in the same folder,
 each on its first line that isn't blank, and so does the EFB app's
@@ -586,11 +632,12 @@ An item is greyed out when this copy was started with its option, e.g.
 "Send to a tablet (-udp given at start)": an option given goes first.
 **Send traffic** is also greyed out with `-test-traffic` given at start,
 whose test traffic replaces MSFS's, and while UDP is off, as traffic
-goes over UDP only. After an update, MSFS's copy may have its options
-from an entry an older version wrote ("set in MSFS's entry: click Start
-with MSFS"): one click on **Start with MSFS** moves them into the
-settings, and the item then reads "saved: applies at MSFS's next start"
-until MSFS starts SkyDemonConnect again.
+goes over UDP only, and so is **Send GDL90** while UDP is off. After an
+update, MSFS's copy may have its options from an entry an older version
+wrote ("set in MSFS's entry: click Start with MSFS"): one click on
+**Start with MSFS** moves them into the settings, and the item then
+reads "saved: applies at MSFS's next start" until MSFS starts
+SkyDemonConnect again.
 
 ## Options
 
@@ -614,6 +661,7 @@ copy; the same click moves them into the settings.
 | `-baud`          | 115200   | COM port baud rate (with `-com`)                                                                                                 |
 | `-no-xatt`       | off      | don't send attitude messages                                                                                                     |
 | `-no-traffic`    | off      | don't send the aircraft around yours                                                                                             |
+| `-no-gdl90`      | off      | don't send [GDL90](#gdl90) to port 4000                                                                                          |
 | `-no-route`      | off      | turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, Save route for MSFS; the plugin isn't installed or updated |
 | `-routes`        |          | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes`                                             |
 | `-name`          | MSFS     | simulator name in the messages, up to 32 ASCII characters, no commas                                                             |

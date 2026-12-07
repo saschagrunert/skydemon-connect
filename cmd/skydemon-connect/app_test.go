@@ -60,6 +60,74 @@ func TestOpenOutputsNamesOnly(t *testing.T) {
 	}
 }
 
+// GDL90 is on unless -no-gdl90; the feed logs which, see
+// TestLiveOutputsGDL90.
+func TestOpenOutputsGDL90(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		args []string
+		off  bool
+	}{
+		{[]string{"-udp", "127.0.0.1"}, false},
+		{[]string{"-udp", "127.0.0.1", "-no-gdl90"}, true},
+	} {
+		l := testutil.Log(t)
+
+		outs, err := openOutputs(flags(t, tc.args...), l)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if outs.NoGDL90 != tc.off {
+			t.Errorf("%q: NoGDL90 %v, want %v", tc.args, outs.NoGDL90, tc.off)
+		}
+
+		outs.shutdown(&sync.WaitGroup{}, nil, l)
+	}
+}
+
+// The settings turn GDL90 off and on at once while UDP is on, as the
+// feed's log tells, as it tells where GDL90 goes once the targets are
+// set, also at the start.
+func TestLiveOutputsGDL90(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	f := feed.New(feed.Outputs{UDP: discardUDP{}}, l)
+	f.SetTargets([]netip.AddrPort{netip.MustParseAddrPort("192.0.2.7:49002")}, nil)
+
+	if want := "gdl90: GDL90 on port 4000 to 192.0.2.7\n"; out.String() != want {
+		t.Errorf("start: log %q, want %q", out.String(), want)
+	}
+
+	s := newLiveSettings(flags(t), t.TempDir(), l)
+	liveOutputs(s, &outputs{UDP: discardUDP{}}, nil, nil, f)
+
+	if s.useGDL90 == nil || s.useUDP == nil {
+		t.Fatalf("UDP on: useGDL90 set %v, useUDP set %v", s.useGDL90 != nil, s.useUDP != nil)
+	}
+
+	s.useGDL90(false)
+
+	if f.GDL90() || !strings.HasSuffix(out.String(), "gdl90: GDL90 off\n") {
+		t.Errorf("off: GDL90() %v, log %q", f.GDL90(), out.String())
+	}
+
+	s.useGDL90(true)
+
+	if !f.GDL90() || !strings.HasSuffix(out.String(), "gdl90: GDL90 on port 4000 to 192.0.2.7\n") {
+		t.Errorf("on: GDL90() %v, log %q", f.GDL90(), out.String())
+	}
+}
+
+// discardUDP takes every datagram, sending nothing.
+type discardUDP struct{}
+
+func (discardUDP) WriteToUDPAddrPort(b []byte, _ netip.AddrPort) (int, error) {
+	return len(b), nil
+}
+
 // What prepare couldn't do is logged as the feed starts, how long the
 // start waited for another copy, that it asked that one to quit, and why
 // it runs without the single-instance mutex.

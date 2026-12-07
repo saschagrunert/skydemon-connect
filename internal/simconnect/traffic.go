@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
@@ -87,12 +88,25 @@ const (
 	numTrafficStrings
 )
 
-// numTrafficVars counts trafficVars: the floats and the strings.
-const numTrafficVars = numTrafficFloats + numTrafficStrings
+// The floats that tell the kind of aircraft, after the strings, in this
+// order: asked for last, so that a block without them, as the sim gives
+// it once it rejected them, is still read, see trafficLen.
+const (
+	cEngineType = iota
+	cMaxWeight
+
+	numCategoryFloats
+)
+
+// numTrafficVars counts trafficVars: the floats, the strings and the
+// floats of the kind of aircraft.
+const numTrafficVars = numTrafficFloats + numTrafficStrings + numCategoryFloats
 
 // trafficVars returns the traffic definition: the floats indexed by the t*
 // constants, then the strings indexed by the s* constants: the ATC ID (the
-// registration or callsign), the airline and the flight number.
+// registration or callsign), the airline and the flight number; then the
+// floats indexed by the c* constants: the engine type and the maximum
+// gross weight.
 func trafficVars() []simVar {
 	f := float64Var
 
@@ -110,15 +124,79 @@ func trafficVars() []simVar {
 		{"ATC ID", "", datatypeString32},
 		{"ATC AIRLINE", "", datatypeString32},
 		{"ATC FLIGHT NUMBER", "", datatypeString32},
+		f("ENGINE TYPE", "enum"),
+		f("MAX GROSS WEIGHT", "pounds"),
 	}
 }
 
 // trafficStringsAt is where the strings start in one object's data block,
-// trafficDataLen its size.
+// trafficCategoryAt where the floats of the kind of aircraft do, which is
+// also the size of the shortest block read, and trafficDataLen its size.
 const (
-	trafficStringsAt = numTrafficFloats * 8
-	trafficDataLen   = trafficStringsAt + numTrafficStrings*string32Len
+	trafficStringsAt  = numTrafficFloats * 8
+	trafficCategoryAt = trafficStringsAt + numTrafficStrings*string32Len
+	trafficDataLen    = trafficCategoryAt + numCategoryFloats*8
 )
+
+// ENGINE TYPE's values that tell the kind of aircraft.
+const (
+	engineNone              = 2
+	engineHelicopterTurbine = 3
+)
+
+// The maximum gross weights, in pounds, that part the emitter categories
+// by size, as the GDL90 ICD does: light below 15,500, small from there,
+// large from 75,000, heavy above 300,000.
+const (
+	smallFromLb  = 15500
+	largeFromLb  = 75000
+	heavyAboveLb = 300000
+)
+
+// category is the emitter category of an aircraft of ENGINE TYPE engine
+// and MAX GROSS WEIGHT weightLb: a glider without an engine, if light,
+// as gliders are, a rotorcraft with a helicopter's turbine, else by
+// weight, light where not known. An object without an engine that is
+// heavier, e.g. an airship, or a model whose engine isn't set, goes by
+// its weight too.
+func category(engine, weightLb float64) uint8 {
+	var emitter gdl90.Emitter
+
+	switch {
+	case engine == engineNone && weightLb < smallFromLb:
+		emitter = gdl90.EmitterGlider
+	case engine == engineHelicopterTurbine:
+		emitter = gdl90.EmitterRotorcraft
+	case weightLb > heavyAboveLb:
+		emitter = gdl90.EmitterHeavy
+	case weightLb >= largeFromLb:
+		emitter = gdl90.EmitterLarge
+	case weightLb >= smallFromLb:
+		emitter = gdl90.EmitterSmall
+	default:
+		emitter = gdl90.EmitterLight
+	}
+
+	return uint8(emitter)
+}
+
+// blockCategory is the emitter category of an object's data block, see
+// category: light for one without the floats of the kind of aircraft, or
+// with values that aren't numbers.
+func blockCategory(data []byte) uint8 {
+	var v [numCategoryFloats]float64
+
+	if len(data) < trafficDataLen {
+		return uint8(gdl90.EmitterLight)
+	}
+
+	_, err := binary.Decode(data[trafficCategoryAt:], binary.LittleEndian, &v)
+	if err != nil || !allFinite(v[:]) {
+		return uint8(gdl90.EmitterLight)
+	}
+
+	return category(v[cEngineType], v[cMaxWeight])
+}
 
 // trafficField is string i, one of the s* constants, of an object's data
 // block of trafficDataLen bytes, as the sim gives it.
@@ -215,11 +293,13 @@ func trafficLabel(atcID, airline, flight string) string {
 // number could be any.
 const genericCallsign = "AS-GEN"
 
-// toTraffic converts one object's data block, without its ICAO address;
-// ok is false for the user's own aircraft, for objects without a position
-// or with one off the globe, and for MSFS's generic AI aircraft.
-func toTraffic(data []byte) (position.Traffic, bool) {
-	if len(data) < trafficDataLen {
+// toTraffic converts one object's data block, without its ICAO address,
+// as an aircraft: a helicopter's category is add's to set; ok is false
+// for a block shorter than minLen, see trafficLen, for the user's own
+// aircraft, for objects without a position or with one off the globe,
+// and for MSFS's generic AI aircraft.
+func toTraffic(data []byte, minLen int) (position.Traffic, bool) {
+	if len(data) < max(minLen, trafficCategoryAt) {
 		return position.Traffic{}, false
 	}
 
@@ -250,6 +330,7 @@ func toTraffic(data []byte) (position.Traffic, bool) {
 		TrackTrue: trackFromVelocity(v[tVelEast], v[tVelNorth], speed, heading),
 		GSKnots:   speed,
 		ICAO:      0,
+		Category:  blockCategory(data),
 		Airborne:  v[tOnGround] == 0,
 	}, true
 }
@@ -335,7 +416,8 @@ func (ts *trafficState) due(now time.Time, ask func(id, objectType uint32) error
 
 // add adds object objectID, entry of outOf of the answer to request id;
 // the bool reports whether that completed the answer. Answers to earlier
-// requests are ignored.
+// requests are ignored. A helicopter, by the object type asked for, is a
+// rotorcraft, whatever its block says.
 func (ts *trafficState) add(id, entry, outOf, objectID uint32, t position.Traffic, ok bool) bool {
 	for i := range ts.kinds {
 		kind := &ts.kinds[i]
@@ -345,6 +427,10 @@ func (ts *trafficState) add(id, entry, outOf, objectID uint32, t position.Traffi
 
 		if ok && outOf > 0 {
 			t.ICAO = ts.address(objectID)
+			if kind.objectType == objectTypeHelicopter {
+				t.Category = uint8(gdl90.EmitterRotorcraft)
+			}
+
 			if t.Callsign == "" {
 				t.Callsign = addressCallsign(t.ICAO)
 			}
@@ -483,6 +569,54 @@ func (d *dispatcher) logLabel(data []byte, objectID uint32, label string) {
 		logSafe(trafficString(data, sFlight)), label)
 }
 
+// rejectedCategory notes that the sim rejected call, as an exception
+// names it, if call added one of the floats of the kind of aircraft:
+// only then is a block that much shorter read, see trafficLen.
+func (d *dispatcher) rejectedCategory(call string) {
+	for _, v := range trafficVars()[numTrafficFloats+numTrafficStrings:] {
+		if call != "add "+v.name+trafficCallSuffix {
+			continue
+		}
+
+		if d.categoryOff == nil {
+			d.categoryOff = map[string]bool{}
+		}
+
+		d.categoryOff[v.name] = true
+	}
+}
+
+// trafficLen is how long a traffic block must be to be read: the
+// definition's size, less the floats of the kind of aircraft the sim
+// rejected, see rejectedCategory. A block shorter for any other reason,
+// e.g. an earlier float rejected, would be read shifted, and is dropped.
+func (d *dispatcher) trafficLen() int {
+	return trafficDataLen - len(d.categoryOff)*8
+}
+
+// checkTrafficLen logs, once, that buf, a traffic answer with an object,
+// is shorter than the definition: a variable the sim rejected, which it
+// reports only as an exception, shortens every block, and each target
+// would be dropped silently, or, without the floats of the kind of
+// aircraft, count as light.
+func (d *dispatcher) checkTrafficLen(buf []byte) {
+	n := len(buf) - dataOffset
+	if n >= trafficDataLen || d.badTraffic {
+		return
+	}
+
+	d.badTraffic = true
+
+	what := "not used"
+	if n >= d.trafficLen() {
+		what = "the kinds of aircraft not known"
+	}
+
+	d.log.Printf("simconnect: traffic data block of %d bytes (%d variables), want %d bytes "+
+		"(%d variables), %s", n, binary.LittleEndian.Uint32(buf[defineCountOffset:]),
+		trafficDataLen, numTrafficVars, what)
+}
+
 // trafficData handles a SIMCONNECT_RECV_SIMOBJECT_DATA_BYTYPE.
 func (d *dispatcher) trafficData(buf []byte) {
 	if d.h.Traffic == nil || len(buf) < dataOffset ||
@@ -491,16 +625,10 @@ func (d *dispatcher) trafficData(buf []byte) {
 	}
 
 	outOf := binary.LittleEndian.Uint32(buf[outOfOffset:])
-	t, ok := toTraffic(buf[dataOffset:])
+	t, ok := toTraffic(buf[dataOffset:], d.trafficLen())
 
-	// A variable the sim rejected, which it reports only as an exception,
-	// shortens every block: each target would be dropped silently.
-	if outOf > 0 && len(buf)-dataOffset < trafficDataLen && !d.badTraffic {
-		d.badTraffic = true
-
-		d.log.Printf("simconnect: traffic data block of %d bytes (%d variables), want %d bytes "+
-			"(%d variables), not used", len(buf)-dataOffset,
-			binary.LittleEndian.Uint32(buf[defineCountOffset:]), trafficDataLen, numTrafficVars)
+	if outOf > 0 {
+		d.checkTrafficLen(buf)
 	}
 
 	objectID := binary.LittleEndian.Uint32(buf[objectIDOffset:])

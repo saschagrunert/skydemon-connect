@@ -16,6 +16,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
+	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
@@ -79,6 +80,7 @@ type config struct {
 	demoLat, demoLon float64
 	noAttitude, demo bool
 	noTraffic        bool
+	noGDL90          bool
 	testTraffic      bool
 	noRoute          bool
 	quiet, console   bool
@@ -202,6 +204,9 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.noAttitude, "no-xatt", false, "don't send XATT attitude messages")
 	fs.BoolVar(&c.noTraffic, "no-traffic", false,
 		"don't send the aircraft around yours (XTRAFFIC) over UDP")
+	fs.BoolVar(&c.noGDL90, "no-gdl90", false,
+		"don't send GDL90 to port "+strconv.Itoa(gdl90.Port)+" of the UDP targets, for EFBs "+
+			"that read it, e.g. SkyDemon's GDL90 Compatible device")
 	fs.BoolVar(&c.noRoute, "no-route", false,
 		"turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, "+
 			"Save route for MSFS; the plugin isn't installed or updated")

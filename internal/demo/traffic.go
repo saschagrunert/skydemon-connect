@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
@@ -34,6 +35,12 @@ const (
 	icaoTest1 = 0xF00001
 	icaoTest2 = 0xF00002
 	icaoTest3 = 0xF00003
+
+	// Their GDL90 emitter categories, so that an EFB that reads them
+	// shows each with its own symbol.
+	categoryLight      = uint8(gdl90.EmitterLight)
+	categoryRotorcraft = uint8(gdl90.EmitterRotorcraft)
+	categoryGlider     = uint8(gdl90.EmitterGlider)
 )
 
 // offset moves lat/lon dist NM towards bearing (degrees true), also less
@@ -66,14 +73,16 @@ func withOwn(own position.Sample, relTrack, relKt float64) (float64, float64) {
 
 // TestTraffic makes three made-up aircraft around the own one:
 //
-//   - TEST1 circles the own aircraft anticlockwise, 2 NM out at its
-//     altitude, at 120 kt relative to it.
-//   - TEST2 passes head-on at 80 kt over the ground, again and again,
-//     from 3 NM ahead to 3 NM behind, 0.3 NM to the right and 300 ft
-//     above: close enough for a traffic warning. It closes at the own
-//     ground speed plus its own, e.g. passing every two minutes at 100 kt.
-//   - TEST3 stands on the ground, 1 NM north of where the own aircraft
-//     was first seen and 2000 ft below, until it is 10 NM away.
+//   - TEST1, a helicopter, circles the own aircraft anticlockwise, 2 NM
+//     out at its altitude, at 120 kt relative to it.
+//   - TEST2, a glider, passes head-on at 80 kt over the ground, again
+//     and again, from 3 NM ahead to 3 NM behind, 0.3 NM to the right and
+//     300 ft above: close enough for a traffic warning. It closes at the
+//     own ground speed plus its own, e.g. passing every two minutes at
+//     100 kt.
+//   - TEST3, a light aircraft, stands on the ground, 1 NM north of where
+//     the own aircraft was first seen and 2000 ft below, until it is
+//     10 NM away.
 //
 // Close to a pole, those that would pass it are left out.
 //
@@ -126,7 +135,7 @@ func (tt *TestTraffic) At(own position.Sample, now time.Time) []position.Traffic
 	if ok1 {
 		traffic = append(traffic, position.Traffic{
 			Callsign: "TEST1", ICAO: icaoTest1, Lat: lat1, Lon: lon1, AltM: own.AltM,
-			TrackTrue: track1, GSKnots: gs1, Airborne: true,
+			TrackTrue: track1, GSKnots: gs1, Category: categoryRotorcraft, Airborne: true,
 		})
 	}
 
@@ -134,14 +143,14 @@ func (tt *TestTraffic) At(own position.Sample, now time.Time) []position.Traffic
 		traffic = append(traffic, position.Traffic{
 			Callsign: "TEST2", ICAO: icaoTest2, Lat: lat2, Lon: lon2,
 			AltM:      own.AltM + passAboveFt*position.FeetToMeters,
-			TrackTrue: track2, GSKnots: gs2, Airborne: true,
+			TrackTrue: track2, GSKnots: gs2, Category: categoryGlider, Airborne: true,
 		})
 	}
 
 	if tt.anchored {
 		traffic = append(traffic, position.Traffic{
 			Callsign: "TEST3", ICAO: icaoTest3, Lat: tt.anchorLat, Lon: tt.anchorLon,
-			AltM: tt.anchorAltM,
+			AltM: tt.anchorAltM, Category: categoryLight,
 		})
 	}
 

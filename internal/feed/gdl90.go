@@ -1,0 +1,247 @@
+package feed
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"net/netip"
+	"slices"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/targets"
+)
+
+// GDL90 goes to gdl90.Port of the UDP targets' addresses, alongside the
+// ForeFlight messages, for EFBs that take it instead, e.g. SkyDemon's
+// "GDL90 Compatible" device: it tells each target's kind of aircraft,
+// which XTRAFFIC can't.
+
+// gdl90Hz is how often the own position goes out as GDL90. SkyDemon
+// moves the own aircraft about once a second whatever is sent; GDL90
+// devices send it once a second at least, some several times.
+const gdl90Hz = 5
+
+// The device's names in ForeFlight's ID message, short and long.
+const (
+	gdl90ShortName = "SkyDemon"
+	gdl90LongName  = "SkyDemonConnect"
+)
+
+// ownICAO is the own aircraft's address in the Ownship Report: none of
+// the traffic's, which the sim's are given counting up from 1.
+const ownICAO = 0xF0D000
+
+// gdl90NIC and gdl90NACp say a good GPS position: an EFB may drop a target
+// whose categories are too low.
+const (
+	gdl90NIC  = 8
+	gdl90NACp = 9
+)
+
+// GDL90Targets are the addresses of to at gdl90.Port, each once: a target
+// given with a port of its own, e.g. a second app on this PC, gets GDL90
+// at that port all the same. An address that is a target at gdl90.Port
+// itself is left out, see sharedGDL90Port: it gets the ForeFlight
+// messages there, which GDL90 would mix with.
+func GDL90Targets(to []netip.AddrPort) []netip.AddrPort {
+	out := make([]netip.AddrPort, 0, len(to))
+
+	for _, t := range to {
+		a := netip.AddrPortFrom(t.Addr(), gdl90.Port)
+		if !slices.Contains(out, a) && !slices.Contains(to, a) {
+			out = append(out, a)
+		}
+	}
+
+	return out
+}
+
+// sharedGDL90Port are the targets of to at gdl90.Port, which GDL90Targets
+// leaves out.
+func sharedGDL90Port(to []netip.AddrPort) []netip.AddrPort {
+	var out []netip.AddrPort
+
+	for _, t := range to {
+		if t.Port() == gdl90.Port {
+			out = append(out, t)
+		}
+	}
+
+	return out
+}
+
+// tellGDL90Locked returns the line for the log on GDL90, that it is off,
+// or where it goes and which targets it leaves out; "" without UDP, or
+// when the log said so last.
+func (f *Feed) tellGDL90Locked() string {
+	if f.out.UDP == nil {
+		return ""
+	}
+
+	line := "gdl90: GDL90 off"
+
+	if f.gdl90 {
+		dests := targets.List(GDL90Targets(f.targets)).Format(gdl90.Port)
+		if dests == "" {
+			dests = "no target yet"
+		}
+
+		line = fmt.Sprintf("gdl90: GDL90 on port %d to %s", gdl90.Port, dests)
+
+		if shared := sharedGDL90Port(f.targets); len(shared) > 0 {
+			line += fmt.Sprintf(", not to %s, which gets the ForeFlight messages there",
+				targets.List(shared))
+		}
+	}
+
+	if line == f.gdl90Said {
+		return ""
+	}
+
+	f.gdl90Said = line
+
+	return line
+}
+
+// logGDL90 logs line, from tellGDL90Locked, unless it is "".
+func (f *Feed) logGDL90(line string) {
+	if line != "" {
+		f.l.Print(line)
+	}
+}
+
+// SetGDL90 turns GDL90 on or off, at once, as the log tells, see
+// tellGDL90Locked.
+func (f *Feed) SetGDL90(on bool) {
+	f.mu.Lock()
+	f.gdl90 = on
+	line := f.tellGDL90Locked()
+	f.mu.Unlock()
+
+	f.logGDL90(line)
+}
+
+// GDL90 reports whether GDL90 is on.
+func (f *Feed) GDL90() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.gdl90
+}
+
+// runGDL90 sends GDL90 while it is on, until ctx is done: the heartbeat
+// and ForeFlight's ID message once a second, so that the EFB keeps the
+// device; while positions are sent, the heartbeat says the GPS position
+// is valid, and the own position goes too, at gdl90Hz. Both begin anew,
+// heartbeat first, as positions start or stop. The traffic goes with the
+// XTRAFFIC, see runTraffic.
+func (f *Feed) runGDL90(ctx context.Context) {
+	tick := time.NewTicker(time.Second / gdl90Hz)
+	defer tick.Stop()
+
+	// n counts the ticks since GDL90 was turned on or positions started
+	// or stopped, which sending tells.
+	n, sending := 0, false
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-tick.C:
+			f.mu.Lock()
+			own, send := f.toSendLocked(now)
+			on, dests := f.gdl90, f.targets
+			f.mu.Unlock()
+
+			if !on {
+				n = 0
+
+				continue
+			}
+
+			if send != sending {
+				n, sending = 0, send
+			}
+
+			second := n%gdl90Hz == 0
+			n++
+
+			var msgs [][]byte
+			if second {
+				msgs = append(msgs, gdl90.Heartbeat(now, send),
+					gdl90.ForeFlightID(gdl90ShortName, gdl90LongName))
+			}
+
+			if send {
+				r := ownReport(own, f.out.Name)
+				msgs = append(msgs, gdl90.OwnshipReport(&r), gdl90.OwnshipGeoAltitude(r.AltFt))
+			}
+
+			// Failures show in the ForeFlight messages, which go to
+			// the same addresses.
+			f.sendGDL90(msgs, GDL90Targets(dests))
+		}
+	}
+}
+
+// sendGDL90Traffic sends the Traffic Report of every target in traffic to
+// dests.
+func (f *Feed) sendGDL90Traffic(traffic []position.Traffic, dests []netip.AddrPort) {
+	msgs := make([][]byte, len(traffic))
+	for i := range traffic {
+		r := trafficReport(&traffic[i])
+		msgs[i] = gdl90.TrafficReport(&r)
+	}
+
+	f.sendGDL90(msgs, dests)
+}
+
+// sendGDL90 sends each of msgs, one to a datagram, to each of dests.
+func (f *Feed) sendGDL90(msgs [][]byte, dests []netip.AddrPort) {
+	for _, msg := range msgs {
+		for _, t := range dests {
+			_, _ = f.out.UDP.WriteToUDPAddrPort(msg, t)
+		}
+	}
+}
+
+// ownReport is the Ownship Report of s, called name. The sample has no
+// pressure altitude, so the altitude MSL stands in, as for the traffic,
+// whose altitudes are MSL too; nor a vertical speed, which isn't sent.
+func ownReport(s position.Sample, name string) gdl90.Report {
+	return gdl90.Report{
+		Callsign:  name,
+		Lat:       s.Lat,
+		Lon:       s.Lon,
+		AltFt:     s.AltM / position.FeetToMeters,
+		GSKnots:   s.GSKnots,
+		TrackTrue: s.TrackTrue,
+		VSFpm:     math.NaN(),
+		ICAO:      ownICAO,
+		NIC:       gdl90NIC,
+		NACp:      gdl90NACp,
+		Emitter:   gdl90.EmitterNoInfo,
+		Airborne:  !s.OnGround,
+	}
+}
+
+// trafficReport is the Traffic Report of t, its altitude MSL as the own
+// aircraft's, see ownReport.
+func trafficReport(t *position.Traffic) gdl90.Report {
+	return gdl90.Report{
+		Callsign:  t.Callsign,
+		Lat:       t.Lat,
+		Lon:       t.Lon,
+		AltFt:     t.AltM / position.FeetToMeters,
+		GSKnots:   t.GSKnots,
+		TrackTrue: t.TrackTrue,
+		VSFpm:     t.VSFpm,
+		ICAO:      t.ICAO,
+		NIC:       gdl90NIC,
+		NACp:      gdl90NACp,
+		Emitter:   gdl90.Emitter(t.Category),
+		Airborne:  t.Airborne,
+	}
+}

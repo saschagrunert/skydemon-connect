@@ -35,6 +35,13 @@ func TestTestTraffic(t *testing.T) {
 				d, targets[0].Airborne, targets[1].Airborne, targets[2].Airborne)
 		}
 
+		// A helicopter, a glider and a light aircraft, in GDL90's
+		// emitter categories.
+		if c := []uint8{targets[0].Category, targets[1].Category, targets[2].Category}; c[0] != 7 ||
+			c[1] != 9 || c[2] != 1 {
+			t.Errorf("%v: categories %v, want [7 9 1]", d, c)
+		}
+
 		seen := map[uint32]bool{}
 		for _, x := range targets {
 			seen[x.ICAO] = true
