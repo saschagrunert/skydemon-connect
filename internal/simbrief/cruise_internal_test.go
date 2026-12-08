@@ -278,6 +278,8 @@ func TestLevelText(t *testing.T) {
 		{1000, false, "1,000 ft"},
 		{12500, false, "12,500 ft"},
 		{99900, false, "99,900 ft"},
+		{-100, false, "-100 ft"},
+		{-100000, false, "-100,000 ft"},
 		{7500, true, "FL75"},
 		{33000, true, "FL330"},
 	} {

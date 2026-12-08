@@ -4144,6 +4144,17 @@ test("cockpit set-up, autopilot altitude: set at the route's start to its first 
   );
 });
 
+test("cockpit set-up: one that fails once it started says so, not that it sets up", async () => {
+  const g = await withAutopilot();
+  g.p.setup.values = () => {
+    throw new Error("broken");
+  };
+  await pollFor(g, VFR_ROUTE);
+  assert.equal(g.p.setup.state, "Cockpit not set up: broken");
+  assert.equal(g.p.setup.done, false);
+  assert.match(g.scope.logged.error.join("\n"), /cockpit not set up: broken/);
+});
+
 test("cockpit set-up, autopilot altitude: LOAD over another's flight plan at the start sets it", async () => {
   const g = await withAutopilot();
   ownLoad(g.scope, g.p);

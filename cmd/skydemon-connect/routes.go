@@ -503,13 +503,13 @@ func serveRoutes(
 	}
 }
 
-// listenFor listens on addr until it can, or ctx is done: nil then, or for
-// another error than the port in use, which it logs. A port in use is
-// listened on again, after lg.retry, then twice as long each time, up to
-// listenMaxWait: Windows may keep it for a while after the copy before
-// quit, while the connections it accepted close, and another program may
-// let go of it later. Only after lg.giveUp of that is it told as taken,
-// and listened on every listenSlowWait from then on.
+// listenFor listens on addr until it can, or ctx is done: nil then,
+// unlogged, or for another error than the port in use, which it logs. A
+// port in use is listened on again, after lg.retry, then twice as long
+// each time, up to listenMaxWait: Windows may keep it for a while after
+// the copy before quit, while the connections it accepted close, and
+// another program may let go of it later. Only after lg.giveUp of that
+// is it told as taken, and listened on every listenSlowWait from then on.
 func (lg *listening) listenFor(
 	ctx context.Context,
 	addr string,
@@ -536,7 +536,11 @@ func (lg *listening) listenFor(
 			}
 
 			return listener
-		case !addrInUse(err) || ctx.Err() != nil:
+		case ctx.Err() != nil:
+			// Quitting, which the error, e.g. the port in use, isn't of
+			// interest to.
+			return nil
+		case !addrInUse(err):
 			logServed(err, l)
 
 			return nil

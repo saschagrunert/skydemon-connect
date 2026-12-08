@@ -1621,3 +1621,26 @@ func TestRunRoutesImports(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// A listen that fails as the app quits isn't logged: whatever it failed
+// with, e.g. the port in use while it was retried, doesn't matter then.
+func TestListenForQuitting(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	l, out := testutil.Logger()
+	inUse := addrInUseErr(t)
+	listens := &listening{
+		listen: func(context.Context, string) (net.Listener, error) {
+			cancel()
+
+			return nil, inUse
+		},
+		retry: time.Millisecond, giveUp: time.Second,
+	}
+
+	got := listens.listenFor(ctx, "127.0.0.1:0", new(routeProblems), l)
+	if got != nil || out.String() != "" {
+		t.Errorf("listener %v, log %q", got, out)
+	}
+}

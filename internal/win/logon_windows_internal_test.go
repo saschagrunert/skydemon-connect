@@ -7,7 +7,7 @@ import (
 	"unsafe"
 )
 
-// Every procedure of the logon start exists, as the input box's.
+// Every procedure of the logon start exists, as the dialogs'.
 func TestLogonProcsExist(t *testing.T) {
 	t.Parallel()
 

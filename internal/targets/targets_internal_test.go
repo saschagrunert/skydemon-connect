@@ -778,3 +778,19 @@ func TestRefreshFastKeepsHost(t *testing.T) {
 		<-done
 	})
 }
+
+// A host name given twice, in any case, is looked up once: each failed
+// lookup would count twice otherwise, and drop it early.
+func TestParseDuplicateHosts(t *testing.T) {
+	t.Parallel()
+
+	spec, err := Parse("ipad.local,IPad.Local,ipad.local:4000,ipad.local", 49002)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []hostPort{{name: "ipad.local", port: 49002}, {name: "ipad.local", port: 4000}}
+	if !slices.Equal(spec.hosts, want) {
+		t.Errorf("hosts %v, want %v", spec.hosts, want)
+	}
+}

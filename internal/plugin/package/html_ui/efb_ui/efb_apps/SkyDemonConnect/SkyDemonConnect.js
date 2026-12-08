@@ -3061,11 +3061,32 @@
      * tried again with each poll, see tick, the reason in state; given up
      * once flown. flew tells whether the aircraft has flown in this
      * flight, current whether the flight it was for still runs.
+     * One that fails says so in state, in the flight it was for, and
+     * rejects: it isn't left saying it sets up.
      * @param {() => boolean} current
      * @param {boolean} flew
      * @returns {Promise<SetupTold | null>}
      */
     async attempt(current, flew) {
+      const generation = this.generation;
+      try {
+        return await this.setUp(current, flew);
+      } catch (e) {
+        if (generation === this.generation) {
+          this.state = "Cockpit not set up: " + errorText(e);
+          this.done = false;
+        }
+        throw e;
+      }
+    }
+
+    /**
+     * attempt, without its failure said.
+     * @param {() => boolean} current
+     * @param {boolean} flew
+     * @returns {Promise<SetupTold | null>}
+     */
+    async setUp(current, flew) {
       const w = this.waiting;
       if (!w || this.over) {
         return null;
@@ -8796,13 +8817,12 @@
             });
         })
         .catch((e) => {
+          // A set-up that failed says so in its state already, see
+          // CockpitSetup.attempt; one shown that failed is set up.
           console.error(
-            "[SkyDemonConnect] cockpit not set up: " + errorText(e),
+            "[SkyDemonConnect] cockpit not set up, or not shown: " +
+              errorText(e),
           );
-          if (this.flight === flight) {
-            this.setup.state = "Cockpit not set up: " + errorText(e);
-            this.setup.done = false;
-          }
         })
         .then(done);
     }
@@ -8916,12 +8936,15 @@
      * taxies out from its start, faster than TAXI_OUT_KT, before it has
      * flown: where they clearly differ, see taxiCheck, the page says so
      * and a notification warns. Whether or not the cockpit set-up is on.
+     * Not before a route was shown in this flight, see startFlight: the
+     * flight before's, still kept, may be of another aircraft.
      */
     checkTaxi() {
       const d = this.details.get();
       if (
         this.taxiChecked ||
         this.away ||
+        this.shown === null ||
         !d ||
         !this.route ||
         d.route.id !== this.route.id ||

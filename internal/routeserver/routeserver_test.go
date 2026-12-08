@@ -736,6 +736,29 @@ func TestOtherPlugin(t *testing.T) {
 	}
 }
 
+// While SkyDemon routes are off, a client's first request is logged only
+// from the sim's origin: a web page's, e.g. an image's without one, would
+// take the plugin's place in the log.
+func TestRoutesOffFirstAskFromSim(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	s := routeserver.New(&routeserver.Config{Log: l, Off: true})
+
+	get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&client=efb", "")
+
+	if strings.Contains(out.String(), "asked for the first time") {
+		t.Errorf("a request without the sim's origin logged:\n%s", out)
+	}
+
+	get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&client=efb", coui)
+
+	if !strings.Contains(out.String(), "the EFB asked for the first time; told that SkyDemon "+
+		"routes are off") {
+		t.Errorf("the EFB's first request not logged:\n%s", out)
+	}
+}
+
 // While an update of the plugin waits for MSFS to close, the header says
 // so rather than give the new plugin's ID, and the log that MSFS runs the
 // older one; while one is refused, it says that, also while one waits;

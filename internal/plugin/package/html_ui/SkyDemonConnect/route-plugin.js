@@ -4668,11 +4668,32 @@
      * tried again with each poll, see tick, the reason in state; given up
      * once flown. flew tells whether the aircraft has flown in this
      * flight, current whether the flight it was for still runs.
+     * One that fails says so in state, in the flight it was for, and
+     * rejects: it isn't left saying it sets up.
      * @param {() => boolean} current
      * @param {boolean} flew
      * @returns {Promise<SetupTold | null>}
      */
     async attempt(current, flew) {
+      const generation = this.generation;
+      try {
+        return await this.setUp(current, flew);
+      } catch (e) {
+        if (generation === this.generation) {
+          this.state = "Cockpit not set up: " + errorText(e);
+          this.done = false;
+        }
+        throw e;
+      }
+    }
+
+    /**
+     * attempt, without its failure said.
+     * @param {() => boolean} current
+     * @param {boolean} flew
+     * @returns {Promise<SetupTold | null>}
+     */
+    async setUp(current, flew) {
       const w = this.waiting;
       if (!w || this.over) {
         return null;

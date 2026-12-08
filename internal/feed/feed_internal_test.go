@@ -1609,3 +1609,39 @@ func TestFlightPauseMovedSameRun(t *testing.T) {
 		}
 	})
 }
+
+// A pause ends as the aircraft moves in the air too, not only on the
+// ground, and counts no more after maxPause: traffic is moved on again.
+func TestFlightPauseEndsAirborne(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		tracker := newFlightTracker()
+		flying := position.Sample{Lat: 51, Lon: 12, GSKnots: 100}
+
+		tracker.setLive(true)
+		tracker.update(flying, time.Now())
+		tracker.setPaused(true)
+		time.Sleep(2 * pauseSettle)
+
+		moved := flying
+		moved.Lat += 1e-3
+		tracker.update(moved, time.Now())
+
+		if tracker.isPaused() {
+			t.Error("moving in the air didn't end the pause")
+		}
+
+		tracker.setPaused(true)
+
+		if !tracker.isPaused() {
+			t.Fatal("not paused right after the pause began")
+		}
+
+		time.Sleep(maxPause)
+
+		if tracker.isPaused() {
+			t.Error("still paused after maxPause")
+		}
+	})
+}

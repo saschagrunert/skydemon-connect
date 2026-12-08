@@ -9,7 +9,7 @@ import (
 	"unsafe"
 )
 
-// Every procedure of the settings window exists, as the input box's.
+// Every procedure of the settings window exists, as the dialogs'.
 func TestFormProcsExist(t *testing.T) {
 	t.Parallel()
 
@@ -172,10 +172,5 @@ func TestFormOneAtATime(t *testing.T) {
 	_, err := d.Form(0, testForm())
 	if !errors.Is(err, errDialog) {
 		t.Errorf("err %v", err)
-	}
-
-	_, _, err = d.Input(0, &Input{Title: "T", Prompt: "P", Text: "", Check: nil, Secret: false})
-	if !errors.Is(err, errDialog) {
-		t.Errorf("input: err %v", err)
 	}
 }

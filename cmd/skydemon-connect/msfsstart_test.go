@@ -263,6 +263,36 @@ func TestToggleMSFSPartly(t *testing.T) {
 	}
 }
 
+// With no exe.xml changed at all, the box says so, and that the options
+// are saved as settings all the same, which apply from the next start.
+func TestToggleMSFSNoneChanged(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "exe.xml")
+
+	err := os.WriteFile(path, []byte("<SimBase.Document>\r\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	installs := exexml.Installs{path}
+	start := &msfsStart{
+		exe: `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`, log: testutil.Log(t),
+		installs: func() exexml.Installs { return installs },
+		save: func([]string) (savedOptions, error) {
+			return savedOptions{Saved: []string{"udp=192.168.1.5"}}, nil
+		},
+	}
+
+	told := start.toggle()
+
+	if told.Title != "" ||
+		!strings.HasPrefix(told.Text, "Couldn't change the list of programs MSFS starts") ||
+		!strings.HasSuffix(told.Text, "\n\nSaved as settings: udp=192.168.1.5.") {
+		t.Errorf("told %+v", told)
+	}
+}
+
 // oldEntry writes an older version's entry for exe, with an option, to
 // the exe.xml at path.
 func oldEntry(t *testing.T, path, exe string) {

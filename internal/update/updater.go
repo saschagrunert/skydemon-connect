@@ -272,8 +272,10 @@ func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Du
 		return Every, false
 	case errors.Is(err, ErrNotWritable):
 		u.cfg.Log.Printf("update: off until the next start: %v", err)
-		u.tell("Updates can't be installed: " + sentence(err) + " Move SkyDemonConnect to a " +
-			`folder of your own, e.g. %LOCALAPPDATA%\Programs\SkyDemonConnect.`)
+		// The error, with its folder twice, is logged: told, it would
+		// push the advice out of the balloon.
+		u.tell("Updates can't be installed: SkyDemonConnect can't write to its folder. Move it " +
+			`to a folder of your own, e.g. %LOCALAPPDATA%\Programs\SkyDemonConnect.`)
 
 		u.mu.Lock()
 		u.stopped = err
@@ -354,8 +356,10 @@ func (u *Updater) update(ctx context.Context, channel Channel, asked bool) error
 
 	switch {
 	case channel == Unstable && errors.Is(err, ErrNoRelease):
-		// No build of main at all is no error: there is nothing to do.
-		u.cfg.Log.Printf("update: %s: no build of main yet", channel)
+		// No build of main at all is no error: there is nothing to do,
+		// nor to install, e.g. as the builds were withdrawn.
+		u.drop()
+		u.cfg.Log.Printf("update: %s: no build of main", channel)
 
 		if asked {
 			u.tell("There is no build of main to update to yet.")
@@ -430,8 +434,10 @@ func (u *Updater) wanted(c *Candidate, channel Channel, asked bool) bool {
 // main whose SHA256SUMS is there, signed, and lists its zip, or else
 // ErrBusy. A release no newer than this copy is picked as it is, without
 // its zip: its signature and SHA256SUMS don't matter, as it isn't
-// installed. Any other error, e.g. offline, or a signature that is
-// wrong, fails the check: an older build isn't taken for it.
+// installed; but not after a newer build of main that isn't complete,
+// which is ErrBusy, to check again soon. Any other error, e.g. offline,
+// or a signature that is wrong, fails the check: an older build isn't
+// taken for it.
 func (u *Updater) pick(
 	ctx context.Context,
 	rels []*Release,
@@ -439,8 +445,12 @@ func (u *Updater) pick(
 ) (*Candidate, []byte, error) {
 	err := fmt.Errorf("%w: none of %s", ErrNoRelease, channel)
 
-	for _, rel := range rels {
+	for i, rel := range rels {
 		if rel.Version.Compare(u.current) <= 0 {
+			if i > 0 {
+				break
+			}
+
 			return &Candidate{Version: rel.Version}, nil, nil
 		}
 

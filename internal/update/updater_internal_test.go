@@ -245,11 +245,12 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 		}
 
 		// The next build of main, being published: its SHA256SUMS isn't
-		// there yet, so the one before, still listed, this one, is the
-		// newest, which needs no SHA256SUMS, as it isn't installed. With
-		// that one deleted, as each build of main deletes the one before,
-		// and the next one's signature not there yet, none is complete.
-		// Then it is.
+		// there yet, which is told, to check again soon, and not that
+		// this copy is up to date. The one before, still listed, this
+		// one, needs no SHA256SUMS, as it isn't installed. With that one
+		// deleted, as each build of main deletes the one before, and the
+		// next one's signature not there yet, none is complete. Then it
+		// is.
 		src.publish(t, Unstable, "v0.6.0-13-gabcdef0", appFiles()...)
 
 		newest, before := src.releases[Unstable][0], src.releases[Unstable][1]
@@ -259,7 +260,7 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 		u.CheckNow()
 		synctest.Wait()
 
-		if s, n := u.Staged(), u.Notice(); s != nil || !strings.Contains(n, "is up to date") {
+		if s, n := u.Staged(), u.Notice(); s != nil || !strings.Contains(n, "being published") {
 			t.Errorf("staged before it was complete: %+v, %q", s, n)
 		}
 
@@ -268,7 +269,7 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 		u.CheckNow()
 		synctest.Wait()
 
-		if n := u.Notice(); !strings.Contains(n, "is up to date") {
+		if n := u.Notice(); !strings.Contains(n, "being published") {
 			t.Errorf("this one's SHA256SUMS gone: notice %q", n)
 		}
 
@@ -631,6 +632,7 @@ func TestUpdaterNotWritable(t *testing.T) {
 		// SHA256SUMS and its signature only, not the zip.
 		if fetched != 2 || !errors.Is(u.Off(), ErrNotWritable) ||
 			!strings.HasPrefix(u.Notice(), "Updates can't be installed: ") ||
+			strings.Contains(u.Notice(), u.cfg.Dir) ||
 			!strings.Contains(out.String(), "update: off until the next start") {
 			t.Errorf("fetched %d, off %v\n%s", fetched, u.Off(), out)
 		}
@@ -1089,6 +1091,59 @@ func TestUpdaterUnstableFallsBack(t *testing.T) {
 	if s == nil || s.Version.String() != "v1.0.0-1-gabcdef0" ||
 		!strings.Contains(out.String(), "unstable-v1.0.0-2-g1234567 isn't complete") {
 		t.Errorf("staged %+v\n%s", s, out)
+	}
+}
+
+// A build of main newer than this copy that isn't complete yet isn't
+// passed over for an older one, which would say this copy is up to date
+// and check again only after Every: it is tried again soon.
+func TestUpdaterUnstableBusyNotUpToDate(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{}
+	src.publish(t, Unstable, "v1.0.0-1-gabcdef0", appFiles()...)
+	src.publish(t, Unstable, "v1.0.0-2-g1234567", appFiles()...)
+
+	newest := src.releases[Unstable][0]
+	src.assets[newest.Sums.URL] = []byte(sum + "  SkyDemonConnect-v1.0.0-1-gabcdef0.zip\n")
+	src.sign(newest, testUnstable())
+
+	u, out := newTest(t, "v1.0.0-1-gabcdef0", src, &channelOf{ch: Unstable})
+	failures := 0
+
+	wait, _ := u.check(t.Context(), false, &failures)
+	if wait != minBackoff || u.Staged() != nil || strings.Contains(out.String(), "is the latest") ||
+		!strings.Contains(out.String(), ErrBusy.Error()) {
+		t.Errorf("wait %v, staged %+v\n%s", wait, u.Staged(), out)
+	}
+}
+
+// A build of main staged is dropped once no build of main is out at all,
+// e.g. as the builds were withdrawn: it isn't installed.
+func TestUpdaterUnstableWithdrawnDrops(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{}
+	src.publish(t, Unstable, "v1.0.0-1-gabcdef0", appFiles()...)
+
+	u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Unstable})
+	failures := 0
+
+	u.check(t.Context(), false, &failures)
+
+	if u.Staged() == nil {
+		t.Fatalf("not staged\n%s", out)
+	}
+
+	src.mu.Lock()
+	delete(src.releases, Unstable)
+	src.mu.Unlock()
+
+	u.check(t.Context(), false, &failures)
+
+	_, err := os.Stat(filepath.Join(u.cfg.Dir, StagingName))
+	if u.Staged() != nil || !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("staged %+v, staging %v\n%s", u.Staged(), err, out)
 	}
 }
 

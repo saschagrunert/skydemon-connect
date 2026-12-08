@@ -172,10 +172,17 @@ func (m *msfsStart) toggle() tray.Told {
 	case err != nil && len(done) == 0:
 		m.log.Printf("tray: exe.xml: %v", err)
 
-		return tray.Told{
-			Text: "Couldn't change the list of programs MSFS starts (its exe.xml):\n\n" +
-				err.Error(),
+		text := "Couldn't change the list of programs MSFS starts (its exe.xml):\n\n" +
+			err.Error()
+
+		// The options are saved already, and apply from the next start,
+		// also one by hand: the old entries left as they are still hold
+		// theirs.
+		if s := partlySaved(saved, false); s != "" {
+			text += "\n\n" + s
 		}
+
+		return tray.Told{Text: text}
 	case err != nil:
 		return m.partly(enable, installs, done, saved, err)
 	}

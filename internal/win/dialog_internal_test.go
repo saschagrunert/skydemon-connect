@@ -14,20 +14,6 @@ type parsedItem struct {
 	x, y, wide, hi uint16
 }
 
-// parseTemplate reads a DLGTEMPLATE back, checking that each item starts
-// on a 32-bit boundary, as Windows wants it: its style, title, font and
-// items.
-func parseTemplate(t *testing.T, b []byte) (uint32, string, string, []parsedItem) {
-	t.Helper()
-
-	p := parseSized(t, b)
-	if p.width != boxWidth || p.height != boxHeight {
-		t.Errorf("size %d×%d", p.width, p.height)
-	}
-
-	return p.style, p.title, p.font, p.items
-}
-
 // parsed is a template read back.
 type parsed struct {
 	title, font   string
@@ -36,7 +22,9 @@ type parsed struct {
 	width, height uint16
 }
 
-// parseSized is parseTemplate, also of the box's size, unchecked.
+// parseSized reads a DLGTEMPLATE back, checking that each item starts on
+// a 32-bit boundary, as Windows wants it: its style, title, font, size and
+// items.
 func parseSized(t *testing.T, b []byte) parsed {
 	t.Helper()
 
@@ -117,55 +105,6 @@ func parseSized(t *testing.T, b []byte) parsed {
 
 	return parsed{
 		title: title, font: font, items: items, style: style, width: width, height: height,
-	}
-}
-
-// The template holds the box: its title and font, the prompt, the text,
-// hidden when secret, OK as the default button and Cancel, each inside
-// the box.
-func TestInputTemplate(t *testing.T) {
-	t.Parallel()
-
-	for _, secret := range []bool{false, true} {
-		style, title, font, items := parseTemplate(t,
-			inputTemplate("Send to a tablet", "The tablet's address, e.g. 192.168.1.23:", secret))
-
-		if style&dsSetFont == 0 || style&dsModalFrame == 0 || title != "Send to a tablet" ||
-			font != dialogFont {
-			t.Errorf("style %x, title %q, font %q", style, title, font)
-		}
-
-		if len(items) != inputItems {
-			t.Fatalf("%d items", len(items))
-		}
-
-		want := []struct {
-			text      string
-			id, class uint16
-		}{
-			{"The tablet's address, e.g. 192.168.1.23:", idPrompt, classStatic},
-			{"", idText, classEdit},
-			{"OK", idOK, classButton},
-			{"Cancel", idCancel, classButton},
-		}
-
-		for i, item := range items {
-			if item.text != want[i].text || item.id != want[i].id || item.class != want[i].class {
-				t.Errorf("item %d: %+v, want %+v", i, item, want[i])
-			}
-
-			if item.x+item.wide > boxWidth || item.y+item.hi > boxHeight {
-				t.Errorf("item %d outside the box: %+v", i, item)
-			}
-		}
-
-		if hidden := items[1].style&esPassword != 0; hidden != secret {
-			t.Errorf("secret %v: text hidden %v", secret, hidden)
-		}
-
-		if items[2].style&bsDefPush == 0 || items[1].style&wsTabStop == 0 {
-			t.Errorf("OK %x, text %x", items[2].style, items[1].style)
-		}
 	}
 }
 

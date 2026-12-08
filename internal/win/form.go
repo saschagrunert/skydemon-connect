@@ -1,7 +1,7 @@
 package win
 
 // The settings window: a Form of groups of fields, laid out in one or two
-// columns as a DLGTEMPLATE, as the input box is, without a resource file,
+// columns as a DLGTEMPLATE, see dialogTemplate, without a resource file,
 // and tested on any OS.
 
 // FieldKind is what a FormField is.
@@ -79,7 +79,9 @@ func (e *FieldError) Error() string { return e.Err.Error() }
 func (e *FieldError) Unwrap() error { return e.Err }
 
 // NoteRoom is about how many characters a Form's note shows, in a form of
-// two columns, as PromptRoom the input box's prompt.
+// two columns: dialog units are a quarter of the font's average character
+// wide and an eighth of it high, and some of each line goes as it wraps
+// at a word.
 const NoteRoom = noteHeight / lineUnits * (2*columnWidth + formMargin) / charUnits *
 	wrapPercent / 100
 

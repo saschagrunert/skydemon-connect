@@ -368,11 +368,15 @@ func givesWay(exe string) (*update.Journal, bool) {
 	return update.GivesWay(dir, version, processAlive)
 }
 
-// selfOwner is this process, for the journal of an update it installs.
-func selfOwner() update.Owner {
-	started, _ := win.SelfStarted()
+// selfOwner is this process, for the journal of an update it installs,
+// or why it can't tell when it started.
+func selfOwner() (update.Owner, error) {
+	started, err := win.SelfStarted()
+	if err != nil {
+		return update.Owner{}, fmt.Errorf("when this process started: %w", err)
+	}
 
-	return update.Owner{PID: os.Getpid(), Started: started}
+	return update.Owner{PID: os.Getpid(), Started: started}, nil
 }
 
 // processAlive reports whether o still runs: the process of its PID,
