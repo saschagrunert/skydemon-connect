@@ -26,6 +26,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
+	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // settle is a start's handling of the journal in dir, for version self:
@@ -931,10 +932,24 @@ func (s *appSource) Fetch(_ context.Context, a update.Asset, _ int64) ([]byte, e
 	return s.sums, nil
 }
 
-// The Updates items choose the channel, saved in the settings, and check
-// at once; with an update ready, it is due once MSFS isn't running, no
-// flight is live, and MSFS didn't start this copy.
-func TestUpdatesItems(t *testing.T) {
+// updatesWindow is the settings window of a's settings and a.
+func updatesWindow(a *appUpdate) *testSettings {
+	return &testSettings{
+		liveSettings: a.settings, window: &settingsWindow{s: a.settings, updates: a},
+	}
+}
+
+// channelField is the Channel field of a's settings window.
+func channelField(t *testing.T, a *appUpdate) win.FormField {
+	t.Helper()
+
+	return updatesWindow(a).field(t, labelChannel)
+}
+
+// The settings window chooses the channel, saved in the settings, and
+// checks at once; with an update ready, it is due once MSFS isn't
+// running, no flight is live, and MSFS didn't start this copy.
+func TestUpdatesChannel(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -947,21 +962,24 @@ func TestUpdatesItems(t *testing.T) {
 		a.connected = func() bool { return connected }
 		a.u = a.updater(newAppSource(t))
 
-		items := a.items()
-		if len(items) != 4 || !items[0].Checked || !items[0].Radio ||
-			items[3].Text != checkNowText ||
-			!items[3].Separate ||
-			items[0].Off != "" {
-			t.Fatalf("items %+v", items)
+		f := channelField(t, a)
+		if f.Off != "" || f.Chosen != 0 ||
+			!slices.Equal(f.Choices, []string{"Releases", "Unstable", "Off"}) {
+			t.Fatalf("channel %+v", f)
+		}
+
+		if cmd := a.checkUpdates(); cmd.Off != "" {
+			t.Errorf("check off: %q", cmd.Off)
 		}
 
 		a.run()
 		defer a.stopChecks()
 
-		msg, err := items[1].Change("")
-		if err != nil || !strings.HasPrefix(msg, "Updates: Unstable.") ||
-			a.channel() != update.Unstable {
-			t.Errorf("unstable: %q %v", msg, err)
+		w := updatesWindow(a)
+
+		if msg := w.set(t, map[string]string{labelChannel: "1"}); msg !=
+			"Saved: updates: Unstable, checking now." || a.channel() != update.Unstable {
+			t.Errorf("unstable: %q", msg)
 		}
 
 		synctest.Wait()
@@ -970,14 +988,20 @@ func TestUpdatesItems(t *testing.T) {
 			t.Error("due without an update")
 		}
 
-		msg, err = items[0].Change("")
+		msg := w.set(t, map[string]string{labelChannel: "0"})
 
 		synctest.Wait()
 
-		if err != nil || a.channel() != update.Releases ||
-			!strings.HasPrefix(msg, "Updates: Releases") ||
+		if a.channel() != update.Releases || msg != "Saved: updates: Releases, checking now." ||
 			!strings.Contains(a.notice(), "v1.1.0 is downloaded") {
-			t.Errorf("releases: %q %v\n%s", msg, err, out)
+			t.Errorf("releases: %q\n%s", msg, out)
+		}
+
+		// Releases is the default, so choosing it takes the line out of
+		// the settings.
+		values, _, err := readSettings(a.settings.dir)
+		if _, ok := values["updates"]; ok || err != nil {
+			t.Errorf("settings %v %v", values, err)
 		}
 
 		for _, tc := range []struct {
@@ -995,34 +1019,57 @@ func TestUpdatesItems(t *testing.T) {
 			}
 		}
 
-		msg, err = items[2].Change("")
-		if err != nil || msg != "Updates off: SkyDemonConnect stays at v1.0.0." ||
-			a.channel() != update.Off {
-			t.Errorf("off: %q %v", msg, err)
+		if msg := w.set(t, map[string]string{labelChannel: "2"}); msg !=
+			"Saved: updates off, staying at v1.0.0." || a.channel() != update.Off {
+			t.Errorf("off: %q", msg)
 		}
 
-		if items := a.items(); items[3].Off != updatesOffOff || !items[2].Checked {
-			t.Errorf("items %+v", items)
+		if cmd := a.checkUpdates(); cmd.Off != updatesOffOff || channelField(t, a).Chosen != 2 {
+			t.Errorf("check off %q", cmd.Off)
 		}
 	})
 }
 
-// The items say why they can't be used: a development build, no exe
-// path, a renamed exe, -updates given.
-func TestUpdatesItemsOff(t *testing.T) {
+// Check for updates now checks at once.
+func TestCheckUpdates(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		a, _ := testUpdate(t, t.TempDir(), &starts{})
+		a.u = a.updater(newAppSource(t))
+
+		a.run()
+		defer a.stopChecks()
+
+		cmd := a.checkUpdates()
+		if cmd.Off != "" || cmd.Run() != checkingText {
+			t.Errorf("check %+v", cmd)
+		}
+
+		synctest.Wait()
+
+		if !strings.Contains(a.notice(), "v1.1.0 is downloaded") {
+			t.Error("not checked")
+		}
+	})
+}
+
+// The channel and Check for updates now say why they can't be used: a
+// development build, no exe path, a renamed exe, -updates given.
+func TestUpdatesOff(t *testing.T) {
 	t.Parallel()
 
 	a, _ := testUpdate(t, t.TempDir(), &starts{})
-	if off := a.items()[0].Off; off != devBuildText {
+	if off := channelField(t, a).Off; off != devBuildText || a.checkUpdates().Off != devBuildText {
 		t.Errorf("dev build: %q", off)
 	}
 
 	a, _ = testUpdate(t, t.TempDir(), &starts{}, "-updates=unstable")
 	a.u = a.updater(newAppSource(t))
 
-	if items := a.items(); items[1].Off != "-updates given at start" || items[3].Off != "" ||
-		a.channel() != update.Unstable {
-		t.Errorf("given: %+v", items)
+	if f := channelField(t, a); f.Off != "-updates given at start" || f.Chosen != 1 ||
+		a.checkUpdates().Off != "" || a.channel() != update.Unstable {
+		t.Errorf("given: %+v", f)
 	}
 
 	// Without a folder for the settings, checking works all the same.
@@ -1033,13 +1080,13 @@ func TestUpdatesItemsOff(t *testing.T) {
 	a.self = "v1.0.0"
 	a.u = a.updater(newAppSource(t))
 
-	if items := a.items(); items[0].Off != noFolderText || items[3].Off != "" {
-		t.Errorf("no folder: %+v", items)
+	if off := channelField(t, a).Off; off != noFolderText || a.checkUpdates().Off != "" {
+		t.Errorf("no folder: %q", off)
 	}
 
 	a = newAppUpdate(c, "SkyDemonConnect.exe", newLiveSettings(c, "", l), nil, l)
 
-	if off := a.items()[0].Off; off != noExeText || a.due() || a.finish(nil, nil) {
+	if off := a.off(); off != noExeText || a.due() || a.finish(nil, nil) {
 		t.Errorf("no exe: %q", off)
 	}
 
@@ -1050,7 +1097,7 @@ func TestUpdatesItemsOff(t *testing.T) {
 	a.unusable = updaterOff(renamed, "v1.0.0")
 	a.u = nil
 
-	if off := a.items()[3].Off; off != renamedText || a.due() || a.finish(nil, nil) {
+	if off := a.checkUpdates().Off; off != renamedText || a.due() || a.finish(nil, nil) {
 		t.Errorf("renamed: %q", off)
 	}
 
@@ -1060,7 +1107,7 @@ func TestUpdatesItemsOff(t *testing.T) {
 
 	// A development build says so, renamed or not.
 	a = newAppUpdate(c, renamed, newLiveSettings(c, "", l), nil, l)
-	if off := a.items()[3].Off; off != devBuildText {
+	if off := a.checkUpdates().Off; off != devBuildText {
 		t.Errorf("renamed development build: %q", off)
 	}
 }
@@ -1160,8 +1207,8 @@ func TestFinishWaitsForMSFS(t *testing.T) {
 	}
 }
 
-// A copy whose folder can't take an update stops checking, and its items
-// say why.
+// A copy whose folder can't take an update stops checking, and the
+// channel and Check for updates now say why.
 func TestUpdatesNotWritable(t *testing.T) {
 	t.Parallel()
 
@@ -1177,7 +1224,7 @@ func TestUpdatesNotWritable(t *testing.T) {
 
 		synctest.Wait()
 
-		if off := a.items()[0].Off; off != notWritableText ||
+		if off := a.off(); off != notWritableText || a.checkUpdates().Off != notWritableText ||
 			!strings.HasPrefix(a.notice(), "Updates can't be installed") {
 			t.Errorf("off %q\n%s", off, out)
 		}
@@ -1186,8 +1233,8 @@ func TestUpdatesNotWritable(t *testing.T) {
 	})
 }
 
-// -updates given goes before the settings', which the menu can't change
-// then.
+// -updates given goes before the settings', which the window can't
+// change then.
 func TestUpdatesGiven(t *testing.T) {
 	t.Parallel()
 
@@ -1346,29 +1393,6 @@ func TestReleaseBeforeStart(t *testing.T) {
 
 	if !slices.Equal(order, []string{"release", "start"}) {
 		t.Errorf("order %q", order)
-	}
-}
-
-// Releases is the default, so choosing it takes the line out of the
-// settings.
-func TestChooseReleases(t *testing.T) {
-	t.Parallel()
-
-	a, _ := testUpdate(t, t.TempDir(), &starts{})
-	a.u = a.updater(newAppSource(t))
-
-	_, err := a.choose(update.Unstable)
-	if err == nil {
-		_, err = a.choose(update.Releases)
-	}
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	values, _, err := readSettings(a.settings.dir)
-	if _, ok := values["updates"]; ok || err != nil {
-		t.Errorf("settings %v %v", values, err)
 	}
 }
 

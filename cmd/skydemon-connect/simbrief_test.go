@@ -127,13 +127,13 @@ func TestSimBriefImportFails(t *testing.T) {
 		err        error
 		want       string
 	}{
-		{"no user", "", false, nil, "No SimBrief user set up: choose Settings → SimBrief user… in the tray menu."},
+		{"no user", "", false, nil, "No SimBrief user set up: type it in Settings… in the tray menu."},
 		{"bad user", "a b", false, nil, "Couldn't read your SimBrief user: simbrief-user.txt: not a SimBrief"},
 		{"no routes", testSimBriefName, true, nil, "SkyDemon's Routes folder isn't there: "},
 		{
 			"unknown", testSimBriefName, false, simbrief.ErrUnknownUser,
 			"SimBrief doesn't know your SimBrief user: check the username or pilot ID in " +
-				"Settings → SimBrief user… in the tray menu.",
+				"Settings… in the tray menu.",
 		},
 		{
 			"no plan", testSimBriefName, false, simbrief.ErrNoPlan,
@@ -533,7 +533,7 @@ func TestSimBriefImportForEFB(t *testing.T) {
 
 	_, err = s.forEFB(t.Context())
 	if err == nil || err.Error() !=
-		"No SimBrief user set up: choose Settings → SimBrief user… in the tray menu." {
+		"No SimBrief user set up: type it in Settings… in the tray menu." {
 		t.Errorf("no user: %v", err)
 	}
 }

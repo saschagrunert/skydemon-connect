@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/icon"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
@@ -96,19 +95,18 @@ type trayWindow interface {
 // popups are what the tray opens over the desktop: the menu, boxes and
 // other programs.
 type popups interface {
-	// menu shows items at the cursor, the Settings submenu with settings
-	// and the Updates submenu with updates, until it closes, and returns
-	// the command picked, 0 for none. endMenu closes it.
-	menu(items, settings, updates []menuItem) int
+	// menu shows items at the cursor until it closes, and returns the
+	// command picked, 0 for none. endMenu closes it.
+	menu(items []menuItem) int
 	endMenu()
 	// box shows text in a box the tray window owns, an error with isErr,
 	// until it is closed; confirm asks text in one, with Yes and No, and
 	// reports whether Yes was clicked.
 	box(text string, isErr bool)
 	confirm(text string) bool
-	// input asks for a text in a box the tray window owns, and returns it
-	// and whether OK took it.
-	input(a *Ask) (string, bool, error)
+	// form shows f in a window the tray window owns, and reports whether
+	// OK took it, which fills it in.
+	form(f *win.Form) (bool, error)
 	// open opens a file in the program registered for its kind.
 	open(path string) error
 }
@@ -123,16 +121,12 @@ type Options struct {
 	Version string
 	// LogPath is opened by "Open log".
 	LogPath string
-	// MSFSStart, if set, is what "Start with MSFS" shows, asked each
-	// time the menu opens, and for the welcome. Nil, without the exe's own
-	// path to write to exe.xml, greys it out.
-	MSFSStart func() MSFSStart
-	// ToggleMSFS, called by "Start with MSFS", adds this copy's entry to
-	// the exe.xml files, or removes it, and returns what to tell.
-	ToggleMSFS func() Toggled
-	// Settings, if set, are the items of the Settings submenu, asked for
-	// each time the menu opens.
-	Settings func() []Setting
+	// MSFSStarts, if set, reports whether MSFS starts this copy, Start
+	// with MSFS ticked, for the welcome.
+	MSFSStarts func() bool
+	// Settings, if set, is the settings window of Settings…, made anew
+	// each time it opens.
+	Settings func() *SettingsWindow
 	// Destinations, if set, returns where positions go, one menu line
 	// each, e.g. "UDP: 127.0.0.1, 192.168.1.255" (the default port left
 	// out) or "NMEA: COM11 at 115200 baud".
@@ -168,16 +162,16 @@ type Options struct {
 	SessionEnd func()
 	// Log receives what the tray does.
 	Log *log.Logger
-	// Auto: started by MSFS; no welcome balloon.
+	// Auto: started by MSFS, or by Windows at logon; no welcome balloon.
 	Auto bool
 	// PluginInstalled, if set, reports once that SkyDemonConnect's MSFS
 	// plugin was installed while MSFS ran, which loads it only at its
 	// next start: a balloon then says to restart MSFS. Asked once a
 	// second, after the welcome.
 	PluginInstalled func() bool
-	// Updates, if set, are the items of the Updates submenu, asked for
-	// each time the menu opens, as Settings.
-	Updates func() []Setting
+	// CheckUpdates, if set, is Check for updates now, asked for each time
+	// the menu opens.
+	CheckUpdates func() Command
 	// Greeting, if set, is asked once at the start for a balloon to show
 	// in place of the welcome, nil for none, e.g. of the update just
 	// installed.
@@ -245,9 +239,8 @@ type tray struct {
 	// quitting: the tray is ending, by Quit, MSFS closing or the session
 	// ending; notes are only logged.
 	quitting bool
-	// settings and updates are the Settings and Updates submenus' items
-	// of the menu open last.
-	settings, updates []Setting
+	// check is Check for updates now of the menu open last.
+	check Command
 }
 
 // newTray is the tray of opts, whose Win32 calls u makes.
@@ -571,8 +564,8 @@ func (t *tray) showMenu() {
 	state := &menuState{
 		version:  t.opts.Version,
 		status:   t.opts.Feed.Status().String(),
-		canStart: t.opts.MSFSStart != nil,
 		hasLog:   t.opts.LogPath != "",
+		settings: t.opts.Settings != nil,
 	}
 
 	if t.opts.Destinations != nil {
@@ -597,26 +590,16 @@ func (t *tray) showMenu() {
 		state.noMSFSPlan = routesOffText
 	}
 
-	if state.canStart {
-		start := t.opts.MSFSStart()
-		state.msfsFound, state.msfs = start.Found, start.State
+	t.check = Command{Run: nil, Off: ""}
+	if t.opts.CheckUpdates != nil {
+		t.check = t.opts.CheckUpdates()
+		state.check, state.checkOff = true, t.check.Off
 	}
-
-	t.settings, t.updates = nil, nil
-	if t.opts.Settings != nil {
-		t.settings = t.opts.Settings()
-	}
-
-	if t.opts.Updates != nil {
-		t.updates = t.opts.Updates()
-	}
-
-	state.settings, state.updates = len(t.settings) > 0, len(t.updates) > 0
 
 	// The menu's loop dispatches posted messages: a click on the icon or
 	// a note then waits, as with a box open.
 	t.modal, t.menuOpen = true, true
-	cmd := t.ui.menu(menu(state), settingsMenu(t.settings), updatesMenu(t.updates))
+	cmd := t.ui.menu(menu(state))
 	t.modal, t.menuOpen = false, false
 
 	// The tray may have quit meanwhile, e.g. with MSFS: a command picked
@@ -632,8 +615,10 @@ func (t *tray) showMenu() {
 
 func (t *tray) command(cmd int) {
 	switch cmd {
-	case idMSFS:
-		t.toggleMSFS()
+	case idSettings:
+		t.openSettings()
+	case idCheck:
+		t.checkUpdates()
 	case idLog:
 		t.openLog()
 	case idVATSIM:
@@ -646,69 +631,63 @@ func (t *tray) command(cmd int) {
 		t.saveForMSFS()
 	case idQuit:
 		t.quit()
-	default:
-		t.subMenuCommand(cmd)
 	}
 }
 
-// subMenuCommand runs the command cmd of the Settings or Updates
-// submenu, if it is one.
-func (t *tray) subMenuCommand(cmd int) {
-	if s := settingOf(t.settings, cmd); s != nil {
-		t.changeSetting(s, settingsTitle)
-	} else if s := itemOf(t.updates, cmd, idUpdates); s != nil {
-		t.changeSetting(s, UpdatesTitle)
-	}
-}
-
-// changeSetting changes s, asking for its text first if it asks, and
-// tells what it did in a balloon of title, or why it couldn't in a box.
-func (t *tray) changeSetting(s *Setting, title string) {
-	text := ""
-
-	if s.Ask != nil {
-		got, ok, err := t.ask(s.Ask)
-
-		switch {
-		case t.quitting:
-			// The box closed as the tray quits, e.g. with MSFS: nothing
-			// is changed, nor told.
-			return
-		case err != nil:
-			t.opts.Log.Printf("tray: settings: %v", err)
-			t.owned("Couldn't open the box to type in: "+err.Error(), true)
-
-			return
-		case !ok:
-			return
-		}
-
-		text = got
+// openSettings opens the settings window, and, once OK took it,
+// applies it and tells what it did, or why it couldn't. While it is open,
+// tray clicks are ignored and notes held, as with owned.
+func (t *tray) openSettings() {
+	if t.opts.Settings == nil {
+		return
 	}
 
-	msg, err := s.Change(text)
+	w := t.opts.Settings()
+
+	t.modal = true
+	ok, err := t.ui.form(w.Form)
+	t.modal = false
+
+	defer t.showHeld()
 
 	switch {
+	case t.quitting:
+		// The window closed as the tray quits, e.g. with MSFS: nothing is
+		// changed, nor told.
+		return
 	case err != nil:
-		t.opts.Log.Printf("tray: %s: %v", s.Text, err)
-		t.owned(win.Sentence(err), true)
-	case msg != "":
-		t.balloon(title, msg, niifInfo)
+		t.opts.Log.Printf("tray: settings: %v", err)
+		t.owned("Couldn't open the settings: "+err.Error(), true)
+
+		return
+	case !ok:
+		return
+	}
+
+	t.tell(w.Apply(w.Form))
+}
+
+// checkUpdates runs Check for updates now, unless the menu greyed it
+// out, and tells what it says in a balloon.
+func (t *tray) checkUpdates() {
+	if t.check.Run == nil || t.check.Off != "" {
+		return
+	}
+
+	if text := t.check.Run(); text != "" {
+		t.balloon(UpdatesTitle, text, niifInfo)
 	}
 }
 
-// ask asks for a text in a box the tray window owns, and returns it and
-// whether OK took it. While it is open, tray clicks are ignored and notes
-// held, as with owned.
-func (t *tray) ask(a *Ask) (string, bool, error) {
-	t.modal = true
-
-	defer func() {
-		t.modal = false
-		t.showHeld()
-	}()
-
-	return t.ui.input(a)
+// tell tells told: in a balloon, or, without its title, in a box.
+func (t *tray) tell(told Told) {
+	switch {
+	case told.Text == "":
+	case told.Title == "":
+		t.owned(told.Text, !told.Info)
+	default:
+		t.balloon(told.Title, told.Text, niifInfo)
+	}
 }
 
 // openLog opens the log in the program registered for .log files.
@@ -756,23 +735,6 @@ func (t *tray) saveForMSFS() {
 	if t.opts.MSFSPlan != nil {
 		t.opts.MSFSPlan(t.report, t.reportSaved)
 	}
-}
-
-// toggleMSFS is a click on Start with MSFS: it tells what ToggleMSFS
-// did, in a balloon, or why it couldn't in a box.
-func (t *tray) toggleMSFS() {
-	if t.opts.ToggleMSFS == nil {
-		return
-	}
-
-	told := t.opts.ToggleMSFS()
-	if told.Title == "" {
-		t.owned(told.Text, true)
-
-		return
-	}
-
-	t.balloon(told.Title, told.Text, niifInfo)
 }
 
 // explorerRestarted adds the icon again, drawn anew: Explorer restarted,
@@ -858,7 +820,7 @@ func (t *tray) installDue() {
 // right after would replace.
 func (t *tray) welcome() string {
 	text := welcomeText
-	if t.opts.MSFSStart != nil && t.opts.MSFSStart().State == exexml.Ours {
+	if t.opts.MSFSStarts != nil && t.opts.MSFSStarts() {
 		text = welcomeStartsText
 	}
 

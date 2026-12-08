@@ -20,6 +20,26 @@ type parsedItem struct {
 func parseTemplate(t *testing.T, b []byte) (uint32, string, string, []parsedItem) {
 	t.Helper()
 
+	p := parseSized(t, b)
+	if p.width != boxWidth || p.height != boxHeight {
+		t.Errorf("size %d×%d", p.width, p.height)
+	}
+
+	return p.style, p.title, p.font, p.items
+}
+
+// parsed is a template read back.
+type parsed struct {
+	title, font   string
+	items         []parsedItem
+	style         uint32
+	width, height uint16
+}
+
+// parseSized is parseTemplate, also of the box's size, unchecked.
+func parseSized(t *testing.T, b []byte) parsed {
+	t.Helper()
+
 	order := binary.LittleEndian
 	pos := 0
 
@@ -50,9 +70,7 @@ func parseTemplate(t *testing.T, b []byte) (uint32, string, string, []parsedItem
 	count := word()
 	_, _ = word(), word() // x, y
 
-	if w, h := word(), word(); w != boxWidth || h != boxHeight {
-		t.Errorf("size %d×%d", w, h)
-	}
+	width, height := word(), word()
 
 	if menu, class := word(), word(); menu != 0 || class != 0 {
 		t.Errorf("menu %d, class %d", menu, class)
@@ -97,7 +115,9 @@ func parseTemplate(t *testing.T, b []byte) (uint32, string, string, []parsedItem
 		t.Errorf("%d bytes left over", len(b)-pos)
 	}
 
-	return style, title, font, items
+	return parsed{
+		title: title, font: font, items: items, style: style, width: width, height: height,
+	}
 }
 
 // The template holds the box: its title and font, the prompt, the text,

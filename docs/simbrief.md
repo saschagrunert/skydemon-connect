@@ -18,8 +18,8 @@ fetches the flight plan you last generated in SimBrief and saves it as
 a SkyDemon route, for a flight planned in SimBrief, e.g. IFR, to fly
 with SkyDemon.
 
-1. Once: choose **Settings → SimBrief user…** in the tray menu and type
-   your SimBrief username, or your numeric SimBrief pilot ID. The EFB
+1. Once: choose **Settings…** in the tray menu and type your SimBrief
+   username, or your numeric SimBrief pilot ID, in **SimBrief user**. The EFB
    app's [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) uses it
    too, for the aircraft's equipment.
 2. Click **Import latest SimBrief plan** in the tray menu, or tap it in
@@ -67,7 +67,7 @@ only one of those, unchanged since. Any other file of that name, e.g.
 one saved in SkyDemon since, is never replaced: the plan then goes into
 `SimBrief EDDK-EDLN (2).flightplan`, and so on. A box, or the EFB app's
 card, says which file it was, or why there is none: no SimBrief user set
-up in **Settings → SimBrief user…**, SimBrief not knowing the user
+up in **Settings…**, SimBrief not knowing the user
 (check it there) or having no plan for it, no connection to SimBrief, or
 no Routes folder (save a route in SkyDemon once).
 

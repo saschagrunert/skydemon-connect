@@ -114,7 +114,7 @@ func TestExposure(t *testing.T) {
 }
 
 // Updates turned off for others who may change the folder grey out the
-// Updates items, saying so, and check nothing.
+// channel and Check for updates now, saying so, and check nothing.
 func TestExposedOff(t *testing.T) {
 	t.Parallel()
 
@@ -123,10 +123,9 @@ func TestExposedOff(t *testing.T) {
 	a.u = a.updater(newAppSource(t))
 	a.exposedOff()
 
-	for _, item := range a.items() {
-		if item.Off != exposedOffText {
-			t.Errorf("%q: off %q", item.Text, item.Off)
-		}
+	if off := channelField(t, a).Off; off != exposedOffText ||
+		a.checkUpdates().Off != exposedOffText {
+		t.Errorf("channel off %q, check off %q", off, a.checkUpdates().Off)
 	}
 
 	if a.u != nil || a.checkOff() != exposedOffText {

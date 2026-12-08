@@ -22,7 +22,7 @@ const (
 		"change it or its folder. If MSFS runs as administrator, SkyDemonConnect does too, " +
 		"and what they put there would run as administrator: it then doesn't load " +
 		"SimConnect.dll from there, nor update itself. Move the SkyDemonConnect folder into " +
-		`your profile, e.g. %LOCALAPPDATA%\Programs\SkyDemonConnect, and click Start with ` +
+		`your profile, e.g. %LOCALAPPDATA%\Programs\SkyDemonConnect, and tick Start with ` +
 		"MSFS there, or make the folder yours alone: see Run as administrator in the " +
 		"reference.\n\nWho may change it: "
 )

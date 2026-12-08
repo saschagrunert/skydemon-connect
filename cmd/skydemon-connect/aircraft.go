@@ -221,7 +221,7 @@ func (m *aircraftMaker) equipment(
 
 	switch {
 	case errors.Is(err, errNoUserFile):
-		return nil, "no SimBrief user set up (Settings → SimBrief user… in the tray menu)"
+		return nil, "no SimBrief user set up (Settings… in the tray menu)"
 	case err != nil:
 		m.log.Printf("aircraft: SimBrief user: %v", err)
 

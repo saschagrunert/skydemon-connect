@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/icon"
 )
@@ -14,18 +13,14 @@ import (
 
 // Menu command IDs.
 const (
-	idMSFS     = 100
+	idSettings = 100
 	idLog      = 101
 	idVATSIM   = 102
 	idSimBrief = 103
 	idImport   = 104
 	idMSFSPlan = 105
-	// idSettings is the Settings submenu's first item, the others
-	// following it.
-	idSettings = 200
-	// idUpdates is the Updates submenu's first item, as idSettings.
-	idUpdates = 300
-	idQuit    = 999
+	idCheck    = 106
+	idQuit     = 999
 )
 
 // colour returns the icon colour of a state.
@@ -91,10 +86,10 @@ const (
 	// welcomeConnect starts the welcome; welcomeText says to tick Start
 	// with MSFS, welcomeStartsText that it is ticked.
 	welcomeConnect = "In SkyDemon: Go Flying → Connect to X-Plane."
-	welcomeText    = welcomeConnect + " To have MSFS start SkyDemonConnect, click this " +
-		"icon in the system tray (^ if hidden) and tick Start with MSFS."
+	welcomeText    = welcomeConnect + " To have MSFS start SkyDemonConnect, tick Start " +
+		"with MSFS in Settings… of this icon's menu (^ if hidden)."
 	welcomeStartsText = welcomeConnect + " MSFS starts SkyDemonConnect too: Start with MSFS " +
-		"is ticked."
+		"is ticked in Settings…"
 	problemTitle = "SkyDemonConnect: problem"
 	// restartTitle and restartText follow the plugin's install while MSFS
 	// runs, which loads it only at its next start.
@@ -179,24 +174,13 @@ func (h *heldNote) take() *note {
 type menuItem struct {
 	text      string
 	id        int
-	checked   bool
 	separator bool
-	// settings: the item opens the Settings submenu, of settingsMenu;
-	// updates the Updates submenu, of updatesMenu.
-	settings, updates bool
-	// radio: the item is one of a choice, ticked with a dot. separate: a
-	// line goes before it.
-	radio, separate bool
 }
 
 // Menu texts for items that can't be used: greyed out, so that they don't
 // fail only after a click.
 const (
 	noLogMenuText = "Open log (can't save a log file)"
-	// notFoundText: neither the Microsoft Store's nor Steam's MSFS 2024
-	// folder is there, which MSFS makes when it first starts. MSFS 2020
-	// doesn't count: its exe.xml isn't written.
-	notFoundText = "Start with MSFS (MSFS 2024 not found: start it once first)"
 	// vatsimText opens VATSIM's flight plan form, filled in; greyed out,
 	// it says why it can't, e.g. "File on VATSIM (SkyDemon routes are off)"
 	// with -no-route, which the menu doesn't name: the docs do. Without a
@@ -222,28 +206,12 @@ const (
 	routesOffText = "SkyDemon routes are off"
 )
 
-// Start with MSFS menu texts.
-const (
-	startText = "Start with MSFS"
-	// otherText: an entry exists, but for another copy or other options,
-	// or disabled, or only in some of the exe.xml files; clicking sets
-	// this copy's up everywhere.
-	otherText = "Start with MSFS (set up differently, click to use this copy)"
-	// noExeText: without the exe's own path, there is nothing to write.
-	noExeText = "Start with MSFS (can't find its own program file)"
-)
-
 // menuState is what the tray menu shows.
 type menuState struct {
 	version, status string
 	// destinations are where positions go, e.g. "UDP: 127.0.0.1", and
 	// routeStatus the lines of the route handed out and the GTN's files.
 	destinations, routeStatus []string
-	msfs                      exexml.State
-	// canStart: the exe's path is known, so Start with MSFS can work.
-	canStart bool
-	// msfsFound: an MSFS 2024 install, with its exe.xml folder, exists.
-	msfsFound bool
 	// hasLog: there is a log file to open.
 	hasLog bool
 	// noVATSIM is why File on VATSIM can't work, "" when it can, and
@@ -254,9 +222,10 @@ type menuState struct {
 	noImport bool
 	// noMSFSPlan is why Save route for MSFS can't work, "" when it can.
 	noMSFSPlan string
-	// settings: the Settings submenu has items; updates: the Updates
-	// submenu has.
-	settings, updates bool
+	// settings: there is a settings window. check: there is Check for
+	// updates now, greyed out with checkOff, why it can't.
+	settings, check bool
+	checkOff        string
 }
 
 // menuText is text as a menu item shows it literally: a "&" there marks
@@ -273,17 +242,6 @@ func menu(s *menuState) []menuItem {
 
 	for _, d := range append(slices.Clone(s.destinations), s.routeStatus...) {
 		items = append(items, menuItem{text: d})
-	}
-
-	start := menuItem{text: startText, id: idMSFS, checked: s.msfs == exexml.Ours}
-
-	switch {
-	case !s.canStart:
-		start = menuItem{text: noExeText}
-	case !s.msfsFound:
-		start = menuItem{text: notFoundText}
-	case s.msfs == exexml.Other:
-		start.text = otherText
 	}
 
 	openLog := menuItem{text: "Open log", id: idLog}
@@ -317,10 +275,10 @@ func menu(s *menuState) []menuItem {
 		plan,
 		importPlan,
 		msfsPlan,
-		start,
+		menuItem{separator: true},
 	)
 
-	return append(append(append(items, settingsItem(s)...), updatesItem(s)...),
+	return append(append(items, settingsItems(s)...),
 		openLog,
 		menuItem{separator: true},
 		menuItem{text: "Quit", id: idQuit},

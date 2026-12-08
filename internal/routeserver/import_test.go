@@ -195,7 +195,7 @@ type textError string
 func (e textError) Error() string { return string(e) }
 
 const errTestNoUser = textError(
-	"No SimBrief user set up: choose Settings → SimBrief user… in the tray menu.")
+	"No SimBrief user set up: type it in Settings… in the tray menu.")
 
 // The importer's error is the answer, as the tray says it: one running
 // already is 429, the app stopping 503, any other 500. A slow import ends

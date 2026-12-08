@@ -101,7 +101,7 @@ func inputTemplate(title, prompt string, secret bool) []byte {
 
 	const button = wsChild | wsVisible | wsTabStop
 
-	return dialogTemplate(title, &[inputItems]dialogItem{
+	return dialogTemplate(title, boxWidth, boxHeight, []dialogItem{
 		{
 			text: prompt, style: wsChild | wsVisible | ssLeft | ssNoPrefix,
 			x: margin, y: margin, width: boxWidth - 2*margin, height: promptHeight,
@@ -125,11 +125,10 @@ func inputTemplate(title, prompt string, secret bool) []byte {
 	})
 }
 
-// dialogTemplate is the DLGTEMPLATE of a modal box of boxWidth by
-// boxHeight with items, little-endian: the box's header, its title and
-// font, and each item's DLGITEMTEMPLATE, which starts on a 32-bit
-// boundary.
-func dialogTemplate(title string, items *[inputItems]dialogItem) []byte {
+// dialogTemplate is the DLGTEMPLATE of a modal box of width by height
+// with items, little-endian: the box's header, its title and font, and
+// each item's DLGITEMTEMPLATE, which starts on a 32-bit boundary.
+func dialogTemplate(title string, width, height uint16, items []dialogItem) []byte {
 	order := binary.LittleEndian
 
 	var b []byte
@@ -148,7 +147,7 @@ func dialogTemplate(title string, items *[inputItems]dialogItem) []byte {
 		wsPopup|wsCaption|wsSysMenu|dsModalFrame|dsSetFont|dsSetForeground|dsCenter)
 	b = order.AppendUint32(b, wsExTopmost)
 
-	words(inputItems, 0, 0, boxWidth, boxHeight)
+	words(uint16(len(items)), 0, 0, width, height) //nolint:gosec // a few dozen controls
 	// No menu, the default dialog class.
 	words(0, 0)
 	str(title)

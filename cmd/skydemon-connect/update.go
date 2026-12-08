@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
-	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
@@ -37,7 +36,6 @@ const (
 	notWritableText = "its folder can't be written to"
 	noExeText       = "can't find its own program file"
 	renamedText     = "its program file isn't named " + update.ExeName
-	checkNowText    = "Check now"
 	checkingText    = "Checking for updates…"
 	updatesOffOff   = "updates are off"
 	// updatedText is told by the first tray of the new version: the
@@ -276,63 +274,19 @@ func (a *appUpdate) off() string {
 	return noFolderText
 }
 
-// channelText is the item of channel in the menu.
-func channelText(channel update.Channel) string {
-	switch channel {
-	case update.Unstable:
-		return "Unstable: each build of main"
-	case update.Releases, update.Off:
+// checkUpdates is Check for updates now, greyed out while it can't check,
+// or the updates are off.
+func (a *appUpdate) checkUpdates() tray.Command {
+	off := a.checkOff()
+	if off == "" && a.channel() == update.Off {
+		off = updatesOffOff
 	}
 
-	return channel.Title()
-}
+	return tray.Command{Off: off, Run: func() string {
+		a.u.CheckNow()
 
-// items are the Updates submenu's items: the channels, one ticked, and
-// Check now.
-func (a *appUpdate) items() []tray.Setting {
-	now, off := a.channel(), a.off()
-
-	items := make([]tray.Setting, 0, len(update.Channels())+1)
-	for _, ch := range update.Channels() {
-		items = append(items, tray.Setting{
-			Text: channelText(ch), Off: off, Radio: true, Checked: ch == now,
-			Change: func(string) (string, error) { return a.choose(ch) },
-		})
-	}
-
-	// Checking needs no settings, only an updater that runs.
-	checkOff := a.checkOff()
-	if checkOff == "" && now == update.Off {
-		checkOff = updatesOffOff
-	}
-
-	return append(items, tray.Setting{
-		Text: checkNowText, Off: checkOff, Separate: true,
-		Change: func(string) (string, error) {
-			a.u.CheckNow()
-
-			return checkingText, nil
-		},
-	})
-}
-
-// choose saves channel, and checks it at once.
-func (a *appUpdate) choose(channel update.Channel) (string, error) {
-	err := a.settings.save(settingsfile.Setting{
-		Name: "updates", Value: channel.String(), Remove: channel == update.Releases,
-	})
-	if err != nil {
-		return "", err
-	}
-
-	if channel == update.Off {
-		return "Updates off: SkyDemonConnect stays at " + a.self + ".", nil
-	}
-
-	a.u.CheckNow()
-
-	return "Updates: " + channel.Title() + ". They install by themselves while MSFS isn't " +
-		"running; checking now.", nil
+		return checkingText
+	}}
 }
 
 // notice is what to tell in a balloon, "" for nothing: the notes kept

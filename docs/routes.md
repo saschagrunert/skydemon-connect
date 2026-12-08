@@ -343,7 +343,7 @@ others, e.g. damaged ones, or another build's of that version.
 A build without a version, e.g. of a clone without its tags, replaces any
 plugin whose files differ, also a newer one.
 
-**Settings → SkyDemon routes** in the tray menu turns the routes off,
+**SkyDemon routes** in the tray's **Settings…** turns the routes off,
 from SkyDemonConnect's next start, as `-no-route` does for one start:
 SkyDemonConnect stops handing out the route, so the avionics, the GTN,
 the EFB app, VATSIM, Plan in SimBrief and Save route for MSFS get none,

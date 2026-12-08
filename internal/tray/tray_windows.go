@@ -108,7 +108,7 @@ type winUI struct {
 	nid  notifyIconData
 	// timer: the refresh timer is set, to be killed.
 	timer bool
-	// dialogs shows the settings' boxes, made at the first.
+	// dialogs shows the settings window, made at the first.
 	dialogs *win.Dialogs
 }
 
@@ -228,12 +228,12 @@ func (*winUI) drawIcon(img *image.NRGBA) (uintptr, error) { return makeIcon(img)
 
 func (*winUI) destroyIcon(h uintptr) { _, _, _ = procDestroyIcon.Call(h) }
 
-func (w *winUI) menu(items, settings, updates []menuItem) int {
+func (w *winUI) menu(items []menuItem) int {
 	handle, _, _ := procCreatePopupMenu.Call()
 	defer func() { _, _, _ = procDestroyMenu.Call(handle) }()
 
 	for _, item := range items {
-		appendMenu(handle, item, settings, updates)
+		appendMenu(handle, item)
 	}
 
 	cmd := w.trackMenu(handle)
@@ -279,74 +279,35 @@ func (w *winUI) box(text string, isErr bool) {
 
 func (w *winUI) confirm(text string) bool { return win.AskFor(w.hwnd, text) }
 
-func (w *winUI) input(a *Ask) (string, bool, error) {
+func (w *winUI) form(f *win.Form) (bool, error) {
 	if w.dialogs == nil {
 		w.dialogs = win.NewDialogs()
 	}
 
-	text, ok, err := w.dialogs.Input(w.hwnd, &win.Input{
-		Title: a.Title, Prompt: a.Prompt, Text: a.Text, Check: a.Check, Secret: a.Secret,
-	})
+	ok, err := w.dialogs.Form(w.hwnd, f)
 	if err != nil {
-		return "", false, fmt.Errorf("input: %w", err)
+		return false, fmt.Errorf("settings window: %w", err)
 	}
 
-	return text, ok, nil
+	return ok, nil
 }
 
 func (*winUI) open(path string) error { return win.Open(path) }
 
-// appendMenu appends item to the menu handle; the Settings item, with
-// its submenu of settings, and the Updates item, with its of updates.
-func appendMenu(handle uintptr, item menuItem, settings, updates []menuItem) {
+// appendMenu appends item to the menu handle, greyed out without its
+// command.
+func appendMenu(handle uintptr, item menuItem) {
 	if item.separator {
 		_, _, _ = procAppendMenuW.Call(handle, mfSeparator, 0, 0)
 
 		return
 	}
 
-	if item.separate {
-		_, _, _ = procAppendMenuW.Call(handle, mfSeparator, 0, 0)
-	}
-
-	switch {
-	case item.settings:
-		appendSubMenu(handle, item.text, settings)
-
-		return
-	case item.updates:
-		appendSubMenu(handle, item.text, updates)
-
-		return
-	}
-
 	flags := uintptr(mfString)
-
-	switch {
-	case item.id == 0:
+	if item.id == 0 {
 		flags |= mfGrayed
-	case item.checked:
-		flags |= mfChecked
 	}
 
 	p := win.UTF16Ptr(menuText(item.text))
 	_, _, _ = procAppendMenuW.Call(handle, flags, uintptr(item.id), uintptr(unsafe.Pointer(p)))
-}
-
-// appendSubMenu appends the item text to the menu handle, with a submenu
-// of items, whose choice, of the items with radio, is ticked with a dot.
-func appendSubMenu(handle uintptr, text string, items []menuItem) {
-	// DestroyMenu of the menu destroys its submenus too.
-	sub, _, _ := procCreatePopupMenu.Call()
-	for _, s := range items {
-		appendMenu(sub, s, nil, nil)
-	}
-
-	if first, last, checked, ok := radioGroup(items); ok {
-		_, _, _ = procCheckMenuRadioItem.Call(sub, uintptr(first), uintptr(last),
-			uintptr(checked), mfByCommand)
-	}
-
-	p := win.UTF16Ptr(menuText(text))
-	_, _, _ = procAppendMenuW.Call(handle, mfString|mfPopup, sub, uintptr(unsafe.Pointer(p)))
 }

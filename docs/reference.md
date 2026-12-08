@@ -1,7 +1,7 @@
 # SkyDemonConnect in detail
 
 What the [README](../README.md) leaves out: the tray menu, the log,
-starting with MSFS, the demo, traffic, GDL90, updating, the settings and
+starting with MSFS or Windows, the demo, traffic, GDL90, updating, the settings and
 all options, sending to a tablet, and the rarer problems, see
 [More troubleshooting](#more-troubleshooting). SkyDemon routes are in
 [SkyDemon routes](routes.md), [the avionics](avionics.md),
@@ -17,6 +17,7 @@ how to build it in
 - [Start with MSFS](#start-with-msfs):
   [run as administrator](#run-as-administrator) and
   [add it by hand](#add-it-by-hand)
+- [Start with Windows](#start-with-windows)
 - [Demo](#demo)
 - [Traffic](#traffic)
 - [GDL90](#gdl90)
@@ -52,9 +53,9 @@ File on VATSIM…
 Plan in SimBrief…
 Import latest SimBrief plan
 Save route for MSFS
-✓ Start with MSFS
-Settings                    ▸
-Updates                     ▸
+─────────────────────────────
+Settings…
+Check for updates now
 Open log
 ─────────────────────────────
 Quit
@@ -97,27 +98,26 @@ tray menu to update the plugin.
 [**Plan in SimBrief…**](simbrief.md#planning-in-simbrief),
 [**Import latest SimBrief plan**](simbrief.md#importing-from-simbrief) and
 [**Save route for MSFS**](flight-plans.md#flight-plans-for-msfs) are about
-routes; [**Start with MSFS**](#start-with-msfs) is ticked when MSFS
-starts this copy; [**Settings**](#settings) holds the settings and
-[**Updates**](#updates) how SkyDemonConnect updates itself. An item is
-greyed out when it can't work, and says why:
+routes; [**Settings…**](#settings) opens the settings window, which also
+holds [**Start with MSFS**](#start-with-msfs),
+[**Start with Windows**](#start-with-windows) and what
+SkyDemonConnect [updates itself](#updates) to; **Check for updates now**
+checks at once. An item is greyed out when it can't work, and says why:
 
 - **File on VATSIM…**, **Plan in SimBrief…** and **Save route for MSFS**
   with the routes off, in the settings or by `-no-route` ("SkyDemon
   routes are off");
 - **Open log** when no folder for the log was writable ("can't save a log
   file");
-- **Start with MSFS** when neither the Microsoft Store's nor Steam's MSFS
-  2024 was found, also one installed but never started ("MSFS 2024 not
-  found: start it once first"), or when the exe's own path is unknown
-  ("can't find its own program file").
+- **Check for updates now** with updates off ("updates are off"), or
+  when this copy can't update itself, see
+  [When an update doesn't work](#when-an-update-doesnt-work).
 
 Without a route saved, or with one that can't be read, **File on VATSIM…**,
 **Plan in SimBrief…** and **Save route for MSFS** say so once clicked.
 **Save route for MSFS** and **Import latest SimBrief plan**, which works
 also with `-no-route`, say once clicked which file they saved, or why
-they couldn't, e.g. without a SimBrief user set up in **Settings →
-SimBrief user…**; **Save route for MSFS** offers to open the folder of
+they couldn't, e.g. without a SimBrief user set up in **Settings…**; **Save route for MSFS** offers to open the folder of
 the plan saved. When the EFB app's
 [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) saved an
 aircraft, a balloon says so: click it to show the file in Explorer.
@@ -175,7 +175,7 @@ log at all; a copy you start yourself shows a box.
 
 ## Start with MSFS
 
-**Start with MSFS** adds the exe to MSFS's `exe.xml` (Microsoft Store and
+**Start with MSFS**, in the **Start** group of **Settings…**, adds the exe to MSFS's `exe.xml` (Microsoft Store and
 Steam), so that MSFS starts it and it quits with MSFS. The entry has
 `-auto` alone: MSFS's copy reads the [settings](#settings) like any
 other. Your options are kept as settings instead, and the balloon names
@@ -191,21 +191,26 @@ the ones it saved, left out or dropped:
   value, are dropped: MSFS couldn't start it with them anyway. The
   balloon and the log name them.
 
-`-auto`, `-console`, `-demo`, `-demo-lat`, `-demo-lon`, `-test-traffic`,
-`-quiet`, `-version` and `-finish-update` only make sense for one start,
+`-auto`, `-logon`, `-console`, `-demo`, `-demo-lat`, `-demo-lon`,
+`-test-traffic`, `-quiet`, `-version` and `-finish-update` only make
+sense for one start,
 and are neither saved nor named as dropped.
 
 The original `exe.xml` is backed up once to
 `exe.xml.bak-skydemonconnect`, and the file as it was before the latest
 change to `exe.xml.prev-skydemonconnect`; one that wasn't there, or was
-blank, is backed up as an `exe.xml` without entries. The menu item reads
-"Start with MSFS (set up differently, click to use this copy)" after
-moving the exe, for an entry with options, or while this copy's options
-aren't saved as settings: a click replaces the entry with this copy's
-and saves the options. A click on a ticked item removes the entry. With
-both installs, if one's `exe.xml` can't be changed, e.g. as it is
-read-only, a box says which install the click changed, whose `exe.xml`
-it couldn't change, and why.
+blank, is backed up as an `exe.xml` without entries. **Start with MSFS**
+is ticked when MSFS starts this copy. After moving the exe, for an entry
+with options, or while this copy's options aren't saved as settings, it
+is unticked, and the top of the window says "Start with MSFS is set up
+differently: tick it to set it up for this copy": ticking it replaces
+the entry with this copy's and saves the options. Unticking it removes
+the entry. It is greyed out when neither the Microsoft Store's nor
+Steam's MSFS 2024 was found, also one installed but never started ("MSFS
+2024 not found: start it once first"), or when the exe's own path is
+unknown ("can't find its own program file"). With both installs, if
+one's `exe.xml` can't be changed, e.g. as it is read-only, a box says
+which install it changed, whose `exe.xml` it couldn't change, and why.
 
 The exe's path goes into the entry as it is where `exe.xml`'s encoding,
 usually Windows-1252, holds it, as it holds e.g. ä and é. A path with
@@ -232,8 +237,8 @@ From such a folder, a copy run as administrator:
 
 - doesn't load `SimConnect.dll`: the tray icon turns red with
   "SimConnect.dll's folder isn't yours alone";
-- turns its updates off for that run: the **Updates** items are greyed
-  out with "other users of this PC may change its folder";
+- turns its updates off for that run: **Channel** and **Check for
+  updates now** are greyed out with "other users of this PC may change its folder";
 - writes its log to `%LOCALAPPDATA%\SkyDemonConnect` only;
 - says so once in a balloon, and the log names who may change the
   folder, e.g. `S-1-5-11 (NT AUTHORITY\Authenticated Users)`.
@@ -341,6 +346,29 @@ the file doesn't exist, create it like this; otherwise add only the
 </SimBase.Document>
 ```
 
+## Start with Windows
+
+**Start with Windows**, in the **Start** group of **Settings…**, has
+Windows start this copy as you log on, with `-logon`, which shows no
+welcome balloon; it then runs until you choose **Quit**, also without
+MSFS. It is the value `SkyDemonConnect` in
+`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, listed
+in Task Manager's **Startup apps**. Unticking it removes the value. An
+update keeps the exe's path, so the entry stays right; after moving the
+folder, the top of the window says "Start with Windows runs another
+copy": tick it in the new copy. Turned off in **Startup apps**, it is
+unticked and the window says so: ticking it turns it on again.
+
+It works with **Start with MSFS** too: the copy MSFS starts finds this one
+running and leaves it, which then sends MSFS's positions as usual. Only
+when MSFS runs as administrator does MSFS's copy take over, as this one
+can't reach MSFS, see [Run as administrator](#run-as-administrator); it
+then quits with MSFS, and nothing runs until you log on again.
+
+Ticking it warns as **Start with MSFS** does when others may change the
+exe or its folder, as what they put there would run as you at each logon,
+or when the exe is in a folder that gets tidied up, e.g. Downloads.
+
 ## Demo
 
 `.\SkyDemonConnect.exe -demo` flies a 100 kt circle without MSFS, to test
@@ -384,7 +412,7 @@ for up to 40, what MSFS gives and the label it got, e.g.
 `simconnect: traffic "D-AIBL" airline "DLH" flight "123" -> DLH123`
 
 Traffic goes over UDP only, as NMEA on `-com` has no traffic sentences,
-and so does `-test-traffic`. **Settings → Send traffic** turns it off
+and so does `-test-traffic`. **Send traffic** in **Settings…** turns it off
 and on at once, or `-no-traffic` for one start.
 
 ## GDL90
@@ -417,7 +445,7 @@ second with its attitude, and every aircraft looks like an aeroplane.
 Both go out all the time, so each device picks its own, e.g. GDL90 on
 the tablet for the traffic, and X-Plane on the PC for a smooth map.
 
-**Settings → Send GDL90** turns it off and on at once, or `-no-gdl90`
+**Send GDL90** in **Settings…** turns it off and on at once, or `-no-gdl90`
 for one start; the log says `gdl90: GDL90 on port 4000 to …` and where,
 again whenever that changes, e.g. once a tablet's name is looked up, or
 `gdl90: GDL90 off`. Like the rest, it only goes out: nothing needs to
@@ -426,8 +454,8 @@ be let in on this PC.
 ## Updates
 
 SkyDemonConnect updates itself, by default to each new release, while
-MSFS isn't running. **Updates** in the tray menu picks what it updates
-to:
+MSFS isn't running. **Channel** in the **Updates** group of
+**Settings…** picks what it updates to:
 
 - **Releases**, the default: each new release, the one marked
   [Latest](https://github.com/saschagrunert/skydemon-connect/releases/latest)
@@ -440,7 +468,8 @@ to:
   repository's releases on GitHub notifies you of every change.
 - **Off**: it stays as it is.
 
-**Check now** checks at once and says what it found; otherwise it checks
+**Check for updates now** in the tray menu checks at once and says what
+it found; otherwise it checks
 as it starts, so that an update found then installs before MSFS runs,
 and every six hours. A copy MSFS started, which installs only as MSFS
 closes, checks a minute after it starts, and so does a start after an
@@ -501,39 +530,42 @@ next start. A file of the new version still in use is moved aside, as
 `.discard`, and deleted later. A start of the new version that puts the
 old one back starts the old one in its place. Each failure is told once,
 in a balloon, which names the log with the details (its `update:`
-lines), usually `SkyDemonConnect.previous.log`. **Check now** tries a
+lines), usually `SkyDemonConnect.previous.log`. **Check for updates now** tries a
 version held back after a failure again at once.
 
-| What you see                                                                          | What happened                                                                                                                                               | What to do                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Check now** says "Couldn't check for updates", e.g. offline                         | the check failed; checks on their own don't say so                                                                                                          | nothing: it checks again after 15 minutes, then 30, doubling up to six hours; at GitHub's rate limit, once it lifts                                                                                |
-| **Check now** says the release "has no SHA256SUMS.sig yet"                            | the release isn't complete yet                                                                                                                              | nothing: it is installed once it has its signature                                                                                                                                                 |
-| "SkyDemonConnect doesn't install the update, as its signature is wrong"               | the release's `SHA256SUMS.sig` doesn't match SkyDemonConnect's key; it may not be SkyDemonConnect's                                                         | nothing: that release is never installed; please report it, see [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md)                                             |
-| "The update to … couldn't be put in place"                                            | a file couldn't be replaced, also when tried again for a second, or one extracted changed or went missing before, e.g. as a virus scanner held or took it   | nothing: it is tried again at the first check at least an hour later, after a second failure two hours later, after a third four; after a fourth, that version isn't tried again, only a newer one |
-| "Installing … was cut short"                                                          | the install stopped halfway, e.g. as Windows shut down                                                                                                      | as above                                                                                                                                                                                           |
-| "The update to … didn't work"                                                         | the new version didn't start within a minute, e.g. as Windows blocked it, or, started by MSFS, it crashed three starts in a row before its tray icon showed | see the log the balloon names. That version isn't tried again, a newer one is                                                                                                                      |
-| "… some of its files are in use, e.g. by a virus scanner"                             | a file of the new version couldn't even be moved aside                                                                                                      | nothing: the next start puts the old file back, before SkyDemonConnect loads its files; no update is installed until then. If it stays, restart Windows                                            |
-| "Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe can't be read" | the file that keeps track of updates is damaged                                                                                                             | if no update is running, delete it                                                                                                                                                                 |
-| "Updates can't be installed"                                                          | the exe's folder can't be written to, e.g. below `C:\Program Files`; it stops checking until it starts again                                                | move it to a folder of your own, see [Where to put it](../README.md#where-to-put-it)                                                                                                               |
-| the **Updates** items say "development build"                                         | a copy built by hand, of a version that isn't a release's or a build of main's                                                                              | none: it never updates. Use a release                                                                                                                                                              |
-| the **Updates** items say "its program file isn't named SkyDemonConnect.exe"          | the exe was renamed; an update installs `SkyDemonConnect.exe`                                                                                               | rename it back to `SkyDemonConnect.exe`; click **Start with MSFS** if it then says "set up differently"                                                                                            |
-| the **Updates** items say "other users of this PC may change its folder"              | a copy run as administrator, e.g. started by MSFS run as administrator, in a folder others may change                                                       | move it to a folder of your own, or make that yours alone, see [Run as administrator](#run-as-administrator)                                                                                       |
-| a copy you start, e.g. by a double-click, ends at once                                | another copy is installing an update just then                                                                                                              | nothing: the new version starts                                                                                                                                                                    |
-| `SkyDemonConnect.exe` is missing from its folder after an update                      | a virus scanner held its files through every try as the old version was put back                                                                            | rename `SkyDemonConnect.exe.old`, or else the newest `SkyDemonConnect.exe.discard` (or `.1.discard` and on), to `SkyDemonConnect.exe`                                                              |
+| What you see                                                                                         | What happened                                                                                                                                               | What to do                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Check for updates now** says "Couldn't check for updates", e.g. offline                            | the check failed; checks on their own don't say so                                                                                                          | nothing: it checks again after 15 minutes, then 30, doubling up to six hours; at GitHub's rate limit, once it lifts                                                                                |
+| **Check for updates now** says the release "has no SHA256SUMS.sig yet"                               | the release isn't complete yet                                                                                                                              | nothing: it is installed once it has its signature                                                                                                                                                 |
+| "SkyDemonConnect doesn't install the update, as its signature is wrong"                              | the release's `SHA256SUMS.sig` doesn't match SkyDemonConnect's key; it may not be SkyDemonConnect's                                                         | nothing: that release is never installed; please report it, see [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md)                                             |
+| "The update to … couldn't be put in place"                                                           | a file couldn't be replaced, also when tried again for a second, or one extracted changed or went missing before, e.g. as a virus scanner held or took it   | nothing: it is tried again at the first check at least an hour later, after a second failure two hours later, after a third four; after a fourth, that version isn't tried again, only a newer one |
+| "Installing … was cut short"                                                                         | the install stopped halfway, e.g. as Windows shut down                                                                                                      | as above                                                                                                                                                                                           |
+| "The update to … didn't work"                                                                        | the new version didn't start within a minute, e.g. as Windows blocked it, or, started by MSFS, it crashed three starts in a row before its tray icon showed | see the log the balloon names. That version isn't tried again, a newer one is                                                                                                                      |
+| "… some of its files are in use, e.g. by a virus scanner"                                            | a file of the new version couldn't even be moved aside                                                                                                      | nothing: the next start puts the old file back, before SkyDemonConnect loads its files; no update is installed until then. If it stays, restart Windows                                            |
+| "Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe can't be read"                | the file that keeps track of updates is damaged                                                                                                             | if no update is running, delete it                                                                                                                                                                 |
+| "Updates can't be installed"                                                                         | the exe's folder can't be written to, e.g. below `C:\Program Files`; it stops checking until it starts again                                                | move it to a folder of your own, see [Where to put it](../README.md#where-to-put-it)                                                                                                               |
+| the **Channel** and **Check for updates now** say "development build"                                | a copy built by hand, of a version that isn't a release's or a build of main's                                                                              | none: it never updates. Use a release                                                                                                                                                              |
+| the **Channel** and **Check for updates now** say "its program file isn't named SkyDemonConnect.exe" | the exe was renamed; an update installs `SkyDemonConnect.exe`                                                                                               | rename it back to `SkyDemonConnect.exe`; tick **Start with MSFS** if the settings then say it is set up differently                                                                                |
+| the **Channel** and **Check for updates now** say "other users of this PC may change its folder"     | a copy run as administrator, e.g. started by MSFS run as administrator, in a folder others may change                                                       | move it to a folder of your own, or make that yours alone, see [Run as administrator](#run-as-administrator)                                                                                       |
+| a copy you start, e.g. by a double-click, ends at once                                               | another copy is installing an update just then                                                                                                              | nothing: the new version starts                                                                                                                                                                    |
+| `SkyDemonConnect.exe` is missing from its folder after an update                                     | a virus scanner held its files through every try as the old version was put back                                                                            | rename `SkyDemonConnect.exe.old`, or else the newest `SkyDemonConnect.exe.discard` (or `.1.discard` and on), to `SkyDemonConnect.exe`                                                              |
 
 ## Update and uninstall
 
-To update by hand, e.g. with **Updates** off, choose **Quit**, extract
-the new zip into the same folder and replace the files; if you extract
-it elsewhere, click **Start with MSFS** again in the new copy. The new
+To update by hand, e.g. with updates off, choose **Quit**, extract the
+new zip into the same folder and replace the files; if you extract it
+elsewhere, tick **Start with MSFS** and **Start with Windows** again in
+the new copy's **Settings…**. The new
 copy updates the plugin in MSFS's Community folder when MSFS is closed,
 or as soon as it closes, see
 [Plugin updates and turning routes off](routes.md#plugin-updates-and-turning-routes-off).
 
 To uninstall:
 
-1. Untick **Start with MSFS**. If it reads "set up differently", click it
-   twice: the first click puts this copy's entry in its place.
+1. In **Settings…**, untick **Start with MSFS** and **Start with
+   Windows**. If the window says one is set up differently or runs
+   another copy, tick it and choose OK, then open **Settings…** again and
+   untick it: ticking puts this copy's entry in its place.
 2. Choose **Quit**.
 3. Delete SkyDemonConnect's folder.
 4. Delete `skydemon-connect-plugin` from MSFS's Community folder, from
@@ -573,40 +605,47 @@ the Community folder too (`route: MSFS plugin …`).
 
 ## Settings
 
-**Settings** in the tray menu changes what most pilots set once, for
-every start, also MSFS's:
+**Settings…** in the tray menu opens one window with what most pilots set
+once, for every start, also MSFS's, in groups:
 
-- **Send to a tablet…** asks for the tablet's address, see
-  [Sending to a tablet](#sending-to-a-tablet). Empty, it sends to this
-  PC and every local network again (`auto`). It applies at once while
-  UDP is on, else at the next start, e.g. after `udp=` turned it off.
+- **Start with MSFS** and **Start with Windows**, see
+  [Start with MSFS](#start-with-msfs) and
+  [Start with Windows](#start-with-windows).
+- **Tablet address** takes the tablet's address, see
+  [Sending to a tablet](#sending-to-a-tablet). Empty, it sends to this PC
+  and every local network (`auto`). It applies at once while UDP is on,
+  else at the next start, e.g. after `udp=` turned it off; then an empty
+  field keeps UDP off.
 - **Send traffic** turns the [traffic](#traffic) off and on, at once.
 - **Send GDL90** turns [GDL90](#gdl90) off and on, at once.
 - **SkyDemon routes** turns the [routes](routes.md) off and on, and
-  **SkyDemon's Routes folder…** sets the folder SkyDemon saves them to,
-  as `-routes` does; empty, it is SkyDemon's own. A path in quotes, as
-  Explorer's **Copy as path** gives it, is taken without them. A folder
-  that doesn't answer within 2 seconds, e.g. on a server switched off,
-  is taken unchecked, and the balloon says so.
-- **SimBrief user…** sets the user that
+  **Routes folder** sets the folder SkyDemon saves them to, as `-routes`
+  does; empty, it is SkyDemon's own. A path in quotes, as Explorer's
+  **Copy as path** gives it, is taken without them. A folder that doesn't
+  answer within 2 seconds, e.g. on a server switched off, is taken
+  unchecked, and the balloon says so.
+- **SimBrief user** sets the user that
   [Import latest SimBrief plan](simbrief.md#importing-from-simbrief)
   fetches the plan of, and the EFB app's
   [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) the
   aircraft's equipment of, and applies at once.
-- **openAIP key…** sets the API key for
+- **openAIP key** sets the API key for
   [names from openAIP](names.md#names-from-openaip), and applies at once
-  with the routes on; the box hides it.
+  with the routes on; the field hides it. `OPENAIP_API_KEY`, if set, goes
+  first, which the top of the window says.
+- **Channel** is what SkyDemonConnect [updates itself](#updates) to,
+  kept as `updates=unstable` or `updates=off`, and applies at once.
 - **Open settings file** opens the settings in Notepad or your `.txt`
-  editor, also for the options without an item, e.g. `com=COM11`.
+  editor, also for the options without a field, e.g. `com=COM11` and
+  `baud=9600` for [`-com`](#options), or `name=My Sim`.
 
-Changes in the menu to the tablet and GDL90, while UDP is on, the
-traffic and, with the routes on, the openAIP key apply at once, and the
-SimBrief user at its next use.
-[**Updates**](#updates), a menu of its own, keeps its choice in the
-settings too, as `updates=unstable` or `updates=off`, and applies it at
-once. Everything else, and changes to the file by hand, apply once
-SkyDemonConnect starts again: choose **Quit** and start it, or restart
-MSFS if MSFS starts it; the balloon says so. With traffic off in the
+OK checks what you changed: a field that is wrong, e.g. a tablet's
+address that can't be one, says why and takes the focus, and the window
+stays open. Then one balloon says what changed, at once ("Saved: …") or
+from the next start ("From the next start of SkyDemonConnect: …"); for
+the latter, choose **Quit** and start it, or restart MSFS if MSFS starts
+it. A change back to how this copy runs applies at once. Changes to the
+file by hand apply from the next start too. With traffic off in the
 settings, SkyDemonConnect doesn't ask MSFS for it, but stays ready to,
 so that it can turn it on without a restart.
 
@@ -626,18 +665,21 @@ off, see
 Notepad may save them in any of its encodings, UTF-16 and ANSI too,
 which is read in Windows' code page, e.g. Windows-1250 on a Polish
 Windows. To go back to the defaults,
-delete `settings.txt`; **Open settings file** shows where it is.
+delete `settings.txt`; **Open settings file** shows where it is. One that
+can't be read, or is over 64 KB, isn't used, which the top of the window
+says.
 
-An item is greyed out when this copy was started with its option, e.g.
-"Send to a tablet (-udp given at start)": an option given goes first.
-**Send traffic** is also greyed out with `-test-traffic` given at start,
-whose test traffic replaces MSFS's, and while UDP is off, as traffic
-goes over UDP only, and so is **Send GDL90** while UDP is off. After an
+A field is greyed out when this copy was started with its option, and
+says so below it, e.g. "-udp given at start": an option given goes
+first. **Send traffic** is also greyed out with `-test-traffic` given at
+start, whose test traffic replaces MSFS's, and while UDP is off, as
+traffic goes over UDP only, and so is **Send GDL90** while UDP is off.
+Without a folder for the settings, all fields of the file are. After an
 update, MSFS's copy may have its options from an entry an older version
-wrote ("set in MSFS's entry: click Start with MSFS"): one click on
-**Start with MSFS** moves them into the settings, and the item then
-reads "saved: applies at MSFS's next start" until MSFS starts
-SkyDemonConnect again.
+wrote ("set in MSFS's entry: tick Start with MSFS"): ticking **Start
+with MSFS** moves them into the settings, and the field then says
+"saved: applies at MSFS's next start" until MSFS starts SkyDemonConnect
+again.
 
 ## Options
 
@@ -648,11 +690,11 @@ target; `-help` lists them. Quote comma-separated lists in PowerShell, e.g.
 
 An option given goes first, for that start: the [settings](#settings)
 fill in the others. To keep one for every start, also MSFS's, set it in
-**Settings**, or start the exe with it and click **Start with MSFS**
-there, which then reads "set up differently, click to use this copy":
-it saves the option as a setting. An entry in `exe.xml` with options, as
-older versions wrote, still works, its options going first in MSFS's
-copy; the same click moves them into the settings.
+**Settings…**, or start the exe with it and tick **Start with MSFS**
+there, which the window then says is set up differently: it saves the
+option as a setting. An entry in `exe.xml` with options, as older
+versions wrote, still works, its options going first in MSFS's copy;
+ticking moves them into the settings.
 
 | Option           | Default  | Meaning                                                                                                                          |
 | ---------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -673,6 +715,7 @@ copy; the same click moves them into the settings.
 | `-console`       | off      | a console window with a live status line instead of the tray                                                                     |
 | `-quiet`         | off      | with `-console`: no status line                                                                                                  |
 | `-auto`          | off      | used by [**Start with MSFS**](#start-with-msfs): don't add it yourself                                                           |
+| `-logon`         | off      | used by [**Start with Windows**](#start-with-windows): don't add it yourself                                                     |
 | `-finish-update` |          | used by the [update](#updates) itself: don't add it yourself                                                                     |
 | `-version`       |          | show the version                                                                                                                 |
 
@@ -699,11 +742,11 @@ Ethernet to Windows (most corporate ones); dial-up and tunnel adapters
 are left out.
 
 If your router doesn't pass broadcasts to Wi-Fi, or to send to one tablet
-only, choose **Settings → Send to a tablet…** and type its address, e.g.
+only, type its address in **Tablet address** in **Settings…**, e.g.
 `192.168.1.23`: SkyDemonConnect then sends to it and to this PC only,
 which is `-udp "127.0.0.1:49002,192.168.1.23:49002"`. A comma-separated
 list there is taken as it is, as for `-udp`. Don't add the tablet's
-address to `auto`, which the box refuses: the tablet then gets every
+address to `auto`, which the window refuses: the tablet then gets every
 position twice, and as access points hold broadcasts back for devices
 that save power, the broadcast copy can come up to 300 ms late. The
 messages carry no time, so the aircraft jumps back. Host names such as
@@ -752,9 +795,9 @@ The tray icon turns red and names the problem:
   address SkyDemonConnect sends to is a host name given by `-udp` or
   `settings.txt`, e.g. `-udp=ipad.local`, and none of them can be looked
   up: the tablet is off, not on this network, or the network doesn't
-  answer for such names. (**Send to a tablet…** adds `127.0.0.1` to a
+  answer for such names. (**Tablet address** adds `127.0.0.1` to a
   single address, so that doesn't lead here.) Type the tablet's IP
-  address in **Settings → Send to a tablet…** instead, see
+  address in **Tablet address** in **Settings…** instead, see
   [Sending to a tablet](#sending-to-a-tablet).
 - **`Error: COM11: not working (is it plugged in, and an app reading the
 other end?), see the log`:** with `-com`, the COM port can't be written

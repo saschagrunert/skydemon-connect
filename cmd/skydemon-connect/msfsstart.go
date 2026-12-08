@@ -10,7 +10,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
-// What Start with MSFS tells in the tray once clicked.
+// What Start with MSFS tells in the tray once changed.
 const (
 	addedTitle = "Starts with MSFS"
 	addedText  = "From the next MSFS start, MSFS launches it and it quits when MSFS closes. " +
@@ -61,7 +61,7 @@ type msfsStart struct {
 	// as it is. Nil saves none.
 	save func(entries []string) (savedOptions, error)
 	// moved, if set, is called with true once the entry, after save, was
-	// added to every exe.xml the menu counts, see exexml.Installs.State:
+	// added to every exe.xml Start with MSFS counts, see exexml.Installs.State:
 	// the options of the entries it replaced are the settings' from MSFS's
 	// next start on; with false once it was removed from any.
 	moved func(moved bool)
@@ -108,11 +108,20 @@ func tidiedFolder(exe string, dirs []namedDir) string {
 	return ""
 }
 
-// state is what Start with MSFS shows, see tray.Options.MSFSStart.
-func (m *msfsStart) state() tray.MSFSStart {
+// msfsState is what Start with MSFS shows.
+type msfsState struct {
+	// found: an MSFS 2024 install, with its exe.xml folder, exists.
+	found bool
+	// state is this copy's entry's in the exe.xml files: Other also for
+	// one that is set up differently.
+	state exexml.State
+}
+
+// state is what Start with MSFS shows.
+func (m *msfsStart) state() msfsState {
 	installs := m.installs()
 
-	return tray.MSFSStart{Found: len(installs) > 0, State: m.stateOf(installs)}
+	return msfsState{found: len(installs) > 0, state: m.stateOf(installs)}
 }
 
 // stateOf is the entry's state in installs, see startState.
@@ -125,7 +134,7 @@ func (m *msfsStart) stateOf(installs exexml.Installs) exexml.State {
 // startState is what Start with MSFS shows, of the exe.xml entry's state
 // for -auto alone: an entry of ours counts as set up differently while
 // the settings lack the options this copy was started with, saved, which
-// a click saves.
+// ticking it saves.
 func startState(entry exexml.State, saved bool) exexml.State {
 	if entry == exexml.Ours && !saved {
 		return exexml.Other
@@ -134,12 +143,12 @@ func startState(entry exexml.State, saved bool) exexml.State {
 	return entry
 }
 
-// toggle is a click on Start with MSFS: it removes this copy's own entry,
+// toggle is Start with MSFS changed in the settings window: it removes this copy's own entry,
 // and replaces any other, e.g. for a moved exe, other options or one
 // disabled by hand, with this copy's, with -auto alone: the options, this
 // copy's and the old entry's, go into the settings first. It returns
 // what to tell.
-func (m *msfsStart) toggle() tray.Toggled {
+func (m *msfsStart) toggle() tray.Told {
 	installs := m.installs()
 	enable := m.stateOf(installs) != exexml.Ours
 
@@ -152,7 +161,7 @@ func (m *msfsStart) toggle() tray.Toggled {
 		if err != nil {
 			m.log.Printf("tray: start with MSFS: %v", err)
 
-			return tray.Toggled{Text: "Couldn't save the options as settings, so MSFS's " +
+			return tray.Told{Text: "Couldn't save the options as settings, so MSFS's " +
 				"list of programs is left as it is:\n\n" + err.Error()}
 		}
 	}
@@ -163,7 +172,7 @@ func (m *msfsStart) toggle() tray.Toggled {
 	case err != nil && len(done) == 0:
 		m.log.Printf("tray: exe.xml: %v", err)
 
-		return tray.Toggled{
+		return tray.Told{
 			Text: "Couldn't change the list of programs MSFS starts (its exe.xml):\n\n" +
 				err.Error(),
 		}
@@ -178,14 +187,14 @@ func (m *msfsStart) toggle() tray.Toggled {
 		return m.added(saved)
 	}
 
-	return tray.Toggled{Title: removedTitle, Text: removedText}
+	return tray.Told{Title: removedTitle, Text: removedText}
 }
 
 // added is what to tell once Start with MSFS added its entry, and saved
 // the options as saved tells: in a box, should others may change the exe
 // or its folder, see exposure, or the exe be in a folder that gets tidied
 // up, see tidiedFolder, else in a balloon.
-func (m *msfsStart) added(saved savedOptions) tray.Toggled {
+func (m *msfsStart) added(saved savedOptions) tray.Told {
 	if who := ask(m.exposed); who != "" {
 		m.log.Printf("tray: start with MSFS: others may change %s", who)
 
@@ -198,7 +207,7 @@ func (m *msfsStart) added(saved savedOptions) tray.Toggled {
 		return warnedBox(fmt.Sprintf(tidiedText, name), saved)
 	}
 
-	return tray.Toggled{Title: addedTitle, Text: addedMessage(saved)}
+	return tray.Told{Title: addedTitle, Text: addedMessage(saved)}
 }
 
 // ask is what f tells, "" for nil.
@@ -212,12 +221,12 @@ func ask(f func() string) string {
 
 // warnedBox is the box of text, a warning after Start with MSFS added
 // its entry, with the options saved as saved tells.
-func warnedBox(text string, saved savedOptions) tray.Toggled {
+func warnedBox(text string, saved savedOptions) tray.Told {
 	if s := partlySaved(saved, true); s != "" {
 		text += "\n\n" + s
 	}
 
-	return tray.Toggled{Text: text}
+	return tray.Told{Text: text}
 }
 
 // optionsMoved tells moved, if set, whether the entry is replaced, moved,
@@ -230,9 +239,9 @@ func (m *msfsStart) optionsMoved(moved bool) {
 
 // partly is what to tell once toggle, with enable, changed the exe.xml
 // files done of installs, but not the others, with err, in a box, and
-// logs it. Some files changed, which the next menu shows: the box says
+// logs it. Some files changed, which the settings window shows next: the box says
 // which, and, as no balloon does, what became of the options. Added to
-// all the files the menu counts, it ticks Start with MSFS, and the
+// all the files Start with MSFS counts, it is ticked, and the
 // options count as moved.
 func (m *msfsStart) partly(
 	enable bool,
@@ -240,7 +249,7 @@ func (m *msfsStart) partly(
 	done []string,
 	saved savedOptions,
 	err error,
-) tray.Toggled {
+) tray.Told {
 	failed := slices.DeleteFunc(slices.Clone(installs), func(p string) bool {
 		return slices.Contains(done, p)
 	})
@@ -257,7 +266,7 @@ func (m *msfsStart) partly(
 		text += "\n\n" + s
 	}
 
-	return tray.Toggled{Text: text}
+	return tray.Told{Text: text}
 }
 
 // partlyText says that Start with MSFS added, with enable, or removed its

@@ -148,8 +148,7 @@ func refusedOnce(key string, notices *balloonSlot) func() {
 // otherwise only the log would, and the points would keep their names.
 func openAIPRefused(key string) *tray.Balloon {
 	return warningBalloon("openAIP refused the API key, " + maskKey(key) + ": the routes' " +
-		"points don't get openAIP's names. Check the key in Settings → openAIP key… in " +
-		"the tray menu.")
+		"points don't get openAIP's names. Check the key in Settings… in the tray menu.")
 }
 
 // keyRecheck is how long after naming a route without an openAIP key

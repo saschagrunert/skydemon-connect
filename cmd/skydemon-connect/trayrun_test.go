@@ -51,18 +51,30 @@ func TestTrayOptions(t *testing.T) {
 	opts := trayOptions(c, r, updates, exe, "x.log", l)
 
 	if opts.Feed != r.feed || opts.Quit != r.quit || opts.Log != l || !opts.Auto ||
-		opts.Version != version || opts.MSFSStart == nil || opts.ToggleMSFS == nil ||
+		opts.Version != version || opts.MSFSStarts == nil ||
 		opts.LogPath != "x.log" || opts.Settings == nil || opts.Destinations == nil ||
 		opts.PluginInstalled == nil || opts.VATSIM != nil ||
-		opts.Updates == nil || opts.Greeting == nil || len(opts.Balloons) != 5 ||
+		opts.CheckUpdates == nil || opts.Greeting == nil || len(opts.Balloons) != 5 ||
 		opts.UpdateDue == nil || opts.Started == nil {
 		t.Errorf("options %+v", opts)
 	}
 
-	// Without the exe's own path, Start with MSFS has nothing to write.
-	if opts := trayOptions(c, r, updates, "", "x.log", l); opts.MSFSStart != nil ||
-		opts.ToggleMSFS != nil {
+	if f := opts.Settings().Form; f.Field(labelMSFS).Off == noExeText ||
+		f.Field(labelChannel) == nil {
+		t.Errorf("window %+v", f)
+	}
+
+	// Without the exe's own path, Start with MSFS and Start with Windows
+	// have nothing to write.
+	opts = trayOptions(c, r, updates, "", "x.log", l)
+	if f := opts.Settings().Form; opts.MSFSStarts != nil || f.Field(labelMSFS).Off != noExeText ||
+		f.Field(labelWindows).Off != noExeText {
 		t.Errorf("without the exe's path: %+v", opts)
+	}
+
+	// Started by Windows at logon: no welcome balloon either.
+	if opts := trayOptions(flags(t, "-logon"), r, updates, exe, "x.log", l); !opts.Auto {
+		t.Error("-logon: welcome balloon")
 	}
 }
 

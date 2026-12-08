@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/icon"
 )
@@ -110,10 +109,9 @@ func TestMenu(t *testing.T) {
 		status:       "Waiting for MSFS",
 		destinations: []string{"UDP: 127.0.0.1", "NMEA: COM11 at 115200"},
 		routeStatus:  []string{"Route: EDDP-EDAC (route 2 of 3)", "GTN: SKYDEMON ready"},
-		msfs:         exexml.Ours,
-		canStart:     true,
-		msfsFound:    true,
 		hasLog:       true,
+		settings:     true,
+		check:        true,
 	})
 
 	var ids []int
@@ -125,59 +123,21 @@ func TestMenu(t *testing.T) {
 			ids = append(ids, item.id)
 		}
 
-		if item.checked && item.id != idMSFS {
-			t.Errorf("%q is checked", item.text)
-		}
-
 		texts = append(texts, item.text)
 	}
 
 	if !slices.Equal(ids,
-		[]int{idVATSIM, idSimBrief, idImport, idMSFSPlan, idMSFS, idLog, idQuit}) {
+		[]int{idVATSIM, idSimBrief, idImport, idMSFSPlan, idSettings, idCheck, idLog, idQuit}) {
 		t.Errorf("command IDs %v", ids)
 	}
 
 	want := []string{
 		"SkyDemonConnect v1.2.3", "Waiting for MSFS", "UDP: 127.0.0.1", "NMEA: COM11 at 115200",
 		"Route: EDDP-EDAC (route 2 of 3)", "GTN: SKYDEMON ready", "", vatsimText, simbriefText,
-		importText, msfsPlanText, startText, "Open log", "",
-		"Quit",
+		importText, msfsPlanText, "", settingsText, checkText, "Open log", "", "Quit",
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("menu %q, want %q", texts, want)
-	}
-}
-
-func TestMenuStartWithMSFS(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		msfs      exexml.State
-		canStart  bool
-		msfsFound bool
-		text      string
-		id        int
-		checked   bool
-	}{
-		{exexml.Ours, true, true, startText, idMSFS, true},
-		{exexml.Absent, true, true, startText, idMSFS, false},
-		{exexml.Other, true, true, otherText, idMSFS, false}, // a click replaces it
-		{exexml.Ours, false, true, noExeText, 0, false},      // disabled
-		{exexml.Absent, true, false, notFoundText, 0, false}, // disabled
-		{exexml.Absent, false, false, noExeText, 0, false},   // the exe path first
-	} {
-		items := menu(&menuState{msfs: tc.msfs, canStart: tc.canStart, msfsFound: tc.msfsFound})
-
-		i := slices.IndexFunc(items, func(m menuItem) bool {
-			return m.id == idMSFS || m.text == noExeText || m.text == notFoundText
-		})
-		if i < 0 {
-			t.Fatalf("%v: no Start with MSFS item", tc.msfs)
-		}
-
-		if got := items[i]; got.text != tc.text || got.id != tc.id || got.checked != tc.checked {
-			t.Errorf("%v, canStart %v, found %v: %+v", tc.msfs, tc.canStart, tc.msfsFound, got)
-		}
 	}
 }
 

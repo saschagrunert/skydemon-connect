@@ -153,8 +153,8 @@ To turn it on:
 1. Log in to your openAIP account on [openaip.net](https://www.openaip.net),
    open your profile's **API Clients** page, request a client and copy its
    API key.
-2. In the tray menu, choose **Settings → openAIP key…** and paste the
-   key. SkyDemonConnect saves it alone in
+2. In the tray menu, choose **Settings…** and paste the key into
+   **openAIP key**. SkyDemonConnect saves it alone in
    `%LOCALAPPDATA%\SkyDemonConnect\openaip-key.txt`, which you may also
    write yourself, e.g. with Notepad, the key on its first line that
    isn't blank; the environment variable `OPENAIP_API_KEY` goes first.
