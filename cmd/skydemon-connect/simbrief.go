@@ -122,35 +122,64 @@ type simbriefImport struct {
 	// check.
 	flight func() (position.Flight, bool)
 	clock  func() time.Time
+	// since is when the import was made, as the app started, from which
+	// the plans imported by themselves are counted, see autoDone.
+	since time.Time
+	// notices tells the tray of a plan imported by itself, see autoDone.
+	notices *balloonSlot
 	// work runs the import, the tray's in the background, the EFB app's
 	// in its request's.
 	work background
 
 	mu sync.Mutex
-	// cancel ends the import running, the tray's or the EFB app's, nil
-	// without.
-	cancel context.CancelFunc
+	// cancel ends the import running, the tray's, the EFB app's or a
+	// look of the watch's, nil without; looking is closed once a look
+	// of the watch's running ends, nil without, see take.
+	cancel  context.CancelFunc
+	looking chan struct{}
 	// closed: the app is stopping, nothing more is imported.
 	closed bool
+	// auto is the plan last imported by itself, nil for none, at autoAt,
+	// see imported, and autoCount counts those.
+	auto      *route.Imported
+	autoAt    time.Time
+	autoCount int64
+	// seen is the plan seen last, nil for none, once seenRead, see
+	// lastSeen, and waiting the one that waits for the end of the
+	// flight, nil for none, see lookAt. user is the SimBrief user of the
+	// watch's last look, nil before; anew is why its next look takes the
+	// latest plan as seen without importing it, "" for none, see rebase.
+	seen     *seenPlan
+	seenRead bool
+	waiting  *seenPlan
+	user     *simbrief.User
+	anew     string
+	// connectedAt is when the sim connected, zero while it isn't, see
+	// flightState.
+	connectedAt time.Time
 }
 
 // newSimBriefImport imports into c's routes folder, with the user's file
-// in appDir, the sim's aircraft where flight, nil for none, says.
+// in appDir, the sim's aircraft where flight, nil for none, says, and
+// tells notices, nil for none, of a plan imported by itself.
 func newSimBriefImport(
 	c *config,
 	flight func() (position.Flight, bool),
+	notices *balloonSlot,
 	l *log.Logger,
 ) *simbriefImport {
 	return &simbriefImport{
-		log:    l,
-		appDir: appDir(),
-		routes: func() (string, error) { return routesFolder(c) },
-		latest: simbrief.New(userAgent()).Latest,
-		docs:   documentsDir,
-		home:   os.UserHomeDir,
-		served: !c.noRoute,
-		flight: flight,
-		clock:  time.Now,
+		log:     l,
+		appDir:  appDir(),
+		routes:  func() (string, error) { return routesFolder(c) },
+		latest:  simbrief.New(userAgent()).Latest,
+		docs:    documentsDir,
+		home:    os.UserHomeDir,
+		served:  !c.noRoute,
+		flight:  flight,
+		clock:   time.Now,
+		since:   time.Now(),
+		notices: notices,
 	}
 }
 
@@ -163,9 +192,9 @@ const (
 	// flown, see check.
 	checkText = "Check it is the plan you want: "
 	// noAircraftText follows savedText for a plan whose registration
-	// none of SkyDemon's aircraft has, and so no fuel and payload.
-	noAircraftText = " No aircraft of its registration in SkyDemon, so no fuel and payload: " +
-		"pick the aircraft in SkyDemon."
+	// none of SkyDemon's aircraft has.
+	noAircraftText = " No aircraft of its registration in SkyDemon: pick the aircraft in " +
+		"SkyDemon."
 	// unrecordedText follows the alternate's text where the record of
 	// the file couldn't be written, so that the route server doesn't
 	// know the alternate's route, see simbrief.Withheld.
@@ -176,34 +205,42 @@ const (
 	servedText = " It is now the route the avionics and the EFB app get."
 )
 
-// start imports in the background, unless an import runs already or the
-// app is stopping, and tells report what happened, with whether it is an
-// error, unless the app stops meanwhile.
+// start imports in the background, unless an import of the tray's or
+// the EFB app's runs already or the app is stopping, and tells report
+// what happened, with whether it is an error, unless the app stops
+// meanwhile. A look of the watch's running is ended first, see take.
 func (s *simbriefImport) start(report func(text string, isErr bool)) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	closed, busy := s.closed, s.cancel != nil && s.looking == nil
+	s.mu.Unlock()
 
 	switch {
-	case s.closed:
+	case closed:
 		return
-	case s.cancel != nil:
+	case busy:
 		report(importingText, false)
 
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), importWait)
-	s.cancel = cancel
-
 	s.work.run(func() (string, bool) {
-		text, isErr := s.now(ctx)
+		ctx, cancel := context.WithTimeout(context.Background(), importWait)
+		defer cancel()
+
+		err := s.take(cancel)
+
+		switch {
+		case errors.Is(err, routeserver.ErrImporting):
+			return importingText, false
+		case err != nil:
+			return "", false
+		}
+
+		text, isErr := s.nowTaken(ctx)
 
 		s.mu.Lock()
-		s.cancel = nil
 		closed := s.closed
 		s.mu.Unlock()
-
-		cancel()
 
 		// The app is stopping: nobody is told, e.g. of the import ended
 		// for it.
@@ -217,38 +254,80 @@ func (s *simbriefImport) start(report func(text string, isErr bool)) {
 	}, report)
 }
 
+// nowTaken is now, then release, also should now panic.
+func (s *simbriefImport) nowTaken(ctx context.Context) (string, bool) {
+	defer s.release()
+
+	return s.now(ctx)
+}
+
+// take claims the import that runs at a time for one of the tray's or
+// the EFB app's, ended by cancel. A look of the watch's running is ended
+// and waited for first, as it imports only a new plan, where the pilot
+// asks for the latest: routeserver.ErrImporting is only another import of
+// the tray's or the EFB app's running, and routeserver.ErrStopping once
+// closed.
+func (s *simbriefImport) take(cancel context.CancelFunc) error {
+	for {
+		s.mu.Lock()
+
+		switch {
+		case s.closed:
+			s.mu.Unlock()
+
+			return routeserver.ErrStopping
+		case s.looking != nil:
+			done, stop := s.looking, s.cancel
+			s.mu.Unlock()
+
+			stop()
+			<-done
+
+			continue
+		case s.cancel != nil:
+			s.mu.Unlock()
+
+			return routeserver.ErrImporting
+		}
+
+		s.cancel = cancel
+		s.mu.Unlock()
+
+		return nil
+	}
+}
+
+// release ends what take, or a look of the watch's, claimed.
+func (s *simbriefImport) release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.cancel = nil
+
+	if s.looking != nil {
+		close(s.looking)
+		s.looking = nil
+	}
+}
+
 // forEFB imports for the EFB app's Import latest SimBrief plan, see
 // routeserver.Importer: as start does for the tray, but now, within ctx,
 // and with the same texts, without the paths of the user's folders, see
-// efbText. While an import runs, the tray's or another, it is
-// routeserver.ErrImporting, and routeserver.ErrStopping once closed.
+// efbText. While an import of the tray's or another of the EFB app's
+// runs, it is routeserver.ErrImporting, and routeserver.ErrStopping once
+// closed; a look of the watch's running is ended first, see take.
 func (s *simbriefImport) forEFB(ctx context.Context) (string, error) {
-	s.mu.Lock()
-
-	switch {
-	case s.closed:
-		s.mu.Unlock()
-
-		return "", routeserver.ErrStopping
-	case s.cancel != nil:
-		s.mu.Unlock()
-
-		return "", routeserver.ErrImporting
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, importWait)
-	s.cancel = cancel
-	s.mu.Unlock()
+	defer cancel()
+
+	err := s.take(cancel)
+	if err != nil {
+		return "", err
+	}
 
 	// Also should the import panic, which net/http recovers from: else
 	// no other could run until the app restarts.
-	defer func() {
-		s.mu.Lock()
-		s.cancel = nil
-		s.mu.Unlock()
-
-		cancel()
-	}()
+	defer s.release()
 
 	var (
 		text  string
@@ -394,7 +473,18 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 	// Once for each import, to compare with SimBrief's plan.
 	s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
 
-	return s.save(dir, plan)
+	done, isErr := s.save(dir, plan)
+	if !isErr {
+		s.seenNow(plan, u)
+	}
+
+	return done.text, isErr
+}
+
+// saved is what save tells of a plan: text, as savedText makes it, the
+// file's name and the notes of the plan, e.g. its SID and STAR.
+type saved struct {
+	text, name, notes string
 }
 
 // isFolder is an error unless dir is a folder.
@@ -433,11 +523,13 @@ func fetchFailedText(err error) string {
 }
 
 // save writes plan into SkyDemon's routes folder dir, for its aircraft in
-// SkyDemon, with its fuel and payload and the cruise profile closest to
-// SimBrief's, and its alternate, and returns what to tell: the plan and
-// the file, the SID and STAR left out, how the fuel and payload went in,
-// the cruise profile, and the alternate.
-func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
+// SkyDemon, with the cruise profile closest to SimBrief's, and its
+// alternate, and returns what to tell: the plan and the file, the SID and
+// STAR left out, the cruise profile, and the alternate. SimBrief's fuel
+// and payload aren't taken: SkyDemon loads the aircraft's defaults, as
+// for a route planned in it. It also returns the file's name and the
+// notes, see saved.
+func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (saved, bool) {
 	aircraftDir := flightplan.AircraftFolder(dir)
 
 	a, found, err := simbrief.Match(os.DirFS(aircraftDir), plan.Registration)
@@ -445,28 +537,15 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 		s.log.Printf("simbrief: aircraft: %v", err)
 	}
 
-	var (
-		ref             *route.Aircraft
-		loads, altLoads []route.Load
-	)
+	var ref *route.Aircraft
 
-	// Without the aircraft, no fuel and payload: its loading points name
-	// them.
 	notes := noAircraftText
 	aircraft := "no aircraft of its registration in " + aircraftDir
 
 	if found {
-		var told []string
-
-		loads, told = simbrief.Loads(plan, &a)
+		ref, notes = &a.Aircraft, ""
 		if cruise := simbrief.PickCruise(plan, &a); cruise != "" {
-			told = append(told, cruise)
-		}
-
-		ref, notes = &a.Aircraft, " "+strings.Join(told, " ")
-
-		if plan.Alternate != nil {
-			altLoads = simbrief.AlternateLoads(plan, &a)
+			notes = " " + cruise
 		}
 
 		aircraft = fmt.Sprintf("aircraft %q (%s)", a.Name,
@@ -479,7 +558,7 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 		notes = " " + proc + "." + notes
 	}
 
-	name, err := simbrief.Save(dir, plan, ref, loads, altLoads, recordFile(s.appDir), s.log)
+	name, err := simbrief.Save(dir, plan, ref, recordFile(s.appDir), s.log)
 
 	switch {
 	case errors.Is(err, simbrief.ErrNotRecorded):
@@ -493,15 +572,20 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (string, bool) {
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 
-		return "Couldn't save the plan to SkyDemon's Routes folder: " + win.FullStop(err) +
-			blockedText(err, dir, s.docs), true
+		return saved{text: "Couldn't save the plan to SkyDemon's Routes folder: " +
+			win.FullStop(err) + blockedText(err, dir, s.docs)}, true
 	}
 
 	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s;%s",
 		plan.ID, plan.Origin, plan.Destination, len(plan.Points), plan.LevelFt, aircraft,
 		filepath.Join(dir, name), notes)
 
-	return s.savedText(plan, name, notes), false
+	if own := simbrief.FileName(plan); !strings.EqualFold(name, own) {
+		s.log.Printf("simbrief: %s holds a route not written here, or changed since, e.g. "+
+			"saved in SkyDemon, so it is left as it is, the plan saved as %s", own, name)
+	}
+
+	return saved{text: s.savedText(plan, name, notes), name: name, notes: notes}, false
 }
 
 // savedText is what to tell of plan saved as the file name, with notes:
@@ -637,8 +721,8 @@ func orZZZZ(code string) string {
 }
 
 // alternateText is what to tell of plan's alternate, its second route,
-// with its cruise profile and fuel, of SkyDemon's aircraft found or not:
-// "" without one.
+// with its cruise profile, of SkyDemon's aircraft found or not: "" without
+// one.
 func alternateText(plan *simbrief.Plan, found bool) string {
 	alt := plan.Alternate
 	if alt == nil {
@@ -660,16 +744,6 @@ func alternateText(plan *simbrief.Plan, found bool) string {
 
 	if c := alt.Cruise.String(); found && c != "" {
 		text += " The alternate's cruise profile: " + c + "."
-	}
-
-	switch {
-	case !found:
-	case plan.LandingFuelKnown:
-		text += " The alternate's fuel: SimBrief's " + simbrief.AmountText(plan.LandingFuelKg) +
-			" kg left on landing."
-	default:
-		text += " The alternate's tanks are as SkyDemon fills them: SimBrief's plan gives no " +
-			"landing fuel."
 	}
 
 	return text

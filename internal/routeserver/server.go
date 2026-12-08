@@ -196,6 +196,15 @@ type Config struct {
 	// the aircraft's position, see choose: SimBrief's alternate, as the
 	// import wrote it, its points unchanged since. Nil for none.
 	Withheld func(path string, routes []flightplan.Route) []int
+	// SimBriefOpened is called as SimBrief's dispatch page opened, for
+	// the tray or the EFB app, and EFBFlight as the EFB app asks first in
+	// a flight, see efbStarted: the SimBrief import then looks for a new
+	// plan more often. Imported is the SimBrief plan it last imported by
+	// itself, nil for none, which each answer carries for the EFB app,
+	// see route.Route.SimBriefImported. Each nil for none.
+	SimBriefOpened func()
+	EFBFlight      func()
+	Imported       func() *route.Imported
 	// Setup keeps whether the cockpit set-up is on, which the answers to
 	// the plugins tell and the EFB app's POST to SetupPath changes:
 	// without, it is on, and the POST is refused.
@@ -222,7 +231,8 @@ type Server struct {
 	// listens. Set before serving, read only after.
 	host string
 	// plugin, updating, refused, token, defaultDir, airports, open, flight,
-	// aircraft, importer, withheld, setup and off are Config's, fixed.
+	// aircraft, importer, withheld, setup, off, simbriefOpened, efbFlight
+	// and imported are Config's, fixed.
 	off        bool
 	plugin     string
 	updating   func() bool
@@ -236,6 +246,9 @@ type Server struct {
 	importer   Importer
 	withheld   func(path string, routes []flightplan.Route) []int
 	setup      Setup
+	// Config's SimBriefOpened, EFBFlight and Imported.
+	simbriefOpened, efbFlight func()
+	imported                  func() *route.Imported
 	// writeTimeout is Serve's, see the constant, and readBody how long
 	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
@@ -259,6 +272,8 @@ type Server struct {
 	// open; each has a lock of its own.
 	once  logOnce
 	forms formLimiter
+	// efbSeen is the EFB app's flight it asked in last, see efbStarted.
+	efbSeen efbSeen
 	// looks runs the looks for the newest route, see look, and ahead are
 	// the files they found dated ahead of the PC's clock, kept in
 	// aheadFile, Config's, by now, time.Now or a test's, which only the
@@ -308,31 +323,34 @@ type shown struct {
 // New returns a Server of cfg.
 func New(cfg *Config) *Server {
 	s := &Server{
-		log:          cfg.Log,
-		dir:          cfg.Dir,
-		aircraftDir:  flightplan.AircraftFolder(cfg.Dir),
-		host:         Addr,
-		plugin:       cfg.Plugin,
-		updating:     cfg.Updating,
-		refused:      cfg.Refused,
-		token:        cfg.Token,
-		defaultDir:   cfg.DefaultFolder,
-		airports:     cfg.Airports,
-		known:        cfg.KnownAirports,
-		open:         cfg.Open,
-		flight:       cfg.Flight,
-		aircraft:     cfg.Aircraft,
-		importer:     cfg.Importer,
-		withheld:     cfg.Withheld,
-		setup:        cfg.Setup,
-		off:          cfg.Off,
-		writeTimeout: writeTimeout,
-		readBody:     readBodyFor,
-		cache:        cacheFor,
-		once:         newLogOnce(),
-		forms:        formLimiter{opened: map[form]openState{}},
-		now:          time.Now,
-		aheadFile:    cfg.AheadFile,
+		log:            cfg.Log,
+		dir:            cfg.Dir,
+		aircraftDir:    flightplan.AircraftFolder(cfg.Dir),
+		host:           Addr,
+		plugin:         cfg.Plugin,
+		updating:       cfg.Updating,
+		refused:        cfg.Refused,
+		token:          cfg.Token,
+		defaultDir:     cfg.DefaultFolder,
+		airports:       cfg.Airports,
+		known:          cfg.KnownAirports,
+		open:           cfg.Open,
+		flight:         cfg.Flight,
+		aircraft:       cfg.Aircraft,
+		importer:       cfg.Importer,
+		withheld:       cfg.Withheld,
+		setup:          cfg.Setup,
+		off:            cfg.Off,
+		simbriefOpened: cfg.SimBriefOpened,
+		efbFlight:      cfg.EFBFlight,
+		imported:       cfg.Imported,
+		writeTimeout:   writeTimeout,
+		readBody:       readBodyFor,
+		cache:          cacheFor,
+		once:           newLogOnce(),
+		forms:          formLimiter{opened: map[form]openState{}},
+		now:            time.Now,
+		aheadFile:      cfg.AheadFile,
 	}
 
 	s.ahead.files = s.readAhead(cfg.AheadFile)
@@ -493,19 +511,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // {"reason":"can't read the route saved last, …"}: "" for none saved yet.
 // The plugins say it once, after "SkyDemonConnect: ". It tells whether
 // the cockpit set-up is on, setup, as each answer does, and, for the
-// EFB, what the route plugin's set-up did, done, or does, state, as one
-// with a route does, see route.Route.
-func notFound(w http.ResponseWriter, reason string, setup bool, done, state string) {
+// EFB, what the route plugin's set-up did, done, or does, state, and the
+// SimBrief plan imported by itself, imported, nil for none, as one with
+// a route does, see route.Route.
+func notFound(
+	w http.ResponseWriter,
+	reason string,
+	setup bool,
+	done, state string,
+	imported *route.Imported,
+) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusNotFound)
 
-	_ = json.NewEncoder(w).Encode(struct { //nolint:errchkjson // strings and a bool
-		Reason            string `json:"reason"`
-		CockpitSetup      bool   `json:"cockpitSetup"`
-		CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`
-		CockpitSetupState string `json:"cockpitSetupState,omitempty"`
-	}{reason, setup, done, state})
+	_ = json.NewEncoder(w).Encode(struct { //nolint:errchkjson // strings, a bool and a number
+		Reason            string          `json:"reason"`
+		CockpitSetup      bool            `json:"cockpitSetup"`
+		CockpitSetupDone  string          `json:"cockpitSetupDone,omitempty"`
+		CockpitSetupState string          `json:"cockpitSetupState,omitempty"`
+		SimBriefImported  *route.Imported `json:"simbriefImported,omitempty"`
+	}{reason, setup, done, state, imported})
 }
 
 // serve answers r, see ServeHTTP, but one with a body.
@@ -541,7 +567,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if got.route == nil {
-		notFound(w, got.reason, s.setupOn(), got.setupDone, got.setupState)
+		notFound(w, got.reason, s.setupOn(), got.setupDone, got.setupState, s.importedNow())
 
 		return
 	}
@@ -555,6 +581,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out.CockpitSetup = s.setupOn()
 	out.CockpitSetupDone = got.setupDone
 	out.CockpitSetupState = got.setupState
+	out.SimBriefImported = s.importedNow()
 
 	err := json.NewEncoder(w).Encode(&out)
 	if err != nil {
@@ -581,7 +608,7 @@ func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string
 		}
 	}
 
-	notFound(w, RoutesOffReason, s.setupOn(), "", "")
+	notFound(w, RoutesOffReason, s.setupOn(), "", "", nil)
 }
 
 // httpServer is the server Serve serves with. net/http's own errors,

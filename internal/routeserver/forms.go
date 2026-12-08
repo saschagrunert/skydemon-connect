@@ -200,6 +200,10 @@ func (s *Server) openForm(f form, client string) error {
 
 	s.log.Printf("route: %s opened for %s", f, client)
 
+	if f == formSimBrief && s.simbriefOpened != nil {
+		s.simbriefOpened()
+	}
+
 	return nil
 }
 

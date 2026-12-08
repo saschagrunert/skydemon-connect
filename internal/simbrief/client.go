@@ -72,33 +72,17 @@ type Plan struct {
 	// leave out but for the SID's last fix, where it ends; the STAR
 	// starts at the point before its fixes, Via.
 	Procedures Procedures
-	// FuelKg is the block fuel planned, in kg, with FuelKnown; Passengers
-	// are the passengers planned, the crew not among them, PassengerKg
-	// each one's weight, and CargoKg the bags and freight, in kg, with
-	// PayloadKnown; PayloadOff is whether the OFP's payload isn't their
-	// sum, which they then aren't taken for. See Loads.
-	FuelKg       float64
-	FuelKnown    bool
-	Passengers   int
-	PassengerKg  float64
-	CargoKg      float64
-	PayloadKnown bool
-	PayloadOff   bool
-	// LandingFuelKg is the fuel left on landing at the destination, in
-	// kg, with LandingFuelKnown: the alternate's route's, see
-	// AlternateLoads.
-	LandingFuelKg    float64
-	LandingFuelKnown bool
-	// Generated is when SimBrief made the plan, UTC, the zero time for
-	// none.
+	// Generated is when SimBrief made the plan, and Departure when it
+	// plans the takeoff, else off blocks, UTC, the zero time for none.
 	Generated time.Time
+	Departure time.Time
 	// Alternate is the destination's alternate, as a route from it, nil
 	// without; AlternateErr is why SimBrief's alternate is none, nil for
 	// no alternate or one.
 	Alternate    *Alternate
 	AlternateErr error
-	// Read is what of the OFP its fuel, payload, procedures, cruise, age
-	// and alternate were made of, by the OFP's names, on one line for the
+	// Read is what of the OFP its procedures, cruise, age, departure and
+	// alternate were made of, by the OFP's names, on one line for the
 	// log: never the SimBrief user.
 	Read string
 }

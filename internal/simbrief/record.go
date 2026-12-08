@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -189,6 +190,41 @@ func Withheld(recordPath, path string, routes []flightplan.Route) []int {
 	}
 
 	return out
+}
+
+// NewestRoute is when the route the pilot saved last in SkyDemon's routes
+// folder dir, or the folders below it, was saved, by its file's
+// modification time, see flightplan.WalkRoutes: of a route the record at
+// recordPath doesn't have as written here, as it is now, so that a file
+// the import wrote doesn't count, but one saved over it since, e.g. in
+// SkyDemon, does. Only the files the record names are read, to tell. A
+// file dated after until, e.g. synced from a PC whose clock is ahead,
+// doesn't count either: else no plan would be newer until then. The zero
+// time without one; dir that can't be listed is an error.
+func NewestRoute(dir, recordPath string, until time.Time) (time.Time, error) {
+	rec := readRecord(recordPath)
+
+	var newest time.Time
+
+	_, err := flightplan.WalkRoutes(dir, func(path string, info fs.FileInfo) {
+		if saved := info.ModTime(); saved.After(newest) && !saved.After(until) &&
+			!rec.own(path) {
+			newest = saved
+		}
+	})
+	if err != nil {
+		// The caller says it is SkyDemon's Routes folder.
+		return time.Time{}, err
+	}
+
+	return newest, nil
+}
+
+// own reports whether the file at path is one r has as written here, as
+// it is now: only a file r names is read.
+func (r record) own(path string) bool {
+	return slices.ContainsFunc(r.Files, func(e recorded) bool { return samePath(e.Path, path) }) &&
+		r.state(path) == replaceable
 }
 
 // positions are points' positions, as SkyDemon saves them, see

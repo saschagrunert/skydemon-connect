@@ -635,6 +635,51 @@ func TestSettingsGDL90NextStart(t *testing.T) {
 	}
 }
 
+// Import new SimBrief plans is on at first, and turns the watch off and on
+// at once, saved as no-simbrief-auto; without the watch, from the next
+// start; greyed out with -no-simbrief-auto given.
+func TestSettingsAutoImport(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+
+	var turned []bool
+
+	s.useAutoImport = func(on bool) { turned = append(turned, on) }
+
+	if !s.field(t, labelAuto).Checked {
+		t.Error("off at first")
+	}
+
+	if msg := s.set(t, map[string]string{labelAuto: "false"}); msg !=
+		"Saved: importing new SimBrief plans off." {
+		t.Errorf("off: %q", msg)
+	}
+
+	if s.field(t, labelAuto).Checked ||
+		!strings.Contains(s.file(t, settingsfile.Name), "no-simbrief-auto=true") {
+		t.Errorf("still on, file %q", s.file(t, settingsfile.Name))
+	}
+
+	s.set(t, map[string]string{labelAuto: "true"})
+
+	if !slices.Equal(turned, []bool{false, true}) ||
+		strings.Contains(s.file(t, settingsfile.Name), "no-simbrief-auto") {
+		t.Errorf("turned %v, file %q", turned, s.file(t, settingsfile.Name))
+	}
+
+	s.useAutoImport = nil
+	if msg := s.set(t, map[string]string{labelAuto: "false"}); msg !=
+		later("importing new SimBrief plans off") {
+		t.Errorf("without the watch: %q", msg)
+	}
+
+	if got := newTestSettings(t, "-no-simbrief-auto").field(t, labelAuto); got.Checked ||
+		got.Off != "-no-simbrief-auto given at start" {
+		t.Errorf("given: %+v", got)
+	}
+}
+
 // A file changed by hand applies from the next start: the window shows
 // it, but nothing is applied.
 func TestSettingsByHand(t *testing.T) {
@@ -1440,7 +1485,7 @@ func TestStartFeedSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c := configure(flags(t, "-demo"), dir)
+	c := configure(flags(t, "-demo", "-no-simbrief-auto"), dir)
 
 	r, err := startFeed(t.Context(), &c, input{sim: simconnect.Run, settingsDir: dir},
 		testutil.Log(t))

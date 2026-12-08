@@ -85,6 +85,9 @@ type config struct {
 	noRoute          bool
 	quiet, console   bool
 	auto             bool
+	// noSimBriefAuto is -no-simbrief-auto: no new SimBrief plan is
+	// imported by itself, see simbriefWatch.
+	noSimBriefAuto bool
 	// logon is -logon: Windows started this copy at logon, see
 	// logonStart.
 	logon   bool
@@ -213,6 +216,9 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.noRoute, "no-route", false,
 		"turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, "+
 			"Save route for MSFS; the plugin isn't installed or updated")
+	fs.BoolVar(&c.noSimBriefAuto, "no-simbrief-auto", false,
+		"don't import a new plan of the SimBrief user by itself; Import latest SimBrief plan "+
+			"still does")
 	fs.StringVar(
 		&c.routes,
 		"routes",

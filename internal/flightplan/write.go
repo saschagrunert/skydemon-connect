@@ -5,8 +5,7 @@ import (
 	"encoding/xml"
 	"strconv"
 	"strings"
-
-	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"time"
 )
 
 // declaration starts SkyDemon's files.
@@ -16,17 +15,14 @@ const declaration = `<?xml version="1.0" encoding="utf-8"?>` + "\n"
 // saves. CONFIRMED to open in SkyDemon and show the route: a
 // great-circle route from an aerodrome, its legs RhumbLineRoute with
 // LevelChange="B", ReferencedAirfields at its end, Rules="Ifr", the level
-// in feet, no AircraftReference and no CruiseProfile. CONFIRMED as
-// SkyDemon writes it, of a pilot's route of its IFR+VFR rules, which
+// in feet, no AircraftReference, no CruiseProfile and no weight and
+// balance, WeightBalance and PlannedFuel, which SkyDemon writes of a
+// route planned in it, as a rule its aircraft's DefaultValues; not yet
+// tried with an aircraft found there. CONFIRMED as SkyDemon writes it,
+// of a pilot's route of its IFR+VFR rules, which
 // keeps its VFR charts: Rules="Mixed" on the PrimaryRoute, which
 // ParseRoutes reads as IFR, as any but Vfr; testdata has a made-up one.
-// CONFIRMED as SkyDemon writes them, see testdata: the weight and
-// balance, a LoadingPoint of each of the aircraft's, in its order, after
-// the legs, the Weight in kg, of a tank in litres, or kg by mass, to two
-// decimals, and PlannedFuel on the route, to six, the fuel of the first
-// FuelLoadingPoint alone, not of all tanks, as in a pilot's route of
-// main tanks and tip tanks, each of a different amount; not yet tried in
-// SkyDemon as written here. CONFIRMED as
+// CONFIRMED as
 // SkyDemon writes it: an aircraft's AircraftReference, Name then
 // Registration, the first element of DivelementsFlightPlanner, before
 // PrimaryRoute; not yet tried in SkyDemon with an aircraft found there.
@@ -37,6 +33,9 @@ const declaration = `<?xml version="1.0" encoding="utf-8"?>` + "\n"
 // cruise profile by its name, CruiseProfile="55 %", after the Level of
 // the PrimaryRoute; UNCONFIRMED of a Route after it, as only a fixture
 // edited by hand has it; neither yet tried in SkyDemon as written here.
+// CONFIRMED as SkyDemon writes it, of a pilot's route: the departure
+// time, Time, after the CruiseProfile, of the PrimaryRoute alone, see
+// fileTime; not yet tried in SkyDemon as written here.
 const (
 	courseType  = "GreatCircle"
 	levelChange = "B"
@@ -48,8 +47,7 @@ const (
 // Format is r as SkyDemon's .flightplan, as SkyDemon writes one: from
 // r's first point at r's level, each leg at its point's level, IFR+VFR
 // or VFR, with a reference to r's aircraft if r only refers to it,
-// AircraftReferred, r's CruiseProfile, if any, and r's Loads as its
-// weight and balance, if any:
+// AircraftReferred, and r's CruiseProfile and Departure, if any:
 //
 //	<PrimaryRoute CourseType="GreatCircle" Start="N505157.30 E0070833.90" StartType="Aerodrome"
 //	    Level="FL75" Rules="Mixed">
@@ -58,15 +56,16 @@ const (
 //
 // Levels are in feet, or flight levels with FlightLevel, reached by each
 // leg's start; a leg at r's level, or at none, is at the route's, "MSL".
-// LevelAtEnd isn't written, nor anything else of r. ParseRoutes reads it
-// back, as IFR for IFR+VFR.
+// LevelAtEnd isn't written, nor anything else of r, e.g. its Loads:
+// SkyDemon then loads the aircraft as for a route planned in it.
+// ParseRoutes reads it back, as IFR for IFR+VFR.
 func Format(r *Route) []byte { return FormatRoutes(r) }
 
 // FormatRoutes is routes as one .flightplan, as Format writes each: the
 // first as the PrimaryRoute, with the reference to its aircraft, each
 // after it as a Route, as SkyDemon saves a plan of several flights, see
-// the package's doc, each with its own level, rules and weight and
-// balance. CONFIRMED as SkyDemon writes them, see testdata; not yet
+// the package's doc, each with its own level, rules and cruise profile.
+// CONFIRMED as SkyDemon writes them, see testdata; not yet
 // tried in SkyDemon as written here. A route without points is left
 // out; ParseRoutes reads them back in their order.
 func FormatRoutes(routes ...*Route) []byte {
@@ -114,8 +113,7 @@ func writeRoute(b *bytes.Buffer, element string, r *Route) {
 	b.WriteString(`  <` + element + ` CourseType="` + courseType + `" Start="` +
 		Position(start.Lat, start.Lon) + `" StartType="` + attr(start.Type) + `" Level="` +
 		levelAttr(r.LevelFt, r.FlightLevel) + `"` + cruiseProfile(r.CruiseProfile) +
-		` Rules="` + rules + `"` +
-		plannedFuel(r.Loads) + ">\n")
+		departure(r.Departure) + ` Rules="` + rules + `">` + "\n")
 
 	for _, pt := range r.Points[1:] {
 		level := levelRoute
@@ -128,7 +126,6 @@ func writeRoute(b *bytes.Buffer, element string, r *Route) {
 			"\n")
 	}
 
-	writeLoads(b, r.Loads)
 	b.WriteString("    <ReferencedAirfields />\n  </" + element + ">\n")
 }
 
@@ -143,42 +140,57 @@ func cruiseProfile(name string) string {
 	return ` CruiseProfile="` + attr(name) + `"`
 }
 
-// plannedFuel is the PlannedFuel attribute of a route of loads, with its
-// space before, the first tank's fuel, as SkyDemon writes it, of none
-// 0: "" without loads.
-func plannedFuel(loads []route.Load) string {
-	if len(loads) == 0 {
+// departure is the Time attribute of a route departing at t, with its
+// space before: "" for the zero time.
+func departure(t time.Time) string {
+	if t.IsZero() {
 		return ""
 	}
 
-	fuel := 0.0
-
-	for _, l := range loads {
-		if l.Fuel {
-			fuel = l.Amount
-
-			break
-		}
-	}
-
-	return ` PlannedFuel="` + strconv.FormatFloat(fuel, 'f', 6, 64) + `"`
+	return ` Time="` + strconv.FormatInt(toFileTime(t), 10) + `"`
 }
 
-// writeLoads writes loads, in their order, as a route's WeightBalance:
-// nothing without.
-func writeLoads(b *bytes.Buffer, loads []route.Load) {
-	if len(loads) == 0 {
-		return
+// What SkyDemon's Time counts in: a Windows FILETIME, 100 ns ticks since
+// 1601-01-01, CONFIRMED by a route SkyDemon saved, e.g.
+// Time="134412156000007213" for 2026-12-08 15:00, its last ticks a
+// fraction of a millisecond.
+const (
+	ticksPerSecond = 10_000_000
+	// fileTimeToUnix is the seconds from 1601-01-01 to 1970-01-01, and
+	// unixYear10000 those from then to the year 10000.
+	fileTimeToUnix = 11_644_473_600
+	unixYear10000  = 253_402_300_800
+	// maxFileTime is the year 9999's end, far beyond any flight: a Time
+	// above it is none.
+	maxFileTime = (unixYear10000 + fileTimeToUnix) * ticksPerSecond
+)
+
+// fileTimeZone is the time zone of SkyDemon's Time: UNCONFIRMED whether
+// UTC, as here, or the PC's own; toFileTime and fromFileTime take it
+// from here alone.
+func fileTimeZone() *time.Location { return time.UTC }
+
+// toFileTime is t as SkyDemon's Time, in whole seconds: its wall clock in
+// fileTimeZone, counted as SkyDemon counts.
+func toFileTime(t time.Time) int64 {
+	_, offset := t.In(fileTimeZone()).Zone()
+
+	return (t.Unix() + int64(offset) + fileTimeToUnix) * ticksPerSecond
+}
+
+// fromFileTime is the time of SkyDemon's Time, see toFileTime, to the
+// second: the zero time for none, or one that isn't a FILETIME after
+// 1970, before maxFileTime.
+func fromFileTime(attr string) time.Time {
+	ticks, err := strconv.ParseInt(strings.TrimSpace(attr), 10, 64)
+	if err != nil || ticks <= fileTimeToUnix*ticksPerSecond || ticks > maxFileTime {
+		return time.Time{}
 	}
 
-	b.WriteString("    <WeightBalance>\n")
+	wall := time.Unix(ticks/ticksPerSecond-fileTimeToUnix, 0).UTC()
 
-	for _, l := range loads {
-		b.WriteString(`      <LoadingPoint Name="` + attr(l.Name) + `" Weight="` +
-			strconv.FormatFloat(l.Amount, 'f', 2, 64) + `" />` + "\n")
-	}
-
-	b.WriteString("    </WeightBalance>\n")
+	return time.Date(wall.Year(), wall.Month(), wall.Day(), wall.Hour(), wall.Minute(),
+		wall.Second(), 0, fileTimeZone())
 }
 
 // levelAttr is a level of ft feet as SkyDemon writes it: in feet, e.g.

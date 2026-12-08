@@ -28,39 +28,40 @@ const (
 )
 
 // FlightPlan is p as SkyDemon's .flightplan, for aircraft a, nil for
-// none, with loads as its weight and balance, see Loads, nil for none,
-// from p's first point at its cruise altitude, a flight level or not,
-// each leg at it too, an IFR plan as SkyDemon's IFR+VFR, with p's cruise
-// profile, if any, see PickCruise. p's alternate, if any, is a second
-// route after it, from the destination, as SkyDemon saves a plan of
-// several flights, at its own cruise altitude, with its own cruise
-// profile and altLoads, see AlternateLoads, nil for none; the route
+// none, from p's first point at its cruise altitude, a flight level or
+// not, each leg at it too, an IFR plan as SkyDemon's IFR+VFR, with p's
+// cruise profile, if any, see PickCruise, and its departure time. No
+// weight and balance nor planned fuel is written: SkyDemon loads the
+// aircraft with its defaults, as for a route planned in it. p's
+// alternate, if any, is a second route after it, from the destination,
+// as SkyDemon saves a plan of several flights, at its own cruise
+// altitude, with its own cruise profile, without a time; the route
 // server hands out the first at the departure. See
 // flightplan.FormatRoutes for what of it is CONFIRMED to open in
 // SkyDemon.
-func FlightPlan(p *Plan, a *route.Aircraft, loads, altLoads []route.Load) []byte {
-	main := routeOf(p.Points, p.LevelFt, p.FlightLevel, p.VFR, a, p.Cruise.Profile, loads)
+func FlightPlan(p *Plan, a *route.Aircraft) []byte {
+	main := routeOf(p.Points, p.LevelFt, p.FlightLevel, p.VFR, a, p.Cruise.Profile)
+	main.Departure = p.Departure
+
 	if p.Alternate == nil {
 		return flightplan.FormatRoutes(&main)
 	}
 
 	alt := p.Alternate
-	second := routeOf(alt.Points, alt.LevelFt, alt.FlightLevel, p.VFR, a, alt.Cruise.Profile,
-		altLoads)
+	second := routeOf(alt.Points, alt.LevelFt, alt.FlightLevel, p.VFR, a, alt.Cruise.Profile)
 
 	return flightplan.FormatRoutes(&main, &second)
 }
 
 // routeOf is a route of points, from the first at levelFt, a flight
 // level or not, each leg at it too, VFR or not, for aircraft a, nil for
-// none, at its cruise profile, "" for none, with loads.
+// none, at its cruise profile, "" for none.
 func routeOf(
 	points []Point,
 	levelFt int,
 	atFlightLevel, vfr bool,
 	a *route.Aircraft,
 	cruise string,
-	loads []route.Load,
 ) flightplan.Route {
 	r := flightplan.Route{
 		Points:           make([]flightplan.Point, 0, len(points)),
@@ -68,7 +69,6 @@ func routeOf(
 		FlightLevel:      atFlightLevel,
 		VFR:              vfr,
 		CruiseProfile:    cruise,
-		Loads:            loads,
 		AircraftReferred: a != nil,
 	}
 
@@ -98,21 +98,23 @@ func fileBase(p *Plan) string {
 		orZZZZ(code(p.Destination, maxCode))
 }
 
-// Save writes p, for aircraft a, nil for none, with loads, and its
-// alternate with altLoads, nil for none, see FlightPlan, as a .flightplan
-// into SkyDemon's routes folder dir, and returns the file's name:
-// fileBase's, else, while that holds a file the record at recordPath
+// FileName is the name Save gives p's file while it is free, or holds
+// the import's own file unchanged, e.g. "SimBrief EDDK-EDDM.flightplan".
+func FileName(p *Plan) string { return fileBase(p) + ext }
+
+// Save writes p, for aircraft a, nil for none, see FlightPlan, as a
+// .flightplan into SkyDemon's routes folder dir, and returns the file's
+// name: fileBase's, else, while that holds a file the record at recordPath
 // doesn't have as written here, as it is now, with " (2)", " (3)" and so
 // on. Without a record, "", nothing is replaced. The file written goes
-// into the record, with its alternate's route, see Withheld; that
-// failing is ErrNotRecorded, with the file's name: the file is saved. A
-// file made meanwhile by another program is left alone too. A record
-// there that can't be read is logged to l, see save.
+// into the record, with its alternate's route, see Withheld; that failing
+// is ErrNotRecorded, with the file's name: the file is saved. A file made
+// meanwhile by another program is left alone too. A record there that
+// can't be read is logged to l, see save.
 func Save(
 	dir string,
 	p *Plan,
 	a *route.Aircraft,
-	loads, altLoads []route.Load,
 	recordPath string,
 	l *log.Logger,
 ) (string, error) {
@@ -121,7 +123,7 @@ func Save(
 		alternate = alternatePositions(p.Alternate)
 	}
 
-	return save(dir, FlightPlan(p, a, loads, altLoads), fileBase(p), alternate, recordPath, l,
+	return save(dir, FlightPlan(p, a), fileBase(p), alternate, recordPath, l,
 		saveHooks{before: func(string) error { return nil }, write: record.write})
 }
 

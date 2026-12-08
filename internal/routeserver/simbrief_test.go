@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -272,4 +273,59 @@ func TestSimBriefBeingOpened(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
+}
+
+// SimBrief's page opened, for the EFB app or the tray, is told, so that
+// the import looks for a new plan more often; neither a page not opened,
+// nor VATSIM's form.
+func TestSimBriefOpenedTold(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		browser := &opener{}
+
+		dir := t.TempDir()
+		copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+		var told atomic.Int32
+
+		s := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: testutil.Log(t), Airports: airports,
+			Open: browser.open, SimBriefOpened: func() { told.Add(1) },
+		})
+
+		if rec := simbriefRequest(t, s, http.MethodPost, coui, file()); rec.Code !=
+			http.StatusNoContent || told.Load() != 1 {
+			t.Fatalf("%d, told %d", rec.Code, told.Load())
+		}
+
+		// Just opened: not again.
+		simbriefRequest(t, s, http.MethodPost, coui, file())
+		// VATSIM's form isn't SimBrief's.
+		request(t, s, http.MethodPost, coui, file())
+
+		if told.Load() != 1 || browser.count() != 2 {
+			t.Errorf("told %d, opened %d", told.Load(), browser.count())
+		}
+
+		time.Sleep(5 * time.Second)
+
+		browser.mu.Lock()
+		browser.err = errNoBrowser
+		browser.mu.Unlock()
+
+		err := s.OpenSimBrief("the tray")
+		if err == nil || told.Load() != 1 {
+			t.Errorf("not opened: %v, told %d", err, told.Load())
+		}
+
+		browser.mu.Lock()
+		browser.err = nil
+		browser.mu.Unlock()
+
+		err = s.OpenSimBrief("the tray")
+		if err != nil || told.Load() != 2 {
+			t.Errorf("tray: %v, told %d", err, told.Load())
+		}
+	})
 }

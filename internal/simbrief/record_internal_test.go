@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -68,7 +69,7 @@ func TestRecordFits(t *testing.T) {
 	}
 
 	for range 2 {
-		name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
+		name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
 		if err != nil || name != fileBase(p)+ext {
 			t.Fatalf("saved %q, %v", name, err)
 		}
@@ -142,7 +143,7 @@ func TestSaveUnreadableRecord(t *testing.T) {
 
 		l, out := testutil.Logger()
 
-		name, err := Save(dir, testPlan(t), nil, nil, nil, recordPath, l)
+		name, err := Save(dir, testPlan(t), nil, recordPath, l)
 		if err != nil {
 			t.Fatalf("%s: saved %q, %v", tc.name, name, err)
 		}
@@ -155,5 +156,89 @@ func TestSaveUnreadableRecord(t *testing.T) {
 		if err != nil || len(r.Files) != 1 || filepath.Base(r.Files[0].Path) != name {
 			t.Errorf("%s: record %+v, %v", tc.name, r, err)
 		}
+	}
+}
+
+// NewestRoute is the modification time of the route the pilot saved
+// last, also in a folder of SkyDemon's routes folder, but not deeper than
+// the route server looks, nor of another kind of file: a file the import
+// wrote doesn't count, unless changed since, nor one dated after until.
+// Without a route it is none; a folder that isn't there is an error.
+func TestNewestRoute(t *testing.T) {
+	t.Parallel()
+
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	base := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+
+	newest, err := NewestRoute(dir, recordPath, base.Add(4*time.Hour))
+	if err != nil || !newest.IsZero() {
+		t.Fatalf("empty: %v, %v", newest, err)
+	}
+
+	write := func(name string, saved time.Time) string {
+		t.Helper()
+
+		path := filepath.Join(dir, name)
+
+		err := os.MkdirAll(filepath.Dir(path), 0o700)
+		if err == nil {
+			err = os.WriteFile(path, []byte(name), 0o600)
+		}
+
+		if err == nil {
+			err = os.Chtimes(path, saved, saved)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return path
+	}
+
+	write("Mine.flightplan", base)
+	write(filepath.Join("Trips", "Other.FLIGHTPLAN"), base.Add(time.Minute))
+	write(filepath.Join("a", "b", "c", "Deep.flightplan"), base.Add(time.Hour))
+	write("Notes.txt", base.Add(time.Hour))
+
+	own := write("SimBrief EDDK-EDLN.flightplan", base.Add(2*time.Hour))
+
+	err = record{}.add(own, []byte("SimBrief EDDK-EDLN.flightplan"), nil).write(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newest, err = NewestRoute(dir, recordPath, base.Add(4*time.Hour))
+	if err != nil || !newest.Equal(base.Add(time.Minute)) {
+		t.Errorf("newest %v, %v", newest, err)
+	}
+
+	// Saved over in SkyDemon: the pilot's.
+	err = os.WriteFile(own, []byte("saved in SkyDemon"), 0o600)
+	if err == nil {
+		err = os.Chtimes(own, base.Add(3*time.Hour), base.Add(3*time.Hour))
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newest, err = NewestRoute(dir, recordPath, base.Add(4*time.Hour))
+	if err != nil || !newest.Equal(base.Add(3*time.Hour)) {
+		t.Errorf("saved over: %v, %v", newest, err)
+	}
+
+	// Dated after until, as synced from a PC whose clock is ahead: left
+	// out, else no plan would be newer until then.
+	write("Ahead.flightplan", base.Add(5*time.Hour))
+
+	newest, err = NewestRoute(dir, recordPath, base.Add(4*time.Hour))
+	if err != nil || !newest.Equal(base.Add(3*time.Hour)) {
+		t.Errorf("ahead: %v, %v", newest, err)
+	}
+
+	_, err = NewestRoute(filepath.Join(dir, "gone"), recordPath, base)
+	if err == nil {
+		t.Error("no folder: no error")
 	}
 }

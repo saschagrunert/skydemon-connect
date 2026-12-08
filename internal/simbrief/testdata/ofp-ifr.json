@@ -11,6 +11,13 @@
     "airac": "2612",
     "units": "lbs"
   },
+  "times": {
+    "est_time_enroute": "7200",
+    "sched_out": "1795003000",
+    "sched_off": "1795003600",
+    "sched_on": "1795010800",
+    "sched_in": "1795011100"
+  },
   "general": {
     "initial_altitude": "33000",
     "cruise_tas": "448",

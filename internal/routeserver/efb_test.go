@@ -3,14 +3,17 @@ package routeserver_test
 import (
 	"context"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
 
@@ -466,4 +469,80 @@ func (l *idleListener) Close() error {
 
 func (*idleListener) Addr() net.Addr {
 	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 49080}
+}
+
+// The EFB app asking first in a flight is told: its first request, one
+// in another flight, or one after two minutes without, as MSFS may have
+// restarted; not each request, nor the route plugin's.
+func TestEFBFlightTold(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var told atomic.Int32
+
+		cfg := routeserver.Config{EFBFlight: func() { told.Add(1) }}
+		s, _ := aircraftServerOf(t, &cfg)
+		ask := func(flight string) {
+			get(t, s, routeserver.Addr, efbAsks("&"+routeserver.FlightParam+"="+flight), coui)
+		}
+
+		for i, step := range []struct {
+			flight string
+			wait   time.Duration
+			want   int32
+		}{
+			{"1", 0, 1},
+			{"1", 10 * time.Second, 1},
+			{"2", 10 * time.Second, 2},
+			{"2", time.Minute, 2},
+			{"2", 2 * time.Minute, 3},
+			{"", 10 * time.Second, 4},
+			{"", 10 * time.Second, 4},
+		} {
+			time.Sleep(step.wait)
+			ask(step.flight)
+
+			if got := told.Load(); got != step.want {
+				t.Errorf("step %d, flight %q: told %d, want %d", i, step.flight, got, step.want)
+			}
+		}
+
+		get(t, s, routeserver.Addr, "/route?"+routeserver.ClientParam+"="+
+			routeserver.ClientG3000+"&"+routeserver.PluginParam+"="+plugin, coui)
+
+		if told.Load() != 4 {
+			t.Errorf("route plugin: told %d", told.Load())
+		}
+	})
+}
+
+// Each answer, with a route or without, carries the SimBrief plan
+// imported by itself, as Imported has it now; none without.
+func TestImportedAnswered(t *testing.T) {
+	t.Parallel()
+
+	var imported atomic.Pointer[route.Imported]
+
+	cfg := routeserver.Config{Imported: imported.Load}
+	s, _ := aircraftServerOf(t, &cfg)
+
+	rec := get(t, s, routeserver.Addr, efbAsks(""), coui)
+	if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "simbriefImported") {
+		t.Errorf("none: %d %s", rec.Code, rec.Body)
+	}
+
+	imported.Store(&route.Imported{ID: 3, Text: "New in SimBrief: saved"})
+
+	rec = get(t, s, routeserver.Addr, efbAsks(""), coui)
+	if !strings.Contains(rec.Body.String(),
+		`"simbriefImported":{"id":3,"text":"New in SimBrief: saved"}`) {
+		t.Errorf("no route: %s", rec.Body)
+	}
+
+	copyRoute(t, cfg.Dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+	r := decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui))
+	if r.SimBriefImported == nil || *r.SimBriefImported != *imported.Load() {
+		t.Errorf("route: %+v", r.SimBriefImported)
+	}
 }

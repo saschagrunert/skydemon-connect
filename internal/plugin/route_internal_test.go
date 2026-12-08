@@ -86,6 +86,10 @@ func fullRoute() route.Route {
 		CockpitSetup:      true,
 		CockpitSetupDone:  "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
 		CockpitSetupState: "Cockpit set-up waits for the avionics' power",
+		SimBriefImported: &route.Imported{
+			ID: 1, Text: "New in SimBrief: Saved SimBrief's plan EDDK–EDLN, made just now, as " +
+				"SimBrief EDDK-EDLN.flightplan in SkyDemon's Routes folder: open it in SkyDemon.",
+		},
 	}
 }
 

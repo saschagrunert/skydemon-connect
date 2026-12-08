@@ -16,15 +16,36 @@
    * does, and says how it went in status: what SkyDemonConnect says, the
    * tray's texts, e.g. which file it saved, or that no SimBrief user is
    * set up in its Settings. A plan saved is the newest route: imported
-   * is called then, to ask for it at once.
+   * is called then, to ask for it at once. A plan SkyDemonConnect
+   * imported by itself, as its answers for the route tell, is said alike,
+   * once, see takeIn.
    */
   class SimBriefImporter {
     /** @param {() => void} imported */
     constructor(imported) {
       this.status = sdk.Subject.create("");
       this.imported = imported;
-      // running is the request running, null without.
+      // running is the request running, null without, and shownId the
+      // ID of the plan imported by itself last taken in, null for none.
       this.running = null;
+      /** @type {number | null} */
+      this.shownId = null;
+    }
+
+    /**
+     * Says what SkyDemonConnect imported by itself, imported, of an
+     * answer for the route, see routeOf, as status, once for each, unless
+     * a tap's import is asking: it then says its own.
+     * @param {ServerImported | null} imported
+     */
+    takeIn(imported) {
+      if (!imported || imported.id === this.shownId) {
+        return;
+      }
+      this.shownId = imported.id;
+      if (!this.running) {
+        this.status.set(imported.text);
+      }
     }
 
     /** Asks SkyDemonConnect to import, unless a tap before is asking. */

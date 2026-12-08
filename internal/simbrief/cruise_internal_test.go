@@ -247,18 +247,18 @@ func TestFlightPlanCruise(t *testing.T) {
 		t.Fatalf("%+v, %v", p, err)
 	}
 
-	b := FlightPlan(p, nil, nil, nil)
+	b := FlightPlan(p, nil)
 	if bytes.Contains(b, []byte("CruiseProfile")) {
 		t.Errorf("none\n%s", b)
 	}
 
 	p.Cruise.Profile, p.Alternate.Cruise.Profile = "75 % (25/2500)", "65 % (23/2300)"
-	b = FlightPlan(p, nil, nil, nil)
+	b = FlightPlan(p, nil)
 
 	routes, _, err := flightplan.ParseRoutes(bytes.NewReader(b), fstest.MapFS{})
 	if err != nil || len(routes) != 2 || routes[0].CruiseProfile != "75 % (25/2500)" ||
 		routes[1].CruiseProfile != "65 % (23/2300)" ||
-		!bytes.Contains(b, []byte(`Level="FL330" CruiseProfile="75 % (25/2500)" Rules="Mixed"`)) {
+		!bytes.Contains(b, []byte(`Level="FL330" CruiseProfile="75 % (25/2500)" Time=`)) {
 		t.Errorf("%+v, %v\n%s", routes, err, b)
 	}
 }

@@ -239,10 +239,13 @@ they differ from SkyDemon's.
 Its card **Plan**'s **Import latest SimBrief plan** imports your latest
 SimBrief plan as the tray menu's item does, see
 [Importing from SimBrief](simbrief.md#importing-from-simbrief), and shows the route
-saved right away. It says the tray box's text: which plan it was and how
-old, its alternate, and first a warning,
+saved right away. It says the tray box's text: which plan
+it was and how old, its alternate, and first a warning,
 `Check it is the plan you want: …`, for a plan over 12 hours old or one
-that departs elsewhere than where the aircraft stands. What each text means,
+that departs elsewhere than where the aircraft stands. A plan
+SkyDemonConnect [imported by itself](simbrief.md#new-plans-by-themselves)
+the card says for 30 minutes, after `New in SimBrief:`: which plan it
+saved, and as which file, without its age or a warning. What each text means,
 and what to do, is in
 [What the MFD and the EFB app say](troubleshooting.md#what-the-mfd-and-the-efb-app-say).
 

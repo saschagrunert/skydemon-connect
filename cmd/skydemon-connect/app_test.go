@@ -136,7 +136,7 @@ func TestStartWatchedLogsPrepared(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		l, out := testutil.Logger()
-		c := flags(t, "-udp", "127.0.0.1")
+		c := flags(t, "-no-simbrief-auto", "-udp", "127.0.0.1")
 		c.prepared = errSim
 		c.waited = 3250 * time.Millisecond
 		c.askedOther = true
@@ -165,7 +165,7 @@ func TestStartWatchedOpenedMSFS(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		c := flags(t, "-udp", "127.0.0.1", "-auto")
+		c := flags(t, "-no-simbrief-auto", "-udp", "127.0.0.1", "-auto")
 		c.msfs = fakeMSFS{exited: true}
 
 		r, err := startWatched(t.Context(), c, idleSim, nil, testutil.Log(t))
@@ -213,7 +213,7 @@ func TestStartWatchedGaveUp(t *testing.T) {
 
 	for _, gaveUp := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
-			c := flags(t, "-udp", "127.0.0.1", "-auto")
+			c := flags(t, "-no-simbrief-auto", "-udp", "127.0.0.1", "-auto")
 			c.msfs = fakeMSFS{exited: false, gaveUp: gaveUp}
 
 			r, err := startWatched(t.Context(), c, ended, nil, testutil.Log(t))
@@ -378,7 +378,7 @@ func TestStartDemoEndToEnd(t *testing.T) {
 	t.Parallel()
 
 	conn := testutil.ListenUDP(t)
-	c := flags(t, "-udp", conn.LocalAddr().String(), "-name", "T", "-demo",
+	c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-name", "T", "-demo",
 		"-demo-lat", "51", "-demo-lon", "12")
 
 	r, err := startFeed(t.Context(), c, input{sim: simconnect.Run},
@@ -428,7 +428,7 @@ func TestStartFeedResolvesAndTestTraffic(t *testing.T) {
 	conn := testutil.ListenUDP(t)
 	port := strconv.Itoa(int(netip.MustParseAddrPort(conn.LocalAddr().String()).Port()))
 	l, out := testutil.Logger()
-	c := flags(t, "-udp", "localhost:"+port, "-demo", "-test-traffic")
+	c := flags(t, "-no-simbrief-auto", "-udp", "localhost:"+port, "-demo", "-test-traffic")
 
 	r, err := startFeed(t.Context(), c, input{sim: simconnect.Run}, l)
 	if err != nil {
@@ -636,8 +636,12 @@ func TestStartFeedPaused(t *testing.T) {
 			<-ctx.Done()
 		}
 
-		r, err := startFeed(t.Context(), flags(t, "-udp", conn.LocalAddr().String()),
-			input{sim: sim}, testutil.Log(t))
+		r, err := startFeed(
+			t.Context(),
+			flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String()),
+			input{sim: sim},
+			testutil.Log(t),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -663,7 +667,7 @@ func TestStartFeedQuit(t *testing.T) {
 
 	for _, quits := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
-			c := flags(t, "-udp", conn.LocalAddr().String())
+			c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String())
 
 			r, err := startFeed(
 				t.Context(),
@@ -707,9 +711,11 @@ func TestStartFeedRoutes(t *testing.T) {
 
 	for _, noRoute := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
-			args := []string{"-udp", conn.LocalAddr().String(), "-routes", t.TempDir()}
+			args := []string{
+				"-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-routes", t.TempDir(),
+			}
 			if noRoute {
-				args = []string{"-udp", conn.LocalAddr().String(), "-no-route"}
+				args = []string{"-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-no-route"}
 			}
 
 			c := flags(t, args...)
@@ -792,7 +798,14 @@ func TestStartFeedRoutesGTN(t *testing.T) {
 	}
 
 	synctest.Test(t, func(t *testing.T) {
-		c := flags(t, "-udp", conn.LocalAddr().String(), "-routes", t.TempDir())
+		c := flags(
+			t,
+			"-no-simbrief-auto",
+			"-udp",
+			conn.LocalAddr().String(),
+			"-routes",
+			t.TempDir(),
+		)
 		sim := func(ctx context.Context, _ *log.Logger, h simconnect.Handlers) {
 			h.Airports([]position.Airport{{Ident: "LIPH", Lat: 45.6484, Lon: 12.1944}})
 			<-ctx.Done()
@@ -840,7 +853,14 @@ func TestStopWaitsOnce(t *testing.T) {
 		sim := func(context.Context, *log.Logger, simconnect.Handlers) { <-stuck }
 		routes := func(context.Context, *config, routeLinks, *log.Logger) { <-stuck }
 
-		c := flags(t, "-udp", conn.LocalAddr().String(), "-routes", t.TempDir())
+		c := flags(
+			t,
+			"-no-simbrief-auto",
+			"-udp",
+			conn.LocalAddr().String(),
+			"-routes",
+			t.TempDir(),
+		)
 		l, out := testutil.Logger()
 
 		r, err := startFeed(t.Context(), c, input{sim: sim, routes: routes}, l)
@@ -887,7 +907,14 @@ func TestEndSessionWaitsLess(t *testing.T) {
 				<-stuck
 			}
 
-			c := flags(t, "-udp", conn.LocalAddr().String(), "-routes", t.TempDir())
+			c := flags(
+				t,
+				"-no-simbrief-auto",
+				"-udp",
+				conn.LocalAddr().String(),
+				"-routes",
+				t.TempDir(),
+			)
 
 			parent, ending := withEnding(t.Context())
 
@@ -1224,8 +1251,13 @@ func TestStartFeedImportsForEFB(t *testing.T) {
 		got <- links.server.importer != nil
 	}
 
-	r, err := startFeed(t.Context(), flags(t, "-udp", conn.LocalAddr().String(), "-routes",
-		t.TempDir()), input{sim: idleSim, routes: routes}, testutil.Log(t))
+	r, err := startFeed(
+		t.Context(),
+		flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-routes",
+			t.TempDir()),
+		input{sim: idleSim, routes: routes},
+		testutil.Log(t),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,8 @@
 package simbrief
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -42,6 +44,19 @@ func notInUser(r rune) bool {
 	}
 
 	return r != '.' && r != '-' && r != '_'
+}
+
+// Key tells u from other users without naming it, for a file to note
+// whose something is: a hash of it, the same for the same user.
+func (u User) Key() string {
+	kind := "user:"
+	if u.id {
+		kind = "id:"
+	}
+
+	sum := sha256.Sum256([]byte(kind + u.value))
+
+	return hex.EncodeToString(sum[:8])
 }
 
 // Format writes "your SimBrief user".

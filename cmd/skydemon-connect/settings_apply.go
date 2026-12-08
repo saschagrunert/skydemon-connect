@@ -148,6 +148,7 @@ func (w *settingsWindow) fileChanges(f *win.Form, seen *opened) []fileChange {
 		{labelGDL90, w.gdl90Change},
 		{labelRoutes, w.routesChange},
 		{labelFolder, w.folderChange},
+		{labelAuto, w.autoChange},
 		{labelChannel, w.channelChange},
 	} {
 		if !w.changed(f, seen, c.label) {
@@ -200,18 +201,23 @@ func (w *settingsWindow) trafficChange(field *win.FormField, _ *opened) fileChan
 
 // gdl90Change turns GDL90 on or off, at once while UDP is on.
 func (w *settingsWindow) gdl90Change(field *win.FormField, _ *opened) fileChange {
+	return switchChange(field, "no-gdl90", "GDL90", w.s.useGDL90)
+}
+
+// switchChange is the change of the option name, which turns off what
+// field ticks, told as what, on or off: at once with use, else, nil,
+// from the next start.
+func switchChange(field *win.FormField, name, what string, use func(on bool)) fileChange {
 	enable := field.Checked
 
 	return fileChange{
-		setting: settingsfile.Setting{
-			Name: "no-gdl90", Value: settingsfile.TrueValue, Remove: enable,
-		},
+		setting: settingsfile.Setting{Name: name, Value: settingsfile.TrueValue, Remove: enable},
 		then: func() (string, bool) {
-			if w.s.useGDL90 != nil {
-				w.s.useGDL90(enable)
+			if use != nil {
+				use(enable)
 			}
 
-			return "GDL90 " + onOff(enable), w.s.useGDL90 != nil
+			return what + " " + onOff(enable), use != nil
 		},
 	}
 }
@@ -253,6 +259,13 @@ func (w *settingsWindow) folderChange(field *win.FormField, seen *opened) fileCh
 	}
 }
 
+// autoChange turns the import of new SimBrief plans on or off, at once
+// while the app looks for them.
+func (w *settingsWindow) autoChange(field *win.FormField, _ *opened) fileChange {
+	return switchChange(field, "no-simbrief-auto", "importing new SimBrief plans",
+		w.s.useAutoImport)
+}
+
 // channelChange sets the updates' channel, and checks it at once.
 func (w *settingsWindow) channelChange(field *win.FormField, _ *opened) fileChange {
 	channel := update.Channels()[field.Chosen]
@@ -279,18 +292,7 @@ func (w *settingsWindow) applyFiles(f *win.Form, seen *opened, done *applied) {
 	s := w.s
 
 	if w.changed(f, seen, labelSimBrief) {
-		user := f.Field(labelSimBrief).Text
-
-		err := s.saveFile(simbriefUserFile, user)
-
-		switch {
-		case err != nil:
-			done.fail(err)
-		case user == "":
-			done.add("SimBrief user removed", true)
-		default:
-			done.add("SimBrief user "+user, true)
-		}
+		s.applySimBrief(f.Field(labelSimBrief).Text, done)
 	}
 
 	if !w.changed(f, seen, labelOpenAIP) {
@@ -317,6 +319,27 @@ func (w *settingsWindow) applyFiles(f *win.Form, seen *opened, done *applied) {
 	}
 
 	done.add(what, live)
+}
+
+// applySimBrief saves the SimBrief user, into done, and tells the import
+// of new plans, which takes the new user's latest as seen.
+func (s *liveSettings) applySimBrief(user string, done *applied) {
+	err := s.saveFile(simbriefUserFile, user)
+
+	switch {
+	case err != nil:
+		done.fail(err)
+
+		return
+	case user == "":
+		done.add("SimBrief user removed", true)
+	default:
+		done.add("SimBrief user "+user, true)
+	}
+
+	if s.simbriefChanged != nil {
+		s.simbriefChanged()
+	}
 }
 
 // told is what to tell of a: what changed, in a balloon, and then what

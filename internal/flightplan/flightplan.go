@@ -28,6 +28,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -89,6 +90,9 @@ type Route struct {
 	// CruiseProfile names the aircraft's cruise profile planned with,
 	// e.g. "55 %".
 	CruiseProfile string
+	// Departure is when the flight is planned to depart, SkyDemon's Time
+	// of the route, see fileTime: the zero time without.
+	Departure time.Time
 	// Loads are the route's weight and balance, in SkyDemon's order.
 	Loads []route.Load
 	// FuelMass is whether the aircraft's fuel is measured by mass.
@@ -143,6 +147,7 @@ type routeDoc struct {
 	Level         string `xml:"Level,attr"`
 	Rules         string `xml:"Rules,attr"`
 	CruiseProfile string `xml:"CruiseProfile,attr"`
+	Time          string `xml:"Time,attr"`
 	// WeightBalance is what each loading point holds.
 	WeightBalance []struct {
 		Name   string `xml:"Name,attr"`
@@ -210,14 +215,12 @@ type aircraftDoc struct {
 
 // loadingPointDoc is one of an aircraft's loading points: a tank, a
 // FuelLoadingPoint, with what it holds and the part of it that can't be
-// used, in the fuel's unit, or a place for payload, in kg; DefaultValue
-// is what a new route puts there.
+// used, in the fuel's unit, or a place for payload, in kg.
 type loadingPointDoc struct {
-	XMLName      xml.Name
-	Name         string `xml:"Name,attr"`
-	Capacity     string `xml:"Capacity,attr"`
-	Unusable     string `xml:"Unusable,attr"`
-	DefaultValue string `xml:"DefaultValue,attr"`
+	XMLName  xml.Name
+	Name     string `xml:"Name,attr"`
+	Capacity string `xml:"Capacity,attr"`
+	Unusable string `xml:"Unusable,attr"`
 }
 
 // fuelPoint is the element of a tank among an aircraft's loading points.
@@ -326,6 +329,7 @@ func routeOf(d *doc, rdoc *routeDoc) (Route, error) {
 		Aircraft:         aircraft(d),
 		Equipment:        equipment(d),
 		CruiseProfile:    rdoc.CruiseProfile,
+		Departure:        fromFileTime(rdoc.Time),
 		Loads:            loads(d, rdoc),
 		FuelMass:         fuelMass(d),
 		FuelUnitKnown:    fuelUnitKnown(d),
@@ -512,19 +516,11 @@ func scanAircraft(
 	return nil, "", errors.Join(errs...)
 }
 
-// Aircraft is an aircraft of SkyDemon's folder, with how it is loaded,
-// for a route's weight and balance.
+// Aircraft is an aircraft of SkyDemon's folder, with its cruise profiles,
+// for a route made of a SimBrief plan.
 type Aircraft struct {
 	route.Aircraft
 
-	// Points are its loading points, in its order, as a route's weight
-	// and balance lists them.
-	Points []LoadingPoint
-	// FuelMass is whether its fuel is measured by mass, in kg, else by
-	// volume, in litres, as SkyDemon keeps them; FuelKgPerL is its
-	// fuel's density, 0 for one of no known density, see fuelDensity.
-	FuelMass   bool
-	FuelKgPerL float64
 	// Cruise are its cruise profiles, in its order.
 	Cruise []CruiseProfile
 }
@@ -539,16 +535,6 @@ type CruiseProfile struct {
 	// Entries are by level; a profile without, of one airspeed, has one
 	// at 0 ft.
 	Entries []route.CruiseEntry
-}
-
-// LoadingPoint is one of an aircraft's loading points: a tank, Fuel,
-// with its Capacity and Unusable fuel in the fuel's unit, or a place for
-// payload, in kg. Default is what SkyDemon puts there for a new route.
-type LoadingPoint struct {
-	Name               string
-	Fuel               bool
-	Capacity, Unusable float64
-	Default            float64
 }
 
 // AircraftIn are the aircraft in dir, SkyDemon's folder of .aircraft
@@ -577,39 +563,23 @@ func AircraftIn(dir fs.FS) ([]Aircraft, error) {
 			continue
 		}
 
-		out = append(out, a.withLoading())
+		out = append(out, a.asAircraft())
 	}
 
 	return out, errors.Join(errs...)
 }
 
-// withLoading is a as an Aircraft.
-func (a *aircraftDoc) withLoading() Aircraft {
+// asAircraft is a as an Aircraft.
+func (a *aircraftDoc) asAircraft() Aircraft {
 	out := Aircraft{
 		Name:         a.Name,
 		Registration: a.Registration,
 		Type:         a.Type,
-		Points:       make([]LoadingPoint, 0, len(a.LoadingPoints.All)),
-		FuelMass:     strings.EqualFold(a.FuelMeasurementType, "Mass"),
-		FuelKgPerL:   fuelDensity(a.FuelType),
 		Cruise:       make([]CruiseProfile, 0, len(a.Cruise)),
 	}
 
 	for i := range a.Cruise {
 		out.Cruise = append(out.Cruise, a.Cruise[i].profile())
-	}
-
-	for _, p := range a.LoadingPoints.All {
-		fuel := p.XMLName.Local == fuelPoint
-		if !fuel && p.XMLName.Local != "LoadingPoint" {
-			continue
-		}
-
-		capacity := number(p.Capacity)
-		out.Points = append(out.Points, LoadingPoint{
-			Name: p.Name, Fuel: fuel, Capacity: capacity,
-			Unusable: min(number(p.Unusable), capacity), Default: number(p.DefaultValue),
-		})
 	}
 
 	return out

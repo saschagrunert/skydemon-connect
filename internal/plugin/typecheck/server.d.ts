@@ -29,6 +29,14 @@ interface ServerRoute {
   cockpitSetup: boolean;
   cockpitSetupDone?: string;
   cockpitSetupState?: string;
+  simbriefImported?: ServerImported;
+}
+
+// route.Imported: the SimBrief plan SkyDemonConnect last imported by
+// itself.
+interface ServerImported {
+  id: number;
+  text: string;
 }
 
 // route.Point: a point of the route.

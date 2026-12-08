@@ -2,8 +2,8 @@ package simbrief
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,8 +19,8 @@ import (
 
 // The IFR fixture's alternate is a route from the destination by the
 // alternate's navlog to the alternate, at its own cruise altitude, its
-// STAR's fixes left out, as the plan's; the fuel left on landing is
-// noted; the plan was made at time_generated.
+// STAR's fixes left out, as the plan's; the plan was made at
+// time_generated, to take off at sched_off.
 func TestDecodeOFPAlternate(t *testing.T) {
 	t.Parallel()
 
@@ -46,12 +46,9 @@ func TestDecodeOFPAlternate(t *testing.T) {
 		t.Errorf("alternate's procedures %q", got)
 	}
 
-	if !p.LandingFuelKnown || math.Abs(p.LandingFuelKg-220*kgPerLb) > 1e-9 {
-		t.Errorf("landing fuel %v, %v", p.LandingFuelKg, p.LandingFuelKnown)
-	}
-
-	if !p.Generated.Equal(time.Unix(1795000000, 0)) {
-		t.Errorf("generated %v", p.Generated)
+	if !p.Generated.Equal(time.Unix(1795000000, 0)) ||
+		!p.Departure.Equal(time.Unix(1795003600, 0)) {
+		t.Errorf("generated %v, departure %v", p.Generated, p.Departure)
 	}
 
 	// As VFR every fix stays, and the cruise altitude, without one, is
@@ -197,6 +194,35 @@ func TestGenerated(t *testing.T) {
 	}
 }
 
+// The departure is the takeoff planned, sched_off, else off blocks,
+// sched_out, each as time_generated is read; neither is none.
+func TestDeparture(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		times string
+		want  time.Time
+	}{
+		{`{"sched_out":"1795003000","sched_off":"1795003600"}`, time.Unix(1795003600, 0)},
+		{`{"sched_out":"1795003000","sched_off":{}}`, time.Unix(1795003000, 0)},
+		{`{"sched_out":1795003000,"sched_off":"0"}`, time.Unix(1795003000, 0)},
+		{`{"sched_out":{},"sched_off":"soon"}`, time.Time{}},
+		{`{}`, time.Time{}},
+		{`[]`, time.Time{}},
+	} {
+		var ofp apiOFP
+
+		err := json.Unmarshal([]byte(`{"times":`+tc.times+`}`), &ofp)
+		if !decodes(err) {
+			t.Fatal(tc.times, err)
+		}
+
+		if got := departure(&ofp); !got.Equal(tc.want) {
+			t.Errorf("%s: %v, want %v", tc.times, got, tc.want)
+		}
+	}
+}
+
 // The line for the log names the OFP's fields that were used, as read,
 // "-" for those not given, on one line, of at most maxRead characters,
 // and never the SimBrief user, which the fetch section names.
@@ -209,11 +235,9 @@ func TestAsRead(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"units lbs; ",
-		"fuel plan_ramp 500, plan_landing 220 (in units); ",
-		"weights pax_count 3, pax_weight 190, cargo 60, payload 630 (in units); ",
 		"initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; ",
 		"time_generated 1795000000 (2026-11-18 11:06Z); ",
+		"sched_out 1795003000, sched_off 1795003600 (2026-11-18 12:06Z); ",
 		"SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; ",
 		"alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF",
 	} {
@@ -226,16 +250,15 @@ func TestAsRead(t *testing.T) {
 		t.Errorf("read %q", p.Read)
 	}
 
-	// The VFR fixture has no fuel or weights, no cruise airspeed, no
-	// procedures, and an alternate without a position.
+	// The VFR fixture has no times, no cruise airspeed, no procedures,
+	// and an alternate without a position.
 	p, err = decodeOFP(readFixture(t, "ofp.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, want := range []string{
-		"fuel plan_ramp -, plan_landing - (in units)",
-		"weights pax_count -, pax_weight -, cargo -, payload - (in units)",
+		"sched_out -, sched_off -; ",
 		"cruise_tas - kt",
 		"SID - runway -, STAR - via -",
 		"alternate EDDL, cruise_altitude - ft, 0 fixes, left out: alternate EDDL: no valid position",
@@ -256,67 +279,8 @@ func TestAsRead(t *testing.T) {
 	}
 }
 
-// The alternate's weight and balance is the route's, but of the fuel left
-// on landing; without it, the tanks keep SkyDemon's defaults.
-func TestAlternateLoads(t *testing.T) {
-	t.Parallel()
-
-	a := &flightplan.Aircraft{
-		FuelMass: true,
-		Points: []flightplan.LoadingPoint{
-			{Name: "Main Tank", Fuel: true, Capacity: 150, Default: 100},
-			{Name: "Pilot", Default: 80},
-			{Name: "Front Passenger"},
-			{Name: "Baggage", Default: 5},
-		},
-	}
-	p := &Plan{
-		FuelKg: 120, FuelKnown: true, LandingFuelKg: 70, LandingFuelKnown: true,
-		Passengers: 1, PassengerKg: 75, CargoKg: 12, PayloadKnown: true,
-	}
-
-	want := []route.Load{
-		{Name: "Main Tank", Fuel: true, Amount: 70},
-		{Name: "Pilot", Amount: 80},
-		{Name: "Front Passenger", Amount: 75},
-		{Name: "Baggage", Amount: 12},
-	}
-	if got := AlternateLoads(p, a); !equalLoads(got, want) {
-		t.Errorf("loads %+v", got)
-	}
-
-	// The plan itself is left as it is.
-	if p.FuelKg != 120 {
-		t.Errorf("plan %+v", p)
-	}
-
-	p.LandingFuelKnown = false
-	want[0].Amount = 100
-
-	if got := AlternateLoads(p, a); !equalLoads(got, want) {
-		t.Errorf("no landing fuel: %+v", got)
-	}
-}
-
-// equalLoads reports whether a and b are the same loads, to a
-// thousandth.
-func equalLoads(a, b []route.Load) bool {
-	if len(a) != len(b) {
-		return false
-	}
-
-	for i := range a {
-		if a[i].Name != b[i].Name || a[i].Fuel != b[i].Fuel ||
-			math.Abs(a[i].Amount-b[i].Amount) > 1e-3 {
-			return false
-		}
-	}
-
-	return true
-}
-
-// Passengers counts the seats holding someone, but the pilot's, as Loads
-// tells them apart: a row as many as its weight is of SimBrief's 79 kg,
+// Passengers counts the seats holding someone, but the pilot's, told
+// apart by their names: a row as many as its weight is of SimBrief's 79 kg,
 // one at least, as many as it seats at most; the pilot's row those
 // besides the pilot, a second one only over 138 kg, not of a heavy pilot
 // alone; without seats it doesn't tell.
@@ -410,13 +374,13 @@ func TestWithheld(t *testing.T) {
 	dir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
+	name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	path := filepath.Join(dir, name)
-	data := string(FlightPlan(p, nil, nil, nil))
+	data := string(FlightPlan(p, nil))
 
 	// As SkyDemon saves it once the aircraft is picked: its reference,
 	// cruise profiles, weights, and the plan's level changed.
@@ -468,7 +432,7 @@ func TestWithheld(t *testing.T) {
 	// Without an alternate, the file written has none.
 	p.Alternate = nil
 
-	name, err = Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
+	name, err = Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil || name != filepath.Base(path) {
 		t.Fatalf("%q, %v", name, err)
 	}
@@ -492,13 +456,13 @@ func TestSaveRecordsFirst(t *testing.T) {
 	dir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	_, err = Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
+	_, err = Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	p.Alternate.LevelFt = 7000
-	data := FlightPlan(p, nil, nil, nil)
+	data := FlightPlan(p, nil)
 	calls, writes := 0, 0
 
 	var inRecord bool
@@ -553,18 +517,18 @@ func TestSaveFailedKeepsRecord(t *testing.T) {
 	dir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
+	name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	path, old := filepath.Join(dir, name), FlightPlan(p, nil, nil, nil)
+	path, old := filepath.Join(dir, name), FlightPlan(p, nil)
 	p.Alternate.LevelFt = 7000
 	calls := 0
 
 	// Before the file is moved aside, then before the new one is placed,
 	// which fails.
-	_, err = save(dir, FlightPlan(p, nil, nil, nil), fileBase(p), alternatePositions(p.Alternate),
+	_, err = save(dir, FlightPlan(p, nil), fileBase(p), alternatePositions(p.Alternate),
 		recordPath, testutil.Log(t), saveHooks{
 			before: func(string) error {
 				calls++
@@ -591,7 +555,7 @@ func TestSaveFailedKeepsRecord(t *testing.T) {
 	}
 
 	// The next import replaces it.
-	name, err = Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
+	name, err = Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil || filepath.Join(dir, name) != path {
 		t.Errorf("again %q, %v", name, err)
 	}
@@ -611,7 +575,7 @@ func TestSaveAbortedFirst(t *testing.T) {
 	dir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	name, err := Save(dir, p, nil, nil, nil, recordPath, testutil.Log(t))
+	name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -648,7 +612,7 @@ func TestSaveAbortedFirst(t *testing.T) {
 	}
 
 	b, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil || !bytes.Equal(b, FlightPlan(p, nil, nil, nil)) {
+	if err != nil || !bytes.Equal(b, FlightPlan(p, nil)) {
 		t.Errorf("file changed: %v", err)
 	}
 
@@ -680,7 +644,7 @@ func TestSaveRecordFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data := FlightPlan(p, nil, nil, nil)
+	data := FlightPlan(p, nil)
 
 	for _, tc := range []struct {
 		name     string
