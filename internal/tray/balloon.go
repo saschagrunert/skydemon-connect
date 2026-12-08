@@ -2,6 +2,7 @@ package tray
 
 import (
 	"time"
+	"unicode/utf16"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
@@ -118,7 +119,11 @@ func (t *tray) balloon(title, text string, flags uint32) {
 // balloonWith is balloon of b, which a click on then does click, nil for
 // nothing, also once shown later: see clicked.
 func (t *tray) balloonWith(b balloonText, click func() error) {
-	t.nid.infoFlags, t.nid.infoTitle, t.nid.info = b.flags, b.title, b.text
+	// Cut for Windows only: b stays whole, as the problem it tells is
+	// compared with it, see dropStaleProblem.
+	t.nid.infoFlags = b.flags
+	t.nid.infoTitle = fitUTF16(b.title, maxBalloonTitle)
+	t.nid.info = fitUTF16(b.text, MaxBalloon)
 	t.clicked = nil
 
 	if t.added && t.shell(nimModify, nifInfo) {
@@ -221,4 +226,33 @@ func (t *tray) sayRestart() bool {
 	t.balloon(restartTitle, restartText, niifInfo)
 
 	return true
+}
+
+// maxBalloonTitle is the size of NOTIFYICONDATAW's szInfoTitle, with its
+// NUL.
+const maxBalloonTitle = 64
+
+// fitUTF16 is s cut with an ellipsis to fewer UTF-16 units than size,
+// which holds its NUL too, if it has as many: Windows would cut it
+// without one, maybe in the middle of what it advises.
+func fitUTF16(s string, size int) string {
+	units := 0
+	for _, r := range s {
+		units += utf16.RuneLen(r)
+	}
+
+	if units < size {
+		return s
+	}
+
+	units = 1 // the ellipsis
+
+	for i, r := range s {
+		units += utf16.RuneLen(r)
+		if units >= size {
+			return s[:i] + "…"
+		}
+	}
+
+	return s
 }

@@ -69,6 +69,8 @@ func (ft *flightTracker) update(s position.Sample, now time.Time) {
 		ft.newFlight, ft.airborneAt = false, time.Time{}
 	}
 
+	ft.endPauseLocked(s, now)
+
 	if !s.OnGround && s.GSKnots >= position.TaxiKnots {
 		ft.airborneAt = now
 	}
@@ -86,21 +88,24 @@ func (ft *flightTracker) update(s position.Sample, now time.Time) {
 	ft.sample, ft.have = s, true
 }
 
+// endPauseLocked ends the pause, with mu held, as s, come at now, moved:
+// a paused aircraft doesn't, in the air neither, once the positions sent
+// before the pause have come. Only a position of the current run tells,
+// not one from before a menu.
+func (ft *flightTracker) endPauseLocked(s position.Sample, now time.Time) {
+	moved := ft.have && (s.Lat != ft.sample.Lat || s.Lon != ft.sample.Lon)
+	if ft.paused && now.Sub(ft.pausedAt) >= pauseSettle && moved {
+		ft.paused = false
+	}
+}
+
 // stopStepLocked is how much of the time from the position before to s,
 // at now, the aircraft stopped counts, with mu held. Of that time only the
 // sim's counts: none while it is paused, see setPaused, at most
 // maxStopStep, as a sim that sends nothing doesn't run, and as fast as the
 // sim runs, see position.Sample.SimRate.
 func (ft *flightTracker) stopStepLocked(s position.Sample, now time.Time) time.Duration {
-	// A paused aircraft doesn't move: one that does isn't, once the
-	// positions sent before the pause have come. Only a position of the
-	// current run tells, not one from before a menu.
-	moved := ft.have && (s.Lat != ft.sample.Lat || s.Lon != ft.sample.Lon)
-	if ft.paused && now.Sub(ft.pausedAt) >= pauseSettle && moved {
-		ft.paused = false
-	}
-
-	if ft.paused && now.Sub(ft.pausedAt) < maxPause {
+	if ft.pausedLocked(now) {
 		return 0
 	}
 
@@ -163,7 +168,13 @@ func (ft *flightTracker) isPaused() bool {
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
 
-	return ft.paused
+	return ft.pausedLocked(time.Now())
+}
+
+// pausedLocked reports whether the sim counts as paused at now, with mu
+// held: for maxPause at most, should the sim not say the pause ended.
+func (ft *flightTracker) pausedLocked(now time.Time) bool {
+	return ft.paused && now.Sub(ft.pausedAt) < maxPause
 }
 
 // flight is the aircraft in the flight the sim runs, and whether there is

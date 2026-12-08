@@ -141,14 +141,17 @@ func Gzip(data []byte) ([]byte, error) {
 }
 
 // ReadGzip is the file at path uncompressed, at most maxSize bytes of
-// it: more is fileio.ErrTooBig.
+// it: more is fileio.ErrTooBig. The file is read as it is uncompressed,
+// never more of it than that needs.
 func ReadGzip(path string, maxSize int64) ([]byte, error) {
-	b, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 
-	zr, err := gzip.NewReader(bytes.NewReader(b))
+	defer func() { _ = f.Close() }()
+
+	zr, err := gzip.NewReader(f)
 	if err != nil {
 		return nil, fmt.Errorf("gunzip: %w", err)
 	}

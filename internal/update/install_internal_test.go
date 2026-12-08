@@ -39,7 +39,7 @@ func testInstaller(
 
 			return nil
 		},
-		Owner: func() Owner { return Owner{PID: 1, Started: 1} },
+		Owner: func() (Owner, error) { return Owner{PID: 1, Started: 1}, nil },
 		Swap:  swap,
 		Log:   log.New(&out, "", 0),
 	}, &out
@@ -119,6 +119,39 @@ func TestInstallerSwapFails(t *testing.T) {
 	if !slices.Equal(order, want) || err != nil ||
 		!strings.Contains(out.String(), "v1.1.0 not installed, as its files changed since they "+
 			"were checked, so v1.0.0 stays, and v1.1.0 couldn't be swapped in; tried again from") {
+		t.Errorf("order %q, want %q, marked %v\n%s", order, want, err, out)
+	}
+}
+
+// Without its own start, which the journal needs for a copy started
+// meanwhile to give way, nothing is swapped in: that is logged, and this
+// version starts again.
+func TestInstallerNoOwner(t *testing.T) {
+	t.Parallel()
+
+	var order []string
+
+	installer, out := testInstaller(t, t.TempDir(), &order,
+		func(string, *Staged, *Journal) error {
+			t.Error("swapped in without the owner")
+
+			return nil
+		},
+		func([]string) (Child, error) { return &watchedChild{done: make(chan struct{})}, nil })
+	installer.Owner = func() (Owner, error) { return Owner{}, errOffline }
+
+	h := testHandOff(&order, installer.Log)
+	staging := t.TempDir()
+	installer.Install(
+		&Staged{Version: mustParse(t, "v1.1.0"), Channel: Releases, Dir: staging}, true, h)
+	h.Close()
+
+	_, err := os.Stat(filepath.Join(staging, triedName))
+
+	want := []string{"shut", "release", "start -auto"}
+	if !slices.Equal(order, want) || err != nil ||
+		!strings.Contains(out.String(),
+			"v1.1.0 not installed, so v1.0.0 stays: "+errOffline.Error()) {
 		t.Errorf("order %q, want %q, marked %v\n%s", order, want, err, out)
 	}
 }

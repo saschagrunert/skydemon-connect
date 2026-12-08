@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/icon"
@@ -318,5 +319,48 @@ func TestMenuText(t *testing.T) {
 		if got := menuText(tc.in); got != tc.want {
 			t.Errorf("%q: %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+// A balloon's title and text longer than NOTIFYICONDATAW holds are cut
+// with an ellipsis, counted in UTF-16 units, never in the middle of a
+// character, rather than cut by Windows without one.
+func TestFitUTF16(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		in   string
+		size int
+		want string
+	}{
+		{"", 4, ""},
+		{"abc", 4, "abc"},
+		{"abcd", 4, "ab…"},
+		{"äöüß", 4, "äö…"},
+		{"a😀b", 4, "a…"}, // the emoji is two units
+		{"ab😀", 4, "ab…"},
+	} {
+		if got := fitUTF16(tc.in, tc.size); got != tc.want {
+			t.Errorf("fitUTF16(%q, %d) = %q, want %q", tc.in, tc.size, got, tc.want)
+		}
+	}
+
+	// Cut for Windows only: the balloon kept to show stays whole, as the
+	// problem it tells is compared with it.
+	long := strings.Repeat("x", 300)
+	noIcon := &tray{}
+	noIcon.balloonWith(balloonText{title: long, text: long}, nil)
+
+	n := len(utf16.Encode([]rune(noIcon.nid.info)))
+	if n != MaxBalloon-1 || !strings.HasSuffix(noIcon.nid.info, "…") {
+		t.Errorf("text of %d units: %q", n, noIcon.nid.info)
+	}
+
+	if n := len(utf16.Encode([]rune(noIcon.nid.infoTitle))); n != maxBalloonTitle-1 {
+		t.Errorf("title of %d units: %q", n, noIcon.nid.infoTitle)
+	}
+
+	if noIcon.pending.text != long || noIcon.pending.title != long {
+		t.Errorf("kept cut: %+v", noIcon.pending)
 	}
 }

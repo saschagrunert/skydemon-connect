@@ -946,9 +946,36 @@ func channelField(t *testing.T, a *appUpdate) win.FormField {
 	return updatesWindow(a).field(t, labelChannel)
 }
 
+// notDueWithoutOwner checks that the update a, due, isn't while this
+// copy can't tell when it started, which is logged once, out: the tray
+// would quit and start again each minute.
+func notDueWithoutOwner(t *testing.T, a *appUpdate, out *testutil.Buffer) {
+	t.Helper()
+
+	owner := a.owner
+	a.owner = func() (update.Owner, error) { return update.Owner{}, errNoStart }
+	a.installing.Store(false)
+
+	defer func() { a.owner = owner }()
+
+	for range 2 {
+		if a.due() || a.installing.Load() {
+			t.Error("due without the owner")
+		}
+	}
+
+	if n := strings.Count(out.String(), "update: not installed, as this copy can't tell"); n != 1 {
+		t.Errorf("logged %d times\n%s", n, out)
+	}
+}
+
+// errNoStart is a process start that can't be told.
+var errNoStart = errors.New("when this process started: access denied")
+
 // The settings window chooses the channel, saved in the settings, and
 // checks at once; with an update ready, it is due once MSFS isn't
-// running, no flight is live, and MSFS didn't start this copy.
+// running, no flight is live, MSFS didn't start this copy, and it can
+// tell when it started.
 func TestUpdatesChannel(t *testing.T) {
 	t.Parallel()
 
@@ -1018,6 +1045,8 @@ func TestUpdatesChannel(t *testing.T) {
 				t.Errorf("%+v: due %v", tc, got)
 			}
 		}
+
+		notDueWithoutOwner(t, a, out)
 
 		if msg := w.set(t, map[string]string{labelChannel: "2"}); msg !=
 			"Saved: updates off, staying at v1.0.0." || a.channel() != update.Off {
@@ -1740,7 +1769,7 @@ func TestInstallGiveWay(t *testing.T) {
 		confirmAndEnd(dir, args, c)
 	}}
 	a, installed := testUpdate(t, dir, s)
-	a.owner = func() update.Owner { return installer }
+	a.owner = func() (update.Owner, error) { return installer, nil }
 
 	a.install(staged, true, logs(a, nil))
 

@@ -183,14 +183,17 @@ func levelText(ft int, flightLevel bool) string {
 // thousandsGroup is how many digits thousands groups.
 const thousandsGroup = 3
 
-// thousands is n, not below 0, with its thousands set apart, e.g.
-// "6,000".
+// thousands is n with its thousands set apart, e.g. "6,000" or
+// "-1,500".
 func thousands(n int) string {
-	s := strconv.Itoa(n)
+	s, sign := strconv.Itoa(n), ""
+	if n < 0 {
+		s, sign = s[1:], "-"
+	}
 
 	for i := len(s) - thousandsGroup; i > 0; i -= thousandsGroup {
 		s = s[:i] + "," + s[i:]
 	}
 
-	return s
+	return sign + s
 }

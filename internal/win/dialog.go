@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// The input box's layout, as an in-memory DLGTEMPLATE, which
+// A dialog's layout, as an in-memory DLGTEMPLATE, which
 // DialogBoxIndirectParam turns into a dialog: built here, without a
 // resource file, and tested on any OS. Sizes are in dialog units, which
 // Windows scales with the font and, as the exe is per-monitor DPI aware,
@@ -42,44 +42,27 @@ const (
 )
 
 // Control IDs: IDOK and IDCANCEL, which the dialog manager sends for Enter
-// and Esc, the text and the prompt.
+// and Esc.
 const (
 	idOK     = 1
 	idCancel = 2
-	idText   = 100
-	idPrompt = 101
 )
 
-// The input box's size and its controls' places, in dialog units.
+// The size of OK and Cancel, and the gap between them, in dialog units.
 const (
-	boxWidth     = 280
-	boxHeight    = 96
-	margin       = 7
-	promptHeight = 44
-	textTop      = margin + promptHeight + 4
-	textHeight   = 14
-	buttonTop    = textTop + textHeight + 7
 	buttonWidth  = 50
 	buttonHeight = 14
 	buttonGap    = 4
-	okLeft       = boxWidth - margin - 2*buttonWidth - buttonGap
 )
 
-// PromptRoom is about how many characters the prompt shows: dialog units
-// are a quarter of the font's average character wide and an eighth of
-// it high, and some of each line goes as it wraps at a word.
-const PromptRoom = promptHeight / lineUnits * (boxWidth - 2*margin) / charUnits * wrapPercent / 100
-
-// Dialog units per line and per average character, and how much of a
-// line wrapping at words fills, in percent.
+// Dialog units per line and per average character: a quarter of the
+// font's average character wide and an eighth of it high, and how much
+// of a line wrapping at words fills, in percent.
 const (
 	lineUnits   = 8
 	charUnits   = 4
 	wrapPercent = 80
 )
-
-// inputItems is how many controls the input box has.
-const inputItems = 4
 
 // dialogItem is a control of the template: a DLGITEMTEMPLATE, its class
 // as a predefined atom, and its text.
@@ -89,40 +72,6 @@ type dialogItem struct {
 	x, y, width, height uint16
 	id                  uint16
 	class               uint16
-}
-
-// inputTemplate is the input box's template: the prompt, the text, OK and
-// Cancel. secret hides the text typed, e.g. a key.
-func inputTemplate(title, prompt string, secret bool) []byte {
-	text := uint32(wsChild | wsVisible | wsBorder | wsTabStop | esAutoHScroll)
-	if secret {
-		text |= esPassword
-	}
-
-	const button = wsChild | wsVisible | wsTabStop
-
-	return dialogTemplate(title, boxWidth, boxHeight, []dialogItem{
-		{
-			text: prompt, style: wsChild | wsVisible | ssLeft | ssNoPrefix,
-			x: margin, y: margin, width: boxWidth - 2*margin, height: promptHeight,
-			id: idPrompt, class: classStatic,
-		},
-		{
-			text: "", style: text,
-			x: margin, y: textTop, width: boxWidth - 2*margin, height: textHeight,
-			id: idText, class: classEdit,
-		},
-		{
-			text: "OK", style: button | bsDefPush,
-			x: okLeft, y: buttonTop, width: buttonWidth, height: buttonHeight,
-			id: idOK, class: classButton,
-		},
-		{
-			text: "Cancel", style: button,
-			x: okLeft + buttonWidth + buttonGap, y: buttonTop, width: buttonWidth,
-			height: buttonHeight, id: idCancel, class: classButton,
-		},
-	})
 }
 
 // dialogTemplate is the DLGTEMPLATE of a modal box of width by height

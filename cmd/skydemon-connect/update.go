@@ -79,17 +79,19 @@ type appUpdate struct {
 	// start starts a copy of the exe, release lets go of the
 	// single-instance mutex for it, retake takes it again, nil if it
 	// could, see retakeInstance, owner is this process, for the journal,
-	// and swap is update.SwapStaged: the real ones, or a test's.
+	// or why it can't tell, and swap is update.SwapStaged: the real ones,
+	// or a test's.
 	start   func(exe string, args []string) (update.Child, error)
 	release func()
 	retake  func() error
-	owner   func() update.Owner
+	owner   func() (update.Owner, error)
 	swap    func(dir string, s *update.Staged, j *update.Journal) error
 	// keys are a test's, nil for the app's own, see update.Config.
 	keys *update.Keys
 	// installing: the tray quit to install the update; ended: Windows
-	// ends the session, when nothing is installed.
-	installing, ended atomic.Bool
+	// ends the session, when nothing is installed; noOwner: owner failed,
+	// which is logged once.
+	installing, ended, noOwner atomic.Bool
 	// stop ends the checks and the cleanup of the update before, and
 	// work is done once they ended.
 	stop context.CancelFunc
@@ -322,10 +324,21 @@ func (a *appUpdate) balloon() *tray.Balloon {
 // which then quits: one is ready, of the channel now, MSFS isn't running
 // and no flight may be live, MSFS didn't start this copy, which ends with
 // MSFS and installs it then, see finish, and no update before is left to
-// finish.
+// finish. Nor while this copy can't tell when it started, which the
+// install needs, see update.Installer.Install: the tray would quit and
+// start again each minute.
 func (a *appUpdate) due() bool {
 	if a.u == nil || a.c.auto || a.connected() || a.u.Staged() == nil || a.running() ||
 		update.Unfinished(a.dir) {
+		return false
+	}
+
+	_, err := a.owner()
+	if err != nil {
+		if !a.noOwner.Swap(true) {
+			a.l.Printf("update: not installed, as this copy can't tell %v", err)
+		}
+
 		return false
 	}
 
@@ -606,8 +619,8 @@ func cleanupOld(ctx context.Context, dir string, j *update.Journal, l *log.Logge
 // the new version opens, and reopen appends to it again, should the
 // update fail, and returns how to close it again. It reports whether it
 // went on to install or to start again, which closes the log, but for
-// the install of a copy MSFS started whose swap failed, which leaves the
-// log open.
+// the install of a copy MSFS started whose swap failed, or didn't begin,
+// see update.Installer.Install, which leaves the log open.
 func (a *appUpdate) finish(closeLog func(), reopen func() (*log.Logger, func())) bool {
 	if a.u == nil {
 		return false

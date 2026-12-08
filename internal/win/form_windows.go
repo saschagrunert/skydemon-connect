@@ -39,8 +39,8 @@ func (d *Dialogs) Form(owner uintptr, f *Form) (bool, error) {
 }
 
 func (d *Dialogs) showForm(owner uintptr, box *formBox) (bool, error) {
-	if d.open != nil || d.form != nil {
-		return false, fmt.Errorf("%w: another box is open", errDialog)
+	if d.form != nil {
+		return false, fmt.Errorf("%w: another window is open", errDialog)
 	}
 
 	if box.tell == nil {

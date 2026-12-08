@@ -53,7 +53,7 @@ func retakeInstance() error { return nil }
 
 // selfOwner is this process, for an update's journal: outside Windows,
 // where nothing is installed, without its start.
-func selfOwner() update.Owner { return update.Owner{PID: os.Getpid(), Started: 0} }
+func selfOwner() (update.Owner, error) { return update.Owner{PID: os.Getpid(), Started: 0}, nil }
 
 // processAlive tells no process alive outside Windows, where no update
 // is installed.

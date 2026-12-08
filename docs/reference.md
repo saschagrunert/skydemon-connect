@@ -645,7 +645,8 @@ stays open. Then one balloon says what changed, at once ("Saved: …") or
 from the next start ("From the next start of SkyDemonConnect: …"); for
 the latter, choose **Quit** and start it, or restart MSFS if MSFS starts
 it. A change back to how this copy runs applies at once. Changes to the
-file by hand apply from the next start too. With traffic off in the
+file by hand apply from the next start too, but for `updates=`, which
+the next check for updates reads. With traffic off in the
 settings, SkyDemonConnect doesn't ask MSFS for it, but stays ready to,
 so that it can turn it on without a restart.
 

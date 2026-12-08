@@ -649,7 +649,7 @@ func (s *Spec) add(target string) error {
 	}
 
 	if !isIP {
-		s.hosts = append(s.hosts, hostPort{name: host, port: uint16(port)})
+		s.addHost(hostPort{name: host, port: uint16(port)})
 
 		return nil
 	}
@@ -661,6 +661,17 @@ func (s *Spec) add(target string) error {
 	s.fixed = append(s.fixed, netip.AddrPortFrom(ip, uint16(port)))
 
 	return nil
+}
+
+// addHost adds hp to the names to look up, unless it is there already, in
+// any case: a name given twice would count each failed lookup twice, see
+// Resolver.Refresh, and be dropped early.
+func (s *Spec) addHost(hp hostPort) {
+	if !slices.ContainsFunc(s.hosts, func(h hostPort) bool {
+		return h.port == hp.port && strings.EqualFold(h.name, hp.name)
+	}) {
+		s.hosts = append(s.hosts, hp)
+	}
 }
 
 // isHostName reports whether host is a syntactically valid DNS name that

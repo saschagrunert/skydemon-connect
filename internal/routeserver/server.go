@@ -563,18 +563,19 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 // serveOff answers a request for the route, of query, from origin, while
 // SkyDemon routes are off, see Config.Off: no route, with
-// RoutesOffReason, which the plugins show. A client's first request is
-// logged, and what the EFB app tells of itself from the sim's origin,
-// as with the routes on, see logEFB.
+// RoutesOffReason, which the plugins show. A client's first request from
+// the sim's origin is logged, and what the EFB app tells of itself, as
+// with the routes on, see logEFB: a web page's, e.g. an image's without
+// an origin, would take the plugin's place in the log otherwise.
 func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string) {
-	if query.Has(PluginParam) {
+	if query.Has(PluginParam) && simOrigin(origin) {
 		client := clientOf(query.Get(ClientParam))
 		if s.once.askedFirst(client) {
 			s.log.Printf("route: %s asked for the first time; told that SkyDemon routes "+
 				"are off", client)
 		}
 
-		if client == clientEFB && simOrigin(origin) {
+		if client == clientEFB {
 			s.logEFB(query)
 		}
 	}

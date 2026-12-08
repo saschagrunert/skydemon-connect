@@ -50,32 +50,64 @@ type Installer struct {
 	// Start starts a copy of the exe, Release lets go of the
 	// single-instance mutex for it, Retake takes it again, nil if it
 	// could, else why not, e.g. as another copy holds it, or it can't
-	// tell, Owner is this process, for the journal, and Swap is
-	// SwapStaged: the real ones, or a test's.
+	// tell, Owner is this process, for the journal, or why it can't
+	// tell, and Swap is SwapStaged: the real ones, or a test's.
 	Start   func(exe string, args []string) (Child, error)
 	Release func()
 	Retake  func() error
-	Owner   func() Owner
+	Owner   func() (Owner, error)
 	Swap    func(dir string, s *Staged, j *Journal) error
 	Log     *log.Logger
 }
 
 // Install swaps in s, starts it, and waits for it to confirm that it runs;
 // otherwise it puts the old files back, and, with restart, starts this
-// version again. With restart the new version starts with in.Args, as a
-// copy started by hand whose tray quit for it, else with in.Finish, as a
-// copy MSFS started ends.
+// version again, as it does without swapping where in.Owner fails. With
+// restart the new version starts with in.Args, as a copy started by hand
+// whose tray quit for it, else with in.Finish, as a copy MSFS started
+// ends.
 func (in *Installer) Install(s *Staged, restart bool, h *HandOff) {
-	j := &Journal{
-		From: in.Self, To: s.Version.String(), Channel: s.Channel.String(), Installer: in.Owner(),
-		Log: in.LogPath,
-	}
-
 	// Left should the swap fail, also before it begins, as with
 	// ErrChanged, which starts this version again: its first check then
 	// waits, see LaterCheck.
 	markTried(s.Dir)
 
+	owner, err := in.Owner()
+	if err == nil {
+		j := &Journal{
+			From: in.Self, To: s.Version.String(), Channel: s.Channel.String(), Installer: owner,
+			Log: in.LogPath,
+		}
+
+		in.swapIn(s, j, restart, h)
+
+		return
+	}
+
+	// Without its start, the journal would tell a copy started meanwhile
+	// that this one ended, which then wouldn't give way to it.
+	in.Log.Printf("update: %s not installed, so %s stays: %v", s.Version, in.Self, err)
+
+	if restart {
+		h.Shut()
+		in.Release()
+		in.StartAgain(h)
+	}
+}
+
+// StartAgain starts this copy's exe again, as it was started, with the
+// log closed, which the copy started opens.
+func (in *Installer) StartAgain(h *HandOff) {
+	h.Close()
+
+	_, err := in.Start(in.Exe, in.Args)
+	if err != nil {
+		h.Again().Printf("update: start again: %v", err)
+	}
+}
+
+// swapIn is Install of s, with j its journal, once it is known.
+func (in *Installer) swapIn(s *Staged, j *Journal, restart bool, h *HandOff) {
 	err := in.Swap(in.Dir, s, j)
 	if err != nil {
 		in.swapFailed(s, j, err)
@@ -103,17 +135,6 @@ func (in *Installer) Install(s *Staged, restart bool, h *HandOff) {
 	err = in.watch(args, j.To)
 	if err != nil {
 		in.watchFailed(s, j, err, restart, h)
-	}
-}
-
-// StartAgain starts this copy's exe again, as it was started, with the
-// log closed, which the copy started opens.
-func (in *Installer) StartAgain(h *HandOff) {
-	h.Close()
-
-	_, err := in.Start(in.Exe, in.Args)
-	if err != nil {
-		h.Again().Printf("update: start again: %v", err)
 	}
 }
 

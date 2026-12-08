@@ -7071,6 +7071,16 @@ test("Sender: taxiing out, the fuel and payload are checked once a flight, also 
     /taxiing out: fuel and payload as planned/,
   );
 
+  // Nor in the next flight before its first answer: the route of the
+  // flight before, still kept, may be of another aircraft.
+  box.route = Object.assign({}, NAV_ROUTE, { cockpitSetup: false });
+  await poll(s);
+  s.startFlight();
+  values["GROUND VELOCITY"] = 8;
+  s.checkTaxi();
+  assert.equal(s.taxiStatus.get(), "");
+  assert.equal(s.taxiChecked, false);
+
   // Not once the aircraft has flown, nor away from the start.
   for (const [seen, where] of [
     [true, {}],
