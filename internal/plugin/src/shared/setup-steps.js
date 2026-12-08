@@ -3,11 +3,11 @@
    * The altimeter to QNH, the sim's sea-level pressure there, by
    * BAROMETRIC, as MSFS's B key sets it, read back from the first
    * altimeter's setting: not without one, nor without the pressure. See
-   * CockpitSetup.attempt for step and skipped.
-   * @param {(s: SetupStep, what: string) => boolean} step
+   * CockpitSetup.attempt for steps and skipped.
+   * @param {SetupStep[]} steps
    * @param {string[]} skipped
    */
-  function qnhSteps(step, skipped) {
+  function qnhSteps(steps, skipped) {
     const hpa = Number(
       SimVar.GetSimVarValue("SEA LEVEL PRESSURE", "millibars"),
     );
@@ -22,20 +22,17 @@
     const shown = String(Math.round(hpa));
     const what =
       "QNH " + shown + " hPa (" + (hpa * INHG_PER_HPA).toFixed(2) + " inHg)";
-    step(
-      {
-        key: "qnh",
-        want: hpa,
-        set: keySetter("K:BAROMETRIC", "number", 0),
-        group: "QNH",
-        part: shown,
-        label: "QNH",
-        keeper: "altimeter",
-        line: "Altimeter set to " + what + ": the sim's sea-level pressure",
-        notTaken: "Altimeter " + what + " not taken by this aircraft",
-      },
-      "QNH",
-    );
+    steps.push({
+      key: "qnh",
+      want: hpa,
+      set: keySetter("K:BAROMETRIC", "number", 0),
+      group: "QNH",
+      part: shown,
+      label: "QNH",
+      keeper: "altimeter",
+      line: "Altimeter set to " + what + ": the sim's sea-level pressure",
+      notTaken: "Altimeter " + what + " not taken by this aircraft",
+    });
   }
 
   /**
@@ -44,12 +41,12 @@
    * preselector's key event, of index 1 without one, which the Garmin
    * autopilots take as a set, not as a step. Not for an IFR route, nor
    * while an altitude hold is engaged, nor without an autopilot. See
-   * CockpitSetup.attempt for step and skipped.
+   * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
-   * @param {(s: SetupStep, what: string) => boolean} step
+   * @param {SetupStep[]} steps
    * @param {string[]} skipped
    */
-  function altitudeSteps(w, step, skipped) {
+  function altitudeSteps(w, steps, skipped) {
     const level = firstLegLevel(w.route);
     let why = "";
     if (!w.route.vfr) {
@@ -69,31 +66,28 @@
     }
     const feet = Math.round(level.feet / AP_STEP_FT) * AP_STEP_FT;
     const text = levelText(feet, level.flightLevel);
-    step(
-      {
-        key: "alt",
-        want: feet,
-        set: keySetter("K:AP_ALT_VAR_SET_ENGLISH", "number", feet),
-        group: "ALT",
-        part: level.flightLevel ? "FL" + Math.round(feet / 100) : String(feet),
-        label: "ALT",
-        keeper: "autopilot",
-        line: "Autopilot altitude " + text + ": the route's first leg",
-        notTaken: "Autopilot altitude " + text + " not taken by this aircraft",
-      },
-      "Autopilot altitude",
-    );
+    steps.push({
+      key: "alt",
+      want: feet,
+      set: keySetter("K:AP_ALT_VAR_SET_ENGLISH", "number", feet),
+      group: "ALT",
+      part: level.flightLevel ? "FL" + Math.round(feet / 100) : String(feet),
+      label: "ALT",
+      keeper: "autopilot",
+      line: "Autopilot altitude " + text + ": the route's first leg",
+      notTaken: "Autopilot altitude " + text + " not taken by this aircraft",
+    });
   }
 
   /**
    * The heading bug, with an autopilot, and the course selector of each
    * NAV radio the aircraft has to the first leg's magnetic course. See
-   * CockpitSetup.attempt for step and skipped.
+   * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
-   * @param {(s: SetupStep, what: string) => boolean} step
+   * @param {SetupStep[]} steps
    * @param {string[]} skipped
    */
-  function courseSteps(w, step, skipped) {
+  function courseSteps(w, steps, skipped) {
     const c = firstLegCourse(w.route);
     if (!c) {
       skipped.push("Heading and course not set: a first leg of no length");
@@ -107,20 +101,17 @@
       variationText(c.variation);
     /** @type {(key: string, event: string, label: string, what: string, part: string, keeper: string) => void} */
     const add = (key, event, label, what, part, keeper) => {
-      step(
-        {
-          key,
-          want: c.magnetic,
-          set: keySetter(event, "number", c.magnetic),
-          group: "HDG",
-          part,
-          label,
-          keeper,
-          line: what + " " + deg + ": " + from,
-          notTaken: what + " " + deg + " not taken by this aircraft",
-        },
-        what,
-      );
+      steps.push({
+        key,
+        want: c.magnetic,
+        set: keySetter(event, "number", c.magnetic),
+        group: "HDG",
+        part,
+        label,
+        keeper,
+        line: what + " " + deg + ": " + from,
+        notTaken: what + " " + deg + " not taken by this aircraft",
+      });
     };
     if (SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
       add("hdg", "K:HEADING_BUG_SET", "HDG", "Heading bug", "HDG", "autopilot");
@@ -152,34 +143,32 @@
    * Delivery, else its Ground, and COM1's standby to Ground where
    * Delivery goes active: of the sim's airport data, of the airport at
    * the route's first point, an aerodrome. A radio the aircraft lacks is
-   * left out. See CockpitSetup.attempt for step and skipped.
+   * left out. See CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
-   * @param {(s: SetupStep, what: string) => boolean} step
+   * @param {SetupStep[]} steps
    * @param {string[]} skipped
    */
-  function comSteps(w, step, skipped) {
+  function comSteps(w, steps, skipped) {
     const airport = w.departure;
     if (!airport) {
       skipped.push("COM not set: no airport at the route's start in the sim");
       return;
     }
     const of = ident(airport) + "'s, of the sim's airport data";
-    /** @type {(key: string, event: string, mhz: number, label: string, what: string, part: string) => boolean} */
-    const com = (key, event, mhz, label, what, part) =>
-      step(
-        {
-          key,
-          want: mhz,
-          set: keySetter(event, "Hz", Math.round(mhz * 1000) * 1000),
-          group: "COM",
-          part,
-          label,
-          keeper: "radio",
-          line: what + " " + comText(mhz) + ": " + of,
-          notTaken: what + " " + comText(mhz) + " not taken by this aircraft",
-        },
-        what,
-      );
+    /** @type {(key: string, event: string, mhz: number, label: string, what: string, part: string) => void} */
+    const com = (key, event, mhz, label, what, part) => {
+      steps.push({
+        key,
+        want: mhz,
+        set: keySetter(event, "Hz", Math.round(mhz * 1000) * 1000),
+        group: "COM",
+        part,
+        label,
+        keeper: "radio",
+        line: what + " " + comText(mhz) + ": " + of,
+        notTaken: what + " " + comText(mhz) + " not taken by this aircraft",
+      });
+    };
     const has = (n) => !!SimVar.GetSimVarValue("COM AVAILABLE:" + n, "bool");
 
     const atis = airportFrequency(airport, FREQUENCY.ATIS);
@@ -196,7 +185,7 @@
     if (!has(1)) {
       skipped.push("COM1 not set: no COM1");
     } else if (delivery > 0) {
-      const active = com(
+      com(
         "com1",
         "K:COM_RADIO_SET_HZ",
         delivery,
@@ -205,7 +194,7 @@
         "DEL",
       );
       // Ground on standby, for once cleared.
-      if (active && ground > 0) {
+      if (ground > 0) {
         com(
           "com1s",
           "K:COM_STBY_RADIO_SET_HZ",
@@ -227,12 +216,12 @@
   /**
    * NAV1's standby frequency to the route's first VOR, NAV2's to its
    * second, and the ADF's to its first NDB, of each radio the aircraft
-   * has. See CockpitSetup.attempt for step and skipped.
+   * has. See CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
-   * @param {(s: SetupStep, what: string) => boolean} step
+   * @param {SetupStep[]} steps
    * @param {string[]} skipped
    */
-  function navaidSteps(w, step, skipped) {
+  function navaidSteps(w, steps, skipped) {
     const { vors, ndbs } = routeNavaids(w.fixes);
     if (vors.length === 0) {
       skipped.push("NAV not set: no VOR on the route");
@@ -245,25 +234,21 @@
       }
       const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
       const what = "NAV" + n + " standby " + navText(mhz) + " " + ident(fac);
-      step(
-        {
-          key: "nav" + n + "s",
-          want: mhz,
-          set: keySetter(
-            "K:NAV" + n + "_STBY_SET_HZ",
-            "Hz",
-            Math.round(mhz * 100) * 10000,
-          ),
-          group: "NAV",
-          part: ident(fac),
-          label: "NAV" + n,
-          keeper: "radio",
-          line:
-            what + ": the route's " + (n === 1 ? "first" : "second") + " VOR",
-          notTaken: what + " not taken by this aircraft",
-        },
-        "NAV" + n + " standby",
-      );
+      steps.push({
+        key: "nav" + n + "s",
+        want: mhz,
+        set: keySetter(
+          "K:NAV" + n + "_STBY_SET_HZ",
+          "Hz",
+          Math.round(mhz * 100) * 10000,
+        ),
+        group: "NAV",
+        part: ident(fac),
+        label: "NAV" + n,
+        keeper: "radio",
+        line: what + ": the route's " + (n === 1 ? "first" : "second") + " VOR",
+        notTaken: what + " not taken by this aircraft",
+      });
     });
 
     const ndb = ndbs[0];
@@ -277,37 +262,35 @@
     }
     const khz = Math.round(Number(ndb.freqMHz) * 10) / 10;
     const what = "ADF standby " + adfText(khz) + " " + ident(ndb);
-    step(
-      {
-        key: "adfs",
-        want: khz,
-        set: keySetter("K:ADF_STBY_SET", "number", bcd32(khz * 1000)),
-        group: "ADF",
-        part: ident(ndb),
-        label: "ADF",
-        keeper: "radio",
-        line: what + ": the route's first NDB",
-        notTaken: what + " not taken by this aircraft",
-      },
-      "ADF standby",
-    );
+    steps.push({
+      key: "adfs",
+      want: khz,
+      set: keySetter("K:ADF_STBY_SET", "number", bcd32(khz * 1000)),
+      group: "ADF",
+      part: ident(ndb),
+      label: "ADF",
+      keeper: "radio",
+      line: what + ": the route's first NDB",
+      notTaken: what + " not taken by this aircraft",
+    });
   }
 
   /**
    * The route's fuel and payload as the EFB app's Load puts them, see
    * loadPlan, null where they aren't loaded, which skipped says: only
    * with the engines off and the parking brake set, in an aircraft with
-   * tanks or seats for them, the fuel only of a known unit, and not where
-   * the pilot changed what it holds, now, since before, both as loadsHeld
-   * has them: since the avionics' power lasted, see
-   * CockpitSetup.watchPower, or since what was last put in. Kept, the
-   * reason says both, see loadsChange.
+   * tanks or seats for them, the fuel only of a known unit; with before,
+   * for a load again after the set-up, not where the pilot changed what
+   * the aircraft holds since, before and now as loadsHeld has them: since
+   * what was last put in, or since they were taken after the set-up, see
+   * CockpitSetup.loads. Kept, the reason says both, see loadsChange.
    * @param {SetupFor} w
-   * @param {{ gallons: number, lbs: number }} now
-   * @param {{ gallons: number, lbs: number }} before
+   * @param {{ gallons: number, lbs: number } | null} before
    * @param {string[]} skipped
    */
-  function loadsPlan(w, now, before, skipped) {
+  function loadsPlan(w, before, skipped) {
+    // What the pilot changed since, "" for nothing.
+    const changed = before ? loadsChange(loadsHeld(), before) : "";
     let why = "";
     /** @type {ReturnType<typeof loadPlan> | null} */
     let plan = null;
@@ -317,11 +300,8 @@
       why = "the engines run";
     } else if (!SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")) {
       why = "the parking brake is off";
-    } else if (
-      Math.abs(now.gallons - before.gallons) > FUEL_TOLERANCE_GAL ||
-      Math.abs(now.lbs - before.lbs) > PAYLOAD_TOLERANCE_LBS
-    ) {
-      why = "yours kept (" + loadsChange(now, before) + ")";
+    } else if (changed) {
+      why = "yours kept (" + changed + ")";
     } else {
       try {
         const all = loadPlan(w.route);
@@ -376,24 +356,9 @@
   }
 
   /**
-   * The fuel and payload loadsHeld has, as text for the log, e.g. "fuel
-   * 60.0 gal, payload 181 lb".
-   * @param {{ gallons: number, lbs: number }} held
-   */
-  function loadsText(held) {
-    return (
-      "fuel " +
-      held.gallons.toFixed(1) +
-      " gal, payload " +
-      Math.round(held.lbs) +
-      " lb"
-    );
-  }
-
-  /**
    * What changed of the fuel and payload, before and now, as loadsHeld
    * has them, beyond what the aircraft may differ by, e.g. "fuel 75.0
-   * gal, was 60.0 gal; payload 192 lb, was 181 lb".
+   * gal, was 60.0 gal; payload 192 lb, was 181 lb"; "" for nothing.
    * @param {{ gallons: number, lbs: number }} now
    * @param {{ gallons: number, lbs: number }} before
    */

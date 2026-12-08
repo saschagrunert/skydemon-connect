@@ -34,8 +34,8 @@
   const IMPORT_HINT = "Your SimBrief user is set in the tray's Settings";
   const FILE_HINT = "Opens in the PC's browser";
   const SETUP_HINT =
-    "At the route's start: fuel and payload, radios, heading, course and" +
-    " altitude, except what you set";
+    "At the route's start, once a flight: fuel and payload, radios," +
+    " heading, course and altitude";
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
 
   /**

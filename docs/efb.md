@@ -295,7 +295,9 @@ flown, with the cockpit set-up on, the engines off and the parking brake
 set, while the aircraft still holds what the app last put in, by the
 set-up, **Load fuel and payload** or such a load before, or, where the
 set-up couldn't load them, e.g. with the parking brake off then, what it
-held as the avionics' power lasted, see
+held as the set-up ran, or, where the engines ran then or it loaded them
+only in part, what it held once the engines were off and the parking
+brake set after it, see
 [Cockpit set-up](#cockpit-set-up-at-the-routes-start): e.g. `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
 which the log says too. Fuel or payload you changed since stays: the
 line of the fuel and payload then says why not, e.g.
@@ -461,7 +463,7 @@ EFB app's status line says it in full, with the time, e.g.
 after a green dot, amber where something wasn't taken. Tapped, it lists
 it all: each value and where it came from, e.g. "COM1 Delivery 121.855:
 EDDP's, of the sim's airport data", and what wasn't set and why, e.g.
-"ADF not set: no NDB on the route" or "NAV2 course not set: yours kept".
+"ADF not set: no NDB on the route" or "Heading bug not set: no autopilot".
 What the EFB app set up itself stays there until another route comes or
 the flight ends; what the route plugin set up comes after the avionics'
 name, e.g. "The G1000: Cockpit set 14:32Z: …", as SkyDemonConnect hands
@@ -482,22 +484,18 @@ The status line tapped, in flight.
 - **Once a flight:** after it, nothing is set again until the next
   flight, so that what you set since stays, e.g. a clearance, also when
   the route is loaded or sent again, or saved again with changes.
-- **Each value on its own:** one you set before it, after the flight's
-  first request for the route with the avionics on, or once their power
-  lasted 5 seconds where they came on after the flight started, also
-  should they lose power again before it sets up, e.g. at the ramp or
-  while the MFD asks **LOAD** or **KEEP**, stays, and so does fuel or
-  payload you loaded since the avionics' power first lasted, or lasted
-  again after it was lost before the set-up: what the aircraft held
-  until then, e.g. as it restores its own as the flight starts, or its
-  fuel reading changes with the power, isn't taken for yours, nor is
-  what you loaded cold and dark, e.g. with MSFS's own Mass and balance.
-  Kept, the line says what changed, e.g.
-  `Fuel and payload not loaded: yours kept (fuel 75.0 gal, was 60.0 gal; payload 192 lb, was 181 lb)`.
-  A radio the aircraft lacks is left out, and so is a frequency MSFS's
-  airport data doesn't have, Ground on COM1's standby without Delivery
-  active, the fuel and payload with the engines running or the parking
-  brake off, and fuel in assumed litres, which may be kg, see
+- **Whatever the aircraft held:** each value is set, and the fuel and
+  payload loaded, whatever the aircraft held before, also one you set
+  before the set-up, e.g. while it waited for the switch, the start or
+  the end of a taxi, or in a flight started with the avionics on: in
+  the seconds after the avionics' power came, the aircraft changes them
+  itself as it boots, e.g. a GTN restoring its frequencies, the
+  altimeter its setting, or the fuel and payload restored as the flight
+  starts, which can't be told from yours. Only what you set after it
+  stays. A radio the aircraft lacks is left out, and so is a frequency
+  MSFS's airport data doesn't have, Ground on COM1's standby without
+  Delivery active, the fuel and payload with the engines running or the
+  parking brake off, and fuel in assumed litres, which may be kg, see
   [Fuel and payload](#fuel-and-payload): the payload goes all the same.
 - **Only before the aircraft has flown** in this flight, on the ground at
   the start: never in the air or elsewhere, so not for a route saved
@@ -513,11 +511,10 @@ The status line tapped, in flight.
   10 V or more, or the avionics circuit is on, or, for an aircraft whose
   own electrical system fills neither, as neither had power in this
   flight yet, the main bus has 10 V with the avionics master switch on,
-  for 5 seconds, as the radios may restore
-  frequencies of their own as they boot, it takes what they are set to,
-  and sets up the cockpit, if the aircraft is still on the ground at
-  the start, and stopped or slower than 5 kt. While it waits, it tells
-  what MSFS's power signals say, also those it doesn't count, e.g.
+  for 5 seconds, as the radios may restore frequencies of their own as
+  they boot, it sets up the cockpit, if the aircraft is still on the
+  ground at the start, and stopped or slower than 5 kt. While it waits,
+  it tells what MSFS's power signals say, also those it doesn't count, e.g.
   `Power: avionics bus 0 V, avionics circuit off, main bus 24 V, avionics master off, general panel on`:
   the general panel has power with the battery alone. A voltage is
   told anew only as it reaches 1 V or 10 V, or falls below. Still
@@ -533,7 +530,7 @@ The status line tapped, in flight.
   same flight. Once a route plugin loads the routes, it is forgotten for
   good. As the flight is left, e.g. as MSFS reloads it, it is forgotten
   too: the next flight sends the newest route again at its start, which
-  sets up then. Once a flight, and never over what you set.
+  sets up then. Once a flight, and never over what you set after it.
 - A set-up whose flight is left before it read back what it set says
   so; one that set nothing tries again in that flight.
 - Until it has set up, the status line says what it does, in grey, e.g.
@@ -576,9 +573,9 @@ The status line tapped, in flight.
   again, e.g. "…, not set again: taxiing". The status line and its list
   say so anew, at the time of the set-up, and the MFD where its line
   changed. One at another value is yours and stays, e.g. "HDG set to
-  120 since: yours kept". An
-  aircraft that keeps its own fuel and payload, e.g. with its own
-  tablet for them, takes none.
+  120 since: yours kept", the only case where the set-up keeps a value
+  as yours. An aircraft that keeps its own fuel and payload, e.g. with
+  its own tablet for them, takes none.
 
 ### Before take-off
 

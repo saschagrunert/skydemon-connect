@@ -6433,7 +6433,7 @@ test("Sender: what was said of the cockpit set-up goes as the flight is left, or
   );
 });
 
-test("Sender: cockpit set-up, the autopilot's altitude: the pilot set since the flight's first poll stays", async () => {
+test("Sender: cockpit set-up, the autopilot's altitude: set whatever the aircraft held since the flight's first poll", async () => {
   const box = { route: null };
   const { s, keys, values, logged } = autopilotSender(box);
   await poll(s);
@@ -6441,9 +6441,9 @@ test("Sender: cockpit set-up, the autopilot's altitude: the pilot set since the 
   box.route = LEVEL_ROUTE;
   await poll(s);
   assert.equal(box.sent.length, 1);
-  assert.deepEqual(keys, []);
-  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: HDG 090");
-  assert.match(logged.log.join("\n"), /Autopilot altitude not set: yours kept/);
+  assert.deepEqual(keys, [3500]);
+  assert.equal(s.setupStatus.get(), AP_SET);
+  assert.doesNotMatch(logged.log.join("\n"), /yours kept/);
 });
 
 /**
@@ -7507,7 +7507,10 @@ test("view: the tools last, closed, their line telling the cockpit set-up's swit
   const button = r.setupSwitch.instance;
   const at = tools.findIndex((c) => c.children.includes(button));
   assert.equal(tools[at].props.class, "sdc-buttons");
-  assert.match(tools[at - 1].children[0], /^At the route's start: fuel and/);
+  assert.match(
+    tools[at - 1].children[0],
+    /^At the route's start, once a flight: fuel and/,
+  );
   assert.equal(button.textContent, "Cockpit set-up: on");
   sender.setupSwitch.on.set(false);
   assert.equal(button.textContent, "Cockpit set-up: off");
@@ -8736,22 +8739,101 @@ test("Sender: the fuel and payload not loaded again where the pilot's would go, 
 
 test("Sender: the fuel and payload the set-up couldn't load, loaded as the route changes", async () => {
   // The parking brake off at the set-up: nothing loaded; set since, and
-  // the aircraft holding what it did at the flight's first poll.
-  const box = { route: NAV_ROUTE };
+  // the aircraft holding what it did as the set-up ran, also where that
+  // changed before it, e.g. as the aircraft restored its own.
+  const box = { route: null };
   const { s, values } = cockpitSender(box, { "BRAKE PARKING POSITION": 0 });
   await poll(s);
+  values["FUEL TOTAL QUANTITY"] = 30;
+  box.route = NAV_ROUTE;
+  await poll(s);
   assert.equal(s.setup.over, true);
+  assert.deepEqual(plain(s.setup.loads), { gallons: 30, lbs: 0 });
   assert.notEqual(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
   values["BRAKE PARKING POSITION"] = 1;
   box.route = FULL_ROUTE;
   await poll(s);
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 20);
+
+  // The pilot's own fuel since the set-up: kept.
+  const own = { route: NAV_ROUTE };
+  const t = cockpitSender(own, { "BRAKE PARKING POSITION": 0 });
+  await poll(t.s);
+  t.values["BRAKE PARKING POSITION"] = 1;
+  t.values["FUEL TOTAL QUANTITY"] = 25;
+  own.route = FULL_ROUTE;
+  await poll(t.s);
+  assert.notEqual(t.values["FUEL TANK LEFT MAIN QUANTITY"], 20);
+  assert.equal(
+    t.s.page.get().load,
+    "SkyDemon's fuel and payload changed: not loaded again, yours kept (fuel 25.0 gal, was 0.0 gal)",
+  );
 });
 
-test("cockpit set-up: QNH, kept where the pilot set it, not taken, or without the sim's pressure", async () => {
+test("Sender: the fuel and payload loaded again compare with what the aircraft held once the engines were off after the set-up", async () => {
+  // The engines running at the set-up, burning fuel until shut down:
+  // not the pilot's.
+  const box = { route: NAV_ROUTE };
+  const { s, values } = cockpitSender(box, {
+    "ENG COMBUSTION:1": 1,
+    "FUEL TOTAL QUANTITY": 40,
+  });
+  await poll(s);
+  assert.equal(s.setup.over, true);
+  assert.equal(s.setup.loads, null);
+  values["FUEL TOTAL QUANTITY"] = 39.7;
+  await poll(s);
+  assert.equal(s.setup.loads, null);
+  values["ENG COMBUSTION:1"] = 0;
+  await poll(s);
+  assert.deepEqual(plain(s.setup.loads), { gallons: 39.7, lbs: 0 });
+  box.route = FULL_ROUTE;
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 20);
+
+  // Changed since the engines were off: the pilot's, kept.
+  const own = { route: NAV_ROUTE };
+  const t = cockpitSender(own, {
+    "ENG COMBUSTION:1": 1,
+    "FUEL TOTAL QUANTITY": 40,
+  });
+  await poll(t.s);
+  t.values["ENG COMBUSTION:1"] = 0;
+  t.values["FUEL TOTAL QUANTITY"] = 39.7;
+  await poll(t.s);
+  t.values["FUEL TOTAL QUANTITY"] = 25;
+  own.route = FULL_ROUTE;
+  await poll(t.s);
+  assert.notEqual(t.values["FUEL TANK LEFT MAIN QUANTITY"], 20);
+  assert.equal(
+    t.s.page.get().load,
+    "SkyDemon's fuel and payload changed: not loaded again, yours kept (fuel 25.0 gal, was 39.7 gal)",
+  );
+
+  // Loaded only in part by the set-up: what it took isn't the pilot's.
+  const part = { route: NAV_ROUTE };
+  const u = cockpitSender(part);
+  Object.defineProperty(u.values, "FUEL TANK LEFT MAIN QUANTITY", {
+    get: () => 0,
+    set: () => {},
+  });
+  Object.defineProperty(u.values, "FUEL TOTAL QUANTITY", {
+    get: () => u.values["FUEL TANK RIGHT MAIN QUANTITY"] || 0,
+  });
+  await poll(u.s);
+  assert.match(u.s.setupStatus.get(), /; not taken: fuel and payload$/);
+  assert.equal(u.values["FUEL TOTAL QUANTITY"], 10);
+  await poll(u.s);
+  assert.equal(u.s.setup.loads.gallons, 10);
+  part.route = FULL_ROUTE;
+  await poll(u.s);
+  assert.equal(u.values["FUEL TANK RIGHT MAIN QUANTITY"], 20);
+  assert.doesNotMatch(String(u.s.page.get().load), /yours kept/);
+});
+
+test("cockpit set-up: QNH, set whatever the altimeter held, not taken, or without the sim's pressure", async () => {
   const kept = { route: NAV_ROUTE };
   const t = cockpitSender(kept);
-  // The pilot's since the flight's first poll.
   await poll(t.s);
   assert.ok(
     t.s.setupLines
@@ -8761,14 +8843,22 @@ test("cockpit set-up: QNH, kept where the pilot set it, not taken, or without th
       ),
   );
 
-  const yours = { route: null };
-  const u = cockpitSender(yours);
+  // Changed since the flight's first poll, e.g. as the altimeter
+  // restores its own setting as it boots: set all the same.
+  const booted = { route: null };
+  const u = cockpitSender(booted);
   await poll(u.s);
-  u.values["KOHLSMAN SETTING MB:1"] = 1009;
-  yours.route = NAV_ROUTE;
+  u.values["KOHLSMAN SETTING MB:1"] = 1015;
+  booted.route = NAV_ROUTE;
   await poll(u.s);
-  assert.ok(u.s.setupLines.get().includes("QNH not set: yours kept"));
-  assert.equal(u.values["KOHLSMAN SETTING MB:1"], 1009);
+  assert.ok(
+    u.s.setupLines
+      .get()
+      .includes(
+        "Altimeter set to QNH 1018 hPa (30.07 inHg): the sim's sea-level pressure",
+      ),
+  );
+  assert.equal(u.values["KOHLSMAN SETTING MB:1"], 1018.2);
 
   const ignored = { route: NAV_ROUTE };
   const v = cockpitSender(ignored, {}, ["K:BAROMETRIC"]);
@@ -9435,7 +9525,7 @@ test("Sender: a lookup that ends after the flight was left neither sends nor set
   assert.equal(s.setupHeld, null);
 });
 
-test("Sender: cockpit set-up, power lost before it set up keeps what the pilot set", async () => {
+test("Sender: cockpit set-up, power lost before it set up waits for it to last again, then sets all", async () => {
   const box = { route: LEVEL_ROUTE };
   const { s, keys, values } = coldSender(box);
   // Taxiing at the start: it waits.
@@ -9447,8 +9537,8 @@ test("Sender: cockpit set-up, power lost before it set up keeps what the pilot s
   stable(box);
   await poll(s);
   assert.deepEqual(keys, []);
-  // The pilot sets the altitude, then the avionics go off and on, e.g.
-  // for the engine start.
+  // The aircraft changes the altitude, then the avionics go off and on,
+  // e.g. for the engine start.
   values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 6000;
   values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
   await poll(s);
@@ -9464,9 +9554,11 @@ test("Sender: cockpit set-up, power lost before it set up keeps what the pilot s
   );
   stable(box);
   await poll(s);
-  assert.deepEqual(keys, []);
+  assert.deepEqual(keys, [3500]);
   assert.ok(
-    s.setupLines.get().includes("Autopilot altitude not set: yours kept"),
+    s.setupLines
+      .get()
+      .includes("Autopilot altitude 3,500 ft: the route's first leg"),
   );
 });
 

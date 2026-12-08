@@ -4399,28 +4399,26 @@ test("cockpit set-up, autopilot altitude: not while an altitude hold is engaged,
   assert.deepEqual(none.keys, []);
 });
 
-test("cockpit set-up, autopilot altitude: one the pilot set since the flight's first poll stays", async () => {
-  // Set at the ramp, the route saved there after.
+test("cockpit set-up, autopilot altitude: set whatever the aircraft held since the flight's first poll", async () => {
+  // Changed at the ramp, e.g. as the autopilot restores its own, the
+  // route saved there after.
   const g = await withAutopilot();
   await pollFor(g, null);
   g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
   await pollFor(g, VFR_ROUTE);
   assert.deepEqual(g.inserted, ["USD    VRP01"]);
-  assert.deepEqual(g.keys, []);
+  assert.deepEqual(g.keys, [3000]);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: HDG 090",
+    "SkyDemonConnect: Cockpit set: ALT 3000, HDG 090",
   );
-  assert.match(
-    g.scope.logged.log.join("\n"),
-    /Autopilot altitude not set: yours kept/,
-  );
-  // Nor later in that flight.
+  assert.doesNotMatch(g.scope.logged.log.join("\n"), /yours kept/);
+  // Not again later in that flight.
   g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 0;
   await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
-  assert.deepEqual(g.keys, []);
+  assert.deepEqual(g.keys, [3000]);
 
-  // Set while LOAD over another's plan was asked.
+  // Changed while LOAD over another's plan was asked.
   const d = await withAutopilot();
   ownLoad(d.scope, d.p);
   d.fms.legs.push({ leg: { type: 1, fixIcao: "AED    EDAA " } });
@@ -4430,7 +4428,7 @@ test("cockpit set-up, autopilot altitude: one the pilot set since the flight's f
   await d.p.loads;
   await settle();
   assert.deepEqual(d.inserted, ["USD    VRP01"]);
-  assert.deepEqual(d.keys, []);
+  assert.deepEqual(d.keys, [3000]);
 });
 
 /**
@@ -5044,9 +5042,10 @@ test("cockpit set-up: COM1 to Ground without Delivery, each radio only where the
   );
 });
 
-test("cockpit set-up: a value the pilot set since the flight's first poll with power stays, each on its own", async () => {
+test("cockpit set-up: each value is set whatever the aircraft held since the flight's first poll with power, the fuel and payload too", async () => {
   const g = await withCockpit();
   await pollFor(g, null);
+  // As the aircraft boots, e.g. a GTN restoring its frequencies.
   Object.assign(g.sim, {
     "COM ACTIVE FREQUENCY:1": 118.1,
     "NAV OBS:2": 270,
@@ -5055,35 +5054,22 @@ test("cockpit set-up: a value the pilot set since the flight's first poll with p
   });
   await pollFor(g, NAV_ROUTE);
   const events = g.all.map(([event]) => event);
-  // COM1 stays, and so its standby: Ground goes there only with Delivery
-  // active.
-  for (const kept of [
+  for (const set of [
     "K:COM_RADIO_SET_HZ",
     "K:COM_STBY_RADIO_SET_HZ",
-    "K:VOR2_SET",
-    "K:ADF_STBY_SET",
-  ]) {
-    assert.ok(!events.includes(kept), kept);
-  }
-  for (const set of [
     "K:COM2_RADIO_SET_HZ",
     "K:VOR1_SET",
+    "K:VOR2_SET",
     "K:NAV2_STBY_SET_HZ",
+    "K:ADF_STBY_SET",
   ]) {
     assert.ok(events.includes(set), set);
   }
-  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], undefined);
-  for (const line of [
-    "COM1 Delivery not set: yours kept",
-    "NAV2 course not set: yours kept",
-    "ADF standby not set: yours kept",
-    "Fuel and payload not loaded: yours kept (fuel 30.0 gal, was 0.0 gal)",
-  ]) {
-    assert.ok(setupLines(g).includes(line), line);
-  }
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.ok(!setupLines(g).some((l) => /yours kept/.test(l)));
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM ATIS, NAV INN/LEG",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM, NAV, ADF, LOAD",
   );
 });
 
@@ -5307,16 +5293,18 @@ test("cockpit set-up: one read again that can't be said is logged, not left unha
   );
 });
 
-test("cockpit set-up: the fuel and payload it compares with stay through a power cycle after it ran", async () => {
+test("cockpit set-up: the fuel and payload a load again compares with are those held as it ran, also through a power cycle after", async () => {
   const k = powerClock();
   const g = await withCockpit(
-    { "ELECTRICAL AVIONICS BUS VOLTAGE": 0, "FUEL TOTAL QUANTITY": 30 },
+    { "ELECTRICAL AVIONICS BUS VOLTAGE": 0, "BRAKE PARKING POSITION": 0 },
     { clock: k },
   );
   await pollFor(g, NAV_ROUTE);
   g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
   await pollFor(g, NAV_ROUTE);
   k.stable();
+  // Restored by the aircraft after the power lasted, before the set-up.
+  g.sim["FUEL TOTAL QUANTITY"] = 30;
   await pollFor(g, NAV_ROUTE);
   assert.equal(g.p.setup.over, true);
   assert.deepEqual(plain(g.p.setup.loads), { gallons: 30, lbs: 0 });
@@ -5331,7 +5319,7 @@ test("cockpit set-up: the fuel and payload it compares with stay through a power
   assert.deepEqual(plain(g.p.setup.loads), { gallons: 30, lbs: 0 });
   assert.match(
     g.scope.logged.log.join("\n"),
-    /lasted 5 s again: the pilot's values stay as told before$/m,
+    /the avionics' power lasted 5 s$/m,
   );
 });
 
@@ -5408,14 +5396,12 @@ test("cockpit set-up: a value is the same within its tolerance, a heading also a
   assert.ok(!sameSetupVar("alt", 3000, 3050));
 });
 
-test("cockpit set-up: without NAV radios no course, without an ADF no NDB, and payload the pilot changed stays", async () => {
+test("cockpit set-up: without NAV radios no course, without an ADF no NDB", async () => {
   const g = await withCockpit({
     "NAV AVAILABLE:1": 0,
     "NAV AVAILABLE:2": 0,
     "ADF AVAILABLE:1": 0,
   });
-  await pollFor(g, null);
-  g.sim["PAYLOAD STATION WEIGHT:4"] = 20;
   await pollFor(g, NAV_ROUTE);
   const events = g.all.map(([event]) => event);
   for (const none of [
@@ -5431,13 +5417,12 @@ test("cockpit set-up: without NAV radios no course, without an ADF no NDB, and p
     "NAV1 not set: no NAV1",
     "NAV2 not set: no NAV2",
     "ADF not set: no ADF",
-    "Fuel and payload not loaded: yours kept (payload 20 lb, was 0 lb)",
   ]) {
     assert.ok(setupLines(g).includes(line), line);
   }
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL, FUEL/PAYLOAD",
   );
   // With NAV1 alone, its course is set, and nothing said of NAV2's.
   const one = await withCockpit({ "NAV AVAILABLE:2": 0 });
@@ -5455,67 +5440,49 @@ test("cockpit set-up: without NAV radios no course, without an ADF no NDB, and p
   assert.ok(!setupLines(two).includes("Course not set: no NAV radio"));
 });
 
-test("cockpit set-up: cold and dark, what the radios restore as they boot isn't the pilot's, nor the fuel before, what the pilot set after is", async () => {
+test("cockpit set-up: cold and dark, what the aircraft restores as it boots, also after the power lasted, is set over", async () => {
   const k = powerClock();
   const g = await withCockpit(
-    { "ELECTRICAL AVIONICS BUS VOLTAGE": 0 },
+    {
+      "ELECTRICAL AVIONICS BUS VOLTAGE": 0,
+      "KOHLSMAN SETTING MB:1": 1013.25,
+      "SEA LEVEL PRESSURE": 1018.2,
+    },
     { clock: k },
   );
   await pollFor(g, NAV_ROUTE);
-  // Fuel the aircraft restores of its own as the flight starts, or that
-  // changes with the power, before the avionics' power lasted.
+  // Fuel the aircraft restores of its own as the flight starts.
   g.sim["FUEL TOTAL QUANTITY"] = 30;
   // As the avionics boot, COM1 restores its frequency.
   g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
   await pollFor(g, NAV_ROUTE);
   assert.deepEqual(g.all, []);
   g.sim["COM ACTIVE FREQUENCY:1"] = 118.1;
-  // Their values once the power lasted, also between two polls, e.g.
-  // 30 s apart while SkyDemonConnect doesn't answer: COM2 the pilot's
-  // after.
+  // After the power lasted, also between two polls, e.g. 30 s apart
+  // while SkyDemonConnect doesn't answer: COM2 and the altimeter too.
   k.stable();
   g.sim["COM ACTIVE FREQUENCY:2"] = 124.5;
+  g.sim["KOHLSMAN SETTING MB:1"] = 1015;
   await pollFor(g, NAV_ROUTE);
   assert.ok(
     g.all.some(
       ([event, v]) => event === "K:COM_RADIO_SET_HZ" && v === 121855000,
     ),
   );
-  assert.ok(!g.all.some(([event]) => event === "K:COM2_RADIO_SET_HZ"));
+  assert.ok(g.all.some(([event]) => event === "K:COM2_RADIO_SET_HZ"));
+  assert.equal(g.sim["KOHLSMAN SETTING MB:1"], 1018.2);
   assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
   assert.ok(
     setupLines(g).some((l) => l.startsWith("Fuel and payload, SkyDemon's")),
   );
-  assert.ok(setupLines(g).includes("COM2 ATIS not set: yours kept"));
-  assert.ok(!setupLines(g).includes("COM1 Delivery not set: yours kept"));
+  assert.ok(!setupLines(g).some((l) => /yours kept/.test(l)));
   assert.match(
     g.scope.logged.log.join("\n"),
-    /power lasted 5 s: the cockpit's values, fuel and payload now are those the pilot's are told by \(fuel 30\.0 gal, payload 0 lb\)/,
+    /the avionics' power lasted 5 s$/m,
   );
 });
 
-test("cockpit set-up: cold and dark, fuel and payload the pilot changes after the avionics' power lasted stay, said with both, taken anew as power comes back before it ran", async () => {
-  const k = powerClock();
-  const g = await withCockpit(
-    { "ELECTRICAL AVIONICS BUS VOLTAGE": 0, "FUEL TOTAL QUANTITY": 60 },
-    { clock: k },
-  );
-  await pollFor(g, null);
-  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
-  await pollFor(g, null);
-  k.stable();
-  g.sim["FUEL TOTAL QUANTITY"] = 75;
-  g.sim["PAYLOAD STATION WEIGHT:1"] = 192;
-  await pollFor(g, NAV_ROUTE);
-  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], undefined);
-  assert.ok(
-    setupLines(g).includes(
-      "Fuel and payload not loaded: yours kept (fuel 75.0 gal, was 60.0 gal; payload 192 lb, was 0 lb)",
-    ),
-  );
-
-  // Power lost and back before the set-up ran: what the aircraft holds
-  // as it lasts again counts, the cockpit's values as before.
+test("cockpit set-up: cold and dark, power lost and back before it ran waits for it to last again, then sets all", async () => {
   const c = powerClock();
   const h = await withCockpit(
     { "ELECTRICAL AVIONICS BUS VOLTAGE": 0, "GROUND VELOCITY": 8 },
@@ -5529,18 +5496,20 @@ test("cockpit set-up: cold and dark, fuel and payload the pilot changes after th
   h.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
   await pollFor(h, NAV_ROUTE);
   h.sim["FUEL TOTAL QUANTITY"] = 30;
+  h.sim["PAYLOAD STATION WEIGHT:1"] = 192;
   h.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
   h.sim["GROUND VELOCITY"] = 0;
   await pollFor(h, NAV_ROUTE);
   assert.deepEqual(h.all, []);
-  c.stable();
   assert.match(
-    h.scope.logged.log.join("\n"),
-    /lasted 5 s again: the pilot's values stay as told before, the fuel and payload are taken anew \(fuel 30\.0 gal, payload 0 lb\)/,
+    h.p.setup.state,
+    /^Cockpit set-up waits for the avionics' power to last/,
   );
+  c.stable();
   await pollFor(h, NAV_ROUTE);
   assert.equal(h.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
-  assert.ok(setupLines(h).includes("COM2 ATIS not set: yours kept"));
+  assert.ok(h.all.some(([event]) => event === "K:COM2_RADIO_SET_HZ"));
+  assert.ok(!setupLines(h).some((l) => /yours kept/.test(l)));
 });
 
 test("cockpit set-up: nothing while the aircraft taxies, faster than 5 kt", async () => {
