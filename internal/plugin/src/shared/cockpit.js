@@ -463,7 +463,7 @@
    * once read back; got, what was read back, shown, the line said of it
    * since, and back, what the aircraft put back, once set again, see
    * recheck.
-   * @typedef {{ key: string, want: number, set: () => Promise<void>, group: string, part: string, label: string, keeper: string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number }} SetupStep
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<void>, group: string, part: string, label: string, keeper: string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number }} SetupStep
    */
 
   /**
@@ -906,7 +906,10 @@
       const plan = loadsPlan(found, null, skipped);
       this.loads = !plan && enginesOff() ? held : null;
 
-      const sends = steps.map((s) => s.set());
+      // The set-up runs while its flight does and no route came since.
+      const live = () =>
+        generation === this.generation && current() && !this.waiting;
+      const sends = steps.map((s) => s.set(live));
       if (plan) {
         sends.push(putLoads(plan));
       }
@@ -1161,7 +1164,11 @@
               );
             }
           }
-          await Promise.all(again.map((s) => s.set()));
+          await Promise.all(
+            again.map((s) =>
+              s.set(() => generation === this.generation && current()),
+            ),
+          );
           left = again;
         }
         if (!changed) {

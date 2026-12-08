@@ -39,9 +39,9 @@ release, so please check with the latest one.
   plans** is off, it
   sends your SimBrief username or pilot ID, from
   `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), gets your latest
-  plan back and saves it in SkyDemon's Routes folder, never over a file
-  it didn't write or that changed since, which it tells by its own record
-  in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. Any MSFS
+  plan back and saves it in SkyDemon's Routes folder as
+  `SimBrief.flightplan`, replacing that file, and notes the files it
+  wrote in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. Any MSFS
   package can ask as the EFB app does: one import runs at a time, the
   tray's or the EFB app's, one is asked for every 5 seconds and 20 an
   hour at most, and its answer, the tray's text, names no folder by a

@@ -492,10 +492,16 @@ for it, once a flight:
    sets it (`BAROMETRIC`), read back from the first altimeter, e.g.
    "Altimeter set to QNH 1018 hPa (30.06 inHg): the sim's sea-level
    pressure", `QNH 1018` on the MFD.
-6. **The autopilot's altitude:** for a VFR route, the altitude
-   preselector to the altitude of the first leg, to 100 ft: a flight
-   level as its feet, e.g. FL65 as 6500 ft, the route's altitude where
-   that leg has none of its own.
+6. **The autopilot's altitude:** the altitude preselector, to 100 ft, a
+   flight level as its feet, e.g. FL65 as 6500 ft: for a VFR route to
+   the altitude of the first leg, the route's altitude where that leg
+   has none of its own; for an IFR route, also SkyDemon's IFR+VFR, to
+   the route's filed level, e.g. "Autopilot altitude 8,000 ft: the
+   route's filed level", whatever its first leg; an IFR route without a
+   route level takes its first leg's, as a VFR route does. ATC's initial
+   clearance may be lower: the set-up runs once, at the start, so set
+   that yourself after it. Black Square's Bonanza's KAS 297B is set
+   [by its knob](avionics.md#other-avionics).
 
 The MFD says what it set in one line, its parts shortened to fit, e.g.
 `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN`,
@@ -544,10 +550,9 @@ The status line tapped, in flight.
   during the flight away from its start, also when loaded with **LOAD**
   or **Send to avionics**, and not after a landing, e.g. for the next
   route of a plan with [several landings](routes.md#routes-with-several-landings).
-- The autopilot's altitude isn't set for an IFR route, nor SkyDemon's
-  IFR+VFR, whose altitudes are ATC's, nor while an altitude hold is
-  engaged; neither it nor the heading bug in an aircraft without an
-  autopilot.
+- The autopilot's altitude isn't set while an altitude hold is
+  engaged, nor for a route without an altitude; neither it nor the
+  heading bug in an aircraft without an autopilot.
 - Cold and dark, or with the avionics turned on just as the flight
   started, it waits for the avionics' power: once their bus has
   10 V or more, or the avionics circuit is on, or, for an aircraft whose

@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	// maxRecorded is how many files the record keeps, the newest: an
-	// older one is never replaced, its name taken by a " (2)".
+	// maxRecorded is how many files the record keeps, the newest:
+	// FileName, and those of the names earlier versions wrote, e.g.
+	// "SimBrief EDDK-EDLN.flightplan"; one left out counts as the pilot's
+	// route.
 	maxRecorded = 20
 	// maxRecordFile bounds the record, as read and as written: an entry
 	// of an alternate of maxFixes points takes some 34 KiB, so that write
@@ -35,9 +37,10 @@ var (
 )
 
 // record is SkyDemonConnect's own record of the routes it wrote, kept
-// beside its log, not in the routes: a route may only be replaced while
-// it is as written, by its SHA-256, not after it was saved in SkyDemon or
-// changed otherwise. Oldest first.
+// beside its log, not in the routes: a route as written, by its SHA-256,
+// is the import's, not the pilot's, see NewestRoute, until saved in
+// SkyDemon or changed otherwise; and its alternate's route is withheld,
+// see Withheld. Oldest first.
 type record struct {
 	Files []recorded `json:"files"`
 }
@@ -49,10 +52,13 @@ type recorded struct {
 	Path      string   `json:"path"`
 	SHA256    string   `json:"sha256"`
 	Alternate []string `json:"alternate,omitempty"`
+	// Name is the route's name, of its plan's airports, see RouteName,
+	// "" for none, as of a file earlier versions wrote.
+	Name string `json:"name,omitempty"`
 }
 
 // readRecord is the record at path; empty without one, also for one that
-// can't be read: nothing is replaced then.
+// can't be read: every route is the pilot's then.
 func readRecord(path string) record {
 	r, _ := loadRecord(path)
 
@@ -96,45 +102,6 @@ func sum(data []byte) string {
 // ignore case.
 func samePath(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }
 
-// fileState is what a route's path holds.
-type fileState int
-
-const (
-	// absent: no file, so one may be made.
-	absent fileState = iota
-	// replaceable: a file the record has, as it is now.
-	replaceable
-	// taken: any other file, left alone.
-	taken
-)
-
-// state is what path holds, as r tells: a file that can't be read, e.g.
-// one another program holds, or of a size the record can't have
-// written, is taken.
-func (r record) state(path string) fileState { return r.stateOf(path, path) }
-
-// stateOf is state of the file at file, as r has the one at path: of a
-// file moved aside, to tell whether it is as written here still.
-func (r record) stateOf(path, file string) fileState {
-	b, err := fileio.ReadFileAtMost(file, maxOwnFile)
-
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return absent
-	case err != nil:
-		return taken
-	}
-
-	now := sum(b)
-	for _, e := range r.Files {
-		if samePath(e.Path, path) && e.SHA256 == now {
-			return replaceable
-		}
-	}
-
-	return taken
-}
-
 // add is r with path, holding data, whose route alternate is the plan's
 // alternate, nil for none, see recorded, as its newest file, of
 // maxRecorded files at most.
@@ -154,13 +121,38 @@ func (r record) add(path string, data []byte, alternate []string) record {
 
 // also is r with path, holding data, of the plan's alternate's points,
 // as its newest file, as add has it, but keeping the entry of the file at
-// path before: the record of a file about to be placed, while the one
+// path before: the record of a file about to be written, while the one
 // there before may still stay, see save.
 func (r record) also(path string, data []byte, alternate []string) record {
 	files := append(slices.Clone(r.Files),
 		recorded{Path: path, SHA256: sum(data), Alternate: alternate})
 
 	return record{Files: files[max(len(files)-maxRecorded, 0):]}
+}
+
+// named is r with its newest file of the route's name, see RouteName.
+func (r record) named(name string) record {
+	files := slices.Clone(r.Files)
+	if len(files) > 0 {
+		files[len(files)-1].Name = name
+	}
+
+	return record{Files: files}
+}
+
+// RouteName is the name of the routes of the file at path, as the record
+// at recordPath has it, of the plan the import wrote there last, e.g.
+// "SimBrief EDDK-EDLN" for FileName, also once saved in SkyDemon since:
+// "" for a file the record doesn't name, also without a record or for one
+// that can't be read, which keeps its file's name.
+func RouteName(recordPath, path string) string {
+	for _, e := range slices.Backward(readRecord(recordPath).Files) {
+		if samePath(e.Path, path) {
+			return e.Name
+		}
+	}
+
+	return ""
 }
 
 // Withheld are the numbers of routes, those of the file at path, that are
@@ -194,37 +186,65 @@ func Withheld(recordPath, path string, routes []flightplan.Route) []int {
 
 // NewestRoute is when the route the pilot saved last in SkyDemon's routes
 // folder dir, or the folders below it, was saved, by its file's
-// modification time, see flightplan.WalkRoutes: of a route the record at
-// recordPath doesn't have as written here, as it is now, so that a file
-// the import wrote doesn't count, but one saved over it since, e.g. in
-// SkyDemon, does. Only the files the record names are read, to tell. A
-// file dated after until, e.g. synced from a PC whose clock is ahead,
-// doesn't count either: else no plan would be newer until then. The zero
-// time without one; dir that can't be listed is an error.
+// modification time, see pilotsRoutes: so that FileName as the import
+// wrote it doesn't count, but as saved over since, e.g. in SkyDemon, does.
+// The zero time without one; dir that can't be listed is an error.
 func NewestRoute(dir, recordPath string, until time.Time) (time.Time, error) {
-	rec := readRecord(recordPath)
-
 	var newest time.Time
 
-	_, err := flightplan.WalkRoutes(dir, func(path string, info fs.FileInfo) {
-		if saved := info.ModTime(); saved.After(newest) && !saved.After(until) &&
-			!rec.own(path) {
+	err := readRecord(recordPath).pilotsRoutes(dir, until, func(_ string, info fs.FileInfo) {
+		if saved := info.ModTime(); saved.After(newest) {
 			newest = saved
 		}
 	})
 	if err != nil {
-		// The caller says it is SkyDemon's Routes folder.
 		return time.Time{}, err
 	}
 
 	return newest, nil
 }
 
+// pilotsRoutes calls route with the path and the info of each route the
+// pilot saved in SkyDemon's routes folder dir, or the folders below it,
+// see flightplan.WalkRoutes: each but those r has as written here, as
+// they are now, which only reads the files r names. One dated after
+// until, e.g. synced from a PC whose clock is ahead, doesn't count
+// either: else no plan would be newer until then. dir that can't be
+// listed is the error.
+func (r record) pilotsRoutes(dir string, until time.Time, route func(string, fs.FileInfo)) error {
+	_, err := flightplan.WalkRoutes(dir, func(path string, info fs.FileInfo) {
+		if !info.ModTime().After(until) && !r.own(path) {
+			route(path, info)
+		}
+	})
+
+	// The callers say it is SkyDemon's Routes folder.
+	return err
+}
+
+// has reports whether r has a file at path, as written or not.
+func (r record) has(path string) bool {
+	return slices.ContainsFunc(r.Files, func(e recorded) bool { return samePath(e.Path, path) })
+}
+
 // own reports whether the file at path is one r has as written here, as
-// it is now: only a file r names is read.
+// it is now: only a file r names is read. One that can't be read, e.g.
+// one another program holds, isn't.
 func (r record) own(path string) bool {
-	return slices.ContainsFunc(r.Files, func(e recorded) bool { return samePath(e.Path, path) }) &&
-		r.state(path) == replaceable
+	if !r.has(path) {
+		return false
+	}
+
+	b, err := fileio.ReadFileAtMost(path, maxOwnFile)
+	if err != nil {
+		return false
+	}
+
+	now := sum(b)
+
+	return slices.ContainsFunc(r.Files, func(e recorded) bool {
+		return samePath(e.Path, path) && e.SHA256 == now
+	})
 }
 
 // positions are points' positions, as SkyDemon saves them, see

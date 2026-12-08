@@ -315,6 +315,20 @@ from the EFB:
   says what it waits for, and the log too, with what MSFS's power
   signals say, e.g.
   `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: avionics bus 0 V, …`.
+- **Black Square's Bonanza:** its KAS 297B altitude selector doesn't
+  take MSFS's event for the autopilot's altitude. In that aircraft, told
+  by its title holding "Black Square" and "Bonanza", where that event
+  left the selector as it was for 1.5 seconds, while the KAS 297B's
+  circuit is on and its self-test off, the cockpit set-up turns the
+  selector's knob instead, by the aircraft's own events, the outer knob
+  in 1000 ft, the inner in 100 ft, at most 50 clicks: the hundreds only
+  once the selector moved by the thousands, and no more once the flight
+  is left or another route came. It reads it back as any other value:
+  where the knob changed it, its line ends in "(KAS 297B, by its
+  knob)", and the log says the clicks and the altitude they reached.
+  Not yet confirmed in the sim: the aircraft's title, that it takes
+  these events from the set-up, and that MSFS's autopilot altitude is
+  the selector's.
 
 The page says "Sending to the avionics…" while the route is being
 looked up and sent, during which **Send to avionics** doesn't send it a

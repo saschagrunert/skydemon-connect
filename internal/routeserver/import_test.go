@@ -18,7 +18,7 @@ import (
 )
 
 // testSavedText is what an import that saved a plan says, made up.
-const testSavedText = "Saved SimBrief EDDK-EDLN.flightplan to SkyDemon's Routes folder."
+const testSavedText = "Saved SimBrief.flightplan to SkyDemon's Routes folder."
 
 // importer is an Importer that counts its imports, answering err, or else
 // testSavedText; block holds it until closed or its context is done, if
@@ -361,7 +361,7 @@ func TestImportProvenAndSlow(t *testing.T) {
 	_ = resp.Body.Close()
 
 	if err != nil || resp.StatusCode != http.StatusOK ||
-		!strings.Contains(string(body), "EDDK-EDLN") ||
+		!strings.Contains(string(body), "SimBrief.flightplan") ||
 		resp.Header.Get(routeserver.ProofHeader) == "" {
 		t.Errorf("slow: %d %s, %v", resp.StatusCode, body, err)
 	}

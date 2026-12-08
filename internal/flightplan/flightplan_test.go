@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/iotest"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -936,6 +937,87 @@ func TestParseSouthWestAndLevels(t *testing.T) {
 		if r.Points[1].Aerodrome {
 			t.Error("a waypoint as aerodrome")
 		}
+	}
+}
+
+// ReadPlanned reads a route's aircraft, referred to or held, and its
+// PrimaryRoute's cruise profile, of the second route's none; none
+// without either. A file that isn't a route is an error.
+func TestReadPlanned(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		want flightplan.Planned
+	}{
+		{"Bonn-Hangelar round.flightplan", flightplan.Planned{
+			Name: "Diamond DA40D", Registration: "D-EXXX", CruiseProfile: "55 %",
+		}},
+		{"Kamenz - Rothenburg.flightplan", flightplan.Planned{
+			Name: "Diamond DA40D", Registration: "D-EXXX", CruiseProfile: "55 %",
+		}},
+		{"Test Airfield - Test Field.flightplan", flightplan.Planned{
+			Name: "Test Single", Registration: "D-EZZZ", CruiseProfile: "Cruise",
+		}},
+	} {
+		f, err := os.Open("testdata/" + tc.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := flightplan.ReadPlanned(f)
+		_ = f.Close()
+
+		if err != nil || got != tc.want {
+			t.Errorf("%s: %+v, %v", tc.name, got, err)
+		}
+	}
+
+	got, err := flightplan.ReadPlanned(strings.NewReader(`<DivelementsFlightPlanner>` +
+		`<PrimaryRoute Start="N510000.00 E0140000.00" /><Route CruiseProfile="75 %" />` +
+		`</DivelementsFlightPlanner>`))
+	if err != nil || got != (flightplan.Planned{}) {
+		t.Errorf("none: %+v, %v", got, err)
+	}
+
+	// Saved in Windows-1252 without saying so.
+	got, err = flightplan.ReadPlanned(strings.NewReader("<DivelementsFlightPlanner>" +
+		"<AircraftReference Name=\"M\xfcller\" Registration=\"D-EXXX\" />" +
+		"<PrimaryRoute CruiseProfile=\"75 %\" /></DivelementsFlightPlanner>"))
+	if err != nil || got.Name != "Müller" || got.CruiseProfile != "75 %" {
+		t.Errorf("Windows-1252: %+v, %v", got, err)
+	}
+
+	for _, doc := range []string{
+		"{}", "<DivelementsFlightPlanner/>",
+		// The PrimaryRoute beyond what is read.
+		"<DivelementsFlightPlanner><Aircraft>" + strings.Repeat(" ", 64<<10) +
+			"</Aircraft><PrimaryRoute /></DivelementsFlightPlanner>",
+	} {
+		_, err := flightplan.ReadPlanned(strings.NewReader(doc))
+		if err == nil {
+			t.Errorf("%.40s: read", doc)
+		}
+	}
+}
+
+// errNotRead is a read beyond what ReadPlanned needs.
+var errNotRead = errors.New("not read")
+
+// ReadPlanned reads no further than the PrimaryRoute's start, e.g. not a
+// file's rest still to come down from OneDrive.
+func TestReadPlannedStops(t *testing.T) {
+	t.Parallel()
+
+	r := io.MultiReader(strings.NewReader(`<DivelementsFlightPlanner>`+
+		`<AircraftReference Name="A" Registration="D-EXXX" />`+
+		`<PrimaryRoute CruiseProfile="65 %">`), iotest.ErrReader(errNotRead))
+
+	got, err := flightplan.ReadPlanned(r)
+	if err != nil || got != (flightplan.Planned{
+		Name: "A", Registration: "D-EXXX", CruiseProfile: "65 %",
+	}) {
+		t.Errorf("%+v, %v", got, err)
 	}
 }
 

@@ -120,6 +120,25 @@
   const SETUP_RECHECK_MS = 10000;
   // The preselector of index 1, which the key event sets without one.
   const AP_ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
+  // Black Square's Bonanza's KAS 297B altitude selector doesn't take the
+  // preselector's key event: the cockpit set-up turns its knob instead,
+  // by the aircraft's H events, see kasKnob, which it acts on only in
+  // that aircraft, whose TITLE matches each of KAS_TITLE, UNCONFIRMED:
+  // its circuit, KAS_CIRCUIT, of other aircraft too, and a missing
+  // L:var, KAS_TEST, reading 0, tell no aircraft; and only while that
+  // circuit is on and the self-test off. It reads the selector
+  // KAS_READS times, KAS_WAIT_MS apart, after the key event, turns at
+  // most KAS_MAX_TURNS clicks, KAS_TURN_MS apart, for the gauge to keep
+  // up.
+  const KAS_TITLE = [/black\s*_?square/i, /bonanza/i];
+  const KAS_CIRCUIT = "CIRCUIT ON:61";
+  const KAS_TEST = "L:var_AutopilotTest";
+  const KAS_READS = 3;
+  const KAS_WAIT_MS = 500;
+  const KAS_TURN_MS = 50;
+  const KAS_MAX_TURNS = 50;
+  // What the line of the autopilot's altitude adds, set by the knob.
+  const KAS_BY_KNOB = " (KAS 297B, by its knob)";
   // The avionics have power, and with them the autopilot and the radios,
   // from this voltage of their bus on, as a 12 V system's battery has it.
   const AP_POWER_V = 10;
@@ -4506,7 +4525,7 @@
    * once read back; got, what was read back, shown, the line said of it
    * since, and back, what the aircraft put back, once set again, see
    * recheck.
-   * @typedef {{ key: string, want: number, set: () => Promise<void>, group: string, part: string, label: string, keeper: string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number }} SetupStep
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<void>, group: string, part: string, label: string, keeper: string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number }} SetupStep
    */
 
   /**
@@ -4949,7 +4968,10 @@
       const plan = loadsPlan(found, null, skipped);
       this.loads = !plan && enginesOff() ? held : null;
 
-      const sends = steps.map((s) => s.set());
+      // The set-up runs while its flight does and no route came since.
+      const live = () =>
+        generation === this.generation && current() && !this.waiting;
+      const sends = steps.map((s) => s.set(live));
       if (plan) {
         sends.push(putLoads(plan));
       }
@@ -5204,7 +5226,11 @@
               );
             }
           }
-          await Promise.all(again.map((s) => s.set()));
+          await Promise.all(
+            again.map((s) =>
+              s.set(() => generation === this.generation && current()),
+            ),
+          );
           left = again;
         }
         if (!changed) {
@@ -5370,23 +5396,28 @@
 
   /**
    * The autopilot's altitude preselector to the level of a VFR route's
-   * first leg, to whole AP_STEP_FT, a flight level as its feet: by the
-   * preselector's key event, of index 1 without one, which the Garmin
-   * autopilots take as a set, not as a step. Not for an IFR route, nor
-   * while an altitude hold is engaged, nor without an autopilot. See
+   * first leg, or to an IFR route's filed level, the route's own, to
+   * whole AP_STEP_FT, a flight level as its feet: by the preselector's
+   * key event, of index 1 without one, which the Garmin autopilots take
+   * as a set, not as a step, else by a KAS 297B's knob, see altitudeSet.
+   * Not while an altitude hold is engaged, nor without an autopilot. See
    * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
    */
   function altitudeSteps(w, steps, skipped) {
-    const level = firstLegLevel(w.route);
+    // An IFR route, also SkyDemon's IFR+VFR, Mixed, which SkyDemonConnect
+    // serves as IFR, is filed at the route's level, its cruise, whatever
+    // its first leg: its legs at that level say "MSL", which
+    // SkyDemonConnect serves as the route's. ATC may clear lower at
+    // first; the pilot sets that after the set-up.
+    const filed = !w.route.vfr && w.route.levelFt > 0;
+    const level = filed
+      ? { feet: w.route.levelFt, flightLevel: !!w.route.flightLevel }
+      : firstLegLevel(w.route);
     let why = "";
-    if (!w.route.vfr) {
-      // An IFR route's altitudes are ATC's to give, also SkyDemon's
-      // IFR+VFR, Mixed, which SkyDemonConnect serves as IFR.
-      why = "not a VFR route";
-    } else if (!level) {
+    if (!level) {
       why = "no altitude in the route";
     } else if (!SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
       why = "no autopilot";
@@ -5399,17 +5430,162 @@
     }
     const feet = Math.round(level.feet / AP_STEP_FT) * AP_STEP_FT;
     const text = levelText(feet, level.flightLevel);
-    steps.push({
+    /** @type {SetupStep} */
+    const step = {
       key: "alt",
       want: feet,
-      set: keySetter("K:AP_ALT_VAR_SET_ENGLISH", "number", feet),
+      set: (live) => altitudeSet(step, live),
       group: "ALT",
       part: level.flightLevel ? "FL" + Math.round(feet / 100) : String(feet),
       label: "ALT",
       keeper: "autopilot",
-      line: "Autopilot altitude " + text + ": the route's first leg",
+      line:
+        "Autopilot altitude " +
+        text +
+        (filed ? ": the route's filed level" : ": the route's first leg"),
       notTaken: "Autopilot altitude " + text + " not taken by this aircraft",
-    });
+    };
+    steps.push(step);
+  }
+
+  /**
+   * Sets the altitude preselector to step's want by its key event, else
+   * by the knob of Black Square's Bonanza's KAS 297B, which doesn't take
+   * it, see kasKnob: where the key event left the preselector as it was,
+   * read KAS_READS times KAS_WAIT_MS apart, for an aircraft slow to show
+   * it, while the aircraft is that Bonanza, see kasOn. Only a knob that
+   * changed the preselector is told in step's lines. live tells whether
+   * the set-up still runs: the knob stops once it doesn't. Never fails:
+   * what it did is read back.
+   * @param {SetupStep} step
+   * @param {() => boolean} live
+   */
+  async function altitudeSet(step, live) {
+    const before = setupVar("alt");
+    await sendKey("K:AP_ALT_VAR_SET_ENGLISH", "number", step.want);
+    if (!kasOn()) {
+      return;
+    }
+    for (let i = 0; i < KAS_READS; i++) {
+      await sleep(KAS_WAIT_MS);
+      const moved = !sameSetupVar("alt", setupVar("alt"), before);
+      if (moved || !live() || !kasOn()) {
+        return;
+      }
+    }
+    const now = setupVar("alt");
+    if (sameSetupVar("alt", now, step.want)) {
+      return;
+    }
+    await kasKnob(now, step.want, live);
+    if (
+      !sameSetupVar("alt", setupVar("alt"), now) &&
+      !step.line.endsWith(KAS_BY_KNOB)
+    ) {
+      step.line += KAS_BY_KNOB;
+      step.notTaken += KAS_BY_KNOB;
+    }
+  }
+
+  /**
+   * Whether the KAS 297B's knob is acted on: the aircraft is Black
+   * Square's Bonanza, by its TITLE, see KAS_TITLE, the KAS 297B's circuit
+   * on, its self-test off.
+   */
+  function kasOn() {
+    return (
+      KAS_TITLE.every((re) => re.test(simString("TITLE"))) &&
+      !!SimVar.GetSimVarValue(KAS_CIRCUIT, "bool") &&
+      !SimVar.GetSimVarValue(KAS_TEST, "bool")
+    );
+  }
+
+  /**
+   * Turns the KAS 297B's knob from the altitude selected, from, to to,
+   * both in feet, by the aircraft's H events: the outer knob in 1000 ft,
+   * the inner in 100 ft, the hundreds within the thousand from has, so
+   * that none crosses a thousand, whether the selector carries it or
+   * not. The thousands are read back first, KAS_WAIT_MS after their last
+   * click, the hundreds turned only where the selector moved by them: one
+   * that keeps its selection elsewhere gets no more. Stops once live
+   * doesn't tell the set-up still runs. Logs what it sent and what the
+   * selector then has. None where it would take more than KAS_MAX_TURNS
+   * clicks. Never fails.
+   * @param {number} from
+   * @param {number} to
+   * @param {() => boolean} live
+   */
+  async function kasKnob(from, to, live) {
+    const a = Math.round(from / AP_STEP_FT) * AP_STEP_FT;
+    const b = Math.round(to / AP_STEP_FT) * AP_STEP_FT;
+    const thousands = Math.floor(b / 1000) - Math.floor(a / 1000);
+    const hundreds = Math.round(
+      (b - Math.floor(b / 1000) * 1000 - (a - Math.floor(a / 1000) * 1000)) /
+        100,
+    );
+    /** @type {[string, number][]} */
+    const turns = [
+      ["1000", thousands],
+      ["100", hundreds],
+    ];
+    const sent = [];
+    if (Math.abs(thousands) + Math.abs(hundreds) > KAS_MAX_TURNS) {
+      kasLog(
+        "knob not turned from " +
+          a +
+          " to " +
+          b +
+          ": more than " +
+          KAS_MAX_TURNS +
+          " clicks",
+        true,
+      );
+      return;
+    }
+    let why = "";
+    for (const [size, n] of turns) {
+      if (n === 0) {
+        continue;
+      }
+      const event = "H:kas297b_" + size + (n > 0 ? "_INC" : "_DEC");
+      let i = 0;
+      for (; i < Math.abs(n) && live(); i++) {
+        await sendKey(event, "number", 0);
+        await sleep(KAS_TURN_MS);
+      }
+      sent.push(i + " x " + event);
+      if (i < Math.abs(n)) {
+        why = "stopped, the set-up ended";
+        break;
+      }
+      if (size !== "1000") {
+        continue;
+      }
+      // As slow to show as the key event may be, see altitudeSet.
+      await sleep(KAS_WAIT_MS);
+      if (!sameSetupVar("alt", setupVar("alt"), a + n * 1000)) {
+        why =
+          "the selector didn't move by " + n * 1000 + " ft: no hundreds turned";
+        break;
+      }
+    }
+    kasLog(
+      "ALT " +
+        Math.round(from) +
+        " unchanged by K:AP_ALT_VAR_SET_ENGLISH, its knob turned " +
+        sent.join(", ") +
+        (why ? ", " + why : "") +
+        ": ALT now " +
+        Math.round(setupVar("alt")),
+      why !== "",
+    );
+  }
+
+  /** Logs text of the KAS 297B's knob, as an error with bad. */
+  function kasLog(text, bad) {
+    console[bad ? "error" : "log"](
+      "[SkyDemonConnect] cockpit set-up: KAS 297B: " + text,
+    );
   }
 
   /**

@@ -92,6 +92,25 @@
   const SETUP_RECHECK_MS = 10000;
   // The preselector of index 1, which the key event sets without one.
   const AP_ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
+  // Black Square's Bonanza's KAS 297B altitude selector doesn't take the
+  // preselector's key event: the cockpit set-up turns its knob instead,
+  // by the aircraft's H events, see kasKnob, which it acts on only in
+  // that aircraft, whose TITLE matches each of KAS_TITLE, UNCONFIRMED:
+  // its circuit, KAS_CIRCUIT, of other aircraft too, and a missing
+  // L:var, KAS_TEST, reading 0, tell no aircraft; and only while that
+  // circuit is on and the self-test off. It reads the selector
+  // KAS_READS times, KAS_WAIT_MS apart, after the key event, turns at
+  // most KAS_MAX_TURNS clicks, KAS_TURN_MS apart, for the gauge to keep
+  // up.
+  const KAS_TITLE = [/black\s*_?square/i, /bonanza/i];
+  const KAS_CIRCUIT = "CIRCUIT ON:61";
+  const KAS_TEST = "L:var_AutopilotTest";
+  const KAS_READS = 3;
+  const KAS_WAIT_MS = 500;
+  const KAS_TURN_MS = 50;
+  const KAS_MAX_TURNS = 50;
+  // What the line of the autopilot's altitude adds, set by the knob.
+  const KAS_BY_KNOB = " (KAS 297B, by its knob)";
   // The avionics have power, and with them the autopilot and the radios,
   // from this voltage of their bus on, as a 12 V system's battery has it.
   const AP_POWER_V = 10;

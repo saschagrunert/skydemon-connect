@@ -322,7 +322,7 @@ func (w *settingsWindow) applyFiles(f *win.Form, seen *opened, done *applied) {
 }
 
 // applySimBrief saves the SimBrief user, into done, and tells the import
-// of new plans, which takes the new user's latest as seen.
+// of new plans, which looks for the new user's latest soon.
 func (s *liveSettings) applySimBrief(user string, done *applied) {
 	err := s.saveFile(simbriefUserFile, user)
 

@@ -29,7 +29,8 @@ const (
 	// openAIP key: flags end up in exe.xml and in the log.
 	simbriefUserFile = "simbrief-user.txt"
 	// simbriefRecordFile, in appDir, records the routes the import wrote,
-	// which it may replace while they are unchanged.
+	// to tell them from the pilot's while unchanged, see
+	// simbrief.NewestRoute, and their alternates.
 	simbriefRecordFile = "simbrief-written.json"
 	// importWait bounds an import, SimBrief's answer and the file
 	// written, the EFB app's as the route server does.
@@ -85,6 +86,19 @@ func simbriefWithheld(dir string) func(path string, routes []flightplan.Route) [
 	return func(path string, routes []flightplan.Route) []int {
 		return simbrief.Withheld(record, path, routes)
 	}
+}
+
+// simbriefNamed is the route server's Config.Named of the import's record
+// in dir, nil without dir: the name of the routes of the import's file,
+// e.g. "SimBrief EDDK-EDLN", of its plan's airports.
+func simbriefNamed(dir string) func(path string) string {
+	if dir == "" {
+		return nil
+	}
+
+	record := recordFile(dir)
+
+	return func(path string) string { return simbrief.RouteName(record, path) }
 }
 
 // recordFile is the import's record in dir, "" without dir: none.
@@ -146,14 +160,10 @@ type simbriefImport struct {
 	autoCount int64
 	// seen is the plan seen last, nil for none, once seenRead, see
 	// lastSeen, and waiting the one that waits for the end of the
-	// flight, nil for none, see lookAt. user is the SimBrief user of the
-	// watch's last look, nil before; anew is why its next look takes the
-	// latest plan as seen without importing it, "" for none, see rebase.
+	// flight, nil for none, see lookAt.
 	seen     *seenPlan
 	seenRead bool
 	waiting  *seenPlan
-	user     *simbrief.User
-	anew     string
 	// connectedAt is when the sim connected, zero while it isn't, see
 	// flightState.
 	connectedAt time.Time
@@ -473,7 +483,7 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 	// Once for each import, to compare with SimBrief's plan.
 	s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
 
-	done, isErr := s.save(dir, plan)
+	done, isErr := s.save(ctx, dir, plan)
 	if !isErr {
 		s.seenNow(plan, u)
 	}
@@ -522,14 +532,15 @@ func fetchFailedText(err error) string {
 	return "Couldn't get your latest plan from SimBrief: " + win.FullStop(err)
 }
 
-// save writes plan into SkyDemon's routes folder dir, for its aircraft in
-// SkyDemon, with the cruise profile closest to SimBrief's, and its
-// alternate, and returns what to tell: the plan and the file, the SID and
-// STAR left out, the cruise profile, and the alternate. SimBrief's fuel
-// and payload aren't taken: SkyDemon loads the aircraft's defaults, as
-// for a route planned in it. It also returns the file's name and the
-// notes, see saved.
-func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (saved, bool) {
+// save writes plan into SkyDemon's routes folder dir, as
+// simbrief.FileName, for its aircraft in SkyDemon, with the cruise profile
+// of the pilot's newest route with it, looked for within ctx, else the
+// one closest to SimBrief's, and its alternate, and returns what to tell: the plan and
+// the file, the SID and STAR left out, the cruise profile, and the
+// alternate. SimBrief's fuel and payload aren't taken: SkyDemon loads the
+// aircraft's defaults, as for a route planned in it. It also returns the
+// file's name and the notes, see saved.
+func (s *simbriefImport) save(ctx context.Context, dir string, plan *simbrief.Plan) (saved, bool) {
 	aircraftDir := flightplan.AircraftFolder(dir)
 
 	a, found, err := simbrief.Match(os.DirFS(aircraftDir), plan.Registration)
@@ -544,7 +555,7 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (saved, bool) {
 
 	if found {
 		ref, notes = &a.Aircraft, ""
-		if cruise := simbrief.PickCruise(plan, &a); cruise != "" {
+		if cruise := simbrief.PickCruise(plan, &a, s.newestCruise(ctx, dir, &a)); cruise != "" {
 			notes = " " + cruise
 		}
 
@@ -558,12 +569,13 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (saved, bool) {
 		notes = " " + proc + "." + notes
 	}
 
-	name, err := simbrief.Save(dir, plan, ref, recordFile(s.appDir), s.log)
+	name := simbrief.FileName
+	err = simbrief.Save(dir, plan, ref, recordFile(s.appDir), s.log)
 
 	switch {
 	case errors.Is(err, simbrief.ErrNotRecorded):
-		// Saved all the same; only never replaced by a later import, and
-		// its alternate not withheld.
+		// Saved all the same; only counted as the pilot's route, and its
+		// alternate not withheld.
 		s.log.Printf("simbrief: %s: %v", name, err)
 
 		if plan.Alternate != nil {
@@ -580,12 +592,29 @@ func (s *simbriefImport) save(dir string, plan *simbrief.Plan) (saved, bool) {
 		plan.ID, plan.Origin, plan.Destination, len(plan.Points), plan.LevelFt, aircraft,
 		filepath.Join(dir, name), notes)
 
-	if own := simbrief.FileName(plan); !strings.EqualFold(name, own) {
-		s.log.Printf("simbrief: %s holds a route not written here, or changed since, e.g. "+
-			"saved in SkyDemon, so it is left as it is, the plan saved as %s", own, name)
+	return saved{text: s.savedText(plan, name, notes), name: name, notes: notes}, false
+}
+
+// newestCruise is the cruise profile of the pilot's newest route in
+// SkyDemon's routes folder dir with aircraft a, see simbrief.NewestCruise,
+// which the log names, or why it couldn't be looked for.
+func (s *simbriefImport) newestCruise(
+	ctx context.Context,
+	dir string,
+	a *flightplan.Aircraft,
+) simbrief.RouteCruise {
+	newest, err := simbrief.NewestCruise(ctx, dir, recordFile(s.appDir), a,
+		s.clock().Add(clockSkew))
+
+	switch {
+	case err != nil:
+		s.log.Printf("simbrief: the cruise profile of the newest route: %v", err)
+	case newest.Profile != "":
+		s.log.Printf("simbrief: the newest route with that aircraft, %s, names cruise profile %q",
+			newest.File, newest.Profile)
 	}
 
-	return saved{text: s.savedText(plan, name, notes), name: name, notes: notes}, false
+	return newest
 }
 
 // savedText is what to tell of plan saved as the file name, with notes:

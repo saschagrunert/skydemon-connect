@@ -196,6 +196,10 @@ type Config struct {
 	// the aircraft's position, see choose: SimBrief's alternate, as the
 	// import wrote it, its points unchanged since. Nil for none.
 	Withheld func(path string, routes []flightplan.Route) []int
+	// Named is the name of the routes of the file at path, "" for its
+	// file's name, without its extension: SimBrief's import's, of its
+	// plan's airports. Nil for none.
+	Named func(path string) string
 	// SimBriefOpened is called as SimBrief's dispatch page opened, for
 	// the tray or the EFB app, and EFBFlight as the EFB app asks first in
 	// a flight, see efbStarted: the SimBrief import then looks for a new
@@ -231,8 +235,8 @@ type Server struct {
 	// listens. Set before serving, read only after.
 	host string
 	// plugin, updating, refused, token, defaultDir, airports, open, flight,
-	// aircraft, importer, withheld, setup, off, simbriefOpened, efbFlight
-	// and imported are Config's, fixed.
+	// aircraft, importer, withheld, named, setup, off, simbriefOpened,
+	// efbFlight and imported are Config's, fixed.
 	off        bool
 	plugin     string
 	updating   func() bool
@@ -245,6 +249,7 @@ type Server struct {
 	aircraft   AircraftMaker
 	importer   Importer
 	withheld   func(path string, routes []flightplan.Route) []int
+	named      func(path string) string
 	setup      Setup
 	// Config's SimBriefOpened, EFBFlight and Imported.
 	simbriefOpened, efbFlight func()
@@ -339,6 +344,7 @@ func New(cfg *Config) *Server {
 		aircraft:       cfg.Aircraft,
 		importer:       cfg.Importer,
 		withheld:       cfg.Withheld,
+		named:          cfg.Named,
 		setup:          cfg.Setup,
 		off:            cfg.Off,
 		simbriefOpened: cfg.SimBriefOpened,

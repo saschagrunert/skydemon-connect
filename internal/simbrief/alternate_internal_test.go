@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,7 +19,7 @@ import (
 // The IFR fixture's alternate is a route from the destination by the
 // alternate's navlog to the alternate, at its own cruise altitude, its
 // STAR's fixes left out, as the plan's; the plan was made at
-// time_generated, to take off at sched_off.
+// time_generated, to leave the blocks at sched_out.
 func TestDecodeOFPAlternate(t *testing.T) {
 	t.Parallel()
 
@@ -47,7 +46,7 @@ func TestDecodeOFPAlternate(t *testing.T) {
 	}
 
 	if !p.Generated.Equal(time.Unix(1795000000, 0)) ||
-		!p.Departure.Equal(time.Unix(1795003600, 0)) {
+		!p.Departure.Equal(time.Unix(1795003000, 0)) {
 		t.Errorf("generated %v, departure %v", p.Generated, p.Departure)
 	}
 
@@ -194,8 +193,9 @@ func TestGenerated(t *testing.T) {
 	}
 }
 
-// The departure is the takeoff planned, sched_off, else off blocks,
-// sched_out, each as time_generated is read; neither is none.
+// The departure is off blocks, sched_out, as SimBrief's plan shows its
+// Departure, e.g. 18:35Z of a takeoff at 18:55Z, else the takeoff
+// planned, sched_off, each as time_generated is read; neither is none.
 func TestDeparture(t *testing.T) {
 	t.Parallel()
 
@@ -203,9 +203,13 @@ func TestDeparture(t *testing.T) {
 		times string
 		want  time.Time
 	}{
-		{`{"sched_out":"1795003000","sched_off":"1795003600"}`, time.Unix(1795003600, 0)},
+		{
+			`{"sched_out":"1796754900","sched_off":"1796756100"}`,
+			time.Date(2026, 12, 8, 18, 35, 0, 0, time.UTC),
+		},
 		{`{"sched_out":"1795003000","sched_off":{}}`, time.Unix(1795003000, 0)},
-		{`{"sched_out":1795003000,"sched_off":"0"}`, time.Unix(1795003000, 0)},
+		{`{"sched_out":{},"sched_off":"1795003600"}`, time.Unix(1795003600, 0)},
+		{`{"sched_out":"0","sched_off":1795003600}`, time.Unix(1795003600, 0)},
 		{`{"sched_out":{},"sched_off":"soon"}`, time.Time{}},
 		{`{}`, time.Time{}},
 		{`[]`, time.Time{}},
@@ -237,7 +241,7 @@ func TestAsRead(t *testing.T) {
 	for _, want := range []string{
 		"initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; ",
 		"time_generated 1795000000 (2026-11-18 11:06Z); ",
-		"sched_out 1795003000, sched_off 1795003600 (2026-11-18 12:06Z); ",
+		"sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); ",
 		"SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; ",
 		"alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF",
 	} {
@@ -374,12 +378,12 @@ func TestWithheld(t *testing.T) {
 	dir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
+	err = Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	path := filepath.Join(dir, name)
+	path := filepath.Join(dir, FileName)
 	data := string(FlightPlan(p, nil))
 
 	// As SkyDemon saves it once the aircraft is picked: its reference,
@@ -432,201 +436,13 @@ func TestWithheld(t *testing.T) {
 	// Without an alternate, the file written has none.
 	p.Alternate = nil
 
-	name, err = Save(dir, p, nil, recordPath, testutil.Log(t))
-	if err != nil || name != filepath.Base(path) {
-		t.Fatalf("%q, %v", name, err)
+	err = Save(dir, p, nil, recordPath, testutil.Log(t))
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	if got := Withheld(recordPath, path, parsed(t, []byte(data))); got != nil {
 		t.Errorf("without: %v", got)
-	}
-}
-
-// The record has the file, and its alternate, before the file is placed,
-// as the route server may read it at once, written once for it: replacing
-// the import's own file, before the file is moved aside, not while it is.
-func TestSaveRecordsFirst(t *testing.T) {
-	t.Parallel()
-
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	dir := t.TempDir()
-	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
-
-	_, err = Save(dir, p, nil, recordPath, testutil.Log(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	p.Alternate.LevelFt = 7000
-	data := FlightPlan(p, nil)
-	calls, writes := 0, 0
-
-	var inRecord bool
-
-	// Before the file is moved aside, then before the new one is placed.
-	name, err := save(
-		dir,
-		data,
-		fileBase(p),
-		alternatePositions(p.Alternate),
-		recordPath,
-		testutil.Log(t),
-		saveHooks{
-			before: func(path string) error {
-				calls++
-				if calls == 2 {
-					inRecord = slices.ContainsFunc(readRecord(recordPath).Files,
-						func(e recorded) bool {
-							return e.Path == path && e.SHA256 == sum(data) && len(e.Alternate) == 3
-						})
-				}
-
-				return nil
-			},
-			write: func(r record, path string) error {
-				writes++
-
-				return r.write(path)
-			},
-		},
-	)
-	if err != nil || calls != 2 || !inRecord || writes != 2 {
-		t.Errorf("%q, %v, %d calls, %d writes, recorded %v", name, err, calls, writes, inRecord)
-	}
-}
-
-// errAborted ends a save in a test, as a file held busy would.
-var errAborted = errors.New("aborted")
-
-// A save that fails once the import's own file there was moved aside,
-// as the record was written for the new one, keeps the entry of that
-// file, put back: it stays replaceable, and its alternate withheld, and
-// the next import replaces it.
-func TestSaveFailedKeepsRecord(t *testing.T) {
-	t.Parallel()
-
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	dir := t.TempDir()
-	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
-
-	name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	path, old := filepath.Join(dir, name), FlightPlan(p, nil)
-	p.Alternate.LevelFt = 7000
-	calls := 0
-
-	// Before the file is moved aside, then before the new one is placed,
-	// which fails.
-	_, err = save(dir, FlightPlan(p, nil), fileBase(p), alternatePositions(p.Alternate),
-		recordPath, testutil.Log(t), saveHooks{
-			before: func(string) error {
-				calls++
-				if calls == 2 {
-					return errAborted
-				}
-
-				return nil
-			},
-			write: record.write,
-		})
-	if !errors.Is(err, errAborted) || calls != 2 {
-		t.Fatalf("saved: %v, %d calls", err, calls)
-	}
-
-	b, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(b, old) {
-		t.Fatalf("not put back: %v", err)
-	}
-
-	if got := Withheld(recordPath, path, parsed(t, old)); !slices.Equal(got, []int{2}) ||
-		readRecord(recordPath).state(path) != replaceable {
-		t.Errorf("withheld %v, state %v", got, readRecord(recordPath).state(path))
-	}
-
-	// The next import replaces it.
-	name, err = Save(dir, p, nil, recordPath, testutil.Log(t))
-	if err != nil || filepath.Join(dir, name) != path {
-		t.Errorf("again %q, %v", name, err)
-	}
-}
-
-// A save ended before anything changed, as the import's own file is
-// looked at, writes no record and leaves the file as it is; of a name
-// free, it makes no file.
-func TestSaveAbortedFirst(t *testing.T) {
-	t.Parallel()
-
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	dir := t.TempDir()
-	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
-
-	name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	before, err := os.ReadFile(recordPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	calls, writes := 0, 0
-
-	// Only the first step fails.
-	_, err = save(dir, []byte("other"), fileBase(p), nil, recordPath, testutil.Log(t), saveHooks{
-		before: func(string) error {
-			calls++
-			if calls == 1 {
-				return errAborted
-			}
-
-			return nil
-		},
-		write: func(r record, path string) error {
-			writes++
-
-			return r.write(path)
-		},
-	})
-	after, readErr := os.ReadFile(recordPath)
-
-	if !errors.Is(err, errAborted) || calls != 1 || writes != 0 || readErr != nil ||
-		!bytes.Equal(before, after) {
-		t.Errorf("%v, %d calls, %d writes, record changed: %v", err, calls, writes,
-			!bytes.Equal(before, after))
-	}
-
-	b, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil || !bytes.Equal(b, FlightPlan(p, nil)) {
-		t.Errorf("file changed: %v", err)
-	}
-
-	// Of a name free, no file is made.
-	free := t.TempDir()
-
-	_, err = save(free, []byte("other"), fileBase(p), nil, "", testutil.Log(t), saveHooks{
-		before: func(string) error { return errAborted },
-		write:  record.write,
-	})
-
-	entries, readErr := os.ReadDir(free)
-	if !errors.Is(err, errAborted) || readErr != nil || len(entries) != 0 {
-		t.Errorf("free: %v, %v, %d files", err, readErr, len(entries))
 	}
 }
 
@@ -661,30 +477,20 @@ func TestSaveRecordFails(t *testing.T) {
 		recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 		calls := 0
 
-		name, err := save(
-			dir,
-			data,
-			fileBase(p),
-			alternatePositions(p.Alternate),
-			recordPath,
-			testutil.Log(t),
-			saveHooks{
-				before: func(string) error { return nil },
-				write: func(r record, path string) error {
-					calls++
-					if tc.fail(calls) {
-						return errDiskFull
-					}
+		err := save(dir, data, alternatePositions(p.Alternate), "SimBrief KAAA-KBBB",
+			recordPath, testutil.Log(t), func(r record, path string) error {
+				calls++
+				if tc.fail(calls) {
+					return errDiskFull
+				}
 
-					return r.write(path)
-				},
-			},
-		)
-		if !errors.Is(err, tc.err) || tc.err == nil && err != nil || name == "" || calls != 2 {
-			t.Errorf("%s: %q, %v, %d writes", tc.name, name, err, calls)
+				return r.write(path)
+			})
+		if !errors.Is(err, tc.err) || tc.err == nil && err != nil || calls != 2 {
+			t.Errorf("%s: %v, %d writes", tc.name, err, calls)
 		}
 
-		got := Withheld(recordPath, filepath.Join(dir, name), parsed(t, data))
+		got := Withheld(recordPath, filepath.Join(dir, FileName), parsed(t, data))
 		if !slices.Equal(got, tc.withheld) {
 			t.Errorf("%s: withheld %v, want %v", tc.name, got, tc.withheld)
 		}

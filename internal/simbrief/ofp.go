@@ -137,9 +137,9 @@ type apiOFP struct {
 		// 1970 (Unix time), UNCONFIRMED: as SimBrief's examples have it.
 		TimeGenerated number `json:"time_generated"`
 	} `json:"params"`
-	// Times are the flight's times planned, in Unix time, UNCONFIRMED:
-	// as SimBrief's documentation and third-party clients have them,
-	// sched_out off blocks and sched_off the takeoff.
+	// Times are the flight's times planned, in Unix time: sched_out off
+	// blocks, CONFIRMED as the Departure SimBrief's plan shows, in UTC,
+	// and sched_off the takeoff, 20 minutes later in that plan.
 	Times struct {
 		SchedOut number `json:"sched_out"`
 		SchedOff number `json:"sched_off"`
@@ -557,14 +557,15 @@ func generated(t number) time.Time {
 	return time.Unix(int64(t.v), 0).UTC()
 }
 
-// departure is when the flight is planned to take off, sched_off, else
-// off blocks, sched_out, as generated reads them: the zero time without.
+// departure is when the flight is planned to leave the blocks, sched_out,
+// which SimBrief's plan shows as its Departure, else to take off,
+// sched_off, as generated reads them: the zero time without.
 func departure(ofp *apiOFP) time.Time {
-	if off := generated(ofp.Times.SchedOff); !off.IsZero() {
-		return off
+	if out := generated(ofp.Times.SchedOut); !out.IsZero() {
+		return out
 	}
 
-	return generated(ofp.Times.SchedOut)
+	return generated(ofp.Times.SchedOff)
 }
 
 // errSameAirport is an alternate at the destination itself.

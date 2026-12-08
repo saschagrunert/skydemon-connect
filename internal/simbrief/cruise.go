@@ -1,10 +1,19 @@
 package simbrief
 
 import (
+	"cmp"
+	"context"
+	"fmt"
+	"io/fs"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
@@ -21,51 +30,200 @@ type Cruise struct {
 	FlightLevel bool
 }
 
-// PickCruise notes in p the cruise profile of SkyDemon's aircraft a whose
-// true airspeed at the route's level is closest to SimBrief's planned
-// one, p.CruiseKt, of two as close the first, as the route's
-// CruiseProfile, see Cruise, and says which, a sentence. p's alternate,
-// if any, is flown at the same profile, rather than at the one closest to
-// SimBrief's airspeed at its level, as a rule lower, which would be of
-// more power and burn; only where that profile has no airspeed at its
-// level, at the closest. Without SimBrief's airspeed or a profile of one,
-// none is, as before, SkyDemonConnect and the EFB app then taking the
+// PickCruise notes in p the cruise profile of SkyDemon's aircraft a as
+// the route's CruiseProfile, see Cruise, and says which, and why, a
+// sentence: newest's, the one the pilot's newest route with a names, see
+// NewestCruise, unless none; else the one whose true airspeed at the
+// route's level is closest to SimBrief's planned one, p.CruiseKt, of two
+// as close the first. p's alternate, if any, is flown at the same
+// profile, rather than at the one closest to SimBrief's airspeed at its
+// level, as a rule lower, which would be of more power and burn; only
+// where that profile has no airspeed at its level, at the closest.
+// Without the pilot's and SimBrief's airspeed or a profile of one, none
+// is, as before, SkyDemonConnect and the EFB app then taking the
 // aircraft's first, as SkyDemon does too, UNCONFIRMED. An indicated
 // airspeed is made true by the usual 2 % per 1000 ft, see
 // flightplan.CruiseProfile.TrueAirspeedAt. "" says nothing, also without
 // SimBrief's airspeed for an aircraft of less than two profiles to pick
 // from.
-func PickCruise(p *Plan, a *flightplan.Aircraft) string {
+func PickCruise(p *Plan, a *flightplan.Aircraft, newest RouteCruise) string {
 	p.Cruise = Cruise{}
 	if p.Alternate != nil {
 		p.Alternate.Cruise = Cruise{}
 	}
 
-	if p.CruiseKt <= 0 {
+	var (
+		ok  bool
+		why string
+	)
+
+	if newest.Profile != "" {
+		p.Cruise, ok = sameCruise(a.Cruise, newest.Profile, p.LevelFt, p.FlightLevel)
+	}
+
+	switch {
+	case ok:
+		why = "as your newest route with " + cmp.Or(a.Registration, a.Name)
+	case p.CruiseKt <= 0:
 		if pickable(a.Cruise) < minPickable {
 			return ""
 		}
 
 		return "SimBrief's plan gives no cruise airspeed, so the route names no cruise " +
 			"profile: SkyDemonConnect takes the aircraft's first."
+	default:
+		p.Cruise, ok = closest(a.Cruise, p.LevelFt, p.FlightLevel, p.CruiseKt)
+		if !ok {
+			return ""
+		}
+
+		why = "closest to SimBrief's " + ktText(p.CruiseKt)
+	}
+
+	alternateCruise(p, a)
+
+	return "Cruise profile: " + p.Cruise.String() + ", " + why + "."
+}
+
+// alternateCruise notes in p's alternate, if any, the cruise profile of
+// aircraft a: the route's, at the alternate's level, else, without an
+// airspeed there, the one closest to SimBrief's, see PickCruise.
+func alternateCruise(p *Plan, a *flightplan.Aircraft) {
+	alt := p.Alternate
+	if alt == nil {
+		return
 	}
 
 	var ok bool
 
-	p.Cruise, ok = closest(a.Cruise, p.LevelFt, p.FlightLevel, p.CruiseKt)
-	if !ok {
-		return ""
+	alt.Cruise, ok = sameCruise(a.Cruise, p.Cruise.Profile, alt.LevelFt, alt.FlightLevel)
+	if !ok && p.CruiseKt > 0 {
+		alt.Cruise, _ = closest(a.Cruise, alt.LevelFt, alt.FlightLevel, p.CruiseKt)
+	}
+}
+
+// RouteCruise is the cruise profile a route of the pilot's names, see
+// NewestCruise, and the route's file: none without a Profile.
+type RouteCruise struct {
+	// Profile names it, as SkyDemon's routes do, e.g. "75 % (25/2500)";
+	// File is the route's path.
+	Profile, File string
+}
+
+// maxCruiseRoutes is how many of the pilot's routes NewestCruise reads at
+// most, the newest.
+const maxCruiseRoutes = 50
+
+// NewestCruise is the cruise profile of the newest route the pilot saved
+// in SkyDemon's routes folder dir, or the folders below it, with aircraft
+// a, by its name and registration, held or referred to, that names one of
+// a's profiles of an airspeed: of the routes NewestRoute counts, see
+// pilotsRoutes, so that FileName as the import wrote it, and a route
+// dated after until, don't count, nor FileName at all while the record
+// at recordPath doesn't have it, e.g. one that couldn't be written, as it
+// may be the import's own; of the maxCruiseRoutes newest, but those whose
+// data is in the cloud, see fileio.InCloud, which a read would download
+// first, e.g. from OneDrive. Only their start is read, see
+// flightplan.ReadPlanned, until ctx is done, which ends the look, its
+// error. None without one, also of the files that can't be read; dir
+// that can't be listed is an error.
+func NewestCruise(
+	ctx context.Context,
+	dir, recordPath string,
+	a *flightplan.Aircraft,
+	until time.Time,
+) (RouteCruise, error) {
+	return newestCruise(ctx, dir, recordPath, a, until, fileio.InCloud)
+}
+
+// newestCruise is NewestCruise, with inCloud telling a file in the cloud:
+// fileio.InCloud, or a test's.
+func newestCruise(
+	ctx context.Context,
+	dir, recordPath string,
+	a *flightplan.Aircraft,
+	until time.Time,
+	inCloud func(fs.FileInfo) bool,
+) (RouteCruise, error) {
+	routes, err := cruiseRoutes(dir, recordPath, until, inCloud)
+	if err != nil {
+		return RouteCruise{}, err
 	}
 
-	if alt := p.Alternate; alt != nil {
-		alt.Cruise, ok = sameCruise(a.Cruise, p.Cruise.Profile, alt.LevelFt, alt.FlightLevel)
-		if !ok {
-			alt.Cruise, _ = closest(a.Cruise, alt.LevelFt, alt.FlightLevel, p.CruiseKt)
+	for _, r := range routes[:min(len(routes), maxCruiseRoutes)] {
+		err := ctx.Err()
+		if err != nil {
+			return RouteCruise{}, fmt.Errorf("routes not all read: %w", err)
+		}
+
+		planned, err := readPlanned(r.path)
+		if err == nil && planned.Name == a.Name && planned.Registration == a.Registration &&
+			hasAirspeed(a.Cruise, planned.CruiseProfile) {
+			return RouteCruise{Profile: planned.CruiseProfile, File: r.path}, nil
 		}
 	}
 
-	return "Cruise profile: " + p.Cruise.String() + " against SimBrief's " + ktText(p.CruiseKt) +
-		"."
+	return RouteCruise{}, nil
+}
+
+// savedRoute is a route of the pilot's, by its path, saved at at.
+type savedRoute struct {
+	path string
+	at   time.Time
+}
+
+// cruiseRoutes are the routes newestCruise may read, see there, newest
+// first.
+func cruiseRoutes(
+	dir, recordPath string,
+	until time.Time,
+	inCloud func(fs.FileInfo) bool,
+) ([]savedRoute, error) {
+	var routes []savedRoute
+
+	rec := readRecord(recordPath)
+	own := filepath.Join(dir, FileName)
+
+	err := rec.pilotsRoutes(dir, until, func(path string, info fs.FileInfo) {
+		// Not a pipe or a device, whose read may never end; a file
+		// OneDrive syncs is irregular too, see flightplan.WalkRoutes.
+		if info.Mode().Type()&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice) == 0 &&
+			!inCloud(info) && (!samePath(path, own) || rec.has(path)) {
+			routes = append(routes, savedRoute{path: path, at: info.ModTime()})
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	slices.SortFunc(routes, func(x, y savedRoute) int {
+		return cmp.Or(y.at.Compare(x.at), strings.Compare(x.path, y.path))
+	})
+
+	return routes, nil
+}
+
+// readPlanned is what the route at path is planned with, see
+// flightplan.ReadPlanned.
+func readPlanned(path string) (flightplan.Planned, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return flightplan.Planned{}, err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	return flightplan.ReadPlanned(f)
+}
+
+// hasAirspeed reports whether profiles name has a name and an airspeed at
+// any level: the first of the name, as a route of the name is planned
+// with, see flightplan.ParseRoutes.
+func hasAirspeed(profiles []flightplan.CruiseProfile, name string) bool {
+	i := slices.IndexFunc(profiles, func(c flightplan.CruiseProfile) bool { return c.Name == name })
+
+	return name != "" && i >= 0 && slices.ContainsFunc(profiles[i].Entries,
+		func(e route.CruiseEntry) bool { return e.Kt > 0 })
 }
 
 // minPickable is how many profiles make a pick: of one, there is none to

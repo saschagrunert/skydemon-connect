@@ -88,7 +88,7 @@ func fullRoute() route.Route {
 		CockpitSetupState: "Cockpit set-up waits for the avionics' power",
 		SimBriefImported: &route.Imported{
 			ID: 1, Text: "New in SimBrief: Saved SimBrief's plan EDDK–EDLN, made just now, as " +
-				"SimBrief EDDK-EDLN.flightplan in SkyDemon's Routes folder: open it in SkyDemon.",
+				"SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon.",
 		},
 	}
 }

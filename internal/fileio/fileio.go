@@ -224,20 +224,6 @@ func (f *Temp) Remove() {
 	}
 }
 
-// MoveNew moves the file at src to dst, unless there is a file at dst,
-// also one made meanwhile by another program: then it returns an error
-// that is fs.ErrExist. A file another program has open for a moment is
-// tried again, as Write does. How the file is moved without replacing one
-// is moveNew's, of each system.
-func MoveNew(src, dst string) error {
-	err := replace(src, dst, replaceTries, moveNew, busy, time.Sleep)
-	if err != nil {
-		return fmt.Errorf("move: %w", err)
-	}
-
-	return nil
-}
-
 // removeNew removes tmp, the new file of a write that failed, which a
 // virus scanner may still have open, as in writeNew: tried tries times,
 // as often as the replace, so that WriteOnce doesn't wait. Still there,

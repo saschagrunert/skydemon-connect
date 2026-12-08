@@ -18,6 +18,7 @@
 package flightplan
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/xml"
 	"errors"
@@ -29,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -314,6 +316,97 @@ func ParseRoutes(r io.Reader, aircraftDir fs.FS) ([]Route, []error, error) {
 	}
 
 	return out, skipped, nil
+}
+
+// Planned is what a route is planned with: its aircraft, by its name and
+// registration, held or referred to, and the cruise profile its
+// PrimaryRoute names, "" for none.
+type Planned struct {
+	Name, Registration, CruiseProfile string
+}
+
+// maxPlanned is how much of a route ReadPlanned reads at most: its
+// aircraft and the start of its PrimaryRoute come first, a few KiB.
+// docDepth is the depth of the document's own elements, below its root.
+const (
+	maxPlanned = 64 << 10
+	docDepth   = 2
+)
+
+// ReadPlanned reads what the .flightplan r is planned with, see Planned,
+// and nothing else of it, e.g. none of its points nor its aircraft's
+// file: to tell a pilot's routes of an aircraft cheaply. It reads up to
+// the PrimaryRoute's start, which SkyDemon writes after the aircraft, of
+// the first maxPlanned bytes; one that isn't UTF-8 and says nothing of
+// its encoding is read as Windows-1252, as ParseRoutes does. One without
+// a PrimaryRoute there is an error.
+func ReadPlanned(r io.Reader) (Planned, error) {
+	var read bytes.Buffer
+
+	limited := io.LimitReader(r, maxPlanned)
+
+	out, err := readPlanned(io.TeeReader(limited, &read))
+	if err == nil {
+		return out, nil
+	}
+
+	_, copyErr := io.Copy(&read, limited)
+	if copyErr != nil || utf8.Valid(read.Bytes()) {
+		return Planned{}, errors.Join(err, copyErr)
+	}
+
+	return readPlanned(strings.NewReader(charset.Decode1252(read.Bytes())))
+}
+
+// readPlanned is ReadPlanned of r, as read: the attributes of the
+// aircraft, Aircraft or AircraftReference, and the PrimaryRoute's
+// CruiseProfile, of the elements of the document's own, until the
+// PrimaryRoute.
+func readPlanned(r io.Reader) (Planned, error) {
+	var out Planned
+
+	dec := charset.NewXMLDecoder(r)
+
+	for depth := 0; ; {
+		tok, err := dec.Token()
+
+		switch {
+		case errors.Is(err, io.EOF):
+			return Planned{}, errNoRoute
+		case err != nil:
+			return Planned{}, fmt.Errorf("read flight plan: %w", err)
+		}
+
+		switch t := tok.(type) {
+		case xml.StartElement:
+			depth++
+			if depth != docDepth {
+				continue
+			}
+
+			switch t.Name.Local {
+			case "Aircraft", "AircraftReference":
+				out.Name, out.Registration = attrOf(t, "Name"), attrOf(t, "Registration")
+			case "PrimaryRoute":
+				out.CruiseProfile = attrOf(t, "CruiseProfile")
+
+				return out, nil
+			}
+		case xml.EndElement:
+			depth--
+		}
+	}
+}
+
+// attrOf is the value of e's attribute of the name, "" without.
+func attrOf(e xml.StartElement, name string) string {
+	for _, a := range e.Attr {
+		if a.Name.Local == name {
+			return a.Value
+		}
+	}
+
+	return ""
 }
 
 // routeOf is the route rdoc of d, with d's aircraft, but not where that

@@ -173,7 +173,7 @@ test("Import latest SimBrief plan: says it imports, then what SkyDemonConnect sa
   // A warning first, which the card shows as it shows the rest.
   assert.match(
     DONE_TEXT,
-    /^Check it is the plan you want: .*\. Saved SimBrief's plan .* as SimBrief .*\.flightplan /,
+    /^Check it is the plan you want: .*\. Saved SimBrief's plan .* as SimBrief\.flightplan /,
   );
   assert.equal(polled.n, 1);
 

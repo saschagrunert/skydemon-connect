@@ -8,11 +8,14 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
 // NewestRoute reads no route but those the record names: a named pipe,
 // which a read would hang on, as on a file OneDrive keeps in the cloud,
-// counts by its time alone, also of a Routes folder that is a link.
+// counts by its time alone, also of a Routes folder that is a link; nor
+// does NewestCruise.
 func TestNewestRouteReadsNone(t *testing.T) {
 	t.Parallel()
 
@@ -48,6 +51,18 @@ func TestNewestRouteReadsNone(t *testing.T) {
 		newest, err := NewestRoute(folder, recordPath, time.Now())
 		if err != nil || !newest.Equal(saved) {
 			t.Errorf("%s: %v, %v", folder, newest, err)
+		}
+
+		// Nor does NewestCruise read the pipe, of no cruise profile.
+		cruise, err := NewestCruise(
+			t.Context(),
+			folder,
+			recordPath,
+			&flightplan.Aircraft{},
+			time.Now(),
+		)
+		if err != nil || cruise != (RouteCruise{}) {
+			t.Errorf("%s: cruise %+v, %v", folder, cruise, err)
 		}
 	}
 }

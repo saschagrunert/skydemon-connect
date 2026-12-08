@@ -24,7 +24,7 @@ func longRecord(dir string) record {
 
 	var r record
 	for i := range maxRecorded {
-		r = r.add(filepath.Join(dir, "SimBrief EDDF-EGLL "+strconv.Itoa(i)+ext),
+		r = r.add(filepath.Join(dir, "SimBrief EDDF-EGLL "+strconv.Itoa(i)+".flightplan"),
 			[]byte(strconv.Itoa(i)), alternate)
 	}
 
@@ -33,8 +33,8 @@ func longRecord(dir string) record {
 
 // A record of long alternates is written of its newest files only, as
 // many as are read back: never one too large to read, which would lose
-// them all, the import's files then never replaced, nor their alternates
-// withheld.
+// them all, the import's files then counted as the pilot's, nor their
+// alternates withheld.
 func TestRecordFits(t *testing.T) {
 	t.Parallel()
 
@@ -62,20 +62,23 @@ func TestRecordFits(t *testing.T) {
 	}
 
 	// The import, with an alternate, after such a record: its file is
-	// replaced and its alternate withheld still.
+	// its own and its alternate withheld still.
 	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for range 2 {
-		name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
-		if err != nil || name != fileBase(p)+ext {
-			t.Fatalf("saved %q, %v", name, err)
+		err := Save(dir, p, nil, recordPath, testutil.Log(t))
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 
-	path := filepath.Join(dir, fileBase(p)+ext)
+	path := filepath.Join(dir, FileName)
+	if !readRecord(recordPath).own(path) {
+		t.Error("not its own")
+	}
 
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -143,9 +146,9 @@ func TestSaveUnreadableRecord(t *testing.T) {
 
 		l, out := testutil.Logger()
 
-		name, err := Save(dir, testPlan(t), nil, recordPath, l)
+		err := Save(dir, testPlan(t), nil, recordPath, l)
 		if err != nil {
-			t.Fatalf("%s: saved %q, %v", tc.name, name, err)
+			t.Fatalf("%s: %v", tc.name, err)
 		}
 
 		if logged := strings.Contains(out.String(), "can't be read"); logged != tc.logged {
@@ -153,7 +156,7 @@ func TestSaveUnreadableRecord(t *testing.T) {
 		}
 
 		r, err := loadRecord(recordPath)
-		if err != nil || len(r.Files) != 1 || filepath.Base(r.Files[0].Path) != name {
+		if err != nil || len(r.Files) != 1 || filepath.Base(r.Files[0].Path) != FileName {
 			t.Errorf("%s: record %+v, %v", tc.name, r, err)
 		}
 	}
@@ -162,7 +165,8 @@ func TestSaveUnreadableRecord(t *testing.T) {
 // NewestRoute is the modification time of the route the pilot saved
 // last, also in a folder of SkyDemon's routes folder, but not deeper than
 // the route server looks, nor of another kind of file: a file the import
-// wrote doesn't count, unless changed since, nor one dated after until.
+// wrote doesn't count, FileName nor one of an earlier version's names,
+// unless changed since, nor one dated after until.
 // Without a route it is none; a folder that isn't there is an error.
 func TestNewestRoute(t *testing.T) {
 	t.Parallel()
@@ -201,9 +205,13 @@ func TestNewestRoute(t *testing.T) {
 	write(filepath.Join("a", "b", "c", "Deep.flightplan"), base.Add(time.Hour))
 	write("Notes.txt", base.Add(time.Hour))
 
+	// The import's FileName, and a file of the names earlier versions
+	// wrote, both as written.
 	own := write("SimBrief EDDK-EDLN.flightplan", base.Add(2*time.Hour))
+	fixed := write(FileName, base.Add(150*time.Minute))
 
-	err = record{}.add(own, []byte("SimBrief EDDK-EDLN.flightplan"), nil).write(recordPath)
+	err = record{}.add(own, []byte("SimBrief EDDK-EDLN.flightplan"), nil).
+		add(fixed, []byte(FileName), nil).write(recordPath)
 	if err != nil {
 		t.Fatal(err)
 	}
