@@ -135,19 +135,52 @@ was passed, and the takeoff as ATD at the start.
 <summary>How the pilot log follows the flight, and the block times</summary>
 
 On the ground the pilot log stays on the first leg until the takeoff, also
-on a round trip taxiing near its last. Then it goes on one leg after the
-other: past a point once beyond it along the leg or within 0.5 NM of it,
-or, after a turn within 2 NM of it, once 3 NM on along the next leg, more
-than an orbit short of it covers, or clearly nearer to that leg, at the
-time it came nearest; so a route that comes back near an earlier leg, e.g.
-a figure of eight or an out-and-back, goes on along the route. More than
-2 NM off the leg, e.g. after a Direct-To, it goes on with a later leg once
-the aircraft has tracked along it within 1 NM for 3 NM, which an orbit
-never does. A point the aircraft never came within 2 NM of, e.g. one a
-Direct-To left out, has no time, nor has the start for a takeoff
-elsewhere. A route new to the page in the air starts at its nearest leg,
-of those about as near the one the aircraft tracks along, e.g. the last on
-final of a round trip, else the first.
+on a round trip taxiing near its last, and so does a route new to the page
+before the aircraft was seen flying, e.g. as MSFS still places it as the
+flight starts. Then it goes on one leg after the other: past a point once
+beyond it along the leg, within 0.5 NM of it, or, after a turn within 2 NM
+of it, once 3 NM on along the next leg, more than an orbit short of it
+covers, or clearly nearer to that leg, at the time it came nearest; so a
+route that comes back near an earlier leg, e.g. a figure of eight or an
+out-and-back, goes on along the route. Until the aircraft first reached
+the route away from its start, e.g. on a SID far off it, beyond a point
+counts only within 5 NM of it, or once the aircraft tracked towards the
+next point for 3 NM, e.g. after a Direct-To to it. More than 2 NM off the
+leg, e.g. after a Direct-To, it goes on with a later leg once the aircraft
+has tracked along it within 1 NM for 3 NM, which an orbit never does. It
+never goes back, and moves on by one point at most a second, but for
+joining a later leg, the GPS's next waypoint and a landing near the
+destination, see below, which may leave out several. A point the aircraft
+never came within 2 NM of, e.g. one a Direct-To left out, has no time, nor
+has the start for a takeoff elsewhere. A route new to the page in the air
+starts at its nearest leg, of those about as near the one the aircraft
+tracks along, e.g. the last on final of a round trip, else the first;
+more than 5 NM off every leg, e.g. on a SID or vectors, at the first,
+until the aircraft reaches the route. Where MSFS has no position for the
+aircraft, which it gives as 0°/0°, nothing moves.
+
+Where the avionics give MSFS's GPS their next waypoint, the pilot log
+follows them too: as it changes to a later point of the route, by its
+ident, its name or its name in the avionics, e.g. VRP01 for a user
+waypoint, it goes on to the leg to it once that point is ahead,
+within 90° of the aircraft's track, within 2 NM, or without a track, e.g.
+as the GPS sequences a turn early or after a Direct-To, the points left
+out without a time but those the aircraft came within 2 NM of; a route
+new to it in the air starts at the leg to it, of a point named twice the
+one nearest its nearest leg. Only where the GPS's last waypoint is the
+point before it on the route; where it is no point of the route, or none,
+e.g. after a Direct-To or a SID, only to the next point or the one after,
+or to a leg within 5 NM: a plan of the departure and the destination
+alone isn't the last leg. A waypoint the route hasn't, e.g. of a SID, a
+STAR, an approach or a Direct-To off the route, or none, leaves it to the
+geometry above, and an earlier point of the route, e.g. a missed
+approach's fix, never moves it back. The aircraft leaving the route for a
+STAR and an approach stays on the leg it was on, or the last one; landed
+within 5 NM of the destination, once it was farther from it in that
+flight, not on a circuit at the start of a round trip, it is on the last
+leg, and the landing is the ATA there. The log on the PC says each change
+of the leg flown and why, and the GPS's waypoints as the EFB reads them,
+see [Troubleshooting](troubleshooting.md).
 
 Below, it notes the block times as they happen: engine start, off blocks,
 takeoff, landing, on blocks and engine stop, in the sim's UTC, and the
@@ -174,7 +207,8 @@ Known limits of the pilot log:
 - A round trip picked up in the air near its airport, on a final more
   than 60° off its last leg, stays on its first leg.
 - A landing not on the last leg, e.g. on an out-and-back turned back
-  short of its far point, gets no ATA.
+  short of its far point, gets no ATA, unless within 5 NM of the
+  destination.
 - Where the sim says no game state, a flight restarted in the air isn't
   noticed: its pilot log goes on.
 

@@ -39,9 +39,10 @@ const SetupStateParam = "setupState"
 
 // maxSetupStates is how often what a cockpit set-up does is logged at
 // most within setupLogWindow, the route plugin's and the EFB app's
-// each, as it changes: any MSFS package could send other texts with each
-// request. A flight logs a few, so that a copy that runs for many
-// flights logs them all.
+// each, as it changes, and so the EFB app's flight, its pilot log's leg
+// and the GPS's waypoints it reads: any MSFS package could send other
+// texts with each request. A flight logs a few, so that a copy that runs
+// for many flights logs them all.
 const (
 	maxSetupStates = 100
 	setupLogWindow = time.Hour
@@ -180,12 +181,16 @@ func (l *limiter) start(every time.Duration, perHour int, tooMany error) error {
 func oneLine(text string) string { return strings.ReplaceAll(text, "\n", " | ") }
 
 // setupDone is what the route plugin's set-up did, of its SetupDoneParam
-// text, as the EFB app's page shows it: valid UTF-8, without control
-// characters but line breaks, nor format characters, e.g. U+202E, which
-// would turn the text around, nor the line and paragraph separators,
-// U+2028 and U+2029, which would start a line of the log, at most
-// MaxSetupDone bytes, cut at a line's end where longer.
-func setupDone(text string) string {
+// text, as the EFB app's page shows it: see cleanText, of MaxSetupDone
+// bytes at most.
+func setupDone(text string) string { return cleanText(text, MaxSetupDone) }
+
+// cleanText is a plugin's text, for its page or the log: valid UTF-8,
+// without control characters but line breaks, nor format characters,
+// e.g. U+202E, which would turn the text around, nor the line and
+// paragraph separators, U+2028 and U+2029, which would start a line of
+// the log, at most maxBytes bytes, cut at a line's end where longer.
+func cleanText(text string, maxBytes int) string {
 	text = strings.Map(func(r rune) rune {
 		if r != '\n' &&
 			(unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)) {
@@ -195,11 +200,11 @@ func setupDone(text string) string {
 		return r
 	}, strings.ToValidUTF8(text, ""))
 
-	if len(text) <= MaxSetupDone {
+	if len(text) <= maxBytes {
 		return text
 	}
 
-	cut := text[:MaxSetupDone]
+	cut := text[:maxBytes]
 	if i := strings.LastIndexByte(cut, '\n'); i > 0 {
 		return cut[:i]
 	}

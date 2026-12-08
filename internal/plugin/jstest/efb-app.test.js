@@ -1095,7 +1095,8 @@ function tracker(state) {
       case "PLANE LATITUDE":
         return state.lat || 0;
       case "PLANE LONGITUDE":
-        return state.lon || 0;
+        // Somewhere, not at 0°/0°, which the sim has for no position.
+        return state.lon === undefined ? 8 : state.lon;
       case "GPS GROUND TRUE TRACK":
         return state.track === undefined ? NaN : state.track;
       default:
@@ -1787,6 +1788,7 @@ function sender() {
     "SIM ON GROUND": 1,
     "ENG COMBUSTION:1": 1,
     "NUMBER OF ENGINES": 1,
+    "PLANE LONGITUDE": 0.01,
   });
   const scope = app(values);
   const route = (id, kg) => ({
@@ -1833,6 +1835,54 @@ test("Sender: the live log and Load go with the route the page shows", async () 
   values["SIM ON GROUND"] = 0;
   s.showCanLoad();
   assert.equal(s.canLoad.get(), false);
+});
+
+test("Sender: the pilot log's leg and the GPS's waypoints go to SkyDemonConnect in a flight", () => {
+  const { s, values, old } = sender();
+  // Not before a tick in a flight.
+  assert.doesNotMatch(s.routeUrl(), /&leg=|&gps/);
+  // Encoded as any value, e.g. an apostrophe as %27.
+  Object.assign(values, { "GPS WP NEXT ID": "o'x ", "GPS WP PREV ID": 0 });
+  const route = Object.assign({}, old, {
+    points: [
+      { lat: 0, lon: 0, ident: "AA" },
+      { lat: 0, lon: 1, ident: "O'X" },
+    ],
+  });
+  s.details.set({ route, legs: null, plan: null });
+  s.tick();
+  assert.match(
+    s.routeUrl(),
+    /&leg=on%20the%20first%20leg%2C%20to%20O%27X%2C%20until%20the%20takeoff&gpsPrev=&gpsNext=O%27X$/,
+  );
+  // Each cut short, the leg's note to LEG_NOTE_MAX.
+  values["GPS WP NEXT ID"] = "X".repeat(20);
+  s.tracker.note = "on the leg to " + "Y".repeat(400);
+  s.tick();
+  const url = new URL(s.routeUrl());
+  assert.equal(url.searchParams.get("leg").length, 300);
+  assert.equal(url.searchParams.get("gpsNext"), "X".repeat(12));
+});
+
+test("Sender: the tracker knows the route's points as the page and the avionics name them", () => {
+  const { s, old } = sender();
+  const route = Object.assign({}, old, {
+    points: [
+      { lat: 0, lon: 0.01, ident: "AA" },
+      { lat: 0, lon: 1, name: "Somewhere" },
+    ],
+  });
+  s.details.set({
+    route,
+    legs: { from: "AA", legs: [{ to: "USR01" }] },
+    plan: null,
+  });
+  s.tick();
+  assert.deepEqual(plain(s.tracker.names), ["AA", "USR01"]);
+  assert.match(s.tracker.note, /^on the first leg, to USR01,/);
+  s.details.set({ route, legs: null, plan: null });
+  s.tick();
+  assert.equal(s.tracker.names, null);
 });
 
 test("loadPlan: SkyDemon's DA40, its row 1 behind the front seats", () => {
@@ -2629,12 +2679,18 @@ test("follow: picked up on final of a round trip, on its last leg", () => {
     agl: 500,
   };
   const { tick } = tracker(state);
-  // Coming from the north-east, 0.8 NM out.
-  let { live } = along(tick, route, [0.9, 0.9], [0.8, 0.8], { track: 225 });
+  // Coming from the north-east, 0.8 NM out: picked once it is seen
+  // flying, at its second tick, held at the first leg before.
+  let { live } = tick(
+    { lat: route.points[0].lat + 1 / 60, lon: route.points[0].lon, track: 225 },
+    route,
+  );
+  assert.equal(live.legIndex, 1);
+  ({ live } = along(tick, route, [0.9, 0.9], [0.8, 0.8], { track: 225 }));
   assert.equal(live.legIndex, 3);
   // Just after the takeoff, northbound: the first.
   const after = tracker(Object.assign({}, state, { zulu: 2000 }));
-  ({ live } = along(after.tick, route, [0, 0.5], [0, 0.6], { track: 0 }));
+  ({ live } = along(after.tick, route, [0, 0.4], [0, 0.6], { track: 0 }));
   assert.equal(live.legIndex, 1);
 });
 

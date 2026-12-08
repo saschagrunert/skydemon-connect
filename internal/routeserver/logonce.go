@@ -25,11 +25,14 @@ type logOnce struct {
 	// otherPlugin is whether another plugin was logged.
 	otherPlugin bool
 	// efbSetup is what the EFB's cockpit set-up does, with its flight,
-	// efbFlight that flight, pluginSetup what the route plugin's cockpit
-	// set-up does and pluginDone what it did, as last logged: see
-	// changed.
+	// efbFlight that flight, efbLeg and efbGPS the leg its pilot log
+	// flies and the GPS's waypoints it reads, each with its flight,
+	// pluginSetup what the route plugin's cockpit set-up does and
+	// pluginDone what it did, as last logged: see changed.
 	efbSetup    toldLog
 	efbFlight   toldLog
+	efbLeg      toldLog
+	efbGPS      toldLog
 	pluginSetup toldLog
 	pluginDone  toldLog
 	// efbAt is when the EFB app asked last, zero before; efbSilent is set

@@ -132,6 +132,24 @@
   // an orbit, which sweeps every track, never does.
   const SAME_LEG_NM = 1;
   const LEG_TRACK_DEG = 60;
+  // Farther than this from every leg, e.g. flying a SID or vectors, the
+  // aircraft is off the route: a route picked up in the air there starts
+  // at its first leg, and until the aircraft reached the route a point
+  // counts as flown past, beyond it along its leg, only within this of
+  // it, or tracking towards the next point, e.g. after a Direct-To, so
+  // that a position far off, e.g. on a SID, passes none. The GPS's next
+  // waypoint far along the route, without its last one before it, counts
+  // only within this of its leg.
+  const OFF_ROUTE_NM = 5;
+  // The GPS's next waypoint moves the leg flown to it only once it is
+  // within this of the aircraft's track, ahead of it, see Tracker.follow.
+  const AHEAD_DEG = 90;
+  // What the pilot log's last change of the leg flown says, for the log
+  // on the PC, at most this many characters, see Tracker.note, and the
+  // idents of the GPS's waypoints, see Tracker.gps: routeserver's MaxLeg
+  // and MaxGPSIdent take them, as contract_internal_test.go checks.
+  const LEG_NOTE_MAX = 300;
+  const GPS_IDENT_MAX = 12;
   // Without the sim's track, the one moved along over this distance.
   const MOTION_NM = 0.1;
   // An indicated airspeed is made true by this much per foot of altitude,

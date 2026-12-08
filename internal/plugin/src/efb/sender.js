@@ -264,9 +264,15 @@
             this.tracker.reset();
           }
           // The route shown, whose legs the live log goes on: a newer
-          // one once its own are.
+          // one once its own are. Its points named as the avionics have
+          // them, by which the tracker knows the GPS's waypoints.
           const d = this.details.get();
-          const t = this.tracker.tick(d ? d.route : null);
+          const t = this.tracker.tick(
+            d ? d.route : null,
+            d && d.legs
+              ? [d.legs.from].concat(d.legs.legs.map((l) => l.to))
+              : null,
+          );
           this.live.set(t.live);
           // A copy when they changed, so that a change is one.
           const times = JSON.stringify(t.times);
@@ -476,9 +482,11 @@
     /**
      * What a poll asks: ROUTE_URL, with what the app's own cockpit set-up
      * does or did, see CockpitSetup.state, and what loading again did,
-     * see resync, at most SETUP_DONE_MAX characters, and the flights
-     * started, see flights, which SkyDemonConnect logs as they change,
-     * see routeserver.logEFB.
+     * see resync, at most SETUP_DONE_MAX characters, the flights started,
+     * see flights, and, in a flight, the pilot log's last change of the
+     * leg flown, see Tracker.note, and the GPS's waypoints, see
+     * Tracker.gps, which SkyDemonConnect logs as they change, see
+     * routeserver.logEFB.
      */
     routeUrl() {
       // Whole lines, up to SETUP_DONE_MAX characters, what loading again
@@ -502,7 +510,28 @@
       return (
         ROUTE_URL +
         (report ? "&setup=" + queryValue(report) : "") +
-        (this.flights > 0 ? "&flight=" + this.flights : "")
+        (this.flights > 0 ? "&flight=" + this.flights : "") +
+        this.trackerQuery()
+      );
+    }
+
+    /**
+     * What routeUrl tells of the pilot log in a flight, "" else: its last
+     * change of the leg flown, and the idents of the GPS's last and next
+     * waypoints, each at most GPS_IDENT_MAX characters, also without, so
+     * that the log tells whether the avionics give them.
+     */
+    trackerQuery() {
+      if (!this.tracking) {
+        return "";
+      }
+      const t = this.tracker;
+      return (
+        (t.note ? "&leg=" + queryValue(t.note.slice(0, LEG_NOTE_MAX)) : "") +
+        "&gpsPrev=" +
+        queryValue(t.gps.prev.slice(0, GPS_IDENT_MAX)) +
+        "&gpsNext=" +
+        queryValue(t.gps.next.slice(0, GPS_IDENT_MAX))
       );
     }
 

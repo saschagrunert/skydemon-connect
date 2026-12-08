@@ -3,6 +3,7 @@ package routeserver
 import (
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -18,6 +19,20 @@ const (
 	MaxFlight   = 100000
 )
 
+// LegParam is the EFB app's pilot log's last change of the leg flown,
+// e.g. "on the leg to OSMOX (passed LOMED at 08:02Z)", and GPSPrevParam
+// and GPSNextParam the idents of the sim's GPS's last and next
+// waypoints, as the app reads them, "" for none, for the log only: the
+// pilot log may follow them, and the log tells whether the avionics
+// give them. At most MaxLeg and MaxGPSIdent bytes are taken, on a line.
+const (
+	LegParam     = "leg"
+	GPSPrevParam = "gpsPrev"
+	GPSNextParam = "gpsNext"
+	MaxLeg       = 1024
+	MaxGPSIdent  = 64
+)
+
 // maxEFBPauses is how often the log says at most that the EFB app
 // stopped asking for the route, or asks again without that logged, see
 // efbQuietFor: once that it stopped is, so is that it asks again.
@@ -28,9 +43,10 @@ const maxEFBPauses = 40
 // it asks every few seconds, by a timer, also while its page isn't
 // shown; between flights it doesn't ask, and while it counts
 // SkyDemonConnect as down, after a few answers it took for failures,
-// only every 30 s. After efbAnewAfter without, its flight and what its
-// cockpit set-up does are logged again, even if the same: MSFS may have
-// restarted meanwhile, counting the flights from 1 again.
+// only every 30 s. After efbAnewAfter without, its flight, what its
+// cockpit set-up does, its pilot log's leg and the GPS's waypoints are
+// logged again, even if the same: MSFS may have restarted meanwhile,
+// counting the flights from 1 again.
 const (
 	efbQuietFor   = 30 * time.Second
 	efbCheckEvery = 5 * time.Second
@@ -39,8 +55,10 @@ const (
 
 // logEFB logs what the EFB app's request of query tells of it, each as it
 // changes, see logOnce.changed: the flight it is in, see efbFlight, what
-// its cockpit set-up does, see oneLine, again in another flight; and
-// that it asks again after efbQuietFor or longer, see checkEFB.
+// its cockpit set-up does, see oneLine, the leg its pilot log flies and
+// the GPS's waypoints it reads, see efbGPS, each again in another
+// flight; and that it asks again after efbQuietFor or longer, see
+// checkEFB.
 func (s *Server) logEFB(query url.Values) {
 	now := time.Now()
 
@@ -52,6 +70,8 @@ func (s *Server) logEFB(query url.Values) {
 	if gap >= efbAnewAfter {
 		s.once.changed(&s.once.efbFlight, "", now)
 		s.once.changed(&s.once.efbSetup, "", now)
+		s.once.changed(&s.once.efbLeg, "", now)
+		s.once.changed(&s.once.efbGPS, "", now)
 	}
 
 	flight := efbFlight(query.Get(FlightParam))
@@ -66,17 +86,68 @@ func (s *Server) logEFB(query url.Values) {
 
 	setup := setupDone(query.Get(SetupDoneParam))
 
-	key := setup
-	if setup != "" {
-		key = flight + "\n" + setup
-	}
-
-	logIt, until = s.once.changed(&s.once.efbSetup, key, now)
+	logIt, until = s.once.changed(&s.once.efbSetup, flightKey(flight, setup), now)
 	if logIt {
 		s.log.Printf("route: the EFB's cockpit set-up: %s", oneLine(setup))
 	}
 
 	s.logCapped("the EFB's cockpit set-up", until)
+
+	leg := lineOf(query.Get(LegParam), MaxLeg)
+
+	logIt, until = s.once.changed(&s.once.efbLeg, flightKey(flight, leg), now)
+	if logIt {
+		s.log.Printf("route: the EFB's pilot log: %s", leg)
+	}
+
+	s.logCapped("the EFB's pilot log", until)
+
+	gps := efbGPS(query)
+
+	logIt, until = s.once.changed(&s.once.efbGPS, flightKey(flight, gps), now)
+	if logIt {
+		s.log.Printf("route: the EFB reads the GPS's waypoints: %s", gps)
+	}
+
+	s.logCapped("the GPS's waypoints the EFB reads", until)
+}
+
+// flightKey is the key text is logged by in the EFB's flight, see
+// logOnce.changed: "" for none, so that the same text is logged again in
+// another flight.
+func flightKey(flight, text string) string {
+	if text == "" {
+		return ""
+	}
+
+	return flight + "\n" + text
+}
+
+// lineOf is a plugin's text of one line for the log, see cleanText, of
+// maxBytes at most, its line breaks spaces, trimmed.
+func lineOf(text string, maxBytes int) string {
+	return strings.TrimSpace(strings.ReplaceAll(cleanText(text, maxBytes), "\n", " "))
+}
+
+// efbGPS is what the EFB app's request of query tells of the sim's GPS's
+// waypoints, for the log, e.g. "from LOMED to OSMOX", each "none" where
+// it reads none: "" without GPSPrevParam and GPSNextParam, from an EFB
+// app that doesn't read them, or outside a flight.
+func efbGPS(query url.Values) string {
+	if !query.Has(GPSPrevParam) && !query.Has(GPSNextParam) {
+		return ""
+	}
+
+	ident := func(param string) string {
+		id := lineOf(query.Get(param), MaxGPSIdent)
+		if id == "" {
+			return "none"
+		}
+
+		return id
+	}
+
+	return "from " + ident(GPSPrevParam) + " to " + ident(GPSNextParam)
 }
 
 // logCapped logs that what changed, see logOnce.changed, isn't logged
