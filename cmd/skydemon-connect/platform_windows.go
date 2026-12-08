@@ -108,9 +108,9 @@ func runWith(c *config, env startEnv) int {
 	}, quit, wait)
 	if !ok {
 		switch {
-		case c.auto:
-			// Started by MSFS, so silently: a log of its own says why
-			// nothing happened.
+		case c.auto || c.logon:
+			// Started by MSFS, or by Windows at logon, so silently: a log
+			// of its own says why nothing happened.
 			logAlreadyRunning(exe, waited, asked)
 		case len(c.args) > 0:
 			env.show("SkyDemonConnect is already running; quit it to start it with " +
@@ -474,3 +474,14 @@ func openFile(path string) error { return win.Open(path) }
 
 // showFile shows a file in a window of Explorer, selected.
 func showFile(path string) error { return win.ShowInExplorer(path) }
+
+// newLogonStart is Start with Windows for exe, in the user's Run key.
+func newLogonStart(exe string, l *log.Logger) *logonStart {
+	return &logonStart{
+		read: win.LogonStart, set: win.SetLogonStart, remove: win.RemoveLogonStart,
+		exposed: func() string { return exposure(exe, systemAccess()) },
+		tidied:  func() string { return tidiedFolder(exe, tidiedDirs()) },
+		log:     l,
+		exe:     exe,
+	}
+}

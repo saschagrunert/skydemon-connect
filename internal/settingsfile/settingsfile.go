@@ -17,10 +17,11 @@ const (
 	// Header starts a settings file the app makes. It points to main's
 	// page on GitHub, which shows it formatted: the file outlives the
 	// updates, which a release's page wouldn't follow.
-	Header = "# SkyDemonConnect's settings. The tray menu's Settings change them;\r\n" +
-		"# you may edit them here too, which applies at the next start. One\r\n" +
-		"# option a line, as on the command line but without the dash, e.g.\r\n" +
-		"# udp=127.0.0.1,192.168.1.23 or no-traffic=true. See Settings at\r\n" +
+	Header = "# SkyDemonConnect's settings. The tray menu's settings window\r\n" +
+		"# changes them; you may edit them here too, which applies at the next\r\n" +
+		"# start. One option a line, as on the command line but without the\r\n" +
+		"# dash, e.g. udp=127.0.0.1,192.168.1.23 or no-traffic=true. See\r\n" +
+		"# Settings at\r\n" +
 		"# https://github.com/saschagrunert/skydemon-connect/blob/main/docs/reference.md#settings\r\n" +
 		"# or in docs\\reference.md in the zip.\r\n"
 )

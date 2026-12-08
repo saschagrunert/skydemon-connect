@@ -173,7 +173,7 @@ func TestAircraftMakerWithoutSimBrief(t *testing.T) {
 		calls      int
 		want       string
 	}{
-		{"no user", "", testAirframe("C172", "D-EXXX"), 0, "no SimBrief user set up (Settings →"},
+		{"no user", "", testAirframe("C172", "D-EXXX"), 0, "no SimBrief user set up (Settings…"},
 		{"bad user", "a b", testAirframe("C172", "D-EXXX"), 0, "couldn't read your SimBrief user: "},
 		{
 			"huge user file", strings.Repeat("x", maxAppFile+1), testAirframe("C172", "D-EXXX"), 0,

@@ -358,8 +358,7 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 	case errors.Is(err, errNoUserFile):
 		s.log.Printf("simbrief: no user in %s", userFile)
 
-		return "No SimBrief user set up: choose Settings → SimBrief user… in the " +
-			"tray menu.", true
+		return "No SimBrief user set up: type it in Settings… in the tray menu.", true
 	case errors.Is(err, errNoAppDir):
 		s.log.Printf("simbrief: no user: %v", err)
 
@@ -423,7 +422,7 @@ func fetchFailedText(err error) string {
 		return "SimBrief has no flight plan for your SimBrief user yet: generate one there first."
 	case errors.Is(err, simbrief.ErrUnknownUser):
 		return "SimBrief doesn't know your SimBrief user: check the username or pilot ID in " +
-			"Settings → SimBrief user… in the tray menu."
+			"Settings… in the tray menu."
 	case errors.Is(err, simbrief.ErrRefused):
 		return win.FullStop(err)
 	case errors.Is(err, simbrief.ErrUnreachable):

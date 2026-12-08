@@ -85,7 +85,10 @@ type config struct {
 	noRoute          bool
 	quiet, console   bool
 	auto             bool
-	version          bool
+	// logon is -logon: Windows started this copy at logon, see
+	// logonStart.
+	logon   bool
+	version bool
 	// finishUpdate is -finish-update, see finishUpdate.
 	finishUpdate bool
 }
@@ -240,6 +243,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 			strconv.Itoa(int(instanceWait/time.Second))+" s for another copy to end, or "+
 			strconv.Itoa(int(takeOverWait/time.Second))+" s after asking it to quit; "+
 			"errors logged rather than shown, while a log can be written; exit when MSFS closes")
+	fs.BoolVar(&c.logon, localFlag("logon"), false,
+		"used by Start with Windows; don't add it yourself. No welcome balloon")
 	fs.BoolVar(&c.version, localFlag("version"), false, "show the version and exit")
 	fs.BoolVar(&c.finishUpdate, localFlag("finish-update"), false,
 		"used by the update itself; don't add it yourself")
@@ -365,9 +370,9 @@ func docsURLOf(version, page, anchor string) string {
 	return docsRepo + "/blob/" + ref + "/" + page + "#" + anchor
 }
 
-// helpLast are the options -help lists last: -auto is MSFS's,
-// -finish-update the update's, -version tells only the version.
-func helpLast() []string { return []string{"auto", "finish-update", "version"} }
+// helpLast are the options -help lists last: -auto is MSFS's, -logon
+// Windows', -finish-update the update's, -version tells only the version.
+func helpLast() []string { return []string{"auto", "logon", "finish-update", "version"} }
 
 // help lists the options for -help, readable in a message box too: flag's
 // own layout aligns with tabs, which a dialog's font doesn't.

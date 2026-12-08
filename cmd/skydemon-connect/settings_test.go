@@ -2,18 +2,21 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
 
+	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -417,10 +420,11 @@ func TestLiveOutputsTraffic(t *testing.T) {
 }
 
 // testSettings are live settings in a folder of their own, of a copy
-// started with args, with what they applied.
+// started with args, with what they applied, and their window.
 type testSettings struct {
 	*liveSettings
 
+	window  *settingsWindow
 	udp     []string
 	traffic []bool
 	gdl90   []bool
@@ -432,6 +436,7 @@ func newTestSettings(t *testing.T, args ...string) *testSettings {
 
 	c := configure(flags(t, args...), t.TempDir())
 	live := &testSettings{liveSettings: newLiveSettings(&c, t.TempDir(), testutil.Log(t))}
+	live.window = &settingsWindow{s: live.liveSettings, msfs: nil, logon: nil, updates: nil}
 	live.useUDP = func(spec *targets.Spec) { live.udp = append(live.udp, spec.Describe()) }
 	live.useTraffic = func(on bool) { live.traffic = append(live.traffic, on) }
 	live.useGDL90 = func(on bool) { live.gdl90 = append(live.gdl90, on) }
@@ -445,45 +450,87 @@ func newTestSettings(t *testing.T, args ...string) *testSettings {
 	return live
 }
 
-// item is the setting of s's menu whose text starts with prefix.
-func item(t *testing.T, s *liveSettings, prefix string) tray.Setting {
+// field is the field labelled label of the window as it opens now.
+func (ts *testSettings) field(t *testing.T, label string) win.FormField {
 	t.Helper()
 
-	items := s.items()
-
-	i := slices.IndexFunc(items, func(it tray.Setting) bool {
-		return strings.HasPrefix(it.Text, prefix)
-	})
-	if i < 0 {
-		t.Fatalf("no item %q in %+v", prefix, items)
+	f := ts.window.window().Form.Field(label)
+	if f == nil {
+		t.Fatalf("no field %q", label)
 	}
 
-	return items[i]
+	return *f
 }
 
-// change changes the setting of the item prefix to text, and returns
-// what it tells.
-func change(t *testing.T, s *liveSettings, prefix, text string) string {
+// ok opens the window, changes it with edit, and takes it as OK would:
+// the Check of each text field changed, then the form's, whose error it
+// returns, else what applying it tells.
+func (ts *testSettings) ok(t *testing.T, edit func(f *win.Form)) (tray.Told, error) {
 	t.Helper()
 
-	got := item(t, s, prefix)
-	if got.Off != "" {
-		t.Fatalf("%s is off: %s", prefix, got.Off)
-	}
+	w := ts.window.window()
+	before := cloneForm(w.Form)
+	edit(w.Form)
 
-	if got.Ask != nil && got.Ask.Check != nil {
-		err := got.Ask.Check(text)
-		if err != nil {
-			t.Fatalf("%s: %q: %v", prefix, text, err)
+	for g := range w.Form.Groups {
+		for i, field := range w.Form.Groups[g].Fields {
+			was := before.Groups[g].Fields[i]
+			if field.Off != "" && (field.Text != was.Text || field.Checked != was.Checked ||
+				field.Chosen != was.Chosen) {
+				t.Fatalf("%s changed, greyed out: %s", field.Label, field.Off)
+			}
+
+			if field.Kind == win.FieldText && field.Check != nil && field.Text != was.Text {
+				err := field.Check(field.Text)
+				if err != nil {
+					return tray.Told{}, err
+				}
+			}
 		}
 	}
 
-	msg, err := got.Change(text)
-	if err != nil {
-		t.Fatalf("%s: %v", prefix, err)
+	if w.Form.Check != nil {
+		err := w.Form.Check(w.Form)
+		if err != nil {
+			return tray.Told{}, err
+		}
 	}
 
-	return msg
+	return w.Apply(w.Form), nil
+}
+
+// set is ok of the fields labelled as the keys set to the values: the
+// text of a text field, "true" or "false" for a checkbox, the index of a
+// choice; it fails the test on an error, and returns what it tells.
+func (ts *testSettings) set(t *testing.T, values map[string]string) string {
+	t.Helper()
+
+	told, err := ts.ok(t, func(f *win.Form) {
+		for label, value := range values {
+			field := f.Field(label)
+			if field == nil {
+				t.Fatalf("no field %q", label)
+			}
+
+			switch field.Kind {
+			case win.FieldText:
+				field.Text = value
+			case win.FieldCheck:
+				field.Checked = value == "true"
+			case win.FieldChoice:
+				field.Chosen, _ = strconv.Atoi(value)
+			}
+		}
+	})
+	if err != nil {
+		t.Fatalf("%v: %v", values, err)
+	}
+
+	if told.Text != "" && told.Title != tray.SettingsTitle {
+		t.Errorf("%v: told in a box: %q", values, told.Text)
+	}
+
+	return told.Text
 }
 
 func (ts *testSettings) file(t *testing.T, name string) string {
@@ -501,47 +548,55 @@ func (ts *testSettings) file(t *testing.T, name string) string {
 	return string(b)
 }
 
-// Send to a tablet, Send traffic and Send GDL90 apply at once, and are
-// saved.
+// later is what a change that applies from the next start tells.
+func later(what string) string { return laterStart + what + "." }
+
+// Tablet address, Send traffic and Send GDL90 apply at once, and are
+// saved; changes made together are saved in one go, and told in one
+// balloon.
 func TestSettingsLive(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t)
 
-	if it := item(t, s.liveSettings, "Send to a tablet"); it.Ask.Text != "" {
-		t.Errorf("tablet at first: %q", it.Ask.Text)
+	if got := s.field(t, labelTablet).Text; got != "" {
+		t.Errorf("tablet at first: %q", got)
 	}
 
-	if msg := change(t, s.liveSettings, "Send to a tablet", "192.168.1.23"); msg !=
-		"Sending to 192.168.1.23 and this PC." {
+	if msg := s.set(t, map[string]string{labelTablet: "192.168.1.23"}); msg !=
+		"Saved: sending to 192.168.1.23 and this PC." {
 		t.Errorf("tablet: %q", msg)
 	}
 
-	if it := item(t, s.liveSettings, "Send to a tablet"); it.Ask.Text != "192.168.1.23" {
-		t.Errorf("tablet then: %q", it.Ask.Text)
+	if got := s.field(t, labelTablet).Text; got != "192.168.1.23" {
+		t.Errorf("tablet then: %q", got)
 	}
 
-	change(t, s.liveSettings, "Send to a tablet", "")
+	s.set(t, map[string]string{labelTablet: ""})
 
 	if !strings.HasSuffix(s.file(t, settingsfile.Name), "\r\n") ||
 		strings.Contains(s.file(t, settingsfile.Name), "\nudp=") {
 		t.Errorf("file %q", s.file(t, settingsfile.Name))
 	}
 
-	if it := item(t, s.liveSettings, "Send traffic"); !it.Checked {
-		t.Error("traffic off at first")
+	if !s.field(t, labelTraffic).Checked || !s.field(t, labelGDL90).Checked {
+		t.Error("traffic or GDL90 off at first")
 	}
 
-	if msg := change(t, s.liveSettings, "Send traffic", ""); msg !=
-		"Not sending the aircraft around yours." {
-		t.Errorf("traffic: %q", msg)
+	if msg := s.set(t, map[string]string{labelTraffic: "false", labelGDL90: "false"}); msg !=
+		"Saved: traffic off, GDL90 off." {
+		t.Errorf("traffic and GDL90: %q", msg)
 	}
 
-	if it := item(t, s.liveSettings, "Send traffic"); it.Checked {
-		t.Error("traffic still on")
+	if s.field(t, labelTraffic).Checked || s.field(t, labelGDL90).Checked ||
+		!strings.Contains(s.file(t, settingsfile.Name), "no-gdl90=true") {
+		t.Errorf("still on, file %q", s.file(t, settingsfile.Name))
 	}
 
-	change(t, s.liveSettings, "Send traffic", "")
+	if msg := s.set(t, map[string]string{labelTraffic: "true", labelGDL90: "true"}); msg !=
+		"Saved: traffic on, GDL90 on." {
+		t.Errorf("on again: %q", msg)
+	}
 
 	want := []string{"udp 127.0.0.1:49002, 192.168.1.23:49002", "auto"}
 	if len(s.udp) != 2 || !strings.HasPrefix(s.udp[1], "auto") ||
@@ -549,31 +604,18 @@ func TestSettingsLive(t *testing.T) {
 		t.Errorf("udp %q, want like %q", s.udp, want)
 	}
 
-	if !slices.Equal(s.traffic, []bool{false, true}) {
-		t.Errorf("traffic %v", s.traffic)
+	if !slices.Equal(s.traffic, []bool{false, true}) ||
+		!slices.Equal(s.gdl90, []bool{false, true}) {
+		t.Errorf("traffic %v, GDL90 %v", s.traffic, s.gdl90)
 	}
 
-	if it := item(t, s.liveSettings, "Send GDL90"); !it.Checked {
-		t.Error("GDL90 off at first")
+	if got := s.file(t, settingsfile.Name); strings.Contains(got, "\nno-") {
+		t.Errorf("file %q", got)
 	}
 
-	if msg := change(t, s.liveSettings, "Send GDL90", ""); msg != "Not sending GDL90." {
-		t.Errorf("GDL90: %q", msg)
-	}
-
-	if it := item(t, s.liveSettings, "Send GDL90"); it.Checked ||
-		!strings.Contains(s.file(t, settingsfile.Name), "no-gdl90=true") {
-		t.Errorf("GDL90 still on, file %q", s.file(t, settingsfile.Name))
-	}
-
-	if msg := change(t, s.liveSettings, "Send GDL90", ""); msg !=
-		"Sending GDL90 on port 4000 too." {
-		t.Errorf("GDL90 on: %q", msg)
-	}
-
-	if !slices.Equal(s.gdl90, []bool{false, true}) ||
-		strings.Contains(s.file(t, settingsfile.Name), "no-gdl90") {
-		t.Errorf("GDL90 %v, file %q", s.gdl90, s.file(t, settingsfile.Name))
+	// Nothing changed: nothing is told.
+	if msg := s.set(t, nil); msg != "" {
+		t.Errorf("unchanged: %q", msg)
 	}
 }
 
@@ -584,8 +626,7 @@ func TestSettingsGDL90NextStart(t *testing.T) {
 	s := newTestSettings(t)
 	s.useGDL90 = nil
 
-	if msg := change(t, s.liveSettings, "Send GDL90", ""); msg !=
-		"Not sending GDL90. "+restartText {
+	if msg := s.set(t, map[string]string{labelGDL90: "false"}); msg != later("GDL90 off") {
 		t.Errorf("GDL90: %q", msg)
 	}
 
@@ -594,22 +635,22 @@ func TestSettingsGDL90NextStart(t *testing.T) {
 	}
 }
 
-// A file changed by hand applies from the next start: the menu shows it,
-// but nothing is applied.
+// A file changed by hand applies from the next start: the window shows
+// it, but nothing is applied.
 func TestSettingsByHand(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t)
 
-	err := writeAppFile(s.dir, settingsfile.Name, "no-traffic=true\nno-gdl90\nudp=192.168.1.9\n")
+	err := writeAppFile(s.dir, settingsfile.Name,
+		"no-traffic=true\nno-gdl90\nudp=192.168.1.9\ncom=COM11\nbaud=9600\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if item(t, s.liveSettings, "Send traffic").Checked ||
-		item(t, s.liveSettings, "Send GDL90").Checked ||
-		item(t, s.liveSettings, "Send to a tablet").Ask.Text != "192.168.1.9" {
-		t.Error("the menu doesn't show the file")
+	if s.field(t, labelTraffic).Checked || s.field(t, labelGDL90).Checked ||
+		s.field(t, labelTablet).Text != "192.168.1.9" {
+		t.Error("the window doesn't show the file")
 	}
 
 	if len(s.udp) != 0 || len(s.traffic) != 0 || len(s.gdl90) != 0 {
@@ -617,8 +658,8 @@ func TestSettingsByHand(t *testing.T) {
 	}
 }
 
-// With UDP off in the settings, the tablet's box says so, and an empty
-// field keeps it off.
+// With UDP off in the settings, the tablet's field says so, and empty
+// keeps it off.
 func TestSettingsUDPOff(t *testing.T) {
 	t.Parallel()
 
@@ -629,65 +670,85 @@ func TestSettingsUDPOff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	box := item(t, s.liveSettings, "Send to a tablet").Ask
-	if box.Text != "" || !strings.HasSuffix(box.Prompt, udpOffText) {
-		t.Errorf("box %+v", box)
+	if f := s.field(t, labelTablet); f.Text != "" || f.Cue != "empty: UDP stays off" {
+		t.Errorf("tablet %+v", f)
 	}
 
-	if msg := change(t, s.liveSettings, "Send to a tablet", ""); msg != "UDP stays off." {
-		t.Errorf("empty: %q", msg)
+	if msg := s.set(t, map[string]string{labelTraffic: "true"}); msg != "" {
+		t.Errorf("unchanged: %q", msg)
 	}
 
 	if got := s.file(t, settingsfile.Name); got != "com=COM11\nudp=\n" || len(s.udp) != 0 {
 		t.Errorf("file %q, udp %q", got, s.udp)
 	}
 
-	change(t, s.liveSettings, "Send to a tablet", "192.168.1.23")
+	s.set(t, map[string]string{labelTablet: "192.168.1.23"})
 
 	if values, _, _ := readSettings(s.dir); values["udp"] != "127.0.0.1,192.168.1.23" {
 		t.Errorf("values %v", values)
 	}
 }
 
-// Each box's prompt fits the room the box has for it, also with the
-// most it says.
-func TestSettingsPromptRoom(t *testing.T) {
+// The note at the top fits its room, also with the most it says.
+func TestSettingsNoteRoom(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t)
 	s.getenv = func(string) string { return "set" }
+	s.window.logon = &logonStart{
+		read: func(string) (string, bool, error) {
+			return `"D:\Old\SkyDemonConnect.exe"`, false, nil
+		},
+		set: nil, remove: nil, exposed: nil, tidied: nil, log: testutil.Log(t),
+		exe: `C:\New\SkyDemonConnect.exe`,
+	}
 
-	err := writeAppFile(s.dir, settingsfile.Name, "com=COM11\nudp=\n")
+	err := os.WriteFile(filepath.Join(s.dir, settingsfile.Name),
+		[]byte(strings.Repeat("#\r\n", maxSettingsFile)), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, it := range s.items() {
-		if it.Ask != nil && utf8.RuneCountInString(it.Ask.Prompt) > win.PromptRoom {
-			t.Errorf("%s: %d characters, room for %d: %q", it.Text,
-				utf8.RuneCountInString(it.Ask.Prompt), win.PromptRoom, it.Ask.Prompt)
+	note := s.window.window().Form.Note
+	for _, want := range []string{logonOtherNote, openAIPEnvNote, "over 64 KB"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("note %q without %q", note, want)
 		}
+	}
+
+	if most := note + " " + msfsOtherNote; utf8.RuneCountInString(most) > win.NoteRoom {
+		t.Errorf("%d characters, room for %d: %q", utf8.RuneCountInString(most), win.NoteRoom,
+			most)
 	}
 }
 
-// A change that applies after a restart tells so whole, also of a folder
-// too long for the balloon with it: the folder is cut short instead.
-func TestWhenTextFits(t *testing.T) {
+// What changed goes in a balloon, or whole in a box of information when
+// too long for one, so that what applies from the next start isn't cut
+// off; with errors, in an error box after them.
+func TestSettingsToldFits(t *testing.T) {
 	t.Parallel()
 
-	long := "SkyDemon's Routes folder: D:\\" + strings.Repeat("Ü", 200)
-
-	for _, live := range []bool{true, false} {
-		got := whenText(long, live)
-		if len(got) >= tray.MaxBalloon || !utf8.ValidString(got) ||
-			!strings.HasPrefix(got, "SkyDemon's Routes folder: D:\\ÜÜ") ||
-			live != strings.HasSuffix(got, "….") || !live && !strings.HasSuffix(got, restartText) {
-			t.Errorf("live %v: %d bytes: %q", live, len(got), got)
-		}
+	done := applied{now: []string{"traffic off"}, later: []string{"SkyDemon routes off"}}
+	if got := done.told(); got != (tray.Told{
+		Title: tray.SettingsTitle,
+		Text:  "Saved: traffic off. " + laterStart + "SkyDemon routes off.",
+	}) {
+		t.Errorf("short: %+v", got)
 	}
 
-	if got := whenText("Traffic on", true); got != "Traffic on." {
-		t.Errorf("short: %q", got)
+	long := `D:\` + strings.Repeat("Ü", 200)
+	done = applied{now: []string{"sending to " + long}, later: []string{"SkyDemon routes off"}}
+
+	got := done.told()
+	if got.Title != "" || !got.Info || !strings.Contains(got.Text, long) ||
+		!strings.HasSuffix(got.Text, laterStart+"SkyDemon routes off.") {
+		t.Errorf("long: %+v", got)
+	}
+
+	done.boxes = []string{"Couldn't save openaip-key.txt."}
+	if got := done.told(); got.Title != "" || got.Info || !strings.HasSuffix(got.Text,
+		"routes off.\n\nCouldn't save openaip-key.txt.") {
+		t.Errorf("box %+v", got)
 	}
 }
 
@@ -698,18 +759,19 @@ func TestSettingsNextStart(t *testing.T) {
 
 	s := newTestSettings(t)
 
-	if msg := change(t, s.liveSettings, "SkyDemon routes", ""); msg !=
-		"SkyDemon routes off. "+restartText {
+	if msg := s.set(t, map[string]string{labelRoutes: "false"}); msg !=
+		later("SkyDemon routes off") {
 		t.Errorf("routes off: %q", msg)
 	}
 
-	if msg := change(t, s.liveSettings, "SkyDemon routes", ""); msg != "SkyDemon routes on." {
+	if msg := s.set(t, map[string]string{labelRoutes: "true"}); msg !=
+		"Saved: SkyDemon routes on." {
 		t.Errorf("routes on: %q", msg)
 	}
 
 	dir := t.TempDir()
 
-	check := item(t, s.liveSettings, "SkyDemon's Routes folder").Ask.Check
+	check := s.field(t, labelFolder).Check
 
 	err := check("Routes")
 	if !errors.Is(err, errNotFull) {
@@ -721,13 +783,12 @@ func TestSettingsNextStart(t *testing.T) {
 		t.Error("a folder that isn't there was taken")
 	}
 
-	if msg := change(t, s.liveSettings, "SkyDemon's Routes folder", dir); msg !=
-		"SkyDemon's Routes folder: "+dir+". "+restartText {
+	if msg := s.set(t, map[string]string{labelFolder: dir}); msg != later("routes folder "+dir) {
 		t.Errorf("folder: %q", msg)
 	}
 
-	if it := item(t, s.liveSettings, "SkyDemon's Routes folder"); it.Ask.Text != dir {
-		t.Errorf("folder then: %q", it.Ask.Text)
+	if got := s.field(t, labelFolder).Text; got != dir {
+		t.Errorf("folder then: %q", got)
 	}
 
 	if len(s.udp) != 0 || len(s.traffic) != 0 {
@@ -735,21 +796,23 @@ func TestSettingsNextStart(t *testing.T) {
 	}
 
 	// In quotes, as Explorer's Copy as path gives it: taken without.
-	quoted := ` "` + dir + `" `
-
-	if msg := change(t, s.liveSettings, "SkyDemon's Routes folder", quoted); msg !=
-		"SkyDemon's Routes folder: "+dir+". "+restartText {
-		t.Errorf("quoted: %q", msg)
+	if msg := s.set(t, map[string]string{labelFolder: ` "` + dir + `" `}); msg != "" {
+		t.Errorf("quoted, the same: %q", msg)
 	}
 
 	if values, _, _ := readSettings(s.dir); values["routes"] != dir {
 		t.Errorf("quoted, saved: %q", values["routes"])
 	}
+
+	if msg := s.set(t, map[string]string{labelFolder: ""}); msg !=
+		"Saved: SkyDemon's own routes folder." {
+		t.Errorf("SkyDemon's own: %q", msg)
+	}
 }
 
 // A routes folder whose check doesn't answer in time, e.g. on a server
 // switched off, is taken, and said to be unchecked, rather than hold the
-// box and the tray; one that answers is checked.
+// window and the tray; one that answers is checked.
 func TestSettingsFolderUnchecked(t *testing.T) {
 	t.Parallel()
 
@@ -764,22 +827,13 @@ func TestSettingsFolderUnchecked(t *testing.T) {
 	// A full path on Windows too, as \\server\Routes is.
 	offline := filepath.Join(t.TempDir(), "Routes")
 
-	if msg := change(t, s.liveSettings, "SkyDemon's Routes folder", offline); msg !=
-		"SkyDemon's Routes folder, "+uncheckedText+": "+offline+". "+restartText {
+	if msg := s.set(t, map[string]string{labelFolder: offline}); msg !=
+		later("routes folder "+offline+" ("+uncheckedText+")") {
 		t.Errorf("unchecked: %q", msg)
 	}
 
 	if values, _, _ := readSettings(s.dir); values["routes"] != offline {
 		t.Errorf("saved %q", values["routes"])
-	}
-
-	// A folder too long for the balloon is cut short, not the note.
-	long := filepath.Join(t.TempDir(), strings.Repeat("Routes", 40))
-
-	if msg := change(t, s.liveSettings, "SkyDemon's Routes folder", long); !strings.HasPrefix(
-		msg, "SkyDemon's Routes folder, "+uncheckedText+": ") || !strings.HasSuffix(msg,
-		"…. "+restartText) {
-		t.Errorf("long, unchecked: %q", msg)
 	}
 
 	unchecked, err := checkFolder(
@@ -793,18 +847,21 @@ func TestSettingsFolderUnchecked(t *testing.T) {
 }
 
 // The SimBrief user and the openAIP key go to their own files, which are
-// removed when emptied; a key is never told in full.
+// removed when emptied; a key is hidden, and never told in full.
 func TestSettingsFiles(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t)
 
-	err := item(t, s.liveSettings, "SimBrief user").Ask.Check("not a user")
+	err := s.field(t, labelSimBrief).Check("not a user")
 	if err == nil {
 		t.Error("a wrong user was taken")
 	}
 
-	change(t, s.liveSettings, "SimBrief user", "pilot_1")
+	if msg := s.set(t, map[string]string{labelSimBrief: "pilot_1"}); msg !=
+		"Saved: SimBrief user pilot_1." {
+		t.Errorf("user: %q", msg)
+	}
 
 	if got := s.file(t, simbriefUserFile); got != "pilot_1\r\n" {
 		t.Errorf("user file %q", got)
@@ -817,14 +874,13 @@ func TestSettingsFiles(t *testing.T) {
 
 	const key = "0123456789abcdef4f2a"
 
-	err = item(t, s.liveSettings, "openAIP key").Ask.Check("two words")
+	err = s.field(t, labelOpenAIP).Check("two words")
 	if !errors.Is(err, errBadKey) {
 		t.Errorf("a wrong key: %v", err)
 	}
 
-	msg := change(t, s.liveSettings, "openAIP key", key)
-	if strings.Contains(msg, key[:keyHidden]) || !strings.Contains(msg, "ending in 4f2a") ||
-		!strings.Contains(msg, restartText) || strings.Contains(msg, "…") {
+	if msg := s.set(t, map[string]string{labelOpenAIP: key}); strings.Contains(msg,
+		key[:keyHidden]) || msg != later("openAIP key ending in 4f2a") {
 		t.Errorf("key told as %q", msg)
 	}
 
@@ -832,28 +888,24 @@ func TestSettingsFiles(t *testing.T) {
 	changes := 0
 	s.keyChanged = func() { changes++ }
 
-	msg = change(t, s.liveSettings, "openAIP key", key)
-	if changes != 1 || strings.Contains(msg, restartText) || strings.Contains(msg, "…") ||
-		!strings.Contains(msg, "from the next route on") {
+	if msg := s.set(t, map[string]string{labelOpenAIP: key + "0"}); changes != 1 ||
+		msg != "Saved: openAIP key ending in f2a0." {
 		t.Errorf("live: %d changes, told %q", changes, msg)
 	}
 
-	box := item(t, s.liveSettings, "openAIP key").Ask
-	if !box.Secret || box.Text != key {
-		t.Errorf("key box %+v", box)
+	if f := s.field(t, labelOpenAIP); !f.Secret || f.Text != key+"0" {
+		t.Errorf("key field %+v", f)
 	}
 
 	got, from, err := openAIPKey(s.dir, func(string) string { return "" })
-	if got != key || err != nil {
+	if got != key+"0" || err != nil {
 		t.Errorf("key %q from %s: %v", got, from, err)
 	}
 
-	if msg := change(t, s.liveSettings, "openAIP key", ""); changes != 2 ||
-		msg != "openAIP key removed." {
+	if msg := s.set(t, map[string]string{labelOpenAIP: "", labelSimBrief: ""}); changes != 2 ||
+		msg != "Saved: SimBrief user removed, openAIP key removed." {
 		t.Errorf("removed: %d changes, told %q", changes, msg)
 	}
-
-	change(t, s.liveSettings, "SimBrief user", "")
 
 	if s.file(t, openAIPKeyFile) != "" || s.file(t, simbriefUserFile) != "" {
 		t.Error("files not removed")
@@ -863,17 +915,22 @@ func TestSettingsFiles(t *testing.T) {
 		t.Error("the key is in the settings")
 	}
 
-	change(t, s.liveSettings, "Open settings file", "")
+	w := s.window.window().Form
+	if w.Button != openFileText {
+		t.Fatalf("button %q", w.Button)
+	}
 
-	if !slices.Equal(s.opened, []string{filepath.Join(s.dir, settingsfile.Name)}) ||
+	err = w.Click()
+	if err != nil || !slices.Equal(s.opened, []string{filepath.Join(s.dir, settingsfile.Name)}) ||
 		s.file(t, settingsfile.Name) != settingsfile.Header {
-		t.Errorf("opened %q: %q", s.opened, s.file(t, settingsfile.Name))
+		t.Errorf("opened %q, %v: %q", s.opened, err, s.file(t, settingsfile.Name))
 	}
 }
 
-// A settings file of up to 64 KB is read; a larger one isn't, which Open
-// settings file tells, and still opens, to be made shorter. Why it isn't
-// read is logged once, not each time the menu opens.
+// A settings file of up to 64 KB is read; a larger one isn't, which the
+// window's note tells, and Open settings file still opens, to be made
+// shorter. Why it isn't read is logged once, not each time the window
+// opens.
 func TestSettingsFileTooLarge(t *testing.T) {
 	t.Parallel()
 
@@ -889,8 +946,8 @@ func TestSettingsFileTooLarge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if it := item(t, s.liveSettings, "Send to a tablet"); it.Ask.Text != "192.168.1.23" {
-		t.Errorf("8 KB: tablet %q", it.Ask.Text)
+	if got := s.field(t, labelTablet).Text; got != "192.168.1.23" {
+		t.Errorf("8 KB: tablet %q", got)
 	}
 
 	err = os.WriteFile(path, []byte(long+strings.Repeat("#\r\n", maxSettingsFile)), 0o600)
@@ -899,9 +956,8 @@ func TestSettingsFileTooLarge(t *testing.T) {
 	}
 
 	for range 3 {
-		if it := item(t, s.liveSettings, "Open settings file"); it.Text !=
-			"Open settings file (not used: over 64 KB)" {
-			t.Errorf("too large: %q", it.Text)
+		if note := s.window.window().Form.Note; note != fmt.Sprintf(tooBigNote, maxSettingsKB) {
+			t.Errorf("too large: %q", note)
 		}
 	}
 
@@ -909,10 +965,9 @@ func TestSettingsFileTooLarge(t *testing.T) {
 		t.Errorf("logged %d times: %q", n, logs)
 	}
 
-	change(t, s.liveSettings, "Open settings file", "")
-
-	if !slices.Equal(s.opened, []string{path}) {
-		t.Errorf("opened %q", s.opened)
+	err = s.window.window().Form.Click()
+	if err != nil || !slices.Equal(s.opened, []string{path}) {
+		t.Errorf("opened %q, %v", s.opened, err)
 	}
 
 	err = os.WriteFile(path, []byte("udp=192.168.1.23\r\n"), 0o600)
@@ -920,14 +975,14 @@ func TestSettingsFileTooLarge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if it := item(t, s.liveSettings, "Open settings file"); it.Text != "Open settings file" {
-		t.Errorf("shortened: %q", it.Text)
+	if note := s.window.window().Form.Note; note != "" {
+		t.Errorf("shortened: %q", note)
 	}
 }
 
-// An option given at the start greys its item out, as do -test-traffic
+// An option given at the start greys its field out, as do -test-traffic
 // and UDP off the traffic's, and UDP off GDL90's; without a folder, all
-// are.
+// are, and nothing opens the file.
 func TestSettingsOff(t *testing.T) {
 	t.Parallel()
 
@@ -935,32 +990,34 @@ func TestSettingsOff(t *testing.T) {
 	routes := t.TempDir()
 
 	for _, tc := range []struct {
-		args       []string
-		prefix, of string
+		args      []string
+		label, of string
 	}{
-		{[]string{"-udp", "192.168.1.23"}, "Send to a tablet", "-udp given at start"},
-		{[]string{"-no-traffic"}, "Send traffic", "-no-traffic given at start"},
-		{[]string{"-test-traffic"}, "Send traffic", "-test-traffic given at start"},
-		{[]string{"-udp=", "-com", "COM1"}, "Send traffic", "UDP is off"},
-		{[]string{"-no-gdl90"}, "Send GDL90", "-no-gdl90 given at start"},
-		{[]string{"-udp=", "-com", "COM1"}, "Send GDL90", "UDP is off"},
-		{[]string{"-test-traffic"}, "Send GDL90", ""},
-		{[]string{"-no-route"}, "SkyDemon routes", "-no-route given at start"},
-		{[]string{"-routes", routes}, "SkyDemon's Routes folder", "-routes given at start"},
-		{nil, "Send to a tablet", ""},
-		{[]string{"-auto", "-udp", "192.168.1.23"}, "Send to a tablet", fromEntryText},
+		{[]string{"-udp", "192.168.1.23"}, labelTablet, "-udp given at start"},
+		{[]string{"-no-traffic"}, labelTraffic, "-no-traffic given at start"},
+		{[]string{"-test-traffic"}, labelTraffic, "-test-traffic given at start"},
+		{[]string{"-udp=", "-com", "COM1"}, labelTraffic, "UDP is off"},
+		{[]string{"-no-gdl90"}, labelGDL90, "-no-gdl90 given at start"},
+		{[]string{"-udp=", "-com", "COM1"}, labelGDL90, "UDP is off"},
+		{[]string{"-test-traffic"}, labelGDL90, ""},
+		{[]string{"-no-route"}, labelRoutes, "-no-route given at start"},
+		{[]string{"-routes", routes}, labelFolder, "-routes given at start"},
+		{nil, labelTablet, ""},
+		{nil, labelMSFS, noExeText},
+		{nil, labelWindows, noExeText},
+		{[]string{"-auto", "-udp", "192.168.1.23"}, labelTablet, fromEntryText},
 	} {
 		s := newTestSettings(t, tc.args...)
-		if got := item(t, s.liveSettings, tc.prefix).Off; got != tc.of {
-			t.Errorf("%q: %s off %q, want %q", tc.args, tc.prefix, got, tc.of)
+		if got := s.field(t, tc.label).Off; got != tc.of {
+			t.Errorf("%q: %s off %q, want %q", tc.args, tc.label, got, tc.of)
 		}
 	}
 
-	// Once a click on Start with MSFS moved the entry's options into the
-	// settings, and replaced the entry, the item says so, rather than to
-	// click again, which would remove the entry; until they are gone from
-	// the settings. Saved, but with the entry not replaced, e.g. as
-	// exe.xml couldn't be changed, it still says to click.
+	// Once Start with MSFS moved the entry's options into the settings,
+	// and replaced the entry, the field says so, rather than to tick it
+	// again, which would remove the entry; until they are gone from the
+	// settings. Saved, but with the entry not replaced, e.g. as exe.xml
+	// couldn't be changed, it still says to tick it.
 	moved := newTestSettings(t, "-auto", "-udp", "192.168.1.23")
 
 	_, err := moved.saveOptions(nil)
@@ -968,20 +1025,20 @@ func TestSettingsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := item(t, moved.liveSettings, "Send to a tablet").Off; got != fromEntryText {
+	if got := moved.field(t, labelTablet).Off; got != fromEntryText {
 		t.Errorf("saved, entry not replaced: %q, want %q", got, fromEntryText)
 	}
 
 	moved.optionsMoved(true)
 
-	if got := item(t, moved.liveSettings, "Send to a tablet").Off; got != movedText {
+	if got := moved.field(t, labelTablet).Off; got != movedText {
 		t.Errorf("moved: %q, want %q", got, movedText)
 	}
 
 	// Unticked again: the entry is gone, and with it what moved.
 	moved.optionsMoved(false)
 
-	if got := item(t, moved.liveSettings, "Send to a tablet").Off; got != fromEntryText {
+	if got := moved.field(t, labelTablet).Off; got != fromEntryText {
 		t.Errorf("moved, then removed: %q, want %q", got, fromEntryText)
 	}
 
@@ -992,15 +1049,304 @@ func TestSettingsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := item(t, moved.liveSettings, "Send to a tablet").Off; got != fromEntryText {
+	if got := moved.field(t, labelTablet).Off; got != fromEntryText {
 		t.Errorf("moved, then gone: %q, want %q", got, fromEntryText)
 	}
 
-	none := newLiveSettings(flags(t), "", testutil.Log(t))
-	for _, it := range none.items() {
-		if it.Off != noFolderText {
-			t.Errorf("without a folder: %+v", it)
+	none := &settingsWindow{s: newLiveSettings(flags(t), "", testutil.Log(t))}
+	none.s.getenv = func(string) string { return "" }
+
+	f := none.window().Form
+	for _, g := range f.Groups[1:] {
+		for _, field := range g.Fields {
+			if field.Off != noFolderText {
+				t.Errorf("without a folder: %+v", field)
+			}
 		}
+	}
+
+	if f.Button != "" || f.Click != nil {
+		t.Errorf("without a folder: button %q", f.Button)
+	}
+}
+
+var errTestLogon = errors.New("access denied")
+
+// fakeLogon is the user's Run key of a test: the command of logonName,
+// and whether Task Manager turned it off.
+type fakeLogon struct {
+	err     error
+	command string
+	off     bool
+}
+
+func (k *fakeLogon) start(t *testing.T, exe string) *logonStart {
+	t.Helper()
+
+	return &logonStart{
+		read: func(name string) (string, bool, error) {
+			if name != logonName {
+				t.Errorf("read %q", name)
+			}
+
+			return k.command, k.off, k.err
+		},
+		set: func(_, command string) error {
+			k.command, k.off = command, false
+
+			return k.err
+		},
+		remove: func(string) error {
+			k.command, k.off = "", false
+
+			return k.err
+		},
+		exposed: nil, tidied: nil, log: testutil.Log(t), exe: exe,
+	}
+}
+
+// Start with Windows is ticked for this copy's entry, with -logon, and
+// unticked otherwise: for another copy's, or one Task Manager turned off,
+// which the note tells, and ticking replaces or turns on. Others who may
+// change the exe are warned of in a box.
+func TestSettingsStartWithWindows(t *testing.T) {
+	t.Parallel()
+
+	const exe = `C:\Users\Tom & Jerry\SkyDemonConnect\SkyDemonConnect.exe`
+
+	s := newTestSettings(t)
+	key := &fakeLogon{}
+	s.window.logon = key.start(t, exe)
+
+	if f := s.field(t, labelWindows); f.Checked || f.Off != "" {
+		t.Errorf("at first %+v", f)
+	}
+
+	if msg := s.set(t, map[string]string{labelWindows: "true"}); msg !=
+		"Saved: starts with Windows." || key.command != `"`+exe+`" -logon` {
+		t.Errorf("ticked: %q, command %q", msg, key.command)
+	}
+
+	if !s.field(t, labelWindows).Checked || s.window.window().Form.Note != "" {
+		t.Error("not ticked")
+	}
+
+	for _, tc := range []struct {
+		command string
+		off     bool
+		note    string
+	}{
+		{`"D:\Old\SkyDemonConnect.exe" -logon`, false, logonOtherNote},
+		{`D:\Old\SkyDemonConnect.exe`, false, logonOtherNote},
+		{`"` + strings.ToUpper(exe) + `" -logon`, true, logonOffNote},
+	} {
+		key.command, key.off = tc.command, tc.off
+
+		if w := s.window.window().Form; w.Field(labelWindows).Checked || w.Note != tc.note {
+			t.Errorf("%q, off %v: ticked, note %q", tc.command, tc.off, w.Note)
+		}
+
+		s.set(t, map[string]string{labelWindows: "true"})
+
+		if key.command != `"`+exe+`" -logon` || key.off {
+			t.Errorf("%q: then %q, off %v", tc.command, key.command, key.off)
+		}
+	}
+
+	if msg := s.set(t, map[string]string{labelWindows: "false"}); msg !=
+		"Saved: no longer starts with Windows." || key.command != "" {
+		t.Errorf("unticked: %q, command %q", msg, key.command)
+	}
+
+	s.window.logon.exposed = func() string { return `BUILTIN\Users` }
+
+	told, err := s.ok(t, func(f *win.Form) { f.Field(labelWindows).Checked = true })
+	if err != nil || told.Title != "" || !strings.HasSuffix(told.Text,
+		logonExposedText+`BUILTIN\Users`) {
+		t.Errorf("exposed: %+v, %v", told, err)
+	}
+
+	key.err = errTestLogon
+
+	if s.window.logon.state() != logonOther {
+		t.Error("an entry that can't be read isn't another's")
+	}
+
+	told, _ = s.ok(t, func(f *win.Form) { f.Field(labelWindows).Checked = true })
+	if told.Title != "" || !strings.Contains(told.Text, "Couldn't change the programs Windows "+
+		"starts") {
+		t.Errorf("failed: %+v", told)
+	}
+}
+
+// Start with MSFS is ticked for this copy's entry, greyed out without an
+// MSFS, and set up differently noted at the top; changed alone, it tells
+// what it always told, and with others, after them.
+func TestSettingsStartWithMSFS(t *testing.T) {
+	t.Parallel()
+
+	const exe = `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+
+	s := newTestSettings(t)
+	installs := exexml.Installs{}
+	s.window.msfs = &msfsStart{
+		exe: exe, installs: func() exexml.Installs { return installs }, saved: nil,
+		save: nil, moved: nil, exposed: nil, tidied: nil, log: testutil.Log(t),
+	}
+
+	if f := s.field(t, labelMSFS); f.Off != msfsNotFoundText {
+		t.Errorf("no MSFS: %+v", f)
+	}
+
+	installs = exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
+
+	if f := s.field(t, labelMSFS); f.Off != "" || f.Checked {
+		t.Errorf("MSFS: %+v", f)
+	}
+
+	told, err := s.ok(t, func(f *win.Form) { f.Field(labelMSFS).Checked = true })
+	if err != nil || told.Title != addedTitle || installs.State(exe, nil) != exexml.Ours {
+		t.Errorf("ticked: %+v, %v", told, err)
+	}
+
+	if !s.field(t, labelMSFS).Checked {
+		t.Error("not ticked")
+	}
+
+	if msg := s.set(t, map[string]string{labelMSFS: "false", labelTraffic: "false"}); msg !=
+		"Saved: traffic off. "+removedTitle+". "+removedText {
+		t.Errorf("with traffic: %q", msg)
+	}
+
+	// Changed meanwhile, e.g. removed by another copy's window: as
+	// unticked now, unticking does nothing, rather than add the entry.
+	_, err = installs.Set(true, exe, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := s.window.window()
+	if !w.Form.Field(labelMSFS).Checked {
+		t.Fatal("not ticked")
+	}
+
+	_, err = installs.Set(false, exe, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w.Form.Field(labelMSFS).Checked = false
+
+	if told := w.Apply(w.Form); told.Text != "" || installs.State(exe, nil) != exexml.Absent {
+		t.Errorf("unticked, already so: %+v, %v", told, installs.State(exe, nil))
+	}
+
+	_, err = installs.Set(true, `D:\Old\SkyDemonConnect.exe`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if w := s.window.window().Form; w.Field(labelMSFS).Checked || w.Note != msfsOtherNote {
+		t.Errorf("another copy's: ticked, note %q", w.Note)
+	}
+}
+
+// testMSFS is Start with MSFS of s for exe, with an exe.xml of its own,
+// which saves options into s's settings.
+func testMSFS(t *testing.T, s *testSettings, exe string) exexml.Installs {
+	t.Helper()
+
+	installs := exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
+	s.window.msfs = &msfsStart{
+		exe: exe, installs: func() exexml.Installs { return installs },
+		saved: s.optionsSaved, save: s.saveOptions, moved: s.optionsMoved,
+		exposed: nil, tidied: nil, log: testutil.Log(t),
+	}
+
+	return installs
+}
+
+// Ticked with other changes, Start with MSFS goes first: an option it
+// moves from an old entry doesn't undo one the window removes. What it
+// tells comes after what else changed, in a box when too long for a
+// balloon, with all the options it moved.
+func TestSettingsMSFSFirst(t *testing.T) {
+	t.Parallel()
+
+	const exe = `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+
+	s := newTestSettings(t)
+	installs := testMSFS(t, s, exe)
+
+	err := writeAppFile(s.dir, settingsfile.Name, "no-traffic=true\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = installs.Set(true, `D:\Old\SkyDemonConnect.exe`,
+		[]string{"-auto", "-no-traffic", "-name=Old Sim"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	told, err := s.ok(t, func(f *win.Form) {
+		f.Field(labelMSFS).Checked = true
+		f.Field(labelTraffic).Checked = true
+	})
+	if err != nil || installs.State(exe, nil) != exexml.Ours {
+		t.Fatalf("ticked: %+v, %v", told, err)
+	}
+
+	values, _, err := readSettings(s.dir)
+	if err != nil || values["name"] != "Old Sim" {
+		t.Errorf("values %v, %v", values, err)
+	}
+
+	if _, ok := values["no-traffic"]; ok {
+		t.Errorf("no-traffic undone: %v", values)
+	}
+
+	if !strings.HasPrefix(told.Text, "Saved: traffic on. "+addedTitle+". ") ||
+		!strings.Contains(told.Text, "name=Old Sim") {
+		t.Errorf("told %+v", told)
+	}
+
+	// Long, it goes in a box, whole.
+	done := applied{
+		now:  []string{"traffic on"},
+		msfs: tray.Told{Title: addedTitle, Text: strings.Repeat(" name=Old Sim", 30)},
+	}
+	if got := done.told(); got.Title != "" || !got.Info ||
+		!strings.HasSuffix(got.Text, "name=Old Sim") || len(got.Text) < 300 {
+		t.Errorf("long: %+v", got)
+	}
+}
+
+// A change that fails keeps none of the others from being made, and the
+// box says what failed after what changed.
+func TestSettingsFailedChange(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+	key := &fakeLogon{}
+	s.window.logon = key.start(t, `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`)
+
+	// Too large: the settings file can't be saved.
+	err := os.WriteFile(filepath.Join(s.dir, settingsfile.Name),
+		[]byte(strings.Repeat("#\r\n", maxSettingsFile)), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	told, err := s.ok(t, func(f *win.Form) {
+		f.Field(labelTraffic).Checked = false
+		f.Field(labelSimBrief).Text = "pilot_1"
+		f.Field(labelWindows).Checked = true
+	})
+	if err != nil || told.Title != "" || key.command == "" ||
+		s.file(t, simbriefUserFile) != "pilot_1\r\n" || len(s.traffic) != 0 ||
+		!strings.HasPrefix(told.Text, "Saved: SimBrief user pilot_1, starts with Windows.\n\n") {
+		t.Errorf("told %+v, %v, command %q, traffic %v", told, err, key.command, s.traffic)
 	}
 }
 
@@ -1016,7 +1362,7 @@ func TestSaveOptions(t *testing.T) {
 		t.Error("saved at first")
 	}
 
-	change(t, s.liveSettings, "SkyDemon routes", "")
+	s.set(t, map[string]string{labelRoutes: "false"})
 
 	got, err := s.saveOptions([]string{
 		"-auto -udp=127.0.0.1,192.168.1.23 -name=Old -no-route=false -console",
@@ -1081,8 +1427,8 @@ func TestSaveOptionsUnreadable(t *testing.T) {
 	}
 }
 
-// The settings file is read at the start, and Send to a tablet in the
-// running app's menu sends there at once.
+// The settings file is read at the start, and Tablet address in the
+// running app's settings window sends there at once.
 func TestStartFeedSettings(t *testing.T) {
 	t.Parallel()
 
@@ -1121,9 +1467,10 @@ func TestStartFeedSettings(t *testing.T) {
 		t.Fatal("nothing sent to the settings' target")
 	}
 
-	change(t, r.settings, "Send to a tablet", second.LocalAddr().String())
+	ts := &testSettings{liveSettings: r.settings, window: &settingsWindow{s: r.settings}}
+	ts.set(t, map[string]string{labelTablet: second.LocalAddr().String()})
 
 	if !received(second) {
-		t.Error("nothing sent to the tablet set in the menu")
+		t.Error("nothing sent to the tablet set in the window")
 	}
 }

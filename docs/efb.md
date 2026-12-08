@@ -410,7 +410,7 @@ markings.
 </details>
 
 The equipment comes from SimBrief, if at all. With a SimBrief user set
-up in **Settings → SimBrief user…**, see
+up in **Settings…** in the tray menu, see
 [Importing from SimBrief](simbrief.md#importing-from-simbrief), each tap
 asks SimBrief for your latest plan as the import does: the username or
 pilot ID goes to SimBrief, nothing else, and the log never names it.

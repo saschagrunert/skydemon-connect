@@ -97,8 +97,10 @@ Which simulators, SkyDemon devices and aircraft work: see
    rate, the altitude, ground speed and track, e.g.
    `30 fps · 2500 ft · 100 kt · trk 090`. Without MSFS, try the
    [demo](docs/reference.md#demo).
-8. To have MSFS start and stop it, tick **Start with MSFS** in the tray
-   menu.
+8. To have MSFS start and stop it, choose **Settings…** in the tray menu
+   and tick **Start with MSFS**. To have it run from logon on instead,
+   tick **Start with Windows**, see
+   [Start with Windows](docs/reference.md#start-with-windows).
 
 The newest commit on `main` is also published once it passed CI, as an
 `unstable-…` pre-release, which the
@@ -207,8 +209,8 @@ A tablet or phone on the same Wi-Fi as the PC gets the positions without
 any setup.
 
 If it gets nothing, e.g. because your router doesn't pass broadcasts to
-Wi-Fi, send to the tablet directly: in the tray menu, choose **Settings →
-Send to a tablet…** and type the tablet's IP address, e.g.
+Wi-Fi, send to the tablet directly: in the tray menu, choose
+**Settings…** and type the tablet's IP address in **Tablet address**, e.g.
 `192.168.1.23`, which its Wi-Fi settings show. SkyDemonConnect then sends
 to it and to this PC at once, also when MSFS starts it. How this works
 and what to avoid: see
@@ -255,8 +257,8 @@ The most common first:
   Elsewhere, only a route saved during the flight is offered, after
   asking; one [saved before the flight](docs/routes.md#saved-before-the-flight)
   needs saving again. **Open log**'s `route:` lines say where routes go
-  and what happened to the plugin; **Settings → SkyDemon routes** turns
-  routes off. See
+  and what happened to the plugin; **SkyDemon routes** in **Settings…**
+  turns routes off. See
   [The G1000](docs/avionics.md#the-g1000),
   [the G3000](docs/avionics.md#the-g3000) and
   [the G3X Touch](docs/avionics.md#the-g3x-touch), which with a GNS or GTN
@@ -274,13 +276,14 @@ The most common first:
   says what the main ones mean.
 - **The route's points are `VRP01`, `WPT01` and the like:** they get
   names with an [openAIP key](docs/names.md#names-from-openaip) of your
-  own, in **Settings → openAIP key…**, which applies at once. Without
+  own, in **Settings…**, which applies at once. Without
   one, only the sim's waypoints, VORs and NDBs, towns and your own user
   waypoints have names. With a key, a balloon says if openAIP refuses
-  it: check it in **Settings → openAIP key…**, and see **Open log**.
+  it: check it in **Settings…**, and see **Open log**.
 - **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
   administrator, a copy you start yourself can't reach it, and the icon
-  turns red and says so. Tick **Start with MSFS** and restart MSFS: the
+  turns red and says so. Tick **Start with MSFS** in **Settings…** and
+  restart MSFS: the
   copy MSFS starts replaces yours.
 - **The icon is red, with a cross:** hover over it for the problem, or see
   **Open log** and [More troubleshooting](docs/reference.md#more-troubleshooting).
@@ -353,8 +356,8 @@ all get the position and the traffic.
 Routes are different: the avionics, VATSIM, SimBrief and MSFS's World Map
 get the route last saved in SkyDemon **on this PC**. SkyDemonConnect reads
 it from `SkyDemon\Routes` in your Documents folder, also when OneDrive
-keeps that folder; **Settings → SkyDemon's Routes folder…** in the tray
-menu names another one. A route planned on a tablet works once you open
+keeps that folder; **Routes folder** in the tray's **Settings…** names
+another one. A route planned on a tablet works once you open
 and save it in SkyDemon on the PC.
 
 ### Which aircraft get the route?

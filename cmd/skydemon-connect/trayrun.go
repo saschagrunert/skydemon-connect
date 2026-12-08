@@ -295,12 +295,12 @@ func trayOptions(
 	exe, logPath string,
 	l *log.Logger,
 ) *tray.Options {
-	var (
-		msfsState  func() tray.MSFSStart
-		toggleMSFS func() tray.Toggled
-	)
+	window := &settingsWindow{s: r.settings, msfs: nil, logon: nil, updates: updates}
 
-	// Without the exe's own path, there is nothing to write to exe.xml.
+	var msfsStarts func() bool
+
+	// Without the exe's own path, there is nothing to write to exe.xml,
+	// nor to the Run key.
 	if filepath.IsAbs(exe) {
 		start := &msfsStart{
 			exe:      exe,
@@ -312,15 +312,16 @@ func trayOptions(
 			tidied:   func() string { return tidiedFolder(exe, tidiedDirs()) },
 			log:      l,
 		}
-		msfsState, toggleMSFS = start.state, start.toggle
+		window.msfs = start
+		window.logon = newLogonStart(exe, l)
+		msfsStarts = func() bool { return start.state().state == exexml.Ours }
 	}
 
 	return &tray.Options{
 		Feed:         r.feed,
 		Quit:         r.quit,
-		MSFSStart:    msfsState,
-		ToggleMSFS:   toggleMSFS,
-		Settings:     r.settings.items,
+		MSFSStarts:   msfsStarts,
+		Settings:     window.window,
 		Destinations: r.destinations,
 		RouteStatus:  r.routeStatus,
 		VATSIM:       r.vatsim,
@@ -337,10 +338,10 @@ func trayOptions(
 		Version: version,
 		LogPath: logPath,
 		Log:     l,
-		Auto:    c.auto,
+		Auto:    c.auto || c.logon,
 
 		PluginInstalled: r.pluginInstalled,
-		Updates:         updates.items,
+		CheckUpdates:    updates.checkUpdates,
 		Greeting:        updates.balloon,
 		// In their order: warnings before a file saved, which the pilot
 		// asked for, before what the updates and the routes tell.

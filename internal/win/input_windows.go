@@ -51,8 +51,9 @@ type Input struct {
 // Input, whose messages the box's own loop serves meanwhile. Make one per
 // process and keep it: Windows allows a limited number of callbacks.
 type Dialogs struct {
-	// open is the box open, nil without.
+	// open is the input box open, form the settings window, nil without.
 	open *inputBox
+	form *formBox
 	proc uintptr
 }
 
@@ -80,35 +81,44 @@ func (d *Dialogs) Input(owner uintptr, in *Input) (string, bool, error) {
 }
 
 func (d *Dialogs) input(owner uintptr, box *inputBox) (string, bool, error) {
-	if d.open != nil {
+	if d.open != nil || d.form != nil {
 		return "", false, fmt.Errorf("%w: another box is open", errDialog)
 	}
-
-	// The template must be 32-bit aligned: copied into uint32s.
-	const size = int(unsafe.Sizeof(uint32(0)))
-
-	b := inputTemplate(box.in.Title, box.in.Prompt, box.in.Secret)
-	words := make([]uint32, (len(b)+size-1)/size)
-	copy(unsafe.Slice((*byte)(unsafe.Pointer(&words[0])), len(words)*size), b)
-
-	inst, _, _ := procGetModuleHandleW.Call(0)
 
 	d.open = box
 	defer func() { d.open = nil }()
 
-	r, _, err := procDialogBoxIndirectParamW.Call(inst, uintptr(unsafe.Pointer(&words[0])),
-		owner, d.proc, 0)
+	r, err := d.run(owner, inputTemplate(box.in.Title, box.in.Prompt, box.in.Secret))
+	if err != nil {
+		return "", false, err
+	}
 
-	// 0 is an owner gone, e.g. the tray's window as the app quits: as
-	// Cancel.
-	switch r {
-	case dialogFailed:
-		return "", false, fmt.Errorf("%w: %w", errDialog, err)
-	case idOK:
+	if r == idOK {
 		return box.text, true, nil
 	}
 
 	return "", false, nil
+}
+
+// run shows the dialog of template, owned by owner, until it ends, and
+// returns the button that ended it: 0, as Cancel, for an owner gone,
+// e.g. the tray's window as the app quits.
+func (d *Dialogs) run(owner uintptr, template []byte) (uintptr, error) {
+	// The template must be 32-bit aligned: copied into uint32s.
+	const size = int(unsafe.Sizeof(uint32(0)))
+
+	words := make([]uint32, (len(template)+size-1)/size)
+	copy(unsafe.Slice((*byte)(unsafe.Pointer(&words[0])), len(words)*size), template)
+
+	inst, _, _ := procGetModuleHandleW.Call(0)
+
+	r, _, err := procDialogBoxIndirectParamW.Call(inst, uintptr(unsafe.Pointer(&words[0])),
+		owner, d.proc, 0)
+	if r == dialogFailed {
+		return 0, fmt.Errorf("%w: %w", errDialog, err)
+	}
+
+	return r, nil
 }
 
 // dialogProc is the box's dialog procedure: it fills in the text, and on
@@ -117,6 +127,10 @@ func (d *Dialogs) input(owner uintptr, box *inputBox) (string, bool, error) {
 // message is a UINT: as a uint32, the undefined upper half of its 64-bit
 // register is ignored, as in internal/tray.
 func (d *Dialogs) dialogProc(hwnd uintptr, message uint32, wparam, _ uintptr) uintptr {
+	if d.form != nil {
+		return d.formProc(hwnd, message, wparam)
+	}
+
 	box := d.open
 	if box == nil {
 		return 0

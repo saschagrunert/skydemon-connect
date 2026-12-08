@@ -49,7 +49,7 @@ func TestToggleMSFS(t *testing.T) {
 	}
 
 	// click is a click on Start with MSFS, which tells in a balloon.
-	click := func() tray.Toggled {
+	click := func() tray.Told {
 		told := start.toggle()
 		if told.Title == "" {
 			t.Errorf("box %q", told.Text)
@@ -60,7 +60,7 @@ func TestToggleMSFS(t *testing.T) {
 
 	// Without the options saved, even this copy's entry is set up
 	// differently: the click saves them, and keeps the entry.
-	var told tray.Toggled
+	var told tray.Told
 
 	for _, want := range []exexml.State{exexml.Ours, exexml.Absent, exexml.Ours} {
 		told = click()
@@ -74,19 +74,19 @@ func TestToggleMSFS(t *testing.T) {
 		t.Errorf("options saved with the entries %q", entries)
 	}
 
-	if want := (tray.Toggled{Title: addedTitle, Text: addedMessage(savedOptions{
+	if want := (tray.Told{Title: addedTitle, Text: addedMessage(savedOptions{
 		Saved: []string{"name=My Sim"}, Skipped: []string{"udp=192.168.1.9"},
 	})}); told != want {
 		t.Errorf("balloon %+v, want %+v", told, want)
 	}
 
-	if got := start.state(); got != (tray.MSFSStart{Found: true, State: exexml.Ours}) {
+	if got := start.state(); got != (msfsState{found: true, state: exexml.Ours}) {
 		t.Errorf("ticked: %+v", got)
 	}
 
 	saved = false
 
-	if got := start.state(); got.State != exexml.Other {
+	if got := start.state(); got.state != exexml.Other {
 		t.Errorf("an entry of ours, the options not saved: %+v, not set up differently", got)
 	}
 

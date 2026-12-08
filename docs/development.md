@@ -332,8 +332,8 @@ A copy updates itself only if its version is one as the updates parse it
 (`internal/update`'s `versionRE`): a release's tag, or a build after one
 as `git describe` names it, e.g. `v0.6.1-8-gd0d7e87`. `go build` gives
 `dev`, a changed checkout `-dirty` and a clone without tags a bare
-commit: none of them update, and their **Updates** items say "development
-build". `make build` of a clean checkout with its tags names the exe like
+commit: none of them update, and their **Channel** and **Check for
+updates now** say "development build". `make build` of a clean checkout with its tags names the exe like
 a build of main, which does update itself.
 
 The repository the updates come from (`repo` in
@@ -358,11 +358,11 @@ To try an update by hand, on Windows:
    Releases channel installs only a release with `SHA256SUMS.sig`, which
    releases up to v0.6.1 lack. Not with `-console`, which never updates,
    or `-demo`, which doesn't install.
-4. As it starts, or with **Updates → Check now**, it downloads the
+4. As it starts, or with **Check for updates now**, it downloads the
    newest build of main, quits, and starts that: a balloon says
    `Updated to v… (Unstable).` The log's `update:` lines tell each step.
 
-Don't click **Start with MSFS** in that copy, as it would replace your
+Don't tick **Start with MSFS** in that copy, as it would replace your
 usual copy's entry.
 
 ### Releasing
@@ -393,7 +393,7 @@ pre-release, to try the release first, also when published by hand.
    and the zip with the command in
    [Checking the download](../README.md#checking-the-download). A copy on
    the Releases channel downloads it at its next check, or at once with
-   **Check now**, and installs it once MSFS isn't running.
+   **Check for updates now**, and installs it once MSFS isn't running.
 
 Nothing waits for an approval on GitHub: the repository's "release tags"
 ruleset lets only admins make, move or delete a `v*` tag, and only

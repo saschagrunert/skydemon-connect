@@ -2,6 +2,7 @@ package tray
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"slices"
 	"strconv"
@@ -10,82 +11,139 @@ import (
 	"testing"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
-// A setting's item asks for its text, unless cancelled, changes it, and
-// tells what it did in a balloon, or why it couldn't in a box; one
-// without a box changes at once.
-func TestChangeSetting(t *testing.T) {
+// Settings… opens the settings window, made anew each time; once OK took
+// it, Apply tells what it did in a balloon, or why it couldn't in a box,
+// and Cancel changes nothing. A window that doesn't open is told.
+func TestOpenSettings(t *testing.T) {
 	t.Parallel()
 
 	var (
-		changed []string
 		shown   []string
-		answer  = "192.168.1.23"
+		made    int
+		applied []string
 		ok      = true
+		openErr error
+		told    = Told{Title: SettingsTitle, Text: "Saved: traffic off."}
 	)
-
-	change := func(text string) (string, error) {
-		changed = append(changed, text)
-		if text == "wrong" {
-			return "", errNoBrowser
-		}
-
-		return "changed " + text, nil
-	}
 
 	l, logs := testutil.Logger()
 
 	clicked := &tray{
-		opts: Options{Log: l},
+		opts: Options{Log: l, Settings: func() *SettingsWindow {
+			made++
+
+			return &SettingsWindow{
+				Form: &win.Form{Title: SettingsTitle},
+				Apply: func(f *win.Form) Told {
+					applied = append(applied, f.Title)
+
+					return told
+				},
+			}
+		}},
 		ui: &fakeUI{
-			onBox: func(text string, _ bool) { shown = append(shown, text) },
-			onInput: func(a *Ask) (string, bool, error) {
-				if a.Title != "Tablet" {
-					t.Errorf("asked %+v", a)
+			onBox: func(text string, isErr bool) {
+				shown = append(shown, fmt.Sprintf("%s %v", text, isErr))
+			},
+			onForm: func(f *win.Form) (bool, error) {
+				if f.Title != SettingsTitle {
+					t.Errorf("form %+v", f)
 				}
 
-				return answer, ok, nil
+				return ok, openErr
 			},
-		},
-		settings: []Setting{
-			{Text: "Send to a tablet…", Ask: &Ask{Title: "Tablet"}, Change: change},
-			{Text: "Send traffic", Change: change},
 		},
 	}
 
 	clicked.command(idSettings)
 
-	if got := clicked.pending; got == nil || got.title != settingsTitle ||
-		got.text != "changed 192.168.1.23" {
+	if got := clicked.pending; got == nil || got.title != told.Title || got.text != told.Text {
 		t.Errorf("balloon %+v", got)
 	}
 
-	ok = false
+	clicked.pending, ok = nil, false
 
 	clicked.command(idSettings)
 
-	ok, answer = true, "wrong"
+	ok, told = true, Told{Title: "", Text: "Couldn't save the settings."}
 
 	clicked.command(idSettings)
-	clicked.command(idSettings + 1)
-	clicked.command(idSettings + 2) // no such item
 
-	if want := []string{"192.168.1.23", "wrong", ""}; !slices.Equal(changed, want) {
-		t.Errorf("changed %q, want %q", changed, want)
+	told = Told{Title: "", Text: "Saved: many things.", Info: true}
+
+	clicked.command(idSettings)
+
+	told = Told{Title: SettingsTitle, Text: ""}
+
+	clicked.command(idSettings)
+
+	openErr = errNoBrowser
+
+	clicked.command(idSettings)
+
+	if made != 6 || len(applied) != 4 || clicked.pending != nil {
+		t.Errorf("made %d, applied %d, balloon %+v", made, len(applied), clicked.pending)
 	}
 
-	if want := []string{"No browser."}; !slices.Equal(shown, want) {
+	want := []string{
+		"Couldn't save the settings. true", "Saved: many things. false",
+		"Couldn't open the settings: no browser true",
+	}
+	if !slices.Equal(shown, want) {
 		t.Errorf("shown %q, want %q", shown, want)
 	}
 
-	// What the box shows is logged too.
-	if want := "tray: Send to a tablet…: no browser\n"; !strings.HasSuffix(logs.String(), want) {
+	if want := "tray: settings: no browser\n"; !strings.HasSuffix(logs.String(), want) {
 		t.Errorf("log %q, want %q", logs, want)
+	}
+
+	// Without a settings window, nothing opens.
+	(&tray{ui: &fakeUI{}}).command(idSettings)
+}
+
+// Check for updates now runs the check and tells what it says in a
+// balloon of the updates; greyed out, a click does nothing.
+func TestCheckUpdates(t *testing.T) {
+	t.Parallel()
+
+	checks := 0
+	clicked := &tray{
+		opts: Options{Log: testutil.Log(t), Feed: feed.New(feed.Outputs{}, testutil.Log(t))},
+		ui:   &fakeUI{onTrack: func() int { return idCheck }},
+	}
+	clicked.opts.CheckUpdates = func() Command {
+		return Command{Run: func() string {
+			checks++
+
+			return "Checking now."
+		}, Off: ""}
+	}
+
+	clicked.showMenu()
+
+	if got := clicked.pending; checks != 1 || got == nil || got.title != UpdatesTitle ||
+		got.text != "Checking now." {
+		t.Errorf("checks %d, balloon %+v", checks, got)
+	}
+
+	clicked.pending = nil
+	clicked.opts.CheckUpdates = func() Command {
+		return Command{Run: func() string {
+			checks++
+
+			return ""
+		}, Off: "development build"}
+	}
+
+	clicked.showMenu()
+
+	if checks != 1 || clicked.pending != nil {
+		t.Errorf("greyed out: checks %d, balloon %+v", checks, clicked.pending)
 	}
 }
 
@@ -198,7 +256,7 @@ type fakeUI struct {
 	onNotify  func(operation uint32, icon *notifyIcon) bool
 	onBox     func(text string, isErr bool)
 	onConfirm func(text string) bool
-	onInput   func(a *Ask) (string, bool, error)
+	onForm    func(f *win.Form) (bool, error)
 	onTrack   func() int
 	onDraw    func(img *image.NRGBA) (uintptr, error)
 	onOpen    func(path string) error
@@ -241,7 +299,7 @@ func (f *fakeUI) drawIcon(img *image.NRGBA) (uintptr, error) {
 
 func (*fakeUI) destroyIcon(uintptr) {}
 
-func (f *fakeUI) menu(_, _, _ []menuItem) int {
+func (f *fakeUI) menu([]menuItem) int {
 	if f.onTrack != nil {
 		return f.onTrack()
 	}
@@ -280,12 +338,12 @@ func (f *fakeUI) confirm(text string) bool {
 	return false
 }
 
-func (f *fakeUI) input(a *Ask) (string, bool, error) {
-	if f.onInput != nil {
-		return f.onInput(a)
+func (f *fakeUI) form(form *win.Form) (bool, error) {
+	if f.onForm != nil {
+		return f.onForm(form)
 	}
 
-	return "", false, nil
+	return false, nil
 }
 
 func (f *fakeUI) open(path string) error {
@@ -1453,27 +1511,24 @@ func TestWelcomeWithRestart(t *testing.T) {
 }
 
 // With Start with MSFS ticked, the welcome doesn't say to tick it;
-// unticked, set up differently, or without the exe's path, it does.
+// unticked, or without the exe's path, it does.
 func TestWelcomeStartsWithMSFS(t *testing.T) {
 	t.Parallel()
 
-	state := exexml.Absent
-	trayIcon := &tray{ui: &fakeUI{}, opts: Options{
-		MSFSStart: func() MSFSStart { return MSFSStart{Found: true, State: state} },
-	}}
+	starts := false
+	trayIcon := &tray{ui: &fakeUI{}, opts: Options{MSFSStarts: func() bool { return starts }}}
 
 	for _, tc := range []struct {
-		state exexml.State
-		want  string
+		starts bool
+		want   string
 	}{
-		{exexml.Absent, welcomeText},
-		{exexml.Ours, welcomeStartsText},
-		{exexml.Other, welcomeText},
+		{false, welcomeText},
+		{true, welcomeStartsText},
 	} {
-		state = tc.state
+		starts = tc.starts
 
 		if got := trayIcon.welcome(); got != tc.want {
-			t.Errorf("%v: %q", tc.state, got)
+			t.Errorf("%v: %q", tc.starts, got)
 		}
 	}
 
@@ -1482,65 +1537,29 @@ func TestWelcomeStartsWithMSFS(t *testing.T) {
 	}
 }
 
-// Start with MSFS tells what ToggleMSFS did in a balloon, or why it
-// couldn't in a box.
-func TestToggleMSFS(t *testing.T) {
-	t.Parallel()
-
-	var shown []string
-
-	told := Toggled{Title: "Starts with MSFS", Text: "From the next MSFS start"}
-	clicked := &tray{
-		opts: Options{ToggleMSFS: func() Toggled { return told }},
-		ui:   &fakeUI{onBox: func(text string, _ bool) { shown = append(shown, text) }},
-	}
-
-	clicked.command(idMSFS)
-
-	if got := clicked.pending; got == nil || got.title != told.Title || got.text != told.Text ||
-		len(shown) != 0 {
-		t.Errorf("balloon %+v, shown %q", got, shown)
-	}
-
-	clicked.pending = nil
-	told = Toggled{Text: "Couldn't change the list of programs MSFS starts"}
-
-	clicked.command(idMSFS)
-
-	if !slices.Equal(shown, []string{told.Text}) || clicked.pending != nil {
-		t.Errorf("shown %q, balloon %+v", shown, clicked.pending)
-	}
-
-	// Without the exe's path, the item is greyed out: a click does
-	// nothing.
-	(&tray{}).command(idMSFS)
-}
-
-// A box closed as the tray quits, e.g. with MSFS, changes nothing and
-// tells nothing.
-func TestChangeSettingQuitting(t *testing.T) {
+// A window closed as the tray quits, e.g. with MSFS, changes nothing
+// and tells nothing.
+func TestOpenSettingsQuitting(t *testing.T) {
 	t.Parallel()
 
 	var clicked *tray
 
 	clicked = &tray{
-		opts: Options{Log: testutil.Log(t)},
+		opts: Options{Log: testutil.Log(t), Settings: func() *SettingsWindow {
+			return &SettingsWindow{Form: &win.Form{}, Apply: func(*win.Form) Told {
+				t.Error("applied")
+
+				return Told{}
+			}}
+		}},
 		ui: &fakeUI{
 			onBox: func(text string, _ bool) { t.Error(text) },
-			onInput: func(*Ask) (string, bool, error) {
+			onForm: func(*win.Form) (bool, error) {
 				clicked.quitting = true
 
-				return "", false, errNoBrowser
+				return false, errNoBrowser
 			},
 		},
-		settings: []Setting{{
-			Text: "Send to a tablet…", Ask: &Ask{Title: "Tablet"},
-			Change: func(string) (string, error) {
-				t.Error("changed")
-
-				return "", nil
-			},
-		}},
 	}
 
 	clicked.command(idSettings)
@@ -1550,9 +1569,7 @@ func TestChangeSettingQuitting(t *testing.T) {
 	}
 }
 
-// What the updates tell shows in a balloon of its own once none waits,
-// and the Updates submenu's items change as Settings' do, telling in a
-// balloon of their own.
+// What the updates tell shows in a balloon of its own once none waits.
 func TestUpdatesNotice(t *testing.T) {
 	t.Parallel()
 
@@ -1594,23 +1611,6 @@ func TestUpdatesNotice(t *testing.T) {
 
 	if got := shell.take(); got != "" {
 		t.Errorf("said again: %q", got)
-	}
-
-	var changed []string
-
-	trayIcon.updates = []Setting{
-		{Text: "Releases", Radio: true, Change: func(string) (string, error) {
-			changed = append(changed, "releases")
-
-			return "Updates: Releases.", nil
-		}},
-	}
-
-	trayIcon.command(idUpdates)
-
-	if got := trayIcon.pending; !slices.Equal(changed, []string{"releases"}) ||
-		(got != nil && got.title != UpdatesTitle) {
-		t.Errorf("changed %q, pending %+v", changed, got)
 	}
 }
 

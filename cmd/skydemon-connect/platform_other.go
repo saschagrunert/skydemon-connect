@@ -133,3 +133,6 @@ func systemAccess() access {
 
 // tidiedDirs are none outside Windows, see tidiedFolder.
 func tidiedDirs() []namedDir { return nil }
+
+// newLogonStart has no Start with Windows outside Windows.
+func newLogonStart(string, *log.Logger) *logonStart { return nil }

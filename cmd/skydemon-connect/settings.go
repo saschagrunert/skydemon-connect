@@ -287,7 +287,7 @@ func removeAppFile(dir, name string) error {
 }
 
 // liveSettings are the settings while the app runs, which the tray's
-// Settings submenu changes. A change there to where positions go, to the
+// settings window changes. A change there to where positions go, to the
 // traffic, to GDL90 or to the openAIP key applies at once, as the
 // SimBrief user, read at each use, does; the rest, and a change of the
 // file by hand, apply from the next start.
@@ -336,7 +336,7 @@ func newLiveSettings(c *config, dir string, l *log.Logger) *liveSettings {
 
 // current is the settings file's values now, and the config they make
 // with the options this copy was started with, which go first, for the
-// menu: nothing of it is applied.
+// settings window: nothing of it is applied.
 func (s *liveSettings) current() (config, map[string]string, error) {
 	values, _, err := readSettings(s.dir)
 	if err != nil {
