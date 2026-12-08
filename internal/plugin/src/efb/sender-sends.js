@@ -440,8 +440,9 @@
      * Loader.putIn, or after a set-up that didn't load them: only on the
      * ground at the route's start before the aircraft has flown, the
      * set-up on, the engines off and the parking brake set, and while the
-     * aircraft holds what was put in, else what it held as the avionics'
-     * power lasted, see CockpitSetup.loads and loadsPlan, so that the
+     * aircraft holds what was put in, else what it held as the set-up
+     * ran or once the engines were off and the parking brake set after
+     * it, see CockpitSetup.loads, noteLoads and loadsPlan, so that the
      * pilot's own stay. Once a route; not while the set-up is about to,
      * waits or runs, see setupPending, nor while a load runs, nor before
      * the set-up has run in this flight, which loads them itself then,
@@ -464,7 +465,8 @@
       }
       this.resyncFor = route.id;
       this.resyncWhy = "";
-      let why = "";
+      /** @type {string} */
+      let why;
       /** @type {string[]} */
       const skipped = [];
       /** @type {ReturnType<typeof loadPlan> | null} */
@@ -474,10 +476,9 @@
         why = "the cockpit set-up is off";
       } else if (this.seen.flew || !atStart(route)) {
         why = "not at the route's start before a flight";
-      } else if (before) {
+      } else {
         plan = loadsPlan(
           { route, departure: null, fixes: [] },
-          loadsHeld(),
           before,
           skipped,
         );
@@ -502,6 +503,29 @@
           this.refreshPage();
         }
       });
+    }
+
+    /**
+     * Takes the fuel and payload the aircraft holds as those a load again
+     * compares with, see resync, once the engines are off and the parking
+     * brake set after the set-up ran, where it took none, see
+     * CockpitSetup.loads, the app put in nothing since and nothing loads:
+     * those the engines burnt before, or a load only partly taken, aren't
+     * the pilot's. With each poll.
+     */
+    noteLoads() {
+      const s = this.setup;
+      if (
+        s.over &&
+        s.loads === null &&
+        !this.loader.putIn &&
+        !this.loader.loading &&
+        this.setupsRunning === 0 &&
+        enginesOff() &&
+        SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")
+      ) {
+        s.loads = loadsHeld();
+      }
     }
 
     /**

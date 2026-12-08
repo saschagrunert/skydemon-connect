@@ -184,20 +184,16 @@
 
   /**
    * The route sent at its start, now, and the cockpit set up for it, as
-   * the app does, after its first poll with power; pilot, if given, sets
-   * something of the pilot's own between the two.
+   * the app does, after its first poll with power.
    */
-  async function sentAtStart(app, pilot) {
-    const { sender, get, values } = app;
+  async function sentAtStart(app) {
+    const { sender, get } = app;
     withRoute(app);
     sender.lastId = ROUTE.id;
     sender.sentId = ROUTE.id;
     sender.sent.set(true);
     sender.say("Handed to the avionics at " + get("zuluNow")());
     sender.setup.tick(() => true, false);
-    if (pilot) {
-      pilot(values);
-    }
     await sender.setUp(ROUTE, FACILITIES, sender.flight);
   }
 
@@ -285,14 +281,11 @@
 
   /**
    * In the air on the third leg, the route sent and the cockpit set up at
-   * its start, the fuel and payload loaded, the pilot's own NAV2 course
-   * kept.
+   * its start, the fuel and payload loaded.
    */
   async function flying(app) {
     const { sender, get, values } = app;
-    await sentAtStart(app, (v) => {
-      v["NAV OBS:2"] = 90;
-    });
+    await sentAtStart(app);
     values["BRAKE PARKING POSITION"] = 0;
     track(app, TAXI_OUT.concat(flightSteps(get)));
     sender.seen = { flew: true, at: null };

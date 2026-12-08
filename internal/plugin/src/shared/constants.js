@@ -92,8 +92,7 @@
   // from this voltage of their bus on, as a 12 V system's battery has it.
   const AP_POWER_V = 10;
   // Cold and dark, once the avionics' power lasted this long, the cockpit
-  // set-up notes their values, and sets them from then on, see
-  // watchPower.
+  // set-up sets them, see watchPower.
   const SETUP_POWER_MS = 5000;
   // Faster than this on the ground at the route's start, the aircraft
   // taxies out: the cockpit set-up sets nothing then, and the EFB app
