@@ -102,6 +102,10 @@
   // starts, and the route can't do without its airports.
   const SEARCH_MS = 10000;
   const AIRPORT_SEARCH_MS = 60000;
+  // The cockpit set-up looks for the airport at the route's start again
+  // for at most this long, where the lookup as the route came found
+  // none: see CockpitSetup.withDeparture.
+  const SETUP_LOOKUP_MS = 20000;
   // After this many navaid or waypoint lookups of a route without an
   // answer, its later points aren't looked for.
   const MAX_TIMEOUTS = 2;
@@ -1495,15 +1499,25 @@
    * The sim's facility of a kind nearest to p within m metres, as
    * { fac, m } with its distance, or null. A lookup the sim doesn't answer
    * fails after limitMs, with timedOut set, so that the ones after it run:
-   * see within.
+   * see within. fresh: in a new session, which the searches after it
+   * keep, see searchNearest.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
+   * @param {boolean} [fresh]
    * @returns {Promise<Near | null>}
    */
-  function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
+  function nearestFacility(
+    loader,
+    p,
+    searchType,
+    facilityType,
+    m,
+    limitMs,
+    fresh,
+  ) {
     const next = searching.then(() =>
       within(
-        searchNearest(loader, p, searchType, facilityType, m),
+        searchNearest(loader, p, searchType, facilityType, m, fresh),
         limitMs,
       ).catch((e) => {
         // A search that failed may be off: the next one starts anew.
@@ -1567,14 +1581,19 @@
 
   /**
    * The search of nearestFacility, in the sim's session for searchType,
-   * which is kept for the searches after it.
+   * which is kept for the searches after it; fresh, in a new one, as the
+   * one kept may answer nothing new where it should, e.g. right after
+   * the sim loaded a flight. The one it replaces is never released, as
+   * the framework has no way to: a fresh one is started once per attempt
+   * of the cockpit set-up at most, see airportAgain.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
+   * @param {boolean} [fresh]
    * @returns {Promise<Near | null>}
    */
-  async function searchNearest(loader, p, searchType, facilityType, m) {
+  async function searchNearest(loader, p, searchType, facilityType, m, fresh) {
     const started = generation;
-    let search = searches.get(searchType);
+    let search = fresh ? undefined : searches.get(searchType);
     if (!search || search.loader !== loader) {
       search = {
         loader,
@@ -1699,11 +1718,13 @@
 
   /**
    * The sim's airport nearest to p within AERODROME_MATCH_M whose code is
-   * of AIRPORT_IDENT, or null.
+   * of AIRPORT_IDENT, or null; fresh: searched in a new session, see
+   * searchNearest.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
+   * @param {boolean} [fresh]
    */
-  async function nearestAirport(loader, p) {
+  async function nearestAirport(loader, p, fresh) {
     const near = await nearestFacility(
       loader,
       p,
@@ -1711,8 +1732,128 @@
       sdk.FacilityType.Airport,
       AERODROME_MATCH_M,
       AIRPORT_SEARCH_MS,
+      fresh,
     );
     return near ? near.fac : null;
+  }
+
+  /**
+   * The ICAO of the sim's airport of code, as facility takes it: an
+   * IcaoValue where the framework makes them, else its V1 string. An
+   * airport's has neither region nor airport.
+   */
+  function airportIcao(code) {
+    const ICAO = sdk.ICAO;
+    return ICAO && typeof ICAO.value === "function"
+      ? ICAO.value("A", "", "", code)
+      : "A" + " ".repeat(6) + code.padEnd(5);
+  }
+
+  /**
+   * The sim's airport of code, the one SkyDemonConnect found among the
+   * sim's airports at p, an aerodrome, see ServerRoute.airports, where it
+   * lies within AERODROME_MATCH_M of p, else null, also without a code:
+   * for where nearestAirport found none, as its search may right after
+   * the sim loaded a flight. Fails after SEARCH_MS without an answer.
+   * @param {FacilityLoader} loader
+   * @param {ServerPoint} p
+   * @param {string | undefined} code
+   */
+  async function airportByCode(loader, p, code) {
+    if (typeof code !== "string" || !AIRPORT_IDENT.test(code)) {
+      return null;
+    }
+    const fac = await within(
+      // An older loader's way of saying it has none: see facility.
+      facility(loader, sdk.FacilityType.Airport, airportIcao(code)).catch(
+        () => null,
+      ),
+      SEARCH_MS,
+    );
+    return fac &&
+      ident(fac) === code &&
+      distanceM(p.lat, p.lon, fac.lat, fac.lon) <= AERODROME_MATCH_M
+      ? fac
+      : null;
+  }
+
+  /**
+   * The sim's airport at p, an aerodrome, see nearestAirport, else the
+   * one of code, its code, see airportByCode. One whose lookup by its
+   * code got no answer counts in look.failed, as a navaid whose search
+   * failed: the sim may still load its data, and the route is looked up
+   * again. One the sim says it has no airport of the code for is none,
+   * as one without a code, e.g. a glider site: SkyDemonConnect's list
+   * may be one kept from before, e.g. with an add-on's airport since
+   * removed. Logged where the search found none.
+   * @param {FacilityLoader} loader
+   * @param {ServerPoint} p
+   * @param {string | undefined} code
+   */
+  async function airportAt(loader, p, code, index, look) {
+    const near = await nearestAirport(loader, p);
+    if (near || !code) {
+      return near;
+    }
+    const what =
+      "[SkyDemonConnect] point " +
+      index +
+      " (" +
+      p.type +
+      "): no airport within " +
+      AERODROME_MATCH_M / METERS_PER_NM +
+      " NM by the sim's search, ";
+    try {
+      const fac = await airportByCode(loader, p, code);
+      if (fac) {
+        console.log(what + ident(fac) + " by its code");
+        return fac;
+      }
+      console.log(what + "nor " + code + " by its code");
+    } catch (e) {
+      console.error(
+        what + "no answer for " + code + " by its code: " + errorText(e),
+      );
+      if (e && e.timedOut) {
+        look.failed++;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The sim's airport at p, an aerodrome, looked up again, as the lookup
+   * as its route came found none, e.g. as the sim still loaded the
+   * flight: by code, its code, if any, see airportByCode, else by a
+   * search in a new session, see nearestAirport. As { fac, how }, how
+   * saying how it was found, else why none was, e.g. "none within 1 NM
+   * of it, nor EDDP by its code". Never fails.
+   * @param {FacilityLoader} loader
+   * @param {ServerPoint} p
+   * @param {string | undefined} code
+   * @returns {Promise<{ fac: any, how: string }>}
+   */
+  async function airportAgain(loader, p, code) {
+    const radius = AERODROME_MATCH_M / METERS_PER_NM + " NM";
+    let byCode = code ? ", nor " + code + " by its code" : "";
+    try {
+      const fac = await airportByCode(loader, p, code);
+      if (fac) {
+        return { fac, how: "by its code" };
+      }
+    } catch (e) {
+      byCode = ", nor an answer for " + code + " by its code: " + errorText(e);
+    }
+    let near = "none within " + radius + " of it";
+    try {
+      const fac = await nearestAirport(loader, p, true);
+      if (fac) {
+        return { fac, how: "by a search within " + radius };
+      }
+    } catch (e) {
+      near = "no answer to a search within " + radius + ": " + errorText(e);
+    }
+    return { fac: null, how: near + byCode };
   }
 
   /**
@@ -1988,7 +2129,8 @@
    * the ident of the user waypoint of each without, see userIdents, by
    * the points' names in names, else their own; whether a name gave it,
    * see namedIdents; and how many points have none as a navaid or
-   * waypoint search failed: { facs, idents, named, failed }.
+   * waypoint search failed, or an airport SkyDemonConnect has wasn't
+   * found, see airportAt: { facs, idents, named, failed }.
    * @param {FacilityLoader} loader
    * @param {ServerRoute} route
    * @param {(string | undefined)[] | null} [names]
@@ -1996,12 +2138,13 @@
    */
   async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
+    const codes = route.airports || [];
     const facs = [];
     const prefixes = [];
     for (const [index, p] of route.points.entries()) {
       look.same = false;
       const fac = p.aerodrome
-        ? await nearestAirport(loader, p)
+        ? await airportAt(loader, p, codes[index], index, look)
         : await nearestFix(loader, p, index, look);
       if (p.aerodrome) {
         look.before = fac;
@@ -2717,8 +2860,10 @@
   /**
    * A route for the cockpit set-up, with the sim's facilities of its
    * points: departure, the airport at its first point, null without, and
-   * fixes, those of the points after it, null for none.
-   * @typedef {{ route: ServerRoute, departure: any, fixes: any[] }} SetupFor
+   * fixes, those of the points after it, null for none; noDeparture, why
+   * a route that starts at an aerodrome has no departure, once looked up
+   * again, see CockpitSetup.withDeparture.
+   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string }} SetupFor
    */
 
   /**
@@ -2761,10 +2906,18 @@
    * one that no longer holds.
    */
   class CockpitSetup {
-    constructor() {
+    /**
+     * @param {() => FacilityLoader | null} [facLoader] the sim's facility
+     * loader, null without one yet, to look the departure up again by:
+     * see withDeparture.
+     */
+    constructor(facLoader) {
+      this.facLoader = facLoader || (() => null);
       // on: the switch, as SkyDemonConnect's last answer had it. The
       // rest is the flight's, see reset, set here too for their types.
       this.on = true;
+      // looking: a set-up looks for its departure, see setUp.
+      this.looking = false;
       /** @type {{ for: SetupFor, why: string } | null} */
       this.parked = null;
       this.generation = 0;
@@ -2889,6 +3042,7 @@
       // at the last look, null before, and power what their power
       // signals said as their key last changed, see powerSummary.
       this.generation++;
+      this.looking = false;
       this.parked = null;
       this.armed = "";
       this.powered = null;
@@ -2937,8 +3091,9 @@
      * @returns {Promise<SetupTold | null>}
      */
     set(route, departure, fixes, current, flew, why) {
-      // Once a flight: what the pilot set since stays.
-      if (this.over) {
+      // Once a flight: what the pilot set since stays. While a set-up
+      // looks for its departure, it gives way to this one: see setUp.
+      if (this.over && !this.looking) {
         return Promise.resolve(null);
       }
       this.waiting = { route, departure, fixes };
@@ -3121,6 +3276,33 @@
       console.log("[SkyDemonConnect] " + started);
       this.state = started + this.armedLine(w);
       this.done = false;
+      // Set meanwhile, a newer route waits instead, see set.
+      this.looking = true;
+      const found = await this.withDeparture(w);
+      // A flight left meanwhile reset it, and its next set-up may look.
+      if (generation === this.generation) {
+        this.looking = false;
+      }
+      if (!current()) {
+        this.aborted(w, generation, true);
+        return null;
+      }
+      // The lookup may have taken a while: not once the set-up was turned
+      // off, the aircraft left the start or taxies, or a route came, e.g.
+      // the same, sent again once its points were found.
+      // Set meanwhile, see set, though cleared above.
+      const again = /** @type {SetupFor | null} */ (this.waiting);
+      let late = this.whyNot(w.route, "it is off");
+      if (again) {
+        late =
+          again.route.id === w.route.id
+            ? "the route came again"
+            : "a newer route came";
+      }
+      if (late) {
+        this.stopped(w, generation, late);
+        return null;
+      }
       // What the aircraft held right before: a value read back as it was
       // is not taken, see recheck too.
       const now = this.values();
@@ -3130,12 +3312,12 @@
       const skipped = [];
       /** @type {SetupStep[]} */
       const steps = [];
-      altitudeSteps(w, steps, skipped);
-      courseSteps(w, steps, skipped);
+      altitudeSteps(found, steps, skipped);
+      courseSteps(found, steps, skipped);
       qnhSteps(steps, skipped);
-      comSteps(w, steps, skipped);
-      navaidSteps(w, steps, skipped);
-      const plan = loadsPlan(w, null, skipped);
+      comSteps(found, steps, skipped);
+      navaidSteps(found, steps, skipped);
+      const plan = loadsPlan(found, null, skipped);
       this.loads = !plan && enginesOff() ? held : null;
 
       const sends = steps.map((s) => s.set());
@@ -3221,6 +3403,45 @@
       this.done = true;
       told.later = this.recheck(told, steps, now, loaded, current, generation);
       return told;
+    }
+
+    /**
+     * w, with the airport at its route's start looked up again where it
+     * has none though the route starts at an aerodrome, see airportAgain:
+     * the lookup as the route came may have found none as the sim still
+     * loaded the flight. How it was found is logged; without, why not is
+     * in noDeparture, for the line of the COM radios. At most
+     * SETUP_LOOKUP_MS, without a facility loader not at all. Never fails.
+     * @param {SetupFor} w
+     * @returns {Promise<SetupFor>}
+     */
+    async withDeparture(w) {
+      const p = w.route.points[0];
+      if (w.departure || !p || !p.aerodrome) {
+        return w;
+      }
+      const loader = this.facLoader();
+      if (!loader) {
+        return w;
+      }
+      let found;
+      try {
+        found = await within(
+          airportAgain(loader, p, (w.route.airports || [])[0]),
+          SETUP_LOOKUP_MS,
+        );
+      } catch (e) {
+        found = { fac: null, how: errorText(e) };
+      }
+      const what =
+        "[SkyDemonConnect] cockpit set-up: no airport at the route's start" +
+        " as it came, ";
+      if (!found.fac) {
+        console.log(what + "nor now: " + found.how);
+        return Object.assign({}, w, { noDeparture: found.how });
+      }
+      console.log(what + ident(found.fac) + " found now, " + found.how);
+      return Object.assign({}, w, { departure: found.fac });
     }
 
     /**
@@ -3418,6 +3639,34 @@
     }
 
     /**
+     * Notes that a set-up for w stopped as it looked for its departure,
+     * see setUp, why saying why, e.g. "taxiing" or "a newer route came",
+     * in the flight of generation: logged, and in state. It set nothing,
+     * so it waits again, tried with the next poll, see tick, or the newer
+     * route does.
+     * @param {SetupFor} w
+     * @param {number} generation
+     * @param {string} why
+     */
+    stopped(w, generation, why) {
+      if (generation !== this.generation) {
+        return;
+      }
+      this.over = false;
+      if (!this.waiting) {
+        this.waiting = w;
+      }
+      this.why = why;
+      console.log(
+        "[SkyDemonConnect] cockpit not set up: " +
+          why +
+          ", as it looked for the departure; it set nothing, so it tries again",
+      );
+      this.state = "Cockpit not set up: " + why + this.armedLine(this.waiting);
+      this.done = false;
+    }
+
+    /**
      * Notes that it waits for the avionics' power, see attempt, or, with
      * power, for it to last, in state with the power signals, see
      * powerSummary: logged once a flight, and once more with the power
@@ -3597,8 +3846,9 @@
    * COM2's active frequency to the departure's ATIS, COM1's to its
    * Delivery, else its Ground, and COM1's standby to Ground where
    * Delivery goes active: of the sim's airport data, of the airport at
-   * the route's first point, an aerodrome. A radio the aircraft lacks is
-   * left out. See CockpitSetup.attempt for steps and skipped.
+   * the route's first point, an aerodrome, else none, skipped saying
+   * why, see SetupFor.noDeparture. A radio the aircraft lacks is left
+   * out. See CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -3606,7 +3856,10 @@
   function comSteps(w, steps, skipped) {
     const airport = w.departure;
     if (!airport) {
-      skipped.push("COM not set: no airport at the route's start in the sim");
+      skipped.push(
+        "COM not set: no airport at the route's start in the sim" +
+          (w.noDeparture ? ": " + w.noDeparture : ""),
+      );
       return;
     }
     const of = ident(airport) + "'s, of the sim's airport data";
@@ -7161,7 +7414,7 @@
       // setupShownFor while that is the newest, or, setupByPlugin, what
       // the route plugin's did, see takeSetup. setupSwitch is the page's
       // switch, which SkyDemonConnect keeps, see CockpitSwitch.
-      this.setup = new CockpitSetup();
+      this.setup = new CockpitSetup(() => this.facLoader);
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.
@@ -8375,14 +8628,14 @@
           "[SkyDemonConnect] " +
             this.nameOf(route) +
             (this.sentId === route.id
-              ? " sent again with its navaids"
+              ? " sent again with its points"
               : " sent, looked up again"),
         );
         this.send(
           route,
           true,
           this.sentId === route.id
-            ? "sent by itself again with its navaids"
+            ? "sent by itself again with its points"
             : "sent by itself at its start, looked up again",
         );
       }

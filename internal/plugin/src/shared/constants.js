@@ -56,6 +56,10 @@
   // starts, and the route can't do without its airports.
   const SEARCH_MS = 10000;
   const AIRPORT_SEARCH_MS = 60000;
+  // The cockpit set-up looks for the airport at the route's start again
+  // for at most this long, where the lookup as the route came found
+  // none: see CockpitSetup.withDeparture.
+  const SETUP_LOOKUP_MS = 20000;
   // After this many navaid or waypoint lookups of a route without an
   // answer, its later points aren't looked for.
   const MAX_TIMEOUTS = 2;

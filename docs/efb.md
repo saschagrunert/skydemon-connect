@@ -473,7 +473,12 @@ for it, once a flight:
 2. **COM radios:** COM2's active frequency to the departure's ATIS,
    COM1's to its Delivery, else its Ground, and COM1's standby to Ground
    where Delivery goes active: from MSFS's data of the airport at the
-   route's first point.
+   route's first point. Where the route's lookup found no airport there,
+   e.g. as MSFS still loaded the flight, the set-up looks for it again,
+   by its code as SkyDemonConnect finds it among MSFS's airports, then
+   within 1 NM; found neither way, its line says so, e.g. "COM not set:
+   no airport at the route's start in the sim: none within 1 NM of it,
+   nor EDDP by its code".
 3. **NAV and ADF:** NAV1's standby frequency to the route's first VOR,
    NAV2's to its second, and the ADF's standby to its first NDB.
 4. **Heading and course:** the heading bug, with an autopilot, and the

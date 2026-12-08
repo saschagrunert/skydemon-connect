@@ -91,7 +91,7 @@
       // setupShownFor while that is the newest, or, setupByPlugin, what
       // the route plugin's did, see takeSetup. setupSwitch is the page's
       // switch, which SkyDemonConnect keeps, see CockpitSwitch.
-      this.setup = new CockpitSetup();
+      this.setup = new CockpitSetup(() => this.facLoader);
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.

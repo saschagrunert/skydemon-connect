@@ -14,6 +14,7 @@ interface ServerRoute {
   follows: string;
   // Never null: the server serves no route without points.
   points: ServerPoint[];
+  airports?: string[];
   savedAt: number;
   levelFt: number;
   flightLevel: boolean;

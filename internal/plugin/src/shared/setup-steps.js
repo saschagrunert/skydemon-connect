@@ -142,8 +142,9 @@
    * COM2's active frequency to the departure's ATIS, COM1's to its
    * Delivery, else its Ground, and COM1's standby to Ground where
    * Delivery goes active: of the sim's airport data, of the airport at
-   * the route's first point, an aerodrome. A radio the aircraft lacks is
-   * left out. See CockpitSetup.attempt for steps and skipped.
+   * the route's first point, an aerodrome, else none, skipped saying
+   * why, see SetupFor.noDeparture. A radio the aircraft lacks is left
+   * out. See CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -151,7 +152,10 @@
   function comSteps(w, steps, skipped) {
     const airport = w.departure;
     if (!airport) {
-      skipped.push("COM not set: no airport at the route's start in the sim");
+      skipped.push(
+        "COM not set: no airport at the route's start in the sim" +
+          (w.noDeparture ? ": " + w.noDeparture : ""),
+      );
       return;
     }
     const of = ident(airport) + "'s, of the sim's airport data";

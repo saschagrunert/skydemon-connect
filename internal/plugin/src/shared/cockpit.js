@@ -446,8 +446,10 @@
   /**
    * A route for the cockpit set-up, with the sim's facilities of its
    * points: departure, the airport at its first point, null without, and
-   * fixes, those of the points after it, null for none.
-   * @typedef {{ route: ServerRoute, departure: any, fixes: any[] }} SetupFor
+   * fixes, those of the points after it, null for none; noDeparture, why
+   * a route that starts at an aerodrome has no departure, once looked up
+   * again, see CockpitSetup.withDeparture.
+   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string }} SetupFor
    */
 
   /**
@@ -490,10 +492,18 @@
    * one that no longer holds.
    */
   class CockpitSetup {
-    constructor() {
+    /**
+     * @param {() => FacilityLoader | null} [facLoader] the sim's facility
+     * loader, null without one yet, to look the departure up again by:
+     * see withDeparture.
+     */
+    constructor(facLoader) {
+      this.facLoader = facLoader || (() => null);
       // on: the switch, as SkyDemonConnect's last answer had it. The
       // rest is the flight's, see reset, set here too for their types.
       this.on = true;
+      // looking: a set-up looks for its departure, see setUp.
+      this.looking = false;
       /** @type {{ for: SetupFor, why: string } | null} */
       this.parked = null;
       this.generation = 0;
@@ -618,6 +628,7 @@
       // at the last look, null before, and power what their power
       // signals said as their key last changed, see powerSummary.
       this.generation++;
+      this.looking = false;
       this.parked = null;
       this.armed = "";
       this.powered = null;
@@ -666,8 +677,9 @@
      * @returns {Promise<SetupTold | null>}
      */
     set(route, departure, fixes, current, flew, why) {
-      // Once a flight: what the pilot set since stays.
-      if (this.over) {
+      // Once a flight: what the pilot set since stays. While a set-up
+      // looks for its departure, it gives way to this one: see setUp.
+      if (this.over && !this.looking) {
         return Promise.resolve(null);
       }
       this.waiting = { route, departure, fixes };
@@ -850,6 +862,33 @@
       console.log("[SkyDemonConnect] " + started);
       this.state = started + this.armedLine(w);
       this.done = false;
+      // Set meanwhile, a newer route waits instead, see set.
+      this.looking = true;
+      const found = await this.withDeparture(w);
+      // A flight left meanwhile reset it, and its next set-up may look.
+      if (generation === this.generation) {
+        this.looking = false;
+      }
+      if (!current()) {
+        this.aborted(w, generation, true);
+        return null;
+      }
+      // The lookup may have taken a while: not once the set-up was turned
+      // off, the aircraft left the start or taxies, or a route came, e.g.
+      // the same, sent again once its points were found.
+      // Set meanwhile, see set, though cleared above.
+      const again = /** @type {SetupFor | null} */ (this.waiting);
+      let late = this.whyNot(w.route, "it is off");
+      if (again) {
+        late =
+          again.route.id === w.route.id
+            ? "the route came again"
+            : "a newer route came";
+      }
+      if (late) {
+        this.stopped(w, generation, late);
+        return null;
+      }
       // What the aircraft held right before: a value read back as it was
       // is not taken, see recheck too.
       const now = this.values();
@@ -859,12 +898,12 @@
       const skipped = [];
       /** @type {SetupStep[]} */
       const steps = [];
-      altitudeSteps(w, steps, skipped);
-      courseSteps(w, steps, skipped);
+      altitudeSteps(found, steps, skipped);
+      courseSteps(found, steps, skipped);
       qnhSteps(steps, skipped);
-      comSteps(w, steps, skipped);
-      navaidSteps(w, steps, skipped);
-      const plan = loadsPlan(w, null, skipped);
+      comSteps(found, steps, skipped);
+      navaidSteps(found, steps, skipped);
+      const plan = loadsPlan(found, null, skipped);
       this.loads = !plan && enginesOff() ? held : null;
 
       const sends = steps.map((s) => s.set());
@@ -950,6 +989,45 @@
       this.done = true;
       told.later = this.recheck(told, steps, now, loaded, current, generation);
       return told;
+    }
+
+    /**
+     * w, with the airport at its route's start looked up again where it
+     * has none though the route starts at an aerodrome, see airportAgain:
+     * the lookup as the route came may have found none as the sim still
+     * loaded the flight. How it was found is logged; without, why not is
+     * in noDeparture, for the line of the COM radios. At most
+     * SETUP_LOOKUP_MS, without a facility loader not at all. Never fails.
+     * @param {SetupFor} w
+     * @returns {Promise<SetupFor>}
+     */
+    async withDeparture(w) {
+      const p = w.route.points[0];
+      if (w.departure || !p || !p.aerodrome) {
+        return w;
+      }
+      const loader = this.facLoader();
+      if (!loader) {
+        return w;
+      }
+      let found;
+      try {
+        found = await within(
+          airportAgain(loader, p, (w.route.airports || [])[0]),
+          SETUP_LOOKUP_MS,
+        );
+      } catch (e) {
+        found = { fac: null, how: errorText(e) };
+      }
+      const what =
+        "[SkyDemonConnect] cockpit set-up: no airport at the route's start" +
+        " as it came, ";
+      if (!found.fac) {
+        console.log(what + "nor now: " + found.how);
+        return Object.assign({}, w, { noDeparture: found.how });
+      }
+      console.log(what + ident(found.fac) + " found now, " + found.how);
+      return Object.assign({}, w, { departure: found.fac });
     }
 
     /**
@@ -1144,6 +1222,34 @@
         this.over = false;
         this.waiting = w;
       }
+    }
+
+    /**
+     * Notes that a set-up for w stopped as it looked for its departure,
+     * see setUp, why saying why, e.g. "taxiing" or "a newer route came",
+     * in the flight of generation: logged, and in state. It set nothing,
+     * so it waits again, tried with the next poll, see tick, or the newer
+     * route does.
+     * @param {SetupFor} w
+     * @param {number} generation
+     * @param {string} why
+     */
+    stopped(w, generation, why) {
+      if (generation !== this.generation) {
+        return;
+      }
+      this.over = false;
+      if (!this.waiting) {
+        this.waiting = w;
+      }
+      this.why = why;
+      console.log(
+        "[SkyDemonConnect] cockpit not set up: " +
+          why +
+          ", as it looked for the departure; it set nothing, so it tries again",
+      );
+      this.state = "Cockpit not set up: " + why + this.armedLine(this.waiting);
+      this.done = false;
     }
 
     /**

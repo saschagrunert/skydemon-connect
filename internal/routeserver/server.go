@@ -550,6 +550,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
 	out := s.withKept(got.route).Route
+	out.Airports = airportsAt(out.Points, s.knownAirports())
 	out.Follows = got.follows
 	out.CockpitSetup = s.setupOn()
 	out.CockpitSetupDone = got.setupDone

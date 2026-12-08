@@ -631,14 +631,14 @@
           "[SkyDemonConnect] " +
             this.nameOf(route) +
             (this.sentId === route.id
-              ? " sent again with its navaids"
+              ? " sent again with its points"
               : " sent, looked up again"),
         );
         this.send(
           route,
           true,
           this.sentId === route.id
-            ? "sent by itself again with its navaids"
+            ? "sent by itself again with its points"
             : "sent by itself at its start, looked up again",
         );
       }

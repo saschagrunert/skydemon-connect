@@ -46,8 +46,14 @@ code such as `DE-0123` next to an airport leaves the airport its match;
 the first and last one are the departure and destination. Where the
 sim's nearest airport has such a code, the airport is taken only if it
 lies within 500 m of it, as for a helipad on the airfield: an aerodrome
-at a hospital's pad near an airport stays a user waypoint. Each radio
-aid becomes the sim's nearest VOR or NDB within 0.25 NM, 463 m, and any
+at a hospital's pad near an airport stays a user waypoint. Should the
+sim's search find none where SkyDemonConnect, by the same rules, finds
+one in the sim's list of airports, e.g. as MSFS still loads the flight,
+the airport of that code is taken; where MSFS doesn't answer that
+lookup within 10 seconds either, the point counts as not found yet, see
+below, and where it answers that it has no such airport, e.g. an
+add-on's since removed, it stays a user waypoint. Each radio aid
+becomes the sim's nearest VOR or NDB within 0.25 NM, 463 m, and any
 other point, e.g. a reporting point, an IFR waypoint or one SkyDemon
 knows no type of, the sim's nearest waypoint, VOR or NDB within 0.1 NM,
 185 m, as SkyDemon places it on one. The waypoints include the sim's
@@ -110,10 +116,12 @@ as they are, also one of the same name.
 When MSFS doesn't answer the search for a navaid or waypoint within 10
 seconds, e.g. while it still loads its data as the flight starts, that
 point stays a user waypoint, named by its kind as above, and after two
-such points the rest of the route's do; the MFD says how many, apart from
-what the route was loaded without, e.g. points the G1000 refused. On the
-ground at the route's start the G1000 then loads it once more, unless the
-flight plan was changed since, and the
+such points the rest of the route's do. So does an aerodrome whose
+airport MSFS doesn't answer for by its code, see above, though without
+counting towards those two. The MFD says how many points weren't found
+yet, apart from what the route was loaded without, e.g. points the G1000
+refused. On the ground at the route's start the G1000 then loads it once
+more, unless the flight plan was changed since, and the
 [EFB app](avionics.md#other-avionics), if it sent the route by itself,
 sends it once more when the points are found.
 
