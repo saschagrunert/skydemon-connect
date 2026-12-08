@@ -73,8 +73,9 @@ const G1000Header = "Skydemonconnect-G1000"
 // route plugin's carry FailedParam, the ID of a route it failed to load
 // for good, which the EFB app may then send, SetupDoneParam and
 // SetupStateParam: see fromPlugin. The EFB app's carry SetupDoneParam
-// too, and FlightParam, for the log: see logEFB. The scripts have them
-// as text: a test checks that they match.
+// too, FlightParam, LegParam, GPSPrevParam and GPSNextParam, for the
+// log: see logEFB. The scripts have them as text: a test checks that
+// they match.
 const (
 	RoutePath    = "/route"
 	VATSIMPath   = "/vatsim"

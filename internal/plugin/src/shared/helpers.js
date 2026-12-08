@@ -62,8 +62,16 @@
    * says nothing.
    */
   function positionKnown() {
-    const lat = Math.abs(SimVar.GetSimVarValue("PLANE LATITUDE", "degrees"));
-    const lon = Math.abs(SimVar.GetSimVarValue("PLANE LONGITUDE", "degrees"));
+    return onGlobe(planePosition());
+  }
+
+  /**
+   * Whether p, { lat, lon }, is a position the sim has: on the globe, and
+   * not at 0°/0°, see positionKnown.
+   */
+  function onGlobe(p) {
+    const lat = Math.abs(p.lat);
+    const lon = Math.abs(p.lon);
     // NaN fails every comparison: asked for what is valid.
     return (
       lat <= 90 &&

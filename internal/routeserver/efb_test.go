@@ -70,6 +70,60 @@ func TestEFBSetupLogged(t *testing.T) {
 	}
 }
 
+// The leg the EFB app's pilot log flies and the GPS's waypoints it reads,
+// by their query parameters, are logged as they change, on one line,
+// cleaned and cut short, the waypoints "none" where it reads none; again
+// after a request without them, or in another flight; not from a request
+// without them, as from an older EFB app.
+func TestEFBLegLogged(t *testing.T) {
+	t.Parallel()
+
+	s, out := setupServer(t, nil, false)
+	leg := func(text string) string {
+		return "&" + routeserver.LegParam + "=" + url.QueryEscape(text)
+	}
+	gps := func(prev, next string) string {
+		return "&" + routeserver.GPSPrevParam + "=" + url.QueryEscape(prev) +
+			"&" + routeserver.GPSNextParam + "=" + url.QueryEscape(next)
+	}
+	onward := "on the leg to OSMOX (passed LOMED at 08:02Z)"
+	long := "on the leg to " + strings.Repeat("x", routeserver.MaxLeg)
+
+	for _, path := range []string{
+		efbAsks(""),
+		efbAsks(leg("on the first leg, to LOMED, until the takeoff") + gps("", "")),
+		efbAsks(leg("on the first leg, to LOMED, until the takeoff") + gps("", "")),
+		efbAsks(leg(onward+"\n\u202e") + gps(" lomed\x07", "OSMOX")),
+		efbAsks(leg(onward) + gps(" lomed", "OSMOX")),
+		efbAsks(gps("", "OSMOX")),
+		efbAsks(leg(onward) + gps("", "OSMOX")),
+		efbAsks(leg(long) + gps(strings.Repeat("Y", 100), "")),
+		// The same in the next flight.
+		efbAsks(leg(onward) + gps("", "OSMOX") + "&" + routeserver.FlightParam + "=2"),
+	} {
+		get(t, s, routeserver.Addr, path, coui)
+	}
+
+	log := out.String()
+	for text, n := range map[string]int{
+		"route: the EFB's pilot log: on the first leg, to LOMED, until the takeoff\n": 1,
+		"route: the EFB reads the GPS's waypoints: from none to none\n":               1,
+		"route: the EFB's pilot log: " + onward + "\n":                                3,
+		"route: the EFB reads the GPS's waypoints: from lomed to OSMOX\n":             1,
+		"route: the EFB reads the GPS's waypoints: from none to OSMOX\n":              2,
+		"route: the EFB's pilot log: on the leg to " +
+			strings.Repeat("x", routeserver.MaxLeg-len("on the leg to ")) + "\n": 1,
+		"route: the EFB reads the GPS's waypoints: from " +
+			strings.Repeat("Y", routeserver.MaxGPSIdent) + " to none\n": 1,
+		"\u202e": 0,
+		" | ":    0,
+	} {
+		if got := strings.Count(log, text); got != n {
+			t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)
+		}
+	}
+}
+
 // The width of its page that an older EFB app sends is ignored: answered
 // as without it, and not logged.
 func TestEFBWidthIgnored(t *testing.T) {
@@ -156,7 +210,9 @@ func TestEFBLoggedRoutesOff(t *testing.T) {
 
 	s, out := setupServer(t, nil, true)
 	query := "&" + routeserver.SetupDoneParam + "=" +
-		url.QueryEscape("Cockpit not set up: it is off")
+		url.QueryEscape("Cockpit not set up: it is off") +
+		"&" + routeserver.LegParam + "=" + url.QueryEscape("on the leg to OSMOX (joined it)") +
+		"&" + routeserver.GPSPrevParam + "=&" + routeserver.GPSNextParam + "=OSMOX"
 
 	get(t, s, routeserver.Addr, efbAsks(query+"+x"), "")
 
@@ -168,6 +224,8 @@ func TestEFBLoggedRoutesOff(t *testing.T) {
 	log := out.String()
 	for text, n := range map[string]int{
 		"route: the EFB's cockpit set-up: Cockpit not set up: it is off\n": 1,
+		"route: the EFB's pilot log: on the leg to OSMOX (joined it)\n":    1,
+		"route: the EFB reads the GPS's waypoints: from none to OSMOX\n":   1,
 		"it is off x": 0,
 	} {
 		if got := strings.Count(log, text); got != n {

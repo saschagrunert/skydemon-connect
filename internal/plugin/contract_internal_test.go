@@ -110,6 +110,19 @@ func TestScriptsMatchServer(t *testing.T) {
 			}
 		}
 	}
+
+	// The EFB's pilot log's leg and the GPS's waypoints, for the log, each
+	// through queryValue, also where Prettier breaks the line before it.
+	text := script(t, efbScript)
+
+	for _, param := range []string{
+		routeserver.LegParam, routeserver.GPSPrevParam, routeserver.GPSNextParam,
+	} {
+		re := regexp.MustCompile(`"&` + regexp.QuoteMeta(param) + `=" \+\s+queryValue\(`)
+		if !re.MatchString(text) {
+			t.Errorf("%s: no %s through queryValue", efbScript, param)
+		}
+	}
 }
 
 // numberRE finds a script's constant of a number, e.g. const POLL_MS = 3000;.
@@ -254,6 +267,23 @@ func TestSetupDoneFits(t *testing.T) {
 			t.Errorf("%s sends %d characters, the route server takes %d bytes",
 				path, n, routeserver.MaxSetupDone)
 		}
+	}
+}
+
+// The pilot log's leg, of LEG_NOTE_MAX characters at most, and the
+// GPS's waypoints, of GPS_IDENT_MAX each, as TestSetupDoneFits counts
+// them, fit in what the route server takes.
+func TestLegFits(t *testing.T) {
+	t.Parallel()
+
+	if n := number(t, efbScript, "LEG_NOTE_MAX"); 3*n > routeserver.MaxLeg {
+		t.Errorf("the EFB sends %d characters of its leg, the route server takes %d bytes",
+			n, routeserver.MaxLeg)
+	}
+
+	if n := number(t, efbScript, "GPS_IDENT_MAX"); 3*n > routeserver.MaxGPSIdent {
+		t.Errorf("the EFB sends %d characters of an ident, the route server takes %d bytes",
+			n, routeserver.MaxGPSIdent)
 	}
 }
 
