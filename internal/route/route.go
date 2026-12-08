@@ -237,6 +237,13 @@ type Route struct {
 	// without asking. "" otherwise.
 	Follows string  `json:"follows"`
 	Points  []Point `json:"points"`
+	// Airports are the codes of the sim's airports at Points, by index,
+	// as the route server finds them among the sim's airports, by the
+	// plugins' rules, "" for a point that is no aerodrome or has none:
+	// for the plugins to look an airport up by, should their own search
+	// find none, e.g. as the sim still loads a flight. Nil without the
+	// sim's airports.
+	Airports []string `json:"airports,omitempty"`
 	// SavedAt is when the route was saved, as its file's modification
 	// time, in milliseconds since 1970: the plugins tell by it a route
 	// saved before the flight from one saved during it.

@@ -110,15 +110,25 @@
    * The sim's facility of a kind nearest to p within m metres, as
    * { fac, m } with its distance, or null. A lookup the sim doesn't answer
    * fails after limitMs, with timedOut set, so that the ones after it run:
-   * see within.
+   * see within. fresh: in a new session, which the searches after it
+   * keep, see searchNearest.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
+   * @param {boolean} [fresh]
    * @returns {Promise<Near | null>}
    */
-  function nearestFacility(loader, p, searchType, facilityType, m, limitMs) {
+  function nearestFacility(
+    loader,
+    p,
+    searchType,
+    facilityType,
+    m,
+    limitMs,
+    fresh,
+  ) {
     const next = searching.then(() =>
       within(
-        searchNearest(loader, p, searchType, facilityType, m),
+        searchNearest(loader, p, searchType, facilityType, m, fresh),
         limitMs,
       ).catch((e) => {
         // A search that failed may be off: the next one starts anew.
@@ -182,14 +192,19 @@
 
   /**
    * The search of nearestFacility, in the sim's session for searchType,
-   * which is kept for the searches after it.
+   * which is kept for the searches after it; fresh, in a new one, as the
+   * one kept may answer nothing new where it should, e.g. right after
+   * the sim loaded a flight. The one it replaces is never released, as
+   * the framework has no way to: a fresh one is started once per attempt
+   * of the cockpit set-up at most, see airportAgain.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
+   * @param {boolean} [fresh]
    * @returns {Promise<Near | null>}
    */
-  async function searchNearest(loader, p, searchType, facilityType, m) {
+  async function searchNearest(loader, p, searchType, facilityType, m, fresh) {
     const started = generation;
-    let search = searches.get(searchType);
+    let search = fresh ? undefined : searches.get(searchType);
     if (!search || search.loader !== loader) {
       search = {
         loader,
@@ -314,11 +329,13 @@
 
   /**
    * The sim's airport nearest to p within AERODROME_MATCH_M whose code is
-   * of AIRPORT_IDENT, or null.
+   * of AIRPORT_IDENT, or null; fresh: searched in a new session, see
+   * searchNearest.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
+   * @param {boolean} [fresh]
    */
-  async function nearestAirport(loader, p) {
+  async function nearestAirport(loader, p, fresh) {
     const near = await nearestFacility(
       loader,
       p,
@@ -326,8 +343,128 @@
       sdk.FacilityType.Airport,
       AERODROME_MATCH_M,
       AIRPORT_SEARCH_MS,
+      fresh,
     );
     return near ? near.fac : null;
+  }
+
+  /**
+   * The ICAO of the sim's airport of code, as facility takes it: an
+   * IcaoValue where the framework makes them, else its V1 string. An
+   * airport's has neither region nor airport.
+   */
+  function airportIcao(code) {
+    const ICAO = sdk.ICAO;
+    return ICAO && typeof ICAO.value === "function"
+      ? ICAO.value("A", "", "", code)
+      : "A" + " ".repeat(6) + code.padEnd(5);
+  }
+
+  /**
+   * The sim's airport of code, the one SkyDemonConnect found among the
+   * sim's airports at p, an aerodrome, see ServerRoute.airports, where it
+   * lies within AERODROME_MATCH_M of p, else null, also without a code:
+   * for where nearestAirport found none, as its search may right after
+   * the sim loaded a flight. Fails after SEARCH_MS without an answer.
+   * @param {FacilityLoader} loader
+   * @param {ServerPoint} p
+   * @param {string | undefined} code
+   */
+  async function airportByCode(loader, p, code) {
+    if (typeof code !== "string" || !AIRPORT_IDENT.test(code)) {
+      return null;
+    }
+    const fac = await within(
+      // An older loader's way of saying it has none: see facility.
+      facility(loader, sdk.FacilityType.Airport, airportIcao(code)).catch(
+        () => null,
+      ),
+      SEARCH_MS,
+    );
+    return fac &&
+      ident(fac) === code &&
+      distanceM(p.lat, p.lon, fac.lat, fac.lon) <= AERODROME_MATCH_M
+      ? fac
+      : null;
+  }
+
+  /**
+   * The sim's airport at p, an aerodrome, see nearestAirport, else the
+   * one of code, its code, see airportByCode. One whose lookup by its
+   * code got no answer counts in look.failed, as a navaid whose search
+   * failed: the sim may still load its data, and the route is looked up
+   * again. One the sim says it has no airport of the code for is none,
+   * as one without a code, e.g. a glider site: SkyDemonConnect's list
+   * may be one kept from before, e.g. with an add-on's airport since
+   * removed. Logged where the search found none.
+   * @param {FacilityLoader} loader
+   * @param {ServerPoint} p
+   * @param {string | undefined} code
+   */
+  async function airportAt(loader, p, code, index, look) {
+    const near = await nearestAirport(loader, p);
+    if (near || !code) {
+      return near;
+    }
+    const what =
+      "[SkyDemonConnect] point " +
+      index +
+      " (" +
+      p.type +
+      "): no airport within " +
+      AERODROME_MATCH_M / METERS_PER_NM +
+      " NM by the sim's search, ";
+    try {
+      const fac = await airportByCode(loader, p, code);
+      if (fac) {
+        console.log(what + ident(fac) + " by its code");
+        return fac;
+      }
+      console.log(what + "nor " + code + " by its code");
+    } catch (e) {
+      console.error(
+        what + "no answer for " + code + " by its code: " + errorText(e),
+      );
+      if (e && e.timedOut) {
+        look.failed++;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The sim's airport at p, an aerodrome, looked up again, as the lookup
+   * as its route came found none, e.g. as the sim still loaded the
+   * flight: by code, its code, if any, see airportByCode, else by a
+   * search in a new session, see nearestAirport. As { fac, how }, how
+   * saying how it was found, else why none was, e.g. "none within 1 NM
+   * of it, nor EDDP by its code". Never fails.
+   * @param {FacilityLoader} loader
+   * @param {ServerPoint} p
+   * @param {string | undefined} code
+   * @returns {Promise<{ fac: any, how: string }>}
+   */
+  async function airportAgain(loader, p, code) {
+    const radius = AERODROME_MATCH_M / METERS_PER_NM + " NM";
+    let byCode = code ? ", nor " + code + " by its code" : "";
+    try {
+      const fac = await airportByCode(loader, p, code);
+      if (fac) {
+        return { fac, how: "by its code" };
+      }
+    } catch (e) {
+      byCode = ", nor an answer for " + code + " by its code: " + errorText(e);
+    }
+    let near = "none within " + radius + " of it";
+    try {
+      const fac = await nearestAirport(loader, p, true);
+      if (fac) {
+        return { fac, how: "by a search within " + radius };
+      }
+    } catch (e) {
+      near = "no answer to a search within " + radius + ": " + errorText(e);
+    }
+    return { fac: null, how: near + byCode };
   }
 
   /**
@@ -603,7 +740,8 @@
    * the ident of the user waypoint of each without, see userIdents, by
    * the points' names in names, else their own; whether a name gave it,
    * see namedIdents; and how many points have none as a navaid or
-   * waypoint search failed: { facs, idents, named, failed }.
+   * waypoint search failed, or an airport SkyDemonConnect has wasn't
+   * found, see airportAt: { facs, idents, named, failed }.
    * @param {FacilityLoader} loader
    * @param {ServerRoute} route
    * @param {(string | undefined)[] | null} [names]
@@ -611,12 +749,13 @@
    */
   async function facilitiesOf(loader, route, names) {
     const look = { before: null, same: false, failed: 0, timeouts: 0 };
+    const codes = route.airports || [];
     const facs = [];
     const prefixes = [];
     for (const [index, p] of route.points.entries()) {
       look.same = false;
       const fac = p.aerodrome
-        ? await nearestAirport(loader, p)
+        ? await airportAt(loader, p, codes[index], index, look)
         : await nearestFix(loader, p, index, look);
       if (p.aerodrome) {
         look.before = fac;

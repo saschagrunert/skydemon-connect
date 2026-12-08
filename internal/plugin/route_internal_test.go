@@ -48,6 +48,7 @@ func fullRoute() route.Route {
 				Fix:         &route.Fix{Ident: "LIPU", Lat: 45.3951, Lon: 11.8491},
 			},
 		},
+		Airports:    []string{"LIPU"},
 		SavedAt:     1764500000000,
 		LevelFt:     3500,
 		FlightLevel: true,
@@ -166,8 +167,9 @@ func nonZero(t *testing.T, v reflect.Value, path string) {
 }
 
 // A route far longer than any planned, of 500 points named in 40
-// characters beyond ASCII, sends well within what the plugins read of an
-// answer, routeserver.MaxProven, so that the cap never cuts off a route.
+// characters beyond ASCII, each at an airport of a 9 character code,
+// sends well within what the plugins read of an answer,
+// routeserver.MaxProven, so that the cap never cuts off a route.
 func TestRouteFitsProof(t *testing.T) {
 	t.Parallel()
 
@@ -175,6 +177,7 @@ func TestRouteFitsProof(t *testing.T) {
 	p := r.Points[0]
 	p.Name, p.Ident = strings.Repeat("Ä", 40), "ABCDE"
 	r.Points = slices.Repeat([]route.Point{p}, 500)
+	r.Airports = slices.Repeat([]string{"ABCDEFGHI"}, 500)
 
 	got, err := json.Marshal(r)
 	if err != nil {

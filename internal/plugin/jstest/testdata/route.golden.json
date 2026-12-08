@@ -18,6 +18,7 @@
       "nameFrom": "openaip"
     }
   ],
+  "airports": ["LIPU"],
   "savedAt": 1764500000000,
   "levelFt": 3500,
   "flightLevel": true,

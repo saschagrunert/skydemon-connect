@@ -7130,6 +7130,332 @@ test("Sender: the route's first point, no airport, is no navaid of the set-up, a
   );
 });
 
+// NAV_ROUTE with its start at EDAA by its code, as SkyDemonConnect
+// finds it among the sim's airports, and the sim's EDAA by its ICAO as
+// MSFS has an airport's, without region, for a lookup by its code.
+const CODE_ROUTE = Object.assign({}, NAV_ROUTE, {
+  airports: ["EDAA", "", "", "", ""],
+});
+const EDAA_BY_CODE = Object.assign({}, NAV_FACILITIES[0], {
+  icao: "A      EDAA ",
+});
+
+/**
+ * cockpitSender's of box, whose sim's airport searches find none the
+ * first box.misses times, its lookups of an airport by its code get no
+ * answer the first box.codeHangs times, and its airport search number box.holdAt,
+ * from 1, waits for box.release, a promise: each as the sim may right
+ * after it loaded a flight. box.searches counts the airport searches.
+ */
+function missingSender(box) {
+  box.misses = box.misses || 0;
+  box.codeHangs = box.codeHangs || 0;
+  box.searches = 0;
+  const t = cockpitSender(box);
+  const loader = t.s.facLoader;
+  const start = loader.startNearestSearchSession;
+  loader.startNearestSearchSession = (search) =>
+    start(search).then((session) => ({
+      searchNearest: (...a) => {
+        if (search !== SEARCH.Airport) {
+          return session.searchNearest(...a);
+        }
+        box.searches++;
+        const held =
+          box.searches === box.holdAt ? box.release : Promise.resolve();
+        return held.then(() => {
+          if (box.misses > 0) {
+            box.misses--;
+            return { added: [], removed: [] };
+          }
+          return session.searchNearest(...a);
+        });
+      },
+    }));
+  const get = loader.getFacility;
+  loader.getFacility = (type, icao) => {
+    if (icao.startsWith("A      ") && box.codeHangs > 0) {
+      box.codeHangs--;
+      return new Promise(() => {});
+    }
+    return get(type, icao);
+  };
+  return t;
+}
+
+/** The COM radios' key events of all. */
+function comEvents(all) {
+  return plain(all).filter(([event]) => /^K:COM/.test(event));
+}
+
+const COM_EVENTS = [
+  ["K:COM2_RADIO_SET_HZ", 123130000],
+  ["K:COM_RADIO_SET_HZ", 121855000],
+  ["K:COM_STBY_RADIO_SET_HZ", 121900000],
+];
+
+test("Sender: the airport at the route's start that the sim's search missed is found by its code, sent and set up with it", async () => {
+  const box = {
+    route: CODE_ROUTE,
+    misses: 1,
+    facilities: [EDAA_BY_CODE].concat(NAV_FACILITIES.slice(1)),
+  };
+  const { s, all, logged } = missingSender(box);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(plain(box.sent[0].departureAirport), { id: "EDAA" });
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] point 0 (Aerodrome): no airport within 1 NM by" +
+        " the sim's search, EDAA by its code",
+    ),
+  );
+  assert.deepEqual(comEvents(all), COM_EVENTS);
+});
+
+test("Sender: a set-up of a route whose lookups found no airport at its start finds it by its code", async () => {
+  // The sim answers neither the route's lookup by its code nor the one
+  // again 30 s later within 10 s, as it still loads the flight.
+  const box = {
+    route: CODE_ROUTE,
+    misses: Infinity,
+    codeHangs: 2,
+    facilities: [EDAA_BY_CODE].concat(NAV_FACILITIES.slice(1)),
+    timers: [15000, 1000, 2000, 10000],
+  };
+  const { s, all, logged, clock } = missingSender(box);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.equal(box.sent[0].departureAirport, undefined);
+  assert.equal(
+    s.status.get(),
+    "Handed to the avionics at 01:00Z; 1 point not found yet, as positions",
+  );
+  // The set-up waits for the lookup again.
+  assert.deepEqual(plain(all), []);
+  clock.now += 31000;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(comEvents(all), COM_EVENTS);
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: no airport at the route's start" +
+        " as it came, EDAA found now, by its code",
+    ),
+  );
+  assert.ok(
+    s.setupLines
+      .get()
+      .includes("COM2 ATIS 123.130: EDAA's, of the sim's airport data"),
+  );
+});
+
+test("Sender: a set-up of a route whose lookup found no airport at its start, of no code, finds it by a search", async () => {
+  const box = { route: NAV_ROUTE, misses: 1 };
+  const { s, all, logged } = missingSender(box);
+  await poll(s);
+  // Sent with the start as a position: no code tells that the sim has
+  // an airport there.
+  assert.equal(box.sent.length, 1);
+  assert.equal(box.sent[0].departureAirport, undefined);
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
+  assert.deepEqual(comEvents(all), COM_EVENTS);
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: no airport at the route's start" +
+        " as it came, EDAA found now, by a search within 1 NM",
+    ),
+  );
+});
+
+/**
+ * missingSender's of NAV_ROUTE, the set-up's search for its departure
+ * held until release is called: { release, ... }.
+ */
+function lookingSender() {
+  let release = () => {};
+  const box = {
+    route: NAV_ROUTE,
+    misses: 1,
+    holdAt: 3,
+    release: new Promise((r) => {
+      release = r;
+    }),
+  };
+  return Object.assign(missingSender(box), { box, release });
+}
+
+test("Sender: a set-up done looking for its departure sets nothing once the aircraft taxies, the set-up is off or a newer route came", async () => {
+  // Taxiing meanwhile: it tries again once stopped, and looks anew.
+  const t = lookingSender();
+  await poll(t.s);
+  assert.equal(t.box.searches, 3);
+  t.values["GROUND VELOCITY"] = 10;
+  t.release();
+  await settle();
+  assert.deepEqual(plain(t.all), []);
+  assert.match(t.s.setup.state, /^Cockpit not set up: taxiing\n/);
+  assert.ok(
+    t.logged.log.includes(
+      "[SkyDemonConnect] cockpit not set up: taxiing, as it looked for the" +
+        " departure; it set nothing, so it tries again",
+    ),
+  );
+  t.values["GROUND VELOCITY"] = 0;
+  await poll(t.s);
+  assert.equal(t.box.searches, 4);
+  assert.deepEqual(comEvents(t.all), COM_EVENTS);
+
+  // Turned off meanwhile.
+  const off = lookingSender();
+  await poll(off.s);
+  off.s.setup.on = false;
+  off.release();
+  await settle();
+  assert.deepEqual(plain(off.all), []);
+  assert.match(off.s.setup.state, /^Cockpit not set up: it is off/);
+  assert.equal(off.s.setup.over, false);
+
+  // A newer route meanwhile: it is set up instead.
+  const newer = lookingSender();
+  await poll(newer.s);
+  const n2 = Object.assign({}, NAV_ROUTE, { id: "n2" });
+  assert.equal(
+    await newer.s.setup.set(n2, NAV_FACILITIES[0], [], () => true, false),
+    null,
+  );
+  newer.release();
+  await settle();
+  assert.deepEqual(plain(newer.all), []);
+  assert.match(newer.s.setup.state, /^Cockpit not set up: a newer route came/);
+  assert.equal(newer.s.setup.waiting.route.id, "n2");
+  // As the newest, it is set up.
+  newer.box.route = n2;
+  await poll(newer.s);
+  assert.deepEqual(comEvents(newer.all), COM_EVENTS);
+  assert.equal(newer.s.setupLines.get().length > 0, true);
+
+  // The same route sent again meanwhile, e.g. once its points were found.
+  const same = lookingSender();
+  await poll(same.s);
+  assert.equal(
+    await same.s.setup.set(NAV_ROUTE, NAV_FACILITIES[0], [], () => true, false),
+    null,
+  );
+  same.release();
+  await settle();
+  assert.deepEqual(plain(same.all), []);
+  assert.match(same.s.setup.state, /^Cockpit not set up: the route came again/);
+  await poll(same.s);
+  assert.deepEqual(comEvents(same.all), COM_EVENTS);
+});
+
+test("Sender: a flight left as the set-up looks for its departure leaves the next flight's lookup on", async () => {
+  // The old flight's lookup ends as the next flight's set-up looks: a
+  // route set meanwhile still waits for it, see CockpitSetup.set.
+  const t = lookingSender();
+  await poll(t.s);
+  t.box.state = 1;
+  await poll(t.s);
+  t.s.setup.reset();
+  t.s.setup.looking = true;
+  t.release();
+  await settle();
+  assert.deepEqual(plain(t.all), []);
+  assert.equal(t.s.setup.looking, true);
+});
+
+test("Sender: a set-up that finds no airport at the route's start again says why", async () => {
+  // By its code too, where the sim answers it has none of it, e.g. an
+  // add-on's airport since removed: none, as without a code, not one
+  // to look up again.
+  const box = { route: CODE_ROUTE, misses: Infinity };
+  const { s, all, clock } = missingSender(box);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
+  assert.equal(s.facs.retryAt, 0);
+  clock.now += 31000;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(comEvents(all), []);
+  assert.ok(plain(all).some(([event]) => event === "K:NAV1_STBY_SET_HZ"));
+  assert.ok(
+    s.setupLines
+      .get()
+      .includes(
+        "COM not set: no airport at the route's start in the sim: none" +
+          " within 1 NM of it, nor EDAA by its code",
+      ),
+  );
+
+  // Nor without an answer in 20 s.
+  const late = {
+    route: NAV_ROUTE,
+    misses: 1,
+    holdAt: 3,
+    release: new Promise(() => {}),
+    timers: [15000, 1000, 2000, 20000],
+  };
+  const l = missingSender(late);
+  await poll(l.s);
+  assert.deepEqual(comEvents(l.all), []);
+  assert.ok(
+    l.s.setupLines
+      .get()
+      .includes(
+        "COM not set: no airport at the route's start in the sim: no answer" +
+          " in 20 s",
+      ),
+  );
+
+  // Without a code, at once.
+  const none = { route: NAV_ROUTE, misses: Infinity };
+  const t = missingSender(none);
+  await poll(t.s);
+  assert.deepEqual(comEvents(t.all), []);
+  assert.ok(
+    t.s.setupLines
+      .get()
+      .includes(
+        "COM not set: no airport at the route's start in the sim: none" +
+          " within 1 NM of it",
+      ),
+  );
+});
+
+test("Sender: a flight left while the set-up looks for the airport at the route's start again sets nothing", async () => {
+  // The route's two airport searches, then the set-up's, held.
+  let release = () => {};
+  const box = {
+    route: NAV_ROUTE,
+    misses: 1,
+    holdAt: 3,
+    release: new Promise((r) => {
+      release = r;
+    }),
+  };
+  const { s, all, logged } = missingSender(box);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.equal(box.searches, 3);
+  assert.match(s.setup.state, /^Cockpit set-up started: /);
+  box.state = 1;
+  await poll(s);
+  release();
+  await settle();
+  // Nothing set: it tries again, should the flight go on.
+  assert.deepEqual(plain(all), []);
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] Cockpit set-up aborted: the flight was left before" +
+        " it read back; it set nothing, so it tries again",
+    ),
+  );
+  assert.equal(s.setup.over, false);
+});
+
 test("Sender: an answer asked before a tap on the switch was done doesn't take it back", async () => {
   let release;
   const box = { route: NAV_ROUTE };

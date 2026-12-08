@@ -2,10 +2,12 @@ package routeserver_test
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -112,6 +114,58 @@ func TestStatus(t *testing.T) {
 	off := routeserver.New(&routeserver.Config{Dir: dir, Log: testutil.Log(t), Off: true})
 	if got := off.Status(); got != "" {
 		t.Errorf("off: %q", got)
+	}
+}
+
+// The route served has the code of the sim's airport at each of its
+// aerodromes, found as for its name, by the airports known now, for the
+// plugins to look it up by: none for one the sim has no such airport at,
+// nor for a point that is no aerodrome.
+func TestServedAirports(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", time.Now().Add(-time.Hour))
+
+	plain := served(t, routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t),
+	}))
+
+	if plain.Airports != nil {
+		t.Errorf("without airports: %q", plain.Airports)
+	}
+
+	// An airport at a point that is no aerodrome.
+	other := slices.IndexFunc(plain.Points, func(p route.Point) bool { return !p.Aerodrome })
+	if other < 0 {
+		t.Fatalf("aerodromes only: %+v", plain.Points)
+	}
+
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t),
+		Airports: func() []position.Airport {
+			t.Error("the route waited for the airports")
+
+			return nil
+		},
+		KnownAirports: func() []position.Airport {
+			return append(airports(), position.Airport{
+				Ident: "EDXX", Lat: plain.Points[other].Lat, Lon: plain.Points[other].Lon,
+			})
+		},
+	})
+
+	r := served(t, s)
+	last := len(r.Points) - 1
+	want := make([]string, len(r.Points))
+	want[0] = "EDDP"
+
+	if !slices.Equal(r.Airports, want) {
+		t.Errorf("airports %q, want %q", r.Airports, want)
+	}
+
+	if !r.Points[0].Aerodrome || !r.Points[last].Aerodrome {
+		t.Errorf("not from aerodrome to aerodrome: %+v", r.Points)
 	}
 }
 

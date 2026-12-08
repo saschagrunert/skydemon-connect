@@ -125,9 +125,13 @@
       // another's flight plan there, until it is offered away from it or
       // its load fails: see setUp. setupDone is what it did, for the EFB
       // app's page, which SkyDemonConnect hands on, "" for nothing yet in
-      // this flight: see pollUrl.
+      // this flight: see pollUrl. It looks up a departure not found
+      // again with the FMS's facility loader.
       /** @type {CockpitSetup} */
-      this.setup = new CockpitSetup();
+      this.setup = new CockpitSetup(() => {
+        const fms = this.fms();
+        return fms && fms.facLoader ? fms.facLoader : null;
+      });
       /** @type {string | null} */
       this.setupFor = null;
       this.setupDone = "";

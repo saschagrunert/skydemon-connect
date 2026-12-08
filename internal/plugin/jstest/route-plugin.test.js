@@ -99,6 +99,7 @@ function plugin(values, net, sdk, clock, globals, token) {
     "nearestFacility",
     "nearestFix",
     "nearestAirport",
+    "airportByCode",
     "resolve",
     "facility",
     "icaoOf",
@@ -3715,6 +3716,58 @@ test("facility: of a newer loader by an ICAO value as it is; of an older one by 
   );
 });
 
+test("airportByCode: by its IcaoValue, as MSFS 2024 takes it, the airport of the code within 1 NM only", async () => {
+  const { airportByCode } = plugin({}, {}, Object.assign({ ICAO }, FRAMEWORK));
+  const airport = (id, lat, lon) => ({
+    icao: "A      " + id.padEnd(5),
+    icaoStruct: ICAO.value("A", "", "", id),
+    lat,
+    lon,
+  });
+  // The sim's airports by the ident asked for: EDFF lies 2 NM away, and
+  // EDXX answers as another airport.
+  const sims = {
+    EDAA: airport("EDAA", 50, 7),
+    EDFF: airport("EDFF", 50 + 2 / 60, 7),
+    EDXX: airport("EDYY", 50, 7),
+  };
+  const asked = [];
+  const loader = {
+    tryGetFacility: (type, v) => {
+      asked.push([type, plain(v)]);
+      return Promise.resolve(sims[v.ident] || null);
+    },
+  };
+  const p = { lat: 50, lon: 7.001 };
+  assert.equal(await airportByCode(loader, p, "EDAA"), sims.EDAA);
+  assert.deepEqual(asked, [
+    [
+      T.Airport,
+      { __Type: "JS_ICAO", type: "A", region: "", airport: "", ident: "EDAA" },
+    ],
+  ]);
+  for (const code of ["EDFF", "EDXX", "EDZZ"]) {
+    assert.equal(await airportByCode(loader, p, code), null, code);
+  }
+  // Without a code, or one no airport's of the sim's matches, not asked.
+  asked.length = 0;
+  assert.equal(await airportByCode(loader, p, undefined), null);
+  assert.equal(await airportByCode(loader, p, "DE-0123"), null);
+  assert.deepEqual(asked, []);
+
+  // An older framework's, by its V1 string.
+  const older = plugin({}, {}, FRAMEWORK);
+  const edaa = fac("A", "EDAA", 50, 7);
+  const byString = facLoader([
+    Object.assign({}, edaa, { icao: "A      EDAA " }),
+  ]);
+  assert.equal(
+    (await older.airportByCode(byString, p, "EDAA")).icao,
+    "A      EDAA ",
+  );
+  assert.equal(await older.airportByCode(byString, p, "EDBB"), null);
+});
+
 test("icaoOf, ident: by a facility's IcaoValue where it has one, else its string", () => {
   const { icaoOf, ident } = plugin({}, {}, Object.assign({ ICAO }, FRAMEWORK));
   const newer = { icaoStruct: icaoValue("V", "ABC") };
@@ -5573,6 +5626,115 @@ test("cockpit set-up: the route's first point, no airport, is no navaid of the s
   assert.ok(
     setupLines(g).includes(
       "COM not set: no airport at the route's start in the sim",
+    ),
+  );
+});
+
+/**
+ * Has g's facility loader answer as the sim may right after it loaded a
+ * flight: its first airport search session finds none, ever, and its
+ * lookups of an airport by its code get no answer the first codeHangs
+ * times.
+ */
+function staleAirports(g, codeHangs) {
+  const loader = g.fms.facLoader;
+  const start = loader.startNearestSearchSession;
+  let first = true;
+  loader.startNearestSearchSession = (search) => {
+    if (search !== S.Airport || !first) {
+      return start(search);
+    }
+    first = false;
+    return Promise.resolve({
+      searchNearest: () => Promise.resolve({ added: [], removed: [] }),
+    });
+  };
+  const get = loader.getFacility;
+  let hangs = codeHangs || 0;
+  loader.getFacility = (type, icao) => {
+    if (icao.startsWith("A      ") && hangs > 0) {
+      hangs--;
+      return new Promise(() => {});
+    }
+    return get(type, icao);
+  };
+}
+
+// What the MFD says of a set-up of NAV_ROUTE that set the COM radios.
+const SET_COM =
+  "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM, NAV, ADF, LOAD";
+
+/** The COM radios' key events of g's. */
+function comEvents(g) {
+  return g.all.filter(([event]) => /^K:COM/.test(event));
+}
+
+test("cockpit set-up: an airport at the route's start the load didn't find is looked for again, by a new search", async () => {
+  const g = await withCockpit();
+  staleAirports(g);
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.scope.screen.textContent, SET_COM);
+  assert.deepEqual(comEvents(g), [
+    ["K:COM2_RADIO_SET_HZ", 123130000],
+    ["K:COM_RADIO_SET_HZ", 121855000],
+    ["K:COM_STBY_RADIO_SET_HZ", 121900000],
+  ]);
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: no airport at the route's start" +
+        " as it came, EDAA found now, by a search within 1 NM",
+    ),
+  );
+});
+
+test("cockpit set-up: an airport at the route's start SkyDemonConnect has a code for is found by it, the load retried", async () => {
+  // The sim's EDAA by its ICAO as MSFS has an airport's, without region.
+  const edaa = Object.assign({}, EDAA, { icao: "A      EDAA " });
+  const route = Object.assign({}, NAV_ROUTE, {
+    airports: ["EDAA", "", "", "", ""],
+  });
+  // Its code unanswered within 10 s as the route loads, and as it loads
+  // again.
+  const g = await withCockpit(
+    {},
+    {
+      facilities: [edaa].concat(NAV_FACILITIES.slice(1)),
+      timers: [2000, 10000],
+    },
+  );
+  staleAirports(g, 2);
+  await pollFor(g, route);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Aa - Bb loaded; 1 point not found yet, retrying",
+  );
+  assert.deepEqual(g.all, []);
+  await pollFor(g, route);
+  assert.deepEqual(comEvents(g), [
+    ["K:COM2_RADIO_SET_HZ", 123130000],
+    ["K:COM_RADIO_SET_HZ", 121855000],
+    ["K:COM_STBY_RADIO_SET_HZ", 121900000],
+  ]);
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: no airport at the route's start" +
+        " as it came, EDAA found now, by its code",
+    ),
+  );
+
+  // Found by its code as it loads: its departure.
+  const h = await withCockpit(
+    {},
+    { facilities: [edaa].concat(NAV_FACILITIES.slice(1)) },
+  );
+  staleAirports(h);
+  await pollFor(h, route);
+  assert.equal(h.scope.screen.textContent, SET_COM);
+  assert.equal(comEvents(h).length, 3);
+  assert.ok(
+    h.scope.logged.log.includes(
+      "[SkyDemonConnect] point 0 (Aerodrome): no airport within 1 NM by" +
+        " the sim's search, EDAA by its code",
     ),
   );
 });

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // NoRouteYet is Status while no route was saved on this PC yet.
@@ -66,6 +67,30 @@ func (s *Server) knownAirports() []position.Airport {
 	}
 
 	return s.airportsNow()
+}
+
+// airportsAt are the codes of the sim's airports among airports at
+// points, found as routeLabel finds them, see route.Route.Airports: nil
+// without airports.
+func airportsAt(points []route.Point, airports []position.Airport) []string {
+	if len(airports) == 0 {
+		return nil
+	}
+
+	out := make([]string, len(points))
+
+	for i := range points {
+		p := &points[i]
+		if !p.Aerodrome {
+			continue
+		}
+
+		if a, ok := position.NearestAirport(airports, p.Lat, p.Lon, position.IsIdent); ok {
+			out[i] = a.Ident
+		}
+	}
+
+	return out
 }
 
 // routeLabel is r's name as the MFD and the EFB app give it, DEP-DEST
