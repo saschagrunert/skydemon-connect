@@ -1388,7 +1388,7 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 		},
 	}
 
-	name, err := simbrief.Save(dir, plan, nil, nil, nil, record, testutil.Log(t))
+	name, err := simbrief.Save(dir, plan, nil, record, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}

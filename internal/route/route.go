@@ -276,6 +276,19 @@ type Route struct {
 	CockpitSetup      bool   `json:"cockpitSetup"`
 	CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`
 	CockpitSetupState string `json:"cockpitSetupState,omitempty"`
+	// SimBriefImported is, for the EFB app, the SimBrief plan
+	// SkyDemonConnect last imported by itself, nil for none: the route
+	// server sets it with each answer, as Follows.
+	SimBriefImported *Imported `json:"simbriefImported,omitempty"`
+}
+
+// Imported is a SimBrief plan SkyDemonConnect imported by itself: ID
+// tells it from the one before, counted from when SkyDemonConnect
+// started, in milliseconds since 1970, so that a copy started anew counts
+// on, and Text says what was saved, as the EFB app's import would.
+type Imported struct {
+	ID   int64  `json:"id"`
+	Text string `json:"text"`
 }
 
 // Title is the route's name, with which of its file's routes it is where

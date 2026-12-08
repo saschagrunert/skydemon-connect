@@ -371,6 +371,35 @@ test("tankKinds: the kinds and side of tank of a name", () => {
   }
 });
 
+test("tankKinds: the kinds of tank of more names", () => {
+  const { tankKinds } = app();
+  for (const [name, kinds] of [
+    ["Right Main", ["main"]],
+    ["Main1", ["main"]],
+    ["L_Main", ["main"]],
+    ["Mains", ["main"]],
+    ["Aux", ["aux"]],
+    ["Left Aux Tank", ["aux"]],
+    ["Center", ["center"]],
+    ["Centre tank", ["center"]],
+    ["CTR", ["center"]],
+    ["Wing tips", ["tip"]],
+    ["Left tip tank", ["tip"]],
+    ["External tank", ["external"]],
+    ["Ext 1", ["external"]],
+    ["Kraftstoff", []],
+    ["Main and aux", ["main", "aux"]],
+    ["Maintenance", []],
+    ["Domain", []],
+    ["Auxiliary", ["aux"]],
+    ["Tipsy", []],
+    ["Extra tank", []],
+    ["Centres", ["center"]],
+  ]) {
+    assert.deepEqual(Array.from(tankKinds(name).kinds), kinds, name);
+  }
+});
+
 /**
  * The fuel of loadPlan of values' aircraft, with the fuel loads given as
  * [name, gallons], in litres, and its tanks as [tank, gallons] to a

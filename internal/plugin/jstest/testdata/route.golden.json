@@ -69,5 +69,9 @@
   },
   "cockpitSetup": true,
   "cockpitSetupDone": "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
-  "cockpitSetupState": "Cockpit set-up waits for the avionics' power"
+  "cockpitSetupState": "Cockpit set-up waits for the avionics' power",
+  "simbriefImported": {
+    "id": 1,
+    "text": "New in SimBrief: Saved SimBrief's plan EDDK–EDLN, made just now, as SimBrief EDDK-EDLN.flightplan in SkyDemon's Routes folder: open it in SkyDemon."
+  }
 }

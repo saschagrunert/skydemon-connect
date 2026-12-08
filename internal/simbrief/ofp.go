@@ -120,40 +120,30 @@ func refusedError(message string) error {
 }
 
 // apiOFP is the part of an OFP that is used, of the many sections, e.g.
-// also weather and NOTAMs, which are left alone. CONFIRMED: SimBrief
-// makes its JSON from its XML, so numbers come as strings, and an empty
-// value as {}: see number and text. Unused, e.g.: general.route and
+// also weather, NOTAMs, the fuel and the weights, which are left alone:
+// the route is loaded with its aircraft's defaults in SkyDemon. CONFIRMED:
+// SimBrief makes its JSON from its XML, so numbers come as strings, and an
+// empty value as {}: see number and text. Unused, e.g.: general.route and
 // atc.route, aircraft's icaocode and name, and the fixes' stage. A SID's
-// or STAR's fixes, CONFIRMED wpts, flagged with is_sid_star "1" or
-// reached via its name, are left out of an IFR route but the SID's last,
-// see procedures, which tells them.
+// or STAR's fixes, CONFIRMED wpts, flagged with is_sid_star "1" or reached
+// via its name, are left out of an IFR route but the SID's last, see
+// procedures, which tells them.
 type apiOFP struct {
 	apiStatus
 
 	Params struct {
 		RequestID text `json:"request_id"`
-		// Units are the weights', "kgs" or "lbs", CONFIRMED kgs.
-		Units text `json:"units"`
 		// TimeGenerated is when SimBrief made the OFP, in seconds since
 		// 1970 (Unix time), UNCONFIRMED: as SimBrief's examples have it.
 		TimeGenerated number `json:"time_generated"`
 	} `json:"params"`
-	// Fuel's plan_ramp is the block fuel planned, and plan_landing the
-	// fuel left on landing at the destination, in Units, UNCONFIRMED.
-	Fuel struct {
-		PlanRamp    number `json:"plan_ramp"`
-		PlanLanding number `json:"plan_landing"`
-	} `json:"fuel"`
-	// Weights are the payload planned, in Units, UNCONFIRMED: pax_count
-	// passengers, the crew not among them, as SimBrief counts the crew in
-	// its empty weight, pax_weight each, and cargo, the bags and freight
-	// together, which payload, if given, is the sum of.
-	Weights struct {
-		PaxCount  number `json:"pax_count"`
-		PaxWeight number `json:"pax_weight"`
-		Cargo     number `json:"cargo"`
-		Payload   number `json:"payload"`
-	} `json:"weights"`
+	// Times are the flight's times planned, in Unix time, UNCONFIRMED:
+	// as SimBrief's documentation and third-party clients have them,
+	// sched_out off blocks and sched_off the takeoff.
+	Times struct {
+		SchedOut number `json:"sched_out"`
+		SchedOff number `json:"sched_off"`
+	} `json:"times"`
 	Origin      apiAirport `json:"origin"`
 	Destination apiAirport `json:"destination"`
 	// Alternate is the destination's alternate, UNCONFIRMED: an airport
@@ -498,8 +488,6 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 		Registration: strings.TrimSpace(string(ofp.Aircraft.Registration)),
 	}
 
-	loadsOf(p, ofp)
-
 	legs, highest, err := fixesOf(ofp.Navlog.Fixes, origin.Ident, destination.Ident)
 	if err != nil {
 		return nil, err
@@ -534,6 +522,7 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	p.FlightLevel = flightLevel(p.LevelFt, ofp.Origin.TransAlt)
 	p.CruiseKt = cruiseKt(ofp.General.CruiseTAS)
 	p.Generated = generated(ofp.Params.TimeGenerated)
+	p.Departure = departure(ofp)
 	alternateOf(p, ofp, destination)
 	p.Read = asRead(ofp, p)
 
@@ -566,6 +555,16 @@ func generated(t number) time.Time {
 	}
 
 	return time.Unix(int64(t.v), 0).UTC()
+}
+
+// departure is when the flight is planned to take off, sched_off, else
+// off blocks, sched_out, as generated reads them: the zero time without.
+func departure(ofp *apiOFP) time.Time {
+	if off := generated(ofp.Times.SchedOff); !off.IsZero() {
+		return off
+	}
+
+	return generated(ofp.Times.SchedOut)
 }
 
 // errSameAirport is an alternate at the destination itself.
@@ -642,26 +641,21 @@ func alternateRoute(ofp *apiOFP, destination Point, vfr bool) (*Alternate, error
 // maxRead bounds asRead's line.
 const maxRead = 600
 
-// asRead is what the fuel, payload, procedures, cruise, age and
-// alternate of p were made of, the OFP's fields as read, by their
-// names, "-" for one not given, for the log, so that the pilot can
-// compare them with SimBrief's plan: on one line, at most maxRead
-// characters, without the SimBrief user, which the OFP's fields used
-// don't hold.
+// asRead is what the procedures, cruise, age, departure and alternate of
+// p were made of, the OFP's fields as read, by their names, "-" for one
+// not given, for the log, so that the pilot can compare them with
+// SimBrief's plan: on one line, at most maxRead characters, without the
+// SimBrief user, which the OFP's fields used don't hold.
 func asRead(ofp *apiOFP, p *Plan) string {
-	w := ofp.Weights
 	proc := p.Procedures
 
 	parts := []string{
-		"units " + orNone(oneLine(string(ofp.Params.Units), maxCode)),
-		"fuel plan_ramp " + numText(ofp.Fuel.PlanRamp) + ", plan_landing " +
-			numText(ofp.Fuel.PlanLanding) + " (in units)",
-		"weights pax_count " + numText(w.PaxCount) + ", pax_weight " + numText(w.PaxWeight) +
-			", cargo " + numText(w.Cargo) + ", payload " + numText(w.Payload) + " (in units)",
 		"initial_altitude " + numText(ofp.General.InitialAltitude) + " ft, trans_alt " +
 			numText(ofp.Origin.TransAlt) + " ft, cruise_tas " +
 			numText(ofp.General.CruiseTAS) + " kt",
 		"time_generated " + numText(ofp.Params.TimeGenerated) + generatedText(p.Generated),
+		"sched_out " + numText(ofp.Times.SchedOut) + ", sched_off " +
+			numText(ofp.Times.SchedOff) + generatedText(p.Departure),
 		"SID " + orNone(proc.SID) + " runway " + orNone(proc.Runway) + ", STAR " +
 			orNone(proc.STAR) + " via " + orNone(proc.Via),
 		alternateRead(ofp, p),
@@ -701,8 +695,8 @@ func numText(n number) string {
 	return strconv.FormatFloat(n.v, 'f', -1, 64)
 }
 
-// generatedText is t, when the OFP was made, as asRead tells it, e.g. "
-// (2026-11-18 11:06Z)": "" for none.
+// generatedText is t, e.g. when the OFP was made, as asRead tells it,
+// e.g. " (2026-11-18 11:06Z)": "" for none.
 func generatedText(t time.Time) string {
 	if t.IsZero() {
 		return ""

@@ -70,6 +70,7 @@
         this.sent.set(false);
         return POLL_MS;
       }
+      this.importer.takeIn(answer.imported);
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;

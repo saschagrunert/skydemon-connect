@@ -987,7 +987,7 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
-// plainAircraft are the aircraft of all, without how each is loaded.
+// plainAircraft are the aircraft of all, without their cruise profiles.
 func plainAircraft(all []flightplan.Aircraft) []route.Aircraft {
 	out := make([]route.Aircraft, 0, len(all))
 	for _, a := range all {
@@ -999,8 +999,7 @@ func plainAircraft(all []flightplan.Aircraft) []route.Aircraft {
 
 // The aircraft of SkyDemon's folder are listed by their files, other
 // files left out, with the files that couldn't be read, each with its
-// loading points in its order, tanks and seats as they come, its fuel's
-// unit and density, and its cruise profiles in its order, by level.
+// cruise profiles in its order, by level.
 func TestAircraftIn(t *testing.T) {
 	t.Parallel()
 
@@ -1009,25 +1008,6 @@ func TestAircraftIn(t *testing.T) {
 		{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"},
 	}) {
 		t.Fatalf("testdata: %+v, %v", all, err)
-	}
-
-	tank := flightplan.LoadingPoint{
-		Name: "Main Fuel Tank", Fuel: true, Capacity: 77, Unusable: 3, Default: 74,
-	}
-	aux := tank
-	aux.Name = "Auxiliary Fuel Tank"
-
-	if a := all[0]; a.FuelMass || a.FuelKgPerL != 0.84 || !slices.Equal(a.Points,
-		[]flightplan.LoadingPoint{
-			tank,
-			{Name: "Pilot", Default: 80},
-			{Name: "Front Passenger"},
-			{Name: "Row 1 Left"},
-			{Name: "Row 1 Right"},
-			{Name: "Baggage", Default: 5},
-			aux,
-		}) {
-		t.Errorf("loading: %+v", a)
 	}
 
 	if c := all[0].Cruise; len(c) != 3 || c[0].Name != "55 %" || c[2].Name != "75 %" ||
@@ -1047,13 +1027,8 @@ func TestAircraftIn(t *testing.T) {
 			`<Entry Level="6000" Airspeed="110" /><Entry Level="2000" Airspeed="100" />` +
 			`</CruiseProfile></CruiseProfiles></Aircraft>`)},
 	})
-	if err != nil || len(all) != 1 || !all[0].FuelMass || all[0].FuelKgPerL != 0.8 ||
-		!slices.Equal(all[0].Points, []flightplan.LoadingPoint{
-			// No more unusable than it holds, no other element, nothing below 0.
-			{Name: "T", Fuel: true, Capacity: 100, Unusable: 100},
-			{Name: "P"},
-		}) {
-		t.Errorf("by mass: %+v, %v", all, err)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("by mass: %+v, %v", all, err)
 	}
 
 	// Indicated, of one airspeed, at 0 ft; the entries by level.

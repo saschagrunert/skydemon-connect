@@ -7,6 +7,7 @@ the route gets into the avionics in [SkyDemon routes](routes.md). See
 also the [README](../README.md) and the [reference](reference.md).
 
 - [Importing from SimBrief](#importing-from-simbrief):
+  [new plans by themselves](#new-plans-by-themselves),
   [checking it is the right plan](#checking-it-is-the-right-plan) and
   [what SkyDemonConnect read of the plan](#what-skydemonconnect-read-of-the-plan)
 - [Planning in SimBrief](#planning-in-simbrief)
@@ -26,9 +27,9 @@ with SkyDemon.
    the EFB app's card **Plan**. A box, or the card, says which plan it saved
    and how long ago SimBrief made it, e.g.
    `Saved SimBrief's plan EDDK–EDLN, made 3 hours ago, as SimBrief EDDK-EDLN.flightplan`,
-   the SID and STAR it left out, its alternate, how the fuel and payload
-   went in, and, with SkyDemon routes on, that it is now the route the
-   avionics and the EFB app get; the EFB app shows it at once.
+   the SID and STAR it left out, its alternate, and, with SkyDemon routes
+   on, that it is now the route the avionics and the EFB app get; the EFB
+   app shows it at once.
 3. Open it in SkyDemon, from its Routes folder.
 
 The EFB app's import is the tray's: one runs at a time, either asked
@@ -46,11 +47,12 @@ needed: SimBrief's fetcher is public and takes no key.
 
 Each click or tap asks SimBrief, at `www.simbrief.com`, for your latest
 plan: the username or pilot ID goes to SimBrief, the plan comes back.
-Nothing else is sent, and nothing is sent without a click or a tap, here
-or on the EFB app's [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft),
-which takes the plan's equipment. The log says that it asked for your
-SimBrief user's plan, not the username. The EFB app is told no folder by
-a path that holds your Windows user name: Documents is `Documents`, and
+Nothing else is sent, here, on the EFB app's
+[Create SkyDemon aircraft](efb.md#create-skydemon-aircraft), which takes
+the plan's equipment, and as SkyDemonConnect looks for
+[new plans by itself](#new-plans-by-themselves). The log says that it
+asked for your SimBrief user's plan, not the username. The EFB app is
+told no folder by a path that holds your Windows user name: Documents is `Documents`, and
 SkyDemonConnect's own folder and your profile are named as
 `%LOCALAPPDATA%\SkyDemonConnect` and `%USERPROFILE%`.
 
@@ -100,9 +102,6 @@ The route holds:
   default airframes have registrations of their own, e.g. N040SB, so pick
   your aircraft in SkyDemon then, and save the route there: the alternate
   stays one the avionics don't get, see below;
-- with that aircraft, SimBrief's fuel and payload as the route's weight
-  and balance, which the EFB app's Load then puts into the aircraft, see
-  [Fuel and payload](efb.md#fuel-and-payload);
 - with that aircraft, the cruise profile whose true airspeed at the
   route's level is closest to SimBrief's planned cruise airspeed, of two
   as close the first. A profile's airspeed is its own between its
@@ -112,43 +111,15 @@ The route holds:
   `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft against SimBrief's 124 kt`.
   Without SimBrief's airspeed, the route names none: SkyDemonConnect and
   the EFB app then take the aircraft's first profile, as SkyDemon seems
-  to, and the box says so where the aircraft has more than one.
-
-The fuel and payload go in as follows, each loading point of the
-aircraft in its order, and the box says what went in and what didn't:
-
-- SimBrief's block fuel goes into the tanks, by the words of their names
-  as Load tells them apart, e.g. `Main Tanks`, `L_Main` or `Main1` as
-  mains: the mains first, then the centre, the auxiliary, the tip and the
-  external tanks, then the others, the tanks of a kind by their usable
-  fuel, each filled up to it, its capacity less its unusable fuel, as
-  SkyDemon loads it. It is in litres at the usual density of the
-  aircraft's fuel, e.g. 0.84 kg per litre for a diesel, which the box
-  names, e.g. `SimBrief's 100 kg as 119 L at 0.84 kg/L`, or in kg for an
-  aircraft whose fuel is by mass, and the first tank's fuel is the
-  route's planned fuel, as SkyDemon saves it. What doesn't fit is told,
-  not loaded; for a fuel of no known density none is.
-- Each of SimBrief's passengers, at SimBrief's weight, takes a seat, a
-  front one or the co-pilot's first, then in the aircraft's order, never
-  the pilot's: SimBrief counts the crew in the empty weight, so the
-  pilot's seat keeps SkyDemon's default, as do loading points of no kind,
-  e.g. an avionics bay. The seats are told apart by their names as the
-  EFB app's Load tells them: the pilot's is one named so, e.g. `Pilot` or
-  `Pilot (Right Front)`, else a front row the pilot sits in, e.g. `Front
-seats` or `Pilot and co-pilot`, which passengers then add to, else the
-  first row's left seat, e.g. `Row 1 Left`. Without one, the first front
-  seat, else the first seat, e.g. `Left Seat`, keeps its weight as the
-  pilot's, and the box says so. A pilot's seat that holds nothing, e.g.
-  of an aircraft made by Create SkyDemon aircraft of an empty sim, is
-  told too: set your weight in SkyDemon. Seats left are empty; passengers without
-  a seat are told.
-- SimBrief's cargo, its bags and freight, goes into the first baggage
-  point, other baggage points empty; without one, it is told.
-
-Without SimBrief's fuel, or its payload, those keep SkyDemon's defaults,
-and the box says so: nothing is made up. So they do where SimBrief's
-payload isn't its passengers and cargo, as a check that they were read
-right.
+  to, and the box says so where the aircraft has more than one;
+- no weight and balance, so that SkyDemon loads the aircraft as for a
+  route planned there from scratch, with the fuel and payload set up for
+  it in SkyDemon, which the EFB app's Load loads once you saved the route
+  there, see [Fuel and payload](efb.md#fuel-and-payload). SimBrief's own
+  fuel and payload aren't taken;
+- SimBrief's planned takeoff time, else its off-block time, as the
+  route's departure time, as SkyDemon saves it, taken as UTC; the
+  alternate's route has none.
 
 SimBrief's alternate, if the plan has one, is a second route in the same
 file, from the destination to the alternate, as SkyDemon saves a plan of
@@ -159,9 +130,7 @@ else the highest of those points, a flight level at or above the
 destination's transition altitude, with the route's rules. With
 SkyDemon's aircraft its cruise profile is the route's, or, where that
 has no airspeed at the alternate's level, the one closest to SimBrief's
-cruise airspeed there, and its weight and balance is the route's
-payload and the fuel SimBrief plans to be left on landing, or without
-that, the tanks as SkyDemon fills them. The box names it, e.g.
+cruise airspeed there. The box names it, e.g.
 `The alternate EDDL is its second route, from EDLN.`, or says why it is
 left out, e.g. without a position. Of several alternates, the first is
 taken.
@@ -190,6 +159,68 @@ loads from the EFB as the flight starts: at the route's start it is
 replaced without asking. `-no-route` turns the routes off, for the
 avionics, not the import, which only needs SkyDemon's Routes folder.
 
+### New plans by themselves
+
+While SkyDemonConnect runs with a SimBrief user set up, it imports a new
+plan of yours by itself, as **Import latest SimBrief plan** does, so that
+a plan you generate in SimBrief is in SkyDemon without a click, also one
+you generated before starting MSFS. **Import new SimBrief plans** in
+**Settings…** turns it off and on, at once; while off, the settings file
+has `no-simbrief-auto=true`.
+
+It asks SimBrief for your latest plan as it starts, once MSFS connected
+or 30 seconds after without it, and as MSFS connects, then every 5
+minutes while MSFS is connected; and every 30 seconds for
+30 minutes after **Plan in SimBrief** opened SimBrief's page, from the
+tray or the EFB app, and for 2 minutes after the EFB app first asks in a
+flight. Without MSFS it asks nothing else. It asks once at a time, and
+after a request that failed, e.g. offline, waits longer each time, from
+a minute up to an hour, until **Plan in SimBrief**, a SimBrief user
+changed, **Import new SimBrief plans** ticked again or MSFS connecting.
+SimBrief having no plan yet is no failure.
+
+It notes the plan seen last, by SimBrief's ID of it, when SimBrief made
+it and a hash of your SimBrief user, in
+`%LOCALAPPDATA%\SkyDemonConnect\simbrief-seen.json`, also of
+an import of yours, and imports a plan once it is saved, by these rules:
+
+- Without a plan seen before, as at the first start, after the SimBrief
+  user changed, also while SkyDemonConnect didn't run, and once
+  **Import new SimBrief plans** is ticked again,
+  the latest plan is taken as seen, not imported: nothing old comes as a
+  surprise. A SimBrief account without a plan yet is seen so: its first
+  plan is imported.
+- Only a plan SimBrief made after the plan seen last, at most 12 hours
+  ago, is imported; one SimBrief made before you last saved a route in
+  SkyDemon's Routes folder, by the file's time, isn't, so that your
+  route stays the newest. The files SkyDemonConnect wrote don't count,
+  unless you saved over them in SkyDemon. A plan SimBrief dates more
+  than 5 minutes ahead of the PC's clock counts as made now, which the
+  log says; the 12 hours are 5 minutes more.
+- In flight, or while the aircraft moves on the ground at 30 kt or more,
+  e.g. taking off or landing, a new plan waits, which the log says, and
+  is imported once the aircraft is on the ground below that, e.g.
+  taxiing in, or the flight ended, e.g. in MSFS's menu or closed, if it
+  is still your latest. A newer one made meanwhile takes its place.
+  Until MSFS tells of the flight, e.g. as it connects after a restart
+  of SkyDemonConnect in flight, a plan waits too, up to 2 minutes
+  without a flight, e.g. in MSFS's menu.
+- An import of yours, from the tray or the EFB app, goes first: it ends
+  a look of SkyDemonConnect's running and imports your latest plan, as
+  always. A plan whose save failed, e.g. without the Routes folder, is
+  tried again at the next look.
+
+It saves as **Import latest SimBrief plan** does, the file written whole
+before it takes the name: a file of that name you saved in SkyDemon
+since is never replaced, the plan then going into
+`SimBrief EDDK-EDLN (2).flightplan`, which the log says. A balloon says
+which file it saved, e.g.
+`Saved SimBrief's new plan EDDK–EDLN as SimBrief EDDK-EDLN.flightplan.`,
+and the EFB app's card **Plan**, for 30 minutes, what was saved, after
+`New in SimBrief:`. The log says so (`simbrief: imported plan … by
+itself as …`), or why a plan isn't imported, e.g.
+`not imported: a route saved since is newer`.
+
 ### Checking it is the right plan
 
 The plan is saved, but the box, or the EFB app's card, starts with a
@@ -208,22 +239,21 @@ as made just now.
 
 ### What SkyDemonConnect read of the plan
 
-Some of SimBrief's values, the fuel, the payload, the cruise airspeed,
-the procedures and the alternate, are read as SimBrief's documentation
+Some of SimBrief's values, the cruise airspeed, the times, the
+procedures and the alternate, are read as SimBrief's documentation
 and other tools show them, not yet checked against every plan. So that
 you can compare them with SimBrief's own plan, each import writes one
 line to the log (**Open log**), e.g.:
 
 ```text
-simbrief: plan 100002 as read: units lbs; fuel plan_ramp 500, plan_landing 220 (in units); weights pax_count 3, pax_weight 190, cargo 60, payload 630 (in units); initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; time_generated 1795000000 (2026-11-18 11:06Z); SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF
+simbrief: plan 100002 as read: initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; time_generated 1795000000 (2026-11-18 11:06Z); sched_out 1795003000, sched_off 1795003600 (2026-11-18 12:06Z); SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF
 ```
 
-It names SimBrief's fields as SimBrief's plan has them: the weights'
-units (`kgs` or `lbs`), the block fuel and the fuel on landing, the
-passengers, each one's weight, the cargo and the payload, all in
-those units, the cruise altitude and the departure's transition
-altitude in feet, the cruise's true airspeed in knots, when SimBrief
-made the plan, in UTC, the SID with its runway, the STAR with the
+It names SimBrief's fields as SimBrief's plan has them: the cruise
+altitude and the departure's transition altitude in feet, the cruise's
+true airspeed in knots, when SimBrief made the plan and the off-block
+and takeoff times it plans, with the route's departure time of them, in
+UTC, the SID with its runway, the STAR with the
 point it is joined at, and the alternate, `-` for what the plan
 doesn't give. It never names your SimBrief user. If a value differs
 from SimBrief's plan, please
@@ -255,7 +285,10 @@ The link gives SimBrief:
   characters, which SimBrief doesn't need: you can type one in there;
 - the passengers, as `pax`: those the route's weight and balance in
   SkyDemon seats besides the pilot, also none, told apart by the seats'
-  names as the [import](#importing-from-simbrief) does. A seat holding 1
+  names as the EFB app's [Load](efb.md#fuel-and-payload) does: the
+  pilot's is one named so, e.g. `Pilot`, else a front row the pilot sits
+  in, e.g. `Front seats`, else the first front seat, else the first
+  seat. A seat holding 1
   kg or more is one; a row of seats, e.g. `Rear seats`, as many as its
   weight is of SimBrief's 79 kg, at least one and no more than it seats;
   the front row the pilot sits in, those besides the pilot, a second

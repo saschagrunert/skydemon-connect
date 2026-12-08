@@ -582,14 +582,16 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState },
+   * setupState, imported },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
    * from an older one; setupDone, for the EFB app, what the route
    * plugin's set-up did, also with a 404, "" for nothing, see
    * CockpitSetup, and setupState what it does meanwhile, e.g. that it
-   * waits for the avionics' power, "" for nothing. A route that
+   * waits for the avionics' power, "" for nothing; imported, for the EFB
+   * app, the SimBrief plan SkyDemonConnect last imported by itself, see
+   * importedOf, null for none. A route that
    * can't be read throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
@@ -611,12 +613,15 @@
         setup: route.cockpitSetup !== false,
         setupDone: textOf(route.cockpitSetupDone),
         setupState: textOf(route.cockpitSetupState),
+        imported: importedOf(route.simbriefImported),
       };
     }
     let reason = "";
     let setup = true;
     let setupDone = "";
     let setupState = "";
+    /** @type {ServerImported | null} */
+    let imported = null;
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -626,16 +631,33 @@
       if (why) {
         setupDone = textOf(why.cockpitSetupDone);
         setupState = textOf(why.cockpitSetupState);
+        imported = importedOf(why.simbriefImported);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
     }
-    return { route: null, reason, setup, setupDone, setupState };
+    return { route: null, reason, setup, setupDone, setupState, imported };
   }
 
   /** v if a string, else "". */
   function textOf(v) {
     return typeof v === "string" ? v : "";
+  }
+
+  /**
+   * v, an answer's SimBrief plan imported by itself, as { id, text }, if
+   * it is one, of a whole id and a text, else null.
+   * @param {unknown} v
+   * @returns {ServerImported | null}
+   */
+  function importedOf(v) {
+    if (!v || typeof v !== "object") {
+      return null;
+    }
+    const { id, text } = /** @type {{ id?: unknown, text?: unknown }} */ (v);
+    return Number.isInteger(id) && typeof text === "string" && text !== ""
+      ? { id: /** @type {number} */ (id), text }
+      : null;
   }
 
   /**
@@ -6915,15 +6937,36 @@
    * does, and says how it went in status: what SkyDemonConnect says, the
    * tray's texts, e.g. which file it saved, or that no SimBrief user is
    * set up in its Settings. A plan saved is the newest route: imported
-   * is called then, to ask for it at once.
+   * is called then, to ask for it at once. A plan SkyDemonConnect
+   * imported by itself, as its answers for the route tell, is said alike,
+   * once, see takeIn.
    */
   class SimBriefImporter {
     /** @param {() => void} imported */
     constructor(imported) {
       this.status = sdk.Subject.create("");
       this.imported = imported;
-      // running is the request running, null without.
+      // running is the request running, null without, and shownId the
+      // ID of the plan imported by itself last taken in, null for none.
       this.running = null;
+      /** @type {number | null} */
+      this.shownId = null;
+    }
+
+    /**
+     * Says what SkyDemonConnect imported by itself, imported, of an
+     * answer for the route, see routeOf, as status, once for each, unless
+     * a tap's import is asking: it then says its own.
+     * @param {ServerImported | null} imported
+     */
+    takeIn(imported) {
+      if (!imported || imported.id === this.shownId) {
+        return;
+      }
+      this.shownId = imported.id;
+      if (!this.running) {
+        this.status.set(imported.text);
+      }
     }
 
     /** Asks SkyDemonConnect to import, unless a tap before is asking. */
@@ -8067,6 +8110,7 @@
         this.sent.set(false);
         return POLL_MS;
       }
+      this.importer.takeIn(answer.imported);
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;

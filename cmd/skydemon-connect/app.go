@@ -542,13 +542,13 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
 	settings.keyChanged = keyChangedOf(links.keyChanges, src.routes != nil && !c.noRoute)
 
-	imports := newSimBriefImport(c, links.flight, l)
-	links.server.importer = imports.forEFB
+	imports, watch := simbriefOf(c, &links, settings, l)
 
 	startRoutes(ctx, &routes, c, &src, &links, l)
 
 	wg.Go(func() { f.Run(ctx) })
 	wg.Go(func() { runInput(ctx, f, c, src, quitWithMSFS, l) })
+	wg.Go(func() { watch.run(ctx) })
 
 	udp := newUDPTargets(ctx, &wg, f, l)
 	udp.use(c.spec, outs.resolver, outs.targets)
@@ -577,6 +577,23 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		settings:        settings,
 		msfsClosed:      links.msfsClosed,
 	}, nil
+}
+
+// simbriefOf is the import of SimBrief plans, for the tray and, through
+// links' route server, the EFB app, and its watch of new plans, which
+// settings turn on and off.
+func simbriefOf(
+	c *config,
+	links *routeLinks,
+	settings *liveSettings,
+	l *log.Logger,
+) (*simbriefImport, *simbriefWatch) {
+	imports := newSimBriefImport(c, links.flight, links.notices, l)
+	watch := newSimBriefWatch(imports, !c.noSimBriefAuto, links.msfs, l)
+	links.server.importer, links.server.simbrief = imports.forEFB, watch
+	settings.useAutoImport, settings.simbriefChanged = watch.setOn, watch.userChanged
+
+	return imports, watch
 }
 
 // keyChangedOf is what tells the routes, served as served says, that the

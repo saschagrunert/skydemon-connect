@@ -554,10 +554,6 @@ func (s *Server) folderReason(err error) string {
 	return reasonFor("", err)
 }
 
-// maxDepth is how deep below dir routes are looked for: SkyDemon's route
-// folders, and folders in them.
-const maxDepth = 3
-
 // errRoutesFolder is SkyDemon's Routes folder that isn't there or can't
 // be read, as its error says, not a route.
 var errRoutesFolder = errors.New("SkyDemon's Routes folder")
@@ -572,39 +568,17 @@ func newest(dir string, dated *ahead, now time.Time) (file, error) {
 		return file{}, fmt.Errorf("%w: %w", errRoutesFolder, err)
 	}
 
-	var (
-		best    file
-		skipped []string
-	)
+	var best file
 
 	seen := map[string]seenAhead{}
-	root := walkRoot(dir)
 
-	// Links to folders below root aren't followed: WalkDir doesn't.
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			if path != root {
-				skipped = append(skipped, path)
-			}
-
-			return walkError(root, path, err)
-		}
-
-		if entry.IsDir() {
-			return tooDeep(root, path)
-		}
-
-		f, ok := routeFile(path, entry)
-		if !ok {
-			return nil
-		}
+	skipped, err := flightplan.WalkRoutes(dir, func(path string, info fs.FileInfo) {
+		f := file{mod: info.ModTime(), saved: info.ModTime(), path: path, size: info.Size()}
 
 		f.saved = dated.savedAt(f, now, seen)
 		if best.path == "" || newer(f, best) {
 			best = f
 		}
-
-		return nil
 	})
 	if err != nil {
 		// What was seen before stays: the files may all still be there.
@@ -625,56 +599,6 @@ func newest(dir string, dated *ahead, now time.Time) (file, error) {
 // clock, see aheadTolerance, but dated after it.
 func newer(f, o file) bool {
 	return f.saved.After(o.saved) || f.saved.Equal(o.saved) && f.mod.After(o.mod)
-}
-
-// walkRoot is dir as newest walks it, ending in a separator: WalkDir
-// takes its root by Lstat, so that a Routes folder that is a link, or on
-// Windows a junction, would be no folder, but Lstat follows a path that
-// ends in one, on Windows as on POSIX. filepath.EvalSymlinks would follow
-// no junction.
-func walkRoot(dir string) string {
-	if os.IsPathSeparator(dir[len(dir)-1]) {
-		return dir
-	}
-
-	return dir + string(filepath.Separator)
-}
-
-// walkError is err of path in newest's walk of dir: dir's, which can't
-// be listed, ends it; one below, e.g. of a folder gone since the listing,
-// skips that part only.
-func walkError(dir, path string, err error) error {
-	if path == dir {
-		return err
-	}
-
-	return nil
-}
-
-// tooDeep is filepath.SkipDir for a folder more than maxDepth-1 below dir.
-func tooDeep(dir, path string) error {
-	rel, _ := filepath.Rel(dir, path)
-	if rel != "." && strings.Count(rel, string(filepath.Separator)) >= maxDepth-1 {
-		return filepath.SkipDir
-	}
-
-	return nil
-}
-
-// route is the file at path, if it is a route.
-func routeFile(path string, entry fs.DirEntry) (file, bool) {
-	// Not IsRegular: in a Documents folder synced by OneDrive the files are
-	// reparse points, which Go reports as irregular.
-	if !strings.EqualFold(filepath.Ext(path), ext) {
-		return file{}, false
-	}
-
-	info, err := entry.Info()
-	if err != nil || info.IsDir() {
-		return file{}, false // gone since the listing, or a link to a folder
-	}
-
-	return file{mod: info.ModTime(), saved: info.ModTime(), path: path, size: info.Size()}, true
 }
 
 // aircraftState is what a route's aircraft is read from: the folder's and

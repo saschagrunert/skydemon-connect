@@ -40,9 +40,10 @@ brings:
   your own SimBrief account; Navigraph Charts imports the plan from there.
   Nothing is planned until you press Generate there. It also
   [imports your latest SimBrief plan](docs/simbrief.md#importing-from-simbrief)
-  as a SkyDemon route, from the tray menu or the EFB app, with its fuel
-  and payload for your SkyDemon aircraft and its alternate as a second
-  route, to fly a plan made in SimBrief with SkyDemon.
+  as a SkyDemon route, from the tray menu or the EFB app, or by itself as
+  you generate a new one, for your SkyDemon aircraft with its own fuel
+  and payload and with its alternate as a second route, to fly a plan
+  made in SimBrief with SkyDemon.
 - **MSFS's World Map:** it saves the route
   [as a flight plan for MSFS](docs/flight-plans.md#flight-plans-for-msfs), to
   load in the World Map, for aircraft whose avionics take the sim's
@@ -466,7 +467,12 @@ accounts. It sends only this, for the features you use:
 - With **Import latest SimBrief plan**, in the tray menu or the EFB app,
   and with the EFB app's **Create SkyDemon aircraft** once a SimBrief
   user is set up, your SimBrief username or pilot ID, to
-  [SimBrief](https://www.simbrief.com).
+  [SimBrief](https://www.simbrief.com); with a SimBrief user set up, also
+  as it starts and as MSFS connects, every 5 minutes while MSFS is
+  connected and more often after **Plan in SimBrief** and as the EFB app
+  starts a flight, to
+  [import new plans](docs/simbrief.md#new-plans-by-themselves), unless
+  **Import new SimBrief plans** is off.
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
   SimBrief's dispatch page in your browser with the route, once clicked;
   SimBrief's also with the aircraft's registration and passenger count.

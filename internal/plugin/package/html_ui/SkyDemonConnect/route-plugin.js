@@ -791,14 +791,16 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState },
+   * setupState, imported },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
    * from an older one; setupDone, for the EFB app, what the route
    * plugin's set-up did, also with a 404, "" for nothing, see
    * CockpitSetup, and setupState what it does meanwhile, e.g. that it
-   * waits for the avionics' power, "" for nothing. A route that
+   * waits for the avionics' power, "" for nothing; imported, for the EFB
+   * app, the SimBrief plan SkyDemonConnect last imported by itself, see
+   * importedOf, null for none. A route that
    * can't be read throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
@@ -820,12 +822,15 @@
         setup: route.cockpitSetup !== false,
         setupDone: textOf(route.cockpitSetupDone),
         setupState: textOf(route.cockpitSetupState),
+        imported: importedOf(route.simbriefImported),
       };
     }
     let reason = "";
     let setup = true;
     let setupDone = "";
     let setupState = "";
+    /** @type {ServerImported | null} */
+    let imported = null;
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -835,16 +840,33 @@
       if (why) {
         setupDone = textOf(why.cockpitSetupDone);
         setupState = textOf(why.cockpitSetupState);
+        imported = importedOf(why.simbriefImported);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
     }
-    return { route: null, reason, setup, setupDone, setupState };
+    return { route: null, reason, setup, setupDone, setupState, imported };
   }
 
   /** v if a string, else "". */
   function textOf(v) {
     return typeof v === "string" ? v : "";
+  }
+
+  /**
+   * v, an answer's SimBrief plan imported by itself, as { id, text }, if
+   * it is one, of a whole id and a text, else null.
+   * @param {unknown} v
+   * @returns {ServerImported | null}
+   */
+  function importedOf(v) {
+    if (!v || typeof v !== "object") {
+      return null;
+    }
+    const { id, text } = /** @type {{ id?: unknown, text?: unknown }} */ (v);
+    return Number.isInteger(id) && typeof text === "string" && text !== ""
+      ? { id: /** @type {number} */ (id), text }
+      : null;
   }
 
   /**

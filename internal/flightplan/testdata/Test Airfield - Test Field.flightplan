@@ -12,7 +12,7 @@
       <FuelLoadingPoint Name="Tip Tanks" LeverArm="1950.00" LeverArmLat="0.00" DefaultValue="0.00" Capacity="75.00" Unusable="0.00" />
     </LoadingPoints>
   </Aircraft>
-  <PrimaryRoute CourseType="GreatCircle" Start="N500000.00 E0080000.00" StartType="Aerodrome" Level="FL80" CruiseProfile="Cruise" Rules="Mixed" PlannedFuel="231.750000">
+  <PrimaryRoute CourseType="GreatCircle" Start="N500000.00 E0080000.00" StartType="Aerodrome" Level="FL80" CruiseProfile="Cruise" Time="134394771600004321" Rules="Mixed" PlannedFuel="231.750000">
     <RhumbLineRoute To="N501500.00 E0083000.00" ToType="Unknown" Level="MSL" LevelChange="B" />
     <RhumbLineRoute To="N503000.00 E0090000.00" ToType="Aerodrome" Level="MSL" LevelChange="B" />
     <WeightBalance>

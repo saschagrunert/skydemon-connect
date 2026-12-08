@@ -109,7 +109,7 @@ function app(net, token, globals) {
       "sentence",
       "kindOf",
       "rowOf",
-      "tankKinds",
+      "routeOf",
     ],
     token,
   );
@@ -301,6 +301,76 @@ test("Import latest SimBrief plan: installed, it takes only the answer of the co
   assert.equal(polled.n, 1);
 });
 
+test("a plan imported by itself: routeOf takes it of an answer, with a route or none, and the card says it once, not over a tap's import", async () => {
+  const net = {};
+  const { s } = sender(net);
+  const { routeOf } = app(net);
+  const auto = {
+    id: 2,
+    text: "New in SimBrief: Saved SimBrief's plan EDDK–EDLN",
+  };
+  const route = {
+    points: [
+      { lat: 50, lon: 7 },
+      { lat: 51, lon: 7 },
+    ],
+    simbriefImported: auto,
+  };
+  assert.deepEqual(
+    plain(
+      routeOf(response(200, JSON.stringify(route)), JSON.stringify(route))
+        .imported,
+    ),
+    auto,
+  );
+  const none = JSON.stringify({ reason: "", simbriefImported: auto });
+  assert.deepEqual(plain(routeOf(response(404, none), none).imported), auto);
+  // None, or one that isn't one.
+  for (const v of [
+    undefined,
+    null,
+    "x",
+    { id: "2", text: "t" },
+    { id: 1.5, text: "t" },
+    { id: 3, text: "" },
+  ]) {
+    const body = JSON.stringify({ reason: "", simbriefImported: v });
+    assert.equal(
+      routeOf(response(404, body), body).imported,
+      null,
+      JSON.stringify(v),
+    );
+  }
+
+  s.importer.takeIn(null);
+  assert.equal(s.importStatus.get(), "");
+  s.importer.takeIn(auto);
+  assert.equal(s.importStatus.get(), auto.text);
+  // Once: a tap's import says its own after it, which the same one doesn't
+  // replace.
+  s.importStatus.set("Saved by a tap");
+  s.importer.takeIn(auto);
+  assert.equal(s.importStatus.get(), "Saved by a tap");
+
+  // While a tap's import asks, it says its own.
+  let answer;
+  net.fetch = () =>
+    new Promise((resolve) => {
+      answer = resolve;
+    });
+  const importing = s.importSimBrief();
+  s.importer.takeIn({ id: 3, text: "New in SimBrief: another" });
+  assert.equal(
+    s.importStatus.get(),
+    "Importing your latest SimBrief plan on the PC…",
+  );
+  answer(response(200, DONE));
+  await importing;
+  assert.equal(s.importStatus.get(), DONE_TEXT);
+  s.importer.takeIn({ id: 3, text: "New in SimBrief: another" });
+  assert.equal(s.importStatus.get(), DONE_TEXT);
+});
+
 test("pollNow: polls at once between polls, right after the one running during one, never before polling started", async () => {
   const timers = [];
   const cleared = [];
@@ -385,9 +455,9 @@ test("view: Import latest SimBrief plan first in the planning card, saying what 
   assert.equal(tapped, 1);
 });
 
-test("kindOf and rowOf: as the SimBrief import, of seat-kinds.json", () => {
+test("kindOf and rowOf: as Plan in SimBrief, of seat-kinds.json", () => {
   const { kindOf, rowOf } = app({});
-  // Which a Go test checks the SimBrief import against too.
+  // Which a Go test checks Plan in SimBrief's passengers against too.
   const cases = JSON.parse(
     fs.readFileSync(
       path.join(__dirname, "testdata", "seat-kinds.json"),
@@ -399,20 +469,5 @@ test("kindOf and rowOf: as the SimBrief import, of seat-kinds.json", () => {
     const what = c.name + (c.behind ? ", behind" : "");
     assert.equal(kindOf(c.name, c.behind) || "", c.kind, what);
     assert.equal(rowOf(c.name, c.behind) || "", c.row, what);
-  }
-});
-
-test("tankKinds: as the SimBrief import, of tank-kinds.json", () => {
-  const { tankKinds } = app({});
-  // Which a Go test checks the SimBrief import against too.
-  const cases = JSON.parse(
-    fs.readFileSync(
-      path.join(__dirname, "testdata", "tank-kinds.json"),
-      "utf8",
-    ),
-  );
-  assert.ok(cases.length > 0);
-  for (const c of cases) {
-    assert.deepEqual(Array.from(tankKinds(c.name).kinds), c.kinds, c.name);
   }
 });

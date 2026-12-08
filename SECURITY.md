@@ -31,8 +31,13 @@ release, so please check with the latest one.
   on this PC only, for its route plugin and EFB app, and opens VATSIM's
   flight plan form or SimBrief's dispatch page when asked, see
   [The route server](#the-route-server).
-- Only when you click **Import latest SimBrief plan**, or tap it in the
-  EFB app, it sends your SimBrief username or pilot ID, from
+- When you click **Import latest SimBrief plan**, or tap it in the
+  EFB app, and, with a SimBrief user set up, as it starts, as MSFS
+  connects, every few minutes while MSFS is connected, and more often
+  for a while after **Plan in SimBrief** or as the EFB app starts a
+  flight, to import a new plan by itself unless **Import new SimBrief
+  plans** is off, it
+  sends your SimBrief username or pilot ID, from
   `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), gets your latest
   plan back and saves it in SkyDemon's Routes folder, never over a file
   it didn't write or that changed since, which it tells by its own record

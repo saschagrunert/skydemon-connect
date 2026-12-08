@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // ImportPath is where the EFB app's POST, with FileHeader and without a
@@ -21,9 +23,10 @@ const ImportWait = time.Minute
 // Importer imports the pilot's latest SimBrief plan into SkyDemon's routes
 // within ctx, and says what it did, e.g. which file it saved, as the tray
 // tells it: an error is why not, as the tray tells it too, e.g. no
-// SimBrief user set up, ErrImporting while another import runs, the
-// tray's or the EFB app's, or ErrStopping. Neither names a folder by a
-// full path, which holds the Windows user name: the answer goes to the
+// SimBrief user set up, ErrImporting while another import runs, the tray's
+// or the EFB app's, but not a look for a new plan of the app's own, which
+// the import ends and waits for, or ErrStopping. Neither names a folder by
+// a full path, which holds the Windows user name: the answer goes to the
 // plugins of any package.
 type Importer func(ctx context.Context) (string, error)
 
@@ -35,7 +38,8 @@ type Imported struct {
 
 // Why a plan wasn't imported.
 var (
-	// ErrImporting: another import runs, the tray's or the EFB app's.
+	// ErrImporting: another import runs, the tray's or the EFB app's; a
+	// look for a new plan of the app's own makes way.
 	ErrImporting = errors.New("your latest SimBrief plan is being imported")
 	// ErrTooManyImports: importsPerHour were asked for in the last hour;
 	// one asked for within importEvery of the last is ErrTooSoon.
@@ -107,4 +111,13 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Printf("route: import: send: %v", err)
 	}
+}
+
+// importedNow is Config's Imported now, nil without.
+func (s *Server) importedNow() *route.Imported {
+	if s.imported == nil {
+		return nil
+	}
+
+	return s.imported()
 }

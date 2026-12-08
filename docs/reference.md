@@ -629,6 +629,11 @@ once, for every start, also MSFS's, in groups:
   fetches the plan of, and the EFB app's
   [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) the
   aircraft's equipment of, and applies at once.
+- **Import new SimBrief plans** has SkyDemonConnect import a plan you
+  generate in SimBrief by itself, see
+  [New plans by themselves](simbrief.md#new-plans-by-themselves), and
+  turns it off and on at once; on by default, it does so only with a
+  SimBrief user set.
 - **openAIP key** sets the API key for
   [names from openAIP](names.md#names-from-openaip), and applies at once
   with the routes on; the field hides it. `OPENAIP_API_KEY`, if set, goes
@@ -654,10 +659,10 @@ The settings are in `%LOCALAPPDATA%\SkyDemonConnect\settings.txt`, of
 64 KB at most, one option a line as on the command line but without the
 dash, e.g. `udp=127.0.0.1,192.168.1.23` or `no-traffic=true`, for any
 option that **Start with MSFS** saves: `-udp`, `-com`, `-baud`,
-`-no-xatt`, `-no-traffic`, `-no-gdl90`, `-no-route`, `-routes`, `-name`
-and `-updates`. Lines starting with `#` are comments. A line that is
-wrong, e.g. `baud=9600` without `com`, is left out, and the log says why
-(`settings:`). The SimBrief user and the openAIP key keep their own
+`-no-xatt`, `-no-traffic`, `-no-gdl90`, `-no-route`, `-no-simbrief-auto`,
+`-routes`, `-name` and `-updates`. Lines starting with `#` are comments.
+A line that is wrong, e.g. `baud=9600` without `com`, is left out, and
+the log says why (`settings:`). The SimBrief user and the openAIP key keep their own
 files, `simbrief-user.txt` and `openaip-key.txt`, in the same folder,
 each on its first line that isn't blank, and so does the EFB app's
 switch of the cockpit set-up, `cockpit-setup.txt`, `off` while it is
@@ -697,28 +702,29 @@ option as a setting. An entry in `exe.xml` with options, as older
 versions wrote, still works, its options going first in MSFS's copy;
 ticking moves them into the settings.
 
-| Option           | Default  | Meaning                                                                                                                          |
-| ---------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `-udp`           | `auto`   | where to send the UDP messages, see below                                                                                        |
-| `-com`           |          | also write NMEA (RMC, GGA, GSA) to a COM port                                                                                    |
-| `-baud`          | 115200   | COM port baud rate (with `-com`)                                                                                                 |
-| `-no-xatt`       | off      | don't send attitude messages                                                                                                     |
-| `-no-traffic`    | off      | don't send the aircraft around yours                                                                                             |
-| `-no-gdl90`      | off      | don't send [GDL90](#gdl90) to port 4000                                                                                          |
-| `-no-route`      | off      | turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, Save route for MSFS; the plugin isn't installed or updated |
-| `-routes`        |          | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes`                                             |
-| `-name`          | MSFS     | simulator name in the messages, up to 32 ASCII characters, no commas                                                             |
-| `-updates`       | releases | what SkyDemonConnect [updates itself](#updates) to: `releases`, `unstable` or `off`                                              |
-| `-demo`          | off      | fly a 100 kt circle without MSFS                                                                                                 |
-| `-demo-lat`      | 51.4239  | centre of the demo circle (Leipzig/Halle), with `-demo`                                                                          |
-| `-demo-lon`      | 12.2364  |                                                                                                                                  |
-| `-test-traffic`  | off      | three made-up aircraft around yours, instead of MSFS's traffic                                                                   |
-| `-console`       | off      | a console window with a live status line instead of the tray                                                                     |
-| `-quiet`         | off      | with `-console`: no status line                                                                                                  |
-| `-auto`          | off      | used by [**Start with MSFS**](#start-with-msfs): don't add it yourself                                                           |
-| `-logon`         | off      | used by [**Start with Windows**](#start-with-windows): don't add it yourself                                                     |
-| `-finish-update` |          | used by the [update](#updates) itself: don't add it yourself                                                                     |
-| `-version`       |          | show the version                                                                                                                 |
+| Option              | Default  | Meaning                                                                                                                          |
+| ------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `-udp`              | `auto`   | where to send the UDP messages, see below                                                                                        |
+| `-com`              |          | also write NMEA (RMC, GGA, GSA) to a COM port                                                                                    |
+| `-baud`             | 115200   | COM port baud rate (with `-com`)                                                                                                 |
+| `-no-xatt`          | off      | don't send attitude messages                                                                                                     |
+| `-no-traffic`       | off      | don't send the aircraft around yours                                                                                             |
+| `-no-gdl90`         | off      | don't send [GDL90](#gdl90) to port 4000                                                                                          |
+| `-no-route`         | off      | turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, Save route for MSFS; the plugin isn't installed or updated |
+| `-no-simbrief-auto` | off      | don't [import new SimBrief plans](simbrief.md#new-plans-by-themselves) by themselves                                             |
+| `-routes`           |          | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes`                                             |
+| `-name`             | MSFS     | simulator name in the messages, up to 32 ASCII characters, no commas                                                             |
+| `-updates`          | releases | what SkyDemonConnect [updates itself](#updates) to: `releases`, `unstable` or `off`                                              |
+| `-demo`             | off      | fly a 100 kt circle without MSFS                                                                                                 |
+| `-demo-lat`         | 51.4239  | centre of the demo circle (Leipzig/Halle), with `-demo`                                                                          |
+| `-demo-lon`         | 12.2364  |                                                                                                                                  |
+| `-test-traffic`     | off      | three made-up aircraft around yours, instead of MSFS's traffic                                                                   |
+| `-console`          | off      | a console window with a live status line instead of the tray                                                                     |
+| `-quiet`            | off      | with `-console`: no status line                                                                                                  |
+| `-auto`             | off      | used by [**Start with MSFS**](#start-with-msfs): don't add it yourself                                                           |
+| `-logon`            | off      | used by [**Start with Windows**](#start-with-windows): don't add it yourself                                                     |
+| `-finish-update`    |          | used by the [update](#updates) itself: don't add it yourself                                                                     |
+| `-version`          |          | show the version                                                                                                                 |
 
 `-udp` takes comma-separated `host` or `host:port` targets (port 49002 if
 left out). `auto` is this PC and every local network; `-udp=` turns UDP

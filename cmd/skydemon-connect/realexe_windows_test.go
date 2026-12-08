@@ -38,7 +38,7 @@ func TestRealExe(t *testing.T) {
 		t.Skip("SKYDEMONCONNECT_EXE not set")
 	}
 
-	runRealExe(t, exe, "-console", "-demo", "-quiet")
+	runRealExe(t, exe, "-console", "-demo", "-quiet", "-no-simbrief-auto")
 
 	// The logs of a run before in the exe's folder, which CI made, go,
 	// so that the test runs again there; elsewhere, e.g. in
@@ -50,7 +50,7 @@ func TestRealExe(t *testing.T) {
 
 	started := time.Now().Add(-time.Second)
 
-	runRealExe(t, exe, "-demo")
+	runRealExe(t, exe, "-demo", "-no-simbrief-auto")
 
 	// The tray's log is in the first folder logDirs takes, e.g. not next
 	// to the exe where others may change it, as on CI's runners, which

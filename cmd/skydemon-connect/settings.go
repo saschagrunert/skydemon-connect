@@ -288,8 +288,9 @@ func removeAppFile(dir, name string) error {
 
 // liveSettings are the settings while the app runs, which the tray's
 // settings window changes. A change there to where positions go, to the
-// traffic, to GDL90 or to the openAIP key applies at once, as the
-// SimBrief user, read at each use, does; the rest, and a change of the
+// traffic, to GDL90, to the import of new SimBrief plans or to the
+// openAIP key applies at once, as the SimBrief user, read at each use,
+// does; the rest, and a change of the
 // file by hand, apply from the next start.
 type liveSettings struct {
 	l *log.Logger
@@ -304,6 +305,11 @@ type liveSettings struct {
 	// keyChanged has the routes read the openAIP key anew, nil without
 	// routes, see liveOpenAIP.
 	keyChanged func()
+	// useAutoImport turns the import of new SimBrief plans on or off, see
+	// simbriefWatch.setOn, nil when it can't, and simbriefChanged tells it
+	// the SimBrief user changed, nil for none.
+	useAutoImport   func(on bool)
+	simbriefChanged func()
 	// open opens a file, e.g. the settings file in Notepad.
 	open   func(string) error
 	getenv func(string) string
