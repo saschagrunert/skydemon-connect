@@ -137,6 +137,32 @@ function cockpitKeys(values, ignores) {
   return { all, keys };
 }
 
+/**
+ * Has values, a simVar's, take the H events of Black Square's Bonanza's
+ * KAS 297B knob, as its selector, AUTOPILOT ALTITUDE LOCK VAR:1, by 1000
+ * and 100 ft, and returns the events, in order.
+ */
+function kasKnob(values) {
+  const events = [];
+  for (const size of [1000, 100]) {
+    for (const [dir, sign] of [
+      ["INC", 1],
+      ["DEC", -1],
+    ]) {
+      const event = "H:kas297b_" + size + "_" + dir;
+      Object.defineProperty(values, event, {
+        configurable: true,
+        set: () => {
+          events.push(event);
+          values["AUTOPILOT ALTITUDE LOCK VAR:1"] =
+            (values["AUTOPILOT ALTITUDE LOCK VAR:1"] || 0) + sign * size;
+        },
+      });
+    }
+  }
+  return events;
+}
+
 // A token as SkyDemonConnect installs it, as long as the placeholder.
 const TOKEN = "0123456789abcdef01234567";
 
@@ -209,4 +235,5 @@ module.exports = {
   provenBy,
   queryEncoded,
   cockpitKeys,
+  kasKnob,
 };

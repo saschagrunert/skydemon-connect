@@ -335,6 +335,18 @@ func TestFormatDeparture(t *testing.T) {
 		t.Errorf("read back %v, %v", r.Departure, err)
 	}
 
+	// SkyDemon showed this Time as 18:55, CONFIRMED: UTC.
+	if got := departureOf(t, "134412297000000000"); !got.Equal(
+		time.Date(2026, 12, 8, 18, 55, 0, 0, time.UTC)) {
+		t.Errorf("shown as 18:55: %v", got)
+	}
+
+	if b := string(flightplan.Format(&flightplan.Route{
+		Points: plan.Points, Departure: time.Date(2026, 12, 8, 18, 55, 0, 0, time.UTC),
+	})); !strings.Contains(b, `Time="134412297000000000"`) {
+		t.Errorf("18:55Z written as\n%s", b)
+	}
+
 	// As SkyDemon saved a route's, of 2026-12-08 15:00:00.0007213.
 	if got := departureOf(t, "134412156000007213"); !got.Equal(
 		time.Date(2026, 12, 8, 15, 0, 0, 0, time.UTC)) {

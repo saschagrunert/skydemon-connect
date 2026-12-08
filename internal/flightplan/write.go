@@ -165,9 +165,10 @@ const (
 	maxFileTime = (unixYear10000 + fileTimeToUnix) * ticksPerSecond
 )
 
-// fileTimeZone is the time zone of SkyDemon's Time: UNCONFIRMED whether
-// UTC, as here, or the PC's own; toFileTime and fromFileTime take it
-// from here alone.
+// fileTimeZone is the time zone of SkyDemon's Time: CONFIRMED as UTC, as
+// SkyDemon showed 18:55 of a route's Time of 18:55Z, see
+// TestFormatDeparture; toFileTime and fromFileTime take it from here
+// alone.
 func fileTimeZone() *time.Location { return time.UTC }
 
 // toFileTime is t as SkyDemon's Time, in whole seconds: its wall clock in

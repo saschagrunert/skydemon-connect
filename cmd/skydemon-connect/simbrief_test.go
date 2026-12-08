@@ -222,16 +222,16 @@ func TestSimBriefImport(t *testing.T) {
 
 	// Its SID named, and the cruise profile closest to SimBrief's
 	// airspeed.
-	want := "Saved SimBrief's plan EDDK–EDLN as SimBrief EDDK-EDLN.flightplan in SkyDemon's " +
+	want := "Saved SimBrief's plan EDDK–EDLN as SimBrief.flightplan in SkyDemon's " +
 		"Routes folder: open it in SkyDemon. SID NVO1A (runway 14L). " +
-		"Cruise profile: 65 %, 115 kt at 3,500 ft against SimBrief's 115 kt." + servedText
+		"Cruise profile: 65 %, 115 kt at 3,500 ft, closest to SimBrief's 115 kt." + servedText
 
 	text, isErr := s.now(t.Context())
 	if isErr || text != want {
 		t.Fatalf("%q, %v; log %s", text, isErr, out.String())
 	}
 
-	f, err := os.Open(filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan"))
+	f, err := os.Open(filepath.Join(routes, "SimBrief.flightplan"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,12 +251,12 @@ func TestSimBriefImport(t *testing.T) {
 
 	if strings.Contains(out.String(), testSimBriefName) ||
 		!strings.Contains(out.String(), `aircraft "Diamond DA40D" (D-EXXX)`) ||
-		!strings.Contains(out.String(), " Cruise profile: 65 %, 115 kt at 3,500 ft against") {
+		!strings.Contains(out.String(), " Cruise profile: 65 %, 115 kt at 3,500 ft, closest to") {
 		t.Errorf("log %s", out.String())
 	}
 
-	// The record in SkyDemonConnect's folder lets the import again
-	// replace the file, unchanged since.
+	// The record in SkyDemonConnect's folder has the file as the
+	// import's, not the pilot's: its profile isn't taken again.
 	_, err = os.Stat(filepath.Join(s.appDir, simbriefRecordFile))
 	if err != nil {
 		t.Error(err)
@@ -265,6 +265,29 @@ func TestSimBriefImport(t *testing.T) {
 	text, isErr = s.now(t.Context())
 	if isErr || text != want {
 		t.Errorf("again: %q, %v", text, isErr)
+	}
+
+	// A route the pilot saved with the aircraft: its cruise profile.
+	mine := filepath.Join(routes, "Mine.flightplan")
+
+	err = os.WriteFile(mine, []byte(`<DivelementsFlightPlanner><AircraftReference `+
+		`Name="Diamond DA40D" Registration="D-EXXX" /><PrimaryRoute CruiseProfile="55 %" `+
+		`Start="N500000.00 E0080000.00" /></DivelementsFlightPlanner>`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text, isErr = s.now(t.Context())
+	if want := "Cruise profile: 55 %, 108 kt at 3,500 ft, as your newest route with D-EXXX." +
+		servedText; isErr || !strings.HasSuffix(text, want) ||
+		!strings.Contains(out.String(), "simbrief: the newest route with that aircraft, "+
+			mine+`, names cruise profile "55 %"`+"\n") {
+		t.Errorf("the pilot's: %q, want %q\n%s", text, want, out)
+	}
+
+	err = os.Remove(mine)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	// Of an aircraft without cruise profiles, none is told.
@@ -284,8 +307,8 @@ func TestSimBriefImport(t *testing.T) {
 	}
 }
 
-// A record that can't be written leaves each import's file alone: the
-// next one takes the next name.
+// A record that can't be written doesn't keep an import from replacing
+// the file the import before wrote.
 func TestSimBriefImportUnrecorded(t *testing.T) {
 	t.Parallel()
 
@@ -304,11 +327,12 @@ func TestSimBriefImportUnrecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, want := range []string{"SimBrief EDDK-EDLN.flightplan", "SimBrief EDDK-EDLN (2).flightplan"} {
+	for range 2 {
 		text, isErr := s.now(t.Context())
-		if isErr || text != fmt.Sprintf(savedText, "EDDK–EDLN", want)+
-			testNoAircraftText+servedText {
-			t.Errorf("%q, %v, want %s", text, isErr, want)
+		if isErr || text != fmt.Sprintf(savedText, "EDDK–EDLN", "SimBrief.flightplan")+
+			testNoAircraftText+servedText ||
+			!slices.Equal(files(t, routes), []string{"SimBrief.flightplan"}) {
+			t.Errorf("%q, %v, %v", text, isErr, files(t, routes))
 		}
 	}
 
@@ -412,7 +436,7 @@ func TestSimBriefImportStart(t *testing.T) {
 		want := fmt.Sprintf(
 			savedText,
 			"EDDK–EDLN",
-			"SimBrief EDDK-EDLN.flightplan",
+			"SimBrief.flightplan",
 		) + testNoAircraftText
 		if served {
 			want += servedText
@@ -504,7 +528,7 @@ func TestSimBriefImportForEFB(t *testing.T) {
 	}
 
 	text, err = s.forEFB(t.Context())
-	if err != nil || text != fmt.Sprintf(savedText, "EDDK–EDLN", "SimBrief EDDK-EDLN.flightplan")+
+	if err != nil || text != fmt.Sprintf(savedText, "EDDK–EDLN", "SimBrief.flightplan")+
 		testNoAircraftText+servedText {
 		t.Errorf("saved: %q, %v", text, err)
 	}
@@ -763,7 +787,7 @@ func TestSimBriefImportCheck(t *testing.T) {
 	t.Parallel()
 
 	const (
-		saved = "SimBrief's plan EDDK–EDLN, made %s, as SimBrief EDDK-EDLN.flightplan"
+		saved = "SimBrief's plan EDDK–EDLN, made %s, as SimBrief.flightplan"
 		old   = "Check it is the plan you want: it is more than 12 hours old"
 		away  = "the aircraft is on the ground 15.1 NM from EDDK, its departure"
 	)
@@ -829,7 +853,7 @@ func TestSimBriefImportCheck(t *testing.T) {
 			t.Errorf("%s: log %s", tc.name, out.String())
 		}
 
-		_, err = os.Stat(filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan"))
+		_, err = os.Stat(filepath.Join(routes, "SimBrief.flightplan"))
 		if err != nil {
 			t.Errorf("%s: not saved: %v", tc.name, err)
 		}
@@ -938,7 +962,7 @@ func TestSimBriefImportAlternate(t *testing.T) {
 		t.Errorf("log %s", out.String())
 	}
 
-	f, err := os.Open(filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan"))
+	f, err := os.Open(filepath.Join(routes, "SimBrief.flightplan"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -980,7 +1004,7 @@ func TestSimBriefImportAlternate(t *testing.T) {
 		t.Fatalf("with the aircraft: %q", text)
 	}
 
-	f, err = os.Open(filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan"))
+	f, err = os.Open(filepath.Join(routes, "SimBrief.flightplan"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -996,7 +1020,7 @@ func TestSimBriefImportAlternate(t *testing.T) {
 
 	// The route server never hands out the alternate by itself while its
 	// points are as written, but another file's route of them.
-	path := filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan")
+	path := filepath.Join(routes, "SimBrief.flightplan")
 
 	withheld := simbriefWithheld(s.appDir)
 	if got := withheld(path, plans); !slices.Equal(got, []int{2}) ||
@@ -1006,6 +1030,12 @@ func TestSimBriefImportAlternate(t *testing.T) {
 
 	if got := withheld(path+".old", plans); got != nil {
 		t.Errorf("another file: withheld %v", got)
+	}
+
+	// Its routes are named after the plan's airports, not the file.
+	if got := simbriefNamed(s.appDir)(path); got != "SimBrief EDDK-EDLN" ||
+		simbriefNamed("") != nil || simbriefNamed(s.appDir)(path+".old") != "" {
+		t.Errorf("named %q", got)
 	}
 }
 

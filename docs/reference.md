@@ -584,9 +584,10 @@ These can go too, if you don't want them any more:
   plans [Save route for MSFS](flight-plans.md#flight-plans-for-msfs) saved, and
   in `Aircraft`, the aircraft
   [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) made.
-- The `SimBrief … .flightplan` routes
-  [Import latest SimBrief plan](simbrief.md#importing-from-simbrief) saved
-  in SkyDemon's Routes folder.
+- `SimBrief.flightplan`, the route
+  [Import latest SimBrief plan](simbrief.md#importing-from-simbrief) saves
+  in SkyDemon's Routes folder, and the `SimBrief … .flightplan` routes
+  earlier versions saved there.
 - With the [TDS GTNXi](avionics.md#tds-gtnxi): `SKYDEMON.gfp`, and
   `SKYDEMONP.gfp` earlier versions wrote, in
   `%PROGRAMDATA%\TDS\GTNXi\FPL`, and

@@ -26,7 +26,7 @@ with SkyDemon.
 2. Click **Import latest SimBrief plan** in the tray menu, or tap it in
    the EFB app's card **Plan**. A box, or the card, says which plan it saved
    and how long ago SimBrief made it, e.g.
-   `Saved SimBrief's plan EDDK–EDLN, made 3 hours ago, as SimBrief EDDK-EDLN.flightplan`,
+   `Saved SimBrief's plan EDDK–EDLN, made 3 hours ago, as SimBrief.flightplan`,
    the SID and STAR it left out, its alternate, and, with SkyDemon routes
    on, that it is now the route the avionics and the EFB app get; the EFB
    app shows it at once.
@@ -58,20 +58,32 @@ SkyDemonConnect's own folder and your profile are named as
 
 The plan goes into SkyDemon's Routes folder, `SkyDemon\Routes` in your
 Documents folder or the one `-routes` names, also with `-no-route`, as
-`SimBrief <departure>-<destination>.flightplan`, e.g.
-`SimBrief EDDK-EDLN.flightplan`. The file has the shape of SkyDemon's
-own routes, with nothing of SkyDemonConnect's in it. SkyDemonConnect
-notes the last 20 files it wrote (fewer of plans with long alternates,
-as it keeps the note within 64 KiB), with a checksum of each and the
-points of its alternate, in
-`%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`, and replaces
-only one of those, unchanged since. Any other file of that name, e.g.
-one saved in SkyDemon since, is never replaced: the plan then goes into
-`SimBrief EDDK-EDLN (2).flightplan`, and so on. A box, or the EFB app's
-card, says which file it was, or why there is none: no SimBrief user set
-up in **Settings…**, SimBrief not knowing the user
-(check it there) or having no plan for it, no connection to SimBrief, or
-no Routes folder (save a route in SkyDemon once).
+`SimBrief.flightplan`, always the same file, as the GTN's `SKYDEMON`:
+each import, yours or [by itself](#new-plans-by-themselves), replaces
+it, written whole before it takes the name. To keep a plan, save it in
+SkyDemon under another name (**Save As**): changes you save into
+`SimBrief.flightplan` itself are replaced by the next SimBrief plan
+imported. Its routes are named after the plan's airports, e.g.
+`SimBrief EDDK-EDLN` in the EFB app and SkyDemonConnect's log, as
+SkyDemonConnect noted them as it wrote the file. The file has the shape
+of SkyDemon's own routes, with nothing of SkyDemonConnect's in it. The
+`SimBrief <departure>-<destination>.flightplan` files, e.g.
+`SimBrief EDDK-EDLN.flightplan`, that earlier versions wrote are yours
+now: SkyDemonConnect leaves them as they are, so delete them in
+SkyDemon or Explorer if you don't need them.
+
+SkyDemonConnect notes the files it wrote (the last 20, fewer of plans
+with long alternates, as it keeps the note within 64 KiB), with a
+checksum of each and the points of its alternate, in
+`%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`: a file of those
+unchanged since is its own, not a route you saved, which counts for
+[new plans by themselves](#new-plans-by-themselves) and for the cruise
+profile. Once you save `SimBrief.flightplan` in SkyDemon, it is your
+route, until the next import. A box, or the EFB app's card, says that it
+saved the file, or why it didn't: no SimBrief user set up in
+**Settings…**, SimBrief not knowing the user (check it there) or having
+no plan for it, no connection to SimBrief, or no Routes folder (save a
+route in SkyDemon once).
 
 The route holds:
 
@@ -102,24 +114,33 @@ The route holds:
   default airframes have registrations of their own, e.g. N040SB, so pick
   your aircraft in SkyDemon then, and save the route there: the alternate
   stays one the avionics don't get, see below;
-- with that aircraft, the cruise profile whose true airspeed at the
-  route's level is closest to SimBrief's planned cruise airspeed, of two
-  as close the first. A profile's airspeed is its own between its
-  levels, the lowest's below and the highest's above them, an indicated
-  one made true by 2 % per 1000 ft, as for the EFB app's pilot log. The
-  box, or the EFB app's card, and the log say which, e.g.
-  `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft against SimBrief's 124 kt`.
-  Without SimBrief's airspeed, the route names none: SkyDemonConnect and
-  the EFB app then take the aircraft's first profile, as SkyDemon seems
-  to, and the box says so where the aircraft has more than one;
+- with that aircraft, the cruise profile of the newest route you saved
+  in SkyDemon's Routes folder with it that names one of its profiles, by
+  the files' times, the way you plan, e.g.
+  `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with D-EXXX`.
+  SkyDemonConnect reads only the start of your 50 newest routes, for
+  their aircraft and cruise profile, not those OneDrive keeps in the
+  cloud only, which it would have to download, and leaves out
+  `SimBrief.flightplan` as it wrote it, as for
+  [new plans](#new-plans-by-themselves); the log names the route. Without
+  one, the profile whose true airspeed at the route's level is closest
+  to SimBrief's planned cruise airspeed, of two as close the first, e.g.
+  `Cruise profile: 65 % (23/2300), 118 kt at 6,000 ft, closest to SimBrief's 124 kt`.
+  A profile's airspeed is its own between its levels, the lowest's below
+  and the highest's above them, an indicated one made true by 2 % per
+  1000 ft, as for the EFB app's pilot log. The box, or the EFB app's
+  card, and the log say which. Without either, the route names none:
+  SkyDemonConnect and the EFB app then take the aircraft's first
+  profile, as SkyDemon seems to, and the box says so where the aircraft
+  has more than one;
 - no weight and balance, so that SkyDemon loads the aircraft as for a
   route planned there from scratch, with the fuel and payload set up for
   it in SkyDemon, which the EFB app's Load loads once you saved the route
   there, see [Fuel and payload](efb.md#fuel-and-payload). SimBrief's own
   fuel and payload aren't taken;
-- SimBrief's planned takeoff time, else its off-block time, as the
-  route's departure time, as SkyDemon saves it, taken as UTC; the
-  alternate's route has none.
+- SimBrief's off-block time, the Departure its plan shows, else its
+  planned takeoff time, as the route's departure time, as SkyDemon saves
+  it, in UTC, as SkyDemon shows it; the alternate's route has none.
 
 SimBrief's alternate, if the plan has one, is a second route in the same
 file, from the destination to the alternate, as SkyDemon saves a plan of
@@ -147,7 +168,8 @@ says so:
 `route: … route 2 is SimBrief's alternate, as imported: never served by itself`.
 Once you move, add or remove a point of the alternate's route in
 SkyDemon, it is a route of several as any, see
-[Routes with several landings](routes.md#routes-with-several-landings).
+[Routes with several landings](routes.md#routes-with-several-landings),
+as it is in a copy you save under another name.
 
 The route saved is then the newest one, so SkyDemonConnect hands it to the
 route plugin, the EFB app and the GTN like any route saved in SkyDemon. If
@@ -184,19 +206,20 @@ it and a hash of your SimBrief user, in
 `%LOCALAPPDATA%\SkyDemonConnect\simbrief-seen.json`, also of
 an import of yours, and imports a plan once it is saved, by these rules:
 
-- Without a plan seen before, as at the first start, after the SimBrief
-  user changed, also while SkyDemonConnect didn't run, and once
-  **Import new SimBrief plans** is ticked again,
-  the latest plan is taken as seen, not imported: nothing old comes as a
-  surprise. A SimBrief account without a plan yet is seen so: its first
-  plan is imported.
 - Only a plan SimBrief made after the plan seen last, at most 12 hours
   ago, is imported; one SimBrief made before you last saved a route in
   SkyDemon's Routes folder, by the file's time, isn't, so that your
   route stays the newest. The files SkyDemonConnect wrote don't count,
-  unless you saved over them in SkyDemon. A plan SimBrief dates more
-  than 5 minutes ahead of the PC's clock counts as made now, which the
-  log says; the 12 hours are 5 minutes more.
+  unless you saved over them in SkyDemon: `SimBrief.flightplan` saved
+  there counts as your route, so a plan made before that isn't imported,
+  but one made after replaces it. A plan SimBrief dates more than 5
+  minutes ahead of the PC's clock counts as made now, which the log
+  says; the 12 hours are 5 minutes more.
+- The same rules apply without a plan seen before, as at the first
+  start, after the SimBrief user changed, also while SkyDemonConnect
+  didn't run (the plan seen last is then another user's), and once
+  **Import new SimBrief plans** is ticked again: a plan you generated
+  before starting SkyDemonConnect, e.g. on your phone, is imported.
 - In flight, or while the aircraft moves on the ground at 30 kt or more,
   e.g. taking off or landing, a new plan waits, which the log says, and
   is imported once the aircraft is on the ground below that, e.g.
@@ -210,12 +233,9 @@ an import of yours, and imports a plan once it is saved, by these rules:
   always. A plan whose save failed, e.g. without the Routes folder, is
   tried again at the next look.
 
-It saves as **Import latest SimBrief plan** does, the file written whole
-before it takes the name: a file of that name you saved in SkyDemon
-since is never replaced, the plan then going into
-`SimBrief EDDK-EDLN (2).flightplan`, which the log says. A balloon says
-which file it saved, e.g.
-`Saved SimBrief's new plan EDDK–EDLN as SimBrief EDDK-EDLN.flightplan.`,
+It saves as **Import latest SimBrief plan** does, into
+`SimBrief.flightplan`. A balloon says so, e.g.
+`Saved SimBrief's new plan EDDK–EDLN as SimBrief.flightplan.`,
 and the EFB app's card **Plan**, for 30 minutes, what was saved, after
 `New in SimBrief:`. The log says so (`simbrief: imported plan … by
 itself as …`), or why a plan isn't imported, e.g.
@@ -246,7 +266,7 @@ you can compare them with SimBrief's own plan, each import writes one
 line to the log (**Open log**), e.g.:
 
 ```text
-simbrief: plan 100002 as read: initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; time_generated 1795000000 (2026-11-18 11:06Z); sched_out 1795003000, sched_off 1795003600 (2026-11-18 12:06Z); SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF
+simbrief: plan 100002 as read: initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; time_generated 1795000000 (2026-11-18 11:06Z); sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF
 ```
 
 It names SimBrief's fields as SimBrief's plan has them: the cruise

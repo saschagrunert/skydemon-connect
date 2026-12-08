@@ -162,6 +162,17 @@ func DecodeXML[T any](b []byte, v *T) error {
 	return nil
 }
 
+// NewXMLDecoder is a decoder of the XML document r, also one declared in
+// Windows-1252 or ISO-8859-1, see xmlReader, for a caller that reads only
+// its first tokens: unlike DecodeXML, it doesn't read one that says
+// nothing of its encoding as Windows-1252.
+func NewXMLDecoder(r io.Reader) *xml.Decoder {
+	dec := xml.NewDecoder(r)
+	dec.CharsetReader = xmlReader
+
+	return dec
+}
+
 // decodeXML decodes b into v, as DecodeXML does at first, and reports
 // whether b said it is in another encoding than UTF-8 or ASCII, which are
 // read as UTF-8, see passThrough.

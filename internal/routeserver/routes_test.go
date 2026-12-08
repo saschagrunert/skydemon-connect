@@ -1388,11 +1388,12 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 		},
 	}
 
-	name, err := simbrief.Save(dir, plan, nil, record, testutil.Log(t))
+	err := simbrief.Save(dir, plan, nil, record, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	name := simbrief.FileName
 	path := filepath.Join(dir, name)
 	withheld := func(path string, routes []flightplan.Route) []int {
 		return simbrief.Withheld(record, path, routes)
@@ -1409,12 +1410,15 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 		Log:      log.New(&out, "", 0),
 		Flight:   flight.get,
 		Withheld: withheld,
+		Named:    func(path string) string { return simbrief.RouteName(record, path) },
 	})
 
 	flight.moved(kamenzLat, kamenzLon)
 
+	// Named after the plan's airports, not its file.
 	first := served(t, s)
-	if first.RouteNumber != 1 || first.RouteCount != 2 || first.LevelFt != 2500 {
+	if first.RouteNumber != 1 || first.RouteCount != 2 || first.LevelFt != 2500 ||
+		first.Name != "SimBrief EDXK-EDXB" {
 		t.Fatalf("at the departure %+v", first)
 	}
 

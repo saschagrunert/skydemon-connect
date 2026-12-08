@@ -490,7 +490,7 @@ func (s *Server) readRoutes(f file) readRoutes {
 	got := readRoutes{at: time.Now()}
 
 	s.looks.read(f.path + " and its aircraft in " + s.aircraftDir)
-	got.routes, got.skipped, got.err = load(f.path, s.aircraftDir, s.withheld)
+	got.routes, got.skipped, got.err = load(f.path, s.aircraftDir, s.withheld, s.named)
 
 	s.looks.read("the files of the local names of " + f.path)
 
@@ -704,10 +704,13 @@ func cruiseMissing(plan *flightplan.Route) string {
 // load reads the routes of the file at path, in its order, with their
 // aircraft from aircraftDir if they only refer to it, and why those left
 // out were, see flightplan.ParseRoutes; those withheld names, nil for
-// none, are never chosen by position, see Config.Withheld.
+// none, are never chosen by position, see Config.Withheld. They are
+// named after their file, but as named tells, nil for none, see
+// Config.Named.
 func load(
 	path, aircraftDir string,
 	withheld func(string, []flightplan.Route) []int,
+	named func(string) string,
 ) ([]*loaded, []error, error) {
 	b, err := fileio.ReadFileAtMost(path, maxFile)
 	if errors.Is(err, fileio.ErrTooBig) {
@@ -724,6 +727,10 @@ func load(
 	}
 
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	if named != nil {
+		name = cmp.Or(named(path), name)
+	}
+
 	out := make([]*loaded, 0, len(plans))
 
 	var held []int

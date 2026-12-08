@@ -13,6 +13,7 @@ const {
   provenBy,
   queryEncoded,
   cockpitKeys,
+  kasKnob,
 } = require("./load.js");
 
 /**
@@ -6415,6 +6416,10 @@ function autopilotSender(box, ignores) {
   );
 }
 
+// The TITLE of Black Square's Bonanza, as the KAS 297B's knob needs it,
+// made up.
+const KAS_TITLE = "Black Square Bonanza G36 Test";
+
 // What the page says of the set-up of LEVEL_ROUTE, its first leg due
 // east, the engines running: no fuel or payload.
 const AP_SET = "Cockpit set 01:00Z: ALT 3500, HDG 090";
@@ -6753,15 +6758,215 @@ test("Sender: cockpit set-up, the autopilot's altitude: is the route plugin's to
   assert.equal(t.s.setupStatus.get(), "");
 });
 
-test("Sender: cockpit set-up, the autopilot's altitude: isn't set for an IFR route, also SkyDemon's IFR+VFR", async () => {
-  // SkyDemonConnect serves Rules="Mixed" as not VFR, as IFR.
-  const box = { route: Object.assign({}, LEVEL_ROUTE, { vfr: false }) };
+// An IFR route filed at FL80, as a SimBrief import writes it: its legs
+// at the route's level, Level="MSL", which SkyDemonConnect serves as the
+// route's, and its first leg climbing by its end, at 4000 ft of its own.
+const IFR_ROUTE = Object.assign({}, ROUTE, {
+  vfr: false,
+  levelFt: 8000,
+  flightLevel: true,
+  points: ROUTE.points.map((p, i) =>
+    i === 0
+      ? p
+      : Object.assign({}, p, {
+          levelFt: i === 1 ? 4000 : 8000,
+          flightLevel: i !== 1,
+        }),
+  ),
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: an IFR route's filed level, also SkyDemon's IFR+VFR", async () => {
+  // SkyDemonConnect serves Rules="Mixed" as not VFR, as IFR: the
+  // route's level, not its first leg's.
+  for (const route of [
+    IFR_ROUTE,
+    Object.assign({}, IFR_ROUTE, { vfr: undefined }),
+  ]) {
+    const box = { route };
+    const { s, keys, logged } = autopilotSender(box);
+    await poll(s);
+    assert.equal(box.sent.length, 1);
+    assert.deepEqual(keys, [8000]);
+    assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT FL80, HDG 090");
+    assert.equal(
+      s.setupLines.get()[0],
+      "Autopilot altitude FL80: the route's filed level",
+    );
+    assert.doesNotMatch(logged.log.join("\n"), /altitude not set/);
+  }
+
+  // In feet, its legs only at the route's level.
+  const feet = Object.assign({}, ROUTE, {
+    vfr: false,
+    levelFt: 8000,
+    points: ROUTE.points.map((p, i) =>
+      i === 0 ? p : Object.assign({}, p, { levelFt: 8000 }),
+    ),
+  });
+  const t = autopilotSender({ route: feet });
+  await poll(t.s);
+  assert.deepEqual(t.keys, [8000]);
+  assert.equal(
+    t.s.setupLines.get()[0],
+    "Autopilot altitude 8,000 ft: the route's filed level",
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: not for an IFR route without a level, nor with an altitude hold", async () => {
+  const box = { route: Object.assign({}, ROUTE, { vfr: false }) };
   const { s, keys, logged } = autopilotSender(box);
   await poll(s);
   assert.equal(box.sent.length, 1);
   assert.deepEqual(keys, []);
   assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: HDG 090");
-  assert.match(logged.log.join("\n"), /not set: not a VFR route/);
+  assert.match(
+    logged.log.join("\n"),
+    /Autopilot altitude not set: no altitude in the route/,
+  );
+
+  const held = autopilotSender({ route: IFR_ROUTE });
+  held.values["AUTOPILOT ALTITUDE LOCK"] = 1;
+  await poll(held.s);
+  assert.deepEqual(held.keys, []);
+  assert.match(
+    held.logged.log.join("\n"),
+    /Autopilot altitude not set: altitude hold on/,
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: by the KAS 297B's knob where the key event doesn't take", async () => {
+  // Black Square's Bonanza: its circuit on, its self-test off, its
+  // selector at 3500, which the key event leaves as it is.
+  const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+  const { s, keys, values, logged } = autopilotSender(box, true);
+  const events = kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  assert.deepEqual(keys, [8000]);
+  // The thousands up, the hundreds down within the thousand it had.
+  assert.deepEqual(
+    events,
+    Array(5)
+      .fill("H:kas297b_1000_INC")
+      .concat(Array(5).fill("H:kas297b_100_DEC")),
+  );
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 8000);
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT FL80, HDG 090");
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude FL80: the route's filed level (KAS 297B, by its knob)",
+  );
+  assert.match(
+    logged.log.join("\n"),
+    /KAS 297B: ALT 3500 unchanged by K:AP_ALT_VAR_SET_ENGLISH, its knob turned 5 x H:kas297b_1000_INC, 5 x H:kas297b_100_DEC: ALT now 8000/,
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: no KAS 297B knob turned in another aircraft, in its self-test, without its circuit, or where the key event took", async () => {
+  for (const [title, circuit, selfTest, ignores] of [
+    // An airliner of its own altitude selector, circuit 61 on.
+    ["Airbus A320neo", 1, 0, true],
+    [KAS_TITLE, 1, 1, true],
+    [KAS_TITLE, 0, 0, true],
+    [KAS_TITLE, 1, 0, false],
+  ]) {
+    const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+    const { s, keys, values } = autopilotSender(box, ignores);
+    const events = kasKnob(values);
+    values.TITLE = title;
+    values["CIRCUIT ON:61"] = circuit;
+    values["L:var_AutopilotTest"] = selfTest;
+    values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+    await poll(s);
+    assert.deepEqual(keys, [8000]);
+    assert.deepEqual(events, []);
+    assert.equal(
+      s.setupLines.get()[0],
+      ignores
+        ? "Autopilot altitude FL80 not taken by this aircraft"
+        : "Autopilot altitude FL80: the route's filed level",
+    );
+  }
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: no KAS 297B knob turned where the key event shows late", async () => {
+  // The Bonanza's selector shows the key event's 8000 only at the third
+  // read after it, a second and a half later.
+  const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+  const { s, keys, values } = autopilotSender(box, true);
+  const events = kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  let reads = 0;
+  Object.defineProperty(values, "AUTOPILOT ALTITUDE LOCK VAR:1", {
+    configurable: true,
+    get: () => (keys.length > 0 && ++reads >= 3 ? 8000 : 3500),
+    set: () => {},
+  });
+  await poll(s);
+  assert.deepEqual(keys, [8000]);
+  assert.deepEqual(events, []);
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude FL80: the route's filed level",
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: the KAS 297B's knob stops where the selector doesn't move by its thousands", async () => {
+  const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+  const { s, keys, values, logged } = autopilotSender(box, true);
+  const events = kasKnob(values);
+  // Its H events taken, but the selector read stays.
+  for (const event of ["H:kas297b_1000_INC", "H:kas297b_100_DEC"]) {
+    Object.defineProperty(values, event, {
+      configurable: true,
+      set: () => {
+        events.push(event);
+      },
+    });
+  }
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  assert.deepEqual(keys, [8000]);
+  assert.deepEqual(events, Array(5).fill("H:kas297b_1000_INC"));
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude FL80 not taken by this aircraft",
+  );
+  assert.match(
+    logged.error.join("\n"),
+    /KAS 297B: ALT 3500 unchanged by K:AP_ALT_VAR_SET_ENGLISH, its knob turned 5 x H:kas297b_1000_INC, the selector didn't move by 5000 ft: no hundreds turned: ALT now 3500/,
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: the KAS 297B's knob stops once the flight is left", async () => {
+  const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+  const { s, values, logged } = autopilotSender(box, true);
+  const events = kasKnob(values);
+  // The flight left at the second click.
+  const inc = Object.getOwnPropertyDescriptor(values, "H:kas297b_1000_INC");
+  Object.defineProperty(values, "H:kas297b_1000_INC", {
+    configurable: true,
+    set: (v) => {
+      inc.set(v);
+      if (events.length === 2) {
+        box.state = 1;
+      }
+    },
+  });
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  assert.deepEqual(events, Array(2).fill("H:kas297b_1000_INC"));
+  assert.match(
+    logged.error.join("\n"),
+    /its knob turned 2 x H:kas297b_1000_INC, stopped, the set-up ended/,
+  );
 });
 
 test("Sender: cockpit set-up, a flight left before the read back says nothing", async () => {

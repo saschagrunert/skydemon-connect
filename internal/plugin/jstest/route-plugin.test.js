@@ -13,6 +13,7 @@ const {
   provenBy,
   queryEncoded,
   cockpitKeys,
+  kasKnob,
 } = require("./load.js");
 
 // Every text the MFD showed in these tests: see the last one.
@@ -4773,20 +4774,132 @@ test("cockpit set-up, autopilot altitude: one the pilot set before the read back
   assert.deepEqual(g.keys, [3000, 3000]);
 });
 
-test("cockpit set-up, autopilot altitude: not for an IFR route, also SkyDemon's IFR+VFR", async () => {
+// An IFR route filed at FL80, as a SimBrief import writes it: its legs
+// at the route's level, Level="MSL", which SkyDemonConnect serves as the
+// route's, but its first leg, at 3000 ft of its own.
+const IFR_ROUTE = Object.assign({}, LOAD_ROUTE, {
+  vfr: false,
+  levelFt: 8000,
+  flightLevel: true,
+  points: LOAD_ROUTE.points.map((p, i) =>
+    i === 2 ? Object.assign({}, p, { levelFt: 8000, flightLevel: true }) : p,
+  ),
+});
+
+test("cockpit set-up, autopilot altitude: an IFR route's filed level, also SkyDemon's IFR+VFR", async () => {
   // SkyDemonConnect serves Rules="Mixed" as not VFR, as IFR, and an
   // older one no vfr at all.
   for (const rules of [{ vfr: false }, { vfr: undefined }]) {
     const g = await withAutopilot();
-    await pollFor(g, Object.assign({}, VFR_ROUTE, rules));
+    await pollFor(g, Object.assign({}, IFR_ROUTE, rules));
     assert.equal(g.inserted.length, 1);
-    assert.deepEqual(g.keys, []);
+    assert.deepEqual(g.keys, [8000]);
     assert.equal(
       g.scope.screen.textContent,
-      "SkyDemonConnect: Cockpit set: HDG 090",
+      "SkyDemonConnect: Cockpit set: ALT FL80, HDG 090",
     );
-    assert.match(g.scope.logged.log.join("\n"), /not set: not a VFR route/);
+    assert.match(
+      g.scope.logged.log.join("\n"),
+      /Autopilot altitude FL80: the route's filed level/,
+    );
   }
+
+  // In feet, its legs only at the route's level.
+  const g = await withAutopilot();
+  await pollFor(
+    g,
+    Object.assign({}, LOAD_ROUTE, {
+      vfr: false,
+      levelFt: 8000,
+      points: LOAD_ROUTE.points.map((p, i) =>
+        i === 0 ? p : Object.assign({}, p, { levelFt: 8000 }),
+      ),
+    }),
+  );
+  assert.deepEqual(g.keys, [8000]);
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /Autopilot altitude 8,000 ft: the route's filed level/,
+  );
+});
+
+test("cockpit set-up, autopilot altitude: an IFR route without a level is set by its first leg's, without any not at all", async () => {
+  const g = await withAutopilot();
+  await pollFor(g, Object.assign({}, LOAD_ROUTE, { vfr: false }));
+  assert.deepEqual(g.keys, [3000]);
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /Autopilot altitude 3,000 ft: the route's first leg/,
+  );
+
+  const none = await withAutopilot();
+  await pollFor(
+    none,
+    Object.assign({}, LOAD_ROUTE, {
+      vfr: false,
+      points: LOAD_ROUTE.points.map((p) =>
+        Object.assign({}, p, { levelFt: 0 }),
+      ),
+    }),
+  );
+  assert.deepEqual(none.keys, []);
+  assert.equal(
+    none.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: HDG 090",
+  );
+  assert.match(
+    none.scope.logged.log.join("\n"),
+    /Autopilot altitude not set: no altitude in the route/,
+  );
+});
+
+test("cockpit set-up, autopilot altitude: by the KAS 297B's knob where the key event doesn't take", async () => {
+  // Black Square's Bonanza: its circuit on, its self-test off, its
+  // selector at 9200, which the key event leaves as it is.
+  const g = await withAutopilot(
+    {
+      TITLE: "Black Square Bonanza G36 Test",
+      "CIRCUIT ON:61": 1,
+      "AUTOPILOT ALTITUDE LOCK VAR:1": 9200,
+    },
+    { ignores: true, timers: [2000, 500, 50] },
+  );
+  const events = kasKnob(g.sim);
+  await pollFor(g, IFR_ROUTE);
+  // Each click waits for its timer.
+  for (let i = 0; i < 4; i++) {
+    await settle();
+  }
+  assert.deepEqual(g.keys, [8000]);
+  assert.deepEqual(
+    events,
+    ["H:kas297b_1000_DEC"].concat(Array(2).fill("H:kas297b_100_DEC")),
+  );
+  assert.equal(g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"], 8000);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT FL80, HDG 090",
+  );
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /Autopilot altitude FL80: the route's filed level \(KAS 297B, by its knob\)/,
+  );
+
+  // More clicks than it may turn: none, and not taken.
+  const far = await withAutopilot(
+    {
+      TITLE: "Black Square Bonanza G36 Test",
+      "CIRCUIT ON:61": 1,
+      "AUTOPILOT ALTITUDE LOCK VAR:1": 0,
+    },
+    { ignores: true, timers: [2000, 500, 50] },
+  );
+  const none = kasKnob(far.sim);
+  await pollFor(far, Object.assign({}, IFR_ROUTE, { levelFt: 45900 }));
+  await settle();
+  assert.deepEqual(none, []);
+  assert.match(far.scope.logged.error.join("\n"), /more than 50 clicks/);
+  assert.match(far.scope.screen.textContent, /not taken: ALT$/);
 });
 
 test("cockpit set-up, autopilot altitude: a flight left before the read back says nothing", async () => {

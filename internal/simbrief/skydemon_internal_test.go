@@ -6,28 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
-	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
-
-// testHooks are save's hooks of before, the record written as Save
-// writes it.
-func testHooks(before func(string)) saveHooks {
-	return saveHooks{
-		before: func(path string) error {
-			before(path)
-
-			return nil
-		},
-		write: record.write,
-	}
-}
 
 // testPlan is the synthetic OFP's plan.
 func testPlan(t *testing.T) *Plan {
@@ -104,7 +91,7 @@ func TestFlightPlanText(t *testing.T) {
 // An alternate is the file's second route, after the plan's, from the
 // destination at its own level, sharing the aircraft, without a time;
 // the plan's stays the first, which the route server hands out at the
-// departure, with SimBrief's takeoff as its time. Neither has a weight
+// departure, with SimBrief's off-block time as its time. Neither has a weight
 // and balance: SkyDemon loads the aircraft's defaults.
 func TestFlightPlanAlternate(t *testing.T) {
 	t.Parallel()
@@ -184,7 +171,99 @@ func TestMatch(t *testing.T) {
 	}
 }
 
-func TestFileBase(t *testing.T) {
+// Each import writes FileName, replacing it, also as the pilot saved it
+// since: the record has it once, as written last, with its alternate. A
+// file of the names earlier versions wrote, e.g. of the plan's airports,
+// is left as it is. Nothing else is left in the folder.
+func TestSave(t *testing.T) {
+	t.Parallel()
+
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "app", "simbrief-written.json")
+	path := filepath.Join(dir, FileName)
+
+	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	if err != nil || p.Alternate == nil {
+		t.Fatalf("%+v, %v", p, err)
+	}
+
+	earlier := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
+
+	err = os.WriteFile(earlier, []byte("an earlier version's"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	save := func(what string) {
+		t.Helper()
+
+		err := Save(dir, p, nil, recordPath, testutil.Log(t))
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+
+		b, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(b, FlightPlan(p, nil)) {
+			t.Errorf("%s: file %q, %v", what, b, err)
+		}
+
+		var alternate []string
+		if p.Alternate != nil {
+			alternate = alternatePositions(p.Alternate)
+		}
+
+		r := readRecord(recordPath)
+		if len(r.Files) != 1 || r.Files[0].Path != path || r.Files[0].SHA256 != sum(b) ||
+			!slices.Equal(r.Files[0].Alternate, alternate) {
+			t.Errorf("%s: record %+v", what, r)
+		}
+	}
+
+	save("first")
+	save("again")
+
+	// Saved in SkyDemon since: replaced all the same.
+	err = os.WriteFile(path, []byte("saved in SkyDemon"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p.LevelFt = 4500
+	p.Alternate = nil
+
+	save("saved since")
+
+	b, err := os.ReadFile(earlier)
+	if err != nil || string(b) != "an earlier version's" {
+		t.Errorf("the earlier version's file %q, %v", b, err)
+	}
+
+	if got := files(t, dir); !slices.Equal(got, []string{filepath.Base(earlier), FileName}) {
+		t.Errorf("files %q", got)
+	}
+}
+
+// files are the names of the files in dir, by name.
+func files(t *testing.T, dir string) []string {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+
+	return out
+}
+
+// The route of FileName is named after its plan's airports, as the files
+// of earlier versions were, a code that is empty once cleaned ZZZZ, also
+// once saved in SkyDemon since; another file, or one without a record,
+// keeps its file's name.
+func TestRouteName(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -194,369 +273,94 @@ func TestFileBase(t *testing.T) {
 		{"eddk", "EDDK", "SimBrief EDDK-EDDK"},
 		{`..\x/:*`, "", "SimBrief X-ZZZZ"},
 		{"::", "EDDM", "SimBrief ZZZZ-EDDM"},
-		{"EDDK", " ", "SimBrief EDDK-ZZZZ"},
 	} {
-		got := fileBase(&Plan{Origin: tc.origin, Destination: tc.destination})
+		got := routeName(&Plan{Origin: tc.origin, Destination: tc.destination})
 		if got != tc.want {
 			t.Errorf("%q %q: %q, want %q", tc.origin, tc.destination, got, tc.want)
 		}
 	}
-}
 
-// An OFP whose origin and destination have no ICAO codes, e.g. a field
-// without one, is saved as ZZZZ to ZZZZ, as a flight plan names them.
-func TestSaveWithoutCodes(t *testing.T) {
-	t.Parallel()
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	path := filepath.Join(dir, FileName)
 
-	ofp := strings.NewReplacer(`"icao_code": "EDDK"`, `"icao_code": ""`,
-		`"icao_code": "EDLN"`, `"icao_code": " "`).Replace(string(readFixture(t, "ofp.json")))
+	err := Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+	if err == nil {
+		err = os.WriteFile(path, []byte("saved in SkyDemon"), 0o600)
+	}
 
-	p, err := decodeOFP([]byte(ofp))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if p.Origin != "" || p.Destination != "" {
-		t.Fatalf("codes %q, %q", p.Origin, p.Destination)
-	}
-
-	dir := t.TempDir()
-
-	name, err := Save(dir, p, nil, "", testutil.Log(t))
-	if err != nil || name != "SimBrief ZZZZ-ZZZZ.flightplan" {
-		t.Fatalf("saved as %q: %v", name, err)
-	}
-
-	_, err = os.Stat(filepath.Join(dir, name))
-	if err != nil {
-		t.Error(err)
-	}
-}
-
-// A file the record has, unchanged, is replaced; any other is kept, and
-// the next name taken.
-func TestSave(t *testing.T) {
-	t.Parallel()
-
-	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "app", "simbrief-written.json")
-	p := testPlan(t)
-
-	save := func(want string) {
-		t.Helper()
-
-		name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
-		if err != nil || name != want {
-			t.Fatalf("saved %q, %v, want %q", name, err, want)
-		}
-	}
-
-	save("SimBrief EDDK-EDLN.flightplan")
-	save("SimBrief EDDK-EDLN.flightplan") // the import again
-
-	// The pilot saved it in SkyDemon: it is theirs now.
-	first := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
-	saved := []byte(`<?xml version="1.0" encoding="utf-8"?>` + "\n<DivelementsFlightPlanner />\n")
-
-	err := os.WriteFile(first, saved, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	save("SimBrief EDDK-EDLN (2).flightplan")
-
-	p.LevelFt = 4500
-
-	save("SimBrief EDDK-EDLN (2).flightplan")
-
-	b, err := os.ReadFile(first)
-	if err != nil || !bytes.Equal(b, saved) {
-		t.Errorf("SkyDemon's file changed: %q, %v", b, err)
-	}
-
-	second := filepath.Join(dir, "SimBrief EDDK-EDLN (2).flightplan")
-
-	b, err = os.ReadFile(second)
-	if err != nil || !bytes.Equal(b, FlightPlan(p, nil)) {
-		t.Errorf("second file %q, %v", b, err)
-	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 2 {
-		t.Errorf("files %v, %v", entries, err)
-	}
-
-	// The record has the second file only once, as written last.
-	r := readRecord(recordPath)
-	if len(r.Files) != 2 || r.Files[1].Path != second || r.Files[1].SHA256 != sum(b) {
-		t.Errorf("record %+v", r)
-	}
-}
-
-// A file another program makes between the look and the write, e.g.
-// SkyDemon saving a route of that name, is left alone: the next name is
-// taken.
-func TestSaveRace(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
-	other := []byte("SkyDemon's")
-
-	made := 0
-	before := func(path string) {
-		made++
-		if made > 1 {
-			return
-		}
-
-		err := os.WriteFile(path, other, 0o600)
-		if err != nil {
-			t.Error(err)
-		}
-	}
-
-	name, err := save(
-		dir,
-		FlightPlan(testPlan(t), nil),
-		"SimBrief EDDK-EDLN",
-		nil,
-		recordPath,
-		testutil.Log(t),
-		testHooks(before),
-	)
-	if err != nil || name != "SimBrief EDDK-EDLN (2).flightplan" || made != 2 {
-		t.Fatalf("saved %q, %v, %d files made", name, err, made)
-	}
-
-	b, err := os.ReadFile(filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan"))
-	if err != nil || !bytes.Equal(b, other) {
-		t.Errorf("the other file: %q, %v", b, err)
-	}
-
-	// Only the file written is recorded.
-	if r := readRecord(recordPath); len(r.Files) != 1 ||
-		filepath.Base(r.Files[0].Path) != name {
-		t.Errorf("record %+v", r)
-	}
-}
-
-// A file of the record SkyDemon saves over just as it is replaced, after
-// it was looked at, is left as SkyDemon saved it, the next name taken:
-// saved before it is moved aside, it goes back; saved once it is aside,
-// SkyDemon's keeps the name, and the one aside goes. Nothing is left
-// aside.
-func TestSaveReplaceRace(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name string
-		// at is the call of before that SkyDemon saves at: 1 before the
-		// move aside, 2 before the new file.
-		at int
-	}{
-		{"saved before the move", 1},
-		{"saved once aside", 2},
+	for _, tc := range []struct{ record, path, want string }{
+		{recordPath, path, "SimBrief EDDK-EDLN"},
+		{recordPath, strings.ToUpper(path), "SimBrief EDDK-EDLN"},
+		{recordPath, filepath.Join(dir, "Mine.flightplan"), ""},
+		{filepath.Join(dir, "none.json"), path, ""},
+		{"", path, ""},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
-			first := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
-			p := testPlan(t)
-
-			name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
-			if err != nil || name != filepath.Base(first) {
-				t.Fatalf("saved %q, %v", name, err)
-			}
-
-			saved := []byte("SkyDemon's")
-			calls := 0
-			before := func(path string) {
-				calls++
-				if calls != tc.at || path != first {
-					return
-				}
-
-				err := os.WriteFile(path, saved, 0o600)
-				if err != nil {
-					t.Error(err)
-				}
-			}
-
-			p.LevelFt = 4500
-
-			name, err = save(
-				dir,
-				FlightPlan(p, nil),
-				fileBase(p),
-				nil,
-				recordPath,
-				testutil.Log(t),
-				testHooks(before),
-			)
-			if err != nil || name != "SimBrief EDDK-EDLN (2).flightplan" {
-				t.Fatalf("saved %q, %v", name, err)
-			}
-
-			b, err := os.ReadFile(first)
-			if err != nil || !bytes.Equal(b, saved) {
-				t.Errorf("SkyDemon's file %q, %v", b, err)
-			}
-
-			entries, err := os.ReadDir(dir)
-			if err != nil || len(entries) != 2 {
-				t.Errorf("files %v, %v", entries, err)
-			}
-		})
+		if got := RouteName(tc.record, tc.path); got != tc.want {
+			t.Errorf("%s of %s: %q, want %q", tc.path, tc.record, got, tc.want)
+		}
 	}
 }
 
-// A file of the record that is replaced leaves nothing aside, and one
-// deleted just before it is moved aside is written as to a free name.
-func TestSaveReplaceGone(t *testing.T) {
+// The record has the file before it is written, keeping the entry of the
+// file there before, so that the route server, which may read the file
+// at once, finds its alternate, and should the write fail, the one there
+// is still the import's; once written, the record has the new file
+// alone. A folder that isn't there is an error.
+func TestSaveRecordedFirst(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
-	first := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	path := filepath.Join(dir, FileName)
 	p := testPlan(t)
 
-	for range 2 {
-		name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
-		if err != nil || name != filepath.Base(first) {
-			t.Fatalf("saved %q, %v", name, err)
-		}
-	}
-
-	deleted := false
-	before := func(path string) {
-		if !deleted {
-			deleted = true
-
-			err := os.Remove(path)
-			if err != nil {
-				t.Error(err)
-			}
-		}
-	}
-
-	p.LevelFt = 4500
-
-	name, err := save(
-		dir,
-		FlightPlan(p, nil),
-		fileBase(p),
-		nil,
-		recordPath,
-		testutil.Log(t),
-		testHooks(before),
-	)
-	if err != nil || name != filepath.Base(first) {
-		t.Fatalf("saved %q, %v", name, err)
-	}
-
-	b, err := os.ReadFile(first)
-	if err != nil || !bytes.Equal(b, FlightPlan(p, nil)) {
-		t.Errorf("file %q, %v", b, err)
-	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 {
-		t.Errorf("files %v, %v", entries, err)
-	}
-}
-
-// A file of the record is replaced by a new file written in full before
-// the old one is moved aside: the folder is without the route only for
-// the renames, not for the write too, as the route server would hand out
-// the route saved before meanwhile. The new file is gone afterwards.
-func TestSaveReplaceWrittenFirst(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
-	first := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
-	p := testPlan(t)
-
-	name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
-	if err != nil || name != filepath.Base(first) {
-		t.Fatalf("saved %q, %v", name, err)
-	}
-
-	p.LevelFt = 4500
-	want := FlightPlan(p, nil)
-
-	calls, ready := 0, false
-	before := func(string) {
-		calls++
-		if calls != 1 {
-			return
-		}
-
-		// Before the move aside.
-		temps, err := filepath.Glob(filepath.Join(dir, "*.tmp"))
-		if err != nil || len(temps) != 1 {
-			t.Errorf("new files %q, %v", temps, err)
-
-			return
-		}
-
-		b, err := os.ReadFile(temps[0])
-		ready = err == nil && bytes.Equal(b, want)
-	}
-
-	name, err = save(
-		dir,
-		FlightPlan(p, nil),
-		fileBase(p),
-		nil,
-		recordPath,
-		testutil.Log(t),
-		testHooks(before),
-	)
-	if err != nil || name != filepath.Base(first) || calls != 2 || !ready {
-		t.Fatalf("saved %q, %v, %d steps, written first %v", name, err, calls, ready)
-	}
-
-	b, err := os.ReadFile(first)
-	if err != nil || !bytes.Equal(b, want) {
-		t.Errorf("file %q, %v", b, err)
-	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 {
-		t.Errorf("files %v, %v", entries, err)
-	}
-}
-
-// A name that holds something that can't be read, e.g. a file another
-// program holds, here a folder and a link to itself, is taken too.
-func TestSaveUnreadable(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-
-	err := os.Mkdir(filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan"), 0o700)
+	err := Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := "SimBrief EDDK-EDLN (2).flightplan"
+	before := FlightPlan(p, nil)
+	p.LevelFt = 4500
+	data := FlightPlan(p, nil)
 
-	// Windows makes links only with a privilege.
-	loop := filepath.Join(dir, want)
-	if os.Symlink(loop, loop) == nil {
-		want = "SimBrief EDDK-EDLN (3).flightplan"
+	var writes []record
+
+	write := func(r record, recordAt string) error {
+		b, err := os.ReadFile(path)
+		if len(writes) == 0 && (err != nil || !bytes.Equal(b, before)) {
+			t.Errorf("written before the record: %q, %v", b, err)
+		}
+
+		writes = append(writes, r)
+
+		return r.write(recordAt)
 	}
 
-	name, err := Save(dir, testPlan(t), nil, "", testutil.Log(t))
-	if err != nil || name != want {
-		t.Errorf("saved %q, %v, want %q", name, err, want)
+	err = save(dir, data, nil, "SimBrief EDDK-EDLN", recordPath, testutil.Log(t), write)
+	if err != nil || len(writes) != 2 {
+		t.Fatalf("%v, %d writes", err, len(writes))
+	}
+
+	if first := writes[0].Files; len(first) != 2 || first[0].SHA256 != sum(before) ||
+		first[1].SHA256 != sum(data) {
+		t.Errorf("first %+v", first)
+	}
+
+	if r := readRecord(recordPath); len(r.Files) != 1 || r.Files[0].SHA256 != sum(data) {
+		t.Errorf("record %+v", r)
+	}
+
+	err = Save(filepath.Join(dir, "gone"), p, nil, "", testutil.Log(t))
+	if err == nil {
+		t.Error("no folder: no error")
 	}
 }
 
-// Without a record, or with one that can't be read, nothing is replaced.
+// Without a record, or with one that can't be read, the file is
+// replaced all the same.
 func TestSaveNoRecord(t *testing.T) {
 	t.Parallel()
 
@@ -578,8 +382,7 @@ func TestSaveNoRecord(t *testing.T) {
 			recordPath = filepath.Join(app, tc.record)
 		}
 
-		err := os.WriteFile(filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan"),
-			FlightPlan(p, nil), 0o600)
+		err := os.WriteFile(filepath.Join(dir, FileName), []byte("saved in SkyDemon"), 0o600)
 		if err == nil && tc.data != nil {
 			err = os.WriteFile(recordPath, tc.data, 0o600)
 		}
@@ -588,15 +391,16 @@ func TestSaveNoRecord(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		name, err := Save(dir, p, nil, recordPath, testutil.Log(t))
-		if err != nil || name != "SimBrief EDDK-EDLN (2).flightplan" {
-			t.Errorf("%s: saved %q, %v", tc.name, name, err)
+		err = Save(dir, p, nil, recordPath, testutil.Log(t))
+		if b := testutil.ReadFile(t, dir, FileName); err != nil ||
+			b != string(FlightPlan(p, nil)) {
+			t.Errorf("%s: %v, %q", tc.name, err, b)
 		}
 	}
 }
 
-// The record keeps the newest maxRecorded files: an older one is never
-// replaced.
+// The record keeps the newest maxRecorded files, a file written again
+// as the newest: an older one counts as the pilot's.
 func TestRecordPruned(t *testing.T) {
 	t.Parallel()
 
@@ -627,39 +431,13 @@ func TestSaveNotRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	name, err := Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
-	if !errors.Is(err, ErrNotRecorded) || name != "SimBrief EDDK-EDLN.flightplan" {
-		t.Errorf("saved %q, %v", name, err)
+	err = Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+	if !errors.Is(err, ErrNotRecorded) {
+		t.Errorf("saved: %v", err)
 	}
 
-	_, err = os.Stat(filepath.Join(dir, name))
+	_, err = os.Stat(filepath.Join(dir, FileName))
 	if err != nil {
 		t.Error(err)
-	}
-}
-
-// Once every name holds another file, nothing is written; a folder that
-// isn't there is an error.
-func TestSaveNoName(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	p := testPlan(t)
-
-	for name := range fileio.Copies("SimBrief EDDK-EDLN", ext) {
-		err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	_, err := Save(dir, p, nil, "", testutil.Log(t))
-	if !errors.Is(err, fileio.ErrNoFreeName) {
-		t.Errorf("all taken: %v", err)
-	}
-
-	_, err = Save(filepath.Join(dir, "gone"), p, nil, "", testutil.Log(t))
-	if err == nil {
-		t.Error("no folder: no error")
 	}
 }

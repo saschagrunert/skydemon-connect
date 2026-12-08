@@ -220,10 +220,9 @@ func (s *simbriefImport) autoImport(parent context.Context, on func() bool) auto
 }
 
 // lookNow asks SimBrief for the user's latest plan, quietly without one
-// set up, and imports it if new, see lookAt. Without a plan seen before,
-// as at the first start, after the SimBrief user changed, or once the
-// import is turned on, see rebase, the latest is noted as seen, not
-// imported.
+// set up or while SimBrief has none yet, and imports it if new, see
+// lookAt: also without a plan seen before, as at the first start, and
+// after the SimBrief user changed, see lastSeenOf.
 func (s *simbriefImport) lookNow(ctx context.Context) autoOutcome {
 	u, _, err := simbriefUser(s.appDir)
 	if err != nil {
@@ -238,8 +237,6 @@ func (s *simbriefImport) lookNow(ctx context.Context) autoOutcome {
 		// importWait without an answer, which failed.
 		return autoIdle
 	case errors.Is(err, simbrief.ErrNoPlan):
-		s.noPlan(u)
-
 		return autoLooked
 	case err != nil:
 		s.log.Printf("simbrief: looking for a new plan: %v", err)
@@ -247,68 +244,34 @@ func (s *simbriefImport) lookNow(ctx context.Context) autoOutcome {
 		return autoFailed
 	}
 
-	last, known := s.lastSeen()
-	anew := s.lookedFor(u, last, known)
-
-	switch {
-	case anew != "":
-		s.noteSeen(plan, u)
-		s.log.Printf("simbrief: plan %s %s not imported: %s, so it is taken as seen",
-			orDash(plan.ID), plan.Name(), anew)
-	case seenOf(plan, u) != last:
+	if last := s.lastSeenOf(u); seenOf(plan, u) != last {
 		s.lookAt(ctx, plan, u, last)
 	}
 
 	return autoLooked
 }
 
-// noPlan notes that SimBrief has no plan of u, the user, yet, as a plan
-// seen last of no ID and no time, so that its first is imported, also
-// after the user changed, or the import was turned on.
-func (s *simbriefImport) noPlan(u simbrief.User) {
+// lastSeenOf is the plan of u, the user, seen last, see lastSeen: none,
+// the zero seenPlan, without one, as at the first start, or for one of
+// another user, as after the SimBrief user changed, also while
+// SkyDemonConnect didn't run. One noted without its user counts as u's.
+func (s *simbriefImport) lastSeenOf(u simbrief.User) seenPlan {
 	last, known := s.lastSeen()
-	s.lookedFor(u, last, known)
-
-	if none := (seenPlan{ID: "", Generated: 0, User: u.Key()}); !known || last != none {
-		s.noteSeenAs(none)
+	if !known || last.User != "" && last.User != u.Key() {
+		return seenPlan{}
 	}
+
+	return last
 }
 
-// lookedFor notes u as the user the watch looks for, and returns why the
-// plan it got is taken as seen without being imported, "" for none: no
-// plan seen before, known, as at the first start, u not the user of the
-// look before, nor, before one, of last, the plan seen last, or what
-// rebase gave. A plan waiting for the end of the flight is forgotten
-// then.
-func (s *simbriefImport) lookedFor(u simbrief.User, last seenPlan, known bool) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	anew := s.anew
-
-	switch {
-	case s.user != nil && *s.user != u,
-		s.user == nil && known && last.User != "" && last.User != u.Key():
-		anew = "the SimBrief user changed"
-	case anew == "" && !known:
-		anew = "no plan seen before"
-	}
-
-	s.user, s.anew = &u, ""
-	if anew != "" {
-		s.waiting = nil
-	}
-
-	return anew
-}
-
-// lookAt imports plan, the latest, not last, the plan seen last, if new,
-// see notNew. A plan not imported for good is noted as seen at once, one
-// imported once saved: one not saved, e.g. without the Routes folder, is
-// tried again at the next look. In flight, see flightState, a new plan
-// waits for the end of the flight unseen, to be imported at a look after
-// it if it is still the latest and new. Ended, ctx, before it saves,
-// e.g. for an import asked for or the import turned off, it saves nothing.
+// lookAt imports plan, the latest, not last, the plan seen last, none
+// for the zero seenPlan, if new, see notNew. A plan not imported for good
+// is noted as seen at once, one imported once saved: one not saved, e.g.
+// without the Routes folder, is tried again at the next look. In flight,
+// see flightState, a new plan waits for the end of the flight unseen, to
+// be imported at a look after it if it is still the latest and new.
+// Ended, ctx, before it saves, e.g. for an import asked for or the import
+// turned off, it saves nothing.
 func (s *simbriefImport) lookAt(
 	ctx context.Context,
 	plan *simbrief.Plan,
@@ -350,7 +313,7 @@ func (s *simbriefImport) lookAt(
 
 	switch {
 	case why == "":
-		s.autoSave(dir, plan, u)
+		s.autoSave(ctx, dir, plan, u)
 	case !waited:
 		s.log.Printf("simbrief: plan %s %s waits %s", orDash(plan.ID), plan.Name(), why)
 	}
@@ -385,22 +348,13 @@ func (s *simbriefImport) newestRoute() (string, time.Time, error) {
 	return dir, newest, err
 }
 
-// rebase has the watch's next look take the latest plan as seen, without
-// importing it, as at the first start, for why, e.g. the import turned
-// on: no plan made meanwhile comes as a surprise.
-func (s *simbriefImport) rebase(why string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.anew = why
-}
-
 // notNew is why plan, not last, the plan seen last, isn't imported by
 // itself, "" for none: it doesn't say when SimBrief made it, it isn't
-// newer than last, by SimBrief's times, it was made more than staleAfter
-// ago, or before newest, when the pilot last saved a route in SkyDemon,
-// see simbrief.NewestRoute, by the PC's clock: that route stays the
-// newest, which the avionics get.
+// newer than last, if any, by SimBrief's times, it was made more than
+// staleAfter ago, or before newest, when the pilot last saved a route in
+// SkyDemon, see simbrief.NewestRoute, by the PC's clock: that route
+// stays the newest, which the avionics get. simbrief.FileName counts as
+// the pilot's route once saved over, e.g. in SkyDemon.
 func (s *simbriefImport) notNew(plan *simbrief.Plan, last seenPlan, newest time.Time) string {
 	if plan.Generated.IsZero() {
 		return "SimBrief doesn't say when it made it"
@@ -489,13 +443,19 @@ func (s *simbriefImport) simConnected(connected bool, now time.Time) {
 }
 
 // autoSave saves plan into SkyDemon's routes folder dir, as an import of
-// the tray's does, notes it as seen, and tells of it, see autoDone.
-func (s *simbriefImport) autoSave(dir string, plan *simbrief.Plan, u simbrief.User) {
+// the tray's does, within ctx, notes it as seen, and tells of it, see
+// autoDone.
+func (s *simbriefImport) autoSave(
+	ctx context.Context,
+	dir string,
+	plan *simbrief.Plan,
+	u simbrief.User,
+) {
 	s.log.Printf("simbrief: a new plan %s %s, made %s: importing it by itself",
 		orDash(plan.ID), plan.Name(), ageText(s.clock().Sub(plan.Generated)))
 	s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
 
-	done, isErr := s.save(dir, plan)
+	done, isErr := s.save(ctx, dir, plan)
 	if isErr {
 		s.log.Printf("simbrief: plan %s not imported yet: %s", orDash(plan.ID), done.text)
 
@@ -765,21 +725,18 @@ func (w *simbriefWatch) planned() { w.fast(plannedFastFor, true) }
 func (w *simbriefWatch) flightStarted() { w.fast(flightFastFor, false) }
 
 // userChanged is the settings' SimBrief user changed: the watch looks
-// within autoFastEvery of the last look, also while failing, and takes
-// the new user's latest plan as seen, see lookedFor.
+// within autoFastEvery of the last look, also while failing, for the new
+// user's latest plan, as at the first start, see lastSeenOf.
 func (w *simbriefWatch) userChanged() { w.fast(0, true) }
 
 // setOn turns the watch on or off, the setting Import new SimBrief plans:
 // on, it looks within autoFastEvery of the last look, also while failing,
-// taking the latest plan as seen, see rebase; off, a look running ends,
-// see endLook.
+// and imports a plan made while off by the usual rules, see notNew; off,
+// a look running ends, see endLook.
 func (w *simbriefWatch) setOn(enable bool) {
-	was := w.on.Swap(enable)
+	w.on.Store(enable)
 
-	switch {
-	case enable && !was:
-		w.imports.rebase("importing new plans was turned on")
-	case !enable:
+	if !enable {
 		w.imports.endLook()
 	}
 
