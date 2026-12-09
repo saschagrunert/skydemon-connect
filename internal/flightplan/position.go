@@ -10,8 +10,8 @@ import (
 
 // A position as SkyDemon writes it, "N505157.30 E0070833.90": the
 // hemisphere's letter, the degrees, the minutes and the seconds, to the
-// hundredth, see position.DMSOf, of latitude and of longitude. Format
-// writes it, ParseRoutes reads it.
+// hundredth, see position.DMSOf, of latitude and of longitude.
+// FormatRoutes writes it, ParseRoutes reads it.
 
 // Position is lat and lon as SkyDemon writes a position, to the
 // hundredth of a second, e.g. "N505157.30 E0070833.90".

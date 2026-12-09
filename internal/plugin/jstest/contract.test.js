@@ -13,13 +13,9 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { load, simVar, quietConsole } = require("./load.js");
 
-// Keys sent that neither script reads, by their paths: the climb's burn at
-// the ceiling, the cruise profile's name and the aircraft's type.
-const UNREAD = [
-  "performance.climbBurnCeiling",
-  "cruiseProfile",
-  "aircraft.type",
-];
+// Keys sent that neither script reads, by their paths: none, as the route
+// server sends none such.
+const UNREAD = [];
 
 /** The paths of value's keys, e.g. "points.lat", also in arrays. */
 function keyPaths(value, prefix) {

@@ -417,8 +417,15 @@ func (s *liveSettings) optionsSaved() bool {
 	}
 
 	values, _, err := readSettings(s.dir)
-	if err != nil {
-		return false
+
+	return err == nil && s.savedIn(values)
+}
+
+// savedIn is optionsSaved of values, the settings read, nil for none or
+// for a file that can't be read.
+func (s *liveSettings) savedIn(values map[string]string) bool {
+	if s.dir == "" {
+		return true
 	}
 
 	for _, o := range s.started.passOn {

@@ -1,12 +1,21 @@
 name: simconnect-dll
-# The real SimConnect.dll on Windows, for ci (its own bundle) and release
-# (the zip it ships): every function the app uses is bound, and without
-# MSFS an open fails as the app expects.
+# The real SimConnect.dll on Windows, of the zip that ci bundles and the
+# one that release ships: every function the app uses is bound, and
+# without MSFS an open fails as the app expects.
 on:
   workflow_call:
     inputs:
       artifact:
-        description: the artifact holding build/sdk-*/SimConnect.dll, uploaded with that wildcard
+        description: the artifact holding the zip, SkyDemonConnect-*.zip, among other files, or the zip itself, see raw
+        required: true
+        type: string
+      raw:
+        description: the artifact is the zip itself, uploaded with archive false, not unpacked
+        required: false
+        default: false
+        type: boolean
+      sha256:
+        description: the zip's SHA-256, as the job that made it gave it
         required: true
         type: string
 
@@ -32,27 +41,31 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.artifact }}
-          path: dll
+          path: download
+          skip-decompress: ${{ inputs.raw }}
+      # The zip the caller's job made, not another of that name: any job of
+      # the run can replace an artifact, but not that job's outputs.
+      - env:
+          ZIP_SHA256: ${{ inputs.sha256 }}
+        run: |
+          shopt -s nullglob
+          zips=(download/SkyDemonConnect-*.zip)
+          if (( ${#zips[@]} != 1 )); then
+            echo "::error::want one SkyDemonConnect-*.zip in the artifact, got: ${zips[*]}"
+            exit 1
+          fi
+          printf '%s  %s\n' "$ZIP_SHA256" "${zips[0]}" | sha256sum --check --strict
+          unzip -q "${zips[0]}" SimConnect.dll -d dll
       # For the log only, checking nothing: the DLL's signature and
       # signer, as Smart App Control judges the DLL as well as the exe.
       - shell: pwsh
         run: |
-          Get-ChildItem -Recurse -File -Filter SimConnect.dll dll | ForEach-Object {
-            $sig = Get-AuthenticodeSignature -FilePath $_.FullName
-            Write-Output "SimConnect.dll's signature: $($sig.Status), $($sig.SignerCertificate.Subject)"
-          }
-      # The artifact keeps the path below the upload's wildcard, e.g.
-      # sdk-1.8.2/SimConnect.dll.
+          $sig = Get-AuthenticodeSignature -FilePath dll/SimConnect.dll
+          Write-Output "SimConnect.dll's signature: $($sig.Status), $($sig.SignerCertificate.Subject)"
+      # go test passes when no test matches -run: a renamed test would
+      # test nothing.
       - run: |
-          shopt -s nullglob
-          dlls=(dll/*/SimConnect.dll)
-          if (( ${#dlls[@]} != 1 )); then
-            echo "::error::want one SimConnect.dll in the artifact, got: ${dlls[*]}"
-            exit 1
-          fi
-          SKYDEMONCONNECT_SIMCONNECT_DLL="$(cygpath -w "$PWD/${dlls[0]}")"
+          SKYDEMONCONNECT_SIMCONNECT_DLL="$(cygpath -w "$PWD/dll/SimConnect.dll")"
           export SKYDEMONCONNECT_SIMCONNECT_DLL
-          # go test passes when no test matches -run: a renamed test
-          # would test nothing.
           go test -count=1 -run '^TestRealDLL$' -v ./internal/simconnect | tee test.log
           grep -q -- '--- PASS: TestRealDLL' test.log

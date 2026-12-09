@@ -2,7 +2,6 @@ package routeserver
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -59,17 +58,11 @@ const (
 // importPlan imports for a POST with FileHeader, and answers what it did
 // as JSON, or why not as text: within importEvery of the last asked for,
 // beyond importsPerHour, or while another import runs, 429; while the app
-// stops, 503; the importer's error, 500.
+// stops, 503; the importer's error, 500. Only imports the importer ran
+// count for importEvery and importsPerHour.
 func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get(FileHeader) != "1" {
-		http.Error(w, "forbidden", http.StatusForbidden)
-
-		return
-	}
-
-	// No write timeout: SimBrief may take a while, within ImportWait. A
-	// ResponseRecorder has none to lift.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	// SimBrief may take a while, within ImportWait.
+	noWriteTimeout(w)
 
 	if s.stopping.Load() {
 		http.Error(w, ErrStopping.Error(), http.StatusServiceUnavailable)
@@ -77,7 +70,7 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := s.imports.start(importEvery, importsPerHour, ErrTooManyImports)
+	asked, err := s.imports.start(importEvery, importsPerHour, ErrTooManyImports)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 
@@ -89,27 +82,22 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 
 	text, err := s.importer(ctx)
 
+	// One the importer refused, as another runs or the app stops, isn't
+	// counted, as an aircraft asked for while another is made isn't: it
+	// asked SimBrief nothing, nor wrote a file.
+	if errors.Is(err, ErrImporting) || errors.Is(err, ErrStopping) {
+		s.imports.undo(asked)
+	}
+
 	switch {
 	case errors.Is(err, ErrImporting):
 		http.Error(w, ErrImporting.Error(), http.StatusTooManyRequests)
-
-		return
 	case errors.Is(err, ErrStopping):
 		http.Error(w, ErrStopping.Error(), http.StatusServiceUnavailable)
-
-		return
 	case err != nil:
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-
-	err = json.NewEncoder(w).Encode(Imported{Text: text})
-	if err != nil {
-		s.log.Printf("route: import: send: %v", err)
+	default:
+		s.sendJSON(w, http.StatusOK, Imported{Text: text}, "import: send")
 	}
 }
 

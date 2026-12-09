@@ -85,7 +85,7 @@ func TestFormatRoundTrip(t *testing.T) {
 			want.Aircraft, want.AircraftReferred = *tc.aircraft, true
 		}
 
-		b := flightplan.Format(&want)
+		b := flightplan.FormatRoutes(&want)
 
 		r, err := parsePlanWith(bytes.NewReader(b), testAircraftDir())
 		if err != nil {
@@ -169,11 +169,6 @@ func TestFormatRoutes(t *testing.T) {
 		t.Errorf("second %+v", r)
 	}
 
-	// One route is Format's file.
-	if !bytes.Equal(flightplan.FormatRoutes(&first), flightplan.Format(&first)) {
-		t.Error("one route differs from Format's")
-	}
-
 	if got := string(flightplan.FormatRoutes()); !strings.HasSuffix(got,
 		"<DivelementsFlightPlanner>\n</DivelementsFlightPlanner>\n") {
 		t.Errorf("none: %s", got)
@@ -191,7 +186,7 @@ func TestFormatEscapes(t *testing.T) {
 	escaped.CruiseProfile = `"Eco" & <75 %>`
 	escaped.Points[1].Type = `<x y="1">`
 
-	b := flightplan.Format(&escaped)
+	b := flightplan.FormatRoutes(&escaped)
 
 	r, err := parsePlan(bytes.NewReader(b))
 	if err != nil || r.Aircraft.Name != `A "B" & <C>` || r.Aircraft.Registration != "D-E" ||
@@ -205,7 +200,7 @@ func TestFormatEscapes(t *testing.T) {
 func TestFormatEmpty(t *testing.T) {
 	t.Parallel()
 
-	b := flightplan.Format(&flightplan.Route{})
+	b := flightplan.FormatRoutes(&flightplan.Route{})
 
 	if !strings.HasSuffix(string(b), "<DivelementsFlightPlanner>\n</DivelementsFlightPlanner>\n") {
 		t.Errorf("%s", b)
@@ -236,7 +231,7 @@ func TestFormatLevels(t *testing.T) {
 		FlightLevel: true,
 	}
 
-	b := string(flightplan.Format(&plan))
+	b := string(flightplan.FormatRoutes(&plan))
 	for _, want := range []string{
 		`StartType="Aerodrome" Level="FL55" Rules="Mixed">`,
 		`To="N510600.00 E0140000.00" ToType="Unknown" Level="MSL"`,
@@ -274,12 +269,12 @@ func TestFormatRules(t *testing.T) {
 	t.Parallel()
 
 	plan := testRoute()
-	if b := string(flightplan.Format(&plan)); !strings.Contains(b, `Rules="Mixed">`) {
+	if b := string(flightplan.FormatRoutes(&plan)); !strings.Contains(b, `Rules="Mixed">`) {
 		t.Errorf("IFR:\n%s", b)
 	}
 
 	plan.VFR = true
-	if b := string(flightplan.Format(&plan)); !strings.Contains(b, `Rules="Vfr">`) {
+	if b := string(flightplan.FormatRoutes(&plan)); !strings.Contains(b, `Rules="Vfr">`) {
 		t.Errorf("VFR:\n%s", b)
 	}
 
@@ -295,7 +290,7 @@ func TestFormatRules(t *testing.T) {
 }
 
 // A route's loads are never written, nor its planned fuel: SkyDemon then
-// loads its aircraft as for a route planned in it, see Format.
+// loads its aircraft as for a route planned in it, see FormatRoutes.
 func TestFormatNoLoads(t *testing.T) {
 	t.Parallel()
 
@@ -306,7 +301,7 @@ func TestFormatNoLoads(t *testing.T) {
 		{Name: "Pilot", Amount: 80}, {Name: "Main Fuel Tank", Fuel: true, Amount: 74.256},
 	}
 
-	b := string(flightplan.Format(&plan))
+	b := string(flightplan.FormatRoutes(&plan))
 	if strings.Contains(b, "PlannedFuel") || strings.Contains(b, "WeightBalance") ||
 		!strings.Contains(b, `Rules="Mixed">`) {
 		t.Errorf("loads written:\n%s", b)
@@ -324,7 +319,7 @@ func TestFormatDeparture(t *testing.T) {
 	plan.CruiseProfile = "Cruise"
 	plan.Departure = time.Date(2026, 11, 18, 12, 6, 0, 500_000_000, time.FixedZone("CET", 3600))
 
-	b := string(flightplan.Format(&plan))
+	b := string(flightplan.FormatRoutes(&plan))
 	if !strings.Contains(b, `CruiseProfile="Cruise" Time="134394735600000000" Rules="Mixed">`) {
 		t.Errorf("no Time in\n%s", b)
 	}
@@ -341,7 +336,7 @@ func TestFormatDeparture(t *testing.T) {
 		t.Errorf("shown as 18:55: %v", got)
 	}
 
-	if b := string(flightplan.Format(&flightplan.Route{
+	if b := string(flightplan.FormatRoutes(&flightplan.Route{
 		Points: plan.Points, Departure: time.Date(2026, 12, 8, 18, 55, 0, 0, time.UTC),
 	})); !strings.Contains(b, `Time="134412297000000000"`) {
 		t.Errorf("18:55Z written as\n%s", b)
@@ -359,7 +354,7 @@ func TestFormatDeparture(t *testing.T) {
 	}
 
 	plan.Departure = time.Time{}
-	if b := string(flightplan.Format(&plan)); strings.Contains(b, "Time=") {
+	if b := string(flightplan.FormatRoutes(&plan)); strings.Contains(b, "Time=") {
 		t.Errorf("without:\n%s", b)
 	}
 

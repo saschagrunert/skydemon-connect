@@ -19,6 +19,9 @@ func SetLimit(s *Store, n int) { s.limit = n }
 // Read is read of MaxFixes at most, for its tests.
 func Read(r io.Reader, kind Kind) ([]Fix, error) { return read(r, kind, MaxFixes) }
 
+// ReadAtMost is read of limit fixes at most, for its tests.
+func ReadAtMost(r io.Reader, kind Kind, limit int) ([]Fix, error) { return read(r, kind, limit) }
+
 // Write is write of MaxFixes at most, as writeFixes writes, for its
 // tests.
 func Write(w io.Writer, fixes []Fix) error { return write(w, fixes, MaxFixes) }

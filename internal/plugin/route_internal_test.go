@@ -56,9 +56,8 @@ func fullRoute() route.Route {
 		Aircraft: route.Aircraft{
 			Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40",
 		},
-		CruiseProfile: "55 %",
-		Loads:         []route.Load{{Name: "Main Fuel Tank", Fuel: true, Amount: 74}},
-		FuelUnit:      "L",
+		Loads:    []route.Load{{Name: "Main Fuel Tank", Fuel: true, Amount: 74}},
+		FuelUnit: "L",
 		Performance: &route.Performance{
 			Cruise:           "55 %",
 			TrueAirspeed:     true,

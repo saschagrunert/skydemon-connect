@@ -1,0 +1,184 @@
+package tray
+
+// closeMenu closes the menu open.
+func (t *tray) closeMenu() {
+	t.ui.endMenu()
+}
+
+// showMenu shows the menu, and runs the command picked.
+func (t *tray) showMenu() {
+	state := &menuState{
+		version:  t.opts.Version,
+		status:   t.opts.Feed.Status().String(),
+		hasLog:   t.opts.LogPath != "",
+		settings: t.opts.Settings != nil,
+	}
+
+	if t.opts.Destinations != nil {
+		state.destinations = t.opts.Destinations()
+	}
+
+	if t.opts.RouteStatus != nil {
+		state.routeStatus = t.opts.RouteStatus()
+	}
+
+	if t.opts.VATSIM == nil {
+		state.noVATSIM = routesOffText
+	}
+
+	if t.opts.SimBrief == nil {
+		state.noSimBrief = routesOffText
+	}
+
+	state.noImport = t.opts.Import == nil
+
+	if t.opts.MSFSPlan == nil {
+		state.noMSFSPlan = routesOffText
+	}
+
+	t.check = Command{Run: nil, Off: ""}
+	if t.opts.CheckUpdates != nil {
+		t.check = t.opts.CheckUpdates()
+		state.check, state.checkOff = true, t.check.Off
+	}
+
+	// The menu's loop dispatches posted messages: a click on the icon or
+	// a note then waits, as with a box open.
+	t.modal, t.menuOpen = true, true
+	cmd := t.ui.menu(menu(state))
+	t.modal, t.menuOpen = false, false
+
+	// The tray may have quit meanwhile, e.g. with MSFS: a command picked
+	// as the menu closed isn't run then.
+	if !t.quitting {
+		t.command(cmd)
+	}
+
+	// A note that came while the menu was open, unless the command
+	// opened a box, which showed it as it closed.
+	t.showHeld()
+}
+
+func (t *tray) command(cmd int) {
+	switch cmd {
+	case idSettings:
+		t.openSettings()
+	case idCheck:
+		t.checkUpdates()
+	case idLog:
+		t.openLog()
+	case idVATSIM:
+		t.fileOnVATSIM()
+	case idSimBrief:
+		t.planInSimBrief()
+	case idImport:
+		t.importFromSimBrief()
+	case idMSFSPlan:
+		t.saveForMSFS()
+	case idQuit:
+		t.quit()
+	}
+}
+
+// openSettings opens the settings window, and, once OK took it,
+// applies it and tells what it did, or why it couldn't. While it is open,
+// tray clicks are ignored and notes held, as with owned.
+func (t *tray) openSettings() {
+	if t.opts.Settings == nil {
+		return
+	}
+
+	w := t.opts.Settings()
+
+	t.modal = true
+	ok, err := t.ui.form(w.Form)
+	t.modal = false
+
+	defer t.showHeld()
+
+	switch {
+	case t.quitting:
+		// The window closed as the tray quits, e.g. with MSFS: nothing is
+		// changed, nor told.
+		return
+	case err != nil:
+		t.opts.Log.Printf("tray: settings: %v", err)
+		t.owned("Couldn't open the settings: "+err.Error(), true)
+
+		return
+	case !ok:
+		return
+	}
+
+	t.tell(w.Apply(w.Form))
+}
+
+// checkUpdates runs Check for updates now, unless the menu greyed it
+// out, and tells what it says in a balloon.
+func (t *tray) checkUpdates() {
+	if t.check.Run == nil || t.check.Off != "" {
+		return
+	}
+
+	if text := t.check.Run(); text != "" {
+		t.balloon(UpdatesTitle, text, niifInfo)
+	}
+}
+
+// tell tells told: in a balloon, or, without its title, in a box.
+func (t *tray) tell(told Told) {
+	switch {
+	case told.Text == "":
+	case told.Title == "":
+		t.owned(told.Text, !told.Info)
+	default:
+		t.balloon(told.Title, told.Text, niifInfo)
+	}
+}
+
+// openLog opens the log in the program registered for .log files.
+func (t *tray) openLog() {
+	if t.opts.LogPath == "" {
+		t.owned(noLogText, true)
+
+		return
+	}
+
+	err := t.ui.open(t.opts.LogPath)
+	if err != nil {
+		t.opts.Log.Printf("tray: open log %s: %v", t.opts.LogPath, err)
+		t.owned("Couldn't open the log "+t.opts.LogPath+".", true)
+	}
+}
+
+// fileOnVATSIM opens VATSIM's flight plan form, filled in with the newest
+// route, in the default browser, in the background.
+func (t *tray) fileOnVATSIM() {
+	if t.opts.VATSIM != nil {
+		t.opts.VATSIM(t.report)
+	}
+}
+
+// planInSimBrief opens SimBrief's dispatch page, filled in with the
+// newest route, in the default browser, in the background.
+func (t *tray) planInSimBrief() {
+	if t.opts.SimBrief != nil {
+		t.opts.SimBrief(t.report)
+	}
+}
+
+// importFromSimBrief saves the pilot's latest SimBrief plan into
+// SkyDemon's routes, in the background.
+func (t *tray) importFromSimBrief() {
+	if t.opts.Import != nil {
+		t.opts.Import(t.report)
+	}
+}
+
+// saveForMSFS saves the newest route as a flight plan for MSFS's World
+// Map, in the background.
+func (t *tray) saveForMSFS() {
+	if t.opts.MSFSPlan != nil {
+		t.opts.MSFSPlan(t.report, t.reportSaved)
+	}
+}

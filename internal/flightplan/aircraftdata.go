@@ -1,0 +1,298 @@
+package flightplan
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
+)
+
+// aircraft is the aircraft planned with, the route's aircraft or as it
+// refers to it.
+func aircraft(d *doc) route.Aircraft {
+	switch {
+	case d.Aircraft != nil:
+		return route.Aircraft{
+			Name: d.Aircraft.Name, Registration: d.Aircraft.Registration, Type: d.Aircraft.Type,
+		}
+	case d.AircraftRef != nil:
+		return route.Aircraft{
+			Name: d.AircraftRef.Name, Registration: d.AircraftRef.Registration, Type: "",
+		}
+	default:
+		return route.Aircraft{Name: "", Registration: "", Type: ""}
+	}
+}
+
+// equipment is the aircraft's for a flight plan, empty without the
+// route's aircraft.
+func equipment(d *doc) Equipment {
+	a := d.Aircraft
+	if a == nil {
+		return Equipment{}
+	}
+
+	return Equipment{
+		COMNAV:       strings.TrimSpace(a.Equipment1),
+		Surveillance: strings.TrimSpace(a.Equipment2),
+		PBN:          strings.TrimSpace(a.PbnEquipment),
+		COM:          strings.TrimSpace(a.OtherCommsEquipment),
+		NAV:          strings.TrimSpace(a.OtherNavEquipment),
+		HexCode:      strings.TrimSpace(a.HexCode),
+		MaxWeightKg:  number(a.MaximumWeight),
+	}
+}
+
+// performance is the aircraft's, with the cruise profile rdoc is planned
+// with: nil without the route's aircraft. A profile not found is the
+// aircraft's first, flagged as CruiseMissing.
+func performance(d *doc, rdoc *routeDoc) *Performance {
+	a := d.Aircraft
+	if a == nil {
+		return nil
+	}
+
+	out := &Performance{
+		Cruise:           rdoc.CruiseProfile,
+		TrueAirspeed:     false,
+		Entries:          nil,
+		ClimbFpm:         number(a.Climb.FpmSL),
+		ClimbFpmCeiling:  number(a.Climb.FpmSC),
+		ClimbKIAS:        number(a.Climb.IndicatedAirspeed),
+		ClimbBurn:        number(a.Climb.FuelBurnSL),
+		ClimbBurnCeiling: number(a.Climb.FuelBurnSC),
+		DescentFpm:       magnitude(a.Descent.Fpm),
+		DescentKIAS:      number(a.Descent.IndicatedAirspeed),
+		DescentBurn:      number(a.Descent.FuelBurn),
+		CeilingFt:        ceiling(a.ServiceCeiling),
+		TaxiFuel:         number(a.TaxiFuel),
+	}
+
+	i := slices.IndexFunc(a.Cruise, func(p cruiseDoc) bool {
+		return p.Name == rdoc.CruiseProfile
+	})
+	if i < 0 {
+		out.Cruise, out.CruiseMissing = "", true
+	}
+
+	if i < 0 && len(a.Cruise) > 0 {
+		i = 0
+		out.Cruise = a.Cruise[0].Name
+	}
+
+	if i >= 0 {
+		c := a.Cruise[i].profile()
+		out.TrueAirspeed, out.Entries = c.TrueAirspeed, c.Entries
+	}
+
+	return out
+}
+
+// profile is c as a CruiseProfile, its entries by level, as CruiseAt
+// takes them.
+func (c *cruiseDoc) profile() CruiseProfile {
+	out := CruiseProfile{
+		Name:         c.Name,
+		TrueAirspeed: strings.EqualFold(c.AirspeedType, "True"),
+		Entries:      nil,
+	}
+
+	for _, entry := range c.Entries {
+		// One beyond any aircraft's levels, or of no level, is no
+		// entry, rather than one at 0 ft below the real ones.
+		levelFt, ok := feet(entry.Level)
+		if !ok {
+			continue
+		}
+
+		out.Entries = append(out.Entries, route.CruiseEntry{
+			LevelFt: levelFt, Kt: number(entry.Airspeed), Burn: number(entry.FuelBurn),
+		})
+	}
+
+	if len(out.Entries) == 0 {
+		out.Entries = []route.CruiseEntry{
+			{LevelFt: 0, Kt: number(c.Airspeed), Burn: number(c.FuelBurn)},
+		}
+	}
+
+	// Once here, for CruiseAt.
+	slices.SortStableFunc(out.Entries, func(a, b route.CruiseEntry) int {
+		return cmp.Compare(a.LevelFt, b.LevelFt)
+	})
+
+	return out
+}
+
+// profile is the aircraft's masses and fuel capacity: nil without the
+// route's aircraft.
+func profile(d *doc) *route.Profile {
+	a := d.Aircraft
+	if a == nil {
+		return nil
+	}
+
+	out := &route.Profile{
+		EmptyKg:       number(a.EmptyWeight),
+		MaxKg:         number(a.MaximumWeight),
+		EnvelopeMaxKg: envelopeMax(a.EnvelopeType, a.Envelope),
+		FuelCapacity:  0,
+		FuelUnusable:  0,
+		FuelKgPerL:    fuelDensity(a.FuelType),
+	}
+
+	for _, t := range a.tanks() {
+		capacity := number(t.Capacity)
+		out.FuelCapacity += capacity
+		out.FuelUnusable += min(number(t.Unusable), capacity)
+	}
+
+	return out
+}
+
+// fuelDensity is the usual density of a fuel of SkyDemon's in kg per
+// litre, by a word of its name, e.g. MoDiesel, JetA. A given batch may
+// differ by a few percent, e.g. mogas at 0.74 to 0.75, Jet A at 0.775 to
+// 0.84: the EFB app's check of the fuel capacity, within 2 %, may then
+// tell apart tanks that hold the same. 0 for a fuel of no known density.
+func fuelDensity(fuel string) float64 {
+	f := strings.ToLower(fuel)
+
+	for _, d := range []struct {
+		word   string
+		kgPerL float64
+	}{
+		{"diesel", 0.84},
+		{"jet", 0.80},
+		{"avgas", 0.72},
+		{"mogas", 0.72},
+	} {
+		if strings.Contains(f, d.word) {
+			return d.kgPerL
+		}
+	}
+
+	return 0
+}
+
+// envelopeMax is the highest mass of an envelope of the type, 0 without
+// one. Only a DatumDistance envelope, pairs of a lever arm and a mass, is
+// known to have its masses so: another type's is none.
+func envelopeMax(typ, envelope string) float64 {
+	if !strings.EqualFold(strings.TrimSpace(typ), "DatumDistance") {
+		return 0
+	}
+
+	values := strings.Split(envelope, ",")
+	if len(values)%2 != 0 {
+		return 0
+	}
+
+	highest := 0.0
+	for i := 1; i < len(values); i += 2 {
+		highest = max(highest, number(values[i]))
+	}
+
+	return highest
+}
+
+// number is a non-negative number of an attribute up to maxNumber, 0 for
+// anything else.
+func number(s string) float64 {
+	v, ok := nonNegative(s)
+	if !ok {
+		return 0
+	}
+
+	return v
+}
+
+// maxNumber is above any number of an aircraft or its loads, e.g. the
+// heaviest aircraft's 640,000 kg, or any amount of fuel or burn: a larger
+// one is no real value, and a few would add up to infinity, e.g. a fuel
+// load of 1e308 twice.
+const maxNumber = 1e6
+
+// nonNegative parses a non-negative number of an attribute up to
+// maxNumber, and reports whether it is one.
+func nonNegative(s string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+
+	// NaN fails every comparison.
+	return v, err == nil && v >= 0 && v <= maxNumber
+}
+
+// magnitude is the size of a number of an attribute, whatever its sign, as
+// SkyDemon's -700 fpm for a descent: 0 for anything else.
+func magnitude(s string) float64 {
+	return number(strings.TrimPrefix(strings.TrimSpace(s), "-"))
+}
+
+// fuelMass is whether the aircraft's fuel is measured by mass.
+func fuelMass(d *doc) bool {
+	return d.Aircraft != nil && strings.EqualFold(d.Aircraft.FuelMeasurementType, "Mass")
+}
+
+// fuelUnitKnown is whether the aircraft says how its fuel is measured.
+func fuelUnitKnown(d *doc) bool {
+	if d.Aircraft == nil {
+		return false
+	}
+
+	t := d.Aircraft.FuelMeasurementType
+
+	return strings.EqualFold(t, "Mass") || strings.EqualFold(t, "Volume")
+}
+
+// loads is rdoc's weight and balance. A tank is a loading point the
+// aircraft has for fuel, or, without the aircraft's, one named so: see
+// fuelName.
+func loads(d *doc, rdoc *routeDoc) []route.Load {
+	tanks := map[string]bool{}
+
+	if d.Aircraft != nil {
+		for _, t := range d.Aircraft.tanks() {
+			tanks[t.Name] = true
+		}
+	}
+
+	out := make([]route.Load, 0, len(rdoc.WeightBalance))
+
+	for _, entry := range rdoc.WeightBalance {
+		amount, ok := nonNegative(entry.Weight)
+		if !ok {
+			continue
+		}
+
+		// An aircraft's own file may be newer than the route, its tanks
+		// renamed since: an entry of none of them is told by its name.
+		fuel := tanks[entry.Name]
+		if !fuel && (len(tanks) == 0 || d.Aircraft.fromFile) {
+			fuel = fuelName(entry.Name)
+		}
+
+		out = append(out, route.Load{Name: entry.Name, Fuel: fuel, Amount: amount})
+	}
+
+	return out
+}
+
+// fuelName is whether a loading point's name is a tank's. The names are
+// the aircraft's in SkyDemon, as its user typed them: "Left Tank" or
+// "Kraftstoff" as well as "Main Fuel".
+func fuelName(name string) bool {
+	n := strings.ToLower(name)
+
+	return slices.ContainsFunc(FuelWords(), func(w string) bool { return strings.Contains(n, w) })
+}
+
+// FuelWords are the words, in lower case, of which a loading point's name
+// with one is a tank's: see fuelName. The EFB app tells tanks by them too.
+func FuelWords() []string {
+	return []string{
+		"fuel", "tank", "avgas", "mogas", "kraftstoff", "treibstoff", "carburant",
+		"combustible", "brandstof",
+	}
+}

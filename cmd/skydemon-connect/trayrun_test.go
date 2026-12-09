@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
@@ -112,10 +114,10 @@ func TestLogDirsOf(t *testing.T) {
 
 // testTray is a trayEnv of the tests' log folder, whose sim idles, and
 // whose tray runs tray.
-func testTray(t *testing.T, dir string, run func(*tray.Options) error) trayEnv {
+func testTray(t *testing.T, dir string, run func(*tray.Options) error) *trayEnv {
 	t.Helper()
 
-	return trayEnv{
+	return &trayEnv{
 		logDirs:  []string{dir},
 		elevated: func() (bool, error) { return true, nil },
 		givesWay: func(string) (*update.Journal, bool) { return nil, false },
@@ -125,12 +127,13 @@ func testTray(t *testing.T, dir string, run func(*tray.Options) error) trayEnv {
 
 			return nil, errSim
 		},
-		release: func() {},
-		retake:  func() error { return nil },
-		sim:     idleSim,
-		routes:  func(context.Context, *config, routeLinks, *log.Logger) {},
-		tray:    run,
-		updates: nil,
+		release:    func() {},
+		retake:     func() error { return nil },
+		sim:        idleSim,
+		routes:     func(context.Context, *config, routeLinks, *log.Logger) {},
+		tray:       run,
+		updates:    nil,
+		sessionEnd: func(_, _ func()) error { return nil },
 	}
 }
 
@@ -415,6 +418,72 @@ func TestRunTraySessionEnd(t *testing.T) {
 	logged := testutil.ReadFile(t, dir, logfile.Name)
 	if code != 0 || !noted || logfile.Crashed([]byte(logged)) {
 		t.Errorf("code %d, noted %v\n%s", code, noted, logged)
+	}
+}
+
+// Windows ending the session, told by the tray's window and then by the
+// session's own, as both get it, or by the session's own only, once the
+// tray quit and the app stops, cuts the end short to sessionEndWait,
+// which the second call waits for too, logs that once and installs no
+// update.
+func TestRunTraySessionEndTwice(t *testing.T) {
+	t.Parallel()
+
+	conn := testutil.ListenUDP(t)
+
+	for _, from := range []string{"tray and session", "session while stopping"} {
+		synctest.Test(t, func(t *testing.T) {
+			stuck := make(chan struct{})
+			defer close(stuck)
+
+			dir := t.TempDir()
+			exe := filepath.Join(dir, "SkyDemonConnect.exe")
+			c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String())
+			ends := make(chan func(), 1)
+
+			var updates *appUpdate
+
+			env := testTray(t, dir, func(o *tray.Options) error {
+				if from == "tray and session" {
+					o.SessionEnd()
+				}
+
+				return nil
+			})
+			env.routes = func(ctx context.Context, _ *config, _ routeLinks, _ *log.Logger) {
+				<-ctx.Done()
+				<-stuck
+			}
+			env.sessionEnd = func(end, _ func()) error {
+				ends <- end
+
+				return nil
+			}
+			env.updates = func(a *appUpdate) { updates = a }
+
+			start := time.Now()
+			code := make(chan int)
+
+			go func() { code <- runTrayWith(c, exe, env) }()
+
+			end := <-ends
+
+			time.Sleep(time.Second)
+			end()
+
+			ended := time.Since(start)
+			want := sessionEndWait
+
+			if from == "session while stopping" {
+				want += time.Second
+			}
+
+			got := testutil.ReadFile(t, dir, logfile.Name)
+			if <-code != 0 || ended != want || !updates.ended.Load() ||
+				strings.Count(got, logfile.SessionEndLine) != 1 {
+				t.Errorf("%s: ended after %v, want %v; log:\n%s", from, ended, want, got)
+			}
+		})
 	}
 }
 

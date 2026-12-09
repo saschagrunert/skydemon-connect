@@ -96,12 +96,11 @@ func TestExposure(t *testing.T) {
 
 	for _, tc := range []struct {
 		name     string
-		elevated func() (bool, error)
+		elevated bool
 		exposed  bool
 	}{
-		{"as administrator", func() (bool, error) { return true, nil }, true},
-		{"can't tell", func() (bool, error) { return false, errACL }, true},
-		{"as the user", func() (bool, error) { return false, nil }, false},
+		{"as administrator, or can't tell", true, true},
+		{"as the user", false, false},
 	} {
 		if got := elevatedExposure(exe, tc.elevated, exposed); (got != "") != tc.exposed {
 			t.Errorf("%s: %q", tc.name, got)

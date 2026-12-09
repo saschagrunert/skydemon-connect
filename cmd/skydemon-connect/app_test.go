@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/netip"
@@ -25,6 +26,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 func TestOpenOutputs(t *testing.T) {
@@ -1223,7 +1225,8 @@ func TestNewest(t *testing.T) {
 // errTray is a failure to show the tray icon.
 var errTray = errors.New("Shell_NotifyIcon failed")
 
-// A tray that can't be shown leads with what to do, then the Windows error.
+// A tray that can't be shown, or stopped working later, leads with what
+// to do, then the Windows error.
 func TestTrayFailedText(t *testing.T) {
 	t.Parallel()
 
@@ -1237,6 +1240,14 @@ func TestTrayFailedText(t *testing.T) {
 
 	if got := trayFailedText(err, ""); !strings.HasPrefix(got, "Couldn't show the tray icon.\n\n") {
 		t.Errorf("without a log: %q", got)
+	}
+
+	// It says it stopped once.
+	stopped := fmt.Errorf("%w: GetMessage: %w", tray.ErrStopped, errTray)
+	if got, want := trayFailedText(stopped, `C:\x\SkyDemonConnect.log`),
+		"The tray icon stopped working, so SkyDemonConnect quit; see the log, "+
+			"C:\\x\\SkyDemonConnect.log.\n\nGetMessage: Shell_NotifyIcon failed"; got != want {
+		t.Errorf("stopped: %q, want %q", got, want)
 	}
 }
 

@@ -305,16 +305,24 @@ func replace(
 // ReadAtMost reads r to its end, at most n bytes of it: with more, it
 // returns ErrTooBig.
 func ReadAtMost(r io.Reader, n int64) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r, n+1))
-	if err != nil {
-		return nil, fmt.Errorf("read: %w", err)
-	}
+	b, more, err := readLimited(r, n)
 
-	if int64(len(b)) > n {
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("read: %w", err)
+	case more:
 		return nil, ErrTooBig
 	}
 
 	return b, nil
+}
+
+// readLimited reads r to its end, at most n bytes of it, and reports
+// whether it has more, of which it reads one byte only.
+func readLimited(r io.Reader, n int64) ([]byte, bool, error) {
+	b, err := io.ReadAll(io.LimitReader(r, n+1))
+
+	return b, int64(len(b)) > n, err //nolint:wrapcheck // its callers wrap it as they need
 }
 
 // ReadFileAtMost reads the file at path, at most n bytes of it. Each
@@ -379,12 +387,12 @@ func readRegular(path string, n int64, between func()) ([]byte, error) {
 // readOpened reads f, opened at path, at most n bytes of it, see
 // ReadFileAtMost.
 func readOpened(f *os.File, path string, n int64) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(f, n+1))
-	if err != nil {
-		return nil, err //nolint:wrapcheck // f's *fs.PathError, which names the file
-	}
+	b, more, err := readLimited(f, n)
 
-	if int64(len(b)) > n {
+	switch {
+	case err != nil:
+		return nil, err // f's *fs.PathError, which names the file
+	case more:
 		return nil, fmt.Errorf("%s: %w", path, ErrTooBig)
 	}
 

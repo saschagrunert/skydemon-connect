@@ -41,7 +41,6 @@ func loadedOf(name string, plan *flightplan.Route) *loaded {
 		FlightLevel:     plan.FlightLevel,
 		VFR:             plan.VFR,
 		Aircraft:        plan.Aircraft,
-		CruiseProfile:   plan.CruiseProfile,
 		Loads:           append([]route.Load{}, plan.Loads...),
 		FuelUnit:        fuelLitres,
 		FuelUnitAssumed: !plan.FuelUnitKnown,

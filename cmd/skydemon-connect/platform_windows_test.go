@@ -76,9 +76,9 @@ func TestLogDirs(t *testing.T) {
 	}
 
 	// The exe isn't there: as administrator, as others may change it.
-	is, err := win.SelfElevated()
-	if got := logDirs(exe); (is || err != nil) != !slices.Equal(got, want) {
-		t.Errorf("no exe, as administrator %v: %q", is || err != nil, got)
+	elevated := win.ElevatedOrUnknown()
+	if got := logDirs(exe); elevated != !slices.Equal(got, want) {
+		t.Errorf("no exe, as administrator %v: %q", elevated, got)
 	}
 
 	writeFiles(t, filepath.Dir(exe), map[string]string{"SkyDemonConnect.exe": "MZ"})
@@ -136,29 +136,23 @@ func TestGTNCheckOf(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	notElevated := func() (bool, error) { return false, nil }
-	elevated := func() (bool, error) { return true, nil }
-	unknown := func() (bool, error) { return false, errSim }
-
-	if gtnCheckOf(notElevated, programData) != nil {
+	if gtnCheckOf(false, programData) != nil {
 		t.Error("checked without running as administrator")
 	}
 
-	for _, as := range []func() (bool, error){elevated, unknown} {
-		check := gtnCheckOf(as, programData)
-		if check == nil {
-			t.Fatal("not checked as administrator, or when that can't be told")
-		}
+	check := gtnCheckOf(true, programData)
+	if check == nil {
+		t.Fatal("not checked as administrator")
+	}
 
-		err = check(fpl)
-		if err != nil {
-			t.Errorf("this user's folder: %v", err)
-		}
+	err = check(fpl)
+	if err != nil {
+		t.Errorf("this user's folder: %v", err)
 	}
 
 	linked := linkedProgramData(t, programData)
 
-	err = gtnCheckOf(elevated, linked)(filepath.Join(linked, "TDS", "GTNXi", "FPL"))
+	err = gtnCheckOf(true, linked)(filepath.Join(linked, "TDS", "GTNXi", "FPL"))
 	if !errors.Is(err, gtn.ErrLinked) {
 		t.Errorf("below a junction: %v", err)
 	}
@@ -170,16 +164,8 @@ func TestGTNCheckOf(t *testing.T) {
 func TestPluginOwnersOf(t *testing.T) {
 	t.Parallel()
 
-	notElevated := func() (bool, error) { return false, nil }
-	elevated := func() (bool, error) { return true, nil }
-	unknown := func() (bool, error) { return false, errSim }
-
-	if pluginOwnersOf(notElevated) != nil {
+	if pluginOwnersOf(false) != nil {
 		t.Error("asked without running as administrator")
-	}
-
-	if pluginOwnersOf(unknown) == nil {
-		t.Error("not asked when that can't be told")
 	}
 
 	user, packages := t.TempDir(), t.TempDir()
@@ -192,7 +178,7 @@ func TestPluginOwnersOf(t *testing.T) {
 	testutil.WriteFile(t, filepath.Join(user, "UserCfg.opt"),
 		"InstalledPackagesPath \""+packages+"\"\r\n")
 
-	for _, r := range plugin.Install([]string{user}, "v1.0.0", "", true, pluginOwnersOf(elevated)) {
+	for _, r := range plugin.Install([]string{user}, "v1.0.0", "", true, pluginOwnersOf(true)) {
 		if r.Err != nil || !r.Changed {
 			t.Errorf("install as administrator: %+v", r)
 		}
@@ -258,8 +244,7 @@ func TestStartWatchedChecksGTN(t *testing.T) {
 	<-written
 	r.stop()
 
-	is, elevatedErr := win.SelfElevated()
-	checked := is || elevatedErr != nil
+	checked := win.ElevatedOrUnknown()
 
 	_, err = os.Stat(filepath.Join(fpl, gtn.Name+".gfp"))
 	if (err == nil) == checked ||

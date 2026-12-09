@@ -20,7 +20,6 @@ interface ServerRoute {
   flightLevel: boolean;
   vfr: boolean;
   aircraft: ServerAircraft;
-  cruiseProfile: string;
   loads: ServerLoad[] | null;
   fuelUnit: string;
   fuelUnitAssumed: boolean;
@@ -57,7 +56,6 @@ interface ServerPoint {
 interface ServerAircraft {
   name: string;
   registration: string;
-  type: string;
 }
 
 // route.Load: what a loading point of the route holds.
@@ -84,7 +82,6 @@ interface ServerPerformance {
   climbFpmCeiling: number;
   climbKias: number;
   climbBurn: number;
-  climbBurnCeiling: number;
   descentFpm: number;
   descentKias: number;
   descentBurn: number;

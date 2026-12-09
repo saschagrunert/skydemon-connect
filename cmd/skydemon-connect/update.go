@@ -263,14 +263,15 @@ func (a *appUpdate) checkOff() string {
 }
 
 // off is why the Updates items are greyed out, "" for none: why Check
-// now can't check, or the setting can't be changed.
-func (a *appUpdate) off() string {
+// now can't check, or the setting can't be changed, as values, the
+// settings the window read, tell, see liveSettings.off.
+func (a *appUpdate) off(values map[string]string) string {
 	if off := a.checkOff(); off != "" {
 		return off
 	}
 
 	if a.settings != nil {
-		return a.settings.off("updates")
+		return a.settings.off("updates", values)
 	}
 
 	return noFolderText

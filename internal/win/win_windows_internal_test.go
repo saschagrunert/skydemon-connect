@@ -43,6 +43,30 @@ func TestElevated(t *testing.T) {
 	if err == nil {
 		t.Error("PID 0: no error")
 	}
+
+	if ElevatedOrUnknown() != elevated {
+		t.Errorf("elevated or unknown %v, elevated %v", ElevatedOrUnknown(), elevated)
+	}
+}
+
+// A check that guards a copy run as administrator takes one that can't
+// tell as such.
+func TestElevatedOrUnknown(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		elevated bool
+		err      error
+		want     bool
+	}{
+		{false, nil, false},
+		{true, nil, true},
+		{false, syscall.ERROR_ACCESS_DENIED, true},
+	} {
+		if got := elevatedOrUnknown(tc.elevated, tc.err); got != tc.want {
+			t.Errorf("elevatedOrUnknown(%v, %v) = %v, want %v", tc.elevated, tc.err, got, tc.want)
+		}
+	}
 }
 
 func TestAlreadyRunning(t *testing.T) {
@@ -113,6 +137,25 @@ func TestShellExecuteInfoSize(t *testing.T) {
 	want := map[string]uintptr{"amd64": 112, "arm64": 112, "386": 60}[runtime.GOARCH]
 	if got := unsafe.Sizeof(shellExecuteInfo{}); want != 0 && got != want {
 		t.Errorf("size %d, want %d", got, want)
+	}
+}
+
+// A string with a NUL in it is cut there for a Win32 call, as the call
+// would read it, not made empty; a target to open with one opens
+// nothing.
+func TestUTF16PtrNUL(t *testing.T) {
+	t.Parallel()
+
+	for s, want := range map[string]string{"open": "open", "Run\x00x": "Run", "\x00x": ""} {
+		p := UTF16Ptr(s)
+		if got := syscall.UTF16ToString(unsafe.Slice(p, len(want)+1)); got != want {
+			t.Errorf("%q: %q, want %q", s, got, want)
+		}
+	}
+
+	err := shellExecute("https://example.com\x00x", 0)
+	if !errors.Is(err, errNotOpened) {
+		t.Errorf("opened a target with a NUL: %v", err)
 	}
 }
 

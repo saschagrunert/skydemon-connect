@@ -67,22 +67,23 @@ func decodeAirframe(body []byte) (*Airframe, error) {
 	plane, data := &ofp.Aircraft, &ofp.Params.Data
 
 	comnav, surveillance := splitEquip(string(plane.Equip))
-	if n := code(string(plane.Navigation), maxEquipment); n != "" {
+	if n := ident.Code(string(plane.Navigation), maxEquipment); n != "" {
 		comnav = n
 	}
 
-	if s := code(string(plane.Transponder), maxEquipment); s != "" {
+	if s := ident.Code(string(plane.Transponder), maxEquipment); s != "" {
 		surveillance = s
 	}
 
 	return &Airframe{
-		ICAO: first(code(string(plane.ICAO), maxCode), code(string(data.ICAO), maxCode)),
+		ICAO: first(ident.Code(string(plane.ICAO), maxCode),
+			ident.Code(string(data.ICAO), maxCode)),
 		Registration: first(registration(string(plane.Registration)),
 			registration(string(data.Registration))),
 		COMNAV:       comnav,
 		Surveillance: surveillance,
-		PBN: code(strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(string(data.PBN))), "PBN/"),
-			maxPBN),
+		PBN: ident.Code(strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(string(data.PBN))),
+			"PBN/"), maxPBN),
 		HexCode: ident.HexCode(string(data.HexCode)),
 	}, nil
 }
@@ -96,7 +97,7 @@ func splitEquip(equip string) (string, string) {
 
 	comnav, surveillance, _ := strings.Cut(equip, "/")
 
-	return code(comnav, maxEquipment), code(surveillance, maxEquipment)
+	return ident.Code(comnav, maxEquipment), ident.Code(surveillance, maxEquipment)
 }
 
 // first is a, else b.

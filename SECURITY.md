@@ -136,17 +136,17 @@ release, so please check with the latest one.
   stamp. A user who may only add files or folders to one of them could
   still put a link there of a name it is about to make, between that
   check and the change.
-- Run as administrator, it loads `SimConnect.dll` only if no other user
-  of the PC may change it or its folder, e.g. by an access inherited
-  from `C:\`. Should other users be able to change the exe or its
-  folder, or move a folder above it, or should one on the way be a link,
-  e.g. to put an exe of their own there for MSFS run as administrator to
-  start, a copy run as administrator also turns its updates off for that
-  run, writes its log only to `%LOCALAPPDATA%\SkyDemonConnect`, not
-  through a link they could put next to the exe, leaves the update
-  journal there alone, also one that would end it for an install said to
-  run, and says so; **Start with MSFS** warns when ticked in such a
-  folder.
+- Run as administrator, or when it can't tell whether it does, it loads
+  `SimConnect.dll` only if no other user of the PC may change it or its
+  folder, e.g. by an access inherited from `C:\`. Should other users be
+  able to change the exe or its folder, or move a folder above it, or
+  should one on the way be a link, e.g. to put an exe of their own there
+  for MSFS run as administrator to start, a copy run as administrator,
+  or one that can't tell, also turns its updates off for that run,
+  writes its log only to `%LOCALAPPDATA%\SkyDemonConnect`, not through
+  a link they could put next to the exe, leaves the update journal there
+  alone, also one that would end it for an install said to run, and says
+  so; **Start with MSFS** warns when ticked in such a folder.
 - Unless **Updates** is off, it downloads and installs its own updates
   from GitHub, see [Updates](#updates).
 

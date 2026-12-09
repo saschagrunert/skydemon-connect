@@ -1,9 +1,9 @@
 package routeserver
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -89,12 +89,6 @@ func (s *Server) setupOn() bool { return s.setup == nil || s.setup.On() }
 // why not as text: another SetupParam, 400; within setupEvery of the
 // last, or beyond setupsPerHour, 429; Setup's error, 500.
 func (s *Server) setSetup(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get(FileHeader) != "1" {
-		http.Error(w, "forbidden", http.StatusForbidden)
-
-		return
-	}
-
 	var turnOn bool
 
 	switch r.URL.Query().Get(SetupParam) {
@@ -107,7 +101,7 @@ func (s *Server) setSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := s.setups.start(setupEvery, setupsPerHour, ErrTooManySetups)
+	_, err := s.setups.start(setupEvery, setupsPerHour, ErrTooManySetups)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 
@@ -126,13 +120,7 @@ func (s *Server) setSetup(w http.ResponseWriter, r *http.Request) {
 		s.log.Printf("route: the EFB turned the cockpit set-up %s", onOff(turnOn))
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-
-	err = json.NewEncoder(w).Encode(SetupState{On: s.setup.On()})
-	if err != nil {
-		s.log.Printf("route: cockpit set-up: send: %v", err)
-	}
+	s.sendJSON(w, http.StatusOK, SetupState{On: s.setup.On()}, "cockpit set-up: send")
 }
 
 // onOff is "on" or "off".
@@ -145,35 +133,54 @@ func onOff(on bool) string {
 }
 
 // limiter lets something be asked for once per every and perHour times
-// an hour at most: an import, or a turn of the cockpit set-up's switch.
+// an hour at most: an import, a turn of the cockpit set-up's switch, or
+// an aircraft.
 type limiter struct {
 	mu sync.Mutex
 	// asked is when the last perHour were asked for.
-	asked []time.Time
+	asked hourly
 }
 
-// start notes that it is asked for: ErrTooSoon within every of the last,
-// tooMany after perHour in the last hour.
-func (l *limiter) start(every time.Duration, perHour int, tooMany error) error {
+// start notes that it is asked for, at the time it returns: ErrTooSoon
+// within every of the last, tooMany after perHour in the last hour.
+func (l *limiter) start(every time.Duration, perHour int, tooMany error) (time.Time, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	now := time.Now()
-
-	for len(l.asked) > 0 && now.Sub(l.asked[0]) >= time.Hour {
-		l.asked = l.asked[1:]
-	}
+	l.asked.trim(now)
 
 	switch {
 	case len(l.asked) > 0 && now.Sub(l.asked[len(l.asked)-1]) < every:
-		return ErrTooSoon
+		return time.Time{}, ErrTooSoon
 	case len(l.asked) >= perHour:
-		return tooMany
+		return time.Time{}, tooMany
 	}
 
 	l.asked = append(l.asked, now)
 
-	return nil
+	return now, nil
+}
+
+// undo takes back start's at, of one refused after all: it counts for
+// neither every nor perHour.
+func (l *limiter) undo(at time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.asked = slices.DeleteFunc(l.asked, at.Equal)
+}
+
+// hourly is when something was done in the last hour, oldest first, to
+// count it by the hour: see limiter, and the forms opened for the EFB,
+// see formsPerHour.
+type hourly []time.Time
+
+// trim drops those an hour or more before now.
+func (h *hourly) trim(now time.Time) {
+	for len(*h) > 0 && now.Sub((*h)[0]) >= time.Hour {
+		*h = (*h)[1:]
+	}
 }
 
 // oneLine is text, of setupDone, on one line for the log: its lines one

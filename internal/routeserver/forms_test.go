@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -202,6 +204,39 @@ func TestVATSIMRefused(t *testing.T) {
 	}
 }
 
+// Every POST, to each path, also while SkyDemon routes are off, needs
+// the EFB app's header, or else is refused before it does anything, as
+// one to a path added later would be.
+func TestPostsNeedHeader(t *testing.T) {
+	t.Parallel()
+
+	for _, off := range []bool{false, true} {
+		browser, made, imp := &opener{}, &maker{}, &importer{}
+		switched := &setupSwitch{on: true}
+
+		s, _ := aircraftServerOf(t, &routeserver.Config{
+			Airports: airports, Open: browser.open, Aircraft: made.make, Importer: imp.run,
+			Setup: switched, Off: off,
+		})
+
+		for _, path := range []string{
+			routeserver.VATSIMPath, routeserver.SimBriefPath, routeserver.AircraftPath,
+			routeserver.ImportPath, routeserver.SetupPath + "?" + routeserver.SetupParam + "=0",
+		} {
+			for _, header := range []map[string]string{nil, {routeserver.FileHeader: "0"}} {
+				rec := requestTo(t, s, path, http.MethodPost, coui, header)
+				if rec.Code != http.StatusForbidden {
+					t.Errorf("off %v, %s %v: %d %s", off, path, header, rec.Code, rec.Body)
+				}
+			}
+		}
+
+		if browser.count() != 0 || made.count() != 0 || imp.count() != 0 || !switched.On() {
+			t.Errorf("off %v: did something", off)
+		}
+	}
+}
+
 // The form opens for the newest route, once per few seconds, from the sim
 // and from a program without an origin.
 func TestVATSIMOpens(t *testing.T) {
@@ -377,7 +412,8 @@ func TestVATSIMFails(t *testing.T) {
 }
 
 // A route that can't be read, or has too many points for the form, says
-// so, for the EFB and the tray.
+// so, for the EFB and the tray: the EFB's answer names no file of one
+// that can't be read, which the log has.
 func TestVATSIMUnreadable(t *testing.T) {
 	t.Parallel()
 
@@ -389,14 +425,19 @@ func TestVATSIMUnreadable(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, content, text string
+		code                int
 		err                 error
 	}{
-		{"Broken", "<Divelements", "the newest route can't be read: Broken.flightplan", routeserver.ErrUnreadable},
+		{
+			"Broken", "<Divelements", "the route saved last can't be read: see the log",
+			http.StatusServiceUnavailable, routeserver.ErrUnreadable,
+		},
 		{
 			"Long",
 			`<DivelementsFlightPlanner><AircraftReference Registration="D-EXXX" />` +
 				`<PrimaryRoute Start="N450000.00 E0110000.00">` + legs.String() + `</PrimaryRoute></DivelementsFlightPlanner>`,
 			"Long: the route has too many points for VATSIM's form",
+			http.StatusUnprocessableEntity,
 			forms.ErrTooLong,
 		},
 	} {
@@ -426,7 +467,7 @@ func TestVATSIMUnreadable(t *testing.T) {
 			)
 
 			rec := request(t, s, http.MethodPost, coui, file())
-			if rec.Code != http.StatusUnprocessableEntity ||
+			if rec.Code != tc.code ||
 				!strings.Contains(rec.Body.String(), tc.text) || browser.count() != 0 {
 				t.Errorf("%d %q", rec.Code, rec.Body.String())
 			}
@@ -436,6 +477,48 @@ func TestVATSIMUnreadable(t *testing.T) {
 				t.Errorf("VATSIM: %v", err)
 			}
 		})
+	}
+}
+
+// The newest route's file that can't be opened, whose error names it by
+// its full path, with the Windows user name, isn't named to the EFB,
+// whose answer goes to the plugins of any package: the tray's error and
+// the log name it.
+func TestVATSIMFileUnreadable(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a file that can't be read")
+	}
+
+	dir := t.TempDir()
+	path := copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+	err := os.Chmod(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	browser := &opener{}
+	l, out := testutil.Logger()
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: l, Airports: airports, Open: browser.open,
+	})
+
+	rec := request(t, s, http.MethodPost, coui, file())
+	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), dir) ||
+		strings.TrimSpace(rec.Body.String()) != "the route saved last can't be read: see the log" ||
+		browser.count() != 0 {
+		t.Errorf("%d %q", rec.Code, rec.Body.String())
+	}
+
+	_, err = s.VATSIM(time.Now())
+	if !errors.Is(err, routeserver.ErrUnreadable) || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("VATSIM: %v", err)
+	}
+
+	if !strings.Contains(out.String(), path) {
+		t.Errorf("log:\n%s", out.String())
 	}
 }
 

@@ -33,8 +33,9 @@ const (
 	// ask every few seconds, and the sim's browser engine keeps few.
 	idleTimeout = 60 * time.Second
 	// writeTimeout bounds a whole answer to /route. One to /vatsim or
-	// /simbrief has none: it waits while the browser starts, which may
-	// take long on a busy PC, also with the sim running; see OpeningFor.
+	// /simbrief has none, see noWriteTimeout: it waits while the browser
+	// starts, which may take long on a busy PC, also with the sim
+	// running; see OpeningFor.
 	writeTimeout = 30 * time.Second
 	// cacheFor is how long an answer to a request that isn't the
 	// plugin's, e.g. a web page's image, is the route looked up last:
@@ -520,24 +521,40 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // EFB, what the route plugin's set-up did, done, or does, state, and the
 // SimBrief plan imported by itself, imported, nil for none, as one with
 // a route does, see route.Route.
-func notFound(
+func (s *Server) notFound(
 	w http.ResponseWriter,
 	reason string,
 	setup bool,
 	done, state string,
 	imported *route.Imported,
 ) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusNotFound)
-
-	_ = json.NewEncoder(w).Encode(struct { //nolint:errchkjson // strings, a bool and a number
+	s.sendJSON(w, http.StatusNotFound, struct {
 		Reason            string          `json:"reason"`
 		CockpitSetup      bool            `json:"cockpitSetup"`
 		CockpitSetupDone  string          `json:"cockpitSetupDone,omitempty"`
 		CockpitSetupState string          `json:"cockpitSetupState,omitempty"`
 		SimBriefImported  *route.Imported `json:"simbriefImported,omitempty"`
-	}{reason, setup, done, state, imported})
+	}{reason, setup, done, state, imported}, "send")
+}
+
+// sendJSON answers v as JSON, with status. One that can't be sent, e.g.
+// as the connection broke, is logged, after what, e.g. "aircraft: send".
+func (s *Server) sendJSON(w http.ResponseWriter, status int, v any, what string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+
+	err := json.NewEncoder(w).Encode(v)
+	if err != nil {
+		s.log.Printf("route: %s: %v", what, err)
+	}
+}
+
+// noWriteTimeout lifts the write timeout of the answer w gives, see
+// writeTimeout, for one that may take a while. A ResponseRecorder has
+// none to lift.
+func noWriteTimeout(w http.ResponseWriter) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 }
 
 // serve answers r, see ServeHTTP, but one with a body.
@@ -573,13 +590,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if got.route == nil {
-		notFound(w, got.reason, s.setupOn(), got.setupDone, got.setupState, s.importedNow())
+		s.notFound(w, got.reason, s.setupOn(), got.setupDone, got.setupState, s.importedNow())
 
 		return
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 
 	out := s.withKept(got.route).Route
 	out.Airports = airportsAt(out.Points, s.knownAirports())
@@ -589,10 +603,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out.CockpitSetupState = got.setupState
 	out.SimBriefImported = s.importedNow()
 
-	err := json.NewEncoder(w).Encode(&out)
-	if err != nil {
-		s.log.Printf("route: send: %v", err)
-	}
+	s.sendJSON(w, http.StatusOK, &out, "send")
 }
 
 // serveOff answers a request for the route, of query, from origin, while
@@ -614,7 +625,7 @@ func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string
 		}
 	}
 
-	notFound(w, RoutesOffReason, s.setupOn(), "", "", nil)
+	s.notFound(w, RoutesOffReason, s.setupOn(), "", "", nil)
 }
 
 // httpServer is the server Serve serves with. net/http's own errors,

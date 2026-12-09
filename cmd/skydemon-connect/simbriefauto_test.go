@@ -1108,12 +1108,12 @@ func TestSimBriefWatchOffAndOn(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		fake := &fakeSimBrief{plan: planMade("1", time.Now())}
-		env := testWatch(t, fake, fake.plan)
-
-		err := os.Remove(filepath.Join(env.s.appDir, simbriefUserFile))
-		if err != nil {
-			t.Fatal(err)
-		}
+		env := testWatchAfter(t, fake, fake.plan, func(s *simbriefImport, _ string) {
+			err := os.Remove(filepath.Join(s.appDir, simbriefUserFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
 
 		after(time.Hour)
 
@@ -1123,7 +1123,7 @@ func TestSimBriefWatchOffAndOn(t *testing.T) {
 
 		env.w.setOn(false)
 
-		err = os.WriteFile(filepath.Join(env.s.appDir, simbriefUserFile),
+		err := os.WriteFile(filepath.Join(env.s.appDir, simbriefUserFile),
 			[]byte(testSimBriefName+"\n"), 0o600)
 		if err != nil {
 			t.Fatal(err)

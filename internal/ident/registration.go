@@ -19,11 +19,26 @@ func Registration(r string) string {
 	return strings.Trim(out, "-")
 }
 
-// PlainRegistration is r of letters and digits only, in capitals, by
-// which registrations are matched: D-EXXX, D EXXX and dexxx are the
-// same.
-func PlainRegistration(r string) string {
-	return strings.ReplaceAll(Registration(r), "-", "")
+// PlainRegistration is r of letters and digits only, in capitals, see
+// Code, by which registrations are matched: D-EXXX, D EXXX and dexxx are
+// the same.
+func PlainRegistration(r string) string { return Code(r, len(r)) }
+
+// Code is s in capitals, of ASCII letters and digits only, at most n of
+// them, e.g. an ICAO code, safe in a file name and in a log.
+func Code(s string, n int) string {
+	out := strings.Map(func(c rune) rune {
+		switch {
+		case c >= 'a' && c <= 'z':
+			return c - 'a' + 'A'
+		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+			return c
+		}
+
+		return -1
+	}, s)
+
+	return out[:min(len(out), n)]
 }
 
 // HexCode is h as a Mode S address in capitals, "" for anything but six

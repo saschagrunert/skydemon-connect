@@ -11,7 +11,7 @@ import (
 // declaration starts SkyDemon's files.
 const declaration = `<?xml version="1.0" encoding="utf-8"?>` + "\n"
 
-// What Format writes a route with, in the shape of the routes SkyDemon
+// What FormatRoutes writes a route with, in the shape of the routes SkyDemon
 // saves. CONFIRMED to open in SkyDemon and show the route: a
 // great-circle route from an aerodrome, its legs RhumbLineRoute with
 // LevelChange="B", ReferencedAirfields at its end, Rules="Ifr", the level
@@ -44,10 +44,10 @@ const (
 	rulesVFR    = "Vfr"
 )
 
-// Format is r as SkyDemon's .flightplan, as SkyDemon writes one: from
-// r's first point at r's level, each leg at its point's level, IFR+VFR
-// or VFR, with a reference to r's aircraft if r only refers to it,
-// AircraftReferred, and r's CruiseProfile and Departure, if any:
+// FormatRoutes is routes as SkyDemon's .flightplan, as SkyDemon writes
+// one. Each goes from its first point at its level, each leg at its
+// point's level, IFR+VFR or VFR, with its CruiseProfile and Departure,
+// if any:
 //
 //	<PrimaryRoute CourseType="GreatCircle" Start="N505157.30 E0070833.90" StartType="Aerodrome"
 //	    Level="FL75" Rules="Mixed">
@@ -55,19 +55,15 @@ const (
 //	  <RhumbLineRoute To="N503338.00 E0071029.00" ToType="Unknown" Level="4500" LevelChange="B" />
 //
 // Levels are in feet, or flight levels with FlightLevel, reached by each
-// leg's start; a leg at r's level, or at none, is at the route's, "MSL".
-// LevelAtEnd isn't written, nor anything else of r, e.g. its Loads:
-// SkyDemon then loads the aircraft as for a route planned in it.
-// ParseRoutes reads it back, as IFR for IFR+VFR.
-func Format(r *Route) []byte { return FormatRoutes(r) }
-
-// FormatRoutes is routes as one .flightplan, as Format writes each: the
-// first as the PrimaryRoute, with the reference to its aircraft, each
-// after it as a Route, as SkyDemon saves a plan of several flights, see
-// the package's doc, each with its own level, rules and cruise profile.
-// CONFIRMED as SkyDemon writes them, see testdata; not yet
-// tried in SkyDemon as written here. A route without points is left
-// out; ParseRoutes reads them back in their order.
+// leg's start; a leg at the route's level, or at none, is at the
+// route's, "MSL". LevelAtEnd isn't written, nor anything else of a
+// route, e.g. its Loads: SkyDemon then loads the aircraft as for a route
+// planned in it. The first is the PrimaryRoute, with a reference to its
+// aircraft if it only refers to it, AircraftReferred; each after it is a
+// Route, as SkyDemon saves a plan of several flights, see the package's
+// doc. Several are CONFIRMED as SkyDemon writes them, see testdata; not
+// yet tried in SkyDemon as written here. A route without points is left
+// out; ParseRoutes reads them back in their order, as IFR for IFR+VFR.
 func FormatRoutes(routes ...*Route) []byte {
 	var b bytes.Buffer
 
@@ -75,8 +71,8 @@ func FormatRoutes(routes ...*Route) []byte {
 
 	if len(routes) > 0 && routes[0].AircraftReferred {
 		a := routes[0].Aircraft
-		b.WriteString(`  <AircraftReference Name="` + attr(a.Name) + `" Registration="` +
-			attr(a.Registration) + `" />` + "\n")
+		b.WriteString(`  <AircraftReference Name="` + Attr(a.Name) + `" Registration="` +
+			Attr(a.Registration) + `" />` + "\n")
 	}
 
 	element := primaryElement
@@ -102,7 +98,7 @@ const (
 )
 
 // writeRoute writes r, of at least one point, as the route element, see
-// Format.
+// FormatRoutes.
 func writeRoute(b *bytes.Buffer, element string, r *Route) {
 	rules := rulesMixed
 	if r.VFR {
@@ -111,7 +107,7 @@ func writeRoute(b *bytes.Buffer, element string, r *Route) {
 
 	start := r.Points[0]
 	b.WriteString(`  <` + element + ` CourseType="` + courseType + `" Start="` +
-		Position(start.Lat, start.Lon) + `" StartType="` + attr(start.Type) + `" Level="` +
+		Position(start.Lat, start.Lon) + `" StartType="` + Attr(start.Type) + `" Level="` +
 		levelAttr(r.LevelFt, r.FlightLevel) + `"` + cruiseProfile(r.CruiseProfile) +
 		departure(r.Departure) + ` Rules="` + rules + `">` + "\n")
 
@@ -122,7 +118,7 @@ func writeRoute(b *bytes.Buffer, element string, r *Route) {
 		}
 
 		b.WriteString(`    <RhumbLineRoute To="` + Position(pt.Lat, pt.Lon) + `" ToType="` +
-			attr(pt.Type) + `" Level="` + level + `" LevelChange="` + levelChange + `" />` +
+			Attr(pt.Type) + `" Level="` + level + `" LevelChange="` + levelChange + `" />` +
 			"\n")
 	}
 
@@ -137,7 +133,7 @@ func cruiseProfile(name string) string {
 		return ""
 	}
 
-	return ` CruiseProfile="` + attr(name) + `"`
+	return ` CruiseProfile="` + Attr(name) + `"`
 }
 
 // departure is the Time attribute of a route departing at t, with its
@@ -205,8 +201,9 @@ func levelAttr(ft int, flightLevel bool) string {
 	return strconv.Itoa(ft)
 }
 
-// attr is s escaped for an attribute.
-func attr(s string) string {
+// Attr is s escaped for an attribute's value in double quotes, as
+// FormatRoutes writes them, and the aircraft's profiles.
+func Attr(s string) string {
 	var b strings.Builder
 
 	_ = xml.EscapeText(&b, []byte(s)) // a Builder never fails

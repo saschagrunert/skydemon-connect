@@ -17,6 +17,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 )
 
 const (
@@ -107,7 +108,7 @@ type Alternate struct {
 // Name is the plan's name as the tray tells it, its departure and
 // destination, e.g. "EDDK–EDLN", a code that is empty ZZZZ.
 func (p *Plan) Name() string {
-	return orZZZZ(code(p.Origin, maxCode)) + "–" + orZZZZ(code(p.Destination, maxCode))
+	return orZZZZ(ident.Code(p.Origin, maxCode)) + "–" + orZZZZ(ident.Code(p.Destination, maxCode))
 }
 
 // orZZZZ is an ICAO code, ZZZZ for "".
@@ -247,23 +248,6 @@ func unnamed(err error) error {
 	}
 
 	return err
-}
-
-// code is s in capitals, of letters and digits only, at most n of them,
-// e.g. an ICAO code, safe in a file name and in a log.
-func code(s string, n int) string {
-	out := strings.Map(func(r rune) rune {
-		switch {
-		case r >= 'a' && r <= 'z':
-			return r - 'a' + 'A'
-		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			return r
-		}
-
-		return -1
-	}, s)
-
-	return out[:min(len(out), n)]
 }
 
 const (

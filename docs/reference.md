@@ -43,7 +43,7 @@ how to build it in
 Clicking the icon opens the menu, e.g.:
 
 ```text
-SkyDemonConnect v0.5.0
+SkyDemonConnect v1.2.3
 30 fps · 2500 ft · 100 kt · trk 090
 UDP: 127.0.0.1, 192.168.1.255
 Route: EDDP-EDAC (route 2 of 3)
@@ -147,8 +147,11 @@ previous one as `SkyDemonConnect.previous.log`; `-console` writes none.
 administrator. If the run before stopped unexpectedly, e.g. it crashed or
 was ended in Task Manager, its log is also kept as
 `SkyDemonConnect.crash.log`, which the next start doesn't replace, and a
-balloon says so: attach that file to a bug report. Of a log larger than
-64 MiB, `SkyDemonConnect.crash.log` keeps its last 4 MiB.
+balloon says so: attach that file to a bug report. A log stops at
+32 MiB, e.g. of a run that logs the same error for days: a line says so,
+and after it only the updater's lines, a crash's stack and how the run
+ended are logged. Of a log larger than 64 MiB, of an older version,
+`SkyDemonConnect.crash.log` keeps its last 4 MiB.
 
 So the log may be in either place. If the exe is in a folder only
 administrators can change, e.g. under `C:\Program Files`, a copy started

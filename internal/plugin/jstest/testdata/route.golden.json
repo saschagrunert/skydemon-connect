@@ -25,10 +25,8 @@
   "vfr": true,
   "aircraft": {
     "name": "Diamond DA40D",
-    "registration": "D-EXXX",
-    "type": "DA40"
+    "registration": "D-EXXX"
   },
-  "cruiseProfile": "55 %",
   "loads": [
     {
       "name": "Main Fuel Tank",
@@ -52,7 +50,6 @@
     "climbFpmCeiling": 200,
     "climbKias": 75,
     "climbBurn": 20,
-    "climbBurnCeiling": 15,
     "descentFpm": 500,
     "descentKias": 110,
     "descentBurn": 10,

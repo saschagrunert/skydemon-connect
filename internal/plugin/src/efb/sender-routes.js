@@ -1,3 +1,33 @@
+    /**
+     * Asks for the route, again and again, whatever happens: at once
+     * again where pollNow asked meanwhile.
+     */
+    async poll() {
+      this.pollTimer = null;
+      this.polling = true;
+      let next = await this.pollCaught();
+      this.polling = false;
+      if (this.pollAgain) {
+        this.pollAgain = false;
+        next = 0;
+      }
+      this.pollTimer = setTimeout(() => this.poll(), next);
+    }
+
+    /**
+     * Asks for the route now, e.g. once the import saved one, rather than
+     * at the next poll: right after the request running, if one runs, as
+     * its answer may be from before. Nothing before poll started.
+     */
+    pollNow() {
+      if (this.polling) {
+        this.pollAgain = true;
+      } else if (this.pollTimer !== null) {
+        clearTimeout(this.pollTimer);
+        this.poll();
+      }
+    }
+
     /** Asks for the route once, in a flight, and returns when to ask again. */
     async pollOnce() {
       if (!inFlight()) {

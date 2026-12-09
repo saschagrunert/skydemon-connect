@@ -1,0 +1,246 @@
+package flightplan
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
+)
+
+// referredAircraft reports whether d only refers to its aircraft, and then
+// reads it into d from its file in dir, if there, with the file's name, or
+// why it wasn't read.
+func referredAircraft(d *doc, dir fs.FS) (bool, string, error) {
+	if d.Aircraft != nil || d.AircraftRef == nil {
+		return false, "", nil
+	}
+
+	a, file, err := findAircraft(dir, d.AircraftRef.Name, d.AircraftRef.Registration)
+	d.Aircraft = a
+
+	return true, file, err
+}
+
+// maxAircraftFile is far more than any .aircraft: SkyDemon's are a few
+// KiB.
+const maxAircraftFile = 1 << 20
+
+// findAircraft is the aircraft of the name and registration in dir, and
+// its file's name; nil and "" without, also without dir, with the files
+// that couldn't be read. SkyDemon names the files after both, e.g.
+// "Diamond DA40D (D-EHYL).aircraft", tried first, as each file read may
+// have to come down from OneDrive; another one may hold it, renamed.
+func findAircraft(dir fs.FS, name, registration string) (*aircraftDoc, string, error) {
+	if dir == nil {
+		return nil, "", nil
+	}
+
+	guess := name + " (" + registration + ")" + aircraftExt
+
+	a, err := guessAircraft(dir, guess, name, registration)
+	if err == nil {
+		return a, guess, nil
+	}
+
+	// Windows opens the guess in any case: a file named so but for the
+	// case was read, or failed, already.
+	read := !errors.Is(err, errNoGuessFile)
+
+	if errors.Is(err, errNotGuessed) {
+		err = nil
+	}
+
+	// Found in another file, the aircraft is no longer missing: what
+	// failed of the guess, e.g. a name Windows doesn't allow, is moot.
+	a, file, scanErr := scanAircraft(dir, guess, read, name, registration)
+	if a != nil {
+		return a, file, nil
+	}
+
+	return nil, "", errors.Join(err, scanErr)
+}
+
+// errNotGuessed: the file SkyDemon would name the aircraft's isn't there,
+// errNoGuessFile, or holds another one.
+var (
+	errNotGuessed  = errors.New("not in the file named after it")
+	errNoGuessFile = fmt.Errorf("%w: no such file", errNotGuessed)
+)
+
+// guessAircraft is the aircraft of the name and registration in the file
+// SkyDemon names after both, guess; errNotGuessed without, errNoGuessFile
+// without that file, another error for a file that couldn't be read. A
+// guess Windows refuses as a file's name, so that SkyDemon saved the
+// aircraft under another, isn't there either: it isn't tried with a
+// character Windows refuses, and a folder that refuses it otherwise, with
+// fs.ErrInvalid, doesn't hold it.
+func guessAircraft(dir fs.FS, guess, name, registration string) (*aircraftDoc, error) {
+	if !fs.ValidPath(guess) || strings.ContainsFunc(guess, notInFileName) {
+		return nil, errNoGuessFile
+	}
+
+	a, err := readAircraft(dir, guess)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrInvalid):
+		return nil, errNoGuessFile
+	case err != nil:
+		return nil, err
+	case a.is(name, registration):
+		return a, nil
+	default:
+		return nil, errNotGuessed
+	}
+}
+
+// notInFileName reports whether r can't be in a file's name on Windows:
+// a separator, a control character or one of `:*?"<>|`.
+func notInFileName(r rune) bool { return r < ' ' || strings.ContainsRune(`/\:*?"<>|`, r) }
+
+// scanAircraft is the aircraft of the name and registration in any file
+// of dir but guess, tried already, and its file's name; nil and ""
+// without, with the files that couldn't be read. With the guess read, a
+// file named so but for the case is skipped too: Windows opened it for
+// the guess, whose error isn't reported twice.
+func scanAircraft(
+	dir fs.FS,
+	guess string,
+	read bool,
+	name, registration string,
+) (*aircraftDoc, string, error) {
+	entries, err := fs.ReadDir(dir, ".")
+	if err != nil {
+		return nil, "", fmt.Errorf("aircraft folder: %w", err)
+	}
+
+	var errs []error
+
+	for _, entry := range entries {
+		if entry.Name() == guess || read && strings.EqualFold(entry.Name(), guess) ||
+			entry.IsDir() ||
+			!strings.EqualFold(path.Ext(entry.Name()), aircraftExt) {
+			continue
+		}
+
+		a, err := readAircraft(dir, entry.Name())
+
+		switch {
+		case err != nil:
+			errs = append(errs, err)
+		case a.is(name, registration):
+			return a, entry.Name(), nil
+		}
+	}
+
+	return nil, "", errors.Join(errs...)
+}
+
+// Aircraft is an aircraft of SkyDemon's folder, with its cruise profiles,
+// for a route made of a SimBrief plan.
+type Aircraft struct {
+	route.Aircraft
+
+	// Cruise are its cruise profiles, in its order.
+	Cruise []CruiseProfile
+}
+
+// CruiseProfile is one of an aircraft's cruise profiles: its airspeeds,
+// true or indicated, and burns by level, at least one entry, as SkyDemon
+// plans with them.
+type CruiseProfile struct {
+	// Name is as a route names it, e.g. "75 % (25/2500)".
+	Name         string
+	TrueAirspeed bool
+	// Entries are by level; a profile without, of one airspeed, has one
+	// at 0 ft.
+	Entries []route.CruiseEntry
+}
+
+// AircraftIn are the aircraft in dir, SkyDemon's folder of .aircraft
+// files, in the order of their files' names, with the files that
+// couldn't be read.
+func AircraftIn(dir fs.FS) ([]Aircraft, error) {
+	entries, err := fs.ReadDir(dir, ".")
+	if err != nil {
+		return nil, fmt.Errorf("aircraft folder: %w", err)
+	}
+
+	var (
+		out  []Aircraft
+		errs []error
+	)
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.EqualFold(path.Ext(entry.Name()), aircraftExt) {
+			continue
+		}
+
+		a, err := readAircraft(dir, entry.Name())
+		if err != nil {
+			errs = append(errs, err)
+
+			continue
+		}
+
+		out = append(out, a.asAircraft())
+	}
+
+	return out, errors.Join(errs...)
+}
+
+// asAircraft is a as an Aircraft.
+func (a *aircraftDoc) asAircraft() Aircraft {
+	out := Aircraft{
+		Name:         a.Name,
+		Registration: a.Registration,
+		Type:         a.Type,
+		Cruise:       make([]CruiseProfile, 0, len(a.Cruise)),
+	}
+
+	for i := range a.Cruise {
+		out.Cruise = append(out.Cruise, a.Cruise[i].profile())
+	}
+
+	return out
+}
+
+// aircraftExt is the extension of SkyDemon's aircraft files.
+const aircraftExt = ".aircraft"
+
+// is reports whether a is the aircraft of the name and registration.
+func (a *aircraftDoc) is(name, registration string) bool {
+	return a.Name == name && a.Registration == registration
+}
+
+// readAircraft reads the .aircraft file of the name in dir.
+func readAircraft(dir fs.FS, name string) (*aircraftDoc, error) {
+	f, err := dir.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("open aircraft: %w", err)
+	}
+
+	defer func() { _ = f.Close() }()
+
+	b, err := io.ReadAll(io.LimitReader(f, maxAircraftFile))
+	if err != nil {
+		return nil, fmt.Errorf("read aircraft %s: %w", name, err)
+	}
+
+	// Also one in Windows-1252 or ISO-8859-1, declared or not, as a file
+	// saved by an older SkyDemon or edited by hand may be.
+	var a aircraftDoc
+
+	err = charset.DecodeXML(b, &a)
+	if err != nil {
+		return nil, fmt.Errorf("read aircraft %s: %w", name, err)
+	}
+
+	a.fromFile = true
+
+	return &a, nil
+}

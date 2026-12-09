@@ -66,6 +66,10 @@ type trayEnv struct {
 	sim    simFunc
 	routes routesFunc
 	tray   func(*tray.Options) error
+	// sessionEnd is onSessionEnd, or a test's: it tells the session's end
+	// also once the tray's window is gone, as the app stops or installs
+	// an update.
+	sessionEnd func(end, closed func()) error
 	// updates, unless nil, sees the updates before they run.
 	updates func(*appUpdate)
 }
@@ -89,7 +93,7 @@ func (env *trayEnv) gaveWay(exe string) bool {
 }
 
 // runTrayWith is runTray in env.
-func runTrayWith(c *config, exe string, env trayEnv) int {
+func runTrayWith(c *config, exe string, env *trayEnv) int {
 	if env.gaveWay(exe) {
 		return 0
 	}
@@ -134,6 +138,8 @@ func runTrayWith(c *config, exe string, env trayEnv) int {
 	}
 
 	updates.run()
+
+	env.watchSessionEnd(r, updates, l)
 
 	err = env.tray(trayOptions(c, r, updates, exe, logPath, l))
 	if err != nil {
@@ -219,7 +225,7 @@ func (tlog *trayLog) again() (*log.Logger, func()) {
 // why; unless another copy started meanwhile, which then runs instead,
 // or it can't tell, as a copy may run: a log of this process's own says
 // so, as the log may be that copy's now.
-func (tlog *trayLog) handBack(exe string, args []string, env trayEnv) bool {
+func (tlog *trayLog) handBack(exe string, args []string, env *trayEnv) bool {
 	err := handOver(exe, args, env.start, func() {
 		tlog.file.Close()
 		env.release()
@@ -287,6 +293,32 @@ func logStart(
 	}
 }
 
+// watchSessionEnd has the session's end told also once the tray's window
+// is gone, see trayEnv.sessionEnd: the tray's window, which a close goes
+// to as well, tells it while the tray runs; this, on a thread of its
+// own, also after, while the app stops or installs an update.
+func (env *trayEnv) watchSessionEnd(r *running, updates *appUpdate, l *log.Logger) {
+	err := env.sessionEnd(sessionEnder(r, updates, l), func() {})
+	if err != nil {
+		l.Printf("tray: logoff and shutdown during the end go unnoticed: %v", err)
+	}
+}
+
+// sessionEnder is how the app ends as Windows ends the session, told by
+// the tray's window or the session's own, see trayEnv.sessionEnd, each
+// of which may end the process once it returned: it logs that once,
+// before logfile.ByeLine, which may not come; installs no update; and
+// returns once the work stopped, also when called again.
+func sessionEnder(r *running, updates *appUpdate, l *log.Logger) func() {
+	return func() {
+		if updates.ended.CompareAndSwap(false, true) {
+			l.Print(logfile.SessionEndLine)
+		}
+
+		r.endSession()
+	}
+}
+
 // trayOptions are the tray's for the running feed r, with updates.
 func trayOptions(
 	c *config,
@@ -328,17 +360,11 @@ func trayOptions(
 		SimBrief:     r.simbrief,
 		MSFSPlan:     r.msfsPlan,
 		Import:       r.importSimBrief,
-		SessionEnd: func() {
-			// Before the window procedure returns, after which Windows
-			// may end the process before logfile.ByeLine.
-			l.Print(logfile.SessionEndLine)
-			updates.ended.Store(true)
-			r.endSession()
-		},
-		Version: version,
-		LogPath: logPath,
-		Log:     l,
-		Auto:    c.auto || c.logon,
+		SessionEnd:   sessionEnder(r, updates, l),
+		Version:      version,
+		LogPath:      logPath,
+		Log:          l,
+		Auto:         c.auto || c.logon,
 
 		PluginInstalled: r.pluginInstalled,
 		CheckUpdates:    updates.checkUpdates,

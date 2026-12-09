@@ -1,10 +1,11 @@
 /**
  * The states of the EFB app's page that the screenshots show, with the
  * made-up aircraft and route they show: see render.js, which renders
- * each state, by its name here, at each width, into
+ * each state, by its name here, at each of its widths, into
  * docs/images/efb/<name>-<width>.png.
  *
- * Each state has the SimVars it starts with, see harness.js, the key
+ * Each state has the widths it is rendered at, of render.js's SIZES, the
+ * ones the docs show, the SimVars it starts with, see harness.js, the key
  * events its aircraft ignores and the errors the app logs by design, if
  * any, e.g. a warning's notification, and a set-up that puts into the
  * app's Sender what its polls would have, and runs the rest as the app
@@ -65,6 +66,9 @@
     "PLANE LATITUDE": START.lat,
     "PLANE LONGITUDE": START.lon,
   };
+
+  // The tablet's app area, in portrait, the width of most images.
+  const TABLET = [936];
 
   // 6 NM north of the start, before the flight.
   const AWAY = { "PLANE LATITUDE": 50.86, "PLANE LONGITUDE": 7.14 };
@@ -297,6 +301,7 @@
     // Before the flight: saved before it, away from its start, so not
     // sent yet; the cockpit set-up waits for the start.
     before: {
+      widths: TABLET,
       simVars: Object.assign({}, AIRCRAFT, AWAY),
       setup(app) {
         const { sender, get } = app;
@@ -311,6 +316,7 @@
     // Before the flight with the route's details, the fuel and payload
     // and the tools open, the cockpit set-up off.
     "before-expanded": {
+      widths: TABLET,
       simVars: Object.assign({}, AIRCRAFT, AWAY),
       setup(app) {
         const { sender, get, view } = app;
@@ -326,10 +332,11 @@
       },
     },
     // In the air on the third leg, after the route was sent and the
-    // cockpit set up at its start.
-    flight: { simVars: AIRCRAFT, setup: flying },
+    // cockpit set up at its start, also in a wide window.
+    flight: { widths: [936, 1280], simVars: AIRCRAFT, setup: flying },
     // The same, with the status line tapped: all the set-up did.
     "flight-status": {
+      widths: TABLET,
       simVars: AIRCRAFT,
       async setup(app) {
         await flying(app);
@@ -341,6 +348,7 @@
     // this aircraft ignores: the check before take-off of the fuel and
     // payload it holds.
     taxi: {
+      widths: TABLET,
       simVars: Object.assign({}, AIRCRAFT, {
         "BRAKE PARKING POSITION": 0,
         "FUEL TANK LEFT MAIN QUANTITY": 40 / LITRES_PER_GALLON,
@@ -366,6 +374,7 @@
     },
     // SkyDemon routes off in SkyDemonConnect's tray: its answer says so.
     "routes-off": {
+      widths: TABLET,
       simVars: AIRCRAFT,
       setup({ sender }) {
         sender.away = false;

@@ -1424,7 +1424,8 @@ func TestOptions(t *testing.T) {
 }
 
 // A missing file reads as not there, an empty one as there: update and
-// settable tell by that whether a file is there to be read-only.
+// settable tell by that whether a file is there to be read-only. One
+// larger than any exe.xml isn't read, and named once in the error.
 func TestReadRaw(t *testing.T) {
 	t.Parallel()
 
@@ -1445,5 +1446,22 @@ func TestReadRaw(t *testing.T) {
 	b, exists, err = readRaw(empty)
 	if len(b) != 0 || !exists || err != nil {
 		t.Errorf("empty: %#v, %v, %v", b, exists, err)
+	}
+
+	large := filepath.Join(dir, "large.xml")
+
+	err = os.WriteFile(large, []byte(skeleton+strings.Repeat(" ", maxXML)), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b, exists, err = readRaw(large)
+	if b != nil || !exists || !errors.Is(err, errTooBig) {
+		t.Errorf("large: %d bytes, %v, %v", len(b), exists, err)
+	}
+
+	_, err = (Installs{large}).Set(true, `C:\x.exe`, nil)
+	if !errors.Is(err, errTooBig) || strings.Count(err.Error(), large) != 1 {
+		t.Errorf("large, set: %v", err)
 	}
 }

@@ -180,8 +180,9 @@ func TestRouteLoads(t *testing.T) {
 	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
 	r := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
 
-	da40 := route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
-	if r.Aircraft != da40 || r.CruiseProfile != "55 %" || r.FuelUnit != "L" || r.FuelUnitAssumed ||
+	da40 := route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX"}
+	if r.Aircraft != da40 || r.Performance == nil || r.Performance.Cruise != "55 %" ||
+		r.FuelUnit != "L" || r.FuelUnitAssumed ||
 		len(r.Loads) != 7 ||
 		r.Loads[0] != (route.Load{Name: "Main Fuel Tank", Fuel: true, Amount: 74}) ||
 		r.Loads[5] != (route.Load{Name: "Baggage", Fuel: false, Amount: 12.5}) {
@@ -263,8 +264,7 @@ func TestRouteAircraftFile(t *testing.T) {
 		return decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
 	}
 
-	if r := fetch(); r.Aircraft.Type != "" || r.Performance != nil || r.Profile != nil ||
-		!r.FuelUnitAssumed {
+	if r := fetch(); r.Performance != nil || r.Profile != nil || !r.FuelUnitAssumed {
 		t.Fatalf("without the file: %+v", r)
 	}
 
@@ -272,7 +272,7 @@ func TestRouteAircraftFile(t *testing.T) {
 	file := copyRoute(t, aircraft, "Diamond DA40D (D-EXXX).aircraft", now)
 	touch(t, aircraft, now.Add(time.Second))
 
-	da40 := route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40"}
+	da40 := route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX"}
 	if r := fetch(); r.Aircraft != da40 || r.Performance == nil || r.Performance.Cruise != "55 %" ||
 		r.Profile == nil || r.Profile.EmptyKg != 824.6 || r.FuelUnitAssumed || !r.Loads[0].Fuel {
 		t.Errorf("route %+v", r)
@@ -288,7 +288,7 @@ func TestRouteAircraftFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b = []byte(strings.Replace(string(b), `Type="DA40"`, `Type="DA42"`, 1))
+	b = []byte(strings.Replace(string(b), `EmptyWeight="824.600000"`, `EmptyWeight="830"`, 1))
 
 	err = os.WriteFile(file, b, 0o600)
 	if err != nil {
@@ -297,8 +297,8 @@ func TestRouteAircraftFile(t *testing.T) {
 
 	touch(t, file, now.Add(2*time.Second))
 
-	if r := fetch(); r.Aircraft.Type != "DA42" {
-		t.Errorf("changed: %+v", r.Aircraft)
+	if r := fetch(); r.Profile == nil || r.Profile.EmptyKg != 830 {
+		t.Errorf("changed: %+v", r.Profile)
 	}
 
 	// Its profile renamed: the first is used instead, and logged.

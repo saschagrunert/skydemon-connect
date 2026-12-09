@@ -70,7 +70,8 @@ func otherWindow() (uintptr, uint32) {
 }
 
 // Run shows the tray icon and runs the message loop until the user quits or
-// opts.Quit is closed. It runs once per process.
+// opts.Quit is closed. It runs once per process. A loop that fails once
+// the icon was shown returns ErrStopped, wrapped.
 func Run(opts *Options) error {
 	// The window and its message loop must stay on one OS thread.
 	runtime.LockOSThread()
@@ -99,7 +100,12 @@ func Run(opts *Options) error {
 
 	t.greet()
 
-	return win.MessageLoop()
+	err = win.MessageLoop()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrStopped, err)
+	}
+
+	return nil
 }
 
 // winUI is the tray's ui of Win32 calls, for its window hwnd.

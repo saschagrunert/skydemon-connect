@@ -3065,16 +3065,17 @@
     /**
      * Sets up again for the route parked, see forget, once route, the
      * newest, is it again, nothing set up in this flight and none waits:
-     * whether it does, said in the log and state, see armedLine.
+     * said in the log and state, see armedLine. Only the EFB app calls
+     * it, see its Sender.keepSetup.
      * @param {ServerRoute | null} route
      */
     rearm(route) {
       const p = this.parked;
       if (!p || this.waiting || this.over || !route) {
-        return false;
+        return;
       }
       if (route.id !== p.for.route.id) {
-        return false;
+        return;
       }
       this.parked = null;
       this.waiting = Object.assign({}, p.for, { route });
@@ -3085,7 +3086,6 @@
           ": " +
           this.armed,
       );
-      return true;
     }
 
     /**
@@ -3124,10 +3124,10 @@
       // before says nothing in this one; parked: a route forgotten for a
       // reason that may end, { for, why }, see forget and rearm, null
       // without, as a new flight sends its route anew; armed is why the
-      // route waiting
-      // is set up, see armedLine; powered whether the avionics had power
-      // at the last look, null before, and power what their power
-      // signals said as their key last changed, see powerSummary.
+      // route waiting is set up, see armedLine; powered whether the
+      // avionics had power at the last look, null before, and power what
+      // their power signals said as their key last changed, see
+      // powerSummary.
       this.generation++;
       this.looking = false;
       this.parked = null;
@@ -8316,38 +8316,16 @@
 
     // ---- shared: poll ----
     /**
-     * Asks for the route, again and again, whatever happens: at once
-     * again where pollNow asked meanwhile.
+     * Asks for the route once, see pollOnce, whatever happens, and
+     * returns when to ask again: POLL_MS after it failed, which is logged.
+     * poll asks again and again.
      */
-    async poll() {
-      this.pollTimer = null;
-      this.polling = true;
-      let next = POLL_MS;
+    async pollCaught() {
       try {
-        next = await this.pollOnce();
+        return await this.pollOnce();
       } catch (e) {
         console.error("[SkyDemonConnect] poll: " + errorText(e));
-      }
-      this.polling = false;
-      if (this.pollAgain) {
-        this.pollAgain = false;
-        next = 0;
-      }
-      this.pollTimer = setTimeout(() => this.poll(), next);
-    }
-
-    /**
-     * Asks for the route now, e.g. once the EFB app's import saved one,
-     * rather than at the next poll: right after the request running, if
-     * one runs, as its answer may be from before. Nothing before poll
-     * started.
-     */
-    pollNow() {
-      if (this.polling) {
-        this.pollAgain = true;
-      } else if (this.pollTimer !== null) {
-        clearTimeout(this.pollTimer);
-        this.poll();
+        return POLL_MS;
       }
     }
 
@@ -8398,6 +8376,36 @@
       );
     }
     // ---- end shared: poll ----
+
+    /**
+     * Asks for the route, again and again, whatever happens: at once
+     * again where pollNow asked meanwhile.
+     */
+    async poll() {
+      this.pollTimer = null;
+      this.polling = true;
+      let next = await this.pollCaught();
+      this.polling = false;
+      if (this.pollAgain) {
+        this.pollAgain = false;
+        next = 0;
+      }
+      this.pollTimer = setTimeout(() => this.poll(), next);
+    }
+
+    /**
+     * Asks for the route now, e.g. once the import saved one, rather than
+     * at the next poll: right after the request running, if one runs, as
+     * its answer may be from before. Nothing before poll started.
+     */
+    pollNow() {
+      if (this.polling) {
+        this.pollAgain = true;
+      } else if (this.pollTimer !== null) {
+        clearTimeout(this.pollTimer);
+        this.poll();
+      }
+    }
 
     /** Asks for the route once, in a flight, and returns when to ask again. */
     async pollOnce() {

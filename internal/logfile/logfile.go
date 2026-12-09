@@ -45,14 +45,27 @@ const (
 	// SessionEndLine is logged as Windows ends the session, which may end
 	// the process before ByeLine: a log with it ended as it should too.
 	SessionEndLine = "session: Windows ends the session"
+	// updateLine starts the updater's lines, which say e.g. why an update
+	// wasn't installed: past maxLog too, see capped.
+	updateLine = "update: "
 	// swappedLine starts the last line of the log of a copy of v0.6.1-3
 	// and the builds of main after it, before this one, that installed an
 	// update: it ended without ByeLine.
-	swappedLine = "update: swapped in "
+	swappedLine = updateLine + "swapped in "
 	// flags are the log's line prefix: date and time.
 	flags = log.Ldate | log.Ltime
 	// oldAge is when a per-process log is cleaned up.
 	oldAge = 7 * 24 * time.Hour
+	// maxLog bounds the log a File writes to, e.g. of a run that logs the
+	// same error for days: within maxCrash, so that KeepCrash keeps all
+	// of it, and then a panic's stack too. Past it, truncatedLine is
+	// logged, once, and then only the updater's lines and those that
+	// tell how the run ended, see capped.
+	maxLog        = 32 << 20
+	truncatedLine = "log: this log reached 32 MiB: the next lines are left out, but the " +
+		"updater's and how this run ends"
+	// linePrefix is how flags start a line, for truncatedLine.
+	linePrefix = "2006/01/02 15:04:05 "
 )
 
 // Opened is a log Open opened: File, nil without one, and Busy, why it
@@ -250,15 +263,86 @@ type File struct {
 }
 
 // Attach is the File of f, opened to write to; nil for none, whose logger
-// discards.
+// discards. Its logger writes up to maxLog to it, see capped.
 func Attach(f *os.File) *File {
-	file := &File{l: New(f), f: f, path: ""}
+	file := &File{l: New(nil), f: f, path: ""}
 	if f != nil {
 		file.path = f.Name()
+		file.l.SetOutput(capTo(f))
 		CrashTo(f)
 	}
 
 	return file
+}
+
+// capped writes a log's lines to w until it holds limit bytes, the line
+// that gets it there too, then truncatedLine once, and after it only the updater's lines, e.g. of
+// -finish-update, and those that tell how the run ended, ByeLine and
+// SessionEndLine, which Crashed looks for. A panic's stack goes to the
+// file itself, see CrashTo. Its logger writes each line at once, one at
+// a time.
+type capped struct {
+	w           io.Writer
+	size, limit int64
+	full        bool
+}
+
+// capTo is a capped of f, the log, which may hold lines already: e.g.
+// one appended to, see File.Reopen. One of limit bytes or more holds
+// truncatedLine already, see capped.Write, which isn't logged again.
+func capTo(f *os.File) *capped {
+	c := &capped{w: f, size: 0, limit: maxLog, full: false}
+
+	info, err := f.Stat()
+	if err == nil {
+		c.size = info.Size()
+		c.full = c.size >= c.limit
+	}
+
+	return c
+}
+
+func (c *capped) Write(line []byte) (int, error) {
+	out := line
+
+	switch {
+	case c.full:
+		if !passes(line) {
+			return len(line), nil
+		}
+	case c.size+int64(len(line)) < c.limit:
+	default:
+		// With the line that gets the log to limit, so that a log of limit
+		// bytes or more holds it, see capTo: before one that passes, as
+		// ByeLine ends the log, else after it.
+		c.full = true
+		mark := time.Now().AppendFormat(nil, linePrefix)
+		mark = append(mark, truncatedLine+"\n"...)
+
+		if passes(line) {
+			out = slices.Concat(mark, line)
+		} else {
+			out = slices.Concat(line, mark)
+		}
+	}
+
+	n, err := c.w.Write(out)
+	c.size += int64(n)
+
+	if err != nil {
+		return 0, err
+	}
+
+	return len(line), nil
+}
+
+// passes reports whether line is logged past limit: the updater's, or
+// one that tells how the run ended, ByeLine or SessionEndLine.
+func passes(line []byte) bool {
+	text := strings.TrimRight(string(line), "\r\n")
+
+	return strings.HasPrefix(text[min(len(text), len(linePrefix)):], updateLine) ||
+		strings.HasSuffix(text, " "+ByeLine) || strings.HasSuffix(text, " "+SessionEndLine)
 }
 
 // Logger is the logger to the log.
@@ -293,7 +377,7 @@ func (lf *File) Reopen() {
 	}
 
 	lf.f = f
-	lf.l.SetOutput(f)
+	lf.l.SetOutput(capTo(f))
 	CrashTo(f)
 }
 
@@ -322,8 +406,9 @@ func closeFile(f *os.File) {
 // KeepCrash keeps a copy of the log before in dir, Previous, as
 // Crash, if its run stopped unexpectedly: it has a panic's or a fatal
 // error's stack, or doesn't end with ByeLine. Of a log larger than
-// maxCrash, e.g. of a run that logged the same error for days, its end
-// is told so, and kept. It returns what to tell then, "" else.
+// maxCrash, e.g. of an earlier version's run that logged the same error
+// for days, as this one's stops at maxLog, its end is told so, and kept.
+// It returns what to tell then, "" else.
 func KeepCrash(dir string) string {
 	prev := filepath.Join(dir, Previous)
 

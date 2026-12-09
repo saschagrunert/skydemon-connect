@@ -318,6 +318,54 @@ func TestImportLimits(t *testing.T) {
 	})
 }
 
+// An import the importer refused, as another runs or the app stops,
+// counts for neither the 5 seconds nor the hour, as an aircraft asked for
+// while another is made doesn't: the next is imported at once.
+func TestImportRefusedNotCounted(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		imp := &importer{}
+		s := importServer(t, imp)
+
+		refusals := []struct {
+			err  error
+			want error
+		}{
+			{fmt.Errorf("tray: %w", routeserver.ErrImporting), routeserver.ErrImporting},
+			{routeserver.ErrStopping, routeserver.ErrStopping},
+		}
+
+		for i := range 30 {
+			refused := refusals[i%len(refusals)]
+
+			imp.mu.Lock()
+			imp.err = refused.err
+			imp.mu.Unlock()
+
+			rec := postImport(t, s, http.MethodPost, file())
+			if strings.TrimSpace(rec.Body.String()) != refused.want.Error() {
+				t.Fatalf("%d: %d %s", i, rec.Code, rec.Body)
+			}
+		}
+
+		imp.mu.Lock()
+		imp.err = nil
+		imp.mu.Unlock()
+
+		if rec := postImport(t, s, http.MethodPost, file()); rec.Code != http.StatusOK ||
+			imp.count() != 31 {
+			t.Errorf("then: %d %s, run %d", rec.Code, rec.Body, imp.count())
+		}
+
+		// One imported counts.
+		if rec := postImport(t, s, http.MethodPost, file()); rec.Code !=
+			http.StatusTooManyRequests || imp.count() != 31 {
+			t.Errorf("again: %d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
 // Its answer is proven, as the forms', and comes also when the import
 // takes longer than an answer to /route may, as the answer is held back
 // for its proof.

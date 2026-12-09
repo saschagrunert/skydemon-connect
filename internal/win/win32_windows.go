@@ -2,7 +2,10 @@
 
 package win
 
-import "syscall"
+import (
+	"strings"
+	"syscall"
+)
 
 // Minimal Win32 bindings for the helpers.
 
@@ -25,13 +28,17 @@ const (
 	stillActive = 259
 )
 
-// UTF16Ptr converts s for a Win32 call. Our strings never contain NUL;
-// if one did, the call gets an empty string.
+// UTF16Ptr converts s for a Win32 call. s is cut at its first NUL, which
+// ours never have, as a C caller would read it, rather than made "",
+// which for a registry value would name the default value. A call that
+// must not get less than s, e.g. ShellExecuteEx's file, converts with
+// syscall.UTF16PtrFromString, which fails instead.
 func UTF16Ptr(s string) *uint16 {
-	p, err := syscall.UTF16PtrFromString(s)
-	if err != nil {
-		return &[]uint16{0}[0]
+	if i := strings.IndexByte(s, 0); i >= 0 {
+		s = s[:i]
 	}
+
+	p, _ := syscall.UTF16PtrFromString(s) // no NUL left, so no error
 
 	return p
 }
