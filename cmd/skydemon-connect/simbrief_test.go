@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -187,8 +189,8 @@ func TestSimBriefImportFails(t *testing.T) {
 }
 
 // The plan goes into SkyDemon's routes, for SkyDemon's aircraft of its
-// registration, without a weight and balance, which SkyDemon fills with
-// the aircraft's defaults, and the tray says where.
+// registration, its weight and balance the aircraft's defaults, as
+// SkyDemon loads it for a new route, and the tray says where.
 func TestSimBriefImport(t *testing.T) {
 	t.Parallel()
 
@@ -245,7 +247,12 @@ func TestSimBriefImport(t *testing.T) {
 	}
 
 	if r := plans[0]; len(r.Points) != 3 || r.VFR || r.Aircraft.Type != "DA40" ||
-		r.AircraftFile == "" || r.CruiseProfile != "65 %" || len(r.Loads) != 0 {
+		r.AircraftFile == "" || r.CruiseProfile != "65 %" || !slices.Equal(r.Loads, []route.Load{
+		{Name: "Main Fuel Tank", Fuel: true, Amount: 74},
+		{Name: "Pilot", Amount: 80},
+		{Name: "Front Passenger"},
+		{Name: "Baggage", Amount: 5},
+	}) {
 		t.Errorf("route %+v", r)
 	}
 
@@ -549,6 +556,74 @@ func TestSimBriefImportForEFB(t *testing.T) {
 	if err == nil || err.Error() !=
 		"No SimBrief user set up: type it in Settings… in the tray menu." {
 		t.Errorf("no user: %v", err)
+	}
+}
+
+// An import, the EFB app's or the tray's, of the plan SimBrief.flightplan
+// holds already, which the pilot changed since, e.g. saved in SkyDemon
+// with another level, keeps the pilot's file and says so; a newer plan
+// replaces it, as ever.
+func TestSimBriefImportKeepsEdited(t *testing.T) {
+	t.Parallel()
+
+	plan := testSimBriefPlan()
+	plan.ID, plan.Generated = "196259292", time.Now().Add(-time.Hour)
+
+	s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		p := *plan
+
+		return &p, nil
+	})
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = s.forEFB(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(routes, simbrief.FileName)
+	edited := []byte(`<DivelementsFlightPlanner><PrimaryRoute Level="11000" />` +
+		`</DivelementsFlightPlanner>`)
+
+	err = os.WriteFile(path, edited, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "SimBrief's plan EDDK–EDLN is already imported as SimBrief.flightplan, and you " +
+		"changed it in SkyDemon since: yours is kept. A newer plan from SimBrief replaces it."
+
+	text, err := s.forEFB(t.Context())
+	if err != nil || text != want {
+		t.Errorf("EFB: %q, %v", text, err)
+	}
+
+	text, isErr := s.now(t.Context())
+	if isErr || text != want {
+		t.Errorf("tray: %q, %v", text, isErr)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(b, edited) ||
+		strings.Count(out.String(), "simbrief: plan 196259292 EDDK–EDLN not saved again: "+
+			"SimBrief.flightplan holds it, changed since it was written") != 2 {
+		t.Fatalf("kept: %q, %v\n%s", b, err, out)
+	}
+
+	plan.Generated = time.Now()
+
+	text, err = s.forEFB(t.Context())
+	if err != nil || !strings.HasPrefix(text, "Saved SimBrief's plan EDDK–EDLN") {
+		t.Errorf("newer: %q, %v", text, err)
+	}
+
+	b, err = os.ReadFile(path)
+	if err != nil || bytes.Equal(b, edited) {
+		t.Errorf("newer, kept: %q, %v", b, err)
 	}
 }
 
@@ -1012,8 +1087,11 @@ func TestSimBriefImportAlternate(t *testing.T) {
 	plans, _, err = flightplan.ParseRoutes(f, os.DirFS(aircraft))
 	_ = f.Close()
 
-	if err != nil || len(plans) != 2 || len(plans[0].Loads) != 0 ||
-		len(plans[1].Loads) != 0 || plans[0].CruiseProfile != "Cruise" ||
+	defaults := []route.Load{
+		{Name: "Main Fuel Tank", Fuel: true, Amount: 74}, {Name: "Pilot", Amount: 80},
+	}
+	if err != nil || len(plans) != 2 || !slices.Equal(plans[0].Loads, defaults) ||
+		!slices.Equal(plans[1].Loads, defaults) || plans[0].CruiseProfile != "Cruise" ||
 		plans[1].CruiseProfile != "Cruise" {
 		t.Errorf("with the aircraft: %+v, %v", plans, err)
 	}

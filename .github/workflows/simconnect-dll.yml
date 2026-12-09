@@ -55,7 +55,8 @@ jobs:
             exit 1
           fi
           printf '%s  %s\n' "$ZIP_SHA256" "${zips[0]}" | sha256sum --check --strict
-          unzip -q "${zips[0]}" SimConnect.dll -d dll
+          mkdir dll
+          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "${zips[0]}" -C dll SimConnect.dll
       # For the log only, checking nothing: the DLL's signature and
       # signer, as Smart App Control judges the DLL as well as the exe.
       - shell: pwsh

@@ -31,6 +31,7 @@ func (t *tray) showMenu() {
 	}
 
 	state.noImport = t.opts.Import == nil
+	state.noLook = t.opts.CheckSimBrief == nil
 
 	if t.opts.MSFSPlan == nil {
 		state.noMSFSPlan = routesOffText
@@ -73,6 +74,8 @@ func (t *tray) command(cmd int) {
 		t.planInSimBrief()
 	case idImport:
 		t.importFromSimBrief()
+	case idLook:
+		t.checkSimBrief()
 	case idMSFSPlan:
 		t.saveForMSFS()
 	case idQuit:
@@ -172,6 +175,14 @@ func (t *tray) planInSimBrief() {
 func (t *tray) importFromSimBrief() {
 	if t.opts.Import != nil {
 		t.opts.Import(t.report)
+	}
+}
+
+// checkSimBrief looks for a new SimBrief plan at once, in the
+// background, which tells what it found in a balloon.
+func (t *tray) checkSimBrief() {
+	if t.opts.CheckSimBrief != nil {
+		t.opts.CheckSimBrief()
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,8 +54,11 @@ type recorded struct {
 	SHA256    string   `json:"sha256"`
 	Alternate []string `json:"alternate,omitempty"`
 	// Name is the route's name, of its plan's airports, see RouteName,
-	// "" for none, as of a file earlier versions wrote.
+	// "" for none, as of a file earlier versions wrote; Plan is the plan
+	// written, see planKey, "" for none, as of a file earlier versions
+	// wrote.
 	Name string `json:"name,omitempty"`
+	Plan string `json:"plan,omitempty"`
 }
 
 // readRecord is the record at path; empty without one, also for one that
@@ -130,14 +134,65 @@ func (r record) also(path string, data []byte, alternate []string) record {
 	return record{Files: files[max(len(files)-maxRecorded, 0):]}
 }
 
-// named is r with its newest file of the route's name, see RouteName.
-func (r record) named(name string) record {
+// named is r with its newest file of the route's name, see RouteName,
+// and of the plan, see planKey.
+func (r record) named(name, plan string) record {
 	files := slices.Clone(r.Files)
 	if len(files) > 0 {
-		files[len(files)-1].Name = name
+		files[len(files)-1].Name, files[len(files)-1].Plan = name, plan
 	}
 
 	return record{Files: files}
+}
+
+// planKey is what tells p from other plans in the record: SimBrief's ID
+// of it and when SimBrief made it, "" without either.
+func planKey(p *Plan) string {
+	if p.ID == "" || p.Generated.IsZero() {
+		return ""
+	}
+
+	return p.ID + "@" + strconv.FormatInt(p.Generated.Unix(), 10)
+}
+
+// Edited reports whether FileName in SkyDemon's routes folder dir holds
+// p, as the record at recordPath has the plan written there last, but
+// changed since, e.g. saved in SkyDemon with another level: importing p
+// again would undo the pilot's changes. Changed is as the record's entry
+// of the file doesn't have it. A record of a write that may have failed,
+// e.g. on a file held busy, with the entry of the file before still
+// beside p's, see save, isn't: the file may still hold the plan before,
+// changed by the pilot or not, and p was never written. A file the record
+// doesn't have, or of another plan, or without a plan noted, as of an
+// earlier version, isn't either; nor is one that can't be read, nor the
+// file gone.
+func Edited(dir, recordPath string, p *Plan) bool {
+	key := planKey(p)
+	if key == "" {
+		return false
+	}
+
+	path := filepath.Join(dir, FileName)
+	r := readRecord(recordPath)
+
+	var entries []recorded
+
+	for _, entry := range r.Files {
+		if samePath(entry.Path, path) {
+			entries = append(entries, entry)
+		}
+	}
+
+	if len(entries) != 1 || entries[0].Plan != key {
+		return false
+	}
+
+	b, err := fileio.ReadFileAtMost(path, maxOwnFile)
+	if err != nil {
+		return false
+	}
+
+	return entries[0].SHA256 != sum(b)
 }
 
 // RouteName is the name of the routes of the file at path, as the record

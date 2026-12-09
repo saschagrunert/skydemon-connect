@@ -6,11 +6,11 @@ import (
 	"io/fs"
 	"log"
 	"path/filepath"
+	"slices"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
-	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 const (
@@ -24,16 +24,17 @@ const (
 // FlightPlan is p as SkyDemon's .flightplan, for aircraft a, nil for
 // none, from p's first point at its cruise altitude, a flight level or
 // not, each leg at it too, an IFR plan as SkyDemon's IFR+VFR, with p's
-// cruise profile, if any, see PickCruise, and its departure time. No
-// weight and balance nor planned fuel is written: SkyDemon loads the
-// aircraft with its defaults, as for a route planned in it. p's
-// alternate, if any, is a second route after it, from the destination,
-// as SkyDemon saves a plan of several flights, at its own cruise
-// altitude, with its own cruise profile, without a time; the route
-// server hands out the first at the departure. See
-// flightplan.FormatRoutes for what of it is CONFIRMED to open in
-// SkyDemon.
-func FlightPlan(p *Plan, a *route.Aircraft) []byte {
+// cruise profile, if any, see PickCruise, and its departure time. Its
+// weight and balance and planned fuel are a's defaults, see
+// flightplan.Aircraft.Defaults, as SkyDemon loads the aircraft for a
+// route planned in it, not SimBrief's fuel and payload; without a, none
+// is written. p's alternate, if any, is a second route after it, from
+// the destination, as SkyDemon saves a plan of several flights, at its
+// own cruise altitude, with its own cruise profile and the same
+// defaults, without a time; the route server hands out the first at the
+// departure. See flightplan.FormatRoutes for what of it is CONFIRMED to
+// open in SkyDemon.
+func FlightPlan(p *Plan, a *flightplan.Aircraft) []byte {
 	main := routeOf(p.Points, p.LevelFt, p.FlightLevel, p.VFR, a, p.Cruise.Profile)
 	main.Departure = p.Departure
 
@@ -49,12 +50,12 @@ func FlightPlan(p *Plan, a *route.Aircraft) []byte {
 
 // routeOf is a route of points, from the first at levelFt, a flight
 // level or not, each leg at it too, VFR or not, for aircraft a, nil for
-// none, at its cruise profile, "" for none.
+// none, loaded by its defaults, at its cruise profile, "" for none.
 func routeOf(
 	points []Point,
 	levelFt int,
 	atFlightLevel, vfr bool,
-	a *route.Aircraft,
+	a *flightplan.Aircraft,
 	cruise string,
 ) flightplan.Route {
 	r := flightplan.Route{
@@ -67,7 +68,7 @@ func routeOf(
 	}
 
 	if a != nil {
-		r.Aircraft = *a
+		r.Aircraft, r.Loads = a.Aircraft, slices.Clone(a.Defaults)
 	}
 
 	for i, pt := range points {
@@ -94,13 +95,14 @@ func routeOf(
 // NewestRoute and NewestCruise tell it from the pilot's routes; that
 // failing is ErrNotRecorded: the file is saved. A record there that
 // can't be read is logged to l, see save.
-func Save(dir string, p *Plan, a *route.Aircraft, recordPath string, l *log.Logger) error {
+func Save(dir string, p *Plan, a *flightplan.Aircraft, recordPath string, l *log.Logger) error {
 	var alternate []string
 	if p.Alternate != nil {
 		alternate = alternatePositions(p.Alternate)
 	}
 
-	return save(dir, FlightPlan(p, a), alternate, routeName(p), recordPath, l, record.write)
+	return save(dir, FlightPlan(p, a), alternate, routeName(p), planKey(p), recordPath, l,
+		record.write)
 }
 
 // namePrefix starts a route's name, see routeName.
@@ -126,14 +128,17 @@ func alternatePositions(a *Alternate) []string {
 }
 
 // save is Save of the file's data, of the plan's alternate's positions,
-// nil for none, and its route's name, see routeName, and so on, with
+// nil for none, its route's name, see routeName, the plan, see planKey,
+// and so on, with
 // write writing the record: a test's, to fail it.
 //
 // The record has the file before it is at its path: the route server,
 // which may read it at once, then finds its alternate, see Withheld. The
 // entry of the file there before stays until the file is replaced, see
 // record.also: should the write fail, e.g. on a file held busy, that file
-// is still the import's, and its alternate withheld. Should only the
+// is still the import's, and its alternate withheld; the record before is
+// then written back, so that the plan not written isn't taken as the
+// file's, see Edited. Should only the
 // record written once saved fail, the one written before, of the same
 // file, does: it is recorded.
 //
@@ -144,7 +149,7 @@ func save(
 	dir string,
 	data []byte,
 	alternate []string,
-	name, recordPath string,
+	name, plan, recordPath string,
 	l *log.Logger,
 	write func(r record, path string) error,
 ) error {
@@ -156,10 +161,17 @@ func save(
 
 	path := filepath.Join(dir, FileName)
 	early := recordPath != "" &&
-		write(rec.also(path, data, alternate).named(name), recordPath) == nil
+		write(rec.also(path, data, alternate).named(name, plan), recordPath) == nil
 
 	err = fileio.Write(path, data)
 	if err != nil {
+		if early {
+			// The file there is still the one before: so is the record,
+			// see Edited. Should this fail too, the entry before still
+			// stays beside it.
+			_ = write(rec, recordPath)
+		}
+
 		return fmt.Errorf("save %s: %w", FileName, err)
 	}
 
@@ -167,7 +179,7 @@ func save(
 		return nil
 	}
 
-	err = write(rec.add(path, data, alternate).named(name), recordPath)
+	err = write(rec.add(path, data, alternate).named(name, plan), recordPath)
 	if err != nil && !early {
 		return fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}

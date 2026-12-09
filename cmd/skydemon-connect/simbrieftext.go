@@ -32,6 +32,10 @@ const (
 	unrecordedText = " SkyDemonConnect couldn't note the file as its own, so the " +
 		"alternate's route is handed out as any route of several, after landing at the " +
 		"destination."
+	// keptText is of the plan, see simbrief.Plan.Name, and the file's
+	// name, which the pilot changed since, see simbriefImport.keep.
+	keptText = "SimBrief's plan %s is already imported as %s, and you changed it in " +
+		"SkyDemon since: yours is kept. A newer plan from SimBrief replaces it."
 	// servedText follows savedText while SkyDemon routes are on.
 	servedText = " It is now the route the avionics and the EFB app get."
 )

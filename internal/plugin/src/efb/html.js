@@ -66,11 +66,20 @@
    * status line, its parts and what the aircraft didn't take, failed,
    * as SetupTold has them, all of them, not shortened as for the MFD:
    * e.g. "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM ATIS/DEL, fuel
-   * and payload".
+   * and payload"; with again, of a set again, see CockpitSetup.again,
+   * e.g. "Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110".
    * @param {[string, string][]} parts
    * @param {string[]} failed
+   * @param {string} at
+   * @param {boolean} [again]
    */
-  function setupText(parts, failed, at) {
+  function setupText(parts, failed, at, again) {
+    if (again) {
+      return setupText(parts, failed, at + " (changed in SkyDemon)").replace(
+        /^Cockpit set(?:-up)?/,
+        "Cockpit set again",
+      );
+    }
     const load = (name) =>
       name === "FUEL/PAYLOAD" || name === "LOAD" ? "fuel and payload" : name;
     const shown = parts.map(([name, value]) =>
@@ -104,6 +113,15 @@
       text.replace(/\b(?:FUEL\/PAYLOAD|LOAD)\b/g, "fuel and payload");
     const set = "Cockpit set: ";
     const notTaken = "Cockpit set-up not taken: ";
+    const again = "Cockpit set again";
+    if (summary.startsWith(again)) {
+      return pluginSetupText(
+        summary
+          .replace(/^Cockpit set again; (?=not taken: )/, "Cockpit set-up ")
+          .replace(again, "Cockpit set"),
+        at + " (changed in SkyDemon)",
+      ).replace(/^Cockpit set(?:-up)?/, again);
+    }
     if (summary.startsWith(set)) {
       return "Cockpit set " + at + ": " + load(summary.slice(set.length));
     }

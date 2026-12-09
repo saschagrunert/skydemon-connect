@@ -65,7 +65,7 @@ func TestFlightPlanText(t *testing.T) {
 	}
 
 	// The aircraft's reference comes first, as SkyDemon writes it.
-	got = string(FlightPlan(testPlan(t), &route.Aircraft{
+	got = string(FlightPlan(testPlan(t), &flightplan.Aircraft{
 		Name: "Diamond DA40D", Registration: "D-EXXX", Type: "DA40",
 	}))
 	want = strings.Replace(want, "<DivelementsFlightPlanner>\n", "<DivelementsFlightPlanner>\n"+
@@ -91,8 +91,9 @@ func TestFlightPlanText(t *testing.T) {
 // An alternate is the file's second route, after the plan's, from the
 // destination at its own level, sharing the aircraft, without a time;
 // the plan's stays the first, which the route server hands out at the
-// departure, with SimBrief's off-block time as its time. Neither has a weight
-// and balance: SkyDemon loads the aircraft's defaults.
+// departure, with SimBrief's off-block time as its time. Of an aircraft
+// without loading points, neither has a weight and balance, see
+// TestFlightPlanDefaults.
 func TestFlightPlanAlternate(t *testing.T) {
 	t.Parallel()
 
@@ -101,7 +102,7 @@ func TestFlightPlanAlternate(t *testing.T) {
 		t.Fatalf("%+v, %v", p, err)
 	}
 
-	b := FlightPlan(p, &route.Aircraft{Name: "Bonanza", Registration: "N123AB"})
+	b := FlightPlan(p, &flightplan.Aircraft{Name: "Bonanza", Registration: "N123AB"})
 
 	text := string(b)
 	if strings.Count(text, "<AircraftReference ") != 1 ||
@@ -341,7 +342,7 @@ func TestSaveRecordedFirst(t *testing.T) {
 		return r.write(recordAt)
 	}
 
-	err = save(dir, data, nil, "SimBrief EDDK-EDLN", recordPath, testutil.Log(t), write)
+	err = save(dir, data, nil, "SimBrief EDDK-EDLN", "", recordPath, testutil.Log(t), write)
 	if err != nil || len(writes) != 2 {
 		t.Fatalf("%v, %d writes", err, len(writes))
 	}
@@ -441,5 +442,33 @@ func TestSaveNotRecorded(t *testing.T) {
 	_, err = os.Stat(filepath.Join(dir, FileName))
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+// The route and its alternate are loaded by the aircraft's defaults, as
+// SkyDemon loads it for a new route, its first tank's as the planned
+// fuel.
+func TestFlightPlanDefaults(t *testing.T) {
+	t.Parallel()
+
+	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	if err != nil || p.Alternate == nil {
+		t.Fatalf("%+v, %v", p, err)
+	}
+
+	b := FlightPlan(p, &flightplan.Aircraft{
+		Name: "Bonanza", Registration: "N123AB", Defaults: []route.Load{
+			{Name: "Pilot", Amount: 80},
+			{Name: "Mains", Fuel: true, Amount: 150},
+			{Name: "Tips", Fuel: true, Amount: 40},
+		},
+	})
+
+	routes, _, err := flightplan.ParseRoutes(bytes.NewReader(b), fstest.MapFS{})
+	if err != nil || len(routes) != 2 || len(routes[0].Loads) != 3 ||
+		len(routes[1].Loads) != 3 ||
+		strings.Count(string(b), `Rules="Mixed" PlannedFuel="150.000000">`) != 2 ||
+		strings.Count(string(b), `<LoadingPoint Name="Tips" Weight="40.00" />`) != 2 {
+		t.Errorf("defaults: %+v, %v\n%s", routes, err, b)
 	}
 }

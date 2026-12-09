@@ -867,6 +867,21 @@ func (s *Server) fromPlugin(
 	return avionics, failedID, setTold
 }
 
+// setAgainHead starts the first line of what a route plugin's cockpit
+// set-up did once it set again what the route, saved again in SkyDemon,
+// changed: see the plugin's CockpitSetup.again.
+const setAgainHead = "Cockpit set again"
+
+// setAgain reports whether done, what a route plugin's cockpit set-up
+// did, is a set again, not before, what it did before, read again: its
+// first line, the MFD's, starts with setAgainHead and differs.
+func setAgain(done, before string) bool {
+	head, _, _ := strings.Cut(done, "\n")
+	was, _, _ := strings.Cut(before, "\n")
+
+	return strings.HasPrefix(head, setAgainHead) && head != was
+}
+
 // logOtherPlugin logs that MSFS runs the plugin of ID id, another than
 // the one installed, and what loads that one: see pluginHeader.
 func (s *Server) logOtherPlugin(id string) {
@@ -890,7 +905,7 @@ func (s *Server) logOtherPlugin(id string) {
 // set.state, e.g. that it waits for the avionics' power, each logged as
 // it changes, see logOnce.changed: what it did changed without a request
 // without it between, as its set-up read its values again, as checked
-// again. Call it with s.mu held.
+// again, or as set again, see setAgain. Call it with s.mu held.
 func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now time.Time) {
 	if failed != "" && failed != s.failed {
 		s.log.Printf("route: %s failed to load the route; the EFB app may send it", client)
@@ -899,9 +914,14 @@ func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now 
 	before := s.once.lastOf(&s.once.pluginDone)
 
 	logIt, until := s.once.changed(&s.once.pluginDone, set.done, now)
-	if logIt && before != "" {
+
+	switch {
+	case logIt && setAgain(set.done, before):
+		s.log.Printf("route: %s set the cockpit again, as the route changed in SkyDemon: %s",
+			client, oneLine(set.done))
+	case logIt && before != "":
 		s.log.Printf("route: %s's cockpit set-up, checked again: %s", client, oneLine(set.done))
-	} else if logIt {
+	case logIt:
 		s.log.Printf("route: %s set up the cockpit; the EFB app shows what it did: %s",
 			client, oneLine(set.done))
 	}

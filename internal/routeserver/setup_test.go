@@ -356,6 +356,22 @@ func TestSetupDoneForEFB(t *testing.T) {
 		t.Errorf("checked again, not logged:\n%s", out)
 	}
 
+	// The route saved again, the set-up set again what it changed: logged
+	// as such, its own read again as checked again.
+	setAgain := "Cockpit set again: ALT 6500\nAutopilot altitude 6,500 ft: the route's first " +
+		"leg, changed in SkyDemon"
+	get(t, s, routeserver.Addr,
+		avionics+"&"+routeserver.SetupDoneParam+"="+url.QueryEscape(setAgain), coui)
+	get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"="+
+		url.QueryEscape(setAgain+" (set again after the aircraft put back 4,500 ft)"), coui)
+
+	if !strings.Contains(out.String(), "route: the G3000 set the cockpit again, as the route "+
+		"changed in SkyDemon: Cockpit set again: ALT 6500 | ") ||
+		strings.Count(out.String(), "set the cockpit again") != 1 ||
+		strings.Count(out.String(), "checked again") != 2 {
+		t.Errorf("set again:\n%s", out)
+	}
+
 	get(t, s, routeserver.Addr, avionics, coui)
 
 	// A new set-up after a request without one is one again.

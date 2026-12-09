@@ -392,8 +392,15 @@
       if (avionics && answer.setupDone) {
         // A change without an answer without it between is the same
         // set-up, its values read again, see CockpitSetup.recheck: at
-        // the time it was first seen.
-        if (!this.setupDone) {
+        // the time it was first seen; but a set again, of a route saved
+        // again, see CockpitSetup.again, at its own, as its line, the
+        // MFD's, first comes or changes.
+        const head = answer.setupDone.split("\n")[0];
+        if (
+          !this.setupDone ||
+          (head.startsWith("Cockpit set again") &&
+            head !== this.setupDone.split("\n")[0])
+        ) {
           this.setupDoneAt = zuluNow();
         }
         this.setupDone = answer.setupDone;

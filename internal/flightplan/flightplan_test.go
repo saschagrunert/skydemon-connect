@@ -1081,7 +1081,8 @@ func plainAircraft(all []flightplan.Aircraft) []route.Aircraft {
 
 // The aircraft of SkyDemon's folder are listed by their files, other
 // files left out, with the files that couldn't be read, each with its
-// cruise profiles in its order, by level.
+// cruise profiles in its order, by level, and its loading points' defaults
+// in their order, none below 0.
 func TestAircraftIn(t *testing.T) {
 	t.Parallel()
 
@@ -1096,6 +1097,18 @@ func TestAircraftIn(t *testing.T) {
 		!c[1].TrueAirspeed || len(c[1].Entries) != 17 ||
 		c[1].Entries[0] != (route.CruiseEntry{LevelFt: 1000, Kt: 111, Burn: 16.7}) {
 		t.Errorf("cruise: %+v", c)
+	}
+
+	if d := all[0].Defaults; !slices.Equal(d, []route.Load{
+		{Name: "Main Fuel Tank", Fuel: true, Amount: 74},
+		{Name: "Pilot", Amount: 80},
+		{Name: "Front Passenger"},
+		{Name: "Row 1 Left"},
+		{Name: "Row 1 Right"},
+		{Name: "Baggage", Amount: 5},
+		{Name: "Auxiliary Fuel Tank", Fuel: true, Amount: 74},
+	}) {
+		t.Errorf("defaults: %+v", d)
 	}
 
 	all, err = flightplan.AircraftIn(fstest.MapFS{
@@ -1120,6 +1133,12 @@ func TestAircraftIn(t *testing.T) {
 			{LevelFt: 2000, Kt: 100}, {LevelFt: 6000, Kt: 110},
 		}) {
 		t.Errorf("cruise: %+v", c)
+	}
+
+	if d := all[0].Defaults; !slices.Equal(d, []route.Load{
+		{Name: "T", Fuel: true}, {Name: "P"},
+	}) {
+		t.Errorf("defaults: %+v", d)
 	}
 
 	got, err := flightplan.AircraftIn(fstest.MapFS{

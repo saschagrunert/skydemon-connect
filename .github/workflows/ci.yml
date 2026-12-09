@@ -379,10 +379,10 @@ jobs:
           retention-days: 7
 
   # The Makefile's Windows-host path (.exe tools, the zipped golangci-lint,
-  # unzip), in Git Bash as a contributor on Windows would run it. Not make
-  # lint, which would only repeat the lint job's GOOS=windows run, the
-  # slowest step here: make golangci-lint downloads, checks and unpacks
-  # it, and runs its formatters' check, which fails on CRLF, as
+  # Windows' own tar), in Git Bash as a contributor on Windows would run
+  # it. Not make lint, which would only repeat the lint job's GOOS=windows
+  # run, the slowest step here: make golangci-lint downloads, checks and
+  # unpacks it, and runs its formatters' check, which fails on CRLF, as
   # .gitattributes keeps it out of this checkout.
   make-windows:
     if: github.event_name != 'schedule'
@@ -396,7 +396,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # The image's make, and Git Bash's unzip.
+      # The image's make, and Windows' own tar, see the Makefile's unpack.
       - run: make golangci-lint build
       # The exe just built, started as run-exe.yml starts a release's: it
       # flies the demo in a console, then in the tray, and sends XGPS, see

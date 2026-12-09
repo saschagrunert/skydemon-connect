@@ -47,6 +47,9 @@ type flightTracker struct {
 	have      bool
 	newFlight bool
 	paused    bool
+	// placed is whether the sim has placed the aircraft in the flight,
+	// see position.Flight.Placed.
+	placed bool
 	// live is true while the sim is connected and in a flight.
 	live bool
 }
@@ -66,10 +69,11 @@ func (ft *flightTracker) update(s position.Sample, now time.Time) {
 	}
 
 	if ft.newFlight {
-		ft.newFlight, ft.airborneAt = false, time.Time{}
+		ft.newFlight, ft.airborneAt, ft.placed = false, time.Time{}, false
 	}
 
 	ft.endPauseLocked(s, now)
+	ft.notePlacedLocked(s)
 
 	if !s.OnGround && s.GSKnots >= position.TaxiKnots {
 		ft.airborneAt = now
@@ -86,6 +90,17 @@ func (ft *flightTracker) update(s position.Sample, now time.Time) {
 	}
 
 	ft.sample, ft.have = s, true
+}
+
+// notePlacedLocked notes the aircraft placed, with mu held, as s, the
+// newest position, stands on the ground, or flies, off the ground at
+// TaxiKnots or more, moving from the position before: see
+// position.Flight.Placed.
+func (ft *flightTracker) notePlacedLocked(s position.Sample) {
+	moved := ft.have && (s.Lat != ft.sample.Lat || s.Lon != ft.sample.Lon)
+	if s.OnGround || moved && s.GSKnots >= position.TaxiKnots {
+		ft.placed = true
+	}
 }
 
 // endPauseLocked ends the pause, with mu held, as s, come at now, moved:
@@ -192,5 +207,6 @@ func (ft *flightTracker) flight() (position.Flight, bool) {
 
 	return position.Flight{
 		Sample: ft.sample, AirborneAt: ft.airborneAt, Stopped: stopped, Live: live,
+		Placed: ft.placed,
 	}, !ft.newFlight
 }

@@ -3,6 +3,8 @@ package flightplan_test
 import (
 	"bytes"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -289,22 +291,57 @@ func TestFormatRules(t *testing.T) {
 	}
 }
 
-// A route's loads are never written, nor its planned fuel: SkyDemon then
-// loads its aircraft as for a route planned in it, see FormatRoutes.
-func TestFormatNoLoads(t *testing.T) {
+// A route's loads are its weight and balance, in their order, after the
+// legs, to two decimals, and its planned fuel the first tank's, to six,
+// as SkyDemon writes them: the aircraft's defaults as in a route SkyDemon
+// saved of them. Without loads, neither is written, and SkyDemon loads
+// the aircraft as for a route planned in it; it reads them back.
+func TestFormatLoads(t *testing.T) {
 	t.Parallel()
 
 	plan := testRoute()
 	plan.Aircraft = route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX"}
 	plan.AircraftReferred = true
-	plan.Loads = []route.Load{
-		{Name: "Pilot", Amount: 80}, {Name: "Main Fuel Tank", Fuel: true, Amount: 74.256},
-	}
 
 	b := string(flightplan.FormatRoutes(&plan))
 	if strings.Contains(b, "PlannedFuel") || strings.Contains(b, "WeightBalance") ||
 		!strings.Contains(b, `Rules="Mixed">`) {
-		t.Errorf("loads written:\n%s", b)
+		t.Errorf("without loads:\n%s", b)
+	}
+
+	all, err := flightplan.AircraftIn(os.DirFS("testdata"))
+	if err != nil || len(all) != 1 {
+		t.Fatal(all, err)
+	}
+
+	plan.Loads = all[0].Defaults
+	plan.Loads[0].Amount = 74.25
+	b = string(flightplan.FormatRoutes(&plan))
+
+	saved, err := os.ReadFile(filepath.Join("testdata", "Bonn-Hangelar round.flightplan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := strings.ReplaceAll(string(saved), "\r\n", "\n")
+	start, end := strings.Index(
+		text,
+		"    <WeightBalance>",
+	), strings.Index(
+		text,
+		"</WeightBalance>",
+	)
+	want := strings.Replace(text[start:end], `"Main Fuel Tank" Weight="74.00"`,
+		`"Main Fuel Tank" Weight="74.25"`, 1)
+
+	if !strings.Contains(b, `Rules="Mixed" PlannedFuel="74.250000">`) ||
+		!strings.Contains(b, want+"</WeightBalance>\n    <ReferencedAirfields />") {
+		t.Errorf("loads:\n%s\nwant\n%s", b, want)
+	}
+
+	r, err := parsePlanWith(strings.NewReader(b), os.DirFS("testdata"))
+	if err != nil || !slices.Equal(r.Loads, plan.Loads) {
+		t.Errorf("read back: %+v, %v", r.Loads, err)
 	}
 }
 

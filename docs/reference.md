@@ -52,6 +52,7 @@ GTN: SKYDEMON + 3 user waypoints ready
 File on VATSIM…
 Plan in SimBrief…
 Import latest SimBrief plan
+Check SimBrief now
 Save route for MSFS
 ─────────────────────────────
 Settings…
@@ -96,7 +97,8 @@ tray menu to update the plugin.
 
 [**File on VATSIM…**](flight-plans.md#filing-on-vatsim),
 [**Plan in SimBrief…**](simbrief.md#planning-in-simbrief),
-[**Import latest SimBrief plan**](simbrief.md#importing-from-simbrief) and
+[**Import latest SimBrief plan**](simbrief.md#importing-from-simbrief),
+[**Check SimBrief now**](simbrief.md#new-plans-by-themselves) and
 [**Save route for MSFS**](flight-plans.md#flight-plans-for-msfs) are about
 routes; [**Settings…**](#settings) opens the settings window, which also
 holds [**Start with MSFS**](#start-with-msfs),
@@ -121,6 +123,14 @@ they couldn't, e.g. without a SimBrief user set up in **Settings…**; **Save ro
 the plan saved. When the EFB app's
 [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) saved an
 aircraft, a balloon says so: click it to show the file in Explorer.
+**Check SimBrief now** looks for a new plan of yours at once, as
+SkyDemonConnect does by itself every minute, and imports it by the same
+rules; a balloon says what it found, e.g.
+`No new SimBrief plan: your latest, EDDK–EDLN, made 3 hours ago, was looked at before.`,
+or that it waits for the end of the flight, and a plan imported has its
+usual balloon. With **Import new SimBrief plans** off in **Settings…**,
+it imports your latest plan as **Import latest SimBrief plan** does,
+told in a balloon.
 
 Windows holds balloons back while a game runs full screen or Do not
 disturb is on, which Windows 11 may turn on by itself while MSFS runs:

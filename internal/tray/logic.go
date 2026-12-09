@@ -20,6 +20,7 @@ const (
 	idImport   = 104
 	idMSFSPlan = 105
 	idCheck    = 106
+	idLook     = 107
 	idQuit     = 999
 )
 
@@ -196,6 +197,10 @@ const (
 	// routes, also with -no-route: it only needs the routes folder. It
 	// tells what happened only after the click: the menu doesn't fetch.
 	importText = "Import latest SimBrief plan"
+	// lookText looks for a new SimBrief plan at once, as SkyDemonConnect
+	// does by itself every minute, or imports the latest while that is
+	// off; a balloon tells what it found.
+	lookText = "Check SimBrief now"
 	// msfsPlanText saves the newest route as a flight plan for MSFS's
 	// World Map; greyed out as vatsimText, and it tells what happened only
 	// after the click, as importText.
@@ -218,8 +223,8 @@ type menuState struct {
 	// noSimBrief why Plan in SimBrief can't.
 	noVATSIM, noSimBrief string
 	// noImport: Import latest SimBrief plan can't work, without the
-	// app's import.
-	noImport bool
+	// app's import; noLook: Check SimBrief now can't either.
+	noImport, noLook bool
 	// noMSFSPlan is why Save route for MSFS can't work, "" when it can.
 	noMSFSPlan string
 	// settings: there is a settings window. check: there is Check for
@@ -264,6 +269,11 @@ func menu(s *menuState) []menuItem {
 		importPlan = menuItem{text: importText}
 	}
 
+	look := menuItem{text: lookText, id: idLook}
+	if s.noLook {
+		look = menuItem{text: lookText}
+	}
+
 	msfsPlan := menuItem{text: msfsPlanText, id: idMSFSPlan}
 	if s.noMSFSPlan != "" {
 		msfsPlan = menuItem{text: noMSFSPlanStart + s.noMSFSPlan + ")"}
@@ -274,6 +284,7 @@ func menu(s *menuState) []menuItem {
 		file,
 		plan,
 		importPlan,
+		look,
 		msfsPlan,
 		menuItem{separator: true},
 	)

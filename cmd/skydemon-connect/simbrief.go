@@ -34,6 +34,20 @@ const (
 	importWait = routeserver.ImportWait
 )
 
+// userErrText is what an import, or Check SimBrief now, tells of err,
+// simbriefUser's error.
+func userErrText(err error) string {
+	switch {
+	case errors.Is(err, errNoUserFile):
+		return "No SimBrief user set up: type it in Settings… in the tray menu."
+	case errors.Is(err, errNoAppDir):
+		return "No SimBrief user can be set up: Windows gives SkyDemonConnect no folder " +
+			"for its settings (%LOCALAPPDATA%)."
+	}
+
+	return "Couldn't read your SimBrief user: " + win.FullStop(err)
+}
+
 // errNoUserFile: simbriefUserFile isn't there, or is empty.
 var errNoUserFile = errors.New("no SimBrief user set up")
 
@@ -157,11 +171,13 @@ type simbriefImport struct {
 	auto      *route.Imported
 	autoAt    time.Time
 	autoCount int64
-	// waiting is the plan that waits for the end of the flight, nil for
-	// none, see lookAt; noRoutes the one last not imported without the
-	// Routes folder, logged once.
-	waiting  *seenPlan
-	noRoutes *seenPlan
+	// waiting is the plan that waits for the flight, nil for none, see
+	// importNew; noRoutes the one last not imported without the Routes
+	// folder, logged once; aheadLogged the one last logged as made ahead
+	// of the PC's clock, see madeAt.
+	waiting     *waitingPlan
+	noRoutes    *seenPlan
+	aheadLogged string
 	// connectedAt is when the sim connected, zero while it isn't, see
 	// flightState.
 	connectedAt time.Time
@@ -364,16 +380,15 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 	case errors.Is(err, errNoUserFile):
 		s.log.Printf("simbrief: no user in %s", userFile)
 
-		return "No SimBrief user set up: type it in Settings… in the tray menu.", true
+		return userErrText(err), true
 	case errors.Is(err, errNoAppDir):
 		s.log.Printf("simbrief: no user: %v", err)
 
-		return "No SimBrief user can be set up: Windows gives SkyDemonConnect no folder " +
-			"for its settings (%LOCALAPPDATA%).", true
+		return userErrText(err), true
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 
-		return "Couldn't read your SimBrief user: " + win.FullStop(err), true
+		return userErrText(err), true
 	}
 
 	dir, err := s.routes()
@@ -400,12 +415,35 @@ func (s *simbriefImport) now(ctx context.Context) (string, bool) {
 	// Once for each import, to compare with SimBrief's plan.
 	s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
 
+	if text, kept := s.keep(dir, plan); kept {
+		s.seenNow(plan, u)
+
+		return text, false
+	}
+
 	done, isErr := s.save(ctx, dir, plan)
 	if !isErr {
 		s.seenNow(plan, u)
 	}
 
 	return done.text, isErr
+}
+
+// keep reports whether plan is kept from being saved into SkyDemon's
+// routes folder dir, as simbrief.FileName there holds it, but changed
+// since it was written, e.g. saved in SkyDemon with another level, and
+// what to tell: saving it again would undo the pilot's changes. A newer
+// plan replaces the file, as ever.
+func (s *simbriefImport) keep(dir string, plan *simbrief.Plan) (string, bool) {
+	if !simbrief.Edited(dir, recordFile(s.appDir), plan) {
+		return "", false
+	}
+
+	s.log.Printf("simbrief: plan %s %s not saved again: %s holds it, changed since it was "+
+		"written, e.g. saved in SkyDemon, so it is kept", orDash(plan.ID), plan.Name(),
+		simbrief.FileName)
+
+	return fmt.Sprintf(keptText, plan.Name(), simbrief.FileName), true
 }
 
 // saved is what save tells of a plan: text, as savedText makes it, the
@@ -441,9 +479,10 @@ func (s *simbriefImport) save(ctx context.Context, dir string, plan *simbrief.Pl
 }
 
 // prepared is what save writes a plan with, see prepare: the aircraft in
-// SkyDemon, nil for none, the notes, and the aircraft as the log names it.
+// SkyDemon, nil for none, with its loading defaults, the notes, and the
+// aircraft as the log names it.
 type prepared struct {
-	ref             *route.Aircraft
+	ref             *flightplan.Aircraft
 	notes, aircraft string
 }
 
@@ -457,13 +496,13 @@ func (s *simbriefImport) prepare(ctx context.Context, dir string, plan *simbrief
 		s.log.Printf("simbrief: aircraft: %v", err)
 	}
 
-	var ref *route.Aircraft
+	var ref *flightplan.Aircraft
 
 	notes := noAircraftText
 	aircraft := "no aircraft of its registration in " + aircraftDir
 
 	if found {
-		ref, notes = &a.Aircraft, ""
+		ref, notes = &a, ""
 		if cruise := simbrief.PickCruise(plan, &a, s.newestCruise(ctx, dir, &a)); cruise != "" {
 			notes = " " + cruise
 		}

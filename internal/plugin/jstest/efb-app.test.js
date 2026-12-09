@@ -73,6 +73,7 @@ function app(values, globals, token) {
       "fuelText",
       "legsOf",
       "levelText",
+      "savedAgain",
       "savedBefore",
       "positionKnown",
       "routeHtml",
@@ -6512,10 +6513,11 @@ test("Sender: a route sent by itself at its start sets up the cockpit, its autop
   assert.deepEqual(keys, [3500]);
   assert.equal(s.setupStatus.get(), AP_SET);
 
-  // Nor for a new route at its start, e.g. saved again with changes;
-  // what was said of the one before goes with it.
+  // Nor for a new route at its start, of another file; what was said of
+  // the one before goes with it.
   const next = Object.assign({}, LEVEL_ROUTE, {
     id: "r2",
+    name: "Cc - Dd",
     points: LEVEL_ROUTE.points.map((p, i) =>
       i === 1 ? Object.assign({}, p, { levelFt: 6500, flightLevel: true }) : p,
     ),
@@ -6545,6 +6547,254 @@ test("Sender: a route sent by itself at its start sets up the cockpit, its autop
   await poll(s);
   assert.deepEqual(keys, [3500, 6500]);
   assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT FL65, HDG 090");
+});
+
+// LEVEL_ROUTE saved again in SkyDemon at, after its save, minutes,
+// its first leg at feet, its second point at lat.
+function savedAgainRoute(minutes, feet, lat) {
+  return Object.assign({}, LEVEL_ROUTE, {
+    id: "r" + minutes,
+    savedAt: LEVEL_ROUTE.savedAt + minutes * 60000,
+    points: LEVEL_ROUTE.points.map((p, i) =>
+      i === 1 ? Object.assign({}, p, { levelFt: feet, lat }) : p,
+    ),
+  });
+}
+
+test("Sender: a route saved again at its start sets again what it changed of the set-up, not what the pilot changed since", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, keys, values, all, logged } = autopilotSender(box);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  const headings = () => all.filter(([e]) => e === "K:HEADING_BUG_SET");
+
+  // The level changed in SkyDemon: the autopilot's altitude set again,
+  // the heading bug not.
+  box.route = savedAgainRoute(1, 5500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  assert.equal(headings().length, 1);
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set again 01:00Z (changed in SkyDemon): ALT 5500",
+  );
+  assert.deepEqual(plain(s.setupLines.get()), [
+    "Autopilot altitude 5,500 ft: the route's first leg, changed in SkyDemon",
+  ]);
+  assert.match(
+    logged.log.join("\n"),
+    /cockpit set-up: Autopilot altitude 5,500 ft: the route's first leg, changed in SkyDemon/,
+  );
+
+  // Saved again unchanged, as another route ID: nothing, said in the
+  // log.
+  const n = all.length;
+  box.route = Object.assign({}, box.route, {
+    id: "r9",
+    savedAt: box.route.savedAt + 30000,
+  });
+  await poll(s);
+  assert.equal(all.length, n);
+  assert.match(
+    logged.log.join("\n"),
+    /saved again in SkyDemon: nothing it set up changed/,
+  );
+
+  // The pilot set the altitude since, the first leg changed too: the
+  // pilot's altitude stays, the heading bug is set again.
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 7000;
+  box.route = savedAgainRoute(2, 6500, 50.3);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  assert.equal(headings().length, 2);
+  const lines = s.setupLines.get();
+  assert.ok(
+    lines.includes(
+      "ALT 7000 stays, not set to 6500: you changed it after the set-up",
+    ),
+    lines.join("\n"),
+  );
+  assert.ok(
+    lines.some(
+      (l) =>
+        l.startsWith("Heading bug ") && l.endsWith(", changed in SkyDemon"),
+    ),
+  );
+  assert.match(
+    s.setupStatus.get(),
+    /^Cockpit set again 01:00Z \(changed in SkyDemon\): HDG /,
+  );
+
+  const m = all.length;
+  // Once flown: nothing set again.
+  s.seen.flew = true;
+  box.route = savedAgainRoute(4, 2500, 50);
+  await poll(s);
+  assert.equal(all.length, m);
+});
+
+test("savedAgain: the same file's same route from the same start, saved anew", () => {
+  const { savedAgain } = app();
+  const at = (lat) =>
+    LEVEL_ROUTE.points.map((p, i) =>
+      i === 0 ? Object.assign({}, p, { lat }) : p,
+    );
+  const saved = (own) =>
+    Object.assign(
+      {},
+      LEVEL_ROUTE,
+      { savedAt: LEVEL_ROUTE.savedAt + 60000 },
+      own,
+    );
+  assert.equal(savedAgain(saved({ id: "x" }), LEVEL_ROUTE), true);
+  assert.equal(savedAgain(saved({ points: at(50.0005) }), LEVEL_ROUTE), true);
+  assert.equal(savedAgain(saved({ points: at(50.002) }), LEVEL_ROUTE), false);
+  assert.equal(savedAgain(saved({ routeNumber: 2 }), LEVEL_ROUTE), false);
+  assert.equal(savedAgain(saved({ name: "Cc - Dd" }), LEVEL_ROUTE), false);
+  assert.equal(savedAgain(LEVEL_ROUTE, LEVEL_ROUTE), false);
+  assert.equal(savedAgain(saved({}), null), false);
+});
+
+test("Sender: a route saved again within the set-up's read again is set again, which that read leaves alone", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {} };
+  box.timers = [15000, 1000, 2000];
+  const { s, keys, logged } = autopilotSender(box);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  const first = box.caught[10000];
+  delete box.caught[10000];
+  box.route = savedAgainRoute(1, 5500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  // The set-up's read again, 10 s after it: ALT is the set again's.
+  first();
+  await settle();
+  assert.deepEqual(keys, [3500, 5500]);
+  assert.doesNotMatch(logged.log.join("\n"), /went back/);
+  // The set again's own read again: unchanged, nothing more said.
+  box.caught[10000]();
+  await settle();
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set again 01:00Z (changed in SkyDemon): ALT 5500",
+  );
+});
+
+test("Sender: a set again's read again says what didn't stay, as a set again", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {} };
+  box.timers = [15000, 1000, 2000];
+  const { s, keys, values } = autopilotSender(box);
+  await poll(s);
+  delete box.caught[10000];
+  box.route = savedAgainRoute(1, 5500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  // The aircraft puts back what it held, also when set again.
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  box.caught[10000]();
+  await settle();
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  box.caught[10000]();
+  await settle();
+  assert.deepEqual(keys, [3500, 5500, 5500]);
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set again 01:00Z (changed in SkyDemon): not taken: ALT",
+  );
+  assert.equal(
+    s.setup.state.split("\n")[0],
+    "Cockpit set again; not taken: ALT",
+  );
+});
+
+test("Sender: a route saved again during a set again is set again after it, by what that set", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {} };
+  box.timers = [15000, 1000];
+  const { s, keys } = autopilotSender(box);
+  await poll(s);
+  box.caught[2000]();
+  await settle();
+  assert.deepEqual(keys, [3500]);
+  // Saved again, and once more while that set again reads back.
+  box.route = savedAgainRoute(1, 5500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  box.route = savedAgainRoute(2, 6500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  box.caught[2000]();
+  await settle();
+  assert.deepEqual(keys, [3500, 5500, 6500]);
+  box.caught[2000]();
+  await settle();
+  const lines = s.setupLines.get();
+  assert.ok(!lines.some((l) => / stays, /.test(l)), lines.join("\n"));
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set again 01:00Z (changed in SkyDemon): ALT 6500",
+  );
+});
+
+test("Sender: a route saved again while taxiing or with the set-up off is set again once both end, before the aircraft has flown", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, keys, values } = autopilotSender(box);
+  await poll(s);
+  const saved = savedAgainRoute(1, 5500, 50);
+  box.route = Object.assign({}, saved, { cockpitSetup: false });
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  // On again: at the next poll after the answer that says so.
+  box.route = saved;
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  // Taxiing slowly, then stopped.
+  values["GROUND VELOCITY"] = 10;
+  box.route = savedAgainRoute(2, 6500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  values["GROUND VELOCITY"] = 0;
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500, 6500]);
+  // Flown meanwhile: given up.
+  values["GROUND VELOCITY"] = 10;
+  box.route = savedAgainRoute(3, 7500, 50);
+  await poll(s);
+  s.seen.flew = true;
+  values["GROUND VELOCITY"] = 0;
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500, 6500]);
+});
+
+test("Sender: a route saved again at its start sets the autopilot's altitude again by the KAS 297B's knob", async () => {
+  const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+  const { s, keys, values } = autopilotSender(box, true);
+  const events = kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 8000);
+  events.length = 0;
+  // FL80 to FL60, as the level changed in SkyDemon.
+  box.route = Object.assign({}, IFR_ROUTE, {
+    id: "r6",
+    savedAt: IFR_ROUTE.savedAt + 60000,
+    levelFt: 6000,
+  });
+  await poll(s);
+  assert.deepEqual(keys, [8000, 6000]);
+  assert.deepEqual(events, Array(2).fill("H:kas297b_1000_DEC"));
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 6000);
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude FL60: the route's filed level, changed in SkyDemon (KAS 297B, by its knob)",
+  );
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set again 01:00Z (changed in SkyDemon): ALT FL60",
+  );
 });
 
 test("Sender: what was said of the cockpit set-up goes with the flight", async () => {
@@ -8562,7 +8812,12 @@ test("pluginSetupWarn: a route plugin's set-up not all taken, by its line or, cu
   const cut = "Cockpit set: ALT 4500, HDG/CRS 090, COM…";
   for (const [lines, warn] of [
     [["Autopilot altitude 4,500 ft: the route's first leg"], false],
-    [["HDG set to 120 since: yours kept"], false],
+    [
+      [
+        "Heading bug 093°: the first leg's magnetic course (set again after the aircraft put back 120)",
+      ],
+      false,
+    ],
     [
       ["COM1 went back to 124.850 after it was set, not set again: taxiing"],
       true,
@@ -8635,6 +8890,15 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
     ["Cockpit set-up", "Cockpit set-up 14:32Z: nothing set"],
     // A word with LOAD in it stays.
     ["Cockpit set: NAV LOADX", "Cockpit set 14:32Z: NAV LOADX"],
+    // A set again, of a route saved again.
+    [
+      "Cockpit set again: ALT FL110, HDG 093",
+      "Cockpit set again 14:32Z (changed in SkyDemon): ALT FL110, HDG 093",
+    ],
+    [
+      "Cockpit set again; not taken: ALT",
+      "Cockpit set again 14:32Z (changed in SkyDemon): not taken: ALT",
+    ],
   ]) {
     assert.equal(pluginSetupText(summary, "14:32Z"), text, summary);
   }
@@ -9060,6 +9324,21 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
   s.startFlight();
   take("Cockpit set-up not taken: ALT");
   assert.match(s.setupStatus.get(), /01:02Z/);
+  // A set again, of the route saved again: at its own time, and so is
+  // one after it; read again, its time stays.
+  values["E:ZULU TIME"] = 3780;
+  take("Cockpit set again: ALT 5500\nAutopilot altitude 5,500 ft");
+  assert.equal(
+    s.setupStatus.get(),
+    "The G1000: Cockpit set again 01:03Z (changed in SkyDemon): ALT 5500",
+  );
+  values["E:ZULU TIME"] = 3840;
+  take(
+    "Cockpit set again: ALT 5500\nAutopilot altitude 5,500 ft (set again after the aircraft put back 4,500 ft)",
+  );
+  assert.match(s.setupStatus.get(), /01:03Z/);
+  take("Cockpit set again: ALT 6500\nAutopilot altitude 6,500 ft");
+  assert.match(s.setupStatus.get(), /again 01:04Z/);
 });
 
 test("view: from WIDE_PX on, two columns, the cards left, the flight right, in the phase's order", () => {
@@ -9721,6 +10000,43 @@ test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
 });
 
+test("Sender: a route saved again with full tanks during a set again loads them again after it", async () => {
+  const box = { route: NAV_ROUTE, urls: [], caught: {} };
+  box.timers = [15000, 1000];
+  const { s, values, all } = cockpitSender(box);
+  await poll(s);
+  box.caught[2000]();
+  await settle();
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  // NAV_ROUTE saved again, minutes after, at feet, with loads.
+  const saved = (minutes, feet, loads) =>
+    Object.assign({}, NAV_ROUTE, {
+      id: "n" + minutes,
+      savedAt: NAV_ROUTE.savedAt + minutes * 60000,
+      loads,
+      points: NAV_ROUTE.points.map((p, i) =>
+        i > 0 && i < 4 ? Object.assign({}, p, { levelFt: feet }) : p,
+      ),
+    });
+  box.route = saved(1, 5500, NAV_ROUTE.loads);
+  await poll(s);
+  // Its read back still runs as the tanks come full: no load again then.
+  box.route = saved(2, 6500, FULL_ROUTE.loads);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  box.caught[2000]();
+  await settle();
+  box.caught[2000]();
+  await settle();
+  assert.deepEqual(
+    all.filter(([e]) => e === "K:AP_ALT_VAR_SET_ENGLISH").map(([, v]) => v),
+    [4500, 5500, 6500],
+  );
+  // Once both set again: loaded again.
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 20);
+});
+
 test("Sender: the fuel and payload not loaded again where the pilot's would go, or the engines run", async () => {
   // The pilot's own fuel since: kept, the line says why.
   const box = { route: NAV_ROUTE };
@@ -9733,7 +10049,7 @@ test("Sender: the fuel and payload not loaded again where the pilot's would go, 
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
   assert.equal(
     s.page.get().load,
-    "SkyDemon's fuel and payload changed: not loaded again, yours kept (fuel 25.0 gal, was 0.0 gal)",
+    "SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 0.0 gal)",
   );
 
   // The engine running.
@@ -9785,7 +10101,7 @@ test("Sender: the fuel and payload the set-up couldn't load, loaded as the route
   assert.notEqual(t.values["FUEL TANK LEFT MAIN QUANTITY"], 20);
   assert.equal(
     t.s.page.get().load,
-    "SkyDemon's fuel and payload changed: not loaded again, yours kept (fuel 25.0 gal, was 0.0 gal)",
+    "SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 0.0 gal)",
   );
 });
 
@@ -9826,7 +10142,7 @@ test("Sender: the fuel and payload loaded again compare with what the aircraft h
   assert.notEqual(t.values["FUEL TANK LEFT MAIN QUANTITY"], 20);
   assert.equal(
     t.s.page.get().load,
-    "SkyDemon's fuel and payload changed: not loaded again, yours kept (fuel 25.0 gal, was 39.7 gal)",
+    "SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 39.7 gal)",
   );
 
   // Loaded only in part by the set-up: what it took isn't the pilot's.
@@ -10151,7 +10467,7 @@ test("cockpit set-up: one left before its read back says so, and tries again whe
   assert.equal(t.s.setupStatus.get(), "Cockpit set-up 01:00Z: nothing set");
 });
 
-test("cockpit set-up: a value the aircraft put back after its read back is set again, once, one of the pilot's kept", async () => {
+test("cockpit set-up: a value changed after its read back is set again, once, whatever it changed to", async () => {
   const box = { route: NAV_ROUTE, urls: [], caught: {} };
   box.timers = [15000, 1000, 2000];
   const { s, values, logged, all } = cockpitSender(box, {
@@ -10164,51 +10480,59 @@ test("cockpit set-up: a value the aircraft put back after its read back is set a
     told,
     /^Cockpit set 01:00Z: ALT 4500, HDG\/CRS 093, QNH 1018, COM ATIS\/DEL, /,
   );
-  // As their radios boot, the aircraft puts back its own frequencies;
-  // the pilot turns the heading bug.
+  // As their radios boot, the aircraft puts back its own frequencies: on
+  // COM1 the one it held, on COM2 another it stored, as a TDS GTN 650
+  // does; the heading bug moves too. Within the set-up's seconds, none
+  // is taken for the pilot's.
   values["COM ACTIVE FREQUENCY:1"] = 124.85;
-  values["COM ACTIVE FREQUENCY:2"] = 118;
+  values["COM ACTIVE FREQUENCY:2"] = 124.325;
   values["AUTOPILOT HEADING LOCK DIR:1"] = 120;
   box.caught[10000]();
   await settle();
-  // Set again, the heading bug not; nothing said until read once more.
+  // All set again; nothing said until read once more.
   const count = (event) => all.filter(([e]) => e === event).length;
   assert.equal(count("K:COM_RADIO_SET_HZ"), 2);
   assert.equal(count("K:COM2_RADIO_SET_HZ"), 2);
-  assert.equal(count("K:HEADING_BUG_SET"), 1);
+  assert.equal(count("K:HEADING_BUG_SET"), 2);
   assert.equal(s.setupStatus.get(), told);
   assert.match(
     logged.log.join("\n"),
-    /COM1 went back to 124\.850 after it was set: set again/,
+    /COM2 went back to 124\.325 after it was set: set again/,
   );
-  // COM1 put back again: given up; COM2 kept what was set again.
+  // COM1 and COM2 put back again: given up; the heading bug kept what
+  // was set again.
   values["COM ACTIVE FREQUENCY:1"] = 124.85;
+  values["COM ACTIVE FREQUENCY:2"] = 124.325;
   box.caught[10000]();
   await settle();
   assert.equal(count("K:COM_RADIO_SET_HZ"), 2);
   assert.equal(
     s.setupStatus.get(),
-    "Cockpit set 01:00Z: ALT 4500, CRS 093, QNH 1018, COM ATIS, NAV INN/LEG, ADF DR, fuel and payload; not taken: COM1",
+    "Cockpit set 01:00Z: ALT 4500, HDG/CRS 093, QNH 1018, NAV INN/LEG, ADF DR, fuel and payload; not taken: COM2, COM1",
   );
   const back =
     "COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own";
+  const back2 =
+    "COM2 went back to 124.325 after it was set, also when set again: the aircraft's radio keeps its own";
   const lines = s.setupLines.get();
   assert.ok(lines.includes(back));
+  assert.ok(lines.includes(back2));
   assert.ok(
-    lines.includes(
-      "COM2 ATIS 123.130: EDAA's, of the sim's airport data (set again after the aircraft put back 118.000)",
+    lines.some(
+      (l) =>
+        l.startsWith("Heading bug 093°: ") &&
+        l.endsWith(" (set again after the aircraft put back 120)"),
     ),
+    lines.join("\n"),
   );
-  assert.ok(lines.includes("HDG set to 120 since: yours kept"));
+  assert.ok(!lines.some((l) => /yours kept/.test(l)));
   assert.ok(!lines.some((l) => l.startsWith("COM1 Delivery")));
-  assert.ok(!lines.some((l) => l.startsWith("Heading bug")));
   assert.ok(logged.error.includes("[SkyDemonConnect] cockpit set-up: " + back));
-  // The MFD's line, shortened, as the route plugin's would be.
   assert.ok(
-    s.setup.state.startsWith(
-      "Cockpit set: ALT, CRS, QNH, COM, NAV, ADF, LOAD; not take…\n",
-    ),
+    logged.error.includes("[SkyDemonConnect] cockpit set-up: " + back2),
   );
+  // The MFD's line, shortened, as the route plugin's would be.
+  assert.match(s.setup.state, /^Cockpit set: .*; not take/);
   assert.ok(s.setup.state.includes("\n" + back));
   await poll(s);
   assert.ok(
@@ -10738,4 +11062,143 @@ test("Sender: a route plugin's set-up that loaded its route's fuel doesn't hide 
   assert.match(s.setupStatus.get(), /^The G3000: Cockpit set /);
   assert.equal(s.canLoad.get(), true);
   assert.equal(typeof s.page.get().load, "string");
+});
+
+test("cockpit set-up: a read again of a set-up a set again replaced since leaves the set again's summary", async () => {
+  const box = { route: NAV_ROUTE, urls: [], caught: {} };
+  box.timers = [15000, 1000, 2000];
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  const first = box.caught[10000];
+  delete box.caught[10000];
+  // Saved again with a new level within the set-up's read again.
+  box.route = Object.assign({}, NAV_ROUTE, {
+    id: "n1",
+    savedAt: NAV_ROUTE.savedAt + 60000,
+    points: NAV_ROUTE.points.map((p, i) =>
+      i > 0 && i < 4 ? Object.assign({}, p, { levelFt: 5500 }) : p,
+    ),
+  });
+  await poll(s);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 5500);
+  const head = s.setup.state.split("\n")[0];
+  assert.match(head, /^Cockpit set again: ALT 5500/);
+  delete box.caught[10000];
+  // The GTN puts back COM1 as it boots: the set-up's read again sets it
+  // again, but its summary, of the ALT it had set, isn't shown.
+  values["COM ACTIVE FREQUENCY:1"] = 124.85;
+  first();
+  await settle();
+  box.caught[10000]();
+  await settle();
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 5500);
+  assert.equal(s.setup.state.split("\n")[0], head);
+  assert.match(s.setupStatus.get(), /^Cockpit set again 01:00Z/);
+});
+
+test("cockpit set-up: a set again that keeps only the pilot's values says so as a set again", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, values } = autopilotSender(box);
+  await poll(s);
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 7000;
+  box.route = savedAgainRoute(1, 5500, 50);
+  await poll(s);
+  assert.equal(
+    s.setup.state,
+    "Cockpit set again: nothing set\n" +
+      "ALT 7000 stays, not set to 5500: you changed it after the set-up",
+  );
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set again 01:00Z (changed in SkyDemon): nothing set",
+  );
+});
+
+test("cockpit set-up: a set again waiting is forgotten as another route takes over", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, keys, values } = autopilotSender(box);
+  await poll(s);
+  values["GROUND VELOCITY"] = 10;
+  box.route = savedAgainRoute(1, 5500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  assert.notEqual(s.setup.againFor, null);
+  // Of another route: kept.
+  s.setup.forget(Object.assign({}, LEVEL_ROUTE, { id: "other" }));
+  assert.notEqual(s.setup.againFor, null);
+  s.setup.forget();
+  assert.equal(s.setup.againFor, null);
+  values["GROUND VELOCITY"] = 0;
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+});
+
+test("cockpit set-up: a value a set again kept as the pilot's stays for the flight, also by the set-up's read again", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {} };
+  box.timers = [15000, 1000, 2000];
+  const { s, keys, values } = autopilotSender(box);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  const first = box.caught[10000];
+  delete box.caught[10000];
+  // The pilot sets ALT within the set-up's read again, then saves the
+  // route again with another level.
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 7000;
+  box.route = savedAgainRoute(1, 5500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  first();
+  await settle();
+  assert.deepEqual(keys, [3500]);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 7000);
+  // Saved again once more: the pilot's still, said no more.
+  box.route = savedAgainRoute(2, 6500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  assert.equal(
+    s.setup.state,
+    "Cockpit set again: nothing set\n" +
+      "ALT 7000 stays, not set to 5500: you changed it after the set-up",
+  );
+});
+
+test("cockpit set-up: a set again queued gives up as another route comes", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {} };
+  box.timers = [15000, 1000];
+  const { s, keys } = autopilotSender(box);
+  await poll(s);
+  box.caught[2000]();
+  await settle();
+  box.route = savedAgainRoute(1, 5500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  // Queued behind the one running, then another file at the same start.
+  box.route = savedAgainRoute(2, 6500, 50);
+  await poll(s);
+  s.setup.set(
+    Object.assign({}, LEVEL_ROUTE, { id: "other", name: "Other" }),
+    null,
+    [],
+    () => true,
+    false,
+  );
+  box.caught[2000]();
+  await settle();
+  assert.deepEqual(keys, [3500, 5500]);
+});
+
+test("cockpit set-up: the route saved again set up once more keeps its set again waiting", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, keys, values } = autopilotSender(box);
+  await poll(s);
+  values["GROUND VELOCITY"] = 10;
+  const saved = savedAgainRoute(1, 5500, 50);
+  box.route = saved;
+  await poll(s);
+  assert.notEqual(s.setup.againFor, null);
+  assert.equal(await s.setup.set(saved, null, [], () => true, false), null);
+  assert.notEqual(s.setup.againFor, null);
+  values["GROUND VELOCITY"] = 0;
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
 });

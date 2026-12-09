@@ -1395,6 +1395,50 @@ func TestFlight(t *testing.T) {
 	})
 }
 
+// The aircraft counts as placed once it stood on the ground or flew,
+// moving at 30 kt or more off the ground: not while MSFS loads the
+// flight, as it reports a position in the air that stands still, also
+// with a speed. The Esc menu keeps it placed, another flight doesn't.
+func TestFlightPlaced(t *testing.T) {
+	t.Parallel()
+
+	f := New(Outputs{}, testutil.Log(t))
+	loading := position.Sample{Lat: 47.26, Lon: 11.34, AltM: 67}
+	placed := func(want bool, why string) {
+		t.Helper()
+
+		if got, _ := f.Flight(); got.Placed != want {
+			t.Errorf("%s: placed %v, want %v", why, got.Placed, want)
+		}
+	}
+
+	f.SetLive(true)
+	f.Update(loading)
+	f.Update(loading)
+	placed(false, "loading")
+
+	still := loading
+	still.GSKnots = 120
+	f.Update(still)
+	placed(false, "loading, with a speed")
+
+	f.Update(position.Sample{Lat: 47.26, Lon: 11.35, OnGround: true})
+	placed(true, "on the ground")
+
+	f.SetLive(false)
+	f.SetLive(true)
+	placed(true, "after the Esc menu")
+
+	f.Update(position.Sample{})
+	f.Update(flying())
+	placed(false, "another flight, its first position")
+
+	next := flying()
+	next.Lat += 0.001
+	f.Update(next)
+	placed(true, "flying")
+}
+
 // stayFor sends s to f every 100 ms for d, as the sim does each frame.
 func stayFor(f *Feed, s position.Sample, d time.Duration) {
 	for end := time.Now().Add(d); time.Now().Before(end); {

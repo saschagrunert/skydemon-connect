@@ -477,7 +477,7 @@ func TestSaveRecordFails(t *testing.T) {
 		recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 		calls := 0
 
-		err := save(dir, data, alternatePositions(p.Alternate), "SimBrief KAAA-KBBB",
+		err := save(dir, data, alternatePositions(p.Alternate), "SimBrief KAAA-KBBB", "",
 			recordPath, testutil.Log(t), func(r record, path string) error {
 				calls++
 				if tc.fail(calls) {

@@ -121,6 +121,10 @@
   // taxies out: the cockpit set-up sets nothing then, and the EFB app
   // checks the fuel and payload, see checkTaxi.
   const TAXI_OUT_KT = 5;
+  // How far apart, in degrees of latitude and longitude, the starts of a
+  // route saved again may be and still be the same, see savedAgain: some
+  // 100 m.
+  const START_SAME_DEG = 0.001;
   // What a cockpit set-up did goes to SkyDemonConnect, the route plugin's
   // for the EFB app's page, the EFB app's own for the log, in at most
   // this many characters, UTF-16 code units, see setupDoneText: each of
