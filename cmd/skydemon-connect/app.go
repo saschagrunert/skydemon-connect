@@ -147,6 +147,8 @@ type running struct {
 	// SkyDemon's routes, for the tray, also with -no-route: it only needs
 	// the routes folder.
 	importSimBrief func(report func(text string, isErr bool))
+	// checkSimBrief is Check SimBrief now, see simbriefWatch.checkNow.
+	checkSimBrief func()
 	// pluginInstalled reports once that the plugin was installed while
 	// MSFS ran, for the tray to say to restart MSFS.
 	pluginInstalled func() bool
@@ -381,6 +383,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		saved:        links.saved.take,
 
 		importSimBrief:  imports.start,
+		checkSimBrief:   watch.checkNow,
 		pluginInstalled: func() bool { return links.installed.Swap(false) },
 		routesProblem:   links.problems.take,
 		warning:         gtnWarning(links.gtn),

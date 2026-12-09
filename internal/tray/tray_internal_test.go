@@ -168,17 +168,18 @@ func TestCommandOpenLogWithoutLog(t *testing.T) {
 
 var errNoBrowser = errors.New("no browser")
 
-// File on VATSIM, Plan in SimBrief, Import latest SimBrief plan and Save
-// route for MSFS hand the click on, each its own, with the tray's report;
-// without, nothing happens. A log that doesn't open is told.
+// File on VATSIM, Plan in SimBrief, Import latest SimBrief plan, Save
+// route for MSFS and Check SimBrief now hand the click on, each its own,
+// the first four with the tray's report; without, nothing happens. A log
+// that doesn't open is told.
 func TestCommandVATSIM(t *testing.T) {
 	t.Parallel()
 
 	var (
-		filed, planned  int
-		imported, saved int
-		shown           []string
-		opened          []string
+		filed, planned           int
+		imported, saved, checked int
+		shown                    []string
+		opened                   []string
 	)
 
 	clicked := &tray{
@@ -190,7 +191,8 @@ func TestCommandVATSIM(t *testing.T) {
 
 				report("saved", false)
 			},
-			MSFSPlan: func(func(string, bool), func(string, string)) { saved++ },
+			MSFSPlan:      func(func(string, bool), func(string, string)) { saved++ },
+			CheckSimBrief: func() { checked++ },
 		},
 		notes: make(chan note, 1),
 		ui: &fakeUI{
@@ -209,20 +211,22 @@ func TestCommandVATSIM(t *testing.T) {
 	clicked.command(idSimBrief)
 	clicked.command(idImport)
 	clicked.command(idMSFSPlan)
+	clicked.command(idLook)
 	clicked.command(idLog)
 
 	clicked.opts.VATSIM, clicked.opts.SimBrief, clicked.opts.Import = nil, nil, nil
-	clicked.opts.MSFSPlan = nil
+	clicked.opts.MSFSPlan, clicked.opts.CheckSimBrief = nil, nil
 	clicked.command(idVATSIM)
 	clicked.command(idSimBrief)
 	clicked.command(idImport)
 	clicked.command(idMSFSPlan)
+	clicked.command(idLook)
 
-	if filed != 1 || planned != 2 || imported != 1 || saved != 1 ||
+	if filed != 1 || planned != 2 || imported != 1 || saved != 1 || checked != 1 ||
 		!slices.Equal(opened, []string{`C:\x.log`}) ||
 		!slices.Equal(shown, []string{`Couldn't open the log C:\x.log.`}) {
-		t.Errorf("filed %d, planned %d, imported %d, saved %d, opened %q, shown %q",
-			filed, planned, imported, saved, opened, shown)
+		t.Errorf("filed %d, planned %d, imported %d, saved %d, checked %d, opened %q, shown %q",
+			filed, planned, imported, saved, checked, opened, shown)
 	}
 
 	// The import's report waits for the tray's thread.

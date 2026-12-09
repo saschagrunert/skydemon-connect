@@ -380,8 +380,11 @@
             return;
           }
           // Its route's fuel and payload are those to load again from,
-          // see resync.
-          this.resyncFor = told.route.id;
+          // see resync: not of a set again, which loads none, so that
+          // they still load again.
+          if (!told.again) {
+            this.resyncFor = told.route.id;
+          }
           if (told.parts.some(([name]) => name === "FUEL/PAYLOAD")) {
             this.loader.putIn = {
               key: loadsKey(told.route),
@@ -394,7 +397,7 @@
           const at = zuluNow();
           if (!this.route || this.route.id === told.route.id) {
             this.showSetup(
-              setupText(told.parts, told.failed, at),
+              setupText(told.parts, told.failed, at, told.again),
               told.lines,
               told.route.id,
               told.failed.length > 0,
@@ -408,7 +411,7 @@
                 this.setupShownFor === later.route.id
               ) {
                 this.showSetup(
-                  setupText(later.parts, later.failed, at),
+                  setupText(later.parts, later.failed, at, later.again),
                   later.lines,
                   later.route.id,
                   later.failed.length > 0,

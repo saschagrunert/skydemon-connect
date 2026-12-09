@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 // fakeSimBrief answers the watch's requests for the latest plan, as
@@ -77,22 +79,34 @@ type fakeSim struct {
 	mu        sync.Mutex
 	sample    position.Sample
 	ok        bool
+	placed    bool
 }
 
 func (f *fakeSim) flight() (position.Flight, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	return position.Flight{Sample: f.sample}, f.ok
+	return position.Flight{Sample: f.sample, Placed: f.placed}, f.ok
 }
 
-// set has the aircraft at Cologne, on the ground or not, at kt, ok false
-// for no flight.
+// set has the aircraft at Cologne, placed, on the ground or not, at kt,
+// ok false for no flight.
 func (f *fakeSim) set(ok, onGround bool, kt float64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	f.ok, f.sample = ok, position.Sample{Lat: 50.87, Lon: 7.14, OnGround: onGround, GSKnots: kt}
+	f.ok, f.placed = ok, true
+	f.sample = position.Sample{Lat: 50.87, Lon: 7.14, OnGround: onGround, GSKnots: kt}
+}
+
+// loading has the aircraft as MSFS reports it while it loads the flight:
+// in the air, standing still, not placed yet.
+func (f *fakeSim) loading() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.ok, f.placed = true, false
+	f.sample = position.Sample{Lat: 47.26, Lon: 11.34, AltM: 67}
 }
 
 // planMade is testSimBriefPlan of the ID, made at made.
@@ -401,7 +415,7 @@ func TestSimBriefWatchSkips(t *testing.T) {
 		after(autoEvery)
 
 		if env.imports() != 2 ||
-			!strings.Contains(env.out.String(), "plan 7 EDDK–EDLN made 55m0s ahead of the "+
+			!strings.Contains(env.out.String(), "plan 7 EDDK–EDLN made 59m0s ahead of the "+
 				"PC's clock, so taken as made now\n") {
 			t.Errorf("imports %d\n%s", env.imports(), env.out)
 		}
@@ -529,7 +543,7 @@ func TestSimBriefWatchFlightUnknown(t *testing.T) {
 		after(autoCheckEvery)
 
 		if env.imports() != 0 || !strings.Contains(env.out.String(),
-			"plan 2 EDDK–EDLN waits until the sim tells of the flight\n") {
+			"plan 2 EDDK–EDLN waits until the aircraft is placed\n") {
 			t.Fatalf("connected: %d\n%s", env.imports(), env.out)
 		}
 
@@ -555,7 +569,7 @@ func TestSimBriefWatchFlightUnknown(t *testing.T) {
 			t.Fatalf("reconnected: %d\n%s", env.imports(), env.out)
 		}
 
-		after(autoEvery)
+		after(flightSettle)
 
 		if env.imports() != 2 {
 			t.Errorf("menu: %d\n%s", env.imports(), env.out)
@@ -655,7 +669,7 @@ func TestSimBriefWatchStartsBeforeSim(t *testing.T) {
 		after(simConnectWait)
 
 		if fake.count() != 1 || strings.Contains(out.String(), "by itself as") ||
-			!strings.Contains(out.String(), "waits until the sim tells of the flight\n") {
+			!strings.Contains(out.String(), "waits until the aircraft is placed\n") {
 			t.Errorf("connected: asked %d\n%s", fake.count(), out)
 		}
 	})
@@ -929,9 +943,9 @@ func TestSimBriefWatchRetriesSave(t *testing.T) {
 	})
 }
 
-// A look that fails waits longer each time, from a minute up to an hour,
-// and never less than 5 minutes while the sim is connected; Plan in
-// SimBrief, a SimBrief user changed or the sim connecting ends that.
+// A look that fails waits longer each time, from a minute up to an hour;
+// Plan in SimBrief, a SimBrief user changed, the sim connecting or Check
+// SimBrief now ends that.
 // SimBrief having no plan yet is no failure.
 func TestSimBriefWatchBacksOff(t *testing.T) {
 	t.Parallel()
@@ -942,9 +956,10 @@ func TestSimBriefWatchBacksOff(t *testing.T) {
 
 		synctest.Wait()
 
-		// Asked at once, then after 5, 5, 5, 8, 16 and 32 minutes.
+		// Asked at once, then after 1, 2, 4, 8, 16 and 32 minutes.
 		for i, wait := range []time.Duration{
-			autoEvery, autoEvery, autoEvery, 8 * time.Minute, 16 * time.Minute, 32 * time.Minute,
+			time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute,
+			32 * time.Minute,
 		} {
 			after(wait - time.Second)
 
@@ -1040,9 +1055,10 @@ func TestSimBriefWatchTimesOut(t *testing.T) {
 	})
 }
 
-// While the sim is connected, the watch looks every 5 minutes; else only
-// at the start, as it connects, and fast: every 30 s for 30 minutes after
-// Plan in SimBrief, and 2 after the EFB app asked first in a flight.
+// The watch looks every minute, with MSFS or without: 30 s after the
+// start without it, and as it connects; and fast, every 30 s for 30
+// minutes after Plan in SimBrief, and 2 after the EFB app asked first in
+// a flight.
 func TestSimBriefWatchPace(t *testing.T) {
 	t.Parallel()
 
@@ -1053,7 +1069,8 @@ func TestSimBriefWatchPace(t *testing.T) {
 		synctest.Wait()
 		after(time.Hour)
 
-		if fake.count() != 1 {
+		// At 30 s, then every minute.
+		if fake.count() != 60 {
 			t.Fatalf("not connected: asked %d", fake.count())
 		}
 
@@ -1061,40 +1078,40 @@ func TestSimBriefWatchPace(t *testing.T) {
 		synctest.Wait()
 		after(plannedFastFor)
 
-		// At once, then 60 times within the 30 minutes; then none.
-		if fake.count() != 62 {
+		// At once, then 60 times within the 30 minutes; then every minute.
+		if fake.count() != 121 {
 			t.Errorf("planned: asked %d", fake.count())
 		}
 
-		after(time.Hour)
+		after(10 * time.Minute)
 
-		if fake.count() != 62 {
+		if fake.count() != 131 {
 			t.Errorf("after: asked %d", fake.count())
 		}
 
 		env.sim.connected.Store(true)
 		after(autoCheckEvery)
 
-		if fake.count() != 63 {
+		if fake.count() != 132 {
 			t.Errorf("connected: asked %d", fake.count())
 		}
 
 		after(2 * autoEvery)
 
-		if fake.count() != 65 {
+		if fake.count() != 134 {
 			t.Errorf("connected, later: asked %d", fake.count())
 		}
 
 		env.w.flightStarted()
 		after(flightFastFor)
 
-		if fake.count() != 69 {
+		if fake.count() != 138 {
 			t.Errorf("flight: asked %d", fake.count())
 		}
 
 		after(autoEvery)
 
-		if fake.count() != 70 {
+		if fake.count() != 139 {
 			t.Errorf("after the flight's: asked %d", fake.count())
 		}
 	})
@@ -1182,7 +1199,8 @@ func TestSimBriefWatchOffAndOn(t *testing.T) {
 // An import of the tray's or the EFB app's ends a look of the watch's
 // running, which then fails nothing, waits for it, and imports the
 // latest plan itself, telling what it saved; the watch doesn't import
-// that plan again. One at a time: the watch looks not while one runs.
+// that plan again. One at a time: the watch looks not while one runs,
+// and Check SimBrief now says so.
 func TestSimBriefWatchManualImport(t *testing.T) {
 	t.Parallel()
 
@@ -1214,7 +1232,7 @@ func TestSimBriefWatchManualImport(t *testing.T) {
 		synctest.Wait()
 
 		text := <-told
-		if !strings.HasPrefix(text, "Saved SimBrief's plan EDDK–EDLN, made 5 minutes ago, as "+
+		if !strings.HasPrefix(text, "Saved SimBrief's plan EDDK–EDLN, made 1 minute ago, as "+
 			"SimBrief.flightplan") || strings.Contains(env.out.String(), "looking for") {
 			t.Fatalf("tray: %q\n%s", text, env.out)
 		}
@@ -1274,6 +1292,15 @@ func TestSimBriefWatchManualImport(t *testing.T) {
 
 		if fake.count() != n+1 {
 			t.Errorf("during the tray's: asked %d, not %d", fake.count(), n+1)
+		}
+
+		// Check SimBrief now meanwhile says it is being imported.
+		env.w.checkNow()
+		synctest.Wait()
+
+		if b := takeBalloon(t, s); fake.count() != n+1 || b.Title != checkTitle ||
+			b.Text != importingText {
+			t.Errorf("checked during the tray's: asked %d, %+v", fake.count(), b)
 		}
 
 		fake.mu.Lock()
@@ -1367,9 +1394,7 @@ func TestSimBriefWatchConfigured(t *testing.T) {
 	cfg.EFBFlight()
 
 	if !w.fastUntil.Equal(now.Add(plannedFastFor)) || !w.reset ||
-		w.every(now, false) != autoFastEvery ||
-		w.every(now.Add(plannedFastFor), true) != autoEvery ||
-		w.every(now.Add(plannedFastFor), false) != 0 {
+		w.every(now) != autoFastEvery || w.every(now.Add(plannedFastFor)) != autoEvery {
 		t.Errorf("planned: until %v", w.fastUntil.Sub(now))
 	}
 
@@ -1385,4 +1410,196 @@ func TestSimBriefWatchConfigured(t *testing.T) {
 	}) {
 		t.Errorf("imported %+v", got)
 	}
+}
+
+// As MSFS loads a flight, the aircraft in the air but not placed yet, a
+// new plan waits until it is, told once, not as one in flight; placed on
+// the ground, standing, it is imported within 30 s, SimBrief not asked
+// again for it. In flight, it waits for the end of the flight, told once
+// however long, and is imported within 30 s of the aircraft stopping.
+// The looks meanwhile, of the same plan, log nothing.
+func TestSimBriefWatchRetriesWaiting(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fake := &fakeSimBrief{plan: planMade("1", time.Now().Add(-time.Hour))}
+		env := testWatchSim(t, fake, fake.plan, func(sim *fakeSim) { sim.loading() })
+
+		synctest.Wait()
+		fake.set(planMade("2", time.Now()), nil)
+		after(autoEvery)
+		after(3 * autoEvery)
+
+		log := env.out.String()
+		if env.imports() != 0 || strings.Contains(log, "end of the flight") ||
+			strings.Count(log, "plan 2 EDDK–EDLN waits until the aircraft is placed\n") != 1 {
+			t.Fatalf("loading: %d\n%s", env.imports(), log)
+		}
+
+		n := fake.count()
+
+		env.sim.set(true, true, 0)
+		after(autoCheckEvery)
+
+		if env.imports() != 1 || fake.count() != n {
+			t.Fatalf("placed: %d, asked %d, not %d\n%s", env.imports(), fake.count(), n, env.out)
+		}
+
+		after(autoCheckEvery)
+		env.sim.set(true, false, 110)
+		fake.set(planMade("3", time.Now()), nil)
+		after(autoEvery)
+
+		quiet := len(env.out.String())
+
+		after(10 * autoEvery)
+
+		if env.imports() != 1 || len(env.out.String()) != quiet || strings.Count(env.out.String(),
+			"plan 3 EDDK–EDLN waits for the end of the flight\n") != 1 {
+			t.Fatalf("flying: %d\n%s", env.imports(), env.out)
+		}
+
+		n = fake.count()
+
+		env.sim.set(true, true, 0)
+		after(autoCheckEvery)
+
+		if env.imports() != 2 || fake.count() != n || !strings.Contains(env.out.String(),
+			"imported plan 3 EDDK–EDLN by itself") {
+			t.Errorf("landed: %d, asked %d, not %d\n%s", env.imports(), fake.count(), n,
+				env.out)
+		}
+	})
+}
+
+// takeBalloon is the balloon s holds for the tray, failing without one.
+func takeBalloon(t *testing.T, s *simbriefImport) tray.Balloon {
+	t.Helper()
+
+	b := s.notices.take()
+	if b == nil {
+		t.Fatal("no balloon")
+	}
+
+	return *b
+}
+
+// Check SimBrief now looks at once, also while failing, and tells what
+// it found in a balloon: no new plan, SimBrief not reached, a plan that
+// waits for the flight; a plan imported the usual balloon tells. Off, it
+// imports the latest plan, as Import latest SimBrief plan does, told in a
+// balloon too.
+func TestSimBriefWatchCheckNow(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fake := &fakeSimBrief{plan: planMade("1", time.Now().Add(-time.Hour))}
+		env := testWatch(t, fake, fake.plan)
+
+		synctest.Wait()
+		env.w.checkNow()
+		synctest.Wait()
+
+		if b := takeBalloon(t, env.s); fake.count() != 2 || b.Title != checkTitle || b.Warning ||
+			b.Text != "No new SimBrief plan: your latest, EDDK–EDLN, made 1 hour ago, was "+
+				"looked at before." {
+			t.Fatalf("no new plan: asked %d, %+v", fake.count(), b)
+		}
+
+		fake.set(nil, simbrief.ErrUnreachable)
+		env.w.checkNow()
+		synctest.Wait()
+		env.w.checkNow()
+		synctest.Wait()
+
+		if b := takeBalloon(t, env.s); fake.count() != 4 || !b.Warning ||
+			b.Text != unreachableText {
+			t.Fatalf("failing: asked %d, %+v", fake.count(), b)
+		}
+
+		env.sim.set(true, false, 100)
+		fake.set(planMade("2", time.Now()), nil)
+		env.w.checkNow()
+		synctest.Wait()
+
+		if b := takeBalloon(t, env.s); b.Text != "SimBrief's new plan EDDK–EDLN waits for "+
+			"the end of the flight, then it is imported." {
+			t.Fatalf("in flight: %+v", b)
+		}
+
+		env.sim.set(true, true, 0)
+		after(autoCheckEvery)
+
+		if b := takeBalloon(t, env.s); env.imports() != 1 || b.Title != autoTitle {
+			t.Fatalf("landed: %d, %+v", env.imports(), b)
+		}
+
+		env.w.setOn(false)
+		fake.set(planMade("3", time.Now()), nil)
+		env.w.checkNow()
+		synctest.Wait()
+
+		if b := takeBalloon(t, env.s); b.Title != checkTitle || b.Warning ||
+			!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK–EDLN, made just now, as ") {
+			t.Errorf("off: %+v", b)
+		}
+
+		err := os.Remove(filepath.Join(env.s.appDir, simbriefUserFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		env.w.setOn(true)
+		synctest.Wait()
+		env.w.checkNow()
+		synctest.Wait()
+
+		if b := takeBalloon(t, env.s); b.Title != checkTitle || !b.Warning ||
+			b.Text != userErrText(errNoUserFile) {
+			t.Errorf("no user: %+v", b)
+		}
+	})
+}
+
+// The watch doesn't import the plan SimBrief.flightplan holds again, once
+// the pilot changed the file, also where the plan seen last was lost: the
+// pilot's file is kept, the plan then seen.
+func TestSimBriefWatchKeepsEdited(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		plan := planMade("2", time.Now().Add(-time.Hour))
+		fake := &fakeSimBrief{plan: plan}
+
+		var path string
+
+		edited := []byte("<DivelementsFlightPlanner />")
+		env := testWatchAfter(t, fake, nil, func(s *simbriefImport, routes string) {
+			_, isErr := s.save(t.Context(), routes, plan)
+			if isErr {
+				t.Fatal("not saved")
+			}
+
+			path = filepath.Join(routes, simbrief.FileName)
+			before := plan.Generated.Add(-time.Minute)
+
+			err := os.WriteFile(path, edited, 0o600)
+			if err == nil {
+				err = os.Chtimes(path, before, before)
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+
+		synctest.Wait()
+
+		b, err := os.ReadFile(path)
+		if seen, _ := env.s.lastSeen(); err != nil || !bytes.Equal(b, edited) ||
+			env.imports() != 0 || seen.ID != "2" ||
+			!strings.Contains(env.out.String(), "plan 2 EDDK–EDLN not saved again") {
+			t.Errorf("%q, %v, seen %+v\n%s", b, err, seen, env.out)
+		}
+	})
 }

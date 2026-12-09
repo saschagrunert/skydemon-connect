@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -159,6 +160,153 @@ func TestSaveUnreadableRecord(t *testing.T) {
 		if err != nil || len(r.Files) != 1 || filepath.Base(r.Files[0].Path) != FileName {
 			t.Errorf("%s: record %+v, %v", tc.name, r, err)
 		}
+	}
+}
+
+// A file the import wrote is edited once it changed since, e.g. saved in
+// SkyDemon, while the record has it of the same plan: by SimBrief's ID
+// and when it made it. Not as written, nor of another plan, nor once
+// gone, nor of an earlier version's record without the plan.
+func TestEdited(t *testing.T) {
+	t.Parallel()
+
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	p := testPlan(t)
+	p.ID = "196259292"
+	path := filepath.Join(dir, FileName)
+
+	if Edited(dir, recordPath, p) {
+		t.Error("edited before the first import")
+	}
+
+	err := Save(dir, p, nil, recordPath, testutil.Log(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if Edited(dir, recordPath, p) {
+		t.Error("edited as written")
+	}
+
+	err = os.WriteFile(path, []byte("<DivelementsFlightPlanner />"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newer := *p
+	newer.Generated = p.Generated.Add(time.Hour)
+
+	if !Edited(dir, recordPath, p) || Edited(dir, recordPath, &newer) {
+		t.Error("saved in SkyDemon: not edited, or edited of a newer plan")
+	}
+
+	// A write of the newer plan that failed, the file held busy, its
+	// record left beside the entry before: the file, the pilot's edit of
+	// the plan before, is no edit of the newer plan, nor, as the record
+	// can't tell, of the plan before.
+	r := readRecord(recordPath).also(path, FlightPlan(&newer, nil), nil).
+		named(routeName(&newer), planKey(&newer))
+
+	err = r.write(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if Edited(dir, recordPath, &newer) || Edited(dir, recordPath, p) {
+		t.Error("edited after a failed write of the newer plan")
+	}
+
+	err = Save(dir, p, nil, recordPath, testutil.Log(t))
+	if err == nil {
+		err = os.WriteFile(path, []byte("<DivelementsFlightPlanner />"), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	noID := *p
+	noID.ID = ""
+
+	if Edited(dir, recordPath, &noID) || Edited(dir, "", p) {
+		t.Error("edited of a plan without an ID, or without a record")
+	}
+
+	r = readRecord(recordPath)
+	r.Files[0].Plan = ""
+
+	err = r.write(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if Edited(dir, recordPath, p) {
+		t.Error("edited of a record without the plan")
+	}
+
+	err = os.Remove(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if Edited(dir, recordPath, p) {
+		t.Error("edited once gone")
+	}
+}
+
+// A save whose write fails writes the record before back: the pilot's
+// edit of the plan before stays an edit of it, and isn't one of the plan
+// not written.
+func TestSaveFailedKeepsRecord(t *testing.T) {
+	t.Parallel()
+
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	p := testPlan(t)
+	p.ID = "196259292"
+	path := filepath.Join(dir, FileName)
+
+	err := Save(dir, p, nil, recordPath, testutil.Log(t))
+	if err == nil {
+		err = os.WriteFile(path, []byte("<DivelementsFlightPlanner />"), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := readRecord(recordPath)
+	newer := *p
+	newer.Generated = p.Generated.Add(time.Hour)
+
+	// A folder in the file's place fails the write.
+	err = os.Rename(path, path+".edited")
+	if err == nil {
+		err = os.Mkdir(path, 0o700)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if Save(dir, &newer, nil, recordPath, testutil.Log(t)) == nil {
+		t.Fatal("saved over a folder")
+	}
+
+	err = os.Remove(path)
+	if err == nil {
+		err = os.Rename(path+".edited", path)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if r := readRecord(recordPath); !reflect.DeepEqual(r, before) {
+		t.Errorf("record %+v, want %+v", r, before)
+	}
+
+	if !Edited(dir, recordPath, p) || Edited(dir, recordPath, &newer) {
+		t.Error("after the failed write: not edited, or edited of the newer plan")
 	}
 }
 

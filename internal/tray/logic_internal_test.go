@@ -128,14 +128,16 @@ func TestMenu(t *testing.T) {
 	}
 
 	if !slices.Equal(ids,
-		[]int{idVATSIM, idSimBrief, idImport, idMSFSPlan, idSettings, idCheck, idLog, idQuit}) {
+		[]int{
+			idVATSIM, idSimBrief, idImport, idLook, idMSFSPlan, idSettings, idCheck, idLog, idQuit,
+		}) {
 		t.Errorf("command IDs %v", ids)
 	}
 
 	want := []string{
 		"SkyDemonConnect v1.2.3", "Waiting for MSFS", "UDP: 127.0.0.1", "NMEA: COM11 at 115200",
 		"Route: EDDP-EDAC (route 2 of 3)", "GTN: SKYDEMON ready", "", vatsimText, simbriefText,
-		importText, msfsPlanText, "", settingsText, checkText, "Open log", "", "Quit",
+		importText, lookText, msfsPlanText, "", settingsText, checkText, "Open log", "", "Quit",
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("menu %q, want %q", texts, want)
@@ -198,38 +200,49 @@ func TestMenuVATSIM(t *testing.T) {
 	}
 }
 
-// Import latest SimBrief plan comes right after Plan in SimBrief, also
-// with -no-route, as it only needs SkyDemon's routes folder; without the
-// app's import it is greyed out.
+// Import latest SimBrief plan comes right after Plan in SimBrief, and
+// Check SimBrief now after it, also with -no-route, as they only need
+// SkyDemon's routes folder; without the app's import, or its watch, each
+// is greyed out.
 func TestMenuImport(t *testing.T) {
 	t.Parallel()
 
+	look := menuItem{text: lookText, id: idLook}
+
 	for _, tc := range []struct {
-		name  string
-		state menuState
-		want  menuItem
+		name       string
+		state      menuState
+		want, then menuItem
 	}{
-		{"on", menuState{}, menuItem{text: importText, id: idImport}},
+		{"on", menuState{}, menuItem{text: importText, id: idImport}, look},
 		{
 			"routes off",
 			menuState{noVATSIM: routesOffText, noSimBrief: routesOffText},
 			menuItem{text: importText, id: idImport},
+			look,
 		},
-		{"no import", menuState{noImport: true}, menuItem{text: importText}},
+		{"no import", menuState{noImport: true}, menuItem{text: importText}, look},
+		{
+			"no watch",
+			menuState{noLook: true},
+			menuItem{text: importText, id: idImport},
+			menuItem{text: lookText},
+		},
 	} {
 		items := menu(&tc.state)
 
 		i := slices.IndexFunc(items, func(m menuItem) bool {
 			return strings.HasPrefix(m.text, "Plan in SimBrief")
 		})
-		if i < 0 || i+1 >= len(items) || items[i+1] != tc.want {
-			t.Errorf("%s: menu %+v, want %+v after Plan in SimBrief", tc.name, items, tc.want)
+		if i < 0 || i+2 >= len(items) || items[i+1] != tc.want || items[i+2] != tc.then {
+			t.Errorf("%s: menu %+v, want %+v and %+v after Plan in SimBrief", tc.name, items,
+				tc.want, tc.then)
 		}
 	}
 }
 
-// Save route for MSFS comes right after Import latest SimBrief plan, and
-// is greyed out with -no-route, saying why.
+// Save route for MSFS comes right after Check SimBrief now, and is
+// greyed out with -no-route, saying why.
 func TestMenuMSFSPlan(t *testing.T) {
 	t.Parallel()
 
@@ -247,9 +260,9 @@ func TestMenuMSFSPlan(t *testing.T) {
 	} {
 		items := menu(&tc.state)
 
-		i := slices.IndexFunc(items, func(m menuItem) bool { return m.text == importText })
+		i := slices.IndexFunc(items, func(m menuItem) bool { return m.text == lookText })
 		if i < 0 || i+1 >= len(items) || items[i+1] != tc.want {
-			t.Errorf("%s: menu %+v, want %+v after the import", tc.name, items, tc.want)
+			t.Errorf("%s: menu %+v, want %+v after the check", tc.name, items, tc.want)
 		}
 	}
 }

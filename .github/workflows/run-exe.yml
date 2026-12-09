@@ -55,7 +55,8 @@ jobs:
             exit 1
           fi
           printf '%s  %s\n' "$ZIP_SHA256" "${zips[0]}" | sha256sum --check --strict
-          unzip -q "${zips[0]}" -d app
+          mkdir app
+          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "${zips[0]}" -C app
           SKYDEMONCONNECT_EXE="$(cygpath -w "$PWD/app/SkyDemonConnect.exe")"
           export SKYDEMONCONNECT_EXE
           go test -count=1 -run '^TestRealExe$' -v ./cmd/skydemon-connect | tee test.log

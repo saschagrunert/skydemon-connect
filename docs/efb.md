@@ -338,7 +338,7 @@ brake set after it, see
 [Cockpit set-up](#cockpit-set-up-at-the-routes-start): e.g. `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
 which the log says too. Fuel or payload you changed since stays: the
 line of the fuel and payload then says why not, e.g.
-`SkyDemon's fuel and payload changed: not loaded again, yours kept (fuel 25.0 gal, was 20.0 gal)`,
+`SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 20.0 gal)`,
 with **Load fuel and payload** below it. Only where the app sets up the
 cockpit, not where a route plugin does.
 
@@ -474,8 +474,10 @@ for it, once a flight:
    [Load fuel and payload](#fuel-and-payload) puts them into the
    aircraft, only with the engines off and the parking brake set.
 2. **COM radios:** COM2's active frequency to the departure's ATIS,
-   COM1's to its Delivery, else its Ground, and COM1's standby to Ground
-   where Delivery goes active: from MSFS's data of the airport at the
+   COM1's to its Delivery, else its Ground, else its Tower, e.g.
+   `COM ATIS/TWR` at an airport without either, else, at a field without
+   a tower, its CTAF, else its Unicom, and COM1's standby to Ground where
+   Delivery goes active: from MSFS's data of the airport at the
    route's first point. Where the route's lookup found no airport there,
    e.g. as MSFS still loaded the flight, the set-up looks for it again,
    by its code as SkyDemonConnect finds it among MSFS's airports, then
@@ -531,7 +533,25 @@ The status line tapped, in flight.
   default.
 - **Once a flight:** after it, nothing is set again until the next
   flight, so that what you set since stays, e.g. a clearance, also when
-  the route is loaded or sent again, or saved again with changes.
+  the route is loaded or sent again, or another route comes. But the
+  same route saved again in SkyDemon, the same file's from the same
+  start, before the flight, e.g. with another level, sets again what it
+  changed of the set-up: the autopilot's altitude to the new level, the
+  heading bug and courses to a new first leg, NAV and ADF standby to a
+  new first VOR or NDB, each only where the aircraft still holds what
+  the set-up put there; one you changed since stays, e.g. "ALT 9000
+  stays, not set to 11000: you changed it after the set-up". It waits as
+  the set-up does, for the set-up to have run, the switch on, and the
+  aircraft on the ground at the start, not taxiing, and is given up once
+  the aircraft has flown; one saved again meanwhile goes after it. It
+  reads back, and once more 10 seconds later. Its lines say so, e.g. "Autopilot
+  altitude FL110: the route's filed level, changed in SkyDemon", and so
+  does the status line, e.g.
+  `Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110`, and the
+  MFD, `SkyDemonConnect: Cockpit set again: ALT FL110`; where you
+  changed all it would set again, `Cockpit set again: nothing set`. The
+  fuel and payload load again as [Fuel and payload](#fuel-and-payload)
+  says.
 - **Whatever the aircraft held:** each value is set, and the fuel and
   payload loaded, whatever the aircraft held before, also one you set
   before the set-up, e.g. while it waited for the switch, the start or
@@ -610,19 +630,19 @@ The status line tapped, in flight.
   sim's airport data (taken as 121.850)". One you set meanwhile is left
   as it is, without a word. Each is read once more 10 seconds later: an
   aircraft whose radios boot slower than the avionics' power lasts, e.g.
-  with a TDS GTN, may put back its own frequency over the one set. One
-  back at what it was before is set again, once, while the switch is on
-  and the aircraft at the start, not taxiing, and read again 10 seconds
-  later, e.g. "COM1 Ground 121.830: EDSB's, of the sim's airport data
-  (set again after the aircraft put back 124.850)"; back again, it is
-  not taken, e.g. "COM1 went back to 124.850 after it was set, also when
-  set again: the aircraft's radio keeps its own", and so is one not set
-  again, e.g. "…, not set again: taxiing". The status line and its list
-  say so anew, at the time of the set-up, and the MFD where its line
-  changed. One at another value is yours and stays, e.g. "HDG set to
-  120 since: yours kept", the only case where the set-up keeps a value
-  as yours. An aircraft that keeps its own fuel and payload, e.g. with
-  its own tablet for them, takes none.
+  with a TDS GTN, may put back its own frequency over the one set, the
+  one it held before or another it stored. Any value no longer as set
+  is set again, once, while the switch is on and the aircraft at the
+  start, not taxiing, and read again 10 seconds later, e.g. "COM1 Ground
+  121.830: EDSB's, of the sim's airport data (set again after the
+  aircraft put back 124.850)"; changed again, it is not taken, e.g.
+  "COM2 went back to 124.325 after it was set, also when set again: the
+  aircraft's radio keeps its own", and so is one not set again, e.g.
+  "…, not set again: taxiing". Within these seconds the aircraft's own
+  change can't be told from yours: set yours after them. The status
+  line and its list say so anew, at the time of the set-up, and the MFD
+  where its line changed. An aircraft that keeps its own fuel and
+  payload, e.g. with its own tablet for them, takes none.
 
 ### Before take-off
 
@@ -637,7 +657,7 @@ and the line of the fuel and payload says so instead, in amber, with
 `Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
 Fuel in assumed litres isn't compared.
 
-<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
+<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM CTAF; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.

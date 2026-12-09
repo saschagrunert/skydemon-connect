@@ -21,8 +21,9 @@ brings:
   [which aircraft get the route](#which-aircraft-get-the-route). At the
   route's start it also
   [sets up the cockpit](docs/efb.md#cockpit-set-up-at-the-routes-start),
-  once a flight: the fuel and payload, the radios to the departure's
-  ATIS and Delivery and the route's VORs and NDB, the heading bug and
+  once a flight, and what the route changed once saved again at its
+  start: the fuel and payload, the radios to the departure's ATIS and
+  Delivery and the route's VORs and NDB, the heading bug and
   course to the first leg's, the altimeter to QNH, and the autopilot's
   altitude, with one switch in the EFB app.
 - [**A pilot log in the EFB:**](docs/efb.md#the-efb-app) the route
@@ -41,8 +42,8 @@ brings:
   Nothing is planned until you press Generate there. It also
   [imports your latest SimBrief plan](docs/simbrief.md#importing-from-simbrief)
   as a SkyDemon route, from the tray menu or the EFB app, or by itself as
-  you generate a new one, for your SkyDemon aircraft with its own fuel
-  and payload and with its alternate as a second route, to fly a plan
+  you generate a new one, for your SkyDemon aircraft with its default
+  fuel and payload and with its alternate as a second route, to fly a plan
   made in SimBrief with SkyDemon.
 - **MSFS's World Map:** it saves the route
   [as a flight plan for MSFS](docs/flight-plans.md#flight-plans-for-msfs), to
@@ -468,9 +469,9 @@ accounts. It sends only this, for the features you use:
   and with the EFB app's **Create SkyDemon aircraft** once a SimBrief
   user is set up, your SimBrief username or pilot ID, to
   [SimBrief](https://www.simbrief.com); with a SimBrief user set up, also
-  as it starts and as MSFS connects, every 5 minutes while MSFS is
-  connected and more often after **Plan in SimBrief** and as the EFB app
-  starts a flight, to
+  as it starts, as MSFS connects, every minute and more often after
+  **Plan in SimBrief** and as the EFB app starts a flight, and with
+  **Check SimBrief now** in the tray menu, to
   [import new plans](docs/simbrief.md#new-plans-by-themselves), unless
   **Import new SimBrief plans** is off.
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or

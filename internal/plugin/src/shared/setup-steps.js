@@ -317,7 +317,8 @@
 
   /**
    * COM2's active frequency to the departure's ATIS, COM1's to its
-   * Delivery, else its Ground, and COM1's standby to Ground where
+   * Delivery, else its Ground, else its Tower, else, at a field without
+   * one, its CTAF, else its Unicom, and COM1's standby to Ground where
    * Delivery goes active: of the sim's airport data, of the airport at
    * the route's first point, an aerodrome, else none, skipped saying
    * why, see SetupFor.noDeparture. A radio the aircraft lacks is left
@@ -388,9 +389,31 @@
     } else if (ground > 0) {
       com("com1", "K:COM_RADIO_SET_HZ", ground, "COM1", "COM1 Ground", "GND");
     } else {
-      skipped.push(
-        "COM1 not set: no Delivery or Ground in the sim's airport data",
-      );
+      // The tower, and a field's own frequency without one: the first
+      // the pilot calls there.
+      const other = [
+        { type: FREQUENCY.Tower, what: "Tower", part: "TWR" },
+        { type: FREQUENCY.CTAF, what: "CTAF", part: "CTAF" },
+        { type: FREQUENCY.Unicom, what: "Unicom", part: "UNICOM" },
+      ]
+        .map((f) =>
+          Object.assign({ mhz: airportFrequency(airport, f.type) }, f),
+        )
+        .find((f) => f.mhz > 0);
+      if (other) {
+        com(
+          "com1",
+          "K:COM_RADIO_SET_HZ",
+          other.mhz,
+          "COM1",
+          "COM1 " + other.what,
+          other.part,
+        );
+      } else {
+        skipped.push(
+          "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data",
+        );
+      }
     }
   }
 
@@ -482,7 +505,7 @@
     } else if (!SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")) {
       why = "the parking brake is off";
     } else if (changed) {
-      why = "yours kept (" + changed + ")";
+      why = "you changed them since (" + changed + ")";
     } else {
       try {
         const all = loadPlan(w.route);
@@ -691,15 +714,20 @@
    * one by one as needed, from the last, the radios' and the loads'
    * first, then the heading's and the autopilot's, cut as a last resort;
    * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN". ""
-   * for nothing.
+   * for nothing. With again, of a set again, see CockpitSetup.again,
+   * e.g. "Cockpit set again: ALT FL110", or "Cockpit set again; not
+   * taken: ALT", or "Cockpit set again: nothing set" for nothing.
    * @param {[string, string][]} parts
    * @param {string[]} failed
+   * @param {boolean} [again]
    */
-  function setupSummary(parts, failed) {
+  function setupSummary(parts, failed, again) {
     if (parts.length === 0 && failed.length === 0) {
-      return "";
+      // A set again that kept only the pilot's values: its lines say so.
+      return again ? "Cockpit set again: nothing set" : "";
     }
     const notTaken = failed.length > 0 ? "not taken: " + failed.join(", ") : "";
+    const head = again ? "Cockpit set again" : "Cockpit set";
     /** @param {Set<number>} short the parts shown without their value */
     const text = (short) => {
       const shown = parts.map(([name, value], i) => {
@@ -709,11 +737,9 @@
         return value && !short.has(i) ? name + " " + value : name;
       });
       if (shown.length === 0) {
-        return "Cockpit set-up " + notTaken;
+        return again ? head + "; " + notTaken : "Cockpit set-up " + notTaken;
       }
-      return (
-        "Cockpit set: " + shown.join(", ") + (notTaken ? "; " + notTaken : "")
-      );
+      return head + ": " + shown.join(", ") + (notTaken ? "; " + notTaken : "");
     };
     // From the last part: the autopilot's and the heading's come first,
     // and what they set matters most.

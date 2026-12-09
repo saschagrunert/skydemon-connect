@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // declaration starts SkyDemon's files.
@@ -16,9 +18,15 @@ const declaration = `<?xml version="1.0" encoding="utf-8"?>` + "\n"
 // great-circle route from an aerodrome, its legs RhumbLineRoute with
 // LevelChange="B", ReferencedAirfields at its end, Rules="Ifr", the level
 // in feet, no AircraftReference, no CruiseProfile and no weight and
-// balance, WeightBalance and PlannedFuel, which SkyDemon writes of a
-// route planned in it, as a rule its aircraft's DefaultValues; not yet
-// tried with an aircraft found there. CONFIRMED as SkyDemon writes it,
+// balance. CONFIRMED as SkyDemon writes them, see testdata: the weight
+// and balance, a LoadingPoint of each of the aircraft's, in its order,
+// after the legs, the Weight in kg, of a tank in litres, or kg by mass,
+// to two decimals, and PlannedFuel on the route, to six, not the fuel of
+// all tanks; for a route planned in SkyDemon, as a rule its aircraft's
+// DefaultValues; not yet tried in SkyDemon as written here. PlannedFuel
+// as the first FuelLoadingPoint's fuel is UNCONFIRMED where the tanks
+// hold different amounts: SkyDemon's routes in testdata have tanks of
+// the same, only a made-up one differs. CONFIRMED as SkyDemon writes it,
 // of a pilot's route of its IFR+VFR rules, which
 // keeps its VFR charts: Rules="Mixed" on the PrimaryRoute, which
 // ParseRoutes reads as IFR, as any but Vfr; testdata has a made-up one.
@@ -47,7 +55,7 @@ const (
 // FormatRoutes is routes as SkyDemon's .flightplan, as SkyDemon writes
 // one. Each goes from its first point at its level, each leg at its
 // point's level, IFR+VFR or VFR, with its CruiseProfile and Departure,
-// if any:
+// if any, and its Loads as its weight and balance, if any:
 //
 //	<PrimaryRoute CourseType="GreatCircle" Start="N505157.30 E0070833.90" StartType="Aerodrome"
 //	    Level="FL75" Rules="Mixed">
@@ -57,8 +65,7 @@ const (
 // Levels are in feet, or flight levels with FlightLevel, reached by each
 // leg's start; a leg at the route's level, or at none, is at the
 // route's, "MSL". LevelAtEnd isn't written, nor anything else of a
-// route, e.g. its Loads: SkyDemon then loads the aircraft as for a route
-// planned in it. The first is the PrimaryRoute, with a reference to its
+// route. The first is the PrimaryRoute, with a reference to its
 // aircraft if it only refers to it, AircraftReferred; each after it is a
 // Route, as SkyDemon saves a plan of several flights, see the package's
 // doc. Several are CONFIRMED as SkyDemon writes them, see testdata; not
@@ -109,7 +116,7 @@ func writeRoute(b *bytes.Buffer, element string, r *Route) {
 	b.WriteString(`  <` + element + ` CourseType="` + courseType + `" Start="` +
 		Position(start.Lat, start.Lon) + `" StartType="` + Attr(start.Type) + `" Level="` +
 		levelAttr(r.LevelFt, r.FlightLevel) + `"` + cruiseProfile(r.CruiseProfile) +
-		departure(r.Departure) + ` Rules="` + rules + `">` + "\n")
+		departure(r.Departure) + ` Rules="` + rules + `"` + plannedFuel(r.Loads) + ">\n")
 
 	for _, pt := range r.Points[1:] {
 		level := levelRoute
@@ -122,7 +129,46 @@ func writeRoute(b *bytes.Buffer, element string, r *Route) {
 			"\n")
 	}
 
+	writeLoads(b, r.Loads)
 	b.WriteString("    <ReferencedAirfields />\n  </" + element + ">\n")
+}
+
+// plannedFuel is the PlannedFuel attribute of a route of loads, with its
+// space before, the first tank's fuel, as SkyDemon writes it, of none
+// 0: "" without loads.
+func plannedFuel(loads []route.Load) string {
+	if len(loads) == 0 {
+		return ""
+	}
+
+	fuel := 0.0
+
+	for _, l := range loads {
+		if l.Fuel {
+			fuel = l.Amount
+
+			break
+		}
+	}
+
+	return ` PlannedFuel="` + strconv.FormatFloat(fuel, 'f', 6, 64) + `"`
+}
+
+// writeLoads writes loads, in their order, as a route's WeightBalance:
+// nothing without.
+func writeLoads(b *bytes.Buffer, loads []route.Load) {
+	if len(loads) == 0 {
+		return
+	}
+
+	b.WriteString("    <WeightBalance>\n")
+
+	for _, l := range loads {
+		b.WriteString(`      <LoadingPoint Name="` + Attr(l.Name) + `" Weight="` +
+			strconv.FormatFloat(l.Amount, 'f', 2, 64) + `" />` + "\n")
+	}
+
+	b.WriteString("    </WeightBalance>\n")
 }
 
 // cruiseProfile is the CruiseProfile attribute of a route of the profile,

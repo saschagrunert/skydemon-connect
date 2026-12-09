@@ -4280,10 +4280,11 @@ test("cockpit set-up, autopilot altitude: set at the route's start to its first 
   assert.deepEqual(g.keys, [3000]);
   assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
 
-  // Nor for a new route at its start, e.g. saved again with changes,
-  // which might replace a clearance the pilot set.
+  // Nor for a new route at its start, of another file, which might
+  // replace a clearance the pilot set.
   const next = Object.assign({}, VFR_ROUTE, {
     id: "r2",
+    name: "Cc - Dd",
     points: VFR_ROUTE.points.map((pt, i) =>
       i === 1 ? Object.assign({}, pt, { levelFt: 4500 }) : pt,
     ),
@@ -4306,6 +4307,46 @@ test("cockpit set-up, autopilot altitude: set at the route's start to its first 
     g.scope.screen.textContent,
     "SkyDemonConnect: Cockpit set: ALT 4500, HDG 090",
   );
+});
+
+test("cockpit set-up: a route saved again at its start sets again what it changed, not what the pilot changed since", async () => {
+  const g = await withAutopilot();
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, [3000]);
+  // VFR_ROUTE saved again, minutes after, its first leg at feet.
+  const again = (minutes, feet) =>
+    Object.assign({}, VFR_ROUTE, {
+      id: "r" + minutes,
+      savedAt: (VFR_ROUTE.savedAt || 0) + minutes * 60000,
+      points: VFR_ROUTE.points.map((pt, i) =>
+        i === 1 ? Object.assign({}, pt, { levelFt: feet }) : pt,
+      ),
+    });
+
+  await pollFor(g, again(1, 4500));
+  assert.deepEqual(g.keys, [3000, 4500]);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set again: ALT 4500",
+  );
+  assert.deepEqual(setupLines(g), [
+    "Autopilot altitude 4,500 ft: the route's first leg, changed in SkyDemon",
+  ]);
+  assert.match(g.p.setupDone, /^Cockpit set again: ALT 4500\n/);
+
+  // The pilot set the altitude since: it stays, which its line says.
+  g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 6000;
+  await pollFor(g, again(2, 5500));
+  assert.deepEqual(g.keys, [3000, 4500]);
+  assert.deepEqual(setupLines(g), [
+    "ALT 6000 stays, not set to 5500: you changed it after the set-up",
+  ]);
+
+  // Once flown, nothing.
+  g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 5500;
+  g.p.seen.flew = true;
+  await pollFor(g, again(3, 7500));
+  assert.deepEqual(g.keys, [3000, 4500]);
 });
 
 test("cockpit set-up: one that fails once it started says so, not that it sets up", async () => {
@@ -5246,9 +5287,42 @@ test("cockpit set-up: the MFD's line fits, shortened from the last part", () => 
   );
   assert.equal(cut.length, 58);
   assert.match(cut, /^Cockpit set: ALT; not taken: HDG, .*…$/);
+
+  // A set again shortens its parts the same, within the MFD's line with
+  // "SkyDemonConnect: " before it, not cut after them.
+  const again = setupSummary(
+    [
+      ["ALT", "FL110"],
+      ["HDG/CRS", "075"],
+      ["NAV", "INN/LEG"],
+      ["ADF", "DR"],
+    ],
+    [],
+    true,
+  );
+  assert.equal(again, "Cockpit set again: ALT FL110, HDG/CRS 075, NAV, ADF");
+  assert.ok(("SkyDemonConnect: " + again).length <= 75);
+  const notTaken = setupSummary(
+    [
+      ["ALT", "FL110"],
+      ["HDG/CRS", "075"],
+      ["NAV", "INN/LEG"],
+    ],
+    ["COM1", "COM2", "ADF"],
+    true,
+  );
+  assert.ok(notTaken.length <= 58, notTaken);
+  assert.match(
+    notTaken,
+    /^Cockpit set again: ALT, HDG\/CRS, NAV; not taken: COM1, /,
+  );
+  assert.equal(
+    setupSummary([], ["ALT"], true),
+    "Cockpit set again; not taken: ALT",
+  );
 });
 
-test("cockpit set-up: COM1 to Ground without Delivery, each radio only where there is one and the airport has it", async () => {
+test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unicom, each radio only where there is one and the airport has it", async () => {
   const airport = (frequencies) =>
     [Object.assign(fac("A", "EDAA", 50, 7), { frequencies })].concat(
       NAV_FACILITIES.slice(1),
@@ -5274,13 +5348,58 @@ test("cockpit set-up: COM1 to Ground without Delivery, each radio only where the
     ),
   );
 
-  // Neither Delivery nor Ground, nor ATIS: none, also of frequencies the
-  // radios don't tune.
-  const none = await withCockpit(
+  // Neither Delivery nor Ground: the Tower goes active, as at LOWI, before
+  // a CTAF.
+  const tower = await withCockpit(
     {},
     {
       facilities: airport([
         { type: 4, freqMHz: 122.8, name: "CTAF" },
+        { type: 6, freqMHz: 118.1, name: "TOWER" },
+        { type: 1, freqMHz: 126.03, name: "ATIS" },
+      ]),
+    },
+  );
+  await pollFor(tower, NAV_ROUTE);
+  assert.deepEqual(coms(tower), [
+    ["K:COM2_RADIO_SET_HZ", 126030000],
+    ["K:COM_RADIO_SET_HZ", 118100000],
+  ]);
+  assert.ok(
+    setupLines(tower).includes(
+      "COM1 Tower 118.100: EDAA's, of the sim's airport data",
+    ),
+  );
+
+  // Without a Tower either, a field's CTAF, also beside a Unicom, else
+  // its Unicom.
+  for (const [type, name, what] of [
+    [4, "CTAF", "CTAF"],
+    [3, "UNICOM", "Unicom"],
+  ]) {
+    const others =
+      type === 4 ? [{ type: 3, freqMHz: 123.5, name: "UNICOM" }] : [];
+    const field = await withCockpit(
+      {},
+      {
+        facilities: airport(others.concat([{ type, freqMHz: 122.8, name }])),
+      },
+    );
+    await pollFor(field, NAV_ROUTE);
+    assert.deepEqual(coms(field), [["K:COM_RADIO_SET_HZ", 122800000]]);
+    assert.ok(
+      setupLines(field).includes(
+        "COM1 " + what + " 122.800: EDAA's, of the sim's airport data",
+      ),
+    );
+  }
+
+  // None of them: none, also of frequencies the radios don't tune.
+  const none = await withCockpit(
+    {},
+    {
+      facilities: airport([
+        { type: 6, freqMHz: 140, name: "TOWER" },
         { type: 1, freqMHz: 0, name: "ATIS" },
         { type: 7, freqMHz: 140, name: "DELIVERY" },
       ]),
@@ -5290,7 +5409,7 @@ test("cockpit set-up: COM1 to Ground without Delivery, each radio only where the
   assert.deepEqual(coms(none), []);
   assert.ok(
     setupLines(none).includes(
-      "COM1 not set: no Delivery or Ground in the sim's airport data",
+      "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data",
     ),
   );
 

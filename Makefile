@@ -167,8 +167,11 @@ EXE := $(if $(filter windows,$(HOST_OS)),.exe)
 GOLANGCI_LINT_ARCHIVE := $(if $(filter windows,$(HOST_OS)),zip,tar.gz)
 SHELLCHECK_ARCHIVE := $(if $(filter windows,$(HOST_OS)),zip,tar.gz)
 TYPOS_ARCHIVE := $(if $(filter windows,$(HOST_OS)),zip,tar.gz)
-# unpack extracts file $(2) from archive $(1) into $(BUILD_DIR).
-unpack = $(if $(filter windows,$(HOST_OS)),unzip -q -o -j $(1) $(2) -d $(BUILD_DIR),tar -xzf $(1) -C $(BUILD_DIR) --strip-components=1 $(2))
+# unpack extracts file $(2) from archive $(1) into $(BUILD_DIR), without
+# its folders. Zips by Windows' own tar (bsdtar), as Git Bash's or
+# MSYS2's (GNU) can't read them, and Git Bash may lack unzip.
+WINDOWS_TAR = "$$(cygpath -u "$$SYSTEMROOT")/System32/tar.exe"
+unpack = $(if $(filter windows,$(HOST_OS)),$(WINDOWS_TAR) -xf $(1) -C $(BUILD_DIR) --strip-components=$$(($(words $(subst /, ,$(2)))-1)) $(2),tar -xzf $(1) -C $(BUILD_DIR) --strip-components=1 $(2))
 
 # The code is mostly Windows-only (SimConnect, Win32 tray, COM ports), so
 # it is linted for both: the host run never loads *_windows.go files.
@@ -428,8 +431,7 @@ golangci-lint: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Check the pinned gol
 	$(GOLANGCI_LINT) version
 	$(GOLANGCI_LINT) fmt --diff ./...
 
-# Windows releases are zips: unzip unpacks them, as Git Bash's or MSYS2's
-# tar (GNU) can't.
+# Windows releases are zips, see unpack.
 $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE):
 	@mkdir -p $(BUILD_DIR)
 	curl -sSfL --retry 3 -o $(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE) \

@@ -147,6 +147,11 @@ type Aircraft struct {
 
 	// Cruise are its cruise profiles, in its order.
 	Cruise []CruiseProfile
+	// Defaults are its loading points, in its order, each with what
+	// SkyDemon puts there for a new route, its DefaultValue, in the
+	// units SkyDemon saves, see route.Load: a route's weight and balance
+	// as SkyDemon loads the aircraft by its defaults.
+	Defaults []route.Load
 }
 
 // CruiseProfile is one of an aircraft's cruise profiles: its airspeeds,
@@ -206,8 +211,23 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 		out.Cruise = append(out.Cruise, a.Cruise[i].profile())
 	}
 
+	for _, p := range a.LoadingPoints.All {
+		fuel := p.XMLName.Local == fuelPoint
+		if !fuel && p.XMLName.Local != payloadPoint {
+			continue
+		}
+
+		out.Defaults = append(out.Defaults, route.Load{
+			Name: p.Name, Fuel: fuel, Amount: max(number(p.DefaultValue), 0),
+		})
+	}
+
 	return out
 }
+
+// payloadPoint is the element of a place for payload among an
+// aircraft's loading points.
+const payloadPoint = "LoadingPoint"
 
 // aircraftExt is the extension of SkyDemon's aircraft files.
 const aircraftExt = ".aircraft"

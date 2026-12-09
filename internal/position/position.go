@@ -91,6 +91,13 @@ type Flight struct {
 	// Live is whether Sample is current: not while the sim's Esc menu
 	// holds the flight, Sample then the last before it.
 	Live bool
+	// Placed is whether the sim has placed the aircraft in the flight:
+	// it stood on the ground, or flew, off the ground at TaxiKnots or
+	// more, moving from one position to the next. While MSFS loads a
+	// flight, it reports a position in the air that stands still, of
+	// which it isn't known yet whether the aircraft starts on the ground
+	// or in the air.
+	Placed bool
 }
 
 // IsNullIsland reports whether s sits at 0°/0°, which the simulator reports

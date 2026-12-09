@@ -133,11 +133,17 @@ The route holds:
   SkyDemonConnect and the EFB app then take the aircraft's first
   profile, as SkyDemon seems to, and the box says so where the aircraft
   has more than one;
-- no weight and balance, so that SkyDemon loads the aircraft as for a
-  route planned there from scratch, with the fuel and payload set up for
-  it in SkyDemon, which the EFB app's Load loads once you saved the route
-  there, see [Fuel and payload](efb.md#fuel-and-payload). SimBrief's own
-  fuel and payload aren't taken;
+- with that aircraft, SkyDemon's default loading and fuel, from the
+  aircraft's own defaults: each of its loading points with what SkyDemon
+  puts there for a new route, its tanks and seats in its order, and the
+  planned fuel of its first tank, as SkyDemon saves a route planned there
+  from scratch, for both routes (not yet confirmed where the tanks'
+  defaults differ: SkyDemon may plan another amount then); so the EFB
+  app's [Load](efb.md#fuel-and-payload) and the
+  [cockpit set-up](efb.md#cockpit-set-up-at-the-routes-start) have them
+  at once. Change them in SkyDemon and save the route there as ever.
+  SimBrief's own fuel and payload aren't taken; without the aircraft,
+  the route has none;
 - SimBrief's off-block time, the Departure its plan shows, else its
   planned takeoff time, as the route's departure time, as SkyDemon saves
   it, in UTC, as SkyDemon shows it; the alternate's route has none.
@@ -191,15 +197,20 @@ you generated before starting MSFS. **Import new SimBrief plans** in
 has `no-simbrief-auto=true`.
 
 It asks SimBrief for your latest plan as it starts, once MSFS connected
-or 30 seconds after without it, and as MSFS connects, then every 5
-minutes while MSFS is connected; and every 30 seconds for
-30 minutes after **Plan in SimBrief** opened SimBrief's page, from the
-tray or the EFB app, and for 2 minutes after the EFB app first asks in a
-flight. Without MSFS it asks nothing else. It asks once at a time, and
-after a request that failed, e.g. offline, waits longer each time, from
-a minute up to an hour, until **Plan in SimBrief**, a SimBrief user
-changed, **Import new SimBrief plans** ticked again or MSFS connecting.
-SimBrief having no plan yet is no failure.
+or 30 seconds after without it, and as MSFS connects, then every minute,
+with MSFS or without, e.g. while you plan with SkyDemon open; and every
+30 seconds for 30 minutes after **Plan in SimBrief** opened SimBrief's
+page, from the tray or the EFB app, and for 2 minutes after the EFB app
+first asks in a flight. **Check SimBrief now** in the tray menu asks at
+once, and a balloon says what it found, e.g.
+`No new SimBrief plan: your latest, EDDK–EDLN, made 3 hours ago, was looked at before.`;
+with **Import new SimBrief plans** off, it imports your latest plan as
+**Import latest SimBrief plan** does. It asks once at a time, and after
+a request that failed, e.g. offline, waits longer each time, from a
+minute up to an hour, until **Plan in SimBrief**, a SimBrief user
+changed, **Import new SimBrief plans** ticked again, MSFS connecting or
+**Check SimBrief now**. SimBrief having no plan yet is no failure. The
+log says nothing of a look that finds the plan seen last again.
 
 It notes the plan seen last, by SimBrief's ID of it, when SimBrief made
 it and a hash of your SimBrief user, in
@@ -221,17 +232,32 @@ an import of yours, and imports a plan once it is saved, by these rules:
   **Import new SimBrief plans** is ticked again: a plan you generated
   before starting SkyDemonConnect, e.g. on your phone, is imported.
 - In flight, or while the aircraft moves on the ground at 30 kt or more,
-  e.g. taking off or landing, a new plan waits, which the log says, and
-  is imported once the aircraft is on the ground below that, e.g.
-  taxiing in, or the flight ended, e.g. in MSFS's menu or closed, if it
-  is still your latest. A newer one made meanwhile takes its place.
-  Until MSFS tells of the flight, e.g. as it connects after a restart
-  of SkyDemonConnect in flight, a plan waits too, up to 2 minutes
-  without a flight, e.g. in MSFS's menu.
+  e.g. taking off or landing, a new plan waits, which the log says once
+  (`simbrief: plan … waits for the end of the flight`), and is imported
+  once the aircraft is on the ground below that, e.g. taxiing in, or the
+  flight ended, e.g. in MSFS's menu or closed, if it is still your
+  latest: a plan that waits is looked at again every 30 seconds, without
+  asking SimBrief, by the same rules. A newer one made meanwhile takes
+  its place. In flight counts only once MSFS placed the aircraft: as it
+  loads a flight, it reports a position in the air that stands still,
+  which isn't a flight yet. Until MSFS tells of the flight and placed
+  the aircraft, e.g. as it loads the flight, or connects after a
+  restart of SkyDemonConnect in flight, a plan waits too, which the log
+  says once (`simbrief: plan … waits until the aircraft is placed`), up
+  to 2 minutes without a flight, e.g. in MSFS's menu. A flight that
+  starts on the ground at an airport, the aircraft standing or taxiing,
+  imports it at once.
 - An import of yours, from the tray or the EFB app, goes first: it ends
   a look of SkyDemonConnect's running and imports your latest plan, as
   always. A plan whose save failed, e.g. without the Routes folder, is
   tried again at the next look.
+- Neither SkyDemonConnect nor an import of yours saves the plan
+  `SimBrief.flightplan` holds already again, by SimBrief's ID of it and
+  when SimBrief made it, once you changed that file since, e.g. saved it
+  in SkyDemon with another level: yours is kept, and the box, the EFB
+  app's card or the balloon says so, e.g.
+  `SimBrief's plan LOWI–LIPB is already imported as SimBrief.flightplan, and you changed it in SkyDemon since: yours is kept. A newer plan from SimBrief replaces it.`
+  A newer plan from SimBrief replaces the file, as ever.
 
 It saves as **Import latest SimBrief plan** does, into
 `SimBrief.flightplan`. A balloon says so, e.g.
