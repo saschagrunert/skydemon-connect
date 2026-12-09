@@ -1530,21 +1530,24 @@
   // strings or IcaoValues, see searchesValues, by icaoKey.
   /** @type {Map<unknown, { loader: FacilityLoader, session: NearestSearchSession, found: Map<string, unknown> }>} */
   const searches = new Map();
-  // searching runs them one after the other, a search's found being its
-  // last one's. generation counts the failed ones: a lookup still running
-  // after it failed by its time keeps the session it starts to itself.
-  let searching = Promise.resolve();
-  let generation = 0;
+  // searchQueue runs them one after the other, a search's found being
+  // its last one's. searchGeneration counts the failed ones: a lookup
+  // still running after it failed by its time keeps the session it starts
+  // to itself.
+  let searchQueue = Promise.resolve();
+  let searchGeneration = 0;
 
   /**
    * The sim's facility of a kind nearest to p within m metres, as
    * { fac, m } with its distance, or null. A lookup the sim doesn't answer
    * fails after limitMs, with timedOut set, so that the ones after it run:
-   * see within. fresh: in a new session, which the searches after it
-   * keep, see searchNearest.
+   * see within; one still queued at end, by Date.now, if given, isn't
+   * started, as none waits for it, see nearestAirport. fresh: in a new
+   * session, which the searches after it keep, see searchNearest.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
    * @param {boolean} [fresh]
+   * @param {number} [end]
    * @returns {Promise<Near | null>}
    */
   function nearestFacility(
@@ -1555,19 +1558,25 @@
     m,
     limitMs,
     fresh,
+    end,
   ) {
-    const next = searching.then(() =>
-      within(
+    const next = searchQueue.then(() => {
+      const left =
+        end === undefined ? limitMs : Math.min(limitMs, end - Date.now());
+      if (left <= 0) {
+        throw new Error("not searched, its time was up");
+      }
+      return within(
         searchNearest(loader, p, searchType, facilityType, m, fresh),
-        limitMs,
+        left,
       ).catch((e) => {
         // A search that failed may be off: the next one starts anew.
-        generation++;
+        searchGeneration++;
         searches.delete(searchType);
         throw e;
-      }),
-    );
-    searching = next.catch(() => {});
+      });
+    });
+    searchQueue = next.catch(() => {});
     return next;
   }
 
@@ -1633,7 +1642,7 @@
    * @returns {Promise<Near | null>}
    */
   async function searchNearest(loader, p, searchType, facilityType, m, fresh) {
-    const started = generation;
+    const started = searchGeneration;
     let search = fresh ? undefined : searches.get(searchType);
     if (!search || search.loader !== loader) {
       search = {
@@ -1646,7 +1655,7 @@
       if (searchType === sdk.FacilitySearchType.Intersection) {
         allIntersections(search.session);
       }
-      if (started === generation) {
+      if (started === searchGeneration) {
         searches.set(searchType, search);
       }
     }
@@ -1760,13 +1769,17 @@
   /**
    * The sim's airport nearest to p within AERODROME_MATCH_M whose code is
    * of AIRPORT_IDENT, or null; fresh: searched in a new session, see
-   * searchNearest.
+   * searchNearest. Fails after AIRPORT_SEARCH_MS without an answer, or
+   * after limitMs, if given, from now, the time the searches before it
+   * take counted too: not started once that is up.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
    * @param {boolean} [fresh]
+   * @param {number} [limitMs]
    */
-  async function nearestAirport(loader, p, fresh) {
-    const near = await nearestFacility(
+  async function nearestAirport(loader, p, fresh, limitMs) {
+    const end = limitMs === undefined ? undefined : Date.now() + limitMs;
+    const search = nearestFacility(
       loader,
       p,
       sdk.FacilitySearchType.Airport,
@@ -1774,7 +1787,20 @@
       AERODROME_MATCH_M,
       AIRPORT_SEARCH_MS,
       fresh,
+      end,
     );
+    // Failed by its limit, the time the search left counted too: said as
+    // the limit, whichever timer came first.
+    const near = await (limitMs === undefined
+      ? search
+      : within(search, limitMs).catch((e) => {
+          if (!e || !e.timedOut) {
+            throw e;
+          }
+          const late = new Error("no answer in " + limitMs / 1000 + " s");
+          late.timedOut = true;
+          throw late;
+        }));
     return near ? near.fac : null;
   }
 
@@ -1795,12 +1821,14 @@
    * sim's airports at p, an aerodrome, see ServerRoute.airports, where it
    * lies within AERODROME_MATCH_M of p, else null, also without a code:
    * for where nearestAirport found none, as its search may right after
-   * the sim loaded a flight. Fails after SEARCH_MS without an answer.
+   * the sim loaded a flight. Fails after limitMs without an answer,
+   * SEARCH_MS by default.
    * @param {FacilityLoader} loader
    * @param {ServerPoint} p
    * @param {string | undefined} code
+   * @param {number} [limitMs]
    */
-  async function airportByCode(loader, p, code) {
+  async function airportByCode(loader, p, code, limitMs = SEARCH_MS) {
     if (typeof code !== "string" || !AIRPORT_IDENT.test(code)) {
       return null;
     }
@@ -1809,7 +1837,7 @@
       facility(loader, sdk.FacilityType.Airport, airportIcao(code)).catch(
         () => null,
       ),
-      SEARCH_MS,
+      limitMs,
     );
     return fac &&
       ident(fac) === code &&
@@ -1866,19 +1894,28 @@
    * The sim's airport at p, an aerodrome, looked up again, as the lookup
    * as its route came found none, e.g. as the sim still loaded the
    * flight: by code, its code, if any, see airportByCode, else by a
-   * search in a new session, see nearestAirport. As { fac, how }, how
-   * saying how it was found, else why none was, e.g. "none within 1 NM
-   * of it, nor EDDP by its code". Never fails.
+   * search in a new session, see nearestAirport, both within about
+   * limitMs in all, so that a lookup that takes long still says which
+   * got no answer. As { fac, how }, how saying how it was found, else why
+   * none was, e.g. "none within 1 NM of it, nor EDDP by its code". Never
+   * fails.
    * @param {FacilityLoader} loader
    * @param {ServerPoint} p
    * @param {string | undefined} code
+   * @param {number} limitMs
    * @returns {Promise<{ fac: any, how: string }>}
    */
-  async function airportAgain(loader, p, code) {
+  async function airportAgain(loader, p, code, limitMs) {
+    const end = Date.now() + limitMs;
     const radius = AERODROME_MATCH_M / METERS_PER_NM + " NM";
     let byCode = code ? ", nor " + code + " by its code" : "";
     try {
-      const fac = await airportByCode(loader, p, code);
+      const fac = await airportByCode(
+        loader,
+        p,
+        code,
+        Math.min(SEARCH_MS, limitMs),
+      );
       if (fac) {
         return { fac, how: "by its code" };
       }
@@ -1887,7 +1924,13 @@
     }
     let near = "none within " + radius + " of it";
     try {
-      const fac = await nearestAirport(loader, p, true);
+      const fac = await nearestAirport(
+        loader,
+        p,
+        true,
+        // In whole seconds, as its failure says them, at least one.
+        Math.max(1, Math.floor((end - Date.now()) / 1000)) * 1000,
+      );
       if (fac) {
         return { fac, how: "by a search within " + radius };
       }
@@ -2917,8 +2960,9 @@
    * it wasn't. result: "set", "not" or "" for the pilot's meanwhile,
    * once read back; got, what was read back, shown, the line said of it
    * since, and back, what the aircraft put back, once set again, see
-   * recheck.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<void>, group: string, part: string, label: string, keeper: string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number }} SetupStep
+   * recheck; byKnob: a KAS 297B's knob clicked to set it, see
+   * altitudeSet.
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean }} SetupStep
    */
 
   /**
@@ -3250,8 +3294,8 @@
      * null for nothing: each value by its key event, as MSFS's standard
      * input sets it, the fuel and payload as the EFB app's Load puts
      * them, whatever the aircraft held, all read back AP_VERIFY_MS later.
-     * One read back neither as set nor unchanged the pilot set meanwhile:
-     * nothing is said of it.
+     * One read back neither as set nor unchanged the pilot set meanwhile,
+     * see readStep: nothing is said of it.
      * Not while the aircraft taxies, faster than TAXI_OUT_KT, nor away
      * from the route's start, nor while it is off: the route waits then,
      * tried again with each poll, see tick, the reason in state; given up
@@ -3361,9 +3405,9 @@
       const plan = loadsPlan(found, null, skipped);
       this.loads = !plan && enginesOff() ? held : null;
 
-      // The set-up runs while its flight does and no route came since.
-      const live = () =>
-        generation === this.generation && current() && !this.waiting;
+      // The set-up runs while its flight does: once it started, a route
+      // that comes isn't set up in this flight, see set.
+      const live = () => generation === this.generation && current();
       const sends = steps.map((s) => s.set(live));
       if (plan) {
         sends.push(putLoads(plan));
@@ -3382,50 +3426,24 @@
       // The lines of what the aircraft didn't take, logged as errors.
       const bad = new Set();
       for (const s of steps) {
-        const got = setupVar(s.key);
-        s.got = got;
-        if (sameSetupVar(s.key, got, s.want)) {
-          s.result = "set";
-          s.shown = s.line;
-          lines.push(s.line);
-        } else if (roundedSetupVar(s.key, got, s.want)) {
-          // Rounded by the aircraft to its own steps, the one nearest to
-          // what was set, also where it had that one already: taken, as
-          // it has it.
-          s.result = "set";
-          s.shown = s.line + " (taken as " + setupVarText(s.key, got) + ")";
-          lines.push(s.shown);
-        } else if (sameSetupVar(s.key, got, now[s.key])) {
-          s.result = "not";
+        const line = readStep(s, now);
+        if (s.result === "not") {
           failed.push(s.label);
-          lines.push(s.notTaken);
-          bad.add(s.notTaken);
-        } else {
-          s.result = "";
-          console.log(
-            "[SkyDemonConnect] " +
-              s.label +
-              " set to " +
-              got +
-              " meanwhile, not " +
-              s.want,
-          );
-        }
-      }
-      let loaded = false;
-      if (plan) {
-        const read = loadedParts(plan);
-        loaded = read.ok;
-        const line =
-          (read.ok
-            ? "Fuel and payload, SkyDemon's: "
-            : "Fuel and payload only partly loaded: ") + read.parts.join("; ");
-        lines.push(line);
-        if (!read.ok) {
-          failed.push("LOAD");
           bad.add(line);
         }
+        if (line) {
+          lines.push(line);
+        }
       }
+      const load = plan ? loadedLine(plan) : null;
+      if (load) {
+        lines.push(load.line);
+        if (!load.ok) {
+          failed.push("LOAD");
+          bad.add(load.line);
+        }
+      }
+      const loaded = !!load && load.ok;
       const all = lines.concat(skipped);
       for (const line of all) {
         console[bad.has(line) ? "error" : "log"](
@@ -3468,15 +3486,12 @@
       if (!loader) {
         return w;
       }
-      let found;
-      try {
-        found = await within(
-          airportAgain(loader, p, (w.route.airports || [])[0]),
-          SETUP_LOOKUP_MS,
-        );
-      } catch (e) {
-        found = { fac: null, how: errorText(e) };
-      }
+      const found = await airportAgain(
+        loader,
+        p,
+        (w.route.airports || [])[0],
+        SETUP_LOOKUP_MS,
+      );
       const what =
         "[SkyDemonConnect] cockpit set-up: no airport at the route's start" +
         " as it came, ";
@@ -3519,8 +3534,9 @@
      * taxiing, and read once more SETUP_RECHECK_MS later: taken then, its
      * line says so; back again, or not set again, it is not taken, logged
      * as an error. One at another value is the pilot's, kept: neither set
-     * nor not taken. The summary and state follow. loaded: the fuel and
-     * payload were. Never fails.
+     * nor not taken, unless a KAS 297B's knob set it again, see readStep.
+     * The summary and state follow. loaded: the fuel and payload were.
+     * Never fails.
      * @param {SetupTold} told
      * @param {SetupStep[]} steps
      * @param {Record<string, number>} now
@@ -3530,8 +3546,8 @@
      * @returns {Promise<SetupTold | null>}
      */
     async recheck(told, steps, now, loaded, current, generation) {
-      let left = steps.filter((s) => s.result === "set");
-      if (left.length === 0) {
+      const set = steps.filter((s) => s.result === "set");
+      if (set.length === 0) {
         return null;
       }
       try {
@@ -3551,67 +3567,118 @@
             "[SkyDemonConnect] cockpit set-up: " + line,
           );
         };
-        for (let round = 1; round <= 2 && left.length > 0; round++) {
-          await sleep(SETUP_RECHECK_MS);
-          if (generation !== this.generation || !current()) {
-            console.log(
-              "[SkyDemonConnect] cockpit set-up: not read again, the flight was left",
+        // Whether the flight is still the one set up, logged where not.
+        const still = () => {
+          if (generation === this.generation && current()) {
+            return true;
+          }
+          console.log(
+            "[SkyDemonConnect] cockpit set-up: not read again, the flight was left",
+          );
+          return false;
+        };
+        /** @type {(s: SetupStep, got: number) => boolean} */
+        const yours = (s, got) => {
+          if (sameSetupVar(s.key, got, now[s.key])) {
+            return false;
+          }
+          s.result = "";
+          say(
+            s,
+            s.label +
+              " set to " +
+              setupVarText(s.key, got) +
+              " since: yours kept",
+            false,
+          );
+          return true;
+        };
+
+        await sleep(SETUP_RECHECK_MS);
+        if (!still()) {
+          return null;
+        }
+        /** @type {SetupStep[]} */
+        const again = [];
+        // Set again only as the set-up would set at all, see attempt.
+        const not = this.whyNot(told.route, "the set-up is off");
+        for (const s of set) {
+          const got = setupVar(s.key);
+          if (stillSet(s, got) || yours(s, got)) {
+            continue;
+          }
+          const text = setupVarText(s.key, got);
+          if (not) {
+            s.result = "not";
+            say(
+              s,
+              s.label +
+                " went back to " +
+                text +
+                " after it was set, not set again: " +
+                not,
+              true,
             );
+            continue;
+          }
+          s.back = got;
+          again.push(s);
+          console.log(
+            "[SkyDemonConnect] cockpit set-up: " +
+              s.label +
+              " went back to " +
+              text +
+              " after it was set: set again",
+          );
+        }
+
+        if (again.length > 0) {
+          await Promise.all(
+            again.map((s) =>
+              s.set(() => generation === this.generation && current()),
+            ),
+          );
+          await sleep(SETUP_RECHECK_MS);
+          if (!still()) {
             return null;
           }
-          /** @type {SetupStep[]} */
-          const again = [];
-          // Set again only as the set-up would set at all, see attempt.
-          const not = this.whyNot(told.route, "the set-up is off");
-          for (const s of left) {
+          for (const s of again) {
             const got = setupVar(s.key);
-            const text = setupVarText(s.key, got);
-            if (
-              sameSetupVar(s.key, got, s.want) ||
-              sameSetupVar(s.key, got, /** @type {number} */ (s.got)) ||
-              roundedSetupVar(s.key, got, s.want)
+            const back = setupVarText(s.key, /** @type {number} */ (s.back));
+            if (stillSet(s, got)) {
+              const shown = /** @type {string} */ (s.shown);
+              say(
+                s,
+                shown +
+                  " (set again after the aircraft put back " +
+                  back +
+                  ")" +
+                  (s.byKnob && !shown.includes(KAS_BY_KNOB) ? KAS_BY_KNOB : ""),
+                false,
+              );
+            } else if (
+              s.byKnob &&
+              !sameSetupVar(s.key, got, /** @type {number} */ (s.back))
             ) {
-              if (s.back !== undefined) {
-                say(
-                  s,
-                  s.shown +
-                    " (set again after the aircraft put back " +
-                    setupVarText(s.key, s.back) +
-                    ")",
-                  false,
-                );
-              }
-            } else if (!sameSetupVar(s.key, got, now[s.key])) {
-              s.result = "";
-              say(s, s.label + " set to " + text + " since: yours kept", false);
-            } else if (s.back === undefined && not) {
+              // Left between by the knob: not taken, see readStep.
               s.result = "not";
               say(
                 s,
                 s.label +
                   " went back to " +
-                  text +
-                  " after it was set, not set again: " +
-                  not,
+                  back +
+                  " after it was set; set again, the KAS 297B's knob left it at " +
+                  setupVarText(s.key, got) +
+                  ": not taken",
                 true,
               );
-            } else if (s.back === undefined) {
-              s.back = got;
-              again.push(s);
-              console.log(
-                "[SkyDemonConnect] cockpit set-up: " +
-                  s.label +
-                  " went back to " +
-                  text +
-                  " after it was set: set again",
-              );
-            } else {
+            } else if (!yours(s, got)) {
               s.result = "not";
               say(
                 s,
                 s.label +
                   " went back to " +
-                  text +
+                  setupVarText(s.key, got) +
                   " after it was set, also when set again: the aircraft's " +
                   s.keeper +
                   " keeps its own",
@@ -3619,12 +3686,6 @@
               );
             }
           }
-          await Promise.all(
-            again.map((s) =>
-              s.set(() => generation === this.generation && current()),
-            ),
-          );
-          left = again;
         }
         if (!changed) {
           return null;
@@ -3846,14 +3907,19 @@
    * by the knob of Black Square's Bonanza's KAS 297B, which doesn't take
    * it, see kasKnob: where the key event left the preselector as it was,
    * read KAS_READS times KAS_WAIT_MS apart, for an aircraft slow to show
-   * it, while the aircraft is that Bonanza, see kasOn. Only a knob that
-   * changed the preselector is told in step's lines. live tells whether
-   * the set-up still runs: the knob stops once it doesn't. Never fails:
-   * what it did is read back.
+   * it, while the aircraft is that Bonanza, see kasOn. A knob that may
+   * have clicked marks step byKnob, so that one that left it between,
+   * neither as it was nor as wanted, is read back as not taken, see
+   * readStep and CockpitSetup.recheck; only one that changed the
+   * preselector, as first set, is told in step's lines. live tells
+   * whether the set-up still runs: the knob stops once it doesn't. Never
+   * fails: what it did is read back.
    * @param {SetupStep} step
    * @param {() => boolean} live
    */
   async function altitudeSet(step, live) {
+    // Of this set only: set again, see recheck, the key event may take.
+    step.byKnob = false;
     const before = setupVar("alt");
     await sendKey("K:AP_ALT_VAR_SET_ENGLISH", "number", step.want);
     if (!kasOn()) {
@@ -3870,8 +3936,11 @@
     if (sameSetupVar("alt", now, step.want)) {
       return;
     }
-    await kasKnob(now, step.want, live);
+    step.byKnob = (await kasKnob(now, step.want, live)) > 0;
+    // Once read back, recheck says what it set again: see it.
     if (
+      step.byKnob &&
+      step.result === undefined &&
       !sameSetupVar("alt", setupVar("alt"), now) &&
       !step.line.endsWith(KAS_BY_KNOB)
     ) {
@@ -3901,9 +3970,13 @@
    * not. The thousands are read back first, KAS_WAIT_MS after their last
    * click, the hundreds turned only where the selector moved by them: one
    * that keeps its selection elsewhere gets no more. Stops once live
-   * doesn't tell the set-up still runs. Logs what it sent and what the
+   * doesn't tell the set-up still runs, and at a click without an
+   * answer, see sendKey: each after it would wait as long, and the read
+   * back of all the set-up set with it. Logs what it sent and what the
    * selector then has. None where it would take more than KAS_MAX_TURNS
-   * clicks. Never fails.
+   * clicks. Returns the clicks it may have made: those the sim answered,
+   * and one without an answer in time, which it may still take. Never
+   * fails.
    * @param {number} from
    * @param {number} to
    * @param {() => boolean} live
@@ -3933,22 +4006,36 @@
           " clicks",
         true,
       );
-      return;
+      return 0;
     }
     let why = "";
+    let clicks = 0;
     for (const [size, n] of turns) {
       if (n === 0) {
         continue;
       }
       const event = "H:kas297b_" + size + (n > 0 ? "_INC" : "_DEC");
       let i = 0;
-      for (; i < Math.abs(n) && live(); i++) {
-        await sendKey(event, "number", 0);
-        await sleep(KAS_TURN_MS);
+      while (i < Math.abs(n) && !why) {
+        if (!live()) {
+          why = "stopped, the set-up ended";
+        } else {
+          const took = await sendKey(event, "number", 0);
+          if (took === "late") {
+            clicks++;
+            why = "stopped, a click got no answer";
+          } else if (!took) {
+            why = "stopped, a click was refused";
+          }
+        }
+        if (!why) {
+          i++;
+          await sleep(KAS_TURN_MS);
+        }
       }
       sent.push(i + " x " + event);
-      if (i < Math.abs(n)) {
-        why = "stopped, the set-up ended";
+      clicks += i;
+      if (why) {
         break;
       }
       if (size !== "1000") {
@@ -3972,6 +4059,7 @@
         Math.round(setupVar("alt")),
       why !== "",
     );
+    return clicks;
   }
 
   /** Logs text of the KAS 297B's knob, as an error with bad. */
@@ -4236,17 +4324,24 @@
   }
 
   /**
-   * Sends a key event, at most AP_SET_MS: the sim's SetSimVarValue
-   * answers with a promise, also when it refuses or takes long, which is
-   * logged. Never fails: what it did is read back.
+   * Sends a key event, at most AP_SET_MS, and tells whether the sim took
+   * it: true, false where it refused, "late" without an answer in time,
+   * which it may still take. Its SetSimVarValue answers with a promise,
+   * also when it refuses or takes long, which is logged. Never fails:
+   * what it did is read back.
+   * @returns {Promise<boolean | "late">}
    */
   function sendKey(event, unit, value) {
     return within(
       Promise.resolve().then(() => SimVar.SetSimVarValue(event, unit, value)),
       AP_SET_MS,
-    ).catch((e) => {
-      console.error("[SkyDemonConnect] " + event + ": " + errorText(e));
-    });
+    ).then(
+      () => true,
+      (e) => {
+        console.error("[SkyDemonConnect] " + event + ": " + errorText(e));
+        return e && e.timedOut ? "late" : false;
+      },
+    );
   }
 
   /**
@@ -4255,10 +4350,80 @@
    * @param {string} event
    * @param {string} unit
    * @param {number} value
-   * @returns {() => Promise<void>}
+   * @returns {() => Promise<boolean | "late">}
    */
   function keySetter(event, unit, value) {
     return () => sendKey(event, unit, value);
+  }
+
+  /**
+   * Reads step s back, see CockpitSetup.setUp, before being what the
+   * aircraft held right before the set-up, by key, and returns the line
+   * to tell of it, "" for none. s.got: the value read; s.result: "set",
+   * also where the aircraft rounded it to its own steps, the one nearest
+   * to what was set, s.shown its line then; "not" where it is as before,
+   * or where a KAS 297B's knob turned it, but not to want, see
+   * altitudeSet; else "", the pilot's, set meanwhile, only logged.
+   * @param {SetupStep} s
+   * @param {Record<string, number>} before
+   */
+  function readStep(s, before) {
+    const got = setupVar(s.key);
+    s.got = got;
+    if (sameSetupVar(s.key, got, s.want)) {
+      s.result = "set";
+      s.shown = s.line;
+      return s.shown;
+    }
+    if (roundedSetupVar(s.key, got, s.want)) {
+      // Also where it had that one already: taken, as it has it.
+      s.result = "set";
+      s.shown = s.line + " (taken as " + setupVarText(s.key, got) + ")";
+      return s.shown;
+    }
+    if (s.byKnob || sameSetupVar(s.key, got, before[s.key])) {
+      s.result = "not";
+      return s.notTaken;
+    }
+    s.result = "";
+    console.log(
+      "[SkyDemonConnect] " +
+        s.label +
+        " set to " +
+        got +
+        " meanwhile, not " +
+        s.want,
+    );
+    return "";
+  }
+
+  /**
+   * Whether got, a value of step s read again, see CockpitSetup.recheck,
+   * is still as set: as wanted, as read back, or rounded by the aircraft
+   * to its own steps, see readStep.
+   * @param {SetupStep} s
+   * @param {number} got
+   */
+  function stillSet(s, got) {
+    return (
+      sameSetupVar(s.key, got, s.want) ||
+      sameSetupVar(s.key, got, /** @type {number} */ (s.got)) ||
+      roundedSetupVar(s.key, got, s.want)
+    );
+  }
+
+  /**
+   * What the set-up says of plan's fuel and payload, put in and read
+   * back, see loadedParts: { line, ok }, ok where all of it was taken.
+   * @param {ReturnType<typeof loadPlan>} plan
+   */
+  function loadedLine(plan) {
+    const read = loadedParts(plan);
+    const line =
+      (read.ok
+        ? "Fuel and payload, SkyDemon's: "
+        : "Fuel and payload only partly loaded: ") + read.parts.join("; ");
+    return { line, ok: read.ok };
   }
 
   /**
@@ -7631,7 +7796,8 @@
       // it the pilot's, see setUp. setupStatus says how it went and
       // when, see setupText, and setupLines all it did, of the route
       // setupShownFor while that is the newest, or, setupByPlugin, what
-      // the route plugin's did, see takeSetup. setupSwitch is the page's
+      // the route plugin's did, see takeSetup; setupWarn: the aircraft
+      // didn't take some of it, see showSetup. setupSwitch is the page's
       // switch, which SkyDemonConnect keeps, see CockpitSwitch.
       this.setup = new CockpitSetup(() => this.facLoader);
       /** @type {string | null} */
@@ -7644,6 +7810,7 @@
       /** @type {string | null} */
       this.setupShownFor = null;
       this.setupByPlugin = false;
+      this.setupWarn = false;
       // setupState is what a cockpit set-up does while it hasn't said
       // what it did, or why it didn't set up, its first line a summary,
       // "" for nothing: the app's own, see CockpitSetup.state, or the
@@ -8591,6 +8758,7 @@
             pluginSetupText(lines[0], this.setupDoneAt),
           lines.slice(1),
           null,
+          pluginSetupWarn(lines[0], lines.slice(1)),
         );
         this.setupByPlugin = true;
       } else if (avionics) {
@@ -8608,14 +8776,17 @@
 
     /**
      * Shows what a cockpit set-up did: its summary and its lines, of the
-     * app's own for the route of ID shownFor, null for none.
+     * app's own for the route of ID shownFor, null for none; warn: the
+     * aircraft didn't take some of it.
      * @param {string} summary
      * @param {string[]} lines
      * @param {string | null} shownFor
+     * @param {boolean} [warn]
      */
-    showSetup(summary, lines, shownFor) {
+    showSetup(summary, lines, shownFor, warn = false) {
       this.setupShownFor = shownFor;
       this.setupByPlugin = false;
+      this.setupWarn = warn;
       this.setupStatus.set(summary);
       if (JSON.stringify(lines) !== JSON.stringify(this.setupLines.get())) {
         this.setupLines.set(lines);
@@ -9265,6 +9436,7 @@
               setupText(told.parts, told.failed, at),
               told.lines,
               told.route.id,
+              told.failed.length > 0,
             );
           }
           told.later
@@ -9278,6 +9450,7 @@
                   setupText(later.parts, later.failed, at),
                   later.lines,
                   later.route.id,
+                  later.failed.length > 0,
                 );
               }
             })
@@ -9673,21 +9846,44 @@
   }
 
   /**
+   * Whether a route plugin's cockpit set-up, its MFD's line, summary, see
+   * setupSummary, and its lines, tells that the aircraft didn't take some
+   * of it: of its text, all SkyDemonConnect hands on, its lines too, as
+   * the line may be cut short. The app's own set-up tells by its failed,
+   * see SetupTold.
+   * @param {string} summary
+   * @param {string[]} lines
+   */
+  function pluginSetupWarn(summary, lines) {
+    return (
+      summary.includes("not taken:") ||
+      lines.some(
+        (l) =>
+          l.includes(" not taken by this aircraft") ||
+          l.startsWith("Fuel and payload only partly loaded") ||
+          // Gone back once read again, see CockpitSetup.recheck.
+          l.includes(" after it was set, not set again: ") ||
+          l.includes(" after it was set, also when set again: ") ||
+          l.endsWith(": not taken"),
+      )
+    );
+  }
+
+  /**
    * The status line, as HTML: what happened to the route in the
    * avionics, status, and what the cockpit set-up did, setup, "" for
    * nothing, each on its own line, after a dot, its text wrapped below
    * its text, see sdc-item, green where it went, sent, or the set-up
-   * set all it set, amber where the aircraft didn't take some of it, as
-   * setup or its lines say, as a route plugin's setup may be cut short,
-   * and grey else, also where setup is what it does, waiting, e.g. that
-   * it waits for the avionics' power.
+   * set all it set, amber where the aircraft didn't take some of it,
+   * warn, and grey else, also where setup is what it does, waiting, e.g.
+   * that it waits for the avionics' power.
    * @param {string} status
    * @param {boolean} sent
    * @param {string} setup
-   * @param {string[]} lines
+   * @param {boolean} warn
    * @param {boolean} [waiting]
    */
-  function statusHtml(status, sent, setup, lines, waiting) {
+  function statusHtml(status, sent, setup, warn, waiting) {
     const part = (mark, text) =>
       '<div class="sdc-item"><span class="sdc-mark' +
       (mark ? " " + mark : "") +
@@ -9703,12 +9899,7 @@
         part(
           waiting
             ? ""
-            : setup.includes("not taken:") ||
-                lines.some(
-                  (l) =>
-                    l.endsWith(" not taken by this aircraft") ||
-                    l.startsWith("Fuel and payload only partly loaded"),
-                )
+            : warn
               ? "warn"
               : setup.endsWith("nothing set")
                 ? ""
@@ -11252,19 +11443,30 @@
 
     /**
      * What the status line says of the cockpit set-up: what it did, its
-     * summary and lines, else what it does, see Sender.setupState, its
+     * summary and lines, and whether the aircraft didn't take some of it,
+     * see Sender.setupWarn, else what it does, see Sender.setupState, its
      * first line the summary, waiting then.
-     * @returns {{ summary: string, lines: string[], waiting: boolean }}
+     * @returns {{ summary: string, lines: string[], warn: boolean, waiting: boolean }}
      */
     setupShown() {
       const s = this.props.sender;
       const summary = s.setupStatus.get();
       if (summary !== "") {
-        return { summary, lines: s.setupLines.get(), waiting: false };
+        return {
+          summary,
+          lines: s.setupLines.get(),
+          warn: s.setupWarn,
+          waiting: false,
+        };
       }
       const state = s.setupState.get();
       const lines = state !== "" ? state.split("\n") : [""];
-      return { summary: lines[0], lines: lines.slice(1), waiting: true };
+      return {
+        summary: lines[0],
+        lines: lines.slice(1),
+        warn: false,
+        waiting: true,
+      };
     }
 
     /**
@@ -11282,7 +11484,7 @@
           s.status.get(),
           sent,
           setup.summary,
-          setup.lines,
+          setup.warn,
           setup.waiting,
         ),
       );

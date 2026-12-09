@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -45,10 +42,6 @@ const (
 	simConnectWait = 30 * time.Second
 )
 
-// simbriefSeenFile, in appDir, notes the SimBrief plan seen last, by the
-// import or the watch: the watch imports only a plan newer.
-const simbriefSeenFile = "simbrief-seen.json"
-
 // Texts of a plan imported by itself.
 const (
 	// autoText starts what the EFB app is told, before what was saved.
@@ -69,109 +62,14 @@ const autoShownFor = 30 * time.Minute
 // one is stale only after staleAfter and that.
 const clockSkew = 5 * time.Minute
 
-// seenPlan is the plan seen last, as simbriefSeenFile holds it: SimBrief's
-// ID of it and when SimBrief made it, in Unix time, 0 for not known, and
-// the user's whose it is, see simbrief.User.Key, "" for not known, so
-// that a user changed while SkyDemonConnect didn't run counts as changed.
-type seenPlan struct {
-	ID        string `json:"id"`
-	Generated int64  `json:"generated"`
-	User      string `json:"user,omitempty"`
-}
-
-// seenOf is plan of u, the user, as simbriefSeenFile notes it.
-func seenOf(plan *simbrief.Plan, u simbrief.User) seenPlan {
-	out := seenPlan{ID: plan.ID, Generated: 0, User: u.Key()}
-	if !plan.Generated.IsZero() {
-		out.Generated = plan.Generated.Unix()
-	}
-
-	return out
-}
-
-// seenFile is simbriefSeenFile in appDir, "" without.
-func (s *simbriefImport) seenFile() string {
-	if s.appDir == "" {
-		return ""
-	}
-
-	return filepath.Join(s.appDir, simbriefSeenFile)
-}
-
-// lastSeen is the plan seen last, and whether there is one: noted since
-// the app started, else of simbriefSeenFile, read once; none without the
-// file, as at the first start, or for one that can't be read.
-func (s *simbriefImport) lastSeen() (seenPlan, bool) {
-	s.mu.Lock()
-	seen, read := s.seen, s.seenRead
-	s.mu.Unlock()
-
-	path := s.seenFile()
-
-	switch {
-	case read:
-		return derefSeen(seen)
-	case path == "":
-		return seenPlan{}, false
-	}
-
-	text, err := readAppFile(path)
-
-	var plan seenPlan
-
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		s.log.Printf("simbrief: %v", err)
-	case json.Unmarshal([]byte(text), &plan) != nil:
-		s.log.Printf("simbrief: %s can't be read, so the plan seen last is noted anew", path)
-	default:
-		seen = &plan
-	}
-
-	s.mu.Lock()
-	if !s.seenRead {
-		s.seen, s.seenRead = seen, true
-	}
-	s.mu.Unlock()
-
-	return derefSeen(seen)
-}
-
-// derefSeen is *seen, and whether seen isn't nil.
-func derefSeen(seen *seenPlan) (seenPlan, bool) {
-	if seen == nil {
-		return seenPlan{}, false
-	}
-
-	return *seen, true
-}
+// lastSeen is the plan seen last, and whether there is one, see
+// seenPlans.last.
+func (s *simbriefImport) lastSeen() (seenPlan, bool) { return s.seen.last(s.appDir, s.log) }
 
 // noteSeen notes plan, of u, as the plan seen last, of which the watch
-// imports only one newer, also in simbriefSeenFile, for the next start,
-// and logs why it can't.
+// imports only one newer, see seenPlans.note.
 func (s *simbriefImport) noteSeen(plan *simbrief.Plan, u simbrief.User) {
-	s.noteSeenAs(seenOf(plan, u))
-}
-
-// noteSeenAs notes seen as the plan seen last, see noteSeen.
-func (s *simbriefImport) noteSeenAs(seen seenPlan) {
-	s.mu.Lock()
-	s.seen, s.seenRead = &seen, true
-	s.mu.Unlock()
-
-	if s.seenFile() == "" {
-		return
-	}
-
-	b, err := json.Marshal(seen)
-	if err == nil {
-		err = writeAppFile(s.appDir, simbriefSeenFile, string(b)+"\r\n")
-	}
-
-	if err != nil {
-		s.log.Printf("simbrief: couldn't note the plan seen last: %v", err)
-	}
+	s.seen.note(seenOf(plan, u), s.appDir, s.log)
 }
 
 // autoOutcome is how the watch's look for a new plan went.
@@ -444,7 +342,10 @@ func (s *simbriefImport) simConnected(connected bool, now time.Time) {
 
 // autoSave saves plan into SkyDemon's routes folder dir, as an import of
 // the tray's does, within ctx, notes it as seen, and tells of it, see
-// autoDone.
+// autoDone. Cancelled, ctx, before it writes, e.g. for an import asked
+// for while it looks for the cruise profile, it saves nothing and leaves
+// the plan unseen, as lookAt does; past importWait it saves, the cruise
+// profile the closest, as the tray's import does.
 func (s *simbriefImport) autoSave(
 	ctx context.Context,
 	dir string,
@@ -455,7 +356,15 @@ func (s *simbriefImport) autoSave(
 		orDash(plan.ID), plan.Name(), ageText(s.clock().Sub(plan.Generated)))
 	s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
 
-	done, isErr := s.save(ctx, dir, plan)
+	p := s.prepare(ctx, dir, plan)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		s.log.Printf("simbrief: plan %s %s not imported by itself: the look was ended",
+			orDash(plan.ID), plan.Name())
+
+		return
+	}
+
+	done, isErr := s.write(dir, plan, p)
 	if isErr {
 		s.log.Printf("simbrief: plan %s not imported yet: %s", orDash(plan.ID), done.text)
 

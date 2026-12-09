@@ -1499,32 +1499,6 @@ func TestRouteProblems(t *testing.T) {
 	}
 }
 
-// A balloonSlot hands out the latest balloon given, once.
-func TestBalloonSlot(t *testing.T) {
-	t.Parallel()
-
-	var none *balloonSlot
-
-	none.add(warningBalloon("x"))
-
-	if none.take() != nil {
-		t.Error("nil slot took a balloon")
-	}
-
-	slot := new(balloonSlot)
-	slot.add(nil)
-	slot.add(warningBalloon("1"))
-	slot.add(warningBalloon("2"))
-
-	if b := slot.take(); b == nil || b.Text != "2" {
-		t.Errorf("took %+v", b)
-	}
-
-	if slot.take() != nil {
-		t.Error("took it twice")
-	}
-}
-
 // A token that can't be read is told in the tray: the plugin MSFS runs
 // may refuse the new one until MSFS restarts.
 func TestTokenUnreadableTold(t *testing.T) {

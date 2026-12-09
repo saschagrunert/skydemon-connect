@@ -202,19 +202,44 @@ func (m *msfsStart) toggle() tray.Told {
 // or its folder, see exposure, or the exe be in a folder that gets tidied
 // up, see tidiedFolder, else in a balloon.
 func (m *msfsStart) added(saved savedOptions) tray.Told {
-	if who := ask(m.exposed); who != "" {
-		m.log.Printf("tray: start with MSFS: others may change %s", who)
-
-		return warnedBox(exposedStartText+who, saved)
-	}
-
-	if name := ask(m.tidied); name != "" {
-		m.log.Printf("tray: start with MSFS: the exe is in %s", name)
-
-		return warnedBox(fmt.Sprintf(tidiedText, name), saved)
+	warning := startWarning(startWarnings{
+		exposed: m.exposed, tidied: m.tidied, exposedText: exposedStartText,
+		tidiedText: tidiedText, what: "tray: start with MSFS",
+	}, m.log)
+	if warning != "" {
+		return warnedBox(warning, saved)
 	}
 
 	return tray.Told{Title: addedTitle, Text: addedMessage(saved)}
+}
+
+// startWarnings are what startWarning asks and tells of a start just set
+// up: exposed and tidied, see msfsStart, the texts it warns with,
+// exposedText before who may change the exe, tidiedText of the folder's
+// name, and what, which starts its log lines.
+type startWarnings struct {
+	exposed, tidied         func() string
+	exposedText, tidiedText string
+	what                    string
+}
+
+// startWarning is the warning of w, logged, "" for none: that others may
+// change the exe or its folder, else that the exe is in a folder that
+// gets tidied up.
+func startWarning(w startWarnings, l *log.Logger) string {
+	if who := ask(w.exposed); who != "" {
+		l.Printf("%s: others may change %s", w.what, who)
+
+		return w.exposedText + who
+	}
+
+	if name := ask(w.tidied); name != "" {
+		l.Printf("%s: the exe is in %s", w.what, name)
+
+		return fmt.Sprintf(w.tidiedText, name)
+	}
+
+	return ""
 }
 
 // ask is what f tells, "" for nil.

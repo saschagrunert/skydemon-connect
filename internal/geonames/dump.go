@@ -23,6 +23,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 const (
@@ -36,8 +37,6 @@ const (
 	colCountry = 8
 	minColumns = colCountry + 1
 	maxLine    = 1 << 20
-	maxLat     = 90
-	maxLon     = 180
 	// populated is the feature class of populated places.
 	populated = "P"
 	// sourcePrefix starts a dump's source, e.g. "GeoNames AT".
@@ -197,13 +196,10 @@ func placeOf(line string) (places.Place, bool) {
 
 // positionOf is the position of a line's columns, false for none.
 func positionOf(cols []string) (float64, float64, bool) {
-	lat, err := strconv.ParseFloat(cols[colLat], 64)
-	if err != nil || !(lat >= -maxLat && lat <= maxLat) {
-		return 0, 0, false
-	}
+	lat, latErr := strconv.ParseFloat(cols[colLat], 64)
+	lon, lonErr := strconv.ParseFloat(cols[colLon], 64)
 
-	lon, err := strconv.ParseFloat(cols[colLon], 64)
-	if err != nil || !(lon >= -maxLon && lon <= maxLon) {
+	if latErr != nil || lonErr != nil || !position.ValidLatLon(lat, lon) {
 		return 0, 0, false
 	}
 

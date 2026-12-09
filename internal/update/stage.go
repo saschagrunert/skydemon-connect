@@ -24,7 +24,7 @@ const (
 	// DLLName is SimConnect.dll, beside the exe.
 	DLLName = "SimConnect.dll"
 	// StagingName is the folder next to the exe that a zip is extracted
-	// into, until Swap moves its files in.
+	// into, until SwapStaged moves its files in.
 	StagingName = "SkyDemonConnect-update"
 	// keptName is the folder in StagingName that keeps the download the
 	// files there were extracted from, the zip and SHA256SUMS, for a

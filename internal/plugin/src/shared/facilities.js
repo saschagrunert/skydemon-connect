@@ -100,21 +100,24 @@
   // strings or IcaoValues, see searchesValues, by icaoKey.
   /** @type {Map<unknown, { loader: FacilityLoader, session: NearestSearchSession, found: Map<string, unknown> }>} */
   const searches = new Map();
-  // searching runs them one after the other, a search's found being its
-  // last one's. generation counts the failed ones: a lookup still running
-  // after it failed by its time keeps the session it starts to itself.
-  let searching = Promise.resolve();
-  let generation = 0;
+  // searchQueue runs them one after the other, a search's found being
+  // its last one's. searchGeneration counts the failed ones: a lookup
+  // still running after it failed by its time keeps the session it starts
+  // to itself.
+  let searchQueue = Promise.resolve();
+  let searchGeneration = 0;
 
   /**
    * The sim's facility of a kind nearest to p within m metres, as
    * { fac, m } with its distance, or null. A lookup the sim doesn't answer
    * fails after limitMs, with timedOut set, so that the ones after it run:
-   * see within. fresh: in a new session, which the searches after it
-   * keep, see searchNearest.
+   * see within; one still queued at end, by Date.now, if given, isn't
+   * started, as none waits for it, see nearestAirport. fresh: in a new
+   * session, which the searches after it keep, see searchNearest.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
    * @param {boolean} [fresh]
+   * @param {number} [end]
    * @returns {Promise<Near | null>}
    */
   function nearestFacility(
@@ -125,19 +128,25 @@
     m,
     limitMs,
     fresh,
+    end,
   ) {
-    const next = searching.then(() =>
-      within(
+    const next = searchQueue.then(() => {
+      const left =
+        end === undefined ? limitMs : Math.min(limitMs, end - Date.now());
+      if (left <= 0) {
+        throw new Error("not searched, its time was up");
+      }
+      return within(
         searchNearest(loader, p, searchType, facilityType, m, fresh),
-        limitMs,
+        left,
       ).catch((e) => {
         // A search that failed may be off: the next one starts anew.
-        generation++;
+        searchGeneration++;
         searches.delete(searchType);
         throw e;
-      }),
-    );
-    searching = next.catch(() => {});
+      });
+    });
+    searchQueue = next.catch(() => {});
     return next;
   }
 
@@ -203,7 +212,7 @@
    * @returns {Promise<Near | null>}
    */
   async function searchNearest(loader, p, searchType, facilityType, m, fresh) {
-    const started = generation;
+    const started = searchGeneration;
     let search = fresh ? undefined : searches.get(searchType);
     if (!search || search.loader !== loader) {
       search = {
@@ -216,7 +225,7 @@
       if (searchType === sdk.FacilitySearchType.Intersection) {
         allIntersections(search.session);
       }
-      if (started === generation) {
+      if (started === searchGeneration) {
         searches.set(searchType, search);
       }
     }
@@ -330,13 +339,17 @@
   /**
    * The sim's airport nearest to p within AERODROME_MATCH_M whose code is
    * of AIRPORT_IDENT, or null; fresh: searched in a new session, see
-   * searchNearest.
+   * searchNearest. Fails after AIRPORT_SEARCH_MS without an answer, or
+   * after limitMs, if given, from now, the time the searches before it
+   * take counted too: not started once that is up.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
    * @param {boolean} [fresh]
+   * @param {number} [limitMs]
    */
-  async function nearestAirport(loader, p, fresh) {
-    const near = await nearestFacility(
+  async function nearestAirport(loader, p, fresh, limitMs) {
+    const end = limitMs === undefined ? undefined : Date.now() + limitMs;
+    const search = nearestFacility(
       loader,
       p,
       sdk.FacilitySearchType.Airport,
@@ -344,7 +357,20 @@
       AERODROME_MATCH_M,
       AIRPORT_SEARCH_MS,
       fresh,
+      end,
     );
+    // Failed by its limit, the time the search left counted too: said as
+    // the limit, whichever timer came first.
+    const near = await (limitMs === undefined
+      ? search
+      : within(search, limitMs).catch((e) => {
+          if (!e || !e.timedOut) {
+            throw e;
+          }
+          const late = new Error("no answer in " + limitMs / 1000 + " s");
+          late.timedOut = true;
+          throw late;
+        }));
     return near ? near.fac : null;
   }
 
@@ -365,12 +391,14 @@
    * sim's airports at p, an aerodrome, see ServerRoute.airports, where it
    * lies within AERODROME_MATCH_M of p, else null, also without a code:
    * for where nearestAirport found none, as its search may right after
-   * the sim loaded a flight. Fails after SEARCH_MS without an answer.
+   * the sim loaded a flight. Fails after limitMs without an answer,
+   * SEARCH_MS by default.
    * @param {FacilityLoader} loader
    * @param {ServerPoint} p
    * @param {string | undefined} code
+   * @param {number} [limitMs]
    */
-  async function airportByCode(loader, p, code) {
+  async function airportByCode(loader, p, code, limitMs = SEARCH_MS) {
     if (typeof code !== "string" || !AIRPORT_IDENT.test(code)) {
       return null;
     }
@@ -379,7 +407,7 @@
       facility(loader, sdk.FacilityType.Airport, airportIcao(code)).catch(
         () => null,
       ),
-      SEARCH_MS,
+      limitMs,
     );
     return fac &&
       ident(fac) === code &&
@@ -436,19 +464,28 @@
    * The sim's airport at p, an aerodrome, looked up again, as the lookup
    * as its route came found none, e.g. as the sim still loaded the
    * flight: by code, its code, if any, see airportByCode, else by a
-   * search in a new session, see nearestAirport. As { fac, how }, how
-   * saying how it was found, else why none was, e.g. "none within 1 NM
-   * of it, nor EDDP by its code". Never fails.
+   * search in a new session, see nearestAirport, both within about
+   * limitMs in all, so that a lookup that takes long still says which
+   * got no answer. As { fac, how }, how saying how it was found, else why
+   * none was, e.g. "none within 1 NM of it, nor EDDP by its code". Never
+   * fails.
    * @param {FacilityLoader} loader
    * @param {ServerPoint} p
    * @param {string | undefined} code
+   * @param {number} limitMs
    * @returns {Promise<{ fac: any, how: string }>}
    */
-  async function airportAgain(loader, p, code) {
+  async function airportAgain(loader, p, code, limitMs) {
+    const end = Date.now() + limitMs;
     const radius = AERODROME_MATCH_M / METERS_PER_NM + " NM";
     let byCode = code ? ", nor " + code + " by its code" : "";
     try {
-      const fac = await airportByCode(loader, p, code);
+      const fac = await airportByCode(
+        loader,
+        p,
+        code,
+        Math.min(SEARCH_MS, limitMs),
+      );
       if (fac) {
         return { fac, how: "by its code" };
       }
@@ -457,7 +494,13 @@
     }
     let near = "none within " + radius + " of it";
     try {
-      const fac = await nearestAirport(loader, p, true);
+      const fac = await nearestAirport(
+        loader,
+        p,
+        true,
+        // In whole seconds, as its failure says them, at least one.
+        Math.max(1, Math.floor((end - Date.now()) / 1000)) * 1000,
+      );
       if (fac) {
         return { fac, how: "by a search within " + radius };
       }

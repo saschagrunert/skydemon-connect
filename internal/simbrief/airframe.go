@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 )
 
 // Airframe is the aircraft of an OFP, as SimBrief's airframe has it, for
@@ -42,8 +44,6 @@ const (
 	// maxRegistration is the longest registration: ATC IDs have 10 at
 	// most.
 	maxRegistration = 10
-	// hexLen is a Mode S address's length in hex digits.
-	hexLen = 6
 )
 
 // decodeAirframe is the airframe of an OFP's JSON, body: an error for a
@@ -83,7 +83,7 @@ func decodeAirframe(body []byte) (*Airframe, error) {
 		Surveillance: surveillance,
 		PBN: code(strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(string(data.PBN))), "PBN/"),
 			maxPBN),
-		HexCode: hexCode(string(data.HexCode)),
+		HexCode: ident.HexCode(string(data.HexCode)),
 	}, nil
 }
 
@@ -108,34 +108,13 @@ func first(a, b string) string {
 	return b
 }
 
-// registration is r in capitals, of letters, digits and dashes only, ""
-// for one longer than maxRegistration.
+// registration is r as ident.Registration has it, "" for one longer than
+// maxRegistration.
 func registration(r string) string {
-	out := strings.Map(func(c rune) rune {
-		switch {
-		case c >= 'a' && c <= 'z':
-			return c - 'a' + 'A'
-		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-':
-			return c
-		}
-
-		return -1
-	}, r)
-
+	out := ident.Registration(r)
 	if len(out) > maxRegistration {
 		return ""
 	}
 
 	return out
-}
-
-// hexCode is h as a Mode S address in capitals, "" for anything but six
-// hex digits, also SkyDemon's 000000 for none.
-func hexCode(h string) string {
-	h = strings.ToUpper(strings.TrimSpace(h))
-	if len(h) != hexLen || strings.Trim(h, "0123456789ABCDEF") != "" || h == "000000" {
-		return ""
-	}
-
-	return h
 }

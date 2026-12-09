@@ -397,6 +397,7 @@
               setupText(told.parts, told.failed, at),
               told.lines,
               told.route.id,
+              told.failed.length > 0,
             );
           }
           told.later
@@ -410,6 +411,7 @@
                   setupText(later.parts, later.failed, at),
                   later.lines,
                   later.route.id,
+                  later.failed.length > 0,
                 );
               }
             })

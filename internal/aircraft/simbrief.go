@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
@@ -30,7 +31,7 @@ func FromSimBrief(s *Sim, a *simbrief.Airframe) (*Equipment, string) {
 		return nil, "the sim gives no ICAO type to match SimBrief's airframe by"
 	case a.ICAO == "" || a.Registration == "":
 		return nil, "SimBrief's latest plan names no aircraft type or registration"
-	case a.ICAO != simType || plainRegistration(a.Registration) != plainRegistration(s.ATCID):
+	case a.ICAO != simType || ident.PlainRegistration(a.Registration) != ident.PlainRegistration(s.ATCID):
 		return nil, "SimBrief's latest plan is for " + a.ICAO + " " + a.Registration +
 			", not the sim's " + simType + " " + s.ATCID
 	}

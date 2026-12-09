@@ -259,7 +259,7 @@ func afterSwap(then func(t *testing.T, dir string) *Journal) func(*testing.T) (s
 		dir, staging, files := installed(t)
 		j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-		err := Swap(dir, staging, files, j)
+		err := swapUnchecked(dir, staging, files, j)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -538,7 +538,7 @@ func TestRestoreCrashPoints(t *testing.T) {
 			dir, staging, files := installed(t)
 			j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-			err := Swap(dir, staging, files, j)
+			err := swapUnchecked(dir, staging, files, j)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -612,7 +612,7 @@ func TestRestoreScannerHolds(t *testing.T) {
 		dir, staging, files := installed(t)
 		j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-		err := Swap(dir, staging, files, j)
+		err := swapUnchecked(dir, staging, files, j)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -650,7 +650,7 @@ func TestRestoreInUse(t *testing.T) {
 	dir, staging, files := installed(t)
 	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err := Swap(dir, staging, files, j)
+	err := swapUnchecked(dir, staging, files, j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -716,7 +716,7 @@ func TestRestoreHeld(t *testing.T) {
 	dir, staging, files := installed(t)
 	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err := Swap(dir, staging, files, j)
+	err := swapUnchecked(dir, staging, files, j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -813,7 +813,7 @@ func TestRestoreAside(t *testing.T) {
 	dir, staging, files := installed(t)
 	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err := Swap(dir, staging, files, j)
+	err := swapUnchecked(dir, staging, files, j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -848,7 +848,7 @@ func TestRestoreConfirmed(t *testing.T) {
 	dir, staging, files := installed(t)
 	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err := Swap(dir, staging, files, j)
+	err := swapUnchecked(dir, staging, files, j)
 	if err != nil {
 		t.Fatal(err)
 	}

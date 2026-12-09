@@ -16,6 +16,8 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 )
 
 // Sim is the aircraft as the EFB app reads it from the sim's SimVars, in
@@ -169,9 +171,9 @@ func checkAircraft(s *Sim) error {
 		return invalid("the sim gives no empty weight")
 	case !within(s.MaxGrossLbs, maxLbs) || s.MaxGrossLbs <= s.EmptyLbs:
 		return invalid("the sim gives no maximum gross weight above the empty weight")
-	case registration(s.ATCID) == "":
+	case ident.Registration(s.ATCID) == "":
 		return invalid("the sim gives no registration (ATC ID)")
-	case len(registration(s.ATCID)) > maxRegistration:
+	case len(ident.Registration(s.ATCID)) > maxRegistration:
 		return invalid("the sim's registration (ATC ID) is longer than %d characters",
 			maxRegistration)
 	}
@@ -251,7 +253,7 @@ func within(v, most float64) bool { return v >= 0 && v <= most }
 // cleanText; the tanks and stations are named as PointNames names them.
 func (s *Sim) clean() {
 	s.Title = cleanText(s.Title, maxName)
-	s.ATCID = registration(s.ATCID)
+	s.ATCID = ident.Registration(s.ATCID)
 	s.ATCModel = cleanText(s.ATCModel, maxText)
 
 	tanks := make([]string, len(s.Tanks))
@@ -297,29 +299,6 @@ func cleanText(s string, n int) string {
 	}
 
 	return strings.TrimSpace(s)
-}
-
-// registration is r in capitals, of ASCII letters, digits and dashes only,
-// without dashes at either end: "" for one of none.
-func registration(r string) string {
-	out := strings.Map(func(c rune) rune {
-		switch {
-		case c >= 'a' && c <= 'z':
-			return c - 'a' + 'A'
-		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-':
-			return c
-		}
-
-		return -1
-	}, r)
-
-	return strings.Trim(out, "-")
-}
-
-// plainRegistration is r of letters and digits only, in capitals: D-EXXX
-// and dexxx are the same.
-func plainRegistration(r string) string {
-	return strings.ReplaceAll(registration(r), "-", "")
 }
 
 // icaoType is the ICAO type designator of the sim's ATC MODEL: one of 2

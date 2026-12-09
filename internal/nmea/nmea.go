@@ -45,8 +45,8 @@ func AppendSentences(dst []byte, s position.Sample, t time.Time) []byte {
 	dst = t.AppendFormat(dst, "150405.00")
 	dst = append(dst, ",A,"...)
 	dst = appendPosition(dst, s)
-	dst = appendField(dst, position.Round(s.GSKnots, speedDecimals), speedDecimals)
-	dst = appendField(dst, position.RoundAngle(s.TrackTrue, trackDecimals), trackDecimals)
+	dst = position.AppendField(dst, position.Round(s.GSKnots, speedDecimals), speedDecimals)
+	dst = position.AppendField(dst, position.RoundAngle(s.TrackTrue, trackDecimals), trackDecimals)
 	dst = t.AppendFormat(append(dst, ','), "020106")
 	dst = appendEnd(append(dst, ",,,A"...), start)
 
@@ -55,18 +55,10 @@ func AppendSentences(dst []byte, s position.Sample, t time.Time) []byte {
 	dst = t.AppendFormat(dst, "150405.00")
 	dst = appendPosition(append(dst, ','), s)
 	dst = append(dst, ",1,10,0.8"...)
-	dst = appendField(dst, position.Round(s.AltM, altDecimals), altDecimals)
+	dst = position.AppendField(dst, position.Round(s.AltM, altDecimals), altDecimals)
 	dst = appendEnd(append(dst, ",M,0.0,M,,"...), start)
 
 	return append(dst, gsa...)
-}
-
-// appendField appends a comma and v with decimals places, as fmt's %.*f
-// prints it.
-func appendField(dst []byte, v float64, decimals int) []byte {
-	const bits = 64 // a float64
-
-	return strconv.AppendFloat(append(dst, ','), v, 'f', decimals, bits)
 }
 
 // appendPosition appends the latitude and the longitude of s, see

@@ -582,19 +582,30 @@
 
     /**
      * What the status line says of the cockpit set-up: what it did, its
-     * summary and lines, else what it does, see Sender.setupState, its
+     * summary and lines, and whether the aircraft didn't take some of it,
+     * see Sender.setupWarn, else what it does, see Sender.setupState, its
      * first line the summary, waiting then.
-     * @returns {{ summary: string, lines: string[], waiting: boolean }}
+     * @returns {{ summary: string, lines: string[], warn: boolean, waiting: boolean }}
      */
     setupShown() {
       const s = this.props.sender;
       const summary = s.setupStatus.get();
       if (summary !== "") {
-        return { summary, lines: s.setupLines.get(), waiting: false };
+        return {
+          summary,
+          lines: s.setupLines.get(),
+          warn: s.setupWarn,
+          waiting: false,
+        };
       }
       const state = s.setupState.get();
       const lines = state !== "" ? state.split("\n") : [""];
-      return { summary: lines[0], lines: lines.slice(1), waiting: true };
+      return {
+        summary: lines[0],
+        lines: lines.slice(1),
+        warn: false,
+        waiting: true,
+      };
     }
 
     /**
@@ -612,7 +623,7 @@
           s.status.get(),
           sent,
           setup.summary,
-          setup.lines,
+          setup.warn,
           setup.waiting,
         ),
       );

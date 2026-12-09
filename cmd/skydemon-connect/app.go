@@ -355,7 +355,7 @@ func linksOf(
 		flight:     f.Flight,
 		installed:  new(atomic.Bool),
 		problems:   new(routeProblems),
-		notices:    new(balloonSlot),
+		notices:    new(balloonQueue),
 		saved:      new(savedFile),
 		keyChanges: new(atomic.Uint64),
 		aheadFile:  aheadFile(appDir()),
@@ -624,14 +624,27 @@ func trafficSwitch(c *config, dir string) *atomic.Bool {
 	return &sending
 }
 
-// liveOutputs lets settings change where positions go and GDL90, while
-// UDP is on, and the traffic, with trafficOn, and open their file.
+// trafficSink gets the sim's traffic, see feed.Feed.SetTraffic: the
+// feed, or a test's.
+type trafficSink interface {
+	SetTraffic(t []position.Traffic)
+}
+
+// outputSwitches are what the settings switch of the feed, see
+// liveOutputs: the feed, or a test's.
+type outputSwitches interface {
+	trafficSink
+	SetGDL90(on bool)
+}
+
+// liveOutputs lets settings change where positions go and GDL90 of f,
+// while UDP is on, and the traffic, with trafficOn, and open their file.
 func liveOutputs(
 	settings *liveSettings,
 	outs *outputs,
 	udp *udpTargets,
 	trafficOn *atomic.Bool,
-	f *feed.Feed,
+	f outputSwitches,
 ) {
 	settings.open = openFile
 
@@ -885,8 +898,8 @@ func runInput(
 // and -no-traffic turns it off. With sending, the settings turn it on and
 // off while it runs: it is set up then, asked for only while on, see
 // trafficWanted, and an answer that comes after it was turned off is
-// dropped.
-func trafficOf(c *config, sending *atomic.Bool, f *feed.Feed) func([]position.Traffic) {
+// dropped. It goes to f, the feed.
+func trafficOf(c *config, sending *atomic.Bool, f trafficSink) func([]position.Traffic) {
 	switch {
 	case c.testTraffic || c.spec.Empty():
 		return nil

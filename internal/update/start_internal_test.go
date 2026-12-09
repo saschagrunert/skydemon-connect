@@ -27,7 +27,8 @@ func swapped(t *testing.T) string {
 
 	dir, staging, files := installed(t)
 
-	err := Swap(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0", Installer: installer()})
+	err := swapUnchecked(dir, staging, files,
+		&Journal{From: "v1.0.0", To: "v1.1.0", Installer: installer()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +234,7 @@ func TestSwapTries(t *testing.T) {
 
 	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err := Swap(dir, staging, files, j)
+	err := swapUnchecked(dir, staging, files, j)
 	if !errors.Is(err, ErrBadZip) || j.State != Failed || !j.Retry || j.Tries != 3 {
 		t.Errorf("nothing moved: %v %+v", err, j)
 	}
@@ -293,7 +294,7 @@ func TestSwapDropped(t *testing.T) {
 
 	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err = Swap(dir, staging, files, j)
+	err = swapUnchecked(dir, staging, files, j)
 	if err != nil || !slices.Equal(j.Removed, []string{"old/gone.md"}) ||
 		!slices.Equal(j.Dirs, []string{"docs"}) || testutil.ReadFile(t, dir, "old/gone.md") != "" ||
 		testutil.ReadFile(t, dir, "old/gone.md"+OldExt) != "dropped" || len(j.Was) != 5 {
@@ -308,7 +309,7 @@ func TestSwapDropped(t *testing.T) {
 	// Tried again, from the failed journal, which knows the files still.
 	restage(t, staging)
 
-	err = Swap(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
+	err = swapUnchecked(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
 
 	j, _ = ReadJournal(dir)
 	if err != nil || !slices.Equal(j.Removed, []string{"old/gone.md"}) {
@@ -357,7 +358,7 @@ func TestSwapOrphans(t *testing.T) {
 		From: "v0.9.0", To: "v1.0.0", State: Confirmed, Replaced: []string{"gone.txt", ExeName},
 	})
 	if err == nil {
-		err = Swap(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
+		err = swapUnchecked(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
 	}
 
 	if err != nil || testutil.ReadFile(t, dir, "gone.txt.old") != "" ||

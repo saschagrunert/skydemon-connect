@@ -205,7 +205,7 @@ func Ran(dir, to string) bool {
 }
 
 // Unfinished reports whether the journal in dir is of an update swapped
-// in or being undone, which Swap won't cut short, or one that can't be
+// in or being undone, which SwapStaged won't cut short, or one that can't be
 // read, which it won't either.
 func Unfinished(dir string) bool {
 	j, err := ReadJournal(dir)

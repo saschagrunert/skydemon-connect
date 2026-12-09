@@ -136,7 +136,7 @@ func TestRestoreRetrying(t *testing.T) {
 		dir, staging, files := installed(t)
 		j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-		err := Swap(dir, staging, files, j)
+		err := swapUnchecked(dir, staging, files, j)
 		if err != nil {
 			t.Fatal(err)
 		}

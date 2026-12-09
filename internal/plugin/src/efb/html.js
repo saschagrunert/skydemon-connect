@@ -119,21 +119,44 @@
   }
 
   /**
+   * Whether a route plugin's cockpit set-up, its MFD's line, summary, see
+   * setupSummary, and its lines, tells that the aircraft didn't take some
+   * of it: of its text, all SkyDemonConnect hands on, its lines too, as
+   * the line may be cut short. The app's own set-up tells by its failed,
+   * see SetupTold.
+   * @param {string} summary
+   * @param {string[]} lines
+   */
+  function pluginSetupWarn(summary, lines) {
+    return (
+      summary.includes("not taken:") ||
+      lines.some(
+        (l) =>
+          l.includes(" not taken by this aircraft") ||
+          l.startsWith("Fuel and payload only partly loaded") ||
+          // Gone back once read again, see CockpitSetup.recheck.
+          l.includes(" after it was set, not set again: ") ||
+          l.includes(" after it was set, also when set again: ") ||
+          l.endsWith(": not taken"),
+      )
+    );
+  }
+
+  /**
    * The status line, as HTML: what happened to the route in the
    * avionics, status, and what the cockpit set-up did, setup, "" for
    * nothing, each on its own line, after a dot, its text wrapped below
    * its text, see sdc-item, green where it went, sent, or the set-up
-   * set all it set, amber where the aircraft didn't take some of it, as
-   * setup or its lines say, as a route plugin's setup may be cut short,
-   * and grey else, also where setup is what it does, waiting, e.g. that
-   * it waits for the avionics' power.
+   * set all it set, amber where the aircraft didn't take some of it,
+   * warn, and grey else, also where setup is what it does, waiting, e.g.
+   * that it waits for the avionics' power.
    * @param {string} status
    * @param {boolean} sent
    * @param {string} setup
-   * @param {string[]} lines
+   * @param {boolean} warn
    * @param {boolean} [waiting]
    */
-  function statusHtml(status, sent, setup, lines, waiting) {
+  function statusHtml(status, sent, setup, warn, waiting) {
     const part = (mark, text) =>
       '<div class="sdc-item"><span class="sdc-mark' +
       (mark ? " " + mark : "") +
@@ -149,12 +172,7 @@
         part(
           waiting
             ? ""
-            : setup.includes("not taken:") ||
-                lines.some(
-                  (l) =>
-                    l.endsWith(" not taken by this aircraft") ||
-                    l.startsWith("Fuel and payload only partly loaded"),
-                )
+            : warn
               ? "warn"
               : setup.endsWith("nothing set")
                 ? ""

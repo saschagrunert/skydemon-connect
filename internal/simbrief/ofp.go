@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -866,13 +867,8 @@ func fixPoint(f *apiFix, ident string) (Point, error) {
 
 // validPosition reports whether lat and lon are a position.
 func validPosition(lat, lon number) bool {
-	return lat.ok && lon.ok && math.Abs(lat.v) <= maxLat && math.Abs(lon.v) <= maxLon
+	return lat.ok && lon.ok && position.ValidLatLon(lat.v, lon.v)
 }
-
-const (
-	maxLat = 90
-	maxLon = 180
-)
 
 // appendPoint appends pt to points, unless it is the last one again: the
 // navlog may list a fix twice, e.g. where an airway ends and the next

@@ -2,7 +2,9 @@
 // them: names on one line, of at most 40 characters, and idents for the
 // avionics, of 1 to 5 of A-Z and 0-9, made from the names where there is
 // no official code. openAIP's names and GeoNames' towns get them, and
-// genplaces runs them for each place it bundles.
+// genplaces runs them for each place it bundles. Registrations and Mode S
+// addresses are cleaned here too, for SimBrief's airframes, the aircraft
+// profiles and the forms, see Registration and HexCode.
 package ident
 
 import (

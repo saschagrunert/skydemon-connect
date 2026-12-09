@@ -149,6 +149,8 @@ func TestMatch(t *testing.T) {
 		{"D-EXXX", "Diamond DA40D"},
 		{"DEXXX", "Diamond DA40D"},
 		{"d-exxx", "Diamond DA40D"},
+		// Of letters and digits only, see ident.PlainRegistration.
+		{"D.EXXX", "Diamond DA40D"},
 		{"D-EYYY", "Other"},
 		{"N040SB", ""},
 		{"", ""},

@@ -323,8 +323,9 @@ from the EFB:
   selector's knob instead, by the aircraft's own events, the outer knob
   in 1000 ft, the inner in 100 ft, at most 50 clicks: the hundreds only
   once the selector moved by the thousands, and no more once the flight
-  is left or another route came. It reads it back as any other value:
-  where the knob changed it, its line ends in "(KAS 297B, by its
+  is left or a click gets no answer. It reads it back as any other
+  value, but one the knob left neither as it was nor as wanted is not
+  taken: where the knob changed it, its line ends in "(KAS 297B, by its
   knob)", and the log says the clicks and the altitude they reached.
   Not yet confirmed in the sim: the aircraft's title, that it takes
   these events from the set-up, and that MSFS's autopilot altitude is

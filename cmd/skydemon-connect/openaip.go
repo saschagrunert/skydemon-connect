@@ -92,7 +92,7 @@ func openAIPNamer(
 	dir string,
 	getenv func(string) string,
 	airports func() []position.Airport,
-	notices *balloonSlot,
+	notices *balloonQueue,
 	l *log.Logger,
 ) *openaip.Namer {
 	cache := ""
@@ -136,7 +136,7 @@ func openAIPNamer(
 // called only: a namer's client is refused at most once an hour, and its
 // balloon would say nothing new. A namer made anew, as the key is saved
 // again, tells it again.
-func refusedOnce(key string, notices *balloonSlot) func() {
+func refusedOnce(key string, notices *balloonQueue) func() {
 	var once sync.Once
 
 	return func() {

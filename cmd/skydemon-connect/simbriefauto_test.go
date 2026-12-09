@@ -152,7 +152,7 @@ func testWatchWith(t *testing.T, fake *fakeSimBrief, seen *simbrief.Plan,
 	t.Helper()
 
 	s, routes, out := testImport(t, testSimBriefName, nil)
-	s.latest, s.since, s.notices = fake.latest, time.Now(), new(balloonSlot)
+	s.latest, s.since, s.notices = fake.latest, time.Now(), new(balloonQueue)
 
 	// Connected, the aircraft standing on the ground.
 	sim := new(fakeSim)
@@ -621,7 +621,7 @@ func TestSimBriefWatchStartsBeforeSim(t *testing.T) {
 
 		s, routes, out := testImport(t, testSimBriefName, nil)
 		fake := &fakeSimBrief{plan: planMade("1", time.Now().Add(-time.Minute))}
-		s.latest, s.since, s.notices = fake.latest, time.Now(), new(balloonSlot)
+		s.latest, s.since, s.notices = fake.latest, time.Now(), new(balloonQueue)
 
 		sim := new(fakeSim)
 		s.flight = sim.flight
@@ -737,6 +737,51 @@ func TestSimBriefWatchOffWhileLooking(t *testing.T) {
 
 		seen, _ := env.s.lastSeen()
 		if env.imports() != 1 || seen.ID != "1" || strings.Contains(env.out.String(), "waits") {
+			t.Errorf("imports %d, seen %+v\n%s", env.imports(), seen, env.out)
+		}
+	})
+
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			armed, off atomic.Bool
+			watch      atomic.Pointer[simbriefWatch]
+		)
+
+		// Turned off once the look found the aircraft on the ground, as it
+		// starts to save, e.g. while it looks for the cruise profile: the
+		// clock it asks next is the one of autoSave's log.
+		fake := &fakeSimBrief{plan: planMade("1", time.Now().Add(-time.Minute))}
+		env := testWatchAfter(t, fake, planMade("0", time.Now().Add(-time.Hour)),
+			func(s *simbriefImport, _ string) {
+				flight, clock := s.flight, s.clock
+				s.flight = func() (position.Flight, bool) {
+					if off.CompareAndSwap(true, false) {
+						armed.Store(true)
+					}
+
+					return flight()
+				}
+				s.clock = func() time.Time {
+					if armed.CompareAndSwap(true, false) {
+						watch.Load().setOn(false)
+					}
+
+					return clock()
+				}
+			})
+		watch.Store(env.w)
+
+		synctest.Wait()
+
+		off.Store(true)
+		fake.set(planMade("2", time.Now()), nil)
+		after(autoEvery)
+
+		seen, _ := env.s.lastSeen()
+		if env.imports() != 1 || seen.ID != "1" || env.s.notices.take() == nil ||
+			env.s.notices.take() != nil ||
+			!strings.Contains(env.out.String(), "plan 2 EDDK–EDLN not imported by itself: "+
+				"the look was ended\n") {
 			t.Errorf("imports %d, seen %+v\n%s", env.imports(), seen, env.out)
 		}
 	})

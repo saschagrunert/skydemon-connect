@@ -11,13 +11,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
-	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
@@ -338,7 +338,7 @@ func TestTrafficOf(t *testing.T) {
 
 	var sending atomic.Bool
 
-	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	f := new(fakeFeed)
 
 	for _, tc := range []struct {
 		args    []string
@@ -365,7 +365,7 @@ func TestTrafficOf(t *testing.T) {
 		sending.Store(on)
 		got(traffic)
 
-		if n := len(f.Traffic()); n != len(traffic) && on || n != 0 && !on {
+		if n := len(f.traffic()); n != len(traffic) && on || n != 0 && !on {
 			t.Errorf("sending %v: feed has %d targets", on, n)
 		}
 	}
@@ -373,7 +373,7 @@ func TestTrafficOf(t *testing.T) {
 	// Without the switch, all.
 	trafficOf(flags(t), nil, f)(traffic)
 
-	if n := len(f.Traffic()); n != 1 {
+	if n := len(f.traffic()); n != 1 {
 		t.Errorf("without a switch: feed has %d targets", n)
 	}
 }
@@ -388,7 +388,7 @@ func TestLiveOutputsTraffic(t *testing.T) {
 
 	sending.Store(true)
 
-	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	f := new(fakeFeed)
 	s := newLiveSettings(flags(t), t.TempDir(), testutil.Log(t))
 	liveOutputs(s, &outputs{}, nil, &sending, f)
 
@@ -400,8 +400,8 @@ func TestLiveOutputsTraffic(t *testing.T) {
 	f.SetTraffic([]position.Traffic{{Callsign: "D-EABC", ICAO: 1}})
 	s.useTraffic(false)
 
-	if sending.Load() || len(f.Traffic()) != 0 {
-		t.Errorf("off: switch %v, feed %v", sending.Load(), f.Traffic())
+	if sending.Load() || len(f.traffic()) != 0 {
+		t.Errorf("off: switch %v, feed %v", sending.Load(), f.traffic())
 	}
 
 	s.useTraffic(true)
@@ -417,6 +417,30 @@ func TestLiveOutputsTraffic(t *testing.T) {
 	if off.useTraffic != nil {
 		t.Error("useTraffic without a switch")
 	}
+}
+
+// fakeFeed is the feed's switches, see outputSwitches, keeping the
+// traffic set last.
+type fakeFeed struct {
+	mu   sync.Mutex
+	last []position.Traffic
+}
+
+func (f *fakeFeed) SetTraffic(t []position.Traffic) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.last = slices.Clone(t)
+}
+
+func (*fakeFeed) SetGDL90(bool) {}
+
+// traffic is the traffic set last.
+func (f *fakeFeed) traffic() []position.Traffic {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.last
 }
 
 // testSettings are live settings in a folder of their own, of a copy
@@ -1441,6 +1465,23 @@ func TestSaveOptions(t *testing.T) {
 
 	if !newTestSettings(t).optionsSaved() {
 		t.Error("no options: not saved")
+	}
+
+	// Without a folder for the settings, options to save fail, so that
+	// MSFS's list of programs keeps them; without any, nothing to save.
+	c := configure(flags(t, "-auto", "-name", "My Sim"), "")
+	none := newLiveSettings(&c, "", testutil.Log(t))
+
+	got, err = none.saveOptions([]string{"-auto -udp=192.168.1.9"})
+	if !errors.Is(err, errNoAppDir) || got.Saved != nil {
+		t.Errorf("no folder, options: %+v, %v", got, err)
+	}
+
+	plain := configure(flags(t, "-auto"), "")
+
+	got, err = newLiveSettings(&plain, "", testutil.Log(t)).saveOptions([]string{"-auto"})
+	if err != nil || got.Saved != nil {
+		t.Errorf("no folder, no options: %+v, %v", got, err)
 	}
 }
 

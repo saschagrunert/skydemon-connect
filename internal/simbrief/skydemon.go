@@ -6,10 +6,10 @@ import (
 	"io/fs"
 	"log"
 	"path/filepath"
-	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -181,7 +181,7 @@ func save(
 // also for no registration or without the folder; the error tells of the
 // files that couldn't be read.
 func Match(dir fs.FS, registration string) (flightplan.Aircraft, bool, error) {
-	want := plainRegistration(registration)
+	want := ident.PlainRegistration(registration)
 	if want == "" {
 		return flightplan.Aircraft{}, false, nil
 	}
@@ -192,15 +192,10 @@ func Match(dir fs.FS, registration string) (flightplan.Aircraft, bool, error) {
 	}
 
 	for _, a := range all {
-		if plainRegistration(a.Registration) == want {
+		if ident.PlainRegistration(a.Registration) == want {
 			return a, true, err
 		}
 	}
 
 	return flightplan.Aircraft{}, false, err
-}
-
-// plainRegistration is r without dashes and spaces, in capitals.
-func plainRegistration(r string) string {
-	return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(r))
 }

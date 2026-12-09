@@ -97,7 +97,7 @@ func TestSwap(t *testing.T) {
 	dir, staging, files := installed(t)
 	j := &Journal{From: "v1.0.0", To: "v1.1.0", Channel: "releases"}
 
-	err := Swap(dir, staging, files, j)
+	err := swapUnchecked(dir, staging, files, j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestRestore(t *testing.T) {
 
 	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err := Swap(dir, staging, files, j)
+	err := swapUnchecked(dir, staging, files, j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func TestSwapUndoFails(t *testing.T) {
 
 	write(t, staging, map[string]string{ExeName: "newer exe"})
 
-	err = Swap(dir, staging, []string{ExeName}, &Journal{From: "v1.0.0", To: "v1.2.0"})
+	err = swapUnchecked(dir, staging, []string{ExeName}, &Journal{From: "v1.0.0", To: "v1.2.0"})
 	if !errors.Is(err, ErrUnfinished) || testutil.ReadFile(t, dir, ExeName+OldExt) != "old exe" {
 		t.Errorf("swapped over an unfinished one: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestSwapRefuses(t *testing.T) {
 		dir, staging, files := installed(t)
 		write(t, dir, map[string]string{JournalName: tc.journal})
 
-		err := Swap(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
+		err := swapUnchecked(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
 		if !errors.Is(err, tc.want) ||
 			(tc.want != nil) != (testutil.ReadFile(t, dir, ExeName) == "old exe") {
 			t.Errorf("%s: %v, exe %q", tc.journal, err, testutil.ReadFile(t, dir, ExeName))
@@ -402,7 +402,7 @@ func TestSwapFolder(t *testing.T) {
 
 	err := os.MkdirAll(filepath.Join(dir, "docs", "reference.md"), 0o700)
 	if err == nil {
-		err = Swap(dir, staging, files, &Journal{})
+		err = swapUnchecked(dir, staging, files, &Journal{})
 	}
 
 	if !errors.Is(err, ErrBadZip) {
@@ -505,4 +505,11 @@ func TestRestoreOldHeld(t *testing.T) {
 		testutil.ReadFile(t, dir, ExeName+OldExt) != "old exe" {
 		t.Errorf("%v", err)
 	}
+}
+
+// swapUnchecked swaps in files of staging into dir, see swap, without
+// SwapStaged's check: for the tests of a file taken after the check, as
+// by a virus scanner during the swap.
+func swapUnchecked(dir, staging string, files []string, j *Journal) error {
+	return swapHeld(dir, staging, files, j, nil)
 }
