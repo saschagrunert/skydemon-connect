@@ -158,6 +158,15 @@ func TestSavedFileCut(t *testing.T) {
 		!strings.HasSuffix(got.Text, "…"+aircraftSavedText) {
 		t.Errorf("long %+v", got)
 	}
+
+	// Told in the tray only: the EFB app, which made it, says so, so it
+	// isn't told while MSFS runs.
+	long.set(`C:\x.aircraft`)
+
+	if n := long.notice(); n == nil || !n.trayOnly || n.show == nil || n.title !=
+		aircraftSavedTitle || long.notice() != nil || none.notice() != nil {
+		t.Errorf("notice %+v", n)
+	}
 }
 
 // Without a SimBrief user, SimBrief isn't asked; with SimBrief's answer
@@ -344,4 +353,13 @@ func TestAircraftMakerCanceled(t *testing.T) {
 	if err != nil || r.File == "" || r.SimBrief == "" || len(r.FromSimBrief) != 0 {
 		t.Errorf("past the deadline: %+v, %v", r, err)
 	}
+}
+
+// take is the balloon of f's notice, nil for none.
+func (f *savedFile) take() *tray.Balloon {
+	if n := f.notice(); n != nil {
+		return n.balloon()
+	}
+
+	return nil
 }

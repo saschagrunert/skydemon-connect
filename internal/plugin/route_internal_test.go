@@ -89,6 +89,10 @@ func fullRoute() route.Route {
 			ID: 1, Text: "New in SimBrief: Saved SimBrief's plan EDDK–EDLN, made just now, as " +
 				"SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon.",
 		},
+		Notices: []route.Notice{{
+			ID: 1764500000001, Text: "SimBrief's new plan EDDK–EDLN waits for the end of the " +
+				"flight, then it is imported.", Warning: true,
+		}},
 	}
 }
 

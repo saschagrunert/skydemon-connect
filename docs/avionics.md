@@ -176,7 +176,10 @@ runs as administrator, SkyDemonConnect doesn't write into a folder
 another user could have redirected, see
 [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-skydemonconnect-exposes),
 and the log says so (`route: GTN flight plan: not written as
-administrator`), and a balloon, once until a write works.
+administrator`), and a balloon, once until a write works. A write that
+fails otherwise, e.g. while the GTN holds the file, is tried again, less
+often each time; failing again, a balloon says so, once until a write
+works.
 
 The plan names a point by the GTN's own data where it can: an airport by
 its code, see below, and a point that is the sim's waypoint, VOR or NDB,

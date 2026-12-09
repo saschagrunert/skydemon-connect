@@ -75,8 +75,8 @@ const G1000Header = "Skydemonconnect-G1000"
 // for good, which the EFB app may then send, SetupDoneParam and
 // SetupStateParam: see fromPlugin. The EFB app's carry SetupDoneParam
 // too, FlightParam, LegParam, GPSPrevParam and GPSNextParam, for the
-// log: see logEFB. The scripts have them as text: a test checks that
-// they match.
+// log: see logEFB; and SeenParam, see Config.Notices. The scripts have
+// them as text: a test checks that they match.
 const (
 	RoutePath    = "/route"
 	VATSIMPath   = "/vatsim"
@@ -210,6 +210,11 @@ type Config struct {
 	SimBriefOpened func()
 	EFBFlight      func()
 	Imported       func() *route.Imported
+	// Notices are what the EFB app is to show, see route.Route.Notices,
+	// those it showed, up to the ID seen, see SeenParam, done: each of
+	// its answers, with a route or without, also while SkyDemon routes
+	// are off, carries them. Nil for none.
+	Notices func(seen int64) []route.Notice
 	// Setup keeps whether the cockpit set-up is on, which the answers to
 	// the plugins tell and the EFB app's POST to SetupPath changes:
 	// without, it is on, and the POST is refused.
@@ -252,9 +257,10 @@ type Server struct {
 	withheld   func(path string, routes []flightplan.Route) []int
 	named      func(path string) string
 	setup      Setup
-	// Config's SimBriefOpened, EFBFlight and Imported.
+	// Config's SimBriefOpened, EFBFlight, Imported and Notices.
 	simbriefOpened, efbFlight func()
 	imported                  func() *route.Imported
+	notices                   func(seen int64) []route.Notice
 	// writeTimeout is Serve's, see the constant, and readBody how long
 	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
@@ -351,6 +357,7 @@ func New(cfg *Config) *Server {
 		simbriefOpened: cfg.SimBriefOpened,
 		efbFlight:      cfg.EFBFlight,
 		imported:       cfg.Imported,
+		notices:        cfg.Notices,
 		writeTimeout:   writeTimeout,
 		readBody:       readBodyFor,
 		cache:          cacheFor,
@@ -518,15 +525,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // {"reason":"can't read the route saved last, …"}: "" for none saved yet.
 // The plugins say it once, after "SkyDemonConnect: ". It tells whether
 // the cockpit set-up is on, setup, as each answer does, and, for the
-// EFB, what the route plugin's set-up did, done, or does, state, and the
-// SimBrief plan imported by itself, imported, nil for none, as one with
-// a route does, see route.Route.
+// EFB, what the route plugin's set-up did, done, or does, state, the
+// SimBrief plan imported by itself, imported, nil for none, and the
+// notices, as one with a route does, see route.Route.
 func (s *Server) notFound(
 	w http.ResponseWriter,
 	reason string,
 	setup bool,
 	done, state string,
 	imported *route.Imported,
+	notices []route.Notice,
 ) {
 	s.sendJSON(w, http.StatusNotFound, struct {
 		Reason            string          `json:"reason"`
@@ -534,7 +542,8 @@ func (s *Server) notFound(
 		CockpitSetupDone  string          `json:"cockpitSetupDone,omitempty"`
 		CockpitSetupState string          `json:"cockpitSetupState,omitempty"`
 		SimBriefImported  *route.Imported `json:"simbriefImported,omitempty"`
-	}{reason, setup, done, state, imported}, "send")
+		Notices           []route.Notice  `json:"notices,omitempty"`
+	}{reason, setup, done, state, imported, notices}, "send")
 }
 
 // sendJSON answers v as JSON, with status. One that can't be sent, e.g.
@@ -581,16 +590,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	// curl isn't the G1000. A web page's request without an origin, as an
 	// image's, would pass for it otherwise; the plugin's carries one, as
 	// it reads the answer.
-	var got shown
+	var (
+		got     shown
+		notices []route.Notice
+	)
 
 	if query.Has(PluginParam) && simOrigin(r.Header.Get("Origin")) {
 		got = s.forPlugin(w, query, r.Header.Get("Origin"))
+		notices = s.noticesFor(query)
 	} else {
 		got = s.cachedRoute()
 	}
 
 	if got.route == nil {
-		s.notFound(w, got.reason, s.setupOn(), got.setupDone, got.setupState, s.importedNow())
+		s.notFound(w, got.reason, s.setupOn(), got.setupDone, got.setupState, s.importedNow(),
+			notices)
 
 		return
 	}
@@ -602,18 +616,24 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out.CockpitSetupDone = got.setupDone
 	out.CockpitSetupState = got.setupState
 	out.SimBriefImported = s.importedNow()
+	out.Notices = notices
 
 	s.sendJSON(w, http.StatusOK, &out, "send")
 }
 
 // serveOff answers a request for the route, of query, from origin, while
 // SkyDemon routes are off, see Config.Off: no route, with
-// RoutesOffReason, which the plugins show. A client's first request from
-// the sim's origin is logged, and what the EFB app tells of itself, as
-// with the routes on, see logEFB: a web page's, e.g. an image's without
-// an origin, would take the plugin's place in the log otherwise.
+// RoutesOffReason, which the plugins show, and the EFB app's notices. A
+// client's first request from the sim's origin is logged, and what the
+// EFB app tells of itself, as with the routes on, see logEFB: a web
+// page's, e.g. an image's without an origin, would take the plugin's
+// place in the log otherwise.
 func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string) {
+	var notices []route.Notice
+
 	if query.Has(PluginParam) && simOrigin(origin) {
+		notices = s.noticesFor(query)
+
 		client := clientOf(query.Get(ClientParam))
 		if s.once.askedFirst(client) {
 			s.log.Printf("route: %s asked for the first time; told that SkyDemon routes "+
@@ -625,7 +645,7 @@ func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string
 		}
 	}
 
-	s.notFound(w, RoutesOffReason, s.setupOn(), "", "", nil)
+	s.notFound(w, RoutesOffReason, s.setupOn(), "", "", nil, notices)
 }
 
 // httpServer is the server Serve serves with. net/http's own errors,

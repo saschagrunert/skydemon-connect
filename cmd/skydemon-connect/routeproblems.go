@@ -31,7 +31,7 @@ const (
 	problemBehindLink
 )
 
-// text is what a balloon tells of p as it starts.
+// text is what is told of p as it starts.
 func (p routeProblem) text() string {
 	switch p {
 	case problemToken:
@@ -66,7 +66,7 @@ func (p routeProblem) line() string {
 }
 
 // routeProblems are why the routes don't reach the avionics, for the
-// tray: each is told in a balloon as it starts, one after the other in
+// tray: each is told as it starts, see noticeHub, one after the other in
 // the order they came, and listed in the menu while it lasts: the MFD and
 // the EFB app point to the refused plugin's line.
 type routeProblems struct {
@@ -107,9 +107,9 @@ func (r *routeProblems) portFree() {
 	r.untold = slices.DeleteFunc(r.untold, is)
 }
 
-// take is the balloon of the oldest problem not told yet, nil for none,
-// once.
-func (r *routeProblems) take() *tray.Balloon {
+// notice is the warning of the oldest problem not told yet, nil for
+// none, once, see noticeHub: one that ends, the port's, goes stale then.
+func (r *routeProblems) notice() *notice {
 	if r == nil {
 		return nil
 	}
@@ -124,7 +124,46 @@ func (r *routeProblems) take() *tray.Balloon {
 	p := r.untold[0]
 	r.untold = r.untold[1:]
 
-	return &tray.Balloon{Title: tray.RoutesProblemTitle, Text: p.text(), Warning: true, Show: nil}
+	return &notice{
+		title: tray.RoutesProblemTitle, text: p.text(), warning: true, noEFB: p.blocksEFB(),
+		stale: func() bool { return !r.lasts(p) },
+	}
+}
+
+// blocksEFB reports whether p keeps the EFB app from getting a proven
+// answer, so that it can't tell p, see notice.noEFB: the port another
+// program holds, a token that couldn't be read, or the Community folder
+// not looked at, whose plugin's token isn't known. Not a refused update:
+// the plugin there still has the token.
+func (p routeProblem) blocksEFB() bool {
+	switch p {
+	case problemPort, problemToken, problemBehindLink:
+		return true
+	case problemRefused:
+	}
+
+	return false
+}
+
+// blocking reports whether a problem that lasts keeps the EFB app from
+// getting a proven answer, see blocksEFB.
+func (r *routeProblems) blocking() bool {
+	if r == nil {
+		return false
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return slices.ContainsFunc(r.now, routeProblem.blocksEFB)
+}
+
+// lasts reports whether p lasts.
+func (r *routeProblems) lasts(p routeProblem) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return slices.Contains(r.now, p)
 }
 
 // lines are the menu's lines of the problems that last, see line.

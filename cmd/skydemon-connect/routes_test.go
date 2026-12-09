@@ -137,6 +137,7 @@ func testLinks(t *testing.T, w *gtn.Writer) routeLinks {
 		connected:  func() bool { return true },
 		installed:  new(atomic.Bool),
 		problems:   new(routeProblems),
+		notices:    newNoticeHub(notRunning, testutil.Log(t)),
 	}
 }
 
@@ -596,7 +597,7 @@ func TestRunRoutesOff(t *testing.T) {
 	}
 
 	go func() {
-		runRoutesOffWith(ctx, l, env, offSetup{})
+		runRoutesOffWith(ctx, l, env, offSetup{}, nil)
 		close(done)
 	}()
 
@@ -1436,18 +1437,19 @@ func TestAheadFile(t *testing.T) {
 	}
 }
 
-// told is the text of the balloon of p's oldest problem not told yet, ""
-// for none, see routeProblems.take.
+// told is the text of the notice of p's oldest problem not told yet, ""
+// for none, see routeProblems.notice.
 func told(p *routeProblems) string {
-	if b := p.take(); b != nil {
-		return b.Text
+	if n := p.notice(); n != nil {
+		return n.text
 	}
 
 	return ""
 }
 
 // Route problems are each told once, the oldest first, as they start,
-// and listed while they last; one over before it was told isn't told.
+// and listed while they last; one over before it was told isn't told,
+// and one over before its notice was shown goes stale.
 func TestRouteProblems(t *testing.T) {
 	t.Parallel()
 
@@ -1456,7 +1458,7 @@ func TestRouteProblems(t *testing.T) {
 	none.set(problemPort)
 	none.portFree()
 
-	if none.take() != nil || none.lines() != nil {
+	if none.notice() != nil || none.lines() != nil {
 		t.Error("nil problems told")
 	}
 
@@ -1470,9 +1472,10 @@ func TestRouteProblems(t *testing.T) {
 		t.Errorf("lines %q", got)
 	}
 
-	b := p.take()
-	if b == nil || b.Title != tray.RoutesProblemTitle || !b.Warning || b.Text != pluginRefusedText {
-		t.Fatalf("first %+v", b)
+	n := p.notice()
+	if n == nil || n.title != tray.RoutesProblemTitle || !n.warning || n.noEFB ||
+		n.text != pluginRefusedText || n.stale() {
+		t.Fatalf("first %+v", n)
 	}
 
 	// Over before it was told: neither told nor listed.
@@ -1480,6 +1483,21 @@ func TestRouteProblems(t *testing.T) {
 
 	if got := told(p); got != "" || len(p.lines()) != 1 {
 		t.Errorf("told %q, lines %q", got, p.lines())
+	}
+
+	// Over after its notice was taken, before it was shown: stale.
+	p.set(problemPort)
+
+	// The EFB app can't get it: a balloon also while MSFS runs.
+	port := p.notice()
+	if port == nil || port.stale() || !port.noEFB {
+		t.Fatalf("port %+v", port)
+	}
+
+	p.portFree()
+
+	if !port.stale() || n.stale() {
+		t.Error("the port's notice not stale once over, or the refusal's")
 	}
 
 	// The token's is told, but not listed: it lasts until MSFS restarts.
@@ -1522,6 +1540,25 @@ func TestTokenUnreadableTold(t *testing.T) {
 
 	if len(tokenFailedText) >= tray.MaxBalloon {
 		t.Errorf("too long for a balloon: %d", len(tokenFailedText))
+	}
+}
+
+// An update of the plugin given up after its tries is told once, in a
+// warning short enough for a balloon.
+func TestPluginGaveUpTold(t *testing.T) {
+	t.Parallel()
+
+	links := testLinks(t, nil)
+	upkeep := newUpkeep(testEnv(nil, notRunning), links, testutil.Log(t))
+	upkeep.OnGaveUp()
+
+	if n := takeNotice(links.notices); n == nil || !n.warning || n.text != pluginNotUpdatedText ||
+		len(n.text) >= tray.MaxBalloon || takeNotice(links.notices) != nil {
+		t.Errorf("told %+v", n)
+	}
+
+	if len(noRoutesFolderText) >= tray.MaxBalloon {
+		t.Errorf("too long for a balloon: %d", len(noRoutesFolderText))
 	}
 }
 

@@ -64,7 +64,7 @@ const (
 )
 
 // savedFile is the file Create SkyDemon aircraft saved last, until the
-// tray took it to tell, see take.
+// tray took it to tell, see notice.
 type savedFile struct {
 	path atomic.Pointer[string]
 	// show shows a file: showFile, or a test's.
@@ -78,9 +78,11 @@ func (f *savedFile) set(path string) {
 	}
 }
 
-// take is the balloon of the file saved, nil for none, once: its click
-// shows the file in Explorer.
-func (f *savedFile) take() *tray.Balloon {
+// notice is the notice of the file saved, nil for none, once, see
+// noticeHub, whose click shows the file in Explorer: for the tray only,
+// as the EFB app, which made the profile, says so already, so it isn't
+// told while MSFS runs.
+func (f *savedFile) notice() *notice {
 	if f == nil {
 		return nil
 	}
@@ -95,12 +97,11 @@ func (f *savedFile) take() *tray.Balloon {
 		show = showFile
 	}
 
-	return &tray.Balloon{
-		Title:   aircraftSavedTitle,
-		Warning: false,
-		Text: "Saved " + balloonCut(*path, tray.MaxBalloon-1-len("Saved ")-
+	return &notice{
+		title: aircraftSavedTitle,
+		text: "Saved " + balloonCut(*path, tray.MaxBalloon-1-len("Saved ")-
 			len(aircraftSavedText)) + aircraftSavedText,
-		Show: func() error {
+		show: func() error {
 			err := show(*path)
 			if err != nil {
 				return fmt.Errorf("couldn't show %s in Explorer: %w", *path, err)
@@ -108,6 +109,7 @@ func (f *savedFile) take() *tray.Balloon {
 
 			return nil
 		},
+		file: *path, trayOnly: true,
 	}
 }
 

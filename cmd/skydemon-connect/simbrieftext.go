@@ -60,8 +60,15 @@ func (s *simbriefImport) efbText(text string) string {
 	docs, _ := s.docs()
 	home, _ := s.home()
 
+	return withoutUserFolders(text, docs, s.appDir, home)
+}
+
+// withoutUserFolders is text with docs, the Documents folder, as
+// documentsName, app, appDir, as localAppName and home, the user's
+// profile, as profileName, see efbText; each "" for none.
+func withoutUserFolders(text, docs, app, home string) string {
 	text = withoutDocuments(text, docs)
-	text = withoutFolder(text, s.appDir, localAppName)
+	text = withoutFolder(text, app, localAppName)
 
 	return withoutFolder(text, home, profileName)
 }

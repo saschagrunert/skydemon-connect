@@ -91,7 +91,8 @@ const (
 		"with MSFS in Settings… of this icon's menu (^ if hidden)."
 	welcomeStartsText = welcomeConnect + " MSFS starts SkyDemonConnect too: Start with MSFS " +
 		"is ticked in Settings…"
-	problemTitle = "SkyDemonConnect: problem"
+	// ProblemTitle heads the feed's problem, see Options.Quiet.
+	ProblemTitle = "SkyDemonConnect: problem"
 	// restartTitle and restartText follow the plugin's install while MSFS
 	// runs, which loads it only at its next start.
 	restartTitle = "MSFS plugin installed"

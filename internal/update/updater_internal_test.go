@@ -190,7 +190,7 @@ func TestUpdaterStages(t *testing.T) {
 			t.Errorf("exe %q %v", b, err)
 		}
 
-		if n := u.Notice(); n != "" {
+		if n := u.noticeText(); n != "" {
 			t.Errorf("told unasked: %q", n)
 		}
 
@@ -232,7 +232,8 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 			t.Error("staged an older release")
 		}
 
-		if n := u.Notice(); !strings.Contains(n, "is newer than v0.6.0, the latest of Releases") {
+		if n := u.noticeText(); !strings.Contains(n,
+			"is newer than v0.6.0, the latest of Releases") {
 			t.Errorf("notice %q", n)
 		}
 
@@ -240,7 +241,7 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 		u.CheckNow()
 		synctest.Wait()
 
-		if n := u.Notice(); n != "SkyDemonConnect v0.6.0-12-g95cce61 is up to date (Unstable)." {
+		if n := u.noticeText(); n != "SkyDemonConnect v0.6.0-12-g95cce61 is up to date (Unstable)." {
 			t.Errorf("notice %q", n)
 		}
 
@@ -260,7 +261,7 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 		u.CheckNow()
 		synctest.Wait()
 
-		if s, n := u.Staged(), u.Notice(); s != nil || !strings.Contains(n, "being published") {
+		if s, n := u.Staged(), u.noticeText(); s != nil || !strings.Contains(n, "being published") {
 			t.Errorf("staged before it was complete: %+v, %q", s, n)
 		}
 
@@ -269,7 +270,7 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 		u.CheckNow()
 		synctest.Wait()
 
-		if n := u.Notice(); !strings.Contains(n, "being published") {
+		if n := u.noticeText(); !strings.Contains(n, "being published") {
 			t.Errorf("this one's SHA256SUMS gone: notice %q", n)
 		}
 
@@ -281,7 +282,7 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 		u.CheckNow()
 		synctest.Wait()
 
-		if n := u.Notice(); !strings.Contains(n, "being published") {
+		if n := u.noticeText(); !strings.Contains(n, "being published") {
 			t.Errorf("notice %q", n)
 		}
 
@@ -294,7 +295,7 @@ func TestUpdaterNoDowngrade(t *testing.T) {
 			t.Errorf("staged %+v", s)
 		}
 
-		if n := u.Notice(); !strings.Contains(n, "v0.6.0-13-gabcdef0 is downloaded") {
+		if n := u.noticeText(); !strings.Contains(n, "v0.6.0-13-gabcdef0 is downloaded") {
 			t.Errorf("notice %q", n)
 		}
 
@@ -375,14 +376,14 @@ func TestUpdaterBackoff(t *testing.T) {
 				}
 			}
 
-			if n := u.Notice(); n != "" {
+			if n := u.noticeText(); n != "" {
 				t.Errorf("%s: told unasked: %q", name, n)
 			}
 
 			u.CheckNow()
 			synctest.Wait()
 
-			if n := u.Notice(); !strings.HasPrefix(n, "Couldn't check for updates: ") {
+			if n := u.noticeText(); !strings.HasPrefix(n, "Couldn't check for updates: ") {
 				t.Errorf("%s: notice %q", name, n)
 			}
 
@@ -427,7 +428,7 @@ func TestUpdaterRefuses(t *testing.T) {
 		u.CheckNow()
 		synctest.Wait()
 
-		if u.Staged() != nil || !strings.Contains(u.Notice(), "SHA-256 doesn't match") {
+		if u.Staged() != nil || !strings.Contains(u.noticeText(), "SHA-256 doesn't match") {
 			t.Errorf("checksum mismatch staged\n%s", out)
 		}
 
@@ -468,7 +469,7 @@ func TestUpdaterRefuses(t *testing.T) {
 		u.CheckNow()
 		synctest.Wait()
 
-		if n := u.Notice(); n != "There is no build of main to update to yet." ||
+		if n := u.noticeText(); n != "There is no build of main to update to yet." ||
 			strings.Contains(out.String(), "unstable: "+ErrNoRelease.Error()) {
 			t.Errorf("no build of main: %q\n%s", n, out)
 		}
@@ -480,7 +481,7 @@ func TestUpdaterRefuses(t *testing.T) {
 		u.CheckNow()
 		synctest.Wait()
 
-		if src.asked() != asks || u.Notice() != "Updates are off." {
+		if src.asked() != asks || u.noticeText() != "Updates are off." {
 			t.Error("asked with updates off")
 		}
 	})
@@ -629,10 +630,11 @@ func TestUpdaterNotWritable(t *testing.T) {
 			t.Fatal("still checking")
 		}
 
-		// SHA256SUMS and its signature only, not the zip.
-		if fetched != 2 || !errors.Is(u.Off(), ErrNotWritable) ||
-			!strings.HasPrefix(u.Notice(), "Updates can't be installed: ") ||
-			strings.Contains(u.Notice(), u.cfg.Dir) ||
+		// SHA256SUMS and its signature only, not the zip; told by itself.
+		n, asked := u.TakeNotice()
+		if fetched != 2 || !errors.Is(u.Off(), ErrNotWritable) || asked ||
+			!strings.HasPrefix(n, "Updates can't be installed: ") ||
+			strings.Contains(n, u.cfg.Dir) ||
 			!strings.Contains(out.String(), "update: off until the next start") {
 			t.Errorf("fetched %d, off %v\n%s", fetched, u.Off(), out)
 		}
@@ -657,7 +659,7 @@ func TestUpdaterStagingHeld(t *testing.T) {
 
 	wait, stop := u.check(t.Context(), true, &failures)
 	if wait != minBackoff || stop || u.Off() != nil ||
-		!strings.HasPrefix(u.Notice(), "Couldn't check for updates: ") ||
+		!strings.HasPrefix(u.noticeText(), "Couldn't check for updates: ") ||
 		strings.Contains(out.String(), "off until the next start") {
 		t.Errorf("wait %v, stop %v, off %v\n%s", wait, stop, u.Off(), out)
 	}
@@ -779,12 +781,25 @@ func TestUpdaterStagedOnce(t *testing.T) {
 	failures := 0
 
 	u.check(t.Context(), false, &failures)
+
+	// Downloaded by a check not asked for: told by Downloaded, once, not
+	// by Notice.
+	if v, n := u.Downloaded(), u.noticeText(); v != "v1.1.0" || n != "" || u.Downloaded() != "" {
+		t.Errorf("downloaded %q, notice %q", v, n)
+	}
+
 	u.check(t.Context(), true, &failures)
 
 	// SHA256SUMS and its signature twice, checked before anything in it
-	// is read, the zip once.
-	if fetched != 5 || u.Staged() == nil || !strings.Contains(u.Notice(), "is downloaded") {
-		t.Errorf("fetched %d", fetched)
+	// is read, the zip once. What Check now found answers it.
+	n, asked := u.TakeNotice()
+	if fetched != 5 || u.Staged() == nil || !strings.Contains(n, "is downloaded") || !asked ||
+		u.Downloaded() != "" {
+		t.Errorf("fetched %d, notice %q, asked %v", fetched, n, asked)
+	}
+
+	if n, asked := u.TakeNotice(); n != "" || asked {
+		t.Errorf("told twice: %q, %v", n, asked)
 	}
 }
 
@@ -1191,14 +1206,14 @@ func TestUpdaterSignature(t *testing.T) {
 				t.Errorf("%s: logged %d times\n%s", name, n, out)
 			}
 
-			if n := u.Notice(); !strings.Contains(n, "signature is wrong") {
+			if n := u.noticeText(); !strings.Contains(n, "signature is wrong") {
 				t.Errorf("%s: notice %q", name, n)
 			}
 
 			u.CheckNow()
 			synctest.Wait()
 
-			if n := u.Notice(); !strings.Contains(n, "signature is wrong") {
+			if n := u.noticeText(); !strings.Contains(n, "signature is wrong") {
 				t.Errorf("%s: asked: notice %q", name, n)
 			}
 		})
@@ -1254,14 +1269,14 @@ func TestUpdaterUnsignedYet(t *testing.T) {
 			failures := 0
 
 			wait, _ := u.check(t.Context(), false, &failures)
-			if wait != minBackoff || u.Staged() != nil || u.Notice() != "" ||
+			if wait != minBackoff || u.Staged() != nil || u.noticeText() != "" ||
 				!strings.Contains(out.String(), "has no SHA256SUMS.sig yet") {
 				t.Errorf("%s: wait %v, staged %+v\n%s", channel, wait, u.Staged(), out)
 			}
 
 			u.check(t.Context(), true, &failures)
 
-			if n := u.Notice(); !strings.HasPrefix(n, "Couldn't check for updates: ") ||
+			if n := u.noticeText(); !strings.HasPrefix(n, "Couldn't check for updates: ") ||
 				strings.Contains(n, "signature is wrong") {
 				t.Errorf("%s: asked: notice %q", channel, n)
 			}
@@ -1273,7 +1288,7 @@ func TestUpdaterUnsignedYet(t *testing.T) {
 
 			u.check(t.Context(), false, &failures)
 
-			if u.Staged() != nil || u.Notice() != "" {
+			if u.Staged() != nil || u.noticeText() != "" {
 				t.Errorf("%s: not there: staged", channel)
 			}
 
@@ -1302,7 +1317,7 @@ func TestUpdaterUnsignedOlder(t *testing.T) {
 
 	u.check(t.Context(), true, &failures)
 
-	if n := u.Notice(); !strings.Contains(n, "is newer than v1.0.0") ||
+	if n := u.noticeText(); !strings.Contains(n, "is newer than v1.0.0") ||
 		strings.Contains(out.String(), SigName) {
 		t.Errorf("notice %q\n%s", n, out)
 	}
@@ -1322,4 +1337,11 @@ func TestSentence(t *testing.T) {
 			t.Errorf("%q: %q, want %q", text, got, want)
 		}
 	}
+}
+
+// noticeText is the text of TakeNotice.
+func (u *Updater) noticeText() string {
+	n, _ := u.TakeNotice()
+
+	return n
 }

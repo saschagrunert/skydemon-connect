@@ -24,8 +24,9 @@ with SkyDemon.
    app's [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) uses it
    too, for the aircraft's equipment.
 2. Click **Import latest SimBrief plan** in the tray menu, or tap it in
-   the EFB app's card **Plan**. A box, or the card, says which plan it saved
-   and how long ago SimBrief made it, e.g.
+   the EFB app's card **Plan**. A balloon, or a box where the text doesn't
+   fit one whole or starts with a warning, or the card, says which plan
+   it saved and how long ago SimBrief made it, e.g.
    `Saved SimBrief's plan EDDK–EDLN, made 3 hours ago, as SimBrief.flightplan`,
    the SID and STAR it left out, its alternate, and, with SkyDemon routes
    on, that it is now the route the avionics and the EFB app get; the EFB
@@ -213,7 +214,8 @@ changed, **Import new SimBrief plans** ticked again, MSFS connecting or
 log says nothing of a look that finds the plan seen last again.
 
 It notes the plan seen last, by SimBrief's ID of it, when SimBrief made
-it and a hash of your SimBrief user, in
+it and a hash of your SimBrief user, and whether it told you that
+`SimBrief.flightplan` keeps your changes to it, see below, in
 `%LOCALAPPDATA%\SkyDemonConnect\simbrief-seen.json`, also of
 an import of yours, and imports a plan once it is saved, by these rules:
 
@@ -232,7 +234,8 @@ an import of yours, and imports a plan once it is saved, by these rules:
   **Import new SimBrief plans** is ticked again: a plan you generated
   before starting SkyDemonConnect, e.g. on your phone, is imported.
 - In flight, or while the aircraft moves on the ground at 30 kt or more,
-  e.g. taking off or landing, a new plan waits, which the log says once
+  e.g. taking off or landing, a new plan waits, which the log and the
+  EFB app say once
   (`simbrief: plan … waits for the end of the flight`), and is imported
   once the aircraft is on the ground below that, e.g. taxiing in, or the
   flight ended, e.g. in MSFS's menu or closed, if it is still your
@@ -254,17 +257,21 @@ an import of yours, and imports a plan once it is saved, by these rules:
 - Neither SkyDemonConnect nor an import of yours saves the plan
   `SimBrief.flightplan` holds already again, by SimBrief's ID of it and
   when SimBrief made it, once you changed that file since, e.g. saved it
-  in SkyDemon with another level: yours is kept, and the box, the EFB
-  app's card or the balloon says so, e.g.
+  in SkyDemon with another level: yours is kept, and the balloon or the
+  EFB app's card says so, e.g.
   `SimBrief's plan LOWI–LIPB is already imported as SimBrief.flightplan, and you changed it in SkyDemon since: yours is kept. A newer plan from SimBrief replaces it.`
-  A newer plan from SimBrief replaces the file, as ever.
+  A newer plan from SimBrief replaces the file, as ever. Once you
+  changed the file, a look of SkyDemonConnect's says so too, once for
+  the plan, also across restarts, e.g.
+  `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI–LIPB is imported again only when you generate a new one in SimBrief.`
 
 It saves as **Import latest SimBrief plan** does, into
 `SimBrief.flightplan`. A balloon says so, e.g.
-`Saved SimBrief's new plan EDDK–EDLN as SimBrief.flightplan.`,
-and the EFB app's card **Plan**, for 30 minutes, what was saved, after
-`New in SimBrief:`. The log says so (`simbrief: imported plan … by
-itself as …`), or why a plan isn't imported, e.g.
+`Saved SimBrief's new plan EDDK–EDLN as SimBrief.flightplan.`: click it
+to show the file in Explorer; while MSFS runs, a notification of the EFB
+app does instead. The EFB app's card **Plan** says, for 30 minutes, what
+was saved, after `New in SimBrief:`. The log says so (`simbrief:
+imported plan … by itself as …`), or why a plan isn't imported, e.g.
 `not imported: a route saved since is newer`.
 
 ### Checking it is the right plan

@@ -651,7 +651,8 @@ func TestCheckFolder(t *testing.T) {
 var errFailed = errors.New("failed")
 
 // A write that fails, e.g. while the GTN holds the file, is tried again,
-// and logged once.
+// and logged once; failing again as it is tried again, it is told once,
+// see FailingText.
 func TestWriterRetries(t *testing.T) {
 	t.Parallel()
 
@@ -670,6 +671,10 @@ func TestWriterRetries(t *testing.T) {
 		w := gtn.New(dir, l)
 		w.SetRoute(leipzigHolzdorf(t))
 
+		if got := w.Warning(); got != "" {
+			t.Errorf("told at the first failure: %q", got)
+		}
+
 		time.Sleep(12 * time.Second)
 		synctest.Wait()
 
@@ -677,17 +682,31 @@ func TestWriterRetries(t *testing.T) {
 			t.Errorf("logged %d times:\n%s", n, out.String())
 		}
 
+		want := fmt.Sprintf(gtn.FailingText, "GTN flight plan")
+		if got, failing := w.NextWarning(); got != want || !failing || !w.Failing() ||
+			w.Warning() != "" {
+			t.Errorf("warning %q, %v, want %q", got, failing, want)
+		}
+
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+
+		if got := w.Warning(); got != "" {
+			t.Errorf("told again: %q", got)
+		}
+
 		err = os.Remove(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		time.Sleep(6 * time.Second)
+		// The retry after 35 s.
+		time.Sleep(14 * time.Second)
 		synctest.Wait()
 
 		b, err := os.ReadFile(path)
-		if err != nil || !strings.HasPrefix(string(b), "FPN/RI:") {
-			t.Errorf("not written again: %q, %v", b, err)
+		if err != nil || !strings.HasPrefix(string(b), "FPN/RI:") || w.Failing() {
+			t.Errorf("not written again: %q, %v, failing %v", b, err, w.Failing())
 		}
 
 		// Nothing pending any more: the bubble ends without a timer.

@@ -89,7 +89,7 @@ func TestBalloonTexts(t *testing.T) {
 		{RoutesProblemTitle, ""},
 		{welcomeTitle, welcomeRestartText},
 		{welcomeTitle, welcomeStartsText + " " + restartText},
-		{problemTitle, ""},
+		{ProblemTitle, ""},
 		{"", noLogText}, // a message box, which allows more; checked as a balloon
 	} {
 		if len(b[0]) >= 64 || len(b[1]) >= 256 {

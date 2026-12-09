@@ -265,12 +265,14 @@ The most common first:
   [the G3000](docs/avionics.md#the-g3000) and
   [the G3X Touch](docs/avionics.md#the-g3x-touch), which with a GNS or GTN
   as its navigator gets the route from the EFB app instead.
-- **I missed a balloon:** Windows holds balloons back while a game runs
-  full screen or Do not disturb is on, which Windows 11 may turn on by
-  itself while MSFS runs. They are in the notification centre then
-  (Windows key + N), and **Open log** has what they told. Most reasons why
-  the routes don't reach the avionics also stay in the tray menu while
-  they last.
+- **I missed a balloon:** while MSFS runs, the EFB app shows what they
+  would tell instead, in a flight, and what it didn't show is a balloon
+  once MSFS closes, or, as SkyDemonConnect quits with MSFS, at its next
+  start within 24 hours, see [Tray icon](docs/reference.md#tray-icon).
+  Windows holds balloons back while a game runs full screen or Do not
+  disturb is on. They are in the notification centre then (Windows key +
+  N), and **Open log** has what they told. Most reasons why the routes
+  don't reach the avionics also stay in the tray menu while they last.
 - **I missed the MFD's message:** each shows for up to 12 seconds, at
   least 6 before the next, and messages of the same moment show one
   after the other. **Open log** has SkyDemonConnect's side;

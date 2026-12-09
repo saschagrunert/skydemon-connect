@@ -281,6 +281,10 @@ type Route struct {
 	// SkyDemonConnect last imported by itself, nil for none: the route
 	// server sets it with each answer, as Follows.
 	SimBriefImported *Imported `json:"simbriefImported,omitempty"`
+	// Notices are, for the EFB app, what SkyDemonConnect tells the pilot
+	// while MSFS runs, in place of its tray's balloons, nil for none: the
+	// route server sets them with each answer, as Follows.
+	Notices []Notice `json:"notices,omitempty"`
 }
 
 // Imported is a SimBrief plan SkyDemonConnect imported by itself: ID
@@ -290,6 +294,15 @@ type Route struct {
 type Imported struct {
 	ID   int64  `json:"id"`
 	Text string `json:"text"`
+}
+
+// Notice is something SkyDemonConnect tells the pilot, for the EFB app
+// to show once: ID tells it from the others, counted as Imported's, Text
+// says it, and Warning tells a warning from news.
+type Notice struct {
+	ID      int64  `json:"id"`
+	Text    string `json:"text"`
+	Warning bool   `json:"warning"`
 }
 
 // Title is the route's name, with which of its file's routes it is where

@@ -20,6 +20,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 // testSimBriefName is a SimBrief username, not a real one.
@@ -466,6 +467,140 @@ func TestSimBriefImportStart(t *testing.T) {
 	}
 
 	s.close()
+}
+
+// trayImport is an import of the tray's of plan, whose files shown and
+// boxes boxed are noted, see forTray.
+type trayImport struct {
+	s            *simbriefImport
+	plan         *simbrief.Plan
+	routes, file string
+	shown, boxed []string
+}
+
+// newTrayImport is a trayImport of a plan made now, without SID and STAR,
+// with SkyDemon routes off and MSFS running.
+func newTrayImport(t *testing.T) *trayImport {
+	t.Helper()
+
+	imp := &trayImport{plan: planMade("7", time.Now())}
+	imp.plan.Procedures = simbrief.Procedures{}
+
+	s, routes, _ := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		p := *imp.plan
+
+		return &p, nil
+	})
+	s.notices = newNoticeHub(func() bool { return true }, s.log)
+	s.served = false
+	s.show = func(path string) error {
+		imp.shown = append(imp.shown, path)
+
+		return nil
+	}
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	imp.s, imp.routes, imp.file = s, routes, filepath.Join(routes, simbrief.FileName)
+
+	return imp
+}
+
+// run runs the import, and waits for it.
+func (imp *trayImport) run() {
+	imp.s.forTray(
+		func(text string, isErr bool) { imp.boxed = append(imp.boxed, fmt.Sprint(text, isErr)) },
+		func(text, folder string) { imp.boxed = append(imp.boxed, folder+": "+text) },
+	)
+	imp.s.work.work.Wait()
+}
+
+// Import latest SimBrief plan of the tray tells a plan saved, or the
+// pilot's changes kept, in a balloon whose click shows the file in
+// Explorer, a reply also while MSFS runs, where the text fits one whole
+// and doesn't warn that the plan may not be the one wanted.
+func TestSimBriefImportForTray(t *testing.T) {
+	t.Parallel()
+
+	imp := newTrayImport(t)
+	imp.run()
+
+	b := imp.s.notices.next()
+	if b == nil || b.Title != importTitle || b.Warning || len(b.Text) >= tray.MaxBalloon ||
+		!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK–EDLN") ||
+		strings.HasSuffix(b.Text, "…") || b.Show == nil || imp.boxed != nil {
+		t.Fatalf("saved: %+v, boxed %q", b, imp.boxed)
+	}
+
+	err := b.Show()
+	if err != nil || len(imp.shown) != 1 || imp.shown[0] != imp.file {
+		t.Errorf("shown %q, %v", imp.shown, err)
+	}
+
+	// Changed in SkyDemon: kept, and the watch doesn't tell it again.
+	err = os.WriteFile(imp.file, []byte("<DivelementsFlightPlanner />"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	imp.run()
+
+	b = imp.s.notices.next()
+	if seen, _ := imp.s.lastSeen(); b == nil || !strings.Contains(b.Text, "you changed it") ||
+		b.Show == nil || !seen.Kept || imp.boxed != nil {
+		t.Fatalf("kept: %+v, seen %+v, boxed %q", b, seen, imp.boxed)
+	}
+
+	imp.s.show = func(string) error { return errTestOffline }
+
+	err = imp.s.showing(imp.file)()
+	if !errors.Is(err, errTestOffline) || imp.s.showing("") != nil {
+		t.Errorf("showing: %v", err)
+	}
+}
+
+// What doesn't fit a balloon whole, or warns that the plan may not be
+// the one wanted, is the box, which offers to open the folder; an error
+// is a box too, through report.
+func TestSimBriefImportForTrayBoxed(t *testing.T) {
+	t.Parallel()
+
+	imp := newTrayImport(t)
+
+	for _, long := range []bool{true, false} {
+		*imp.plan = *planMade("8", time.Now().Add(-13*time.Hour))
+		imp.plan.Procedures = simbrief.Procedures{}
+		imp.s.served = long
+
+		if long {
+			*imp.plan = *planMade("9", time.Now())
+		}
+
+		imp.boxed = nil
+		imp.run()
+
+		if b := imp.s.notices.next(); b != nil || len(imp.boxed) != 1 ||
+			!strings.HasPrefix(imp.boxed[0], imp.routes+": ") ||
+			strings.Contains(imp.boxed[0], "…") {
+			t.Errorf("long %v: %+v, boxed %q", long, b, imp.boxed)
+		}
+	}
+
+	err := os.Remove(filepath.Join(imp.s.appDir, simbriefUserFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	imp.boxed = nil
+	imp.run()
+
+	if b := imp.s.notices.next(); b != nil || len(imp.boxed) != 1 ||
+		imp.boxed[0] != userErrText(errNoUserFile)+"true" {
+		t.Errorf("error: %+v, boxed %q", b, imp.boxed)
+	}
 }
 
 // -routes is the routes folder, else SkyDemon's own in Documents.

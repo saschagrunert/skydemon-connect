@@ -170,7 +170,8 @@ To turn it on:
    or in the log.
 3. It applies at once, as the balloon says: a route without names from
    openAIP gets them within about 10 seconds, the next route anyway. The
-   log says `route: names from openAIP on`, or `off` and why. A key
+   log says `route: names from openAIP on`, or `off` and why; a key that
+   isn't one, e.g. of more than one word, a balloon too. A key
    changed for another applies from the next route on; with SkyDemon
    routes off, at the next start with them on.
 

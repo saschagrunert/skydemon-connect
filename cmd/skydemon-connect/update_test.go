@@ -37,7 +37,7 @@ func settle(dir, self string, l *log.Logger) (*update.Journal, string) {
 
 	j, confirmNote := confirmJournal(dir, self, "", l)
 	if note == "" {
-		note = confirmNote
+		note = confirmNote.text
 	}
 
 	return j, note
@@ -240,12 +240,28 @@ func TestInstallRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		started, logs := testUpdate(t, dir, s)
 		started.self = "v1.1.0"
+
+		var opened []string
+
+		started.open = func(url string) error {
+			opened = append(opened, url)
+
+			return nil
+		}
 		started.started()
 
 		synctest.Wait()
 
-		if note := started.notice(); note != "Updated to v1.1.0 (Releases)." {
-			t.Errorf("note %q", note)
+		// A click on it opens the release's page.
+		n := started.next()
+		if n == nil || n.text != "Updated to v1.1.0 (Releases)." || n.show == nil {
+			t.Fatalf("note %+v", n)
+		}
+
+		err = n.show()
+		if err != nil || len(opened) != 1 || opened[0] !=
+			"https://github.com/saschagrunert/skydemon-connect/releases/tag/v1.1.0" {
+			t.Errorf("opened %q, %v", opened, err)
 		}
 
 		j, err = update.ReadJournal(dir)
@@ -543,11 +559,12 @@ func TestRecoverAtStart(t *testing.T) {
 	a.tell(note)
 	a.started()
 
-	if got := a.balloon(); got == nil || got.Text != note || got.Title != tray.UpdatesTitle {
+	if got := a.next(); got == nil || got.text != note || got.title != tray.UpdatesTitle ||
+		!got.greets || got.reply || got.show != nil {
 		t.Errorf("told %+v", got)
 	}
 
-	if got := a.balloon(); got != nil {
+	if got := a.next(); got != nil {
 		t.Errorf("told twice: %+v", got)
 	}
 }
@@ -1084,6 +1101,49 @@ func TestCheckUpdates(t *testing.T) {
 			t.Error("not checked")
 		}
 	})
+}
+
+// An update a check not asked for downloaded is told while MSFS runs,
+// once, by the EFB app only, as it installs once MSFS is closed; not while
+// MSFS isn't running, as it installs at once then, and "Updated to"
+// follows. What Check for updates now finds is a reply.
+func TestDownloadedNotice(t *testing.T) {
+	t.Parallel()
+
+	for _, running := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			a, _ := testUpdate(t, t.TempDir(), &starts{})
+			a.running = func() bool { return running }
+			a.u = a.updater(newAppSource(t))
+
+			a.run()
+			defer a.stopChecks()
+
+			synctest.Wait()
+
+			n := a.next()
+
+			switch {
+			case !running && n != nil:
+				t.Errorf("not running: %+v", n)
+			case running && (n == nil || !n.efbOnly || n.reply || n.stale == nil || n.stale() ||
+				n.text != "SkyDemonConnect v1.1.0 is downloaded: it installs once MSFS is closed."):
+				t.Errorf("running: %+v", n)
+			}
+
+			if n := a.next(); n != nil {
+				t.Errorf("running %v, told twice: %+v", running, n)
+			}
+
+			a.checkUpdates().Run()
+			synctest.Wait()
+
+			if n := a.next(); n == nil || !n.reply || !strings.Contains(n.text, "is downloaded") ||
+				a.next() != nil {
+				t.Errorf("running %v, asked: %+v", running, n)
+			}
+		})
+	}
 }
 
 // The channel and Check for updates now say why they can't be used: a
@@ -1978,4 +2038,13 @@ func TestRecoverJournalTellsStarts(t *testing.T) {
 			t.Errorf("%s: told %v: %q", tc.state, told, buf.String())
 		}
 	}
+}
+
+// notice is the text of next, "" for nothing.
+func (a *appUpdate) notice() string {
+	if n := a.next(); n != nil {
+		return n.text
+	}
+
+	return ""
 }

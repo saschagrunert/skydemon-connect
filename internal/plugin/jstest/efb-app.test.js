@@ -3264,6 +3264,100 @@ function response(status, body) {
   };
 }
 
+test("Sender: SkyDemonConnect's notices, each once, the oldest first, a warning until dismissed, told back by the next poll", async () => {
+  const net = {};
+  const shown = [];
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const scope = app(values, { fetch: (...a) => net.fetch(...a) });
+  const s = new scope.Sender(
+    {},
+    {
+      addNotification: (n) => shown.push(n),
+      deletePermanentNotification: () => {},
+    },
+  );
+  s.away = false;
+  let polled = 0;
+  s.pollNow = () => polled++;
+  const asked = [];
+  let body = {
+    reason: "",
+    notices: [
+      { id: 12, text: "SimBrief's new plan EDDK–EDLN waits", warning: false },
+      { id: 11, text: "openAIP refused the API key", warning: true },
+      { id: 0, text: "no ID" },
+      { id: 13, text: "" },
+      { id: 1.5, text: "not whole" },
+      "x",
+    ],
+  };
+  net.fetch = (url) => {
+    asked.push(url);
+    return Promise.resolve(response(body.points ? 200 : 404, body));
+  };
+  await s.pollOnce();
+  const seen = () =>
+    shown.map((n) => [n.description, n.style, n.type, n.title || ""]);
+  assert.deepEqual(seen(), [
+    ["openAIP refused the API key", "warning", "permanent", "SkyDemonConnect"],
+    ["SimBrief's new plan EDDK–EDLN waits", "info", "temporary", ""],
+  ]);
+  assert.doesNotMatch(asked[0], /seen=/);
+  // Told back at once.
+  assert.equal(polled, 1);
+
+  // The same again, as SkyDemonConnect hadn't heard yet: none again, and
+  // the next poll tells the highest shown.
+  await s.pollOnce();
+  assert.equal(shown.length, 2);
+  assert.equal(polled, 1);
+  assert.match(asked[1], /&seen=12&nonce=/);
+
+  // With a route too.
+  body = {
+    id: "r",
+    name: "EDDK-EDLN",
+    points: [
+      { lat: 50.87, lon: 7.14 },
+      { lat: 51.23, lon: 6.5 },
+    ],
+    notices: [
+      { id: 14, text: "Updated to v1.1.0 (Releases).", warning: false },
+    ],
+  };
+  await s.pollOnce();
+  assert.deepEqual(seen()[2], [
+    "Updated to v1.1.0 (Releases).",
+    "info",
+    "temporary",
+    "",
+  ]);
+  assert.equal(s.notices.query(), "&seen=14");
+});
+
+test("Sender: a notice that can't be shown isn't tried again, nor told as shown, nor any after it", () => {
+  const scope = app({});
+  const s = new scope.Sender({}, null);
+  assert.equal(s.notices.takeIn([{ id: 3, text: "x", warning: true }]), false);
+  assert.equal(s.notices.query(), "");
+  const tried = [];
+  s.notices.notify = (text) => {
+    tried.push(text);
+    return text === "b" ? null : {};
+  };
+  const notices = [
+    { id: 12, text: "c", warning: false },
+    { id: 10, text: "a", warning: false },
+    { id: 11, text: "b", warning: true },
+  ];
+  assert.equal(s.notices.takeIn(notices), true);
+  assert.deepEqual(tried, ["a", "b", "c"]);
+  assert.equal(s.notices.query(), "&seen=10");
+  assert.equal(s.notices.takeIn(notices), false);
+  assert.deepEqual(tried, ["a", "b", "c"]);
+  assert.equal(s.notices.query(), "&seen=10");
+});
+
 test("Sender: no answer, an error and SkyDemonConnect's reason for no route", async () => {
   const net = {};
   const { s } = talking(net);
@@ -3878,6 +3972,46 @@ function gameApp(box, net) {
     ["inFlight", "Sender"],
   );
 }
+
+test("Sender: notices of an answer that came as the flight was left are neither shown nor told back", async () => {
+  const box = { state: 3 };
+  const net = {};
+  const scope = gameApp(box, net);
+  const shown = [];
+  const s = new scope.Sender(
+    {},
+    {
+      addNotification: (n) => shown.push(n.description),
+      deletePermanentNotification: () => {},
+    },
+  );
+  s.away = false;
+  let polled = 0;
+  s.pollNow = () => polled++;
+  const asked = [];
+  net.fetch = (url) => {
+    asked.push(url);
+    // MSFS's menu meanwhile.
+    box.state = 0;
+    return Promise.resolve({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({
+            reason: "",
+            notices: [{ id: 5, text: "Updated", warning: false }],
+          }),
+        ),
+    });
+  };
+  await s.pollOnce();
+  assert.equal(asked.length, 1);
+  assert.deepEqual(shown, []);
+  assert.equal(polled, 0);
+  assert.equal(s.notices.query(), "");
+});
 
 test("inFlight: by the sim's global GameState, the menus, loading and briefing away", () => {
   const box = { state: 0 };

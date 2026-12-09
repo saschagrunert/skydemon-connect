@@ -56,6 +56,11 @@
       // it went in importStatus; the route saved is asked for at once.
       this.importer = new SimBriefImporter(() => this.pollNow());
       this.importStatus = this.importer.status;
+      // notices shows what SkyDemonConnect tells the pilot while MSFS
+      // runs, as notifications.
+      this.notices = new PcNotices((text, style, title) =>
+        this.notify(text, style, title),
+      );
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -488,7 +493,7 @@
      * see flights, and, in a flight, the pilot log's last change of the
      * leg flown, see Tracker.note, and the GPS's waypoints, see
      * Tracker.gps, which SkyDemonConnect logs as they change, see
-     * routeserver.logEFB.
+     * routeserver.logEFB; and the notices shown, see PcNotices.query.
      */
     routeUrl() {
       // Whole lines, up to SETUP_DONE_MAX characters, what loading again
@@ -513,7 +518,8 @@
         ROUTE_URL +
         (report ? "&setup=" + queryValue(report) : "") +
         (this.flights > 0 ? "&flight=" + this.flights : "") +
-        this.trackerQuery()
+        this.trackerQuery() +
+        this.notices.query()
       );
     }
 

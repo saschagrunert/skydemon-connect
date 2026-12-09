@@ -138,27 +138,23 @@ type running struct {
 	// saved; nil with -no-route.
 	msfsPlan func(report func(text string, isErr bool), saved func(text, folder string))
 	// routeStatus lists the route handed out, the GTN's files and why the
-	// routes don't reach the avionics, for the tray's menu, and saved
-	// tells once of the aircraft profile the EFB app had made, nil for
-	// none, for the tray's balloon.
+	// routes don't reach the avionics, for the tray's menu.
 	routeStatus func() []string
-	saved       func() *tray.Balloon
 	// importSimBrief imports the pilot's latest SimBrief plan into
 	// SkyDemon's routes, for the tray, also with -no-route: it only needs
 	// the routes folder.
-	importSimBrief func(report func(text string, isErr bool))
+	importSimBrief func(report func(text string, isErr bool), saved func(text, folder string))
 	// checkSimBrief is Check SimBrief now, see simbriefWatch.checkNow.
 	checkSimBrief func()
 	// pluginInstalled reports once that the plugin was installed while
 	// MSFS ran, for the tray to say to restart MSFS.
 	pluginInstalled func() bool
-	// routesProblem tells, one by one, why the routes don't reach the
-	// avionics, nil for nothing, for the tray.
-	routesProblem func() *tray.Balloon
-	// warning is, once, what the tray is to warn of, nil for nothing: a
-	// GTN flight plan another user of the PC made; notices are the other
-	// balloons, one by one, e.g. that openAIP refused the key.
-	warning, notices func() *tray.Balloon
+	// notices are what the app tells unprompted, in the tray's balloons
+	// or by the EFB app, see noticeHub, and the replies to the tray's
+	// clicks: e.g. the GTN's warnings, why the routes don't reach the
+	// avionics, the aircraft profile the EFB app had made, or that
+	// openAIP refused the key.
+	notices *noticeHub
 	// settings are the settings while the feed runs, for the tray.
 	settings *liveSettings
 	// msfsClosed reports whether the app stops because MSFS closed.
@@ -243,7 +239,7 @@ func linksOf(
 		flight:     f.Flight,
 		installed:  new(atomic.Bool),
 		problems:   new(routeProblems),
-		notices:    new(balloonQueue),
+		notices:    newNoticeHub(msfsRunning, l),
 		saved:      new(savedFile),
 		keyChanges: new(atomic.Uint64),
 		aheadFile:  aheadFile(appDir()),
@@ -380,14 +376,11 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		simbrief:     links.server.forTray(simbriefTray(), c.noRoute),
 		msfsPlan:     links.server.planForTray(msfsPlansDir, c.noRoute),
 		routeStatus:  routeStatus(links.server, links.gtn, links.problems),
-		saved:        links.saved.take,
 
-		importSimBrief:  imports.start,
+		importSimBrief:  imports.forTray,
 		checkSimBrief:   watch.checkNow,
 		pluginInstalled: func() bool { return links.installed.Swap(false) },
-		routesProblem:   links.problems.take,
-		warning:         gtnWarning(links.gtn),
-		notices:         links.notices.take,
+		notices:         noticesOf(&links),
 		settings:        settings,
 		msfsClosed:      links.msfsClosed,
 	}, nil
@@ -517,25 +510,38 @@ func udpText(to, failing []netip.AddrPort) string {
 	return strings.Join(s, ", ")
 }
 
-// gtnWarning is what the tray is to warn of the GTN's writer w, once,
-// see gtn.Writer.Warning; nil for nothing, also without w.
-func gtnWarning(w *gtn.Writer) func() *tray.Balloon {
-	return func() *tray.Balloon {
+// noticesOf is links' notices, which are asked, in this order, for the
+// GTN's warnings, the aircraft profile the EFB app had made, and why
+// the routes don't reach the avionics, which tells, as no route server
+// runs, whether the EFB app can't get them.
+func noticesOf(links *routeLinks) *noticeHub {
+	h := links.notices
+	h.unreachable = func() bool { return links.server.wontRun() || links.problems.blocking() }
+	h.addSource(gtnWarning(links.gtn))
+	h.addSource(links.saved.notice)
+	h.addSource(links.problems.notice)
+
+	return h
+}
+
+// gtnWarning is what the GTN's writer w warns of, once, see
+// gtn.Writer.Warning; nil for nothing, also without w. That a write keeps
+// failing goes stale once a write works.
+func gtnWarning(w *gtn.Writer) func() *notice {
+	return func() *notice {
 		if w == nil {
 			return nil
 		}
 
-		return warningBalloon(w.Warning())
-	}
-}
+		text, failing := w.NextWarning()
 
-// warningBalloon is the balloon that warns of text, nil for "".
-func warningBalloon(text string) *tray.Balloon {
-	if text == "" {
-		return nil
-	}
+		n := warningNotice("", text)
+		if n != nil && failing {
+			n.stale = func() bool { return !w.Failing() }
+		}
 
-	return &tray.Balloon{Title: tray.WarningTitle, Text: text, Warning: true, Show: nil}
+		return n
+	}
 }
 
 // startRoutes hands SkyDemon's routes to the avionics, unless -no-route,

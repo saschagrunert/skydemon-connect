@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,11 +50,24 @@ const (
 const (
 	// autoText starts what the EFB app is told, before what was saved.
 	autoText = "New in SimBrief: "
-	// autoTitle is the balloon's title, and autoSavedText its text, of
+	// autoTitle is the notice's title, and autoSavedText its text, of
 	// the plan, see simbrief.Plan.Name, and the file's name.
 	autoTitle     = "SimBrief plan imported"
 	autoSavedText = "Saved SimBrief's new plan %s as %s."
+	// waitsTitle is the title of the notice of a new plan that waits for
+	// the end of the flight, see tellWaits, which says waitsText.
+	waitsTitle = "SimBrief plan waits"
+	// keptTitle is the title of the notice that the pilot's changes to
+	// the plan are kept, and keptNoticeText its text, of the file's name
+	// and the plan, see tellKept.
+	keptTitle      = "Your SimBrief route kept"
+	keptNoticeText = "%s keeps your changes: SimBrief's plan %s is imported again only " +
+		"when you generate a new one in SimBrief."
 )
+
+// simbriefKey is the key of the notices of SimBrief's plans, see
+// notice.key: the latest of them is told.
+const simbriefKey = "simbrief"
 
 // Texts of Check SimBrief now, in a balloon of checkTitle, but of a plan
 // imported, which autoDone tells.
@@ -192,6 +206,10 @@ func (s *simbriefImport) lookNow(ctx context.Context) looked {
 
 	last := s.lastSeenOf(u)
 	if seen == last {
+		if kept := s.tellKept(ctx, plan, u); kept != "" {
+			return looked{outcome: autoLooked, text: kept, warn: false}
+		}
+
 		return looked{outcome: autoLooked, text: fmt.Sprintf(seenText, plan.Name(),
 			ageText(s.clock().Sub(plan.Generated))), warn: false}
 	}
@@ -257,13 +275,97 @@ func (s *simbriefImport) dropWaiting(keep seenPlan) {
 // the zero seenPlan, without one, as at the first start, or for one of
 // another user, as after the SimBrief user changed, also while
 // SkyDemonConnect didn't run. One noted without its user counts as u's.
+// It is without seenPlan.Kept.
 func (s *simbriefImport) lastSeenOf(u simbrief.User) seenPlan {
 	last, known := s.lastSeen()
 	if !known || last.User != "" && last.User != u.Key() {
 		return seenPlan{}
 	}
 
-	return last
+	return last.plan()
+}
+
+// tellKept tells, once for each plan, also across restarts, see
+// seenPlan.Kept, that simbrief.FileName keeps the pilot's changes to
+// plan, of u, the plan seen last, as the record says, see
+// simbrief.Edited: so that the pilot knows why it isn't imported again.
+// The watch asks at each look, which reads the record and the file, but
+// asks SimBrief nothing more. Not of a plan made more than staleAfter
+// ago, e.g. edited long before an update to a version that tells this,
+// nor of one SimBrief doesn't say when it made, which, as notNew has it,
+// isn't imported by itself, and which the record can't tell, see
+// simbrief.Edited.
+// A look Check SimBrief now asked for, see askedFor, gets the text to
+// tell instead, "" for nothing, so that the click gets one answer.
+func (s *simbriefImport) tellKept(
+	ctx context.Context,
+	plan *simbrief.Plan,
+	u simbrief.User,
+) string {
+	seen := seenOf(plan, u)
+	if last, known := s.lastSeen(); known && last.Kept && last.plan() == seen ||
+		plan.Generated.IsZero() || s.clock().Sub(plan.Generated) > staleAfter+clockSkew {
+		return ""
+	}
+
+	dir, err := s.routes()
+	if err == nil {
+		err = isFolder(dir)
+	}
+
+	if err != nil || !simbrief.Edited(dir, recordFile(s.appDir), plan) {
+		return ""
+	}
+
+	return s.keptNow(ctx, plan, u)
+}
+
+// keptNow notes, and tells, that simbrief.FileName keeps the pilot's
+// changes to plan, of u, see tellKept: to a look Check SimBrief now asked
+// for, by the text it returns, else in a notice, returning "".
+func (s *simbriefImport) keptNow(
+	ctx context.Context,
+	plan *simbrief.Plan,
+	u simbrief.User,
+) string {
+	s.noteKept(plan, u)
+	s.log.Printf("simbrief: %s keeps the changes to plan %s %s; the pilot is told so",
+		simbrief.FileName, orDash(plan.ID), plan.Name())
+
+	text := fmt.Sprintf(keptNoticeText, simbrief.FileName, plan.Name())
+	if askedFor(ctx) {
+		return text
+	}
+
+	s.notices.add(&notice{key: simbriefKey, title: keptTitle, text: text})
+
+	return ""
+}
+
+// askedKey is the key of a context's value that tells a look Check
+// SimBrief now asked for, see askedFor.
+type askedKey struct{}
+
+// asking is ctx of a look Check SimBrief now asked for.
+func asking(ctx context.Context) context.Context {
+	return context.WithValue(ctx, askedKey{}, true)
+}
+
+// askedFor reports whether ctx is of a look Check SimBrief now asked for,
+// see asking: what it finds is a reply to the click, see tell.
+func askedFor(ctx context.Context) bool {
+	asked, _ := ctx.Value(askedKey{}).(bool)
+
+	return asked
+}
+
+// noteKept notes plan, of u, as the plan seen last, whose changes in
+// simbrief.FileName the pilot was told are kept, see seenPlan.Kept.
+func (s *simbriefImport) noteKept(plan *simbrief.Plan, u simbrief.User) {
+	seen := seenOf(plan, u)
+	seen.Kept = true
+
+	s.seen.note(seen, s.appDir, s.log)
 }
 
 // lookAt imports plan, the latest, not last, the plan seen last, none
@@ -362,7 +464,41 @@ func (s *simbriefImport) importNew(
 		s.log.Printf("simbrief: plan %s %s waits %s", orDash(plan.ID), plan.Name(), why)
 	}
 
+	if why == waitsFlight {
+		s.tellWaits(ctx, plan, seen)
+	}
+
 	return fmt.Sprintf(waitsText, plan.Name(), why)
+}
+
+// tellWaits tells, once for each plan, that plan, seen as seen, waits
+// for the end of the flight: not that it waits until the aircraft is
+// placed, which lasts seconds while a flight loads. The notice goes
+// stale once it no longer waits, e.g. imported, which is told instead,
+// or as another plan came. A look Check SimBrief now asked for, see
+// askedFor, tells it by its reply, counted as told.
+func (s *simbriefImport) tellWaits(ctx context.Context, plan *simbrief.Plan, seen seenPlan) {
+	s.mu.Lock()
+	told := s.waitTold == seen
+	s.waitTold = seen
+	s.mu.Unlock()
+
+	if told || askedFor(ctx) {
+		return
+	}
+
+	s.notices.add(&notice{
+		key: simbriefKey, title: waitsTitle, text: fmt.Sprintf(waitsText, plan.Name(), waitsFlight),
+		stale: func() bool { return !s.waitsAs(seen) },
+	})
+}
+
+// waitsAs reports whether the plan seen as seen waits, see importNew.
+func (s *simbriefImport) waitsAs(seen seenPlan) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.waiting != nil && s.waiting.seen == seen
 }
 
 // endLook ends a look of the watch's running, if any, before it saves:
@@ -535,7 +671,8 @@ func (s *simbriefImport) autoSave(
 	u simbrief.User,
 ) string {
 	if text, kept := s.keep(dir, plan); kept {
-		s.noteSeen(plan, u)
+		// Check SimBrief now tells the text, which says it too.
+		s.keptNow(ctx, plan, u)
 
 		return text
 	}
@@ -562,15 +699,17 @@ func (s *simbriefImport) autoSave(
 	s.noteSeen(plan, u)
 	s.log.Printf("simbrief: imported plan %s %s by itself as %s", orDash(plan.ID), plan.Name(),
 		done.name)
-	s.autoDone(plan, done)
+	s.autoDone(dir, plan, done, askedFor(ctx))
 
 	return ""
 }
 
-// autoDone tells of plan imported by itself, as done: the EFB app, which
-// shows it as its own import's for autoShownFor, without what goes stale,
-// e.g. the plan's age, see imported, and the tray, in a balloon.
-func (s *simbriefImport) autoDone(plan *simbrief.Plan, done saved) {
+// autoDone tells of plan imported by itself into dir, as done: the EFB
+// app, whose card shows it as its own import's for autoShownFor, without
+// what goes stale, e.g. the plan's age, see imported, and the notices,
+// whose balloon's click shows the file in Explorer: a reply, with asked,
+// to Check SimBrief now, see askedFor.
+func (s *simbriefImport) autoDone(dir string, plan *simbrief.Plan, done saved, asked bool) {
 	text := autoText + s.efbText(fmt.Sprintf(savedText, plan.Name(), done.name)+done.notes)
 
 	s.mu.Lock()
@@ -581,9 +720,11 @@ func (s *simbriefImport) autoDone(plan *simbrief.Plan, done saved) {
 	s.autoAt = s.clock()
 	s.mu.Unlock()
 
-	s.notices.add(&tray.Balloon{
-		Title: autoTitle, Warning: false, Show: nil,
-		Text: balloonCut(fmt.Sprintf(autoSavedText, plan.Name(), done.name), tray.MaxBalloon-1),
+	s.notices.add(&notice{
+		key: simbriefKey, title: autoTitle,
+		text: fmt.Sprintf(autoSavedText, plan.Name(), done.name),
+		show: s.showing(filepath.Join(dir, done.name)), file: filepath.Join(dir, done.name),
+		reply: asked,
 	})
 }
 
@@ -684,7 +825,7 @@ func (w *simbriefWatch) run(ctx context.Context) {
 			continue
 		}
 
-		out := w.imports.autoImport(ctx, w.on.Load, w.imports.lookNow)
+		out := w.imports.autoImport(ctx, w.on.Load, w.lookFor(check))
 
 		now = w.clock()
 		p.looked(now, w.every(now), out.outcome)
@@ -693,6 +834,16 @@ func (w *simbriefWatch) run(ctx context.Context) {
 			w.tell(out)
 		}
 	}
+}
+
+// lookFor is the look for a new plan, see simbriefImport.lookNow: one
+// Check SimBrief now asked for with check, see asking.
+func (w *simbriefWatch) lookFor(check bool) func(context.Context) looked {
+	if !check {
+		return w.imports.lookNow
+	}
+
+	return func(ctx context.Context) looked { return w.imports.lookNow(asking(ctx)) }
 }
 
 // sleepUntil waits until next, or until wakeUp, and reports whether ctx
@@ -878,13 +1029,13 @@ func (w *simbriefWatch) tell(out looked) {
 }
 
 // tellText tells text, unless "", in a balloon of checkTitle, a warning
-// with isErr.
+// with isErr: a reply to the pilot's click, see noticeHub.reply.
 func (w *simbriefWatch) tellText(text string, isErr bool) {
 	if text == "" {
 		return
 	}
 
-	w.imports.notices.add(&tray.Balloon{
+	w.imports.notices.reply(&tray.Balloon{
 		Title: checkTitle, Warning: isErr, Show: nil,
 		Text: balloonCut(text, tray.MaxBalloon-1),
 	})

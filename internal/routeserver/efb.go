@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // The EFB app's requests for the route also tell, for the log, what its
@@ -33,6 +35,32 @@ const (
 	MaxLeg       = 1024
 	MaxGPSIdent  = 64
 )
+
+// SeenParam is the highest ID of the notices the EFB app showed, see
+// route.Notice, which are done then, see Config.Notices: a whole number
+// of 1 or more as the app writes it; none, or another, for none.
+const SeenParam = "seen"
+
+// noticesFor are the notices for the EFB app's request of query, see
+// Config.Notices, nil for another client's: the route plugin shows none.
+func (s *Server) noticesFor(query url.Values) []route.Notice {
+	if s.notices == nil || clientOf(query.Get(ClientParam)) != clientEFB {
+		return nil
+	}
+
+	return s.notices(seenOf(query.Get(SeenParam)))
+}
+
+// seenOf is the EFB app's SeenParam, 0 for none, or one that isn't a
+// whole number of 1 or more as the app writes it.
+func seenOf(param string) int64 {
+	n, err := strconv.ParseInt(param, 10, 64)
+	if err != nil || n < 1 || strconv.FormatInt(n, 10) != param {
+		return 0
+	}
+
+	return n
+}
 
 // maxEFBPauses is how often the log says at most within setupLogWindow
 // that the EFB app stopped asking for the route, or asks again without

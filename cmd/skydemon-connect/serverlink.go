@@ -133,6 +133,14 @@ func (link *serverLink) noServer() {
 	link.failed = true
 }
 
+// wontRun reports whether the route server won't run, see noServer.
+func (link *serverLink) wontRun() bool {
+	link.mu.Lock()
+	defer link.mu.Unlock()
+
+	return link.failed
+}
+
 // forTray is file of form for the tray, nil when off, with -no-route.
 func (link *serverLink) forTray(form trayForm, off bool) func(func(string, bool)) {
 	if off {

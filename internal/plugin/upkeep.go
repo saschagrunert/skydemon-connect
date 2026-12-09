@@ -52,6 +52,10 @@ type Upkeep struct {
 	// ErrExposedLink, which a start without administrator rights doesn't
 	// clear.
 	OnRefused func(why error)
+	// OnGaveUp, unless nil, is called once Later gave up after its tries,
+	// see Pace, for the tray to say so: the update is left to the app's
+	// next start.
+	OnGaveUp func()
 	// Pace paces Later.
 	Pace Pace
 	Log  *log.Logger
@@ -163,8 +167,17 @@ func (u *Upkeep) Later(ctx context.Context, atEnd func()) {
 		}
 	}
 
+	u.gaveUp()
+}
+
+// gaveUp logs that Later gave up, and tells OnGaveUp, if any.
+func (u *Upkeep) gaveUp() {
 	u.Log.Printf("route: MSFS plugin not updated after %d tries; it is updated the next time "+
 		"SkyDemonConnect starts and MSFS is closed or closes", u.Pace.Tries)
+
+	if u.OnGaveUp != nil {
+		u.OnGaveUp()
+	}
 }
 
 // told tells OnRefused, if any, why.

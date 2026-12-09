@@ -117,25 +117,46 @@ checks at once. An item is greyed out when it can't work, and says why:
 
 Without a route saved, or with one that can't be read, **File on VATSIM…**,
 **Plan in SimBrief…** and **Save route for MSFS** say so once clicked.
-**Save route for MSFS** and **Import latest SimBrief plan**, which works
-also with `-no-route`, say once clicked which file they saved, or why
-they couldn't, e.g. without a SimBrief user set up in **Settings…**; **Save route for MSFS** offers to open the folder of
-the plan saved. When the EFB app's
-[Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) saved an
-aircraft, a balloon says so: click it to show the file in Explorer.
+**Save route for MSFS** says once clicked which file it saved, or why it
+couldn't, and offers to open the folder of the plan saved. **Import
+latest SimBrief plan**, which works also with `-no-route`, says which
+file it saved, or kept, in a balloon, also while MSFS runs: click it to
+show the file in Explorer. Where that doesn't fit a balloon whole, or
+starts with a warning that it may not be the plan you want, a box says
+it instead, and offers to open the folder; why it couldn't, e.g.
+without a SimBrief user set up in **Settings…**, is a box too. When the
+EFB app's [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft)
+saved an aircraft, its page says so; as MSFS runs then, no balloon
+follows.
 **Check SimBrief now** looks for a new plan of yours at once, as
 SkyDemonConnect does by itself every minute, and imports it by the same
 rules; a balloon says what it found, e.g.
 `No new SimBrief plan: your latest, EDDK–EDLN, made 3 hours ago, was looked at before.`,
-or that it waits for the end of the flight, and a plan imported has its
-usual balloon. With **Import new SimBrief plans** off in **Settings…**,
-it imports your latest plan as **Import latest SimBrief plan** does,
-told in a balloon.
+or that it waits for the end of the flight, or that
+`SimBrief.flightplan` keeps your changes, and a plan imported has its
+usual balloon: each an answer to the click, also while MSFS runs. With
+**Import new SimBrief plans** off in **Settings…**, it imports your
+latest plan as **Import latest SimBrief plan** does, told in a balloon.
 
+While MSFS runs, also in its menus, no balloon pops up but those
+answering a click in the tray menu, the welcome when you start
+SkyDemonConnect yourself, the one saying to restart MSFS, and those the
+EFB app can't get, as the routes aren't served or their answers can't be
+proven, e.g. `SkyDemon routes not served`, then also the feed's problem:
+the [EFB app](efb.md#the-efb-app) shows what SkyDemonConnect tells by itself
+instead, in a flight, as notifications, each once, a warning until you
+dismiss it. What it didn't show by the time MSFS closes, e.g. as no
+flight started, is a balloon then, the latest of each kind, but for what
+no longer holds, e.g. a problem that is over. What isn't told by the
+time SkyDemonConnect quits, e.g. with MSFS, or Windows ends the session,
+the log says; what doesn't depend on the moment, e.g. a plan imported or
+an update installed, is kept, the newest as many as fit 4 KB, in
+`%LOCALAPPDATA%\SkyDemonConnect\notices-kept.json` and told at the next
+start, if it is less than 24 hours old and not told anew already, the
+file then removed.
 Windows holds balloons back while a game runs full screen or Do not
-disturb is on, which Windows 11 may turn on by itself while MSFS runs:
-they are in the notification centre then (Windows key + N), and **Open
-log** has what they told.
+disturb is on: they are in the notification centre then (Windows key +
+N), and **Open log** has what they told.
 
 In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
 During an active pause (the Pause key) the last position keeps being
@@ -496,9 +517,12 @@ running, and never during a flight:
 
 - A copy you started quits once MSFS is closed, e.g. right after MSFS
   closed, and starts the new version with the same options. A balloon
-  says `Updated to v1.2.0 (Releases).`
+  says `Updated to v1.2.0 (Releases).`: click it to see the release on
+  GitHub.
 - A copy MSFS started installs it as it quits with MSFS: MSFS starts
-  the new version next time, and the balloon says so then. If that start,
+  the new version next time, and the EFB app says so then. While MSFS
+  runs, the EFB app says once that a version is downloaded and installs
+  once MSFS is closed. If that start,
   and the two after it, crash before the tray icon shows, the next start
   puts the old version back; a start that ends on an error it shows, e.g.
   a port in use, doesn't count, unless five did.

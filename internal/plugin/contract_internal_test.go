@@ -101,6 +101,8 @@ func TestScriptsMatchServer(t *testing.T) {
 			// What its own set-up does and its flight, for the log.
 			`"&` + routeserver.SetupDoneParam + `=" + queryValue(`,
 			`"&` + routeserver.FlightParam + `="`,
+			// The highest ID of the notices it showed.
+			`"&` + routeserver.SeenParam + `=" + queryValue(`,
 		}, both...),
 	} {
 		text := script(t, path)
@@ -664,6 +666,7 @@ func TestServerTypes(t *testing.T) {
 		"ServerPerformance": reflect.TypeFor[route.Performance](),
 		"ServerProfile":     reflect.TypeFor[route.Profile](),
 		"ServerImported":    reflect.TypeFor[route.Imported](),
+		"ServerNotice":      reflect.TypeFor[route.Notice](),
 		"SimAircraft":       reflect.TypeFor[aircraft.Sim](),
 		"SimTank":           reflect.TypeFor[aircraft.SimTank](),
 		"SimStation":        reflect.TypeFor[aircraft.SimStation](),

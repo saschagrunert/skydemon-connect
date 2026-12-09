@@ -174,7 +174,7 @@ func (t *tray) planInSimBrief() {
 // SkyDemon's routes, in the background.
 func (t *tray) importFromSimBrief() {
 	if t.opts.Import != nil {
-		t.opts.Import(t.report)
+		t.opts.Import(t.report, t.reportSaved)
 	}
 }
 

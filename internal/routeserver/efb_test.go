@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // efbAsks is the EFB app's request for the route, with query.
@@ -555,5 +557,67 @@ func TestImportedAnswered(t *testing.T) {
 	r := decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui))
 	if r.SimBriefImported == nil || *r.SimBriefImported != *imported.Load() {
 		t.Errorf("route: %+v", r.SimBriefImported)
+	}
+}
+
+// Each answer to the EFB app, with a route or without, also while
+// SkyDemon routes are off, carries the notices Notices gives for the
+// highest ID it showed, by SeenParam, 0 for none or one that isn't a
+// whole number as the app writes it; another client's, or a request
+// from outside the sim, gets none, nor asks.
+func TestNoticesAnswered(t *testing.T) {
+	t.Parallel()
+
+	var seen []int64
+
+	notices := func(n int64) []route.Notice {
+		seen = append(seen, n)
+
+		return []route.Notice{{ID: 7, Text: "Updated to v1.1.0 (Releases).", Warning: false}}
+	}
+
+	cfg := routeserver.Config{Notices: notices}
+	s, _ := aircraftServerOf(t, &cfg)
+
+	rec := get(t, s, routeserver.Addr, efbAsks("&"+routeserver.SeenParam+"=6"), coui)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(),
+		`"notices":[{"id":7,"text":"Updated to v1.1.0 (Releases).","warning":false}]`) {
+		t.Errorf("no route: %d %s", rec.Code, rec.Body)
+	}
+
+	for _, param := range []string{
+		"", "&seen=", "&seen=06", "&seen=-1", "&seen=0", "&seen=x", "&seen=99999999999999999999",
+	} {
+		get(t, s, routeserver.Addr, efbAsks(param), coui)
+	}
+
+	copyRoute(t, cfg.Dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+	r := decode(t, get(t, s, routeserver.Addr, efbAsks("&seen=1764500000001"), coui))
+	if len(r.Notices) != 1 || r.Notices[0].ID != 7 {
+		t.Errorf("route: %+v", r.Notices)
+	}
+
+	for _, path := range []string{"/route?" + routeserver.PluginParam + "=" + plugin, efbAsks("")} {
+		origin := coui
+		if path == efbAsks("") {
+			origin = ""
+		}
+
+		if rec := get(t, s, routeserver.Addr, path, origin); strings.Contains(rec.Body.String(),
+			"notices") {
+			t.Errorf("%s from %q: %s", path, origin, rec.Body)
+		}
+	}
+
+	if want := []int64{6, 0, 0, 0, 0, 0, 0, 0, 1764500000001}; !slices.Equal(seen, want) {
+		t.Errorf("seen %v, want %v", seen, want)
+	}
+
+	off := routeserver.New(&routeserver.Config{Log: testutil.Log(t), Off: true, Notices: notices})
+
+	if rec := get(t, off, routeserver.Addr, efbAsks("&seen=8"), coui); !strings.Contains(
+		rec.Body.String(), `"notices":[{"id":7,`) || seen[len(seen)-1] != 8 {
+		t.Errorf("off: %s, seen %v", rec.Body, seen)
 	}
 }
