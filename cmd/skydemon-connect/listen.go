@@ -1,0 +1,162 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
+)
+
+// listening is how the route server listens, see serveRoutes: with
+// listen, routeserver.Listen for nil, again after retry, telling the port
+// as taken after giveUp.
+type listening struct {
+	listen        func(ctx context.Context, addr string) (net.Listener, error)
+	retry, giveUp time.Duration
+}
+
+const (
+	// listenRetry is how long after the routes' port was found in use it
+	// is listened on again, twice as long each time, up to listenMaxWait,
+	// until listenGiveUp, then every listenSlowWait.
+	listenRetry    = time.Second
+	listenMaxWait  = 10 * time.Second
+	listenGiveUp   = 45 * time.Second
+	listenSlowWait = 30 * time.Second
+)
+
+// serveRoutes serves srv on env.addr until ctx is done, listening as
+// listenFor does.
+func serveRoutes(
+	ctx context.Context,
+	srv *routeserver.Server,
+	env *routeEnv,
+	problems *routeProblems,
+	l *log.Logger,
+) {
+	listener := env.listening.listenFor(ctx, env.addr, problems, l)
+	if listener != nil {
+		logServed(srv.Serve(ctx, listener), l)
+	}
+}
+
+// listenFor listens on addr until it can, or ctx is done: nil then,
+// unlogged, or for another error than the port in use, which it logs. A
+// port in use is listened on again, after lg.retry, then twice as long
+// each time, up to listenMaxWait: Windows may keep it for a while after
+// the copy before quit, while the connections it accepted close, and
+// another program may let go of it later. Only after lg.giveUp of that
+// is it told as taken, and listened on every listenSlowWait from then on.
+func (lg *listening) listenFor(
+	ctx context.Context,
+	addr string,
+	problems *routeProblems,
+	l *log.Logger,
+) net.Listener {
+	listen := lg.listen
+	if listen == nil {
+		listen = routeserver.Listen
+	}
+
+	var inUse portInUse
+
+	waits := throttle.Backoff{Min: lg.retry, Max: listenMaxWait}
+
+	for wait := waits.Next(); ; wait = nextWait(&waits, inUse.told) {
+		listener, err := listen(ctx, addr)
+
+		switch {
+		case err == nil:
+			if !inUse.since.IsZero() {
+				l.Printf("route: listening on %s now", addr)
+				problems.portFree()
+			}
+
+			return listener
+		case ctx.Err() != nil:
+			// Quitting, which the error, e.g. the port in use, isn't of
+			// interest to.
+			return nil
+		case !addrInUse(err):
+			logServed(err, l)
+
+			return nil
+		}
+
+		inUse.failed(err, lg.giveUp, problems, l)
+
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+	}
+}
+
+// portInUse is since when the routes' port was found in use, and whether
+// that was told as taken.
+type portInUse struct {
+	since time.Time
+	told  bool
+}
+
+// failed notes a listen that found the port in use, as err says: the
+// first is logged, and after giveUp it is told as taken, once.
+func (p *portInUse) failed(
+	err error,
+	giveUp time.Duration,
+	problems *routeProblems,
+	l *log.Logger,
+) {
+	if p.since.IsZero() {
+		p.since = time.Now()
+
+		l.Printf("route: %v; trying again, as the copy before may still hold it "+
+			"for a moment", err)
+	}
+
+	if !p.told && time.Since(p.since) >= giveUp {
+		p.told = true
+
+		portTaken(err, problems, l)
+	}
+}
+
+// nextWait is the next wait for the port, of waits, once told as taken
+// or not.
+func nextWait(waits *throttle.Backoff, told bool) time.Duration {
+	if told {
+		return listenSlowWait
+	}
+
+	return waits.Next()
+}
+
+// portTakenText is what the tray tells once another program listens on
+// the routes' port.
+const portTakenText = "Another program uses the routes' port, " + routeserver.Addr +
+	", e.g. another copy of SkyDemonConnect of another Windows user, or Windows keeps it: " +
+	"the avionics and the EFB app get no routes from this copy. SkyDemonConnect takes " +
+	"the port once it is free."
+
+// portTaken logs that another program listens on the routes' port, as
+// err says, and notes it as a problem for the tray.
+func portTaken(err error, problems *routeProblems, l *log.Logger) {
+	// One copy runs per Windows session: another copy is another user's,
+	// if it is one.
+	l.Printf("route: %v; another program listens there, e.g. another copy of "+
+		"SkyDemonConnect of another Windows user, or Windows keeps the port, e.g. "+
+		"for Hyper-V: the avionics get no routes from this copy, only that "+
+		"program's, if any; listening again every %v", err, listenSlowWait)
+	problems.set(problemPort)
+}
+
+// logServed logs why the route server couldn't serve, if it couldn't.
+func logServed(err error, l *log.Logger) {
+	if err != nil {
+		l.Printf("route: %v", err)
+	}
+}

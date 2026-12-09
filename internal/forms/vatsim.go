@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
@@ -206,7 +207,7 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 	p.Other = item18(
 		"PBN/"+word(e.PBN), "NAV/"+text(e.NAV), "COM/"+text(e.COM),
 		"DEP/"+depPos, "DEST/"+destPos, "DOF/"+off.Format("060102"),
-		"REG/"+p.Callsign, "TYP/"+typText, "CODE/"+hexCode(e.HexCode),
+		"REG/"+p.Callsign, "TYP/"+typText, "CODE/"+ident.HexCode(e.HexCode),
 	)
 
 	p.Remarks = remarks(depPos, destPos, typText)
@@ -457,19 +458,6 @@ func equipment(aboard flightplan.Equipment) (string, string) {
 	}
 
 	return comnav, surveillance
-}
-
-// hexRE matches a Mode S address.
-var hexRE = regexp.MustCompile(`^[0-9A-F]{6}$`)
-
-// hexCode is item 18's CODE/, "" for none or SkyDemon's 000000.
-func hexCode(s string) string {
-	s = strings.ToUpper(strings.TrimSpace(s))
-	if !hexRE.MatchString(s) || s == "000000" {
-		return ""
-	}
-
-	return s
 }
 
 // icaoRE matches an ICAO location indicator; the sim's codes of airports

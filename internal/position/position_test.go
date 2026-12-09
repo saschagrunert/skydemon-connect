@@ -141,6 +141,20 @@ func TestRoundAngle(t *testing.T) {
 	}
 }
 
+// A field is a comma and the value with as many decimals as fmt's %.*f
+// prints.
+func TestAppendField(t *testing.T) {
+	t.Parallel()
+
+	got := position.AppendField([]byte("$X"), position.Round(-0.04, 1), 1)
+	got = position.AppendField(got, 359.99, 2)
+	got = position.AppendField(got, 12.5, 0)
+
+	if want := "$X,0.0,359.99,12"; string(got) != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestIsNullIsland(t *testing.T) {
 	t.Parallel()
 

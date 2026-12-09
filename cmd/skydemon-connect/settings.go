@@ -440,7 +440,9 @@ func (s *liveSettings) optionsSaved() bool {
 // the settings went first in the tray's copy. One that can't be read is
 // dropped, logged: MSFS's start of that entry fails, and so the entry
 // can still be replaced, and then removed. It returns the options saved,
-// left out and dropped, e.g. "udp=192.168.1.23".
+// left out and dropped, e.g. "udp=192.168.1.23". Without a folder for
+// the settings it fails where there are options to save, so that none is
+// lost from MSFS's list of programs; without any it saves none.
 func (s *liveSettings) saveOptions(entries []string) (savedOptions, error) {
 	var none savedOptions
 

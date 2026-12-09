@@ -265,7 +265,7 @@ func TestOpenAIPRefused(t *testing.T) {
 func TestRefusedOnce(t *testing.T) {
 	t.Parallel()
 
-	notices := new(balloonSlot)
+	notices := new(balloonQueue)
 	refused := refusedOnce(testOpenAIPKey, notices)
 
 	refused()

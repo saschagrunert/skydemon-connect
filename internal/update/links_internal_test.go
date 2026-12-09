@@ -98,7 +98,7 @@ func TestSwapRefusesLinkedFolder(t *testing.T) {
 	other := elsewhere(t)
 	linkFolder(t, other, filepath.Join(dir, "docs"))
 
-	err := Swap(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
+	err := swapUnchecked(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
 	if !errors.Is(err, errLinkedFolder) {
 		t.Errorf("swap: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestRecoverRefusesLinkedFolder(t *testing.T) {
 	dir, staging, files := installed(t)
 	j := &Journal{From: "v1.0.0", To: "v1.1.0", Installer: Owner{PID: 1, Started: 1}}
 
-	err := Swap(dir, staging, files, j)
+	err := swapUnchecked(dir, staging, files, j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func TestSwapStagingLinked(t *testing.T) {
 
 	linkFolder(t, filepath.Join(other, "staged"), staging)
 
-	err = Swap(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
+	err = swapUnchecked(dir, staging, files, &Journal{From: "v1.0.0", To: "v1.1.0"})
 	if !errors.Is(err, fileio.ErrNotDir) {
 		t.Errorf("swap: %v", err)
 	}
@@ -462,7 +462,7 @@ func TestRecoverGuarded(t *testing.T) {
 	dir, staging, files := installed(t)
 	j := &Journal{From: "v1.0.0", To: "v1.1.0", Installer: Owner{PID: 1, Started: 1}}
 
-	err := Swap(dir, staging, files, j)
+	err := swapUnchecked(dir, staging, files, j)
 	if err != nil {
 		t.Fatal(err)
 	}

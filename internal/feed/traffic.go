@@ -74,15 +74,6 @@ func (f *Feed) SetTraffic(t []position.Traffic) {
 	f.traffic, f.trafficAt, f.told = t, now, told
 }
 
-// Traffic returns the other aircraft SetTraffic set last, as the sim
-// told them.
-func (f *Feed) Traffic() []position.Traffic {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return slices.Clone(f.traffic)
-}
-
 // TrafficFunc makes the other aircraft around own, the position about to
 // be sent at now.
 type TrafficFunc func(own position.Sample, now time.Time) []position.Traffic

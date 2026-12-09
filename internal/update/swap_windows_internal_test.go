@@ -85,7 +85,7 @@ func endsWith(t *testing.T, dir, name, tail string) bool {
 }
 
 // On Windows, the running exe and the DLL it loaded can be renamed, not
-// replaced nor deleted: Swap moves them aside; restore, with the new exe
+// replaced nor deleted: swap moves them aside; restore, with the new exe
 // running, moves that aside to put the old one back; removeDiscarded
 // deletes it once it ended.
 func TestSwapHeldWindows(t *testing.T) {
@@ -118,7 +118,7 @@ func TestSwapHeldWindows(t *testing.T) {
 
 	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
 
-	err = Swap(dir, staging, []string{DLLName, ExeName}, j)
+	err = swapUnchecked(dir, staging, []string{DLLName, ExeName}, j)
 	if err != nil || !endsWith(t, dir, ExeName, "new") || !endsWith(t, dir, DLLName, "new") ||
 		!endsWith(t, dir, ExeName+OldExt, "old") || !endsWith(t, dir, DLLName+OldExt, "old") {
 		t.Fatalf("swap: %v", err)

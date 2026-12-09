@@ -20,7 +20,7 @@ import (
 // hold up, and the rename into place.
 const NewExt = ".new"
 
-// ops are the file operations of Swap, restore, Recover, cleanup and
+// ops are the file operations of swap, restore, Recover, cleanup and
 // the journal's writes: os's, or a test's that fail.
 type ops struct {
 	rename   func(from, to string) error
@@ -141,13 +141,6 @@ func renameRetried(from, dst string, fops ops) error {
 	}
 
 	return err
-}
-
-// Swap swaps in files of staging into dir, see swap, without SwapStaged's
-// check: for a test of a file taken after the check, as by a virus
-// scanner during the swap.
-func Swap(dir, staging string, files []string, j *Journal) error {
-	return swapHeld(dir, staging, files, j, nil)
 }
 
 // SwapStaged swaps in the files of s, see swap, which are read again

@@ -89,7 +89,8 @@
       // it the pilot's, see setUp. setupStatus says how it went and
       // when, see setupText, and setupLines all it did, of the route
       // setupShownFor while that is the newest, or, setupByPlugin, what
-      // the route plugin's did, see takeSetup. setupSwitch is the page's
+      // the route plugin's did, see takeSetup; setupWarn: the aircraft
+      // didn't take some of it, see showSetup. setupSwitch is the page's
       // switch, which SkyDemonConnect keeps, see CockpitSwitch.
       this.setup = new CockpitSetup(() => this.facLoader);
       /** @type {string | null} */
@@ -102,6 +103,7 @@
       /** @type {string | null} */
       this.setupShownFor = null;
       this.setupByPlugin = false;
+      this.setupWarn = false;
       // setupState is what a cockpit set-up does while it hasn't said
       // what it did, or why it didn't set up, its first line a summary,
       // "" for nothing: the app's own, see CockpitSetup.state, or the

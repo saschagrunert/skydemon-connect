@@ -4,6 +4,7 @@ package position
 
 import (
 	"math"
+	"strconv"
 	"time"
 )
 
@@ -206,6 +207,15 @@ func Round(v float64, decimals int) float64 {
 // "360.00".
 func RoundAngle(deg float64, decimals int) float64 {
 	return Norm360(Round(Norm360(deg), decimals))
+}
+
+// AppendField appends a comma and v with decimals places, as fmt's %.*f
+// prints it: a field of the outputs' sentences, of v rounded by Round or
+// RoundAngle first.
+func AppendField(dst []byte, v float64, decimals int) []byte {
+	const bits = 64 // a float64
+
+	return strconv.AppendFloat(append(dst, ','), v, 'f', decimals, bits)
 }
 
 // Units is v, a latitude or longitude in degrees, in whole units of a

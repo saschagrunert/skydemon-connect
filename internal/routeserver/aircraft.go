@@ -161,18 +161,19 @@ func (s *Server) refuseInvalid(w http.ResponseWriter, err error) {
 }
 
 // makeLimiter lets one profile be made at a time, one asked for per
-// makeEvery and makesPerHour per hour at most, and the same aircraft's
-// once per openEvery, as the forms open: a second tap does nothing.
+// makeEvery and makesPerHour per hour at most, see limiter, and the same
+// aircraft's once per openEvery, as the forms open: a second tap does
+// nothing.
 type makeLimiter struct {
 	mu sync.Mutex
 	// making: one is being made, which the maker should end within
 	// AircraftWait, as its context does; made when each request key was
 	// made within openEvery, a few at most, as makeEvery spaces them;
-	// asked when the last makesPerHour were asked for; loggedAt when an
-	// invalid one was logged last.
+	// asked paces those asked for; loggedAt when an invalid one was
+	// logged last.
 	making   bool
 	made     map[[sha256.Size]byte]time.Time
-	asked    []time.Time
+	asked    limiter
 	loggedAt time.Time
 }
 
@@ -185,10 +186,6 @@ func (l *makeLimiter) start(key [sha256.Size]byte) error {
 	defer l.mu.Unlock()
 
 	now := time.Now()
-
-	for len(l.asked) > 0 && now.Sub(l.asked[0]) >= time.Hour {
-		l.asked = l.asked[1:]
-	}
 
 	for k, at := range l.made {
 		if now.Sub(at) >= openEvery {
@@ -203,14 +200,14 @@ func (l *makeLimiter) start(key [sha256.Size]byte) error {
 		return ErrBeingCreated
 	case justMade:
 		return ErrJustCreated
-	case len(l.asked) > 0 && now.Sub(l.asked[len(l.asked)-1]) < makeEvery:
-		return ErrTooSoon
-	case len(l.asked) >= makesPerHour:
-		return ErrTooMany
+	}
+
+	err := l.asked.start(makeEvery, makesPerHour, ErrTooMany)
+	if err != nil {
+		return err
 	}
 
 	l.making = true
-	l.asked = append(l.asked, now)
 
 	return nil
 }

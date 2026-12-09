@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -81,7 +82,7 @@ func checkPoints(t *testing.T, what string, points []Point) {
 	for i, pt := range points {
 		known := pt.Type == route.TypeAerodrome || pt.Type == route.TypeRadioAid ||
 			pt.Type == route.TypeUnknown
-		if math.Abs(pt.Lat) > maxLat || math.Abs(pt.Lon) > maxLon ||
+		if !position.ValidLatLon(pt.Lat, pt.Lon) ||
 			!isCode(pt.Ident, maxCode) || !known {
 			t.Errorf("%s %d: %+v", what, i, pt)
 		}

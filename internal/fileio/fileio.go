@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"testing"
 	"time"
 )
 
@@ -57,9 +58,10 @@ var noSync atomic.Bool //nolint:gochecknoglobals // a test's switch, see SkipSyn
 // SkipSyncs stops syncing the new files of Write and the others to the
 // disk, for tests only, from a TestMain: syncs guard against a power cut,
 // which a test doesn't have, and make up most of the time of the tests
-// that write many files, e.g. at each step of an update. The tests of
-// this package keep syncing.
-func SkipSyncs() { noSync.Store(true) }
+// that write many files, e.g. at each step of an update. Outside a test
+// binary it does nothing, so the app always syncs. The tests of this
+// package keep syncing.
+func SkipSyncs() { noSync.Store(testing.Testing()) }
 
 // Write writes data to path through a new file in the same folder, synced
 // and then renamed over path, so that no program ever reads half of it. On

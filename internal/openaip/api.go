@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
@@ -206,7 +207,7 @@ func (p *apiPage) next(n int) int {
 // onGlobe reports whether c, GeoJSON's coordinates, longitude first, are
 // a position.
 func onGlobe(c []float64) bool {
-	return len(c) >= 2 && c[1] >= -90 && c[1] <= 90 && c[0] >= -180 && c[0] <= 180
+	return len(c) >= 2 && position.ValidLatLon(c[1], c[0])
 }
 
 // sized reports whether a's ID and airports are of the sizes openAIP's

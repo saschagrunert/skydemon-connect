@@ -94,14 +94,19 @@
    * by the knob of Black Square's Bonanza's KAS 297B, which doesn't take
    * it, see kasKnob: where the key event left the preselector as it was,
    * read KAS_READS times KAS_WAIT_MS apart, for an aircraft slow to show
-   * it, while the aircraft is that Bonanza, see kasOn. Only a knob that
-   * changed the preselector is told in step's lines. live tells whether
-   * the set-up still runs: the knob stops once it doesn't. Never fails:
-   * what it did is read back.
+   * it, while the aircraft is that Bonanza, see kasOn. A knob that may
+   * have clicked marks step byKnob, so that one that left it between,
+   * neither as it was nor as wanted, is read back as not taken, see
+   * readStep and CockpitSetup.recheck; only one that changed the
+   * preselector, as first set, is told in step's lines. live tells
+   * whether the set-up still runs: the knob stops once it doesn't. Never
+   * fails: what it did is read back.
    * @param {SetupStep} step
    * @param {() => boolean} live
    */
   async function altitudeSet(step, live) {
+    // Of this set only: set again, see recheck, the key event may take.
+    step.byKnob = false;
     const before = setupVar("alt");
     await sendKey("K:AP_ALT_VAR_SET_ENGLISH", "number", step.want);
     if (!kasOn()) {
@@ -118,8 +123,11 @@
     if (sameSetupVar("alt", now, step.want)) {
       return;
     }
-    await kasKnob(now, step.want, live);
+    step.byKnob = (await kasKnob(now, step.want, live)) > 0;
+    // Once read back, recheck says what it set again: see it.
     if (
+      step.byKnob &&
+      step.result === undefined &&
       !sameSetupVar("alt", setupVar("alt"), now) &&
       !step.line.endsWith(KAS_BY_KNOB)
     ) {
@@ -149,9 +157,13 @@
    * not. The thousands are read back first, KAS_WAIT_MS after their last
    * click, the hundreds turned only where the selector moved by them: one
    * that keeps its selection elsewhere gets no more. Stops once live
-   * doesn't tell the set-up still runs. Logs what it sent and what the
+   * doesn't tell the set-up still runs, and at a click without an
+   * answer, see sendKey: each after it would wait as long, and the read
+   * back of all the set-up set with it. Logs what it sent and what the
    * selector then has. None where it would take more than KAS_MAX_TURNS
-   * clicks. Never fails.
+   * clicks. Returns the clicks it may have made: those the sim answered,
+   * and one without an answer in time, which it may still take. Never
+   * fails.
    * @param {number} from
    * @param {number} to
    * @param {() => boolean} live
@@ -181,22 +193,36 @@
           " clicks",
         true,
       );
-      return;
+      return 0;
     }
     let why = "";
+    let clicks = 0;
     for (const [size, n] of turns) {
       if (n === 0) {
         continue;
       }
       const event = "H:kas297b_" + size + (n > 0 ? "_INC" : "_DEC");
       let i = 0;
-      for (; i < Math.abs(n) && live(); i++) {
-        await sendKey(event, "number", 0);
-        await sleep(KAS_TURN_MS);
+      while (i < Math.abs(n) && !why) {
+        if (!live()) {
+          why = "stopped, the set-up ended";
+        } else {
+          const took = await sendKey(event, "number", 0);
+          if (took === "late") {
+            clicks++;
+            why = "stopped, a click got no answer";
+          } else if (!took) {
+            why = "stopped, a click was refused";
+          }
+        }
+        if (!why) {
+          i++;
+          await sleep(KAS_TURN_MS);
+        }
       }
       sent.push(i + " x " + event);
-      if (i < Math.abs(n)) {
-        why = "stopped, the set-up ended";
+      clicks += i;
+      if (why) {
         break;
       }
       if (size !== "1000") {
@@ -220,6 +246,7 @@
         Math.round(setupVar("alt")),
       why !== "",
     );
+    return clicks;
   }
 
   /** Logs text of the KAS 297B's knob, as an error with bad. */
@@ -484,17 +511,24 @@
   }
 
   /**
-   * Sends a key event, at most AP_SET_MS: the sim's SetSimVarValue
-   * answers with a promise, also when it refuses or takes long, which is
-   * logged. Never fails: what it did is read back.
+   * Sends a key event, at most AP_SET_MS, and tells whether the sim took
+   * it: true, false where it refused, "late" without an answer in time,
+   * which it may still take. Its SetSimVarValue answers with a promise,
+   * also when it refuses or takes long, which is logged. Never fails:
+   * what it did is read back.
+   * @returns {Promise<boolean | "late">}
    */
   function sendKey(event, unit, value) {
     return within(
       Promise.resolve().then(() => SimVar.SetSimVarValue(event, unit, value)),
       AP_SET_MS,
-    ).catch((e) => {
-      console.error("[SkyDemonConnect] " + event + ": " + errorText(e));
-    });
+    ).then(
+      () => true,
+      (e) => {
+        console.error("[SkyDemonConnect] " + event + ": " + errorText(e));
+        return e && e.timedOut ? "late" : false;
+      },
+    );
   }
 
   /**
@@ -503,10 +537,80 @@
    * @param {string} event
    * @param {string} unit
    * @param {number} value
-   * @returns {() => Promise<void>}
+   * @returns {() => Promise<boolean | "late">}
    */
   function keySetter(event, unit, value) {
     return () => sendKey(event, unit, value);
+  }
+
+  /**
+   * Reads step s back, see CockpitSetup.setUp, before being what the
+   * aircraft held right before the set-up, by key, and returns the line
+   * to tell of it, "" for none. s.got: the value read; s.result: "set",
+   * also where the aircraft rounded it to its own steps, the one nearest
+   * to what was set, s.shown its line then; "not" where it is as before,
+   * or where a KAS 297B's knob turned it, but not to want, see
+   * altitudeSet; else "", the pilot's, set meanwhile, only logged.
+   * @param {SetupStep} s
+   * @param {Record<string, number>} before
+   */
+  function readStep(s, before) {
+    const got = setupVar(s.key);
+    s.got = got;
+    if (sameSetupVar(s.key, got, s.want)) {
+      s.result = "set";
+      s.shown = s.line;
+      return s.shown;
+    }
+    if (roundedSetupVar(s.key, got, s.want)) {
+      // Also where it had that one already: taken, as it has it.
+      s.result = "set";
+      s.shown = s.line + " (taken as " + setupVarText(s.key, got) + ")";
+      return s.shown;
+    }
+    if (s.byKnob || sameSetupVar(s.key, got, before[s.key])) {
+      s.result = "not";
+      return s.notTaken;
+    }
+    s.result = "";
+    console.log(
+      "[SkyDemonConnect] " +
+        s.label +
+        " set to " +
+        got +
+        " meanwhile, not " +
+        s.want,
+    );
+    return "";
+  }
+
+  /**
+   * Whether got, a value of step s read again, see CockpitSetup.recheck,
+   * is still as set: as wanted, as read back, or rounded by the aircraft
+   * to its own steps, see readStep.
+   * @param {SetupStep} s
+   * @param {number} got
+   */
+  function stillSet(s, got) {
+    return (
+      sameSetupVar(s.key, got, s.want) ||
+      sameSetupVar(s.key, got, /** @type {number} */ (s.got)) ||
+      roundedSetupVar(s.key, got, s.want)
+    );
+  }
+
+  /**
+   * What the set-up says of plan's fuel and payload, put in and read
+   * back, see loadedParts: { line, ok }, ok where all of it was taken.
+   * @param {ReturnType<typeof loadPlan>} plan
+   */
+  function loadedLine(plan) {
+    const read = loadedParts(plan);
+    const line =
+      (read.ok
+        ? "Fuel and payload, SkyDemon's: "
+        : "Fuel and payload only partly loaded: ") + read.parts.join("; ");
+    return { line, ok: read.ok };
   }
 
   /**

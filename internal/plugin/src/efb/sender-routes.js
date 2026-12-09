@@ -375,6 +375,7 @@
             pluginSetupText(lines[0], this.setupDoneAt),
           lines.slice(1),
           null,
+          pluginSetupWarn(lines[0], lines.slice(1)),
         );
         this.setupByPlugin = true;
       } else if (avionics) {
@@ -392,14 +393,17 @@
 
     /**
      * Shows what a cockpit set-up did: its summary and its lines, of the
-     * app's own for the route of ID shownFor, null for none.
+     * app's own for the route of ID shownFor, null for none; warn: the
+     * aircraft didn't take some of it.
      * @param {string} summary
      * @param {string[]} lines
      * @param {string | null} shownFor
+     * @param {boolean} [warn]
      */
-    showSetup(summary, lines, shownFor) {
+    showSetup(summary, lines, shownFor, warn = false) {
       this.setupShownFor = shownFor;
       this.setupByPlugin = false;
+      this.setupWarn = warn;
       this.setupStatus.set(summary);
       if (JSON.stringify(lines) !== JSON.stringify(this.setupLines.get())) {
         this.setupLines.set(lines);

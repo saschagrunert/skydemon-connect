@@ -344,14 +344,17 @@ func TestInstallSwapFails(t *testing.T) {
 		s := &starts{dir: dir}
 		a, out := testUpdate(t, dir, s)
 
-		// Taken once checked, as the swap moves it.
+		// Taken from the staging folder, e.g. by a virus scanner: the
+		// swap's check of the staged files fails before it moves any, see
+		// update.SwapStaged; a swap that fails midway and puts back what
+		// it moved is the update package's test.
 		a.swap = func(dir string, staged *update.Staged, j *update.Journal) error {
 			err := os.Remove(filepath.Join(staged.Dir, "SkyDemonConnect.exe"))
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			return update.Swap(dir, staged.Dir, staged.Files, j)
+			return update.SwapStaged(dir, staged, j)
 		}
 
 		a.install(staged, true, logs(a, nil))

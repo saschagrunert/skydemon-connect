@@ -81,6 +81,7 @@ function app(values, globals, token) {
       "statusHtml",
       "setupText",
       "pluginSetupText",
+      "pluginSetupWarn",
       "keepTogether",
       "fontFor",
       "within",
@@ -4028,9 +4029,11 @@ function simLoader(box) {
  * while box.sendHangs, taken once box.sendHeld is done, if given, and
  * the SimVars named in box.refused refused, the route to send failing
  * to be made while box.badRoute,
- * those in box.slow never set nor answered. Date.now is clock.now; the
- * timers of box.timers' delays fire on their own, the others never, but
- * are kept in box.caught by their delay, if given; box.fetch, if given,
+ * those in box.slow never set nor answered, those in box.late set but
+ * never answered. Date.now is clock.now; the
+ * timers of box.timers' delays fire on their own, those of box.advance's
+ * moving the clock by their delay, the others never, but are kept in
+ * box.caught by their delay, if given; box.fetch, if given,
  * answers every request in place of all that, and box.urls, if given,
  * gets each request's URL:
  * { s, notes, values, logged, clock }.
@@ -4078,6 +4081,10 @@ function routeSender(box) {
           if ((box.slow || []).includes(a[0])) {
             return new Promise(() => {});
           }
+          if ((box.late || []).includes(a[0])) {
+            sim.SetSimVarValue(...a);
+            return new Promise(() => {});
+          }
           sim.SetSimVarValue(...a);
           return Promise.resolve();
         },
@@ -4085,7 +4092,12 @@ function routeSender(box) {
       Date: SimDate,
       setTimeout: (fn, ms) => {
         if (box.timers.includes(ms)) {
-          return setImmediate(fn);
+          return setImmediate(() => {
+            if ((box.advance || []).includes(ms)) {
+              clock.now += ms;
+            }
+            fn();
+          });
         }
         if (box.caught) {
           box.caught[ms] = fn;
@@ -6432,6 +6444,7 @@ test("Sender: a route sent by itself at its start sets up the cockpit, its autop
   assert.equal(box.sent.length, 1);
   assert.deepEqual(keys, [3500]);
   assert.equal(s.setupStatus.get(), AP_SET);
+  assert.equal(s.setupWarn, false);
   assert.equal(
     s.setupLines.get()[1],
     "Heading bug 090°: the first leg's magnetic course, 090° true, variation 0°",
@@ -6717,6 +6730,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: not taken is said once a
     s.setupStatus.get(),
     "Cockpit set 01:00Z: HDG 090; not taken: ALT",
   );
+  assert.equal(s.setupWarn, true);
   assert.ok(
     s.setupLines
       .get()
@@ -6966,6 +6980,186 @@ test("Sender: cockpit set-up, the autopilot's altitude: the KAS 297B's knob stop
   assert.match(
     logged.error.join("\n"),
     /its knob turned 2 x H:kas297b_1000_INC, stopped, the set-up ended/,
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: not taken where the KAS 297B's knob left it between", async () => {
+  // The thousands taken, the hundreds not: neither as it was nor as
+  // wanted, not the pilot's.
+  const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+  const { s, values, logged } = autopilotSender(box, true);
+  const events = kasKnob(values);
+  Object.defineProperty(values, "H:kas297b_100_DEC", {
+    configurable: true,
+    set: () => {
+      events.push("H:kas297b_100_DEC");
+    },
+  });
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 8500);
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set 01:00Z: HDG 090; not taken: ALT",
+  );
+  assert.equal(s.setupWarn, true);
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude FL80 not taken by this aircraft (KAS 297B, by its knob)",
+  );
+  assert.match(
+    logged.error.join("\n"),
+    /cockpit set-up: Autopilot altitude FL80 not taken by this aircraft \(KAS 297B, by its knob\)/,
+  );
+  assert.doesNotMatch(logged.log.join("\n"), /meanwhile/);
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: not taken where the KAS 297B's knob, set again, left it between", async () => {
+  const box = {
+    route: IFR_ROUTE,
+    timers: [15000, 1000, 2000, 500, 50],
+    caught: {},
+  };
+  const { s, values, logged } = autopilotSender(box, true);
+  const events = kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT FL80, HDG 090");
+  // The aircraft puts back its 3500; set again, the hundreds don't take.
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  Object.defineProperty(values, "H:kas297b_100_DEC", {
+    configurable: true,
+    set: () => {
+      events.push("H:kas297b_100_DEC");
+    },
+  });
+  box.caught[10000]();
+  await settle();
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 8500);
+  box.caught[10000]();
+  await settle();
+  const line =
+    "ALT went back to 3500 after it was set; set again, the KAS 297B's knob left it at 8500: not taken";
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set 01:00Z: HDG 090; not taken: ALT",
+  );
+  assert.equal(s.setupWarn, true);
+  assert.equal(s.setupLines.get()[0], line);
+  assert.ok(logged.error.includes("[SkyDemonConnect] cockpit set-up: " + line));
+  assert.doesNotMatch(logged.log.join("\n"), /yours kept/);
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: a KAS 297B click without an answer may have clicked", async () => {
+  // Its first click taken, but not answered in 10 s: the knob stops,
+  // and the selector left between is not taken, not the pilot's.
+  const box = {
+    route: IFR_ROUTE,
+    timers: [15000, 1000, 2000, 500, 50, 10000],
+    late: ["H:kas297b_1000_INC"],
+  };
+  const { s, values, logged } = autopilotSender(box, true);
+  const events = kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  assert.deepEqual(events, ["H:kas297b_1000_INC"]);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 4500);
+  assert.equal(s.setupWarn, true);
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude FL80 not taken by this aircraft (KAS 297B, by its knob)",
+  );
+  assert.match(
+    logged.error.join("\n"),
+    /its knob turned 0 x H:kas297b_1000_INC, stopped, a click got no answer: ALT now 4500/,
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: put back again after the KAS 297B's knob set it again, the aircraft's", async () => {
+  const box = {
+    route: IFR_ROUTE,
+    timers: [15000, 1000, 2000, 500, 50],
+    caught: {},
+  };
+  const { s, values } = autopilotSender(box, true);
+  kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  // Put back, set again by the knob, put back again: the aircraft keeps
+  // its own, not the knob's doing.
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  box.caught[10000]();
+  await settle();
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 8000);
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  box.caught[10000]();
+  await settle();
+  assert.equal(
+    s.setupLines.get()[0],
+    "ALT went back to 3500 after it was set, also when set again: the aircraft's autopilot keeps its own",
+  );
+  assert.equal(s.setupWarn, true);
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: the pilot's where the KAS 297B's knob didn't click", async () => {
+  // Its first click refused, as the pilot dials 5000: the knob turned
+  // nothing, the value is the pilot's.
+  const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+  const { s, values, logged } = autopilotSender(box, true);
+  kasKnob(values);
+  Object.defineProperty(values, "H:kas297b_1000_INC", {
+    configurable: true,
+    set: () => {
+      values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 5000;
+      throw new Error("refused");
+    },
+  });
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: HDG 090");
+  assert.equal(s.setupWarn, false);
+  assert.ok(
+    !s.setupLines.get().some((l) => l.startsWith("Autopilot altitude")),
+  );
+  assert.match(logged.log.join("\n"), /ALT set to 5000 meanwhile, not 8000/);
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: the KAS 297B's knob stops at a click without an answer", async () => {
+  const box = {
+    route: IFR_ROUTE,
+    timers: [15000, 1000, 2000, 500, 50, 10000],
+    slow: ["H:kas297b_1000_INC"],
+  };
+  const { s, values, logged } = autopilotSender(box, true);
+  const events = kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  assert.deepEqual(events, []);
+  const errors = logged.error.join("\n");
+  // Sent once, not 5 times, each 10 s.
+  assert.equal(
+    errors.split("H:kas297b_1000_INC: no answer in 10 s").length - 1,
+    1,
+  );
+  assert.match(
+    errors,
+    /its knob turned 0 x H:kas297b_1000_INC, stopped, a click got no answer: ALT now 3500/,
+  );
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude FL80 not taken by this aircraft",
   );
 });
 
@@ -7600,6 +7794,104 @@ test("Sender: a flight left as the set-up looks for its departure leaves the nex
   assert.equal(t.s.setup.looking, true);
 });
 
+test("Sender: a set-up's lookup of the airport at the route's start again, within 20 s in all, says what got no answer", async () => {
+  // The lookup by its code gets no answer in 10 s, the search none in
+  // the 10 s left: the set-up says both.
+  const box = {
+    route: CODE_ROUTE,
+    misses: 1,
+    holdAt: 3,
+    release: new Promise(() => {}),
+    timers: [15000, 1000, 2000, 10000],
+    advance: [10000],
+  };
+  const { s, all } = missingSender(box);
+  const loader = s.facLoader;
+  const get = loader.getFacility;
+  // The route's own lookup by its code finds none; the set-up's, the
+  // second, gets no answer.
+  let codes = 0;
+  loader.getFacility = (type, icao) =>
+    icao.startsWith("A      ") && ++codes === 2
+      ? new Promise(() => {})
+      : get(type, icao);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.equal(codes, 2);
+  assert.deepEqual(comEvents(all), []);
+  assert.ok(
+    s.setupLines
+      .get()
+      .includes(
+        "COM not set: no airport at the route's start in the sim: no answer" +
+          " to a search within 1 NM: no answer in 10 s, nor an answer for" +
+          " EDAA by its code: no answer in 10 s",
+      ),
+    s.setupLines.get().join("\n"),
+  );
+});
+
+test("nearestAirport: a search still queued once its limit is up isn't started, and fails by its limit", async () => {
+  const clock = { now: 1000 };
+  class SimDate extends Date {
+    static now() {
+      return clock.now;
+    }
+  }
+  const timers = new Map();
+  const { nearestAirport } = load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quietConsole().console,
+      SimVar: simVar({}),
+      Date: SimDate,
+      setTimeout: (fn, ms) => {
+        timers.set(ms, fn);
+        return ms;
+      },
+      clearTimeout: () => {},
+      msfssdk: {
+        DisplayComponent: class {},
+        Subject,
+        FacilityLoader: class {},
+        FacilityRepository: { getRepository: () => ({}) },
+        FacilitySearchType: SEARCH,
+        FacilityType: FAC_TYPE,
+      },
+      EFB_API: { use: () => {} },
+    },
+    ["nearestAirport"],
+  );
+  let release = () => {};
+  const held = new Promise((r) => {
+    release = r;
+  });
+  let sessions = 0;
+  const loader = {
+    startNearestSearchSession: () => {
+      sessions++;
+      return Promise.resolve({
+        searchNearest: () => held.then(() => ({ added: [], removed: [] })),
+      });
+    },
+    getFacility: () => Promise.reject(new Error("none")),
+  };
+  const p = { lat: 50, lon: 7 };
+  // One held, another queued behind it with a limit of 5 s.
+  const first = nearestAirport(loader, p);
+  const second = nearestAirport(loader, p, true, 5000);
+  await settle();
+  assert.equal(sessions, 1);
+  clock.now += 5000;
+  timers.get(5000)();
+  await assert.rejects(second, (e) => e.message === "no answer in 5 s");
+  release();
+  assert.equal(await first, null);
+  await settle();
+  // Its time up as its turn came: not searched, no session started.
+  assert.equal(sessions, 1);
+});
+
 test("Sender: a set-up that finds no airport at the route's start again says why", async () => {
   // By its code too, where the sim answers it has none of it, e.g. an
   // add-on's airport since removed: none, as without a code, not one
@@ -7640,7 +7932,7 @@ test("Sender: a set-up that finds no airport at the route's start again says why
       .get()
       .includes(
         "COM not set: no airport at the route's start in the sim: no answer" +
-          " in 20 s",
+          " to a search within 1 NM: no answer in 20 s",
       ),
   );
 
@@ -8166,14 +8458,14 @@ test("statusHtml: each part on its own line after its dot, green where done, amb
     '"></span>' +
     text +
     "</div>";
-  assert.equal(statusHtml("", false, "", []), "");
+  assert.equal(statusHtml("", false, "", false), "");
   assert.equal(
-    statusHtml("Not <sent>", false, "", []),
+    statusHtml("Not <sent>", false, "", false),
     mark("", "Not &lt;sent&gt;"),
   );
-  assert.equal(statusHtml("Handed", true, "", []), mark("ok", "Handed"));
+  assert.equal(statusHtml("Handed", true, "", false), mark("ok", "Handed"));
   assert.equal(
-    statusHtml("", false, "Cockpit set 01:00Z: ALT 4500", []),
+    statusHtml("", false, "Cockpit set 01:00Z: ALT 4500", false),
     mark("ok", "Cockpit set 01:00Z: ALT 4500"),
   );
   assert.equal(
@@ -8181,24 +8473,70 @@ test("statusHtml: each part on its own line after its dot, green where done, amb
       "Handed",
       true,
       "Cockpit set 01:00Z: HDG 090; not taken: ALT",
-      [],
+      true,
     ),
     mark("ok", "Handed") +
       mark("warn", "Cockpit set 01:00Z: HDG 090; not taken: ALT"),
   );
   assert.equal(
-    statusHtml("", false, "The G1000: Cockpit set-up 01:00Z: nothing set", []),
+    statusHtml(
+      "",
+      false,
+      "The G1000: Cockpit set-up 01:00Z: nothing set",
+      false,
+    ),
     mark("", "The G1000: Cockpit set-up 01:00Z: nothing set"),
   );
-  // A route plugin's line cut short, its lines telling what wasn't
-  // taken.
-  const cut = "The G1000: Cockpit set 01:00Z: ALT 4500, HDG/CRS 090, COM…";
-  for (const [lines, cls] of [
-    [["Autopilot altitude 4,500 ft: the route's first leg"], "ok"],
-    [["COM1 Ground 121.900 not taken by this aircraft"], "warn"],
-    [["Fuel and payload only partly loaded: fuel 10.0 L"], "warn"],
+  // What it does, waiting, never amber.
+  assert.equal(
+    statusHtml(
+      "",
+      false,
+      "Cockpit set-up waits for the avionics' power",
+      true,
+      true,
+    ),
+    mark("", "Cockpit set-up waits for the avionics&#39; power"),
+  );
+});
+
+test("pluginSetupWarn: a route plugin's set-up not all taken, by its line or, cut short, by its lines", () => {
+  const { pluginSetupWarn } = app();
+  assert.equal(
+    pluginSetupWarn("Cockpit set: HDG 090; not taken: ALT", []),
+    true,
+  );
+  const cut = "Cockpit set: ALT 4500, HDG/CRS 090, COM…";
+  for (const [lines, warn] of [
+    [["Autopilot altitude 4,500 ft: the route's first leg"], false],
+    [["HDG set to 120 since: yours kept"], false],
+    [
+      ["COM1 went back to 124.850 after it was set, not set again: taxiing"],
+      true,
+    ],
+    [
+      [
+        "COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own",
+      ],
+      true,
+    ],
+    [
+      [
+        "ALT went back to 3500 after it was set; set again, the KAS 297B's knob left it at 8500: not taken",
+      ],
+      true,
+    ],
+    [["COM1 Ground 121.900 not taken by this aircraft"], true],
+    // Of a KAS 297B's knob, the line goes on.
+    [
+      [
+        "Autopilot altitude FL80 not taken by this aircraft (KAS 297B, by its knob)",
+      ],
+      true,
+    ],
+    [["Fuel and payload only partly loaded: fuel 10.0 L"], true],
   ]) {
-    assert.equal(statusHtml("", false, cut, lines), mark(cls, cut), cls);
+    assert.equal(pluginSetupWarn(cut, lines), warn, lines[0]);
   }
 });
 
@@ -8644,6 +8982,7 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
     "The G1000: Cockpit set 01:00Z: ALT 4500, fuel and payload",
   );
   assert.deepEqual(plain(s.setupLines.get()), ["Autopilot altitude 4,500 ft"]);
+  assert.equal(s.setupWarn, false);
   // The same later: its time stays, and so it does as the set-up read
   // its values again, a change without an answer without it between.
   values["E:ZULU TIME"] = 3660;
@@ -8654,6 +8993,7 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
     s.setupStatus.get(),
     "The G1000: Cockpit set-up 01:00Z: not taken: ALT",
   );
+  assert.equal(s.setupWarn, true);
   // Started over, without what it did between: another, its own time.
   s.takeSetup({ setup: true }, "G1000", s.setupSwitch.version);
   assert.equal(s.setupStatus.get(), "");

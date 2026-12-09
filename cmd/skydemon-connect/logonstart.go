@@ -124,17 +124,8 @@ func (ls *logonStart) change(on bool) (string, string, error) {
 
 	ls.log.Printf("settings: start with Windows: on (%s)", ls.command())
 
-	if who := ask(ls.exposed); who != "" {
-		ls.log.Printf("settings: start with Windows: others may change %s", who)
-
-		return logonOnText, logonExposedText + who, nil
-	}
-
-	if name := ask(ls.tidied); name != "" {
-		ls.log.Printf("settings: start with Windows: the exe is in %s", name)
-
-		return logonOnText, fmt.Sprintf(logonTidiedText, name), nil
-	}
-
-	return logonOnText, "", nil
+	return logonOnText, startWarning(startWarnings{
+		exposed: ls.exposed, tidied: ls.tidied, exposedText: logonExposedText,
+		tidiedText: logonTidiedText, what: "settings: start with Windows",
+	}, ls.log), nil
 }

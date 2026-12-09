@@ -140,7 +140,9 @@ type simbriefImport struct {
 	// the plans imported by themselves are counted, see autoDone.
 	since time.Time
 	// notices tells the tray of a plan imported by itself, see autoDone.
-	notices *balloonSlot
+	notices *balloonQueue
+	// seen keeps the plan seen last, see lastSeen.
+	seen seenPlans
 	// work runs the import, the tray's in the background, the EFB app's
 	// in its request's.
 	work background
@@ -158,12 +160,9 @@ type simbriefImport struct {
 	auto      *route.Imported
 	autoAt    time.Time
 	autoCount int64
-	// seen is the plan seen last, nil for none, once seenRead, see
-	// lastSeen, and waiting the one that waits for the end of the
-	// flight, nil for none, see lookAt.
-	seen     *seenPlan
-	seenRead bool
-	waiting  *seenPlan
+	// waiting is the plan that waits for the end of the flight, nil for
+	// none, see lookAt.
+	waiting *seenPlan
 	// connectedAt is when the sim connected, zero while it isn't, see
 	// flightState.
 	connectedAt time.Time
@@ -175,7 +174,7 @@ type simbriefImport struct {
 func newSimBriefImport(
 	c *config,
 	flight func() (position.Flight, bool),
-	notices *balloonSlot,
+	notices *balloonQueue,
 	l *log.Logger,
 ) *simbriefImport {
 	return &simbriefImport{
@@ -541,6 +540,19 @@ func fetchFailedText(err error) string {
 // aircraft's defaults, as for a route planned in it. It also returns the
 // file's name and the notes, see saved.
 func (s *simbriefImport) save(ctx context.Context, dir string, plan *simbrief.Plan) (saved, bool) {
+	return s.write(dir, plan, s.prepare(ctx, dir, plan))
+}
+
+// prepared is what save writes a plan with, see prepare: the aircraft in
+// SkyDemon, nil for none, the notes, and the aircraft as the log names it.
+type prepared struct {
+	ref             *route.Aircraft
+	notes, aircraft string
+}
+
+// prepare is what save writes plan into dir with, the cruise profile
+// looked for within ctx, see save; it writes nothing.
+func (s *simbriefImport) prepare(ctx context.Context, dir string, plan *simbrief.Plan) prepared {
 	aircraftDir := flightplan.AircraftFolder(dir)
 
 	a, found, err := simbrief.Match(os.DirFS(aircraftDir), plan.Registration)
@@ -569,8 +581,13 @@ func (s *simbriefImport) save(ctx context.Context, dir string, plan *simbrief.Pl
 		notes = " " + proc + "." + notes
 	}
 
-	name := simbrief.FileName
-	err = simbrief.Save(dir, plan, ref, recordFile(s.appDir), s.log)
+	return prepared{ref: ref, notes: notes, aircraft: aircraft}
+}
+
+// write writes plan into dir as p says, see save.
+func (s *simbriefImport) write(dir string, plan *simbrief.Plan, p prepared) (saved, bool) {
+	name, notes := simbrief.FileName, p.notes
+	err := simbrief.Save(dir, plan, p.ref, recordFile(s.appDir), s.log)
 
 	switch {
 	case errors.Is(err, simbrief.ErrNotRecorded):
@@ -589,7 +606,7 @@ func (s *simbriefImport) save(ctx context.Context, dir string, plan *simbrief.Pl
 	}
 
 	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s;%s",
-		plan.ID, plan.Origin, plan.Destination, len(plan.Points), plan.LevelFt, aircraft,
+		plan.ID, plan.Origin, plan.Destination, len(plan.Points), plan.LevelFt, p.aircraft,
 		filepath.Join(dir, name), notes)
 
 	return saved{text: s.savedText(plan, name, notes), name: name, notes: notes}, false

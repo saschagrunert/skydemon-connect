@@ -7,7 +7,6 @@ package foreflight
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
@@ -36,12 +35,12 @@ const (
 func AppendXGPS(dst []byte, name string, s position.Sample) []byte {
 	dst = append(dst, "XGPS"...)
 	dst = append(dst, name...)
-	dst = appendField(dst, position.Round(s.Lon, coordDecimals), coordDecimals)
-	dst = appendField(dst, position.Round(s.Lat, coordDecimals), coordDecimals)
-	dst = appendField(dst, position.Round(s.AltM, altDecimals), altDecimals)
-	dst = appendField(dst, position.RoundAngle(s.TrackTrue, trackDecimals), trackDecimals)
+	dst = position.AppendField(dst, position.Round(s.Lon, coordDecimals), coordDecimals)
+	dst = position.AppendField(dst, position.Round(s.Lat, coordDecimals), coordDecimals)
+	dst = position.AppendField(dst, position.Round(s.AltM, altDecimals), altDecimals)
+	dst = position.AppendField(dst, position.RoundAngle(s.TrackTrue, trackDecimals), trackDecimals)
 
-	return appendField(dst,
+	return position.AppendField(dst,
 		position.Round(s.GSKnots*position.KnotsToMetersPerSecond, speedDecimals), speedDecimals)
 }
 
@@ -53,18 +52,10 @@ func AppendXATT(dst []byte, name string, s position.Sample) []byte {
 
 	dst = append(dst, "XATT"...)
 	dst = append(dst, name...)
-	dst = appendField(dst, position.RoundAngle(s.HeadingTrue, d), d)
-	dst = appendField(dst, position.Round(s.Pitch, d), d)
+	dst = position.AppendField(dst, position.RoundAngle(s.HeadingTrue, d), d)
+	dst = position.AppendField(dst, position.Round(s.Pitch, d), d)
 
-	return appendField(dst, position.Round(s.Roll, d), d)
-}
-
-// appendField appends a comma and v with decimals places, as fmt's %.*f
-// prints it.
-func appendField(dst []byte, v float64, decimals int) []byte {
-	const bits = 64 // a float64
-
-	return strconv.AppendFloat(append(dst, ','), v, 'f', decimals, bits)
+	return position.AppendField(dst, position.Round(s.Roll, d), d)
 }
 
 // XTRAFFIC returns a traffic message:
