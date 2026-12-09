@@ -199,6 +199,23 @@
         this.load(route);
         return;
       }
+      // Its load put off asking for the G1000's question, see
+      // prepareLoad: asked, as the load would have, wherever the
+      // aircraft is now, not decided again; away from its start, LOAD
+      // doesn't set up the cockpit, as there.
+      if (this.askNext === route.id) {
+        if (!atStart(route)) {
+          this.setupFor = null;
+          this.setup.forget(route);
+        }
+        this.askOrDefer(
+          route,
+          "asked about, the G1000's question closed",
+          true,
+        );
+        return;
+      }
+      this.askNext = null;
 
       // Only one loaded by itself at its start sets up the cockpit: see
       // loadAtStart. A route before it waiting for the avionics' power
@@ -248,18 +265,33 @@
         return;
       }
 
-      // The G1000's own question open: asked again with the next answer,
-      // as a route not asked about yet, see isNew.
+      this.askOrDefer(route, "asked about");
+    }
+
+    /**
+     * Asks about route, see ask, why logged first, if any, unless the
+     * G1000's own question is open, see dialogBusy: then offered again
+     * with the next answer, as a route not asked about yet, see isNew,
+     * or, forLoad, as its load would have asked, asked then, see offer.
+     * @param {ServerRoute} route
+     * @param {string} [why]
+     * @param {boolean} [forLoad]
+     */
+    askOrDefer(route, why, forLoad) {
       if (this.dialogBusy()) {
         if (this.deferred !== route.id) {
           this.deferred = route.id;
           this.decided(route, "not asked yet, the G1000 asks a question");
         }
+        this.askNext = forLoad ? route.id : null;
         this.lastId = null;
         return;
       }
       this.deferred = null;
-      this.decided(route, "asked about");
+      this.askNext = null;
+      if (why) {
+        this.decided(route, why);
+      }
       this.ask(route);
     }
 

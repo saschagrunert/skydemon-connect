@@ -27,7 +27,9 @@ VATSIM takes flight plans on its website only.
 A second tap within 5
 seconds doesn't open the same form again, nor one while it is still being
 opened; one being opened for over 2 minutes, e.g. as Windows never came
-back from starting the browser, no longer holds up the next. A web page
+back from starting the browser, no longer holds up the next. Any MSFS
+package can ask as the EFB app does, so the EFB app opens each form 20
+times an hour at most; the tray's aren't counted. A web page
 in a browser can't make SkyDemonConnect open anything, and it only ever
 opens VATSIM's form and [SimBrief's dispatch page](simbrief.md#planning-in-simbrief).
 

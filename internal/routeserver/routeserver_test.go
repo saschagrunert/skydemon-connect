@@ -713,6 +713,40 @@ func TestRouteDatedAhead(t *testing.T) {
 	}
 }
 
+// A route dated a little ahead, within the tolerance, e.g. of a PC whose
+// clock is a minute fast, counts as saved when first seen, as the log
+// says once, not anew at each look: a route saved after that is the
+// newest.
+func TestRouteDatedALittleAhead(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	ahead := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now().Add(time.Minute))
+
+	l, out := testutil.Logger()
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
+
+	got := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if got.Name != "Bonn-Hangelar round" || got.SavedAt == 0 {
+		t.Fatalf("route %q saved at %d", got.Name, got.SavedAt)
+	}
+
+	time.Sleep(10 * time.Millisecond)
+
+	again := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if again.SavedAt != got.SavedAt || strings.Count(out.String(), ahead+" is dated") != 1 {
+		t.Errorf("again saved at %d, not %d, log:\n%s", again.SavedAt, got.SavedAt, out.String())
+	}
+
+	time.Sleep(10 * time.Millisecond)
+	copyRoute(t, dir, "Kamenz - Rothenburg.flightplan", time.Now().Add(-time.Millisecond))
+
+	if got := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)); got.Name !=
+		"Kamenz - Rothenburg" {
+		t.Errorf("saved after it: %q", got.Name)
+	}
+}
+
 // A G1000 that runs another plugin than the one installed, as after an
 // update until MSFS restarts, is logged once; the plugin learns of it from
 // the header, also without a route.

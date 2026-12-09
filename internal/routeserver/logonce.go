@@ -21,7 +21,7 @@ type logOnce struct {
 	// answered is whether each client got a route last, "", or why not,
 	// and answerLogs counts the changes logged: see answerChanged.
 	answered   map[string]string
-	answerLogs int
+	answerLogs logBudget
 	// otherPlugin is whether another plugin was logged.
 	otherPlugin bool
 	// efbSetup is what the EFB's cockpit set-up does, with its flight,
@@ -40,7 +40,31 @@ type logOnce struct {
 	// those lines and those that it asks again: see efbAsked and efbQuiet.
 	efbAt     time.Time
 	efbSilent bool
-	efbPauses int
+	efbPauses logBudget
+}
+
+// logBudget counts the lines of a kind logged within setupLogWindow, see
+// take: a copy that runs for days logs them again after a while, not
+// never again.
+type logBudget struct {
+	since time.Time
+	count int
+}
+
+// take reports whether a line may be logged at now, of the first
+// maxLogged within setupLogWindow, and counts it.
+func (b *logBudget) take(now time.Time, maxLogged int) bool {
+	if b.since.IsZero() || now.Sub(b.since) >= setupLogWindow {
+		b.since, b.count = now, 0
+	}
+
+	if b.count >= maxLogged {
+		return false
+	}
+
+	b.count++
+
+	return true
 }
 
 // toldLog is what a plugin told of itself as last logged, "" after a
@@ -106,22 +130,16 @@ func (o *logOnce) askedFirst(client string) bool {
 
 // answerChanged reports whether client gets a route, with none "", or
 // none, with why not, since it last got the other, or none for the first
-// time, of the first maxLogged of those, and notes it. Its first route
-// is logged as served, see servedFirst.
-func (o *logOnce) answerChanged(client, none string, maxLogged int) bool {
+// time, at now, of the first maxLogged of those within setupLogWindow,
+// and notes it. Its first route is logged as served, see servedFirst.
+func (o *logOnce) answerChanged(client, none string, now time.Time, maxLogged int) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	last, asked := o.answered[client]
 	o.answered[client] = none
 
-	if none == last || !asked && none == "" || o.answerLogs >= maxLogged {
-		return false
-	}
-
-	o.answerLogs++
-
-	return true
+	return none != last && (asked || none != "") && o.answerLogs.take(now, maxLogged)
 }
 
 // otherPluginFirst reports whether another plugin is told of for the
@@ -188,7 +206,8 @@ func (o *logOnce) changed(told *toldLog, value string, now time.Time) (bool, tim
 // efbAsked notes that the EFB app asks at now, and returns how long it
 // didn't before, 0 at first, and whether to log that it asks again: after
 // quietFor or longer, always once efbQuiet logged that it stopped, else
-// of the first maxLogged of those and of efbQuiet's.
+// of the first maxLogged of those and of efbQuiet's within
+// setupLogWindow.
 func (o *logOnce) efbAsked(
 	now time.Time,
 	quietFor time.Duration,
@@ -210,18 +229,15 @@ func (o *logOnce) efbAsked(
 	switch {
 	case silent:
 		return gap, true
-	case gap < quietFor || o.efbPauses >= maxLogged:
-		return gap, false
+	default:
+		return gap, gap >= quietFor && o.efbPauses.take(now, maxLogged)
 	}
-
-	o.efbPauses++
-
-	return gap, true
 }
 
 // efbQuiet reports whether the EFB app, which asked, hasn't for quietFor
 // or longer at now, for the first time since it asked, of the first
-// maxLogged of those and of efbAsked's, with how long since.
+// maxLogged of those and of efbAsked's within setupLogWindow, with how
+// long since.
 func (o *logOnce) efbQuiet(
 	now time.Time,
 	quietFor time.Duration,
@@ -231,12 +247,11 @@ func (o *logOnce) efbQuiet(
 	defer o.mu.Unlock()
 
 	gap := now.Sub(o.efbAt)
-	if o.efbAt.IsZero() || o.efbSilent || gap < quietFor || o.efbPauses >= maxLogged {
+	if o.efbAt.IsZero() || o.efbSilent || gap < quietFor || !o.efbPauses.take(now, maxLogged) {
 		return 0, false
 	}
 
 	o.efbSilent = true
-	o.efbPauses++
 
 	return gap, true
 }

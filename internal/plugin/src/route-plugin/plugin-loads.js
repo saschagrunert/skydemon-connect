@@ -9,7 +9,12 @@
       const flight = this.flight;
       const run = () =>
         this.loadNow(route, !!unasked, flight).then(() => this.inLoader);
-      this.loads = this.loads.then(run, run);
+      // A fault of loadNow's own handling, e.g. the MFD's message
+      // failing: logged, not left unhandled until the next load.
+      this.loads = this.loads.then(run, run).catch((e) => {
+        console.error("[SkyDemonConnect] load: " + errorText(e));
+        return this.inLoader;
+      });
       return this.loads;
     }
 
@@ -202,7 +207,7 @@
           this.setupFor = null;
           this.setup.forget(route);
         }
-        this.ask(route);
+        this.askOrDefer(route, "", true);
         return null;
       }
       return { fms, plan };

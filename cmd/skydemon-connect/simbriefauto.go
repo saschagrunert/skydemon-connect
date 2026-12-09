@@ -176,23 +176,52 @@ func (s *simbriefImport) lookAt(
 	u simbrief.User,
 	last seenPlan,
 ) {
-	dir, newest, err := s.newestRoute()
-	if err != nil {
-		s.log.Printf("simbrief: plan %s %s not imported yet: SkyDemon's Routes folder: %v",
-			orDash(plan.ID), plan.Name(), err)
-
-		return
-	}
-
-	if why := s.notNew(plan, last, newest); why != "" {
-		s.noteSeen(plan, u)
-		s.log.Printf("simbrief: plan %s %s not imported: %s", orDash(plan.ID), plan.Name(), why)
-
-		return
-	}
-
 	seen := seenOf(plan, u)
 
+	// Its own times first, so that an old plan is noted as seen also
+	// without the Routes folder, not looked at again at each look.
+	why, made := s.notNew(plan, last)
+	if why == "" {
+		dir, newest, err := s.newestRoute()
+
+		s.mu.Lock()
+		logged := s.noRoutes != nil && *s.noRoutes == seen
+		s.noRoutes = nil
+
+		if err != nil {
+			s.noRoutes = &seen
+		}
+		s.mu.Unlock()
+
+		switch {
+		case err != nil && !logged:
+			s.log.Printf("simbrief: plan %s %s not imported yet: SkyDemon's Routes folder: %v",
+				orDash(plan.ID), plan.Name(), err)
+		case err != nil:
+		case made.Before(newest):
+			why = "a route saved since is newer"
+		default:
+			s.importNew(ctx, dir, plan, u, seen)
+		}
+
+		if why == "" {
+			return
+		}
+	}
+
+	s.noteSeen(plan, u)
+	s.log.Printf("simbrief: plan %s %s not imported: %s", orDash(plan.ID), plan.Name(), why)
+}
+
+// importNew imports plan, of u, new, seen as seen, into dir, unless in
+// flight, see lookAt.
+func (s *simbriefImport) importNew(
+	ctx context.Context,
+	dir string,
+	plan *simbrief.Plan,
+	u simbrief.User,
+	seen seenPlan,
+) {
 	why := s.flightState()
 	if why == "" && ctx.Err() != nil {
 		// Ended, e.g. for an import asked for: not seen, so a look after
@@ -247,29 +276,28 @@ func (s *simbriefImport) newestRoute() (string, time.Time, error) {
 }
 
 // notNew is why plan, not last, the plan seen last, isn't imported by
-// itself, "" for none: it doesn't say when SimBrief made it, it isn't
-// newer than last, if any, by SimBrief's times, it was made more than
-// staleAfter ago, or before newest, when the pilot last saved a route in
-// SkyDemon, see simbrief.NewestRoute, by the PC's clock: that route
-// stays the newest, which the avionics get. simbrief.FileName counts as
-// the pilot's route once saved over, e.g. in SkyDemon.
-func (s *simbriefImport) notNew(plan *simbrief.Plan, last seenPlan, newest time.Time) string {
+// itself by its own times, "" for none, and when it was made, see
+// madeAt: it doesn't say when SimBrief made it, it isn't newer than last,
+// if any, by SimBrief's times, or it was made more than staleAfter ago.
+// Nor is one made before the pilot last saved a route in SkyDemon, see
+// simbrief.NewestRoute, by the PC's clock, which lookAt tells: that
+// route stays the newest, which the avionics get. simbrief.FileName
+// counts as the pilot's route once saved over, e.g. in SkyDemon.
+func (s *simbriefImport) notNew(plan *simbrief.Plan, last seenPlan) (string, time.Time) {
 	if plan.Generated.IsZero() {
-		return "SimBrief doesn't say when it made it"
+		return "SimBrief doesn't say when it made it", time.Time{}
 	}
 
 	made := s.madeAt(plan)
 
 	switch {
 	case last.Generated != 0 && plan.Generated.Unix() <= last.Generated:
-		return "it isn't newer than the plan seen last"
+		return "it isn't newer than the plan seen last", made
 	case s.clock().Sub(made) > staleAfter+clockSkew:
-		return "it is more than 12 hours old"
-	case made.Before(newest):
-		return "a route saved since is newer"
+		return "it is more than 12 hours old", made
 	}
 
-	return ""
+	return "", made
 }
 
 // madeAt is when plan was made, for the watch's rules: SimBrief's time,

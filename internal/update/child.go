@@ -52,7 +52,8 @@ func (c *execChild) Done() <-chan struct{} { return c.done }
 
 func (c *execChild) Kill() error { return c.p.Kill() }
 
-// StartChild starts exe with args, in this process's folder, as its own.
+// StartChild starts exe with args as a child of its own, in this
+// process's working folder, not exe's.
 func StartChild(exe string, args []string) (Child, error) {
 	cmd := exec.CommandContext(context.Background(), exe, args...) //nolint:gosec // our own exe
 	if err := cmd.Start(); err != nil {                            //nolint:noinlineerr // short
@@ -131,9 +132,9 @@ func kill(p Child) error {
 // restoreEvery, 9 seconds, as the new copy may hold the files for a
 // moment as it ends: the journal then says Failed, the version not tried
 // again, or else Restoring, for a later start to finish. An update its
-// new version confirmed meanwhile stays: ErrConfirmed. Nothing is put
-// back or removed through a folder that is a link, see guard, nor tried
-// again then.
+// new version confirmed meanwhile stays: ErrConfirmed, not tried again
+// either. Nothing is put back or removed through a folder that is a
+// link, see guard, nor tried again then.
 func restoreGuarded(dir string, j *Journal) error {
 	return restoreRetrying(dir, j, guard(dir, osOps()))
 }
@@ -147,9 +148,9 @@ func restoreRetrying(dir string, j *Journal, fops ops) error {
 			fops.sleep(restoreEvery)
 		}
 
-		// A folder that is a link stays one.
+		// A folder that is a link stays one, a confirmed update so.
 		err = restore(dir, j, fops)
-		if err == nil || errors.Is(err, errLinkedFolder) {
+		if err == nil || errors.Is(err, errLinkedFolder) || errors.Is(err, ErrConfirmed) {
 			break
 		}
 	}

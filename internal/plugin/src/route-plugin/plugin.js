@@ -70,7 +70,8 @@
       // lastId is the route last loaded or asked about, pending the one a
       // dialog asks about. asked counts the dialogs opened, so that only
       // the latest one's answer loads pending. deferred is the route not
-      // asked about yet as the G1000 asks a question of its own, and
+      // asked about yet as the G1000 asks a question of its own, askNext
+      // that route where its load would have asked, see askOrDefer, and
       // dialog and dialogInput the G1000's dialog and the input of our
       // last question in it: see dialogBusy and askAgain.
       this.lastId = null;
@@ -78,6 +79,8 @@
       /** @type {number} */
       this.asked = 0;
       this.deferred = null;
+      /** @type {string | null} */
+      this.askNext = null;
       this.dialog = null;
       this.dialogInput = null;
       // A route saved before the flight, by its savedAt, is often an old
@@ -383,6 +386,7 @@
       this.first = true;
       this.lastId = null;
       this.deferred = null;
+      this.askNext = null;
       this.seen = notFlown();
       this.retried = null;
       this.failedSave = null;

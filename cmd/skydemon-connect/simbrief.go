@@ -161,8 +161,10 @@ type simbriefImport struct {
 	autoAt    time.Time
 	autoCount int64
 	// waiting is the plan that waits for the end of the flight, nil for
-	// none, see lookAt.
-	waiting *seenPlan
+	// none, see lookAt; noRoutes the one last not imported without the
+	// Routes folder, logged once.
+	waiting  *seenPlan
+	noRoutes *seenPlan
 	// connectedAt is when the sim connected, zero while it isn't, see
 	// flightState.
 	connectedAt time.Time

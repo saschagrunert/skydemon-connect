@@ -174,7 +174,7 @@ func installingFor(j *Journal, self string) RecoverOutcome {
 // unfinishedFor recovers j, pending or provisional, in dir, at a start
 // of version self, see Recover. Of self, the old version, the install
 // was cut short, by a crash, or a copy of it still in memory found it:
-// it is tried again later.
+// it is tried again later. Of neither, see forgottenOther.
 func unfinishedFor(dir, self string, j *Journal, fops ops) (*Journal, RecoverOutcome, error) {
 	switch self {
 	case j.From:
@@ -185,19 +185,25 @@ func unfinishedFor(dir, self string, j *Journal, fops ops) (*Journal, RecoverOut
 		return counted(dir, self, j, fops)
 	}
 
-	return forgotten(dir, j, fops)
+	return forgottenOther(dir, j, fops)
 }
 
 // restoringFor recovers j, Restoring, in dir, at a start of version
-// self: of its versions, it puts back the rest. A version of neither was
-// put in by hand since, whose files stay: the journal is forgotten, and
-// only the old, new and discarded files of j's update, which aren't the
-// version's, are removed.
+// self: of its versions, it puts back the rest. Of neither, see
+// forgottenOther.
 func restoringFor(dir, self string, j *Journal, fops ops) (*Journal, RecoverOutcome, error) {
 	if self == j.From || self == j.To {
 		return restored(dir, self, j, fops)
 	}
 
+	return forgottenOther(dir, j, fops)
+}
+
+// forgottenOther forgets j, in dir, of an update of versions neither of
+// which starts: one was put in by hand since, whose files stay. Only the
+// old, new and discarded files of j's update, which aren't the
+// version's, are removed, which nothing would put back or remove later.
+func forgottenOther(dir string, j *Journal, fops ops) (*Journal, RecoverOutcome, error) {
 	for _, f := range slices.Concat(j.Replaced, j.Removed) {
 		_ = fops.remove(zipPath(dir, f) + OldExt)
 	}

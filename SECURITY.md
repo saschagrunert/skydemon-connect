@@ -156,7 +156,9 @@ SkyDemonConnect serves the route last saved in SkyDemon, with the names
 of your user waypoints on it from SkyDemon's `Waypoints` folder, on
 `http://127.0.0.1:49080`, on this PC only. It opens VATSIM's flight plan
 form or SimBrief's dispatch page, the only pages it ever opens, in the
-browser when asked. The plan is in the page's link: opening it sends the
+browser when asked; any MSFS package can ask as the EFB app does, so
+for the EFB app each opens 20 times an hour at most, the tray's clicks
+not counted. The plan is in the page's link: opening it sends the
 plan, e.g. the route, the callsign, the aerodromes and the off-block
 time, to the site opened, VATSIM or SimBrief (Navigraph's); SimBrief's
 also gets the registration of SkyDemon's aircraft and how many

@@ -135,7 +135,7 @@ func TestAheadSavedAt(t *testing.T) {
 			seen.Add(-time.Hour), true,
 		},
 		{"before now", file{path: "s", mod: seen, size: 9}, true, seen, false},
-		{"a little ahead", file{path: "s", mod: now.Add(aheadTolerance), size: 9}, false, now, false},
+		{"a little ahead", file{path: "s", mod: now.Add(aheadTolerance), size: 9}, false, now, true},
 		{
 			"more ahead",
 			file{path: "s", mod: now.Add(aheadTolerance + time.Second), size: 9},

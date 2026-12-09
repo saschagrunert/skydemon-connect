@@ -498,12 +498,21 @@
         return;
       }
       const flight = this.flight;
-      this.loader.loadAgain(route, plan, flight).then((text) => {
-        if (text && this.flight === flight) {
-          this.loadReport = text;
-          this.refreshPage();
-        }
-      });
+      this.loader
+        .loadAgain(route, plan, flight)
+        .then((text) => {
+          if (text && this.flight === flight) {
+            this.loadReport = text;
+            this.refreshPage();
+          }
+        })
+        .catch((e) => {
+          // A fault of the page's: logged, not left unhandled.
+          console.error(
+            "[SkyDemonConnect] fuel and payload loaded again, not shown: " +
+              errorText(e),
+          );
+        });
     }
 
     /**

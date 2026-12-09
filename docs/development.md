@@ -489,7 +489,8 @@ What it publishes, which the app's updates may rely on:
   commit by the highest `v*` tag in its history, as the Makefile's
   `VERSION` tells, e.g. `v0.6.1-3-g1a2b3c4`, also on a tagged commit
   (`v0.7.0-0-g…`). The exe in the zip has that version, which `-version`
-  prints. **Its title** is `Unstable <version>`.
+  prints. **Its title** is the version alone: the pre-release mark and
+  the warning atop its notes say it is unstable.
 - **Its assets** are `SkyDemonConnect-<version>.zip`, the zip `ci`'s
   `bundle` job built, as a release's but for the version;
   `SHA256SUMS`, with the zip's SHA-256 and name on its one line, which is

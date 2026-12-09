@@ -341,4 +341,5 @@ the equipment and the registration of SkyDemon's aircraft, SkyDemon's
 times, the fuel's endurance and the altitude. Plan in SimBrief is for
 SimBrief's plan and Navigraph Charts; a SimBrief airframe set up for the
 aircraft makes SimBrief's own prefile closer. A second tap within 5
-seconds doesn't open the same page again, as for VATSIM's form.
+seconds doesn't open the same page again, and the EFB app opens it 20
+times an hour at most, as for VATSIM's form.

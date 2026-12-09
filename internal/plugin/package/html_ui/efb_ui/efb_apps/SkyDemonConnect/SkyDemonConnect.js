@@ -287,8 +287,10 @@
   const SETUP_URL = "http://127.0.0.1:49080/cockpit-setup";
   const SETUP_PARAM = "on";
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
-  // text, rather than that it was opened a moment ago.
+  // text, and of one opened a moment ago, ErrJustOpened's; any other 429
+  // says why itself, e.g. that it was opened too often in the last hour.
   const BEING_OPENED = "being opened";
+  const JUST_OPENED = "just opened";
   // What the 429 of an aircraft being made says, routeserver's
   // ErrBeingCreated's text, and of one made a moment ago, ErrJustCreated's;
   // any other 429 says why itself, e.g. that one was asked a moment ago.
@@ -482,7 +484,7 @@
       const deg = Math.floor(tenths / 600);
       const min = ((tenths - deg * 600) / 10).toFixed(1);
       return (
-        (v >= 0 ? pos : neg) +
+        (v >= 0 || tenths === 0 ? pos : neg) +
         String(deg).padStart(digits, "0") +
         min.padStart(4, "0")
       );
@@ -7038,22 +7040,24 @@
             "another program or an older SkyDemonConnect answers",
           );
         }
-        if (resp.status === 429) {
-          // Being opened, or just opened, by a tap before or the tray.
-          const being = asked.body.trim() === BEING_OPENED;
+        // Being opened, or just opened, by a tap before or the tray.
+        const said = asked.body.trim();
+        if (resp.status === 429 && said === BEING_OPENED) {
+          say("being opened in the PC's browser");
+          return;
+        }
+        if (resp.status === 429 && said === JUST_OPENED) {
           say(
-            being
-              ? "being opened in the PC's browser"
-              : "opened a moment ago on the PC; if it didn't come up, try" +
-                  " again in a few seconds",
+            "opened a moment ago on the PC; if it didn't come up, try" +
+              " again in a few seconds",
           );
           return;
         }
         if (!resp.ok) {
-          // SkyDemonConnect says why, e.g. "no route saved yet".
-          const why = asked.body.trim();
+          // SkyDemonConnect says why, e.g. "no route saved yet", or that
+          // it was opened too often in the last hour.
           console.error("[SkyDemonConnect] " + name + ": HTTP " + resp.status);
-          throw pilotError(why || "SkyDemonConnect refused it");
+          throw pilotError(said || "SkyDemonConnect refused it");
         }
         say("opened in the PC's browser at " + zuluNow() + "; " + then);
       } catch (e) {
@@ -7428,9 +7432,15 @@
       return this.running;
     }
 
-    /** toggle's request to turn the switch on or off. */
+    /**
+     * toggle's request to turn the switch on or off: "Not changed" only
+     * where the request failed, not for a fault of the page's as it takes
+     * the change, which is logged.
+     */
     async ask(on) {
       this.status.set("");
+      /** @type {SetupResult} */
+      let done;
       try {
         const asked = await fetchProven(
           SETUP_URL + "?" + SETUP_PARAM + "=" + (on ? "1" : "0"),
@@ -7456,8 +7466,6 @@
           );
           throw pilotError(asked.body.trim() || "SkyDemonConnect refused it");
         }
-        /** @type {SetupResult} */
-        let done;
         try {
           done = JSON.parse(asked.body);
         } catch (e) {
@@ -7467,12 +7475,6 @@
         if (!done || typeof done.cockpitSetup !== "boolean") {
           throw pilotError("SkyDemonConnect's answer can't be read");
         }
-        this.on.set(done.cockpitSetup);
-        console.log(
-          "[SkyDemonConnect] cockpit set-up " +
-            (done.cockpitSetup ? "on" : "off"),
-        );
-        this.changed(done.cockpitSetup);
       } catch (e) {
         this.status.set(
           "Not changed (" +
@@ -7482,6 +7484,22 @@
               "no answer in " + FETCH_MS / 1000 + " s",
             ) +
             ")",
+        );
+        return;
+      }
+      console.log(
+        "[SkyDemonConnect] cockpit set-up " +
+          (done.cockpitSetup ? "on" : "off"),
+      );
+      try {
+        this.on.set(done.cockpitSetup);
+        this.changed(done.cockpitSetup);
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] cockpit set-up " +
+            (done.cockpitSetup ? "on" : "off") +
+            ", not shown: " +
+            errorText(e),
         );
       }
     }
@@ -9537,12 +9555,21 @@
         return;
       }
       const flight = this.flight;
-      this.loader.loadAgain(route, plan, flight).then((text) => {
-        if (text && this.flight === flight) {
-          this.loadReport = text;
-          this.refreshPage();
-        }
-      });
+      this.loader
+        .loadAgain(route, plan, flight)
+        .then((text) => {
+          if (text && this.flight === flight) {
+            this.loadReport = text;
+            this.refreshPage();
+          }
+        })
+        .catch((e) => {
+          // A fault of the page's: logged, not left unhandled.
+          console.error(
+            "[SkyDemonConnect] fuel and payload loaded again, not shown: " +
+              errorText(e),
+          );
+        });
     }
 
     /**

@@ -346,9 +346,10 @@ func TestEFBFlightLogged(t *testing.T) {
 
 // That the EFB app hasn't asked for the route for EFBQuietFor is logged
 // once, as Serve looks, and that it asks again after so long, also
-// where no look saw it, up to MaxEFBPauses times, but always after a line
-// that it hasn't; a shorter pause not. After two minutes without, its
-// flight and set-up are logged again, as after a restart of MSFS.
+// where no look saw it, up to MaxEFBPauses times within an hour, but
+// always after a line that it hasn't; a shorter pause not. After two
+// minutes without, its flight and set-up are logged again, as after a
+// restart of MSFS.
 func TestEFBQuietLogged(t *testing.T) {
 	t.Parallel()
 
@@ -410,6 +411,16 @@ func TestEFBQuietLogged(t *testing.T) {
 			strings.LastIndex(log, "hasn't asked") > strings.LastIndex(log, "asks again") {
 			t.Errorf("%d lines that it hasn't asked, %d that it asks again:\n%s",
 				quiet, again, log)
+		}
+
+		// An hour on, logged again.
+		time.Sleep(time.Hour)
+		routeserver.CheckEFB(s, time.Now())
+		ask()
+
+		log = out.String()
+		if n := strings.Count(log, "hasn't asked"); n != quiet+1 {
+			t.Errorf("an hour on: %d lines that it hasn't asked, not %d:\n%s", n, quiet+1, log)
 		}
 	})
 }

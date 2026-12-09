@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -169,7 +170,8 @@ func TestStarted(t *testing.T) {
 
 // A version whose new version didn't run is skipped until a newer one
 // comes; one that couldn't be swapped in is tried again after an hour,
-// then two, then four, and then no more.
+// then two, then four, and then no more, at once where it was tried at a
+// time ahead of the clock now.
 func TestSkip(t *testing.T) {
 	t.Parallel()
 
@@ -199,6 +201,15 @@ func TestSkip(t *testing.T) {
 		{
 			&Journal{To: "v1.1.0", State: Failed, Retry: true, Tries: maxTries, At: last},
 			last.Add(1000 * time.Hour), "v1.1.0",
+		},
+		// Tried as the clock was a month ahead, set right since.
+		{
+			&Journal{To: "v1.1.0", State: Failed, Retry: true, Tries: 1, At: last.Add(720 * time.Hour)},
+			last, "",
+		},
+		{
+			&Journal{To: "v1.1.0", State: Failed, Retry: true, Tries: maxTries, At: last.Add(720 * time.Hour)},
+			last, "v1.1.0",
 		},
 	} {
 		if got, why := tc.journal.Skip(tc.now); got != tc.want || (got != "") != (why != "") {
@@ -472,7 +483,8 @@ func TestExeBack(t *testing.T) {
 }
 
 // A provisional update found by a start of another version doesn't keep
-// updates waiting: of a version neither, it is forgotten; of the old
+// updates waiting: of a version neither, it is forgotten, and the old
+// files kept for it, which nothing would remove later, go; of the old
 // one, still in memory, the old files are put back, and the new version,
 // which ran, is tried again later rather than skipped.
 func TestRecoverProvisionalOthers(t *testing.T) {
@@ -488,6 +500,12 @@ func TestRecoverProvisionalOthers(t *testing.T) {
 	j, did, err := Recover(dir, "v0.9.0", alive)
 	if err != nil || did != Forgotten || j == nil || Unfinished(dir) {
 		t.Errorf("another's: %+v %v %v", j, did, err)
+	}
+
+	for name := range contents(t, dir) {
+		if strings.HasSuffix(name, OldExt) {
+			t.Errorf("another's: %s left", name)
+		}
 	}
 
 	dir = swapped(t)

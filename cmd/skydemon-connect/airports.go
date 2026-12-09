@@ -8,12 +8,21 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 const airportsName = "airports.gz"
+
+const (
+	// cacheRetry is how long after a kept file that couldn't be read,
+	// e.g. as a virus scanner held it, it is read again, cacheTries times
+	// in all: a broken one isn't read at each call for good.
+	cacheRetry = time.Minute
+	cacheTries = 3
+)
 
 // airportStore holds the sim's airports for the forms and Save route for
 // MSFS, and keeps them in a file, so that a plan made at the desk, without
@@ -28,8 +37,14 @@ type airportStore struct {
 
 	mu       sync.Mutex
 	airports []position.Airport
-	// read: the cache was read, or the sim's whole list came first.
-	read bool
+	// read: the cache was read, or the sim's whole list came first, or
+	// it failed cacheTries times; failed counts the failures, and
+	// retryAt is when to read it again after one. reading: known started
+	// a read in the background, which hasn't ended.
+	read    bool
+	failed  int
+	retryAt time.Time
+	reading bool
 }
 
 // newAirportStore returns the store of the airports kept in cache.
@@ -94,27 +109,40 @@ func (s *airportStore) current() []position.Airport {
 // background instead, for the next time.
 func (s *airportStore) known() []position.Airport {
 	s.mu.Lock()
-	a, read := s.airports, s.read || s.cache == ""
+	a, start := s.airports, s.toRead() && !s.reading
+	s.reading = s.reading || start
 	s.mu.Unlock()
 
-	if !read {
-		go s.readCache()
+	if start {
+		go func() {
+			s.readCache()
+
+			s.mu.Lock()
+			s.reading = false
+			s.mu.Unlock()
+		}()
 	}
 
 	return a
 }
 
+// toRead reports, with s.mu held, whether the cache is to be read now.
+func (s *airportStore) toRead() bool {
+	return !s.read && s.cache != "" && !time.Now().Before(s.retryAt)
+}
+
 // readCache reads the airports kept, once, unless the sim's whole list
-// came first, also while the file is read: that one counts.
+// came first, also while the file is read: that one counts. One that
+// can't be read is read again after cacheRetry, see cacheTries.
 func (s *airportStore) readCache() {
 	s.loading.Lock()
 	defer s.loading.Unlock()
 
 	s.mu.Lock()
-	read := s.read || s.cache == ""
+	toRead := s.toRead()
 	s.mu.Unlock()
 
-	if read {
+	if !toRead {
 		return
 	}
 
@@ -122,10 +150,17 @@ func (s *airportStore) readCache() {
 
 	s.mu.Lock()
 	if !s.read {
-		s.read = true
+		switch {
+		case err == nil || errors.Is(err, os.ErrNotExist):
+			s.read = true
 
-		if err == nil && len(a) > len(s.airports) {
-			s.airports = a
+			if err == nil && len(a) > len(s.airports) {
+				s.airports = a
+			}
+		default:
+			s.failed++
+			s.read = s.failed >= cacheTries
+			s.retryAt = time.Now().Add(cacheRetry)
 		}
 	}
 	s.mu.Unlock()

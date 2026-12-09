@@ -43,7 +43,7 @@
       const deg = Math.floor(tenths / 600);
       const min = ((tenths - deg * 600) / 10).toFixed(1);
       return (
-        (v >= 0 ? pos : neg) +
+        (v >= 0 || tenths === 0 ? pos : neg) +
         String(deg).padStart(digits, "0") +
         min.padStart(4, "0")
       );

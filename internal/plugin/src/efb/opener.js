@@ -104,22 +104,24 @@
             "another program or an older SkyDemonConnect answers",
           );
         }
-        if (resp.status === 429) {
-          // Being opened, or just opened, by a tap before or the tray.
-          const being = asked.body.trim() === BEING_OPENED;
+        // Being opened, or just opened, by a tap before or the tray.
+        const said = asked.body.trim();
+        if (resp.status === 429 && said === BEING_OPENED) {
+          say("being opened in the PC's browser");
+          return;
+        }
+        if (resp.status === 429 && said === JUST_OPENED) {
           say(
-            being
-              ? "being opened in the PC's browser"
-              : "opened a moment ago on the PC; if it didn't come up, try" +
-                  " again in a few seconds",
+            "opened a moment ago on the PC; if it didn't come up, try" +
+              " again in a few seconds",
           );
           return;
         }
         if (!resp.ok) {
-          // SkyDemonConnect says why, e.g. "no route saved yet".
-          const why = asked.body.trim();
+          // SkyDemonConnect says why, e.g. "no route saved yet", or that
+          // it was opened too often in the last hour.
           console.error("[SkyDemonConnect] " + name + ": HTTP " + resp.status);
-          throw pilotError(why || "SkyDemonConnect refused it");
+          throw pilotError(said || "SkyDemonConnect refused it");
         }
         say("opened in the PC's browser at " + zuluNow() + "; " + then);
       } catch (e) {

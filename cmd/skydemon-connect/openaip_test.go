@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
@@ -94,7 +95,7 @@ func TestOpenAIPNamer(t *testing.T) {
 	} {
 		l, out := testutil.Logger()
 
-		namer := openAIPNamer(dir, env(tc.env), nil, nil, l)
+		namer, _ := openAIPNamer(dir, env(tc.env), nil, nil, l)
 		if (namer != nil) != tc.on || !strings.Contains(out.String(), tc.want) ||
 			strings.Contains(
 				out.String(),
@@ -129,7 +130,9 @@ func TestNamersPruneOff(t *testing.T) {
 		off        func(dir string, l *log.Logger) bool
 	}{
 		{"openAIP", filepath.Join(openAIPCache, "airports_DE.json.gz"), func(dir string, l *log.Logger) bool {
-			return openAIPNamer(dir, env(""), nil, nil, l) == nil
+			namer, _ := openAIPNamer(dir, env(""), nil, nil, l)
+
+			return namer == nil
 		}},
 		{"GeoNames", filepath.Join(geoNamesCache, "AT.bin.gz"), func(dir string, l *log.Logger) bool {
 			return townNamer("", dir, noGeoNames, l) == nil
@@ -213,7 +216,7 @@ func TestLiveOpenAIP(t *testing.T) {
 
 	var changes atomic.Uint64
 
-	n := newLiveOpenAIP(func() *openaip.Namer {
+	n := newLiveOpenAIP(func() (*openaip.Namer, bool) {
 		made++
 
 		return openAIPNamer(dir, env(""), nil, nil, l)
@@ -247,6 +250,71 @@ func TestLiveOpenAIP(t *testing.T) {
 	if made != 2 {
 		t.Errorf("made %d times", made)
 	}
+}
+
+// A key file that can't be read, e.g. held by a virus scanner, is read
+// again after keyRetry, then after twice the wait before, without a
+// change in the Settings; once read, not again.
+func TestLiveOpenAIPRetry(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, openAIPKeyFile)
+		l := testutil.Log(t)
+		made := 0
+		points := []route.Point{{Lat: 50, Lon: 8, Type: "ReportingPoint"}}
+
+		// A folder in its place: it can't be read.
+		err := os.Mkdir(path, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		n := newLiveOpenAIP(func() (*openaip.Namer, bool) {
+			made++
+
+			return openAIPNamer(dir, env(""), nil, nil, l)
+		}, nil)
+
+		for _, tc := range []struct {
+			after time.Duration
+			made  int
+		}{
+			{keyRetry - time.Second, 1},
+			{time.Second, 2},
+			{keyRetry, 2},
+			{keyRetry, 3},
+		} {
+			time.Sleep(tc.after)
+
+			if n.Kept(points) != nil || made != tc.made {
+				t.Fatalf("after %v more: made %d, want %d", tc.after, made, tc.made)
+			}
+		}
+
+		err = os.Remove(path)
+		if err == nil {
+			err = os.WriteFile(path, []byte(testOpenAIPKey+"\r\n"), 0o600)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(4 * keyRetry)
+
+		if kept := n.Kept(points); len(kept) != 1 || made != 4 {
+			t.Errorf("readable: kept %v, made %d", kept, made)
+		}
+
+		time.Sleep(keyRetryMax)
+		n.Kept(points)
+
+		if made != 4 {
+			t.Errorf("read: made %d times", made)
+		}
+	})
 }
 
 // A key openAIP refuses is told in a warning balloon, by its end only,

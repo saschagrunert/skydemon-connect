@@ -415,7 +415,7 @@ jobs:
           while read -r id; do
             [[ -z "$id" ]] || gh api -X DELETE "repos/$GH_REPO/releases/$id" --silent
           done <<<"$incomplete"
-          flags=(--verify-tag --prerelease --latest=false --title "Unstable $VERSION"
+          flags=(--verify-tag --prerelease --latest=false --title "$VERSION"
             --notes "$notes" --generate-notes)
           [[ -n "$PREVIOUS" ]] && flags+=(--notes-start-tag "$PREVIOUS")
           gh release create "$tag" "${flags[@]}" \

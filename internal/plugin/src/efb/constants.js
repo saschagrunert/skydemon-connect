@@ -19,8 +19,10 @@
   const SETUP_URL = "http://127.0.0.1:49080/cockpit-setup";
   const SETUP_PARAM = "on";
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
-  // text, rather than that it was opened a moment ago.
+  // text, and of one opened a moment ago, ErrJustOpened's; any other 429
+  // says why itself, e.g. that it was opened too often in the last hour.
   const BEING_OPENED = "being opened";
+  const JUST_OPENED = "just opened";
   // What the 429 of an aircraft being made says, routeserver's
   // ErrBeingCreated's text, and of one made a moment ago, ErrJustCreated's;
   // any other 429 says why itself, e.g. that one was asked a moment ago.

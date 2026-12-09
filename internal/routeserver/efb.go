@@ -34,9 +34,10 @@ const (
 	MaxGPSIdent  = 64
 )
 
-// maxEFBPauses is how often the log says at most that the EFB app
-// stopped asking for the route, or asks again without that logged, see
-// efbQuietFor: once that it stopped is, so is that it asks again.
+// maxEFBPauses is how often the log says at most within setupLogWindow
+// that the EFB app stopped asking for the route, or asks again without
+// that logged, see efbQuietFor: once that it stopped is, so is that it
+// asks again.
 const maxEFBPauses = 40
 
 // efbQuietFor is how long the EFB app may not ask for the route before

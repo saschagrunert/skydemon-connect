@@ -86,9 +86,10 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.VATSIMPath + `"`,
 			base + routeserver.SimBriefPath + `"`,
 			header("FILE_HEADER", routeserver.FileHeader),
-			// The 429's text that tells a page being opened from one
-			// opened a moment ago.
+			// The 429's texts that tell a page being opened from one
+			// opened a moment ago, and both from any other 429.
 			header("BEING_OPENED", routeserver.ErrBeingOpened.Error()),
+			header("JUST_OPENED", routeserver.ErrJustOpened.Error()),
 			base + routeserver.AircraftPath + `"`,
 			// The 429's text that tells an aircraft being made from one
 			// made a moment ago.

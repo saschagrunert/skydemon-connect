@@ -119,6 +119,35 @@ func TestAwaitConfirm(t *testing.T) {
 	}
 }
 
+// restoreRetrying doesn't try again an update its new version confirmed
+// meanwhile: it stays, at once.
+func TestRestoreRetryingConfirmed(t *testing.T) {
+	t.Parallel()
+
+	dir, staging, files := installed(t)
+	j := &Journal{From: "v1.0.0", To: "v1.1.0"}
+
+	err := swapUnchecked(dir, staging, files, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, confirmed, err := confirm(dir, "v1.1.0")
+	if err != nil || !confirmed {
+		t.Fatal(err)
+	}
+
+	slept := 0
+	fops := osOps()
+	fops.sleep = func(time.Duration) { slept++ }
+
+	err = restoreRetrying(dir, j, fops)
+	if !errors.Is(err, ErrConfirmed) || slept != 0 ||
+		testutil.ReadFile(t, dir, ExeName) != "new exe" {
+		t.Errorf("%v, slept %d", err, slept)
+	}
+}
+
 // restoreRetrying tries again while a file is held, e.g. by the new
 // version as it ends, and gives up after restoreTries, leaving the
 // journal Restoring for the next start.
