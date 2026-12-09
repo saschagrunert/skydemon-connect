@@ -66,6 +66,8 @@ function app(values, globals, token) {
       "Tracker",
       "cruiseAt",
       "rhumbLine",
+      "magnetic",
+      "position",
       "gallonsOf",
       "fuelIn",
       "fuelText",
@@ -1517,6 +1519,50 @@ test("routeSummaryHtml: the route in one line, its name, ends, level and fuel", 
   assert.equal(
     line(Object.assign({}, route, { levelFt: 0, loads: null })),
     '<span class="sdc-name">Test &lt;A&gt;</span> · AD&lt;1&gt; → AD02',
+  );
+});
+
+test("magnetic and position: a true track as magnetic by the sim's variation, a position's letters", () => {
+  const sdk = {
+    DisplayComponent: class {},
+    Subject,
+    FacilityLoader: class {},
+    FacilityRepository: { getRepository: () => ({}) },
+  };
+  const { magnetic, routeHtml, legsOf } = app(
+    {},
+    { msfssdk: Object.assign({}, sdk, { MagVar: { get: () => -3 } }) },
+  );
+  // 3° west: magnetic is 3° more.
+  assert.deepEqual(plain(magnetic(90, 50, 7)), { deg: 93, mag: true });
+  assert.deepEqual(plain(magnetic(358, 50, 7)), { deg: 1, mag: true });
+  const route = {
+    id: "r",
+    name: "Test",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1, levelFt: 3000 },
+    ],
+  };
+  const html = routeHtml({ route, legs: legsOf(route, [null, null]) }, null);
+  assert.ok(html.includes("Trk °M"), html);
+  // Its leg's track, 090° true, as 093, without an "M" under °M.
+  assert.ok(html.includes("<td>093<div"), html);
+
+  // Without the sim's variation, true.
+  const plainApp = app();
+  assert.deepEqual(plain(plainApp.magnetic(90, 50, 7)), {
+    deg: 90,
+    mag: false,
+  });
+  // A position that rounds to 0 takes N and E, as Go's does.
+  assert.equal(
+    plainApp.position({ lat: -0.00001, lon: -0.00001 }),
+    "N0000.0 E00000.0",
+  );
+  assert.equal(
+    plainApp.position({ lat: -51.38, lon: -11.9417 }),
+    "S5122.8 W01156.5",
   );
 });
 
@@ -3422,6 +3468,13 @@ test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does",
   assert.equal(
     s.fileStatus.get(),
     "SimBrief: being opened in the PC's browser",
+  );
+  // Any other 429 says why itself, e.g. opened too often in an hour.
+  answer = response(429, "opened too often in the last hour: try again later");
+  await s.planInSimBrief();
+  assert.equal(
+    s.fileStatus.get(),
+    "SimBrief: not opened (opened too often in the last hour: try again later)",
   );
   answer = response(500, "no browser opened");
   await s.planInSimBrief();
@@ -10312,6 +10365,30 @@ test("Sender: what goes to SkyDemonConnect of the set-up is whole lines within S
   assert.equal(lines[0], "Cockpit set: HDG 090");
   assert.equal(lines[lines.length - 1], s.loadReport);
   assert.ok(lines.slice(1, -1).every((l) => /^\d+ x{58}$/.test(l)));
+});
+
+test("Sender: a fault of the page's as a load again is shown is logged, not left unhandled", async () => {
+  const box = { route: NAV_ROUTE };
+  const { s, logged } = cockpitSender(box);
+  await poll(s);
+  // Its refresh once the load again is done, the first after its report.
+  const refresh = s.refreshPage.bind(s);
+  let thrown = false;
+  s.refreshPage = () => {
+    if (!thrown && /loaded again/.test(s.loadReport)) {
+      thrown = true;
+      throw new Error("a page's fault");
+    }
+    refresh();
+  };
+  box.route = FULL_ROUTE;
+  await poll(s);
+  assert.ok(
+    logged.error.includes(
+      "[SkyDemonConnect] fuel and payload loaded again, not shown: a page's fault",
+    ),
+    logged.error.join("\n"),
+  );
 });
 
 test("Sender: no load again while the set-up is about to load the route itself", () => {

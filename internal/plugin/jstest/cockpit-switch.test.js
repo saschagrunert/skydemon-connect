@@ -197,3 +197,38 @@ test("cockpit set-up's switch: installed, it takes only the answer of the copy t
   await s.toggleSetup();
   assert.equal(s.setupSwitch.on.get(), false);
 });
+
+test("cockpit set-up's switch: a fault of the page's as it takes a change isn't said as not changed", async () => {
+  const net = {};
+  const quiet = quietConsole();
+  const scope = load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quiet.console,
+      SimVar: simVar({}),
+      fetch: (...a) => net.fetch(...a),
+      msfssdk: {
+        DisplayComponent: class {},
+        Subject,
+        FacilityLoader: class {},
+        FacilityRepository: { getRepository: () => ({}) },
+      },
+      EFB_API: { use: () => {} },
+    },
+    ["Sender"],
+  );
+  const s = new scope.Sender({}, null);
+  s.setupSwitch.changed = () => {
+    throw new Error("a page's fault");
+  };
+  net.fetch = () => Promise.resolve(response(200, OFF));
+  await s.toggleSetup();
+  assert.equal(s.setupSwitch.status.get(), "");
+  assert.equal(s.setupSwitch.on.get(), false);
+  assert.ok(
+    quiet.logged.error.includes(
+      "[SkyDemonConnect] cockpit set-up off, not shown: a page's fault",
+    ),
+    quiet.logged.error.join("\n"),
+  );
+});

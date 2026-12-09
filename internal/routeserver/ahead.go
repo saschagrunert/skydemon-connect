@@ -53,8 +53,10 @@ const aheadTolerance = 2 * time.Minute
 // One seen ahead before with the same size and time counts as saved when
 // it was first seen, or, not known when, as the zero time while it is
 // still ahead. One newly ahead counts as saved now, at a start's first
-// look only if within aheadTolerance, else as the zero time. Those
-// ahead it notes in seen, the files ahead of this look.
+// look only if within aheadTolerance, else as the zero time; once seen,
+// a later look takes that, not its own now, which would keep it the
+// newest over a route saved since. Those ahead it notes in seen, the
+// files ahead of this look.
 func (a *ahead) savedAt(f file, now time.Time, seen map[string]seenAhead) time.Time {
 	was, ok := a.files[f.path]
 	ok = ok && was.mod.Equal(f.mod) && was.size == f.size
@@ -67,6 +69,8 @@ func (a *ahead) savedAt(f file, now time.Time, seen map[string]seenAhead) time.T
 
 		return was.seen
 	case !f.mod.After(now.Add(aheadTolerance)):
+		seen[f.path] = seenAhead{mod: f.mod, seen: now, size: f.size}
+
 		return now
 	}
 

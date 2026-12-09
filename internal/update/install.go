@@ -169,12 +169,17 @@ func (in *Installer) watchFailed(s *Staged, j *Journal, err error, restart bool,
 		return
 	}
 
-	err = errors.Join(err, restoreGuarded(in.Dir, j))
+	restoreErr := restoreGuarded(in.Dir, j)
+	err = errors.Join(err, restoreErr)
 
-	if j.State == Restoring {
+	switch {
+	case errors.Is(restoreErr, ErrConfirmed):
+		// Confirmed after all, as the watch gave up: nothing put back.
+		h.Again().Printf("update: %s stays, as %v", s.Version, restoreErr)
+	case j.State == Restoring:
 		h.Again().Printf("update: %s not all back yet, as %s %v; the next start puts back the "+
 			"rest", in.Self, s.Version, err)
-	} else {
+	default:
 		h.Again().Printf("update: %s back, as %s %v", in.Self, s.Version, err)
 	}
 

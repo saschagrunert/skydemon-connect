@@ -28,6 +28,11 @@ const (
 	// request for it: Windows may never return from opening the browser,
 	// and the form would never open again.
 	OpeningFor = 2 * time.Minute
+	// formsPerHour is how often each form opens for the EFB in an hour at
+	// most: any MSFS package can send its POST, see FileHeader, and each
+	// opens a browser tab, SimBrief's also the watch's quicker looks, see
+	// Config.SimBriefOpened. The tray's, the pilot's own, aren't counted.
+	formsPerHour = 20
 )
 
 // form is a page filled in with the newest route, opened in the PC's
@@ -91,12 +96,14 @@ func (f form) of(route *loaded, airports []position.Airport, now time.Time) (str
 
 // openState is when a form, for the EFB or the tray, last opened, key
 // filled in how, see key, and opening whether it is being opened now,
-// since when.
+// since when; efb is when it opened for the EFB in the last hour, see
+// formsPerHour.
 type openState struct {
 	at      time.Time
 	key     string
 	opening bool
 	since   time.Time
+	efb     []time.Time
 }
 
 // Why a form didn't open.
@@ -107,7 +114,10 @@ var (
 	// another request is opening it.
 	ErrJustOpened  = errors.New("just opened")
 	ErrBeingOpened = errors.New("being opened")
-	ErrNotOpened   = errors.New("no browser opened")
+	// ErrTooManyForms: it opened formsPerHour times for the EFB in the
+	// last hour.
+	ErrTooManyForms = errors.New("opened too often in the last hour: try again later")
+	ErrNotOpened    = errors.New("no browser opened")
 	// ErrStopping: the app is stopping, see Serve.
 	ErrStopping = errors.New("SkyDemonConnect is stopping")
 )
@@ -170,14 +180,16 @@ func (s *Server) openForm(f form, client string) error {
 	airports := s.airportsNow()
 	key := f.key(route, airports)
 
-	since, err := s.forms.start(f, key)
+	efb := client == clientEFB
+
+	since, err := s.forms.start(f, key, efb)
 	if err != nil {
 		return err
 	}
 
 	done := false
 
-	defer func() { s.forms.done(f, since, done, key) }()
+	defer func() { s.forms.done(f, since, done, key, efb) }()
 
 	u, err := f.of(route, airports, time.Now())
 	if err != nil {
@@ -370,7 +382,8 @@ func (s *Server) fileForm(w http.ResponseWriter, r *http.Request, f form) {
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
-	case errors.Is(err, ErrJustOpened), errors.Is(err, ErrBeingOpened):
+	case errors.Is(err, ErrJustOpened), errors.Is(err, ErrBeingOpened),
+		errors.Is(err, ErrTooManyForms):
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 	case errors.Is(err, ErrNoRoute):
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -394,21 +407,30 @@ type formLimiter struct {
 	opened map[form]openState
 }
 
-// start notes that f, filled in as key says, is being opened, and
-// returns since when: ErrBeingOpened while another request opens f, for
-// up to OpeningFor, ErrJustOpened within openEvery of one that opened it
-// filled in the same.
-func (l *formLimiter) start(f form, key string) (time.Time, error) {
+// start notes that f, filled in as key says, is being opened, for the
+// EFB if efb, and returns since when: ErrBeingOpened while another
+// request opens f, for up to OpeningFor, ErrJustOpened within openEvery
+// of one that opened it filled in the same, ErrTooManyForms for the EFB
+// once it opened formsPerHour times for it in the last hour.
+func (l *formLimiter) start(f form, key string, efb bool) (time.Time, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	state := l.opened[f]
+
+	for len(state.efb) > 0 && time.Since(state.efb[0]) >= time.Hour {
+		state.efb = state.efb[1:]
+	}
+
+	l.opened[f] = state
 
 	switch {
 	case state.opening && time.Since(state.since) < OpeningFor:
 		return time.Time{}, ErrBeingOpened
 	case key == state.key && !state.at.IsZero() && time.Since(state.at) < openEvery:
 		return time.Time{}, ErrJustOpened
+	case efb && len(state.efb) >= formsPerHour:
+		return time.Time{}, ErrTooManyForms
 	}
 
 	state.opening, state.since = true, time.Now()
@@ -418,9 +440,9 @@ func (l *formLimiter) start(f form, key string) (time.Time, error) {
 }
 
 // done ends start's of since, and starts openEvery for f filled in as key
-// says if it opened. One taken over after OpeningFor leaves the state to
-// the request that took it over.
-func (l *formLimiter) done(f form, since time.Time, done bool, key string) {
+// says if it opened, counted for the EFB if efb. One taken over after
+// OpeningFor leaves the state to the request that took it over.
+func (l *formLimiter) done(f form, since time.Time, done bool, key string, efb bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -433,6 +455,10 @@ func (l *formLimiter) done(f form, since time.Time, done bool, key string) {
 
 	if done {
 		state.at, state.key = time.Now(), key
+
+		if efb {
+			state.efb = append(state.efb, state.at)
+		}
 	}
 
 	l.opened[f] = state

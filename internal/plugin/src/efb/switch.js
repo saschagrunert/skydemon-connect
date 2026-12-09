@@ -46,9 +46,15 @@
       return this.running;
     }
 
-    /** toggle's request to turn the switch on or off. */
+    /**
+     * toggle's request to turn the switch on or off: "Not changed" only
+     * where the request failed, not for a fault of the page's as it takes
+     * the change, which is logged.
+     */
     async ask(on) {
       this.status.set("");
+      /** @type {SetupResult} */
+      let done;
       try {
         const asked = await fetchProven(
           SETUP_URL + "?" + SETUP_PARAM + "=" + (on ? "1" : "0"),
@@ -74,8 +80,6 @@
           );
           throw pilotError(asked.body.trim() || "SkyDemonConnect refused it");
         }
-        /** @type {SetupResult} */
-        let done;
         try {
           done = JSON.parse(asked.body);
         } catch (e) {
@@ -85,12 +89,6 @@
         if (!done || typeof done.cockpitSetup !== "boolean") {
           throw pilotError("SkyDemonConnect's answer can't be read");
         }
-        this.on.set(done.cockpitSetup);
-        console.log(
-          "[SkyDemonConnect] cockpit set-up " +
-            (done.cockpitSetup ? "on" : "off"),
-        );
-        this.changed(done.cockpitSetup);
       } catch (e) {
         this.status.set(
           "Not changed (" +
@@ -100,6 +98,22 @@
               "no answer in " + FETCH_MS / 1000 + " s",
             ) +
             ")",
+        );
+        return;
+      }
+      console.log(
+        "[SkyDemonConnect] cockpit set-up " +
+          (done.cockpitSetup ? "on" : "off"),
+      );
+      try {
+        this.on.set(done.cockpitSetup);
+        this.changed(done.cockpitSetup);
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] cockpit set-up " +
+            (done.cockpitSetup ? "on" : "off") +
+            ", not shown: " +
+            errorText(e),
         );
       }
     }

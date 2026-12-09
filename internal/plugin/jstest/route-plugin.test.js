@@ -2178,7 +2178,14 @@ async function flewFirstRoute() {
   await g.p.pollOnce();
   await g.p.loads;
   assert.deepEqual(g.inserted, ["USD    VRP01"]);
-  return Object.assign(g, { net, dialog, departure, arrival, procedures });
+  return Object.assign(g, {
+    net,
+    dialog,
+    views,
+    departure,
+    arrival,
+    procedures,
+  });
 }
 
 // An approach to EDBB, as the pilot loads it, after the enroute legs.
@@ -2441,6 +2448,109 @@ test("at the next route's start, a plan changed otherwise, or not the route it f
     );
     assert.deepEqual(g.fms.legs, before, name);
   }
+});
+
+test("at the next route's start, a plan changed otherwise isn't asked about over the G1000's own question, asked once it is closed", async () => {
+  const g = await flewFirstRoute();
+  g.fms.setDestination({ icao: "AED    EDCC " });
+  // The G1000 asks a question of its own as the route comes.
+  let active = "MessageDialog";
+  const theirs = { inputString: "Activate the flight plan?" };
+  g.dialog.input = theirs;
+  g.views.activeViewKey = { get: () => active };
+  g.views.activeView = {
+    get: () => ({ inputData: { get: () => g.dialog.input } }),
+  };
+  const before = g.dialog.accepts.length;
+  g.sim["PLANE LONGITUDE"] = 8;
+  g.net.fetch = () => Promise.resolve(answer(NEXT_ROUTE));
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.equal(g.dialog.input, theirs);
+  assert.equal(g.dialog.accepts.length, before);
+  const count = (text) =>
+    g.scope.logged.log.filter((l) => l.includes(text)).length;
+  assert.equal(count("not asked yet, the G1000 asks a question"), 1);
+  // Still open: waits, neither loaded again nor decided again.
+  const loads = count("loaded by itself");
+  for (let i = 0; i < 3; i++) {
+    await g.p.pollOnce();
+    await g.p.loads;
+  }
+  assert.equal(g.dialog.input, theirs);
+  assert.equal(count("loaded by itself"), loads);
+  assert.equal(count("not asked yet, the G1000 asks a question"), 1);
+
+  // Closed, the aircraft gone from the start meanwhile: asked, as the
+  // load would have, not dropped as saved before the flight.
+  g.sim["SIM ON GROUND"] = 0;
+  active = "MapPage";
+  await g.p.pollOnce();
+  await g.p.loads;
+  assert.equal(g.dialog.accepts.length, before + 1);
+  assert.match(
+    g.dialog.input.inputString,
+    /^Load the SkyDemon route EDBB-EDCC\?/,
+  );
+  assert.equal(count("saved before the flight"), 0);
+  assert.equal(count("asked about, the G1000's question closed"), 1);
+  // Away from its start, LOAD doesn't set up the cockpit.
+  assert.equal(g.p.setupFor, null);
+  assert.equal(g.p.askNext, null);
+});
+
+test("route plugin: a route its load would have asked about is decided again once another came, or in a new flight", async () => {
+  for (const [name, change] of [
+    [
+      "a newer route",
+      async (g) => {
+        g.net.fetch = () =>
+          Promise.resolve(answer({ ...NEXT_ROUTE, id: "newer" }));
+        await g.p.pollOnce();
+        await g.p.loads;
+      },
+    ],
+    ["a new flight", async (g) => g.p.newFlight()],
+  ]) {
+    const g = await flewFirstRoute();
+    g.fms.setDestination({ icao: "AED    EDCC " });
+    g.dialog.input = { inputString: "Activate the flight plan?" };
+    g.views.activeViewKey = { get: () => "MessageDialog" };
+    g.views.activeView = {
+      get: () => ({ inputData: { get: () => g.dialog.input } }),
+    };
+    g.sim["PLANE LONGITUDE"] = 8;
+    g.net.fetch = () => Promise.resolve(answer(NEXT_ROUTE));
+    await g.p.pollOnce();
+    await g.p.loads;
+    assert.equal(g.p.askNext, NEXT_ROUTE.id, name);
+    await change(g);
+    // Not the route before's, also where the newer one waits likewise.
+    assert.notEqual(g.p.askNext, NEXT_ROUTE.id, name);
+  }
+});
+
+test("load: a fault of the load's own handling is logged, and the next load still runs", async () => {
+  const { p, scope } = await g1000(AIRBORNE, {});
+  const loadNow = p.loadNow.bind(p);
+  const ran = [];
+  p.loadNow = (route, ...a) => {
+    ran.push(route.id);
+    return route.id === "bad"
+      ? Promise.reject(new Error("the MFD's message failed"))
+      : loadNow(route, ...a);
+  };
+  p.load({ ...LOAD_ROUTE, id: "bad" });
+  await p.loads;
+  assert.ok(
+    scope.logged.error.includes(
+      "[SkyDemonConnect] load: the MFD's message failed",
+    ),
+    scope.logged.error.join("\n"),
+  );
+  p.load(LOAD_ROUTE);
+  await p.loads;
+  assert.deepEqual(ran, ["bad", LOAD_ROUTE.id]);
 });
 
 test("flownBefore: not without the route's signature as loaded", async () => {

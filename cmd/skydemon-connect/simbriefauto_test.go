@@ -869,7 +869,9 @@ func TestSimBriefWatchReplacesEdited(t *testing.T) {
 }
 
 // A plan whose save failed, e.g. without the Routes folder, isn't taken
-// as seen: the next look imports it.
+// as seen: the next look imports it. That the folder is missing is
+// logged once for the plan, not at each look. An old plan is noted as
+// seen without the folder all the same.
 func TestSimBriefWatchRetriesSave(t *testing.T) {
 	t.Parallel()
 
@@ -897,6 +899,22 @@ func TestSimBriefWatchRetriesSave(t *testing.T) {
 				"Routes folder: ") {
 			t.Fatalf("seen %+v\n%s", seen, env.out)
 		}
+
+		after(autoEvery)
+
+		if n := strings.Count(env.out.String(), "not imported yet"); n != 1 {
+			t.Errorf("logged %d times\n%s", n, env.out)
+		}
+
+		fake.set(planMade("2", time.Now().Add(-13*time.Hour)), nil)
+		after(autoEvery)
+
+		if seen, _ := env.s.lastSeen(); seen.ID != "2" || !strings.Contains(env.out.String(),
+			"plan 2 EDDK–EDLN not imported: it isn't newer than the plan seen last") {
+			t.Fatalf("old plan: seen %+v\n%s", seen, env.out)
+		}
+
+		fake.set(planMade("1", time.Now()), nil)
 
 		err := os.Rename(gone, env.routes)
 		if err != nil {

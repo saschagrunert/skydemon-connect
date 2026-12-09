@@ -1485,6 +1485,48 @@ func TestSaveOptions(t *testing.T) {
 	}
 }
 
+// Settings that can't be read now, e.g. held by a virus scanner, don't
+// stop Start with MSFS where there are no options to save: the options
+// count as saved, and none is saved; with options, they fail as before.
+func TestSaveOptionsSettingsUnreadable(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		args    []string
+		entries []string
+		saved   bool
+		fails   bool
+	}{
+		{nil, []string{"-auto"}, true, false},
+		{nil, []string{"-auto -udp=192.168.1.9"}, true, true},
+		{nil, []string{"-auto -nope"}, true, true},
+		{[]string{"-name", "My Sim"}, []string{"-auto"}, false, true},
+	} {
+		s := newTestSettings(t, tc.args...)
+
+		// A folder in its place: it can't be read.
+		path := filepath.Join(s.dir, settingsfile.Name)
+
+		err := os.RemoveAll(path)
+		if err == nil {
+			err = os.Mkdir(path, 0o700)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if saved := s.optionsSaved(); saved != tc.saved {
+			t.Errorf("%q: saved %v", tc.args, saved)
+		}
+
+		got, err := s.saveOptions(tc.entries)
+		if (err != nil) != tc.fails || got.Saved != nil {
+			t.Errorf("%q %q: %+v, %v", tc.args, tc.entries, got, err)
+		}
+	}
+}
+
 // The options of an entry that can't be read are dropped, named and
 // logged, and the others saved, so that the entry, which MSFS can't start
 // the app with, can be replaced, and then removed.

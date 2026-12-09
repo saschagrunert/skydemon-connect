@@ -410,9 +410,9 @@ func (s *liveSettings) save(settings ...settingsfile.Setting) error {
 
 // optionsSaved reports whether the settings hold the options this copy
 // was started with, as Start with MSFS saves them; without a folder for
-// them, they count as saved, as nothing can be.
+// them, or without any, they count as saved, the settings not read.
 func (s *liveSettings) optionsSaved() bool {
-	if s.dir == "" {
+	if s.dir == "" || len(s.started.passOn) == 0 {
 		return true
 	}
 
@@ -442,23 +442,22 @@ func (s *liveSettings) optionsSaved() bool {
 // can still be replaced, and then removed. It returns the options saved,
 // left out and dropped, e.g. "udp=192.168.1.23". Without a folder for
 // the settings it fails where there are options to save, so that none is
-// lost from MSFS's list of programs; without any it saves none.
+// lost from MSFS's list of programs; without any it saves none, nor
+// reads the settings, so that settings that can't be read now don't stop
+// Start with MSFS for nothing.
 func (s *liveSettings) saveOptions(entries []string) (savedOptions, error) {
 	var none savedOptions
+
+	if len(s.started.passOn) == 0 && !slices.ContainsFunc(entries, hasOptions) {
+		return none, nil
+	}
 
 	values, _, err := readSettings(s.dir)
 	if err != nil {
 		return none, fmt.Errorf("couldn't read the settings: %w", err)
 	}
 
-	var saves []settingsfile.Setting
-
-	for _, o := range s.started.passOn {
-		st := settingsfile.OfOption(o)
-		if v, ok := values[st.Name]; !ok || !sameValue(st.Name, v, st.Value) {
-			saves = append(saves, st)
-		}
-	}
+	saves := s.startedSaves(values)
 
 	var out savedOptions
 
@@ -484,10 +483,34 @@ func (s *liveSettings) saveOptions(entries []string) (savedOptions, error) {
 	return out, nil
 }
 
+// startedSaves are the options this copy was started with that values,
+// the settings, don't have with the same value.
+func (s *liveSettings) startedSaves(values map[string]string) []settingsfile.Setting {
+	var saves []settingsfile.Setting
+
+	for _, o := range s.started.passOn {
+		st := settingsfile.OfOption(o)
+		if v, ok := values[st.Name]; !ok || !sameValue(st.Name, v, st.Value) {
+			saves = append(saves, st)
+		}
+	}
+
+	return saves
+}
+
 // optionsMoved notes that Start with MSFS, after saveOptions, replaced
 // MSFS's entry with -auto alone, moved, so that the options it gave are
 // the settings' from MSFS's next start on; or removed it, not moved.
 func (s *liveSettings) optionsMoved(moved bool) { s.moved.Store(moved) }
+
+// hasOptions reports whether an exe.xml entry's command line has options
+// the settings would hold, also ones that can't be read, see
+// entryOptions.
+func hasOptions(line string) bool {
+	opts, dropped, _ := entryOptions(line)
+
+	return len(opts) > 0 || len(dropped) > 0
+}
 
 // entrySaves is saves with the options of the exe.xml entry's command
 // line added, and those left out: the ones values, the settings, or

@@ -152,7 +152,7 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
 		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
 		namer: func(l *log.Logger) route.Namer {
-			return newLiveOpenAIP(func() *openaip.Namer {
+			return newLiveOpenAIP(func() (*openaip.Namer, bool) {
 				return openAIPNamer(appDir(), os.Getenv, airportsOf(links.server.airports),
 					links.notices, l)
 			}, links.keyChanges)

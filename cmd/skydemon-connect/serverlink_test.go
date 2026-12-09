@@ -258,6 +258,72 @@ func TestVATSIMAirportsKept(t *testing.T) {
 	}
 }
 
+// A kept file that can't be read, e.g. held by a virus scanner, is read
+// again after cacheRetry, not at each call, and cacheTries times at most.
+func TestAirportsKeptRetry(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		cache := filepath.Join(t.TempDir(), airportsName)
+		whole := make([]position.Airport, position.WholeWorld)
+
+		for i := range whole {
+			whole[i] = position.Airport{Ident: "EDDP", Lat: 51.4239, Lon: 12.2364}
+		}
+
+		err := os.WriteFile(cache, []byte("not gzip"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var out testutil.Buffer
+
+		v := keepingLink(cache, log.New(&out, "", 0))
+		failed := func() int { return strings.Count(out.String(), "airports for the forms:") }
+
+		if a := v.airports.current(); a != nil || failed() != 1 {
+			t.Fatalf("broken: %d airports, log:\n%s", len(a), out.String())
+		}
+
+		// Read again only after cacheRetry.
+		v.airports.known()
+		synctest.Wait()
+
+		if a := v.airports.current(); a != nil || failed() != 1 {
+			t.Errorf("at once: %d airports, failed %d", len(a), failed())
+		}
+
+		err = writeAirports(cache, whole)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(cacheRetry)
+
+		if a := v.airports.current(); len(a) != position.WholeWorld {
+			t.Errorf("readable again: %d airports, log:\n%s", len(a), out.String())
+		}
+
+		// One that stays broken: cacheTries reads.
+		err = os.WriteFile(cache, []byte("not gzip"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var again testutil.Buffer
+
+		broken := keepingLink(cache, log.New(&again, "", 0))
+		for range cacheTries + 2 {
+			broken.airports.current()
+			time.Sleep(cacheRetry)
+		}
+
+		if n := strings.Count(again.String(), "airports for the forms:"); n != cacheTries {
+			t.Errorf("read %d times, log:\n%s", n, again.String())
+		}
+	})
+}
+
 // Closing waits for a form being opened from the tray, and opens none
 // after: nothing runs once the app stopped.
 func TestVATSIMFormClose(t *testing.T) {

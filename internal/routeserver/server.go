@@ -767,8 +767,9 @@ func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin strin
 	return got
 }
 
-// maxAnswerChanges is how often a plugin's answer is logged at most as it
-// changes from a route to none or back, see logAnswer.
+// maxAnswerChanges is how often a plugin's answer is logged at most
+// within setupLogWindow as it changes from a route to none or back, see
+// logAnswer.
 const maxAnswerChanges = 40
 
 // logAnswer logs that client gets got, a route or none, as that changes
@@ -781,7 +782,7 @@ func (s *Server) logAnswer(client string, got shown) {
 		none = cmp.Or(got.reason, s.noRouteYet())
 	}
 
-	if !s.once.answerChanged(client, none, maxAnswerChanges) {
+	if !s.once.answerChanged(client, none, time.Now(), maxAnswerChanges) {
 		return
 	}
 

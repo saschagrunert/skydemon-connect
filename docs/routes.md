@@ -135,7 +135,8 @@ in SkyDemon on the PC.
   as it may have come long ago, and as saved on its date once the clock
   got there: save it again in SkyDemon on this PC to make it the newest
   at once. A route at most 2 minutes ahead, as of a clock a little off,
-  counts as saved now.
+  counts as saved when first seen, as SkyDemonConnect starts too, and is
+  kept in that file the same way.
 
 </details>
 

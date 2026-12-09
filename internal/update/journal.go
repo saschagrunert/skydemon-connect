@@ -219,7 +219,9 @@ func Unfinished(dir string) bool {
 // Skip is the version j keeps from installing at now, and why, see
 // Config.Skip: one whose new version didn't run, or that couldn't be
 // swapped in maxTries times, or tried less than its wait ago; "" for
-// none.
+// none. One tried at a time after now, of a clock that was ahead and was
+// set right since, has waited: its wait would count from a time not yet
+// come, a month for a clock a month ahead.
 func (j *Journal) Skip(now time.Time) (string, string) {
 	if j == nil || j.State != Failed {
 		return "", ""
@@ -234,7 +236,7 @@ func (j *Journal) Skip(now time.Time) (string, string) {
 	}
 
 	next := j.At.Add(firstRetry << max(j.Tries-1, 0))
-	if now.Before(next) {
+	if !j.At.After(now) && now.Before(next) {
 		return j.To, "couldn't be swapped in; tried again from " + next.Format(time.RFC3339)
 	}
 

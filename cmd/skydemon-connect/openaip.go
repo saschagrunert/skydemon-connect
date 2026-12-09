@@ -85,16 +85,19 @@ func validKey(key string) bool {
 
 // openAIPNamer names the routes' points from openAIP with the user's key,
 // by their countries, told by the sim's airports, and keeps what it got
-// in dir; nil without a key, so that nothing is asked. It prunes what is
-// kept either way, and logs once which, never the key. A key openAIP
-// refuses is told to notices, once for the namer, nil for none to tell.
+// in dir; nil without a key, so that nothing is asked, and whether to
+// try again: a key file that couldn't be read, e.g. as a virus scanner
+// held it, may be read later. It prunes what is kept either way, and
+// logs which, never the key: each call, so once per retry too. A key
+// openAIP refuses is told to notices, once for the namer, nil for none
+// to tell.
 func openAIPNamer(
 	dir string,
 	getenv func(string) string,
 	airports func() []position.Airport,
 	notices *balloonQueue,
 	l *log.Logger,
-) *openaip.Namer {
+) (*openaip.Namer, bool) {
 	cache := ""
 	if dir != "" {
 		cache = filepath.Join(dir, openAIPCache)
@@ -111,7 +114,7 @@ func openAIPNamer(
 	case err != nil:
 		l.Printf("route: names from openAIP off: %s: %v", from, err)
 
-		return nil
+		return nil, !errors.Is(err, errBadKey)
 	case key == "":
 		where := openAIPKeyEnv
 		if dir != "" {
@@ -120,7 +123,7 @@ func openAIPNamer(
 
 		l.Printf("route: names from openAIP off: no API key in %s", where)
 
-		return nil
+		return nil, false
 	}
 
 	l.Printf("route: names from openAIP on, with the API key from %s; "+
@@ -129,7 +132,7 @@ func openAIPNamer(
 	client := openaip.New(key, userAgent())
 	client.SetRefused(refusedOnce(key, notices))
 
-	return openaip.NewNamer(client, kept, airports, l)
+	return openaip.NewNamer(client, kept, airports, l), false
 }
 
 // refusedOnce tells notices that openAIP refused key, the first time it is
@@ -151,38 +154,49 @@ func openAIPRefused(key string) *tray.Balloon {
 		"points don't get openAIP's names. Check the key in Settings… in the tray menu.")
 }
 
-// keyRecheck is how long after naming a route without an openAIP key
-// liveOpenAIP names it again: a key saved meanwhile names it then.
-const keyRecheck = 10 * time.Second
+const (
+	// keyRecheck is how long after naming a route without an openAIP key
+	// liveOpenAIP names it again: a key saved meanwhile names it then.
+	keyRecheck = 10 * time.Second
+	// keyRetry is how long after a key file that couldn't be read
+	// liveOpenAIP reads it again, doubled after each failure up to
+	// keyRetryMax.
+	keyRetry    = time.Minute
+	keyRetryMax = time.Hour
+)
 
 // liveOpenAIP names the routes' points from openAIP with the key saved
 // now: one saved, changed or removed in the Settings, which count
 // changes, applies from the next naming on, without a restart, as the
 // SimBrief user does. Without a key it names nothing, and the route
-// again after keyRecheck.
+// again after keyRecheck; a key file that couldn't be read is read again
+// after keyRetry, see openAIPNamer.
 type liveOpenAIP struct {
 	// makeNamer makes the namer of the key saved, nil without one, see
 	// openAIPNamer.
-	makeNamer func() *openaip.Namer
+	makeNamer func() (*openaip.Namer, bool)
 	changes   *atomic.Uint64
 
 	mu sync.Mutex
 	// namer is makeNamer's of the key as changes was seen, nil without
-	// one.
-	namer *openaip.Namer
-	seen  uint64
+	// one; retryAt, if not zero, when to make it again, as the key file
+	// couldn't be read, retryWait after the failure before.
+	namer     *openaip.Namer
+	seen      uint64
+	retryAt   time.Time
+	retryWait time.Duration
 }
 
 // newLiveOpenAIP is the namer of the key saved now, made by makeNamer,
 // made anew as changes counts up; nil changes never do.
-func newLiveOpenAIP(makeNamer func() *openaip.Namer, changes *atomic.Uint64) *liveOpenAIP {
+func newLiveOpenAIP(makeNamer func() (*openaip.Namer, bool), changes *atomic.Uint64) *liveOpenAIP {
 	if changes == nil {
 		changes = new(atomic.Uint64)
 	}
 
 	n := &liveOpenAIP{makeNamer: makeNamer, changes: changes}
 	n.seen = n.changes.Load()
-	n.namer = makeNamer()
+	n.make(true)
 
 	return n
 }
@@ -226,11 +240,36 @@ func (n *liveOpenAIP) current() *openaip.Namer {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
-	if seen != n.seen {
-		n.seen, n.namer = seen, n.makeNamer()
+	switch {
+	case seen != n.seen:
+		n.seen = seen
+		n.make(true)
+	case !n.retryAt.IsZero() && !time.Now().Before(n.retryAt):
+		n.make(false)
 	}
 
 	return n.namer
+}
+
+// make makes the namer, with n.mu held, or as n is made: where the key
+// file couldn't be read, again after keyRetry, fresh, else after twice
+// the wait before, up to keyRetryMax.
+func (n *liveOpenAIP) make(fresh bool) {
+	namer, retry := n.makeNamer()
+	n.namer = namer
+
+	switch {
+	case !retry:
+		n.retryAt, n.retryWait = time.Time{}, 0
+
+		return
+	case fresh || n.retryWait == 0:
+		n.retryWait = keyRetry
+	default:
+		n.retryWait = min(n.retryWait+n.retryWait, keyRetryMax)
+	}
+
+	n.retryAt = time.Now().Add(n.retryWait)
 }
 
 // airportsOf are the sim's airports s keeps, nil without.

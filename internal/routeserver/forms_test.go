@@ -241,6 +241,50 @@ func TestVATSIMOpens(t *testing.T) {
 	})
 }
 
+// The EFB's POST opens each form formsPerHour times an hour at most, as
+// any MSFS package can send it: 429 then, until the first of them is an
+// hour old; the tray's, the pilot's own, still open.
+func TestFormsPerHour(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		browser := &opener{}
+		s, _ := vatsimServer(t, true, browser)
+
+		for i := range 20 {
+			rec := request(t, s, http.MethodPost, coui, file())
+			if rec.Code != http.StatusNoContent {
+				t.Fatalf("open %d: %d", i+1, rec.Code)
+			}
+
+			time.Sleep(time.Minute)
+		}
+
+		rec := request(t, s, http.MethodPost, coui, file())
+		if rec.Code != http.StatusTooManyRequests || browser.count() != 20 ||
+			!strings.Contains(rec.Body.String(), "too often") {
+			t.Errorf("21st: %d %q, opened %d", rec.Code, rec.Body.String(), browser.count())
+		}
+
+		err := s.OpenVATSIM("the tray")
+		if err != nil || browser.count() != 21 {
+			t.Errorf("the tray's: %v, opened %d", err, browser.count())
+		}
+
+		// SimBrief's is counted on its own.
+		rec = requestTo(t, s, "/simbrief", http.MethodPost, coui, file())
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("SimBrief's: %d", rec.Code)
+		}
+
+		time.Sleep(41 * time.Minute)
+
+		if rec := request(t, s, http.MethodPost, coui, file()); rec.Code != http.StatusNoContent {
+			t.Errorf("an hour after the first: %d", rec.Code)
+		}
+	})
+}
+
 // A program on this PC, which sends no origin, may open the form with the
 // header, as a web page can't: its POSTs always carry one.
 func TestVATSIMWithoutOrigin(t *testing.T) {
