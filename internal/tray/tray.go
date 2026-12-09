@@ -153,9 +153,10 @@ type Options struct {
 	SimBrief func(report func(text string, isErr bool))
 	// Import, called by "Import latest SimBrief plan", saves the pilot's
 	// latest SimBrief plan into SkyDemon's routes in the background, and
-	// hands what to tell, also on success, to report as VATSIM does. Nil
-	// greys the item out.
-	Import func(report func(text string, isErr bool))
+	// hands what to tell to report as VATSIM does, or, once saved, to
+	// saved, with the folder, as MSFSPlan does, unless it tells it in a
+	// balloon of its own. Nil greys the item out.
+	Import func(report func(text string, isErr bool), saved func(text, folder string))
 	// CheckSimBrief, called by "Check SimBrief now", looks for a new
 	// SimBrief plan in the background, or imports the latest while new
 	// plans aren't imported by themselves, and tells what it found in a
@@ -200,6 +201,10 @@ type Options struct {
 	// Started, if set, is called once the tray's window is made, before
 	// the welcome: the app runs.
 	Started func()
+	// Quiet, if set, is asked as the feed fails with problem whether its
+	// balloon is left out, as the caller tells it elsewhere, e.g. while
+	// MSFS runs: the icon and its tooltip show it all the same.
+	Quiet func(problem string) bool
 }
 
 // tray is the tray's state, kept on the tray's thread but for what report
@@ -412,8 +417,8 @@ func (t *tray) refresh() {
 
 	t.opts.Log.Printf("tray: status: %s", st.String())
 
-	if st.Kind == feed.Failed {
-		t.balloon(problemTitle, st.Err, niifError)
+	if st.Kind == feed.Failed && (t.opts.Quiet == nil || !t.opts.Quiet(st.Err)) {
+		t.balloon(ProblemTitle, st.Err, niifError)
 	}
 }
 

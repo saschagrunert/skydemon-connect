@@ -109,8 +109,9 @@ in SkyDemon on the PC.
   through MSFS's `UserCfg.opt`. MSFS loads it at its next start; the log
   (`route: MSFS plugin …`) says what happened; if it installs the
   plugin while MSFS runs, a balloon at the tray icon says to restart
-  MSFS once. Another package of that name, or a link to one, is left
-  alone. How it is updated, and how `-no-route` turns all this off, is in
+  MSFS once, as the EFB app isn't loaded yet. Another package of that
+  name, or a link to one, is left alone. How it is updated, and how
+  `-no-route` turns all this off, is in
   [Plugin updates and turning routes off](#plugin-updates-and-turning-routes-off).
 - The route last saved is the newest file by modification time: deleting
   it hands on the one saved before it, as a new route, 3 seconds after
@@ -321,8 +322,9 @@ why, as its balloon said what to do; a plugin of a version that didn't
 say so yet, as at the first update from one, says to restart MSFS
 instead. If MSFS still runs an older plugin once the new one is
 installed, they say to restart MSFS. If you quit SkyDemonConnect while
-MSFS runs, or the update fails 10 times (the log says so), the update
-waits until SkyDemonConnect next runs and MSFS is closed or closes.
+MSFS runs, or the update fails 10 times (the log and a balloon say so),
+the update waits until SkyDemonConnect next runs and MSFS is closed or
+closes.
 
 <details>
 <summary>A plugin from before the proof of the whole answer</summary>

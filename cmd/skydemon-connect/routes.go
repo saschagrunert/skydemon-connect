@@ -46,10 +46,11 @@ type routeLinks struct {
 	// for none to tell.
 	installed *atomic.Bool
 	// problems are why the routes don't reach the avionics, for the tray
-	// to tell, and notices other balloons for it, e.g. that openAIP
-	// refused the key; nil for none to tell.
+	// to tell, and notices what else is told, see noticeHub, e.g. that
+	// openAIP refused the key; nil for none to tell. The route server
+	// hands the notices to the EFB app.
 	problems *routeProblems
-	notices  *balloonQueue
+	notices  *noticeHub
 	// fixes holds the sim's waypoints, VORs and NDBs, which name the
 	// routes' points, nil for none; msfs reports whether a session with
 	// MSFS itself is up, not the demo's, nil for never.
@@ -137,7 +138,7 @@ type tokenRead struct {
 // runRoutesOff.
 func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
 	if c.noRoute {
-		runRoutesOff(ctx, l)
+		runRoutesOff(ctx, links.notices, l)
 
 		return
 	}
@@ -164,15 +165,15 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 }
 
 // runRoutesOff tells the plugin, while SkyDemon routes are off, that they
-// are, until ctx is done, see runRoutesOffWith.
-func runRoutesOff(ctx context.Context, l *log.Logger) {
+// are, until ctx is done, and the EFB app notices, see runRoutesOffWith.
+func runRoutesOff(ctx context.Context, notices *noticeHub, l *log.Logger) {
 	runRoutesOffWith(ctx, l, routeEnv{
 		installs: exexml.Find(),
 		addr:     routeserver.Addr,
 
 		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
 		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
-	}, nil)
+	}, nil, notices)
 }
 
 // cockpitSetupOf is setup, the cockpit set-up's switch a test gives,
@@ -189,9 +190,15 @@ func cockpitSetupOf(setup routeserver.Setup, l *log.Logger) routeserver.Setup {
 // app get no routes, see routeserver.Config.Off, proven with the plugin's
 // token, until ctx is done: they would say else that SkyDemonConnect
 // doesn't run, with setup's switch of the cockpit set-up, see
-// cockpitSetupOf. The plugin is left as it is, and a port another program
-// uses is only logged.
-func runRoutesOffWith(ctx context.Context, l *log.Logger, env routeEnv, setup routeserver.Setup) {
+// cockpitSetupOf, and the EFB app notices' notices. The plugin is left as
+// it is, and a port another program uses is only logged.
+func runRoutesOffWith(
+	ctx context.Context,
+	l *log.Logger,
+	env routeEnv,
+	setup routeserver.Setup,
+	notices *noticeHub,
+) {
 	read := env.tokenRead
 	if read == nil {
 		read = &tokenRead{wait: 0, copied: ""}
@@ -203,6 +210,7 @@ func runRoutesOffWith(ctx context.Context, l *log.Logger, env routeEnv, setup ro
 	// shows it.
 	srv := routeserver.New(&routeserver.Config{
 		Log: l, Token: token, Off: true, Setup: cockpitSetupOf(setup, l),
+		Notices: efbNotices(notices),
 	})
 
 	l.Printf("route: SkyDemon routes off; the route plugin and the EFB app are told so")
@@ -243,6 +251,10 @@ func runRoutesWith(
 		l.Printf("route: %v; set -routes to SkyDemon's Routes folder", err)
 		links.server.noServer()
 
+		n := warningNotice("", noRoutesFolderText)
+		n.noEFB = true // no route server runs to tell the EFB app
+		links.notices.add(n)
+
 		return
 	}
 
@@ -269,6 +281,11 @@ func runRoutesWith(
 		srv.Stop()
 	}
 }
+
+// noRoutesFolderText is what the tray tells once SkyDemon's Routes folder
+// can't be found, so that no route is served.
+const noRoutesFolderText = "SkyDemon routes aren't served: SkyDemonConnect can't find " +
+	"SkyDemon's Routes folder. Set the Routes folder in Settings… in the tray menu."
 
 // tokenFailedText is what the tray tells once the plugin's token couldn't
 // be read.
@@ -310,6 +327,7 @@ func newRouteServer(
 		AheadFile:     links.aheadFile,
 		Withheld:      simbriefWithheld(appDir()),
 		Named:         simbriefNamed(appDir()),
+		Notices:       efbNotices(links.notices),
 	}
 
 	// A nil pointer would be a namer that isn't nil.
@@ -353,6 +371,23 @@ const pluginBehindLinkText = "Run as administrator, SkyDemonConnect doesn't look
 	"Community folder: others may move a folder above it, past a link. Remove other " +
 	"users' Modify and Full control on the folder the log names (Properties → Security)."
 
+// pluginNotUpdatedText is what the tray tells once the update of the
+// plugin left for MSFS to close failed after its tries, see
+// plugin.Upkeep.OnGaveUp.
+const pluginNotUpdatedText = "SkyDemonConnect's MSFS plugin couldn't be updated after MSFS " +
+	"closed: it is updated the next time SkyDemonConnect starts and MSFS is closed. See " +
+	"Open log in the tray menu."
+
+// efbNotices is the route server's Config.Notices of notices, nil for
+// none.
+func efbNotices(notices *noticeHub) func(seen int64) []route.Notice {
+	if notices == nil {
+		return nil
+	}
+
+	return notices.forEFB
+}
+
 // newUpkeep keeps the plugin current in env's installations, as a copy
 // run as links' owners, with the token installed already, read as env
 // says, see plugin.ReadToken, telling links' problems that it couldn't
@@ -378,6 +413,7 @@ func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
 		Owners:    links.owners,
 		Running:   env.running,
 		OnRefused: func(why error) { links.problems.set(refusalOf(why)) },
+		OnGaveUp:  func() { links.notices.add(warningNotice("", pluginNotUpdatedText)) },
 		Pace:      env.pace,
 		Log:       l,
 	}

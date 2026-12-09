@@ -814,7 +814,7 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState, imported },
+   * setupState, imported, notices },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
@@ -823,7 +823,9 @@
    * CockpitSetup, and setupState what it does meanwhile, e.g. that it
    * waits for the avionics' power, "" for nothing; imported, for the EFB
    * app, the SimBrief plan SkyDemonConnect last imported by itself, see
-   * importedOf, null for none. A route that
+   * importedOf, null for none; notices, for the EFB app, what
+   * SkyDemonConnect tells the pilot, see noticesOf, none for none. A route
+   * that
    * can't be read throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
@@ -846,6 +848,7 @@
         setupDone: textOf(route.cockpitSetupDone),
         setupState: textOf(route.cockpitSetupState),
         imported: importedOf(route.simbriefImported),
+        notices: noticesOf(route.notices),
       };
     }
     let reason = "";
@@ -854,6 +857,8 @@
     let setupState = "";
     /** @type {ServerImported | null} */
     let imported = null;
+    /** @type {ServerNotice[]} */
+    let notices = [];
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -864,11 +869,20 @@
         setupDone = textOf(why.cockpitSetupDone);
         setupState = textOf(why.cockpitSetupState);
         imported = importedOf(why.simbriefImported);
+        notices = noticesOf(why.notices);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
     }
-    return { route: null, reason, setup, setupDone, setupState, imported };
+    return {
+      route: null,
+      reason,
+      setup,
+      setupDone,
+      setupState,
+      imported,
+      notices,
+    };
   }
 
   /** v if a string, else "". */
@@ -890,6 +904,41 @@
     return Number.isInteger(id) && typeof text === "string" && text !== ""
       ? { id: /** @type {number} */ (id), text }
       : null;
+  }
+
+  /**
+   * v, an answer's notices, as [{ id, text, warning }], those that are
+   * one, of a whole id above 0, a text and whether it warns: none if v
+   * isn't a list.
+   * @param {unknown} v
+   * @returns {ServerNotice[]}
+   */
+  function noticesOf(v) {
+    if (!Array.isArray(v)) {
+      return [];
+    }
+    /** @type {ServerNotice[]} */
+    const out = [];
+    for (const n of v) {
+      if (!n || typeof n !== "object") {
+        continue;
+      }
+      const { id, text, warning } =
+        /** @type {{ id?: unknown, text?: unknown, warning?: unknown }} */ (n);
+      if (
+        Number.isInteger(id) &&
+        /** @type {number} */ (id) > 0 &&
+        typeof text === "string" &&
+        text !== ""
+      ) {
+        out.push({
+          id: /** @type {number} */ (id),
+          text,
+          warning: warning === true,
+        });
+      }
+    }
+    return out;
   }
 
   /**

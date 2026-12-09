@@ -239,7 +239,7 @@ they differ from SkyDemon's.
 Its card **Plan**'s **Import latest SimBrief plan** imports your latest
 SimBrief plan as the tray menu's item does, see
 [Importing from SimBrief](simbrief.md#importing-from-simbrief), and shows the route
-saved right away. It says the tray box's text: which plan
+saved right away. It says the tray's text, of its balloon or box: which plan
 it was and how old, its alternate, and first a warning,
 `Check it is the plan you want: …`, for a plan over 12 hours old or one
 that departs elsewhere than where the aircraft stands. A plan
@@ -383,8 +383,8 @@ less, and says what still needs the aircraft's handbook. It needs no
 route, but needs SkyDemon routes on.
 
 1. Tap **Tools**, then **Create SkyDemon aircraft**. The page says which
-   file it made, and lists what came from where. On the PC a balloon says
-   so too: click it to show the file in Explorer.
+   file it made, and lists what came from where; no balloon on the PC
+   follows, as MSFS runs.
 2. Close SkyDemon on the PC, and copy the file into SkyDemon's
    `Aircraft` folder, `SkyDemon\Aircraft` in Documents beside its Routes
    folder, as the page names it where it is in Documents.

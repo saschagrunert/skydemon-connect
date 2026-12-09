@@ -94,8 +94,12 @@ type Updater struct {
 
 	mu     sync.Mutex
 	staged *Staged
-	// notice is what to tell the pilot, "" for nothing.
-	notice string
+	// notice is what to tell the pilot, "" for nothing, and asked whether
+	// it answers Check now; downloaded is the version downloaded by a
+	// check not asked for, "" for none, see Downloaded.
+	notice     string
+	asked      bool
+	downloaded string
 	// stopped is why Run stopped checking, nil while it checks.
 	stopped error
 	// refused is the last release refused for its signature, as logged,
@@ -219,23 +223,42 @@ func (u *Updater) Staged() *Staged {
 	return s
 }
 
-// Notice is what to tell the pilot, once, "" for nothing.
-func (u *Updater) Notice() string {
+// TakeNotice is what to tell the pilot, once, "" for nothing, and
+// whether it answers Check now, see CheckNow: else the updater tells it
+// by itself, e.g. that the folder can't be written to.
+func (u *Updater) TakeNotice() (string, bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
-	n := u.notice
-	u.notice = ""
+	n, asked := u.notice, u.asked
+	u.notice, u.asked = "", false
 
-	return n
+	return n, asked
 }
 
-// tell notes text for Notice, replacing one not taken yet.
-func (u *Updater) tell(text string) {
+// Downloaded is the version a check not asked for downloaded, once, ""
+// for none: what Check now finds is told by TakeNotice instead.
+func (u *Updater) Downloaded() string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
-	u.notice = text
+	v := u.downloaded
+	u.downloaded = ""
+
+	return v
+}
+
+// tell notes text for TakeNotice, replacing one not taken yet, as told
+// by itself.
+func (u *Updater) tell(text string) { u.tellAs(text, false) }
+
+// tellAs notes text for TakeNotice, as an answer to Check now with asked,
+// replacing one not taken yet.
+func (u *Updater) tellAs(text string, asked bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	u.notice, u.asked = text, asked
 }
 
 // check checks for an update once, as Run does, telling what it found
@@ -248,7 +271,7 @@ func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Du
 		u.drop()
 
 		if asked {
-			u.tell("Updates are off.")
+			u.tellAs("Updates are off.", true)
 		}
 
 		return Every, false
@@ -289,7 +312,7 @@ func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Du
 	u.cfg.Log.Printf("update: %s: %v", channel, err)
 
 	if asked {
-		u.tell("Couldn't check for updates: " + sentence(err))
+		u.tellAs("Couldn't check for updates: "+sentence(err), true)
 	}
 
 	// The first of a run, e.g. as the network isn't up yet at logon:
@@ -323,8 +346,8 @@ func (u *Updater) refuse(channel Channel, err error, asked bool) {
 
 	u.cfg.Log.Printf("update: %s: not installed: %v; it may not be SkyDemonConnect's",
 		channel, err)
-	u.tell("SkyDemonConnect doesn't install the update, as its signature is wrong: " +
-		sentence(err) + " It stays at " + u.current.String() + ".")
+	u.tellAs("SkyDemonConnect doesn't install the update, as its signature is wrong: "+
+		sentence(err)+" It stays at "+u.current.String()+".", asked)
 }
 
 // backoff is how long to wait after failures checks that failed, the
@@ -362,7 +385,7 @@ func (u *Updater) update(ctx context.Context, channel Channel, asked bool) error
 		u.cfg.Log.Printf("update: %s: no build of main", channel)
 
 		if asked {
-			u.tell("There is no build of main to update to yet.")
+			u.tellAs("There is no build of main to update to yet.", true)
 		}
 
 		return nil
@@ -384,8 +407,16 @@ func (u *Updater) update(ctx context.Context, channel Channel, asked bool) error
 		return err
 	}
 
+	u.mu.Lock()
+	u.downloaded = ""
+
+	if !asked {
+		u.downloaded = c.Version.String()
+	}
+	u.mu.Unlock()
+
 	if asked {
-		u.tell(readyText(c.Version))
+		u.tellAs(readyText(c.Version), true)
 	}
 
 	return nil
@@ -422,7 +453,7 @@ func (u *Updater) wanted(c *Candidate, channel Channel, asked bool) bool {
 	}
 
 	if asked {
-		u.tell(text)
+		u.tellAs(text, true)
 	}
 
 	return false

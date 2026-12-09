@@ -14,7 +14,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 const (
@@ -90,12 +89,13 @@ func validKey(key string) bool {
 // held it, may be read later. It prunes what is kept either way, and
 // logs which, never the key: each call, so once per retry too. A key
 // openAIP refuses is told to notices, once for the namer, nil for none
-// to tell.
+// to tell, as is one that isn't a key, see errBadKey, once for each
+// call: only a change of the key calls it again for one.
 func openAIPNamer(
 	dir string,
 	getenv func(string) string,
 	airports func() []position.Airport,
-	notices *balloonQueue,
+	notices *noticeHub,
 	l *log.Logger,
 ) (*openaip.Namer, bool) {
 	cache := ""
@@ -111,10 +111,15 @@ func openAIPNamer(
 	key, from, err := openAIPKey(dir, getenv)
 
 	switch {
+	case errors.Is(err, errBadKey):
+		l.Printf("route: names from openAIP off: %s: %v", from, err)
+		notices.add(openAIPBadKey(from))
+
+		return nil, false
 	case err != nil:
 		l.Printf("route: names from openAIP off: %s: %v", from, err)
 
-		return nil, !errors.Is(err, errBadKey)
+		return nil, true
 	case key == "":
 		where := openAIPKeyEnv
 		if dir != "" {
@@ -139,7 +144,7 @@ func openAIPNamer(
 // called only: a namer's client is refused at most once an hour, and its
 // balloon would say nothing new. A namer made anew, as the key is saved
 // again, tells it again.
-func refusedOnce(key string, notices *balloonQueue) func() {
+func refusedOnce(key string, notices *noticeHub) func() {
 	var once sync.Once
 
 	return func() {
@@ -147,11 +152,24 @@ func refusedOnce(key string, notices *balloonQueue) func() {
 	}
 }
 
-// openAIPRefused is the balloon that tells that openAIP refused key:
+// openAIPRefused is the notice that tells that openAIP refused key:
 // otherwise only the log would, and the points would keep their names.
-func openAIPRefused(key string) *tray.Balloon {
-	return warningBalloon("openAIP refused the API key, " + maskKey(key) + ": the routes' " +
-		"points don't get openAIP's names. Check the key in Settings… in the tray menu.")
+func openAIPRefused(key string) *notice {
+	return warningNotice("openaip", "openAIP refused the API key, "+maskKey(key)+": the "+
+		"routes' points don't get openAIP's names. Check the key in Settings… in the tray menu.")
+}
+
+// openAIPBadKey is the notice that tells that from, the key file or
+// openAIPKeyEnv, holds no API key, see errBadKey, with where to fix it:
+// the variable goes before the key of the Settings.
+func openAIPBadKey(from string) *notice {
+	fix := "Check the key in Settings… in the tray menu."
+	if from == openAIPKeyEnv {
+		fix = "Fix or remove the variable, which goes before the key in Settings…."
+	}
+
+	return warningNotice("openaip", "The openAIP key in "+from+" isn't an API key: the "+
+		"routes' points don't get openAIP's names. "+fix)
 }
 
 const (

@@ -286,7 +286,7 @@ func TestUpkeepRetries(t *testing.T) {
 
 // An update that keeps failing is given up after Tries and the quick
 // retries, until the next start: the plugin MSFS runs is still told that
-// it waits.
+// it waits, and OnGaveUp once.
 func TestUpkeepGivesUp(t *testing.T) {
 	t.Parallel()
 
@@ -295,6 +295,10 @@ func TestUpkeepGivesUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l, out := testutil.Logger()
 		u.Log = l
+
+		var gaveUp atomic.Int32
+
+		u.OnGaveUp = func() { gaveUp.Add(1) }
 
 		if st, _ := u.Start(); !st.Later {
 			t.Fatalf("update not left for later:\n%s", out.String())
@@ -314,8 +318,9 @@ func TestUpkeepGivesUp(t *testing.T) {
 		want := "route: MSFS plugin not updated after 10 tries; it is updated the next time " +
 			"SkyDemonConnect starts and MSFS is closed or closes"
 		if !changed(t, target) || !u.Updating() || !strings.Contains(out.String(), want) ||
-			strings.Count(out.String(), "MSFS plugin: install") != 1+u.Pace.Tries+u.Pace.Quick {
-			t.Errorf("log:\n%s", out.String())
+			strings.Count(out.String(), "MSFS plugin: install") != 1+u.Pace.Tries+u.Pace.Quick ||
+			gaveUp.Load() != 1 {
+			t.Errorf("gave up %d times, log:\n%s", gaveUp.Load(), out.String())
 		}
 	})
 }

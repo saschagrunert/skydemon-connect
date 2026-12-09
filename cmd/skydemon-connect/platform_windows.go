@@ -351,7 +351,7 @@ func systemTray(exe string) *trayEnv {
 		elevated: win.SelfElevated, givesWay: givesWay,
 		recover: recoverAtStart, start: update.StartChild, release: releaseInstance,
 		retake: retakeInstance, sim: simconnect.Run, routes: runRoutes, tray: tray.Run,
-		sessionEnd: onSessionEnd,
+		sessionEnd: onSessionEnd, noticesDir: appDir(),
 	}
 }
 

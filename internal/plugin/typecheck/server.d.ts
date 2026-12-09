@@ -29,6 +29,7 @@ interface ServerRoute {
   cockpitSetupDone?: string;
   cockpitSetupState?: string;
   simbriefImported?: ServerImported;
+  notices?: ServerNotice[];
 }
 
 // route.Imported: the SimBrief plan SkyDemonConnect last imported by
@@ -36,6 +37,14 @@ interface ServerRoute {
 interface ServerImported {
   id: number;
   text: string;
+}
+
+// route.Notice: what SkyDemonConnect tells the pilot while MSFS runs, in
+// place of its tray's balloons.
+interface ServerNotice {
+  id: number;
+  text: string;
+  warning: boolean;
 }
 
 // route.Point: a point of the route.

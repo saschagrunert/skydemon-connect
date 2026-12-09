@@ -72,6 +72,9 @@ type trayEnv struct {
 	sessionEnd func(end, closed func()) error
 	// updates, unless nil, sees the updates before they run.
 	updates func(*appUpdate)
+	// noticesDir keeps the notices not told as the app quits for the next
+	// start, see noticeHub.keepIn: appDir, "" for none, as in tests.
+	noticesDir string
 }
 
 // gaveWay reports whether the copy of exe ends at once for an update's
@@ -132,6 +135,7 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	updates.tell(crashNote)
 	updates.tell(note)
 	env.turnOff(updates)
+	env.startNotices(r.notices, updates)
 
 	if env.updates != nil {
 		env.updates(updates)
@@ -151,6 +155,9 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	}
 
 	r.stop() // before logfile.ByeLine: the log then ends with the shutdown
+
+	// Once the route server stopped: the EFB app tells nothing more.
+	r.notices.keep()
 
 	// The update's own lines end the log instead, and close it.
 	updates.finish(tlog.file.Close, tlog.again)
@@ -179,6 +186,15 @@ func (env *trayEnv) endedCleanly(exe string, l *log.Logger) {
 	if env.exposed == "" {
 		endedCleanly(exe, l)
 	}
+}
+
+// startNotices has notices ask updates for theirs, and keep those not
+// told in env.noticesDir, holding again those kept there before, see
+// noticeHub.keepIn.
+func (env *trayEnv) startNotices(notices *noticeHub, updates *appUpdate) {
+	notices.addSource(updates.next)
+	notices.dir = env.noticesDir
+	notices.restoreFrom(notices.dir)
 }
 
 // turnOff turns updates off where others may change the exe's folder,
@@ -308,7 +324,9 @@ func (env *trayEnv) watchSessionEnd(r *running, updates *appUpdate, l *log.Logge
 // the tray's window or the session's own, see trayEnv.sessionEnd, each
 // of which may end the process once it returned: it logs that once,
 // before logfile.ByeLine, which may not come; installs no update; and
-// returns once the work stopped, also when called again.
+// returns once the work stopped, also when called again, and the notices
+// not told were kept, as a quit keeps them, see noticeHub.keepIn: a file
+// written at once, well within Windows' time.
 func sessionEnder(r *running, updates *appUpdate, l *log.Logger) func() {
 	return func() {
 		if updates.ended.CompareAndSwap(false, true) {
@@ -316,6 +334,7 @@ func sessionEnder(r *running, updates *appUpdate, l *log.Logger) func() {
 		}
 
 		r.endSession()
+		r.notices.keep()
 	}
 }
 
@@ -369,12 +388,12 @@ func trayOptions(
 
 		PluginInstalled: r.pluginInstalled,
 		CheckUpdates:    updates.checkUpdates,
-		Greeting:        updates.balloon,
-		// In their order: warnings before a file saved, which the pilot
-		// asked for, before what the updates and the routes tell.
-		Balloons: []func() *tray.Balloon{
-			r.warning, r.notices, r.saved, updates.balloon, r.routesProblem,
-		},
+		// The notices, see noticeHub, the updates' among them, see
+		// runTrayWith: while MSFS runs, the EFB app tells them, the feed's
+		// problem too, instead of balloons.
+		Greeting:  r.notices.greeting,
+		Balloons:  []func() *tray.Balloon{r.notices.next},
+		Quiet:     r.notices.quietProblem(r.feed.Status),
 		UpdateDue: updates.due,
 		Started:   updates.started,
 	}

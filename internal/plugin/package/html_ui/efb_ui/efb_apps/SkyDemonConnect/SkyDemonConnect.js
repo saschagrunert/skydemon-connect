@@ -332,6 +332,8 @@
   const LOOKUP_RETRY_MS = 30000;
   const LOOKUP_RETRY_MAX_MS = 300000;
   const NOTIFY_MS = 8000;
+  // The title of SkyDemonConnect's warnings, see PcNotices.
+  const NOTICE_TITLE = "SkyDemonConnect";
   // How long after loading the fuel and payload they are read back.
   const VERIFY_MS = 1000;
   // A send the avionics don't take in this fails, so that the sends
@@ -607,7 +609,7 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState, imported },
+   * setupState, imported, notices },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
@@ -616,7 +618,9 @@
    * CockpitSetup, and setupState what it does meanwhile, e.g. that it
    * waits for the avionics' power, "" for nothing; imported, for the EFB
    * app, the SimBrief plan SkyDemonConnect last imported by itself, see
-   * importedOf, null for none. A route that
+   * importedOf, null for none; notices, for the EFB app, what
+   * SkyDemonConnect tells the pilot, see noticesOf, none for none. A route
+   * that
    * can't be read throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
@@ -639,6 +643,7 @@
         setupDone: textOf(route.cockpitSetupDone),
         setupState: textOf(route.cockpitSetupState),
         imported: importedOf(route.simbriefImported),
+        notices: noticesOf(route.notices),
       };
     }
     let reason = "";
@@ -647,6 +652,8 @@
     let setupState = "";
     /** @type {ServerImported | null} */
     let imported = null;
+    /** @type {ServerNotice[]} */
+    let notices = [];
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -657,11 +664,20 @@
         setupDone = textOf(why.cockpitSetupDone);
         setupState = textOf(why.cockpitSetupState);
         imported = importedOf(why.simbriefImported);
+        notices = noticesOf(why.notices);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
     }
-    return { route: null, reason, setup, setupDone, setupState, imported };
+    return {
+      route: null,
+      reason,
+      setup,
+      setupDone,
+      setupState,
+      imported,
+      notices,
+    };
   }
 
   /** v if a string, else "". */
@@ -683,6 +699,41 @@
     return Number.isInteger(id) && typeof text === "string" && text !== ""
       ? { id: /** @type {number} */ (id), text }
       : null;
+  }
+
+  /**
+   * v, an answer's notices, as [{ id, text, warning }], those that are
+   * one, of a whole id above 0, a text and whether it warns: none if v
+   * isn't a list.
+   * @param {unknown} v
+   * @returns {ServerNotice[]}
+   */
+  function noticesOf(v) {
+    if (!Array.isArray(v)) {
+      return [];
+    }
+    /** @type {ServerNotice[]} */
+    const out = [];
+    for (const n of v) {
+      if (!n || typeof n !== "object") {
+        continue;
+      }
+      const { id, text, warning } =
+        /** @type {{ id?: unknown, text?: unknown, warning?: unknown }} */ (n);
+      if (
+        Number.isInteger(id) &&
+        /** @type {number} */ (id) > 0 &&
+        typeof text === "string" &&
+        text !== ""
+      ) {
+        out.push({
+          id: /** @type {number} */ (id),
+          text,
+          warning: warning === true,
+        });
+      }
+    }
+    return out;
   }
 
   /**
@@ -7720,6 +7771,72 @@
     }
   }
 
+  // ---- SkyDemonConnect's notices -----------------------------------------
+
+  /**
+   * Shows what SkyDemonConnect tells the pilot while MSFS runs, in place
+   * of its tray's balloons, as its answers for the route carry it, see
+   * noticesOf: each new one once, as a notification, news for a while, a
+   * warning until dismissed, under NOTICE_TITLE. SkyDemonConnect is told
+   * the highest ID up to which all were shown, see query, and drops those:
+   * so each is shown once, also should the app load anew. One that can't
+   * be shown, e.g. without the EFB's notifications, isn't tried again,
+   * nor told as shown, nor any after it: the tray tells them once MSFS
+   * closes.
+   */
+  class PcNotices {
+    /** @param {(text: string, style: string, title?: string) => unknown} notify */
+    constructor(notify) {
+      this.notify = notify;
+      // seen is the highest ID up to which all were shown, 0 for none;
+      // tried those shown or that couldn't be, and shown those shown,
+      // above seen.
+      this.seen = 0;
+      /** @type {Set<number>} */
+      this.tried = new Set();
+      /** @type {Set<number>} */
+      this.shown = new Set();
+    }
+
+    /**
+     * Shows the notices of an answer not tried yet, the oldest first, and
+     * returns whether it showed one.
+     * @param {ServerNotice[]} notices
+     */
+    takeIn(notices) {
+      let showed = false;
+      let all = true;
+      const fresh = notices
+        .filter((n) => n.id > this.seen)
+        .sort((a, b) => a.id - b.id);
+      for (const n of fresh) {
+        if (!this.tried.has(n.id)) {
+          this.tried.add(n.id);
+          const ok = n.warning
+            ? this.notify(n.text, "warning", NOTICE_TITLE)
+            : this.notify(n.text, "info");
+          if (ok) {
+            this.shown.add(n.id);
+            showed = true;
+          }
+        }
+        all = all && this.shown.has(n.id);
+        if (all) {
+          this.seen = n.id;
+        }
+      }
+      return showed;
+    }
+
+    /**
+     * What a poll tells SkyDemonConnect of the notices shown, see
+     * routeUrl: seen, "" before one was shown.
+     */
+    query() {
+      return this.seen > 0 ? "&seen=" + queryValue(String(this.seen)) : "";
+    }
+  }
+
   // ---- The cockpit set-up's switch ---------------------------------------
 
   /**
@@ -8117,6 +8234,11 @@
       // it went in importStatus; the route saved is asked for at once.
       this.importer = new SimBriefImporter(() => this.pollNow());
       this.importStatus = this.importer.status;
+      // notices shows what SkyDemonConnect tells the pilot while MSFS
+      // runs, as notifications.
+      this.notices = new PcNotices((text, style, title) =>
+        this.notify(text, style, title),
+      );
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -8549,7 +8671,7 @@
      * see flights, and, in a flight, the pilot log's last change of the
      * leg flown, see Tracker.note, and the GPS's waypoints, see
      * Tracker.gps, which SkyDemonConnect logs as they change, see
-     * routeserver.logEFB.
+     * routeserver.logEFB; and the notices shown, see PcNotices.query.
      */
     routeUrl() {
       // Whole lines, up to SETUP_DONE_MAX characters, what loading again
@@ -8574,7 +8696,8 @@
         ROUTE_URL +
         (report ? "&setup=" + queryValue(report) : "") +
         (this.flights > 0 ? "&flight=" + this.flights : "") +
-        this.trackerQuery()
+        this.trackerQuery() +
+        this.notices.query()
       );
     }
 
@@ -8819,6 +8942,11 @@
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
+      }
+      // Told back at once, by a poll right after this one: shown only to
+      // be told again, e.g. as the flight is left, it would show twice.
+      if (this.notices.takeIn(answer.notices)) {
+        this.pollNow();
       }
       const route = answer.route;
       const avionics = avionicsLoading(resp.headers.get(G1000_HEADER));

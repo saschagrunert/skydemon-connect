@@ -420,12 +420,12 @@ func (w *Writer) foreignFile(path string, named bool) {
 	}
 
 	w.foreignWaypoints = true
-	w.warnings = append(w.warnings, fmt.Sprintf(foreignWaypointsText, path))
+	w.warnings = append(w.warnings, warning{text: fmt.Sprintf(foreignWaypointsText, path)})
 	w.log.Printf("route: GTN user waypoints: %s isn't SkyDemonConnect's, left alone: "+
 		"the GTN names the route's points as its own, e.g. USR000", path)
 }
 
-// foreignWaypointsText is what Warning tells of a file of user waypoints
+// foreignWaypointsText is what NextWarning tells of a file of user waypoints
 // not SkyDemonConnect's, of the path: also one of another Windows user's
 // copy.
 const foreignWaypointsText = "%s isn't one SkyDemonConnect wrote for you, e.g. your own " +

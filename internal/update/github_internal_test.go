@@ -255,6 +255,23 @@ func TestGitHubURL(t *testing.T) {
 	}
 }
 
+// A release's page is of its tag: a build of main's of its pre-release.
+func TestReleasePage(t *testing.T) {
+	t.Parallel()
+
+	const base = "https://github.com/saschagrunert/skydemon-connect/releases/tag/"
+
+	for _, tc := range []struct{ v, channel, want string }{
+		{"v1.2.3", "releases", base + "v1.2.3"},
+		{"v1.2.3-4-gabcdef0", "unstable", base + "unstable-v1.2.3-4-gabcdef0"},
+		{"v1.2.3", "", base + "v1.2.3"},
+	} {
+		if got := ReleasePage(tc.v, tc.channel); got != tc.want {
+			t.Errorf("%s of %q: %q, want %q", tc.v, tc.channel, got, tc.want)
+		}
+	}
+}
+
 // testClient is a client of srv, whose URLs it follows.
 func testClient(srv *httptest.Server, now time.Time) *Client {
 	return newClient(srv.URL+"/repos/x/releases", "SkyDemonConnect/v1.0.0",

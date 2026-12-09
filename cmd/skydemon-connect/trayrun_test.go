@@ -56,7 +56,8 @@ func TestTrayOptions(t *testing.T) {
 		opts.Version != version || opts.MSFSStarts == nil ||
 		opts.LogPath != "x.log" || opts.Settings == nil || opts.Destinations == nil ||
 		opts.PluginInstalled == nil || opts.VATSIM != nil ||
-		opts.CheckUpdates == nil || opts.Greeting == nil || len(opts.Balloons) != 5 ||
+		opts.CheckUpdates == nil || opts.Greeting == nil || len(opts.Balloons) != 1 ||
+		opts.Quiet == nil ||
 		opts.UpdateDue == nil || opts.Started == nil {
 		t.Errorf("options %+v", opts)
 	}
@@ -172,6 +173,49 @@ func TestRunTrayWith(t *testing.T) {
 	err := os.Rename(filepath.Join(dir, logfile.Name), filepath.Join(dir, logfile.Previous))
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+// What the tray didn't tell by the time the app quits, e.g. as MSFS
+// closed, is kept for the next start, which tells it.
+func TestRunTrayKeepsNotices(t *testing.T) {
+	t.Parallel()
+
+	dir, kept := t.TempDir(), t.TempDir()
+	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	writeFiles(t, dir, map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"})
+
+	conn := testutil.ListenUDP(t)
+	c := flags(t, "-udp", conn.LocalAddr().String())
+	env := testTray(t, dir, func(*tray.Options) error { return nil })
+	env.noticesDir = kept
+
+	if code := runTrayWith(c, exe, env); code != 0 {
+		t.Fatalf("first: code %d", code)
+	}
+
+	if !strings.Contains(testutil.ReadFile(t, dir, logfile.Name),
+		"notices: not told, kept for the next start: ") {
+		t.Errorf("first: not kept:\n%s", testutil.ReadFile(t, dir, logfile.Name))
+	}
+
+	var told string
+
+	env.tray = func(o *tray.Options) error {
+		if b := o.Greeting(); b != nil {
+			told = b.Text
+		}
+
+		return nil
+	}
+
+	if code := runTrayWith(c, exe, env); code != 0 || !strings.Contains(told, logfile.Crash) {
+		t.Errorf("next: code %d, told %q", code, told)
+	}
+
+	_, err := os.Stat(filepath.Join(kept, noticesKeptFile))
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("left: %v", err)
 	}
 }
 
@@ -396,28 +440,36 @@ func TestRunTrayStartAgainFails(t *testing.T) {
 // As Windows ends the session, the log notes it at once, before the
 // window procedure returns, after which Windows may end the process
 // before logfile.ByeLine: the next start doesn't take that for a crash.
+// The notices not told are kept then, as at a quit.
 func TestRunTraySessionEnd(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir, kept := t.TempDir(), t.TempDir()
 	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	writeFiles(t, dir, map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"})
+
 	conn := testutil.ListenUDP(t)
 	c := flags(t, "-udp", conn.LocalAddr().String())
 
-	var noted bool
+	var noted, keptThen bool
 
-	code := runTrayWith(c, exe, testTray(t, dir, func(o *tray.Options) error {
+	env := testTray(t, dir, func(o *tray.Options) error {
 		o.SessionEnd()
 
 		logged := testutil.ReadFile(t, dir, logfile.Name)
 		noted = strings.Contains(logged, " "+logfile.SessionEndLine+"\n")
 
+		_, err := os.Stat(filepath.Join(kept, noticesKeptFile))
+		keptThen = err == nil
+
 		return nil
-	}))
+	})
+	env.noticesDir = kept
+	code := runTrayWith(c, exe, env)
 
 	logged := testutil.ReadFile(t, dir, logfile.Name)
-	if code != 0 || !noted || logfile.Crashed([]byte(logged)) {
-		t.Errorf("code %d, noted %v\n%s", code, noted, logged)
+	if code != 0 || !noted || !keptThen || logfile.Crashed([]byte(logged)) {
+		t.Errorf("code %d, noted %v, kept %v\n%s", code, noted, keptThen, logged)
 	}
 }
 

@@ -105,6 +105,11 @@
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
       }
+      // Told back at once, by a poll right after this one: shown only to
+      // be told again, e.g. as the flight is left, it would show twice.
+      if (this.notices.takeIn(answer.notices)) {
+        this.pollNow();
+      }
       const route = answer.route;
       const avionics = avionicsLoading(resp.headers.get(G1000_HEADER));
       const settling = !avionics && Date.now() < this.settleUntil;

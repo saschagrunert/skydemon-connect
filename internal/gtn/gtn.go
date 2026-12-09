@@ -200,17 +200,19 @@ type Writer struct {
 	closed bool
 	// trusted, unless nil, reports whether a file is the user's,
 	// Administrators' or SYSTEM's, see SetOwnerCheck; warnings are what to
-	// tell, until Warning took them, warned that a plan the Writer
+	// tell, until NextWarning took them, warned that a plan the Writer
 	// couldn't replace was told, until a write works, and
 	// foreignWaypoints that a file of user waypoints not SkyDemonConnect's
 	// was, until it is gone.
 	trusted          func(path string) (bool, error)
-	warnings         []string
+	warnings         []warning
 	warned           bool
 	foreignWaypoints bool
 	// refusedTold is set once a write a copy run as administrator
-	// refused was told, see RefusedText, until a write works.
-	refusedTold bool
+	// refused was told, see RefusedText, until a write works; failingTold
+	// once a retry of a write failed too, see FailingText, until a write
+	// works; retrying is set while a retry writes, see again.
+	refusedTold, failingTold, retrying bool
 
 	// ready is Ready's text as the last write left it, read without mu.
 	ready atomic.Pointer[string]
@@ -228,7 +230,7 @@ func NewChecked(dir string, check func(dir string) error, l *log.Logger) *Writer
 	}
 }
 
-// SetOwnerCheck makes the Writer tell, see Warning, of a file it couldn't
+// SetOwnerCheck makes the Writer tell, see NextWarning, of a file it couldn't
 // replace that trusted says another user of the PC made: the GTN may load
 // that user's route. The folder is shared with the PC's other users,
 // who may put a file there before SkyDemonConnect does, which a copy not
@@ -241,24 +243,41 @@ func (w *Writer) SetOwnerCheck(trusted func(path string) (bool, error)) {
 	w.trusted = trusted
 }
 
-// Warning returns, once, what to tell the pilot of the GTN's files, ""
-// for nothing: a plan another user of the PC made, which can't be
+// warning is a warning of NextWarning, failing whether it is
+// FailingText.
+type warning struct {
+	text    string
+	failing bool
+}
+
+// NextWarning returns, once, what to tell the pilot of the GTN's files,
+// "" for nothing: a plan another user of the PC made, which can't be
 // replaced, see SetOwnerCheck, a file of user waypoints not
-// SkyDemonConnect's, which is left alone, or writes a copy run as
-// administrator refuses, see RefusedText. Each is returned on its own,
-// the first first.
-func (w *Writer) Warning() string {
+// SkyDemonConnect's, which is left alone, writes a copy run as
+// administrator refuses, see RefusedText, or a write that keeps failing,
+// see FailingText, which it reports: that is over once Failing no
+// longer says so. Each is returned on its own, the first first.
+func (w *Writer) NextWarning() (string, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	if len(w.warnings) == 0 {
-		return ""
+		return "", false
 	}
 
-	text := w.warnings[0]
+	next := w.warnings[0]
 	w.warnings = w.warnings[1:]
 
-	return text
+	return next.text, next.failing
+}
+
+// Failing reports whether a write keeps failing, as FailingText tells:
+// until a write works.
+func (w *Writer) Failing() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.failingTold
 }
 
 // Ready is what the tray tells of the GTN's files once they hold the
@@ -491,7 +510,7 @@ func (w *Writer) foreign(path string) {
 	}
 
 	w.warned = true
-	w.warnings = append(w.warnings, fmt.Sprintf(foreignText, path))
+	w.warnings = append(w.warnings, warning{text: fmt.Sprintf(foreignText, path)})
 	w.log.Printf("route: GTN flight plan: %s belongs to another user of the PC", path)
 }
 
@@ -499,25 +518,33 @@ func (w *Writer) foreign(path string) {
 // folder isn't safe, see checkDir.
 var errRefused = errors.New("not written as administrator")
 
-// RefusedText is what Warning tells, once until a write works, of writes
+// RefusedText is what NextWarning tells, once until a write works, of writes
 // a copy run as administrator refuses, see checkDir.
 const RefusedText = "Run as administrator, SkyDemonConnect doesn't write the GTN's flight " +
 	"plan, as other users may replace its folder. Start SkyDemonConnect once yourself, or " +
 	"remove other users' Modify and Full control on that folder (Properties → Security)."
 
-// foreignText is what Warning tells of a file another user made, of the
+// foreignText is what NextWarning tells of a file another user made, of the
 // path.
 const foreignText = "The GTN's flight plan %s belongs to another user of the PC, " +
 	"so the GTN may load their route: delete it, as administrator, and " +
 	"SkyDemonConnect writes it anew."
 
+// FailingText is what NextWarning tells, once until a write works, of a
+// write that failed again as it was tried again, of what failed, e.g.
+// "GTN flight plan": but for one another user's file, or a copy run as
+// administrator, keeps from working, which are told as such.
+const FailingText = "Writing the %s keeps failing, so the GTN may not get the route: " +
+	"SkyDemonConnect tries again, less often. See Open log in the tray menu."
+
 // settled ends a failure: the files hold what they are to, written or
 // kept. A retry pending is stopped, and the next failure is logged and
-// tried again after retryAfter; a plan another user made is told again.
+// tried again after retryAfter; a plan another user made is told again,
+// and so is a write that keeps failing.
 func (w *Writer) settled() {
 	w.failed, w.failedWaypoints = "", ""
 	w.retryIn.Reset()
-	w.warned, w.refusedTold = false, false
+	w.warned, w.refusedTold, w.failingTold = false, false, false
 
 	if w.retry != nil {
 		w.retry.Stop()
@@ -596,9 +623,14 @@ func (w *Writer) failedWrite(failed *string, data, what string, err error) {
 		w.retryAt = time.Now().Add(in)
 	}
 
-	if errors.Is(err, errRefused) && !w.refusedTold {
+	switch refused := errors.Is(err, errRefused); {
+	case refused && !w.refusedTold:
 		w.refusedTold = true
-		w.warnings = append(w.warnings, RefusedText)
+		w.warnings = append(w.warnings, warning{text: RefusedText})
+	case !refused && w.retrying && !w.warned && !w.failingTold:
+		w.failingTold = true
+		w.warnings = append(w.warnings,
+			warning{text: fmt.Sprintf(FailingText, what), failing: true})
 	}
 
 	if key := what + "\x00" + data; key != *failed {
@@ -622,7 +654,9 @@ func (w *Writer) again(n uint64) {
 	}
 
 	w.retry = nil
+	w.retrying = true
 	w.write()
+	w.retrying = false
 }
 
 // GFP is r as a Garmin flight plan, written as SkyDemon writes its own:

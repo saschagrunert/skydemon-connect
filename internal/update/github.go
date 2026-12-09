@@ -23,8 +23,10 @@ const (
 	// apiBase is GitHub's API of repo's releases.
 	apiBase = "https://api.github.com/repos/" + repo + "/releases"
 	// downloadBase starts the link of each asset of repo's releases,
-	// followed by the tag and the asset's name.
+	// followed by the tag and the asset's name, and pageBase the link of
+	// a release's page, followed by its tag.
 	downloadBase = "https://github.com/" + repo + "/releases/download/"
+	pageBase     = "https://github.com/" + repo + "/releases/tag/"
 	// unstablePrefix starts the tag of the pre-release of a build of main,
 	// followed by its version, e.g. unstable-v0.6.0-12-g95cce61.
 	unstablePrefix = "unstable-"
@@ -207,6 +209,19 @@ func parseUnstable(b []byte) ([]*Release, error) {
 	}
 
 	return nil, fmt.Errorf("%w: no build of main", ErrNoRelease)
+}
+
+// ReleasePage is the page on GitHub of the release of version v, of the
+// channel named channel, as the journal has them, see Journal: of a
+// build of main, its pre-release's, of unstablePrefix and v, which CI
+// deletes once a newer build is complete; else v's own.
+func ReleasePage(v, channel string) string {
+	tag := v
+	if channel == Unstable.String() {
+		tag = unstablePrefix + v
+	}
+
+	return pageBase + url.PathEscape(tag)
 }
 
 // releaseOf is the release r, of version v, with its zips, SHA256SUMS

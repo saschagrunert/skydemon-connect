@@ -565,3 +565,51 @@ func testLink(l *log.Logger) *serverLink { return keepingLink("", l) }
 func keepingLink(cache string, l *log.Logger) *serverLink {
 	return newServerLink(newAirportStore(cache, l), l)
 }
+
+// The GTN's warning that a write keeps failing goes stale once a write
+// works; its others don't; none is told without the GTN.
+func TestGTNWarning(t *testing.T) {
+	t.Parallel()
+
+	if gtnWarning(nil)() != nil {
+		t.Error("told without the GTN")
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		fpl := filepath.Join(t.TempDir(), "FPL")
+		path := filepath.Join(fpl, gtn.Name+".gfp")
+
+		// A folder in the plan's place: its write fails.
+		err := os.MkdirAll(path, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		w := gtn.NewChecked(fpl, nil, testutil.Log(t))
+		defer w.Close()
+
+		w.SetNamedRoute(&route.Route{
+			Name: "Test", Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}},
+		}, true)
+
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+
+		n := gtnWarning(w)()
+		if n == nil || !n.warning || n.stale == nil || n.stale() {
+			t.Fatalf("failing: %+v", n)
+		}
+
+		err = os.Remove(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+
+		if !n.stale() || gtnWarning(w)() != nil {
+			t.Error("not stale once written")
+		}
+	})
+}

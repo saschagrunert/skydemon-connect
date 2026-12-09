@@ -39,7 +39,8 @@ const (
 	checkingText    = "Checking for updates…"
 	updatesOffOff   = "updates are off"
 	// updatedText is told by the first tray of the new version: the
-	// version and the channel.
+	// version and the channel. A click on its balloon opens the release's
+	// page.
 	updatedText = "Updated to %s (%s)."
 	// failedText is told once the old version is back: the version that
 	// didn't start, its own, and the log that says why.
@@ -58,7 +59,18 @@ const (
 	// journalText tells that the journal can't be read.
 	journalText = "Updates wait: %s next to SkyDemonConnect.exe can't be read. If no " +
 		"update runs, delete it."
+	// downloadedText is told, once for each version, of one a check not
+	// asked for downloaded while MSFS runs, which installs once it is
+	// closed: while it isn't, it installs at once, and updatedText
+	// follows.
+	downloadedText = "SkyDemonConnect %s is downloaded: it installs once MSFS is closed."
 )
+
+// updateNote is what the updates tell of themselves: text, and page, the
+// page a click on it opens, "" for none, e.g. the release's.
+type updateNote struct {
+	text, page string
+}
 
 // appUpdate is the updates of a tray's copy.
 type appUpdate struct {
@@ -88,6 +100,8 @@ type appUpdate struct {
 	swap    func(dir string, s *update.Staged, j *update.Journal) error
 	// keys are a test's, nil for the app's own, see update.Config.
 	keys *update.Keys
+	// open opens a page in the browser: openBrowser, or a test's.
+	open func(url string) error
 	// installing: the tray quit to install the update; ended: Windows
 	// ends the session, when nothing is installed; noOwner: owner failed,
 	// which is logged once.
@@ -99,9 +113,11 @@ type appUpdate struct {
 
 	mu  sync.Mutex
 	ctx context.Context //nolint:containedctx // the checks', until stopChecks
-	// notes are what to tell in balloons, the first first: of the last
-	// run, of the journal, e.g. of the update just installed.
-	notes []string
+	// notes are what to tell, the first first: of the last run, of the
+	// journal, e.g. of the update just installed; downloaded is the
+	// version last told as downloaded, see downloadedText.
+	notes      []updateNote
+	downloaded string
 }
 
 // newAppUpdate is the updates of the copy c, of exe, whose settings are
@@ -128,6 +144,7 @@ func newAppUpdate(
 		retake:    retakeInstance,
 		owner:     selfOwner,
 		swap:      update.SwapStaged,
+		open:      openBrowser,
 	}
 
 	a.unusable = updaterOff(exe, a.self)
@@ -292,33 +309,85 @@ func (a *appUpdate) checkUpdates() tray.Command {
 	}}
 }
 
-// notice is what to tell in a balloon, "" for nothing: the notes kept
-// first, then the updater's.
-func (a *appUpdate) notice() string {
+// next is what the updates tell, nil for nothing, see noticeHub: the
+// notes kept first, then the updater's, a reply where it answers Check
+// for updates now; then, while MSFS runs, of a version a check not asked
+// for downloaded, see downloadedText, for the EFB app only. All but the
+// reply may greet, see notice.greets.
+func (a *appUpdate) next() *notice {
 	a.mu.Lock()
 
-	var n string
+	var note *updateNote
 	if len(a.notes) > 0 {
-		n, a.notes = a.notes[0], a.notes[1:]
+		note = &a.notes[0]
+		a.notes = a.notes[1:]
 	}
 
 	a.mu.Unlock()
 
-	if n == "" && a.u != nil {
-		n = a.u.Notice()
-	}
-
-	return n
-}
-
-// balloon is the balloon of notice, nil for nothing.
-func (a *appUpdate) balloon() *tray.Balloon {
-	n := a.notice()
-	if n == "" {
+	switch {
+	case note != nil:
+		return &notice{
+			title: tray.UpdatesTitle, text: note.text, show: a.opening(note.page),
+			page: note.page, greets: true,
+		}
+	case a.u == nil:
 		return nil
 	}
 
-	return &tray.Balloon{Title: tray.UpdatesTitle, Text: n, Warning: false, Show: nil}
+	if text, asked := a.u.TakeNotice(); text != "" {
+		return &notice{
+			key: "update", title: tray.UpdatesTitle, text: text, reply: asked, greets: true,
+		}
+	}
+
+	return a.downloadedNotice()
+}
+
+// downloadedNotice is the notice of the version a check not asked for
+// downloaded, see downloadedText, once for each, nil for none, or while
+// MSFS isn't running: stale once that version isn't the one to install,
+// e.g. installed, or the channel changed.
+func (a *appUpdate) downloadedNotice() *notice {
+	v := a.u.Downloaded()
+	if v == "" || !a.running() {
+		return nil
+	}
+
+	a.mu.Lock()
+	told := a.downloaded == v
+	a.downloaded = v
+	a.mu.Unlock()
+
+	if told {
+		return nil
+	}
+
+	return &notice{
+		key: "update", title: tray.UpdatesTitle, text: fmt.Sprintf(downloadedText, v),
+		efbOnly: true,
+		stale: func() bool {
+			s := a.u.Staged()
+
+			return s == nil || s.Version.String() != v
+		},
+	}
+}
+
+// opening is what opens page in the browser, nil for "".
+func (a *appUpdate) opening(page string) func() error {
+	if page == "" {
+		return nil
+	}
+
+	return func() error {
+		err := a.open(page)
+		if err != nil {
+			return fmt.Errorf("couldn't open %s in the browser: %w", page, err)
+		}
+
+		return nil
+	}
 }
 
 // due reports whether the update is to be installed now, for the tray,
@@ -426,9 +495,13 @@ func exeDir(exe string) (string, bool) {
 	return filepath.Dir(exe), true
 }
 
-// tell keeps note for a balloon, unless "", after those kept before.
-func (a *appUpdate) tell(note string) {
-	if note == "" {
+// tell keeps note to tell, unless "", after those kept before.
+func (a *appUpdate) tell(note string) { a.tellNote(updateNote{text: note, page: ""}) }
+
+// tellNote keeps note to tell, unless its text is "", after those kept
+// before.
+func (a *appUpdate) tellNote(note updateNote) {
+	if note.text == "" {
 		return
 	}
 
@@ -521,7 +594,7 @@ func (a *appUpdate) started() {
 	}
 
 	j, note := confirmJournal(a.dir, a.self, a.logPath, a.l)
-	a.tell(note)
+	a.tellNote(note)
 
 	if j != nil && j.State == update.Confirmed {
 		ctx := a.context()
@@ -532,17 +605,20 @@ func (a *appUpdate) started() {
 
 // confirmJournal confirms the update to this copy, of version self, in
 // dir, see update.Started, and returns the journal and what to tell,
-// once, "" for nothing, naming the logs next to logPath, this copy's.
-func confirmJournal(dir, self, logPath string, l *log.Logger) (*update.Journal, string) {
+// once, of no text for nothing, naming the logs next to logPath, this
+// copy's: of the update just installed, with the page of its release.
+func confirmJournal(dir, self, logPath string, l *log.Logger) (*update.Journal, updateNote) {
+	var none updateNote
+
 	j, did, err := update.Started(dir, self)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, ""
+		return nil, none
 	case j == nil:
 		logErr(err, l)
 
-		return nil, ""
+		return nil, none
 	}
 
 	logErr(err, l)
@@ -551,17 +627,20 @@ func confirmJournal(dir, self, logPath string, l *log.Logger) (*update.Journal, 
 	case update.Updated:
 		l.Printf("update: %s runs, updated from %s (%s)", self, j.From, j.Channel)
 
-		return j, fmt.Sprintf(updatedText, j.To, channelTitle(j.Channel))
+		return j, updateNote{
+			text: fmt.Sprintf(updatedText, j.To, channelTitle(j.Channel)),
+			page: update.ReleasePage(j.To, j.Channel),
+		}
 	case update.NotRun:
-		return j, fmt.Sprintf(failedText, j.To, j.From, logOf(j, logPath))
+		return j, updateNote{text: fmt.Sprintf(failedText, j.To, j.From, logOf(j, logPath))}
 	case update.NotSwapped:
-		return j, fmt.Sprintf(retryText, j.To, j.From, logOf(j, logPath))
+		return j, updateNote{text: fmt.Sprintf(retryText, j.To, j.From, logOf(j, logPath))}
 	case update.CutShort:
-		return j, fmt.Sprintf(cutText, j.To, j.From)
+		return j, updateNote{text: fmt.Sprintf(cutText, j.To, j.From)}
 	case update.NothingToTell:
 	}
 
-	return j, ""
+	return j, none
 }
 
 // logOf is the name of the log that says why j's update failed: of one

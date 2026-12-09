@@ -186,8 +186,12 @@ func TestCommandVATSIM(t *testing.T) {
 		opts: Options{
 			Log: testutil.Log(t), VATSIM: func(func(string, bool)) { filed++ },
 			SimBrief: func(func(string, bool)) { planned++ }, LogPath: `C:\x.log`,
-			Import: func(report func(string, bool)) {
+			Import: func(report func(string, bool), saved func(string, string)) {
 				imported++
+
+				if saved == nil {
+					t.Error("import without saved")
+				}
 
 				report("saved", false)
 			},
@@ -829,9 +833,9 @@ func TestBalloonWithoutIcon(t *testing.T) {
 
 	noIcon := &tray{opts: Options{Log: testutil.Log(t)}, ui: &fakeUI{}}
 	noIcon.balloon(welcomeTitle, welcomeText, niifInfo)
-	noIcon.balloon(problemTitle, "SimConnect.dll not found", niifError)
+	noIcon.balloon(ProblemTitle, "SimConnect.dll not found", niifError)
 
-	want := balloonText{title: problemTitle, text: "SimConnect.dll not found", flags: niifError}
+	want := balloonText{title: ProblemTitle, text: "SimConnect.dll not found", flags: niifError}
 	if noIcon.pending == nil || *noIcon.pending != want {
 		t.Errorf("pending %+v, want %+v", noIcon.pending, want)
 	}
@@ -847,7 +851,7 @@ func TestStaleProblemBalloon(t *testing.T) {
 		ui:    &fakeUI{},
 		icons: map[feed.Kind]uintptr{},
 		pending: &balloonText{
-			title: problemTitle,
+			title: ProblemTitle,
 			text:  "SimConnect.dll not found",
 			flags: niifError,
 		},
@@ -1159,7 +1163,7 @@ func TestProblemBalloonTakenBack(t *testing.T) {
 	}
 
 	trayIcon.refresh()
-	trayIcon.balloon(problemTitle, "SimConnect.dll not found", niifError)
+	trayIcon.balloon(ProblemTitle, "SimConnect.dll not found", niifError)
 	trayIcon.refresh() // the feed waits: the problem is over
 	trayIcon.refresh()
 
@@ -1169,12 +1173,63 @@ func TestProblemBalloonTakenBack(t *testing.T) {
 
 	infos = nil
 
-	trayIcon.balloon(problemTitle, "SimConnect.dll not found", niifError)
+	trayIcon.balloon(ProblemTitle, "SimConnect.dll not found", niifError)
 	trayIcon.balloon(welcomeTitle, welcomeText, niifInfo)
 	trayIcon.refresh()
 
 	if want := []string{"SimConnect.dll not found", welcomeText}; !slices.Equal(infos, want) {
 		t.Errorf("replaced: balloons %q, want %q", infos, want)
+	}
+}
+
+// Problems of the feed, see TestQuietProblem.
+var (
+	errNoDLL = errors.New("SimConnect.dll not found")
+	errNoCOM = errors.New("COM11 not found")
+)
+
+// The feed's problem that Quiet leaves out, e.g. while MSFS runs, shows
+// no balloon, the icon all the same; one it doesn't, does.
+func TestQuietProblem(t *testing.T) {
+	t.Parallel()
+
+	trayIcon, _ := shellTray(t, &fakeShell{})
+
+	var (
+		infos, asked []string
+		quiet        = true
+	)
+
+	fakeOf(trayIcon).onNotify = func(_ uint32, nid *notifyIcon) bool {
+		if nid.flags&nifInfo != 0 {
+			infos = append(infos, nid.info)
+		}
+
+		return true
+	}
+	trayIcon.opts.Quiet = func(problem string) bool {
+		asked = append(asked, problem)
+
+		return quiet
+	}
+
+	trayIcon.refresh()
+	trayIcon.opts.Feed.SetError(errNoDLL)
+	trayIcon.refresh()
+	trayIcon.refresh()
+
+	if infos != nil || !slices.Equal(asked, []string{"SimConnect.dll not found"}) ||
+		trayIcon.shownIcon != trayIcon.icons[feed.Failed] {
+		t.Errorf("quiet: balloons %q, asked %q", infos, asked)
+	}
+
+	quiet = false
+
+	trayIcon.opts.Feed.SetError(errNoCOM)
+	trayIcon.refresh()
+
+	if !slices.Equal(infos, []string{"COM11 not found"}) {
+		t.Errorf("not quiet: balloons %q", infos)
 	}
 }
 
@@ -1281,7 +1336,7 @@ func TestPluginInstalledBalloon(t *testing.T) {
 		t.Fatalf("the welcome replaced at once: calls %q", got)
 	}
 
-	waiting := balloonText{title: problemTitle, text: "SimConnect.dll not found", flags: niifError}
+	waiting := balloonText{title: ProblemTitle, text: "SimConnect.dll not found", flags: niifError}
 	trayIcon.pending, trayIcon.shownAt = &waiting, time.Now().Add(-balloonGap)
 	trayIcon.sayRestart()
 
@@ -1335,7 +1390,7 @@ func TestBalloonsWait(t *testing.T) {
 	trayIcon.refresh()
 	shell.take()
 
-	waiting := balloonText{title: problemTitle, text: "SimConnect.dll not found", flags: niifError}
+	waiting := balloonText{title: ProblemTitle, text: "SimConnect.dll not found", flags: niifError}
 	trayIcon.pending = &waiting
 	trayIcon.sayNext()
 
@@ -1595,7 +1650,7 @@ func TestUpdatesNotice(t *testing.T) {
 	trayIcon.refresh()
 	shell.take()
 
-	waiting := balloonText{title: problemTitle, text: "SimConnect.dll not found", flags: niifError}
+	waiting := balloonText{title: ProblemTitle, text: "SimConnect.dll not found", flags: niifError}
 	trayIcon.pending = &waiting
 	trayIcon.sayNext()
 

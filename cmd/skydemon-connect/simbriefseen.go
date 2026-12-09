@@ -19,10 +19,21 @@ const simbriefSeenFile = "simbrief-seen.json"
 // ID of it and when SimBrief made it, in Unix time, 0 for not known, and
 // the user's whose it is, see simbrief.User.Key, "" for not known, so
 // that a user changed while SkyDemonConnect didn't run counts as changed.
+// Kept: the pilot was told that simbrief.FileName keeps their changes to
+// it, see simbriefImport.tellKept, also before a restart; never set but
+// in the file, and in what last gives, see plan.
 type seenPlan struct {
 	ID        string `json:"id"`
 	Generated int64  `json:"generated"`
 	User      string `json:"user,omitempty"`
+	Kept      bool   `json:"kept,omitempty"`
+}
+
+// plan is p without Kept, which tells no plan from another.
+func (p seenPlan) plan() seenPlan {
+	p.Kept = false
+
+	return p
 }
 
 // seenOf is plan of u, the user, as simbriefSeenFile notes it.

@@ -60,6 +60,8 @@
   const LOOKUP_RETRY_MS = 30000;
   const LOOKUP_RETRY_MAX_MS = 300000;
   const NOTIFY_MS = 8000;
+  // The title of SkyDemonConnect's warnings, see PcNotices.
+  const NOTICE_TITLE = "SkyDemonConnect";
   // How long after loading the fuel and payload they are read back.
   const VERIFY_MS = 1000;
   // A send the avionics don't take in this fails, so that the sends

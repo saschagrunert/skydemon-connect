@@ -48,7 +48,8 @@ func TestOpenOutputsSerialOnly(t *testing.T) {
 }
 
 // Without a Documents folder, and without -routes, there are no routes:
-// the log says to set -routes, and the forms that no server runs.
+// the log says to set -routes, the forms that no server runs, and a
+// warning that the routes aren't served.
 // Not parallel: it unsets HOME, where Documents is outside Windows.
 func TestRunRoutesNoDocuments(t *testing.T) {
 	t.Setenv("HOME", "")
@@ -62,8 +63,9 @@ func TestRunRoutesNoDocuments(t *testing.T) {
 	failed, srv := links.server.failed, links.server.srv
 	links.server.mu.Unlock()
 
-	if !failed || srv != nil ||
+	if n := takeNotice(links.notices); !failed || srv != nil || n == nil || !n.warning ||
+		n.text != noRoutesFolderText || !n.noEFB ||
 		!strings.Contains(out.String(), "set -routes to SkyDemon's Routes folder") {
-		t.Errorf("failed %v, server %v, log:\n%s", failed, srv, out.String())
+		t.Errorf("failed %v, server %v, told %+v, log:\n%s", failed, srv, n, out.String())
 	}
 }

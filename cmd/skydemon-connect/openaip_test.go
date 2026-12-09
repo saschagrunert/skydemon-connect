@@ -317,15 +317,15 @@ func TestLiveOpenAIPRetry(t *testing.T) {
 	})
 }
 
-// A key openAIP refuses is told in a warning balloon, by its end only,
-// short enough for one.
+// A key openAIP refuses is told in a warning, by its end only, short
+// enough for a balloon.
 func TestOpenAIPRefused(t *testing.T) {
 	t.Parallel()
 
-	b := openAIPRefused("0123456789abcdef0123456789ab4f2a")
-	if b == nil || !b.Warning || b.Title != tray.WarningTitle || len(b.Text) >= tray.MaxBalloon ||
-		!strings.Contains(b.Text, "ending in 4f2a") || strings.Contains(b.Text, "0123") {
-		t.Errorf("balloon %+v", b)
+	n := openAIPRefused("0123456789abcdef0123456789ab4f2a")
+	if n == nil || !n.warning || n.title != tray.WarningTitle || len(n.text) >= tray.MaxBalloon ||
+		!strings.Contains(n.text, "ending in 4f2a") || strings.Contains(n.text, "0123") {
+		t.Errorf("notice %+v", n)
 	}
 }
 
@@ -333,17 +333,59 @@ func TestOpenAIPRefused(t *testing.T) {
 func TestRefusedOnce(t *testing.T) {
 	t.Parallel()
 
-	notices := new(balloonQueue)
+	notices := newNoticeHub(func() bool { return false }, testutil.Log(t))
 	refused := refusedOnce(testOpenAIPKey, notices)
 
 	refused()
 	refused()
 
-	if b := notices.take(); b == nil || !strings.Contains(b.Text, "openAIP refused") {
-		t.Errorf("first: %+v", b)
+	if n := takeNotice(notices); n == nil || !strings.Contains(n.text, "openAIP refused") {
+		t.Errorf("first: %+v", n)
 	}
 
-	if b := notices.take(); b != nil {
-		t.Errorf("told twice: %+v", b)
+	if n := takeNotice(notices); n != nil {
+		t.Errorf("told twice: %+v", n)
+	}
+}
+
+// A key file, or the variable, that holds no key is told once for each
+// namer made, in a warning that names it; one that can't be read isn't,
+// as it is read again.
+func TestOpenAIPBadKey(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{openAIPKeyFile: "not a key\r\n"})
+
+	l := testutil.Log(t)
+	notices := newNoticeHub(func() bool { return false }, l)
+	none := func(string) string { return "" }
+
+	namer, retry := openAIPNamer(dir, none, nil, notices, l)
+
+	n := takeNotice(notices)
+	if namer != nil || retry || n == nil || !n.warning || len(n.text) >= tray.MaxBalloon ||
+		!strings.Contains(n.text, filepath.Join(dir, openAIPKeyFile)+" isn't an API key") ||
+		takeNotice(notices) != nil {
+		t.Errorf("namer %v, retry %v, notice %+v", namer, retry, n)
+	}
+
+	env := func(string) string { return "bad key" }
+	if namer, _ := openAIPNamer("", env, nil, notices, l); namer != nil {
+		t.Error("a namer of the variable's")
+	}
+
+	if n := takeNotice(notices); n == nil || len(n.text) >= tray.MaxBalloon ||
+		!strings.Contains(n.text, openAIPKeyEnv+" isn't an API key") ||
+		!strings.HasSuffix(n.text, "Fix or remove the variable, which goes before the key in "+
+			"Settings….") {
+		t.Errorf("the variable's: %+v", n)
+	}
+
+	writeFiles(t, dir, map[string]string{openAIPKeyFile: testOpenAIPKey})
+
+	if namer, _ := openAIPNamer(dir, none, nil, notices, l); namer == nil ||
+		takeNotice(notices) != nil {
+		t.Error("a key told")
 	}
 }
