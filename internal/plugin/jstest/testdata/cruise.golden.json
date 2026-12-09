@@ -32,10 +32,8 @@
       "vfr": false,
       "aircraft": {
         "name": "",
-        "registration": "",
-        "type": ""
+        "registration": ""
       },
-      "cruiseProfile": "",
       "loads": [
         {
           "name": "Fuel",
@@ -64,7 +62,6 @@
         "climbFpmCeiling": 0,
         "climbKias": 0,
         "climbBurn": 0,
-        "climbBurnCeiling": 0,
         "descentFpm": 0,
         "descentKias": 0,
         "descentBurn": 0,
@@ -110,10 +107,8 @@
       "vfr": false,
       "aircraft": {
         "name": "",
-        "registration": "",
-        "type": ""
+        "registration": ""
       },
-      "cruiseProfile": "",
       "loads": [
         {
           "name": "Fuel",
@@ -142,7 +137,6 @@
         "climbFpmCeiling": 0,
         "climbKias": 0,
         "climbBurn": 0,
-        "climbBurnCeiling": 0,
         "descentFpm": 0,
         "descentKias": 0,
         "descentBurn": 0,
@@ -188,10 +182,8 @@
       "vfr": false,
       "aircraft": {
         "name": "",
-        "registration": "",
-        "type": ""
+        "registration": ""
       },
-      "cruiseProfile": "",
       "loads": [
         {
           "name": "Fuel",
@@ -220,7 +212,6 @@
         "climbFpmCeiling": 0,
         "climbKias": 0,
         "climbBurn": 0,
-        "climbBurnCeiling": 0,
         "descentFpm": 0,
         "descentKias": 0,
         "descentBurn": 0,
@@ -266,10 +257,8 @@
       "vfr": false,
       "aircraft": {
         "name": "",
-        "registration": "",
-        "type": ""
+        "registration": ""
       },
-      "cruiseProfile": "",
       "loads": [
         {
           "name": "Fuel",
@@ -293,7 +282,6 @@
         "climbFpmCeiling": 0,
         "climbKias": 0,
         "climbBurn": 0,
-        "climbBurnCeiling": 0,
         "descentFpm": 0,
         "descentKias": 0,
         "descentBurn": 0,
@@ -339,10 +327,8 @@
       "vfr": false,
       "aircraft": {
         "name": "",
-        "registration": "",
-        "type": ""
+        "registration": ""
       },
-      "cruiseProfile": "",
       "loads": [
         {
           "name": "Fuel",
@@ -366,7 +352,6 @@
         "climbFpmCeiling": 0,
         "climbKias": 0,
         "climbBurn": 0,
-        "climbBurnCeiling": 0,
         "descentFpm": 0,
         "descentKias": 0,
         "descentBurn": 0,

@@ -59,7 +59,9 @@ func write(w io.Writer, fixes []Fix, limit int) error {
 
 // read reads what write wrote, of kind, limit fixes at most. A record
 // that isn't a fix, as the file may be damaged, is skipped; a file
-// without any is an error, as is one cut short.
+// without any is an error, as is one cut short. No more than limit
+// records are unzipped, fixes or not: a file that unzips to far more,
+// damaged or made so, isn't read to its end.
 func read(r io.Reader, kind Kind, limit int) ([]Fix, error) {
 	unzipped, err := gzip.NewReader(r)
 	if err != nil {
@@ -68,7 +70,7 @@ func read(r io.Reader, kind Kind, limit int) ([]Fix, error) {
 
 	defer func() { _ = unzipped.Close() }()
 
-	buffered := bufio.NewReader(unzipped)
+	buffered := bufio.NewReader(io.LimitReader(unzipped, int64(len(magic))+int64(limit)*record))
 
 	head := make([]byte, len(magic))
 

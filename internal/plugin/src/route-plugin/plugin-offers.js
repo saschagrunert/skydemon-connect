@@ -1,3 +1,9 @@
+    /** Asks for the route, again and again, whatever happens. */
+    async poll() {
+      const next = await this.pollCaught();
+      setTimeout(() => this.poll(), next);
+    }
+
     /**
      * Asks for the route once, in a flight, and returns when to ask again.
      * An answer that comes once the flight was left is none of the next.

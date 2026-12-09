@@ -199,12 +199,6 @@ jobs:
           path: build/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: simconnect-dll
-          path: build/sdk-*/SimConnect.dll
-          if-no-files-found: error
-          retention-days: 30
 
   # Signs SHA256SUMS for the app's updates with the stable key, see
   # sign.yml, which unstable.yml signs each build of main with too, so
@@ -232,7 +226,8 @@ jobs:
     needs: bundle
     uses: ./.github/workflows/simconnect-dll.yml
     with:
-      artifact: simconnect-dll
+      artifact: release
+      sha256: ${{ needs.bundle.outputs.zip-sha256 }}
 
   # The exe in this zip, started as ci starts the one it builds.
   run-exe:

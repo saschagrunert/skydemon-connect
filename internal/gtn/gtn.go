@@ -149,6 +149,10 @@ type Writer struct {
 	// nil checks nothing.
 	check func(dir string) error
 
+	// mu is held while writing too: it puts the writes in order, so that
+	// the files end with the newest route's, and what they hold, see
+	// written and waypoints, stays as they were written. Ready, which
+	// the tray asks, doesn't take it.
 	mu       sync.Mutex
 	route    *route.Route
 	airports []position.Airport

@@ -34,6 +34,8 @@ type airportStore struct {
 	// loading is held while the cache is read, outside mu, so that one
 	// read serves every caller, and the sim's airports aren't held up.
 	loading sync.Mutex
+	// work is known's read in the background, which close waits for.
+	work background
 
 	mu       sync.Mutex
 	airports []position.Airport
@@ -114,17 +116,23 @@ func (s *airportStore) known() []position.Airport {
 	s.mu.Unlock()
 
 	if start {
-		go func() {
+		s.work.run(func() (string, bool) {
 			s.readCache()
 
 			s.mu.Lock()
 			s.reading = false
 			s.mu.Unlock()
-		}()
+
+			return "", false
+		}, nil)
 	}
 
 	return a
 }
+
+// close starts no more reads in the background, and returns once the
+// one running, if any, ended.
+func (s *airportStore) close() { s.work.close() }
 
 // toRead reports, with s.mu held, whether the cache is to be read now.
 func (s *airportStore) toRead() bool {

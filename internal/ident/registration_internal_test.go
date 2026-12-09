@@ -27,6 +27,27 @@ func TestRegistration(t *testing.T) {
 	}
 }
 
+// A code keeps ASCII letters and digits only, in capitals, cut to its
+// length.
+func TestCode(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"eddp", 12, "EDDP"},
+		{" ED-DP/Ä\n", 12, "EDDP"},
+		{"L-SBDFGRY", 4, "LSBD"},
+		{"", 4, ""},
+	} {
+		if got := Code(tc.in, tc.n); got != tc.want {
+			t.Errorf("Code(%q, %d) = %q, want %q", tc.in, tc.n, got, tc.want)
+		}
+	}
+}
+
 // A Mode S address is six hex digits, in capitals; 000000 is none.
 func TestHexCode(t *testing.T) {
 	t.Parallel()

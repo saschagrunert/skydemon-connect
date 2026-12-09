@@ -218,16 +218,16 @@ func addrInUse(err error) bool {
 
 // gtnCheck is gtnCheckOf for this process.
 func gtnCheck(programData string) func(string) error {
-	return gtnCheckOf(win.SelfElevated, programData)
+	return gtnCheckOf(win.ElevatedOrUnknown(), programData)
 }
 
-// gtnCheckOf is, for a copy run as administrator, as elevated tells, or
-// one that can't tell, the check of the TDS GTNXi's folder below
-// programData before each write there, see gtn.CheckFolder; nil for any
-// other, which writes with its user's rights only.
-func gtnCheckOf(elevated func() (bool, error), programData string) func(string) error {
-	is, err := elevated()
-	if !is && err == nil {
+// gtnCheckOf is, for a copy run as administrator, or one that can't tell,
+// as elevated tells, see win.ElevatedOrUnknown, the check of the TDS
+// GTNXi's folder below programData before each write there, see
+// gtn.CheckFolder; nil for any other, which writes with its user's rights
+// only.
+func gtnCheckOf(elevated bool, programData string) func(string) error {
+	if !elevated {
 		return nil
 	}
 
@@ -237,15 +237,15 @@ func gtnCheckOf(elevated func() (bool, error), programData string) func(string) 
 }
 
 // pluginOwners is pluginOwnersOf for this process.
-func pluginOwners() *plugin.Owners { return pluginOwnersOf(win.SelfElevated) }
+func pluginOwners() *plugin.Owners { return pluginOwnersOf(win.ElevatedOrUnknown()) }
 
-// pluginOwnersOf is, for a copy run as administrator, as elevated tells,
-// or one that can't tell, how the plugin's install tells links and owners
-// below the Community folder, see plugin.Install; nil for any other,
-// which writes with its user's rights only.
-func pluginOwnersOf(elevated func() (bool, error)) *plugin.Owners {
-	is, err := elevated()
-	if !is && err == nil {
+// pluginOwnersOf is, for a copy run as administrator, or one that can't
+// tell, as elevated tells, see win.ElevatedOrUnknown, how the plugin's
+// install tells links and owners below the Community folder, see
+// plugin.Install; nil for any other, which writes with its user's rights
+// only.
+func pluginOwnersOf(elevated bool) *plugin.Owners {
+	if !elevated {
 		return nil
 	}
 
@@ -316,7 +316,7 @@ func logDirsWith(exe string, exposure func(exe string) string) []string {
 // change it or its folder, "" for none or a copy not run as
 // administrator.
 func exeExposure(exe string) string {
-	return elevatedExposure(exe, win.SelfElevated, systemAccess())
+	return elevatedExposure(exe, win.ElevatedOrUnknown(), systemAccess())
 }
 
 // systemAccess is what Windows tells exposure of a path.
@@ -343,14 +343,15 @@ func trustedDir(dir string) bool {
 }
 
 // systemTray is the system's trayEnv for the copy of exe.
-func systemTray(exe string) trayEnv {
+func systemTray(exe string) *trayEnv {
 	exposed := exeExposure(exe)
 
-	return trayEnv{
+	return &trayEnv{
 		logDirs: logDirsOf(exe, appDir(), exposed != "", trustedDir), exposed: exposed,
 		elevated: win.SelfElevated, givesWay: givesWay,
 		recover: recoverAtStart, start: update.StartChild, release: releaseInstance,
 		retake: retakeInstance, sim: simconnect.Run, routes: runRoutes, tray: tray.Run,
+		sessionEnd: onSessionEnd,
 	}
 }
 

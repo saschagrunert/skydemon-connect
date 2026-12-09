@@ -565,16 +565,17 @@
     /**
      * Sets up again for the route parked, see forget, once route, the
      * newest, is it again, nothing set up in this flight and none waits:
-     * whether it does, said in the log and state, see armedLine.
+     * said in the log and state, see armedLine. Only the EFB app calls
+     * it, see its Sender.keepSetup.
      * @param {ServerRoute | null} route
      */
     rearm(route) {
       const p = this.parked;
       if (!p || this.waiting || this.over || !route) {
-        return false;
+        return;
       }
       if (route.id !== p.for.route.id) {
-        return false;
+        return;
       }
       this.parked = null;
       this.waiting = Object.assign({}, p.for, { route });
@@ -585,7 +586,6 @@
           ": " +
           this.armed,
       );
-      return true;
     }
 
     /**
@@ -624,10 +624,10 @@
       // before says nothing in this one; parked: a route forgotten for a
       // reason that may end, { for, why }, see forget and rearm, null
       // without, as a new flight sends its route anew; armed is why the
-      // route waiting
-      // is set up, see armedLine; powered whether the avionics had power
-      // at the last look, null before, and power what their power
-      // signals said as their key last changed, see powerSummary.
+      // route waiting is set up, see armedLine; powered whether the
+      // avionics had power at the last look, null before, and power what
+      // their power signals said as their key last changed, see
+      // powerSummary.
       this.generation++;
       this.looking = false;
       this.parked = null;

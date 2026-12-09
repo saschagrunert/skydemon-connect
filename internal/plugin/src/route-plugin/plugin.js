@@ -104,12 +104,6 @@
       // answer, toldDown is what the MFD said of it, "" for nothing.
       /** @type {number} */
       this.failures = 0;
-      // pollTimer is the next poll's timer, null without; polling while a
-      // poll asks, and pollAgain when pollNow asked meanwhile.
-      /** @type {ReturnType<typeof setTimeout> | null} */
-      this.pollTimer = null;
-      this.polling = false;
-      this.pollAgain = false;
       this.toldDown = "";
       this.warned = false;
       // unreadable: the MFD said that SkyDemonConnect's answer can't be

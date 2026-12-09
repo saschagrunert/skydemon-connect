@@ -62,7 +62,7 @@ func update(path string, enable bool, target exe, commandLine string) error {
 		return err
 	}
 
-	b, existed, err := change(f.orig, enable, target, commandLine)
+	b, existed, err := f.change(enable, target, commandLine)
 	if err != nil || b == nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func settable(path string, target exe, commandLine string) (string, string, bool
 		exePath = target.path
 	}
 
-	b, _, err := change(f.orig, enable, target, commandLine)
+	b, _, err := f.change(enable, target, commandLine)
 	if err != nil || b != nil && f.exists && readOnly(f.path) {
 		return "", "", false
 	}
@@ -112,38 +112,35 @@ func settable(path string, target exe, commandLine string) (string, string, bool
 	return f.doc, exePath, true
 }
 
-// change returns the file orig with our entry for target added or
-// removed, nil if that changes nothing, and whether orig is a file at
-// all, not missing or blank.
-func change(orig []byte, enable bool, target exe, commandLine string) ([]byte, bool, error) {
-	doc, enc, err := decodeFile(orig)
-	if err != nil {
-		return nil, true, err
-	}
-
-	existed := doc != ""
+// change returns the file f with our entry for target added or removed,
+// nil if that changes nothing, and whether f is a file at all, not
+// missing or blank.
+func (f *xmlFile) change(enable bool, target exe, commandLine string) ([]byte, bool, error) {
+	existed := f.doc != ""
 	if !existed && !enable {
 		return nil, existed, nil // nothing to remove, and no reason to create the file
 	}
 
+	var err error
+
 	exePath := target.path
 	if enable {
-		exePath, err = target.in(enc)
+		exePath, err = target.in(f.enc)
 		if err != nil {
 			return nil, existed, err
 		}
 	}
 
-	if enable && entryState(doc, exePath, commandLine) == Ours {
+	if enable && entryState(f.doc, exePath, commandLine) == Ours {
 		return nil, existed, nil // already there, e.g. on a retry after another file failed
 	}
 
-	out, err := edited(doc, enable, exePath, commandLine, enc)
-	if err != nil || out == doc {
+	out, err := edited(f.doc, enable, exePath, commandLine, f.enc)
+	if err != nil || out == f.doc {
 		return nil, existed, err
 	}
 
-	b, err := enc.encode(out)
+	b, err := f.enc.encode(out)
 
 	return b, existed, err
 }
@@ -260,12 +257,20 @@ func backup(path string, orig []byte) error {
 	return fileio.Write(prev, orig)
 }
 
+// maxXML is far more than any exe.xml: MSFS's are a few KiB.
+const maxXML = 1 << 20
+
 // readRaw returns the file's bytes, and whether it is there: a missing
-// file has none, nor has a blank one.
+// file has none, nor has a blank one. One larger than maxXML is
+// errTooBig, and not read further.
 func readRaw(path string) ([]byte, bool, error) {
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
+	b, err := fileio.ReadFileAtMost(path, maxXML)
+
+	switch {
+	case errors.Is(err, os.ErrNotExist):
 		return nil, false, nil
+	case errors.Is(err, fileio.ErrTooBig):
+		return nil, true, errTooBig
 	}
 
 	return b, err == nil, err

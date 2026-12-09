@@ -1,6 +1,7 @@
 package tray
 
 import (
+	"errors"
 	"image"
 	"log"
 	"sync/atomic"
@@ -17,6 +18,11 @@ import (
 
 // iconNotShownText is logged when the icon couldn't be shown.
 const iconNotShownText = "Shell_NotifyIcon failed"
+
+// ErrStopped is Run's error, wrapped, when the tray, shown, stopped
+// working, e.g. hours later, unlike one that couldn't be shown at all.
+// Short, it follows "tray: " in the log.
+var ErrStopped = errors.New("stopped")
 
 // The window's messages.
 const (
@@ -326,117 +332,6 @@ func (t *tray) owned(text string, isErr bool) {
 	t.showHeld()
 }
 
-// report hands a note to the tray's thread, from any goroutine, and lets
-// the window show it. A note without the window, before Run made it or
-// once it quits, isn't queued, so that it doesn't show up later or keep
-// the next out; one while another waits is dropped, and one the window
-// couldn't be told of is taken back. All are only logged.
-func (t *tray) report(text string, isErr bool) {
-	t.reportNote(note{text: text, isErr: isErr, folder: ""})
-}
-
-// reportSaved reports text, which tells of a file saved in folder, as
-// report does: the box offers to open folder.
-func (t *tray) reportSaved(text, folder string) {
-	t.reportNote(note{text: text, isErr: false, folder: folder})
-}
-
-// reportNote is report of n.
-func (t *tray) reportNote(n note) {
-	hwnd := t.window.Load()
-	if hwnd == 0 {
-		t.opts.Log.Printf("tray: not shown, the tray is closed: %s", n.text)
-
-		return
-	}
-
-	select {
-	case t.notes <- n:
-	default:
-		t.opts.Log.Printf("tray: not shown, another note waits: %s", n.text)
-
-		return
-	}
-
-	if !t.ui.post(hwnd, wmNote) {
-		t.dropNote("the window wasn't told")
-	}
-}
-
-// dropNote logs the note waiting, if any, as not shown, for why, and
-// takes it out of the way of the next.
-func (t *tray) dropNote(why string) {
-	select {
-	case n := <-t.notes:
-		t.opts.Log.Printf("tray: not shown, %s: %s", why, n.text)
-	default:
-	}
-}
-
-// showNote shows the note waiting, in a box the window owns. With a box
-// or the menu open already, it is held until that closed, so that boxes
-// don't stack: e.g. an import's result after its "being imported".
-func (t *tray) showNote() {
-	select {
-	case n := <-t.notes:
-		switch routeNote(t.modal, t.quitting) {
-		case noteShown:
-			t.show(n)
-		case noteHeld:
-			if old := t.held.hold(n); old != nil {
-				t.opts.Log.Printf("tray: not shown, a newer note came: %s", old.text)
-			}
-		case noteLogged:
-			t.opts.Log.Printf("tray: not shown, quitting: %s", n.text)
-		}
-	default:
-	}
-}
-
-// show shows n in a box, one that offers to open its folder, if it has
-// one.
-func (t *tray) show(n note) {
-	if n.folder == "" {
-		t.owned(n.text, n.isErr)
-
-		return
-	}
-
-	t.modal = true
-	yes := t.ui.confirm(n.text + "\n\n" + openFolderText)
-	t.modal = false
-
-	if yes && !t.quitting {
-		err := t.ui.open(n.folder)
-		if err != nil {
-			t.opts.Log.Printf("tray: open folder %s: %v", n.folder, err)
-			t.owned("Couldn't open the folder "+n.folder+".", true)
-
-			return
-		}
-	}
-
-	t.showHeld()
-}
-
-// showHeld shows the note held while a box or the menu was open, if
-// any, once none is; quitting, it only logs it.
-func (t *tray) showHeld() {
-	if t.modal && !t.quitting {
-		return
-	}
-
-	n := t.held.take()
-
-	switch {
-	case n == nil:
-	case t.quitting:
-		t.opts.Log.Printf("tray: not shown, quitting: %s", n.text)
-	default:
-		t.show(*n)
-	}
-}
-
 // shell calls Shell_NotifyIcon and reports whether it worked.
 func (t *tray) shell(operation, flags uint32) bool {
 	t.nid.flags = flags
@@ -551,189 +446,6 @@ func (t *tray) stopUI() {
 
 	if t.menuOpen {
 		t.closeMenu()
-	}
-}
-
-// closeMenu closes the menu open.
-func (t *tray) closeMenu() {
-	t.ui.endMenu()
-}
-
-// showMenu shows the menu, and runs the command picked.
-func (t *tray) showMenu() {
-	state := &menuState{
-		version:  t.opts.Version,
-		status:   t.opts.Feed.Status().String(),
-		hasLog:   t.opts.LogPath != "",
-		settings: t.opts.Settings != nil,
-	}
-
-	if t.opts.Destinations != nil {
-		state.destinations = t.opts.Destinations()
-	}
-
-	if t.opts.RouteStatus != nil {
-		state.routeStatus = t.opts.RouteStatus()
-	}
-
-	if t.opts.VATSIM == nil {
-		state.noVATSIM = routesOffText
-	}
-
-	if t.opts.SimBrief == nil {
-		state.noSimBrief = routesOffText
-	}
-
-	state.noImport = t.opts.Import == nil
-
-	if t.opts.MSFSPlan == nil {
-		state.noMSFSPlan = routesOffText
-	}
-
-	t.check = Command{Run: nil, Off: ""}
-	if t.opts.CheckUpdates != nil {
-		t.check = t.opts.CheckUpdates()
-		state.check, state.checkOff = true, t.check.Off
-	}
-
-	// The menu's loop dispatches posted messages: a click on the icon or
-	// a note then waits, as with a box open.
-	t.modal, t.menuOpen = true, true
-	cmd := t.ui.menu(menu(state))
-	t.modal, t.menuOpen = false, false
-
-	// The tray may have quit meanwhile, e.g. with MSFS: a command picked
-	// as the menu closed isn't run then.
-	if !t.quitting {
-		t.command(cmd)
-	}
-
-	// A note that came while the menu was open, unless the command
-	// opened a box, which showed it as it closed.
-	t.showHeld()
-}
-
-func (t *tray) command(cmd int) {
-	switch cmd {
-	case idSettings:
-		t.openSettings()
-	case idCheck:
-		t.checkUpdates()
-	case idLog:
-		t.openLog()
-	case idVATSIM:
-		t.fileOnVATSIM()
-	case idSimBrief:
-		t.planInSimBrief()
-	case idImport:
-		t.importFromSimBrief()
-	case idMSFSPlan:
-		t.saveForMSFS()
-	case idQuit:
-		t.quit()
-	}
-}
-
-// openSettings opens the settings window, and, once OK took it,
-// applies it and tells what it did, or why it couldn't. While it is open,
-// tray clicks are ignored and notes held, as with owned.
-func (t *tray) openSettings() {
-	if t.opts.Settings == nil {
-		return
-	}
-
-	w := t.opts.Settings()
-
-	t.modal = true
-	ok, err := t.ui.form(w.Form)
-	t.modal = false
-
-	defer t.showHeld()
-
-	switch {
-	case t.quitting:
-		// The window closed as the tray quits, e.g. with MSFS: nothing is
-		// changed, nor told.
-		return
-	case err != nil:
-		t.opts.Log.Printf("tray: settings: %v", err)
-		t.owned("Couldn't open the settings: "+err.Error(), true)
-
-		return
-	case !ok:
-		return
-	}
-
-	t.tell(w.Apply(w.Form))
-}
-
-// checkUpdates runs Check for updates now, unless the menu greyed it
-// out, and tells what it says in a balloon.
-func (t *tray) checkUpdates() {
-	if t.check.Run == nil || t.check.Off != "" {
-		return
-	}
-
-	if text := t.check.Run(); text != "" {
-		t.balloon(UpdatesTitle, text, niifInfo)
-	}
-}
-
-// tell tells told: in a balloon, or, without its title, in a box.
-func (t *tray) tell(told Told) {
-	switch {
-	case told.Text == "":
-	case told.Title == "":
-		t.owned(told.Text, !told.Info)
-	default:
-		t.balloon(told.Title, told.Text, niifInfo)
-	}
-}
-
-// openLog opens the log in the program registered for .log files.
-func (t *tray) openLog() {
-	if t.opts.LogPath == "" {
-		t.owned(noLogText, true)
-
-		return
-	}
-
-	err := t.ui.open(t.opts.LogPath)
-	if err != nil {
-		t.opts.Log.Printf("tray: open log %s: %v", t.opts.LogPath, err)
-		t.owned("Couldn't open the log "+t.opts.LogPath+".", true)
-	}
-}
-
-// fileOnVATSIM opens VATSIM's flight plan form, filled in with the newest
-// route, in the default browser, in the background.
-func (t *tray) fileOnVATSIM() {
-	if t.opts.VATSIM != nil {
-		t.opts.VATSIM(t.report)
-	}
-}
-
-// planInSimBrief opens SimBrief's dispatch page, filled in with the
-// newest route, in the default browser, in the background.
-func (t *tray) planInSimBrief() {
-	if t.opts.SimBrief != nil {
-		t.opts.SimBrief(t.report)
-	}
-}
-
-// importFromSimBrief saves the pilot's latest SimBrief plan into
-// SkyDemon's routes, in the background.
-func (t *tray) importFromSimBrief() {
-	if t.opts.Import != nil {
-		t.opts.Import(t.report)
-	}
-}
-
-// saveForMSFS saves the newest route as a flight plan for MSFS's World
-// Map, in the background.
-func (t *tray) saveForMSFS() {
-	if t.opts.MSFSPlan != nil {
-		t.opts.MSFSPlan(t.report, t.reportSaved)
 	}
 }
 

@@ -103,7 +103,7 @@ type openState struct {
 	key     string
 	opening bool
 	since   time.Time
-	efb     []time.Time
+	efb     hourly
 }
 
 // Why a form didn't open.
@@ -262,8 +262,10 @@ func (s *Server) readNewest() (*loaded, error) {
 // route opens, and each at most once per openEvery. /aircraft makes an
 // aircraft profile alike, see makeAircraft, /simbrief-import imports
 // the pilot's latest SimBrief plan, see importPlan, and /cockpit-setup
-// turns the cockpit set-up on or off, see setSetup. Any other path is
-// not found.
+// turns the cockpit set-up on or off, see setSetup. Any other path, or
+// one the server can't answer now, see postFor, is not found; to the
+// others, a request of a foreign origin is 403, and then a POST without
+// FileHeader.
 func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 	post, ok := s.postFor(r.URL.Path)
 	if !ok {
@@ -300,10 +302,38 @@ func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// postFor is what answers a POST to path, nil while the server can't,
+// postFor is what answers a POST to path, with FileHeader only, see
+// fileOnly; nil while the server can't, see answerFor; ok is false for a
+// path of none.
+func (s *Server) postFor(path string) (func(http.ResponseWriter, *http.Request), bool) {
+	post, ok := s.answerFor(path)
+	if post == nil {
+		return nil, ok
+	}
+
+	return fileOnly(post), ok
+}
+
+// fileOnly is post for a POST with FileHeader, 403 for one without: each
+// POST needs it, here once, so that none can do without.
+func fileOnly(
+	post func(http.ResponseWriter, *http.Request),
+) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(FileHeader) != "1" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+
+			return
+		}
+
+		post(w, r)
+	}
+}
+
+// answerFor is what answers a POST to path, nil while the server can't,
 // e.g. without Config's Open, refuseOff while SkyDemon routes are off;
 // ok is false for a path of none.
-func (s *Server) postFor(path string) (func(http.ResponseWriter, *http.Request), bool) {
+func (s *Server) answerFor(path string) (func(http.ResponseWriter, *http.Request), bool) {
 	f, form := formAt(path)
 	post, own := s.ownPost(path)
 
@@ -318,7 +348,7 @@ func (s *Server) postFor(path string) (func(http.ResponseWriter, *http.Request),
 		return nil, form
 	}
 
-	return func(w http.ResponseWriter, r *http.Request) { s.fileForm(w, r, f) }, true
+	return func(w http.ResponseWriter, _ *http.Request) { s.fileForm(w, f) }, true
 }
 
 // ownPost is what answers a POST to AircraftPath, ImportPath or
@@ -352,30 +382,17 @@ func (s *Server) ownPost(path string) (func(http.ResponseWriter, *http.Request),
 // refuseOff answers a POST of the EFB app's, for a form, an aircraft, an
 // import or the cockpit set-up, while SkyDemon routes are off, see
 // Config.Off: 503, with RoutesOffReason, which the EFB app shows.
-func refuseOff(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get(FileHeader) != "1" {
-		http.Error(w, "forbidden", http.StatusForbidden)
-
-		return
-	}
-
+func refuseOff(w http.ResponseWriter, _ *http.Request) {
 	http.Error(w, RoutesOffReason, http.StatusServiceUnavailable)
 }
 
 // fileForm opens f for a POST with FileHeader, and says why not in the
-// answer's text: SkyDemon's folder that can't be read is this PC's
-// trouble, 503, a route the form can't be filled in with the route's,
-// 422.
-func (s *Server) fileForm(w http.ResponseWriter, r *http.Request, f form) {
-	if r.Header.Get(FileHeader) != "1" {
-		http.Error(w, "forbidden", http.StatusForbidden)
-
-		return
-	}
-
-	// No write timeout: see writeTimeout. A ResponseRecorder has none to
-	// lift.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+// answer's text: SkyDemon's folder, or the newest route, that can't be
+// read is this PC's trouble, 503, a route the form can't be filled in
+// with the route's, 422.
+func (s *Server) fileForm(w http.ResponseWriter, f form) {
+	// The browser may take a while to start.
+	noWriteTimeout(w)
 
 	err := s.openForm(f, clientEFB)
 
@@ -394,6 +411,11 @@ func (s *Server) fileForm(w http.ResponseWriter, r *http.Request, f form) {
 	case errors.Is(err, errRoutesFolder):
 		// Short, for the EFB app: the log has the folder.
 		http.Error(w, reasonFor("", err), http.StatusServiceUnavailable)
+	case errors.Is(err, ErrUnreadable):
+		// Short too: the error may name the file by its full path, which
+		// holds the Windows user name, and the answer goes to the plugins
+		// of any package. The log has it.
+		http.Error(w, unreadableReason, http.StatusServiceUnavailable)
 	default:
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 	}
@@ -417,11 +439,7 @@ func (l *formLimiter) start(f form, key string, efb bool) (time.Time, error) {
 	defer l.mu.Unlock()
 
 	state := l.opened[f]
-
-	for len(state.efb) > 0 && time.Since(state.efb[0]) >= time.Hour {
-		state.efb = state.efb[1:]
-	}
-
+	state.efb.trim(time.Now())
 	l.opened[f] = state
 
 	switch {

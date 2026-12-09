@@ -144,9 +144,12 @@ func (link *serverLink) forTray(form trayForm, off bool) func(func(string, bool)
 	}
 }
 
-// close lets no more forms be opened, nor plans saved, and returns once
-// those being opened or saved are.
-func (link *serverLink) close() { link.work.close() }
+// close lets no more forms be opened, nor plans saved, nor the airports
+// kept read in the background, and returns once those being are.
+func (link *serverLink) close() {
+	link.work.close()
+	link.airports.close()
+}
 
 // ready is the route server, nil before it runs, and else what to tell,
 // a reason after noPlan, with whether it is an error.

@@ -12,12 +12,23 @@ import (
 const tokenElevation = 20
 
 // Elevated reports whether this process runs elevated, as administrator,
-// e.g. started by an MSFS run so; false where that can't be told.
+// e.g. started by an MSFS run so; false where that can't be told, for
+// what such a copy only may do. A check that guards one run so takes
+// ElevatedOrUnknown instead.
 func Elevated() bool {
 	elevated, err := SelfElevated()
 
 	return err == nil && elevated
 }
+
+// ElevatedOrUnknown reports whether this process runs elevated, or that
+// can't be told: for a check that guards a copy run as administrator, so
+// that not knowing doesn't skip it.
+func ElevatedOrUnknown() bool { return elevatedOrUnknown(SelfElevated()) }
+
+// elevatedOrUnknown is SelfElevated's answer as ElevatedOrUnknown takes
+// it.
+func elevatedOrUnknown(elevated bool, err error) bool { return elevated || err != nil }
 
 // SelfElevated reports whether this process runs elevated, or why that
 // can't be told.

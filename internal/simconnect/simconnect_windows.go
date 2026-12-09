@@ -239,7 +239,8 @@ func (h heldDLL) release() {
 var errOthersChange = errors.New("not loaded as administrator, as others may change it")
 
 // dllCheck is loadDLL's check of a process run as administrator, as an
-// elevated MSFS starts it, nil for another: the DLL at path, and its
+// elevated MSFS starts it, or of one that can't tell, as elevated tells,
+// see win.ElevatedOrUnknown; nil for another: the DLL at path, and its
 // folder, held, must be such that no other user of the PC may change
 // them, or that user's code would run as administrator. Should that not
 // be told, it isn't loaded either; nor a DLL that, a link, leads out of
@@ -315,7 +316,7 @@ func Run(ctx context.Context, l *log.Logger, h Handlers) {
 
 	defer runtime.UnlockOSThread()
 
-	o := &dllOpener{log: l, check: dllCheck(win.Elevated())}
+	o := &dllOpener{log: l, check: dllCheck(win.ElevatedOrUnknown())}
 	loop(ctx, l, o.open, h)
 }
 

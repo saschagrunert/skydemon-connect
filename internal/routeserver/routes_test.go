@@ -129,6 +129,15 @@ func served(t *testing.T, s *routeserver.Server) route.Route {
 	return decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
 }
 
+// cruiseOf is the name of r's cruise profile, "" without its aircraft.
+func cruiseOf(r *route.Route) string {
+	if r.Performance == nil {
+		return ""
+	}
+
+	return r.Performance.Cruise
+}
+
 // A file of several routes, one for each flight of a plan with several
 // landings, serves one route: the first, until the aircraft is on the
 // ground at the start of another, e.g. after landing where the next one
@@ -178,7 +187,7 @@ func TestSeveralRoutes(t *testing.T) {
 	second := served(t, s)
 	if second.RouteNumber != 2 || second.RouteCount != 3 || second.ID == first.ID ||
 		second.LevelFt != 5500 || !second.FlightLevel || second.VFR ||
-		second.CruiseProfile != "65 %" || second.Loads[0].Amount != 100 {
+		cruiseOf(&second) != "65 %" || second.Loads[0].Amount != 100 {
 		t.Fatalf("second %+v", second)
 	}
 

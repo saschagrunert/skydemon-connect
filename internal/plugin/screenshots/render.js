@@ -8,21 +8,22 @@
  *                                        with each that differs, and an
  *                                        image of where, in out
  *
- * Each state of states.js, at each width, is the app's script of the
- * package, unchanged but for the line load.js adds, with the stand-ins of
- * harness.js, in Chromium, into <state>-<width>.png. The same everywhere:
- * the Chromium of the pinned Playwright, of one build, the Inter of
- * fonts/ for all text, so that no system font matters, the sim's time and
- * the browser's clock fixed, the clock paused but as a state's timers run
- * for TIMERS_MS, no animations, and made-up data. An image is written only where its pixels
- * changed, and optimised losslessly, as oxipng does, so that it stays as
- * committed otherwise.
+ * Each state of states.js, at each of its widths, is the app's script of
+ * the package, unchanged but for the line load.js adds, with the
+ * stand-ins of harness.js, in Chromium, into <state>-<width>.png. The
+ * same everywhere: the Chromium of the pinned Playwright, of one build,
+ * the Inter of fonts/ for all text, so that no system font matters, the
+ * sim's time and the browser's clock fixed, the clock paused but as a
+ * state's timers run for TIMERS_MS, no animations, and made-up data. An
+ * image is written only where its pixels changed, and optimised
+ * losslessly, as oxipng does, so that it stays as committed otherwise.
  */
 "use strict";
 
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const vm = require("node:vm");
 const { chromium } = require("playwright");
 
 const ROOT = path.join(__dirname, "..", "..", "..");
@@ -33,7 +34,8 @@ const SCRIPT = path.join(
 // The EFB's app area, { width, height }: the tablet's, in portrait, 936
 // by about 1370 px, as the app measures it in the sim, on which the page
 // has one column, and a wide window, on which it has two, see WIDE_PX in
-// the app. Each image is of the whole page, as high as it is, also where
+// the app; each state of states.js names those it is rendered at, its
+// widths. Each image is of the whole page, as high as it is, also where
 // that is less than the area, on the EFB's background, with the page's
 // own margins, which keep it clear of the EFB's bar and buttons: nothing
 // of the EFB's own.
@@ -138,13 +140,38 @@ async function oxipng() {
 }
 
 /**
- * Renders every state at every width, and hands each to take, with its
- * file's name and its PNG, in turn.
+ * The names of the states of states.js, whose script is states, by each
+ * width of SIZES they are rendered at: the script runs in node for their
+ * widths, as it only defines them.
+ */
+function statesByWidth(states) {
+  const sandbox = { window: {} };
+  vm.runInNewContext(states, sandbox, { filename: "states.js" });
+  const byWidth = new Map(SIZES.map(({ width }) => [width, []]));
+  const all = sandbox.window.screenshotStates;
+  for (const [name, { widths }] of Object.entries(all)) {
+    if (!Array.isArray(widths) || widths.length === 0) {
+      throw new Error("states.js: " + name + ": no widths");
+    }
+    for (const width of widths) {
+      if (!byWidth.has(width)) {
+        throw new Error("states.js: " + name + ": no size of width " + width);
+      }
+      byWidth.get(width).push(name);
+    }
+  }
+  return byWidth;
+}
+
+/**
+ * Renders every state at each of its widths, and hands each to take,
+ * with its file's name and its PNG, in turn.
  */
 async function render(browser, take) {
   const app = appScript();
   const harness = fs.readFileSync(path.join(__dirname, "harness.js"), "utf8");
   const states = fs.readFileSync(path.join(__dirname, "states.js"), "utf8");
+  const byWidth = statesByWidth(states);
   const html =
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><style>' +
     style() +
@@ -158,8 +185,7 @@ async function render(browser, take) {
       colorScheme: "dark",
       reducedMotion: "reduce",
     });
-    let list = null;
-    for (let i = 0; list === null || i < list.length; i++) {
+    for (const state of byWidth.get(width)) {
       const page = await context.newPage();
       // Paused at CLOCK, as install alone lets it run on in real time:
       // no timer fires but for TIMERS_MS, below, the same in every
@@ -177,11 +203,10 @@ async function render(browser, take) {
       await page.addScriptTag({ content: harness });
       await page.addScriptTag({ content: app });
       await page.addScriptTag({ content: states });
-      list = list || (await page.evaluate(() => Object.keys(screenshotStates)));
-      const name = list[i] + "-" + width;
+      const name = state + "-" + width;
       const shown = page.evaluate(
         (state) => show(screenshotStates[state], __get),
-        list[i],
+        state,
       );
       // Its failure is the await's below, after the timers ran.
       shown.catch(() => {});
@@ -191,7 +216,7 @@ async function render(browser, take) {
       // states.js: anything else fails it.
       const expected = await page.evaluate(
         (state) => screenshotStates[state].errors || [],
-        list[i],
+        state,
       );
       errors = errors.filter((e) => !expected.includes(e));
       const problem = await page.evaluate(async (width) => {

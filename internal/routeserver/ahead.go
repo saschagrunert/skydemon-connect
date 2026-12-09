@@ -1,6 +1,7 @@
 package routeserver
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -51,18 +52,19 @@ const aheadTolerance = 2 * time.Minute
 // savedAt is when f, found at now, counts as saved, as a, the files ahead
 // of the look before, tells: its modification time, unless after now.
 // One seen ahead before with the same size and time counts as saved when
-// it was first seen, or, not known when, as the zero time while it is
-// still ahead. One newly ahead counts as saved now, at a start's first
-// look only if within aheadTolerance, else as the zero time; once seen,
-// a later look takes that, not its own now, which would keep it the
-// newest over a route saved since. Those ahead it notes in seen, the
-// files ahead of this look.
+// it was first seen, or, not known when, as the zero time, also once its
+// date passed, which would make it the newest over a route saved since.
+// One newly ahead counts as saved now, at a start's first look only if
+// within aheadTolerance, else as the zero time; once seen, a later look
+// takes that, not its own now, which would keep it the newest over a
+// route saved since. Those ahead it notes in seen, the files ahead of
+// this look.
 func (a *ahead) savedAt(f file, now time.Time, seen map[string]seenAhead) time.Time {
 	was, ok := a.files[f.path]
 	ok = ok && was.mod.Equal(f.mod) && was.size == f.size
 
 	switch {
-	case !f.mod.After(now) && (!ok || was.seen.IsZero()):
+	case !f.mod.After(now) && !ok:
 		return f.mod
 	case ok:
 		seen[f.path] = was
@@ -195,19 +197,37 @@ func (s *Server) readAhead(path string) map[string]seenAhead {
 	return files
 }
 
+// keptFirst orders the times files ahead were first seen as keepAhead
+// keeps them: the zero time, not known, first, then the latest.
+func keptFirst(a, b time.Time) int {
+	switch {
+	case a.IsZero() && !b.IsZero():
+		return -1
+	case b.IsZero() && !a.IsZero():
+		return 1
+	}
+
+	return b.Compare(a)
+}
+
 // keepAhead writes the files ahead to Config's AheadFile, at most
 // maxAhead of them, if they changed since was; a failed write is logged.
+// Those first seen at a time not known are kept first, see keptFirst:
+// one left out would count as saved on its date again.
 func (s *Server) keepAhead(was ahead) {
 	if s.aheadFile == "" || maps.EqualFunc(was.files, s.ahead.files, sameAhead) {
 		return
 	}
 
-	records := make([]aheadRecord, 0, min(len(s.ahead.files), maxAhead))
+	paths := slices.SortedFunc(maps.Keys(s.ahead.files), func(a, b string) int {
+		return cmp.Or(keptFirst(s.ahead.files[a].seen, s.ahead.files[b].seen),
+			strings.Compare(a, b))
+	})
 
-	for path, f := range s.ahead.files {
-		if len(records) == maxAhead {
-			break
-		}
+	records := make([]aheadRecord, 0, min(len(paths), maxAhead))
+
+	for _, path := range paths[:min(len(paths), maxAhead)] {
+		f := s.ahead.files[path]
 
 		seen := int64(0)
 		if !f.seen.IsZero() {

@@ -93,11 +93,11 @@ func exposure(exe string, a access) string {
 }
 
 // elevatedExposure is exposure of the copy of exe run as administrator,
-// as elevated tells, or that can't tell whether it is; "" for any other,
-// which runs with its user's rights only.
-func elevatedExposure(exe string, elevated func() (bool, error), a access) string {
-	is, err := elevated()
-	if !is && err == nil {
+// or that can't tell whether it is, as elevated tells, see
+// win.ElevatedOrUnknown; "" for any other, which runs with its user's
+// rights only.
+func elevatedExposure(exe string, elevated bool, a access) string {
+	if !elevated {
 		return ""
 	}
 

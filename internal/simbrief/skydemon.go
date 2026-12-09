@@ -110,8 +110,8 @@ const namePrefix = "SimBrief "
 // "SimBrief EDDK-EDLN", as earlier versions named the files: a code that
 // is empty once cleaned is ZZZZ.
 func routeName(p *Plan) string {
-	return namePrefix + orZZZZ(code(p.Origin, maxCode)) + "-" +
-		orZZZZ(code(p.Destination, maxCode))
+	return namePrefix + orZZZZ(ident.Code(p.Origin, maxCode)) + "-" +
+		orZZZZ(ident.Code(p.Destination, maxCode))
 }
 
 // alternatePositions are the positions of a's points, as FlightPlan

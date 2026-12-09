@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/netip"
@@ -19,7 +18,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
-	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
@@ -60,59 +58,6 @@ const (
 	targetRefresh = 10 * time.Second
 )
 
-// errSessionEnd is the cause of an end as Windows ends the session
-// (logoff, shutdown), for the log; the session's end itself is told by
-// ending, as it may come after another end started.
-var errSessionEnd = errors.New("logoff or shutdown")
-
-// ending is closed as Windows ends the session (logoff, shutdown), also
-// after the app started to stop for another reason, e.g. MSFS closing as
-// the session ends: the end then waits sessionEndWait at most, and leaves
-// a plugin update to the next start.
-type ending struct {
-	once sync.Once
-	done chan struct{}
-}
-
-type endingKey struct{}
-
-// withEnding returns ctx with the ending its work is told of, the one
-// ctx already has if any.
-func withEnding(ctx context.Context) (context.Context, *ending) {
-	if e, ok := ctx.Value(endingKey{}).(*ending); ok {
-		return ctx, e
-	}
-
-	e := &ending{done: make(chan struct{})}
-
-	return context.WithValue(ctx, endingKey{}, e), e
-}
-
-// signal tells that Windows ends the session; later calls do nothing.
-func (e *ending) signal() { e.once.Do(func() { close(e.done) }) }
-
-// endingOf is closed as Windows ends the session ctx's work runs in: never
-// without withEnding.
-func endingOf(ctx context.Context) <-chan struct{} {
-	e, ok := ctx.Value(endingKey{}).(*ending)
-	if !ok {
-		return nil
-	}
-
-	return e.done
-}
-
-// sessionEnding reports whether Windows ends the session ctx's work runs
-// in.
-func sessionEnding(ctx context.Context) bool {
-	select {
-	case <-endingOf(ctx):
-		return true
-	default:
-		return false
-	}
-}
-
 // outputs are the opened destinations.
 type outputs struct {
 	// Outputs is what the feed sends to. UDP and Serial are set only when
@@ -127,65 +72,6 @@ type outputs struct {
 
 // nmeaText describes the NMEA output, e.g. "COM11 at 115200 baud".
 func nmeaText(c *config) string { return fmt.Sprintf("%s at %d baud", c.com, c.baud) }
-
-// shutdown closes the outputs once the background work, already
-// told to stop, ended or shutdownWait passed.
-func (o *outputs) shutdown(work *sync.WaitGroup, ending <-chan struct{}, l *log.Logger) {
-	// Closing the COM port first ends a write blocked in the driver,
-	// which the wait below would otherwise sit out. An open that blocks
-	// in the driver, e.g. of a Bluetooth port whose device is off, is
-	// still waited out.
-	closeQuietly(o.Serial)
-	waitFor(work, shutdownWait, ending, "background work", l)
-	closeQuietly(o.UDP)
-}
-
-// waitFor waits until work is done, at most for wait, or sessionEndWait
-// once ending is closed, whichever ends first.
-func waitFor(
-	work *sync.WaitGroup,
-	wait time.Duration,
-	ending <-chan struct{},
-	what string,
-	l *log.Logger,
-) {
-	done := make(chan struct{})
-
-	go func() {
-		work.Wait()
-		close(done)
-	}()
-
-	deadline := time.Now().Add(wait)
-
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-
-	for {
-		select {
-		case <-done:
-			return
-		case <-ending:
-			ending = nil
-
-			if time.Now().Add(sessionEndWait).Before(deadline) {
-				timer.Reset(sessionEndWait)
-			}
-		case <-timer.C:
-			l.Printf("shutdown: gave up waiting for the %s", what)
-
-			return
-		}
-	}
-}
-
-// closeQuietly closes w if it is open; at shutdown there is nobody to tell
-// about an error.
-func closeQuietly(w any) {
-	if c, ok := w.(io.Closer); ok {
-		_ = c.Close()
-	}
-}
 
 // openOutputs opens what c, as validated by parseFlags, sends to.
 func openOutputs(c *config, l *log.Logger) (*outputs, error) {
@@ -377,81 +263,6 @@ func linksOf(
 // when the session ends, counts as none: MSFS's exit ends the app no more.
 func sessionEndQuits(auto, msfsWatched bool, gaveUp func() bool) func() bool {
 	return func() bool { return auto && (!msfsWatched || gaveUp()) }
-}
-
-// msfsProcess is MSFS, which started this copy with -auto, opened to be
-// watched.
-type msfsProcess interface {
-	// UntilExits returns a context that is done when MSFS exits, and
-	// whether MSFS is watched; l tells why not.
-	UntilExits(ctx context.Context, l *log.Logger) (context.Context, bool)
-	// Exited reports whether MSFS exited already.
-	Exited() bool
-	// GaveUp reports whether watching MSFS gave up, e.g. as its exit code
-	// can't be read: its exit then ends the app no more.
-	GaveUp() bool
-}
-
-// closedMeanwhile reports whether MSFS, which started this copy with
-// -auto, closed already, e.g. while the start waited for another copy,
-// and logs that to a log of the copy's own in the first of dirs it can:
-// starting would replace the log, update the plugin and show the icon,
-// only to quit.
-func closedMeanwhile(c *config, dirs ...string) bool {
-	if !c.auto || c.msfs == nil || !c.msfs.Exited() {
-		return false
-	}
-
-	if c.waited == 0 {
-		logfile.Ownf(dirs, "SkyDemonConnect %s: MSFS closed before the start; exiting", version)
-	} else {
-		logfile.Ownf(dirs, "SkyDemonConnect %s: MSFS closed while waiting %v for another "+
-			"copy; exiting", version, c.waited.Round(time.Second))
-	}
-
-	return true
-}
-
-// othersGone reports whether no other copy runs, as running tells,
-// waiting up to wait for one to end, how long it waited, 0 when none
-// ran, and whether it asked that one to quit: quit, unless nil, asks it,
-// see takeOver, and the wait then lasts takeOverWait at least from then.
-// Until it could ask, it asks again at each look: a copy just started
-// may not have its tray window yet.
-func othersGone(running, quit func() bool, wait time.Duration) (bool, time.Duration, bool) {
-	if !running() {
-		return true, 0, false
-	}
-
-	start := time.Now()
-	asked := false
-
-	for running() {
-		if quit != nil && !asked && quit() {
-			asked = true
-			wait = max(wait, time.Since(start)+takeOverWait)
-		}
-
-		if time.Since(start) >= wait {
-			return false, time.Since(start), asked
-		}
-
-		time.Sleep(instancePoll)
-	}
-
-	return true, time.Since(start), asked
-}
-
-// takeOver is othersGone's quit: quit for a start by MSFS (auto) that
-// runs elevated, as MSFS runs as administrator then, which a copy running
-// unelevated, e.g. one started by hand, can't reach; nil, to wait only,
-// for any other start.
-func takeOver(auto bool, elevated, quit func() bool) func() bool {
-	if auto && elevated() {
-		return quit
-	}
-
-	return nil
 }
 
 // startWatched starts the feed from sim and routes, as startFeed; with
@@ -663,56 +474,6 @@ func liveOutputs(
 				f.SetTraffic(nil)
 			}
 		}
-	}
-}
-
-// endOf returns how startFeed's work ends: stop, and endSession as
-// Windows ends the session. The end may come twice: deferred, and at
-// logoff from the tray. The routes, and closes, e.g. a form being opened
-// or a plan being saved from the tray, or an import from SimBrief, are
-// waited for alongside the rest, so that the end takes routesWait at
-// most, not shutdownWait more, or sessionEndWait once Windows ends the
-// session, also when that comes as an end for another reason already
-// waits, which a second call then waits for.
-func endOf(
-	cancel context.CancelCauseFunc,
-	requestQuit func(),
-	ending *ending,
-	routes, work *sync.WaitGroup,
-	outs *outputs,
-	l *log.Logger,
-	closes ...func(),
-) (func(), func()) {
-	var started atomic.Bool
-
-	ended := make(chan struct{})
-
-	end := func(cause error) {
-		if !started.CompareAndSwap(false, true) {
-			<-ended
-
-			return
-		}
-
-		defer close(ended)
-
-		cancel(cause)
-		requestQuit()
-
-		for _, c := range closes {
-			routes.Go(c)
-		}
-
-		var waits sync.WaitGroup
-
-		waits.Go(func() { waitFor(routes, routesWait, ending.done, "routes", l) })
-		outs.shutdown(work, ending.done, l)
-		waits.Wait()
-	}
-
-	return func() { end(nil) }, func() {
-		ending.signal()
-		end(errSessionEnd)
 	}
 }
 
@@ -928,58 +689,20 @@ func trafficWanted(sending *atomic.Bool) func() bool {
 	return sending.Load
 }
 
-// trayFailedText is what the box says when the tray icon can't be shown:
-// what to do first, then the Windows error, which tells a pilot little.
+// trayFailedText is what the box says when the tray icon can't be shown,
+// or stopped working later, see tray.ErrStopped: what to do first, then
+// the Windows error, which tells a pilot little, without ErrStopped's
+// text, which the first says already.
 func trayFailedText(err error, logPath string) string {
+	text, why := "Couldn't show the tray icon", err.Error()
+	if errors.Is(err, tray.ErrStopped) {
+		text = "The tray icon stopped working, so SkyDemonConnect quit"
+		why = strings.TrimPrefix(why, tray.ErrStopped.Error()+": ")
+	}
+
 	if logPath == "" {
-		return "Couldn't show the tray icon.\n\n" + err.Error()
+		return text + ".\n\n" + why
 	}
 
-	return "Couldn't show the tray icon; see the log, " + logPath + ".\n\n" + err.Error()
-}
-
-// insideArchive reports whether dir is where an archiver runs an exe opened
-// from inside an archive, in a folder of its own directly in one of temps,
-// the temporary folder as Windows names it, long or short: Explorer's
-// Temp1_SkyDemonConnect.zip, 7-Zip's 7zO and hex digits, e.g.
-// 7zO4C1B2A3D, or WinRAR's Rar$EX..., or a folder below it. A folder
-// named so elsewhere, e.g. a zip's own folder in Downloads, is none.
-func insideArchive(dir string, temps []string) bool {
-	parts := pathParts(dir)
-
-	return slices.ContainsFunc(temps, func(temp string) bool {
-		t := pathParts(temp)
-
-		return len(t) > 0 && len(parts) > len(t) && slices.Equal(parts[:len(t)], t) &&
-			archiveFolder(parts[len(t)])
-	})
-}
-
-// pathParts are the folders of path, in lower case, as Windows compares
-// them.
-func pathParts(path string) []string {
-	return strings.FieldsFunc(strings.ToLower(path), func(r rune) bool {
-		return r == '\\' || r == '/'
-	})
-}
-
-// archiveFolder reports whether name, in lower case, is a folder an
-// archiver extracts an archive's exe to, see insideArchive.
-func archiveFolder(name string) bool {
-	const (
-		digits = "0123456789"
-		hex    = digits + "abcdef"
-	)
-
-	if rest, ok := strings.CutPrefix(name, "7zo"); ok {
-		return rest != "" && strings.Trim(rest, hex) == ""
-	}
-
-	if rest, ok := strings.CutPrefix(name, "temp"); ok && strings.HasSuffix(rest, ".zip") {
-		n, _, found := strings.Cut(rest, "_")
-
-		return found && n != "" && strings.Trim(n, digits) == ""
-	}
-
-	return strings.HasPrefix(name, "rar$ex")
+	return text + "; see the log, " + logPath + ".\n\n" + why
 }

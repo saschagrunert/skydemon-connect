@@ -86,12 +86,8 @@ type launcher struct {
 // systemLauncher is the system's launcher.
 func systemLauncher() launcher {
 	return launcher{
-		elevated: func() bool {
-			is, err := SelfElevated()
-
-			return is || err != nil
-		},
-		desktopIsSelf: desktopIsSelf, shell: shellExecute, explorer: viaExplorer,
+		elevated: ElevatedOrUnknown, desktopIsSelf: desktopIsSelf,
+		shell: shellExecute, explorer: viaExplorer,
 	}
 }
 
@@ -228,12 +224,18 @@ func shellExecute(target string, mask uint32) error {
 
 	defer runtime.UnlockOSThread()
 
+	// A target with a NUL in it opens nothing, not the part before.
+	file, err := syscall.UTF16PtrFromString(target)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNotOpened, err)
+	}
+
 	defer InitShellCOM()()
 
 	info := shellExecuteInfo{
 		Mask: mask,
 		Verb: UTF16Ptr("open"),
-		File: UTF16Ptr(target),
+		File: file,
 		Show: swShowNormal,
 	}
 	info.Size = uint32(unsafe.Sizeof(info))

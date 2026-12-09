@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
@@ -479,7 +480,7 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	}
 
 	p := &Plan{
-		ID:           code(string(ofp.Params.RequestID), maxID),
+		ID:           ident.Code(string(ofp.Params.RequestID), maxID),
 		Origin:       origin.Ident,
 		Destination:  destination.Ident,
 		Points:       []Point{origin},
@@ -499,7 +500,7 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 		var proc Procedures
 
 		legs, proc = procedures(legs)
-		proc.Runway = code(string(ofp.Origin.Runway), maxCode)
+		proc.Runway = ident.Code(string(ofp.Origin.Runway), maxCode)
 		p.Procedures = proc
 	}
 
@@ -596,20 +597,20 @@ func alternateOf(p *Plan, ofp *apiOFP, destination Point) {
 // plan that is VFR or not, or why it can't be one, naming it.
 func alternateRoute(ofp *apiOFP, destination Point, vfr bool) (*Alternate, error) {
 	alt := &ofp.Alternate.v
-	ident := code(string(alt.ICAOCode), maxCode)
+	id := ident.Code(string(alt.ICAOCode), maxCode)
 
 	end, err := airport(&alt.apiAirport, "position")
 	if err != nil {
-		return nil, &AlternateError{Ident: ident, Err: errPosition}
+		return nil, &AlternateError{Ident: id, Err: errPosition}
 	}
 
 	if samePosition(end, destination) {
-		return nil, &AlternateError{Ident: ident, Err: errSameAirport}
+		return nil, &AlternateError{Ident: id, Err: errSameAirport}
 	}
 
 	legs, highest, err := fixesOf(ofp.AlternateNavlog.v.Fixes, destination.Ident, end.Ident)
 	if err != nil {
-		return nil, &AlternateError{Ident: ident, Err: err}
+		return nil, &AlternateError{Ident: id, Err: err}
 	}
 
 	a := &Alternate{Ident: end.Ident, Points: []Point{destination}}
@@ -617,7 +618,7 @@ func alternateRoute(ofp *apiOFP, destination Point, vfr bool) (*Alternate, error
 	if !vfr {
 		legs, a.Procedures = procedures(legs)
 		// The alternate's SID leaves from the destination's runway.
-		a.Procedures.Runway = code(string(ofp.Destination.Runway), maxCode)
+		a.Procedures.Runway = ident.Code(string(ofp.Destination.Runway), maxCode)
 	}
 
 	for _, f := range legs {
@@ -632,7 +633,7 @@ func alternateRoute(ofp *apiOFP, destination Point, vfr bool) (*Alternate, error
 
 	a.LevelFt, err = cruise(alt.CruiseAltitude, highest)
 	if err != nil {
-		return nil, &AlternateError{Ident: ident, Err: err}
+		return nil, &AlternateError{Ident: id, Err: err}
 	}
 
 	a.FlightLevel = flightLevel(a.LevelFt, ofp.Destination.TransAlt)
@@ -672,7 +673,7 @@ func alternateRead(ofp *apiOFP, p *Plan) string {
 		return "alternate -"
 	}
 
-	out := "alternate " + orNone(code(string(ofp.Alternate.v.ICAOCode), maxCode)) +
+	out := "alternate " + orNone(ident.Code(string(ofp.Alternate.v.ICAOCode), maxCode)) +
 		", cruise_altitude " + numText(ofp.Alternate.v.CruiseAltitude) + " ft, " +
 		strconv.Itoa(len(ofp.AlternateNavlog.v.Fixes)) + " fixes"
 
@@ -740,15 +741,15 @@ func fixesOf(navlog []apiFix, origin, destination string) ([]navFix, int, error)
 
 	for i := range navlog {
 		f := &navlog[i]
-		ident := code(string(f.Ident), maxCode)
+		id := ident.Code(string(f.Ident), maxCode)
 
-		if pseudo(f, ident) || endpoint(f, ident, origin, destination) {
+		if pseudo(f, id) || endpoint(f, id, origin, destination) {
 			continue
 		}
 
-		pt, err := fixPoint(f, ident)
+		pt, err := fixPoint(f, id)
 		if err != nil {
-			return nil, 0, fmt.Errorf("fix %d (%s): %w", i+1, ident, err)
+			return nil, 0, fmt.Errorf("fix %d (%s): %w", i+1, id, err)
 		}
 
 		if alt := f.AltitudeFeet; alt.ok && alt.v > 0 && alt.v <= flightplan.MaxLevelFt {
@@ -757,7 +758,7 @@ func fixesOf(navlog []apiFix, origin, destination string) ([]navFix, int, error)
 
 		out = append(out, navFix{
 			Point: pt, sidStar: strings.TrimSpace(string(f.SIDStar)) == "1",
-			via: code(string(f.Via), maxCode),
+			via: ident.Code(string(f.Via), maxCode),
 		})
 	}
 
@@ -851,18 +852,18 @@ func airport(a *apiAirport, what string) (Point, error) {
 	}
 
 	return Point{
-		Ident: code(string(a.ICAOCode), maxCode), Lat: a.Lat.v, Lon: a.Lon.v,
+		Ident: ident.Code(string(a.ICAOCode), maxCode), Lat: a.Lat.v, Lon: a.Lon.v,
 		Type: route.TypeAerodrome,
 	}, nil
 }
 
-// fixPoint is f, of the ident, as a point.
-func fixPoint(f *apiFix, ident string) (Point, error) {
+// fixPoint is f, of the ident id, as a point.
+func fixPoint(f *apiFix, id string) (Point, error) {
 	if !validPosition(f.Lat, f.Lon) {
 		return Point{}, errPosition
 	}
 
-	return Point{Ident: ident, Lat: f.Lat.v, Lon: f.Lon.v, Type: toType(string(f.Type))}, nil
+	return Point{Ident: id, Lat: f.Lat.v, Lon: f.Lon.v, Type: toType(string(f.Type))}, nil
 }
 
 // validPosition reports whether lat and lon are a position.
@@ -887,16 +888,16 @@ func samePosition(a, b Point) bool {
 	return flightplan.Position(a.Lat, a.Lon) == flightplan.Position(b.Lat, b.Lon)
 }
 
-// pseudo reports whether f, of the ident, is no point to fly to: the top
-// of climb or of descent, a position (ltlg) of the ident TOC or TOD, or
-// of the name TOP OF CLIMB or TOP OF DESCENT, all CONFIRMED. A waypoint
-// or navaid of that ident is kept.
-func pseudo(f *apiFix, ident string) bool {
+// pseudo reports whether f, of the ident id, is no point to fly to: the
+// top of climb or of descent, a position (ltlg) of the ident TOC or TOD,
+// or of the name TOP OF CLIMB or TOP OF DESCENT, all CONFIRMED. A
+// waypoint or navaid of that ident is kept.
+func pseudo(f *apiFix, id string) bool {
 	if !strings.EqualFold(strings.TrimSpace(string(f.Type)), "ltlg") {
 		return false
 	}
 
-	switch ident {
+	switch id {
 	case "TOC", "TOD":
 		return true
 	}
@@ -909,14 +910,14 @@ func pseudo(f *apiFix, ident string) bool {
 	return false
 }
 
-// endpoint reports whether f, of the ident, is the origin or the
+// endpoint reports whether f, of the ident id, is the origin or the
 // destination, an airport the route starts or ends at: its position
 // comes from origin and destination, which may differ a little from the
 // navlog's. CONFIRMED: the navlog ends with the destination, type apt,
 // without the origin, which is left out too should it come.
-func endpoint(f *apiFix, ident, origin, destination string) bool {
-	return ident != "" && strings.EqualFold(strings.TrimSpace(string(f.Type)), "apt") &&
-		(ident == origin || ident == destination)
+func endpoint(f *apiFix, id, origin, destination string) bool {
+	return id != "" && strings.EqualFold(strings.TrimSpace(string(f.Type)), "apt") &&
+		(id == origin || id == destination)
 }
 
 // toType is SkyDemon's type of a fix of SimBrief's type: apt an

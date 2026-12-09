@@ -193,38 +193,37 @@ aerodrome may be or which names are tanks', are checked by
 The screenshots of the EFB app's page in `docs/images/efb`, which
 `docs/efb.md` and the README show, are made by
 `internal/plugin/screenshots/render.js`: it loads the app's script of
-`internal/plugin/package` into Chromium, unchanged, with stand-ins for
-the EFB's globals (`harness.js`), sets up each state of `states.js`,
-e.g. `before` or `taxi`, of a made-up aircraft and route, and saves the
-page, as high as it is, at 936 px wide, the tablet's app area in
-portrait, and at 1280 px wide, on the EFB's background, at twice the
-pixels, as
-`<state>-<width>.png`. A state runs what the app does where it can: the
-cockpit set-up by its key events, the tracker tick by tick as the
-aircraft moves, the check before take-off. It runs in the linux/amd64
-build of Playwright's image, which `tools/playwright/Containerfile` pins
-by digest, with the Playwright of `tools/js`, and every text is in the
-Inter of `fonts/`, so that no system font matters; the clock and the
-sim's time are fixed, and no animation runs. So each render, on any
-machine, is of the same Chromium and gives the same pixels; on an arm64
-machine podman or docker runs it emulated, slower: on a Mac as it is, on
-Linux with `qemu-user-static` (binfmt) installed. After a change to the
-page, its styles or the states, run `make screenshots` and commit the
-images it changed: it writes only those whose pixels changed, or are
-new, optimised losslessly by the oxipng of `tools/js`, a few seconds
-each, so that the others stay as committed. A state dropped leaves its
-images, to delete. Show a new image in the docs by its relative path,
-with an `alt` text that says what it shows and a `width` of half its
-pixels or less. The release zip ships no images: its pages show the
-`alt` texts, GitHub the images. `make screenshots-check` renders them
-and fails, listing them, unless each is the committed one, pixel for
-pixel, a channel's 2 of 255 aside, and writes each that differs,
-optimised, into `build/screenshots`, with `<name>-diff.png`, the
-differences in pink over the committed image. CI's `screenshots` job
-runs it when the app's script, the renderer, its states or font, the
-images, Playwright's pins, the workflow or the Makefile's lines of them
-change, and keeps `build/screenshots` as the artifact `screenshots` when
-it fails: if in doubt, commit that artifact's images.
+`internal/plugin/package` into Chromium, unchanged, with stand-ins for the
+EFB's globals (`harness.js`), sets up each state of `states.js`, e.g.
+`before` or `taxi`, of a made-up aircraft and route, and saves the page,
+as high as it is, at each width the state names, 936 px, the tablet's app
+area in portrait, or 1280 px, a wide window, on the EFB's background, at
+twice the pixels, as `<state>-<width>.png`. A state runs what the app does
+where it can: the cockpit set-up by its key events, the tracker tick by
+tick as the aircraft moves, the check before take-off. It runs in the
+linux/amd64 build of Playwright's image, which
+`tools/playwright/Containerfile` pins by digest, with the Playwright of
+`tools/js`, and every text is in the Inter of `fonts/`, so that no system
+font matters; the clock and the sim's time are fixed, and no animation
+runs. So each render, on any machine, is of the same Chromium and gives
+the same pixels; on an arm64 machine podman or docker runs it emulated,
+slower: on a Mac as it is, on Linux with `qemu-user-static` (binfmt)
+installed. After a change to the page, its styles or the states, run
+`make screenshots` and commit the images it changed: it writes only those
+whose pixels changed, or are new, optimised losslessly by the oxipng of
+`tools/js`, a few seconds each, so that the others stay as committed. A
+state or width dropped leaves its images, to delete. Show a new image in
+the docs by its relative path, with an `alt` text that says what it shows
+and a `width` of half its pixels or less. The release zip ships no images:
+its pages show the `alt` texts, GitHub the images.
+`make screenshots-check` renders them and fails, listing them, unless each
+is the committed one, pixel for pixel, a channel's 2 of 255 aside, and
+writes each that differs, optimised, into `build/screenshots`, with
+`<name>-diff.png`, the differences in pink over the committed image. CI's
+`screenshots` job runs it when the app's script, the renderer, its states
+or font, the images, Playwright's pins, the workflow or the Makefile's
+lines of them change, and keeps `build/screenshots` as the artifact
+`screenshots` when it fails: if in doubt, commit that artifact's images.
 
 The plugin's two scripts, the route plugin's `route-plugin.js` and the EFB
 app's `SkyDemonConnect.js` in `internal/plugin/package`, are each one
@@ -254,7 +253,8 @@ own, are left out (`.prettierignore`, `eslint.config.mjs`). Should
 the typings Working Title publishes on npm of the avionics framework the
 sim ships (`@microsoft/msfs-sdk`, `-garminsdk`, `-wtg3x` for the G3X
 Touch, `-wtg3000-gtc` and `-wtg3000-common` for the G3000's GTC, and
-`-efb-api`), which `tools/js` pins:
+`-efb-api`) and of the sim's own globals, which those refer to
+(`@microsoft/msfs-types`), which `tools/js` pins:
 `internal/plugin/typecheck/msfs.d.ts` declares the globals the scripts
 read as those packages' and the few types their JSDoc names, e.g. the
 `FacilityLoader` and `Fms` that functions take, and the G3000's and the
@@ -267,7 +267,8 @@ too few arguments or one of the wrong kind, e.g. a flight phase where
 `setUserConstraintAdvanced` wants an altitude restriction, a key of the
 server's JSON misspelled, and a value that may be null used as if it
 weren't (`strictNullChecks`), but not two numbers swapped, nor anything
-of the G1000's binder, which has no typings. The rest of `strict` is off,
+of the G1000's binder, which has no typings. Of the rest of `strict`,
+`noImplicitThis` and `strictBindCallApply` are on, the others off,
 `noImplicitAny` too: it would need a type for each of the scripts' some
 700 parameters, so values the JSDoc doesn't name stay as loosely typed as
 JavaScript has them. Type a function that other fragments call, and a
@@ -289,7 +290,9 @@ zip, so it unpacks the release zip and fails on the others. The newest
 artifact isn't necessarily the newest commit's, as runs finish out of
 order. The artifacts have no build provenance; a zip published as an
 [unstable build](#unstable-builds), which needs no sign-in, keeps its
-attestation, also once the next build replaced it.
+attestation, also once the next build replaced it. A pull request's run
+that tests the real `SimConnect.dll` keeps its zip for 7 days, for that
+test.
 
 The check to require for the real `SimConnect.dll`'s test is
 `simconnect-dll-result`: it is there in every run, and passes when the
@@ -322,9 +325,9 @@ typings, oxipng and their dependencies in `tools/js/package-lock.json`,
 but for Playwright, and go-winres, govulncheck and actionlint in
 `tools/go.mod`, with the dependencies they require. A Prettier bump may
 format some files anew: run `make format` and push that to Dependabot's
-pull request. GitHub turns off scheduled workflows
-after 60 days without activity in the repository; re-enable the weekly
-`ci` run in the Actions tab if it was.
+pull request. GitHub turns off scheduled workflows after 60 days without
+activity in the repository; re-enable the weekly `ci` run in the Actions
+tab if it was.
 
 ### Trying an update
 
@@ -333,8 +336,9 @@ A copy updates itself only if its version is one as the updates parse it
 as `git describe` names it, e.g. `v0.6.1-8-gd0d7e87`. `go build` gives
 `dev`, a changed checkout `-dirty` and a clone without tags a bare
 commit: none of them update, and their **Channel** and **Check for
-updates now** say "development build". `make build` of a clean checkout with its tags names the exe like
-a build of main, which does update itself.
+updates now** say "development build". `make build` of a clean checkout
+with its tags names the exe like a build of main, which does update
+itself.
 
 The repository the updates come from (`repo` in
 `internal/update/github.go`) and the public keys

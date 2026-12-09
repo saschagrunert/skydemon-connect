@@ -324,6 +324,69 @@ func TestAirportsKeptRetry(t *testing.T) {
 	})
 }
 
+// Closed, as the app stops, the link reads the airports kept in the
+// background no more.
+func TestAirportsKeptClosed(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		cache := filepath.Join(t.TempDir(), airportsName)
+
+		err := writeAirports(cache, []position.Airport{{Ident: "EDDP", Lat: 51.4, Lon: 12.2}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		v := keepingLink(cache, testutil.Log(t))
+		v.close()
+		v.airports.known()
+		synctest.Wait()
+
+		if a := v.airports.known(); a != nil {
+			t.Errorf("read after the close: %v", a)
+		}
+	})
+}
+
+// Closing waits for a read of the airports kept that runs already: none
+// is left running once the app stopped.
+func TestAirportsCloseWaits(t *testing.T) {
+	t.Parallel()
+
+	cache := filepath.Join(t.TempDir(), airportsName)
+
+	err := writeAirports(cache, []position.Airport{{Ident: "EDDP", Lat: 51.4, Lon: 12.2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v := keepingLink(cache, testutil.Log(t))
+
+	// The read waits for loading, let go of a while after close starts.
+	v.airports.loading.Lock()
+	v.airports.known()
+
+	released := make(chan struct{})
+
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		close(released)
+		v.airports.loading.Unlock()
+	}()
+
+	v.close()
+
+	select {
+	case <-released:
+	default:
+		t.Fatal("closed while the read ran")
+	}
+
+	if a := v.airports.current(); len(a) != 1 {
+		t.Errorf("not read: %v", a)
+	}
+}
+
 // Closing waits for a form being opened from the tray, and opens none
 // after: nothing runs once the app stopped.
 func TestVATSIMFormClose(t *testing.T) {

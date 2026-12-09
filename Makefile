@@ -511,11 +511,11 @@ verify-js: ## Run verify-format, lint-js and typecheck-js in one container (need
 		'xargs -0 prettier $(PRETTIER_FLAGS) --check; p=$$?; eslint $(ESLINT_ARGS); e=$$?; \
 		tsc $(TSC_ARGS); t=$$?; [ "$$p$$e$$t" = 000 ]'
 
-# The screenshots of the EFB app's page in docs/images/efb, which the
-# docs show: internal/plugin/screenshots/render.js renders each state of
-# its states.js at each width, of the app's script of the package, with
-# made-up data, in the Chromium of Playwright's image, with Inter of its
-# fonts/ for all text. The image's linux/amd64 build, also on another
+# The screenshots of the EFB app's page in docs/images/efb, which the docs
+# show: internal/plugin/screenshots/render.js renders each state of its
+# states.js at each of its widths, of the app's script of the package,
+# with made-up data, in the Chromium of Playwright's image, with Inter of
+# its fonts/ for all text. The image's linux/amd64 build, also on another
 # CPU, e.g. emulated on an arm64 Mac, so that each render is of the same
 # Chromium, which gives the same pixels on every machine. node finds
 # Playwright and oxipng, of tools/js, by NODE_PATH. make screenshots

@@ -267,6 +267,19 @@ func TestSameValue(t *testing.T) {
 	}
 }
 
+// A text to go after others starts lower case; none stays none.
+func TestLowerFirst(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]string{
+		"Sending to this PC only": "sending to this PC only", "Ärger": "ärger", "": "",
+	} {
+		if got := lowerFirst(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
 // A tablet's address goes with this PC's, empty is auto, this PC's own
 // address is this PC alone and a list stays as typed; reading -udp back
 // gives what was typed. Auto with a tablet, which would get every

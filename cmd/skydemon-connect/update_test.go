@@ -1118,7 +1118,7 @@ func TestUpdatesOff(t *testing.T) {
 
 	a = newAppUpdate(c, "SkyDemonConnect.exe", newLiveSettings(c, "", l), nil, l)
 
-	if off := a.off(); off != noExeText || a.due() || a.finish(nil, nil) {
+	if off := a.off(nil); off != noExeText || a.due() || a.finish(nil, nil) {
 		t.Errorf("no exe: %q", off)
 	}
 
@@ -1256,7 +1256,7 @@ func TestUpdatesNotWritable(t *testing.T) {
 
 		synctest.Wait()
 
-		if off := a.off(); off != notWritableText || a.checkUpdates().Off != notWritableText ||
+		if off := a.off(nil); off != notWritableText || a.checkUpdates().Off != notWritableText ||
 			!strings.HasPrefix(a.notice(), "Updates can't be installed") {
 			t.Errorf("off %q\n%s", off, out)
 		}

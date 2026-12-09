@@ -14,8 +14,8 @@ import (
 )
 
 // The files dated ahead are kept, and read back, maxAhead of them at most,
-// with a first sight not known as such; unchanged, they aren't written
-// again.
+// with a first sight not known as such, those first, then the last seen;
+// unchanged, they aren't written again.
 func TestAheadKept(t *testing.T) {
 	t.Parallel()
 
@@ -24,11 +24,15 @@ func TestAheadKept(t *testing.T) {
 	mod := time.Date(2030, 1, 2, 3, 4, 5, 6, time.UTC)
 
 	files := map[string]seenAhead{}
-	for i := range maxAhead + 6 {
-		files["r"+strconv.Itoa(i)] = seenAhead{mod: mod, seen: mod.Add(-time.Hour), size: 9}
-	}
 
-	files["r0"] = seenAhead{mod: mod, seen: time.Time{}, size: 9}
+	for i := range maxAhead + 6 {
+		seen := mod.Add(-time.Duration(i+1) * time.Minute)
+		if i >= maxAhead {
+			seen = time.Time{}
+		}
+
+		files["r"+strconv.Itoa(i)] = seenAhead{mod: mod, seen: seen, size: 9}
+	}
 
 	s.ahead.files = files
 	s.keepAhead(ahead{files: map[string]seenAhead{}, looked: true})
@@ -48,6 +52,12 @@ func TestAheadKept(t *testing.T) {
 	back := s.readAhead(path)
 	if len(back) != maxAhead {
 		t.Errorf("%d read back", len(back))
+	}
+
+	for i := maxAhead - 6; i < maxAhead; i++ {
+		if _, ok := back["r"+strconv.Itoa(i)]; ok {
+			t.Errorf("r%d kept, seen before the others", i)
+		}
 	}
 
 	for p, f := range back {
@@ -95,7 +105,7 @@ func TestAheadKept(t *testing.T) {
 
 // A file dated ahead is another of the same path once its size or time
 // changed: seen anew, at its first sight once a look ended, else at a
-// time not known, while it is still ahead, its date once that passed.
+// time not known, also once its date passed.
 // One dated before now counts as saved at its date, one a little ahead
 // as saved now, also at a start's first look.
 func TestAheadSavedAt(t *testing.T) {
@@ -126,7 +136,9 @@ func TestAheadSavedAt(t *testing.T) {
 		{
 			"not known, passed",
 			file{path: "passed", mod: now.Add(-time.Second), size: 9},
-			true, now.Add(-time.Second), false,
+			true,
+			time.Time{},
+			true,
 		},
 		{
 			"known, passed",
@@ -218,5 +230,44 @@ func TestAheadWalkFails(t *testing.T) {
 	_, err = newest(routes, a, time.Now())
 	if err != nil || len(a.files) != 1 {
 		t.Errorf("%v: %v", err, a.files)
+	}
+}
+
+// A file dated ahead that a start's first look finds counts as older than
+// a route saved after it, also once its date passed: it doesn't become
+// the newest then.
+func TestAheadPassedStaysOlder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	start := time.Now()
+	a := &ahead{files: map[string]seenAhead{}}
+
+	dated := func(name string, mod time.Time) string {
+		path := filepath.Join(dir, name)
+		testutil.WriteFile(t, path, "x")
+
+		err := os.Chtimes(path, mod, mod)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return path
+	}
+
+	synced := dated("synced.flightplan", start.Add(3*time.Hour))
+
+	f, err := newest(dir, a, start)
+	if err != nil || f.path != synced || !f.saved.IsZero() {
+		t.Fatalf("first look: %+v, %v", f, err)
+	}
+
+	later := dated("later.flightplan", start.Add(time.Hour))
+
+	for _, now := range []time.Time{start.Add(time.Hour + time.Minute), start.Add(4 * time.Hour)} {
+		f, err = newest(dir, a, now)
+		if err != nil || f.path != later {
+			t.Errorf("at %s: %+v, %v", now.Sub(start), f, err)
+		}
 	}
 }

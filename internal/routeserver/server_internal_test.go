@@ -1,6 +1,8 @@
 package routeserver
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -41,5 +43,23 @@ func TestNoRouteYet(t *testing.T) {
 
 	if got := s.noRouteYet(); got != "none saved yet" {
 		t.Errorf("after: %q", got)
+	}
+}
+
+// A load retried that fails, with none failed before, as a look between
+// may leave it, is logged, as a load that fails anew.
+func TestLoadFailsAfterNone(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	s := New(&Config{Dir: t.TempDir(), Log: l})
+
+	s.mu.Lock()
+	s.loadLocked(file{path: filepath.Join("routes", "r.flightplan")}, false,
+		&readRoutes{err: errTooBig})
+	s.mu.Unlock()
+
+	if want := "route: r.flightplan: " + errTooBig.Error(); !strings.Contains(out.String(), want) {
+		t.Errorf("log:\n%s", out.String())
 	}
 }

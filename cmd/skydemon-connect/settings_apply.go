@@ -379,8 +379,13 @@ func (a *applied) told() tray.Told {
 }
 
 // lowerFirst is text with its first letter lower case, to go after
-// others, e.g. "Sending to this PC only" as "sending to this PC only".
+// others, e.g. "Sending to this PC only" as "sending to this PC only";
+// "" stays "".
 func lowerFirst(text string) string {
+	if text == "" {
+		return ""
+	}
+
 	r, n := utf8.DecodeRuneInString(text)
 
 	return string(unicode.ToLower(r)) + text[n:]

@@ -103,6 +103,50 @@ func TestReadDamaged(t *testing.T) {
 	}
 }
 
+// No more records are read than fixes are kept, also of those that aren't
+// fixes: a file that unzips to far more, e.g. as it is damaged, isn't read
+// to its end.
+func TestReadBounded(t *testing.T) {
+	t.Parallel()
+
+	var b bytes.Buffer
+
+	err := simfixes.Write(&b, []simfixes.Fix{fix(t, simfixes.NDB, "AB", 50, 7)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r, err := gzip.NewReader(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var raw bytes.Buffer
+
+	_, err = raw.ReadFrom(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	head, good := raw.Bytes()[:8], raw.Bytes()[8:]
+	bad := append([]byte(nil), good...)
+	bad[8] = 'a'
+
+	// Three records that aren't fixes, then the fix.
+	data := gzipped(t, append(append(append([]byte(nil), head...), bytes.Repeat(bad, 3)...),
+		good...))
+
+	got, err := simfixes.ReadAtMost(bytes.NewReader(data), simfixes.NDB, 4)
+	if err != nil || len(got) != 1 {
+		t.Errorf("4 at most: %+v, %v", got, err)
+	}
+
+	got, err = simfixes.ReadAtMost(bytes.NewReader(data), simfixes.NDB, 3)
+	if err == nil {
+		t.Errorf("3 at most: %+v", got)
+	}
+}
+
 // Reading never panics, and gives fixes only.
 func FuzzRead(f *testing.F) {
 	var b bytes.Buffer

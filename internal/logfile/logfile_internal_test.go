@@ -1,9 +1,11 @@
 package logfile
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -577,6 +579,124 @@ func TestFile(t *testing.T) {
 
 	if none.Path() != "" {
 		t.Errorf("path %q", none.Path())
+	}
+}
+
+// A log is written up to its limit, then told so, once, and then only
+// the updater's lines and how the run ended: that it did as it should, or
+// Windows ended the session, so that the next start doesn't take it for a
+// crash.
+func TestCapped(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	c := &capped{w: &out, size: 0, limit: 100, full: false}
+	l := log.New(c, "", flags)
+
+	for range 10 {
+		l.Print("0123456789")
+	}
+
+	l.Print(SessionEndLine)
+	l.Print("more")
+	l.Print("update: not installed")
+	l.Print("log: update: left out")
+	l.Print(ByeLine)
+
+	got := out.String()
+	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+
+	if len(lines) != 8 || strings.Count(got, " 0123456789\n") != 4 ||
+		!strings.HasSuffix(lines[4], " "+truncatedLine) ||
+		!strings.HasSuffix(lines[5], " "+SessionEndLine) ||
+		!strings.HasSuffix(lines[6], " update: not installed") ||
+		!strings.HasSuffix(lines[7], " "+ByeLine) || Crashed(out.Bytes()) {
+		t.Errorf("log:\n%s", got)
+	}
+
+	if !strings.Contains(truncatedLine, fmt.Sprintf(" %d MiB:", maxLog>>20)) {
+		t.Errorf("%q doesn't tell maxLog", truncatedLine)
+	}
+
+	// A short line after a long one that got the log past limit is left
+	// out too.
+	out.Reset()
+
+	c = &capped{w: &out, size: 90, limit: 100, full: false}
+	l = log.New(c, "", flags)
+	l.Print(strings.Repeat("x", 400))
+	l.Print("short")
+
+	if lines = strings.Split(out.String(), "\n"); len(lines) != 3 ||
+		!strings.HasSuffix(lines[0], strings.Repeat("x", 400)) ||
+		!strings.HasSuffix(lines[1], " "+truncatedLine) || !c.full {
+		t.Errorf("log:\n%s", out.String())
+	}
+
+	// A line that passes is told left out of the lines after it too.
+	out.Reset()
+
+	c = &capped{w: &out, size: 90, limit: 100, full: false}
+	log.New(c, "", flags).Print(ByeLine)
+
+	if lines = strings.Split(out.String(), "\n"); len(lines) != 3 ||
+		!strings.HasSuffix(lines[0], " "+truncatedLine) || !strings.HasSuffix(lines[1], " bye") {
+		t.Errorf("log:\n%s", out.String())
+	}
+}
+
+// A File's log that gets full, e.g. one appended to, gets no more lines
+// but the one that tells so, the updater's, and ByeLine as it closes;
+// opened again, it isn't told so again.
+func TestFileCapped(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, Name)
+
+	// Sized before it's opened to append to: Windows doesn't let a file
+	// opened so be truncated.
+	err := os.WriteFile(path, nil, Mode)
+	if err == nil {
+		err = os.Truncate(path, maxLog-1)
+	}
+
+	var f *os.File
+	if err == nil {
+		f, err = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, Mode)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	logFile := Attach(f)
+	logFile.Logger().Print("left out")
+	logFile.Logger().Print("left out too")
+	logFile.Close()
+	logFile.Reopen()
+	logFile.Logger().Print("left out again")
+	logFile.Close()
+
+	l, closeLog := AppendIn(path, dir)
+	l.Print("left out once more")
+	l.Print("update: not installed")
+	closeLog()
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tail := string(b[maxLog-1:])
+	if lines := strings.Split(tail, "\n"); len(lines) != 7 ||
+		!strings.HasSuffix(lines[0], " left out") ||
+		!strings.HasSuffix(lines[1], " "+truncatedLine) || !strings.HasSuffix(lines[2], " bye") ||
+		!strings.HasSuffix(lines[3], " bye") ||
+		!strings.HasSuffix(lines[4], " update: not installed") ||
+		!strings.HasSuffix(lines[5], " bye") {
+		t.Errorf("after %d bytes: %q", maxLog-1, tail)
 	}
 }
 

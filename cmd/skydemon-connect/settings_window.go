@@ -7,9 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -42,15 +40,6 @@ const (
 	keyHidden = 8
 )
 
-var (
-	errTabletAuto = errors.New("don't add a tablet to auto: it then gets every position " +
-		"twice; give the tablet alone, or leave the field empty for auto")
-	errNoTarget  = errors.New("give the tablet's IP address or host name")
-	errNotFull   = errors.New(`give the folder's full path, e.g. D:\SkyDemon\Routes`)
-	errNotAnAddr = errors.New("isn't an IP address or host name, e.g. 192.168.1.23")
-	errAutoPort  = errors.New(`"auto" takes no port; leave the field empty for auto`)
-)
-
 // logReadErr logs err, of reading the settings, unless it was the last
 // logged: once again only after another, or after none.
 func (s *liveSettings) logReadErr(err error) {
@@ -72,14 +61,15 @@ func (s *liveSettings) logReadErr(err error) {
 // off is why the item of the option name is greyed out, "" for none: the
 // option was given at the start, e.g. by MSFS's entry of an older
 // version, which a click on Start with MSFS moves into the settings,
-// after which it says so, or there is no folder for settings.
-func (s *liveSettings) off(name string) string {
+// after which it says so, as values, the settings the window read, see
+// current, tell, or there is no folder for settings.
+func (s *liveSettings) off(name string, values map[string]string) string {
 	switch {
 	case s.dir == "":
 		return noFolderText
 	case name == "" || !s.started.given[name]:
 		return ""
-	case s.started.auto && s.moved.Load() && s.optionsSaved():
+	case s.started.auto && s.moved.Load() && s.savedIn(values):
 		return movedText
 	case s.started.auto:
 		return fromEntryText
@@ -128,131 +118,6 @@ func (s *liveSettings) applyUDP(value string) bool {
 	s.useUDP(spec)
 
 	return true
-}
-
-// sendingText says where positions go, to the tablet text, see udpFor.
-func sendingText(text string) string {
-	value := udpFor(text)
-
-	switch {
-	case value == targets.Auto:
-		return "Sending to this PC and every local network"
-	case isThisPC(value):
-		return "Sending to this PC only"
-	case strings.EqualFold(value, strings.TrimSpace(text)):
-		return "Sending to " + value
-	}
-
-	return "Sending to " + strings.TrimSpace(text) + " and this PC"
-}
-
-// udpFor is the -udp of the tablet text typed: auto without one, this PC
-// and the tablet with one, this PC alone for it, a list, e.g. with ports,
-// as it is, and auto in any case as auto.
-func udpFor(text string) string {
-	text = strings.TrimSpace(text)
-
-	switch {
-	case text == "":
-		return targets.Auto
-	case isAuto(text) && !strings.Contains(text, ","):
-		return strings.ToLower(text)
-	case strings.Contains(text, ",") || isThisPC(text):
-		return text
-	}
-
-	return thisPC + "," + text
-}
-
-// tabletOf is the tablet's address of a -udp value, as udpFor makes it,
-// "" for auto, and the value as it is otherwise.
-func tabletOf(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" || isAuto(value) {
-		return ""
-	}
-
-	first, rest, ok := strings.Cut(value, ",")
-	first = strings.TrimSpace(first)
-
-	if ok && !strings.Contains(rest, ",") && isThisPC(first) {
-		return strings.TrimSpace(rest)
-	}
-
-	return value
-}
-
-// isThisPC reports whether a -udp target is this PC's address, with the
-// port or without.
-func isThisPC(target string) bool {
-	return target == thisPC || target == thisPC+":"+strconv.Itoa(foreflight.Port)
-}
-
-// isAuto reports whether a -udp target is auto, with a port or not.
-func isAuto(target string) bool {
-	t := strings.ToLower(strings.TrimSpace(target))
-
-	return t == targets.Auto || strings.HasPrefix(t, targets.Auto+":")
-}
-
-// checkTablet says what is wrong with the tablet text typed, nil for
-// nothing: auto may not come with others, as the tablet would get every
-// position twice, and the list must send somewhere.
-func checkTablet(text string) error {
-	value := udpFor(text)
-
-	list := strings.Split(value, ",")
-	if len(list) > 1 && slices.ContainsFunc(list, isAuto) {
-		return errTabletAuto
-	}
-
-	spec, err := targets.Parse(value, foreflight.Port)
-
-	switch {
-	case err != nil && slices.ContainsFunc(list, isAuto):
-		return errAutoPort
-	case err != nil:
-		return fmt.Errorf("%q %w", strings.TrimSpace(text), errNotAnAddr)
-	}
-
-	if spec.Empty() {
-		return errNoTarget
-	}
-
-	return nil
-}
-
-// uncheckedText says a routes folder couldn't be checked in time.
-const uncheckedText = "not checked as it didn't answer in time"
-
-// folderWait is how long checkFolder waits for a folder's check: one on
-// a server that doesn't answer, e.g. a share of a PC switched off, would
-// else hold the box, and with it the tray, until Windows gives up.
-const folderWait = 2 * time.Second
-
-// checkFolder says what is wrong with a routes folder typed, nil for
-// nothing: it must be a full path of a folder there, as isFolder tells,
-// or "". A folder isFolder doesn't tell of within wait is taken, and
-// reported unchecked.
-func checkFolder(text string, isFolder func(string) error, wait time.Duration) (bool, error) {
-	if text == "" {
-		return false, nil
-	}
-
-	if !filepath.IsAbs(text) {
-		return false, errNotFull
-	}
-
-	checked := make(chan error, 1)
-
-	go func() { checked <- isFolder(text) }()
-
-	select {
-	case err := <-checked:
-		return false, err
-	case <-time.After(wait):
-		return true, nil
-	}
 }
 
 // maskKey shows a key's end only, e.g. "ending in 4f2a", and none of a
@@ -386,11 +251,11 @@ func (w *settingsWindow) window() *tray.SettingsWindow {
 			w.startGroup(seen, &notes),
 			w.networkGroup(&now, values, seen),
 			w.routesGroup(&now, values, seen),
-			w.accountsGroup(&now, &notes),
+			w.accountsGroup(&now, values, &notes),
 		},
 	}
 
-	if g, ok := w.updatesGroup(); ok {
+	if g, ok := w.updatesGroup(values); ok {
 		f.Groups = append(f.Groups, g)
 	}
 
@@ -471,7 +336,7 @@ func (w *settingsWindow) networkGroup(
 	s := w.s
 
 	tablet := win.FormField{
-		Kind: win.FieldText, Label: labelTablet, Off: s.off("udp"),
+		Kind: win.FieldText, Label: labelTablet, Off: s.off("udp", values),
 		Text: tabletOf(values["udp"]), Cue: "empty: this PC and every local network",
 		Check: checkTablet,
 	}
@@ -487,7 +352,7 @@ func (w *settingsWindow) networkGroup(
 	}
 
 	traffic := win.FormField{
-		Kind: win.FieldCheck, Label: labelTraffic, Off: s.off("no-traffic"),
+		Kind: win.FieldCheck, Label: labelTraffic, Off: s.off("no-traffic", values),
 		Checked: !now.noTraffic,
 	}
 
@@ -500,7 +365,8 @@ func (w *settingsWindow) networkGroup(
 	}
 
 	gdl := win.FormField{
-		Kind: win.FieldCheck, Label: labelGDL90, Off: s.off("no-gdl90"), Checked: !now.noGDL90,
+		Kind: win.FieldCheck, Label: labelGDL90, Off: s.off("no-gdl90", values),
+		Checked: !now.noGDL90,
 	}
 	if gdl.Off == "" && s.started.spec.Empty() {
 		gdl.Off = "UDP is off"
@@ -521,12 +387,15 @@ func (w *settingsWindow) routesGroup(
 
 	return win.FormGroup{Title: "SkyDemon routes", Fields: []win.FormField{
 		{
-			Kind: win.FieldCheck, Label: labelRoutes, Off: s.off("no-route"),
+			Kind: win.FieldCheck, Label: labelRoutes, Off: s.off("no-route", values),
 			Checked: !now.noRoute,
 		},
 		{
-			Kind: win.FieldText, Label: labelFolder, Off: s.off("routes"), Text: values["routes"],
-			Cue: `SkyDemon's own, SkyDemon\Routes in Documents`,
+			Kind:  win.FieldText,
+			Label: labelFolder,
+			Off:   s.off("routes", values),
+			Text:  values["routes"],
+			Cue:   `SkyDemon's own, SkyDemon\Routes in Documents`,
 			Check: func(text string) error {
 				var err error
 
@@ -542,7 +411,11 @@ func (w *settingsWindow) routesGroup(
 // accountsGroup is the SimBrief user and the openAIP key, in files of
 // their own, with whether new SimBrief plans are imported by themselves,
 // noting at the top an openAIP key in the environment, which goes first.
-func (w *settingsWindow) accountsGroup(now *config, notes *[]string) win.FormGroup {
+func (w *settingsWindow) accountsGroup(
+	now *config,
+	values map[string]string,
+	notes *[]string,
+) win.FormGroup {
 	s := w.s
 
 	if s.getenv(openAIPKeyEnv) != "" {
@@ -551,7 +424,7 @@ func (w *settingsWindow) accountsGroup(now *config, notes *[]string) win.FormGro
 
 	return win.FormGroup{Title: "Accounts", Fields: []win.FormField{
 		{
-			Kind: win.FieldText, Label: labelSimBrief, Off: s.off(""),
+			Kind: win.FieldText, Label: labelSimBrief, Off: s.off("", values),
 			Text: s.fileLine(simbriefUserFile), Cue: "username or pilot ID",
 			Check: func(text string) error {
 				if text == "" {
@@ -564,11 +437,11 @@ func (w *settingsWindow) accountsGroup(now *config, notes *[]string) win.FormGro
 			},
 		},
 		{
-			Kind: win.FieldCheck, Label: labelAuto, Off: s.off("no-simbrief-auto"),
+			Kind: win.FieldCheck, Label: labelAuto, Off: s.off("no-simbrief-auto", values),
 			Checked: !now.noSimBriefAuto,
 		},
 		{
-			Kind: win.FieldText, Label: labelOpenAIP, Off: s.off(""),
+			Kind: win.FieldText, Label: labelOpenAIP, Off: s.off("", values),
 			Text: s.fileLine(openAIPKeyFile), Cue: "API key, from your profile on openaip.net",
 			Secret: true,
 			Check: func(text string) error {
@@ -583,7 +456,7 @@ func (w *settingsWindow) accountsGroup(now *config, notes *[]string) win.FormGro
 }
 
 // updatesGroup is the updates' channel, ok false without updates.
-func (w *settingsWindow) updatesGroup() (win.FormGroup, bool) {
+func (w *settingsWindow) updatesGroup(values map[string]string) (win.FormGroup, bool) {
 	a := w.updates
 	if a == nil {
 		return win.FormGroup{}, false
@@ -591,7 +464,7 @@ func (w *settingsWindow) updatesGroup() (win.FormGroup, bool) {
 
 	channels := update.Channels()
 	choice := win.FormField{
-		Kind: win.FieldChoice, Label: labelChannel, Off: a.off(),
+		Kind: win.FieldChoice, Label: labelChannel, Off: a.off(values),
 		Choices: make([]string, len(channels)), Chosen: slices.Index(channels, a.channel()),
 	}
 

@@ -2,10 +2,11 @@ package aircraft
 
 import (
 	"bytes"
-	"encoding/xml"
 	"fmt"
 	"math"
 	"strconv"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
 // Profile is a SkyDemon aircraft profile of the sim's aircraft, in
@@ -379,11 +380,9 @@ func (p *Profile) fuelCapacity() float64 {
 	return total
 }
 
-// attr writes ` name="value"`, value escaped.
+// attr writes ` name="value"`, value escaped, see flightplan.Attr.
 func attr(b *bytes.Buffer, name, value string) {
-	b.WriteString(" " + name + `="`)
-	_ = xml.EscapeText(b, []byte(value)) // a bytes.Buffer doesn't fail
-	b.WriteString(`"`)
+	b.WriteString(" " + name + `="` + flightplan.Attr(value) + `"`)
 }
 
 // six is v with six decimals, as SkyDemon writes masses, fuel and speeds;

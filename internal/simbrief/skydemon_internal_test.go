@@ -130,7 +130,7 @@ func TestFlightPlanAlternate(t *testing.T) {
 		t.Errorf("alternate %+v", alt)
 	}
 
-	// Without an alternate, the plan's route alone, as Format writes it.
+	// Without an alternate, the plan's route alone, as FormatRoutes writes one.
 	p.Alternate = nil
 	if got := FlightPlan(p, nil); bytes.Contains(got, []byte("<Route ")) {
 		t.Errorf("without\n%s", got)

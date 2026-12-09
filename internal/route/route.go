@@ -141,10 +141,11 @@ type Nearer interface {
 }
 
 // Aircraft is the aircraft a route is planned for, as named in SkyDemon.
+// Type, its ICAO type, is for the forms only: the plugins don't read it.
 type Aircraft struct {
 	Name         string `json:"name"`
 	Registration string `json:"registration"`
-	Type         string `json:"type"`
+	Type         string `json:"-"`
 }
 
 // Load is what a loading point of the route's weight and balance holds.
@@ -182,12 +183,13 @@ type Performance struct {
 	// file; the profile's own airspeed and burn alone without any.
 	Entries []CruiseEntry `json:"entries"`
 	// ClimbFpm is the rate of climb at sea level, ClimbFpmCeiling at the
-	// ceiling, and so the climb's burns.
+	// ceiling, and so the climb's burns: the plugins don't read the one
+	// at the ceiling.
 	ClimbFpm         float64 `json:"climbFpm"`
 	ClimbFpmCeiling  float64 `json:"climbFpmCeiling"`
 	ClimbKIAS        float64 `json:"climbKias"`
 	ClimbBurn        float64 `json:"climbBurn"`
-	ClimbBurnCeiling float64 `json:"climbBurnCeiling"`
+	ClimbBurnCeiling float64 `json:"-"`
 	// DescentFpm is the rate of descent, positive.
 	DescentFpm  float64 `json:"descentFpm"`
 	DescentKIAS float64 `json:"descentKias"`
@@ -250,11 +252,10 @@ type Route struct {
 	SavedAt int64 `json:"savedAt"`
 	LevelFt int   `json:"levelFt"`
 	// FlightLevel is whether LevelFt is a flight level.
-	FlightLevel   bool     `json:"flightLevel"`
-	VFR           bool     `json:"vfr"`
-	Aircraft      Aircraft `json:"aircraft"`
-	CruiseProfile string   `json:"cruiseProfile"`
-	Loads         []Load   `json:"loads"`
+	FlightLevel bool     `json:"flightLevel"`
+	VFR         bool     `json:"vfr"`
+	Aircraft    Aircraft `json:"aircraft"`
+	Loads       []Load   `json:"loads"`
 	// FuelUnit is "L" or "kg".
 	FuelUnit string `json:"fuelUnit"`
 	// FuelUnitAssumed is whether FuelUnit is "L" only for want of the

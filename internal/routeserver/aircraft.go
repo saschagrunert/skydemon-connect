@@ -3,7 +3,6 @@ package routeserver
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -72,12 +71,6 @@ func postsAircraft(r *http.Request) bool {
 // within openEvery, while one is made, or more than makeLimiter lets
 // through, 429; while the app stops, 503; the maker's error, 500.
 func (s *Server) makeAircraft(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get(FileHeader) != "1" {
-		http.Error(w, "forbidden", http.StatusForbidden)
-
-		return
-	}
-
 	// ServeHTTP set a deadline for it: the server has no read timeout.
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, aircraft.MaxRequest))
 	if err != nil {
@@ -94,9 +87,8 @@ func (s *Server) makeAircraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// No write timeout: SimBrief may take a while, within AircraftWait. A
-	// ResponseRecorder has none to lift.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	// SimBrief may take a while, within AircraftWait.
+	noWriteTimeout(w)
 
 	if s.stopping.Load() {
 		http.Error(w, ErrStopping.Error(), http.StatusServiceUnavailable)
@@ -120,13 +112,7 @@ func (s *Server) makeAircraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-
-	err = json.NewEncoder(w).Encode(result)
-	if err != nil {
-		s.log.Printf("route: aircraft: send: %v", err)
-	}
+	s.sendJSON(w, http.StatusOK, result, "aircraft: send")
 }
 
 // makeProfile makes the aircraft sim, of the request key, within AircraftWait,
@@ -202,7 +188,7 @@ func (l *makeLimiter) start(key [sha256.Size]byte) error {
 		return ErrJustCreated
 	}
 
-	err := l.asked.start(makeEvery, makesPerHour, ErrTooMany)
+	_, err := l.asked.start(makeEvery, makesPerHour, ErrTooMany)
 	if err != nil {
 		return err
 	}
