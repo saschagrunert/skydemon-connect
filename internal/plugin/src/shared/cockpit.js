@@ -457,6 +457,36 @@
     },
   };
 
+  // The other side of a radio of SETUP_VARS' key, its standby of an
+  // active, its active of a standby: a key of SETUP_VARS, else the
+  // SimVar, in the key's unit.
+  const RADIO_SIDES = {
+    com1: "com1s",
+    com1s: "com1",
+    com2: "com2s",
+    com2s: "com2",
+    nav1s: "NAV ACTIVE FREQUENCY:1",
+    nav2s: "NAV ACTIVE FREQUENCY:2",
+    adfs: "ADF ACTIVE FREQUENCY:1",
+  };
+
+  /**
+   * The value of the other side of the radio of SETUP_VARS' key now, see
+   * RADIO_SIDES, in the key's unit; undefined for a key of none.
+   * @param {string} key
+   * @returns {number | undefined}
+   */
+  function radioSide(key) {
+    /** @type {string | undefined} */
+    const side = /** @type {Record<string, string>} */ (RADIO_SIDES)[key];
+    if (!side) {
+      return undefined;
+    }
+    return side in SETUP_VARS
+      ? setupVar(side)
+      : Number(SimVar.GetSimVarValue(side, SETUP_VARS[key].unit));
+  }
+
   /** The value of SETUP_VARS' key in the sim now. */
   function setupVar(key) {
     /** @type {{ name: string, unit: string, fallback?: string, or?: string }} */
@@ -539,7 +569,8 @@
    * parts and failed, the summary's, see setupSummary, for the EFB app's
    * page, which has room for all of it; later, what to tell instead once
    * a value it set changed after its read back, or one not taken at first
-   * was set again, see recheck, null where none did: never fails.
+   * was set again, see recheck, null where none did: never fails. Its
+   * own later is what the set-up's late read again tells after it.
    * again: it set again what the route, saved again in SkyDemon,
    * changed, see CockpitSetup.again.
    * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null>, again?: boolean }} SetupTold
@@ -597,8 +628,12 @@
    * see readStep; got, what was read back, shown, the line said of it
    * since, and back, what the aircraft put back, or held as one not
    * taken at first, once set again, see recheck; byKnob: a KAS 297B's
-   * knob clicked to set it, see altitudeSet.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean }} SetupStep
+   * knob clicked to set it, see altitudeSet. Of the set-up, see attempt:
+   * held, what the aircraft held right before it, and side, what the
+   * other side of its radio held at the read back, see radioSide, which
+   * the late read again tells the aircraft's own and the pilot's flip
+   * by, see recheckPass.
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, held?: number, side?: number }} SetupStep
    */
 
   /**
@@ -621,11 +656,11 @@
    * from the pilot's. One whose radio or data is missing is left out,
    * said in its line. Without power for the
    * avionics yet, as cold and dark, the route waits for it to last, see
-   * tick and watchPower. What it set is read back, and once more a while
-   * later, see recheck, which sets again, once, what didn't stay or
-   * wasn't taken: one the pilot sets after that stays. Each step it
-   * takes is in state, which SkyDemonConnect logs as it changes: never
-   * one that no longer holds.
+   * tick and watchPower. What it set is read back, and twice more a
+   * while later, see recheck, each of which sets again, once, what didn't
+   * stay or wasn't taken: one the pilot sets after the last stays. Each
+   * step it takes is in state, which SkyDemonConnect logs as it changes:
+   * never one that no longer holds.
    */
   class CockpitSetup {
     /**
@@ -1154,6 +1189,9 @@
       this.freqs = frequencyList(found.departure);
       comSteps(found, steps, skipped);
       navaidSteps(found, steps, skipped);
+      for (const s of steps) {
+        s.held = now[s.key];
+      }
       const plan = loadsPlan(found, null, skipped);
       this.loads = !plan && enginesOff() ? held : null;
 
@@ -1179,6 +1217,7 @@
       const bad = new Set();
       for (const s of steps) {
         const line = readStep(s, now);
+        s.side = radioSide(s.key);
         if (s.result === "not") {
           failed.push(s.label);
           bad.add(line);
@@ -1220,7 +1259,7 @@
         steps: new Map(steps.map((st) => [st.key, st])),
         departure: found.departure,
       };
-      told.later = this.recheck(told, steps, loaded, current, generation);
+      told.later = this.recheck(told, steps, loaded, current, generation, true);
       return told;
     }
 
@@ -1464,37 +1503,115 @@
      * whose radios boot slower than the avionics' power lasts, e.g. a TDS
      * GTN, may put back its own frequency a moment after the sim's radio
      * took what was set, also another than it held before, e.g. one it
-     * stored. Any value no longer as set is set again, once, while the
-     * set-up is on and the aircraft at the route's start, not taxiing,
-     * and read once more SETUP_RECHECK_MS later: taken then, its line
-     * says so; changed again, or not set again, it is not taken, logged
-     * as an error: within the seconds of the set-up, the aircraft's own
-     * can't be told from the pilot's. So is, by the same rules, each
-     * value not taken at the read back, or changed meanwhile, see
-     * readStep, e.g. by a GTN still booting: as set by now, it is taken;
-     * else set again, once, and read once more: taken then, its line
-     * says so; else it is not taken, its notTaken line, or where the KAS
-     * 297B's knob left it between, a line saying so. Not set again, its
-     * line stays. One a set again set since, see again, is left to
-     * it. The summary and state follow, unless a set again told since,
-     * see latest: then what this did is only logged. loaded: the fuel and
-     * payload were. Never fails.
+     * stored. How, see recheckPass. With late, as for the set-up, not a
+     * set again, each frequency taken by then is read once more about
+     * SETUP_LATE_RECHECK_MS after the read back, see recheckPass, as a
+     * GTN may finish booting only after the first: what that tells is
+     * the later of what this returns, or, where the first told nothing,
+     * what it returns. None after it. loaded: the fuel and payload were.
+     * Never fails.
      * @param {SetupTold} told
      * @param {SetupStep[]} steps
      * @param {boolean} loaded
      * @param {() => boolean} current
      * @param {number} generation
+     * @param {boolean} [late]
      * @returns {Promise<SetupTold | null>}
      */
-    async recheck(told, steps, loaded, current, generation) {
-      const set = steps.filter((s) => s.result === "set");
+    async recheck(told, steps, loaded, current, generation, late) {
+      const first = await this.recheckPass(
+        told,
+        told,
+        steps,
+        false,
+        loaded,
+        current,
+        generation,
+        SETUP_RECHECK_MS,
+      );
+      if (!first || !late) {
+        return first && first.later;
+      }
+      /** @type {(base: SetupTold) => Promise<SetupTold | null>} */
+      const lastly = (base) =>
+        this.recheckPass(
+          told,
+          base,
+          steps,
+          true,
+          loaded,
+          current,
+          generation,
+          Math.max(0, SETUP_LATE_RECHECK_MS - first.waited),
+        ).then((r) => r && r.later);
+      if (first.later) {
+        first.later.later = lastly(first.later);
+        return first.later;
+      }
+      return lastly(told);
+    }
+
+    /**
+     * A read again of recheck, wait after the last, of each value of
+     * steps that told has as set, and, but late, of each not taken at
+     * the read back, or changed meanwhile, see readStep. Late, it reads
+     * only the radios' frequencies, which a booting GTN puts back, and
+     * sets again only one back at the aircraft's own, what it held right
+     * before the set-up or put back since: that far after the set-up,
+     * another may be the pilot's, as is a radio flipped, whose sides
+     * swapped what was set, or held; both are left alone, only logged,
+     * and so is one not set again, e.g. taxiing. Else, any value no
+     * longer as set is set again, once, while the set-up is on and the
+     * aircraft at the route's start, not taxiing, and read once more
+     * SETUP_RECHECK_MS later: taken then, its line says so; changed
+     * again, or not set again, it is not taken, logged as an error:
+     * within the seconds of the set-up, the aircraft's own can't be told
+     * from the pilot's. So is, by the same rules, each value not taken at
+     * the read back, or changed meanwhile, e.g. by a GTN still booting:
+     * as set by now, it is taken; else set again, once, and read once
+     * more: taken then, its line says so; else it is not taken, its
+     * notTaken line, or where the KAS 297B's knob left it between, a line
+     * saying so. Not set again, its line stays. One a set again set
+     * since, see again, is left to it. The summary and state follow, of
+     * base's lines, what was told last, unless a set again told since
+     * told, see latest: then what this did is only logged. Returns later,
+     * what to tell instead, null for nothing, and waited, how long it
+     * waited; null once the flight was left, or where there is nothing to
+     * read. Never fails.
+     * @param {SetupTold} told
+     * @param {SetupTold} base
+     * @param {SetupStep[]} steps
+     * @param {boolean} late
+     * @param {boolean} loaded
+     * @param {() => boolean} current
+     * @param {number} generation
+     * @param {number} wait
+     * @returns {Promise<{ later: SetupTold | null, waited: number } | null>}
+     */
+    async recheckPass(
+      told,
+      base,
+      steps,
+      late,
+      loaded,
+      current,
+      generation,
+      wait,
+    ) {
+      const set = steps.filter(
+        (s) =>
+          s.result === "set" &&
+          (!late || ["MHz", "KHz"].includes(SETUP_VARS[s.key].unit)),
+      );
       // Not taken at the read back, or changed meanwhile, see readStep.
-      const missed = steps.filter((s) => s.result === "not" || s.result === "");
+      const missed = late
+        ? []
+        : steps.filter((s) => s.result === "not" || s.result === "");
       if (set.length === 0 && missed.length === 0) {
         return null;
       }
       try {
-        const lines = told.lines.slice();
+        const lines = base.lines.slice();
         let changed = false;
         /** @type {(s: SetupStep, line: string, bad: boolean) => void} */
         const say = (s, line, bad) => {
@@ -1524,8 +1641,46 @@
         /** @type {(s: SetupStep) => boolean} */
         const replaced = (s) =>
           !!this.applied && this.applied.steps.get(s.key) !== s;
+        // Whether s's radio holds what was set, but flipped: the other
+        // side holds what s set, also as the aircraft rounded it, see
+        // stillSet, and s what was there: where the set-up, or a set
+        // again since, set that side too, what it set, else what that
+        // side held at the read back, see attempt, which it must have
+        // changed from since. The pilot's, as a GTN restoring its own
+        // doesn't.
+        /** @type {(s: SetupStep) => boolean} */
+        const flipped = (s) => {
+          const there = radioSide(s.key);
+          if (there === undefined || !stillSet(s, there)) {
+            return false;
+          }
+          /** @type {string} */
+          const side = /** @type {Record<string, string>} */ (RADIO_SIDES)[
+            s.key
+          ];
+          const other =
+            (this.applied && this.applied.steps.get(side)) ||
+            steps.find((st) => st.key === side);
+          if (other) {
+            return stillSet(other, setupVar(s.key));
+          }
+          return (
+            s.side !== undefined &&
+            !sameSetupVar(s.key, there, s.side) &&
+            sameSetupVar(s.key, setupVar(s.key), s.side)
+          );
+        };
+        // Whether got, of s, is the aircraft's own: what it held right
+        // before the set-up, see attempt, or what it put back, or held
+        // as one not taken at first, see back; else, that far after the
+        // set-up, maybe the pilot's.
+        /** @type {(s: SetupStep, got: number) => boolean} */
+        const own = (s, got) =>
+          (s.held !== undefined && sameSetupVar(s.key, got, s.held)) ||
+          (s.back !== undefined && sameSetupVar(s.key, got, s.back));
 
-        await sleep(SETUP_RECHECK_MS);
+        await sleep(wait);
+        let waited = wait;
         if (!still()) {
           return null;
         }
@@ -1539,6 +1694,40 @@
             continue;
           }
           const text = setupVarText(s.key, got);
+          if (late && flipped(s)) {
+            console.log(
+              "[SkyDemonConnect] cockpit set-up: " +
+                s.label +
+                " at " +
+                text +
+                ", flipped after it was set: left as the pilot's",
+            );
+            continue;
+          }
+          if (late && !own(s, got)) {
+            // Neither the aircraft's before nor one it put back: maybe
+            // the pilot's, tuned since, so not set again, nor said.
+            console.log(
+              "[SkyDemonConnect] cockpit set-up: " +
+                s.label +
+                " changed to " +
+                text +
+                " after it was set, not set again: not the aircraft's own, maybe the pilot's",
+            );
+            continue;
+          }
+          if (not && late) {
+            // As the pilot may have changed it: not said as not taken.
+            console.log(
+              "[SkyDemonConnect] cockpit set-up: " +
+                s.label +
+                " went back to " +
+                text +
+                " after it was set, not set again: " +
+                not,
+            );
+            continue;
+          }
           if (not) {
             s.result = "not";
             // What a set again compares with, see again.
@@ -1593,7 +1782,10 @@
 
         if (again.length > 0) {
           // Not once a set again took it over, e.g. the KAS 297B's knob
-          // still turning.
+          // still turning. How long it took counts as waited, in whole
+          // seconds as the sleeps go, so that the late read again comes
+          // about SETUP_LATE_RECHECK_MS after the read back.
+          const setAt = Date.now();
           await Promise.all(
             again.map((s) =>
               s.set(
@@ -1602,7 +1794,9 @@
               ),
             ),
           );
+          waited += Math.floor((Date.now() - setAt) / 1000) * 1000;
           await sleep(SETUP_RECHECK_MS);
+          waited += SETUP_RECHECK_MS;
           if (!still()) {
             return null;
           }
@@ -1652,7 +1846,11 @@
             }
             const back = setupVarText(s.key, /** @type {number} */ (s.back));
             if (stillSet(s, got)) {
-              const shown = /** @type {string} */ (s.shown);
+              // Of the last set again only, e.g. the first read again's.
+              const shown = /** @type {string} */ (s.shown).replace(
+                SET_AGAIN_NOTE,
+                "",
+              );
               say(
                 s,
                 shown +
@@ -1696,7 +1894,7 @@
           }
         }
         if (!changed) {
-          return null;
+          return { later: null, waited };
         }
         if (this.latest !== told) {
           // A set again told since: its summary and state stand, not
@@ -1704,7 +1902,7 @@
           console.log(
             "[SkyDemonConnect] cockpit set-up: read again, not shown: set again since",
           );
-          return null;
+          return { later: null, waited };
         }
         const parts = summaryParts(steps, loaded);
         // In the steps' order, as attempt has them, the fuel and payload's
@@ -1727,7 +1925,7 @@
         if (generation === this.generation && this.done) {
           this.state = setupDoneText(later);
         }
-        return later;
+        return { later, waited };
       } catch (e) {
         console.error(
           "[SkyDemonConnect] cockpit set-up: not read again: " + errorText(e),

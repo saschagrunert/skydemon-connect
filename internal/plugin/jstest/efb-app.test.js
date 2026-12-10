@@ -11756,6 +11756,579 @@ test("cockpit set-up: a value not taken at the read back, or changed meanwhile, 
   }
 });
 
+test("cockpit set-up: a value the aircraft puts back after the first read again is set again, once, by the late one", async () => {
+  // A sender whose set-up ran as a TDS GTN 650 still booted, COM2 at
+  // 124.850 before it, and whose first read again, 10 s after it, found
+  // all as set: { box, t, late }, late the late read again, 50 s after
+  // that, 60 s after the set-up; values besides, and before, what to do
+  // with t before the set-up.
+  const ran = async (values, before) => {
+    const box = { route: NAV_ROUTE, urls: [], caught: {} };
+    box.timers = [15000, 1000, 2000];
+    const t = cockpitSender(
+      box,
+      Object.assign({ "COM ACTIVE FREQUENCY:2": 124.85 }, values),
+    );
+    if (before) {
+      before(t);
+    }
+    await poll(t.s);
+    const first = box.caught[10000];
+    delete box.caught[10000];
+    first();
+    await settle();
+    // Nothing set again: no read 10 s after it.
+    assert.equal(box.caught[10000], undefined);
+    const late = box.caught[50000];
+    delete box.caught[50000];
+    assert.equal(typeof late, "function");
+    return { box, t, late };
+  };
+  const count = (t) =>
+    t.all.filter(([e]) => e === "K:COM2_RADIO_SET_HZ").length;
+  // The late read again's own read once more, kept, and none after it.
+  const next = (box) => {
+    const fn = box.caught[10000];
+    delete box.caught[10000];
+    return fn;
+  };
+  const none = (box) => {
+    for (const ms of [10000, 40000, 50000]) {
+      assert.equal(box.caught[ms], undefined, String(ms));
+    }
+  };
+  const atis = "COM2 ATIS 123.130: EDAA's, of the sim's airport data";
+  const said = "[SkyDemonConnect] cockpit set-up: ";
+
+  // The GTN 650 finished booting after the first read again and put back
+  // the frequency it stored, at 50 s: set again, and kept.
+  {
+    const { box, t, late } = await ran();
+    const told = t.s.setupStatus.get();
+    t.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+    late();
+    await settle();
+    assert.equal(count(t), 2);
+    assert.equal(t.values["COM ACTIVE FREQUENCY:2"], 123.13);
+    assert.ok(
+      t.logged.log.includes(
+        said + "COM2 went back to 124.850 after it was set: set again",
+      ),
+    );
+    // Nothing said until read once more.
+    assert.ok(t.s.setupLines.get().includes(atis));
+    next(box)();
+    await settle();
+    const line = atis + " (set again after the aircraft put back 124.850)";
+    const lines = t.s.setupLines.get();
+    assert.ok(lines.includes(line), lines.join("\n"));
+    assert.ok(!lines.includes(atis));
+    assert.equal(t.s.setupStatus.get(), told);
+    assert.equal(t.s.setupWarn, false);
+    assert.ok(t.logged.log.includes(said + line));
+    assert.ok(t.s.setup.state.includes("\n" + line));
+    assert.deepEqual(t.logged.error, []);
+    // None after it, also as it puts it back once more.
+    none(box);
+    t.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+    await poll(t.s);
+    assert.equal(count(t), 2);
+  }
+
+  // Put back again after the late set again: not taken, as the first
+  // read again says it.
+  {
+    const { box, t, late } = await ran();
+    t.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+    late();
+    await settle();
+    t.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+    next(box)();
+    await settle();
+    const back =
+      "COM2 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own";
+    assert.ok(t.s.setupLines.get().includes(back));
+    assert.match(t.s.setupStatus.get(), /; not taken: COM2$/);
+    assert.ok(t.logged.error.includes(said + back));
+    none(box);
+    assert.equal(count(t), 2);
+  }
+
+  // Nothing changed: nothing set, said or logged.
+  {
+    const { box, t, late } = await ran();
+    const told = t.s.setupStatus.get();
+    const lines = t.s.setupLines.get();
+    const state = t.s.setup.state;
+    const logged = t.logged.log.length;
+    late();
+    await settle();
+    assert.equal(count(t), 1);
+    assert.equal(t.s.setupStatus.get(), told);
+    assert.deepEqual(t.s.setupLines.get(), lines);
+    assert.equal(t.s.setup.state, state);
+    assert.equal(t.logged.log.length, logged);
+    assert.deepEqual(t.logged.error, []);
+    none(box);
+  }
+
+  // Taxiing by then: not set again, only logged, as the pilot may have
+  // changed it: not said as not taken.
+  {
+    const { box, t, late } = await ran();
+    const told = t.s.setupStatus.get();
+    const lines = t.s.setupLines.get();
+    const state = t.s.setup.state;
+    t.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+    t.values["GROUND VELOCITY"] = 8;
+    late();
+    await settle();
+    assert.equal(count(t), 1);
+    const line =
+      "COM2 went back to 124.850 after it was set, not set again: taxiing";
+    assert.ok(t.logged.log.includes(said + line));
+    assert.deepEqual(t.logged.error, []);
+    assert.equal(t.s.setupStatus.get(), told);
+    assert.deepEqual(t.s.setupLines.get(), lines);
+    assert.equal(t.s.setup.state, state);
+    assert.equal(t.s.setupWarn, false);
+    none(box);
+  }
+
+  // The pilot set the altitude, the heading bug and COM2's receive by
+  // then: none read again, only the radios' frequencies are.
+  {
+    const { box, t, late } = await ran();
+    const lines = t.s.setupLines.get();
+    const logged = t.logged.log.length;
+    t.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3000;
+    t.values["AUTOPILOT HEADING LOCK DIR:1"] = 120;
+    t.values["COM RECEIVE EX1:2"] = 0;
+    late();
+    await settle();
+    for (const event of [
+      "K:AP_ALT_VAR_SET_ENGLISH",
+      "K:HEADING_BUG_SET",
+      "K:COM2_RECEIVE_SELECT",
+    ]) {
+      assert.equal(t.all.filter(([e]) => e === event).length, 1, event);
+    }
+    assert.equal(t.values["AUTOPILOT ALTITUDE LOCK VAR:1"], 3000);
+    assert.equal(t.values["COM RECEIVE EX1:2"], 0);
+    assert.deepEqual(t.s.setupLines.get(), lines);
+    assert.equal(t.logged.log.length, logged);
+    none(box);
+  }
+
+  // The pilot flipped COM1, Delivery to Ground: theirs, only logged,
+  // also as the radio held the two so before the set-up.
+  {
+    const { box, t, late } = await ran({
+      "COM ACTIVE FREQUENCY:1": 121.9,
+      "COM STANDBY FREQUENCY:1": 121.855,
+    });
+    const lines = t.s.setupLines.get();
+    const logged = t.logged.log.length;
+    t.values["COM ACTIVE FREQUENCY:1"] = 121.9;
+    t.values["COM STANDBY FREQUENCY:1"] = 121.855;
+    late();
+    await settle();
+    for (const event of ["K:COM_RADIO_SET_HZ", "K:COM_STBY_RADIO_SET_HZ"]) {
+      assert.equal(t.all.filter(([e]) => e === event).length, 1, event);
+    }
+    assert.equal(t.values["COM ACTIVE FREQUENCY:1"], 121.9);
+    assert.deepEqual(t.s.setupLines.get(), lines);
+    assert.deepEqual(t.logged.log.slice(logged), [
+      said + "COM1 at 121.900, flipped after it was set: left as the pilot's",
+      said +
+        "COM1 STBY at 121.855, flipped after it was set: left as the pilot's",
+    ]);
+    none(box);
+  }
+
+  // The pilot tuned another into COM1's active, and flipped COM2 to
+  // guard and tuned its standby anew: maybe theirs, neither set again
+  // nor said.
+  {
+    const { box, t, late } = await ran();
+    const lines = t.s.setupLines.get();
+    const logged = t.logged.log.length;
+    t.values["COM ACTIVE FREQUENCY:1"] = 118.5;
+    t.values["COM ACTIVE FREQUENCY:2"] = 121.5;
+    t.values["COM STANDBY FREQUENCY:2"] = 119.25;
+    late();
+    await settle();
+    for (const event of [
+      "K:COM_RADIO_SET_HZ",
+      "K:COM_STBY_RADIO_SET_HZ",
+      "K:COM2_RADIO_SET_HZ",
+    ]) {
+      assert.equal(t.all.filter(([e]) => e === event).length, 1, event);
+    }
+    assert.equal(t.values["COM ACTIVE FREQUENCY:1"], 118.5);
+    assert.equal(t.values["COM STANDBY FREQUENCY:2"], 119.25);
+    assert.deepEqual(t.s.setupLines.get(), lines);
+    assert.ok(
+      t.logged.log
+        .slice(logged)
+        .includes(
+          said +
+            "COM1 changed to 118.500 after it was set, not set again: not the aircraft's own, maybe the pilot's",
+        ),
+      t.logged.log.join("\n"),
+    );
+    assert.deepEqual(t.logged.error, []);
+    none(box);
+  }
+
+  // Flipped on a radio of 25 kHz channels, which took Delivery as
+  // 121.850: theirs all the same.
+  {
+    const { box, t, late } = await ran({}, (t) =>
+      firstSet(t.values, "K:COM_RADIO_SET_HZ", () => {
+        t.values["COM ACTIVE FREQUENCY:1"] = 121.85;
+      }),
+    );
+    assert.ok(
+      t.s.setupLines
+        .get()
+        .includes(
+          "COM1 Delivery 121.855: EDAA's, of the sim's airport data (taken as 121.850)",
+        ),
+    );
+    const logged = t.logged.log.length;
+    t.values["COM ACTIVE FREQUENCY:1"] = 121.9;
+    t.values["COM STANDBY FREQUENCY:1"] = 121.85;
+    late();
+    await settle();
+    for (const event of ["K:COM_RADIO_SET_HZ", "K:COM_STBY_RADIO_SET_HZ"]) {
+      assert.equal(t.all.filter(([e]) => e === event).length, 1, event);
+    }
+    assert.ok(
+      t.logged.log
+        .slice(logged)
+        .every((l) =>
+          l.endsWith(", flipped after it was set: left as the pilot's"),
+        ),
+    );
+    none(box);
+  }
+
+  // NAV1 flipped to identify INN, its standby the active before: theirs;
+  // NAV2's standby put back, its active not INN's: set again.
+  {
+    const { box, t, late } = await ran({
+      "NAV ACTIVE FREQUENCY:1": 110.5,
+      "NAV STANDBY FREQUENCY:1": 110.5,
+      "NAV ACTIVE FREQUENCY:2": 110.5,
+      "NAV STANDBY FREQUENCY:2": 110.5,
+    });
+    const count = (event) => t.all.filter(([e]) => e === event).length;
+    t.values["NAV ACTIVE FREQUENCY:1"] = 115;
+    t.values["NAV STANDBY FREQUENCY:1"] = 110.5;
+    t.values["NAV STANDBY FREQUENCY:2"] = 110.5;
+    late();
+    await settle();
+    assert.equal(count("K:NAV1_STBY_SET_HZ"), 1);
+    assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 110.5);
+    assert.equal(count("K:NAV2_STBY_SET_HZ"), 2);
+    assert.ok(!t.logged.log.some((l) => l.includes(": NAV1 went back")));
+    assert.ok(
+      t.logged.log.some((l) =>
+        l.endsWith(": NAV2 went back to 110.500 after it was set: set again"),
+      ),
+      t.logged.log.join("\n"),
+    );
+    next(box)();
+    await settle();
+  }
+
+  // NAV1's active INN's already at the set-up, its standby put back: not
+  // flipped, as its active held INN's at the read back, set again.
+  {
+    const { box, t, late } = await ran({
+      "NAV ACTIVE FREQUENCY:1": 115,
+      "NAV STANDBY FREQUENCY:1": 110.5,
+    });
+    t.values["NAV STANDBY FREQUENCY:1"] = 110.5;
+    late();
+    await settle();
+    assert.equal(t.all.filter(([e]) => e === "K:NAV1_STBY_SET_HZ").length, 2);
+    next(box)();
+    await settle();
+    assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 115);
+  }
+
+  // COM1's standby at its active's as set, its active the one it held
+  // before, as a GTN restores its own: not flipped, its active set again.
+  {
+    const { box, t, late } = await ran({ "COM ACTIVE FREQUENCY:1": 124.85 });
+    t.values["COM ACTIVE FREQUENCY:1"] = 124.85;
+    t.values["COM STANDBY FREQUENCY:1"] = 121.855;
+    late();
+    await settle();
+    assert.equal(t.all.filter(([e]) => e === "K:COM_RADIO_SET_HZ").length, 2);
+    next(box)();
+    await settle();
+    assert.equal(t.values["COM ACTIVE FREQUENCY:1"], 121.855);
+  }
+
+  // The ADF's standby put back: set again, as the radios' frequencies.
+  {
+    const { box, t, late } = await ran({ "ADF STANDBY FREQUENCY:1": 400 });
+    t.values["ADF STANDBY FREQUENCY:1"] = 400;
+    late();
+    await settle();
+    assert.equal(t.all.filter(([e]) => e === "K:ADF_STBY_SET").length, 2);
+    next(box)();
+    await settle();
+    assert.equal(t.values["ADF STANDBY FREQUENCY:1"], 340.5);
+  }
+
+  // COM1's active at its standby's, as it held before, the standby as
+  // set: not flipped, set again.
+  {
+    const { box, t, late } = await ran({ "COM ACTIVE FREQUENCY:1": 121.9 });
+    t.values["COM ACTIVE FREQUENCY:1"] = 121.9;
+    late();
+    await settle();
+    assert.equal(t.all.filter(([e]) => e === "K:COM_RADIO_SET_HZ").length, 2);
+    assert.ok(
+      t.logged.log.includes(
+        said + "COM1 went back to 121.900 after it was set: set again",
+      ),
+    );
+    next(box)();
+    await settle();
+    assert.equal(t.values["COM ACTIVE FREQUENCY:1"], 121.855);
+  }
+
+  // The flight left by then: not read again.
+  {
+    const { box, t, late } = await ran();
+    const lines = t.s.setupLines.get();
+    t.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+    box.state = 1;
+    late();
+    await settle();
+    assert.equal(count(t), 1);
+    assert.deepEqual(t.s.setupLines.get(), lines);
+    assert.ok(
+      t.logged.log.includes(said + "not read again, the flight was left"),
+    );
+    none(box);
+  }
+});
+
+test("cockpit set-up: the first read again sets again a radio flipped within its seconds, as the aircraft's", async () => {
+  const box = { route: NAV_ROUTE, urls: [], caught: {} };
+  box.timers = [15000, 1000, 2000];
+  const t = cockpitSender(box);
+  await poll(t.s);
+  t.values["COM ACTIVE FREQUENCY:1"] = 121.9;
+  t.values["COM STANDBY FREQUENCY:1"] = 121.855;
+  box.caught[10000]();
+  await settle();
+  for (const event of ["K:COM_RADIO_SET_HZ", "K:COM_STBY_RADIO_SET_HZ"]) {
+    assert.equal(t.all.filter(([e]) => e === event).length, 2, event);
+  }
+});
+
+test("cockpit set-up: the late read again sets again, once more, a value the first set again", async () => {
+  const box = { route: NAV_ROUTE, urls: [], caught: {} };
+  box.timers = [15000, 1000, 2000];
+  const t = cockpitSender(box, { "COM ACTIVE FREQUENCY:2": 124.85 });
+  await poll(t.s);
+  const next = (ms) => {
+    const fn = box.caught[ms];
+    delete box.caught[ms];
+    return fn;
+  };
+  const count = () => t.all.filter(([e]) => e === "K:COM2_RADIO_SET_HZ").length;
+  const line =
+    "COM2 ATIS 123.130: EDAA's, of the sim's airport data (set again after the aircraft put back 124.850)";
+  // Put back within the first read again: set again, kept.
+  t.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+  next(10000)();
+  await settle();
+  next(10000)();
+  await settle();
+  assert.equal(count(), 2);
+  assert.ok(t.s.setupLines.get().includes(line));
+  // Put back once more, 50 s after the set-up: the late read again, 40 s
+  // after the first's last, sets it again; its line says so once.
+  assert.equal(box.caught[50000], undefined);
+  t.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+  next(40000)();
+  await settle();
+  next(10000)();
+  await settle();
+  assert.equal(count(), 3);
+  assert.equal(t.values["COM ACTIVE FREQUENCY:2"], 123.13);
+  const lines = t.s.setupLines.get();
+  assert.equal(lines.filter((l) => l.startsWith("COM2 ATIS")).length, 1);
+  assert.ok(lines.includes(line), lines.join("\n"));
+  assert.doesNotMatch(t.s.setupStatus.get(), /not taken/);
+  assert.equal(t.logged.log.filter((l) => l.endsWith(": " + line)).length, 2);
+  // No third.
+  for (const ms of [10000, 40000, 50000]) {
+    assert.equal(box.caught[ms], undefined, String(ms));
+  }
+
+  // Put back again after the late set again: not taken, shown on the
+  // page after what the first read again showed.
+  const u = { route: NAV_ROUTE, urls: [], caught: {} };
+  u.timers = [15000, 1000, 2000];
+  const v = cockpitSender(u, { "COM ACTIVE FREQUENCY:2": 124.85 });
+  await poll(v.s);
+  // Put back, kept once set again; put back, and again once set again.
+  for (const [ms, back] of [
+    [10000, true],
+    [10000, false],
+    [40000, true],
+    [10000, true],
+  ]) {
+    if (back) {
+      v.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+    }
+    const fn = u.caught[ms];
+    delete u.caught[ms];
+    fn();
+    await settle();
+  }
+  const back =
+    "COM2 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own";
+  assert.ok(v.s.setupLines.get().includes(back));
+  assert.ok(!v.s.setupLines.get().includes(line));
+  assert.match(v.s.setupStatus.get(), /; not taken: COM2$/);
+  assert.equal(v.s.setupWarn, true);
+
+  // Given up by the first read again: not set at 60 s either.
+  const w = { route: NAV_ROUTE, urls: [], caught: {} };
+  w.timers = [15000, 1000, 2000];
+  const x = cockpitSender(w, { "COM ACTIVE FREQUENCY:2": 124.85 });
+  await poll(x.s);
+  for (const ms of [10000, 10000]) {
+    x.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+    const fn = w.caught[ms];
+    delete w.caught[ms];
+    fn();
+    await settle();
+  }
+  assert.ok(x.s.setupLines.get().includes(back));
+  const given = x.s.setupLines.get();
+  const logged = x.logged.log.length;
+  const fn = w.caught[40000];
+  delete w.caught[40000];
+  fn();
+  await settle();
+  assert.equal(x.all.filter(([e]) => e === "K:COM2_RADIO_SET_HZ").length, 2);
+  assert.deepEqual(x.s.setupLines.get(), given);
+  assert.equal(x.logged.log.length, logged);
+  assert.equal(w.caught[10000], undefined);
+});
+
+test("cockpit set-up: the late read again comes 60 s after the read back, also as the first's set again took a while", async () => {
+  const box = { route: NAV_ROUTE, urls: [], caught: {} };
+  box.timers = [15000, 1000, 2000];
+  const t = cockpitSender(box, { "COM ACTIVE FREQUENCY:2": 124.85 });
+  await poll(t.s);
+  // Its set again takes 15 s, e.g. a knob clicked step by step.
+  const event = "K:COM2_RADIO_SET_HZ";
+  const taken = Object.getOwnPropertyDescriptor(t.values, event).set;
+  Object.defineProperty(t.values, event, {
+    configurable: true,
+    set: (v) => {
+      taken(v);
+      t.clock.now += 15000;
+    },
+  });
+  t.values["COM ACTIVE FREQUENCY:2"] = 124.85;
+  for (const ms of [10000, 10000]) {
+    const fn = box.caught[ms];
+    delete box.caught[ms];
+    fn();
+    await settle();
+  }
+  // 10 s, the set's 15 s and 10 s gone: 25 s after that.
+  assert.equal(box.caught[40000], undefined);
+  assert.equal(typeof box.caught[25000], "function");
+});
+
+test("cockpit set-up: the late read again leaves to a set again what it set or kept since", async () => {
+  // A sender whose set-up and its first read again ran, COM1 at 124.850
+  // before it: { box, t, late }.
+  const ran = async () => {
+    const box = { route: NAV_ROUTE, urls: [], caught: {} };
+    box.timers = [15000, 1000, 2000];
+    const t = cockpitSender(box, { "COM ACTIVE FREQUENCY:1": 124.85 });
+    await poll(t.s);
+    box.caught[10000]();
+    await settle();
+    const late = box.caught[50000];
+    delete box.caught[50000];
+    return { box, t, late };
+  };
+  const levels = (t) =>
+    t.all.filter(([e]) => e === "K:AP_ALT_VAR_SET_ENGLISH").map(([, v]) => v);
+  // NAV_ROUTE saved again in SkyDemon at 5500 ft.
+  const saved = Object.assign({}, NAV_ROUTE, {
+    id: "n1",
+    savedAt: NAV_ROUTE.savedAt + 60000,
+    points: NAV_ROUTE.points.map((p, i) =>
+      i > 0 && i < 4 ? Object.assign({}, p, { levelFt: 5500 }) : p,
+    ),
+  });
+
+  // Saved again between the two: the set again's level stays, never the
+  // set-up's; what else went back is set again, said in the log only.
+  {
+    const { box, t, late } = await ran();
+    box.route = saved;
+    await poll(t.s);
+    assert.deepEqual(levels(t), [4500, 5500]);
+    box.caught[10000]();
+    await settle();
+    const head = t.s.setup.state.split("\n")[0];
+    assert.match(head, /^Cockpit set again: ALT 5500/);
+    // The set again reads again once only.
+    assert.equal(box.caught[50000], undefined);
+    t.values["COM ACTIVE FREQUENCY:1"] = 124.85;
+    late();
+    await settle();
+    box.caught[10000]();
+    await settle();
+    assert.deepEqual(levels(t), [4500, 5500]);
+    assert.equal(t.values["AUTOPILOT ALTITUDE LOCK VAR:1"], 5500);
+    assert.equal(t.values["COM ACTIVE FREQUENCY:1"], 121.855);
+    assert.equal(t.s.setup.state.split("\n")[0], head);
+    assert.match(t.s.setupStatus.get(), /^Cockpit set again 01:00Z/);
+    assert.ok(
+      t.logged.log.includes(
+        "[SkyDemonConnect] cockpit set-up: read again, not shown: set again since",
+      ),
+    );
+  }
+
+  // The pilot set the altitude, then saved again: it stays theirs, said
+  // as the set again said it.
+  {
+    const { box, t, late } = await ran();
+    t.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 7000;
+    box.route = saved;
+    await poll(t.s);
+    const kept =
+      "ALT 7000 stays, not set to 5500: you changed it after the set-up";
+    assert.equal(t.s.setup.state, "Cockpit set again: nothing set\n" + kept);
+    late();
+    await settle();
+    assert.deepEqual(levels(t), [4500]);
+    assert.equal(t.values["AUTOPILOT ALTITUDE LOCK VAR:1"], 7000);
+    assert.equal(t.s.setup.state, "Cockpit set again: nothing set\n" + kept);
+    assert.doesNotMatch(t.logged.log.join("\n"), /ALT went back/);
+  }
+});
+
 test("Sender: the switch turned on between flights sets nothing up", async () => {
   const box = {
     route: Object.assign({}, LEVEL_ROUTE, { cockpitSetup: false }),
