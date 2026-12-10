@@ -95,7 +95,7 @@ func TestOpenAIPNamer(t *testing.T) {
 	} {
 		l, out := testutil.Logger()
 
-		namer, _ := openAIPNamer(dir, env(tc.env), nil, nil, l)
+		namer, _ := openAIPNamer(dir, env(tc.env), nil, nil, nil, l)
 		if (namer != nil) != tc.on || !strings.Contains(out.String(), tc.want) ||
 			strings.Contains(
 				out.String(),
@@ -130,7 +130,7 @@ func TestNamersPruneOff(t *testing.T) {
 		off        func(dir string, l *log.Logger) bool
 	}{
 		{"openAIP", filepath.Join(openAIPCache, "airports_DE.json.gz"), func(dir string, l *log.Logger) bool {
-			namer, _ := openAIPNamer(dir, env(""), nil, nil, l)
+			namer, _ := openAIPNamer(dir, env(""), nil, nil, nil, l)
 
 			return namer == nil
 		}},
@@ -219,7 +219,7 @@ func TestLiveOpenAIP(t *testing.T) {
 	n := newLiveOpenAIP(func() (*openaip.Namer, bool) {
 		made++
 
-		return openAIPNamer(dir, env(""), nil, nil, l)
+		return openAIPNamer(dir, env(""), nil, nil, nil, l)
 	}, &changes)
 
 	names, wait := n.Names(t.Context(), t.Context(), points)
@@ -274,7 +274,7 @@ func TestLiveOpenAIPRetry(t *testing.T) {
 		n := newLiveOpenAIP(func() (*openaip.Namer, bool) {
 			made++
 
-			return openAIPNamer(dir, env(""), nil, nil, l)
+			return openAIPNamer(dir, env(""), nil, nil, nil, l)
 		}, nil)
 
 		for _, tc := range []struct {
@@ -329,12 +329,39 @@ func TestOpenAIPRefused(t *testing.T) {
 	}
 }
 
-// A namer's refused key is told once, however often openAIP refuses it.
+// The key is the same until the Settings change it; without a count of
+// the changes, always.
+func TestSameKey(t *testing.T) {
+	t.Parallel()
+
+	var changes atomic.Uint64
+
+	same := sameKey(&changes)
+	if !same() || !sameKey(nil)() {
+		t.Error("changed at first")
+	}
+
+	changes.Add(1)
+
+	if same() || !sameKey(&changes)() {
+		t.Error("the same after a change, or a new one changed")
+	}
+}
+
+// A namer's refused key is told once, however often openAIP refuses it;
+// not once the key changed, as of a naming that started before.
 func TestRefusedOnce(t *testing.T) {
 	t.Parallel()
 
 	notices := newNoticeHub(func() bool { return false }, testutil.Log(t))
-	refused := refusedOnce(testOpenAIPKey, notices)
+
+	refusedOnce(testOpenAIPKey, notices, func() bool { return false })()
+
+	if n := takeNotice(notices); n != nil {
+		t.Errorf("of a key changed: %+v", n)
+	}
+
+	refused := refusedOnce(testOpenAIPKey, notices, func() bool { return true })
 
 	refused()
 	refused()
@@ -361,7 +388,7 @@ func TestOpenAIPBadKey(t *testing.T) {
 	notices := newNoticeHub(func() bool { return false }, l)
 	none := func(string) string { return "" }
 
-	namer, retry := openAIPNamer(dir, none, nil, notices, l)
+	namer, retry := openAIPNamer(dir, none, nil, notices, nil, l)
 
 	n := takeNotice(notices)
 	if namer != nil || retry || n == nil || !n.warning || len(n.text) >= tray.MaxBalloon ||
@@ -371,7 +398,7 @@ func TestOpenAIPBadKey(t *testing.T) {
 	}
 
 	env := func(string) string { return "bad key" }
-	if namer, _ := openAIPNamer("", env, nil, notices, l); namer != nil {
+	if namer, _ := openAIPNamer("", env, nil, notices, nil, l); namer != nil {
 		t.Error("a namer of the variable's")
 	}
 
@@ -384,8 +411,18 @@ func TestOpenAIPBadKey(t *testing.T) {
 
 	writeFiles(t, dir, map[string]string{openAIPKeyFile: testOpenAIPKey})
 
-	if namer, _ := openAIPNamer(dir, none, nil, notices, l); namer == nil ||
+	if namer, _ := openAIPNamer(dir, none, nil, notices, nil, l); namer == nil ||
 		takeNotice(notices) != nil {
 		t.Error("a key told")
+	}
+
+	// A key fixed before the warning showed drops it: it no longer holds.
+	writeFiles(t, dir, map[string]string{openAIPKeyFile: "not a key\r\n"})
+	_, _ = openAIPNamer(dir, none, nil, notices, nil, l)
+	writeFiles(t, dir, map[string]string{openAIPKeyFile: testOpenAIPKey})
+
+	namer, _ = openAIPNamer(dir, none, nil, notices, nil, l)
+	if namer == nil || notices.waiting() {
+		t.Error("the old key's warning held")
 	}
 }

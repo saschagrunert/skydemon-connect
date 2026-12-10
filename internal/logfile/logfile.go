@@ -412,10 +412,7 @@ func closeFile(f *os.File) {
 func KeepCrash(dir string) string {
 	prev := filepath.Join(dir, Previous)
 
-	b, err := fileio.ReadFileAtMost(prev, maxCrash)
-	if errors.Is(err, fileio.ErrTooBig) {
-		b, err = readTail(prev, crashTail)
-	}
+	b, err := readCrash(prev)
 
 	if err != nil || !Crashed(b) {
 		return ""
@@ -429,6 +426,23 @@ func KeepCrash(dir string) string {
 
 	return "SkyDemonConnect stopped unexpectedly last time: please report it with " + Crash +
 		", next to " + Name + "."
+}
+
+// readCrash reads the log at path, of a run before, whole, or of one
+// larger than maxCrash its end, see readTail: one known to be that large
+// isn't read up to maxCrash first, only to be found so.
+func readCrash(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err == nil && info.Size() > maxCrash {
+		return readTail(path, crashTail)
+	}
+
+	b, err := fileio.ReadFileAtMost(path, maxCrash)
+	if errors.Is(err, fileio.ErrTooBig) {
+		return readTail(path, crashTail)
+	}
+
+	return b, err
 }
 
 // readTail reads the last n bytes of the file at path, from the start

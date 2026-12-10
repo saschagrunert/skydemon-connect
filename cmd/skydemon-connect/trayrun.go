@@ -149,6 +149,9 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	if err != nil {
 		l.Printf("tray: %v", err)
 		r.stop() // nothing is sent while the error shows
+		// The notices not told are logged, and kept for the next start,
+		// as on a quit.
+		r.notices.keep()
 		showUnlessLogged(trayFailedText(err, logPath), logged)
 
 		return exitError

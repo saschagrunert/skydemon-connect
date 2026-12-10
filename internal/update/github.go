@@ -224,6 +224,16 @@ func ReleasePage(v, channel string) string {
 	return pageBase + url.PathEscape(tag)
 }
 
+// IsReleasePage reports whether page is one ReleasePage gives, of any
+// version, see ParseVersion: nothing else, e.g. with \ or %2e, by which
+// a browser would leave the releases' pages.
+func IsReleasePage(page string) bool {
+	tag, ok := strings.CutPrefix(page, pageBase)
+	_, err := ParseVersion(strings.TrimPrefix(tag, unstablePrefix))
+
+	return ok && err == nil
+}
+
 // releaseOf is the release r, of version v, with its zips, SHA256SUMS
 // and its signature, if any, of its own tag of repo. One without the
 // signature is still a release: the update refuses it, and says why.

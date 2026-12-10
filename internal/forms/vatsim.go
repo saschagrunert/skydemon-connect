@@ -43,6 +43,10 @@ const (
 	// roundTo what its time is rounded up to.
 	leadTime = 15 * time.Minute
 	roundTo  = 5 * time.Minute
+	// plannedWithin is how far ahead of now the route's own departure
+	// time is taken for the off-block time, at most: one further off is
+	// of another day's flight, e.g. a route flown again.
+	plannedWithin = 24 * time.Hour
 	// Wake turbulence categories by the maximum take-off mass, as ICAO
 	// sets them: L up to 7000 kg, H from 136000 kg.
 	lightMaxKg   = 7000
@@ -160,7 +164,7 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		return Plan{}, errTooShort
 	}
 
-	off := offBlock(now)
+	off := offBlock(now, r.Departure)
 
 	// The route's level, else its highest leg's, as SkyDemon's Level may
 	// be MSL with altitudes for the legs.
@@ -326,9 +330,21 @@ func or(s, placeholder string) string {
 	return s
 }
 
-// offBlock is leadTime after now, rounded up to roundTo, in UTC.
-func offBlock(now time.Time) time.Time {
+// offBlock is the route's departure time planned, to the minute, in UTC,
+// if it is no sooner than leadTime after now, and within plannedWithin
+// of now, e.g. SimBrief's off-block time; else leadTime after now,
+// rounded up to roundTo.
+func offBlock(now, planned time.Time) time.Time {
 	off := now.UTC().Add(leadTime)
+
+	if !planned.IsZero() {
+		// Compared as told: a minute cut off may fall short of the lead.
+		at := planned.UTC().Truncate(time.Minute)
+		if !at.Before(off) && at.Sub(now) <= plannedWithin {
+			return at
+		}
+	}
+
 	if rounded := off.Truncate(roundTo); rounded.Before(off) {
 		off = rounded.Add(roundTo)
 	}

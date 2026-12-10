@@ -596,8 +596,10 @@ func TestRunRoutesOff(t *testing.T) {
 		return listener, err
 	}
 
+	problems := new(routeProblems)
+
 	go func() {
-		runRoutesOffWith(ctx, l, env, offSetup{}, nil)
+		runRoutesOffWith(ctx, l, env, offSetup{}, nil, problems)
 		close(done)
 	}()
 
@@ -624,8 +626,30 @@ func TestRunRoutesOff(t *testing.T) {
 		t.Errorf("%d %s, proof %q", answer.Status, answer.Body, proof)
 	}
 
-	if updated(script) || !strings.Contains(out.String(), "route: SkyDemon routes off") {
-		t.Errorf("updated %v; log:\n%s", updated(script), out.String())
+	if updated(script) || !strings.Contains(out.String(), "route: SkyDemon routes off") ||
+		problems.blocking() {
+		t.Errorf("updated %v, blocking %v; log:\n%s", updated(script), problems.blocking(),
+			out.String())
+	}
+}
+
+// With the routes off, a port that can't be served on is noted, muted:
+// neither told nor listed, but the EFB app can't get the notices.
+func TestRunRoutesOffUnserved(t *testing.T) {
+	t.Parallel()
+
+	installs, _ := oldPlugin(t)
+	l := testutil.Log(t)
+	env := testEnv(installs, notRunning)
+	env.listening.listen = func(context.Context, string) (net.Listener, error) {
+		return nil, errListen
+	}
+	problems := new(routeProblems)
+
+	runRoutesOffWith(t.Context(), l, env, offSetup{}, nil, problems)
+
+	if !problems.blocking() || problems.lines() != nil || problems.notice() != nil {
+		t.Errorf("blocking %v, lines %q", problems.blocking(), problems.lines())
 	}
 }
 
@@ -1508,7 +1532,7 @@ func TestRouteProblems(t *testing.T) {
 	}
 
 	for _, problem := range []routeProblem{
-		problemToken, problemRefused, problemPort, problemBehindLink,
+		problemToken, problemRefused, problemPort, problemBehindLink, problemServe,
 	} {
 		if problem.text() == "" || len(problem.line()) > tray.MaxMenuLine ||
 			len(problem.text()) >= tray.MaxBalloon {
@@ -1653,5 +1677,91 @@ func TestListenForQuitting(t *testing.T) {
 	got := listens.listenFor(ctx, "127.0.0.1:0", new(routeProblems), l)
 	if got != nil || out.String() != "" {
 		t.Errorf("listener %v, log %q", got, out)
+	}
+}
+
+// errListen is a listen's failure for another reason than the port in
+// use.
+var errListen = errors.New("no sockets")
+
+// A listen that fails for another reason than the port in use is logged
+// and noted as a problem, which keeps the EFB app from the notices.
+func TestListenForFailed(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	listens := &listening{
+		listen: func(context.Context, string) (net.Listener, error) {
+			return nil, errListen
+		},
+		retry: time.Millisecond, giveUp: time.Second,
+	}
+	problems := new(routeProblems)
+
+	got := listens.listenFor(t.Context(), "127.0.0.1:0", problems, l)
+	if got != nil || !strings.Contains(out.String(), "route: no sockets") ||
+		!problems.lasts(problemServe) || !problems.blocking() ||
+		told(problems) != serveFailedText {
+		t.Errorf("listener %v, log %q, lines %q", got, out, problems.lines())
+	}
+
+	// After the port was told as taken: that is over, as it isn't tried
+	// again.
+	inUse := addrInUseErr(t)
+	tries := 0
+	listens.giveUp = 0
+	listens.listen = func(context.Context, string) (net.Listener, error) {
+		tries++
+		if tries == 1 {
+			return nil, inUse
+		}
+
+		return nil, errListen
+	}
+	problems = new(routeProblems)
+
+	_ = listens.listenFor(t.Context(), "127.0.0.1:0", problems, l)
+	if problems.lasts(problemPort) || !problems.lasts(problemServe) ||
+		!slices.Equal(problems.lines(), []string{problemServe.line()}) {
+		t.Errorf("after the port taken: lines %q", problems.lines())
+	}
+}
+
+// Muted, with SkyDemon routes off, a problem is neither told nor listed,
+// but keeps the EFB app from the notices all the same.
+func TestRouteProblemsMuted(t *testing.T) {
+	t.Parallel()
+
+	p := new(routeProblems)
+	p.mute()
+	p.set(problemPort)
+
+	if !p.blocking() || p.lines() != nil || p.notice() != nil {
+		t.Errorf("muted: blocking %v, lines %q", p.blocking(), p.lines())
+	}
+}
+
+// failingListener fails at once, as a listener Windows took away might.
+type failingListener struct{ fakeListener }
+
+func (*failingListener) Accept() (net.Conn, error) { return nil, errListen }
+
+// A route server that stops serving before the app quits is logged, and
+// noted as a problem.
+func TestServeRoutesFailed(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	env := testEnv(nil, notRunning)
+	env.listening.listen = func(context.Context, string) (net.Listener, error) {
+		return &failingListener{fakeListener{closed: make(chan struct{})}}, nil
+	}
+	problems := new(routeProblems)
+	srv := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Log: l})
+
+	serveRoutes(t.Context(), srv, &env, problems, l)
+
+	if !problems.lasts(problemServe) || !strings.Contains(out.String(), "no sockets") {
+		t.Errorf("lines %q, log:\n%s", problems.lines(), out.String())
 	}
 }

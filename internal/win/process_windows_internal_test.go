@@ -49,13 +49,27 @@ func TestProcessStarted(t *testing.T) {
 	}
 }
 
-// MSFS doesn't run on the test's machine, e.g. GitHub's runner, which
-// the process list tells in full.
-func TestMSFSRunningNot(t *testing.T) {
+// The process list is read in full, and has this process in it; MSFS
+// runs as it tells, e.g. not on GitHub's runner, also on a PC that runs
+// it.
+func TestAnyProcess(t *testing.T) {
 	t.Parallel()
 
-	if MSFSRunning() {
-		t.Error("MSFS runs, or the process list can't be read")
+	self := uint32(os.Getpid())
+
+	found, err := anyProcess(func(pid uint32, _ string) bool { return pid == self })
+	if !found || err != nil {
+		t.Errorf("this process: %v, %v", found, err)
+	}
+
+	found, err = anyProcess(func(uint32, string) bool { return false })
+	if found || err != nil {
+		t.Errorf("none: %v, %v", found, err)
+	}
+
+	runs, err := anyProcess(func(_ uint32, name string) bool { return isMSFS(name) })
+	if err != nil || MSFSRunning() != runs {
+		t.Errorf("MSFS runs %v, MSFSRunning %v: %v", runs, MSFSRunning(), err)
 	}
 }
 

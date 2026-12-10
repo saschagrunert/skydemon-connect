@@ -69,8 +69,17 @@ func TestSummarize(t *testing.T) {
 	}{
 		{"nothing", nil, Summary{}},
 		{"no Community folder", []Result{none}, Summary{}},
-		{"up to date", []Result{upToDate}, Summary{Ours: true, Unsure: true}},
-		{"installed", []Result{installed}, Summary{Ours: true, Unsure: true, Installed: true}},
+		{"up to date", []Result{upToDate}, Summary{Ours: true, Unsure: true, Current: true}},
+		{"installed", []Result{installed}, Summary{
+			Ours: true, Unsure: true, Installed: true, Current: true,
+		}},
+		// The other installation may still run the plugin as it was.
+		{"installed, one unknown", []Result{installed, unknown}, Summary{
+			Later: true, Ours: true, Unsure: true, Installed: true,
+		}},
+		{"installed, one without settings", []Result{installed, none}, Summary{
+			Ours: true, Unsure: true, Installed: true,
+		}},
 		{"outdated", []Result{outdated}, Summary{Later: true, Ours: true, Unsure: true}},
 		{"foreign", []Result{foreign, none}, Summary{Foreign: true, Unsure: true}},
 		{"foreign and ours", []Result{foreign, upToDate}, Summary{Ours: true, Unsure: true}},

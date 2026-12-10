@@ -364,10 +364,12 @@ test: test-js test-go ## Run test-js, then test-go
 
 .PHONY: test-go
 # ci.yml's test jobs run it on Linux and, in Git Bash, on Windows; its js
-# job runs test-js, with the pinned node.
+# job runs test-js, with the pinned node. A test binary that runs longer
+# than -timeout panics with the test and every goroutine's stack, before
+# the job's own timeout cancels it without either.
 test-go: ## Run the Go tests with the race detector and coverage
 	@mkdir -p $(BUILD_DIR)
-	$(GO) test $(RACE) -count=1 -shuffle=on -coverprofile=$(BUILD_DIR)/coverage.out -covermode=atomic ./...
+	$(GO) test $(RACE) -count=1 -shuffle=on -timeout 5m -coverprofile=$(BUILD_DIR)/coverage.out -covermode=atomic ./...
 
 # The plugin's JavaScript runs in the sim only. node checks the syntax of
 # every script of the package and runs the unit tests in

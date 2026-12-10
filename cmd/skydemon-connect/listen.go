@@ -29,7 +29,8 @@ const (
 )
 
 // serveRoutes serves srv on env.addr until ctx is done, listening as
-// listenFor does.
+// listenFor does; a server that stops before, e.g. as the listener
+// fails, is logged, and noted as a problem, see problemServe.
 func serveRoutes(
 	ctx context.Context,
 	srv *routeserver.Server,
@@ -38,18 +39,26 @@ func serveRoutes(
 	l *log.Logger,
 ) {
 	listener := env.listening.listenFor(ctx, env.addr, problems, l)
-	if listener != nil {
-		logServed(srv.Serve(ctx, listener), l)
+	if listener == nil {
+		return
+	}
+
+	err := srv.Serve(ctx, listener)
+	logServed(err, l)
+
+	if err != nil && ctx.Err() == nil {
+		problems.set(problemServe)
 	}
 }
 
 // listenFor listens on addr until it can, or ctx is done: nil then,
-// unlogged, or for another error than the port in use, which it logs. A
-// port in use is listened on again, after lg.retry, then twice as long
-// each time, up to listenMaxWait: Windows may keep it for a while after
-// the copy before quit, while the connections it accepted close, and
-// another program may let go of it later. Only after lg.giveUp of that
-// is it told as taken, and listened on every listenSlowWait from then on.
+// unlogged, or for another error than the port in use, which it logs and
+// notes as a problem for the tray, see problemServe. A port in use is
+// listened on again, after lg.retry, then twice as long each time, up to
+// listenMaxWait: Windows may keep it for a while after the copy before
+// quit, while the connections it accepted close, and another program may
+// let go of it later. Only after lg.giveUp of that is it told as taken,
+// and listened on every listenSlowWait from then on.
 func (lg *listening) listenFor(
 	ctx context.Context,
 	addr string,
@@ -81,7 +90,11 @@ func (lg *listening) listenFor(
 			// interest to.
 			return nil
 		case !addrInUse(err):
+			// Not tried again: a port told as taken before is no
+			// longer what keeps the routes from being served.
 			logServed(err, l)
+			problems.portFree()
+			problems.set(problemServe)
 
 			return nil
 		}
@@ -153,6 +166,13 @@ func portTaken(err error, problems *routeProblems, l *log.Logger) {
 		"program's, if any; listening again every %v", err, listenSlowWait)
 	problems.set(problemPort)
 }
+
+// serveFailedText is what the tray tells once the route server couldn't
+// listen on the routes' port for another reason than another program
+// using it, or stopped serving there.
+const serveFailedText = "SkyDemon routes aren't served: SkyDemonConnect couldn't serve on " +
+	routeserver.Addr + ", so the avionics and the EFB app get nothing from it. See Open log " +
+	"in the tray menu."
 
 // logServed logs why the route server couldn't serve, if it couldn't.
 func logServed(err error, l *log.Logger) {

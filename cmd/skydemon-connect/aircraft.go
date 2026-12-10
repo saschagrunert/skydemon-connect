@@ -101,15 +101,7 @@ func (f *savedFile) notice() *notice {
 		title: aircraftSavedTitle,
 		text: "Saved " + balloonCut(*path, tray.MaxBalloon-1-len("Saved ")-
 			len(aircraftSavedText)) + aircraftSavedText,
-		show: func() error {
-			err := show(*path)
-			if err != nil {
-				return fmt.Errorf("couldn't show %s in Explorer: %w", *path, err)
-			}
-
-			return nil
-		},
-		file: *path, trayOnly: true,
+		show: showingFile(show, *path), file: *path, trayOnly: true,
 	}
 }
 

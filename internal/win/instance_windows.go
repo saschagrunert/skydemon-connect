@@ -39,8 +39,14 @@ var held atomic.Bool
 // another instance holds it; ErrNoInstance if it can't tell. The mutex
 // lives as long as the process, or until ReleaseInstance; one another
 // instance holds isn't kept open, so that it goes with that instance,
-// and AlreadyRunning can be asked again until it did.
+// and AlreadyRunning can be asked again until it did. Asked while this
+// process holds the mutex, it reports false: CreateMutexW would find the
+// process's own mutex there, as if another instance's.
 func AlreadyRunning() (bool, error) {
+	if instance.Load() != 0 {
+		return false, nil
+	}
+
 	h, running, err := createInstance(mutexName)
 	if err != nil || running {
 		return running, err

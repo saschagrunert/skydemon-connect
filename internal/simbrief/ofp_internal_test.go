@@ -298,8 +298,9 @@ func TestDecodeOFPCases(t *testing.T) {
 	}
 }
 
-// A cruise at or above the origin's transition altitude is a flight
-// level; without one, a cruise at 18,000 ft or above is.
+// A cruise above the origin's transition altitude is a flight level, at
+// it an altitude; from 18,000 ft on, FL180, it is one also at it, and
+// without a transition altitude.
 func TestDecodeOFPFlightLevel(t *testing.T) {
 	t.Parallel()
 
@@ -308,7 +309,7 @@ func TestDecodeOFPFlightLevel(t *testing.T) {
 		want             bool
 	}{
 		{`"5000"`, "5500", true},
-		{`"5000"`, "5000", true},
+		{`"5000"`, "5000", false},
 		{`5000`, "4500", false},
 		{`{}`, "17000", false},
 		{`{}`, "18000", true},

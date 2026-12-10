@@ -230,6 +230,15 @@ started: asking SkyDemonConnect for the route".
 
 With SkyDemon routes off in SkyDemonConnect's settings.
 
+In a flight, it also shows what SkyDemonConnect tells by itself while
+MSFS runs, in place of the tray's balloons, e.g. that an update was
+downloaded or that openAIP refused the key: each once, as an EFB
+notification titled SkyDemonConnect, news for a while and a warning
+until you dismiss it, also should the app load anew. What it didn't
+show by the time MSFS closes, the tray tells then, and what it can't
+get, as the routes aren't served, the tray tells at once; see
+[Tray icon](reference.md#tray-icon).
+
 Its status line says what
 [the cockpit set-up](#cockpit-set-up-at-the-routes-start) at the route's
 start set, and, tapped, what not, also the route plugin's; the line of

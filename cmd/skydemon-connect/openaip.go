@@ -90,12 +90,16 @@ func validKey(key string) bool {
 // logs which, never the key: each call, so once per retry too. A key
 // openAIP refuses is told to notices, once for the namer, nil for none
 // to tell, as is one that isn't a key, see errBadKey, once for each
-// call: only a change of the key calls it again for one.
+// call: only a change of the key, or a retry, calls it again. Each call
+// drops what was told of the key before, if not shown yet, and the
+// namer's refusal is told only while same, nil for always, reports the
+// key unchanged since, see sameKey.
 func openAIPNamer(
 	dir string,
 	getenv func(string) string,
 	airports func() []position.Airport,
 	notices *noticeHub,
+	same func() bool,
 	l *log.Logger,
 ) (*openaip.Namer, bool) {
 	cache := ""
@@ -109,6 +113,8 @@ func openAIPNamer(
 	kept.Prune()
 
 	key, from, err := openAIPKey(dir, getenv)
+
+	notices.forget(openAIPNotice)
 
 	switch {
 	case errors.Is(err, errBadKey):
@@ -134,28 +140,55 @@ func openAIPNamer(
 	l.Printf("route: names from openAIP on, with the API key from %s; "+
 		"the routes' countries are asked of openAIP", from)
 
+	if same == nil {
+		same = func() bool { return true }
+	}
+
 	client := openaip.New(key, userAgent())
-	client.SetRefused(refusedOnce(key, notices))
+	client.SetRefused(refusedOnce(key, notices, same))
 
 	return openaip.NewNamer(client, kept, airports, l), false
+}
+
+// sameKey reports, as asked later, whether the openAIP key is unchanged
+// in the Settings since now, as changes counts them; nil changes never
+// do. It reads nothing: openAIP's client asks it with its lock held.
+func sameKey(changes *atomic.Uint64) func() bool {
+	if changes == nil {
+		return func() bool { return true }
+	}
+
+	at := changes.Load()
+
+	return func() bool { return changes.Load() == at }
 }
 
 // refusedOnce tells notices that openAIP refused key, the first time it is
 // called only: a namer's client is refused at most once an hour, and its
 // balloon would say nothing new. A namer made anew, as the key is saved
-// again, tells it again.
-func refusedOnce(key string, notices *noticeHub) func() {
+// again, tells it again. Nothing is told once still reports the key
+// changed since, e.g. of a naming that started before: the warning would
+// be of the old key, in place of what is told of the new one.
+func refusedOnce(key string, notices *noticeHub, still func() bool) func() {
 	var once sync.Once
 
 	return func() {
-		once.Do(func() { notices.add(openAIPRefused(key)) })
+		once.Do(func() {
+			if still() {
+				notices.add(openAIPRefused(key))
+			}
+		})
 	}
 }
+
+// openAIPNotice is the key of the notices of the openAIP key, see
+// notice.key: each is of this run's key only, see thisRun.
+const openAIPNotice = "openaip"
 
 // openAIPRefused is the notice that tells that openAIP refused key:
 // otherwise only the log would, and the points would keep their names.
 func openAIPRefused(key string) *notice {
-	return warningNotice("openaip", "openAIP refused the API key, "+maskKey(key)+": the "+
+	return runWarning(openAIPNotice, "openAIP refused the API key, "+maskKey(key)+": the "+
 		"routes' points don't get openAIP's names. Check the key in Settings… in the tray menu.")
 }
 
@@ -168,7 +201,7 @@ func openAIPBadKey(from string) *notice {
 		fix = "Fix or remove the variable, which goes before the key in Settings…."
 	}
 
-	return warningNotice("openaip", "The openAIP key in "+from+" isn't an API key: the "+
+	return runWarning(openAIPNotice, "The openAIP key in "+from+" isn't an API key: the "+
 		"routes' points don't get openAIP's names. "+fix)
 }
 

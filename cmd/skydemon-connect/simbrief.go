@@ -259,23 +259,12 @@ func (s *simbriefImport) forTray(
 
 // showing is what shows file in Explorer, nil for "".
 func (s *simbriefImport) showing(file string) func() error {
-	if file == "" {
-		return nil
-	}
-
 	show := s.show
 	if show == nil {
 		show = showFile
 	}
 
-	return func() error {
-		err := show(file)
-		if err != nil {
-			return fmt.Errorf("couldn't show %s in Explorer: %w", file, err)
-		}
-
-		return nil
-	}
+	return showingFile(show, file)
 }
 
 // startWith is start, which tells report also the file saved or kept,

@@ -28,7 +28,11 @@ var tokenRE = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // The Community folder is in the user's profile, unless MSFS was told to
 // keep its packages elsewhere: other Windows users can't read it there.
 // copied is the file that keeps a copy of the token, see TokenCopyName,
-// "" for none: Token writes the token it returns there.
+// "" for none: Token writes the token it returns there, unless it made a
+// new one for a package it couldn't read, which no plugin holds until
+// Upkeep installs it and copies it then: the plugin MSFS runs now holds
+// the old one, and a copy of the new one would hide that at the next
+// start.
 //
 // A package of ours, or one that may be, that can't be read is read again
 // a few times, wait apart, e.g. TokenWait: should none hold a token then,
@@ -87,7 +91,9 @@ func tokenOf(
 		token = newToken()
 	}
 
-	keepCopy(copied, token)
+	if err == nil {
+		keepCopy(copied, token)
+	}
 
 	return token, from, err
 }

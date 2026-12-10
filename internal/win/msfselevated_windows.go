@@ -5,7 +5,6 @@ package win
 import (
 	"errors"
 	"syscall"
-	"unsafe"
 )
 
 // MSFSElevated reports whether an MSFS 2024 process, see isMSFS2024, runs
@@ -16,25 +15,11 @@ import (
 // can't be opened at all, counts too, by its name alone: this process
 // can't reach it either. False where the process list can't be read.
 func MSFSElevated() bool {
-	snap, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
-	if err != nil {
-		return false
-	}
+	found, _ := anyProcess(func(pid uint32, name string) bool {
+		return isMSFS(name) && msfs2024Elevated(pid, name)
+	})
 
-	defer func() { _ = syscall.CloseHandle(snap) }()
-
-	var entry syscall.ProcessEntry32
-
-	entry.Size = uint32(unsafe.Sizeof(entry))
-
-	for err = syscall.Process32First(snap, &entry); err == nil; err = syscall.Process32Next(snap, &entry) {
-		name := syscall.UTF16ToString(entry.ExeFile[:])
-		if isMSFS(name) && msfs2024Elevated(entry.ProcessID, name) {
-			return true
-		}
-	}
-
-	return false
+	return found
 }
 
 // msfs2024Elevated reports whether process pid, an MSFS of the

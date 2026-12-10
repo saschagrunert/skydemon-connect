@@ -238,6 +238,16 @@ func TestDistanceM(t *testing.T) {
 		if math.Abs(got-tc.want) > 0.1 {
 			t.Errorf("%s: %.1f m, want %.1f", tc.name, got, tc.want)
 		}
+
+		// The latitudes' distance is never longer: the search for the
+		// nearest skips by it.
+		if lat := position.LatDistanceM(tc.lat1, tc.lat2); lat > got+1e-6 {
+			t.Errorf("%s: latitudes %.1f m apart, positions %.1f", tc.name, lat, got)
+		}
+	}
+
+	if got := position.LatDistanceM(51+1.0/60, 51); math.Abs(got-1853.2) > 0.1 {
+		t.Errorf("a minute of latitude: %.1f m", got)
 	}
 }
 
