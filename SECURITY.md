@@ -319,10 +319,10 @@ through a folder in the exe's that is a link.
 - **What it doesn't check**: the exe itself has no Authenticode
   signature, so the update doesn't check one with Windows'
   `WinVerifyTrust`. The build provenance that
-  [Checking the download](README.md#checking-the-download) checks by hand
-  isn't checked by the update. Builds of main on the Unstable channel are
-  built by the same CI from every change merged into `main`, without a
-  review of a release.
+  [Checking the download](docs/install.md#checking-the-download) checks
+  by hand isn't checked by the update. Builds of main on the Unstable
+  channel are built by the same CI from every change merged into `main`,
+  without a review of a release.
 
-How to check that a download is the one this repository built is in the
-[README](README.md#checking-the-download).
+How to check that a download is the one this repository built is in
+[Checking the download](docs/install.md#checking-the-download).

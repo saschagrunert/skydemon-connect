@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md
     about: Report it privately, as SECURITY.md describes, not in an issue.
   - name: Setup and troubleshooting
-    url: https://github.com/saschagrunert/skydemon-connect#troubleshooting
+    url: https://github.com/saschagrunert/skydemon-connect/blob/main/docs/troubleshooting.md
     about: Common problems and how to fix them.

@@ -261,7 +261,7 @@ bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK and the p
 # screenshots, see make screenshots, which would make each update's
 # download larger by a tenth: the shipped pages show their alt texts,
 # GitHub the images.
-BUNDLE_FILES = README.md docs/reference.md docs/routes.md docs/avionics.md \
+BUNDLE_FILES = README.md docs/install.md docs/reference.md docs/routes.md docs/avionics.md \
 	docs/efb.md docs/simbrief.md docs/flight-plans.md docs/names.md \
 	docs/troubleshooting.md LICENSE NOTICE.md
 

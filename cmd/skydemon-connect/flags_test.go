@@ -85,9 +85,9 @@ func TestParseFlags(t *testing.T) {
 	}
 }
 
-// The help, docs/reference.md and the README tell how long -auto waits for
-// another copy as it does, also after asking it to quit, and
-// docs/reference.md how long any other start does.
+// The help, docs/reference.md and docs/troubleshooting.md tell how long
+// -auto waits for another copy as it does, also after asking it to quit,
+// and docs/reference.md how long any other start does.
 func TestInstanceWaitTold(t *testing.T) {
 	t.Parallel()
 
@@ -110,6 +110,8 @@ func TestInstanceWaitTold(t *testing.T) {
 			"waits up to " + secs + " seconds for one still ending",
 			"Any other start waits up to " + other + " seconds",
 			"then waits up to " + takeOver + " seconds for it",
+		},
+		"docs/troubleshooting.md": {
 			"still running after " + secs + " seconds, or " + takeOver +
 				" seconds if it was asked to quit",
 		},

@@ -43,7 +43,7 @@ the [README](../README.md), the [reference](reference.md) and
   [flight plans for MSFS](flight-plans.md#flight-plans-for-msfs)
 - [Names of the route's points](names.md), with
   [how points are matched and named](names.md#how-points-are-matched-and-named)
-- [Troubleshooting routes](troubleshooting.md):
+- [Troubleshooting](troubleshooting.md):
   [what the MFD and the EFB app say](troubleshooting.md#what-the-mfd-and-the-efb-app-say)
 
 ## How the route gets there
@@ -84,19 +84,20 @@ in SkyDemon on the PC.
 <summary>How SkyDemonConnect finds the route and hands it out</summary>
 
 - SkyDemonConnect reads the newest `.flightplan` in `SkyDemon\Routes` in
-  your Documents folder, where SkyDemon saves routes on the PC (`-routes`
-  for another folder), or in the folders in it up to two levels down, so
-  routes you sort into folders count too. It hands it out on
-  `http://127.0.0.1:49080/route`, to this PC only, so the firewall
-  doesn't ask. Each answer proves to the plugin and the EFB app that it
-  is SkyDemonConnect's: they take no routes from another program
+  your Documents folder, where SkyDemon saves routes on the PC
+  (`-routes` for another folder), or in the folders in it up to two
+  levels down, so routes you sort into folders count too. It hands it
+  out on `http://127.0.0.1:49080/route`, to this PC only, so the
+  firewall doesn't ask. Each answer proves to the plugin and the EFB app
+  that it is SkyDemonConnect's: they take no routes from another program
   answering in its place, nor from an older SkyDemonConnect that can't
   prove it, e.g. one run again after an update, and say so; update that
   copy, or, to go back to the older version, delete the plugin's folder
   while MSFS and SkyDemonConnect are closed. If another program, or
   Windows, e.g. for Hyper-V, holds the port, the log and a balloon say
-  so, see [Troubleshooting](../README.md#troubleshooting). Who else can
-  read the route, and how the proof works, is in
+  so, see
+  [The routes' port is in use](troubleshooting.md#the-routes-port-is-in-use).
+  Who else can read the route, and how the proof works, is in
   [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#the-route-server).
   A route usually only names its aircraft: SkyDemonConnect then reads it
   from SkyDemon's `Aircraft` folder, the file with the same name and

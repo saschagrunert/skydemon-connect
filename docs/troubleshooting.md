@@ -1,15 +1,202 @@
-# Troubleshooting routes
+# Troubleshooting
 
-What the texts of the MFD and the EFB app about the route mean, and what
-to do. The most common problems, with routes and without, are in the
-README's [Troubleshooting](../README.md#troubleshooting), rarer ones in
-the reference's [More troubleshooting](reference.md#more-troubleshooting).
-See also [SkyDemon routes](routes.md), and what goes wrong in
+**Open log** in the tray menu shows where positions go and what happened
+with MSFS. When you
+[report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
+attach the log it opens, usually `SkyDemonConnect.log`, and
+`SkyDemonConnect.crash.log` if a balloon named it. See also
+[SkyDemon routes](routes.md), and what goes wrong in
 [the G1000](avionics.md#the-g1000) and [TDS GTNXi](avionics.md#tds-gtnxi).
 
+- [Common problems](#common-problems)
+- [By feature](#by-feature)
+- [Rarer problems](#rarer-problems): [`SimConnect.dll`](#simconnectdll),
+  [the icon is red for UDP or a COM port](#the-icon-is-red-for-udp-or-a-com-port),
+  [the routes' port is in use](#the-routes-port-is-in-use) and
+  [MSFS starts it, but it doesn't run](#msfs-starts-it-but-it-doesnt-run)
 - [What the MFD and the EFB app say](#what-the-mfd-and-the-efb-app-say)
 - [The cockpit set-up in the log](#the-cockpit-set-up-in-the-log)
 - [The pilot log in the log](#the-pilot-log-in-the-log)
+
+## Common problems
+
+- **I don't see the tray icon:** Windows 11 hides new icons at first.
+  Click ^ at the right of the taskbar; to keep it in view, drag it from
+  there onto the taskbar.
+- **Windows warns of the exe, or it disappeared:** it isn't signed, so
+  SmartScreen asks first, and an antivirus may quarantine it, see
+  [Windows warnings](install.md#windows-warnings).
+- **The icon is green, but SkyDemon shows no position:** in SkyDemon,
+  choose **Go Flying → Connect to X-Plane**, on each device. Close any
+  other simulator bridge, so that SkyDemon gets one feed only. A firewall
+  in other security software, e.g. an antivirus suite, may block what
+  SkyDemonConnect sends: allow `SkyDemonConnect.exe` there.
+- **The tablet gets nothing:** it must be on the same network as the PC,
+  not a guest Wi-Fi, and without a VPN in the way. On an iPad or iPhone,
+  SkyDemon needs the local network: in Settings → Privacy & Security →
+  Local Network, turn SkyDemon on. Some routers don't pass broadcasts to
+  Wi-Fi: send to the tablet directly, see
+  [Tablets and phones](../README.md#tablets-and-phones).
+- **The G1000, G3000 or G3X Touch doesn't get the route:** if MSFS
+  hasn't restarted since SkyDemonConnect first started, restart it once.
+  The aircraft needs one of the avionics in
+  [Which aircraft get the route?](../README.md#which-aircraft-get-the-route),
+  and the route must be saved in SkyDemon on this PC: the tray menu
+  names the route handed out, or says why the routes don't reach the
+  avionics. It loads by itself only
+  [at the route's start](routes.md#at-the-routes-start), and the
+  avionics ask first over a flight plan typed in or from another tool.
+  Elsewhere, only a route saved during the flight is offered, after
+  asking; one
+  [saved before the flight](routes.md#saved-before-the-flight) needs
+  saving again. **Open log**'s `route:` lines say where routes go and
+  what happened to the plugin; **SkyDemon routes** in **Settings…**
+  turns routes off. See [The G1000](avionics.md#the-g1000),
+  [the G3000](avionics.md#the-g3000) and
+  [the G3X Touch](avionics.md#the-g3x-touch), which with a GNS or GTN as
+  its navigator gets the route from the EFB app instead.
+- **I missed a balloon:** while MSFS runs, the EFB app shows what they
+  would tell instead, in a flight, and what it didn't show is a balloon
+  once MSFS closes, or, as SkyDemonConnect quits with MSFS, at its next
+  start within 24 hours, see [Tray icon](reference.md#tray-icon).
+  Windows holds balloons back while a game runs full screen or Do not
+  disturb is on. They are in the notification centre then (Windows key +
+  N), and **Open log** has what they told. Most reasons why the routes
+  don't reach the avionics also stay in the tray menu while they last.
+- **I missed the MFD's message:** each shows for up to 12 seconds, at
+  least 6 before the next, and messages of the same moment show one
+  after the other. **Open log** has SkyDemonConnect's side;
+  [What the MFD and the EFB app say](#what-the-mfd-and-the-efb-app-say)
+  says what the main ones mean.
+- **The route's points are `VRP01`, `WPT01` and the like:** they get
+  names with an [openAIP key](names.md#names-from-openaip) of your
+  own, in **Settings…**, which applies at once. Without
+  one, only the sim's waypoints, VORs and NDBs, towns and your own user
+  waypoints have names. With a key, a balloon says if openAIP refuses
+  it: check it in **Settings…**, and see **Open log**.
+- **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
+  administrator, a copy you start yourself can't reach it, and the icon
+  turns red and says so. Tick **Start with MSFS** in **Settings…** and
+  restart MSFS: the copy MSFS starts replaces yours.
+- **The icon is red, with a cross:** hover over it for the problem, or see
+  **Open log** and [Rarer problems](#rarer-problems).
+
+## By feature
+
+- **The EFB app isn't there:** if MSFS hasn't restarted since
+  SkyDemonConnect first started, restart it once: MSFS loads the app only
+  when it starts. On the EFB it is the app **SkyDemonConnect**, in every
+  aircraft; you can add it to the EFB's favourites. **Open log**'s
+  `route:` lines say what happened to it. With SkyDemon routes off
+  SkyDemonConnect doesn't install it. See
+  [The EFB app](efb.md#the-efb-app).
+- **The wrong route of a plan with several landings:** SkyDemonConnect
+  hands out the route whose start the aircraft is on the ground at, the
+  first at first; the tray menu says which, e.g.
+  `Route: EDDP-EDAC (route 2 of 3)`. To start over, save the file again
+  in SkyDemon on the ground away from the route handed out, or start a
+  new flight in MSFS. See
+  [Routes with several landings](routes.md#routes-with-several-landings).
+- **The GTN doesn't list SKYDEMON, or importing it fails:** restart the
+  GTN, as some versions read the folder only when they start. If the
+  import still fails, or a point shows far off, the GTN's own data may
+  lack one of the sim's idents: **Open log** says which points went by
+  ident; please report it with the log. Points shown as `USRnnn`: delete
+  the GTN's `USRnnn` and the old `SDC` user waypoints, then import the
+  waypoints before the plan. See
+  [TDS GTNXi](avionics.md#tds-gtnxi).
+- **Load fuel and payload did nothing, or loaded "by total":** some
+  aircraft, e.g. with their own tablet for fuel and payload, keep theirs
+  and take none: load it there. Aircraft with MSFS 2024's modular fuel
+  system don't name their tanks, so the fuel goes in by total, spread
+  over all of them; a SkyDemon aircraft made with
+  [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft)
+  puts each tank's fuel back into its own. See
+  [Fuel and payload](efb.md#fuel-and-payload).
+- **An update doesn't install, or a balloon says it didn't work:** see
+  [When an update doesn't work](reference.md#when-an-update-doesnt-work).
+  Updates install only while MSFS isn't running.
+- **The map still jumps:** another simulator bridge is still running, or the
+  tablet gets the positions twice, see
+  [Sending to a tablet](reference.md#sending-to-a-tablet).
+
+## Rarer problems
+
+### SimConnect.dll
+
+The tray icon turns red and names the problem:
+
+- **`SimConnect.dll` not found:** keep it next to the exe, as in the zip,
+  and don't run the exe from inside the zip. Without one there, the SDK
+  folder named by the `MSFS2024_SDK` or `MSFS_SDK` environment variable,
+  which the SDK installer sets, is tried; a DLL next to the exe is always
+  the one used.
+- **`SimConnect.dll` can't be loaded:** install the
+  [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **`SimConnect.dll` is not the 64-bit one from the MSFS 2024 SDK, or
+  lacks functions:** replace it with the one from the zip; it may be a
+  32-bit copy from FSX or an older one.
+- **`SimConnect.dll` blocked by Windows:** Smart App Control or a policy
+  stopped it, see
+  [Windows warnings](install.md#windows-warnings).
+- **`SimConnect.dll`'s folder isn't yours alone:** a copy run as
+  administrator, e.g. one started by an MSFS run as administrator,
+  doesn't load a `SimConnect.dll` that other users of the PC could have
+  swapped, e.g. in a folder directly under `C:\` or `D:\`; the log names
+  who may change it. Move the SkyDemonConnect folder to one of your own,
+  e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect`, or see
+  [Run as administrator](reference.md#run-as-administrator).
+
+### The icon is red for UDP or a COM port
+
+- **`Error: UDP: sending to 192.168.1.23 fails, see the log`:** the
+  address is the tablet's, or the one its host name resolved to. The
+  tablet may be off or no longer on this network, or this PC blocks what
+  goes to it, e.g. a firewall in security software or a VPN that blocks
+  the local network: allow `SkyDemonConnect.exe` there, or turn the VPN
+  off. The tray menu marks such an address `(failing)`, also the
+  broadcasts of `auto`, which don't turn the icon red.
+- **`Error: UDP: no target host name resolves, see the log`:** every
+  address SkyDemonConnect sends to is a host name given by `-udp` or
+  `settings.txt`, e.g. `-udp=ipad.local`, and none of them can be looked
+  up: the tablet is off, not on this network, or the network doesn't
+  answer for such names. (**Tablet address** adds `127.0.0.1` to a
+  single address, so that doesn't lead here.) Type the tablet's IP
+  address in **Tablet address** in **Settings…** instead, see
+  [Sending to a tablet](reference.md#sending-to-a-tablet).
+- **`Error: COM11: not working (is it plugged in, and an app reading the
+other end?), see the log`:** with `-com`, the COM port can't be written
+  to. Check that the port exists, e.g. the USB adapter is plugged in or
+  com0com's pair is set up, and that the app reading the other end of the
+  pair is running, see [Options](reference.md#options).
+
+### The routes' port is in use
+
+A balloon says `SkyDemon routes not served`, and the tray menu `Routes
+not served: 127.0.0.1:49080 in use`: SkyDemonConnect hands routes to the
+avionics and the EFB app on `127.0.0.1:49080`, and something else holds
+it. It takes the port by itself once it is free. Usually it is one of:
+
+- Another copy of SkyDemonConnect, of another Windows user still signed
+  in on this PC: quit it there, or sign that user out.
+- Windows itself, which reserves ranges of ports e.g. for Hyper-V, WSL or
+  Docker. To see them, run
+  `netsh int ipv4 show excludedportrange protocol=tcp` in a command
+  prompt; if a range holds 49080, run `net stop winnat` and then
+  `net start winnat` in a command prompt run as administrator, or restart
+  Windows. This briefly interrupts the networking of WSL, Docker and
+  Hyper-V. Windows then reserves new ranges, which may still hold 49080;
+  if it keeps doing so, please report it.
+
+### MSFS starts it, but it doesn't run
+
+If MSFS starts SkyDemonConnect and it can't run, it writes why to
+`SkyDemonConnect.<number>.log` next to the exe instead, or in
+`%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
+[Log](reference.md#log). This happens e.g. with a wrong option in
+`exe.xml`, with the exe still in the zip, or when another copy is still
+running after 15 seconds, or 30 seconds if it was asked to quit, as MSFS
+runs as administrator.
 
 ## What the MFD and the EFB app say
 
