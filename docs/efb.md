@@ -693,10 +693,19 @@ The status line tapped, in flight.
   is one not set again, e.g. "…, not set again: taxiing". One not taken
   at first stays not taken where the set again isn't taken either.
   Within these seconds the aircraft's own change can't be told from
-  yours: set yours after them. The status line and its list say so anew,
-  at the time of the set-up, and the MFD where its line changed. An
-  aircraft that keeps its own fuel and payload, e.g. with its own tablet
-  for them, takes none.
+  yours: set yours after them. Each radio's frequency taken by then is
+  read once more 60 seconds after the set-up, as a GTN 650 may finish
+  booting, and put back its own, only after the first read: one back
+  at the aircraft's own, what it held before the set-up or put back
+  since, is set again, once, and read again 10 seconds later, its line
+  saying so as above. One you tuned to another frequency, or a radio
+  you flipped, stays yours, only logged, as does one not set again,
+  e.g. while taxiing, not said as not taken. None is read after that:
+  for about 70 seconds after the set-up, a frequency you set back to
+  what the radio held before may be set again. The status line and
+  its list say so anew, at the time of the set-up, and the MFD where
+  its line changed. An aircraft that keeps its own fuel and payload,
+  e.g. with its own tablet for them, takes none.
 
 ### Arrival presets
 

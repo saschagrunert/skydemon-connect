@@ -88,8 +88,15 @@
   // set once more: an aircraft whose radios boot slower than the
   // avionics' power lasts, e.g. a TDS GTN, may put back its own a moment
   // later. One put back is set again, once, and read once more this long
-  // after.
+  // after. So it does once more, of the radios' frequencies taken by
+  // then, SETUP_LATE_RECHECK_MS after the read back: a GTN 650 may finish
+  // booting, and put back its own, only after the first, within about a
+  // minute of the set-up.
   const SETUP_RECHECK_MS = 10000;
+  const SETUP_LATE_RECHECK_MS = 60000;
+  // The note of a line of the cockpit set-up's on a value set again by
+  // its read again, which one set again later replaces.
+  const SET_AGAIN_NOTE = / \(set again after the aircraft [^)]*\)/;
   // The preselector of index 1, which the key event sets without one.
   const AP_ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
   // Black Square's Bonanza's KAS 297B altitude selector doesn't take the

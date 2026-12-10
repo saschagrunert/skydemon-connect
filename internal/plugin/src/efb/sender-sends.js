@@ -361,7 +361,8 @@
      * its route is the newest, else only in the log: see CockpitSetup and
      * update. Until then, it counts as running, see setupsRunning. What
      * changed a while later, see CockpitSetup.recheck, shows in its
-     * place, at the same time, while the page still shows it.
+     * place, at the same time, while the page still shows it, at each of
+     * its reads again.
      * @param {Promise<SetupTold | null>} trying
      */
     saySetup(trying) {
@@ -403,28 +404,36 @@
               told.failed.length > 0,
             );
           }
-          told.later
-            .then((later) => {
-              if (
-                later &&
-                this.flight === flight &&
-                this.setupShownFor === later.route.id
-              ) {
-                this.showSetup(
-                  setupText(later.parts, later.failed, at, later.again),
-                  later.lines,
-                  later.route.id,
-                  later.failed.length > 0,
+          // Each read again that told something, in turn.
+          /** @type {(was: SetupTold) => void} */
+          const follow = (was) => {
+            was.later
+              .then((later) => {
+                if (!later) {
+                  return;
+                }
+                follow(later);
+                if (
+                  this.flight === flight &&
+                  this.setupShownFor === later.route.id
+                ) {
+                  this.showSetup(
+                    setupText(later.parts, later.failed, at, later.again),
+                    later.lines,
+                    later.route.id,
+                    later.failed.length > 0,
+                  );
+                }
+              })
+              .catch((e) => {
+                // A fault of the page's: logged, not left unhandled.
+                console.error(
+                  "[SkyDemonConnect] cockpit set-up read again, not shown: " +
+                    errorText(e),
                 );
-              }
-            })
-            .catch((e) => {
-              // A fault of the page's: logged, not left unhandled.
-              console.error(
-                "[SkyDemonConnect] cockpit set-up read again, not shown: " +
-                  errorText(e),
-              );
-            });
+              });
+          };
+          follow(told);
         })
         .catch((e) => {
           // A set-up that failed says so in its state already, see

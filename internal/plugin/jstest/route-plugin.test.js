@@ -6598,6 +6598,352 @@ test("cockpit set-up: a value set again that stays says so, the MFD's line not s
   assert.deepEqual(g.scope.logged.error, []);
 });
 
+test("cockpit set-up: a value the aircraft puts back after the first read again is set again by the late one, once, on the MFD too", async () => {
+  // The reads again, by their delay, as they come: the first 10 s after
+  // the set-up, the late one 50 s after that, each set again's read 10 s
+  // after it.
+  const caught = {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 10000 || ms === 40000 || ms === 50000) {
+        caught[ms] = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  const next = (ms) => {
+    const fn = caught[ms];
+    delete caught[ms];
+    return fn;
+  };
+  // A plugin whose set-up ran, COM2 at 124.850 before it, and whose
+  // first read again found all as set; without NAV radios and an ADF,
+  // for the MFD's line in full.
+  const cockpit = async () => {
+    for (const ms of Object.keys(caught)) {
+      delete caught[ms];
+    }
+    const g = await withCockpit(
+      {
+        "COM ACTIVE FREQUENCY:2": 124.85,
+        "NAV AVAILABLE:1": 0,
+        "NAV AVAILABLE:2": 0,
+        "ADF AVAILABLE:1": 0,
+      },
+      { clock },
+    );
+    await pollFor(g, NAV_ROUTE);
+    next(10000)();
+    await settle();
+    assert.equal(caught[10000], undefined);
+    return g;
+  };
+  const count = (g) =>
+    g.all.filter(([e]) => e === "K:COM2_RADIO_SET_HZ").length;
+  const told =
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL, FUEL/PAYLOAD";
+
+  // Put back by the GTN 650 as it finished booting: set again, kept, the
+  // MFD's line, unchanged, not shown again.
+  const g = await cockpit();
+  assert.equal(g.scope.screen.textContent, told);
+  g.scope.screen.textContent = "";
+  g.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
+  next(50000)();
+  await settle();
+  assert.equal(count(g), 2);
+  next(10000)();
+  await settle();
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 123.13);
+  assert.ok(
+    setupLines(g).includes(
+      "COM2 ATIS 123.130: EDAA's, of the sim's airport data (set again after the aircraft put back 124.850)",
+    ),
+  );
+  assert.equal(g.scope.screen.textContent, "");
+  assert.deepEqual(g.scope.logged.error, []);
+  // None after it.
+  for (const ms of [10000, 40000, 50000]) {
+    assert.equal(caught[ms], undefined, String(ms));
+  }
+
+  // Taxiing by then: not set again, only logged, not on the MFD.
+  const h = await cockpit();
+  const was = h.p.setupDone;
+  h.scope.screen.textContent = "";
+  h.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
+  h.sim["GROUND VELOCITY"] = 8;
+  next(50000)();
+  await settle();
+  assert.equal(count(h), 1);
+  assert.ok(
+    h.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: COM2 went back to 124.850 after it was set, not set again: taxiing",
+    ),
+  );
+  assert.equal(h.p.setupDone, was);
+  assert.equal(h.scope.screen.textContent, "");
+  assert.deepEqual(h.scope.logged.error, []);
+
+  // COM1 flipped by the pilot, Delivery to Ground: theirs, nothing said.
+  const f = await cockpit();
+  const before = f.p.setupDone;
+  f.sim["COM ACTIVE FREQUENCY:1"] = 121.9;
+  f.sim["COM STANDBY FREQUENCY:1"] = 121.855;
+  next(50000)();
+  await settle();
+  assert.equal(
+    f.all.filter(([e]) => /^K:COM_(STBY_)?RADIO_SET_HZ$/.test(e)).length,
+    2,
+  );
+  assert.equal(f.sim["COM ACTIVE FREQUENCY:1"], 121.9);
+  assert.equal(f.p.setupDone, before);
+
+  // Nothing changed: nothing said.
+  const k = await cockpit();
+  const done = k.p.setupDone;
+  const logged = k.scope.logged.log.length;
+  k.scope.screen.textContent = "";
+  next(50000)();
+  await settle();
+  assert.equal(k.p.setupDone, done);
+  assert.equal(k.scope.logged.log.length, logged);
+  assert.equal(k.scope.screen.textContent, "");
+  assert.equal(count(k), 1);
+});
+
+test("cockpit set-up: the late read again follows the first's set again, its summary on the MFD where it changed", async () => {
+  const caught = {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 10000 || ms === 40000 || ms === 50000) {
+        caught[ms] = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  const next = (ms) => {
+    const fn = caught[ms];
+    delete caught[ms];
+    return fn;
+  };
+  const g = await withCockpit(
+    {
+      "COM ACTIVE FREQUENCY:2": 124.85,
+      "NAV AVAILABLE:1": 0,
+      "NAV AVAILABLE:2": 0,
+      "ADF AVAILABLE:1": 0,
+    },
+    { clock },
+  );
+  await pollFor(g, NAV_ROUTE);
+  // Put back within the first read again: set again, kept.
+  g.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
+  next(10000)();
+  await settle();
+  next(10000)();
+  await settle();
+  const line =
+    "COM2 ATIS 123.130: EDAA's, of the sim's airport data (set again after the aircraft put back 124.850)";
+  assert.ok(setupLines(g).includes(line));
+  // Put back once more, and again after the late read again set it
+  // again, 40 s after the first's last: given up, said on the MFD.
+  g.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
+  assert.equal(caught[50000], undefined);
+  next(40000)();
+  await settle();
+  g.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
+  next(10000)();
+  await settle();
+  assert.equal(g.all.filter(([e]) => e === "K:COM2_RADIO_SET_HZ").length, 3);
+  assert.ok(
+    setupLines(g).includes(
+      "COM2 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own",
+    ),
+  );
+  assert.ok(!setupLines(g).includes(line));
+  assert.match(g.scope.screen.textContent, /; not taken: COM2$/);
+  for (const ms of [10000, 40000, 50000]) {
+    assert.equal(caught[ms], undefined, String(ms));
+  }
+});
+
+test("cockpit set-up: the late read again says nothing on the MFD where its summary is the first read again's", async () => {
+  const caught = {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 10000 || ms === 40000 || ms === 50000) {
+        caught[ms] = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  const next = (ms) => {
+    const fn = caught[ms];
+    delete caught[ms];
+    return fn;
+  };
+  const g = await withCockpit(
+    {
+      "COM ACTIVE FREQUENCY:1": 124.85,
+      "COM ACTIVE FREQUENCY:2": 118,
+      "NAV AVAILABLE:1": 0,
+      "NAV AVAILABLE:2": 0,
+      "ADF AVAILABLE:1": 0,
+    },
+    { clock },
+  );
+  // COM2 ignores its first set: not taken at the set-up, taken once the
+  // first read again set it again, which the MFD says.
+  firstSet(g.sim, "K:COM2_RADIO_SET_HZ", () => {});
+  await pollFor(g, NAV_ROUTE);
+  assert.match(g.scope.screen.textContent, /; not taken: COM2$/);
+  next(10000)();
+  await settle();
+  next(10000)();
+  await settle();
+  const full =
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL, FUEL/PAYLOAD";
+  assert.equal(g.scope.screen.textContent, full);
+  // COM1 put back by its GTN: the late read again sets it again, its
+  // summary that of the first read again, not said again.
+  g.scope.screen.textContent = "";
+  g.sim["COM ACTIVE FREQUENCY:1"] = 124.85;
+  next(40000)();
+  await settle();
+  next(10000)();
+  await settle();
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:1"], 121.855);
+  assert.ok(
+    setupLines(g).includes(
+      "COM1 Delivery 121.855: EDAA's, of the sim's airport data (set again after the aircraft put back 124.850)",
+    ),
+  );
+  assert.equal(g.scope.screen.textContent, "");
+});
+
+test("cockpit set-up: the late read again leaves a radio flipped where the set-up set one side only", async () => {
+  const caught = {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 10000 || ms === 40000 || ms === 50000) {
+        caught[ms] = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  const next = (ms) => {
+    const fn = caught[ms];
+    delete caught[ms];
+    return fn;
+  };
+  // At a field of a Tower only: COM1's active to it, no standby; no
+  // ATIS, so COM2's standby to guard, its active as it is.
+  const cockpit = async () => {
+    const g = await withCockpit(
+      {
+        "COM ACTIVE FREQUENCY:1": 124.85,
+        "COM STANDBY FREQUENCY:1": 119.25,
+        "COM ACTIVE FREQUENCY:2": 126.03,
+        "COM STANDBY FREQUENCY:2": 124.325,
+        "NAV AVAILABLE:1": 0,
+        "NAV AVAILABLE:2": 0,
+        "ADF AVAILABLE:1": 0,
+      },
+      {
+        clock,
+        facilities: edaaWith([{ type: 6, freqMHz: 118.1, name: "TOWER" }]),
+      },
+    );
+    await pollFor(g, NAV_ROUTE);
+    next(10000)();
+    await settle();
+    return g;
+  };
+  const coms = (g) =>
+    g.all.filter(([e]) => /^K:COM2?_(STBY_)?RADIO_SET_HZ$/.test(e));
+
+  // Both flipped by the pilot: theirs, only logged.
+  const g = await cockpit();
+  assert.deepEqual(plain(coms(g)), [
+    ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
+    ["K:COM_RADIO_SET_HZ", 118100000],
+  ]);
+  const done = g.p.setupDone;
+  const logged = g.scope.logged.log.length;
+  g.sim["COM ACTIVE FREQUENCY:1"] = 119.25;
+  g.sim["COM STANDBY FREQUENCY:1"] = 118.1;
+  g.sim["COM ACTIVE FREQUENCY:2"] = 121.5;
+  g.sim["COM STANDBY FREQUENCY:2"] = 126.03;
+  next(50000)();
+  await settle();
+  assert.equal(coms(g).length, 2);
+  assert.equal(g.p.setupDone, done);
+  assert.deepEqual(g.scope.logged.log.slice(logged), [
+    "[SkyDemonConnect] cockpit set-up: COM2 STBY at 126.030, flipped after it was set: left as the pilot's",
+    "[SkyDemonConnect] cockpit set-up: COM1 at 119.250, flipped after it was set: left as the pilot's",
+  ]);
+
+  // A Tower of 8.33 kHz on a radio of 25 kHz channels, taken as it has
+  // it, flipped by the pilot: theirs all the same.
+  for (const ms of Object.keys(caught)) {
+    delete caught[ms];
+  }
+  const r = await withCockpit(
+    {
+      "COM ACTIVE FREQUENCY:1": 124.85,
+      "COM STANDBY FREQUENCY:1": 119.25,
+      "NAV AVAILABLE:1": 0,
+      "NAV AVAILABLE:2": 0,
+      "ADF AVAILABLE:1": 0,
+    },
+    {
+      clock,
+      facilities: edaaWith([{ type: 6, freqMHz: 118.105, name: "TOWER" }]),
+    },
+  );
+  firstSet(r.sim, "K:COM_RADIO_SET_HZ", () => {
+    r.sim["COM ACTIVE FREQUENCY:1"] = 118.1;
+  });
+  await pollFor(r, NAV_ROUTE);
+  assert.ok(setupLines(r).some((l) => l.endsWith("(taken as 118.100)")));
+  next(10000)();
+  await settle();
+  r.sim["COM ACTIVE FREQUENCY:1"] = 119.25;
+  r.sim["COM STANDBY FREQUENCY:1"] = 118.1;
+  next(50000)();
+  await settle();
+  assert.equal(r.all.filter(([e]) => e === "K:COM_RADIO_SET_HZ").length, 1);
+  assert.equal(r.sim["COM ACTIVE FREQUENCY:1"], 119.25);
+
+  // Put back by a GTN, the other side not as set: set again.
+  const h = await cockpit();
+  h.sim["COM ACTIVE FREQUENCY:1"] = 124.85;
+  h.sim["COM STANDBY FREQUENCY:2"] = 124.325;
+  next(50000)();
+  await settle();
+  assert.deepEqual(plain(coms(h).slice(2)), [
+    ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
+    ["K:COM_RADIO_SET_HZ", 118100000],
+  ]);
+});
+
 test("cockpit set-up: one read again that can't be said is logged, not left unhandled", async () => {
   const g = await withCockpit();
   const told = {
@@ -7724,8 +8070,21 @@ test("arrival presets: a METAR without an answer leaves the QNH out, a lookup wi
   assert.match(g.scope.logged.error.join("\n"), /no METAR of EDBB: no answer/);
 
   // The destination's search without an answer in 20 s: tried again at
-  // a later poll, once the sim answered it late.
-  const hung = await arriving(7, null, {}, { timers: [2000, 20000] });
+  // a later poll, once the sim answered it late. Its time left is what
+  // remains of the 20 s by the clock in whole seconds, a second less as
+  // the machine is busy for a millisecond: fired too.
+  const hung = await arriving(
+    7,
+    null,
+    {},
+    {
+      clock: {
+        setTimeout: (fn, ms) =>
+          ms === 2000 || (ms > 15000 && ms <= 20000) ? setImmediate(fn) : null,
+        clearTimeout: (t) => t && clearImmediate(t),
+      },
+    },
+  );
   await pollArriving(hung, NAV_ROUTE);
   const loader = hung.fms.facLoader;
   const start = loader.startNearestSearchSession;
