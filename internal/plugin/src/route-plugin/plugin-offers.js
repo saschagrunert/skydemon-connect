@@ -1,7 +1,14 @@
     /** Asks for the route, again and again, whatever happens. */
     async poll() {
-      const next = await this.pollCaught();
-      setTimeout(() => this.poll(), next);
+      this.pollIn(await this.pollCaught());
+    }
+
+    /** Polls ms from now, see poll: pollTimer, null once it does. */
+    pollIn(ms) {
+      this.pollTimer = setTimeout(() => {
+        this.pollTimer = null;
+        this.poll();
+      }, ms);
     }
 
     /**
@@ -31,6 +38,11 @@
         ),
       );
       const asked = await askServer(this.pollUrl());
+      // The flight was left meanwhile: its request, answered or not,
+      // counts for nothing in the next, see newFlight.
+      if (this.flight !== flight) {
+        return POLL_MS;
+      }
       if (!asked.resp) {
         return this.down(asked.e, asked.text) ? RETRY_MS : POLL_MS;
       }

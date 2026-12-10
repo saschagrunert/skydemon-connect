@@ -6787,6 +6787,10 @@
       /** @type {number} */
       this.failures = 0;
       this.toldDown = "";
+      // pollTimer is the next poll's timer, null while none waits, see
+      // pollIn.
+      /** @type {ReturnType<typeof setTimeout> | null} */
+      this.pollTimer = null;
       this.warned = false;
       // unreadable: the MFD said that SkyDemonConnect's answer can't be
       // read, once until one can.
@@ -7059,6 +7063,13 @@
       // Its first request comes AFTER_START_MS later, as the first
       // flight's does after the constructor's wait.
       this.askFrom = this.startedAt + AFTER_START_MS;
+      // Nor later, should a poll wait longer, e.g. RETRY_MS as
+      // SkyDemonConnect didn't answer in the flight before: the EFB app
+      // counts on it, see settleUntil there.
+      if (this.pollTimer !== null) {
+        clearTimeout(this.pollTimer);
+        this.pollIn(AFTER_START_MS);
+      }
       this.first = true;
       this.lastId = null;
       this.deferred = null;
@@ -7072,6 +7083,12 @@
       this.setupDone = "";
       this.reason = "";
       this.unreadable = false;
+      // Failed requests of the flight before count for nothing, as the
+      // EFB app's: it asks anew from AFTER_START_MS on, not every
+      // RETRY_MS, and says so again should SkyDemonConnect still not
+      // answer, its text of the flight before dropped as it was left.
+      this.failures = 0;
+      this.toldDown = "";
       // The G1000 loads its own route again: not a change of the pilot's.
       this.loadedPlan = null;
       this.ownPlan = null;
@@ -7225,8 +7242,15 @@
 
     /** Asks for the route, again and again, whatever happens. */
     async poll() {
-      const next = await this.pollCaught();
-      setTimeout(() => this.poll(), next);
+      this.pollIn(await this.pollCaught());
+    }
+
+    /** Polls ms from now, see poll: pollTimer, null once it does. */
+    pollIn(ms) {
+      this.pollTimer = setTimeout(() => {
+        this.pollTimer = null;
+        this.poll();
+      }, ms);
     }
 
     /**
@@ -7256,6 +7280,11 @@
         ),
       );
       const asked = await askServer(this.pollUrl());
+      // The flight was left meanwhile: its request, answered or not,
+      // counts for nothing in the next, see newFlight.
+      if (this.flight !== flight) {
+        return POLL_MS;
+      }
       if (!asked.resp) {
         return this.down(asked.e, asked.text) ? RETRY_MS : POLL_MS;
       }

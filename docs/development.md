@@ -347,7 +347,8 @@ The repository the updates come from (`repo` in
 a version updates itself to this repository's releases, replacing the
 fork's code. A fork that publishes builds of its own needs its own
 `repo` and keys, see [Making a key](#making-a-key); otherwise build it
-without a version, e.g. `VERSION=dev`, or set **Updates** to **Off**.
+without a version, e.g. `VERSION=dev`, or set **Channel** in
+**Settings…** to **Off**.
 
 To try an update by hand, on Windows:
 
@@ -359,7 +360,7 @@ To try an update by hand, on Windows:
    `%LOCALAPPDATA%\Programs\SkyDemonConnect-test`.
 3. With MSFS closed, start it in PowerShell with
    `.\SkyDemonConnect.exe -updates unstable`, which isn't saved, unlike
-   the **Updates** menu, whose choice your usual copy shares. The
+   **Channel** in **Settings…**, whose choice your usual copy shares. The
    Releases channel installs only a release with `SHA256SUMS.sig`, which
    releases up to v0.6.1 lack. Not with `-console`, which never updates,
    or `-demo`, which doesn't install.
@@ -648,12 +649,12 @@ channel still take the stable keys, but they only look at builds of
 main, which the unstable environment signs: make a new unstable key, put
 it into `unstableKey` and its seed into `update-signing-unstable`, and
 release that, signed with the stable key. Those copies get it by
-switching **Updates** to **Releases** until it is installed, then back,
+switching **Channel** to **Releases** until it is installed, then back,
 or by extracting its zip by hand. Should the stable key and its next
 both be lost, the other way round works: copies on Unstable still take
 the builds of main, signed with the unstable key, so put new stable keys
 into a build of main; copies on Releases get them by switching
-**Updates** to **Unstable** until that build is installed, then back.
+**Channel** to **Unstable** until that build is installed, then back.
 Only a copy that does neither stays as it is, which is why the seeds
 are kept offline too.
 

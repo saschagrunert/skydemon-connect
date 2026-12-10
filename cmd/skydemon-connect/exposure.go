@@ -9,8 +9,9 @@ import (
 // change, see exposure: started by MSFS run as administrator, the exe
 // runs as administrator, so that what they put in its place would too.
 const (
-	// exposedOffText is why the Updates items are greyed out in a copy
-	// run as administrator from such a folder.
+	// exposedOffText is why Check for updates now and the settings
+	// window's Channel choice are greyed out in a copy run as
+	// administrator from such a folder.
 	exposedOffText = "other users of this PC may change its folder"
 	// exposedNote is told once in a balloon by such a copy.
 	exposedNote = "Other users of this PC may change SkyDemonConnect's folder, and it runs " +

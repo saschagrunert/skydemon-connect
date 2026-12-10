@@ -497,7 +497,7 @@ MSFS isn't running. **Channel** in the **Updates** group of
 - **Releases**, the default: each new release, the one marked
   [Latest](https://github.com/saschagrunert/skydemon-connect/releases/latest)
   on the releases page, never a pre-release.
-- **Unstable: each build of main**: the latest build of the code on
+- **Unstable**: each build of main, the latest build of the code on
   GitHub, a pre-release named `unstable-` and its version, e.g.
   `unstable-v0.6.0-12-g95cce61`, made anew with each change. It has the
   newest fixes, and the newest mistakes. Each change that passes CI
@@ -549,7 +549,7 @@ Only a newer version is installed. A build of main, e.g.
 `v0.6.0` and older than `v0.6.1`. So going from **Unstable** to
 **Releases** while the build of main is newer than the latest release
 waits for a newer release. To go back to an older version, set
-**Updates** to **Off** and extract its zip by hand, as below.
+**Channel** to **Off** and extract its zip by hand, as below.
 
 The files the update replaces, e.g. `SkyDemonConnect.exe`, are kept as
 `SkyDemonConnect.exe.old` until the new version runs, then deleted.

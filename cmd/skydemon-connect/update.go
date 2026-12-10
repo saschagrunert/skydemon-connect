@@ -279,9 +279,10 @@ func (a *appUpdate) checkOff() string {
 	return ""
 }
 
-// off is why the Updates items are greyed out, "" for none: why Check
-// now can't check, or the setting can't be changed, as values, the
-// settings the window read, tell, see liveSettings.off.
+// off is why the settings window's Channel choice is greyed out, ""
+// for none: why Check for updates now can't check, or the setting can't
+// be changed, as values, the settings the window read, tell, see
+// liveSettings.off.
 func (a *appUpdate) off(values map[string]string) string {
 	if off := a.checkOff(); off != "" {
 		return off
