@@ -28,6 +28,9 @@ const (
 	kamenzLat, kamenzLon         = 51 + 17.0/60 + 48.0/3600, 14 + 7.0/60 + 42.0/3600
 	bautzenLat, bautzenLon       = 51 + 11.0/60 + 36.0/3600, 14 + 31.0/60 + 12.0/3600
 	rothenburgLat, rothenburgLon = 51 + 21.0/60 + 48.0/3600, 14 + 57.0/60
+	// vorLat and vorLon are a VOR between Bautzen and Rothenburg, of
+	// TestSeveralRoutesSimBriefAlternate's alternate.
+	vorLat, vorLon = 51 + 16.0/60 + 45.5/3600, 14 + 44.0/60 + 17.7/3600
 )
 
 // fakeFlight is the sim's aircraft as Config.Flight tells it.
@@ -1372,11 +1375,13 @@ func TestSeveralRoutesCircuitSavedAgain(t *testing.T) {
 }
 
 // A SimBrief plan imported with its alternate is two routes, the plan's
-// first, the alternate never served by itself while its points are as
-// the import wrote them: at the departure the plan's is served, and
+// first, the alternate never served by itself while it starts and ends
+// where the import wrote it: at the departure the plan's is served, and
 // still after landing and stopping at the destination, also for a flight
-// started there, and once saved in SkyDemon with its aircraft picked.
-// With a point of it moved, it is a route of several as any.
+// started there, once saved in SkyDemon with its aircraft picked, with
+// the alternate's VOR moved to SkyDemon's position of it and the first
+// route's cruise profile changed, and with a point added between. With
+// its end moved beyond a nautical mile, it is a route of several as any.
 func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 	t.Parallel()
 
@@ -1392,6 +1397,7 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 			Ident: "EDXR", LevelFt: 3000,
 			Points: []simbrief.Point{
 				{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon, Type: route.TypeAerodrome},
+				{Ident: "VOR", Lat: vorLat, Lon: vorLon, Type: route.TypeRadioAid},
 				{Ident: "EDXR", Lat: rothenburgLat, Lon: rothenburgLon, Type: route.TypeAerodrome},
 			},
 		},
@@ -1475,15 +1481,43 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 		t.Errorf("saved in SkyDemon %+v", got)
 	}
 
-	// The alternate's point moved in SkyDemon: an ordinary route, which
-	// follows after landing at its start.
+	// Saved again once the first route's cruise profile was picked, as
+	// SkyDemon saved the owner's: the alternate's VOR 0.05" of latitude
+	// off, at SkyDemon's position of it. Still withheld.
+	vor := `To="` + flightplan.Position(vorLat, vorLon) + `"`
+	snapped := `To="` + flightplan.Position(vorLat+0.05/3600, vorLon) + `"`
+
 	rewrite(t, path, 2*time.Minute, func(text string) string {
-		return strings.Replace(text, `To="`+flightplan.Position(rothenburgLat, rothenburgLon)+`"`,
-			`To="`+flightplan.Position(rothenburgLat+0.01, rothenburgLon)+`"`, 1)
+		text = strings.Replace(text, ` CruiseProfile="65 %"`, ` CruiseProfile="Economy"`, 1)
+
+		return strings.Replace(text, vor, snapped, 1)
 	})
 
-	if got := served(t, s); got.RouteNumber != 2 || got.LevelFt != 3000 {
-		t.Errorf("its point moved %+v", got)
+	if got := served(t, s); got.RouteNumber != 1 || snapped == vor {
+		t.Errorf("its VOR snapped %+v", got)
+	}
+
+	// A point added between the alternate's ends: still withheld.
+	rewrite(t, path, 3*time.Minute, func(text string) string {
+		return strings.Replace(text, "<RhumbLineRoute "+snapped,
+			`<RhumbLineRoute To="`+flightplan.Position(vorLat+0.1, vorLon)+
+				`" ToType="Unknown" Level="MSL" LevelChange="B" />`+"\n    <RhumbLineRoute "+snapped, 1)
+	})
+
+	if got := served(t, s); got.RouteNumber != 1 {
+		t.Errorf("a point added %+v", got)
+	}
+
+	// The alternate's end moved beyond a nautical mile in SkyDemon: an
+	// ordinary route, which follows after landing at its start.
+	rewrite(t, path, 4*time.Minute, func(text string) string {
+		return strings.Replace(text, `To="`+flightplan.Position(rothenburgLat, rothenburgLon)+`"`,
+			`To="`+flightplan.Position(rothenburgLat+0.02, rothenburgLon)+`"`, 1)
+	})
+
+	if got := served(t, s); got.RouteNumber != 2 || got.LevelFt != 3000 ||
+		len(got.Points) != 4 {
+		t.Errorf("its end moved %+v", got)
 	}
 }
 

@@ -481,7 +481,7 @@ func points(rdoc *routeDoc, levelFt int, atFlightLevel bool) ([]Point, error) {
 }
 
 func point(pos, typ string) (Point, error) {
-	lat, lon, err := parsePosition(pos)
+	lat, lon, err := ParsePosition(pos)
 	if err != nil {
 		return Point{}, err
 	}

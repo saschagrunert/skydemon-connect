@@ -11,7 +11,7 @@ import (
 // A position as SkyDemon writes it, "N505157.30 E0070833.90": the
 // hemisphere's letter, the degrees, the minutes and the seconds, to the
 // hundredth, see position.DMSOf, of latitude and of longitude.
-// FormatRoutes writes it, ParseRoutes reads it.
+// FormatRoutes writes it, ParseRoutes reads it, see ParsePosition.
 
 // Position is lat and lon as SkyDemon writes a position, to the
 // hundredth of a second, e.g. "N505157.30 E0070833.90".
@@ -42,8 +42,9 @@ const (
 	maxLon        = 180
 )
 
-// parsePosition parses "N452346.00 E0115053.00": degrees, minutes and seconds.
-func parsePosition(s string) (float64, float64, error) {
+// ParsePosition parses a position as SkyDemon writes it, see Position,
+// e.g. "N452346.00 E0115053.00": degrees, minutes and seconds.
+func ParsePosition(s string) (float64, float64, error) {
 	parts := strings.Fields(s)
 	if len(parts) != positionParts {
 		return 0, 0, fmt.Errorf("%w %q", errBadPosition, s)

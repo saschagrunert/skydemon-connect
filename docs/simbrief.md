@@ -169,15 +169,19 @@ e.g. `Route 1 of 2`, but the avionics get only the route itself:
 SkyDemonConnect never hands out the alternate's route by itself, not
 after landing at the destination, nor for a flight started there, so
 nothing done at a route's start happens there for it. It tells the
-alternate by its points, which `simbrief-written.json` notes for the
-file, so it stays so when you save the file in SkyDemon, e.g. with your
-aircraft picked, another payload or the route itself changed; the log
-says so:
+alternate by its start and end, as `simbrief-written.json` notes its
+points for the file, so it stays so when you save the file in SkyDemon,
+e.g. with your aircraft picked, another payload or the route itself
+changed, also as SkyDemon moves the alternate's points to its own
+positions of them, or with a point added between; the log says so:
 `route: … route 2 is SimBrief's alternate, as imported: never served by itself`.
-Once you move, add or remove a point of the alternate's route in
-SkyDemon, it is a route of several as any, see
+Once you move the start or the end of the alternate's route more than
+1 NM in SkyDemon, it is a route of several as any, see
 [Routes with several landings](routes.md#routes-with-several-landings),
-as it is in a copy you save under another name.
+as it is in a copy you save under another name. An alternate that is
+the departure, e.g. EDDK to EDLN with the alternate EDDK, stays
+withheld while it still ends at EDDK, so to fly back, save the return
+leg in a file of its own.
 
 The route saved is then the newest one, so SkyDemonConnect hands it to the
 route plugin, the EFB app and the GTN like any route saved in SkyDemon. If

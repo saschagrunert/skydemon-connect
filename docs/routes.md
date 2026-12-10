@@ -188,7 +188,7 @@ MSFS** alike. In short:
 
 The alternate of a [SimBrief plan](simbrief.md#importing-from-simbrief), its second
 route as imported, is never handed out this way, also once the file is
-saved in SkyDemon, until a point of the alternate's route is changed.
+saved in SkyDemon, until its start or end is moved more than 1 NM.
 
 The tray menu says which it hands out, e.g.
 `Route: EDDP-EDAC (route 2 of 3)`, the EFB app below the route's name,
