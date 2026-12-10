@@ -20,17 +20,18 @@
 
   // The units a number keeps on its line, see keepTogether.
   const UNITS =
-    "L|kg|lb|gal|h|min|NM|ft|kt|fpm|KIAS|TAS|true|rem|left|stations?|tanks?";
+    "L|kg|lb|gal|imp|US|h|min|NM|ft|kt|fpm|KIAS|TAS|true|rem|left|stations?|tanks?";
 
   /**
    * html, the page's, with no break in its text between a number and its
-   * unit, e.g. "140 L", "(6 NM" or "130° true", nor between a short
-   * name in capitals and its number, e.g. "HDG 128°M" or "TOW 1,038",
-   * nor before a " · ", so that no line starts with one, but after a
-   * word longer than LONG_WORD, as of a hyphenated name its last part,
-   * e.g. "INTERNATIONAL", where a line had better start with it than
-   * break inside the word; its tags as they are. For the page only: the
-   * same texts go plain to the MFD and the log.
+   * unit, e.g. "140 L", "(6 NM" or "130° true", nor inside "imp gal"
+   * and "US gal", nor between a short name in capitals and its number,
+   * e.g. "HDG 128°M" or "TOW 1,038", nor before a " · ", so that no
+   * line starts with one, but after a word longer than LONG_WORD, as of
+   * a hyphenated name its last part, e.g. "INTERNATIONAL", where a line
+   * had better start with it than break inside the word; its tags as
+   * they are. For the page only: the same texts go plain to the MFD and
+   * the log.
    * @param {string} html
    */
   function keepTogether(html) {
@@ -45,6 +46,7 @@
                 word.length <= LONG_WORD ? word + NBSP + "· " : all,
               )
               .replace(unit, "$1" + NBSP)
+              .replace(/\b(imp|US) gal\b/g, "$1" + NBSP + "gal")
               .replace(/\b([A-Z][A-Za-z]{1,3}) (?=\d)/g, "$1" + NBSP),
       )
       .join("");
@@ -221,7 +223,7 @@
     }
     const fuel = plannedFuel(r);
     if (fuel !== null) {
-      parts.push("fuel " + withFuelUnit(amountText(fuel), r.fuelUnit, []));
+      parts.push("fuel " + plannedText(fuel, r));
     }
     return (
       '<span class="sdc-name">' +
@@ -311,7 +313,7 @@
     const parts = [];
     const fuel = plannedFuel(r);
     if (fuel !== null) {
-      parts.push("Fuel " + withFuelUnit(amountText(fuel), r.fuelUnit, []));
+      parts.push("Fuel " + plannedText(fuel, r));
     }
     const payload = loads.filter((l) => !l.fuel);
     if (payload.length > 0) {
@@ -379,8 +381,9 @@
   }
 
   /**
-   * A weight or volume as SkyDemon shows it: whole, else to a tenth; NaN
-   * for anything but a number.
+   * A payload's mass as SkyDemon shows it: whole, else to a tenth; NaN
+   * for anything but a number. Fuel is to a tenth always, see
+   * shownAmountText.
    */
   function amountText(v) {
     const n = Number(v);
@@ -404,14 +407,60 @@
     );
   }
 
-  /** A fuel burn per hour, in the route's fuel unit. */
-  function burnText(burn, unit) {
-    return unit === "kg"
-      ? burn.toFixed(1) + " kg/h"
-      : burn.toFixed(1) +
-          " L/h (" +
-          (burn / LITRES_PER_GALLON).toFixed(1) +
-          " gal/h)";
+  /**
+   * An amount of a route's fuel, in its fuel unit, in the unit it shows
+   * fuel in, see shownUnit.
+   * @param {ServerRoute} route
+   */
+  function shownAmount(amount, route) {
+    const unit = route.fuelUnit === "kg" ? "kg" : "L";
+    return amount * SHOWN_PER_UNIT[unit][shownUnit(route)];
+  }
+
+  /**
+   * An amount of route's fuel, in its fuel unit, as a number in the unit
+   * it shows fuel in, see shownUnit, to a tenth, as every amount of fuel
+   * shown: 30.0 gal, 120.0 L, 86.0 kg.
+   * @param {ServerRoute} route
+   */
+  function shownAmountText(amount, route) {
+    return shownAmount(amount, route).toFixed(1);
+  }
+
+  /**
+   * An amount of route's fuel, in its fuel unit, as text in the unit it
+   * shows fuel in, see shownAmountText, with the notes given: 120.5 L,
+   * 30.0 gal.
+   * @param {ServerRoute} route
+   * @param {string[]} [notes]
+   */
+  function plannedText(amount, route, notes) {
+    return withFuelUnit(
+      shownAmountText(amount, route),
+      shownUnit(route),
+      notes || [],
+    );
+  }
+
+  /**
+   * A fuel burn per hour of route, in its fuel unit, as text in the unit
+   * it shows fuel in, by volume with the gallons, see gallonsNote: 30.0
+   * L/h (7.9 gal/h), 8.0 gal/h, 25.0 kg/h.
+   * @param {ServerRoute} route
+   */
+  function burnText(burn, route) {
+    const unit = shownUnit(route);
+    const notes =
+      route.fuelUnit === "kg"
+        ? []
+        : gallonsNote(gallonsOf(burn, "L", 0), unit, "/h");
+    return (
+      shownAmount(burn, route).toFixed(1) +
+      " " +
+      fuelUnitText(unit) +
+      "/h" +
+      (notes.length > 0 ? " (" + notes.join(", ") + ")" : "")
+    );
   }
 
   /**
@@ -423,7 +472,6 @@
     if (!p) {
       return "";
     }
-    const unit = route.fuelUnit;
     const lines = [];
 
     const level = plannedLevel(route);
@@ -435,7 +483,7 @@
           ": " +
           Math.round(cruise.kt) +
           (p.trueAirspeed ? " kt TAS" : " KIAS") +
-          (cruise.burn > 0 ? ", " + burnText(cruise.burn, unit) : "") +
+          (cruise.burn > 0 ? ", " + burnText(cruise.burn, route) : "") +
           (level > 0
             ? " at " + levelText(level, plannedFlightLevel(route))
             : ""),
@@ -454,7 +502,7 @@
               " ft)"
             : "") +
           (p.climbKias > 0 ? " at " + Math.round(p.climbKias) + " KIAS" : "") +
-          (p.climbBurn > 0 ? ", " + burnText(p.climbBurn, unit) : ""),
+          (p.climbBurn > 0 ? ", " + burnText(p.climbBurn, route) : ""),
       );
     }
     if (p.descentFpm > 0) {
@@ -465,7 +513,7 @@
           (p.descentKias > 0
             ? " at " + Math.round(p.descentKias) + " KIAS"
             : "") +
-          (p.descentBurn > 0 ? ", " + burnText(p.descentBurn, unit) : ""),
+          (p.descentBurn > 0 ? ", " + burnText(p.descentBurn, route) : ""),
       );
     }
 
@@ -543,8 +591,8 @@
    * time and fuel in still air, the fuel planned to be left at each
    * point, after the taxi fuel, and in flight the time to each point
    * ahead, the time there, the time each point behind was passed, the
-   * takeoff at the start, and the fuel left there, in the route's unit.
-   * The units are in the headings.
+   * takeoff at the start, and the fuel left there, in the unit the route
+   * shows fuel in, see shownUnit. The units are in the headings.
    * @param {RouteDetails} d
    * @param {Live | null} live
    */
@@ -552,11 +600,12 @@
     const r = d.route;
     const flying = logsLive(live, r);
     const empty = "<td></td>";
-    const unit = fuelUnitText(r.fuelUnit);
-    const tenths = (v) => (v !== null ? v.toFixed(1) : "");
-    // The fuel planned to be left at each point, null without.
+    const unit = shownUnit(r);
+    // Fuel of the route's, in its fuel unit, as shown.
+    const tenths = (v) => (v !== null ? shownAmount(v, r).toFixed(1) : "");
+    // The fuel planned to be left at each point, null without, as shown.
     const planned = plannedFuel(r);
-    let left = planned !== null ? planned - taxiFuel(r) : null;
+    let left = planned !== null ? shownAmount(planned - taxiFuel(r), r) : null;
     const leftHtml = () =>
       left !== null && Number.isFinite(left)
         ? below(fuelHtml(left.toFixed(1) + " rem", left))
@@ -590,7 +639,10 @@
       const passed = flying && i < live.legIndex;
       const at = flying ? live.at[i] : null;
       const ata = flying ? live.passed[i] : null;
-      left = left !== null && leg.fuel !== null ? left - leg.fuel : null;
+      left =
+        left !== null && leg.fuel !== null
+          ? left - shownAmount(leg.fuel, r)
+          : null;
       const fob =
         flying && at && at.fuel !== null
           ? fuelIn(at.fuel, unit, live.lbsPerGallon)
@@ -650,7 +702,7 @@
       head("trk", "Trk " + (allMagnetic ? "°M" : "°T"), "NM") +
       head("time", "Time", "to go") +
       head("eta", "ETA", "ATA") +
-      head("fuel", "Fuel " + unit, "rem, left") +
+      head("fuel", "Fuel " + fuelUnitText(unit), "rem, left") +
       "</tr>" +
       rows +
       '<tr class="sdc-total"><td></td><td></td>' +
@@ -689,9 +741,10 @@
   }
 
   /**
-   * What the aircraft does now, as text, the fuel in unit, the route's,
-   * and gallons, the sim's wind and the heading to steer on the leg flown
-   * with it: "" before its engines run.
+   * What the aircraft does now, as text, the fuel in unit, the one the
+   * route shows fuel in, see shownUnit, and gallons, see gallonsNote, the
+   * sim's wind and the heading to steer on the leg flown with it: ""
+   * before its engines run.
    * @param {Live | null} live
    * @param {string} unit
    */
@@ -699,19 +752,18 @@
     if (!live) {
       return "";
     }
-    const u = fuelUnitText(unit);
     const parts = [
       "GS " + Math.round(live.gs) + " kt",
-      "fuel " + fuelText(live.fob, u, live.lbsPerGallon, true) + " on board",
+      "fuel " + fuelText(live.fob, unit, live.lbsPerGallon, true) + " on board",
     ];
     if (live.flow > 0) {
+      const notes = gallonsNote(live.flow, unit, "/h");
       parts.push(
-        fuelIn(live.flow, u, live.lbsPerGallon).toFixed(1) +
+        fuelIn(live.flow, unit, live.lbsPerGallon).toFixed(1) +
           " " +
-          u +
-          "/h (" +
-          live.flow.toFixed(1) +
-          " gal/h)",
+          fuelUnitText(unit) +
+          "/h" +
+          (notes.length > 0 ? " (" + notes.join(", ") + ")" : ""),
       );
     }
     const wind = live.wind;
@@ -803,15 +855,16 @@
     const amount = plannedFuel(r);
     let rows = "";
     if (amount !== null) {
-      // Litres also as gallons; kg are gallons only by the fuel's weight.
+      // A volume also as gallons, but in gallons; kg are gallons only by
+      // the fuel's weight.
       const notes =
-        fuelUnitText(r.fuelUnit) === "kg"
+        r.fuelUnit === "kg"
           ? []
-          : [gallonsOf(amount, "L").toFixed(1) + " gal"];
+          : gallonsNote(gallonsOf(amount, "L", 0), shownUnit(r), "");
       if (assumedLitres(r)) {
         notes.push(ASSUMED_TEXT);
       }
-      const planned = withFuelUnit(amountText(amount), r.fuelUnit, notes);
+      const planned = plannedText(amount, r, notes);
       rows +=
         "<tr><td>Fuel</td><td>" +
         planned +
@@ -839,16 +892,12 @@
           "<tr><td>Endurance</td><td>" +
           duration(lasts) +
           ' h</td><td class="sdc-dim">at ' +
-          burnText(cruise.burn, r.fuelUnit) +
-          (taxi > 0
-            ? ", after " +
-              withFuelUnit(amountText(taxi), r.fuelUnit, []) +
-              " taxi fuel"
-            : "") +
+          burnText(cruise.burn, r) +
+          (taxi > 0 ? ", after " + plannedText(taxi, r) + " taxi fuel" : "") +
           "</td></tr>";
       }
       for (const l of (plan.fuel && plan.fuel.byName) || []) {
-        rows += fuelLoadRow(l, plan.fuel);
+        rows += fuelLoadRow(l, plan.fuel, r);
       }
     }
     for (const l of loads.filter((x) => !x.fuel)) {
@@ -884,14 +933,15 @@
   /**
    * A row of loadsHtml of a fuel load that went by name, l of fuel's
    * byName, see fuelByName: its amount, the tanks it went into, and what
-   * they didn't hold, see overText, in the route's unit.
+   * they didn't hold, see overText, in the unit route shows fuel in.
+   * @param {ServerRoute} route
    */
-  function fuelLoadRow(l, fuel) {
+  function fuelLoadRow(l, fuel, route) {
     return (
       "<tr><td>" +
       escapeHtml(l.name) +
       "</td><td>" +
-      withFuelUnit(amountText(l.amount), fuel.unit, []) +
+      plannedText(l.amount, route) +
       '</td><td class="sdc-dim">' +
       (l.tanks.length > 0
         ? "→ " + l.tanks.map((t) => escapeHtml(tankName(t))).join(", ")
@@ -911,7 +961,7 @@
       return "";
     }
     const amount = (gallons) =>
-      fuelText(gallons, fuel.unit, fuel.lbsPerGallon, false);
+      fuelText(gallons, fuel.shown, fuel.lbsPerGallon, false);
     const lost = l.over - l.spilled;
     const head = "; " + amount(l.over) + " more than they hold";
     if (!(lost > FUEL_TOLERANCE_GAL)) {

@@ -61,6 +61,7 @@ function app(values, globals, token) {
       "aircraftCheck",
       "differ",
       "taxiCheck",
+      "loadsChange",
       "loadedText",
       "totalMass",
       "massHtml",
@@ -72,6 +73,7 @@ function app(values, globals, token) {
       "gallonsOf",
       "fuelIn",
       "fuelText",
+      "shownUnit",
       "legsOf",
       "levelText",
       "savedAgain",
@@ -923,7 +925,7 @@ test("loadPlan: a fuel load of no sim tanks puts all fuel by total, and says so"
   );
   assert.ok(
     loadsHtml({ route, plan }).includes(
-      '<td>Auxiliary Fuel Tank</td><td>0 L</td><td class="sdc-dim">no such tank</td>',
+      '<td>Auxiliary Fuel Tank</td><td>0.0 L</td><td class="sdc-dim">no such tank</td>',
     ),
   );
 });
@@ -1003,6 +1005,283 @@ test("fuel units: L and kg to and from gallons", () => {
   assert.ok(Math.abs(gallonsOf(6.7 / 2.20462262, "kg", 0) - 1) < 1e-9);
   assert.equal(fuelText(10, "L", 6, true), "37.9 L (10.0 gal)");
   assert.equal(fuelText(10, "kg", 6, false), "27.2 kg");
+});
+
+// The fuel of SkyDemon's aircraft as SkyDemon shows it, by fuelShown: the
+// amounts in litres or kg, as SkyDemon saves them, shown in US or
+// imperial gallons, litres, kg or lb, each to a tenth, litres without
+// the aircraft, or for a unit that isn't one of the fuel unit's; gallons
+// noted but where shown in them.
+test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
+  const IG = 4.54609;
+  const KG_PER_LB = 0.45359237;
+  // A route of one leg of 60 NM at 120 kt, half an hour, at the burn,
+  // with the fuel and taxi fuel, in the unit of fuel, and the fuel
+  // capacity and its density.
+  const route = (fuelUnit, fuelShown, fuel, burn, taxi, profile) => ({
+    id: "r",
+    name: "Test",
+    fuelUnit,
+    fuelShown,
+    levelFt: 3000,
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1, levelFt: 3000 },
+    ],
+    performance: {
+      trueAirspeed: true,
+      taxiFuel: taxi,
+      climbFpm: 700,
+      climbBurn: burn,
+      entries: [{ levelFt: 0, kt: 120, burn }],
+    },
+    profile,
+    loads: [{ name: "Fuel", fuel: true, amount: fuel }],
+  });
+  const litres = route("L", "L", 120.5, 30, 5, { fuelCapacity: 300 });
+  const kg = route("kg", "kg", 86, 25, 4, {
+    fuelCapacity: 200,
+    fuelKgPerL: 0.72,
+  });
+  const inLitres = {
+    unit: "L",
+    planned: "120.5 L (31.8 gal)",
+    endurance: "at 30.0 L/h (7.9 gal/h), after 5.0 L taxi fuel",
+    climb: "Climb 700 fpm, 30.0 L/h (7.9 gal/h)",
+    // The heading, the fuel left at the start and after the leg, the
+    // fuel left in flight, the total.
+    log: [
+      "Fuel L",
+      "115.5 rem",
+      "100.5 rem",
+      "37.9 left",
+      "<td>15.0</td></tr></table>",
+    ],
+    live: "fuel 75.7 L (20.0 gal) on board · 30.3 L/h (8.0 gal/h)",
+    loaded: ": fuel 120.5 L (31.8 gal)",
+    capacity: "SkyDemon's fuel capacity 300.0 L, the sim's 151.4 L (40.0 gal)",
+  };
+  const inKg = {
+    unit: "kg",
+    planned: "86.0 kg",
+    endurance: "at 25.0 kg/h, after 4.0 kg taxi fuel",
+    climb: "Climb 700 fpm, 25.0 kg/h",
+    log: [
+      "Fuel kg",
+      "82.0 rem",
+      "69.5 rem",
+      "27.2 left",
+      "<td>12.5</td></tr></table>",
+    ],
+    live: "fuel 54.4 kg (20.0 gal) on board · 21.8 kg/h (8.0 gal/h)",
+    loaded: ": fuel 86.0 kg (31.6 gal)",
+    capacity:
+      "SkyDemon's fuel capacity 200.0 kg, the sim's 109.0 kg (40.0 gal)",
+  };
+  for (const [name, r, want] of [
+    [
+      "US gallons",
+      route("L", "USG", 30 * GAL, 8 * GAL, GAL, {
+        fuelCapacity: 50 * GAL,
+        fuelUnusable: 2 * GAL,
+      }),
+      {
+        unit: "USG",
+        planned: "30.0 gal",
+        endurance: "at 8.0 gal/h, after 1.0 gal taxi fuel",
+        climb: "Climb 700 fpm, 8.0 gal/h",
+        log: [
+          "Fuel gal",
+          "29.0 rem",
+          "25.0 rem",
+          "10.0 left",
+          "<td>4.0</td></tr></table>",
+        ],
+        live: "fuel 20.0 gal on board · 8.0 gal/h",
+        loaded: ": fuel 30.0 gal",
+        capacity:
+          "SkyDemon's fuel capacity 50.0 gal (48.0 usable), the sim's 40.0 gal",
+      },
+    ],
+    [
+      "imperial gallons",
+      route("L", "IG", 25 * IG, 6 * IG, IG, { fuelCapacity: 50 * IG }),
+      {
+        unit: "IG",
+        planned: "25.0 imp gal (30.0 US gal)",
+        endurance:
+          "at 6.0 imp gal/h (7.2 US gal/h), after 1.0 imp gal taxi fuel",
+        climb: "Climb 700 fpm, 6.0 imp gal/h (7.2 US gal/h)",
+        log: [
+          "Fuel imp gal",
+          "24.0 rem",
+          "21.0 rem",
+          "8.3 left",
+          "<td>3.0</td></tr></table>",
+        ],
+        live: "fuel 16.7 imp gal (20.0 US gal) on board · 6.7 imp gal/h (8.0 US gal/h)",
+        loaded: ": fuel 25.0 imp gal (30.0 US gal)",
+        capacity:
+          "SkyDemon's fuel capacity 50.0 imp gal, the sim's 33.3 imp gal (40.0 US gal)",
+      },
+    ],
+    ["litres", litres, inLitres],
+    // As without the aircraft, or from an older SkyDemonConnect, and a
+    // mass's unit of fuel in litres.
+    ["none", Object.assign({}, litres, { fuelShown: undefined }), inLitres],
+    [
+      "by mass of litres",
+      Object.assign({}, litres, { fuelShown: "lb" }),
+      inLitres,
+    ],
+    ["kg", kg, inKg],
+    // A volume's unit of fuel in kg.
+    ["by volume of kg", Object.assign({}, kg, { fuelShown: "USG" }), inKg],
+    [
+      "pounds",
+      route("kg", "lb", 190 * KG_PER_LB, 50 * KG_PER_LB, 4 * KG_PER_LB, {
+        fuelCapacity: 200,
+        fuelKgPerL: 0.72,
+      }),
+      {
+        unit: "lb",
+        planned: "190.0 lb",
+        endurance: "at 50.0 lb/h, after 4.0 lb taxi fuel",
+        climb: "Climb 700 fpm, 50.0 lb/h",
+        log: [
+          "Fuel lb",
+          "186.0 rem",
+          "161.0 rem",
+          "60.0 left",
+          "<td>25.0</td></tr></table>",
+        ],
+        live: "fuel 120.0 lb (20.0 gal) on board · 48.0 lb/h (8.0 gal/h)",
+        loaded: ": fuel 190.0 lb (31.7 gal)",
+        capacity:
+          "SkyDemon's fuel capacity 440.9 lb, the sim's 240.3 lb (40.0 gal)",
+      },
+    ],
+  ]) {
+    const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+    const {
+      shownUnit,
+      loadPlan,
+      loadsHtml,
+      routeSummaryHtml,
+      fuelSummaryHtml,
+      profileHtml,
+      routeHtml,
+      legsOf,
+      liveText,
+      loadedText,
+      aircraftCheck,
+      keepTogether,
+    } = app(values);
+    const plan = loadPlan(r);
+    const d = { route: r, legs: legsOf(r, [null, null]), plan };
+    const unit = shownUnit(r);
+    assert.equal(unit, want.unit, name);
+    const amount = want.planned.replace(/ \(.*/, "");
+    assert.ok(routeSummaryHtml(d).endsWith(" · fuel " + amount), name);
+    assert.ok(fuelSummaryHtml(d, "").startsWith("Fuel " + amount), name);
+    const loads = loadsHtml(d);
+    for (const text of [
+      "<td>Fuel</td><td>" + want.planned + "</td>",
+      want.endurance,
+    ]) {
+      assert.ok(loads.includes(text), name + ": " + text + " in " + loads);
+    }
+    assert.ok(profileHtml(r).includes(want.climb), name);
+    // In flight on the leg, 10 gal left at its end.
+    const log = routeHtml(d, {
+      routeId: "r",
+      legIndex: 1,
+      lbsPerGallon: 6,
+      at: [null, { ete: 600, eta: 3600, fuel: 10 }],
+      passed: [null, null],
+    });
+    for (const text of want.log) {
+      assert.ok(log.includes(text), name + ": " + text + " in " + log);
+    }
+    assert.equal(
+      liveText(
+        { gs: 100, fob: 20, flow: 8, lbsPerGallon: 6, wind: null },
+        unit,
+      ),
+      "GS 100 kt · " + want.live,
+      name,
+    );
+    for (const t of plan.fuel.tanks) {
+      values[t.simvar] = t.gallons;
+    }
+    assert.ok(
+      loadedText(plan).text.endsWith(want.loaded),
+      name + ": " + loadedText(plan).text,
+    );
+    assert.deepEqual(plain(aircraftCheck(r)), [want.capacity], name);
+    // On the page, "imp gal" and "US gal" stay on one line.
+    assert.doesNotMatch(keepTogether(want.live), / gal|\d (?:imp|US)/);
+  }
+});
+
+// Each tank's fuel, what its tanks don't hold, the check before take-off
+// and the pilot's changes, in US gallons and in lb, the lb by the sim's
+// fuel weight, 6 lb/gal, not Jet A's 6.7.
+test("fuel shown by tank, before take-off and as changed, in gal and lb", () => {
+  const KG_PER_LB = 0.45359237;
+  for (const [fuelUnit, fuelShown, per, text] of [
+    ["L", "USG", GAL, "gal"],
+    ["kg", "lb", 6 * KG_PER_LB, "lb"],
+  ]) {
+    const values = Object.assign({}, C172);
+    const { loadPlan, loadsHtml, taxiCheck, loadsChange } = app(values);
+    // 25 gal in the left main, of 20, and 5 in the right.
+    const route = {
+      fuelUnit,
+      fuelShown,
+      points: [],
+      performance: { taxiFuel: per },
+      loads: [
+        { name: "Left Main", fuel: true, amount: 25 * per },
+        { name: "Right Main", fuel: true, amount: 5 * per },
+      ],
+    };
+    const plan = loadPlan(route);
+    const shown = (gal) => (text === "lb" ? gal * 6 : gal).toFixed(1);
+    const html = loadsHtml({ route, plan });
+    for (const want of [
+      "<td>Fuel</td><td>" + shown(30) + " " + text + "</td>",
+      "<td>Left Main</td><td>" +
+        shown(25) +
+        " " +
+        text +
+        '</td><td class="sdc-dim">→ Left main tank; ' +
+        shown(5) +
+        " " +
+        text +
+        " more than they hold into the other tanks</td>",
+      "<td>Right Main</td><td>" + shown(5) + " " + text + "</td>",
+    ]) {
+      assert.ok(html.includes(want), want + " in " + html);
+    }
+    // 20 gal held of 30 planned, after up to 1 gal of taxi fuel.
+    values["FUEL TANK LEFT MAIN QUANTITY"] = 10;
+    values["FUEL TANK RIGHT MAIN QUANTITY"] = 10;
+    assert.deepEqual(plain(taxiCheck(route, plan)), [
+      "the aircraft holds " +
+        shown(20) +
+        " " +
+        text +
+        " of fuel, SkyDemon plans " +
+        shown(30) +
+        " " +
+        text,
+    ]);
+    assert.equal(
+      loadsChange({ gallons: 25, lbs: 0 }, { gallons: 20, lbs: 0 }, route),
+      "fuel " + shown(25) + " " + text + ", was " + shown(20) + " " + text,
+    );
+  }
 });
 
 test("cruiseAt: between the profile's levels", () => {
@@ -2095,10 +2374,10 @@ test("loadsHtml: fuel, endurance, payloads, the aircraft's own, escaped", () => 
   const html = loadsHtml({ route, plan: loadPlan(route) });
   assert.ok(!html.includes("<b>"), html);
   for (const text of [
-    "<td>Fuel</td><td>95 L (25.1 gal)</td>",
+    "<td>Fuel</td><td>95.0 L (25.1 gal)</td>",
     "into 2 of 2 tanks",
     "<td>Endurance</td><td>3:00 h</td>",
-    "after 5 L taxi fuel",
+    "after 5.0 L taxi fuel",
     '<td>Pilot</td><td>80 kg</td><td class="sdc-dim">→ Pilot</td>',
     "&lt;b&gt;Dog&lt;/b&gt;",
     "no such seat",
@@ -2147,7 +2426,7 @@ test("aircraftCheck: where SkyDemon's aircraft and the sim's differ", () => {
   assert.deepEqual(plain(aircraftCheck(route)), [
     "SkyDemon's empty weight 900 kg, the sim's 795 kg",
     "SkyDemon's maximum mass 1280 kg, the sim's 1200 kg",
-    "SkyDemon's fuel capacity 154 L (148 usable), the sim's 106.0 L (28.0 gal)",
+    "SkyDemon's fuel capacity 154.0 L (148.0 usable), the sim's 106.0 L (28.0 gal)",
   ]);
 
   // Both above the sim's, apart: each.
@@ -2259,7 +2538,7 @@ test("aircraftCheck: fuel by mass as volumes, by SkyDemon's fuel's density", () 
   // 220 kg, 262 L: the sim's in kg by the same density.
   route.profile.fuelCapacity = 220;
   assert.deepEqual(plain(aircraftCheck(route)), [
-    "SkyDemon's fuel capacity 220 kg, the sim's 252.0 kg (79.3 gal)",
+    "SkyDemon's fuel capacity 220.0 kg, the sim's 252.0 kg (79.3 gal)",
   ]);
 
   // A fuel of no known density isn't compared.
@@ -2330,7 +2609,7 @@ test("loadsHtml: the differences below, escaped, also without loads", () => {
         "SkyDemon's aircraft and the sim's differ:</div>" +
         '<div class="sdc-warn">SkyDemon&#39;s empty weight 900 kg,' +
         " the sim&#39;s 795 kg</div>" +
-        '<div class="sdc-warn">SkyDemon&#39;s fuel capacity 300 L,' +
+        '<div class="sdc-warn">SkyDemon&#39;s fuel capacity 300.0 L,' +
         " the sim&#39;s 151.4 L (40.0 gal)</div></div>",
     ),
     html,
@@ -7970,7 +8249,7 @@ test("Sender: a route sent by itself at its start sets up the cockpit, all at on
     "Heading bug 093°: the first leg's magnetic course, 090° true, variation 3° W",
     "NAV1 course 093°: the first leg's magnetic course, 090° true, variation 3° W",
     "NAV2 course 093°: the first leg's magnetic course, 090° true, variation 3° W",
-    "Altimeter set to QNH 1018 hPa (30.07 inHg): the sim's sea-level pressure",
+    "Altimeter set to QNH 1018 hPa: the sim's sea-level pressure",
     "COM2 ATIS 123.130: EDAA's, of the sim's airport data",
     "COM1 Delivery 121.855: EDAA's, of the sim's airport data",
     "COM1 standby Ground 121.900: EDAA's, of the sim's airport data",
@@ -9313,7 +9592,7 @@ test("fuelSummaryHtml and takeoffMass: the fuel, payload and take-off mass in on
   assert.deepEqual(plain(takeoffMass(route)), { kg: 1172.4, maxKg: 1200 });
   assert.equal(
     line(route),
-    "Fuel 105 L · Payload 200 kg · TOW 1,172 / 1,200 kg",
+    "Fuel 105.0 L · Payload 200 kg · TOW 1,172 / 1,200 kg",
   );
   // Above the maximum, in red; without one, the mass alone.
   const heavy = Object.assign({}, route, {
@@ -9321,20 +9600,20 @@ test("fuelSummaryHtml and takeoffMass: the fuel, payload and take-off mass in on
   });
   assert.equal(
     line(heavy),
-    'Fuel 105 L · Payload 200 kg · <span class="sdc-low">TOW 1,172 / 1,100 kg</span>',
+    'Fuel 105.0 L · Payload 200 kg · <span class="sdc-low">TOW 1,172 / 1,100 kg</span>',
   );
   const noMax = Object.assign({}, route, {
     profile: { emptyKg: 900, fuelKgPerL: 0.72 },
   });
   assert.deepEqual(plain(takeoffMass(noMax)), { kg: 1172.4, maxKg: 0 });
-  assert.equal(line(noMax), "Fuel 105 L · Payload 200 kg · TOW 1,172 kg");
+  assert.equal(line(noMax), "Fuel 105.0 L · Payload 200 kg · TOW 1,172 kg");
   // In kg, the fuel's own mass.
   const kg = Object.assign({}, route, {
     fuelUnit: "kg",
     profile: { emptyKg: 900 },
   });
   assert.equal(takeoffMass(kg).kg, 900 + 200.4 + 100);
-  assert.match(line(kg), /^Fuel 105 kg · /);
+  assert.match(line(kg), /^Fuel 105\.0 kg · /);
   // No mass where the fuel's or the aircraft's is unknown.
   for (const r of [
     Object.assign({}, route, { fuelUnitAssumed: true }),
@@ -9342,7 +9621,7 @@ test("fuelSummaryHtml and takeoffMass: the fuel, payload and take-off mass in on
     Object.assign({}, route, { profile: null }),
   ]) {
     assert.equal(takeoffMass(r), null);
-    assert.equal(line(r), "Fuel 105 L · Payload 200 kg");
+    assert.equal(line(r), "Fuel 105.0 L · Payload 200 kg");
   }
   // No fuel: the payload's mass; no more taxi fuel than fuel.
   const payload = Object.assign({}, route, { loads: route.loads.slice(1) });
@@ -10438,7 +10717,7 @@ test("Sender: the fuel and payload not loaded again where the pilot's would go, 
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
   assert.equal(
     s.page.get().load,
-    "SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 0.0 gal)",
+    "SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 94.6 L, was 0.0 L)",
   );
 
   // The engine running.
@@ -10490,7 +10769,7 @@ test("Sender: the fuel and payload the set-up couldn't load, loaded as the route
   assert.notEqual(t.values["FUEL TANK LEFT MAIN QUANTITY"], 20);
   assert.equal(
     t.s.page.get().load,
-    "SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 0.0 gal)",
+    "SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 94.6 L, was 0.0 L)",
   );
 });
 
@@ -10526,7 +10805,8 @@ test("Sender: the fuel and payload loaded again compare with what the aircraft h
   t.values["FUEL TOTAL QUANTITY"] = 39.7;
   await poll(t.s);
   t.values["FUEL TOTAL QUANTITY"] = 25;
-  own.route = FULL_ROUTE;
+  // Of an aircraft SkyDemon shows the fuel of in US gallons.
+  own.route = Object.assign({}, FULL_ROUTE, { fuelShown: "USG" });
   await poll(t.s);
   assert.notEqual(t.values["FUEL TANK LEFT MAIN QUANTITY"], 20);
   assert.equal(
@@ -10562,9 +10842,7 @@ test("cockpit set-up: QNH, set whatever the altimeter held, not taken, or withou
   assert.ok(
     t.s.setupLines
       .get()
-      .includes(
-        "Altimeter set to QNH 1018 hPa (30.07 inHg): the sim's sea-level pressure",
-      ),
+      .includes("Altimeter set to QNH 1018 hPa: the sim's sea-level pressure"),
   );
 
   // Changed since the flight's first poll, e.g. as the altimeter
@@ -10578,9 +10856,7 @@ test("cockpit set-up: QNH, set whatever the altimeter held, not taken, or withou
   assert.ok(
     u.s.setupLines
       .get()
-      .includes(
-        "Altimeter set to QNH 1018 hPa (30.07 inHg): the sim's sea-level pressure",
-      ),
+      .includes("Altimeter set to QNH 1018 hPa: the sim's sea-level pressure"),
   );
   assert.equal(u.values["KOHLSMAN SETTING MB:1"], 1018.2);
 
@@ -10591,9 +10867,7 @@ test("cockpit set-up: QNH, set whatever the altimeter held, not taken, or withou
   assert.ok(
     v.s.setupLines
       .get()
-      .includes(
-        "Altimeter QNH 1018 hPa (30.07 inHg) not taken by this aircraft",
-      ),
+      .includes("Altimeter QNH 1018 hPa not taken by this aircraft"),
   );
 
   const none = { route: NAV_ROUTE };

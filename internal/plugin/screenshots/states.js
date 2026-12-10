@@ -78,6 +78,7 @@
     name: "EDKB-EDFE",
     savedAt: 1,
     fuelUnit: "L",
+    fuelShown: "L",
     levelFt: 4500,
     flightLevel: false,
     vfr: true,

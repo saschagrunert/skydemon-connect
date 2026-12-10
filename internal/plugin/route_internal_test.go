@@ -58,6 +58,8 @@ func fullRoute() route.Route {
 		},
 		Loads:    []route.Load{{Name: "Main Fuel Tank", Fuel: true, Amount: 74}},
 		FuelUnit: "L",
+		// Assumed litres: shown in litres.
+		FuelShown: "L",
 		Performance: &route.Performance{
 			Cruise:           "55 %",
 			TrueAirspeed:     true,

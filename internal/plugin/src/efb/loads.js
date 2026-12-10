@@ -133,17 +133,22 @@
     ) {
       return "";
     }
+    // In the unit the route shows fuel in, the sim's with its gallons.
+    const shown = shownUnit(route);
+    const sims = gallonsNote(gallons, shown, "");
     return (
       "SkyDemon's fuel capacity " +
       withFuelUnit(
-        amountText(capacity),
-        route.fuelUnit,
-        usable < capacity ? [amountText(usable) + " usable"] : [],
+        shownAmountText(capacity, route),
+        shown,
+        usable < capacity ? [shownAmountText(usable, route) + " usable"] : [],
       ) +
       ", the sim's " +
-      withFuelUnit((litres / toLitres).toFixed(1), route.fuelUnit, [
-        gallons.toFixed(1) + " gal",
-      ])
+      withFuelUnit(
+        shownAmount(litres / toLitres, route).toFixed(1),
+        shown,
+        sims,
+      )
     );
   }
 
@@ -171,7 +176,7 @@
         0,
       );
       const text = (gallons) =>
-        fuelText(gallons, fuel.unit, fuel.lbsPerGallon, false);
+        fuelText(gallons, fuel.shown, fuel.lbsPerGallon, false);
       if (
         !(held >= low && held <= planned) &&
         differ(low, held) &&

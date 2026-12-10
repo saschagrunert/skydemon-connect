@@ -35,6 +35,7 @@
     }
   ],
   "fuelUnit": "L",
+  "fuelShown": "L",
   "fuelUnitAssumed": true,
   "performance": {
     "cruise": "55 %",
