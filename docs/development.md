@@ -1,11 +1,12 @@
 # Development
 
 How SkyDemonConnect works, and how to build, test and release it. See
-also the [README](../README.md), the [reference](reference.md),
-[SkyDemon routes](routes.md), [the avionics](avionics.md),
-[the EFB app](efb.md), [SimBrief](simbrief.md),
+also the [README](../README.md), [Install](install.md), the
+[reference](reference.md), [SkyDemon routes](routes.md),
+[the avionics](avionics.md), [the EFB app](efb.md),
+[SimBrief](simbrief.md),
 [Flight plans for VATSIM and MSFS](flight-plans.md),
-[Troubleshooting routes](troubleshooting.md) and
+[Troubleshooting](troubleshooting.md) and
 [Names of the route's points](names.md).
 
 - [How it works](#how-it-works)
@@ -395,7 +396,7 @@ pre-release, to try the release first, also when published by hand.
    artifacts are kept.
 6. Check the release: its three assets, the GeoNames line in its notes,
    and the zip with the command in
-   [Checking the download](../README.md#checking-the-download). A copy on
+   [Checking the download](install.md#checking-the-download). A copy on
    the Releases channel downloads it at its next check, or at once with
    **Check for updates now**, and installs it once MSFS isn't running.
 
@@ -437,12 +438,13 @@ tag runs:
 The release notes:
 
 - **Without a release made by hand**, the notes link the README, the
-  reference, the pages on routes, the avionics, the EFB app, SimBrief,
-  flight plans, troubleshooting and names, the code signing and privacy
-  policies on GitHub, give the SHA-256 of the GeoNames `cities500.zip`
-  that `places.bin.gz` was made of, and list what GitHub generates from
-  the pull requests merged since the last release, the newest tag like
-  `v1.2.0` before it, except Dependabot's: their titles.
+  install page, the reference, the pages on routes, the avionics, the
+  EFB app, SimBrief, flight plans, troubleshooting and names, the code
+  signing and privacy policies on GitHub, give the SHA-256 of the
+  GeoNames `cities500.zip` that `places.bin.gz` was made of, and list
+  what GitHub generates from the pull requests merged since the last
+  release, the newest tag like `v1.2.0` before it, except Dependabot's:
+  their titles.
 - **For notes users can read**, publish a release on GitHub's page, which
   also makes the tag on `main`, or save a draft for the tag before
   pushing it. With **Generate release notes** there, pick the `v*` tag
@@ -518,9 +520,10 @@ What it publishes, which the app's updates may rely on:
   `gh attestation verify SkyDemonConnect-<version>.zip -R saschagrunert/skydemon-connect --signer-workflow saschagrunert/skydemon-connect/.github/workflows/unstable.yml --source-ref refs/heads/main --source-digest <commit>`
   checks, also once the release is gone, with the commit's full SHA from
   the notes, which starts with the hex after the `g` of the version. It
-  names the `unstable` workflow, which publishes the zip, not `ci`'s run,
-  which built it. The README's command for releases, with `release.yml`
-  and the version's tag, takes no unstable zip.
+  names the `unstable` workflow, which publishes the zip, not `ci`'s
+  run, which built it. The command for releases in
+  [Checking the download](install.md#checking-the-download), with
+  `release.yml` and the version's tag, takes no unstable zip.
 
 The workflow publishes only for a `ci` run of a push to this
 repository's `main` in which every job passed or was skipped, and only

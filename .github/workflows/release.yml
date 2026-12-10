@@ -317,10 +317,10 @@ jobs:
           docs="https://github.com/$GH_REPO/blob/$TAG"
           notes="Download \`SkyDemonConnect-$TAG.zip\` below, extract it to a folder of its own and start \`SkyDemonConnect.exe\`.
 
-          - [Install](${docs}/README.md#install) and [checking the download](${docs}/README.md#checking-the-download)
+          - [Install](${docs}/README.md#install), [checking the download](${docs}/docs/install.md#checking-the-download) and [updating by hand and uninstalling](${docs}/docs/install.md#update-and-uninstall)
           - [Questions](${docs}/README.md#questions): MSFS 2020, Store or Steam, SkyDemon devices, aircraft
           - [All the details](${docs}/docs/reference.md) and [SkyDemon routes](${docs}/docs/routes.md), with [their points' names](${docs}/docs/names.md)
-          - [The avionics](${docs}/docs/avionics.md), [the EFB app and the cockpit set-up](${docs}/docs/efb.md), [SimBrief](${docs}/docs/simbrief.md), [flight plans for VATSIM and MSFS](${docs}/docs/flight-plans.md) and [troubleshooting routes](${docs}/docs/troubleshooting.md)
+          - [The avionics](${docs}/docs/avionics.md), [the EFB app and the cockpit set-up](${docs}/docs/efb.md), [SimBrief](${docs}/docs/simbrief.md), [flight plans for VATSIM and MSFS](${docs}/docs/flight-plans.md) and [troubleshooting](${docs}/docs/troubleshooting.md)
           - [Code signing policy](${docs}/README.md#code-signing-policy) and [privacy policy](${docs}/README.md#privacy-policy)"
           geonames="The towns' names in \`places.bin.gz\` come from GeoNames' \`cities500.zip\` with the SHA-256 \`$GEONAMES_SHA256\`."
           notes+="

@@ -1,13 +1,13 @@
 # SkyDemonConnect in detail
 
 What the [README](../README.md) leaves out: the tray menu, the log,
-starting with MSFS or Windows, the demo, traffic, GDL90, updating, the settings and
-all options, sending to a tablet, and the rarer problems, see
-[More troubleshooting](#more-troubleshooting). SkyDemon routes are in
+starting with MSFS or Windows, the demo, traffic, GDL90, updates, the
+settings and all options, and sending to a tablet. Installing, updating
+by hand and uninstalling are in [Install](install.md), problems in
+[Troubleshooting](troubleshooting.md). SkyDemon routes are in
 [SkyDemon routes](routes.md), [the avionics](avionics.md),
 [the EFB app](efb.md), [SimBrief](simbrief.md),
-[Flight plans for VATSIM and MSFS](flight-plans.md) and
-[Troubleshooting routes](troubleshooting.md), the names of
+[Flight plans for VATSIM and MSFS](flight-plans.md), the names of
 their points in [Names of the route's points](names.md), how it works and
 how to build it in
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
@@ -23,14 +23,8 @@ how to build it in
 - [GDL90](#gdl90)
 - [Updates](#updates):
   [when an update doesn't work](#when-an-update-doesnt-work)
-- [Update and uninstall](#update-and-uninstall)
 - [Settings](#settings)
 - [Options](#options): [sending to a tablet](#sending-to-a-tablet)
-- [More troubleshooting](#more-troubleshooting):
-  [`SimConnect.dll`](#simconnectdll),
-  [the icon is red for UDP or a COM port](#the-icon-is-red-for-udp-or-a-com-port),
-  [the routes' port is in use](#the-routes-port-is-in-use) and
-  [MSFS starts it, but it doesn't run](#msfs-starts-it-but-it-doesnt-run)
 
 ## Tray icon
 
@@ -84,16 +78,17 @@ the route: `GTN: SKYDEMON + 3 user waypoints ready`. A long line is cut.
 The menu shows what was looked up last, without waiting for SkyDemon's
 folder: a route saved a moment ago shows the next time it opens.
 
-While the routes don't reach the avionics, a line below says why, for
-as long as it lasts, and a balloon tells it once as it starts: `Routes
-not served: 127.0.0.1:49080 in use` while another program has the
-routes' port, see
-[The routes' port is in use](#the-routes-port-is-in-use), with the route
-then as `Route not served: EDDP-EDAC`; or `MSFS plugin not updated:
-others may change Community` while a copy run as administrator refuses
-to update the plugin, see [Run as administrator](#run-as-administrator).
-The MFD and the EFB app point to the plugin's line, saying to see the
-tray menu to update the plugin.
+While the routes don't reach the avionics, a line below says why, for as
+long as it lasts, and a balloon tells it once as it starts:
+`Routes not served: 127.0.0.1:49080 in use` while another program has
+the routes' port, see
+[The routes' port is in use](troubleshooting.md#the-routes-port-is-in-use),
+with the route then as `Route not served: EDDP-EDAC`; or
+`MSFS plugin not updated: others may change Community` while a copy run
+as administrator refuses to update the plugin, see
+[Run as administrator](#run-as-administrator). The MFD and the EFB app
+point to the plugin's line, saying to see the tray menu to update the
+plugin.
 
 [**File on VATSIM…**](flight-plans.md#filing-on-vatsim),
 [**Plan in SimBrief…**](simbrief.md#planning-in-simbrief),
@@ -580,66 +575,12 @@ version held back after a failure again at once.
 | "The update to … didn't work"                                                                        | the new version didn't start within a minute, e.g. as Windows blocked it, or, started by MSFS, it crashed three starts in a row before its tray icon showed | see the log the balloon names. That version isn't tried again, a newer one is                                                                                                                      |
 | "… some of its files are in use, e.g. by a virus scanner"                                            | a file of the new version couldn't even be moved aside                                                                                                      | nothing: the next start puts the old file back, before SkyDemonConnect loads its files; no update is installed until then. If it stays, restart Windows                                            |
 | "Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe can't be read"                | the file that keeps track of updates is damaged                                                                                                             | if no update is running, delete it                                                                                                                                                                 |
-| "Updates can't be installed"                                                                         | the exe's folder can't be written to, e.g. below `C:\Program Files`; it stops checking until it starts again                                                | move it to a folder of your own, see [Where to put it](../README.md#where-to-put-it)                                                                                                               |
+| "Updates can't be installed"                                                                         | the exe's folder can't be written to, e.g. below `C:\Program Files`; it stops checking until it starts again                                                | move it to a folder of your own, see [Where to put it](install.md#where-to-put-it)                                                                                                                 |
 | the **Channel** and **Check for updates now** say "development build"                                | a copy built by hand, of a version that isn't a release's or a build of main's                                                                              | none: it never updates. Use a release                                                                                                                                                              |
 | the **Channel** and **Check for updates now** say "its program file isn't named SkyDemonConnect.exe" | the exe was renamed; an update installs `SkyDemonConnect.exe`                                                                                               | rename it back to `SkyDemonConnect.exe`; tick **Start with MSFS** if the settings then say it is set up differently                                                                                |
 | the **Channel** and **Check for updates now** say "other users of this PC may change its folder"     | a copy run as administrator, e.g. started by MSFS run as administrator, in a folder others may change                                                       | move it to a folder of your own, or make that yours alone, see [Run as administrator](#run-as-administrator)                                                                                       |
 | a copy you start, e.g. by a double-click, ends at once                                               | another copy is installing an update just then                                                                                                              | nothing: the new version starts                                                                                                                                                                    |
 | `SkyDemonConnect.exe` is missing from its folder after an update                                     | a virus scanner held its files through every try as the old version was put back                                                                            | rename `SkyDemonConnect.exe.old`, or else the newest `SkyDemonConnect.exe.discard` (or `.1.discard` and on), to `SkyDemonConnect.exe`                                                              |
-
-## Update and uninstall
-
-To update by hand, e.g. with updates off, choose **Quit**, extract the
-new zip into the same folder and replace the files; if you extract it
-elsewhere, tick **Start with MSFS** and **Start with Windows** again in
-the new copy's **Settings…**. The new
-copy updates the plugin in MSFS's Community folder when MSFS is closed,
-or as soon as it closes, see
-[Plugin updates and turning routes off](routes.md#plugin-updates-and-turning-routes-off).
-
-To uninstall:
-
-1. In **Settings…**, untick **Start with MSFS** and **Start with
-   Windows**. If the window says one is set up differently or runs
-   another copy, tick it and choose OK, then open **Settings…** again and
-   untick it: ticking puts this copy's entry in its place.
-2. Choose **Quit**.
-3. Delete SkyDemonConnect's folder.
-4. Delete `skydemon-connect-plugin` from MSFS's Community folder, from
-   each one if you have MSFS from both the Microsoft Store and Steam (see
-   below).
-5. If you excluded its folder from your antivirus, remove that
-   exclusion, see [Windows warnings](../README.md#windows-warnings).
-
-These can go too, if you don't want them any more:
-
-- `%LOCALAPPDATA%\SkyDemonConnect`, if it exists: the settings and the
-  caches.
-- The backups `exe.xml.bak-skydemonconnect` and
-  `exe.xml.prev-skydemonconnect` next to MSFS's `exe.xml`.
-- `SkyDemonConnect` in your Documents folder: in `Flight plans`, the
-  plans [Save route for MSFS](flight-plans.md#flight-plans-for-msfs) saved, and
-  in `Aircraft`, the aircraft
-  [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) made.
-- `SimBrief.flightplan`, the route
-  [Import latest SimBrief plan](simbrief.md#importing-from-simbrief) saves
-  in SkyDemon's Routes folder, and the `SimBrief … .flightplan` routes
-  earlier versions saved there.
-- With the [TDS GTNXi](avionics.md#tds-gtnxi): `SKYDEMON.gfp`, and
-  `SKYDEMONP.gfp` earlier versions wrote, in
-  `%PROGRAMDATA%\TDS\GTNXi\FPL`, and
-  `%PROGRAMDATA%\TDS\GTNXi\user.wpt`
-  if its comments start with `SDC`, as it is then SkyDemonConnect's. The
-  user waypoints you imported from it stay on the GTN, each with a
-  comment starting with `SDC`: delete them there.
-
-Each MSFS 2024 install, the Microsoft Store's and Steam's, has its own
-Community folder. To find it, open its `UserCfg.opt` in Notepad:
-`%LOCALAPPDATA%\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\UserCfg.opt`
-(Store) or `%APPDATA%\Microsoft Flight Simulator 2024\UserCfg.opt` (Steam),
-next to `exe.xml`. The line `InstalledPackagesPath` names a folder, e.g.
-`D:\MSFS 2024\Packages`; the Community folder is inside it. The log names
-the Community folder too (`route: MSFS plugin …`).
 
 ## Settings
 
@@ -796,84 +737,3 @@ position twice, and as access points hold broadcasts back for devices
 that save power, the broadcast copy can come up to 300 ms late. The
 messages carry no time, so the aircraft jumps back. Host names such as
 `ipad.local:49002` work too and are looked up again every 10 seconds.
-
-## More troubleshooting
-
-The rarer problems; the common ones are in the README's
-[Troubleshooting](../README.md#troubleshooting).
-
-### SimConnect.dll
-
-The tray icon turns red and names the problem:
-
-- **`SimConnect.dll` not found:** keep it next to the exe, as in the zip,
-  and don't run the exe from inside the zip. Without one there, the SDK
-  folder named by the `MSFS2024_SDK` or `MSFS_SDK` environment variable,
-  which the SDK installer sets, is tried; a DLL next to the exe is always
-  the one used.
-- **`SimConnect.dll` can't be loaded:** install the
-  [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **`SimConnect.dll` is not the 64-bit one from the MSFS 2024 SDK, or
-  lacks functions:** replace it with the one from the zip; it may be a
-  32-bit copy from FSX or an older one.
-- **`SimConnect.dll` blocked by Windows:** Smart App Control or a policy
-  stopped it, see the README's
-  [Windows warnings](../README.md#windows-warnings).
-- **`SimConnect.dll`'s folder isn't yours alone:** a copy run as
-  administrator, e.g. one started by an MSFS run as administrator,
-  doesn't load a `SimConnect.dll` that other users of the PC could have
-  swapped, e.g. in a folder directly under `C:\` or `D:\`; the log names
-  who may change it. Move the SkyDemonConnect folder to one of your own,
-  e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect`, or see
-  [Run as administrator](#run-as-administrator).
-
-### The icon is red for UDP or a COM port
-
-- **`Error: UDP: sending to 192.168.1.23 fails, see the log`:** the
-  address is the tablet's, or the one its host name resolved to. The
-  tablet may be off or no longer on this network, or this PC blocks what
-  goes to it, e.g. a firewall in security software or a VPN that blocks
-  the local network: allow `SkyDemonConnect.exe` there, or turn the VPN
-  off. The tray menu marks such an address `(failing)`, also the
-  broadcasts of `auto`, which don't turn the icon red.
-- **`Error: UDP: no target host name resolves, see the log`:** every
-  address SkyDemonConnect sends to is a host name given by `-udp` or
-  `settings.txt`, e.g. `-udp=ipad.local`, and none of them can be looked
-  up: the tablet is off, not on this network, or the network doesn't
-  answer for such names. (**Tablet address** adds `127.0.0.1` to a
-  single address, so that doesn't lead here.) Type the tablet's IP
-  address in **Tablet address** in **Settings…** instead, see
-  [Sending to a tablet](#sending-to-a-tablet).
-- **`Error: COM11: not working (is it plugged in, and an app reading the
-other end?), see the log`:** with `-com`, the COM port can't be written
-  to. Check that the port exists, e.g. the USB adapter is plugged in or
-  com0com's pair is set up, and that the app reading the other end of the
-  pair is running, see [Options](#options).
-
-### The routes' port is in use
-
-A balloon says `SkyDemon routes not served`, and the tray menu `Routes
-not served: 127.0.0.1:49080 in use`: SkyDemonConnect hands routes to the
-avionics and the EFB app on `127.0.0.1:49080`, and something else holds
-it. It takes the port by itself once it is free. Usually it is one of:
-
-- Another copy of SkyDemonConnect, of another Windows user still signed
-  in on this PC: quit it there, or sign that user out.
-- Windows itself, which reserves ranges of ports e.g. for Hyper-V, WSL or
-  Docker. To see them, run
-  `netsh int ipv4 show excludedportrange protocol=tcp` in a command
-  prompt; if a range holds 49080, run `net stop winnat` and then
-  `net start winnat` in a command prompt run as administrator, or restart
-  Windows. This briefly interrupts the networking of WSL, Docker and
-  Hyper-V. Windows then reserves new ranges, which may still hold 49080;
-  if it keeps doing so, please report it.
-
-### MSFS starts it, but it doesn't run
-
-If MSFS starts SkyDemonConnect and it can't run, it writes why to
-`SkyDemonConnect.<number>.log` next to the exe instead, or in
-`%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
-[Log](#log). This happens e.g. with a wrong option in `exe.xml`, with the
-exe still in the zip, or when another copy is still running after 15
-seconds, or 30 seconds if it was asked to quit, as MSFS runs as
-administrator.
