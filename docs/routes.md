@@ -32,7 +32,8 @@ the [README](../README.md), the [reference](reference.md) and
   [fuel and payload](efb.md#fuel-and-payload) and
   [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft), and
   [the cockpit set-up](efb.md#cockpit-set-up-at-the-routes-start) with
-  the check [before take-off](efb.md#before-take-off)
+  the [arrival presets](efb.md#arrival-presets) and the check
+  [before take-off](efb.md#before-take-off)
 - [SimBrief](simbrief.md):
   [importing from SimBrief](simbrief.md#importing-from-simbrief),
   [checking it is the right plan](simbrief.md#checking-it-is-the-right-plan),

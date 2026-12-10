@@ -94,8 +94,32 @@
           this.pending = null;
           this.notOffered(route, e);
         }
+        this.presetArrival(route, flight);
       }
       return POLL_MS;
+    }
+
+    /**
+     * Presets the COM radios' standby for route's destination as the
+     * aircraft comes near, see CockpitSetup.arrive, and says so, see
+     * sayArrival, in flight, of its number, while it runs: not for a route
+     * whose load failed for good, which SkyDemonConnect lets the EFB app
+     * send, see pollUrl, so that the EFB app's set-up presets it then, not
+     * both. Not waited for.
+     * @param {ServerRoute} route
+     * @param {number} flight
+     */
+    presetArrival(route, flight) {
+      const failed = this.failedSave;
+      if (
+        this.flight !== flight ||
+        (failed && failed.loadFailed && failed.id === route.id)
+      ) {
+        return;
+      }
+      this.sayArrival(
+        this.setup.arrive(route, () => this.flight === flight && inFlight()),
+      );
     }
 
     /**

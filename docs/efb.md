@@ -13,8 +13,9 @@ the [README](../README.md) and the [reference](reference.md).
 - [The EFB app](#the-efb-app): its pilot log,
   [fuel and payload](#fuel-and-payload) and
   [Create SkyDemon aircraft](#create-skydemon-aircraft)
-- [The cockpit set-up at the route's start](#cockpit-set-up-at-the-routes-start)
-  and the check [before take-off](#before-take-off)
+- [The cockpit set-up at the route's start](#cockpit-set-up-at-the-routes-start),
+  the [arrival presets](#arrival-presets) and the check
+  [before take-off](#before-take-off)
 
 ## The EFB app
 
@@ -575,7 +576,8 @@ The status line tapped, in flight.
   tells it to the route plugin and the EFB app alike. It is on by
   default.
 - **Once a flight:** after it, nothing is set again until the next
-  flight, so that what you set since stays, e.g. a clearance, also when
+  flight, but the [arrival presets](#arrival-presets)' standby
+  frequencies, so that what you set since stays, e.g. a clearance, also when
   the route is loaded or sent again, or another route comes. But the
   same route saved again in SkyDemon, the same file's from the same
   start, before the flight, e.g. with another level, sets again what it
@@ -616,6 +618,7 @@ The status line tapped, in flight.
   during the flight away from its start, also when loaded with **LOAD**
   or **Send to avionics**, and not after a landing, e.g. for the next
   route of a plan with [several landings](routes.md#routes-with-several-landings).
+  Only the [arrival presets](#arrival-presets) come in flight.
 - The autopilot's altitude isn't set while an altitude hold is
   engaged, nor for a route without an altitude; neither it nor the
   heading bug in an aircraft without an autopilot.
@@ -694,6 +697,48 @@ The status line tapped, in flight.
   at the time of the set-up, and the MFD where its line changed. An
   aircraft that keeps its own fuel and payload, e.g. with its own tablet
   for them, takes none.
+
+### Arrival presets
+
+In flight, as the aircraft comes within 30 NM of the route's
+destination, its last point, where that is an aerodrome MSFS knows, and
+is nearer it than the route's departure, so not right after take-off,
+e.g. only past half way on a route of 20 NM, the one of the route
+plugin and the EFB app that sets up the cockpit presets the COM radios'
+standby for the arrival, once a destination in a flight, while the
+[switch](#cockpit-set-up-at-the-routes-start) is on; never for a
+circuit, a route that ends within 1 NM of its start:
+
+- COM1's standby to the first you call inbound: the destination's
+  Approach, else its Tower, else its CTAF, else its Unicom.
+- COM2's standby to its ATIS: one MSFS's data names an arrival's
+  first, e.g. `ARR ATIS`, then one named neither, then a departure one.
+  Without an ATIS, COM2 stays as it is.
+- Only the standby frequencies: the active ones, and what you receive
+  and transmit on, stay as they are, so that nothing changes under you
+  or under an ATC program, e.g. BeyondATC. Flip-flop when it is time.
+- The destination's QNH, where MSFS has a METAR there, is told, never
+  set.
+
+An EFB notification says it, e.g.
+`Arrival EDDP: COM1 standby Approach 120.855, COM2 standby arrival ATIS 126.405, QNH 1012`,
+and so do the log and the status line: last in its list, tapped, after
+what the set-up did at the start, else on its own, amber where not
+all was taken. A route plugin's whose set-up did nothing at the start
+shows in grey after the avionics' name, as what its set-up does. The
+MFD says it short, e.g.
+`SkyDemonConnect: Arrival EDDP: STBY APP 120.855, ATIS 126.405, QNH 1012`.
+A frequency read back unchanged 2 seconds later is not taken, e.g.
+"COM2 standby ATIS 126.405 not taken by this aircraft", and not set
+again. The destination is looked up as the departure is, by its code,
+then within 1 NM. One that didn't get to set, as MSFS didn't answer
+the lookup, or the switch was turned off, the aircraft landed or a
+newer route came meanwhile, tries again a few seconds later, a failed
+lookup 3 times at most; once it set them, never again. A route
+saved again in flight with another destination presets that one as
+the aircraft comes within 30 NM of it.
+SimBrief's alternate, never served by itself, is preset only where it
+is the route flown.
 
 ### Before take-off
 

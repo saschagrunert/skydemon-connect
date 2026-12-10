@@ -372,6 +372,26 @@ func TestSetupDoneForEFB(t *testing.T) {
 		t.Errorf("set again:\n%s", out)
 	}
 
+	// The arrival presets after it, in flight: logged as such, also a
+	// later one in place of the first.
+	for _, line := range []string{
+		"Arrival EDDP: COM1 standby Approach 120.855",
+		"Arrival EDDC: COM1 standby Tower 124.805",
+	} {
+		get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"="+
+			url.QueryEscape(setAgain+" (set again after the aircraft put back 4,500 ft)\n"+
+				line), coui)
+
+		if !strings.Contains(out.String(), "route: the G3000 preset the COM radios' "+
+			"standby for the arrival: "+line+"\n") {
+			t.Errorf("arrival %q:\n%s", line, out)
+		}
+	}
+
+	if strings.Count(out.String(), "checked again") != 2 {
+		t.Errorf("arrival, logged as checked again:\n%s", out)
+	}
+
 	get(t, s, routeserver.Addr, avionics, coui)
 
 	// A new set-up after a request without one is one again.
