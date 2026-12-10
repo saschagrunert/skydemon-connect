@@ -438,6 +438,70 @@
     }
 
     /**
+     * Tells what the app's own arrival presets for the route of ID
+     * routeId, trying, came to, if anything, in the flight they were for,
+     * see CockpitSetup.arrive: as an EFB notification, a warning where
+     * the aircraft didn't take all, and as a line of what the set-up did,
+     * amber then: last among its lines where the page shows them, else on
+     * its own, also once a newer route, e.g. saved again in flight, took
+     * the set-up's lines away.
+     * @param {Promise<ArrivalTold | null>} trying
+     * @param {string} routeId
+     */
+    sayArrival(trying, routeId) {
+      const flight = this.flight;
+      return trying
+        .then((told) => {
+          if (!told || this.flight !== flight) {
+            return;
+          }
+          this.arrivalSaid = told.line;
+          this.notify(told.line, told.ok ? "info" : "warning");
+          if (this.setupStatus.get() === "") {
+            this.showSetup(told.line, [], routeId, !told.ok);
+            return;
+          }
+          // Also after a route plugin's, which gave this route up.
+          const byPlugin = this.setupByPlugin;
+          this.showSetup(
+            this.setupStatus.get(),
+            withArrival(this.setupLines.get(), told.line),
+            this.setupShownFor,
+            this.setupWarn || !told.ok,
+          );
+          this.setupByPlugin = byPlugin;
+        })
+        .catch((e) => {
+          // A fault of the page's: logged, not left unhandled.
+          console.error(
+            "[SkyDemonConnect] arrival presets not shown: " + errorText(e),
+          );
+        });
+    }
+
+    /**
+     * Tells, as an EFB notification, the line of the arrival presets in
+     * text, what a route plugin's set-up did or does as SkyDemonConnect
+     * hands it on, see CockpitSetup.arrive, of the avionics named
+     * avionics: once a line, see arrivalSaid, a warning where the aircraft
+     * didn't take all of it.
+     * @param {string} text
+     * @param {string} avionics
+     */
+    notifyArrival(text, avionics) {
+      const line = text.split("\n").find((l) => l.startsWith("Arrival "));
+      if (!line || line === this.arrivalSaid) {
+        return;
+      }
+      this.arrivalSaid = line;
+      this.notify(
+        "The " + avionics + ": " + line,
+        // As the set-up counts it: one changed meanwhile is no warning.
+        / not taken /.test(line) ? "warning" : "info",
+      );
+    }
+
+    /**
      * Loads route's fuel and payload by itself as it comes, the newest,
      * saved again in SkyDemon with others than those loaded in this
      * flight, by the cockpit set-up, Load or a load again before, see

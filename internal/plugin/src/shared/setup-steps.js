@@ -477,6 +477,24 @@
   }
 
   /**
+   * The kind of an ATIS by name, the sim's, by whole words: "departure",
+   * e.g. "ATIS DEP" or "DEPARTURES ATIS", "arrival", e.g. "ARR ATIS",
+   * "" for neither, e.g. "ATIS"; one of both, e.g. "ARR/DEP ATIS", is
+   * first's.
+   * @param {string} name
+   * @param {"departure" | "arrival"} first
+   */
+  function atisKind(name, first) {
+    const n = name.toUpperCase();
+    const dep = /(^|[^A-Z])DEP(ARTURES?)?([^A-Z]|$)/.test(n);
+    const arr = /(^|[^A-Z])ARR(IVALS?)?([^A-Z]|$)/.test(n);
+    if (dep && arr) {
+      return first;
+    }
+    return dep ? "departure" : arr ? "arrival" : "";
+  }
+
+  /**
    * The ATIS of airport for COM2, of airportFrequencies: { active,
    * standby }, each { mhz, what }, what as the lines say it, e.g.
    * "departure ATIS"; null without one. active is its departure ATIS,
@@ -489,12 +507,7 @@
    */
   function departureAtis(airport) {
     const all = airportFrequencies(airport, FREQUENCY.ATIS).map((f) => {
-      const name = f.name.toUpperCase();
-      const kind = /(^|[^A-Z])DEP(ARTURES?)?([^A-Z]|$)/.test(name)
-        ? "departure"
-        : /(^|[^A-Z])ARR(IVALS?)?([^A-Z]|$)/.test(name)
-          ? "arrival"
-          : "";
+      const kind = atisKind(f.name, "departure");
       return { mhz: f.mhz, kind, what: kind ? kind + " ATIS" : "ATIS" };
     });
     /** @type {(list: typeof all, kinds: string[]) => (typeof all)[0] | null} */
@@ -990,5 +1003,175 @@
       }
     }
     return [head].concat(told.lines.filter((l, i) => keep[i])).join("\n");
+  }
+
+  /**
+   * The COM radios' standby for the arrival at airport, the route's
+   * destination in the sim, see CockpitSetup.arrive: COM1's to the first
+   * frequency called inbound, see arrivalCall, COM2's to its ATIS for
+   * arrivals, see arrivalAtis. Only standby: the active frequencies stay
+   * as they are, for the pilot to flip-flop. A radio the aircraft lacks,
+   * or the airport's frequency of it, is left out, which skipped says.
+   * A step's line is the arrival's part of it, e.g. "COM1 standby
+   * Approach 120.855".
+   * @param {any} airport
+   * @param {SetupStep[]} steps
+   * @param {string[]} skipped
+   */
+  function arrivalSteps(airport, steps, skipped) {
+    /** @type {(n: number, event: string, f: { mhz: number, what: string, part: string }) => void} */
+    const standby = (n, event, f) => {
+      const what = "COM" + n + " standby " + f.what + " " + comText(f.mhz);
+      steps.push({
+        key: "com" + n + "s",
+        want: f.mhz,
+        set: keySetter(event, "Hz", Math.round(f.mhz * 1000) * 1000),
+        group: "ARR",
+        part: f.part,
+        label: "COM" + n + " STBY",
+        keeper: "radio",
+        what,
+        text: comText,
+        line: what,
+        notTaken: what + " not taken by this aircraft",
+      });
+    };
+    const has = (n) => !!SimVar.GetSimVarValue("COM AVAILABLE:" + n, "bool");
+    const call = arrivalCall(airport);
+    if (!has(1)) {
+      skipped.push("COM1 standby not preset: no COM1");
+    } else if (!call) {
+      skipped.push(
+        "COM1 standby not preset: no Approach, Tower, CTAF or Unicom in the sim's airport data",
+      );
+    } else {
+      standby(1, "K:COM_STBY_RADIO_SET_HZ", call);
+    }
+    const atis = arrivalAtis(airport);
+    if (!has(2)) {
+      skipped.push("COM2 standby not preset: no COM2");
+    } else if (!atis) {
+      skipped.push(
+        "COM2 standby not preset: no ATIS in the sim's airport data",
+      );
+    } else {
+      standby(2, "K:COM2_STBY_RADIO_SET_HZ", atis);
+    }
+  }
+
+  /**
+   * The frequency of airport the pilot calls first inbound, for COM1's
+   * standby: its Approach, the arrival radar, else its Tower, else its
+   * CTAF, else its Unicom, the first of its kind of airportFrequencies:
+   * { mhz, what, part }, what as the lines say it, part as the MFD's
+   * line does; null without.
+   */
+  function arrivalCall(airport) {
+    for (const [type, what, part] of [
+      [FREQUENCY.Approach, "Approach", "APP"],
+      [FREQUENCY.Tower, "Tower", "TWR"],
+      [FREQUENCY.CTAF, "CTAF", "CTAF"],
+      [FREQUENCY.Unicom, "Unicom", "UNICOM"],
+    ]) {
+      const mhz = airportFrequency(airport, /** @type {number} */ (type));
+      if (mhz > 0) {
+        return { mhz, what: String(what), part: String(part) };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The ATIS of airport for arrivals, for COM2's standby, of
+   * airportFrequencies: one the sim names an arrival's, else one of
+   * neither, else a departure's, each the first, see atisKind, one of
+   * both, e.g. "ARR/DEP ATIS", an arrival's: { mhz, what, part }, what
+   * as the lines say it, e.g. "arrival ATIS"; null without one.
+   */
+  function arrivalAtis(airport) {
+    const all = airportFrequencies(airport, FREQUENCY.ATIS).map((f) => {
+      const kind = atisKind(f.name, "arrival");
+      return { mhz: f.mhz, kind, what: kind ? kind + " ATIS" : "ATIS" };
+    });
+    for (const kind of ["arrival", "", "departure"]) {
+      const f = all.find((x) => x.kind === kind);
+      if (f) {
+        return { mhz: f.mhz, what: f.what, part: "ATIS" };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The destination's QNH in whole hPa of metar, the sim's METAR there,
+   * see FacilityLoader.getMetar: its altimeter setting in hPa, else in
+   * inHg; NaN without either, or without metar.
+   * @param {{ altimeterQ?: number, altimeterA?: number } | null | undefined} metar
+   */
+  function metarQnh(metar) {
+    const q = Number(metar && metar.altimeterQ);
+    if (q > 0) {
+      return Math.round(q);
+    }
+    const a = Number(metar && metar.altimeterA);
+    return a > 0 ? Math.round(a * HPA_PER_INHG) : NaN;
+  }
+
+  /**
+   * The MFD's line of the arrival presets at the airport named name, of
+   * steps, read back, see readStep, and qnh, the destination's, NaN for
+   * none: e.g. "Arrival EDDP: STBY APP 120.855, ATIS 126.405, QNH 1012",
+   * or "Arrival EDDP: STBY APP 120.855; not taken: COM2 STBY"; at most
+   * SETUP_SUMMARY_MAX characters, without the frequencies where it would
+   * be longer, cut as a last resort.
+   * @param {string} name
+   * @param {SetupStep[]} steps
+   * @param {number} qnh
+   */
+  function arrivalSummary(name, steps, qnh) {
+    const set = steps.filter((s) => s.result === "set");
+    // As the set-up counts them: one changed meanwhile isn't "not".
+    const failed = steps.filter((s) => s.result === "not").map((s) => s.label);
+    /** @param {boolean} full with the frequencies */
+    const text = (full) => {
+      const parts = set.map((s) =>
+        full ? s.part + " " + s.text(s.want) : s.part,
+      );
+      const all = (parts.length > 0 ? ["STBY " + parts.join(", ")] : []).concat(
+        qnh > 0 ? ["QNH " + qnh] : [],
+      );
+      return (
+        "Arrival " +
+        name +
+        (all.length > 0 ? ": " + all.join(", ") : "") +
+        (failed.length > 0 ? "; not taken: " + failed.join(", ") : "")
+      );
+    };
+    for (const full of [true, false]) {
+      const line = text(full);
+      if (line.length <= SETUP_SUMMARY_MAX) {
+        return line;
+      }
+    }
+    return text(false).slice(0, SETUP_SUMMARY_MAX - 1) + "…";
+  }
+
+  /**
+   * lines, of what a cockpit set-up does or did, with line, of the
+   * arrival presets, see CockpitSetup.arrive, last, in place of one
+   * before: without empty lines. With max, as one text, see
+   * setupDoneText, at most max characters, the lines before it left out
+   * from the last but the first, the summary.
+   * @param {string[]} lines
+   * @param {string} line
+   * @param {number} [max]
+   */
+  function withArrival(lines, line, max) {
+    const out = lines.filter((l) => l !== "" && !l.startsWith("Arrival "));
+    const size = () => out.join("\n").length + 1 + line.length;
+    while (max && out.length > 1 && size() > max) {
+      out.pop();
+    }
+    return out.concat([line]);
   }
   // ---- end shared: setup-steps ----

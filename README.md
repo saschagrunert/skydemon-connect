@@ -23,7 +23,9 @@ brings:
   [sets up the cockpit](docs/efb.md#cockpit-set-up-at-the-routes-start):
   once a flight: the fuel and payload, the radios, the heading bug and
   course, the altimeter and the autopilot's altitude, with one switch in
-  the EFB app.
+  the EFB app; in flight, 30 NM before the destination, it also puts its
+  frequencies on the COM radios' standby, see
+  [arrival presets](docs/efb.md#arrival-presets).
 - [**A pilot log in the EFB:**](docs/efb.md#the-efb-app) the route
   with live times and block times in flight, what was sent and set up,
   and planning before the flight. It also loads the route's

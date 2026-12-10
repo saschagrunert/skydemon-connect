@@ -927,6 +927,43 @@ func setAgain(done, before string) bool {
 	return strings.HasPrefix(head, setAgainHead) && head != was
 }
 
+// arrivalHead starts the line a route plugin's cockpit set-up adds last
+// to what it did as it presets the COM radios' standby for the arrival:
+// see the plugin's CockpitSetup.arrive.
+const arrivalHead = "Arrival "
+
+// arrived is the line done, what a route plugin's cockpit set-up did,
+// has of its arrival presets, see arrivalHead, where that alone changed
+// of before, what it did before, also in place of one before it: "" for
+// none.
+func arrived(done, before string) string {
+	rest, line := lastLine(done)
+	if before == "" || !strings.HasPrefix(line, arrivalHead) {
+		return ""
+	}
+
+	was, wasLine := lastLine(before)
+	if !strings.HasPrefix(wasLine, arrivalHead) {
+		was = before
+	}
+
+	if rest != was {
+		return ""
+	}
+
+	return line
+}
+
+// lastLine is text cut before its last line, and that line.
+func lastLine(text string) (string, string) {
+	before, line, found := strings.CutLast(text, "\n")
+	if !found {
+		return "", text
+	}
+
+	return before, line
+}
+
 // logOtherPlugin logs that MSFS runs the plugin of ID id, another than
 // the one installed, and what loads that one: see pluginHeader.
 func (s *Server) logOtherPlugin(id string) {
@@ -950,7 +987,8 @@ func (s *Server) logOtherPlugin(id string) {
 // set.state, e.g. that it waits for the avionics' power, each logged as
 // it changes, see logOnce.changed: what it did changed without a request
 // without it between, as its set-up read its values again, as checked
-// again, or as set again, see setAgain. Call it with s.mu held.
+// again, as set again, see setAgain, or as the arrival presets, see
+// arrived. Call it with s.mu held.
 func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now time.Time) {
 	if failed != "" && failed != s.failed {
 		s.log.Printf("route: %s failed to load the route; the EFB app may send it", client)
@@ -959,16 +997,8 @@ func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now 
 	before := s.once.lastOf(&s.once.pluginDone)
 
 	logIt, until := s.once.changed(&s.once.pluginDone, set.done, now)
-
-	switch {
-	case logIt && setAgain(set.done, before):
-		s.log.Printf("route: %s set the cockpit again, as the route changed in SkyDemon: %s",
-			client, oneLine(set.done))
-	case logIt && before != "":
-		s.log.Printf("route: %s's cockpit set-up, checked again: %s", client, oneLine(set.done))
-	case logIt:
-		s.log.Printf("route: %s set up the cockpit; the EFB app shows what it did: %s",
-			client, oneLine(set.done))
+	if logIt {
+		s.logPluginDone(client, set.done, before)
 	}
 
 	s.logCapped("what "+client+" set up", until)
@@ -985,6 +1015,26 @@ func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now 
 	s.failed = failed
 	s.done = set.done
 	s.state = set.state
+}
+
+// logPluginDone logs done, what the route plugin of client's cockpit
+// set-up did, changed of before, what it did before, "" for nothing: as
+// the arrival presets, see arrived, as set again, see setAgain, as
+// checked again, its values read again, else as set up.
+func (s *Server) logPluginDone(client, done, before string) {
+	switch {
+	case arrived(done, before) != "":
+		s.log.Printf("route: %s preset the COM radios' standby for the arrival: %s",
+			client, arrived(done, before))
+	case setAgain(done, before):
+		s.log.Printf("route: %s set the cockpit again, as the route changed in SkyDemon: %s",
+			client, oneLine(done))
+	case before != "":
+		s.log.Printf("route: %s's cockpit set-up, checked again: %s", client, oneLine(done))
+	default:
+		s.log.Printf("route: %s set up the cockpit; the EFB app shows what it did: %s",
+			client, oneLine(done))
+	}
 }
 
 // current is the newest route for a client, nil without one, and why

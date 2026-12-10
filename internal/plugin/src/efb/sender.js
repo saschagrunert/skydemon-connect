@@ -129,6 +129,10 @@
       // again, see takeSetup.
       this.setupDone = "";
       this.setupDoneAt = "";
+      // arrivalSaid is the line of the arrival presets last notified in
+      // this flight, the app's own or a route plugin's, "" for none: see
+      // sayArrival and notifyArrival.
+      this.arrivalSaid = "";
       // setupsRunning counts the app's own set-ups tried that haven't
       // said yet how they went, see saySetup: one may have put its values
       // and loads in, not yet read back.

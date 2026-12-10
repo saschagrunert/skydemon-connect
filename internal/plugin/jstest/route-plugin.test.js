@@ -7109,6 +7109,798 @@ test("cockpit set-up: what it did goes to SkyDemonConnect in whole lines, within
   assert.ok(others.every((l, i) => l.startsWith(String(i).padStart(2, "0"))));
 });
 
+// The frequencies of the sim's EDBB, NAV_ROUTE's destination, for the
+// arrival presets: an ATIS for departures and one for arrivals, its
+// Tower and its Approach.
+const EDBB_FREQS = [
+  { type: 1, freqMHz: 126.03, name: "ATIS DEP" },
+  { type: 1, freqMHz: 126.405, name: "ARR ATIS" },
+  { type: 6, freqMHz: 118.1, name: "TOWER" },
+  { type: 8, freqMHz: 120.855, name: "APPROACH" },
+];
+
+/**
+ * withCockpit's G1000 in flight at 50° N, lon E, cruising, the sim's
+ * EDBB with frequencies, EDBB_FREQS unless given, values besides, and
+ * o's other options. 7.7° E is 12 NM from EDBB, 7° E, the start, 39 NM.
+ */
+function arriving(lon, frequencies, values, opts) {
+  const edbb = Object.assign(fac("A", "EDBB", 50, 8), {
+    frequencies: frequencies || EDBB_FREQS,
+  });
+  return withCockpit(
+    Object.assign(
+      {
+        "SIM ON GROUND": 0,
+        "GROUND VELOCITY": 110,
+        "PLANE LATITUDE": 50,
+        "PLANE LONGITUDE": lon,
+      },
+      values,
+    ),
+    Object.assign({ facilities: [EDAA, edbb, INN, DR, LEG] }, opts),
+  );
+}
+
+/** pollFor, with the arrival presets' lookups and read back after it. */
+async function pollArriving(g, route) {
+  await pollFor(g, route);
+  for (let i = 0; i < 6; i++) {
+    await settle();
+  }
+}
+
+/** The COM radios' standby key events of g, as the arrival sets them. */
+function standbys(g) {
+  return g.all.filter(([event]) => /^K:COM2?_STBY_RADIO_SET_HZ$/.test(event));
+}
+
+// What NAV_ROUTE's arrival presets set at EDBB, of EDBB_FREQS.
+const EDBB_LINE =
+  "Arrival EDBB: COM1 standby Approach 120.855, COM2 standby arrival ATIS 126.405";
+
+test("arrival presets: in flight within 30 NM of the destination, both COM radios' standby, once", async () => {
+  // At the start, after take-off: nothing.
+  const g = await arriving(7);
+  await pollArriving(g, NAV_ROUTE);
+  assert.deepEqual(g.all, []);
+
+  // Within 30 NM: the Approach on COM1's standby, the arrival ATIS on
+  // COM2's, never an active frequency nor anything else.
+  g.sim["PLANE LONGITUDE"] = 7.7;
+  await pollArriving(g, NAV_ROUTE);
+  assert.deepEqual(g.all, [
+    ["K:COM_STBY_RADIO_SET_HZ", 120855000],
+    ["K:COM2_STBY_RADIO_SET_HZ", 126405000],
+  ]);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:1"], 120.855);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 126.405);
+  assert.equal(g.p.setup.state, EDBB_LINE);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Arrival EDBB: STBY APP 120.855, ATIS 126.405",
+  );
+  assert.match(g.p.pollUrl(), /&setupState=Arrival%20EDBB%3A%20COM1%20standby/);
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: " + EDBB_LINE,
+    ),
+  );
+
+  // Not again in the flight, also nearer, nor once landed and off again.
+  assert.deepEqual(unknownKeys(g), []);
+  g.sim["PLANE LONGITUDE"] = 7.9;
+  await pollArriving(g, NAV_ROUTE);
+  g.sim["SIM ON GROUND"] = 1;
+  await pollArriving(g, NAV_ROUTE);
+  g.sim["SIM ON GROUND"] = 0;
+  await pollArriving(g, NAV_ROUTE);
+  assert.equal(g.all.length, 2);
+
+  // A new flight presets anew.
+  g.p.newFlight();
+  g.p.askFrom = 0;
+  await pollArriving(g, NAV_ROUTE);
+  assert.equal(g.all.length, 4);
+});
+
+test("arrival presets: not right after take-off, only nearer the destination than the departure, never on a circuit", async () => {
+  // A route of 19 NM, from EDAA to EDBB at 7.5° E: within 30 NM of EDBB
+  // from the take-off on, preset only past half way.
+  const short = Object.assign({}, NAV_ROUTE, {
+    points: [NAV_ROUTE.points[0], NAV_ROUTE.points[1]].concat([
+      Object.assign({}, NAV_ROUTE.points[4], { lon: 7.5 }),
+    ]),
+  });
+  const edbb = Object.assign(fac("A", "EDBB", 50, 7.5), {
+    frequencies: EDBB_FREQS,
+  });
+  const g = await arriving(7.05, null, {}, { facilities: [EDAA, edbb, INN] });
+  await pollArriving(g, short);
+  g.sim["PLANE LONGITUDE"] = 7.24;
+  await pollArriving(g, short);
+  assert.deepEqual(g.all, []);
+  g.sim["PLANE LONGITUDE"] = 7.3;
+  await pollArriving(g, short);
+  assert.equal(standbys(g).length, 2);
+  assert.equal(g.p.setup.state, EDBB_LINE);
+
+  // A circuit, back to EDAA, within 1 NM of where it started: never, also
+  // back near the field, nearer its end than its start.
+  const circuit = Object.assign({}, NAV_ROUTE, {
+    points: NAV_ROUTE.points
+      .slice(0, 2)
+      .concat([Object.assign({}, NAV_ROUTE.points[0], { lat: 50.005 })]),
+  });
+  const c = await arriving(7.2, null, {}, { facilities: [EDAA, INN] });
+  for (const [lat, lon] of [
+    [50, 7.2],
+    [50, 7.05],
+    [50.01, 7],
+  ]) {
+    c.sim["PLANE LATITUDE"] = lat;
+    c.sim["PLANE LONGITUDE"] = lon;
+    await pollArriving(c, circuit);
+  }
+  assert.deepEqual(c.all, []);
+});
+
+test("arrival presets: not on the ground, nor with the set-up off, nor to a destination no aerodrome", async () => {
+  const ground = await arriving(7.7, null, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 0,
+  });
+  await pollArriving(ground, NAV_ROUTE);
+  assert.deepEqual(standbys(ground), []);
+
+  // Off: nothing, preset once turned on.
+  const off = await arriving(7.7);
+  await pollArriving(
+    off,
+    Object.assign({}, NAV_ROUTE, { cockpitSetup: false }),
+  );
+  assert.deepEqual(off.all, []);
+  await pollArriving(off, NAV_ROUTE);
+  assert.equal(standbys(off).length, 2);
+
+  const field = await arriving(7.7);
+  await pollArriving(
+    field,
+    Object.assign({}, NAV_ROUTE, {
+      points: NAV_ROUTE.points.map((p, i) =>
+        i === 4 ? Object.assign({}, p, { aerodrome: false }) : p,
+      ),
+    }),
+  );
+  assert.deepEqual(field.all, []);
+});
+
+test("arrival presets: COM1's standby to the Approach, else the Tower, CTAF or Unicom; COM2's to the ATIS for arrivals", async () => {
+  const atis = (mhz, name) => ({ type: 1, freqMHz: mhz, name });
+  for (const [frequencies, com1, com2] of [
+    // The arrival ATIS first, also after one for departures.
+    [EDBB_FREQS, ["Approach", 120.855], ["arrival ATIS", 126.405]],
+    // Tower without Approach; an ATIS of neither before a departure one.
+    [
+      [
+        atis(126.03, "DEPARTURE ATIS"),
+        atis(123.13, "ATIS"),
+        { type: 6, freqMHz: 118.1, name: "TOWER" },
+      ],
+      ["Tower", 118.1],
+      ["ATIS", 123.13],
+    ],
+    // The Tower before CTAF and Unicom, CTAF before Unicom.
+    [
+      [
+        { type: 3, freqMHz: 122.7, name: "UNICOM" },
+        { type: 4, freqMHz: 122.8, name: "CTAF" },
+        { type: 6, freqMHz: 118.1, name: "TOWER" },
+        atis(123.13, "ATIS"),
+      ],
+      ["Tower", 118.1],
+      ["ATIS", 123.13],
+    ],
+    [
+      [
+        { type: 3, freqMHz: 122.7, name: "UNICOM" },
+        { type: 4, freqMHz: 122.8, name: "CTAF" },
+        atis(123.13, "ATIS"),
+      ],
+      ["CTAF", 122.8],
+      ["ATIS", 123.13],
+    ],
+    // CTAF; the departure ATIS alone.
+    [
+      [atis(126.03, "ATIS DEP"), { type: 4, freqMHz: 122.8, name: "CTAF" }],
+      ["CTAF", 122.8],
+      ["departure ATIS", 126.03],
+    ],
+    // Unicom; one of both is for arrivals.
+    [
+      [
+        atis(123.13, "ATIS"),
+        atis(126.405, "ARR/DEP ATIS"),
+        { type: 3, freqMHz: 122.7, name: "UNICOM" },
+      ],
+      ["Unicom", 122.7],
+      ["arrival ATIS", 126.405],
+    ],
+  ]) {
+    const g = await arriving(7.7, frequencies);
+    await pollArriving(g, NAV_ROUTE);
+    assert.deepEqual(
+      standbys(g),
+      [
+        ["K:COM_STBY_RADIO_SET_HZ", Math.round(com1[1] * 1e6)],
+        ["K:COM2_STBY_RADIO_SET_HZ", Math.round(com2[1] * 1e6)],
+      ],
+      JSON.stringify(frequencies),
+    );
+    assert.equal(
+      g.p.setup.state,
+      "Arrival EDBB: COM1 standby " +
+        com1[0] +
+        " " +
+        com1[1].toFixed(3) +
+        ", COM2 standby " +
+        com2[0] +
+        " " +
+        com2[1].toFixed(3),
+    );
+  }
+
+  // No ATIS: COM1's alone, nothing on COM2, no guard.
+  const none = await arriving(7.7, [
+    { type: 6, freqMHz: 118.1, name: "TOWER" },
+  ]);
+  await pollArriving(none, NAV_ROUTE);
+  assert.deepEqual(none.all, [["K:COM_STBY_RADIO_SET_HZ", 118100000]]);
+  assert.equal(none.p.setup.state, "Arrival EDBB: COM1 standby Tower 118.100");
+  assert.match(
+    none.scope.logged.log.join("\n"),
+    /COM2 standby not preset: no ATIS in the sim's airport data/,
+  );
+
+  // Without COM1: COM2's alone.
+  const two = await arriving(7.7, null, { "COM AVAILABLE:1": 0 });
+  await pollArriving(two, NAV_ROUTE);
+  assert.deepEqual(two.all, [["K:COM2_STBY_RADIO_SET_HZ", 126405000]]);
+  assert.match(
+    two.scope.logged.log.join("\n"),
+    /COM1 standby not preset: no COM1/,
+  );
+
+  // Without COM2: COM1's alone; without either frequency, nothing.
+  const one = await arriving(7.7, null, { "COM AVAILABLE:2": 0 });
+  await pollArriving(one, NAV_ROUTE);
+  assert.deepEqual(one.all, [["K:COM_STBY_RADIO_SET_HZ", 120855000]]);
+  const nothing = await arriving(7.7, []);
+  await pollArriving(nothing, NAV_ROUTE);
+  assert.deepEqual(nothing.all, []);
+  assert.equal(nothing.p.setup.state, "");
+  assert.match(nothing.scope.logged.log.join("\n"), /EDBB: nothing to preset/);
+
+  // Without either frequency but with a METAR: the QNH alone.
+  const qnh = await arriving(7.7, []);
+  qnh.fms.facLoader.getMetar = () => Promise.resolve({ altimeterQ: 1012 });
+  await pollArriving(qnh, NAV_ROUTE);
+  assert.deepEqual(qnh.all, []);
+  assert.equal(qnh.p.setup.state, "Arrival EDBB: QNH 1012");
+  assert.equal(
+    qnh.scope.screen.textContent,
+    "SkyDemonConnect: Arrival EDBB: QNH 1012",
+  );
+});
+
+test("arrival presets: the destination's QNH of the sim's METAR, if any, told, never set", async () => {
+  for (const [metar, qnh] of [
+    [{ altimeterQ: 1012.6 }, " QNH 1013"],
+    // In inHg only: 1013.55 hPa.
+    [{ altimeterA: 29.93 }, " QNH 1014"],
+    [{}, ""],
+    [undefined, ""],
+  ]) {
+    const g = await arriving(7.7);
+    const asked = [];
+    g.fms.facLoader.getMetar = (airport) => {
+      asked.push(g.scope.ident(airport));
+      return Promise.resolve(metar);
+    };
+    await pollArriving(g, NAV_ROUTE);
+    assert.deepEqual(asked, ["EDBB"]);
+    assert.equal(g.p.setup.state, EDBB_LINE + (qnh ? "," + qnh : ""));
+    assert.equal(
+      g.scope.screen.textContent,
+      "SkyDemonConnect: Arrival EDBB: STBY APP 120.855, ATIS 126.405" +
+        (qnh ? "," + qnh : ""),
+    );
+    assert.equal(g.sim["KOHLSMAN SETTING MB:1"], undefined);
+    assert.equal(standbys(g).length, 2);
+  }
+  // A METAR that fails: without.
+  const g = await arriving(7.7);
+  g.fms.facLoader.getMetar = () => Promise.reject(new Error("no weather"));
+  await pollArriving(g, NAV_ROUTE);
+  assert.equal(g.p.setup.state, EDBB_LINE);
+  assert.match(g.scope.logged.error.join("\n"), /no METAR of EDBB: no weather/);
+});
+
+test("arrival presets: read back, one not taken said so, not set again", async () => {
+  const g = await arriving(
+    7.7,
+    null,
+    {},
+    {
+      ignores: ["K:COM2_STBY_RADIO_SET_HZ"],
+    },
+  );
+  await pollArriving(g, NAV_ROUTE);
+  const line =
+    "Arrival EDBB: COM1 standby Approach 120.855, COM2 standby arrival ATIS 126.405 not taken by this aircraft";
+  assert.equal(g.p.setup.state, line);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Arrival EDBB: STBY APP 120.855; not taken: COM2 STBY",
+  );
+  // As a warning.
+  assert.equal(g.scope.screen.style.borderColor, "#ffff00");
+  assert.match(
+    g.scope.logged.error.join("\n"),
+    /COM2 standby arrival ATIS 126.405 not taken/,
+  );
+  await pollArriving(g, NAV_ROUTE);
+  assert.equal(standbys(g).length, 2);
+
+  // Changed meanwhile, e.g. by the pilot: said so, but taken, as the
+  // set-up counts it.
+  const meanwhile = await arriving(7.7);
+  firstSet(meanwhile.sim, "K:COM2_STBY_RADIO_SET_HZ", () => {
+    meanwhile.sim["COM STANDBY FREQUENCY:2"] = 121.9;
+  });
+  await pollArriving(meanwhile, NAV_ROUTE);
+  assert.equal(
+    meanwhile.p.setup.state,
+    "Arrival EDBB: COM1 standby Approach 120.855, COM2 standby arrival ATIS 126.405: changed to 121.900 meanwhile",
+  );
+  assert.equal(
+    meanwhile.scope.screen.textContent,
+    "SkyDemonConnect: Arrival EDBB: STBY APP 120.855",
+  );
+  assert.equal(meanwhile.scope.screen.style.borderColor, "#00ffff");
+});
+
+test("arrival presets: read back 2 s after they were set, said then", async () => {
+  let readBack = null;
+  const g = await arriving(
+    7.7,
+    null,
+    {},
+    {
+      clock: {
+        setTimeout: (fn, ms) => {
+          if (ms === 2000) {
+            readBack = fn;
+          }
+          return null;
+        },
+        clearTimeout: () => {},
+      },
+    },
+  );
+  await pollArriving(g, NAV_ROUTE);
+  assert.equal(standbys(g).length, 2);
+  assert.equal(g.p.setup.state, "");
+  assert.ok(readBack);
+  readBack();
+  await settle();
+  assert.equal(g.p.setup.state, EDBB_LINE);
+  assert.equal(g.scope.screen.style.borderColor, "#00ffff");
+});
+
+test("arrival presets: sent once, also where a newer route to the same destination came during the read back", async () => {
+  let readBack = () => {};
+  const g = await arriving(
+    7.7,
+    null,
+    {},
+    {
+      clock: {
+        setTimeout: (fn, ms) => {
+          if (ms === 2000) {
+            readBack = fn;
+          }
+          return null;
+        },
+        clearTimeout: () => {},
+      },
+    },
+  );
+  await pollArriving(g, NAV_ROUTE);
+  const again = Object.assign({}, NAV_ROUTE, { id: "n2", savedAt: 2 });
+  await pollArriving(g, again);
+  readBack();
+  await settle();
+  await pollArriving(g, again);
+  await pollArriving(g, again);
+  assert.equal(standbys(g).length, 2);
+  assert.equal(g.p.setup.state, EDBB_LINE);
+});
+
+test("arrival presets: a search that fails is tried 3 times at most, none found once", async () => {
+  // Every airport search fails.
+  const g = await arriving(7);
+  await pollArriving(g, NAV_ROUTE);
+  const loader = g.fms.facLoader;
+  const start = loader.startNearestSearchSession;
+  loader.startNearestSearchSession = (search) =>
+    start(search).then((session) => ({
+      searchNearest: (...a) =>
+        search === S.Airport
+          ? Promise.reject(new Error("refused"))
+          : session.searchNearest(...a),
+    }));
+  g.sim["PLANE LONGITUDE"] = 7.7;
+  for (let i = 0; i < 5; i++) {
+    await pollArriving(g, NAV_ROUTE);
+  }
+  const log = g.scope.logged.log.concat(g.scope.logged.error).join("\n");
+  assert.equal(log.match(/: tried again/g).length, 2);
+  assert.equal(log.match(/: not tried again after 3/g).length, 1);
+  assert.deepEqual(g.all, []);
+
+  // None found: once, not tried again.
+  const none = await arriving(7.7, null, {}, { facilities: [EDAA, INN] });
+  for (let i = 0; i < 3; i++) {
+    await pollArriving(none, NAV_ROUTE);
+  }
+  const said = none.scope.logged.log.filter((l) =>
+    l.includes("no airport at the route's destination in the sim"),
+  );
+  assert.equal(said.length, 1);
+  assert.doesNotMatch(said[0], /tried again/);
+});
+
+test("arrival presets: after what the set-up did, also for a new destination of a route saved again in flight", async () => {
+  const g = await arriving(7.7);
+  g.p.setupDone =
+    "Cockpit set: ALT 4500\nAutopilot altitude 4,500 ft: the route's first leg";
+  await pollArriving(g, NAV_ROUTE);
+  assert.equal(
+    g.p.setupDone,
+    "Cockpit set: ALT 4500\nAutopilot altitude 4,500 ft: the route's first leg\n" +
+      EDBB_LINE,
+  );
+  assert.match(g.p.pollUrl(), /&setup=Cockpit.*Arrival%20EDBB/);
+
+  // Saved again with another destination, EDCC, 13 NM on: preset once
+  // the aircraft is within 30 NM of it, the line in place of EDBB's.
+  const edcc = Object.assign(fac("A", "EDCC", 50, 8.3), {
+    frequencies: [{ type: 6, freqMHz: 119.3, name: "TOWER" }],
+  });
+  g.fms.facLoader = facLoader([EDAA, edcc, INN, DR, LEG]);
+  const again = Object.assign({}, NAV_ROUTE, {
+    id: "n2",
+    savedAt: NAV_ROUTE.savedAt + 60000,
+    points: NAV_ROUTE.points.map((p, i) =>
+      i === 4 ? Object.assign({}, p, { lon: 8.3 }) : p,
+    ),
+  });
+  g.sim["PLANE LONGITUDE"] = 7.5;
+  await pollArriving(g, again);
+  assert.equal(standbys(g).length, 2);
+  g.sim["PLANE LONGITUDE"] = 7.9;
+  await pollArriving(g, again);
+  assert.deepEqual(standbys(g).slice(2), [
+    ["K:COM_STBY_RADIO_SET_HZ", 119300000],
+  ]);
+  assert.equal(
+    g.p.setupDone.split("\n").slice(-1)[0],
+    "Arrival EDCC: COM1 standby Tower 119.300",
+  );
+  assert.equal(g.p.setupDone.split("\n").length, 3);
+  // The same destination again: not again.
+  await pollArriving(
+    g,
+    Object.assign({}, again, { id: "n3", savedAt: again.savedAt + 1 }),
+  );
+  assert.equal(standbys(g).length, 3);
+});
+
+// NAV_ROUTE on to EDBB at 9° E, 77 NM long, and the sim's facilities of
+// it: 30 NM, not the departure, decides from 8.1° E on, 34.7 NM out.
+const FAR_ROUTE = Object.assign({}, NAV_ROUTE, {
+  points: NAV_ROUTE.points.map((p, i) =>
+    i === 4 ? Object.assign({}, p, { lon: 9 }) : p,
+  ),
+});
+const FAR_FACILITIES = [
+  EDAA,
+  Object.assign(fac("A", "EDBB", 50, 9), { frequencies: EDBB_FREQS }),
+  INN,
+  DR,
+  LEG,
+];
+
+test("arrival presets: within 30 NM of the destination, not before", async () => {
+  // 31 NM out, nearer the destination than the departure: nothing.
+  const g = await arriving(8.196, null, {}, { facilities: FAR_FACILITIES });
+  await pollArriving(g, FAR_ROUTE);
+  assert.deepEqual(g.all, []);
+  // 29 NM out: preset.
+  g.sim["PLANE LONGITUDE"] = 8.248;
+  await pollArriving(g, FAR_ROUTE);
+  assert.equal(standbys(g).length, 2);
+  assert.equal(g.p.setup.state, EDBB_LINE);
+});
+
+/**
+ * arriving's G1000 at 7.7° E whose sim's METAR, getMetar, waits the first
+ * time for the returned release, with what to answer, and answers none
+ * at once after.
+ */
+async function heldMetar() {
+  const g = await arriving(7.7);
+  let release = () => {};
+  let asked = 0;
+  g.fms.facLoader.getMetar = () =>
+    asked++ > 0
+      ? Promise.resolve(undefined)
+      : new Promise((resolve) => {
+          release = resolve;
+        });
+  return { g, release: (m) => release(m) };
+}
+
+test("arrival presets: not preset as the switch turned off, the aircraft landed, the flight was left or a newer route came during the lookups, but later", async () => {
+  // Off meanwhile: nothing, preset at a later poll once on.
+  const off = await heldMetar();
+  await pollArriving(off.g, NAV_ROUTE);
+  off.g.p.setup.on = false;
+  off.release({ altimeterQ: 1012 });
+  await pollArriving(
+    off.g,
+    Object.assign({}, NAV_ROUTE, { cockpitSetup: false }),
+  );
+  assert.deepEqual(off.g.all, []);
+  assert.match(
+    off.g.scope.logged.log.join("\n"),
+    /not preset, the set-up is off: tried again/,
+  );
+  await pollArriving(off.g, NAV_ROUTE);
+  assert.equal(standbys(off.g).length, 2);
+  await pollArriving(off.g, NAV_ROUTE);
+  assert.equal(standbys(off.g).length, 2);
+
+  // Landed meanwhile: nothing, preset once in the air again.
+  const landed = await heldMetar();
+  await pollArriving(landed.g, NAV_ROUTE);
+  landed.g.sim["SIM ON GROUND"] = 1;
+  landed.release(undefined);
+  await settle();
+  await settle();
+  assert.deepEqual(landed.g.all, []);
+  landed.g.sim["SIM ON GROUND"] = 0;
+  await pollArriving(landed.g, NAV_ROUTE);
+  assert.equal(standbys(landed.g).length, 2);
+
+  // The flight left meanwhile: nothing in it; the new one presets.
+  const left = await heldMetar();
+  await pollArriving(left.g, NAV_ROUTE);
+  left.g.p.newFlight();
+  left.release(undefined);
+  await settle();
+  await settle();
+  assert.deepEqual(left.g.all, []);
+  left.g.p.askFrom = 0;
+  await pollArriving(left.g, NAV_ROUTE);
+  assert.equal(standbys(left.g).length, 2);
+
+  // A newer route to the same destination meanwhile: the older one's
+  // lookup sets nothing, the newer presets once.
+  const newer = await heldMetar();
+  await pollArriving(newer.g, NAV_ROUTE);
+  const again = Object.assign({}, NAV_ROUTE, { id: "n2", savedAt: 2 });
+  await pollArriving(newer.g, again);
+  newer.release(undefined);
+  await settle();
+  await settle();
+  assert.deepEqual(newer.g.all, []);
+  assert.match(
+    newer.g.scope.logged.log.join("\n"),
+    /not preset, the flight was left or a newer route came: tried again/,
+  );
+  await pollArriving(newer.g, again);
+  await pollArriving(newer.g, again);
+  assert.equal(standbys(newer.g).length, 2);
+});
+
+test("arrival presets: a METAR without an answer leaves the QNH out, a lookup without one tries again", async () => {
+  // getMetar never answers: within 10 s, preset without the QNH.
+  const g = await arriving(7.7, null, {}, { timers: [2000, 10000] });
+  g.fms.facLoader.getMetar = () => new Promise(() => {});
+  await pollArriving(g, NAV_ROUTE);
+  assert.equal(g.p.setup.state, EDBB_LINE);
+  assert.match(g.scope.logged.error.join("\n"), /no METAR of EDBB: no answer/);
+
+  // The destination's search without an answer in 20 s: tried again at
+  // a later poll, once the sim answered it late.
+  const hung = await arriving(7, null, {}, { timers: [2000, 20000] });
+  await pollArriving(hung, NAV_ROUTE);
+  const loader = hung.fms.facLoader;
+  const start = loader.startNearestSearchSession;
+  let held = null;
+  let late = () => {};
+  loader.startNearestSearchSession = (search) =>
+    start(search).then((session) => ({
+      searchNearest: (...a) => {
+        if (search !== S.Airport || held) {
+          return session.searchNearest(...a);
+        }
+        held = new Promise((resolve) => {
+          late = resolve;
+        });
+        return held.then(() => session.searchNearest(...a));
+      },
+    }));
+  hung.sim["PLANE LONGITUDE"] = 7.7;
+  await pollArriving(hung, NAV_ROUTE);
+  assert.deepEqual(hung.all, []);
+  assert.match(
+    hung.scope.logged.log.join("\n"),
+    /no airport at the route's destination in the sim: no answer.*: tried again/,
+  );
+  late();
+  await pollArriving(hung, NAV_ROUTE);
+  assert.equal(standbys(hung).length, 2);
+});
+
+test("arrival presets: not by the route plugin for a flight left before", async () => {
+  const g = await arriving(7.7);
+  g.p.presetArrival(NAV_ROUTE, g.p.flight - 1);
+  for (let i = 0; i < 6; i++) {
+    await settle();
+  }
+  assert.equal(g.fms.facLoader.starts, 0);
+  assert.deepEqual(g.all, []);
+});
+
+/** The lines g's plugin logged of the arrival presets, in order. */
+function arrivalLog(g) {
+  return g.scope.logged.log
+    .concat(g.scope.logged.error)
+    .filter((l) => l.includes("arrival presets"));
+}
+
+/**
+ * Has loader's searches and lookups fail while the returned { fail }
+ * says so, as at first.
+ */
+function failing(loader) {
+  const st = { fail: true };
+  const start = loader.startNearestSearchSession;
+  const get = loader.getFacility;
+  loader.startNearestSearchSession = (search) =>
+    st.fail ? Promise.reject(new Error("unsupported")) : start(search);
+  loader.getFacility = (type, icao) =>
+    st.fail ? Promise.reject(new Error("bad icao")) : get(type, icao);
+  return st;
+}
+
+test("arrival presets: once a destination, also as its code comes or goes with an answer", async () => {
+  const withCodes = Object.assign({}, NAV_ROUTE, {
+    airports: ["EDAA", "", "", "", "EDBB"],
+  });
+  for (const [first, then] of [
+    [NAV_ROUTE, withCodes],
+    [withCodes, NAV_ROUTE],
+  ]) {
+    const g = await arriving(7.7);
+    await pollArriving(g, first);
+    await pollArriving(g, then);
+    await pollArriving(g, then);
+    assert.equal(standbys(g).length, 2);
+    assert.deepEqual(plain([...g.p.setup.arrivals]), ["50.000,8.000"]);
+  }
+});
+
+test("arrival presets: an exception before the keys counts as a failure, tried 3 times at most", async () => {
+  const g = await arriving(7.7);
+  g.p.setup.values = () => {
+    throw new Error("boom");
+  };
+  for (let i = 0; i < 6; i++) {
+    await pollArriving(g, NAV_ROUTE);
+  }
+  assert.deepEqual(arrivalLog(g), [
+    "[SkyDemonConnect] arrival presets for Aa - Bb: EDBB's frequencies in the sim: ATIS ATIS DEP 126.030, ATIS ARR ATIS 126.405, Tower TOWER 118.100, Approach APPROACH 120.855",
+    "[SkyDemonConnect] arrival presets for Aa - Bb: not preset, boom: tried again",
+    "[SkyDemonConnect] arrival presets for Aa - Bb: EDBB's frequencies in the sim: ATIS ATIS DEP 126.030, ATIS ARR ATIS 126.405, Tower TOWER 118.100, Approach APPROACH 120.855",
+    "[SkyDemonConnect] arrival presets for Aa - Bb: not preset, boom: tried again",
+    "[SkyDemonConnect] arrival presets for Aa - Bb: EDBB's frequencies in the sim: ATIS ATIS DEP 126.030, ATIS ARR ATIS 126.405, Tower TOWER 118.100, Approach APPROACH 120.855",
+    "[SkyDemonConnect] arrival presets for Aa - Bb: not preset, boom: not tried again after 3",
+  ]);
+  assert.deepEqual(g.all, []);
+});
+
+test("arrival presets: an exception after the keys were sent sends them never again", async () => {
+  const g = await arriving(7.7);
+  const state = g.p.setup.state;
+  Object.defineProperty(g.p.setup, "state", {
+    configurable: true,
+    get: () => state,
+    set: () => {
+      throw new Error("state");
+    },
+  });
+  for (let i = 0; i < 3; i++) {
+    await pollArriving(g, NAV_ROUTE);
+  }
+  assert.equal(standbys(g).length, 2);
+  assert.ok(
+    arrivalLog(g).includes(
+      "[SkyDemonConnect] arrival presets for Aa - Bb: not said: state",
+    ),
+  );
+});
+
+test("arrival presets: only failures count, per destination, anew each flight", async () => {
+  // Two failures, then the switch off during the lookups three times:
+  // not counted, so the next failure is the third.
+  const g = await arriving(7.7);
+  const st = failing(g.fms.facLoader);
+  await pollArriving(g, NAV_ROUTE);
+  await pollArriving(g, NAV_ROUTE);
+  assert.deepEqual(plain([...g.p.setup.arrivalFails]), [["50.000,8.000", 2]]);
+  st.fail = false;
+  for (let i = 0; i < 3; i++) {
+    let release = () => {};
+    g.fms.facLoader.getMetar = () =>
+      new Promise((resolve) => {
+        release = resolve;
+      });
+    await pollArriving(g, NAV_ROUTE);
+    g.p.setup.on = false;
+    release(undefined);
+    await pollArriving(
+      g,
+      Object.assign({}, NAV_ROUTE, { cockpitSetup: false }),
+    );
+  }
+  assert.deepEqual(g.all, []);
+  assert.deepEqual(plain([...g.p.setup.arrivalFails]), [["50.000,8.000", 2]]);
+  delete g.fms.facLoader.getMetar;
+  st.fail = true;
+  await pollArriving(g, NAV_ROUTE);
+  await pollArriving(g, NAV_ROUTE);
+  assert.deepEqual(plain([...g.p.setup.arrivalFails]), [["50.000,8.000", 3]]);
+  assert.equal(
+    arrivalLog(g).filter((l) => l.includes("not tried again after 3")).length,
+    1,
+  );
+
+  // A new flight tries anew.
+  g.p.newFlight();
+  g.p.askFrom = 0;
+  st.fail = false;
+  assert.deepEqual(plain([...g.p.setup.arrivalFails]), []);
+  await pollArriving(g, NAV_ROUTE);
+  assert.equal(standbys(g).length, 2);
+});
+
+test("arrival presets: not by the route plugin for a route whose load failed for good, which the EFB app may send", async () => {
+  const g = await arriving(7.7);
+  g.p.lastId = NAV_ROUTE.id;
+  g.p.failedSave = {
+    id: NAV_ROUTE.id,
+    savedAt: NAV_ROUTE.savedAt,
+    loadFailed: true,
+  };
+  g.p.recheck = () => Promise.resolve();
+  await pollArriving(g, NAV_ROUTE);
+  assert.deepEqual(g.all, []);
+});
+
 test("every MFD text fits a line, with four-letter idents", () => {
   // The routes' names in these tests as DEP-DEST, the counts as two
   // digits.

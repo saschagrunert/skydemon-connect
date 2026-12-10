@@ -384,6 +384,36 @@
     }
 
     /**
+     * Says what the arrival presets, trying, came to, if anything, see
+     * CockpitSetup.arrive: its summary on the MFD, a warning where the
+     * aircraft didn't take all, and its line after what the set-up did,
+     * to SkyDemonConnect for the EFB app's page and the log, see pollUrl;
+     * without, the set-up's state has it.
+     * @param {Promise<ArrivalTold | null>} trying
+     */
+    sayArrival(trying) {
+      return trying
+        .then((told) => {
+          if (!told) {
+            return;
+          }
+          if (this.setupDone) {
+            this.setupDone = withArrival(
+              this.setupDone.split("\n"),
+              told.line,
+              SETUP_DONE_MAX,
+            ).join("\n");
+          }
+          message(told.summary, !told.ok);
+        })
+        .catch((e) => {
+          console.error(
+            "[SkyDemonConnect] arrival presets not said: " + errorText(e),
+          );
+        });
+    }
+
+    /**
      * Says that route loaded, by name, as resolve made plan, and what it
      * was loaded without, see loadNow, and returns whether it is loaded
      * again, for the points not found; unasked: without having asked.

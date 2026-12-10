@@ -325,6 +325,10 @@ from the EFB:
   system may not tell: the status line then says what it waits for, and
   the log too, with what MSFS's power signals say, e.g.
   `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: avionics bus 0 V, …`.
+  In flight, 30 NM before the route's destination, nearer it than the
+  departure and never on a circuit, it also puts the destination's
+  Approach or Tower on COM1's standby and its ATIS on COM2's, read back
+  once, not set again: see [Arrival presets](efb.md#arrival-presets).
 - **Black Square's Bonanza:** its KAS 297B altitude selector doesn't
   take MSFS's event for the autopilot's altitude. In that aircraft, told
   by its title holding "Black Square" and "Bonanza", where that event

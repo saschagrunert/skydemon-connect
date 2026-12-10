@@ -229,4 +229,14 @@
   // does, and the cockpit set-up looks at.
   const MAX_ENGINES = 16;
   const MAX_STATIONS = 50;
+  // In flight this close to the route's destination, in NM, a few minutes
+  // before arrival, the cockpit set-up puts the destination's frequencies
+  // on the COM radios' standby: see CockpitSetup.arrive.
+  const ARRIVAL_PRESET_NM = 30;
+  // The arrival presets try a destination this often at most where its
+  // lookup fails, e.g. as the sim doesn't answer: see CockpitSetup.arrive.
+  const ARRIVAL_TRIES = 3;
+  // The hPa of one inHg, for a METAR's altimeter setting in inHg alone,
+  // see metarQnh.
+  const HPA_PER_INHG = 33.8639;
   // ---- end shared: constants ----

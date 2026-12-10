@@ -127,6 +127,14 @@
           console.error(e.stack);
         }
       }
+      // As the set-up at the route's start, once it is clear that no
+      // route plugin loads the routes, which presets them itself.
+      if (route && !avionics && !settling && !first) {
+        this.sayArrival(
+          this.setup.arrive(route, () => this.flight === flight && inFlight()),
+          route.id,
+        );
+      }
       this.refreshPage();
       return POLL_MS;
     }
@@ -231,6 +239,7 @@
       this.setup.reset();
       this.setupDone = "";
       this.pluginState = "";
+      this.arrivalSaid = "";
       this.setupsRunning = 0;
       this.resyncFor = null;
       this.resyncWhy = "";
@@ -399,6 +408,12 @@
       this.setupSwitch.takeIn(answer.setup, switched);
       this.setup.on = this.setupSwitch.on.get();
       this.pluginState = avionics ? answer.setupState || "" : "";
+      if (avionics) {
+        this.notifyArrival(
+          answer.setupDone || answer.setupState || "",
+          avionics,
+        );
+      }
       if (avionics && answer.setupDone) {
         // A change without an answer without it between is the same
         // set-up, its values read again, see CockpitSetup.recheck: at
