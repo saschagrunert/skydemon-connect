@@ -613,3 +613,26 @@ func TestGTNWarning(t *testing.T) {
 		}
 	})
 }
+
+// The route server tells the sim's flight by the link's simFlight, none
+// without.
+func TestSimFlightConfigured(t *testing.T) {
+	t.Parallel()
+
+	link := testLink(testutil.Log(t))
+
+	var cfg routeserver.Config
+
+	link.configure(&cfg)
+
+	if cfg.SimFlight != nil {
+		t.Fatal("a sim's flight without one")
+	}
+
+	link.simFlight = func() int { return 2 }
+	link.configure(&cfg)
+
+	if cfg.SimFlight == nil || cfg.SimFlight() != 2 {
+		t.Error("the sim's flight not told")
+	}
+}

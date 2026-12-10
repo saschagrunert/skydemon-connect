@@ -236,10 +236,10 @@ It tells which by where the aircraft is in MSFS:
     The 20 seconds are the sim's: they run slower at a slower simulation
     rate. They don't run while MSFS says it is paused, also in the active
     pause, as long as the aircraft doesn't move, for up to 10 minutes of
-    a pause. Should MSFS take its Esc menu for a menu, they start anew
-    after it. Whether MSFS 2024 does, and how it reports its pauses, is
-    not verified yet; the log says, e.g. `simconnect: pause flags 4` for
-    the active pause;
+    a pause. MSFS 2024's Esc menu ends no flight: the log says
+    `simconnect: pause flags 8` for it, not
+    `simconnect: no flight running`, and e.g.
+    `simconnect: pause flags 4` for the active pause;
 
   - otherwise, once flown, the route stays: landed back at A at the end of
     a round trip, the first route isn't handed out again while you taxi

@@ -669,3 +669,61 @@ func TestNoticesAnswered(t *testing.T) {
 		t.Errorf("off: %s, seen %v", rec.Body, seen)
 	}
 }
+
+// Each answer, with a route or without, also while SkyDemon routes are
+// off, to the EFB app and the route plugin alike, carries the sim's
+// flight as SimFlight tells it, see route.Route.SimFlight: left out while
+// none runs, or without SimFlight.
+func TestSimFlightAnswered(t *testing.T) {
+	t.Parallel()
+
+	var simFlight atomic.Int64
+
+	flight := func() int { return int(simFlight.Load()) }
+
+	cfg := routeserver.Config{SimFlight: flight}
+	s, _ := aircraftServerOf(t, &cfg)
+	routePlugin := "/route?" + routeserver.PluginParam + "=" + plugin
+
+	if rec := get(t, s, routeserver.Addr, efbAsks(""), coui); rec.Code != http.StatusNotFound ||
+		strings.Contains(rec.Body.String(), "simFlight") {
+		t.Errorf("none runs: %d %s", rec.Code, rec.Body)
+	}
+
+	simFlight.Store(2)
+
+	for _, path := range []string{efbAsks(""), routePlugin} {
+		if rec := get(t, s, routeserver.Addr, path, coui); rec.Code != http.StatusNotFound ||
+			!strings.Contains(rec.Body.String(), `"simFlight":2`) {
+			t.Errorf("no route, %s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+
+	copyRoute(t, cfg.Dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+	for _, path := range []string{efbAsks(""), routePlugin} {
+		if r := decode(t, get(t, s, routeserver.Addr, path, coui)); r.SimFlight != 2 {
+			t.Errorf("route, %s: simFlight %d", path, r.SimFlight)
+		}
+	}
+
+	simFlight.Store(3)
+
+	if r := decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui)); r.SimFlight != 3 {
+		t.Errorf("restarted: simFlight %d", r.SimFlight)
+	}
+
+	off := routeserver.New(&routeserver.Config{Log: testutil.Log(t), Off: true, SimFlight: flight})
+
+	if rec := get(t, off, routeserver.Addr, efbAsks(""), coui); !strings.Contains(
+		rec.Body.String(), `"simFlight":3`) {
+		t.Errorf("off: %s", rec.Body)
+	}
+
+	without := routeserver.New(&routeserver.Config{Log: testutil.Log(t), Off: true})
+
+	if rec := get(t, without, routeserver.Addr, efbAsks(""), coui); strings.Contains(
+		rec.Body.String(), "simFlight") {
+		t.Errorf("without SimFlight: %s", rec.Body)
+	}
+}

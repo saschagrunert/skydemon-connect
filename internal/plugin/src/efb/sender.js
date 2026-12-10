@@ -90,14 +90,16 @@
       /** @type {{ id: string, result: FacilitiesFound | null } | null} */
       this.setupHeld = null;
       // setup sets up the cockpit for setupFor, the route of the last
-      // send, if by itself at its start, also should a tap on Send make
-      // it the pilot's, see setUp. setupStatus says how it went and
+      // send, by itself at its start or with a tap on Send, which sets up
+      // anew, see setUp and setUpAnew. setupStatus says how it went and
       // when, see setupText, and setupLines all it did, of the route
       // setupShownFor while that is the newest, or, setupByPlugin, what
       // the route plugin's did, see takeSetup; setupWarn: the aircraft
       // didn't take some of it, see showSetup. setupSwitch is the page's
       // switch, which SkyDemonConnect keeps, see CockpitSwitch.
       this.setup = new CockpitSetup(() => this.facLoader);
+      // Why a tap on Send didn't set up anew, once its set-up waited.
+      this.setup.onNotAnew = (why) => this.sayNotAnew(why);
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.
@@ -239,6 +241,11 @@
       // started, which SkyDemonConnect logs, see routeUrl.
       this.flight = 0;
       this.flights = 0;
+      // simFlight is the sim's flight its answers told last in this
+      // flight, null for none yet: one that changes is a flight MSFS
+      // restarted, see pollOnce.
+      /** @type {number | null} */
+      this.simFlight = null;
       // page: what the page shows by the flight, see refreshPage.
       /** @type {Subject<PageState>} */
       this.page = sdk.Subject.create(
@@ -444,8 +451,7 @@
      * Why the cockpit set-up didn't load route's fuel and payload, as
      * loadNeeded says it, where nothing else does: why the app's own
      * didn't set up, see CockpitSetup.state, or didn't load them again,
-     * see resync; that it set up for an earlier route, or sets up only a
-     * route sent by itself at its start.
+     * see resync; that it set up for an earlier route.
      * @param {ServerRoute} route
      */
     notLoadedText(route) {
@@ -466,9 +472,6 @@
       }
       if (!this.avionics && s.over) {
         return not + ": it set up for an earlier route in this flight";
-      }
-      if (route.id === this.sentId && this.setupFor !== route.id) {
-        return not + ": it sets up only a route sent by itself at its start";
       }
       return not;
     }
@@ -583,21 +586,24 @@
 
     /**
      * Whether the app's own cockpit set-up is about to set up for route,
-     * as it was sent by itself at its start, or runs: while its send
-     * runs, while it waits to be sent again, see setupHeld, while the
-     * set-up waits for the avionics' power, not while it waits for
-     * another reason, see CockpitSetup.why, and until it has read back
-     * what it put in, see setupsRunning.
+     * as it was sent, by itself at its start or with a tap, or runs:
+     * while its send runs, while it waits to be sent again, see
+     * setupHeld, while the set-up waits for the avionics' power, also to
+     * set up anew after a set-up, see CockpitSetup.anew, not while it
+     * waits for another reason, see CockpitSetup.why, and until it has
+     * read back what it put in, see setupsRunning.
      * @param {ServerRoute} route
      */
     setupPending(route) {
       const s = this.setup;
       const p = this.pending;
+      // Sent with a tap to set up anew, see CockpitSetup.anew.
+      const tapped = !!s.waiting && !!s.waiting.renew;
       return (
         !this.avionics &&
         s.on &&
         (this.setupsRunning > 0 ||
-          (!s.over &&
+          ((!s.over || tapped) &&
             ((!!p && p.id === route.id && this.setupFor === route.id) ||
               (!!this.setupHeld && this.setupHeld.id === route.id) ||
               (!!s.waiting && s.waiting.route.id === route.id && !s.why))))

@@ -117,10 +117,10 @@ const eventPause = 2
 // PAUSE_STATE_FLAG_PAUSE_WITH_SOUND, FSX's, and
 // PAUSE_STATE_FLAG_ACTIVE_PAUSE. PAUSE_STATE_FLAG_SIM_PAUSE (8), which
 // the SDK describes as pausing the user's sim while the rest runs, is
-// left out: what sets it in MSFS 2024 isn't known, e.g. its menus, which
-// the Sim event tells already, and should it stay set, the time stopped
-// would count only once the aircraft moved or after the feed's longest
-// pause, see feed.Feed.SetPaused.
+// left out: MSFS 2024's Esc menu sets it, as its logs show, without a
+// Sim event, and should it stay set, the time stopped would count only
+// once the aircraft moved or after the feed's longest pause, see
+// feed.Feed.SetPaused.
 const (
 	pauseFull      = 1
 	pauseWithSound = 2
@@ -149,7 +149,8 @@ type dispatcher struct {
 	// connected is set by OPEN: the sim answered.
 	connected bool
 	// stopped is set while the Sim event reports no flight running: the
-	// main menu, loading or the Esc menu. The first Sim event can come
+	// main menu, loading, or a flight restarted. MSFS 2024's Esc menu
+	// sends no Sim event, see pausedFlags. The first Sim event can come
 	// before OPEN.
 	stopped bool
 	// traffic collects the answers to traffic requests, labels tells

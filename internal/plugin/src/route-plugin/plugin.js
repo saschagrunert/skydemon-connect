@@ -92,6 +92,11 @@
       /** @type {number} */
       this.askFrom = 0;
       this.first = true;
+      // simFlight is the sim's flight its answers told last in this
+      // flight, null for none yet: one that changes is a flight MSFS
+      // restarted, see pollOnce.
+      /** @type {number | null} */
+      this.simFlight = null;
       // waiting: the route last offered waits for the aircraft's position,
       // or, forStart, for the aircraft at its start, { first, forStart },
       // first as offer had it; null when it doesn't: see recheck. seen:
@@ -225,8 +230,9 @@
 
     /**
      * Starts over with each flight after the first the instrument sees,
-     * should it outlive one, e.g. one restarted, which loads, briefs or
-     * goes to the menu in between, and with the first one if its start
+     * should it outlive one, which loads, briefs or goes to the menu in
+     * between, one MSFS restarted too, which SkyDemonConnect's answers
+     * tell, see pollOnce, and with the first one if its start
      * came after START_MS: a route saved before it is then only loaded at
      * its start, and the G1000's own route is waited for again. Leaving
      * one ends it at once, see leaveFlight. Another state in between,
@@ -383,7 +389,10 @@
       this.loads = this.inLoader;
     }
 
-    /** Forgets the flight before: see watchFlights. */
+    /**
+     * Forgets the flight before: see watchFlights, and pollOnce, as the
+     * sim restarted the flight.
+     */
     newFlight() {
       console.log("[SkyDemonConnect] a new flight");
       this.leaveFlight();
@@ -399,6 +408,7 @@
         this.pollIn(AFTER_START_MS);
       }
       this.first = true;
+      this.simFlight = null;
       this.lastId = null;
       this.deferred = null;
       this.askNext = null;

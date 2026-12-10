@@ -289,6 +289,14 @@ type Route struct {
 	// while MSFS runs, in place of its tray's balloons, nil for none: the
 	// route server sets them with each answer, as Follows.
 	Notices []Notice `json:"notices,omitempty"`
+	// SimFlight is the flight the sim runs, as SkyDemonConnect counts
+	// them, see feed.Feed.SimFlight, 0, left out, while none runs:
+	// a higher one within a flight is a new flight, e.g. one MSFS
+	// restarted, which the plugins can't tell otherwise; a lower or the
+	// same one is of a new session with MSFS, e.g. of a SkyDemonConnect
+	// started anew. The route server sets it with each answer, as
+	// Follows.
+	SimFlight int `json:"simFlight,omitempty"`
 }
 
 // Imported is a SimBrief plan SkyDemonConnect imported by itself: ID

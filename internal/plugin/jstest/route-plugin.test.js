@@ -8332,3 +8332,129 @@ test("every MFD text fits a line, with four-letter idents", () => {
     assert.ok(t.length <= 75, t.length + ": " + t);
   }
 });
+
+test("a flight the sim restarted, as SkyDemonConnect's simFlight changed, starts over: the set-up waits for the power again and sets again", async () => {
+  const { g, k } = await coldAutopilot();
+  const route = Object.assign({}, VFR_ROUTE, { simFlight: 4 });
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(g, route);
+  k.stable();
+  await pollFor(g, route);
+  assert.deepEqual(g.keys, [3000]);
+  assert.equal(g.inserted.length, 1);
+  const flight = g.p.flight;
+  // The first seen, the same again, one without, a 404 without, a lower
+  // one, as of SkyDemonConnect started anew: no new flight.
+  await pollFor(g, VFR_ROUTE);
+  await pollFor(g, null);
+  await pollFor(g, route);
+  const lower = Object.assign({}, VFR_ROUTE, { simFlight: 3 });
+  await pollFor(g, lower);
+  await pollFor(g, lower);
+  assert.equal(g.p.flight, flight);
+
+  g.p.setup.arrivals.add("EDBB");
+  // Restarted, the instrument still there: cold and dark again; while
+  // MSFS restarts it, the answers have no simFlight.
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 0;
+  await pollFor(g, VFR_ROUTE);
+  assert.equal(g.p.flight, flight);
+  const restarted = Object.assign({}, VFR_ROUTE, { simFlight: 5 });
+  await pollFor(g, restarted);
+  assert.equal(g.p.flight, flight + 1);
+  assert.equal(g.p.setup.arrivals.size, 0);
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /the sim restarted the flight, as its flight 5 after 3\n.*a new flight/,
+  );
+  assert.ok(g.p.askFrom > 0);
+  // It asks AFTER_START_MS later, as in a new flight, and loads the
+  // route and sets up anew, once the power lasted.
+  askNow(g.p);
+  ownLoad(g.scope, g.p);
+  await pollFor(g, restarted);
+  assert.equal(g.p.flight, flight + 1);
+  assert.equal(g.inserted.length, 2);
+  assert.deepEqual(g.keys, [3000]);
+  assert.equal(g.p.setup.state, COLD_WAITS);
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(g, restarted);
+  k.stable();
+  await pollFor(g, restarted);
+  assert.deepEqual(g.keys, [3000, 3000]);
+});
+
+test("after a lower simFlight, of a new session with MSFS, a restart in it starts over", async () => {
+  const g = await withAutopilot();
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { simFlight: 5 }));
+  const flight = g.p.flight;
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { simFlight: 1 }));
+  assert.equal(g.p.flight, flight);
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { simFlight: 2 }));
+  assert.equal(g.p.flight, flight + 1);
+});
+
+test("a restart's simFlight in a 404 starts over too", async () => {
+  const g = await withAutopilot();
+  const notFound = (simFlight) => () =>
+    Promise.resolve(
+      Object.assign(answer(null), {
+        text: () =>
+          Promise.resolve(
+            JSON.stringify({ reason: "", cockpitSetup: true, simFlight }),
+          ),
+      }),
+    );
+  g.net.fetch = notFound(1);
+  await g.p.pollOnce();
+  const flight = g.p.flight;
+  await g.p.pollOnce();
+  assert.equal(g.p.flight, flight);
+  g.net.fetch = notFound(2);
+  await g.p.pollOnce();
+  assert.equal(g.p.flight, flight + 1);
+});
+
+test("cockpit set-up: the late read again of a flight the sim restarted sets and tells nothing", async () => {
+  const caught = {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 10000 || ms === 40000 || ms === 50000) {
+        caught[ms] = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  const next = (ms) => {
+    const fn = caught[ms];
+    delete caught[ms];
+    return fn;
+  };
+  const g = await withCockpit({ "COM ACTIVE FREQUENCY:2": 124.85 }, { clock });
+  await pollFor(g, Object.assign({}, NAV_ROUTE, { simFlight: 1 }));
+  next(10000)();
+  await settle();
+  const late = next(50000);
+  assert.equal(typeof late, "function");
+  const count = () => g.all.filter(([e]) => e === "K:COM2_RADIO_SET_HZ").length;
+  assert.equal(count(), 1);
+  // Restarted, the instrument still there: a new flight.
+  await pollFor(g, Object.assign({}, NAV_ROUTE, { simFlight: 2 }));
+  g.scope.screen.textContent = "";
+  g.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
+  late();
+  await settle();
+  assert.equal(count(), 1);
+  assert.equal(g.scope.screen.textContent, "");
+  assert.equal(g.p.setupDone, "");
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: not read again, the flight was left",
+    ),
+  );
+});

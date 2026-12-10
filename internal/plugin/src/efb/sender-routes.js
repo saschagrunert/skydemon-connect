@@ -114,6 +114,23 @@
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
       }
+      // MSFS restarted the flight, which passes no menu, loading or
+      // briefing: it is left, as by tick, and the next poll starts a new
+      // one, as one started through the menu, which takes the notices.
+      if (simRestarted(this.simFlight, answer.simFlight)) {
+        console.log(
+          "[SkyDemonConnect] the sim restarted the flight, as its flight " +
+            answer.simFlight +
+            " after " +
+            this.simFlight +
+            ": a new flight",
+        );
+        this.leaveFlight();
+        return 0;
+      }
+      if (answer.simFlight !== null) {
+        this.simFlight = answer.simFlight;
+      }
       // Told back at once, by a poll right after this one: shown only to
       // be told again, e.g. as the flight is left, it would show twice.
       if (this.notices.takeIn(answer.notices)) {
@@ -232,6 +249,8 @@
       this.flight++;
       this.startedAt = Date.now();
       this.flights++;
+      // Its own simFlight, see pollOnce: the first seen is no restart.
+      this.simFlight = null;
       this.first = true;
       this.firstAsk = true;
       // Failed requests of the flight before count for nothing: the route

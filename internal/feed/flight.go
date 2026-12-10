@@ -50,8 +50,10 @@ type flightTracker struct {
 	// placed is whether the sim has placed the aircraft in the flight,
 	// see position.Flight.Placed.
 	placed bool
-	// live is true while the sim is connected and in a flight.
-	live bool
+	// live is true while the sim is connected and in a flight, and
+	// flights counts the times it went so, see Feed.SimFlight.
+	live    bool
+	flights int
 }
 
 func newFlightTracker() *flightTracker { return &flightTracker{newFlight: true} }
@@ -142,19 +144,25 @@ func (ft *flightTracker) resetLocked() {
 
 // setLive records whether the sim is connected and in a flight, see
 // Feed.SetLive. Either change starts a new run: an Esc menu on a landing
-// run isn't time stopped.
+// run isn't time stopped. Going live counts a flight, see
+// Feed.SimFlight.
 func (ft *flightTracker) setLive(live bool) {
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
 
 	if live != ft.live {
 		ft.live = live
+		if live {
+			ft.flights++
+		}
+
 		ft.resetLocked()
 	}
 }
 
 // setConnected records whether a session is up: one that ended ends its
-// flight, and its pause.
+// flight, and its pause, and the next session counts its flights from 1,
+// see Feed.SimFlight.
 func (ft *flightTracker) setConnected(connected bool) {
 	if connected {
 		return
@@ -164,6 +172,7 @@ func (ft *flightTracker) setConnected(connected bool) {
 	defer ft.mu.Unlock()
 
 	ft.endFlightLocked()
+	ft.flights = 0
 }
 
 // setPaused records whether the sim is paused, see Feed.SetPaused.
@@ -209,4 +218,16 @@ func (ft *flightTracker) flight() (position.Flight, bool) {
 		Sample: ft.sample, AirborneAt: ft.airborneAt, Stopped: stopped, Live: live,
 		Placed: ft.placed,
 	}, !ft.newFlight
+}
+
+// simFlight is the flight the sim runs, see Feed.SimFlight.
+func (ft *flightTracker) simFlight() int {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+
+	if !ft.live {
+		return 0
+	}
+
+	return ft.flights
 }

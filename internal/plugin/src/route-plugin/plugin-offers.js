@@ -74,6 +74,22 @@
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
       }
+      // MSFS restarted the flight, which passes no menu, loading or
+      // briefing, should the instrument outlive it: a new flight, as
+      // watchFlights starts one, which asks AFTER_START_MS later.
+      if (simRestarted(this.simFlight, answer.simFlight)) {
+        console.log(
+          "[SkyDemonConnect] the sim restarted the flight, as its flight " +
+            answer.simFlight +
+            " after " +
+            this.simFlight,
+        );
+        this.newFlight();
+        return POLL_MS;
+      }
+      if (answer.simFlight !== null) {
+        this.simFlight = answer.simFlight;
+      }
       this.setup.on = answer.setup;
       this.because(answer.reason);
       const route = answer.route;

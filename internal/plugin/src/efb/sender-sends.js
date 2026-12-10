@@ -116,10 +116,11 @@
     }
 
     /**
-     * Sends the newest route, as the page's Send button does. While a
-     * send of it is queued, that one becomes the pilot's, see stillGoes,
-     * rather than a second send, which would replace the flight plan
-     * again, and what the pilot changed in it meanwhile.
+     * Sends the newest route, as the page's Send button does, and sets up
+     * the cockpit for it anew once sent, see sendNow. While a send of it
+     * is queued, that one becomes the pilot's, see stillGoes, rather than
+     * a second send, which would replace the flight plan again, and what
+     * the pilot changed in it meanwhile; it sets up anew all the same.
      */
     sendNewest() {
       if (!this.route || this.avionics) {
@@ -134,6 +135,8 @@
       this.lastId = this.route.id;
       if (this.pending && this.pending.id === this.route.id) {
         this.pending.auto = false;
+        this.setupFor = this.route.id;
+        this.setupWhy = TAPPED_WHY;
         console.log(
           "[SkyDemonConnect] " +
             this.route.name +
@@ -145,8 +148,9 @@
     }
 
     /**
-     * Sends a route; auto: by itself, at its start, why saying why for
-     * the cockpit set-up, see setUp. The page says so while it is the
+     * Sends a route; auto: by itself, at its start, else with a tap on
+     * Send, why saying why for the cockpit set-up, see setUp, which both
+     * have once sent, see sendNow. The page says so while it is the
      * newest, until the send says how it went; one that ends without,
      * e.g. as a newer route came, leaves the page as it was.
      */
@@ -165,8 +169,9 @@
         status: before.status,
       };
       this.pending = pending;
-      this.setupFor = auto ? route.id : null;
-      this.setupWhy = auto ? why || "sent by itself at its start" : "";
+      this.setupFor = route.id;
+      this.setupWhy =
+        why || (auto ? "sent by itself at its start" : TAPPED_WHY);
       if (this.route && this.route.id === route.id) {
         this.say(SENDING_TEXT);
         this.sent.set(false);
@@ -204,7 +209,8 @@
     /**
      * Sends route into flight, the flight it was sent in: see stillGoes.
      * pending is its send, by itself while pending.auto, which a tap on
-     * Send meanwhile clears: see sendNewest.
+     * Send meanwhile clears: see sendNewest. Once sent, the cockpit is
+     * set up for it, see setUp; with a tap, anew, see setUpAnew.
      */
     async sendNow(route, pending, flight) {
       const auto = pending.auto;
@@ -277,8 +283,12 @@
         // sent with positions for the points not found yet is sent again
         // once they are, see resend: that send sets up the cockpit, by
         // the navaids among them, or, should the next lookup not find
-        // them either, that lookup does.
-        if (this.setupFor === route.id && !this.avionics) {
+        // them either, that lookup does. A tap sets up anew, where it can.
+        if (
+          this.setupFor === route.id &&
+          !this.avionics &&
+          (pending.auto || this.setUpAnew(route))
+        ) {
           if (this.resendId === route.id) {
             this.setupHeld = { id: route.id, result: this.facs.result };
           } else {
@@ -342,6 +352,63 @@
         return false;
       }
       return true;
+    }
+
+    /**
+     * Has the app's own cockpit set-up start over for route, sent with a
+     * tap on Send, see CockpitSetup.anew, and returns whether to set it
+     * up: what a set-up set in this flight, the app's own or a route
+     * plugin's, for this route or another, is set anew, everything, but
+     * only where it can, on the ground at the route's start, not taxiing,
+     * the switch on, before the aircraft has flown, waiting for the
+     * avionics' power at most; else what was set up stays, also on the
+     * page, and a notification says once why it wasn't set up anew, see
+     * sayNotAnew, now or once the wait for the power ends. What was set
+     * up stays until then too. Where none was set up in this flight yet,
+     * it sets up as at the start, waiting for what it waits for. The fuel
+     * and payload load only where the aircraft still holds what the app
+     * last put in, else what it held after the set-up, see resync, as the
+     * pilot tapped, so that the pilot's own stay; not at all after a
+     * set-up that left no record of them, e.g. a route plugin's.
+     * @param {ServerRoute} route
+     */
+    setUpAnew(route) {
+      const s = this.setup;
+      const ran = s.over || this.setupDone !== "";
+      const why = this.seen.flew
+        ? "the aircraft has flown"
+        : s.whyNot(route, "the set-up is off");
+      if (why) {
+        if (ran) {
+          this.sayNotAnew(why);
+        }
+        return !ran;
+      }
+      // Set up already, by the app or a route plugin, without a record of
+      // the fuel and payload the pilot's could be told from, also by a tap
+      // after such a set-up, see CockpitSetup.noRecord, until the app put
+      // them in.
+      const put = this.loader.putIn;
+      const before = put ? put.held : s.noRecord ? null : s.loads;
+      const set = !!s.applied || this.setupDone !== "" || s.noRecord;
+      s.anew(route, before, set && !before ? NO_RECORD_WHY : "", ran);
+      this.setupHeld = null;
+      return true;
+    }
+
+    /**
+     * Tells why a tap on Send didn't set up the cockpit anew, see
+     * setUpAnew: as a notification, but only in the log while the pilot
+     * has the set-up off.
+     * @param {string} why
+     */
+    sayNotAnew(why) {
+      const text = "Cockpit not set up anew: " + why;
+      if (!this.setup.on) {
+        console.log("[SkyDemonConnect] " + text);
+        return;
+      }
+      this.notify(text, "info");
     }
 
     /**
@@ -517,7 +584,9 @@
      * aircraft holds what was put in, else what it held as the set-up
      * ran or once the engines were off and the parking brake set after
      * it, see CockpitSetup.loads, noteLoads and loadsPlan, so that the
-     * pilot's own stay. Once a route; not while the set-up is about to,
+     * pilot's own stay; not after a set-up without a record of them, see
+     * CockpitSetup.noRecord, until the app put them in, see Loader.putIn.
+     * Once a route; not while the set-up is about to,
      * waits or runs, see setupPending, nor while a load runs, nor before
      * the set-up has run in this flight, which loads them itself then,
      * nor once it ran for this route. Why not, the line of the fuel and payload says, see
@@ -548,6 +617,8 @@
       const before = put ? put.held : s.loads;
       if (!this.setupSwitch.on.get()) {
         why = "the cockpit set-up is off";
+      } else if (!put && s.noRecord) {
+        why = NO_RECORD_WHY;
       } else if (this.seen.flew || !atStart(route)) {
         why = "not at the route's start before a flight";
       } else {

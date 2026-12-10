@@ -1173,6 +1173,25 @@ func TestLinksOfFlight(t *testing.T) {
 	}
 }
 
+// The route server learns the sim's flight from the feed, by the server
+// link, for the plugins to tell a flight MSFS restarted.
+func TestLinksOfSimFlight(t *testing.T) {
+	t.Parallel()
+
+	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	links, _ := linksOf(f, flags(t), input{}, func() {}, testutil.Log(t))
+
+	if links.server.simFlight == nil || links.server.simFlight() != 0 {
+		t.Fatal("a sim's flight before the sim's")
+	}
+
+	f.SetLive(true)
+
+	if got := links.server.simFlight(); got != 1 {
+		t.Errorf("sim's flight %d, want 1", got)
+	}
+}
+
 // The sim's fixes wait for MSFS while a session with MSFS itself is up,
 // not the demo's, which counts as connected for the GTN.
 func TestLinksOfMSFS(t *testing.T) {
