@@ -460,8 +460,8 @@
    * EFB app's page and the log; ok while the aircraft took all it set;
    * parts and failed, the summary's, see setupSummary, for the EFB app's
    * page, which has room for all of it; later, what to tell instead once
-   * a value it set changed after its read back, see recheck, null where
-   * none did: never fails.
+   * a value it set changed after its read back, or one not taken at first
+   * was set again, see recheck, null where none did: never fails.
    * again: it set again what the route, saved again in SkyDemon,
    * changed, see CockpitSetup.again.
    * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null>, again?: boolean }} SetupTold
@@ -512,13 +512,15 @@
    * never fails; group, the part of the summary it is in, part what it
    * adds there; label, its name as not taken there; keeper, what of the
    * aircraft holds it, e.g. "radio", for a value that went back, see
-   * recheck; line, what the page says once it was taken, notTaken once
-   * it wasn't. result: "set", "not" or "" for the pilot's meanwhile,
-   * once read back; got, what was read back, shown, the line said of it
-   * since, and back, what the aircraft put back, once set again, see
-   * recheck; byKnob: a KAS 297B's knob clicked to set it, see
-   * altitudeSet.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean }} SetupStep
+   * recheck; what, the value as the lines name it, e.g. "COM1 Delivery
+   * 121.730", text, how they say a value of it, e.g. "121.730"; line,
+   * what the page says once it was taken, notTaken once it wasn't.
+   * result: "set", "not" or "" for changed meanwhile, once read back,
+   * see readStep; got, what was read back, shown, the line said of it
+   * since, and back, what the aircraft put back, or held as one not
+   * taken at first, once set again, see recheck; byKnob: a KAS 297B's
+   * knob clicked to set it, see altitudeSet.
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean }} SetupStep
    */
 
   /**
@@ -542,7 +544,8 @@
    * said in its line. Without power for the
    * avionics yet, as cold and dark, the route waits for it to last, see
    * tick and watchPower. What it set is read back, and once more a while
-   * later, see recheck, where one the pilot set since stays. Each step it
+   * later, see recheck, which sets again, once, what didn't stay or
+   * wasn't taken: one the pilot sets after that stays. Each step it
    * takes is in state, which SkyDemonConnect logs as it changes: never
    * one that no longer holds.
    */
@@ -948,8 +951,9 @@
      * null for nothing: each value by its key event, as MSFS's standard
      * input sets it, the fuel and payload as the EFB app's Load puts
      * them, whatever the aircraft held, all read back AP_VERIFY_MS later.
-     * One read back neither as set nor unchanged the pilot set meanwhile,
-     * see readStep: nothing is said of it.
+     * One read back neither as set nor unchanged was changed meanwhile,
+     * see readStep: its line says so, and the recheck sets it again, as
+     * one not taken, see recheck.
      * Not while the aircraft taxies, faster than TAXI_OUT_KT, nor away
      * from the route's start, nor while it is off: the route waits then,
      * tried again with each poll, see tick, the reason in state; given up
@@ -1134,9 +1138,10 @@
      * of a new level, the heading and courses of a new first leg, the
      * NAV and ADF standby of a new first VOR or NDB; not QNH, nor the
      * fuel and payload, which the EFB app loads again, see its
-     * Sender.resync. Only where the aircraft still holds what was put
-     * in, see stillSet: a value the pilot changed since, after the
-     * set-up, stays for the flight, which its line says once. Run by
+     * Sender.resync. Also one the aircraft didn't take. Only where the
+     * aircraft still holds what was put in, or, of one not taken, what
+     * was last read, see stillSet: a value the pilot changed since, after
+     * the set-up, stays for the flight, which its line says once. Run by
      * tryAgain, as the set-up would set at all; read back, and once more
      * a while later, see recheck, which leaves what this set, or kept,
      * to it. Once for each save. Returns what to tell, null for nothing,
@@ -1198,21 +1203,27 @@
         const kept = [];
         for (const st of all) {
           const was = applied.steps.get(st.key);
+          // Also one not taken, or changed meanwhile, see readStep: the
+          // recheck leaves it to this one, which sets the new value.
           if (
             !was ||
-            was.result !== "set" ||
+            was.result === "kept" ||
             sameSetupVar(st.key, st.want, was.want)
           ) {
             continue;
           }
           if (!stillSet(was, now[st.key])) {
+            // One the aircraft never took may have been changed by it,
+            // e.g. a GTN still booting, not by the pilot: said neutrally.
             kept.push(
               st.label +
                 " " +
                 setupVarText(st.key, now[st.key]) +
                 " stays, not set to " +
                 setupVarText(st.key, st.want) +
-                ": you changed it after the set-up",
+                (was.result === "set"
+                  ? ": you changed it after the set-up"
+                  : ": changed after the set-up"),
             );
             // The pilot's for the flight: neither a set again after this
             // one nor the set-up's read again sets it, see recheck.
@@ -1356,10 +1367,16 @@
      * and read once more SETUP_RECHECK_MS later: taken then, its line
      * says so; changed again, or not set again, it is not taken, logged
      * as an error: within the seconds of the set-up, the aircraft's own
-     * can't be told from the pilot's. One a set again set since, see
-     * again, is left to it. The summary and state follow, unless a set
-     * again told since, see latest: then what this did is only logged.
-     * loaded: the fuel and payload were. Never fails.
+     * can't be told from the pilot's. So is, by the same rules, each
+     * value not taken at the read back, or changed meanwhile, see
+     * readStep, e.g. by a GTN still booting: as set by now, it is taken;
+     * else set again, once, and read once more: taken then, its line
+     * says so; else it is not taken, its notTaken line, or where the KAS
+     * 297B's knob left it between, a line saying so. Not set again, its
+     * line stays. One a set again set since, see again, is left to
+     * it. The summary and state follow, unless a set again told since,
+     * see latest: then what this did is only logged. loaded: the fuel and
+     * payload were. Never fails.
      * @param {SetupTold} told
      * @param {SetupStep[]} steps
      * @param {boolean} loaded
@@ -1369,7 +1386,9 @@
      */
     async recheck(told, steps, loaded, current, generation) {
       const set = steps.filter((s) => s.result === "set");
-      if (set.length === 0) {
+      // Not taken at the read back, or changed meanwhile, see readStep.
+      const missed = steps.filter((s) => s.result === "not" || s.result === "");
+      if (set.length === 0 && missed.length === 0) {
         return null;
       }
       try {
@@ -1420,6 +1439,8 @@
           const text = setupVarText(s.key, got);
           if (not) {
             s.result = "not";
+            // What a set again compares with, see again.
+            s.got = got;
             say(
               s,
               s.label +
@@ -1440,6 +1461,32 @@
               text +
               " after it was set: set again",
           );
+        }
+        for (const s of missed) {
+          if (replaced(s)) {
+            continue;
+          }
+          const got = setupVar(s.key);
+          const taken = takenLine(s, got);
+          if (taken) {
+            // Shown late, as the aircraft took it slowly.
+            s.result = "set";
+            s.got = got;
+            say(s, taken, false);
+            continue;
+          }
+          console.log(
+            "[SkyDemonConnect] cockpit set-up: " +
+              s.label +
+              " at " +
+              setupVarText(s.key, got) +
+              ", not taken at first: " +
+              (not ? "not set again, " + not : "set again"),
+          );
+          if (!not) {
+            s.back = got;
+            again.push(s);
+          }
         }
 
         if (again.length > 0) {
@@ -1462,6 +1509,45 @@
               continue;
             }
             const got = setupVar(s.key);
+            if (missed.includes(s)) {
+              const taken = takenLine(s, got);
+              if (taken) {
+                s.result = "set";
+                s.got = got;
+                say(
+                  s,
+                  taken +
+                    " (set again after the aircraft didn't take it at first)" +
+                    (s.byKnob && !taken.includes(KAS_BY_KNOB)
+                      ? KAS_BY_KNOB
+                      : ""),
+                  false,
+                );
+              } else if (
+                s.byKnob &&
+                !sameSetupVar(s.key, got, /** @type {number} */ (s.back))
+              ) {
+                // Left between by the knob: not taken, see readStep.
+                s.result = "not";
+                s.got = got;
+                say(
+                  s,
+                  s.label +
+                    " not taken at first; set again, the KAS 297B's knob left it at " +
+                    setupVarText(s.key, got) +
+                    ": not taken",
+                  true,
+                );
+              } else {
+                s.result = "not";
+                s.got = got;
+                // Said once, as at the read back, where it was not taken.
+                if (s.shown !== s.notTaken) {
+                  say(s, s.notTaken, true);
+                }
+              }
+              continue;
+            }
             const back = setupVarText(s.key, /** @type {number} */ (s.back));
             if (stillSet(s, got)) {
               const shown = /** @type {string} */ (s.shown);
@@ -1480,6 +1566,7 @@
             ) {
               // Left between by the knob: not taken, see readStep.
               s.result = "not";
+              s.got = got;
               say(
                 s,
                 s.label +
@@ -1492,6 +1579,7 @@
               );
             } else {
               s.result = "not";
+              s.got = got;
               say(
                 s,
                 s.label +

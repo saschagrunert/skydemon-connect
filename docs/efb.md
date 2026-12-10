@@ -559,14 +559,17 @@ The status line tapped, in flight.
   changed of the set-up: the autopilot's altitude to the new level, the
   heading bug and courses to a new first leg, NAV and ADF standby to a
   new first VOR or NDB, each only where the aircraft still holds what
-  the set-up put there; one you changed since stays, e.g. "ALT 9000
-  stays, not set to 11000: you changed it after the set-up". It waits as
-  the set-up does, for the set-up to have run, the switch on, and the
-  aircraft on the ground at the start, not taxiing, and is given up once
-  the aircraft has flown; one saved again meanwhile goes after it. It
-  reads back, and once more 10 seconds later. Its lines say so, e.g. "Autopilot
-  altitude FL110: the route's filed level, changed in SkyDemon", and so
-  does the status line, e.g.
+  the set-up put there or, of one it didn't take, what it held then; one
+  you changed since stays, e.g. "ALT 9000 stays, not set to 11000: you
+  changed it after the set-up", and so does one it didn't take that
+  changed since, which the aircraft may have done itself: "…: changed
+  after the set-up". It waits as the set-up does, for the
+  set-up to have run, the switch on, and the aircraft on the ground at
+  the start, not taxiing, and is given up once the aircraft has flown;
+  one saved again meanwhile goes after it. It reads back, and once more
+  10 seconds later. Its lines say so, e.g. "Autopilot altitude FL110:
+  the route's filed level, changed in SkyDemon", and so does the status
+  line, e.g.
   `Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110`, and the
   MFD, `SkyDemonConnect: Cockpit set again: ALT FL110`; where you
   changed all it would set again, `Cockpit set again: nothing set`. The
@@ -644,25 +647,30 @@ The status line tapped, in flight.
   `AP_ALT_VAR_SET_ENGLISH`, `HEADING_BUG_SET`, `VOR1_SET`,
   `COM_RADIO_SET_HZ`, `NAV1_STBY_SET_HZ` or `ADF_STBY_SET`, and read back
   2 seconds later. Unchanged then, as in an aircraft that doesn't take
-  that event, it is not taken: set it yourself. One the aircraft rounds
-  to its own steps, e.g. a radio of 25 kHz channels 121.855 to 121.850,
-  is taken as it has it, e.g. "COM1 Delivery 121.855: EDDP's, of the
-  sim's airport data (taken as 121.850)". One you set meanwhile is left
-  as it is, without a word. Each is read once more 10 seconds later: an
-  aircraft whose radios boot slower than the avionics' power lasts, e.g.
-  with a TDS GTN, may put back its own frequency over the one set, the
-  one it held before or another it stored. Any value no longer as set
-  is set again, once, while the switch is on and the aircraft at the
-  start, not taxiing, and read again 10 seconds later, e.g. "COM1 Ground
-  121.830: EDSB's, of the sim's airport data (set again after the
-  aircraft put back 124.850)"; changed again, it is not taken, e.g.
-  "COM2 went back to 124.325 after it was set, also when set again: the
-  aircraft's radio keeps its own", and so is one not set again, e.g.
-  "…, not set again: taxiing". Within these seconds the aircraft's own
-  change can't be told from yours: set yours after them. The status
-  line and its list say so anew, at the time of the set-up, and the MFD
-  where its line changed. An aircraft that keeps its own fuel and
-  payload, e.g. with its own tablet for them, takes none.
+  that event, it is not taken, e.g. "COM2 ATIS 123.130 not taken by
+  this aircraft". One the aircraft rounds to its own steps, e.g. a radio
+  of 25 kHz channels 121.855 to 121.850, is taken as it has it, e.g.
+  "COM1 Delivery 121.855: EDDP's, of the sim's airport data (taken as
+  121.850)". One changed meanwhile to another value says so, e.g. "COM1
+  Delivery 121.730: changed to 121.900 meanwhile". Each is read once
+  more 10 seconds later: an aircraft whose radios boot slower than the
+  avionics' power lasts, e.g. with a TDS GTN, may put back its own
+  frequency over the one set, the one it held before or another it
+  stored, or not take it at all while it boots. Any value no longer as
+  set, not taken or changed meanwhile is set again, once, while the
+  switch is on and the aircraft at the start, not taxiing, and read
+  again 10 seconds later, e.g. "COM1 Ground 121.830: EDSB's, of the
+  sim's airport data (set again after the aircraft put back 124.850)",
+  or "… (set again after the aircraft didn't take it at first)"; changed
+  again, it is not taken, e.g. "COM2 went back to 124.325 after it was
+  set, also when set again: the aircraft's radio keeps its own", and so
+  is one not set again, e.g. "…, not set again: taxiing". One not taken
+  at first stays not taken where the set again isn't taken either.
+  Within these seconds the aircraft's own change can't be told from
+  yours: set yours after them. The status line and its list say so anew,
+  at the time of the set-up, and the MFD where its line changed. An
+  aircraft that keeps its own fuel and payload, e.g. with its own tablet
+  for them, takes none.
 
 ### Before take-off
 

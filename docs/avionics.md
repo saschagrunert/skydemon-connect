@@ -312,18 +312,18 @@ from the EFB:
   the radios and the altimeter with MSFS's standard events, which an
   aircraft of its own systems may not take, or may put back its own
   over, e.g. a TDS GTN as it boots, the frequency it held or another it
-  stored: it reads each again 10 seconds later, sets any no longer as
-  set again, once, and says what didn't stay as not taken. A route saved
-  again in SkyDemon at its start before the flight sets again what it
-  changed, e.g. the autopilot's altitude to a new level, where the
-  aircraft still holds what the set-up put there. At an airport without
-  Delivery and Ground in MSFS's data, COM1 goes to its Tower, else, at a
-  field without one, its CTAF or Unicom, and its standby to the next you
-  call, e.g. the Departure radar. It waits for the avionics' power as
-  MSFS tells it, which
-  one of its own electrical system may not tell: the status line then
-  says what it waits for, and the log too, with what MSFS's power
-  signals say, e.g.
+  stored: it reads each again 10 seconds later, sets any not taken or
+  no longer as set again, once, and says what still wasn't taken or
+  didn't stay as not taken. A route saved again in SkyDemon at its
+  start before the flight sets again what it changed, e.g. the
+  autopilot's altitude to a new level, where the aircraft still holds
+  what the set-up put there or, of one not taken, what it held then. At
+  an airport without Delivery and Ground in MSFS's data, COM1 goes to
+  its Tower, else, at a field without one, its CTAF or Unicom, and its
+  standby to the next you call, e.g. the Departure radar. It waits for
+  the avionics' power as MSFS tells it, which one of its own electrical
+  system may not tell: the status line then says what it waits for, and
+  the log too, with what MSFS's power signals say, e.g.
   `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: avionics bus 0 V, …`.
 - **Black Square's Bonanza:** its KAS 297B altitude selector doesn't
   take MSFS's event for the autopilot's altitude. In that aircraft, told

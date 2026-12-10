@@ -13,6 +13,7 @@ const {
   provenBy,
   queryEncoded,
   cockpitKeys,
+  firstSet,
   kasKnob,
 } = require("./load.js");
 
@@ -6838,6 +6839,220 @@ test("Sender: a route saved again within the set-up's read again is set again, w
   );
 });
 
+test("Sender: a route saved again within the read again sets its level where the old one wasn't taken, never the old", async () => {
+  // The autopilot ignores its first set, as it boots: ALT not taken.
+  const box = { route: LEVEL_ROUTE, caught: {} };
+  box.timers = [15000, 1000, 2000];
+  const { s, keys, values } = autopilotSender(box);
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2000;
+  firstSet(values, "K:AP_ALT_VAR_SET_ENGLISH", () => {});
+  await poll(s);
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set 01:00Z: HDG 090; not taken: ALT",
+  );
+  const first = box.caught[10000];
+  delete box.caught[10000];
+  // Saved again at 5500 ft before the set-up's read again: set, and
+  // that read leaves it alone.
+  box.route = savedAgainRoute(1, 5500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set again 01:00Z (changed in SkyDemon): ALT 5500",
+  );
+  first();
+  await settle();
+  assert.deepEqual(keys, [3500, 5500]);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 5500);
+  assert.doesNotMatch(s.setup.state, /didn't take it at first/);
+
+  // Moved by the aircraft itself before the read again, e.g. as it
+  // boots, then saved again: it stays, said neutrally, not as the
+  // pilot's, and the read again leaves it to the set again.
+  const moved = { route: LEVEL_ROUTE, caught: {} };
+  moved.timers = [15000, 1000, 2000];
+  const m = autopilotSender(moved);
+  m.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2000;
+  firstSet(m.values, "K:AP_ALT_VAR_SET_ENGLISH", () => {});
+  await poll(m.s);
+  const movedFirst = moved.caught[10000];
+  delete moved.caught[10000];
+  m.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 4000;
+  moved.route = savedAgainRoute(1, 5500, 50);
+  await poll(m.s);
+  assert.deepEqual(m.keys, [3500]);
+  const movedLines = m.s.setupLines.get();
+  assert.ok(
+    movedLines.includes(
+      "ALT 4000 stays, not set to 5500: changed after the set-up",
+    ),
+    movedLines.join("\n"),
+  );
+  assert.doesNotMatch(movedLines.join("\n"), /you changed it/);
+  movedFirst();
+  await settle();
+  assert.deepEqual(m.keys, [3500]);
+
+  // Never taken, saved again after the read again: the new level is
+  // set, as one the aircraft still holds as it was read; not where the
+  // pilot changed it since.
+  for (const pilot of [false, true]) {
+    const late = { route: LEVEL_ROUTE, caught: {} };
+    late.timers = [15000, 1000, 2000];
+    const t = autopilotSender(late, true);
+    await poll(t.s);
+    late.caught[10000]();
+    await settle();
+    late.caught[10000]();
+    await settle();
+    assert.deepEqual(t.keys, [3500, 3500]);
+    assert.match(t.s.setupStatus.get(), /; not taken: ALT$/);
+    if (pilot) {
+      t.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 7000;
+    }
+    late.route = savedAgainRoute(1, 5500, 50);
+    await poll(t.s);
+    if (pilot) {
+      assert.deepEqual(t.keys, [3500, 3500]);
+      assert.ok(
+        t.s.setupLines
+          .get()
+          .includes(
+            "ALT 7000 stays, not set to 5500: changed after the set-up",
+          ),
+      );
+    } else {
+      assert.deepEqual(t.keys, [3500, 3500, 5500]);
+      assert.equal(
+        t.s.setupStatus.get(),
+        "Cockpit set again 01:00Z (changed in SkyDemon): not taken: ALT",
+      );
+    }
+  }
+});
+
+test("Sender: a route saved again sets its level over one changed meanwhile, never the old, and over what the re-check left", async () => {
+  // ALT read back at a third value: changed meanwhile. Saved again
+  // before the re-check: the new level is set, the old one never.
+  const box = { route: LEVEL_ROUTE, caught: {} };
+  box.timers = [15000, 1000, 2000];
+  const { s, keys, values } = autopilotSender(box);
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2000;
+  firstSet(values, "K:AP_ALT_VAR_SET_ENGLISH", () => {
+    values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 6000;
+  });
+  await poll(s);
+  assert.ok(
+    s.setupLines
+      .get()
+      .includes("Autopilot altitude 3,500 ft: changed to 6,000 ft meanwhile"),
+  );
+  const first = box.caught[10000];
+  delete box.caught[10000];
+  box.route = savedAgainRoute(1, 5500, 50);
+  await poll(s);
+  assert.deepEqual(keys, [3500, 5500]);
+  first();
+  await settle();
+  assert.deepEqual(keys, [3500, 5500]);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 5500);
+
+  // Put back while taxiing, not set again: a save after it, stopped,
+  // sets the new level, as the aircraft still holds what it put back.
+  const taxi = { route: LEVEL_ROUTE, caught: {} };
+  taxi.timers = [15000, 1000, 2000];
+  const t = autopilotSender(taxi);
+  await poll(t.s);
+  t.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2000;
+  t.values["GROUND VELOCITY"] = 8;
+  taxi.caught[10000]();
+  await settle();
+  assert.match(t.s.setupStatus.get(), /; not taken: ALT$/);
+  t.values["GROUND VELOCITY"] = 0;
+  taxi.route = savedAgainRoute(1, 5500, 50);
+  await poll(t.s);
+  assert.deepEqual(t.keys, [3500, 5500]);
+  assert.doesNotMatch(t.s.setupLines.get().join("\n"), /you changed it/);
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: not taken at first, set again by the KAS 297B's knob", async () => {
+  // Its circuit off at the set-up, on by the recheck: the knob sets it.
+  const box = {
+    route: IFR_ROUTE,
+    timers: [15000, 1000, 2000, 500, 50],
+    caught: {},
+  };
+  const { s, values } = autopilotSender(box, true);
+  kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set 01:00Z: HDG 090; not taken: ALT",
+  );
+  values["CIRCUIT ON:61"] = 1;
+  box.caught[10000]();
+  await settle();
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 8000);
+  box.caught[10000]();
+  await settle();
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT FL80, HDG 090");
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude FL80: the route's filed level (set again after the aircraft didn't take it at first) (KAS 297B, by its knob)",
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: not taken at first, left between by the KAS 297B's knob when set again", async () => {
+  // Its circuit on by the re-check, the hundreds not taken: 8500, said
+  // so. Saved again at FL90 after it: set, as the aircraft still holds
+  // what the knob left.
+  const box = {
+    route: IFR_ROUTE,
+    timers: [15000, 1000, 2000, 500, 50],
+    caught: {},
+  };
+  const { s, keys, values } = autopilotSender(box, true);
+  const events = kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  await poll(s);
+  values["CIRCUIT ON:61"] = 1;
+  Object.defineProperty(values, "H:kas297b_100_DEC", {
+    configurable: true,
+    set: () => {
+      events.push("H:kas297b_100_DEC");
+    },
+  });
+  box.caught[10000]();
+  await settle();
+  box.caught[10000]();
+  await settle();
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 8500);
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set 01:00Z: HDG 090; not taken: ALT",
+  );
+  assert.equal(
+    s.setupLines.get()[0],
+    "ALT not taken at first; set again, the KAS 297B's knob left it at 8500: not taken",
+  );
+  // Its hundreds taken again.
+  kasKnob(values);
+  box.route = Object.assign({}, IFR_ROUTE, {
+    id: "f90",
+    levelFt: 9000,
+    savedAt: IFR_ROUTE.savedAt + 60000,
+  });
+  await poll(s);
+  assert.deepEqual(keys, [8000, 8000, 9000]);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 9000);
+  assert.doesNotMatch(s.setupLines.get().join("\n"), /you changed it/);
+});
+
 test("Sender: a set again's read again says what didn't stay, as a set again", async () => {
   const box = { route: LEVEL_ROUTE, caught: {} };
   box.timers = [15000, 1000, 2000];
@@ -7529,12 +7744,16 @@ test("Sender: cockpit set-up, the autopilot's altitude: a KAS 297B click without
   values["CIRCUIT ON:61"] = 1;
   values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
   await poll(s);
-  assert.deepEqual(events, ["H:kas297b_1000_INC"]);
-  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 4500);
+  await settle();
+  // Its 10 s pass at once here: the recheck sets it again, once, and
+  // the knob stops again at its click without an answer.
+  assert.deepEqual(events, Array(2).fill("H:kas297b_1000_INC"));
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 5500);
   assert.equal(s.setupWarn, true);
+  // Left between again, at 5500, said so.
   assert.equal(
     s.setupLines.get()[0],
-    "Autopilot altitude FL80 not taken by this aircraft (KAS 297B, by its knob)",
+    "ALT not taken at first; set again, the KAS 297B's knob left it at 5500: not taken",
   );
   assert.match(
     logged.error.join("\n"),
@@ -7570,9 +7789,9 @@ test("Sender: cockpit set-up, the autopilot's altitude: put back again after the
   assert.equal(s.setupWarn, true);
 });
 
-test("Sender: cockpit set-up, the autopilot's altitude: the pilot's where the KAS 297B's knob didn't click", async () => {
+test("Sender: cockpit set-up, the autopilot's altitude: changed meanwhile where the KAS 297B's knob didn't click", async () => {
   // Its first click refused, as the pilot dials 5000: the knob turned
-  // nothing, the value is the pilot's.
+  // nothing, the value changed meanwhile, neither taken nor not.
   const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
   const { s, values, logged } = autopilotSender(box, true);
   kasKnob(values);
@@ -7589,10 +7808,9 @@ test("Sender: cockpit set-up, the autopilot's altitude: the pilot's where the KA
   await poll(s);
   assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: HDG 090");
   assert.equal(s.setupWarn, false);
-  assert.ok(
-    !s.setupLines.get().some((l) => l.startsWith("Autopilot altitude")),
-  );
-  assert.match(logged.log.join("\n"), /ALT set to 5000 meanwhile, not 8000/);
+  const line = "Autopilot altitude FL80: changed to FL50 meanwhile";
+  assert.equal(s.setupLines.get()[0], line);
+  assert.ok(logged.log.includes("[SkyDemonConnect] cockpit set-up: " + line));
 });
 
 test("Sender: cockpit set-up, the autopilot's altitude: the KAS 297B's knob stops at a click without an answer", async () => {
@@ -7607,12 +7825,14 @@ test("Sender: cockpit set-up, the autopilot's altitude: the KAS 297B's knob stop
   values["CIRCUIT ON:61"] = 1;
   values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
   await poll(s);
+  await settle();
   assert.deepEqual(events, []);
   const errors = logged.error.join("\n");
-  // Sent once, not 5 times, each 10 s.
+  // Sent once, not 5 times, each 10 s; once more as the recheck sets it
+  // again, its 10 s passing at once here.
   assert.equal(
     errors.split("H:kas297b_1000_INC: no answer in 10 s").length - 1,
-    1,
+    2,
   );
   assert.match(
     errors,
@@ -10817,6 +11037,178 @@ test("cockpit set-up: a value put back is set again only as the set-up would set
   }
 });
 
+test("cockpit set-up: a value not taken at the read back, or changed meanwhile, is set again by the recheck, once", async () => {
+  // A sender whose set-up ran as the radios of a TDS GTN 750 and 650
+  // still booted: COM2 ignored its first set, COM1 put back a frequency
+  // it stored over its; ignores, the key events never taken: { box, t }.
+  const ran = async (ignores) => {
+    const box = { route: NAV_ROUTE, caught: {} };
+    box.timers = [15000, 1000, 2000];
+    const t = cockpitSender(
+      box,
+      { "COM ACTIVE FREQUENCY:1": 124.85, "COM ACTIVE FREQUENCY:2": 118 },
+      ignores,
+    );
+    firstSet(t.values, "K:COM2_RADIO_SET_HZ", () => {});
+    firstSet(t.values, "K:COM_RADIO_SET_HZ", () => {
+      t.values["COM ACTIVE FREQUENCY:1"] = 121.725;
+    });
+    await poll(t.s);
+    return { box, t };
+  };
+  const count = (t, event) => t.all.filter(([e]) => e === event).length;
+  // The recheck's next read, kept, and none after it.
+  const next = (box) => {
+    const fn = box.caught[10000];
+    delete box.caught[10000];
+    return fn;
+  };
+  const first =
+    "Cockpit set 01:00Z: ALT 4500, HDG/CRS 093, QNH 1018, NAV INN/LEG, ADF DR, fuel and payload; not taken: COM2";
+  const com2 = "COM2 ATIS 123.130 not taken by this aircraft";
+  const com1 = "COM1 Delivery 121.855: changed to 121.725 meanwhile";
+
+  // Both taken when set again: said so, the summary in full.
+  {
+    const { box, t } = await ran();
+    assert.equal(t.s.setupStatus.get(), first);
+    assert.ok(t.s.setupLines.get().includes(com2));
+    assert.ok(t.s.setupLines.get().includes(com1));
+    assert.ok(
+      t.logged.error.includes("[SkyDemonConnect] cockpit set-up: " + com2),
+    );
+    assert.ok(
+      t.logged.log.includes("[SkyDemonConnect] cockpit set-up: " + com1),
+    );
+    next(box)();
+    await settle();
+    assert.equal(count(t, "K:COM2_RADIO_SET_HZ"), 2);
+    assert.equal(count(t, "K:COM_RADIO_SET_HZ"), 2);
+    assert.equal(t.s.setupStatus.get(), first);
+    assert.ok(
+      t.logged.log.includes(
+        "[SkyDemonConnect] cockpit set-up: COM2 at 118.000, not taken at first: set again",
+      ),
+    );
+    assert.ok(
+      t.logged.log.includes(
+        "[SkyDemonConnect] cockpit set-up: COM1 at 121.725, not taken at first: set again",
+      ),
+    );
+    next(box)();
+    await settle();
+    assert.equal(box.caught[10000], undefined);
+    assert.equal(
+      t.s.setupStatus.get(),
+      "Cockpit set 01:00Z: ALT 4500, HDG/CRS 093, QNH 1018, COM ATIS/DEL, NAV INN/LEG, ADF DR, fuel and payload",
+    );
+    assert.equal(t.s.setupWarn, false);
+    const again = " (set again after the aircraft didn't take it at first)";
+    const lines = t.s.setupLines.get();
+    for (const line of [
+      "COM2 ATIS 123.130: EDAA's, of the sim's airport data" + again,
+      "COM1 Delivery 121.855: EDAA's, of the sim's airport data" + again,
+    ]) {
+      assert.ok(lines.includes(line), lines.join("\n"));
+      assert.ok(
+        t.logged.log.includes("[SkyDemonConnect] cockpit set-up: " + line),
+      );
+    }
+    assert.ok(!lines.includes(com2));
+    assert.ok(!lines.includes(com1));
+    assert.doesNotMatch(t.s.setup.state, /not taken/);
+  }
+
+  // COM2 never taken: not taken, once, set again only once; COM1 taken.
+  {
+    const { box, t } = await ran(["K:COM2_RADIO_SET_HZ"]);
+    next(box)();
+    await settle();
+    next(box)();
+    await settle();
+    assert.equal(box.caught[10000], undefined);
+    assert.equal(count(t, "K:COM2_RADIO_SET_HZ"), 2);
+    assert.equal(
+      t.s.setupStatus.get(),
+      "Cockpit set 01:00Z: ALT 4500, HDG/CRS 093, QNH 1018, COM DEL, NAV INN/LEG, ADF DR, fuel and payload; not taken: COM2",
+    );
+    assert.equal(t.s.setupWarn, true);
+    const lines = t.s.setupLines.get();
+    assert.equal(lines.filter((l) => l.startsWith("COM2 ATIS")).length, 1);
+    assert.ok(lines.includes(com2));
+    // Its error logged once, at the read back: unchanged since.
+    assert.equal(
+      t.logged.error.filter((l) => l.endsWith(": " + com2)).length,
+      1,
+    );
+  }
+
+  // COM1 at another frequency, never taking it: not taken once set
+  // again, its not-taken line instead of the one of meanwhile.
+  {
+    const { box, t } = await ran(["K:COM_RADIO_SET_HZ"]);
+    assert.ok(t.s.setupLines.get().includes(com1));
+    next(box)();
+    await settle();
+    next(box)();
+    await settle();
+    assert.equal(box.caught[10000], undefined);
+    assert.equal(count(t, "K:COM_RADIO_SET_HZ"), 2);
+    assert.equal(t.values["COM ACTIVE FREQUENCY:1"], 121.725);
+    assert.equal(
+      t.s.setupStatus.get(),
+      "Cockpit set 01:00Z: ALT 4500, HDG/CRS 093, QNH 1018, COM ATIS, NAV INN/LEG, ADF DR, fuel and payload; not taken: COM1",
+    );
+    const not = "COM1 Delivery 121.855 not taken by this aircraft";
+    const lines = t.s.setupLines.get();
+    assert.ok(lines.includes(not), lines.join("\n"));
+    assert.ok(!lines.includes(com1));
+    assert.ok(
+      t.logged.error.includes("[SkyDemonConnect] cockpit set-up: " + not),
+    );
+  }
+
+  // Taken by the recheck's read, as the radio showed it late: not set
+  // again.
+  {
+    const { box, t } = await ran();
+    t.values["COM ACTIVE FREQUENCY:2"] = 123.13;
+    t.values["COM ACTIVE FREQUENCY:1"] = 121.855;
+    next(box)();
+    await settle();
+    assert.equal(box.caught[10000], undefined);
+    assert.equal(count(t, "K:COM2_RADIO_SET_HZ"), 1);
+    assert.equal(count(t, "K:COM_RADIO_SET_HZ"), 1);
+    assert.match(
+      t.s.setupStatus.get(),
+      /COM ATIS\/DEL, NAV INN\/LEG, ADF DR, fuel and payload$/,
+    );
+    assert.ok(
+      t.s.setupLines
+        .get()
+        .includes("COM2 ATIS 123.130: EDAA's, of the sim's airport data"),
+    );
+  }
+
+  // Taxiing by then: not set again, its lines stay.
+  {
+    const { box, t } = await ran();
+    const lines = t.s.setupLines.get();
+    t.values["GROUND VELOCITY"] = 8;
+    next(box)();
+    await settle();
+    assert.equal(box.caught[10000], undefined);
+    assert.equal(count(t, "K:COM2_RADIO_SET_HZ"), 1);
+    assert.equal(t.s.setupStatus.get(), first);
+    assert.deepEqual(t.s.setupLines.get(), lines);
+    assert.ok(
+      t.logged.log.includes(
+        "[SkyDemonConnect] cockpit set-up: COM1 at 121.725, not taken at first: not set again, taxiing",
+      ),
+    );
+  }
+});
+
 test("Sender: the switch turned on between flights sets nothing up", async () => {
   const box = {
     route: Object.assign({}, LEVEL_ROUTE, { cockpitSetup: false }),
@@ -11116,9 +11508,9 @@ test("Sender: cockpit set-up, a frequency the radio rounds to its own steps is t
   const box = { route: NAV_ROUTE, caught: {} };
   const { s, values } = cockpitSender(box);
   await poll(s);
-  // A radio of 25 kHz channels: 121.855 as 121.850. COM2's set by the
-  // pilot meanwhile, far off, says nothing, nor COM1's standby, one
-  // 8.33 kHz channel on, off the 25 kHz steps.
+  // A radio of 25 kHz channels: 121.855 as 121.850. COM2's changed
+  // meanwhile, far off, is neither taken nor not, nor COM1's standby,
+  // one 8.33 kHz channel on, off the 25 kHz steps.
   values["COM ACTIVE FREQUENCY:1"] = 121.85;
   values["COM ACTIVE FREQUENCY:2"] = 118;
   values["COM STANDBY FREQUENCY:1"] = 121.9083;
@@ -11131,9 +11523,16 @@ test("Sender: cockpit set-up, a frequency the radio rounds to its own steps is t
     ),
     lines.join("\n"),
   );
-  assert.ok(!lines.some((l) => l.startsWith("COM2 ")), lines.join("\n"));
-  assert.ok(!lines.some((l) => l.startsWith("COM1 standby")), lines.join("\n"));
+  assert.ok(
+    lines.includes("COM2 ATIS 123.130: changed to 118.000 meanwhile"),
+    lines.join("\n"),
+  );
+  assert.ok(
+    lines.includes("COM1 standby Ground 121.900: changed to 121.908 meanwhile"),
+    lines.join("\n"),
+  );
   assert.match(s.setupStatus.get(), /COM DEL/);
+  assert.doesNotMatch(s.setupStatus.get(), /not taken/);
 
   // Also where the radio was on that channel already.
   const on = { route: NAV_ROUTE, caught: {} };

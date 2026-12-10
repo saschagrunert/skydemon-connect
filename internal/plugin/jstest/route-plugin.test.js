@@ -13,6 +13,7 @@ const {
   provenBy,
   queryEncoded,
   cockpitKeys,
+  firstSet,
   kasKnob,
 } = require("./load.js");
 
@@ -4976,7 +4977,7 @@ test("cockpit set-up, autopilot altitude: not taken by the aircraft is said once
   assert.match(off.scope.screen.textContent, /not taken: ALT$/);
 });
 
-test("cockpit set-up, autopilot altitude: one the pilot set before the read back is neither taken nor not", async () => {
+test("cockpit set-up, autopilot altitude: one changed before the read back is neither taken nor not, its line says so", async () => {
   let readBack = () => {};
   const clock = {
     setTimeout: (fn, ms) => {
@@ -4998,7 +4999,11 @@ test("cockpit set-up, autopilot altitude: one the pilot set before the read back
     "SkyDemonConnect: Cockpit set: HDG 090",
   );
   assert.doesNotMatch(g.scope.logged.error.join("\n"), /not taken/);
-  assert.match(g.scope.logged.log.join("\n"), /ALT set to 5500 meanwhile/);
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: Autopilot altitude 3,000 ft: changed to 5,500 ft meanwhile",
+    ),
+  );
   // Not again in that flight, but in the next.
   await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
   assert.deepEqual(g.keys, [3000]);
@@ -5966,7 +5971,7 @@ test("cockpit set-up: the fuel and payload only with the engines off, the parkin
   assert.match(own.scope.logged.error.join("\n"), /only partly loaded/);
 });
 
-test("cockpit set-up: what the aircraft doesn't take is said as a warning, what the pilot set meanwhile not at all", async () => {
+test("cockpit set-up: what the aircraft doesn't take is said as a warning, what changed meanwhile only in its line", async () => {
   let readBack = () => {};
   const clock = {
     setTimeout: (fn, ms) => {
@@ -5982,7 +5987,8 @@ test("cockpit set-up: what the aircraft doesn't take is said as a warning, what 
     { ignores: ["K:COM_RADIO_SET_HZ", "K:ADF_STBY_SET"], clock },
   );
   await pollFor(g, NAV_ROUTE);
-  // Tuned meanwhile by the pilot: neither taken nor not.
+  // Tuned meanwhile, by the aircraft or the pilot: neither taken nor
+  // not, its line says so.
   g.sim["COM ACTIVE FREQUENCY:2"] = 118.5;
   readBack();
   await settle();
@@ -5993,8 +5999,13 @@ test("cockpit set-up: what the aircraft doesn't take is said as a warning, what 
   assert.ok(
     setupLines(g).includes("COM1 Delivery 121.855 not taken by this aircraft"),
   );
-  assert.ok(!setupLines(g).some((l) => l.startsWith("COM2")));
-  assert.match(g.scope.logged.log.join("\n"), /COM2 set to 118\.5 meanwhile/);
+  const meanwhile = "COM2 ATIS 123.130: changed to 118.500 meanwhile";
+  assert.ok(setupLines(g).includes(meanwhile));
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: " + meanwhile,
+    ),
+  );
   assert.match(
     g.scope.logged.error.join("\n"),
     /ADF standby 340\.5 DR not taken/,
@@ -6074,6 +6085,87 @@ test("cockpit set-up: a value the aircraft puts back twice after its read back i
     await settle();
   }
   assert.match(own.scope.screen.textContent, /; not taken: COM2, LOAD$/);
+});
+
+test("cockpit set-up: a radio that took nothing at first, as it booted, takes the recheck's set again, on the MFD too", async () => {
+  let recheck = () => {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 10000) {
+        recheck = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  // Without NAV radios and an ADF, for the MFD's line in full.
+  const g = await withCockpit(
+    {
+      "COM ACTIVE FREQUENCY:1": 124.85,
+      "COM ACTIVE FREQUENCY:2": 118,
+      "NAV AVAILABLE:1": 0,
+      "NAV AVAILABLE:2": 0,
+      "ADF AVAILABLE:1": 0,
+    },
+    { clock },
+  );
+  // COM2 ignores its first set, COM1 puts back one it stored over its.
+  firstSet(g.sim, "K:COM2_RADIO_SET_HZ", () => {});
+  firstSet(g.sim, "K:COM_RADIO_SET_HZ", () => {
+    g.sim["COM ACTIVE FREQUENCY:1"] = 121.725;
+  });
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, LOAD; not taken: COM2",
+  );
+  assert.ok(
+    setupLines(g).includes(
+      "COM1 Delivery 121.855: changed to 121.725 meanwhile",
+    ),
+  );
+  recheck();
+  await settle();
+  recheck();
+  await settle();
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 123.13);
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:1"], 121.855);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL, FUEL/PAYLOAD",
+  );
+  assert.match(
+    g.p.setupDone,
+    /\nCOM2 ATIS 123\.130: EDAA's, of the sim's airport data \(set again after the aircraft didn't take it at first\)\n/,
+  );
+  assert.doesNotMatch(g.p.setupDone, /meanwhile|not taken/);
+
+  // Never taken: not taken, set again once.
+  const never = await withCockpit(
+    {
+      "COM ACTIVE FREQUENCY:2": 118,
+      "NAV AVAILABLE:1": 0,
+      "NAV AVAILABLE:2": 0,
+      "ADF AVAILABLE:1": 0,
+    },
+    { clock, ignores: ["K:COM2_RADIO_SET_HZ"] },
+  );
+  await pollFor(never, NAV_ROUTE);
+  recheck();
+  await settle();
+  recheck();
+  await settle();
+  assert.equal(
+    never.all.filter(([e]) => e === "K:COM2_RADIO_SET_HZ").length,
+    2,
+  );
+  assert.match(never.scope.screen.textContent, /; not taken: COM2$/);
+  assert.ok(
+    setupLines(never).includes("COM2 ATIS 123.130 not taken by this aircraft"),
+  );
 });
 
 test("cockpit set-up: a value set again that stays says so, the MFD's line not shown again", async () => {
