@@ -1689,3 +1689,43 @@ func TestFlightPauseEndsAirborne(t *testing.T) {
 		}
 	})
 }
+
+// SimFlight counts the times the sim went live in a session, as its Sim
+// event tells: the first flight, and each after a stop, also one MSFS
+// restarted without a menu; not a repeated start, a pause or a position.
+// A new session counts from 1 again. 0 while none runs.
+func TestFlightSimFlight(t *testing.T) {
+	t.Parallel()
+
+	f := New(Outputs{}, testutil.Log(t))
+
+	steps := []struct {
+		name string
+		do   func()
+		want int
+	}{
+		{"before any", func() {}, 0},
+		{"connected", func() { f.SetConnected(true) }, 0},
+		{"first flight", func() { f.SetLive(true) }, 1},
+		{"started again", func() { f.SetLive(true) }, 1},
+		{"paused", func() { f.SetPaused(true) }, 1},
+		{"pause over", func() { f.SetPaused(false) }, 1},
+		{"a position", func() { f.Update(position.Sample{Lat: 51, Lon: 12, OnGround: true}) }, 1},
+		{"stopped, as by a restart", func() { f.SetLive(false) }, 0},
+		{"stopped again", func() { f.SetLive(false) }, 0},
+		{"running again", func() { f.SetLive(true) }, 2},
+		{"session ended", func() { f.SetLive(false); f.SetConnected(false) }, 0},
+		{"new session", func() { f.SetConnected(true); f.SetLive(true) }, 1},
+		{"restarted in it", func() { f.SetLive(false); f.SetLive(true) }, 2},
+		{"connection lost in flight", func() { f.SetLive(false); f.SetConnected(false) }, 0},
+		{"connected again in flight", func() { f.SetConnected(true); f.SetLive(true) }, 1},
+	}
+
+	for _, s := range steps {
+		s.do()
+
+		if got := f.SimFlight(); got != s.want {
+			t.Errorf("%s: SimFlight %d, want %d", s.name, got, s.want)
+		}
+	}
+}

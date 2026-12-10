@@ -250,6 +250,7 @@ func linksOf(
 		msfs:       func() bool { return !c.demo && f.Status().Connected },
 		owners:     pluginOwners(),
 	}
+	links.server.simFlight = f.SimFlight
 
 	return links, func() {
 		ended.Store(true)

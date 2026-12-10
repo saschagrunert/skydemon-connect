@@ -334,6 +334,13 @@
   // What the page says while the newest route is being sent, from its
   // lookup, which may take a minute or more, until the avionics took it.
   const SENDING_TEXT = "Sending to the avionics…";
+  // Why the cockpit set-up sets up a route sent with a tap on Send, for
+  // the log and its state, see Sender.send.
+  const TAPPED_WHY = "sent with a tap on Send";
+  // Why a set-up, or a load again, after one without a record of the fuel
+  // and payload loads none, see Sender.setUpAnew and resync.
+  const NO_RECORD_WHY =
+    "the set-up before in this flight left no record of them, so yours stay";
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see
@@ -636,7 +643,7 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState, imported, notices },
+   * setupState, imported, notices, simFlight },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
@@ -646,9 +653,10 @@
    * waits for the avionics' power, "" for nothing; imported, for the EFB
    * app, the SimBrief plan SkyDemonConnect last imported by itself, see
    * importedOf, null for none; notices, for the EFB app, what
-   * SkyDemonConnect tells the pilot, see noticesOf, none for none. A route
-   * that
-   * can't be read throws, also JSON that isn't one, of two points or
+   * SkyDemonConnect tells the pilot, see noticesOf, none for none;
+   * simFlight, the flight the sim runs, see simFlightOf, null for none,
+   * also from an older SkyDemonConnect. A route that can't be read
+   * throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
    */
@@ -671,6 +679,7 @@
         setupState: textOf(route.cockpitSetupState),
         imported: importedOf(route.simbriefImported),
         notices: noticesOf(route.notices),
+        simFlight: simFlightOf(route.simFlight),
       };
     }
     let reason = "";
@@ -681,6 +690,8 @@
     let imported = null;
     /** @type {ServerNotice[]} */
     let notices = [];
+    /** @type {number | null} */
+    let simFlight = null;
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -692,6 +703,7 @@
         setupState = textOf(why.cockpitSetupState);
         imported = importedOf(why.simbriefImported);
         notices = noticesOf(why.notices);
+        simFlight = simFlightOf(why.simFlight);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
@@ -704,7 +716,35 @@
       setupState,
       imported,
       notices,
+      simFlight,
     };
+  }
+
+  /**
+   * v, an answer's simFlight, the flight the sim runs as SkyDemonConnect
+   * counts them, one more with each it starts running, also one MSFS
+   * restarted, which passes no menu: null for none, as while none runs,
+   * or one that isn't a whole number above 0.
+   * @param {unknown} v
+   * @returns {number | null}
+   */
+  function simFlightOf(v) {
+    return Number.isInteger(v) && /** @type {number} */ (v) > 0
+      ? /** @type {number} */ (v)
+      : null;
+  }
+
+  /**
+   * Whether the sim restarted the flight, by simFlight, an answer's, see
+   * simFlightOf, and seen, the last seen in this flight, null for none:
+   * a higher one, not the first seen, nor one without, nor a lower or
+   * the same one, of a new session with MSFS, which counts from 1 again,
+   * e.g. of a SkyDemonConnect started anew.
+   * @param {number | null} seen
+   * @param {number | null} simFlight
+   */
+  function simRestarted(seen, simFlight) {
+    return seen !== null && simFlight !== null && simFlight > seen;
   }
 
   /** v if a string, else "". */
@@ -3244,8 +3284,17 @@
    * points: departure, the airport at its first point, null without, and
    * fixes, those of the points after it, null for none; noDeparture, why
    * a route that starts at an aerodrome has no departure, once looked up
-   * again, see CockpitSetup.withDeparture.
-   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string }} SetupFor
+   * again, see CockpitSetup.withDeparture; renew, of a route sent with a
+   * tap on Send after a set-up in the flight, see CockpitSetup.anew.
+   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew }} SetupFor
+   */
+
+  /**
+   * A cockpit set-up to start over with a tap on Send, see
+   * CockpitSetup.anew: before and loadsNot, what its fuel and payload are
+   * loaded by, see CockpitSetup.loadsBefore and loadsNot; told, that its
+   * wait for the avionics' power was logged.
+   * @typedef {{ before: { gallons: number, lbs: number } | null, loadsNot: string, told?: boolean }} SetupRenew
    */
 
   /**
@@ -3262,7 +3311,8 @@
    * since, and back, what the aircraft put back, or held as one not
    * taken at first, once set again, see recheck; byKnob: a KAS 297B's
    * knob clicked to set it, see altitudeSet. Of the set-up, see attempt:
-   * held, what the aircraft held right before it, and side, what the
+   * held, what the aircraft held right before the flight's first set-up
+   * of it, see CockpitSetup.ownHeld, and side, what the
    * other side of its radio held at the read back, see radioSide, which
    * the late read again tells the aircraft's own and the pilot's flip
    * by, see recheckPass.
@@ -3278,7 +3328,8 @@
    * course selectors to the first leg's course, the altimeter to QNH,
    * and the autopilot's altitude to its level. Once a flight, so
    * that what the pilot sets after it stays, e.g. a clearance, also with
-   * a route saved anew; only on the ground at the start, before the
+   * a route saved anew, but anew once the pilot sends the route with a
+   * tap, see anew; only on the ground at the start, before the
    * aircraft has flown, and while on: the switch on the EFB app's page,
    * which SkyDemonConnect keeps and tells with each answer. Each value
    * is set whatever the aircraft held, also one the pilot set before,
@@ -3331,6 +3382,15 @@
       /** @type {{ w: SetupFor, current: () => boolean } | null} */
       this.againFor = null;
       this.againSeq = 0;
+      /** @type {{ id: string, renew: SetupRenew, anew: boolean } | null} */
+      this.tap = null;
+      /** @type {SetupFor | null} */
+      this.lookingAnew = null;
+      // onNotAnew: told why a set-up to start over with a tap gave up,
+      // see giveUp, e.g. "taxiing"; the EFB app's Sender notifies.
+      /** @type {(why: string) => void} */
+      this.onNotAnew = (why) =>
+        console.log("[SkyDemonConnect] Cockpit not set up anew: " + why);
       this.reset();
     }
 
@@ -3340,7 +3400,10 @@
      * see why, but what was set up; a set again waiting, see againFor,
      * too, if it is route's, or any with none. With why, why it is forgotten, e.g.
      * "the flight was left", state says so and the log too, else state
-     * goes; park keeps it to be set up again once that ends, see rearm.
+     * goes; park keeps it to be set up again once that ends, see rearm,
+     * but not one sent with a tap to start over a set-up it would keep,
+     * see keepsEarlier: that one gives up, see giveUp, as nothing checks
+     * the aircraft meanwhile.
      * @param {ServerRoute | null} [route]
      * @param {string} [why]
      * @param {boolean} [park]
@@ -3355,6 +3418,11 @@
       }
       const w = this.waiting;
       if (!w || (route && w.route.id !== route.id)) {
+        return;
+      }
+      if (park && why && w.renew && this.keepsEarlier()) {
+        this.parked = null;
+        this.giveUp(w, why);
         return;
       }
       this.waiting = null;
@@ -3378,14 +3446,15 @@
 
     /**
      * Sets up again for the route parked, see forget, once route, the
-     * newest, is it again, nothing set up in this flight and none waits:
+     * newest, is it again, nothing set up in this flight, or it was sent
+     * with a tap on Send to start over, see anew, and none waits:
      * said in the log and state, see armedLine. Only the EFB app calls
      * it, see its Sender.keepSetup.
      * @param {ServerRoute | null} route
      */
     rearm(route) {
       const p = this.parked;
-      if (!p || this.waiting || this.over || !route) {
+      if (!p || this.waiting || (this.over && !p.for.renew) || !route) {
         return;
       }
       if (route.id !== p.for.route.id) {
@@ -3419,7 +3488,9 @@
       // none; busSeen: the avionics bus or circuit had power, see
       // avionicsPowered; loads: the fuel and payload held as the set-up
       // ran, see loadsHeld, where it left them alone with the engines
-      // off, which a load again compares with, else null, also before:
+      // off, but those as tapped where the pilot changed them since, see
+      // anew, which a load again, or a tap, compares with, else null,
+      // also before:
       // fuel the engines burn, or a load only partly taken, isn't the
       // pilot's, see Sender.noteLoads. polls counts the
       // flight's polls; stableTimer is the timer that tells once the
@@ -3434,8 +3505,9 @@
       // see setupDoneText, not why it waits or didn't; why: why the route
       // waiting isn't set up now, e.g. "taxiing", "" while it waits for
       // the avionics' power or none waits.
-      // generation counts the flights, so that a set-up of the flight
-      // before says nothing in this one; parked: a route forgotten for a
+      // generation counts the flights, and the set-ups started over, see
+      // startOver, so that a set-up of the flight before, or one started over,
+      // says nothing more; parked: a route forgotten for a
       // reason that may end, { for, why }, see forget and rearm, null
       // without, as a new flight sends its route anew; armed is why the
       // route waiting is set up, see armedLine; powered whether the
@@ -3480,6 +3552,32 @@
       this.flightStarts();
       /** @type {{ gallons: number, lbs: number } | null} */
       this.loads = null;
+      // loadsBefore: what the aircraft held as the route set up was sent
+      // with a tap on Send, see anew, null before; loadsNot why that one
+      // loads no fuel and payload, "" for none. tap: the tap on Send to
+      // take in by the next set of its route, see anew, null without;
+      // lookingAnew: the route waiting whose set-up to start over looks
+      // for its departure, see setUp, null without.
+      /** @type {{ gallons: number, lbs: number } | null} */
+      this.loadsBefore = null;
+      this.loadsNot = "";
+      // noRecord: a set-up ran with loadsNot, so that what the aircraft
+      // holds since is the pilot's, not a record to load by: a tap or a
+      // load again after it loads none either, until the app puts them
+      // in, see the EFB app's Sender.setUpAnew and resync.
+      this.noRecord = false;
+      this.tap = null;
+      this.lookingAnew = null;
+      // ownHeld: what the aircraft held, by key, right before the
+      // flight's first set-up that set it, never replaced, also not by a
+      // set-up started over, see startOver; ownBack: the values it put back,
+      // or held as one not taken at first, after it was set, by key, all
+      // the flight's: the late read again tells the aircraft's own by
+      // them, see recheckPass.
+      /** @type {Map<string, number>} */
+      this.ownHeld = new Map();
+      /** @type {Map<string, number[]>} */
+      this.ownBack = new Map();
       this.polls = 0;
       this.unpowered();
       /** @type {SetupFor | null} */
@@ -3499,6 +3597,156 @@
       /** @type {Map<string, number>} */
       this.arrivalFails = new Map();
       this.arrivalFor = "";
+    }
+
+    /**
+     * Takes in a tap on Send of route, see the EFB app's Sender.sendNow,
+     * for its next set, see set: the fuel and payload load then only
+     * where the aircraft still holds before, as loadsHeld has them, null
+     * for whatever it holds, see loadsPlan: what was last put in, or held
+     * after the set-up, see loads, so that the pilot's own stay; not at
+     * all with loadsNot, why not; those of a tap before it whose set-up
+     * hasn't run yet stay. With ran, as a set-up ran in this flight, the
+     * app's own or a route plugin's, that set-up starts over, but only
+     * once it can set: see setUp and startOver. Until then what was set
+     * up stays, also its read again, and, should the aircraft taxi, be
+     * away from the route's start, have flown or the set-up be turned off
+     * before, it stays for good: see giveUp.
+     * @param {ServerRoute} route
+     * @param {{ gallons: number, lbs: number } | null} before
+     * @param {string} loadsNot
+     * @param {boolean} ran
+     */
+    anew(route, before, loadsNot, ran) {
+      const w = this.waiting;
+      const earlier = (this.tap && this.tap.renew) || (w && w.renew);
+      this.tap = {
+        id: route.id,
+        renew: earlier || { before, loadsNot },
+        anew: ran,
+      };
+    }
+
+    /**
+     * Starts the set-up over in this flight for a route sent with a tap
+     * on Send, see anew, right before it sets, see setUp: what was set
+     * up, or set again, is forgotten, as by reset, so that it sets
+     * everything again, as at the route's start; one running, or its read
+     * again, gives up, as does one looking for its departure, which may
+     * have been the flight's first. The fuel and payload load by renew.
+     * The avionics' power as watched, the arrival presets, and what the
+     * aircraft holds as its own, see ownHeld and ownBack, stay the
+     * flight's.
+     * @param {SetupRenew} renew
+     */
+    startOver(renew) {
+      this.generation++;
+      this.looking = false;
+      this.applied = null;
+      this.latest = null;
+      this.againFor = null;
+      this.againWhy = "";
+      this.loadsBefore = renew.before;
+      this.loadsNot = renew.loadsNot;
+    }
+
+    /**
+     * Whether a set-up to start over with a tap, see anew, has one before
+     * it to keep, should it not get to set, see giveUp: the app's own,
+     * which set up in this flight, see applied, or, where that never
+     * started, a route plugin's. Not while the app's own sets and has set
+     * nothing yet: the tap's then sets up as at the start.
+     */
+    keepsEarlier() {
+      return !!this.applied || !this.over;
+    }
+
+    /**
+     * Gives up the set-up of w, the route waiting, to start over with a
+     * tap on Send, see anew, as why, e.g. "taxiing", says: what was set up
+     * stays, and so does state; onNotAnew is told.
+     * @param {SetupFor} w
+     * @param {string} why
+     */
+    giveUp(w, why) {
+      if (this.waiting === w) {
+        this.waiting = null;
+      }
+      this.why = "";
+      console.log(
+        "[SkyDemonConnect] cockpit set-up for " +
+          w.route.name +
+          " not started over: " +
+          why +
+          "; what was set up stays",
+      );
+      this.onNotAnew(why);
+    }
+
+    /**
+     * Logs once that w, the route waiting, sent with a tap on Send after
+     * a set-up, waits for the avionics' power to start over, see setUp:
+     * state still tells what was set up.
+     * @param {SetupFor} w
+     */
+    waitAnew(w) {
+      const r = w.renew;
+      if (r && !r.told) {
+        r.told = true;
+        console.log(
+          "[SkyDemonConnect] cockpit set-up for " +
+            w.route.name +
+            " waits for the avionics' power to start over; what was set up stays until then",
+        );
+      }
+    }
+
+    /**
+     * w, the route waiting, sent with a tap on Send, see anew, with its
+     * departure, see withDeparture, and returns it, once it is still the
+     * route waiting and can set: else null. Looked up before the set-up
+     * starts over, see startOver, so that what was set up stays should
+     * the aircraft taxi meanwhile, see giveUp: where nothing was set up
+     * yet, it waits as at the start, see setUp. A tap meanwhile takes
+     * its place.
+     * @param {SetupFor} w
+     * @param {() => boolean} current
+     * @returns {Promise<SetupFor | null>}
+     */
+    async lookAnew(w, current) {
+      this.lookingAnew = w;
+      const found = await this.withDeparture(w);
+      if (this.lookingAnew === w) {
+        this.lookingAnew = null;
+      }
+      // Forgotten meanwhile, which forget logs, or the flight left.
+      if (this.waiting !== w || !current()) {
+        if (this.waiting && this.waiting.renew && current()) {
+          this.supersededLog(w);
+        }
+        return null;
+      }
+      const keep = !!w.renew && this.keepsEarlier();
+      const late = this.whyNot(
+        w.route,
+        keep ? "the set-up is off" : "it is off",
+      );
+      if (late && keep) {
+        this.giveUp(w, late);
+        return null;
+      }
+      if (late) {
+        console.log(
+          "[SkyDemonConnect] cockpit not set up: " +
+            late +
+            ", as it looked for the departure; it set nothing, so it tries again",
+        );
+        this.why = late;
+        this.state = "Cockpit not set up: " + late + this.armedLine(w);
+        this.done = false;
+        return null;
+      }
+      return found;
     }
 
     /**
@@ -3527,10 +3775,22 @@
      * @returns {Promise<SetupTold | null>}
      */
     set(route, departure, fixes, current, flew, why) {
+      // Sent with a tap on Send, see anew: of another route, the tap is
+      // forgotten.
+      const tap = this.tap && this.tap.id === route.id ? this.tap : null;
+      this.tap = null;
+      if (tap && !tap.anew) {
+        // None set up in this flight yet: as at the start, by the tap's
+        // fuel and payload.
+        this.loadsBefore = tap.renew.before;
+        this.loadsNot = tap.renew.loadsNot;
+      }
+      const renew = tap && tap.anew ? tap.renew : null;
       // Once a flight: what the pilot set since stays, but what the
-      // route, saved again, changed, see again. While a set-up looks for
-      // its departure, it gives way to this one: see setUp.
-      if (this.over && !this.looking) {
+      // route, saved again, changed, see again, and all with a tap. While
+      // a set-up looks for its departure, it gives way to this one: see
+      // setUp.
+      if (this.over && !this.looking && !renew) {
         if (this.setupRoute && route.id === this.setupRoute.id) {
           // The same route again, e.g. sent once more: what waits stays.
           return Promise.resolve(null);
@@ -3544,7 +3804,9 @@
         this.againFor = { w: { route, departure, fixes }, current };
         return this.tryAgain(flew);
       }
-      this.waiting = { route, departure, fixes };
+      this.waiting = renew
+        ? { route, departure, fixes, renew }
+        : { route, departure, fixes };
       this.parked = null;
       this.armed = why || "";
       if (why) {
@@ -3745,10 +4007,23 @@
      */
     async setUp(current, flew) {
       const w = this.waiting;
-      if (!w || this.over) {
+      // Once a flight, but a tap's, see anew, while it doesn't look for
+      // its departure yet.
+      if (!w || (this.over && !w.renew) || this.lookingAnew === w) {
         return null;
       }
-      const generation = this.generation;
+      // A tap's after a set-up waits only for the avionics' power: else
+      // what was set up stays.
+      const keep = !!w.renew && this.keepsEarlier();
+      if (keep) {
+        const not = flew
+          ? "the aircraft has flown"
+          : this.whyNot(w.route, "the set-up is off");
+        if (not) {
+          this.giveUp(w, not);
+          return null;
+        }
+      }
       const why = flew
         ? "the aircraft has flown"
         : this.whyNot(w.route, "it is off");
@@ -3768,9 +4043,26 @@
         return null;
       }
       if (!this.watchPower()) {
-        this.waitForPower();
+        if (keep) {
+          this.waitAnew(w);
+        } else {
+          this.waitForPower();
+        }
         return null;
       }
+      /** @type {SetupFor | null} */
+      let found = null;
+      // Taken now: a set-up that gives way meanwhile drops it, see below.
+      const renew = w.renew;
+      if (renew) {
+        // What was set up stays until it can set, see startOver.
+        found = await this.lookAnew(w, current);
+        if (!found) {
+          return null;
+        }
+        this.startOver(renew);
+      }
+      const generation = this.generation;
       this.over = true;
       this.waiting = null;
       this.setupRoute = w.route;
@@ -3779,32 +4071,48 @@
       console.log("[SkyDemonConnect] " + started);
       this.state = started + this.armedLine(w);
       this.done = false;
-      // Set meanwhile, a newer route waits instead, see set.
-      this.looking = true;
-      const found = await this.withDeparture(w);
-      // A flight left meanwhile reset it, and its next set-up may look.
-      if (generation === this.generation) {
-        this.looking = false;
-      }
-      if (!current()) {
-        this.aborted(w, generation, true);
-        return null;
-      }
-      // The lookup may have taken a while: not once the set-up was turned
-      // off, the aircraft left the start or taxies, or a route came, e.g.
-      // the same, sent again once its points were found.
-      // Set meanwhile, see set, though cleared above.
-      const again = /** @type {SetupFor | null} */ (this.waiting);
-      let late = this.whyNot(w.route, "it is off");
-      if (again) {
-        late =
-          again.route.id === w.route.id
-            ? "the route came again"
-            : "a newer route came";
-      }
-      if (late) {
-        this.stopped(w, generation, late);
-        return null;
+      if (!found) {
+        // Set meanwhile, a newer route waits instead, see set.
+        this.looking = true;
+        found = await this.withDeparture(w);
+        // A flight left meanwhile reset it, and its next set-up may look.
+        if (generation === this.generation) {
+          this.looking = false;
+        } else if (current()) {
+          // Started over meanwhile, see startOver: the set-up after sets.
+          this.supersededLog(w);
+          return null;
+        }
+        if (!current()) {
+          this.aborted(w, generation, true);
+          return null;
+        }
+        // The lookup may have taken a while: not once the set-up was
+        // turned off, the aircraft left the start or taxies, or a route
+        // came, e.g. the same, sent again once its points were found.
+        // Set meanwhile, see set, though cleared above.
+        const again = /** @type {SetupFor | null} */ (this.waiting);
+        if (again && again.renew) {
+          // Sent with a tap meanwhile: that one sets, see startOver, as
+          // the flight's first, as this one set nothing.
+          this.supersededLog(w);
+          this.over = false;
+          this.loadsBefore = again.renew.before;
+          this.loadsNot = again.renew.loadsNot;
+          delete again.renew;
+          return null;
+        }
+        let late = this.whyNot(w.route, "it is off");
+        if (again) {
+          late =
+            again.route.id === w.route.id
+              ? "the route came again"
+              : "a newer route came";
+        }
+        if (late) {
+          this.stopped(w, generation, late);
+          return null;
+        }
       }
       // What the aircraft held right before: a value read back as it was
       // is not taken, see recheck too.
@@ -3822,11 +4130,29 @@
       this.freqs = frequencyList(found.departure);
       comSteps(found, steps, skipped);
       navaidSteps(found, steps, skipped);
-      for (const s of steps) {
-        s.held = now[s.key];
+      /** @type {ReturnType<typeof loadsPlan>} */
+      let plan = null;
+      if (this.loadsNot) {
+        skipped.push("Fuel and payload not loaded: " + this.loadsNot);
+        this.noRecord = true;
+      } else {
+        plan = loadsPlan(found, this.loadsBefore, skipped);
       }
-      const plan = loadsPlan(found, null, skipped);
-      this.loads = !plan && enginesOff() ? held : null;
+      // Not loaded as the pilot changed them since the tap, see anew:
+      // the tap's still tells the pilot's, for a tap after it.
+      const before = this.loadsBefore;
+      const changed =
+        !plan && !!before && loadsChange(held, before, w.route) !== "";
+      this.loads = !plan && enginesOff() ? (changed ? before : held) : null;
+
+      // What the aircraft held right before the flight's first set-up of
+      // each, see ownHeld: of a set-up started over, the one before's.
+      for (const s of steps) {
+        if (!this.ownHeld.has(s.key)) {
+          this.ownHeld.set(s.key, now[s.key]);
+        }
+        s.held = this.ownHeld.get(s.key);
+      }
 
       // The set-up runs while its flight does: once it started, a route
       // that comes isn't set up in this flight, see set.
@@ -3837,6 +4163,11 @@
       }
       await Promise.all(sends);
       await sleep(AP_VERIFY_MS);
+      // Started over meanwhile, see startOver: the set-up after tells.
+      if (generation !== this.generation && current()) {
+        this.supersededLog(w);
+        return null;
+      }
       if (!current()) {
         this.aborted(w, generation, sends.length === 0);
         return null;
@@ -4132,7 +4463,8 @@
      * Reads each value of steps that told, see attempt, has as set once
      * more, SETUP_RECHECK_MS after its read back, and returns what to tell
      * instead where one changed, null where none did, nor once its
-     * flight, of generation, was left, as current tells: an aircraft
+     * flight was left, as current tells, or the set-up started over, see
+     * startOver, as generation tells: an aircraft
      * whose radios boot slower than the avionics' power lasts, e.g. a TDS
      * GTN, may put back its own frequency a moment after the sim's radio
      * took what was set, also another than it held before, e.g. one it
@@ -4209,8 +4541,8 @@
      * base's lines, what was told last, unless a set again told since
      * told, see latest: then what this did is only logged. Returns later,
      * what to tell instead, null for nothing, and waited, how long it
-     * waited; null once the flight was left, or where there is nothing to
-     * read. Never fails.
+     * waited; null once the flight was left or the set-up started over,
+     * see startOver, or where there is nothing to read. Never fails.
      * @param {SetupTold} told
      * @param {SetupTold} base
      * @param {SetupStep[]} steps
@@ -4260,13 +4592,16 @@
             "[SkyDemonConnect] cockpit set-up: " + line,
           );
         };
-        // Whether the flight is still the one set up, logged where not.
+        // Whether the flight is still the one set up, and the set-up not
+        // started over, logged where not.
         const still = () => {
           if (generation === this.generation && current()) {
             return true;
           }
+          // A set-up started over, see startOver, in the same flight.
           console.log(
-            "[SkyDemonConnect] cockpit set-up: not read again, the flight was left",
+            "[SkyDemonConnect] cockpit set-up: not read again" +
+              (current() ? ": set up anew" : ", the flight was left"),
           );
           return false;
         };
@@ -4304,13 +4639,20 @@
           );
         };
         // Whether got, of s, is the aircraft's own: what it held right
-        // before the set-up, see attempt, or what it put back, or held
-        // as one not taken at first, see back; else, that far after the
-        // set-up, maybe the pilot's.
+        // before the flight's first set-up, see held, or what it put back,
+        // or held as one not taken at first, in the flight, see ownBack;
+        // else, that far after the set-up, maybe the pilot's.
         /** @type {(s: SetupStep, got: number) => boolean} */
         const own = (s, got) =>
           (s.held !== undefined && sameSetupVar(s.key, got, s.held)) ||
-          (s.back !== undefined && sameSetupVar(s.key, got, s.back));
+          (this.ownBack.get(s.key) || []).some((v) =>
+            sameSetupVar(s.key, got, v),
+          );
+        /** @type {(s: SetupStep, got: number) => void} */
+        const putBack = (s, got) => {
+          s.back = got;
+          this.ownBack.set(s.key, (this.ownBack.get(s.key) || []).concat(got));
+        };
 
         await sleep(wait);
         let waited = wait;
@@ -4376,7 +4718,7 @@
             );
             continue;
           }
-          s.back = got;
+          putBack(s, got);
           again.push(s);
           console.log(
             "[SkyDemonConnect] cockpit set-up: " +
@@ -4408,7 +4750,7 @@
               (not ? "not set again, " + not : "set again"),
           );
           if (!not) {
-            s.back = got;
+            putBack(s, got);
             again.push(s);
           }
         }
@@ -4621,6 +4963,20 @@
       );
       this.state = "Cockpit not set up: " + why + this.armedLine(this.waiting);
       this.done = false;
+    }
+
+    /**
+     * Logs that the set-up for w gave way, as it started over meanwhile,
+     * see startOver, or is about to, as sent with a tap: the set-up after
+     * it sets and tells.
+     * @param {SetupFor} w
+     */
+    supersededLog(w) {
+      console.log(
+        "[SkyDemonConnect] cockpit set-up for " +
+          w.route.name +
+          " gave way: it started over",
+      );
     }
 
     /**
@@ -9462,14 +9818,16 @@
       /** @type {{ id: string, result: FacilitiesFound | null } | null} */
       this.setupHeld = null;
       // setup sets up the cockpit for setupFor, the route of the last
-      // send, if by itself at its start, also should a tap on Send make
-      // it the pilot's, see setUp. setupStatus says how it went and
+      // send, by itself at its start or with a tap on Send, which sets up
+      // anew, see setUp and setUpAnew. setupStatus says how it went and
       // when, see setupText, and setupLines all it did, of the route
       // setupShownFor while that is the newest, or, setupByPlugin, what
       // the route plugin's did, see takeSetup; setupWarn: the aircraft
       // didn't take some of it, see showSetup. setupSwitch is the page's
       // switch, which SkyDemonConnect keeps, see CockpitSwitch.
       this.setup = new CockpitSetup(() => this.facLoader);
+      // Why a tap on Send didn't set up anew, once its set-up waited.
+      this.setup.onNotAnew = (why) => this.sayNotAnew(why);
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.
@@ -9611,6 +9969,11 @@
       // started, which SkyDemonConnect logs, see routeUrl.
       this.flight = 0;
       this.flights = 0;
+      // simFlight is the sim's flight its answers told last in this
+      // flight, null for none yet: one that changes is a flight MSFS
+      // restarted, see pollOnce.
+      /** @type {number | null} */
+      this.simFlight = null;
       // page: what the page shows by the flight, see refreshPage.
       /** @type {Subject<PageState>} */
       this.page = sdk.Subject.create(
@@ -9816,8 +10179,7 @@
      * Why the cockpit set-up didn't load route's fuel and payload, as
      * loadNeeded says it, where nothing else does: why the app's own
      * didn't set up, see CockpitSetup.state, or didn't load them again,
-     * see resync; that it set up for an earlier route, or sets up only a
-     * route sent by itself at its start.
+     * see resync; that it set up for an earlier route.
      * @param {ServerRoute} route
      */
     notLoadedText(route) {
@@ -9838,9 +10200,6 @@
       }
       if (!this.avionics && s.over) {
         return not + ": it set up for an earlier route in this flight";
-      }
-      if (route.id === this.sentId && this.setupFor !== route.id) {
-        return not + ": it sets up only a route sent by itself at its start";
       }
       return not;
     }
@@ -9955,21 +10314,24 @@
 
     /**
      * Whether the app's own cockpit set-up is about to set up for route,
-     * as it was sent by itself at its start, or runs: while its send
-     * runs, while it waits to be sent again, see setupHeld, while the
-     * set-up waits for the avionics' power, not while it waits for
-     * another reason, see CockpitSetup.why, and until it has read back
-     * what it put in, see setupsRunning.
+     * as it was sent, by itself at its start or with a tap, or runs:
+     * while its send runs, while it waits to be sent again, see
+     * setupHeld, while the set-up waits for the avionics' power, also to
+     * set up anew after a set-up, see CockpitSetup.anew, not while it
+     * waits for another reason, see CockpitSetup.why, and until it has
+     * read back what it put in, see setupsRunning.
      * @param {ServerRoute} route
      */
     setupPending(route) {
       const s = this.setup;
       const p = this.pending;
+      // Sent with a tap to set up anew, see CockpitSetup.anew.
+      const tapped = !!s.waiting && !!s.waiting.renew;
       return (
         !this.avionics &&
         s.on &&
         (this.setupsRunning > 0 ||
-          (!s.over &&
+          ((!s.over || tapped) &&
             ((!!p && p.id === route.id && this.setupFor === route.id) ||
               (!!this.setupHeld && this.setupHeld.id === route.id) ||
               (!!s.waiting && s.waiting.route.id === route.id && !s.why))))
@@ -10155,6 +10517,23 @@
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
       }
+      // MSFS restarted the flight, which passes no menu, loading or
+      // briefing: it is left, as by tick, and the next poll starts a new
+      // one, as one started through the menu, which takes the notices.
+      if (simRestarted(this.simFlight, answer.simFlight)) {
+        console.log(
+          "[SkyDemonConnect] the sim restarted the flight, as its flight " +
+            answer.simFlight +
+            " after " +
+            this.simFlight +
+            ": a new flight",
+        );
+        this.leaveFlight();
+        return 0;
+      }
+      if (answer.simFlight !== null) {
+        this.simFlight = answer.simFlight;
+      }
       // Told back at once, by a poll right after this one: shown only to
       // be told again, e.g. as the flight is left, it would show twice.
       if (this.notices.takeIn(answer.notices)) {
@@ -10273,6 +10652,8 @@
       this.flight++;
       this.startedAt = Date.now();
       this.flights++;
+      // Its own simFlight, see pollOnce: the first seen is no restart.
+      this.simFlight = null;
       this.first = true;
       this.firstAsk = true;
       // Failed requests of the flight before count for nothing: the route
@@ -10889,10 +11270,11 @@
     }
 
     /**
-     * Sends the newest route, as the page's Send button does. While a
-     * send of it is queued, that one becomes the pilot's, see stillGoes,
-     * rather than a second send, which would replace the flight plan
-     * again, and what the pilot changed in it meanwhile.
+     * Sends the newest route, as the page's Send button does, and sets up
+     * the cockpit for it anew once sent, see sendNow. While a send of it
+     * is queued, that one becomes the pilot's, see stillGoes, rather than
+     * a second send, which would replace the flight plan again, and what
+     * the pilot changed in it meanwhile; it sets up anew all the same.
      */
     sendNewest() {
       if (!this.route || this.avionics) {
@@ -10907,6 +11289,8 @@
       this.lastId = this.route.id;
       if (this.pending && this.pending.id === this.route.id) {
         this.pending.auto = false;
+        this.setupFor = this.route.id;
+        this.setupWhy = TAPPED_WHY;
         console.log(
           "[SkyDemonConnect] " +
             this.route.name +
@@ -10918,8 +11302,9 @@
     }
 
     /**
-     * Sends a route; auto: by itself, at its start, why saying why for
-     * the cockpit set-up, see setUp. The page says so while it is the
+     * Sends a route; auto: by itself, at its start, else with a tap on
+     * Send, why saying why for the cockpit set-up, see setUp, which both
+     * have once sent, see sendNow. The page says so while it is the
      * newest, until the send says how it went; one that ends without,
      * e.g. as a newer route came, leaves the page as it was.
      */
@@ -10938,8 +11323,9 @@
         status: before.status,
       };
       this.pending = pending;
-      this.setupFor = auto ? route.id : null;
-      this.setupWhy = auto ? why || "sent by itself at its start" : "";
+      this.setupFor = route.id;
+      this.setupWhy =
+        why || (auto ? "sent by itself at its start" : TAPPED_WHY);
       if (this.route && this.route.id === route.id) {
         this.say(SENDING_TEXT);
         this.sent.set(false);
@@ -10977,7 +11363,8 @@
     /**
      * Sends route into flight, the flight it was sent in: see stillGoes.
      * pending is its send, by itself while pending.auto, which a tap on
-     * Send meanwhile clears: see sendNewest.
+     * Send meanwhile clears: see sendNewest. Once sent, the cockpit is
+     * set up for it, see setUp; with a tap, anew, see setUpAnew.
      */
     async sendNow(route, pending, flight) {
       const auto = pending.auto;
@@ -11050,8 +11437,12 @@
         // sent with positions for the points not found yet is sent again
         // once they are, see resend: that send sets up the cockpit, by
         // the navaids among them, or, should the next lookup not find
-        // them either, that lookup does.
-        if (this.setupFor === route.id && !this.avionics) {
+        // them either, that lookup does. A tap sets up anew, where it can.
+        if (
+          this.setupFor === route.id &&
+          !this.avionics &&
+          (pending.auto || this.setUpAnew(route))
+        ) {
           if (this.resendId === route.id) {
             this.setupHeld = { id: route.id, result: this.facs.result };
           } else {
@@ -11115,6 +11506,63 @@
         return false;
       }
       return true;
+    }
+
+    /**
+     * Has the app's own cockpit set-up start over for route, sent with a
+     * tap on Send, see CockpitSetup.anew, and returns whether to set it
+     * up: what a set-up set in this flight, the app's own or a route
+     * plugin's, for this route or another, is set anew, everything, but
+     * only where it can, on the ground at the route's start, not taxiing,
+     * the switch on, before the aircraft has flown, waiting for the
+     * avionics' power at most; else what was set up stays, also on the
+     * page, and a notification says once why it wasn't set up anew, see
+     * sayNotAnew, now or once the wait for the power ends. What was set
+     * up stays until then too. Where none was set up in this flight yet,
+     * it sets up as at the start, waiting for what it waits for. The fuel
+     * and payload load only where the aircraft still holds what the app
+     * last put in, else what it held after the set-up, see resync, as the
+     * pilot tapped, so that the pilot's own stay; not at all after a
+     * set-up that left no record of them, e.g. a route plugin's.
+     * @param {ServerRoute} route
+     */
+    setUpAnew(route) {
+      const s = this.setup;
+      const ran = s.over || this.setupDone !== "";
+      const why = this.seen.flew
+        ? "the aircraft has flown"
+        : s.whyNot(route, "the set-up is off");
+      if (why) {
+        if (ran) {
+          this.sayNotAnew(why);
+        }
+        return !ran;
+      }
+      // Set up already, by the app or a route plugin, without a record of
+      // the fuel and payload the pilot's could be told from, also by a tap
+      // after such a set-up, see CockpitSetup.noRecord, until the app put
+      // them in.
+      const put = this.loader.putIn;
+      const before = put ? put.held : s.noRecord ? null : s.loads;
+      const set = !!s.applied || this.setupDone !== "" || s.noRecord;
+      s.anew(route, before, set && !before ? NO_RECORD_WHY : "", ran);
+      this.setupHeld = null;
+      return true;
+    }
+
+    /**
+     * Tells why a tap on Send didn't set up the cockpit anew, see
+     * setUpAnew: as a notification, but only in the log while the pilot
+     * has the set-up off.
+     * @param {string} why
+     */
+    sayNotAnew(why) {
+      const text = "Cockpit not set up anew: " + why;
+      if (!this.setup.on) {
+        console.log("[SkyDemonConnect] " + text);
+        return;
+      }
+      this.notify(text, "info");
     }
 
     /**
@@ -11290,7 +11738,9 @@
      * aircraft holds what was put in, else what it held as the set-up
      * ran or once the engines were off and the parking brake set after
      * it, see CockpitSetup.loads, noteLoads and loadsPlan, so that the
-     * pilot's own stay. Once a route; not while the set-up is about to,
+     * pilot's own stay; not after a set-up without a record of them, see
+     * CockpitSetup.noRecord, until the app put them in, see Loader.putIn.
+     * Once a route; not while the set-up is about to,
      * waits or runs, see setupPending, nor while a load runs, nor before
      * the set-up has run in this flight, which loads them itself then,
      * nor once it ran for this route. Why not, the line of the fuel and payload says, see
@@ -11321,6 +11771,8 @@
       const before = put ? put.held : s.loads;
       if (!this.setupSwitch.on.get()) {
         why = "the cockpit set-up is off";
+      } else if (!put && s.noRecord) {
+        why = NO_RECORD_WHY;
       } else if (this.seen.flew || !atStart(route)) {
         why = "not at the route's start before a flight";
       } else {

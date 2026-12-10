@@ -170,6 +170,10 @@ type Config struct {
 	// by where the sim's aircraft is, with whether there is a flight: see
 	// choose and source.first. Without, the first is served.
 	Flight func() (position.Flight, bool)
+	// SimFlight is the flight the sim runs, see route.Route.SimFlight,
+	// which each answer tells, also while SkyDemon routes are off.
+	// Without, none.
+	SimFlight func() int
 	// Namers name the routes' points, each on its own, see NameRoutes:
 	// where two name a point, the first's name goes. A nil one is left
 	// out. A new route is served with the names they have kept from its
@@ -221,10 +225,10 @@ type Config struct {
 	Setup Setup
 	// Off: SkyDemon routes are off in SkyDemonConnect. Each request of
 	// the plugins, checked as any, gets RoutesOffReason, see serveOff,
-	// with whether the cockpit set-up is on, and nothing else is served:
-	// Dir and the funcs go unused, and Setup is only told. OffReason,
-	// unless "", is told in RoutesOffReason's place, e.g. that the Routes
-	// folder can't be found.
+	// with whether the cockpit set-up is on, the notices and the sim's
+	// flight, and nothing else is served: Dir and the other funcs go
+	// unused, and Setup is only told. OffReason, unless "", is told in
+	// RoutesOffReason's place, e.g. that the Routes folder can't be found.
 	Off       bool
 	OffReason string
 }
@@ -262,10 +266,11 @@ type Server struct {
 	withheld   func(path string, routes []flightplan.Route) []int
 	named      func(path string) string
 	setup      Setup
-	// Config's SimBriefOpened, EFBFlight, Imported and Notices.
+	// Config's SimBriefOpened, EFBFlight, Imported, Notices and SimFlight.
 	simbriefOpened, efbFlight func()
 	imported                  func() *route.Imported
 	notices                   func(seen int64) []route.Notice
+	simFlightOf               func() int
 	// writeTimeout is Serve's, see the constant, and readBody how long
 	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
@@ -364,6 +369,7 @@ func New(cfg *Config) *Server {
 		efbFlight:      cfg.EFBFlight,
 		imported:       cfg.Imported,
 		notices:        cfg.Notices,
+		simFlightOf:    cfg.SimFlight,
 		writeTimeout:   writeTimeout,
 		readBody:       readBodyFor,
 		cache:          cacheFor,
@@ -534,8 +540,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // The plugins say it once, after "SkyDemonConnect: ". It tells whether
 // the cockpit set-up is on, setup, as each answer does, and, for the
 // EFB, what the route plugin's set-up did, done, or does, state, the
-// SimBrief plan imported by itself, imported, nil for none, and the
-// notices, as one with a route does, see route.Route.
+// SimBrief plan imported by itself, imported, nil for none, the notices
+// and the sim's flight, see simFlight, as one with a route does, see
+// route.Route.
 func (s *Server) notFound(
 	w http.ResponseWriter,
 	reason string,
@@ -551,7 +558,18 @@ func (s *Server) notFound(
 		CockpitSetupState string          `json:"cockpitSetupState,omitempty"`
 		SimBriefImported  *route.Imported `json:"simbriefImported,omitempty"`
 		Notices           []route.Notice  `json:"notices,omitempty"`
-	}{reason, setup, done, state, imported, notices}, "send")
+		SimFlight         int             `json:"simFlight,omitempty"`
+	}{reason, setup, done, state, imported, notices, s.simFlight()}, "send")
+}
+
+// simFlight is the flight the sim runs, by Config's SimFlight, see
+// route.Route.SimFlight: 0 without.
+func (s *Server) simFlight() int {
+	if s.simFlightOf == nil {
+		return 0
+	}
+
+	return s.simFlightOf()
 }
 
 // sendJSON answers v as JSON, with status. One that can't be sent, e.g.
@@ -625,6 +643,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out.CockpitSetupState = got.setupState
 	out.SimBriefImported = s.importedNow()
 	out.Notices = notices
+	out.SimFlight = s.simFlight()
 
 	s.sendJSON(w, http.StatusOK, &out, "send")
 }

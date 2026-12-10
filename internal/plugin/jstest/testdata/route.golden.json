@@ -78,5 +78,6 @@
       "text": "SimBrief's new plan EDDK–EDLN waits for the end of the flight, then it is imported.",
       "warning": true
     }
-  ]
+  ],
+  "simFlight": 2
 }

@@ -176,7 +176,7 @@ func runRoutesOff(ctx context.Context, links routeLinks, l *log.Logger) {
 
 		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
 		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
-	}, nil, links.notices, links.problems)
+	}, nil, links)
 }
 
 // cockpitSetupOf is setup, the cockpit set-up's switch a test gives,
@@ -193,20 +193,22 @@ func cockpitSetupOf(setup routeserver.Setup, l *log.Logger) routeserver.Setup {
 // app get no routes, see routeserver.Config.Off, proven with the plugin's
 // token, until ctx is done: they would say else that SkyDemonConnect
 // doesn't run, with setup's switch of the cockpit set-up, see
-// cockpitSetupOf, and the EFB app notices' notices. The plugin is left as
-// it is. A port another program uses, or that can't be served on, and a
-// token that can't be read, or of a Community folder behind a link, are
-// noted in problems, nil for none, muted, see routeProblems.mute: only
-// logged, but the EFB app can't get the notices then, so that the tray
-// tells them, see noticeHub.next.
+// cockpitSetupOf, the EFB app links' notices, and the sim's flight by
+// links' server link, see routeserver.Config.SimFlight. The plugin is
+// left as it is. A port another program uses, or that can't be served
+// on, and a token that can't be read, or of a Community folder behind a
+// link, are noted in links' problems, nil for none, muted, see
+// routeProblems.mute: only logged, but the EFB app can't get the notices
+// then, so that the tray tells them, see noticeHub.next.
 func runRoutesOffWith(
 	ctx context.Context,
 	l *log.Logger,
 	env routeEnv,
 	setup routeserver.Setup,
-	notices *noticeHub,
-	problems *routeProblems,
+	links routeLinks,
 ) {
+	problems := links.problems
+
 	read := env.tokenRead
 	if read == nil {
 		read = &tokenRead{wait: 0, copied: ""}
@@ -229,13 +231,14 @@ func runRoutesOffWith(
 
 	l.Printf("route: SkyDemon routes off; the route plugin and the EFB app are told so")
 	serveOff(ctx, l, &env, &routeserver.Config{
-		Log: l, Token: token, Setup: cockpitSetupOf(setup, l), Notices: efbNotices(notices),
+		Log: l, Token: token, Setup: cockpitSetupOf(setup, l),
+		Notices: efbNotices(links.notices), SimFlight: links.server.simFlight,
 	}, problems)
 }
 
 // serveOff serves cfg, with Off set, see routeserver.Config.Off, on
 // env.addr until ctx is done: the cockpit set-up's switch, which the EFB
-// app shows, and the notices are told all the same.
+// app shows, the notices and the sim's flight are told all the same.
 func serveOff(
 	ctx context.Context,
 	l *log.Logger,
@@ -263,8 +266,9 @@ func serveNoFolder(
 
 	serveOff(ctx, l, env, &routeserver.Config{
 		Log: l, Token: token, OffReason: noDocumentsReason,
-		Setup:   cockpitSetupOf(links.server.setup, l),
-		Notices: efbNotices(links.notices),
+		Setup:     cockpitSetupOf(links.server.setup, l),
+		Notices:   efbNotices(links.notices),
+		SimFlight: links.server.simFlight,
 	}, links.problems)
 }
 

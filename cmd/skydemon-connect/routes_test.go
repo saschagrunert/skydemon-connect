@@ -625,9 +625,11 @@ func TestRunRoutesOff(t *testing.T) {
 	addrs := listenedOn(&env)
 
 	problems := new(routeProblems)
+	link := testLink(l)
+	link.simFlight = func() int { return 3 }
 
 	go func() {
-		runRoutesOffWith(ctx, l, env, offSetup{}, nil, problems)
+		runRoutesOffWith(ctx, l, env, offSetup{}, routeLinks{server: link, problems: problems})
 		close(done)
 	}()
 
@@ -646,10 +648,12 @@ func TestRunRoutesOff(t *testing.T) {
 
 	proof, answer := proofFrom(t, addr)
 
-	// It tells the cockpit set-up's switch all the same.
+	// It tells the cockpit set-up's switch and the sim's flight all the
+	// same.
 	if answer.Status != http.StatusNotFound ||
 		!strings.Contains(string(answer.Body), routeserver.RoutesOffReason) ||
 		!strings.Contains(string(answer.Body), `"cockpitSetup":false`) ||
+		!strings.Contains(string(answer.Body), `"simFlight":3`) ||
 		proof != routeserver.Proof(stampToken(t, communityOf(t, script)), answer) {
 		t.Errorf("%d %s, proof %q", answer.Status, answer.Body, proof)
 	}
@@ -674,7 +678,8 @@ func TestRunRoutesOffUnserved(t *testing.T) {
 	}
 	problems := new(routeProblems)
 
-	runRoutesOffWith(t.Context(), l, env, offSetup{}, nil, problems)
+	runRoutesOffWith(t.Context(), l, env, offSetup{},
+		routeLinks{server: testLink(l), problems: problems})
 
 	if !problems.blocking() || problems.lines() != nil || problems.notice() != nil {
 		t.Errorf("blocking %v, lines %q", problems.blocking(), problems.lines())

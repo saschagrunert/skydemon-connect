@@ -31,6 +31,7 @@ interface ServerRoute {
   cockpitSetupState?: string;
   simbriefImported?: ServerImported;
   notices?: ServerNotice[];
+  simFlight?: number;
 }
 
 // route.Imported: the SimBrief plan SkyDemonConnect last imported by

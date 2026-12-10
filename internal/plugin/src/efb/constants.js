@@ -38,6 +38,13 @@
   // What the page says while the newest route is being sent, from its
   // lookup, which may take a minute or more, until the avionics took it.
   const SENDING_TEXT = "Sending to the avionics…";
+  // Why the cockpit set-up sets up a route sent with a tap on Send, for
+  // the log and its state, see Sender.send.
+  const TAPPED_WHY = "sent with a tap on Send";
+  // Why a set-up, or a load again, after one without a record of the fuel
+  // and payload loads none, see Sender.setUpAnew and resync.
+  const NO_RECORD_WHY =
+    "the set-up before in this flight left no record of them, so yours stay";
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see

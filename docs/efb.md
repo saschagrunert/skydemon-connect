@@ -65,7 +65,9 @@ where the aircraft didn't take something, grey else, e.g.
 `Cockpit set 14:32Z: ALT 2700, HDG/CRS 075, QNH 1018, COM ATIS/DEL, fuel and payload`.
 **Send to avionics** is below it only while the route wasn't sent, e.g.
 one saved during the flight or away from its start, or one the route
-plugin gave up on; tapped, the line also shows **Send again**.
+plugin gave up on; tapped, the line also shows **Send again**. Either
+sends the route and [sets up the cockpit](#cockpit-set-up-at-the-routes-start)
+for it anew.
 
 <p>
 <img src="images/efb/flight-1280.png" width="480" alt="The EFB app in flight in a window 1280 px wide: on the left the status line, the fuel and payload, the card Plan and Tools; on the right what the aircraft does now, the block times and the pilot log">
@@ -211,8 +213,6 @@ Known limits of the pilot log:
 - A landing not on the last leg, e.g. on an out-and-back turned back
   short of its far point, gets no ATA, unless within 5 NM of the
   destination.
-- Where the sim says no game state, a flight restarted in the air isn't
-  noticed: its pilot log goes on.
 
 </details>
 
@@ -493,7 +493,8 @@ aircraft, the equipment stays empty, and the page says why.
 Touch loads the route, by itself or with **LOAD** over another flight
 plan there, or the EFB app sends it by itself to
 [other avionics](avionics.md#other-avionics), the one that does sets up the cockpit
-for it, once a flight:
+for it, once a flight, and anew with each tap on the EFB app's
+**Send to avionics** or **Send again**:
 
 1. **Fuel and payload:** the route's, as
    [Load fuel and payload](#fuel-and-payload) puts them into the
@@ -607,6 +608,37 @@ The status line tapped, in flight.
   changed all it would set again, `Cockpit set again: nothing set`. The
   fuel and payload load again as [Fuel and payload](#fuel-and-payload)
   says.
+- **Anew with a tap:** **Send to avionics** or **Send again** in the EFB
+  app sends the route, and once it is handed to the avionics sets up
+  the cockpit for it anew, all of it, also what the set-up set before in
+  this flight, e.g. after a GTN restarted and put back its own
+  frequencies, and reads it back, again 10 seconds later, and its
+  frequencies once more 60 seconds after the set-up, as at the start;
+  the set-up it replaces reads nothing more. To that last read, a
+  frequency the aircraft held before the first set-up, or put back
+  after it, is still its own, e.g. one a GTN puts back as it finishes
+  booting. It starts over only where it can set up: with the switch on,
+  on the ground at the route's start, not taxiing, before the aircraft
+  has flown, waiting for the avionics' power at most. Until it sets,
+  what was set up stays, also on the status line; should the aircraft
+  taxi, leave the start or fly first, the switch be turned off, or
+  SkyDemonConnect lose the route meanwhile, it stays for good, and a
+  notification says why, as for a tap while taxiing, e.g.
+  `Cockpit not set up anew: taxiing`: tap again stopped at the start. With the switch turned off on purpose, only the log
+  says so. Where nothing was set up in this flight yet, it sets up as
+  at the start, and waits as that does, the status line saying why,
+  e.g. `Cockpit not set up: taxiing`, and, tapped,
+  `For EDSB-EDDS: sent with a tap on Send`. The fuel and payload load
+  only with the engines off and the parking brake set, and only where
+  the aircraft still holds what was last put in, else what it held
+  after the set-up, as you tapped, also tapped again while it waits for
+  the power: yours since stay, e.g. "Fuel and payload not loaded: you
+  changed them since (fuel 25.0 gal, was 39.7 gal)"; after a set-up
+  that left no record of them, e.g. a route plugin's, they aren't
+  loaded, nor by a tap or a route saved again after it, until the app
+  loads them, e.g. with **Load**. Where a route plugin loads the
+  routes, the app sends
+  nothing, and the plugin's set-up stays as it is.
 - **Whatever the aircraft held:** each value is set, and the fuel and
   payload loaded, whatever the aircraft held before, also one you set
   before the set-up, e.g. while it waited for the switch, the start or
@@ -653,7 +685,13 @@ The status line tapped, in flight.
   same flight. Once a route plugin loads the routes, it is forgotten for
   good. As the flight is left, e.g. as MSFS reloads it, it is forgotten
   too: the next flight sends the newest route again at its start, which
-  sets up then. Once a flight, and never over what you set after it.
+  sets up then. A flight restarted with MSFS's **Restart flight**, which
+  passes no menu, counts as a new one, as SkyDemonConnect counts the
+  flights MSFS starts: the set-up, the pilot log and the arrival presets
+  start over, and the route is sent and set up again, waiting for the
+  avionics' power, as the aircraft is reset too. Once a flight, and
+  never by itself over what you set after it: only a tap on **Send to
+  avionics** or **Send again** sets up anew.
 - A set-up whose flight is left before it read back what it set says
   so; one that set nothing tries again in that flight.
 - Until it has set up, the status line says what it does, in grey, e.g.
@@ -662,7 +700,7 @@ The status line tapped, in flight.
   is for and why, e.g. `For EDSB-EDDS: sent by itself at its start`,
   and, while it waits for the avionics' power, the power signals. The
   line of the fuel and payload says why they weren't loaded, e.g.
-  `Not loaded by the cockpit set-up: it sets up only a route sent by itself at its start`.
+  `Not loaded by the cockpit set-up: taxiing`.
   What it does and did also goes to SkyDemonConnect's log, as it
   changes, its lines on one, between bars, e.g.
   `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: avionics bus 0 V, …`,
@@ -674,8 +712,8 @@ The status line tapped, in flight.
   that sets up the cockpit, by the VORs and NDB among them; still not
   found then, it sets up without them.
 - Only the one that loads the route sets it up: where the plugin loads
-  the routes, the EFB app doesn't, also for a route the plugin failed to
-  load and you send with **Send to avionics**.
+  the routes, the EFB app doesn't; a route the plugin failed to load for
+  good, which you send with **Send to avionics**, the app sets up.
 - Each value is set with MSFS's standard event for it, e.g.
   `AP_ALT_VAR_SET_ENGLISH`, `HEADING_BUG_SET`, `VOR1_SET`,
   `COM_RADIO_SET_HZ`, `NAV1_STBY_SET_HZ` or `ADF_STBY_SET`, and read back

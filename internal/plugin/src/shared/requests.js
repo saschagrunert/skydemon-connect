@@ -109,7 +109,7 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState, imported, notices },
+   * setupState, imported, notices, simFlight },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
@@ -119,9 +119,10 @@
    * waits for the avionics' power, "" for nothing; imported, for the EFB
    * app, the SimBrief plan SkyDemonConnect last imported by itself, see
    * importedOf, null for none; notices, for the EFB app, what
-   * SkyDemonConnect tells the pilot, see noticesOf, none for none. A route
-   * that
-   * can't be read throws, also JSON that isn't one, of two points or
+   * SkyDemonConnect tells the pilot, see noticesOf, none for none;
+   * simFlight, the flight the sim runs, see simFlightOf, null for none,
+   * also from an older SkyDemonConnect. A route that can't be read
+   * throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
    */
@@ -144,6 +145,7 @@
         setupState: textOf(route.cockpitSetupState),
         imported: importedOf(route.simbriefImported),
         notices: noticesOf(route.notices),
+        simFlight: simFlightOf(route.simFlight),
       };
     }
     let reason = "";
@@ -154,6 +156,8 @@
     let imported = null;
     /** @type {ServerNotice[]} */
     let notices = [];
+    /** @type {number | null} */
+    let simFlight = null;
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -165,6 +169,7 @@
         setupState = textOf(why.cockpitSetupState);
         imported = importedOf(why.simbriefImported);
         notices = noticesOf(why.notices);
+        simFlight = simFlightOf(why.simFlight);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
@@ -177,7 +182,35 @@
       setupState,
       imported,
       notices,
+      simFlight,
     };
+  }
+
+  /**
+   * v, an answer's simFlight, the flight the sim runs as SkyDemonConnect
+   * counts them, one more with each it starts running, also one MSFS
+   * restarted, which passes no menu: null for none, as while none runs,
+   * or one that isn't a whole number above 0.
+   * @param {unknown} v
+   * @returns {number | null}
+   */
+  function simFlightOf(v) {
+    return Number.isInteger(v) && /** @type {number} */ (v) > 0
+      ? /** @type {number} */ (v)
+      : null;
+  }
+
+  /**
+   * Whether the sim restarted the flight, by simFlight, an answer's, see
+   * simFlightOf, and seen, the last seen in this flight, null for none:
+   * a higher one, not the first seen, nor one without, nor a lower or
+   * the same one, of a new session with MSFS, which counts from 1 again,
+   * e.g. of a SkyDemonConnect started anew.
+   * @param {number | null} seen
+   * @param {number | null} simFlight
+   */
+  function simRestarted(seen, simFlight) {
+    return seen !== null && simFlight !== null && simFlight > seen;
   }
 
   /** v if a string, else "". */

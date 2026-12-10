@@ -231,7 +231,9 @@ func (r *frameRate) at(now time.Time) int {
 // position, and an ended one stops the feed, so that the EFB shows the GPS
 // as lost. The aircraft counts as stopped anew from its next position: an
 // Esc menu on a landing run isn't time stopped. A pause ends too: the sim
-// tells it again as it goes live, see simconnect.Handlers.Paused.
+// tells it again as it goes live, see simconnect.Handlers.Paused. Going
+// live counts a flight, see SimFlight, also one MSFS restarted, which
+// goes from live to not and back without a menu.
 func (f *Feed) SetLive(live bool) {
 	f.flight.setLive(live)
 
@@ -257,7 +259,7 @@ func (f *Feed) SetLive(live bool) {
 
 // SetConnected records whether a session with the sim is up, in a flight
 // or not, for Status. A session's end ends its flight, see Flight, and
-// its pause.
+// its pause, and the next counts its flights anew, see SimFlight.
 func (f *Feed) SetConnected(connected bool) {
 	f.flight.setConnected(connected)
 
@@ -347,6 +349,16 @@ func (f *Feed) SetTargets(t, named []netip.AddrPort) {
 // loading, or once the session ended. The Esc menu, which isn't live,
 // holds the flight: its last position stays, see position.Flight.Live.
 func (f *Feed) Flight() (position.Flight, bool) { return f.flight.flight() }
+
+// SimFlight counts the flights the sim started running in the session
+// with it, as its Sim event tells, see SetLive: 1 for the first, one more
+// with each after, also one MSFS restarted, which passes no menu. A new
+// session counts from 1 again, see SetConnected: one that connected again
+// during a flight, e.g. after the connection broke, is no new flight to
+// the plugins, which take only a higher number for one. 0 while none
+// runs: in a menu, loading, or without a session. A pause, also the Esc
+// menu, doesn't count: the Sim event doesn't come with it.
+func (f *Feed) SimFlight() int { return f.flight.simFlight() }
 
 // state is what the feed does at one moment.
 type state struct {

@@ -21,10 +21,11 @@ brings:
   [which aircraft get the route](#which-aircraft-get-the-route). At the
   route's start it also
   [sets up the cockpit](docs/efb.md#cockpit-set-up-at-the-routes-start):
-  once a flight: the fuel and payload, the radios, the heading bug and
-  course, the altimeter and the autopilot's altitude, with one switch in
-  the EFB app; in flight, 30 NM before the destination, it also puts its
-  frequencies on the COM radios' standby, see
+  once a flight, anew with a tap on Send in the EFB app: the fuel and
+  payload, the radios, the heading bug and course, the altimeter and the
+  autopilot's altitude, with one switch in the EFB app; in flight,
+  30 NM before the destination, it also puts its frequencies on the COM
+  radios' standby, see
   [arrival presets](docs/efb.md#arrival-presets).
 - [**A pilot log in the EFB:**](docs/efb.md#the-efb-app) the route
   with live times and block times in flight, what was sent and set up,
