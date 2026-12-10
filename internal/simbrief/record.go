@@ -15,6 +15,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 const (
@@ -210,15 +211,24 @@ func RouteName(recordPath, path string) string {
 	return ""
 }
 
+// alternateEndsM is how far a route's start and end may be from the
+// recorded alternate's to be it: they are aerodromes, the destination
+// and the alternate, which SkyDemon places by its own reference points,
+// not SimBrief's, see position.AerodromeMatchM, also when it saves the
+// file.
+const alternateEndsM = position.AerodromeMatchM
+
 // Withheld are the numbers of routes, those of the file at path, that are
 // its plan's alternate, as the record at recordPath has it, see Save: a
-// route after the first whose points are still the alternate's, by their
-// positions as SkyDemon saves them, whatever else of the file changed,
-// e.g. saved in SkyDemon with its aircraft picked; none whose points
-// changed, of another file, or without a record, also one that can't be
-// read: not logged here, at each read of a routes file, but by the next
-// Save, which writes it anew. The route server never hands it out by
-// itself.
+// route after the first that still starts and ends where the alternate's
+// did as written, within alternateEndsM, whatever else of the file
+// changed, e.g. saved in SkyDemon with its aircraft picked or the route
+// itself changed, the alternate's points moved to SkyDemon's positions
+// of them, or one added, moved or removed between its ends. None whose
+// start or end moved further, of another file, or without a record, also
+// one that can't be read: not logged here, at each read of a routes file,
+// but by the next Save, which writes it anew. The route server never
+// hands it out by itself.
 func Withheld(recordPath, path string, routes []flightplan.Route) []int {
 	var out []int
 
@@ -229,7 +239,7 @@ func Withheld(recordPath, path string, routes []flightplan.Route) []int {
 
 		for i := range routes {
 			r := &routes[i]
-			if r.Number > 1 && slices.Equal(positions(r.Points), file.Alternate) &&
+			if r.Number > 1 && sameEnds(r.Points, file.Alternate) &&
 				!slices.Contains(out, r.Number) {
 				out = append(out, r.Number)
 			}
@@ -237,6 +247,26 @@ func Withheld(recordPath, path string, routes []flightplan.Route) []int {
 	}
 
 	return out
+}
+
+// sameEnds reports whether points start and end within alternateEndsM
+// of the first and the last of the positions recorded, see
+// alternatePositions, whatever lies between: false for fewer than two of
+// either, or a position that can't be read.
+func sameEnds(points []flightplan.Point, recorded []string) bool {
+	if len(points) < 2 || len(recorded) < 2 {
+		return false
+	}
+
+	return near(points[0], recorded[0]) && near(points[len(points)-1], recorded[len(recorded)-1])
+}
+
+// near reports whether pt is within alternateEndsM of the position
+// recorded, see flightplan.ParsePosition.
+func near(pt flightplan.Point, recorded string) bool {
+	lat, lon, err := flightplan.ParsePosition(recorded)
+
+	return err == nil && position.DistanceM(pt.Lat, pt.Lon, lat, lon) <= alternateEndsM
 }
 
 // NewestRoute is when the route the pilot saved last in SkyDemon's routes
@@ -300,17 +330,6 @@ func (r record) own(path string) bool {
 	return slices.ContainsFunc(r.Files, func(e recorded) bool {
 		return samePath(e.Path, path) && e.SHA256 == now
 	})
-}
-
-// positions are points' positions, as SkyDemon saves them, see
-// flightplan.Position: a route's, as the record keeps the alternate's.
-func positions(points []flightplan.Point) []string {
-	out := make([]string, 0, len(points))
-	for _, pt := range points {
-		out = append(out, flightplan.Position(pt.Lat, pt.Lon))
-	}
-
-	return out
 }
 
 // write writes r to path, whole or not at all, making its folder: of

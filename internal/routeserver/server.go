@@ -195,7 +195,7 @@ type Config struct {
 	// Withheld are the numbers of the routes of the file at path, of
 	// those read, see flightplan.Route.Number, that are never chosen by
 	// the aircraft's position, see choose: SimBrief's alternate, as the
-	// import wrote it, its points unchanged since. Nil for none.
+	// import wrote it, its start and end where they were. Nil for none.
 	Withheld func(path string, routes []flightplan.Route) []int
 	// Named is the name of the routes of the file at path, "" for its
 	// file's name, without its extension: SimBrief's import's, of its

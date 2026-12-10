@@ -87,8 +87,8 @@ func simbriefUser(dir string) (simbrief.User, string, error) {
 
 // simbriefWithheld is the route server's Config.Withheld of the import's
 // record in dir, nil without dir: the alternates of the routes the import
-// wrote, their points unchanged since, which the route server never
-// hands out by itself.
+// wrote, their start and end where they were, which the route server
+// never hands out by itself.
 func simbriefWithheld(dir string) func(path string, routes []flightplan.Route) []int {
 	if dir == "" {
 		return nil

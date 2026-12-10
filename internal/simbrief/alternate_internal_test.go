@@ -362,11 +362,13 @@ func parsed(t *testing.T, data []byte) []flightplan.Route {
 }
 
 // The record has the points of the alternate of a file written, which
-// Withheld tells of a route of the file after the first with those
-// points, whatever else changed: saved in SkyDemon with other attributes,
-// an aircraft picked, another weight and balance, the plan's route
-// changed. Not of an alternate whose point moved, of another file, of a
-// plan without an alternate, or without a record.
+// Withheld tells of a route of the file after the first that starts and
+// ends within a nautical mile of the alternate's, whatever else changed:
+// saved in SkyDemon with other attributes, an aircraft picked, another
+// weight and balance, the plan's route changed, the alternate's points
+// between moved to SkyDemon's positions of them, one added or removed.
+// Not of an alternate whose start or end moved further, of another file,
+// of a plan without an alternate, or without a record.
 func TestWithheld(t *testing.T) {
 	t.Parallel()
 
@@ -397,11 +399,36 @@ func TestWithheld(t *testing.T) {
 			`    <WeightBalance><LoadingPoint Name="Pilot" Weight="90.00" /></WeightBalance>`)
 	resaved = strings.Replace(resaved, `Level="FL330"`, `Level="FL310"`, 1)
 
-	// One of the alternate's points moved, the last but one.
 	alt := p.Alternate.Points
-	hotel := flightplan.Position(alt[2].Lat, alt[2].Lon)
-	moved := strings.Replace(data, `To="`+hotel+`"`,
-		`To="`+flightplan.Position(alt[2].Lat+0.01, alt[2].Lon)+`"`, 1)
+	posOf := func(pt Point, dLat float64) string { return flightplan.Position(pt.Lat+dLat, pt.Lon) }
+	moveTo := func(text string, pt Point, dLat float64) string {
+		return strings.Replace(text, `To="`+posOf(pt, 0)+`"`, `To="`+posOf(pt, dLat)+`"`, 1)
+	}
+
+	const (
+		// snapped is how far SkyDemon moved a VOR saving the file: 0.05"
+		// of latitude.
+		snapped = 0.05 / 3600
+		// nearDeg and farDeg are 0.6 NM and 1.2 NM of latitude.
+		nearDeg, farDeg = 0.01, 0.02
+	)
+
+	// As SkyDemon saved it once the pilot picked the first route's
+	// cruise profile: the alternate's middle point moved to its position.
+	snappedMiddle := moveTo(strings.Replace(data, ` Rules="Mixed">`,
+		` CruiseProfile="Economy" Rules="Mixed">`, 1), alt[1], snapped)
+
+	// A point added between the alternate's ends.
+	middle := `<RhumbLineRoute To="` + posOf(alt[1], 0) + `"`
+	added := strings.Replace(data, middle, `<RhumbLineRoute To="`+posOf(alt[1], farDeg)+
+		`" ToType="Unknown" Level="MSL" LevelChange="B" />`+"\n    "+middle, 1)
+
+	// The point between the alternate's ends removed.
+	removed := strings.Replace(data,
+		middle+` ToType="Unknown" Level="MSL" LevelChange="B" />`+"\n    ", "", 1)
+
+	// The alternate's start, the destination, as its route has it.
+	start := ` Start="` + posOf(alt[0], 0) + `"`
 
 	for _, tc := range []struct {
 		name, record, path, data string
@@ -410,18 +437,38 @@ func TestWithheld(t *testing.T) {
 		{"as written", recordPath, path, data, []int{2}},
 		{"its name in capitals", recordPath, strings.ToUpper(path), data, []int{2}},
 		{"saved in SkyDemon", recordPath, path, resaved, []int{2}},
-		{"a point moved", recordPath, path, moved, nil},
+		{
+			"a point snapped, the first route's profile changed", recordPath, path,
+			snappedMiddle,
+			[]int{2},
+		},
+		{"a point added between", recordPath, path, added, []int{2}},
+		{"a point between moved far", recordPath, path, moveTo(data, alt[1], 1), []int{2}},
+		{"a point removed between", recordPath, path, removed, []int{2}},
+		{"its end moved within 1 NM", recordPath, path, moveTo(data, alt[2], nearDeg), []int{2}},
+		{"its end moved beyond 1 NM", recordPath, path, moveTo(data, alt[2], farDeg), nil},
+		{
+			"its start moved beyond 1 NM", recordPath, path,
+			strings.Replace(data, start, ` Start="`+posOf(alt[0], -farDeg)+`"`, 1), nil,
+		},
 		{"another file", recordPath, path + ".old", data, nil},
 		{"no record", filepath.Join(dir, "none.json"), path, data, nil},
 		{"none", "", path, data, nil},
 	} {
-		got := Withheld(tc.record, tc.path, parsed(t, []byte(tc.data)))
-		if !slices.Equal(got, tc.want) {
+		routes := parsed(t, []byte(tc.data))
+
+		got := Withheld(tc.record, tc.path, routes)
+		if len(routes) != 2 || !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
 
-	if !strings.Contains(resaved, "CruiseProfile") || moved == data {
+	if !strings.Contains(resaved, "CruiseProfile") || !strings.Contains(data, start) ||
+		strings.Count(snappedMiddle, "CruiseProfile") != 1 ||
+		posOf(alt[1], snapped) == posOf(alt[1], 0) ||
+		!strings.Contains(snappedMiddle, posOf(alt[1], snapped)) ||
+		len(parsed(t, []byte(added))[1].Points) != len(alt)+1 ||
+		len(parsed(t, []byte(removed))[1].Points) != len(alt)-1 {
 		t.Fatal("not changed")
 	}
 
@@ -443,6 +490,63 @@ func TestWithheld(t *testing.T) {
 
 	if got := Withheld(recordPath, path, parsed(t, []byte(data))); got != nil {
 		t.Errorf("without: %v", got)
+	}
+}
+
+// sameEnds takes a route of two points at least, recorded as positions of
+// two at least that can be read, as the alternate within a nautical mile
+// of both ends, whatever lies between.
+func TestSameEnds(t *testing.T) {
+	t.Parallel()
+
+	const nmDeg = 1.0 / 60 // a nautical mile of latitude, in degrees
+
+	pt := func(lat float64) flightplan.Point { return flightplan.Point{Lat: lat, Lon: 9} }
+	pos := func(lat float64) string { return flightplan.Position(lat, 9) }
+
+	for _, tc := range []struct {
+		name     string
+		points   []flightplan.Point
+		recorded []string
+		want     bool
+	}{
+		{"the same", []flightplan.Point{pt(45), pt(46)}, []string{pos(45), pos(46)}, true},
+		{
+			"others between",
+			[]flightplan.Point{pt(45), pt(40), pt(41), pt(46)},
+			[]string{pos(45), pos(45.5), pos(46)},
+			true,
+		},
+		{
+			"ends just within",
+			[]flightplan.Point{pt(45 + 0.99*nmDeg), pt(46 - 0.99*nmDeg)},
+			[]string{pos(45), pos(46)},
+			true,
+		},
+		{
+			"start beyond",
+			[]flightplan.Point{pt(45 + 1.01*nmDeg), pt(46)},
+			[]string{pos(45), pos(46)},
+			false,
+		},
+		{
+			"end beyond",
+			[]flightplan.Point{pt(45), pt(46 + 1.01*nmDeg)},
+			[]string{pos(45), pos(46)},
+			false,
+		},
+		{"reversed", []flightplan.Point{pt(46), pt(45)}, []string{pos(45), pos(46)}, false},
+		{"one point", []flightplan.Point{pt(45)}, []string{pos(45), pos(45)}, false},
+		{"one recorded", []flightplan.Point{pt(45), pt(45)}, []string{pos(45)}, false},
+		{"none recorded", []flightplan.Point{pt(45), pt(46)}, nil, false},
+		{"unreadable", []flightplan.Point{pt(45), pt(46)}, []string{"N45", pos(46)}, false},
+		// Not read as 0°, 0°.
+		{"unreadable start", []flightplan.Point{{}, pt(46)}, []string{"N45", pos(46)}, false},
+		{"unreadable end", []flightplan.Point{pt(45), {}}, []string{pos(45), "E009"}, false},
+	} {
+		if got := sameEnds(tc.points, tc.recorded); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

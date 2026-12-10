@@ -57,9 +57,11 @@ const stopFor = 20 * time.Second
 //  4. Else the first route whose start is there: one before current,
 //     for a flight started at its start, or the aircraft moved there.
 //
-// A route withheld, SimBrief's alternate as imported, is never chosen: so
-// the avionics never load it by themselves, nor does anything done at a
-// route's start happen at the destination.
+// A route withheld, SimBrief's alternate as imported, see Config.Withheld,
+// also once SkyDemon saved the file, is never chosen, not by rule 2 after
+// landing at the destination either: so the avionics never load it by
+// themselves, nor does anything done at a route's start happen at the
+// destination.
 func choose(
 	routes []*loaded, current int, since time.Time, f position.Flight, ok bool,
 ) (int, bool) {
