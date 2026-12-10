@@ -155,7 +155,6 @@
   // An altimeter read back this close to the sim's sea-level pressure, in
   // hPa, took QNH: see qnhSteps.
   const QNH_TOLERANCE_HPA = 0.5;
-  const INHG_PER_HPA = 0.02953;
   // The MFD shows the cockpit set-up's summary in a line of 75 characters
   // at most, after "SkyDemonConnect: ".
   const SETUP_SUMMARY_MAX = 58;
@@ -170,6 +169,7 @@
   // station, taken as not set after it.
   const SET_MS = 10000;
   const LITRES_PER_GALLON = 3.785411784;
+  const LITRES_PER_IMPERIAL_GALLON = 4.54609;
   const POUNDS_PER_KG = 2.20462262;
   // Fuel by mass, without the aircraft's fuel weight: Jet A's.
   const DEFAULT_LBS_PER_GALLON = 6.7;

@@ -93,7 +93,7 @@ func TestRouteLevels(t *testing.T) {
 	// The aircraft only referred to: its fuel's unit is a guess.
 	if len(r.Points) != 9 || r.Points[1].LevelFt != 1500 || r.Points[1].LevelAtEnd ||
 		r.Points[2].LevelFt != 2000 || !r.Points[2].LevelAtEnd || r.Points[3].LevelFt != 1300 ||
-		r.FuelUnit != "L" || !r.FuelUnitAssumed {
+		r.FuelUnit != "L" || r.FuelShown != "L" || !r.FuelUnitAssumed {
 		t.Errorf("route %+v", r)
 	}
 }
@@ -182,7 +182,7 @@ func TestRouteLoads(t *testing.T) {
 
 	da40 := route.Aircraft{Name: "Diamond DA40D", Registration: "D-EXXX"}
 	if r.Aircraft != da40 || r.Performance == nil || r.Performance.Cruise != "55 %" ||
-		r.FuelUnit != "L" || r.FuelUnitAssumed ||
+		r.FuelUnit != "L" || r.FuelShown != "USG" || r.FuelUnitAssumed ||
 		len(r.Loads) != 7 ||
 		r.Loads[0] != (route.Load{Name: "Main Fuel Tank", Fuel: true, Amount: 74}) ||
 		r.Loads[5] != (route.Load{Name: "Baggage", Fuel: false, Amount: 12.5}) {

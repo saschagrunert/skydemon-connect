@@ -22,6 +22,7 @@ interface ServerRoute {
   aircraft: ServerAircraft;
   loads: ServerLoad[] | null;
   fuelUnit: string;
+  fuelShown: string;
   fuelUnitAssumed: boolean;
   performance: ServerPerformance | null;
   profile: ServerProfile | null;

@@ -742,7 +742,7 @@
       const d = sender.details.get();
       const live = sender.live.get();
       this.showDetails(d, live);
-      const text = liveText(live, d ? d.route.fuelUnit : "L");
+      const text = liveText(live, d ? shownUnit(d.route) : "L");
       if (text !== this.liveShown) {
         this.liveShown = text;
         const el = this.refs.live.instance;

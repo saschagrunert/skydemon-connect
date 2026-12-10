@@ -256,8 +256,12 @@ type Route struct {
 	VFR         bool     `json:"vfr"`
 	Aircraft    Aircraft `json:"aircraft"`
 	Loads       []Load   `json:"loads"`
-	// FuelUnit is "L" or "kg".
+	// FuelUnit is "L" or "kg", the unit of the fuel's amounts.
 	FuelUnit string `json:"fuelUnit"`
+	// FuelShown is the unit SkyDemon shows the aircraft's fuel in, which
+	// the plugins show it in too: "L", "USG" or "IG" of FuelUnit "L",
+	// "kg" or "lb" of "kg", see flightplan.Route.FuelShown.
+	FuelShown string `json:"fuelShown"`
 	// FuelUnitAssumed is whether FuelUnit is "L" only for want of the
 	// aircraft, which the route only refers to, and which isn't in
 	// SkyDemon's Aircraft folder either.

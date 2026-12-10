@@ -99,6 +99,12 @@ type Route struct {
 	// FuelUnitKnown is whether the route's aircraft says how its fuel is
 	// measured: without, fuel is taken as litres.
 	FuelUnitKnown bool
+	// FuelShown is the unit SkyDemon shows the aircraft's fuel in, of its
+	// FuelMeasurementVolumeType or FuelMeasurementMassType: "L", "USG"
+	// or "IG" by volume, "kg" or "lb" by mass; "L" or "kg" for a unit
+	// not known, and "L" without FuelUnitKnown. Loads and fuel burns stay in
+	// litres or kg, as SkyDemon saves them whichever it shows.
+	FuelShown string
 	// Performance is nil without the route's aircraft.
 	Performance *Performance
 	// Profile is the aircraft's masses and fuel capacity, nil without the
@@ -175,6 +181,11 @@ type aircraftDoc struct {
 	Registration        string `xml:"Registration,attr"`
 	Type                string `xml:"Type,attr"`
 	FuelMeasurementType string `xml:"FuelMeasurementType,attr"`
+	// FuelMeasurementVolumeType and FuelMeasurementMassType are the units
+	// SkyDemon shows its fuel in, by volume or by mass, e.g. USGallons
+	// and Kilograms: see fuelShown.
+	FuelMeasurementVolumeType string `xml:"FuelMeasurementVolumeType,attr"`
+	FuelMeasurementMassType   string `xml:"FuelMeasurementMassType,attr"`
 	// FuelType is its fuel, e.g. Avgas, JetA or MoDiesel.
 	FuelType            string `xml:"FuelType,attr"`
 	Equipment1          string `xml:"Equipment1,attr"`
@@ -425,6 +436,7 @@ func routeOf(d *doc, rdoc *routeDoc) (Route, error) {
 		Loads:            loads(d, rdoc),
 		FuelMass:         fuelMass(d),
 		FuelUnitKnown:    fuelUnitKnown(d),
+		FuelShown:        fuelShown(d),
 		Performance:      performance(d, rdoc),
 		Profile:          profile(d),
 		AircraftReferred: false,

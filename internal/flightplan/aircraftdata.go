@@ -246,6 +246,43 @@ func fuelUnitKnown(d *doc) bool {
 	return strings.EqualFold(t, "Mass") || strings.EqualFold(t, "Volume")
 }
 
+// The units SkyDemon shows fuel in, of Route.FuelShown.
+const (
+	fuelShownLitres          = "L"
+	fuelShownUSGallons       = "USG"
+	fuelShownImperialGallons = "IG"
+	fuelShownKg              = "kg"
+	fuelShownLb              = "lb"
+)
+
+// fuelShown is the unit SkyDemon shows the aircraft's fuel in, see
+// Route.FuelShown: by its FuelMeasurementMassType where it measures its
+// fuel by mass, else by its FuelMeasurementVolumeType; litres where it
+// doesn't say how it measures its fuel, as the fuel is then taken as
+// litres, see fuelUnitKnown.
+func fuelShown(d *doc) string {
+	if !fuelUnitKnown(d) {
+		return fuelShownLitres
+	}
+
+	if fuelMass(d) {
+		if strings.EqualFold(d.Aircraft.FuelMeasurementMassType, "Pounds") {
+			return fuelShownLb
+		}
+
+		return fuelShownKg
+	}
+
+	switch t := d.Aircraft.FuelMeasurementVolumeType; {
+	case strings.EqualFold(t, "USGallons"):
+		return fuelShownUSGallons
+	case strings.EqualFold(t, "ImperialGallons"):
+		return fuelShownImperialGallons
+	default:
+		return fuelShownLitres
+	}
+}
+
 // loads is rdoc's weight and balance. A tank is a loading point the
 // aircraft has for fuel, or, without the aircraft's, one named so: see
 // fuelName.

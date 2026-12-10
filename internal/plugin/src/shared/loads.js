@@ -409,25 +409,71 @@
     return amount / LITRES_PER_GALLON;
   }
 
-  /** Gallons as an amount in unit: the reverse of gallonsOf. */
+  /**
+   * Gallons as an amount in unit, a route's fuel unit or the unit it shows
+   * fuel in, see shownUnit, the kg and lb by lbsPerGallon, as gallonsOf:
+   * the reverse of gallonsOf.
+   */
   function fuelIn(gallons, unit, lbsPerGallon) {
-    if (unit === "kg") {
-      return (
-        (gallons * (lbsPerGallon > 0 ? lbsPerGallon : DEFAULT_LBS_PER_GALLON)) /
-        POUNDS_PER_KG
-      );
+    const perGallon = lbsPerGallon > 0 ? lbsPerGallon : DEFAULT_LBS_PER_GALLON;
+    switch (unit) {
+      case "kg":
+        return (gallons * perGallon) / POUNDS_PER_KG;
+      case "lb":
+        return gallons * perGallon;
+      case "USG":
+        return gallons;
+      case "IG":
+        return (gallons * LITRES_PER_GALLON) / LITRES_PER_IMPERIAL_GALLON;
+      default:
+        return gallons * LITRES_PER_GALLON;
     }
-    return gallons * LITRES_PER_GALLON;
   }
 
-  /** A route's fuel unit as the page shows it: kg, else L. */
-  function fuelUnitText(unit) {
-    return unit === "kg" ? "kg" : "L";
+  // What one of a route's fuel unit, of its amounts, is in each unit fuel
+  // may be shown in, by the route's fuelShown: by volume or by mass, as
+  // the unit, never across.
+  const SHOWN_PER_UNIT = {
+    L: { L: 1, USG: 1 / LITRES_PER_GALLON, IG: 1 / LITRES_PER_IMPERIAL_GALLON },
+    kg: { kg: 1, lb: POUNDS_PER_KG },
+  };
+
+  /**
+   * The unit a route shows its fuel in, SkyDemon's of its aircraft: "L",
+   * "USG" or "IG" of fuel in litres, "kg" or "lb" of fuel in kg; its fuel
+   * unit for any other, e.g. from an older SkyDemonConnect, which sends
+   * none.
+   * @param {ServerRoute} route
+   */
+  function shownUnit(route) {
+    const unit = route.fuelUnit === "kg" ? "kg" : "L";
+    const shown = String(route.fuelShown || "");
+    return Object.prototype.hasOwnProperty.call(SHOWN_PER_UNIT[unit], shown)
+      ? shown
+      : unit;
   }
 
   /**
-   * An amount of fuel, as text, in unit, a route's, with the notes given
-   * in parentheses after it: 120.5 L (31.8 gal).
+   * A fuel unit, a route's or one it shows fuel in, as the page shows it:
+   * gal for US gallons, imp gal for imperial ones, kg, lb, else L.
+   */
+  function fuelUnitText(unit) {
+    switch (unit) {
+      case "kg":
+      case "lb":
+        return unit;
+      case "USG":
+        return "gal";
+      case "IG":
+        return "imp gal";
+      default:
+        return "L";
+    }
+  }
+
+  /**
+   * An amount of fuel, as text, in unit, see fuelUnitText, with the notes
+   * given in parentheses after it: 120.5 L (31.8 gal).
    */
   function withFuelUnit(text, unit, notes) {
     return (
@@ -439,14 +485,27 @@
   }
 
   /**
-   * Gallons as text in unit, to a tenth, e.g. 120.5 L, with the gallons
-   * after it with withGallons: 120.5 L (31.8 gal).
+   * Gallons as the note after fuel shown in unit: none where it is shown
+   * in gallons, US gal after imperial ones, else gal, as the sim has
+   * them: 31.8 gal. per is "/h" of a burn, else "".
+   */
+  function gallonsNote(gallons, unit, per) {
+    if (unit === "USG") {
+      return [];
+    }
+    return [gallons.toFixed(1) + (unit === "IG" ? " US gal" : " gal") + per];
+  }
+
+  /**
+   * Gallons as text in unit, see fuelIn, to a tenth, e.g. 120.5 L, with
+   * the gallons after it with withGallons, see gallonsNote: 120.5 L (31.8
+   * gal).
    */
   function fuelText(gallons, unit, lbsPerGallon, withGallons) {
     return withFuelUnit(
       fuelIn(gallons, unit, lbsPerGallon).toFixed(1),
       unit,
-      withGallons ? [gallons.toFixed(1) + " gal"] : [],
+      withGallons ? gallonsNote(gallons, unit, "") : [],
     );
   }
 
@@ -464,10 +523,11 @@
   /**
    * How SkyDemon's fuel and payload go into the aircraft:
    * - fuel: { gallons, capacity, tanks: [{ simvar, gallons }], byName,
-   *   unmatched, unnamed, assumed, unit, lbsPerGallon }, null without
-   *   fuel planned or tanks, byName, unmatched and unnamed as fuelByName
-   *   has them, assumed as assumedLitres, unit the route's and
-   *   lbsPerGallon the aircraft's;
+   *   unmatched, unnamed, assumed, unit, shown, lbsPerGallon }, null
+   *   without fuel planned or tanks, byName, unmatched and unnamed as
+   *   fuelByName has them, assumed as assumedLitres, unit the route's,
+   *   shown the unit it shows fuel in, see shownUnit, and lbsPerGallon
+   *   the aircraft's;
    * - noTanks: whether fuel is planned but the aircraft has no tanks;
    * - stations: [{ index, name, kg, from: [load names] }];
    * - unplaced: payloads with no station of their kind;
@@ -674,6 +734,7 @@
         unnamed: !!named.unnamed,
         assumed: assumedLitres(route),
         unit: route.fuelUnit,
+        shown: shownUnit(route),
         lbsPerGallon,
       },
       noTanks: false,
@@ -889,9 +950,9 @@
         held += SimVar.GetSimVarValue(t.simvar, "gallons");
         set += t.gallons;
       }
-      // In the route's unit, as planned.
+      // In the unit the route shows fuel in, as planned.
       const fuel = (gallons) =>
-        fuelText(gallons, plan.fuel.unit, plan.fuel.lbsPerGallon, true);
+        fuelText(gallons, plan.fuel.shown, plan.fuel.lbsPerGallon, true);
       if (Math.abs(held - set) > FUEL_TOLERANCE_GAL) {
         ok = false;
         out.push(

@@ -86,9 +86,10 @@ func TestParseAircraft(t *testing.T) {
 	}
 
 	if r.Aircraft != held.Aircraft || r.Equipment != held.Equipment ||
-		r.FuelMass != held.FuelMass || r.FuelUnitKnown != held.FuelUnitKnown {
-		t.Errorf("got %+v %+v, want %+v %+v",
-			r.Aircraft, r.Equipment, held.Aircraft, held.Equipment)
+		r.FuelMass != held.FuelMass || r.FuelUnitKnown != held.FuelUnitKnown ||
+		r.FuelShown != held.FuelShown {
+		t.Errorf("got %+v %+v %q, want %+v %+v %q",
+			r.Aircraft, r.Equipment, r.FuelShown, held.Aircraft, held.Equipment, held.FuelShown)
 	}
 
 	if r.Performance == nil || !reflect.DeepEqual(*r.Performance, *held.Performance) {
@@ -488,9 +489,9 @@ func TestParseLoads(t *testing.T) {
 	}
 
 	if r.Aircraft != wantAircraft || r.CruiseProfile != "55 %" || r.FuelMass || !r.FuelUnitKnown ||
-		!slices.Equal(r.Loads, want) {
-		t.Errorf("aircraft %+v, profile %q, fuel mass %v, known %v, loads %+v",
-			r.Aircraft, r.CruiseProfile, r.FuelMass, r.FuelUnitKnown, r.Loads)
+		r.FuelShown != "USG" || !slices.Equal(r.Loads, want) {
+		t.Errorf("aircraft %+v, profile %q, fuel mass %v, known %v, shown %q, loads %+v",
+			r.Aircraft, r.CruiseProfile, r.FuelMass, r.FuelUnitKnown, r.FuelShown, r.Loads)
 	}
 
 	// Referred to by name only: its tanks are known by their names.
@@ -817,6 +818,97 @@ func TestParseLoadsWithoutAircraft(t *testing.T) {
 				!slices.Equal(r.Loads, tc.want) || len(r.Points) != 2 {
 				t.Errorf("fuel mass %v, known %v, loads %+v, points %d",
 					r.FuelMass, r.FuelUnitKnown, r.Loads, len(r.Points))
+			}
+		})
+	}
+}
+
+// The fuel is shown in the unit the aircraft names for how it measures
+// its fuel, litres or kg for one not known, or without the aircraft; the
+// amounts stay as saved, in litres or kg.
+func TestParseFuelShown(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, attrs, want string
+	}{
+		{name: "no aircraft", want: "L"},
+		{
+			name:  "US gallons",
+			attrs: `FuelMeasurementType="Volume" FuelMeasurementVolumeType="USGallons"`,
+			want:  "USG",
+		},
+		{
+			name:  "imperial gallons",
+			attrs: `FuelMeasurementType="Volume" FuelMeasurementVolumeType="ImperialGallons"`,
+			want:  "IG",
+		},
+		{
+			name:  "litres",
+			attrs: `FuelMeasurementType="Volume" FuelMeasurementVolumeType="Litres"`,
+			want:  "L",
+		},
+		{
+			name:  "volume of no known unit",
+			attrs: `FuelMeasurementType="Volume" FuelMeasurementVolumeType="Barrels"`,
+			want:  "L",
+		},
+		{
+			name: "volume, the mass's unit pounds",
+			attrs: `FuelMeasurementType="Volume" FuelMeasurementVolumeType="usgallons" ` +
+				`FuelMeasurementMassType="Pounds"`,
+			want: "USG",
+		},
+		// Without saying how it measures its fuel, the fuel is taken as
+		// litres: shown so, whatever its units.
+		{
+			name:  "no measurement type",
+			attrs: `FuelMeasurementVolumeType="USGallons" FuelMeasurementMassType="Pounds"`,
+			want:  "L",
+		},
+		{
+			name:  "measurement type not known",
+			attrs: `FuelMeasurementType="Weight" FuelMeasurementVolumeType="USGallons"`,
+			want:  "L",
+		},
+		{
+			name:  "kg",
+			attrs: `FuelMeasurementType="Mass" FuelMeasurementMassType="Kilograms"`,
+			want:  "kg",
+		},
+		{
+			name: "pounds",
+			attrs: `FuelMeasurementType="Mass" FuelMeasurementMassType="Pounds" ` +
+				`FuelMeasurementVolumeType="USGallons"`,
+			want: "lb",
+		},
+		{
+			name:  "mass of no known unit",
+			attrs: `FuelMeasurementType="Mass" FuelMeasurementMassType="Stones"`,
+			want:  "kg",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			aircraft := ""
+			if tc.attrs != "" {
+				aircraft = `<Aircraft Name="X" ` + tc.attrs + `><LoadingPoints>` +
+					`<FuelLoadingPoint Name="Fuel" /></LoadingPoints></Aircraft>`
+			}
+
+			r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` + aircraft +
+				`<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome">` +
+				`<RhumbLineRoute To="N451000.00 E0110000.00" ToType="Aerodrome" />` +
+				`<WeightBalance><LoadingPoint Name="Fuel" Weight="113.56" /></WeightBalance>` +
+				`</PrimaryRoute></DivelementsFlightPlanner>`))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if r.FuelShown != tc.want ||
+				!slices.Equal(r.Loads, []route.Load{{Name: "Fuel", Fuel: true, Amount: 113.56}}) {
+				t.Errorf("shown %q, want %q, loads %+v", r.FuelShown, tc.want, r.Loads)
 			}
 		})
 	}

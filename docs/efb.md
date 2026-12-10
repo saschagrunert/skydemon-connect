@@ -73,7 +73,7 @@ plugin gave up on; tapped, the line also shows **Send again**.
 In flight in a window 1280 px wide: two columns.
 
 The route is one line, its name, its first and last point, its level
-and the fuel planned, e.g. `EDDK-EDLN · EDDK → EDLN · FL55 · fuel 120 L`,
+and the fuel planned, e.g. `EDDK-EDLN · EDDK → EDLN · FL55 · fuel 120.0 L`,
 and below it a pilot log of six columns. Each cell has a second, smaller
 line, and the fuel's a third in flight, so that it fits the EFB's
 window, which doesn't scroll sideways:
@@ -115,7 +115,7 @@ In detail:
 - the fuel and payload planned in one line, with the take-off mass,
   SkyDemon's aircraft's empty weight, the payload and the fuel less the
   taxi fuel, and its maximum, in red above it, e.g.
-  `Fuel 301 L · Payload 418 kg · TOW 1,720 / 1,828 kg`, and
+  `Fuel 301.0 L · Payload 418 kg · TOW 1,720 / 1,828 kg`, and
   `the aircraft differs` where SkyDemon's aircraft and the sim's do;
   tapped, each load, the endurance at the cruise burn after the taxi
   fuel, and below them where the aircraft differ, see
@@ -128,8 +128,9 @@ instead: the ground speed, the fuel on board and the fuel flow, MSFS's
 wind there and the heading to steer with it on the leg flown, and for
 each waypoint ahead the time to it, the time there in UTC and the fuel
 left there, in red below 0, as the aircraft flies now, the fuel in the
-route's unit; the legs behind it turn grey, with the time each waypoint
-was passed, and the takeoff as ATD at the start.
+unit the page shows it in, see [Fuel and payload](#fuel-and-payload);
+the legs behind it turn grey, with the time each waypoint was passed,
+and the takeoff as ATD at the start.
 
 <details>
 <summary>How the pilot log follows the flight, and the block times</summary>
@@ -277,7 +278,14 @@ or `The G1000 loads them at the route's start`, and where they differ
   is spread over all of them. SkyDemon saves fuel in litres, or in kg for
   an aircraft that measures it by mass; a route whose aircraft isn't in it
   nor in SkyDemon's `Aircraft` folder doesn't say which, and the page shows
-  the fuel as assumed litres.
+  the fuel as assumed litres. The page, the set-up's lines and the log
+  show fuel and its burns in the unit SkyDemon shows the aircraft's in,
+  to a tenth, e.g. `30.0 gal` for a Bonanza or a DA40 in US gallons,
+  `25.0 imp gal (30.0 US gal)`, `120.5 L (31.8 gal)` for a DA20 in
+  litres, `86.0 kg` or `190.0 lb`; in litres, or kg by mass, without the
+  aircraft, where it doesn't say how it measures its fuel or for a unit
+  it doesn't know. By volume, the sim's US gallons follow in parentheses
+  but where the fuel is shown in them.
 - A SkyDemon aircraft with more than one tank instead puts each tank's fuel
   into the sim's tanks of its name, e.g. "Main Tanks" into the left and
   right main tanks and "Tip Tanks" into the tips, in the groups' order as
@@ -518,8 +526,8 @@ for it, once a flight:
    variation there.
 5. **Altimeter:** to QNH, MSFS's sea-level pressure there, as its B key
    sets it (`BAROMETRIC`), read back from the first altimeter, e.g.
-   "Altimeter set to QNH 1018 hPa (30.06 inHg): the sim's sea-level
-   pressure", `QNH 1018` on the MFD.
+   "Altimeter set to QNH 1018 hPa: the sim's sea-level pressure",
+   `QNH 1018` on the MFD, in hPa alone.
 6. **The autopilot's altitude:** the altitude preselector, to 100 ft, a
    flight level as its feet, e.g. FL65 as 6500 ft: for a VFR route to
    the altitude of the first leg, the route's altitude where that leg

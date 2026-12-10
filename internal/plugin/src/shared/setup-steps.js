@@ -20,8 +20,8 @@
       return;
     }
     const shown = String(Math.round(hpa));
-    const what =
-      "QNH " + shown + " hPa (" + (hpa * INHG_PER_HPA).toFixed(2) + " inHg)";
+    // In hPa alone, also in the lines and the summary.
+    const what = "QNH " + shown + " hPa";
     steps.push({
       key: "qnh",
       want: hpa,
@@ -31,8 +31,7 @@
       label: "QNH",
       keeper: "altimeter",
       what: "Altimeter " + what,
-      text: (v) =>
-        Math.round(v) + " hPa (" + (v * INHG_PER_HPA).toFixed(2) + " inHg)",
+      text: (v) => Math.round(v) + " hPa",
       line: "Altimeter set to " + what + ": the sim's sea-level pressure",
       notTaken: "Altimeter " + what + " not taken by this aircraft",
     });
@@ -613,7 +612,7 @@
    */
   function loadsPlan(w, before, skipped) {
     // What the pilot changed since, "" for nothing.
-    const changed = before ? loadsChange(loadsHeld(), before) : "";
+    const changed = before ? loadsChange(loadsHeld(), before, w.route) : "";
     let why = "";
     /** @type {ReturnType<typeof loadPlan> | null} */
     let plan = null;
@@ -777,20 +776,26 @@
 
   /**
    * What changed of the fuel and payload, before and now, as loadsHeld
-   * has them, beyond what the aircraft may differ by, e.g. "fuel 75.0
-   * gal, was 60.0 gal; payload 192 lb, was 181 lb"; "" for nothing.
+   * has them, beyond what the aircraft may differ by, the fuel in the unit
+   * route shows it in, see shownUnit, e.g. "fuel 75.0 gal, was 60.0 gal;
+   * payload 192 lb, was 181 lb"; "" for nothing.
    * @param {{ gallons: number, lbs: number }} now
    * @param {{ gallons: number, lbs: number }} before
+   * @param {ServerRoute} route
    */
-  function loadsChange(now, before) {
+  function loadsChange(now, before, route) {
     const out = [];
     if (Math.abs(now.gallons - before.gallons) > FUEL_TOLERANCE_GAL) {
+      const unit = shownUnit(route);
+      const lbsPerGallon =
+        unit === "kg" || unit === "lb"
+          ? SimVar.GetSimVarValue("FUEL WEIGHT PER GALLON", "pounds")
+          : 0;
       out.push(
         "fuel " +
-          now.gallons.toFixed(1) +
-          " gal, was " +
-          before.gallons.toFixed(1) +
-          " gal",
+          fuelText(now.gallons, unit, lbsPerGallon, false) +
+          ", was " +
+          fuelText(before.gallons, unit, lbsPerGallon, false),
       );
     }
     if (Math.abs(now.lbs - before.lbs) > PAYLOAD_TOLERANCE_LBS) {
