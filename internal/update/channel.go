@@ -58,7 +58,8 @@ func (c Channel) String() string {
 	return "off"
 }
 
-// Title is the channel's name in the menu: Releases, Unstable or Off.
+// Title is the channel's name as the settings window's Channel choice
+// and the update balloons show it: Releases, Unstable or Off.
 func (c Channel) Title() string {
 	s := c.String()
 

@@ -4606,6 +4606,21 @@ test("Sender: a route the G1000 failed to load for good is the app's to send, wi
   assert.equal(box.sent.length, 1);
 });
 
+test("Sender: a new flight, in another aircraft, doesn't take the G1000 of the flight before as loading its routes", async () => {
+  const box = { route: ROUTE, g1000: true };
+  const { s, logged } = routeSender(box);
+  await poll(s);
+  assert.equal(s.avionics, "G1000");
+  box.state = 1;
+  await poll(s);
+  // The next flight's aircraft has no G1000: it was never loading.
+  box.g1000 = false;
+  box.state = 3;
+  await poll(s);
+  assert.equal(s.avionics, false);
+  assert.doesNotMatch(logged.log.join("\n"), /no longer loads the route/);
+});
+
 test("Sender: in an aircraft whose G3000 or G3X Touch loads the routes, nothing is sent", async () => {
   for (const avionics of ["G3000", "G3X Touch"]) {
     const box = { route: ROUTE, g1000: true, avionics };
@@ -5637,6 +5652,15 @@ test("Sender: the live log stops with the flight", () => {
   s.live.set({ gs: 90 });
   box.state = 1;
   s.tick();
+  assert.equal(s.live.get(), null);
+  // Also as a flight started is left, which leaveFlight ends.
+  box.state = 3;
+  s.startFlight();
+  s.tick();
+  s.live.set({ gs: 90 });
+  box.state = 1;
+  s.tick();
+  assert.equal(s.away, true);
   assert.equal(s.live.get(), null);
 });
 

@@ -581,6 +581,90 @@ test("the MFD says once that SkyDemonConnect isn't answering, and when it is bac
   assert.equal(scope.screen.textContent, "");
 });
 
+test("a new flight counts SkyDemonConnect's failed requests anew, and says it isn't answering again", async () => {
+  const net = {};
+  const { scope, p } = await installed(AIRBORNE, 0, net);
+  net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  for (const wait of [3000, 3000, 30000]) {
+    assert.equal(await p.pollOnce(), wait);
+  }
+  assert.match(scope.screen.textContent, /isn't answering/);
+  scope.screen.textContent = "";
+  p.newFlight();
+  p.askFrom = 0;
+  // As in the first flight: less often, and said, only from the third.
+  for (const wait of [3000, 3000]) {
+    assert.equal(await p.pollOnce(), wait);
+  }
+  assert.equal(scope.screen.textContent, "");
+  assert.equal(await p.pollOnce(), 30000);
+  assert.equal(
+    scope.screen.textContent,
+    "SkyDemonConnect isn't answering: start it, and tick Start with MSFS",
+  );
+});
+
+test("a request of the flight before, failing once the next started, counts for nothing in it", async () => {
+  const net = {};
+  const { scope, p } = await installed(AIRBORNE, 0, net);
+  net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  for (const wait of [3000, 3000]) {
+    assert.equal(await p.pollOnce(), wait);
+  }
+  let fail = () => {};
+  net.fetch = () =>
+    new Promise((_, reject) => {
+      fail = () => reject(new TypeError("Failed to fetch"));
+    });
+  const asking = p.pollOnce();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.newFlight();
+  fail();
+  assert.equal(await asking, 3000);
+  assert.equal(p.failures, 0);
+  assert.equal(scope.screen.textContent, "");
+});
+
+test("a new flight asks AFTER_START_MS after it started, also where a poll waited RETRY_MS", async () => {
+  const clock = timers();
+  const net = {};
+  const scope = plugin(AIRBORNE, net, undefined, undefined, clock);
+  const p = new scope.SkyDemonConnectRoutePlugin();
+  p.onInstalled();
+  await new Promise((resolve) => setImmediate(resolve));
+  let asked = 0;
+  net.fetch = () => {
+    asked++;
+    return Promise.reject(new TypeError("Failed to fetch"));
+  };
+  // Down: from the third failure on, the next poll waits 30 s.
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  clock.tick(8000);
+  await settle();
+  for (let i = 0; i < 2; i++) {
+    clock.tick(3000);
+    await settle();
+  }
+  assert.equal(asked, 3);
+  assert.equal(p.failures, 3);
+  // Restarted 2 s later: asked again 8 s after that, not 30 s after the
+  // last failure.
+  clock.tick(2000);
+  p.newFlight();
+  p.askFrom = 0;
+  clock.tick(7999);
+  await settle();
+  assert.equal(asked, 3);
+  clock.tick(1);
+  await settle();
+  assert.equal(asked, 4);
+  assert.equal(p.failures, 1);
+});
+
 test("installed, the set-up's texts of ' ( ) ! * and beyond ASCII are proven as the sim's browser engine sends them", async () => {
   const net = {};
   const { scope, p } = await installed(AIRBORNE, 0, net, TOKEN);

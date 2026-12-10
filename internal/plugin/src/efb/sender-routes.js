@@ -175,8 +175,10 @@
       // aircraft may be another.
       this.loader.stopWeighing();
       // The next tick in a flight is the next flight's, see tick, also
-      // should this one not have seen the flight left.
+      // should this one not have seen the flight left; the live log ends
+      // with it.
       this.tracking = false;
+      this.live.set(null);
       this.withdraw();
       this.canSend.set(false);
       this.canLoad.set(false);
@@ -217,6 +219,9 @@
       // RETRY_MS, as it asks for nothing between flights.
       this.failures = 0;
       this.failedFirst = false;
+      // The aircraft may be another: its answers say whether a route
+      // plugin loads the routes.
+      this.avionics = false;
       this.lastId = null;
       this.seen = notFlown();
       this.sentId = null;

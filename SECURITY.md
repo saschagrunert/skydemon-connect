@@ -147,8 +147,8 @@ release, so please check with the latest one.
   a link they could put next to the exe, leaves the update journal there
   alone, also one that would end it for an install said to run, and says
   so; **Start with MSFS** warns when ticked in such a folder.
-- Unless **Updates** is off, it downloads and installs its own updates
-  from GitHub, see [Updates](#updates).
+- Unless **Channel** in **Settings…** is **Off**, it downloads and
+  installs its own updates from GitHub, see [Updates](#updates).
 
 ## The route server
 
@@ -263,13 +263,14 @@ SkyDemonConnect didn't install, e.g. a linked one, checks nothing.
 
 ## Updates
 
-Unless **Updates** is off, SkyDemonConnect updates itself, see
-[Updates](docs/reference.md#updates). As it starts and every six hours
-it asks GitHub's API (`api.github.com`) for this repository's
-latest release, or, on the Unstable channel, for its releases, to find
-the newest build of main, without a token, sending only
-`SkyDemonConnect/<version>` as its user agent. It downloads the zip,
-`SHA256SUMS` and `SHA256SUMS.sig` of that release from `github.com`.
+Unless **Channel** in **Settings…** is **Off**, SkyDemonConnect updates
+itself, see [Updates](docs/reference.md#updates). As it starts and
+every six hours it asks GitHub's API (`api.github.com`) for this
+repository's latest release, or, on the Unstable channel, for its
+releases, to find the newest build of main, without a token, sending
+only `SkyDemonConnect/<version>` as its user agent. It downloads the
+zip, `SHA256SUMS` and `SHA256SUMS.sig` of that release from
+`github.com`.
 
 It installs the zip only if all of this holds:
 
