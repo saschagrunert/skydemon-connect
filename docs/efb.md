@@ -482,17 +482,28 @@ for it, once a flight:
 1. **Fuel and payload:** the route's, as
    [Load fuel and payload](#fuel-and-payload) puts them into the
    aircraft, only with the engines off and the parking brake set.
-2. **COM radios:** COM2's active frequency to the departure's ATIS,
-   COM1's to its Delivery, else its Ground, else its Tower, e.g.
-   `COM ATIS/TWR` at an airport without either, else, at a field without
-   a tower, its CTAF, else its Unicom, and COM1's standby to Ground where
-   Delivery goes active: from MSFS's data of the airport at the
-   route's first point. Where the route's lookup found no airport there,
-   e.g. as MSFS still loaded the flight, the set-up looks for it again,
-   by its code as SkyDemonConnect finds it among MSFS's airports, then
-   within 1 NM; found neither way, its line says so, e.g. "COM not set:
-   no airport at the route's start in the sim: none within 1 NM of it,
-   nor EDDP by its code".
+2. **COM radios:** from MSFS's data of the airport at the route's first
+   point:
+   - COM1's active frequency to the first you call there: its Delivery,
+     else its Ground, else its Tower, else, at a field without a tower,
+     its CTAF, else its Unicom, e.g. `COM ATIS/TWR` on the MFD at an
+     airport with a Tower but neither Delivery nor Ground. Its standby
+     to the next of these you call on another frequency, then, at an
+     airport with a Tower, CTAF or Unicom, its Departure radar, then
+     its Approach, e.g. Ground after Delivery, the Tower after Ground,
+     the Departure radar after the Tower.
+   - COM2's active frequency to the departure ATIS, else the first ATIS
+     not named an arrival's, else the arrival ATIS, and its standby to
+     another ATIS on another frequency, the arrival ATIS first. Their
+     names in MSFS's data tell them apart, e.g. `ATIS DEP` or
+     `ARR ATIS`.
+   - A standby without a next frequency stays as it is.
+   - Where the route's lookup found no airport there, e.g. as MSFS still
+     loaded the flight, the set-up looks for it again, by its code as
+     SkyDemonConnect finds it among MSFS's airports, then within 1 NM;
+     found neither way, its line says so, e.g. "COM not set: no airport
+     at the route's start in the sim: none within 1 NM of it, nor EDDP
+     by its code".
 3. **NAV and ADF:** NAV1's standby frequency to the route's first VOR,
    NAV2's to its second, and the ADF's standby to its first NDB.
 4. **Heading and course:** the heading bug, with an autopilot, and the
@@ -570,9 +581,9 @@ The status line tapped, in flight.
   altimeter its setting, or the fuel and payload restored as the flight
   starts, which can't be told from yours. Only what you set after it
   stays. A radio the aircraft lacks is left out, and so is a frequency
-  MSFS's airport data doesn't have, Ground on COM1's standby without
-  Delivery active, the fuel and payload with the engines running or the
-  parking brake off, and fuel in assumed litres, which may be kg, see
+  MSFS's airport data doesn't have, a standby without a next one, the
+  fuel and payload with the engines running or the parking brake off,
+  and fuel in assumed litres, which may be kg, see
   [Fuel and payload](#fuel-and-payload): the payload goes all the same.
 - **Only before the aircraft has flown** in this flight, on the ground at
   the start: never in the air or elsewhere, so not for a route saved

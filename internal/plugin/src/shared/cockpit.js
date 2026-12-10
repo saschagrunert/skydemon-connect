@@ -237,21 +237,35 @@
       Ground: 5,
       Tower: 6,
       Clearance: 7,
+      Approach: 8,
+      Departure: 9,
     });
 
   /**
-   * The first frequency of airport, a facility of the sim's, of a kind,
-   * see FREQUENCY, that the COM radios tune, in MHz: NaN without one,
-   * also without the airport's frequencies.
+   * The frequencies of airport, a facility of the sim's, of a kind, see
+   * FREQUENCY, that the COM radios tune, in the sim's order: { mhz,
+   * name }, name the sim's, e.g. "ATIS DEP", "" without; none without
+   * the airport's frequencies.
    */
-  function airportFrequency(airport, type) {
+  function airportFrequencies(airport, type) {
+    /** @type {{ mhz: number, name: string }[]} */
+    const out = [];
     for (const f of (airport && airport.frequencies) || []) {
       const mhz = Number(f && f.freqMHz);
       if (f && f.type === type && mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ) {
-        return mhz;
+        out.push({ mhz, name: String(f.name || "") });
       }
     }
-    return NaN;
+    return out;
+  }
+
+  /**
+   * The first frequency of airport of a kind, see airportFrequencies, in
+   * MHz: NaN without one.
+   */
+  function airportFrequency(airport, type) {
+    const f = airportFrequencies(airport, type)[0];
+    return f ? f.mhz : NaN;
   }
 
   /** A COM frequency as the radios show it: 121.855. */
@@ -346,6 +360,11 @@
     },
     com2: {
       name: "COM ACTIVE FREQUENCY:2",
+      unit: "MHz",
+      tolerance: FREQ_TOLERANCE_MHZ,
+    },
+    com2s: {
+      name: "COM STANDBY FREQUENCY:2",
       unit: "MHz",
       tolerance: FREQ_TOLERANCE_MHZ,
     },
@@ -505,11 +524,11 @@
   /**
    * Sets up the cockpit for a route at its start, as the route plugin
    * loads it by itself there, or the EFB app sends it so: the fuel and
-   * payload, the COM radios to the departure's ATIS and Delivery or
-   * Ground, the NAV and ADF radios' standby to the route's first VORs and
-   * NDB, the heading bug and the course selectors to the first leg's
-   * course, the altimeter to QNH, and the autopilot's altitude to its
-   * level. Once a flight, so
+   * payload, the COM radios to the departure's ATIS and the frequencies
+   * the pilot calls first there, see comSteps, the NAV and ADF radios'
+   * standby to the route's first VORs and NDB, the heading bug and the
+   * course selectors to the first leg's course, the altimeter to QNH,
+   * and the autopilot's altitude to its level. Once a flight, so
    * that what the pilot sets after it stays, e.g. a clearance, also with
    * a route saved anew; only on the ground at the start, before the
    * aircraft has flown, and while on: the switch on the EFB app's page,
