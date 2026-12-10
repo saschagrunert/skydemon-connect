@@ -129,6 +129,52 @@ func TestEFBLegLogged(t *testing.T) {
 	}
 }
 
+// The departure's frequencies in the sim, which the cockpit set-up of the
+// EFB app or of the route plugin looked up, by their query parameter,
+// are logged as they change, each client's, on one line, cleaned and cut
+// short; again after a request without them; not from a request outside
+// the sim.
+func TestFreqsLogged(t *testing.T) {
+	t.Parallel()
+
+	s, out := setupServer(t, nil, false)
+	freqs := func(text string) string {
+		return "&" + routeserver.FreqsParam + "=" + url.QueryEscape(text)
+	}
+	eddm := "EDDM's frequencies in the sim: Clearance DELIVERY 121.730, Ground APRON 121.705"
+	long := "EDDF's frequencies in the sim: " + strings.Repeat("x", routeserver.MaxFreqs)
+
+	for _, path := range []string{
+		efbAsks(""),
+		efbAsks(freqs(eddm + "\x07")),
+		efbAsks(freqs(eddm)),
+		efbAsks(""),
+		efbAsks(freqs(eddm)),
+		efbAsks(freqs(long)),
+		// The route plugin's, the same: its own.
+		"/route?" + routeserver.PluginParam + "=" + plugin + freqs(eddm),
+		"/route?" + routeserver.PluginParam + "=" + plugin + freqs(eddm),
+	} {
+		get(t, s, routeserver.Addr, path, coui)
+	}
+
+	get(t, s, routeserver.Addr, efbAsks(freqs("from a browser")), "")
+
+	log := out.String()
+	for text, n := range map[string]int{
+		"route: the EFB's cockpit set-up: " + eddm + "\n":   2,
+		"route: the G1000's cockpit set-up: " + eddm + "\n": 1,
+		"route: the EFB's cockpit set-up: " +
+			long[:routeserver.MaxFreqs] + "\n": 1,
+		"from a browser": 0,
+		"\x07":           0,
+	} {
+		if got := strings.Count(log, text); got != n {
+			t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)
+		}
+	}
+}
+
 // The width of its page that an older EFB app sends is ignored: answered
 // as without it, and not logged.
 func TestEFBWidthIgnored(t *testing.T) {
@@ -350,14 +396,15 @@ func TestEFBFlightLogged(t *testing.T) {
 // once, as Serve looks, and that it asks again after so long, also
 // where no look saw it, up to MaxEFBPauses times within an hour, but
 // always after a line that it hasn't; a shorter pause not. After two
-// minutes without, its flight and set-up are logged again, as after a
-// restart of MSFS.
+// minutes without, its flight, set-up and departure's frequencies are
+// logged again, as after a restart of MSFS.
 func TestEFBQuietLogged(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
 		s, out := setupServer(t, nil, false)
-		query := "&" + routeserver.FlightParam + "=1&" + routeserver.SetupDoneParam + "=waits"
+		query := "&" + routeserver.FlightParam + "=1&" + routeserver.SetupDoneParam + "=waits&" +
+			routeserver.FreqsParam + "=EDDM"
 		ask := func() { get(t, s, routeserver.Addr, efbAsks(query), coui) }
 
 		routeserver.CheckEFB(s, time.Now().Add(time.Hour))
@@ -390,6 +437,7 @@ func TestEFBQuietLogged(t *testing.T) {
 			"asks again":                               3,
 			"route: the EFB is in its flight 1,":       2,
 			"route: the EFB's cockpit set-up: waits\n": 2,
+			"route: the EFB's cockpit set-up: EDDM\n":  2,
 		} {
 			if got := strings.Count(log, text); got != n {
 				t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)

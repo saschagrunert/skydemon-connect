@@ -28,13 +28,16 @@ type logOnce struct {
 	// efbFlight that flight, efbLeg and efbGPS the leg its pilot log
 	// flies and the GPS's waypoints it reads, each with its flight,
 	// pluginSetup what the route plugin's cockpit set-up does and
-	// pluginDone what it did, as last logged: see changed.
+	// pluginDone what it did, efbFreqs and pluginFreqs the departure's
+	// frequencies each set-up looked up, as last logged: see changed.
 	efbSetup    toldLog
 	efbFlight   toldLog
 	efbLeg      toldLog
 	efbGPS      toldLog
 	pluginSetup toldLog
 	pluginDone  toldLog
+	efbFreqs    toldLog
+	pluginFreqs toldLog
 	// efbAt is when the EFB app asked last, zero before; efbSilent is set
 	// once it was logged that it hasn't for a while, and efbPauses counts
 	// those lines and those that it asks again: see efbAsked and efbQuiet.

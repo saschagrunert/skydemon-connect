@@ -1943,6 +1943,17 @@ test("Sender: the pilot log's leg and the GPS's waypoints go to SkyDemonConnect 
   assert.equal(url.searchParams.get("gpsNext"), "X".repeat(12));
 });
 
+test("Sender: the departure's frequencies its set-up looked up go to SkyDemonConnect, for the log", () => {
+  const { s } = sender();
+  assert.doesNotMatch(s.routeUrl(), /&freqs=/);
+  s.setup.freqs =
+    "EDDM's frequencies in the sim: Clearance DELIVERY 121.730, Ground APRON 121.705";
+  const url = new URL(s.routeUrl());
+  assert.equal(url.searchParams.get("freqs"), s.setup.freqs);
+  s.setup.reset();
+  assert.doesNotMatch(s.routeUrl(), /&freqs=/);
+});
+
 test("Sender: the tracker knows the route's points as the page and the avionics name them", () => {
   const { s, old } = sender();
   const route = Object.assign({}, old, {

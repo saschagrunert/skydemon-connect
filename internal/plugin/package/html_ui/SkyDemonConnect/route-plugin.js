@@ -159,6 +159,10 @@
   // 3 bytes at most in UTF-8, within what SkyDemonConnect takes,
   // routeserver's MaxSetupDone, as contract_internal_test.go checks.
   const SETUP_DONE_MAX = 1000;
+  // The departure's frequencies in the sim go to SkyDemonConnect for the
+  // log, see frequencyList, in at most this many characters, counted as
+  // SETUP_DONE_MAX's are, within routeserver's MaxFreqs.
+  const FREQS_MAX = 1000;
   // Waiting for the avionics' power this long, the cockpit set-up logs
   // what the aircraft's power signals say, see powerSignals: an aircraft
   // of its own electrical system may not tell its avionics' power by
@@ -4426,6 +4430,55 @@
     return f ? f.mhz : NaN;
   }
 
+  /**
+   * What the sim's data has of airport's frequencies, for the log: e.g.
+   * "EDDM's frequencies in the sim: Clearance DELIVERY 121.730, Ground
+   * APRON 121.705, Tower TOWER N 118.705", each by its kind as
+   * FacilityFrequencyType names it, the sim's name, if any, and its
+   * frequency, of all the COM radios tune, in the sim's order, at most
+   * FREQS_MAX characters, those that don't fit counted, e.g. "and 4
+   * more"; without any, e.g. "EDXY has no COM frequencies in the sim";
+   * "" without airport. It tells what the set-up picks from, see
+   * departureCalls and departureAtis.
+   */
+  function frequencyList(airport) {
+    const kinds = /** @type {Record<string, unknown>} */ (
+      /** @type {unknown} */ (FREQUENCY)
+    );
+    /** @type {string[]} */
+    const all = [];
+    for (const f of (airport && airport.frequencies) || []) {
+      const mhz = Number(f && f.freqMHz);
+      if (!f || !(mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ)) {
+        continue;
+      }
+      const kind =
+        Object.keys(kinds).find((k) => kinds[k] === f.type) || "type " + f.type;
+      const name = String(f.name || "").trim();
+      all.push(kind + (name ? " " + name : "") + " " + comText(mhz));
+    }
+    if (!airport) {
+      return "";
+    }
+    if (all.length === 0) {
+      return ident(airport) + " has no COM frequencies in the sim";
+    }
+    const head = ident(airport) + "'s frequencies in the sim: ";
+    // Room for the count of those left out, e.g. ", and 99 more".
+    const room = FREQS_MAX - 16;
+    let text = head;
+    let n = 0;
+    for (const f of all) {
+      const next = text + (n > 0 ? ", " : "") + f;
+      if (next.length > room) {
+        break;
+      }
+      text = next;
+      n++;
+    }
+    return n < all.length ? text + ", and " + (all.length - n) + " more" : text;
+  }
+
   /** A COM frequency as the radios show it: 121.855. */
   function comText(mhz) {
     return mhz.toFixed(3);
@@ -4864,10 +4917,14 @@
       // that a set again queued or running then gives up. See again.
       // latest: what the set-up, or a set again, last told, see attempt,
       // null before: only its recheck tells, see recheck.
+      // freqs: the departure's frequencies in the sim, as the set-up
+      // looked them up, see frequencyList, for SkyDemonConnect's log, ""
+      // before.
       /** @type {SetupApplied | null} */
       this.applied = null;
       /** @type {SetupTold | null} */
       this.latest = null;
+      this.freqs = "";
       /** @type {ServerRoute | null} */
       this.setupRoute = null;
       /** @type {{ w: SetupFor, current: () => boolean } | null} */
@@ -5217,6 +5274,8 @@
       altitudeSteps(found, steps, skipped);
       courseSteps(found, steps, skipped);
       qnhSteps(steps, skipped);
+      // What the set-up picks the radios' frequencies from, for the log.
+      this.freqs = frequencyList(found.departure);
       comSteps(found, steps, skipped);
       navaidSteps(found, steps, skipped);
       const plan = loadsPlan(found, null, skipped);
@@ -6352,11 +6411,16 @@
    * for COM1: { active, standby }, each { mhz, what, part }, what as the
    * lines say it, part as the summary does; null without one to go
    * active. In the order called, each the first of its kind: its
-   * Delivery, its Ground, its Tower, else, at a field without one, its
-   * CTAF, else its Unicom. active is the first of them; standby the
-   * first of another frequency of those after it, then, at an airport
-   * with a Tower, CTAF or Unicom only, of its Departure radar, then of
-   * its Approach; null without.
+   * Delivery, its Apron, its Ground, its Tower, else, at a field without
+   * one, its CTAF, else its Unicom. active is the first of them; standby
+   * the first of another frequency of those after it, then, at an
+   * airport with a Tower, CTAF or Unicom only, of its Departure radar,
+   * then of its Approach; null without. An Apron, as at EDDM or EDDB, is
+   * a Ground the sim names so, e.g. "APRON" or "MUNCHEN APRON", by whole
+   * words, but not also Ground, e.g. "GROUND/APRON", which is the Ground:
+   * called before the Ground, as it hands over to it. A US "RAMP" isn't
+   * one: ramp control is the airport's, not ATC's, and rarely a GA
+   * pilot's first call.
    */
   function departureCalls(airport) {
     /** @type {(kinds: [number, string, string?][]) => { mhz: number, what: string, part: string } | undefined} */
@@ -6373,9 +6437,20 @@
       [FREQUENCY.CTAF, "CTAF", "CTAF"],
       [FREQUENCY.Unicom, "Unicom", "UNICOM"],
     ]);
+    const grounds = airportFrequencies(airport, FREQUENCY.Ground);
+    const isApron = (/** @type {{ name: string }} */ f) => {
+      const name = f.name.toUpperCase();
+      return (
+        /(^|[^A-Z])APRON([^A-Z]|$)/.test(name) &&
+        !/(^|[^A-Z])GROUND([^A-Z]|$)/.test(name)
+      );
+    };
+    const apron = grounds.find(isApron);
+    const ground = grounds.find((f) => !isApron(f));
     const calls = [
       first([[FREQUENCY.Clearance, "Delivery", "DEL"]]),
-      first([[FREQUENCY.Ground, "Ground", "GND"]]),
+      apron && { mhz: apron.mhz, what: "Apron", part: "APRON" },
+      ground && { mhz: ground.mhz, what: "Ground", part: "GND" },
       field,
     ].filter((f) => !!f);
     const active = calls[0];
@@ -6395,7 +6470,7 @@
       }
     }
     // Delivery on Ground's frequency, or Ground on the Tower's, is one:
-    // the next of another.
+    // the next of another. So is an Apron on the Ground's.
     const standby = next.find(
       (f) => Math.abs(f.mhz - active.mhz) >= FREQ_TOLERANCE_MHZ,
     );
@@ -7484,7 +7559,8 @@
      * too many points. With what the cockpit set-up did in this flight,
      * else what it does, e.g. that it waits for the avionics' power, or
      * why it didn't set up, which SkyDemonConnect logs and hands on to
-     * the EFB app's page while the plugin asks.
+     * the EFB app's page while the plugin asks, and the departure's
+     * frequencies in the sim, see CockpitSetup.freqs, for the log.
      */
     pollUrl() {
       const failed = this.failedSave;
@@ -7497,7 +7573,8 @@
           ? "&setup=" + queryValue(this.setupDone)
           : this.setup.state
             ? "&setupState=" + queryValue(this.setup.state)
-            : "")
+            : "") +
+        (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "")
       );
     }
 

@@ -788,6 +788,8 @@ func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin strin
 		s.logEFB(query)
 	}
 
+	s.logFreqs(client, query.Get(FreqsParam))
+
 	got := s.current(client)
 	s.logAnswer(client, got)
 
@@ -799,6 +801,26 @@ func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin strin
 	}
 
 	return got
+}
+
+// logFreqs logs the departure's frequencies in the sim, text, as the
+// cockpit set-up of client looked them up, see FreqsParam, as they
+// change, see logOnce.changed: what the set-up picks the radios'
+// frequencies from. The EFB app's and the route plugin's each.
+func (s *Server) logFreqs(client, text string) {
+	text = lineOf(text, MaxFreqs)
+
+	told := &s.once.pluginFreqs
+	if client == clientEFB {
+		told = &s.once.efbFreqs
+	}
+
+	logIt, until := s.once.changed(told, text, time.Now())
+	if logIt {
+		s.log.Printf("route: %s's cockpit set-up: %s", client, text)
+	}
+
+	s.logCapped("the departure's frequencies "+client+" read", until)
 }
 
 // maxAnswerChanges is how often a plugin's answer is logged at most

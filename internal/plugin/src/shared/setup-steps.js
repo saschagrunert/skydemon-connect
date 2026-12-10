@@ -466,11 +466,16 @@
    * for COM1: { active, standby }, each { mhz, what, part }, what as the
    * lines say it, part as the summary does; null without one to go
    * active. In the order called, each the first of its kind: its
-   * Delivery, its Ground, its Tower, else, at a field without one, its
-   * CTAF, else its Unicom. active is the first of them; standby the
-   * first of another frequency of those after it, then, at an airport
-   * with a Tower, CTAF or Unicom only, of its Departure radar, then of
-   * its Approach; null without.
+   * Delivery, its Apron, its Ground, its Tower, else, at a field without
+   * one, its CTAF, else its Unicom. active is the first of them; standby
+   * the first of another frequency of those after it, then, at an
+   * airport with a Tower, CTAF or Unicom only, of its Departure radar,
+   * then of its Approach; null without. An Apron, as at EDDM or EDDB, is
+   * a Ground the sim names so, e.g. "APRON" or "MUNCHEN APRON", by whole
+   * words, but not also Ground, e.g. "GROUND/APRON", which is the Ground:
+   * called before the Ground, as it hands over to it. A US "RAMP" isn't
+   * one: ramp control is the airport's, not ATC's, and rarely a GA
+   * pilot's first call.
    */
   function departureCalls(airport) {
     /** @type {(kinds: [number, string, string?][]) => { mhz: number, what: string, part: string } | undefined} */
@@ -487,9 +492,20 @@
       [FREQUENCY.CTAF, "CTAF", "CTAF"],
       [FREQUENCY.Unicom, "Unicom", "UNICOM"],
     ]);
+    const grounds = airportFrequencies(airport, FREQUENCY.Ground);
+    const isApron = (/** @type {{ name: string }} */ f) => {
+      const name = f.name.toUpperCase();
+      return (
+        /(^|[^A-Z])APRON([^A-Z]|$)/.test(name) &&
+        !/(^|[^A-Z])GROUND([^A-Z]|$)/.test(name)
+      );
+    };
+    const apron = grounds.find(isApron);
+    const ground = grounds.find((f) => !isApron(f));
     const calls = [
       first([[FREQUENCY.Clearance, "Delivery", "DEL"]]),
-      first([[FREQUENCY.Ground, "Ground", "GND"]]),
+      apron && { mhz: apron.mhz, what: "Apron", part: "APRON" },
+      ground && { mhz: ground.mhz, what: "Ground", part: "GND" },
       field,
     ].filter((f) => !!f);
     const active = calls[0];
@@ -509,7 +525,7 @@
       }
     }
     // Delivery on Ground's frequency, or Ground on the Tower's, is one:
-    // the next of another.
+    // the next of another. So is an Apron on the Ground's.
     const standby = next.find(
       (f) => Math.abs(f.mhz - active.mhz) >= FREQ_TOLERANCE_MHZ,
     );

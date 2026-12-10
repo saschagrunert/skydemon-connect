@@ -30,6 +30,15 @@ const (
 	MaxSetupDone   = 3072
 )
 
+// FreqsParam is the departure's frequencies in the sim, as text, as the
+// cockpit set-up of the route plugin or of the EFB app looked them up,
+// in their requests for the route, for the log only, see logFreqs: at
+// most MaxFreqs bytes are taken.
+const (
+	FreqsParam = "freqs"
+	MaxFreqs   = 3072
+)
+
 // SetupStateParam is what the route plugin's cockpit set-up does while it
 // hasn't done it, as text, in its requests for the route, e.g. that it
 // waits for the avionics' power or why it didn't set up, see

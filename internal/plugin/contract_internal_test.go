@@ -126,6 +126,16 @@ func TestScriptsMatchServer(t *testing.T) {
 			t.Errorf("%s: no %s through queryValue", efbScript, param)
 		}
 	}
+
+	// The departure's frequencies the cockpit set-up looked up, for the
+	// log, from both.
+	re := regexp.MustCompile(
+		`"&` + regexp.QuoteMeta(routeserver.FreqsParam) + `=" \+\s+queryValue\(`)
+	for _, path := range []string{routeScript, efbScript} {
+		if !re.MatchString(script(t, path)) {
+			t.Errorf("%s: no %s through queryValue", path, routeserver.FreqsParam)
+		}
+	}
 }
 
 // numberRE finds a script's constant of a number, e.g. const POLL_MS = 3000;.
@@ -269,6 +279,19 @@ func TestSetupDoneFits(t *testing.T) {
 		if n := number(t, path, "SETUP_DONE_MAX"); 3*n > routeserver.MaxSetupDone {
 			t.Errorf("%s sends %d characters, the route server takes %d bytes",
 				path, n, routeserver.MaxSetupDone)
+		}
+	}
+}
+
+// The departure's frequencies, of FREQS_MAX characters at most, as
+// TestSetupDoneFits counts them, fit in what the route server takes.
+func TestFreqsFit(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{routeScript, efbScript} {
+		if n := number(t, path, "FREQS_MAX"); 3*n > routeserver.MaxFreqs {
+			t.Errorf("%s sends %d characters, the route server takes %d bytes",
+				path, n, routeserver.MaxFreqs)
 		}
 	}
 }

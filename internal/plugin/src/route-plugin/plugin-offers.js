@@ -121,7 +121,8 @@
      * too many points. With what the cockpit set-up did in this flight,
      * else what it does, e.g. that it waits for the avionics' power, or
      * why it didn't set up, which SkyDemonConnect logs and hands on to
-     * the EFB app's page while the plugin asks.
+     * the EFB app's page while the plugin asks, and the departure's
+     * frequencies in the sim, see CockpitSetup.freqs, for the log.
      */
     pollUrl() {
       const failed = this.failedSave;
@@ -134,7 +135,8 @@
           ? "&setup=" + queryValue(this.setupDone)
           : this.setup.state
             ? "&setupState=" + queryValue(this.setup.state)
-            : "")
+            : "") +
+        (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "")
       );
     }
 

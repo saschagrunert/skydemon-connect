@@ -489,7 +489,8 @@
     /**
      * What a poll asks: ROUTE_URL, with what the app's own cockpit set-up
      * does or did, see CockpitSetup.state, and what loading again did,
-     * see resync, at most SETUP_DONE_MAX characters, the flights started,
+     * see resync, at most SETUP_DONE_MAX characters, the departure's
+     * frequencies in the sim, see CockpitSetup.freqs, the flights started,
      * see flights, and, in a flight, the pilot log's last change of the
      * leg flown, see Tracker.note, and the GPS's waypoints, see
      * Tracker.gps, which SkyDemonConnect logs as they change, see
@@ -517,6 +518,7 @@
       return (
         ROUTE_URL +
         (report ? "&setup=" + queryValue(report) : "") +
+        (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         (this.flights > 0 ? "&flight=" + this.flights : "") +
         this.trackerQuery() +
         this.notices.query()

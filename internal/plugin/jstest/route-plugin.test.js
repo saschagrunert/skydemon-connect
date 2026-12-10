@@ -5552,6 +5552,7 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
   const UNICOM = { type: 3, freqMHz: 123.5, name: "UNICOM" };
   const DEP = { type: 9, freqMHz: 119.25, name: "DEPARTURE" };
   const APP = { type: 8, freqMHz: 120.4, name: "APPROACH" };
+  const APRON = { type: 5, freqMHz: 121.705, name: "APRON" };
   const line = (what, mhz) =>
     "COM1 " + what + " " + mhz + ": EDAA's, of the sim's airport data";
   for (const [frequencies, active, standby] of [
@@ -5633,6 +5634,53 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
       ["Tower", 118.1],
       ["Approach", 120.4],
     ],
+    // An Apron, a Ground the sim names so, as at EDDM: after Delivery,
+    // before the Ground, whichever the sim lists first.
+    [
+      [TWR, GND, APRON, DEL],
+      ["Delivery", 121.855],
+      ["Apron", 121.705],
+    ],
+    // Without Delivery: the Apron, then the Ground.
+    [
+      [TWR, GND, APRON],
+      ["Apron", 121.705],
+      ["Ground", 121.9],
+    ],
+    // An Apron alone: the Tower next.
+    [
+      [TWR, { type: 5, freqMHz: 121.705, name: "MUNCHEN APRON N" }],
+      ["Apron", 121.705],
+      ["Tower", 118.1],
+    ],
+    // Several Aprons and Grounds: the first of each.
+    [
+      [
+        { type: 5, freqMHz: 121.98, name: "GROUND S" },
+        APRON,
+        { type: 5, freqMHz: 121.83, name: "APRON 2" },
+        GND,
+      ],
+      ["Apron", 121.705],
+      ["Ground", 121.98],
+    ],
+    // Only by the whole word: "APRONS" is not, nor is a name of none.
+    [
+      [{ type: 5, freqMHz: 121.83, name: "APRONS" }, APRON],
+      ["Apron", 121.705],
+      ["Ground", 121.83],
+    ],
+    // Ground and Apron in one is the Ground, after a real Apron.
+    [
+      [{ type: 5, freqMHz: 121.83, name: "GROUND/APRON" }, DEL],
+      ["Delivery", 121.855],
+      ["Ground", 121.83],
+    ],
+    [
+      [{ type: 5, freqMHz: 121.83, name: "Apron Ground" }, APRON],
+      ["Apron", 121.705],
+      ["Ground", 121.83],
+    ],
   ]) {
     const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
     await pollFor(g, NAV_ROUTE);
@@ -5684,6 +5732,64 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
     short.scope.screen.textContent,
     "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/TWR, FUEL/PAYLOAD",
   );
+});
+
+test("cockpit set-up: the departure's frequencies in the sim go to SkyDemonConnect, for the log", async () => {
+  const g = await withCockpit(
+    {},
+    {
+      facilities: edaaWith([
+        { type: 7, freqMHz: 121.855, name: "DELIVERY" },
+        { type: 5, freqMHz: 121.705, name: "APRON" },
+        { type: 6, freqMHz: 118.1, name: "" },
+        { type: 1, freqMHz: 123.13, name: "DEP ATIS" },
+        // Not a COM radio's: left out.
+        { type: 6, freqMHz: 257.8, name: "TOWER UHF" },
+      ]),
+    },
+  );
+  assert.equal(g.p.setup.freqs, "");
+  assert.doesNotMatch(g.p.pollUrl(), /&freqs=/);
+  await pollFor(g, NAV_ROUTE);
+  const freqs =
+    "EDAA's frequencies in the sim: Clearance DELIVERY 121.855, Ground APRON 121.705, Tower 118.100, ATIS DEP ATIS 123.130";
+  assert.equal(g.p.setup.freqs, freqs);
+  assert.match(
+    g.p.pollUrl(),
+    new RegExp("&freqs=" + escapeRe(queryEncoded(freqs)) + "$"),
+  );
+
+  // Too many to fit: those left out counted.
+  const many = await withCockpit(
+    {},
+    {
+      facilities: edaaWith(
+        Array.from({ length: 80 }, (_, i) => ({
+          type: 5,
+          freqMHz: 121.0 + i * 0.025,
+          name: "GROUND " + i,
+        })),
+      ),
+    },
+  );
+  await pollFor(many, NAV_ROUTE);
+  const text = many.p.setup.freqs;
+  assert.ok(text.length <= 1000, String(text.length));
+  assert.match(
+    text,
+    /^EDAA's frequencies in the sim: Ground GROUND 0 121\.000, /,
+  );
+  const shown = text.split(", Ground ").length;
+  assert.match(text, new RegExp(", and " + (80 - shown) + " more$"));
+
+  // None: said so.
+  const none = await withCockpit({}, { facilities: edaaWith([]) });
+  await pollFor(none, NAV_ROUTE);
+  assert.equal(none.p.setup.freqs, "EDAA has no COM frequencies in the sim");
+
+  // A new flight forgets them.
+  g.p.setup.reset();
+  assert.equal(g.p.setup.freqs, "");
 });
 
 test("cockpit set-up: COM2 to the departure ATIS, its standby to another of the airport's, by their names", async () => {
