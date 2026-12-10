@@ -164,6 +164,29 @@ function kasKnob(values) {
   return events;
 }
 
+/**
+ * Has values, a simVar's of cockpitKeys, leave its SimVar as it was the
+ * first time it gets event, then run first, as a radio still booting,
+ * e.g. nothing, or putting back a frequency it stored; taken as before
+ * from then on. Each is recorded as cockpitKeys records them.
+ */
+function firstSet(values, event, first) {
+  const taken = Object.getOwnPropertyDescriptor(values, event).set;
+  const name = COCKPIT_KEYS[event][0];
+  let sent = 0;
+  Object.defineProperty(values, event, {
+    configurable: true,
+    set: (v) => {
+      const held = values[name];
+      taken(v);
+      if (sent++ === 0) {
+        values[name] = held;
+        first();
+      }
+    },
+  });
+}
+
 // A token as SkyDemonConnect installs it, as long as the placeholder.
 const TOKEN = "0123456789abcdef01234567";
 
@@ -236,5 +259,6 @@ module.exports = {
   provenBy,
   queryEncoded,
   cockpitKeys,
+  firstSet,
   kasKnob,
 };

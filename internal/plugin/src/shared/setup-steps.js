@@ -30,6 +30,9 @@
       part: shown,
       label: "QNH",
       keeper: "altimeter",
+      what: "Altimeter " + what,
+      text: (v) =>
+        Math.round(v) + " hPa (" + (v * INHG_PER_HPA).toFixed(2) + " inHg)",
       line: "Altimeter set to " + what + ": the sim's sea-level pressure",
       notTaken: "Altimeter " + what + " not taken by this aircraft",
     });
@@ -80,6 +83,8 @@
       part: level.flightLevel ? "FL" + Math.round(feet / 100) : String(feet),
       label: "ALT",
       keeper: "autopilot",
+      what: "Autopilot altitude " + text,
+      text: (v) => levelText(v, level.flightLevel),
       line:
         "Autopilot altitude " +
         text +
@@ -286,6 +291,8 @@
         part,
         label,
         keeper,
+        what: what + " " + deg,
+        text: (v) => setupVarText(key, v) + "°",
         line: what + " " + deg + ": " + from,
         notTaken: what + " " + deg + " not taken by this aircraft",
       });
@@ -347,6 +354,8 @@
         part,
         label,
         keeper: "radio",
+        what: what + " " + comText(mhz),
+        text: comText,
         line: what + " " + comText(mhz) + ": " + of,
         notTaken: what + " " + comText(mhz) + " not taken by this aircraft",
       });
@@ -540,6 +549,8 @@
         part: ident(fac),
         label: "NAV" + n,
         keeper: "radio",
+        what,
+        text: navText,
         line: what + ": the route's " + (n === 1 ? "first" : "second") + " VOR",
         notTaken: what + " not taken by this aircraft",
       });
@@ -564,6 +575,8 @@
       part: ident(ndb),
       label: "ADF",
       keeper: "radio",
+      what,
+      text: adfText,
       line: what + ": the route's first NDB",
       notTaken: what + " not taken by this aircraft",
     });
@@ -659,42 +672,62 @@
   /**
    * Reads step s back, see CockpitSetup.setUp, before being what the
    * aircraft held right before the set-up, by key, and returns the line
-   * to tell of it, "" for none. s.got: the value read; s.result: "set",
-   * also where the aircraft rounded it to its own steps, the one nearest
-   * to what was set, s.shown its line then; "not" where it is as before,
-   * or where a KAS 297B's knob turned it, but not to want, see
-   * altitudeSet; else "", the pilot's, set meanwhile, only logged.
+   * to tell of it. s.got: the value read; s.result: "set", also where the
+   * aircraft rounded it to its own steps, see takenLine; "not" where it
+   * is as before, or where a KAS 297B's knob turned it, but not to want,
+   * see altitudeSet; else "", changed meanwhile, e.g. by a GTN that
+   * booted and put back a frequency it stored, its line saying so. s.shown
+   * is the line. Each not set is set again by the recheck, see
+   * CockpitSetup.recheck.
    * @param {SetupStep} s
    * @param {Record<string, number>} before
    */
   function readStep(s, before) {
     const got = setupVar(s.key);
     s.got = got;
-    if (sameSetupVar(s.key, got, s.want)) {
+    const taken = takenLine(s, got);
+    if (taken) {
       s.result = "set";
-      s.shown = s.line;
-      return s.shown;
+    } else if (s.byKnob || sameSetupVar(s.key, got, before[s.key])) {
+      s.result = "not";
+    } else {
+      s.result = "";
+    }
+    s.shown =
+      taken || (s.result === "not" ? s.notTaken : meanwhileLine(s, got));
+    return s.shown;
+  }
+
+  /**
+   * The line of step s, see readStep, where got, the value read, is as
+   * set: also where the aircraft rounded it to its own steps, the one
+   * nearest to what was set, then as it has it, e.g. "COM1 Delivery
+   * 121.855: EDDP's, of the sim's airport data (taken as 121.850)"; ""
+   * where it isn't. Also where the aircraft had that one already: taken,
+   * as it has it.
+   * @param {SetupStep} s
+   * @param {number} got
+   */
+  function takenLine(s, got) {
+    if (sameSetupVar(s.key, got, s.want)) {
+      return s.line;
     }
     if (roundedSetupVar(s.key, got, s.want)) {
-      // Also where it had that one already: taken, as it has it.
-      s.result = "set";
-      s.shown = s.line + " (taken as " + setupVarText(s.key, got) + ")";
-      return s.shown;
+      return s.line + " (taken as " + setupVarText(s.key, got) + ")";
     }
-    if (s.byKnob || sameSetupVar(s.key, got, before[s.key])) {
-      s.result = "not";
-      return s.notTaken;
-    }
-    s.result = "";
-    console.log(
-      "[SkyDemonConnect] " +
-        s.label +
-        " set to " +
-        got +
-        " meanwhile, not " +
-        s.want,
-    );
     return "";
+  }
+
+  /**
+   * The line of step s, see readStep, changed meanwhile to got, neither
+   * as set nor as before, e.g. "COM1 Delivery 121.730: changed to
+   * 121.900 meanwhile": within the set-up's seconds, the aircraft's own,
+   * e.g. a frequency a GTN stored, can't be told from the pilot's.
+   * @param {SetupStep} s
+   * @param {number} got
+   */
+  function meanwhileLine(s, got) {
+    return s.what + ": changed to " + s.text(got) + " meanwhile";
   }
 
   /**
