@@ -131,6 +131,10 @@
   // 3 bytes at most in UTF-8, within what SkyDemonConnect takes,
   // routeserver's MaxSetupDone, as contract_internal_test.go checks.
   const SETUP_DONE_MAX = 1000;
+  // The departure's frequencies in the sim go to SkyDemonConnect for the
+  // log, see frequencyList, in at most this many characters, counted as
+  // SETUP_DONE_MAX's are, within routeserver's MaxFreqs.
+  const FREQS_MAX = 1000;
   // Waiting for the avionics' power this long, the cockpit set-up logs
   // what the aircraft's power signals say, see powerSignals: an aircraft
   // of its own electrical system may not tell its avionics' power by

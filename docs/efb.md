@@ -485,13 +485,19 @@ for it, once a flight:
 2. **COM radios:** from MSFS's data of the airport at the route's first
    point:
    - COM1's active frequency to the first you call there: its Delivery,
-     else its Ground, else its Tower, else, at a field without a tower,
-     its CTAF, else its Unicom, e.g. `COM ATIS/TWR` on the MFD at an
-     airport with a Tower but neither Delivery nor Ground. Its standby
-     to the next of these you call on another frequency, then, at an
-     airport with a Tower, CTAF or Unicom, its Departure radar, then
-     its Approach, e.g. Ground after Delivery, the Tower after Ground,
-     the Departure radar after the Tower.
+     else its Apron, else its Ground, else its Tower, else, at a field
+     without a tower, its CTAF, else its Unicom, e.g. `COM ATIS/TWR` on
+     the MFD at an airport with a Tower but neither Delivery nor Ground.
+     Its standby to the next of these you call on another frequency,
+     then, at an airport with a Tower, CTAF or Unicom, its Departure
+     radar, then its Approach, e.g. Ground after Delivery, the Tower
+     after Ground, the Departure radar after the Tower. An Apron, as at
+     EDDM or EDDB, is a Ground that MSFS's data names so, e.g. `APRON`,
+     but not also Ground, e.g. `GROUND/APRON`, which is the Ground: the
+     Apron after Delivery, Ground after the Apron. Of several of a
+     kind, e.g. two Towers, it takes the first in MSFS's data; the log
+     lists them all, see
+     [Troubleshooting](troubleshooting.md#the-cockpit-set-up-in-the-log).
    - COM2's active frequency to the departure ATIS, else the first ATIS
      not named an arrival's, else the arrival ATIS, and its standby to
      another ATIS on another frequency, the arrival ATIS first. Their

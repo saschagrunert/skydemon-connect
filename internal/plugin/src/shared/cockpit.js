@@ -268,6 +268,55 @@
     return f ? f.mhz : NaN;
   }
 
+  /**
+   * What the sim's data has of airport's frequencies, for the log: e.g.
+   * "EDDM's frequencies in the sim: Clearance DELIVERY 121.730, Ground
+   * APRON 121.705, Tower TOWER N 118.705", each by its kind as
+   * FacilityFrequencyType names it, the sim's name, if any, and its
+   * frequency, of all the COM radios tune, in the sim's order, at most
+   * FREQS_MAX characters, those that don't fit counted, e.g. "and 4
+   * more"; without any, e.g. "EDXY has no COM frequencies in the sim";
+   * "" without airport. It tells what the set-up picks from, see
+   * departureCalls and departureAtis.
+   */
+  function frequencyList(airport) {
+    const kinds = /** @type {Record<string, unknown>} */ (
+      /** @type {unknown} */ (FREQUENCY)
+    );
+    /** @type {string[]} */
+    const all = [];
+    for (const f of (airport && airport.frequencies) || []) {
+      const mhz = Number(f && f.freqMHz);
+      if (!f || !(mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ)) {
+        continue;
+      }
+      const kind =
+        Object.keys(kinds).find((k) => kinds[k] === f.type) || "type " + f.type;
+      const name = String(f.name || "").trim();
+      all.push(kind + (name ? " " + name : "") + " " + comText(mhz));
+    }
+    if (!airport) {
+      return "";
+    }
+    if (all.length === 0) {
+      return ident(airport) + " has no COM frequencies in the sim";
+    }
+    const head = ident(airport) + "'s frequencies in the sim: ";
+    // Room for the count of those left out, e.g. ", and 99 more".
+    const room = FREQS_MAX - 16;
+    let text = head;
+    let n = 0;
+    for (const f of all) {
+      const next = text + (n > 0 ? ", " : "") + f;
+      if (next.length > room) {
+        break;
+      }
+      text = next;
+      n++;
+    }
+    return n < all.length ? text + ", and " + (all.length - n) + " more" : text;
+  }
+
   /** A COM frequency as the radios show it: 121.855. */
   function comText(mhz) {
     return mhz.toFixed(3);
@@ -706,10 +755,14 @@
       // that a set again queued or running then gives up. See again.
       // latest: what the set-up, or a set again, last told, see attempt,
       // null before: only its recheck tells, see recheck.
+      // freqs: the departure's frequencies in the sim, as the set-up
+      // looked them up, see frequencyList, for SkyDemonConnect's log, ""
+      // before.
       /** @type {SetupApplied | null} */
       this.applied = null;
       /** @type {SetupTold | null} */
       this.latest = null;
+      this.freqs = "";
       /** @type {ServerRoute | null} */
       this.setupRoute = null;
       /** @type {{ w: SetupFor, current: () => boolean } | null} */
@@ -1059,6 +1112,8 @@
       altitudeSteps(found, steps, skipped);
       courseSteps(found, steps, skipped);
       qnhSteps(steps, skipped);
+      // What the set-up picks the radios' frequencies from, for the log.
+      this.freqs = frequencyList(found.departure);
       comSteps(found, steps, skipped);
       navaidSteps(found, steps, skipped);
       const plan = loadsPlan(found, null, skipped);

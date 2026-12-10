@@ -74,8 +74,9 @@ const maxEFBPauses = 40
 // shown; between flights it doesn't ask, and while it counts
 // SkyDemonConnect as down, after a few answers it took for failures,
 // only every 30 s. After efbAnewAfter without, its flight, what its
-// cockpit set-up does, its pilot log's leg and the GPS's waypoints are
-// logged again, even if the same: MSFS may have restarted meanwhile,
+// cockpit set-up does, its pilot log's leg, the GPS's waypoints and the
+// departure's frequencies, see logFreqs, are logged again, even if the
+// same: MSFS may have restarted meanwhile,
 // counting the flights from 1 again.
 const (
 	efbQuietFor   = 30 * time.Second
@@ -102,6 +103,7 @@ func (s *Server) logEFB(query url.Values) {
 		s.once.changed(&s.once.efbSetup, "", now)
 		s.once.changed(&s.once.efbLeg, "", now)
 		s.once.changed(&s.once.efbGPS, "", now)
+		s.once.changed(&s.once.efbFreqs, "", now)
 	}
 
 	flight := efbFlight(query.Get(FlightParam))
