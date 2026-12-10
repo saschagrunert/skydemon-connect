@@ -490,8 +490,8 @@ for it, once a flight:
 1. **Fuel and payload:** the route's, as
    [Load fuel and payload](#fuel-and-payload) puts them into the
    aircraft, only with the engines off and the parking brake set.
-2. **COM radios:** from MSFS's data of the airport at the route's first
-   point:
+2. **COM radios and their receive:** from MSFS's data of the airport at
+   the route's first point:
    - COM1's active frequency to the first you call there: its Delivery,
      else its Apron, else its Ground, else its Tower, else, at a field
      without a tower, its CTAF, else its Unicom, e.g. `COM ATIS/TWR` on
@@ -510,14 +510,23 @@ for it, once a flight:
      not named an arrival's, else the arrival ATIS, and its standby to
      another ATIS on another frequency, the arrival ATIS first. Their
      names in MSFS's data tell them apart, e.g. `ATIS DEP` or
-     `ARR ATIS`.
-   - A standby without a next frequency stays as it is.
+     `ARR ATIS`. Without another ATIS, as at EDDM, its standby goes to
+     the guard frequency, "COM2 standby guard 121.500"; without any
+     ATIS, or without that airport, its active frequency stays as it is,
+     its standby to guard all the same.
+   - COM1's standby without a next frequency stays as it is.
+   - Each COM radio's receive on, so that you hear both, also without an
+     airport there, e.g. "COM2 receive on": where the audio panel's
+     button shows it off, by `COM1_RECEIVE_SELECT` or
+     `COM2_RECEIVE_SELECT`, as the button does, a radio you transmit on
+     heard all the same. The mic, the radio you transmit on, stays as you
+     set it, and no receive is turned off.
    - Where the route's lookup found no airport there, e.g. as MSFS still
      loaded the flight, the set-up looks for it again, by its code as
      SkyDemonConnect finds it among MSFS's airports, then within 1 NM;
-     found neither way, its line says so, e.g. "COM not set: no airport
-     at the route's start in the sim: none within 1 NM of it, nor EDDP
-     by its code".
+     found neither way, its line says so, e.g. "COM frequencies of the
+     departure not set: no airport at the route's start in the sim: none
+     within 1 NM of it, nor EDDP by its code".
 3. **NAV and ADF:** NAV1's standby frequency to the route's first VOR,
    NAV2's to its second, and the ADF's standby to its first NDB.
 4. **Heading and course:** the heading bug, with an autopilot, and the

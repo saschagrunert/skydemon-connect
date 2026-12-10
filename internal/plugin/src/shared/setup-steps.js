@@ -322,29 +322,76 @@
   }
 
   /**
-   * COM2 to the departure's ATIS, its standby to another of a different
-   * frequency, see departureAtis; COM1 to the first frequency the pilot
-   * calls there, its standby to the next, see departureCalls: of the
-   * sim's airport data, of the airport at the route's first point, an
-   * aerodrome, else none, skipped saying why, see SetupFor.noDeparture.
-   * A standby without a next stays as it is. A radio the aircraft lacks
-   * is left out. See CockpitSetup.attempt for steps and skipped.
+   * The COM radios' frequencies, see frequencySteps, then each radio's
+   * receive on, also without a departure, so that the pilot hears both:
+   * by COM1_RECEIVE_SELECT and COM2_RECEIVE_SELECT, sent only where it
+   * reads off, read as an audio panel's buttons, see SETUP_VARS, and
+   * read back so. A receive is never turned off, nor the mic's radio,
+   * the transmitter, changed: that stays the pilot's. A radio the
+   * aircraft lacks is left out. See CockpitSetup.attempt for steps and
+   * skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
    */
   function comSteps(w, steps, skipped) {
+    frequencySteps(w, steps, skipped);
+    for (const n of [1, 2]) {
+      if (!SimVar.GetSimVarValue("COM AVAILABLE:" + n, "bool")) {
+        continue;
+      }
+      const key = "com" + n + "rx";
+      const what = "COM" + n + " receive on";
+      steps.push({
+        key,
+        want: 1,
+        // Only where it reads off, as a GMA 340's button sends it: an
+        // aircraft may take the event as a toggle. On already, it is
+        // taken as it is, see readStep.
+        set: () =>
+          sameSetupVar(key, setupVar(key), 1)
+            ? Promise.resolve(true)
+            : sendKey("K:COM" + n + "_RECEIVE_SELECT", "number", 1),
+        group: "COM",
+        part: "",
+        label: "COM" + n + " RX",
+        keeper: "audio panel",
+        what,
+        text: (v) => setupVarText(key, v),
+        line: what,
+        notTaken: what + " not taken by this aircraft",
+      });
+    }
+  }
+
+  /**
+   * COM2 to the departure's ATIS, its standby to another of a different
+   * frequency, see departureAtis, else to the guard frequency, GUARD_MHZ;
+   * COM1 to the first frequency the pilot calls there, its standby to
+   * the next, see departureCalls: of the sim's airport data, of the
+   * airport at the route's first point, an aerodrome, else none, skipped
+   * saying why, see SetupFor.noDeparture. Without an ATIS, or without
+   * that airport, COM2's active stays as it is, its standby to guard all
+   * the same. COM1's standby without a next stays as it is. A radio the
+   * aircraft lacks is left out. See CockpitSetup.attempt for steps and
+   * skipped.
+   * @param {SetupFor} w
+   * @param {SetupStep[]} steps
+   * @param {string[]} skipped
+   */
+  function frequencySteps(w, steps, skipped) {
     const airport = w.departure;
     if (!airport) {
       skipped.push(
-        "COM not set: no airport at the route's start in the sim" +
+        "COM frequencies of the departure not set: no airport at the route's start in the sim" +
           (w.noDeparture ? ": " + w.noDeparture : ""),
       );
-      return;
     }
-    const of = ident(airport) + "'s, of the sim's airport data";
-    /** @type {(key: string, event: string, mhz: number, label: string, what: string, part: string) => void} */
-    const com = (key, event, mhz, label, what, part) => {
+    const of = airport ? ident(airport) + "'s, of the sim's airport data" : "";
+    // from: where the frequency came from, as its line says it, "" for
+    // none of the airport's data.
+    /** @type {(key: string, event: string, mhz: number, label: string, what: string, part: string, from?: string) => void} */
+    const com = (key, event, mhz, label, what, part, from = of) => {
       steps.push({
         key,
         want: mhz,
@@ -355,40 +402,50 @@
         keeper: "radio",
         what: what + " " + comText(mhz),
         text: comText,
-        line: what + " " + comText(mhz) + ": " + of,
+        line: what + " " + comText(mhz) + (from ? ": " + from : ""),
         notTaken: what + " " + comText(mhz) + " not taken by this aircraft",
       });
     };
     const has = (n) => !!SimVar.GetSimVarValue("COM AVAILABLE:" + n, "bool");
 
     // A standby has no part in the summary, which stays short.
-    const atis = departureAtis(airport);
+    const atis = airport ? departureAtis(airport) : null;
     if (!has(2)) {
       skipped.push("COM2 not set: no COM2");
-    } else if (!atis) {
-      skipped.push("COM2 not set: no ATIS in the sim's airport data");
     } else {
-      const a = atis.active;
-      com(
-        "com2",
-        "K:COM2_RADIO_SET_HZ",
-        a.mhz,
-        "COM2",
-        "COM2 " + a.what,
-        "ATIS",
-      );
-      if (atis.standby) {
+      if (!atis) {
+        if (airport) {
+          skipped.push(
+            "COM2 active not set: no ATIS in the sim's airport data",
+          );
+        }
+      } else {
+        const a = atis.active;
         com(
-          "com2s",
-          "K:COM2_STBY_RADIO_SET_HZ",
-          atis.standby.mhz,
-          "COM2 STBY",
-          "COM2 standby " + atis.standby.what,
-          "",
+          "com2",
+          "K:COM2_RADIO_SET_HZ",
+          a.mhz,
+          "COM2",
+          "COM2 " + a.what,
+          "ATIS",
         );
       }
+      // Without a second ATIS, guard: not of the airport's data.
+      const s = atis && atis.standby;
+      com(
+        "com2s",
+        "K:COM2_STBY_RADIO_SET_HZ",
+        s ? s.mhz : GUARD_MHZ,
+        "COM2 STBY",
+        "COM2 standby " + (s ? s.what : "guard"),
+        "",
+        s ? of : "",
+      );
     }
 
+    if (!airport) {
+      return;
+    }
     const calls = departureCalls(airport);
     if (!has(1)) {
       skipped.push("COM1 not set: no COM1");
