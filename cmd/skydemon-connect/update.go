@@ -375,20 +375,7 @@ func (a *appUpdate) downloadedNotice() *notice {
 }
 
 // opening is what opens page in the browser, nil for "".
-func (a *appUpdate) opening(page string) func() error {
-	if page == "" {
-		return nil
-	}
-
-	return func() error {
-		err := a.open(page)
-		if err != nil {
-			return fmt.Errorf("couldn't open %s in the browser: %w", page, err)
-		}
-
-		return nil
-	}
-}
+func (a *appUpdate) opening(page string) func() error { return openingPage(a.open, page) }
 
 // due reports whether the update is to be installed now, for the tray,
 // which then quits: one is ready, of the channel now, MSFS isn't running

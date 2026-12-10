@@ -83,6 +83,33 @@ func TestAlreadyRunning(t *testing.T) {
 	}
 }
 
+// Asked again while this process holds the mutex, AlreadyRunning doesn't
+// take its own for another instance's; once let go, it takes it again.
+// Not parallel: it takes the app's own mutex, which a copy of the app
+// running on this PC holds, which skips it.
+//
+//nolint:paralleltest // the process's one mutex
+func TestAlreadyRunningOwn(t *testing.T) {
+	running, err := AlreadyRunning()
+	if err != nil || running {
+		t.Skipf("the app's mutex is held, or can't be told: %v, %v", running, err)
+	}
+
+	defer ReleaseInstance()
+
+	running, err = AlreadyRunning()
+	if running || err != nil {
+		t.Errorf("again: %v, %v", running, err)
+	}
+
+	ReleaseInstance()
+
+	running, err = AlreadyRunning()
+	if running || err != nil || !HeldInstance() {
+		t.Errorf("after letting go: %v, %v", running, err)
+	}
+}
+
 // A mutex whose name an object of another kind has can't tell whether
 // another instance runs: not taken for none running, which would let a
 // second copy run without the mutex.

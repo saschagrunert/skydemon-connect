@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -138,7 +139,7 @@ type tokenRead struct {
 // runRoutesOff.
 func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
 	if c.noRoute {
-		runRoutesOff(ctx, links.notices, l)
+		runRoutesOff(ctx, links, l)
 
 		return
 	}
@@ -155,7 +156,7 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		namer: func(l *log.Logger) route.Namer {
 			return newLiveOpenAIP(func() (*openaip.Namer, bool) {
 				return openAIPNamer(appDir(), os.Getenv, airportsOf(links.server.airports),
-					links.notices, l)
+					links.notices, sameKey(links.keyChanges), l)
 			}, links.keyChanges)
 		},
 		towns: func(l *log.Logger) *townNames {
@@ -165,15 +166,16 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 }
 
 // runRoutesOff tells the plugin, while SkyDemon routes are off, that they
-// are, until ctx is done, and the EFB app notices, see runRoutesOffWith.
-func runRoutesOff(ctx context.Context, notices *noticeHub, l *log.Logger) {
+// are, until ctx is done, and the EFB app links' notices, see
+// runRoutesOffWith.
+func runRoutesOff(ctx context.Context, links routeLinks, l *log.Logger) {
 	runRoutesOffWith(ctx, l, routeEnv{
 		installs: exexml.Find(),
 		addr:     routeserver.Addr,
 
 		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
 		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
-	}, nil, notices)
+	}, nil, links.notices, links.problems)
 }
 
 // cockpitSetupOf is setup, the cockpit set-up's switch a test gives,
@@ -191,20 +193,38 @@ func cockpitSetupOf(setup routeserver.Setup, l *log.Logger) routeserver.Setup {
 // token, until ctx is done: they would say else that SkyDemonConnect
 // doesn't run, with setup's switch of the cockpit set-up, see
 // cockpitSetupOf, and the EFB app notices' notices. The plugin is left as
-// it is, and a port another program uses is only logged.
+// it is. A port another program uses, or that can't be served on, and a
+// token that can't be read, or of a Community folder behind a link, are
+// noted in problems, nil for none, muted, see routeProblems.mute: only
+// logged, but the EFB app can't get the notices then, so that the tray
+// tells them, see noticeHub.next.
 func runRoutesOffWith(
 	ctx context.Context,
 	l *log.Logger,
 	env routeEnv,
 	setup routeserver.Setup,
 	notices *noticeHub,
+	problems *routeProblems,
 ) {
 	read := env.tokenRead
 	if read == nil {
 		read = &tokenRead{wait: 0, copied: ""}
 	}
 
-	token, _ := plugin.ReadToken(userDirs(env.installs), read.copied, read.wait, pluginOwners(), l)
+	problems.mute()
+
+	// The plugin isn't updated with the routes off: one whose token
+	// can't be read, or isn't looked at behind a link, keeps the one it
+	// has, which the answers can't prove.
+	token, err := plugin.ReadToken(userDirs(env.installs), read.copied, read.wait,
+		pluginOwners(), l)
+
+	switch {
+	case errors.Is(err, plugin.ErrExposedLink):
+		problems.set(problemBehindLink)
+	case err != nil:
+		problems.set(problemToken)
+	}
 
 	// The cockpit set-up's switch is told all the same, as the EFB app
 	// shows it.
@@ -214,7 +234,7 @@ func runRoutesOffWith(
 	})
 
 	l.Printf("route: SkyDemon routes off; the route plugin and the EFB app are told so")
-	serveRoutes(ctx, srv, &env, nil, l)
+	serveRoutes(ctx, srv, &env, problems, l)
 }
 
 func runRoutesWith(
@@ -251,7 +271,7 @@ func runRoutesWith(
 		l.Printf("route: %v; set -routes to SkyDemon's Routes folder", err)
 		links.server.noServer()
 
-		n := warningNotice("", noRoutesFolderText)
+		n := runWarning("", noRoutesFolderText)
 		n.noEFB = true // no route server runs to tell the EFB app
 		links.notices.add(n)
 
@@ -401,8 +421,10 @@ func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
 
 	dirs := userDirs(env.installs)
 
-	token, failed := plugin.ReadToken(dirs, read.copied, read.wait, links.owners, l)
-	if failed {
+	// A Community folder behind a link is told by the install's refusal,
+	// see refusalOf.
+	token, err := plugin.ReadToken(dirs, read.copied, read.wait, links.owners, l)
+	if err != nil && !errors.Is(err, plugin.ErrExposedLink) {
 		links.problems.set(problemToken)
 	}
 
@@ -410,12 +432,16 @@ func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
 		Dirs:      dirs,
 		Version:   version,
 		Token:     token,
+		Copied:    read.copied,
 		Owners:    links.owners,
 		Running:   env.running,
 		OnRefused: func(why error) { links.problems.set(refusalOf(why)) },
-		OnGaveUp:  func() { links.notices.add(warningNotice("", pluginNotUpdatedText)) },
-		Pace:      env.pace,
-		Log:       l,
+		OnGaveUp:  func() { links.notices.add(runWarning("", pluginNotUpdatedText)) },
+		// The plugin with the new token, as MSFS loads it at its next
+		// start, proves the answers again.
+		OnInstalled: func() { links.problems.end(problemToken) },
+		Pace:        env.pace,
+		Log:         l,
 	}
 }
 
@@ -620,9 +646,9 @@ func installPlugin(
 ) {
 	dirs := userDirs(installs)
 	owners := pluginOwners()
-	token, _ := plugin.ReadToken(dirs, tokenCopy, plugin.TokenWait, owners, l)
+	token, _ := plugin.ReadToken(dirs, tokenCopy, plugin.TokenWait, owners, l) // logged
 	upkeep := plugin.Upkeep{
-		Dirs: dirs, Version: version, Token: token, Owners: owners, Log: l,
+		Dirs: dirs, Version: version, Token: token, Copied: tokenCopy, Owners: owners, Log: l,
 	}
 
 	upkeep.Install(update)

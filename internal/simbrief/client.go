@@ -56,8 +56,8 @@ type Plan struct {
 	// flown.
 	Points []Point
 	// LevelFt is the cruise altitude, in feet, a flight level with
-	// FlightLevel, e.g. 7500 for FL75: at or above the origin's
-	// transition altitude.
+	// FlightLevel, e.g. 7500 for FL75: above the origin's transition
+	// altitude, or at or above 18,000 ft.
 	LevelFt     int
 	FlightLevel bool
 	// CruiseKt is the cruise's true airspeed planned, in knots, 0
@@ -74,7 +74,7 @@ type Plan struct {
 	// starts at the point before its fixes, Via.
 	Procedures Procedures
 	// Generated is when SimBrief made the plan, and Departure when it
-	// plans the takeoff, else off blocks, UTC, the zero time for none.
+	// plans off blocks, else the takeoff, UTC, the zero time for none.
 	Generated time.Time
 	Departure time.Time
 	// Alternate is the destination's alternate, as a route from it, nil

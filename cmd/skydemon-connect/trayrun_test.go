@@ -219,6 +219,30 @@ func TestRunTrayKeepsNotices(t *testing.T) {
 	}
 }
 
+// A tray that fails keeps the notices not told for the next start all
+// the same. Started by MSFS, -auto, with a log, which has the error: on
+// Windows, a box would wait for a click.
+func TestRunTrayFailedKeepsNotices(t *testing.T) {
+	t.Parallel()
+
+	dir, kept := t.TempDir(), t.TempDir()
+	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	writeFiles(t, dir, map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"})
+
+	conn := testutil.ListenUDP(t)
+	c := flags(t, "-auto", "-udp", conn.LocalAddr().String())
+	env := testTray(t, dir, func(*tray.Options) error { return tray.ErrStopped })
+	env.noticesDir = kept
+
+	if code := runTrayWith(c, exe, env); code != exitError {
+		t.Fatalf("code %d", code)
+	}
+
+	if !strings.Contains(testutil.ReadFile(t, kept, noticesKeptFile), logfile.Crash) {
+		t.Errorf("not kept:\n%s", testutil.ReadFile(t, dir, logfile.Name))
+	}
+}
+
 // A new version that put the old one's files back starts the old one in
 // its place, as it was started, and ends; one started while another
 // copy installs an update ends at once. Neither starts the feed.

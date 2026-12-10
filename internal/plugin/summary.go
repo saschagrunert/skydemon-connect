@@ -18,8 +18,10 @@ type Summary struct {
 	// failed in, which may have left the older package, or one that holds
 	// another package of the name, or its package couldn't be looked at.
 	// Installed: a package was installed or replaced, in at least one
-	// installation.
-	Later, Foreign, Ours, Unsure, Installed bool
+	// installation. Current: each installation that can run the plugin
+	// holds this package, up to date, with nothing left, failed or
+	// refused in any, see allCurrent.
+	Later, Foreign, Ours, Unsure, Installed, Current bool
 	// Refused is the first Result.Refused, nil for none: the package
 	// isn't, or wouldn't be, installed or updated by a copy run as
 	// administrator, which doesn't try again.
@@ -55,8 +57,32 @@ func Summarize(results []Result) Summary {
 		return r.Err == nil && !r.Foreign
 	})
 	s.Unsure = found > 0
+	s.Current = allCurrent(results)
 
 	return s
+}
+
+// allCurrent reports whether each installation that can run the plugin,
+// at least one, holds this package, up to date: none failed, was
+// refused, holds another, or an older one. One without a UserCfg.opt,
+// or without a packages folder in it, e.g. left from an MSFS
+// uninstalled, runs none; one whose UserCfg.opt can't be read may.
+func allCurrent(results []Result) bool {
+	counted := 0
+
+	for _, r := range results {
+		switch {
+		case r.Community == "" && (errors.Is(r.Err, fs.ErrNotExist) ||
+			errors.Is(r.Err, errNoPackagesPath)):
+			continue
+		case r.Err != nil || r.Foreign || r.Outdated || r.Refused != nil:
+			return false
+		}
+
+		counted++
+	}
+
+	return counted > 0
 }
 
 // Pending reports whether r leaves more to do: an update left for later,

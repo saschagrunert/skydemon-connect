@@ -29,6 +29,10 @@ const (
 	// Community folder, behind a link others may have put there, see
 	// pluginBehindLinkText.
 	problemBehindLink
+	// problemServe: the route server couldn't listen on the routes'
+	// port for another reason than another program using it, or stopped
+	// serving there, see serveFailedText.
+	problemServe
 )
 
 // text is what is told of p as it starts.
@@ -42,14 +46,17 @@ func (p routeProblem) text() string {
 		return portTakenText
 	case problemBehindLink:
 		return pluginBehindLinkText
+	case problemServe:
+		return serveFailedText
 	}
 
 	return ""
 }
 
 // line is the tray menu's line of p while it lasts, "" for none: the
-// token's lasts until MSFS restarts, which this copy doesn't follow, so
-// only its balloon tells it. Each is at most tray.MaxMenuLine long.
+// token's lasts until MSFS restarts with the plugin installed anew, which
+// this copy doesn't follow, so only its balloon tells it. Each is at most
+// tray.MaxMenuLine long.
 func (p routeProblem) line() string {
 	switch p {
 	case problemToken:
@@ -60,6 +67,8 @@ func (p routeProblem) line() string {
 		return "Routes not served: " + routeserver.Addr + " in use"
 	case problemBehindLink:
 		return "MSFS plugin not checked: others may move a folder above it"
+	case problemServe:
+		return "Routes not served: couldn't serve on " + routeserver.Addr
 	}
 
 	return ""
@@ -74,6 +83,23 @@ type routeProblems struct {
 	// now are the problems that last, and untold those of them whose
 	// balloon wasn't shown yet, the oldest first.
 	now, untold []routeProblem
+	// quiet: they are noted, for whether the EFB app can get the
+	// notices, see blocking, but neither told nor listed, see mute.
+	quiet bool
+}
+
+// mute has the problems noted from now on neither told nor listed: with
+// SkyDemon routes off, which the pilot chose, a port another program
+// uses is only logged, but still keeps the EFB app from the notices.
+func (r *routeProblems) mute() {
+	if r == nil {
+		return
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.quiet = true
 }
 
 // set notes that p started, unless it lasts already.
@@ -87,14 +113,21 @@ func (r *routeProblems) set(p routeProblem) {
 
 	if !slices.Contains(r.now, p) {
 		r.now = append(r.now, p)
-		r.untold = append(r.untold, p)
+
+		if !r.quiet {
+			r.untold = append(r.untold, p)
+		}
 	}
 }
 
 // portFree notes that the routes' port is free again, so that its
-// problem, the only one that ends while the app runs, is neither listed
-// nor told, if it wasn't yet.
-func (r *routeProblems) portFree() {
+// problem is neither listed nor told, if it wasn't yet.
+func (r *routeProblems) portFree() { r.end(problemPort) }
+
+// end notes that p is over, e.g. the port free again, or the token
+// installed anew, so that it is neither listed nor told, if it wasn't
+// yet, nor keeps the EFB app from the notices.
+func (r *routeProblems) end(p routeProblem) {
 	if r == nil {
 		return
 	}
@@ -102,13 +135,14 @@ func (r *routeProblems) portFree() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	is := func(p routeProblem) bool { return p == problemPort }
+	is := func(q routeProblem) bool { return q == p }
 	r.now = slices.DeleteFunc(r.now, is)
 	r.untold = slices.DeleteFunc(r.untold, is)
 }
 
 // notice is the warning of the oldest problem not told yet, nil for
-// none, once, see noticeHub: one that ends, the port's, goes stale then.
+// none, once, see noticeHub: one that ends, e.g. the port's, goes stale
+// then.
 func (r *routeProblems) notice() *notice {
 	if r == nil {
 		return nil
@@ -132,12 +166,13 @@ func (r *routeProblems) notice() *notice {
 
 // blocksEFB reports whether p keeps the EFB app from getting a proven
 // answer, so that it can't tell p, see notice.noEFB: the port another
-// program holds, a token that couldn't be read, or the Community folder
-// not looked at, whose plugin's token isn't known. Not a refused update:
-// the plugin there still has the token.
+// program holds, or that couldn't be served on, a token that couldn't
+// be read, or the Community folder not looked at, whose plugin's token
+// isn't known. Not a refused update: the plugin there still has the
+// token.
 func (p routeProblem) blocksEFB() bool {
 	switch p {
-	case problemPort, problemToken, problemBehindLink:
+	case problemPort, problemServe, problemToken, problemBehindLink:
 		return true
 	case problemRefused:
 	}
@@ -174,6 +209,10 @@ func (r *routeProblems) lines() []string {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	if r.quiet {
+		return nil
+	}
 
 	var lines []string
 

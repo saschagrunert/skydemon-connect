@@ -677,8 +677,11 @@ func (w logWriter) Write(p []byte) (int, error) {
 // accept reports whether r asks for the route, and answers it if not,
 // e.g. a POST to /vatsim.
 func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
-	// A web page that makes the browser ask 127.0.0.1, or a name that
-	// points there, gets nothing: the Host header gives it away.
+	// A web page that makes the browser ask a name that points to
+	// 127.0.0.1, e.g. by DNS rebinding, gets nothing: the Host header
+	// gives it away. One that asks 127.0.0.1 itself passes here: what
+	// keeps it out is the Origin check below, the header a form's POST
+	// needs, see fileOnly, and the answers it can't read cross-origin.
 	if r.Host != s.host {
 		http.Error(w, "forbidden", http.StatusForbidden)
 

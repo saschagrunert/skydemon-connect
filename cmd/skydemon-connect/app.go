@@ -525,8 +525,9 @@ func noticesOf(links *routeLinks) *noticeHub {
 }
 
 // gtnWarning is what the GTN's writer w warns of, once, see
-// gtn.Writer.Warning; nil for nothing, also without w. That a write keeps
-// failing goes stale once a write works.
+// gtn.Writer.Warning; nil for nothing, also without w. Each is of this
+// run only, see thisRun: the next start's writes find out anew. That a
+// write keeps failing goes stale once a write works.
 func gtnWarning(w *gtn.Writer) func() *notice {
 	return func() *notice {
 		if w == nil {
@@ -535,7 +536,7 @@ func gtnWarning(w *gtn.Writer) func() *notice {
 
 		text, failing := w.NextWarning()
 
-		n := warningNotice("", text)
+		n := runWarning("", text)
 		if n != nil && failing {
 			n.stale = func() bool { return !w.Failing() }
 		}

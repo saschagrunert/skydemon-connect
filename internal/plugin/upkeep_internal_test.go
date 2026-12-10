@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -87,6 +88,57 @@ func later(ctx context.Context, u *Upkeep, atEnd func()) <-chan struct{} {
 	return done
 }
 
+// The token is copied only once each installation holds the package with
+// it: not while one that can't be told may still run it with the token
+// before, which the copy would hide at the next start.
+func TestUpkeepCopiesCurrent(t *testing.T) {
+	t.Parallel()
+
+	user, _ := msfs(t)
+	unknown := t.TempDir()
+
+	// A UserCfg.opt that can't be read: its MSFS may run the plugin.
+	err := os.Mkdir(filepath.Join(unknown, userCfg), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	copied := filepath.Join(t.TempDir(), TokenCopyName)
+	u := &Upkeep{
+		Dirs: []string{unknown, user}, Version: "v1.0.0", Token: testToken, Copied: copied,
+		Log: testutil.Log(t),
+	}
+
+	if st := u.Install(true); !st.Installed || st.Current || copiedToken(copied) != "" {
+		t.Errorf("one unknown: %+v, copy %q", st, copiedToken(copied))
+	}
+
+	u.Dirs = []string{user}
+	if st := u.Install(true); !st.Current || copiedToken(copied) != testToken {
+		t.Errorf("each current: %+v, copy %q", st, copiedToken(copied))
+	}
+}
+
+// An update found while MSFS closed is installed at once, as
+// OnInstalled tells; one found while MSFS runs isn't.
+func TestUpkeepInstalled(t *testing.T) {
+	t.Parallel()
+
+	for _, runs := range []bool{false, true} {
+		u, _ := oldUpkeep(t, func() bool { return runs })
+
+		var installed atomic.Int32
+
+		u.OnInstalled = func() { installed.Add(1) }
+
+		u.Start()
+
+		if want := map[bool]int32{false: 1, true: 0}[runs]; installed.Load() != want {
+			t.Errorf("MSFS runs %v: told %d times, want %d", runs, installed.Load(), want)
+		}
+	}
+}
+
 // An update found while MSFS runs waits until MSFS is closed, or until the
 // app stops, which atEnd is then left to.
 func TestUpkeepLater(t *testing.T) {
@@ -100,8 +152,12 @@ func TestUpkeepLater(t *testing.T) {
 
 			u, target := oldUpkeep(t, running.Load)
 
+			var installed atomic.Int32
+
+			u.OnInstalled = func() { installed.Add(1) }
+
 			st, whileRunning := u.Start()
-			if !st.Later || !u.Updating() || whileRunning {
+			if !st.Later || !u.Updating() || whileRunning || installed.Load() != 0 {
 				t.Fatalf("%s: no update left for later: %+v", closed, st)
 			}
 
@@ -125,7 +181,7 @@ func TestUpkeepLater(t *testing.T) {
 				time.Sleep(u.Pace.Retry)
 				synctest.Wait()
 
-				if changed(t, target) || u.Updating() || u.Refused() {
+				if changed(t, target) || u.Updating() || u.Refused() || installed.Load() != 1 {
 					t.Fatalf("%s: not updated once MSFS was closed", closed)
 				}
 			}
@@ -432,8 +488,9 @@ func TestUpkeepDenied(t *testing.T) {
 	}
 }
 
-// A token that can't be read is told as failed, with a new one; the next
-// time the copy kept of it is used, as the log says.
+// A token that can't be read is told as failed, with a new one, not
+// copied: the next time, again a new one. Once installed, it is copied,
+// and used while the package can't be read, as the log says.
 func TestReadToken(t *testing.T) {
 	t.Parallel()
 
@@ -444,23 +501,38 @@ func TestReadToken(t *testing.T) {
 	copied := filepath.Join(t.TempDir(), TokenCopyName)
 	l, out := testutil.Logger()
 
-	token, failed := ReadToken([]string{user}, copied, 0, nil, l)
-	if !tokenRE.MatchString(token) || !failed ||
+	token, err := ReadToken([]string{user}, copied, 0, nil, l)
+	if !tokenRE.MatchString(token) || err == nil || errors.Is(err, ErrExposedLink) ||
 		!strings.Contains(out.String(), "; a new token is used") {
-		t.Errorf("token %q, failed %v; log:\n%s", token, failed, out.String())
+		t.Errorf("token %q, %v; log:\n%s", token, err, out.String())
 	}
 
 	l, out = testutil.Logger()
 
-	got, failed := ReadToken([]string{user}, copied, 0, nil, l)
-	if got != token || failed || !strings.Contains(out.String(), "; the token kept in "+copied) {
-		t.Errorf("token %q, kept %q, failed %v; log:\n%s", got, token, failed, out.String())
+	again, err := ReadToken([]string{user}, copied, 0, nil, l)
+	if again == token || err == nil || !strings.Contains(out.String(), "; a new token is used") {
+		t.Errorf("again: token %q, first %q, %v; log:\n%s", again, token, err, out.String())
+	}
+
+	u := &Upkeep{Dirs: []string{user}, Version: "v1.0.1", Token: again, Copied: copied, Log: l}
+	if st := u.Install(true); !st.Installed {
+		t.Fatalf("not installed: %+v", st)
+	}
+
+	testutil.WriteFile(t, filepath.Join(community, Name, stampName), `{"version":`)
+
+	l, out = testutil.Logger()
+
+	got, err := ReadToken([]string{user}, copied, 0, nil, l)
+	if got != again || err != nil ||
+		!strings.Contains(out.String(), "; the token kept in "+copied) {
+		t.Errorf("token %q, installed %q, %v; log:\n%s", got, again, err, out.String())
 	}
 
 	l, out = testutil.Logger()
 
-	if _, failed := ReadToken([]string{t.TempDir()}, "", 0, nil, l); failed ||
-		!strings.Contains(out.String(), "gets a new token") {
-		t.Errorf("without a package: failed %v; log:\n%s", failed, out.String())
+	_, err = ReadToken([]string{t.TempDir()}, "", 0, nil, l)
+	if err != nil || !strings.Contains(out.String(), "gets a new token") {
+		t.Errorf("without a package: %v; log:\n%s", err, out.String())
 	}
 }

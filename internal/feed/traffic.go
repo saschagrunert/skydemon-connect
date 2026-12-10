@@ -188,13 +188,12 @@ func movedOn(
 // GDL90 to their addresses too, see GDL90Targets. Failures show in the
 // position sends, which go to the same destinations.
 func (f *Feed) sendTraffic(traffic []position.Traffic, dests []netip.AddrPort, gdl bool) {
-	for _, tr := range traffic {
-		msg := []byte(foreflight.XTRAFFIC(f.out.Name, tr))
-
-		for _, t := range dests {
-			_, _ = f.out.UDP.WriteToUDPAddrPort(msg, t)
-		}
+	msgs := make([][]byte, len(traffic))
+	for i, tr := range traffic {
+		msgs[i] = []byte(foreflight.XTRAFFIC(f.out.Name, tr))
 	}
+
+	f.sendAll(msgs, dests)
 
 	if gdl {
 		f.sendGDL90Traffic(traffic, GDL90Targets(dests))

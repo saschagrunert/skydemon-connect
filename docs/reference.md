@@ -1,5 +1,11 @@
 # SkyDemonConnect in detail
 
+<!-- Links to the sections that moved to install.md and
+troubleshooting.md land here, which points there. -->
+
+<a id="update-and-uninstall"></a><a id="more-troubleshooting"></a>
+<a id="simconnectdll"></a><a id="the-icon-is-red-for-udp-or-a-com-port"></a>
+<a id="the-routes-port-is-in-use"></a><a id="msfs-starts-it-but-it-doesnt-run"></a>
 What the [README](../README.md) leaves out: the tray menu, the log,
 starting with MSFS or Windows, the demo, traffic, GDL90, updates, the
 settings and all options, and sending to a tablet. Installing, updating
@@ -83,7 +89,9 @@ long as it lasts, and a balloon tells it once as it starts:
 `Routes not served: 127.0.0.1:49080 in use` while another program has
 the routes' port, see
 [The routes' port is in use](troubleshooting.md#the-routes-port-is-in-use),
-with the route then as `Route not served: EDDP-EDAC`; or
+with the route then as `Route not served: EDDP-EDAC`;
+`Routes not served: couldn't serve on 127.0.0.1:49080` when it couldn't
+for another reason, which **Open log** says; or
 `MSFS plugin not updated: others may change Community` while a copy run
 as administrator refuses to update the plugin, see
 [Run as administrator](#run-as-administrator). The MFD and the EFB app

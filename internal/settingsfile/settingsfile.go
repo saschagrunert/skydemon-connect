@@ -37,9 +37,10 @@ type Setting struct {
 func (s Setting) String() string { return s.Name + "=" + s.Value }
 
 // OfOption is the setting of an option as the command line has it, e.g.
-// "-udp=auto".
+// "-udp=auto" or "--udp=auto": its name without dashes, as a line's, see
+// settingLine.
 func OfOption(option string) Setting {
-	name, value, _ := strings.Cut(strings.TrimPrefix(option, "-"), "=")
+	name, value, _ := strings.Cut(strings.TrimLeft(option, "-"), "=")
 
 	return Setting{Name: name, Value: value}
 }

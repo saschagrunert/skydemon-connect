@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
+	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
 // A balloonQueue hands out its balloons in the order given, once, the
@@ -140,6 +142,12 @@ func TestNoticeHubRouting(t *testing.T) {
 
 	if again := h.forEFB(0); len(again) != 1 || again[0] != got[1] {
 		t.Errorf("anew: %+v", again)
+	}
+
+	// Beyond the IDs given out, as no EFB app saw, e.g. another
+	// program's: ignored, not all dropped.
+	if again := h.forEFB(got[1].ID + 1); len(again) != 1 || again[0] != got[1] {
+		t.Errorf("beyond: %+v", again)
 	}
 
 	if again := h.forEFB(got[1].ID); again != nil {
@@ -413,6 +421,41 @@ func TestNoticeHubNoEFB(t *testing.T) {
 	}
 }
 
+// While no route server can hand the notices to the EFB app, e.g. as
+// the routes' port is taken, those for it are balloons too while MSFS
+// runs, instead of waiting for it.
+func TestNoticeHubUnreachable(t *testing.T) {
+	t.Parallel()
+
+	var running, unreachable atomic.Bool
+
+	h := testHub(t, &running)
+	h.unreachable = unreachable.Load
+
+	running.Store(true)
+	h.add(&notice{title: "T", text: "for the EFB app"})
+	h.add(&notice{title: "T", text: "for the EFB app only", efbOnly: true})
+
+	if b := h.next(); b != nil {
+		t.Errorf("reachable: %+v", b)
+	}
+
+	// Those only for the tray are still dropped while MSFS runs; those
+	// only for the EFB app are balloons too, as it can't tell them.
+	h.add(&notice{title: "T", text: "for the tray only", trayOnly: true})
+	unreachable.Store(true)
+
+	for _, want := range []string{"for the EFB app", "for the EFB app only"} {
+		if b := h.next(); b == nil || b.Text != want {
+			t.Errorf("unreachable: %+v, want %q", b, want)
+		}
+	}
+
+	if h.waiting() {
+		t.Error("still held")
+	}
+}
+
 // As the app quits, the notices not told are logged; those without a
 // stale check are kept for the next start, whose notices are those, made
 // within keptFor, with their clicks; the file is removed then. Without a
@@ -427,8 +470,13 @@ func TestNoticeHubKept(t *testing.T) {
 	h := newNoticeHub(func() bool { return true }, l)
 	h.clock = func() time.Time { return now }
 
-	h.add(&notice{title: "T", text: "imported", file: `C:\Routes\SimBrief.flightplan`, show: nil})
-	h.add(&notice{title: tray.UpdatesTitle, text: "Updated", page: "https://x", greets: true})
+	h.add(&notice{
+		title: "T", text: "imported", file: filepath.Join(dir, "SimBrief.flightplan"), show: nil,
+	})
+	h.add(&notice{
+		title: tray.UpdatesTitle, text: "Updated", page: update.ReleasePage("v1.2.3", ""),
+		greets: true,
+	})
 	h.add(&notice{title: "T", text: "waits", stale: func() bool { return false }})
 	h.add(&notice{made: now.Add(-keptFor), title: "T", text: "old"})
 	h.reply(&tray.Balloon{Title: checkTitle, Text: "asked"})
@@ -524,10 +572,101 @@ func TestNoticesUnreachable(t *testing.T) {
 	}
 
 	links.problems.portFree()
+	links.problems.set(problemToken)
+
+	if !h.unreachable() {
+		t.Error("reachable with the token unread")
+	}
+
+	// The plugin installed anew with the new token, see newUpkeep.
+	links.problems.end(problemToken)
+
+	if h.unreachable() {
+		t.Error("unreachable once the plugin has the token")
+	}
+
+	links.problems.set(problemServe)
+
+	if !h.unreachable() {
+		t.Error("reachable with the port not listened on")
+	}
+
+	links.problems = new(routeProblems)
 	links.server.noServer()
 
 	if !h.unreachable() {
 		t.Error("reachable without a route server")
+	}
+}
+
+// A kept notice's click shows a file only by its full path on this PC, not
+// a share's, and opens a page only of the app's releases: others are
+// dropped from it, logged.
+func TestNoticeHubKeptLinks(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "plan.flightplan")
+	page := update.ReleasePage("v1.2.3", "")
+	now := time.Now().UTC().Format(time.RFC3339)
+	writeFiles(t, dir, map[string]string{noticesKeptFile: `[` +
+		`{"made":"` + now + `","title":"T","text":"file","file":` + strconv.Quote(file) + `},` +
+		`{"made":"` + now + `","title":"T","text":"page","page":"` + page + `"},` +
+		`{"made":"` + now + `","title":"T","text":"relative","file":"plan.flightplan"},` +
+		`{"made":"` + now + `","title":"T","text":"share","file":"\\\\host\\share\\x"},` +
+		`{"made":"` + now + `","title":"T","text":"slashes","file":"//host/share/x"},` +
+		`{"made":"` + now + `","title":"T","text":"nt","file":"/??/UNC/host/share/x"},` +
+		`{"made":"` + now + `","title":"T","text":"elsewhere","page":"https://example.com/"}]`})
+
+	var shown, opened []string
+
+	l, out := testutil.Logger()
+	h := newNoticeHub(func() bool { return false }, l)
+	h.showFile = func(f string) error {
+		shown = append(shown, f)
+
+		return nil
+	}
+	h.open = func(p string) error {
+		opened = append(opened, p)
+
+		return nil
+	}
+	h.restoreFrom(dir)
+
+	for b := h.next(); b != nil; b = h.next() {
+		if (b.Show != nil) != (b.Text == "file" || b.Text == "page") {
+			t.Errorf("%s: click %v", b.Text, b.Show != nil)
+		}
+
+		if b.Show != nil && b.Show() != nil {
+			t.Errorf("%s: click failed", b.Text)
+		}
+	}
+
+	if !slices.Equal(shown, []string{file}) || !slices.Equal(opened, []string{page}) ||
+		strings.Count(out.String(), "not a full path on this PC") != 4 ||
+		!strings.Contains(out.String(), "not a release page") {
+		t.Errorf("shown %q, opened %q, log:\n%s", shown, opened, out.String())
+	}
+}
+
+// A notice of this run's state only isn't kept for the next start, which
+// finds out anew, e.g. that SkyDemon's Routes folder is found by then.
+func TestNoticeHubThisRun(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	l, out := testutil.Logger()
+	h := newNoticeHub(func() bool { return true }, l)
+
+	h.add(runWarning("", noRoutesFolderText))
+	h.keepIn(dir)
+
+	_, err := os.Stat(filepath.Join(dir, noticesKeptFile))
+	if !errors.Is(err, fs.ErrNotExist) ||
+		!strings.Contains(out.String(), "not told, as the app quits: "+noRoutesFolderText) {
+		t.Errorf("kept: %v\n%s", err, out.String())
 	}
 }
 

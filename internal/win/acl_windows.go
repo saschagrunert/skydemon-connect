@@ -144,13 +144,7 @@ func othersWhoCanOf(mask uint32, path string, installerOwns bool) ([]string, err
 		return nil, fmt.Errorf("access list of %s: %w", path, err)
 	}
 
-	get := func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
-		r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(p)), seFileObject,
-			ownerSecurityInformation|daclSecurityInformation, uintptr(unsafe.Pointer(owner)), 0,
-			uintptr(unsafe.Pointer(dacl)), 0, uintptr(unsafe.Pointer(descriptor)))
-
-		return r
-	}
+	get := namedSecurity(p, ownerSecurityInformation|daclSecurityInformation)
 
 	others, err := othersWho(mask, get, installerOwns)
 	if err != nil {
@@ -165,11 +159,7 @@ func othersWhoCanOf(mask uint32, path string, installerOwns bool) ([]string, err
 // GetSecurityInfo do, into a security descriptor, which is freed once
 // they are read; get returns their result. With installerOwns,
 // TrustedInstaller as the owner is trusted too.
-func othersWho(
-	mask uint32,
-	get func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr,
-	installerOwns bool,
-) ([]string, error) {
+func othersWho(mask uint32, get securityGetter, installerOwns bool) ([]string, error) {
 	user, err := userSID()
 	if err != nil {
 		return nil, err
@@ -217,19 +207,14 @@ func otherThan(user, owner string, sids []string, installerOwns bool) []string {
 	var others []string
 
 	for i, sid := range append([]string{owner}, sids...) {
-		if i > 0 && appContainer(sid) {
+		if (i > 0 && appContainer(sid)) || trustedSID(sid, user) {
 			continue
 		}
 
-		switch sid {
-		case sidAdministrators, sidSystem, user:
+		// Windows' own files' owner may change them, not own them here:
+		// but the folders above them, e.g. C:\.
+		if sid == sidTrustedInstaller && (i > 0 || installerOwns) {
 			continue
-		case sidTrustedInstaller:
-			// Windows' own files' owner may change them, not own them
-			// here: but the folders above them, e.g. C:\.
-			if i > 0 || installerOwns {
-				continue
-			}
 		}
 
 		name := sidName(sid)

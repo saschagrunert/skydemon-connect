@@ -120,6 +120,14 @@ func nearestWithin(
 	return best, bestM <= AerodromeMatchM
 }
 
+// LatDistanceM is the distance between two latitudes, in metres, along a
+// meridian: DistanceM between any two positions at them is no shorter,
+// so a search for the nearest can skip one further off without the
+// trigonometry.
+func LatDistanceM(lat1, lat2 float64) float64 {
+	return math.Abs(lat2-lat1) / DegPerRad * earthRadius
+}
+
 // DistanceM is the great circle distance between two positions, in metres.
 func DistanceM(lat1, lon1, lat2, lon2 float64) float64 {
 	const rad = math.Pi / 180

@@ -1074,3 +1074,23 @@ func TestNear(t *testing.T) {
 		t.Errorf("without airports: %q", got)
 	}
 }
+
+// Of two items at the same position, the later one wins, also where the
+// latitude's distance, which skips far items, rounds above the
+// haversine distance of the first.
+func TestNearestWithinTie(t *testing.T) {
+	t.Parallel()
+
+	const lon = 110.1112430094202
+
+	p := route.Point{Lat: 76.35989960220121, Lon: lon, Type: "ReportingPoint"}
+	items := map[Endpoint][]Item{ReportingPoints: {
+		{ID: "first", Lat: 76.50661208000393, Lon: lon},
+		{ID: "second", Lat: 76.50661208000393, Lon: lon},
+	}}
+
+	got, _, _ := nearestWithin(p, kindReporting, items, 1e6)
+	if got == nil || got.ID != "second" {
+		t.Errorf("nearest %+v", got)
+	}
+}

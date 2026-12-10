@@ -110,6 +110,21 @@ func TestFormKeyCodes(t *testing.T) {
 		!strings.Contains(coded, "+DCT+NVO") {
 		t.Errorf("key with a code %q, without %q", coded, key)
 	}
+
+	// The departure time, by its minute, which may fill the off-block
+	// time and the date.
+	timed := *r
+	timed.plan.Departure = time.Date(2026, 11, 28, 17, 15, 10, 0, time.UTC)
+
+	dated := formVATSIM.key(&timed, nil)
+	if dated == key {
+		t.Errorf("key with a departure time %q, without", dated)
+	}
+
+	timed.plan.Departure = timed.plan.Departure.Add(40 * time.Second)
+	if again := formVATSIM.key(&timed, nil); again != dated {
+		t.Errorf("key in the same minute %q, want %q", again, dated)
+	}
 }
 
 // A route's local names stay where names give none, also with none at

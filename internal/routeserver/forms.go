@@ -72,7 +72,8 @@ func (f form) String() string {
 }
 
 // of is the form filled in with route, with its aerodromes among
-// airports, to go off blocks shortly after now.
+// airports, to go off blocks shortly after now, or at the route's
+// departure time, within a day of now, see forms.New.
 func (f form) of(route *loaded, airports []position.Airport, now time.Time) (string, error) {
 	plan, fill := forms.New, (*forms.Plan).URL
 	if f == formSimBrief {
@@ -145,9 +146,18 @@ func codes(route *loaded) []string {
 // key tells a form's fillings apart by what the route fills in, e.g. its
 // aircraft and registration, and the points' codes, which may come later:
 // the form for a fixed time, as the off-block time and the date move with
-// the clock.
+// the clock. The zero time is centuries before any route's departure
+// time, which the form then leaves out too, so its minute, which may
+// fill them, is added: a departure time corrected in SkyDemon opens.
 func (f form) key(route *loaded, airports []position.Airport) string {
-	key, _ := f.of(route, airports, time.Time{}) // fails as the form does
+	key, err := f.of(route, airports, time.Time{})
+	if err != nil {
+		return "" // fails as the form does
+	}
+
+	if d := route.plan.Departure; !d.IsZero() {
+		key += " " + d.UTC().Truncate(time.Minute).Format(time.RFC3339)
+	}
 
 	return key
 }

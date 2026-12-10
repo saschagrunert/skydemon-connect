@@ -627,7 +627,11 @@ func nearestWithin(
 	for _, endpoint := range pointKind.endpoints() {
 		for i := range items[endpoint] {
 			item := &items[endpoint][i]
-			if !pointKind.takes(endpoint, item) {
+			// A little over bestM still compares: the latitude's distance
+			// may round above an equal haversine one, a tie the later
+			// item wins.
+			if position.LatDistanceM(p.Lat, item.Lat) > bestM+1e-6 ||
+				!pointKind.takes(endpoint, item) {
 				continue
 			}
 

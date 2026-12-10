@@ -33,10 +33,10 @@ release, so please check with the latest one.
   [The route server](#the-route-server).
 - When you click **Import latest SimBrief plan**, or tap it in the
   EFB app, and, with a SimBrief user set up, as it starts, as MSFS
-  connects, every few minutes while MSFS is connected, and more often
-  for a while after **Plan in SimBrief** or as the EFB app starts a
-  flight, to import a new plan by itself unless **Import new SimBrief
-  plans** is off, it
+  connects, every minute, with MSFS running or not, and more often for
+  a while after **Plan in SimBrief** or as the EFB app starts a flight,
+  to import a new plan by itself unless **Import new SimBrief plans** is
+  off, it
   sends your SimBrief username or pilot ID, from
   `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), gets your latest
   plan back and saves it in SkyDemon's Routes folder as
@@ -167,7 +167,8 @@ filed or planned until you do it there, logged in to VATSIM or signed in
 to your own SimBrief account. With SkyDemon routes off, it still listens
 there, with the same checks, but answers each request of the plugin and
 the EFB app only that the routes are off, with whether the cockpit
-set-up is on, and serves nothing else. The
+set-up is on and, to the EFB app, SkyDemonConnect's notices, and serves
+nothing else. The
 EFB app's POST to `/aircraft`, the only request with a body, of at most
 32 KiB, which must come within 5 seconds, makes an aircraft of the sim's
 values it sends: each number is checked to be finite and within bounds,
@@ -211,6 +212,10 @@ headers the plugins read and its body. See
   dispatch page, to make an aircraft in `SkyDemonConnect\Aircraft`, to
   import your latest SimBrief plan into SkyDemon's Routes folder, or to
   turn the cockpit set-up on or off.
+  It can also read SkyDemonConnect's notices for the EFB app, whose
+  texts name no folder of yours by a full path, and tell it that the EFB
+  app showed them, by their IDs, so that the EFB app doesn't: a number
+  beyond the notices' is ignored, and the log says which were.
   Programs running as you can also read the token, in the package and in
   the copy, and the proof holds only while it stays secret.
   - One that listens on `127.0.0.1:49080` in SkyDemonConnect's place,

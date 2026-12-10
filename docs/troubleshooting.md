@@ -188,6 +188,12 @@ it. It takes the port by itself once it is free. Usually it is one of:
   Hyper-V. Windows then reserves new ranges, which may still hold 49080;
   if it keeps doing so, please report it.
 
+If the tray menu says
+`Routes not served: couldn't serve on 127.0.0.1:49080` instead, nothing
+else holds the port, but SkyDemonConnect couldn't listen or serve there
+for another reason, e.g. security software that blocks it: **Open log**
+says why. It doesn't try again until it starts again.
+
 ### MSFS starts it, but it doesn't run
 
 If MSFS starts SkyDemonConnect and it can't run, it writes why to

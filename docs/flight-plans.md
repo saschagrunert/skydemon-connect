@@ -56,8 +56,10 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
   `%LOCALAPPDATA%\SkyDemonConnect` (`airports.gz`, a few hundred KB), so a
   plan filed at the desk, with MSFS closed, gets the codes of the last
   session.
-- **Off blocks:** 15 minutes from now, rounded up to 5 minutes, in UTC,
-  with its date as DOF/.
+- **Off blocks:** the route's departure time, as SkyDemon saves it, e.g.
+  SimBrief's off-block time of a plan imported, if it is at least 15
+  minutes and at most a day from now; else 15 minutes from now, rounded
+  up to 5 minutes. In UTC, with its date as DOF/.
 - **Speed and level:** the cruising speed is the profile's true airspeed
   at the route's level; an indicated one is made true by 2 % per 1000 ft.
   The level is the route's, or for a route without one, its highest

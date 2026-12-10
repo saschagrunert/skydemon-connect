@@ -1086,12 +1086,13 @@ func TestTokenCopy(t *testing.T) {
 		t.Errorf("unreadable: %q from %q, %v", got, from, err)
 	}
 
-	// A copy that holds no token: a new one, which it keeps from then on.
+	// A copy that holds no token: a new one, not copied, as no plugin
+	// holds it until it is installed, see Upkeep.Copied.
 	testutil.WriteFile(t, copied, "not a token\n")
 
 	got, from, err = tokenOf([]string{user}, copied, 2, 0, nil)
 	if err == nil || got == testToken || !tokenRE.MatchString(got) || from != "" ||
-		copiedToken(copied) != got {
+		copiedToken(copied) != "" {
 		t.Errorf("without a copy: %q from %q, copy %q, %v", got, from, copiedToken(copied), err)
 	}
 

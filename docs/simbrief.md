@@ -104,8 +104,8 @@ The route holds:
   them, also of a SID straight into a STAR, which starts at the SID's
   last point. A VFR plan keeps every point;
 - SimBrief's cruise altitude for every leg, as the route's level: a
-  flight level at or above the departure's transition altitude, as
-  SimBrief gives it, or without one from 18,000 ft, else in feet;
+  flight level above the departure's transition altitude, as SimBrief
+  gives it, and from 18,000 ft (FL180) on, else in feet;
 - the rules: an IFR plan as SkyDemon's IFR+VFR, so that SkyDemon keeps
   its VFR charts, and VFR as VFR. SkyDemonConnect itself takes IFR+VFR as
   IFR, for VATSIM's form, SimBrief's page and MSFS's flight plan, as
@@ -154,8 +154,9 @@ file, from the destination to the alternate, as SkyDemon saves a plan of
 several flights (see [Routes with several landings](routes.md#routes-with-several-landings)):
 by SimBrief's points to the alternate, the STAR's and SID's left out as
 for the route itself, at SimBrief's cruise altitude to the alternate,
-else the highest of those points, a flight level at or above the
-destination's transition altitude, with the route's rules. With
+else the highest of those points, a flight level above the
+destination's transition altitude, or from 18,000 ft on, with the
+route's rules. With
 SkyDemon's aircraft its cruise profile is the route's, or, where that
 has no airspeed at the alternate's level, the one closest to SimBrief's
 cruise airspeed there. The box names it, e.g.

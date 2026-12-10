@@ -42,6 +42,10 @@ type Upkeep struct {
 	// Version is the app's, Token the one the plugin is installed with,
 	// see Token.
 	Version, Token string
+	// Copied is the file that keeps a copy of the token, see Token, ""
+	// for none: Install writes Token there once the package with it is
+	// current in each installation, see Summary.Current.
+	Copied string
 	// Owners are as for Install, nil for a copy not run as administrator.
 	Owners *Owners
 	// Running reports whether MSFS runs.
@@ -56,6 +60,12 @@ type Upkeep struct {
 	// see Pace, for the tray to say so: the update is left to the app's
 	// next start.
 	OnGaveUp func()
+	// OnInstalled, unless nil, is called once the package was installed
+	// or replaced with Token while MSFS was closed, at the start or
+	// later, and is then current in each installation, see
+	// Summary.Current: MSFS's next start loads the plugin with that
+	// token.
+	OnInstalled func()
 	// Pace paces Later.
 	Pace Pace
 	Log  *log.Logger
@@ -76,7 +86,14 @@ func (u *Upkeep) Install(update bool) Summary {
 		logResult(r, u.Log)
 	}
 
-	return Summarize(results)
+	// Not while another installation may run the plugin with the token
+	// before: the copy would hide that at the next start.
+	st := Summarize(results)
+	if st.Current {
+		keepCopy(u.Copied, u.Token)
+	}
+
+	return st
 }
 
 // Start installs or updates the plugin, an update only while MSFS is
@@ -92,6 +109,10 @@ func (u *Upkeep) Start() (Summary, bool) {
 
 	if st.Refused != nil {
 		u.told(st.Refused)
+	}
+
+	if !running {
+		u.done(st)
 	}
 
 	return st, running && st.Installed
@@ -151,6 +172,7 @@ func (u *Upkeep) Later(ctx context.Context, atEnd func()) {
 				return
 			case !st.Later:
 				u.settle(false)
+				u.done(st)
 
 				return
 			}
@@ -180,6 +202,16 @@ func (u *Upkeep) gaveUp() {
 	}
 }
 
+// done tells OnInstalled, if any, of st, an install while MSFS was closed,
+// that installed or replaced the package, with the package then current
+// in each installation: one that failed, e.g. its package unreadable,
+// may still run the plugin with the token before.
+func (u *Upkeep) done(st Summary) {
+	if u.OnInstalled != nil && st.Installed && st.Current {
+		u.OnInstalled()
+	}
+}
+
 // told tells OnRefused, if any, why.
 func (u *Upkeep) told(why error) {
 	if u.OnRefused != nil {
@@ -196,38 +228,39 @@ func (u *Upkeep) settle(refused bool) {
 
 // ReadToken is Token of dirs, MSFS's user folders, read again wait apart,
 // else taken from, and copied to, the file copied, and logs whether it
-// was kept, with owners as Token takes them. failed reports that it
-// could be neither read nor taken from the copy: the plugin MSFS runs
-// now may refuse the new one; not for a Community folder behind a link
-// it doesn't look through, see ErrExposedLink, which the install's
-// refusal tells of.
+// was kept, with owners as Token takes them. Its error is why the plugin
+// MSFS runs now may refuse the token, a new one, nil if it was read or
+// taken from the copy: ErrExposedLink, wrapped, for a Community folder
+// behind a link it doesn't look through, which the install's refusal
+// tells of, else why it could be read neither from the plugin nor from
+// the copy.
 func ReadToken(
 	dirs []string,
 	copied string,
 	wait time.Duration,
 	owners *Owners,
 	l *log.Logger,
-) (string, bool) {
+) (string, error) {
 	token, from, err := Token(dirs, copied, wait, owners)
 
 	switch {
 	case err != nil && from != "":
 		l.Printf("route: %v; the token kept in %s is used", err, from)
+
+		return token, nil
 	case errors.Is(err, ErrExposedLink):
 		// The install's refusal tells of it, see logResult.
 		l.Printf("route: %v; a new token is used", err)
 	case err != nil:
 		l.Printf("route: %v; a new token is used, which the plugin MSFS runs now, if any, "+
 			"refuses until MSFS restarts with the plugin updated", err)
-
-		return token, true
 	case from != "":
 		l.Printf("route: MSFS plugin's token kept from %s", from)
 	case len(dirs) > 0:
 		l.Printf("route: MSFS plugin gets a new token")
 	}
 
-	return token, false
+	return token, err
 }
 
 // logResult logs what Install did in one installation.

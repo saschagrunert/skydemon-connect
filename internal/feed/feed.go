@@ -180,7 +180,7 @@ func (f *Feed) Update(s position.Sample) {
 
 	f.frames.count(now)
 
-	if !f.have || s.Lat != f.sample.Lat || s.Lon != f.sample.Lon {
+	if !f.have || !samePlace(&s, &f.sample) {
 		f.moved, f.same = now, 0
 	} else {
 		f.same++
@@ -188,6 +188,10 @@ func (f *Feed) Update(s position.Sample) {
 
 	f.sample, f.have, f.err = s, true, ""
 }
+
+// samePlace reports whether a and b are at the same latitude and
+// longitude, as of a sim that sends the same position again, e.g. paused.
+func samePlace(a, b *position.Sample) bool { return a.Lat == b.Lat && a.Lon == b.Lon }
 
 // frameRate measures how many frames a second the sim sends, over windows
 // of a second.

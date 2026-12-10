@@ -97,7 +97,7 @@ func (ft *flightTracker) update(s position.Sample, now time.Time) {
 // TaxiKnots or more, moving from the position before: see
 // position.Flight.Placed.
 func (ft *flightTracker) notePlacedLocked(s position.Sample) {
-	moved := ft.have && (s.Lat != ft.sample.Lat || s.Lon != ft.sample.Lon)
+	moved := ft.have && !samePlace(&s, &ft.sample)
 	if s.OnGround || moved && s.GSKnots >= position.TaxiKnots {
 		ft.placed = true
 	}
@@ -108,7 +108,7 @@ func (ft *flightTracker) notePlacedLocked(s position.Sample) {
 // before the pause have come. Only a position of the current run tells,
 // not one from before a menu.
 func (ft *flightTracker) endPauseLocked(s position.Sample, now time.Time) {
-	moved := ft.have && (s.Lat != ft.sample.Lat || s.Lon != ft.sample.Lon)
+	moved := ft.have && !samePlace(&s, &ft.sample)
 	if ft.paused && now.Sub(ft.pausedAt) >= pauseSettle && moved {
 		ft.paused = false
 	}

@@ -266,8 +266,18 @@ func TestReleasePage(t *testing.T) {
 		{"v1.2.3-4-gabcdef0", "unstable", base + "unstable-v1.2.3-4-gabcdef0"},
 		{"v1.2.3", "", base + "v1.2.3"},
 	} {
-		if got := ReleasePage(tc.v, tc.channel); got != tc.want {
+		if got := ReleasePage(tc.v, tc.channel); got != tc.want || !IsReleasePage(got) {
 			t.Errorf("%s of %q: %q, want %q", tc.v, tc.channel, got, tc.want)
+		}
+	}
+
+	for _, page := range []string{
+		"", base, base + "v1.2.3/../../x", base + "v1.2.3?x", "https://example.com/v1.2.3",
+		base + `..\..\..\..\x\y`, base + "%2e%2e/x", base + "v..", base + "1.2.3",
+		base + "unstable-", base + "v1.2.3#x",
+	} {
+		if IsReleasePage(page) {
+			t.Errorf("%q: a release page", page)
 		}
 	}
 }

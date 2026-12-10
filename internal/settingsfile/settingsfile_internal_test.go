@@ -70,8 +70,10 @@ func TestOfOption(t *testing.T) {
 	t.Parallel()
 
 	for option, want := range map[string]Setting{
-		"-udp=auto":   {Name: "udp", Value: "auto"},
-		"-no-traffic": {Name: "no-traffic"},
+		"-udp=auto":    {Name: "udp", Value: "auto"},
+		"--udp=auto":   {Name: "udp", Value: "auto"},
+		"-no-traffic":  {Name: "no-traffic"},
+		"--no-traffic": {Name: "no-traffic"},
 	} {
 		if got := OfOption(option); got != want {
 			t.Errorf("%q: %+v, want %+v", option, got, want)

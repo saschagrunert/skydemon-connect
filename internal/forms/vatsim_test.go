@@ -649,7 +649,8 @@ func TestAircraft(t *testing.T) {
 	}
 }
 
-// Off blocks 15 minutes from now, rounded up to 5, in UTC, with its date.
+// Off blocks 15 minutes from now, rounded up to 5, in UTC, with its date;
+// the route's departure time instead, if it is that late, within a day.
 func TestOffBlock(t *testing.T) {
 	t.Parallel()
 
@@ -670,6 +671,38 @@ func TestOffBlock(t *testing.T) {
 		if lines[2] != "ZZZZ"+tc.time || !slices.Contains(p.Other, "DOF/"+tc.dof) {
 			t.Errorf("%v: %q", tc.now, p.FPL())
 		}
+	}
+
+	now := time.Date(2026, 11, 28, 17, 0, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		planned   time.Time
+		time, dof string
+	}{
+		{time.Date(2026, 11, 28, 18, 55, 30, 0, time.FixedZone("CET", 3600)), "1755", "261128"},
+		{time.Date(2026, 11, 28, 17, 15, 0, 0, time.UTC), "1715", "261128"},
+		{time.Date(2026, 11, 28, 17, 14, 0, 0, time.UTC), "1715", "261128"},
+		{time.Date(2026, 11, 29, 17, 0, 0, 0, time.UTC), "1700", "261129"},
+		{time.Date(2026, 11, 29, 17, 1, 0, 0, time.UTC), "1715", "261128"},
+		{time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), "1715", "261128"},
+	} {
+		r.Departure = tc.planned
+
+		p := newPlan(t, &r, nil, now)
+		if got := p.OffBlock.Format("1504"); got != tc.time ||
+			!slices.Contains(p.Other, "DOF/"+tc.dof) {
+			t.Errorf("planned %v: %s, %q, want %s, DOF/%s", tc.planned, got, p.Other, tc.time,
+				tc.dof)
+		}
+	}
+
+	// Its minute, as the form tells it, not its seconds, counts: 17:15
+	// is less than 15 minutes after 17:00:40.
+	r.Departure = time.Date(2026, 11, 28, 17, 15, 50, 0, time.UTC)
+
+	p := newPlan(t, &r, nil, now.Add(40*time.Second))
+	if got := p.OffBlock.Format("1504"); got != "1720" {
+		t.Errorf("seconds past the lead: %s, want 1720", got)
 	}
 }
 

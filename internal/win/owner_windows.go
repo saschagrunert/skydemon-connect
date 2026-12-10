@@ -36,7 +36,7 @@ func TrustedOwner(path string) (bool, error) {
 		return false, err
 	}
 
-	if owner == sidAdministrators || owner == sidSystem {
+	if trustedSID(owner, "") {
 		return true, nil
 	}
 
@@ -45,7 +45,32 @@ func TrustedOwner(path string) (bool, error) {
 		return false, err
 	}
 
-	return owner == user, nil
+	return trustedSID(owner, user), nil
+}
+
+// trustedSID reports whether sid is trusted as an owner, or to change
+// what this process checks: the Administrators group, SYSTEM or user,
+// the SID of this process's user, "" for none but those two.
+func trustedSID(sid, user string) bool {
+	return sid == sidAdministrators || sid == sidSystem || (user != "" && sid == user)
+}
+
+// securityGetter gets the owner and, with daclSecurityInformation, the
+// access list of a file or folder into a security descriptor, as
+// GetNamedSecurityInfoW or GetSecurityInfo do, and returns their result;
+// the caller frees the descriptor with LocalFree.
+type securityGetter func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr
+
+// namedSecurity is the securityGetter of the file or folder at p, by
+// GetNamedSecurityInfoW, of info, e.g. ownerSecurityInformation.
+func namedSecurity(p *uint16, info uintptr) securityGetter {
+	return func(owner **syscall.SID, dacl **byte, descriptor *uintptr) uintptr {
+		r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(p)), seFileObject,
+			info, uintptr(unsafe.Pointer(owner)), 0, uintptr(unsafe.Pointer(dacl)), 0,
+			uintptr(unsafe.Pointer(descriptor)))
+
+		return r
+	}
 }
 
 // ownerSID is the SID of the owner of the file or folder at path, as a
@@ -61,9 +86,7 @@ func ownerSID(path string) (string, error) {
 		descriptor uintptr
 	)
 
-	r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(p)), seFileObject,
-		ownerSecurityInformation, uintptr(unsafe.Pointer(&owner)), 0, 0, 0,
-		uintptr(unsafe.Pointer(&descriptor)))
+	r := namedSecurity(p, ownerSecurityInformation)(&owner, nil, &descriptor)
 	if r != 0 {
 		return "", fmt.Errorf("owner of %s: %w", path, syscall.Errno(r))
 	}

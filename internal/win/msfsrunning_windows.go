@@ -4,6 +4,7 @@ package win
 
 import (
 	"errors"
+	"fmt"
 	"syscall"
 	"unsafe"
 )
@@ -14,9 +15,18 @@ import (
 // can't be read in full, so that the plugin in MSFS's Community folder
 // isn't updated while MSFS might be running.
 func MSFSRunning() bool {
+	found, err := anyProcess(func(_ uint32, name string) bool { return isMSFS(name) })
+
+	return found || err != nil
+}
+
+// anyProcess reports whether match holds for a process running, of its
+// ID and executable's name, asking each in turn until it does; err is
+// why the process list couldn't be read in full, if it couldn't.
+func anyProcess(match func(pid uint32, name string) bool) (bool, error) {
 	snap, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return true
+		return false, fmt.Errorf("process list: %w", err)
 	}
 
 	defer func() { _ = syscall.CloseHandle(snap) }()
@@ -26,10 +36,14 @@ func MSFSRunning() bool {
 	entry.Size = uint32(unsafe.Sizeof(entry))
 
 	for err = syscall.Process32First(snap, &entry); err == nil; err = syscall.Process32Next(snap, &entry) {
-		if isMSFS(syscall.UTF16ToString(entry.ExeFile[:])) {
-			return true
+		if match(entry.ProcessID, syscall.UTF16ToString(entry.ExeFile[:])) {
+			return true, nil
 		}
 	}
 
-	return !errors.Is(err, syscall.ERROR_NO_MORE_FILES)
+	if errors.Is(err, syscall.ERROR_NO_MORE_FILES) {
+		return false, nil
+	}
+
+	return false, fmt.Errorf("process list: %w", err)
 }

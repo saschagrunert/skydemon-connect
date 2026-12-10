@@ -15,6 +15,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
+	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
 // What the app tells the pilot unprompted goes through one hub, see
@@ -49,7 +50,8 @@ type notice struct {
 	file, page string
 	// stale, unless nil, reports whether it is no longer news, e.g. a
 	// problem that is over, or a plan that no longer waits: it is
-	// dropped then, unless shown already.
+	// dropped then, unless shown already. thisRun, for one of this run's
+	// state only, which the next start finds out anew.
 	stale func() bool
 	// trayOnly: told in a balloon only, never by the EFB app, e.g. of
 	// the aircraft profile the EFB app had made, whose card says so: it
@@ -83,6 +85,22 @@ func warningNotice(key, text string) *notice {
 	}
 
 	return &notice{key: key, title: tray.WarningTitle, text: text, warning: true}
+}
+
+// thisRun is the stale check of a notice of this run's state only, e.g.
+// that SkyDemon's Routes folder can't be found: it holds while the app
+// runs, but isn't kept for the next start, see keepIn, which finds out
+// anew, and may find it over.
+func thisRun() bool { return false }
+
+// runWarning is warningNotice of this run's state only, see thisRun.
+func runWarning(key, text string) *notice {
+	n := warningNotice(key, text)
+	if n != nil {
+		n.stale = thisRun
+	}
+
+	return n
 }
 
 const (
@@ -214,7 +232,7 @@ func (h *noticeHub) heldAlready(n *notice) bool {
 	h.mu.Lock()
 
 	if n.key != "" {
-		h.held = slices.DeleteFunc(h.held, func(held *notice) bool { return held.key == n.key })
+		h.drop(func(held *notice) bool { return held.key == n.key })
 	}
 
 	var same []*notice
@@ -229,6 +247,19 @@ func (h *noticeHub) heldAlready(n *notice) bool {
 	return slices.ContainsFunc(same, func(held *notice) bool {
 		return held.stale == nil || !held.stale()
 	})
+}
+
+// forget drops the notices held of key, not shown yet, e.g. that openAIP
+// refused a key changed since.
+func (h *noticeHub) forget(key string) {
+	if h == nil {
+		return
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.drop(func(n *notice) bool { return n.key == key })
 }
 
 // reply holds b, a reply to the pilot's click, for the tray, in place of
@@ -317,6 +348,12 @@ func (h *noticeHub) msfsRuns() bool {
 	return runs
 }
 
+// efbUnreachable reports whether the EFB app can't get the notices now,
+// see unreachable; asked without the hub's lock, as it takes others.
+func (h *noticeHub) efbUnreachable() bool {
+	return h.unreachable != nil && h.unreachable()
+}
+
 // waiting reports whether notices are held.
 func (h *noticeHub) waiting() bool {
 	h.mu.Lock()
@@ -329,7 +366,8 @@ func (h *noticeHub) waiting() bool {
 // a reply to the pilot's click first, then, while MSFS isn't running, the
 // oldest notice held. While it runs, the notices wait for the EFB app,
 // but those only for the tray, which are dropped, and those it can't get,
-// see notice.noEFB, which are balloons; once it isn't, those only for the
+// see notice.noEFB, which are balloons, as are all while no route server
+// can hand them to it, see unreachable; once it isn't, those only for the
 // EFB app are dropped.
 func (h *noticeHub) next() *tray.Balloon {
 	if h == nil {
@@ -349,6 +387,7 @@ func (h *noticeHub) next() *tray.Balloon {
 	}
 
 	running := h.msfsRuns()
+	unreachable := running && h.efbUnreachable()
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -361,7 +400,9 @@ func (h *noticeHub) next() *tray.Balloon {
 		h.drop(func(n *notice) bool { return n.efbOnly })
 	}
 
-	i := slices.IndexFunc(h.held, func(n *notice) bool { return !running || n.noEFB })
+	i := slices.IndexFunc(h.held, func(n *notice) bool {
+		return !running || unreachable || n.noEFB
+	})
 	if i < 0 {
 		return nil
 	}
@@ -403,8 +444,13 @@ func (h *noticeHub) greeting() *tray.Balloon {
 
 // forEFB is what the EFB app is to show, see routeserver.Config.Notices:
 // the notices held for it, the oldest first, but those up to seen, the
-// highest ID it showed, 0 for none, which are done, and logged so. Their
-// texts are without the user's folders, see hideUserFolders.
+// highest ID it showed, 0 for none, which are done, and logged so. A seen
+// beyond the highest ID given to a notice drops none: no EFB app showed
+// that, e.g. a number another program made up, or one of a copy whose
+// clock was ahead. An EFB app that keeps such a seen, the latter's, shows
+// none of these either, see PcNotices in its notices.js: they are balloons
+// once MSFS closes, see next. Their texts are without the user's folders,
+// see hideUserFolders.
 func (h *noticeHub) forEFB(seen int64) []route.Notice {
 	if h == nil {
 		return nil
@@ -414,6 +460,10 @@ func (h *noticeHub) forEFB(seen int64) []route.Notice {
 	h.prune()
 
 	h.mu.Lock()
+
+	if seen > h.since+h.count {
+		seen = 0
+	}
 
 	forEFB := func(n *notice) bool { return !n.trayOnly && !n.noEFB }
 	shown := h.drop(func(n *notice) bool { return forEFB(n) && n.id <= seen })
@@ -448,7 +498,7 @@ func (h *noticeHub) forEFB(seen int64) []route.Notice {
 // EFB app can't get it, see unreachable.
 func (h *noticeHub) quietProblem(status func() feed.Status) func(problem string) bool {
 	return func(problem string) bool {
-		if h == nil || (h.unreachable != nil && h.unreachable()) || !h.msfsRuns() {
+		if h == nil || h.efbUnreachable() || !h.msfsRuns() {
 			return false
 		}
 
@@ -596,11 +646,13 @@ func (h *noticeHub) restoreFrom(dir string) {
 			continue
 		}
 
+		file, page := h.keptLinks(entry.File, entry.Page)
+
 		h.add(&notice{
 			made: entry.Made, key: entry.Key, title: entry.Title, text: entry.Text,
-			warning: entry.Warning, show: h.showing(entry.File, entry.Page), file: entry.File,
-			page: entry.Page, trayOnly: entry.TrayOnly, efbOnly: entry.EFBOnly,
-			noEFB: entry.NoEFB, greets: entry.Greets,
+			warning: entry.Warning, show: h.showing(file, page), file: file, page: page,
+			trayOnly: entry.TrayOnly, efbOnly: entry.EFBOnly, noEFB: entry.NoEFB,
+			greets: entry.Greets,
 		})
 	}
 
@@ -639,28 +691,80 @@ func (h *noticeHub) readKept(path string) ([]keptNotice, bool) {
 // showing is what shows file in Explorer, or else opens page in the
 // browser, nil for neither.
 func (h *noticeHub) showing(file, page string) func() error {
-	switch {
-	case file != "":
-		return func() error {
-			err := h.showFile(file)
-			if err != nil {
-				return fmt.Errorf("couldn't show %s in Explorer: %w", file, err)
-			}
-
-			return nil
-		}
-	case page != "":
-		return func() error {
-			err := h.open(page)
-			if err != nil {
-				return fmt.Errorf("couldn't open %s in the browser: %w", page, err)
-			}
-
-			return nil
-		}
+	if file != "" {
+		return showingFile(h.showFile, file)
 	}
 
-	return nil
+	return openingPage(h.open, page)
+}
+
+// showingFile is what shows file in Explorer with show, nil for "", for a
+// balloon's click.
+func showingFile(show func(string) error, file string) func() error {
+	if file == "" {
+		return nil
+	}
+
+	return func() error {
+		err := show(file)
+		if err != nil {
+			return fmt.Errorf("couldn't show %s in Explorer: %w", file, err)
+		}
+
+		return nil
+	}
+}
+
+// openingPage is what opens page in the browser with open, nil for "",
+// for a balloon's click.
+func openingPage(open func(string) error, page string) func() error {
+	if page == "" {
+		return nil
+	}
+
+	return func() error {
+		err := open(page)
+		if err != nil {
+			return fmt.Errorf("couldn't open %s in the browser: %w", page, err)
+		}
+
+		return nil
+	}
+}
+
+// keptLinks is file and page, of a notice kept from a start before, as
+// far as a click may show or open them: a file by its full path on this
+// PC, a page of the app's releases; the others logged, and "". The kept
+// file is the user's own, but nothing else would check what a click
+// hands to Explorer or the browser: a share's path, \\host\share\...,
+// would have Windows sign in to that host, telling it the user's
+// credentials, so is never shown. That drops the click of a kept notice
+// of a file there too, e.g. a SimBrief plan saved in a Documents folder
+// redirected to a share, which this run's notice still shows; a drive
+// letter mapped to the share passes.
+func (h *noticeHub) keptLinks(file, page string) (string, string) {
+	if file != "" && (!filepath.IsAbs(file) || onShare(file)) {
+		h.log.Printf("notices: kept from before, not a full path on this PC, not shown: %q", file)
+
+		file = ""
+	}
+
+	if page != "" && !update.IsReleasePage(page) {
+		h.log.Printf("notices: kept from before, not a release page, not opened: %q", page)
+
+		page = ""
+	}
+
+	return file, page
+}
+
+// onShare reports whether path starts with two separators, either kind,
+// as a share's, \\host\share, or a device's, \\?\ or \\.\, does, or
+// with an NT path's \??\, which may lead to a share too.
+func onShare(path string) bool {
+	sep := func(c byte) bool { return c == '\\' || c == '/' }
+
+	return len(path) >= 2 && sep(path[0]) && (sep(path[1]) || path[1] == '?')
 }
 
 // hideUserFolders is text without the user's folders, as efbText has it,

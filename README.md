@@ -71,17 +71,19 @@ Which simulators, SkyDemon devices and aircraft work: see
 ## Install
 
 1. Close any other simulator bridge, so that SkyDemon gets one feed only.
-2. Download `SkyDemonConnect-<version>.zip` from the
+2. <a id="checking-the-download"></a>Download
+   `SkyDemonConnect-<version>.zip` from the
    [latest release](https://github.com/saschagrunert/skydemon-connect/releases/latest),
    under Assets: the release marked Latest, not an `unstable-` one. You
    can [check the download](docs/install.md#checking-the-download)
    before you extract it.
-3. Extract it (right-click → Extract All) to a folder of its own in your
-   profile, e.g. `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into
-   Downloads. See [Where to put it](docs/install.md#where-to-put-it).
-4. Start `SkyDemonConnect.exe`. It isn't signed, so SmartScreen asks
-   first: choose More info → Run anyway. An antivirus may quarantine it,
-   and Windows 11's Smart App Control, if on, blocks it: see
+3. <a id="where-to-put-it"></a>Extract it (right-click → Extract All)
+   to a folder of its own in your profile, e.g.
+   `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into Downloads. See [Where to put it](docs/install.md#where-to-put-it).
+4. <a id="windows-warnings"></a>Start `SkyDemonConnect.exe`. It isn't
+   signed, so SmartScreen asks first: choose More info → Run anyway. An
+   antivirus may quarantine it, and Windows 11's Smart App Control, if
+   on, blocks it: see
    [Windows warnings](docs/install.md#windows-warnings). Its icon is in
    the system tray, at the right of the taskbar; Windows 11 hides new
    icons at first, so click ^ there if you don't see it.

@@ -181,7 +181,7 @@ func (f *Feed) runGDL90(ctx context.Context) {
 
 			// Failures show in the ForeFlight messages, which go to
 			// the same addresses.
-			f.sendGDL90(msgs, GDL90Targets(dests))
+			f.sendAll(msgs, GDL90Targets(dests))
 		}
 	}
 }
@@ -195,11 +195,12 @@ func (f *Feed) sendGDL90Traffic(traffic []position.Traffic, dests []netip.AddrPo
 		msgs[i] = gdl90.TrafficReport(&r)
 	}
 
-	f.sendGDL90(msgs, dests)
+	f.sendAll(msgs, dests)
 }
 
-// sendGDL90 sends each of msgs, one to a datagram, to each of dests.
-func (f *Feed) sendGDL90(msgs [][]byte, dests []netip.AddrPort) {
+// sendAll sends each of msgs, one to a datagram, to each of dests,
+// e.g. GDL90's or ForeFlight's messages.
+func (f *Feed) sendAll(msgs [][]byte, dests []netip.AddrPort) {
 	for _, msg := range msgs {
 		for _, t := range dests {
 			_, _ = f.out.UDP.WriteToUDPAddrPort(msg, t)

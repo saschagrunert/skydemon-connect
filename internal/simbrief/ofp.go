@@ -952,24 +952,26 @@ func vfr(rules string) bool {
 
 // highestTransitionFt is the highest transition altitude in use, the
 // USA's and Canada's 18,000 ft: a cruise at or above it is a flight level
-// wherever the plan starts.
+// wherever the plan starts, as FL180 is the lowest there.
 const highestTransitionFt = 18000
 
 // flightLevel reports whether a cruise of levelFt is a flight level: one
-// at or above the transition altitude, the origin's, transAlt, in feet,
-// else highestTransitionFt, as FL180 is the USA's lowest.
+// above the transition altitude, the origin's, transAlt, in feet, else
+// highestTransitionFt, or at or above highestTransitionFt. A cruise at
+// the transition altitude itself is an altitude, as ICAO has it, but at
+// 18,000 ft, which is FL180.
 func flightLevel(levelFt int, transAlt number) bool {
 	transition := float64(highestTransitionFt)
 	if transAlt.ok && transAlt.v >= 1 && transAlt.v <= flightplan.MaxLevelFt {
 		transition = transAlt.v
 	}
 
-	return float64(levelFt) >= transition
+	return float64(levelFt) > transition || levelFt >= highestTransitionFt
 }
 
 // cruise is the cruise altitude in feet: general.initial_altitude, else
 // the highest of the navlog's fixes. CONFIRMED: SkyDemon takes a level
-// in feet, e.g. Level="2300"; at or above the transition altitude it is
+// in feet, e.g. Level="2300"; above the transition altitude it is
 // written as a flight level, see flightLevel.
 func cruise(initial number, highest int) (int, error) {
 	feet := highest
