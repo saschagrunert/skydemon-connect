@@ -316,13 +316,13 @@
   }
 
   /**
-   * COM2's active frequency to the departure's ATIS, COM1's to its
-   * Delivery, else its Ground, else its Tower, else, at a field without
-   * one, its CTAF, else its Unicom, and COM1's standby to Ground where
-   * Delivery goes active: of the sim's airport data, of the airport at
-   * the route's first point, an aerodrome, else none, skipped saying
-   * why, see SetupFor.noDeparture. A radio the aircraft lacks is left
-   * out. See CockpitSetup.attempt for steps and skipped.
+   * COM2 to the departure's ATIS, its standby to another of a different
+   * frequency, see departureAtis; COM1 to the first frequency the pilot
+   * calls there, its standby to the next, see departureCalls: of the
+   * sim's airport data, of the airport at the route's first point, an
+   * aerodrome, else none, skipped saying why, see SetupFor.noDeparture.
+   * A standby without a next stays as it is. A radio the aircraft lacks
+   * is left out. See CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -353,68 +353,158 @@
     };
     const has = (n) => !!SimVar.GetSimVarValue("COM AVAILABLE:" + n, "bool");
 
-    const atis = airportFrequency(airport, FREQUENCY.ATIS);
+    // A standby has no part in the summary, which stays short.
+    const atis = departureAtis(airport);
     if (!has(2)) {
       skipped.push("COM2 not set: no COM2");
-    } else if (!(atis > 0)) {
+    } else if (!atis) {
       skipped.push("COM2 not set: no ATIS in the sim's airport data");
     } else {
-      com("com2", "K:COM2_RADIO_SET_HZ", atis, "COM2", "COM2 ATIS", "ATIS");
-    }
-
-    const delivery = airportFrequency(airport, FREQUENCY.Clearance);
-    const ground = airportFrequency(airport, FREQUENCY.Ground);
-    if (!has(1)) {
-      skipped.push("COM1 not set: no COM1");
-    } else if (delivery > 0) {
+      const a = atis.active;
       com(
-        "com1",
-        "K:COM_RADIO_SET_HZ",
-        delivery,
-        "COM1",
-        "COM1 Delivery",
-        "DEL",
+        "com2",
+        "K:COM2_RADIO_SET_HZ",
+        a.mhz,
+        "COM2",
+        "COM2 " + a.what,
+        "ATIS",
       );
-      // Ground on standby, for once cleared.
-      if (ground > 0) {
+      if (atis.standby) {
         com(
-          "com1s",
-          "K:COM_STBY_RADIO_SET_HZ",
-          ground,
-          "COM1 STBY",
-          "COM1 standby Ground",
+          "com2s",
+          "K:COM2_STBY_RADIO_SET_HZ",
+          atis.standby.mhz,
+          "COM2 STBY",
+          "COM2 standby " + atis.standby.what,
           "",
         );
       }
-    } else if (ground > 0) {
-      com("com1", "K:COM_RADIO_SET_HZ", ground, "COM1", "COM1 Ground", "GND");
+    }
+
+    const calls = departureCalls(airport);
+    if (!has(1)) {
+      skipped.push("COM1 not set: no COM1");
+    } else if (!calls) {
+      skipped.push(
+        "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data",
+      );
     } else {
-      // The tower, and a field's own frequency without one: the first
-      // the pilot calls there.
-      const other = [
-        { type: FREQUENCY.Tower, what: "Tower", part: "TWR" },
-        { type: FREQUENCY.CTAF, what: "CTAF", part: "CTAF" },
-        { type: FREQUENCY.Unicom, what: "Unicom", part: "UNICOM" },
-      ]
-        .map((f) =>
-          Object.assign({ mhz: airportFrequency(airport, f.type) }, f),
-        )
-        .find((f) => f.mhz > 0);
-      if (other) {
+      const a = calls.active;
+      com(
+        "com1",
+        "K:COM_RADIO_SET_HZ",
+        a.mhz,
+        "COM1",
+        "COM1 " + a.what,
+        a.part,
+      );
+      if (calls.standby) {
         com(
-          "com1",
-          "K:COM_RADIO_SET_HZ",
-          other.mhz,
-          "COM1",
-          "COM1 " + other.what,
-          other.part,
-        );
-      } else {
-        skipped.push(
-          "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data",
+          "com1s",
+          "K:COM_STBY_RADIO_SET_HZ",
+          calls.standby.mhz,
+          "COM1 STBY",
+          "COM1 standby " + calls.standby.what,
+          "",
         );
       }
     }
+  }
+
+  /**
+   * The ATIS of airport for COM2, of airportFrequencies: { active,
+   * standby }, each { mhz, what }, what as the lines say it, e.g.
+   * "departure ATIS"; null without one. active is its departure ATIS,
+   * else the first not named an arrival's, else its arrival ATIS;
+   * standby another ATIS of a different frequency, its arrival ATIS
+   * first, then one of neither, then another departure ATIS, null
+   * without. Which is which only the sim's name of each tells, e.g.
+   * "ATIS DEP", "DEPARTURES ATIS" or "ARR ATIS", by whole words: a name
+   * of neither, e.g. "ATIS", is neither.
+   */
+  function departureAtis(airport) {
+    const all = airportFrequencies(airport, FREQUENCY.ATIS).map((f) => {
+      const name = f.name.toUpperCase();
+      const kind = /(^|[^A-Z])DEP(ARTURES?)?([^A-Z]|$)/.test(name)
+        ? "departure"
+        : /(^|[^A-Z])ARR(IVALS?)?([^A-Z]|$)/.test(name)
+          ? "arrival"
+          : "";
+      return { mhz: f.mhz, kind, what: kind ? kind + " ATIS" : "ATIS" };
+    });
+    /** @type {(list: typeof all, kinds: string[]) => (typeof all)[0] | null} */
+    const pick = (list, kinds) => {
+      for (const kind of kinds) {
+        const f = list.find((x) => x.kind === kind);
+        if (f) {
+          return f;
+        }
+      }
+      return null;
+    };
+    const active = pick(all, ["departure", "", "arrival"]);
+    if (!active) {
+      return null;
+    }
+    const others = all.filter(
+      (f) => Math.abs(f.mhz - active.mhz) >= FREQ_TOLERANCE_MHZ,
+    );
+    return { active, standby: pick(others, ["arrival", "", "departure"]) };
+  }
+
+  /**
+   * The frequencies of airport the pilot calls first as they leave it,
+   * for COM1: { active, standby }, each { mhz, what, part }, what as the
+   * lines say it, part as the summary does; null without one to go
+   * active. In the order called, each the first of its kind: its
+   * Delivery, its Ground, its Tower, else, at a field without one, its
+   * CTAF, else its Unicom. active is the first of them; standby the
+   * first of another frequency of those after it, then, at an airport
+   * with a Tower, CTAF or Unicom only, of its Departure radar, then of
+   * its Approach; null without.
+   */
+  function departureCalls(airport) {
+    /** @type {(kinds: [number, string, string?][]) => { mhz: number, what: string, part: string } | undefined} */
+    const first = (kinds) =>
+      kinds
+        .map(([type, what, part]) => ({
+          mhz: airportFrequency(airport, type),
+          what,
+          part: part || "",
+        }))
+        .find((f) => f.mhz > 0);
+    const field = first([
+      [FREQUENCY.Tower, "Tower", "TWR"],
+      [FREQUENCY.CTAF, "CTAF", "CTAF"],
+      [FREQUENCY.Unicom, "Unicom", "UNICOM"],
+    ]);
+    const calls = [
+      first([[FREQUENCY.Clearance, "Delivery", "DEL"]]),
+      first([[FREQUENCY.Ground, "Ground", "GND"]]),
+      field,
+    ].filter((f) => !!f);
+    const active = calls[0];
+    if (!active) {
+      return null;
+    }
+    const next = calls.slice(1);
+    // The radar, at an airport with a Tower, CTAF or Unicom only.
+    if (field) {
+      for (const radar of [
+        first([[FREQUENCY.Departure, "Departure"]]),
+        first([[FREQUENCY.Approach, "Approach"]]),
+      ]) {
+        if (radar) {
+          next.push(radar);
+        }
+      }
+    }
+    // Delivery on Ground's frequency, or Ground on the Tower's, is one:
+    // the next of another.
+    const standby = next.find(
+      (f) => Math.abs(f.mhz - active.mhz) >= FREQ_TOLERANCE_MHZ,
+    );
+    return { active, standby: standby || null };
   }
 
   /**

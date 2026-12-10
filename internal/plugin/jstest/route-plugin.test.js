@@ -5448,6 +5448,355 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
   );
 });
 
+/** NAV_FACILITIES with EDAA of frequencies instead. */
+function edaaWith(frequencies) {
+  return [Object.assign(fac("A", "EDAA", 50, 7), { frequencies })].concat(
+    NAV_FACILITIES.slice(1),
+  );
+}
+
+test("cockpit set-up: COM1 to the first frequency called at the departure, its standby to the next", async () => {
+  const DEL = { type: 7, freqMHz: 121.855, name: "DELIVERY" };
+  const GND = { type: 5, freqMHz: 121.9, name: "GROUND" };
+  const TWR = { type: 6, freqMHz: 118.1, name: "TOWER" };
+  const CTAF = { type: 4, freqMHz: 122.8, name: "CTAF" };
+  const UNICOM = { type: 3, freqMHz: 123.5, name: "UNICOM" };
+  const DEP = { type: 9, freqMHz: 119.25, name: "DEPARTURE" };
+  const APP = { type: 8, freqMHz: 120.4, name: "APPROACH" };
+  const line = (what, mhz) =>
+    "COM1 " + what + " " + mhz + ": EDAA's, of the sim's airport data";
+  for (const [frequencies, active, standby] of [
+    // Delivery and Ground, the others besides.
+    [
+      [TWR, DEP, GND, DEL],
+      ["Delivery", 121.855],
+      ["Ground", 121.9],
+    ],
+    // Delivery without Ground: the Tower, else a field's CTAF or Unicom.
+    [
+      [DEP, TWR, CTAF, DEL],
+      ["Delivery", 121.855],
+      ["Tower", 118.1],
+    ],
+    [
+      [UNICOM, DEL, APP],
+      ["Delivery", 121.855],
+      ["Unicom", 123.5],
+    ],
+    // Ground without Delivery: the same.
+    [
+      [DEP, TWR, GND],
+      ["Ground", 121.9],
+      ["Tower", 118.1],
+    ],
+    [
+      [CTAF, UNICOM, GND],
+      ["Ground", 121.9],
+      ["CTAF", 122.8],
+    ],
+    // The Tower alone: the Departure radar, else the Approach.
+    [
+      [APP, DEP, TWR, CTAF],
+      ["Tower", 118.1],
+      ["Departure", 119.25],
+    ],
+    [
+      [APP, TWR],
+      ["Tower", 118.1],
+      ["Approach", 120.4],
+    ],
+    // A field without a Tower: the same.
+    [
+      [DEP, CTAF, APP],
+      ["CTAF", 122.8],
+      ["Departure", 119.25],
+    ],
+    [
+      [APP, UNICOM],
+      ["Unicom", 123.5],
+      ["Approach", 120.4],
+    ],
+    // Nothing next: the standby stays as it is, also where only a radar
+    // would be, behind Delivery or Ground.
+    [[TWR], ["Tower", 118.1], null],
+    [[DEL, APP], ["Delivery", 121.855], null],
+    [[DEP, GND], ["Ground", 121.9], null],
+    // Delivery on Ground's frequency, or Ground on the Tower's, is one:
+    // the standby the next of another.
+    [
+      [TWR, { type: 7, freqMHz: 121.9, name: "DELIVERY" }, GND],
+      ["Delivery", 121.9],
+      ["Tower", 118.1],
+    ],
+    [
+      [DEP, TWR, { type: 5, freqMHz: 118.1, name: "GROUND" }],
+      ["Ground", 118.1],
+      ["Departure", 119.25],
+    ],
+    [
+      [TWR, { type: 5, freqMHz: 118.1, name: "GROUND" }],
+      ["Ground", 118.1],
+      null,
+    ],
+    // The Departure radar on the Tower's frequency: the Approach.
+    [
+      [APP, { type: 9, freqMHz: 118.1, name: "DEPARTURE" }, TWR],
+      ["Tower", 118.1],
+      ["Approach", 120.4],
+    ],
+  ]) {
+    const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
+    await pollFor(g, NAV_ROUTE);
+    const want = [["K:COM_RADIO_SET_HZ", Math.round(active[1] * 1e6)]];
+    if (standby) {
+      want.push(["K:COM_STBY_RADIO_SET_HZ", Math.round(standby[1] * 1e6)]);
+    }
+    assert.deepEqual(
+      g.all.filter(([event]) => /^K:COM_/.test(event)),
+      want,
+      active[0],
+    );
+    const lines = setupLines(g).filter((l) => l.startsWith("COM1"));
+    assert.deepEqual(
+      lines,
+      [line(active[0], active[1].toFixed(3))].concat(
+        standby ? [line("standby " + standby[0], standby[1].toFixed(3))] : [],
+      ),
+    );
+  }
+
+  // A radar alone is never the first called: none.
+  const radar = await withCockpit({}, { facilities: edaaWith([DEP, APP]) });
+  await pollFor(radar, NAV_ROUTE);
+  assert.deepEqual(
+    radar.all.filter(([event]) => /^K:COM_/.test(event)),
+    [],
+  );
+  assert.ok(
+    setupLines(radar).includes(
+      "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data",
+    ),
+  );
+
+  // The summary has the active's parts only, short.
+  const short = await withCockpit(
+    { "NAV AVAILABLE:1": 0, "NAV AVAILABLE:2": 0, "ADF AVAILABLE:1": 0 },
+    {
+      facilities: edaaWith([
+        TWR,
+        DEP,
+        { type: 1, freqMHz: 126.03, name: "ARR ATIS" },
+        { type: 1, freqMHz: 123.13, name: "DEP ATIS" },
+      ]),
+    },
+  );
+  await pollFor(short, NAV_ROUTE);
+  assert.equal(
+    short.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/TWR, FUEL/PAYLOAD",
+  );
+});
+
+test("cockpit set-up: COM2 to the departure ATIS, its standby to another of the airport's, by their names", async () => {
+  const atis = (freqMHz, name) =>
+    name === undefined ? { type: 1, freqMHz } : { type: 1, freqMHz, name };
+  const line = (what, mhz) =>
+    "COM2 " + what + " " + mhz + ": EDAA's, of the sim's airport data";
+  for (const [frequencies, active, standby] of [
+    // Departure and arrival, by the names the sim's data has.
+    [
+      [atis(126.03, "ARR ATIS"), atis(123.13, "ATIS DEP")],
+      ["departure ATIS", 123.13],
+      ["arrival ATIS", 126.03],
+    ],
+    [
+      [atis(126.03, "ATIS ARR"), atis(123.13, "DEP ATIS")],
+      ["departure ATIS", 123.13],
+      ["arrival ATIS", 126.03],
+    ],
+    [
+      [atis(126.03, "Arrival ATIS"), atis(123.13, "Departure ATIS")],
+      ["departure ATIS", 123.13],
+      ["arrival ATIS", 126.03],
+    ],
+    [
+      [atis(126.03, "ARRIVALS ATIS"), atis(123.13, "DEPARTURES ATIS")],
+      ["departure ATIS", 123.13],
+      ["arrival ATIS", 126.03],
+    ],
+    // A departure's beside one of neither: the departure's goes active.
+    [
+      [atis(126.03, "ATIS"), atis(123.13, "DEP ATIS")],
+      ["departure ATIS", 123.13],
+      ["ATIS", 126.03],
+    ],
+    // The arrival's goes on standby before one of neither.
+    [
+      [atis(123.13, "DEP ATIS"), atis(127.5, "ATIS"), atis(126.03, "ARR ATIS")],
+      ["departure ATIS", 123.13],
+      ["arrival ATIS", 126.03],
+    ],
+    // A second departure's, of another frequency, too.
+    [
+      [atis(123.13, "DEP ATIS"), atis(125, "ATIS DEP")],
+      ["departure ATIS", 123.13],
+      ["departure ATIS", 125],
+    ],
+    // By whole words only: Independence's and Arras's are neither.
+    [
+      [atis(123.13, "INDEPENDENCE ATIS"), atis(126.03, "ARR ATIS")],
+      ["ATIS", 123.13],
+      ["arrival ATIS", 126.03],
+    ],
+    [
+      [atis(126.03, "Arras ATIS"), atis(123.13, "ATIS ARR")],
+      ["ATIS", 126.03],
+      ["arrival ATIS", 123.13],
+    ],
+    // An arrival's beside one of neither: that one goes active.
+    [
+      [atis(126.03, "ARR ATIS"), atis(123.13, "ATIS")],
+      ["ATIS", 123.13],
+      ["arrival ATIS", 126.03],
+    ],
+    // Two of neither, also without a name: the first, then the next.
+    [
+      [atis(123.13, ""), atis(126.03)],
+      ["ATIS", 123.13],
+      ["ATIS", 126.03],
+    ],
+    // One: the standby stays as it is.
+    [[atis(123.13, "ATIS")], ["ATIS", 123.13], null],
+    // The same frequency twice is one.
+    [
+      [atis(123.13, "ARR ATIS"), atis(123.13, "DEP ATIS")],
+      ["departure ATIS", 123.13],
+      null,
+    ],
+  ]) {
+    const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
+    await pollFor(g, NAV_ROUTE);
+    const want = [["K:COM2_RADIO_SET_HZ", Math.round(active[1] * 1e6)]];
+    if (standby) {
+      want.push(["K:COM2_STBY_RADIO_SET_HZ", Math.round(standby[1] * 1e6)]);
+    }
+    assert.deepEqual(
+      g.all.filter(([event]) => /^K:COM2_/.test(event)),
+      want,
+      JSON.stringify(frequencies),
+    );
+    assert.deepEqual(
+      setupLines(g).filter((l) => l.startsWith("COM2")),
+      [line(active[0], active[1].toFixed(3))].concat(
+        standby ? [line("standby " + standby[0], standby[1].toFixed(3))] : [],
+      ),
+    );
+  }
+});
+
+test("cockpit set-up: COM2's standby the aircraft puts back is set again, as the others", async () => {
+  let recheck = () => {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 10000) {
+        recheck = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  // Without NAV radios and an ADF, for the MFD's line in full.
+  const cockpit = async () => {
+    const g = await withCockpit(
+      {
+        "COM STANDBY FREQUENCY:2": 124.85,
+        "NAV AVAILABLE:1": 0,
+        "NAV AVAILABLE:2": 0,
+        "ADF AVAILABLE:1": 0,
+      },
+      {
+        clock,
+        facilities: edaaWith([
+          { type: 1, freqMHz: 123.13, name: "ATIS DEP" },
+          { type: 1, freqMHz: 126.03, name: "ATIS ARR" },
+          { type: 6, freqMHz: 118.1, name: "TOWER" },
+        ]),
+      },
+    );
+    await pollFor(g, NAV_ROUTE);
+    assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 126.03);
+    g.sim["COM STANDBY FREQUENCY:2"] = 124.85;
+    recheck();
+    await settle();
+    assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 126.03);
+    return g;
+  };
+
+  // Set again, and kept.
+  const g = await cockpit();
+  recheck();
+  await settle();
+  assert.ok(
+    setupLines(g).includes(
+      "COM2 standby arrival ATIS 126.030: EDAA's, of the sim's airport data (set again after the aircraft put back 124.850)",
+    ),
+  );
+
+  // Put back again: given up, said by its label.
+  const h = await cockpit();
+  h.sim["COM STANDBY FREQUENCY:2"] = 124.85;
+  recheck();
+  await settle();
+  assert.ok(
+    setupLines(h).includes(
+      "COM2 STBY went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own",
+    ),
+  );
+  assert.match(h.scope.screen.textContent, /; not taken: COM2 STBY$/);
+});
+
+test("cockpit set-up: COM2's standby is set again on a save again, as the others, where the aircraft still holds it", async () => {
+  const frequencies = [
+    { type: 1, freqMHz: 123.13, name: "ATIS DEP" },
+    { type: 1, freqMHz: 126.03, name: "ATIS ARR" },
+    { type: 6, freqMHz: 118.1, name: "TOWER" },
+  ];
+  const facilities = edaaWith(frequencies);
+  const g = await withCockpit({}, { facilities });
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 126.03);
+  // NAV_ROUTE saved again, minutes after, as the sim's arrival ATIS
+  // changed.
+  const again = (minutes) =>
+    Object.assign({}, NAV_ROUTE, {
+      id: "n" + minutes,
+      savedAt: NAV_ROUTE.savedAt + minutes * 60000,
+    });
+  frequencies[1] = { type: 1, freqMHz: 127.5, name: "ATIS ARR" };
+  g.all.length = 0;
+  await pollFor(g, again(1));
+  assert.deepEqual(
+    g.all.filter(([event]) => /^K:COM/.test(event)),
+    [["K:COM2_STBY_RADIO_SET_HZ", 127500000]],
+  );
+  assert.deepEqual(setupLines(g), [
+    "COM2 standby arrival ATIS 127.500: EDAA's, of the sim's airport data, changed in SkyDemon",
+  ]);
+
+  // The pilot set it since: it stays, which its line says.
+  g.sim["COM STANDBY FREQUENCY:2"] = 124.85;
+  frequencies[1] = { type: 1, freqMHz: 128.2, name: "ATIS ARR" };
+  g.all.length = 0;
+  await pollFor(g, again(2));
+  assert.deepEqual(g.all, []);
+  assert.deepEqual(setupLines(g), [
+    "COM2 STBY 124.850 stays, not set to 128.200: you changed it after the set-up",
+  ]);
+});
+
 test("cockpit set-up: each value is set whatever the aircraft held since the flight's first poll with power, the fuel and payload too", async () => {
   const g = await withCockpit();
   await pollFor(g, null);
