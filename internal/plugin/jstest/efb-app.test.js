@@ -8231,8 +8231,11 @@ test("Sender: a route sent by itself at its start sets up the cockpit, all at on
     ["K:VOR2_SET", 93],
     ["K:BAROMETRIC", 0],
     ["K:COM2_RADIO_SET_HZ", 123130000],
+    ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
     ["K:COM_RADIO_SET_HZ", 121855000],
     ["K:COM_STBY_RADIO_SET_HZ", 121900000],
+    ["K:COM1_RECEIVE_SELECT", 1],
+    ["K:COM2_RECEIVE_SELECT", 1],
     ["K:NAV1_STBY_SET_HZ", 115000000],
     ["K:NAV2_STBY_SET_HZ", 112300000],
     ["K:ADF_STBY_SET", 0x340500],
@@ -8251,8 +8254,11 @@ test("Sender: a route sent by itself at its start sets up the cockpit, all at on
     "NAV2 course 093°: the first leg's magnetic course, 090° true, variation 3° W",
     "Altimeter set to QNH 1018 hPa: the sim's sea-level pressure",
     "COM2 ATIS 123.130: EDAA's, of the sim's airport data",
+    "COM2 standby guard 121.500",
     "COM1 Delivery 121.855: EDAA's, of the sim's airport data",
     "COM1 standby Ground 121.900: EDAA's, of the sim's airport data",
+    "COM1 receive on",
+    "COM2 receive on",
     "NAV1 standby 115.00 INN: the route's first VOR",
     "NAV2 standby 112.30 LEG: the route's second VOR",
     "ADF standby 340.5 DR: the route's first NDB",
@@ -8262,7 +8268,7 @@ test("Sender: a route sent by itself at its start sets up the cockpit, all at on
   box.route = Object.assign({}, NAV_ROUTE, { id: "n2" });
   await poll(s);
   assert.equal(box.sent.length, 2);
-  assert.equal(all.length, 11);
+  assert.equal(all.length, 14);
 });
 
 test("Sender: the route plugin's cockpit set-up, as SkyDemonConnect hands it on, is on the page while it loads the routes", async () => {
@@ -8525,7 +8531,9 @@ test("Sender: the route's first point, no airport, is no navaid of the set-up, a
   assert.ok(
     s.setupLines
       .get()
-      .includes("COM not set: no airport at the route's start in the sim"),
+      .includes(
+        "COM frequencies of the departure not set: no airport at the route's start in the sim",
+      ),
   );
 });
 
@@ -8582,16 +8590,21 @@ function missingSender(box) {
   return t;
 }
 
-/** The COM radios' key events of all. */
+/** The COM radios' key events of all, of their frequencies. */
 function comEvents(all) {
-  return plain(all).filter(([event]) => /^K:COM/.test(event));
+  return plain(all).filter(([event]) => /^K:COM.*_HZ$/.test(event));
 }
 
 const COM_EVENTS = [
   ["K:COM2_RADIO_SET_HZ", 123130000],
+  ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
   ["K:COM_RADIO_SET_HZ", 121855000],
   ["K:COM_STBY_RADIO_SET_HZ", 121900000],
 ];
+
+// The COM radios' frequencies set without the departure: COM2's standby
+// on guard alone.
+const GUARD_ONLY = [["K:COM2_STBY_RADIO_SET_HZ", 121500000]];
 
 test("Sender: the airport at the route's start that the sim's search missed is found by its code, sent and set up with it", async () => {
   const box = {
@@ -8789,12 +8802,12 @@ test("Sender: a set-up's lookup of the airport at the route's start again, withi
   await poll(s);
   assert.equal(box.sent.length, 1);
   assert.equal(codes, 2);
-  assert.deepEqual(comEvents(all), []);
+  assert.deepEqual(comEvents(all), GUARD_ONLY);
   assert.ok(
     s.setupLines
       .get()
       .includes(
-        "COM not set: no airport at the route's start in the sim: no answer" +
+        "COM frequencies of the departure not set: no airport at the route's start in the sim: no answer" +
           " to a search within 1 NM: no answer in 10 s, nor an answer for" +
           " EDAA by its code: no answer in 10 s",
       ),
@@ -8876,13 +8889,13 @@ test("Sender: a set-up that finds no airport at the route's start again says why
   clock.now += 31000;
   await poll(s);
   assert.equal(box.sent.length, 1);
-  assert.deepEqual(comEvents(all), []);
+  assert.deepEqual(comEvents(all), GUARD_ONLY);
   assert.ok(plain(all).some(([event]) => event === "K:NAV1_STBY_SET_HZ"));
   assert.ok(
     s.setupLines
       .get()
       .includes(
-        "COM not set: no airport at the route's start in the sim: none" +
+        "COM frequencies of the departure not set: no airport at the route's start in the sim: none" +
           " within 1 NM of it, nor EDAA by its code",
       ),
   );
@@ -8897,12 +8910,12 @@ test("Sender: a set-up that finds no airport at the route's start again says why
   };
   const l = missingSender(late);
   await poll(l.s);
-  assert.deepEqual(comEvents(l.all), []);
+  assert.deepEqual(comEvents(l.all), GUARD_ONLY);
   assert.ok(
     l.s.setupLines
       .get()
       .includes(
-        "COM not set: no airport at the route's start in the sim: no answer" +
+        "COM frequencies of the departure not set: no airport at the route's start in the sim: no answer" +
           " to a search within 1 NM: no answer in 20 s",
       ),
   );
@@ -8911,12 +8924,12 @@ test("Sender: a set-up that finds no airport at the route's start again says why
   const none = { route: NAV_ROUTE, misses: Infinity };
   const t = missingSender(none);
   await poll(t.s);
-  assert.deepEqual(comEvents(t.all), []);
+  assert.deepEqual(comEvents(t.all), GUARD_ONLY);
   assert.ok(
     t.s.setupLines
       .get()
       .includes(
-        "COM not set: no airport at the route's start in the sim: none" +
+        "COM frequencies of the departure not set: no airport at the route's start in the sim: none" +
           " within 1 NM of it",
       ),
   );

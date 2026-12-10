@@ -387,7 +387,11 @@
   }
 
   // The values the cockpit set-up sets, as the sim has them, by their key.
-  // Read back within tolerance of what was set, a value was taken.
+  // Read back within tolerance of what was set, a value was taken. Of a
+  // bool: fallback, the SimVar read where name's can't be, and or, one that
+  // reads it on too. A COM radio's receive, as an audio panel's button
+  // tells it, is COM RECEIVE EX1, else COM RECEIVE, which may read on
+  // while it transmits; the radio transmitting is heard all the same.
   const SETUP_VARS = {
     alt: { name: AP_ALTITUDE, unit: "feet", tolerance: AP_STEP_FT / 2 },
     hdg: {
@@ -417,6 +421,20 @@
       unit: "MHz",
       tolerance: FREQ_TOLERANCE_MHZ,
     },
+    com1rx: {
+      name: "COM RECEIVE EX1:1",
+      fallback: "COM RECEIVE:1",
+      or: "COM TRANSMIT:1",
+      unit: "bool",
+      tolerance: 0.5,
+    },
+    com2rx: {
+      name: "COM RECEIVE EX1:2",
+      fallback: "COM RECEIVE:2",
+      or: "COM TRANSMIT:2",
+      unit: "bool",
+      tolerance: 0.5,
+    },
     nav1s: {
       name: "NAV STANDBY FREQUENCY:1",
       unit: "MHz",
@@ -441,8 +459,16 @@
 
   /** The value of SETUP_VARS' key in the sim now. */
   function setupVar(key) {
+    /** @type {{ name: string, unit: string, fallback?: string, or?: string }} */
     const v = SETUP_VARS[key];
-    return Number(SimVar.GetSimVarValue(v.name, v.unit));
+    let got = SimVar.GetSimVarValue(v.name, v.unit);
+    if (v.fallback && (got === null || got === undefined || isNaN(got))) {
+      got = SimVar.GetSimVarValue(v.fallback, v.unit);
+    }
+    if (v.or && !Number(got) && Number(SimVar.GetSimVarValue(v.or, v.unit))) {
+      return 1;
+    }
+    return Number(got);
   }
 
   /**
@@ -497,6 +523,9 @@
     }
     if (unit === "degrees") {
       return String(Math.round(heading360(value)) || 360).padStart(3, "0");
+    }
+    if (unit === "bool") {
+      return value ? "on" : "off";
     }
     return String(Math.round(value));
   }
@@ -1250,7 +1279,16 @@
         const all = [];
         altitudeSteps(found, all, skipped);
         courseSteps(found, all, skipped);
-        comSteps(found, all, skipped);
+        // Without the departure at the set-up, which set only guard of
+        // its frequencies, see frequencySteps, they stay as they are: one
+        // found since is no change in SkyDemon.
+        comSteps(
+          applied.departure
+            ? found
+            : Object.assign({}, found, { departure: null, noDeparture: "" }),
+          all,
+          skipped,
+        );
         navaidSteps(found, all, skipped);
         /** @type {SetupStep[]} */
         const steps = [];

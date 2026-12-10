@@ -152,6 +152,9 @@
   const ADF_MAX_KHZ = 1750;
   const FREQ_TOLERANCE_MHZ = 0.004;
   const ADF_TOLERANCE_KHZ = 0.25;
+  // The guard frequency, the emergency one, in MHz: COM2's standby where
+  // the departure has no second ATIS, see frequencySteps.
+  const GUARD_MHZ = 121.5;
   // An altimeter read back this close to the sim's sea-level pressure, in
   // hPa, took QNH: see qnhSteps.
   const QNH_TOLERANCE_HPA = 0.5;
