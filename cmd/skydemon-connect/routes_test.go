@@ -324,18 +324,55 @@ func TestUpdatePluginAtSessionEnd(t *testing.T) {
 	}
 }
 
+// listenedOn has env's listens tell their address on the channel it
+// returns.
+func listenedOn(env *routeEnv) <-chan string {
+	addrs := make(chan string, 1)
+	env.listening.listen = func(ctx context.Context, addr string) (net.Listener, error) {
+		listener, err := routeserver.Listen(ctx, addr)
+		if err == nil {
+			addrs <- listener.Addr().String()
+		}
+
+		return listener, err
+	}
+
+	return addrs
+}
+
 // runRoutes serves until it is stopped, the forms with it.
 func TestRunRoutes(t *testing.T) {
 	t.Parallel()
 
 	l, out := testutil.Logger()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	c := flags(t, "-routes", t.TempDir())
 	links := testLinks(t, nil)
-	runRoutesWith(ctx, c, links, l, testEnv(nil, notRunning))
+	env := testEnv(nil, notRunning)
+	addrs := listenedOn(&env)
+	done := make(chan struct{})
+
+	go func() {
+		runRoutesWith(ctx, c, links, l, env)
+		close(done)
+	}()
+
+	select {
+	case addr := <-addrs:
+		// It answers: none saved yet.
+		if _, answer := proofFrom(t, addr); answer.Status !=
+			http.StatusNotFound {
+			t.Errorf("%d %s", answer.Status, answer.Body)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatalf("not serving:\n%s", out.String())
+	}
+
+	cancel()
+	<-done
 
 	want := "route: routes saved in " + c.routes + "; no avionics found"
 	if !strings.Contains(out.String(), want) || strings.Contains(out.String(), "listen") {
@@ -495,12 +532,15 @@ func serveTestRoutes(
 	return "", nil, nil, nil
 }
 
+// testNonce is the nonce of proofFrom's requests.
+const testNonce = "00112233445566778899aabbccddeeff"
+
 // proofFrom is the route server's proof of its answer to a request with
-// nonce, from the sim, at addr, and that answer.
-func proofFrom(t *testing.T, addr, nonce string) (string, *routeserver.Answer) {
+// testNonce, from the sim, at addr, and that answer.
+func proofFrom(t *testing.T, addr string) (string, *routeserver.Answer) {
 	t.Helper()
 
-	target := routeserver.RoutePath + "?" + routeserver.NonceParam + "=" + nonce
+	target := routeserver.RoutePath + "?" + routeserver.NonceParam + "=" + testNonce
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+target,
 		http.NoBody)
 	req.Header.Set("Origin", "coui://html_ui")
@@ -532,8 +572,6 @@ func proofFrom(t *testing.T, addr, nonce string) (string, *routeserver.Answer) {
 func TestRunRoutesKeepsToken(t *testing.T) {
 	t.Parallel()
 
-	const nonce = "00112233445566778899aabbccddeeff"
-
 	installs, community := withoutPlugin(t)
 
 	tokens, proofs := make([]string, 0, 2), make([]string, 0, 2)
@@ -541,7 +579,7 @@ func TestRunRoutesKeepsToken(t *testing.T) {
 
 	for range 2 {
 		addr, out, done, cancel := serveTestRoutes(t, installs, notRunning)
-		proof, answer := proofFrom(t, addr, nonce)
+		proof, answer := proofFrom(t, addr)
 		proofs, answers = append(proofs, proof), append(answers, answer)
 
 		cancel()
@@ -577,24 +615,14 @@ func TestRunRoutesKeepsToken(t *testing.T) {
 func TestRunRoutesOff(t *testing.T) {
 	t.Parallel()
 
-	const nonce = "00112233445566778899aabbccddeeff"
-
 	installs, script := oldPlugin(t)
 	l, out := testutil.Logger()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	addrs := make(chan string, 1)
 	done := make(chan struct{})
 
 	env := testEnv(installs, notRunning)
-	env.listening.listen = func(ctx context.Context, addr string) (net.Listener, error) {
-		listener, err := routeserver.Listen(ctx, addr)
-		if err == nil {
-			addrs <- listener.Addr().String()
-		}
-
-		return listener, err
-	}
+	addrs := listenedOn(&env)
 
 	problems := new(routeProblems)
 
@@ -616,7 +644,7 @@ func TestRunRoutesOff(t *testing.T) {
 		t.Fatalf("not serving:\n%s", out.String())
 	}
 
-	proof, answer := proofFrom(t, addr, nonce)
+	proof, answer := proofFrom(t, addr)
 
 	// It tells the cockpit set-up's switch all the same.
 	if answer.Status != http.StatusNotFound ||
@@ -659,8 +687,6 @@ func TestRunRoutesOffUnserved(t *testing.T) {
 func TestRunRoutesTokenLater(t *testing.T) {
 	t.Parallel()
 
-	const nonce = "00112233445566778899aabbccddeeff"
-
 	installs, script := oldPlugin(t)
 	community := communityOf(t, script)
 
@@ -675,7 +701,7 @@ func TestRunRoutesTokenLater(t *testing.T) {
 	running.Store(true)
 
 	addr, out, _, _ := serveTestRoutes(t, installs, running.Load)
-	proof, answer := proofFrom(t, addr, nonce)
+	proof, answer := proofFrom(t, addr)
 
 	running.Store(false)
 
@@ -1746,22 +1772,168 @@ type failingListener struct{ fakeListener }
 
 func (*failingListener) Accept() (net.Conn, error) { return nil, errListen }
 
-// A route server that stops serving before the app quits is logged, and
-// noted as a problem.
+// failingAfter fails after it served for after, unless closed before.
+type failingAfter struct {
+	fakeListener
+
+	after time.Duration
+}
+
+func (f *failingAfter) Accept() (net.Conn, error) {
+	select {
+	case <-time.After(f.after):
+		return nil, errListen
+	case <-f.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+// A route server that served a while before it stopped serving waits as
+// little as at first before it listens again: its failure is a new one,
+// whose problem is told anew, not ended at once.
+func TestServeRoutesFailsAgainLater(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		l := testutil.Log(t)
+		env := testEnv(nil, notRunning)
+		env.listening.retry = time.Second
+
+		var (
+			timesMu sync.Mutex
+			times   []time.Duration
+		)
+
+		start := time.Now()
+		env.listening.listen = func(context.Context, string) (net.Listener, error) {
+			timesMu.Lock()
+
+			times = append(times, time.Since(start))
+			n := len(times)
+
+			timesMu.Unlock()
+
+			closed := make(chan struct{})
+
+			switch n {
+			case 1, 2:
+				return &failingListener{fakeListener{closed: closed}}, nil
+			case 3:
+				return &failingAfter{fakeListener{closed: closed}, 2 * servedWhile}, nil
+			}
+
+			return &fakeListener{closed: closed}, nil
+		}
+
+		problems := new(routeProblems)
+		srv := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Log: l})
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			serveRoutes(ctx, srv, &env, problems, l)
+			close(done)
+		}()
+
+		// Failed at 0 and 1 s, served from 3 s for two minutes, failing
+		// then: listened on again a second later, not after four.
+		time.Sleep(3*time.Second + 2*servedWhile)
+		synctest.Wait()
+
+		if !problems.lasts(problemServe) {
+			t.Error("the failure after serving a while not noted")
+		}
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		timesMu.Lock()
+		got := slices.Clone(times)
+		timesMu.Unlock()
+
+		want := []time.Duration{0, time.Second, 3 * time.Second, 4*time.Second + 2*servedWhile}
+		if !slices.Equal(got, want) {
+			t.Errorf("listened at %v, want %v", got, want)
+		}
+
+		cancel()
+		<-done
+	})
+}
+
+// A route server that stops serving before the app quits is logged,
+// noted as a problem, and listened on again, backing off, also after a
+// listen that fails then; the problem ends once it served servedWhile:
+// its forms stay, e.g. for the tray.
 func TestServeRoutesFailed(t *testing.T) {
 	t.Parallel()
 
-	l, out := testutil.Logger()
-	env := testEnv(nil, notRunning)
-	env.listening.listen = func(context.Context, string) (net.Listener, error) {
-		return &failingListener{fakeListener{closed: make(chan struct{})}}, nil
-	}
-	problems := new(routeProblems)
-	srv := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Log: l})
+	synctest.Test(t, func(t *testing.T) {
+		l, out := testutil.Logger()
+		env := testEnv(nil, notRunning)
+		env.listening.retry = time.Second
 
-	serveRoutes(t.Context(), srv, &env, problems, l)
+		var listens atomic.Int32
 
-	if !problems.lasts(problemServe) || !strings.Contains(out.String(), "no sockets") {
-		t.Errorf("lines %q, log:\n%s", problems.lines(), out.String())
-	}
+		served := make(chan struct{})
+		env.listening.listen = func(context.Context, string) (net.Listener, error) {
+			switch listens.Add(1) {
+			case 1:
+				return &failingListener{fakeListener{closed: make(chan struct{})}}, nil
+			case 2:
+				return nil, errListen
+			}
+
+			close(served)
+
+			return &fakeListener{closed: make(chan struct{})}, nil
+		}
+
+		problems := new(routeProblems)
+		srv := routeserver.New(&routeserver.Config{
+			Dir: t.TempDir(), Log: l, Open: func(string) error { return nil },
+		})
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			serveRoutes(ctx, srv, &env, problems, l)
+			close(done)
+		}()
+
+		synctest.Wait()
+
+		if !problems.lasts(problemServe) || !strings.Contains(out.String(), "no sockets") ||
+			errors.Is(srv.OpenVATSIM("the tray"), routeserver.ErrStopping) {
+			t.Errorf("lines %q, log:\n%s", problems.lines(), out.String())
+		}
+
+		// Again after a second, then two.
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		if listens.Load() != 2 {
+			t.Errorf("listened %d times", listens.Load())
+		}
+
+		time.Sleep(2 * time.Second)
+		<-served
+		synctest.Wait()
+
+		if !problems.lasts(problemServe) {
+			t.Error("over as soon as it listens")
+		}
+
+		time.Sleep(servedWhile)
+		synctest.Wait()
+
+		if problems.lasts(problemServe) {
+			t.Errorf("serving again: lines %q", problems.lines())
+		}
+
+		cancel()
+		<-done
+	})
 }

@@ -101,6 +101,10 @@ func (l launcher) open(target string, mask uint32) error {
 	return l.shell(target, mask)
 }
 
+// DesktopIsSelf is desktopIsSelf: e.g. for what the user's own settings,
+// such as the Run key, would reach.
+func DesktopIsSelf() bool { return desktopIsSelf() }
+
 // desktopIsSelf reports whether the desktop's Explorer, the process of
 // the shell's window, runs as this process's user; false where that
 // can't be told. MSFS run as administrator with another account's

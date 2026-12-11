@@ -222,8 +222,11 @@ type Config struct {
 	// Off: SkyDemon routes are off in SkyDemonConnect. Each request of
 	// the plugins, checked as any, gets RoutesOffReason, see serveOff,
 	// with whether the cockpit set-up is on, and nothing else is served:
-	// Dir and the funcs go unused, and Setup is only told.
-	Off bool
+	// Dir and the funcs go unused, and Setup is only told. OffReason,
+	// unless "", is told in RoutesOffReason's place, e.g. that the Routes
+	// folder can't be found.
+	Off       bool
+	OffReason string
 }
 
 // RoutesOffReason is why the plugins get no route while SkyDemon routes
@@ -242,8 +245,10 @@ type Server struct {
 	host string
 	// plugin, updating, refused, token, defaultDir, airports, open, flight,
 	// aircraft, importer, withheld, named, setup, off, simbriefOpened,
-	// efbFlight and imported are Config's, fixed.
+	// efbFlight and imported are Config's, fixed; offReason is
+	// Config.OffReason, RoutesOffReason for "".
 	off        bool
+	offReason  string
 	plugin     string
 	updating   func() bool
 	refused    func() bool
@@ -354,6 +359,7 @@ func New(cfg *Config) *Server {
 		named:          cfg.Named,
 		setup:          cfg.Setup,
 		off:            cfg.Off,
+		offReason:      cmp.Or(cfg.OffReason, RoutesOffReason),
 		simbriefOpened: cfg.SimBriefOpened,
 		efbFlight:      cfg.EFBFlight,
 		imported:       cfg.Imported,
@@ -404,7 +410,8 @@ func Listen(ctx context.Context, addr string) (net.Listener, error) {
 // is done, and returns once the answers being given are done, for up to
 // shutdownFor; then their connections are closed. No form opens once ctx
 // is done, so that none opens after the app said goodbye, or while an
-// update replaces its files.
+// update replaces its files. One that failed, e.g. as the listener did,
+// may be called again, on a new listener.
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	s.host = listener.Addr().String()
 
@@ -414,14 +421,15 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	var wg sync.WaitGroup
 
 	// Also should Serve fail, e.g. as the listener does: the answers being
-	// given are waited for then too.
+	// given are waited for then too, but the forms stay, e.g. for the
+	// tray, while it may serve again.
 	wg.Go(func() {
 		select {
 		case <-ctx.Done():
+			s.Stop()
 		case <-served:
 		}
 
-		s.Stop()
 		shutdown(context.WithoutCancel(ctx), srv)
 	})
 
@@ -461,9 +469,9 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	return nil
 }
 
-// Stop lets no more forms open, see OpenVATSIM, as Serve does as it stops:
-// also for a server that never served, e.g. as the port was taken, which
-// the tray still asks.
+// Stop lets no more forms open, see OpenVATSIM, as Serve does once ctx is
+// done: also for a server that never served, e.g. as the port was taken,
+// which the tray still asks.
 func (s *Server) Stop() { s.stopping.Store(true) }
 
 // shutdownFor is how long Serve waits for the answers being given as it
@@ -645,7 +653,7 @@ func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string
 		}
 	}
 
-	s.notFound(w, RoutesOffReason, s.setupOn(), "", "", nil, notices)
+	s.notFound(w, s.offReason, s.setupOn(), "", "", nil, notices)
 }
 
 // httpServer is the server Serve serves with. net/http's own errors,

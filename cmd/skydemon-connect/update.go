@@ -229,13 +229,19 @@ func (a *appUpdate) context() context.Context {
 	return a.ctx
 }
 
-// stopChecks ends the checks and the cleanup, and waits for them, so that
-// nothing is downloaded, extracted or deleted while the update is
-// installed.
-func (a *appUpdate) stopChecks() {
+// checksWait is how long stopChecks waits for the checks and the cleanup
+// to end, which they do at once, as a rule, once told.
+const checksWait = 10 * time.Second
+
+// stopChecks ends the checks and the cleanup, and waits for them, for up
+// to checksWait, so that nothing is downloaded, extracted or deleted
+// while the update is installed, and reports whether they ended: if not,
+// e.g. in a driver's write, nothing is installed.
+func (a *appUpdate) stopChecks() bool {
 	a.context()
 	a.stop()
-	a.work.Wait()
+
+	return waitFor(&a.work, checksWait, nil, "update's checks", a.l)
 }
 
 // channel is the updates' channel now: -updates, or the settings', see
@@ -694,7 +700,7 @@ func (a *appUpdate) finish(closeLog func(), reopen func() (*log.Logger, func()))
 		return false
 	}
 
-	a.stopChecks()
+	stopped := a.stopChecks()
 
 	// As Windows ends the session, nothing is started, nor installed.
 	restart := a.installing.Load()
@@ -703,6 +709,12 @@ func (a *appUpdate) finish(closeLog func(), reopen func() (*log.Logger, func()))
 	}
 
 	s := a.u.Staged()
+	if !stopped {
+		// Still running, they may change its files: the copy started by
+		// hand starts again, as without one to install.
+		s = nil
+	}
+
 	h := &update.HandOff{Shut: closeLog, Reopen: reopen}
 
 	defer h.Close()
@@ -778,11 +790,13 @@ func (a *appUpdate) startAgain(h *update.HandOff) {
 }
 
 // finishArgs are the options of the new version's -finish-update, of
-// the copy c: -no-route keeps the plugin as it is.
+// the copy c: -no-route keeps the plugin as it is, if given on the
+// command line; -finish-update reads the settings itself, which may have
+// turned the routes on since this copy started.
 func finishArgs(c *config) []string {
 	args := []string{"-finish-update"}
-	if c.noRoute {
-		args = append(args, "-no-route")
+	if c.noRoute && c.given[optNoRoute] {
+		args = append(args, "-"+optNoRoute)
 	}
 
 	return args

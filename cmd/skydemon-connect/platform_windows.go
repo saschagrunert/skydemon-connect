@@ -288,6 +288,13 @@ func runConsoleWindow(c *config, exe string) int {
 	// Windows Terminal.
 	logfile.CrashTo(out)
 
+	// In a box, as the console window closes as the process ends.
+	if why := consoleGaveWay(exe, givesWay, exeExposure); why != "" {
+		notStarted(why, c.auto, exe)
+
+		return 0
+	}
+
 	err = runConsoleUntilInterrupt(c, out)
 	if err != nil {
 		notStarted(err.Error(), c.auto, exe)
@@ -480,12 +487,16 @@ func openFile(path string) error { return win.Open(path) }
 // showFile shows a file in a window of Explorer, selected.
 func showFile(path string) error { return win.ShowInExplorer(path) }
 
-// newLogonStart is Start with Windows for exe, in the user's Run key.
-func newLogonStart(exe string, l *log.Logger) *logonStart {
+// newLogonStart is Start with Windows for exe, in the user's Run key,
+// saving the options it was started with in s.
+func newLogonStart(exe string, s *liveSettings, l *log.Logger) *logonStart {
 	return &logonStart{
 		read: win.LogonStart, set: win.SetLogonStart, remove: win.RemoveLogonStart,
 		exposed: func() string { return exposure(exe, systemAccess()) },
-		tidied:  func() string { return tidiedFolder(exe, tidiedDirs()) },
+		tidied:  func() string { return tidiedFolder(longExe(exe), tidiedDirs()) },
+		saved:   s.optionsSaved,
+		save:    s.saveOptions,
+		off:     func() string { return logonOff(win.ElevatedOrUnknown, win.DesktopIsSelf) },
 		log:     l,
 		exe:     exe,
 	}

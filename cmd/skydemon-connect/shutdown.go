@@ -76,14 +76,15 @@ func (o *outputs) shutdown(work *sync.WaitGroup, ending <-chan struct{}, l *log.
 }
 
 // waitFor waits until work is done, at most for wait, or sessionEndWait
-// once ending is closed, whichever ends first.
+// once ending is closed, whichever ends first, and reports whether work
+// is done.
 func waitFor(
 	work *sync.WaitGroup,
 	wait time.Duration,
 	ending <-chan struct{},
 	what string,
 	l *log.Logger,
-) {
+) bool {
 	done := make(chan struct{})
 
 	go func() {
@@ -99,7 +100,7 @@ func waitFor(
 	for {
 		select {
 		case <-done:
-			return
+			return true
 		case <-ending:
 			ending = nil
 
@@ -109,7 +110,7 @@ func waitFor(
 		case <-timer.C:
 			l.Printf("shutdown: gave up waiting for the %s", what)
 
-			return
+			return false
 		}
 	}
 }

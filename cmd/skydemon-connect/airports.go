@@ -115,16 +115,20 @@ func (s *airportStore) known() []position.Airport {
 	s.reading = s.reading || start
 	s.mu.Unlock()
 
-	if start {
-		s.work.run(func() (string, bool) {
-			s.readCache()
+	done := func() {
+		s.mu.Lock()
+		s.reading = false
+		s.mu.Unlock()
+	}
 
-			s.mu.Lock()
-			s.reading = false
-			s.mu.Unlock()
+	// Not run once closed, it isn't reading either.
+	if start && !s.work.run(func() (string, bool) {
+		s.readCache()
+		done()
 
-			return "", false
-		}, nil)
+		return "", false
+	}, nil) {
+		done()
 	}
 
 	return a

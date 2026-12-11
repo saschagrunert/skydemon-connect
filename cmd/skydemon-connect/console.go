@@ -14,6 +14,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
+	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
 const (
@@ -71,6 +72,28 @@ func (s *statusLine) end() {
 	}
 }
 
+// consoleGaveWay is why the console's copy of exe ends at once, "" if it
+// doesn't: for an update's installer that runs right now, as gives tells,
+// see givesWay, as the tray's does, see trayEnv.gaveWay, which replaces
+// the files it would load. Not where others may change the exe's folder,
+// as exposed tells, see trayEnv.exposed. Unlike the tray's, it doesn't
+// recover an update cut short, see recoverAtStart: that counts the starts
+// of the new version, which only its tray confirms, so that console
+// starts would put the old one back.
+func consoleGaveWay(
+	exe string,
+	gives func(exe string) (*update.Journal, bool),
+	exposed func(exe string) string,
+) string {
+	j, ok := gives(exe)
+	if !ok || exposed(exe) != "" {
+		return ""
+	}
+
+	return fmt.Sprintf("SkyDemonConnect %s didn't start: process %d installs %s right now. "+
+		"Start it again once that is done.", version, j.Installer.PID, j.To)
+}
+
 // runConsoleUntilInterrupt runs the console mode on out until Ctrl+C, or,
 // so that the SimConnect session and the COM port are closed properly,
 // until the console window is closed, the app is asked to close or the
@@ -82,7 +105,7 @@ func runConsoleUntilInterrupt(c *config, out io.Writer) error {
 	status := &statusLine{out: out}
 
 	return untilInterrupt(status, onSessionEnd, func(ctx context.Context) error {
-		return runConsole(ctx, c, status, simconnect.Run, runRoutes, statusEvery)
+		return runConsole(ctx, c, status, simconnect.Run, runRoutes, appDir())
 	})
 }
 
@@ -147,15 +170,18 @@ func untilInterrupt(
 }
 
 // runConsole runs the feed from sim and routes with status, redrawn every
-// interval, instead of the tray, until ctx is done or the feed asks to
-// quit. It returns why it could not start.
+// statusEvery, instead of the tray, until ctx is done or the feed asks to
+// quit. It returns why it could not start. The notices, see noticeHub,
+// which the tray would show as balloons, are logged, those kept in
+// noticesDir, unless "", from a start before among them, and those not
+// told as it ends kept there again, as the tray does.
 func runConsole(
 	ctx context.Context,
 	c *config,
 	status *statusLine,
 	sim simFunc,
 	routes routesFunc,
-	every time.Duration,
+	noticesDir string,
 ) error {
 	l := log.New(status, "", log.Ltime)
 
@@ -166,9 +192,17 @@ func runConsole(
 	if err != nil {
 		return err
 	}
-	defer r.stop()
 
-	tick := time.NewTicker(every)
+	r.notices.dir = noticesDir
+	r.notices.restoreFrom(noticesDir)
+
+	// Once the route server stopped: the EFB app tells nothing more.
+	defer func() {
+		r.stop()
+		r.notices.keep()
+	}()
+
+	tick := time.NewTicker(statusEvery)
 	defer tick.Stop()
 
 	for {
@@ -178,9 +212,19 @@ func runConsole(
 
 			return nil
 		case <-tick.C:
+			logNotices(r.notices, l)
+
 			if !c.quiet {
 				status.show(r.feed.Status().String())
 			}
 		}
+	}
+}
+
+// logNotices logs the balloons notices has for the tray now, see
+// noticeHub.next.
+func logNotices(notices *noticeHub, l *log.Logger) {
+	for b := notices.next(); b != nil; b = notices.next() {
+		l.Printf("%s: %s", b.Title, b.Text)
 	}
 }

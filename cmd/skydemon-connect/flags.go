@@ -36,6 +36,26 @@ const (
 	maxName = 32
 )
 
+// appName is the app's name: of its folders, e.g. in %LOCALAPPDATA%
+// and Documents, and of its options' set.
+const appName = "SkyDemonConnect"
+
+// The names of the options the settings file can hold, as define has
+// them, and the settings and the settings window use.
+const (
+	optUDP            = "udp"
+	optCom            = "com"
+	optBaud           = "baud"
+	optName           = "name"
+	optNoXATT         = "no-xatt"
+	optNoTraffic      = "no-traffic"
+	optNoGDL90        = "no-gdl90"
+	optNoRoute        = "no-route"
+	optNoSimBriefAuto = "no-simbrief-auto"
+	optRoutes         = "routes"
+	optUpdates        = "updates"
+)
+
 var (
 	errNoOut = errors.New("an empty -udp turns UDP off, so give -com too, e.g. -com COM11")
 	errArg   = errors.New("options start with a dash, e.g. -demo; -udp takes one" +
@@ -103,6 +123,11 @@ type runState struct {
 	// passOn are the options "Start with MSFS" saves as settings, so that
 	// MSFS starts the app as it was started now, e.g. "-name=My Sim".
 	passOn []string
+	// defaults are the options the settings can hold given at their
+	// default, e.g. "-udp=auto": not passed on, but, as any option given,
+	// they go before the settings, so that "Start with MSFS" saves them
+	// where the settings have another value.
+	defaults []string
 	// args are the options as given, for the log.
 	args []string
 	// given are the names of the options given, which the settings don't
@@ -144,7 +169,7 @@ func parseFlags(args []string) (config, string, error) {
 		opts given
 	)
 
-	fs := flag.NewFlagSet("SkyDemonConnect", flag.ContinueOnError)
+	fs := flag.NewFlagSet(appName, flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // the errors are returned, the help built below
 	fs.Usage = func() {}
 
@@ -157,7 +182,7 @@ func parseFlags(args []string) (config, string, error) {
 	}
 
 	// -version tells only the version, whatever else is given, e.g. a
-	// -udp= that validate would refuse without -com.
+	// -name that validate would refuse.
 	if err == nil && c.version {
 		return c, "", nil
 	}
@@ -168,9 +193,14 @@ func parseFlags(args []string) (config, string, error) {
 	fs.Visit(func(f *flag.Flag) {
 		opts.set[f.Name] = true
 
-		// A flag given at its default changes nothing: leaving it out
-		// keeps exe.xml matching a plain start.
-		if !local[f.Name] && f.Value.String() != f.DefValue {
+		switch {
+		case local[f.Name]:
+		// A flag given at its default changes nothing for a plain start:
+		// leaving it out keeps exe.xml matching one. It still goes before
+		// the settings, see liveSettings.unsaved.
+		case f.Value.String() == f.DefValue:
+			c.defaults = append(c.defaults, "-"+f.Name+"="+f.Value.String())
+		default:
 			c.passOn = append(c.passOn, "-"+f.Name+"="+f.Value.String())
 		}
 	})
@@ -182,13 +212,49 @@ func parseFlags(args []string) (config, string, error) {
 	}
 
 	if err != nil {
-		return c, err.Error() + "\n\n" + optionsHint(), fmt.Errorf(
-			"parse flags: %w",
-			err,
-		)
+		return c, usageText(err), fmt.Errorf("parse flags: %w", err)
 	}
 
 	return c, "", nil
+}
+
+// usageText is what a wrong option, err, tells: why, and where the
+// options are explained.
+func usageText(err error) string { return err.Error() + "\n\n" + optionsHint() }
+
+// parseChecked is parseFlags, then checkCombined: the options of args
+// alone, without the settings file's.
+func parseChecked(args []string) (config, string, error) {
+	c, usage, err := parseFlags(args)
+	if err != nil {
+		return c, usage, err
+	}
+
+	err = checkCombined(&c)
+	if err != nil {
+		return c, usageText(err), fmt.Errorf("parse flags: %w", err)
+	}
+
+	return c, "", nil
+}
+
+// checkCombined checks the options of c that need others, which the
+// settings file may give: once withSettings merged them, so that, e.g.,
+// -baud on the command line takes -com from the settings. parseFlags
+// checks each option alone.
+func checkCombined(c *config) error {
+	switch {
+	case c.testTraffic && c.noTraffic:
+		return errTestTraffic
+	case c.spec.Empty() && c.com == "":
+		return errNoOut
+	case c.testTraffic && c.spec.Empty():
+		return errTrafficUDP
+	case c.given[optBaud] && c.com == "":
+		return errBaudNoCom
+	}
+
+	return nil
 }
 
 // define defines the options on fs, into c and opts. It returns the local
@@ -203,37 +269,37 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 		return name
 	}
 
-	fs.StringVar(&opts.udp, "udp", targets.Auto,
+	fs.StringVar(&opts.udp, optUDP, targets.Auto,
 		"comma-separated UDP targets (host or host:port) for the ForeFlight messages, port "+
 			strconv.Itoa(foreflight.Port)+" if left out; -udp= disables UDP (with -com). "+
 			`"auto" is this PC and every local network (Wi-Fi tablets)`)
-	fs.BoolVar(&c.noAttitude, "no-xatt", false, "don't send XATT attitude messages")
-	fs.BoolVar(&c.noTraffic, "no-traffic", false,
+	fs.BoolVar(&c.noAttitude, optNoXATT, false, "don't send XATT attitude messages")
+	fs.BoolVar(&c.noTraffic, optNoTraffic, false,
 		"don't send the aircraft around yours (XTRAFFIC) over UDP")
-	fs.BoolVar(&c.noGDL90, "no-gdl90", false,
+	fs.BoolVar(&c.noGDL90, optNoGDL90, false,
 		"don't send GDL90 to port "+strconv.Itoa(gdl90.Port)+" of the UDP targets, for EFBs "+
 			"that read it, e.g. SkyDemon's GDL90 Compatible device")
-	fs.BoolVar(&c.noRoute, "no-route", false,
+	fs.BoolVar(&c.noRoute, optNoRoute, false,
 		"turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, "+
 			"Save route for MSFS; the plugin isn't installed or updated")
-	fs.BoolVar(&c.noSimBriefAuto, "no-simbrief-auto", false,
+	fs.BoolVar(&c.noSimBriefAuto, optNoSimBriefAuto, false,
 		"don't import a new plan of the SimBrief user by itself; Import latest SimBrief plan "+
 			"still does")
 	fs.StringVar(
 		&c.routes,
-		"routes",
+		optRoutes,
 		"",
 		`full path of the folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" in Documents; `+
 			`aircraft and the names of user waypoints are read from "Aircraft" and "Waypoints" `+
 			`beside the nearest folder named Routes, else beside this one. `+
 			`Import latest SimBrief plan saves there too, also with -no-route`,
 	)
-	fs.StringVar(&c.name, "name", "MSFS",
+	fs.StringVar(&c.name, optName, "MSFS",
 		"simulator name in the ForeFlight messages, up to "+strconv.Itoa(maxName)+
 			" ASCII characters, no commas")
-	fs.StringVar(&c.com, "com", "", "COM port for NMEA output, e.g. COM11")
-	fs.IntVar(&opts.baud, "baud", defaultBaud, "COM port baud rate (with -com)")
-	fs.StringVar(&opts.updates, "updates", update.Releases.String(),
+	fs.StringVar(&c.com, optCom, "", "COM port for NMEA output, e.g. COM11")
+	fs.IntVar(&opts.baud, optBaud, defaultBaud, "COM port baud rate (with -com)")
+	fs.StringVar(&opts.updates, optUpdates, update.Releases.String(),
 		"how it updates itself, while MSFS isn't running: releases (the latest release), "+
 			"unstable (the latest build of main) or off")
 	fs.BoolVar(&c.demo, localFlag("demo"), false,
@@ -448,15 +514,13 @@ func validate(c *config, opts *given) error {
 	return validateOutputs(c, opts)
 }
 
-// validateFeatures checks the options that turn features on and off.
+// validateFeatures checks the options that turn features on and off;
+// checkCombined those that need others.
 func validateFeatures(c *config) error {
-	switch {
-	case c.testTraffic && c.noTraffic:
-		return errTestTraffic
 	// -routes is kept with -no-route: Import latest SimBrief plan saves
 	// there. MSFS starts the exe in its own folder: a relative path would
 	// point elsewhere then.
-	case c.routes != "" && !filepath.IsAbs(c.routes):
+	if c.routes != "" && !filepath.IsAbs(c.routes) {
 		return errRoutesPath
 	}
 
@@ -477,19 +541,12 @@ func validateDemo(c *config, opts *given) error {
 	return nil
 }
 
-// validateOutputs checks -udp, -com and -baud into c.
+// validateOutputs checks -udp and -baud into c; checkCombined whether
+// anything is sent at all, and -baud's -com.
 func validateOutputs(c *config, opts *given) error {
 	spec, err := targets.Parse(opts.udp, foreflight.Port)
 	if err != nil {
 		return fmt.Errorf("-udp: %w", err)
-	}
-
-	if spec.Empty() && c.com == "" {
-		return errNoOut
-	}
-
-	if c.testTraffic && spec.Empty() {
-		return errTrafficUDP
 	}
 
 	c.spec, c.udp = spec, opts.udp
@@ -497,10 +554,6 @@ func validateOutputs(c *config, opts *given) error {
 	c.baud, err = serial.CheckBaud(opts.baud)
 	if err != nil {
 		return fmt.Errorf("-baud: %w", err)
-	}
-
-	if opts.set["baud"] && c.com == "" {
-		return errBaudNoCom
 	}
 
 	return nil

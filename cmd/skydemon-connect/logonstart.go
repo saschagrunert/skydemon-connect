@@ -10,7 +10,7 @@ import (
 
 // logonName is the name Start with Windows has Windows run this copy by,
 // in the user's Run key.
-const logonName = "SkyDemonConnect"
+const logonName = appName
 
 // What Start with Windows tells once changed.
 const (
@@ -45,6 +45,10 @@ const (
 	// logonTurnedOff: it would run this copy, but Task Manager's Startup
 	// apps turned it off, which ticking turns on again.
 	logonTurnedOff
+	// logonDiffers: it runs this copy, but the settings lack the options
+	// this copy was started with: ticked all the same, as it runs this
+	// copy; unticking, then ticking it again, saves them, see change.
+	logonDiffers
 )
 
 // logonStart is Start with Windows: this copy, with -logon, in the user's
@@ -57,15 +61,25 @@ type logonStart struct {
 	remove func(name string) error
 	// exposed and tidied are as msfsStart's, asked as it is ticked.
 	exposed, tidied func() string
-	log             *log.Logger
-	exe             string
+	// saved and save are msfsStart's, nil for none: the options this copy
+	// was started with go into the settings as it is ticked, so that the
+	// copy Windows starts runs as this one does.
+	saved func() bool
+	save  func(entries []string) (savedOptions, error)
+	// off, unless nil, is why Start with Windows can't be changed, ""
+	// when it can, see logonOff.
+	off func() string
+	log *log.Logger
+	exe string
 }
 
 // command is what Windows runs at logon: the exe, quoted, with -logon.
 func (ls *logonStart) command() string { return `"` + ls.exe + `" -logon` }
 
 // state is what Start with Windows shows; an entry that can't be read
-// counts as another copy's, which ticking replaces.
+// counts as another copy's, which ticking replaces. Paths are compared by
+// their long names, as Windows may give the exe's short one, e.g.
+// SKYDEM~1.EXE, see longExe.
 func (ls *logonStart) state() logonState {
 	command, off, err := ls.read(logonName)
 
@@ -76,10 +90,12 @@ func (ls *logonStart) state() logonState {
 		return logonOther
 	case command == "":
 		return logonAbsent
-	case !strings.EqualFold(filepath.Clean(commandExe(command)), filepath.Clean(ls.exe)):
+	case !sameExe(commandExe(command), ls.exe):
 		return logonOther
 	case off:
 		return logonTurnedOff
+	case ls.saved != nil && !ls.saved():
+		return logonDiffers
 	}
 
 	return logonOurs
@@ -100,11 +116,20 @@ func commandExe(command string) string {
 	return exe
 }
 
+// sameExe reports whether a and b are the same exe, as Windows compares
+// paths: in any case, and by their long names, see longExe.
+func sameExe(a, b string) bool {
+	return strings.EqualFold(filepath.Clean(longExe(a)), filepath.Clean(longExe(b)))
+}
+
 var errLogon = errors.New("couldn't change the programs Windows starts")
 
 // change ticks Start with Windows, with on, or clears it, and returns
 // what changed, for the balloon, and a warning for a box, "" for none:
-// see logonExposedText and logonTidiedText.
+// see logonExposedText and logonTidiedText. Ticked, it saves the options
+// this copy was started with as settings first, see saveOptions, which
+// the copy Windows starts reads: if that fails, the Run key is left as
+// it is.
 func (ls *logonStart) change(on bool) (string, string, error) {
 	if !on {
 		err := ls.remove(logonName)
@@ -117,6 +142,18 @@ func (ls *logonStart) change(on bool) (string, string, error) {
 		return logonOffText, "", nil
 	}
 
+	var saved savedOptions
+
+	if ls.save != nil {
+		var err error
+
+		saved, err = ls.save(nil)
+		if err != nil {
+			return "", "", fmt.Errorf("couldn't save the options as settings, so Start "+
+				"with Windows is left as it is: %w", err)
+		}
+	}
+
 	err := ls.set(logonName, ls.command())
 	if err != nil {
 		return "", "", fmt.Errorf("%w: %w", errLogon, err)
@@ -124,8 +161,30 @@ func (ls *logonStart) change(on bool) (string, string, error) {
 
 	ls.log.Printf("settings: start with Windows: on (%s)", ls.command())
 
-	return logonOnText, startWarning(startWarnings{
+	text := logonOnText
+	if len(saved.Saved) > 0 {
+		text += ", with " + strings.Join(saved.Saved, " ") + " saved as settings"
+	}
+
+	return text, startWarning(startWarnings{
 		exposed: ls.exposed, tidied: ls.tidied, exposedText: logonExposedText,
 		tidiedText: logonTidiedText, what: "settings: start with Windows",
 	}, ls.log), nil
+}
+
+// logonOtherUserText greys out Start with Windows in a copy run as
+// administrator as another Windows user, e.g. by an MSFS run as
+// administrator with another account's password: the Run key it writes
+// is that account's, not the desktop's user's.
+const logonOtherUserText = "runs as another Windows user"
+
+// logonOff is why Start with Windows can't be changed, "" when it can: a
+// copy run as administrator, as elevated tells, whose user isn't the
+// desktop's, as desktopIsSelf tells.
+func logonOff(elevated, desktopIsSelf func() bool) string {
+	if elevated() && !desktopIsSelf() {
+		return logonOtherUserText
+	}
+
+	return ""
 }

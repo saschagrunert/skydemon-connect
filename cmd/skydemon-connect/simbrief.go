@@ -135,6 +135,10 @@ type simbriefImport struct {
 	// latest fetches the user's latest plan: simbrief.Client's, or a
 	// test's.
 	latest func(context.Context, simbrief.User) (*simbrief.Plan, error)
+	// saveFile writes a plan into SkyDemon's routes folder: simbrief.Save,
+	// or a test's.
+	saveFile func(dir string, p *simbrief.Plan, a *flightplan.Aircraft, record string,
+		l *log.Logger) error
 	// docs is the Documents folder, for blockedText and efbText:
 	// documentsDir, or a test's; home the user's profile, for efbText:
 	// os.UserHomeDir, or a test's.
@@ -191,6 +195,12 @@ type simbriefImport struct {
 	// waitTold is the plan last told to wait for the end of the flight,
 	// see importNew.
 	waitTold seenPlan
+	// failed is the plan last not imported by itself as it couldn't be
+	// saved, the zero seenPlan for none, logged and told once, see
+	// autoSave; refusedTold is the SimBrief user and SimBrief's refusal
+	// last told, see tellRefused.
+	failed      seenPlan
+	refusedTold string
 }
 
 // newSimBriefImport imports into c's routes folder, with the user's file
@@ -203,18 +213,19 @@ func newSimBriefImport(
 	l *log.Logger,
 ) *simbriefImport {
 	return &simbriefImport{
-		log:     l,
-		appDir:  appDir(),
-		routes:  func() (string, error) { return routesFolder(c) },
-		latest:  simbrief.New(userAgent()).Latest,
-		docs:    documentsDir,
-		home:    os.UserHomeDir,
-		served:  !c.noRoute,
-		flight:  flight,
-		clock:   time.Now,
-		since:   time.Now(),
-		notices: notices,
-		show:    showFile,
+		log:      l,
+		appDir:   appDir(),
+		routes:   func() (string, error) { return routesFolder(c) },
+		latest:   simbrief.New(userAgent()).Latest,
+		saveFile: simbrief.Save,
+		docs:     documentsDir,
+		home:     os.UserHomeDir,
+		served:   !c.noRoute,
+		flight:   flight,
+		clock:    time.Now,
+		since:    time.Now(),
+		notices:  notices,
+		show:     showFile,
 	}
 }
 
@@ -522,9 +533,11 @@ func (s *simbriefImport) keep(dir string, plan *simbrief.Plan) (string, bool) {
 }
 
 // saved is what save tells of a plan: text, as savedText makes it, the
-// file's name and the notes of the plan, e.g. its SID and STAR.
+// file's name and the notes of the plan, e.g. its SID and STAR; or, not
+// saved, why, err, and text saying so.
 type saved struct {
 	text, name, notes string
+	err               error
 }
 
 // isFolder is an error unless dir is a folder.
@@ -550,7 +563,12 @@ func isFolder(dir string) error {
 // aircraft's defaults, as for a route planned in it. It also returns the
 // file's name and the notes, see saved.
 func (s *simbriefImport) save(ctx context.Context, dir string, plan *simbrief.Plan) (saved, bool) {
-	return s.write(dir, plan, s.prepare(ctx, dir, plan))
+	done, isErr := s.write(dir, plan, s.prepare(ctx, dir, plan))
+	if isErr {
+		s.log.Printf("simbrief: %v", done.err)
+	}
+
+	return done, isErr
 }
 
 // prepared is what save writes a plan with, see prepare: the aircraft in
@@ -598,7 +616,7 @@ func (s *simbriefImport) prepare(ctx context.Context, dir string, plan *simbrief
 // write writes plan into dir as p says, see save.
 func (s *simbriefImport) write(dir string, plan *simbrief.Plan, p prepared) (saved, bool) {
 	name, notes := simbrief.FileName, p.notes
-	err := simbrief.Save(dir, plan, p.ref, recordFile(s.appDir), s.log)
+	err := s.saveFile(dir, plan, p.ref, recordFile(s.appDir), s.log)
 
 	switch {
 	case errors.Is(err, simbrief.ErrNotRecorded):
@@ -610,10 +628,10 @@ func (s *simbriefImport) write(dir string, plan *simbrief.Plan, p prepared) (sav
 			notes += unrecordedText
 		}
 	case err != nil:
-		s.log.Printf("simbrief: %v", err)
-
+		// Logged by the caller: the watch's import logs it once for each
+		// plan, see autoSave.
 		return saved{text: "Couldn't save the plan to SkyDemon's Routes folder: " +
-			win.FullStop(err) + blockedText(err, dir, s.docs)}, true
+			win.FullStop(err) + blockedText(err, dir, s.docs), err: err}, true
 	}
 
 	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s;%s",

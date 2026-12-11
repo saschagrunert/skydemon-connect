@@ -376,6 +376,10 @@ func TestTakeOver(t *testing.T) {
 	}
 }
 
+// udpReadWait is how long a test waits for a packet sent in real time:
+// long, for a busy CI runner, as one that comes returns at once.
+const udpReadWait = 30 * time.Second
+
 func TestStartDemoEndToEnd(t *testing.T) {
 	t.Parallel()
 
@@ -389,7 +393,7 @@ func TestStartDemoEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	err = conn.SetReadDeadline(time.Now().Add(udpReadWait))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +441,7 @@ func TestStartFeedResolvesAndTestTraffic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	err = conn.SetReadDeadline(time.Now().Add(udpReadWait))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -886,6 +890,48 @@ func TestStopWaitsOnce(t *testing.T) {
 	})
 }
 
+// The plugin's update as MSFS closed gets pluginInstallWait of the end's
+// wait for itself, also once MSFS took nearly msfsExitWait to be gone: it
+// isn't cut off halfway, which would leave MSFS without the plugin.
+func TestStopLeavesInstallTime(t *testing.T) {
+	t.Parallel()
+
+	conn := testutil.ListenUDP(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		var installed atomic.Bool
+
+		routes := func(ctx context.Context, _ *config, _ routeLinks, _ *log.Logger) {
+			<-ctx.Done()
+
+			closing := time.Now().Add(msfsExitWait - msfsExitPoll)
+			running := func() bool { return time.Now().Before(closing) }
+
+			if gone(running, msfsExitWait, msfsExitPoll, endingOf(ctx)) {
+				// A slow install, e.g. retrying while a virus scanner holds
+				// a file.
+				time.Sleep(pluginInstallWait - time.Second)
+				installed.Store(true)
+			}
+		}
+
+		c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-routes",
+			t.TempDir())
+
+		r, err := startFeed(t.Context(), c, input{sim: idleSim, routes: routes},
+			testutil.Log(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r.stop()
+
+		if !installed.Load() {
+			t.Error("the install was cut off")
+		}
+	})
+}
+
 // As Windows ends the session, from the tray or the console, the end
 // waits sessionEndWait at most, which the routes are told, also when it
 // comes as an end for another reason already waits, e.g. MSFS closing as
@@ -1220,6 +1266,41 @@ func TestNewest(t *testing.T) {
 			t.Errorf("handed on %v", got)
 		}
 	})
+}
+
+// A value sent just before ctx is done is still handed on, whichever of
+// the two the goroutine sees first.
+func TestNewestAtEnd(t *testing.T) {
+	t.Parallel()
+
+	for range 50 {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+
+			var (
+				work sync.WaitGroup
+				got  []int
+			)
+
+			block := make(chan struct{})
+			send := newest(ctx, &work, func(v int) {
+				<-block
+
+				got = append(got, v)
+			})
+
+			send(1)
+			synctest.Wait()
+			send(2) // waits while 1 is handed on
+			cancel()
+			close(block)
+			work.Wait()
+
+			if len(got) != 2 || got[1] != 2 {
+				t.Errorf("handed on %v", got)
+			}
+		})
+	}
 }
 
 // errTray is a failure to show the tray icon.

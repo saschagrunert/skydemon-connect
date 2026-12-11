@@ -34,7 +34,7 @@ func msfsPlansDir() (string, error) {
 		return "", err
 	}
 
-	return filepath.Join(docs, "SkyDemonConnect", "Flight plans"), nil
+	return filepath.Join(docs, appName, "Flight plans"), nil
 }
 
 // planForTray is saveMSFSPlan for the tray, into the folder dir says, nil

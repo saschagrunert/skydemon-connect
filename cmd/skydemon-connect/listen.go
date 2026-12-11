@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
@@ -29,8 +30,13 @@ const (
 )
 
 // serveRoutes serves srv on env.addr until ctx is done, listening as
-// listenFor does; a server that stops before, e.g. as the listener
-// fails, is logged, and noted as a problem, see problemServe.
+// listenFor does; a server that stops before, e.g. as Windows ran out
+// of socket buffers, is logged, noted as a problem, see problemServe,
+// and listened on again, after env.listening's retry, then twice as long
+// each time, up to listenSlowWait, also where that listen fails for
+// another reason than the port in use. The problem ends once it served
+// for servedWhile again, so that a listener failing at once each time
+// isn't told anew each time.
 func serveRoutes(
 	ctx context.Context,
 	srv *routeserver.Server,
@@ -38,16 +44,101 @@ func serveRoutes(
 	problems *routeProblems,
 	l *log.Logger,
 ) {
-	listener := env.listening.listenFor(ctx, env.addr, problems, l)
-	if listener == nil {
-		return
+	waits := throttle.Backoff{Min: env.listening.retry, Max: listenSlowWait}
+	failed := false
+
+	for {
+		listener := env.listening.listenFor(ctx, env.addr, problems, l)
+
+		switch {
+		case listener == nil && (!failed || ctx.Err() != nil):
+			return
+		case listener != nil:
+			start := time.Now()
+
+			if !serveFor(ctx, srv, listener, failed, problems, l) {
+				return
+			}
+
+			// Served a while: a failure now is a new one.
+			if time.Since(start) >= servedWhile {
+				waits.Reset()
+			}
+
+			failed = true
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(waits.Next()):
+		}
+
+		l.Printf("route: listening on %s again", env.addr)
 	}
+}
+
+// servedWhile is how long the route server serves again, after it
+// stopped before the app quit, until that problem is over, see
+// serveRoutes.
+const servedWhile = time.Minute
+
+// serveFor serves srv on listener, see serveRoutes, ending problemServe,
+// after a failure before, once it served for servedWhile, and reports
+// whether it stopped before ctx was done, which it notes as that problem.
+func serveFor(
+	ctx context.Context,
+	srv *routeserver.Server,
+	listener net.Listener,
+	failed bool,
+	problems *routeProblems,
+	l *log.Logger,
+) bool {
+	over := servedFor(failed, problems)
 
 	err := srv.Serve(ctx, listener)
+
+	// Before the failure is noted: one right at servedWhile isn't ended.
+	over()
 	logServed(err, l)
 
-	if err != nil && ctx.Err() == nil {
-		problems.set(problemServe)
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+
+	problems.set(problemServe)
+
+	return true
+}
+
+// servedFor ends problemServe, after a failure before, once the server
+// served for servedWhile, and returns what to call as it stopped serving,
+// after which it no longer does.
+func servedFor(failed bool, problems *routeProblems) func() {
+	if !failed {
+		return func() {}
+	}
+
+	var (
+		stopMu  sync.Mutex
+		stopped bool
+	)
+
+	timer := time.AfterFunc(servedWhile, func() {
+		stopMu.Lock()
+		defer stopMu.Unlock()
+
+		if !stopped {
+			problems.end(problemServe)
+		}
+	})
+
+	return func() {
+		timer.Stop()
+
+		stopMu.Lock()
+		stopped = true
+		stopMu.Unlock()
 	}
 }
 

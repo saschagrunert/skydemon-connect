@@ -28,7 +28,7 @@ func appDir() string {
 		return ""
 	}
 
-	return filepath.Join(dir, "SkyDemonConnect")
+	return filepath.Join(dir, appName)
 }
 
 // pluginTokenCopy is the file in appDir that keeps a copy of the plugin's
