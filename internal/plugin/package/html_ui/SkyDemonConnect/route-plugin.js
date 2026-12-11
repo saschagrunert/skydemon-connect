@@ -1670,6 +1670,32 @@
   }
 
   /**
+   * An empty route of the framework's FlightPlanRouteUtils with route's
+   * header, as the EFB app sends routes and the route plugin's v2 loads
+   * them, as the EFB does: departure and destination the airports'
+   * facilities given, none for one not given, the cruise altitude the
+   * route's highest level, see highest, unless it has none, and whether
+   * it is VFR. The route loaders read neither altitude nor VFR now.
+   * @param {ServerRoute} route
+   */
+  function routeHeader(route, departure, destination) {
+    const r = sdk.FlightPlanRouteUtils.emptyRoute();
+    if (departure) {
+      r.departureAirport = departure.icaoStruct;
+    }
+    if (destination) {
+      r.destinationAirport = destination.icaoStruct;
+    }
+    const cruise = highest(route);
+    const cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
+    if (cruiseAltitude) {
+      r.cruiseAltitude = cruiseAltitude;
+    }
+    r.isVfr = !!route.vfr;
+    return r;
+  }
+
+  /**
    * An airport's elevation in feet, or NaN: the highest of its own and its
    * runways', as older facilities have none of their own, and one missing
    * may be 0.
@@ -2833,17 +2859,7 @@
     const R = sdk.FlightPlanRouteUtils;
     checkUsers(plan);
 
-    const r = R.emptyRoute();
-    if (plan.departure) {
-      r.departureAirport = plan.departure.icaoStruct;
-    }
-    if (plan.destination) {
-      r.destinationAirport = plan.destination.icaoStruct;
-    }
-    // The loader reads neither now; they are set as the EFB sets them.
-    const cruise = highest(route);
-    r.cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
-    r.isVfr = !!route.vfr;
+    const r = routeHeader(route, plan.departure, plan.destination);
 
     // The user waypoints are ours, not the loader's, which would name
     // them by a prefix and number alone: see userPrefix. In the scope of
@@ -7632,6 +7648,34 @@
   }
 
   /**
+   * Calls fn with each read again of told that told something, see
+   * CockpitSetup.recheck, in turn as each comes, with the one before it,
+   * as the route plugin and the EFB app say them. A failure of fn is
+   * logged, after what, not left unhandled, and the read again after it
+   * still comes.
+   * @param {SetupTold} told
+   * @param {(later: SetupTold, was: SetupTold) => void} fn
+   * @param {string} what
+   */
+  function eachLater(told, fn, what) {
+    /** @type {(was: SetupTold) => void} */
+    const follow = (was) => {
+      was.later
+        .then((later) => {
+          if (!later) {
+            return;
+          }
+          follow(later);
+          fn(later, was);
+        })
+        .catch((e) => {
+          console.error("[SkyDemonConnect] " + what + ": " + errorText(e));
+        });
+    };
+    follow(told);
+  }
+
+  /**
    * lines, of what a cockpit set-up does or did, with line, of the
    * arrival presets, see CockpitSetup.arrive, last, in place of one
    * before: without empty lines. With max, as one text, see
@@ -7940,11 +7984,21 @@
      * since, or one another tool loaded, such as Navigraph's: then not
      * replaced without asking. An empty one, or one the FMS can't tell,
      * is none, as is, for route, the route before it of its file, flown,
-     * see flownBefore.
+     * see flownBefore; one it can't read, reading it throws, is asked
+     * about, as it may be another's.
      * @param {ServerRoute | null} route
      */
     foreignPlan(fms, route) {
-      const plan = planSignature(fms);
+      let plan;
+      try {
+        plan = planLegs(fms);
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] flight plan's legs not read, asked first: " +
+            errorText(e),
+        );
+        return true;
+      }
       if (plan === null || plan === "" || plan === this.ownPlan) {
         return false;
       }
@@ -8692,7 +8746,16 @@
         confirmButtonText: "LOAD",
         rejectButtonText: "KEEP",
       };
-      const dialog = views.open(G1000_DIALOG, true).setInput(this.dialogInput);
+      let dialog;
+      try {
+        dialog = views.open(G1000_DIALOG, true).setInput(this.dialogInput);
+      } catch (e) {
+        // Not asked: nothing pending, as no answer comes.
+        if (this.asked === seq) {
+          this.pending = null;
+        }
+        throw e;
+      }
       this.dialog = dialog;
       // The G1000 has one MessageDialog for all its questions: the handlers
       // go with the first answer, or when it is closed with CLR, which
@@ -8750,11 +8813,20 @@
       const ask = /** @type {(text: string) => Promise<boolean>} */ (
         this.avionics.ask
       );
-      const answer = ask(
-        "Load the SkyDemon route " +
-          this.nameOf(route) +
-          "?\nIt replaces the active flight plan.",
-      );
+      let answer;
+      try {
+        answer = ask(
+          "Load the SkyDemon route " +
+            this.nameOf(route) +
+            "?\nIt replaces the active flight plan.",
+        );
+      } catch (e) {
+        // Not asked: nothing pending, as no answer comes.
+        if (this.asked === seq) {
+          this.pending = null;
+        }
+        throw e;
+      }
       const done = () => {
         const latest = this.asked === seq ? this.pending : null;
         if (this.asked === seq) {
@@ -9138,30 +9210,18 @@
           if (told.summary) {
             message(told.summary, !told.ok);
           }
-          // Each read again that told something, in turn.
-          /** @type {(was: SetupTold) => void} */
-          const follow = (was) => {
-            was.later
-              .then((later) => {
-                if (!later) {
-                  return;
-                }
-                follow(later);
-                this.setupDone = setupDoneText(later);
-                if (later.summary && later.summary !== was.summary) {
-                  message(later.summary, !later.ok);
-                }
-              })
-              .catch((e) => {
-                // E.g. the MFD's message failing: logged, not left
-                // unhandled.
-                console.error(
-                  "[SkyDemonConnect] cockpit set-up read again, not said: " +
-                    errorText(e),
-                );
-              });
-          };
-          follow(told);
+          // Each read again that told something, in turn; one whose MFD
+          // message fails is logged.
+          eachLater(
+            told,
+            (later, was) => {
+              this.setupDone = setupDoneText(later);
+              if (later.summary && later.summary !== was.summary) {
+                message(later.summary, !later.ok);
+              }
+            },
+            "cockpit set-up read again, not said",
+          );
         })
         .catch((e) => {
           console.error(
@@ -9252,11 +9312,40 @@
   }
 
   /**
+   * What of read, a signature of the FMS's primary flight plan, gives of
+   * fms: null where reading the plan throws, as the FMS can't say then
+   * either, so that no load that went through is told as failed for it.
+   * Logged, by what it reads.
+   * @template T
+   * @param {(fms: Fms) => T} read
+   * @param {Fms} fms
+   * @param {string} what
+   * @returns {T | null}
+   */
+  function signed(read, fms, what) {
+    try {
+      return read(fms);
+    } catch (e) {
+      console.error("[SkyDemonConnect] " + what + " not read: " + errorText(e));
+      return null;
+    }
+  }
+
+  /**
    * The primary flight plan's legs, by their fixes, to tell a change by,
-   * or null where the FMS can't say.
+   * or null where the FMS can't say, also where reading it throws.
    * @param {Fms} fms
    */
   function planSignature(fms) {
+    return signed(planLegs, fms, "flight plan's legs");
+  }
+
+  /**
+   * What of fms's primary flight plan planSignature tells, where reading
+   * it doesn't throw.
+   * @param {Fms} fms
+   */
+  function planLegs(fms) {
     const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
     if (!fpl || typeof fpl.legs !== "function") {
       return null;
@@ -9281,11 +9370,20 @@
    * Direct-To to a leg of it, see DIRECT_TO, nor a hold at one of its
    * points, nor a discontinuity. departureEnd is the fix the departure
    * ends at, arrivalStart the one the arrival, else the approach, starts
-   * at, "" without. null where the FMS can't say, or the plan has none
-   * of these.
+   * at, "" without. null where the FMS can't say, also where reading it
+   * throws, or the plan has none of these.
    * @param {Fms} fms
    */
   function routeSignature(fms) {
+    return signed(routeLegs, fms, "flight plan's route");
+  }
+
+  /**
+   * What of fms's primary flight plan routeSignature tells, where reading
+   * it doesn't throw.
+   * @param {Fms} fms
+   */
+  function routeLegs(fms) {
     const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
     const types = sdk.FlightPlanSegmentType;
     if (!fpl || typeof fpl.segmentsOfType !== "function" || !types) {

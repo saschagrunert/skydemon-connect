@@ -35,15 +35,21 @@
       this.loading = null;
       /** @type {{ key: string, held: { gallons: number, lbs: number } } | null} */
       this.putIn = null;
+      // again: the load running is a load again, see loadAgain.
+      this.again = false;
     }
 
     /**
      * Loads route's fuel and payload into flight, as Load does, unless a
-     * load still runs: a tap while it loads loads nothing more. route is
-     * null without one the page shows.
+     * load still runs: a tap while it loads loads nothing more, and, while
+     * a load again runs, which says nothing until it is done, says so.
+     * route is null without one the page shows.
      * @param {ServerRoute | null} route
      */
     loadNewest(route, flight) {
+      if (route && this.loading && this.again) {
+        this.say(LOADING_AGAIN_TEXT);
+      }
       if (!route || this.loading) {
         return this.loading || Promise.resolve();
       }
@@ -130,7 +136,7 @@
         if (this.flight() !== flight) {
           return "";
         }
-        const loaded = loadedParts(plan);
+        const loaded = reading(() => loadedParts(plan));
         const text =
           (loaded.ok
             ? "Fuel and payload loaded again at "
@@ -153,15 +159,31 @@
         );
         return text;
       })().catch((e) => {
-        console.error(
-          "[SkyDemonConnect] fuel and payload not loaded again: " +
-            errorText(e),
-        );
+        // Logged by pilotText, as by Load, with what it means below.
+        const text =
+          "Fuel and payload not loaded again (" +
+          pilotText(
+            e,
+            e && e.reading ? READ_ERROR_TEXT : OWN_ERROR_TEXT,
+            "MSFS didn't answer",
+          ) +
+          ")";
+        console.error("[SkyDemonConnect] " + text);
+        // A tap on Load meanwhile was told it loads again: it didn't.
+        if (this.status.get() === LOADING_AGAIN_TEXT) {
+          this.say(text);
+        }
         return "";
       });
       const done = () => {
         this.loading = null;
+        this.again = false;
+        // Nor stays it told once the flight was left meanwhile.
+        if (this.status.get() === LOADING_AGAIN_TEXT) {
+          this.say("");
+        }
       };
+      this.again = true;
       this.loading = run.then(done, done);
       return run;
     }

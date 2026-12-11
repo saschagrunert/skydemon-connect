@@ -134,8 +134,8 @@ gives the same exe everywhere; CI installs that one, which
 | `make test`              | runs `make test-js`, then `make test-go`                                                           | what those need                                                                  |
 | `make test-go`           | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
 | `make test-js`           | checks the plugin's scripts are up to date (with Go), checks them with node and runs their tests   | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
-| `make lint`              | runs the pinned golangci-lint, for the host and Windows                                            | curl and tar (Windows' own tar on Windows)                                       |
-| `make golangci-lint`     | checks the pinned golangci-lint, and the Go code's formatting                                      | curl and tar (Windows' own tar on Windows)                                       |
+| `make lint`              | runs the pinned golangci-lint, for the host and Windows                                            | Go, curl and tar (Windows' own tar on Windows)                                   |
+| `make golangci-lint`     | checks the pinned golangci-lint, and the Go code's formatting                                      | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make lint-js`           | checks the plugin's JavaScript, its tests and the screenshots' scripts with ESLint                 | podman                                                                           |
 | `make typecheck-js`      | checks the plugin's scripts against the MSFS SDK's typings, tsc                                    | podman                                                                           |
 | `make actionlint`        | checks the GitHub workflows with actionlint and shellcheck, and tools/ci's scripts with shellcheck | Go, curl and tar (Windows' own tar on Windows)                                   |
@@ -664,6 +664,7 @@ Releases are not Authenticode-signed. The SignPath Foundation declined
 the application in December 2026, for lack of public visibility of the
 project; releases stay unsigned until a reapplication succeeds. The
 release workflow's `sign` job, which signed the exe through SignPath,
-was removed: bring it back from the history of
-`.github/workflows/release.yml`, with its steps in this section, between
-the `build` and `bundle` jobs, should that succeed.
+was removed, and so were the steps to set SignPath up: should a
+reapplication succeed, bring both back from commit `b8c2f24`, the job of
+its `.github/workflows/release.yml`, between the `build` and `bundle`
+jobs, and the steps of its `docs/development.md`, in this section.

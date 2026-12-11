@@ -155,8 +155,15 @@ FILE_VERSION := $(or $(shell echo "$(VERSION)" | sed -nE 's/^v?([0-9]+)\.([0-9]+
 # OS and ARCH: Windows sets OS=Windows_NT in every environment. Every Go
 # names the host alike, so the local one answers, without downloading the
 # toolchain of go.mod, e.g. for make verify-format, which needs no Go.
-HOST_OS := $(shell GOTOOLCHAIN=local $(GO) env GOHOSTOS 2>/dev/null)
-HOST_ARCH := $(shell GOTOOLCHAIN=local $(GO) env GOHOSTARCH 2>/dev/null)
+# Without Go, uname's names are made Go's, so that make typos, which needs
+# no Go either, downloads the host's typos; one uname doesn't name stays
+# empty, and a download for it fails as one without a pinned checksum.
+HOST_OS := $(or $(shell GOTOOLCHAIN=local $(GO) env GOHOSTOS 2>/dev/null),$(shell \
+	case "$$(uname -s 2>/dev/null)" in \
+	(Linux) echo linux;; (Darwin) echo darwin;; (MINGW*|MSYS*|CYGWIN*) echo windows;; esac))
+HOST_ARCH := $(or $(shell GOTOOLCHAIN=local $(GO) env GOHOSTARCH 2>/dev/null),$(shell \
+	case "$$(uname -m 2>/dev/null)" in \
+	(x86_64|amd64) echo amd64;; (aarch64|arm64) echo arm64;; esac))
 
 # The build's own tools run here, also when GOOS=windows is exported.
 HOST_GO := GOOS=$(HOST_OS) GOARCH=$(HOST_ARCH) $(GO)
@@ -256,14 +263,14 @@ bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK and the p
 
 # The files of the checkout that the zip ships, which ci.yml's changes job
 # takes from make bundle-files. Those in docs keep their folder, so that
-# the README's links to them work. docs/development.md is for developers
-# and stays out: the shipped pages link it on GitHub. So do the
-# screenshots, see make screenshots, which would make each update's
-# download larger by a tenth: the shipped pages show their alt texts,
-# GitHub the images.
-BUNDLE_FILES = README.md docs/install.md docs/reference.md docs/routes.md docs/avionics.md \
-	docs/efb.md docs/simbrief.md docs/flight-plans.md docs/names.md \
-	docs/troubleshooting.md LICENSE NOTICE.md
+# the README's links to them work: every page there, so that a new one
+# ships too, and release.yml's notes link each, which internal/update's
+# tests check. docs/development.md is for developers and stays out: the
+# shipped pages link it on GitHub. So do the screenshots, see make
+# screenshots, which would make each update's download larger by a
+# tenth: the shipped pages show their alt texts, GitHub the images.
+BUNDLE_FILES = README.md $(filter-out docs/development.md,$(sort $(wildcard docs/*.md))) \
+	LICENSE NOTICE.md
 
 # The entries get SOURCE_DATE_EPOCH, or else the commit's time, so the same
 # commit gives the same zip on the same day: places.bin.gz is of the day's
@@ -367,9 +374,15 @@ test: test-js test-go ## Run test-js, then test-go
 # job runs test-js, with the pinned node. A test binary that runs longer
 # than -timeout panics with the test and every goroutine's stack, before
 # the job's own timeout cancels it without either.
+# The coverage is of every package by the tests of all, -coverpkg=./...:
+# code that one package's tests run through another's counts, so that
+# what none runs stands out, not what only its own package's tests miss.
+# Each package's line tells its share of all, the profile's total, as
+# go tool cover -func=build/coverage.out tells it, what all reach.
 test-go: ## Run the Go tests with the race detector and coverage
 	@mkdir -p $(BUILD_DIR)
-	$(GO) test $(RACE) -count=1 -shuffle=on -timeout 5m -coverprofile=$(BUILD_DIR)/coverage.out -covermode=atomic ./...
+	$(GO) test $(RACE) -count=1 -shuffle=on -timeout 5m -coverpkg=./... \
+		-coverprofile=$(BUILD_DIR)/coverage.out -covermode=atomic ./...
 
 # The plugin's JavaScript runs in the sim only. node checks the syntax of
 # every script of the package and runs the unit tests in
@@ -413,7 +426,7 @@ test-js: ## Check the plugin's JavaScript and run its unit tests (needs node)
 	$(NODE) --test $(if $(JS_COVERAGE),$(JS_COVERAGE_FLAGS)) $(JS_TESTS)
 
 .PHONY: demo
-demo: ## Fly the demo circle in a console (sends to this PC and the local networks, port 49002)
+demo: ## Fly the demo circle in a console (sends to this PC and the local networks, ports 49002 and 4000, GDL90)
 	$(HOST_GO) run ./cmd/skydemon-connect -demo -console
 
 .PHONY: lint

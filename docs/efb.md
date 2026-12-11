@@ -224,7 +224,11 @@ again, while the route stays shown, e.g. its pilot log in flight, but
 for one of the flight before, which goes; one or two, e.g. as the sim
 stalled, change nothing. It
 also says why it has no route, if SkyDemonConnect says, e.g. that
-SkyDemon routes are off. Just after a flight has started, until
+SkyDemon routes are off. When an answer can't be read, a fault of
+SkyDemonConnect's, it says `SkyDemonConnect's route can't be read`: the
+route stays shown, but **Send to avionics**, **Load fuel and payload**,
+**File on VATSIM** and **Plan in SimBrief** go until one can be read.
+Just after a flight has started, until
 SkyDemonConnect's first answer about 15 seconds later, it says "Flight
 started: asking SkyDemonConnect for the route".
 
@@ -357,8 +361,10 @@ brake set after it, see
 which the log says too. Fuel or payload you changed since stays: the
 line of the fuel and payload then says why not, e.g.
 `SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 20.0 gal)`,
-with **Load fuel and payload** below it. Only where the app sets up the
-cockpit, not where a route plugin does.
+with **Load fuel and payload** below it. A tap on it while they are
+loaded again says `Being loaded again, as changed in SkyDemon` and
+loads nothing more. Only where the app sets up the cockpit, not where a
+route plugin does.
 
 MSFS 2024's own EFB app **Mass and balance** plans with its own seat
 occupants, e.g. 170 lb on each front seat, and still shows them after a
@@ -414,11 +420,12 @@ your Documents folder, made if needed, never into SkyDemon's: as
 SkyDemon names its aircraft's files, `<name> (<registration>).aircraft`,
 e.g. `Test Trainer 172 (D-EXXX).aircraft`, and never over a file, but as
 `… (D-EXXX) 2.aircraft`, `3` and so on. A second tap within 5 seconds
-makes no second file, and another aircraft is made only 2 seconds after
-the last, 30 an hour at most. Where none is made, the page says why,
-e.g. that MSFS gives no registration, or that the folder can't be
-written: SkyDemonConnect writes into neither folder while it is a link,
-such as a junction.
+makes no second file, and says when the first was made, e.g.
+`Created on the PC at 14:02Z: see the file there`, and another aircraft
+is made only 2 seconds after the last, 30 an hour at most. Where none
+is made, the page says why, e.g. that MSFS gives no registration, or
+that the folder can't be written: SkyDemonConnect writes into neither
+folder while it is a link, such as a junction.
 
 <details>
 <summary>What it fills in, and what it leaves to you</summary>
@@ -716,7 +723,10 @@ e.g. only past half way on a route of 20 NM, the one of the route
 plugin and the EFB app that sets up the cockpit presets the COM radios'
 standby for the arrival, once a destination in a flight, while the
 [switch](#cockpit-set-up-at-the-routes-start) is on; never for a
-circuit, a route that ends within 1 NM of its start:
+circuit, a route that ends within 1 NM of its start. They follow the
+route SkyDemonConnect serves, the one you fly in SkyDemon, also where
+the avionics kept their own flight plan, e.g. as you answered KEEP, or
+didn't tap Send to avionics:
 
 - COM1's standby to the first you call inbound: the destination's
   Approach, else its Tower, else its CTAF, else its Unicom.

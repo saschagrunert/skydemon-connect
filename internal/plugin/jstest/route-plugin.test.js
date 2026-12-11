@@ -138,6 +138,22 @@ function plugin(values, net, sdk, clock, globals, token) {
   return out;
 }
 
+test("planSignature, routeSignature: null where reading the flight plan throws, logged", () => {
+  const { planSignature, routeSignature, logged } = plugin();
+  const fms = {
+    hasPrimaryFlightPlan: () => true,
+    getPrimaryFlightPlan: () => {
+      throw new Error("no plan yet");
+    },
+  };
+  assert.equal(planSignature(fms), null);
+  assert.equal(routeSignature(fms), null);
+  assert.deepEqual(logged.error, [
+    "[SkyDemonConnect] flight plan's legs not read: no plan yet",
+    "[SkyDemonConnect] flight plan's route not read: no plan yet",
+  ]);
+});
+
 test("crossings: at the level of the leg from a point, or to it", () => {
   const { crossings } = plugin();
   // The second leg climbs only after its start, the third descends.
@@ -1692,6 +1708,17 @@ test("ask: only the latest dialog's answer loads, by the route's name", async ()
   assert.deepEqual(loaded, ["b"]);
 });
 
+test("ask: a dialog that can't open leaves nothing pending", async () => {
+  const views = {
+    open: () => {
+      throw new Error("no dialog");
+    },
+  };
+  const { p } = await g1000(AIRBORNE, { views });
+  assert.throws(() => p.ask({ id: "a", name: "A" }), /no dialog/);
+  assert.equal(p.pending, null);
+});
+
 test("ask: closed before its answer, the answer counts; closed alone, none", async () => {
   const { dialog, views } = messageDialog();
   const { p } = await g1000(AIRBORNE, { views, timers: [0] });
@@ -2177,6 +2204,35 @@ test("at the start, another's plan is asked about: KEEP keeps it, LOAD replaces 
   await p.loads;
   assert.deepEqual(inserted, ["USD    VRP01"]);
   assert.equal(scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
+});
+
+test("at the start, a plan that can't be read is asked about, not replaced", async () => {
+  const net = {};
+  const { dialog, views } = messageDialog();
+  const { scope, p, fms, inserted } = await g1000(AT_START, { net, views });
+  ownLoad(scope, p);
+  const plan = fms.getPrimaryFlightPlan();
+  const legs = plan.legs;
+  plan.legs = () => {
+    throw new Error("no legs yet");
+  };
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await p.pollOnce();
+  await p.loads;
+  assert.deepEqual(inserted, []);
+  assert.match(
+    dialog.input.inputString,
+    /^Load the SkyDemon route EDAA-EDBB\?<br>It replaces/,
+  );
+  assert.ok(
+    scope.logged.error.includes(
+      "[SkyDemonConnect] flight plan's legs not read, asked first: no legs yet",
+    ),
+  );
+  plan.legs = legs;
+  dialog.accepts[0](null, true);
+  await p.loads;
+  assert.deepEqual(inserted, ["USD    VRP01"]);
 });
 
 // The next route of a file of several, from EDBB, where LOAD_ROUTE ends,

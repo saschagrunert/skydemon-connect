@@ -287,11 +287,21 @@
      * since, or one another tool loaded, such as Navigraph's: then not
      * replaced without asking. An empty one, or one the FMS can't tell,
      * is none, as is, for route, the route before it of its file, flown,
-     * see flownBefore.
+     * see flownBefore; one it can't read, reading it throws, is asked
+     * about, as it may be another's.
      * @param {ServerRoute | null} route
      */
     foreignPlan(fms, route) {
-      const plan = planSignature(fms);
+      let plan;
+      try {
+        plan = planLegs(fms);
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] flight plan's legs not read, asked first: " +
+            errorText(e),
+        );
+        return true;
+      }
       if (plan === null || plan === "" || plan === this.ownPlan) {
         return false;
       }

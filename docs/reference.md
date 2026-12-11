@@ -132,8 +132,9 @@ EFB app's [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft)
 saved an aircraft, its page says so; as MSFS runs then, no balloon
 follows.
 **Check SimBrief now** looks for a new plan of yours at once, as
-SkyDemonConnect does by itself every minute, and imports it by the same
-rules; a balloon says what it found, e.g.
+SkyDemonConnect does by itself, see
+[New plans by themselves](simbrief.md#new-plans-by-themselves), and
+imports it by the same rules; a balloon says what it found, e.g.
 `No new SimBrief plan: your latest, EDDK–EDLN, made 3 hours ago, was looked at before.`,
 or that it waits for the end of the flight, or that
 `SimBrief.flightplan` keeps your changes, and a plan imported has its

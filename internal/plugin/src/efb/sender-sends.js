@@ -46,18 +46,26 @@
       );
       // By its name once its airports are known, unless withdrawn by then.
       this.offering = route.id;
-      return this.named(route).then((name) => {
-        if (this.offering === route.id) {
-          this.offering = null;
-          this.offered = this.notify(
-            "New SkyDemon route " +
-              name +
-              ": open SkyDemonConnect and tap Send to avionics to load it",
-            "info",
-            "SkyDemon route",
+      return this.named(route)
+        .then((name) => {
+          if (this.offering === route.id) {
+            this.offering = null;
+            this.offered = this.notify(
+              "New SkyDemon route " +
+                name +
+                ": open SkyDemonConnect and tap Send to avionics to load it",
+              "info",
+              "SkyDemon route",
+            );
+          }
+        })
+        .catch((e) => {
+          // A fault of the page's: logged, not left unhandled, as no
+          // caller waits for it.
+          console.error(
+            "[SkyDemonConnect] new route not notified: " + errorText(e),
           );
-        }
-      });
+        });
     }
 
     /**
@@ -308,14 +316,14 @@
      * the flight it was sent in, as the lookup may have taken a minute or
      * more; by itself, auto, only while it is the newest, the G1000
      * doesn't load the routes and the aircraft is at its start. Without
-     * SkyDemonConnect's answer meanwhile, one by itself waits for it: see
-     * resend. Logs why not.
+     * SkyDemonConnect's answer meanwhile, or with one that can't be read,
+     * one by itself waits for the next that can: see resend. Logs why not.
      */
     stillGoes(route, auto, flight) {
       let why = "";
       if (this.flight !== flight) {
         why = "it was for the flight before";
-      } else if (auto && !this.route) {
+      } else if (auto && (!this.route || this.unreadable)) {
         this.resendId = route.id;
         return false;
       } else if (auto && this.route && this.route.id !== route.id) {
@@ -404,36 +412,25 @@
               told.failed.length > 0,
             );
           }
-          // Each read again that told something, in turn.
-          /** @type {(was: SetupTold) => void} */
-          const follow = (was) => {
-            was.later
-              .then((later) => {
-                if (!later) {
-                  return;
-                }
-                follow(later);
-                if (
-                  this.flight === flight &&
-                  this.setupShownFor === later.route.id
-                ) {
-                  this.showSetup(
-                    setupText(later.parts, later.failed, at, later.again),
-                    later.lines,
-                    later.route.id,
-                    later.failed.length > 0,
-                  );
-                }
-              })
-              .catch((e) => {
-                // A fault of the page's: logged, not left unhandled.
-                console.error(
-                  "[SkyDemonConnect] cockpit set-up read again, not shown: " +
-                    errorText(e),
+          // Each read again that told something, in turn; a fault of the
+          // page's is logged.
+          eachLater(
+            told,
+            (later) => {
+              if (
+                this.flight === flight &&
+                this.setupShownFor === later.route.id
+              ) {
+                this.showSetup(
+                  setupText(later.parts, later.failed, at, later.again),
+                  later.lines,
+                  later.route.id,
+                  later.failed.length > 0,
                 );
-              });
-          };
-          follow(told);
+              }
+            },
+            "cockpit set-up read again, not shown",
+          );
         })
         .catch((e) => {
           // A set-up that failed says so in its state already, see

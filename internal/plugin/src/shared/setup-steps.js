@@ -1157,6 +1157,34 @@
   }
 
   /**
+   * Calls fn with each read again of told that told something, see
+   * CockpitSetup.recheck, in turn as each comes, with the one before it,
+   * as the route plugin and the EFB app say them. A failure of fn is
+   * logged, after what, not left unhandled, and the read again after it
+   * still comes.
+   * @param {SetupTold} told
+   * @param {(later: SetupTold, was: SetupTold) => void} fn
+   * @param {string} what
+   */
+  function eachLater(told, fn, what) {
+    /** @type {(was: SetupTold) => void} */
+    const follow = (was) => {
+      was.later
+        .then((later) => {
+          if (!later) {
+            return;
+          }
+          follow(later);
+          fn(later, was);
+        })
+        .catch((e) => {
+          console.error("[SkyDemonConnect] " + what + ": " + errorText(e));
+        });
+    };
+    follow(told);
+  }
+
+  /**
    * lines, of what a cockpit set-up does or did, with line, of the
    * arrival presets, see CockpitSetup.arrive, last, in place of one
    * before: without empty lines. With max, as one text, see

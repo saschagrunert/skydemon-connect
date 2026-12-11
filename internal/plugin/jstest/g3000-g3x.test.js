@@ -422,6 +422,15 @@ test("ask: the GTC's dialog asks once, the latest route's answer loads", async (
   assert.equal(p.pending, null);
 });
 
+test("ask: a question the avionics can't ask leaves nothing pending", async () => {
+  const { p } = await g3000({});
+  p.avionics.ask = () => {
+    throw new Error("no GTC");
+  };
+  assert.throws(() => p.ask({ id: "a", name: "A" }), /no GTC/);
+  assert.equal(p.pending, null);
+});
+
 test("ask: a dialog whose request fails later fails the route, unless asked again", async () => {
   const { s, p, dialog } = await g3000({});
   const loaded = [];

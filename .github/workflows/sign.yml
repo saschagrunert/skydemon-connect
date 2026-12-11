@@ -74,8 +74,14 @@ jobs:
           path: sums
       # The SHA256SUMS the caller's job made, not another of that name: any
       # job of the run can replace an artifact, but not that job's outputs.
+      # With the key in its environment, go runs the Go setup-go installed
+      # and fetches nothing: no toolchain, no module, which the main module
+      # has none of, and changes no go.mod.
       - id: sign
         env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+          GOPROXY: "off"
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           CHANNEL: ${{ inputs.channel }}
           VERSION: ${{ inputs.version }}

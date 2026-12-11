@@ -184,6 +184,9 @@
       // what the page says once it is down, null while it answers.
       this.failures = 0;
       this.failing = null;
+      // unreadable: SkyDemonConnect's last answer couldn't be read, which
+      // offers nothing to do with the route until one can, see pollOnce.
+      this.unreadable = false;
       // pollTimer is the next poll's timer, null without; polling while a
       // poll asks, and pollAgain when pollNow asked meanwhile.
       /** @type {ReturnType<typeof setTimeout> | null} */

@@ -133,7 +133,9 @@ func TestWorkflowVersions(t *testing.T) {
 
 // make zizmor runs the image tools/zizmor/Containerfile pins, of the
 // version ci.yml's zizmor-action installs, and fails while the two
-// differ; CI runs only the action, so this tells a bump of one alone.
+// differ; CI runs the action, and make -n zizmor, which checks that the
+// Makefile still reads the version, so this tells a bump of one alone
+// in the tests too, also where they run without make.
 func TestZizmorPin(t *testing.T) {
 	t.Parallel()
 
@@ -153,5 +155,34 @@ func TestZizmorPin(t *testing.T) {
 	if !want.Match(b) {
 		t.Errorf("tools/zizmor/Containerfile isn't zizmor %s by digest, as ci.yml: %s",
 			version[1], b)
+	}
+}
+
+// release.yml's notes link every page the zip ships, which the Makefile's
+// BUNDLE_FILES takes as every page in docs but development.md, so that a
+// new page isn't left out of them.
+func TestReleaseNotesLinkDocs(t *testing.T) {
+	t.Parallel()
+
+	pages, err := filepath.Glob(filepath.Join("..", "..", "docs", "*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(pages) == 0 {
+		t.Fatal("no pages in docs")
+	}
+
+	notes := workflow(t, "release.yml")
+
+	for _, page := range pages {
+		name := filepath.Base(page)
+		if name == "development.md" {
+			continue
+		}
+
+		if !strings.Contains(notes, "${docs}/docs/"+name) {
+			t.Errorf("release.yml's notes don't link docs/%s, which the zip ships", name)
+		}
 	}
 }

@@ -357,30 +357,18 @@
           if (told.summary) {
             message(told.summary, !told.ok);
           }
-          // Each read again that told something, in turn.
-          /** @type {(was: SetupTold) => void} */
-          const follow = (was) => {
-            was.later
-              .then((later) => {
-                if (!later) {
-                  return;
-                }
-                follow(later);
-                this.setupDone = setupDoneText(later);
-                if (later.summary && later.summary !== was.summary) {
-                  message(later.summary, !later.ok);
-                }
-              })
-              .catch((e) => {
-                // E.g. the MFD's message failing: logged, not left
-                // unhandled.
-                console.error(
-                  "[SkyDemonConnect] cockpit set-up read again, not said: " +
-                    errorText(e),
-                );
-              });
-          };
-          follow(told);
+          // Each read again that told something, in turn; one whose MFD
+          // message fails is logged.
+          eachLater(
+            told,
+            (later, was) => {
+              this.setupDone = setupDoneText(later);
+              if (later.summary && later.summary !== was.summary) {
+                message(later.summary, !later.ok);
+              }
+            },
+            "cockpit set-up read again, not said",
+          );
         })
         .catch((e) => {
           console.error(

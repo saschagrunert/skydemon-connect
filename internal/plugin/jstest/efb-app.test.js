@@ -4955,6 +4955,22 @@ test("Sender: a route away from its start is offered by its name, sent with Send
   assert.equal(old.s.status.get(), "Not sent: it starts 39 NM away");
 });
 
+test("Sender: a new route's notification that fails is logged, not left unhandled", async () => {
+  const box = { route: ROUTE };
+  const { s, values, logged } = routeSender(box);
+  values["SIM ON GROUND"] = 0;
+  s.notify = () => {
+    throw new Error("boom");
+  };
+  await poll(s);
+  await settle();
+  assert.match(logged.error.join("\n"), /new route not notified: .*boom/);
+  assert.equal(
+    s.status.get(),
+    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
+  );
+});
+
 /** What the page says of a route saved before the flight, nm away. */
 function away(nm) {
   return "Not sent: it starts " + nm + " NM away";
@@ -6768,6 +6784,65 @@ test("Sender: a poll that fails is logged, and the next one comes all the same",
   assert.deepEqual(quiet.logged.error, ["[SkyDemonConnect] poll: boom"]);
 });
 
+test("Sender: an unreadable answer offers nothing of the route before, until one can be read", async () => {
+  const net = {};
+  const scope = app(
+    { "E:ZULU TIME": 3600 },
+    {
+      console: quietConsole().console,
+      fetch: (...a) => net.fetch(...a),
+    },
+  );
+  const s = new scope.Sender({}, null);
+  s.away = false;
+  s.first = false;
+  net.fetch = () => Promise.resolve(response(200, NAV_ROUTE));
+  await s.pollOnce();
+  assert.equal(s.route.id, NAV_ROUTE.id);
+  assert.equal(s.canSend.get(), true);
+  assert.equal(s.canFile.get(), true);
+
+  net.fetch = () => Promise.resolve(response(200));
+  await s.pollOnce();
+  assert.equal(s.status.get(), "SkyDemonConnect's route can't be read");
+  assert.equal(s.route.id, NAV_ROUTE.id);
+  assert.equal(s.canSend.get(), false);
+  assert.equal(s.canLoad.get(), false);
+  assert.equal(s.canFile.get(), false);
+  assert.equal(s.sendNeeded(), false);
+
+  net.fetch = () => Promise.resolve(response(200, NAV_ROUTE));
+  await s.pollOnce();
+  assert.equal(s.route.id, NAV_ROUTE.id);
+  assert.equal(s.canSend.get(), true);
+  assert.equal(s.canFile.get(), true);
+});
+
+test("Sender: a route shown is shown again only as it changes, not as the answer's own fields do", () => {
+  const scope = app(
+    { "E:ZULU TIME": 3600 },
+    { console: quietConsole().console },
+  );
+  const s = new scope.Sender({}, null);
+  let looked = 0;
+  s.facilitiesFor = () => {
+    looked++;
+    return new Promise(() => {});
+  };
+  s.show(NAV_ROUTE);
+  for (const own of [
+    { cockpitSetupState: "Waiting for the avionics' power: 12 V" },
+    { cockpitSetupState: "Waiting for the avionics' power: 24 V" },
+    { cockpitSetupDone: "Cockpit set: ALT 4500", cockpitSetup: false },
+    { simbriefImported: { id: "1" }, notices: [{ id: 1, text: "x" }] },
+  ]) {
+    s.show(Object.assign({}, NAV_ROUTE, own));
+  }
+  assert.equal(looked, 1);
+  s.show(Object.assign({}, NAV_ROUTE, { name: "Other" }));
+  assert.equal(looked, 2);
+});
+
 test("Sender: an unreadable route leaves the page as it is, a page's fault is logged", async () => {
   const quiet = quietConsole();
   const net = {};
@@ -7588,6 +7663,154 @@ test("Sender: cockpit set-up, cold and dark, once the avionics' power lasted", a
   stable(g);
   await poll(u.s);
   assert.deepEqual(u.keys, []);
+});
+
+test("Sender: cockpit set-up waiting for the avionics' power stays through an answer that can't be read", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, keys, values, logged } = coldSender(box);
+  await poll(s);
+  await poll(s);
+  assert.ok(s.setup.waiting);
+  box.fetch = UNREADABLE;
+  await poll(s);
+  assert.equal(s.status.get(), "SkyDemonConnect's route can't be read");
+  assert.equal(s.canSend.get(), false);
+  await poll(s);
+  delete box.fetch;
+  await poll(s);
+  assert.ok(s.setup.waiting);
+  assert.doesNotMatch(logged.log.join("\n"), /answered without a route/);
+  // Set up once the power lasted, as without the answer between.
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(s);
+  stable(box);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+});
+
+// An answer of SkyDemonConnect's that can't be read, see poll.
+const UNREADABLE = () =>
+  Promise.resolve({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    text: () => Promise.resolve("not a route"),
+  });
+
+test("Sender: cockpit set-up waiting for the avionics' power goes as SkyDemonConnect stops answering after an answer that can't be read", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, logged } = coldSender(box);
+  await poll(s);
+  await poll(s);
+  assert.ok(s.setup.waiting);
+  box.fetch = UNREADABLE;
+  await poll(s);
+  assert.ok(s.setup.waiting);
+  box.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  for (let i = 0; i < 3; i++) {
+    await poll(s);
+  }
+  assert.match(s.status.get(), /^SkyDemonConnect isn't answering/);
+  // Forgotten by the next poll, as the set-up's tick runs before it asks.
+  await poll(s);
+  assert.equal(s.setup.waiting, null);
+  assert.match(logged.log.join("\n"), /SkyDemonConnect isn't answering/);
+});
+
+test("Sender: a send that ends while the answer can't be read says it was handed over", async () => {
+  let release;
+  const box = {
+    route: ROUTE,
+    sendHeld: new Promise((resolve) => {
+      release = resolve;
+    }),
+  };
+  const { s, values } = routeSender(box);
+  values["SIM ON GROUND"] = 0;
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  box.fetch = UNREADABLE;
+  await poll(s);
+  assert.equal(s.status.get(), "SkyDemonConnect's route can't be read");
+  assert.equal(s.canSend.get(), false);
+  release();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  delete box.fetch;
+  await poll(s);
+  assert.match(s.status.get(), /^Handed to the avionics at \d\d:\d\dZ$/);
+  assert.equal(s.sent.get(), true);
+  assert.equal(s.canSend.get(), true);
+  assert.equal(s.sendNeeded(), false);
+});
+
+test("Sender: a send by itself waits through an answer that can't be read, the pilot's goes", async () => {
+  let found;
+  const box = {
+    route: ROUTE,
+    held: new Promise((resolve) => {
+      found = resolve;
+    }),
+  };
+  const { s, logged } = routeSender(box);
+  await poll(s);
+  assert.equal(s.status.get(), "Sending to the avionics…");
+  box.fetch = UNREADABLE;
+  await poll(s);
+  delete box.held;
+  found();
+  await settle();
+  // Neither the send by itself nor the resend its lookup done calls.
+  assert.deepEqual(box.sent, []);
+  assert.equal(s.resendId, "r");
+  s.resend(ROUTE);
+  await settle();
+  assert.deepEqual(box.sent, []);
+  assert.doesNotMatch(logged.log.join("\n"), /looked up again/);
+  // Sent once an answer can be read.
+  delete box.fetch;
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  assert.match(s.status.get(), /^Handed to the avionics at \d\d:\d\dZ$/);
+  // The pilot's goes all the same.
+  box.fetch = UNREADABLE;
+  await poll(s);
+  assert.equal(s.stillGoes(ROUTE, false, s.flight), true);
+  assert.equal(s.stillGoes(ROUTE, true, s.flight), false);
+});
+
+test("Sender: Load isn't offered for a route whose lookup ends while the answer can't be read", async () => {
+  let found;
+  const box = {
+    route: NAV_ROUTE,
+    held: new Promise((resolve) => {
+      found = resolve;
+    }),
+  };
+  const { s } = routeSender(box);
+  await poll(s);
+  assert.equal(s.canLoad.get(), false);
+  box.fetch = UNREADABLE;
+  await poll(s);
+  delete box.held;
+  found();
+  await settle();
+  assert.equal(s.details.get().route.id, NAV_ROUTE.id);
+  assert.equal(s.canLoad.get(), false);
+  delete box.fetch;
+  await poll(s);
+  assert.equal(s.canLoad.get(), true);
+});
+
+test("Sender: a route waiting for its start doesn't wait past the flight", async () => {
+  const box = { route: ROUTE };
+  const { s, values } = routeSender(box);
+  values["SIM ON GROUND"] = 0;
+  await poll(s);
+  assert.deepEqual(plain(s.waiting), { first: true, start: true });
+  s.leaveFlight();
+  assert.equal(s.waiting, null);
 });
 
 test("Sender: cockpit set-up, the autopilot's altitude: isn't set by Send once the aircraft has flown", async () => {
@@ -10928,6 +11151,79 @@ test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed
   box.route = NAV_ROUTE;
   await poll(s);
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+});
+
+test("Sender: Load while the fuel and payload are loaded again says so, and loads nothing more", async () => {
+  const box = { route: NAV_ROUTE, urls: [] };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  // Saved again with the tanks full: loaded again, by itself, which the
+  // sim takes its time with.
+  box.slow = ["FUEL TANK LEFT MAIN QUANTITY"];
+  box.route = FULL_ROUTE;
+  await poll(s);
+  assert.equal(s.loader.again, true);
+  const tapped = s.loadNewest();
+  assert.equal(
+    s.loadStatus.get(),
+    "Being loaded again, as changed in SkyDemon",
+  );
+  assert.equal(tapped, s.loader.loading);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+});
+
+test("Sender: a load again that fails after a tap on Load says so, not that it loads", async () => {
+  const box = { route: NAV_ROUTE, urls: [] };
+  const { s, logged } = cockpitSender(box);
+  await poll(s);
+  // One whose plan fails, as the app's own code would.
+  const again = s.loader.loadAgain(FULL_ROUTE, null, s.flight);
+  s.loadNewest();
+  assert.equal(
+    s.loadStatus.get(),
+    "Being loaded again, as changed in SkyDemon",
+  );
+  assert.equal(await again, "");
+  await settle();
+  assert.equal(
+    s.loadStatus.get(),
+    "Fuel and payload not loaded again (an error of this app)",
+  );
+  assert.equal(s.loader.loading, null);
+  assert.deepEqual(
+    logged.error.filter((l) => /not loaded again|reading 'fuel'/.test(l)),
+    [
+      "[SkyDemonConnect] Cannot read properties of null (reading 'fuel')",
+      "[SkyDemonConnect] Fuel and payload not loaded again (an error of this app)",
+    ],
+  );
+});
+
+test("Sender: a load again whose aircraft can't be read back after a tap on Load says so", async () => {
+  const box = { route: NAV_ROUTE, urls: [] };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  const plan = s.details.get().plan;
+  // Set, but not read back.
+  Object.defineProperty(values, "FUEL TANK LEFT MAIN QUANTITY", {
+    get: () => {
+      throw new Error("no tank");
+    },
+    set: () => {},
+    configurable: true,
+  });
+  const again = s.loader.loadAgain(NAV_ROUTE, plan, s.flight);
+  s.loadNewest();
+  assert.equal(
+    s.loadStatus.get(),
+    "Being loaded again, as changed in SkyDemon",
+  );
+  assert.equal(await again, "");
+  assert.equal(
+    s.loadStatus.get(),
+    "Fuel and payload not loaded again (the aircraft can't be read)",
+  );
 });
 
 test("Sender: a route saved again with full tanks during a set again loads them again after it", async () => {
